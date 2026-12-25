@@ -14,6 +14,11 @@ const host = vi.hoisted(() => ({
   services: null as Array<unknown> | null,
   // The reader is the owner or a co-owner; otherwise a teammate handed `connections`.
   ownerLevel: true,
+  // Whether they hold the company's connections at all.
+  manages: true,
+  // One connection's own page: its tools, and who each was opened to.
+  tools: null as Array<unknown> | null,
+  audiences: [] as Array<unknown>,
 }));
 
 vi.mock(import("./avalonPlacesAtom"), async (importOriginal) => {
@@ -29,7 +34,12 @@ vi.mock(import("./useAvalonHost"), async (importOriginal) => ({
 // Settings → Connections also holds these; each is its own screen with its own test.
 vi.mock(
   import("./AvalonGitHubConnect"),
-  () => ({ AvalonGitHubConnect: () => null, AvalonGitHubPage: () => null }) as never,
+  () =>
+    ({
+      AvalonGitHubConnect: () => null,
+      AvalonGitHubPage: () => null,
+      AvalonGitHubReposPage: () => null,
+    }) as never,
 );
 vi.mock(import("./AvalonVisualHosts"), () => ({ AvalonVisualHosts: () => null }) as never);
 vi.mock(
@@ -37,6 +47,7 @@ vi.mock(
   () =>
     ({
       AvalonOwnConnections: () => <p>Personal own connections</p>,
+      AvalonOwnConnectionPage: () => null,
       AvalonTeammatesConnections: () => null,
     }) as never,
 );
@@ -45,6 +56,7 @@ vi.mock(
   () =>
     ({
       AvalonMyMailbox: () => <p>Personal own mail</p>,
+      AvalonOwnMailboxPage: () => null,
       AvalonPeopleMailboxes: () => null,
     }) as never,
 );
@@ -61,7 +73,6 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
   const { AsyncResult, Atom } = await import("effect/reactivity");
   const Cause = await import("effect/Cause");
   const { AvalonChatError: Refused } = await import("@t3tools/contracts");
-  const allowed = Atom.make(true);
   const services = [
     {
       service: "sentry",
@@ -82,7 +93,13 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
     }),
   );
   const quiet = Atom.make(AsyncResult.initial());
+  const detail = Atom.make(() =>
+    host.tools === null
+      ? AsyncResult.initial()
+      : AsyncResult.success({ connection: host.connections[0], tools: host.tools }),
+  );
   const rules = Atom.make(() => AsyncResult.success({ rules: host.rules }));
+  const manages = Atom.make(() => host.manages);
   const granted = Atom.make("granted" as const);
   const ownerOnly = Atom.make(() => (host.ownerLevel ? "granted" : "refused"));
   const holdsMailbox = Atom.make(() => host.ownerLevel);
@@ -102,11 +119,19 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
       },
       billSenders: () => quiet,
       connections: () => list,
-      connection: () => quiet,
+      connection: () => detail,
+      connectionSetToolAudience: {
+        label: "test:audience",
+        permissionAtom: () => manages,
+        run: commandRun(async (_registry: unknown, { input }: { readonly input: unknown }) => {
+          host.audiences.push(input);
+          return AsyncResult.success(null);
+        }),
+      },
       connectionCalls: () => quiet,
       connectionAdd: {
         label: "test:connectionAdd",
-        permissionAtom: () => allowed,
+        permissionAtom: () => manages,
         run: commandRun(
           async (_registry: unknown, { input }: { readonly input: Record<string, unknown> }) => {
             host.adds.push(input);
@@ -189,6 +214,7 @@ function setup(
     readonly connections?: Array<AvalonConnection>;
     readonly rules?: Array<{ readonly connectionId: string }>;
     readonly ownerLevel?: boolean;
+    readonly manages?: boolean;
   } = {},
 ) {
   host.connections = seed.connections ?? [];
@@ -198,6 +224,9 @@ function setup(
   host.inside = null;
   host.services = null;
   host.ownerLevel = seed.ownerLevel ?? true;
+  host.manages = seed.manages ?? true;
+  host.tools = null;
+  host.audiences = [];
 }
 
 const screen = () => (
@@ -384,6 +413,80 @@ describe("a subpage's address opened by a teammate handed Connections", () => {
       );
     },
   );
+});
+
+describe("a service's tools", () => {
+  it("keeps one choice on a tool's row, and who can use it in the tool's own dialog", async () => {
+    setup(null, { connections: [made("Sentry")] });
+    host.tools = [
+      {
+        name: "search",
+        definition: { title: "Search issues", description: "Finds issues." },
+        mode: "read",
+        suggestedMode: "read",
+        changed: false,
+        removedAt: null,
+        openWorld: false,
+        pinDigest: "digest-1",
+        audience: "teammates",
+      },
+    ];
+    await using _view = await render(screen(), {
+      router: "/avalon?settings=connections&open=conn-1",
+    });
+    await expect.element(page.getByRole("combobox", { name: "Search issues" })).toBeVisible();
+    expect(page.getByRole("combobox").elements()).toHaveLength(1);
+    await userEvent.click(page.getByRole("button", { name: "Search issues: Who can use it" }));
+    await userEvent.click(
+      page.getByRole("dialog").getByRole("combobox", { name: "Who can use it" }),
+    );
+    await userEvent.click(page.getByRole("option", { name: "Owner level only" }));
+    await vi.waitFor(() =>
+      expect(host.audiences).toEqual([
+        {
+          orgId: "org-1",
+          connectionId: "conn-1",
+          tool: "search",
+          audience: "owner_only",
+          digest: "digest-1",
+        },
+      ]),
+    );
+  });
+});
+
+describe("one page for everyone", () => {
+  const places = () =>
+    [...document.querySelectorAll("p, h3")]
+      .map((node) => node.textContent)
+      .filter((text) =>
+        ["Company mail", "Personal own mail", "Rules under every mailbox"]
+          .concat("Personal own connections")
+          .includes(text ?? ""),
+      );
+
+  it("puts a teammate's own mail, rules and connections in the owner's order, without the company's", async () => {
+    const connections = [mailbox("conn-g", "google", "accounts@ambermill.example")];
+    setup(null, { connections, ownerLevel: false, manages: false });
+    {
+      await using _view = await render(screen(), {
+        // The company's own pages are not theirs to open: the list shows instead.
+        router: "/avalon?settings=connections&open=conn-g",
+      });
+      await expect.element(page.getByText("Personal own mail")).toBeVisible();
+      expect(places()).toEqual([
+        "Personal own mail",
+        "Rules under every mailbox",
+        "Personal own connections",
+      ]);
+      expect(document.body.textContent).not.toContain("accounts@ambermill.example");
+      expect(page.getByRole("button", { name: "Add service" }).query()).toBeNull();
+    }
+    setup(null, { connections });
+    await using _view = await render(screen());
+    await expect.element(page.getByText("accounts@ambermill.example")).toBeVisible();
+    expect(places()).toEqual(["Company mail", "Personal own mail", "Personal own connections"]);
+  });
 });
 
 describe("company mail", () => {

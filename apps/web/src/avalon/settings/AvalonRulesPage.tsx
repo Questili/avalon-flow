@@ -11,7 +11,6 @@ import {
   avalonRuleRows,
   avalonRuleSearch,
   avalonRuleSet,
-  avalonRuleText,
   type AvalonRulesEditor,
   type AvalonRulesView,
 } from "@t3tools/client-runtime/avalon/avalonRules";
@@ -177,20 +176,11 @@ function AvalonRulesEditorSection(props: {
   const statusId = useId();
   const [editing, setEditing] = useState<AvalonRuleEditing | null>(null);
   const [query, setQuery] = useState("");
-  // Rules added on this visit: until saved, each has a × to take it out again.
-  const [added, setAdded] = useState<ReadonlySet<string>>(new Set());
   const named = view.editorLabel !== AVALON_RULES_COPY.title;
   // While a rule is written, the list stands as it was, so emptying the field never drops its row.
   const rows = editing === null ? view.rows : avalonRuleRows(editing.before, held.text);
   const shown = view.searchable ? avalonRuleSearch(rows, query) : rows;
   const write = (next: AvalonRuleEditing) => {
-    const was = avalonRuleText(editing?.value ?? "");
-    if (next.line === "new" || added.has(was)) {
-      const now = new Set(added);
-      now.delete(was);
-      now.add(avalonRuleText(next.value));
-      setAdded(now);
-    }
     setEditing(next);
     editor.type(
       held,
@@ -278,28 +268,16 @@ function AvalonRulesEditorSection(props: {
               wrap
               control={
                 view.saving ? null : (
-                  <>
-                    <Button
-                      size="icon-sm"
-                      variant="ghost"
-                      aria-label={AVALON_RULES_COPY.edit(row.text)}
-                      onClick={() =>
-                        setEditing({ line: row.line, value: row.text, before: view.text })
-                      }
-                    >
-                      <PencilIcon />
-                    </Button>
-                    {row.fresh && added.has(row.text) ? (
-                      <Button
-                        size="icon-sm"
-                        variant="ghost"
-                        aria-label={AVALON_RULES_COPY.drop(row.text)}
-                        onClick={() => editor.type(held, avalonRuleRemove(view.text, row.line))}
-                      >
-                        <XIcon />
-                      </Button>
-                    ) : null}
-                  </>
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label={AVALON_RULES_COPY.edit(row.text)}
+                    onClick={() =>
+                      setEditing({ line: row.line, value: row.text, before: view.text })
+                    }
+                  >
+                    <PencilIcon />
+                  </Button>
                 )
               }
             />
@@ -337,10 +315,7 @@ function AvalonRulesEditorSection(props: {
                         size="icon-sm"
                         variant="ghost"
                         aria-label={AVALON_RULES_COPY.addExample(example)}
-                        onClick={() => {
-                          setAdded(new Set(added).add(example));
-                          editor.type(held, avalonRuleAdd(view.text, example));
-                        }}
+                        onClick={() => editor.type(held, avalonRuleAdd(view.text, example))}
                       >
                         <PlusIcon />
                       </Button>

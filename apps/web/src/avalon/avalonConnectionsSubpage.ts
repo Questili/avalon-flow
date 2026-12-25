@@ -3,7 +3,11 @@ import { AVALON_BILLS_SUBPAGE, AVALON_MAIL_RULES_SUBPAGE } from "./avalonSetting
 /** What Connections has open inside it, as `&open=` names it; the page itself is null. */
 export type AvalonConnectionsSubpage =
   | { readonly kind: "connection"; readonly id: string }
+  /** One of the reader's own: a mailbox, or a service connected with their key. */
+  | { readonly kind: "mine"; readonly id: string }
   | { readonly kind: "github" }
+  /** GitHub's repos: those Avalon watches, or with `account` the ones its App works on there. */
+  | { readonly kind: "githubRepos"; readonly account: string | null }
   | { readonly kind: "mailRules" }
   | { readonly kind: "bills" }
   | {
@@ -18,13 +22,20 @@ export type AvalonConnectionsSubpage =
     };
 
 const GITHUB = "github";
+const GITHUB_REPOS = `${GITHUB}/repos`;
+const GITHUB_ACCOUNT = `${GITHUB}/account/`;
+const MINE = "mine/";
 const REMOVED = "removed";
 
 /** The address of a subpage: a rule's starts with the address of the subpage it opened from. */
 export function avalonConnectionsSubpageAddress(subpage: AvalonConnectionsSubpage): string {
   switch (subpage.kind) {
+    case "mine":
+      return `${MINE}${subpage.id}`;
     case "github":
       return GITHUB;
+    case "githubRepos":
+      return subpage.account === null ? GITHUB_REPOS : `${GITHUB_ACCOUNT}${subpage.account}`;
     case "mailRules":
       return AVALON_MAIL_RULES_SUBPAGE;
     case "bills":
@@ -45,6 +56,10 @@ export function avalonConnectionsSubpageAddress(subpage: AvalonConnectionsSubpag
 export function avalonConnectionsSubpageAt(address: string): AvalonConnectionsSubpage | null {
   if (address === "") return null;
   if (address === GITHUB) return { kind: "github" };
+  if (address === GITHUB_REPOS) return { kind: "githubRepos", account: null };
+  if (address.startsWith(GITHUB_ACCOUNT))
+    return { kind: "githubRepos", account: address.slice(GITHUB_ACCOUNT.length) };
+  if (address.startsWith(MINE)) return { kind: "mine", id: address.slice(MINE.length) };
   if (address === AVALON_MAIL_RULES_SUBPAGE) return { kind: "mailRules" };
   if (address === AVALON_BILLS_SUBPAGE) return { kind: "bills" };
   const parts = address.split("/");

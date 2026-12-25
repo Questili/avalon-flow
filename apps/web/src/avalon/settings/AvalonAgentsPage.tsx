@@ -6,18 +6,18 @@ import {
   avalonAgentRowLine,
 } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
 import { avalonAgentAvatar } from "@t3tools/client-runtime/avalon/avalonScreenState";
-import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { PlusIcon } from "lucide-react";
 
 import { Button } from "../../components/ui/button";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { AvalonAgentSettingsPage } from "../AvalonAgentPage";
 import { AvalonAgentDefaultsSections } from "../AvalonAgentsSetting";
 import { AvalonAvatar } from "../AvalonAvatar";
 import { avalonClient } from "../avalonClient";
 import { openAvalonLeadForm } from "../AvalonNewLeadButton";
-import { withAvalonAgentPage } from "../avalonPlaces";
+import { useAvalonSettingsSubpage } from "../avalonSettingsAddress";
 import { AvalonTalkToSection } from "../AvalonTeamAgent";
 import { AvalonStopSetting } from "../AvalonStopSetting";
 import { useAvalonWorkingAgents } from "../useAvalonHost";
@@ -43,9 +43,21 @@ export function AvalonAgentsPage(props: AvalonSettingsTarget) {
   const working = useAvalonWorkingAgents(environmentId, orgId);
   const canAdd = useAtomValue(avalonClient.leadCreate.permissionAtom(environmentId));
   const canStop = useAtomValue(avalonClient.orgPause.permissionAtom(environmentId));
-  const navigate = useNavigate();
+  const subpage = useAvalonSettingsSubpage();
   const all = Option.getOrNull(AsyncResult.value(result))?.leads ?? null;
   const agents = all === null ? null : avalonAgentGroups(all).active;
+  // An agent retired since still opens, to be restored; one that isn't there shows the list.
+  const open = all?.find((agent) => agent.agentId === subpage.open);
+  if (open !== undefined)
+    return (
+      <AvalonAgentSettingsPage
+        key={open.agentId}
+        target={{ environmentId, orgId, agentId: open.agentId }}
+        name={open.name}
+        activeAgents={agents?.length ?? 0}
+        onBack={() => subpage.leave()}
+      />
+    );
   return (
     <AvalonSettingsPage
       action={
@@ -93,13 +105,7 @@ export function AvalonAgentsPage(props: AvalonSettingsTarget) {
                 ) : null
               }
               openLabel={AVALON_AGENTS_PAGE.open(agent.name)}
-              // Over the Avalon page under Settings, which closes as the agent's page opens.
-              onOpen={() =>
-                void navigate({
-                  to: ".",
-                  search: (prev) => withAvalonAgentPage(prev, agent.agentId),
-                })
-              }
+              onOpen={() => subpage.enter(agent.agentId)}
             />
           ))
         )}

@@ -498,7 +498,7 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "The owner and co-owners see and change everything on it: its one model and effort (Medium or High recommended, the rest still selectable), character with its history, check-ins, access, pause and resume, retire and restore. Leads and members get a short read-only card. On the phone, the chat shows the agent’s role, active work and chat controls. Settings, Agents holds who can message it, check-ins, reach and changes. Leave character, model and effort to the computer. New agents start on the company default model (Settings, Agents); a model this server no longer has falls back to it and the page says so. Also opens from an agent's name in a message, Settings, Agents, and the command palette.",
+    "note": "The owner and co-owners see and change everything on it: its one model and effort (Medium or High recommended, the rest still selectable), character with its history, check-ins, access, pause and resume, retire and restore. Leads and members get a short read-only card. On the phone, the chat shows the agent’s role, active work and chat controls. Settings, Agents holds who can message it, check-ins, reach and changes. Leave character, model and effort to the computer. New agents start on the company default model (Settings, Agents); a model this server no longer has falls back to it and the page says so. Also opens from an agent's name in a message and the command palette, as a sheet over the chat; from Settings, Agents it is a page of Settings, and Back returns to Agents.",
     "form": false
   },
   {
@@ -1335,7 +1335,7 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Anyone connects their own Google or Microsoft mail; the sales agent drafts their due follow-ups from it in their own chat, and only they confirm a send. The owner level sees whose address is connected and can disconnect it, never what is in it.",
+    "note": "Anyone connects their own Google or Microsoft mail; the sales agent drafts their due follow-ups from it in their own chat, and only they confirm a send. Its row opens its own page, with Disconnect and, for an owner, making it the company's. The owner level sees whose address is connected and can disconnect it, never what is in it.",
     "form": false
   },
   {
@@ -1385,7 +1385,7 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Their agent can also ask for a new key on a card only they answer, in their own chat.",
+    "note": "The connection's own page has its key and Remove. Their agent can also ask for a new key on a card only they answer, in their own chat.",
     "form": true
   },
   {
@@ -1586,7 +1586,8 @@ export const AVALON_PLACES = [
     "web": [
       "settings",
       "section:Team",
-      "sheet:Teammate"
+      "sheet:Teammate",
+      "section:Access"
     ],
     "phone": [
       "SettingsAvalon",
@@ -1599,7 +1600,7 @@ export const AVALON_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Removing access changes access only: open tasks stay theirs and show under Needs you, and a new link from any owner brings back their places, chats and tasks at the chosen level.",
+    "note": "A teammate's page on the web opens three more: Access, Who they can message, and Sign-in and devices, where Remove access is. Removing access changes access only: open tasks stay theirs and show under Needs you, and a new link from any owner brings back their places, chats and tasks at the chosen level.",
     "form": false
   },
   {
@@ -1613,7 +1614,8 @@ export const AVALON_PLACES = [
     "web": [
       "settings",
       "section:Team",
-      "sheet:Teammate"
+      "sheet:Teammate",
+      "section:Access"
     ],
     "phone": [
       "SettingsAvalon",
@@ -1648,7 +1650,7 @@ export const AVALON_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Everyone can message every agent and every teammate. The owner or a co-owner restricts a pair both ways: on an agent's page (\"Who can message\", Restrict someone), on a person's page (each agent's Restrict, and Restrict messaging with… for a person), with a confirm; Lift needs none. Settings, Team lists every restriction with who set it and when. Owners and co-owners are never restricted. A restricted teammate's chat turns read-only, live. Web: apps/web/src/avalon/AvalonReach.tsx; phone: apps/mobile/src/features/chats/AvalonReachSections.tsx.",
+    "note": "Everyone can message every agent and every teammate. The owner or a co-owner restricts a pair both ways: on an agent's page (\"Who can message\", Restrict someone), on a person's page (on the web under Who they can message: each agent's Restrict, and Restrict messaging with… for a person), with a confirm; Lift needs none. Settings, Team lists every restriction with who set it and when. Owners and co-owners are never restricted. A restricted teammate's chat turns read-only, live. Web: apps/web/src/avalon/AvalonReach.tsx; phone: apps/mobile/src/features/chats/AvalonReachSections.tsx.",
     "form": false
   },
   {
@@ -1713,7 +1715,7 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "The owner pairs devices through Avalon Flow's Sharing & access, so a link is a teammate's. Removing a device signs out every device linked from it; the owner removes a teammate's devices from the teammate's sheet.",
+    "note": "The owner pairs devices through Avalon Flow's Sharing & access, so a link is a teammate's. Removing a device signs out every device linked from it; the owner removes a teammate's devices from the teammate's page, under Sign-in and devices.",
     "form": true
   },
   {

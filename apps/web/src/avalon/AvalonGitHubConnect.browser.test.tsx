@@ -11,6 +11,8 @@ const host = vi.hoisted(() => ({
   // Whether the viewer may let Avalon set the App's webhook, and the yeses sent.
   canAllow: true,
   allows: [] as Array<Record<string, unknown>>,
+  watches: [] as Array<Record<string, unknown>>,
+  guards: [] as Array<Record<string, unknown>>,
 }));
 
 vi.mock(import("./useAvalonOwnerLevel"), async (importOriginal) => ({
@@ -32,6 +34,21 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
     failed: null,
   });
   const read = Atom.make(() => AsyncResult.success(status()));
+  const repos = Atom.make(
+    AsyncResult.success({
+      repos: [
+        {
+          repo: "ambermill/site",
+          watched: true,
+          fork: false,
+          mentions: false,
+          agentsAs: "app",
+          guard: { branch: "main", state: "open", byAvalon: false },
+        },
+        { repo: "ambermill/notes", watched: false, fork: false, mentions: false },
+      ],
+    }),
+  );
   const command = (answer: (input: Record<string, unknown>) => unknown) => ({
     label: "test:github",
     permissionAtom: () => allowed,
@@ -45,6 +62,15 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
     avalonClient: {
       ...real.avalonClient,
       github: () => read,
+      githubRepos: () => repos,
+      githubReposSet: command((input) => {
+        host.watches.push(input);
+        return AsyncResult.success({ repos: [] });
+      }),
+      githubGuardSet: command((input) => {
+        host.guards.push(input);
+        return AsyncResult.success({ changed: ["ambermill/site"], failed: [] });
+      }),
       githubStart: command((input) => {
         host.starts.push(input);
         if (host.refuse !== null)
@@ -76,7 +102,11 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
 import "~/index.css";
 import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
-import { AvalonGitHubConnect, AvalonGitHubInstantLine } from "./AvalonGitHubConnect";
+import {
+  AvalonGitHubConnect,
+  AvalonGitHubInstantLine,
+  AvalonGitHubReposPage,
+} from "./AvalonGitHubConnect";
 
 const target = { environmentId: EnvironmentId.make("env-1"), orgId: AvalonOrgId.make("org-1") };
 
@@ -128,6 +158,31 @@ describe("connecting GitHub", () => {
     const sent = host.starts[0]?.token;
     expect(Redacted.isRedacted(sent)).toBe(true);
     expect(Redacted.value(sent as Redacted.Redacted<string>)).toBe("ghp_invented0000");
+  });
+});
+
+describe("the repos Avalon watches", () => {
+  it("gives each repo one switch, with protecting its branch in the repo's own dialog", async () => {
+    setup(null);
+    host.watches = [];
+    host.guards = [];
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <AvalonGitHubReposPage {...target} account={null} />
+      </AppAtomRegistryProvider>,
+    );
+    await expect.element(page.getByRole("switch", { name: "Watch ambermill/site" })).toBeChecked();
+    expect(page.getByRole("button", { name: "Protect" }).query()).toBeNull();
+    // Nothing more to change on a repo nobody watches, so its row opens nothing.
+    expect(page.getByRole("button", { name: /ambermill\/notes/ }).query()).toBeNull();
+    await userEvent.click(page.getByRole("switch", { name: "Watch ambermill/notes" }));
+    await vi.waitFor(() => expect(host.watches).toHaveLength(1));
+
+    await userEvent.click(page.getByRole("button", { name: /ambermill\/site/ }));
+    const dialog = page.getByRole("dialog", { name: "ambermill/site" });
+    await userEvent.click(dialog.getByRole("button", { name: "Protect" }));
+    await vi.waitFor(() => expect(host.guards).toHaveLength(1));
+    expect(host.guards[0]).toMatchObject({ orgId: "org-1", repos: ["ambermill/site"] });
   });
 });
 

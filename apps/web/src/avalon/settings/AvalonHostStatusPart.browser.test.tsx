@@ -1,8 +1,10 @@
 import { STORED_ID } from "@t3tools/contracts";
 import type {
   AvalonHostRestartHandledInput,
+  AvalonHostStatus,
   AvalonHostStatusRow,
   AvalonHostRestartHandledResult,
+  AvalonWidget,
 } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
@@ -10,6 +12,7 @@ import "~/index.css";
 
 import { render } from "../../../test/render";
 import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
+import { AvalonHostTroubleCard } from "../AvalonHostTroubleCard";
 import { AvalonHostPage } from "./AvalonHostPage";
 import { AvalonHostStatusPart } from "./AvalonHostStatusPart";
 
@@ -57,6 +60,8 @@ const host = vi.hoisted(() => ({
   connected: true,
   canRead: true,
   handled: [] as Array<AvalonHostRestartHandledInput>,
+  status: null as AvalonHostStatus | null,
+  taps: [] as Array<string>,
   refresh: () => {},
   refreshConnection: () => {},
 }));
@@ -99,7 +104,15 @@ vi.mock(import("../avalonClient"), async (importOriginal) => {
   }).pipe(A.keepAlive);
   const permission = A.make(() => host.canRead).pipe(A.keepAlive);
   const canMark = A.make(true);
-  host.refresh = () => registry.refresh(list);
+  const unread = A.make(R.initial(true));
+  const status = A.make(() =>
+    host.status === null ? R.initial(true) : R.success(host.status),
+  ).pipe(A.keepAlive);
+  host.refresh = () => {
+    registry.refresh(list);
+    registry.refresh(status);
+    registry.refresh(permission);
+  };
   const fake = <C extends object>(command: C, over: object) => ({ ...command, ...over });
   return {
     ...real,
@@ -108,6 +121,15 @@ vi.mock(import("../avalonClient"), async (importOriginal) => {
       ...real.avalonClient,
       hostStatusList: (() => list) as unknown as typeof real.avalonClient.hostStatusList,
       hostStatusRead: fake(real.avalonClient.hostStatusRead, { permissionAtom: () => permission }),
+      appBuilds: (() => unread) as unknown as typeof real.avalonClient.appBuilds,
+      hostStatus: (() => status) as unknown as typeof real.avalonClient.hostStatus,
+      hostFreeSpace: fake(real.avalonClient.hostFreeSpace, { permissionAtom: () => canMark }),
+      hostRetry: fake(real.avalonClient.hostRetry, {
+        run: async () => {
+          host.taps.push("retry");
+          return R.success({ requeued: 2 });
+        },
+      }),
       hostRestartHandled: fake(real.avalonClient.hostRestartHandled, {
         permissionAtom: () => canMark,
         run: async (
@@ -270,5 +292,118 @@ describe("AvalonHostPage", () => {
     await expect.element(page.getByRole("region", { name: "Status" })).not.toBeInTheDocument();
     expect(screen.container.textContent).toBe("");
     host.canRead = true;
+  });
+
+  const trouble = (cause: string, more: object = {}) =>
+    ({
+      widgetId: `trouble-${cause}`,
+      card: {
+        cause,
+        agents: [{ agentId: "ledger", name: "Ledger", instanceId: "claudeAgent" }],
+        count: 2,
+        openedAt: "2026-12-06T09:00:00.000Z",
+        closed: null,
+        ...more,
+      },
+    }) as unknown as AvalonHostStatus["agents"]["troubles"][number];
+  const computer = (
+    troubles: AvalonHostStatus["agents"]["troubles"],
+    over: Partial<AvalonHostStatus> = {},
+  ): AvalonHostStatus => ({
+    host: true,
+    space: null,
+    backup: null,
+    agents: { running: 0, held: 2, troubles },
+    version: "1.0.0",
+    startedAt: "2026-12-06T08:00:00.000Z",
+    ...over,
+  });
+  const failing = (area: AvalonHostStatusRow["area"]): AvalonHostStatusRow => ({
+    ...fine(area),
+    state: "failing",
+  });
+  const renderPage = () =>
+    render(
+      <AppAtomRegistryProvider>
+        <AvalonHostPage environmentId={"env-1" as never} orgId={"org-1" as never} />
+      </AppAtomRegistryProvider>,
+      { router: "/avalon?settings=maintenance" },
+    );
+
+  it("gives a problem that three places describe one button", async () => {
+    host.taps = [];
+    host.status = computer([trouble("unreachable")]);
+    answer({ rows: [failing("agents")] });
+    await using _screen = await renderPage();
+    await expect.element(page.getByText("AI provider unreachable")).toBeVisible();
+    await expect.element(rows().first()).toHaveAccessibleName(/^Agents\. Failing\./);
+    const again = page.getByRole("button", { name: "Try again" });
+    expect(again.elements()).toHaveLength(1);
+    await again.click();
+    await vi.waitFor(() => expect(host.taps).toEqual(["retry"]));
+    await expect.element(page.getByText("Trying 2 waiting things again")).toBeVisible();
+  });
+
+  it("puts a problem's button on its Status row, not on its section too", async () => {
+    host.status = computer([], {
+      agents: { running: 0, held: 0, troubles: [] },
+      backup: { configured: true, lastGoodAt: null, lastTriedAt: null, failed: "Disk error." },
+    });
+    answer({ rows: [failing("backup")] });
+    await using _screen = await renderPage();
+    await expect.element(rows().getByRole("button", { name: "Back up now" })).toBeVisible();
+    expect(page.getByRole("button", { name: "Back up now" }).elements()).toHaveLength(1);
+    // Fine again, the section has it back.
+    answer({ rows: [fine("backup")] });
+    await expect
+      .element(
+        page.getByRole("region", { name: "Backups" }).getByRole("button", { name: "Back up now" }),
+      )
+      .toBeVisible();
+  });
+
+  it.each([
+    ["signin", "Sign in again", "?settings=providers&find=claudeAgent", {}],
+    ["model", "Open agent", "?settings=agents&open=ledger", {}],
+    ["daily_limit", "Open Daily limit", "?settings=company&at=avalon-daily-limit", {}],
+    [
+      "connection",
+      "Open connection",
+      "?settings=connections&open=conn-1",
+      { connection: { connectionId: "conn-1", name: "Sentry" } },
+    ],
+  ] as const)("leads %s to its own place in Settings", async (cause, button, search, more) => {
+    host.status = computer([trouble(cause, more)]);
+    answer({ rows: [failing("agents"), failing("connections")] });
+    await using view = await renderPage();
+    const lead = page.getByRole("button", { name: button });
+    await expect.element(lead).toBeVisible();
+    expect(lead.elements()).toHaveLength(1);
+    await lead.click();
+    await vi.waitFor(() => expect(view.router!.state.location.searchStr).toBe(search));
+  });
+
+  it("opens the agent as the chat's sheet from a card in a chat, and keeps Try again in the fold", async () => {
+    host.taps = [];
+    await using view = await render(
+      <AppAtomRegistryProvider>
+        <AvalonHostTroubleCard
+          widget={
+            {
+              type: "host_trouble",
+              orgId: "org-1",
+              state: trouble("model").card,
+            } as unknown as Pick<AvalonWidget, "type" | "state" | "orgId">
+          }
+          environmentId={"env-1" as never}
+        />
+      </AppAtomRegistryProvider>,
+      { router: "/avalon/env-1/org-1/chat-ledger" },
+    );
+    await page.getByText("More ways to fix it").click();
+    await page.getByRole("button", { name: "Try again" }).click();
+    await vi.waitFor(() => expect(host.taps).toEqual(["retry"]));
+    await page.getByRole("button", { name: "Open agent" }).click();
+    await vi.waitFor(() => expect(view.router!.state.location.searchStr).toBe("?agent=ledger"));
   });
 });

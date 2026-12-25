@@ -58,6 +58,7 @@ import { avalonClient } from "./avalonClient";
 import { AvalonMailRulesBlock } from "./settings/AvalonMailRules";
 import {
   AvalonSettingsChoice,
+  AvalonSettingsDialog,
   AvalonSettingsField,
   AvalonSettingsFormDialog,
   useAvalonSettingsSave,
@@ -141,6 +142,8 @@ export function AvalonConnectionPage(props: {
   const [waiting, setWaiting] = useState<Waiting | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [looking, setLooking] = useState<AvalonToolRow | null>(null);
+  // The tool whose "Who can use it" is open.
+  const [sharing, setSharing] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
   // Sign-in and Remove answer in their own words rather than through a command's result.
@@ -222,6 +225,7 @@ export function AvalonConnectionPage(props: {
   // A stopped sign-in has its own notice; everything agents do here waits for it.
   const stopped = mail && connection.state === "needs_sign_in" && !connection.paused;
 
+  const shared = rows.find((row) => row.name === sharing) ?? null;
   const toolRows = rows.map((row) => {
     const rawCopy = mail ? avalonToolCopy(row) : { title: row.title, line: null };
     const copy = mail
@@ -234,31 +238,20 @@ export function AvalonConnectionPage(props: {
     const ownerOnlyLine = ownerOnlyCopy === null ? null : m(ownerOnlyCopy);
     const secondLine = row.change !== null ? m(COPY.changedDetail) : reasonLine;
     const openWebLine = row.openWeb ? m(COPY.openWeb) : null;
+    const showAudience =
+      !mail && row.audience !== null && canSetAudience && connection.teammatesAllowed !== false;
     const hasDetail =
       (description !== null && description !== "") ||
       secondLine !== null ||
       ownerOnlyLine !== null ||
-      openWebLine !== null;
-    const showAudience =
-      !mail && row.audience !== null && canSetAudience && connection.teammatesAllowed !== false;
-    const modeChoice = (
-      <AvalonSettingsChoice
-        label={showAudience ? `${copy.title}: ${m(COPY.modeLabel)}` : copy.title}
-        value={row.mode}
-        options={row.modes.map((mode) => ({
-          value: mode,
-          label: m(avalonToolModeOptionLabel(mode, mail)),
-        }))}
-        disabled={save.busy !== null}
-        onChange={(mode) => void markTool(row, mode)}
-      />
-    );
+      openWebLine !== null ||
+      showAudience;
     return (
       <AvalonSettingsRow
         key={row.name}
         title={copy.title}
         wrap
-        stack={mail ? false : showAudience ? "wide" : true}
+        stack={!mail}
         detail={
           hasDetail ? (
             <span className="flex flex-col gap-0.5">
@@ -273,6 +266,9 @@ export function AvalonConnectionPage(props: {
                 <span className="text-foreground/80">{ownerOnlyLine}</span>
               ) : null}
               {openWebLine !== null ? <span>{openWebLine}</span> : null}
+              {showAudience && row.audience !== null ? (
+                <span>{m(avalonToolAudienceOptionLabel(row.audience))}</span>
+              ) : null}
             </span>
           ) : undefined
         }
@@ -283,34 +279,24 @@ export function AvalonConnectionPage(props: {
         }
         {...(row.change === null
           ? {
-              control: showAudience ? (
-                <div className="flex flex-wrap items-end gap-2">
-                  {/* Each choice's name is in its aria-label already; this is its visible label. */}
-                  <div className="flex flex-col gap-1">
-                    <span aria-hidden className="text-xs text-muted-foreground">
-                      {m(COPY.modeLabel)}
-                    </span>
-                    {modeChoice}
-                  </div>
-                  <div className="flex flex-col gap-1">
-                    <span aria-hidden className="text-xs text-muted-foreground">
-                      {m(COPY.audienceLabel)}
-                    </span>
-                    <AvalonSettingsChoice
-                      label={`${copy.title}: ${m(COPY.audienceLabel)}`}
-                      value={row.audience}
-                      options={AVALON_TOOL_AUDIENCES.map((audience) => ({
-                        value: audience,
-                        label: m(avalonToolAudienceOptionLabel(audience)),
-                      }))}
-                      disabled={save.busy !== null}
-                      onChange={(audience) => void markAudience(row, audience)}
-                    />
-                  </div>
-                </div>
-              ) : (
-                modeChoice
+              control: (
+                <AvalonSettingsChoice
+                  label={copy.title}
+                  value={row.mode}
+                  options={row.modes.map((mode) => ({
+                    value: mode,
+                    label: m(avalonToolModeOptionLabel(mode, mail)),
+                  }))}
+                  disabled={save.busy !== null}
+                  onChange={(mode) => void markTool(row, mode)}
+                />
               ),
+              ...(showAudience
+                ? {
+                    onOpen: () => setSharing(row.name),
+                    openLabel: `${copy.title}: ${m(COPY.audienceLabel)}`,
+                  }
+                : {}),
             }
           : { onOpen: () => setLooking(row), openLabel: `${m(COPY.lookAt)}: ${copy.title}` })}
       />
@@ -718,6 +704,32 @@ export function AvalonConnectionPage(props: {
           }}
           problem={save.problem}
         />
+      )}
+      {shared === null || shared.audience === null ? null : (
+        <AvalonSettingsDialog
+          title={shared.title}
+          problem={save.problem}
+          onClose={() => setSharing(null)}
+        >
+          <AvalonSettingsSection>
+            <AvalonSettingsRow
+              title={m(COPY.audienceLabel)}
+              stack
+              control={
+                <AvalonSettingsChoice
+                  label={m(COPY.audienceLabel)}
+                  value={shared.audience}
+                  options={AVALON_TOOL_AUDIENCES.map((audience) => ({
+                    value: audience,
+                    label: m(avalonToolAudienceOptionLabel(audience)),
+                  }))}
+                  disabled={save.busy !== null}
+                  onChange={(audience) => void markAudience(shared, audience)}
+                />
+              }
+            />
+          </AvalonSettingsSection>
+        </AvalonSettingsDialog>
       )}
       {looking === null ? null : (
         <ToolChangeDialog

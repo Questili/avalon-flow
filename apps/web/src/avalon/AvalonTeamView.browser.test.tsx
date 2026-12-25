@@ -245,14 +245,59 @@ describe("Settings → Team says what it offers", () => {
     await vi.waitFor(() => expect(reloaded.router!.state.location.href).toBe("/avalon"));
   });
 
+  it("keeps a teammate's page to a summary, each part a page Back and a reload know", async () => {
+    setup({
+      people: {
+        people: [person("rhea", "Rhea Kapoor", "owner"), person("zoya", "Zoya Sheikh", "member")],
+        joined: ["rhea", "zoya"],
+        places: [{ personId: "zoya", money: true, clients: true, leads: [] }],
+      },
+    });
+    const address = "?settings=team&open=person%3Azoya%2Fdevices";
+    {
+      await using view = await renderTeam("/avalon?settings=team&open=person%3Azoya");
+      const parts = ["Access", "Who they can message", "Sign-in and devices"];
+      for (const name of parts)
+        await expect.element(page.getByRole("button", { name, exact: true })).toBeVisible();
+      expect(page.getByRole("switch").elements()).toHaveLength(0);
+      expect(page.getByRole("button", { name: "Remove" }).query()).toBeNull();
+
+      await page.getByRole("button", { name: "Sign-in and devices" }).click();
+      await vi.waitFor(() => expect(view.router!.state.location.searchStr).toBe(address));
+      await expect
+        .element(page.getByRole("button", { name: "Link for another device" }))
+        .toBeVisible();
+      await page.getByRole("button", { name: "Back to Zoya Sheikh" }).click();
+      await expect.element(page.getByRole("button", { name: "Access", exact: true })).toBeVisible();
+      expect(view.router!.state.location.searchStr).toBe("?settings=team&open=person%3Azoya");
+    }
+    host.sent = [];
+    await using reloaded = await renderTeam(`/avalon${address}`);
+    await page.getByRole("button", { name: "Remove" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Remove access" }).click();
+    // Removed, there is nothing left on that page: their summary shows, with the way back in.
+    await vi.waitFor(() =>
+      expect(reloaded.router!.state.location.searchStr).toBe("?settings=team&open=person%3Azoya"),
+    );
+    expect(host.sent.map((one) => one.label)).toEqual(["avalon:person:remove-access"]);
+    closeAvalonSettings(reloaded.router!.history);
+    await vi.waitFor(() => expect(reloaded.router!.state.location.href).toBe("/avalon"));
+  });
+
   it.each([
     [
       "their profile",
+      "person:zoya",
       "Open Zoya Sheikh's profile",
       "/avalon?settings=team&open=person%3Azoya&profile=zoya",
     ],
-    ["an agent's chat", "Open Finance's page", "/avalon/env-team/org-1/rhea-finance"],
-  ])("opens %s from a teammate, and Back returns to them", async (_what, button, opened) => {
+    [
+      "an agent's chat",
+      "person:zoya/messages",
+      "Open Finance's page",
+      "/avalon/env-team/org-1/rhea-finance",
+    ],
+  ])("opens %s from a teammate, and Back returns to them", async (_what, at, button, opened) => {
     setup({
       people: {
         people: [person("rhea", "Rhea Kapoor", "owner"), person("zoya", "Zoya Sheikh", "member")],
@@ -267,7 +312,7 @@ describe("Settings → Team says what it offers", () => {
     stack.defer(() => history.destroy());
     history.push("/avalon");
     history.flush();
-    openAvalonSettings(history, "team", { open: "person:zoya" });
+    openAvalonSettings(history, "team", { open: at });
     history.flush();
     setAvalonProfileHistory(history);
     stack.defer(() => setAvalonProfileHistory(null));
@@ -299,7 +344,9 @@ describe("Settings → Team says what it offers", () => {
     await vi.waitFor(() => expect(here()).toBe(opened));
     // One step back is the teammate: nothing else was popped behind the page that opened.
     history.back();
-    await vi.waitFor(() => expect(here()).toBe("/avalon?settings=team&open=person%3Azoya"));
+    await vi.waitFor(() =>
+      expect(here()).toBe(`/avalon?settings=team&open=${encodeURIComponent(at)}`),
+    );
     history.forward();
     await vi.waitFor(() => expect(here()).toBe(opened));
   });
@@ -347,6 +394,7 @@ describe("Settings → Team says what it offers", () => {
     host.sent = [];
     await using _screen = await renderTeam();
     await page.getByRole("button", { name: "Open Zoya Sheikh" }).click();
+    await page.getByRole("button", { name: "Access", exact: true }).click();
 
     await expect
       .element(page.getByRole("heading", { name: "What they can see and do" }))
@@ -399,15 +447,21 @@ describe("Settings → Team says what it offers", () => {
 
     // Teammate page shows places read-only (no switches) and hides Access picker.
     await page.getByRole("button", { name: "Open Zoya Sheikh" }).click();
+    await page.getByRole("button", { name: "Access", exact: true }).click();
     await expect.element(page.getByText("Can see money papers")).toBeVisible();
     expect(page.getByRole("switch", { name: "Can see money papers" }).query()).toBeNull();
     expect(page.getByRole("switch", { name: "Keeps the books" }).query()).toBeNull();
     expect(page.getByText("What they can do").query()).toBeNull();
+    await page.getByRole("button", { name: "Back to Zoya Sheikh" }).click();
+    await page.getByRole("button", { name: "Sign-in and devices" }).click();
     await expect.element(page.getByRole("button", { name: "Remove" })).toBeVisible();
 
     // Co-owner page hides Remove and Invite link.
+    await page.getByRole("button", { name: "Back to Zoya Sheikh" }).click();
     await page.getByRole("button", { name: "Back to Team" }).click();
     await page.getByRole("button", { name: "Open Meera Nair" }).click();
+    await expect.element(page.getByRole("heading", { name: "Meera Nair" })).toBeVisible();
+    expect(page.getByRole("button", { name: "Sign-in and devices" }).query()).toBeNull();
     expect(page.getByRole("button", { name: "Remove" }).query()).toBeNull();
     expect(page.getByRole("button", { name: "Link for another device" }).query()).toBeNull();
   });

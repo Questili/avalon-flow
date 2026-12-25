@@ -193,6 +193,21 @@ export function useAvalonSettingsSubpage() {
 }
 
 /**
+ * Another section one step over the subpage on screen, Memory filtered to `find`: Back returns to
+ * that subpage, and closing Settings leaves both.
+ */
+export function openAvalonSettingsOver(
+  history: RouterHistory,
+  section: string,
+  find?: string,
+): void {
+  history.push(avalonSettingsHref(hereIn(history), section, { find }), {
+    ...history.location.state,
+    avalonSettingsSteps: stepsIn(history) + 1,
+  });
+}
+
+/**
  * Settings on `section` in place of the dialog `dialogParam` names, Memory filtered to `find`;
  * Back brings that dialog back.
  */

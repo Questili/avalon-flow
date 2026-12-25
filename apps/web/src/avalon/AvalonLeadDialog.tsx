@@ -56,7 +56,7 @@ import { useAvalonFormDiscard } from "./AvalonFormDiscard";
 import { AvalonAgentModelPicker } from "./AvalonAgentModelPicker";
 import { useAvalonAgentModels } from "./useAvalonAgentModels";
 import { prefillAvalonDraft } from "./avalonDraft";
-import { openAvalonAiAccounts } from "./avalonSettingsAddress";
+import { avalonSettingsSectionIn, openAvalonAiAccounts } from "./avalonSettingsAddress";
 import { avalonLeadFormAtom, type AvalonLeadFormTarget } from "./avalonLeadForm";
 
 const closeLeadForm = () => appAtomRegistry.set(avalonLeadFormAtom, null);
@@ -195,6 +195,12 @@ function AvalonLeadDialog(props: { readonly target: AvalonLeadFormTarget }) {
     // The list names chats from the directory and the profile reads the lead list.
     refreshAvalonAgents(environmentId, orgId);
     closeLeadForm();
+    if (lead !== null && avalonSettingsSectionIn(router.history.location.search) !== null) {
+      // Edited from its page in Settings, which stays.
+      const { agentId } = lead;
+      appAtomRegistry.refresh(avalonClient.agentPage({ environmentId, input: { orgId, agentId } }));
+      return;
+    }
     void navigate({
       to: "/avalon/$environmentId/$orgId/$chatId",
       params: { environmentId, orgId, chatId: saved.chatId },

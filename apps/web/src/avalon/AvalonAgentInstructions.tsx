@@ -24,7 +24,7 @@ import { Skeleton } from "../components/ui/skeleton";
 import { Textarea } from "../components/ui/textarea";
 import { useAtomCommand } from "../state/use-atom-command";
 import { avalonClient } from "./avalonClient";
-import { AvalonAgentSection } from "./AvalonLeadAccess";
+import { AvalonAgentSection, AvalonAgentText } from "./AvalonLeadAccess";
 
 /**
  * The signed-in person's own instructions for one agent, on its page for owners and teammates
@@ -143,9 +143,9 @@ export function AvalonAgentInstructions(props: {
       ) : body === "" ? (
         <p className="text-sm text-muted-foreground">{avalonInstructionsEmpty(name)}</p>
       ) : (
-        <p className="whitespace-pre-line rounded-md border border-border px-3 py-2 text-sm">
-          {body}
-        </p>
+        <AvalonAgentText>
+          <p className="whitespace-pre-line">{body}</p>
+        </AvalonAgentText>
       )}
       {problem === null ? null : (
         <p role="alert" className="text-xs text-destructive-foreground">

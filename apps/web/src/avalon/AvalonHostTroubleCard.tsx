@@ -19,6 +19,7 @@ import {
 } from "@t3tools/contracts";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
+import { useGT } from "gt-react";
 import { memo, useState } from "react";
 
 import { Button } from "../components/ui/button";
@@ -29,15 +30,25 @@ import { CardFrame } from "./AvalonCards";
 import { AvalonReceiptLine } from "./AvalonReceiptLine";
 import { avalonClient, refreshAvalonHost } from "./avalonClient";
 import { withAvalonAgentPage } from "./avalonPlaces";
-import { openAvalonAiAccounts, openAvalonSettings } from "./avalonSettingsAddress";
+import {
+  avalonSettingsSectionIn,
+  openAvalonAiAccounts,
+  openAvalonSettings,
+} from "./avalonSettingsAddress";
 import { useNowMinuteMs } from "./useAvalonClock";
 
 export type AvalonHostTapDone = { readonly line: string; readonly failed: boolean } | null;
 type Done = AvalonHostTapDone;
 
+/** The one tap a trouble's card leads with; any other waits in its fold. Null when it has none. */
+export const avalonTroubleMainAction = (
+  actions: ReadonlyArray<AvalonTroubleActionView>,
+): AvalonTroubleActionView | null =>
+  actions.find((action) => action.action !== "copy_details") ?? null;
+
 /**
- * One cause's notice in the owner's chat: what Avalon is doing, the count, and the taps that fix it.
- * The message above says what is wrong. Every tap is a fixed operation or a place to open.
+ * One cause's notice in the owner's chat: what Avalon is doing, the count, and the tap that fixes
+ * it, with any other in the fold. Every tap is a fixed operation or a place to open.
  */
 export const AvalonHostTroubleCard = memo(function AvalonHostTroubleCard(props: {
   readonly widget: Pick<AvalonWidget, "type" | "state" | "orgId">;
@@ -48,6 +59,7 @@ export const AvalonHostTroubleCard = memo(function AvalonHostTroubleCard(props: 
   const { widget, environmentId, onDone } = props;
   const now = useNowMinuteMs();
   const view = avalonHostTroubleCardView(widget, avalonHostWhen(now));
+  const gt = useGT();
   const router = useRouter();
   const navigate = useNavigate();
   const canAct = useAtomValue(avalonClient.hostFreeSpace.permissionAtom(environmentId));
@@ -97,12 +109,14 @@ export const AvalonHostTroubleCard = memo(function AvalonHostTroubleCard(props: 
       case "sign_in":
         return openAvalonAiAccounts(router.history, view.instanceId ?? undefined);
       case "open_agent":
-        return view.agentId === null
-          ? undefined
-          : void navigate({
-              to: ".",
-              search: (prev) => withAvalonAgentPage(prev, view.agentId!),
-            });
+        if (view.agentId === null) return;
+        // Within Settings the agent opens in its own section; over a chat, as the chat's sheet.
+        if (avalonSettingsSectionIn(router.history.location.search) !== null)
+          return openAvalonSettings(router.history, "agents", { open: view.agentId });
+        return void navigate({
+          to: ".",
+          search: (prev) => withAvalonAgentPage(prev, view.agentId!),
+        });
       case "open_daily_limit":
         return openAvalonSettings(router.history, "company", { at: "avalon-daily-limit" });
       case "open_connection":
@@ -125,6 +139,23 @@ export const AvalonHostTroubleCard = memo(function AvalonHostTroubleCard(props: 
     retry: AVALON_HOST_COPY.retrying,
     back_up: AVALON_HOST_COPY.backingUp,
   };
+  const main = avalonTroubleMainAction(actions);
+  const others = actions.filter((action) => action !== main);
+  const button = (action: AvalonTroubleActionView) => (
+    <Button
+      key={action.action}
+      size={action === main ? "sm" : "xs"}
+      variant={action === main ? "default" : "outline"}
+      disabled={busy !== null}
+      onClick={() => tap(action.action)}
+    >
+      {busy === action.action
+        ? (busyLabel[action.action] ?? action.label)
+        : action.action === "copy_details" && isCopied
+          ? AVALON_HOST_COPY.copied
+          : action.label}
+    </Button>
+  );
 
   const body = (
     <CardFrame eyebrow={view.title} label={view.accessibilityLabel}>
@@ -135,12 +166,6 @@ export const AvalonHostTroubleCard = memo(function AvalonHostTroubleCard(props: 
         </p>
       )}
       {elsewhere === null ? null : <p className="text-foreground">{elsewhere}</p>}
-      {view.detail === null ? null : (
-        <details className="text-xs text-muted-foreground">
-          <summary className="cursor-pointer select-none">{AVALON_HOST_COPY.details}</summary>
-          <p className="mt-1 break-words font-mono">{view.detail}</p>
-        </details>
-      )}
       {/* Once the trouble closes, the card's own line says how it ended. */}
       {done === null || view.closed ? null : (
         <p
@@ -154,24 +179,21 @@ export const AvalonHostTroubleCard = memo(function AvalonHostTroubleCard(props: 
           {done.line}
         </p>
       )}
-      {actions.length === 0 ? null : (
-        <div className="flex flex-wrap gap-2">
-          {actions.map((action, index) => (
-            <Button
-              key={action.action}
-              size="sm"
-              variant={index === 0 ? "default" : "outline"}
-              disabled={busy !== null}
-              onClick={() => tap(action.action)}
-            >
-              {busy === action.action
-                ? (busyLabel[action.action] ?? action.label)
-                : action.action === "copy_details" && isCopied
-                  ? AVALON_HOST_COPY.copied
-                  : action.label}
-            </Button>
-          ))}
-        </div>
+      {main === null ? null : <div>{button(main)}</div>}
+      {view.detail === null && others.length === 0 ? null : (
+        <details className="text-xs text-muted-foreground">
+          <summary className="cursor-pointer select-none">
+            {others.some((action) => action.action !== "copy_details")
+              ? gt`More ways to fix it`
+              : AVALON_HOST_COPY.details}
+          </summary>
+          <div className="mt-2 flex flex-col gap-2">
+            {view.detail === null ? null : <p className="break-words font-mono">{view.detail}</p>}
+            {others.length === 0 ? null : (
+              <div className="flex flex-wrap gap-2">{others.map(button)}</div>
+            )}
+          </div>
+        </details>
       )}
     </CardFrame>
   );

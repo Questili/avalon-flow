@@ -72,6 +72,12 @@ import { AVALON_BRIEFS } from "@t3tools/client-runtime/avalon/avalonCheckIns";
 import { avalonClient } from "./avalonClient";
 import { avalonSettingsAtIn, useAvalonSettingsSubpage } from "./avalonSettingsAddress";
 import { avalonTeamAddRequestAtom } from "./avalonTeamForm";
+import {
+  AVALON_TEAMMATE_PARTS,
+  avalonTeammateAddress,
+  avalonTeammateAddressed,
+  type AvalonTeammatePart,
+} from "./avalonTeamSubpage";
 import { openAvalonProfile } from "./avalonProfileState";
 import { AvalonPersonReach, AvalonReachList } from "./AvalonReach";
 import { AVALON_REACH_COPY } from "@t3tools/client-runtime/avalon/avalonReach";
@@ -226,7 +232,8 @@ function AvalonTeamBody(props: AvalonTeamTarget) {
   const gt = useGT();
   const m = useMessages();
   const rows = list === null ? null : avalonTeamView(list, edits, team.ownerPersonId, m);
-  const named = avalonTeammateAt(rows ?? [], subpage.open === "" ? null : subpage.open);
+  const addressed = avalonTeammateAddressed(subpage.open);
+  const named = avalonTeammateAt(rows ?? [], addressed.key);
   // Your own row is your profile; there is no access of yours to manage here.
   const open = named?.state === "you" ? null : named;
   const alone = rows !== null && rows.every((row) => row.state === "you");
@@ -287,26 +294,27 @@ function AvalonTeamBody(props: AvalonTeamTarget) {
     );
   if (open !== null)
     return (
-      <AvalonSettingsSubpage
-        title={open.name}
-        backTo={AVALON_TEAM_TITLE}
-        onBack={() => subpage.leave()}
-      >
+      <>
         <AvalonTeammatePage
+          key={open.key}
           teammate={open}
+          part={addressed.part}
           environmentId={environmentId}
           orgId={orgId}
           actions={actions}
           viewer={team.viewer}
           problem={edits.problem}
           onMade={(invite) => {
-            subpage.leave();
+            // A first invite's page goes with the link it replaces.
+            if (open.personId === null) subpage.leave();
             setMade({ stage: "link", invite });
           }}
+          onOpenPart={(part) => subpage.enter(avalonTeammateAddress(open.key, part))}
+          onClosePart={() => subpage.leave(open.key)}
           onClose={() => subpage.leave()}
         />
         {inviteDialog}
-      </AvalonSettingsSubpage>
+      </>
     );
   return (
     <AvalonSettingsPage>
@@ -411,11 +419,14 @@ function AvalonTeamBody(props: AvalonTeamTarget) {
 }
 
 /**
- * One teammate's own page inside Team: their profile and away, what they can do and see, their
- * Spaces, who they can message, their link and devices, and Remove access last.
+ * One teammate's own page inside Team: who they are, then a row for each of its three pages, which
+ * hold their access, who they can message, and their devices with Remove access. Someone who hasn't
+ * joined has only their link.
  */
 function AvalonTeammatePage(props: {
   readonly teammate: AvalonTeammate;
+  /** Which of its pages the address names; one this teammate or reader hasn't got shows this one. */
+  readonly part: AvalonTeammatePart | null;
   readonly environmentId: EnvironmentId;
   readonly orgId: AvalonOrgId;
   readonly actions: AvalonTeamActions;
@@ -423,114 +434,60 @@ function AvalonTeammatePage(props: {
   /** The team's last refused change, said here as on the list. */
   readonly problem: string | null;
   readonly onMade: (invite: AvalonMadeInvite) => void;
+  readonly onOpenPart: (part: AvalonTeammatePart) => void;
+  readonly onClosePart: () => void;
   readonly onClose: () => void;
 }) {
   const { teammate, actions } = props;
+  const { name, personId, places } = teammate;
   const target = { environmentId: props.environmentId, orgId: props.orgId };
+  const gt = useGT();
+  const m = useMessages();
   const mayManagePeople = useAtomValue(
     avalonClient.inviteCreate.permissionAtom(props.environmentId),
   );
+  const mayRestrict = useAtomValue(avalonClient.reachSet.permissionAtom(props.environmentId));
+  const ownerLevel = useAvalonOwnerLevel(props.environmentId);
   const offered = avalonTeammateActions(teammate, props.viewer, mayManagePeople);
-  const [kindAsked, setKindAsked] = useState<AvalonPeopleSetAccessInput["access"] | null>(null);
-  const kind = avalonTeammateKind(teammate);
-  const m = useMessages();
-  const kindDetail = AVALON_ACCESS_CHOICES.find((choice) => choice.access === kind)?.detail;
-  const kindCopy =
-    kindAsked === null
-      ? null
-      : avalonAccessChangeCopy(teammate.name, kindAsked, teammate.backAs !== null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState(false);
   const [cancelling, setCancelling] = useState(false);
-  const removal = avalonRemoveAccessCopy(teammate.name);
-  const personId = teammate.personId;
-  const ownerLevel = useAvalonOwnerLevel(props.environmentId);
+  const kind = AVALON_ACCESS_CHOICES.find(
+    (choice) => choice.access === avalonTeammateKind(teammate),
+  );
   const agentsLine = avalonTeammateAgentsLine(teammate);
+  const kindEditable = avalonTeammateKindEditable(teammate, props.viewer);
   const removable = offered.remove && personId !== null;
+  const has: Record<AvalonTeammatePart, boolean> = {
+    access: personId !== null && (kindEditable || places !== null),
+    messages: personId !== null && (agentsLine !== null || mayRestrict),
+    devices: removable,
+  };
+  const part = props.part !== null && has[props.part] ? props.part : null;
+  const titles: Record<AvalonTeammatePart, string> = {
+    access: AVALON_TEAMMATE_PAGE.access,
+    messages: gt`Who they can message`,
+    devices: gt`Sign-in and devices`,
+  };
 
   const makeLink = async () => {
     if (busy) return;
     setBusy(true);
     setProblem(null);
     const made = await actions.makeLink({
-      displayName: teammate.name,
-      personId: teammate.personId,
+      displayName: name,
+      personId,
       replaces: teammate.inviteId,
     });
     setBusy(false);
     if (made.ok) props.onMade(made.invite);
     else setProblem(made.problem);
   };
-
-  return (
-    // Their kind is on the Team row already; the line earns the top only when something is out.
-    <AvalonSettingsPage {...(teammate.status === null ? {} : { purpose: teammate.detail })}>
-      {personId === null ? null : (
-        <AvalonSettingsSection>
-          <AvalonSettingsRow
-            leading={<AvalonAvatar avatar={teammate.avatar} size="sm" />}
-            title={AVALON_TEAMMATE_PAGE.profile}
-            detail={teammate.roles === "" ? undefined : teammate.roles}
-            openLabel={AVALON_TEAMMATE_PAGE.openProfile(teammate.name)}
-            onOpen={() => openAvalonProfile({ ...target, personId })}
-          />
-          <AvalonTeammateAway {...target} personId={personId} />
-          {props.viewer === "owner" || props.viewer === "co_owner" ? (
-            <AvalonTeammateGithubLogin {...target} personId={personId} />
-          ) : null}
-        </AvalonSettingsSection>
-      )}
-      {avalonTeammateKindEditable(teammate, props.viewer) ? (
-        <AvalonSettingsSection
-          title={teammate.backAs === null ? AVALON_TEAM_COPY.canDo : AVALON_TEAM_COPY.canDoBack}
-          description={kindDetail === undefined ? undefined : m(kindDetail)}
-          problem={props.problem}
-        >
-          <AvalonSettingsRow
-            title={AVALON_TEAMMATE_PAGE.access}
-            control={
-              <AvalonSettingsChoice
-                label={AVALON_TEAMMATE_PAGE.access}
-                value={kind === "owner" ? null : kind}
-                disabled={busy}
-                options={AVALON_ACCESS_CHOICES.map((choice) => ({
-                  value: choice.access,
-                  label: m(choice.label),
-                }))}
-                onChange={setKindAsked}
-              />
-            }
-          />
-        </AvalonSettingsSection>
-      ) : null}
-      {teammate.places === null || personId === null ? null : (
-        <AvalonTeammatePlaces {...target} places={teammate.places} personId={personId} />
-      )}
-      {teammate.places === null || personId === null || !ownerLevel ? null : (
-        <EnginePersonSpaces target={target} person={personId} name={teammate.name} />
-      )}
-      {personId === null ? (
-        <AvalonSettingsSection title={AVALON_REACH_COPY.agentsTitle}>
-          <AvalonSettingsEmpty>{AVALON_REACH_COPY.notJoined(teammate.name)}</AvalonSettingsEmpty>
-        </AvalonSettingsSection>
-      ) : (
-        <>
-          {agentsLine === null ? null : (
-            <AvalonSettingsSection title={AVALON_REACH_COPY.agentsTitle}>
-              <AvalonSettingsEmpty>{agentsLine}</AvalonSettingsEmpty>
-            </AvalonSettingsSection>
-          )}
-          <AvalonPersonReach
-            {...target}
-            personId={personId}
-            name={teammate.name}
-            ownerLevel={agentsLine !== null}
-          />
-        </>
-      )}
-      {offered.link === null ? null : (
-        <AvalonSettingsSection problem={problem}>
+  const { cancel } = offered;
+  const link =
+    offered.link === null && cancel === null ? null : (
+      <AvalonSettingsSection problem={problem}>
+        {offered.link === null ? null : (
           <AvalonSettingsRow
             title={AVALON_TEAMMATE_PAGE.link}
             wrap
@@ -547,105 +504,251 @@ function AvalonTeammatePage(props: {
               </Button>
             }
           />
-        </AvalonSettingsSection>
-      )}
-      {removable && teammate.state === "joined" ? (
-        <AvalonTeammateDevices {...target} personId={personId} />
-      ) : null}
-      {offered.cancel === null && !removable ? null : (
-        <AvalonSettingsSection>
-          {!removable || !ownerLevel ? null : (
-            <EngineHeldRow target={target} person={personId} name={teammate.name} />
+        )}
+        {cancel === null ? null : (
+          <AvalonSettingsRow
+            title={AVALON_TEAMMATE_PAGE.unopened}
+            wrap
+            detail={AVALON_TEAMMATE_PAGE.cancelDetail}
+            control={
+              <Button
+                size="sm"
+                variant="destructive-outline"
+                disabled={busy}
+                onClick={() => setCancelling(true)}
+              >
+                {cancel.label}
+              </Button>
+            }
+          />
+        )}
+        {cancel === null ? null : (
+          <AvalonConfirm
+            ask={
+              cancelling
+                ? {
+                    title: cancel.title,
+                    detail: cancel.detail,
+                    action: cancel.label,
+                    cancel: cancel.keep,
+                    destructive: true,
+                  }
+                : null
+            }
+            onConfirm={() => {
+              if (teammate.inviteId === null) return;
+              // Shown at once; the page says so if the host refuses.
+              void actions.cancelInvite(teammate.inviteId);
+              if (personId === null) props.onClose();
+            }}
+            onClose={() => setCancelling(false)}
+          />
+        )}
+      </AvalonSettingsSection>
+    );
+
+  if (part !== null && personId !== null)
+    return (
+      <AvalonSettingsSubpage
+        title={titles[part]}
+        within={name}
+        backTo={name}
+        onBack={props.onClosePart}
+      >
+        <AvalonSettingsPage>
+          {part === "access" ? (
+            <>
+              {kindEditable ? (
+                <AvalonTeammateKind
+                  teammate={teammate}
+                  personId={personId}
+                  actions={actions}
+                  problem={props.problem}
+                />
+              ) : null}
+              {places === null ? null : (
+                <AvalonTeammatePlaces {...target} places={places} personId={personId} />
+              )}
+              {places === null || !ownerLevel ? null : (
+                <EnginePersonSpaces target={target} person={personId} name={name} />
+              )}
+            </>
+          ) : part === "messages" ? (
+            <>
+              {agentsLine === null ? null : (
+                <AvalonSettingsSection title={AVALON_REACH_COPY.agentsTitle}>
+                  <AvalonSettingsEmpty>{agentsLine}</AvalonSettingsEmpty>
+                </AvalonSettingsSection>
+              )}
+              <AvalonPersonReach
+                {...target}
+                personId={personId}
+                name={name}
+                ownerLevel={agentsLine !== null}
+              />
+            </>
+          ) : (
+            <>
+              {link}
+              {teammate.state === "joined" ? (
+                <AvalonTeammateDevices {...target} personId={personId} />
+              ) : null}
+              <AvalonTeammateRemoval
+                {...target}
+                name={name}
+                personId={personId}
+                ownerLevel={ownerLevel}
+                problem={props.problem}
+                onRemove={() => {
+                  // Said on their page if the host refuses.
+                  void actions.removeAccess(personId);
+                  props.onClosePart();
+                }}
+              />
+            </>
           )}
-          {offered.cancel === null ? null : (
+        </AvalonSettingsPage>
+      </AvalonSettingsSubpage>
+    );
+
+  const details: Record<AvalonTeammatePart, string | undefined> = {
+    access: kind === undefined ? undefined : m(kind.label),
+    messages: undefined,
+    devices: cancel === null ? undefined : AVALON_TEAMMATE_PAGE.unopened,
+  };
+  const parts = AVALON_TEAMMATE_PARTS.filter((one) => has[one]);
+  return (
+    <AvalonSettingsSubpage title={name} backTo={AVALON_TEAM_TITLE} onBack={props.onClose}>
+      {/* Their kind is on its own row; the line earns the top only when something is out. */}
+      <AvalonSettingsPage {...(teammate.status === null ? {} : { purpose: teammate.detail })}>
+        {personId === null ? null : (
+          <AvalonSettingsSection>
             <AvalonSettingsRow
-              title={AVALON_TEAMMATE_PAGE.unopened}
-              wrap
-              detail={AVALON_TEAMMATE_PAGE.cancelDetail}
-              control={
-                <Button
-                  size="sm"
-                  variant="destructive-outline"
-                  disabled={busy}
-                  onClick={() => setCancelling(true)}
-                >
-                  {offered.cancel.label}
-                </Button>
-              }
+              leading={<AvalonAvatar avatar={teammate.avatar} size="sm" />}
+              title={name}
+              detail={teammate.roles === "" ? AVALON_TEAMMATE_PAGE.profile : teammate.roles}
+              openLabel={AVALON_TEAMMATE_PAGE.openProfile(name)}
+              onOpen={() => openAvalonProfile({ ...target, personId })}
             />
-          )}
-          {removable ? (
-            <AvalonSettingsRow
-              title={AVALON_TEAMMATE_PAGE.removeTitle}
-              wrap
-              detail={AVALON_TEAMMATE_PAGE.removeDetail}
-              control={
-                <Button
-                  size="sm"
-                  variant="destructive-outline"
-                  disabled={busy}
-                  onClick={() => setConfirming(true)}
-                >
-                  {AVALON_TEAMMATE_PAGE.remove}
-                </Button>
-              }
-            />
-          ) : null}
-        </AvalonSettingsSection>
-      )}
+            <AvalonTeammateAway {...target} personId={personId} />
+            {props.viewer === "owner" || props.viewer === "co_owner" ? (
+              <AvalonTeammateGithubLogin {...target} personId={personId} />
+            ) : null}
+          </AvalonSettingsSection>
+        )}
+        {parts.length === 0 ? null : (
+          <AvalonSettingsSection problem={props.problem}>
+            {parts.map((one) => (
+              <AvalonSettingsRow
+                key={one}
+                title={titles[one]}
+                detail={details[one]}
+                openLabel={titles[one]}
+                onOpen={() => props.onOpenPart(one)}
+              />
+            ))}
+          </AvalonSettingsSection>
+        )}
+        {personId === null ? (
+          <AvalonSettingsSection title={AVALON_REACH_COPY.agentsTitle}>
+            <AvalonSettingsEmpty>{AVALON_REACH_COPY.notJoined(name)}</AvalonSettingsEmpty>
+          </AvalonSettingsSection>
+        ) : null}
+        {has.devices ? null : link}
+      </AvalonSettingsPage>
+    </AvalonSettingsSubpage>
+  );
+}
+
+/** What kind of teammate they are, asked before it changes. */
+function AvalonTeammateKind(props: {
+  readonly teammate: AvalonTeammate;
+  readonly personId: AvalonPersonId;
+  readonly actions: AvalonTeamActions;
+  readonly problem: string | null;
+}) {
+  const { teammate, personId, actions } = props;
+  const m = useMessages();
+  const [asked, setAsked] = useState<AvalonPeopleSetAccessInput["access"] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const kind = avalonTeammateKind(teammate);
+  const detail = AVALON_ACCESS_CHOICES.find((choice) => choice.access === kind)?.detail;
+  const copy =
+    asked === null ? null : avalonAccessChangeCopy(teammate.name, asked, teammate.backAs !== null);
+  return (
+    <AvalonSettingsSection
+      title={teammate.backAs === null ? AVALON_TEAM_COPY.canDo : AVALON_TEAM_COPY.canDoBack}
+      description={detail === undefined ? undefined : m(detail)}
+      problem={props.problem}
+    >
+      <AvalonSettingsRow
+        title={AVALON_TEAMMATE_PAGE.access}
+        control={
+          <AvalonSettingsChoice
+            label={AVALON_TEAMMATE_PAGE.access}
+            value={kind === "owner" ? null : kind}
+            disabled={busy}
+            options={AVALON_ACCESS_CHOICES.map((choice) => ({
+              value: choice.access,
+              label: m(choice.label),
+            }))}
+            onChange={setAsked}
+          />
+        }
+      />
       <AvalonConfirm
         ask={
-          kindCopy === null
-            ? null
-            : { title: kindCopy.title, detail: kindCopy.detail, action: kindCopy.confirm }
+          copy === null ? null : { title: copy.title, detail: copy.detail, action: copy.confirm }
         }
         onConfirm={() => {
-          const access = kindAsked;
-          if (teammate.personId === null || access === null) return;
+          if (asked === null) return;
           setBusy(true);
-          void actions.setAccess(teammate.personId, access).finally(() => setBusy(false));
+          void actions.setAccess(personId, asked).finally(() => setBusy(false));
         }}
-        onClose={() => setKindAsked(null)}
+        onClose={() => setAsked(null)}
+      />
+    </AvalonSettingsSection>
+  );
+}
+
+/** What they hold, handed on before they go, then Remove access. */
+function AvalonTeammateRemoval(
+  props: AvalonTeamTarget & {
+    readonly name: string;
+    readonly personId: AvalonPersonId;
+    readonly ownerLevel: boolean;
+    readonly problem: string | null;
+    readonly onRemove: () => void;
+  },
+) {
+  const { name, personId, environmentId, orgId } = props;
+  const [confirming, setConfirming] = useState(false);
+  const copy = avalonRemoveAccessCopy(name);
+  return (
+    <AvalonSettingsSection problem={props.problem}>
+      {props.ownerLevel ? (
+        <EngineHeldRow target={{ environmentId, orgId }} person={personId} name={name} />
+      ) : null}
+      <AvalonSettingsRow
+        title={AVALON_TEAMMATE_PAGE.removeTitle}
+        wrap
+        detail={AVALON_TEAMMATE_PAGE.removeDetail}
+        control={
+          <Button size="sm" variant="destructive-outline" onClick={() => setConfirming(true)}>
+            {AVALON_TEAMMATE_PAGE.remove}
+          </Button>
+        }
       />
       <AvalonConfirm
         ask={
           confirming
-            ? {
-                title: removal.title,
-                detail: removal.detail,
-                action: removal.confirm,
-                destructive: true,
-              }
+            ? { title: copy.title, detail: copy.detail, action: copy.confirm, destructive: true }
             : null
         }
-        onConfirm={() => {
-          if (teammate.personId !== null) void actions.removeAccess(teammate.personId);
-        }}
+        onConfirm={props.onRemove}
         onClose={() => setConfirming(false)}
       />
-      {offered.cancel === null ? null : (
-        <AvalonConfirm
-          ask={
-            cancelling
-              ? {
-                  title: offered.cancel.title,
-                  detail: offered.cancel.detail,
-                  action: offered.cancel.label,
-                  cancel: offered.cancel.keep,
-                  destructive: true,
-                }
-              : null
-          }
-          onConfirm={() => {
-            if (teammate.inviteId === null) return;
-            // Shown at once; the page says so if the host refuses.
-            void actions.cancelInvite(teammate.inviteId);
-            if (teammate.personId === null) props.onClose();
-          }}
-          onClose={() => setCancelling(false)}
-        />
-      )}
-    </AvalonSettingsPage>
+    </AvalonSettingsSection>
   );
 }
 

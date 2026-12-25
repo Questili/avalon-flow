@@ -22,6 +22,7 @@ import { Button } from "../components/ui/button";
 import { cn } from "../lib/utils";
 import { isChatOnlySession } from "./avalonChatOnlySession";
 import { AvalonConnectServer } from "./AvalonConnectServer";
+import { AvalonConnectionsSettings } from "./AvalonConnections";
 import { AvalonSettingsNotifications } from "./settings/AvalonNotificationsPage";
 import { useAvalonProfiles } from "./avalonPictures";
 import { avalonSettingsPageHolding } from "./avalonSettingsHolding";
@@ -53,7 +54,6 @@ import {
   AvalonUsagePanel,
 } from "./settings/AvalonComputerPanels";
 import { AvalonCompanyPage } from "./settings/AvalonCompanyPage";
-import { AvalonConnectionsPage } from "./settings/AvalonConnectionsPage";
 import { AvalonDevicesPage } from "./settings/AvalonDevicesPage";
 import { AvalonGuidesPage } from "./settings/AvalonGuidesPage";
 import { AvalonHostPage } from "./settings/AvalonHostPage";
@@ -344,7 +344,7 @@ function AvalonSettingsPageBody(props: {
     case "agents":
       return <AvalonAgentsPage {...target} />;
     case "connections":
-      return <AvalonConnectionsPage />;
+      return <AvalonConnectionsSettings />;
     case "memory":
       return <AvalonMemoryPage {...target} />;
     case "rules":

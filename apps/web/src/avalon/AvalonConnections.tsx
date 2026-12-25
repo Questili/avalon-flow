@@ -25,6 +25,7 @@ import {
   type AvalonConnectionDraft,
   type AvalonConnectionStatus,
 } from "@t3tools/client-runtime/avalon/avalonConnections";
+import { AVALON_GITHUB_WATCH_COPY as GITHUB_REPOS } from "@t3tools/client-runtime/avalon/avalonGitHub";
 import { AVALON_MAIL_RULES as RULES } from "@t3tools/client-runtime/avalon/avalonMailRules";
 import { avalonFold } from "@t3tools/client-runtime/avalon/avalonFold";
 import { formatAvalonTime } from "@t3tools/client-runtime/avalon/avalonScreenState";
@@ -40,7 +41,7 @@ import type {
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { PlusIcon } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
@@ -61,7 +62,11 @@ import { AvalonConnectionIcon } from "./AvalonConnectionIcon";
 import { AvalonServiceCombobox } from "./AvalonServiceCombobox";
 import { AvalonConnectionPage } from "./AvalonConnectionPage";
 import { OwnerClientSetup, openSignInWindow, SignInWaiting } from "./AvalonConnectionSignIn";
-import { AvalonGitHubConnect, AvalonGitHubPage } from "./AvalonGitHubConnect";
+import {
+  AvalonGitHubConnect,
+  AvalonGitHubPage,
+  AvalonGitHubReposPage,
+} from "./AvalonGitHubConnect";
 import { AvalonGuideLink } from "./AvalonGuideLink";
 import { AvalonMyMailbox, AvalonPeopleMailboxes } from "./AvalonMyMailbox";
 import { AvalonOwnConnections, AvalonTeammatesConnections } from "./AvalonOwnConnections";
@@ -81,6 +86,7 @@ import {
   useAvalonCompanyMailRules,
 } from "./settings/AvalonMailRules";
 import { AvalonMailRuleNew } from "./settings/AvalonMailRuleNew";
+import { AvalonOwnSubpage } from "./settings/AvalonOwnSubpage";
 import {
   AvalonSettingsAnchor,
   AvalonSettingsEmpty,
@@ -103,7 +109,11 @@ type Adding = { readonly title: string; readonly offered: ReadonlyArray<AvalonCo
 const isMailService = (service: AvalonConnectionService) =>
   service.service === "google" || service.service === "microsoft";
 
-/** Settings → Connections: the company's mail, GitHub and other services, then the reader's own, then charts. */
+/**
+ * Settings → Connections, one page for everyone: the company's mail, GitHub and other services for
+ * whoever holds Connections, then the reader's own, then teammates' and charts. A row opens its own
+ * page within it.
+ */
 export function AvalonConnectionsSettings() {
   const m = useMessages();
   const target = avalonHostKeptTarget(useAvalonHost());
@@ -119,6 +129,83 @@ export function AvalonConnectionsSettings() {
 }
 
 function Connections(props: Target) {
+  // The owner level, or a teammate handed `connections`, as the host gates `avalon.connections.add`.
+  const manages = useAtomValue(avalonClient.connectionAdd.permissionAtom(props.environmentId));
+  const ownerLevel = useAvalonOwnerLevel(props.environmentId);
+  return manages || ownerLevel ? <CompanyConnections {...props} /> : <OwnConnections {...props} />;
+}
+
+/** The page's one order. Without `company` it holds only the reader's own. */
+function ConnectionsPage(props: {
+  readonly target: Target;
+  readonly onOpen: (subpage: AvalonConnectionsSubpage) => void;
+  readonly company?: ReactNode;
+  /** The rules on the reader's own mailboxes, where the company's have no list of their own. */
+  readonly ownRules?: ReactNode;
+  readonly after?: ReactNode;
+}) {
+  const m = useMessages();
+  const { target, onOpen } = props;
+  const openMine = (id: AvalonConnectionId) => onOpen({ kind: "mine", id });
+  return (
+    <AvalonSettingsPage purpose={<AvalonGuideLink context="connections" />}>
+      {props.company}
+      <AvalonSettingsAnchor searchId="avalon-own-mail">
+        <AvalonMyMailbox {...target} title={m(LIST.ownMail)} onOpen={openMine} />
+      </AvalonSettingsAnchor>
+      {props.ownRules}
+      <AvalonSettingsAnchor searchId="avalon-own-connections">
+        <AvalonOwnConnections {...target} onOpen={openMine} />
+      </AvalonSettingsAnchor>
+      {props.after}
+    </AvalonSettingsPage>
+  );
+}
+
+/** A teammate's page: only their own mailboxes, the rules on them, and their key connections. */
+function OwnConnections(props: Target) {
+  const m = useMessages();
+  const subpage = useAvalonSettingsSubpage();
+  const open = avalonConnectionsSubpageAt(subpage.open);
+  const enter = (next: AvalonConnectionsSubpage) =>
+    subpage.enter(avalonConnectionsSubpageAddress(next));
+  const back = () => subpage.leave();
+  // The other subpages are the company's; a teammate's rules are on the page itself.
+  if (open?.kind === "rule")
+    return (
+      <AvalonSettingsSubpage title={RULES.pageTitle} backTo={m(COPY.title)} onBack={back}>
+        <AvalonMailRulePage
+          {...props}
+          connectionId={open.id}
+          ruleId={open.ruleId}
+          removed={open.removed}
+          onGone={back}
+        />
+      </AvalonSettingsSubpage>
+    );
+  const list = (
+    <ConnectionsPage
+      target={props}
+      onOpen={enter}
+      ownRules={
+        <AvalonMailRulesBlock
+          {...props}
+          mine
+          onOpen={(ruleId, removed, connectionId) =>
+            enter({ kind: "rule", id: connectionId, ruleId, removed, fromAll: false })
+          }
+        />
+      }
+    />
+  );
+  return open?.kind === "mine" ? (
+    <AvalonOwnSubpage target={props} id={open.id} onBack={back} otherwise={list} />
+  ) : (
+    list
+  );
+}
+
+function CompanyConnections(props: Target) {
   const { environmentId, orgId } = props;
   const result = useAtomValue(avalonClient.connections({ environmentId, input: { orgId } }));
   // A failed re-read keeps the last list; its time says how old it is.
@@ -217,6 +304,7 @@ function ConnectionsBody(
     return (
       <AvalonSettingsSubpage
         title={RULES.pageTitle}
+        within={open.fromAll ? RULES.allTitle : address}
         backTo={open.fromAll ? RULES.allTitle : address}
         onBack={up}
       >
@@ -256,7 +344,27 @@ function ConnectionsBody(
   if (open?.kind === "github" && ownerLevel)
     return (
       <AvalonSettingsSubpage title={m(COPY.github)} backTo={m(COPY.title)} onBack={back}>
-        <AvalonGitHubPage environmentId={environmentId} orgId={orgId} />
+        <AvalonGitHubPage
+          environmentId={environmentId}
+          orgId={orgId}
+          onOpenRepos={(account) => setOpen({ kind: "githubRepos", account })}
+        />
+      </AvalonSettingsSubpage>
+    );
+  if (open?.kind === "githubRepos" && ownerLevel)
+    return (
+      <AvalonSettingsSubpage
+        title={open.account ?? GITHUB_REPOS.reposTitle}
+        within={m(COPY.github)}
+        backTo={m(COPY.github)}
+        onBack={() => subpage.leave(avalonConnectionsSubpageAddress({ kind: "github" }))}
+      >
+        <AvalonGitHubReposPage
+          key={open.account}
+          environmentId={environmentId}
+          orgId={orgId}
+          account={open.account}
+        />
       </AvalonSettingsSubpage>
     );
   const ruleMailboxes = avalonRuleMailboxes(accounts);
@@ -311,8 +419,8 @@ function ConnectionsBody(
   };
   const firstStopped = stopped[0];
 
-  return (
-    <AvalonSettingsPage purpose={<AvalonGuideLink context="connections" />}>
+  const company = (
+    <>
       {props.staleSince === null ? null : (
         <Alert>
           <AlertTitle>{LIST.stale(formatAvalonTime(new Date(props.staleSince)), m)}</AlertTitle>
@@ -467,13 +575,10 @@ function ConnectionsBody(
           )}
         </AvalonSettingsSection>
       )}
-      <AvalonSettingsAnchor searchId="avalon-own-mail">
-        <AvalonMyMailbox environmentId={environmentId} orgId={orgId} title={m(LIST.ownMail)} />
-      </AvalonSettingsAnchor>
-      <AvalonSettingsAnchor searchId="avalon-own-connections">
-        <AvalonOwnConnections environmentId={environmentId} orgId={orgId} />
-      </AvalonSettingsAnchor>
-      <AvalonVisualHosts environmentId={environmentId} orgId={orgId} />
+    </>
+  );
+  const after = (
+    <>
       <AvalonPeopleMailboxes
         environmentId={environmentId}
         orgId={orgId}
@@ -484,6 +589,7 @@ function ConnectionsBody(
         orgId={orgId}
         connections={view?.theirs ?? []}
       />
+      <AvalonVisualHosts environmentId={environmentId} orgId={orgId} />
       {adding !== null && view !== null ? (
         <AddDialog
           title={adding.title}
@@ -498,7 +604,25 @@ function ConnectionsBody(
           }}
         />
       ) : null}
-    </AvalonSettingsPage>
+    </>
+  );
+  const list = (
+    <ConnectionsPage
+      target={{ environmentId, orgId }}
+      onOpen={setOpen}
+      company={company}
+      after={after}
+    />
+  );
+  return open?.kind === "mine" ? (
+    <AvalonOwnSubpage
+      target={{ environmentId, orgId }}
+      id={open.id}
+      onBack={back}
+      otherwise={list}
+    />
+  ) : (
+    list
   );
 }
 

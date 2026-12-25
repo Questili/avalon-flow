@@ -33,6 +33,8 @@ export function AvalonSettingsSubpage(props: {
   readonly title: string;
   /** The page it returns to, for the arrow's label: "Connections". */
   readonly backTo: string;
+  /** The subpage it was opened from, named before it in the trail: a teammate, a mailbox. */
+  readonly within?: string;
   readonly onBack: () => void;
   readonly children: ReactNode;
 }) {
@@ -58,6 +60,14 @@ export function AvalonSettingsSubpage(props: {
         ? null
         : createPortal(
             <>
+              {props.within === undefined ? null : (
+                <>
+                  <WorkspaceBreadcrumbSeparator className="max-sm:hidden" />
+                  <WorkspaceBreadcrumbItem className="shrink max-sm:hidden">
+                    <span className="truncate">{props.within}</span>
+                  </WorkspaceBreadcrumbItem>
+                </>
+              )}
               <WorkspaceBreadcrumbSeparator />
               <WorkspaceBreadcrumbItem current>
                 <span key={props.title} ref={named} tabIndex={-1} className="truncate outline-none">
