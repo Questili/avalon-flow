@@ -25,7 +25,10 @@ import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useEffect, useRef } from "react";
 import { type TextInputInstance, View } from "react-native";
 
+import { Button } from "../../../components/ui/Button";
 import { IconButton } from "../../../components/ui/IconButton";
+import { ListRowLayout } from "../../../components/ui/ListRowLayout";
+import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
 import { GroupSlice } from "../../../components/ui/RecordRow";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
@@ -120,6 +123,7 @@ function Live(props: { readonly target: AvalonWorkTarget; readonly params: Param
       block={block}
       column={column}
       seq={state.value.seq}
+      readAt={state.value.readAt}
       today={state.value.today}
       onRefresh={refresh}
     />
@@ -133,6 +137,7 @@ function Filling(props: {
   readonly block: AvalonEngineListBlock;
   readonly column: AvalonEngineColumn;
   readonly seq: number;
+  readonly readAt: number;
   readonly today: string | undefined;
   readonly onRefresh: () => void;
 }) {
@@ -173,8 +178,8 @@ function Filling(props: {
       finished.current = true;
     },
   });
-  const { count, says } = filling;
-  const leave = useAvalonAskBeforeDiscard(count > 0, filling.drop);
+  const { count, missing, says, stale } = filling;
+  const leave = useAvalonAskBeforeDiscard(count > 0 || missing.length > 0, filling.drop);
   const rows = filling.rows ?? [];
   const list = useRef<LegendListRef>(null);
   const inputs = useRef(new Map<string, TextInputInstance>());
@@ -278,7 +283,7 @@ function Filling(props: {
           label: m(AVALON_COLUMN_COPY.save(count)),
           onPress: () => void save(),
           loading: filling.saving,
-          disabled: count === 0 || !online,
+          disabled: count === 0 || filling.saving || !online,
         }}
       />
       <ScreenContent surface="screen">
@@ -301,8 +306,44 @@ function Filling(props: {
                 {online ? null : (
                   <AvalonWorkStaleNotice
                     environmentId={target.environmentId}
+                    readAt={props.readAt}
                     onRetry={props.onRefresh}
                   />
+                )}
+                {stale === null ? null : (
+                  <Notice
+                    message={stale}
+                    action={{ label: m(AVALON_RETRY), onPress: filling.retry }}
+                  />
+                )}
+                {missing.length === 0 ? null : (
+                  <View className="gap-2">
+                    <Notice
+                      tone="danger"
+                      message={m(AVALON_COLUMN_COPY.removedFromList(missing.length))}
+                      action={{
+                        label: m(AVALON_COLUMN_COPY.discardRemoved),
+                        onPress: () => filling.dropMissing(),
+                      }}
+                    />
+                    <ListSection>
+                      {missing.map((one) => (
+                        <ListRowLayout
+                          key={one.id}
+                          label={one.title}
+                          description={m(AVALON_COLUMN_COPY.removedRowDetail)}
+                          accessory={
+                            <Button
+                              tone="secondary"
+                              size="compact"
+                              label={m(AVALON_COLUMN_COPY.discardRemoved)}
+                              onPress={() => filling.dropMissing(one.id)}
+                            />
+                          }
+                        />
+                      ))}
+                    </ListSection>
+                  </View>
                 )}
                 {says === null ? null : <Notice tone="danger" message={says} />}
               </View>

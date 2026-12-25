@@ -25,12 +25,18 @@ import {
   type AvalonBillTone,
 } from "@t3tools/client-runtime/avalon/avalonBills";
 import { avalonWorkRefused } from "@t3tools/client-runtime/avalon/avalonWork";
-import { EnvironmentId, AVALON_NO_CURRENCY, type AvalonFileRef } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  AVALON_NO_CURRENCY,
+  type AvalonAgentId,
+  type AvalonFileRef,
+} from "@t3tools/contracts";
 import { Image as ExpoImage } from "expo-image";
 import { memo, useEffect, useRef, useState } from "react";
 import { Pressable, useWindowDimensions, View } from "react-native";
 
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
+import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "../../components/ui/AppBar";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -45,6 +51,7 @@ import { assetImageSource } from "../../lib/assetImageSource";
 import { cn } from "../../lib/cn";
 import { useNowMinuteMs } from "../../lib/clock";
 import { useAssetUrl } from "../../state/assets";
+import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
 import { AvalonAddressSentence } from "./components/AvalonSenderAddress";
 import { avalonWholeWords } from "./components/avalonTextGrows";
 import { targetOf } from "./components/AvalonFormShell";
@@ -61,12 +68,12 @@ import { useAvalonFileSendMaxBytes } from "./components/AvalonSendToChatSheet";
 import { AvalonSharedFileOffers } from "./AvalonSharedFileScreen";
 import { avalonBillFixParamsOf } from "./state/avalonBillsPick";
 import { useAvalonHomeCurrency } from "./state/useAvalonMoney";
+import { AVALON_BILL_SCAN } from "./state/avalonBillScan";
+import { useAvalonBillScan } from "./state/useAvalonBillScan";
 import {
   useAvalonBillActions,
   useAvalonBillBatch,
   useAvalonBillBatchesList,
-  useAvalonBillReader,
-  useAvalonCanScanBills,
 } from "./state/useAvalonBills";
 import { useAvalonOpenBillsChat } from "./state/useAvalonOpenChat";
 import type { AvalonWorkTarget } from "./state/useAvalonWork";
@@ -101,25 +108,20 @@ export function AvalonBillsAddScreen({ route }: StaticScreenProps<AvalonBillsAdd
 }
 
 function OpenBillsChat(props: AvalonWorkTarget & { readonly batch: AvalonSharedBatch }) {
-  const reader = useAvalonBillReader(props);
-  const canScan = useAvalonCanScanBills(props);
-  // Once alternatives are visible, a reconnect must not pull the person into a different chat.
-  const [selected] = useState(canScan ? reader?.agentId : undefined);
+  const scan = useAvalonBillScan(props);
+  // Once alternatives are visible, a reconnect must not pull the person into a different chat: they
+  // say why bills can't be scanned, and offer it again themselves once they can be.
+  const [reader] = useState(scan._tag === "ready" ? scan.reader.agentId : null);
   const [failed, setFailed] = useState<string | null>(null);
-  if (!canScan || reader == null || selected !== reader.agentId || failed !== null)
-    return (
-      <AvalonSharedFileOffers
-        {...props}
-        problem={failed ?? (reader === null ? AVALON_BILLS.noReader : undefined)}
-      />
-    );
-  return <PrepareBills {...props} reader={reader.agentId} onFailure={setFailed} />;
+  if (reader === null || failed !== null)
+    return <AvalonSharedFileOffers {...props} problem={failed ?? undefined} />;
+  return <PrepareBills {...props} reader={reader} onFailure={setFailed} />;
 }
 
 function PrepareBills(
   props: AvalonWorkTarget & {
     readonly batch: AvalonSharedBatch;
-    readonly reader: NonNullable<ReturnType<typeof useAvalonBillReader>>["agentId"];
+    readonly reader: AvalonAgentId;
     readonly onFailure: (problem: string) => void;
   },
 ) {
@@ -221,15 +223,34 @@ function Failed(props: { readonly cause: unknown; readonly onRetry: () => void }
 
 /** The empty page's way in: the same chat Money's Add › Scan bills opens, for who may add bills. */
 function ScanBills(props: AvalonWorkTarget) {
-  const reader = useAvalonBillReader(props);
+  const m = useMessages();
+  const scan = useAvalonBillScan(props);
   const openBills = useAvalonOpenBillsChat();
-  if (!useAvalonCanScanBills(props) || reader == null) return null;
+  // Who can't add bills reads this page all the same: nothing here is missing for them.
+  if (scan._tag === "refused") return null;
+  if (scan._tag === "loading") return <AppActivityIndicator />;
+  if (scan._tag === "failed")
+    return (
+      <AvalonLoadFailed
+        title={m(AVALON_BILL_SCAN.failed)}
+        cause={scan.cause}
+        onRetry={scan.retry}
+        retrying={scan.retrying}
+      />
+    );
+  if (scan._tag !== "ready")
+    return (
+      <Text textRole="footnote" className="text-center text-foreground-muted">
+        {m(AVALON_BILL_SCAN[scan._tag])}
+      </Text>
+    );
+  const { agentId } = scan.reader;
   return (
     <Button
       tone="primary"
       label={AVALON_BILLS.add}
       onPress={() =>
-        void openBills(props.environmentId, props.orgId, reader.agentId).then((problem) => {
+        void openBills(props.environmentId, props.orgId, agentId).then((problem) => {
           if (problem !== null) Dialog.alert(problem);
         })
       }
@@ -517,9 +538,10 @@ export function AvalonBillPicture(props: {
   readonly name: string;
   readonly environmentId: EnvironmentId;
   readonly large?: boolean;
+  readonly disabled?: boolean;
   readonly onPreview: (source: FilePreviewSource) => void;
 }) {
-  const { file, picture, name, large } = props;
+  const { file, picture, name, large, disabled } = props;
   const pdf = avalonBillIsPdf(file);
   const asFile = avalonBillAsFile(file);
   const resource = {
@@ -548,6 +570,7 @@ export function AvalonBillPicture(props: {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Open ${name}`}
+        disabled={disabled}
         onPress={open}
         className="min-h-11 flex-row items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 active:opacity-70"
       >
@@ -561,6 +584,7 @@ export function AvalonBillPicture(props: {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`Open ${name}`}
+      disabled={disabled}
       onPress={open}
       className={cn(
         "items-center justify-center overflow-hidden rounded-xl border border-border bg-subtle-strong active:opacity-70",

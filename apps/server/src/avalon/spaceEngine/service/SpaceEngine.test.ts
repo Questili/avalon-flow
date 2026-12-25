@@ -1552,6 +1552,20 @@ it.effect(
     }).pipe(Effect.provide(STORES.database)),
 );
 
+it.effect("a form starts with an answer worked out from what it doesn't show yet", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const { blocks } = yield* page("rhea", "plans");
+    const asks = blocks
+      .flatMap((one) => (one._tag === "buttons" ? one.can : []))
+      .find((one) => one.kind === "budgets")?.asks;
+    const start = (name: string) => asks?.find((one) => one.name === name)?.start;
+    // Its days are only asked for once "chosen days" is picked, so they are surely still blank.
+    assert.include(JSON.stringify(start("period")), "each month");
+    assert.isUndefined(start("month"));
+  }).pipe(Effect.provide(STORES.database)),
+);
+
 it.effect(
   "finds the newest by walking back from the last one, with nothing sorted or gathered first",
   () =>

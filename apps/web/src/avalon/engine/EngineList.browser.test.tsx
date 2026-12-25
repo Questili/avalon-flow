@@ -1,6 +1,7 @@
 import { RegistryContext } from "@effect/atom-react";
 import { it as effectIt } from "@effect/vitest";
 import { useAvalonAccepted } from "@t3tools/client-runtime/avalon/engine/accepted";
+import { makeAvalonEngineColumnHooks } from "@t3tools/client-runtime/avalon/engine/column";
 import { avalonOwnSaved } from "@t3tools/client-runtime/avalon/engine/own";
 import { AVALON_ENGINE_SAMPLES } from "@t3tools/client-runtime/avalon/engine/samples.testkit";
 import type { AvalonEngineAnswer } from "@t3tools/client-runtime/avalon/engine/act";
@@ -33,6 +34,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { Atom, AtomRegistry } from "effect/reactivity";
+import { mSource } from "gt-react";
 import { useState } from "react";
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -109,6 +111,7 @@ function FilterAndViewsHarness(props: {
         />
         <EngineViewsMenu
           label={props.block.label}
+          spaceName="Tasks Space"
           saved={saved}
           active={active}
           dirty={false}
@@ -286,6 +289,27 @@ describe("EngineList views", () => {
       .element(screen.getByRole("button", { name: /Saved view: Undated tasks/ }))
       .toBeVisible();
 
+    // Deleting a shared view requires confirmation naming the view & Space.
+    await screen.getByRole("button", { name: /Saved view: Undated tasks/ }).click();
+    await page.getByRole("menuitem", { name: 'Remove "Undated tasks"' }).click();
+    const confirmDialog = page.getByRole("dialog", { name: /Remove “Undated tasks”\?/ });
+    await expect.element(confirmDialog).toBeVisible();
+    await expect.element(confirmDialog.getByText(/Tasks Space/)).toBeVisible();
+    await confirmDialog.getByRole("button", { name: "Cancel" }).click();
+    await expect
+      .element(screen.getByRole("button", { name: /Saved view: Undated tasks/ }))
+      .toBeVisible();
+    // Confirming actually deletes the shared view.
+    await screen.getByRole("button", { name: /Saved view: Undated tasks/ }).click();
+    await page.getByRole("menuitem", { name: 'Remove "Undated tasks"' }).click();
+    await page
+      .getByRole("dialog", { name: /Remove “Undated tasks”\?/ })
+      .getByRole("button", { name: "Remove", exact: true })
+      .click();
+    await expect
+      .element(screen.getByRole("button", { name: /Saved view: Undated tasks/ }))
+      .not.toBeInTheDocument();
+
     // Clear the active filter chip
     await screen.getByRole("button", { name: /Remove filter Due: Blank/ }).click();
     await expect
@@ -378,6 +402,13 @@ describe("EngineList views", () => {
     await dialog.getByRole("textbox", { name: "Name" }).fill("My focus");
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
     await expect.poll(() => savedCalls).toEqual([{ name: "My focus", shared: false }]);
+
+    // Removing a personal view stays immediate (no confirmation dialog).
+    await screen.getByRole("button", { name: /Saved view: My focus/ }).click();
+    await page.getByRole("menuitem", { name: 'Remove "My focus"' }).click();
+    await expect
+      .element(screen.getByRole("button", { name: /Saved view: My focus/ }))
+      .not.toBeInTheDocument();
   });
 
   effectIt.live(
@@ -615,6 +646,822 @@ describe("EngineList views", () => {
             // Explicit clear empties the accepted map immediately.
             await screen.getByRole("button", { name: "Clear accepted" }).click();
             await expect.element(screen.getByTestId("accepted")).toHaveTextContent("0");
+          });
+        }),
+      ),
+  );
+
+  effectIt.live(
+    "never displays prior filter rows when a new filter fails, keeps user edits over delayed metadata, releases held rows on refresh, and reconciles vanished column rows & refresh failures",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          class QueryFailed extends Schema.TaggedError<QueryFailed>()("QueryFailed", {
+            message: Schema.String,
+          }) {}
+
+          const environmentId = EnvironmentId.make("env-views-truth");
+          const orgId = AvalonOrgId.make("org-views-truth");
+          const registry = AtomRegistry.make();
+          yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+
+          const listBlock = AVALON_ENGINE_SAMPLES.taskBoard.blocks.find(
+            (b): b is AvalonEngineListBlock => b._tag === "list",
+          )!;
+          const baseRow = listBlock.rows[0]!;
+          const textCol = listBlock.columns.find((c) => c.type._tag === "text" && c.editable)!;
+          const redRow = { ...baseRow, id: "tasks:red", title: "Red task", rev: 1 };
+          const goneRow = {
+            ...baseRow,
+            id: "tasks:gone",
+            title: "Gone task",
+            rev: 1,
+            cells: { ...baseRow.cells, [textCol.name]: "old-gone" },
+            can: ["edit"],
+          };
+          const stillRow = {
+            ...baseRow,
+            id: "tasks:still",
+            title: "Still task",
+            rev: 1,
+            cells: { ...baseRow.cells, [textCol.name]: "old-still" },
+            can: ["edit"],
+          };
+          const newRow = {
+            ...baseRow,
+            id: "tasks:new",
+            title: "New task",
+            rev: 1,
+            cells: { ...baseRow.cells, [textCol.name]: "old-new" },
+            can: ["edit"],
+          };
+          const makeBlock = (rows: ReadonlyArray<typeof baseRow>): AvalonEngineListBlock => ({
+            ...listBlock,
+            rows,
+            count: rows.length,
+          });
+
+          let releaseMeta: (() => void) | null = null;
+          const metaGate = new Promise<void>((resolve) => {
+            releaseMeta = resolve;
+          });
+          let redPhase: "ok" | "fail-same-key" | "updated" = "ok";
+          let columnPhase:
+            | "initial"
+            | "refreshed"
+            | "fail-later"
+            | "revalidate-drop"
+            | "snapshot-gate"
+            | "conflict"
+            | "retype-after-own-save" = "initial";
+          let releaseRevalidate: (() => void) | null = null;
+          let revalidateGate: Promise<void> | null = null;
+          let releaseApply: (() => void) | null = null;
+          let applyGate: Promise<void> | null = null;
+          let keepCalls = 0;
+          let manyCheckCalls = 0;
+          let manyApplyCalls = 0;
+          const appliedValues: Array<
+            ReadonlyArray<{ readonly id: string; readonly value: unknown }>
+          > = [];
+
+          const client = {
+            "avalon.engine.views.list": () =>
+              Effect.promise(async () => {
+                await metaGate;
+                return {
+                  views: ["rows"],
+                  boardBy: undefined,
+                  calendarOn: undefined,
+                  many: "tasks",
+                  saved: [
+                    {
+                      id: "saved-stale",
+                      name: "Stale kept view",
+                      shared: false,
+                      ownerId: "dev",
+                      spec: {
+                        search: "stale-from-server",
+                        filters: [{ name: "stage", is: ["done"] }],
+                      },
+                      canEdit: true,
+                      updatedAt: 1,
+                    },
+                  ],
+                  kept: { viewId: "saved-stale" },
+                  canShare: false,
+                };
+              }),
+            "avalon.engine.views.keep": () => {
+              keepCalls += 1;
+              return Effect.void;
+            },
+            "avalon.engine.views.query": (input: {
+              readonly block?: string;
+              readonly filters?: ReadonlyArray<{ readonly is?: ReadonlyArray<string | null> }>;
+            }): Effect.Effect<AvalonEngineViewQueryResult, QueryFailed> => {
+              if (input.block === "col.block") {
+                if (columnPhase === "fail-later") {
+                  return Effect.fail(new QueryFailed({ message: "Column refresh failed" }));
+                }
+                if (columnPhase === "snapshot-gate") {
+                  return Effect.promise(async () => {
+                    if (revalidateGate !== null) await revalidateGate;
+                    return {
+                      block: makeBlock([
+                        { ...stillRow, rev: 3 },
+                        { ...newRow, rev: 1 },
+                      ]),
+                      views: ["rows"],
+                      boardBy: undefined,
+                      calendarOn: undefined,
+                      many: "tasks",
+                    };
+                  });
+                }
+                const rows =
+                  columnPhase === "initial"
+                    ? [goneRow, stillRow]
+                    : columnPhase === "refreshed"
+                      ? [{ ...stillRow, rev: 2 }, newRow]
+                      : columnPhase === "conflict"
+                        ? [
+                            {
+                              ...newRow,
+                              rev: 4,
+                              cells: { ...newRow.cells, [textCol.name]: "colleague-edit" },
+                            },
+                          ]
+                        : columnPhase === "retype-after-own-save"
+                          ? [
+                              {
+                                ...newRow,
+                                rev: 5,
+                                cells: { ...newRow.cells, [textCol.name]: "typed-after-save" },
+                              },
+                            ]
+                          : [newRow];
+                return Effect.succeed({
+                  block: makeBlock(rows),
+                  views: ["rows"],
+                  boardBy: undefined,
+                  calendarOn: undefined,
+                  many: "tasks",
+                });
+              }
+              const stage = input.filters?.[0]?.is?.[0];
+              if (stage === "blue") {
+                return Effect.fail(new QueryFailed({ message: "Blue filter failed" }));
+              }
+              if (stage === "red") {
+                if (redPhase === "fail-same-key") {
+                  return Effect.fail(new QueryFailed({ message: "Temporary red refresh error" }));
+                }
+                const rows = redPhase === "updated" ? [redRow, newRow] : [redRow];
+                return Effect.succeed({
+                  block: makeBlock(rows),
+                  views: ["rows"],
+                  boardBy: undefined,
+                  calendarOn: undefined,
+                  many: "tasks",
+                });
+              }
+              return Effect.succeed({
+                block: makeBlock([redRow]),
+                views: ["rows"],
+                boardBy: undefined,
+                calendarOn: undefined,
+                many: "tasks",
+              });
+            },
+            "avalon.engine.many.check": (input: {
+              readonly change?: { readonly values?: ReadonlyArray<unknown> };
+            }) => {
+              manyCheckCalls += 1;
+              const changes = input.change?.values?.length ?? 0;
+              return Effect.succeed({
+                changes,
+                same: 0,
+                what: `${changes} task`,
+                stays: [],
+                notices: [],
+                undo: { can: true },
+                fingerprint: `fp-${manyCheckCalls}`,
+              });
+            },
+            "avalon.engine.many.apply": (input: {
+              readonly change?: {
+                readonly values?: ReadonlyArray<{ readonly id: string; readonly value: unknown }>;
+              };
+            }) =>
+              Effect.promise(async () => {
+                if (applyGate !== null) await applyGate;
+                manyApplyCalls += 1;
+                const vals = input.change?.values ?? [];
+                appliedValues.push(vals);
+                return {
+                  batch: `batch-${manyApplyCalls}`,
+                  changes: vals.length,
+                  undo: true,
+                };
+              }),
+          };
+
+          const target = new PrimaryConnectionTarget({
+            environmentId,
+            label: "Truthfulness test host",
+            httpBaseUrl: "https://host.example.test",
+            wsBaseUrl: "wss://host.example.test",
+          });
+          const sessionState: AuthSessionState = {
+            authenticated: true,
+            auth: {
+              policy: "remote-reachable",
+              bootstrapMethods: [],
+              sessionMethods: [],
+              sessionCookieName: "test",
+            },
+            scopes: [AuthAvalonChatScope],
+            permissions: [AuthAvalonChatScope],
+          };
+          const connState: SupervisorConnectionState = {
+            ...AVAILABLE_CONNECTION_STATE,
+            desired: true,
+            network: "online",
+            phase: "connected",
+            attempt: 1,
+            generation: 1,
+          };
+          const prepared: PreparedConnection = {
+            environmentId,
+            label: "Truthfulness test host",
+            target,
+            httpBaseUrl: target.httpBaseUrl,
+            socketUrl: target.wsBaseUrl,
+            httpAuthorization: null,
+          };
+          const stateRef = yield* SubscriptionRef.make<SupervisorConnectionState>(connState);
+          const sessionRef = yield* SubscriptionRef.make(
+            Option.some({
+              client,
+              ready: Effect.void,
+              probe: Effect.void,
+              inboundFrames: Effect.succeed(0),
+              awaitingReply: Effect.succeed(false),
+              closed: Effect.never,
+              initialConfig: Effect.never,
+              subscribeServerConfig: () => Stream.never,
+            }),
+          );
+          const preparedRef = yield* SubscriptionRef.make<Option.Option<PreparedConnection>>(
+            Option.some(prepared),
+          );
+          const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+            target,
+            state: stateRef,
+            session: sessionRef as never,
+            prepared: preparedRef,
+            connect: Effect.void,
+            disconnect: Effect.void,
+            retryNow: Effect.void,
+          });
+          const registryService = {
+            run: <A, E>(
+              _id: EnvironmentId,
+              eff: Effect.Effect<A, E, EnvironmentSupervisor.EnvironmentSupervisor>,
+            ) =>
+              Effect.provideService(eff, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+            followStream: <A, E>(
+              _id: EnvironmentId,
+              stream: Stream.Stream<A, E, EnvironmentSupervisor.EnvironmentSupervisor>,
+            ) =>
+              Stream.provideService(
+                stream,
+                EnvironmentSupervisor.EnvironmentSupervisor,
+                supervisor,
+              ),
+            stateChanges: () => SubscriptionRef.changes(stateRef),
+          } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"];
+          const runtime = Atom.runtime(
+            Layer.mergeAll(
+              Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, registryService),
+              Layer.succeed(
+                HttpClient.HttpClient,
+                HttpClient.make((request) =>
+                  Effect.succeed(
+                    HttpClientResponse.fromWeb(
+                      request,
+                      new Response(JSON.stringify(sessionState), {
+                        status: 200,
+                        headers: { "content-type": "application/json" },
+                      }),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          const liveViewerAtom = Atom.make({ viewer: "dev", atom: Atom.make(null as never) });
+          const hookApp = {
+            runtime,
+            registry,
+            avalonClient: { liveViewer: () => liveViewerAtom },
+            avalonHostConnected: () => true,
+            useLiveActive: () => true,
+            newId: () => "req-1",
+          } as never;
+          const { useAvalonEngineViews } = makeAvalonEngineViewsHooks(hookApp);
+          const { useAvalonColumn } = makeAvalonEngineColumnHooks(hookApp);
+
+          function ViewsHarness(props: { readonly seq: number }) {
+            const views = useAvalonEngineViews({
+              target: { environmentId, orgId },
+              viewer: "dev",
+              place: { space: "tasks", screen: "home" },
+              base: makeBlock([baseRow]),
+              seq: props.seq,
+              saves: 0,
+            });
+            return (
+              <div>
+                <span data-testid="v-rows">{views.block.rows.map((r) => r.id).join(",")}</span>
+                <span data-testid="v-count">{views.block.count}</span>
+                <span data-testid="v-matched">{String(views.matched)}</span>
+                <span data-testid="v-failed">{views.failed === null ? "ok" : "failed"}</span>
+                <span data-testid="v-fresh">{views.fresh}</span>
+                <span data-testid="v-saved">{views.saved.map((one) => one.id).join(",")}</span>
+                <span data-testid="v-query">{JSON.stringify(views.query)}</span>
+                <button
+                  type="button"
+                  onClick={() => views.setQuery({ filters: [{ name: "stage", is: ["red"] }] })}
+                >
+                  Filter Red
+                </button>
+                <button
+                  type="button"
+                  onClick={() => views.setQuery({ filters: [{ name: "stage", is: ["blue"] }] })}
+                >
+                  Filter Blue
+                </button>
+                <button type="button" onClick={() => views.hold()}>
+                  Hold
+                </button>
+                <button type="button" onClick={() => views.refresh()}>
+                  Pull Refresh
+                </button>
+              </div>
+            );
+          }
+
+          let columnDoneCalls = 0;
+          function ColumnHarness(props: { readonly seq: number }) {
+            const col = useAvalonColumn({
+              target: { environmentId, orgId },
+              draftKey: "draft-col-test",
+              place: { space: "tasks", screen: "home" },
+              block: { id: "col.block" },
+              column: textCol,
+              query: {},
+              seq: props.seq,
+              online: true,
+              context: { currency: "INR", m: mSource },
+              look: { now: Date.parse("2026-12-22T10:05:00+05:30"), m: mSource },
+              onSaved: () => undefined,
+              onDone: () => {
+                columnDoneCalls += 1;
+              },
+            });
+            const newBox = col.rows?.find((r) => r.id === "tasks:new");
+            const newState = newBox === undefined ? null : col.boxOf(newBox);
+            return (
+              <div>
+                <span data-testid="c-rows">{(col.rows ?? []).map((r) => r.id).join(",")}</span>
+                <span data-testid="c-count">{col.count}</span>
+                <span data-testid="c-saving">{String(col.saving)}</span>
+                <span data-testid="c-missing">
+                  {col.missing.map((one) => `${one.id}:${one.title}`).join(",")}
+                </span>
+                <span data-testid="c-stale">{col.stale === null ? "ok" : "failed"}</span>
+                <span data-testid="c-new-moved">{newState?.moved ?? "none"}</span>
+                <span data-testid="c-new-problem">{newState?.problem ?? "ok"}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const gone = col.rows?.find((r) => r.id === "tasks:gone");
+                    const still = col.rows?.find((r) => r.id === "tasks:still");
+                    if (gone) col.put(gone, "edited-gone");
+                    if (still) col.put(still, "edited-still");
+                  }}
+                >
+                  Edit Both
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const row = col.rows?.find((r) => r.id === "tasks:new");
+                    if (row) col.put(row, "typed-after-save");
+                  }}
+                >
+                  Edit New
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const row = col.rows?.find((r) => r.id === "tasks:new");
+                    if (row) col.put(row, "retyped-while-saving");
+                  }}
+                >
+                  Retype New
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const row = col.rows?.find((r) => r.id === "tasks:still");
+                    if (row) col.put(row, "snapshot-still");
+                  }}
+                >
+                  Edit Still
+                </button>
+                <button type="button" onClick={() => col.dropMissing("tasks:gone")}>
+                  Discard Gone
+                </button>
+                <button type="button" onClick={() => col.dropMissing()}>
+                  Discard All Missing
+                </button>
+                <button type="button" onClick={() => void col.save()}>
+                  Save Column
+                </button>
+              </div>
+            );
+          }
+
+          yield* Effect.promise(async () => {
+            await using screen = await render(
+              <RegistryContext.Provider value={registry}>
+                <ViewsHarness seq={1} />
+                <ColumnHarness seq={1} />
+              </RegistryContext.Provider>,
+            );
+
+            // 1. User filters Red BEFORE delayed metadata resolves; late metadata must NOT clobber Red,
+            // and filter/search edits before metadata loads must NOT overwrite kept choice via views.keep.
+            await screen.getByRole("button", { name: "Filter Red" }).click();
+            await expect.element(screen.getByTestId("v-rows")).toHaveTextContent("tasks:red");
+            await expect.element(screen.getByTestId("v-matched")).toHaveTextContent("true");
+            expect(keepCalls).toBe(0);
+            releaseMeta?.();
+            await expect.element(screen.getByTestId("v-saved")).toHaveTextContent("saved-stale");
+            await expect
+              .element(screen.getByTestId("v-query"))
+              .toHaveTextContent('{"filters":[{"name":"stage","is":["red"]}]}');
+
+            // 2. Same-key refresh failure keeps Red rows visible and matched.
+            redPhase = "fail-same-key";
+            await screen.rerender(
+              <RegistryContext.Provider value={registry}>
+                <ViewsHarness seq={2} />
+                <ColumnHarness seq={1} />
+              </RegistryContext.Provider>,
+            );
+            await expect.element(screen.getByTestId("v-failed")).toHaveTextContent("failed");
+            await expect.element(screen.getByTestId("v-rows")).toHaveTextContent("tasks:red");
+            await expect.element(screen.getByTestId("v-matched")).toHaveTextContent("true");
+
+            // 3. Pull-to-refresh releases held rows when newer rows arrive on same key.
+            redPhase = "updated";
+            await screen.getByRole("button", { name: "Hold" }).click();
+            await screen.rerender(
+              <RegistryContext.Provider value={registry}>
+                <ViewsHarness seq={3} />
+                <ColumnHarness seq={1} />
+              </RegistryContext.Provider>,
+            );
+            await expect.element(screen.getByTestId("v-fresh")).toHaveTextContent("1");
+            await screen.getByRole("button", { name: "Pull Refresh" }).click();
+            await expect.element(screen.getByTestId("v-fresh")).toHaveTextContent("0");
+            await expect
+              .element(screen.getByTestId("v-rows"))
+              .toHaveTextContent("tasks:red,tasks:new");
+
+            // 4. Filter Red -> Blue fails: Red rows must NOT remain shown or matched.
+            await screen.getByRole("button", { name: "Filter Blue" }).click();
+            await expect.element(screen.getByTestId("v-failed")).toHaveTextContent("failed");
+            await expect.element(screen.getByTestId("v-matched")).toHaveTextContent("false");
+            await expect.element(screen.getByTestId("v-rows")).toHaveTextContent("");
+            await expect.element(screen.getByTestId("v-count")).toHaveTextContent("0");
+
+            // 5. Column editor: [gone, still] -> [still, new] drops gone and surfaces dirty missing row.
+            await expect
+              .element(screen.getByTestId("c-rows"))
+              .toHaveTextContent("tasks:gone,tasks:still");
+            await screen.getByRole("button", { name: "Edit Both" }).click();
+            await expect.element(screen.getByTestId("c-count")).toHaveTextContent("2");
+
+            columnPhase = "refreshed";
+            await screen.rerender(
+              <RegistryContext.Provider value={registry}>
+                <ViewsHarness seq={3} />
+                <ColumnHarness seq={2} />
+              </RegistryContext.Provider>,
+            );
+            await expect
+              .element(screen.getByTestId("c-rows"))
+              .toHaveTextContent("tasks:still,tasks:new");
+            await expect
+              .element(screen.getByTestId("c-missing"))
+              .toHaveTextContent("tasks:gone:Gone task");
+            await expect.element(screen.getByTestId("c-count")).toHaveTextContent("1");
+            await screen.getByRole("button", { name: "Discard Gone" }).click();
+            await expect.element(screen.getByTestId("c-missing")).toHaveTextContent("");
+
+            // 6. Later column fetch failure surfaces stale notice even when prior rows exist.
+            columnPhase = "fail-later";
+            await screen.rerender(
+              <RegistryContext.Provider value={registry}>
+                <ViewsHarness seq={3} />
+                <ColumnHarness seq={3} />
+              </RegistryContext.Provider>,
+            );
+            await expect.element(screen.getByTestId("c-stale")).toHaveTextContent("failed");
+            await expect
+              .element(screen.getByTestId("c-rows"))
+              .toHaveTextContent("tasks:still,tasks:new");
+
+            // 7. Save revalidates target rows before saving: vanished row is excluded from real many.check/apply & surfaced in missing.
+            columnPhase = "revalidate-drop";
+            await screen.getByRole("button", { name: "Save Column" }).click();
+            await expect.element(screen.getByTestId("c-rows")).toHaveTextContent("tasks:new");
+            await expect
+              .element(screen.getByTestId("c-missing"))
+              .toHaveTextContent("tasks:still:Still task");
+            expect(manyCheckCalls).toBe(0);
+            expect(manyApplyCalls).toBe(0);
+            expect(columnDoneCalls).toBe(0);
+            await screen.getByRole("button", { name: "Discard All Missing" }).click();
+            await expect.element(screen.getByTestId("c-missing")).toHaveTextContent("");
+
+            // 8. Save captures snapshot on press: typing into another row during revalidation is NOT committed.
+            columnPhase = "refreshed";
+            await screen.rerender(
+              <RegistryContext.Provider value={registry}>
+                <ViewsHarness seq={3} />
+                <ColumnHarness seq={4} />
+              </RegistryContext.Provider>,
+            );
+            await expect
+              .element(screen.getByTestId("c-rows"))
+              .toHaveTextContent("tasks:new,tasks:still");
+            await screen.getByRole("button", { name: "Edit Still" }).click();
+            await expect.element(screen.getByTestId("c-count")).toHaveTextContent("1");
+            columnPhase = "snapshot-gate";
+            revalidateGate = new Promise<void>((resolve) => {
+              releaseRevalidate = resolve;
+            });
+            await screen.getByRole("button", { name: "Save Column" }).click();
+            await expect.element(screen.getByTestId("c-saving")).toHaveTextContent("true");
+            // Type into tasks:new AFTER pressing Save while revalidation is still pending.
+            await screen.getByRole("button", { name: "Edit New" }).click();
+            releaseRevalidate?.();
+            await expect.element(screen.getByTestId("c-saving")).toHaveTextContent("false");
+            expect(manyCheckCalls).toBe(1);
+            expect(manyApplyCalls).toBe(1);
+            expect(appliedValues[0]).toEqual([{ id: "tasks:still", value: "snapshot-still" }]);
+            // The post-press edit on tasks:new stays dirty for the next save.
+            await expect.element(screen.getByTestId("c-count")).toHaveTextContent("1");
+
+            // 9. Save revalidation detects concurrent colleague edits instead of silently overwriting them.
+            columnPhase = "conflict";
+            await screen.getByRole("button", { name: "Save Column" }).click();
+            await expect
+              .element(screen.getByTestId("c-new-moved"))
+              .toHaveTextContent("colleague-edit");
+            await expect
+              .element(screen.getByTestId("c-new-problem"))
+              .toHaveTextContent("Changed since you started. Save again to keep yours.");
+            // Blocked: no additional many.check or many.apply call was sent.
+            expect(manyCheckCalls).toBe(1);
+            expect(manyApplyCalls).toBe(1);
+
+            // Second Save explicitly confirms keeping the user's edit over colleague-edit.
+            // Retype the SAME box while many.apply is in flight; next Save must NOT flag our own save as a conflict.
+            applyGate = new Promise<void>((resolve) => {
+              releaseApply = resolve;
+            });
+            await screen.getByRole("button", { name: "Save Column" }).click();
+            await expect.element(screen.getByTestId("c-saving")).toHaveTextContent("true");
+            await screen.getByRole("button", { name: "Retype New" }).click();
+            releaseApply?.();
+            applyGate = null;
+            await expect.element(screen.getByTestId("c-saving")).toHaveTextContent("false");
+            expect(manyApplyCalls).toBe(2);
+            expect(appliedValues[1]).toEqual([{ id: "tasks:new", value: "typed-after-save" }]);
+            await expect.element(screen.getByTestId("c-count")).toHaveTextContent("1");
+
+            // Host now reflects our own save ("typed-after-save"); saving "retyped-while-saving" succeeds with no conflict.
+            columnPhase = "retype-after-own-save";
+            await screen.getByRole("button", { name: "Save Column" }).click();
+            await expect.poll(() => manyApplyCalls).toBe(3);
+            expect(appliedValues[2]).toEqual([{ id: "tasks:new", value: "retyped-while-saving" }]);
+            await expect.element(screen.getByTestId("c-new-problem")).toHaveTextContent("ok");
+          });
+        }),
+      ),
+  );
+
+  effectIt.live(
+    "keeps Search, Filter and Saved views visible on web when switching a plain list to Board fails",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          class BoardQueryFailed extends Schema.TaggedError<BoardQueryFailed>()(
+            "BoardQueryFailed",
+            {
+              message: Schema.String,
+            },
+          ) {}
+
+          const environmentId = EnvironmentId.make("env-board-toolbar");
+          const orgId = AvalonOrgId.make("org-board-toolbar");
+          const registry = AtomRegistry.make();
+          yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+
+          const sample = AVALON_ENGINE_SAMPLES.taskBoard;
+          const baseList = sample.blocks.find(
+            (b): b is AvalonEngineListBlock => b._tag === "list",
+          )!;
+          const sixRows = Array.from({ length: 6 }, (_, i) => ({
+            ...baseList.rows[0]!,
+            id: `tasks:${i + 1}`,
+            title: `Task ${i + 1}`,
+          }));
+          const plainList: AvalonEngineListBlock = {
+            ...baseList,
+            views: ["rows", "board"],
+            groups: undefined,
+            rows: sixRows,
+            count: sixRows.length,
+          };
+
+          const client = {
+            "avalon.engine.views.list": () =>
+              Effect.succeed({
+                views: ["rows", "board"],
+                boardBy: "stage",
+                calendarOn: undefined,
+                many: "tasks",
+                saved: [],
+                canShare: false,
+              }),
+            "avalon.engine.views.keep": () => Effect.void,
+            "avalon.engine.views.query": (): Effect.Effect<
+              AvalonEngineViewQueryResult,
+              BoardQueryFailed
+            > => Effect.fail(new BoardQueryFailed({ message: "Board load failed" })),
+          };
+
+          const target = new PrimaryConnectionTarget({
+            environmentId,
+            label: "Board toolbar test host",
+            httpBaseUrl: "https://host.example.test",
+            wsBaseUrl: "wss://host.example.test",
+          });
+          const sessionState: AuthSessionState = {
+            authenticated: true,
+            auth: {
+              policy: "remote-reachable",
+              bootstrapMethods: [],
+              sessionMethods: [],
+              sessionCookieName: "test",
+            },
+            scopes: [AuthAvalonChatScope],
+            permissions: [AuthAvalonChatScope],
+          };
+          const connState: SupervisorConnectionState = {
+            ...AVAILABLE_CONNECTION_STATE,
+            desired: true,
+            network: "online",
+            phase: "connected",
+            attempt: 1,
+            generation: 1,
+          };
+          const prepared: PreparedConnection = {
+            environmentId,
+            label: "Board toolbar test host",
+            target,
+            httpBaseUrl: target.httpBaseUrl,
+            socketUrl: target.wsBaseUrl,
+            httpAuthorization: null,
+          };
+          const stateRef = yield* SubscriptionRef.make<SupervisorConnectionState>(connState);
+          const sessionRef = yield* SubscriptionRef.make(
+            Option.some({
+              client,
+              ready: Effect.void,
+              probe: Effect.void,
+              inboundFrames: Effect.succeed(0),
+              awaitingReply: Effect.succeed(false),
+              closed: Effect.never,
+              initialConfig: Effect.never,
+              subscribeServerConfig: () => Stream.never,
+            }),
+          );
+          const preparedRef = yield* SubscriptionRef.make<Option.Option<PreparedConnection>>(
+            Option.some(prepared),
+          );
+          const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+            target,
+            state: stateRef,
+            session: sessionRef as never,
+            prepared: preparedRef,
+            connect: Effect.void,
+            disconnect: Effect.void,
+            retryNow: Effect.void,
+          });
+          const registryService = {
+            run: <A, E>(
+              _id: EnvironmentId,
+              eff: Effect.Effect<A, E, EnvironmentSupervisor.EnvironmentSupervisor>,
+            ) =>
+              Effect.provideService(eff, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+            followStream: <A, E>(
+              _id: EnvironmentId,
+              stream: Stream.Stream<A, E, EnvironmentSupervisor.EnvironmentSupervisor>,
+            ) =>
+              Stream.provideService(
+                stream,
+                EnvironmentSupervisor.EnvironmentSupervisor,
+                supervisor,
+              ),
+            stateChanges: () => SubscriptionRef.changes(stateRef),
+          } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"];
+          const runtime = Atom.runtime(
+            Layer.mergeAll(
+              Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, registryService),
+              Layer.succeed(
+                HttpClient.HttpClient,
+                HttpClient.make((request) =>
+                  Effect.succeed(
+                    HttpClientResponse.fromWeb(
+                      request,
+                      new Response(JSON.stringify(sessionState), {
+                        status: 200,
+                        headers: { "content-type": "application/json" },
+                      }),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          const liveViewerAtom = Atom.make({ viewer: "dev", atom: Atom.make(null as never) });
+          const { useAvalonEngineViews } = makeAvalonEngineViewsHooks({
+            runtime,
+            registry,
+            avalonClient: { liveViewer: () => liveViewerAtom },
+            avalonHostConnected: () => true,
+            useLiveActive: () => true,
+            newId: () => "req-board",
+          } as never);
+
+          function BoardSwitchHarness() {
+            const views = useAvalonEngineViews({
+              target: { environmentId, orgId },
+              viewer: "dev",
+              place: { space: "tasks", screen: "home" },
+              base: plainList,
+              seq: 1,
+              saves: 0,
+            });
+            const knownCount = views.matched ? views.block.count : plainList.count;
+            const narrows =
+              views.narrowed ||
+              views.saved.length > 0 ||
+              views.query.sort !== undefined ||
+              views.query.group !== undefined ||
+              knownCount > 5;
+            return (
+              <div>
+                <span data-testid="b-failed">{views.failed === null ? "ok" : "failed"}</span>
+                <span data-testid="b-matched">{String(views.matched)}</span>
+                <span data-testid="b-narrows">{String(narrows)}</span>
+                <button type="button" onClick={() => views.setView("board")}>
+                  Switch Board
+                </button>
+              </div>
+            );
+          }
+
+          yield* Effect.promise(async () => {
+            await using screen = await render(
+              <RegistryContext.Provider value={registry}>
+                <BoardSwitchHarness />
+              </RegistryContext.Provider>,
+            );
+            await expect.element(screen.getByTestId("b-narrows")).toHaveTextContent("true");
+            await screen.getByRole("button", { name: "Switch Board" }).click();
+            await expect.element(screen.getByTestId("b-failed")).toHaveTextContent("failed");
+            await expect.element(screen.getByTestId("b-matched")).toHaveTextContent("false");
+            await expect.element(screen.getByTestId("b-narrows")).toHaveTextContent("true");
           });
         }),
       ),

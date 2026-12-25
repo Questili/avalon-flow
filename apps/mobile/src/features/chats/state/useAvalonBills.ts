@@ -10,5 +10,4 @@ export const {
   useAvalonBillFix,
   useAvalonBillCardKeep,
   useAvalonBillReader,
-  useAvalonCanScanBills,
 } = makeAvalonBillsHooks(avalonHookApp, { useAvalonPagedList });

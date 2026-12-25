@@ -79,7 +79,7 @@ function BillFixForm(
   } | null>(null);
   const fix = useAvalonBillFix(props);
   const typed = JSON.stringify(draft) !== JSON.stringify(opened);
-  const leave = useAvalonAskBeforeDiscard(typed && !fix.busy);
+  const leave = useAvalonAskBeforeDiscard(typed, undefined, fix.busy);
   const needList = avalonBillFixNeeds(draft);
   const needs = new Set<string>(needList);
   const [opensOn] = useState(() => avalonBillFixFirstNeed(opened));
@@ -125,11 +125,21 @@ function BillFixForm(
   const [preview, setPreview] = useState<FilePreviewSource | null>(null);
   // Only a refusal about no one field shows at the top, right under Keep in the bar.
   const shown = fix.problem;
+  const currency = (
+    <View pointerEvents="none">
+      <ListRowLayout
+        label={avalonCurrencyName(draft.currency)}
+        detail={copy.currency}
+        disabled={fix.busy}
+      />
+    </View>
+  );
   return (
     <AvalonWorkFrame
       title={copy.title}
       form
       scrollRef={scroll}
+      guardBack={fix.busy}
       showTop={shown}
       onClose={() => navigation.goBack()}
       confirm={{
@@ -149,6 +159,7 @@ function BillFixForm(
           name={props.params.receiptName}
           environmentId={props.environmentId}
           large
+          disabled={fix.busy}
           onPreview={setPreview}
         />
       )}
@@ -165,6 +176,7 @@ function BillFixForm(
           wraps
           autoFocus={opensOn === "vendor"}
           hint={needed("vendor")}
+          disabled={fix.busy}
           onChangeText={(vendor) => set({ vendor })}
         />
         {beside("vendor")}
@@ -181,6 +193,7 @@ function BillFixForm(
             hint={needed("date") ?? null}
             choices={days}
             latest={days[0]!.day}
+            disabled={fix.busy}
             onPick={(date) => set({ date: date ?? "" })}
           />
         </ListSection>
@@ -194,32 +207,36 @@ function BillFixForm(
           keyboard="numbers"
           autoFocus={opensOn === "amount"}
           hint={needed("amount")}
+          disabled={fix.busy}
           onChangeText={(amount) => set({ amount })}
         />
         {beside("amount")}
       </View>
       <ListSection>
-        <Menu
-          title={copy.currency}
-          accessibilityRole="button"
-          accessibilityLabel={gt`Currency: ${avalonCurrencyName(draft.currency)}. Change`}
-          actions={avalonBillCurrencies(home, opened.currency).map((one) => ({
-            id: one,
-            title: avalonCurrencyName(one),
-            state: one === draft.currency ? ("on" as const) : ("off" as const),
-          }))}
-          onPressAction={({ nativeEvent }) => set({ currency: nativeEvent.event })}
-        >
-          <View pointerEvents="none">
-            <ListRowLayout label={avalonCurrencyName(draft.currency)} detail={copy.currency} />
-          </View>
-        </Menu>
+        {fix.busy ? (
+          currency
+        ) : (
+          <Menu
+            title={copy.currency}
+            accessibilityRole="button"
+            accessibilityLabel={gt`Currency: ${avalonCurrencyName(draft.currency)}. Change`}
+            actions={avalonBillCurrencies(home, opened.currency).map((one) => ({
+              id: one,
+              title: avalonCurrencyName(one),
+              state: one === draft.currency ? ("on" as const) : ("off" as const),
+            }))}
+            onPressAction={({ nativeEvent }) => set({ currency: nativeEvent.event })}
+          >
+            {currency}
+          </Menu>
+        )}
       </ListSection>
       <View {...at("tax")}>
         <AvalonWorkTextField
           label={field.tax}
           value={draft.tax}
           keyboard="numbers"
+          disabled={fix.busy}
           onChangeText={(tax) => set({ tax })}
         />
         {beside("tax")}
@@ -228,12 +245,14 @@ function BillFixForm(
         label={field.category}
         value={draft.category}
         maxLength={200}
+        disabled={fix.busy}
         onChangeText={(category) => set({ category })}
       />
       <AvalonWorkTextField
         label={field.number}
         value={draft.number}
         maxLength={200}
+        disabled={fix.busy}
         onChangeText={(number) => set({ number })}
       />
       <FilePreviewModal source={preview} onRequestClose={() => setPreview(null)} />

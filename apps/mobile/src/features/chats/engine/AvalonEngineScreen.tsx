@@ -314,7 +314,11 @@ export function AvalonLivePage({
         stale={state.stale || link === "offline"}
         notice={
           state.stale || link === "offline" ? (
-            <AvalonWorkStaleNotice environmentId={target.environmentId} onRetry={refresh} />
+            <AvalonWorkStaleNotice
+              environmentId={target.environmentId}
+              readAt={page.readAt}
+              onRetry={refresh}
+            />
           ) : asks?.length ? (
             <EngineAskPeople
               target={target}

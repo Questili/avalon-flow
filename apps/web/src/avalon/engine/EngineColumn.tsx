@@ -71,14 +71,15 @@ export function EngineColumn(props: {
     onSaved: (saved) => say(m(AVALON_MANY_COPY.saved(saved.changes)), saved),
     onDone: props.onClose,
   });
-  const { count, rows, says } = filling;
+  const { count, missing, rows, says, stale } = filling;
   const typed = count > 0;
+  const hasDraft = typed || missing.length > 0;
   const leave = () => {
     filling.drop();
     props.onClose();
   };
-  const discard = useAvalonFormDiscard(typed, leave);
-  const guard = useAvalonLeaveGuard(typed, filling.drop);
+  const discard = useAvalonFormDiscard(hasDraft, leave);
+  const guard = useAvalonLeaveGuard(hasDraft, filling.drop);
   const boxes = () => [...(list.current?.querySelectorAll<HTMLElement>("[data-column-box]") ?? [])];
   const go = (from: EventTarget & HTMLElement, by: number) => {
     const all = boxes();
@@ -160,28 +161,52 @@ export function EngineColumn(props: {
       ) : rows === null ? (
         <SpaceRowSkeletons />
       ) : (
-        <SpaceSurface className="overflow-clip">
-          <ul ref={list} className={cn("flex flex-col divide-y", SPACE_HAIRLINE)}>
-            {rows.map((row) => {
-              const box = filling.boxOf(row);
-              return (
-                <ColumnRow
-                  today={avalonEngineToday(props.context)}
-                  key={row.id}
-                  row={row}
-                  column={column}
-                  value={box.value}
-                  may={box.may}
-                  problem={box.problem}
-                  moved={box.moved}
-                  onPut={onPut}
-                  onKey={onKey}
-                  onPaste={onPaste}
-                />
-              );
-            })}
-          </ul>
-        </SpaceSurface>
+        <>
+          {stale === null ? null : (
+            <div className="flex flex-wrap items-center gap-3">
+              <Alert variant="error" className="min-w-0 flex-1">
+                <AlertDescription>{stale}</AlertDescription>
+              </Alert>
+              <Button size="sm" variant="outline" onClick={filling.retry}>
+                {m(AVALON_RETRY)}
+              </Button>
+            </div>
+          )}
+          {missing.length === 0 ? null : (
+            <div className="flex flex-wrap items-center gap-3">
+              <Alert variant="error" className="min-w-0 flex-1">
+                <AlertDescription>
+                  {m(AVALON_COLUMN_COPY.removedFromList(missing.length))}
+                </AlertDescription>
+              </Alert>
+              <Button size="sm" variant="outline" onClick={() => filling.dropMissing()}>
+                {m(AVALON_COLUMN_COPY.discardRemoved)}
+              </Button>
+            </div>
+          )}
+          <SpaceSurface className="overflow-clip">
+            <ul ref={list} className={cn("flex flex-col divide-y", SPACE_HAIRLINE)}>
+              {rows.map((row) => {
+                const box = filling.boxOf(row);
+                return (
+                  <ColumnRow
+                    today={avalonEngineToday(props.context)}
+                    key={row.id}
+                    row={row}
+                    column={column}
+                    value={box.value}
+                    may={box.may}
+                    problem={box.problem}
+                    moved={box.moved}
+                    onPut={onPut}
+                    onKey={onKey}
+                    onPaste={onPaste}
+                  />
+                );
+              })}
+            </ul>
+          </SpaceSurface>
+        </>
       )}
       {discard.ask}
       {guard}

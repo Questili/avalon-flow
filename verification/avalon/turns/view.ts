@@ -66,6 +66,11 @@ export const variants = [
     what: "a restart runs a turn again that already acted",
   },
   {
+    name: "restart-requeues-replied",
+    breaks: "ShownOnce",
+    what: "a restart requeues a message whose reply already posted",
+  },
+  {
     name: "restart-forgets",
     breaks: "AllAnswered",
     what: "a restart doesn't give back what the running turns held",

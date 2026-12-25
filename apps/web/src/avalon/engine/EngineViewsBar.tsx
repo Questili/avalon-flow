@@ -38,6 +38,7 @@ const DEFAULT_VIEW = "\u0000default";
  */
 export function EngineViewsMenu(props: {
   readonly label: string;
+  readonly spaceName?: string | undefined;
   readonly saved: ReadonlyArray<AvalonEngineSavedView>;
   readonly active: AvalonEngineSavedView | null;
   readonly dirty: boolean;
@@ -57,6 +58,7 @@ export function EngineViewsMenu(props: {
   const gt = useGT();
   const m = useMessages();
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [removing, setRemoving] = useState<AvalonEngineSavedView | null>(null);
   const [editingId, setEditingId] = useState<string | undefined>(undefined);
   const [name, setName] = useState("");
   const [shared, setShared] = useState(false);
@@ -194,7 +196,13 @@ export function EngineViewsMenu(props: {
               disabled={props.disabled || props.saving}
               variant="destructive"
               onClick={() => {
-                if (props.active !== null) void props.onDelete(props.active.id);
+                if (props.active === null) return;
+                if (!props.active.shared) {
+                  void props.onDelete(props.active.id);
+                  return;
+                }
+                props.onClearProblem();
+                setRemoving(props.active);
               }}
             >
               <ACTION_ICONS.remove aria-hidden />
@@ -256,6 +264,55 @@ export function EngineViewsMenu(props: {
               </Button>
             </DialogFooter>
           </form>
+        </DialogPopup>
+      </Dialog>
+
+      <Dialog
+        open={removing !== null}
+        onOpenChange={(open) => {
+          if (!open && !props.saving) setRemoving(null);
+        }}
+      >
+        <DialogPopup className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {removing === null ? "" : m(AVALON_ENGINE_PAGE_COPY.removeViewTitle(removing.name))}
+            </DialogTitle>
+          </DialogHeader>
+          <DialogPanel>
+            {props.problem === null ? null : (
+              <Alert variant="error">
+                <AlertDescription>{props.problem}</AlertDescription>
+              </Alert>
+            )}
+            <p className="text-sm text-muted-foreground">
+              {m(AVALON_ENGINE_PAGE_COPY.removeSharedViewMessage(props.spaceName ?? props.label))}
+            </p>
+          </DialogPanel>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={props.saving}
+              onClick={() => setRemoving(null)}
+            >
+              {gt`Cancel`}
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={props.disabled || props.saving}
+              aria-busy={props.saving}
+              onClick={() => {
+                if (removing === null) return;
+                void props.onDelete(removing.id).then((ok) => {
+                  if (ok) setRemoving(null);
+                });
+              }}
+            >
+              {m(AVALON_ENGINE_PAGE_COPY.removeViewConfirm)}
+            </Button>
+          </DialogFooter>
         </DialogPopup>
       </Dialog>
     </>
