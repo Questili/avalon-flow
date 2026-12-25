@@ -208,11 +208,13 @@ export function useEngineActs(input: {
           : async () => {
               const settle = avalonRowActs(row.id, { beat: false });
               const shown = ahead.begin(row.id, { stage: stood, done: row.done === true });
+              const refocus = avalonHoldPlace(row.id);
               const said = await back(
                 added === undefined ? undo : [...undo, { do: "reverse", id: added.id }],
               );
               shown(undefined);
               settle();
+              refocus();
               return said;
             },
     });
