@@ -297,12 +297,11 @@ const make = Effect.gen(function* () {
     if (rows.length === 0) return yield* notFound;
   });
 
-  /** A teammate puts in a group only an agent or person they may message themselves (`Reach`). */
+  /** Someone puts in a group only an agent or person here now, whom they may message (`Reach`). */
   const mayAdd = Effect.fn("AvalonGroups.mayAdd")(function* (
     person: PersonIdentity,
     principal: AvalonPrincipal,
   ) {
-    if (yield* isOwner(person)) return;
     const reach = yield* query("AvalonGroups.mayAdd")(
       Reach.mayReach(
         person.orgId,
@@ -320,7 +319,7 @@ const make = Effect.gen(function* () {
             ? "You can't message that agent here, so you can't add it to a group."
             : "You can't message that person here, so you can't add them to a group.",
       });
-    if (reach !== "allowed") return yield* notFound;
+    if (reach !== "allowed" && reach !== "self") return yield* notFound;
   });
   const party = (principal: AvalonPrincipal) =>
     principal._tag === "agent" ? Reach.agent(principal.agentId) : Reach.person(principal.personId);
