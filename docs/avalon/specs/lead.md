@@ -390,7 +390,9 @@ The reply bridge (`avalon/reply/AvalonReplyBridge.ts`) reads the lead's assistan
 
 The bridge checks the provider's phase both live and when the run ends. It excludes `commentary` from the reply and from the last-note fallback. A `final_answer` counts as an answer even if it is short and a tool call follows. Empty text and provider diagnostics still stay out of chat.
 
-Without an explicit phase, text at the end of the run counts as the reply. Before a tool call, a short line usually counts as a status note. The bridge keeps data lists and treats “I’ll” or “I will” as a promise even without a time or date. A step lead-in like “Next, I’ll” or an immediate cue like “now”, “immediately” or “first” makes it a working note. “Let me check again” and “Reading its fields” describe work in progress, even with a blank line or list marker. When a hand-off immediately follows “I’ll pass this to Finance”, the hand-off confirmation already tells the person where the request went.
+Without an explicit phase, text at the end of the run counts as the reply. Before a tool call, a short line such as “I’ll check the deploy status” usually counts as a status note. The bridge keeps data lists and promises alongside an answer. For example, “I’ll tell you first thing Monday” stays when it follows “The review is still open” in a separate paragraph.
+
+A step lead-in like “Next, I’ll”, the words “now” or “immediately”, or “first” at the end of the sentence signal work in progress. “Let me check again” and “Reading its fields” also count as working notes, even with a blank line or list marker.
 
 The bridge records status notes in the journal and can use the last one when a reply is owed and no answer arrived. It joins the held text for each request and removes duplicate paragraphs. A message steered in mid-turn gets a reply of its own. Each segment posts once by `clientMessageId` `reply:<turnItemId>`. Presence and drafts are live only.
 

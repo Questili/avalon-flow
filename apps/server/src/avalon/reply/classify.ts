@@ -192,7 +192,7 @@ export const withoutAsked = (text: string, questions: ReadonlyArray<string>) => 
 };
 
 /** What follows a segment in its run. */
-export type SegmentNext = "ask" | "handoff" | "tool" | "text" | "end";
+export type SegmentNext = "ask" | "tool" | "text" | "end";
 export type SegmentClass = "post" | "note" | "empty" | "dropped";
 
 const INSPECTION_VERB = /^(?:read|check|look|pull|fetch|search|open|inspect)(ing)?\b/i;
@@ -202,7 +202,7 @@ const preToolSentence = (sentence: string, listed = false) => {
   const line = sentence.trim().replace(/^(?:ok(?:ay)?|alright)[,:]?\s+/i, "");
   const step = line.replace(/^(?:now|first|next)[,:]?\s+/i, "");
   if (/^i(?:['’]ll| will)\s+/i.test(step)) {
-    return step !== line || /\b(?:now|immediately|first)\b/i.test(step) ? "note" : "post";
+    return step !== line || /\b(?:now|immediately)\b|\bfirst[.!?…]*$/i.test(step) ? "note" : "post";
   }
   const action = step.replace(/^(?:let me|i(?: need to|['’]m going to|['’]m| am))\s+/i, "");
   const verb = INSPECTION_VERB.exec(action);
@@ -216,7 +216,7 @@ const preToolSentence = (sentence: string, listed = false) => {
 const isSubstantive = (text: string) => {
   if (text.length > NOTE_MAX_CHARS || text.includes("```")) return true;
   const closing = preToolSentence(sentencesOf(text).at(-1) ?? "");
-  if (closing !== null) return closing === "post";
+  if (closing === "note") return false;
   const list = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+/m.exec(text);
   if (list === null) return /\n[ \t]*\r?\n/.test(text);
   // A checklist can name the action in its introduction or in the first step itself.
@@ -240,14 +240,6 @@ export function classifySegment(
   if (isProviderHttpDiagnostic(trimmed)) return "dropped";
   if (finalAnswer) return "post";
   if (next === "end" || next === "text" || (next === "ask" && startedByPerson)) return "post";
-  // A hand-off immediately confirms the transfer in chat itself.
-  if (
-    next === "handoff" &&
-    trimmed.length <= NOTE_MAX_CHARS &&
-    /^i(?:['’]ll| will) (?:pass|hand|forward) (?:this|it)\b/i.test(trimmed) &&
-    sentencesOf(trimmed).length === 1
-  )
-    return "note";
   if (isSubstantive(trimmed)) return "post";
   // Unknown yet: a short segment waits for the next item or the run's end.
   return next === null ? null : "note";
@@ -272,7 +264,6 @@ const TOOL_TYPES: ReadonlySet<OrchestrationV2TurnItem["type"]> = new Set([
 export const isToolItem = (item: OrchestrationV2TurnItem) => TOOL_TYPES.has(item.type);
 
 const ASK_TOOL = /(?:^|__|\.)avalon_ask$/;
-const HANDOFF_TOOL = /(?:^|__|\.)avalon_hand_off$/;
 const SKIP_TOOL = /(?:^|__|\.)avalon_skip$/;
 const TOOL_CALL = /(?:^|__|\.)tool_call$/;
 
@@ -290,11 +281,8 @@ export function resolveToolItem(item: OrchestrationV2TurnItem): OrchestrationV2T
   };
 }
 
-export const replyNextForTool = (name: string): Exclude<SegmentNext, "text"> => {
-  if (SKIP_TOOL.test(name)) return "end";
-  if (ASK_TOOL.test(name)) return "ask";
-  return HANDOFF_TOOL.test(name) ? "handoff" : "tool";
-};
+export const replyNextForTool = (name: string): "ask" | "tool" | "end" =>
+  SKIP_TOOL.test(name) ? "end" : ASK_TOOL.test(name) ? "ask" : "tool";
 export const toolNext = (item: OrchestrationV2TurnItem) => {
   const resolved = resolveToolItem(item);
   return replyNextForTool(resolved.type === "dynamic_tool" ? (resolved.toolName ?? "") : "");
@@ -327,7 +315,7 @@ const TOOL_LABELS: ReadonlyArray<readonly [RegExp, string | null]> = [
   [/(?:^|__|\.)people_read$/, "Checking who's on the team"],
   [/(?:^|__|\.)people_update$/, "Updating a profile"],
   [/(?:^|__|\.)away_set$/, "Noting when you're away"],
-  [HANDOFF_TOOL, "Passing this on"],
+  [/(?:^|__|\.)avalon_hand_off$/, "Passing this on"],
   [/(?:^|__|\.)handover$/, "Preparing an access card"],
   [/(?:^|__|\.)(?:delegate_task|Agent)$/, "Starting a task"],
   [/(?:^|__|\.)avalon_helpers$/, "Starting helpers"],

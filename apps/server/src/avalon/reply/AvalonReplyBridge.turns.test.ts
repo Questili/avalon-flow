@@ -165,6 +165,17 @@ it.effect.each([
     expected: ["CI is green on main."],
   },
   {
+    name: "one-line work announcements stay out of the reply",
+    items: (runId: RunId) => [
+      text("a", 1, "I'll check the deploy status.", runId),
+      tool("t1", 2, "mcp__avalon__avalon_github_read", runId),
+      text("b", 3, "I'll pull the records.", runId),
+      tool("t2", 4, "mcp__avalon__space_find", runId),
+      text("c", 5, "The deploy finished at 6:40.", runId),
+    ],
+    expected: ["The deploy finished at 6:40."],
+  },
+  {
     name: "long formatted commentary stays out of the final answer",
     items: (runId: RunId) => [
       {
@@ -252,10 +263,11 @@ it.effect.each([
   { body: "The refund hasn't arrived.\n\nI'll check in an hour." },
   { body: "The refund hasn't arrived.\n\nI'll check at 6 pm." },
   { body: "The space already exists.\n\nI'll check Friday's invoices." },
-  { body: "I will check once the bank opens." },
-  { body: "I'll pass this to Finance after lunch." },
+  { body: "The refund hasn't arrived.\n\nI will check once the bank opens." },
+  { body: "The invoice is overdue.\n\nI'll pass this to Finance after lunch." },
+  { body: "The review is still open.\n\nI'll tell you first thing Monday." },
   { body: "- Rent: paid\n- Payroll: due Friday\n\nI'll check the refund on Monday." },
-  { body: "I will check the refund on January 12." },
+  { body: "The refund hasn't arrived.\n\nI will check the refund on January 12." },
   {
     body: "Rent is **paid**\n\nPayroll is scheduled (Friday)\n\nAll set ✅\n\nSee https://example.org/payroll",
   },
@@ -1838,9 +1850,9 @@ it.effect.each([
   },
   { items: ["avalon_hand_off"], skip: true, rescues: 0, expected: [] },
   {
-    items: ["I'll check with you after lunch.", "avalon_hand_off"],
+    items: ["Finance has the figures.\n\nI'll check with you after lunch.", "avalon_hand_off"],
     rescues: 0,
-    expected: ["agent:I'll check with you after lunch."],
+    expected: ["agent:Finance has the figures.", "agent:I'll check with you after lunch."],
   },
   {
     items: ["avalon_hand_off", "Finance keeps the March figures."],
