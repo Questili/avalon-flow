@@ -1,9 +1,5 @@
 import type { AvalonClosedDays } from "@t3tools/client-runtime/avalon/avalonDays";
-import {
-  avalonActEmpty,
-  avalonActLabel,
-  avalonActSays,
-} from "@t3tools/client-runtime/avalon/engine/act";
+import { avalonActLabel } from "@t3tools/client-runtime/avalon/engine/act";
 import { avalonAmountTexts } from "@t3tools/client-runtime/avalon/engine/cells";
 import { AVALON_ENGINE_COPY } from "@t3tools/client-runtime/avalon/engine/copy";
 import {
@@ -43,8 +39,8 @@ import type { AvalonWorkTarget } from "../state/useAvalonWork";
 import { EngineCountryFirst } from "./EngineCountryFirst";
 import type { EngineAdd } from "./engineAdds";
 import { EngineAnswerBody } from "./EngineSheets";
-import { engineFormBefore } from "./engineUndo";
-import { engineConfirmed, useEngineActs, type EngineSend } from "./useEngineActs";
+import { engineFormBefore, engineStepSays } from "./engineUndo";
+import { useEngineActs, type EngineSend } from "./useEngineActs";
 import { useAvalonEngineTold, useAvalonEngineUnseen } from "./useAvalonEngine";
 
 /** Above what was typed there is room to name this many records. */
@@ -148,7 +144,7 @@ export function EngineForm(props: EngineFormProps) {
   );
   // A problem is never left behind the fold.
   const open = all || rest.some((field) => problemOf(field.name) !== undefined);
-  // "Record payment · ₹10,000": the question before saving repeats the one amount in it.
+  // "Record payment · ₹10,000": the save button repeats the one amount in it.
   const amounts = doable.asks.filter((field) => field.type._tag === "money");
   const [amount] = amounts;
   const amountIn =
@@ -195,9 +191,14 @@ export function EngineForm(props: EngineFormProps) {
       }),
     );
   }, [show, overlap]);
-  /** Rows of an open record come one after another: the form stays for the next. */
+  /** Records come one after another: the form stays for the next. */
   const again = useRef(false);
-  const rows = doable.id === "add" && props.onChoose === undefined && props.about !== undefined;
+  // One that is filled in on its own page opens there next, so another doesn't follow it here.
+  const rows =
+    doable.id === "add" &&
+    props.onChoose === undefined &&
+    (props.about !== undefined || doable.holds === undefined);
+  const warning = engineStepSays(doable, m, m(AVALON_ENGINE_COPY.cantUndo));
   const saved = () => {
     if (!again.current) return props.onSaved();
     setTyped({});
@@ -218,24 +219,10 @@ export function EngineForm(props: EngineFormProps) {
     }
     const { command, uploads } = sent;
     if (command === null) return props.onSaved();
-    engineConfirmed(
-      doable,
-      {
-        title: saves,
-        message: [
-          avalonActSays(doable, m),
-          avalonActEmpty(doable, m),
-          doable.final === true ? gt`You can't undo this yourself.` : null,
-        ]
-          .filter((one) => one !== null)
-          .join(" "),
-      },
-      () =>
-        void acts.run(doable.label, [command], before, { uploads }).then((done) => {
-          if (done) saved();
-          else setShow({ field: null });
-        }),
-    );
+    void acts.run(doable.label, [command], before, { uploads }).then((done) => {
+      if (done) saved();
+      else setShow({ field: null });
+    });
   };
   const lead = first[0]?.type._tag;
   const alone = doable.asks.length === 1;
@@ -338,6 +325,7 @@ export function EngineForm(props: EngineFormProps) {
       {checked && (!sent.ok || waits !== null) ? (
         <Notice message={gt`Some of this still needs filling in.`} />
       ) : null}
+      {warning === null ? null : <Notice icon="info.circle" message={warning} />}
       <ListSection
         {...(lead === "file" && alone ? { title: first[0]?.label } : {})}
         {...(props.says === undefined ? {} : { footer: props.says })}

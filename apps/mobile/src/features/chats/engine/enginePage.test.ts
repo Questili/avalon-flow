@@ -18,7 +18,7 @@ import { expect, it } from "vite-plus/test";
 import { engineCharts, enginePageItems } from "./enginePage";
 import { engineAsksOf } from "./enginePage";
 import { engineClearSort, engineFilterChoices, engineSorted } from "./engineQuery";
-import { engineAsksFirst, engineBack, engineFormBefore } from "./engineUndo";
+import { engineBack, engineFormBefore, engineStepSays, engineStepWay } from "./engineUndo";
 
 it("puts every record of every sample page on the phone once, under keys of its own", () => {
   for (const [name, page] of Object.entries(AVALON_ENGINE_SAMPLES)) {
@@ -472,13 +472,26 @@ it("never restores suggested move defaults or guessed nulls on undo, while keepi
   ]);
 });
 
-it("asks again after a form only when nothing takes the step back", () => {
-  const asks = [
-    { name: "due", label: "Due", type: { _tag: "date", time: false }, need: true },
-  ] as const;
-  expect(engineAsksFirst({ asks, confirm: true })).toBe(false);
-  expect(engineAsksFirst({ asks, confirm: true, final: true })).toBe(true);
-  // With no form, the question is the only thing between a tap and the change.
-  expect(engineAsksFirst({ asks: [], confirm: true })).toBe(true);
-  expect(engineAsksFirst({ asks: [], confirm: false })).toBe(false);
+it("says in the form what nothing takes back, and only alerts for a step with no form", () => {
+  const issue = {
+    id: "issue",
+    label: "Issue",
+    asks: [
+      { name: "issued", label: "Issued", type: { _tag: "date", time: false }, need: true },
+    ] as const,
+    confirm: true,
+    final: true,
+    blanks: { labels: ["Client"] },
+  };
+  const says = (step: Parameters<typeof engineStepSays>[0]) =>
+    engineStepSays(step, mSource, "This can't be undone.");
+  expect(engineStepWay(issue)).toBe("form");
+  expect(says(issue)).toBe("Still empty: Client. This can't be undone.");
+  // With no form, the alert is all that stands between a tap and the change.
+  const remove = { id: "reverse", label: "Remove invoice", asks: [], confirm: true, final: true };
+  expect(engineStepWay(remove)).toBe("alert");
+  expect(says(remove)).toBe("This can't be undone.");
+  expect(engineStepWay({ ...remove, confirm: false })).toBe("now");
+  // A step that can be taken back has nothing to warn of.
+  expect(says({ label: "Rename" })).toBeNull();
 });

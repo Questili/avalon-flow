@@ -93,6 +93,7 @@ export const AVALON_ENGINE_COPY = {
   addsNone: msg("Nothing to add."),
   stillEmpty: (what: string) => msg`Still empty: ${{ what }}.`,
   notNow: msg("This can't be done now."),
+  cantUndo: msg("This can't be undone."),
 };
 
 /** What an Undo says of what is still there: what the host told of, then its one line on the rest. */

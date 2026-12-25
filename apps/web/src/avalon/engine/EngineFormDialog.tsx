@@ -254,12 +254,14 @@ export function EngineFormDialog(props: {
           ? [
               `${row.title}.`,
               avalonActSays(can, m),
-              ...(can.final === true && props.idle !== true ? [gt`This can't be undone.`] : []),
+              ...(can.final === true && props.idle !== true
+                ? [m(AVALON_ENGINE_COPY.cantUndo)]
+                : []),
             ].join(" ")
           : can.final !== true
             ? (props.description ?? row?.title ?? (parts.settled ? props.about?.title : undefined))
             : row === undefined
-              ? gt`This can't be undone.`
+              ? m(AVALON_ENGINE_COPY.cantUndo)
               : gt`${row.title}. This can't be undone.`
       }
       submitLabel={
