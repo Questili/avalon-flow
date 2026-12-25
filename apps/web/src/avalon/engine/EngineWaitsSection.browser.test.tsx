@@ -8,13 +8,14 @@ import {
   AvalonOrgId,
   EnvironmentId,
 } from "@t3tools/contracts";
-import { expect, it, vi } from "vite-plus/test";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 
 import { render } from "../../../test/render";
 import { ToastProvider } from "../../components/ui/toast";
 import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
+import { avalonUndoIn } from "../avalonUndoToast";
 import { EngineWaits } from "./EngineWaitsSection";
 
 const task = (id: number, over: Partial<AvalonEngineWaitItem> = {}): AvalonEngineWaitItem => ({
@@ -62,6 +63,7 @@ const setup = async (
     <AppAtomRegistryProvider>
       <ToastProvider>
         <EngineWaits
+          me="person_rhea"
           calls={calls}
           online
           environmentId={EnvironmentId.make("env-1")}
@@ -76,10 +78,15 @@ const setup = async (
   );
   return { screen, sent, asked };
 };
-const saved = (seq: number, id: string, kind = "tasks"): AvalonEngineAnswer => ({
+const saved = (
+  seq: number,
+  id: string,
+  kind = "tasks",
+  more: { readonly final?: true } = {},
+): AvalonEngineAnswer => ({
   _tag: "done",
   seq,
-  wrote: [{ id, kind, rev: seq }],
+  wrote: [{ id, kind, rev: seq, ...more }],
 });
 
 it("finishes a task from its row once, keeps the keyboard in the list, and Undo brings it back", async () => {
@@ -120,32 +127,32 @@ it("finishes a task from its row once, keeps the keyboard in the list, and Undo 
   await expect.element(done(2)).toBeEnabled();
 });
 
-it("opens the payment's own form, saves nothing before Add, and can take it back", async () => {
-  const option: AvalonEngineQuickAddResult["options"][number] = {
-    space: "spending",
-    spaceName: "Spending",
+const payment: AvalonEngineQuickAddResult["options"][number] = {
+  space: "spending",
+  spaceName: "Spending",
+  kind: "money_out",
+  one: "Payment made",
+  many: "Payments made",
+  sameSpace: false,
+  prefilled: ["Power"],
+  doable: {
+    id: "add",
     kind: "money_out",
-    one: "Payment made",
-    many: "Payments made",
-    sameSpace: false,
-    prefilled: ["Power"],
-    doable: {
-      id: "add",
-      kind: "money_out",
-      label: "Mark paid",
-      confirm: false,
-      asks: [
-        {
-          name: "amount",
-          label: "Amount",
-          need: true,
-          type: { _tag: "money" },
-          start: { _tag: "money", amounts: [{ minor: 6500, currency: "USD" }] },
-        },
-      ],
-    },
-  };
-  const home = await setup(
+    label: "Mark paid",
+    confirm: false,
+    asks: [
+      {
+        name: "amount",
+        label: "Amount",
+        need: true,
+        type: { _tag: "money" },
+        start: { _tag: "money", amounts: [{ minor: 6500, currency: "USD" }] },
+      },
+    ],
+  },
+};
+const setupPayment = () =>
+  setup(
     [
       task(4, {
         recordId: "expenses:4",
@@ -155,8 +162,11 @@ it("opens the payment's own form, saves nothing before Add, and can take it back
         next: { kind: "money_out", label: "Mark paid" },
       }),
     ],
-    { options: [option] },
+    { options: [payment] },
   );
+
+it("opens the payment's own form, saves nothing before Add, and can take it back", async () => {
+  const home = await setupPayment();
   await using screen = home.screen;
   const { sent, asked } = home;
   await screen.getByRole("button", { name: "Mark paid: Power" }).click();
@@ -175,4 +185,49 @@ it("opens the payment's own form, saves nothing before Add, and can take it back
     undoes: 9,
     commands: [{ do: "reverse", id: "money_out:1" }],
   });
+});
+
+it("says a payment was added, with no Undo, to whoever may not take one back", async () => {
+  const home = await setupPayment();
+  await using screen = home.screen;
+  await screen.getByRole("button", { name: "Mark paid: Power" }).click();
+  const form = page.getByRole("dialog");
+  // Another one after it: the form stays, with nothing to press that would be refused.
+  await form.getByRole("button", { name: "Save and add another" }).click();
+  await vi.waitFor(() => expect(home.sent).toHaveLength(1));
+  home.sent[0]!.answer(saved(9, "money_out:1", "money_out", { final: true }));
+  await expect.element(form.getByRole("button", { name: "Save and add another" })).toBeEnabled();
+  expect(page.getByRole("button", { name: "Undo" }).elements()).toEqual([]);
+
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await vi.waitFor(() => expect(home.sent).toHaveLength(2));
+  home.sent[1]!.answer(saved(10, "money_out:2", "money_out", { final: true }));
+  await expect.element(page.getByText("Added", { exact: true })).toBeVisible();
+  expect(page.getByRole("button", { name: "Undo" }).elements()).toEqual([]);
+});
+
+it("offers no Undo for one company's save once another is on screen", async () => {
+  const place = { environmentId: "env-1", orgId: "org-1", personId: "person_rhea" };
+  onTestFinished(() => avalonUndoIn(place));
+  const undo = page.getByRole("button", { name: "Undo" });
+  {
+    avalonUndoIn(place);
+    const home = await setup([task(1)]);
+    await using screen = home.screen;
+    await screen.getByRole("button", { name: "Mark done: Task 1" }).click();
+    avalonUndoIn({ ...place, orgId: "org-2" });
+    home.sent[0]!.answer(saved(7, "tasks:1"));
+    await expect.element(page.getByText("Done: Task 1")).toBeVisible();
+    expect(undo.elements()).toEqual([]);
+  }
+  avalonUndoIn(place);
+  const home = await setupPayment();
+  await using screen = home.screen;
+  await screen.getByRole("button", { name: "Mark paid: Power" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Add", exact: true }).click();
+  await vi.waitFor(() => expect(home.sent).toHaveLength(1));
+  avalonUndoIn({ ...place, orgId: "org-2" });
+  home.sent[0]!.answer(saved(9, "money_out:1", "money_out"));
+  await expect.element(page.getByText("Added", { exact: true })).toBeVisible();
+  expect(undo.elements()).toEqual([]);
 });

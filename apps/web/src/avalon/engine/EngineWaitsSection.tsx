@@ -26,15 +26,15 @@ import { avalonHookApp } from "../avalonHookApp";
 import { AvalonPendingLabel } from "../AvalonPendingLabel";
 import { AVALON_BILLS_PATH } from "../avalonPlaceSearch";
 import { AVALON_TASK_LEAD_TONE } from "../AvalonTaskRowParts";
-import { toastAvalonDone, toastAvalonUndo } from "../avalonUndoToast";
+import { avalonIsElsewhere, toastAvalonDone, toastAvalonUndo } from "../avalonUndoToast";
 import { useAvalonHostAt } from "../useAvalonHost";
+import { useAvalonWorkDirectory } from "../useAvalonWork";
 import { SPACE_HAIRLINE, SPACE_ROW_STATES, SpaceSurface } from "../space/surfaces";
 import { avalonEngineHooks } from "./avalonEngineHooks";
+import { ENGINE_UNDO_FOR, engineUndoPlace } from "./engineAddUndo";
 
 const useAvalonWaitCalls = makeAvalonWaitCalls(avalonHookApp, avalonEngineHooks);
 const EngineWaitForm = lazy(() => import("./EngineWaitForm"));
-
-const UNDO_FOR = 15_000;
 
 interface Waits {
   readonly environmentId: EnvironmentId;
@@ -49,12 +49,26 @@ interface Waits {
 export function EngineWaitsSection(props: Waits) {
   const calls = useAvalonWaitCalls(props);
   const online = avalonHostLink(useAvalonHostAt(props.environmentId)) === "connected";
-  return <EngineWaits {...props} calls={calls} online={online} />;
+  const { names } = useAvalonWorkDirectory(props, true);
+  return (
+    <EngineWaits
+      // A form opened over one company's list never carries on over another's.
+      key={`${props.environmentId}:${props.orgId}`}
+      {...props}
+      me={names.me ?? ""}
+      calls={calls}
+      online={online}
+    />
+  );
 }
 
 /** The same with its calls to the host given, so it can stand without one. */
 export function EngineWaits(
-  props: Waits & { readonly calls: AvalonWaitCalls; readonly online: boolean },
+  props: Waits & {
+    readonly me: string;
+    readonly calls: AvalonWaitCalls;
+    readonly online: boolean;
+  },
 ) {
   const m = useMessages();
   const gt = useGT();
@@ -71,8 +85,11 @@ export function EngineWaits(
     run: () => Promise<AvalonWaitPressed | null>,
   ) => {
     const refocus = avalonHoldPlace(item.recordId);
+    const place = engineUndoPlace({ target, me: props.me });
     const came = await run();
     if (came === null) return;
+    // Only a save is still told of over another company; nothing opens there.
+    if ((came._tag === "form" || came._tag === "open") && avalonIsElsewhere(place)) return;
     if (came._tag === "form") return setOpened(came);
     if (came._tag === "open")
       return void navigate({
@@ -84,7 +101,8 @@ export function EngineWaits(
     if (came._tag === "failed") return toastAvalonDone("", came.say);
     toastAvalonUndo({
       title: `${came.did}: ${came.to}`,
-      timeout: UNDO_FOR,
+      timeout: ENGINE_UNDO_FOR,
+      place,
       undone: gt`Put back`,
       undo: () => came.undo(m),
     });

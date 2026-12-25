@@ -12,14 +12,15 @@ export interface AvalonAdded {
   readonly seq: number;
 }
 
-/** What this save added; none when it added nothing. */
+/** What this save added and can take back; none when it added nothing, or it is there to stay. */
 export const avalonAdded = (
   command: AvalonEngineCommand | undefined,
   answer: AvalonEngineAnswer,
 ): AvalonAdded | undefined => {
   if (command?.do !== "add" || answer._tag !== "done") return undefined;
   const made = answer.wrote.find((one) => one.kind === command.kind);
-  return made && { made, back: avalonAddUndo(command, answer), seq: answer.seq };
+  const back = avalonAddUndo(command, answer);
+  return made && back.length > 0 ? { made, back, seq: answer.seq } : undefined;
 };
 
 /** What an Undo has to say: what it left behind, or why it wasn't done. Null when all of it is back. */

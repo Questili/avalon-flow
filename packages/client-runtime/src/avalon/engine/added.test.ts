@@ -14,6 +14,18 @@ const add = (id: string, seq: number): AvalonAdded =>
     { _tag: "done", seq, wrote: [{ id, kind: "items", rev: 1 }] },
   )!;
 
+it("has no way back where any of what was added is there to stay", () => {
+  const command = { do: "add", kind: "items", with: {}, paid: true } as const;
+  const wrote = (final?: true) => [
+    { id: "items:1", kind: "items", rev: 1 },
+    { id: "payments:1", kind: "payments", rev: 1, ...(final && { final }) },
+  ];
+  expect(avalonAdded(command, { _tag: "done", seq: 1, wrote: wrote() })?.back).toHaveLength(2);
+  const stays = avalonAdded(command, { _tag: "done", seq: 1, wrote: wrote(true) });
+  expect(stays).toBeUndefined();
+  expect(avalonAddNext(AVALON_ADD_ROUNDS, stays)).toEqual({ round: 1, added: [] });
+});
+
 it("starts the fields over for the next add only, and takes back the last one first", () => {
   const blue = add("items:1", 401);
   const red = add("items:2", 402);

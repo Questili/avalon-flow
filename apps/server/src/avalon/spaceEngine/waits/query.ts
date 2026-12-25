@@ -737,6 +737,7 @@ const readNext = Effect.fn("SpaceWaits.next")(function* (
       const none = new Map<string, never>();
       const asking = {
         c,
+        who,
         rights: rightsOf(c, who),
         me: who.id,
         today: moment.slice(0, 10),

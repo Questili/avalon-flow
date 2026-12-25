@@ -1458,6 +1458,24 @@ roles:
       };
       assert.deepStrictEqual(yield* nextOf(dev), theirs);
 
+      // Dev may record a fee and not take one back, so what is saved says so, and an owner's doesn't.
+      const usd = { minor: 100, currency: "USD" };
+      const takes = (person: AvalonPersonId, day: string) =>
+        actAs(person, [
+          { do: "add", kind: "takings", with: { fee: added.wrote[4]!.id, amount: usd, day } },
+        ]);
+      const [his] = (yield* takes(dev, "2026-12-21")).wrote;
+      assert.isTrue(his?.final);
+      const reversed = yield* (yield* SpaceEngine.SpaceEngine).act(as(dev), {
+        orgId,
+        requestId: "his-to-stay",
+        commands: [{ do: "reverse", id: his!.id }],
+      });
+      assert.strictEqual(reversed._tag, "refused");
+      const [owners] = (yield* takes(rhea, "2026-12-22")).wrote;
+      assert.isUndefined(owners?.final);
+      yield* actAs(rhea, [{ do: "reverse", id: owners!.id }]);
+
       // Zoya may change hers, so it waits on her, but not finish it: never offered, and refused.
       const hers = { "Desk's": undefined, Fee: undefined };
       assert.deepStrictEqual(yield* nextOf(zoya), hers);
@@ -1535,6 +1553,133 @@ roles:
         Power: { kind: "money_out", label: "Mark paid" },
         "INV/26-27/001": { kind: "payments", label: "Record payment" },
       });
+    }).pipe(Effect.provide(makeLayer())),
+  );
+
+  /** One kind as its finish and its way back are written, with `held` as what its records may say. */
+  const finishing = (
+    kind: string,
+    {
+      fields = "",
+      finish = "",
+      reopen = "",
+    }: Partial<Record<"fields" | "finish" | "reopen", string>>,
+  ) => `
+  ${kind}:
+    title: what
+    tick: finish
+    fields:
+      what: { type: text, need: true }
+      owner: { type: person, need: true }
+      due: { type: date }
+      note: { type: text }
+      ended: { type: date }
+      ${fields}
+    stages: { open: {}, done: {} }
+    moves:
+      finish: { words: Mark done, from: [open], to: done${finish} }
+      reopen: { from: [done], to: open${reopen} }
+    done: "stage = 'done'"
+    waits: { on: owner, by: due }`;
+
+  it.effect("offers one press only where Undo puts everything back and is sure to be allowed", () =>
+    Effect.gen(function* () {
+      yield* seedOrg(`
+space: clinic
+name: Back
+kinds:${finishing("empties", { finish: ", clears: [note]" })}${finishing("stamps", {
+        finish: ', sets: { ended: "today" }',
+        reopen: ", clears: [ended]",
+      })}${finishing("leaves", { finish: ', sets: { ended: "today" }' })}${finishing("guards", {
+        reopen: `, only_if: { say: It stays done., is: "blank(note)" }`,
+      })}${finishing("waited", {
+        reopen: `, only_if: { say: Too soon., is: "days(stage_since, today) > 2" }`,
+      })}${finishing("sights", {})}
+roles:
+  front_desk:
+    empties: { see: all, do: [] }
+  doctor_role:
+    sights: { see: "stage = 'open'", do: [edit, finish, reopen] }
+    guards: { see: all, do: [edit, finish, reopen] }
+`);
+      const kinds = ["empties", "stamps", "leaves", "guards", "waited"];
+      const add = (kind: string, what: string, more: Record<string, string> = {}) => ({
+        do: "add" as const,
+        kind,
+        with: { what, owner: rhea, due: DUE, ...more },
+      });
+      const { wrote } = yield* actAs(rhea, [
+        ...kinds.flatMap((kind) => [
+          add(kind, kind),
+          add(kind, `${kind}, noted`, { note: "Kept" }),
+        ]),
+        add("sights", "Dev's own", { owner: dev }),
+        add("guards", "Dev's guarded", { owner: dev }),
+        add("sights", "Rhea's own"),
+        add("tasks", "Once"),
+        add("tasks", "Monthly", { repeat_every: "month" }),
+        { ...add("tasks", "Dev's task", { owner: dev }), as: "begun" },
+        { do: "move", id: "$begun", by: "wait" },
+      ]);
+      const offered = Object.entries(yield* nextOf(rhea)).flatMap(([title, next]) =>
+        next?.tap === undefined ? [] : [title],
+      );
+      assert.sameMembers(offered, [
+        "empties",
+        "stamps",
+        "stamps, noted",
+        "guards",
+        "Rhea's own",
+        "Once",
+      ]);
+      // The role that opens it only while it is open would lose it by finishing it.
+      const devs = yield* nextOf(dev);
+      assert.isUndefined(devs["Dev's own"]);
+      assert.isDefined(devs["Dev's guarded"]?.tap);
+      assert.deepStrictEqual(devs["Dev's task"]?.tap?.back, ["reopen", "wait"]);
+
+      const store = yield* SpaceRecords.SpaceRecords;
+      const read = Effect.fnUntraced(function* (id: string) {
+        const row = yield* store.record(orgId, { id: rhea, owner: true, roles: [] }, id);
+        return { stage: row?.stage, cells: row?.cells };
+      });
+      const titled = new Map<string, string>();
+      for (const { id } of wrote) {
+        const { cells } = yield* read(id);
+        titled.set(String(cells?.what), id);
+      }
+      const there = (title: string) => {
+        const id = titled.get(title)!;
+        return [{ do: "move" as const, id, by: "finish" }];
+      };
+      const back = (title: string) => there(title).map((one) => ({ ...one, by: "reopen" }));
+      for (const title of offered) {
+        const before = yield* read(titled.get(title)!);
+        yield* actAs(rhea, there(title));
+        yield* actAs(rhea, back(title));
+        assert.deepStrictEqual(yield* read(titled.get(title)!), before, title);
+      }
+      // What isn't offered is what going back would have lost, or been refused.
+      yield* actAs(rhea, there("empties, noted"));
+      yield* actAs(rhea, back("empties, noted"));
+      assert.isNull((yield* read(titled.get("empties, noted")!)).cells?.note);
+      const engine = yield* SpaceEngine.SpaceEngine;
+      for (const [person, title] of [
+        [rhea, "guards, noted"],
+        [rhea, "waited"],
+        [dev, "Dev's own"],
+      ] as const) {
+        yield* actAs(person, there(title));
+        const said = yield* engine.act(as(person), {
+          orgId,
+          requestId: `back-${title}`,
+          commands: back(title),
+        });
+        assert.strictEqual(said._tag, "refused", title);
+      }
+      const monthly = yield* actAs(rhea, there("Monthly"));
+      assert.lengthOf(monthly.wrote, 2);
+      assert.lengthOf((yield* actAs(rhea, back("Monthly"))).wrote, 1);
     }).pipe(Effect.provide(makeLayer())),
   );
 });

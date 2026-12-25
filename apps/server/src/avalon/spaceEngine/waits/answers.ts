@@ -15,7 +15,8 @@ import { barredAt } from "../service/stageSaid.ts";
 import { kindWords } from "../service/words.ts";
 import { allReads, grantsBy, topKind } from "../sight.ts";
 import { payingFields } from "../takes.ts";
-import type { RawRow } from "../types.ts";
+import type { RawRow, Who } from "../types.ts";
+import { isReversible, reversibleReads } from "./reversible.ts";
 
 /**
  * Whether these roles let someone answer what a record at this stage waits on them for: change it,
@@ -57,7 +58,7 @@ export const mayAnswer = (
   );
 };
 
-type Asking = Parameters<typeof recordDoables>[0] & { readonly now: string };
+type Asking = Parameters<typeof recordDoables>[0] & { readonly now: string; readonly who: Who };
 
 /** The one kind whose records pay this one, starting from what it still has to pay. */
 const paidBy = ({ c, rights }: Asking, kind: CKind, paused: ReadonlySet<string>) => {
@@ -103,12 +104,7 @@ export const nextStep = (
       finishes(c, kind, one.to),
   );
   if (pays === undefined && tick === undefined) return undefined;
-  const rules = [
-    ...(tick === undefined ? [] : [...(kind.only[tick.id] ?? []), ...kind.rules]).map(
-      ({ node }) => [kind.name, node] as const,
-    ),
-    ...(pays === undefined ? [] : c.kinds[pays]!.rules).map(({ node }) => [pays!, node] as const),
-  ];
+  const rules = pays === undefined ? [] : c.kinds[pays]!.rules;
   const on = (row: RawRow): AvalonEngineWaitNext | undefined => {
     if (pays !== undefined && addDoable(asking, pays, row) !== undefined)
       return { kind: pays, label: kindWords(pays, c.kinds[pays]!.d as never).add };
@@ -118,12 +114,16 @@ export const nextStep = (
     const done = stageLabels(kind).find((stage) => stage.id === tick.to)?.label;
     if (back === undefined || done === undefined) return undefined;
     if (fitting(c, rights, row, [tick], asking).length === 0) return undefined;
+    if (!isReversible(asking, kind, row, tick, back)) return undefined;
     return { kind: kind.name, label: tick.label, tap: { move: tick.id, done, back } };
   };
   return {
-    reads: rules.flatMap(([of, node]) =>
-      allReads(c, node, of).flatMap((read) => (read.kind === kind.name ? [read.name] : [])),
-    ),
+    reads: [
+      ...(tick === undefined ? [] : reversibleReads(asking, kind, tick)),
+      ...rules.flatMap(({ node }) =>
+        allReads(c, node, pays!).flatMap((read) => (read.kind === kind.name ? [read.name] : [])),
+      ),
+    ],
     on,
   };
 };
