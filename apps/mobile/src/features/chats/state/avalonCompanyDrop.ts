@@ -1,3 +1,4 @@
+import { avalonComposerDraftGoesWith } from "@t3tools/client-runtime/avalon/avalonDraft";
 import {
   avalonSessionEndProblems,
   avalonSessionEnds,
@@ -6,6 +7,13 @@ import {
   type SessionEndReason,
 } from "@t3tools/client-runtime/avalon/avalonSessionEnd";
 import type { EnvironmentId } from "@t3tools/contracts";
+
+import { abortComposerDraftOperationsWhere } from "../../../state/composerDraftOperations";
+
+// Stop picks and queued uploads immediately, before the async sweep waits for disk or imports.
+avalonSessionEnds.onEnd(({ orgId: environmentId }) => {
+  abortComposerDraftOperationsWhere((key) => avalonComposerDraftGoesWith(key, environmentId));
+});
 
 // Lazy imports throughout: these reach the connection runtime, which imports this file's callers.
 const outbox = () => import("./avalonOutboxDelivery").then((avalon) => avalon.avalonOutbox);

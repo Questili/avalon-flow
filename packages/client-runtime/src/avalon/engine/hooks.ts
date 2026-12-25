@@ -115,6 +115,7 @@ export function makeAvalonEngineHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     const result = useAtomValue(scope.active ? atom : heldAtom(atom));
     return {
       ...avalonWorkReadState(result),
+      viewer: scope.viewer,
       refresh: useAvalonReread(atom),
       prefetchRecord: (record: string) => {
         if (!scope.active || scope.viewer === null || !app.avalonHostConnected(environmentId))
@@ -272,7 +273,7 @@ export function makeAvalonEngineHooks<R, ER>(app: AvalonHookApp<R, ER>) {
       undoes?: number,
     ) => {
       setBusy(true);
-      avalonOwnStarts(orgId, commands);
+      avalonOwnStarts(target, commands);
       try {
         const said = await tapFor(commands, uploads, undoes).run();
         if (said._tag === "done") avalonOwnSaved(app.registry, { environmentId, orgId }, said);

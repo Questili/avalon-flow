@@ -9,6 +9,7 @@ import {
 import { msg, part, plural, type M } from "gt-i18n";
 import { useEffect, useRef, useState } from "react";
 
+import { avalonSessionEnds } from "../avalonSessionEnd.ts";
 import { avalonListSend } from "../avalonLists.ts";
 import { runAvalonCommand } from "../avalonRunCommand.ts";
 import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
@@ -102,20 +103,43 @@ interface Typed {
   /** What the record held when typing began, to tell when somebody changed it meanwhile. */
   readonly over: AvalonDraftValue;
 }
-interface Kept {
-  readonly field: string;
-  readonly typed: ReadonlyMap<string, Typed>;
-}
-/** What is typed and not saved outlives the screen it is typed on: a page can close and open again. */
-const kept = new Map<string, Kept>();
+type Cells = ReadonlyMap<string, Typed>;
+
+/** A list may be reopened on another field without losing the first field's unsaved cells. */
+const kept = new Map<string, Map<string, Cells>>();
+const columnHost = (environmentId: string) => `${encodeURIComponent(environmentId)}/`;
 export const avalonColumnKey = (
   { environmentId, orgId }: AvalonScreenTarget,
   { space, screen, record }: AvalonEngineListPlace,
   block: string,
-) => JSON.stringify([environmentId, orgId, space, screen, record, block]);
-/** The field being filled in on this list, when it was left with something typed. */
-export const avalonColumnLeft = (key: string): string | undefined => kept.get(key)?.field;
-export const avalonColumnForget = (key: string) => void kept.delete(key);
+  viewer: string | null,
+  query: AvalonViewQuery,
+) =>
+  viewer
+    ? columnHost(environmentId) +
+      JSON.stringify([orgId, viewer, space, screen, record, block, avalonViewQuery(query)])
+    : null;
+
+avalonSessionEnds.onEnd(({ orgId: environmentId }) => {
+  const prefix = columnHost(environmentId);
+  for (const key of kept.keys()) if (key.startsWith(prefix)) kept.delete(key);
+});
+
+export const avalonColumnLeft = (key: string | null) =>
+  key === null ? undefined : kept.get(key)?.keys().next().value;
+
+export function avalonColumnForget(key: string, field: string) {
+  const fields = kept.get(key);
+  fields?.delete(field);
+  if (fields?.size === 0) kept.delete(key);
+}
+
+export function avalonColumnKeep(key: string, field: string, cells: Cells) {
+  if (cells.size === 0) return avalonColumnForget(key, field);
+  const fields = kept.get(key) ?? new Map<string, Cells>();
+  fields.set(field, cells);
+  kept.set(key, fields);
+}
 
 /** The newest rows in the order already on screen, so nothing moves under who types. */
 function avalonColumnRows(
@@ -199,6 +223,7 @@ export function makeAvalonEngineColumnHooks<R, ER>(app: AvalonHookApp<R, ER>) {
 
   function useAvalonColumn(input: {
     readonly target: AvalonScreenTarget;
+    readonly draftKey: string;
     readonly place: AvalonEngineListPlace;
     readonly block: Pick<AvalonEngineListBlock, "id">;
     readonly column: AvalonEngineColumn;
@@ -213,12 +238,11 @@ export function makeAvalonEngineColumnHooks<R, ER>(app: AvalonHookApp<R, ER>) {
   }) {
     const { block, column, context, place, target } = input;
     const { m } = context;
-    const key = avalonColumnKey(target, place, block.id);
+    const key = input.draftKey;
+    const session = () => avalonSessionEnds.namespaceOf(target.environmentId).sessionId;
+    const [opened] = useState(session);
     const read = useColumnRows(target, place, block.id, input.query, input.seq);
-    const [typed, setTyped] = useState<ReadonlyMap<string, Typed>>(() => {
-      const left = kept.get(key);
-      return left?.field === column.name ? left.typed : NOTHING;
-    });
+    const [typed, setTyped] = useState<Cells>(() => kept.get(key)?.get(column.name) ?? NOTHING);
     const latest = useRef(typed);
     const [refused, setRefused] = useState<ReadonlyMap<string, string>>(NOTHING);
     /** Saved a moment ago, until the list is read again: the box never falls back meanwhile. */
@@ -239,10 +263,10 @@ export function makeAvalonEngineColumnHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     );
     const rows = read.rows ?? [];
     const type = (next: ReadonlyMap<string, Typed>) => {
+      if (session() !== opened) return;
       latest.current = next;
       setTyped(next);
-      if (next.size === 0) kept.delete(key);
-      else kept.set(key, { field: column.name, typed: next });
+      avalonColumnKeep(key, column.name, next);
     };
     const heldBy = (row: AvalonEngineRow) => avalonDraftValue(row.cells[column.name]);
     const may = (row: AvalonEngineRow) => row.can.includes("edit");
@@ -297,7 +321,8 @@ export function makeAvalonEngineColumnHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     };
     /** Answers the records whose value stays in its box, with why. */
     const save = async (): Promise<ReadonlyMap<string, string>> => {
-      if (sending.current || !input.online || typed.size === 0) return NOTHING;
+      if (session() !== opened || sending.current || !input.online || typed.size === 0)
+        return NOTHING;
       const wrong = new Map<string, string>();
       const same: Array<string> = [];
       const values: Array<{
@@ -331,6 +356,8 @@ export function makeAvalonEngineColumnHooks<R, ER>(app: AvalonHookApp<R, ER>) {
       );
       sending.current = false;
       setSaving(false);
+      // A late reply cannot resurrect a discarded draft or overwrite a reopened editor.
+      if (kept.get(key)?.get(column.name) !== latest.current) return wrong;
       if (!answer.ok) {
         setProblem(answer.problem);
         return wrong;
