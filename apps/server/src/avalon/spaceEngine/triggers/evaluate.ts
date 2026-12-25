@@ -105,7 +105,7 @@ const PROMPT_MAX = 2000;
  */
 /** What an automation asks its agent, in the words of the owner who made it. */
 export const ownersInstruction = (name: string, say: string) =>
-  `Instruction from the owner who set the automation "${oneLine(name)}": ${say}\nThen send two short sentences: what is ready, with any amount, and what you need from them. Not where you looked or what you didn't find.`;
+  `Instruction from the owner who set the automation "${oneLine(name)}": ${say}\nA mail to draft goes up with avalon_connection_call mail_send, never as a doc: its card is the draft, and only their tap sends it.\nThen send two short sentences: what is ready, with any amount, and what you need from them. Not where you looked or what you didn't find.`;
 /** What an agent is asked when a person gives it a record. */
 export const GIVEN =
   "Do what this asks, with your tools, and put a short result in the message itself. If it needs nothing from you yet, send nothing.";
