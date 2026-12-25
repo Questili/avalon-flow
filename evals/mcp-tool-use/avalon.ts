@@ -72,6 +72,7 @@ import {
 } from "../../apps/server/src/avalon/spaceEngine/build/tools.ts";
 import { readWhole } from "../../apps/server/src/avalon/spaceEngine/build/whole.ts";
 import { compileSources } from "../../apps/server/src/avalon/spaceEngine/company.ts";
+import { NO_CARD_YET, unpaid } from "../../apps/server/src/avalon/spaceEngine/build/importTool.ts";
 import { rightsOf } from "../../apps/server/src/avalon/spaceEngine/service/rights.ts";
 import {
   readyMade,
@@ -1529,6 +1530,28 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
   },
   keyMaterial: () => MATERIAL,
   spaceGuide: () => ({ guide: GUIDE, example: GUIDE_EXAMPLE }),
+  // space_import's own refusal when typed-out rows drop what was paid, else the case's card.
+  spaceImport: (input: {
+    company: CaseCompany;
+    kind: string;
+    columns: ReadonlyArray<string> | null;
+    same: Record<string, unknown> | null;
+    fix: Record<string, Record<string, unknown>> | null;
+    leave: ReadonlyArray<string> | null;
+    card: unknown;
+  }) => {
+    const kind = spacesOf(input.company).c.kinds[input.kind];
+    const problems =
+      kind === undefined
+        ? []
+        : unpaid(kind, [
+            ...(input.columns ?? []),
+            ...Object.keys(input.same ?? {}),
+            ...Object.values(input.fix ?? {}).flatMap(Object.keys),
+            ...(input.leave ?? []),
+          ]);
+    return problems.length === 0 ? input.card : { ok: false, say: NO_CARD_YET, problems };
+  },
   // space_draft with the compiler's own problems for the body sent. A mock keeps nothing between
   // calls, so a later `set` or `clear` is taken as the fix. `ready` on a live one brings in what is new.
   spaceDraft: (input: {

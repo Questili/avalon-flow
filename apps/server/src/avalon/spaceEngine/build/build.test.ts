@@ -3770,6 +3770,21 @@ it.effect("an agent brings in a register with one card, and one take-back remove
     );
     assert.lengthOf(posted, cards);
 
+    // Rows typed out without what was paid would come in owed in full, with nobody told.
+    const unpaid = {
+      columns: REGISTER.columns.slice(0, 7),
+      rows: REGISTER.rows.map((row) => row.slice(0, 7)),
+      same: { tax_percent: 18, bill_to_place: "Maharashtra" },
+      skip: [6],
+    };
+    const dropped = yield* bring(unpaid);
+    assert.isFalse(dropped.json.ok, dropped.text);
+    assert.lengthOf(dropped.json.problems, 1);
+    assert.include(dropped.text, "Give it in payments.amount or credit_notes.amount");
+    assert.lengthOf(posted, cards);
+    const none = yield* bring({ ...unpaid, leave: ["payments"] });
+    assert.include(none.json.card, "Not brought in: any payments");
+
     const asked = yield* bring({
       skip: [6],
       leave: ["Rep", "rep", "client"],
@@ -3790,7 +3805,7 @@ it.effect("an agent brings in a register with one card, and one take-back remove
       "Note: Row 6 is INV 042 again.",
       '"night owl films" is read as Night Owl Films Pvt Ltd.',
     ]);
-    assert.lengthOf(posted, cards + 1);
+    assert.lengthOf(posted, cards + 2);
     assert.strictEqual(yield* count, 0);
 
     const done = yield* tapOn(rhea);

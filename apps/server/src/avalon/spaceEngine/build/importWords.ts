@@ -8,11 +8,12 @@ import * as Effect from "effect/Effect";
 
 import { cutText } from "../../text.ts";
 import { fold } from "../../work/nameMatch.ts";
-import { inside, type C, type Node } from "../lang.ts";
+import { inside, type C, type CKind, type Node, walk } from "../lang.ts";
 import { isOurs, patternOf } from "../serials.ts";
 import { amountMarks } from "../service/ownAmounts.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { ABOVE_NAMES, type planImport } from "../transfer/importPlan.ts";
+import { inSide, splitTarget } from "../transfer/sides.ts";
 import type { Numbers, Outcome, RawRow, Shown } from "../types.ts";
 import { currencyOf } from "./records.ts";
 import { capital, fieldWord, listed, manyOf, oneOf, stageWord, typeOf } from "./words.ts";
@@ -92,6 +93,25 @@ const andMore = (names: ReadonlyArray<string>, most: number) =>
   names.length <= most
     ? listed(names)
     : `${names.slice(0, most).join(", ")} and ${names.length - most} more`;
+
+/** Amounts of other records that lower what one of these is still owed: "payments.amount" of an invoice. */
+export const lowersOwed = (kind: CKind) => {
+  const found = new Set<string>();
+  const seen = new Set<string>();
+  const look = (node: Node, taken: boolean) =>
+    walk(node, (at) => {
+      if (at.op === "bin" && at.o === "-") look(at.b, true);
+      if (!taken) return;
+      if (at.op === "agg" && at.fn === "sum" && at.item?.op === "field")
+        found.add(inSide(at.kind, at.item.name));
+      if (at.op !== "value" || at.kind !== kind.name || seen.has(at.name)) return;
+      seen.add(at.name);
+      const value = kind.values[at.name];
+      if (value !== undefined) look(value.node, true);
+    });
+  for (const { node } of Object.values(kind.values)) look(node, false);
+  return found;
+};
 
 export const importWords = Effect.fn("SpaceImport.words")(function* (
   asker: SpaceAsker,
@@ -201,6 +221,14 @@ export const importWords = Effect.fn("SpaceImport.words")(function* (
     ...check.fields.flatMap(({ name, label }) => [fold(name), fold(label)]),
   ]);
   for (const { header } of dropped) kept.delete(fold(header));
+  // `leave` may name a whole kind that belongs to these: whoever taps should know none came.
+  const none = [...lowersOwed(c.kinds[check.kind]!)].flatMap((name) => {
+    const { side } = splitTarget(name);
+    return side !== undefined && leave.includes(side) ? [side] : [];
+  });
+  if (none.length > 0)
+    beside.push(`Not brought in: any ${listed(none.map((side) => manyOf(c.def, side)))}`);
+  for (const side of none) kept.add(fold(side));
   const theirs = [
     ...dropped.flatMap(({ header, sample }) => (sample === "" ? [] : [header])),
     // `leave` may also name a field no row says, which is no column of theirs.

@@ -26,7 +26,7 @@ import { FROM_CHAT, type ImportInput, planImport } from "../transfer/importPlan.
 import { splitTarget } from "../transfer/sides.ts";
 import { postImportCard, undoPrint } from "./importCard.ts";
 import { readImportFile } from "./importFile.ts";
-import { amountsShown, counted, importProblems, importWords } from "./importWords.ts";
+import { amountsShown, counted, importProblems, importWords, lowersOwed } from "./importWords.ts";
 import { markShown } from "./outside.ts";
 import type { SpaceTurn } from "./tools.ts";
 import { listed } from "./words.ts";
@@ -190,6 +190,29 @@ const unlinked = (check: Plan["check"], kind: CKind, said: ReadonlyArray<string>
         ];
   });
 
+/**
+ * Rows the agent wrote out itself have no column left over to show that it dropped what was paid,
+ * and each would come in owed in full. `here` is every field this person may fill in.
+ */
+export const unpaid = (
+  kind: CKind,
+  said: ReadonlyArray<string>,
+  here: (field: string) => boolean = () => true,
+) => {
+  const amounts = [...lowersOwed(kind)].filter(here);
+  const sides = amounts.flatMap((one) => splitTarget(one).side ?? []);
+  if (
+    amounts.length === 0 ||
+    said.some((one) => sides.includes(splitTarget(one).side ?? one.trim()))
+  )
+    return [];
+  return [
+    `No row says what was paid, so each would come in owed in full. Work out each one's from what they sent: "paid" is its whole total, "50%" half of it, a balance the total less that. Give it in ${amounts.join(" or ")}, with its day; where they give no day, use the record's own and say so in note. The card is where they confirm, so don't leave it out to ask first. Only if nothing they sent speaks of payment, put "${sides[0]}" in leave.`,
+  ];
+};
+
+export const NO_CARD_YET =
+  "Nothing was added and there is no card yet. Put these right and send all of it again; ask the person only what the file and they haven't said.";
 const STAYS_SAID = 5;
 const STAYS_LINKS = 50;
 /** One card to take back the person's last imports, each record exactly as it was added. */
@@ -361,7 +384,11 @@ export const runImport = Effect.fn("SpaceEngineTools.import")(function* (
         rights.reads(kind.name, name),
     ),
     ...importProblems(check),
-    ...(read === undefined ? [] : loose(plan, kind, input.leave ?? [])),
+    ...(read === undefined
+      ? unpaid(kind, [...said, ...(input.leave ?? [])], (name) =>
+          check.fields.some((field) => field.name === name),
+        )
+      : loose(plan, kind, input.leave ?? [])),
     ...unlinked(check, kind, [...said, ...(input.leave ?? [])]),
   ];
   const back = {
@@ -378,7 +405,7 @@ export const runImport = Effect.fn("SpaceEngineTools.import")(function* (
   if (problems.length > 0 || !check.ready)
     return {
       ok: false as const,
-      say: "Nothing was added and there is no card yet. Put these right and send all of it again; ask the person only what the file and they haven't said.",
+      say: NO_CARD_YET,
       problems:
         problems.length === 0
           ? ["There is nothing to add."]
