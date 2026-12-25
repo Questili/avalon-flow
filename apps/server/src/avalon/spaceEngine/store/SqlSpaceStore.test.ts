@@ -2462,10 +2462,18 @@ it.effect("a task added with only a milestone counts toward its project and clie
     };
     assert.isDefined(yield* store.record("org", dev, "milestones:1"));
     assert.isUndefined(yield* store.record("org", dev, "projects:1"));
-    assert.include(yield* act(store, "org", "hidden", [add], dev), {
-      rule: "not found",
-      field: "project",
-    });
+    // The inaccessible default stays blank. A task with a milestone still needs its project.
+    assert.include(yield* act(store, "org", "hidden", [add], dev), { rule: "same_project" });
+    assert.include(
+      yield* act(
+        store,
+        "org",
+        "explicit",
+        [{ ...add, with: { ...add.with, project: "projects:1" } }],
+        dev,
+      ),
+      { rule: "not found", field: "project" },
+    );
     wrote(
       yield* act(store, "org", "invite", [
         { do: "edit", id: "projects:1", with: { people: ["dev"] } },

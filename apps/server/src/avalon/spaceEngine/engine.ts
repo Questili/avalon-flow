@@ -690,9 +690,9 @@ export function draft(
       else if (!(name in now.f)) now.f[name] = run(x, start, now);
     }
     for (const { name, start, links } of later) {
-      // An inferred link must pass the same sight check as one they sent.
-      for (const link of links)
-        if (fits(k, s, link, now.f[link] ?? null, may)) return no(NONE, "not found", link);
+      // Supplied links were checked above. Leave an inaccessible default blank before
+      // computing anything from it, such as the client's terms or tax rate.
+      for (const link of links) if (fits(k, s, link, now.f[link] ?? null, may)) now.f[link] = null;
       if (!(name in now.f)) now.f[name] = run(x, start, now);
     }
     if (k.repeat?.every && typeof now.f[k.repeat.on] === "string")

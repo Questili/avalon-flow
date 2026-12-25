@@ -392,9 +392,7 @@ const linkedSpecs = (
           ...(near ? {} : { from: source?.name ?? many }),
           auto: true,
           size: SHORT_PAGE,
-          withAdd: !Object.values(room.c.kinds[about.kind]!.makes).some(
-            (move) => move.once && move.kind === kind && move.link === field.name,
-          ),
+          withAdd: true,
         };
       });
   });

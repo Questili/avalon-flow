@@ -328,7 +328,7 @@ const startsWith = (
   }
 };
 
-const begin = (field: FormField | undefined, has?: (link: string) => boolean) => {
+const begin = (field: FormField | undefined, has?: (link: string, field?: string) => boolean) => {
   const node = field?.start ?? field?.suggest;
   // A milestone can supply the project before a task chooses between its project and deal.
   if (
@@ -336,16 +336,22 @@ const begin = (field: FormField | undefined, has?: (link: string) => boolean) =>
     field?.ty.t === "link" &&
     node?.op === "if" &&
     node.c.op === "blank" &&
-    node.c.a.op === "field" &&
     node.b.op === "via" &&
-    node.b.link === node.c.a.name &&
     node.a.op === "via"
-  )
-    return !has(node.b.link) && has(node.a.link) ? node.a : node.b;
+  ) {
+    const test = node.c.a;
+    if (test.op === "field" && test.name === node.b.link)
+      return !has(node.b.link) && has(node.a.link) ? node.a : node.b;
+    if (test.op === "via" && test.link === node.b.link && test.x.op === "field")
+      return !has(test.link, test.x.name) && has(node.a.link) ? node.a : node.b;
+  }
   return node;
 };
 /** The link, and what its record says, that a field starts as: an item and its price. */
-export const toldBy = (field: FormField | undefined, has?: (link: string) => boolean) => {
+export const toldBy = (
+  field: FormField | undefined,
+  has?: (link: string, field?: string) => boolean,
+) => {
   const node = begin(field, has);
   return node?.op === "via" && (node.x.op === "field" || node.x.op === "value")
     ? { link: node.link, name: node.x.name }
@@ -828,10 +834,12 @@ export const addDoable = (
     return cell === null ? {} : { own: cell };
   };
   const begun = linksBegun(asking, kind, fields, about);
+  const has = (name: string, detail?: string) =>
+    detail === undefined ? begun.has(name) : (begun.get(name)?.cells?.[detail] ?? null) !== null;
   const linked = new Map<string, string | undefined>(
     fields.map((field) => [
       field.name,
-      toldBy(field, (name) => begun.has(name))?.link ?? workedBy(rights, kind, field)?.link,
+      toldBy(field, has)?.link ?? workedBy(rights, kind, field)?.link,
     ]),
   );
   const same = sameEachTime(asking, kind, fields, begun);

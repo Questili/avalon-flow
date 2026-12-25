@@ -296,6 +296,7 @@ const aboutView = (
   locked: boolean,
   /** Kinds that could point at it and that no list here shows, as there are none yet. */
   unlisted: ReadonlyArray<string>,
+  alreadyMade: ReadonlySet<string>,
 ) => {
   const { c, rights } = room;
   const kind = c.kinds[about.kind]!;
@@ -324,9 +325,10 @@ const aboutView = (
   };
   const can = paused(room, about.kind)
     ? []
-    : [...begins, ...own.filter((one) => fits.includes(one.id))].toSorted(
-        (a, b) => place(a) - place(b),
-      );
+    : [
+        ...begins,
+        ...own.filter((one) => fits.includes(one.id) && !alreadyMade.has(one.id)),
+      ].toSorted((a, b) => place(a) - place(b));
   /**
    * Its list is left out while empty, and the way to add the first one mustn't go with it. Each is a
    * whole form on the wire and nearly everything can point at a project, so only what belongs here:
@@ -446,6 +448,8 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
     ]),
   );
   const listed = new Set<string>();
+  const alreadyMade = new Set<string>();
+  const makes = about ? Object.entries(room.c.kinds[about.kind]!.makes) : [];
   const several = new Set<string>();
   for (const spec of [...specs, ...linked]) {
     const read = reads.has(spec) ? reads.get(spec) : yield* readList(room, spec, about);
@@ -454,6 +458,11 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
     // One that took too long may hold records, so the page isn't told as empty.
     seen ||= read.count > 0 || read.stopped;
     listed.add(spec.kind);
+    // Once a conversion has a visible result, its list offers the next one instead.
+    if (read.count > 0 && spec.linked)
+      for (const [move, made] of makes)
+        if (made.once && !made.each && made.kind === spec.kind && made.link === spec.linked.field)
+          alreadyMade.add(move);
     if (read.count > 1) several.add(spec.kind);
     const rank = ranks.get(placeOf(spec))!;
     blocks.push({ rank, rows: read.rows, grouped: read.grouped, draw: read.draw });
@@ -637,6 +646,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
             leading,
             locked,
             [...new Set(linked.map((spec) => spec.kind))].filter((kind) => !listed.has(kind)),
+            alreadyMade,
           ),
         }),
     blocks: blocks.toSorted((a, b) => a.rank - b.rank).flatMap((block) => block.draw(lookup) ?? []),

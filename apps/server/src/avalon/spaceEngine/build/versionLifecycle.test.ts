@@ -2193,6 +2193,31 @@ it.effect.each(BEFORE)("a moved company that changed nothing in %s is told of no
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect(
+  "a budget already on the books stays active and keeps its chosen days after upgrading Plans",
+  () =>
+    Effect.gen(function* () {
+      const { seedLive, act, build, runCheck, store } = yield* setup(passCheck);
+      const space = "plans";
+      yield* seedLive(
+        starterSources().map((one) => (one.space === space ? { ...one, body: FIRST(space) } : one)),
+      );
+      const days = { month: "2026-12-01", month_ends: "2026-12-31" };
+      const old = yield* act("rhea", [
+        { do: "add", kind: "budgets", with: { ...days, category: "meals", limit: 100 } },
+      ]);
+      assert.strictEqual(old._tag, "done", JSON.stringify(old));
+      yield* build.takeNewer(rhea, { space });
+      yield* runCheck(space);
+      const { card } = yield* build.askToPublish(rhea, space);
+      yield* build.publish(rhea, { draftId: space, checkId: card.checkId });
+      const owner = { id: "rhea", owner: true, roles: [] };
+      const budget = yield* store.record(orgId, owner, "budgets:1");
+      assert.strictEqual(budget?.stage, "active");
+      assert.include(budget?.cells, { ...days, alerts: null, runs: "chosen days" });
+    }).pipe(Effect.provide(layer)),
+);
+
 it.effect("Spending keeps old repayments without a payee and locks new ones to the recipient", () =>
   Effect.gen(function* () {
     const { seedLive, act, build, runCheck, store } = yield* setup(passCheck);

@@ -33,7 +33,7 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
     ["24ff3d4483e3279d", null],
   ],
   invoices: [
-    ["34d2f754ecff3948", FROM_DEAL],
+    ["73a90a3cc2ca63eb", FROM_DEAL],
     [
       "2513e56689eb6006",
       msg(
@@ -55,7 +55,10 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
     ["c69c2147ed45d766", null],
   ],
   plans: [
-    ["a7bb4ca9d8e20c13", msg("Owners are told when a budget goes over its limit.")],
+    [
+      "9a4e9114b6de378e",
+      msg("Owners see over-budget alerts in Waiting on you and the morning brief."),
+    ],
     [
       "a7f9a2f3f2ebfccf",
       msg("A budget starts again each month by itself, and can cover everything you spend."),

@@ -563,6 +563,32 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
         const last = yield* pay(9);
         assert.strictEqual(yield* budgets(rhea), 2);
         assert.strictEqual(yield* budgets(dev), 0);
+        const morning = yield* buildPersonMorning({
+          orgId,
+          personId: rhea,
+          owner: true,
+          at: BASE_MS,
+          zone: "UTC",
+        });
+        assert.lengthOf(
+          morning.needsYou.filter(({ line }) => line.includes("Budget over limit")),
+          2,
+        );
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE avalon_people SET access = 'co_owner' WHERE org_id = ${orgId} AND person_id = ${dev}`;
+        assert.strictEqual(yield* budgets(dev), 2);
+        const mute = (alerts: string) =>
+          actAs(dev, [{ do: "edit", id: "budgets:1", with: { alerts } }]);
+        yield* sweepOrg(orgId, BASE_MS);
+        yield* mute("off");
+        assert.strictEqual(yield* budgets(rhea), 1);
+        assert.deepStrictEqual(yield* sweepOrg(orgId, BASE_MS + 60_000), {
+          reminded: 0,
+          doneNotified: 0,
+        });
+        assert.deepStrictEqual(yield* bellOf(rhea), []);
+        yield* mute("on");
+        assert.strictEqual(yield* budgets(rhea), 2);
         yield* actAs(rhea, [{ do: "reverse", id: last.wrote[0]!.id }]);
         assert.strictEqual(yield* budgets(rhea), 1);
         yield* TestClock.setTime(Date.UTC(2027, 0, 1, 10));
