@@ -411,6 +411,72 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("something added already paid is spent, not owed, and one Undo takes back both", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const rhea = { id: "rhea", owner: true, roles: [] };
+      /** What is still to pay, what is spent and what a person is owed. */
+      const stands = Effect.forEach(
+        ["spending__to_pay", "spending__spent", "spending__owed_to_partners"],
+        (name) =>
+          Effect.map(store.figure(orgId, rhea, { name }), (figure) =>
+            Number((figure?.value as Readonly<Record<string, number>> | null)?.USD ?? 0),
+          ),
+      );
+      const paid = (more: Readonly<Record<string, string | boolean>> = {}) =>
+        [
+          {
+            do: "add",
+            kind: "expenses",
+            with: {
+              what: "Groceries",
+              currency: "USD",
+              amount: { minor: 4_250, currency: "USD" },
+              bought: "2026-12-19",
+              already_paid: true,
+              ...more,
+            },
+          },
+        ] satisfies ReadonlyArray<AvalonEngineCommand>;
+      const made = yield* act("rhea", paid(), "paid");
+      if (made._tag !== "done") return assert.fail(JSON.stringify(made));
+      assert.deepEqual(yield* act("rhea", paid(), "paid"), made);
+      assert.deepEqual(yield* stands, [0, 4_250, 0]);
+      const payments = yield* store.list(orgId, rhea, { kind: "money_out", size: 5 });
+      assert.deepEqual(
+        payments?.rows.map(({ cells }) => [cells.how, cells.paid_on]),
+        [["company paid", "2026-12-19"]],
+      );
+
+      const id = made.wrote.find((one) => one.kind === "expenses")!.id;
+      assert.include(yield* act("rhea", [{ do: "reverse", id }]), { _tag: "done" });
+      assert.deepEqual(yield* stands, [0, 0, 0]);
+
+      // Nita paid it, so the company hasn't: it owes her.
+      yield* act("rhea", paid({ funded_by: "nita", payback: "owed" }));
+      assert.deepEqual(yield* stands, [0, 0, 4_250]);
+      yield* act("rhea", paid({ what: "Bus fares", already_paid: false }));
+      assert.deepEqual(yield* stands, [4_250, 0, 4_250]);
+
+      yield* store.setRoles(orgId, {
+        space: "spending",
+        person: "dev",
+        roles: ["team"],
+        by: "rhea",
+      });
+      const asked = Effect.fnUntraced(function* (name: string) {
+        const { blocks } = yield* page(name, "spending");
+        return blocks
+          .flatMap((one) => ("can" in one ? one.can : []))
+          .filter((one) => one.id === "add" && one.kind === "expenses")
+          .map((one) => one.asks.some((field) => field.name === "already_paid"));
+      });
+      assert.include(yield* asked("rhea"), true);
+      assert.notInclude(yield* asked("dev"), true);
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("refuses an amount given in a currency the record doesn't keep", () =>
     Effect.gen(function* () {
       yield* seed;

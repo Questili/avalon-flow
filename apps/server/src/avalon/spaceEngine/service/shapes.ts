@@ -27,7 +27,7 @@ import {
 } from "../lang.ts";
 import type { Raw, RawRow } from "../types.ts";
 import { restsOn } from "../world.ts";
-import { owedOption } from "./ownPaid.ts";
+import { alreadyPaid, owedOption } from "./ownPaid.ts";
 import type { Rights } from "./rights.ts";
 import { standInOf } from "./titleFields.ts";
 import type { CompanyDetailName, CompanyDetails } from "../companyDetails.ts";
@@ -597,6 +597,12 @@ export const addDoable = (
       about?.currency === asking.lookup.home;
     return !here && (isTwice || first.waits(field)) ? { ...asked, more: true } : asked;
   });
+  const paid = alreadyPaid(c, rights, kind);
+  if (paid !== undefined) {
+    const isBeside = ({ name, more }: (typeof asks)[number]) =>
+      !more && (name === bills?.amount || name === bills?.day);
+    asks.splice(asks.findLastIndex(isBeside) + 1, 0, paid);
+  }
   if (kind.cur === "@" && asks.some((field) => field.type._tag === "money")) {
     // With none to start from, an amount typed brings the country question, and choosing it settles
     // this record's too (`settleCurrency`). Without an amount there is nothing to say it of.

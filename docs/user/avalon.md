@@ -459,6 +459,9 @@ is a record in the Space that takes your company's bills, with its photo or PDF 
 ready-made Spending Space, a photo or PDF somebody added counts as paid on its own day, and a bill
 that came by mail waits under **To pay**. A bill you dismissed is read again if you add it again.
 
+Typing one in yourself, turn on **Already paid** if the money has left. It goes straight to what was
+spent, with its payment recorded on the day you bought it, and one **Undo** takes back both.
+
 ## Files and how we work
 
 Files holds every document and file the company keeps, in folders: **Company**, **Clients** (a

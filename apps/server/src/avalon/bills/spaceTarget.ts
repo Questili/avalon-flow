@@ -6,16 +6,14 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { PersonIdentity } from "../chat/AvalonIdentity.ts";
 import { addDays } from "../dayText.ts";
 import { AvalonDocFiling } from "../files/docFiling.ts";
-import { companyDetailValue } from "../spaceEngine/companyDetails.ts";
 import type { C, CKind } from "../spaceEngine/lang.ts";
 import { everyRow, systemWho, whoFor } from "../spaceEngine/service/chatRefs.ts";
 import { outlinesFor } from "../spaceEngine/service/compose.ts";
-import { owedOption } from "../spaceEngine/service/ownPaid.ts";
+import { owedOption, payingOf, type Paying } from "../spaceEngine/service/ownPaid.ts";
+import { paidWith, paymentFor, savedWith } from "../spaceEngine/service/paidNow.ts";
 import { rightsOf } from "../spaceEngine/service/rights.ts";
-import { beginsAs, toldBy } from "../spaceEngine/service/shapes.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
-import { payingFields } from "../spaceEngine/takes.ts";
-import type { Cmd, Company, Outcome, RawRow, Shown, Who } from "../spaceEngine/types.ts";
+import type { Cmd, Company, RawRow, Shown, Who } from "../spaceEngine/types.ts";
 import { homeCurrency } from "../work/companyProfile.ts";
 import { timeIn } from "../work/money.ts";
 import { fold } from "../work/nameMatch.ts";
@@ -47,14 +45,7 @@ export type BillTarget = {
   readonly voidMove: string | undefined;
   readonly voidStage: string | undefined;
   /** The kind whose records pay a bill, and its fields for which bill, how much and when. */
-  readonly payment:
-    | {
-        readonly kind: string;
-        readonly link: string;
-        readonly amount: string;
-        readonly day: string;
-      }
-    | undefined;
+  readonly payment: Paying | undefined;
 };
 
 export type BillTargetState =
@@ -135,8 +126,6 @@ const targetFromKind = (kind: CKind, company: Company): BillTarget | undefined =
   const voidMove =
     map.void_move !== undefined && map.void_move in moves ? map.void_move : undefined;
   const voidStage = voidMove === undefined ? undefined : moves[voidMove]!.to;
-  const pays = map.payment === undefined ? undefined : company.c.kinds[map.payment];
-  const paying = payingFields(kind, pays);
 
   return {
     space: kind.space,
@@ -157,7 +146,7 @@ const targetFromKind = (kind: CKind, company: Company): BillTarget | undefined =
     ownerField,
     voidMove,
     voidStage,
-    payment: pays && paying && { kind: pays.name, ...paying },
+    payment: payingOf(company.c, kind),
   };
 };
 
@@ -407,69 +396,6 @@ export const billsNear = Effect.fn("AvalonBills.billsNear")(function* (
 type Adding = Extract<Cmd, { readonly do: "add" }>;
 
 /**
- * What pays a new bill in full on its own day, filled in as its form would be from what the bill
- * says. Undefined when this person may not add one: whoever may decides then.
- */
-const paymentOf = Effect.fn("AvalonBills.paymentOf")(function* <E, R>(
-  orgId: AvalonOrgId,
-  who: Who,
-  target: BillTarget,
-  input: {
-    readonly day: string;
-    readonly money: { readonly minor: number; readonly currency: string };
-  },
-  wouldAdd: (shown: Shown) => Effect.Effect<Outcome, E, R>,
-) {
-  const { payment } = target;
-  if (payment === undefined) return undefined;
-  const store = yield* spaceStore();
-  const { c } = yield* store.company(orgId);
-  const rights = rightsOf(c, who);
-  const fills = (name: string) => rights.fills(payment.kind, "add", name);
-  const ours = [payment.link, payment.amount, payment.day];
-  if (!rights.may(payment.kind, "add") || !ours.every(fills)) return undefined;
-  const kind = c.kinds[payment.kind]!;
-  // A field with a `start` gets it as it is saved; only a form fills in what one suggests.
-  const suggested = Object.values(kind.fields).filter(
-    (field) => field.suggest && !field.start && !ours.includes(field.name) && fills(field.name),
-  );
-  const read = suggested.flatMap((field) => toldBy(field) ?? []);
-  const tried = yield* wouldAdd({
-    [target.kind]: read.flatMap(({ link, name }) => (link === payment.link ? name : [])),
-  });
-  // The bill itself is refused, and says why on its own.
-  if (!("ok" in tried)) return undefined;
-  const bill = tried.would?.find((row) => row.kind === target.kind);
-  const now = timeIn(yield* Clock.currentTimeMillis, yield* ownerZone(orgId)).slice(0, 16);
-  const today = now.slice(0, 10);
-  const home = yield* homeCurrency(orgId);
-  const details = store.details && (yield* store.details(orgId));
-  const asking = {
-    me: who.id,
-    today,
-    now,
-    company: (name: Parameters<typeof companyDetailValue>[3]) =>
-      companyDetailValue(details, today, home, name),
-  };
-  return {
-    do: "add",
-    kind: payment.kind,
-    with: {
-      ...Object.fromEntries(
-        suggested.flatMap((field) => {
-          const value = beginsAs(asking, field, payment.link, bill);
-          return value === null ? [] : [[field.name, value]];
-        }),
-      ),
-      ...(kind.cur === "@" ? { currency: input.money.currency } : {}),
-      [payment.link]: "$bill",
-      [payment.amount]: input.money,
-      [payment.day]: input.day,
-    },
-  } satisfies Adding;
-});
-
-/**
  * Adds one bill, or answers with the records its Space says it looks like. Only a person who has
  * said they are different (`different: "all"`) gets past that. One already paid is saved with its
  * payment, both or neither.
@@ -528,8 +454,8 @@ export const createBillRecord = Effect.fn("AvalonBills.createBillRecord")(functi
   if (target.ownerField !== undefined && input.ownerId !== undefined)
     fields[target.ownerField] = input.ownerId;
 
-  const command: Adding = {
-    do: "add",
+  const command = {
+    do: "add" as const,
     kind: target.kind,
     as: "bill",
     with: fields,
@@ -550,13 +476,16 @@ export const createBillRecord = Effect.fn("AvalonBills.createBillRecord")(functi
       ? yield* act(input.requestId, [{ ...command, notSameAs: tried.ask }], shown)
       : tried;
   });
-  const payment = input.paid && (yield* paymentOf(orgId, who, target, input, wouldAdd));
+  const now = timeIn(yield* Clock.currentTimeMillis, yield* ownerZone(orgId)).slice(0, 16);
+  const home = yield* homeCurrency(orgId);
+  const asker = { store, org: orgId, who, today: now.slice(0, 10), now, home };
+  const payment =
+    input.paid &&
+    target.payment &&
+    (yield* paymentFor(asker, target.payment, command, input, wouldAdd));
   const add = Effect.fnUntraced(function* (requestId: string, bill: Adding) {
     if (payment === undefined) return yield* act(requestId, [bill]);
-    let both = yield* act(requestId, [bill, payment]);
-    // The bill is new, so what pays it is too, whatever it looks like.
-    if ("ask" in both && both.step === 1)
-      both = yield* act(requestId, [bill, { ...payment, notSameAs: both.ask }]);
+    const both = yield* savedWith(bill, payment, (commands) => act(requestId, commands));
     return "no" in both && both.rule === "role" && both.step === 1
       ? yield* act(requestId, [bill])
       : both;
@@ -593,25 +522,14 @@ const voiding = Effect.fn("AvalonBills.voiding")(function* (
   voidMove: string,
   { recordId, rev }: { readonly recordId: string; readonly rev: number },
 ) {
-  const commands: Array<Cmd> = [{ do: "move", id: recordId, rev, by: voidMove }];
   const { payment } = target;
-  if (payment === undefined) return commands;
-  const store = yield* spaceStore();
-  const addOf = Effect.fnUntraced(function* (id: string) {
-    return (yield* store.history(orgId, who, id))?.find((change) => change.op === "add");
-  });
-  const kept = yield* addOf(recordId);
-  if (!kept || !KEEPS.test(kept.via)) return commands;
-  const paid = yield* everyRow(orgId, who, {
-    kind: payment.kind,
-    linked: { field: payment.link, to: recordId },
-  });
-  for (const { id } of paid) {
-    const added = yield* addOf(id);
-    if (added?.at === kept.at && added.by === kept.by && added.via === kept.via)
-      commands.unshift({ do: "reverse", id });
-  }
-  return commands;
+  const paid = payment
+    ? yield* paidWith({ store: yield* spaceStore(), org: orgId, who }, payment, recordId, KEEPS)
+    : [];
+  return [
+    ...paid.map((id) => ({ do: "reverse" as const, id })),
+    { do: "move" as const, id: recordId, rev, by: voidMove },
+  ];
 });
 
 export const canVoidBillRecord = Effect.fn("AvalonBills.canVoidBillRecord")(function* (

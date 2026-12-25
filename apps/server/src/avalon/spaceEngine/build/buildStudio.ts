@@ -27,6 +27,7 @@ import { heldIn, offeredIn, withAlso } from "../roles.ts";
 import { iconPart } from "../service/icons.ts";
 import { makeMemoryStore, TRIED } from "../service/memoryStore.ts";
 import type { Drawing } from "../service/lists.ts";
+import { actPaid } from "../service/paidNow.ts";
 import { drawList, drawPage, drawRows } from "../service/pageBuilder.ts";
 import { toldOf } from "../service/told.ts";
 import { SAMPLE_OWNER, SAMPLE_PEOPLE, sampleStory } from "../starters/samples.ts";
@@ -703,12 +704,17 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     );
     const peopleMap = yield* companyPeopleMap(asker.orgId);
     const who = whoForRole(asker, draft.space, whole.def, c, input.role);
-    const outcome = yield* sandbox.store.act(asker.orgId, who, {
-      requestId: input.requestId,
-      via: "draft-try",
-      commands: input.commands as ReadonlyArray<Cmd>,
-    });
     const drawing = drawingFor(asker, sandbox, who, peopleMap);
+    const sent = input.commands as ReadonlyArray<Cmd>;
+    const outcome = yield* actPaid(drawing, sent, (commands, shown) =>
+      sandbox.store.act(asker.orgId, who, {
+        requestId: input.requestId,
+        via: "draft-try",
+        commands,
+        ...(commands === sent ? {} : { sent }),
+        ...(shown === undefined ? {} : { dry: true, shown }),
+      }),
+    );
     if ("ok" in outcome) {
       sandbox.dirty = true;
       const done: AvalonEngineActResult = {

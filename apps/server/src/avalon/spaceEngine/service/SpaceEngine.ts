@@ -48,7 +48,7 @@ import { isOwnerLevelSql, ownerLevel } from "../../people/AvalonAccess.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { timeIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
-import type { Cmd, SpaceStore } from "../types.ts";
+import type { Cmd, Shown, SpaceStore } from "../types.ts";
 import { withReadSession } from "../store/readSession.ts";
 import { onScreen } from "../store/readTurns.ts";
 import { SOME_STAY, toldOf } from "./told.ts";
@@ -59,6 +59,7 @@ import { makeSpaceHistory } from "../history/service.ts";
 import { countryBeforeAmounts } from "./companyFacts.ts";
 import { isPausedFor, type Drawing } from "./lists.ts";
 import { drawList, drawPage, drawRows, drawSpaces } from "./pageBuilder.ts";
+import { actPaid } from "./paidNow.ts";
 import { fieldWord } from "../build/words.ts";
 import { SpaceRecords } from "./SpaceRecords.ts";
 import { unseenBy } from "./unseen.ts";
@@ -387,13 +388,14 @@ const make = Effect.gen(function* () {
       const one = yield* asker(people, input.orgId);
       const commands = input.commands as ReadonlyArray<Cmd>;
       yield* countryBeforeAmounts(one.orgId, (yield* store.company(one.org)).c, commands);
-      const attempt = (now: ReadonlyArray<Cmd>) =>
+      const attempt = (now: ReadonlyArray<Cmd>, shown?: Shown) =>
         store.act(one.org, one.who, {
           requestId: input.requestId,
           via,
           commands: now,
           ...(now === commands ? {} : { sent: commands }),
           ...(newFiles === undefined ? {} : { newFiles }),
+          ...(shown === undefined ? {} : { dry: true, shown }),
         });
       // Asked before, as the records still say what the save they take back added.
       const stays =
@@ -403,7 +405,7 @@ const make = Effect.gen(function* () {
           input.undoes,
           commands.flatMap((command) => (command.do === "add" ? [] : [command.id])),
         ));
-      let outcome = yield* attempt(commands);
+      let outcome = yield* actPaid(one, commands, attempt);
       // Two people who changed different fields of one record both keep what they saved.
       const [edit] = commands;
       let over: Effect.Success<ReturnType<typeof overtaken>>;
