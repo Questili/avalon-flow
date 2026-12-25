@@ -1,6 +1,5 @@
 import { avalonFailure } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { useAtomValue } from "@effect/atom-react";
-import { LegendList } from "@legendapp/list/react-native";
 import {
   StackActions,
   useIsFocused,
@@ -58,7 +57,6 @@ import { Menu } from "./components/AvalonMenu";
 import { Notice } from "../../components/ui/Notice";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { useNowMinuteMs } from "../../lib/clock";
-import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
@@ -87,6 +85,7 @@ import { useAvalonHostAt } from "./state/useAvalonHost";
 import { useAvalonRetry } from "./state/useAvalonReconnect";
 import { useAvalonWorkDirectory, type AvalonWorkTarget } from "./state/useAvalonWork";
 import { useAvalonBottomInset } from "./components/AvalonScrollView";
+import { AvalonRow, AvalonRowList, avalonRowsMove } from "./components/avalonRowMotion";
 import { useAvalonListPull } from "./components/useAvalonListPull";
 import { avalonTabBar, avalonTabFoot, useAvalonTab } from "./components/AvalonTab";
 import { useAvalonWhatWeSellStart } from "./state/useAvalonDocs";
@@ -430,8 +429,10 @@ export function AvalonFilesPage(
           parent: item.parentId ?? "",
         });
       case "trash":
+        avalonRowsMove({ leave: [item.id] });
         return report(await changes.trash([item.id]));
       case "restore":
+        avalonRowsMove({ leave: [item.id] });
         return report(await changes.restore([item.id]));
       case "ownersOnly": {
         const sight = avalonFileOwnersOnlySwitch(item, m);
@@ -451,6 +452,7 @@ export function AvalonFilesPage(
     const { batchId } = change;
     if (batchId === null || appAtomRegistry.get(avalonFilesDoneAtom) !== change) return;
     setUndoing(change);
+    avalonRowsMove();
     const resume = () => setUndoing((held) => (held === change ? null : held));
     const outcome = await changes.undo(batchId, plan);
     if (appAtomRegistry.get(avalonFilesDoneAtom) !== change) return resume();
@@ -687,10 +689,8 @@ export function AvalonFilesPage(
             }))}
       />
       <ScreenContent surface="screen">
-        <LegendList<(typeof rows)[number]>
-          renderScrollComponent={NativeScrollView}
+        <AvalonRowList<(typeof rows)[number]>
           {...pull}
-          className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
@@ -774,7 +774,9 @@ export function AvalonFilesPage(
                 ) : null}
               </View>
             ) : (
-              renderEntry(row)
+              <AvalonRow id={row.item === "recent" || "start" in row.item ? row.key : row.item.id}>
+                {renderEntry(row)}
+              </AvalonRow>
             )
           }
         />
@@ -791,7 +793,7 @@ export function AvalonFilesPage(
       )}
       {toast === null ? null : (
         <AvalonUndoToast
-          key={toast.at}
+          id={toast.at}
           paused={undoing === toast}
           text={toast.text}
           bottom={atTop && tab !== null ? tab.bottomClearance : insets.bottom + 8}

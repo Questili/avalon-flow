@@ -197,6 +197,33 @@ describe("a tap", () => {
     await tapFor(pay).run();
     expect(ids).toEqual(["request-1", "request-1", "request-2"]);
   });
+
+  it("keeps a lost row's request id when another row succeeds in between", async () => {
+    const ids: Array<string> = [];
+    const taskA: ReadonlyArray<AvalonEngineCommand> = [
+      { do: "move", id: "tasks:1", rev: 1, by: "finish" },
+    ];
+    const taskB: ReadonlyArray<AvalonEngineCommand> = [
+      { do: "move", id: "tasks:2", rev: 1, by: "finish" },
+    ];
+    const answers = [lost, done, done, done];
+    let count = 0;
+    const tapFor = makeAvalonEngineTaps({
+      newId: () => `request-${(count += 1)}`,
+      online: () => true,
+      send: async ({ requestId }) => {
+        ids.push(requestId);
+        return answers.shift()!;
+      },
+    });
+    expect(await tapFor(taskA).run()).toMatchObject({ _tag: "unsent" });
+    expect(await tapFor(taskB).run()).toMatchObject({ _tag: "done" });
+    expect(await tapFor(taskA).run()).toMatchObject({ _tag: "done" });
+    expect(ids).toEqual(["request-1", "request-2", "request-1"]);
+    // Once A has been answered, tapping A again starts a new request.
+    expect(await tapFor(taskA).run()).toMatchObject({ _tag: "done" });
+    expect(ids).toEqual(["request-1", "request-2", "request-1", "request-3"]);
+  });
 });
 
 describe("a form", () => {
@@ -385,6 +412,50 @@ it("undoes a move through a two-step path back and returns null when no move goe
       move: can[3],
       can,
       fields: [],
+    }),
+  ).toBeNull();
+  // Never overwrite a private link or multi-currency amount when undoing a move or edit.
+  const privateRow = {
+    id: "deals:1",
+    kind: "deals",
+    rev: 1,
+    title: "Acme",
+    stage: "proposal",
+    cells: {
+      client: { _tag: "links" as const, to: [{ id: null, title: "Private" }] },
+    },
+    can: ["win"],
+  };
+  const winMove: AvalonEngineDoable = {
+    id: "win",
+    kind: "deals",
+    label: "Mark won",
+    asks: [],
+    confirm: false,
+    to: "won",
+    back: { proposal: "reopen" },
+  };
+  const clientField = {
+    name: "client",
+    type: { _tag: "link" as const, kind: "clients", many: false },
+  };
+  expect(
+    avalonUndo({
+      command: { do: "move", id: "deals:1", rev: 1, by: "win", with: { client: "clients:2" } },
+      row: privateRow,
+      rev: 2,
+      move: winMove,
+      can: [winMove],
+      fields: [clientField],
+    }),
+  ).toEqual([{ do: "move", id: "deals:1", rev: 2, by: "reopen" }]);
+  expect(
+    avalonUndo({
+      command: { do: "edit", id: "deals:1", rev: 1, with: { client: "clients:2" } },
+      row: privateRow,
+      rev: 2,
+      move: undefined,
+      fields: [clientField],
     }),
   ).toBeNull();
 });

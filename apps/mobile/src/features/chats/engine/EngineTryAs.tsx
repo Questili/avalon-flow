@@ -10,6 +10,7 @@ import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListSection } from "../../../components/ui/ListSection";
 import { AvalonTabChips } from "../components/AvalonTabChips";
 import { EngineRoleLines } from "./govern/EngineRoleSays";
+import { AvalonUnfold } from "../components/avalonRowMotion";
 
 /** Whose eyes a page of made-up records is seen through, and what that role gives. */
 export function EngineTryAs(props: {
@@ -41,7 +42,9 @@ export function EngineTryAs(props: {
       />
       {active === undefined || role === AVALON_DRAFT_OWNER ? null : (
         <ListSection>
-          {open ? <EngineRoleLines key={role} lines={active.says} /> : null}
+          <AvalonUnfold open={open}>
+            <EngineRoleLines key={role} lines={active.says} />
+          </AvalonUnfold>
           <ListActionRow
             tone="accent"
             label={

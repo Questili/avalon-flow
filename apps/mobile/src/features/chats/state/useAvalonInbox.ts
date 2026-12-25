@@ -1,3 +1,4 @@
+import { avalonReread } from "@t3tools/client-runtime/avalon/react/avalonHookApp";
 import { useAtomValue } from "@effect/atom-react";
 import { Atom, type AsyncResult } from "effect/reactivity";
 
@@ -48,7 +49,8 @@ export function useAvalonInboxAt(host: AvalonHost): {
   readonly host: AvalonHost;
   readonly state: AvalonInboxScreenState;
   readonly retry: () => void;
-  readonly reread: () => void;
+  /** Resolves once the newest is there. */
+  readonly reread: () => Promise<void>;
 } {
   const environmentId = host._tag === "host" ? host.environmentId : null;
   const inboxAtom: Atom.Atom<InboxResult> =
@@ -60,8 +62,9 @@ export function useAvalonInboxAt(host: AvalonHost): {
       appAtomRegistry.refresh(avalonClient.orgs({ environmentId, input: {} }));
     else appAtomRegistry.refresh(inboxAtom);
   };
-  const reread = () => {
-    if (environmentId !== null) appAtomRegistry.refresh(inboxAtom);
+  const reread = async () => {
+    if (environmentId !== null)
+      await avalonReread(appAtomRegistry, avalonClient.inbox({ environmentId, input: {} }));
   };
   return { host, state, retry, reread };
 }

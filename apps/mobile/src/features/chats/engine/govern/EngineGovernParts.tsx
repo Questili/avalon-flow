@@ -51,7 +51,7 @@ export function GovernPage(props: {
   readonly spaceName?: string | null;
   /** It is about their own mail and payments, which nobody else sees. */
   readonly own?: boolean;
-  readonly refresh: () => void;
+  readonly refresh: () => Promise<unknown>;
   readonly children: (onProblem: () => void) => ReactNode;
 }) {
   const m = useMessages();

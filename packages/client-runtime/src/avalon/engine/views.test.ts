@@ -1,6 +1,7 @@
 import type { AvalonEngineListBlock, AvalonEngineRow } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import { avalonAcceptedShows } from "./accepted.ts";
 import {
   avalonBoardDrop,
   avalonListCapabilities,
@@ -10,6 +11,7 @@ import {
   avalonViewNarrowed,
   avalonViewQuery,
 } from "./lists.ts";
+import { avalonListRead } from "./views.ts";
 import { avalonRangeRead, avalonRangeText, avalonViewLook } from "./viewLook.ts";
 
 const makeBlock = (over: Partial<AvalonEngineListBlock> = {}): AvalonEngineListBlock => ({
@@ -252,6 +254,38 @@ describe("lists & views helpers", () => {
     expect(avalonRangeRead("1,500", null)).toBe(1500);
     expect(avalonRangeRead("lots", null)).toBeUndefined();
     expect(avalonRangeText(15_000_000, "INR")).toBe("150000");
+  });
+});
+
+describe("the reader's own save", () => {
+  it("reads its rows once, beside the page, and everybody else's after it", () => {
+    const base = {};
+    const start = { base, seq: 10, own: 0, n: 0 };
+    const saved = avalonListRead(start, { base, seq: 10, own: 11 });
+    expect(saved.n).toBe(1);
+    const paged = avalonListRead(saved, { base: {}, seq: 11, own: 11 });
+    expect(paged.n).toBe(1);
+    expect(avalonListRead(paged, { base: {}, seq: 12, own: 11 }).n).toBe(2);
+    // The page was there first, and had it already.
+    const ahead = avalonListRead(start, { base: {}, seq: 11, own: 0 });
+    expect(avalonListRead(ahead, { ...ahead, own: 11 }).n).toBe(1);
+    // When the speculative read failed, the page catching up still triggers a read.
+    const failed = avalonListRead(start, { base, seq: 10, own: 11 });
+    expect(failed.n).toBe(1);
+    expect(avalonListRead(failed, { base: {}, seq: 11, own: 11, failed: true }).n).toBe(2);
+  });
+
+  it("stands for a row until the page and every list have it", () => {
+    const row = { ...makeBlock(), rows: [{ id: "t1", rev: 3 } as AvalonEngineRow] };
+    const lists = [{ block: row, gone: new Set<string>() }];
+    const saved = { seq: 11, rev: 4 };
+    const shows = (seq: number, at = lists) =>
+      avalonAcceptedShows("t1", { on: true, saved }, seq, at);
+    expect(avalonAcceptedShows("t1", { on: true, saved: null }, 99, [])).toBe(false);
+    expect(shows(10, [])).toBe(false);
+    expect(shows(11)).toBe(false);
+    expect(shows(11, [{ block: row, gone: new Set(["t1"]) }])).toBe(true);
+    expect(shows(11, [])).toBe(true);
   });
 });
 
