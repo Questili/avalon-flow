@@ -36,6 +36,73 @@ export function clampAvalonDocScrollY(input: {
   return Math.min(desired, maxOffset);
 }
 
+export interface AvalonDocScrollTarget {
+  readonly y: number;
+  readonly animated: boolean;
+}
+
+export interface AvalonDocSectionArrivalController {
+  readonly receive: (section: string | null, token: unknown) => void;
+  readonly setSectionOffset: (section: string, y: number) => void;
+  readonly setViewportHeight: (height: number) => void;
+  readonly setContentHeight: (height: number) => void;
+  readonly takeScroll: (topInset: number) => AvalonDocScrollTarget | null;
+  readonly scrollFor: (section: string, topInset: number) => AvalonDocScrollTarget | null;
+}
+
+/**
+ * Tracks section arrival targets across repeated params deliveries on an already-mounted doc
+ * screen (including tapping the same section chip twice) while ignoring unrelated re-renders.
+ */
+export function createAvalonDocSectionArrival(): AvalonDocSectionArrivalController {
+  const offsets = new Map<string, number>();
+  let viewportHeight: number | null = null;
+  let contentHeight: number | null = null;
+  let lastToken: unknown = Symbol("initial");
+  let pendingSection: string | null = null;
+  let hasArrived = false;
+
+  const targetYFor = (section: string): number | undefined =>
+    section === "top" ? 0 : offsets.get(section);
+
+  return {
+    receive: (section, token) => {
+      if (token === lastToken) return;
+      lastToken = token;
+      pendingSection = section;
+    },
+    setSectionOffset: (section, y) => {
+      offsets.set(section, y);
+    },
+    setViewportHeight: (height) => {
+      viewportHeight = height;
+    },
+    setContentHeight: (height) => {
+      contentHeight = height;
+    },
+    takeScroll: (topInset) => {
+      if (pendingSection === null) return null;
+      const y = targetYFor(pendingSection);
+      if (y === undefined || contentHeight === null || viewportHeight === null) return null;
+      const animated = hasArrived;
+      hasArrived = true;
+      pendingSection = null;
+      return {
+        y: clampAvalonDocScrollY({ targetY: y, topInset, contentHeight, viewportHeight }),
+        animated,
+      };
+    },
+    scrollFor: (section, topInset) => {
+      const y = targetYFor(section);
+      if (y === undefined) return null;
+      return {
+        y: clampAvalonDocScrollY({ targetY: y, topInset, contentHeight, viewportHeight }),
+        animated: true,
+      };
+    },
+  };
+}
+
 export interface AvalonDocEditSession {
   readonly opened: AvalonDocEditOpened;
   readonly text: string;

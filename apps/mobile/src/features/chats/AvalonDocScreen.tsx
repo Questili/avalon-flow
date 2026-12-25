@@ -123,8 +123,8 @@ import { AvalonEmbedView } from "./widgets/AvalonEmbedView";
 import { AvalonSinceLookedLine, useAvalonScreenVisible } from "./components/AvalonSinceLookedLine";
 import {
   AVALON_DOC_EDIT_INITIAL,
-  clampAvalonDocScrollY,
   createAvalonDocEditController,
+  createAvalonDocSectionArrival,
   exportAvalonDocMarkdown,
   isAvalonDocEditDirty,
 } from "./avalonDocEditGuard";
@@ -222,6 +222,7 @@ export function AvalonDocScreen({ route }: StaticScreenProps<AvalonDocParams>) {
       version={avalonDocVersionParam(route.params.v)}
       card={route.params.card === undefined ? null : AvalonWidgetId.make(route.params.card)}
       section={route.params.section ?? null}
+      arrivalToken={route.params}
       undo={avalonDocVersionParam(route.params.undo)}
     />
   );
@@ -232,6 +233,7 @@ type DocTarget = AvalonWorkTarget & {
   readonly version: number | null;
   readonly card?: AvalonWidgetId | null;
   readonly section: string | null;
+  readonly arrivalToken: unknown;
   readonly undo: number | null;
 };
 
@@ -424,10 +426,7 @@ function AvalonDocBody(
   // On iOS the page scrolls under the bar, so a section's top sits that far down the screen.
   const bar = useContentTopInset();
   const insets = useSafeAreaInsets();
-  const offsets = useRef(new Map<string, number>());
-  const viewportHeight = useRef<number | null>(null);
-  const contentHeight = useRef<number | null>(null);
-  const arrived = useRef(false);
+  const [arrival] = useState(() => createAvalonDocSectionArrival());
   const [copied, setCopied] = useState<string | null>(null);
   const [preview, setPreview] = useState<FilePreviewSource | null>(null);
   const resolveImageSource = useAvalonDocImageSource(environmentId);
@@ -534,28 +533,19 @@ function AvalonDocBody(
       );
     openRecord("AvalonDoc", { environmentId, orgId, doc: made.key });
   };
-  const scrollToSection = (y: number, animated: boolean) => {
-    scroll.current?.scrollTo({
-      y: clampAvalonDocScrollY({
-        targetY: y,
-        topInset: bar,
-        contentHeight: contentHeight.current,
-        viewportHeight: viewportHeight.current,
-      }),
-      animated,
-    });
-  };
   const tryArrive = () => {
-    if (arrived.current || props.section === null) return;
-    const y = props.section === "top" ? 0 : offsets.current.get(props.section);
-    if (y === undefined || contentHeight.current === null || viewportHeight.current === null)
-      return;
-    arrived.current = true;
-    scrollToSection(y, false);
+    const targetScroll = arrival.takeScroll(bar);
+    if (targetScroll !== null) scroll.current?.scrollTo(targetScroll);
   };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the native ScrollView when route params arrive with a section target
+  useEffect(() => {
+    arrival.receive(props.section, props.arrivalToken);
+    const targetScroll = arrival.takeScroll(bar);
+    if (targetScroll !== null) scroll.current?.scrollTo(targetScroll);
+  }, [arrival, props.section, props.arrivalToken, bar, scroll]);
   const jump = (id: string) => {
-    const y = id === "top" ? 0 : offsets.current.get(id);
-    if (y !== undefined) scrollToSection(y, true);
+    const targetScroll = arrival.scrollFor(id, bar);
+    if (targetScroll !== null) scroll.current?.scrollTo(targetScroll);
   };
   const act = (section: string | null, text: string, action: string) => {
     if (action === "change" && byHand && section !== null) edit.start(doc, section);
@@ -783,11 +773,11 @@ function AvalonDocBody(
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: 48 }}
           onLayout={(event) => {
-            viewportHeight.current = event.nativeEvent.layout.height;
+            arrival.setViewportHeight(event.nativeEvent.layout.height);
             tryArrive();
           }}
           onContentSizeChange={(_width, height) => {
-            contentHeight.current = height;
+            arrival.setContentHeight(height);
             tryArrive();
           }}
         >
@@ -1014,7 +1004,7 @@ function AvalonDocBody(
               <View
                 key={section.id}
                 onLayout={(event) => {
-                  offsets.current.set(section.id, event.nativeEvent.layout.y);
+                  arrival.setSectionOffset(section.id, event.nativeEvent.layout.y);
                   // Arriving from a link or a search hit, the page opens at its section.
                   tryArrive();
                 }}

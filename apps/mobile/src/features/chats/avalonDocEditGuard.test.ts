@@ -18,6 +18,7 @@ import {
   avalonDocRouteId,
   clampAvalonDocScrollY,
   createAvalonDocEditController,
+  createAvalonDocSectionArrival,
   exportAvalonDocMarkdown,
   type AvalonDocEditInternalState,
   type AvalonDocEditState,
@@ -523,5 +524,45 @@ describe("avalonDocEditGuard", () => {
         viewportHeight: null,
       }),
     ).toBe(504);
+  });
+
+  it("scrolls on initial arrival and re-arrival to another or the same section, while ignoring unchanged params", () => {
+    const arrival = createAvalonDocSectionArrival();
+    const firstParams = { doc: "D-1", section: "pricing" };
+
+    // Initial arrival waits until section offset, viewport height, and content height are measured.
+    arrival.receive("pricing", firstParams);
+    expect(arrival.takeScroll(96)).toBeNull();
+    arrival.setSectionOffset("intro", 120);
+    arrival.setSectionOffset("pricing", 980);
+    arrival.setViewportHeight(800);
+    expect(arrival.takeScroll(96)).toBeNull();
+    arrival.setContentHeight(1200);
+
+    // Clamped to 1200 - 800 = 400 and non-animated on first arrival.
+    expect(arrival.takeScroll(96)).toEqual({ y: 400, animated: false });
+    // Re-rendering or returning via Back with the exact same params token does not re-scroll.
+    arrival.receive("pricing", firstParams);
+    expect(arrival.takeScroll(96)).toBeNull();
+
+    // Tapping a different section chip ("D-1 › Intro") while D-1 is already mounted scrolls immediately.
+    const introParams = { doc: "D-1", section: "intro" };
+    arrival.receive("intro", introParams);
+    expect(arrival.takeScroll(96)).toEqual({ y: 24, animated: true });
+    expect(arrival.takeScroll(96)).toBeNull();
+
+    // Tapping the same section chip ("D-1 › Intro") a second time delivers a new params token and scrolls again.
+    const introParamsAgain = { doc: "D-1", section: "intro" };
+    arrival.receive("intro", introParamsAgain);
+    expect(arrival.takeScroll(96)).toEqual({ y: 24, animated: true });
+
+    // Arriving without a section clears pending arrival without scrolling.
+    const plainParams = { doc: "D-1" };
+    arrival.receive(null, plainParams);
+    expect(arrival.takeScroll(96)).toBeNull();
+
+    // Manual section-picker jump uses the same clamped coordinates.
+    expect(arrival.scrollFor("pricing", 96)).toEqual({ y: 400, animated: true });
+    expect(arrival.scrollFor("top", 96)).toEqual({ y: 0, animated: true });
   });
 });
