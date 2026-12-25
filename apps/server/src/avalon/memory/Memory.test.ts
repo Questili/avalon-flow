@@ -392,6 +392,23 @@ it.effect("keeps unreadable legacy memory intact for a retry without marking it 
   ),
 );
 
+it.effect("takes no old memory in while a password or key stands in it", () =>
+  withMemoryEnv(({ memory, store }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { writer } = yield* memory.checkoutPaths(orgA);
+      yield* fs.makeDirectory(writer, { recursive: true });
+      const rules = path.join(writer, "rules.md");
+      yield* fs.writeFileString(rules, `Deploy with AKIAQX7RT2LM9WPKV4ZD.`);
+      expect((yield* memory.readRules(orgA).pipe(Effect.result))._tag).toBe("Failure");
+      expect(yield* store.hasAnySlots(orgA)).toBe(false);
+      yield* fs.writeFileString(rules, "Deploy on Mondays.");
+      expect(yield* memory.readRules(orgA)).toBe("Deploy on Mondays.");
+    }),
+  ),
+);
+
 it.effect("refuses a stale read mirror when only a SHA-256 shadow anchor survives", () =>
   withMemoryEnv(({ memory, sql }) =>
     Effect.gen(function* () {

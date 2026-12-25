@@ -34,11 +34,13 @@ import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import * as SpaceTransfer from "../transfer/SpaceTransfer.ts";
 import * as SpaceViews from "../views/SpaceViews.ts";
+import { ProviderRegistry } from "../../../provider/ProviderRegistry.ts";
 import { ServerSettingsService } from "../../../serverSettings.ts";
 import { TextGeneration } from "../../../textGeneration/TextGeneration.ts";
 import { takeMailFromCard } from "./mailCard.ts";
 import { type FeedMail, readField } from "./readMail.ts";
 import type { MailMeaningReply } from "./readMeaning.ts";
+import * as RoutineModel from "../../reader/routineAsk.ts";
 import * as SpaceFeeds from "./SpaceFeeds.ts";
 import { statementCsv } from "./statementTable.ts";
 import * as Asks from "../../questions/AvalonAsks.testkit.ts";
@@ -96,6 +98,7 @@ const database = AvalonPersistence.layer.pipe(
   Layer.provideMerge(NodeServices.layer),
 );
 const testLayer = Layer.mergeAll(SpaceFeeds.layer, SpaceTransfer.layer).pipe(
+  Layer.provide(RoutineModel.layer),
   Layer.provideMerge(SpaceViews.layer),
   Layer.provideMerge(SpaceEngine.layer),
   Layer.provideMerge(SpaceRecords.layer),
@@ -614,7 +617,7 @@ describe("SpaceFeeds", () => {
   );
 });
 
-const withChat = SpaceFeeds.layer.pipe(
+const feedsWithChat = SpaceFeeds.layer.pipe(
   Layer.provideMerge(SpaceViews.layer),
   Layer.provideMerge(SpaceEngine.layer),
   Layer.provideMerge(
@@ -625,6 +628,7 @@ const withChat = SpaceFeeds.layer.pipe(
   ),
   Layer.provideMerge(Asks.layer),
 );
+const withChat = feedsWithChat.pipe(Layer.provide(RoutineModel.layer));
 const PAID: AvalonEngineFeedPlan = {
   space: "invoices",
   kind: "payments",
@@ -779,7 +783,13 @@ const reader = Layer.succeed(TextGeneration, {
     );
   },
 } as unknown as TextGeneration["Service"]);
-const withReader = withChat.pipe(
+const withReader = feedsWithChat.pipe(
+  Layer.provide(RoutineModel.attachModels.pipe(Layer.provideMerge(RoutineModel.layer))),
+  Layer.provide(
+    Layer.succeed(ProviderRegistry, {
+      getProviders: Effect.succeed([]),
+    } as unknown as ProviderRegistry["Service"]),
+  ),
   Layer.provideMerge(reader),
   Layer.provideMerge(ServerSettingsService.layerTest()),
   Layer.provideMerge(NodeServices.layer),
@@ -1341,6 +1351,12 @@ describe("mail read by what it means", () => {
           state: "waiting",
           why: "No model could read it just now. It is tried again on its own.",
         });
+        // An owner sees it where the mail is set up, until one reads again.
+        const why = Effect.map(
+          feeds.list([rhea], { orgId, space: "bank" }),
+          (all) => all.feeds[0]?.why,
+        );
+        assert.include((yield* why) ?? "", "No AI model can read its mail");
         says.set(
           "Later",
           record({ account: "4821", at: ["14-DEC-26", "2026-12-14"], balance: "INR 5.00" }),
@@ -1348,6 +1364,7 @@ describe("mail read by what it means", () => {
         yield* TestClock.adjust("2 minutes");
         yield* feeds.tick();
         assert.lengthOf(yield* alerts, 1);
+        assert.isNull(yield* why);
 
         const [feed] = (yield* feeds.list([rhea], { orgId, space: "bank" })).feeds;
         const { meant: _unknown, ...older } = feed!.plan;

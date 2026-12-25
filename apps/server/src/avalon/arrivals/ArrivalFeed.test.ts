@@ -22,6 +22,7 @@ import * as AvalonHostCare from "../host/AvalonHostCare.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as ArrivalFeed from "./ArrivalFeed.ts";
+import * as RoutineModel from "../reader/routineAsk.ts";
 
 const orgId = AvalonOrgId.make("org-tidewater");
 const NOW = Date.parse("2026-11-30T10:00:00Z");
@@ -109,7 +110,9 @@ const fixture = Effect.fn("ArrivalFeedTest.fixture")(function* () {
   });
   const start = Effect.fn("ArrivalFeedTest.start")(function* () {
     let tick = Effect.void;
-    yield* Layer.build(Layer.fresh(ArrivalFeed.liveLayer)).pipe(
+    yield* Layer.build(
+      Layer.fresh(ArrivalFeed.liveLayer).pipe(Layer.provide(RoutineModel.layer)),
+    ).pipe(
       Effect.provideService(Scheduler.Scheduler, {
         register: <E, R>(_name: string, run: Effect.Effect<void, E, R>) =>
           Effect.context<R>().pipe(

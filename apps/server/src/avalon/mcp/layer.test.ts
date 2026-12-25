@@ -188,6 +188,8 @@ import { AvalonChatService } from "../chat/AvalonChatService.ts";
 import { AssetSigner } from "../../assets/AssetSigner.ts";
 import { ServerSecretStore } from "../../auth/ServerSecretStore.ts";
 import { ServerConfig } from "../../config.ts";
+import { TextGeneration } from "../../textGeneration/TextGeneration.ts";
+import { RoutineModel } from "../reader/routineAsk.ts";
 import { DeviceService } from "../../device/DeviceService.ts";
 import { ServerEnvironment } from "../../environment/ServerEnvironment.ts";
 import { GitManager } from "../../git/GitManager.ts";
@@ -486,6 +488,11 @@ const emptyCodexAdapter = Layer.mock(CodexAdapter.CodexAppServerClientFactory)({
 const claudeAdapter = (impl: Partial<ClaudeAdapter.ClaudeAgentSdkQueryRunner["Service"]> = {}) =>
   Layer.mock(ClaudeAdapter.ClaudeAgentSdkQueryRunner)(impl);
 
+const models = Layer.succeed(TextGeneration, {
+  generateStructuredText: ({ prompt }: { readonly prompt: string }) =>
+    Effect.succeed({ said: prompt.includes("Invented question") }),
+} as unknown as TextGeneration["Service"]);
+
 it.effect.each(["enabled", "disabled", "run-now"] as const)(
   "production composition shares identity and gates the endpoint (%s)",
   (mode) =>
@@ -561,6 +568,8 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           Layer.provideMerge(adapters),
           // Production builds the registry before the native scheduler is in scope.
           Layer.provide(mode === "run-now" ? native : scheduledTasks),
+          // Nor are its models.
+          Layer.provide(models),
           Layer.provideMerge(Avalon.mcpRegistryLayer(baseRegistry, serverSettings)),
           Layer.provideMerge(
             authorityLayerWithDatabase(
@@ -603,6 +612,18 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           assert.strictEqual(yield* Queue.size(runnerStarts), (enabled ? 15 : 0) + 1);
         const services = yield* Deferred.await(ready);
         const avalon = Context.get(services, Avalon.AvalonServer);
+        // Mail is read and digested with the host's model, though it is built after Avalon.
+        if (Option.isSome(avalon.services)) {
+          const { ask } = Context.get(avalon.services.value, RoutineModel);
+          const reply = yield* ask({
+            instruction: "Invented question",
+            label: "Nothing",
+            data: Effect.succeed("{}"),
+            schema: Schema.Struct({ said: Schema.Boolean }),
+            directoryPrefix: "avalon-composition-",
+          });
+          assert.deepStrictEqual(reply, { said: true });
+        }
         const registry = Context.get(services, McpSessions.McpSessionRegistry);
         const threadId = ThreadId.make("lead-thread");
         const request = (
@@ -3788,6 +3809,7 @@ it.live(
         ).pipe(
           Layer.provideMerge(avalonAdapters(claudeAdapter(), emptyCodexAdapter)),
           Layer.provide(scheduledTasks),
+          Layer.provide(models),
           Layer.provideMerge(Avalon.mcpRegistryLayer(baseRegistry, serverSettings)),
           Layer.provideMerge(
             authorityLayerWithDatabase(

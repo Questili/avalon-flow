@@ -383,8 +383,9 @@ it.effect("morning keeps the four-day-old commitment beside the live company mai
         Effect.provideService(Statement.CurrentTransformer, transformer),
         Effect.provideService(Statement.SpanPropagationEnabled, true),
       );
-      // A fixed cost, whatever the records: one load of the company's Spaces is 11 of these.
-      assert.lengthOf(statements, 41);
+      // A fixed cost, whatever the records: one load of the company's Spaces is 11 of these. One more
+      // is the secret check of this fixture's plain memory folder, which is taken in only once.
+      assert.lengthOf(statements, 42);
       assert.include(facts.dueToday[0], {
         title: "Rhea to sign in to the Accounts mailbox",
         written: "Thu 5 Nov, 4 days ago",

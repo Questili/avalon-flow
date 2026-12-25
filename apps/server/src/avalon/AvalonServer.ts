@@ -42,6 +42,7 @@ import type { AvalonOutsideMedia } from "./media/AvalonOutsideMedia.ts";
 import type { AvalonDevClock } from "./DevClock.ts";
 import type { AvalonHostCare } from "./host/AvalonHostCare.ts";
 import type { AvalonRefusedModels } from "./lead/refusedModels.ts";
+import type { RoutineModel } from "./reader/routineAsk.ts";
 
 import type { AvalonFiles } from "./files/AvalonFiles.ts";
 
@@ -126,7 +127,8 @@ export type Services =
   | AvalonAgentSessionPolicy
   | AvalonOutsideMedia
   | AvalonHostCare
-  | AvalonRefusedModels;
+  | AvalonRefusedModels
+  | RoutineModel;
 
 export class AvalonServer extends Context.Service<
   AvalonServer,

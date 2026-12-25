@@ -227,8 +227,9 @@ export const avalonDevFakes = (options: {
             ),
           )
         : undefined,
-    mailDigester: mail === undefined ? undefined : fakeMailDigester,
-    mailReader: mail === undefined ? undefined : fakeMailReader,
+    ...(mail === undefined || process.env.AVALON_VERIFY_REAL_MODELS === "1"
+      ? {}
+      : { mailDigester: fakeMailDigester, mailReader: fakeMailReader }),
     connect: (owner) => (mail === undefined ? Effect.void : connectFakeAccounts(mail, owner)),
   };
 };
