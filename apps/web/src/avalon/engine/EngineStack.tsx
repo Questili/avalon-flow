@@ -54,7 +54,7 @@ export function EngineShortList(props: {
     seq: page.seq,
     saves: host.saves,
   });
-  const block = engineBlockAhead(views.live ? views.block : look.block, acts.ahead);
+  const block = engineBlockAhead(views.live ? views.block : look.block, undefined, acts.ahead);
   const failed = views.live ? views.failed : null;
   const list = avalonShortList(block, props.context, props.landed);
   const drawn = engineDrawn({

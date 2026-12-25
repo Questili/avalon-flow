@@ -1,6 +1,7 @@
 import { useAtom } from "@effect/atom-react";
 import type {
   AvalonEngineCell,
+  AvalonEngineColumn,
   AvalonEngineListBlock,
   AvalonEnginePageView,
   AvalonEngineRow,
@@ -14,7 +15,7 @@ export interface EngineAhead {
   /** Where the step takes it. A list keeps the row in its place; the record's own page says it. */
   readonly stage?: string | undefined;
   readonly done?: boolean | undefined;
-  /** Values changed where they stand, such as a yes or no ticked in its row. */
+  /** Values changed where they stand, such as the lane a card was dropped on. */
   readonly cells?: Readonly<Record<string, AvalonEngineCell>>;
 }
 interface Held extends EngineAhead {
@@ -56,16 +57,61 @@ export function useEngineAhead({ environmentId, orgId }: AvalonWorkTarget) {
 }
 type Of = ReturnType<typeof useEngineAhead>["of"];
 
-/** A list with what this person just did in it, each row still in its place. */
-export function engineBlockAhead(block: AvalonEngineListBlock, of: Of): AvalonEngineListBlock {
+/** The value a board's lane stands for: the lane's id, and its name where the value carries one. */
+export function engineLaneCell(
+  column: AvalonEngineColumn | undefined,
+  value: string | null,
+  label: string,
+): AvalonEngineCell {
+  if (value === null) return null;
+  if (column?.type._tag === "person") return { _tag: "people", who: [{ id: value, name: label }] };
+  if (column?.type._tag === "link") return { _tag: "links", to: [{ id: value, title: label }] };
+  return value;
+}
+
+/** The lane a record stands in. */
+export function engineLaneOf(row: AvalonEngineRow, by: string): string | null {
+  const cell = row.cells[by];
+  if (typeof cell === "string") return cell;
+  if (cell === null || typeof cell !== "object") return null;
+  if (cell._tag === "people") return cell.who[0]?.id ?? null;
+  return cell._tag === "links" ? (cell.to[0]?.id ?? null) : null;
+}
+
+/** A list with what this person just did in it; `by` is what its lanes stand for. */
+export function engineBlockAhead(
+  block: AvalonEngineListBlock,
+  by: string | undefined,
+  of: Of,
+): AvalonEngineListBlock {
   if (block.rows.every((row) => of(row) === null)) return block;
+  const moved = new Map<string, number>();
   const rows = block.rows.map((row) => {
     const ahead = of(row);
     if (ahead === null) return row;
-    const { cells, done = row.done } = ahead;
-    return { ...row, cells: { ...row.cells, ...cells }, ...(done === undefined ? {} : { done }) };
+    const next = {
+      ...row,
+      cells: { ...row.cells, ...ahead.cells },
+      ...(ahead.done === undefined ? {} : { done: ahead.done }),
+    };
+    if (by !== undefined) {
+      const [from, to] = [engineLaneOf(row, by) ?? "", engineLaneOf(next, by) ?? ""];
+      moved.set(from, (moved.get(from) ?? 0) - 1);
+      moved.set(to, (moved.get(to) ?? 0) + 1);
+    }
+    return next;
   });
-  return { ...block, rows };
+  if (block.groups === undefined) return { ...block, rows };
+  const type = block.columns.find((one) => one.name === by)?.type;
+  // A lane with nothing in it has no count yet.
+  const empty = (type?._tag === "choice" ? type.of : [])
+    .filter(({ id }) => moved.has(id) && !block.groups?.some((one) => one.value === id))
+    .map(({ id, label }) => ({ value: id, label, count: 0 }));
+  const groups = [...block.groups, ...empty].map((one) => ({
+    ...one,
+    count: one.count + (moved.get(one.value) ?? 0),
+  }));
+  return { ...block, rows, groups };
 }
 
 /** A record's own page with the step this person just took, for what its head says. */

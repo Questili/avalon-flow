@@ -270,6 +270,8 @@ export function useEngineActs(input: {
     const refocus = avalonHoldPlace(row.id);
     // What is shown at once needs no waiting look, and leaves the other rows' buttons alone.
     if (isShown === undefined) setBusy(row.id);
+    // It may change place before it is saved, as a card does, and takes the keyboard along.
+    else refocus();
     const answer = await (ran?.adds === undefined ? host.act : act)(commands, uploads);
     if (isShown === undefined) setBusy(null);
     if (answer._tag === "done")

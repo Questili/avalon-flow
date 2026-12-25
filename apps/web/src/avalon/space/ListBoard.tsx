@@ -38,7 +38,6 @@ export function ListBoard(props: Drawn) {
   const movable = kit.mayChange !== false && groupField?.writes === true;
   const [over, setOver] = useState<string | null>(null);
   const [dragging, setDragging] = useState<AvalonSpaceRow | null>(null);
-  const [moving, setMoving] = useState<string | null>(null);
 
   const rest = restColumns(props);
   const person = rest.find((name) => fieldOf(props, name)?.kind === "person");
@@ -51,8 +50,7 @@ export function ListBoard(props: Drawn) {
     avalonSpaceValueKey(row.values[group]) !== to;
   const move = (row: AvalonSpaceRow, to: string | null) => {
     if (!takes(row, to)) return;
-    setMoving(row.key);
-    void kit.edit(list, row, { [group]: to ?? "" }).then(() => setMoving(null));
+    void kit.edit(list, row, { [group]: to ?? "" });
   };
   const zone = (value: string | null) => {
     // While a card is held, only the lanes its own moves allow take it.
@@ -129,10 +127,7 @@ export function ListBoard(props: Drawn) {
               ) : null}
               {column.rows.map((row) => {
                 const canMove =
-                  movable &&
-                  row.can.edit &&
-                  moving === null &&
-                  !(group === "state" && row.can.states?.length === 0);
+                  movable && row.can.edit && !(group === "state" && row.can.states?.length === 0);
                 const open = props.opener(row);
                 const total = rowTotal(props, row);
                 const said = props.slots?.said?.(row) ?? null;
@@ -157,11 +152,12 @@ export function ListBoard(props: Drawn) {
                         "relative rounded-lg transition-[border-color,box-shadow,opacity] duration-150 motion-reduce:transition-none",
                         SPACE_RAISED,
                         "pointer-fine:hover:border-foreground/25 pointer-fine:hover:shadow-sm",
-                        "aria-busy:opacity-60 data-dragging:opacity-40",
+                        // Dimmed only when a save takes long enough to wonder about.
+                        "aria-busy:opacity-60 aria-busy:delay-500 aria-busy:starting:opacity-100 data-dragging:opacity-40",
                         "data-selected:border-primary/45 data-selected:ring-1 data-selected:ring-primary/45 data-selected:ring-inset",
                         canMove && "cursor-grab active:cursor-grabbing",
                       )}
-                      aria-busy={moving === row.key || undefined}
+                      aria-busy={props.slots?.saving?.(row) === true || undefined}
                       data-selected={kit.openKey === row.key || undefined}
                       data-dragging={dragging?.key === row.key || undefined}
                       draggable={canMove}

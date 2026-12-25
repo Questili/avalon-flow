@@ -242,11 +242,12 @@ describe("EnginePage", () => {
         }}
       />,
     );
-    const card = screen.container.querySelector<HTMLElement>('[data-avalon-row="tasks:2"]')!;
-    card.focus();
+    const card = () =>
+      screen.container.querySelector<HTMLElement>('[data-avalon-row="tasks:2"]:not([inert] *)');
+    card()!.focus();
     await userEvent.keyboard("{Shift>}{ArrowRight}{/Shift}");
     await expect.poll(() => sent).toEqual([{ do: "move", id: "tasks:2", rev: 1, by: "start" }]);
-    await expect.element(card).toHaveFocus();
+    await expect.poll(() => document.activeElement === card()).toBe(true);
   });
 
   it.each(["rows", "board"] as const)(

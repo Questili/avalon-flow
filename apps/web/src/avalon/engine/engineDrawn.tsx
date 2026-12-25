@@ -168,6 +168,7 @@ export function engineDrawn(input: {
   readonly slots: Pick<RowSlots, "lane" | "choosing"> & {
     readonly control: (row: AvalonRowLook) => React.ReactNode;
     readonly end: (row: AvalonRowLook) => React.ReactNode;
+    readonly saving?: (row: AvalonRowLook) => boolean;
   };
   readonly move: (row: AvalonRowLook, to: string) => Promise<boolean>;
   readonly dayNote?: Drawn["dayNote"] | undefined;
@@ -360,6 +361,7 @@ export function engineDrawn(input: {
         );
       },
       end: (row) => input.slots.end(lookOf(row)),
+      saving: (row) => input.slots.saving?.(lookOf(row)) === true,
       ...(input.slots.lane === undefined ? {} : { lane: input.slots.lane }),
       ...(input.slots.choosing === undefined ? {} : { choosing: input.slots.choosing }),
       said: (row) => loud(lookOf(row)),
