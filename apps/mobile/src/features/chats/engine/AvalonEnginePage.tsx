@@ -985,7 +985,8 @@ function Page(
         }
         actions={actions}
         menus={menus}
-        // One of a record's lists opened alone leads back to all of it.
+        // One list opened alone leads back to all of the page, by the iPhone's own Back too.
+        guardBack={opened !== null}
         {...(opened !== null
           ? { onBack: () => setOpened(null) }
           : props.onBack === undefined
