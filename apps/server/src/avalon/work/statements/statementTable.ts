@@ -6,11 +6,12 @@ import {
   AVALON_SPOKEN_CURRENCIES,
   avalonMarkedCurrency,
 } from "@t3tools/contracts";
+import { addDays } from "../../dayText.ts";
 import { currencyDigits, formatMoney, isCurrency } from "../money.ts";
 import {
   bankIn,
   type DateOrder,
-  dateOrderIn,
+  dateOrderSaid,
   likelyCurrencies,
   regionNamedIn,
 } from "./statementRegion.ts";
@@ -28,6 +29,8 @@ export type Cell = {
   readonly right?: number;
   /** A spreadsheet's own number, kept so a date stored as a serial reads as that date. */
   readonly serial?: number;
+  /** A formula the file holds no result of: not the same as an empty cell. */
+  readonly unsaved?: true;
   /** What the sheet shows, where that isn't `text`: a day, 18%, Yes. */
   readonly shown?: string;
 };
@@ -45,6 +48,8 @@ export type StatementRow = {
   readonly balanceMinor: number | null;
   /** A card's foreign spend as the narration gives it: the amount charged in that currency. */
   readonly foreign: { readonly currency: string; readonly amountMinor: number } | null;
+  /** Who was paid, where the file has a column for it; read for a person's own statement only. */
+  readonly payee?: string;
 };
 export type BalanceCheck =
   | { readonly status: "adds_up"; readonly line: string }
@@ -75,10 +80,22 @@ export type Statement = {
   readonly currencyChoice?: ReadonlyArray<string>;
   /** How its numeric dates were read; absent on one read before this was kept, read day first. */
   readonly dateOrder?: DateOrder;
+  /** How many lines had an amount but no day that can be read; counted for a person's own only. */
+  readonly left?: number;
 };
+/** Also with a year of two digits before the month and the day, which a person can say of their own. */
+export type DayOrder = DateOrder | "ymd";
+/** What only a person can say of their file, when nothing in it does. */
+export type StatementAsk =
+  /** `seen`: every currency the file has a mark of. */
+  | { readonly about: "currency"; readonly seen: ReadonlyArray<string> }
+  /** One of its days, as printed, and the orders it can be in. */
+  | { readonly about: "dates"; readonly text: string; readonly orders: ReadonlyArray<DayOrder> }
+  /** One of its lines, as printed: money paid, or money back. */
+  | { readonly about: "way"; readonly text: string };
 export type StatementFacts = Omit<
   Statement,
-  "rows" | "check" | "currency" | "currencyChoice" | "dateOrder" | "balanceStep"
+  "rows" | "check" | "currency" | "currencyChoice" | "dateOrder" | "balanceStep" | "left"
 >;
 
 const SAFE = BigInt(Number.MAX_SAFE_INTEGER);
@@ -88,12 +105,14 @@ const TOO_LARGE =
   "Its figures run past what Avalon Flow can add up exactly, so it couldn't check them. Send a shorter period.";
 export type TableResult =
   | { readonly _tag: "read"; readonly statement: Statement }
+  | { readonly _tag: "asks"; readonly ask: StatementAsk }
   | { readonly _tag: "no_table"; readonly reason: string; readonly hold?: boolean };
 
 type Role =
   | "date"
   | "valueDate"
   | "description"
+  | "payee"
   | "reference"
   | "debit"
   | "credit"
@@ -109,27 +128,43 @@ const words = (text: string) =>
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
 
-/** Headings banks print in other languages, whole and without their accents. */
+/**
+ * Headings banks print beside the English ones `roleOf` knows, whole, without accents, punctuation
+ * or what stands in brackets.
+ */
 const ABROAD = new Map<string, Role>(
   Object.entries({
-    date: "buchungstag|buchungsdatum|buchung|datum|fecha|fecha operacion|data|data operazione|date operation|日付|取引日",
-    valueDate: "wertstellung|valuta|valutadatum|date de valeur|fecha valor|data valor|data valuta",
+    date: "buchungstag|buchungsdatum|buchung|datum|belegdatum|umsatzdatum|fecha|fecha operacion|fecha de operacion|f operacion|fecha contable|data|data operazione|data contabile|data mov|data movimento|data do movimento|data lancamento|data do lancamento|date operation|date d operation|date de l operation|date comptable|date de comptabilisation|boekdatum|transactiedatum|bokforingsdag|transaktionsdag|transaktionsdatum|data operacji|data transakcji|日付|取引日|お取引日|利用日|ご利用日|年月日|交易日期|거래일|거래일자|거래일시|дата|датаоперации",
+    valueDate:
+      "wertstellung|wertstellungsdatum|valuta|valutadatum|date de valeur|date valeur|fecha valor|f valor|data valor|data valuta|rentedatum|valutadag|data waluty",
     description:
-      "verwendungszweck|buchungstext|libelle|concepto|descripcion|descricao|historico|descrizione|causale|omschrijving|摘要|お取引内容",
-    debit: "soll|lastschrift|cargo|cargos|debito|debitos|addebiti|dare|お引出し|出金|お支払金額",
+      "verwendungszweck|buchungstext|beschreibung|umsatztext|libelle|libelle operation|libelle de l operation|libelle simplifie|concepto|descripcion|descricao|historico|descrizione|causale|omschrijving|omschrijving 1|mededelingen|title|text|opis|opis operacji|opis transakcji|摘要|お取引内容|取引内容|内容|交易描述|적요|내용|описание|описаниеоперации",
+    payee:
+      "auftraggeber empfanger|empfanger|zahlungsempfanger|zahlungsempfanger in|beguenstigter zahlungspflichtiger|begunstigter zahlungspflichtiger|name zahlungsbeteiligter|handler|beneficiaire|commercant|beneficiario|comercio|establecimiento|estabelecimento|favorecido|naam omschrijving|naam tegenpartij|tegenpartij|naam|merchant|merchant name|payee|partner name|counterparty|counter party|name|odbiorca|nadawca odbiorca|kontrahent|mottagare|利用店名商品名|利用店名|ご利用店名|ご利用店名及び商品名|ご利用先|商户名称|가맹점|가맹점명",
+    debit:
+      "soll|lastschrift|ausgaben|belastung|cargo|cargos|debito|debitos|depenses|addebiti|dare|saida|saidas|uttag|obciazenia|お引出し|お引き出し|出金|出金金額|出金額|支払金額|支払い金額|お支払金額|利用金額|ご利用金額|支出|출금액|출금|이용금액|расход|списание",
     credit:
-      "haben|gutschrift|abono|abonos|credito|creditos|accrediti|avere|お預入れ|入金|お預り金額",
-    amount: "betrag|umsatz|montant|importe|valor|importo|bedrag|金額",
-    balance: "saldo|solde|残高|差引残高",
+      "haben|gutschrift|einnahmen|abono|abonos|credito|creditos|recettes|accrediti|avere|entrada|entradas|insattning|uznania|お預入れ|お預け入れ|入金|入金金額|入金額|お預り金額|お預かり金額|預かり金額|收入|입금액|입금|приход|зачисление",
+    amount:
+      "betrag|umsatz|montant|montant de l operation|importe|valor|importo|bedrag|belopp|kwota|kwota operacji|金額|金额|거래금액|сумма|суммаоперации",
+    balance:
+      "saldo|saldo contabilistico|saldo contabile|saldo disponible|saldo disponivel|saldo na trn|saldo na mutatie|saldo po operacji|kontostand|solde|残高|差引残高|余额|잔액|거래후잔액|остаток|баланс",
+    drcr: "af bij|soll haben|sens|debet credit|debito credito|credito debito",
   } satisfies Partial<Record<Role, string>>).flatMap(([role, said]) =>
     said.split("|").map((one) => [one, role as Role] as const),
   ),
 );
+/** A heading as `ABROAD` has it: "Montant (EUR)" is "montant", "出金金額(円)" is "出金金額". */
+const headingOf = (text: string) => {
+  const bare = text.replace(/[([\uFF08].*?[)\]\uFF09]/gu, " ");
+  const said = words(bare);
+  return said === "" ? bare.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "") : said;
+};
 
 /** What a header cell names. Order matters: "Value Dt" is not the date, "Debit/Credit" not a debit. */
 const roleOf = (text: string): Role | undefined => {
   const said = words(text);
-  const abroad = ABROAD.get(said === "" ? text.replace(/\s/g, "") : said);
+  const abroad = ABROAD.get(headingOf(text));
   if (abroad !== undefined) return abroad;
   if (said === "" || said.length > 40) return undefined;
   if (/\bbal(ance)?\b/.test(said)) return "balance";
@@ -146,7 +181,18 @@ const roleOf = (text: string): Role | undefined => {
   return undefined;
 };
 
-const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+/** How each month's name starts, in English and the languages near it. */
+const MONTHS = (
+  "jan ene gen|feb fev|mar mrt maa|apr avr abr|may mai mei mag maj|jun juin giu|jul juil lug|" +
+  "aug aou ago|sep set|oct okt out ott|nov|dec dez dic"
+)
+  .split("|")
+  .map((names) => names.split(" "));
+/** The month a name is of, from 1, or 0 for none. */
+const monthOf = (name: string) => {
+  const said = words(name);
+  return MONTHS.findIndex((starts) => starts.some((start) => said.startsWith(start))) + 1;
+};
 const pad = (value: number) => String(value).padStart(2, "0");
 const fullYear = (year: number) => (year < 100 ? 2000 + year : year);
 const leap = (year: number) => (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
@@ -178,7 +224,7 @@ const fromSerial = (serial: number) => {
  * A statement's date in `order` when it is all numbers ("03/04/2026"), or ISO, or with its month
  * named; a time after it is ignored. `statementDateOrder` says which order a statement uses.
  */
-export const parseDay = (text: string, order: DateOrder, serial?: number): string | undefined => {
+export const parseDay = (text: string, order: DayOrder, serial?: number): string | undefined => {
   if (serial !== undefined) return fromSerial(serial);
   const said = text.trim().replace(/\s+/g, " ");
   const iso = /^(\d{4})([-/])(\d{1,2})\2(\d{1,2})(?:$|[T\s|,])/.exec(said);
@@ -186,21 +232,32 @@ export const parseDay = (text: string, order: DateOrder, serial?: number): strin
   const numeric = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})(?:$|[\s|,T])/.exec(said);
   if (numeric !== null) {
     const [first, second] = [Number(numeric[1]), Number(numeric[2])];
+    if (order === "ymd")
+      return numeric[3]!.length === 4
+        ? undefined
+        : validDay(fullYear(first), second, Number(numeric[3]));
     return order === "dmy"
       ? validDay(fullYear(Number(numeric[3])), second, first)
       : validDay(fullYear(Number(numeric[3])), first, second);
   }
+  const spelled = /^(\d{4})(?:(\d{2})(\d{2})$|\s?年\s?(\d{1,2})\s?月\s?(\d{1,2})\s?日)/u.exec(said);
+  if (spelled !== null)
+    return validDay(
+      Number(spelled[1]),
+      Number(spelled[2] ?? spelled[4]),
+      Number(spelled[3] ?? spelled[5]),
+    );
   const named =
-    /^(\d{1,2})(?:st|nd|rd|th)?[\s/.-]?([A-Za-z]{3,9})[\s/.,-]*(\d{4}|\d{2})(?:$|[\s|,T])/.exec(
+    /^(\d{1,2})(?:st|nd|rd|th|º)?[\s/.-]{0,2}(?:de )?(\p{L}{3,10})(?:\.? de)?[\s/.,-]*(\d{4}|\d{2})(?:$|[\s|,T])/iu.exec(
       said,
     );
   if (named !== null) {
-    const month = MONTHS.indexOf(named[2]!.slice(0, 3).toLowerCase()) + 1;
+    const month = monthOf(named[2]!);
     return month === 0 ? undefined : validDay(fullYear(Number(named[3])), month, Number(named[1]));
   }
-  const monthFirst = /^([A-Za-z]{3,9})\s(\d{1,2}),?\s(\d{4})(?:$|[\s|,T])/.exec(said);
+  const monthFirst = /^(\p{L}{3,10})\.?\s(\d{1,2}),?\s(\d{4})(?:$|[\s|,T])/u.exec(said);
   if (monthFirst !== null) {
-    const month = MONTHS.indexOf(monthFirst[1]!.slice(0, 3).toLowerCase()) + 1;
+    const month = monthOf(monthFirst[1]!);
     return month === 0 ? undefined : validDay(Number(monthFirst[3]), month, Number(monthFirst[2]));
   }
   return undefined;
@@ -310,25 +367,41 @@ const NAMED =
   /\((?:in\s+)?([A-Z]{3})\)|\bin\s+([A-Z]{3})\b|\b([A-Z]{3})\s+[-(]?\d[\d,]*\.\d|\d\.\d+\)?\s+([A-Z]{3})\b/g;
 const SUMMARY = /opening|closing|balance|total|summary/i;
 export type CurrencyRead =
-  | { readonly currency: string; readonly choose?: ReadonlyArray<string> }
+  | {
+      readonly currency: string;
+      readonly choose?: ReadonlyArray<string>;
+      /** Beside `choose`: every currency the file has a mark of, whatever its smallest unit. */
+      readonly seen?: ReadonlyArray<string>;
+      /** Only the name of a bank or a country says so. */
+      readonly isByName?: true;
+    }
   | { readonly refused: string };
 
 /**
- * A statement's currency from its labels, header and summary lines (never narration), else the
- * country its bank or account markers name. Unproven or conflicting, it reads in the likeliest one,
- * the company's `home` first, and `choose` lists same-minor-unit picks for the owner, so a pick
- * only relabels. Refused when not recordable.
+ * A statement's currency by its labels, header and summary lines, else by the bank or country named
+ * in `places.head`, above the table: below it, one is somebody paid. Unproven, it reads in the
+ * likeliest, `home` first; a pick from `choose` has the same minor unit, so it only relabels.
  */
-export const currencyIn = (text: string, home: string, proposed?: string): CurrencyRead => {
+export const currencyIn = (
+  text: string,
+  home: string,
+  proposed?: string,
+  places: { readonly head?: string; readonly heading?: string } = {},
+): CurrencyRead => {
+  const head = places.head ?? text;
   const common = likelyCurrencies(home);
   const recordable = (code: string) => isCurrency(code) && currencyDigits(code) <= 4;
   const found = new Set<string>();
   const families: Array<ReadonlyArray<string>> = [];
-  for (const match of text.matchAll(LABELLED)) found.add(match[1]!.toUpperCase());
+  for (const match of head.matchAll(LABELLED)) found.add(match[1]!.toUpperCase());
   for (const line of text.split("\n")) {
+    // A payment's own words label nothing: "Foreign currency fee".
+    if (!isDated(line.trimStart()))
+      for (const [, code] of line.matchAll(LABELLED))
+        if (isCurrency(code!.toUpperCase())) found.add(code!.toUpperCase());
     // A summary line, not a row of the table, which starts with its date.
     const summary = SUMMARY.test(line) && !isDated(line.trimStart());
-    if (!isHeaderLine(line) && !summary) continue;
+    if (line !== places.heading && !isHeaderLine(line) && !summary) continue;
     for (const match of line.matchAll(NAMED)) {
       const code = match.slice(1).find((one) => one !== undefined)!;
       if (isCurrency(code)) found.add(code);
@@ -352,8 +425,8 @@ export const currencyIn = (text: string, home: string, proposed?: string): Curre
           refused: `The statement's amounts are in ${code.slice(0, 3)}, which Avalon Flow can't record exactly.`,
         };
   }
-  const named = found.size === 0 && fitting.length === 0 ? regionNamedIn(text) : undefined;
-  if (named !== undefined) return { currency: named.currency };
+  const named = found.size === 0 && fitting.length === 0 ? regionNamedIn(head) : undefined;
+  if (named !== undefined) return { currency: named.currency, isByName: true };
   const candidates = [
     ...new Set(
       (found.size > 0 ? [...found] : fitting.length > 0 ? fitting.flat() : common).filter(
@@ -370,7 +443,8 @@ export const currencyIn = (text: string, home: string, proposed?: string): Curre
     (code, at, all) =>
       all.indexOf(code) === at && currencyDigits(code) === currencyDigits(suggested),
   );
-  return { currency: suggested, choose };
+  const seen = found.size > 0 || fitting.length > 0 ? candidates : [];
+  return { currency: suggested, choose, seen };
 };
 
 const ACCOUNT =
@@ -385,20 +459,41 @@ const PERIOD = new RegExp(
 const FOREIGN =
   /\b(USD|EUR|GBP|SGD|AED|AUD|CAD|JPY|CHF|HKD|NZD|SEK|THB|MYR|CNY|ZAR|SAR|QAR)\s?([\d,]+(?:\.\d{1,2})?)\b|\b([\d,]+\.\d{2})\s?(USD|EUR|GBP|SGD|AED|AUD|CAD|JPY|CHF|HKD|NZD|SEK|THB|MYR|CNY|ZAR|SAR|QAR)\b/;
 
-const lineText = (line: Line) => line.map((cell) => cell.text.trim()).join(" ");
+export const lineText = (line: Line) => line.map((cell) => cell.text.trim()).join(" ");
 
 type Header = {
   readonly at: number;
+  /** Amounts under several headings, when which one was charged can't be told. */
+  readonly unclear?: ReadonlyArray<string>;
   readonly columns: ReadonlyArray<{
     readonly role: Role;
     readonly index: number;
+    readonly said: string;
     readonly x?: number;
     readonly right?: number;
   }>;
 };
 
+/** An amount beside the one that was charged: before it was converted, or a part of it. */
+const NOT_CHARGED =
+  /\b(?:original|foreign|local|source|fee|fees|tax|vat|gst|cashback|rewards?|points|discount|tip)\b/;
+const CHARGED = /\b(?:billed|billing|settled?|settlement|converted|posted|charged)\b/;
+/** Of several amounts the one that was charged, or all their headings when nothing says which. */
+const chargedOf = <C extends { readonly role: Role; readonly said: string }>(
+  columns: ReadonlyArray<C>,
+) => {
+  const all = columns.filter((column) => column.role === "amount");
+  if (all.length < 2) return { columns };
+  const own = all.filter((column) => !NOT_CHARGED.test(words(column.said)));
+  const charged = own.filter((column) => CHARGED.test(words(column.said)));
+  const [only, ...more] = own.length === 1 ? own : charged;
+  return only === undefined || more.length > 0
+    ? { columns, unclear: all.map((column) => column.said) }
+    : { columns: columns.filter((column) => column.role !== "amount" || column === only) };
+};
+
 /** The line that heads the table: it names a date, what happened and at least one amount. */
-const findHeader = (lines: ReadonlyArray<Line>): Header | undefined => {
+export const findHeader = (lines: ReadonlyArray<Line>): Header | undefined => {
   for (let at = 0; at < lines.length; at += 1) {
     const cells = mergeHeaderCells(lines[at]!);
     const columns = cells.flatMap((cell, index) => {
@@ -409,18 +504,96 @@ const findHeader = (lines: ReadonlyArray<Line>): Header | undefined => {
             {
               role,
               index,
+              said: cell.text.trim(),
               ...(cell.x === undefined ? {} : { x: cell.x }),
               ...(cell.right === undefined ? {} : { right: cell.right }),
             },
           ];
     });
     const has = (role: Role) => columns.some((column) => column.role === role);
-    if (has("date") && has("description") && (has("debit") || has("credit") || has("amount")))
-      return { at, columns: firstOfEach(columns) };
+    // On a page, what was paid for stands under its own heading: names beside it stay out of it.
+    const isPage = columns.some((column) => column.x !== undefined);
+    const named = has("description") || has("payee");
+    if (has("date") && named && (has("debit") || has("credit") || has("amount"))) {
+      const { columns: kept, unclear } = chargedOf(columns);
+      return {
+        at,
+        columns: firstOfEach(
+          isPage && has("description") ? kept.filter((column) => column.role !== "payee") : kept,
+        ),
+        ...(unclear === undefined ? {} : { unclear }),
+      };
+    }
   }
   return undefined;
 };
-const CURRENCY_COLUMN = /^(currency|currency code|ccy|curr)$/;
+/** Every line under a heading, with the last heading over it: a file can hold more than one table. */
+const linesUnder = (lines: ReadonlyArray<Line>, first: Header) => {
+  let header = first;
+  const date = () => header.columns.find((column) => column.role === "date");
+  return lines.slice(first.at + 1).map((line) => {
+    const at = date();
+    const cell = at?.x === undefined ? line[at?.index ?? 0] : undefined;
+    const isRow =
+      cell === undefined
+        ? isDated(lineText(line).trimStart())
+        : cell.serial !== undefined || isDated(cell.text);
+    const next = isRow ? undefined : findHeader([line]);
+    // A page's heading can come apart: one that says less than the last is that one again.
+    if (next !== undefined && (at?.x === undefined || next.columns.length >= header.columns.length))
+      header = next;
+    return { line, header, isHeading: next !== undefined };
+  });
+};
+/** Whether a sheet has a statement's table with a line in it, however that would read. */
+export const holdsLines = (lines: ReadonlyArray<Line>) => {
+  const header = findHeader(lines);
+  return (
+    header !== undefined &&
+    linesUnder(lines, header).some(({ header: over, isHeading, line }) => {
+      const day = isHeading ? undefined : placeCells(line, over, 2).get("date")?.[0];
+      return day !== undefined && (day.serial !== undefined || isDated(day.text));
+    })
+  );
+};
+/** What an amount says it is in, by its own mark. A dollar of no country is only "$". */
+const markIn = (text: string) => {
+  for (const [code] of text.toUpperCase().matchAll(/(?<!\p{L})[A-Z]{3}(?!\p{L})/gu))
+    if (isCurrency(code)) return code;
+  const known = UNAMBIGUOUS.find(([symbol]) => symbol.test(text))?.[1];
+  return known ?? /[$¥]/u.exec(text)?.[0];
+};
+const FAMILY: Readonly<Record<string, ReadonlySet<string>>> = {
+  $: new Set(AMBIGUOUS[0]![1]),
+  "¥": new Set(AMBIGUOUS[1]![1]),
+};
+/**
+ * Every currency the rows name themselves: in a column of their own, beside their amounts, or in
+ * the heading over those. A bare "$" is told only where it stands beside another currency.
+ */
+export const currenciesOfRows = (lines: ReadonlyArray<Line>) => {
+  const first = findHeader(lines);
+  if (first === undefined) return [];
+  const found = new Set<string>();
+  const add = (text: string) => {
+    const mark = markIn(text);
+    if (mark !== undefined) found.add(mark);
+  };
+  for (const { header, line } of [
+    { header: first, line: lines[first.at]! },
+    ...linesUnder(lines, first),
+  ]) {
+    const cells = placeCells(line, header, 2);
+    for (const { role, said } of header.columns) if (AMOUNT_ROLES.has(role)) add(said);
+    for (const role of AMOUNT_ROLES) for (const cell of cells.get(role) ?? []) add(cell.text);
+  }
+  for (const code of columnFacts(lines).currencies) found.add(code);
+  for (const [mark, codes] of Object.entries(FAMILY))
+    if ([...found].some((code) => codes.has(code))) found.delete(mark);
+  return found.size > 1 ? [...found] : [...found].filter((code) => isCurrency(code));
+};
+const CURRENCY_COLUMN =
+  /^(currency|currency code|ccy|curr|wahrung|waehrung|devise|divisa|moneda|moeda|munt|valuta|waluta)$/;
 const ACCOUNT_COLUMN = /^(account|account no|account number|acct|acct no|a c|a c no|account id)$/;
 /**
  * A spreadsheet's or CSV's own Currency and Account columns, where every dated row says the same
@@ -431,15 +604,22 @@ export const columnFacts = (lines: ReadonlyArray<Line>) => {
   const cells = header === undefined ? undefined : lines[header.at]!;
   const date = header?.columns.find((column) => column.role === "date");
   if (header === undefined || cells === undefined || date === undefined || date.x !== undefined)
-    return { currency: null, account: null };
+    return { currency: null, account: null, currencies: [] };
   const rows = lines.slice(header.at + 1).filter((line) => {
     const cell = line[date.index];
-    return cell !== undefined && parseDay(cell.text, "dmy", cell.serial) !== undefined;
+    return (
+      cell !== undefined &&
+      (["dmy", "mdy"] as const).some(
+        (order) => parseDay(cell.text, order, cell.serial) !== undefined,
+      )
+    );
   });
-  const said = (column: RegExp) => {
+  const valuesOf = (column: RegExp) => {
     const index = cells.findIndex((cell) => column.test(words(cell.text)));
-    if (index < 0) return null;
-    const values = new Set(rows.map((line) => line[index]?.text.trim() ?? ""));
+    return new Set(index < 0 ? [] : rows.map((line) => line[index]?.text.trim() ?? ""));
+  };
+  const said = (column: RegExp) => {
+    const values = valuesOf(column);
     const [one] = values;
     return values.size === 1 && one !== undefined && one !== "" ? one : null;
   };
@@ -448,6 +628,9 @@ export const columnFacts = (lines: ReadonlyArray<Line>) => {
   const digits = number?.replace(/\D/g, "") ?? "";
   return {
     currency: code !== null && isCurrency(code) ? code : null,
+    currencies: [...valuesOf(CURRENCY_COLUMN)]
+      .map((value) => value.toUpperCase())
+      .filter((value) => isCurrency(value)),
     account:
       number === null || digits.length < 4
         ? null
@@ -484,7 +667,8 @@ const mergeHeaderCells = (line: Line): Line => {
   return merged;
 };
 
-const NUMERIC_ROLES = new Set<Role>(["debit", "credit", "amount", "balance"]);
+const AMOUNT_ROLES = new Set<Role>(["debit", "credit", "amount"]);
+const NUMERIC_ROLES = new Set<Role>([...AMOUNT_ROLES, "balance"]);
 
 /** A PDF line's cells by the header's columns: money by right edge, words by where they start. */
 const placeCells = (line: Line, header: Header, digits: number): Map<Role, Array<Cell>> => {
@@ -563,18 +747,59 @@ const firstAmount = (
   cells: ReadonlyArray<Cell> | undefined,
   digits: number,
   kind: Statement["kind"] = "account",
+  tidy: (text: string) => string = (text) => text,
 ) => {
   for (const cell of cells ?? []) {
-    const amount = parseAmount(cell.text, digits, kind);
+    const amount = parseAmount(tidy(cell.text), digits, kind);
     if (amount !== undefined) return amount;
   }
   return undefined;
 };
 
+/** "1.200" is one and a fifth, or one thousand two hundred. "1,200" is never the first. */
+const POINT_AND_THREE = /(?<![\d.,])[1-9]\d{0,2}\.\d{3}(?![\d.,])/;
+/**
+ * How the amounts of a table write their thousands, by all of them and the balances around them:
+ * what takes a point that parts thousands out, or the text nothing settles. A currency without
+ * decimals has only thousands.
+ */
+const thousandsIn = (
+  texts: ReadonlyArray<string>,
+  around: ReadonlyArray<string>,
+  digits: number,
+) => {
+  const drop = (text: string) => text.replace(/(?<=\d)\.(?=\d{3}(?!\d))/g, "");
+  if (digits === 0) return { tidy: drop };
+  const open = digits === 2 ? texts.find((text) => POINT_AND_THREE.test(text)) : undefined;
+  if (open === undefined) return { tidy: (text: string) => text };
+  const all = [...texts, ...around];
+  const comma = all.some((text) => /,\d{1,2}(?!\d)|\.\d{3}\.\d{3}/.test(text));
+  const point = all.some((text) => /\.\d{1,2}(?!\d)|,\d{2,3},\d{3}/.test(text));
+  if (comma === point) return { unclear: open };
+  return { tidy: comma ? drop : (text: string) => text };
+};
+/** A line that sums others up or carries a balance over, with no day of its own. */
+const TOTAL_LINE =
+  /^\W*(?:(?:sub|sous|grand|page|day|daily|card|account|period|month)[\s-]*)?totals?\b(?:(?:[^\p{L}]|\b[A-Z]{3}\b)*$|[^\p{L}]*\b(?:of|for|due|amount|new|purchases?|payments?|debits?|credits?|charges?|fees|interest|spent|spending|transactions?|withdrawals?|deposits?|balance|this|general|geral|g\u00e9n\u00e9ral|de|des|del|do|dos|da|das|du)\b)/iu;
+const CARRIED =
+  /\bsum(?:me|a)?\b|balance|brought|carried|forward|\b[bc]\/f\b|saldo|solde|\u5408\u8A08|\u5C0F\u8A08|\u7E70\u8D8A/i;
+/** A shop called Total, or TotalEnergies, is none. */
+const isSum = (text: string) => TOTAL_LINE.test(text.trim()) || CARRIED.test(text);
+/** A Type column's words for money given back. */
+const GIVEN_BACK =
+  /\b(refund(ed)?|returns?|returned|reversal|cashback|gutschrift|erstattung|remboursement|reembolso|devolucion|estorno|rimborso|terugbetaling)\b|\u8FD4\u91D1|\u8FD4\u54C1/;
+/** What a card's own statement says of itself and an account's never does. */
+const OWED = /\b(?:amount due|total dues?|minimum (?:amount )?due|payment due|credit limit)\b/i;
+
 const END_OF_TABLE =
-  /statement summary|^\s*\*+\s*end of statement|opening balance.*closing bal|^total\b|^grand total|closing balance includes/i;
+  /statement summary|^\s*\*+\s*end of statement|opening balance.*closing bal|closing balance includes/i;
 
 type Draft = {
+  /** Of an amount in a column with nothing beside it that says which way it went: its sign. */
+  loose: 1 | -1 | null;
+  payee: string;
+  /** Its amount as printed. */
+  printed: string;
   date: string;
   description: string;
   reference: string | null;
@@ -588,8 +813,72 @@ type Draft = {
 /** How a statement reads: its currency, and the date order its region uses when it doesn't show one. */
 export interface StatementReading {
   readonly currency: string;
-  readonly dateOrder: DateOrder;
+  readonly dateOrder: DayOrder;
+  /**
+   * The person whose statement it is stands by: what the file doesn't prove is asked, and no line is
+   * left out without a word. `dates` and `way` are what they said of it so far.
+   */
+  readonly asks?: {
+    readonly dates?: DayOrder | undefined;
+    readonly way?: Direction | undefined;
+  };
 }
+
+const HEAD_DATES = new RegExp(DATE_TEXT, "gi");
+const CLOSED = new RegExp(
+  String.raw`\b(?:statement|closing|billing|generated|as (?:on|of))\b[^\d\n]{0,24}${DATE_TEXT}`,
+  "i",
+);
+/** A statement covers no longer than this before the day it was closed. */
+const COVERS_DAYS = 100;
+/**
+ * The order what stands above the table proves for the days in it: a date there that reads one way,
+ * or the printed period or closing date, which only one reading of the days falls into.
+ */
+/**
+ * The orders days with a year of two digits can be in. The year is the part that stays when the
+ * others move; with nothing to tell by, a year first that would be long ago is left out.
+ */
+const shortOrders = (days: ReadonlyArray<string>): ReadonlyArray<DayOrder> => {
+  const parts = days.map((text) => text.trim().split(/[/.-]/));
+  const [firsts, lasts] = [0, 2].map(
+    (at) => new Set(parts.map((one) => one[at]!.slice(0, 2))).size,
+  );
+  const read = (order: DayOrder) => days.map((text) => parseDay(text, order));
+  const isLongAgo = () => {
+    const [first, other] = [read("ymd")[0]!, read("dmy")[0] ?? read("mdy")[0]];
+    return other !== undefined && Number(other.slice(0, 4)) - Number(first.slice(0, 4)) >= 10;
+  };
+  return (["ymd", "dmy", "mdy"] as const).filter(
+    (order) =>
+      read(order).every((day) => day !== undefined) &&
+      (order === "ymd"
+        ? !(lasts === 1 && firsts! > 1) && !isLongAgo()
+        : !(firsts === 1 && lasts! > 1)),
+  );
+};
+const SHORT_DAY = /^\d{1,2}[/.-]\d{1,2}[/.-]\d{2}(?!\d)/;
+const orderFromHead = (head: string, days: ReadonlyArray<string>): DateOrder | undefined => {
+  const said = dateOrderSaid([...head.matchAll(HEAD_DATES)].map((found) => found[0]));
+  if (said !== undefined) return said;
+  const period = PERIOD.exec(head);
+  const closed = period === null ? CLOSED.exec(head) : null;
+  if (period === null && closed === null) return undefined;
+  const fits = (["dmy", "mdy"] as const).filter((order) => {
+    const read = (text: string) => parseDay(text, order);
+    const to = read(period?.[2] ?? closed?.[1] ?? "");
+    if (to === undefined) return false;
+    const from = period === null ? addDays(to, -COVERS_DAYS) : read(period[1]!);
+    return (
+      from !== undefined &&
+      days.every((text) => {
+        const day = read(text);
+        return day === undefined || (day >= from && day <= to);
+      })
+    );
+  });
+  return fits.length === 1 ? fits[0] : undefined;
+};
 
 /** The facts around the table: the account, the bank, the period and the stated balances. */
 export const readFacts = (lines: ReadonlyArray<Line>, reading: StatementReading) => {
@@ -607,7 +896,9 @@ export const readFacts = (lines: ReadonlyArray<Line>, reading: StatementReading)
   const period = PERIOD.exec(text);
   const bank = bankIn(text)?.name ?? null;
   const order =
-    period === null ? reading.dateOrder : dateOrderIn([period[1]!, period[2]!], reading.dateOrder);
+    period === null
+      ? reading.dateOrder
+      : (dateOrderSaid([period[1]!, period[2]!]) ?? reading.dateOrder);
   const isCard =
     /^[ \t]*credit card statement[ \t]*$/im.test(text) ||
     (card !== null &&
@@ -743,7 +1034,7 @@ const centerOf = (cell: Cell) => ((cell.x ?? 0) + (cell.right ?? cell.x ?? 0)) /
 
 /** Every transaction in the table, multi-line narrations joined, repeated page headers skipped. */
 export const readTable = (lines: ReadonlyArray<Line>, given: StatementReading): TableResult => {
-  const { currency } = given;
+  const { asks, currency } = given;
   const digits = currencyDigits(currency);
   const header = findHeader(lines);
   if (header === undefined)
@@ -752,45 +1043,142 @@ export const readTable = (lines: ReadonlyArray<Line>, given: StatementReading): 
       reason:
         "Avalon Flow found no table with a date, a description and an amount column in this file.",
     };
+  const refused = (reason: string): TableResult => ({ _tag: "no_table", reason });
+  const table = linesUnder(lines, header).map((one) => ({
+    ...one,
+    cells: placeCells(one.line, one.header, digits),
+  }));
+  const unclear = [header, ...table.map((one) => one.header)].find((one) => one.unclear)?.unclear;
+  if (unclear !== undefined)
+    return refused(
+      `It has more than one column of amounts (${unclear.map((one) => `“${one.slice(0, 40)}”`).join(", ")}). Leave only the one that was charged and choose it again.`,
+    );
   // The statement's own dates decide their order where any can only be read one way.
-  const dateCells = lines
-    .slice(header.at + 1)
-    .flatMap((line) => placeCells(line, header, digits).get("date")?.slice(0, 1) ?? []);
-  const reading = {
-    currency,
-    dateOrder: dateOrderIn(
-      dateCells.map((cell) => cell.text),
-      given.dateOrder,
-    ),
+  const days = table
+    .flatMap(({ cells, isHeading }) => (isHeading ? [] : (cells.get("date")?.slice(0, 1) ?? [])))
+    .filter((cell) => cell.serial === undefined)
+    .map((cell) => cell.text);
+  const order = orderIn(days, lines.slice(0, header.at).map(lineText).join("\n"), given);
+  if (typeof order !== "string") return { _tag: "asks", ask: order };
+  const reading = { currency, dateOrder: order };
+  const read = readFacts(lines, reading);
+  if (read.conflictingBalances)
+    return refused(
+      "A balance sign disagrees with its debit or credit mark. Send an export with consistent balances.",
+    );
+  const isOwed = asks !== undefined && OWED.test(lines.map(lineText).join("\n"));
+  const facts = isOwed ? { ...read, kind: "card" as const } : read;
+  const amounts = table.flatMap(({ cells, isHeading }) =>
+    isHeading
+      ? []
+      : [...NUMERIC_ROLES].flatMap((role) =>
+          (cells.get(role) ?? []).flatMap((cell) => (cell.serial === undefined ? [cell.text] : [])),
+        ),
+  );
+  // A balance stands beside its label, or on the line under it.
+  const around = lines
+    .slice(0, header.at)
+    .map(lineText)
+    .filter((text, at, all) => isSum(text) || isSum(all[at - 1] ?? ""))
+    .map((text) => text.replace(HEAD_DATES, ""));
+  const thousands = thousandsIn(amounts, around, digits);
+  if (thousands.unclear !== undefined)
+    return refused(
+      `“${thousands.unclear.trim().slice(0, 40)}” in it can be read two ways. Choose the bank's PDF or Excel file instead.`,
+    );
+  const rowsOf = (carries: boolean) =>
+    draftsIn(table, given, order, facts.kind, thousands.tidy, carries);
+  const settle = (carries: boolean): TableResult => {
+    const found = rowsOf(carries);
+    if ("reason" in found) return refused(found.reason);
+    if (found.drafts.length === 0)
+      return refused("Avalon Flow found the table's columns but no transactions in it.");
+    const isRunning = /\brunning\s+bal(?:ance)?\b/i.test(lineText(lines[header.at]!));
+    const settled = settleWay(found.drafts, asks, facts, (drafts, kind) =>
+      statementOf(drafts, { ...facts, kind }, reading, isRunning, asks !== undefined),
+    );
+    return settled._tag !== "read" || found.left === 0
+      ? settled
+      : { ...settled, statement: { ...settled.statement, left: found.left } };
   };
-  const facts = readFacts(lines, reading);
-  if (facts.conflictingBalances)
-    return {
-      _tag: "no_table",
-      reason:
-        "A balance sign disagrees with its debit or credit mark. Send an export with consistent balances.",
-    };
+  if (asks === undefined) return settle(false);
+  const carried = settle(true);
+  // On a page, a line without a day can be the detail of the one above: only the totals tell.
+  const isPage = header.columns.some((column) => column.x !== undefined);
+  return isPage && !(carried._tag === "read" && carried.statement.check.status === "adds_up")
+    ? settle(false)
+    : carried;
+};
+
+/** The order a table's days are in, or what has to be asked of whose statement it is. */
+const orderIn = (
+  days: ReadonlyArray<string>,
+  head: string,
+  { asks, dateOrder }: StatementReading,
+): DayOrder | StatementAsk => {
+  if (asks === undefined) return dateOrderSaid(days) ?? orderFromHead(head, days) ?? dateOrder;
+  if (asks.dates !== undefined) return asks.dates;
+  const numeric = days.filter((text) => /^\d{1,2}[/.-]\d{1,2}[/.-]\d/.test(text.trim()));
+  // Nobody parts a month before a day by dots.
+  if (numeric.length > 0 && numeric.every((text) => /^\d+\.\d+\./.test(text.trim()))) return "dmy";
+  const isShort = numeric.length > 0 && numeric.every((text) => SHORT_DAY.test(text.trim()));
+  const said = isShort ? undefined : dateOrderSaid(numeric);
+  const orders =
+    said !== undefined ? [said] : isShort ? shortOrders(numeric) : (["dmy", "mdy"] as const);
+  const reads = (text: string) =>
+    new Set(orders.flatMap((order) => parseDay(text, order) ?? [])).size > 1;
+  const open = numeric.find(reads);
+  if (open === undefined) return orders[0] ?? dateOrder;
+  const proved = orders.includes("ymd") ? undefined : orderFromHead(head, numeric);
+  return proved ?? { about: "dates", text: open.trim().slice(0, 40), orders };
+};
+
+/** The table's lines as drafts, or why it can't be read. `carries`: a day printed once holds on. */
+const draftsIn = (
+  table: ReadonlyArray<
+    ReturnType<typeof linesUnder>[number] & { readonly cells: ReturnType<typeof placeCells> }
+  >,
+  { asks, currency }: StatementReading,
+  order: DayOrder,
+  kind: Statement["kind"],
+  tidy: (text: string) => string,
+  carries: boolean,
+) => {
+  const digits = currencyDigits(currency);
   const drafts: Array<Draft> = [];
   let ended = false;
-  for (const line of lines.slice(header.at + 1)) {
+  let left = 0;
+  for (const { cells, header, isHeading, line } of table) {
     const text = lineText(line);
     if (text.trim() === "") continue;
-    if (END_OF_TABLE.test(text.trim())) {
+    if (END_OF_TABLE.test(text.trim()) || TOTAL_LINE.test(text.trim())) {
       ended = drafts.length > 0;
       continue;
     }
-    const cells = placeCells(line, header, digits);
+    // A repeated header on the next page, or another table's.
+    if (isHeading) {
+      ended = false;
+      continue;
+    }
+    const isDescribed = header.columns.some((column) => column.role === "description");
     const dateCell = cells.get("date")?.[0];
-    const date =
-      dateCell === undefined
-        ? undefined
-        : parseDay(dateCell.text, reading.dateOrder, dateCell.serial);
-    if (date === undefined) {
-      // A repeated header on the next page, or the next line of the row above's narration.
-      if (findHeader([line]) !== undefined) {
-        ended = false;
+    const dateColumn = header.columns.find((column) => column.role === "date");
+    const hasMoney = [...AMOUNT_ROLES].some((role) =>
+      cells.get(role)?.some((cell) => /[1-9]/.test(cell.text)),
+    );
+    let date = dateCell === undefined ? undefined : parseDay(dateCell.text, order, dateCell.serial);
+    if (date === undefined && asks !== undefined && hasMoney && !isSum(text)) {
+      const isBlank =
+        dateCell === undefined &&
+        (dateColumn?.x !== undefined || line[dateColumn?.index ?? 0]?.unsaved !== true);
+      if (isBlank && carries && !ended) date = drafts.at(-1)?.date;
+      if (date === undefined) {
+        left += 1;
         continue;
       }
+    }
+    if (date === undefined) {
+      // The next line of the row above's narration.
       const last = drafts.at(-1);
       const more = joined(cells.get("description"));
       const money = [...cells.entries()].some(
@@ -804,22 +1192,52 @@ export const readTable = (lines: ReadonlyArray<Line>, given: StatementReading): 
       }
       continue;
     }
-    if (ended) continue;
-    const debit = firstAmount(cells.get("debit"), digits, facts.kind);
-    const credit = firstAmount(cells.get("credit"), digits, facts.kind);
-    const amount = firstAmount(cells.get("amount"), digits, facts.kind);
-    const balance = firstAmount(cells.get("balance"), digits, facts.kind);
+    if (ended) {
+      if (hasMoney) left += 1;
+      continue;
+    }
+    const debit = firstAmount(cells.get("debit"), digits, kind, tidy);
+    const credit = firstAmount(cells.get("credit"), digits, kind, tidy);
+    const amount = firstAmount(cells.get("amount"), digits, kind, tidy);
+    const balance = firstAmount(cells.get("balance"), digits, kind, tidy);
     const drcr = words(joined(cells.get("drcr")));
-    const creditMark = /^(cr|c)$|\b(credit|deposit)\b/.test(drcr);
-    const debitMark = /^(dr|d)$|\b(debit|withdrawal)\b/.test(drcr);
-    const marked = creditMark ? "credit" : debitMark ? "debit" : null;
+    const creditMark = /^(cr|c|h|haben|bij|credito)$|\b(credit|deposit)\b/.test(drcr);
+    const debitMark = /^(dr|d|s|soll|af|debet|debito)$|\b(debit|withdrawal)\b/.test(drcr);
     const out = debit !== undefined && debit.minor > 0;
     const incoming = credit !== undefined && credit.minor > 0;
     const chosen = out ? debit : incoming ? credit : amount;
-    if (!chosen?.minor) continue;
+    // "Refund" beside an amount with no sign says which way it went. With a sign, the sign does.
+    const isBack =
+      GIVEN_BACK.test(`${drcr} ${joined(cells.get("drcr"))}`) &&
+      chosen?.negative === false &&
+      chosen.marker === null;
+    const marked = creditMark || isBack ? "credit" : debitMark ? "debit" : null;
+    if (!chosen?.minor) {
+      const isUnread = [...AMOUNT_ROLES].some((role) =>
+        cells
+          .get(role)
+          ?.some(
+            (cell) =>
+              /[1-9]/.test(cell.text) && parseAmount(tidy(cell.text), digits, kind) === undefined,
+          ),
+      );
+      if (asks === undefined) continue;
+      if (isUnread)
+        return {
+          reason: `An amount on ${date} can't be read as ${currency}, so no lines are shown.`,
+        };
+      if (
+        header.columns.some(
+          ({ index, role, x }) => AMOUNT_ROLES.has(role) && x === undefined && line[index]?.unsaved,
+        )
+      )
+        left += 1;
+      continue;
+    }
     const column = out ? "debit" : incoming ? "credit" : null;
+    const printed = cells.get(column ?? "amount")?.[0]?.text.trim() ?? "";
     const directionOf = (value: ParsedAmount) =>
-      value.marker ?? (value.negative ? (facts.kind === "card" ? "credit" : "debit") : null);
+      value.marker ?? (value.negative ? (kind === "card" ? "credit" : "debit") : null);
     const direction = column ?? marked ?? directionOf(chosen);
     const disagrees = (value: ParsedAmount) =>
       value.conflictingSign ||
@@ -834,27 +1252,103 @@ export const readTable = (lines: ReadonlyArray<Line>, given: StatementReading): 
       (amount && amount !== chosen && disagrees(amount))
     )
       return {
-        _tag: "no_table",
         reason: `The signs and debit or credit marks disagree on ${date}. Send an export with a single direction for each row.`,
       };
+    const payee = joined(cells.get("payee"));
+    // A plus is a sign like a minus: only "Cr" and "Dr" say which way the money went.
+    const isMarked = chosen.marker !== null && !printed.includes("+");
     drafts.push({
+      loose: column !== null || marked !== null || isMarked ? null : chosen.negative ? -1 : 1,
+      payee: isDescribed ? payee : "",
+      printed,
       date,
-      description: joined(cells.get("description")),
+      description: isDescribed ? joined(cells.get("description")) : payee,
       reference: joined(cells.get("reference")) || null,
       amountMinor: chosen.minor,
       direction,
       column: column ?? (marked === null ? null : "Dr/Cr"),
       signedAmount: column === null && chosen.negative,
-      balanceMinor: balance === undefined ? null : balanceValue(balance, facts.kind),
+      balanceMinor: balance === undefined ? null : balanceValue(balance, kind),
     });
   }
-  if (drafts.length === 0)
-    return {
-      _tag: "no_table",
-      reason: "Avalon Flow found the table's columns but no transactions in it.",
-    };
-  const running = /\brunning\s+bal(?:ance)?\b/i.test(lineText(lines[header.at]!));
-  const step = running ? undefined : dailyStep(drafts);
+  return { drafts, left };
+};
+
+/** A line that is likely money back, or a card paid off. */
+const NOT_BOUGHT =
+  /payment|received|thank|refund|reversal|cashback|credit|interest|zahlung|gutschrift|erstattung|paiement|rembours|virement|\bpago|abono|reembolso|devoluci|pagamento|estorno|betaling|入金|返金|返品/i;
+const otherWay = (way: Direction): Direction => (way === "debit" ? "credit" : "debit");
+/**
+ * Which way the amounts of one column went, for a person's own statement: by the marks others in it
+ * carry, by the balances they come to, or by what the person says of one of them. A sign alone
+ * proves nothing: banks print what was paid with a minus, without one, and with a plus.
+ */
+const settleWay = (
+  drafts: ReadonlyArray<Draft>,
+  asks: StatementReading["asks"],
+  facts: Pick<Statement, "kind" | "openingMinor" | "closingMinor">,
+  finish: (drafts: ReadonlyArray<Draft>, kind: Statement["kind"]) => TableResult,
+): TableResult => {
+  const loose = drafts.filter((draft) => draft.loose !== null);
+  if (asks === undefined || loose.length === 0) return finish(drafts, facts.kind);
+  const by = (plus: Direction, kind = facts.kind) =>
+    finish(
+      drafts.map((draft) =>
+        draft.loose === null
+          ? draft
+          : {
+              ...draft,
+              direction: draft.loose === 1 ? plus : otherWay(plus),
+              signedAmount: false,
+            },
+      ),
+      kind,
+    );
+  const addsUp = (one: TableResult) =>
+    one._tag === "read" && one.statement.check.status === "adds_up";
+  // One bought, of the sign most of those have: "did you pay this" of a card paid off asks the reverse.
+  const bought = loose.filter((draft) => !NOT_BOUGHT.test(`${draft.payee} ${draft.description}`));
+  const shown = bought.length > 0 ? bought : loose;
+  const sign = shown.filter((draft) => draft.loose === 1).length * 2 >= shown.length ? 1 : -1;
+  const sample = shown.find((draft) => draft.loose === sign)!;
+  if (asks.way !== undefined) {
+    const plus = sign === 1 ? asks.way : otherWay(asks.way);
+    const own = by(plus);
+    const other = by(plus, facts.kind === "card" ? "account" : "card");
+    return addsUp(own) || !addsUp(other) ? own : other;
+  }
+  const marks = new Set(drafts.flatMap((draft) => (draft.loose === null ? [draft.direction] : [])));
+  const [mark] = marks;
+  if (marks.size === 1 && mark != null && loose.every((draft) => draft.loose === 1))
+    return by(otherWay(mark));
+  const hasRunning = drafts.some((draft) => draft.balanceMinor !== null);
+  const hasTotals = facts.openingMinor !== null && facts.closingMinor !== null;
+  if (hasRunning || (hasTotals && facts.kind === "card")) {
+    const [paid, back] = [by("debit"), by("credit")];
+    if (addsUp(paid) !== addsUp(back)) return addsUp(paid) ? paid : back;
+    if (!addsUp(paid)) return facts.kind === "card" ? paid : back;
+  }
+  return {
+    _tag: "asks",
+    ask: {
+      about: "way",
+      text: `${(sample.payee || sample.description).slice(0, 100)}, ${sample.printed}`.replace(
+        /^, /,
+        "",
+      ),
+    },
+  };
+};
+
+/** The rows as they settle against their balances, or why they don't. */
+const statementOf = (
+  drafts: ReadonlyArray<Draft>,
+  facts: Omit<ReturnType<typeof readFacts>, "conflictingBalances">,
+  { currency, dateOrder }: Pick<StatementReading, "currency" | "dateOrder">,
+  isRunning: boolean,
+  isOwn: boolean,
+): TableResult => {
+  const step = isRunning ? undefined : dailyStep(drafts);
   const settled = step === undefined ? settleOrder(drafts, facts) : settleDays(drafts, facts, step);
   if (settled.problem !== undefined) {
     if (settled.problem === "ambiguous") {
@@ -909,6 +1403,7 @@ export const readTable = (lines: ReadonlyArray<Line>, given: StatementReading): 
         foreign === null || foreignAmount === undefined
           ? null
           : { currency: (foreign[1] ?? foreign[4])!, amountMinor: foreignAmount.minor },
+      ...(isOwn && draft.payee !== "" ? { payee: draft.payee.slice(0, 200) } : {}),
     };
   });
   const rows = step === undefined ? printed : dayEndRows(printed, step);
@@ -924,7 +1419,7 @@ export const readTable = (lines: ReadonlyArray<Line>, given: StatementReading): 
     statement: {
       ...facts,
       currency,
-      dateOrder: reading.dateOrder,
+      ...(dateOrder === "ymd" ? {} : { dateOrder }),
       ...(settled.lastStated !== null ? { balanceStep: settled.reversed ? -1 : 1 } : {}),
       rows,
       check,
@@ -1192,8 +1687,10 @@ export const delimitedLines = (text: string): ReadonlyArray<Line> => {
       .map((one) => ({
         one,
         score: sample.filter((line) => line.split(one).length >= 4).length,
+        // A day, a name and an amount: told by three only where nothing parts a line in four.
+        few: sample.filter((line) => line.split(one).length === 3).length,
       }))
-      .toSorted((left, right) => right.score - left.score)[0]?.one ?? ",";
+      .toSorted((left, right) => right.score - left.score || right.few - left.few)[0]?.one ?? ",";
   const budget = cellBudget();
   const lines: Array<Array<Cell>> = [];
   let cells: Array<Cell> = [];

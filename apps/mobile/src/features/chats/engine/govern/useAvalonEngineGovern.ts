@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
 import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation } from "@react-navigation/native";
@@ -125,7 +126,8 @@ export function useEngineManageMenuItems(
   const owner = useAvalonEngineOwner(target.environmentId);
   const entries = governMenuEntries(owner, space);
   const places = useEnginePlaceItems(target, space?.space);
-  if (entries.length === 0 || space === null) return [];
+  if (space === null) return [];
+  if (entries.length === 0) return [];
   const open = ({ part, kind }: GovernMenuEntry) =>
     navigation.dispatch(
       StackActions.push("AvalonEngineManage", {
@@ -157,4 +159,28 @@ export function useEngineManageMenuItems(
       ],
     },
   ];
+}
+
+/** What this person paid themselves: another way to add to the Space that takes it. */
+export function useEngineWhatIPaid(
+  target: AvalonWorkTarget,
+  space: Pick<AvalonEngineCard, "space" | "name" | "ownMail"> | null,
+): AppBarMenuItem | null {
+  const navigation = useNavigation();
+  const m = useMessages();
+  if (space?.ownMail === undefined) return null;
+  return {
+    id: "own-mail",
+    title: m(AVALON_ENGINE_MAIL_COPY.whatIPaid),
+    onPress: () =>
+      navigation.dispatch(
+        StackActions.push("AvalonEngineManage", {
+          ...target,
+          space: space.space,
+          name: space.name,
+          part: "mail",
+          own: true,
+        }),
+      ),
+  };
 }

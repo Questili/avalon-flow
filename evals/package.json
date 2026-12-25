@@ -20,6 +20,7 @@
     "avalon:written": "node mcp-tool-use/avalon-written.ts",
     "avalon:surface": "node mcp-tool-use/avalon-cases.ts changed/surface-main.ts",
     "avalon:mail-meaning": "node mcp-tool-use/avalon-mail-meaning.ts",
+    "avalon:statement-lines": "node mcp-tool-use/avalon-statement-lines.ts",
     "avalon:changed": "node --env-file-if-exists=../.env mcp-tool-use/avalon-cases.ts changed/main.ts",
     "avalon:baseline:all": "for m in claude-opus-5-5 claude-sonnet-5-5 claude-haiku-5-5; do node --env-file-if-exists=../.env mcp-tool-use/avalon-cases.ts run.ts --no-step-limit --samples 8 --top-up 8 --model $m --out runs/avalon-baseline-$m || exit 1; done",
     "mcp-tool-use:compare": "node mcp-tool-use/compare-arms.ts",

@@ -1,8 +1,10 @@
+import { mSource } from "gt-i18n";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import type {
   AvalonEngineArchived,
   AvalonEngineFeed,
   AvalonEngineFeedItemInput,
+  AvalonEngineOwnLinesAddInput,
   AvalonEngineFeedPlan,
   AvalonEngineFeedTurnInput,
   AvalonEngineLooks,
@@ -12,6 +14,7 @@ import type {
   AvalonEngineTrigger,
   AvalonEngineVersion,
 } from "@t3tools/contracts";
+import * as Redacted from "effect/Redacted";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
 
@@ -24,6 +27,8 @@ import { avalonWorkReadState } from "../avalonWorkForms.ts";
 import { avalonGoBack, type AvalonShownAsk } from "./goBack.ts";
 import { avalonNotesJoined, makeAvalonEngineGovernClient } from "./governClient.ts";
 import type { AvalonEngineHears } from "./live.ts";
+import { AVALON_ENGINE_MAIL_COPY } from "./mailCopy.ts";
+import type { AvalonOwnLinesHow } from "./ownStatement.ts";
 import { avalonRolesRead } from "./rolePeople.ts";
 
 type Read<A> = Atom.Atom<AsyncResult.AsyncResult<A, unknown>>;
@@ -38,6 +43,9 @@ interface SpaceVersions {
 interface SpaceFeeds {
   readonly feeds: ReadonlyArray<AvalonEngineFeed>;
   readonly senders: ReadonlyArray<string>;
+  readonly mailbox?: boolean | undefined;
+  readonly refused?: string | undefined;
+  readonly statement?: AvalonEngineFeed | null | undefined;
 }
 interface NotesPage {
   readonly notes: ReadonlyArray<AvalonEngineNote>;
@@ -80,7 +88,7 @@ export function makeAvalonEngineGovernHooks<R, ER>(
         setBusy(false);
       }
     };
-    return { busy, problem, clear: () => setProblem(null), run };
+    return { busy, problem, clear: () => setProblem(null), fail: setProblem, run };
   }
 
   /** Gives and takes roles, all or none. The host refuses if a role has changed since `read`. */
@@ -410,35 +418,46 @@ export function makeAvalonEngineGovernHooks<R, ER>(
   }
 
   /** Mail that becomes records of a Space: what is set up, trying a plan, and the mail it took. */
-  function useAvalonEngineFeeds(target: AvalonScreenTarget, space: string) {
+  /** `own`: what this person paid themselves, from their own mailbox. Anyone may who can add it. */
+  function useAvalonEngineFeeds(target: AvalonScreenTarget, space: string, own = false) {
     const { environmentId, orgId } = target;
     const { viewer, atom: waiting } = useAvalonLiveScope(target);
     const atom: Read<SpaceFeeds> =
       viewer === null
         ? waiting
-        : client.engineFeeds({ environmentId, input: { orgId, space, viewer } });
+        : client.engineFeeds({ environmentId, input: { orgId, space, viewer, own } });
     const feeds = avalonWorkReadState(useAtomValue(atom));
     const refresh = useAtomRefresh(atom);
-    const { run, ...sending } = useSending(environmentId);
+    const { run, fail, ...sending } = useSending(environmentId);
     const may = useAtomValue(client.engineFeedTurn.permissionAtom(environmentId));
     const send = { environmentId };
+    const whose = own ? { own } : {};
     return {
       feeds,
+      own,
       refresh,
       may,
       ...sending,
       tryOut: (plan: AvalonEngineFeedPlan) =>
         run(() =>
-          runAvalonCommand(app.registry, client.engineFeedTry, { ...send, input: { orgId, plan } }),
+          runAvalonCommand(app.registry, client.engineFeedTry, {
+            ...send,
+            input: { orgId, plan, ...whose },
+          }),
         ),
       save: async (plan: AvalonEngineFeedPlan, feedId?: string) => {
         const saved = await run(() =>
           runAvalonCommand(app.registry, client.engineFeedSave, {
             ...send,
-            input: { orgId, plan, ...(feedId === undefined ? {} : { feedId }) },
+            input: { orgId, plan, ...whose, ...(feedId === undefined ? {} : { feedId }) },
           }),
         );
         refresh();
+        // A host from before people's own mail drops `own` and takes this for the company's.
+        if (own && saved !== null && saved.own !== true) {
+          fail(mSource(AVALON_ENGINE_MAIL_COPY.hostIsOlder));
+          return null;
+        }
         return saved;
       },
       /** `mark` names the plan the owner was looking at: the host refuses if it has changed. */
@@ -451,6 +470,30 @@ export function makeAvalonEngineGovernHooks<R, ER>(
         );
         refresh();
         return turned;
+      },
+      /** A person's own statement as lines to pick from. The host keeps nothing of it. */
+      ownLines: (data: string, { password, ...said }: AvalonOwnLinesHow) =>
+        run(() =>
+          runAvalonCommand(app.registry, client.engineOwnLines, {
+            ...send,
+            input: {
+              orgId,
+              space,
+              data,
+              ...(password === undefined ? {} : { password: Redacted.make(password) }),
+              ...said,
+            },
+          }),
+        ),
+      ownLinesAdd: async (picked: Omit<AvalonEngineOwnLinesAddInput, "orgId" | "space">) => {
+        const added = await run(() =>
+          runAvalonCommand(app.registry, client.engineOwnLinesAdd, {
+            ...send,
+            input: { orgId, space, ...picked },
+          }),
+        );
+        refresh();
+        return added;
       },
       items: (feedId: string, before?: string) =>
         run(() =>

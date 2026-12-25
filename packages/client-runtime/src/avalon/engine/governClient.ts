@@ -174,7 +174,8 @@ export function makeAvalonEngineGovernClient<R, ER>(
     }),
     engineFeeds: createAvalonQueryAtomFamily(runtime, {
       label: "avalon:engine:feeds",
-      execute: ({ orgId, space }: AvalonEngineSpaceAsk) => readFeeds({ orgId, space }),
+      execute: ({ orgId, space, own }: AvalonEngineSpaceAsk & { readonly own: boolean }) =>
+        readFeeds({ orgId, space, ...(own ? { own } : {}) }),
       staleTimeMs: FRESH_MS,
       refreshTrigger,
     }),
@@ -197,6 +198,14 @@ export function makeAvalonEngineGovernClient<R, ER>(
     engineFeedItem: createAvalonRpcCommand(runtime, {
       label: "avalon:engine:feedItem",
       tag: "avalon.engine.feedItem",
+    }),
+    engineOwnLines: createAvalonRpcCommand(runtime, {
+      label: "avalon:engine:ownLines",
+      tag: "avalon.engine.ownLines",
+    }),
+    engineOwnLinesAdd: createAvalonRpcCommand(runtime, {
+      label: "avalon:engine:ownLinesAdd",
+      tag: "avalon.engine.ownLinesAdd",
     }),
     engineOlderNotes: createAvalonRpcCommand(runtime, {
       label: "avalon:engine:notes:older",

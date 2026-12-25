@@ -1485,8 +1485,10 @@ kinds:
       fee: { type: money, start: "0" }
       extra: { type: choice, of: ["yes", "no"], start: "'no'" }
       keys: { type: choice, of: ["yes", "no"], start: "'yes'" }
+      taxed: { type: choice, of: ["yes", "no"], start: "'no'" }
       from: { type: date }
     values:
+      tax: "if(taxed = 'yes', 18, 0)"
       price: "if(rate = 'week', 5, 1)"
       due: "if(terms = 'later', from + 30, from)"
     rules:

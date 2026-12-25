@@ -345,7 +345,7 @@ function Import(props: {
               onChoose={(source, label) => void importing.choose(source, label)}
             />
           ) : (
-            <Unlock
+            <EngineUnlock
               name={locked.name}
               wrong={locked.wrong}
               disabled={blocked}
@@ -448,7 +448,7 @@ function Choose(props: {
 }
 
 /** Asks for the password a statement opens with. */
-function Unlock(props: {
+export function EngineUnlock(props: {
   readonly name: string;
   readonly wrong: boolean;
   readonly disabled: boolean;

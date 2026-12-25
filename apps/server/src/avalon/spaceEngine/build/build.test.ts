@@ -3,6 +3,7 @@ import "../../chat/AvalonChatService.ts";
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  AvalonChatError,
   EnvironmentId,
   AvalonAgentId,
   AvalonOrgId,
@@ -728,6 +729,61 @@ it.effect(
       yield* askedBy(zoya);
       assert.include((yield* ask(false)).text, Tools.ENGINE_BUILD_REFUSED);
       assert.lengthOf(plans, 2);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "anyone's agent asks them about their own mailbox, in the chat that is theirs alone",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const asked: Array<unknown> = [];
+      const args = {
+        space: "clients",
+        change: "take_mail",
+        mail: { from: "receipts@orbit.example", kind: "clients", own: true },
+      };
+      const ask = callOn(build, "space_manage_ask", args, {
+        propose: (people, { own, plan }) => {
+          asked.push([people[0]!.personId, own]);
+          return Effect.succeed({
+            _tag: "ask",
+            question: "Add what you paid?",
+            detail: "What it would become",
+            sealed: { version: 1, plan, over: null, own: zoya },
+          });
+        },
+      });
+      yield* askedBy(zoya);
+      const inChat = (kind: string, key: string | null) =>
+        sql`UPDATE avalon_chats SET kind = ${kind}, direct_key = ${key} WHERE chat_id = 'own-chat'`;
+      yield* inChat("team_group", null);
+      const elsewhere = yield* ask;
+      assert.isTrue(elsewhere.failed || !elsewhere.json.asked, elsewhere.text);
+      assert.deepStrictEqual(asked, []);
+      yield* inChat("direct", directKey(zoya, lead));
+      const whose = sql`SELECT person_id AS person FROM avalon_private_turns
+      WHERE wakeup_id = ${turn.wakeupId}`;
+      // What a refusal says of their mail is theirs alone too.
+      const refused = yield* callOn(build, "space_manage_ask", args, {
+        propose: () =>
+          Effect.fail(new AvalonChatError({ reason: "invalid_state", message: "Already so." })),
+      });
+      assert.include(refused.text, "Already so.");
+      assert.deepStrictEqual(yield* whose, [{ person: zoya }]);
+      const cards = posted.length;
+      const done = yield* ask;
+      assert.isTrue(done.json.asked, done.text);
+      assert.lengthOf(posted, cards + 1);
+      assert.deepStrictEqual(asked, [[zoya, true]]);
+      assert.include(JSON.stringify((yield* lastPlan).plan), `"own":"${zoya}"`);
+      // What the turn heard of their mail is theirs alone from here on.
+      assert.deepStrictEqual(
+        yield* sql`SELECT person_id AS person FROM avalon_private_turns
+        WHERE wakeup_id = ${turn.wakeupId}`,
+        [{ person: zoya }],
+      );
     }).pipe(Effect.provide(layer)),
 );
 

@@ -37,6 +37,7 @@ import {
 } from "./shapes.ts";
 import { firstOfSome, saysEveryStage } from "./stageSaid.ts";
 import { type CompanyDetailName, companyDetailValue } from "../companyDetails.ts";
+import { paidThemselves } from "./ownPaid.ts";
 import { kindWords, labelOf } from "./words.ts";
 import { groupsOf } from "./groups.ts";
 
@@ -169,6 +170,7 @@ export const cardOf = (
   if (own.length === 0 && (outline.kinds.length > 0 || screens.length === 0) && !room.who.owner)
     return;
   const holder = room.holders.get(outline.space);
+  const paid = paidThemselves(room.c, room.who);
   const kinds = [...new Set([...own, ...extraKinds.filter((kind) => room.rights.opens(kind))])];
   return {
     space: outline.space,
@@ -192,6 +194,11 @@ export const cardOf = (
       };
     }),
     paused: room.company.paused.has(outline.space),
+    ...(paid !== undefined &&
+    room.rights.opens(paid.kind.name) &&
+    outline.kinds.includes(paid.kind.name)
+      ? { ownMail: paid.kind.name }
+      : {}),
     ...(holder === undefined
       ? {}
       : {

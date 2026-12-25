@@ -69,7 +69,10 @@ const make = Effect.gen(function* () {
   return RoutineModel.of({
     ask: Effect.fnUntraced(function* (input) {
       if (models === undefined)
-        return yield* new SmallModelUnavailable({ generationDetail: "The host has none yet." });
+        return yield* new SmallModelUnavailable({
+          generationDetail: "The host has none yet.",
+          isMissing: true,
+        });
       const ask = yield* makeSmallModel.pipe(
         Effect.provideService(TextGeneration.TextGeneration, models.generation),
         Effect.provideService(FileSystem.FileSystem, models.fs),

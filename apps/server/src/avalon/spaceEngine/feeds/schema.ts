@@ -23,6 +23,10 @@ export type StoredFeed = {
   readonly onByName: string | null;
   readonly since: number | null;
   readonly updatedAt: number;
+  /** Whose own mailbox it reads. Null for the company's. */
+  readonly person: string | null;
+  /** Their mailbox was read up to here. */
+  readonly readTo: number | null;
 };
 export type StoredItem = {
   readonly itemId: string;
@@ -35,6 +39,12 @@ export type StoredItem = {
   readonly recordId: string | null;
   readonly sameJson: string;
   readonly tries: number;
+  /** Whom its person paid, when what became of it was their word on that. */
+  readonly shop: string | null;
+  /** What of it a mail or a statement printed, kept to know the same payment again. */
+  readonly minor: number | null;
+  readonly currency: string | null;
+  readonly day: string | null;
 };
 
 /** Made here, not in a numbered migration, so branches adding their own don't collide. */
@@ -74,6 +84,51 @@ export const ensureFeedTables = Effect.fn("SpaceFeeds.ensureTables")(function* (
     done_by TEXT,
     PRIMARY KEY (org_id, feed_id, item_id),
     FOREIGN KEY (org_id, feed_id) REFERENCES avalon_engine_feeds(org_id, feed_id)
+  ) STRICT, WITHOUT ROWID`;
+  for (const [table, column, type] of [
+    ["avalon_engine_feeds", "person_id", "TEXT"],
+    ["avalon_engine_feeds", "read_to", "INTEGER"],
+    ["avalon_engine_feeds", "lost_at", "INTEGER"],
+    ["avalon_engine_feed_items", "shop", "TEXT"],
+    ["avalon_engine_feed_items", "minor", "INTEGER"],
+    ["avalon_engine_feed_items", "currency", "TEXT"],
+    ["avalon_engine_feed_items", "day", "TEXT"],
+  ] as const) {
+    const [had] = yield* sql`SELECT 1 FROM pragma_table_info(${table}) WHERE name = ${column}`;
+    if (had === undefined)
+      yield* sql`ALTER TABLE ${sql(table)} ADD COLUMN ${sql(column)} ${sql.literal(type)}`;
+  }
+  // The stretches of a mailbox nobody listed that were searched for a rule's sender since.
+  yield* sql`CREATE TABLE IF NOT EXISTS avalon_engine_feed_gaps (
+    org_id TEXT NOT NULL,
+    feed_id TEXT NOT NULL,
+    gap_id TEXT NOT NULL,
+    PRIMARY KEY (org_id, feed_id, gap_id)
+  ) STRICT, WITHOUT ROWID`;
+  // What a person said once of whom they paid: for the company, or their own affair.
+  yield* sql`CREATE TABLE IF NOT EXISTS avalon_engine_own_shops (
+    org_id TEXT NOT NULL,
+    person_id TEXT NOT NULL,
+    shop TEXT NOT NULL,
+    says TEXT NOT NULL CHECK (says IN ('yes', 'no')),
+    said_at INTEGER NOT NULL,
+    PRIMARY KEY (org_id, person_id, shop)
+  ) STRICT, WITHOUT ROWID`;
+  // Two senders a person said tell of one payment at a shop, and the last few amounts each said.
+  yield* sql`CREATE TABLE IF NOT EXISTS avalon_engine_own_same (
+    org_id TEXT NOT NULL,
+    person_id TEXT NOT NULL,
+    feed_id TEXT NOT NULL,
+    shop TEXT NOT NULL,
+    minor INTEGER NOT NULL,
+    currency TEXT NOT NULL,
+    other_feed TEXT NOT NULL,
+    other_shop TEXT NOT NULL,
+    other_minor INTEGER NOT NULL,
+    other_currency TEXT NOT NULL,
+    said_at INTEGER NOT NULL,
+    PRIMARY KEY (org_id, person_id, feed_id, shop, other_feed, other_shop, minor, currency,
+      other_minor, other_currency)
   ) STRICT, WITHOUT ROWID`;
   // How many times a day a model was asked for a rule, however each ended.
   yield* sql`CREATE TABLE IF NOT EXISTS avalon_engine_feed_reads (

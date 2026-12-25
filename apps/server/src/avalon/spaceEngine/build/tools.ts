@@ -1,5 +1,6 @@
 import {
   AvalonChatError,
+  AvalonCurrency,
   type AvalonEngineCheckReport,
   AvalonEngineHardLine,
   AvalonEngineProblemLine,
@@ -24,7 +25,8 @@ import { McpInvocationContext } from "../../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
 import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagementService.ts";
 import { AvalonIdentity } from "../../chat/AvalonIdentity.ts";
-import { workingFor } from "../../connections/turnMailbox.ts";
+import { markPrivate } from "../../connections/privateTurn.ts";
+import { mailboxPerson, workingFor } from "../../connections/turnMailbox.ts";
 import { AvalonServer } from "../../AvalonServer.ts";
 import { chatAsker, turnChat, turnTypists } from "../../lead/Audience.ts";
 import { AvalonLevelGate } from "../../lead/LevelGate.ts";
@@ -271,6 +273,12 @@ export const SpaceManageAskInput = Schema.Struct({
         description: "Fields the same on every one.",
       }),
       dates: Schema.optional(Schema.Literals(["dmy", "mdy"])),
+      currency: Schema.optional(AvalonCurrency).annotate({
+        description: "For a bare $, once said.",
+      }),
+      own: Schema.optional(Schema.Literal(true)).annotate({
+        description: "What the asker paid themselves, from their own mailbox.",
+      }),
     }),
   ).annotate({
     description: "take_mail: the sender's address, and the kind each mail becomes.",
@@ -1139,6 +1147,9 @@ const runPublishAsk = Effect.fnUntraced(function* (
   };
 });
 
+const OWN_MAIL_ELSEWHERE =
+  "Someone's own mailbox is read only when they ask in their own chat with you, alone. Nothing was read. Tell them so in one line.";
+
 const runMailAsk = Effect.fnUntraced(function* (
   lead: Lead,
   { build, orgId, asker }: SpaceTurn,
@@ -1180,7 +1191,7 @@ const runMailAsk = Effect.fnUntraced(function* (
   return {
     asked: true as const,
     card: `${tried.question}\n${tried.detail}`,
-    next: "The card is in this chat. No mail is taken until an owner taps. Don't repeat the card.",
+    next: `The card is in this chat. No mail is taken until ${mail.own === true ? "they tap" : "an owner taps"}. Don't repeat the card.`,
   };
 });
 
@@ -1188,8 +1199,17 @@ const runManageAsk = Effect.fnUntraced(function* (
   lead: Lead,
   input: typeof SpaceManageAskInput.Type,
 ) {
-  const turn = yield* builderOf(lead, "space_manage_ask", input);
   const { change: asked, space, role, person } = input;
+  // Their own mailbox is anyone's to offer, and only in the turn that is theirs alone.
+  if (asked === "take_mail" && input.mail?.own === true) {
+    const own = yield* turnOf(lead, "space_manage_ask", input);
+    if (!own.own || (yield* mailboxPerson(lead)) !== own.asker.personId)
+      return yield* refuse(OWN_MAIL_ELSEWHERE);
+    // Before the try: a refusal already says something of their mail.
+    yield* markPrivate({ orgId: own.orgId, wakeupId: lead.wakeupId }, own.asker.personId);
+    return yield* runMailAsk(lead, own, input);
+  }
+  const turn = yield* builderOf(lead, "space_manage_ask", input);
   if (asked === "take_mail") return yield* runMailAsk(lead, turn, input);
   const { build, orgId, asker } = turn;
   const changeOf = Effect.fnUntraced(function* () {
@@ -1900,7 +1920,7 @@ export const spacePublishAskTool = Tool.make("space_publish_ask", {
 export const spaceManageAskTool = Tool.make("space_manage_ask", {
   ...shared,
   description:
-    "Ask an owner to give or take a role in a live Space, move it into another as a tab or out, pause, resume, archive or bring it back, or have a sender's mail become its records (take_mail). The app writes the card; only their tap does it.",
+    "Ask an owner to give or take a role in a live Space, move it into another as a tab or out, pause, resume, archive or bring it back, or have a sender's mail become its records (take_mail; a teammate too for their own, mail.own). The app writes the card; only their tap does it.",
   parameters: SpaceManageAskInput,
   success: SpaceManageAskResult,
 }).annotate(McpSchema.EnabledWhen, enabled);

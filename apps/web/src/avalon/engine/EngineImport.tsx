@@ -182,7 +182,7 @@ export function EngineImportPanel(props: {
               onChoose={(source, label) => void importing.choose(source, label)}
             />
           ) : (
-            <Unlock
+            <EngineUnlock
               name={locked.name}
               wrong={locked.wrong}
               disabled={blocked}
@@ -333,7 +333,7 @@ export function EngineImportPanel(props: {
 }
 
 /** Asks for the password a statement opens with. */
-function Unlock(props: {
+export function EngineUnlock(props: {
   readonly name: string;
   readonly wrong: boolean;
   readonly disabled: boolean;
@@ -401,16 +401,6 @@ function Choose(props: {
   const { disabled, checking } = props;
   const [paste, setPaste] = useState(false);
   const [text, setText] = useState("");
-  const [over, setOver] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
-
-  const take = async (file: File | undefined) => {
-    if (file === undefined || disabled) return;
-    const tooBig = avalonImportTooBig(file.size);
-    if (tooBig !== null) return props.onProblem(tooBig);
-    const data = avalonImportBase64(new Uint8Array(await file.arrayBuffer()));
-    props.onChoose({ _tag: "file", name: file.name.slice(0, 200), data }, file.name);
-  };
 
   return (
     <SpaceSurface className="flex flex-col gap-4 p-4">
@@ -459,55 +449,90 @@ function Choose(props: {
           </Button>
         </form>
       ) : (
-        <div
-          className={cn(
-            "flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed px-4 py-8 text-center transition-colors",
-            over ? "border-primary bg-primary/5" : "border-border",
-          )}
-          onDragOver={(event) => {
-            event.preventDefault();
-            setOver(true);
-          }}
-          onDragLeave={() => setOver(false)}
-          onDrop={(event) => {
-            event.preventDefault();
-            setOver(false);
-            void take(event.dataTransfer.files[0]);
-          }}
-        >
-          <div className="flex flex-col gap-1">
-            <p className="text-sm font-medium text-foreground">
-              {gt`Drop an Excel or CSV file here, or choose one`}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {m(AVALON_ENGINE_IMPORT_COPY.firstRow(most))}
-            </p>
-          </div>
-          <input
-            ref={input}
-            type="file"
-            accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,.pdf,.xls,.xlsx"
-            className="sr-only"
-            tabIndex={-1}
-            aria-label={m(AVALON_ENGINE_IMPORT_COPY.chooseAFile)}
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
-              void take(file);
-            }}
-          />
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={disabled}
-            aria-busy={checking}
-            onClick={() => input.current?.click()}
-          >
-            {checking ? <Spinner /> : <UploadIcon />}
-            {checking ? gt`Checking…` : gt`Choose file`}
-          </Button>
-        </div>
+        <EngineFileDrop
+          title={gt`Drop an Excel or CSV file here, or choose one`}
+          hint={m(AVALON_ENGINE_IMPORT_COPY.firstRow(most))}
+          busy={checking ? gt`Checking…` : null}
+          disabled={disabled}
+          onProblem={props.onProblem}
+          onFile={(name, data) =>
+            props.onChoose({ _tag: "file", name: name.slice(0, 200), data }, name)
+          }
+        />
       )}
     </SpaceSurface>
+  );
+}
+
+/** Takes one file, dropped or chosen, into memory. */
+export function EngineFileDrop(props: {
+  readonly title?: string;
+  readonly hint: string;
+  /** What is being done with the last one. */
+  readonly busy: string | null;
+  readonly disabled: boolean;
+  readonly onFile: (name: string, data: string) => void;
+  readonly onProblem: (problem: string | null) => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const { busy, disabled } = props;
+  const [over, setOver] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+
+  const take = async (file: File | undefined) => {
+    if (file === undefined || disabled) return;
+    const tooBig = avalonImportTooBig(file.size);
+    if (tooBig !== null) return props.onProblem(tooBig);
+    props.onFile(file.name, avalonImportBase64(new Uint8Array(await file.arrayBuffer())));
+  };
+
+  return (
+    <div
+      className={cn(
+        "flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed px-4 py-8 text-center transition-colors",
+        over ? "border-primary bg-primary/5" : "border-border",
+      )}
+      onDragOver={(event) => {
+        event.preventDefault();
+        setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(event) => {
+        event.preventDefault();
+        setOver(false);
+        void take(event.dataTransfer.files[0]);
+      }}
+    >
+      <div className="flex flex-col gap-1">
+        {props.title === undefined ? null : (
+          <p className="text-sm font-medium text-foreground">{props.title}</p>
+        )}
+        <p className="text-xs text-muted-foreground">{props.hint}</p>
+      </div>
+      <input
+        ref={input}
+        type="file"
+        accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,.pdf,.xls,.xlsx"
+        className="sr-only"
+        tabIndex={-1}
+        aria-label={m(AVALON_ENGINE_IMPORT_COPY.chooseAFile)}
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          void take(file);
+        }}
+      />
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={disabled}
+        aria-busy={busy !== null}
+        onClick={() => input.current?.click()}
+      >
+        {busy === null ? <UploadIcon /> : <Spinner />}
+        {busy ?? gt`Choose file`}
+      </Button>
+    </div>
   );
 }

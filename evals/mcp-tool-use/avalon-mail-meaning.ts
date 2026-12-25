@@ -13,6 +13,13 @@ import { avalonFeedMeans } from "@t3tools/contracts";
 import { makeSmallModel } from "../../apps/server/src/avalon/reader/smallModel.ts";
 import { compileSources } from "../../apps/server/src/avalon/spaceEngine/company.ts";
 import {
+  OWN_RECORD,
+  ownAsk,
+  ownMeant,
+  ownPlan,
+  ownTargetIn,
+} from "../../apps/server/src/avalon/spaceEngine/feeds/ownCharges.ts";
+import {
   type MailMeaningReply,
   mailMeaningRequest,
   meantFields,
@@ -20,6 +27,7 @@ import {
 import { rightsOf } from "../../apps/server/src/avalon/spaceEngine/service/rights.ts";
 import { starterSources } from "../../apps/server/src/avalon/spaceEngine/starters/starters.ts";
 import { transferFields } from "../../apps/server/src/avalon/spaceEngine/transfer/columns.ts";
+import type { Company } from "../../apps/server/src/avalon/spaceEngine/types.ts";
 import { TextGeneration } from "../../apps/server/src/textGeneration/TextGeneration.ts";
 
 /**
@@ -33,6 +41,8 @@ const Case = Schema.Struct({
   subject: Schema.String,
   text: Schema.String,
   received: Schema.String,
+  /** What someone paid themselves, from their own mailbox, into the ready-made Spending. */
+  own: Schema.optional(Schema.Literal(true)),
   expect: Schema.Union([
     /** These fields, each with this value. Another it reads is a miss too, but for the names and texts beside them. */
     Schema.Struct({
@@ -52,6 +62,8 @@ const decodeCase = Schema.decodeUnknownEffect(Schema.fromJsonString(Case), {
 });
 const encodeResults = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const SAMPLES = 3;
+/** Of a person's own payment: read, but not held to one wording. */
+const LOOSE = ["what", "category", "tax"];
 /** With any of these an alert is about a payment (`only_balance` in `starters/bank.yaml`). */
 const PAYMENT = ["amount", "direction", "who", "reference"];
 
@@ -69,10 +81,34 @@ const fields = transferFields(
     signed: KIND.fields[field.name]?.d.signed,
     of: field.linkKind === undefined ? undefined : "account",
   }));
-const askOf = ({ subject, text, received }: Case) => ({
-  record: "bank alert",
-  fields,
-  mail: { subject, text, received, sender: "Lark Bank", address: "alerts@larkbank.example" },
+const company = {
+  c,
+  sources: starterSources(),
+  asleep: new Set<string>(),
+  paused: new Set<string>(),
+} as unknown as Company;
+const ownTo = ownTargetIn(company)!;
+const teammate = { id: "zoya", owner: false, roles: ["team"] };
+const plan = ownPlan(company, teammate, ownTo, { address: "receipts@shop.example" }, "INR");
+const ownFields = ownAsk(
+  ownTo,
+  transferFields(c, rightsOf(c, teammate), ownTo.kind)
+    .filter(({ name }) => plan.meant?.includes(name))
+    .map((field) => ({ ...field, signed: c.kinds[ownTo.kind]!.fields[field.name]?.d.signed })),
+);
+if (!ownFields.some((one) => one.name === ownTo.amountField))
+  throw new Error("The ready-made Spending no longer lets a teammate add what they paid.");
+const askOf = ({ subject, text, received, own }: Case) => ({
+  record: own === true ? OWN_RECORD : "bank alert",
+  fields: own === true ? ownFields : fields,
+  mail: {
+    subject,
+    text,
+    received,
+    ...(own === true
+      ? { sender: "Receipts", address: "receipts@shop.example" }
+      : { sender: "Lark Bank", address: "alerts@larkbank.example" }),
+  },
 });
 
 /** What is wrong with this answer, or undefined when it does. */
@@ -81,7 +117,7 @@ const missed = (one: Case, reply: MailMeaningReply | null): string | undefined =
   const { expect } = one;
   if (expect.kind === "other") return reply.kind === "other" ? undefined : `said ${reply.kind}`;
   if (reply.kind !== "record") return expect.kind === "record" ? `said ${reply.kind}` : undefined;
-  const read = meantFields(
+  const meant = meantFields(
     askOf(one),
     reply.fields,
     { dateFormat: "dmy" },
@@ -90,6 +126,7 @@ const missed = (one: Case, reply: MailMeaningReply | null): string | undefined =
       zone: "Asia/Kolkata",
     },
   );
+  const read = one.own === true ? ownMeant(ownTo, askOf(one).mail, meant) : meant;
   const values = new Map(
     [...read].flatMap(([field, found]) => ("value" in found ? [[field, found.value]] : [])),
   );
@@ -109,7 +146,8 @@ const missed = (one: Case, reply: MailMeaningReply | null): string | undefined =
   const wrong = [...new Set([...Object.keys(expect.values), ...read.keys()])].filter(
     (field) =>
       values.get(field) !== expect.values[field] &&
-      !(["who", "reference"].includes(field) && expect.values[field] === undefined),
+      // What a thing was called and which kind it is have no one answer.
+      !(["who", "reference", ...LOOSE].includes(field) && expect.values[field] === undefined),
   );
   return wrong.length === 0
     ? undefined
@@ -122,14 +160,18 @@ const command = Command.make(
     dryRun: Flag.Boolean("dry-run").pipe(Flag.withDefault(false)),
     config: Flag.String("config").pipe(Flag.optional),
     out: Flag.String("out").pipe(Flag.optional),
+    /** Only the cases whose id has this in it. */
+    only: Flag.String("only").pipe(Flag.withDefault("")),
   },
-  Effect.fn("AvalonMailMeaningEval.run")(function* ({ dryRun, config, out }) {
+  Effect.fn("AvalonMailMeaningEval.run")(function* ({ dryRun, config, out, only }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const data = yield* fs.readFileString(
       path.join(import.meta.dirname, "avalon-mail-meaning-cases.ndjson"),
     );
-    const cases = yield* Effect.forEach(data.trim().split(/\r?\n/), (line) => decodeCase(line));
+    const cases = (yield* Effect.forEach(data.trim().split(/\r?\n/), (line) =>
+      decodeCase(line),
+    )).filter(({ id }) => id.includes(only));
     if (dryRun) {
       for (const one of cases) yield* mailMeaningRequest(askOf(one)).data;
       return yield* Console.log(

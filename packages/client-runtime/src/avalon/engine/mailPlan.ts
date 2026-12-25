@@ -1,5 +1,6 @@
 import {
   avalonFeedMeans,
+  formatAvalonMoney,
   formatAvalonWhen,
   AVALON_CURRENCY_CODES,
   type AvalonEngineFeed,
@@ -13,6 +14,7 @@ import {
 import { useEffect, useEffectEvent, useState } from "react";
 
 import type { makeAvalonEngineGovernHooks } from "./governHooks.ts";
+import { avalonOwnDay } from "./ownStatement.ts";
 
 type Feeds = ReturnType<ReturnType<typeof makeAvalonEngineGovernHooks>["useAvalonEngineFeeds"]>;
 /** Everything an owner does with a Space's mail, apart from reading what is set up. */
@@ -72,6 +74,15 @@ export const avalonMailReadOf = (how: AvalonMailHow): AvalonMailRead | null =>
           : { _tag: "words", part: "text", pick: [{ has: "", means: "" }] };
 
 type Reads = Readonly<Record<string, AvalonMailRead>>;
+const OWN_READS = { fields: [], meant: [] };
+const readsOf = (by: Reads) => ({
+  fields: Object.entries(by).flatMap(([field, one]) => {
+    const read = finished(one);
+    return read === null ? [] : [{ field, read }];
+  }),
+  // Sent even when none is, so the host knows this app would have kept them.
+  meant: Object.entries(by).flatMap(([field, one]) => (one._tag === "meaning" ? [field] : [])),
+});
 type Written = Pick<AvalonEngineFeedPlan, "currency" | "decimalMark" | "dateFormat">;
 
 /**
@@ -81,15 +92,20 @@ type Written = Pick<AvalonEngineFeedPlan, "currency" | "decimalMark" | "dateForm
 export function useAvalonMailPlan(input: {
   readonly space: string;
   readonly kinds: ReadonlyArray<{ readonly kind: string }>;
+  /** Where a person's own goes, as the Space says. */
+  readonly ownMail?: string | undefined;
   readonly feed: AvalonEngineFeed | null;
-  readonly acts: Pick<AvalonMailActs, "tryOut" | "save" | "turn">;
+  readonly acts: Pick<AvalonMailActs, "tryOut" | "save" | "turn" | "own">;
   readonly onDone: () => void;
 }) {
   const { feed, acts } = input;
+  const { own } = acts;
   const start = feed?.plan;
   const [address, setAddress] = useState(start?.address ?? "");
   const [subject, setSubject] = useState(start?.subject ?? "");
-  const [kind, setKind] = useState(start?.kind ?? input.kinds[0]?.kind ?? "");
+  const [kind, setKind] = useState(
+    start?.kind ?? (own ? input.ownMail : input.kinds[0]?.kind) ?? "",
+  );
   const [reads, setReads] = useState<Reads>(() =>
     Object.fromEntries([
       ...(start?.fields ?? []).map(({ field, read }) => [field, read] as const),
@@ -111,13 +127,9 @@ export function useAvalonMailPlan(input: {
     space: input.space,
     kind,
     address: address.trim(),
+    // The Space says what is read of a person's own mail, so nothing of it is chosen here.
+    ...(own ? OWN_READS : readsOf(by)),
     ...(subject.trim() === "" ? {} : { subject: subject.trim() }),
-    fields: Object.entries(by).flatMap(([field, one]) => {
-      const read = finished(one);
-      return read === null ? [] : [{ field, read }];
-    }),
-    // Sent even when none is, so the host knows this app would have kept them.
-    meant: Object.entries(by).flatMap(([field, one]) => (one._tag === "meaning" ? [field] : [])),
     ...(written.currency === undefined ? {} : { currency: written.currency }),
     ...(written.decimalMark === undefined ? {} : { decimalMark: written.decimalMark }),
     ...(written.dateFormat === undefined ? {} : { dateFormat: written.dateFormat }),
@@ -129,12 +141,22 @@ export function useAvalonMailPlan(input: {
   const shown = tried?.kind === kind ? tried.result : null;
   const current = tried?.plan === words;
   const fields = shown?.fields ?? [];
-  const reading = readsAny(plan);
+  const reading = own || readsAny(plan);
   const uses = (...kinds: ReadonlyArray<AvalonMailField["kind"]>) =>
     fields.some((field) => kinds.includes(field.kind) && reads[field.name] !== undefined);
 
+  /** An amount no currency could be told for: all there is to ask of a person's own mail. */
+  const asksCurrency =
+    written.currency !== undefined ||
+    fields.some(
+      ({ name, kind }) =>
+        kind === "money" &&
+        shown?.samples.some((one) => one.problems.some(({ field }) => field === name)),
+    );
+
   return {
     plan,
+    own,
     address,
     setAddress,
     subject,
@@ -155,7 +177,7 @@ export function useAvalonMailPlan(input: {
     written,
     setWritten: (next: Written) => setWritten((was) => ({ ...was, ...next })),
     asks: {
-      currency: uses("money"),
+      currency: own ? asksCurrency : uses("money"),
       decimalMark: uses("money", "number"),
       dateFormat: uses("date", "datetime"),
     },
@@ -169,13 +191,18 @@ export function useAvalonMailPlan(input: {
         ? []
         : Object.keys(reads).filter((field) => !fields.some((known) => known.name === field)),
     reading,
-    ready: current && shown !== null && reading && shown.problems.length === 0,
+    ready:
+      current &&
+      shown !== null &&
+      reading &&
+      shown.problems.length === 0 &&
+      !(own && asksCurrency && written.currency === undefined),
     /** Something was written that closing would lose. */
     typed: words !== first,
     look: async () => {
       let tries = plan;
       let result = await acts.tryOut(tries);
-      if (result !== null && !readsAny(tries)) {
+      if (result !== null && !own && !readsAny(tries)) {
         // Now that its fields are known, each starts by meaning and the mail is read once more.
         const all: Reads = Object.fromEntries(
           result.fields.filter(avalonFeedMeans).map(({ name }) => [name, { _tag: "meaning" }]),
@@ -198,12 +225,19 @@ export function useAvalonMailPlan(input: {
       setTried({ plan: JSON.stringify(tries), kind, result });
       return true;
     },
-    keep: async (on: boolean) => {
+    /** Turned on now, it can read what came since the month began too. */
+    offersMonth: own && feed?.onBy == null,
+    keep: async (on: boolean, month = false) => {
       if (shown === null) return false;
       const saved = await acts.save(plan, feed?.feedId);
       if (saved === null) return false;
       if (on) {
-        const turned = await acts.turn({ feedId: saved.feedId, to: "on", mark: shown.mark });
+        const turned = await acts.turn({
+          feedId: saved.feedId,
+          to: "on",
+          mark: shown.mark,
+          ...(month ? { month } : {}),
+        });
         if (turned === null) return false;
       }
       input.onDone();
@@ -221,17 +255,51 @@ export const avalonMailCan = ({ can, state, same }: AvalonEngineFeedItem) =>
     ? []
     : [...(same.length > 0 ? [] : ["again" as const]), "add" as const, "skip" as const]);
 
+/** Whether passing over a mail of one's own says it is the payment already there. */
+export const avalonMailIsSame = (
+  { same }: Pick<AvalonEngineFeedItem, "same">,
+  what: AvalonEngineFeedItemInput["do"],
+  own: boolean,
+) => own && what === "skip" && same.length > 0;
+
+/** Whether this answer takes away a record that is there, which is asked about first. */
+export const avalonMailTakesOut = (
+  { state }: Pick<AvalonEngineFeedItem, "state">,
+  what: AvalonEngineFeedItemInput["do"],
+) => what === "undo" || (what === "never" && state === "made");
+
+/** A line they picked as a Space's row says it: its name, its amount, and its day under it. */
+export const avalonPickedRow = (
+  { paid, subject, state, why }: AvalonEngineFeedItem,
+  locale: string | undefined,
+) => {
+  // Of one that is there, there is nothing more to say.
+  const more = state === "made" || why === null ? [] : [why];
+  return paid === undefined
+    ? { name: subject, amount: null, line: more.join(" · ") }
+    : {
+        name: paid.shop,
+        amount: formatAvalonMoney(paid.minor, paid.currency, {
+          cents: "always",
+          ...(locale === undefined ? {} : { locale }),
+        }),
+        line: [avalonOwnDay(paid.day, locale), ...more].join(" · "),
+      };
+};
+
 /** What each mail of one sender became, newest first: null until it is asked for. */
 export function useAvalonFeedMail(
   feed: AvalonEngineFeed,
   acts: Pick<AvalonMailActs, "items" | "item">,
+  /** Shown at once: something was just added to it. */
+  startsOpen = false,
 ) {
   const { feedId } = feed;
   const [page, setPage] = useState<{
     readonly items: ReadonlyArray<AvalonEngineFeedItem>;
     readonly next: string | undefined;
   } | null>(null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startsOpen);
   const counts = `${feed.made}:${feed.waiting}:${feed.held}`;
   const again = useEffectEvent(() => acts.items(feedId));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the host's counts moved, so an open list is read again

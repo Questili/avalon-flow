@@ -23,6 +23,9 @@ const isBuiltInDay = (id: number) =>
 export const formatCode = (id: number, own: ReadonlyMap<number, string>) =>
   own.get(id) ?? (isBuiltInDay(id) ? "d/m/y" : (BUILT_IN[id] ?? ""));
 
+/** How many days before a workbook of an old Mac begins to count than any other does. */
+export const DAYS_1904 = 1_462;
+
 export const shownNumber = (value: number, code: string, from1904: boolean) => {
   // Only the first part is for a number above nothing; words, colours and escapes aren't codes.
   const bare = code
@@ -35,7 +38,7 @@ export const shownNumber = (value: number, code: string, from1904: boolean) => {
   if (/^general$/.test(bare) || !/[dyhs]/.test(bare)) return tidy(value);
   const day = /[dy]/.test(bare);
   // 1900 counts a 29 February that never was, so its days are right from 1 March 1900.
-  const serial = from1904 ? value + 1_462 : value;
+  const serial = from1904 ? value + DAYS_1904 : value;
   if (value < 0 || (day && serial < 61) || serial > 2_958_465) return tidy(value);
   const at = DateTime.formatIso(
     DateTime.makeUnsafe(Math.round(serial * 86_400) * 1_000 - 25_569 * DAY_MS),

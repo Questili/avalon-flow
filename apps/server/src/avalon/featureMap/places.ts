@@ -2027,6 +2027,34 @@ export const AVALON_PLACES = [
     "form": false
   },
   {
+    "id": "space-own-mail",
+    "name": "Have what you paid yourself added from your own mail or statement, owed back to you",
+    "synonyms": [
+      "What I paid",
+      "Reimburse me",
+      "My card statement",
+      "My own card",
+      "Expenses from my receipts"
+    ],
+    "web": [
+      "home",
+      "section:Spaces",
+      "button:What I paid"
+    ],
+    "phone": [
+      "AvalonEngine",
+      "AvalonEngineManage"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
+    },
+    "note": "Under + in the Space that takes bills, for whoever its rules let add what they paid. Mail from senders they choose, or lines they tick on a statement, which is not kept. Each person sees and runs only their own; an owner isn't told of anyone else's. An agent offers it on a card in that person's own chat.",
+    "form": false
+  },
+  {
     "id": "space-archive",
     "name": "Archive or restore a Space",
     "synonyms": [

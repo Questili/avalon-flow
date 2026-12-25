@@ -76,6 +76,8 @@ kinds:
       counted: "if(blank(funded_by), paid, by_partner)"
       pay_on: "if(blank(due), bought, due)"
       status: "if(stage = 'void', 'void', if(to_pay != 0, 'to pay', if(owed_back != 0, 'owed back', 'paid')))"
+      # Whoever paid can't pay themselves back, so the owners are asked.
+      own_claim: "if(if(blank(looks_after), added_by, looks_after) = funded_by, 'yes', 'no')"
       late:
         { is: "if(to_pay != 0 and not blank(pay_on) and pay_on < today, 'yes', 'no')", late: true }
     rules:
@@ -109,9 +111,11 @@ kinds:
       reimburse:
         {
           on: "if(blank(looks_after), added_by, looks_after)",
-          while: "owed_back != 0",
+          while: "owed_back != 0 and own_claim = 'no'",
           say: "Pay them back",
         }
+      reimburse_own:
+        { on: owners, while: "owed_back != 0 and own_claim = 'yes'", say: "Pay them back" }
     repeats: due
     takes:
       {
@@ -226,9 +230,10 @@ roles:
     expenses: { see: "hidden = 'no'", do: [] }
     money_out: { see: "hidden = 'no'", do: [add, reverse] }
   team:
-    expenses:
-      {
+    expenses: {
+        # What they paid themselves, and no other: they may add only what they could open.
         see: "funded_by = me and hidden = 'no'",
+        do: [add],
         show:
           [
             what,
@@ -240,6 +245,7 @@ roles:
             receipt,
             stage,
             status,
+            funded_by,
             payback,
             owed_back,
           ],
@@ -861,6 +867,68 @@ examples:
       - { expect: { fonts.a_month: 0, fonts.a_year: 0, subscriptions_a_month: 0 } }
       - { edit: fonts, with: { cycle: monthly } }
       - { expect: { fonts.a_month: 120, fonts.a_year: 1440 } }
+  - say: Meera adds 1,500 she paid herself, so the owners are asked to pay her back, as for the 600 Rhea noted and left to Meera, and 200 of Rhea's own that nobody looks after. The 900 Rhea looks after waits on Rhea.
+    today: 2026-12-22
+    me: meera
+    people: { rhea: owner, meera: team }
+    steps:
+      - {
+          add: expenses,
+          as: hers,
+          with: { what: Figma, amount: 1500, funded_by: meera, payback: owed, bought: 2026-12-20 },
+        }
+      - {
+          add: expenses,
+          as: noted,
+          with:
+            {
+              what: Taxi,
+              amount: 900,
+              funded_by: meera,
+              payback: owed,
+              looks_after: rhea,
+              bought: 2026-12-20,
+            },
+          who: rhea,
+        }
+      - {
+          add: expenses,
+          as: left,
+          with:
+            {
+              what: Domain,
+              amount: 600,
+              funded_by: meera,
+              payback: owed,
+              looks_after: meera,
+              bought: 2026-12-20,
+            },
+          who: rhea,
+        }
+      - {
+          add: expenses,
+          as: nobodys,
+          with:
+            {
+              what: Stamps,
+              amount: 200,
+              funded_by: rhea,
+              payback: owed,
+              looks_after: null,
+              bought: 2026-12-20,
+            },
+          who: rhea,
+        }
+      - {
+          expect:
+            {
+              hers.own_claim: "yes",
+              noted.own_claim: "no",
+              left.own_claim: "yes",
+              nobodys.own_claim: "yes",
+              owed_to_partners: 3200,
+            },
+        }
   - say: Dev keeps the books. He pays the paper bill, takes the payment back when it bounces, and pays it again.
     today: 2026-12-22
     me: dev

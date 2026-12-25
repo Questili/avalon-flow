@@ -45,7 +45,13 @@ type Target = { readonly environmentId: EnvironmentId; readonly orgId: AvalonOrg
  * Settings › Connections › Your mailbox, for everyone: connect your own Google or Microsoft mail,
  * see which address is connected, sign in again, disconnect. Nobody else's is shown here.
  */
-export function AvalonMyMailbox(props: Target & { readonly title?: string }) {
+export function AvalonMyMailbox(
+  props: Target & {
+    readonly title?: string;
+    /** What a first one is wanted for, where it is asked for. */
+    readonly purpose?: string;
+  },
+) {
   const gt = useGT();
   const m = useMessages();
   const title = props.title ?? m(COPY.title);
@@ -138,7 +144,7 @@ export function AvalonMyMailbox(props: Target & { readonly title?: string }) {
       title={title}
       description={
         all.length === 0
-          ? line.text
+          ? (props.purpose ?? line.text)
           : `${line.text} ${avalonOwnMailboxReads(viewer, all.length, m)}`
       }
       problem={problem}

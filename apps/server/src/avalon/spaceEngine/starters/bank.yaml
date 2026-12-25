@@ -29,11 +29,15 @@ kinds:
     values:
       # The bank's own figure, from the newer of the two. Never worked out from what came in and went out.
       # A file that is missing, sent out of order or sent twice doesn't move it.
-      balance: "if(by_mail = 'yes', last(bank_alerts.balance on came where only_balance = 'yes'), if(blank(last_confirmed), opening, last(statements.closing on ends where stage = 'confirmed')))"
-      as_of: { is: "if(by_mail = 'yes', last_mailed, last_confirmed)", words: Balance from }
+      balance: "if(by_mail = 'yes', last(bank_alerts.balance on came where only_balance = 'yes' and days(at, account.last_mailed) = 0), if(blank(last_confirmed), opening, last(statements.closing on ends where stage = 'confirmed')))"
+      as_of:
+        {
+          is: "if(by_mail = 'yes', last(bank_alerts.at on came where only_balance = 'yes' and days(at, account.last_mailed) = 0), last_confirmed)",
+          words: Balance from,
+        }
       waiting: "count(statements where stage = 'to_check')"
       last_confirmed: "latest(statements.ends where stage = 'confirmed')"
-      last_mailed: "last(bank_alerts.at on came where only_balance = 'yes')"
+      last_mailed: "latest(bank_alerts.at where only_balance = 'yes')"
       # A statement closes at the end of its last day, so it goes before mail of that same day.
       by_mail: "if(blank(last_mailed), 'no', if(blank(last_confirmed), 'yes', if(last_mailed > last_confirmed, 'yes', 'no')))"
       stale: "if(blank(as_of), 'yes', if(days(as_of, today) > 7, 'yes', 'no'))"
@@ -138,6 +142,9 @@ kinds:
           say: "Say whether the amount came in or went out.",
           is: "blank(amount) or not blank(direction)",
         }
+    # Whoever pays writes the remark: "balance 9,99,999" in one is no balance. A mail that tells of
+    # the balance alone prints no other amount.
+    takes: { mail_read: { lone_amount: balance } }
     # One read into a day ahead would hold the balance until then.
     only_if: { say: "That day hasn't come yet.", is: "at <= today + 1" }
   explanations:
@@ -645,6 +652,12 @@ examples:
       - {
           expect: { acc.balance: 570, acc.as_of: 2026-12-19, acc.by_mail: "yes", in_the_bank: 570 },
         }
+      # An older day's mail that comes late changes nothing.
+      - {
+          add: bank_alerts,
+          with: { account: acc, at: 2026-12-18, balance: 900, came: "2026-12-19T22:00" },
+        }
+      - { expect: { acc.balance: 570, acc.as_of: 2026-12-19 } }
       - { reverse: daily }
       - { expect: { acc.balance: 560, acc.by_mail: "yes" } }
       - { day: 2026-12-27 }

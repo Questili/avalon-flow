@@ -59,7 +59,7 @@ const carried = (
   if (type !== "text" && type !== "texts") return [];
   const words = wordsIn(value);
   // A stranger's own mail, or what an earlier log couldn't tell apart, that nobody has read.
-  if (movedIn || road === "feed") return words;
+  if (movedIn || road === "feed" || road === "own") return words;
   if (road === "card" || road === "import") return words.filter((one) => one.length > READ_ON_CARD);
   if (road !== "turn" && stampReads(stamp).some((read) => read.k === "coding-agent")) return words;
   return words.filter((one) => one.length > A_NAME || hasLineOrLink(one));

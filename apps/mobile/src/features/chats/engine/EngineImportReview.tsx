@@ -9,9 +9,11 @@ import {
   avalonImportWithRows,
   type AvalonImportAnswers,
 } from "@t3tools/client-runtime/avalon/engine/importing";
-import { avalonCurrencyName } from "@t3tools/client-runtime/avalon/avalonCurrency";
 import {
-  AVALON_CURRENCY_CODES,
+  avalonCurrenciesFound,
+  avalonCurrencyChoices,
+} from "@t3tools/client-runtime/avalon/avalonCurrency";
+import {
   type AvalonEngineTransferCheck,
   type AvalonEngineTransferLinkAsk,
   type AvalonEngineTransferLookAlike,
@@ -37,10 +39,7 @@ import { AvalonWorkTextField } from "../components/AvalonWorkPieces";
 const DRAWN = 10;
 const PREVIEWED = 3;
 const FITS_SHOWN = 5;
-const CURRENCIES = [...AVALON_CURRENCY_CODES].map((code) => ({
-  code,
-  name: avalonCurrencyName(code),
-}));
+const CURRENCIES = avalonCurrencyChoices([]);
 
 interface AskProps {
   readonly check: AvalonEngineTransferCheck;
@@ -276,12 +275,7 @@ function Formats({ busy, check, onAnswer }: AskProps) {
             find={gt`Search currencies`}
             clear={gt`Clear`}
             none={gt`Nothing found`}
-            choices={(query) => {
-              const words = query.trim().toLocaleLowerCase();
-              return CURRENCIES.filter((one) =>
-                `${one.code} ${one.name}`.toLocaleLowerCase().includes(words),
-              );
-            }}
+            choices={(query) => avalonCurrenciesFound(CURRENCIES, query)}
             chosen={(one) => one.code === currency}
             disabled={busy}
             onPick={({ code }) => onAnswer({ mapping: { ...mapping, currency: code } })}

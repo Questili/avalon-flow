@@ -299,6 +299,19 @@ const crossRate = (perEurHome: string, perEurOther: string) => {
   return `${micros / 1_000_000n}${part === "" ? "" : `.${part}`}`;
 };
 
+/** Units of a currency to one euro on a day, or the last day before it that the host holds. */
+export const perEuroOn = Effect.fn("ReferenceRates.perEuroOn")(function* (
+  currency: string,
+  day: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ per: string }>`SELECT per_eur AS per FROM avalon_reference_rates
+    WHERE source = ${SOURCE} AND currency = ${currency} AND day <= ${day}
+    ORDER BY day DESC LIMIT 1`;
+  const per = Number(row?.per);
+  return per > 0 ? per : undefined;
+});
+
 /**
  * What a company's profile shows of the reference rates: the newest day's rate into `home` for
  * every other currency held, and how the host's fetch went. Nothing before the first try.
