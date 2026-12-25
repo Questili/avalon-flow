@@ -114,10 +114,7 @@ export function useAvalonHome(
     readonly looking: boolean;
     /** Whether the target host is currently reachable; reconnecting retries failed mark-read. */
     readonly online?: boolean;
-    readonly read: (
-      upTo: number,
-      target: AvalonScreenTarget,
-    ) => boolean | void | Promise<boolean | void>;
+    readonly read: (upTo: number, target: AvalonScreenTarget) => boolean | Promise<boolean>;
   },
 ) {
   const targetEnvId = target?.environmentId ?? null;
@@ -192,7 +189,7 @@ export function useAvalonHome(
       environmentId: targetEnvId,
       orgId: targetOrgId,
     };
-    let result: boolean | void | Promise<boolean | void>;
+    let result: boolean | Promise<boolean>;
     try {
       result = markRead(upTo, resolvedTarget);
     } catch {
@@ -200,7 +197,7 @@ export function useAvalonHome(
     }
     void Promise.resolve(result)
       .then(
-        (ok) => ok !== false,
+        (ok) => ok === true,
         () => false,
       )
       .then((succeeded) => {

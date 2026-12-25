@@ -118,6 +118,15 @@ export function avalonTabThemes<Id extends string>(
   };
 }
 
+/** Keys the offline badge cache per company when resolved, or per host while unresolved. */
+export function avalonDockBadgeCacheKey(
+  target: AvalonWorkTarget | null,
+  host: AvalonHost,
+): string | null {
+  if (target !== null) return `${target.environmentId}:${target.orgId}`;
+  return host._tag === "host" ? `${host.environmentId}:unresolved` : null;
+}
+
 /** Builds Home's Bell AppBar action with overlaid wait count or spoken "new updates" dot. */
 export function avalonBellBarAction(input: {
   readonly workTarget: AvalonWorkTarget;

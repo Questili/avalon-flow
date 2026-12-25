@@ -132,7 +132,14 @@ function useAvalonWaitingView(
     waits: spaceWaits,
     // A window left open on Home reads nothing: what is read rings no phone.
     looking: useSyncExternalStore(subscribeDocumentActivity, readLooking),
-    read: (upTo) => void readNews({ environmentId, input: { orgId, upTo } }),
+    online: avalonHostLink(host) === "connected",
+    read: async (upTo, target) => {
+      const result = await readNews({
+        environmentId: target.environmentId,
+        input: { orgId: target.orgId, upTo },
+      });
+      return result._tag === "Success";
+    },
   });
   const nowMs = useNowMinuteMs();
   const [inPlaceId, setInPlace] = useState<AvalonWaitingId | null>(null);

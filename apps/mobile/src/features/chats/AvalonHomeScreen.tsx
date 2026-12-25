@@ -13,6 +13,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonNavigation";
 import { useAvalonBellUnread } from "@t3tools/client-runtime/avalon/react/useAvalonBell";
 import { AsyncResult, Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { Activity, use, useEffect, useLayoutEffect, useState } from "react";
 import { Platform, View } from "react-native";
@@ -49,6 +50,7 @@ import { AvalonHomeSpaceTab } from "./AvalonHomeSpaceTab";
 import { AvalonSpacesTab } from "./AvalonSpacesTab";
 import {
   avalonBellBarAction,
+  avalonDockBadgeCacheKey,
   avalonHomeEnded,
   avalonMountedTabs,
   avalonPhoneTabBody,
@@ -75,6 +77,7 @@ import { readAvalonHomeScope } from "./state/avalonHome";
 import {
   avalonHomeScope,
   avalonHomeTabAtom,
+  chooseAvalonHomeTab,
   requestAvalonHomeTab,
   selectAvalonHomeTab,
   setAvalonHomeTab,
@@ -137,6 +140,7 @@ export function AvalonHomeScreen(props: {
         known
         workTarget={null}
         homeScope={null}
+        hostEnvironmentId={host._tag === "host" ? host.environmentId : null}
         hostOlder={hostOlder}
         ended={ended}
       />
@@ -160,6 +164,7 @@ export function AvalonHomeScreen(props: {
         }
         workTarget={null}
         homeScope={null}
+        hostEnvironmentId={host._tag === "host" ? host.environmentId : null}
         hostOlder={hostOlder}
       />
     );
@@ -214,6 +219,7 @@ function AvalonHomeWithSpaces(props: {
       known={dock.known && phoneDock.known}
       workTarget={props.workTarget}
       homeScope={props.homeScope}
+      hostEnvironmentId={props.workTarget.environmentId}
       hostOlder={props.hostOlder}
     />
   );
@@ -230,6 +236,7 @@ function AvalonHomeTabs(props: {
   readonly finding?: boolean;
   readonly workTarget: AvalonWorkTarget | null;
   readonly homeScope: AvalonHomeTabScope | null;
+  readonly hostEnvironmentId: EnvironmentId | null;
   readonly hostOlder: boolean;
   /** This company ended the phone's session: a teammate's access, or an owner's sign-in. */
   readonly ended?: AvalonHomeEnded;
@@ -237,7 +244,7 @@ function AvalonHomeTabs(props: {
   const m = useMessages();
   const navigation = useNavigation();
   const gt = useGT();
-  const { workTarget, homeScope } = props;
+  const { workTarget, homeScope, hostEnvironmentId } = props;
   const teammate = useAvalonAppShell() === "chatOnly";
   const ended = props.ended ?? null;
   const endedView = avalonSignedOutView(
@@ -247,7 +254,7 @@ function AvalonHomeTabs(props: {
   const insets = useSafeAreaInsets();
   const held = useAtomValue(avalonHomeTabAtom);
   const [, holdDraft] = useState(false);
-  const heldTab = selectAvalonHomeTab(held, homeScope);
+  const heldTab = selectAvalonHomeTab(held, homeScope, hostEnvironmentId);
   const pendingMatch =
     homeScope !== null &&
     held.pending !== null &&
@@ -290,7 +297,7 @@ function AvalonHomeTabs(props: {
   const { badges, needs, news } = useAvalonDockBadges(workTarget);
   const attention = useAvalonComputerAttention(avalonClient, ended === null ? workTarget : null);
   const select = (next: AvalonPhoneDockTab) => {
-    if (homeScope !== null) setAvalonHomeTab(appAtomRegistry, homeScope, next);
+    chooseAvalonHomeTab(appAtomRegistry, { homeScope, hostEnvironmentId, tab: next });
   };
   const back = avalonDockBack(tab, props.tabs);
   useHardwareBack(docked && back !== null, () => {
@@ -489,7 +496,7 @@ function useAvalonDockBadges(target: AvalonWorkTarget | null) {
     overlaid.chatsMark !== null && overlaid.waiting !== null
       ? { chats: overlaid.chatsMark, waiting: overlaid.waiting }
       : null;
-  const key = target === null ? null : `${target.environmentId}:${target.orgId}`;
+  const key = avalonDockBadgeCacheKey(target, host);
   const [last, setLast] = useState({ key, counts: known });
   if (
     known !== null &&
@@ -499,7 +506,7 @@ function useAvalonDockBadges(target: AvalonWorkTarget | null) {
   ) {
     setLast({ key, counts: known });
   }
-  const counts = known ?? (last.key === key ? last.counts : null);
+  const counts = known ?? (key !== null && last.key === key ? last.counts : null);
   const chats = counts === null ? null : avalonAttentionBadge(counts.chats);
   return {
     badges: chats === null ? NO_BADGES : { chats },

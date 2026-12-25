@@ -63,14 +63,17 @@ export function isAvalonHomeTarget(
 export function selectAvalonHomeTab(
   state: AvalonHomeTabState,
   scope: AvalonHomeTabScope | null,
+  hostEnvironmentId: EnvironmentId | null = null,
 ): AvalonPhoneDockTab | null {
-  if (scope === null) return state.pending?.tab ?? null;
+  const activeEnvironmentId = scope?.environmentId ?? hostEnvironmentId;
   if (
     state.pending !== null &&
-    (state.pending.environmentId === null || state.pending.environmentId === scope.environmentId)
+    (state.pending.environmentId === null ||
+      (activeEnvironmentId !== null && state.pending.environmentId === activeEnvironmentId))
   ) {
     return state.pending.tab;
   }
+  if (scope === null) return null;
   return state.byScope[avalonHomeTabScopeKey(scope)] ?? null;
 }
 
@@ -110,4 +113,54 @@ export function requestAvalonHomeTab(
     ...current,
     pending: { environmentId, tab },
   });
+}
+
+/**
+ * Records a dock tap or Android hardware Back step: writes the resolved company/viewer slot when
+ * known, or holds a host-bound pending choice while the host probe is still unresolved so taps and
+ * Back work immediately without leaking across hosts.
+ */
+export function chooseAvalonHomeTab(
+  registry: AtomRegistry.AtomRegistry,
+  input: {
+    readonly homeScope: AvalonHomeTabScope | null;
+    readonly hostEnvironmentId: EnvironmentId | null;
+    readonly tab: AvalonPhoneDockTab;
+  },
+): void {
+  if (input.homeScope !== null) {
+    setAvalonHomeTab(registry, input.homeScope, input.tab);
+    return;
+  }
+  requestAvalonHomeTab(registry, input.tab, input.hostEnvironmentId);
+}
+
+function normalizeOrigin(raw: string): string | null {
+  try {
+    return new URL(raw).origin;
+  } catch {
+    return null;
+  }
+}
+
+/** Identifies the host paired by recovery: newly added catalog entry first, else matching origin. */
+export function findAvalonRecoveredEnvironmentId(input: {
+  readonly beforeIds: ReadonlySet<EnvironmentId>;
+  readonly entries: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly httpBaseUrls: ReadonlyArray<string>;
+  }>;
+  readonly origin: string;
+}): EnvironmentId | null {
+  const added = input.entries.filter((entry) => !input.beforeIds.has(entry.environmentId));
+  if (added.length === 1) return added[0]!.environmentId;
+  const normalizedOrigin = normalizeOrigin(input.origin);
+  if (normalizedOrigin === null) return null;
+  const candidates = added.length > 0 ? added : input.entries;
+  for (const entry of candidates) {
+    if (entry.httpBaseUrls.some((url) => normalizeOrigin(url) === normalizedOrigin)) {
+      return entry.environmentId;
+    }
+  }
+  return null;
 }

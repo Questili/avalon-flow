@@ -1,4 +1,8 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import { RegistryContext } from "@effect/atom-react";
+import type { AvalonBellClient } from "@t3tools/client-runtime/avalon/avalonBellClient";
+import { useAvalonHome } from "@t3tools/client-runtime/avalon/react/useAvalonBell";
+import type { AvalonBellItem, AvalonOrgId, EnvironmentId } from "@t3tools/contracts";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -22,7 +26,13 @@ vi.mock("react-native", () => ({
     announceForAccessibility: (message: string) => state.announced.push(message),
   },
 }));
-vi.mock("@effect/atom-react", () => ({ useAtomValue: () => [] }));
+vi.mock("@effect/atom-react", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@effect/atom-react")>();
+  return {
+    ...actual,
+    useAtomValue: (atom: unknown) => (Atom.isAtom(atom) ? actual.useAtomValue(atom as never) : []),
+  };
+});
 vi.mock("@t3tools/client-runtime/connection", () => ({ EnvironmentRegistry: {} }));
 vi.mock("@t3tools/client-runtime/avalon/avalonDevice", () => ({}));
 vi.mock("@t3tools/client-runtime/avalon/avalonHost", () => ({}));
@@ -162,5 +172,145 @@ describe("useAvalonReconnect host keying", () => {
     await act(async () => state.reconnects[1]!.resolve({ _tag: "Success", value: "connected" }));
     expect(seen.current!.status).toBe("idle");
     expect(state.announced).toEqual([]);
+  });
+});
+
+describe("useAvalonHome failed mark-read retry on blur/refocus and reconnect", () => {
+  it("retries a failed mark-read on blur/refocus and stops once acknowledged", async () => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    host = document.createElement("div");
+    const root = createRoot(host);
+    const registry = AtomRegistry.make();
+    const target = {
+      environmentId: "env-web" as EnvironmentId,
+      orgId: "org-shared" as AvalonOrgId,
+    };
+    const item: AvalonBellItem = {
+      seq: 5,
+      title: "Update",
+      line: "Something moved",
+      at: "2026-12-20T09:00:00.000Z",
+      unread: true,
+    };
+    const shownAtom = Atom.make({
+      items: [item] as ReadonlyArray<AvalonBellItem>,
+      unread: 1,
+      end: "all" as const,
+      last: null,
+    });
+    const fakeBell = {
+      shown: () => shownAtom,
+      page: () => Atom.make(AsyncResult.initial()),
+    } as unknown as AvalonBellClient;
+
+    const calls: Array<{ readonly upTo: number; readonly env: string; readonly org: string }> = [];
+    const outcomes = [false, true];
+    const waits = { items: [], bySpace: {}, asked: new Map() };
+
+    function Probe(props: { readonly looking: boolean; readonly online: boolean }) {
+      useAvalonHome(fakeBell, target, {
+        waits,
+        looking: props.looking,
+        online: props.online,
+        read: async (upTo, resolved) => {
+          calls.push({ upTo, env: String(resolved.environmentId), org: String(resolved.orgId) });
+          return outcomes.shift() ?? true;
+        },
+      });
+      return null;
+    }
+
+    const render = (looking: boolean, online: boolean) =>
+      act(async () => {
+        root.render(
+          <RegistryContext.Provider value={registry}>
+            <Probe looking={looking} online={online} />
+          </RegistryContext.Provider>,
+        );
+      });
+
+    // First attempt fails (returns false) -> does not advance ackedUpTo.
+    await render(true, true);
+    expect(calls).toEqual([{ upTo: 5, env: "env-web", org: "org-shared" }]);
+
+    // Blur then refocus retries and succeeds (returns true).
+    await render(false, true);
+    await render(true, true);
+    expect(calls).toEqual([
+      { upTo: 5, env: "env-web", org: "org-shared" },
+      { upTo: 5, env: "env-web", org: "org-shared" },
+    ]);
+
+    // Subsequent blur/refocus does not duplicate once acknowledged.
+    await render(false, true);
+    await render(true, true);
+    expect(calls).toHaveLength(2);
+
+    await act(async () => root.unmount());
+  });
+
+  it("retries a failed mark-read when host connectivity drops and reconnects", async () => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    host = document.createElement("div");
+    const root = createRoot(host);
+    const registry = AtomRegistry.make();
+    const target = {
+      environmentId: "env-reconnect" as EnvironmentId,
+      orgId: "org-shared" as AvalonOrgId,
+    };
+    const item: AvalonBellItem = {
+      seq: 9,
+      title: "Update",
+      line: "Back online",
+      at: "2026-12-20T09:00:00.000Z",
+      unread: true,
+    };
+    const shownAtom = Atom.make({
+      items: [item] as ReadonlyArray<AvalonBellItem>,
+      unread: 1,
+      end: "all" as const,
+      last: null,
+    });
+    const fakeBell = {
+      shown: () => shownAtom,
+      page: () => Atom.make(AsyncResult.initial()),
+    } as unknown as AvalonBellClient;
+
+    const calls: Array<number> = [];
+    const outcomes = [false, true];
+    const waits = { items: [], bySpace: {}, asked: new Map() };
+
+    function Probe(props: { readonly online: boolean }) {
+      useAvalonHome(fakeBell, target, {
+        waits,
+        looking: true,
+        online: props.online,
+        read: async (upTo) => {
+          calls.push(upTo);
+          return outcomes.shift() ?? true;
+        },
+      });
+      return null;
+    }
+
+    const render = (online: boolean) =>
+      act(async () => {
+        root.render(
+          <RegistryContext.Provider value={registry}>
+            <Probe online={online} />
+          </RegistryContext.Provider>,
+        );
+      });
+
+    await render(true);
+    expect(calls).toEqual([9]);
+
+    await render(false);
+    expect(calls).toEqual([9]);
+
+    await render(true);
+    expect(calls).toEqual([9, 9]);
+
+    await act(async () => root.unmount());
   });
 });

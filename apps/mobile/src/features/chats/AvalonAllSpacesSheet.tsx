@@ -178,23 +178,42 @@ function AvalonAllSpaces({ target }: { readonly target: AvalonWorkTarget }) {
                 onMove={(from, to) => dock.apply({ kind: "move", from, to })}
                 renderRow={(tab, _index, handle) => {
                   const card = cardOf(tab);
+                  const action = avalonAllSpacesTabAction({
+                    target,
+                    tab,
+                    card,
+                    avalonIsHome: readAvalonIsHome(),
+                    homeScope: readAvalonHomeScope(),
+                    mayStart,
+                  });
+                  const rowBody = (
+                    <ListRowLayout
+                      icon={avalonPhoneDockSymbol(tab, dock.icons)}
+                      label={titleOf(tab)}
+                      {...(card === undefined ? {} : describe(card))}
+                    />
+                  );
                   return (
                     <>
-                      <RowPressable
-                        accessibilityRole="button"
-                        accessibilityLabel={titleOf(tab)}
-                        accessibilityHint={gt`Switches to this tab`}
-                        onPress={() => openTab(tab, card)}
-                        android_ripple={{ color: rippleStyle.backgroundColor }}
-                        unstable_pressDelay={Platform.OS === "android" ? 50 : undefined}
-                        className="min-w-0 flex-1 bg-grouped-card"
-                      >
-                        <ListRowLayout
-                          icon={avalonPhoneDockSymbol(tab, dock.icons)}
-                          label={titleOf(tab)}
-                          {...(card === undefined ? {} : describe(card))}
-                        />
-                      </RowPressable>
+                      {action.kind === "stay" ? (
+                        <View className="min-w-0 flex-1 bg-grouped-card">{rowBody}</View>
+                      ) : (
+                        <RowPressable
+                          accessibilityRole="button"
+                          accessibilityLabel={titleOf(tab)}
+                          {...(action.kind === "homeTab"
+                            ? { accessibilityHint: gt`Switches to this tab` }
+                            : card !== undefined
+                              ? { accessibilityHint: gt`Opens this space` }
+                              : {})}
+                          onPress={() => openTab(tab, card)}
+                          android_ripple={{ color: rippleStyle.backgroundColor }}
+                          unstable_pressDelay={Platform.OS === "android" ? 50 : undefined}
+                          className="min-w-0 flex-1 bg-grouped-card"
+                        >
+                          {rowBody}
+                        </RowPressable>
+                      )}
                       {!isAvalonPhonePin(tab) ? null : (
                         <IconButton
                           icon="pin.slash"

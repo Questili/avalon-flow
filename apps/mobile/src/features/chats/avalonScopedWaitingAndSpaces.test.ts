@@ -1,5 +1,9 @@
 import type { AvalonHost, AvalonRouteHost } from "@t3tools/client-runtime/avalon/avalonHost";
 import type { AvalonInboxState } from "@t3tools/client-runtime/avalon/avalonInboxModel";
+import {
+  avalonDockBack,
+  avalonDockSelection,
+} from "@t3tools/client-runtime/avalon/avalonNavigation";
 import type { AvalonInboxScreenState } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import {
   AvalonChatId,
@@ -15,7 +19,8 @@ import { Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
 import { avalonAllSpacesTabAction } from "./avalonAllSpacesAction";
-import { avalonBellBarAction } from "./avalonHomeTabs";
+import { avalonBellBarAction, avalonDockBadgeCacheKey } from "./avalonHomeTabs";
+import type { AvalonPhoneDockTab } from "./avalonPhoneDock";
 import {
   filterAvalonInboxState,
   freezeAvalonWaitingTarget,
@@ -28,6 +33,8 @@ import {
   avalonHomeScope,
   avalonHomeTabAtom,
   avalonTargetScope,
+  chooseAvalonHomeTab,
+  findAvalonRecoveredEnvironmentId,
   requestAvalonHomeTab,
   selectAvalonHomeTab,
   setAvalonHomeTab,
@@ -343,6 +350,106 @@ describe("All Spaces pinned entries & scoped Home tab selection", () => {
 
     const cleared = withAvalonHomeTab(INITIAL_AVALON_HOME_TAB_STATE, scopeA1, "chats");
     expect(selectAvalonHomeTab(cleared, scopeA1)).toBe("chats");
+  });
+
+  it("lets dock taps switch tabs before the company resolves without leaking across unresolved hosts", () => {
+    const registry = AtomRegistry.make();
+    const tabs: ReadonlyArray<AvalonPhoneDockTab> = ["chats", "files", "engine:clinic"];
+
+    // Pending host A with cached dock: tapping Files selects Files immediately.
+    chooseAvalonHomeTab(registry, {
+      homeScope: null,
+      hostEnvironmentId: ENV_A,
+      tab: "files",
+    });
+    const heldForA = selectAvalonHomeTab(registry.get(avalonHomeTabAtom), null, ENV_A);
+    expect(avalonDockSelection({ held: heldForA, tabs, known: false }).shown).toBe("files");
+
+    // Another unresolved host B must NOT inherit host A's pending tab choice.
+    const heldForB = selectAvalonHomeTab(registry.get(avalonHomeTabAtom), null, ENV_B);
+    expect(heldForB).toBeNull();
+    expect(avalonDockSelection({ held: heldForB, tabs, known: false }).shown).toBe("chats");
+
+    // Once host A resolves, the pending choice promotes cleanly into A's scope and clears pending.
+    const scopeA = avalonHomeScope(makeHost(ENV_A, PERSON_A))!;
+    expect(selectAvalonHomeTab(registry.get(avalonHomeTabAtom), scopeA, ENV_A)).toBe("files");
+    setAvalonHomeTab(registry, scopeA, "files");
+    expect(registry.get(avalonHomeTabAtom).pending).toBeNull();
+    expect(selectAvalonHomeTab(registry.get(avalonHomeTabAtom), scopeA, ENV_A)).toBe("files");
+  });
+
+  it("handles Android Back in the unresolved-company state by switching to the first tab", () => {
+    const registry = AtomRegistry.make();
+    const tabs: ReadonlyArray<AvalonPhoneDockTab> = ["engine:clinic", "chats", "files"];
+
+    // Pending "chats" request (e.g. from a chat link or join) while company probe is still pending.
+    requestAvalonHomeTab(registry, "chats", ENV_A);
+    const beforeBack = avalonDockSelection({
+      held: selectAvalonHomeTab(registry.get(avalonHomeTabAtom), null, ENV_A),
+      tabs,
+      known: false,
+    }).shown;
+    expect(beforeBack).toBe("chats");
+
+    const backTarget = avalonDockBack(beforeBack, tabs);
+    expect(backTarget).toBe("engine:clinic");
+
+    // Pressing hardware Back switches to the first tab instead of being swallowed as a no-op.
+    chooseAvalonHomeTab(registry, {
+      homeScope: null,
+      hostEnvironmentId: ENV_A,
+      tab: backTarget!,
+    });
+    const afterBack = avalonDockSelection({
+      held: selectAvalonHomeTab(registry.get(avalonHomeTabAtom), null, ENV_A),
+      tabs,
+      known: false,
+    }).shown;
+    expect(afterBack).toBe("engine:clinic");
+    // Second Back sees null and lets Android exit the app.
+    expect(avalonDockBack(afterBack, tabs)).toBeNull();
+  });
+
+  it("keys badge caches per host while unresolved and scopes recovery tab requests to the recovered host", () => {
+    const pendingA: AvalonHost = {
+      _tag: "host",
+      environmentId: ENV_A,
+      connected: true,
+      probe: { _tag: "pending" },
+    };
+    const pendingB: AvalonHost = {
+      _tag: "host",
+      environmentId: ENV_B,
+      connected: true,
+      probe: { _tag: "pending" },
+    };
+
+    expect(avalonDockBadgeCacheKey(null, pendingA)).toBe("env-a:unresolved");
+    expect(avalonDockBadgeCacheKey(null, pendingB)).toBe("env-b:unresolved");
+    expect(avalonDockBadgeCacheKey({ environmentId: ENV_A, orgId: ORG_SHARED }, pendingA)).toBe(
+      "env-a:org-shared",
+    );
+    expect(avalonDockBadgeCacheKey(null, { _tag: "searching" })).toBeNull();
+
+    // Recovery adding a new host picks the newly added id; re-pairing an existing host matches origin.
+    const entries = [
+      { environmentId: ENV_A, httpBaseUrls: ["https://alpha.example.com"] },
+      { environmentId: ENV_B, httpBaseUrls: ["https://beta.example.com/api"] },
+    ];
+    expect(
+      findAvalonRecoveredEnvironmentId({
+        beforeIds: new Set([ENV_A]),
+        entries,
+        origin: "https://beta.example.com",
+      }),
+    ).toBe(ENV_B);
+    expect(
+      findAvalonRecoveredEnvironmentId({
+        beforeIds: new Set([ENV_A, ENV_B]),
+        entries,
+        origin: "https://beta.example.com",
+      }),
+    ).toBe(ENV_B);
   });
 });
 
