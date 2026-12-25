@@ -1964,8 +1964,7 @@ export const AVALON_PLACES = [
     ],
     "phone": [
       "AvalonEngine",
-      "AvalonEngineRecord",
-      "AvalonEngineHistory"
+      "AvalonEngineRecord"
     ],
     "roles": {
       "owner": "both",
