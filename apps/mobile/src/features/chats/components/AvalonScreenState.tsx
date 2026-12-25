@@ -24,6 +24,7 @@ import {
   avalonHostSignedOut,
   avalonStandInLine,
   splitAvalonStandInMessage,
+  type AvalonRouteHost,
 } from "@t3tools/client-runtime/avalon/avalonHost";
 import { avalonAccessAtom } from "@t3tools/client-runtime/avalon/avalonAccess";
 import { avalonOwnerLevel, type AvalonPersonAccess } from "@t3tools/contracts";
@@ -95,16 +96,21 @@ export function AvalonSignedOutEmptyState(props: { readonly reason: AvalonSigned
 /** The spec's state table for one Avalon screen. `loading` replaces the default spinner. */
 export function AvalonScreenState(props: {
   readonly state: AvalonInboxScreenState;
+  readonly host?: AvalonRouteHost;
   readonly onRetry: () => void;
   readonly loading?: ReactNode;
   readonly children: (ready: AvalonReadyState) => ReactNode;
 }) {
   // A teammate has no computer to pair or environments to open, so each dead end says what they can do.
   const teammate = useAvalonAppShell() === "chatOnly";
-  const host = useAvalonHost();
+  const defaultHost = useAvalonHost();
+  const host = props.host ?? defaultHost;
   const signedOut = useAvalonSignedOut();
   const m = useMessages();
   const { state } = props;
+  if (host._tag === "unpaired") {
+    return <AvalonSignedOutEmptyState reason={{ kind: "unpaired", avalonOnly: AVALON_ONLY }} />;
+  }
   // A teammate's ended access says so on Home; an owner's phone says it here, where it would
   // otherwise read as offline and offer a Reconnect that can't help.
   if (!teammate && avalonHostSignedOut(host, signedOut)) {
@@ -115,7 +121,12 @@ export function AvalonScreenState(props: {
       if (props.loading !== undefined) return props.loading;
       return <AvalonLoading label="Loading Avalon Flow" onRetry={props.onRetry} />;
     case "offline":
-      return <AvalonInboxOfflineState />;
+      return (
+        <AvalonOfflineState
+          environmentId={host._tag === "host" ? host.environmentId : null}
+          resource="Chats load"
+        />
+      );
     case "noHost":
       return (
         <AvalonSignedOutEmptyState
@@ -250,16 +261,6 @@ export function AvalonLoading(props: {
   );
 }
 
-function AvalonInboxOfflineState() {
-  const host = useAvalonHost();
-  return (
-    <AvalonOfflineState
-      environmentId={host._tag === "host" ? host.environmentId : null}
-      resource="Chats load"
-    />
-  );
-}
-
 /** Offline with nothing cached: what loads once Avalon is back, and Reconnect. */
 export function AvalonOfflineState(props: {
   readonly environmentId: EnvironmentId | null;
@@ -376,8 +377,11 @@ export function AvalonStandInLine(props: {
 }
 
 /** The stand-in line in a padded view, drawn only when there is one. */
-export function AvalonStandInNotice(props: { readonly className?: string | undefined }) {
-  const line = useAvalonStandIn();
+export function AvalonStandInNotice(props: {
+  readonly className?: string | undefined;
+  readonly environmentId?: EnvironmentId;
+}) {
+  const line = useAvalonStandIn(props.environmentId);
   if (line === null) return null;
   return (
     <View className={props.className}>
@@ -395,7 +399,11 @@ export function AvalonInboxNotice(props: {
   const { status, reconnect } = useAvalonReconnect(props.state.environmentId);
   const slow = useAvalonSlowRefresh(props.state.connected && !props.state.inbox.live);
   const notice = avalonInboxNotice(props.state, slow, status, (date) => formatAvalonTime(date));
-  if (notice === null) return <AvalonStandInNotice className={props.className} />;
+  if (notice === null) {
+    return (
+      <AvalonStandInNotice environmentId={props.state.environmentId} className={props.className} />
+    );
+  }
   return (
     <View className={props.className}>
       <AvalonStaleNoticeView notice={notice} status={status} reconnect={reconnect} />

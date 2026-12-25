@@ -29,8 +29,8 @@ import { AvalonLoadFailed } from "./AvalonLoadFailed";
 import { AvalonSkeletonStatus, AvalonWorkRowSkeletons } from "./AvalonSkeletons";
 import { AvalonWorkAboveKeyboard, AvalonWorkTextField } from "./AvalonWorkPieces";
 import { retryAvalonAccess } from "../state/avalonClient";
-import { readAvalonIsHome } from "../state/avalonHome";
-import { avalonHomeTabAtom } from "../state/avalonHomeTab";
+import { readAvalonHomeScope, readAvalonIsHome } from "../state/avalonHome";
+import { isAvalonHomeTarget, setAvalonHomeTab } from "../state/avalonHomeTab";
 import { useAvalonHostAt } from "../state/useAvalonHost";
 import type { AvalonWorkTarget } from "../state/useAvalonWork";
 import { appAtomRegistry } from "../../../state/atom-registry";
@@ -212,8 +212,10 @@ function OwnSpace({ target }: { readonly target: AvalonWorkTarget }) {
     if (tellChief !== null) return void ask.send();
     ask.wait();
     // Home is where a new company's Chief of staff is made, and then these are sent.
-    if (readAvalonIsHome())
-      appAtomRegistry.set(avalonHomeTabAtom, { tab: spaces.length === 0 ? null : "chats" });
+    const homeScope = readAvalonIsHome() ? readAvalonHomeScope() : null;
+    if (isAvalonHomeTarget(homeScope, target)) {
+      setAvalonHomeTab(appAtomRegistry, homeScope!, spaces.length === 0 ? null : "chats");
+    }
     if (navigation.canGoBack()) navigation.dispatch(StackActions.popToTop());
     if (modelOptions.length === 0) navigation.navigate("SettingsProviderAccounts");
   };

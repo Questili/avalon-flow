@@ -116,14 +116,13 @@ import {
   dismissAvalonOnboardingAtom,
   avalonOnboardingDismissedAtom,
 } from "./state/avalonOnboardingDismissed";
-import { avalonOpenSpaceWaitCount } from "@t3tools/client-runtime/avalon/engine/waits";
 import { useAvalonFirstAgent } from "./state/useAvalonFirstAgent";
 import { useAvalonOpenAgentChat } from "./state/useAvalonOpenChat";
-import { useAvalonInboxShown, useAvalonOpen } from "./state/useAvalonAttention";
-import { useAvalonInboxAt } from "./state/useAvalonInbox";
+import { selectAvalonOverlaidCounts, useAvalonOpen } from "./state/useAvalonAttention";
+import { filterAvalonInboxState, useAvalonInboxAt } from "./state/useAvalonInbox";
 import { useAvalonChatDraftLine } from "./state/useAvalonChatDraftLine";
 import { useAvalonHost, useAvalonHostAt } from "./state/useAvalonHost";
-import type { AvalonHost } from "@t3tools/client-runtime/avalon/avalonHost";
+import type { AvalonHost, AvalonRouteHost } from "@t3tools/client-runtime/avalon/avalonHost";
 import { useAvalonProfiles } from "./state/useAvalonProfiles";
 import type { AvalonWorkTarget } from "./state/useAvalonWork";
 import {
@@ -150,10 +149,11 @@ export function AvalonCompanyChatsScreen({
   route,
 }: StaticScreenProps<{ readonly environmentId: EnvironmentId; readonly orgId: AvalonOrgId }>) {
   const navigation = useNavigation();
-  const host = useAvalonHostAt(route.params.environmentId);
+  const routeHost = useAvalonHostAt(route.params.environmentId);
   return (
     <AvalonChatsForHost
-      host={host._tag === "unpaired" ? { _tag: "none" } : host}
+      host={routeHost._tag === "unpaired" ? { _tag: "none" } : routeHost}
+      routeHost={routeHost}
       company={route.params.orgId}
       onBack={() => navigation.goBack()}
     />
@@ -172,11 +172,16 @@ export function AvalonChatsList(props: AvalonChatsListProps) {
 
 function AvalonChatsForHost({
   host,
+  routeHost = host,
   company,
   empty,
   bottomClearance = 0,
   ...bar
-}: AvalonChatsListProps & { readonly host: AvalonHost; readonly company?: AvalonOrgId }) {
+}: AvalonChatsListProps & {
+  readonly host: AvalonHost;
+  readonly routeHost?: AvalonRouteHost;
+  readonly company?: AvalonOrgId;
+}) {
   const navigation = useNavigation();
   const probe = host._tag === "host" ? host.probe : null;
   const identity =
@@ -188,25 +193,12 @@ function AvalonChatsForHost({
   const orgId = identity?.orgId ?? null;
   const myPersonId = identity?.personId ?? null;
   const { state: inbox, retry, reread } = useAvalonInboxAt(host);
-  const visible: AvalonInboxScreenState =
-    company === undefined || inbox._tag !== "ready"
-      ? inbox
-      : orgId === null
-        ? { _tag: "noIdentity" }
-        : {
-            ...inbox,
-            inbox: {
-              ...inbox.inbox,
-              value: {
-                chats: inbox.inbox.value.chats.filter((chat) => chat.orgId === company),
-                waiting: inbox.inbox.value.waiting.filter((item) => item.orgId === company),
-              },
-            },
-          };
-  const state = useAvalonInboxShown(
-    visible,
-    host._tag === "host" && orgId !== null ? { environmentId: host.environmentId, orgId } : null,
-  );
+  const visible = filterAvalonInboxState(inbox, routeHost, company);
+  const openTarget =
+    host._tag === "host" && orgId !== null ? { environmentId: host.environmentId, orgId } : null;
+  const open = useAvalonOpen(openTarget);
+  const counts = selectAvalonOverlaidCounts(visible, orgId, open);
+  const state = counts.state;
   const { held: profiles } = useAvalonProfiles(
     host._tag === "host" ? host.environmentId : null,
     orgId,
@@ -238,11 +230,7 @@ function AvalonChatsForHost({
   const openAgentChat = useAvalonOpenAgentChat();
   const docked = useAvalonTab() !== null;
   const jumpedWaiting = useRef(new Map<string, string>());
-  const openTarget =
-    host._tag === "host" && orgId !== null ? { environmentId: host.environmentId, orgId } : null;
-  const waiting =
-    avalonOpenSpaceWaitCount(useAvalonOpen(openTarget)) +
-    (state._tag === "ready" ? selectAvalonInboxView(state.inbox.value).waiting.length : 0);
+  const waiting = counts.totalWaiting;
   const header = useAvalonChatsBar(newLeadAt, bar, canAddLead);
   return (
     <View collapsable={false} className="flex-1 bg-screen">
@@ -255,6 +243,7 @@ function AvalonChatsForHost({
         header={header}
         onRefresh={reread}
         searchOrg={canSearch ? orgId : null}
+        host={routeHost}
         state={state}
         directory={avalonDirectory(host)}
         onRetry={retry}
@@ -508,6 +497,7 @@ export function AvalonChatsView(props: {
   readonly searchOrg?: AvalonOrgId | null;
   readonly header?: AvalonBarProps;
   readonly onRefresh?: () => Promise<unknown>;
+  readonly host?: AvalonRouteHost;
   readonly state: AvalonInboxScreenState;
   readonly directory: AvalonDirectory;
   readonly onRetry: () => void;
@@ -608,6 +598,7 @@ export function AvalonChatsView(props: {
       >
         <AvalonScreenState
           state={state}
+          {...(props.host === undefined ? {} : { host: props.host })}
           onRetry={props.onRetry}
           loading={<AvalonChatRowSkeletons />}
         >

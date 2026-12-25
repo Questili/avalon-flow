@@ -6,7 +6,6 @@ import { AVALON_APP_COPY } from "@t3tools/client-runtime/avalon/avalonAppCopy";
 import { avalonAttentionBadge } from "@t3tools/client-runtime/avalon/avalonAttention";
 import { AVALON_TEAMMATE_WELCOME } from "@t3tools/client-runtime/avalon/avalonChatListRows";
 import { AVALON_HOME } from "@t3tools/client-runtime/avalon/avalonHome";
-import { selectAvalonInboxView } from "@t3tools/client-runtime/avalon/avalonInboxModel";
 import { AVALON_RECOVERY_COPY } from "@t3tools/client-runtime/avalon/avalonRecovery";
 import {
   avalonDockBack,
@@ -14,6 +13,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonNavigation";
 import { useAvalonBellUnread } from "@t3tools/client-runtime/avalon/react/useAvalonBell";
 import { AsyncResult, Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { Activity, use, useEffect, useLayoutEffect, useState } from "react";
 import { Platform, View } from "react-native";
@@ -49,6 +49,8 @@ import { AvalonFilesPage } from "./AvalonFilesScreen";
 import { AvalonHomeSpaceTab } from "./AvalonHomeSpaceTab";
 import { AvalonSpacesTab } from "./AvalonSpacesTab";
 import {
+  avalonBellBarAction,
+  avalonDockBadgeCacheKey,
   avalonHomeEnded,
   avalonMountedTabs,
   avalonPhoneTabBody,
@@ -57,8 +59,7 @@ import {
   type AvalonTabThemes,
 } from "./avalonHomeTabs";
 import type { AvalonSpacePlace } from "@t3tools/client-runtime/avalon/engine/places";
-import { avalonOpenSpaceWaitCount } from "@t3tools/client-runtime/avalon/engine/waits";
-import { useAvalonOpen } from "./state/useAvalonAttention";
+import { selectAvalonOverlaidCounts, useAvalonOpen } from "./state/useAvalonAttention";
 import { AVALON_JOIN_TEAM, AVALON_START_COMPANY } from "./avalonOnlyCopy";
 import { avalonSignedOutView } from "./components/avalonSignedOutState";
 import {
@@ -72,9 +73,18 @@ import {
 } from "./avalonPhoneDock";
 import { useAvalonAccessEnded, useAvalonAppShell, useAvalonRevoked } from "./state/avalonChatOnly";
 import { avalonBell, avalonClient } from "./state/avalonClient";
-import { avalonHomeTabAtom } from "./state/avalonHomeTab";
+import { readAvalonHomeScope } from "./state/avalonHome";
+import {
+  avalonHomeScope,
+  avalonHomeTabAtom,
+  chooseAvalonHomeTab,
+  requestAvalonHomeTab,
+  selectAvalonHomeTab,
+  setAvalonHomeTab,
+  type AvalonHomeTabScope,
+} from "./state/avalonHomeTab";
 import { useAvalonHost } from "./state/useAvalonHost";
-import { useAvalonInbox } from "./state/useAvalonInbox";
+import { filterAvalonInboxState, useAvalonInbox } from "./state/useAvalonInbox";
 import {
   avalonPhoneCachedDockAtom,
   saveAvalonPhoneCachedDockAtom,
@@ -99,7 +109,9 @@ export function AvalonHomeScreen(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- only consume a chat link after navigation's discard guards have accepted it
   useLayoutEffect(() => {
     if (params && "avalonOpenChats" in params && params.avalonOpenChats === true) {
-      appAtomRegistry.set(avalonHomeTabAtom, { tab: "chats" });
+      const scope = readAvalonHomeScope();
+      if (scope !== null) setAvalonHomeTab(appAtomRegistry, scope, "chats");
+      else requestAvalonHomeTab(appAtomRegistry, "chats");
       navigation.dispatch(CommonActions.setParams({ avalonOpenChats: undefined }));
     }
   }, [navigation, params]);
@@ -110,12 +122,9 @@ export function AvalonHomeScreen(props: {
     host._tag === "host" ? avalonPhoneCachedDockAtom(host.environmentId) : noCachedDockAtom,
   );
   const cachedDock = AsyncResult.getOrElse(cachedDockResult, () => null);
-  const me =
-    host._tag === "host" && host.probe._tag === "ready" ? host.probe.orgs.me[0] : undefined;
+  const homeScope = avalonHomeScope(host);
   const workTarget =
-    host._tag === "host" && me !== undefined
-      ? { environmentId: host.environmentId, orgId: me.orgId }
-      : null;
+    homeScope !== null ? { environmentId: homeScope.environmentId, orgId: homeScope.orgId } : null;
   // Only the company on screen: another paired company's ended access leaves this one alone.
   const revoked = useAvalonRevoked();
   const teammateEnded = useAvalonAccessEnded();
@@ -130,6 +139,8 @@ export function AvalonHomeScreen(props: {
         tabs={["chats"]}
         known
         workTarget={null}
+        homeScope={null}
+        hostEnvironmentId={host._tag === "host" ? host.environmentId : null}
         hostOlder={hostOlder}
         ended={ended}
       />
@@ -137,7 +148,7 @@ export function AvalonHomeScreen(props: {
   }
   // The saved bar says which tab comes first, so nothing is drawn before it is read.
   if (cachedDockResult._tag === "Initial") return <View className="flex-1 bg-screen" />;
-  if (workTarget === null || me === undefined) {
+  if (workTarget === null || homeScope === null) {
     const cold = avalonPhoneColdOpenDock({
       live: null,
       cached: host._tag === "host" ? cachedDock : null,
@@ -152,6 +163,8 @@ export function AvalonHomeScreen(props: {
           host._tag === "searching" || (host._tag === "host" && host.probe._tag === "pending")
         }
         workTarget={null}
+        homeScope={null}
+        hostEnvironmentId={host._tag === "host" ? host.environmentId : null}
         hostOlder={hostOlder}
       />
     );
@@ -159,8 +172,9 @@ export function AvalonHomeScreen(props: {
   return (
     <AvalonHomeWithSpaces
       // The same company signed in as someone else starts afresh; a reconnect keeps every tab.
-      key={`${workTarget.environmentId}:${me.orgId}:${me.personId}`}
+      key={`${homeScope.environmentId}:${homeScope.orgId}:${homeScope.personId}`}
       workTarget={workTarget}
+      homeScope={homeScope}
       hostOlder={hostOlder}
       cachedDock={cachedDock}
       cachedReady={cachedDockResult._tag === "Success"}
@@ -174,6 +188,7 @@ export function AvalonHomeScreen(props: {
  */
 function AvalonHomeWithSpaces(props: {
   readonly workTarget: AvalonWorkTarget;
+  readonly homeScope: AvalonHomeTabScope;
   readonly hostOlder: boolean;
   readonly cachedDock: AvalonPhoneCachedDock | null;
   readonly cachedReady: boolean;
@@ -203,6 +218,8 @@ function AvalonHomeWithSpaces(props: {
       places={phoneDock.places}
       known={dock.known && phoneDock.known}
       workTarget={props.workTarget}
+      homeScope={props.homeScope}
+      hostEnvironmentId={props.workTarget.environmentId}
       hostOlder={props.hostOlder}
     />
   );
@@ -218,6 +235,8 @@ function AvalonHomeTabs(props: {
   /** The company isn't found yet, so a tab of its own waits for it. */
   readonly finding?: boolean;
   readonly workTarget: AvalonWorkTarget | null;
+  readonly homeScope: AvalonHomeTabScope | null;
+  readonly hostEnvironmentId: EnvironmentId | null;
   readonly hostOlder: boolean;
   /** This company ended the phone's session: a teammate's access, or an owner's sign-in. */
   readonly ended?: AvalonHomeEnded;
@@ -225,7 +244,7 @@ function AvalonHomeTabs(props: {
   const m = useMessages();
   const navigation = useNavigation();
   const gt = useGT();
-  const { workTarget } = props;
+  const { workTarget, homeScope, hostEnvironmentId } = props;
   const teammate = useAvalonAppShell() === "chatOnly";
   const ended = props.ended ?? null;
   const endedView = avalonSignedOutView(
@@ -235,7 +254,11 @@ function AvalonHomeTabs(props: {
   const insets = useSafeAreaInsets();
   const held = useAtomValue(avalonHomeTabAtom);
   const [, holdDraft] = useState(false);
-  const heldTab = held.tab;
+  const heldTab = selectAvalonHomeTab(held, homeScope, hostEnvironmentId);
+  const pendingMatch =
+    homeScope !== null &&
+    held.pending !== null &&
+    (held.pending.environmentId === null || held.pending.environmentId === homeScope.environmentId);
   const places = props.places ?? [];
   const heldNow = heldTab === null ? null : avalonPhoneTabNow(heldTab, places);
   const { shown: tab, leave } = avalonDockSelection<AvalonPhoneDockTab>({
@@ -255,39 +278,44 @@ function AvalonHomeTabs(props: {
     getMobileUniwindThemeName(themeId, themeAppearance),
   );
   if (nextThemes !== themes) setThemes(nextThemes);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- promotes a one-shot tab request into this company/viewer's own slot once resolved
+  useEffect(() => {
+    if (pendingMatch && homeScope !== null && held.pending !== null) {
+      setAvalonHomeTab(appAtomRegistry, homeScope, held.pending.tab);
+    }
+  }, [pendingMatch, homeScope, held.pending]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drop a Space the host took away or unpinned so it does not linger in selection state
   useEffect(() => {
-    if (leave) {
-      appAtomRegistry.set(avalonHomeTabAtom, { tab: null });
+    if (leave && homeScope !== null) {
+      setAvalonHomeTab(appAtomRegistry, homeScope, null);
     }
-  }, [leave]);
+  }, [leave, homeScope]);
   const docked = props.tabs.length > 1;
   const edges = use(NativeScrollEdgeEffectsContext);
   const bottomClearance = docked ? avalonDockClearance(insets.bottom) : 0;
   const [hostOlderDismissed, setHostOlderDismissed] = useState(false);
   const { badges, needs, news } = useAvalonDockBadges(workTarget);
   const attention = useAvalonComputerAttention(avalonClient, ended === null ? workTarget : null);
-  const select = (next: AvalonPhoneDockTab) =>
-    appAtomRegistry.set(avalonHomeTabAtom, { tab: next });
+  const select = (next: AvalonPhoneDockTab) => {
+    chooseAvalonHomeTab(appAtomRegistry, { homeScope, hostEnvironmentId, tab: next });
+  };
   const back = avalonDockBack(tab, props.tabs);
   useHardwareBack(docked && back !== null, () => {
     if (back !== null) select(back);
     return true;
   });
-  const needing = avalonAttentionBadge(needs);
   const bell: AvalonBarAction | null =
     workTarget === null
       ? null
-      : {
-          accessibilityLabel:
-            needing === null
-              ? m(AVALON_HOME.bell)
-              : `${m(AVALON_HOME.bell)}, ${gt`${{ count: needing }} need you`}`,
-          icon: "bell",
-          primary: true,
-          onPress: () => navigation.navigate("AvalonWaiting"),
-          ...(needing !== null ? { count: needing } : news ? { count: "" } : {}),
-        };
+      : avalonBellBarAction({
+          workTarget,
+          needs,
+          news,
+          bellLabel: m(AVALON_HOME.bell),
+          needYouLabel: (count) => gt`${{ count }} need you`,
+          newUpdatesLabel: gt`new updates`,
+          onOpen: (target) => navigation.navigate("AvalonWaiting", target),
+        });
   const settings: AppBarAction = {
     accessibilityLabel: gt({ context: "button: opens app settings" })`Settings`,
     icon: "gearshape",
@@ -453,13 +481,22 @@ const DOCKED_EDGES = {
 };
 /** What Chats counts, and what the bell does. All but Spaces are kept offline per host. */
 function useAvalonDockBadges(target: AvalonWorkTarget | null) {
-  const inSpaces = avalonOpenSpaceWaitCount(useAvalonOpen(target));
+  const open = useAvalonOpen(target);
   const mayRead = useAtomValue(avalonBell.listRead.permissionAtom(target?.environmentId ?? null));
   const news = useAvalonBellUnread(avalonBell, mayRead ? target : null) > 0;
-  const { host, state } = useAvalonInbox();
-  const inbox = state._tag === "ready" ? selectAvalonInboxView(state.inbox.value) : null;
-  const known = inbox && { chats: inbox.chatsMark, waiting: inbox.waiting.length };
-  const key = host._tag === "host" ? host.environmentId : null;
+  const { host, state: rawState } = useAvalonInbox();
+  const matchingInbox =
+    target === null
+      ? rawState
+      : host._tag === "host" && host.environmentId === target.environmentId
+        ? filterAvalonInboxState(rawState, host, target.orgId)
+        : ({ _tag: "loading" } as const);
+  const overlaid = selectAvalonOverlaidCounts(matchingInbox, target?.orgId ?? null, open);
+  const known =
+    overlaid.chatsMark !== null && overlaid.waiting !== null
+      ? { chats: overlaid.chatsMark, waiting: overlaid.waiting }
+      : null;
+  const key = avalonDockBadgeCacheKey(target, host);
   const [last, setLast] = useState({ key, counts: known });
   if (
     known !== null &&
@@ -469,11 +506,11 @@ function useAvalonDockBadges(target: AvalonWorkTarget | null) {
   ) {
     setLast({ key, counts: known });
   }
-  const counts = known ?? (last.key === key ? last.counts : null);
+  const counts = known ?? (key !== null && last.key === key ? last.counts : null);
   const chats = counts === null ? null : avalonAttentionBadge(counts.chats);
   return {
     badges: chats === null ? NO_BADGES : { chats },
-    needs: (counts?.waiting ?? 0) + inSpaces,
+    needs: (counts?.waiting ?? 0) + overlaid.spaceWaits,
     news,
   };
 }

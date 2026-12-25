@@ -1,10 +1,12 @@
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { connectionRoutes } from "@t3tools/client-runtime/connection";
 import {
   continueAvalonRecovery,
   AVALON_RECOVERY_COPY,
   redeemAvalonRecoveryCode,
   type AvalonRecoveryAnswer,
 } from "@t3tools/client-runtime/avalon/avalonRecovery";
+import * as Option from "effect/Option";
 import { fetch as expoFetch } from "expo/fetch";
 import { useGT, useMessages } from "gt-react-native";
 import { useRef, useState, type ComponentRef } from "react";
@@ -17,6 +19,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { ListSection } from "../../components/ui/ListSection";
 import { ScreenContent } from "../../components/ui/ScreenContent";
+import { environmentCatalog } from "../../connection/catalog";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { pairEnvironment } from "../../state/use-remote-environment-registry";
 import { workspaceHasColumns } from "../layout/workspace/workspace-selection-store";
@@ -26,7 +29,7 @@ import { avalonRecoverAfterPair, avalonRecoverControls } from "./avalonLeaveGuar
 import { AvalonScrollView } from "./components/AvalonScrollView";
 import { AvalonWorkFieldBox } from "./components/AvalonWorkPieces";
 import { readAvalonIsHome } from "./state/avalonHome";
-import { avalonHomeTabAtom } from "./state/avalonHomeTab";
+import { findAvalonRecoveredEnvironmentId, requestAvalonHomeTab } from "./state/avalonHomeTab";
 
 /** Signs this phone in with a recovery code; `continueAvalonRecovery` decides where it goes next. */
 export function AvalonRecoverScreen({
@@ -86,6 +89,9 @@ export function AvalonRecoverScreen({
     if (link === null || busy) return;
     setBusy(true);
     setProblem(null);
+    const beforeIds = new Set(
+      appAtomRegistry.get(environmentCatalog.catalogValueAtom).entries.keys(),
+    );
     const outcome = await continueAvalonRecovery(link, {
       pair: pairEnvironment,
       join: (url) => {
@@ -98,15 +104,31 @@ export function AvalonRecoverScreen({
     // A null error means the pairing already said why in its own dialog.
     if (!outcome.ok) return setProblem(outcome.error);
     leave();
+    const { entries } = appAtomRegistry.get(environmentCatalog.catalogValueAtom);
+    const recoveredEnvironmentId = findAvalonRecoveredEnvironmentId({
+      beforeIds,
+      origin: link.origin,
+      entries: [...entries].map(([environmentId, entry]) => ({
+        environmentId,
+        httpBaseUrls: connectionRoutes(entry).flatMap((route) => {
+          const profile = Option.getOrNull(route.profile);
+          return profile !== null && "httpBaseUrl" in profile ? [profile.httpBaseUrl] : [];
+        }),
+      })),
+    });
     const afterPair = avalonRecoverAfterPair({
       isHome: readAvalonIsHome(),
       canGoBack: navigation.canGoBack(),
     });
     if (afterPair === "popToTop") {
-      appAtomRegistry.set(avalonHomeTabAtom, { tab: "chats" });
+      if (recoveredEnvironmentId !== null) {
+        requestAvalonHomeTab(appAtomRegistry, "chats", recoveredEnvironmentId);
+      }
       navigation.dispatch(StackActions.popToTop());
     } else if (afterPair === "replaceHome") {
-      if (readAvalonIsHome()) appAtomRegistry.set(avalonHomeTabAtom, { tab: "chats" });
+      if (readAvalonIsHome() && recoveredEnvironmentId !== null) {
+        requestAvalonHomeTab(appAtomRegistry, "chats", recoveredEnvironmentId);
+      }
       navigation.dispatch(StackActions.replace("Home"));
     } else {
       leaveSettingsPage(navigation, workspaceHasColumns(), "SettingsEnvironments");

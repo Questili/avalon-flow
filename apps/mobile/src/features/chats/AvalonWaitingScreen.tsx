@@ -11,7 +11,11 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonChatListRows";
 import { AVALON_GUIDE_COPY } from "@t3tools/client-runtime/avalon/avalonGuides";
 import { AVALON_HOME } from "@t3tools/client-runtime/avalon/avalonHome";
-import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
+import {
+  avalonHostLink,
+  type AvalonHost,
+  type AvalonRouteHost,
+} from "@t3tools/client-runtime/avalon/avalonHost";
 import {
   AVALON_THREAD_GROUP_COPY,
   avalonWaitsForStalledReason,
@@ -41,8 +45,13 @@ import {
   useAvalonHome,
 } from "@t3tools/client-runtime/avalon/react/useAvalonBell";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { useIsFocused, useNavigation } from "@react-navigation/native";
-import { EnvironmentId, type AvalonLeadsListResult, type AvalonOrgId } from "@t3tools/contracts";
+import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import {
+  EnvironmentId,
+  type AvalonLeadsListResult,
+  type AvalonOrgId,
+  type AvalonPersonId,
+} from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
@@ -67,6 +76,7 @@ import { cn } from "../../lib/cn";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { AvalonHomeHeading, AvalonHomeNews } from "./components/AvalonHomeNews";
+import { NO_LINK } from "./components/AvalonFormShell";
 import { AvalonScrollView } from "./components/AvalonScrollView";
 import { AvalonScreenState } from "./components/AvalonScreenState";
 import { AvalonWaitingAsk } from "./components/AvalonWaitingAsk";
@@ -75,52 +85,175 @@ import { AvalonFoldSection } from "./components/AvalonWorkPieces";
 import { useAvalonListPull } from "./components/useAvalonListPull";
 import { EngineDoneToast } from "./engine/EngineDoneToast";
 import { EngineWaitsList } from "./engine/EngineWaitsList";
+import {
+  freezeAvalonWaitingTarget,
+  isAvalonWaitingNewsRendered,
+  parseAvalonWaitingParams,
+  resolveAvalonWaitingTargetState,
+  type AvalonWaitingParams,
+} from "./avalonWaitingTarget";
+import { useAvalonAppShell, useAvalonSignedOut } from "./state/avalonChatOnly";
 import { avalonBell, avalonClient } from "./state/avalonClient";
-import { useAvalonInboxShown, useAvalonOpen } from "./state/useAvalonAttention";
-import { useAvalonInbox } from "./state/useAvalonInbox";
+import { selectAvalonOverlaidCounts, useAvalonOpen } from "./state/useAvalonAttention";
+import { useAvalonHost } from "./state/useAvalonHost";
+import { useAvalonInboxAt, useAvalonInboxOf } from "./state/useAvalonInbox";
+import type { AvalonWorkTarget } from "./state/useAvalonWork";
+import type { AvalonInboxScreenState } from "@t3tools/client-runtime/avalon/avalonScreenState";
 
 const NO_ENVIRONMENT = EnvironmentId.make("avalon:none");
 type LeadsResult = AsyncResult.AsyncResult<AvalonLeadsListResult, unknown> | null;
 const noLeadsAtom: Atom.Atom<LeadsResult> = Atom.make<LeadsResult>(null);
 
+export type { AvalonWaitingParams };
+
 /**
  * Home: single-tap cards for approvals, questions and decisions with what waits in Spaces, what
  * waits on others, then what is new. Dismiss all lives in `...`.
  */
-export function AvalonWaitingScreen() {
+export function AvalonWaitingScreen({ route }: StaticScreenProps<AvalonWaitingParams | undefined>) {
+  const navigation = useNavigation();
+  const m = useMessages();
+  const parsed = parseAvalonWaitingParams(route?.params);
+  if (parsed.kind === "invalid") {
+    return (
+      <View collapsable={false} className="flex-1 bg-screen">
+        <AppBar title={m(AVALON_HOME.bell)} onBack={() => navigation.goBack()} />
+        <ScreenContent surface="screen">
+          <View className="flex-1 px-4 pt-4">{NO_LINK}</View>
+        </ScreenContent>
+      </View>
+    );
+  }
+  if (parsed.kind === "target") {
+    return (
+      <AvalonWaitingForTarget
+        key={`${parsed.target.environmentId}:${parsed.target.orgId}`}
+        target={parsed.target}
+      />
+    );
+  }
+  return <AvalonWaitingForDefault />;
+}
+
+/** Parameterless legacy `/kin/waiting`: resolves once from the active host and freezes that target for the visit. */
+function AvalonWaitingForDefault() {
+  const defaultHost = useAvalonHost();
+  const [frozenTarget, setFrozenTarget] = useState<AvalonWorkTarget | null>(() =>
+    freezeAvalonWaitingTarget(null, defaultHost),
+  );
+  const nextTarget = freezeAvalonWaitingTarget(frozenTarget, defaultHost);
+  if (nextTarget !== frozenTarget) {
+    setFrozenTarget(nextTarget);
+  }
+  if (nextTarget !== null) {
+    return (
+      <AvalonWaitingForTarget
+        key={`${nextTarget.environmentId}:${nextTarget.orgId}`}
+        target={nextTarget}
+      />
+    );
+  }
+  return <AvalonWaitingUnresolved host={defaultHost} />;
+}
+
+function AvalonWaitingUnresolved({ host }: { readonly host: AvalonHost }) {
+  const inbox = useAvalonInboxAt(host);
+  return (
+    <AvalonWaitingBody
+      host={host}
+      routeHost={host}
+      openTarget={null}
+      viewerPersonId={null}
+      inboxState={inbox.state}
+      retry={inbox.retry}
+      reread={inbox.reread}
+    />
+  );
+}
+
+function AvalonWaitingForTarget({ target }: { readonly target: AvalonWorkTarget }) {
+  const { routeHost, state: rawState, retry, reread } = useAvalonInboxOf(target.environmentId);
+  const resolved = resolveAvalonWaitingTargetState({
+    target,
+    routeHost,
+    rawInboxState: rawState,
+  });
+  return (
+    <AvalonWaitingBody
+      key={`${target.environmentId}:${target.orgId}:${resolved.viewerPersonId ?? ""}`}
+      host={resolved.host}
+      routeHost={routeHost}
+      openTarget={resolved.openTarget}
+      viewerPersonId={resolved.viewerPersonId}
+      inboxState={resolved.inboxState}
+      retry={retry}
+      reread={reread}
+    />
+  );
+}
+
+function AvalonWaitingBody({
+  host,
+  routeHost,
+  openTarget,
+  viewerPersonId,
+  inboxState,
+  retry,
+  reread,
+}: {
+  readonly host: AvalonHost;
+  readonly routeHost: AvalonRouteHost;
+  readonly openTarget: AvalonWorkTarget | null;
+  readonly viewerPersonId: AvalonPersonId | null;
+  readonly inboxState: AvalonInboxScreenState;
+  readonly retry: () => void;
+  readonly reread: () => Promise<void>;
+}) {
   const navigation = useNavigation();
   const gt = useGT();
   const m = useMessages();
-  const inbox = useAvalonInbox();
-  const { host, retry, reread } = inbox;
-  const orgId =
-    host._tag === "host" && host.probe._tag === "ready"
-      ? (host.probe.orgs.me[0]?.orgId ?? null)
-      : null;
-  const environmentId = host._tag === "host" ? host.environmentId : NO_ENVIRONMENT;
-  const openTarget =
-    host._tag === "host" && orgId !== null ? { environmentId: host.environmentId, orgId } : null;
-  const state = useAvalonInboxShown(inbox.state, openTarget);
-  const spaceWaits = avalonOpenSpaceWaitsSummary(useAvalonOpen(openTarget));
+  const orgId = openTarget?.orgId ?? null;
+  const environmentId = openTarget?.environmentId ?? NO_ENVIRONMENT;
+  const open = useAvalonOpen(openTarget);
+  const counts = selectAvalonOverlaidCounts(inboxState, orgId, open);
+  const state = counts.state;
+  const spaceWaits = avalonOpenSpaceWaitsSummary(open);
   const mayRead = useAtomValue(avalonBell.listRead.permissionAtom(environmentId));
   const readNews = useAtomCommand(avalonBell.read, { reportFailure: false });
+  const teammate = useAvalonAppShell() === "chatOnly";
+  const signedOut = useAvalonSignedOut();
+  const newsRendered = isAvalonWaitingNewsRendered({
+    openTarget,
+    host,
+    routeHost,
+    state,
+    teammate,
+    signedOut,
+  });
   const onTop = useIsFocused();
   const appActive = useAppActive();
+  const online = avalonHostLink(host) === "connected";
   const home = useAvalonHome(avalonBell, mayRead ? openTarget : null, {
     waits: spaceWaits,
-    looking: onTop && appActive,
-    read: (upTo) => {
-      if (openTarget === null) return;
-      const { orgId } = openTarget;
-      void readNews({ environmentId: openTarget.environmentId, input: { orgId, upTo } });
+    looking: onTop && appActive && newsRendered,
+    online,
+    read: async (upTo, target) => {
+      const result = await readNews({
+        environmentId: target.environmentId,
+        input: { orgId: target.orgId, upTo },
+      });
+      return result._tag === "Success";
     },
   });
   const hasNews = home.news.length > 0 || home.end !== "all";
   const directory = avalonDirectory(host);
   const { agentNames } = directory;
   const leadsResult = useAtomValue(
-    host._tag === "host" && orgId !== null
-      ? avalonClient.leads({ environmentId: host.environmentId, input: { orgId } })
+    openTarget !== null
+      ? avalonClient.leads({
+          environmentId: openTarget.environmentId,
+          input: { orgId: openTarget.orgId },
+        })
       : noLeadsAtom,
   );
   const leads = leadsResult === null ? null : Option.getOrNull(AsyncResult.value(leadsResult));
@@ -134,18 +267,18 @@ export function AvalonWaitingScreen() {
   const nowMs = useNowMinuteMs();
 
   const readyView = state._tag === "ready" ? selectAvalonInboxView(state.inbox.value) : null;
-  const waitingTotal = (readyView?.waiting.length ?? 0) + spaceWaits.total;
-  const viewerPersonId = orgId === null ? null : avalonMeIn(host, orgId);
+  const waitingTotal = counts.totalWaiting;
+  const resolvedViewer = viewerPersonId ?? (orgId === null ? null : avalonMeIn(host, orgId));
   // The questions Dismiss all would take: the viewer's own, not what waits on someone else.
   const questions =
-    readyView === null || orgId === null || viewerPersonId === null
+    readyView === null || orgId === null || resolvedViewer === null
       ? 0
       : readyView.waiting.filter(
           (item) =>
-            item.orgId === orgId && item.reason === "question" && item.personId === viewerPersonId,
+            item.orgId === orgId && item.reason === "question" && item.personId === resolvedViewer,
         ).length;
   // One question has its own Dismiss on its card; two or more can go at once.
-  const offerDismiss = state._tag === "ready" && canDismissAll && orgId !== null && questions >= 2;
+  const offerDismiss = newsRendered && canDismissAll && orgId !== null && questions >= 2;
 
   const runDismissAll = async (targetEnvId: EnvironmentId, targetOrgId: AvalonOrgId) => {
     if (!appAtomRegistry.get(avalonClient.asksDismissAll.permissionAtom(targetEnvId))) {
@@ -248,7 +381,7 @@ export function AvalonWaitingScreen() {
           }}
           {...pull}
         >
-          <AvalonScreenState state={state} onRetry={retry}>
+          <AvalonScreenState state={state} host={routeHost} onRetry={retry}>
             {(ready) => {
               const view = readyView ?? selectAvalonInboxView(ready.inbox.value);
               const statusNowMs = toServerClock(ready.environmentId, nowMs);

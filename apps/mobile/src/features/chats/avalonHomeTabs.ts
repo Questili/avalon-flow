@@ -1,7 +1,10 @@
+import { avalonAttentionBadge } from "@t3tools/client-runtime/avalon/avalonAttention";
 import { avalonHostSignedOut, type AvalonHost } from "@t3tools/client-runtime/avalon/avalonHost";
 import { type EnvironmentId } from "@t3tools/contracts";
 
 import { avalonPhoneSpaceId } from "./avalonPhoneDock";
+import type { AvalonBarAction } from "./components/AvalonAppBar";
+import type { AvalonWorkTarget } from "./state/useAvalonWork";
 
 export type AvalonPhoneTabBody =
   | { readonly _tag: "accessEnded" }
@@ -112,5 +115,39 @@ export function avalonTabThemes<Id extends string>(
     fresh: stale
       ? { ...previous.fresh, [shown]: (previous.fresh[shown] ?? 0) + 1 }
       : previous.fresh,
+  };
+}
+
+/** Keys the offline badge cache per company when resolved, or per host while unresolved. */
+export function avalonDockBadgeCacheKey(
+  target: AvalonWorkTarget | null,
+  host: AvalonHost,
+): string | null {
+  if (target !== null) return `${target.environmentId}:${target.orgId}`;
+  return host._tag === "host" ? `${host.environmentId}:unresolved` : null;
+}
+
+/** Builds Home's Bell AppBar action with overlaid wait count or spoken "new updates" dot. */
+export function avalonBellBarAction(input: {
+  readonly workTarget: AvalonWorkTarget;
+  readonly needs: number;
+  readonly news: boolean;
+  readonly bellLabel: string;
+  readonly needYouLabel: (count: string) => string;
+  readonly newUpdatesLabel: string;
+  readonly onOpen: (target: AvalonWorkTarget) => void;
+}): AvalonBarAction {
+  const needing = avalonAttentionBadge(input.needs);
+  return {
+    accessibilityLabel:
+      needing !== null
+        ? `${input.bellLabel}, ${input.needYouLabel(needing)}`
+        : input.news
+          ? `${input.bellLabel}, ${input.newUpdatesLabel}`
+          : input.bellLabel,
+    icon: "bell",
+    primary: true,
+    onPress: () => input.onOpen(input.workTarget),
+    ...(needing !== null ? { count: needing } : input.news ? { count: "" } : {}),
   };
 }

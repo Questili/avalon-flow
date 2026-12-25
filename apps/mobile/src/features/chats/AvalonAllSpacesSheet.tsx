@@ -39,8 +39,9 @@ import {
   type AvalonPhoneDockTab,
   type AvalonPhonePin,
 } from "./avalonPhoneDock";
-import { readAvalonIsHome } from "./state/avalonHome";
-import { avalonHomeTabAtom } from "./state/avalonHomeTab";
+import { avalonAllSpacesTabAction } from "./avalonAllSpacesAction";
+import { readAvalonHomeScope, readAvalonIsHome } from "./state/avalonHome";
+import { setAvalonHomeTab } from "./state/avalonHomeTab";
 import { engineIcon } from "./engine/engineIcon";
 import { useEngineMayStart } from "./engine/useEngineBuild";
 import { useAvalonPhoneDock } from "./state/useAvalonPhoneDock";
@@ -91,30 +92,58 @@ function AvalonAllSpaces({ target }: { readonly target: AvalonWorkTarget }) {
     navigation.navigate("AvalonEngine", { ...target, space: card.opens });
   };
 
-  const barTitles = avalonDockNativeTitles(dock.titles, m);
-  const titleOf = (tab: AvalonPhoneDockTab) =>
-    barTitles[avalonDockNativeTab(tab)] ?? cardOf(tab)?.name ?? tab;
-  /** A tab on Avalon's home, with every page above it closed; a Space's page where there is no bar. */
-  const openTab = (tab: AvalonPhoneDockTab, card: AvalonSpacePlace | undefined) => {
-    if (!readAvalonIsHome() && card !== undefined) return openSpace(card);
-    appAtomRegistry.set(avalonHomeTabAtom, { tab });
-    navigation.dispatch(StackActions.popToTop());
-  };
-
   const mayStart = useEngineMayStart(target);
   const openNew = () => {
     navigation.goBack();
     navigation.navigate("AvalonEngineNew", { ...target });
   };
 
+  const leaveTo = (go: () => void) => {
+    navigation.goBack();
+    go();
+  };
+
+  const barTitles = avalonDockNativeTitles(dock.titles, m);
+  const titleOf = (tab: AvalonPhoneDockTab) =>
+    barTitles[avalonDockNativeTab(tab)] ?? cardOf(tab)?.name ?? tab;
+  /** A tab on Avalon's home when this sheet matches Home's company; otherwise a targeted page for B. */
+  const openTab = (tab: AvalonPhoneDockTab, card: AvalonSpacePlace | undefined) => {
+    const action = avalonAllSpacesTabAction({
+      target,
+      tab,
+      card,
+      avalonIsHome: readAvalonIsHome(),
+      homeScope: readAvalonHomeScope(),
+      mayStart,
+    });
+    switch (action.kind) {
+      case "homeTab":
+        setAvalonHomeTab(appAtomRegistry, action.scope, action.tab);
+        navigation.dispatch(StackActions.popToTop());
+        return;
+      case "engine":
+        leaveTo(() =>
+          navigation.navigate("AvalonEngine", { ...action.target, space: action.space }),
+        );
+        return;
+      case "files":
+        leaveTo(() => navigation.navigate("AvalonFiles", { ...action.target }));
+        return;
+      case "chats":
+        leaveTo(() => navigation.navigate("AvalonCompanyChats", { ...action.target }));
+        return;
+      case "newSpace":
+        leaveTo(() => navigation.navigate("AvalonEngineNew", { ...action.target }));
+        return;
+      case "stay":
+        return;
+    }
+  };
+
   const describe = useAvalonPlaceDescription();
 
   const togglePin = (pin: AvalonPhonePin) => {
     if (dock.apply({ kind: "toggle", pin }).kind === "full") setReplaceTarget(pin);
-  };
-  const leaveTo = (go: () => void) => {
-    navigation.goBack();
-    go();
   };
 
   return (
@@ -149,23 +178,42 @@ function AvalonAllSpaces({ target }: { readonly target: AvalonWorkTarget }) {
                 onMove={(from, to) => dock.apply({ kind: "move", from, to })}
                 renderRow={(tab, _index, handle) => {
                   const card = cardOf(tab);
+                  const action = avalonAllSpacesTabAction({
+                    target,
+                    tab,
+                    card,
+                    avalonIsHome: readAvalonIsHome(),
+                    homeScope: readAvalonHomeScope(),
+                    mayStart,
+                  });
+                  const rowBody = (
+                    <ListRowLayout
+                      icon={avalonPhoneDockSymbol(tab, dock.icons)}
+                      label={titleOf(tab)}
+                      {...(card === undefined ? {} : describe(card))}
+                    />
+                  );
                   return (
                     <>
-                      <RowPressable
-                        accessibilityRole="button"
-                        accessibilityLabel={titleOf(tab)}
-                        accessibilityHint={gt`Switches to this tab`}
-                        onPress={() => openTab(tab, card)}
-                        android_ripple={{ color: rippleStyle.backgroundColor }}
-                        unstable_pressDelay={Platform.OS === "android" ? 50 : undefined}
-                        className="min-w-0 flex-1 bg-grouped-card"
-                      >
-                        <ListRowLayout
-                          icon={avalonPhoneDockSymbol(tab, dock.icons)}
-                          label={titleOf(tab)}
-                          {...(card === undefined ? {} : describe(card))}
-                        />
-                      </RowPressable>
+                      {action.kind === "stay" ? (
+                        <View className="min-w-0 flex-1 bg-grouped-card">{rowBody}</View>
+                      ) : (
+                        <RowPressable
+                          accessibilityRole="button"
+                          accessibilityLabel={titleOf(tab)}
+                          {...(action.kind === "homeTab"
+                            ? { accessibilityHint: gt`Switches to this tab` }
+                            : card !== undefined
+                              ? { accessibilityHint: gt`Opens this space` }
+                              : {})}
+                          onPress={() => openTab(tab, card)}
+                          android_ripple={{ color: rippleStyle.backgroundColor }}
+                          unstable_pressDelay={Platform.OS === "android" ? 50 : undefined}
+                          className="min-w-0 flex-1 bg-grouped-card"
+                        >
+                          {rowBody}
+                        </RowPressable>
+                      )}
                       {!isAvalonPhonePin(tab) ? null : (
                         <IconButton
                           icon="pin.slash"
