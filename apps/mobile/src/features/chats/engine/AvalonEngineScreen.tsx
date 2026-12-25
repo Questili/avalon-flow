@@ -141,7 +141,7 @@ function LivePage({ target, params }: PageProps) {
   const owner = useAvalonEngineOwner(target.environmentId);
   const changeWaits = useEngineChangeWaits(target, space) && owner;
   const { zone } = useAvalonWorkZone(target);
-  const { send, sendStep } = useAvalonEngineSend(target, space);
+  const { send, sendStep } = useAvalonEngineSend(target);
   const done = useAtomValue(avalonEngineDoneAtom);
   const link = avalonHostLink(useAvalonHostAt(target.environmentId));
   const pull = useAvalonListPull(false, refresh);

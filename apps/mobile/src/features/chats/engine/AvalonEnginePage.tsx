@@ -395,6 +395,10 @@ function Page(
     label,
     row,
     stage: engineStageOf(row, page.about),
+    can: [
+      ...(page.about?.can ?? []),
+      ...page.blocks.flatMap((block) => (block._tag === "list" ? block.can : [])),
+    ],
     typeOf,
   });
   /** A move is told by where it left the record: "Done: Agree the plan". */

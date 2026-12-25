@@ -172,6 +172,7 @@ export function EngineForm(props: EngineFormProps) {
             },
           },
           stage: props.stage,
+          can: [doable],
           typeOf: (name) => doable.asks.find((field) => field.name === name)?.type,
         };
   const scroll = useRef<ScrollViewInstance>(null);

@@ -1,4 +1,9 @@
-import { avalonDraftValue, avalonFieldSent } from "@t3tools/client-runtime/avalon/engine/forms";
+import {
+  avalonDraftValue,
+  avalonFieldSent,
+  avalonMadeBy,
+  avalonUndo,
+} from "@t3tools/client-runtime/avalon/engine/forms";
 import type {
   AvalonEngineActResult,
   AvalonEngineCell,
@@ -15,6 +20,8 @@ export interface EngineBefore {
   readonly label: string;
   readonly row: AvalonEngineRow;
   readonly stage: string | undefined;
+  /** The moves this person has on its page, the one made among them, for the way back. */
+  readonly can: ReadonlyArray<AvalonEngineDoable>;
   readonly typeOf: (name: string) => AvalonEngineValueType | undefined;
 }
 /** What a step leaves its record called and at, or undefined when it stays where it was. */
@@ -36,7 +43,7 @@ const sendable = (cell: AvalonEngineCell) => {
 };
 
 /** The change that puts a record's fields back, or null when some of them can't be. */
-export function engineEditBack(command: Edit, before: EngineBefore, done: Done): Edit | null {
+function engineEditBack(command: Edit, before: EngineBefore, done: Done): Edit | null {
   const rev = done.wrote.find((one) => one.id === command.id)?.rev;
   if (rev === undefined) return null;
   const fields: Record<string, Edit["with"][string]> = {};
@@ -51,20 +58,32 @@ export function engineEditBack(command: Edit, before: EngineBefore, done: Done):
   return { do: "edit", id: command.id, rev, with: fields };
 }
 
-/** The move that returns a record to the stage it was in, if this person has one that asks nothing. */
-export function engineMoveBack(
-  stage: string | undefined,
-  page: AvalonEnginePageView,
-): AvalonEngineCommand | null {
-  const { about } = page;
-  if (about === undefined || stage === undefined) return null;
-  const back = about.can.find(
-    (one: AvalonEngineDoable) =>
-      one.to === stage && one.makes === undefined && one.asks.length === 0 && !one.confirm,
-  );
-  return back === undefined
-    ? null
-    : { do: "move", id: about.row.id, rev: about.row.rev, by: back.id };
+/** What puts a record back as it was before a change, or null when this person has no way to. */
+export function engineBack(
+  command: AvalonEngineCommand,
+  before: EngineBefore,
+  done: Done,
+): ReadonlyArray<AvalonEngineCommand> | null {
+  if (command.do === "edit") {
+    const edit = engineEditBack(command, before, done);
+    return edit === null ? null : [edit];
+  }
+  if (command.do !== "move") return null;
+  const { can, row, stage } = before;
+  const move = can.find((one) => one.kind === row.kind && one.id === command.by);
+  const back = avalonUndo({
+    command,
+    row: stage === undefined ? row : { ...row, stage },
+    rev: done.wrote.find((one) => one.id === row.id)?.rev,
+    move,
+    can,
+    fields: Object.keys(command.with ?? {}).flatMap((name) => {
+      const type = before.typeOf(name);
+      return type === undefined ? [] : [{ name, type }];
+    }),
+  });
+  const added = avalonMadeBy(move, done, stage);
+  return back === null || added === undefined ? back : [...back, { do: "reverse", id: added.id }];
 }
 
 /** The stage a record is in: a record's own page keeps it beside the record, a list in its row. */

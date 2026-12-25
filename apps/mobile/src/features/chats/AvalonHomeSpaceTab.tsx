@@ -84,7 +84,7 @@ export function AvalonHomeSpaceTab(props: {
   });
   const spaceOf = useAvalonEngineSpaceOf(target, space);
   const { zone } = useAvalonWorkZone(target);
-  const { send } = useAvalonEngineSend(target, space);
+  const { send } = useAvalonEngineSend(target);
   const link = avalonHostLink(useAvalonHostAt(target.environmentId));
   const pull = useAvalonListPull(false, refresh);
   const openFile = useEngineOpenFile(target);
