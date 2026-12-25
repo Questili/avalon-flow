@@ -585,6 +585,21 @@ it.effect(
         ["ID – **Lumen Grove** paid.", "A record paid."],
         ["| Lumen Grove | ID | 500 |", "| A record | a record | 500 |"],
         ["| ID | Lumen Grove |", "| A record | a record |"],
+        ["## New lumen grove signs\n\nID", "## A record\n\nA record"],
+        ["Lumen Grove\nID\nRent is paid", "A record\nA record\nRent is paid"],
+        ["ID\n**lumen grove signs**", "A record\nA record"],
+        // An id on a line of its own is that line: the sentences and lines around it are not its title.
+        [
+          "Do not delete the original file.\nID\nSend a copy instead.",
+          "Do not delete the original file.\nA record\nSend a copy instead.",
+        ],
+        [
+          "Do not delete the original file.\n\n(ID)\n\nSend a copy instead.",
+          "Do not delete the original file.\n\n(A record)\n\nSend a copy instead.",
+        ],
+        ["Keep the file\nID\nsend a copy", "Keep the file\nA record\nsend a copy"],
+        ["Ask Zoya Sheikh\nID is late", "Ask Zoya Sheikh\nA record is late"],
+        ["ID\n(see below)\n## Next steps", "A record\n(see below)\n## Next steps"],
         // Words that say nothing of it stay, and so does everything past its sentence.
         ["Call them (ID).", "Call them."],
         [
@@ -725,6 +740,34 @@ it.effect(
         for (const id of ["clients:1", "clients:999"])
           assert.strictEqual(
             yield* htmlRefs(orgId, [ownerId, mateId], written.replace("ID", id)),
+            read,
+          );
+      for (const id of ["clients:1", "clients:999"])
+        for (const [written, read] of [
+          [
+            "<p>Do not delete the original file.</p>\n<p>ID</p>\n<p>Send a copy instead.</p>",
+            "<p>Do not delete the original file.</p>\n<p>A record</p>\n<p>Send a copy instead.</p>",
+          ],
+          [
+            "<div>Keep the file</div><div>ID</div><div>send a copy</div>",
+            "<div>Keep the file</div><div>A record</div><div>send a copy</div>",
+          ],
+          ["<p>Zoya Sheikh</p><p>ID</p>", "<p>Zoya Sheikh</p><p>A record</p>"],
+          // What a protected tag holds is its own until it closes itself, whatever it spells.
+          ...[
+            `<script>const x = "</style>"; const id = "ID";</script>`,
+            `<style>/* </script> */ .a{content:"ID"}</style>`,
+            `<SCRIPT>const x = "</textarea>"; const id = "ID";</script >`,
+            `<textarea></template> ID</textarea>`,
+            `<code></kbd> ID</code>`,
+            `<pre></code> ID</pre>`,
+          ].map(
+            (kept) =>
+              [`${kept}<p>See ID</p>`, `${kept.replace("ID", id)}<p>See a record</p>`] as const,
+          ),
+        ] as const)
+          assert.strictEqual(
+            yield* htmlRefs(orgId, [ownerId, mateId], written.replaceAll("ID", id)),
             read,
           );
       const prose = '<p title="Ford">Ford F-150, Vitamin D-3 &amp; more</p>';

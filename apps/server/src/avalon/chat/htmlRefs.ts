@@ -5,11 +5,13 @@ import * as Effect from "effect/Effect";
 import { readersOf, refsFor, writeRefs } from "./refNames.ts";
 
 const ATTRIBUTES = String.raw`(?:"[^"]*(?:"|$)|'[^']*(?:'|$)|[^'">])*`;
+const END = String.raw`(?![a-z0-9-])`;
+// Each of these holds its own text until its own closing tag, whatever other tag it spells.
 const HTML_PART = new RegExp(
-  String.raw`(<!--[\s\S]*?(?:-->|$)` +
-    String.raw`|<(?:script|style|textarea|template)\b${ATTRIBUTES}(?:>|$)[\s\S]*?(?:</(?:script|style|textarea|template)\s*>|$))` +
-    String.raw`|(<pre\b${ATTRIBUTES}(?:>|$)[\s\S]*?(?:</pre\s*>|$))` +
-    String.raw`|<(/?)([a-z][a-z0-9-]*|[/!?])${ATTRIBUTES}(?:>|$)|([^<]+|<)`,
+  String.raw`(?<unseen><!--[\s\S]*?(?:-->|$)` +
+    String.raw`|<(?<raw>script|style|textarea|template)${END}${ATTRIBUTES}(?:>|$)[\s\S]*?(?:</\k<raw>${END}[^>]*(?:>|$)|$))` +
+    String.raw`|(?<pre><pre${END}${ATTRIBUTES}(?:>|$)[\s\S]*?(?:</pre${END}[^>]*(?:>|$)|$))` +
+    String.raw`|<(?<closes>/?)(?<name>[a-z][a-z0-9-]*|[/!?])${ATTRIBUTES}(?:>|$)|(?<text>[^<]+|<)`,
   "gi",
 );
 /** Tags that sit inside a line of words, which reads on through them. Any other starts a new one. */
@@ -18,6 +20,7 @@ const INLINE = new Set(
   ruby rb rp rt s samp small span strike strong sub sup time tspan tt u var wbr`.split(/\s+/),
 );
 const CODE = new Set(["code", "kbd", "samp", "tt", "var"]);
+const HEADING = /^(?:h[1-6]|dt|caption|figcaption|legend|summary)$/;
 const ENTITY = /^&(?:#(\d{1,7})|#x([\da-f]{1,6})|([a-z]{2,8}));/i;
 const NAMED: Readonly<Record<string, string>> = {
   amp: "&",
@@ -65,23 +68,36 @@ const pageWords = (html: string) => {
       to.push(end);
     }
   };
+  // One break however many tags make it; a paragraph stands apart from what is beside it.
+  const breakLine = (lines: number) => {
+    const had = /(?:\n *)*$/u.exec(words.slice(-8))![0].split("\n").length - 1;
+    if (had < lines) say("\n".repeat(lines - had));
+  };
+  // The code element the words are in, until its own closing tag.
+  let inside: string | undefined;
   let depth = 0;
   for (const match of html.matchAll(HTML_PART)) {
-    const [part, unseen, block, closes, name, text] = match;
+    const part = match[0];
+    const { unseen, pre, closes, name, text } = match.groups!;
     if (unseen !== undefined) continue;
-    if (block !== undefined) say("\n");
+    if (pre !== undefined) breakLine(2);
     else if (name !== undefined) {
       const tag = name.toLowerCase();
-      if (CODE.has(tag)) depth = Math.max(0, depth + (closes === "" ? 1 : -1));
+      if (inside === undefined && closes === "" && CODE.has(tag)) inside = tag;
+      if (tag === inside) depth += closes === "" ? 1 : -1;
+      if (depth === 0) inside = undefined;
       if (tag === "td" || tag === "th") say(closes === "" ? "| " : " ");
-      else if (!INLINE.has(tag)) say("\n");
+      else if (!INLINE.has(tag)) {
+        breakLine(tag === "p" ? 2 : 1);
+        if (HEADING.test(tag) && closes === "") say("# ");
+      }
     } else if (text !== undefined)
       for (let at = 0; at < part.length;) {
         const entity = part[at] === "&" ? ENTITY.exec(part.slice(at, at + 12)) : null;
         const letter = entity === null ? undefined : decoded(entity);
         const length = letter === undefined ? 1 : entity![0].length;
         const said = letter ?? part[at]!;
-        if (depth > 0) code.add(words.length);
+        if (inside !== undefined) code.add(words.length);
         say(/\s/u.test(said) ? " " : said, match.index + at, match.index + at + length);
         at += length;
       }

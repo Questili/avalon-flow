@@ -38,12 +38,60 @@ const trimmed = (body: string, { from, to }: Stretch): Stretch | undefined => {
   return end > start && hasWords(body.slice(start, end)) ? { from: start, to: end } : undefined;
 };
 
+const NAME = String.raw`\p{Lu}(?:[\p{L}\p{N}'’&.-]*[\p{L}\p{N}])?`;
+const NAMES = String.raw`${NAME}(?:\s+(?:(?:&|of|and|the|for)\s+)*(?:${NAME}|\p{N}+))*`;
+const NAMES_BEFORE = new RegExp(String.raw`(?<![\p{L}\p{N}])${NAMES}$`, "u");
+const NAMES_AFTER = new RegExp(`^${NAMES}`, "u");
+/** Bold, quoted, code or linked words: set apart as a name is. */
+const SET_APART = String.raw`(?:\*\*[^*\n]+\*\*|"[^"\n]+"|“[^”\n]+”|\x60[^\x60\n]+\x60|\[[^\]\n]*\]\([^)\n]*\))`;
+const APART_BEFORE = new RegExp(`${SET_APART}$`, "u");
+const APART_AFTER = new RegExp(`^${SET_APART}`, "u");
+const SENTENCE_START = /(?:^|[\n|]|[.!?…]["”’)]*\s)[\s>#*+•"“(-]*$/u;
+const CLAUSE = /^(?:[^,;.!?…\n|()[\]]|\.(?=\S))+/u;
+const wordsIn = (text: string) => text.split(/\s+/).length;
+
+/**
+ * The words of a line that is only a title: a heading, words set apart, or a name. A sentence never
+ * is, nor plain words, which may say anything.
+ */
+const titleIn = (body: string, { from, to }: Stretch, headings: boolean): Stretch | undefined => {
+  const lead = LINE_LEAD.exec(body.slice(from, to))![0];
+  const words = trimmed(body, { from: from + lead.length, to });
+  if (words === undefined) return undefined;
+  const text = body.slice(words.from, words.to);
+  if (/[.!?…]["”’)*_]*$/u.test(text) && !ABBREVIATED.test(text.slice(0, -1))) return undefined;
+  const name = NAMES_AFTER.exec(text)?.[0];
+  return (headings && lead.includes("#")) ||
+    APART_AFTER.exec(text)?.[0] === text ||
+    (name === text && wordsIn(text) > 1 && !isPlain(text.split(/\s/, 1)[0]!))
+    ? words
+    : undefined;
+};
+/** The title in the line over `line`; past a blank one, only a heading is still over it. */
+const titleOver = (body: string, line: number, floor: number): Stretch | undefined => {
+  const to = floor + body.slice(floor, line).trimEnd().length;
+  const from = Math.max(floor, body.lastIndexOf("\n", to - 1) + 1);
+  const apart = body.slice(to, line).split("\n").length > 2;
+  return apart && !LINE_LEAD.exec(body.slice(from, to))![0].includes("#")
+    ? undefined
+    : titleIn(body, { from, to }, true);
+};
+/** The title in the line right under one that ends at `end`: a heading there opens what is next. */
+const titleUnder = (body: string, end: number): Stretch | undefined => {
+  const from = end + 1;
+  const stop = body.indexOf("\n", from);
+  return titleIn(body, { from, to: stop < 0 ? body.length : stop }, false);
+};
+
 /**
  * The words before a bracketed id, back to where their sentence, line or table cell starts, less
  * the plain ones it opens with: "Call Lumen Grove (…)" gives "Lumen Grove". A title can hold any
  * words, so the rest of the sentence goes with it. `floor` is where something was last written.
  */
 export const phraseBefore = (body: string, at: number, floor: number): Stretch | undefined => {
+  const line = body.lastIndexOf("\n", at - 1) + 1;
+  // Alone at the start of its line, it goes with the line over it only where that is its title.
+  if (line > floor && body.slice(line, at).trim() === "") return titleOver(body, line, floor);
   const text = body.slice(floor, at);
   const whole = text.trimEnd().length;
   let start = 0;
@@ -62,18 +110,6 @@ export const phraseBefore = (body: string, at: number, floor: number): Stretch |
   return trimmed(body, { from: afterPlain(body, { from, to: at }), to: at });
 };
 
-const NAME = String.raw`\p{Lu}(?:[\p{L}\p{N}'’&.-]*[\p{L}\p{N}])?`;
-const NAMES = String.raw`${NAME}(?:\s+(?:(?:&|of|and|the|for)\s+)*(?:${NAME}|\p{N}+))*`;
-const NAMES_BEFORE = new RegExp(String.raw`(?<![\p{L}\p{N}])${NAMES}$`, "u");
-const NAMES_AFTER = new RegExp(`^${NAMES}`, "u");
-/** Bold, quoted, code or linked words: set apart as a name is. */
-const SET_APART = String.raw`(?:\*\*[^*\n]+\*\*|"[^"\n]+"|“[^”\n]+”|\x60[^\x60\n]+\x60|\[[^\]\n]*\]\([^)\n]*\))`;
-const APART_BEFORE = new RegExp(`${SET_APART}$`, "u");
-const APART_AFTER = new RegExp(`^${SET_APART}`, "u");
-const SENTENCE_START = /(?:^|[\n|]|[.!?…]["”’)]*\s)[\s>#*+•"“(-]*$/u;
-const CLAUSE = /^(?:[^,;.!?…\n|()[\]]|\.(?=\S))+/u;
-const wordsIn = (text: string) => text.split(/\s+/).length;
-
 /** A name written straight before an id with no bracket: "the Lumen Grove clients:1 deal". */
 const nameBefore = (
   body: string,
@@ -81,7 +117,7 @@ const nameBefore = (
   idLength: number,
   floor: number,
 ): Stretch | undefined => {
-  const start = Math.max(floor, at - 200);
+  const start = Math.max(floor, at - 200, body.lastIndexOf("\n", at - 1) + 1);
   const text = body.slice(start, at);
   const gap = /(?:\s+[–\u2014-]|[,:])?\s+$/u.exec(text)?.[0];
   if (gap === undefined) return undefined;
@@ -114,7 +150,7 @@ const nameAfter = (
   startsRow = false,
 ): number | undefined => {
   const rest = body.slice(end, ceiling);
-  const bracket = /^\s*(?:\([^()\n]*\)|\[[^[\]\n]*\])/u.exec(rest)?.[0];
+  const bracket = /^[ \t]*(?:\([^()\n]*\)|\[[^[\]\n]*\])/u.exec(rest)?.[0];
   if (bracket !== undefined) return hasWords(bracket) ? end + bracket.length : undefined;
   const gap = /^(?:[,:]|[ \t]+[–\u2014-])?[ \t]+/u.exec(rest)?.[0];
   if (gap === undefined) return undefined;
@@ -127,41 +163,44 @@ const nameAfter = (
     const row = words.split("\n", 1)[0]!.trimEnd();
     return hasWords(row) ? from + row.length : undefined;
   }
-  const names = NAMES_AFTER.exec(words)?.[0];
+  const names = NAMES_AFTER.exec(words.split("\n", 1)[0]!)?.[0];
   if (names === undefined || isPlain(names.split(/\s/, 1)[0]!)) return undefined;
   if (gap.trim() === "" && wordsIn(names) > 1) return from + names.length;
   // "Set up the booking API": only its first word looks like a name, so the clause goes.
   return from + CLAUSE.exec(words)![0].trimEnd().length;
 };
 
-/** The cells beside an id that has a table cell of its own, and the lines beside one with its line. */
-const neighbours = (body: string, at: number, end: number): ReadonlyArray<Stretch> => {
+/** The cells beside an id that has a table cell of its own, or the title by one with its own line. */
+const neighbours = (
+  body: string,
+  { from: at, to: end }: Stretch,
+  floor: number,
+): ReadonlyArray<Stretch> => {
   const before = /(^|[\n|])[ \t*_`([]*$/u.exec(body.slice(0, at));
   const after = /^[ \t*_`)\]]*($|[\n|])/u.exec(body.slice(end));
   if (before === null || after === null) return [];
-  const cell = before[1] === "|" || after[1] === "|";
-  const edge = cell ? /[\n|]/u : /\n/u;
-  const found: Array<Stretch> = [];
-  let to = at - before[0].length;
-  if (cell ? before[1] === "|" : before[1] === "\n") {
-    while (!cell && to > 0 && /\s/u.test(body[to - 1]!)) to -= 1;
-    let from = to;
-    while (from > 0 && !edge.test(body[from - 1]!)) from -= 1;
-    const line = body.slice(from, to);
-    from += LINE_LEAD.exec(line)![0].length;
-    const words = trimmed(body, { from, to });
-    if (words !== undefined && (cell || !line.trimEnd().endsWith(":"))) found.push(words);
+  const start = at - before[0].length;
+  const stop = end + after[0].length;
+  if (before[1] !== "|" && after[1] !== "|") {
+    const over = before[1] === "\n" ? titleOver(body, start + 1, floor) : undefined;
+    const under = over === undefined && after[1] === "\n" ? titleUnder(body, stop - 1) : undefined;
+    return [over, under].filter((one) => one !== undefined);
   }
-  if (cell ? after[1] === "|" : after[1] === "\n") {
-    let from = end + after[0].length;
-    while (!cell && from < body.length && /\s/u.test(body[from]!)) from += 1;
-    let stop = from;
-    while (stop < body.length && !edge.test(body[stop]!)) stop += 1;
-    from += LINE_LEAD.exec(body.slice(from, stop))![0].length;
-    const words = trimmed(body, { from, to: stop });
-    if (words !== undefined) found.push(words);
+  const cells: Array<Stretch> = [];
+  if (before[1] === "|") {
+    let from = start;
+    while (from > 0 && !/[\n|]/u.test(body[from - 1]!)) from -= 1;
+    cells.push({ from, to: start });
   }
-  return found;
+  if (after[1] === "|") {
+    let to = stop;
+    while (to < body.length && !/[\n|]/u.test(body[to]!)) to += 1;
+    cells.push({ from: stop, to });
+  }
+  return cells.flatMap((cell) => {
+    const lead = LINE_LEAD.exec(body.slice(cell.from, cell.to))![0].length;
+    return trimmed(body, { from: cell.from + lead, to: cell.to }) ?? [];
+  });
 };
 
 /**
@@ -187,7 +226,7 @@ export const redact = (
       else depth -= 1;
     }
   }
-  const beside = neighbours(body, id.from, id.to).filter(
+  const beside = neighbours(body, id, floor).filter(
     (one) => one.from >= floor && one.to <= ceiling,
   );
   if (open >= 0) {
