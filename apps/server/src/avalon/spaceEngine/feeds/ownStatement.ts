@@ -278,13 +278,14 @@ export const makeOwnStatement = (deps: {
           ...lines.map((line) => ({ ...line, picked: true, turn: line.again === true ? 0 : 2 })),
           ...input.rest.map((line) => ({ ...line, turn: 1 })),
         ];
-        const { counted, near } = yield* countedLines(
+        const isNew = (record: string) => !known.has(tokenOf(asker, record));
+        const { counted, out, near } = yield* countedLines(
           orgId,
           target,
           all.map((line) => ({ ...line, person, currency })),
           openTo(asker),
+          (record) => !isNew(record),
         );
-        const isNew = (record: string) => !known.has(tokenOf(asker, record));
         const meanwhile = (places: ReadonlyArray<number>, records: ReadonlyArray<string>) =>
           ({
             _tag: "counted",
@@ -293,7 +294,7 @@ export const makeOwnStatement = (deps: {
           }) satisfies AvalonEngineOwnLinesAdded;
         // One new record can stand for any line of the statement, and so leave another without one.
         const late = lines.flatMap((line, at) =>
-          line.again !== true && counted.has(at) ? [at] : [],
+          line.again !== true && (counted.has(at) || out.has(at)) ? [at] : [],
         );
         if (late.length > 0 && near.some(isNew)) return meanwhile(late, near);
         for (;;) {

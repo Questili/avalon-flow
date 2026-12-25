@@ -430,7 +430,8 @@ export const countedLines = Effect.fn("SpaceFeeds.countedLines")(function* (
   target: OwnTarget,
   /**
    * `own`: likely no payment, so only a record of the same name counts, and only one left over.
-   * `turn`: whose turn to keep a record comes first. `picked`: what they took out doesn't stop it.
+   * `turn`: whose turn to keep a record comes first. `picked`: what they took out stops it only
+   * when they hadn't yet as they looked, which `isKnown` tells.
    */
   lines: ReadonlyArray<
     Charge & {
@@ -440,6 +441,7 @@ export const countedLines = Effect.fn("SpaceFeeds.countedLines")(function* (
     }
   >,
   opens: Opens,
+  isKnown: (record: string) => boolean = () => false,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const days = lines.map((line) => line.day).toSorted();
@@ -499,7 +501,9 @@ export const countedLines = Effect.fn("SpaceFeeds.countedLines")(function* (
   const all = [
     ...matchLines(
       edges.map((some, at) =>
-        some.filter(({ id }) => (out.has(id) ? lines[at]!.picked !== true : open.has(id))),
+        some.filter(({ id }) =>
+          out.has(id) ? lines[at]!.picked !== true || !isKnown(id) : open.has(id),
+        ),
       ),
       order,
     ),
@@ -507,7 +511,7 @@ export const countedLines = Effect.fn("SpaceFeeds.countedLines")(function* (
   return {
     counted: new Map(all.filter(([, id]) => !out.has(id))),
     out: new Set(all.flatMap(([at, id]) => (out.has(id) ? [at] : []))),
-    near: [...open.keys()],
+    near: [...open.keys(), ...out.keys()],
   };
 });
 
