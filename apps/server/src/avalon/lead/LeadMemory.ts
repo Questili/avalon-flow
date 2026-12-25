@@ -56,6 +56,7 @@ import * as Cache from "../memory/MemoryCache.ts";
 import {
   MemoryItemError,
   memoryDateMillis,
+  openBy,
   parseFrontMatter,
   reviewOverdueBy,
 } from "../memory/frontMatter.ts";
@@ -1746,14 +1747,18 @@ const make = Effect.gen(function* () {
           };
         });
       }
+      const dueBefore =
+        input.dueBefore === undefined ? undefined : memoryDateMillis(input.dueBefore);
+      const dueAfter = input.dueAfter === undefined ? undefined : memoryDateMillis(input.dueAfter);
+      if (
+        (dueBefore !== undefined && !Number.isFinite(dueBefore)) ||
+        (dueAfter !== undefined && !Number.isFinite(dueAfter))
+      )
+        return yield* invalid("Memory search filters are invalid.");
       const found = yield* memory.query(
         ctx.orgId,
         {
           ...(input.kind === undefined ? {} : { kind: input.kind }),
-          ...(input.status === undefined ? {} : { status: input.status }),
-          ...(input.dueBefore === undefined ? {} : { dueBefore: input.dueBefore }),
-          ...(input.dueAfter === undefined ? {} : { dueAfter: input.dueAfter }),
-          ...(input.reviewOverdue === undefined ? {} : { reviewOverdue: input.reviewOverdue }),
           ...(input.saidBy === undefined ? {} : { saidBy: input.saidBy }),
           ...(input.text === undefined ? {} : { text: input.text }),
           ...(input.linksTo === undefined ? {} : { linksTo: input.linksTo }),
@@ -1761,9 +1766,14 @@ const make = Effect.gen(function* () {
         { lead: ctx.agentId, wakeup: ctx.wakeupId },
       );
       const now = DateTime.toEpochMillis(yield* DateTime.now);
-      // A deferral as its run makes it: a status filter judges what the run says, not memory.
+      // Deferrals carry their run's status and due, so status/due/review filters run after `withRuns`.
       const projected = (yield* withRuns(ctx.orgId, found).pipe(provideSql)).filter(
-        (item) => input.status === undefined || item.status === input.status,
+        (item) =>
+          (input.status === undefined ||
+            (input.status === "open" ? openBy(item, now) : item.status === input.status)) &&
+          (dueBefore === undefined || memoryDateMillis(item.due) <= dueBefore) &&
+          (dueAfter === undefined || memoryDateMillis(item.due) >= dueAfter) &&
+          (input.reviewOverdue === undefined || reviewOverdueBy(item, now) === input.reviewOverdue),
       );
       const counts = new Map<string, number>();
       for (const item of projected) counts.set(item.id, (counts.get(item.id) ?? 0) + 1);

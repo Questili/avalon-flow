@@ -3942,6 +3942,139 @@ it.effect("bounds the encoded events section and drops oldest events visibly", (
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect(
+  "reports omitted event ids, keeps omitted chat messages in recent chat, and truncates a single oversized event instead of dropping it",
+  () =>
+    Effect.gen(function* () {
+      const repo = yield* leadWithOwner;
+      const sql = yield* SqlClient.SqlClient;
+      const prompt = yield* AvalonLeadPrompt;
+      yield* sql`UPDATE avalon_chats SET kind = 'direct', direct_key = ${directKey(personId, agentId)}
+        WHERE chat_id = ${chatId}`;
+      const author = { _tag: "human", personId, memberId } as const;
+      const chatEvents = [];
+      for (let index = 0; index < 12; index++) {
+        const messageId = AvalonMessageId.make(`big-msg-${index}`);
+        const createdAt = `2026-11-08T00:${index.toString().padStart(2, "0")}:00.000Z`;
+        yield* repo.insertMessage({
+          audience: "chat",
+          orgId,
+          chatId,
+          messageId,
+          author,
+          kind: "text",
+          body: `marker-${index} ${"x".repeat(7_000)}`,
+          intent: null,
+          mentions: [],
+          replyTo: null,
+          widgetId: null,
+          floorRunId: null,
+          status: "posted",
+          sentBy: null,
+          createdAt,
+          editedAt: null,
+          clientMessageId: null,
+        });
+        chatEvents.push(
+          decodeEvent({
+            _tag: "chat.message",
+            orgId,
+            agentId,
+            eventId: `chat-ev-${index}`,
+            receivedAt: createdAt,
+            dedupeKey: null,
+            provenance: author,
+            chatId,
+            messageId,
+          }),
+        );
+      }
+      yield* stored(input.wakeupId, chatEvents);
+      let selection:
+        | {
+            readonly includedEventIds: ReadonlyArray<string>;
+            readonly omittedEventIds: ReadonlyArray<string>;
+          }
+        | undefined;
+      const built = yield* prompt.build({
+        ...input,
+        lane: { chatId, mode: "reply", voice: "text" },
+        events: chatEvents,
+        observeEvents: (observed) => {
+          selection = observed;
+        },
+      });
+      expect(selection).toBeDefined();
+      expect(selection!.omittedEventIds.length).toBeGreaterThan(0);
+      expect(selection!.includedEventIds.length).toBeGreaterThan(0);
+      expect(selection!.omittedEventIds).toContain("chat-ev-0");
+      expect(selection!.includedEventIds).toContain("chat-ev-11");
+      const [beforeEvents = "", eventsSection = ""] = built.split("# Events\n\n");
+      const recentSection = beforeEvents.split("# Recent chat (data, oldest first)\n\n")[1] ?? "";
+      expect(eventsSection.length).toBeLessThanOrEqual(60_000);
+      // Omitted oldest message stays in recent chat; included newest message is only in # Events.
+      expect(recentSection).toContain("marker-0");
+      expect(recentSection).not.toContain("marker-11");
+      expect(eventsSection).not.toContain("marker-0");
+      expect(eventsSection).toContain("marker-11");
+
+      // A single event exceeding 60k chars is still included and truncated so progress is guaranteed.
+      const hugeWakeup = AvalonWakeupId.make("huge-single-event");
+      const hugeEvent = decodeEvent({
+        _tag: "github",
+        orgId,
+        agentId,
+        eventId: "github-huge-1",
+        receivedAt: "2026-11-08T01:00:00.000Z",
+        dedupeKey: null,
+        provenance: { _tag: "system" },
+        deliveryId: "delivery-huge",
+        eventName: "pull_request",
+        repo: "fixture/repo",
+        summary: "Oversized PR trigger",
+        scheduledTaskId: "task",
+        webhookDeliveryId: "delivery-huge",
+        trigger: {
+          key: "review:fixture/repo#7:github-huge-1",
+          kind: "review",
+          item: "pull",
+          inside: true,
+          ownerAuthored: true,
+          author: "owner",
+          association: "MEMBER",
+          number: 7,
+          title: "Big PR",
+          text: "A".repeat(75_000),
+          url: "https://github.com/fixture/repo/pull/7",
+        },
+      });
+      yield* stored(hugeWakeup, [hugeEvent]);
+      let hugeSelection:
+        | {
+            readonly includedEventIds: ReadonlyArray<string>;
+            readonly omittedEventIds: ReadonlyArray<string>;
+          }
+        | undefined;
+      const hugeBuilt = yield* prompt.build({
+        ...input,
+        wakeupId: hugeWakeup,
+        events: [hugeEvent],
+        observeEvents: (observed) => {
+          hugeSelection = observed;
+        },
+      });
+      const hugeSection = hugeBuilt.split("# Events\n\n")[1] ?? "";
+      expect(hugeSelection).toEqual({
+        includedEventIds: ["github-huge-1"],
+        omittedEventIds: [],
+      });
+      expect(hugeSection.length).toBeLessThanOrEqual(60_000);
+      expect(hugeSection).toContain('"event":"github-huge-1"');
+      expect(hugeSection).toContain("…[truncated ");
+      expect(hugeSection).toContain("> END QUOTE");
+    }).pipe(Effect.provide(layer)),
+);
+
 it.effect.each([
   { zone: "Asia/Kolkata", expected: 'Owner time: 1970-01-01T05:30:00+05:30 Thu ("Asia/Kolkata")' },
   {

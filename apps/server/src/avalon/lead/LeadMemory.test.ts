@@ -1803,7 +1803,7 @@ it.live(
           yield* git(remote, ["ls-tree", "-r", "--name-only", "main"]),
           reminder.itemId,
         );
-        const openDeferrals = (status: "open" | "done") =>
+        const openDeferrals = (status: "open" | "done" | "cancelled") =>
           service
             .search(scope, { kind: "deferral", status })
             .pipe(Effect.map((items) => items.map((item) => item.id)));
@@ -1830,8 +1830,23 @@ it.live(
           found !== undefined && "due" in found ? found.due : undefined,
           "2026-11-16T03:30:00.000Z",
         );
+        assert.notInclude(
+          (yield* service.search(scope, {
+            kind: "deferral",
+            dueBefore: "2026-11-10T00:00:00Z",
+          })).map((item) => item.id),
+          reminder.itemId,
+        );
+        assert.include(
+          (yield* service.search(scope, {
+            kind: "deferral",
+            dueAfter: "2026-11-10T00:00:00Z",
+          })).map((item) => item.id),
+          reminder.itemId,
+        );
         yield* runOf(`state = 'undone'`);
         assert.notInclude(yield* openDeferrals("open"), reminder.itemId);
+        assert.include(yield* openDeferrals("cancelled"), reminder.itemId);
         assert.strictEqual(
           whole(yield* service.read(scope, { id: reminder.itemId })).head.status,
           "cancelled",

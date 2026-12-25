@@ -11,6 +11,7 @@ import {
   type AvalonChatId,
   type AvalonChatMember,
   type AvalonEvent,
+  type AvalonEventId,
   type AvalonGitHubNotifyMode,
   type AvalonGithubTrigger,
   githubWakeHasShell,
@@ -240,7 +241,10 @@ export class AvalonLeadPrompt extends Context.Service<
     >;
     /** Messages that arrived in the lane while the wake-up ran, quoted exactly as `build` does. */
     readonly steer: (
-      input: Pick<AvalonLeadPromptInput, "orgId" | "agentId" | "wakeupId" | "events"> & {
+      input: Pick<
+        AvalonLeadPromptInput,
+        "orgId" | "agentId" | "wakeupId" | "events" | "observeEvents"
+      > & {
         /** The session's first steer; later ones carry only their events. */
         readonly first: boolean;
       },
@@ -521,10 +525,56 @@ export class AvalonLeadPrompt extends Context.Service<
               ? Option.none()
               : Option.filter(item, (found) => reaches("shared", found, stored.value));
           });
-          for (const event of input.events.toSorted(
+          const sorted = input.events.toSorted(
             (left, right) =>
               DateTime.toEpochMillis(left.receivedAt) - DateTime.toEpochMillis(right.receivedAt),
-          )) {
+          );
+          type RenderedEvent = {
+            readonly event: AvalonEvent;
+            readonly chunks: ReadonlyArray<string>;
+            readonly silent: boolean;
+            readonly fromOwner: boolean;
+            readonly replyDue: boolean;
+            readonly askedIn: ReadonlyArray<string>;
+            readonly items: ReadonlyArray<{
+              readonly itemId: string;
+              readonly sourceEvent?: string;
+            }>;
+          };
+          const rendered: RenderedEvent[] = [];
+          let currentEvent:
+            | {
+                readonly event: AvalonEvent;
+                readonly eventsFrom: number;
+                readonly silentFrom: number;
+                readonly askedInFrom: number;
+                readonly itemsFrom: number;
+              }
+            | undefined;
+          const flushEvent = () => {
+            if (currentEvent === undefined) return;
+            rendered.push({
+              event: currentEvent.event,
+              chunks: events.slice(currentEvent.eventsFrom),
+              silent: silent > currentEvent.silentFrom,
+              fromOwner,
+              replyDue,
+              askedIn: askedIn.slice(currentEvent.askedInFrom),
+              items: items.slice(currentEvent.itemsFrom),
+            });
+            currentEvent = undefined;
+          };
+          for (const event of sorted) {
+            flushEvent();
+            fromOwner = true;
+            replyDue = false;
+            currentEvent = {
+              event,
+              eventsFrom: events.length,
+              silentFrom: silent,
+              askedInFrom: askedIn.length,
+              itemsFrom: items.length,
+            };
             if (event._tag === "pulse" && event.rule !== undefined) {
               const checked =
                 input.laneChatId === event.chatId && input.events.length === 1
@@ -1292,7 +1342,56 @@ export class AvalonLeadPrompt extends Context.Service<
                 events.push(yield* quotedRef(orgId, agentId, input.wakeupId, ref, shown, view));
             }
           }
-          yield* sourcesShown({ orgId, wakeupId: input.wakeupId, eventIds: askedIn }).pipe(
+          flushEvent();
+          const nonEmpty = rendered.filter((entry) => entry.chunks.length > 0);
+          const hasNonSilent = nonEmpty.some((entry) => !entry.silent);
+          // A scheduled run or card tap that waited past its time: the person was told it's late.
+          const lateRows =
+            hasNonSilent && sorted.length > 0
+              ? yield* sql<{ messageId: string }>`SELECT message_id AS "messageId"
+                FROM avalon_messages WHERE org_id = ${orgId} AND message_id IN ${sql.in(
+                  sorted.map((event) => lateNoticeId(event.eventId)),
+                )}`.pipe(
+                  Effect.catch(readFailed("Avalon late notices unavailable")),
+                  Effect.map((rows) => rows ?? []),
+                )
+              : [];
+          const lateIds = lateRows.map((row) => row.messageId.slice(LATE_NOTICE_PREFIX.length));
+          // Later runs of the same schedule that came due while this one waited, folded into it.
+          const foldedRows =
+            hasNonSilent && sorted.length > 0
+              ? yield* sql<{ eventId: string; n: number }>`SELECT event_id AS "eventId",
+                  json_extract(json, '$._folded') AS n
+                FROM avalon_events WHERE org_id = ${orgId} AND event_id IN ${sql.in(
+                  sorted.map((event) => event.eventId),
+                )} AND json_extract(json, '$._folded') > 0`.pipe(
+                  Effect.catch(readFailed("Avalon folded runs unavailable")),
+                  Effect.map((rows) => rows ?? []),
+                )
+              : [];
+          const suffixFor = (keptIds: ReadonlySet<AvalonEventId>) => {
+            const keptLate = lateIds.filter((id) => keptIds.has(id as AvalonEventId));
+            const keptFolded = foldedRows.filter((row) =>
+              keptIds.has(row.eventId as AvalonEventId),
+            );
+            return [
+              ...(keptLate.length > 0 ? [lateLine(keptLate)] : []),
+              ...keptFolded.map((row) => coversLine(row.eventId, row.n)),
+            ];
+          };
+          const boundEntries = nonEmpty.map((entry) => ({
+            eventId: entry.event.eventId,
+            chunks: entry.chunks,
+          }));
+          const initialBound = boundRenderedEvents(boundEntries, { suffixFor });
+          const initialOmitted = new Set<string>(initialBound.omittedEventIds);
+          const candidateEntries = rendered.filter(
+            (entry) => !initialOmitted.has(entry.event.eventId),
+          );
+          const candidateEvents = candidateEntries.map((entry) => entry.event);
+          const includedAskedIn = candidateEntries.flatMap((entry) => entry.askedIn);
+          const includedItems = candidateEntries.flatMap((entry) => entry.items);
+          yield* sourcesShown({ orgId, wakeupId: input.wakeupId, eventIds: includedAskedIn }).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
             Effect.catch((cause) =>
               Effect.logWarning("Avalon couldn't record what a prompt's reminders carry", cause),
@@ -1300,11 +1399,11 @@ export class AvalonLeadPrompt extends Context.Service<
           );
           // What an outside-read turn set up or passed on starts this one outside-read too.
           // Not a warning: an unmarked turn could start a task from what it shows.
-          const mailShown = input.events
+          const mailShown = candidateEvents
             .flatMap((event) => (event._tag === "pulse" ? (event.outside ?? []) : []))
             .filter((line) => line.source === "mail");
           // A person's own mailbox digest: its source reads in detail to that person alone.
-          const ownDigest = input.events.find(
+          const ownDigest = candidateEvents.find(
             (event) => event._tag === "pulse" && event.mailDigest !== undefined,
           );
           const own =
@@ -1314,8 +1413,8 @@ export class AvalonLeadPrompt extends Context.Service<
           const follows = yield* inheritOutside({
             orgId,
             wakeupId: input.wakeupId,
-            eventIds: input.events.map((event) => event.eventId),
-            items,
+            eventIds: candidateEvents.map((event) => event.eventId),
+            items: includedItems,
             showsReads:
               mailShown[0] === undefined
                 ? undefined
@@ -1329,13 +1428,15 @@ export class AvalonLeadPrompt extends Context.Service<
                     },
                   ],
             // A mail rule's run is outside-read the same way; its cards say it was a rule's run.
-            shows: input.events.some((event) => event._tag === "pulse" && event.rule !== undefined)
+            shows: candidateEvents.some(
+              (event) => event._tag === "pulse" && event.rule !== undefined,
+            )
               ? "mail-rule"
-              : input.events.some(
+              : candidateEvents.some(
                     (event) => event._tag === "pulse" && (event.outside?.length ?? 0) > 0,
                   )
                 ? "check-in"
-                : input.events.some(
+                : candidateEvents.some(
                       (event) =>
                         event._tag === "github" &&
                         (event.askedBy !== undefined ||
@@ -1343,7 +1444,7 @@ export class AvalonLeadPrompt extends Context.Service<
                           !githubWakeHasShell(event.trigger)),
                     )
                   ? "github"
-                  : input.events.some((event) => event._tag === "bills.read")
+                  : candidateEvents.some((event) => event._tag === "bills.read")
                     ? "bills.read"
                     : undefined,
           }).pipe(
@@ -1357,7 +1458,7 @@ export class AvalonLeadPrompt extends Context.Service<
                 }),
             ),
           );
-          const outsidePromptTexts = input.events.flatMap((event) =>
+          const outsidePromptTexts = candidateEvents.flatMap((event) =>
             event._tag === "pulse"
               ? (event.outside ?? []).flatMap((line) => [line.subject, line.where])
               : event._tag === "github"
@@ -1376,40 +1477,23 @@ export class AvalonLeadPrompt extends Context.Service<
             { orgId, agentId, wakeupId: input.wakeupId, ownerOnly },
             follows,
           ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-          // A scheduled run or card tap that waited past its time: the person was told it's late.
-          const late =
-            events.length > silent
-              ? yield* sql<{ messageId: string }>`SELECT message_id AS "messageId"
-                FROM avalon_messages WHERE org_id = ${orgId} AND message_id IN ${sql.in(
-                  input.events.map((event) => lateNoticeId(event.eventId)),
-                )}`.pipe(
-                  Effect.catch(readFailed("Avalon late notices unavailable")),
-                  Effect.map((rows) => rows ?? []),
-                )
-              : [];
-          if (late.length > 0)
-            events.push(
-              lateLine(late.map((row) => row.messageId.slice(LATE_NOTICE_PREFIX.length))),
-            );
-          // Later runs of the same schedule that came due while this one waited, folded into it.
-          const folded =
-            events.length > silent
-              ? yield* sql<{ eventId: string; n: number }>`SELECT event_id AS "eventId",
-                  json_extract(json, '$._folded') AS n
-                FROM avalon_events WHERE org_id = ${orgId} AND event_id IN ${sql.in(
-                  input.events.map((event) => event.eventId),
-                )} AND json_extract(json, '$._folded') > 0`.pipe(
-                  Effect.catch(readFailed("Avalon folded runs unavailable")),
-                  Effect.map((rows) => rows ?? []),
-                )
-              : [];
-          for (const row of folded) events.push(coversLine(row.eventId, row.n));
-          if (outsideLine !== undefined && events.length > 0) events.unshift(outsideLine);
+          const bounded =
+            outsideLine !== undefined && nonEmpty.length > 0
+              ? boundRenderedEvents(boundEntries, { prefix: [outsideLine], suffixFor })
+              : initialBound;
+          const omittedSet = new Set<string>(bounded.omittedEventIds);
+          const keptEntries = rendered.filter((entry) => !omittedSet.has(entry.event.eventId));
+          const includedEventIds = keptEntries.map((entry) => entry.event.eventId);
+          const keptSilent = keptEntries.filter((entry) => entry.silent).length;
+          const keptNonEmpty = keptEntries.some((entry) => entry.chunks.length > 0);
           return {
-            events,
-            fromOwner: fromOwner && events.length > 0,
-            replyDue,
-            silent: silent > 0 && silent === input.events.length,
+            events: bounded.keptChunks,
+            boundedText: bounded.text,
+            includedEventIds,
+            omittedEventIds: bounded.omittedEventIds,
+            fromOwner: keptNonEmpty && keptEntries.every((entry) => entry.fromOwner),
+            replyDue: keptEntries.some((entry) => entry.replyDue),
+            silent: keptSilent > 0 && keptSilent === keptEntries.length,
           };
         });
         // Retry resends the text only: a file belongs to one message. The message it repeats is the
@@ -1534,7 +1618,10 @@ export class AvalonLeadPrompt extends Context.Service<
           );
         });
         const steer = Effect.fn("AvalonLeadPrompt.steer")(function* (
-          input: Pick<AvalonLeadPromptInput, "orgId" | "agentId" | "wakeupId" | "events"> & {
+          input: Pick<
+            AvalonLeadPromptInput,
+            "orgId" | "agentId" | "wakeupId" | "events" | "observeEvents"
+          > & {
             readonly first: boolean;
           },
         ) {
@@ -1557,9 +1644,15 @@ export class AvalonLeadPrompt extends Context.Service<
                   ? "Outside issue triage wakes alone"
                   : "An outside review wakes alone",
             });
-          const { events, fromOwner } = yield* quoteEvents(input);
-          if (!input.first) return boundedEvents(events);
-          const reopened = yield* repliesAgain(input).pipe(Effect.orElseSucceed(() => false));
+          const { boundedText, fromOwner, includedEventIds, omittedEventIds } =
+            yield* quoteEvents(input);
+          input.observeEvents?.({ includedEventIds, omittedEventIds });
+          if (!input.first) return boundedText;
+          const includedSet = new Set<string>(includedEventIds);
+          const includedEvents = input.events.filter((event) => includedSet.has(event.eventId));
+          const reopened = yield* repliesAgain({ ...input, events: includedEvents }).pipe(
+            Effect.orElseSucceed(() => false),
+          );
           // Rakazo's wording; who sent it comes from each quote's stored role, never this line.
           return [
             `${
@@ -1567,7 +1660,7 @@ export class AvalonLeadPrompt extends Context.Service<
                 ? "The owner sent this while you were working"
                 : "This arrived in the chat you are answering while you were working"
             }${reopened ? ", so from here your plain text is posted as your reply" : ""}:`,
-            boundedEvents(events),
+            boundedText,
             STEER_CLOSING,
           ].join("\n\n");
         });
@@ -1797,7 +1890,11 @@ export class AvalonLeadPrompt extends Context.Service<
                     ? "Outside issue triage wakes alone"
                     : "An outside review wakes alone",
               });
-            const { events } = yield* quoteEvents({ ...input, audience: "shared" });
+            const { events, boundedText, includedEventIds, omittedEventIds } = yield* quoteEvents({
+              ...input,
+              audience: "shared",
+            });
+            input.observeEvents?.({ includedEventIds, omittedEventIds });
             const now = yield* Clock.currentTimeMillis;
             const zone: LeadContext["zone"] = { _tag: "unavailable" };
             const timeZone = undefined;
@@ -1840,7 +1937,7 @@ export class AvalonLeadPrompt extends Context.Service<
               speakers: () => Effect.undefined,
               recent: [],
               reactionFeedback: () => Effect.succeed([]),
-              boundedEvents,
+              boundedEvents: () => boundedText,
               boundedRecent,
               unreadLines,
               setInChatLine,
@@ -1889,29 +1986,11 @@ export class AvalonLeadPrompt extends Context.Service<
             inspectingStanding ? turnAudience(input) : effectiveAudience(input)
           ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
           const ownerOnly = audience === "owner_only";
-          // A shared turn reads the lane only when it was asked there: a reminder from a group
-          // answers in the owner's direct chat, whose history stays the owner's.
-          const lane =
-            ownerOnly ||
-            input.events.some(
-              (event) =>
-                (event._tag === "chat.message" ||
-                  event._tag === "widget.action" ||
-                  event._tag === "chat.reaction" ||
-                  event._tag === "task.finished") &&
-                event.chatId === input.lane?.chatId,
-            )
-              ? input.lane
-              : undefined;
-          const quoted = new Set(
-            input.events.flatMap((event) =>
-              event._tag === "chat.message" || event._tag === "widget.action"
-                ? [event.messageId]
-                : [],
-            ),
-          );
           // The lane's last messages, as the lead's own chat view sees them; events quote theirs.
-          const recentMessages = Effect.fnUntraced(function* (chatId: AvalonChatId) {
+          const recentMessages = Effect.fnUntraced(function* (
+            chatId: AvalonChatId,
+            quoted: ReadonlySet<string>,
+          ) {
             const member = yield* chat.activeMember({
               orgId,
               chatId,
@@ -2051,25 +2130,54 @@ export class AvalonLeadPrompt extends Context.Service<
             room == null
               ? undefined
               : new Map(room.map(({ member, name }) => [member.memberId as string, name]));
+          const { events, boundedText, includedEventIds, omittedEventIds, replyDue, silent } =
+            yield* quoteEvents({
+              ...input,
+              laneChatId: input.lane?.chatId,
+              names,
+              audience,
+            });
+          input.observeEvents?.({ includedEventIds, omittedEventIds });
+          const includedSet = new Set<string>(includedEventIds);
+          const includedEvents =
+            omittedEventIds.length === 0
+              ? input.events
+              : input.events.filter((event) => includedSet.has(event.eventId));
           // A brief is sent on a quiet day too (`pulse/checkIn.ts`), so it is never told to stay silent.
-          const briefDue = input.events.some(
+          const briefDue = includedEvents.some(
             (event) =>
               isMorningCheckIn(event) ||
               isEveningCheckIn(event) ||
               (event._tag === "pulse" && wantsWeekly([event])),
           );
-          const { events, replyDue, silent } = yield* quoteEvents({
-            ...input,
-            laneChatId: input.lane?.chatId,
-            names,
-            audience,
-          });
           if (silent && !briefDue && input.skipSilent === true)
             return yield* new AvalonLeadPromptError({
               orgId,
               reason: "No work for this wake-up",
               silent: true,
             });
+          // A shared turn reads the lane only when it was asked there: a reminder from a group
+          // answers in the owner's direct chat, whose history stays the owner's.
+          const lane =
+            ownerOnly ||
+            includedEvents.some(
+              (event) =>
+                (event._tag === "chat.message" ||
+                  event._tag === "widget.action" ||
+                  event._tag === "chat.reaction" ||
+                  event._tag === "task.finished") &&
+                event.chatId === input.lane?.chatId,
+            )
+              ? input.lane
+              : undefined;
+          // Exclude only messages actually included in # Events; omitted events stay visible in recent chat.
+          const quoted = new Set(
+            includedEvents.flatMap((event) =>
+              event._tag === "chat.message" || event._tag === "widget.action"
+                ? [event.messageId]
+                : [],
+            ),
+          );
           const outsideMemoryStamps = Effect.fn("AvalonLeadPrompt.outsideMemoryStamps")(
             function* () {
               const rows = yield* sql<{ itemId: string; outsideSource: string }>`
@@ -2194,7 +2302,7 @@ export class AvalonLeadPrompt extends Context.Service<
           const recent =
             lane === undefined
               ? []
-              : yield* recentMessages(lane.chatId).pipe(
+              : yield* recentMessages(lane.chatId, quoted).pipe(
                   Effect.catch(readFailed("Avalon recent chat unavailable")),
                 );
           const now = yield* Clock.currentTimeMillis;
@@ -2272,7 +2380,7 @@ export class AvalonLeadPrompt extends Context.Service<
           });
 
           const leadContext: LeadContext = {
-            input,
+            input: omittedEventIds.length === 0 ? input : { ...input, events: includedEvents },
             orgId,
             agentId,
             memoryHead,
@@ -2324,7 +2432,7 @@ export class AvalonLeadPrompt extends Context.Service<
                   ),
                 ),
               ),
-            boundedEvents,
+            boundedEvents: () => boundedText,
             boundedRecent,
             unreadLines,
             setInChatLine,
@@ -3300,24 +3408,131 @@ export const githubTriggerEvent = (
     { event: eventId, repo, ...trigger },
   )}`;
 
-function boundedEvents(events: ReadonlyArray<string>): string {
-  let length = events.reduce((sum, event) => sum + event.length + 2, -2);
-  let omitted = 0;
-  const note = () => `${omitted} earlier events omitted`;
-  while (length + (omitted > 0 ? note().length + 2 : 0) > eventsLimit && omitted < events.length) {
-    length -= (events[omitted]?.length ?? 0) + 2;
-    omitted++;
-  }
+function dedupeEventChunks(chunks: ReadonlyArray<string>): ReadonlyArray<string> {
   // A line the event just before also carried, such as "This reminder is due now.", is said once;
   // after a different kind of event it is said again, so it stays with its own quote.
   let before = new Set<string>();
-  const kept = events.slice(omitted).map((event) => {
-    const paragraphs = event.split("\n\n");
-    const said = before;
-    before = new Set(paragraphs);
-    return paragraphs
-      .filter((paragraph) => paragraph.startsWith(">") || !said.has(paragraph))
-      .join("\n\n");
-  });
-  return [...(omitted > 0 ? [note()] : []), ...kept].join("\n\n");
+  return chunks
+    .map((chunk) => {
+      const paragraphs = chunk.split("\n\n");
+      const said = before;
+      before = new Set(paragraphs);
+      return paragraphs
+        .filter((paragraph) => paragraph.startsWith(">") || !said.has(paragraph))
+        .join("\n\n");
+    })
+    .filter((chunk) => chunk !== "");
+}
+
+function truncateEventSection(
+  header: ReadonlyArray<string>,
+  bodyChunks: ReadonlyArray<string>,
+  suffix: ReadonlyArray<string>,
+  limit: number,
+): string {
+  const headText = header.length === 0 ? "" : `${header.join("\n\n")}\n\n`;
+  const tailText = suffix.length === 0 ? "" : `\n\n${suffix.join("\n\n")}`;
+  const available = limit - headText.length - tailText.length;
+  const body = bodyChunks.join("\n\n");
+  if (available <= 0)
+    return cutText([...header, ...bodyChunks, ...suffix].join("\n\n"), limit, {
+      boundary: "codeUnit",
+    });
+  if (body.length <= available) return `${headText}${body}${tailText}`;
+  const unclosed = (prefix: string) => {
+    let open = 0;
+    for (const line of prefix.split("\n")) {
+      if (line.startsWith("> BEGIN QUOTE:")) open++;
+      else if (line === "> END QUOTE" && open > 0) open--;
+    }
+    return open > 0;
+  };
+  const marker = (omittedChars: number, closeQuote: boolean) =>
+    closeQuote
+      ? `\n> …[truncated ${omittedChars} chars]\n> END QUOTE`
+      : `…[truncated ${omittedChars} chars]`;
+  const closeQuote = unclosed(body.slice(0, available));
+  let keep = Math.max(0, available - marker(body.length, closeQuote).length);
+  for (let i = 0; i < 3; i++) {
+    const code = keep > 0 ? body.charCodeAt(keep - 1) : 0;
+    const safeKeep = code >= 0xd800 && code <= 0xdbff ? keep - 1 : keep;
+    const omittedChars = body.length - safeKeep;
+    const mark = marker(omittedChars, unclosed(body.slice(0, safeKeep)));
+    if (safeKeep + mark.length <= available) {
+      keep = safeKeep;
+      break;
+    }
+    keep = Math.max(0, available - mark.length);
+  }
+  const code = keep > 0 ? body.charCodeAt(keep - 1) : 0;
+  const safeKeep = code >= 0xd800 && code <= 0xdbff ? keep - 1 : keep;
+  const prefix = body.slice(0, safeKeep);
+  const mark = marker(body.length - safeKeep, unclosed(prefix));
+  const clipped =
+    safeKeep + mark.length <= available
+      ? `${prefix}${mark}`
+      : cutText(body, available, { boundary: "codeUnit" });
+  return `${headText}${clipped}${tailText}`;
+}
+
+function boundRenderedEvents(
+  entries: ReadonlyArray<{
+    readonly eventId: AvalonEventId;
+    readonly chunks: ReadonlyArray<string>;
+  }>,
+  options?: {
+    readonly prefix?: ReadonlyArray<string>;
+    readonly suffixFor?: (keptIds: ReadonlySet<AvalonEventId>) => ReadonlyArray<string>;
+    readonly limit?: number;
+  },
+): {
+  readonly text: string;
+  readonly keptChunks: ReadonlyArray<string>;
+  readonly includedEventIds: ReadonlyArray<AvalonEventId>;
+  readonly omittedEventIds: ReadonlyArray<AvalonEventId>;
+} {
+  const limit = options?.limit ?? eventsLimit;
+  const prefix = options?.prefix ?? [];
+  if (entries.length === 0)
+    return { text: "", keptChunks: [], includedEventIds: [], omittedEventIds: [] };
+  const entryLengths = entries.map((entry) =>
+    entry.chunks.reduce((sum, chunk) => sum + chunk.length + 2, -2),
+  );
+  const prefixLength = prefix.reduce((sum, chunk) => sum + chunk.length + 2, 0);
+  let length = entryLengths.reduce((sum, len) => sum + len + 2, -2);
+  let omitted = 0;
+  const note = (count: number) => `${count} earlier events omitted`;
+  // Always keep at least the newest event so a single oversized event still makes progress.
+  while (
+    length + prefixLength + (omitted > 0 ? note(omitted).length + 2 : 0) > limit &&
+    omitted < entries.length - 1
+  ) {
+    length -= (entryLengths[omitted] ?? 0) + 2;
+    omitted++;
+  }
+  const renderFor = (drop: number) => {
+    const keptEntries = entries.slice(drop);
+    const keptIds = new Set(keptEntries.map((entry) => entry.eventId));
+    const keptChunks = keptEntries.flatMap((entry) => entry.chunks);
+    const deduped = dedupeEventChunks(keptChunks);
+    const suffix = options?.suffixFor?.(keptIds) ?? [];
+    const header = [...(drop > 0 ? [note(drop)] : []), ...prefix];
+    const text = [...header, ...deduped, ...suffix].join("\n\n");
+    return { keptEntries, keptChunks, deduped, header, suffix, text };
+  };
+  let rendered = renderFor(omitted);
+  while (rendered.text.length > limit && omitted < entries.length - 1) {
+    omitted++;
+    rendered = renderFor(omitted);
+  }
+  const text =
+    rendered.text.length <= limit
+      ? rendered.text
+      : truncateEventSection(rendered.header, rendered.deduped, rendered.suffix, limit);
+  return {
+    text,
+    keptChunks: rendered.keptChunks,
+    includedEventIds: rendered.keptEntries.map((entry) => entry.eventId),
+    omittedEventIds: entries.slice(0, omitted).map((entry) => entry.eventId),
+  };
 }

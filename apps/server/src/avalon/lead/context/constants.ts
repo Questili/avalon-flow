@@ -212,6 +212,10 @@ export interface AvalonLeadPromptInput {
   readonly rulesHead?: string;
   readonly budgetContext?: string;
   readonly observePrompt?: (fingerprint: PromptFingerprint) => void;
+  readonly observeEvents?: (selection: {
+    readonly includedEventIds: ReadonlyArray<AvalonEventId>;
+    readonly omittedEventIds: ReadonlyArray<AvalonEventId>;
+  }) => void;
   /** The chat the lead's plain text goes to; see the reply bridge. */
   readonly lane?: {
     readonly chatId: AvalonChatId;

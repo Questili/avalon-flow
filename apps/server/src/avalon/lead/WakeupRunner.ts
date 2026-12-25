@@ -444,6 +444,7 @@ const make = Effect.gen(function* () {
           ...(holdUntil === undefined ? {} : { holdUntil }),
           ...(retryInterruptedMessages ? { retryInterruptedMessages } : {}),
         });
+        yield* preserveFollowUpGrant(row.orgId, row.agentId, row.wakeupId, now);
         // Quiet only when the turn really went back to wait, untouched: after something visible,
         // its unanswered events stopped instead, and that is said.
         if (quiet && (finished.stranded > 0 || finished.replied > 0)) quiet = false;
@@ -1565,12 +1566,90 @@ const make = Effect.gen(function* () {
       Effect.logWarning("Avalon couldn't close its quiet run cards", { cause }),
     ),
   );
+  const preserveFollowUpGrant = Effect.fn("WakeupRunner.preserveFollowUpGrant")(function* (
+    orgId: AvalonOrgId,
+    agentId: AvalonAgentId,
+    wakeupId: AvalonWakeupId,
+    now: number,
+  ) {
+    // If this wake-up consumed the latest open floor run's grant (for instance, a new message
+    // opened a fresh run mid-turn while steering was closed) and queued person events still wait
+    // for this agent in that chat, leave one fresh grant on that open run for the follow-up turn.
+    const runs = yield* sql<{ runId: string; chatId: string }>`
+      SELECT r.run_id AS "runId", r.chat_id AS "chatId"
+      FROM avalon_floor_runs r
+      JOIN avalon_chat_members m ON m.org_id = r.org_id AND m.chat_id = r.chat_id
+        AND m.principal_kind = 'agent' AND m.agent_id = ${agentId} AND m.left_at IS NULL
+      JOIN avalon_agents a ON a.org_id = r.org_id AND a.agent_id = ${agentId}
+        AND a.retired_at IS NULL
+      WHERE r.org_id = ${orgId} AND r.state = 'open'
+        AND EXISTS (SELECT 1 FROM avalon_floor_grants g
+          WHERE g.org_id = r.org_id AND g.run_id = r.run_id AND g.agent_id = ${agentId}
+            AND g.consumed_wakeup_id = ${wakeupId})
+        AND NOT EXISTS (SELECT 1 FROM avalon_floor_grants u
+          WHERE u.org_id = r.org_id AND u.run_id = r.run_id AND u.agent_id = ${agentId}
+            AND u.consumed_at IS NULL)
+        AND EXISTS (SELECT 1 FROM avalon_events e
+          WHERE e.org_id = r.org_id AND e.agent_id = ${agentId} AND e.state = 'queued'
+            AND e.replied_at IS NULL AND e.tag IN ${sql.in(PERSON_TAGS)}
+            AND json_extract(e.json, '$.chatId') = r.chat_id)
+      ORDER BY r.opened_at DESC, r.rowid DESC`;
+    for (const run of runs) {
+      yield* sql`INSERT INTO avalon_floor_grants (org_id, token, run_id, chat_id, agent_id, expires_at)
+        VALUES (${orgId}, ${`split:${yield* ulid}`}, ${run.runId}, ${run.chatId}, ${agentId}, ${now + RUN_SILENCE_MS})`;
+    }
+  });
+  const releaseOmitted = Effect.fn("WakeupRunner.releaseOmitted")(function* (
+    orgId: AvalonOrgId,
+    agentId: AvalonAgentId,
+    wakeupId: AvalonWakeupId,
+    omittedEvents: ReadonlyArray<AvalonEvent>,
+  ) {
+    if (omittedEvents.length === 0) return;
+    const eventIds = omittedEvents.map((event) => event.eventId);
+    const now = yield* Clock.currentTimeMillis;
+    const personChats = [
+      ...new Set(
+        omittedEvents.flatMap((event) =>
+          isPersonTag(event._tag) && "chatId" in event ? [event.chatId] : [],
+        ),
+      ),
+    ];
+    yield* sql.withTransaction(
+      Effect.gen(function* () {
+        yield* queue.release({
+          orgId,
+          wakeupId,
+          eventIds,
+          notBefore: now,
+          countAttempt: false,
+        });
+        yield* sql`UPDATE avalon_wakeups SET event_ids = (
+          SELECT COALESCE(json_group_array(value), '[]') FROM json_each(event_ids)
+          WHERE value NOT IN ${sql.in(eventIds)}
+        ) WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId} AND status = 'running'`;
+        // Splitting one claimed human batch across wake-ups keeps a reply grant on the open run so
+        // the next wake-up can still post its reply after this one consumes its own grant.
+        for (const chatId of personChats) {
+          yield* sql`INSERT INTO avalon_floor_grants (org_id, token, run_id, chat_id, agent_id, expires_at)
+            SELECT r.org_id, ${`split:${yield* ulid}`}, r.run_id, r.chat_id, ${agentId}, ${now + RUN_SILENCE_MS}
+            FROM avalon_floor_runs r
+            WHERE r.org_id = ${orgId} AND r.chat_id = ${chatId} AND r.state = 'open'
+              AND EXISTS (SELECT 1 FROM avalon_floor_grants g
+                WHERE g.org_id = r.org_id AND g.run_id = r.run_id AND g.agent_id = ${agentId}
+                  AND (g.consumed_at IS NULL OR g.consumed_wakeup_id = ${wakeupId}))
+            ORDER BY r.opened_at DESC, r.rowid DESC LIMIT 1`;
+        }
+      }),
+    );
+  });
   const wait = Effect.fn("WakeupRunner.wait")(
     function* (
       row: typeof RunningRow.Type,
       projectId: ProjectId,
       snapshot?: PendingSnapshot,
       recoveringInterruptedRun = false,
+      steeringOpen = true,
     ) {
       if (row.threadId === null || row.runId === null) return;
       const threadId = row.threadId;
@@ -1592,7 +1671,8 @@ const make = Effect.gen(function* () {
           AND substr(message_id, 1, ${steerPrefix.length}) = ${steerPrefix}`;
       const steering = {
         // A background run uses a different model, not the one chosen for people's messages.
-        open: steerHistory?.background !== 1,
+        // A wake-up that omitted older events leaves steering closed so those released events run next.
+        open: steerHistory?.background !== 1 && steeringOpen,
         turnEnded: yield* Deferred.make<void>(),
         turnChanged: yield* Deferred.make<void>(),
         nextOrdinal: (steerHistory?.count ?? 0) + 1,
@@ -1670,14 +1750,26 @@ const make = Effect.gen(function* () {
         const first = !steering.framed;
         steering.framed = true;
         const deliver = Effect.gen(function* () {
+          let omittedSteerIds: ReadonlyArray<AvalonEventId> = [];
+          const steerText = yield* prompt.steer({
+            orgId,
+            agentId,
+            wakeupId,
+            events,
+            first,
+            observeEvents: ({ omittedEventIds }) => {
+              omittedSteerIds = omittedEventIds;
+            },
+          });
+          if (omittedSteerIds.length > 0) {
+            const omittedSet = new Set<string>(omittedSteerIds);
+            const omittedSteerEvents = events.filter((event) => omittedSet.has(event.eventId));
+            events = events.filter((event) => !omittedSet.has(event.eventId));
+            steering.open = false;
+            yield* releaseOmitted(orgId, agentId, wakeupId, omittedSteerEvents);
+          }
           const { text, attachments, fileShown } = yield* turnContent.prepare({
-            text: yield* prompt.steer({
-              orgId,
-              agentId,
-              wakeupId,
-              events,
-              first,
-            }),
+            text: steerText,
             attachments: yield* prompt.attachments({ orgId, wakeupId, events }),
             billPhotos: billPhotoMode(events),
             offersBillsAdd: yield* offersBillsAdd(
@@ -2864,9 +2956,13 @@ const make = Effect.gen(function* () {
                 }).pipe(Effect.as(null)),
               ),
             );
+            let omittedEventIds: ReadonlyArray<AvalonEventId> = [];
             const promptInput: AvalonLeadPromptInput = {
               observePrompt: (fingerprint) => {
                 promptFingerprint = fingerprint;
+              },
+              observeEvents: ({ omittedEventIds: omitted }) => {
+                omittedEventIds = omitted;
               },
               orgId,
               agentId,
@@ -2912,6 +3008,12 @@ const make = Effect.gen(function* () {
                         : Effect.succeed(error.mailRuleHold),
               }),
             );
+            if (omittedEventIds.length > 0) {
+              const omittedSet = new Set<string>(omittedEventIds);
+              const omittedEvents = events.filter((event) => omittedSet.has(event.eventId));
+              events = events.filter((event) => !omittedSet.has(event.eventId));
+              yield* releaseOmitted(orgId, agentId, wakeupId, omittedEvents);
+            }
             if (rendered === "skipped") {
               yield* finishWakeup(row, "skipped");
               return;
@@ -3727,7 +3829,7 @@ const make = Effect.gen(function* () {
                 runId: run.id,
                 commandId: CommandId.make(`${STORED_ID.stopLaunch}${wakeupId}`),
               });
-            yield* wait(row, project.id, snapshot);
+            yield* wait(row, project.id, snapshot, false, omittedEventIds.length === 0);
           }).pipe(
             Effect.onError((cause) =>
               cleanup(row, Cause.hasInterrupts(cause), cause, snapshot).pipe(
