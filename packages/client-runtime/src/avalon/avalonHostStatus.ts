@@ -51,8 +51,9 @@ const STATE_LABELS = {
   failing: msg({ context: "a status: not working" })`Failing`,
 } satisfies Record<State, unknown>;
 
+/** Only failing services light the Settings gear dot; milder states stay readable inside Settings. */
 export const avalonComputerNeedsAttention = (rows: ReadonlyArray<AvalonHostStatusRow>) =>
-  rows.some((row) => row.state === "needs_attention" || row.state === "failing");
+  rows.some((row) => row.state === "failing");
 
 /** The page's control a row needing a person reuses; never a second copy of it. */
 export type AvalonHostStatusControl =

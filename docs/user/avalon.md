@@ -748,7 +748,7 @@ a plain time it keeps to it; say "around" or "-ish" for a loose one. The morning
 quiet day too. The evening summary comes only on a day with something to sum up, and only that
 day; another check-in with nothing to report stays quiet.
 
-Under **Your check-ins** in Settings (on the web, in **Profile**), choose which days the morning
+Under **Your check-ins** in **Settings → Notifications**, choose which days the morning
 check-in comes and when, and turn the afternoon and evening check-ins on or off and set their times.
 Any brief that lands during your quiet hours still posts to chat with its alert silenced; an evening
 summary whose day is already over isn't sent.
@@ -763,7 +763,7 @@ instead: on a working morning with something new about their clients, a "Good mo
 what needs them, their clients and what's coming up. Someone who may see Money also gets those
 Money lines on it, for what they may see, every morning until settled. It comes at the start of their working hours,
 or 08:00 on weekdays if they set none, with what is true at that minute; whatever stays open is also
-on **Home**. They change its time and days, or turn it off, under **Your check-ins** in Settings (on the web, in **Profile**). A change counts from the next time its time comes, so a page already sent today, or a
+on **Home**. They change its time and days, or turn it off, under **Your check-ins** in **Settings → Notifications**. A change counts from the next time its time comes, so a page already sent today, or a
 time already past, starts tomorrow.
 
 On your phone, open **Settings → Scheduled** and tap a check-in to change its time,

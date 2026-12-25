@@ -14,6 +14,7 @@ const AVALON_SETTING_ELSEWHERE: Readonly<Record<string, AvalonSettingsPage>> = {
   "avalon-who-can-message": "team",
   "thread-notifications": "notifications",
   "avalon-settle-read-chats": "notifications",
+  "avalon-my-check-ins": "notifications",
   "avalon-chat-opens-in": "appearance",
   ...AVALON_SETTING_PAGES,
 };

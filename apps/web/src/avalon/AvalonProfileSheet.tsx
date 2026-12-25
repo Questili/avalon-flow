@@ -34,7 +34,7 @@ import { MessageSquareIcon } from "lucide-react";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { avalonAwayLine } from "@t3tools/client-runtime/avalon/avalonAway";
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState } from "react";
 
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -290,11 +290,9 @@ type AvalonProfileFocus = "name" | "tags" | "skills" | "talk" | "hours" | "quiet
 
 /**
  * Someone's profile as rows, each opening the one form at its field: in the sheet, and as
- * Settings → Profile for your own, where `afterProfile` (your briefs) follows the rows.
+ * Settings → Profile for your own.
  */
-export function AvalonProfileBody(
-  props: AvalonProfileTarget & { readonly afterProfile?: ReactNode },
-) {
+export function AvalonProfileBody(props: AvalonProfileTarget) {
   const { environmentId, orgId, personId } = props;
   const { result, profile, mine, mayEdit, holding } = useAvalonProfileOf(
     environmentId,
@@ -351,7 +349,6 @@ export function AvalonProfileBody(
           name={mine ? null : profile.displayName}
         />
       ) : null}
-      {props.afterProfile}
       {mine ? (
         <AvalonMyDevices
           environmentId={environmentId}

@@ -88,8 +88,8 @@ publish card; see [Spaces](./avalon-spaces.md).
 - **"Undo that."** Say it in the chat, and the agent puts back what it just changed.
 - **Something on a schedule or a check-in:** ask in your chat ("pause the Monday report", "start it
   again", "run it now"). The reply says what it paused, who set it up and when. Or open it under
-  **Scheduled** and choose **Pause** or **Delete**. Change your own check-ins under **Your
-  check-ins** in Settings (on the web, in **Profile**).
+  **Scheduled** and choose **Pause** or **Delete**. Change your own check-ins under **Settings →
+  Notifications**.
 - **A workflow:** ask the Chief of staff to pause, resume or run it, or in its Space choose
   **Pause**. Waiting runs hold until you resume. **Stop pending runs** ends them. **Remove** takes a
   paused workflow away and keeps its history.

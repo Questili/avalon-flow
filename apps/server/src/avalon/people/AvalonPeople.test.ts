@@ -2953,6 +2953,74 @@ it.effect(
     }).pipe(Effect.scoped, Effect.provide(teamLayer)),
 );
 
+it.effect(
+  "someone back on the team finds the group that closed when it emptied; a deleted one stays gone",
+  () =>
+    Effect.gen(function* () {
+      const service = yield* People.AvalonPeople;
+      const chats = yield* Service.AvalonChatService;
+      const groups = yield* Groups.AvalonGroups;
+      const { owner } = yield* AvalonIdentity;
+      const { orgId } = owner;
+      yield* pairSession(ownerSession.sessionId);
+      const join = Effect.fn("test.join")(function* (
+        displayName: string,
+        personId?: AvalonPersonId,
+      ) {
+        const { secret } = yield* service.createInvite(ownerSession, {
+          orgId,
+          displayName,
+          ...(personId === undefined ? {} : { personId }),
+        });
+        const { person } = yield* service.accept({ secret });
+        return { _tag: "person" as const, orgId, personId: person.personId };
+      });
+      const mira = yield* join("Mira");
+      const tomas = yield* join("Tomas");
+      const group = (title: string, by: typeof mira, personIds: AvalonPersonId[]) =>
+        groups.create([by], { orgId, title, agentIds: [], personIds });
+      const theirs = yield* group("Stall", mira, [tomas.personId]);
+      const deleted = yield* group("Old plan", owner, [mira.personId]);
+      yield* chats.send(mira, {
+        chatId: theirs.chatId,
+        body: "Invented-stall-plan",
+        clientMessageId: "stall",
+      });
+      yield* TestClock.adjust(1_000);
+      yield* service.removeAccess(ownerSession, { orgId, personId: tomas.personId });
+      yield* TestClock.adjust(1_000);
+      yield* service.removeAccess(ownerSession, { orgId, personId: mira.personId });
+      assert.propertyVal(
+        yield* group("Late", owner, [mira.personId]).pipe(Effect.flip),
+        "reason",
+        "not_found",
+      );
+      yield* TestClock.adjust(1_000);
+      yield* groups.remove([owner], { chatId: deleted.chatId });
+
+      yield* join("Tomas", tomas.personId);
+      yield* join("Mira", mira.personId);
+      for (const who of [tomas, mira]) {
+        const [list] = yield* chats
+          .subscribeChats([who], {})
+          .pipe(Stream.take(1), Stream.runCollect);
+        assert.deepStrictEqual(
+          list?._tag === "snapshot" ? list.chats.map((chat) => chat.chatId) : [],
+          [theirs.chatId],
+        );
+        const { messages } = yield* chats.history(who, {
+          chatId: theirs.chatId,
+          beforeSeq: 1_000,
+          limit: 100,
+        });
+        assert.include(
+          messages.map((message) => message.body),
+          "Invented-stall-plan",
+        );
+      }
+    }).pipe(Effect.provide(teamLayer)),
+);
+
 const memberSession = (sessionId: AuthSessionId) => ({
   ...ownerSession,
   sessionId,

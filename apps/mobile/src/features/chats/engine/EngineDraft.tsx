@@ -27,6 +27,7 @@ import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
 import { Progress } from "../../../components/ui/Progress";
+import { resolveProgress } from "../../../components/ui/Progress.types";
 import { AvalonWorkTextField } from "../components/AvalonWorkPieces";
 import { engineIcon } from "./engineIcon";
 import { EngineNeedRow } from "./EngineNeedRow";
@@ -234,17 +235,23 @@ export function EngineChecking(props: {
   const gt = useGT();
   const working = props.progress?._tag === "working" ? props.progress : null;
   const label = gt`Checking it`;
+  const value = working === null || working.of === 0 ? 0 : working.done / working.of;
+  const progress = resolveProgress({ value });
   return (
     <ListSection footer={props.detail ?? gt`You can leave, and it carries on.`}>
-      <ListRowLayout
-        label={label}
-        meta={
-          <Progress
-            label={label}
-            value={working === null || working.of === 0 ? 0 : working.done / working.of}
-          />
+      <View
+        accessible
+        accessibilityRole="progressbar"
+        accessibilityLabel={label}
+        accessibilityValue={
+          progress === undefined ? undefined : { min: 0, max: 100, now: progress.now }
         }
-      />
+        accessibilityState={{ busy: progress === undefined }}
+      >
+        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <ListRowLayout label={label} meta={<Progress value={value} />} />
+        </View>
+      </View>
     </ListSection>
   );
 }
