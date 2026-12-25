@@ -44,6 +44,7 @@ import { AvalonChatsList, useAvalonChatsBar } from "./AvalonChatsScreen";
 import { AvalonStart } from "./components/AvalonReadyMadeSpaces";
 import { AvalonFilesPage } from "./AvalonFilesScreen";
 import { AvalonHomeSpaceTab } from "./AvalonHomeSpaceTab";
+import { AvalonSpacesTab } from "./AvalonSpacesTab";
 import {
   avalonHomeEnded,
   avalonMountedTabs,
@@ -325,7 +326,7 @@ function AvalonHomeTabs(props: {
     }
     if (body._tag === "finding") {
       return (
-        <AvalonWorkFrame title={props.titles?.[id] ?? gt`Files`}>
+        <AvalonWorkFrame title={props.titles?.[id] ?? (id === "spaces" ? gt`Spaces` : gt`Files`)}>
           <AvalonSkeletonStatus label={gt`Loading`}>
             <AvalonWorkRowSkeletons />
           </AvalonSkeletonStatus>
@@ -352,6 +353,8 @@ function AvalonHomeTabs(props: {
         />
       );
     }
+    if (body._tag === "spaces" && workTarget !== null)
+      return <AvalonSpacesTab target={workTarget} />;
     if (body._tag === "engine" && workTarget !== null) {
       return (
         <AvalonHomeSpaceTab

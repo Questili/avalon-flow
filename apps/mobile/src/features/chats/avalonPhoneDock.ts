@@ -13,16 +13,18 @@ import { isEngineIcon } from "./engine/engineIcon";
 export type AvalonPhoneSpaceTab = `engine:${string}`;
 
 /**
- * Every tab the phone dock can hold: Chats, Files, and the person's chosen Spaces. `start` comes
- * first, and only for an owner whose company has no Space.
+ * Every tab the phone dock can hold: Chats, Files, and what the person pinned: Spaces of their
+ * choice, and `spaces`, the list of them all. `start` comes first, and only for an owner whose
+ * company has no Space.
  */
-export type AvalonPhoneDockTab = "start" | "chats" | "files" | AvalonPhoneSpaceTab;
+export type AvalonPhoneDockTab = "start" | "chats" | "files" | AvalonPhonePin;
+export type AvalonPhonePin = "spaces" | AvalonPhoneSpaceTab;
 
 /** The icon of each Space on the dock, by tab. One that has none is left out. */
 export type AvalonPhoneDockIcons = Readonly<Record<string, AvalonEngineIcon>>;
 
-/** Maximum Spaces pinned on the phone dock so native bars stay within 5 tabs. */
-export const AVALON_PHONE_DOCK_MAX_SPACES = 3;
+/** Maximum pins on the phone dock so native bars stay within 5 tabs. */
+export const AVALON_PHONE_DOCK_MAX_PINS = 3;
 
 /** On every bar, in their default order. */
 const ALWAYS_TABS: readonly AvalonPhoneDockTab[] = ["chats", "files"];
@@ -44,7 +46,11 @@ export function avalonPhoneSpaceId(tab: string): string | null {
 }
 
 export function isAvalonPhoneDockTab(tab: string): tab is AvalonPhoneDockTab {
-  return tab === "start" || tab === "chats" || tab === "files" || avalonPhoneSpaceId(tab) !== null;
+  return tab === "start" || tab === "chats" || tab === "files" || isAvalonPhonePin(tab);
+}
+
+export function isAvalonPhonePin(tab: string): tab is AvalonPhonePin {
+  return tab === "spaces" || avalonPhoneSpaceId(tab) !== null;
 }
 
 export type AvalonPhoneSpaceCard = Pick<
@@ -61,11 +67,12 @@ export interface AvalonPhoneDockLayout<Card extends AvalonPhoneSpaceCard = Avalo
   readonly unpinnedSpaces: readonly AvalonSpacePlace<Card>[];
 }
 
-const isSpaceTab = (tab: string) => avalonPhoneSpaceId(tab) !== null;
+const isFull = (tabs: readonly string[]) =>
+  tabs.filter(isAvalonPhonePin).length >= AVALON_PHONE_DOCK_MAX_PINS;
 
 /**
  * Builds the phone dock in the person's own order. Without one it is Chats, Files, then the first
- * three of `start`. Chats and Files are always on it; a Space the host no longer lists leaves at
+ * three of `start`; the list of all Spaces is on it only once pinned. Chats and Files are always on it; a Space the host no longer lists leaves at
  * once, and one that went inside another shows as the one that holds it until it comes out.
  */
 export function avalonPhoneDockLayout<Card extends AvalonPhoneSpaceCard>(input: {
@@ -91,11 +98,11 @@ export function avalonPhoneDockLayout<Card extends AvalonPhoneSpaceCard>(input: 
   for (const raw of [...wanted, ...ALWAYS_TABS]) {
     if (!isAvalonPhoneDockTab(raw) || raw === "start") continue;
     const tab = avalonPhoneTabNow(raw, available);
-    if (tabs.includes(tab)) continue;
+    if (tabs.includes(tab) || (isAvalonPhonePin(tab) && isFull(tabs))) continue;
     const space = avalonPhoneSpaceId(tab);
     if (space !== null) {
       const place = avalonPlaceOf(available, space);
-      if (place === undefined || pinnedSpaces.length >= AVALON_PHONE_DOCK_MAX_SPACES) continue;
+      if (place === undefined) continue;
       pinnedSpaces.push(space);
       titles[tab] = place.name;
       if (place.icon !== undefined) icons[tab] = place.icon;
@@ -117,8 +124,8 @@ export function avalonPhoneTabNow(
 }
 
 export type AvalonPhoneDockAction =
-  | { readonly kind: "toggle"; readonly space: string }
-  | { readonly kind: "replace"; readonly replace: string; readonly add: string }
+  | { readonly kind: "toggle"; readonly pin: AvalonPhonePin }
+  | { readonly kind: "replace"; readonly replace: AvalonPhonePin; readonly add: AvalonPhonePin }
   | { readonly kind: "move"; readonly from: number; readonly to: number }
   | { readonly kind: "reset" };
 
@@ -127,6 +134,9 @@ export type AvalonPhoneDockMutation =
   | { readonly kind: "full" }
   | { readonly kind: "noop" };
 
+const isPinLive = (pin: AvalonPhonePin, spaces: readonly { readonly space: string }[]) =>
+  pin === "spaces" || spaces.some((card) => avalonPhoneSpaceTab(card.space) === pin);
+
 /** The person's next bar, from the tabs on it now. */
 export function avalonPhoneDockMutate(input: {
   readonly spaces: readonly { readonly space: string }[];
@@ -134,21 +144,20 @@ export function avalonPhoneDockMutate(input: {
   readonly action: AvalonPhoneDockAction;
 }): AvalonPhoneDockMutation {
   const { action, tabs } = input;
-  const live = (space: string) => input.spaces.some((card) => card.space === space);
+  const live = (pin: AvalonPhonePin) => isPinLive(pin, input.spaces);
   switch (action.kind) {
     case "reset":
       return { kind: "save", chosen: null };
     case "toggle": {
-      const tab = avalonPhoneSpaceTab(action.space);
-      if (tabs.includes(tab)) return { kind: "save", chosen: tabs.filter((one) => one !== tab) };
-      if (!live(action.space)) return { kind: "noop" };
-      if (tabs.filter(isSpaceTab).length >= AVALON_PHONE_DOCK_MAX_SPACES) return { kind: "full" };
-      return { kind: "save", chosen: [...tabs, tab] };
+      const { pin } = action;
+      if (tabs.includes(pin)) return { kind: "save", chosen: tabs.filter((one) => one !== pin) };
+      if (!live(pin)) return { kind: "noop" };
+      return isFull(tabs) ? { kind: "full" } : { kind: "save", chosen: [...tabs, pin] };
     }
     case "replace": {
-      const [old, added] = [avalonPhoneSpaceTab(action.replace), avalonPhoneSpaceTab(action.add)];
-      if (!live(action.add) || tabs.includes(added) || !tabs.includes(old)) return { kind: "noop" };
-      return { kind: "save", chosen: tabs.map((one) => (one === old ? added : one)) };
+      const { replace, add } = action;
+      if (!live(add) || tabs.includes(add) || !tabs.includes(replace)) return { kind: "noop" };
+      return { kind: "save", chosen: tabs.map((one) => (one === replace ? add : one)) };
     }
     case "move": {
       const moved = avalonMoved(tabs, action.from, action.to);
@@ -158,15 +167,14 @@ export function avalonPhoneDockMutate(input: {
 }
 
 /** Keeps a pending full-bar replacement prompt open only while the choice is still valid. */
-export function avalonPhoneDockActiveReplace<T extends { readonly space: string }>(input: {
-  readonly target: T | null;
-  readonly pinnedSpaces: readonly string[];
+export function avalonPhoneDockActiveReplace(input: {
+  readonly target: AvalonPhonePin | null;
+  readonly tabs: readonly AvalonPhoneDockTab[];
   readonly spaces: readonly { readonly space: string }[];
-}): T | null {
-  if (input.target === null) return null;
-  if (input.pinnedSpaces.includes(input.target.space)) return null;
-  if (input.pinnedSpaces.length < AVALON_PHONE_DOCK_MAX_SPACES) return null;
-  return input.spaces.some((card) => card.space === input.target?.space) ? input.target : null;
+}): AvalonPhonePin | null {
+  const { target, tabs, spaces } = input;
+  if (target === null || tabs.includes(target) || !isFull(tabs)) return null;
+  return isPinLive(target, spaces) ? target : null;
 }
 
 /** Version 1 held only the chosen Spaces, which stood after Chats and Files. */
@@ -200,13 +208,9 @@ export function normalizeAvalonPhoneCachedDock(
 ): AvalonPhoneCachedDock | null {
   if (stored == null) return null;
   const tabs: AvalonPhoneDockTab[] = [];
-  let spaceCount = 0;
   for (const raw of stored.tabs) {
     if (!isAvalonPhoneDockTab(raw) || tabs.includes(raw)) continue;
-    if (avalonPhoneSpaceId(raw) !== null) {
-      if (spaceCount >= AVALON_PHONE_DOCK_MAX_SPACES) continue;
-      spaceCount++;
-    }
+    if (isAvalonPhonePin(raw) && isFull(tabs)) continue;
     tabs.push(raw);
   }
   if (!tabs.includes("chats")) return null;
