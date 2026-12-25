@@ -88,8 +88,8 @@ function AvalonWaitingAskFacts(props: { readonly ask: AvalonWaitingAskView }) {
 }
 
 /**
- * An ask on Home: its answers to tap here, where one tap gives them (`avalonHomeAskBar`); the row
- * opens the whole card in a sheet, so a mail or an action is confirmed only beside its facts.
+ * An ask on Home: its answers to tap here, where one tap gives them (`avalonHomeAskBar`), an action
+ * under its own facts line. A mail is confirmed only in the sheet the row opens, beside its words.
  */
 function AvalonWaitingOneAsk(props: AvalonWaitingAskProps & { readonly askId: AvalonAskId }) {
   const { environmentId, row } = props;

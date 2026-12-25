@@ -1458,7 +1458,10 @@ function AvalonChoiceCard(props: {
                     disabled={pending !== null || blocks?.mayTap !== true}
                     environmentId={environmentId}
                     onFill={fill}
-                    onEnter={() => pressBar(bar.buttons[0]!.id)}
+                    onEnter={() => {
+                      const [first] = bar.buttons;
+                      if (first !== undefined) pressBar(first.id);
+                    }}
                     onAttach={(id, attachmentId) =>
                       setAttached((current) => {
                         const next = { ...current };
