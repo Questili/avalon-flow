@@ -56,30 +56,32 @@ export function EnginePlaceTabs(props: {
       ref={line}
       aria-label={gt`Pages in ${{ space: place.name }}`}
       className={cn(
-        "shrink-0 overflow-x-auto border-b border-border/70 px-3 py-2 scrollbar-none sm:px-5",
+        "shrink-0 overflow-x-auto border-b border-border/70 scrollbar-none",
         props.className,
       )}
       data-engine-place-tabs
     >
-      <ToggleGroup
-        value={current === undefined ? [] : [current]}
-        onValueChange={(value) => {
-          const tab = place.tabs.find((one) => one.id === value[0]);
-          if (tab !== undefined) place.onTab(tab);
-        }}
-      >
-        {place.tabs.map((tab) => (
-          <Toggle
-            key={tab.id}
-            value={tab.id}
-            aria-current={tab.current ? "page" : undefined}
-            className="shrink-0"
-            data-engine-place-tab={tab.space}
-          >
-            {tab.label ?? gt({ context: "tab, the first page of several" })`Overview`}
-          </Toggle>
-        ))}
-      </ToggleGroup>
+      <div className="w-max px-3 py-2 sm:px-5">
+        <ToggleGroup
+          value={current === undefined ? [] : [current]}
+          onValueChange={(value) => {
+            const tab = place.tabs.find((one) => one.id === value[0]);
+            if (tab !== undefined) place.onTab(tab);
+          }}
+        >
+          {place.tabs.map((tab) => (
+            <Toggle
+              key={tab.id}
+              value={tab.id}
+              aria-current={tab.current ? "page" : undefined}
+              className="shrink-0"
+              data-engine-place-tab={tab.space}
+            >
+              {tab.label ?? gt({ context: "tab, the first page of several" })`Overview`}
+            </Toggle>
+          ))}
+        </ToggleGroup>
+      </div>
     </nav>
   );
 }

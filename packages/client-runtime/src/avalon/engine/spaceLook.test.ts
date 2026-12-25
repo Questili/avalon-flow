@@ -644,8 +644,13 @@ it("keeps the tabs that fit a line, the open one always among them, and the rest
     label: `T${at}`,
     count: at,
   }));
-  const row = (open: string, width: "wide" | "narrow", some = lists) => {
-    const { all, more, shown } = avalonTabRow({ lists: some as never, charts: [] }, open, width);
+  const row = (open: string, width: "wide" | "narrow", some = lists, limit?: number) => {
+    const { all, more, shown } = avalonTabRow(
+      { lists: some as never, charts: [] },
+      open,
+      width,
+      limit,
+    );
     expect([...shown, ...more].map((one) => one.id).toSorted()).toEqual(all.map((one) => one.id));
     return shown.map((one) => one.id).join(" ");
   };
@@ -654,4 +659,7 @@ it("keeps the tabs that fit a line, the open one always among them, and the rest
   expect(row("t0", "narrow")).toBe("t0 t1 t2");
   expect(row("t8", "narrow")).toBe("t0 t8");
   expect(row("t0", "narrow", lists.slice(0, 4))).toBe("t0 t1 t2 t3");
+  expect(row("t0", "narrow", lists, 2)).toBe("t0 t1");
+  expect(row("t8", "narrow", lists, 2)).toBe("t0 t8");
+  expect(row("t8", "narrow", lists, 1)).toBe("t8");
 });
