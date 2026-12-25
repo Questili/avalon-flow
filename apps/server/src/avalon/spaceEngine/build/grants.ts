@@ -102,11 +102,11 @@ export const withoutTwins = <One extends RoleIn>(
     roleWithin(c, one, other) &&
     roleWithin(c, other, one) &&
     written(one) !== written(other);
-  return roles.filter(
-    (one, at) =>
-      one.role === TEAM ||
-      !roles.some((other, i) => i !== at && (i < at || other.role === TEAM) && isTwin(one, other)),
-  );
+  // Only one that stays can stand in for another, and the team's own always stays.
+  const kept: Array<One> = [];
+  for (const one of roles.toSorted((a, b) => Number(b.role === TEAM) - Number(a.role === TEAM)))
+    if (!kept.some((other) => isTwin(one, other))) kept.push(one);
+  return roles.filter((one) => kept.includes(one));
 };
 
 /**

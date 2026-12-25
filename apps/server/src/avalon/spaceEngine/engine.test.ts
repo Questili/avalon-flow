@@ -1053,6 +1053,18 @@ describe("a role that brings another", () => {
     // Sales may also say which client a task is for, which says nothing while there are none.
     expect(left("clients")).toEqual(["team"]);
     expect(left("bank")).toEqual(["sales", "team"]);
+    // Written like the team's own on purpose: it stays, whatever else stands beside them.
+    const tasks = defs.get("tasks")!;
+    const helped = new Map(defs).set("tasks", {
+      ...tasks,
+      roles: { ...tasks.roles, helper: tasks.roles!.team! },
+    });
+    const met = asMet(all, new Set(["clients"]), undefined);
+    const same = { ...met, also: { ...met.also, "tasks/helper": met.also["tasks/team"]! } };
+    const three = ["sales", "helper", "team"].map((role) => ({ role, spaces: ["tasks"] }));
+    expect(withoutTwins(same, helped, new Set(["clients"]), three).map(({ role }) => role)).toEqual(
+      ["helper", "team"],
+    );
   });
   it("says a long rule in few words, and the whole of it behind the line", () => {
     const all = withHeldRoles(compileSources(starters.map(starter)).c);
