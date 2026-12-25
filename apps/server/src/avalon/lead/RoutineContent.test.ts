@@ -536,6 +536,8 @@ it.effect.each([
   { has: "a mailbox signed out", quiet: false },
   { has: "a red check", quiet: false },
   { has: "a repository left unread", quiet: false },
+  { has: "a repository with more pull requests than were read", quiet: false },
+  { has: "no GitHub login to check reviews for", quiet: false },
 ])("a morning is quiet only when its facts hold nothing to tell ($has)", ({ has, quiet }) =>
   withFixture(
     [],
@@ -548,11 +550,16 @@ it.effect.each([
           VALUES ('waits-approval', ${orgId}, 'owner', 'owner-chat', 'approval', '2026-11-08T18:40:00Z')`;
       if (has === "a mailbox signed out")
         yield* sql`UPDATE avalon_connections SET state = 'needs_sign_in' WHERE connection_id = 'accounts'`;
+      if (has !== "no GitHub login to check reviews for")
+        yield* sql`UPDATE avalon_people SET github_login = 'rhea-k' WHERE org_id = ${orgId} AND person_id = 'owner'`;
       assert.strictEqual((yield* readMorning()).quiet, quiet);
     }),
     has === "a red check"
       ? {}
-      : { github: has === "a repository left unread" ? "unread" : "nothing" },
+      : {
+          github: has === "a repository left unread" ? "unread" : "nothing",
+          truncatedRepos: has === "a repository with more pull requests than were read" ? 1 : 0,
+        },
   ),
 );
 

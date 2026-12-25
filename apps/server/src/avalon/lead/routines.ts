@@ -233,12 +233,12 @@ export const routineEmpty = (facts: MorningRows | EveningRows) =>
 
 /**
  * A morning whose check-in may go without a page: no fact at all, not even a memory past its review
- * or a connection to look at, and no repository left unread that could hold one.
+ * or a connection to look at, and no gap in what GitHub could be asked.
  */
 export const morningQuiet = (facts: MorningRows & { readonly now?: NowState }) =>
   routineEmpty(facts) &&
   facts.pastReview.length === 0 &&
-  (facts.github === "off" || !facts.github.includes("unread_repos")) &&
+  (facts.github === "off" || facts.github.length === 0) &&
   (facts.now === undefined || nowSettled(facts.now));
 
 /**
