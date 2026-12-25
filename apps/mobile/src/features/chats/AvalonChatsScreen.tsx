@@ -27,7 +27,7 @@ import { Pressable, View, type ScrollViewProps } from "react-native";
 import { AppBar } from "./components/AvalonAppBar";
 import { AppText as Text } from "../../components/ui/AppText";
 import { RefreshControl } from "../../components/ui/RefreshControl";
-import type { AppBarProps } from "../../components/ui/AppBar.types";
+import type { AvalonBarAct, AvalonBarProps } from "./components/avalonMenus";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { RowPressable } from "../../components/ui/RowPressable";
@@ -151,7 +151,7 @@ export function AvalonCompanyChatsScreen({
   );
 }
 
-type AvalonChatsListProps = Pick<AppBarProps, "onBack" | "actions"> & {
+type AvalonChatsListProps = Pick<AvalonBarProps, "onBack" | "actions"> & {
   readonly empty?: { readonly title: string; readonly detail: string };
   readonly bottomClearance?: number;
 };
@@ -435,9 +435,9 @@ function AvalonOwnerName(props: {
 /** The list's bar with its "+": a chat with a teammate for everyone; a group or lead by grant. */
 export function useAvalonChatsBar(
   target: AvalonWorkTarget | null,
-  bar: Pick<AppBarProps, "onBack" | "actions">,
+  bar: Pick<AvalonBarProps, "onBack" | "actions">,
   canAddLead: boolean,
-): AppBarProps {
+): AvalonBarProps {
   const navigation = useNavigation();
   const gt = useGT();
   const environmentId = target?.environmentId ?? NO_ENVIRONMENT;
@@ -450,10 +450,10 @@ export function useAvalonChatsBar(
   const message = {
     id: "person",
     title: AVALON_PEOPLE_CHAT.newChat,
-    icon: "bubble.left",
+    icon: "bubble.left" as const,
     onPress: () => navigation.navigate("AvalonPeoplePick", target),
   };
-  const items = [message];
+  const items: AvalonBarAct[] = [message];
   if (mayStart)
     items.push({
       id: "space",
@@ -506,7 +506,7 @@ type ChatPull = Pick<
 /** The chat list for one inbox state. Also rendered from fixtures in the component catalog. */
 export function AvalonChatsView(props: {
   readonly searchOrg?: AvalonOrgId | null;
-  readonly header?: AppBarProps;
+  readonly header?: AvalonBarProps;
   readonly onRefresh?: () => void;
   readonly state: AvalonInboxScreenState;
   readonly directory: AvalonDirectory;

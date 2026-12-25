@@ -20,7 +20,7 @@ import { View } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
-import { Menu } from "../../components/ui/Menu";
+import { Menu } from "./components/AvalonMenu";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsSection } from "../settings/components/SettingsSection";

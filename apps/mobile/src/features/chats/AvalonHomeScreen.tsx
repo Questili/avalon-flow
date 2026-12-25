@@ -20,7 +20,8 @@ import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppBar } from "../../components/ui/AppBar";
-import type { AppBarAction, AppBarProps } from "../../components/ui/AppBar.types";
+import type { AppBarAction } from "../../components/ui/AppBar.types";
+import type { AvalonBarProps } from "./components/avalonMenus";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -484,7 +485,7 @@ function AvalonStartTab(props: {
 
 /** A tab's state that isn't its list, inside the scroll view that clears the floating bar. */
 function AvalonHomeMessage(
-  props: Pick<AppBarProps, "title" | "actions" | "menus"> & {
+  props: Pick<AvalonBarProps, "title" | "actions" | "menus"> & {
     readonly bottomClearance: number;
     readonly children: React.ReactNode;
   },

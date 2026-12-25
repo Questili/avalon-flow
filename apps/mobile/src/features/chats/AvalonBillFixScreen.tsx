@@ -23,7 +23,7 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
-import { Menu } from "../../components/ui/Menu";
+import { Menu } from "./components/AvalonMenu";
 import { Notice } from "../../components/ui/Notice";
 import type { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { useBarOverlap } from "../../components/ui/useBarInset";

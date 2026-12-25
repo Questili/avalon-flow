@@ -31,7 +31,8 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ListSection } from "../../components/ui/ListSection";
-import { Menu } from "../../components/ui/Menu";
+import { Menu } from "./components/AvalonMenu";
+import { AVALON_ACTION_ICONS } from "./components/avalonMenus";
 import { Notice } from "../../components/ui/Notice";
 import { useNowMinuteMs } from "../../lib/clock";
 import { appAtomRegistry } from "../../state/atom-registry";
@@ -233,7 +234,7 @@ function AvalonDocChanges(
 
 const VERSION_ACTIONS = {
   changes: { id: "changes", title: AVALON_DOCS.changes, image: "plus.forwardslash.minus" },
-  restore: { id: "restore", title: AVALON_DOCS.restore, image: "arrow.uturn.backward" },
+  restore: { id: "restore", title: AVALON_DOCS.restore, image: AVALON_ACTION_ICONS.back },
 } as const;
 
 /**

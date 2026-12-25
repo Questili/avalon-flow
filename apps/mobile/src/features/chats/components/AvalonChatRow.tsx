@@ -4,7 +4,8 @@ import { useResolveClassNames } from "uniwind";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
-import { Menu } from "../../../components/ui/Menu";
+import { Menu } from "./AvalonMenu";
+import { AVALON_ACTION_ICONS } from "./avalonMenus";
 import { RowPressable } from "../../../components/ui/RowPressable";
 import { cn } from "../../../lib/cn";
 import { AVALON_RETIRED_LABEL } from "@t3tools/client-runtime/avalon/avalonAgentRetire";
@@ -239,8 +240,8 @@ export function AvalonChatRow(props: {
       ? []
       : [
           pin.pinned
-            ? { id: "unpin", title: AVALON_CHATS_PIN.unpin, image: "pin.slash" as const }
-            : { id: "pin", title: AVALON_CHATS_PIN.pin, image: "pin" as const },
+            ? { id: "unpin", title: AVALON_CHATS_PIN.unpin, image: AVALON_ACTION_ICONS.unpin }
+            : { id: "pin", title: AVALON_CHATS_PIN.pin, image: AVALON_ACTION_ICONS.pin },
         ]),
     ...(onMarkUnread === undefined
       ? []

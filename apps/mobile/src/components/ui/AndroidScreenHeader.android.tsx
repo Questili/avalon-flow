@@ -8,7 +8,13 @@ import type { AppSymbolName } from "./AppSymbol";
 import { NativeAppBar } from "./NativeAppBar.android";
 import { IconButton } from "./IconButton";
 import { AndroidAnchoredMenu } from "./AndroidAnchoredMenu.android";
-import { fitHeader, headerButtonRoom, headerOverflowItems, headerTitleScale } from "./headerFit";
+import {
+  fitHeader,
+  headerButtonRoom,
+  headerMenuHeading,
+  headerOverflowItems,
+  headerTitleScale,
+} from "./headerFit";
 import { findAppBarMenuItem, menuActionsFromAppBarItems } from "./menuActionItems";
 import type { AppBarMenu, AppBarMenuItem } from "./AppBar.types";
 import { useScaledTextRole } from "../../features/settings/appearance/useScaledTextRole";
@@ -86,7 +92,7 @@ export function AndroidScreenHeader(props: {
       inset: 24,
     }),
   });
-  const overflowItems = fit.overflow === null ? [] : headerOverflowItems(fit.overflow);
+  const overflowItems = fit.overflow === null ? [] : headerOverflowItems(fit.overflow, "android");
   const buttons = [
     ...fit.shown,
     ...fit.primaryMenus.map((item) => ({ kind: "menu" as const, item })),
@@ -174,7 +180,7 @@ export function AndroidScreenHeader(props: {
                 entry.kind === "menu" ? (
                   <HeaderMenuButton
                     key={entry.item.title}
-                    title={entry.item.status ?? entry.item.title}
+                    title={headerMenuHeading(entry.item)}
                     accessibilityLabel={entry.item.title}
                     icon={entry.item.icon}
                     items={entry.item.items}
@@ -201,7 +207,7 @@ export function AndroidScreenHeader(props: {
               )}
               {fit.overflow === null ? null : (
                 <HeaderMenuButton
-                  title={fit.overflow.more?.status ?? fit.overflow.more?.title}
+                  title={fit.overflow.more?.status}
                   accessibilityLabel={fit.overflow.more?.title ?? gt`More actions`}
                   icon="ellipsis"
                   items={overflowItems}

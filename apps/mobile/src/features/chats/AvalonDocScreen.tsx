@@ -69,7 +69,8 @@ import { File, Paths } from "expo-file-system";
 import { Pressable, TextInput, View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
-import type { AppBarAction, AppBarMenu } from "../../components/ui/AppBar.types";
+import type { AppBarAction } from "../../components/ui/AppBar.types";
+import { AVALON_ACTION_ICONS, type AvalonBarMenu } from "./components/avalonMenus";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
@@ -78,7 +79,7 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { ListSection } from "../../components/ui/ListSection";
 import { useAvalonPreventRemove } from "./avalonFormNavigation";
-import { Menu } from "../../components/ui/Menu";
+import { Menu } from "./components/AvalonMenu";
 import { Chip } from "../../components/ui/Chip";
 import { Notice } from "../../components/ui/Notice";
 import { ScreenContent } from "../../components/ui/ScreenContent";
@@ -181,14 +182,14 @@ function useAvalonDocImageSource(environmentId: EnvironmentId): MarkdownImageSou
 
 /** Change is by hand for whoever may; else the owner level asks an agent and a teammate suggests. */
 const sectionActions = (ownerLevel: boolean, byHand: boolean) => [
-  { id: "ask", title: AVALON_DOCS.ask, image: "questionmark.bubble" },
+  { id: "ask", title: AVALON_DOCS.ask, image: AVALON_ACTION_ICONS.askAgent },
   {
     id: "change",
     title: avalonDocChangeItem({ byHand, ownerLevel }).label,
-    image: "pencil",
+    image: AVALON_ACTION_ICONS.edit,
   },
-  { id: "link", title: AVALON_DOCS.copyLink, image: "link" },
-  { id: "copy", title: AVALON_DOCS.copyText, image: "doc.on.doc" },
+  { id: "link", title: AVALON_DOCS.copyLink, image: AVALON_ACTION_ICONS.link },
+  { id: "copy", title: AVALON_DOCS.copyText, image: AVALON_ACTION_ICONS.copy },
 ];
 
 /** A doc as a document: who last changed it and how, then everything the agent wrote. */
@@ -559,7 +560,7 @@ function AvalonDocBody(
           },
         ]
       : [];
-  const menus: ReadonlyArray<AppBarMenu> = [
+  const menus: ReadonlyArray<AvalonBarMenu> = [
     ...(byHand && sections.length > 1
       ? [
           {
@@ -580,19 +581,32 @@ function AvalonDocBody(
       title: "More",
       icon: "ellipsis" as const,
       items: [
-        { id: "ask", title: AVALON_DOCS.ask, onPress: () => point(null, "ask") },
+        {
+          id: "ask",
+          title: AVALON_DOCS.ask,
+          icon: AVALON_ACTION_ICONS.askAgent,
+          onPress: () => point(null, "ask"),
+        },
         ...(!byHand && chatId !== null
           ? [
               {
                 id: "change",
                 title: avalonDocChangeItem({ byHand, ownerLevel }).label,
+                icon: AVALON_ACTION_ICONS.edit,
                 onPress: () => point(null, "change"),
               },
             ]
           : []),
         ...(doc.body.trim() === ""
           ? []
-          : [{ id: "copy", title: AVALON_DOCS.copyText, onPress: () => void copyText(doc.body) }]),
+          : [
+              {
+                id: "copy",
+                title: AVALON_DOCS.copyText,
+                icon: AVALON_ACTION_ICONS.copy,
+                onPress: () => void copyText(doc.body),
+              },
+            ]),
         ...(generated
           ? []
           : [
@@ -600,6 +614,7 @@ function AvalonDocBody(
                 ? {
                     id: "export",
                     title: making ? AVALON_DOCS.exportingPdf : AVALON_DOCS.exportMenu,
+                    icon: AVALON_ACTION_ICONS.export,
                     items: [
                       {
                         id: "pdf",
@@ -609,12 +624,23 @@ function AvalonDocBody(
                       { id: "export-md", title: AVALON_DOCS.export, onPress: () => void share() },
                     ],
                   }
-                : { id: "export", title: AVALON_DOCS.export, onPress: () => void share() },
+                : {
+                    id: "export",
+                    title: AVALON_DOCS.export,
+                    icon: AVALON_ACTION_ICONS.export,
+                    onPress: () => void share(),
+                  },
             ]),
-        { id: "link", title: AVALON_DOCS.copyLink, onPress: () => void copyLink(null) },
+        {
+          id: "link",
+          title: AVALON_DOCS.copyLink,
+          icon: AVALON_ACTION_ICONS.link,
+          onPress: () => void copyLink(null),
+        },
         {
           id: "history",
           title: AVALON_DOCS.history,
+          icon: AVALON_ACTION_ICONS.history,
           onPress: () =>
             navigation.navigate("AvalonDocHistory", { environmentId, orgId, doc: doc.key }),
         },
@@ -624,6 +650,7 @@ function AvalonDocBody(
               {
                 id: "label",
                 title: label.label,
+                icon: AVALON_ACTION_ICONS.lock,
                 onPress: () => opening.change({ sensitive: label.sensitive }),
               },
             ]),

@@ -1,4 +1,4 @@
-import type { AppBarMenuItem } from "../../../components/ui/AppBar";
+import type { AvalonBarAct } from "../components/avalonMenus";
 
 /** The file that is open, as T3's viewer was given it. */
 interface OpenFile {
@@ -8,7 +8,7 @@ interface OpenFile {
   readonly mimeType: string;
   readonly draftKey?: string;
 }
-export type UseViewerActions = (file: OpenFile) => ReadonlyArray<AppBarMenuItem>;
+export type UseViewerActions = (file: OpenFile) => ReadonlyArray<AvalonBarAct>;
 
 let use: UseViewerActions = () => [];
 /** Set once, as the chats' screens load, so T3's viewer doesn't load all of them. */

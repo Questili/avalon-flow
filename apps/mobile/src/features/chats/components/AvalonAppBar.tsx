@@ -4,8 +4,9 @@ import { createContext, use } from "react";
 import { Platform, Pressable, View } from "react-native";
 
 import { AppBar as NativeAppBar } from "../../../components/ui/AppBar";
-import type { AppBarAction, AppBarProps } from "../../../components/ui/AppBar.types";
+import type { AppBarAction } from "../../../components/ui/AppBar.types";
 import { AppText as Text } from "../../../components/ui/AppText";
+import type { AvalonBarProps } from "./avalonMenus";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 
 export const AvalonComputerAttention = createContext(false);
@@ -20,7 +21,7 @@ export interface AvalonBarAction extends AppBarAction {
  * badge, so a marked one is drawn here: iOS puts it in its own place, and Android draws every one
  * after it too, so they keep their order.
  */
-export function AppBar(props: AppBarProps) {
+export function AppBar(props: AvalonBarProps) {
   const attention = use(AvalonComputerAttention);
   const m = useMessages();
   const actions = (props.actions ?? []).map((item: AvalonBarAction): AvalonBarAction =>

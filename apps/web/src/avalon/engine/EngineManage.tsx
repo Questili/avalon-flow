@@ -4,9 +4,7 @@ import { useGT, useMessages } from "gt-react";
 import {
   ChevronLeftIcon,
   EllipsisIcon,
-  HistoryIcon,
   MailIcon,
-  PauseIcon,
   SlidersHorizontalIcon,
   UsersRoundIcon,
   ZapIcon,
@@ -23,6 +21,7 @@ import {
   SheetTitle,
 } from "../../components/ui/sheet";
 import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
+import { ACTION_ICONS } from "../avalonActionIcons";
 import { useAvalonOwnerLevel } from "../useAvalonOwnerLevel";
 import { EngineAdjust } from "./EngineAdjust";
 import type { EngineManagePartProps } from "./engineHost";
@@ -119,11 +118,11 @@ export function EngineManageMenu(
                 {names.mail}
               </MenuItem>
               <MenuItem onClick={() => show("versions")}>
-                <HistoryIcon />
+                <ACTION_ICONS.history />
                 {names.versions}
               </MenuItem>
               <MenuItem onClick={() => show("status")}>
-                <PauseIcon />
+                <ACTION_ICONS.pause />
                 {names.status}
               </MenuItem>
               <EnginePlaceItems target={props.target} space={space.space} />

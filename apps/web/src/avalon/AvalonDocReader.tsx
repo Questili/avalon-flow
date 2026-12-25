@@ -15,17 +15,12 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonDocs";
 import type { AvalonDocDetail, AvalonDocSection, AvalonMessageRef } from "@t3tools/contracts";
 import {
-  CopyIcon,
   EllipsisIcon,
-  FileDownIcon,
-  HistoryIcon,
   LinkIcon,
   LockIcon,
   LockOpenIcon,
   MessageCircleQuestionIcon,
   PencilLineIcon,
-  ShareIcon,
-  Trash2Icon,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
@@ -46,6 +41,7 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "../components/ui/menu";
+import { ACTION_ICONS } from "./avalonActionIcons";
 import {
   isSelectionRectVisible,
   observeSelectionActions,
@@ -364,22 +360,22 @@ export function AvalonDocReader(
                 <MenuPopup align="end">
                   {point(null) === null ? null : (
                     <MenuItem onClick={() => point(null)?.("ask")}>
-                      <MessageCircleQuestionIcon />
+                      <ACTION_ICONS.askAgent />
                       {AVALON_DOCS.ask}
                     </MenuItem>
                   )}
                   <MenuItem onClick={() => props.onCopyLink(null)}>
-                    <LinkIcon />
+                    <ACTION_ICONS.link />
                     {AVALON_DOCS.copyLink}
                   </MenuItem>
                   {doc.body.trim() === "" ? null : (
                     <MenuItem onClick={() => props.onCopyText(doc.body)}>
-                      <CopyIcon />
+                      <ACTION_ICONS.copy />
                       {AVALON_DOCS.copyText}
                     </MenuItem>
                   )}
                   <MenuItem onClick={props.onHistory}>
-                    <HistoryIcon />
+                    <ACTION_ICONS.history />
                     {AVALON_DOCS.history}
                   </MenuItem>
                   {label === null ? null : (
@@ -390,21 +386,18 @@ export function AvalonDocReader(
                   )}
                   {isGeneratedFile ? null : props.onExportPdf === null ? (
                     <MenuItem onClick={exportMarkdown}>
-                      <ShareIcon />
+                      <ACTION_ICONS.export />
                       {AVALON_DOCS.export}
                     </MenuItem>
                   ) : (
                     <MenuSub>
                       <MenuSubTrigger>
-                        <ShareIcon />
+                        <ACTION_ICONS.export />
                         {gt({ context: "menu, saves a copy of the doc as a file" })`Export`}
                       </MenuSubTrigger>
                       <MenuSubPopup>
                         <MenuItem onClick={exportMarkdown}>{AVALON_DOCS.export}</MenuItem>
-                        <MenuItem onClick={props.onExportPdf}>
-                          <FileDownIcon />
-                          {AVALON_DOCS.exportPdf}
-                        </MenuItem>
+                        <MenuItem onClick={props.onExportPdf}>{AVALON_DOCS.exportPdf}</MenuItem>
                       </MenuSubPopup>
                     </MenuSub>
                   )}
@@ -412,7 +405,7 @@ export function AvalonDocReader(
                     <>
                       <MenuSeparator />
                       <MenuItem variant="destructive" onClick={props.onDelete}>
-                        <Trash2Icon />
+                        <ACTION_ICONS.remove />
                         {AVALON_DOCS.delete}
                       </MenuItem>
                     </>

@@ -6,6 +6,7 @@ import {
 import { EnvironmentId } from "@t3tools/contracts";
 import { useMessages } from "gt-react-native";
 
+import { AVALON_ACTION_ICONS } from "../components/avalonMenus";
 import type { UseViewerActions } from "../state/avalonViewerActions";
 import { useEngineMayImport } from "./importCalls";
 
@@ -25,7 +26,7 @@ export const useImportFromViewer: UseViewerActions = (params) => {
     {
       id: "avalon-import",
       title: m(AVALON_IMPORT_FILE.action),
-      icon: "tray.and.arrow.down",
+      icon: AVALON_ACTION_ICONS.import,
       onPress: () =>
         navigation.navigate("AvalonEngineImportTo", {
           environmentId,

@@ -1,16 +1,10 @@
 import { useGT } from "gt-react";
-import {
-  ArrowDownIcon,
-  ArrowUpIcon,
-  EllipsisIcon,
-  EyeIcon,
-  EyeOffIcon,
-  RotateCcwIcon,
-} from "lucide-react";
+import { EllipsisIcon, EyeIcon, EyeOffIcon, RotateCcwIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Button } from "../components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../components/ui/menu";
+import { ACTION_ICONS } from "./avalonActionIcons";
 
 /** Row menu for a live Space in the sidebar: personal reorder and Hide for me / Show in sidebar. */
 export function AvalonEngineSpaceMenu(props: {
@@ -51,11 +45,11 @@ export function AvalonEngineSpaceMenu(props: {
         ) : (
           <>
             <MenuItem disabled={!props.canMoveUp} onClick={props.onMoveUp}>
-              <ArrowUpIcon />
+              <ACTION_ICONS.up />
               {gt`Move up`}
             </MenuItem>
             <MenuItem disabled={!props.canMoveDown} onClick={props.onMoveDown}>
-              <ArrowDownIcon />
+              <ACTION_ICONS.down />
               {gt`Move down`}
             </MenuItem>
             <MenuSeparator />

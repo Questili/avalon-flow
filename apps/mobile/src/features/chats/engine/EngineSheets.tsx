@@ -1,11 +1,11 @@
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
-import { avalonActEnds } from "@t3tools/client-runtime/avalon/engine/act";
+import { avalonActDoes, avalonActEnds } from "@t3tools/client-runtime/avalon/engine/act";
 import type {
   AvalonListLook,
   AvalonRowLook,
 } from "@t3tools/client-runtime/avalon/engine/lookTypes";
 import { avalonRowBeside } from "@t3tools/client-runtime/avalon/engine/picks";
-import type { AvalonEngineRow } from "@t3tools/contracts";
+import type { AvalonEngineCard, AvalonEngineRow } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import type { ComponentProps } from "react";
 import { View } from "react-native";
@@ -18,6 +18,7 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
 import { Sheet } from "../../../components/ui/Sheet";
 import { SheetScrollView } from "../../../components/ui/SheetScrollView";
+import { AVALON_ACTION_ICONS } from "../components/avalonMenus";
 import { engineRowMoves, type EngineMove } from "./enginePage";
 import type { EngineAnswer } from "./useEngineActs";
 
@@ -108,15 +109,17 @@ export function EngineAnswerSheet(props: ComponentProps<typeof EngineAnswerBody>
 export function EngineMovesSheet(props: {
   readonly list: AvalonListLook;
   readonly row: AvalonRowLook;
-  /** The last step its kind has. */
-  readonly lastStage: string | undefined;
+  /** The steps its kind has. */
+  readonly stages: AvalonEngineCard["kinds"][number]["stages"];
   readonly onClose: () => void;
   readonly onPick: (move: EngineMove) => void;
 }) {
   const gt = useGT();
   const moves = engineRowMoves(props.list, props.row, (lane) => gt`Move to ${{ lane }}`);
   const ends = ({ doable }: EngineMove) =>
-    doable !== null && avalonActEnds(doable, props.lastStage);
+    doable !== null && avalonActEnds(doable, props.stages.at(-1)?.id);
+  const { stage } = props.row.row.cells;
+  const at = typeof stage === "string" ? stage : props.row.row.stage;
   const section = (some: ReadonlyArray<EngineMove>, tone: "default" | "danger") =>
     some.length === 0 ? null : (
       <ListSection>
@@ -125,6 +128,11 @@ export function EngineMovesSheet(props: {
             key={move.id}
             tone={tone}
             label={move.label}
+            icon={
+              AVALON_ACTION_ICONS[
+                move.doable === null ? "on" : avalonActDoes(move.doable, props.stages, at)
+              ]
+            }
             onPress={() => {
               props.onClose();
               props.onPick(move);

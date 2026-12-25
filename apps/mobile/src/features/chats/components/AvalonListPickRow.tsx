@@ -4,10 +4,9 @@ import { View } from "react-native";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
-import { Menu } from "../../../components/ui/Menu";
+import { Menu } from "./AvalonMenu";
 
 const PICK = "pick:";
-const OPEN = "open";
 const NOTHING = "nothing";
 
 /** A detail that is one of a few things, picked from a menu right on its row. */
@@ -21,8 +20,6 @@ export function AvalonListPickRow(props: {
   readonly labelFirst?: boolean;
   /** What a detail that must be picked says until it is; there is then no way to pick nothing. */
   readonly needs?: string | undefined;
-  /** Its own page, when it is a client or a project. */
-  readonly onOpen?: (() => void) | undefined;
   readonly onPick: (value: string | null) => void;
 }) {
   const gt = useGT();
@@ -33,9 +30,6 @@ export function AvalonListPickRow(props: {
       accessibilityRole="button"
       accessibilityLabel={gt`${{ label: props.label }}: ${{ value: shown }}. Change`}
       actions={[
-        ...(props.onOpen === undefined || props.shown === null
-          ? []
-          : [{ id: OPEN, title: gt`Open ${{ name: props.shown }}`, image: "arrow.up.right" }]),
         ...props.choices.map((choice) => ({
           id: `${PICK}${choice.value}`,
           title: choice.label,
@@ -46,7 +40,6 @@ export function AvalonListPickRow(props: {
           : [{ id: NOTHING, title: AVALON_LISTS.entry.none }]),
       ]}
       onPressAction={({ nativeEvent: { event } }) => {
-        if (event === OPEN) return props.onOpen?.();
         if (props.disabled) return;
         if (event === NOTHING) return props.onPick(null);
         const value = event.startsWith(PICK) ? event.slice(PICK.length) : null;

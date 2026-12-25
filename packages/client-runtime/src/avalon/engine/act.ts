@@ -1,8 +1,10 @@
 import type {
   AvalonAttachment,
   AvalonEngineActResult,
+  AvalonEngineCard,
   AvalonEngineCommand,
   AvalonEngineDoable,
+  AvalonEngineListBlock,
 } from "@t3tools/contracts";
 
 import type { M } from "gt-i18n";
@@ -17,8 +19,62 @@ export type AvalonEngineAnswer =
   | { readonly _tag: "unsent"; readonly say: string; readonly retry: boolean };
 
 /** What takes a record away or ends it for good, which a menu keeps apart, last and in red. */
-export const avalonActEnds = (act: AvalonEngineDoable, lastStage: string | undefined): boolean =>
-  act.id === "reverse" || (act.confirm && act.to !== undefined && act.to === lastStage);
+export const avalonActEnds = (
+  act: Pick<AvalonEngineDoable, "id" | "to" | "confirm">,
+  lastStage: string | undefined,
+): boolean => act.id === "reverse" || (act.confirm && act.to !== undefined && act.to === lastStage);
+
+/** What a step does to its record. Each app draws one icon for each. */
+export type AvalonActDoes =
+  | "add"
+  | "edit"
+  | "remove"
+  /** To the first stage that finishes a record. */
+  | "finish"
+  /** To another finished stage, or out for good. */
+  | "drop"
+  | "on"
+  | "back"
+  /** Stays where it is: asks for something, or changes something by itself. */
+  | "ask"
+  | "change";
+
+type Stages = AvalonEngineCard["kinds"][number]["stages"];
+
+/** The steps of a kind. A list may hold another Space's records, whose steps only its column says. */
+export function avalonStagesOf(
+  space: Pick<AvalonEngineCard, "kinds">,
+  kind: string,
+  list?: Pick<AvalonEngineListBlock, "columns">,
+): Stages {
+  const column = list?.columns.find((one) => one.name === "stage")?.type;
+  return (
+    space.kinds.find((one) => one.kind === kind)?.stages ??
+    (column?._tag === "choice" ? column.of : [])
+  );
+}
+
+/** Read from the Space's definition, never from its words, which whoever made the Space chose. */
+export function avalonActDoes(
+  act: Pick<AvalonEngineDoable, "id" | "to" | "confirm" | "asks" | "makes" | "adds">,
+  stages: Stages,
+  stage: string | null | undefined,
+): AvalonActDoes {
+  if (act.id === "add" || act.id === "edit") return act.id;
+  if (act.id === "reverse") return "remove";
+  // A move with no stage of its own puts the record back where it was before.
+  if (act.to === undefined) return "back";
+  if (act.to === stage) {
+    if (act.makes !== undefined || act.adds !== undefined) return "add";
+    return act.asks.length > 0 ? "ask" : "change";
+  }
+  if (avalonActEnds(act, stages.at(-1)?.id)) return "drop";
+  const at = (id: string | null | undefined) => stages.findIndex((one) => one.id === id);
+  const to = at(act.to);
+  if (stages[to]?.done === true)
+    return stages.findIndex((one) => one.done === true) === to ? "finish" : "drop";
+  return to < at(stage) ? "back" : "on";
+}
 
 type Adding = Pick<AvalonEngineDoable, "adds" | "label" | "to">;
 /** What a step that adds one for each of a list would add now: "95 fees". Null for any other. */

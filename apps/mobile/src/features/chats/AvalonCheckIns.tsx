@@ -36,7 +36,8 @@ import { useState } from "react";
 import * as Dialog from "../../components/ui/Dialog";
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { ListSection } from "../../components/ui/ListSection";
-import { Menu } from "../../components/ui/Menu";
+import { Menu } from "./components/AvalonMenu";
+import { AVALON_ACTION_ICONS } from "./components/avalonMenus";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsRow } from "../settings/components/SettingsRow";
 import { AvalonWorkLoading, AvalonWorkToggleRow } from "./components/AvalonWorkPieces";
@@ -123,13 +124,13 @@ export function AvalonCheckInRows(
                 ? {
                     id: "turn_off",
                     title: AVALON_CHECK_INS.pause,
-                    image: "pause",
+                    image: AVALON_ACTION_ICONS.pause,
                     attributes: { disabled: busy },
                   }
                 : {
                     id: "turn_on",
                     title: AVALON_CHECK_INS.resume,
-                    image: "play.circle",
+                    image: AVALON_ACTION_ICONS.resume,
                     attributes: { disabled: busy },
                   },
             ]}

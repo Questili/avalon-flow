@@ -74,7 +74,8 @@ import {
   AVALON_CHECK_CONNECTION,
   AVALON_RETRY,
 } from "@t3tools/client-runtime/avalon/avalonAnswers";
-import { Menu } from "../../../components/ui/Menu";
+import { Menu } from "./AvalonMenu";
+import { AVALON_ACTION_ICONS } from "./avalonMenus";
 import {
   AVALON_REACTION_COPY,
   AVALON_PICKER_REACTIONS,
@@ -1507,11 +1508,20 @@ export function AvalonPendingBubble(props: {
     });
   };
   const actions = [
-    ...(edit === null ? [] : [{ id: "edit", title: gt`Edit` }]),
+    ...(edit === null ? [] : [{ id: "edit", title: gt`Edit`, image: AVALON_ACTION_ICONS.edit }]),
     ...(hasBody && (editable || queued)
-      ? [{ id: "copy", title: m(AVALON_OUTBOX_STATUS.copy) }]
+      ? [{ id: "copy", title: m(AVALON_OUTBOX_STATUS.copy), image: AVALON_ACTION_ICONS.copy }]
       : []),
-    ...(editable ? [{ id: "delete", title: gt`Delete`, attributes: { destructive: true } }] : []),
+    ...(editable
+      ? [
+          {
+            id: "delete",
+            title: gt`Delete`,
+            image: AVALON_ACTION_ICONS.remove,
+            attributes: { destructive: true },
+          },
+        ]
+      : []),
   ];
   const act = (id: string) => {
     if (id === "edit") edit?.();

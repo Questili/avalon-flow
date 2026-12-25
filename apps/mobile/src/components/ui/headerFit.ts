@@ -103,6 +103,10 @@ export type HeaderEntry<Action, Menu> =
 const symbolName = (icon: AppSymbolName, platform: "ios" | "android") =>
   typeof icon === "string" ? icon : icon[platform];
 
+/** What stands over a menu's rows. Under "…" and "+" a title says only "More" or "Add", so it names the button. */
+export const headerMenuHeading = (menu: Pick<AppBarMenu, "icon" | "status" | "title">) =>
+  menu.status ?? (menu.icon === "ellipsis" || menu.icon === "plus" ? undefined : menu.title);
+
 const isGenericMoreTitle = (title: string | undefined, moreTitle: string | undefined) =>
   title === undefined ||
   title === "More" ||
@@ -165,6 +169,7 @@ export function fitHeader<
 type Foldable = Pick<
   AppBarAction,
   | "accessibilityLabel"
+  | "icon"
   | "onPress"
   | "disabled"
   | "loading"
@@ -174,14 +179,20 @@ type Foldable = Pick<
 >;
 
 /** The overflow's rows: the page's More items first, then what didn't fit, then Refresh. */
-export function headerOverflowItems(overflow: {
-  readonly more: Pick<AppBarMenu, "items"> | undefined;
-  readonly folded: ReadonlyArray<HeaderEntry<Foldable, Pick<AppBarMenu, "title" | "items">>>;
-  readonly forced: ReadonlyArray<Foldable>;
-}): AppBarMenuItem[] {
+export function headerOverflowItems(
+  overflow: {
+    readonly more: Pick<AppBarMenu, "items"> | undefined;
+    readonly folded: ReadonlyArray<
+      HeaderEntry<Foldable, Pick<AppBarMenu, "title" | "icon" | "items">>
+    >;
+    readonly forced: ReadonlyArray<Foldable>;
+  },
+  platform: "ios" | "android",
+): AppBarMenuItem[] {
   const row = (action: Foldable, id: string): AppBarMenuItem => ({
     id,
     title: action.accessibilityLabel,
+    icon: symbolName(action.icon, platform),
     ...(action.subtitle === undefined ? {} : { subtitle: action.subtitle }),
     disabled: action.disabled === true || action.loading === true,
     selected: action.selected === true,
@@ -192,7 +203,12 @@ export function headerOverflowItems(overflow: {
     ...(overflow.more?.items ?? []),
     ...overflow.folded.map((entry, index) =>
       entry.kind === "menu"
-        ? { id: `overflow:${index}`, title: entry.item.title, items: entry.item.items }
+        ? {
+            id: `overflow:${index}`,
+            title: entry.item.title,
+            icon: symbolName(entry.item.icon, platform),
+            items: entry.item.items,
+          }
         : row(entry.item, `overflow:${index}`),
     ),
     ...overflow.forced.map((action, index) => row(action, `overflow:last:${index}`)),
@@ -226,7 +242,7 @@ export function iosHeaderEntries({
       : [
           {
             ...(fit.overflow.more ?? { title: input.moreTitle, icon: "ellipsis" }),
-            items: headerOverflowItems(fit.overflow),
+            items: headerOverflowItems(fit.overflow, "ios"),
           },
         ];
   return [

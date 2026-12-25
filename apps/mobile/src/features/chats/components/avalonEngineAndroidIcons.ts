@@ -12,6 +12,7 @@ import IconChartBar from "@tabler/icons-react-native/IconChartBar";
 import IconCut from "@tabler/icons-react-native/IconCut";
 import IconGift from "@tabler/icons-react-native/IconGift";
 import IconHeart from "@tabler/icons-react-native/IconHeart";
+import IconHistory from "@tabler/icons-react-native/IconHistory";
 import IconKey from "@tabler/icons-react-native/IconKey";
 import IconLayoutKanban from "@tabler/icons-react-native/IconLayoutKanban";
 import IconLeaf from "@tabler/icons-react-native/IconLeaf";
@@ -23,6 +24,7 @@ import IconPaw from "@tabler/icons-react-native/IconPaw";
 import IconPlane from "@tabler/icons-react-native/IconPlane";
 import IconPlayerPlay from "@tabler/icons-react-native/IconPlayerPlay";
 import IconPlusMinus from "@tabler/icons-react-native/IconPlusMinus";
+import IconPrinter from "@tabler/icons-react-native/IconPrinter";
 import IconSchool from "@tabler/icons-react-native/IconSchool";
 import IconShoppingCart from "@tabler/icons-react-native/IconShoppingCart";
 import IconToolsKitchen2 from "@tabler/icons-react-native/IconToolsKitchen2";
@@ -59,4 +61,6 @@ export const ENGINE_ANDROID_ICONS = {
   "arrow.up.arrow.down": IconArrowsSort,
   "play.circle": IconPlayerPlay,
   "plus.forwardslash.minus": IconPlusMinus,
+  "clock.arrow.circlepath": IconHistory,
+  printer: IconPrinter,
 };
