@@ -475,6 +475,229 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
     }).pipe(Effect.provide(layer)),
   );
 
+  /** The add form for a kind on a page, wherever it is offered. */
+  const addOn = (view: AvalonEnginePageView, kind: string) =>
+    [
+      ...(view.about?.can ?? []),
+      ...view.blocks.flatMap((one) =>
+        one._tag === "list" || one._tag === "buttons" ? one.can : [],
+      ),
+    ].find((one) => one.id === "add" && one.kind === kind);
+  const startOn = (view: AvalonEnginePageView, kind: string, name: string) => {
+    const field = addOn(view, kind)?.asks.find((one) => one.name === name);
+    const start = field?.start ?? null;
+    return start !== null && typeof start === "object" && start._tag === "links"
+      ? start.to[0]?.id
+      : start;
+  };
+
+  it.effect("a form opened on a record takes over the links they share, never a hidden one", () =>
+    Effect.gen(function* () {
+      const { client, app } = yield* seed;
+      const made = yield* act("rhea", [
+        { do: "add", kind: "clients", as: "second", with: { name: "Orbit Dental" } },
+        { do: "add", kind: "deals", as: "deal", with: { name: "Refresh", client: "$second" } },
+        { do: "add", kind: "contacts", as: "asha", with: { name: "Asha", client: "$second" } },
+      ]);
+      const second = idOf(made, "second");
+      const deal = yield* page("rhea", "deals", idOf(made, "deal"));
+      assert.strictEqual(startOn(deal, "projects", "client"), second);
+      assert.strictEqual(startOn(deal, "tasks", "client"), second);
+      const asked = addOn(deal, "tasks")?.asks.find((one) => one.name === "client");
+      assert.isUndefined(asked?.more, "what was taken over is in sight");
+      const asha = yield* page("rhea", "clients", idOf(made, "asha"));
+      assert.strictEqual(startOn(asha, "touches", "client"), second);
+      const whole = yield* page("rhea", "projects", app);
+      assert.strictEqual(startOn(whole, "invoices", "client"), client);
+
+      // Dev leads the project and can't open its client.
+      const his = yield* page("dev", "projects", app);
+      assert.isDefined(addOn(his, "tasks"));
+      noneHidden(his, [client]);
+      assert.notStrictEqual(startOn(his, "tasks", "client"), second);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("starts with the only one a person can open, and says nothing of one they can't", () =>
+    Effect.gen(function* () {
+      const { client } = yield* seed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      for (const space of ["clients", "deals"])
+        yield* store.setRoles(orgId, { space, person: "nita", roles: ["sales"], by: "rhea" });
+      const picks = (name: string) =>
+        Effect.map(page(name, "deals"), (view) => startOn(view, "deals", "client"));
+      assert.strictEqual(yield* picks("rhea"), client);
+      assert.strictEqual(yield* picks("nita"), client);
+      // Optional and asked in sight, so it is there to see and clear; one behind More stays blank.
+      const invoices = yield* page("rhea", "invoices");
+      assert.strictEqual(startOn(invoices, "invoices", "client"), client);
+      const spending = yield* page("rhea", "spending");
+      assert.isDefined(addOn(spending, "expenses"));
+      assert.isNull(startOn(spending, "expenses", "supplier"));
+
+      yield* act("rhea", [{ do: "edit", id: client, with: { private: "yes" } }]);
+      assert.isNull(yield* picks("nita"));
+      const second = idOf(
+        yield* act("rhea", [{ do: "add", kind: "clients", as: "b", with: { name: "Orbit" } }]),
+        "b",
+      );
+      // There are two, and she is told of the one that is there for her.
+      assert.strictEqual(yield* picks("nita"), second);
+      noneHidden(yield* page("nita", "deals"), [client]);
+      assert.isNull(yield* picks("rhea"));
+      // One that is closed is no start for something new.
+      yield* act("rhea", [{ do: "edit", id: client, with: { private: "no" } }]);
+      yield* act("rhea", [{ do: "move", id: second, by: "close" }]);
+      assert.isNull(yield* picks("rhea"));
+
+      const account = idOf(
+        yield* act("rhea", [
+          {
+            do: "add",
+            kind: "accounts",
+            as: "bank",
+            with: { name: "Current", opened_on: "2026-01-01" },
+          },
+        ]),
+        "bank",
+      );
+      const bank = yield* page("rhea", "bank");
+      assert.strictEqual(startOn(bank, "statements", "account"), account);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("a contact is no start for a conversation with somebody else's client", () =>
+    Effect.gen(function* () {
+      const { client } = yield* seed;
+      const made = yield* act("rhea", [
+        { do: "add", kind: "clients", as: "second", with: { name: "Orbit Dental" } },
+        { do: "add", kind: "contacts", as: "asha", with: { name: "Asha", client: "$second" } },
+      ]);
+      const on = (id: string) =>
+        Effect.map(page("rhea", "clients", id), (view) => startOn(view, "touches", "contact"));
+      assert.isNull(yield* on(client));
+      assert.strictEqual(yield* on(idOf(made, "second")), idOf(made, "asha"));
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "a new record offers the first of each kind that links to it, to whoever may add one",
+    () =>
+      Effect.gen(function* () {
+        const { app } = yield* seed;
+        const store = yield* SpaceRecords.SpaceRecords;
+        yield* store.setRoles(orgId, {
+          space: "clients",
+          person: "nita",
+          roles: ["sales"],
+          by: "rhea",
+        });
+        const fresh = idOf(
+          yield* act("rhea", [{ do: "add", kind: "clients", as: "c", with: { name: "Orbit" } }]),
+          "c",
+        );
+        const mine = yield* page("rhea", "clients", fresh);
+        const first = mine.about?.can[0]?.id;
+        for (const kind of ["projects", "invoices", "tasks", "deals"]) {
+          const offers = mine.about?.can.filter((one) => one.id === "add" && one.kind === kind);
+          const listed = mine.blocks.some((one) => one._tag === "list" && one.kind === kind);
+          assert.strictEqual((offers?.length ?? 0) + Number(listed), 1, kind);
+          assert.strictEqual(startOn(mine, kind, "client"), fresh, kind);
+        }
+        // What the Space put first stays first, and the lists themselves stay away while empty.
+        assert.strictEqual(first, "add");
+        assert.strictEqual(mine.about?.can[0]?.kind, "touches");
+        assert.isFalse(mine.blocks.some((one) => one._tag === "list" && one.kind === "projects"));
+
+        const hers = yield* page("nita", "clients", fresh);
+        assert.isDefined(addOn(hers, "touches"));
+        for (const kind of ["projects", "invoices", "deals"])
+          assert.isUndefined(addOn(hers, kind), kind);
+        const whole = yield* page("rhea", "projects", app);
+        assert.isDefined(addOn(whole, "invoices"));
+        // A campaign can bring clients and deals, which is no reason to offer them on every project.
+        for (const kind of ["clients", "deals"]) assert.isUndefined(addOn(whole, kind), kind);
+        const his = yield* page("dev", "projects", app);
+        assert.isUndefined(addOn(his, "invoices"));
+
+        yield* store.pause(orgId, "projects", true, "rhea");
+        assert.isUndefined(addOn(yield* page("rhea", "clients", fresh), "projects"));
+      }).pipe(Effect.provide(Layer.fresh(layer))),
+  );
+
+  it.effect(
+    "an invoice is due by its client's own terms, and a bill starts as the last one did",
+    () =>
+      Effect.gen(function* () {
+        const { client } = yield* seed;
+        const made = yield* act("rhea", [
+          { do: "add", kind: "clients", as: "net", with: { name: "Orbit", terms: "Net 15" } },
+          { do: "add", kind: "projects", as: "site", with: { name: "Site", client: "$net" } },
+          { do: "add", kind: "clients", as: "paper", with: { name: "Paper Co", type: "vendor" } },
+        ]);
+        const [net, site, paper] = ["net", "site", "paper"].map((name) => idOf(made, name));
+        const due = (space: string, id: string) =>
+          Effect.map(page("rhea", space, id), (view) => startOn(view, "invoices", "due"));
+        assert.strictEqual(yield* due("clients", net!), "2027-01-06");
+        // The project says whose it is, and that client says when it is due.
+        assert.strictEqual(yield* due("projects", site!), "2027-01-06");
+        assert.isNull(yield* due("clients", client));
+        const invoice = addOn(yield* page("rhea", "clients", net!), "invoices");
+        const field = invoice?.asks.find((one) => one.name === "due");
+        assert.deepInclude(field, { need: false, from: "client" });
+
+        const bill = (what: string, category: string, extra = {}) =>
+          act("rhea", [
+            {
+              do: "add",
+              kind: "expenses",
+              with: {
+                what,
+                category,
+                amount: { minor: 500, currency: "INR" },
+                supplier: paper!,
+                ...extra,
+              },
+            },
+          ]);
+        const on = (name: string) =>
+          Effect.map(page("rhea", "clients", paper!), (view) => startOn(view, "expenses", name));
+        assert.isNull(yield* on("category"));
+        yield* bill("Paper", "office", { paid_with: "cash" });
+        yield* bill("Ink", "software", {
+          paid_with: "card",
+          due: "2027-01-01",
+          repeat_every: "month",
+        });
+        assert.strictEqual(yield* on("category"), "software");
+        assert.strictEqual(yield* on("paid_with"), "card");
+        // What makes one repeat, or be owed back, is said anew each time.
+        assert.isNull(yield* on("repeat_every"));
+        assert.isNull(yield* on("payback"));
+        assert.isNull(yield* on("amount"));
+
+        const talked = { client: paper!, how: "meeting", at: "2026-12-21T10:00" };
+        yield* act("rhea", [{ do: "add", kind: "touches", with: talked }]);
+        const paperPage = yield* page("rhea", "clients", paper!);
+        assert.strictEqual(startOn(paperPage, "touches", "how"), "meeting");
+        const other = yield* page("rhea", "clients", net!);
+        assert.isNull(startOn(other, "touches", "how"));
+
+        // The newest bill is on a hidden project, so a keeper of spending starts from the one before.
+        const store = yield* SpaceRecords.SpaceRecords;
+        for (const [space, role] of [
+          ["spending", "spending_keeper"],
+          ["clients", "sales"],
+        ] as const)
+          yield* store.setRoles(orgId, { space, person: "nita", roles: [role], by: "rhea" });
+        yield* bill("HIDDEN trip", "travel", { private: "yes" });
+        const hers = yield* page("nita", "clients", paper!);
+        assert.strictEqual(startOn(hers, "expenses", "category"), "software");
+        noneHidden(hers, []);
+        assert.strictEqual(yield* on("category"), "travel");
+      }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("keeps a page of 40 rows inside its wire budget", () =>
     Effect.gen(function* () {
       const { app } = yield* seed;
@@ -1087,7 +1310,7 @@ it.effect("a record says when nobody can be asked for the answer it waits for", 
 );
 
 it.effect(
-  "a form starts with the one record there is to choose, for whoever can't add another",
+  "a form starts with the one record there is to choose, also for whoever can add another",
   () =>
     Effect.gen(function* () {
       const store = yield* SpaceRecords.SpaceRecords;
@@ -1122,9 +1345,10 @@ it.effect(
       const start = yield* starts("dev");
       assert.deepInclude(start, { _tag: "links" });
       assert.include(JSON.stringify(start), `"id":"${his}"`);
-      // A manager may add one, so another could be meant.
-      assert.isUndefined(yield* starts("nita"));
+      // Also for a manager, who may add another: this is the one there is.
+      assert.include(JSON.stringify(yield* starts("nita")), `"id":"${his}"`);
       yield* allowance("rhea");
+      assert.isUndefined(yield* starts("nita"));
       assert.include(JSON.stringify(yield* starts("dev")), `"id":"${his}"`);
     }).pipe(Effect.provide(STORES.database)),
 );

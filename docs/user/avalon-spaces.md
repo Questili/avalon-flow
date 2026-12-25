@@ -69,6 +69,10 @@ key); press and hold a row on a phone for quick moves.
 - **Rules and look-alikes:** every save checks the Space's rules at once. A refusal says why and
   lists records you can open to fix it—or gives only a plain refusal if hidden records caused it. A
   look-alike entry lets you open the existing record or choose **Keep both**.
+- **Forms that fill themselves in:** adding from a record brings along what the two share, such as a
+  deal's client on its new project. A form also starts with the only record there is to pick, a due day
+  from the client's terms, and what you chose last time for the same supplier or contact. Change or
+  clear any of it before you save. The first project, task or quote for a client is in the record's menu.
 - **Change several at once:** choose **Select several** in a list's menu, tick records or take
   everything the list matches, then set one field, make one move or delete. You are told how many
   will change, and which can't and why, before anything is saved. They change together, and one

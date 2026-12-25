@@ -43,9 +43,19 @@ export type Lookup = {
   readonly home: string;
   /** How the company writes a day (`localeOf` its country); day before month when left out. */
   readonly locale?: string | undefined;
-  /** By kind, the one record there is to choose where a new one needs a link to it (`onlyChoices`). */
-  readonly only?: ReadonlyMap<string, string> | undefined;
+  /** What a new record's form may start with from other records (`formStarts.ts`). */
+  readonly starts?: FormStarts | undefined;
 };
+/** Records read for whoever asks, so a form never starts with one they can't open. */
+export type FormStarts = {
+  /** By kind, the one record there is to choose. */
+  readonly only: ReadonlyMap<string, RawRow>;
+  /** By id, those the record a form is opened on points at. */
+  readonly held: ReadonlyMap<string, RawRow>;
+  /** By `lastKey`, the newest one added for the same vendor or contact. */
+  readonly last: ReadonlyMap<string, RawRow>;
+};
+export const lastKey = (kind: string, record: string) => `${kind} ${record}`;
 /** What stands in for a linked record this person can't open. */
 export const PRIVATE = "Private";
 /** What a file is called when Files has nothing by its id. */
@@ -484,6 +494,10 @@ const askedFirst = (kind: CKind) => {
   };
 };
 
+/** Whether a new one is asked for this in sight, not under More. */
+export const asksInSight = (kind: CKind, name: string) =>
+  !askedFirst(kind).waits(kind.fields[name]!);
+
 /**
  * What the rows a record is made up of need to be there first, or undefined when it says all it has
  * to by itself. A row counts when it can't do without another record or an amount: an order's
@@ -531,11 +545,192 @@ const paysOn = (
   };
 };
 
+type FormField = CKind["fields"][string];
+/** The record a form is opened on. */
+type About = Pick<RawRow, "id" | "kind"> &
+  Partial<Pick<RawRow, "cells" | "currency" | "stage" | "closed">>;
+
+/** What an add form asks this person. What a later step needs is asked by the move that gets there. */
+const addFields = ({ rights }: Pick<Asking, "rights">, kind: CKind): ReadonlyArray<FormField> => {
+  const first = askedFirst(kind);
+  return Object.values(kind.fields)
+    .filter(
+      (field) =>
+        field.d.type !== "serial" &&
+        !first.later(field) &&
+        answerable(rights, field) &&
+        (!field.d.need_at || field.d.need_at.includes(kind.stages[0] ?? "")) &&
+        rights.fills(kind.name, "add", field.name),
+    )
+    .toSorted(first.byPlace);
+};
+/** The field that points at the record the form is opened on. */
+const hereIn = (fields: ReadonlyArray<FormField>, about: Pick<About, "kind"> | undefined) =>
+  fields.find(({ ty }) => (ty.t === "link" || ty.t === "links") && ty.to === about?.kind);
+
+/** The record's own link of the same name to the same kind: a deal's client is its project's too. */
+const alikeOn = (c: C, field: FormField, about: About | undefined): Raw | undefined => {
+  if (about === undefined || field.ty.t !== "link" || field.ty.to === ANY) return undefined;
+  const type = typeIn(c.kinds[about.kind]!, field.name);
+  return type?.t === "link" && type.to === field.ty.to ? about.cells?.[field.name] : undefined;
+};
+/** What a form opened on this record could take over from it, as the ids of the records it points at. */
+export const pointedAt = (
+  asking: Pick<Asking, "c" | "rights">,
+  kindName: string,
+  about: About,
+): ReadonlyArray<string> => {
+  const fields = addFields(asking, asking.c.kinds[kindName]!);
+  const here = hereIn(fields, about);
+  return fields.flatMap((field) => {
+    if (field === here || field.ty.t !== "link") return [];
+    const told = toldBy(field);
+    const id =
+      told !== undefined && told.link === here?.name
+        ? about.cells?.[told.name]
+        : alikeOn(asking.c, field, about);
+    return typeof id === "string" && id !== "" ? [id] : [];
+  });
+};
+/** Whether the form starts with the one record there is: only where it asks for it in sight. */
+const takesOnly = (kind: CKind, field: FormField) =>
+  field.ty.t === "link" &&
+  field.ty.to !== ANY &&
+  begin(field) === undefined &&
+  !askedFirst(kind).waits(field);
+/** The kinds of which one record alone would be what a form starts with. */
+export const onlyWanted = (
+  asking: Pick<Asking, "c" | "rights">,
+  kindName: string,
+  about: About | undefined,
+): ReadonlyArray<string> => {
+  const kind = asking.c.kinds[kindName]!;
+  const fields = addFields(asking, kind);
+  const here = hereIn(fields, about);
+  return fields.flatMap((field) =>
+    field !== here && field.ty.t === "link" && takesOnly(kind, field) ? [field.ty.to] : [],
+  );
+};
+
+/** The record each link of an add form starts with, by the field's name. */
+const linksBegun = (
+  asking: Asking,
+  kind: CKind,
+  fields: ReadonlyArray<FormField>,
+  about: About | undefined,
+): ReadonlyMap<string, About> => {
+  const { c, lookup } = asking;
+  const here = hereIn(fields, about);
+  const begun = new Map<string, About>();
+  if (here?.ty.t === "link" && about !== undefined) begun.set(here.name, about);
+  const others = fields.filter((field) => field !== here && field.ty.t === "link");
+  for (const field of others) {
+    const id = beginsAs(asking, field, here?.name, about) ?? alikeOn(c, field, about);
+    const row = typeof id === "string" ? lookup.starts?.held.get(id) : undefined;
+    if (row !== undefined) begun.set(field.name, row);
+  }
+  /** It belongs to another client than the form is about, or to one nobody has picked yet. */
+  const belongsElsewhere = (field: FormField, row: RawRow) =>
+    others.concat(here ?? []).some((other) => {
+      if (other === field || other.ty.t !== "link") return false;
+      const type = typeIn(c.kinds[row.kind]!, other.name);
+      if (type?.t !== "link" || type.to !== other.ty.to) return false;
+      const [its, ours] = [row.cells[other.name] ?? null, begun.get(other.name)?.id ?? null];
+      return ours === null ? its !== null && other.d.need !== true : its !== ours;
+    });
+  for (const field of others) {
+    if (field.ty.t !== "link" || begun.has(field.name) || !takesOnly(kind, field)) continue;
+    // This record has one, and it isn't this person's to open: another would be wrong.
+    if ((alikeOn(c, field, about) ?? null) !== null) continue;
+    const row = lookup.starts?.only.get(field.ty.to);
+    if (row === undefined || belongsElsewhere(field, row)) continue;
+    if (!refusesNew(asking, kind, field.name, row)) begun.set(field.name, row);
+  }
+  return begun;
+};
+
+/** The choices a kind's own rules turn on, or that make it repeat: never filled in from another record. */
+const ruledIn = (c: C, kind: CKind): ReadonlySet<string> =>
+  new Set([
+    ...[...kind.rules, ...(kind.only.add ?? [])].flatMap(({ node }) =>
+      allReads(c, node, kind.name).flatMap(({ steps, name }) => (steps.length === 0 ? [name] : [])),
+    ),
+    ...(kind.repeat?.every === undefined ? [] : [kind.repeat.every]),
+  ]);
+/**
+ * What is mostly the same each time for one vendor or contact, and the link that says which: what a
+ * bill was for and how it was paid, or how somebody was spoken to.
+ */
+const sameEachTime = (
+  { c, rights }: Pick<Asking, "c" | "rights">,
+  kind: CKind,
+  fields: ReadonlyArray<FormField>,
+  begun: ReadonlyMap<string, unknown>,
+): { readonly by: string; readonly names: ReadonlySet<string> } | undefined => {
+  const { bills, sent_mail: mail } = kind.d.takes ?? {};
+  const links = [bills?.from_link, mail?.contact, mail?.about].filter(
+    (name) =>
+      fields.some((field) => field.name === name && field.ty.t === "link") &&
+      rights.reads(kind.name, name!),
+  );
+  const by = links.find((name) => begun.has(name!)) ?? links.at(-1);
+  if (by === undefined) return undefined;
+  const ruled = ruledIn(c, kind);
+  const names = fields.flatMap((field) =>
+    field.ty.t === "choice" &&
+    begin(field) === undefined &&
+    field.applies === undefined &&
+    !ruled.has(field.name) &&
+    rights.reads(kind.name, field.name) &&
+    (bills !== undefined || field.name === mail?.how)
+      ? [field.name]
+      : [],
+  );
+  return names.length === 0 ? undefined : { by, names: new Set(names) };
+};
+/** Whose newest record this form would start from: the link that says so, and the record it is on. */
+export const lastWanted = (
+  asking: Asking,
+  kindName: string,
+  about: About | undefined,
+): { readonly field: string; readonly to: string } | undefined => {
+  const kind = asking.c.kinds[kindName]!;
+  const fields = addFields(asking, kind);
+  const begun = linksBegun(asking, kind, fields, about);
+  const field = sameEachTime(asking, kind, fields, begun)?.by;
+  const to = field === undefined ? undefined : begun.get(field)?.id;
+  return field === undefined || to === undefined ? undefined : { field, to };
+};
+
+/**
+ * The days that count for a date left blank, as "if(blank(due), issued + days_to_pay, due)" says, and
+ * the link whose record gives them: a client's own terms.
+ */
+const termsOf = (
+  c: C,
+  kind: CKind,
+  field: FormField,
+  linked: ReadonlyMap<string, string | undefined>,
+) => {
+  if (field.ty.t !== "date" || begin(field) !== undefined) return undefined;
+  const isIt = (node: Node) => node.op === "field" && node.name === field.name;
+  for (const { node } of Object.values(kind.values)) {
+    if (node.op !== "if" || node.c.op !== "blank" || !isIt(node.c.a) || !isIt(node.b)) continue;
+    const reads = allReads(c, node.a, kind.name);
+    if (!reads.every(({ steps, name }) => steps.length === 0 && name in kind.fields)) continue;
+    const names = [...new Set(reads.map(({ name }) => name))];
+    const days = names.find(
+      (name) => kind.fields[name]!.ty.t === "num" && linked.get(name) !== undefined,
+    );
+    if (days !== undefined) return { node: node.a, names, link: linked.get(days)! };
+  }
+  return undefined;
+};
+
 export const addDoable = (
   asking: Asking,
   kindName: string,
-  about?: Pick<RawRow, "id" | "kind"> &
-    Partial<Pick<RawRow, "cells" | "currency" | "stage" | "closed">>,
+  about?: About,
 ): AvalonEngineDoable | undefined => {
   const { c, rights } = asking;
   const kind = c.kinds[kindName];
@@ -547,23 +742,11 @@ export const addDoable = (
   )
     return;
   const first = askedFirst(kind);
-  // What a later step needs is asked by the move that gets there.
-  const fields = Object.values(kind.fields)
-    .filter(
-      (field) =>
-        field.d.type !== "serial" &&
-        !first.later(field) &&
-        answerable(rights, field) &&
-        (!field.d.need_at || field.d.need_at.includes(kind.stages[0] ?? "")) &&
-        rights.fills(kindName, "add", field.name),
-    )
-    .toSorted(first.byPlace);
+  const fields = addFields(asking, kind);
   // Someone who can't fill what it needs can't add one, so the button isn't offered.
   const needed = Object.values(kind.fields).filter((field) => field.d.need && !field.start);
   if (needed.some((field) => !fields.includes(field))) return;
-  const link = fields.find(
-    ({ ty }) => (ty.t === "link" || ty.t === "links") && ty.to === about?.kind,
-  );
+  const link = hereIn(fields, about);
   if (link?.ty.t === "link" && about !== undefined && refusesNew(asking, kind, link.name, about))
     return;
   // Someone who opens only what names them adds their own, and what they paid is owed to them.
@@ -588,26 +771,53 @@ export const addDoable = (
     const cell = cellOf(field.ty, paidByMe(field), null, asking.lookup);
     return cell === null ? {} : { own: cell };
   };
-  const linked = new Map(
+  const begun = linksBegun(asking, kind, fields, about);
+  const linked = new Map<string, string | undefined>(
     fields.map((field) => [field.name, toldBy(field)?.link ?? workedBy(rights, field)?.link]),
   );
-  const sources = new Set(linked.values());
+  const same = sameEachTime(asking, kind, fields, begun);
+  const last =
+    same && asking.lookup.starts?.last.get(lastKey(kindName, begun.get(same.by)?.id ?? ""));
+  /** What this person chose last time, while it is still there to choose. */
+  const lastTime = ({ name, ty }: FormField): Raw => {
+    const value = same?.names.has(name) ? last?.cells[name] : undefined;
+    return ty.t === "choice" && typeof value === "string" && ty.of.includes(value) ? value : null;
+  };
+  const beginsWith = (field: FormField): Raw => {
+    if (field === link) return field.ty.t === "links" ? [about!.id] : about!.id;
+    // What it is told by may be picked already, by this record or as the only one there is.
+    const via = linked.get(field.name);
+    const by = via === undefined ? undefined : begun.get(via);
+    const [from, record] = by === undefined ? [link?.name, about] : [via, by];
+    return (
+      beginsAs(asking, field, from, record) ??
+      begun.get(field.name)?.id ??
+      ownStart(field) ??
+      worksOutAs(asking, field, from, record) ??
+      lastTime(field)
+    );
+  };
+  const starts = new Map(fields.map((field) => [field.name, beginsWith(field)]));
+  for (const field of fields) {
+    const terms = termsOf(c, kind, field, linked);
+    if (terms === undefined) continue;
+    linked.set(field.name, terms.link);
+    const f = Object.fromEntries(
+      terms.names.map((name) => [
+        name,
+        starts.get(name) ?? startsWith(begin(kind.fields[name]), asking),
+      ]),
+    );
+    if (Object.values(f).some((value) => value === null)) continue;
+    const at = cx(c, empty(c, asking.today), asking.me);
+    starts.set(field.name, run(at, terms.node, { ...plainRecord("", kindName, ""), f }));
+  }
   const asks = fields.map((field) => {
     const here = field === link;
-    // Others that start from what is picked are only filled in when somebody picks it.
-    const tells = sources.has(field.name);
-    const only =
-      field.ty.t === "link" && field.d.need && !tells ? asking.lookup.only?.get(field.ty.to) : null;
-    const via = linked.get(field.name);
+    const via =
+      linked.get(field.name) ?? (same?.names.has(field.name) === true ? same.by : undefined);
     const from = fields.find((one) => one.name === via && one.ty.t === "link")?.name;
-    const begins = here
-      ? field.ty.t === "links"
-        ? [about!.id]
-        : about!.id
-      : (beginsAs(asking, field, link?.name, about) ??
-        only ??
-        ownStart(field) ??
-        worksOutAs(asking, field, link?.name, about));
+    const begins = starts.get(field.name) ?? null;
     const asked = {
       ...formField(
         asking,
@@ -621,6 +831,10 @@ export const addDoable = (
       ...(from === undefined ? {} : { from }),
       ...ownCell(field),
     };
+    // Taken over from another record, so it is in sight and not under More.
+    const isTaken =
+      (begun.has(field.name) && beginsAs(asking, field, link?.name, about) === null) ||
+      (begins !== null && same?.names.has(field.name) === true);
     // An amount in the company's own currency says the same again unless the record is in another.
     const isTwice =
       field.ty.t === "money" &&
@@ -628,7 +842,7 @@ export const addDoable = (
       kind.cur !== "home" &&
       field.d.need !== true &&
       about?.currency === asking.lookup.home;
-    return !here && (isTwice || first.waits(field)) ? { ...asked, more: true } : asked;
+    return !here && !isTaken && (isTwice || first.waits(field)) ? { ...asked, more: true } : asked;
   });
   if (kind.cur === "@" && asks.some((field) => field.type._tag === "money")) {
     // With none to start from, an amount typed brings the country question, and choosing it settles

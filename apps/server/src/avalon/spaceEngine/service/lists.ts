@@ -11,7 +11,6 @@ import {
 import * as Effect from "effect/Effect";
 import type { SqlError } from "effect/sql/SqlError";
 import { ANY, type C, type CList, type T } from "../lang.ts";
-import { isStopped } from "../settled.ts";
 import { knows } from "../sight.ts";
 import type { Company, ListAnswer, Raw, RawRow, SpaceStore, Who } from "../types.ts";
 import { holdersOf, outlinesFor, type SpaceOutline } from "./compose.ts";
@@ -115,7 +114,15 @@ export const begin = Effect.fn("SpacePages.begin")(function* (drawing: Drawing) 
   return { ...drawing, home, details, company, c: company.c, outlines, holders, rights };
 });
 export type Room = Effect.Success<ReturnType<typeof begin>>;
-export const askingOf = ({ c, rights, who, today, now, details, home }: Room) => ({
+export const askingOf = ({
+  c,
+  rights,
+  who,
+  today,
+  now,
+  details,
+  home,
+}: Pick<Room, "c" | "rights" | "who" | "today" | "now" | "details" | "home">) => ({
   c,
   rights,
   me: who.id,
@@ -450,36 +457,6 @@ export const readLookup = Effect.fnUntraced(function* (
     home: room.home,
     locale: localeOf(room.details?.country),
   };
-});
-
-/**
- * What a new one of these must link to, where this person opens just one and can't add another:
- * their own allowance. There is nothing to choose, so the form starts with it.
- */
-export const onlyChoices = Effect.fnUntraced(function* (
-  { c, rights, store, org, who }: Pick<Room, "c" | "rights" | "store" | "org" | "who">,
-  kinds: ReadonlyArray<string>,
-) {
-  const to = new Set(
-    kinds
-      .filter((kind) => rights.may(kind, "add"))
-      .flatMap((kind) => Object.values(c.kinds[kind]!.fields))
-      .flatMap(({ d, ty, start, suggest }) =>
-        d.need === true && ty.t === "link" && start === undefined && suggest === undefined
-          ? [ty.to]
-          : [],
-      )
-      .filter((kind) => kind !== ANY && rights.opens(kind) && !rights.may(kind, "add")),
-  );
-  const only = new Map<string, string>();
-  for (const kind of to) {
-    const read = yield* store
-      .list(org, who, { kind, size: 1 })
-      .pipe(Effect.catchIf(isStopped, () => Effect.undefined));
-    const [row] = read?.rows ?? [];
-    if (read?.count === 1 && row !== undefined) only.set(kind, row.id);
-  }
-  return { only, titles: yield* store.titles(org, who, [...only.values()]) };
 });
 
 const screenFor = (room: Room, outline: SpaceOutline, input: PageInput, about?: RawRow) => {

@@ -870,6 +870,8 @@ screens:
       yield* deskSeed;
       const made = yield* act("rhea", [
         { do: "add", kind: "crates", as: "crate", with: { name: "Oak", weighs: 12 } },
+        // The only one there is would be picked from the start.
+        { do: "add", kind: "crates", with: { name: "Elm", weighs: 5 } },
         { do: "add", kind: "cases", as: "case", with: { name: "Delivery", crate: "$crate" } },
       ]);
       const search = yield* SpaceSearch.SpaceSearch;
