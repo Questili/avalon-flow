@@ -9,6 +9,7 @@ import {
   avalonFormMark,
   avalonFormParts,
   avalonFormSave,
+  avalonFormSettled,
   avalonFormStart,
   avalonRefusal,
   avalonSameChoices,
@@ -91,7 +92,11 @@ export function EngineFormDialog(props: {
   const start = avalonFormStart(can, row);
   const [typed, setTyped] = useState<AvalonEngineDraft>({});
   const told = useAvalonEngineTold(host.target, can, { ...start, ...typed }, row);
-  const draft = { ...start, ...told, ...typed };
+  const country = useAvalonCountryFirst(host.target);
+  const [asksCountry] = useState(country !== null);
+  const settled =
+    asksCountry && country === null ? avalonFormSettled(can, start, props.currency) : {};
+  const draft = { ...start, ...told, ...settled, ...typed };
   const parts = avalonFormParts(can, start, props.about, draft);
   const isBlank = (field: AvalonEngineDoable["asks"][number]) => start[field.name] === "";
   // What still has to be said, else the first thing there is to type over.
@@ -108,7 +113,6 @@ export function EngineFormDialog(props: {
   const [sent, setSent] = useState<ReadonlyArray<AvalonEngineCommand>>([]);
   const [adding, setAdding] = useState<Adding | null>(null);
   const { uploading, onUploading } = useEngineUploading();
-  const country = useAvalonCountryFirst(host.target);
   const amount = country === null ? null : avalonFormAmount(can, draft);
   const body = useRef<HTMLDivElement>(null);
   const { regionRef, announce } = useLiveRegion();
