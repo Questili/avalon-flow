@@ -115,7 +115,7 @@ export const updateStarters = Effect.fn("SpaceBuild.updateStarters")(function* (
       (yield* goingBacks?.last(orgId, space) ?? Effect.undefined)?.over === live.version
     )
       continue;
-    const done = yield* store.publish(orgId, {
+    yield* store.publish(orgId, {
       sources,
       over: company.definition,
       checkId: last.value.checkId,
@@ -131,7 +131,6 @@ export const updateStarters = Effect.fn("SpaceBuild.updateStarters")(function* (
         },
       ],
     });
-    if (!done.ok) return;
     company = yield* store.company(orgId);
   }
 });
