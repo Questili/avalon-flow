@@ -560,13 +560,25 @@ export const addDoable = (
   // Someone who opens only what names them adds their own, and what they paid is owed to them.
   const own = rights.ownOn(kindName);
   const bills = kind.d.takes?.bills;
-  const owedBack = bills?.payer !== undefined && own.has(bills.payer) ? bills.payback : undefined;
-  const ownStart = ({ name, ty }: CKind["fields"][string]): Raw =>
-    ty.t === "person" && own.has(name)
-      ? asking.me
-      : ty.t === "choice" && name === owedBack
-        ? (ty.of[0] ?? null)
+  /** Who paid, and that it is owed to them, when that is whoever is asking. */
+  const paidByMe = ({ name, ty }: CKind["fields"][string]): Raw =>
+    bills?.payer === undefined
+      ? null
+      : ty.t === "person" && name === bills.payer
+        ? asking.me
+        : ty.t === "choice" && name === bills.payback
+          ? (ty.of[0] ?? null)
+          : null;
+  const ownStart = (field: CKind["fields"][string]): Raw =>
+    bills?.payer !== undefined && own.has(bills.payer) && paidByMe(field) !== null
+      ? paidByMe(field)
+      : field.ty.t === "person" && own.has(field.name)
+        ? asking.me
         : null;
+  const ownCell = (field: CKind["fields"][string]) => {
+    const cell = cellOf(field.ty, paidByMe(field), null, asking.lookup);
+    return cell === null ? {} : { own: cell };
+  };
   const goesBy = (field: CKind["fields"][string]) =>
     toldBy(field)?.link ?? workedBy(rights, field)?.link;
   const asks = fields.map((field) => {
@@ -596,6 +608,7 @@ export const addDoable = (
         about?.currency ?? null,
       ),
       ...(from === undefined ? {} : { from }),
+      ...ownCell(field),
     };
     // An amount in the company's own currency says the same again unless the record is in another.
     const isTwice =

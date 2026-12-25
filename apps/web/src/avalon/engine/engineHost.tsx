@@ -89,6 +89,8 @@ export interface EngineHost {
       readonly open: boolean;
       readonly onOpenChange: (open: boolean) => void;
       readonly onRecord: (record: string) => void;
+      /** Adds one by hand; absent where this person can't. */
+      readonly onAddOne?: (() => void) | undefined;
     },
   ) => ReactNode;
   /** Something was saved beside `act`. Without it nothing can be done to several records at once. */

@@ -41,6 +41,8 @@ type Params = {
   readonly space: string;
   readonly doable: AvalonEngineDoable;
   readonly row: AvalonEngineRow | null;
+  /** Said under what it asks. */
+  readonly says?: string;
   /** The company's day, as the page that opened this was told it. */
   readonly today?: string | undefined;
   /** The record whose page opened this form, so a new part doesn't re-ask its parent link. */
@@ -95,6 +97,7 @@ function Form(props: { readonly target: AvalonWorkTarget; readonly params: Param
       target={target}
       doable={params.doable}
       row={params.row}
+      says={params.says}
       about={params.about}
       stage={params.stage}
       became={params.became}

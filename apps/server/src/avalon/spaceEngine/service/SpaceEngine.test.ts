@@ -833,16 +833,21 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
           roles: ["team"],
           by: "rhea",
         });
-        const paidBy = Effect.fnUntraced(function* (name: string) {
+        const paidBy = Effect.fnUntraced(function* (name: string, says: "start" | "own" = "start") {
           const { blocks } = yield* page(name, "spending");
           const asks = blocks
             .flatMap((block) => ("can" in block ? block.can : []))
             .find((one) => one.id === "add" && one.kind === "expenses")?.asks;
           return ["funded_by", "payback"].map(
-            (field) => asks?.find((one) => one.name === field)?.start,
+            (field) => asks?.find((one) => one.name === field)?.[says],
           );
         });
+        // An owner's bill is the company's until they say they paid it themselves.
         assert.deepEqual(yield* paidBy("rhea"), [undefined, undefined]);
+        assert.deepEqual(yield* paidBy("rhea", "own"), [
+          { _tag: "people", who: [{ id: "rhea", name: "Rhea" }] },
+          "owed",
+        ]);
         assert.deepEqual(yield* paidBy("nita"), [
           { _tag: "people", who: [{ id: "nita", name: "Nita" }] },
           "owed",

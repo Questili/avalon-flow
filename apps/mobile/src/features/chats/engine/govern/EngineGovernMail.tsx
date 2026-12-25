@@ -53,6 +53,8 @@ export function EngineGovernMail(props: {
   /** The Spaces inside this one, which take mail of their own. */
   readonly parts?: ReadonlyArray<{ readonly space: string; readonly name: string }>;
   readonly onPart?: (part: { readonly space: string; readonly name: string }) => void;
+  /** Adds one thing they paid by hand; absent where they can't. */
+  readonly onAddOne?: (() => void) | undefined;
   /** Opens how one sender's mail is read, or a new sender. */
   readonly onEdit: (feed: string) => void;
 }) {
@@ -126,6 +128,15 @@ export function EngineGovernMail(props: {
             <Text textRole="footnote" className="px-2 text-foreground-muted">
               {m(acts.own ? AVALON_ENGINE_MAIL_COPY.ownIntro : AVALON_ENGINE_MAIL_COPY.intro)}
             </Text>
+            {props.onAddOne === undefined ? null : (
+              <Button
+                fullWidth
+                tone="primary"
+                label={m(AVALON_ENGINE_MAIL_COPY.addOne)}
+                disabled={!online}
+                onPress={props.onAddOne}
+              />
+            )}
             {isWithoutMailbox || added !== undefined ? statements(feeds.value, onProblem) : null}
             {feeds.value.feeds.map((feed) => (
               <Sender

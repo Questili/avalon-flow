@@ -56,6 +56,8 @@ export interface EngineFormProps {
   /** What is being done, with every field it asks for. */
   readonly doable: AvalonEngineDoable;
   readonly row: AvalonEngineRow | null;
+  /** Said under what it asks. */
+  readonly says?: string | undefined;
   /** The record whose page opened this form, so a new part doesn't re-ask its parent link. */
   readonly about?: AvalonEngineRow | undefined;
   /** The stage a move takes the record from, and what the one it goes to is called. */
@@ -328,7 +330,10 @@ export function EngineForm(props: EngineFormProps) {
         />
       )}
       {checked && !sent.ok ? <Notice message={gt`Some of this still needs filling in.`} /> : null}
-      <ListSection {...(lead === "file" && alone ? { title: first[0]?.label } : {})}>
+      <ListSection
+        {...(lead === "file" && alone ? { title: first[0]?.label } : {})}
+        {...(props.says === undefined ? {} : { footer: props.says })}
+      >
         {fields(first, true)}
         {rest.length === 0 || open ? null : (
           <ListActionRow

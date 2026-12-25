@@ -200,7 +200,8 @@ An owner runs a Space from its **⋯**, on the web or a phone. On a phone, **Peo
 ### What you paid yourself
 
 Paid for something of the company's with your own card? Open **+** on Spending, then **What I paid**.
-Pick what you paid from your card's or bank's statement, or have it read from your mail: connect your
+**Add one** takes a single bill, already marked as paid by you and owed back to you. Or pick what you
+paid from your card's or bank's statement, or have it read from your mail: connect your
 mailbox there, then add who sends the receipt, or your card's alerts. You can also ask an agent in your
 own chat ("add what I pay to Figma to Spending"), and tap its card.
 

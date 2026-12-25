@@ -44,7 +44,9 @@ export const AVALON_ENGINE_MAIL_COPY = {
   notOnYet: msg({ context: "state, not approved by an owner yet" })`Not on yet`,
   /** A person's own mailbox: what they paid themselves. */
   whatIPaid: msg("What I paid"),
-  ownIntro: msg("Paid for something yourself? Add it here and it is owed back to you."),
+  ownIntro: msg("What you add here is owed back to you."),
+  addOne: msg({ context: "button, adds one thing this person paid for by hand" })`Add one`,
+  owedToYou: msg("Paid by you and owed back to you."),
   ownSenderIntro: msg(
     "Add who sends the receipt or the payment alert. Only that sender's mail is read, and nobody else sees it.",
   ),

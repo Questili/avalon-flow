@@ -34,6 +34,8 @@ export function EngineManageMail(
     readonly own?: boolean;
     /** Opens a record this person added themselves. */
     readonly onRecord?: (record: string) => void;
+    /** Adds one thing they paid by hand. */
+    readonly onAddOne?: (() => void) | undefined;
   },
 ) {
   const { feeds, refresh, ...acts } = useAvalonEngineFeeds(
@@ -61,6 +63,7 @@ export function EngineMailFeeds(
     readonly acts: AvalonMailActs;
     readonly refresh: () => void;
     readonly onRecord?: ((record: string) => void) | undefined;
+    readonly onAddOne?: (() => void) | undefined;
   },
 ) {
   const { acts, online, space, refused, statement, mailbox = true } = props;
@@ -129,6 +132,12 @@ export function EngineMailFeeds(
       <p className="text-sm text-muted-foreground">
         {m(acts.own ? AVALON_ENGINE_MAIL_COPY.ownIntro : AVALON_ENGINE_MAIL_COPY.intro)}
       </p>
+      {props.onAddOne === undefined ? null : (
+        <Button size="sm" className="self-start" disabled={!online} onClick={props.onAddOne}>
+          <PlusIcon />
+          {m(AVALON_ENGINE_MAIL_COPY.addOne)}
+        </Button>
+      )}
       {refused === undefined ? null : <SpaceNote>{refused}</SpaceNote>}
       {isStatementFirst ? statements : null}
       <section className="flex flex-col gap-3">

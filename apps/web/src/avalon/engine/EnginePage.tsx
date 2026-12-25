@@ -1,3 +1,4 @@
+import { avalonPaidMyself } from "@t3tools/client-runtime/avalon/engine/forms";
 import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { avalonCalmTotals, avalonStack } from "@t3tools/client-runtime/avalon/engine/stack";
@@ -488,6 +489,7 @@ function ReadyPage(props: {
   const searches = short && unused === null && host.made !== true;
   const looksFor = searches ? words : null;
   const { ownMail } = page.space;
+  const mine = avalonPaidMyself(page, m);
   const paid =
     ownMail === undefined || host.WhatIPaid === undefined
       ? []
@@ -635,6 +637,14 @@ function ReadyPage(props: {
             setPaidOpen(false);
             host.open({ id, kind: ownMail });
           }}
+          onAddOne={
+            mine === null || page.space.paused
+              ? undefined
+              : () => {
+                  setPaidOpen(false);
+                  void acts.run(mine, undefined, m(AVALON_ENGINE_MAIL_COPY.owedToYou));
+                }
+          }
         />
       )}
     </>

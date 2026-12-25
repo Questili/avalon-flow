@@ -133,6 +133,8 @@ export const AvalonEngineFormField = Schema.Struct({
   type: AvalonEngineValueType,
   need: Schema.Boolean,
   start: Schema.optional(AvalonEngineCell),
+  /** What it starts as instead on something this person paid themselves: who paid, and that it is owed. */
+  own: Schema.optional(AvalonEngineCell),
   signed: Schema.optional(Schema.Boolean),
   /** The form asks for this under More, not at first. */
   more: Schema.optional(Schema.Boolean),
