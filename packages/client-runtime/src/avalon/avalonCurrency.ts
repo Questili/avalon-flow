@@ -59,10 +59,12 @@ const dayFormat = avalonWhenFormat("dateYear", { zone: "UTC" });
 /** "Nov 10, 2026" for a rate's `YYYY-MM-DD` day. */
 export const avalonRateDay = (day: string) => dayFormat.format(new Date(`${day}T00:00:00Z`));
 
+let names: Intl.DisplayNames | undefined;
 /** "US Dollar", or the code where this device can't name it. */
 const bareName = (currency: string) => {
   try {
-    return new Intl.DisplayNames(undefined, { type: "currency" }).of(currency) ?? currency;
+    names ??= new Intl.DisplayNames(undefined, { type: "currency" });
+    return names.of(currency) ?? currency;
   } catch {
     return currency;
   }
