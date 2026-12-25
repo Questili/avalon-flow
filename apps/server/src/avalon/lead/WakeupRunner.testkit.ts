@@ -220,7 +220,17 @@ export const ownerSays = Effect.fn("test.ownerSays")(function* (id: string, chat
 });
 export const wake = Effect.fn("test.wake")(function* (id: string, chatId = "direct") {
   yield* (yield* AvalonEventQueue.AvalonEventQueue).enqueue(yield* ownerSays(id, chatId));
-  yield* Fiber.join(yield* run());
+  const fiber = yield* run();
+  // On a busy machine the runner can reach its first wait after `run` moved the clock past it, and
+  // nothing would move it again.
+  while (
+    Option.isNone(
+      yield* Fiber.await(fiber).pipe(Effect.timeoutOption("3 seconds"), TestClock.withLive),
+    )
+  ) {
+    yield* TestClock.adjust("1 second");
+  }
+  yield* Fiber.join(fiber);
 });
 
 const TERMS = Array.from({ length: 30 }, (_, i) => `term_${i}`);
