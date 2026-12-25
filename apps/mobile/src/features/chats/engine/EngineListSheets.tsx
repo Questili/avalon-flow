@@ -16,7 +16,7 @@ import { SheetScrollView } from "../../../components/ui/SheetScrollView";
 import { AvalonDayField } from "../components/AvalonDayField";
 import { AvalonWorkTextField } from "../components/AvalonWorkPieces";
 import { AvalonWorkToggleRow } from "../components/AvalonWorkToggleRow";
-import { AVALON_SHEET_TYPING } from "../components/avalonSheetTyping";
+import { AVALON_SHEET_TYPING } from "../components/AvalonSheetTyping";
 import type { AvalonWorkTarget } from "../state/useAvalonWork";
 import type { EngineListState } from "./EngineLists";
 import {

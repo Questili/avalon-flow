@@ -36,7 +36,7 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
 import { Sheet } from "../../../components/ui/Sheet";
 import { SheetScrollView } from "../../../components/ui/SheetScrollView";
-import { AVALON_SHEET_TYPING } from "../components/avalonSheetTyping";
+import { AVALON_SHEET_TYPING } from "../components/AvalonSheetTyping";
 import { avalonHaptics } from "../avalonHaptics";
 import { avalonHookApp } from "../state/avalonHookApp";
 import { useAvalonHostAt } from "../state/useAvalonHost";

@@ -87,7 +87,7 @@ export function AvalonCodePicker(props: {
             <LegendList<Coded>
               style={{ maxHeight: keyboardUp ? KEYBOARD_LIST_MAX_HEIGHT : LIST_MAX_HEIGHT }}
               nestedScrollEnabled
-              // "handled" would lose a sheet's first tap to the keyboard: see avalonSheetTyping.
+              // "handled" would lose a sheet's first tap to the keyboard: see AvalonSheetTyping.
               keyboardShouldPersistTaps="always"
               data={choices}
               keyExtractor={(choice) => choice.code}

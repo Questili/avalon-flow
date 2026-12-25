@@ -43,7 +43,7 @@ import { environmentSession } from "../../../state/session";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { avalonClient } from "../state/avalonClient";
 import { AvalonScrollView } from "./AvalonScrollView";
-import { AVALON_SHEET_TYPING } from "./avalonSheetTyping";
+import { useAvalonSheetTyping } from "./AvalonSheetTyping";
 
 interface AvalonTasksKeysTarget {
   readonly environmentId: EnvironmentId;
@@ -264,6 +264,7 @@ function AvalonTasksKeyMakeSheet(props: {
   readonly onClose: () => void;
 }) {
   const m = useMessages();
+  const typing = useAvalonSheetTyping();
   const issue = useAtomCommand(avalonClient.tasksKeyIssue, { reportFailure: false });
   const [made, setMade] = useState<AvalonTasksKeysIssueResult | null>(null);
   const [label, setLabel] = useState("");
@@ -325,7 +326,7 @@ function AvalonTasksKeyMakeSheet(props: {
     >
       <AvalonScrollView
         className="flex-1"
-        {...AVALON_SHEET_TYPING}
+        {...typing}
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 16 }}
       >
