@@ -305,6 +305,12 @@ function playOne(c: C, ex: Example, story: string, seen?: Seen): string[] {
 /** Everything in the definition's stories that didn't come out as written. */
 export const playExamples = (c: C, def: Def = c.def, seen?: Seen): string[] =>
   storiesOf(def).flatMap(({ ex, called }) => playOne(c, ex, called, seen));
+/** What the story one of those lines is about says of itself, by the Spaces they were read from. */
+export const storyTold = (line: string, defs: ReadonlyMap<string, Def>): string | undefined => {
+  const [, n, space] = /^story (\d+)(?: of ([a-z][a-z0-9_]*))?[,:]/.exec(line) ?? [];
+  const only = defs.size === 1 ? [...defs.values()][0] : undefined;
+  return (space === undefined ? only : defs.get(space))?.examples?.[Number(n) - 1]?.say;
+};
 /** The stories that come out as written. One that doesn't shows nothing about a definition. */
 export const trueStories = (c: C): ReadonlyArray<Example> =>
   storiesOf(c.def).flatMap(({ ex, called }) => (playOne(c, ex, called).length > 0 ? [] : [ex]));

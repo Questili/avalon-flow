@@ -711,7 +711,7 @@ export function draft(
       const m = k.d.moves?.[cmd.by];
       if (!m) return no("There is no such move.", "type");
       if (!m.from.includes(was!.stage))
-        return no("It isn't at a step where that can happen.", "from");
+        return no("It isn't at a stage where that can happen.", "from");
       for (const f of Object.keys(vals))
         if (!takenBy(k, cmd.by).includes(f)) return no("That move doesn't take this.", "type", f);
       const targetStage =

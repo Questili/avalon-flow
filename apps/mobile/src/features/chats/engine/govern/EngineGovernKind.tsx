@@ -76,7 +76,7 @@ export function EngineGovernKind(props: PartProps) {
       )}
       {kind.stages.length === 0 ? null : (
         <AvalonFoldRow
-          title={gt`Steps`}
+          title={gt`Stages`}
           summary={edits.stages
             .map((one) => one.label.trim())
             .filter(Boolean)
@@ -202,7 +202,7 @@ function Steps({ kind, edits, disabled, onChange }: PartProps) {
             <>
               <View className="min-w-0 flex-1">
                 <AvalonWorkTextField
-                  label={gt`Step ${{ number: index + 1 }}`}
+                  label={gt`Stage ${{ number: index + 1 }}`}
                   value={step.label}
                   maxLength={80}
                   disabled={disabled}
@@ -235,8 +235,8 @@ function Steps({ kind, edits, disabled, onChange }: PartProps) {
         <AvalonListPickRow
           key={id}
           labelFirst
-          needs={gt`Pick a step`}
-          label={gt`Move ${{ count: records }} ${{ what: nounOf(kind, records) }} at “${{ step: label }}” to`}
+          needs={gt`Pick a stage`}
+          label={gt`Move ${{ count: records }} ${{ what: nounOf(kind, records) }} at “${{ stage: label }}” to`}
           shown={takes.find((one) => one.id === edits.stageMoves[id])?.label ?? null}
           current={edits.stageMoves[id] ?? null}
           choices={takes.map((one) => ({ value: one.id, label: one.label }))}
@@ -248,10 +248,10 @@ function Steps({ kind, edits, disabled, onChange }: PartProps) {
         />
       ))}
       <AddLine
-        label={gt`Add a step`}
+        label={gt`Add a stage`}
         full={
           stages.length >= AVALON_ADJUST_STEPS_MOST
-            ? gt`${{ most: AVALON_ADJUST_STEPS_MOST }} steps is the most there can be.`
+            ? gt`${{ most: AVALON_ADJUST_STEPS_MOST }} stages is the most there can be.`
             : null
         }
         words={edits.newStep}

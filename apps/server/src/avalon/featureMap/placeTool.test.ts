@@ -529,10 +529,10 @@ describe("avalon_place", () => {
   };
 
   it.each([
-    ["my phone keeps buzzing late at night", "profile"],
-    ["how do I stop my phone buzzing with Avalon stuff late at night?", "profile"],
-    ["stop notifications at night, quiet hours", "profile"],
-    ["quiet hours", "profile"],
+    ["my phone keeps buzzing late at night", "phone-notifications"],
+    ["how do I stop my phone buzzing with Avalon stuff late at night?", "phone-notifications"],
+    ["stop notifications at night, quiet hours", "phone-notifications"],
+    ["quiet hours", "phone-notifications"],
     ["put our logo on our invoices", "company"],
     ["where do I change the logo that shows on our invoices?", "company"],
     ["change the logo shown on invoices", "company"],
@@ -745,8 +745,8 @@ describe("avalon_place", () => {
       ]) {
         expect(findPlaces(about, role).matches, `${role}: ${about}`).toEqual([
           expect.objectContaining({
-            id: "profile",
-            say: "Settings › Profile",
+            id: "phone-notifications",
+            say: "Settings › Notifications",
             phone: settingsGear,
             reach: "yes",
           }),

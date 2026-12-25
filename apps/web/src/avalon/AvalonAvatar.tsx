@@ -8,7 +8,12 @@ import {
 import type { AvalonAvatarView } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import { UsersIcon } from "lucide-react";
 
-import { AvalonAgentFace, AvalonFittedBlobatar, type AvalonFace } from "./AvalonAgentFace";
+import {
+  AvalonAgentFace,
+  AvalonFittedBlobatar,
+  useAgentBlobatarTone,
+  type AvalonFace,
+} from "./AvalonAgentFace";
 import { useAvalonPersonFace } from "./avalonPictures";
 
 // `header` is `md` beside a chat's title, matching its icon buttons; a pebble there fills its box.
@@ -28,6 +33,7 @@ export function AvalonAvatar(props: {
 }) {
   const size = PIXELS[props.size ?? "md"];
   const { avatar } = props;
+  const tone = useAgentBlobatarTone(avatar.seed);
   if (avatar.kind === "agent") {
     const inner = Math.round(size * AGENT_INSET);
     return (
@@ -42,7 +48,13 @@ export function AvalonAvatar(props: {
         ) : props.size === "header" || props.size === "lg" ? (
           <AvalonFittedBlobatar seed={avatar.seed} size={inner} />
         ) : (
-          <Blobatar name={avatar.seed} size={inner} alt="" draggable={false} />
+          <Blobatar
+            name={avatar.seed}
+            size={inner}
+            {...(tone === undefined ? {} : { tone })}
+            alt=""
+            draggable={false}
+          />
         )}
       </span>
     );

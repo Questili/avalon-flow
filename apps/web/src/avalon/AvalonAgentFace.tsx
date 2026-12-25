@@ -14,13 +14,17 @@ import {
   type AvalonFacePose,
   type AvalonFaceTransform,
 } from "@t3tools/client-runtime/avalon/avalonFaceMotion";
-import type { AvalonFaceState, AvalonFaceTurn } from "@t3tools/client-runtime/avalon/avalonFaces";
+import {
+  avalonAgentToneForTheme,
+  type AvalonFaceState,
+  type AvalonFaceTurn,
+} from "@t3tools/client-runtime/avalon/avalonFaces";
 import type { AvalonMessage } from "@t3tools/contracts";
 import {
   useAvalonFaceDozing,
   useAvalonShownFace,
 } from "@t3tools/client-runtime/avalon/react/avalonFaceHooks";
-import { blobatar } from "blobatar";
+import { blobatar, traits } from "blobatar";
 import { happy, idle, sad, sleepy, smug, surprised, thinking, unsure } from "blobatar/expression";
 import {
   type CSSProperties,
@@ -31,6 +35,7 @@ import {
   useState,
 } from "react";
 
+import { useRenderedAppearance } from "../hooks/useTheme";
 import "./avalonFace.css";
 
 /** An agent's face on an open chat: what it is doing, and whether it may move. */
@@ -50,6 +55,11 @@ const POSE = avalonFaceExpressions({ happy, idle, sad, sleepy, smug, surprised, 
 
 const NO_MESSAGES: ReadonlyArray<AvalonMessage> = [];
 
+export function useAgentBlobatarTone(seed: string): number | undefined {
+  const dark = useRenderedAppearance() === "dark";
+  return avalonAgentToneForTheme(traits(seed)("tone"), dark);
+}
+
 /**
  * Still, it is one image of its pose, as cheap as any avatar. Live, it is a small creature: its
  * body and its eyes drawn as two images on layers the compositor moves, with one gesture at a time
@@ -65,6 +75,7 @@ export function AvalonAgentFace(props: {
     props.face.landing?.turn ?? null,
     props.face.landing?.messages ?? NO_MESSAGES,
   );
+  const tone = useAgentBlobatarTone(props.seed);
   return (
     <AvalonFitted seed={props.seed} size={props.size}>
       {(frame) =>
@@ -74,9 +85,16 @@ export function AvalonAgentFace(props: {
             frame={frame}
             shown={shown}
             quietSince={props.face.quietSince ?? null}
+            tone={tone}
           />
         ) : (
-          <Blobatar name={props.seed} size={frame.drawn} expression={POSE[shown]} alt="" />
+          <Blobatar
+            name={props.seed}
+            size={frame.drawn}
+            expression={POSE[shown]}
+            {...(tone === undefined ? {} : { tone })}
+            alt=""
+          />
         )
       }
     </AvalonFitted>
@@ -85,9 +103,18 @@ export function AvalonAgentFace(props: {
 
 /** A still blobatar whose body, not its square, fills `size`: a header's group or agent. */
 export function AvalonFittedBlobatar(props: { readonly seed: string; readonly size: number }) {
+  const tone = useAgentBlobatarTone(props.seed);
   return (
     <AvalonFitted seed={props.seed} size={props.size}>
-      {(frame) => <Blobatar name={props.seed} size={frame.drawn} alt="" draggable={false} />}
+      {(frame) => (
+        <Blobatar
+          name={props.seed}
+          size={frame.drawn}
+          {...(tone === undefined ? {} : { tone })}
+          alt=""
+          draggable={false}
+        />
+      )}
     </AvalonFitted>
   );
 }
@@ -120,6 +147,7 @@ function LiveFace(props: {
   readonly frame: AvalonFaceFrame;
   readonly shown: AvalonFaceState;
   readonly quietSince: string | null;
+  readonly tone: number | undefined;
 }) {
   const root = useRef<HTMLSpanElement>(null);
   const body = useRef<HTMLSpanElement>(null);
@@ -128,7 +156,13 @@ function LiveFace(props: {
   const running = useFaceRunning(root);
   const dozing = useAvalonFaceDozing(resting, props.quietSince, running);
   const pose: AvalonFacePose = resting && dozing ? "dozing" : props.shown;
-  const layers = avalonFaceLayers(blobatar(props.seed, { size: 96, expression: POSE[pose] }));
+  const layers = avalonFaceLayers(
+    blobatar(props.seed, {
+      size: 96,
+      expression: POSE[pose],
+      ...(props.tone === undefined ? {} : { tone: props.tone }),
+    }),
+  );
   const art = {
     body: svgUrl(layers.body),
     eyes: layers.eyes === null ? null : svgUrl(layers.eyes),

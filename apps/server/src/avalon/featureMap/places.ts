@@ -2074,19 +2074,28 @@ export const AVALON_PLACES = [
   },
   {
     "id": "phone-notifications",
-    "name": "Manage phone notifications and quiet hours",
-    "web": [],
+    "name": "Manage notifications, your check-ins and quiet hours",
+    "synonyms": [
+      "Quiet hours",
+      "Stop notifications at night",
+      "Stop phone notifications at night",
+      "Phone buzzing late at night"
+    ],
+    "web": [
+      "settings",
+      "section:Notifications"
+    ],
     "phone": [
       "SettingsAvalon",
       "AvalonNotifications"
     ],
     "roles": {
-      "owner": "phone",
-      "co_owner": "phone",
-      "lead": "phone",
-      "member": "phone"
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
     },
-    "note": "In-app notifications screen on phone combining notification status, OS settings shortcut, and quiet hours.",
+    "note": "Alerts on this computer or phone, your check-ins, and your quiet hours, which only you set. On the phone, also the way to its own notification settings.",
     "form": false
   },
   {
@@ -2114,13 +2123,9 @@ export const AVALON_PLACES = [
   },
   {
     "id": "profile",
-    "name": "Change your profile, name, time zone, quiet hours, notifications and how to talk to you",
+    "name": "Change your profile, name, time zone, working hours and how to talk to you",
     "synonyms": [
       "Change my name",
-      "Quiet hours",
-      "Stop notifications at night",
-      "Stop phone notifications at night",
-      "Phone buzzing late at night",
       "Change my time zone"
     ],
     "web": [
@@ -2138,7 +2143,7 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Only the person sets how they like to be spoken to, their quiet hours, and whether Avalon Flow holds non-urgent messages outside their working hours; others see these read-only. The first and last day they are away, now or ahead, they also set by saying so in their own chat with an agent.",
+    "note": "Only the person sets how they like to be spoken to and whether Avalon Flow holds non-urgent messages outside their working hours; others see these read-only. The first and last day they are away, now or ahead, they also set by saying so in their own chat with an agent.",
     "form": false
   },
   {

@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_CHANGE_COPY } from "@t3tools/client-runtime/avalon/engine/changeCopy";
 import {
   avalonDraftProblems,
   type AvalonEngineProblem,
@@ -16,7 +17,7 @@ export function DraftProblemsCard(props: {
   readonly blocked: boolean;
   readonly onCheck: () => void;
   readonly onFixOne: ((problem: AvalonEngineProblem) => void) | null;
-  readonly onFixAll: (() => void) | null;
+  readonly onFixAll: ((problems: ReadonlyArray<AvalonEngineProblem>) => void) | null;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -42,7 +43,7 @@ export function DraftProblemsCard(props: {
                 </div>
                 <p className="text-sm text-foreground wrap-anywhere">{one.say}</p>
               </div>
-              {props.onFixOne === null ? null : (
+              {props.onFixOne === null || problems.length === 1 ? null : (
                 <Button
                   size="xs"
                   variant="outline"
@@ -79,10 +80,10 @@ export function DraftProblemsCard(props: {
       </ul>
       <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
         <Button size="sm" variant="outline" disabled={blocked} onClick={props.onCheck}>
-          {gt`Check again`}
+          {m(AVALON_ENGINE_CHANGE_COPY.checkAgain)}
         </Button>
         {props.onFixAll === null ? null : (
-          <Button size="sm" disabled={blocked} onClick={props.onFixAll}>
+          <Button size="sm" disabled={blocked} onClick={() => props.onFixAll?.(props.problems)}>
             <WrenchIcon />
             {problems.length === 1 ? gt`Ask to fix this` : gt`Ask to fix all`}
           </Button>

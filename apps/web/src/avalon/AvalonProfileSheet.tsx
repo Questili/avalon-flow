@@ -15,7 +15,6 @@ import {
   avalonProfileDraft,
   avalonProfileOffersMessage,
   avalonQuietLine,
-  avalonQuietSource,
   type AvalonProfileDraft,
   type AvalonProfileHolding,
 } from "@t3tools/client-runtime/avalon/avalonProfiles";
@@ -286,7 +285,7 @@ function useAvalonProfileOf(
 }
 
 /** Where a row opens the profile's form: the field it lands on. */
-type AvalonProfileFocus = "name" | "tags" | "skills" | "talk" | "hours" | "quiet";
+type AvalonProfileFocus = "name" | "tags" | "skills" | "talk" | "hours";
 
 /**
  * Someone's profile as rows, each opening the one form at its field: in the sheet, and as
@@ -336,7 +335,6 @@ export function AvalonProfileBody(props: AvalonProfileTarget) {
           orgId={orgId}
           profile={profile}
           mine={mine}
-          holding={holding}
           focus={editing}
           onDone={() => setEditing(null)}
         />
@@ -426,9 +424,9 @@ function AvalonProfileRows(props: {
   const hours = avalonHoursLine(profile.workHours);
   // Your own settings are where the app's settings search lands.
   const found = (id: AvalonProfileSearchId) => (mine ? { searchId: id } : {});
-  // Only you can change how you're spoken to and when alerts stay silent.
+  // Only you can change how you're spoken to.
   const opens = (focus: AvalonProfileFocus, what: string, value: string) =>
-    mayEdit && (mine || (focus !== "talk" && focus !== "quiet"))
+    mayEdit && (mine || focus !== "talk")
       ? {
           openLabel: `${AVALON_PROFILE_COPY.editOf(what)}: ${value}`,
           onOpen: () => props.onEdit(focus),
@@ -444,7 +442,6 @@ function AvalonProfileRows(props: {
     return (
       <AvalonSettingsRow
         title={title}
-        wrap={focus === "quiet"}
         detail={value}
         {...(searchId === undefined ? {} : found(searchId))}
         {...open}
@@ -497,11 +494,12 @@ function AvalonProfileRows(props: {
           : `${hours}${profile.timeZone === null ? "" : `, ${avalonZoneLabel(profile.timeZone)}`}`,
         "avalon-working-hours",
       )}
-      {row(
-        "quiet",
-        AVALON_PROFILE_COPY.quietLabel,
-        avalonQuietLine(profile, props.holding, undefined, m),
-        "avalon-quiet-hours",
+      {mine ? null : (
+        <AvalonSettingsRow
+          title={AVALON_PROFILE_COPY.quietLabel}
+          wrap
+          detail={avalonQuietLine(profile, props.holding, undefined, m)}
+        />
       )}
     </AvalonSettingsSection>
   );
@@ -518,16 +516,15 @@ function AvalonProfileForm(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: AvalonOrgId;
   readonly profile: AvalonPersonProfile;
-  /** Only the person sets how they like to be spoken to and when alerts stay silent. */
+  /** Only the person sets how they like to be spoken to. */
   readonly mine: boolean;
-  readonly holding: AvalonProfileHolding;
   readonly focus: AvalonProfileFocus;
   readonly onDone: () => void;
 }) {
   const m = useMessages();
   const { environmentId, orgId, profile } = props;
   const update = useAtomCommand(avalonClient.profileUpdate, { reportFailure: false });
-  const [opened] = useState<AvalonProfileDraft>(() => avalonProfileDraft(profile, props.holding));
+  const [opened] = useState<AvalonProfileDraft>(() => avalonProfileDraft(profile));
   const [draft, setDraft] = useState(opened);
   const [busy, setBusy] = useState<"saving" | "picture" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -543,7 +540,7 @@ function AvalonProfileForm(props: {
   };
 
   const save = async () => {
-    const changes = avalonProfileChanges(profile, draft, { ...props.holding, mine: props.mine });
+    const changes = avalonProfileChanges(profile, draft);
     if (!changes.ok) return setProblem(changes.problem);
     const input = {
       orgId,
@@ -770,32 +767,6 @@ function AvalonProfileForm(props: {
           />
         )}
       </AvalonSettingsField>
-      {props.mine ? (
-        <AvalonSettingsField
-          name="quiet"
-          label={AVALON_PROFILE_COPY.quietLabel}
-          help={`${avalonQuietSource(profile, props.holding, undefined, m, draft)}. ${m(AVALON_PROFILE_COPY.quietHint)}`}
-        >
-          {(ids) => (
-            <div role="group" aria-labelledby={ids.label} className="flex items-center gap-2">
-              <Input
-                id={ids.control}
-                type="time"
-                aria-label="Quiet from"
-                value={draft.quietFrom}
-                onChange={(event) => set({ quietFrom: event.target.value })}
-              />
-              <span className="text-sm text-muted-foreground">to</span>
-              <Input
-                type="time"
-                aria-label="Quiet until"
-                value={draft.quietTo}
-                onChange={(event) => set({ quietTo: event.target.value })}
-              />
-            </div>
-          )}
-        </AvalonSettingsField>
-      ) : null}
     </AvalonSettingsFormDialog>
   );
 }

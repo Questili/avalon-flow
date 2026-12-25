@@ -1244,6 +1244,7 @@ export function avalonTabRow(
   { lists, charts }: Pick<AvalonTabsLook, "lists" | "charts">,
   open: string,
   width: keyof typeof TABS_IN_LINE = "wide",
+  limit?: number,
 ): {
   readonly all: ReadonlyArray<AvalonTabLook>;
   readonly shown: ReadonlyArray<AvalonTabLook>;
@@ -1254,11 +1255,17 @@ export function avalonTabRow(
     ...charts.map(({ id, label }) => ({ id, label, count: null })),
   ];
   // One more tab is no longer than the button that would stand for it.
-  const most = TABS_IN_LINE[width];
-  if (all.length <= most + 1) return { all, shown: all, more: [] };
+  const most = limit === undefined ? TABS_IN_LINE[width] : Math.max(1, limit);
+  if (limit === undefined ? all.length <= most + 1 : all.length <= most)
+    return { all, shown: all, more: [] };
   const picked = all.slice(most).filter((one) => one.id === open);
   // One from under More takes the last place; on a phone it needs the room of two to be read whole.
-  const kept = picked.length === 0 ? most : width === "wide" ? most - 1 : most - 2;
+  const kept =
+    picked.length === 0
+      ? most
+      : limit === undefined && width === "narrow"
+        ? Math.max(0, most - 2)
+        : Math.max(0, most - 1);
   const shown = [...all.slice(0, kept), ...picked];
   return { all, shown, more: all.filter((one) => !shown.includes(one)) };
 }

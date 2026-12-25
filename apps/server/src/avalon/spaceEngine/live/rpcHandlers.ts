@@ -8,6 +8,7 @@ import * as Stream from "effect/Stream";
 import type { AuthenticatedSession } from "../../../auth/EnvironmentAuth.ts";
 import { AvalonIdentity } from "../../chat/AvalonIdentity.ts";
 import { AvalonServer } from "../../AvalonServer.ts";
+import { SpaceBuilding } from "../service/SpaceEngine.ts";
 import { SpaceLive } from "./SpaceLive.ts";
 
 const group = RpcGroup.make(...AvalonEngineLiveRpcs);
@@ -26,13 +27,18 @@ export const makeAvalonEngineLiveHandlers = Effect.fn("makeAvalonEngineLiveHandl
     const context = avalon.value.services.value;
     return {
       live: Context.get(context, SpaceLive),
+      build: Context.get(context, SpaceBuilding),
       people: yield* Context.get(context, AvalonIdentity).resolve(session),
     };
   });
 
   return group.of({
     "avalon.engine.live": (input) =>
-      Stream.unwrap(Effect.map(services, ({ live, people }) => live.live(people, input))),
+      Stream.unwrap(
+        Effect.map(services, ({ live, build, people }) =>
+          live.live(people, input, build.waitingMoved(input.orgId)),
+        ),
+      ),
     "avalon.engine.sight": Effect.fn("SpaceLive.rpc.sight")(function* (input) {
       const { live, people } = yield* services;
       return yield* live.sight(people, input);

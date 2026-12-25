@@ -79,7 +79,7 @@
   "apps/web/src/avalon/AvalonPage.tsx": 3,
   "apps/web/src/avalon/avalonPaletteRows.tsx": 1,
   "apps/web/src/avalon/AvalonPeopleChat.tsx": 1,
-  "apps/web/src/avalon/AvalonProfileSheet.tsx": 5,
+  "apps/web/src/avalon/AvalonProfileSheet.tsx": 3,
   "apps/web/src/avalon/avalonSettingsSearch.ts": 11,
   "apps/web/src/avalon/AvalonSettingsView.tsx": 7,
   "apps/web/src/avalon/AvalonSidebar.tsx": 1,

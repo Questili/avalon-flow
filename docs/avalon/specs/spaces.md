@@ -132,7 +132,9 @@ One rule: **everything a Space does is done by a person, with that person's acce
   goes by nobody in particular. That is read from their roles, never from how it came out. An answer says when it may be
   narrowed, whether or not it was. Changes and drafts stay in the person's own chat.
 - An automation acts as whoever switched it on: the owner who published the version it came with,
-  or the owner who switched it on again since. Moving a Space into another or out of it changes
+  or the owner who switched it on again since. A later version moves only the automations whose own
+  trigger or action it changes; every other one keeps its person, whoever saves, publishes, undoes or
+  goes back, since nobody agreed to anything else. Moving a Space into another or out of it changes
   nothing here. If they stop being an owner, it stops and says so.
 - An outside MCP client acts as the person who holds its key.
 - A Space has no rights of its own, and neither has the link between two Spaces.
@@ -148,7 +150,7 @@ place is still hidden where an agent wrote it in a note, since there it may be a
 ## What a Space does by itself
 
 `automations` are part of the definition, so a Space arrives with them working. They are compiled,
-checked and versioned with everything else, and written out in words on the draft. A chat's card has
+checked and versioned with everything else, and written out in words before it is published. A chat's card has
 one line for what only tells their own people something, and names what an agent does or what
 changes records.
 
@@ -416,15 +418,51 @@ stand in for one with them, and both are saved in one transaction or neither is.
 its draft or anything it was checked against moves on.
 
 The tap publishes only the exact draft rev that passed, by the engine that checked it, over the live
-company definition it was compared with. Going back to an earlier version drafts that version,
-checks live records against it (`store/fits.ts`), runs the check, and publishes it as a new version
-number. Which Spaces sleep is read from the history alone, so it goes wherever the history goes. Only
+company definition it was compared with. A change to a live Space waits on that Space's own page,
+over its real records, and one waits at a time. Its owners see it there, and never as another Space.
+
+Undo and going back are one act (`restore` in `build/build.ts`), today or in a year. It is an
+owner's tap, and it publishes that exact version as a new one:
+
+- It takes back what the versions after it changed in the definition, and never a record. When a
+  record holds something the version has no place for (`store/fits.ts`), nothing changes and one line
+  says what stands in the way.
+- What a later publish itself changed on records, such as the stage or choice Settings moved them to,
+  goes back with it, except where someone has changed that since: then theirs stays. A version without
+  stages clears them, with a line in each record's history, so no record is ever at a stage its live
+  version doesn't have.
+- A detail that left kept its column, and going back reads the very column that version had, written
+  down with the version. Versions from before that was done (`K329`) have it worked out from when each
+  column left, which the migration froze: it only tells while no version has gone back to an older
+  column. Where the clock ran backwards nothing tells, and going back says so. Nothing is copied
+  between columns to fill a blank one, because a blank can be something a person cleared. Only what
+  people wrote or cleared after that version ended, under the same name in another column, is
+  brought over, as a line in each record's own history
+  (`store/goingBack.ts`). Where that version can't read it, it stops the way back.
+- A detail the version doesn't have stops an owner's tap only where someone wrote in it since that
+  version ended. So Undo right after always works, and gives exactly what was there. An agent's draft
+  of an earlier version may take a filled-in detail away, since its card says so.
+- Where it would show someone what was written while they couldn't see it, it asks once first, by role
+  and detail, or by person where they came or got the role only since (`shownAgain` in
+  `build/peopleWords.ts`). The publish itself looks once more for anything written after that. An
+  agent's card carries the same line. For the same reason only an owner reads the history of a detail
+  that had the name of one of now (`store/logged.ts`).
+- What differs only in looks needs no check. Nor does Undo of the last publish, when that changed one
+  Space only and was made on this very engine, and nothing was published or paused since: it puts back
+  the company that was running until then (`stood` on the publish's note). A pass alone would not say so
+  after an update of the checker, and Undo would wait minutes for a new one. Anything else needs a pass by today's checker, for that
+  exact text beside today's other Spaces. A kept pass is used at once. Without one the check runs
+  behind the tap, and going live follows the pass, over the live version the owner tapped on; if that
+  moved on meanwhile, nothing changes.
+- A change that waits is neither replaced nor lost: it is compared again with what is live then.
+
+Which Spaces sleep is read from the history alone, so it goes wherever the history goes. Only
 an owner's tap wakes one, on the usual card; it needs no new check while the engine that last passed
 it is the same. Archiving is blocked while another live Space uses its kinds, unless it is empty and
 none needs it: then it goes to sleep. What sleeps goes and comes back with what it stands on.
 Bringing an archived Space
-back goes straight live only if the engine and every Space beside it are unchanged, otherwise it
-opens as a draft to check first.
+back goes straight live only if the engine and every Space beside it are unchanged, otherwise it is
+checked first and waits for a tap.
 
 **Adding a ready-made Space is the same publish in one tap.** `starterAdd` (`build/buildStudio.ts`) drafts it
 as it ships, runs the same check and publishes that draft, for the owner who tapped and by no tool. It
@@ -449,7 +487,8 @@ goes by, what is live, and the ready-made one now. `build/newer.ts` makes that a
   took out, and the card shows that. What they may have put back to an older shipped wording is replaced.
   The card names it only when something else of theirs says they began with the later text, as a change
   named that nobody made costs more trust than one missed: the card lists every change anyway. If no text
-  is all there, nothing is offered.
+  is all there, nothing is offered. A version that goes back goes by the text of the one it
+  leaves, so an update that was undone isn't offered again.
 - **What an owner changed is held whole where halves would mislead:** a role's rights on a kind, a test and
   its words, and a list there was none of before, since no list may mean everything. An example of theirs
   holds back what would make it untrue.

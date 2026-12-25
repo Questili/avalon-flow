@@ -124,7 +124,7 @@ const stageWord = (held: CKind, stage: string): string =>
   wordLabel(stage, held.d.stages?.[stage] as { readonly words?: unknown } | undefined);
 
 const fieldLabel = (held: CKind, name: string): string => {
-  if (name === "stage") return "Step";
+  if (name === "stage") return "Stage";
   return partLabel(held, name);
 };
 
@@ -501,7 +501,7 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
           : cmd.do === "reverse"
             ? "remove"
             : cmd.do;
-    // Its "Step" line says where it went, so an unworded step adds nothing beside "Add".
+    // Its "Stage" line says where it went, so an unworded step adds nothing beside "Add".
     const isSaid = one.verbs.includes(verb) || (verb === MOVED && one.verbs.length > 0);
     if (!isSaid) one.verbs.push(verb);
     if (cmd.do !== "reverse") Object.assign(one.typed, cmd.with);
@@ -621,7 +621,7 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     const wasStage = before === undefined ? held.stages[0] : before.cells.stage;
     if (!one.reversed && !sameRaw(wasStage, cells.stage))
       lines.push({
-        label: "Step",
+        label: "Stage",
         was: value("stage", wasStage),
         value: value("stage", cells.stage),
       });

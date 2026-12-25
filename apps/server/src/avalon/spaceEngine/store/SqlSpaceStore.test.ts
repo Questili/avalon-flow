@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import * as FIRST_MONTHS from "../fixtures/firstMonths.ts";
@@ -1549,8 +1550,9 @@ it.effect(
         { do: "add", kind: "jobs", with: { name: "Quarter", hours: 1.25 } },
         { do: "add", kind: "jobs", with: { name: "Whole", hours: 2 } },
       ]);
-      const next = (version: number, change: (body: string) => string) =>
+      const next = (version: number, change: (body: string) => string, to?: number) =>
         Effect.gen(function* () {
+          yield* TestClock.adjust("1 minute");
           const { definition } = yield* store.company("org");
           return yield* store.publish("org", {
             sources: workBody(change).map((one) => ({ ...one, version })),
@@ -1558,6 +1560,7 @@ it.effect(
             checkId: "c",
             by: "rhea",
             holds: true,
+            ...(to === undefined ? {} : { back: [{ space: "work", version: to }] }),
           });
         });
       const coarser = (body: string) => body.replace("places: 2", "places: 1");
@@ -1569,8 +1572,27 @@ it.effect(
       assert.include("say" in refused ? refused.say : "", "“Quarter”");
       assert.deepStrictEqual(yield* next(2, without), { ok: true, definition: 2 });
       assert.isTrue((yield* next(3, coarser)).ok);
-      const back = (yield* store.record("org", owner, "jobs:1"))?.cells;
-      assert.strictEqual(back?.hours ?? null, null);
+      const hours = Effect.forEach(["jobs:1", "jobs:2", "jobs:3"], (id) =>
+        Effect.map(store.record("org", owner, id), (one) => one?.cells.hours ?? null),
+      );
+      yield* act(store, "org", "r2", [
+        { do: "add", kind: "jobs", with: { name: "Half", hours: 0.5 } },
+      ]);
+      assert.deepStrictEqual(yield* hours, [null, null, 0.5]);
+      // The version that had the finer one has all of it back, at its own decimals.
+      assert.isTrue((yield* next(4, (body) => body, 1)).ok);
+      assert.deepStrictEqual(yield* hours, [1.25, 2, 0.5]);
+
+      // One that was removed takes nobody else's with it, and can't come back cut short.
+      yield* act(store, "org", "r3", [{ do: "reverse", id: "jobs:1" }]);
+      assert.isTrue((yield* next(5, without)).ok);
+      assert.isTrue((yield* next(6, coarser)).ok);
+      assert.deepStrictEqual((yield* hours).slice(1), [2, 0.5]);
+      const put = yield* store.putBack("org", owner, {
+        via: "undo",
+        records: [{ id: "jobs:1", rev: 2 }],
+      });
+      assert.deepStrictEqual("stayed" in put && put.stayed, [{ id: "jobs:1", why: "rule" }]);
     }).pipe(Effect.provide(memory)),
 );
 

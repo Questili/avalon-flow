@@ -300,7 +300,7 @@ function Versions(props: PartProps) {
   const state = useAvalonEngineVersions(props.target, props.space);
   return (
     <GovernPage title={gt`Versions`} spaceName={props.spaceName} refresh={state.refresh}>
-      {(onProblem) => <EngineGovernVersions {...props} state={state} onProblem={onProblem} />}
+      {(onAnswer) => <EngineGovernVersions {...props} state={state} onAnswer={onAnswer} />}
     </GovernPage>
   );
 }

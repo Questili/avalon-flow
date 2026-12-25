@@ -104,16 +104,17 @@ function RoleLine(props: { readonly line: AvalonEngineRoleLine; readonly all: bo
   const { line, all } = props;
   const gt = useGT();
   const m = useMessages();
-  const hides = all && line.hidden !== undefined ? line.hidden.join(", ") : line.hides;
   return (
     <ListRowLayout
       label={line.of}
       description={[
-        gt`Sees: ${{ what: line.sees }}`,
+        gt`Sees: ${{ what: line.shows ?? line.sees }}`,
+        ...(line.shows === undefined ? [] : [m(AVALON_ENGINE_MANAGE_COPY.whichOnes(line.sees))]),
         line.can === undefined
           ? m(AVALON_ENGINE_MANAGE_COPY.canOnlyLook)
           : gt`Can: ${{ what: line.can }}`,
-        ...(hides === undefined ? [] : [gt`Can't see: ${{ what: hides }}.`]),
+        ...(line.hides === undefined ? [] : [m(AVALON_ENGINE_MANAGE_COPY.cantSee(line.hides))]),
+        ...(all && line.hidden !== undefined ? [line.hidden.join(", ")] : []),
         ...(all ? (line.more ?? []) : []),
       ].join("\n")}
     />

@@ -53,12 +53,6 @@ export const AVALON_SETTINGS_CATEGORY_SCOPES: Readonly<
  */
 export const AVALON_PROFILE_SETTINGS_SEARCH_ITEMS = [
   {
-    id: "avalon-quiet-hours",
-    title: "Quiet hours",
-    to: "/settings/avalon-profile",
-    searchTerms: ["avalon quiet night silence alerts notifications do not disturb sleep"],
-  },
-  {
     id: "avalon-working-hours",
     title: "Working hours",
     to: "/settings/avalon-profile",
@@ -165,6 +159,12 @@ export const AVALON_SETTINGS_SEARCH_ITEMS = [
       "brief briefs",
       "avalon my own morning afternoon evening summary routine schedule time days",
     ],
+  },
+  {
+    id: "avalon-quiet-hours",
+    title: "Quiet hours",
+    to: "/settings/avalon-profile",
+    searchTerms: ["avalon quiet night silence alerts notifications do not disturb sleep"],
   },
   ...AVALON_PROFILE_SETTINGS_SEARCH_ITEMS,
   {

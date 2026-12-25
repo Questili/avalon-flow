@@ -195,7 +195,10 @@ it.effect("an invalid minimum falls back to the level this host needs, and logs 
       "tooOld",
     );
     assert.strictEqual(
-      gateFor({ client: { surface: "mobile", avalonLevel: 6 }, requirement }),
+      gateFor({
+        client: { surface: "mobile", avalonLevel: AVALON_REQUIRED_PHONE_LEVEL },
+        requirement,
+      }),
       "open",
     );
     assert.strictEqual(gateFor({ client: { surface: "web" }, requirement }), "open");

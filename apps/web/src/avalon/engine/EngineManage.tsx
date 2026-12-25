@@ -1,6 +1,5 @@
 import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import { useAtomValue } from "@effect/atom-react";
-import { useRouter } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import {
   ChevronLeftIcon,
@@ -35,6 +34,7 @@ import { EngineManagePeople } from "./EngineManagePeople";
 import { EngineManageStatus } from "./EngineManageStatus";
 import { EngineManageVersions } from "./EngineManageVersions";
 import { EnginePlaceItems } from "./EnginePlace";
+import { useOpenEngineChange } from "./engineSettingsDraft";
 import {
   EngineTransferItems,
   EngineTransferSheets,
@@ -58,27 +58,18 @@ export function EngineManageMenu(props: EngineManagePartProps) {
   const managing = { ...props, space: managed };
   const owner = useAvalonOwnerLevel(props.target.environmentId);
   const [moving, setMoving] = useState<EngineTransferSheet | null>(null);
-  const { history } = useRouter();
-  const [part, setPart] = useState<Part>(() =>
-    history.location.state.avalonEngineSettings ? "settings" : "people",
-  );
-  const [open, setOpen] = useState(() => history.location.state.avalonEngineSettings === true);
+  const openChange = useOpenEngineChange(props.target);
+  const [part, setPart] = useState<Part>("people");
+  const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const show = (next: Part) => {
     setInner(null);
     setPart(next);
     setOpen(true);
   };
-  const close = () => {
-    setOpen(false);
-    // Closed once, it stays closed when this page is drawn again.
-    const { href, state } = history.location;
-    if (state.avalonEngineSettings)
-      history.replace(href, { ...state, avalonEngineSettings: false });
-  };
   const names: Record<Part, string> = {
     people: gt({ context: "tab, who can open a Space" })`People`,
-    settings: gt({ context: "tab, edit a Space's words, steps, choices and fields" })`Settings`,
+    settings: gt({ context: "tab, edit a Space's words, stages, choices and fields" })`Settings`,
     automations: gt({ context: "tab, what a Space does by itself" })`Automations`,
     mail: gt({ context: "tab, mail that becomes records of a Space" })`From mail`,
     versions: gt({ context: "tab, a Space's published versions" })`Versions`,
@@ -141,7 +132,7 @@ export function EngineManageMenu(props: EngineManagePartProps) {
         trigger={trigger}
       />
       {owner ? (
-        <Sheet open={open} onOpenChange={(next) => (next ? setOpen(true) : close())}>
+        <Sheet open={open} onOpenChange={setOpen}>
           <SheetPopup side="right" finalFocus={trigger} className="max-w-xl">
             <SheetHeader>
               <SheetTitle className="me-8 wrap-anywhere">{gt`Manage ${managed.name}`}</SheetTitle>
@@ -187,7 +178,13 @@ export function EngineManageMenu(props: EngineManagePartProps) {
                   onInside={setInner}
                 />
               ) : part === "settings" ? (
-                <EngineAdjust {...managing} />
+                <EngineAdjust
+                  {...managing}
+                  onReview={(made) => {
+                    setOpen(false);
+                    openChange(managed.space, made);
+                  }}
+                />
               ) : part === "automations" ? (
                 <EngineManageAutomations {...managing} />
               ) : part === "mail" ? (

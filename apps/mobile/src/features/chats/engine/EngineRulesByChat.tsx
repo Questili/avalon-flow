@@ -23,8 +23,8 @@ export function EngineRulesByChat(props: {
       <ListSection
         footer={
           props.draft
-            ? gt`Its rules are changed by chatting with an agent. This page shows the new draft once it is saved.`
-            : gt`Its rules are changed by chatting with an agent, who makes a draft for you to check first.`
+            ? gt`Its rules are changed by chatting with an agent. This page shows what changed once it is saved.`
+            : gt`Its rules are changed by chatting with an agent. You read the change before it is live.`
         }
       >
         {chief === null ? (

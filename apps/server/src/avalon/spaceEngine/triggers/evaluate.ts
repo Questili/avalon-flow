@@ -136,7 +136,7 @@ export const formatAgentPrompt = (instruction: string, ctx: FireContext) => {
   if (ctx.record !== undefined) {
     const { id, title, stage, fields } = ctx.record;
     lines.push(`Record: ${title === undefined ? id : `${cutLine(title, TITLE_MAX)} (${id})`}`);
-    if (stage !== undefined) lines.push(`Step: ${stage}`);
+    if (stage !== undefined) lines.push(`Stage: ${stage}`);
     const entries = Object.entries(fields).map(([name, value]) => `- ${name}: ${oneLine(value)}`);
     const rest = (count: number) =>
       `${count} more ${count === 1 ? "field doesn't" : "fields don't"} fit here. Read the record with space_find.`;

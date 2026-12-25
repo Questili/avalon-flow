@@ -8,6 +8,9 @@ import { useEffect, useEffectEvent, useRef } from "react";
 
 export type AvalonEngineProblem = AvalonEngineDraftView["problems"][number];
 
+/** A Space nobody uses yet: where they are listed, and on each. */
+export const AVALON_NOT_LIVE_YET = msg({ context: "a Space nobody uses yet" })`Not live yet`;
+
 /** The role a draft or a ready-made Space is looked at in until another is picked. */
 export const AVALON_DRAFT_OWNER = "__owner__";
 
@@ -22,15 +25,6 @@ export function avalonDraftStanding(
     problems: report !== undefined && report.problems.length > 0 ? report.problems : draft.problems,
   };
 }
-
-/** What changed since the last draft, and the lines against live that it doesn't say already. */
-export const avalonDraftChanges = (studio: {
-  readonly sinceLast: ReadonlyArray<string>;
-  readonly sinceLive: ReadonlyArray<string>;
-}) => ({
-  last: studio.sinceLast,
-  besides: studio.sinceLive.filter((line) => !studio.sinceLast.includes(line)),
-});
 
 /**
  * Hears what someone else does to a draft that is open here. `saved` says its text changed, and not
@@ -69,12 +63,11 @@ export function useAvalonDraftGone(gone: boolean, refreshShown: () => void) {
 }
 
 const COPY = {
-  changedBy: (name: string) =>
-    msg`${{ name }} changed this draft. The sample records started again.`,
-  changed: msg("This draft was changed. The sample records started again."),
+  changedBy: (name: string) => msg`${{ name }} changed this. The sample records started again.`,
+  changed: msg("This was changed. The sample records started again."),
   definition: msg("Definition"),
   fields: msg("fields"),
-  steps: msg("steps"),
+  stages: msg("stages"),
   actions: msg("actions"),
   rules: msg("rules"),
   calculations: msg("calculations"),
@@ -89,15 +82,16 @@ const COPY = {
   examples: msg("Worked examples"),
   connection: (target: string) => msg`Connection to ${{ target }}`,
   connected: msg("Connected Spaces"),
+  example: (told: string) => msg`This example no longer holds: ${{ told }}`,
   unsaid: msg("The check found something here that doesn't work yet."),
   fixSteps: (space: string, where: string, say: string, steps: string) =>
-    msg`Please fix this problem in the "${{ space }}" draft (${{ where }}): ${{ say }} How it happens: ${{ steps }}. Then check it again.`,
+    msg`Please fix this before "${{ space }}" goes live (${{ where }}): ${{ say }} How it happens: ${{ steps }}. Then check it again.`,
   fixOne: (space: string, where: string, say: string) =>
-    msg`Please fix this problem in the "${{ space }}" draft (${{ where }}): ${{ say }} Then check it again.`,
+    msg`Please fix this before "${{ space }}" goes live (${{ where }}): ${{ say }} Then check it again.`,
   fixAll: (space: string, summary: string) =>
-    msg`Please fix these problems in the "${{ space }}" draft, then check it again:\n${{ summary }}`,
+    msg`Please fix these before "${{ space }}" goes live, then check it again:\n${{ summary }}`,
   fixAllMore: (space: string, summary: string, more: number) =>
-    msg`Please fix these problems in the "${{ space }}" draft, then check it again:\n${{ summary }}\n(plus ${{ more }} more in the check report)`,
+    msg`Please fix these before "${{ space }}" goes live, then check it again:\n${{ summary }}\n(plus ${{ more }} more in the check report)`,
   newSpace: (clean: string) =>
     msg({
       context: "chat box carrying the user's words for a new Space",
@@ -105,7 +99,7 @@ const COPY = {
   changeDraft: (space: string) =>
     msg({
       context: "chat box, the person finishes the sentence",
-    })`On the "${{ space }}" draft, please change `,
+    })`In the "${{ space }}" Space, which isn't live yet, please change `,
   changeLive: (space: string) =>
     msg({
       context: "chat box, the person finishes the sentence",
@@ -115,11 +109,11 @@ const COPY = {
 /** Throwing a draft away, asked once, and what anyone else looking at it reads then. */
 export const AVALON_DRAFT_DISCARD = {
   action: msg({ context: "button, throws a Space's draft away" })`Discard`,
-  title: msg("Discard this draft?"),
+  title: msg("Discard this Space?"),
   detail: msg("This can't be undone."),
-  /** For a draft that would change a live Space. */
-  titleChanges: msg("Discard these changes?"),
-  gone: msg("This draft was discarded"),
+  /** For one that would change a live Space. */
+  titleChanges: msg("Discard this change?"),
+  gone: msg("This was discarded"),
 } as const;
 
 /** Said over a draft that someone else changed while it was open here. */
@@ -135,7 +129,7 @@ const wordsOf = (raw: string) =>
 
 const AREAS: Readonly<Record<string, Parameters<M>[0]>> = {
   fields: COPY.fields,
-  stages: COPY.steps,
+  stages: COPY.stages,
   moves: COPY.actions,
   rules: COPY.rules,
   values: COPY.calculations,
@@ -190,6 +184,8 @@ export function avalonDraftProblems(
 ): ReadonlyArray<AvalonDraftProblemShown> {
   const shown = problems.map((problem): AvalonDraftProblemShown => {
     const where = avalonDraftPlace(m, problem.place);
+    if (problem.example !== undefined)
+      return { problem, where, say: m(COPY.example(problem.example)), steps: [], fits: [] };
     if (!isPlain(problem.say)) return { problem, where, say: m(COPY.unsaid), steps: [], fits: [] };
     const steps = problem.steps ?? [];
     return {

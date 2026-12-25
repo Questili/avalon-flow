@@ -207,10 +207,11 @@ export function useAvalonPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
   }
 
   for (const draft of engine.drafts) {
+    if (draft.changes) continue;
     items.push(
       row(
         `engine-draft-${draft.draftId}`,
-        gt`${draft.name} (draft)`,
+        gt`${draft.name} (not live yet)`,
         engineIcon(draft.icon),
         ["draft", "space", draft.name],
         async () => {

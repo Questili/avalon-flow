@@ -147,7 +147,8 @@ export function useAvalonPhoneDock(target: AvalonWorkTarget) {
 
   return {
     ...layout,
-    drafts: shown.drafts,
+    // One that changes a live Space is said on that Space, never as a second one of its name.
+    drafts: shown.drafts.filter((draft) => !draft.changes),
     state,
     loading: state._tag === "loading",
     answered,

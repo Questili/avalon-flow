@@ -18,10 +18,12 @@ import {
   sayAvalonEngineDone,
 } from "../useAvalonEngine";
 import { governMenuEntries, type GovernMenuEntry } from "./governState";
+import { mayShowAgain } from "./mayShowAgain";
 
 export const {
   useAvalonEnginePeople,
   useAvalonEnginePersonSpaces,
+  useAvalonEngineRestore,
   useAvalonEngineVersions,
   useAvalonEngineNewer,
   useAvalonSpaceLooks,
@@ -30,37 +32,32 @@ export const {
   useAvalonEngineFeeds,
   useAvalonEnginePlace,
   useAvalonEngineAutomations,
-} = makeAvalonEngineGovernHooks(avalonHookApp, { engineDefinitions });
+} = makeAvalonEngineGovernHooks(avalonHookApp, { engineDefinitions, mayShow: mayShowAgain });
 
 export const { useAvalonEngineAdjust } = makeAvalonEngineAdjustHooks(avalonHookApp, {
   engineDefinitions,
+  mayShow: mayShowAgain,
 });
 
 /** Whether the viewer runs this company (owner or co-owner), including on an offline owner phone. */
 export const useAvalonEngineOwner = (environmentId: EnvironmentId): boolean =>
   useAtomValue(avalonOwnerLevelAtom(environmentId));
 
-/** Whether a draft of this Space is waiting, which going back or bringing back would replace. */
+/** Whether one of this Space is waiting that isn't live, which bringing it back would replace. */
 export const useEngineDraftWaits = (target: AvalonWorkTarget, space: string): boolean =>
   useAtomValue(avalonEngineShownAtom(target)).drafts.some((one) => one.draftId === space);
 
-/** Opens a Space's draft on the phone, where it is checked and put live. */
-export function useOpenEngineDraft(target: AvalonWorkTarget) {
+/** Whether a change to this live Space waits for its owner. */
+export const useEngineChangeWaits = (target: AvalonWorkTarget, space: string): boolean =>
+  useAtomValue(avalonEngineShownAtom(target)).drafts.some(
+    (one) => one.changes && one.draftId === space,
+  );
+
+/** Goes back to the Space with the change that waits open on it; `made` is the revision just made. */
+export function useOpenEngineChange(target: AvalonWorkTarget) {
   const navigation = useNavigation();
-  /** `made` is the revision Settings just made, which then checks itself. */
-  return (space: string, draftId = space, mode: "push" | "replace" = "push", made?: number) => {
-    const params = {
-      ...target,
-      space,
-      draft: draftId,
-      ...(made === undefined ? {} : { made }),
-    };
-    navigation.dispatch(
-      mode === "replace"
-        ? StackActions.replace("AvalonEngine", params)
-        : StackActions.push("AvalonEngine", params),
-    );
-  };
+  return (space: string, made = 0) =>
+    navigation.dispatch(StackActions.popTo("AvalonEngine", { ...target, space, change: made }));
 }
 
 /** An owner's "Move into…" and "Take out" for one Space. The page then offers the way back. */
