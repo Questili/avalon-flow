@@ -165,6 +165,46 @@ it.effect.each([
     expected: ["CI is green on main."],
   },
   {
+    name: "long formatted commentary stays out of the final answer",
+    items: (runId: RunId) => [
+      {
+        ...text("a", 1, `## Review notes\n\n- ${githubAnswer}`, runId),
+        phase: "commentary" as const,
+      },
+      tool("t1", 2, "mcp__avalon__avalon_github_review", runId),
+      {
+        ...text("b", 3, "CI is green.\n\nOne review remains.", runId),
+        phase: "final_answer" as const,
+      },
+    ],
+    expected: ["CI is green.", "One review remains."],
+  },
+  {
+    name: "a short list marked as the final answer survives a later tool",
+    items: (runId: RunId) => [
+      {
+        ...text("a", 1, "- CI passed\n- Review approved", runId),
+        phase: "final_answer" as const,
+      },
+      tool("t1", 2, "mcp__avalon__avalon_journal", runId),
+      text("b", 3, "Ready to merge.", runId),
+    ],
+    expected: ["- CI passed\n- Review approved\n\nReady to merge."],
+  },
+  {
+    name: "short formatted plans before tools leave the reply bubbles intact",
+    items: (runId: RunId) => [
+      text("a", 1, "The space already exists.\n\nLet me read its fields.", runId),
+      tool("t1", 2, "mcp__avalon__space_map", runId),
+      text("b", 3, "1. Read the doc", runId),
+      tool("t2", 4, "mcp__avalon__doc_read", runId),
+      text("c", 5, "Let me check:\n- invoices\n- payments", runId),
+      tool("t3", 6, "mcp__avalon__space_find", runId),
+      text("d", 7, "Both invoices are paid.\n\nNothing is due.", runId),
+    ],
+    expected: ["Both invoices are paid.", "Nothing is due."],
+  },
+  {
     name: "thinking, then the reply",
     items: (runId: RunId) => [
       narration(1, runId),
@@ -199,6 +239,36 @@ it.effect.each([
       expected,
     );
     assert.strictEqual(fake.rescues, 0);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("asks for a missing answer when a live note is finally marked as commentary", () =>
+  Effect.gen(function* () {
+    const { fake, runId, complete, posted, services } = yield* setup({
+      ask: "Did the deploy finish?",
+    });
+    const note = text("a", 1, "Checking the deploy.", runId);
+    const call = tool("t", 2, "mcp__avalon__avalon_github_read", runId);
+    const working = yield* (yield* Context.get(services, AvalonChatHub).subscribeAll).pipe(
+      Stream.filter(
+        (event) => event.type === "presence.updated" && event.presence?.state === "working",
+      ),
+      Stream.take(1),
+      Stream.runDrain,
+      Effect.forkScoped,
+    );
+    yield* Queue.offer(fake.live, itemEvent(note));
+    yield* Queue.offer(fake.live, itemEvent({ ...call, status: "running" }));
+    yield* Fiber.join(working);
+    const completed = { ...note, phase: "commentary" as const };
+    fake.items = [completed, call];
+    fake.rescueItems = [text("r", 3, "It finished.", rescueRunId)];
+    yield* complete;
+    assert.strictEqual(fake.rescues, 1);
+    assert.deepStrictEqual(
+      (yield* posted).map((row) => row.body),
+      ["It finished."],
+    );
   }).pipe(Effect.provide(layer)),
 );
 

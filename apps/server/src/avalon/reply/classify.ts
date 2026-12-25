@@ -90,7 +90,7 @@ export function setupFailureIn(
   return null;
 }
 
-/** A pre-tool segment up to this long, in one paragraph, is a status note, not a message. */
+/** Short text before a tool needs evidence of an answer beyond its formatting. */
 const NOTE_MAX_CHARS = 160;
 /** Presence labels are cut to this length. */
 const LABEL_MAX_CHARS = 60;
@@ -195,28 +195,33 @@ export const withoutAsked = (text: string, questions: ReadonlyArray<string>) => 
 export type SegmentNext = "ask" | "tool" | "text" | "end";
 export type SegmentClass = "post" | "note" | "empty" | "dropped";
 
-const isStructured = (text: string) =>
-  text.length > NOTE_MAX_CHARS ||
-  /\n[ \t]*\n/.test(text) ||
-  /^[ \t]*(?:[-*+]|\d+[.)])[ \t]/m.test(text) ||
-  text.includes("```");
+const isSubstantive = (text: string, finalAnswer: boolean) => {
+  if (text.length > NOTE_MAX_CHARS || text.includes("```")) return true;
+  if (/^[ \t]*(?:[-*+]|\d+[.)])[ \t]/m.test(text)) return finalAnswer;
+  const paragraphs = text.split(/\r?\n(?:[ \t]*\r?\n)+/);
+  if (paragraphs.length < 2) return false;
+  if (finalAnswer) return true;
+  // Without an explicit answer phase, keep complete paragraphs unless they narrate the next step.
+  return (
+    paragraphs.every((part) => /\p{Sentence_Terminal}$/u.test(part.trimEnd())) &&
+    !/^[ \t]*(?:let me (?!know\b)|i(?:['’]ll| will| need to|['’]m going to)\b)/im.test(text)
+  );
+};
 
-/**
- * Plain code decides what a segment is, so a model can't misroute it. Long or structured text
- * is content wherever it sits. Short text before a tool is status, except before a person's question card.
- */
+/** Short text before a tool is usually status, except before a person's question card. */
 export function classifySegment(
   text: string,
   next: SegmentNext | null,
   startedByPerson = false,
+  finalAnswer = false,
 ): SegmentClass | null {
   const trimmed = text.trim();
   if (trimmed === "") return "empty";
   if (isProviderHttpDiagnostic(trimmed)) return "dropped";
-  if (isStructured(trimmed)) return "post";
+  if (next === "end" || next === "text" || (next === "ask" && startedByPerson)) return "post";
+  if (isSubstantive(trimmed, finalAnswer)) return "post";
   // Unknown yet: a short segment waits for the next item or the run's end.
-  if (next === null) return null;
-  return next === "tool" || (next === "ask" && !startedByPerson) ? "note" : "post";
+  return next === null ? null : "note";
 }
 
 export function cutLabel(text: string): string {
