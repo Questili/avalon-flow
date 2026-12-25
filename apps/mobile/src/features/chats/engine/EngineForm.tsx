@@ -151,13 +151,13 @@ export function EngineForm(props: EngineFormProps) {
   // "Record payment · ₹10,000": the question before saving repeats the one amount in it.
   const amounts = doable.asks.filter((field) => field.type._tag === "money");
   const [amount] = amounts;
+  const amountIn =
+    amounts.length === 1 && amount !== undefined
+      ? (avalonAmountCurrency(doable, draft, amount) ?? currency)
+      : undefined;
   const read =
-    amounts.length === 1 && amount !== undefined && currency !== undefined
-      ? avalonFieldSent(
-          { ...amount, currency: avalonAmountCurrency(doable, draft, amount) },
-          draft[amount.name],
-          typing,
-        )
+    amount !== undefined && amountIn !== undefined
+      ? avalonFieldSent({ ...amount, currency: amountIn }, draft[amount.name], typing)
       : null;
   const said =
     read?.ok === true &&
