@@ -172,8 +172,8 @@ export const AVALON_REACH_COPY = {
   /** An agent page's opening line, true over a non-empty Restricted list too. */
   agentBody: (agent: string, anyRestricted: boolean) =>
     anyRestricted
-      ? `Everyone in the company can message ${agent}, except the people under Restricted.`
-      : `Everyone in the company can message ${agent}.`,
+      ? `Everyone here can message ${agent}, except the people under Restricted.`
+      : `Everyone here can message ${agent}.`,
   restricted: "Restricted",
   canMessage: "Can message",
   lift: "Lift",

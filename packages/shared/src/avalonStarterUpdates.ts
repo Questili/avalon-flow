@@ -12,6 +12,12 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
   ],
   clients: [
     [
+      "9348b8dfad169d31",
+      msg(
+        "You can keep people who are neither client nor vendor, such as a school or a donor, under Other.",
+      ),
+    ],
+    [
       "9c7033331cc7f04e",
       msg(
         "Where a client has two boxes for a tax number, the second now says it is for one abroad.",
@@ -19,7 +25,10 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
     ],
     ["09f7154a6b45dde5", null],
   ],
-  deals: [["24ff3d4483e3279d", null]],
+  deals: [
+    ["1c3aba6cdcc8f536", null],
+    ["24ff3d4483e3279d", null],
+  ],
   invoices: [
     ["269913234e7a762d", msg("A client's terms, such as net 15, now set when an invoice is due.")],
     ["ad01c801dabc485a", null],
@@ -29,8 +38,18 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
     ["92b2249d3d1f108e", msg("What you filed, reached or stopped watching now has its own list.")],
     ["0dec51f66fa565fc", null],
   ],
-  projects: [["71058b238bd628cb", null]],
+  projects: [
+    [
+      "bfa72b2bf4b1a2e2",
+      msg("A project asks for rates, hours and renewal only once you say how it is billed."),
+    ],
+    ["71058b238bd628cb", null],
+  ],
   spending: [
+    [
+      "f7cfffc1be469179",
+      msg('Marking an expense paid no longer asks how, and says "Paid" instead of "Company paid".'),
+    ],
     [
       "1948ea2a775e6683",
       msg('Picking a supplier fills in the vendor, and "Funded by" is now "Paid personally by".'),
@@ -41,7 +60,10 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
     ],
     ["1cbf8ba7ee038f02", null],
   ],
-  tasks: [["76791379e84acec4", null]],
+  tasks: [
+    ["830a61d3870bf685", msg("A repository is asked only for an issue.")],
+    ["76791379e84acec4", null],
+  ],
 };
 
 export function avalonStarterNews(updates: ReadonlyArray<Update>, since: string) {

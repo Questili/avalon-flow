@@ -148,16 +148,16 @@ kinds:
     title: paid_on
     words: { one: Payment made, many: Payments made, add: Mark paid }
     currency: expense
-    asks: [expense, how, amount, paid_on, left_bank]
+    asks: [expense, amount, paid_on, left_bank]
     fields:
       expense: { words: Expense, type: link, to: expenses, need: true }
-      how:
-        {
-          words: How,
+      how: {
+          words: { one: How, options: { company paid: Paid } },
           type: choice,
           of: [company paid, paid back],
           need: true,
-          suggest: "expense.settled_by",
+          # Who the expense says paid leaves one answer, so nobody is asked.
+          start: "expense.settled_by",
         }
       amount: { words: Amount, type: money, need: true, signed: true, suggest: "expense.to_settle" }
       left_bank: { words: Left the bank, type: money, currency: home, signed: true }
