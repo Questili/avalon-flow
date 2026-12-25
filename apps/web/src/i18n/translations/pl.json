@@ -12547,6 +12547,7 @@
   "d0730b8b04d48b48": "What to change",
   "8d957786e49733fa": "Hide its mail",
   "bf5002952f0ca57a": "Each new mail becomes a record on its own, with your rights. Mail that came while it was paused is read too.",
+  "540aeae33d5bda02": ["Automatycznie zaktualizowano ", ["name"]],
   "707c14d90d616dfc": ["Nowości w ", ["name"], ": ", ["news"]],
   "8753f54fb831ce61": "Ukryj tę aktualizację do następnej wersji",
   "083754092c7bcf93": "Its mail stops becoming records, and what still waits is let go. Records already made stay.",

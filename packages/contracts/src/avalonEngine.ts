@@ -770,6 +770,15 @@ export const AvalonEnginePlaced = Schema.Struct({
 export type AvalonEnginePlaced = typeof AvalonEnginePlaced.Type;
 
 export const AvalonEngineNewer = Schema.Struct({
+  applied: Schema.optional(
+    Schema.Struct({
+      name: Words,
+      space: Name,
+      revision: Words,
+      version: NonNegativeInt,
+      previous: NonNegativeInt,
+    }),
+  ),
   name: Schema.optional(Words),
   /** Absent on older hosts. A holder's page can offer a change to a Space inside it. */
   offer: Schema.optional(

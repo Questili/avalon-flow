@@ -7529,6 +7529,7 @@
   "321f6c97ff3b3a30": [["held", "plural", { "one": [["held"], " needs a look"], "other": [["held"], " need a look"] }]],
   "477351a1c324178e": ["Turn on mail from ", ["address"], "?"],
   "bf5002952f0ca57a": "Each new mail becomes a record on its own, with your rights. Mail that came while it was paused is read too.",
+  "540aeae33d5bda02": ["Se actualizó ", ["name"], " automáticamente"],
   "707c14d90d616dfc": ["Novedades en ", ["name"], ": ", ["news"]],
   "8753f54fb831ce61": "Ocultar esta actualización hasta la próxima versión",
   "48eece70b12553e7": "Activar",

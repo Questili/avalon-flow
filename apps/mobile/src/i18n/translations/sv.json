@@ -7293,6 +7293,7 @@
   "321f6c97ff3b3a30": [["held", "plural", { "one": [["held"], " needs a look"], "other": [["held"], " need a look"] }]],
   "477351a1c324178e": ["Turn on mail from ", ["address"], "?"],
   "bf5002952f0ca57a": "Each new mail becomes a record on its own, with your rights. Mail that came while it was paused is read too.",
+  "540aeae33d5bda02": [["name"], " uppdaterades automatiskt"],
   "707c14d90d616dfc": ["Nytt i ", ["name"], ": ", ["news"]],
   "8753f54fb831ce61": "Dölj den här uppdateringen till nästa version",
   "48eece70b12553e7": "Slå på",

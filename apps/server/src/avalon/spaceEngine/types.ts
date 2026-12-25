@@ -236,6 +236,7 @@ export type Company = {
 export type NotedColumns = Readonly<Record<string, Readonly<Record<string, number>>>>;
 /** The ready-made text a version goes by: its own when `text` is absent. */
 export type ReadyNote = {
+  readonly automatic?: true;
   readonly text?: string;
   /** Some of a newer one didn't fit yet, and is offered again once it does. */
   readonly part?: true;
