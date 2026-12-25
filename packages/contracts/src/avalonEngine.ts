@@ -167,6 +167,11 @@ export const AvalonEngineDoable = Schema.Struct({
    * for this person, and then `what` is "95 fees".
    */
   adds: Schema.optional(Schema.Struct({ what: Words, count: Schema.optional(NonNegativeInt) })),
+  /**
+   * On a final step of a kind that asks up front whose or what it is, but can go without: "Client".
+   * On the record's own page only while all of those are empty, and then `labels` names them.
+   */
+  blanks: Schema.optional(Schema.Struct({ labels: Schema.optional(Schema.Array(Words)) })),
   /** By the stage it left, the move this person can take it back with at once. */
   back: Schema.optional(Schema.Record(Schema.String, Name)),
   /** By the stage it left, a short sequence of one-tap moves back when no single move returns. */
@@ -320,6 +325,8 @@ export const AvalonEngineCard = Schema.Struct({
       stages: Schema.Array(Step),
       /** This person may bring rows of it into this Space. */
       add: Schema.optional(Schema.Boolean),
+      /** Made to be read from mail, such as a bank's alert. */
+      mail: Schema.optional(Schema.Boolean),
     }),
   ),
   paused: Schema.Boolean,

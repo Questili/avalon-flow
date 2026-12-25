@@ -1,4 +1,5 @@
 import type {
+  AvalonEngineCard,
   AvalonEnginePrintInput,
   AvalonEnginePrintMailInput,
   AvalonEnginePrintOption,
@@ -68,7 +69,24 @@ export function makeAvalonEnginePrintClient<R, ER>(
   };
 }
 
-/** Menu label for a print variant: plain "Print" for a kind's own default, else "Print <name>". */
+/**
+ * The page a record is for, once it is past its first step: an issued invoice's is what goes out next,
+ * so it gets a button. A draft's stays in the menu with the other pages.
+ */
+export function avalonPrintsPlaced(
+  prints: ReadonlyArray<AvalonEnginePrintOption>,
+  stages: AvalonEngineCard["kinds"][number]["stages"],
+  stage: string | null | undefined,
+): {
+  readonly button: AvalonEnginePrintOption | null;
+  readonly menu: ReadonlyArray<AvalonEnginePrintOption>;
+} {
+  const [button, ...menu] = prints;
+  const isPast = stages.length === 0 || stages.findIndex((one) => one.id === stage) > 0;
+  return button === undefined || !isPast ? { button: null, menu: prints } : { button, menu };
+}
+
+/** Label for a print variant: plain "Print" for a kind's own default, else "Print <name>". */
 export function avalonPrintLabel(
   option: AvalonEnginePrintOption,
   sole: boolean,

@@ -492,12 +492,11 @@ const mailToOf = ({ ctx, reads }: Printing): string | undefined => {
 const lacksOf = (
   { profile }: PrintContext["company"],
   carries: ReadonlySet<string>,
+  pay: PrintDocumentData["pay"],
 ): NonNullable<AvalonEnginePrintResult["lacks"]> => [
   "name",
   ...(carries.has("address") && !profile.address?.trim() ? (["address"] as const) : []),
-  ...(carries.has("bank") && !profile.bank.accountNumber && !profile.bank.upi
-    ? (["account"] as const)
-    : []),
+  ...(carries.has("bank") && pay.length === 0 ? (["account"] as const) : []),
 ];
 
 /** What a page carries of the company when its kind doesn't say. */
@@ -529,7 +528,7 @@ export const buildPrintDocument = (
   const to = mailToOf(page);
   return {
     data,
-    lacks: ctx.company.name === null ? lacksOf(ctx.company, carries) : undefined,
+    lacks: ctx.company.name === null ? lacksOf(ctx.company, carries, data.pay) : undefined,
     fileName: printFileName(label, serial, title),
     mail: {
       ...(to === undefined ? {} : { to }),

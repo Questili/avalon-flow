@@ -19,6 +19,7 @@ import { useState } from "react";
 import { Platform, useWindowDimensions, View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
+import type { AppSymbolName } from "../../../components/ui/AppSymbol";
 import { Button } from "../../../components/ui/Button";
 import { LevelMark } from "../../../components/ui/LevelMark";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
@@ -249,8 +250,10 @@ export function EngineHead(props: {
   readonly title: string | null;
   readonly head: AvalonPageLook["head"];
   readonly next: EngineNext | null;
+  /** The page it prints, once there is one to hand over. */
+  readonly print: EnginePrintAct | null;
 }) {
-  const { head, next, title } = props;
+  const { head, next, print, title } = props;
   const lead = head?.lead ?? null;
   const stage = lead?._tag === "stage" ? lead : null;
   const late = head?.late ?? null;
@@ -299,6 +302,9 @@ export function EngineHead(props: {
         )}
       </View>
       {next === null ? null : <Button fullWidth tone="primary" {...next} />}
+      {print === null ? null : (
+        <Button fullWidth label={print.title} icon={print.icon} onPress={print.onPress} />
+      )}
       {head === null || head.key.length === 0 ? null : (
         <View className="flex-row flex-wrap gap-x-6 gap-y-2 px-2 pt-1">
           {head.key.map((one) => (
@@ -322,6 +328,12 @@ export function EngineHead(props: {
       )}
     </View>
   );
+}
+
+interface EnginePrintAct {
+  readonly title: string;
+  readonly icon: AppSymbolName;
+  readonly onPress: () => void;
 }
 
 interface EngineNext {
