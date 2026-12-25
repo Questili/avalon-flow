@@ -2,12 +2,12 @@ import { useAtomValue } from "@effect/atom-react";
 import type { AvalonEnginePrintNext, AvalonEnginePrintOption } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Option from "effect/Option";
-import { useState } from "react";
 
 import { avalonListSend } from "../avalonLists.ts";
 import { runAvalonCommand } from "../avalonRunCommand.ts";
 import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
 import type { AvalonHookApp, AvalonUseOpenChat } from "../react/avalonHookApp.ts";
+import { useAvalonPendingGuard } from "../react/avalonPendingGuard.ts";
 import { makeAvalonEnginePrintClient } from "./prints.ts";
 
 const nothing: Atom.Atom<AsyncResult.AsyncResult<AvalonEnginePrintNext, unknown>> = Atom.make(
@@ -39,15 +39,16 @@ export function makeAvalonEnginePrintHooks<R, ER>(
   ) {
     const { space, record, option, seq } = page;
     const openChat = uses.useAvalonOpenChat();
-    const [busy, setBusy] = useState(false);
+    const { busy, run } = useAvalonPendingGuard();
     const read = useAtomValue(
       record === undefined || option === null
         ? nothing
         : client.enginePrintNext({ environmentId, input: { orgId, space, record, seq } }),
     );
     const next = Option.getOrNull(AsyncResult.value(read));
-    if (record === undefined || option === null || next?.to === undefined) return null;
+    if (record === undefined || option === null || next === null) return null;
     const { to, chatId } = next;
+    if (to === undefined && chatId === undefined) return null;
     return {
       to,
       busy,
@@ -56,16 +57,18 @@ export function makeAvalonEnginePrintHooks<R, ER>(
           openChat(environmentId, orgId, chatId);
           return null;
         }
-        setBusy(true);
-        const answer = await avalonListSend({
-          online: () => app.avalonHostConnected(environmentId),
-          send: () =>
-            runAvalonCommand(app.registry, client.enginePrintMail, {
-              environmentId,
-              input: { orgId, space, record, variant: option.id },
-            }),
-        });
-        setBusy(false);
+        // A second tap while the first is on its way is that same tap.
+        const answer = await run(() =>
+          avalonListSend({
+            online: () => app.avalonHostConnected(environmentId),
+            send: () =>
+              runAvalonCommand(app.registry, client.enginePrintMail, {
+                environmentId,
+                input: { orgId, space, record, variant: option.id },
+              }),
+          }),
+        );
+        if (answer === undefined) return null;
         if (!answer.ok) return answer.problem;
         openChat(environmentId, orgId, answer.value.chatId);
         return null;

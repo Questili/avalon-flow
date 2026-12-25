@@ -74,8 +74,9 @@ export const AvalonEnginePrintMailResult = Schema.Struct({
 });
 export type AvalonEnginePrintMailResult = typeof AvalonEnginePrintMailResult.Type;
 
-/** Whether sending its page is what comes next for a record: absent `to` when it isn't, or can't be done. */
+/** Whether sending its page is what comes next for a record: empty when it isn't, or can't be done. */
 export const AvalonEnginePrintNext = Schema.Struct({
+  /** Whom it goes to: as the waiting card has it, absent while that names nobody, else whom the record names. */
   to: Schema.optional(Schema.String),
   /** Its mail is on a card in this chat already, waiting to be sent. */
   chatId: Schema.optional(AvalonChatId),

@@ -13,6 +13,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -1064,7 +1065,11 @@ describe("SpacePrints", () => {
 
       assert.strictEqual(sent.chatId, seeded.ownerChatId);
       assert.strictEqual(sent.fileName, "INV-26-27-001.pdf");
-      assert.deepStrictEqual(yield* next(rhea), { to: to!, chatId: sent.chatId });
+      // What waits goes to whom its own card says, not to whom the record names.
+      assert.deepStrictEqual(yield* next(rhea), {
+        to: "billing@kaveri.example",
+        chatId: sent.chatId,
+      });
       yield* sql`UPDATE avalon_connection_asks SET state = 'sent'`;
       assert.deepStrictEqual(yield* next(rhea), {}, "what went out isn't offered again");
       yield* sql`UPDATE avalon_connection_asks SET state = 'open'`;
@@ -1161,6 +1166,73 @@ describe("SpacePrints", () => {
         decodeChoice(told.value.state).question,
         "Send this email from Gmail? Your look couldn't be drawn, so the PDF is the plain page.",
       );
+    }).pipe(Effect.provide(makeFullLayer())),
+  );
+
+  it.effect("has one mail waiting for a page, however often it is asked for", () =>
+    Effect.gen(function* () {
+      const seeded = yield* seedCompany();
+      const prints = yield* SpacePrints.SpacePrints;
+      const repo = yield* AvalonChatRepository;
+      const sql = yield* SqlClient.SqlClient;
+      const invoice = { orgId, space: "invoices", record: seeded.invoiceId };
+      const next = prints.next([rhea], invoice);
+      const mails = sql<{ state: string; n: number }>`SELECT state, COUNT(*) AS n
+        FROM avalon_connection_asks GROUP BY state ORDER BY state`;
+      yield* act(rhea, [
+        { do: "move", id: seeded.invoiceId, by: "issue", with: { issued: "2026-11-27" } },
+      ]);
+      const { to } = yield* next;
+
+      // Tapped by two owners at once, then again, and from the page's own preview.
+      const taps = yield* Effect.all(
+        Array.from({ length: 4 }, () => prints.mail([rhea], invoice)),
+        { concurrency: "unbounded" },
+      );
+      yield* prints.print([rhea], invoice);
+      const again = yield* prints.mail([rhea], {
+        ...invoice,
+        variant: "invoice",
+        to: ["someone.else@kaveri.example"],
+        subject: "Invoice",
+        body: "",
+      });
+      assert.lengthOf(new Set([...taps, again].map((one) => one.widgetId)), 1);
+      assert.deepStrictEqual(yield* mails, [{ state: "open", n: 1 }]);
+      const [{ widgetId, chatId }] = taps as [(typeof taps)[number]];
+      assert.deepStrictEqual(yield* next, { to: to!, chatId });
+
+      // An owner changes whom it goes to on the card, then clears it.
+      const edit = Effect.fnUntraced(function* (addresses: ReadonlyArray<string>) {
+        const card = Option.getOrThrow(yield* repo.getWidget({ orgId, widgetId }));
+        const state = decodeChoice(card.state);
+        yield* sql`UPDATE avalon_widgets SET state_json = ${JSON.stringify({
+          ...state,
+          send: {
+            ...state.send!,
+            to: addresses,
+            edited: { personId: rhea.personId, name: "Rhea" },
+          },
+        })} WHERE widget_id = ${widgetId}`;
+      });
+      yield* edit(["accounts@kaveri.example", "owner@kaveri.example"]);
+      assert.deepStrictEqual(yield* next, {
+        to: "accounts@kaveri.example, owner@kaveri.example",
+        chatId,
+      });
+      yield* edit([]);
+      assert.deepStrictEqual(yield* next, { chatId }, "it names nobody until the card does");
+
+      // The record moved on, so the waiting PDF is no longer its page: a new mail takes its place.
+      yield* act(rhea, [{ do: "move", id: seeded.invoiceId, by: "void" }]);
+      const newer = yield* prints.mail([rhea], invoice);
+      assert.notStrictEqual(newer.widgetId, widgetId);
+      assert.deepStrictEqual(yield* mails, [
+        { state: "open", n: 1 },
+        { state: "stale", n: 1 },
+      ]);
+      const old = Option.getOrThrow(yield* repo.getWidget({ orgId, widgetId }));
+      assert.isNotNull(old.closedAt);
     }).pipe(Effect.provide(makeFullLayer())),
   );
 

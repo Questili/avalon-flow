@@ -16,6 +16,7 @@ import {
   type AvalonOrgId,
   AvalonPersonId,
   type AvalonSendCard,
+  AvalonChoiceCardState,
   AvalonWidgetId,
   AVALON_NO_CURRENCY,
   STORED_ID,
@@ -28,6 +29,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { ServerConfig } from "../../../config.ts";
@@ -47,6 +49,7 @@ import {
   type FromChoice,
   type Prepared,
 } from "../../connections/Sending.ts";
+import * as Operations from "../../operations/Operations.ts";
 import { AvalonFiles } from "../../files/AvalonFiles.ts";
 import { logoFile } from "../../gendocs/brand.ts";
 import { AvalonDocRenderer } from "../../gendocs/render.ts";
@@ -144,6 +147,10 @@ export class SpacePrints extends Context.Service<
 >()("t3/avalon/spaceEngine/prints/SpacePrints") {}
 
 const encodePrepared = Schema.encodeEffect(PreparedJson);
+const decodePrepared = Schema.decodeOption(PreparedJson);
+const decodeCard = Schema.decodeUnknownOption(Schema.fromJsonString(AvalonChoiceCardState));
+/** What a mail card made from a printed page says made it: `print:<page>:<ask>`. */
+const MADE_BY_PRINT = "print";
 const decodeSendAs = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Array(
@@ -640,6 +647,64 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /** Making a card takes a while, and a second tap in that time has to find the first one's. */
+  const mailing = yield* Semaphore.make(1);
+
+  type Waiting = {
+    readonly askId: string;
+    readonly widgetId: AvalonWidgetId;
+    readonly chatId: AvalonChatId;
+    readonly fileName: string;
+    readonly send: AvalonSendCard;
+    /** The record changed since, so its PDF is no longer the record's. */
+    readonly isOutdated: boolean;
+  };
+  /**
+   * This page of a record on mails that wait to be sent, newest first, each as its card stands now:
+   * a person may have changed whom it goes to.
+   */
+  const waitingMails = Effect.fn("SpacePrints.waitingMails")(function* (
+    orgId: AvalonOrgId,
+    row: RawRow,
+    variant: string,
+  ) {
+    const rows = yield* sql<{
+      askId: string;
+      widgetId: string;
+      chatId: string;
+      madeBy: string;
+      payload: string;
+      state: string;
+    }>`SELECT k.ask_id AS "askId", k.widget_id AS "widgetId", w.chat_id AS "chatId",
+        k.wakeup_id AS "madeBy", k.payload_json AS payload, w.state_json AS state
+      FROM avalon_connection_asks k
+      JOIN avalon_widgets w ON w.org_id = k.org_id AND w.widget_id = k.widget_id
+      WHERE k.org_id = ${orgId} AND k.entry_record_id = ${row.id} AND k.state = 'open'
+        AND k.tool_name = ${MAIL_TOOL.send} AND w.closed_at IS NULL
+      ORDER BY k.proposed_at DESC, k.rowid DESC`;
+    return rows.flatMap((one): ReadonlyArray<Waiting> => {
+      const mail = Option.getOrUndefined(decodePrepared(one.payload));
+      const send = Option.getOrUndefined(decodeCard(one.state))?.send;
+      if (mail?._tag !== "email" || send === undefined) return [];
+      const page = mail.attachments.find((file) => file.entryRecordId === row.id);
+      const [by, printed] = one.madeBy.split(":");
+      // An agent's mail with this record's page is this page too; another page printed here isn't.
+      const isOther =
+        by === MADE_BY_PRINT && one.madeBy.split(":").length > 2 && printed !== variant;
+      if (page === undefined || isOther) return [];
+      return [
+        {
+          askId: one.askId,
+          widgetId: AvalonWidgetId.make(one.widgetId),
+          chatId: AvalonChatId.make(one.chatId),
+          fileName: page.name,
+          send,
+          isOutdated: page.entryRev !== row.rev,
+        },
+      ];
+    });
+  });
+
   const next: SpacePrints["Service"]["next"] = Effect.fn("SpacePrints.next")(
     function* (people, input) {
       const nothing: AvalonEnginePrintNext = {};
@@ -657,23 +722,31 @@ const make = Effect.gen(function* () {
       if (kind.stages.length > 0 && kind.stages.indexOf(stage) !== 1) return nothing;
       const stands = standing(c, row, who.id, asker.now ?? asker.today);
       if (stands.late || (stands.done && !finishes(c, kind, stage))) return nothing;
-      if (printOptionsOf(kind, rightsOf(c, who)).length === 0) return nothing;
+      const options = printOptionsOf(kind, rightsOf(c, who));
+      const page =
+        input.variant === undefined ? options[0] : options.find((one) => one.id === input.variant);
+      if (page === undefined) return nothing;
       // A page that can't say whom it is from is looked at first, where that is said.
       if ((yield* companyName(input.orgId)) == null) return nothing;
-      const [mailed] = yield* sql<{ state: string; chatId: string }>`SELECT state,
-          chat_id AS "chatId" FROM avalon_connection_asks
+      const [sent] = yield* sql`SELECT 1 FROM avalon_connection_asks
         WHERE org_id = ${input.orgId} AND entry_record_id = ${row.id}
-          AND tool_name = ${MAIL_TOOL.send} AND state IN ('open', 'sending', 'sent')
-        ORDER BY state = 'open', proposed_at DESC LIMIT 1`;
-      if (mailed !== undefined && mailed.state !== "open") return nothing;
+          AND tool_name = ${MAIL_TOOL.send} AND state IN ('sending', 'sent') LIMIT 1`;
+      if (sent !== undefined) return nothing;
+      // One that waits goes to whom its own card says, whatever the record would say now.
+      const waiting = (yield* waitingMails(input.orgId, row, page.id)).find(
+        (one) => !one.isOutdated,
+      );
+      if (waiting !== undefined) {
+        const { chatId, send } = waiting;
+        return send.to.length === 0 ? { chatId } : { chatId, to: send.to.join(", ") };
+      }
       const to = mailToOf({
         c,
         row,
         rights: rightsOf(c, who),
         ...(yield* addressedBy(asker, who, c, row)),
       });
-      if (to === undefined) return nothing;
-      return { to, ...(mailed === undefined ? {} : { chatId: AvalonChatId.make(mailed.chatId) }) };
+      return to === undefined ? nothing : { to };
     },
     settled,
     withEnv,
@@ -692,6 +765,22 @@ const make = Effect.gen(function* () {
       if (cc.some((addr) => !EMAIL_RE.test(addr)))
         return yield* invalid("One of the Cc email addresses isn't valid.");
       if (input.subject?.trim() === "") return yield* invalid("Add a subject line.");
+
+      const before = yield* caller.store.record(caller.org, caller.who, input.record);
+      if (before === undefined) return yield* notTheirs;
+      const { c } = yield* caller.store.company(caller.org);
+      const pages = printOptionsOf(c.kinds[before.kind]!, rightsOf(c, caller.who));
+      const variant = input.variant ?? pages[0]?.id ?? "";
+      const waiting = yield* waitingMails(input.orgId, before, variant);
+      const same = waiting.find((one) => !one.isOutdated);
+      if (same !== undefined)
+        return {
+          chatId: same.chatId,
+          widgetId: same.widgetId,
+          fileName: same.fileName,
+          service: same.send.service,
+          from: same.send.from,
+        };
 
       const { asker, built, pdf, locale, zone, mailConnections, plain } = yield* renderFor(people, {
         orgId: input.orgId,
@@ -837,7 +926,7 @@ const make = Effect.gen(function* () {
               pin_digest, payload_json, agent_id, wakeup_id, chat_id, entry_record_id, proposed_at,
               account, sign_in_gen, outside_from, teammate_held, shared_held, asked_by, mail_key)
             VALUES (${input.orgId}, ${askId}, ${conn.connectionId}, ${MAIL_TOOL.send},
-              ${conn.pinDigest}, ${payload}, ${lead.agentId}, ${`print:${askId}`}, ${chatId}, ${row.id},
+              ${conn.pinDigest}, ${payload}, ${lead.agentId}, ${`${MADE_BY_PRINT}:${variant}:${askId}`}, ${chatId}, ${row.id},
               ${now}, ${conn.accountLabel}, ${conn.signInGen}, NULL, 0, 0, NULL,
               ${mailKey(prepared.subject)})`;
           const plans = yield* sendPlans(input.orgId, askId, card.send);
@@ -865,6 +954,27 @@ const make = Effect.gen(function* () {
           if (asked === undefined) return yield* unavailable;
           yield* sql`UPDATE avalon_connection_asks SET widget_id = ${asked.widgetId}
             WHERE org_id = ${input.orgId} AND ask_id = ${askId} AND widget_id IS NULL`;
+          // Those that wait with an older PDF give way to it, so only one can be sent.
+          for (const old of waiting) {
+            const reason = "Replaced by a newer copy.";
+            yield* sql`UPDATE avalon_connection_asks SET state = 'stale', reason = ${reason},
+                decided_at = ${now}
+              WHERE org_id = ${input.orgId} AND ask_id = ${old.askId} AND state = 'open'`;
+            yield* Operations.syncAskOperations(
+              sql,
+              input.orgId,
+              [old.askId],
+              "refused",
+              reason,
+              now,
+            );
+            yield* chats.value.closeReplaced({
+              orgId: input.orgId,
+              widgetId: old.widgetId,
+              outcome: { title: "Replaced", text: "A newer copy of this mail is below." },
+              by: asked.widgetId,
+            });
+          }
           return asked;
         }),
       );
@@ -877,6 +987,7 @@ const make = Effect.gen(function* () {
         from: from?.address ?? conn.accountLabel,
       };
     },
+    mailing.withPermits(1),
     settled,
     withEnv,
   );
