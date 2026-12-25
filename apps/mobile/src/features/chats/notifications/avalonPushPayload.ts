@@ -255,7 +255,10 @@ function buttonAct(
 }
 
 /** What a tap on an Avalon notification, or on one of its buttons, should do. Null for non-Avalon pushes. */
-export function avalonNotificationRoute(response: unknown): AvalonNotificationRoute | null {
+export function avalonNotificationRoute(
+  response: unknown,
+  stale = false,
+): AvalonNotificationRoute | null {
   const request = field(field(response, "notification"), "request");
   const content = field(request, "content");
   const read = pushData(field(content, "data"));
@@ -267,10 +270,15 @@ export function avalonNotificationRoute(response: unknown): AvalonNotificationRo
   const notificationId = field(request, "identifier");
   const actionIdentifier = field(response, "actionIdentifier");
   if (typeof notificationId !== "string" || notificationId.length === 0) return null;
-  // A chat's pushes share one collapse id, which iOS and Android make the identifier: each
-  // delivery is told apart by its date.
   const date = field(field(response, "notification"), "date");
-  const delivery = typeof date === "number" ? `${notificationId}:${date}` : notificationId;
+  // A topic's version survives redelivery under a different native id. Older hosts have only
+  // the OS collapse id and date; keep their action ids stable across an app upgrade.
+  const versioned = data.topic !== undefined && data.version !== undefined;
+  const delivery = versioned
+    ? JSON.stringify([target.environmentId, data.orgId, data.topic, data.version])
+    : typeof date === "number"
+      ? `${notificationId}:${date}`
+      : notificationId;
   const pressed = typeof actionIdentifier === "string" ? actionIdentifier : "";
   const category = field(content, "categoryIdentifier");
   const actions: ReadonlyArray<AvalonNotificationAction> = isCategory(category)
@@ -280,11 +288,32 @@ export function avalonNotificationRoute(response: unknown): AvalonNotificationRo
     pressed === AVALON_DEFAULT_ACTION_IDENTIFIER
       ? undefined
       : actions.find((candidate) => candidate.identifier === pressed);
+  const identity = {
+    // A pruned topic can start again at version one. Scope local taps to the delivery,
+    // but keep the server action id stable for retries and redelivery.
+    responseKey:
+      versioned && typeof date === "number"
+        ? JSON.stringify([delivery, date, pressed])
+        : `${delivery}\u0000${pressed}`,
+    environmentId: EnvironmentId.make(target.environmentId),
+  };
+  if (stale) {
+    const chatId = target.kind === "chat" ? target.chatId : data.chatId;
+    const fallback =
+      target.kind !== "bell" && chatId && validSegment(chatId)
+        ? avalonPath(target.environmentId, data.orgId, "chats", chatId)
+        : avalonPath(target.environmentId, data.orgId, "bell");
+    return {
+      ...identity,
+      paths: [fallback],
+      act: null,
+      chatId: null,
+    };
+  }
   const { paths, canAct } = landing(read, target);
   const act = canAct && action !== undefined ? buttonAct(data, action, delivery) : null;
   return {
-    responseKey: `${delivery}\u0000${pressed}`,
-    environmentId: EnvironmentId.make(target.environmentId),
+    ...identity,
     paths,
     act,
     chatId: act === null ? null : (data.chatId ?? null),
@@ -329,7 +358,7 @@ export function avalonRefusedActionAlert(
 export function avalonSettledNotificationIds(
   presented: ReadonlyArray<unknown>,
   environmentId: EnvironmentId,
-  settled: (chatId: AvalonChatId) => boolean,
+  settled: (chatId: AvalonChatId, orgId: AvalonOrgId) => boolean,
 ): ReadonlyArray<string> {
   return presented.flatMap((notification) => {
     const request = field(notification, "request");
@@ -338,12 +367,33 @@ export function avalonSettledNotificationIds(
     if (typeof identifier !== "string" || data?.chatId === undefined) return [];
     if (data.topic !== undefined) return [];
     const target = linkTarget(data);
-    return target?.environmentId === environmentId && settled(data.chatId) ? [identifier] : [];
+    return target?.environmentId === environmentId && settled(data.chatId, data.orgId)
+      ? [identifier]
+      : [];
   });
 }
 
 // expo-notifications gives iOS's delivery date in seconds and Android's in milliseconds.
 const deliveredMs = (date: number) => (date < 1e11 ? date * 1000 : date);
+
+/** iOS can apply an alert's badge without starting JS. Its version is still in the tray. */
+export function avalonTrayBadgeVersion(
+  presented: ReadonlyArray<unknown>,
+  scope: { readonly environmentId: EnvironmentId; readonly orgId: AvalonOrgId },
+) {
+  let latest = -1;
+  for (const notification of presented) {
+    const content = field(field(notification, "request"), "content");
+    const data = pushData(field(content, "data"))?.data;
+    if (
+      data?.badgeVersion !== undefined &&
+      data.orgId === scope.orgId &&
+      linkHost(data) === scope.environmentId
+    )
+      latest = Math.max(latest, data.badgeVersion);
+  }
+  return latest;
+}
 
 /** This host's delivered notifications that name what they are about, by org. */
 export function avalonDeliveredTopics(
@@ -353,8 +403,7 @@ export function avalonDeliveredTopics(
   readonly identifier: string;
   readonly orgId: AvalonOrgId;
   readonly topic: AvalonPushTopic;
-  /** 0 when the push named none: any withdrawal of its topic covers it. */
-  readonly version: number;
+  readonly version: number | undefined;
   /** When it was delivered, if the OS says. */
   readonly date: number | undefined;
 }> {
@@ -370,7 +419,7 @@ export function avalonDeliveredTopics(
             identifier,
             orgId: data.orgId,
             topic: data.topic,
-            version: data.version ?? 0,
+            version: data.version,
             date: typeof date === "number" ? deliveredMs(date) : undefined,
           },
         ]
@@ -388,37 +437,33 @@ export function avalonWithdrawnIds(
   where: { readonly environmentId: EnvironmentId; readonly orgId: AvalonOrgId },
   settled: ReadonlyArray<AvalonPushWithdrawn>,
 ): ReadonlyArray<string> {
-  const upTo = new Map<string, number>();
-  for (const one of settled) upTo.set(one.topic, Math.max(one.version, upTo.get(one.topic) ?? 0));
-  return avalonDeliveredTopics(presented, where.environmentId).flatMap((one) =>
-    one.orgId === where.orgId && one.version <= (upTo.get(one.topic) ?? -1) ? [one.identifier] : [],
-  );
+  if (settled.length === 0) return [];
+  return avalonReconcileRemovals(presented, where, { remove: settled, unknown: [] }, 0);
 }
 
-/**
- * What the host's reconcile answer takes off the phone: what it settled, by version, and what it
- * keeps no record of once delivered longer ago than it remembers (`AVALON_PUSH_KEPT_MS`). One it
- * doesn't know that is younger may be another host's sending, so it stays.
- */
+type TopicAnswer = Pick<AvalonPushReconcileResult, "remove" | "unknown" | "current">;
+
+/** A withdrawal covers its own version; a replacement only covers strictly older versions.
+ * Unversioned legacy deliveries can be withdrawn, but a live topic alone cannot date them. */
 export function avalonReconcileRemovals(
   presented: ReadonlyArray<unknown>,
   where: { readonly environmentId: EnvironmentId; readonly orgId: AvalonOrgId },
-  answer: Pick<AvalonPushReconcileResult, "remove" | "unknown">,
+  answer: TopicAnswer,
   now: number,
 ): ReadonlyArray<string> {
-  const settled = new Set(avalonWithdrawnIds(presented, where, answer.remove));
-  const forgotten = new Set<string>(answer.unknown);
-  for (const one of avalonDeliveredTopics(presented, where.environmentId))
-    if (
-      one.orgId === where.orgId &&
-      forgotten.has(one.topic) &&
-      one.date !== undefined &&
-      now - one.date > AVALON_PUSH_KEPT_MS
-    )
-      settled.add(one.identifier);
-  return avalonDeliveredTopics(presented, where.environmentId).flatMap((one) =>
-    settled.has(one.identifier) ? [one.identifier] : [],
-  );
+  const upTo = new Map<string, number>();
+  for (const one of answer.remove)
+    upTo.set(one.topic, Math.max(one.version, upTo.get(one.topic) ?? 0));
+  const live = new Map(answer.current?.map(({ topic, version }) => [topic, version]));
+  const forgotten = new Set(answer.unknown);
+  return avalonDeliveredTopics(presented, where.environmentId).flatMap((one) => {
+    if (one.orgId !== where.orgId) return [];
+    const { topic, version, date } = one;
+    const withdrawn = (version ?? 0) <= (upTo.get(topic) ?? -1);
+    const superseded = version !== undefined && version < (live.get(topic) ?? 0);
+    const expired = forgotten.has(topic) && date !== undefined && now - date > AVALON_PUSH_KEPT_MS;
+    return withdrawn || superseded || expired ? [one.identifier] : [];
+  });
 }
 
 /**
@@ -432,7 +477,7 @@ export async function avalonIncomingSettled(
   ask: (input: {
     readonly orgId: AvalonOrgId;
     readonly topics: ReadonlyArray<AvalonPushTopic>;
-  }) => Promise<Pick<AvalonPushReconcileResult, "remove" | "unknown"> | null>,
+  }) => Promise<TopicAnswer | null>,
 ): Promise<boolean> {
   const [one] = avalonDeliveredTopics([notification], environmentId);
   if (one === undefined) return false;
@@ -453,6 +498,7 @@ export function avalonWithdrawal(payload: unknown): {
   readonly withdraw: ReadonlyArray<AvalonPushWithdrawn>;
   /** iOS: the badge to set, which Apple's background push can't carry in `aps`. */
   readonly badge: number | undefined;
+  readonly badgeVersion: number | undefined;
 } | null {
   const data = pushData(field(field(payload, "data"), "dataString"))?.data;
   if (data === undefined) return null;
@@ -466,7 +512,34 @@ export function avalonWithdrawal(payload: unknown): {
         orgId: data.orgId,
         withdraw,
         badge: data.badge,
+        badgeVersion: data.badgeVersion,
       };
+}
+
+let focusedChat: string | null = null;
+
+/** Installed only while the chat is focused in the foreground. */
+export function watchAvalonChat(
+  environmentId: EnvironmentId,
+  orgId: AvalonOrgId,
+  chatId: AvalonChatId,
+) {
+  const path = [environmentId, orgId, chatId].every(validSegment)
+    ? avalonPath(environmentId, orgId, "chats", chatId)
+    : null;
+  focusedChat = path;
+  return () => {
+    if (focusedChat === path) focusedChat = null;
+  };
+}
+
+export function avalonSuppressLocally(notification: unknown, path: string | null = null) {
+  if (avalonIsSilentPush(notification)) return true;
+  const visible = focusedChat ?? path;
+  if (!visible?.startsWith("/kin/")) return false;
+  const data = pushData(field(field(field(notification, "request"), "content"), "data"))?.data;
+  const target = data && linkTarget(data);
+  return target?.kind === "chat" && target.path === visible.split("?")[0];
 }
 
 /** An Avalon push with nothing to show: a withdrawal or a read's badge. It is never drawn. */
@@ -483,15 +556,21 @@ export function avalonIsSilentPush(notification: unknown): boolean {
  * The chat a read on another device left with nothing unread, from a background push's task
  * payload (`data.dataString` is the push's `body`). Null for anything else.
  */
-export function avalonClearedChat(
-  payload: unknown,
-): { readonly environmentId: EnvironmentId; readonly chatId: AvalonChatId } | null {
+export function avalonClearedChat(payload: unknown): {
+  readonly environmentId: EnvironmentId;
+  readonly orgId: AvalonOrgId;
+  readonly chatId: AvalonChatId;
+} | null {
   const data = pushData(field(field(payload, "data"), "dataString"))?.data;
   if (data?.cleared !== true || data.chatId === undefined) return null;
   const target = linkTarget(data);
   return target === null
     ? null
-    : { environmentId: EnvironmentId.make(target.environmentId), chatId: data.chatId };
+    : {
+        environmentId: EnvironmentId.make(target.environmentId),
+        orgId: data.orgId,
+        chatId: data.chatId,
+      };
 }
 
 export type AvalonActionDelivery = "drop" | "wait" | "post";

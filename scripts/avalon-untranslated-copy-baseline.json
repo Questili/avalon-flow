@@ -43,7 +43,6 @@
   "apps/mobile/src/features/chats/AvalonTeamScreen.tsx": 6,
   "apps/mobile/src/features/chats/AvalonThisPhoneScreen.tsx": 7,
   "apps/mobile/src/features/chats/AvalonUpdateScreen.tsx": 1,
-  "apps/mobile/src/features/chats/notifications/avalonCategories.ts": 11,
   "apps/mobile/src/features/chats/routes.tsx": 21,
   "apps/mobile/src/features/chats/state/avalonAttachmentFailure.ts": 2,
   "apps/mobile/src/features/chats/state/useAvalonAgentRetire.ts": 3,
