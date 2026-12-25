@@ -14975,6 +14975,8 @@
   "3e599802901a5965": "Rien à quoi se connecter pour l’instant",
   "d8da4e798b2c2f75": ["Demandez à la personne qui gère ", ["environment"], " d’y configurer un compte IA."],
   "5682adc26bd4d0fc": ["Pas encore prêt sur ", ["environment"], ". Demandez à la personne qui le gère de le configurer."],
+  "72894e656164ec2d": "Silencieux de",
+  "74b49bed2a2c8e5c": "Silencieux jusqu’à",
   "fd11d2b11236decf": "Obtenir de l’aide",
   "11069e5870f8cc3e": "Copiez les détails et ajoutez-les à votre message.",
   "189f361bd61303aa": "Copiez les détails et envoyez-les à la personne qui a configuré Avalon Flow pour votre entreprise.",

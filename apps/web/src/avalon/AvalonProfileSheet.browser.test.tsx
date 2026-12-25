@@ -17,6 +17,7 @@ import { openAvalonProfile } from "./AvalonProfileSheet";
 import { AvalonOwnerNameGate } from "./AvalonOwnerNameGate";
 import { AvalonProfileSheetGate } from "./AvalonProfileSheetGate";
 import { AvalonGithubLoginRow, AvalonTeammateStatus } from "./AvalonGithubLogin";
+import { AvalonQuietHoursSetting } from "./settings/AvalonQuietHoursSetting";
 import { AvalonSettingsRow } from "./settings/AvalonSettingsLayout";
 
 const state = vi.hoisted(() => ({
@@ -34,14 +35,14 @@ const state = vi.hoisted(() => ({
   /** Whether Rhea has a picture of her own. */
   pictured: false,
   /** How the next save is answered. */
-  answer: "saved" as "saved" | "taken",
+  answer: "saved" as "saved" | "taken" | "failed",
   /** Whether the reader is the owner or a co-owner. */
   ownerLevel: true,
 }));
 
 function setup(
   logins: Record<string, string | null | undefined>,
-  answer: "saved" | "taken",
+  answer: "saved" | "taken" | "failed",
   pictured = false,
   ownerLevel = true,
 ) {
@@ -136,6 +137,7 @@ vi.mock("./avalonClient", async (importOriginal) => {
       github: () => github,
       // Not one who hands out access, so New group reads no invites.
       inviteCreate: { ...original.avalonClient.inviteCreate, permissionAtom: () => denied },
+      profileUpdate: { ...original.avalonClient.profileUpdate, permissionAtom: () => allowed },
       personSetGithubLogin: {
         ...original.avalonClient.personSetGithubLogin,
         permissionAtom: () => allowed,
@@ -158,6 +160,8 @@ vi.mock("../state/use-atom-command", async () => {
         };
       }) => {
         if (command.label === "avalon:profile:update") {
+          if (state.answer === "failed")
+            return AsyncResult.failure(Cause.fail(new Error("socket closed")));
           state.updates.push(value.input);
           return AsyncResult.success({});
         }
@@ -516,5 +520,60 @@ describe("a GitHub username on a profile", () => {
     await using _theirs = await opened("/avalon", zoya);
     await expect.element(page.getByRole("heading", { name: "Zoya" })).toBeVisible();
     await expect.element(page.getByText("GitHub username")).not.toBeInTheDocument();
+  });
+});
+
+describe("quiet hours on Notifications rather than your own Profile", () => {
+  it("hides quiet hours on your own profile while keeping it read-only on a teammate's", async () => {
+    setup({}, "saved");
+    {
+      await using _mine = await opened("/avalon", rhea);
+      await expect.element(page.getByRole("heading", { name: "Your profile" })).toBeVisible();
+      await expect.element(page.getByText("Quiet hours")).not.toBeInTheDocument();
+      await page.getByRole("button", { name: "Edit name: Rhea" }).click();
+      await expect.element(page.getByRole("dialog", { name: "Edit profile" })).toBeVisible();
+      await expect.element(page.getByLabelText("Quiet from")).not.toBeInTheDocument();
+    }
+    {
+      await using _theirs = await opened("/avalon", zoya);
+      await expect.element(page.getByRole("heading", { name: "Zoya" })).toBeVisible();
+      await expect.element(page.getByText("Quiet hours")).toBeVisible();
+      await expect
+        .element(page.getByRole("button", { name: /quiet hours/i }))
+        .not.toBeInTheDocument();
+    }
+  });
+
+  it("edits your own quiet hours in place on Notifications and saves only quietHours", async () => {
+    setup({}, "failed");
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <AvalonQuietHoursSetting environmentId={environmentId} orgId={orgId} />
+      </AppAtomRegistryProvider>,
+      { router: "/avalon?settings=notifications" },
+    );
+    expect(document.getElementById("avalon-quiet-hours")).not.toBeNull();
+    // Untouched Cancel closes immediately.
+    await page.getByRole("button", { name: "Change your quiet hours" }).click();
+    const dialog = page.getByRole("dialog", { name: "Quiet hours" });
+    await expect.element(dialog).toBeVisible();
+    const from = dialog.getByLabelText("Quiet from");
+    const until = dialog.getByLabelText("Quiet until");
+    await vi.waitFor(() => expect(document.activeElement).toBe(from.element()));
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(dialog).not.toBeInTheDocument();
+
+    // A failed save shows the error in place; retrying once the host answers saves only quietHours.
+    await page.getByRole("button", { name: "Change your quiet hours" }).click();
+    await userEvent.fill(from, "22:00");
+    await userEvent.fill(until, "07:00");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect.element(dialog.getByText(/Couldn't save\./)).toBeVisible();
+    state.answer = "saved";
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(state.updates).toEqual([
+      { orgId, personId: rhea, quietHours: { from: "22:00", to: "07:00" } },
+    ]);
   });
 });

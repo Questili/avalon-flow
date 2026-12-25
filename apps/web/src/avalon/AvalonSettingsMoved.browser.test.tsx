@@ -45,7 +45,7 @@ const HOLDS: Readonly<Record<string, AvalonSettingsPage>> = {
   "avalon-who-can-message": "team",
   "avalon-connections": "connections",
   "avalon-mail-rules": "connections",
-  "avalon-quiet-hours": "profile",
+  "avalon-quiet-hours": "notifications",
   "avalon-working-hours": "profile",
   "avalon-away": "profile",
   "avalon-github-username": "profile",
