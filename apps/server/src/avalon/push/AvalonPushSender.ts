@@ -43,6 +43,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Exit from "effect/Exit";
+import * as Predicate from "effect/Predicate";
 import * as RcMap from "effect/RcMap";
 import * as FiberSet from "effect/FiberSet";
 import * as Layer from "effect/Layer";
@@ -62,6 +63,7 @@ import { MemoryCache } from "../memory/MemoryCache.ts";
 import { DM_NEWS, HELD_ID } from "../triggers/heldDelivery.ts";
 import { personHoldNow } from "../triggers/quietHold.ts";
 import { canHearRecord } from "../work/recordSight.ts";
+import { shortHash } from "../shortHash.ts";
 import { unreadBell } from "../bell/bell.ts";
 import { AvalonApnsTransport } from "./Apns.ts";
 import { AvalonFcmTransport } from "./Fcm.ts";
@@ -195,7 +197,7 @@ type Push = {
   /** A device the push is about, which needs no word of itself. */
   readonly exceptSession?: string;
   readonly desktop?: false;
-  readonly recovery?: true;
+  readonly recoveryAt?: number;
 };
 
 /** APNs refuses a regular push whose JSON payload is longer than this many bytes. */
@@ -416,6 +418,8 @@ const avalonNoticeChoices = (state: unknown, asked: boolean) => {
 
 /** How many of several notifications one banner names. */
 const BELL_LINES = 5;
+const bellFingerprint = (push: Push) =>
+  Number.parseInt(shortHash(JSON.stringify([push.title, push.body, push.data.landing]), 13), 16);
 const TAKEN_ID = STORED_ID.defaultTaken;
 /** A default-taken note posted as a card (`tellTaken`), as its stored client id reads. */
 const TAKEN_CARD = `send:${TAKEN_ID}`;
@@ -1305,12 +1309,45 @@ const make = Effect.gen(function* () {
         ? "gateway_rate_limited"
         : "gateway_error";
 
+  const BURST_MS = 30_000;
+  type LastRing = { at: number; seq: number };
+  type PhoneBurst = {
+    lock: Semaphore.Semaphore;
+    owed: number;
+    heard?: LastRing;
+  };
+  const streams = yield* RcMap.make({
+    lookup: Effect.fn("AvalonPushSender.stream")(function* (_key: string) {
+      return {
+        lock: yield* Semaphore.make(1),
+        phones: new Map<string, PhoneBurst>(),
+        desktop: new Map<AvalonPersonId, LastRing>(),
+      };
+    }),
+    idleTimeToLive: Duration.millis(BURST_MS),
+  });
+
+  const inBurst = Effect.fn("AvalonPushSender.inBurst")(function* (
+    orgId: AvalonOrgId,
+    personId: AvalonPersonId,
+    chatId: AvalonChatId | undefined,
+    last: LastRing | undefined,
+  ) {
+    return (
+      last !== undefined &&
+      chatId !== undefined &&
+      (yield* Clock.currentTimeMillis) - last.at < BURST_MS &&
+      (yield* topics.unreadSince(orgId, personId, chatId, last.seq))
+    );
+  });
+
   const sendTo = Effect.fn("AvalonPushSender.sendTo")(function* (
     orgId: AvalonOrgId,
     push: Push,
     device: AvalonPushDevice,
     recipient: {
       readonly delivery: AvalonPushDelivery;
+      readonly ordinary: boolean;
       readonly quietReCheck: boolean | undefined;
       readonly reason: AvalonWhyCode | undefined;
       readonly title: string;
@@ -1325,6 +1362,7 @@ const make = Effect.gen(function* () {
       readonly version: Effect.Effect<number | undefined> | undefined;
     },
     withPermit: PushSlot,
+    burst: PhoneBurst | undefined,
   ) {
     const note = (outcome: AvalonWhyPushOutcome, reason: AvalonWhyCode, httpStatus?: number) =>
       decisions.record({
@@ -1365,8 +1403,9 @@ const make = Effect.gen(function* () {
     // A build that matches by topic: the push replaces the last about the same thing, and says
     // how many are unread in a chat it stands for.
     const topical = device.withdraws;
+    const tracked = topical || push.topic.startsWith("b:");
     const version =
-      topical && recipient.delivery !== "badge" && recipient.version !== undefined
+      tracked && recipient.delivery !== "badge" && recipient.version !== undefined
         ? yield* recipient.version
         : undefined;
     const accepted =
@@ -1387,14 +1426,45 @@ const make = Effect.gen(function* () {
         (yield* holdNow(orgId, device.personId)) === "quiet"
       ) {
         quietNow = true;
+        reason = "quiet_hours";
+        return false;
+      }
+      if (
+        delivery === "ring" &&
+        recipient.ordinary &&
+        burst?.heard &&
+        burst.heard.seq >= burst.owed &&
+        (device.platform !== "android" || device.quietChannel) &&
+        (yield* inBurst(orgId, device.personId, push.chatId, burst.heard))
+      ) {
+        quietNow = true;
         return false;
       }
       if (delivery === "badge") return yield* badgeCurrent(device, badge);
-      if (version === undefined) return !topical || recipient.version === undefined;
+      if (version === undefined) return !tracked || recipient.version === undefined;
       const [row] = yield* topics.live(orgId, { personId: device.personId, topics: [push.topic] });
       return row !== undefined && row.version === version && (yield* topics.stands(orgId, row));
     });
-    const slot = guardedSlot(current, withPermit);
+    // Serialize only actual attempts on this phone. A refusal or queued retry leaves the
+    // interruption owed, even if another phone has already accepted this version.
+    const heard = (result: unknown) => {
+      if (
+        !burst ||
+        delivery !== "ring" ||
+        !Predicate.hasProperty(result, "status") ||
+        result.status !== 200
+      )
+        return Effect.void;
+      return Effect.map(Clock.currentTimeMillis, (at) => {
+        burst.heard = { at, seq: push.seq! };
+      });
+    };
+    const slot = guardedSlot(
+      current,
+      burst === undefined
+        ? withPermit
+        : (attempt) => withPermit(burst.lock.withPermit(attempt.pipe(Effect.tap(heard)))),
+    );
     const { landing: defaultLanding, ...baseData } = push.data;
     const ownLanding = recipient.landing ?? defaultLanding;
     const recap =
@@ -1425,7 +1495,7 @@ const make = Effect.gen(function* () {
       badgeVersion,
       ...(recipient.subject === undefined ? {} : { subject: recipient.subject }),
       ...(topical ? { topic: push.topic } : {}),
-      ...(version === undefined ? {} : { version }),
+      ...(!topical || version === undefined ? {} : { version }),
     };
     const group = avalonPushGroup(
       environmentId,
@@ -1479,7 +1549,6 @@ const make = Effect.gen(function* () {
         if (result === obsoletePush) {
           if (quietNow) {
             delivery = "quiet";
-            reason = "quiet_hours";
             continue;
           }
           return "dropped" as const;
@@ -1526,7 +1595,6 @@ const make = Effect.gen(function* () {
       if (result === obsoletePush) {
         if (quietNow) {
           delivery = "quiet";
-          reason = "quiet_hours";
           continue;
         }
         return "dropped" as const;
@@ -1574,17 +1642,8 @@ const make = Effect.gen(function* () {
     return "dropped" as const;
   });
 
-  const BURST_MS = 30_000;
-  type LastRing = { at: number; seq: number };
-  const streams = yield* RcMap.make({
-    lookup: Effect.fn("AvalonPushSender.stream")(function* (_key: string) {
-      return { lock: yield* Semaphore.make(1), rings: new Map<AvalonPersonId, LastRing>() };
-    }),
-    idleTimeToLive: Duration.millis(BURST_MS),
-  });
-
   const sendBanner = Effect.fn("AvalonPushSender.sendBanner")(function* (
-    rings: Map<AvalonPersonId, LastRing>,
+    stream: { phones: Map<string, PhoneBurst>; desktop: Map<AvalonPersonId, LastRing> } | undefined,
     release: Effect.Effect<void>,
     orgId: AvalonOrgId,
     given: Push,
@@ -1599,38 +1658,53 @@ const make = Effect.gen(function* () {
             collapseId: `${STORED_ID.prefix}d:${SecureRandom.uuidV4Unsafe().replaceAll("-", "")}`,
           }
         : given;
-    const devicesForPush = (yield* devices.forPeople(
+    let devicesForPush = (yield* devices.forPeople(
       orgId,
       push.recipients.map((recipient) => recipient.personId),
     )).filter((device) => device.sessionId !== push.exceptSession);
-    const withDevice = new Set(devicesForPush.map((device) => device.personId));
-    for (const recipient of push.recipients)
-      if (!withDevice.has(recipient.personId))
-        yield* decisions.record({
-          orgId,
-          personId: recipient.personId,
-          chatId: push.chatId,
-          messageId: push.source,
-          outcome: "skipped",
-          reason: off ? "not_configured" : "no_device",
-        });
-    for (const device of devicesForPush)
-      if (statusFor(device.platform) === "unconfigured")
-        yield* decisions.record({
-          orgId,
-          personId: device.personId,
-          chatId: push.chatId,
-          messageId: push.source,
-          platform: device.platform,
-          outcome: "skipped",
-          reason: "not_configured",
-        });
+    if (push.recoveryAt !== undefined) {
+      // Recover only for an eligible device already registered at the event. Re-check
+      // current session ownership through forPeople above, not from the journal.
+      const eligible = yield* topics.registeredAt(
+        orgId,
+        [...new Set(devicesForPush.map((device) => device.personId))],
+        push.recoveryAt,
+      );
+      devicesForPush = devicesForPush.filter(
+        (device) =>
+          eligible.get(device.token) === device.personId && statusFor(device.platform) === "ready",
+      );
+      if (devicesForPush.length === 0) return { sent: 0, suppressed: 0, failed: 0 };
+    } else {
+      const withDevice = new Set(devicesForPush.map((device) => device.personId));
+      for (const recipient of push.recipients)
+        if (!withDevice.has(recipient.personId))
+          yield* decisions.record({
+            orgId,
+            personId: recipient.personId,
+            chatId: push.chatId,
+            messageId: push.source,
+            outcome: "skipped",
+            reason: off ? "not_configured" : "no_device",
+          });
+      for (const device of devicesForPush)
+        if (statusFor(device.platform) === "unconfigured")
+          yield* decisions.record({
+            orgId,
+            personId: device.personId,
+            chatId: push.chatId,
+            messageId: push.source,
+            platform: device.platform,
+            outcome: "skipped",
+            reason: "not_configured",
+          });
+    }
     if (off) return { sent: 0, suppressed: 0, failed: 0 };
     const targets = devicesForPush.filter(
       // A phone whose platform has no sender gets nothing, and so spends no ring.
       (device) =>
         statusFor(device.platform) === "ready" &&
-        ((push.expectedVersion === undefined && !push.recovery) || device.withdraws),
+        (push.expectedVersion === undefined || device.withdraws),
     );
     // Who a version was taken for: checked once more after the sends (`recheck`).
     const reserved = new Set<AvalonPersonId>();
@@ -1638,6 +1712,7 @@ const make = Effect.gen(function* () {
       AvalonPersonId,
       {
         delivery: AvalonPushDelivery;
+        ordinary: boolean;
         quietReCheck: boolean | undefined;
         reason: AvalonWhyCode | undefined;
         title: string;
@@ -1657,22 +1732,12 @@ const make = Effect.gen(function* () {
       targets.some((device) => device.withdraws)
         ? push.chatId
         : undefined;
-    const now = yield* Clock.currentTimeMillis;
     for (const recipient of push.recipients) {
-      const previous = rings.get(recipient.personId);
-      const quiet =
-        recipient.ordinary &&
-        recipient.delivery === "ring" &&
-        previous !== undefined &&
-        now - previous.at < BURST_MS &&
-        push.chatId !== undefined &&
-        (yield* topics.unreadSince(orgId, recipient.personId, push.chatId, previous.seq));
-      if (!quiet && recipient.ordinary && recipient.delivery === "ring" && push.seq !== undefined)
-        rings.set(recipient.personId, { at: now, seq: push.seq });
       const unread =
         counted === undefined ? 0 : yield* topics.unreadIn(orgId, recipient.personId, counted);
       recipients.set(recipient.personId, {
-        delivery: quiet ? "quiet" : recipient.delivery,
+        delivery: recipient.delivery,
+        ordinary: recipient.ordinary === true,
         quietReCheck: recipient.quietReCheck,
         reason: recipient.reason,
         ...(yield* titlesFor(orgId, recipient.personId, push)),
@@ -1684,7 +1749,8 @@ const make = Effect.gen(function* () {
           counted === undefined || unread < 2
             ? undefined
             : yield* topics.unreadAnchor(orgId, recipient.personId, counted),
-        // Taken only when a phone that matches by topic shows it. A unique topic has none.
+        // Bell has no source message, so its reservation is also the delivery receipt
+        // for legacy phones. They still get neither a topic nor a version on the wire.
         version: push.topic.startsWith("u:")
           ? undefined
           : yield* Effect.cached(
@@ -1714,15 +1780,25 @@ const make = Effect.gen(function* () {
             ),
       });
     }
-    const reached = new Set<AvalonPersonId>();
     if (push.desktop !== false && (yield* desktop.listeningIn(orgId))) {
       const notices = [];
-      for (const [personId, { delivery, title, subject, landing }] of recipients) {
+      for (const [personId, { delivery, title, subject, landing, ordinary }] of recipients) {
         if (delivery === "badge" || !(yield* desktop.listening(orgId, personId))) continue;
         // Check the source again before sending, just as sendTo does for phones.
         if (!(yield* sql.withTransaction(sourceCurrent(orgId, personId, push, true)))) continue;
-        notices.push({ personId, delivery, title, subject, landing });
-        reached.add(personId);
+        const quiet =
+          ordinary &&
+          delivery === "ring" &&
+          (yield* inBurst(orgId, personId, push.chatId, stream?.desktop.get(personId)));
+        if (!quiet && delivery === "ring" && push.seq !== undefined)
+          stream?.desktop.set(personId, { at: yield* Clock.currentTimeMillis, seq: push.seq });
+        notices.push({
+          personId,
+          delivery: quiet ? ("quiet" as const) : delivery,
+          title,
+          subject,
+          landing,
+        });
       }
       yield* desktop.offer(orgId, push, notices);
     }
@@ -1735,9 +1811,17 @@ const make = Effect.gen(function* () {
       targets,
       (device) => {
         const recipient = recipients.get(device.personId);
-        return recipient === undefined
-          ? Effect.succeed("failed" as const)
-          : sendTo(orgId, push, device, recipient, slot);
+        if (recipient === undefined) return Effect.succeed("failed" as const);
+        let burst: PhoneBurst | undefined;
+        if (stream !== undefined && recipient.delivery === "ring") {
+          const key = `${device.personId}\u0000${device.token}`;
+          burst = stream.phones.get(key) ?? { lock: Semaphore.makeUnsafe(1), owed: 0 };
+          // An explicit interruption invalidates the earlier ring before any phone
+          // can be left waiting for a credential or a gateway slot.
+          if (!recipient.ordinary) burst.owed = Math.max(burst.owed, push.seq!);
+          stream.phones.set(key, burst);
+        }
+        return sendTo(orgId, push, device, recipient, slot, burst);
       },
       { concurrency: "unbounded" },
     );
@@ -1746,7 +1830,6 @@ const make = Effect.gen(function* () {
     for (const [index, device] of targets.entries())
       if (results[index] === "sent" && recipients.get(device.personId)?.delivery !== "badge") {
         delivered.add(device.personId);
-        reached.add(device.personId);
       }
     for (const recipient of push.recipients) {
       const { personId, covers } = recipient;
@@ -1761,8 +1844,6 @@ const make = Effect.gen(function* () {
           reason: "covered_by_message",
         });
       }
-      if (recipient.ordinary && !reached.has(personId) && rings.get(personId)?.seq === push.seq)
-        rings.delete(personId);
     }
     // What settled while this was with the gateway, before its row stood to be found: withdrawn now.
     if (reserved.size > 0)
@@ -1798,14 +1879,14 @@ const make = Effect.gen(function* () {
     push: Push,
     off = false,
   ) {
-    if (!push.recipients.some((person) => person.ordinary && person.delivery === "ring"))
-      return yield* sendBanner(new Map(), Effect.void, orgId, push, off);
+    if (push.seq === undefined || !push.recipients.some((person) => person.delivery === "ring"))
+      return yield* sendBanner(undefined, Effect.void, orgId, push, off);
     const stream = yield* RcMap.get(streams, `${orgId}\u0000${push.topic}`);
     // Release after the first attempt, including a refusal: a backoff must not block a correction.
     const release = yield* Effect.cached(stream.lock.release(1).pipe(Effect.asVoid));
     return yield* Effect.acquireUseRelease(
       stream.lock.take(1),
-      () => sendBanner(stream.rings, release, orgId, push, off),
+      () => sendBanner(stream, release, orgId, push, off),
       () => release,
     );
   }, Effect.scoped);
@@ -2241,8 +2322,6 @@ const make = Effect.gen(function* () {
       chatId: undefined,
       source: undefined,
       topic: bellTopic(ring),
-      // A ring is a fixed cohort. As it shrinks its revision can only advance.
-      sourceRevision: ring - news.length + 1,
       data: {
         kin: 1,
         orgId,
@@ -2252,7 +2331,9 @@ const make = Effect.gen(function* () {
       recipients: [{ personId, delivery: "ring", quietReCheck: !news.some((some) => some.urgent) }],
       ...(device === undefined ? {} : { exceptSession: device.deviceId }),
     };
-    return push;
+    // Bell items can return or change words without changing count. The fingerprint
+    // detects equality only; expectedVersion orders replacements.
+    return { ...push, sourceRevision: bellFingerprint(push) };
   });
 
   const nothing: AvalonPushOutcome = { status, sent: 0, suppressed: 0, failed: 0 };
@@ -2343,8 +2424,8 @@ const make = Effect.gen(function* () {
       if (mode === "recover") {
         if (row !== undefined && (push.seq === undefined || (row.seq ?? 0) >= push.seq)) continue;
         if (
-          push.source !== undefined &&
-          (yield* topics.alreadyHandled(orgId, personId, push.source))
+          push.recoveryAt !== undefined &&
+          (yield* topics.alreadyHandled(orgId, personId, push.source, push.recoveryAt))
         )
           continue;
       }
@@ -2357,7 +2438,7 @@ const make = Effect.gen(function* () {
           {
             ...push,
             recipients: first,
-            ...(mode === "recover" ? { desktop: false, recovery: true } : {}),
+            ...(mode === "recover" ? { desktop: false } : {}),
           },
           off,
         ),
@@ -2385,11 +2466,17 @@ const make = Effect.gen(function* () {
           item.widgetId === null
             ? yield* messagePush(item.orgId, item.messageId)
             : yield* widgetPush(item.orgId, item.widgetId);
-        if (push !== undefined) yield* publish(item.orgId, push, "recover");
+        if (push !== undefined)
+          yield* publish(
+            item.orgId,
+            { ...push, recoveryAt: Date.parse(item.createdAt) },
+            "recover",
+          );
       }
       for (const item of page.bells) {
         const push = yield* bellPush(item.orgId, item.personId, item.ring!);
-        if (push !== undefined) yield* publish(item.orgId, push, "recover");
+        if (push !== undefined)
+          yield* publish(item.orgId, { ...push, recoveryAt: item.at }, "recover");
       }
     },
     Effect.catchCause((cause) =>

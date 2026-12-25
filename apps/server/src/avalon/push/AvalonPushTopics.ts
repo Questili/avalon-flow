@@ -7,6 +7,7 @@ import {
   type AvalonOrgId,
   type AvalonPersonId,
   type AvalonPushTopic,
+  type AvalonPushToken,
   type AvalonPushWithdrawn,
   type AvalonWidgetId,
   STORED_ID,
@@ -15,7 +16,9 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
+import * as RcMap from "effect/RcMap";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { AvalonChatRepository, unreadMessagesFor } from "../chat/AvalonChatRepository.ts";
@@ -163,7 +166,8 @@ export const makeAvalonPushTopics = Effect.gen(function* () {
         AND (${expectedVersion ?? null} IS NOT NULL OR avalon_push_sent.withdrawn_at IS NOT NULL
           OR avalon_push_sent.message_id IS NOT excluded.message_id
           OR avalon_push_sent.source_revision IS NOT excluded.source_revision)
-        AND (avalon_push_sent.message_id IS NOT excluded.message_id
+        AND (excluded.topic NOT LIKE 'b:%' OR ${expectedVersion ?? null} IS NOT NULL)
+        AND (excluded.topic LIKE 'b:%' OR avalon_push_sent.message_id IS NOT excluded.message_id
           OR avalon_push_sent.source_revision IS NULL
           OR excluded.source_revision >= avalon_push_sent.source_revision)
       RETURNING version`;
@@ -182,17 +186,25 @@ export const makeAvalonPushTopics = Effect.gen(function* () {
     return (yield* chats.unreadTotal({ orgId, personId })) + bell.length;
   });
 
+  // Keep slow badge reads out of SQLite's write transaction, but order a person's
+  // snapshots from the start of each read through the atomic version bump.
+  const badgeLocks = yield* RcMap.make({ lookup: (_key: string) => Semaphore.make(1) });
   const badgeSnapshot = Effect.fn("AvalonPushTopics.badgeSnapshot")(function* (
     orgId: AvalonOrgId,
     personId: AvalonPersonId,
   ) {
-    const badge = yield* badgeFor(orgId, personId);
-    const [row] = yield* sql<{ badgeVersion: number }>`INSERT INTO avalon_push_rings
-      (org_id, person_id, rang_at, badge_version) VALUES (${orgId}, ${personId}, 0, 1)
-      ON CONFLICT (org_id, person_id) DO UPDATE SET badge_version = badge_version + 1
-      RETURNING badge_version AS "badgeVersion"`;
-    return { badge, badgeVersion: row!.badgeVersion };
-  });
+    const lock = yield* RcMap.get(badgeLocks, `${orgId}\u0000${personId}`);
+    return yield* lock.withPermit(
+      Effect.gen(function* () {
+        const badge = yield* badgeFor(orgId, personId);
+        const [row] = yield* sql<{ badgeVersion: number }>`INSERT INTO avalon_push_rings
+          (org_id, person_id, rang_at, badge_version) VALUES (${orgId}, ${personId}, 0, 1)
+          ON CONFLICT (org_id, person_id) DO UPDATE SET badge_version = badge_version + 1
+          RETURNING badge_version AS "badgeVersion"`;
+        return { badge, badgeVersion: row!.badgeVersion };
+      }),
+    );
+  }, Effect.scoped);
 
   const memberOf = (orgId: AvalonOrgId, personId: AvalonPersonId, chatId: AvalonChatId) =>
     readableMemberForPerson(orgId, personId, chatId).pipe(
@@ -400,9 +412,12 @@ export const makeAvalonPushTopics = Effect.gen(function* () {
       orgId: AvalonOrgId;
       personId: AvalonPersonId;
       ring: number | null;
-    }>`SELECT seq, org_id AS "orgId", person_id AS "personId",
+      at: number;
+    }>`SELECT seq, COALESCE((SELECT last.at FROM avalon_bell last
+          WHERE last.org_id = b.org_id AND last.person_id = b.person_id AND last.seq = b.ring), b.at) AS at,
+        org_id AS "orgId", person_id AS "personId",
         CASE WHEN replaced = 0 AND read_at IS NULL AND ring > 0 AND at >= ${since} THEN ring END AS ring
-       FROM avalon_bell ${before.bell === undefined ? sql`` : sql`WHERE seq < ${before.bell}`}
+       FROM avalon_bell b ${before.bell === undefined ? sql`` : sql`WHERE seq < ${before.bell}`}
        ORDER BY seq DESC LIMIT ${limit}`;
     const last = messages.at(-1);
     return {
@@ -424,13 +439,36 @@ export const makeAvalonPushTopics = Effect.gen(function* () {
   const alreadyHandled = Effect.fn("AvalonPushTopics.alreadyHandled")(function* (
     orgId: AvalonOrgId,
     personId: AvalonPersonId,
-    messageId: AvalonMessageId,
+    source: AvalonMessageId | undefined,
+    at: number,
   ) {
+    // Before legacy Bell deliveries reserved a topic, only Bell had neither a message
+    // nor a chat. Attribute such an outcome only until the next ring for this reader.
+    const matches =
+      source !== undefined
+        ? sql`message_id = ${source}`
+        : sql`message_id IS NULL AND chat_id IS NULL AND at >= ${at}
+          AND at < COALESCE((SELECT MIN(b.at) FROM avalon_bell b
+            WHERE b.org_id = ${orgId} AND b.person_id = ${personId} AND b.ring = b.seq
+              AND b.at > ${at}), ${Number.MAX_SAFE_INTEGER})`;
     const [outcome] = yield* sql`SELECT 1 FROM avalon_push_outcomes
-      WHERE org_id = ${orgId} AND person_id = ${personId} AND message_id = ${messageId}
-        AND (outcome IN ('sent','quiet','badge') OR reason IN ('covered_by_message','watching_chat'))
+      WHERE org_id = ${orgId} AND person_id = ${personId} AND ${matches}
+        AND (outcome IN ('sent','quiet','badge') OR reason IN ('covered_by_message','watching_chat','no_device'))
       LIMIT 1`;
     return outcome !== undefined;
+  });
+
+  const registeredAt = Effect.fn("AvalonPushTopics.registeredAt")(function* (
+    orgId: AvalonOrgId,
+    people: ReadonlyArray<AvalonPersonId>,
+    at: number,
+  ) {
+    if (people.length === 0) return new Map<AvalonPushToken, AvalonPersonId>();
+    const rows = yield* sql<{ token: AvalonPushToken; personId: AvalonPersonId }>`
+      SELECT token, person_id AS "personId" FROM avalon_push_devices
+      WHERE org_id = ${orgId} AND person_id IN ${sql.in(people)}
+        AND withdraws = 1 AND created_at <= ${at}`;
+    return new Map(rows.map((row) => [row.token, row.personId]));
   });
 
   /** Live rows after `after`, oldest first, across orgs: the recovery pass's next page. */
@@ -494,6 +532,7 @@ export const makeAvalonPushTopics = Effect.gen(function* () {
     previous,
     sources,
     alreadyHandled,
+    registeredAt,
     stands,
     live,
     withdraw,
