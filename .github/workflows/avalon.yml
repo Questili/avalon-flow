@@ -441,7 +441,7 @@ jobs:
       - name: Setup Vite+
         uses: ./.github/actions/setup-ci-deps
         with:
-          install-args: --filter=t3...
+          install-args: --filter=t3... --filter=@t3tools/scripts...
 
       # The shipped server, not a test's layers: a service missing there turns its feature off silently.
       - name: Start the server and check what Avalon looked for
