@@ -8,7 +8,6 @@ import type {
   AvalonEngineCommand,
   AvalonEngineDraftCard,
   AvalonEngineDraftView,
-  AvalonEngineListBlock,
   AvalonEnginePageInput,
   AvalonEnginePageView,
   AvalonEngineRow,
@@ -23,7 +22,6 @@ import {
   type AvalonHookApp,
   useAvalonReread,
 } from "../react/avalonHookApp.ts";
-import { avalonSchedule } from "../react/avalonPeopleHooks.ts";
 import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
 import { squashAtomCommandFailure } from "../../state/runtime.ts";
 import { avalonFailure } from "../avalonAnswers.ts";
@@ -44,34 +42,11 @@ import { makeAvalonEngineLiveHooks } from "./live.ts";
 import { avalonOwnSaved, avalonOwnStarts } from "./own.ts";
 import { avalonPickRead, type AvalonPickNear } from "./picks.ts";
 import { useAvalonPicks } from "./pickHooks.ts";
-import {
-  avalonHoldList,
-  avalonListMore,
-  avalonListNarrowed,
-  avalonListQuery,
-  AVALON_LIST_QUERY,
-  type AvalonListQuery,
-} from "./lists.ts";
 
 /** Which list a hook reads: the page it is on and its block. */
 export type AvalonEngineListPlace = Pick<AvalonEnginePageInput, "space" | "record"> & {
   readonly screen: string;
 };
-interface ListAnswer {
-  readonly key: string;
-  readonly pages: number;
-  readonly block: AvalonEngineListBlock;
-}
-interface ListFailure {
-  readonly key: string;
-  readonly problem: string;
-  readonly retry: boolean;
-}
-interface HeldRows {
-  readonly key: string;
-  readonly saves: number;
-  readonly rows: ReadonlyArray<AvalonEngineRow>;
-}
 export interface AvalonEngineShown {
   readonly spaces: ReadonlyArray<AvalonEngineCard>;
   readonly drafts: ReadonlyArray<AvalonEngineDraftCard>;
@@ -80,13 +55,11 @@ export interface AvalonEngineShown {
 }
 type Read<A> = Atom.Atom<AsyncResult.AsyncResult<A, unknown>>;
 const AVALON_CHECK_STOPPED = "Couldn't prepare this Space.";
-const NONE: ReadonlySet<string> = new Set();
 /** What a read holds now, without keeping it going. */
 const heldAtom = Atom.family(<A>(source: Atom.Atom<A>) =>
   Atom.make((get) => get.once(source)).pipe(Atom.setIdleTTL(0)),
 );
 const waitingAtom: Read<never> = Atom.make(AsyncResult.initial<never, unknown>());
-const TYPING_MS = 250;
 
 /** The engine's Spaces on one app's client. Call once per app, as `makeAvalonSpaceHooks`. */
 export function makeAvalonEngineHooks<R, ER>(app: AvalonHookApp<R, ER>) {
@@ -143,143 +116,6 @@ export function makeAvalonEngineHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     return {
       ...avalonWorkReadState(result),
       refresh: useAvalonReread(atom),
-    };
-  }
-
-  /**
-   * One list of a page, narrowed, sorted, grouped and read further as the reader asks. `page.seq` is
-   * passed so a change reads a narrowed list again too. Call `hold` when a finger or pointer goes
-   * down on the rows, or they are scrolled: from then on values change in place and `fresh` counts
-   * what waits, until `showNew`.
-   */
-  function useAvalonEngineList(
-    target: AvalonScreenTarget,
-    place: AvalonEngineListPlace,
-    base: AvalonEngineListBlock,
-    seq: number,
-    /** What it opens narrowed to, such as the words typed in the tab beside it. */
-    start: AvalonListQuery = AVALON_LIST_QUERY,
-    /** How often this reader has saved something here: their own change shows at once. */
-    saves = 0,
-  ) {
-    const { environmentId, orgId } = target;
-    const { space, screen, record } = place;
-    const [asked, setAsked] = useState<AvalonListQuery>(start);
-    const [pages, setPages] = useState(1);
-    const [attempt, setAttempt] = useState(0);
-    const [answer, setAnswer] = useState<ListAnswer | null>(null);
-    const [failure, setFailure] = useState<ListFailure | null>(null);
-    const [held, setHeld] = useState<HeldRows | null>(null);
-    // Whoever left and came back sees what is true now, not what stood under their finger then.
-    const { active } = useAvalonLiveScope(target);
-    if (!active && held !== null) setHeld(null);
-    const query = avalonListQuery(asked);
-    const queryKey = JSON.stringify(query);
-    const key = JSON.stringify([environmentId, orgId, space, screen, record, base.id, queryKey]);
-    const plain = queryKey === "{}";
-    const reads = !plain || pages > 1;
-    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the host again when the query, the page or its records change, and drops an answer to an older ask
-    useEffect(() => {
-      if (!reads) return;
-      let current = true;
-      const wanted = JSON.parse(queryKey) as AvalonListQuery;
-      const read = async () => {
-        let block = plain ? base : null;
-        for (let page = plain ? 1 : 0; page < pages; page += 1) {
-          if (block !== null && block.next === undefined) break;
-          const cursor = block?.next;
-          const result = await avalonListSend({
-            online: () => app.avalonHostConnected(environmentId),
-            send: () =>
-              runAvalonCommand(app.registry, client.engineList, {
-                environmentId,
-                input: {
-                  orgId,
-                  space,
-                  screen,
-                  ...(record === undefined ? {} : { record }),
-                  block: base.id,
-                  ...wanted,
-                  ...(cursor === undefined ? {} : { cursor }),
-                },
-              }),
-          });
-          if (!current) return;
-          if (!result.ok) {
-            setFailure({ key, problem: result.problem, retry: result.retry !== false });
-            return;
-          }
-          block = block === null ? result.value : avalonListMore(block, result.value);
-        }
-        if (block === null) return;
-        setFailure(null);
-        setAnswer({ key, pages, block });
-      };
-      const cancel = avalonSchedule(() => void read(), wanted.search === undefined ? 0 : TYPING_MS);
-      return () => {
-        current = false;
-        cancel();
-      };
-    }, [
-      reads,
-      plain,
-      pages,
-      key,
-      queryKey,
-      base,
-      seq,
-      attempt,
-      environmentId,
-      orgId,
-      space,
-      screen,
-      record,
-    ]);
-
-    const answered = answer?.key === key ? answer : null;
-    const newest = reads ? (answered?.block ?? (plain ? base : null)) : base;
-    const failed = reads && failure?.key === key ? failure : null;
-    // The last rows stay while a new search is on its way.
-    const block = newest ?? answer?.block ?? base;
-    const settled =
-      held !== null && held.key === key && held.saves === saves && newest !== null
-        ? avalonHoldList(held.rows, newest)
-        : { block, fresh: 0, gone: NONE, moved: false };
-    const meta: { readonly place?: AvalonEngineListPlace; readonly seq?: number } = { place, seq };
-    return {
-      ...settled,
-      ...meta,
-      query: asked,
-      setQuery: (next: AvalonListQuery) => {
-        setAsked(next);
-        setPages(1);
-        setHeld(null);
-        setFailure(null);
-      },
-      narrowed: avalonListNarrowed(query),
-      /** A read this list is waiting for: the first of a new query, or a next page. */
-      loading: reads && failed === null && (answered === null || answered.pages < pages),
-      failed: failed === null ? null : { problem: failed.problem, retry: failed.retry },
-      retry: () => {
-        setFailure(null);
-        setAttempt((n) => n + 1);
-      },
-      more:
-        settled.block.next === undefined
-          ? null
-          : () => {
-              setHeld(null);
-              setPages((answered?.pages ?? 1) + 1);
-            },
-      hold: () => {
-        if (
-          (held?.key !== key || held.saves !== saves) &&
-          newest !== null &&
-          newest.rows.length > 0
-        )
-          setHeld({ key, saves, rows: newest.rows });
-      },
-      showNew: () => setHeld(null),
     };
   }
 
@@ -520,7 +356,6 @@ export function makeAvalonEngineHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     useAvalonEngineDraft,
     useAvalonEngineSpaces,
     useAvalonEnginePage,
-    useAvalonEngineList,
     useAvalonEngineOptions,
     useAvalonEngineAct,
     useAvalonEngineUnseen,

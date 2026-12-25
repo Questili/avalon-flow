@@ -41,7 +41,7 @@ import "~/index.css";
 import { render } from "../../../test/render";
 import { EngineFilterChips, EngineListFilter } from "./EngineListFilter";
 import { EngineViewsMenu } from "./EngineViewsBar";
-import { StillListRead, type EngineHost } from "./engineHost";
+import { LiveListRead, StillListRead, type EngineHost, type EngineListRead } from "./engineHost";
 import { EnginePage, type EnginePageState } from "./EnginePage";
 
 const makeHost = (over: Partial<EngineHost> = {}): EngineHost => ({
@@ -291,6 +291,68 @@ describe("EngineList views", () => {
     await expect
       .poll(() => screen.getByTestId("query-json").element().textContent)
       .not.toContain("filters");
+  });
+
+  it("empties an open amount filter once it is cleared, and never drops an end it can't read", async () => {
+    await page.viewport(1440, 900);
+    const listBlock = AVALON_ENGINE_SAMPLES.invoiceList.blocks.find(
+      (b): b is AvalonEngineListBlock => b._tag === "list",
+    )!;
+    const amount = listBlock.columns.find((one) => one.type._tag === "money")!;
+    await using screen = await render(
+      <FilterAndViewsHarness block={listBlock} canShare={false} onSave={() => undefined} />,
+    );
+    const asked = () =>
+      (JSON.parse(screen.getByTestId("query-json").element().textContent) as AvalonViewQuery)
+        .filters;
+    await screen.getByRole("button", { name: "Filter" }).click();
+    await page.getByRole("tab", { name: amount.label, exact: true }).click();
+    const least = page.getByRole("textbox", { name: `${amount.label} at least` });
+    const most = page.getByRole("textbox", { name: `${amount.label} at most` });
+    const apply = page.getByRole("button", { name: "Apply" });
+    await least.fill("100");
+    await most.fill("500");
+    await apply.click();
+    const applied = [{ name: amount.name, min: 10_000, max: 50_000 }];
+    await expect.poll(asked).toEqual(applied);
+
+    await least.fill("lots");
+    await expect.element(page.getByText("Type a number.")).toBeVisible();
+    await expect.element(apply).toBeDisabled();
+    await userEvent.keyboard("{Enter}");
+    expect(asked()).toEqual(applied);
+
+    await page.getByRole("button", { name: "Clear all" }).click();
+    await expect.poll(asked).toBeUndefined();
+    await expect.element(least).toHaveValue("");
+    await expect.element(most).toHaveValue("");
+
+    await least.fill("100");
+    await apply.click();
+    await expect.poll(asked).toEqual([{ name: amount.name, min: 10_000 }]);
+    await page.getByRole("dialog").getByRole("button", { name: "Clear", exact: true }).click();
+    await expect.poll(asked).toBeUndefined();
+    await expect.element(least).toHaveValue("");
+  });
+
+  it("leaves reading a live list to the list itself, whatever words it opens with", async () => {
+    const block = AVALON_ENGINE_SAMPLES.taskBoard.blocks.find(
+      (b): b is AvalonEngineListBlock => b._tag === "list",
+    )!;
+    const { target } = makeHost();
+    const place = { space: "tasks", screen: "home" };
+    const start = { search: "inv" };
+    let read: EngineListRead | undefined;
+    await using _screen = await render(
+      <LiveListRead target={target} place={place} block={block} seq={7} start={start} saves={0}>
+        {(given) => {
+          read = given;
+          return null;
+        }}
+      </LiveListRead>,
+    );
+    // Waiting here would be a second read, still asking for these words once others are typed.
+    expect(read).toMatchObject({ block, place, seq: 7, query: start, loading: false });
   });
 
   it("hides 'For everyone' when a non-owner saves a personal view", async () => {

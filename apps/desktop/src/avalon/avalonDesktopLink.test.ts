@@ -272,26 +272,37 @@ describe("avalonShellNavigation", () => {
     }
   });
 
-  it("lets only the team's host send alerts and copy links", () => {
+  it("lets only the team's host send alerts, copy links and hear the microphone", () => {
     assert.isFalse(
       avalonShellAllowsReveal({ frameOrigin: "https://other.example", hostOrigin: HOST }),
     );
     assert.isFalse(avalonShellAllowsReveal({ frameOrigin: HOST, hostOrigin: null }));
     assert.isTrue(avalonShellAllowsReveal({ frameOrigin: HOST, hostOrigin: HOST }));
-    const cases: ReadonlyArray<readonly [string, string, string | null, boolean]> = [
+    const cases: ReadonlyArray<
+      readonly [string, string, string | null, boolean, ReadonlyArray<string>?]
+    > = [
       ["notifications", `${HOST}/avalon`, HOST, true],
       ["clipboard-sanitized-write", HOST, HOST, true],
       ["notifications", "https://evil.example/", HOST, false],
       ["notifications", `${HOST}/avalon`, null, false],
       ["media", `${HOST}/avalon`, HOST, false],
+      ["media", `${HOST}/avalon`, HOST, false, []],
+      ["media", `${HOST}/avalon`, HOST, true, ["audio"]],
+      ["media", `${HOST}/avalon`, HOST, false, ["video"]],
+      ["media", `${HOST}/avalon`, HOST, false, ["audio", "video"]],
+      ["media", `${HOST}/avalon`, HOST, false, ["unknown"]],
+      ["media", "https://evil.example/", HOST, false, ["audio"]],
+      ["media", "null", HOST, false, ["audio"]],
+      ["media", `${HOST}/avalon`, null, false, ["audio"]],
+      ["geolocation", `${HOST}/avalon`, HOST, false, ["audio"]],
       ["geolocation", `${HOST}/avalon`, HOST, false],
       ["clipboard-read", `${HOST}/avalon`, HOST, false],
     ];
-    for (const [permission, requestingUrl, hostOrigin, expected] of cases) {
+    for (const [permission, requestingUrl, hostOrigin, expected, mediaTypes] of cases) {
       assert.strictEqual(
-        avalonShellAllowsPermission({ permission, requestingUrl, hostOrigin }),
+        avalonShellAllowsPermission({ permission, mediaTypes, requestingUrl, hostOrigin }),
         expected,
-        `${permission} from ${requestingUrl}`,
+        `${permission} (${mediaTypes?.join() ?? "none"}) from ${requestingUrl}`,
       );
     }
   });

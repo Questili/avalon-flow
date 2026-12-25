@@ -139,6 +139,16 @@ describe("an agent's page", () => {
     expect(host.settings).toEqual([["memory", "Finance"]]);
   });
 
+  it("opens Team through its host, which keeps what is open underneath", async () => {
+    setup(null);
+    await using _screen = await render(screen());
+
+    await userEvent.click(page.getByRole("button", { name: "Advanced" }));
+    await userEvent.click(page.getByRole("button", { name: "Team", exact: true }));
+
+    expect(host.settings).toEqual([["team"]]);
+  });
+
   it("saves a changed remit as only that change, once", async () => {
     setup(null);
     await using _screen = await render(screen());

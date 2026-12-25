@@ -206,15 +206,25 @@ export function avalonShellRootRedirect(url: string, hostOrigin: string | null):
 
 const HOST_PERMISSIONS = new Set(["notifications", "clipboard-sanitized-write"]);
 
-/** Avalon's web app asks for alerts and for copying links; nothing else touches this computer. */
+/**
+ * Avalon's web app asks for alerts, for copying links and for the microphone when a message is
+ * dictated; nothing else touches this computer, and a request that also wants the camera is refused.
+ */
 export function avalonShellAllowsPermission(input: {
   readonly permission: string;
+  /** What a `media` request wants, as Electron names it: `audio`, `video` or `unknown`. */
+  readonly mediaTypes?: ReadonlyArray<string> | undefined;
   readonly requestingUrl: string;
   readonly hostOrigin: string | null;
 }): boolean {
+  const { mediaTypes = [] } = input;
+  const onlyMicrophone =
+    input.permission === "media" &&
+    mediaTypes.length > 0 &&
+    mediaTypes.every((type) => type === "audio");
   return (
     input.hostOrigin !== null &&
-    HOST_PERMISSIONS.has(input.permission) &&
+    (onlyMicrophone || HOST_PERMISSIONS.has(input.permission)) &&
     URL.canParse(input.requestingUrl) &&
     new URL(input.requestingUrl).origin === input.hostOrigin
   );

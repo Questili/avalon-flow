@@ -20,7 +20,7 @@ import {
 } from "@t3tools/contracts";
 import * as Redacted from "effect/Redacted";
 import { useRef } from "react";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
@@ -915,6 +915,30 @@ describe("a Space's import and export", () => {
     expect(checks).toEqual([]);
     await page.getByRole("button", { name: "Check Contacts.csv" }).click();
     await expect.element(page.getByText("2 rows for Entries")).toBeVisible();
+    expect(checks.map((one) => one.source)).toEqual([
+      { _tag: "file", name: "Contacts.csv", data: "TmFtZQ==" },
+    ]);
+  });
+
+  it("says a chosen file couldn't be opened, and takes the next one", async () => {
+    const { calls, checks } = directory();
+    await using screen = await render(
+      <EngineImportPanel target={target} space={space} kind="entries" online calls={calls} />,
+    );
+    const gone = new File(["Name"], "Contacts.csv", { type: "text/csv" });
+    vi.spyOn(gone, "arrayBuffer").mockRejectedValue(new DOMException("Gone", "NotFoundError"));
+    const drop = (file: File) => {
+      const event = new Event("drop", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "dataTransfer", { value: { files: [file] } });
+      screen.getByRole("button", { name: "Choose file" }).element().dispatchEvent(event);
+    };
+    drop(gone);
+    await expect.element(screen.getByRole("alert")).toHaveTextContent("Couldn't open that file.");
+    expect(checks).toEqual([]);
+
+    drop(new File(["Name"], "Contacts.csv", { type: "text/csv" }));
+    await expect.element(page.getByText("2 rows for Entries")).toBeVisible();
+    await expect.element(page.getByText("Couldn't open that file.")).not.toBeInTheDocument();
     expect(checks.map((one) => one.source)).toEqual([
       { _tag: "file", name: "Contacts.csv", data: "TmFtZQ==" },
     ]);
