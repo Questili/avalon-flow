@@ -229,25 +229,32 @@ describe("Your mailbox", () => {
   });
 });
 
+const zoya = {
+  personId: "zoya" as never,
+  connectionId: "conn-zoya" as never,
+  account: "zoya@ambermill.example",
+  state: "active" as const,
+};
+const arjun = {
+  ...zoya,
+  personId: "arjun" as never,
+  connectionId: "conn-arjun" as never,
+  account: "arjun@ambermill.example",
+};
+const teammates = (mailboxes: ReadonlyArray<typeof zoya>, orgId = "org-1") => (
+  <AppAtomRegistryProvider>
+    <AvalonPeopleMailboxes
+      environmentId={"env-1" as never}
+      orgId={orgId as never}
+      mailboxes={mailboxes}
+    />
+  </AppAtomRegistryProvider>
+);
+
 describe("Teammates' mailboxes", () => {
   it("asks before disconnecting, naming whose, and disconnects only on the yes", async () => {
     setup(null);
-    await using _screen = await render(
-      <AppAtomRegistryProvider>
-        <AvalonPeopleMailboxes
-          environmentId={"env-1" as never}
-          orgId={"org-1" as never}
-          mailboxes={[
-            {
-              personId: "zoya" as never,
-              connectionId: "conn-zoya" as never,
-              account: "zoya@ambermill.example",
-              state: "active",
-            },
-          ]}
-        />
-      </AppAtomRegistryProvider>,
-    );
+    await using _screen = await render(teammates([zoya]));
     await userEvent.click(page.getByRole("button", { name: "Disconnect" }));
     const confirm = page.getByRole("alertdialog");
     await expect
@@ -273,5 +280,58 @@ describe("Teammates' mailboxes", () => {
     await userEvent.click(confirm.getByRole("button", { name: "Disconnect" }));
     await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
     expect(host.removedTheirs).toEqual(["conn-zoya"]);
+  });
+
+  it("closes the question for good when its mailbox goes or another company comes on screen", async () => {
+    setup(null);
+    await using view = await render(teammates([zoya, arjun]));
+    const confirm = page.getByRole("alertdialog");
+    const ask = async () => {
+      await userEvent.click(page.getByRole("button", { name: "Disconnect" }).first());
+      await expect
+        .element(confirm.getByText("Disconnect Zoya's mailbox", { exact: false }))
+        .toBeVisible();
+    };
+    // Its row goes while another stays, then the last row goes: neither comes back asking.
+    for (const left of [[arjun], []]) {
+      await ask();
+      await view.rerender(teammates(left));
+      await expect.element(confirm).not.toBeInTheDocument();
+      await view.rerender(teammates([zoya, arjun]));
+      await expect.element(page.getByText("zoya@ambermill.example")).toBeVisible();
+      expect(confirm.elements()).toHaveLength(0);
+    }
+    await ask();
+    await view.rerender(teammates([zoya, arjun], "org-2"));
+    await expect.element(confirm).not.toBeInTheDocument();
+    await view.rerender(teammates([zoya, arjun]));
+    expect(confirm.elements()).toHaveLength(0);
+    expect(host.removedTheirs).toEqual([]);
+
+    // One company's failure isn't said over another's list.
+    host.lost = true;
+    await ask();
+    await userEvent.click(confirm.getByRole("button", { name: "Disconnect" }));
+    await expect.element(page.getByRole("alert")).toBeVisible();
+    await view.rerender(teammates([zoya, arjun], "org-2"));
+    await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("disconnects once however fast the yes is pressed twice", async () => {
+    setup(null);
+    await using _screen = await render(teammates([zoya]));
+    const yes = page.getByRole("alertdialog").getByRole("button", { name: "Disconnect" });
+    await userEvent.click(page.getByRole("button", { name: "Disconnect" }));
+    await userEvent.dblClick(yes);
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+    expect(host.removedTheirs).toEqual(["conn-zoya"]);
+
+    // Both presses before the screen draws again.
+    await userEvent.click(page.getByRole("button", { name: "Disconnect" }));
+    const button = yes.element() as HTMLButtonElement;
+    button.click();
+    button.click();
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+    expect(host.removedTheirs).toEqual(["conn-zoya", "conn-zoya"]);
   });
 });
