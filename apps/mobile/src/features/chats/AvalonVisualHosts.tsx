@@ -47,6 +47,7 @@ export function AvalonVisualHosts(props: {
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [unfolded, setUnfolded] = useState(false);
   const [open, setOpen] = useState(false);
 
   const setSealed = async (sealed: boolean) => {
@@ -97,6 +98,12 @@ export function AvalonVisualHosts(props: {
               ? null
               : COPY.count(hosts.length, m)
         }
+        open={unfolded}
+        onOpenChange={(next) => {
+          setUnfolded(next);
+          // The list is drawn below the fold, so it closes with it.
+          if (!next) setOpen(false);
+        }}
       >
         {unread ? (
           <AvalonLoadFailedRow

@@ -127,7 +127,8 @@ const NO_REQUEST: AvalonOutsideInlineSource = { uri: "" };
 /**
  * The source for an outside picture inside a sentence, which the native view fetches itself: our
  * server's address when it may load now, or once tapped, else an empty source that requests
- * nothing, with the reason when that isn't only a wait.
+ * nothing, with the reason when that isn't only a wait. The answer is kept, a failure too, so a
+ * person's own try asks `again`.
  */
 export function useAvalonOutsideInlineSource(screen: EnvironmentId | null | undefined) {
   const scope = use(AvalonOutsideMediaPlaceContext);
@@ -135,7 +136,14 @@ export function useAvalonOutsideInlineSource(screen: EnvironmentId | null | unde
   const connection = usePreparedConnection(environmentId);
   const base = Option.isSome(connection) ? connection.value.httpBaseUrl : null;
   const ask = useAtomQueryRunner(avalonClient.outsideMediaUrl, { reportFailure: false });
-  return async (href: string, tapped = false): Promise<AvalonOutsideInlineSource> => {
+  const askAgain = useAtomQueryRunner(avalonClient.outsideMediaUrl, {
+    reportFailure: false,
+    refresh: true,
+  });
+  return async (
+    href: string,
+    { tapped = false, again = false }: { readonly tapped?: boolean; readonly again?: boolean } = {},
+  ): Promise<AvalonOutsideInlineSource> => {
     const plan = avalonOutsideMediaPlan(scope.place, href);
     if (plan._tag === "refused") return { uri: "", problem: plan.problem };
     if (environmentId === null || base === null) return { uri: "", problem: "unreachable" };
@@ -143,7 +151,7 @@ export function useAvalonOutsideInlineSource(screen: EnvironmentId | null | unde
     if (plan._tag !== "listed" && input === null) return NO_REQUEST;
     let relative = plan._tag === "listed" ? plan.url : undefined;
     if (input !== null) {
-      const result = await ask({ environmentId, input });
+      const result = await (again ? askAgain : ask)({ environmentId, input });
       if (result._tag === "Failure") return { uri: "", problem: refusalOf(result.cause) };
       relative = result.value.url;
       // Our server lists it as waiting for a tap; a tapped ask it signs nothing for has failed.

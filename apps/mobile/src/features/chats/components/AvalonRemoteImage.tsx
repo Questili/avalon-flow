@@ -54,32 +54,28 @@ export function useAvalonRemoteImages(
     onPress: () => void tryOpenWebLink(avalonOutsideAddress(href)),
   });
   const load = async (href: string): Promise<void> => {
-    const { uri, problem } = await inline(href, true);
+    const { uri, problem } = await inline(href, { tapped: true, again: true });
     if (uri !== "") show(href, uri);
-    else refuse(href, problem ?? "unreachable", load);
+    else refuse(href, problem ?? "unreachable", () => load(href));
   };
   /** Says why a tapped picture has no address to show, with the ways on that can help. */
-  const refuse = (
-    href: string,
-    problem: AvalonOutsideMediaProblem,
-    again: (href: string) => Promise<void>,
-  ) =>
+  const refuse = (href: string, problem: AvalonOutsideMediaProblem, retry: () => Promise<void>) =>
     Dialog.alert(
       m(AVALON_OUTSIDE_MEDIA_COPY.problem[problem]),
       avalonOutsideAddress(href),
       [
         cancel,
         ...(avalonOutsideMediaCanRetry(problem)
-          ? [{ text: m(AVALON_RETRY), onPress: () => void again(href) }]
+          ? [{ text: m(AVALON_RETRY), onPress: () => void retry() }]
           : []),
         browse(href),
       ],
       { cancelable: true },
     );
-  const press = async (href: string): Promise<void> => {
-    const own = await inline(href);
+  const press = async (href: string, again = false): Promise<void> => {
+    const own = await inline(href, { again });
     if (own.uri !== "") return show(href, own.uri);
-    if (own.problem !== undefined) return refuse(href, own.problem, press);
+    if (own.problem !== undefined) return refuse(href, own.problem, () => press(href, true));
     Dialog.alert(
       gt`Open this address?`,
       avalonOutsideAddress(href),

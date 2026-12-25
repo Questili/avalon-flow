@@ -154,10 +154,16 @@ vi.mock("../../threads/HtmlRenderWebView", () => ({
 }));
 vi.mock("../components/AvalonWorkPieces", () => ({
   AvalonWorkPrivateMark: () => null,
-  AvalonFoldSection: ({ summary, children }: Props) => (
+  AvalonFoldSection: ({ title, summary, open, onOpenChange, children }: Props) => (
     <section>
+      <button
+        type="button"
+        onClick={() => (onOpenChange as (next: boolean) => void)(open !== true)}
+      >
+        {title as string}
+      </button>
       {summary as string}
-      {children}
+      {open === true ? children : null}
     </section>
   ),
 }));
@@ -662,11 +668,13 @@ async function hostsList() {
         />,
       ),
     );
+  const press = (text: string) => act(async () => button(at, text)!.click());
   await render();
+  await press("Advanced");
   return {
     at,
     render,
-    press: (text: string) => act(async () => button(at, text)!.click()),
+    press,
     [Symbol.asyncDispose]: () => act(async () => root.unmount()),
   };
 }
@@ -683,6 +691,17 @@ it("the websites list opens under its switch and closes again", async () => {
   await screen.press("Seal charts");
   expect(list.sealed).toEqual([false]);
   expect(screen.at.querySelector("input")).toBeNull();
+});
+
+it("folding Advanced closes the websites list with it, and unfolding doesn't bring it back", async () => {
+  await using screen = await hostsList();
+  await screen.press("Websites charts can load from");
+  expect(screen.at.querySelector("input")).not.toBeNull();
+  await screen.press("Advanced");
+  expect(screen.at.querySelector("input")).toBeNull();
+  await screen.press("Advanced");
+  expect(screen.at.querySelector("input")).toBeNull();
+  expect(button(screen.at, "Websites charts can load from")).toBeDefined();
 });
 
 it("a switch whose state couldn't be read is an error to retry, never an off switch", async () => {

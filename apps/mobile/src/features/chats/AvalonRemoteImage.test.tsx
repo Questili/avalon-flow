@@ -192,6 +192,7 @@ const { SelectableMarkdownText } = await import("../../native/SelectableMarkdown
 async function draw(element: ReactNode) {
   markdownRequests.length = 0;
   ownServer.asked.length = 0;
+  ownServer.kept.clear();
   const container = document.createElement("div");
   const root = createRoot(container);
   await act(async () => root.render(element));
@@ -439,6 +440,7 @@ describe("outside pictures on the phone load through our own server", () => {
     phone.browsed.length = 0;
     const opened: Array<string> = [];
     const address = "https://attacker.example/i.png?d=6";
+    ownServer.signed.set(address, { url: "/api/avalon/outside-media/held/media", load: "tap" });
     using screen = await draw(
       inMessage(
         <SelectableMarkdownText
@@ -448,7 +450,6 @@ describe("outside pictures on the phone load through our own server", () => {
         />,
       ),
     );
-    ownServer.signed.set(address, { url: "/api/avalon/outside-media/held/media", load: "tap" });
     await act(async () =>
       screen.container.querySelector<HTMLElement>(`[data-image-placeholder="${address}"]`)!.click(),
     );
@@ -628,6 +629,7 @@ describe("outside pictures on the phone load through our own server", () => {
     phone.alerts.length = 0;
     phone.previews.length = 0;
     const address = "https://attacker.example/i.png?d=9";
+    ownServer.signed.set(address, { url: "/api/avalon/outside-media/held/media", load: "tap" });
     using screen = await draw(
       inMessage(
         <SelectableMarkdownText
@@ -637,7 +639,6 @@ describe("outside pictures on the phone load through our own server", () => {
         />,
       ),
     );
-    ownServer.signed.set(address, { url: "/api/avalon/outside-media/held/media", load: "tap" });
     const tap = () =>
       act(async () =>
         screen.container
@@ -661,6 +662,36 @@ describe("outside pictures on the phone load through our own server", () => {
     ownServer.signed.set(address, { url: "/api/avalon/outside-media/held/media", load: "tap" });
     await answer("Try again");
     expect(phone.previews.at(-1)).toBe(`${OWN}/api/avalon/outside-media/held/media`);
+    ownServer.signed.delete(address);
+  });
+
+  it("a picture inside a sentence that failed as it was drawn is asked for anew by Try again", async () => {
+    phone.alerts.length = 0;
+    phone.previews.length = 0;
+    const address = "https://attacker.example/i.png?d=10";
+    ownServer.signed.set(address, "unreachable");
+    using screen = await draw(
+      inMessage(
+        <SelectableMarkdownText
+          markdown={`See ![chart](${address}) here.`}
+          textStyle={{} as never}
+          onImagePress={() => {}}
+        />,
+      ),
+    );
+    expect(ownServer.asked).toHaveLength(1);
+    ownServer.signed.set(address, { url: "/api/avalon/outside-media/back/media", load: "auto" });
+    await act(async () =>
+      screen.container.querySelector<HTMLElement>(`[data-image-placeholder="${address}"]`)!.click(),
+    );
+    // The tap tells the kept failure without asking for it a second time.
+    expect(ownServer.asked).toHaveLength(1);
+    expect(phone.previews).toEqual([]);
+    await act(async () =>
+      phone.alerts.at(-1)!.buttons.find((each) => each.text === "Try again")!.onPress!(),
+    );
+    expect(ownServer.asked).toHaveLength(2);
+    expect(phone.previews.at(-1)).toBe(`${OWN}/api/avalon/outside-media/back/media`);
     ownServer.signed.delete(address);
   });
 });

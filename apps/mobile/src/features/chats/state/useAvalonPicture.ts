@@ -27,6 +27,15 @@ export type AvalonPicture =
       readonly onError: () => void;
     };
 
+/** How getting one picture has gone. A recycled list row shows another through the same state. */
+type PictureTries = {
+  readonly key: string;
+  readonly count: number;
+  /** Being asked for again, and what it says meanwhile: null while it renews by itself. */
+  readonly renewing: { readonly said: AvalonPictureProblem | null } | null;
+  readonly broken: { readonly uri: string; readonly problem: AvalonPictureProblem } | null;
+};
+
 /**
  * One of the host's pictures, from its signed address to its pixels. An address that stops working
  * is asked for again once by itself; after that the picture says it failed and waits for a retry.
@@ -40,34 +49,29 @@ export function useAvalonPicture(
   const refresh = useRefreshAssetUrl(environmentId, resource);
   const uri = asset._tag === "Success" ? asset.url : null;
   const tile = useAvalonImageTile(environmentId, resource, uri, mimeType, false);
-  // A recycled list row shows another picture through the same state, so all of it names its own.
   const key = JSON.stringify([environmentId, resource]);
-  const [broken, setBroken] = useState<{
-    readonly uri: string;
-    readonly problem: AvalonPictureProblem;
-  } | null>(null);
-  const [renewing, setRenewing] = useState<{
-    readonly key: string;
-    /** What it says meanwhile; null while it is renewed by itself. */
-    readonly problem: AvalonPictureProblem | null;
-  } | null>(null);
-  const [attempt, setAttempt] = useState(0);
+  const [held, setHeld] = useState<PictureTries | null>(null);
+  const tries = held?.key === key ? held : null;
   const renewed = useRef<string | null>(null);
 
-  const renew = async (problem: AvalonPictureProblem | null) => {
+  const renew = async (said: AvalonPictureProblem | null) => {
     renewed.current = key;
-    setRenewing({ key, problem });
+    const count = tries?.count ?? 0;
+    setHeld({ key, count, renewing: { said }, broken: null });
     const next = await refresh().catch(() => null);
-    setRenewing((held) => (held?.key === key ? null : held));
     // A refusal shows in `asset`; an address kept without an answer means nobody could be asked.
-    setBroken(next === null && uri !== null ? { uri, problem: "offline" } : null);
-    setAttempt((count) => count + 1);
+    const broken = next === null && uri !== null ? { uri, problem: "offline" as const } : null;
+    // By now the row may show another picture, whose own tries this answer isn't about.
+    setHeld((now) => (now?.key === key ? { key, count: count + 1, renewing: null, broken } : now));
   };
 
-  const busy = renewing?.key === key ? renewing : null;
+  // Nothing to ask for yet, such as a picture still being sent: there is nothing to retry either.
+  if (resource === null) return { _tag: "loading" };
+  const renewing = tries?.renewing ?? null;
+  const broken = tries?.broken ?? null;
   const problem =
-    busy !== null
-      ? busy.problem
+    renewing !== null
+      ? renewing.said
       : asset._tag === "Failure"
         ? asset.reason === "disconnected"
           ? "offline"
@@ -80,20 +84,26 @@ export function useAvalonPicture(
       _tag: "failed",
       problem,
       canOpen: uri !== null,
-      retrying: busy !== null,
+      retrying: renewing !== null,
       retry: () => void renew(problem),
     };
-  if (busy !== null || uri === null || tile === null) return { _tag: "loading" };
+  if (renewing !== null || uri === null || tile === null) return { _tag: "loading" };
   return {
     _tag: "ready",
     source: tile.source,
-    loadKey: String(attempt),
+    loadKey: String(tries?.count ?? 0),
     onLoad: () => {
       renewed.current = null;
     },
     onError: () => {
       if (tile.retryOriginal()) return;
-      if (renewed.current === key) setBroken({ uri, problem: "failed" });
+      if (renewed.current === key)
+        setHeld({
+          key,
+          count: tries?.count ?? 0,
+          renewing: null,
+          broken: { uri, problem: "failed" },
+        });
       else void renew(null);
     },
   };

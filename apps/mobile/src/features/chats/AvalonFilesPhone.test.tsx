@@ -26,6 +26,9 @@ const { state } = vi.hoisted(() => ({
     recent: null as unknown,
     display: null as string | null,
     item: null as unknown,
+    /** A file as a record's row reads it, and how often it was read again. */
+    recordFile: null as unknown,
+    recordReads: 0,
     lines: null as unknown,
     under: null as unknown,
     places: { answered: true, destinations: ["chats", "tasks", "files"] },
@@ -143,6 +146,7 @@ vi.mock("@effect/atom-react", async () => {
     value === "unread" ? Result.failure(Cause.fail(new Error("cut off"))) : Result.success(value);
   const useUndoing = () => useSyncExternalStore(heard, () => state.undoing);
   return {
+    useAtomRefresh: () => () => void (state.recordReads += 1),
     useAtomValue: (atom: { readonly read?: string; readonly folderId?: string }) => {
       const undoing = useUndoing();
       if (atom.read === "undoing") return undoing;
@@ -160,7 +164,9 @@ vi.mock("@effect/atom-react", async () => {
               ? state.scheduled
               : atom.read === "done"
                 ? state.done
-                : null;
+                : atom.read === "item"
+                  ? state.recordFile
+                  : null;
     },
   };
 });
@@ -395,6 +401,7 @@ vi.mock("../../components/ui/ListRow", () => ({
       onClick={press(props)}
     >
       {String(props.label)}
+      {props.meta as ReactNode}
     </button>
   ),
 }));
@@ -573,6 +580,7 @@ import { AvalonTabContext } from "./components/AvalonTab";
 import { AvalonFileMoveScreen } from "./AvalonFileSheets";
 import { AvalonFileScreen } from "./AvalonFileScreen";
 import { AvalonFilesPage, AvalonFilesScreen } from "./AvalonFilesScreen";
+import { EngineFileRow } from "./engine/EngineFileRow";
 
 const maya = AvalonPersonId.make("p-maya");
 const target = { environmentId: "env-1" as never, orgId: "org-1" as never };
@@ -614,6 +622,8 @@ afterEach(async () => {
   state.recent = null;
   state.display = null;
   state.item = null;
+  state.recordFile = null;
+  state.recordReads = 0;
   state.lines = null;
   state.under = null;
   state.starter = null;
@@ -678,6 +688,49 @@ const click = (container: HTMLElement, text: string) =>
 const tab = {
   bottomClearance: 80,
 };
+
+describe("a picture on a record", () => {
+  const opened = vi.fn();
+  const row = () => (
+    <EngineFileRow
+      target={target}
+      part={{
+        id: "F-9",
+        text: "site.png",
+        file: { id: "F-9", name: "site.png", mimeType: "image/png", bytes: 1200 },
+      }}
+      label="Photos"
+      onOpen={opened}
+    />
+  );
+  const rowOf = (screen: HTMLElement) => screen.querySelector<HTMLButtonElement>("[data-row]")!;
+  const retryOf = (screen: HTMLElement) =>
+    screen.querySelector<HTMLButtonElement>('button[aria-label="Try again: site.png"]');
+
+  it("that won't load says so and retries beside its row, which still opens the file", async () => {
+    opened.mockClear();
+    state.recordFile = AsyncResult.success({ open: { url: "/api/files/site.png" } });
+    const screen = await render(row());
+    // A row is one button to a screen reader: anything inside it can't be reached.
+    expect(rowOf(screen).textContent).toBe("site.png");
+    expect(screen.textContent).toContain("This picture couldn't be loaded.");
+    await act(async () => rowOf(screen).click());
+    expect(opened).toHaveBeenCalledExactlyOnceWith("F-9", "site.png");
+    state.local = { uri: "file:///site.png", dispose: () => {} };
+    await act(async () => retryOf(screen)!.click());
+    expect(opened).toHaveBeenCalledTimes(1);
+    expect(rowOf(screen).querySelector("[data-picture]")).not.toBeNull();
+    expect(retryOf(screen)).toBeNull();
+  });
+
+  it("whose file couldn't be read is read again by its own retry", async () => {
+    state.recordFile = AsyncResult.fail("cut off");
+    const screen = await render(row());
+    expect(rowOf(screen).contains(retryOf(screen))).toBe(false);
+    await act(async () => retryOf(screen)!.click());
+    expect(state.recordReads).toBe(1);
+  });
+});
 
 describe("Files on the phone", () => {
   it("is the Files tab at the top: no Back", async () => {

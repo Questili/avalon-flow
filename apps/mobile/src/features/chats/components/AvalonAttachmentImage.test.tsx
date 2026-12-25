@@ -105,6 +105,7 @@ async function draw(element: ReactNode) {
   return {
     container,
     button,
+    show: (next: ReactNode) => act(async () => root.render(next)),
     press: (label: string) => act(async () => button(label)!.click()),
     fail: () => act(async () => image.onError?.()),
     [Symbol.asyncDispose]: () => act(async () => root.unmount()),
@@ -113,10 +114,11 @@ async function draw(element: ReactNode) {
 
 const opened = vi.fn();
 const environmentId = EnvironmentId.make("device");
-const attachment = () => (
+const attachment = (attachmentId = "avalon-photo", unposted = false) => (
   <AvalonAttachmentImage
     environmentId={environmentId}
-    attachmentId="avalon-photo"
+    attachmentId={attachmentId}
+    unposted={unposted}
     name="photo.png"
     mimeType="image/png"
     className=""
@@ -159,7 +161,7 @@ it("requests the signed original for a phone chat bubble", async () => {
 });
 
 const PLACES = [
-  ["a chat picture", "photo.png", attachment],
+  ["a chat picture", "photo.png", () => attachment()],
   ["a bill's thumbnail", "receipt.jpg", () => bill(false)],
   ["the Bill Fix picture", "receipt.jpg", () => bill(true)],
 ] as const;
@@ -210,4 +212,39 @@ it("a retry with no connection keeps the picture's place and offers another", as
   await screen.press("Try again: photo.png");
   expect(screen.container.textContent).toContain("Check your connection");
   expect(screen.button("Try again: photo.png")!.disabled).toBe(false);
+});
+
+it("an answer that comes after its row took another picture leaves that one alone", async () => {
+  await using screen = await draw(attachment());
+  let answered: (url: string | null) => void = () => {};
+  refresh.mockImplementationOnce(() => new Promise((resolve) => (answered = resolve)));
+  await screen.fail();
+  expect(screen.container.querySelector("progress")).not.toBeNull();
+  await screen.show(attachment("another-photo"));
+  // The second picture fails for good while the first is still being asked for.
+  await screen.fail();
+  await screen.fail();
+  expect(screen.button("Try again: photo.png")).not.toBeNull();
+  await act(async () => answered(null));
+  expect(screen.button("Try again: photo.png")).not.toBeNull();
+  expect(screen.container.querySelector("img")).toBeNull();
+});
+
+it("a picture on screen isn't loaded anew by the answer for the one its row showed before", async () => {
+  await using screen = await draw(attachment());
+  let answered: (url: string | null) => void = () => {};
+  refresh.mockImplementationOnce(() => new Promise((resolve) => (answered = resolve)));
+  await screen.fail();
+  await screen.show(attachment("another-photo"));
+  const before = screen.container.querySelector("img");
+  expect(before).not.toBeNull();
+  await act(async () => answered(original));
+  expect(screen.container.querySelector("img")).toBe(before);
+});
+
+it("a picture still being sent with no connection waits, with no retry that could do nothing", async () => {
+  asset = { _tag: "Failure", reason: "disconnected" };
+  await using screen = await draw(attachment("avalon-photo", true));
+  expect(screen.container.querySelector("progress")).not.toBeNull();
+  expect(screen.button("Try again: photo.png")).toBeNull();
 });

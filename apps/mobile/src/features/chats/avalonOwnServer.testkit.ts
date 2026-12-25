@@ -22,10 +22,14 @@ const refusal = (why: Refusal) =>
 export const ownServer = {
   signed: new Map<string, { readonly url: string; readonly load: "auto" | "tap" } | Refusal>(),
   asked: [] as Array<Record<string, unknown>>,
+  /** Answers the query runner keeps, failures too, until it is told to refresh. */
+  kept: new Map<string, ReturnType<typeof sign>>(),
 };
 
 /** As our server answers: an address that waits for a tap is signed only for a tapped ask. */
-function sign(input: Record<string, unknown>) {
+function sign(
+  input: Record<string, unknown>,
+): { readonly url?: string; readonly load: "auto" | "tap" } | Refusal {
   ownServer.asked.push(input);
   const key = String(
     input._tag === "favicon" && input.host
@@ -73,10 +77,15 @@ export const workspaceModule = () => ({
   useWorkspaceEnvironments: () => [{ environmentId: "env-phone", connectionState: "connected" }],
 });
 export const queryRunnerModule = () => ({
-  useAtomQueryRunner: () => async (target: { readonly input: Record<string, unknown> }) => {
-    const signed = sign(target.input);
-    return typeof signed === "string"
-      ? { _tag: "Failure", cause: refusal(signed) }
-      : { _tag: "Success", value: signed };
-  },
+  useAtomQueryRunner:
+    (_family: unknown, options?: { readonly refresh?: boolean }) =>
+    async (target: { readonly input: Record<string, unknown> }) => {
+      const key = JSON.stringify(target.input);
+      const kept = options?.refresh === true ? undefined : ownServer.kept.get(key);
+      const signed = kept ?? sign(target.input);
+      ownServer.kept.set(key, signed);
+      return typeof signed === "string"
+        ? { _tag: "Failure", cause: refusal(signed) }
+        : { _tag: "Success", value: signed };
+    },
 });

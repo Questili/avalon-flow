@@ -15,17 +15,19 @@ import type { AvalonWorkTarget } from "../state/useAvalonWork";
 
 const PICTURE = { width: 132, height: 99 } as const;
 
-/** A picture from Files, small, under its name in a row; one that won't load says so there. */
-export function AvalonFilePicture(props: {
-  readonly target: AvalonWorkTarget;
-  readonly id: string;
-}) {
-  const gt = useGT();
-  const m = useMessages();
-  const { environmentId, orgId } = props.target;
+export type AvalonFilePictureState =
+  /** The file has nothing to open: it is only its row. */
+  | { readonly _tag: "none" }
+  | { readonly _tag: "loading" }
+  | { readonly _tag: "ready"; readonly uri: string; readonly onError: () => void }
+  | { readonly _tag: "failed"; readonly retry: () => void };
+
+/** A picture from Files, fetched onto this phone while its row is shown. */
+export function useAvalonFilePicture(target: AvalonWorkTarget, id: string): AvalonFilePictureState {
+  const { environmentId, orgId } = target;
   const itemAtom = avalonFiles.item({
     environmentId,
-    input: { orgId, id: AvalonFileId.make(props.id) },
+    input: { orgId, id: AvalonFileId.make(id) },
   });
   const read = useAtomValue(itemAtom);
   const readAgain = useAtomRefresh(itemAtom);
@@ -56,44 +58,74 @@ export function AvalonFilePicture(props: {
     };
   }, [environmentId, url, load]);
 
-  // A file with nothing to open is only its row.
-  if (item !== null && url === null) return null;
-  const unread = item === null && AsyncResult.isFailure(read) && !read.waiting;
-  const done = fetched?.load === load ? fetched : null;
-  if (unread || done?.uri === null)
-    return (
-      <View className="mt-1 gap-0.5 self-start">
-        <Text textRole="caption" className="text-foreground-muted">
-          {gt`This picture couldn't be loaded.`}
-        </Text>
-        <Pressable
-          accessibilityRole="button"
-          hitSlop={12}
-          className="self-start active:opacity-60"
-          onPress={() => (unread ? readAgain() : setAttempt((count) => count + 1))}
-        >
-          <Text textRole="footnote" className="font-t3-medium text-primary-text">
-            {m(AVALON_RETRY)}
-          </Text>
-        </Pressable>
-      </View>
-    );
+  if (item !== null && url === null) return { _tag: "none" };
+  if (item === null && AsyncResult.isFailure(read) && !read.waiting)
+    return { _tag: "failed", retry: readAgain };
+  if (fetched?.load !== load) return { _tag: "loading" };
+  if (fetched.uri === null)
+    return { _tag: "failed", retry: () => setAttempt((count) => count + 1) };
+  return {
+    _tag: "ready",
+    uri: fetched.uri,
+    onError: () => setFetched({ load, uri: null }),
+  };
+}
+
+/** The picture, small, under its file's name in a row. */
+export function AvalonFilePicture(props: {
+  readonly picture: Extract<AvalonFilePictureState, { readonly _tag: "loading" | "ready" }>;
+}) {
+  const { picture } = props;
   return (
     <View
       className="mt-1 items-center justify-center self-start overflow-hidden rounded-lg bg-subtle-strong"
       style={PICTURE}
     >
-      {done === null || done.uri === null ? (
+      {picture._tag === "loading" ? (
         <AppActivityIndicator size="small" />
       ) : (
         <ExpoImage
-          source={{ uri: done.uri }}
+          source={{ uri: picture.uri }}
           contentFit="cover"
           style={PICTURE}
           accessible={false}
-          onError={() => setFetched({ load, uri: null })}
+          onError={picture.onError}
         />
       )}
+    </View>
+  );
+}
+
+/**
+ * Says a row's picture didn't load, with its retry. It goes under the row, never in it: a row that
+ * opens is one button to a screen reader, which would reach neither.
+ */
+export function AvalonFilePictureFailed(props: {
+  readonly name: string;
+  readonly onRetry: () => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  return (
+    <View className="flex-row flex-wrap items-center gap-x-3 gap-y-1 pr-4 pb-3 pl-13">
+      <Text
+        textRole="caption"
+        accessibilityLiveRegion="polite"
+        className="shrink text-foreground-muted"
+      >
+        {gt`This picture couldn't be loaded.`}
+      </Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${m(AVALON_RETRY)}: ${props.name}`}
+        hitSlop={12}
+        className="active:opacity-60"
+        onPress={props.onRetry}
+      >
+        <Text textRole="footnote" className="font-t3-medium text-primary-text">
+          {m(AVALON_RETRY)}
+        </Text>
+      </Pressable>
     </View>
   );
 }
