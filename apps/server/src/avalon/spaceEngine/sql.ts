@@ -21,7 +21,7 @@ import { phoneTyped, ringsIn } from "./search/phones.ts";
 import { matchedWordsForPerson, normalizeSearch } from "./search/rank.ts";
 import { titleFields } from "./service/shapes.ts";
 import * as Sight from "./sight.ts";
-import { stateBookOf } from "./textShapes.ts";
+import { AROUND_DAYS, stateBookOf } from "./textShapes.ts";
 import {
   all as allOf,
   ALWAYS,
@@ -178,6 +178,7 @@ const inside = (n: Node): ReadonlyArray<Node> => {
     case "round":
     case "blank":
     case "state_of":
+    case "days_in":
     case "in":
       return [n.a];
     case "if":
@@ -1376,6 +1377,15 @@ export class Query {
           { v: go(n.a) },
           ({ v }) =>
             `(SELECT ${p}.value FROM json_each(${this.bind(JSON.stringify(book.named))}) ${p} WHERE ${p}.key = CASE WHEN ${v} GLOB ${this.bind(book.number)} THEN substr(${v}, 1, 2) WHEN ${v} GLOB '[0-9]*' THEN NULL ELSE ${v} END)`,
+        );
+      }
+      case "days_in": {
+        const lower = `lower(${go(n.a)})`;
+        const left = AROUND_DAYS.reduce((held, one) => `replace(${held}, '${one}', '')`, lower);
+        return once(
+          { v: left },
+          ({ v }) =>
+            `(CASE WHEN length(${v}) BETWEEN 1 AND 3 AND ${v} NOT GLOB '*[^0-9]*' THEN CAST(${v} AS INTEGER) END)`,
         );
       }
       case "days": {

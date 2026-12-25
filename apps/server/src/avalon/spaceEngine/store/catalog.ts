@@ -487,6 +487,7 @@ const walkAggs = (node: Node, visit: (n: Extract<Node, { op: "agg" }>) => void):
     case "round":
     case "blank":
     case "state_of":
+    case "days_in":
     case "in":
       walkAggs(node.a, visit);
       break;

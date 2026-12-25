@@ -131,6 +131,13 @@ export const stateOf = (country: Country, text: string): string | null => {
   const key = new RegExp(`^${book.number}$`).test(text) ? text.slice(0, 2) : text;
   return !/^\d/.test(text) || key !== text ? (book.named[key] ?? null) : null;
 };
+/** What stands around the number where terms say only how many days: "Net 15", "within 30 days". */
+export const AROUND_DAYS = ["within", "net", "days", "day", " ", "-"];
+/** The days payment terms give; null for terms that say anything else, since a guess would be a due day. */
+export const daysIn = (text: string): number | null => {
+  const left = AROUND_DAYS.reduce((held, one) => held.replaceAll(one, ""), text.toLowerCase());
+  return /^[0-9]{1,3}$/.test(left) ? Number(left) : null;
+};
 /** A state with its code after it, as "Karnataka (29)". */
 export const withStateCode = (country: Country, name: string): string => {
   const code = avalonPlaces(country).find((one) => one.home && one.name === name)?.code;

@@ -11,7 +11,8 @@ icon: document
 uses:
   clients:
     fields:
-      terms_days: { words: Days to pay, type: number, unit: days }
+      # Terms that say only that, such as "net 15", say it here too.
+      terms_days: { words: Days to pay, type: number, unit: days, start: "days_in(terms)" }
       # Its own rate, where that isn't the company's usual one: another state's, another country's, or none.
       tax_percent: { words: Tax rate, type: number, unit: "%", places: 3 }
       second_tax_percent:
@@ -1556,13 +1557,13 @@ examples:
       - { add: credit_notes, as: whole, with: { invoice: inv, amount: 60000 } }
       - { move: whole, by: issue, with: { issued: 2026-12-22 } }
       - { expect: { inv.credited: 60100, inv.owed: 0 } }
-  - say: Kaveri sends a 15,000 advance on 17 December. Using it on an invoice lowers what it owes, but the money is counted once.
+  - say: Kaveri sends a 15,000 advance on 17 December. Using it on an invoice lowers what it owes, but the money is counted once. Orbit's terms say net 5, so its invoice is overdue.
     today: 2027-01-10
     me: rhea
     people: { rhea: owner }
     steps:
       - { add: clients, as: kaveri, with: { name: Kaveri Foods, terms_days: 15 } }
-      - { add: clients, as: orbit, with: { name: Orbit Dental } }
+      - { add: clients, as: orbit, with: { name: Orbit Dental, terms: Net 5 } }
       - { add: projects, as: range, with: { name: Spring range, client: kaveri } }
       - {
           add: advances,
@@ -1599,7 +1600,15 @@ examples:
       - { add: invoices, as: other, with: { what: Signs, client: orbit, typed_total: 40000 } }
       - { move: inv, by: issue, with: { issued: 2027-01-02 } }
       - { move: other, by: issue, with: { issued: 2027-01-02 } }
-      - { expect: { inv.due_on: 2027-01-17, inv.status: issued, other.status: issued } }
+      - {
+          expect:
+            {
+              inv.due_on: 2027-01-17,
+              inv.status: issued,
+              other.due_on: 2027-01-07,
+              other.status: overdue,
+            },
+        }
       - {
           refuse:
             {

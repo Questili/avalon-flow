@@ -2575,6 +2575,24 @@ kinds:
     expect(one({ any: "12-3456789" })).toMatchObject({ any_state: null, away: "no" });
   });
 
+  it("reads the days out of terms that say only that, the same in both readers", () => {
+    const c = company(`space: a
+name: A
+kinds:
+  k:
+    fields: { terms: { type: text } }
+    values: { due_in: "days_in(terms)" }
+`);
+    const days = (terms: string) => {
+      const after = saved(decide(c, empty(c, TODAY), owner, [add("k", { terms })]));
+      return run(cx(c, after, "rhea"), c.kinds.k!.values.due_in!.node, after.by.k![0]!);
+    };
+    for (const terms of ["Net 15", "net-15", "NET15", "15", "15 days", "Within 15 days"])
+      expect(days(terms), terms).toBe(15);
+    for (const terms of ["50% now, net 30", "2/10 net 30", "2 weeks", "On receipt", "15th", "1500"])
+      expect(days(terms), terms).toBeNull();
+  });
+
   it("takes only words in state_of", () => {
     expect(
       said(`space: a

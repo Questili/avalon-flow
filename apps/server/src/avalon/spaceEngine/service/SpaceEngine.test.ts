@@ -1712,3 +1712,35 @@ it.effect("a chart whose figure took too long says so, and is not drawn empty", 
     ),
   ),
 );
+
+it.effect(
+  "terms typed later say how many days a client has, and taking that back empties both",
+  () =>
+    Effect.gen(function* () {
+      const { client } = yield* seed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const engine = yield* SpaceEngine.SpaceEngine;
+      const daysOf = Effect.fnUntraced(function* () {
+        const row = yield* store.record(orgId, { id: "rhea", owner: true, roles: [] }, client);
+        return [row?.cells.terms, row?.cells.terms_days];
+      });
+      const say = Effect.fnUntraced(function* (terms: string | null, undoes?: number) {
+        const input = yield* readAct({
+          orgId,
+          requestId: `terms-${(asked += 1)}`,
+          commands: [{ do: "edit", id: client, with: { terms } }],
+          ...(undoes === undefined ? {} : { undoes }),
+        });
+        const said = yield* engine.act(as("rhea"), input);
+        return said._tag === "done" ? said.seq : assert.fail(JSON.stringify(said));
+      });
+      const typed = yield* say("Net 15");
+      assert.deepEqual(yield* daysOf(), ["Net 15", 15]);
+      yield* say(null, typed);
+      assert.deepEqual(yield* daysOf(), [null, null]);
+      // Days somebody set are theirs, whatever the terms say later.
+      yield* act("rhea", [{ do: "edit", id: client, with: { terms_days: 30 } }]);
+      yield* say("Net 15");
+      assert.deepEqual(yield* daysOf(), ["Net 15", 30]);
+    }).pipe(Effect.provide(STORES.database)),
+);
