@@ -23,7 +23,7 @@ import { avalonClient } from "./avalonClient";
 import { AvalonDesktopAlerts } from "./AvalonDesktopAlerts";
 import { hasDesktopWindowChrome } from "./avalonDesktopWindow";
 import { AvalonFilePreviewHost } from "./AvalonFilePreview";
-import { AvalonFirstAgentLine, useAvalonFirstAgent } from "./AvalonFirstAgent";
+import { AvalonFirstAgentLine, AvalonFirstAgentRow, useAvalonFirstAgent } from "./AvalonFirstAgent";
 import { avalonGroupFormAtom } from "./avalonGroupForm";
 import { AvalonLazy, avalonLazy } from "./AvalonLazy";
 import { avalonLeadFormAtom } from "./avalonLeadForm";
@@ -55,7 +55,7 @@ import {
   AVALON_SETTINGS_TITLE,
   AvalonSettingsModalHost,
 } from "./settings/AvalonSettingsModalFrame";
-import { SpaceRowSkeletons } from "./space/surfaces";
+import { SpaceHeading, SpaceRowSkeletons } from "./space/surfaces";
 import { AvalonTeammateFirstStep } from "./AvalonTeammateFirstStep";
 import { avalonHostKeptTarget, useAvalonHost } from "./useAvalonHost";
 import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
@@ -258,21 +258,47 @@ function AvalonCompanyLanding(props: AvalonWorkTarget) {
     starts ? undefined : (problem) => toastManager.add({ type: "error", title: problem }),
   );
   const first = useAvalonFirstAgent(props, starts || waiting || read._tag === "loading");
+  const uses = read._tag === "ready" && !none;
   if (
     first !== null &&
     read._tag !== "loading" &&
+    !uses &&
     (!starts || (waiting && first._tag === "failed"))
   )
     return <AvalonFirstAgentLine {...props} first={first} />;
-  if (read._tag === "ready" && !none)
+  const readyMade = (
+    <AvalonLazy fallback={<SpaceRowSkeletons rows={5} />}>
+      <ReadyMadeSpaces
+        withDrafts={starts}
+        target={props}
+        onLook={(one) => appAtomRegistry.set(avalonNewSpaceAtom, { ...props, look: one.space })}
+        onDone={() => undefined}
+      />
+    </AvalonLazy>
+  );
+  if (uses)
     return (
-      <div className="contents has-[[data-avalon-setup]]:[&_[data-avalon-caught-up]]:hidden">
+      <div className="group/landing contents has-[[data-avalon-setup]]:[&_[data-avalon-caught-up]]:hidden">
         <AvalonHomePage
           actions={narrowSettings}
           above={
-            <div className="empty:hidden">
-              <AvalonTeammateFirstStep {...props} />
-            </div>
+            <>
+              <div className="empty:hidden">
+                {first === null ? null : <AvalonFirstAgentRow target={props} first={first} />}
+                <AvalonTeammateFirstStep {...props} />
+              </div>
+              {first !== null && first._tag !== "making" && owner ? (
+                // Still setting up: with nothing waiting, Home goes on offering the other Spaces.
+                <section
+                  aria-label={m(AVALON_READY_MADE_COPY.newSpace)}
+                  data-avalon-setup=""
+                  className="hidden flex-col gap-2 group-has-[[data-avalon-caught-up]]/landing:flex"
+                >
+                  <SpaceHeading className="px-1" title={m(AVALON_READY_MADE_COPY.newSpace)} />
+                  {readyMade}
+                </section>
+              ) : null}
+            </>
           }
         />
       </div>
@@ -284,16 +310,7 @@ function AvalonCompanyLanding(props: AvalonWorkTarget) {
         actions={narrowSettings}
         above={
           starts ? (
-            <AvalonLazy fallback={<SpaceRowSkeletons rows={5} />}>
-              <ReadyMadeSpaces
-                withDrafts
-                target={props}
-                onLook={(one) =>
-                  appAtomRegistry.set(avalonNewSpaceAtom, { ...props, look: one.space })
-                }
-                onDone={() => undefined}
-              />
-            </AvalonLazy>
+            readyMade
           ) : none ? (
             <div className="flex flex-col gap-4">
               <p className="px-1 text-sm text-muted-foreground">
