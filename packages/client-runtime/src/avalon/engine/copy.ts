@@ -84,6 +84,7 @@ export const AVALON_ENGINE_COPY = {
   hasIt: (name: string) => msg`${{ name }} has it`,
   youHaveIt: msg("You have it"),
   addAnother: msg("Save and add another"),
+  addedSoFar: (count: number) => msg`Added so far: ${{ count }}`,
   several: msg("Separate them with commas."),
   notNegative: msg("This can't be less than zero."),
   nothingToAdd: msg("Nothing to add"),
@@ -93,6 +94,7 @@ export const AVALON_ENGINE_COPY = {
   addsNone: msg("Nothing to add."),
   stillEmpty: (what: string) => msg`Still empty: ${{ what }}.`,
   notNow: msg("This can't be done now."),
+  cantUndo: msg("This can't be undone."),
 };
 
 /** What an Undo says of what is still there: what the host told of, then its one line on the rest. */

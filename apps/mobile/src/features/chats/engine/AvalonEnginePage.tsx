@@ -6,7 +6,6 @@ import {
   avalonActIdle,
   avalonActLooks,
   avalonActLabel,
-  avalonActEmpty,
   avalonActSays,
 } from "@t3tools/client-runtime/avalon/engine/act";
 import {
@@ -130,8 +129,8 @@ import {
   type EngineMove,
 } from "./enginePage";
 import { engineFindsKind } from "./engineQuery";
-import { engineStageOf, type EngineBefore } from "./engineUndo";
-import { engineConfirmed, useEngineActs, type EngineSend } from "./useEngineActs";
+import { engineStageOf, engineStepSays, engineStepWay, type EngineBefore } from "./engineUndo";
+import { useEngineActs, type EngineSend } from "./useEngineActs";
 import { useEngineKept } from "./useEngineKept";
 import { useAvalonHomeCurrency } from "../state/useAvalonMoney";
 import { useAvalonWorkDirectory, type AvalonWorkTarget } from "../state/useAvalonWork";
@@ -450,30 +449,26 @@ function Page(
   const act = (doable: AvalonEngineDoable, row: AvalonEngineRow | null): void => {
     if (fixed) return;
     if (avalonActLooks(doable) && row !== null) return void ask(doable, row);
-    if (doable.asks.length > 0 || doable.id === "edit") return onForm(doable, row);
+    const way = engineStepWay(doable);
+    if (way === "form") return onForm(doable, row);
     const made = avalonFormCommand(doable, {}, row ?? undefined);
     if (!made.ok || made.command === null) return;
     const { command } = made;
-    engineConfirmed(
-      doable,
-      {
-        title: row?.title ?? doable.label,
-        message: [
-          avalonActSays(doable, m),
-          avalonActEmpty(doable, m),
-          doable.final === true ? gt`You can't undo this yourself.` : null,
-        ]
-          .filter((one) => one !== null)
-          .join(" "),
-      },
-      () =>
-        void save(
-          doable.label,
-          command,
-          row === null ? undefined : before(row, became(doable, row)),
-          ticks(doable),
-        ),
-    );
+    const send = () =>
+      void save(
+        doable.label,
+        command,
+        row === null ? undefined : before(row, became(doable, row)),
+        ticks(doable),
+      );
+    if (way === "now") return send();
+    void Dialog.confirm({
+      title: row?.title ?? doable.label,
+      message: engineStepSays(doable, m, gt`You can't undo this yourself.`) ?? "",
+      confirmText: doable.label,
+      destructive: doable.id === "reverse",
+      onConfirm: send,
+    });
   };
   const set = (
     row: AvalonEngineRow,

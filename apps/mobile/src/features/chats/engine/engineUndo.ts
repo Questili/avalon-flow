@@ -1,3 +1,4 @@
+import { avalonActEmpty, avalonActSays } from "@t3tools/client-runtime/avalon/engine/act";
 import {
   avalonDraftValue,
   avalonFieldSent,
@@ -13,6 +14,7 @@ import type {
   AvalonEngineRow,
   AvalonEngineValueType,
 } from "@t3tools/contracts";
+import type { useMessages } from "gt-react-native";
 
 /** What a record was before a change, so the change can be taken back. */
 export interface EngineBefore {
@@ -53,6 +55,25 @@ export function engineFormBefore(input: {
     typeOf: (name) => doable.asks.find((field) => field.name === name)?.type,
   };
 }
+/**
+ * How a step is taken: in a form, which says what `engineStepSays` has to and is the only question,
+ * else after an alert that says it, or at once.
+ */
+export const engineStepWay = ({
+  id,
+  asks,
+  confirm,
+}: Pick<AvalonEngineDoable, "id" | "asks" | "confirm">): "form" | "alert" | "now" =>
+  asks.length > 0 || id === "edit" ? "form" : confirm ? "alert" : "now";
+/** What to know before a step: what it adds, what it leaves empty, and `final` when nothing takes it back. */
+export const engineStepSays = (
+  step: Pick<AvalonEngineDoable, "label" | "adds" | "blanks" | "final">,
+  m: ReturnType<typeof useMessages>,
+  final: string,
+): string | null =>
+  [avalonActSays(step, m), avalonActEmpty(step, m), step.final === true ? final : null]
+    .filter((one) => one !== null)
+    .join(" ") || null;
 /** What a step leaves its record called and at, or undefined when it stays where it was. */
 export const avalonStepBecame = (
   step: { readonly to?: string | undefined },

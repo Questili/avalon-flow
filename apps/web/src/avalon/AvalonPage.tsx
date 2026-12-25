@@ -46,6 +46,7 @@ import { openAvalonSettings } from "./avalonSettingsAddress";
 import { AvalonComputerAttention, AvalonSettingsIcon } from "./AvalonSettingsIcon";
 import { AvalonShellPhoneBar } from "./AvalonShellPhoneBar";
 import { AVALON_MAIN_ID } from "./AvalonSidebar";
+import { AvalonUndoCompany } from "./AvalonUndoCompany";
 import { AvalonUpdatedLine } from "./AvalonUpdatedLine";
 import { AvalonHomePage } from "./AvalonWaitingPage";
 import { avalonWaitingWatcher } from "./avalonWaitingWatcher";
@@ -202,6 +203,7 @@ export function AvalonPage() {
       <Outlet />
       <AvalonShellPhoneBar />
       <AvalonDialogsWhenOpen />
+      <AvalonUndoCompany />
       <AvalonPicturesHost />
       <AvalonFilePreviewHost />
       <AvalonProfileSheetGate />
