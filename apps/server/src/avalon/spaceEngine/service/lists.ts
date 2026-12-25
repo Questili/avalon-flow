@@ -11,6 +11,7 @@ import {
 import * as Effect from "effect/Effect";
 import type { SqlError } from "effect/sql/SqlError";
 import { ANY, type C, type CList, type T } from "../lang.ts";
+import { isStopped } from "../settled.ts";
 import { knows } from "../sight.ts";
 import type { Company, ListAnswer, Raw, RawRow, SpaceStore, Who } from "../types.ts";
 import { holdersOf, outlinesFor, type SpaceOutline } from "./compose.ts";
@@ -34,6 +35,7 @@ import {
   typeIn,
   type Lookup,
 } from "./shapes.ts";
+import { firstOfSome, saysEveryStage } from "./stageSaid.ts";
 import { type CompanyDetailName, companyDetailValue } from "../companyDetails.ts";
 import { kindWords, labelOf } from "./words.ts";
 import { groupsOf } from "./groups.ts";
@@ -78,6 +80,8 @@ export type ListSpec = {
   readonly kind: string;
   readonly label: string;
   readonly show: ReadonlyArray<string>;
+  /** The stage its rows don't say, where the engine has them say any other. */
+  readonly quiet?: string | undefined;
   readonly views: ReadonlyArray<string>;
   readonly by?: string | undefined;
   readonly on?: string | undefined;
@@ -228,6 +232,24 @@ export const blocksOf = (room: Room, outline: SpaceOutline, screen: string) => {
   });
 };
 
+/**
+ * The list whose place each list of a screen shares, by name. All of a page's lists are tabs in one
+ * row. A record's page keeps its parts apart, and there only lists of one kind share a place.
+ */
+const placesIn = (screen: Readonly<Record<string, unknown>>): ReadonlyMap<string, string> => {
+  const lists = Object.entries(screen).flatMap(([name, held]) => {
+    const block = typeof held === "object" ? (held as BlockDef | null) : null;
+    return block?.list === undefined ? [] : [{ name, kind: block.list, beside: block.instead_of }];
+  });
+  const isRecord = screen.of !== undefined;
+  return new Map(
+    lists.map(({ name, kind }) => {
+      const some = lists.filter((one) => !isRecord || one.kind === kind);
+      return [name, (some.find((one) => one.beside === undefined) ?? some[0]!).name];
+    }),
+  );
+};
+
 const linksTo = (room: Room, kind: string, to: string) =>
   Object.values(room.c.kinds[kind]!.fields).filter(
     (field) =>
@@ -249,6 +271,16 @@ const nowhereAdded = (room: Room, kind: string) =>
     Object.values(one.makes).some((makes) => makes.kind === kind),
   );
 
+/** What a list shows, with the stage its rows are at where nothing else on them says it. */
+const withStage = (
+  room: Room,
+  list: Pick<CList, "kind" | "where" | "show">,
+): Pick<ListSpec, "show" | "quiet"> => {
+  const show = list.show.filter((one) => room.rights.reads(list.kind, one));
+  const quiet = firstOfSome(room.c, { ...list, show });
+  return quiet === undefined ? { show: list.show } : { show: [...list.show, "stage"], quiet };
+};
+
 export const specOf = (
   room: Room,
   outline: SpaceOutline,
@@ -260,6 +292,12 @@ export const specOf = (
   const field = about && linksTo(room, list.kind, about.kind)[0]?.name;
   if (field !== undefined && !room.rights.reads(list.kind, field)) return;
   const words = room.c.kinds[list.kind]!;
+  const screen = id.slice(0, id.lastIndexOf("."));
+  const blocks = outline.screens[screen] ?? {};
+  const place = placesIn(blocks).get(name) ?? name;
+  const isFirstOfKind = Object.entries(blocks).find(
+    ([, one]) => (one as BlockDef | null)?.list === list.kind,
+  );
   const source = homeOf(room, list.kind);
   const from = source !== undefined && source.space !== outline.space ? source.name : undefined;
   return {
@@ -269,20 +307,18 @@ export const specOf = (
       name === "all" && block.words === undefined
         ? kindWords(list.kind, words.d as never).many
         : labelOf(name, block),
-    show: list.show,
+    ...withStage(room, list),
     views: typeof block.as === "string" ? [block.as] : (block.as ?? ["rows"]),
     by: block.by,
     on: block.on,
-    ...(block.instead_of === undefined
-      ? {}
-      : { insteadOf: `${id.slice(0, id.lastIndexOf("."))}.${block.instead_of}` }),
+    ...(place === name ? {} : { insteadOf: `${screen}.${place}` }),
     list,
     ...(field === undefined ? {} : { linked: { field, to: about!.id } }),
     ...(from === undefined ? {} : { from }),
     size: isPast(room.c, list) ? SHORT_PAGE : FIRST_PAGE,
     withAdd:
       about !== undefined ||
-      (from === undefined && block.instead_of === undefined && nowhereAdded(room, list.kind)),
+      (from === undefined && isFirstOfKind?.[0] === name && nowhereAdded(room, list.kind)),
   };
 };
 
@@ -303,7 +339,7 @@ export const plainColumns = (room: Room, kind: string, without?: string) => {
       const { d, ty } = held.fields[name]!;
       return d.need === true && ty.t === "link";
     }),
-    held.stages.length > 0 ? "stage" : undefined,
+    saysEveryStage(room.c, held, (name) => room.rights.reads(kind, name)),
     nameOf(held.waits[0]?.who) ?? first("person"),
     nameOf(held.waits[0]?.until) ?? first("date"),
     first("money"),
@@ -334,7 +370,7 @@ export const linkedSpecs = (
           id: `${LINKED}${kind}.${field.name}`,
           kind,
           label: fields.length > 1 ? `${many}: ${labelOf(field.name, field.d as never)}` : many,
-          show: plainColumns(room, kind, field.name),
+          ...withStage(room, { kind, show: plainColumns(room, kind, field.name) }),
           views: ["rows"],
           linked: { field: field.name, to: about.id },
           ...(near ? {} : { from: source?.name ?? many }),
@@ -407,6 +443,36 @@ export const readLookup = Effect.fnUntraced(function* (
   };
 });
 
+/**
+ * What a new one of these must link to, where this person opens just one and can't add another:
+ * their own allowance. There is nothing to choose, so the form starts with it.
+ */
+export const onlyChoices = Effect.fnUntraced(function* (
+  { c, rights, store, org, who }: Pick<Room, "c" | "rights" | "store" | "org" | "who">,
+  kinds: ReadonlyArray<string>,
+) {
+  const to = new Set(
+    kinds
+      .filter((kind) => rights.may(kind, "add"))
+      .flatMap((kind) => Object.values(c.kinds[kind]!.fields))
+      .flatMap(({ d, ty, start, suggest }) =>
+        d.need === true && ty.t === "link" && start === undefined && suggest === undefined
+          ? [ty.to]
+          : [],
+      )
+      .filter((kind) => kind !== ANY && rights.opens(kind) && !rights.may(kind, "add")),
+  );
+  const only = new Map<string, string>();
+  for (const kind of to) {
+    const read = yield* store
+      .list(org, who, { kind, size: 1 })
+      .pipe(Effect.catchIf(isStopped, () => Effect.undefined));
+    const [row] = read?.rows ?? [];
+    if (read?.count === 1 && row !== undefined) only.set(kind, row.id);
+  }
+  return { only, titles: yield* store.titles(org, who, [...only.values()]) };
+});
+
 const screenFor = (room: Room, outline: SpaceOutline, input: PageInput, about?: RawRow) => {
   if (about !== undefined) {
     const own = Object.entries(outline.screens).find(([, screen]) => screen.of === about.kind);
@@ -454,7 +520,7 @@ export const pickSpec = (room: Room, kind: string): ListSpec | undefined =>
         id: `${PICK}${kind}`,
         kind,
         label: kindWords(kind, room.c.kinds[kind]!.d as never).many,
-        show: plainColumns(room, kind),
+        ...withStage(room, { kind, show: plainColumns(room, kind) }),
         views: ["rows"],
         size: FIRST_PAGE,
         withAdd: true,
@@ -571,8 +637,14 @@ export const listBlock = (
       label: spec.label,
       kind: spec.kind,
       views: views.length === 0 ? ["rows"] : views,
-      columns: [...new Set([...show, by, group].filter((name) => name !== undefined))].map((name) =>
-        columnOf(c, rights, spec.kind, name),
+      columns: [...new Set([...show, by, group].filter((name) => name !== undefined))].map(
+        (name) => ({
+          ...columnOf(c, rights, spec.kind, name),
+          // Its lanes are headed by every stage there is.
+          ...(name !== "stage" || spec.quiet === undefined || by === name || group === name
+            ? {}
+            : { quiet: spec.quiet }),
+        }),
       ),
       ...(by === undefined ? {} : { by }),
       ...(on === undefined ? {} : { on }),

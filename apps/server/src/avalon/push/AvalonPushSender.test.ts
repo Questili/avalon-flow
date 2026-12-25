@@ -4421,7 +4421,7 @@ kinds:
     done: "finished = 'yes'"
     waits: { on: holder, by: due }
 roles:
-  crew: { jobs: { see: "holder = me", show: [item, holder, due, finished] } }
+  crew: { jobs: { see: "holder = me", show: [item, holder, due, finished], do: [edit] } }
 `;
       const published = yield* store.publish(orgId, {
         sources: [{ space: "jobs", version: 1, body }],

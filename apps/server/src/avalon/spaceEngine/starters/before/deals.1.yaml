@@ -1,0 +1,500 @@
+# Deals: what a client or prospect might buy. Matches today's list "deals" and its concerns.
+space: deals
+name: Deals
+icon: target
+uses:
+  clients: {}
+  projects:
+    fields:
+      deal: { words: Deal, type: link, to: deals }
+    values:
+      brought_deals: "count(deals where result = 'open')"
+      brought_won: "count(deals where stage = 'won')"
+  tasks:
+    fields:
+      deal: { words: Deal, type: link, to: deals }
+kinds:
+  deals:
+    title: name
+    words: { one: Deal, many: Deals, add: New deal }
+    currency: own
+    asks: [client, name, value, expected]
+    fields:
+      name: { words: Deal, type: text, need: true }
+      client: { words: Client, type: link, to: clients, need: true }
+      value: { words: Value, type: money }
+      expected: { words: Expected, type: date }
+      keeper: { words: Looked after by, type: person, need: true, start: "me" }
+      source: { words: Came from, type: text, start: "client.source" }
+      campaign: { words: Campaign, type: link, to: projects, start: "client.campaign" }
+      notes: { words: Notes, type: text, long: true }
+      closed_on: { words: Closed on, type: date, need_at: [won, lost], suggest: "today" }
+      lost_reason: { words: Why it was lost, type: text, need_at: [lost] }
+      private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
+    stages:
+      {
+        new: { words: New },
+        in_talks: { words: In talks },
+        proposal: { words: Proposal },
+        deciding: { words: Deciding },
+        won: { words: Won },
+        lost: { words: Lost },
+      }
+    moves:
+      to_new: { words: Move to New, from: [in_talks, proposal, deciding], to: new }
+      to_in_talks: { words: Move to In talks, from: [new, proposal, deciding], to: in_talks }
+      to_proposal: { words: Move to Proposal, from: [new, in_talks, deciding], to: proposal }
+      to_deciding: { words: Move to Deciding, from: [new, in_talks, proposal], to: deciding }
+      win:
+        { words: Mark won, from: [new, in_talks, proposal, deciding], to: won, asks: [closed_on] }
+      lose:
+        {
+          words: Mark lost,
+          from: [new, in_talks, proposal, deciding],
+          to: lost,
+          asks: [lost_reason, closed_on],
+        }
+      reopen: { words: Reopen, from: [won, lost], to: previous, clears: [closed_on, lost_reason] }
+    values:
+      result: "if(stage in ('won', 'lost'), stage, 'open')"
+      hidden: "if(private = 'yes', 'yes', client.private)"
+      next_steps: "count(tasks where finished = 'no' and type != 'promise')"
+      promises: "count(tasks where finished = 'no' and type = 'promise')"
+      late_steps: "count(tasks where late = 'yes')"
+      date_passed: "if(result != 'open' or blank(expected), 'no', if(expected < today, 'yes', 'no'))"
+      quiet: "if(result != 'open', 'no', if(days(changed_at, today) >= 14, 'yes', 'no'))"
+    rules:
+      not_a_vendor:
+        { say: "Deals are with clients and prospects, not vendors.", is: "client.type = 'client'" }
+      client_open:
+        {
+          say: "This client is closed. Reopen it first.",
+          is: "result != 'open' or client.stage = 'active'",
+        }
+    done: "result != 'open'"
+    waits:
+      expected: { on: keeper, by: expected, say: "Deal expected to close" }
+      quiet: { on: keeper, while: "quiet = 'yes'", say: "Deal quiet for 14 days" }
+      no_step:
+        {
+          on: keeper,
+          while: "next_steps = 0 and days(added_at, today) >= 1",
+          say: "Add a next step",
+        }
+  concerns:
+    title: about
+    words: { one: Concern, many: Concerns, add: Add concern }
+    fields:
+      deal: { words: Deal, type: link, to: deals, need: true, part: true }
+      about: { words: Concern, type: text, need: true }
+      heard: { words: Heard on, type: date, need: true, start: "today" }
+figures:
+  open_value: "sum(deals.value where result = 'open' and not blank(value))"
+  open: "count(deals where result = 'open')"
+  new_deals: "count(deals on added_at)"
+  moved: "count(deals on stage_since)"
+  won: "count(deals on closed_on where stage = 'won')"
+  won_value: "sum(deals.value on closed_on where stage = 'won' and not blank(value))"
+  lost: "count(deals on closed_on where stage = 'lost')"
+  win_rate:
+    {
+      is: "100 * count(deals on closed_on where stage = 'won') / count(deals on closed_on where result != 'open')",
+      unit: "%",
+    }
+  late_steps: { is: "sum(deals.late_steps)", late: true }
+  heard: "count(concerns on heard)"
+roles:
+  sales:
+    also: [deal_keeper]
+    deals:
+      {
+        see: "hidden = 'no'",
+        show:
+          [
+            name,
+            client,
+            expected,
+            keeper,
+            source,
+            campaign,
+            notes,
+            closed_on,
+            lost_reason,
+            stage,
+            result,
+            next_steps,
+            promises,
+            late_steps,
+            date_passed,
+            quiet,
+          ],
+        do: [add],
+      }
+  # The same, with what each deal is worth.
+  sales_lead:
+    also: [deal_keeper]
+    deals:
+      {
+        see: "hidden = 'no'",
+        show:
+          [
+            name,
+            client,
+            value,
+            expected,
+            keeper,
+            source,
+            campaign,
+            notes,
+            closed_on,
+            lost_reason,
+            stage,
+            result,
+            next_steps,
+            promises,
+            late_steps,
+            date_passed,
+            quiet,
+          ],
+        do: [add],
+      }
+  deal_keeper:
+    deals:
+      {
+        see: "hidden = 'no' and keeper = me",
+        show:
+          [
+            name,
+            client,
+            value,
+            expected,
+            keeper,
+            source,
+            notes,
+            closed_on,
+            lost_reason,
+            stage,
+            result,
+            quiet,
+          ],
+        do: [add, edit, to_new, to_in_talks, to_proposal, to_deciding, win, lose, reopen],
+      }
+screens:
+  home:
+    now:
+      {
+        figures: [open_value, "won_value in this_month", "won in this_month", win_rate, late_steps],
+      }
+    do: { buttons: [add deals] }
+    pipeline:
+      {
+        words: Open deals,
+        list: deals,
+        where: "result = 'open'",
+        show: [name, client, value, expected, next_steps, quiet, keeper],
+        as: [board, rows],
+        by: stage,
+        sort: expected,
+      }
+    closed:
+      {
+        instead_of: pipeline,
+        words: Closed,
+        list: deals,
+        where: "result != 'open'",
+        show: [name, client, value, stage, closed_on, lost_reason],
+        sort: -closed_on,
+      }
+    months: { words: Won and lost by month, figures: ["won by month", "lost by month"], as: bars }
+    concerns: { words: What we hear most, figures: ["heard by about"], as: bars }
+  deal:
+    of: deals
+    top:
+      {
+        record:
+          [
+            stage,
+            client,
+            value,
+            expected,
+            keeper,
+            quiet,
+            source,
+            campaign,
+            closed_on,
+            lost_reason,
+            notes,
+          ],
+        lead: [value, expected],
+      }
+    do: { buttons: [win, lose, reopen, add tasks, add projects] }
+    heard: { words: What we hear, list: concerns, show: [about, heard], sort: -heard }
+    steps: { words: Next steps, list: tasks, show: [what, type, owner, due, stage], sort: due }
+examples:
+  - say: Tidewell is a prospect worth 450,000. You win the deal and Tidewell becomes a client. The project you start for it keeps a link to the deal.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: tide, with: { name: Tidewell, prospect: "yes", source: Referral } }
+      - {
+          add: deals,
+          as: site,
+          with: { name: Booking site, client: tide, value: 450000, expected: 2027-01-20 },
+        }
+      - {
+          expect:
+            {
+              site.source: Referral,
+              tide.standing: prospect,
+              open_value: 450000,
+              site.next_steps: 0,
+            },
+        }
+      - {
+          add: tasks,
+          as: outline,
+          with: { what: Send the outline, client: tide, deal: site, due: 2026-12-20 },
+        }
+      - { add: tasks, with: { what: Hold their dates, type: promise, client: tide, deal: site } }
+      - {
+          add: tasks,
+          with: { what: Share two references, type: promise, client: tide, deal: site },
+        }
+      - { expect: { site.next_steps: 1, site.promises: 2, late_steps: 1, site.date_passed: "no" } }
+      - { edit: site, with: { expected: 2026-12-21 } }
+      - { expect: { site.date_passed: "yes" } }
+      - { move: site, by: to_proposal }
+      - { refuse: { move: site, by: lose, with: { closed_on: 2026-12-22 } }, because: needs }
+      - { move: site, by: win, with: { closed_on: 2026-12-22 } }
+      - { expect: { tide.standing: client, open_value: 0, won: 1, won_value: 450000 } }
+      - { add: projects, as: proj, with: { name: Booking site, client: tide, deal: site } }
+      - { expect: { tide.open_projects: 1 } }
+  - say: You win one deal and lose one, so the win rate is 50%. A vendor can't have a deal. A client can't be closed while a deal is open.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: orbit, with: { name: Orbit } }
+      - { add: clients, as: paper, with: { name: Paper Co, type: vendor } }
+      - { refuse: { add: deals, with: { name: Paper, client: paper } }, because: not_a_vendor }
+      - { add: deals, as: a, with: { name: Refresh, client: orbit, value: 100 } }
+      - { add: deals, as: b, with: { name: Add-on, client: orbit, value: 200 } }
+      - { refuse: { move: orbit, by: close }, because: client_open }
+      - { move: a, by: win, with: { closed_on: 2026-12-21 } }
+      - { move: b, by: lose, with: { closed_on: 2026-12-22, lost_reason: Too dear } }
+      - { expect: { win_rate: 50, open: 0 } }
+      - { move: orbit, by: close }
+      - { refuse: { move: b, by: reopen }, because: client_open }
+  - say: A deal is open at every step until you win or lose it. Losing it leaves Tidewell a prospect. Winning it makes them a client.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: tide, with: { name: Tidewell, prospect: "yes" } }
+      - { add: deals, as: d, with: { name: Booking site, client: tide, value: 100 } }
+      - {
+          expect:
+            {
+              d.done: false,
+              d.result: open,
+              tide.standing: prospect,
+              tide.open_deals: 1,
+              open: 1,
+              open_value: 100,
+              won: 0,
+              lost: 0,
+            },
+        }
+      - { move: d, by: to_in_talks }
+      - {
+          expect:
+            {
+              d.done: false,
+              d.result: open,
+              tide.standing: prospect,
+              tide.open_deals: 1,
+              open: 1,
+              open_value: 100,
+              won: 0,
+              lost: 0,
+            },
+        }
+      - { move: d, by: to_proposal }
+      - {
+          expect:
+            {
+              d.done: false,
+              d.result: open,
+              tide.standing: prospect,
+              tide.open_deals: 1,
+              open: 1,
+              open_value: 100,
+              won: 0,
+              lost: 0,
+            },
+        }
+      - { move: d, by: to_deciding }
+      - {
+          expect:
+            {
+              d.done: false,
+              d.result: open,
+              tide.standing: prospect,
+              tide.open_deals: 1,
+              open: 1,
+              open_value: 100,
+              won: 0,
+              lost: 0,
+            },
+        }
+      - { move: d, by: lose, with: { closed_on: 2026-12-20, lost_reason: No budget } }
+      - {
+          expect:
+            {
+              d.done: true,
+              d.result: lost,
+              tide.standing: prospect,
+              tide.open_deals: 0,
+              open: 0,
+              open_value: 0,
+              won: 0,
+              won_value: 0,
+              lost: 1,
+              win_rate: 0,
+            },
+        }
+      - { move: d, by: reopen }
+      - {
+          expect:
+            {
+              d.stage: deciding,
+              d.closed_on: null,
+              d.lost_reason: null,
+              d.done: false,
+              won: 0,
+              won_value: 0,
+              lost: 0,
+            },
+        }
+      - { move: d, by: win, with: { closed_on: 2026-12-22 } }
+      - {
+          expect:
+            {
+              d.done: true,
+              d.result: won,
+              tide.standing: client,
+              tide.open_deals: 0,
+              open: 0,
+              won: 1,
+              won_value: 100,
+              lost: 0,
+              win_rate: 100,
+            },
+        }
+  - say: A won deal needs its closing day, and a lost one its reason. A deal with no value yet adds nothing to what is open or won.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: orbit, with: { name: Orbit Dental } }
+      - { add: deals, as: a, with: { name: Website, client: orbit, value: 100 } }
+      - { add: deals, as: b, with: { name: Signs, client: orbit } }
+      - { expect: { open: 2, open_value: 100 } }
+      - { move: a, by: win, with: { closed_on: 2026-12-21 } }
+      - { move: b, by: win, with: { closed_on: 2026-12-22 } }
+      - { expect: { won: 2, won_value: 100 } }
+      - { refuse: { edit: a, with: { closed_on: null } }, because: needs }
+      - { move: b, by: reopen }
+      - { edit: b, with: { closed_on: null } }
+      - { move: b, by: lose, with: { closed_on: 2026-12-22, lost_reason: Too dear } }
+      - { refuse: { edit: b, with: { lost_reason: null } }, because: needs }
+  - say: A call, a problem and a meeting are next steps on a deal, and a promise is counted on its own. A deal expected yesterday has slipped until it is won or lost.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: orbit, with: { name: Orbit Dental } }
+      - { add: deals, as: a, with: { name: Website, client: orbit, expected: 2026-12-21 } }
+      - { add: deals, as: b, with: { name: Signs, client: orbit, expected: 2026-12-22 } }
+      - { add: deals, as: c, with: { name: Leaflets, client: orbit } }
+      - { add: tasks, with: { what: Call them, deal: a } }
+      - { add: tasks, with: { what: Fix the demo, type: issue, deal: a } }
+      - { add: tasks, with: { what: Walk through it, type: meeting, deal: a } }
+      - { add: tasks, with: { what: Hold the price, type: promise, deal: a } }
+      - { add: tasks, as: t, with: { what: Send the draft, deal: a, due: 2026-12-20 } }
+      - { add: tasks, as: p, with: { what: Hold the date, type: promise, deal: a } }
+      - { expect: { a.next_steps: 4, a.promises: 2, a.late_steps: 1, late_steps: 1 } }
+      - { move: t, by: finish }
+      - { move: p, by: finish }
+      - { expect: { a.next_steps: 3, a.promises: 1, a.late_steps: 0, late_steps: 0 } }
+      - { expect: { a.date_passed: "yes", b.date_passed: "no", c.date_passed: "no" } }
+      - { move: a, by: win, with: { closed_on: 2026-12-22 } }
+      - { expect: { a.date_passed: "no" } }
+      - { edit: c, with: { expected: 2026-12-21 } }
+      - { expect: { c.date_passed: "yes" } }
+      - { move: c, by: lose, with: { closed_on: 2026-12-22, lost_reason: Too dear } }
+      - { expect: { c.date_passed: "no" } }
+      - { add: concerns, with: { deal: b, about: The price } }
+      - { add: concerns, with: { deal: b, about: The colour, heard: 2026-12-01 } }
+      - { expect: { heard: 2, "heard by about": { "The colour": 1, "The price": 1 } } }
+  - say: Only owners see a private deal, or any deal with a private client.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: quiet, with: { name: Quiet Harbour, private: "yes" } }
+      - { add: clients, as: orbit, with: { name: Orbit Dental } }
+      - { add: deals, as: a, with: { name: Buyout, client: orbit, private: "yes" } }
+      - { add: deals, as: b, with: { name: Rebrand, client: quiet } }
+      - { add: deals, as: c, with: { name: Website, client: orbit } }
+      - { expect: { a.hidden: "yes", b.hidden: "yes", c.hidden: "no" } }
+  - say: You have a deal at each open step, and nothing is won until you mark it won. Then your win rate counts only the deals that ended.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: orbit, with: { name: Orbit Dental } }
+      - { add: deals, as: one, with: { name: Signs, client: orbit, value: 100 } }
+      - { add: deals, as: two, with: { name: Website, client: orbit, value: 200 } }
+      - { add: deals, as: three, with: { name: Leaflets, client: orbit, value: 400 } }
+      - { add: deals, as: four, with: { name: Van wrap, client: orbit, value: 800 } }
+      - { move: one, by: lose, with: { closed_on: 2026-12-20, lost_reason: Paused } }
+      - { move: one, by: reopen }
+      - { move: two, by: lose, with: { closed_on: 2026-12-20, lost_reason: Paused } }
+      - { move: two, by: reopen }
+      - { move: two, by: to_in_talks }
+      - { move: three, by: lose, with: { closed_on: 2026-12-20, lost_reason: Paused } }
+      - { move: three, by: reopen }
+      - { move: three, by: to_proposal }
+      - { move: four, by: lose, with: { closed_on: 2026-12-20, lost_reason: Paused } }
+      - { move: four, by: reopen }
+      - { move: four, by: to_deciding }
+      - { expect: { open: 4, open_value: 1500, won: 0, won_value: 0, lost: 0 } }
+      - { add: deals, as: five, with: { name: Packaging, client: orbit, value: 800 } }
+      - { move: five, by: win, with: { closed_on: 2026-12-22 } }
+      - { expect: { open: 4, won: 1, won_value: 800, win_rate: 100 } }
+  - say: An open deal untouched for 14 days goes quiet, while a won or lost one does not. Moving a deal in December counts under December moves without changing when it was added. A campaign counts the open and won deals it brought.
+    today: 2026-11-25
+    me: rhea
+    steps:
+      - { add: projects, as: camp, with: { name: Winter campaign, campaign: "yes" } }
+      - { add: clients, as: orbit, with: { name: Orbit Dental, campaign: camp } }
+      - { add: deals, as: quiet_deal, with: { name: Brand refresh, client: orbit, value: 500 } }
+      - { add: deals, as: closed_deal, with: { name: Brochure, client: orbit, value: 300 } }
+      - { add: deals, as: lost_deal, with: { name: Flyers, client: orbit, value: 100 } }
+      - { move: closed_deal, by: win, with: { closed_on: 2026-11-25 } }
+      - { move: lost_deal, by: lose, with: { closed_on: 2026-11-25, lost_reason: No budget } }
+      - { expect: { camp.brought_deals: 1, camp.brought_won: 1, "new_deals in 2026-11": 3 } }
+      - { day: 2026-12-08 }
+      - { expect: { quiet_deal.quiet: "no", closed_deal.quiet: "no", lost_deal.quiet: "no" } }
+      - { day: 2026-12-09 }
+      - { expect: { quiet_deal.quiet: "yes", closed_deal.quiet: "no", lost_deal.quiet: "no" } }
+      - { move: quiet_deal, by: to_in_talks }
+      - {
+          expect:
+            {
+              quiet_deal.quiet: "no",
+              camp.brought_deals: 1,
+              camp.brought_won: 1,
+              "new_deals in 2026-12": 0,
+              "moved in 2026-12": 1,
+            },
+        }
+      - { move: quiet_deal, by: to_proposal }
+      - { expect: { camp.brought_deals: 1, camp.brought_won: 1 } }
+      - { move: quiet_deal, by: to_deciding }
+      - { expect: { camp.brought_deals: 1, camp.brought_won: 1 } }

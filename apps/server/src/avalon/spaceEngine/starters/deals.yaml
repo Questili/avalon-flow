@@ -101,7 +101,7 @@ figures:
       is: "100 * count(deals on closed_on where stage = 'won') / count(deals on closed_on where result != 'open')",
       unit: "%",
     }
-  late_steps: { is: "sum(deals.late_steps)", late: true }
+  late_steps: { is: "sum(deals.late_steps where result = 'open')", late: true }
   heard: "count(concerns on heard)"
 roles:
   sales:
@@ -198,7 +198,6 @@ screens:
       }
     closed:
       {
-        instead_of: pipeline,
         words: Closed,
         list: deals,
         where: "result != 'open'",
@@ -420,6 +419,9 @@ examples:
       - { add: tasks, as: t, with: { what: Send the draft, deal: a, due: 2026-12-20 } }
       - { add: tasks, as: p, with: { what: Hold the date, type: promise, deal: a } }
       - { expect: { a.next_steps: 4, a.promises: 2, a.late_steps: 1, late_steps: 1 } }
+      - { move: a, by: win, with: { closed_on: 2026-12-22 } }
+      - { expect: { a.late_steps: 1, late_steps: 0 } }
+      - { move: a, by: reopen }
       - { move: t, by: finish }
       - { move: p, by: finish }
       - { expect: { a.next_steps: 3, a.promises: 1, a.late_steps: 0, late_steps: 0 } }
@@ -498,3 +500,21 @@ examples:
       - { expect: { camp.brought_deals: 1, camp.brought_won: 1 } }
       - { move: quiet_deal, by: to_deciding }
       - { expect: { camp.brought_deals: 1, camp.brought_won: 1 } }
+  - say: Zoya in sales adds a deal, writes down what she hears and wins it. Arjun, who leads sales, adds one with its value and loses it.
+    today: 2026-12-22
+    me: rhea
+    people: { zoya: [sales, clients/sales], arjun: [sales_lead, clients/sales] }
+    steps:
+      - { add: clients, as: orbit, with: { name: Orbit Dental } }
+      - { add: deals, as: site, with: { name: Booking site, client: orbit }, who: zoya }
+      - { move: site, by: to_in_talks, who: zoya }
+      - { add: concerns, with: { deal: site, about: Too slow today }, who: zoya }
+      - { edit: site, with: { expected: 2027-01-20 }, who: zoya }
+      - { move: site, by: win, with: { closed_on: 2026-12-22 }, who: zoya }
+      - { add: deals, as: signs, with: { name: Signs, client: orbit, value: 900 }, who: arjun }
+      - {
+          move: signs,
+          by: lose,
+          with: { lost_reason: Too dear, closed_on: 2026-12-22 },
+          who: arjun,
+        }

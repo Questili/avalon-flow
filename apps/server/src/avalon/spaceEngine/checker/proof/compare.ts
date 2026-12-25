@@ -41,9 +41,12 @@ export function compare(one: Case): Compared {
   const { found, states } = reference(defs, one.bounds, live);
   const sources = (of: ReadonlyArray<Def>, version: number) =>
     of.map((d) => ({ space: d.space, version, body: JSON.stringify(d) }));
+  const now = sources(defs, before.length ? 2 : 1);
   const report = fullCheck({
-    sources: sources(defs, before.length ? 2 : 1),
+    sources: now,
     before: sources(before, 1),
+    // The slow search knows the laws, not whether people can do their job, so that must stop nothing here.
+    was: now,
     depth: "full",
   });
   const plain = (place: string) =>

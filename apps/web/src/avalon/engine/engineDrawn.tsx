@@ -225,8 +225,10 @@ export function engineDrawn(input: {
   const drawnRow = (row: AvalonRowLook): AvalonSpaceRow => {
     const cells = cellsOf(row);
     const values: Record<string, AvalonSpaceValue> = { title: row.title };
-    if (stageColumn !== undefined)
-      values[stageColumn.name] = row.row.cells[stageColumn.name] as string;
+    if (stageColumn !== undefined) {
+      const at = row.row.cells[stageColumn.name] as string;
+      values[stageColumn.name] = at === stageColumn.quiet ? "" : at;
+    }
     for (const cell of cells)
       if (cell.name !== "title") values[cell.name] = drawnValue(cell, row.row.cells[cell.name]);
     // A row that ends with no amount says nothing there, not a dash.

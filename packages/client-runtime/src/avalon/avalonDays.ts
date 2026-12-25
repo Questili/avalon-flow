@@ -26,3 +26,24 @@ export const avalonCivilDaysBetween = (from: number, to: number) =>
 /** Calendar days from `from` to `to` in `zone`, else on this device: 11 pm to 8 am is one day. */
 export const avalonDaysBetween = (from: Date, to: Date, zone: string | null = null) =>
   avalonCivilDaysBetween(avalonCivilDay(from, zone).getTime(), avalonCivilDay(to, zone).getTime());
+
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+/** "November 2026" for `2026-11`. */
+export function avalonMonthLabel(month: string, short = false): string {
+  const name = MONTHS[Number(month.slice(5, 7)) - 1] ?? month;
+  return `${short ? name.slice(0, 3) : name} ${month.slice(0, 4)}`;
+}

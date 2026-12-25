@@ -10196,7 +10196,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
             attachments: ["invoices:1"],
           }).pipe(Effect.flip);
           assert.notInclude(refused.message, "Lumen Studio");
-          assert.notInclude(refused.message, "billing contact");
+          assert.notInclude(refused.message, "contact");
           // The plain refusal any mail with nobody to send to gets, not a reason from a lookup.
           assert.notInclude(refused.message, "needs to:");
           assert.lengthOf(cards, 0);

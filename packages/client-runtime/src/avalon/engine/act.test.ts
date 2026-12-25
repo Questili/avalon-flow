@@ -10,7 +10,8 @@ import { mSource } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { AtomCommandResult } from "../../state/runtime.ts";
-import { avalonActLeads, makeAvalonEngineTaps } from "./act.ts";
+import { makeAvalonEngineTaps } from "./act.ts";
+import { avalonActLeads } from "./spaceLook.ts";
 import {
   avalonDraftValue,
   avalonFieldSent,

@@ -240,6 +240,7 @@ const KIND: { keys: Record<string, Shape> } = {
     takes: { map: { map: "text" } },
   },
 };
+/** `instead_of` and any `as` are still read here: what is live may say them. `build/retired.ts` refuses new ones. */
 const BLOCK: Shape = {
   keys: {
     list: "text",
@@ -276,6 +277,7 @@ const STEP: Shape = {
   keys: {
     ...STEP_KEYS,
     day: "text",
+    who: "text",
     together: TOGETHER,
     refuse: { keys: { ...STEP_KEYS, together: TOGETHER } },
     ask: { keys: { ...STEP_KEYS, together: TOGETHER } },
@@ -311,6 +313,7 @@ const GRANT: Shape = {
   keys: {
     see: "formula",
     show: { either: ["text", "names"], say: "`all`, or a list of names" },
+    hides: "names",
     in_full: "names",
     fixed: "names",
     do: "names",
@@ -340,6 +343,7 @@ const DEF: Shape = {
           say: "text",
           today: "text",
           me: "text",
+          people: { map: { either: ["text", "names"], say: "a role, or a list of them" } },
           company: { keys: {} },
           steps: { list: STEP },
         },

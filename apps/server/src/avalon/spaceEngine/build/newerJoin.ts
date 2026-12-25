@@ -58,7 +58,7 @@ const SETS = new Set(
   ),
 );
 
-const same = (a: unknown, b: unknown) => Equal.equals(a, b);
+export const same = (a: unknown, b: unknown) => Equal.equals(a, b);
 /** An empty part may be written as nothing at all. Stories are left alone: there nothing is an answer. */
 const filled = (value: unknown): unknown =>
   value === null
@@ -68,7 +68,7 @@ const filled = (value: unknown): unknown =>
       : isTree(value)
         ? Object.fromEntries(Object.entries(value).map(([key, one]) => [key, filled(one)]))
         : value;
-const at = (tree: unknown, path: Path): unknown =>
+export const at = (tree: unknown, path: Path): unknown =>
   path.reduce<unknown>(
     (here, key) => (isTree(here) && Object.hasOwn(here, key) ? here[key] : undefined),
     tree,

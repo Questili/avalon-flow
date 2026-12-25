@@ -164,7 +164,7 @@ type Search = {
 };
 /** The searches that are running, by what each was asked. */
 const searching = new Map<string, Search>();
-const askedOf = (ask: CheckAsk) => JSON.stringify([ask.sources, ask.before, ask.written]);
+const askedOf = (ask: CheckAsk) => JSON.stringify([ask.sources, ask.before, ask.was, ask.written]);
 
 /** The long part, one at a time. Whoever asks the same meanwhile hears this one. */
 const searched = Effect.fn("AvalonSpaceEngine.search")(function* (

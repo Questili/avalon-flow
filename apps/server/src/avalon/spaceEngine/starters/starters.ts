@@ -23,10 +23,19 @@ export const STARTERS = [
  */
 export const BEFORE = [
   "before/bank.1",
+  "before/bank.2",
+  "before/clients.1",
+  "before/deals.1",
   "before/invoices.1",
   "before/invoices.2",
+  "before/invoices.3",
+  "before/overview.1",
+  "before/plans.1",
+  "before/projects.1",
   "before/spending.1",
   "before/spending.2",
+  "before/spending.3",
+  "before/tasks.1",
 ] as const;
 
 /** What each is for, in a line, for someone choosing one. */

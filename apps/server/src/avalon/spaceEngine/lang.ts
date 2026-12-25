@@ -269,6 +269,8 @@ export type KindDef = {
 export type Grant = {
   see: string;
   show?: string | string[];
+  /** Beside a list of what is shown: what is left out of it on purpose. It changes nothing by itself. */
+  hides?: string[];
   /** Values worked out over every record, not only those this role opens. Shown too. */
   in_full?: string[];
   /** Fields this role is shown and never sets, whatever else it may do. */
@@ -304,8 +306,6 @@ export type Block = {
   /** A field or value; "-paid_on" puts the newest first. */
   sort?: string;
   total?: string;
-  /** The first of the lists this one is another way in to, shown as tabs in one place. */
-  instead_of?: string;
 };
 export type Def = {
   space: string;
@@ -333,6 +333,8 @@ export type Def = {
     say: string;
     today: string;
     me?: string;
+    /** What each of them holds here: a role of this Space, `space/role` of another, or `owner`. */
+    people?: Record<string, string | string[]>;
     company?: Record<string, unknown>;
     steps: Record<string, any>[];
   }[];
@@ -2444,6 +2446,14 @@ function build(
             for (const x of g.show)
               if (!names(k).includes(x))
                 throw new Problem(p + ".show", `${k} has no "${x}".`, near(x, names(k)));
+          for (const x of g.hides ?? [])
+            if (!names(k).includes(x))
+              throw new Problem(p + ".hides", `${k} has no "${x}".`, near(x, names(k)));
+            else if (!Array.isArray(g.show) || g.show.includes(x))
+              throw new Problem(
+                p + ".hides",
+                `This shows "${x}". List what it shows under show, without ${x}.`,
+              );
           const full = g.in_full ?? [];
           for (const x of full)
             if (!ck.values[x])
@@ -2637,15 +2647,6 @@ function build(
         declared(screenSpace, x.list, p);
         const all = names(x.list);
         const usual = all.filter((n) => !listed.facts[n]);
-        const other = x.instead_of && (blocks?.[x.instead_of] as Block | undefined);
-        if (x.instead_of && (!other || !other.list || other.instead_of || x.instead_of === b))
-          throw new Problem(
-            `${p}.instead_of`,
-            "Name the first of these lists, one on this screen.",
-            Object.entries(blocks ?? {}).flatMap(([name, one]) =>
-              name !== b && (one as Block | null)?.list && !(one as Block).instead_of ? [name] : [],
-            ),
-          );
         const sort = x.sort?.replace(/^-/, "");
         for (const n of [...(x.show ?? []), ...[x.by, x.on, sort, x.total].flatMap((q) => q ?? [])])
           if (!all.includes(n)) throw new Problem(p, `${x.list} has no "${n}".`, near(n, all));

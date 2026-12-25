@@ -76,12 +76,13 @@ roles:
 screens:
   home:
     now: {figures: [received]}
-    do: {buttons: [add orders]}
+    do: {buttons: [add orders, add payments]}
     all: {list: orders, show: [name, total, paid, left]}
 examples:
   - say: Lumen orders signs for 100 and pays 60, then the rest.
     today: 2026-12-22
     me: zoya
+    people: {zoya: sales}
     steps:
       - {add: orders, as: signs, with: {name: Signs, total: 100}}
       - {add: orders, as: menus, with: {name: Menus, total: 50}}
@@ -535,7 +536,12 @@ it.effect("goes back and forward without losing a payment, and archives and retu
       assert.isDefined(row, id);
       return row!.cells;
     });
-    yield* publishBody("orders", ORDERS);
+    // Version 1 went live before examples said who does what, and must still be there to go back to.
+    const body = ORDERS.replace("    people: {zoya: sales}\n", "");
+    assert.notStrictEqual(body, ORDERS);
+    const { definition } = yield* store.company(orgId);
+    const old = { sources: [{ space: "orders", version: 1, body }], over: definition };
+    assert.isTrue((yield* store.publish(orgId, { ...old, checkId: "old", by: "rhea" })).ok);
     yield* publishBody("orders", PACKED);
     const [signs, first] = yield* done(
       "rhea",
@@ -945,6 +951,8 @@ it.effect("a card says who gets a role back in every Space it publishes", () =>
     const clients = `${CLIENTS}examples:
   - say: A client is kept.
     today: 2026-12-22
+    me: zoya
+    people: {zoya: sales}
     steps:
       - {add: clients, as: one, with: {name: Lumen}}
       - {expect: {one.name: Lumen}}
@@ -1003,11 +1011,14 @@ kinds:
       phone: {type: text}
 roles:
   team:
-    freelancers: {see: all, show: [name, trade], do: []}
+    freelancers: {see: all, show: [name, trade], hides: [phone], do: []}
   phones:
-    freelancers: {see: all, show: [name, phone], do: []}
+    freelancers: {see: all, show: [name, phone], hides: [trade], do: []}
   names:
     freelancers: {see: all, show: [name], do: []}
+screens:
+  home:
+    all: {list: freelancers, show: [name, trade, phone]}
 examples:
   - say: A freelancer is kept.
     today: 2026-12-22

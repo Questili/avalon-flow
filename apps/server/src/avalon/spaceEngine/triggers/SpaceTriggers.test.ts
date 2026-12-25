@@ -1011,7 +1011,9 @@ describe("SpaceTriggers", () => {
       assert.lengthOf(queued, 3);
       // What waits holds nothing from the Space.
       for (const { json } of queued)
-        for (const words of ["Gold mic", "Lamp", "1,200", "1200"]) assert.notInclude(json, words);
+        for (const words of ["Gold mic", "Lamp", "1,200", "1200"])
+          // A made-up id can hold any digits.
+          assert.notInclude(json.replace(/[0-9a-f]{16,}/g, ""), words);
       const saidNow = Effect.fnUntraced(function* () {
         const all: Array<string> = [];
         for (const one of queued) all.push(((yield* asItRuns(one)) ?? "").replace(/\n+/g, " "));

@@ -39,6 +39,8 @@ export type Lookup = {
   readonly home: string;
   /** How the company writes a day (`localeOf` its country); day before month when left out. */
   readonly locale?: string | undefined;
+  /** By kind, the one record there is to choose where a new one needs a link to it (`onlyChoices`). */
+  readonly only?: ReadonlyMap<string, string> | undefined;
 };
 /** What stands in for a linked record this person can't open. */
 export const PRIVATE = "Private";
@@ -393,9 +395,30 @@ const answerable = (rights: Rights, field: CKind["fields"][string]) =>
   field.ty.to === ANY ||
   rights.opens(field.ty.to);
 
+/** A form with no more than this shows all of it; a longer one shows what it needs, up to the second. */
+const [WHOLE_FORM, SHORT_FORM] = [8, 6];
+/** What a kind that doesn't say asks first: all it needs, and the first others there is room for. */
+const asksOf = (kind: CKind): ReadonlyArray<string> => {
+  if (kind.d.asks !== undefined) return kind.d.asks;
+  const fields = Object.values(kind.fields).filter(
+    ({ d }) =>
+      d.type !== "serial" && d.auto !== true && (d.need_at?.includes(kind.stages[0] ?? "") ?? true),
+  );
+  if (fields.length <= WHOLE_FORM) return [];
+  const needed = fields.filter(
+    ({ d, start }) => d.need_at !== undefined || (d.need === true && start === undefined),
+  );
+  // What a later step asks for isn't known yet.
+  const asked = new Set(Object.values(kind.d.moves ?? {}).flatMap((move) => move.asks ?? []));
+  const others = fields.filter((one) => !needed.includes(one) && !asked.has(one.name));
+  const room = Math.max(SHORT_FORM - needed.length, 0);
+  const first = new Set([...needed, ...others.slice(0, room)]);
+  return fields.filter((one) => first.has(one)).map((one) => one.name);
+};
+
 /** What an add form asks, in its order: what the kind says to ask first, then what it needs. */
 const askedFirst = (kind: CKind) => {
-  const asks = kind.d.asks ?? [];
+  const asks = asksOf(kind);
   const start = kind.stages[0] ?? "";
   const place = (field: CKind["fields"][string]) => {
     const at = asks.indexOf(field.name);
@@ -406,7 +429,7 @@ const askedFirst = (kind: CKind) => {
   return {
     /** The move out of the first stage asks for it then, so an add form doesn't. */
     later: (field: CKind["fields"][string]) =>
-      asks.length > 0 &&
+      kind.d.asks !== undefined &&
       !asks.includes(field.name) &&
       !field.d.need &&
       Object.values(kind.d.moves ?? {}).some(
@@ -489,13 +512,17 @@ export const addDoable = (
     return;
   const asks = fields.map((field) => {
     const here = field === link;
+    // Others that start from what is picked are only filled in when somebody picks it.
+    const tells = fields.some((one) => toldBy(one)?.link === field.name);
+    const only =
+      field.ty.t === "link" && field.d.need && !tells ? asking.lookup.only?.get(field.ty.to) : null;
     const via = toldBy(field)?.link;
     const from = fields.find((one) => one.name === via && one.ty.t === "link")?.name;
     const begins = here
       ? field.ty.t === "links"
         ? [about!.id]
         : about!.id
-      : beginsAs(asking, field, link?.name, about);
+      : (beginsAs(asking, field, link?.name, about) ?? only ?? null);
     const asked = {
       ...formField(
         asking,
@@ -842,12 +869,12 @@ const plainRecord = (id: string, kind: string, stage: string): Rec => ({
   changed: "2000-01-01T00:00",
   since: "2000-01-01T00:00",
 });
-const stageOnly = (c: C, kind: CKind, node: Node) =>
+export const stageOnly = (c: C, kind: CKind, node: Node) =>
   allReads(c, node, kind.name).every((read) => read.name === "stage" && read.steps.length === 0);
-const atStage = (c: C, kind: CKind, node: Node, stage: string) => {
+export const atStage = (c: C, kind: CKind, node: Node, stage: string) => {
   return run(cx(c, empty(c, "2000-01-01")), node, plainRecord(`${kind.name}:0`, kind.name, stage));
 };
-const finishes = (c: C, kind: CKind, stage: string) =>
+export const finishes = (c: C, kind: CKind, stage: string) =>
   kind.done !== undefined &&
   stageOnly(c, kind, kind.done) &&
   atStage(c, kind, kind.done, stage) === true;
@@ -907,6 +934,16 @@ const lateBy = (kind: CKind, { late, node }: CKind["values"][string]): string | 
  * What decides how a kind is drawn. A fact resting on something this person can't see is left out.
  * With one record's `answer`, its days are those of what it waits for now.
  */
+/** What a late one is called, where one word says so whatever made it late. */
+const lateWord = (kind: CKind, reads: (name: string) => boolean): string | undefined => {
+  const mark = Object.values(kind.values).find(
+    ({ late, name, node }) => late !== undefined && node.ty.t === "choice" && reads(name),
+  );
+  if (mark?.late === undefined) return undefined;
+  if (mark.late === true) return partLabel(kind, mark.name);
+  const [only, another] = mark.late;
+  return another === undefined && only !== undefined ? optionLabel(only, undefined) : undefined;
+};
 export const factsOf = (
   c: C,
   rights: Rights,
@@ -924,12 +961,14 @@ export const factsOf = (
     ),
     ...Object.values(kind.values).map((value) => lateBy(kind, value)),
   ].find((name) => name !== undefined && reads(name));
+  const late = lateWord(kind, reads);
   return {
     ...(kind.d.posted ? { posted: true } : {}),
     ...(tick !== undefined && isMove && reads("stage") ? { tick } : {}),
     ...(tick !== undefined && !isMove && reads(tick) ? { check: tick } : {}),
     ...(level && reads(level.left) && reads(level.of) ? { level } : {}),
     ...(due === undefined ? {} : { due }),
+    ...(late === undefined ? {} : { late }),
   };
 };
 export const factCells = (facts: AvalonEngineFacts) => [

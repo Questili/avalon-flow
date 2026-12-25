@@ -99,7 +99,7 @@ kinds:
         }
   contacts:
     title: name
-    words: { one: Contact, many: Contacts, add: Add contact }
+    words: { one: Contact person, many: Contact people, add: Add person }
     asks: [client, name, phones, emails]
     fields:
       name: { words: Name, type: text, need: true }
@@ -120,13 +120,13 @@ kinds:
       {
         fields: [client],
         where: "billing = 'yes' and stage = 'active'",
-        say: "This client already has a billing contact.",
+        say: "Someone at this client already gets the invoices.",
         takes_over: { billing: "'no'" },
       }
   touches:
     posted: true
     title: note
-    words: { one: Contact made, many: Contact made, add: Log contact }
+    words: { one: Conversation, many: Conversations, add: Log a conversation }
     asks: [client, contact, spoke, how, at, note]
     fields:
       client: { words: Client, type: link, to: clients, need: true }
@@ -142,7 +142,7 @@ kinds:
         sent_mail: { about: client, contact: contact, how: how, how_is: email, at: at, what: note },
       }
     only_if:
-      not_ahead: { say: "Log contact after it happens.", is: "at <= now" }
+      not_ahead: { say: "Log a conversation after it happens.", is: "at <= now" }
     rules:
       own_contact:
         {
@@ -153,7 +153,7 @@ figures:
   prospects: "count(clients where standing = 'prospect' and stage = 'active')"
   active_clients: "count(clients where standing = 'client' and stage = 'active')"
   quiet_clients: "count(clients where gone_quiet = 'yes')"
-  contacts_made: "count(touches on at)"
+  contacts_made: { is: "count(touches on at)", words: Conversations }
 roles:
   sales:
     also: [client_keeper, touch_logger, contact_editor, adds_contacts]
@@ -234,7 +234,6 @@ screens:
       }
     prospects:
       {
-        instead_of: all,
         words: Prospects,
         list: clients,
         where: "stage = 'active' and standing = 'prospect'",
@@ -243,7 +242,6 @@ screens:
       }
     vendors:
       {
-        instead_of: all,
         words: Vendors,
         list: clients,
         where: "stage = 'active' and type = 'vendor'",
@@ -252,7 +250,6 @@ screens:
       }
     closed:
       {
-        instead_of: all,
         words: Closed,
         list: clients,
         where: "stage = 'closed'",
@@ -266,6 +263,7 @@ screens:
         record:
           [
             standing,
+            nickname,
             looks_after,
             last_contact,
             gone_quiet,
@@ -291,18 +289,19 @@ screens:
         sort: due_on,
         total: owed,
       }
-    people: { words: Contacts, list: contacts, show: [name, job, emails, phones, billing] }
+    people: { words: People, list: contacts, show: [name, job, emails, phones, billing] }
     history:
-      { words: Contact log, list: touches, show: [at, how, contact, spoke, note, by], sort: -at }
+      { words: Conversations, list: touches, show: [at, how, contact, spoke, note, by], sort: -at }
   contact:
     of: contacts
     top: { record: [client, job, emails, phones, billing, tags, notes] }
     do: { buttons: [add touches, leave, reopen] }
-    history: { words: Contact log, list: touches, show: [at, how, spoke, note, by], sort: -at }
+    history: { words: Conversations, list: touches, show: [at, how, spoke, note, by], sort: -at }
 examples:
   - say: You add Orbit Dental, log a call, and ask Zoya for a quote. Orbit can't be closed until that task is finished.
     today: 2026-12-22
     me: rhea
+    people: { rhea: owner }
     steps:
       - { add: clients, as: orbit, with: { name: Orbit Dental } }
       - { add: contacts, as: ana, with: { name: Ana, client: orbit, billing: "yes" } }
@@ -551,3 +550,16 @@ examples:
       - { expect: { lumen.place: Kerala } }
       - { refuse: { edit: tide, with: { place_of_supply: Karnatka } }, because: type }
       - { refuse: { edit: tide, with: { gstin: 29ABCDE } }, because: type }
+  - say: Zoya in sales adds a prospect, its contact and a call. She corrects the phone number, and marks the contact as left. Rhea closes the client and opens it again.
+    today: 2026-12-22
+    me: zoya
+    people: { zoya: sales, rhea: owner }
+    steps:
+      - { add: clients, as: lumen, with: { name: Lumen Grove, prospect: "yes" } }
+      - { edit: lumen, with: { notes: Wants a quote in January } }
+      - { add: contacts, as: ana, with: { name: Ana, client: lumen, phones: ["98450 12345"] } }
+      - { edit: ana, with: { phones: ["98450 54321"] } }
+      - { add: touches, with: { client: lumen, contact: ana, how: call, at: "2026-12-21T10:00" } }
+      - { move: ana, by: leave }
+      - { move: lumen, by: close, who: rhea }
+      - { move: lumen, by: reopen, who: rhea }

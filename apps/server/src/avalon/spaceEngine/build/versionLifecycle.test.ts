@@ -41,7 +41,7 @@ import { ensureTriggerTables } from "../triggers/schema.ts";
 import { keptViews } from "../views/lostViews.ts";
 import { makeSpaceBuild, SpaceBuildHost } from "./build.ts";
 import { bodyOf } from "../starters/bodies.ts";
-import { STARTERS, starterSources, textsBefore } from "../starters/starters.ts";
+import { BEFORE, STARTERS, starterSources, textsBefore } from "../starters/starters.ts";
 import * as Tools from "./tools.ts";
 import { followPublishCards } from "./chatCard.ts";
 import { sqlDrafts } from "./drafts.ts";
@@ -112,12 +112,13 @@ roles:
 screens:
   home:
     now: {figures: [received]}
-    do: {buttons: [add orders]}
+    do: {buttons: [add orders, add payments]}
     all: {list: orders, show: [name, total, paid, left]}
 examples:
   - say: Lumen orders signs for 100 and pays 60, then the rest.
     today: 2026-12-22
     me: zoya
+    people: {zoya: sales}
     steps:
       - {add: orders, as: signs, with: {name: Signs, total: 100}}
       - {add: orders, as: menus, with: {name: Menus, total: 50}}
@@ -178,6 +179,7 @@ examples:
   - say: An open order needs an active client.
     today: 2026-12-22
     me: zoya
+    people: {zoya: sales}
     steps:
       - {add: clients, as: lumen, with: {name: Lumen}}
       - {add: orders, as: signs, with: {name: Signs, client: lumen}}
@@ -208,6 +210,7 @@ examples:
   - say: A visit is written down.
     today: 2026-12-22
     me: zoya
+    people: {zoya: desk}
     steps:
       - {add: visits, as: mill, with: {place: Mill, floor: 2}}
       - {expect: {mill.floor: 2}}
@@ -1394,6 +1397,7 @@ examples:
   - say: Two tips add up.
     today: 2026-12-22
     me: zoya
+    people: {zoya: team}
     steps:
       - {add: ${space}_tips, with: {why: Lunch, amount: 10}}
       - {add: ${space}_tips, with: {why: Dinner, amount: 20}}
@@ -1666,14 +1670,10 @@ const MOVED: ReadonlyArray<{
   },
 ];
 /** A company as the move made it before versions wrote down what they go by. */
-const movedCompany = (): ReadonlyArray<Source> => {
-  const began: Readonly<Record<string, string>> = {
-    bank: "before/bank.1",
-    invoices: "before/invoices.2",
-    spending: "before/spending.2",
-  };
+const movedCompany = (one: (typeof BEFORE)[number] = "before/bank.1"): ReadonlyArray<Source> => {
+  const began = [one, "before/bank.1", "before/invoices.2", "before/spending.2"] as const;
   return STARTERS.map((space) => {
-    const body = bodyOf(began[space] ?? space);
+    const body = bodyOf(began.find((had) => had.startsWith(`before/${space}.`)) ?? space);
     const moved = MOVED.find((one) => one.space === space);
     if (moved === undefined) return { space, version: 1, body };
     const { kind, fields, named, also } = moved;
@@ -1921,10 +1921,22 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect.each(BEFORE)("a moved company that changed nothing in %s is told of no change", (began) =>
+  Effect.gen(function* () {
+    const { build, runCheck, seedLive } = yield* setup(passCheck);
+    const [, space = ""] = /^before\/(\w+)\./.exec(began)!;
+    yield* seedLive(movedCompany(began));
+    yield* build.takeNewer(rhea, { space });
+    yield* runCheck(space);
+    const { card } = yield* build.askToPublish(rhea, space);
+    assert.notInclude(card.lines.join(" "), "may be your own change");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("what an owner put back to an older wording is named on the card", () =>
   Effect.gen(function* () {
     const { build, seedLive } = yield* setup(passCheck);
-    const sources = movedCompany().map((one) =>
+    const sources = movedCompany("before/spending.3").map((one) =>
       one.space === "spending"
         ? {
             ...one,

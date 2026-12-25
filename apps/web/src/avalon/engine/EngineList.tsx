@@ -5,6 +5,7 @@ import {
   avalonGlance,
   type AvalonLookContext,
   type AvalonRowLook,
+  type AvalonTabsLook,
 } from "@t3tools/client-runtime/avalon/engine/spaceLook";
 import { avalonZoneBeside } from "@t3tools/client-runtime/avalon/engine/cells";
 import { avalonExportList } from "@t3tools/client-runtime/avalon/engine/transfer";
@@ -30,13 +31,12 @@ import { avalonBoardDrop, type AvalonListQuery } from "@t3tools/client-runtime/a
 import type { AvalonEngineCard, AvalonEngineRow, AvalonEngineViewMode } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { PlusIcon, SearchIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../../components/ui/input-group";
-import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
 import { AvalonTaskTick } from "../AvalonTaskRowParts";
 import { BlockHeader } from "../space/BlockHeader";
 import { ListBoard } from "../space/ListBoard";
@@ -54,6 +54,7 @@ import { engineDrawn, type EngineShape, type useEngineKit } from "./engineDrawn"
 import type { EngineHost, EngineListRead } from "./engineHost";
 import { useAvalonEngineViews } from "./avalonEngineViewsHooks";
 import { EngineManyBar, EngineManyDialog } from "./EngineMany";
+import { EngineTabRow } from "./EngineTabRow";
 import { EngineListMenu } from "./EngineTransferMenu";
 import type { EngineActs } from "./useEngineActs";
 
@@ -62,12 +63,10 @@ const GLANCE = { page: 5, record: 8 };
 
 /** The lists this one shares its place with. */
 export interface EngineTabs {
-  readonly lists: ReadonlyArray<{
-    readonly id: string;
-    readonly label: string;
-    readonly count: number;
-  }>;
+  readonly row: Pick<AvalonTabsLook, "lists" | "charts">;
   readonly current: string;
+  /** Whether the Space's own row of tabs stands above them. */
+  readonly quiet: boolean;
   readonly pick: (id: string, ask: AvalonListQuery) => void;
 }
 
@@ -89,14 +88,15 @@ export function EngineList(props: {
   readonly tabs?: EngineTabs | undefined;
   /** The record just added here, which is brought into sight. */
   readonly landed?: string | undefined;
-  /** How many rows it starts with, where several lists share the page. */
+  /** How many rows it starts with among the other parts of a record's page. */
   readonly glance?: number | undefined;
+  /** Opens it as the one list of the page. */
+  readonly onShowAll?: (() => void) | undefined;
 }) {
   const { state, host, acts, tabs } = props;
   const gt = useGT();
   const m = useMessages();
   const [unfolded, setUnfolded] = useState(false);
-  const [whole, setWhole] = useState(false);
   const [searching, setSearching] = useState(props.state.query.search !== undefined);
   const [linkLabels, setLinkLabels] = useState<Readonly<Record<string, string>>>({});
 
@@ -154,8 +154,7 @@ export function EngineList(props: {
         ?.scrollIntoView({ block: "nearest" });
   }, [landed]);
 
-  const glance =
-    whole || picking || props.glance === undefined ? null : avalonGlance(look, props.glance);
+  const glance = picking || props.glance === undefined ? null : avalonGlance(look, props.glance);
   // A record just added is never left behind the button.
   const cut =
     landed !== undefined && glance?.rows.every((row) => row.id !== landed) ? null : glance;
@@ -307,6 +306,8 @@ export function EngineList(props: {
     </InputGroup>
   );
 
+  // A record's page is about that record: many at once are changed in the Space's own lists.
+  const many = host.saved !== undefined && !empty && props.about === undefined;
   const list = livePlace === undefined ? undefined : avalonExportList(livePlace, block, ask);
   const tools = picking ? (
     <EngineManyBar
@@ -397,10 +398,8 @@ export function EngineList(props: {
           kind={block.kind}
           list={list}
           exportOnly={props.about !== undefined}
-          onSelect={host.saved === undefined || empty ? undefined : () => choose(AVALON_MANY_NONE)}
-          fields={
-            host.saved === undefined || empty ? [] : avalonColumnFields(block, look.titleColumn)
-          }
+          onSelect={many ? () => choose(AVALON_MANY_NONE) : undefined}
+          fields={many ? avalonColumnFields(block, look.titleColumn) : []}
           onFill={setFilling}
         />
       )}
@@ -443,29 +442,15 @@ export function EngineList(props: {
         />
       ) : (
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-          <div className="max-w-full min-w-0 overflow-x-auto overflow-y-hidden [scrollbar-width:none]">
-            <ToggleGroup
-              aria-label={gt`Lists`}
-              value={[tabs.current]}
-              onValueChange={(value) => {
-                const [next] = value;
-                if (next !== undefined)
-                  tabs.pick(next, ask.search === undefined ? {} : { search: ask.search });
-              }}
-            >
-              {tabs.lists.map((one) => {
-                const held = one.id === tabs.current ? count : one.count;
-                return (
-                  <Toggle key={one.id} value={one.id} aria-label={`${one.label}, ${held}`}>
-                    {one.label}
-                    {held === 0 ? null : (
-                      <span className="text-muted-foreground tabular-nums">{held}</span>
-                    )}
-                  </Toggle>
-                );
-              })}
-            </ToggleGroup>
-          </div>
+          <EngineTabRow
+            tabs={tabs.row}
+            current={tabs.current}
+            quiet={tabs.quiet}
+            count={count}
+            onPick={(next) =>
+              tabs.pick(next, ask.search === undefined ? {} : { search: ask.search })
+            }
+          />
           {/* They go to the next line together, or not at all. */}
           <div className="ms-auto flex min-w-0 flex-wrap items-center gap-1.5">
             {total === null ? null : (
@@ -487,7 +472,8 @@ export function EngineList(props: {
         <p className="flex min-w-0 flex-wrap gap-x-4 text-xs text-muted-foreground">
           {look.same.map((cell) => (
             <span key={cell.name}>
-              {cell.label}: <Amount quiet text={cell.text ?? ""} />
+              {cell.label === "" ? null : `${cell.label}: `}
+              <Amount quiet text={cell.text ?? ""} />
             </span>
           ))}
         </p>
@@ -567,20 +553,61 @@ export function EngineList(props: {
           onClose={() => setChanging(false)}
         />
       )}
-      {more === null && cut === null ? null : (
+      {cut !== null ? (
         <div className="flex items-center justify-center pt-1">
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={cut === null && (loading || !host.online)}
-            aria-busy={cut === null && loading}
-            onClick={cut === null ? (more ?? undefined) : () => setWhole(true)}
-          >
-            {m(AVALON_SPACE_COPY.showMore)}
+          <Button size="xs" variant="outline" onClick={props.onShowAll}>
+            {m(AVALON_SPACE_COPY.showAll)}
           </Button>
         </div>
+      ) : more === null || failed !== null ? null : (
+        <ListEnd
+          loading={loading}
+          disabled={!host.online}
+          auto={shape === "rows" || shape === "table"}
+          onReach={more}
+        />
       )}
     </section>
+  );
+}
+
+/** The end of a list that holds more: coming near it asks for the rest, or a tap does. */
+function ListEnd(props: {
+  readonly loading: boolean;
+  readonly disabled: boolean;
+  /** Not on a board or a calendar: what comes may be in a lane or a month out of sight, so the end stays near. */
+  readonly auto: boolean;
+  readonly onReach: () => void;
+}) {
+  const m = useMessages();
+  const end = useRef<HTMLDivElement>(null);
+  const idle = !props.loading && !props.disabled;
+  const watches = idle && props.auto;
+  const reach = useEffectEvent(props.onReach);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- watches the scroll position, which only the browser knows
+  useEffect(() => {
+    if (!watches || end.current === null) return;
+    const seen = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((one) => one.isIntersecting)) reach();
+      },
+      { rootMargin: "400px" },
+    );
+    seen.observe(end.current);
+    return () => seen.disconnect();
+  }, [watches]);
+  return (
+    <div ref={end} className="flex items-center justify-center pt-1">
+      <Button
+        size="xs"
+        variant="ghost-muted"
+        disabled={!idle}
+        aria-busy={props.loading}
+        onClick={props.onReach}
+      >
+        {m(AVALON_SPACE_COPY.showMore)}
+      </Button>
+    </div>
   );
 }
 

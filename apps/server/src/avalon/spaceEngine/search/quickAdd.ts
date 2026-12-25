@@ -11,7 +11,7 @@ import * as Effect from "effect/Effect";
 
 import { kindOfId } from "../engine.ts";
 import { outlinesFor } from "../service/compose.ts";
-import type { Drawing } from "../service/lists.ts";
+import { onlyChoices, type Drawing } from "../service/lists.ts";
 import { rightsOf } from "../service/rights.ts";
 import {
   addDoable,
@@ -140,7 +140,12 @@ export const drawQuickAdd = Effect.fn("SpaceSearch.drawQuickAdd")(function* (
   const aboutTitle = about === undefined ? undefined : titleOf(c, about, baseLookup);
   const titles = new Map<string, string>(openTitles);
   if (about !== undefined && aboutTitle !== undefined) titles.set(about.id, aboutTitle);
-  const lookup: Lookup = { titles, people, files, home, locale: viewer.locale };
+  const sole = yield* onlyChoices(
+    { ...drawing, c, rights },
+    input.kind === undefined ? outlines.flatMap((outline) => outline.kinds) : [input.kind],
+  );
+  for (const [id, title] of sole.titles) titles.set(id, title);
+  const lookup: Lookup = { titles, people, files, home, locale: viewer.locale, only: sole.only };
 
   // Drop any parent link whose target this viewer cannot open.
   for (const [kind, id] of contextByKind) if (!titles.has(id)) contextByKind.delete(kind);
