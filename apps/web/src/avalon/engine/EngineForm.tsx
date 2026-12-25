@@ -255,7 +255,7 @@ export function EngineField(props: {
   const unit = measure === undefined ? "" : ` (${measure})`;
   return (
     <div className="flex flex-col items-start gap-1.5" data-engine-field={field.name}>
-      <div className="flex w-full items-baseline justify-between gap-2 text-xs text-muted-foreground">
+      <div className="flex w-full items-center justify-between gap-2 text-xs text-muted-foreground">
         <label
           id={`${id}-label`}
           htmlFor={type._tag === "file" ? undefined : id}
@@ -265,8 +265,9 @@ export function EngineField(props: {
           {unit}
         </label>
         {props.mark == null ? null : <span className="shrink-0">{props.mark}</span>}
+        {type._tag === "yesno" ? input : null}
       </div>
-      {type._tag === "yesno" ? input : <div className="w-full">{input}</div>}
+      {type._tag === "yesno" ? null : <div className="w-full">{input}</div>}
       {said !== null ? (
         <p id={why} className="text-xs text-destructive-foreground">
           {said}
