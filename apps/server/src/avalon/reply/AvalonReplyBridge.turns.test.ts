@@ -249,6 +249,11 @@ it.effect.each([
   { body: "Rent is paid.\n\nI'll remind you about payroll on Friday." },
   { body: "The refund hasn't arrived.\n\nI'll check again on Friday." },
   { body: "The refund hasn't arrived.\n\nI'll look into it tomorrow morning." },
+  { body: "The refund hasn't arrived.\n\nI'll check in an hour." },
+  { body: "The refund hasn't arrived.\n\nI'll check at 6 pm." },
+  { body: "The space already exists.\n\nI'll check Friday's invoices." },
+  { body: "I will check once the bank opens." },
+  { body: "I'll pass this to Finance after lunch." },
   { body: "- Rent: paid\n- Payroll: due Friday\n\nI'll check the refund on Monday." },
   { body: "I will check the refund on January 12." },
   {
@@ -276,7 +281,13 @@ it.effect.each([
   "I'm reading its fields.",
   "Checking the invoices now.",
   "Let me check again now.",
-  "I'll check Friday's invoices.",
+  "Let me check again.",
+  "Let me look back at its fields.",
+  "Let me read the Friday report.",
+  "Next, I'll check the invoices.",
+  "I'll check the invoices first.",
+  "I'm reading Friday's report.",
+  "Reading Friday's report.",
 ])("keeps inspection narration out of the reply (%s)", (step) =>
   Effect.gen(function* () {
     const { fake, runId, complete, posted } = yield* setup({ ask: "Which fields are required?" });
@@ -1826,6 +1837,11 @@ it.effect.each([
     expected: [],
   },
   { items: ["avalon_hand_off"], skip: true, rescues: 0, expected: [] },
+  {
+    items: ["I'll check with you after lunch.", "avalon_hand_off"],
+    rescues: 0,
+    expected: ["agent:I'll check with you after lunch."],
+  },
   {
     items: ["avalon_hand_off", "Finance keeps the March figures."],
     rescues: 0,
