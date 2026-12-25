@@ -53,6 +53,7 @@ import {
   linkedSpecs,
   paused,
   rowView,
+  shutsParts,
   readLookup,
   type PageInput,
   openPage,
@@ -222,7 +223,9 @@ const readFigure = Effect.fnUntraced(function* (room: Room, space: string, writt
     } satisfies AvalonEngineFigure;
   const partly = room.rights.leavesOut(key);
   // Nothing they may add up: an empty total would read as the company having none.
-  if (partly && (answer.value === null || Object.keys(Object(answer.value)).length === 0)) return;
+  const amounts =
+    typeof answer.value === "object" ? Object.values(answer.value ?? {}) : [answer.value];
+  if (partly && !amounts.some(Boolean)) return;
   const type = figure.node.ty;
   const cell = (value: Raw) =>
     cellOf(type, value, null, {
@@ -269,6 +272,7 @@ const aboutView = (
   buttons: ReadonlyArray<string>,
   lookup: Lookup,
   adds: ReadonlyMap<string, number>,
+  locked: boolean,
 ) => {
   const { c, rights } = room;
   const kind = c.kinds[about.kind]!;
@@ -287,7 +291,7 @@ const aboutView = (
       ? one
       : { ...one, adds: { count, what: kindCountLabel(c, kind.makes[one.id]!.kind, count) } };
   });
-  const fits = fitting(c, rights, about, own, askerOf(room));
+  const fits = fitting(c, rights, about, own, askerOf(room), locked);
   const written = (one: AvalonEngineDoable) => (one.id === "add" ? `add ${one.kind}` : one.id);
   const place = (one: AvalonEngineDoable) => {
     const at = buttons.indexOf(written(one));
@@ -495,6 +499,10 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
     ...buttons.filter((button) => button.startsWith("add ")).map((button) => button.slice(4)),
   ];
   const adds = about && (yield* room.store.adds(room.org, room.who, about.id));
+  const parent = about && about.cells[room.c.kinds[about.kind]!.part?.field ?? ""];
+  const holder =
+    typeof parent === "string" ? yield* room.store.record(room.org, room.who, parent) : undefined;
+  const locked = holder !== undefined && shutsParts(room.c, holder);
   const spaceCard = cardOf(room, outline, outline.kinds.length === 0 ? shownKinds : [])!;
   const page: AvalonEnginePageView = {
     space: spaceCard,
@@ -509,7 +517,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
     seq: room.company.seq ?? 0,
     ...(about === undefined
       ? {}
-      : { about: aboutView(room, about, buttons, lookup, adds ?? new Map()) }),
+      : { about: aboutView(room, about, buttons, lookup, adds ?? new Map(), locked) }),
     blocks: blocks.toSorted((a, b) => a.rank - b.rank).flatMap((block) => block.draw(lookup) ?? []),
     ...(about === undefined && !seen ? { unused: true } : {}),
   };

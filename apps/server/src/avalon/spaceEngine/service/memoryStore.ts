@@ -143,7 +143,10 @@ const rowOf = (room: Room, at: Eyes, record: Rec): RawRow => {
 };
 
 /** Blanks come last whichever way it goes. */
-const compared = (a: Raw | undefined, b: Raw | undefined, way: 1 | -1) => {
+const compared = (one: Raw | undefined, other: Raw | undefined, way: 1 | -1) => {
+  const [a, b] = [one, other].map((value) =>
+    value !== undefined && isBag(value) ? Object.values(value)[0] : value,
+  );
   if (a === b || (a == null && b == null)) return 0;
   if (a == null) return 1;
   if (b == null) return -1;
