@@ -2546,7 +2546,7 @@ const teamLayer = Layer.mergeAll(People.layer, Groups.layer).pipe(
   Layer.provideMerge(environment),
 );
 
-it.effect("a linked device is told to its person and the owner, a first join to nobody", () =>
+it.effect("a linked device is told to its person and the owner, a first join only as one", () =>
   Effect.gen(function* () {
     const service = yield* People.AvalonPeople;
     const { owner } = yield* AvalonIdentity;
@@ -2558,10 +2558,12 @@ it.effect("a linked device is told to its person and the owner, a first join to 
         .secret,
     });
     const { personId } = quill.person;
-    assert.deepStrictEqual(yield* allTold, []);
+    const joined = `${owner.personId}: Quill Maple joined · They can chat with the team`;
+    assert.deepStrictEqual(yield* allTold, [joined]);
     const link = yield* service.linkDevice(yield* sessions.verify(quill.accessToken), { orgId });
     const linked = yield* service.accept({ secret: link.secret, label: "Laptop" });
     const told = [
+      joined,
       `${personId}: New device linked · If it wasn't you, remove it`,
       `${owner.personId}: New device linked · By Quill Maple. If that's unexpected, remove their access in Settings → Team.`,
     ];

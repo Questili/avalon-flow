@@ -1174,6 +1174,31 @@ it.effect(
     ),
 );
 
+it.effect("the owners hear who joined, and that somebody new can't open anything yet", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { orgId, owner, people, sql, store } = ctx;
+      const join = Effect.fn("LeaverTest.join")(function* (displayName: string) {
+        const link = yield* people.createInvite(ownerSession, { orgId, displayName });
+        yield* people.accept({ secret: link.secret });
+        const told = yield* sql<{ line: string }>`SELECT line FROM avalon_bell
+          WHERE person_id = ${owner.personId} AND title = ${`${displayName} joined`}`;
+        return told.map((row) => row.line);
+      });
+      assert.deepStrictEqual(yield* join("Farah"), [
+        "They can't open any Space yet. Choose which.",
+      ]);
+      yield* store.setRoles(orgId, {
+        space: "care",
+        person: null,
+        roles: ["team"],
+        by: owner.personId,
+      });
+      assert.deepStrictEqual(yield* join("Ivo"), ["They can open Care"]);
+    }),
+  ),
+);
+
 it.effect(
   "a role comes back only as an owner would give it now: anything else waits and the owners hear",
   () =>

@@ -11,6 +11,7 @@ import {
   AVALON_TEAM_ADD_COPY,
   avalonInviteLinkCopy,
   avalonInviteLiveState,
+  avalonInvitePerson,
   avalonInviteSharePayload,
   avalonInviteTargetJoined,
   avalonInviteTyped,
@@ -23,7 +24,12 @@ import {
   type AvalonTeamEdits,
   type AvalonTeamList,
 } from "@t3tools/client-runtime/avalon/avalonTeam";
-import type { EnvironmentId, AvalonInviteId, AvalonPersonPlaceSwitches } from "@t3tools/contracts";
+import type {
+  AvalonInviteId,
+  AvalonOrgId,
+  AvalonPersonPlaceSwitches,
+  EnvironmentId,
+} from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { CheckIcon, ChevronDownIcon, CopyIcon, ShareIcon } from "lucide-react";
 import { useMessages } from "gt-react";
@@ -49,8 +55,9 @@ import { namedClipboardTarget, useCopyToClipboard } from "../hooks/useCopyToClip
 import { usePreparedConnection } from "../state/session";
 import { useAvalonFormDiscard } from "./AvalonFormDiscard";
 import { avalonClient } from "./avalonClient";
+import { EnginePersonSpaces } from "./engine/EnginePersonSpaces";
 import { useNowMinuteMs } from "./useAvalonClock";
-import { useAvalonPublicUrl } from "./useAvalonOwnerLevel";
+import { useAvalonOwnerLevel, useAvalonPublicUrl } from "./useAvalonOwnerLevel";
 
 /** What the dialog is showing: the name form, or a link the host just made. */
 export type AvalonInviteDialogState =
@@ -64,6 +71,7 @@ export type AvalonInviteDialogState =
 export function AvalonInviteDialog(props: {
   readonly state: AvalonInviteDialogState;
   readonly environmentId: EnvironmentId;
+  readonly orgId: AvalonOrgId;
   readonly actions: AvalonTeamActions;
   readonly list: AvalonTeamList;
   readonly edits: AvalonTeamEdits;
@@ -100,6 +108,7 @@ export function AvalonInviteDialog(props: {
             key={props.state.invite.inviteId}
             invite={props.state.invite}
             environmentId={props.environmentId}
+            orgId={props.orgId}
             list={props.list}
             edits={props.edits}
             workspaceName={props.workspaceName}
@@ -312,6 +321,7 @@ const canShare = typeof navigator !== "undefined" && typeof navigator.share === 
 function InviteLink(props: {
   readonly invite: AvalonMadeInvite;
   readonly environmentId: EnvironmentId;
+  readonly orgId: AvalonOrgId;
   readonly list: AvalonTeamList;
   readonly edits: AvalonTeamEdits;
   readonly workspaceName?: string | null | undefined;
@@ -323,6 +333,8 @@ function InviteLink(props: {
   const connection = Option.getOrNull(usePreparedConnection(props.environmentId));
   const publicUrl = useAvalonPublicUrl(props.environmentId);
   const nowMs = useNowMinuteMs();
+  const ownerLevel = useAvalonOwnerLevel(props.environmentId);
+  const person = avalonInvitePerson(invite, props.list);
   const [seenInviteId, setSeenInviteId] = useState<AvalonInviteId | null>(null);
   const inList = props.list.invites.some((held) => held.inviteId === invite.inviteId);
   if (inList && seenInviteId !== invite.inviteId) setSeenInviteId(invite.inviteId);
@@ -373,11 +385,20 @@ function InviteLink(props: {
       </DialogHeader>
       <DialogPanel>
         {liveState === "joined" ? (
-          <Alert variant="success">
-            <AlertDescription>
-              {AVALON_INVITE_QR_COPY.joinedDetail(invite.displayName, m)}
-            </AlertDescription>
-          </Alert>
+          <div className="flex flex-col gap-5">
+            <Alert variant="success">
+              <AlertDescription>
+                {AVALON_INVITE_QR_COPY.joinedDetail(invite.displayName, m)}
+              </AlertDescription>
+            </Alert>
+            {person === undefined || !ownerLevel ? null : (
+              <EnginePersonSpaces
+                target={{ environmentId: props.environmentId, orgId: props.orgId }}
+                person={person.personId}
+                name={person.displayName}
+              />
+            )}
+          </div>
         ) : liveState === "expired" ? (
           <Alert variant="warning">
             <AlertDescription>{m(AVALON_INVITE_QR_COPY.expiredDetail)}</AlertDescription>

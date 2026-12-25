@@ -6,9 +6,10 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { tell } from "../../bell/bell.ts";
+import { tell, untell } from "../../bell/bell.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../../lead/orgLeads.ts";
 import { isOwnerLevelSql } from "../../people/AvalonAccess.ts";
+import { joinedNews } from "../../people/joined.ts";
 import { ENGINE_ID } from "../checker/engineId.ts";
 import { sqlPasses } from "../checker/keptPasses.ts";
 import { checkSpaces } from "../checker/process.ts";
@@ -95,6 +96,7 @@ export const layer = Layer.effectContext(
             },
           ],
         });
+        yield* untell({ orgId: AvalonOrgId.make(orgId), about: joinedNews(person) });
       },
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.ignore({ log: true }),

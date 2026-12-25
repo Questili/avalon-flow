@@ -72,6 +72,11 @@ const CODE = /^(?:[0-9A-HJKMNP-TV-Z]{4}-){6}[0-9A-HJKMNP-TV-Z]{4}$/;
 const REFUSED = { _tag: "refused" } as const;
 
 /** The host's people: the owner, Meera made a co-owner and Zoya a member, each signed in once. */
+/** What the bells say, but for who joined while a test was set up. */
+const signInsTold = Effect.map(allTold, (rows) =>
+  rows.filter((row) => !row.includes(" joined · ")),
+);
+
 const setup = Effect.gen(function* () {
   const people = yield* People.AvalonPeople;
   const identity = yield* AvalonIdentity;
@@ -180,7 +185,7 @@ describe("recovery codes", () => {
       assert.isTrue(devices.devices.some((device) => device.sessionId === session.sessionId));
       assert.isNotNull((yield* recovery.state(ownerSession, orgId)).code?.usedAt);
       // Both people at the owner level hear, each once.
-      const told = yield* allTold;
+      const told = yield* signInsTold;
       assert.lengthOf(told, 2);
       for (const row of told)
         assert.include(
@@ -190,7 +195,7 @@ describe("recovery codes", () => {
       // Spent: refused exactly as a wrong code, and nothing more is said.
       assert.deepStrictEqual(yield* recovery.redeem(made.code), REFUSED);
       assert.deepStrictEqual(yield* recovery.redeem("0000-0000-0000-0000-0000-0000-0000"), REFUSED);
-      assert.lengthOf(yield* allTold, 2);
+      assert.lengthOf(yield* signInsTold, 2);
       // A new code replaces the used one.
       yield* recovery.make(ownerSession, orgId);
       assert.isNull((yield* recovery.state(ownerSession, orgId)).code?.usedAt);
@@ -212,7 +217,7 @@ describe("recovery codes", () => {
       assert.isTrue(devices.devices.some((device) => device.sessionId === joined.sessionId));
       // Their first device stays signed in.
       assert.isTrue(devices.devices.some((device) => device.sessionId === meera.session.sessionId));
-      const told = yield* allTold;
+      const told = yield* signInsTold;
       assert.lengthOf(told, 2);
       for (const row of told) assert.include(row, "Meera signed in on a new device.");
       assert.deepStrictEqual(yield* recovery.redeem(made.code), REFUSED);
@@ -289,7 +294,7 @@ describe("recovery codes", () => {
         AND expires_at - created_at = 600000`,
         1,
       );
-      assert.lengthOf(yield* allTold, 2);
+      assert.lengthOf(yield* signInsTold, 2);
     }).pipe(Effect.provide(layer)),
   );
 
@@ -334,7 +339,7 @@ describe("recovery codes", () => {
       assert.deepStrictEqual(yield* refusing.state(ownerSession, orgId), {
         code: { madeAt: made.madeAt, usedAt: null },
       });
-      assert.deepStrictEqual(yield* allTold, []);
+      assert.deepStrictEqual(yield* signInsTold, []);
       // The real one still signs in with it.
       assert.strictEqual((yield* (yield* Recovery.make).redeem(made.code))._tag, "signIn");
     }).pipe(Effect.provide(layer)),
@@ -358,7 +363,7 @@ describe("recovery codes", () => {
       const made = yield* recovery.make(meera.session, orgId);
       assert.strictEqual((yield* recovery.redeem(made.code))._tag, "signIn");
       assert.deepStrictEqual(
-        (yield* allTold).map((row) => row.split(":")[0]).toSorted(),
+        (yield* signInsTold).map((row) => row.split(":")[0]).toSorted(),
         [identity.owner.personId, meera.personId].toSorted(),
       );
     }).pipe(Effect.provide(teamLayer)),

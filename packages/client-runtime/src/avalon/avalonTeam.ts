@@ -625,6 +625,17 @@ export function avalonInviteTargetJoined(
   return list === null || list.joined.includes(invite.personId);
 }
 
+/** Who a link is for, once they are in the list: a brand-new person exists only after joining. */
+export function avalonInvitePerson(
+  invite: Pick<AvalonMadeInvite, "handle"> & { readonly personId?: AvalonPersonId | null },
+  list: Pick<AvalonTeamList, "people"> | null,
+) {
+  const personId = invite.personId ?? null;
+  return list?.people.find((person) =>
+    personId === null ? person.handle === invite.handle : person.personId === personId,
+  );
+}
+
 /**
  * Live status of an open invite view. "joined" needs the person to go from not signed in to
  * signed in; a brand-new person exists only once they have opened their link. A link for another
@@ -649,14 +660,10 @@ export function avalonInviteLiveState(input: {
     return "waiting";
   if (targetWasJoined) return seen ? "used" : "waiting";
 
-  const targetPersonId = invite.personId ?? null;
-  const matchedPerson =
-    targetPersonId !== null
-      ? list.people.find((person) => person.personId === targetPersonId)
-      : list.people.find((person) => person.handle === invite.handle);
+  const matchedPerson = avalonInvitePerson(invite, list);
   const personJoined =
     matchedPerson !== undefined &&
-    (targetPersonId === null || list.joined.includes(matchedPerson.personId)) &&
+    ((invite.personId ?? null) === null || list.joined.includes(matchedPerson.personId)) &&
     !edits.removed.has(matchedPerson.personId);
   // A fast join can land before the first refresh ever showed the invite.
   if (personJoined) return "joined";

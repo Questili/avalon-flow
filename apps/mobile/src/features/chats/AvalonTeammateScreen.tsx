@@ -151,6 +151,7 @@ function AvalonTeammateBody(props: AvalonTeamTarget & { readonly rowKey: string 
           key={made.inviteId}
           invite={made}
           environmentId={props.environmentId}
+          orgId={props.orgId}
           list={team.list}
           edits={team.edits}
           workspaceName={team.workspaceName}

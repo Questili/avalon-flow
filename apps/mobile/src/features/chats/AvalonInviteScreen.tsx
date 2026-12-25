@@ -163,6 +163,7 @@ function AvalonInviteForm(target: AvalonTeamTarget) {
               key={made.inviteId}
               invite={made}
               environmentId={target.environmentId}
+              orgId={target.orgId}
               list={list}
               edits={edits}
               workspaceName={workspaceName}

@@ -64,6 +64,7 @@ import { useAvalonHostAt } from "./state/useAvalonHost";
 import { useAvalonProfiles } from "./state/useAvalonProfiles";
 import { useAvalonWorkZone, type AvalonWorkTarget } from "./state/useAvalonWork";
 import { EngineHeldSection } from "./engine/EngineMany";
+import { EnginePersonSpaces } from "./engine/govern/EnginePersonSpaces";
 import { AvalonAwayCompactRow } from "./components/AvalonAway";
 import { AvalonPageFold } from "./components/AvalonPageFold";
 import { AvalonTasksKeysSection } from "./components/AvalonTasksKeysSection";
@@ -306,6 +307,13 @@ export function AvalonProfileScreen({ route }: StaticScreenProps<AvalonProfilePa
             mayEdit={target.mayEdit}
           />
         </AvalonPageFold>
+      )}
+      {target.mine ? null : (
+        <EnginePersonSpaces
+          target={{ environmentId: target.environmentId, orgId: target.orgId }}
+          person={profile.personId}
+          name={profile.displayName}
+        />
       )}
       {target.mine || target.mayEdit ? (
         <AvalonTasksKeysSection
