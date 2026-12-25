@@ -2018,7 +2018,9 @@ export class Query {
     fieldNames: ReadonlyArray<string>,
     tempTable: string,
     going = false,
-  ): { readonly statement: Statement; readonly pass: PreparedPass } | undefined {
+  ):
+    | { readonly statement: Statement; readonly fill: Statement; readonly pass: PreparedPass }
+    | undefined {
     const k = this.c.kinds[kind];
     if (!k) return undefined;
     const lens = this.#mine;
@@ -2060,8 +2062,10 @@ export class Query {
       ready.set(wantKey, out);
     }
     const select = `SELECT ${[...baseCols.map((col) => `${a}.${col}`), ...valueCols].join(", ")} ${src.from}`;
+    const rows = this.done(`${src.with}${select}`);
     return {
-      statement: this.done(`CREATE TEMP TABLE ${tempTable} AS ${src.with}${select}`),
+      statement: { ...rows, text: `CREATE TEMP TABLE ${tempTable} AS ${rows.text}` },
+      fill: { ...rows, text: `INSERT INTO temp.${tempTable} ${rows.text}` },
       pass: {
         table: `temp.${tempTable}`,
         kind,
