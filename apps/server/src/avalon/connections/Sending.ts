@@ -4,7 +4,7 @@ import * as NodeCrypto from "node:crypto";
 
 import {
   AVALON_NO_ADDRESS_REFUSAL,
-  type AvalonChatError,
+  AvalonChatError,
   AvalonDocFile,
   AvalonFileId,
   type AvalonMailAddress,
@@ -29,7 +29,7 @@ import { outsideStamp } from "../lead/OutsideContent.ts";
 import { kindOfId } from "../spaceEngine/engine.ts";
 import type { CKind } from "../spaceEngine/lang.ts";
 import { PLAIN_PAGE } from "../spaceEngine/prints/look.ts";
-import { printedAmount, printsBank } from "../spaceEngine/prints/words.ts";
+import { PRINT_DOC, printedAmount, printsBank, printsOf } from "../spaceEngine/prints/words.ts";
 import { outlinesFor } from "../spaceEngine/service/compose.ts";
 import {
   emailsForRecord,
@@ -410,7 +410,10 @@ export const attachmentOf = Effect.fn("AvalonSending.attachment")(function* (
     summary: string | null;
     fileJson: string | null;
     entryId: string | null;
+    origin: string | null;
   }>`SELECT v.version, v.summary, v.file_json AS "fileJson",
+      (SELECT d.origin_key FROM avalon_docs d
+        WHERE d.org_id = v.org_id AND d.record_id = v.record_id) AS origin,
       (SELECT j.entry_record_id FROM avalon_doc_jobs j
         WHERE j.org_id = v.org_id AND j.worker_id = v.worker_id LIMIT 1) AS "entryId"
     FROM avalon_doc_versions v
@@ -467,6 +470,13 @@ export const attachmentOf = Effect.fn("AvalonSending.attachment")(function* (
     }
   }
 
+  // Only a page someone laid out: one nobody did says the day it was made, so tomorrow's differs.
+  const page = PRINT_DOC.exec(version.origin ?? "")?.[2];
+  const isLaidOut =
+    page !== undefined &&
+    entry !== undefined &&
+    printsOf(entry.cKind.d, entry.kind).get(page) !== undefined;
+
   return {
     key: docId,
     recordId: docId,
@@ -481,6 +491,7 @@ export const attachmentOf = Effect.fn("AvalonSending.attachment")(function* (
     ...(entry === undefined ? {} : { entryRev: entry.row.rev }),
     ...(bankMissing ? { bankMissing: true as const } : {}),
     ...(version.summary === PLAIN_PAGE ? { plain: true as const } : {}),
+    ...(isLaidOut ? { printed: { page, says: file.inputsHash } } : {}),
   } satisfies Attachment;
 });
 
@@ -805,16 +816,23 @@ export const printedChanged = Effect.fn("AvalonSending.printedChanged")(function
   confirmer: string | null,
 ) {
   if (prepared._tag !== "email" || confirmer === null) return null;
-  const pages = prepared.attachments.filter((one) => one.printed !== undefined);
+  // A record's page sent from the record is a file in Files, also on a card from before `printed`.
+  const pages = prepared.attachments.filter(
+    (one) => one.printed !== undefined || (one.fileId !== undefined && one.entryRecordId !== null),
+  );
   if (pages.length === 0) return null;
   // Loaded here: printing a record draws its own send card with this module.
   const { printsHere } = yield* Effect.promise(() => import("../spaceEngine/prints/recordPdf.ts"));
   const prints = yield* printsHere;
-  if (Option.isNone(prints)) return null;
+  if (Option.isNone(prints))
+    return yield* new AvalonChatError({
+      reason: "unavailable",
+      message: "Avalon Flow couldn't check the attached PDF, so nothing was sent. Try again.",
+    });
   const people = [{ _tag: "person", orgId, personId: AvalonPersonId.make(confirmer) }] as const;
   for (const page of pages)
     if (!(yield* prints.value.isCurrent(people, orgId, page)))
-      return `${page.name} is out of date: its record changed since this card was made, so nothing was sent. Send it again from the record.`;
+      return `${page.name} is out of date: its record changed since this card was made, so nothing was sent. Make the mail again to send it as it is now.`;
   return null;
 });
 

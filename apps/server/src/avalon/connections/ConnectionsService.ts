@@ -7988,7 +7988,7 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         if (one.fileId === undefined) return yield* attachmentOf(orgId, one.key);
         const now = yield* mailFileFor(mailFiles, orgId, stale.row.decidedBy, one);
-        if ("gone" in now || one.printed === undefined) return now;
+        if ("gone" in now || one.entryRecordId === null) return now;
         // A record's printed page stays that record's, so the fresh card's Confirm checks it too.
         const { name, sha256, mimeType, bytes } = now;
         return { ...one, name, sha256, mimeType, bytes };
@@ -8515,6 +8515,8 @@ const make = Effect.gen(function* () {
     let answer: { readonly error: unknown } | undefined;
     // What a tool that answered with an error said, quoted, for the chat told of a held call.
     let toolFailed: string | undefined;
+    // Why its PDF is no longer its record's, found as it was about to leave.
+    let outdated: string | undefined;
     const attempt = <A, E>(effect: Effect.Effect<A, E>) =>
       Effect.sync(() => {
         started = false;
@@ -8645,7 +8647,8 @@ const make = Effect.gen(function* () {
       const provider = mailProviderOf(connection);
       if (provider === undefined)
         return yield* fail("unavailable", `${connection.label} can't send mail.`);
-      // Last, inside the mailbox's fence: still confirmed, still connected; then it leaves.
+      // Last, inside the mailbox's fence: its pages still say the same, still confirmed, still
+      // connected; then it leaves. In one transaction, so no payment lands between them.
       const handOff = <A, E>(request: Effect.Effect<A, E>) =>
         fenced(
           [row.connectionId],
@@ -8653,11 +8656,21 @@ const make = Effect.gen(function* () {
             // Checked again here: a mail's files were read since its credential.
             yield* asShown;
             const now = yield* Clock.currentTimeMillis;
-            const left = yield* sql`UPDATE avalon_connection_asks SET left_at = ${now}
-              WHERE org_id = ${orgId} AND ask_id = ${askId} AND state = 'sending'
-                AND EXISTS (SELECT 1 FROM avalon_connections c WHERE c.org_id = ${orgId}
-                  AND c.connection_id = ${row.connectionId} AND c.removed_at IS NULL)
-              RETURNING 1`;
+            const left = yield* sql.withTransaction(
+              Effect.gen(function* () {
+                const changed = yield* printedChanged(orgId, prepared, row.decidedBy);
+                if (changed !== null) return changed;
+                return yield* sql`UPDATE avalon_connection_asks SET left_at = ${now}
+                  WHERE org_id = ${orgId} AND ask_id = ${askId} AND state = 'sending'
+                    AND EXISTS (SELECT 1 FROM avalon_connections c WHERE c.org_id = ${orgId}
+                      AND c.connection_id = ${row.connectionId} AND c.removed_at IS NULL)
+                  RETURNING 1`;
+              }).pipe(provideSql),
+            );
+            if (typeof left === "string") {
+              outdated = left;
+              return yield* fail("invalid_state", left);
+            }
             if (left.length === 0)
               return yield* fail(
                 "unavailable",
@@ -8727,6 +8740,8 @@ const make = Effect.gen(function* () {
         );
         return email ? again(failed, row, drafted, connection) : failed;
       }
+      // The same mail would carry the same old PDF, so it doesn't come back.
+      if (outdated !== undefined) return yield* finish(true, "failed", outdated, null);
       const after = yield* connectionById(orgId, row.connectionId).pipe(provideSql);
       // A refusal or a request that never left sent nothing, so when the retry it forced ended
       // here, that reason says what to do.

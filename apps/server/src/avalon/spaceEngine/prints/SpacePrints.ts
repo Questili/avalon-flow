@@ -71,6 +71,7 @@ import * as SpaceFiles from "../files/SpaceFiles.ts";
 import { kindOfId } from "../engine.ts";
 import { factsOfProfile } from "../service/companyFacts.ts";
 import { outlinesFor } from "../service/compose.ts";
+import { systemWho } from "../service/chatRefs.ts";
 import { rightsOf } from "../service/rights.ts";
 import { finishes, mentioned, standing } from "../service/shapes.ts";
 import { type SpaceAsker, SpaceEngine } from "../service/SpaceEngine.ts";
@@ -468,17 +469,23 @@ const make = Effect.gen(function* () {
   const heldTo = (sheet: Effect.Success<ReturnType<typeof documentFor>>, isPlain: boolean) =>
     saysHashOf({ ...sheet, data: { ...sheet.data, printedOn: null } }, isPlain);
 
-  /** One from before pages kept what they said is held to its record's revision alone. */
+  /**
+   * One from before pages kept what they said is held to its record's revision. Read as an owner
+   * reads it, as it was drawn: whether whoever asks may open it is asked apart.
+   */
   const saysTheSame = Effect.fn("SpacePrints.saysTheSame")(function* (
     asker: SpaceAsker,
-    { printed, entryRecordId: record, plain }: Attachment,
+    { printed, entryRecordId: record, entryRev, plain }: Attachment,
   ) {
-    if (printed === undefined || record === null) return true;
+    if (record === null) return true;
+    const who = asker.who.owner ? asker.who : systemWho();
+    if (printed === undefined)
+      return (yield* asker.store.record(asker.org, who, record))?.rev === entryRev;
     const { c } = yield* asker.store.company(asker.org);
     const space = c.kinds[kindOfId(record)]?.space;
     if (space === undefined) return false;
     const input = { orgId: asker.orgId, space, record, variant: printed.page };
-    return yield* documentFor(asker, asker.who, input, plain ? null : undefined).pipe(
+    return yield* documentFor(asker, who, input, plain ? null : undefined).pipe(
       Effect.map((sheet) => heldTo(sheet, plain === true) === printed.says),
       // A page that can't be made any more is not the one attached.
       Effect.catchTags({ AvalonChatError: () => Effect.succeed(false) }),

@@ -19,15 +19,13 @@ import { resolveRecordRef } from "../service/chatRefs.ts";
 import { rightsOf } from "../service/rights.ts";
 import { PLAIN_PAGE } from "./look.ts";
 import { SpacePrints } from "./SpacePrints.ts";
-import { printsBank, printsOf } from "./words.ts";
+import { PRINT_DOC, printsBank, printsOf } from "./words.ts";
 
 /**
  * A record's own page as a file an agent can show in its chat or put on a mail: the PDF its asker
  * would get from the Space, filed as a doc that hangs on the record.
  */
 
-/** `print:<n>:<record>:<page>`, `n` counting the docs of it that were deleted. */
-const MADE = /^print:\d+:([^:]+:[^:]+):(.+)$/s;
 const NOT_HERE = new AvalonChatError({
   reason: "not_allowed",
   message:
@@ -215,7 +213,7 @@ export const freshPdfs = Effect.fn("AvalonRecordPdf.fresh")(function* (
       if (typeof key !== "string") return key;
       const [doc] = yield* sql<{ origin: string }>`SELECT origin_key AS origin FROM avalon_docs
         WHERE org_id = ${lead.orgId} AND key = ${key}`;
-      const made = doc === undefined ? null : MADE.exec(doc.origin);
+      const made = doc === undefined ? null : PRINT_DOC.exec(doc.origin);
       if (doc !== undefined && made === null) return key;
       const ref = yield* resolveRecordRef(lead.orgId, made?.[1] ?? key);
       if (ref === undefined || printsOf(ref.cKind.d, ref.kind).size === 0) return key;

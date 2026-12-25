@@ -96,7 +96,7 @@ import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 import { AvalonDocRenderer } from "../gendocs/render.ts";
 import { AvalonWorkspace } from "../gendocs/workspace.ts";
-import { setPrintLook } from "../work/companyProfile.ts";
+import { setPrintLook, setProfile } from "../work/companyProfile.ts";
 import * as ChatWake from "../lead/ChatWake.ts";
 import { AvalonBudget } from "../lead/AvalonBudget.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
@@ -121,6 +121,7 @@ import { makeSpaceBuild, SpaceBuildHost } from "../spaceEngine/build/build.ts";
 import { sqlDrafts } from "../spaceEngine/build/drafts.ts";
 import * as SpacePrints from "../spaceEngine/prints/SpacePrints.ts";
 import * as SpaceEngine from "../spaceEngine/service/SpaceEngine.ts";
+import { starterSources } from "../spaceEngine/starters/starters.ts";
 import * as SpaceRecords from "../spaceEngine/service/SpaceRecords.ts";
 import { docOpen } from "../docs/access.ts";
 import { ownerLevelAsked } from "../people/AvalonAccess.ts";
@@ -7745,60 +7746,64 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
       ),
   );
 
+  /** Records printed over this test's stores by a stand-in renderer whose bytes are what the page says. */
+  const printing = Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const { stateDir, attachmentsDir } = yield* ServerConfig;
+    const files = yield* makeFiles({ stateDir, attachmentsDir }).pipe(
+      Effect.provide(BlobStore.layer(BlobStore.hostBlobsDir(stateDir))),
+    );
+    const taken = (bytes: Uint8Array) => ({
+      name: "sheet.pdf",
+      extension: "pdf" as const,
+      mimeType: "application/pdf" as const,
+      bytes,
+      sha256: NodeCrypto.createHash("sha256").update(bytes).digest("hex"),
+      pages: 1,
+    });
+    const prints = SpacePrints.layer.pipe(
+      Layer.provide(SpaceEngine.layer),
+      Layer.provide(Layer.succeed(AvalonFiles, files)),
+      Layer.provide(
+        Layer.succeed(
+          AvalonDocRenderer,
+          AvalonDocRenderer.of({
+            render: () => Effect.succeed({ _tag: "failed", reason: "unused" }),
+            drawable: () => Effect.undefined,
+            sheet: ({ data }) =>
+              Effect.succeed(
+                Predicate.hasProperty(data, "look")
+                  ? { _tag: "failed", reason: "unknown variable" }
+                  : {
+                      _tag: "made",
+                      files: [taken(new TextEncoder().encode(`%PDF-1.4 ${JSON.stringify(data)}`))],
+                    },
+              ),
+            store: (_orgId, _jobId, file) =>
+              Effect.gen(function* () {
+                const id = `avalon-00000000-0000-4000-8000-${file.sha256.slice(0, 12)}-pdf`;
+                yield* fs.makeDirectory(attachmentsDir, { recursive: true });
+                yield* fs.writeFile(`${attachmentsDir}/${id}.pdf`, file.bytes);
+                return id;
+              }).pipe(Effect.orDie),
+          }),
+        ),
+      ),
+    );
+    const build = makeSpaceBuild({
+      store: yield* SpaceRecords.SpaceRecords,
+      drafts: yield* sqlDrafts,
+      engine: "test",
+      people: () => Effect.succeed([]),
+      check: () => Stream.empty,
+    });
+    return { fs, files, prints, build, attachmentsDir };
+  });
+
   it.effect("a record on a mail goes as its PDF of now, on the owner's Confirm", () =>
     setUp((fake, cards) =>
       Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const { stateDir, attachmentsDir } = yield* ServerConfig;
-        const files = yield* makeFiles({ stateDir, attachmentsDir }).pipe(
-          Effect.provide(BlobStore.layer(BlobStore.hostBlobsDir(stateDir))),
-        );
-        const taken = (bytes: Uint8Array) => ({
-          name: "sheet.pdf",
-          extension: "pdf" as const,
-          mimeType: "application/pdf" as const,
-          bytes,
-          sha256: NodeCrypto.createHash("sha256").update(bytes).digest("hex"),
-          pages: 1,
-        });
-        const prints = SpacePrints.layer.pipe(
-          Layer.provide(SpaceEngine.layer),
-          Layer.provide(Layer.succeed(AvalonFiles, files)),
-          Layer.provide(
-            Layer.succeed(
-              AvalonDocRenderer,
-              AvalonDocRenderer.of({
-                render: () => Effect.succeed({ _tag: "failed", reason: "unused" }),
-                drawable: () => Effect.undefined,
-                sheet: ({ data }) =>
-                  Effect.succeed(
-                    Predicate.hasProperty(data, "look")
-                      ? { _tag: "failed", reason: "unknown variable" }
-                      : {
-                          _tag: "made",
-                          files: [
-                            taken(new TextEncoder().encode(`%PDF-1.4 ${JSON.stringify(data)}`)),
-                          ],
-                        },
-                  ),
-                store: (_orgId, _jobId, file) =>
-                  Effect.gen(function* () {
-                    const id = `avalon-00000000-0000-4000-8000-${file.sha256.slice(0, 12)}-pdf`;
-                    yield* fs.makeDirectory(attachmentsDir, { recursive: true });
-                    yield* fs.writeFile(`${attachmentsDir}/${id}.pdf`, file.bytes);
-                    return id;
-                  }).pipe(Effect.orDie),
-              }),
-            ),
-          ),
-        );
-        const build = makeSpaceBuild({
-          store: yield* SpaceRecords.SpaceRecords,
-          drafts: yield* sqlDrafts,
-          engine: "test",
-          people: () => Effect.succeed([]),
-          check: () => Stream.empty,
-        });
+        const { fs, prints, build, attachmentsDir } = yield* printing;
         const total = (minor: number) => ({ total: { minor, currency: "INR" } });
         yield* inStudio(orgId, owner, {
           do: "add",
@@ -7841,15 +7846,139 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
           FROM avalon_connection_asks WHERE state = 'sent'`;
         assert.include(yield* fs.readFileString(`${attachmentsDir}/${sent!.id}.pdf`), "4,00,000");
         assert.strictEqual((yield* studioRecord(orgId, "invoices:2"))?.stage, "sent");
+      }),
+    ),
+  );
 
-        // A mail held to what its record's page said goes only while the page still says it.
-        yield* mail(doc!.key, "Attached, once more.");
-        yield* (yield* SqlClient.SqlClient)`UPDATE avalon_connection_asks
-          SET payload_json = json_set(payload_json, '$.attachments[0].printed',
-            json('{"page":"invoice","says":"what it said before"}')) WHERE state = 'open'`;
-        const refused = yield* tap(cards.at(-1)!.widgetId, owner).pipe(Effect.provide(prints));
-        assert.include(JSON.stringify(refused), "its record changed since this card was made");
-        assert.lengthOf(fake.sent(), 1);
+  it.effect("an invoice's PDF never leaves once a payment or an edit has made it out of date", () =>
+    setUp((fake, cards, gates) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const { files, prints, build } = yield* printing;
+        const connections = yield* AvalonConnections;
+        yield* connections.attachFiles(files);
+        const store = yield* SpaceRecords.spaceStore();
+        const published = yield* store.publish(orgId, {
+          sources: starterSources(),
+          over: (yield* store.company(orgId)).definition,
+          checkId: "starters",
+          by: owner,
+        });
+        assert.isTrue(published.ok);
+        yield* setProfile(orgId, { _tag: "person", personId: owner }, { country: "IN" }, undefined);
+        yield* connect(fake, "google", ACCOUNTS);
+        const { wrote } = yield* inStudio(
+          orgId,
+          owner,
+          { do: "add", kind: "clients", as: "client", with: { name: "Kaveri Foods" } },
+          {
+            do: "add",
+            kind: "invoices",
+            as: "invoice",
+            with: {
+              what: "Packaging",
+              client: "$client",
+              bill_to_email: "billing@kaveri.example",
+              tax_percent: 0,
+              typed_total: 10000000,
+              due: "2026-12-16",
+            },
+          },
+          { do: "move", id: "$invoice", by: "issue", with: { issued: "2026-11-15" } },
+        );
+        const record = wrote.find((one) => one.as === "invoice")!.id;
+        const print = Effect.gen(function* () {
+          const { mail } = yield* SpacePrints.SpacePrints;
+          return (yield* mail(people(owner), { orgId, space: "invoices", record })).widgetId;
+        }).pipe(Effect.provide(prints));
+        const confirm = (widgetId: string) => tap(widgetId, owner).pipe(Effect.provide(prints));
+        const pay = (amount: number) =>
+          inStudio(orgId, owner, {
+            do: "add",
+            kind: "payments",
+            with: { invoice: record, how: "money received", amount, paid_on: "2026-11-16" },
+          });
+        const rename = (what: string) =>
+          inStudio(orgId, owner, { do: "move", id: record, by: "rename", with: { what } });
+        const bytesSent = () =>
+          Buffer.from(fake.sent().at(-1)!.files![0]!.data, "base64").toString();
+        const isOutdated = (outcome: unknown) => {
+          const { reason, fresh } = outcome as { reason: string; fresh?: unknown };
+          assert.include(reason, "is out of date: its record changed since this card was made");
+          assert.isUndefined(fresh, "the same old PDF doesn't come back");
+        };
+
+        // Paid in part since: refused, and the next one says what is left and goes.
+        const first = yield* print;
+        yield* pay(1000000);
+        const refused = yield* confirm(first);
+        isOutdated(refused);
+        assert.propertyVal(refused, "_tag", "stale", "the tap itself is refused");
+        assert.lengthOf(fake.sent(), 0);
+        assert.deepStrictEqual(yield* confirm(yield* print), { state: "sent", reason: null });
+        assert.include(bytesSent(), "₹90,000.00");
+
+        // A card from before pages kept what they said goes while the invoice is at its revision.
+        const old = sql`UPDATE avalon_connection_asks
+          SET payload_json = json_remove(payload_json, '$.attachments[0].printed')
+          WHERE state = 'open'`;
+        const edited = yield* print;
+        yield* old;
+        yield* rename("Cartons");
+        isOutdated(yield* confirm(edited));
+        const same = yield* print;
+        yield* old;
+        assert.deepStrictEqual(yield* confirm(same), { state: "sent", reason: null });
+        assert.lengthOf(fake.sent(), 2);
+
+        // Paid as the mailbox refuses the first try: the second never leaves with the old PDF.
+        const retried = yield* print;
+        const trying = Promise.withResolvers<void>();
+        const paid = Promise.withResolvers<void>();
+        let tries = 0;
+        gates.send = () => {
+          tries += 1;
+          trying.resolve();
+          return paid.promise;
+        };
+        fake.failWith(ACCOUNTS, 401);
+        const sending = yield* Effect.forkChild(confirm(retried));
+        yield* Effect.promise(() => trying.promise);
+        yield* pay(2000000);
+        paid.resolve();
+        const outcome = yield* Fiber.join(sending);
+        fake.failWith(ACCOUNTS, null);
+        delete gates.send;
+        isOutdated(outcome);
+        assert.strictEqual(tries, 1);
+        assert.lengthOf(fake.sent(), 2);
+
+        // The card that comes back after a failed send is still held to the invoice's page.
+        const failing = yield* print;
+        fake.failWith(ACCOUNTS, 400);
+        const failed = yield* confirm(failing);
+        fake.failWith(ACCOUNTS, null);
+        if (failed === undefined || !("state" in failed) || failed.fresh === undefined)
+          return assert.fail("no fresh card after a failed send");
+        const again = yield* connections.freshAsk(orgId, failed.fresh, NOW);
+        if (again === undefined) return assert.fail("no fresh card");
+        yield* again.bind("w-again");
+        yield* stored({ ...cards.at(-1)!, widgetId: "w-again", send: again.card.send });
+        yield* pay(500000);
+        isOutdated(yield* confirm("w-again"));
+        assert.lengthOf(fake.sent(), 2);
+
+        // The agent's own mail with the invoice is held to the same page.
+        yield* wake({ person: owner, says: "send it to billing@kaveri.example" });
+        yield* callTool(ACCOUNTS, "mail_send", {
+          to: ["billing@kaveri.example"],
+          subject: "Your invoice",
+          body: "Attached.",
+          attachments: [record],
+        }).pipe(Effect.provide(prints), Effect.provideService(SpaceBuildHost, build));
+        yield* pay(3000000);
+        isOutdated(yield* confirm(cards.at(-1)!.widgetId));
+        assert.lengthOf(fake.sent(), 2);
       }),
     ),
   );
