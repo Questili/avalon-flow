@@ -26,6 +26,7 @@ import {
   SPACE_HAIRLINE,
   SPACE_RAISED,
   SPACE_ROW_STATES,
+  SpaceHeading,
   SpaceRowSkeletons,
 } from "../../space/surfaces";
 import { useAvalonAgentModels } from "../../useAvalonAgentModels";
@@ -103,8 +104,8 @@ export function AddReadyMadeButton(props: {
 }
 
 /**
- * Where a Space starts: the ready-made ones not in use, each a tap from being live, and a box for
- * anything else. A new company's Home, and the New Space dialog.
+ * Where a Space starts: a box to say what to keep, and the ready-made ones not in use, each a tap
+ * from being live. A new company's Home, and the New Space dialog.
  */
 export function ReadyMadeSpaces(props: {
   readonly target: AvalonWorkTarget;
@@ -144,13 +145,32 @@ export function ReadyMadeSpaces(props: {
   };
   const opens =
     "flex min-w-0 flex-1 items-center gap-3 rounded-sm text-start outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
-  const { drafts, offered, hasChoices } = avalonReadyMade(
+  const { drafts, offered } = avalonReadyMade(
     starters._tag === "ready" ? starters.value.starters : [],
     props.withDrafts === true ? shown.drafts : [],
   );
 
+  const list = cn("divide-y overflow-hidden rounded-xl", SPACE_HAIRLINE, SPACE_RAISED);
+
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3" data-avalon-ready-made="">
+      {drafts.length === 0 ? null : (
+        <ul className={list}>
+          {drafts.map((draft) => (
+            <li key={draft.draftId} className={row}>
+              <button
+                type="button"
+                className={opens}
+                onClick={() => (onDone(), open(draft.draftId, true))}
+              >
+                {line(draft.icon, draft.name, m(COPY.draft))}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <OwnSpace target={target} onDone={onDone} />
+      {offered.length === 0 ? null : <SpaceHeading className="mt-2 px-1" title={m(COPY.orReady)} />}
       {adds.problem}
       {owner && starters._tag === "failed" ? (
         <AvalonLoadFailed
@@ -163,63 +183,44 @@ export function ReadyMadeSpaces(props: {
         />
       ) : null}
       {owner && starters._tag === "loading" && online ? <SpaceRowSkeletons rows={5} /> : null}
-      <ul
-        className={cn("divide-y overflow-hidden rounded-xl", SPACE_HAIRLINE, SPACE_RAISED)}
-        data-avalon-ready-made=""
-      >
-        {drafts.map((draft) => (
-          <li key={`draft:${draft.draftId}`} className={row}>
-            <button
-              type="button"
-              className={opens}
-              onClick={() => (onDone(), open(draft.draftId, true))}
-            >
-              {line(draft.icon, draft.name, m(COPY.draft))}
-            </button>
-          </li>
-        ))}
-        {offered.map((one) => (
-          <li key={one.space} className={row} data-engine-starter={one.space}>
-            <button
-              type="button"
-              className={opens}
-              onClick={() => {
-                if (one.status === "available") return props.onLook(one);
-                onDone();
-                open(one.space, one.status === "draft");
-              }}
-            >
-              {line(one.icon, one.name, one.summary)}
-            </button>
-            {one.status === "available" ? (
-              <AddReadyMadeButton
-                name={one.name}
-                adding={adds.adding === one.space}
-                disabled={adds.disabled}
-                onAdd={() => void adds.add(one)}
-              />
-            ) : (
-              <span className="shrink-0 text-xs text-muted-foreground">
-                {m(one.status === "draft" ? COPY.draft : COPY.archived)}
-              </span>
-            )}
-          </li>
-        ))}
-        <li className="flex flex-col gap-2 px-4 py-3">
-          <SomethingElse target={target} hasChoices={hasChoices} onDone={onDone} />
-        </li>
-      </ul>
+      {offered.length === 0 ? null : (
+        <ul className={list}>
+          {offered.map((one) => (
+            <li key={one.space} className={row} data-engine-starter={one.space}>
+              <button
+                type="button"
+                className={opens}
+                onClick={() => {
+                  if (one.status === "available") return props.onLook(one);
+                  onDone();
+                  open(one.space, one.status === "draft");
+                }}
+              >
+                {line(one.icon, one.name, one.summary)}
+              </button>
+              {one.status === "available" ? (
+                <AddReadyMadeButton
+                  name={one.name}
+                  adding={adds.adding === one.space}
+                  disabled={adds.disabled}
+                  onAdd={() => void adds.add(one)}
+                />
+              ) : (
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  {m(one.status === "draft" ? COPY.draft : COPY.archived)}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
 
 /** Says what to keep track of to the Chief of staff. Without an AI account it signs one in first. */
-function SomethingElse(props: {
-  readonly target: AvalonWorkTarget;
-  readonly hasChoices: boolean;
-  readonly onDone: () => void;
-}) {
-  const { target, hasChoices, onDone } = props;
+function OwnSpace(props: { readonly target: AvalonWorkTarget; readonly onDone: () => void }) {
+  const { target, onDone } = props;
   const { environmentId, orgId } = target;
   // Home and the New Space dialog can both be showing one.
   const wordsId = useId();
@@ -230,7 +231,6 @@ function SomethingElse(props: {
   const { checking, offered } = useAvalonAgentModels(environmentId);
   const canSignIn = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const stuck = tellChief === null && offered.length === 0 && !checking && !canSignIn;
-  const askLabel = m(AVALON_ENGINE_PAGE_COPY.newSpaceAsk);
   const submit = async () => {
     if (ask.words.trim() === "") return;
     if (tellChief !== null) return void ((await ask.send()) && onDone());
@@ -248,18 +248,15 @@ function SomethingElse(props: {
         void submit();
       }}
     >
-      {hasChoices ? (
-        <label htmlFor={wordsId} className="text-sm font-medium text-foreground">
-          {m(COPY.other)}
-        </label>
-      ) : null}
+      <label htmlFor={wordsId} className="px-1 text-sm font-semibold text-foreground">
+        {m(AVALON_ENGINE_PAGE_COPY.newSpaceAsk)}
+      </label>
       <Textarea
         id={wordsId}
         rows={2}
         value={ask.words}
         disabled={ask.busy || stuck}
-        aria-label={hasChoices ? undefined : askLabel}
-        placeholder={askLabel}
+        placeholder={m(COPY.askExample)}
         onChange={(event) => ask.setWords(event.target.value)}
         onKeyDown={(event) => {
           if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
