@@ -95,12 +95,12 @@ echo "calls=$(tr '\n' '|' <"$HOME/calls")"
       const { out, said } = onFakeHost(String.raw`
 rm -rf "$HOME/.t3/userdata" "$HOME/.t3/service.env"
 restore_main "$BACKUP_DIR_PATH" --no-start | grep -c "nobody sees it" || true
-mkdir -p "$HOME/avalon-current/apps/server/src/avalon/spaceEngine/movein"
-touch "$HOME/avalon-current/apps/server/src/avalon/spaceEngine/movein/command.ts"
+mkdir -p "$HOME/avalon-current/apps/server/src/avalon/spaceEngine"
+touch "$HOME/avalon-current/apps/server/src/avalon/spaceEngine/engine.ts"
 restore_main "$BACKUP_DIR_PATH" --no-start --replace-existing | grep -o "nobody sees it.*update.sh .*"
 `);
       expect(out[0], said).toBe("0");
-      expect(out[1], said).toMatch(/^nobody sees it .*\/update\.sh \S+ --rehearse$/);
+      expect(out[1], said).toMatch(/^nobody sees it .*\/update\.sh [0-9a-f]{40} --rehearse$/);
     },
   );
 

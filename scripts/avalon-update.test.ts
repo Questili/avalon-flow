@@ -962,7 +962,7 @@ echo before >"$HOME/.t3/userdata/settings.json"
 NEW="$(build new 149)"
 SHA="$(printf 'c%.0s' {1..40})"
 command mv "$NEW" "$BUILDS/$SHA" && NEW="$BUILDS/$SHA" && touch "$NEW/apps/server/dist/.built"
-mkdir -p "$NEW/apps/server/src/avalon/spaceEngine/movein" && touch "$NEW/apps/server/src/avalon/spaceEngine/movein/command.ts"
+mkdir -p "$NEW/apps/server/src/avalon/spaceEngine/movein" && touch "$NEW/apps/server/src/avalon/spaceEngine/"{engine,movein/command}.ts
 echo '{ "engines": { "node": "24.13.1" } }' | tee "$NEW/package.json" >"$OLD/package.json"
 SERVER_MIGRATES=0
 MOVES=1
@@ -1156,6 +1156,22 @@ grep movein "$HOME/calls"`);
           "99999999 isn't the code the last rehearsal printed. Nothing changed.",
         );
       }
+    });
+
+    it("sends a host with old lists to the last version that moves them, and stops nothing", () => {
+      const { out, said } = onFakeHost(`${LISTS}
+git() { case "$*" in *"cat-file -e"*movein*) return 1 ;; *"branch --show-current"*) echo main ;; *absolute-git-dir*) echo "$HOME" ;; *rev-parse*) echo "$SHA" ;; esac; }
+for how in "" "--rehearse" "--agreed 0a1b2c3d"; do run "$SHA" $how; done
+at now
+grep -c "stop avalon-server" "$HOME/calls"`);
+      expect(out, said).toEqual([
+        "status 1",
+        "status 1",
+        "status 1",
+        "now: old, 148, before the update, before",
+        "0",
+      ]);
+      expect(said.match(/update\.sh [0-9a-f]{40} --rehearse/g)).toHaveLength(3);
     });
 
     it("on a host with its old names only rehearses, and says what to run as root", () => {

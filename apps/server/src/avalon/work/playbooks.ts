@@ -192,24 +192,6 @@ const playbookThresholds = Effect.fn("AvalonPlaybooks.thresholds")(function* (or
   return thresholdsOf(yield* livePlaybooks(sql, orgId));
 });
 
-/**
- * One key's company value and each client playbook's own, from one read: for a query that
- * compares against it in SQL rather than row by row.
- */
-export const playbookClientValues = Effect.fn("AvalonPlaybooks.clientValues")(function* (
-  orgId: AvalonOrgId,
-  key: PlaybookKey,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* livePlaybooks(sql, orgId);
-  const lookup = thresholdsOf(rows);
-  const clients = new Set(rows.flatMap((row) => (row.partyId === null ? [] : [row.partyId])));
-  return {
-    value: lookup(key).value,
-    byClient: Object.fromEntries([...clients].map((id) => [id, lookup(key, id).value])),
-  };
-});
-
 const thresholdsOf = (playbooks: ReadonlyArray<PlaybookRow>) => {
   const rows = playbooks.map((row) => {
     const parsed = parseAvalonBlocks(row.body);

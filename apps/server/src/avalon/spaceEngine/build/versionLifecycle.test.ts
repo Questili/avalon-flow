@@ -19,7 +19,7 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
-import { parseDocument, type YAMLSeq } from "yaml";
+import { parse as parseYaml, parseDocument, type YAMLSeq } from "yaml";
 
 import { ServerConfig } from "../../../config.ts";
 import * as AvalonPersistence from "../../persistence/AvalonPersistence.ts";
@@ -34,14 +34,12 @@ import { fullCheck } from "../checker/full.ts";
 import { LEAVE } from "../fixtures/leave.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
-import type { CheckAsk, Cmd } from "../types.ts";
+import type { CheckAsk, Cmd, Source } from "../types.ts";
 import { planFor, sealPlans } from "../../widgets/cardPlans.ts";
 import { watchesOf } from "../triggers/lost.ts";
 import { ensureTriggerTables } from "../triggers/schema.ts";
 import { keptViews } from "../views/lostViews.ts";
 import { makeSpaceBuild, SpaceBuildHost } from "./build.ts";
-import { openFit } from "../compare/fit.ts";
-import type { Given } from "../compare/ownLists.ts";
 import { bodyOf } from "../starters/bodies.ts";
 import { STARTERS, starterSources, textsBefore } from "../starters/starters.ts";
 import * as Tools from "./tools.ts";
@@ -1606,35 +1604,95 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-/** What a company's old lists had that no ready-made Space has a place for, as the move adds it. */
-const text: Given = { is: "text", value: "x" };
-const person: Given = { is: "person", value: "rhea" };
-const linkTo = (to: string): Given => ({ is: "link", value: `${to}:1`, to });
-const day: Given = { is: "day", value: "2026-12-01" };
-const MOVED: Readonly<Record<string, Readonly<Record<string, Given>>>> = {
-  accounts: { branch_client: linkTo("clients"), signed_by: person },
-  contacts: { birthday: day },
-  dates: { portal: text, filed_by: person },
-  tasks: { sprint: text, points: { is: "number", value: "3" }, reviewer: person },
-  invoices: { po: text, cost_centre: text, sent_on: day, agent: linkTo("contacts") },
-  expenses: Object.fromEntries([..."abcdefghijklmn"].map((one) => [`extra_${one}`, text])),
-};
+/** What a company's old lists had that no ready-made Space has a place for, as the move added it. */
+const TEXT = { type: "text" };
+const DAY = { type: "date" };
+const PERSON = { type: "person", agents: true };
+const MOVED: ReadonlyArray<{
+  readonly space: string;
+  readonly kind: string;
+  readonly fields: Readonly<Record<string, object>>;
+  /** The lists of names the move added them to. */
+  readonly named: ReadonlyArray<string>;
+  readonly also?: Readonly<Record<string, unknown>>;
+}> = [
+  {
+    space: "bank",
+    kind: "accounts",
+    fields: { branch_client: { type: "link", to: "clients" }, signed_by: PERSON },
+    named: [],
+    also: { "uses.clients": {} },
+  },
+  {
+    space: "clients",
+    kind: "contacts",
+    fields: { birthday: DAY },
+    named: ["roles.sales.contacts.show", "screens.contact.top.record"],
+  },
+  {
+    space: "plans",
+    kind: "dates",
+    fields: { portal: TEXT, filed_by: PERSON },
+    named: ["roles.team.dates.show", "screens.date.body.record"],
+  },
+  {
+    space: "tasks",
+    kind: "tasks",
+    fields: { sprint: TEXT, points: { type: "number", signed: true, places: 0 }, reviewer: PERSON },
+    named: ["screens.task.top.record"],
+    also: { "kinds.tasks.words.many": "To-dos" },
+  },
+  {
+    space: "invoices",
+    kind: "invoices",
+    fields: {
+      po: TEXT,
+      cost_centre: TEXT,
+      sent_on: DAY,
+      agent: { type: "link", to: "contacts" },
+    },
+    named: ["roles.project_lead.invoices.show", "screens.invoice.top.record"],
+    also: { "uses.contacts": {}, "kinds.invoices.fields.number.pattern": "AMB/{0000}" },
+  },
+  {
+    space: "spending",
+    kind: "expenses",
+    fields: Object.fromEntries([..."abcdefghijklmn"].map((one) => [`extra_${one}`, TEXT])),
+    named: [
+      "roles.team.expenses.show",
+      "roles.project_lead.expenses.show",
+      "screens.expense.top.record",
+    ],
+  },
+];
 /** A company as the move made it before versions wrote down what they go by. */
-const movedCompany = () => {
+const movedCompany = (): ReadonlyArray<Source> => {
   const began: Readonly<Record<string, string>> = {
     bank: "before/bank.1",
     invoices: "before/invoices.2",
     spending: "before/spending.2",
   };
-  const fit = openFit(
-    STARTERS.map((space) => ({ space, version: 1, body: bodyOf(began[space] ?? space) })),
-  );
-  for (const [kind, fields] of Object.entries(MOVED))
-    for (const [name, given] of Object.entries(fields))
-      fit.extra(kind, name, name, "none", given, kind === "tasks" ? "owners" : "readers");
-  fit.words("tasks", "To-dos");
-  fit.pattern("invoices", "AMB/{0000}");
-  return fit.finish([], "INR").sources;
+  return STARTERS.map((space) => {
+    const body = bodyOf(began[space] ?? space);
+    const moved = MOVED.find((one) => one.space === space);
+    if (moved === undefined) return { space, version: 1, body };
+    const { kind, fields, named, also } = moved;
+    const names = Object.keys(fields);
+    const tree: unknown = parseYaml(body);
+    const at = (path: string) =>
+      path.split(".").reduce<unknown>((held, step) => treeOf(held)[step], tree) as string[];
+    const { body: grown, problems } = patchBody(body, {
+      set: {
+        ...also,
+        ...Object.fromEntries(
+          names.map((name) => [`kinds.${kind}.fields.${name}`, { words: name, ...fields[name] }]),
+        ),
+        ...Object.fromEntries(named.map((path) => [path, [...at(path), ...names]])),
+      },
+    });
+    assert.isEmpty(problems);
+    return { space, version: 1, body: grown };
+  });
 };
 
 it.effect.each([
@@ -1663,7 +1721,10 @@ it.effect.each([
       at(sources.find((one) => one.space === space)!.body),
     ];
     for (const [name, field] of Object.entries(mine)) assert.deepEqual(now[name], field, name);
-    assert.includeMembers(Object.keys(now), Object.keys(MOVED[kind]!));
+    assert.includeMembers(
+      Object.keys(now),
+      MOVED.flatMap((one) => (one.kind === kind ? Object.keys(one.fields) : [])),
+    );
     assert.includeMembers(Object.keys(now), Object.keys(at(nowReady(space))));
     yield* runCheck(space);
     const { card } = yield* build.askToPublish(rhea, space);

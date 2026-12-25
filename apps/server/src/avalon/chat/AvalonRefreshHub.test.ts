@@ -546,9 +546,7 @@ describe("AvalonRefreshHub", () => {
     );
     const found: Array<string> = [];
     for (const file of NodeFS.readdirSync(root, { recursive: true, encoding: "utf8" })) {
-      // The one-time move writes with no screen open.
-      if (!file.endsWith(".ts") || /\.test\.ts$|\.testkit\.ts$|migrations\/|movein\//.test(file))
-        continue;
+      if (!file.endsWith(".ts") || /\.test\.ts$|\.testkit\.ts$|migrations\//.test(file)) continue;
       for (const match of NodeFS.readFileSync(NodePath.join(root, file), "utf8").matchAll(write))
         if (!writers[match[1]!]!.includes(file)) found.push(`${file}: ${match[1]}`);
     }

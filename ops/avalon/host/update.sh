@@ -5,7 +5,8 @@
 #   ~/t3code/ops/avalon/host/update.sh --tip         # origin/main's tip, unchecked
 #   ~/t3code/ops/avalon/host/update.sh --sync-tools  # refresh /var/lib/avalon-agent/tools after CLI upgrades
 #
-# The one update that moves a company's lists into Spaces takes two runs, and a third undoes it:
+# The one update that moves a company's lists into Spaces takes two runs, and a third undoes it. Builds
+# after LAST_TO_MOVE, below, can't do it any more, so a host that still has such lists goes there first:
 #
 #   ~/t3code/ops/avalon/host/update.sh <commit> --rehearse       # builds it and tries the move on a copy; the server stays up
 #   ~/t3code/ops/avalon/host/update.sh <commit> --agreed <code>  # updates and moves, with the code the rehearsal printed
@@ -39,6 +40,8 @@ SERVICE_ENV="$HOME/.t3/service.env"
 STATE_LOCK="$HOME/.t3/.avalon-state.lock"
 # Where root's clone has the script for a host from before the rename.
 ADOPT=/root/avalon-ops/ops/avalon/host/adopt-kin-host.sh
+# The last commit whose build can move a company's lists into Spaces.
+LAST_TO_MOVE=c0932b404ffb03749bcc22f701cd047242414da5
 # What `avalon movein --apply` is given, when this update moves the lists too.
 MOVE=()
 AGENT_TOOLS_DIR="${AVALON_AGENT_TOOLS_DIR:-/var/lib/avalon-agent/tools}"
@@ -248,7 +251,7 @@ lists() {
 }
 
 # Whether a build shows Spaces, and so has no screens for the old lists.
-shows_spaces() { [ -f "$1/apps/server/src/avalon/spaceEngine/movein/command.ts" ]; }
+shows_spaces() { [ -f "$1/apps/server/src/avalon/spaceEngine/engine.ts" ]; }
 
 # movein <build> <node version> [args]: that build's `avalon movein` on this host's data. Prints what it
 # says without its steps for doing this by hand, which set AGREE to the code it asks for and AWAY to
@@ -982,7 +985,7 @@ main() {
 
   local rehearse="" where spaces=""
   where="$(lists)"
-  if git -C "$REPO" cat-file -e "$SHA:apps/server/src/avalon/spaceEngine/movein/command.ts" 2>/dev/null; then spaces=1; fi
+  if git -C "$REPO" cat-file -e "$SHA:apps/server/src/avalon/spaceEngine/engine.ts" 2>/dev/null; then spaces=1; fi
   short="$(sqlite_too_old)"
   if [ -n "$spaces" ] && [ -n "$short" ]; then
     say "this host's sqlite3 is $short, and this version needs $SQLITE_NEEDED or newer to check, back up and go back. Nothing changed. Put a newer one from https://sqlite.org/download.html at /usr/local/bin/sqlite3, then run this again."
@@ -990,6 +993,11 @@ main() {
   fi
   if [ -n "$spaces" ] && [ "$where" = unreadable ]; then
     say "couldn't read $DB, so nothing changed: $(sqlite3 -readonly "$DB" 'SELECT count(*) FROM sqlite_schema;' 2>&1 | tail -n1)"
+    exit 1
+  fi
+  if [ -n "$spaces" ] && [ "$where" = waiting ] &&
+    ! git -C "$REPO" cat-file -e "$SHA:apps/server/src/avalon/spaceEngine/movein/command.ts" 2>/dev/null; then
+    say "this version can't move your old lists into Spaces any more. Nothing changed. Update to the last one that can, then to this one: $(if [ -n "$old_build" ]; then echo "git -C ${ADOPT%/ops/*} checkout -B main $LAST_TO_MOVE, then sudo $ADOPT"; else echo "$SELF $LAST_TO_MOVE"; fi) --rehearse"
     exit 1
   fi
   case "${2:-}" in

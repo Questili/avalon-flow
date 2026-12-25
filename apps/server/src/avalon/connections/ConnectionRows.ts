@@ -13,9 +13,8 @@ import type {
   AvalonPersonId,
   ThreadId,
 } from "@t3tools/contracts";
-import { AVALON_CHOICE_CARD_TTL_MS, AvalonChatError, STORED_ID } from "@t3tools/contracts";
+import { AvalonChatError, STORED_ID } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
@@ -430,26 +429,6 @@ export const readLine = (read: ReadonlyArray<ReadAccount>, left: ReadonlyArray<R
   ]
     .filter((part) => part !== "")
     .join(" ");
-
-/**
- * Whether the ask's entry is that of a file it carries. Only then does the entry closing stop the
- * mail: a mail tied to a task by its turn goes as it would have.
- */
-/**
- * Whether a proposal still waits on its Confirm card: it is open, its card is neither closed nor
- * past a day's life (a card from before asks), and the ask its card is, if any, hasn't ended or
- * expired. Every reader of "a card waits on this" asks here, not `state = 'open'` alone.
- */
-export const proposalWaits = (sql: SqlClient.SqlClient, ask: string, now: number) =>
-  sql`(${sql(ask)}.state = 'open'
-    AND NOT EXISTS (SELECT 1 FROM avalon_widgets pw WHERE pw.org_id = ${sql(ask)}.org_id
-      AND pw.widget_id = ${sql(ask)}.widget_id AND (pw.closed_at IS NOT NULL
-        OR (COALESCE(CASE WHEN json_valid(pw.state_json)
-            THEN json_extract(pw.state_json, '$.untilAnswered') END, 0) <> 1
-          AND pw.updated_at <= ${DateTime.formatIso(DateTime.makeUnsafe(now - AVALON_CHOICE_CARD_TTL_MS))})))
-    AND NOT EXISTS (SELECT 1 FROM avalon_asks pa WHERE pa.org_id = ${sql(ask)}.org_id
-      AND pa.widget_id = ${sql(ask)}.widget_id
-      AND (pa.ending IS NOT NULL OR pa.expires_at <= ${now})))`;
 
 const carriesEntry = (sql: SqlClient.SqlClient, ask: string) =>
   sql`EXISTS (SELECT 1 FROM json_each(${sql(ask)}.payload_json, '$.attachments') f

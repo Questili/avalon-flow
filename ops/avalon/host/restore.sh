@@ -499,7 +499,7 @@ restore_main() (
   fi
   restore_print_summary "$source_dir" "$userdata" "$env_state" "$RESTORE_RECOVERY"
   if lists_unseen; then
-    echo "Note: this backup is from before the lists moved into Spaces. Everything in them is here, but nobody sees it in the installed build until they move: $RESTORE_CHECKOUT/ops/avalon/host/update.sh $(basename "$(readlink "$CURRENT")") --rehearse"
+    echo "Note: this backup is from before the lists moved into Spaces. Everything in them is here, but nobody sees it in the installed build until they move: $RESTORE_CHECKOUT/ops/avalon/host/update.sh $LAST_TO_MOVE --rehearse"
   fi
 
   if [ "$start_after" -eq 0 ]; then

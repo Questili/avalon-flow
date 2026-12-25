@@ -46,7 +46,6 @@ import {
 } from "./chatRefs.ts";
 import { markOutside } from "../../lead/OutsideContent.ts";
 import { outsideIn } from "../build/outside.ts";
-import { ensureKeptTables, rememberMoved } from "../movein/keep.ts";
 import { registerRecordKey } from "../search/keys.ts";
 import type { Who } from "../types.ts";
 import * as SpaceRecords from "./SpaceRecords.ts";
@@ -881,17 +880,11 @@ roles:
       if (!("ok" in added)) throw new Error(JSON.stringify(added));
       const open = added.wrote.find((one) => one.as === "open")!.id;
       const hidden = added.wrote.find((one) => one.as === "hidden")!.id;
-      yield* ensureKeptTables();
       const rids = yield* sql<{ id: string; rid: number }>`SELECT id, rid FROM avalon_engine_ids
         WHERE org_id = ${orgId}`;
       const ridOf = (id: string) => rids.find((one) => one.id === id)!.rid;
-      yield* rememberMoved(
-        orgId,
-        new Map([
-          ["rec_0a1b2c", ridOf(open)],
-          ["rec_9f8e7d", ridOf(hidden)],
-        ]),
-      );
+      yield* sql`INSERT INTO avalon_engine_moved (org_id, old_id, rid)
+        VALUES (${orgId}, 'rec_0a1b2c', ${ridOf(open)}), (${orgId}, 'rec_9f8e7d', ${ridOf(hidden)})`;
       yield* registerRecordKey(orgId, open, "P-1");
       yield* registerRecordKey(orgId, hidden, "P-2");
 

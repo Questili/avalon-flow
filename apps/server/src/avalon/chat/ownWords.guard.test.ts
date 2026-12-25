@@ -73,8 +73,6 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "avalon/scheduled/personalTools.ts": [0, 1, 0, WAKES],
   "avalon/scheduled/rows.ts": [0, 2, 0, SHOWN],
   "avalon/shell/setUp.ts": [2, 0, 0, SHOWN],
-  // The one-time move reads the old entries as the app did.
-  "avalon/spaceEngine/movein/old/recordRows.ts": [0, 2, 0, OWN_WORD],
   "avalon/tasksKey/chat.ts": [1, 0, 0, SHOWN],
   "avalon/triggers/deferralOrigin.ts": [0, 3, 0, SHOWN],
   "avalon/triggers/ownerCheck.ts": [1, 3, 0, TAP],

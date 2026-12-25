@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { indexWhere } from "../../spaceEngine/movein/old/searchIndex.ts";
+import { indexWhere } from "../oldSearchIndex.ts";
 
 /**
  * The search index gains a `kind` column, a doc's kind as words, so "playbooks" finds the default
