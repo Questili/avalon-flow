@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  AVALON_PROVIDER_FACTS,
   avalonAgentDriverAllowed,
   PROVIDER_DISPLAY_NAMES,
   type ServerProvider,
@@ -39,16 +40,11 @@ export function useAvalonAiAccounts(environment: EnvironmentPresentation) {
   return {
     loaded: loaded != null,
     readOnly: access.kind !== "editable",
-    // Those an owner had to let agents use come last.
-    shown: (loaded ?? EMPTY_SERVER_PROVIDERS)
-      .filter((provider) =>
-        avalonAgentDriverAllowed(provider.driver, settings.avalonNonClaudeAgents),
-      )
-      .toSorted(
-        (one, other) =>
-          Number(avalonAgentDriverAllowed(other.driver, false)) -
-          Number(avalonAgentDriverAllowed(one.driver, false)),
-      ),
+    shown: AVALON_PROVIDER_FACTS.flatMap(({ driver }) =>
+      avalonAgentDriverAllowed(driver, settings.avalonNonClaudeAgents)
+        ? (loaded ?? EMPTY_SERVER_PROVIDERS).filter((provider) => provider.driver === driver)
+        : [],
+    ),
   };
 }
 

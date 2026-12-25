@@ -32,9 +32,8 @@ under it. You can also go there yourself under **Settings → Team & agents → 
 - **Claude:** choose **Sign in** and open the sign-in page. Sign in at Claude. It shows a one-time code.
   Copy the whole code, including the part after `#`, paste it into **Paste the code** and choose
   **Continue**.
-- **OpenAI (Codex):** it is listed only once **Let agents use OpenAI** is on: on the web under
-  **Settings → Team & agents → Agents**, on the phone under **AI accounts**. Then choose
-  **Sign in**. Avalon Flow shows a code. Open the link, sign in at OpenAI and enter that code there.
+- **Codex (your ChatGPT account):** choose **Sign in**. Avalon Flow shows a code. Open the link, sign
+  in at OpenAI and enter that code there.
 
 When it worked, the provider shows as signed in. You need no terminal for either.
 
