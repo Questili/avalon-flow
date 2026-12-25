@@ -175,7 +175,11 @@ export const avalonFormStart = (
     doable.asks.map((field) => [
       field.name,
       avalonDraftValue(
-        doable.id === "edit" ? (row?.cells[field.name] ?? field.start) : field.start,
+        doable.id === "edit"
+          ? row !== undefined && Object.hasOwn(row.cells, field.name)
+            ? row.cells[field.name]
+            : field.start
+          : field.start,
       ),
     ]),
   );
@@ -357,6 +361,12 @@ type Read =
 
 const TIME = /^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d$/;
 const NUMBER = /^\d+(?:\.\d+)?$|^\.\d+$/;
+
+/** Drops the time part from a date-time draft ("2026-12-22T14:30" -> "2026-12-22"), keeping the day. */
+export const avalonClearDateTime = (value: string): string => {
+  const split = value.indexOf("T");
+  return split < 0 ? value : value.slice(0, split);
+};
 
 /** A number as people type it, "1,200" or "−3" too, or null when it isn't one. */
 export function avalonReadNumber(text: string): number | null {
@@ -645,6 +655,8 @@ export function avalonUndo(input: {
   readonly move: AvalonEngineDoable | undefined;
   /** Other moves this person may make on this kind, for a multi-step way back. */
   readonly can?: ReadonlyArray<AvalonEngineDoable> | undefined;
+  /** When set, only these fields have verified pre-save values at the save's base revision. */
+  readonly known?: ReadonlySet<string> | undefined;
   /** What this person may put back, with what it held where the row doesn't say. */
   readonly fields: ReadonlyArray<
     Pick<AvalonEngineColumn, "name" | "type"> & { readonly start?: AvalonEngineCell }
@@ -655,6 +667,10 @@ export function avalonUndo(input: {
   const was: Record<string, SentValue> = {};
   let whole = true;
   for (const name of Object.keys(command.with ?? {})) {
+    if (input.known !== undefined && !input.known.has(name)) {
+      whole = false;
+      continue;
+    }
     const field = input.fields.find((one) => one.name === name);
     const cell = field?.start === undefined ? row.cells[name] : field.start;
     const read =
@@ -712,6 +728,62 @@ export function avalonSameChoices(
         : command,
     ),
   };
+}
+
+export type AvalonEditOver = NonNullable<
+  Extract<AvalonEngineActResult, { readonly _tag: "refused" }>["over"]
+>;
+
+/**
+ * Authoritative pre-save server state learned from stale-edit conflict responses while an edit
+ * form stays open. `known` lists the exact fields whose values at `rev` are verified; any other
+ * field may have changed since the form opened and cannot safely be undone.
+ */
+export interface AvalonEditConflictBaseline {
+  readonly rev: number;
+  readonly cells: Readonly<Record<string, AvalonEngineCell>>;
+  readonly known: ReadonlySet<string>;
+}
+
+/**
+ * Merges a conflict refusal's `over` payload into the edit baseline for retry and Undo.
+ * Overlapping fields adopt the server's `over.cells`; disjoint fields in the same attempted edit
+ * keep their verified prior values only when `over.cells` is non-empty and the prior value at the
+ * attempted revision was authoritative.
+ */
+export function avalonMergeEditConflict(input: {
+  readonly prev: AvalonEditConflictBaseline | null;
+  readonly initialCells: Readonly<Record<string, AvalonEngineCell>>;
+  readonly commands: ReadonlyArray<AvalonEngineCommand>;
+  readonly over: AvalonEditOver;
+}): AvalonEditConflictBaseline {
+  const { prev, initialCells, commands, over } = input;
+  const overNames = Object.keys(over.cells);
+  if (overNames.length === 0) return { rev: over.rev, cells: {}, known: new Set() };
+  const cells: Record<string, AvalonEngineCell> = {};
+  const known = new Set<string>();
+  const edit = commands.length === 1 && commands[0]?.do === "edit" ? commands[0] : undefined;
+  if (edit !== undefined) {
+    const priorCells = prev === null ? initialCells : prev.cells;
+    const priorMatchesRev = prev === null || edit.rev === prev.rev;
+    for (const name of Object.keys(edit.with)) {
+      if (Object.hasOwn(over.cells, name)) {
+        cells[name] = over.cells[name] ?? null;
+        known.add(name);
+      } else if (
+        priorMatchesRev &&
+        (prev === null ? Object.hasOwn(priorCells, name) : prev.known.has(name))
+      ) {
+        cells[name] = priorCells[name] ?? null;
+        known.add(name);
+      }
+    }
+  }
+  for (const name of overNames) {
+    cells[name] = over.cells[name] ?? null;
+    known.add(name);
+  }
+  return { rev: over.rev, cells, known };
 }
 
 export interface AvalonRefusal {

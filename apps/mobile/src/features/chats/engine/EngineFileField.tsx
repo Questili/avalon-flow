@@ -25,6 +25,13 @@ import { AvalonFilePicture } from "../components/AvalonFilePicture";
 import type { AvalonCapture } from "../state/avalonFilesLocal";
 import { useAvalonCamera } from "../state/useAvalonCamera";
 import type { AvalonWorkTarget } from "../state/useAvalonWork";
+import {
+  beginPickerSearch,
+  initialPickerSearch,
+  pickerSearchView,
+  settlePickerSearch,
+  type PickerSearchState,
+} from "./enginePickerSearch";
 
 /** Files in the company's Files whose name matches; null when they couldn't be read. */
 export type EngineFileChoices = (text: string) => Promise<ReadonlyArray<AvalonCellPart> | null>;
@@ -83,6 +90,8 @@ export function EngineFileField(props: {
   readonly alone: boolean;
   readonly choices: EngineFileChoices;
   readonly upload: EngineFileUpload;
+  /** Releases staged uploads that were removed, replaced, or finished after field unmount. */
+  readonly onReleaseUploads?: ((ids: ReadonlyArray<string>) => void) | undefined;
   readonly onUploading: (uploading: boolean) => void;
   readonly onChange: (held: ReadonlyArray<AvalonCellPart>) => void;
 }) {
@@ -92,57 +101,102 @@ export function EngineFileField(props: {
   const many = field.type._tag === "file" && field.type.many;
   const { camera, captureMedia } = useAvalonCamera();
   const input = useRef<TextInputInstance>(null);
+  const mounted = useRef(true);
+  const generationRef = useRef(0);
   const [open, setOpen] = useState(props.alone);
   const [text, setText] = useState("");
   const [sending, setSending] = useState<"file" | "photo" | "camera" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const asked = useDebouncedValue(text, 250);
-  const [found, setFound] = useState<ReadonlyArray<AvalonCellPart> | "reading" | "failed">(
-    "reading",
+  const [found, setFound] = useState<PickerSearchState<ReadonlyArray<AvalonCellPart>>>(() =>
+    initialPickerSearch(),
   );
-  const read = useEffectEvent((words: string) => props.choices(words));
+  const [attempt, setAttempt] = useState(0);
+  const read = useEffectEvent(async (words: string, _attempt: number) => {
+    try {
+      return await props.choices(words);
+    } catch {
+      return null;
+    }
+  });
+  const releaseParts = useEffectEvent((parts: ReadonlyArray<AvalonCellPart>) => {
+    const ids = parts.flatMap((one) => (one.upload === undefined ? [] : [one.upload.id]));
+    if (ids.length > 0) props.onReleaseUploads?.(ids);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tracks mounted state so late uploads are released instead of updating an unmounted field
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   useHardwareBack(open && !props.alone, () => {
     setOpen(false);
     return true;
   });
+  const query = asked.trim();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the host for files by name while the field is open, once typing pauses
   useEffect(() => {
     if (!open) return;
+    const generation = (generationRef.current += 1);
+    setFound(beginPickerSearch(query, generation));
     let current = true;
-    void read(asked.trim()).then((options) => {
-      if (current) setFound(options ?? "failed");
+    void read(query, attempt).then((data) => {
+      if (current) setFound((prev) => settlePickerSearch(prev, { query, generation, data }));
     });
     return () => {
       current = false;
+      generationRef.current += 1;
     };
-  }, [open, asked]);
+  }, [open, query, attempt]);
   const off = props.disabled || sending !== null;
+  const applyHeld = (next: ReadonlyArray<AvalonCellPart>) => {
+    const kept = new Set(next.flatMap((one) => (one.upload === undefined ? [] : [one.upload.id])));
+    const dropped = held.filter((one) => one.upload !== undefined && !kept.has(one.upload.id));
+    if (dropped.length > 0) releaseParts(dropped);
+    props.onChange(next);
+  };
   const add = (added: ReadonlyArray<AvalonCellPart>) => {
-    props.onChange(avalonFilesAdded(held, added, many));
+    applyHeld(avalonFilesAdded(held, added, many));
     if (!many && !props.alone) setOpen(false);
   };
   // What the field holds may have changed by the time an upload ends.
   const arrived = useEffectEvent(add);
-  const send = async (from: "file" | "photo" | "camera") => {
+  const send = (from: "file" | "photo" | "camera") => {
     if (off) return;
     setSending(from);
     setProblem(null);
     props.onUploading(true);
-    const out = await props.upload(from === "camera" ? { capture: captureMedia } : from, many);
-    props.onUploading(false);
-    setSending(null);
-    if (!out.ok) return setProblem(out.problem);
-    if (out.files.length > 0) arrived(out.files);
+    void Promise.resolve()
+      .then(() => props.upload(from === "camera" ? { capture: captureMedia } : from, many))
+      .then(
+        (out) => {
+          if (!mounted.current) {
+            if (out.ok && out.files.length > 0) releaseParts(out.files);
+            return;
+          }
+          if (!out.ok) return setProblem(out.problem);
+          if (out.files.length > 0) arrived(out.files);
+        },
+        () => {
+          if (mounted.current) setProblem(m(AVALON_FILES.uploadFailed));
+        },
+      )
+      .finally(() => {
+        props.onUploading(false);
+        if (mounted.current) setSending(null);
+      });
   };
   const ways = [
     { from: "camera", icon: "camera", label: gt`Take a photo` },
     { from: "photo", icon: "photo", label: gt`Choose a photo` },
     { from: "file", icon: "doc", label: gt`Upload a file` },
   ] as const;
+  const view = pickerSearchView(found, text);
   const options =
-    typeof found === "string"
-      ? found
-      : found.filter((one) => !held.some((other) => other.id === one.id));
+    view._tag !== "ready"
+      ? view._tag
+      : view.data.filter((one) => !held.some((other) => other.id === one.id));
   const names = held.map((one) => one.text).join(", ");
   return (
     <>
@@ -171,7 +225,7 @@ export function EngineFileField(props: {
                   tone="danger"
                   label={m(AVALON_ENGINE_FILES.takeOff(one.text))}
                   disabled={off}
-                  onPress={() => props.onChange(held.filter((other) => other !== one))}
+                  onPress={() => applyHeld(held.filter((other) => other !== one))}
                 />
               </View>
             );
@@ -184,7 +238,7 @@ export function EngineFileField(props: {
               label={way.label}
               loading={sending === way.from}
               disabled={off}
-              onPress={() => void send(way.from)}
+              onPress={() => send(way.from)}
             />
           ))}
           {problem === null ? null : (
@@ -220,10 +274,7 @@ export function EngineFileField(props: {
             <ListActionRow
               tone="accent"
               label={avalonRetryText(gt`Couldn't load these.`, m)}
-              onPress={() => {
-                setFound("reading");
-                void props.choices(text.trim()).then((next) => setFound(next ?? "failed"));
-              }}
+              onPress={() => setAttempt((count) => count + 1)}
             />
           ) : options.length === 0 ? (
             <ListRowLayout

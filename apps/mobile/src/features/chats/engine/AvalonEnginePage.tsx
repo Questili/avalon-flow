@@ -127,6 +127,7 @@ import {
   engineActs,
   engineLocale,
   enginePageItems,
+  engineRecordRequiredFields,
   type EngineItem,
   type EngineMove,
 } from "./enginePage";
@@ -897,6 +898,7 @@ function Page(
             acts={{
               target: draft === undefined ? props.target : null,
               busy: acts.busy !== null,
+              required: engineRecordRequiredFields(edit),
               onSet:
                 edit === undefined
                   ? null

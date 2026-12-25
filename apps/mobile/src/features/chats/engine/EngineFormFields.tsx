@@ -7,6 +7,7 @@ import {
   avalonCurrencyName,
 } from "@t3tools/client-runtime/avalon/avalonCurrency";
 import {
+  avalonClearDateTime,
   avalonCurrencyFirst,
   avalonIsSwitch,
   avalonSwitched,
@@ -48,6 +49,13 @@ import { AvalonWorkTextField } from "../components/AvalonWorkPieces";
 import type { EngineAdd } from "./engineAdds";
 import { FITS_BESIDE } from "./EngineBlocks";
 import { EngineFileField, type EngineFileChoices, type EngineFileUpload } from "./EngineFileField";
+import {
+  beginPickerSearch,
+  initialPickerSearch,
+  pickerSearchView,
+  settlePickerSearch,
+  type PickerSearchState,
+} from "./enginePickerSearch";
 
 export interface EngineFound {
   readonly options: ReadonlyArray<AvalonCellPart & Pick<AvalonPickOption, "beside">>;
@@ -57,12 +65,29 @@ export interface EngineFound {
   readonly none?: string;
 }
 /** Records or people whose name matches; null when they couldn't be read. */
-export type EngineChoices = (
+export type EngineChoices = ((
   field: AvalonEngineFormField,
   text: string,
   /** What the form's other fields point at: what goes with it comes first. */
   near?: AvalonPickNear,
-) => Promise<EngineFound | null>;
+) => Promise<EngineFound | null>) & {
+  /** Changes whenever the people directory arrives or updates, so person pickers re-read cleanly. */
+  readonly directoryKey?: string | undefined;
+};
+
+/** Wraps `choices` while keeping its directory revision metadata intact. */
+export const withEngineChoices = (
+  choices: EngineChoices,
+  read: (
+    field: AvalonEngineFormField,
+    text: string,
+    near?: AvalonPickNear,
+  ) => Promise<EngineFound | null>,
+): EngineChoices =>
+  Object.assign(
+    read,
+    choices.directoryKey === undefined ? {} : { directoryKey: choices.directoryKey },
+  );
 
 /** A person or record, or several: the row says what's picked, and a tap unfolds search under it. */
 function PickField(props: {
@@ -80,36 +105,55 @@ function PickField(props: {
   const { field } = props;
   const many = "many" in field.type && field.type.many === true;
   const input = useRef<TextInputInstance>(null);
+  const mounted = useRef(true);
+  const generationRef = useRef(0);
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const asked = useDebouncedValue(text, 250);
-  const [found, setFound] = useState<
-    (EngineFound & { readonly words: string }) | "reading" | "failed"
-  >("reading");
+  const [found, setFound] = useState<PickerSearchState<EngineFound>>(() => initialPickerSearch());
   /** Goes up when one was added from here, so the list is read again with it in. */
   const [added, setAdded] = useState(0);
-  const read = useEffectEvent(async (words: string) => {
-    const now = await props.choices(field, words);
-    return now === null ? ("failed" as const) : { ...now, words };
+  /** Goes up on an explicit Retry so Retry runs through the same cancellable, stamped read. */
+  const [attempt, setAttempt] = useState(0);
+  const [adding, setAdding] = useState(false);
+  const directoryKey = field.type._tag === "person" ? (props.choices.directoryKey ?? "") : "";
+  const read = useEffectEvent(async (words: string, _trigger: string) => {
+    try {
+      return await props.choices(field, words);
+    } catch {
+      return null;
+    }
   });
-  const listed = typeof found === "object" ? found : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tracks mounted state for async linked-add completion
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const view = pickerSearchView(found, text);
+  const listed = view._tag === "ready" ? view.data : null;
   // One added a moment ago may be named only once the host has listed it.
   const held = props.held.map((one) => listed?.options.find((other) => other.id === one.id) ?? one);
   useHardwareBack(open, () => {
     setOpen(false);
     return true;
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the host for matches while the picker is open, once typing pauses
+  const query = asked.trim();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the host for matches while the picker is open, once typing pauses or directory arrives
   useEffect(() => {
     if (!open && added === 0) return;
+    const generation = (generationRef.current += 1);
+    setFound(beginPickerSearch(query, generation));
     let current = true;
-    void read(asked.trim()).then((now) => {
-      if (current) setFound(now);
+    void read(query, `${added}:${attempt}:${directoryKey}`).then((data) => {
+      if (current) setFound((prev) => settlePickerSearch(prev, { query, generation, data }));
     });
     return () => {
       current = false;
+      generationRef.current += 1;
     };
-  }, [open, asked, added]);
+  }, [open, query, added, attempt, directoryKey]);
   const picked = new Set(held.map((one) => one.id));
   const pick = (option: AvalonCellPart) => {
     if (many) {
@@ -122,17 +166,28 @@ function PickField(props: {
     setOpen(false);
   };
   // Only once the host has answered for these very words, so nobody adds what is already there.
-  const add = listed?.words === text.trim() ? (listed.add ?? null) : null;
+  const add = listed === null ? null : (listed.add ?? null);
   const addLabel = avalonPickAddLabel(
     { options: (listed?.options ?? []).map((one) => ({ id: one.id ?? "", name: one.text })), add },
     text,
     m,
   );
-  const take = (made: AvalonCellPart) => {
+  const take = useEffectEvent((made: AvalonCellPart) => {
+    if (!mounted.current) return;
     props.onChange(many ? [...held.filter((one) => one.id !== made.id), made] : [made]);
     setText("");
     setAdded((count) => count + 1);
     setOpen(many);
+  });
+  const runAdd = () => {
+    if (add === null || props.disabled || adding) return;
+    setAdding(true);
+    void Promise.resolve()
+      .then(() => props.onAdd(add, text, take))
+      .catch(() => undefined)
+      .finally(() => {
+        if (mounted.current) setAdding(false);
+      });
   };
   const names = held.map((one) => one.text).join(", ");
   const limit = fontScale >= 1.3 ? 10 : FITS_BESIDE;
@@ -161,7 +216,7 @@ function PickField(props: {
               onChangeText={setText}
             />
           </View>
-          {found === "reading" ? (
+          {view._tag === "reading" ? (
             <View
               className="items-center py-4"
               accessible
@@ -170,21 +225,18 @@ function PickField(props: {
             >
               <AppActivityIndicator />
             </View>
-          ) : found === "failed" ? (
+          ) : view._tag === "failed" ? (
             <ListActionRow
               tone="accent"
               label={avalonRetryText(gt`Couldn't load these.`, m)}
-              onPress={() => {
-                setFound("reading");
-                void read(text.trim()).then(setFound);
-              }}
+              onPress={() => setAttempt((count) => count + 1)}
             />
-          ) : found.options.length === 0 ? (
+          ) : view.data.options.length === 0 ? (
             addLabel === null ? (
-              <ListRowLayout label={found.none ?? gt`Nothing found`} disabled />
+              <ListRowLayout label={view.data.none ?? gt`Nothing found`} disabled />
             ) : null
           ) : (
-            found.options.map((option) => (
+            view.data.options.map((option) => (
               <ListChoiceRow
                 key={option.id}
                 label={option.text}
@@ -200,8 +252,9 @@ function PickField(props: {
               icon="plus"
               tone="accent"
               label={addLabel}
-              disabled={props.disabled}
-              onPress={() => props.onAdd(add, text, take)}
+              loading={adding}
+              disabled={props.disabled || adding}
+              onPress={runAdd}
             />
           )}
         </>
@@ -242,6 +295,7 @@ export function EngineFormField({
   readonly choices: EngineChoices;
   readonly files: EngineFileChoices;
   readonly uploadFile: EngineFileUpload;
+  readonly onReleaseUploads?: ((ids: ReadonlyArray<string>) => void) | undefined;
   readonly onUploading: (uploading: boolean) => void;
   /** The form asks nothing else. */
   readonly alone: boolean;
@@ -254,6 +308,7 @@ export function EngineFormField({
   const { type } = field;
   const text = typeof value === "string" ? value : "";
   const [day = "", time = null] = text.split("T");
+  const [clearedTime, setClearedTime] = useState(0);
   const { label } = field;
   const { mark = null } = props;
   const body = () => {
@@ -339,20 +394,39 @@ export function EngineFormField({
               }
             />
             {type.time && day !== "" ? (
-              <TimeField
-                label={gt({ context: "time of day" })`Time`}
-                time={time}
-                shown={
-                  time === null
-                    ? gt`Any time`
-                    : [avalonEngineTime(`${day}T${time}`, context), avalonZoneBeside(day, context)]
-                        .filter(Boolean)
-                        .join(" ")
-                }
-                is24Hour={avalonEngineTime(`${day}T13:00`, context)?.includes("13")}
-                disabled={disabled}
-                onPick={(next) => onChange(`${day}T${next}`)}
-              />
+              <>
+                <TimeField
+                  key={clearedTime}
+                  label={gt({ context: "time of day" })`Time`}
+                  time={time}
+                  shown={
+                    time === null
+                      ? gt`Any time`
+                      : [
+                          avalonEngineTime(`${day}T${time}`, context),
+                          avalonZoneBeside(day, context),
+                        ]
+                          .filter(Boolean)
+                          .join(" ")
+                  }
+                  is24Hour={avalonEngineTime(`${day}T13:00`, context)?.includes("13")}
+                  disabled={disabled}
+                  onPick={(next) => onChange(`${day}T${next}`)}
+                />
+                {time === null ? null : (
+                  <ListActionRow
+                    icon="xmark"
+                    tone="accent"
+                    label={gt`Any time`}
+                    accessibilityLabel={gt`Clear time for ${{ field: label }}`}
+                    disabled={disabled}
+                    onPress={() => {
+                      setClearedTime((count) => count + 1);
+                      onChange(avalonClearDateTime(text));
+                    }}
+                  />
+                )}
+              </>
             ) : null}
           </>
         );
@@ -407,6 +481,7 @@ export function EngineFormField({
             alone={props.alone}
             choices={props.files}
             upload={props.uploadFile}
+            onReleaseUploads={props.onReleaseUploads}
             onUploading={props.onUploading}
             onChange={onChange}
           />

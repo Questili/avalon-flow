@@ -2,15 +2,10 @@ import { avalonEngineNow } from "@t3tools/client-runtime/avalon/engine/cells";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { avalonAddUndo, avalonMadeBy } from "@t3tools/client-runtime/avalon/engine/forms";
 import type { AvalonCellPart } from "@t3tools/client-runtime/avalon/engine/lookTypes";
-import {
-  avalonPickAdded,
-  avalonPickAddForm,
-  avalonPickAddNow,
-  type AvalonPickAdd,
-} from "@t3tools/client-runtime/avalon/engine/picks";
+import { avalonPickAdded, type AvalonPickAdd } from "@t3tools/client-runtime/avalon/engine/picks";
 import type { AvalonEngineDoable, AvalonEngineRow } from "@t3tools/contracts";
 import { useLocale, useMessages } from "gt-react-native";
-import { useId, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 
 import { useHardwareBack } from "../../../lib/backHandler";
 import { useNowMinuteMs } from "../../../lib/clock";
@@ -23,7 +18,7 @@ import {
   useAvalonHomeCurrency,
 } from "../state/useAvalonMoney";
 import { useAvalonWorkZone, type AvalonWorkTarget } from "../state/useAvalonWork";
-import { awaitEngineAdd, settleEngineAdd } from "./engineAdds";
+import { cancelEngineAdd, createEngineLinkedAddController, settleEngineAdd } from "./engineAdds";
 import { EngineForm } from "./EngineForm";
 import { engineLocale } from "./enginePage";
 import { avalonStepBecame } from "./engineUndo";
@@ -69,15 +64,19 @@ function Form(props: { readonly target: AvalonWorkTarget; readonly params: Param
   const locale = useLocale();
   const [typed, setTyped] = useState(false);
   const [busy, setBusy] = useState(false);
-  const leave = useAvalonAskBeforeDiscard(typed && !busy);
+  const [adding, setAdding] = useState(false);
+  const screenBusy = busy || adding;
+  const busyRef = useRef(false);
+  const mountedRef = useRef(true);
+  const leave = useAvalonAskBeforeDiscard(typed && !screenBusy);
   const saved = useRef(false);
   /** What was made, when its own page is what comes next: that page takes this form's place. */
   const made = useRef<{ readonly id: string; readonly kind: string }>(undefined);
   // A save is only known to be over at the next render, after the form asks to close.
-  useAvalonPreventRemove(busy, ({ data }) => {
+  useAvalonPreventRemove(screenBusy, ({ data }) => {
     if (saved.current) navigation.dispatch(data.action);
   });
-  useHardwareBack(busy, () => true);
+  useHardwareBack(screenBusy, () => true);
   const home = useAvalonHomeCurrency(target);
   const country = useAvalonCompanyCountry(target);
   const closed = useAvalonClosedDays(target);
@@ -92,6 +91,57 @@ function Form(props: { readonly target: AvalonWorkTarget; readonly params: Param
   const give = (made: AvalonCellPart | null) => {
     if (into !== undefined && made !== null) settleEngineAdd(into.key, made);
   };
+  const sendLinked = useEffectEvent((commands: Parameters<typeof send>[0]) => send(commands));
+  const pushLinked = useEffectEvent(
+    (next: {
+      readonly doable: AvalonEngineDoable;
+      readonly token: string;
+      readonly add: AvalonPickAdd;
+    }) => {
+      navigation.dispatch(
+        StackActions.push("AvalonEngineForm", {
+          ...target,
+          space: params.space,
+          doable: next.doable,
+          row: null,
+          today: params.today,
+          into: { key: next.token, add: next.add },
+        }),
+      );
+    },
+  );
+  const isFocused = useEffectEvent(() => navigation.isFocused());
+  const linkedAddRef = useRef<ReturnType<typeof createEngineLinkedAddController> | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tracks mounted lifecycle and disposes pending nested linked-add callbacks on unmount
+  useEffect(() => {
+    mountedRef.current = true;
+    const controller = createEngineLinkedAddController({
+      owner: key,
+      isBusy: () => busyRef.current,
+      isMounted: () => mountedRef.current,
+      isFocused: () => isFocused(),
+      onPendingChange: (pending) => {
+        if (mountedRef.current) setAdding(pending);
+      },
+      send: (commands) => sendLinked(commands),
+      pushForm: (next) => pushLinked(next),
+      m,
+    });
+    linkedAddRef.current = controller;
+    return () => {
+      mountedRef.current = false;
+      controller.dispose();
+      if (linkedAddRef.current === controller) linkedAddRef.current = null;
+    };
+  }, [key, m]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drops the parent's retained callback if this nested form is cancelled or dismissed
+  useEffect(() => {
+    const token = into?.key;
+    if (token === undefined) return;
+    return () => {
+      cancelEngineAdd(token);
+    };
+  }, [into?.key]);
   return (
     <EngineForm
       target={target}
@@ -108,12 +158,15 @@ function Form(props: { readonly target: AvalonWorkTarget; readonly params: Param
       choices={choices}
       files={avalonEngineFileChoices(target)}
       uploadFile={uploads.upload}
+      onReleaseUploads={uploads.release}
+      adding={adding}
       takeBack={takeBack}
       send={async (commands, before, files, stays) => {
         const [added, another] = commands;
         if (params.doable.adds !== undefined && added?.do === "move")
           return sendStep(added, avalonStepBecame(params.doable, before));
         const said = await send(commands, before, files);
+        if (said._tag === "done") uploads.claimed(files ?? [], stays);
         const by = avalonMadeBy(params.doable, said, params.stage);
         made.current = by?.alone === true ? by : undefined;
         if (into === undefined && added?.do === "add" && another === undefined) {
@@ -128,23 +181,7 @@ function Form(props: { readonly target: AvalonWorkTarget; readonly params: Param
         return said;
       }}
       onAdd={async (add, words, picked) => {
-        const now = avalonPickAddNow(add, words);
-        if (now !== null) {
-          const said = await send([now]);
-          const part = said._tag === "done" ? avalonPickAdded(add, said, [now], m) : null;
-          if (part !== null) return picked(part);
-        }
-        awaitEngineAdd(key, picked);
-        navigation.dispatch(
-          StackActions.push("AvalonEngineForm", {
-            ...target,
-            space: params.space,
-            doable: avalonPickAddForm(add, words),
-            row: null,
-            today: params.today,
-            into: { key, add },
-          }),
-        );
+        await linkedAddRef.current?.run(add, words, picked);
       }}
       onChoose={
         into === undefined
@@ -157,10 +194,13 @@ function Form(props: { readonly target: AvalonWorkTarget; readonly params: Param
             }
       }
       onTyped={setTyped}
-      onBusy={setBusy}
+      onBusy={(next) => {
+        busyRef.current = next;
+        setBusy(next);
+      }}
       onClose={() => navigation.goBack()}
       onSaved={() => {
-        uploads.saved();
+        uploads.claimed([], true);
         saved.current = true;
         leave();
         if (made.current === undefined) return navigation.goBack();
