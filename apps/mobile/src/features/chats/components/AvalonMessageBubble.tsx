@@ -1466,11 +1466,12 @@ export function AvalonPendingBubble(props: {
   const refs = entry.refs ?? [];
   // Only while it reads as refused or waiting: a "Sending…" bubble is on its way.
   const editable = (failed || queued) && avalonOutboxRetractable(entry);
-  // Edit keeps only the text, so a message with files is only deleted. A refused one may drop its
-  // references: one the reader can no longer point at would be refused every time.
+  // Edit restores text plus at most one doc ref and a resolvable reply quote; messages with
+  // files, multiple refs, or an unavailable quote offer Copy and confirmed Delete instead.
   const hasBody = entry.body.trim().length > 0;
+  const canRestoreQuote = entry.replyTo === undefined || props.replyQuote != null;
   const edit =
-    editable && hasBody && attachments.length === 0 && (failed || refs.length === 0)
+    editable && hasBody && attachments.length === 0 && refs.length <= 1 && canRestoreQuote
       ? props.onEdit
       : null;
   const [copied, setCopied] = useState(false);

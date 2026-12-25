@@ -1,6 +1,6 @@
 // oxlint-disable effecttsgo/global-date -- A message's time, read in a React handler outside an Effect runtime.
 import { useAtomValue } from "@effect/atom-react";
-import type { AvalonMessage, AvalonPresence } from "@t3tools/contracts";
+import type { AvalonMessage, AvalonMessageId, AvalonPresence } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { useEffect } from "react";
 
@@ -14,6 +14,7 @@ import {
   avalonWaitingRows,
   avalonWaitingRunGoing,
   type AvalonWaitingChat,
+  type AvalonWaitingItem,
   type AvalonWaitingRow,
   type AvalonWaitingState,
 } from "../avalonWaiting.ts";
@@ -33,7 +34,14 @@ export interface AvalonWaitingControls {
    * "added" once this device has saved it. "notOffered": nothing is going to wait behind, so the
    * caller sends it. "notSaved": nothing was kept; the caller keeps the text and says so.
    */
-  readonly add: (body: string) => Promise<"added" | "notOffered" | "notSaved">;
+  readonly add: (
+    body: string,
+    replyTo?: {
+      readonly messageId: AvalonMessageId;
+      readonly author: string;
+      readonly line: string;
+    } | null,
+  ) => Promise<"added" | "notOffered" | "notSaved">;
   /** Stop was pressed here on that wake-up. */
   readonly stopped: (wakeupId: string) => void;
   readonly sendNow: (id: string) => Promise<void>;
@@ -41,6 +49,14 @@ export interface AvalonWaitingControls {
   readonly remove: (id: string) => Promise<void>;
   /** Takes the message out for the composer to edit; null if another window has it or it is gone. */
   readonly take: (id: string) => Promise<string | null>;
+  /**
+   * Atomically claims and validates the full item (body and any quoted reply) before removing it.
+   * When `accept` returns false, the item stays untouched at its original position and held state.
+   */
+  readonly takeItem?: (
+    id: string,
+    accept?: (item: AvalonWaitingItem) => boolean,
+  ) => Promise<AvalonWaitingItem | null>;
 }
 
 /**
@@ -104,12 +120,18 @@ export function useAvalonWaiting(
     offered,
     rows,
     count: avalonWaitingCount(rows),
-    add: async (body) => {
+    add: async (body, replyTo) => {
       if (key === null || view === null) return "notOffered";
       const message = {
         id: store.makeId(),
         body,
         createdAt: new Date(avalonNowMs()).toISOString(),
+        ...(replyTo == null
+          ? {}
+          : {
+              replyTo: replyTo.messageId,
+              replyQuote: { author: replyTo.author, line: replyTo.line },
+            }),
       };
       return watcher.add(key, message.id, (current) => avalonWaitingAdd(current, view, message));
     },
@@ -129,6 +151,7 @@ export function useAvalonWaiting(
       if (key !== null) await watcher.remove(key, id);
     },
     take: async (id) => (key === null ? null : watcher.take(key, id)),
+    takeItem: async (id, accept) => (key === null ? null : watcher.takeItem(key, id, accept)),
   };
 }
 

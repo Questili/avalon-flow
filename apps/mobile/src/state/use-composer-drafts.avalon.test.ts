@@ -86,6 +86,7 @@ import { createAvalonOutbox } from "@t3tools/client-runtime/avalon/avalonOutbox"
 import { AvalonChatId } from "@t3tools/contracts";
 import { AtomRegistry } from "effect/reactivity";
 import { avalonDraftKey } from "../features/chats/state/avalonDraftKey";
+import { avalonRescueDraft } from "../features/chats/state/avalonRescueDraft";
 import { sendAvalonDraft } from "../features/chats/state/avalonSendDraft";
 import { avalonStageInBox, avalonSharedFileDraft } from "../features/chats/state/avalonStageInBox";
 import { appAtomRegistry } from "./atom-registry";
@@ -377,7 +378,7 @@ describe("a chat's Send keeps the box until the outbox has the message on disk",
 
   it.each([
     ["the disk is full", { full: true }, 200, "notSaved"],
-    ["the outbox is full", { full: false }, 0, "refused"],
+    ["the outbox is full", { full: false }, 0, "full"],
   ] as const)("%s: every word and file stays, none swept", async (_name, disk, cap, outcome) => {
     const sent = await fill();
     const outbox = send(disk, cap);
@@ -560,19 +561,115 @@ describe("a chat's Send of words alone, whose box emptied at the tap", () => {
     expect(getComposerDraftSnapshot(key).text).toBe("ok s");
   });
 
-  // An outbox file that can't be read rejected the send, and its words were in neither place.
-  it("refuses when the outbox can't be read, so the words can go back in the box", async () => {
+  // An outbox file that can't be read fails explicitly so the composer restores text and explains why.
+  it("reports failed when enqueue throws and tooLong when over the limit", async () => {
     const sent = await tapped("Rent for March");
-    const outcome = await sendAvalonDraft(
-      key,
-      sent,
-      async () => {
-        throw new Error("outbox unreadable");
+    expect(
+      await sendAvalonDraft(
+        key,
+        sent,
+        async () => {
+          throw new Error("outbox unreadable");
+        },
+        async () => null,
+        true,
+      ),
+    ).toBe("failed");
+    expect(
+      await sendAvalonDraft(
+        key,
+        sent,
+        async () => ({ _tag: "too_long" }),
+        async () => null,
+        true,
+      ),
+    ).toBe("tooLong");
+  });
+});
+
+describe("avalonRescueDraft on a lost chat", () => {
+  it("keeps text and attachments intact when clipboard copy fails, then clears only after copy succeeds", async () => {
+    setup();
+    await waitForComposerDraftsLoaded();
+    setComposerDraftText(key, "Important note");
+    const failed = await avalonRescueDraft(host, "org-1", "chat-1", {
+      copyText: async () => {
+        throw new Error("clipboard denied");
       },
-      async () => null,
-      true,
-    );
-    expect(outcome).toBe("refused");
+    });
+    expect(failed._tag).toBe("copyFailed");
+    expect(getComposerDraftSnapshot(key).text).toBe("Important note");
+
+    const refusedFalse = await avalonRescueDraft(host, "org-1", "chat-1", {
+      copyText: async () => false,
+    });
+    expect(refusedFalse._tag).toBe("copyFailed");
+    expect(getComposerDraftSnapshot(key).text).toBe("Important note");
+
+    const copied: Array<string> = [];
+    const ok = await avalonRescueDraft(host, "org-1", "chat-1", {
+      copyText: async (text) => {
+        copied.push(text);
+        return true;
+      },
+    });
+    expect(ok).toEqual({ _tag: "copied" });
+    expect(copied).toEqual(["Important note"]);
+    expect(getComposerDraftSnapshot(key)).toEqual({ text: "", attachments: [] });
+  });
+
+  it("preserves attachments when text copies and offers explicit discard", async () => {
+    setup();
+    await waitForComposerDraftsLoaded();
+    setComposerDraftText(key, "See attached");
+    appendComposerDraftAttachments(key, [quote]);
+    updateComposerDraftSettings(key, { inlineReferences: false });
+
+    const copied: Array<string> = [];
+    const rescued = await avalonRescueDraft(host, "org-1", "chat-1", {
+      copyText: async (text) => {
+        copied.push(text);
+        return true;
+      },
+    });
+    expect(rescued._tag).toBe("copiedTextKeptAttachments");
+    expect(copied).toEqual(["See attached"]);
+    expect(getComposerDraftSnapshot(key)).toMatchObject({
+      text: "",
+      attachments: [quote],
+    });
+    if (rescued._tag === "copiedTextKeptAttachments") rescued.discard();
+    expect(getComposerDraftSnapshot(key)).toEqual({ text: "", attachments: [] });
+  });
+
+  it("never wipes an attachment-only draft automatically", async () => {
+    setup();
+    await waitForComposerDraftsLoaded();
+    appendComposerDraftAttachments(key, [quote]);
+    updateComposerDraftSettings(key, { inlineReferences: false });
+
+    const rescued = await avalonRescueDraft(host, "org-1", "chat-1", {
+      copyText: async () => true,
+    });
+    expect(rescued._tag).toBe("attachmentsOnly");
+    expect(getComposerDraftSnapshot(key).attachments).toEqual([quote]);
+  });
+
+  it("keeps the draft intact if the screen unmounts or chat returns while clipboard write is pending", async () => {
+    setup();
+    await waitForComposerDraftsLoaded();
+    setComposerDraftText(key, "Still writing");
+    let active = true;
+    const finishCopy = Promise.withResolvers<boolean>();
+    const rescuing = avalonRescueDraft(host, "org-1", "chat-1", {
+      copyText: () => finishCopy.promise,
+      shouldClear: () => active,
+    });
+    // Caller unmounts before clipboard resolves.
+    active = false;
+    finishCopy.resolve(true);
+    expect(await rescuing).toEqual({ _tag: "aborted" });
+    expect(getComposerDraftSnapshot(key).text).toBe("Still writing");
   });
 });
 

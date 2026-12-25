@@ -1,6 +1,25 @@
+import type { AvalonPendingRef } from "@t3tools/client-runtime/avalon/avalonPendingRef";
+import {
+  avalonRestorePlan,
+  type AvalonComposerDraftState,
+} from "@t3tools/client-runtime/avalon/avalonWaiting";
+import type { AvalonReplyTarget } from "@t3tools/client-runtime/avalon/react/useAvalonComposerState";
+
+export { avalonRestorePlan, type AvalonComposerDraftState };
+
 /** Put the unsent words back in front of the current draft, without trimming either. */
 export const avalonRestoredDraft = (body: string, typed: string) =>
   typed.length === 0 ? body : `${body}\n\n${typed}`;
+
+/** Structured context carried back into the composer by Edit or Undo. */
+export interface AvalonRestorableContext {
+  readonly replyTarget: AvalonReplyTarget | null;
+  readonly pendingRef: AvalonPendingRef | null;
+}
+
+export interface AvalonRestorableDraft extends AvalonRestorableContext {
+  readonly body: string;
+}
 
 /** What the last send took from the chat's box, when, and the field's text still holding it. */
 export interface AvalonSentWords {
