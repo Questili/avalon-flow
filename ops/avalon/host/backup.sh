@@ -240,6 +240,17 @@ prune_expired() {
 umask 077
 DAY="$(date +%F)"
 NAME="avalon-$DAY"
+# A new server that hasn't been restored yet would put its empty company over the lost one's newest copy.
+if [ -n "$REMOTE" ]; then
+  THEIRS="$(away dump --tag avalon-nightly latest "/$NAME/userdata/environment-id" 2>/dev/null || true)"
+else
+  NEWEST="$(printf '%s\n' "$DEST"/avalon-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] | LC_ALL=C sort | tail -n1)"
+  THEIRS="$(cat "$NEWEST/userdata/environment-id" 2>/dev/null || true)"
+fi
+OURS="$(cat "$USERDATA/environment-id" 2>/dev/null || true)"
+if [ -n "$THEIRS" ] && [ -n "$OURS" ] && [ "$THEIRS" != "$OURS" ]; then
+  die "the newest copy at ${REMOTE:-$DEST} is another company's (environment-id $THEIRS, this host's is $OURS). To bring that company back here, run restore.sh first. Otherwise give this host a folder of its own."
+fi
 while IFS= read -r left; do
   remove "$left" || echo "backup.sh: couldn't remove $left, left by a stopped run." >&2
 done < <(find "$DEST" -mindepth 1 -maxdepth 1 -type d -name '.avalon-*' -mmin "$LEFT_FOR")

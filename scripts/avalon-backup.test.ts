@@ -109,6 +109,10 @@ ls -A "$HOME/backup/avalon-$(date +%F)/userdata"
 good="$(sed -n 's/.*"lastGoodAt":\([0-9]*\).*/\1/p' "$STATUS")"
 sed 's/[0-9]\{13\}/<ms>/g; s/"bytes":[0-9]*/"bytes":<n>/' "$STATUS"
 [ -e "$HOME/backup/avalon-$(date +%F)/userdata/avalon-backup-status.json" ] || echo "not in the backup"
+echo 22222222-2222-4222-8222-222222222222 > "$HOME/.t3/userdata/environment-id"
+backup
+cat "$HOME/backup/avalon-$(date +%F)/userdata/environment-id"
+echo 11111111-1111-4111-8111-111111111111 > "$HOME/.t3/userdata/environment-id"
 mv "$DB" "$DB.good"
 : > "$DB"
 backup
@@ -127,6 +131,8 @@ sed 's/[0-9]\{13\}/<ms>/g; s|"error":".*"|"error":<said>|' "$STATUS"`);
         "statev2.sqlite",
         '{"ranAt":<ms>,"ok":true,"lastGoodAt":<ms>,"bytes":<n>,"error":""}',
         "not in the backup",
+        "status 1",
+        "11111111-1111-4111-8111-111111111111",
         "status 1",
         "1",
         "status 1",
@@ -153,6 +159,7 @@ for last; do :; done
 echo "$*" | sed -E 's/[0-9]{4}-[0-9]{2}-[0-9]{2}/<day>/; s|[0-9]+/14|<n>/14|' >> "$HOME/sent"
 case "$1" in
   backup) [ -s "$last/userdata/statev2.sqlite" ] && [ ! -e "$HOME/down" ] ;;
+  dump) cat "$HOME/theirs" ;;
 esac
 SH
 chmod +x "$HOME/stubs/restic"
@@ -166,6 +173,7 @@ backup
 echo secret > "$HOME/.config/avalon/backup-password"
 backup
 touch "$HOME/down"; backup; rm "$HOME/down"
+echo 22222222-2222-4222-8222-222222222222 > "$HOME/theirs"; backup; rm "$HOME/theirs"
 rm "$HOME/.t3/userdata/environment-id"; backup`);
       expect(
         out.map((line) => line.replace(/"no password at .*"/, "<no password>")),
@@ -175,6 +183,7 @@ rm "$HOME/.t3/userdata/environment-id"; backup`);
         ".avalon-2020-01-01.left",
         '"ok":false <no password>',
         "status 0",
+        "dump --tag avalon-nightly latest /avalon-<day>/userdata/environment-id",
         "unlock",
         "backup --tag avalon-nightly avalon-<day>",
         "forget --tag avalon-nightly --tag avalon-refused --group-by tags --keep-daily 14 --prune",
@@ -182,11 +191,17 @@ rm "$HOME/.t3/userdata/environment-id"; backup`);
         "lock",
         '"ok":true ""',
         "status 1",
+        "dump --tag avalon-nightly latest /avalon-<day>/userdata/environment-id",
         "unlock",
         "backup --tag avalon-nightly avalon-<day>",
         "lock",
         `"ok":false "couldn't send the copy to sftp:away:/repo."`,
         "status 1",
+        "dump --tag avalon-nightly latest /avalon-<day>/userdata/environment-id",
+        "lock",
+        `"ok":false "the newest copy at sftp:away:/repo is another company's (environment-id 22222222-2222-4222-8222-222222222222, this host's is 11111111-1111-4111-8111-111111111111). To bring that company back here, run restore.sh first. Otherwise give this host a folder of its own."`,
+        "status 1",
+        "dump --tag avalon-nightly latest /avalon-<day>/userdata/environment-id",
         "unlock",
         "backup --tag avalon-refused avalon-<day>",
         "lock",
