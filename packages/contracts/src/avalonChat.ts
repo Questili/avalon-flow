@@ -1175,6 +1175,11 @@ export const AvalonChatSummary = Schema.Struct({
   unread: NonNegativeInt,
   /** An agent in the chat is on a live wake-up. Absent from servers without it. */
   working: Schema.optional(Schema.Boolean),
+  /**
+   * When a stalled agent run in the chat last gave a sign of life; absent while moving or from
+   * older hosts.
+   */
+  stalledSince: Schema.optional(IsoDateTime),
   /** Active wakes in this chat; absent when none are known or from older hosts. */
   activeWakeups: Schema.optional(Schema.Array(AvalonActiveWakeup)),
   /**

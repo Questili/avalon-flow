@@ -14,10 +14,12 @@ import { AVALON_HOME } from "@t3tools/client-runtime/avalon/avalonHome";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import {
   AVALON_THREAD_GROUP_COPY,
-  AVALON_WAITS_FOR_STALLED_MS,
+  avalonWaitsForStalledReason,
+  formatAvalonStalledReason,
   selectAvalonInboxView,
   type AvalonWaitsForGroup,
 } from "@t3tools/client-runtime/avalon/avalonInboxModel";
+import { toServerClock } from "@t3tools/client-runtime/clock";
 import { AVALON_PAUSED_CHAT } from "@t3tools/client-runtime/avalon/avalonPausedChat";
 import {
   formatAvalonTime,
@@ -64,7 +66,6 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { AvalonHomeHeading, AvalonHomeNews } from "./components/AvalonHomeNews";
 import { AvalonScrollView } from "./components/AvalonScrollView";
 import { AvalonScreenState } from "./components/AvalonScreenState";
-import { AvalonStatusChip } from "./components/AvalonStatusChip";
 import { AvalonWaitingAsk } from "./components/AvalonWaitingAsk";
 import { AvalonWaitsForRow } from "./components/AvalonWaitsForRow";
 import { AvalonFoldSection } from "./components/AvalonWorkPieces";
@@ -240,19 +241,17 @@ export function AvalonWaitingScreen() {
           <AvalonScreenState state={state} onRetry={retry}>
             {(ready) => {
               const view = readyView ?? selectAvalonInboxView(ready.inbox.value);
+              const statusNowMs = toServerClock(ready.environmentId, nowMs);
               const rows = avalonChatListRows(view, directory, paused);
-              const chatGroups = avalonChatListGroups(rows, view, nowMs);
+              const chatGroups = avalonChatListGroups(rows, view, statusNowMs);
               const waitingOnOthersChats = chatGroups.waitingOnOthers.flatMap((row) => {
                 const status = chatGroups.statuses.get(row);
-                return status === "stalled" || status === "covered" ? [{ row, status }] : [];
+                return status === "stalled" || status === "covered"
+                  ? [{ row, status, stalledReason: chatGroups.stalledReasons.get(row) }]
+                  : [];
               });
               const isWaitsForStalled = (group: AvalonWaitsForGroup) =>
-                group.items.some((item) => {
-                  const createdAt = Date.parse(item.createdAt);
-                  return (
-                    !Number.isNaN(createdAt) && nowMs - createdAt >= AVALON_WAITS_FOR_STALLED_MS
-                  );
-                });
+                avalonWaitsForStalledReason(group, statusNowMs) !== null;
               const orderedWaitsFor = [...view.waitsFor].sort(
                 (a, b) => Number(isWaitsForStalled(b)) - Number(isWaitsForStalled(a)),
               );
@@ -289,15 +288,21 @@ export function AvalonWaitingScreen() {
                     </View>
                     {waitingOnOthersChats.length === 0 ? null : (
                       <ListSection>
-                        {waitingOnOthersChats.map(({ row, status }) => {
+                        {waitingOnOthersChats.map(({ row, status, stalledReason }) => {
                           const stalled = status === "stalled";
+                          const reasonText =
+                            stalledReason === undefined
+                              ? null
+                              : formatAvalonStalledReason(stalledReason, statusNowMs, m);
                           const description = row.paused
                             ? m(AVALON_PAUSED_CHAT.label)
-                            : row.working
-                              ? "Working…"
-                              : row.author === null
-                                ? row.preview
-                                : `${row.author}: ${row.preview}`;
+                            : reasonText !== null
+                              ? reasonText
+                              : row.working
+                                ? "Working…"
+                                : row.author === null
+                                  ? row.preview
+                                  : `${row.author}: ${row.preview}`;
                           return (
                             <ListRow
                               key={row.chat.chatId}
@@ -315,14 +320,10 @@ export function AvalonWaitingScreen() {
                               description={description}
                               {...(stalled
                                 ? {
-                                    meta: (
-                                      <View className="flex-row pt-0.5">
-                                        <AvalonStatusChip
-                                          tone="warning"
-                                          label={AVALON_THREAD_GROUP_COPY.stalled}
-                                        />
-                                      </View>
-                                    ),
+                                    spokenDescription:
+                                      reasonText === null
+                                        ? AVALON_THREAD_GROUP_COPY.stalled
+                                        : `${AVALON_THREAD_GROUP_COPY.stalled}: ${reasonText}`,
                                   }
                                 : { detail: AVALON_THREAD_GROUP_COPY.covered })}
                               onPress={() =>
@@ -338,16 +339,22 @@ export function AvalonWaitingScreen() {
                       </ListSection>
                     )}
                     {orderedWaitsFor.map((group) => {
-                      const stalled = isWaitsForStalled(group);
+                      const stalled = avalonWaitsForStalledReason(group, statusNowMs);
+                      const reasonText =
+                        stalled === null
+                          ? null
+                          : formatAvalonStalledReason(stalled, statusNowMs, m);
+                      const title = AVALON_WAITS_FOR_COPY.fold(group.name, group.items.length);
                       return (
                         <AvalonFoldSection
                           key={group.personId}
-                          title={AVALON_WAITS_FOR_COPY.fold(group.name, group.items.length)}
-                          summary={
-                            stalled
-                              ? AVALON_THREAD_GROUP_COPY.stalled
-                              : AVALON_THREAD_GROUP_COPY.covered
-                          }
+                          title={title}
+                          summary={reasonText ?? AVALON_THREAD_GROUP_COPY.covered}
+                          {...(reasonText === null
+                            ? {}
+                            : {
+                                accessibilityLabel: `${title}. ${AVALON_THREAD_GROUP_COPY.stalled}: ${reasonText}.`,
+                              })}
                         >
                           {group.items.map((item) => {
                             const row = avalonWaitingRowView(

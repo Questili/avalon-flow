@@ -9624,6 +9624,8 @@
   "c3b74ba91e0e8485": "Status indisponível",
   "0e9c72718fd411b6": "Para informação",
   "9837b7e766802c65": ["Agora: ", ["state"]],
+  "ba32c095c2817865": ["Sem progresso há ", ["elapsed"]],
+  "90a8886713cfd146": [["who"], " não responde há ", ["elapsed"]],
   "abb85bb01eedbfc6": "Conecte uma conta de IA para que seus agentes possam responder.",
   "3f8b7bb6d0fa3917": "Ainda não há nenhuma conta de IA conectada no computador do Avalon Flow. Entre em uma e volte.",
   "91fe98211115799a": "Ainda não há nenhuma conta de IA conectada no computador do Avalon Flow. Peça ao proprietário para entrar em uma.",

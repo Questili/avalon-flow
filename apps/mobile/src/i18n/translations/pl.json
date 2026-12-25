@@ -10306,6 +10306,8 @@
   "c3b74ba91e0e8485": "Status niedostępny",
   "0e9c72718fd411b6": "Do wiadomości",
   "9837b7e766802c65": ["Teraz: ", ["state"]],
+  "ba32c095c2817865": ["Brak postępów od ", ["elapsed"]],
+  "90a8886713cfd146": [["who"], " nie odpowiada od ", ["elapsed"]],
   "abb85bb01eedbfc6": "Połącz konto AI, aby twoi agenci mogli odpowiadać.",
   "3f8b7bb6d0fa3917": "Na komputerze Avalon Flow nie jest jeszcze zalogowane żadne konto AI. Zaloguj się na jedno i wróć.",
   "91fe98211115799a": "Na komputerze Avalon Flow nie jest jeszcze zalogowane żadne konto AI. Poproś właściciela, aby zalogował jedno.",

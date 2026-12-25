@@ -14544,6 +14544,8 @@
   "c3b74ba91e0e8485": "Status ej tillgänglig",
   "0e9c72718fd411b6": "För information",
   "9837b7e766802c65": ["Nu: ", ["state"]],
+  "ba32c095c2817865": ["Inga framsteg på ", ["elapsed"]],
+  "90a8886713cfd146": [["who"], " har inte svarat på ", ["elapsed"]],
   "abb85bb01eedbfc6": "Anslut ett AI-konto så att dina agenter kan svara.",
   "3f8b7bb6d0fa3917": "Inget AI-konto är inloggat på Avalon Flows dator än. Logga in på ett och kom sedan tillbaka.",
   "91fe98211115799a": "Inget AI-konto är inloggat på Avalon Flows dator än. Be ägaren att logga in på ett.",

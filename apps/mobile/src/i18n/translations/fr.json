@@ -9691,6 +9691,8 @@
   "c3b74ba91e0e8485": "Statut indisponible",
   "0e9c72718fd411b6": "Pour information",
   "9837b7e766802c65": ["Actuellement : ", ["state"]],
+  "ba32c095c2817865": ["Aucun progrès depuis ", ["elapsed"]],
+  "90a8886713cfd146": [["who"], " n’a pas répondu depuis ", ["elapsed"]],
   "abb85bb01eedbfc6": "Connectez un compte d’IA pour que vos agents puissent répondre.",
   "3f8b7bb6d0fa3917": "Aucun compte d’IA n’est encore connecté sur l’ordinateur d’Avalon Flow. Connectez-en un, puis revenez.",
   "91fe98211115799a": "Aucun compte d’IA n’est encore connecté sur l’ordinateur d’Avalon Flow. Demandez au propriétaire d’en connecter un.",

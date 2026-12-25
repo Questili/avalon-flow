@@ -9166,6 +9166,8 @@
   "c3b74ba91e0e8485": "Status unavailable",
   "0e9c72718fd411b6": "For information",
   "9837b7e766802c65": ["Now: ", ["state"]],
+  "ba32c095c2817865": ["No progress for ", ["elapsed"]],
+  "90a8886713cfd146": [["who"], " hasn't answered for ", ["elapsed"]],
   "abb85bb01eedbfc6": "Connect an AI account so your agents can reply.",
   "3f8b7bb6d0fa3917": "No AI account is signed in on Avalon Flow's computer yet. Sign one in and come back.",
   "91fe98211115799a": "No AI account is signed in on Avalon Flow's computer yet. Ask the owner to sign one in.",

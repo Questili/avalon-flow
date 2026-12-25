@@ -24,7 +24,6 @@ import { AVALON_PAUSED_CHAT } from "@t3tools/client-runtime/avalon/avalonPausedC
 import { useMessages } from "gt-react-native";
 import { AvalonAvatar } from "./AvalonAvatar";
 import { AvalonChatSwipe, type AvalonChatSwipeAction } from "./AvalonChatSwipe";
-import { AvalonStatusChip } from "./AvalonStatusChip";
 import { AVALON_TASK_MARK_SIZE, AvalonTaskChatMark } from "./AvalonWorkStateSymbol";
 import { useAvalonTaskDiscussWords } from "./avalonTaskDiscussWords";
 import { avalonLines, useAvalonTextGrows } from "./avalonTextGrows";
@@ -62,6 +61,8 @@ export function AvalonChatRow(props: {
   readonly draft?: string | null;
   /** Thread waiting status from `avalonChatListGroups`; unset outside the grouped inbox. */
   readonly status?: AvalonThreadStatus;
+  /** Short reason when `status === "stalled"`, shown in place of a bare badge. */
+  readonly stalledReason?: string | null;
 }) {
   const { row } = props;
   const { view } = row;
@@ -78,7 +79,9 @@ export function AvalonChatRow(props: {
     row.needsYou || props.status === undefined
       ? null
       : props.status === "stalled"
-        ? `${AVALON_THREAD_GROUP_COPY.stalled}.`
+        ? props.stalledReason
+          ? `${AVALON_THREAD_GROUP_COPY.stalled}: ${props.stalledReason}.`
+          : `${AVALON_THREAD_GROUP_COPY.stalled}.`
         : props.status === "covered"
           ? `${AVALON_THREAD_GROUP_COPY.covered}.`
           : null;
@@ -171,14 +174,19 @@ export function AvalonChatRow(props: {
             >
               {resolve(AVALON_PAUSED_CHAT.label)}
             </Text>
+          ) : props.stalledReason ? (
+            <Text
+              textRole="footnote"
+              numberOfLines={avalonLines(1, grows)}
+              className="min-w-0 flex-1 font-t3-medium text-warning-foreground"
+            >
+              {props.stalledReason}
+            </Text>
           ) : row.working ? (
             <Text
               textRole="footnote"
               numberOfLines={avalonLines(1, grows)}
-              className={cn(
-                "min-w-0 flex-1 font-t3-medium",
-                props.status === "stalled" ? "text-warning-foreground" : "text-primary",
-              )}
+              className="min-w-0 flex-1 font-t3-medium text-primary"
             >
               Working…
             </Text>
@@ -199,9 +207,6 @@ export function AvalonChatRow(props: {
               tintColorClassName="accent-icon-muted"
               type="monochrome"
             />
-          ) : null}
-          {props.status === "stalled" ? (
-            <AvalonStatusChip tone="warning" label={AVALON_THREAD_GROUP_COPY.stalled} />
           ) : null}
           {row.mark > 0 ? (
             <View className="min-w-5 items-center rounded-full bg-primary px-1.5 py-0.5">

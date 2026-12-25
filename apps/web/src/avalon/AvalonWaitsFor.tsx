@@ -1,4 +1,9 @@
-import type { AvalonWaitsForGroup } from "@t3tools/client-runtime/avalon/avalonInboxModel";
+import {
+  AVALON_THREAD_GROUP_COPY,
+  avalonWaitsForStalledReason,
+  formatAvalonStalledReason,
+  type AvalonWaitsForGroup,
+} from "@t3tools/client-runtime/avalon/avalonInboxModel";
 import {
   AVALON_WAITS_FOR_COPY,
   type AvalonDirectory,
@@ -6,6 +11,7 @@ import {
   avalonWaitsForDetail,
 } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import type { AvalonChatSummary } from "@t3tools/contracts";
+import { useMessages } from "gt-react";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -20,6 +26,7 @@ export function AvalonWaitsForFolds(props: {
   readonly groups: ReadonlyArray<AvalonWaitsForGroup>;
   readonly chats: ReadonlyArray<AvalonChatSummary>;
   readonly directory: AvalonDirectory;
+  readonly nowMs: number;
 }) {
   return props.groups.map((group) => (
     <AvalonWaitsForFold key={group.personId} {...props} group={group} />
@@ -30,22 +37,36 @@ function AvalonWaitsForFold(props: {
   readonly group: AvalonWaitsForGroup;
   readonly chats: ReadonlyArray<AvalonChatSummary>;
   readonly directory: AvalonDirectory;
+  readonly nowMs: number;
 }) {
-  const { group } = props;
+  const { group, nowMs } = props;
+  const m = useMessages();
   const [open, setOpen] = useState(false);
+  const stalled = avalonWaitsForStalledReason(group, nowMs);
+  const stalledReason = stalled === null ? null : formatAvalonStalledReason(stalled, nowMs, m);
+  const foldLabel = AVALON_WAITS_FOR_COPY.foldLabel(group.items.length, group.name);
   return (
     <div className="flex flex-col">
       <Button
         variant="ghost"
         size="sm-multiline"
         aria-expanded={open}
-        aria-label={AVALON_WAITS_FOR_COPY.foldLabel(group.items.length, group.name)}
+        aria-label={
+          stalledReason === null
+            ? foldLabel
+            : `${foldLabel}. ${AVALON_THREAD_GROUP_COPY.stalled}: ${stalledReason}.`
+        }
         className="justify-start"
         onClick={() => setOpen((current) => !current)}
       >
         {open ? <ChevronDownIcon /> : <ChevronRightIcon />}
-        <span className="min-w-0 flex-1 text-start font-medium">
-          {AVALON_WAITS_FOR_COPY.fold(group.name, group.items.length)}
+        <span className="flex min-w-0 flex-1 flex-col text-start">
+          <span className="font-medium">
+            {AVALON_WAITS_FOR_COPY.fold(group.name, group.items.length)}
+          </span>
+          {stalledReason === null ? null : (
+            <span className="text-xs font-normal text-warning-foreground">{stalledReason}</span>
+          )}
         </span>
         <Badge size="sm" variant="outline">
           {group.items.length}
