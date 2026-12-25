@@ -573,6 +573,48 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
       }).pipe(Effect.provide(makeLayer())),
   );
 
+  it.effect("says how much is still to pay, and nothing where money isn't what it waits for", () =>
+    Effect.gen(function* () {
+      yield* seedOrg(CLINIC_YAML);
+      const usd = (minor: number) => ({ minor, currency: "USD" });
+      const bought = { currency: "USD", bought: "2026-12-20" };
+      yield* actAs(rhea, [
+        {
+          do: "add",
+          kind: "expenses",
+          as: "power",
+          with: { ...bought, what: "Power", amount: usd(9_000) },
+        },
+        {
+          do: "add",
+          kind: "money_out",
+          with: {
+            expense: "$power",
+            how: "company paid",
+            amount: usd(2_500),
+            paid_on: "2026-12-21",
+          },
+        },
+        {
+          do: "add",
+          kind: "expenses",
+          with: { ...bought, what: "Shoes", amount: usd(4_000), funded_by: dev, payback: "owed" },
+        },
+        {
+          do: "add",
+          kind: "tasks",
+          with: { what: "Call the plumber", owner: rhea, due: "2026-12-22" },
+        },
+      ]);
+      const { items } = yield* decodeWaitsResult(yield* encodeWaitsResult(yield* waitingOn(rhea)));
+      assert.deepStrictEqual(Object.fromEntries(items.map((item) => [item.title, item.amount])), {
+        Power: usd(6_500),
+        Shoes: usd(4_000),
+        "Call the plumber": undefined,
+      });
+    }).pipe(Effect.provide(makeLayer())),
+  );
+
   it.effect(
     "feeds Waiting on you, AvalonOpen counts, and per-Space badges across live Spaces without leaks",
     () =>

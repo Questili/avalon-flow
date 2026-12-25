@@ -1,5 +1,6 @@
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { AVALON_BILLS } from "@t3tools/client-runtime/avalon/avalonBills";
+import { avalonMoneyText } from "@t3tools/client-runtime/avalon/avalonLists";
 import {
   type AvalonOpenBillBatch,
   avalonSpaceWaitDetail,
@@ -77,6 +78,7 @@ export function EngineWaitsList(props: {
             }
             label={row.item.title}
             description={avalonSpaceWaitDetail(row.item, now)}
+            {...(row.item.amount === undefined ? {} : { detail: avalonMoneyText(row.item.amount) })}
             onPress={() => props.onOpen(row.item.space, row.item.recordId)}
           />
         ),
