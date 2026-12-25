@@ -1165,6 +1165,42 @@ it.effect.each([
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect.each([
+  { given: "nothing", quiet: true },
+  { given: "a fact", quiet: false },
+  { given: "two lines", quiet: false },
+  { given: "an afternoon", quiet: false },
+])("a morning's one line goes without a page only when it had nothing to tell ($given)", (row) =>
+  Effect.gen(function* () {
+    const { bridge, orgId, wakeupId, complete, sql, posted } = yield* setupSend({
+      sendOnly: "default",
+      event: checkInEvent(row.given === "an afternoon" ? "checkin-afternoon" : "checkin-morning"),
+    });
+    if (row.given === "a fact")
+      yield* sql`INSERT INTO avalon_pulse_told (org_id, person_id, fact_key, event_id, sig, told_at)
+        SELECT org_id, 'owner', 'invoice:INV-7:overdue', event_id, 's', 0 FROM avalon_events
+        WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`;
+    const line = "Nothing needs you this morning.";
+    const sent = bridge.send({
+      orgId,
+      wakeupId,
+      text: row.given === "two lines" ? `${line}\nNothing is due.` : line,
+      level: "now",
+    });
+    if (!row.quiet) {
+      assert.strictEqual((yield* Effect.flip(sent)).reason, "page owed");
+      return;
+    }
+    yield* sent;
+    yield* complete;
+    // Drawn under the app's own greeting, as every morning check-in is.
+    assert.deepStrictEqual(
+      (yield* posted).map((post) => post.body),
+      [`## Today\n\n${line}`],
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect.each(["nothing more", "an answer"] as const)(
   "a check-in's kept text posts as when it was sent, and a message after it keeps its own answer (%s)",
   (after) =>

@@ -34,13 +34,16 @@ const names = (list: string): ReadonlySet<string> => new Set(list.split(" "));
 const JOINS = names("a abbr b code em i mark s small strong sub sup u wbr");
 const SAME_LINE = names("button img input label span td th tspan");
 const VOID = names("area base br col embed hr img input link meta source track wbr");
-/** An open element its next sibling closes, as `<p>one<p>two` does. */
+/** Blocks a paragraph can't hold, so each ends an open one: `<p>one<div>two</div>`. */
+const ENDS_PARAGRAPH =
+  "p div ul ol dl table h1 h2 h3 h4 h5 h6 section article header footer nav aside blockquote pre hr form figure";
+/** The open elements each tag closes when it starts, as the second `<p>` in `<p>one<p>two` does. */
 const CLOSED_BY: Readonly<Record<string, ReadonlySet<string>>> = {
+  ...Object.fromEntries(ENDS_PARAGRAPH.split(" ").map((tag) => [tag, names("p")])),
   dd: names("dd dt"),
   dt: names("dd dt"),
   li: names("li"),
   option: names("option"),
-  p: names("p"),
   td: names("td th"),
   th: names("td th"),
   tr: names("td th tr"),

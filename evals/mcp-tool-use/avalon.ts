@@ -220,6 +220,7 @@ import {
   OUTSIDE_NOT_LISTED_LINE,
   MAIL_DIGEST_LINE,
   MAIL_DIGEST_OWN_LINE,
+  MORNING_RULE,
   OUTSIDE_THREAD_LINE,
   PULSE_RULE,
 } from "../../apps/server/src/avalon/pulse/prompt.ts";
@@ -1274,6 +1275,7 @@ export const fillAvalonRules = (prompt: string, world?: McpToolUseCase["setup"][
       ),
     )
     .replaceAll("{{WEEKLY_RULE}}", WEEKLY_RULE)
+    .replaceAll("{{MORNING_RULE}}", MORNING_RULE)
     .replaceAll("{{GROUP_RULES}}", avalonGroupRules)
     // The seat's rules as the prompt builder picks them, by the agent's domain.
     .replace(/\{\{SALES_RULES:([a-z-]+)\}\}/g, (_, domain: string) =>

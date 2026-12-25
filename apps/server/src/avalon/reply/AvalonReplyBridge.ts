@@ -1090,10 +1090,27 @@ const make = Effect.gen(function* () {
       Effect.map((rows) => rows.map((row) => ({ id: row.id, title: row.title ?? "" }))),
       Effect.orElseSucceed(() => []),
     );
+  // A morning check-in given nothing to tell (no fact, left line, outside line or week's figures)
+  // whose turn left no card: its one line needs no page (`QUIET_CHECK_IN_RULE`).
+  const quietMorning = Effect.fn("AvalonReplyBridge.quietMorning")(function* (wake: Wake) {
+    const brief = yield* briefIn(wake, ["checkin-morning"]);
+    if (brief === undefined || brief.figures === 1) return false;
+    const given = yield* sql`SELECT 1 FROM avalon_events e WHERE e.org_id = ${wake.orgId}
+      AND e.event_id = ${brief.eventId} AND (json_array_length(e.json, '$.outside') > 0
+        OR json_array_length(e.json, '$.factKeys') > 0
+        OR EXISTS (SELECT 1 FROM avalon_pulse_told t
+          WHERE t.org_id = e.org_id AND t.event_id = e.event_id))`;
+    return given.length === 0 && (yield* waitingOn(wake)).length === 0;
+  });
+  const quietLine = (wake: Wake, text: string) =>
+    text.trim().length > LINE_MAX || text.trim().includes("\n")
+      ? Effect.succeed(false)
+      : quietMorning(wake).pipe(Effect.orElseSucceed(() => false));
   const notePageMiss = Effect.fn("AvalonReplyBridge.notePageMiss")(
     function* (wake: Wake) {
       if (!(yield* scheduledWake(wake.orgId, wake.wakeupId, wake.lane))) return;
       if (!wake.replied || (yield* postedPage(wake))) return;
+      if (yield* quietMorning(wake)) return;
       yield* Effect.logWarning("Avalon scheduled turn posted no page", {
         orgId: wake.orgId,
         wakeupId: wake.wakeupId,
@@ -1930,7 +1947,7 @@ const make = Effect.gen(function* () {
                 };
               }
               // A schedule's text with no page goes back to the agent once (`SEND_REFUSALS`); one
-              // with files is already made.
+              // with files is already made, and a quiet morning's line needs none.
               if (
                 wake.pageAsked === undefined &&
                 wake.pageFailed === undefined &&
@@ -1941,7 +1958,8 @@ const make = Effect.gen(function* () {
                   Effect.orElseSucceed(() => false),
                 )) &&
                 (yield* pendingPages(wake)).length === 0 &&
-                !(yield* postedPage(wake))
+                !(yield* postedPage(wake)) &&
+                !(yield* quietLine(wake, input.text))
               ) {
                 wake.pageAsked = {
                   text: input.text,

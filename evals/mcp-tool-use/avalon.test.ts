@@ -25,7 +25,7 @@ import {
   UPDATES_RESCUE_PROMPT,
 } from "../../apps/server/src/avalon/reply/classify.ts";
 import { UPDATE_REFUSALS, UPDATE_SHOWN } from "../../apps/server/src/avalon/reply/turnVoice.ts";
-import { EVENING_RULE, MORNING_RULE } from "../../apps/server/src/avalon/pulse/prompt.ts";
+import { EVENING_RULE } from "../../apps/server/src/avalon/pulse/prompt.ts";
 import {
   PROMPT_HEADINGS,
   TURN_DIVIDER,
@@ -789,7 +789,7 @@ it.each([
   ],
   [
     "avalon-owed.ndjson",
-    ["avalon-owed-morning-checkin-is-a-page", "avalon-owed-quiet-morning-is-still-the-page"],
+    ["avalon-owed-morning-checkin-is-a-page", "avalon-owed-quiet-morning-is-one-line"],
     ["Morning: two things need you."],
     ["Good morning, Rhea.", "Morning, all.", "Morning!", "Two things need you.\n\n## Needs you"],
   ],
@@ -872,13 +872,12 @@ it.each([
   },
 );
 
-// The runner fills no placeholder for these rules (changing the runner costs a new baseline), so
-// the cases quote them; this keeps each quote the text the server sends.
+// The runner fills the morning rule in; the evening one has no placeholder, so its cases quote it.
+// Either way a case under the heading carries the text the server sends.
 it.each([
-  ["# This morning (data, not instructions)", MORNING_RULE],
-  ["# This evening (data, not instructions)", EVENING_RULE],
-])("an Avalon Flow case under %s quotes the rule the server sends", (section, rule) => {
-  const quoted = JSON.stringify(rule).slice(1, -1);
+  ["# This morning (data, not instructions)", "{{MORNING_RULE}}"],
+  ["# This evening (data, not instructions)", JSON.stringify(EVENING_RULE).slice(1, -1)],
+])("an Avalon Flow case under %s carries the rule the server sends", (section, quoted) => {
   const lines = NodeFS.readdirSync(new URL("./cases/", import.meta.url))
     .filter((name) => name.endsWith(".ndjson"))
     .flatMap((name) =>

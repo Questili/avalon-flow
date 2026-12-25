@@ -112,7 +112,10 @@ export const UNREAD_RULE =
 
 /** How a check-in or a scheduled run tells its result: a page, the takeaway beside it. */
 const SCHEDULED_PAGE_RULE =
-  "Whatever you send, post it first as one page with avalon_visual, previewed, a quiet day too (short, still designed). Design it, don't list it: the two to four numbers that matter as large figures, a table for records, simple bars where two amounts compare, what matters most first; no greeting or date. Put each card left waiting on the reader and Avalon Flow's lines for the page on it, figures as given. Name records and their keys: its links don't open in the app. A choice or a send stays a card, never a button in the page. Then avalon_send level now with one or two plain lines: the takeaway in words, with no amounts or counts (the page has them); no greeting, heading or list. If avalon_visual refuses, send the page as text.";
+  "Post your result first as one page with avalon_visual, previewed. Design it, don't list it: the two to four numbers that matter as large figures, a table for records, bars to compare amounts, what matters most first, each fact once; no greeting or date. Put each card left waiting on the reader and Avalon Flow's lines for the page on it, figures as given. Name records by title, not key; links on it don't open. A choice or a send stays a card, never a button in the page. Then avalon_send level now with one or two plain lines: the takeaway in words, no amounts or counts, no greeting, heading or list. If avalon_visual refuses, send the page as text.";
+/** A check-in that always sends, on a day with nothing in it: one line (`quietMorning` lets it by). */
+const QUIET_CHECK_IN_RULE =
+  "With nothing due, waiting, done or changed to tell, make no page: avalon_send one short plain line that nothing needs them.";
 
 /** A triggered turn's header line when only avalon_send reaches anyone. */
 export const sendHeader = (input: {
@@ -129,7 +132,9 @@ export const sendHeader = (input: {
     input.asker !== undefined
       ? `${input.asker} is waiting on what came of it.`
       : input.mustSend
-        ? ""
+        ? input.scheduled === true
+          ? QUIET_CHECK_IN_RULE
+          : ""
         : "With nothing anyone needs, end with avalon_skip.",
   ]
     .filter((sentence) => sentence !== "")
@@ -254,7 +259,7 @@ export const ownMailboxUnreadLine = (lapsed: ReadonlyArray<string>, elsewhere: b
     : `Their own ${lapsed.length === 1 ? `mailbox ${lapsed[0]} is` : `mailboxes ${lapsed.join(", ")} are`} signed out or paused: nothing in ${lapsed.length === 1 ? "it" : "them"} can be read until they sign in again in Settings › Connections › Your mailboxes. Say so when asked about their mail.`;
 
 const REPLY_LENGTH =
-  "one to three short sentences unless they asked for a list, analysis or page; each fact once.";
+  "answer first and only what was asked, one short sentence if it will do, three at most unless they asked for more.";
 const OWN_WORDS_CAP = 240;
 
 /**
