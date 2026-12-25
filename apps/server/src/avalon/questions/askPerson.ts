@@ -24,6 +24,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { oneLine as flat } from "../text.ts";
 import { storedClientId } from "../chat/AvalonChatRepository.ts";
 import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
+import { cardForReaders } from "../chat/refNames.ts";
 import type { AgentIdentity } from "../chat/AvalonIdentity.ts";
 import {
   aborted,
@@ -848,7 +849,7 @@ const ask = Effect.fn("AvalonQuestions.ask")(function* (
         lead,
         target.id,
         {
-          ...card,
+          ...(yield* cardForReaders(orgId, [target.id], card)),
           untilAnswered: true,
           chatId: direct.chatId,
           clientMessageId: `${STORED_ID.askFor}${questionId}`,

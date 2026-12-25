@@ -649,6 +649,8 @@ const samples = {
     { _tag: "person", personId: "person-zoya" },
     { _tag: "record", key: "INV-1", kind: "entry" },
     { _tag: "settings" },
+    { _tag: "file", id: "F-1204567890" },
+    { _tag: "file", id: "F-1204567891", folder: true },
   ],
   AvalonFileId: ["F-1", "F-1204"],
   AvalonMessageFileRef: [{ id: "F-12" }],

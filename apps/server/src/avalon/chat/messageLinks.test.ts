@@ -19,8 +19,9 @@ import { registerRecordKey } from "../spaceEngine/search/keys.ts";
 import { systemWho } from "../spaceEngine/service/chatRefs.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { addClients, addTask, writeAs } from "../spaceEngine/tasks.testkit.ts";
+import { asWritten, carryNames, encodeNames, htmlRefs, plainRefs, writeRefs } from "./refNames.ts";
 import {
-  encodeNames,
+  avalonFileLinks,
   keysIn,
   linkMatcher,
   nameKeys,
@@ -177,7 +178,7 @@ it.effect("links for each reader only what they may open; a hidden client leaves
     );
     const linksOf = (personId: AvalonPersonId) =>
       withLinks(orgId, { _tag: "person", personId }, [said]).pipe(
-        Effect.map(([one]) => one!.links ?? []),
+        Effect.map(([one]) => ({ body: one!.body, links: one!.links ?? [] })),
       );
 
     const inFinanceChat = yield* withLinks(orgId, { _tag: "person", personId: ownerId }, [
@@ -186,7 +187,7 @@ it.effect("links for each reader only what they may open; a hidden client leaves
     ]);
     assert.deepStrictEqual(
       inFinanceChat.map((one) => one.links?.map((link) => link.text)),
-      [["W-1"], ["Finance chat"]],
+      [["Logo files"], ["Finance chat"]],
     );
 
     const record = (key: string) => ({
@@ -197,32 +198,28 @@ it.effect("links for each reader only what they may open; a hidden client leaves
     });
     const owner = yield* linksOf(ownerId);
     assert.deepStrictEqual(
-      owner.map((link) => [link.text, link.to]),
+      owner.links.map((link) => [link.text, link.to]),
       [
         ["Finance", { _tag: "chat", chatId: "finance-chat" }],
         [number, record("invoices:1")],
         // The deal named like its client leaves that name to the client.
         ["Orbit Dental", record("clients:1")],
-        ["W-1", record("tasks:1")],
+        // An id or key reads as the record's name to whoever may open it.
+        ["Logo files", record("tasks:1")],
         ["Zoya Sheikh", { _tag: "person", personId: mateId }],
-        ["tasks:2", record("tasks:2")],
+        ["Set up the booking API", record("tasks:2")],
         ["Lumen Grove", record("clients:2")],
-        ["clients:2", record("clients:2")],
         ["Settings", { _tag: "settings" }],
         ["Pineglass graphics", record("deals:1")],
-        // A task called one plain word, "Logo", is no link; two words match in any case.
-        ["logo files", record("tasks:1")],
       ],
     );
-    assert.strictEqual(owner.find((link) => link.text === "W-1")?.note, "Logo files · Task");
-    // An id or key reads as the record's name to whoever may open it.
-    assert.deepStrictEqual(
-      owner.filter((link) => link.name !== undefined).map((link) => [link.text, link.name]),
-      [
-        ["W-1", "Logo files"],
-        ["tasks:2", "Set up the booking API"],
-        ["clients:2", "Lumen Grove"],
-      ],
+    assert.strictEqual(
+      owner.body,
+      `Talk to Finance about ${number} for Orbit Dental. Logo files is with Zoya Sheikh, so is Set up the booking API. Lumen Grove and Lumen Grove can wait. See Settings. The Logo is on Pineglass graphics. Next is logo files.`,
+    );
+    assert.strictEqual(
+      owner.links.find((link) => link.text === "Logo files")?.note,
+      "Logo files · Task",
     );
     // A person's own message keeps the key they typed.
     const [typed] = yield* withLinks(orgId, { _tag: "person", personId: ownerId }, [
@@ -239,15 +236,15 @@ it.effect("links for each reader only what they may open; a hidden client leaves
     // Zoya works in Tasks alone and has no chat with Finance: only tasks link.
     const mate = yield* linksOf(mateId);
     assert.deepStrictEqual(
-      mate.map((link) => [link.text, link.to]),
+      mate.links.map((link) => [link.text, link.to]),
       [
-        ["W-1", record("tasks:1")],
-        ["tasks:2", record("tasks:2")],
-        ["logo files", record("tasks:1")],
+        ["Logo files", record("tasks:1")],
+        ["Set up the booking API", record("tasks:2")],
       ],
     );
+    assert.include(mate.body, "Lumen Grove and a record can wait.");
     // The private client is not named, numbered or hinted at anywhere in what she is sent.
-    const sent = JSON.stringify(mate);
+    const sent = JSON.stringify(mate.links);
     for (const hidden of [
       "Lumen Grove",
       "clients:",
@@ -272,7 +269,9 @@ it.effect("links for each reader only what they may open; a hidden client leaves
       named.body,
       `Moved Logo files to Arjun; ${number} goes out today. \`W-1\` in code, ${number} as printed.`,
     );
-    assert.deepStrictEqual(named.names, [{ text: "Logo files", key: "tasks:1" }]);
+    const logo = { text: "Logo files", key: "tasks:1" };
+    const kept = (names: typeof named.names) => names.map(({ text, key }) => ({ text, key }));
+    assert.deepStrictEqual(kept(named.names), [logo, { text: number, key: "invoices:1" }]);
     assert.strictEqual(
       (yield* nameKeys(orgId, "finance-chat", "Logo files (W-1) moved.")).body,
       "Logo files moved.",
@@ -288,28 +287,31 @@ it.effect("links for each reader only what they may open; a hidden client leaves
     ] as const) {
       const result = yield* nameKeys(orgId, "finance-chat", `Moved ${input}.`);
       assert.strictEqual(result.body, `Moved ${expected}.`);
-      assert.deepStrictEqual(result.names, named.names);
+      assert.deepStrictEqual(kept(result.names), [logo]);
     }
     const appositive = yield* nameKeys(orgId, "finance-chat", "Moved W-1, Logo files, to Arjun.");
     assert.strictEqual(appositive.body, "Moved Logo files, to Arjun.");
-    assert.deepStrictEqual(appositive.names, named.names);
+    assert.deepStrictEqual(kept(appositive.names), [logo]);
     const different = 'W-1, "Logo files approved"';
-    assert.strictEqual((yield* nameKeys(orgId, "finance-chat", different)).body, different);
+    assert.strictEqual(
+      (yield* nameKeys(orgId, "finance-chat", different)).body,
+      'Logo files, "Logo files approved"',
+    );
     const longerUnquoted = yield* nameKeys(
       orgId,
       "finance-chat",
       "Moved W-1, Logo files approved.",
     );
     assert.strictEqual(longerUnquoted.body, "Moved Logo files, Logo files approved.");
-    assert.deepStrictEqual(longerUnquoted.names, named.names);
+    assert.deepStrictEqual(kept(longerUnquoted.names), [logo]);
     const longerVersion = yield* nameKeys(
       orgId,
       "finance-chat",
       "Moved W-1, Logo files v2, to Arjun.",
     );
     assert.strictEqual(longerVersion.body, "Moved Logo files, Logo files v2, to Arjun.");
-    assert.deepStrictEqual(longerVersion.names, named.names);
-    // Where Zoya reads, the private client's id stays an id: its name would tell her more.
+    assert.deepStrictEqual(kept(longerVersion.names), [logo]);
+    // Where Zoya reads, the private client is only a record: its name or its id would tell her more.
     yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
       VALUES ('zoya-chat', ${orgId}, 'direct', 'zoya:finance', 0, ${at})`;
     yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id,
@@ -317,10 +319,10 @@ it.effect("links for each reader only what they may open; a hidden client leaves
       VALUES ('zoya-in-zoya', ${orgId}, 'zoya-chat', 'person', ${mateId}, NULL, 'member', ${at})`;
     assert.strictEqual(
       (yield* nameKeys(orgId, "zoya-chat", "clients:2 waits on tasks:1.")).body,
-      "clients:2 waits on Logo files.",
+      "A record waits on Logo files.",
     );
     yield* sql`INSERT INTO avalon_message_names (org_id, message_id, names_json)
-      VALUES (${orgId}, 'm-named', ${encodeNames(named.names)})`;
+      VALUES (${orgId}, 'm-named', ${encodeNames([logo])})`;
     const [read] = yield* withLinks(orgId, { _tag: "person", personId: ownerId }, [
       { ...message(named.body), messageId: AvalonMessageId.make("m-named") },
     ]);
@@ -411,3 +413,193 @@ it.effect("a done record links until a new one takes its title, and a doc links 
     );
   }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "a reader never meets an id or a title they may not open, and can't tell it from none",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const now = Date.parse(at);
+      yield* sql`INSERT INTO avalon_orgs VALUES (${orgId}, 'Invented Co', ${at})`;
+      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES (${ownerId}, ${orgId}, 'rhea', 'Rhea Kapoor', ${at}, 'owner'),
+        (${mateId}, ${orgId}, 'zoya', 'Zoya Sheikh', ${at}, 'member')`;
+      yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, last_seq, created_at)
+      VALUES ('room', ${orgId}, 'team_group', 0, ${at}), ('own', ${orgId}, 'team_group', 0, ${at})`;
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id,
+        role, joined_at)
+      VALUES ('rhea-room', ${orgId}, 'room', 'person', ${ownerId}, 'owner', ${at}),
+        ('zoya-room', ${orgId}, 'room', 'person', ${mateId}, 'member', ${at}),
+        ('rhea-own', ${orgId}, 'own', 'person', ${ownerId}, 'owner', ${at})`;
+      yield* addClients(orgId, ownerId, ["Lumen Grove"]);
+      yield* writeAs(orgId, ownerId, [{ do: "edit", id: "clients:1", with: { private: "yes" } }]);
+      const long = "Set up the booking API for the new Orbit Dental waiting room signs";
+      yield* addTask(orgId, ownerId, { title: long, ownerId: mateId });
+      yield* registerRecordKey(orgId, "clients:1", "C-1");
+      yield* sql`INSERT INTO avalon_docs (org_id, record_id, key, title, state, owner_kind, owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
+        VALUES (${orgId}, 'rec_0hidden1doc2', 'D-4', 'Salary plan', 'open', 'person', ${ownerId}, 1, 'person', 'd-1', ${now}, ${now})`;
+      const file = (id: string, serial: number, name: string, parent: string | null, only: 0 | 1) =>
+        sql`INSERT INTO avalon_files (org_id, file_id, serial, kind, parent_id, name, name_key,
+          disk_name, disk_key, owners_only, untrusted, created_at, changed_at, changed_by_kind)
+        VALUES (${orgId}, ${id}, ${serial}, ${parent === null ? "folder" : "file"}, ${parent},
+          ${name}, ${name}, ${name}, ${name}, ${only}, 0, ${now}, ${now}, 'system')`;
+      yield* file("F-1000000001", 1, "", null, 0);
+      yield* file("F-1000000002", 2, "Signs.pdf", "F-1000000001", 0);
+      yield* file("F-1000000003", 3, "Layoffs.pdf", "F-1000000001", 1);
+
+      let count = 0;
+      /** What an agent posts in the room, stored as `insertMessage` does, and as each reads it. */
+      const post = Effect.fnUntraced(function* (body: string, chat = "room") {
+        const named = yield* nameKeys(orgId, chat, body);
+        const messageId = AvalonMessageId.make(`posted-${++count}`);
+        if (named.names.length > 0)
+          yield* sql`INSERT INTO avalon_message_names (org_id, message_id, names_json)
+          VALUES (${orgId}, ${messageId}, ${encodeNames(named.names)})`;
+        const stored = { ...message(named.body), messageId };
+        const as = (reader: Parameters<typeof withLinks>[1]) =>
+          withLinks(orgId, reader, [stored]).pipe(
+            Effect.provideService(avalonFileLinks, true),
+            Effect.map(([one]) => one!),
+          );
+        return {
+          stored: named.body,
+          owner: yield* as({ _tag: "person", personId: ownerId }),
+          mate: yield* as({ _tag: "person", personId: mateId }),
+          agent: yield* as({ _tag: "agent", agentId: "chief" as never }),
+        };
+      });
+
+      // Each hidden thing beside the same words about one that never was.
+      for (const [hidden, none, shown] of [
+        ["Call clients:1 today.", "Call clients:99 today.", "Call a record today."],
+        ["The clients:1 file", "The clients:99 file", "The record file"],
+        [
+          "C-1 is late. C-1 called.",
+          "C-9 is late. C-9 called.",
+          "A record is late. A record called.",
+        ],
+        ["I read D-4.", "I read D-99.", "I read a doc."],
+        ["See rec_0hidden1doc2.", "See rec_0nothing1doc.", "See a record."],
+        ["Sent F-1000000003 on.", "Sent F-1999999999 on.", "Sent a file on."],
+        ['Call clients:1, "Lumen Grove".', 'Call clients:99, "Lumen Grove".', "Call a record."],
+        [
+          "Call **Lumen Grove** (clients:1).",
+          "Call **Lumen Grove** (clients:99).",
+          "Call a record.",
+        ],
+        ["Call them (clients:1).", "Call them (clients:99).", "Call them."],
+      ] as const) {
+        const there = yield* post(hidden);
+        const absent = yield* post(none);
+        for (const one of [there, absent]) {
+          assert.strictEqual(one.stored, shown);
+          assert.strictEqual(one.mate.body, shown);
+          assert.isUndefined(one.mate.links);
+        }
+        // An agent still reads the ids it wrote.
+        assert.strictEqual(there.agent.body, hidden);
+        assert.strictEqual(absent.agent.body, none);
+      }
+
+      // The same message says more to whoever may know, short, and linked.
+      const both = yield* post("Moved tasks:1 for clients:1; F-1000000002 has it, tasks:1 too.");
+      const label = "Set up the booking API for the new…";
+      assert.strictEqual(
+        both.stored,
+        `Moved ${label} for a record; Signs.pdf has it, ${label} too.`,
+      );
+      assert.strictEqual(both.mate.body, both.stored);
+      assert.strictEqual(
+        both.owner.body,
+        `Moved ${label} for Lumen Grove; Signs.pdf has it, ${label} too.`,
+      );
+      assert.deepStrictEqual(
+        both.owner.links?.map(({ text, to, note }) => [text, to._tag, note]),
+        [
+          [label, "record", `${long} · Task`],
+          ["Lumen Grove", "record", "Lumen Grove · Client"],
+          ["Signs.pdf", "file", "Signs.pdf"],
+        ],
+      );
+      assert.deepStrictEqual(
+        both.mate.links?.map(({ text }) => text),
+        [label, "Signs.pdf"],
+      );
+      assert.strictEqual((yield* post(`${long} (tasks:1) moved.`)).stored, `${label} moved.`);
+      // A client that can't open a file link gets the name alone.
+      const [older] = yield* withLinks(orgId, { _tag: "person", personId: mateId }, [
+        message("See F-1000000002."),
+      ]);
+      assert.deepStrictEqual([older!.body, older!.links], ["See Signs.pdf.", undefined]);
+
+      // Written where the owner reads alone, then read by someone let in since.
+      const own = yield* post("Lumen Grove (clients:1) paid; clients:1 is done.", "own");
+      assert.strictEqual(own.stored, "Lumen Grove paid; Lumen Grove is done.");
+      assert.include(own.mate.body, "; a record is done.");
+      // A name kept before Avalon kept its place goes the same way.
+      yield* sql`INSERT INTO avalon_message_names (org_id, message_id, names_json)
+      VALUES (${orgId}, 'before', ${encodeNames([{ text: "Lumen Grove", key: "clients:1" }])})`;
+      const [before] = yield* withLinks(orgId, { _tag: "person", personId: mateId }, [
+        { ...message("Lumen Grove paid."), messageId: AvalonMessageId.make("before") },
+      ]);
+      assert.strictEqual(before!.body, "a record paid.");
+
+      // What isn't surely Avalon's, code, links and a person's own words stay as typed.
+      const plain =
+        "COVID-19, localhost:3000, `clients:1`, [clients:1](https://x.example/clients:1), rec_id.";
+      assert.strictEqual((yield* post(plain)).mate.body, plain);
+      const typed = {
+        ...message("Ask about clients:1 and F-1000000003."),
+        author: {
+          _tag: "human" as const,
+          personId: ownerId,
+          memberId: AvalonMemberId.make("rhea-room"),
+        },
+      };
+      const [seen] = yield* withLinks(orgId, { _tag: "person", personId: mateId }, [typed]);
+      assert.deepStrictEqual([seen!.body, seen!.links], [typed.body, undefined]);
+
+      // A page: its words only, never a tag, a script or code.
+      const page = (id: string) =>
+        `<style>.a{content:"${id}"}</style><p title="${id}">Late: ${id} &amp; tasks:1 <b>Signs</b> (tasks:1)</p><script>go("${id}")</script><code>${id}</code>`;
+      for (const id of ["clients:1", "clients:99"])
+        assert.strictEqual(
+          yield* htmlRefs(orgId, [ownerId, mateId], page(id)),
+          page(id)
+            .replace(`Late: ${id} &amp; tasks:1`, `Late: a record &amp; ${label}`)
+            .replace("</b> (tasks:1)", "</b>"),
+        );
+      // A card: plain words for the one it asks.
+      for (const id of ["clients:1", "clients:99"])
+        assert.deepStrictEqual(
+          yield* plainRefs(orgId, [mateId], [`Close ${id}?`, "tasks:1", "No"]),
+          ["Close a record?", label, "No"],
+        );
+    }).pipe(Effect.provide(layer)),
+);
+
+it("names keep their place in a body that grew, and an agent reads what was written", () => {
+  const refs = {
+    named: new Map([
+      [
+        "tasks:1",
+        { key: "tasks:1", to: null, name: "Logo files", label: "Logo files", note: null },
+      ],
+    ]),
+    nouns: new Map([["tasks:2", "record" as const]]),
+  };
+  const raw = "Did tasks:1 and tasks:2.\n\n## Notes\nThen **Logo files** (tasks:1), tasks:2 last.";
+  const now = writeRefs(raw, refs);
+  assert.strictEqual(
+    now.body,
+    "Did Logo files and a record.\n\n## Notes\nThen **Logo files**, a record last.",
+  );
+  assert.strictEqual(asWritten(now.body, now.names), raw);
+  const grown = now.body.replace("## Notes", "- One line of a record\n\n## Notes");
+  assert.strictEqual(
+    asWritten(grown, carryNames(now.body, grown, now.names)),
+    raw.replace("## Notes", "- One line of a record\n\n## Notes"),
+  );
+  // Words taken back or changed since are left alone.
+  assert.strictEqual(asWritten("", now.names), "");
+});

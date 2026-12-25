@@ -16,6 +16,7 @@ export interface AvalonReplyButton {
 // Records first, then the chats and people it named. Settings stays a link in the text.
 const RANK: Readonly<Record<AvalonMessageLinkTarget["_tag"], number | null>> = {
   record: 0,
+  file: 0,
   chat: 1,
   person: 2,
   settings: null,
@@ -25,6 +26,8 @@ const idOf = (to: AvalonMessageLinkTarget) => {
   switch (to._tag) {
     case "record":
       return `record:${to.key}`;
+    case "file":
+      return `file:${to.id}`;
     case "chat":
       return `chat:${to.chatId}`;
     case "person":

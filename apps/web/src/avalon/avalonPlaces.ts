@@ -12,6 +12,12 @@ export function avalonChatRecordPlace({ key, kind, space }: AvalonRecordLink) {
     : ({ to: AVALON_ENGINE_PATH, params: { space }, search: { record: key } } as const);
 }
 
+type AvalonFileLink = Omit<Extract<AvalonMessageLinkTarget, { readonly _tag: "file" }>, "_tag">;
+
+/** Where a file or folder named in a chat opens in Files. */
+export const avalonChatFilePlace = ({ id, folder }: AvalonFileLink) =>
+  ({ to: AVALON_FILES_PATH, search: folder === true ? { folder: id } : { file: id } }) as const;
+
 /** The address with an agent's page open over it; Settings closes as it opens. */
 export const withAvalonAgentPage = <T extends object>(search: T, agent: AvalonAgentId) => {
   const { settings: _closed, ...rest } = search as T & { readonly settings?: unknown };

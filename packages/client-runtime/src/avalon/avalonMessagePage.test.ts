@@ -399,7 +399,7 @@ describe("avalonLinkedMarkdown", () => {
     expect(
       avalonLinkedMarkdown("Sent INV-1; W-12 next; W-12 again; W-13 stays.", named, "plain"),
     ).toBe(
-      "Sent [INV/26-27/004](avalon-link:0); [Check the \\*logo\\* files for the new Orbi…](avalon-link:1) next; [Check the \\*logo\\* files for the new Orbi…](avalon-link:1) again; W-13 stays.",
+      "Sent [INV/26-27/004](avalon-link:0); [Check the \\*logo\\* files for the new…](avalon-link:1) next; [Check the \\*logo\\* files for the new…](avalon-link:1) again; W-13 stays.",
     );
     expect(avalonLinkTitle(named[0]!)).toBe("INV-1 · INV-1");
     expect(avalonLinkTitle(links[0]!)).toBeUndefined();

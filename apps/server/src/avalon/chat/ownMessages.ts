@@ -18,7 +18,8 @@ import * as Questions from "../questions/openQuestions.ts";
 import type { AvalonEventQueue } from "../lead/AvalonEventQueue.ts";
 import { AvalonChatHub } from "./AvalonChatHub.ts";
 import { isContinuation, AvalonChatRepository, replyGroupKey } from "./AvalonChatRepository.ts";
-import { encodeNames, nameKeys, nameThreads } from "./messageLinks.ts";
+import { agentsWords, nameKeys, nameThreads } from "./messageLinks.ts";
+import { encodeNames } from "./refNames.ts";
 import { recordMessageOutsideMedia } from "../media/messageMedia.ts";
 import { historyFloor, visibleToPeople } from "./sharing.ts";
 import { iso } from "../dayText.ts";
@@ -129,8 +130,10 @@ export const ownUnread = Effect.fn("AvalonOwnMessages.unread")(function* (input:
       ORDER BY g.widget_id LIMIT 1)
     WHERE ${where}
     ORDER BY m.created_at DESC, m.chat_id, m.seq DESC LIMIT ${OWN_UNREAD_SHOWN}`;
+  // Its own words, by the ids it wrote.
+  const written = yield* agentsWords(input.orgId, rows);
   return {
-    shown: rows.map((row): OwnUnread => ({
+    shown: written.map((row): OwnUnread => ({
       messageId: AvalonMessageId.make(row.messageId),
       chatId: AvalonChatId.make(row.chatId),
       createdAt: Date.parse(row.createdAt),

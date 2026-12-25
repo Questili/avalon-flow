@@ -67,7 +67,8 @@ import { CodingAgentCall } from "../work/keyCall.ts";
 import { docSensitiveNow } from "../docs/docRules.ts";
 import { sectionsOf } from "../docs/docBody.ts";
 import { docVersionVisible } from "../docs/access.ts";
-import { encodeNames, linkAccessStamp, nameKeys, nameThreads, withLinks } from "./messageLinks.ts";
+import { linkAccessStamp, nameKeys, nameThreads, withLinks } from "./messageLinks.ts";
+import { asWritten, carryNames, encodeNames, type NamedKey, namesOf } from "./refNames.ts";
 import {
   type OutsideMediaComposer,
   recheckMessageOutsideMedia,
@@ -1137,13 +1138,21 @@ const make = Effect.gen(function* () {
       AND ${sql.literal(ownerLevelSql("os.org_id", "os.person_id"))})`;
   const linked = (...args: Parameters<typeof withLinks>) =>
     withLinks(...args).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+  const jsonOf = (names: ReadonlyArray<NamedKey>) =>
+    names.length === 0 ? null : encodeNames(names);
   // People read an agent's helper threads and entries by their names, never a link or a key.
-  const named_ = (orgId: AvalonOrgId, chatId: AvalonChatId, body: string) =>
-    nameThreads(orgId, chatId, body).pipe(
+  // `earlier` is the names of the message this body makes longer: written again with the rest.
+  const named_ = (
+    orgId: AvalonOrgId,
+    chatId: AvalonChatId,
+    body: string,
+    earlier: ReadonlyArray<NamedKey> = [],
+  ) =>
+    nameThreads(orgId, chatId, asWritten(body, earlier)).pipe(
       Effect.flatMap((worded) => nameKeys(orgId, chatId, worded)),
       Effect.map((named) => ({
         body: named.body,
-        json: named.names.length === 0 ? null : encodeNames(named.names),
+        json: jsonOf([...earlier.filter((one) => one.at === undefined), ...named.names]),
       })),
       Effect.provideService(SqlClient.SqlClient, sql),
     );
@@ -2769,9 +2778,18 @@ const make = Effect.gen(function* () {
                 message: "Avalon Flow wake-up is not running.",
               });
             yield* ownerOnly(input.audience, input);
+            const earlier =
+              (yield* namesOf(input.orgId, [input.messageId]).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+              )).get(input.messageId) ?? [];
             if (input.lines !== undefined) {
               yield* sql`UPDATE avalon_messages SET body = ${input.body}
                 WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId} AND message_id = ${input.messageId}`;
+              yield* keepNames(
+                input.orgId,
+                input.messageId,
+                jsonOf(carryNames(message.body, input.body, earlier)),
+              );
               yield* recordMessageOutsideMedia({
                 orgId: input.orgId,
                 messageId: input.messageId,
@@ -2790,7 +2808,12 @@ const make = Effect.gen(function* () {
                 : yield* briefForm({ ...input, kind: message.kind, author: message.author });
             const shaped = briefed(kept, input.body, message.body);
             const placed = yield* placeFigures({ ...input, body: shaped.body, previous: message });
-            const named = yield* named_(input.orgId, input.chatId, placed.body);
+            const named = yield* named_(
+              input.orgId,
+              input.chatId,
+              placed.body,
+              carryNames(message.body, placed.body, earlier),
+            );
             yield* sql`UPDATE avalon_messages SET body = ${named.body}, form = ${shaped.form},
               embeds_json = ${placed.embeds.length === 0 ? null : yield* encodeEmbeds(placed.embeds)}
               WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId} AND message_id = ${input.messageId}`;

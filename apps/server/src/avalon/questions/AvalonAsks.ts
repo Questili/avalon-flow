@@ -94,6 +94,7 @@ import {
 } from "../widgets/cardPlans.ts";
 import { choiceCardState, type AskInput } from "../widgets/choiceCard.ts";
 import { unreadableBy } from "../work/teamView.ts";
+import { cardForReaders, chatPeople, plainRefs } from "../chat/refNames.ts";
 import { turnThreadFor } from "../lead/turnThread.ts";
 import { currentRecordId } from "../spaceEngine/service/chatRefs.ts";
 import { personClock, personOfChat } from "./openQuestions.ts";
@@ -1041,6 +1042,36 @@ const make = Effect.gen(function* () {
     return { state, blocks };
   });
 
+  /** An agent's words on the card as the people of its chat read them; the ask keeps its own. */
+  const namedCard = Effect.fn("AvalonAsks.namedCard")(function* (
+    card: CardContent,
+    where: { readonly orgId: AvalonOrgId; readonly chatId: AvalonChatId },
+  ) {
+    if (card.extras?.send !== undefined || card.extras?.draft !== undefined) return card;
+    const people = yield* chatPeople(where.orgId, where.chatId);
+    const named = yield* cardForReaders(where.orgId, people, card);
+    const { blocks } = card;
+    if (blocks === undefined) return named;
+    const texts = blocks.show.map((one) => ("text" in one ? one.text : ""));
+    const shown = yield* plainRefs(where.orgId, people, texts);
+    return {
+      ...named,
+      blocks: {
+        ...blocks,
+        show: blocks.show.map((one, index) =>
+          "text" in one && shown[index] !== one.text
+            ? { ...one, text: shown[index]!, fallback: capText(shown[index]!, 600) }
+            : one,
+        ),
+        buttons: blocks.buttons.map((one, index) =>
+          one.label === card.options[index]?.label
+            ? { ...one, label: named.options[index]!.label }
+            : one,
+        ),
+      },
+    };
+  });
+
   const draw = Effect.fn("AvalonAsks.draw")(function* (
     card: CardContent,
     where: {
@@ -1050,7 +1081,7 @@ const make = Effect.gen(function* () {
       readonly protectedAsk: boolean;
     },
   ) {
-    const { state, blocks } = yield* buildCard(card, where);
+    const { state, blocks } = yield* buildCard(yield* namedCard(card, where), where);
     for (const attachmentId of [
       ...blocks.show.flatMap((one) => ("attachmentId" in one ? [one.attachmentId] : [])),
       ...(state.image === undefined ? [] : [state.image.attachmentId]),

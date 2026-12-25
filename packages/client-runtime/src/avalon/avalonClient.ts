@@ -408,7 +408,9 @@ export function makeAvalonClient<R, ER>(
   const syncAvalonOwnerTimeZone = createAvalonOwnerTimeZoneSync(runtime);
   const readOrgs = avalonGuardedRead(orgsRead);
   const readLeads = avalonGuardedRead(leadsRead);
-  const readHistory = avalonGuardedRead(historyRead);
+  const readHistoryGuarded = avalonGuardedRead(historyRead);
+  const readHistory: typeof readHistoryGuarded = (input) =>
+    readHistoryGuarded({ ...input, acceptFileLinks: true });
 
   // Hosts that answered `avalon.orgs.list` this run, plus a saved host. Their `unavailable` is an
   // outage to wait out; `disabled` is how a host says Avalon is off.
@@ -1181,7 +1183,7 @@ export function makeAvalonClient<R, ER>(
     readHistoryPage: (environmentId: EnvironmentId, input: AvalonChatHistoryInput) =>
       Effect.runPromiseExit(
         historyRead
-          .run(registry, { environmentId, input })
+          .run(registry, { environmentId, input: { ...input, acceptFileLinks: true } })
           .pipe(Effect.timeout(AVALON_HISTORY_PAGE_TIMEOUT)),
       ),
     send: createAvalonRpcCommand(runtime, {

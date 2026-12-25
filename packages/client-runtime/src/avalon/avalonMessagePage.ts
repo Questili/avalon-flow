@@ -24,6 +24,7 @@ import {
   avalonMessageBlocks,
   avalonMessageParts,
 } from "@t3tools/shared/avalonDocBlocks";
+import { avalonShortLabel } from "@t3tools/shared/avalonMentions";
 
 import { avalonShutParts } from "./avalonReadDates.ts";
 
@@ -95,7 +96,6 @@ const PLAIN_LINK = /^avalon-link:(\d{1,3})$/;
 export type AvalonLinkHref = "context" | "plain";
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-const NAME_MAX = 40;
 const MARKDOWN_MARK = /[\\`*_~<>[\]]/g;
 
 /** What a link reads as: a record's name in place of its key, cut to a readable length. */
@@ -103,8 +103,7 @@ const linkLabel = (link: AvalonMessageLink, written: string) => {
   const name = link.name?.replace(/\s+/g, " ").trim();
   if (name === undefined || name === "" || link.to._tag !== "record" || written !== link.text)
     return written;
-  const cut = name.length > NAME_MAX ? `${name.slice(0, NAME_MAX - 1).trimEnd()}…` : name;
-  return cut.replace(MARKDOWN_MARK, (mark) => `\\${mark}`);
+  return avalonShortLabel(name).replace(MARKDOWN_MARK, (mark) => `\\${mark}`);
 };
 
 /** A link's hover: the key a name stands for, with the entry's line; nothing for a plain name. */

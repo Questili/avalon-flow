@@ -32,6 +32,44 @@ export const linkableText = (body: string) =>
     .replace(MARKDOWN_LINK, blank)
     .replace(BARE_URL, blank);
 
+/** How a text names a thing by Avalon's own id: a file, a short key, a record, or an id from before Spaces. */
+export type AvalonRefForm = "file" | "key" | "record" | "old";
+export interface AvalonRefToken {
+  readonly at: number;
+  readonly end: number;
+  readonly token: string;
+  readonly form: AvalonRefForm;
+}
+
+const REF =
+  /(?<![\p{L}\p{N}_:@-])(?:(?<file>F-[1-9]\d{0,9})(?![\p{L}\p{N}_]|-\d|[.:/][\p{L}\p{N}])|(?<key>[A-Z][A-Z0-9]{0,7}-[1-9]\d{0,8})(?![\p{L}\p{N}_-]|[.:][\p{L}\p{N}]|\/\d)|(?<old>rec_(?=[0-9a-z]*\d|[a-z]{8})[0-9a-z]+)(?![\p{L}\p{N}_])|(?<record>[a-z][a-z0-9_]*:[1-9]\d*)(?![\p{L}\p{N}_]|-\d|:[\p{L}\p{N}]))/gu;
+
+/**
+ * Every id or key in a text, in order, outside code, links and web addresses: the one finder for
+ * `tasks:12`, `W-3`, `rec_…` and `F-…`. A shape alone proves nothing: `COVID-19` is found too.
+ */
+export const avalonRefsIn = (body: string): ReadonlyArray<AvalonRefToken> =>
+  [...linkableText(body).matchAll(REF)].map((match) => ({
+    at: match.index,
+    end: match.index + match[0].length,
+    token: match[0],
+    form: (["file", "key", "old", "record"] as const).find(
+      (form) => match.groups![form] !== undefined,
+    )!,
+  }));
+
+export const AVALON_LABEL_MAX = 40;
+/** A title as a link reads: one line, cut at a word to `AVALON_LABEL_MAX` characters. */
+export const avalonShortLabel = (title: string) => {
+  const line = title.replace(/\s+/g, " ").trim();
+  if (line.length <= AVALON_LABEL_MAX) return line;
+  const room = line.slice(0, AVALON_LABEL_MAX);
+  const word = room.lastIndexOf(" ");
+  // A first word this long is cut inside, never through a surrogate pair.
+  const cut = word >= AVALON_LABEL_MAX / 2 ? room.slice(0, word) : room.slice(0, -1);
+  return `${cut.replace(/[\s,;:.–—-]+$|[\uD800-\uDBFF]$/u, "")}…`;
+};
+
 /** Where `name`, or as many of its first words as are there, ends from `at`; null without one. */
 const beginsAt = (text: string, at: number, name: string) => {
   let end = at;

@@ -4781,6 +4781,16 @@ it.effect("a question asked for someone that nobody answers lapses, and its chat
         [toZoya.signedIn, toArjun.signedIn, toMeera.signedIn],
         [true, false, false],
       );
+      // Meera's card says the client's name; the question keeps the id its later checks go by.
+      const asked = yield* widgetOf((yield* cardOf(toMeera.questionId)).widgetId!);
+      assert.strictEqual(
+        (asked.state as { question: string }).question,
+        "Did Harbourline Hotels sign the terms?",
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT question FROM avalon_questions WHERE question_id = ${toMeera.questionId}`,
+        [{ question: "Did clients:1 sign the terms?" }],
+      );
       // Dev may no longer open the client Meera was asked about, so its wording stays hidden.
       yield* (yield* SpaceRecords.spaceStore()).setRoles(orgId, {
         space: "clients",

@@ -51,6 +51,7 @@ import { workingDays, textLocale } from "../work/companyProfile.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { readableBy } from "../chat/sharing.ts";
 import { unreadableBy } from "../work/teamView.ts";
+import { cardForReaders, chatPeople, plainRefs } from "../chat/refNames.ts";
 import { leadNamer } from "../work/toolNames.ts";
 import {
   currentNames,
@@ -837,6 +838,16 @@ export const questionForCard = Effect.fn("AvalonQuestions.questionForCard")(func
   return row;
 });
 
+/** A question's words as Avalon quotes them in a chat, for the people there. */
+const quotedIn = Effect.fn("AvalonQuestions.quotedIn")(function* (
+  orgId: AvalonOrgId,
+  chatId: string,
+  question: string,
+) {
+  const [words] = yield* plainRefs(orgId, yield* chatPeople(orgId, chatId), [question]);
+  return words!;
+});
+
 /** The card's first line, the server's own: who asks, and through which agent (`askedBy`). */
 export const askedBy = (askerName: string | null, agentName: string) =>
   askerName === null ? `${agentName} asks.` : `${askerName} asks, through ${agentName}.`;
@@ -861,13 +872,14 @@ const sendBack = Effect.fn("AvalonQuestions.sendBack")(function* (
   const who = yield* personName(orgId, row.personId);
   const asker = yield* personOfChat(orgId, forChatId);
   const changesFirst = !approved && isChangesFirst(row, said);
+  const question = yield* quotedIn(orgId, forChatId, row.question);
   // What they said stays in the chat they said it in; a sent-up draft's tap is only its status.
   const body =
     changesFirst && row.draft !== null
       ? `${who} wants changes first; the new ${DRAFT_WORDS[row.draft.kind]} goes back to ${who} to approve.`
       : said === null || how === "words" || row.draft === null
-        ? `${who} answered “${row.question}” in the chat with ${row.agentName}.`
-        : `${who} answered “${said}” to “${row.question}”`;
+        ? `${who} answered “${question}” in the chat with ${row.agentName}.`
+        : `${who} answered “${said}” to “${question}”`;
   // Its answer is told even when that chat can't take a line now; the turn still carries it.
   yield* chat
     .notice({
@@ -1145,7 +1157,7 @@ const offerUndo = Effect.fn("AvalonQuestions.offerUndo")(function* (
     },
     {
       question: cutLine(
-        `I took ${answer === null ? "your answer" : `“${answer}”`} from what you wrote, on “${row.question}”.`,
+        `I took ${answer === null ? "your answer" : `“${answer}”`} from what you wrote, on “${yield* quotedIn(orgId, row.chatId, row.question)}”.`,
         240,
       ),
       options: [{ label: "Undo" }, { label: "Keep it" }],
@@ -1402,7 +1414,7 @@ export const runAnswered = Effect.fn("AvalonQuestions.runAnswered")(function* (
   return {
     title: "Undone",
     text: cutLine(
-      `“${row.question}” is open again, and ${row.agentName} waits for your answer. What was already done from the first answer stands.`,
+      `“${yield* quotedIn(orgId, row.chatId, row.question)}” is open again, and ${row.agentName} waits for your answer. What was already done from the first answer stands.`,
       600,
     ),
     undone: {
@@ -1446,7 +1458,7 @@ const withdraw = Effect.fn("AvalonQuestions.withdraw")(function* (
           messageId: AvalonMessageId.make(`${STORED_ID.askedClosed}${row.questionId}:${closedAt}`),
           audience: "chat",
           body: cutLine(
-            `“${row.question}” was closed before ${yield* personName(orgId, row.personId)} answered.`,
+            `“${yield* quotedIn(orgId, row.forChatId, row.question)}” was closed before ${yield* personName(orgId, row.personId)} answered.`,
             600,
           ),
         })
@@ -1696,11 +1708,13 @@ const postHeldCard = Effect.fn("AvalonQuestions.postHeldCard")(function* (
       hostPosted: true,
     },
     {
-      question: row.question,
-      detail: card.detail,
+      ...(yield* cardForReaders(orgId, [row.personId], {
+        question: row.question,
+        detail: card.detail,
+        ...(row.draft === null ? {} : { draft: row.draft.text, ...draftDocOf(row.draft) }),
+        options: card.options,
+      })),
       ...(card.askedBy === undefined ? {} : { askedBy: card.askedBy }),
-      ...(row.draft === null ? {} : { draft: row.draft.text, ...draftDocOf(row.draft) }),
-      options: card.options,
       untilAnswered: true,
       chatId: row.chatId,
       clientMessageId: `${STORED_ID.askedHeld}${row.questionId}`,
@@ -1935,7 +1949,7 @@ const raise = Effect.fn("AvalonQuestions.raise")(function* (
       hostPosted: true,
     },
     {
-      ...asked,
+      ...(yield* cardForReaders(orgId, [row.personId], asked)),
       chatId: row.chatId,
       // Keyed on the card it replaces: a reopened question's raise draws anew, a retry finds its own.
       clientMessageId: `${STORED_ID.questionRaise}${row.questionId}${row.raiseWidgetId === null ? "" : `:${row.raiseWidgetId}`}`,
@@ -1965,7 +1979,7 @@ const raise = Effect.fn("AvalonQuestions.raise")(function* (
         messageId: AvalonMessageId.make(`${STORED_ID.askedAgain}${row.questionId}`),
         audience: "chat",
         body: cutLine(
-          `${who} hasn't answered “${row.question}” by its day; Avalon Flow asked ${who} once more.`,
+          `${who} hasn't answered “${yield* quotedIn(orgId, row.forChatId, row.question)}” by its day; Avalon Flow asked ${who} once more.`,
           600,
         ),
       })
@@ -2041,7 +2055,7 @@ const lapseAsked = Effect.fn("AvalonQuestions.lapseAsked")(function* (
     yield* deps.chat.closeReplaced({
       orgId,
       widgetId: AvalonWidgetId.make(widgetId),
-      question: cutLine(row.question, 240),
+      question: cutLine(yield* quotedIn(orgId, row.chatId, row.question), 240),
       outcome: {
         title: "Lapsed",
         text: lapsedCardText(who, dayOf(now, clock.zone, yield* textLocale(orgId))),
@@ -2064,7 +2078,7 @@ const lapseAsked = Effect.fn("AvalonQuestions.lapseAsked")(function* (
       audience: "chat",
       body: lapsedNotice({
         who,
-        question: reads ? row.question : null,
+        question: reads ? yield* quotedIn(orgId, forChatId, row.question) : null,
         asked: dayOf(row.askedAt, zone, yield* textLocale(orgId)),
         unsigned: row.raisedAt === null,
       }),
