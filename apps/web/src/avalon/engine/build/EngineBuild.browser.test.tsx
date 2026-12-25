@@ -17,7 +17,7 @@ const BASE_DRAFT: AvalonEngineDraftView = {
   space: "bookings",
   body: "space: bookings\nname: Bookings\n",
   rev: 2,
-  over: 1,
+  over: null,
   name: "Bookings",
   problems: [],
   card: null,
@@ -67,7 +67,7 @@ describe("EngineDraftFrame and DraftRoleBar", () => {
           draft={{ ...BASE_DRAFT, problems }}
           studio={BASE_STUDIO}
           viewers={BASE_STUDIO.viewers}
-          updatedNotice="Meera Iyer changed this draft. The sample records started again."
+          updatedNotice="Meera Iyer changed this. The sample records started again."
           onDismissUpdated={() => undefined}
           progress={null}
           checking={false}
@@ -87,7 +87,7 @@ describe("EngineDraftFrame and DraftRoleBar", () => {
     );
 
     await expect.element(screen.getByText("Meera Iyer is also looking")).toBeVisible();
-    await expect.element(screen.getByText(/Meera Iyer changed this draft/)).toBeVisible();
+    await expect.element(screen.getByText(/Meera Iyer changed this/)).toBeVisible();
     await expect.element(screen.getByText("Added room to Visits.")).toBeVisible();
     // Place key is translated into plain words, never raw dotted internal keys.
     await expect.element(screen.getByText("Visits · rules (no overlap)")).toBeVisible();
@@ -109,7 +109,7 @@ describe("EngineDraftFrame and DraftRoleBar", () => {
 
     // Thrown away only once they said so.
     await userEvent.click(screen.getByRole("button", { name: "Discard" }));
-    const ask = screen.getByRole("alertdialog", { name: "Discard these changes?" });
+    const ask = screen.getByRole("alertdialog", { name: "Discard this Space?" });
     expect(onDiscard).not.toHaveBeenCalled();
     await userEvent.click(ask.getByRole("button", { name: "Discard" }));
     expect(onDiscard).toHaveBeenCalledOnce();
@@ -141,11 +141,11 @@ describe("EngineDraftFrame and DraftRoleBar", () => {
       </div>,
     );
 
-    await expect.element(screen.getByText("Update Bookings?")).toBeVisible();
+    await expect.element(screen.getByText("Publish this change?")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Connect mail" }));
     expect(onConnect).toHaveBeenCalledOnce();
     await userEvent.type(screen.getByLabelText("Why this change (optional)"), "Track rooms");
-    await userEvent.click(screen.getByRole("button", { name: "Update", exact: true }));
+    await userEvent.click(screen.getByRole("button", { name: "Publish", exact: true }));
     expect(onPublish).toHaveBeenCalledWith(card, "Track rooms");
   });
 

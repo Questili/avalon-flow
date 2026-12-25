@@ -41,6 +41,8 @@ const liveSpaces = Effect.fn("SpaceFiles.liveSpaces")(function* (org: string) {
 });
 /** Whose name a role given to everyone is kept under. No person has it for an id. */
 export const EVERYONE = "*";
+/** SQL over a trusted `avalon_people` alias: the moment they came to the company, as the engine counts. */
+export const JOINED = (p: string) => `CAST(unixepoch(${p}.created_at, 'subsec') * 1000 AS INTEGER)`;
 /** SQL over a trusted `avalon_people` alias: who "everyone" is. Owners need no role, and an agent or a guest has no row. */
 const onTheTeam = (p: string) => `(${p}.removed_at IS NULL AND ${accessSql(p)} = 'member')`;
 

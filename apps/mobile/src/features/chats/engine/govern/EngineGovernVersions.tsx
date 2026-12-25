@@ -1,15 +1,12 @@
-import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import {
-  formatAvalonWhen,
-  type AvalonEngineDraftView,
-  type AvalonEngineVersion,
-} from "@t3tools/contracts";
+  AVALON_ENGINE_CHANGE_COPY,
+  avalonWentBackSays,
+} from "@t3tools/client-runtime/avalon/engine/changeCopy";
+import { avalonVersionsLikeLive } from "@t3tools/client-runtime/avalon/engine/governClient";
+import { formatAvalonWhen, type AvalonEngineVersion } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
-import { View } from "react-native";
 
-import { Button } from "../../../../components/ui/Button";
-import * as Dialog from "../../../../components/ui/Dialog";
 import { ListActionRow } from "../../../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../../components/ui/ListSection";
@@ -21,17 +18,8 @@ import { engineLocale } from "../enginePage";
 import { EngineGovernLooks } from "./EngineGovernLooks";
 import { GovernBullets, GovernGap, GovernNotice } from "./EngineGovernParts";
 import { EngineNewerReady } from "./EngineNewerReady";
-import {
-  governBlocked,
-  governGoBackOutcome,
-  governIsDraftClash,
-  governVersionRowState,
-} from "./governState";
-import {
-  useEngineDraftWaits,
-  useOpenEngineDraft,
-  type useAvalonEngineVersions,
-} from "./useAvalonEngineGovern";
+import { governBlocked } from "./governState";
+import type { useAvalonEngineVersions } from "./useAvalonEngineGovern";
 
 const SAYS_SHOWN = 3;
 
@@ -39,108 +27,76 @@ const SAYS_SHOWN = 3;
 export function EngineGovernVersions(props: {
   readonly target: AvalonWorkTarget;
   readonly space: string;
+  readonly spaceName: string;
   readonly online: boolean;
   readonly state: ReturnType<typeof useAvalonEngineVersions>;
-  readonly onProblem: () => void;
+  /** The answer is said at the top. */
+  readonly onAnswer: () => void;
 }) {
-  const { target, space, online, state } = props;
+  const { online, state } = props;
   const { versions, refresh, may, busy, problem, clear, goBack } = state;
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
-  const waits = useEngineDraftWaits(target, space);
-  const openDraft = useOpenEngineDraft(target);
-  const [pendingVersion, setPendingVersion] = useState<number | null>(null);
-  const [lastVersion, setLastVersion] = useState<number | null>(null);
-  const [misfits, setMisfits] = useState<{
+  const [asked, setAsked] = useState<number | null>(null);
+  const [went, setWent] = useState<{
     readonly version: number;
-    readonly draft: AvalonEngineDraftView;
+    readonly was: number;
+    readonly say: string;
   } | null>(null);
 
   if (versions._tag !== "ready")
-    return <GovernGap target={target} state={versions} online={online} onRetry={refresh} />;
+    return <GovernGap target={props.target} state={versions} online={online} onRetry={refresh} />;
 
   const all = versions.value.versions;
   const live = all.find((one) => one.live);
-  const blocked = governBlocked({ online, may, busy });
+  const like = avalonVersionsLikeLive(all);
+  const going = busy ? asked : (versions.value.going ?? null);
+  const blocked = governBlocked({ online, may, busy: going !== null });
 
-  const runGoBack = async (version: number, overDraft: boolean) => {
-    if (busy) return;
-    setMisfits(null);
-    setPendingVersion(version);
-    setLastVersion(version);
-    const outcome = governGoBackOutcome(await goBack(version, overDraft));
-    setPendingVersion(null);
+  const run = async (version: number, over: number, say: string) => {
+    clear();
+    setWent(null);
+    setAsked(version);
+    const done = await goBack(version, over);
     refresh();
-    if (outcome._tag === "failed") {
-      avalonHaptics.error();
-      props.onProblem();
-      return;
-    }
-    if (outcome._tag === "misfits") {
-      avalonHaptics.warning();
-      setMisfits({ version, draft: outcome.draft });
-      props.onProblem();
-      return;
-    }
+    props.onAnswer();
+    if (done === null) return avalonHaptics.error();
+    if (done._tag === "asks") return;
     avalonHaptics.success();
-    openDraft(space, outcome.draftId, "push");
+    const says = avalonWentBackSays(m, done.says);
+    setWent({ version: done.version, was: done.was, say: `${say}\n${says}`.trim() });
   };
-
-  const askGoBack = (one: AvalonEngineVersion, replacing = waits) => {
-    if (!replacing) return void runGoBack(one.version, false);
-    void Dialog.confirm({
-      title: m(AVALON_ENGINE_MANAGE_COPY.goBackToAsk(one.version)),
-      message: m(AVALON_ENGINE_MANAGE_COPY.waitingDraftReplaced),
-      confirmText: m(AVALON_ENGINE_MANAGE_COPY.makeTheDraft),
-      onConfirm: () => void runGoBack(one.version, true),
-    });
-  };
-
-  const draftClashTarget =
-    lastVersion !== null && governIsDraftClash(problem)
-      ? all.find((one) => one.version === lastVersion)
-      : undefined;
 
   return (
     <>
-      <GovernNotice
-        online={online}
-        may={may}
-        problem={problem}
-        onDismiss={clear}
-        {...(draftClashTarget === undefined || blocked
-          ? {}
-          : {
-              problemAction: {
-                label: gt`Replace draft`,
-                pending: busy,
-                onPress: () => askGoBack(draftClashTarget, true),
-              },
-            })}
-      />
-      {misfits === null ? null : (
-        <View className="gap-3">
-          <Notice
-            tone="danger"
-            icon="exclamationmark.triangle"
-            message={m(AVALON_ENGINE_MANAGE_COPY.goBackBlockedVersion(misfits.version))}
-          />
-          <ListSection title={gt`Doesn't fit version ${{ version: misfits.version }}`}>
-            {misfits.draft.problems.map((one) => (
-              <ListRowLayout key={`${one.place}:${one.say}`} label={one.say} />
-            ))}
-          </ListSection>
-          <Button
-            fullWidth
-            tone="secondary"
-            label={m(AVALON_ENGINE_MANAGE_COPY.openTheDraft)}
-            onPress={() => openDraft(space, misfits.draft.draftId, "push")}
-          />
-        </View>
+      <GovernNotice online={online} may={may} problem={problem} onDismiss={clear} />
+      {going === null ? null : (
+        <Notice icon="clock" message={m(AVALON_ENGINE_CHANGE_COPY.goingBack(going))} />
       )}
-      <EngineNewerReady target={target} space={space} online={online} onProblem={props.onProblem} />
-      <EngineGovernLooks target={target} space={space} online={online} />
+      {went === null || live?.version !== went.version ? null : (
+        <Notice
+          icon="checkmark.circle"
+          message={went.say}
+          action={{
+            label: gt`Undo`,
+            pending: blocked,
+            onPress: () =>
+              void run(
+                went.was,
+                went.version,
+                m(AVALON_ENGINE_CHANGE_COPY.asItWas(props.spaceName)),
+              ),
+          }}
+        />
+      )}
+      <EngineNewerReady
+        target={props.target}
+        space={props.space}
+        online={online}
+        onProblem={props.onAnswer}
+      />
+      <EngineGovernLooks target={props.target} space={props.space} online={online} />
       {all.length === 0 ? (
         <ListSection>
           <ListRowLayout label={gt`No versions yet.`} disabled />
@@ -150,13 +106,23 @@ export function EngineGovernVersions(props: {
           <VersionCard
             key={one.version}
             version={one}
-            rowState={governVersionRowState(one, live)}
+            likeLive={like.has(one.version)}
             locale={locale}
-            blocked={blocked}
-            loading={busy && pendingVersion === one.version}
+            blocked={blocked || live === undefined}
+            loading={going === one.version}
+            // Why the last try changed nothing, for an owner who left, or another one.
+            refused={
+              problem === null && !busy && versions.value.refused?.version === one.version
+                ? versions.value.refused.say
+                : null
+            }
             onGoBack={() => {
-              clear();
-              askGoBack(one);
+              if (live !== undefined)
+                void run(
+                  one.version,
+                  live.version,
+                  m(AVALON_ENGINE_CHANGE_COPY.wentBack(one.version)),
+                );
             }}
           />
         ))
@@ -167,16 +133,17 @@ export function EngineGovernVersions(props: {
 
 function VersionCard(props: {
   readonly version: AvalonEngineVersion;
-  readonly rowState: ReturnType<typeof governVersionRowState>;
+  readonly likeLive: boolean;
   readonly locale: string;
   readonly blocked: boolean;
   readonly loading: boolean;
+  readonly refused: string | null;
   readonly onGoBack: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
   const [expanded, setExpanded] = useState(false);
-  const { version: one, rowState } = props;
+  const { version: one } = props;
   const when = formatAvalonWhen(one.at, "dateTimeYear", {
     locale: engineLocale(props.locale),
   });
@@ -199,7 +166,7 @@ function VersionCard(props: {
     >
       <ListRowLayout label={gt`Published by ${{ name: one.by.name }}`} description={when} />
       {one.backTo === undefined ? null : (
-        <ListRowLayout label={m(AVALON_ENGINE_MANAGE_COPY.wentBack(one.backTo))} />
+        <ListRowLayout label={m(AVALON_ENGINE_CHANGE_COPY.wentBack(one.backTo))} />
       )}
       {one.why === undefined ? null : <ListRowLayout label={one.why} />}
       {shownSays.length === 0 ? null : <GovernBullets lines={shownSays} />}
@@ -211,13 +178,14 @@ function VersionCard(props: {
           onPress={() => setExpanded(!expanded)}
         />
       )}
-      {rowState === "live" ? null : rowState === "same_as_live" ? (
-        <ListRowLayout label={m(AVALON_ENGINE_MANAGE_COPY.liveNow)} disabled />
+      {props.refused === null ? null : <ListRowLayout label={props.refused} />}
+      {one.live ? null : props.likeLive ? (
+        <ListRowLayout label={m(AVALON_ENGINE_CHANGE_COPY.sameAsLive)} disabled />
       ) : (
         <ListActionRow
           tone="accent"
           icon="arrow.uturn.backward"
-          label={m(AVALON_ENGINE_MANAGE_COPY.goBackTo(one.version))}
+          label={m(AVALON_ENGINE_CHANGE_COPY.goBack(one.version))}
           disabled={props.blocked}
           loading={props.loading}
           onPress={props.onGoBack}

@@ -8,21 +8,21 @@ import { SpaceHeading, SpaceSurface } from "../space/surfaces";
 import { useAvalonEngineNewer } from "./avalonEngineGovernHooks";
 import type { EngineManagePartProps } from "./engineHost";
 import { ManageNotice } from "./engineManageParts";
-import { useOpenSettingsDraft } from "./engineSettingsDraft";
+import { useOpenEngineChange } from "./engineSettingsDraft";
 
-/** What this release's ready-made Space has that this one doesn't: one row, which leads to its draft. */
+/** What this release's ready-made Space has that this one doesn't: one row, which opens it as the change that waits. */
 export function EngineNewerReady(
   props: Pick<EngineManagePartProps, "target" | "space" | "online">,
 ) {
   const { target, space, online } = props;
   const m = useMessages();
   const { name, may, busy, problem, take } = useAvalonEngineNewer(target, space.space);
-  const openDraft = useOpenSettingsDraft(target);
+  const openChange = useOpenEngineChange(target);
   const [asking, setAsking] = useState(false);
   const review = async (overDraft: boolean) => {
     const done = await take(overDraft);
     if (done === "waits") setAsking(true);
-    else if (done !== null) openDraft(space.space, done);
+    else if (done !== null) openChange(space.space, done);
   };
   if (name === undefined) return <ManageNotice online may problem={problem} />;
   return (

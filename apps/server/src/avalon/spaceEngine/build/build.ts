@@ -8,20 +8,27 @@ import {
   type AvalonEngineNeed,
   type AvalonEnginePublishCard,
   type AvalonEnginePublished,
+  type AvalonEngineRestored,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
+import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import type { SqlError } from "effect/sql/SqlError";
 
 import { migrationNeedsLook, movingFor, onceMoved, type AdjustPlan } from "../adjust/migrate.ts";
+import { isLooksOnly } from "../adjust/rewrite.ts";
 import { makeSpaceAdjust } from "../adjust/service.ts";
 import { awakeSources, asMet } from "../asleep.ts";
 import { compileSources } from "../company.ts";
+import { storyTold } from "../examples.ts";
 import type { C, Def } from "../lang.ts";
 import { near } from "../parse.ts";
 import { heldIn, offeredIn } from "../roles.ts";
@@ -35,6 +42,7 @@ import type {
   Source,
   SpaceNote,
   SpaceStore,
+  SpaceVersion,
   Who,
 } from "../types.ts";
 import { patchBody, problem, readBody, treeOf, type BodyPatch, type ProblemLine } from "./body.ts";
@@ -45,9 +53,10 @@ import { makeSpaceNewer, readySays, type DraftReady } from "./newer.ts";
 import { stoppedBy, type Watch } from "../triggers/lost.ts";
 import { type KeptView, lostViews } from "../views/lostViews.ts";
 import { cardLines, sideOf, type NeedsLook } from "./card.ts";
-import { namedHolders } from "./peopleWords.ts";
+import { namedHolders, shownAgain } from "./peopleWords.ts";
 import {
   checkKeyOf,
+  goingBackIn,
   isAsked,
   markOf,
   sealOf,
@@ -56,6 +65,7 @@ import {
   type GivenRole,
   type SpaceDraft,
 } from "./drafts.ts";
+import type { GoingBacks } from "./goingBack.ts";
 import { placeSays } from "./place.ts";
 import { standsOn } from "./standsOn.ts";
 import { keptBeside, secondKinds } from "./reuse.ts";
@@ -92,12 +102,15 @@ export type Redraw = (
 export type BuildDeps = {
   readonly store: SpaceStore;
   readonly drafts: DraftStore;
+  /** What became of a going back that outlasted whoever tapped. */
+  readonly goingBacks?: GoingBacks;
   /** Everyone who is or was in the company. */
   readonly people: (orgId: string) => Effect.Effect<ReadonlyArray<CompanyPerson>, SqlError>;
-  /** Who what these Spaces do by themselves acts as now, by name. */
+  /** Who these automations of a Space act as now, by name. */
   readonly makers?: (
     orgId: string,
-    spaces: ReadonlyArray<string>,
+    space: string,
+    parts: ReadonlyArray<string>,
   ) => Effect.Effect<ReadonlyArray<string>, SqlError>;
   /** Which connected apps these name are there for this person, and what the company's agent is called. */
   readonly powers?: (
@@ -131,7 +144,17 @@ export const noDraft = new AvalonChatError({
   message: "There is no draft of that Space.",
 });
 const MOVED =
-  "Something changed after the check, so this card is out of date. Check the draft again to get a new one.";
+  "Something changed after the check, so this card is out of date. Check it again to get a new one.";
+
+const isSaid = Schema.is(AvalonChatError);
+const CUT_OFF = "Avalon Flow restarted before that was done, so nothing changed. Try again.";
+/** What stood in the way, for an owner who looks later. */
+const whyNot = (cause: Cause.Cause<unknown>) => {
+  const error = Cause.findErrorOption(cause);
+  return Option.isSome(error) && isSaid(error.value)
+    ? error.value.message
+    : "Something went wrong, so nothing changed. Try again.";
+};
 
 /** How often one waiting card is checked again while other Spaces keep going live. */
 const RECHECKS = 5;
@@ -229,6 +252,9 @@ const moneyNeedsExample = (def: Def, c: C, before: C): ReadonlyArray<ProblemLine
     );
 };
 
+const bodiesOf = (sources: ReadonlyArray<Source>) =>
+  new Map(sources.map((one) => [one.space, one.body]));
+
 /** The Space as the app lists it, read for an owner from whichever store holds it. */
 const spaceCard = Effect.fn("SpaceBuild.card")(function* (
   store: SpaceStore,
@@ -246,15 +272,57 @@ const spaceCard = Effect.fn("SpaceBuild.card")(function* (
 });
 
 export const makeSpaceBuild = (deps: BuildDeps) => {
-  const { store, drafts } = deps;
+  const { drafts } = deps;
+  /** Writes down what a publish that changes one Space and nothing else takes the place of. */
+  const withStood = (
+    ask: Parameters<SpaceStore["publish"]>[1],
+    { definition, sources }: Company,
+  ): typeof ask => {
+    const [note, ...others] = ask.notes ?? [];
+    if (note?.did !== "published" || others.length > 0 || ask.over !== definition) return ask;
+    const { space } = note;
+    const had = sources.find((one) => one.space === space);
+    if (
+      had === undefined ||
+      !isSame(withoutSpace(ask.sources, space), withoutSpace(sources, space))
+    )
+      return ask;
+    const stood = { version: had.version, definition, engine: deps.engine };
+    return { ...ask, notes: [{ ...note, stood }] };
+  };
+  const store: SpaceStore = {
+    ...deps.store,
+    /**
+     * A draft whose text people used is done once something else is live: it is no change that waits.
+     * One that wakes a sleeping Space still waits, though that has the same text.
+     */
+    publish: Effect.fn("SpaceBuild.putLive")(function* (orgId, ask) {
+      const company = yield* deps.store.company(orgId);
+      const was = bodiesOf(awakeSources(company));
+      const done = yield* deps.store.publish(orgId, withStood(ask, company));
+      if (!done.ok) return done;
+      const now = bodiesOf(ask.sources);
+      for (const draft of yield* drafts.all(orgId)) {
+        const next = now.get(draft.space);
+        if (was.get(draft.space) === draft.body && next !== undefined && next !== draft.body)
+          yield* drafts.drop(draft);
+      }
+      return done;
+      // Whoever leaves once it is live leaves nothing half done.
+    }, Effect.uninterruptible),
+  };
 
-  const stateOf = Effect.fn("SpaceBuild.state")(function* (draft: SpaceDraft) {
+  const stateOf = Effect.fn("SpaceBuild.state")(function* (
+    draft: SpaceDraft,
+    /** Drafts it may go live with: all there are, unless told. */
+    others?: ReadonlyArray<SpaceDraft>,
+  ) {
     const company = yield* store.company(draft.orgId);
     const kept = yield* store.kept(draft.orgId);
     const { whole, beside, ...rest } = together(
       company,
       draft,
-      yield* drafts.all(draft.orgId),
+      others ?? (yield* drafts.all(draft.orgId)),
       kept,
     );
     const live = defsOf(awakeSources(company));
@@ -390,6 +458,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       space: draft.space,
       body: draft.body,
       rev: draft.rev,
+      savedAt: draft.at,
       over: awakeSources(company).find((one) => one.space === draft.space)?.version ?? null,
       ...(back === undefined ? {} : { backTo: back }),
       problems: state.problems,
@@ -539,19 +608,50 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       engine: deps.engine,
     },
   });
-  /** The compiler calls a figure "space__name"; whoever wrote it knows only the name. */
-  const inOwnWords = (step: AvalonEngineCheckProgress): AvalonEngineCheckProgress => {
+  /** What each Space that isn't in `against` was made from: a gap it had then stops nobody now. */
+  const madeFrom = Effect.fn("SpaceBuild.madeFrom")(function* (
+    { orgId }: Pick<Asker, "orgId">,
+    { draft: { space: drafted, back }, sources }: DraftState,
+    against: ReadonlyArray<Source>,
+  ) {
+    const made = yield* Effect.forEach(
+      sources.filter(({ space }) => !against.some((one) => one.space === space)),
+      ({ space }) =>
+        Effect.map(store.versions(orgId, space), (all) => {
+          const isBack = back !== undefined && space === drafted;
+          const found = isBack ? all.find((one) => one.version === back) : all[0];
+          const ready = starterSources().find((one) => one.space === space);
+          return found === undefined
+            ? [ready ?? []].flat()
+            : [{ space, version: found.version, body: found.body }];
+        }),
+    );
+    return made.flat();
+  });
+  /**
+   * The compiler calls a figure "space__name"; whoever wrote it knows only the name. It calls an
+   * example by its number; an owner knows it by what it tells.
+   */
+  const inOwnWords = (
+    step: AvalonEngineCheckProgress,
+    sources: ReadonlyArray<Source>,
+  ): AvalonEngineCheckProgress => {
     if (step._tag !== "finished") return step;
+    const defs = defsOf(sources);
     const plain = (text: string) => text.replace(/\b[a-z][a-z0-9_]*?__(?=[a-z])/g, "");
     return {
       ...step,
       report: {
         ...step.report,
-        problems: step.report.problems.map((one) => ({
-          ...one,
-          place: plain(one.place),
-          say: plain(one.say),
-        })),
+        problems: step.report.problems.map((one) => {
+          const example = storyTold(one.say, defs);
+          return {
+            ...one,
+            place: plain(one.place),
+            say: plain(one.say),
+            ...(example === undefined ? {} : { example }),
+          };
+        }),
         notices: step.report.notices.map(plain),
         unchecked: step.report.unchecked.map(plain),
         ...(step.report.hard && {
@@ -633,7 +733,12 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
           if (planned?.ok === false)
             return Stream.make(failed(state, [problem(`space.${state.draft.space}`, planned.say)]));
           if (state.returning || company.sources.length > 0) {
-            const misfits = yield* store.misfits(asker.orgId, state.sources, planned?.moving);
+            const misfits = yield* store.misfits(
+              asker.orgId,
+              state.sources,
+              planned?.moving,
+              goingBackIn(state),
+            );
             if (misfits.length)
               return Stream.make(
                 failed(
@@ -663,28 +768,13 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
               : state.draft.adjust === undefined
                 ? state.against
                 : before.sources;
-          const { back } = state.draft;
-          const was = yield* Effect.forEach(
-            state.sources.filter(({ space }) => !against.some((one) => one.space === space)),
-            ({ space }) =>
-              Effect.map(store.versions(asker.orgId, space), (all) => {
-                const isBack = back !== undefined && space === state.draft.space;
-                const found = isBack ? all.find((one) => one.version === back) : all[0];
-                const made = starterSources().find((one) => one.space === space);
-                return found === undefined
-                  ? made === undefined
-                    ? []
-                    : [made]
-                  : [{ space, version: found.version, body: found.body }];
-              }),
-          );
           const asking = deps
             .check(
               {
                 sources: state.sources,
                 before: against,
                 live: company.sources,
-                was: was.flat(),
+                was: yield* madeFrom(asker, state, against),
                 depth: "full",
                 ...(isByHand(state) ? { byHand: true } : {}),
                 written: [state.draft, ...state.beside]
@@ -694,7 +784,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
               asker.orgId,
             )
             .pipe(
-              Stream.map(inOwnWords),
+              Stream.map((step) => inOwnWords(step, state.sources)),
               Stream.tap((step) =>
                 step._tag === "finished"
                   ? kept(remember(state, step.checkId, step.report))
@@ -801,15 +891,26 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     return fresh.filter((space) => !held.some((one) => one.space === space));
   });
 
-  /** Whoever taps the card is who it acts as from then on. Said when there is more than one owner. */
-  const actsAs = Effect.fn("SpaceBuild.actsAs")(function* (state: DraftState, c: C) {
-    const { orgId } = state.draft;
-    const spaces = [state.draft.space, ...state.met];
+  /**
+   * Whoever taps the card is who a changed automation acts as from then on; the others stay as they
+   * are (`triggers/SpaceTriggers.ts`, settle). Said when there is more than one owner.
+   */
+  const actsAs = Effect.fn("SpaceBuild.actsAs")(function* (state: DraftState, was: C, c: C) {
+    const { orgId, space } = state.draft;
     const owners = (yield* deps.people(orgId)).filter((one) => one.here && one.owner);
-    if (owners.length < 2 || !c.automations.some((one) => spaces.includes(one.space))) return [];
-    const makers = deps.makers === undefined ? [] : yield* deps.makers(orgId, spaces);
+    if (owners.length < 2 || deps.makers === undefined) return [];
+    const parts = c.automations.flatMap((one) => {
+      const had = was.automations.find((old) => old.space === one.space && old.name === one.name);
+      const isChanged =
+        had !== undefined && !Equal.equals([had.when, had.does], [one.when, one.does]);
+      return one.space === space && isChanged ? [one.name] : [];
+    });
+    if (parts.length === 0) return [];
+    const makers = yield* deps.makers(orgId, space, parts);
     if (makers.length === 0) return [];
-    return [`It now acts by itself as ${listed(makers)}. After this, as whoever publishes it.`];
+    return [
+      `What it does differently by itself is done as whoever publishes this, no longer as ${listed(makers)}.`,
+    ];
   });
 
   const powersOf = (asker: Asker, needs: ReadonlyArray<string>) =>
@@ -830,6 +931,33 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     return { ...seen, card: { ...seen.card, connects: needs.filter((one) => !one.ready) } };
   });
 
+  /** Who would see what that was written while they couldn't, were this to go back to where it does. */
+  const shownBack = Effect.fn("SpaceBuild.shownBack")(function* (
+    { orgId }: Pick<Asker, "orgId">,
+    { draft: { space, back }, c, company, against }: DraftState,
+  ) {
+    if (back === undefined || c === undefined) return { says: [] };
+    const looked = {
+      space,
+      version: back,
+      ...(yield* store.writtenSince(orgId, { space, version: back })),
+    };
+    const { written } = looked;
+    if (written.length === 0) return { says: [], looked };
+    const wanted = new Set(written.map((one) => one.version));
+    const past = new Map<number, C>();
+    for (const { version, body } of yield* store.versions(orgId, space)) {
+      if (!wanted.has(version)) continue;
+      yield* Effect.yieldNow;
+      const beside = company.sources.filter((one) => one.space !== space);
+      const read = compileSources([...beside, { space, version, body }], true);
+      if (read.problems.length === 0) past.set(version, read.c);
+    }
+    const people = yield* deps.people(orgId);
+    const held = namedHolders(yield* store.held(orgId), people);
+    const before = compileSources(against).c;
+    return { says: shownAgain({ before, after: c, past, written, held, people }), looked };
+  });
   const cardOf = Effect.fn("SpaceBuild.cardOf")(function* (
     asker: Asker,
     state: DraftState,
@@ -901,8 +1029,9 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
             ]
           : []),
         ...(yield* peopleOf(state)),
+        ...(yield* shownBack(asker, state)).says,
       ],
-      acts: [...(yield* actsAs(state, c)), ...readySays(draft.ready)],
+      acts: [...(yield* actsAs(state, before, c)), ...readySays(draft.ready)],
       places: [
         ...placeSays(awakeSources(company), awake),
         ...[draft, ...beside].flatMap((one) => {
@@ -1075,9 +1204,9 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     },
   );
   const rechecking = new Set<string>();
-  const recheckKey = (orgId: string, space: string) => `${orgId}\n${space}`;
+  const placeKey = (orgId: string, space: string) => `${orgId}\n${space}`;
   const recheckOnce = (orgId: string, space: string, redraw?: Redraw) => {
-    const key = recheckKey(orgId, space);
+    const key = placeKey(orgId, space);
     return Effect.suspend(() => {
       if (rechecking.has(key)) return Effect.void;
       rechecking.add(key);
@@ -1132,32 +1261,17 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     return yield* loaded(asker, space);
   });
 
-  /**
-   * An owner's tap on a card, from their own app. No tool reaches this. It publishes only what was
-   * checked: the same draft, over the same live version, by the same engine.
-   */
-  const publish: (
-    asker: Asker,
-    input: DraftTap,
-  ) => Effect.Effect<AvalonEnginePublished, AvalonChatError | SqlError> = Effect.fn(
-    "SpaceBuild.publish",
-  )(function* (asker, input) {
-    const state = yield* loaded(asker, input.draftId);
-    const { draft, company } = state;
-    const asked = askedNow(state);
-    if (asked === undefined) {
-      const repeated = draft.asked?.checkId === input.checkId && isLive(company, draft);
-      const liveCard = repeated ? yield* spaceCard(store, asker, draft.space) : undefined;
-      if (liveCard !== undefined) return liveCard;
-      return yield* waits(state, input.checkId) ? CHECKING_AGAIN : invalid(MOVED);
-    }
-    if (asked.checkId !== input.checkId) return yield* invalid(MOVED);
-    const said = [...asked.card.lines, ...asked.card.itself];
+  /** What is written down about everything a publish of this moves. */
+  const notesOf = Effect.fn("SpaceBuild.notesOf")(function* (
+    state: DraftState,
+    said: ReadonlyArray<string>,
+  ) {
+    const { draft } = state;
     const { version } = state.sources.find((one) => one.space === draft.space)!;
-    const kept = yield* store.kept(asker.orgId);
+    const kept = yield* store.kept(draft.orgId);
     const slept = new Set(kept.flatMap((one) => (one.asleep ? [one.space] : [])));
     const isSame = kept.some((one) => one.space === draft.space && one.version === version);
-    const notes: Array<SpaceNote> = [
+    return [
       ...(isSame
         ? []
         : [
@@ -1186,9 +1300,34 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         beside: true as const,
         said: ["Nothing in it works differently. It only made room for another Space."],
       })),
-    ];
+    ] satisfies ReadonlyArray<SpaceNote>;
+  });
+
+  /**
+   * An owner's tap on a card, from their own app. No tool reaches this. It publishes only what was
+   * checked: the same draft, over the same live version, by the same engine.
+   */
+  const publish: (
+    asker: Asker,
+    input: DraftTap,
+  ) => Effect.Effect<AvalonEnginePublished, AvalonChatError | SqlError> = Effect.fn(
+    "SpaceBuild.publish",
+  )(function* (asker, input) {
+    const state = yield* loaded(asker, input.draftId);
+    const { draft, company } = state;
+    const asked = askedNow(state);
+    if (asked === undefined) {
+      const repeated = draft.asked?.checkId === input.checkId && isLive(company, draft);
+      const liveCard = repeated ? yield* spaceCard(store, asker, draft.space) : undefined;
+      if (liveCard !== undefined) return liveCard;
+      return yield* waits(state, input.checkId) ? CHECKING_AGAIN : invalid(MOVED);
+    }
+    if (asked.checkId !== input.checkId) return yield* invalid(MOVED);
+    const said = [...asked.card.lines, ...asked.card.itself];
     const planned = yield* plannedFor(asker, state);
     if (planned?.ok === false) return yield* invalid(planned.say);
+    const { says, looked } = yield* shownBack(asker, state);
+    if (says.some((one) => !asked.card.lines.includes(one))) return yield* invalid(MOVED);
     const done = yield* store.publish(asker.orgId, {
       sources: state.sources,
       over: company.definition,
@@ -1196,13 +1335,15 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       by: asker.personId,
       ...(input.why === undefined ? {} : { why: input.why }),
       notes: yield* withReady(
-        notes,
+        yield* notesOf(state, said),
         state.sources,
         company.sources,
         draft,
         yield* store.versions(asker.orgId, draft.space),
       ),
       holds: state.returning || company.sources.length > 0,
+      back: goingBackIn(state),
+      ...(looked === undefined ? {} : { looked }),
       ...(planned === undefined ? {} : { moving: planned.moving }),
       gives: [...Map.groupBy(asked.gives ?? [], (one) => one.person)].map(
         ([person, some]): RolesGiven => ({
@@ -1214,6 +1355,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       ),
     });
     if (!done.ok) {
+      if (done.isNews) return yield* invalid(MOVED);
       // Another owner's tap on the same card came first, so this one got what it asked for.
       const now = yield* store.company(asker.orgId);
       const twice = now.definition !== company.definition && isLive(now, draft);
@@ -1236,6 +1378,195 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     }
     const asks = yield* unheld(asker.orgId, state);
     return { ...published, ...(asks.length === 0 ? {} : { asks }) };
+  });
+
+  /** What a version that was live needs to go live again: that it still passes, told in one line when not. */
+  const stillPasses = Effect.fn("SpaceBuild.stillPasses")(function* (
+    asker: Asker,
+    state: DraftState,
+  ) {
+    const { draft, sources, company, def } = state;
+    const live = defsOf(company.sources).get(draft.space);
+    // Words decide nothing a check looks for, and what is live now passed with everything beside it.
+    if (live !== undefined && def !== undefined && isLooksOnly(live, def)) return "looks";
+    const before = withoutSpace(company.sources, draft.space);
+    const last = yield* deps
+      .check(
+        {
+          sources,
+          before,
+          live: company.sources,
+          was: yield* madeFrom(asker, state, before),
+          depth: "full",
+          again: true,
+          written: [],
+        },
+        asker.orgId,
+      )
+      .pipe(
+        Stream.map((step) => inOwnWords(step, sources)),
+        Stream.runLast,
+      );
+    const done = Option.isSome(last) && last.value._tag === "finished" ? last.value : undefined;
+    if (done?.report.result === "passed") return done.checkId;
+    const [first] = done?.report.problems ?? [];
+    return yield* invalid(
+      first === undefined
+        ? "The check of that version didn't finish, so nothing changed. Try again."
+        : `That version no longer passes its check, so nothing changed: ${first.example === undefined ? first.say : `This example no longer holds: ${first.example}`}`,
+    );
+  });
+  /**
+   * Whether this puts back exactly the company that was live until the last publish, on this very
+   * engine: it was used as it is, so trying it all again says nothing new.
+   */
+  const isUndo = (
+    { draft: { space, body }, sources, company }: DraftState,
+    versions: ReadonlyArray<SpaceVersion>,
+  ) => {
+    const live = company.sources.find((one) => one.space === space);
+    const stood = versions.find((one) => one.version === live?.version)?.stood;
+    return (
+      stood?.engine === deps.engine &&
+      stood.definition + 1 === company.definition &&
+      versions.some((one) => one.version === stood.version && one.body === body) &&
+      isSame(withoutSpace(sources, space), withoutSpace(company.sources, space))
+    );
+  };
+  type Restoring = {
+    readonly space: string;
+    readonly version: number;
+    readonly over: number;
+    /** What an owner has read that it shows again. Anything else is asked about first. */
+    readonly shown?: ReadonlyArray<string> | undefined;
+  };
+  const restoring = Effect.fn("SpaceBuild.restoring")(function* (
+    asker: Asker,
+    { space, version, over, shown = [] }: Restoring,
+  ): Effect.fn.Return<AvalonEngineRestored, AvalonChatError | SqlError> {
+    const { orgId } = asker;
+    const isNews = (says: ReadonlyArray<string>) => says.some((one) => !shown.includes(one));
+    /** What it stood on when it passed, while the rest of the company goes on. */
+    let passed: { readonly stands: string; readonly checkId: string } | undefined;
+    for (let tries = 1; tries <= RECHECKS; tries += 1) {
+      const versions = yield* store.versions(orgId, space);
+      const target = versions.find((one) => one.version === version);
+      const live = awakeSources(yield* store.company(orgId)).find((one) => one.space === space);
+      if (live === undefined || target === undefined)
+        return yield* invalid("There is no version like that to go back to.");
+      // Its answer was lost, or another owner's tap came first: it is as they asked.
+      if (live.body === target.body && live.version !== over) {
+        const says = versions.find((one) => one.version === live.version)?.said ?? [];
+        return { _tag: "live", version: live.version, was: over, says };
+      }
+      if (live.version !== over)
+        return yield* invalid(
+          "This Space changed since then. See its history for what is live now.",
+        );
+      if (live.body === target.body)
+        return yield* invalid("What is live now is the same as that version.");
+      const draft: SpaceDraft = {
+        orgId,
+        space,
+        body: target.body,
+        rev: 0,
+        by: asker.personId,
+        at: yield* Clock.currentTimeMillis,
+        keepBoth: Object.keys(readBody(space, target.body).def?.kinds ?? {}),
+        back: version,
+      };
+      const state = yield* stateOf(draft, []);
+      const { def, c, company, sources } = state;
+      if (state.problems.length || def === undefined || c === undefined)
+        return yield* invalid(
+          state.problems[0]?.say ?? "That version can't be read any more, so nothing changed.",
+        );
+      const back = [{ space, version, atOnce: true }] as const;
+      const [misfit] = yield* store.misfits(orgId, sources, undefined, back);
+      if (misfit !== undefined) return yield* invalid(misfit.say);
+      const { says } = yield* shownBack(asker, state);
+      if (isNews(says)) return { _tag: "asks", says };
+      if (passed?.stands !== state.stands)
+        passed = {
+          stands: state.stands,
+          checkId: isUndo(state, versions) ? "undo" : yield* stillPasses(asker, state),
+        };
+      const next = sources.find((one) => one.space === space)!.version;
+      const { card } = yield* cardOf(asker, state, { def, c }, passed.checkId, []);
+      // That took a while: more may have been written meanwhile.
+      const { says: later, looked } = yield* shownBack(asker, state);
+      if (isNews(later)) return { _tag: "asks", says: later };
+      const done = yield* store.publish(orgId, {
+        sources,
+        over: company.definition,
+        checkId: passed.checkId,
+        by: asker.personId,
+        holds: true,
+        back,
+        ...(looked === undefined ? {} : { looked }),
+        notes: yield* withReady(
+          yield* notesOf(state, card.lines),
+          sources,
+          company.sources,
+          draft,
+          versions,
+        ),
+      });
+      if (!done.ok) {
+        const moved = (yield* store.company(orgId)).definition !== company.definition;
+        if (moved || done.isNews) continue;
+        return yield* invalid(done.say);
+      }
+      return { _tag: "live", version: next, was: over, says: card.lines };
+    }
+    return yield* invalid("Other Spaces kept changing meanwhile, so nothing changed. Try again.");
+  });
+  type Restored = Effect.Success<ReturnType<typeof restoring>>;
+  const goingBack = new Map<
+    string,
+    {
+      readonly version: number;
+      readonly ended: Deferred.Deferred<Restored, AvalonChatError | SqlError>;
+    }
+  >();
+  /**
+   * An owner's tap on an earlier version, or on Undo: it is live again at once, as a new version.
+   * It was live before, so it passed; that it still would, with the records, the Spaces beside it
+   * and the checker there are now, is made sure of first, and when it wouldn't nothing changes.
+   * Undo of the last publish needs only the records to fit. Otherwise that can take minutes after an update of the checker, so it goes on when whoever tapped leaves.
+   */
+  const restore = Effect.fn("SpaceBuild.restore")(function* (asker: Asker, input: Restoring) {
+    yield* owners(asker);
+    const key = placeKey(asker.orgId, input.space);
+    const had = goingBack.get(key);
+    if (had !== undefined)
+      return had.version === input.version
+        ? yield* Deferred.await(had.ended)
+        : yield* invalid(`It is already going back to version ${had.version}.`);
+    const ended = Deferred.makeUnsafe<Restored, AvalonChatError | SqlError>();
+    goingBack.set(key, { version: input.version, ended });
+    const { goingBacks } = deps;
+    const tap = { ...input, orgId: asker.orgId };
+    const told = (kept: Effect.Effect<void, SqlError> = Effect.void) =>
+      Effect.andThen(
+        Effect.ignore(kept, { log: true }),
+        goingBacks?.tell(asker.orgId) ?? Effect.void,
+      );
+    yield* told(goingBacks?.began(tap)).pipe(
+      Effect.andThen(restoring(asker, input)),
+      Effect.onExit(
+        Effect.fnUntraced(function* (exit) {
+          const say = Exit.isSuccess(exit) ? undefined : whyNot(exit.cause);
+          yield* Effect.ignore(goingBacks?.ended(tap, say) ?? Effect.void, { log: true });
+          goingBack.delete(key);
+          yield* Deferred.done(ended, exit);
+          yield* told();
+        }),
+      ),
+      Effect.exit,
+      Effect.forkDetach({ startImmediately: true }),
+    );
+    return yield* Deferred.await(ended);
   });
 
   const newer = makeSpaceNewer({
@@ -1295,7 +1626,27 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     /** `avalon.engine.place` */
     place: (...args: Parameters<typeof govern.place>) => kept(govern.place(...args)),
     setRoles: (...args: Parameters<typeof govern.setRoles>) => kept(govern.setRoles(...args)),
-    versions: (...args: Parameters<typeof govern.versions>) => kept(govern.versions(...args)),
+    versions: (asker: Asker, space: string) =>
+      kept(
+        Effect.gen(function* () {
+          const seen = yield* govern.versions(asker, space);
+          const last = yield* deps.goingBacks?.last(asker.orgId, space) ?? Effect.undefined;
+          const going = goingBack.get(placeKey(asker.orgId, space))?.version;
+          // Once another version is live, what stood in the way of leaving the one before is old news.
+          const isOver = seen.versions.some((one) => one.live && one.version === last?.over);
+          const refused =
+            going === undefined && last !== undefined && isOver
+              ? { version: last.version, say: last.say ?? CUT_OFF }
+              : undefined;
+          return {
+            ...seen,
+            ...(going === undefined ? {} : { going }),
+            ...(refused === undefined ? {} : { refused }),
+          };
+        }),
+      ),
+    /** `avalon.engine.restore` */
+    restore: (...args: Parameters<typeof restore>) => kept(restore(...args)),
     /** `avalon.engine.newer` */
     newer: (asker: Asker, space: string) =>
       kept(
@@ -1304,7 +1655,15 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
           Effect.map(newer.newer(asker, space), (name) => (name === undefined ? {} : { name })),
         ),
       ),
+    /** A draft of an earlier version, for an agent to ask with. */
     goBack: (...args: Parameters<typeof govern.goBack>) => kept(govern.goBack(...args)),
+    /** Who would see what was written while they couldn't, once that draft is live. */
+    shownBack: Effect.fn("SpaceBuild.draftShownBack")(function* (asker: Asker, space: string) {
+      const draft = yield* kept(drafts.get(asker.orgId, space));
+      return draft === undefined
+        ? []
+        : (yield* kept(Effect.flatMap(stateOf(draft), (state) => shownBack(asker, state)))).says;
+    }),
     archived: (...args: Parameters<typeof govern.archived>) => kept(govern.archived(...args)),
     archive: (...args: Parameters<typeof govern.archive>) => kept(govern.archive(...args)),
     /** `avalon.engine.takeNewer` */
@@ -1344,7 +1703,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
           if (draft === undefined) return "gone" as const;
           const state = yield* stateOf(draft);
           if (isLive(state.company, draft)) return "live" as const;
-          if (rechecking.has(recheckKey(orgId, draftId))) return "checking" as const;
+          if (rechecking.has(placeKey(orgId, draftId))) return "checking" as const;
           if (askedNow(state)?.checkId === checkId) return "open" as const;
           if (waits(state, checkId)) return "waiting" as const;
           return draft.asked?.checkId === checkId ? ("overtaken" as const) : ("stale" as const);
@@ -1360,7 +1719,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
           const asked = (yield* drafts.all(orgId)).filter(
             (one) => one.asked !== undefined && one.check?.engine === deps.engine,
           );
-          const states = yield* Effect.forEach(asked, stateOf);
+          const states = yield* Effect.forEach(asked, (draft) => stateOf(draft));
           return states.flatMap((state) =>
             !isLive(state.company, state.draft) && waits(state, state.draft.asked!.checkId)
               ? [state.draft.space]
@@ -1417,7 +1776,6 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     adjustRead: adjust.read,
     adjustPreview: adjust.preview,
     adjustApply: adjust.apply,
-    adjustUndo: adjust.undoLooks,
   };
 };
 export type SpaceBuild = ReturnType<typeof makeSpaceBuild>;

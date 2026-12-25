@@ -9,6 +9,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import type { AdjustPlan } from "../adjust/migrate.ts";
+import type { GoingBack } from "../types.ts";
 import type { DraftReady } from "./newer.ts";
 
 /** The check a draft last had, and exactly what it was a check of. */
@@ -78,6 +79,15 @@ export type SpaceDraft = {
   };
 };
 
+/** Which drafts of a card are earlier versions. */
+export const goingBackIn = (one: {
+  readonly draft: SpaceDraft;
+  readonly beside: ReadonlyArray<SpaceDraft>;
+}) =>
+  [one.draft, ...one.beside].flatMap(({ space, back }): ReadonlyArray<GoingBack> =>
+    back === undefined ? [] : [{ space, version: back }],
+  );
+
 /** Whether a card on it waits for an owner's tap, now or once it was checked again. */
 export const isAsked = ({ asked }: SpaceDraft) => asked !== undefined && asked.lost === undefined;
 /** One save of a draft. Its rev alone won't do: a draft made after one was discarded counts from 1. */
@@ -101,6 +111,8 @@ export interface DraftStore {
   readonly drop: (draft: SpaceDraft) => Effect.Effect<boolean, SqlError>;
   /** The company of each draft as it is saved or dropped. */
   readonly moved?: Stream.Stream<string>;
+  /** The company of each draft whose text is saved, or that is dropped: not its check or its card. */
+  readonly saved?: Stream.Stream<string>;
 }
 
 const written = (draft: SpaceDraft) => JSON.stringify(draft);
@@ -135,6 +147,15 @@ const read = (row: DraftRow) => JSON.parse(row.json) as SpaceDraft;
 export const sqlDrafts = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const moved = yield* PubSub.unbounded<string>();
+  const saved = yield* PubSub.unbounded<string>();
+  // One that went live after it was saved, and is no longer what is live, is no draft of anything.
+  yield* sql`DELETE FROM avalon_engine_drafts AS d WHERE EXISTS (
+      SELECT 1 FROM avalon_engine_versions v WHERE v.org_id = d.org_id AND v.space = d.space
+        AND v.at >= d.saved_at AND v.body = json_extract(d.json, '$.body'))
+    AND EXISTS (SELECT 1 FROM avalon_engine_spaces s JOIN avalon_engine_versions l
+        ON l.org_id = s.org_id AND l.space = s.space AND l.version = s.live
+      WHERE s.org_id = d.org_id AND s.space = d.space
+        AND l.body <> json_extract(d.json, '$.body'))`;
   return {
     get: (orgId, space) =>
       Effect.map(
@@ -158,6 +179,8 @@ export const sqlDrafts = Effect.gen(function* () {
             RETURNING rev`;
       if (rows.length === 0) return false;
       yield* sql.afterCommit(Effect.asVoid(PubSub.publish(moved, draft.orgId)));
+      if (was?.rev !== draft.rev)
+        yield* sql.afterCommit(Effect.asVoid(PubSub.publish(saved, draft.orgId)));
       return true;
     }),
     drop: Effect.fn("SpaceDrafts.drop")(function* (draft) {
@@ -166,8 +189,10 @@ export const sqlDrafts = Effect.gen(function* () {
         RETURNING rev`;
       if (rows.length === 0) return false;
       yield* sql.afterCommit(Effect.asVoid(PubSub.publish(moved, draft.orgId)));
+      yield* sql.afterCommit(Effect.asVoid(PubSub.publish(saved, draft.orgId)));
       return true;
     }),
     moved: Stream.fromPubSub(moved),
+    saved: Stream.fromPubSub(saved),
   } satisfies DraftStore;
 });

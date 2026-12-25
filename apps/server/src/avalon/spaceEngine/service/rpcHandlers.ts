@@ -145,9 +145,9 @@ export const makeAvalonEngineHandlers = Effect.fn("makeAvalonEngineHandlers")(fu
       const { build, asker } = yield* building(input.orgId);
       return yield* build.versions(asker, input);
     }),
-    "avalon.engine.goBack": Effect.fn("SpaceEngine.rpc.goBack")(function* (input) {
+    "avalon.engine.restore": Effect.fn("SpaceEngine.rpc.restore")(function* (input) {
       const { build, asker } = yield* building(input.orgId);
-      return yield* build.goBack(asker, input);
+      return yield* build.restore(asker, input);
     }),
     "avalon.engine.notes": Effect.fn("SpaceEngine.rpc.notes")(function* (input) {
       const { build, asker } = yield* building(input.orgId);
@@ -301,10 +301,6 @@ export const makeAvalonEngineHandlers = Effect.fn("makeAvalonEngineHandlers")(fu
     "avalon.engine.adjustApply": Effect.fn("SpaceEngine.rpc.adjustApply")(function* (input) {
       const { build, asker } = yield* building(input.orgId);
       return yield* build.adjustApply(asker, input);
-    }),
-    "avalon.engine.adjustUndo": Effect.fn("SpaceEngine.rpc.adjustUndo")(function* (input) {
-      const { build, asker } = yield* building(input.orgId);
-      return yield* build.adjustUndo(asker, input);
     }),
     "avalon.engine.many.options": Effect.fn("SpaceEngine.rpc.manyOptions")(function* (input) {
       const { many, people } = yield* services;

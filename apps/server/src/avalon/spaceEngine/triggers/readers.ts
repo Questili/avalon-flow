@@ -70,7 +70,7 @@ export const seenBy = Effect.fn("SpaceTriggers.seenBy")(function* (
   const row = yield* store.record(orgId, who, fact.recordId);
   if (row === undefined) return "can't open this record";
   const { when } = fact;
-  if (when._tag === "stage" && row.stage === null) return "can't see its step";
+  if (when._tag === "stage" && row.stage === null) return "can't see its stage";
   if (when._tag === "given") {
     const shut = givenShut(fact, row.cells[when.field], personId);
     if (shut !== undefined) return shut;

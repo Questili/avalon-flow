@@ -504,6 +504,8 @@ export const AvalonEngineProblemLine = Schema.Struct({
   fits: Schema.Array(Schema.String),
   /** The shortest way to make it go wrong, one step a line. */
   steps: Schema.optional(Schema.Array(Schema.String)),
+  /** The worked example that came out otherwise, as whoever wrote it told it. */
+  example: Schema.optional(Schema.String),
 });
 /** A place, and what is hard there. `before` when it was so before the change that is checked. */
 export const AvalonEngineHardLine = Schema.Struct({
@@ -552,6 +554,8 @@ export const AvalonEngineDraftView = Schema.Struct({
   space: Name,
   body: Schema.String,
   rev: NonNegativeInt,
+  /** When it was saved: what tells it from one that was discarded, whose `rev` counted from 1 too. */
+  savedAt: Schema.optional(NonNegativeInt),
   /** The live version this draft would replace; null for a new Space. */
   over: Schema.NullOr(NonNegativeInt),
   /** It is this earlier version again. */
@@ -583,13 +587,15 @@ export type AvalonEngineDraftCard = typeof AvalonEngineDraftCard.Type;
 export const AvalonEngineRoleLine = Schema.Struct({
   /** "Invoices and quotes". */
   of: Words,
+  /** What of each they are shown, amounts and private details first. Absent when it is all, and nothing special. */
+  shows: Schema.optional(Words),
   /** Which of them, said of whoever holds the role. */
   sees: Words,
   /** Absent when they can only look. */
   can: Schema.optional(Words),
-  /** What of each is kept from them, the most telling first. */
+  /** How much of each is kept from them: "32 details". */
   hides: Schema.optional(Words),
-  /** Every hidden detail, when `hides` only counts some. */
+  /** Every hidden detail, by name. */
   hidden: Schema.optional(Schema.Array(Words)),
   /** Whatever else is true of it and too long to lead with. */
   more: Schema.optional(Schema.Array(Words)),
@@ -688,6 +694,19 @@ export const AvalonEngineVersion = Schema.Struct({
   backTo: Schema.optional(NonNegativeInt),
 });
 export type AvalonEngineVersion = typeof AvalonEngineVersion.Type;
+export const AvalonEngineRestored = Schema.Union([
+  Schema.TaggedStruct("live", {
+    /** The number it went live again under. */
+    version: NonNegativeInt,
+    /** The one it took the place of. */
+    was: NonNegativeInt,
+    /** What people will notice, worst first. */
+    says: Schema.Array(Words),
+  }),
+  /** Nothing changed yet: who would see what was written while they couldn't, to go on or not. */
+  Schema.TaggedStruct("asks", { says: Schema.Array(Words) }),
+]);
+export type AvalonEngineRestored = typeof AvalonEngineRestored.Type;
 /** One thing someone did to a Space itself: a sentence, never edited. */
 export const AvalonEngineNote = Schema.Struct({
   seq: NonNegativeInt,
@@ -825,16 +844,30 @@ export const AvalonEngineRpcs = [
   }),
   Rpc.make("avalon.engine.versions", {
     payload: OneSpace,
-    success: Schema.Struct({ name: Words, versions: Schema.Array(AvalonEngineVersion) }),
+    success: Schema.Struct({
+      name: Words,
+      versions: Schema.Array(AvalonEngineVersion),
+      /** This one is being put back now: whether it still passes takes a while to say. */
+      going: Schema.optional(NonNegativeInt),
+      /** The last try at this one changed nothing, and why, for owners who weren't there to hear it. */
+      refused: Schema.optional(Schema.Struct({ version: NonNegativeInt, say: Words })),
+    }),
     error,
   }),
   /**
-   * Drafts an earlier version again. It then takes its own check, card and tap, as any draft does.
-   * `problems` says at once which records it couldn't hold, and why.
+   * Puts an earlier version back at once, as a new one, or says in one sentence what stands in the
+   * way and changes nothing. `over` is the version they saw live. Undo sends `was` as `version`.
+   * One that `asks` goes on when it is sent again with those lines as `shown`.
    */
-  Rpc.make("avalon.engine.goBack", {
-    payload: Schema.Struct({ ...OneSpace.fields, version: NonNegativeInt, overDraft }),
-    success: AvalonEngineDraftView,
+  Rpc.make("avalon.engine.restore", {
+    payload: Schema.Struct({
+      ...OneSpace.fields,
+      version: NonNegativeInt,
+      over: NonNegativeInt,
+      /** What it asked about, as they read it before going on. */
+      shown: Schema.optional(Schema.Array(Words)),
+    }),
+    success: AvalonEngineRestored,
     error,
   }),
   Rpc.make("avalon.engine.notes", {
@@ -909,7 +942,7 @@ export const AVALON_ENGINE_RPC_SCOPES = {
   "avalon.engine.personSpaces": AuthAvalonChatScope,
   "avalon.engine.setRoles": AuthAvalonChatScope,
   "avalon.engine.versions": AuthAvalonChatScope,
-  "avalon.engine.goBack": AuthAvalonChatScope,
+  "avalon.engine.restore": AuthAvalonChatScope,
   "avalon.engine.notes": AuthAvalonChatScope,
   "avalon.engine.archived": AuthAvalonChatScope,
   "avalon.engine.archive": AuthAvalonChatScope,

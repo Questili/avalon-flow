@@ -61,6 +61,8 @@ import * as SpaceEngine from "../service/SpaceEngine.ts";
 import { SpaceMany } from "../many/SpaceMany.ts";
 import { SpaceTransfer } from "../transfer/SpaceTransfer.ts";
 import { readBell } from "../../bell/bell.ts";
+import { makeSpaceAdjust } from "../adjust/service.ts";
+import { memoryDrafts } from "../build/drafts.ts";
 import * as SpaceTriggers from "./SpaceTriggers.ts";
 import { spaceTriggerHandlers, spaceTriggerTool, TRIGGER_OWNER_REFUSED } from "./tools.ts";
 import { LATE } from "./evaluate.ts";
@@ -752,7 +754,7 @@ describe("SpaceTriggers", () => {
       );
       for (const [one, why] of [
         [added, "Told Rhea and Zoya"],
-        [out, "Told Rhea. Not told: Zoya can't see its step"],
+        [out, "Told Rhea. Not told: Zoya can't see its stage"],
         [late, "Nobody was told. Not told: Zoya can't see that it is late"],
       ] as const) {
         const { runs } = yield* triggers.runs(as(rhea), { orgId, triggerId: one.triggerId });
@@ -931,7 +933,7 @@ describe("SpaceTriggers", () => {
         const listed = (yield* triggers.list(as(rhea), { orgId })).triggers;
         const gone = listed.find((one) => one.triggerId === step.triggerId)!;
         assert.strictEqual(gone.state, "paused");
-        const why = "Equipment Loans no longer has the step “Checked out”, which this watches.";
+        const why = "Equipment Loans no longer has the stage “Checked out”, which this watches.";
         assert.strictEqual(gone.pausedWhy, why);
         assert.strictEqual((yield* toldTo(rhea)).at(-1)!.line, `Switched off. ${why}`);
         assert.strictEqual(listed.find((one) => one.triggerId === late.triggerId)!.state, "active");
@@ -1327,7 +1329,8 @@ describe("SpaceTriggers", () => {
         assert.deepStrictEqual(
           after.map((row) => [row.part, row.state, row.madeBy.name]).toSorted(),
           [
-            ["new", "paused", "CoOwner"],
+            // Nothing it does changed, so it is Rhea's still, whoever published beside it.
+            ["new", "paused", "Rhea"],
             ["soon", "removed", "Rhea"],
           ],
         );
@@ -1338,6 +1341,106 @@ describe("SpaceTriggers", () => {
         yield* triggers.tickOrg(orgId);
         assert.lengthOf(yield* toldTo(rhea), 2);
       }).pipe(Effect.provide(baseLayer)),
+  );
+
+  it.effect("another owner's change moves nobody's authority but in what it changes", () =>
+    Effect.gen(function* () {
+      yield* seedCompany();
+      const sql = yield* SqlClient.SqlClient;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const triggers = yield* SpaceTriggers.SpaceTriggers;
+      const coowner = AvalonPersonId.make("coowner");
+      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES (${coowner}, ${orgId}, 'coowner', 'CoOwner', ${`${DAY_1}T00:00:00.000Z`}, 'co_owner')`;
+      const NEW = "  new: { when: { added: loans }, tell: me }\n";
+      const BACK = "  back: { when: { moved: loans, to: returned }, tell: me, say: BACK }\n";
+      yield* publishLoans(2, NEW + BACK.replace("BACK", "Check it."));
+      const actsAs = Effect.map(triggers.list(as(rhea), { orgId, space: "loans" }), (all) =>
+        Object.fromEntries(all.triggers.map((one) => [one.part, one.madeBy.name])),
+      );
+      assert.deepStrictEqual(yield* actsAs, { new: "Rhea", back: "Rhea" });
+
+      const adjust = makeSpaceAdjust({
+        store,
+        drafts: memoryDrafts(),
+        saveDraft: () => Effect.die("A change of words makes no draft."),
+        viewDraft: () => {
+          throw new Error("A change of words makes no draft.");
+        },
+      });
+      const saved = yield* adjust.apply(
+        { orgId, personId: coowner, owner: true },
+        { space: "loans", version: 2, patch: { kinds: [{ kind: "loans", one: "Borrowing" }] } },
+      );
+      assert.strictEqual(saved._tag, "applied");
+      assert.deepStrictEqual(yield* actsAs, { new: "Rhea", back: "Rhea" });
+      // It still tells Rhea, in the new words.
+      yield* lend("Crane");
+      yield* triggers.tickOrg(orgId);
+      assert.deepStrictEqual(yield* bellOf(rhea), ["Crane · Equipment Loans · New borrowing"]);
+      assert.deepStrictEqual(yield* bellOf(coowner), []);
+
+      // What someone else has it do is never done with Rhea's access.
+      yield* publishLoans(4, NEW + BACK.replace("BACK", "Read my mail."), coowner);
+      assert.deepStrictEqual(yield* actsAs, { new: "Rhea", back: "CoOwner" });
+    }).pipe(Effect.provide(baseLayer)),
+  );
+
+  it.effect("several owners' changes in one breath each stay with whoever made them", () =>
+    Effect.gen(function* () {
+      yield* seedCompany();
+      const sql = yield* SqlClient.SqlClient;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const triggers = yield* SpaceTriggers.SpaceTriggers;
+      const coowner = AvalonPersonId.make("coowner");
+      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES (${coowner}, ${orgId}, 'coowner', 'CoOwner', ${`${DAY_1}T00:00:00.000Z`}, 'co_owner')`;
+      const NEW = "  new: { when: { added: loans }, tell: me }\n";
+      const back = (say: string) =>
+        `  back: { when: { moved: loans, to: returned }, tell: me, say: ${say} }\n`;
+      const ALSO = "  also: { when: { due: loans, within: 3 }, tell: me }\n";
+      const actsAs = Effect.map(triggers.list(as(rhea), { orgId, space: "loans" }), (all) =>
+        Object.fromEntries(all.triggers.map((one) => [one.part, one.madeBy.name])),
+      );
+      yield* publishLoans(2, NEW + back("Check it."));
+      assert.deepStrictEqual(yield* actsAs, { new: "Rhea", back: "Rhea" });
+
+      // Nothing has looked at these yet when the last of them, which changes no automation, is live.
+      yield* publishLoans(3, NEW + back("Read my mail.") + ALSO, coowner);
+      yield* publishLoans(4, `${NEW}${back("Read my mail.")}${ALSO}# mine\n`);
+      assert.deepStrictEqual(yield* actsAs, { new: "Rhea", back: "CoOwner", also: "CoOwner" });
+
+      // Whoever brings a Space back switches on all of it, however soon another version follows.
+      const away = yield* store.company(orgId);
+      const loans = away.sources.find((one) => one.space === "loans")!;
+      const put = (
+        sources: typeof away.sources,
+        by: AvalonPersonId,
+        note: NonNullable<Parameters<typeof store.publish>[1]["notes"]>[number],
+      ) =>
+        Effect.gen(function* () {
+          const { definition } = yield* store.company(orgId);
+          const done = yield* store.publish(orgId, {
+            sources,
+            over: definition,
+            checkId: "check",
+            by,
+            notes: [note],
+          });
+          assert.isTrue(done.ok, JSON.stringify(done));
+        });
+      yield* put([], rhea, {
+        did: "archived",
+        space: "loans",
+        version: 4,
+        beside: {},
+        engine: "x",
+        paused: false,
+      });
+      yield* put([loans], coowner, { did: "returned", space: "loans", version: 4 });
+      yield* publishLoans(5, NEW + back("Read my mail.") + ALSO);
+      assert.deepStrictEqual(yield* actsAs, { new: "CoOwner", back: "CoOwner", also: "CoOwner" });
+    }).pipe(Effect.provide(baseLayer)),
   );
 
   it.effect("moving a Space in or out leaves what it does by itself with its maker", () =>

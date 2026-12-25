@@ -22,7 +22,7 @@ import { heldIn, offeredIn, withAlso } from "../roles.ts";
 import type { Company, HeldRole, RolesGiven, Source, SpaceNote, SpaceStore } from "../types.ts";
 import { readBody, type ProblemLine } from "./body.ts";
 import type { Asker, DraftState } from "./build.ts";
-import type { DraftStore } from "./drafts.ts";
+import { goingBackIn, type DraftStore } from "./drafts.ts";
 import { roleSays, roleText } from "./roleWords.ts";
 import { namedHolders, openedBy, peopleSay } from "./peopleWords.ts";
 import { heldNames, partsStay, placed } from "./place.ts";
@@ -36,6 +36,8 @@ export type CompanyPerson = {
   readonly owner: boolean;
   /** Still here. Those who left are only named in what they did. */
   readonly here: boolean;
+  /** When they came to the company. */
+  readonly joined?: number;
 };
 type GivenBeside = { readonly space: string; readonly version: number; readonly role: string };
 export type ManageChange =
@@ -449,10 +451,11 @@ export const makeSpaceGovern = (deps: Governing) => {
     if (
       draft !== undefined &&
       input.overDraft !== true &&
-      !all.some((one) => one.body === draft.body)
+      // Once live, or just what is asked for, it is no change that waits.
+      ![live ?? all[0], target].some((one) => one?.body === draft.body)
     )
       return yield* invalid(
-        "There is a draft of this Space that isn't live yet. Going back replaces it.",
+        "There is a change to this Space that isn't live yet. Going back replaces it.",
       );
     const state = yield* deps.saveBack(asker, {
       space,
@@ -462,9 +465,12 @@ export const makeSpaceGovern = (deps: Governing) => {
       back: version,
     });
     if (state.problems.length) return deps.view(state);
-    const problems: ReadonlyArray<ProblemLine> = (yield* store.misfits(orgId, state.sources)).map(
-      ({ place, say }) => ({ place, say, fits: [] }),
-    );
+    const problems: ReadonlyArray<ProblemLine> = (yield* store.misfits(
+      orgId,
+      state.sources,
+      undefined,
+      goingBackIn(state),
+    )).map(({ place, say }) => ({ place, say, fits: [] }));
     return deps.view({ ...state, problems });
   });
 
@@ -990,7 +996,7 @@ export const makeSpaceGovern = (deps: Governing) => {
         ? { title: `${done.space.name} is back`, text: "Open it from Spaces." }
         : {
             title: "One more step",
-            text: "Something beside it changed, so it is a draft again. Check it, then publish it.",
+            text: "Something beside it changed, so it is checked first. Publish it once it passes.",
           };
     }
     const { company, source, def } = yield* liveSpace(asker.orgId, space);

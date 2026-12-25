@@ -949,7 +949,7 @@ it.effect(
       const table = blocks.show.find((b) => b.type === "table");
       assert.isDefined(table);
       if (table !== undefined && "rows" in table) {
-        assert.deepStrictEqual(table.rows[0], { label: "Step", was: "Draft", value: "Approved" });
+        assert.deepStrictEqual(table.rows[0], { label: "Stage", was: "Draft", value: "Approved" });
       }
       // Rhea taps once: applies to real SQLite SpaceStore and records agent in history.
       yield* chat.act([rhea], {

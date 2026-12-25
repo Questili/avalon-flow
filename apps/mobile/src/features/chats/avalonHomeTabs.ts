@@ -9,10 +9,11 @@ export type AvalonPhoneTabBody =
   | { readonly _tag: "start" }
   | { readonly _tag: "chats" }
   | { readonly _tag: "files" }
+  | { readonly _tag: "spaces" }
   | { readonly _tag: "engine"; readonly space: string };
 
 /**
- * What a phone dock tab draws: Chats, Files, or one of the company's own Spaces.
+ * What a phone dock tab draws: Chats, Files, one of the company's own Spaces, or the list of them.
  * Once access ends, every tab says so and nothing held on the phone is drawn.
  */
 export function avalonPhoneTabBody(input: {
@@ -28,6 +29,7 @@ export function avalonPhoneTabBody(input: {
   }
   if (input.tab === "start") return { _tag: "start" };
   if (input.tab === "files") return { _tag: "files" };
+  if (input.tab === "spaces") return { _tag: "spaces" };
   const space = avalonPhoneSpaceId(input.tab);
   if (space !== null) return { _tag: "engine", space };
   return { _tag: "chats" };

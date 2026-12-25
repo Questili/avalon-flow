@@ -1316,7 +1316,7 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
         if (k.stages.length && !k.stages.includes(stage))
           lost(
             `kinds.${k.name}.stages.${stage}`,
-            `There may be ${k.name} at "${stage}" now, and the new version has no such step. Say where they go.`,
+            `There may be ${k.name} at "${stage}" now, and the new version has no such stage. Say where they go.`,
           );
       for (const { name, ty } of Object.values(was.fields)) {
         const now = k.fields[name]?.ty;

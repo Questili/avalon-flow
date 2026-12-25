@@ -208,6 +208,8 @@ export type CheckAsk = {
    */
   readonly was?: ReadonlyArray<Source>;
   readonly depth: "quick" | "full";
+  /** All of it was live together before, so a pass of the whole answers it, whatever was live since. */
+  readonly again?: true;
   /** An owner's own change in Settings: tried in full, but no example has to settle what it means. */
   readonly byHand?: boolean;
   /** The Spaces someone wrote anew, when not all: an earlier version coming back isn't asked what it meant. */
@@ -230,6 +232,8 @@ export type Company = {
   readonly details?: CompanyDetails | undefined;
 };
 
+/** By kind and name, the columns a version keeps its details in. */
+export type NotedColumns = Readonly<Record<string, Readonly<Record<string, number>>>>;
 /** The ready-made text a version goes by: its own when `text` is absent. */
 export type ReadyNote = {
   readonly text?: string;
@@ -237,6 +241,13 @@ export type ReadyNote = {
   readonly part?: true;
 };
 
+/** What one publish took the place of, when it changed this Space and nothing else. */
+export type Stood = {
+  readonly version: number;
+  /** The company's definition until then, and the engine it ran on. */
+  readonly definition: number;
+  readonly engine: string;
+};
 /** What someone did to a Space itself, for its owners to read back. Never edited afterwards. */
 export type SpaceNote =
   | {
@@ -249,6 +260,7 @@ export type SpaceNote =
       /** Changed only for another Space, moved or counted in: what it does by itself keeps its maker. */
       readonly beside?: true;
       readonly ready?: ReadyNote;
+      readonly stood?: Stood;
     }
   | {
       readonly did: "archived";
@@ -307,6 +319,7 @@ export type SpaceVersion = {
   readonly said: ReadonlyArray<string>;
   readonly backTo?: number;
   readonly ready?: ReadyNote;
+  readonly stood?: Stood;
 };
 /** A Space that was ever published, live or archived, with its newest version. */
 export type KeptSpace = Source & {
@@ -335,6 +348,25 @@ export type RolesGiven = {
   /** Only while this version is live, looked at in the same transaction. */
   readonly version?: number;
 };
+/** The earlier version a Space goes back to: each detail holds what it did then, or what was written since. */
+export type GoingBack = {
+  readonly space: string;
+  readonly version: number;
+  /** No card says what it takes away, so nothing anyone filled in since may go. */
+  readonly atOnce?: true;
+};
+/** Something written, by its kind, its name and the version that was live then. */
+export type WrittenThen = {
+  readonly kind: string;
+  readonly name: string;
+  readonly version: number;
+  /** When that version's time ended. Left out of the newest. */
+  readonly until?: number;
+  /** Whether that is what is kept under this name now, not another detail that once had it. */
+  readonly isLive: boolean;
+};
+/** What was written by the time somebody looked, and the last change there was then. */
+export type WrittenBack = { readonly seq: number; readonly written: ReadonlyArray<WrittenThen> };
 /** Records some sources have no place for, or whose rules they would break. */
 export type Misfit = { readonly place: string; readonly say: string };
 
@@ -489,6 +521,9 @@ export interface SpaceStore {
       readonly notes?: ReadonlyArray<SpaceNote>;
       /** Refuses when the records there are now don't fit, looked at in the same transaction. */
       readonly holds?: boolean;
+      readonly back?: ReadonlyArray<GoingBack>;
+      /** What an owner was asked about goes by this. Anything new in it since stops the publish. */
+      readonly looked?: GoingBack & WrittenBack;
       /** Spaces that come back paused, as they were put away. */
       readonly paused?: ReadonlyArray<string>;
       /** Records that change with it: both are saved, or neither. */
@@ -498,14 +533,18 @@ export interface SpaceStore {
     },
   ) => Io<
     | { readonly ok: true; readonly definition: number }
-    | { readonly ok: false; readonly say: string }
+    /** `isNews`: more was written, or a role given, since what was `looked` at. */
+    | { readonly ok: false; readonly say: string; readonly isNews?: true }
   >;
   /** What `publish` with `holds` would refuse, once `moving` has happened. Saves nothing. */
   readonly misfits: (
     org: string,
     sources: ReadonlyArray<Source>,
     moving?: Moving,
+    back?: ReadonlyArray<GoingBack>,
   ) => Io<ReadonlyArray<Misfit>>;
+  /** What people wrote since a version was live, and before where someone came or got a role since. */
+  readonly writtenSince: (org: string, back: GoingBack) => Io<WrittenBack>;
   /** The number a serial field would give next, were this definition live. */
   readonly numberUnder: (org: string, c: C, kind: string, field: string) => Io<string>;
   readonly kept: (org: string) => Io<ReadonlyArray<KeptSpace>>;

@@ -17,6 +17,7 @@ import { useAvalonCompanyCountry, useAvalonHomeCurrency } from "../useAvalonComp
 import { useAvalonWorkDirectory, type AvalonWorkTarget } from "../useAvalonWork";
 import { EngineGonePage } from "./EngineGonePage";
 import { EngineAskPeople } from "./EngineAskPeople";
+import { EngineChange, useEngineChangeWaits } from "./EngineChange";
 import { EngineManageMenu } from "./EngineManage";
 import {
   LiveListRead,
@@ -38,6 +39,10 @@ interface Opening {
   /** What just went live from here with nobody but owners in it. */
   readonly asks: ReadonlyArray<string>;
   readonly onAsked: () => void;
+  readonly onAsks: (asks: ReadonlyArray<string>) => void;
+  /** The change that waits is open at this revision, 0 for whichever there is; null is put away. */
+  readonly change: number | null;
+  readonly onChange: (open: boolean) => void;
   /** The record the open one was opened from. */
   readonly under: string | undefined;
   readonly onTab: (tab: { readonly space: string; readonly screen?: string }) => void;
@@ -66,6 +71,7 @@ function ViewerPage(props: AvalonWorkTarget & Opening) {
   const { names } = useAvalonWorkDirectory(target, true);
   const { may, act } = useAvalonEngineAct(target);
   const [saves, setSaves] = useState(0);
+  const changeWaits = useEngineChangeWaits(target, space);
   const place =
     found === undefined
       ? undefined
@@ -126,14 +132,24 @@ function ViewerPage(props: AvalonWorkTarget & Opening) {
       main={props.opensIn === "main"}
       place={place}
       notice={
-        props.asks.length === 0 ? undefined : (
+        props.asks.length > 0 ? (
           <EngineAskPeople
             target={target}
             spaces={props.asks}
             online={host.online}
             onDone={props.onAsked}
           />
-        )
+        ) : changeWaits && home._tag === "ready" ? (
+          <EngineChange
+            key={space}
+            target={target}
+            space={home.value.space}
+            online={host.online}
+            open={props.change}
+            onOpen={props.onChange}
+            onAsks={props.onAsks}
+          />
+        ) : undefined
       }
     />
   );

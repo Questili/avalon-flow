@@ -55,8 +55,7 @@ Tell it about the company the way you would tell a new colleague:
 
 It adds what you describe to the Spaces you have and tells you what it did in a line. Ask for a Space
 for anything your company tracks ("Make a Space for equipment loans"), and the Chief of staff builds
-it as a draft under **Drafts** in your sidebar (or **All Spaces → Being built** on the phone), runs a
-check, and sends a card for you to tap when it's ready to go live; see [Spaces](./avalon-spaces.md). Ask
+it under **Not live yet** in your sidebar (or in **All Spaces** on the phone), runs a check, and sends a card for you to tap when it's ready to go live; see [Spaces](./avalon-spaces.md). Ask
 for something to happen every week, and it shows under **Scheduled**.
 
 ## 5. Invite your team
@@ -81,8 +80,8 @@ it or hide it. On the phone, open **All Spaces** and pin up to three to the bott
 change anyone else's.
 
 Owners can ask the Chief of staff for new Spaces in their own direct chat with
-it. A new Space arrives as a draft you can look through with made-up records before its check passes
-and you tap its publish card; see [Spaces](./avalon-spaces.md).
+it. You can look through a new Space with made-up records before its check passes and you tap its
+publish card; see [Spaces](./avalon-spaces.md).
 
 ## 7. Stop things
 

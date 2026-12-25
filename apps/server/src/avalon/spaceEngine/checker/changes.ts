@@ -113,7 +113,7 @@ export function changesBetween(was: C, now: C): Changes {
       if (!after.stages.includes(stage))
         problems.push({
           at: `kinds.${kind}.stages.${stage}`,
-          say: `${words([kind])} can be at "${stage}" now, and the new version has no such step. Say where they go.`,
+          say: `${words([kind])} can be at "${stage}" now, and the new version has no such stage. Say where they go.`,
         });
     for (const [name, field] of Object.entries(before.fields)) {
       const next = after.fields[name];

@@ -946,7 +946,8 @@ describe("a role that brings another", () => {
         of: "Jobs",
         sees: "Those looked after by them, or where they are one of the helpers, except any marked “owners only”.",
         can: "Add. Edit and choose “Mark done” on those looked after by them. Can't change looked after by, helpers or owners only.",
-        hides: "All amounts, asked by, stage, code and phone",
+        shows: "Name, looked after by, helpers, size and due",
+        hides: "6 details",
         hidden: ["Price", "Cost", "Asked by", "Stage", "Code", "Phone"],
       },
       { of: "Notes", sees: "Those whose job they can open." },
@@ -964,7 +965,7 @@ describe("a role that brings another", () => {
       const [line] = roleSays(all, "tasks", role);
       expect(line).toMatchObject({
         sees: "Those that name them, whose project they are part of, or marked “shared with the team”. Not every one marked private.",
-        can: `Add. Edit and take most steps on only some of those. Can't change ${fixed}.`,
+        can: `Add. Edit and take most actions on only some of those. Can't change ${fixed}.`,
       });
       expect(line!.more![0]).toContain("Sees: Those assigned to them, with them,");
     }
@@ -1083,8 +1084,16 @@ roles:
     const [line] = roleSays(withHeldRoles(c), "crew", "crew");
     expect(line).toMatchObject({
       sees: "All of them.",
+      // What they see on their own alone is never said of all of them.
+      shows: "Stage, name and by",
       can: expect.stringContaining("see fee, note and told on those by them"),
     });
+    const sales = roleSays(
+      withHeldRoles(compileSources(starters.map(starter)).c),
+      "deals",
+      "sales",
+    );
+    expect(sales[0]!.shows).not.toMatch(/value|hidden/i);
     const wrong = (from: string, to: string) => said(CREW.replace(from, to));
     expect(wrong("- { see: all,", "- { ")).toContain("roles.crew.jobs.1: Say which ones they open");
     expect(wrong("[name, by, stage] }", "[nme] }")).toContain(

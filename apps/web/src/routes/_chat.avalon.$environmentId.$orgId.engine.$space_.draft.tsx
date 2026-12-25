@@ -1,6 +1,13 @@
 import { AvalonOrgId, type EnvironmentId } from "@t3tools/contracts";
-import { createFileRoute, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  Navigate,
+  useLocation,
+  useNavigate,
+  useRouter,
+} from "@tanstack/react-router";
 
+import { useEngineChangeWaits } from "../avalon/engine/EngineChange";
 import { LiveEngineDraft } from "../avalon/engine/LiveEngineDraft";
 import { validateEngineSearch } from "../avalon/engine/engineSearch";
 import { useAvalonChatOpensIn } from "../avalon/useAvalonChatOpensIn";
@@ -19,8 +26,17 @@ function AvalonEngineDraftRoute() {
   const navigate = useNavigate();
   const router = useRouter();
   const pushed = useLocation({ select: (location) => location.state.avalonDialogPushed === true });
-  const made = useLocation({ select: (location) => location.state.avalonEngineDraftMade ?? null });
   const opensIn = useAvalonChatOpensIn({ environmentId, orgId });
+  // A change to a live Space is read on the Space itself, among its own records.
+  if (useEngineChangeWaits(params, space))
+    return (
+      <Navigate
+        replace
+        to="/avalon/$environmentId/$orgId/engine/$space"
+        params={params}
+        state={{ avalonEngineChange: 0 }}
+      />
+    );
   return (
     <LiveEngineDraft
       key={`${environmentId}:${orgId}:${space}`}
@@ -43,15 +59,6 @@ function AvalonEngineDraftRoute() {
           to: "/avalon/$environmentId/$orgId",
           params: { environmentId, orgId },
           replace: true,
-        })
-      }
-      made={made}
-      onSettings={() =>
-        void navigate({
-          to: "/avalon/$environmentId/$orgId/engine/$space",
-          params,
-          replace: true,
-          state: { avalonEngineSettings: true },
         })
       }
       onOpen={(next) => {

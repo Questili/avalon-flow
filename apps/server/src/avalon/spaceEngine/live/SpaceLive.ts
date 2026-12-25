@@ -32,6 +32,8 @@ export class SpaceLive extends Context.Service<
     readonly live: (
       people: People,
       input: AvalonEngineLiveSubscribeInput,
+      /** Each time a Space that isn't live yet, or a change to one that is, is saved or dropped. */
+      drafts?: Stream.Stream<unknown>,
     ) => Stream.Stream<AvalonEngineLiveEvent, AvalonChatError>;
     readonly sight: (
       people: People,
@@ -53,11 +55,16 @@ const make = Effect.gen(function* () {
   const codec = makeLiveCursorCodec();
   const burstCache = makeBurstCache();
 
-  const live = (people: People, input: AvalonEngineLiveSubscribeInput) =>
+  const live = (
+    people: People,
+    input: AvalonEngineLiveSubscribeInput,
+    drafts: Stream.Stream<unknown> = Stream.empty,
+  ) =>
     readOnlyStream(
       makeLiveStream({
         resolveAsker: engine.asker(people, input.orgId),
         input,
+        drafts,
         codec,
         burstCache,
         onError: (error) => sayOf(error, NOT_LOADED),

@@ -3,8 +3,9 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import { ANY } from "../lang.ts";
 import type { Query } from "../sql.ts";
+import { readLogged } from "../store/logged.ts";
 import type { Held, Viewer } from "../store/viewer.ts";
-import type { Change, Raw, RawRow } from "../types.ts";
+import type { Change, RawRow } from "../types.ts";
 
 export type SeenChange = { readonly row: RawRow; readonly own: boolean; readonly change: Change };
 
@@ -152,15 +153,8 @@ export const seenChanges = Effect.fn("SpaceHistory.seenChanges")(function* (
   const items = rows.flatMap(({ kind, rid, left: _, was, became, ...change }) => {
     const row = held.get(rid);
     if (row === undefined) return [];
-    const { ever } = kindOf.get(kind)!;
-    const readable = (text: string) => {
-      const out: Record<string, Raw> = {};
-      for (const [key, value] of Object.entries(JSON.parse(text) as Record<string, Raw>)) {
-        const name = key === "stage" ? key : ever.get(Number(key))?.name;
-        if (name !== undefined && (viewer.who.owner || name in row.cells)) out[name] = value;
-      }
-      return out;
-    };
+    const table = kindOf.get(kind)!;
+    const readable = (text: string) => readLogged(table, viewer.who, row.cells, text);
     return [
       {
         row,

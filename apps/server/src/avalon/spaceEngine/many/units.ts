@@ -100,9 +100,9 @@ const sayOf = (c: C, kind: string, no: Refusal): string => {
     case "needs":
       return label === undefined ? no.no : `${label} has to be filled in first.`;
     case "locked":
-      return "Locked at the step it is at.";
+      return "Locked at the stage it is at.";
     case "from":
-      return "Not at a step where that can happen.";
+      return "Not at a stage where that can happen.";
     case "role":
       return "You don't have permission to change this.";
     case "linked":

@@ -11,8 +11,9 @@ import { outlinesFor } from "../service/compose.ts";
 import { spaceStore } from "../service/SpaceRecords.ts";
 import { kindWords } from "../service/words.ts";
 import { filesNamed } from "../store/held.ts";
+import { readLogged } from "../store/logged.ts";
 import { openViewer, type Held } from "../store/viewer.ts";
-import type { Change, Raw, Who } from "../types.ts";
+import type { Change, Who } from "../types.ts";
 import type { AvalonViewer } from "../../work/teamView.ts";
 import { whoFor } from "../service/chatRefs.ts";
 import { peopleNames } from "../store/titles.ts";
@@ -132,14 +133,7 @@ export const recentChanges = Effect.fn("SpaceHistory.recent")(function* (ask: Re
       const row = held.get(rid);
       const table = kindOf.get(kind);
       if (row === undefined || table === undefined) return [];
-      const readable = (text: string) => {
-        const out: Record<string, Raw> = {};
-        for (const [key, value] of Object.entries(JSON.parse(text) as Record<string, Raw>)) {
-          const name = key === "stage" ? key : table.ever.get(Number(key))?.name;
-          if (name !== undefined && (who.owner || name in row.cells)) out[name] = value;
-        }
-        return out;
-      };
+      const readable = (text: string) => readLogged(table, who, row.cells, text);
       return [
         { row, own: false, change: { ...change, was: readable(was), became: readable(became) } },
       ];

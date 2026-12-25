@@ -13,6 +13,7 @@ import { createAvalonLabelHold, avalonWorkingLines } from "./avalonLive.ts";
 import {
   AVALON_INITIALS_TONES,
   avalonAgentFaceState,
+  avalonAgentToneForTheme,
   AVALON_FACE_REST,
   avalonFaceStep,
   avalonTurnLanded,
@@ -78,6 +79,16 @@ describe("avalonInitialsTone", () => {
       const luminance = 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
       expect(1.05 / (luminance + 0.05)).toBeGreaterThanOrEqual(4.5);
     }
+  });
+});
+
+describe("avalonAgentToneForTheme", () => {
+  it("lifts only dark-ink blobatar tones in dark mode and leaves light mode untouched", () => {
+    expect(avalonAgentToneForTheme(0.95, true)).toBe(0.5);
+    expect(avalonAgentToneForTheme(0.93, true)).toBe(0.5);
+    expect(avalonAgentToneForTheme(0.92, true)).toBeUndefined();
+    expect(avalonAgentToneForTheme(0.25, true)).toBeUndefined();
+    expect(avalonAgentToneForTheme(0.95, false)).toBeUndefined();
   });
 });
 

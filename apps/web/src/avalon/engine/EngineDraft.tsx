@@ -1,6 +1,8 @@
+import { AVALON_ENGINE_CHANGE_COPY } from "@t3tools/client-runtime/avalon/engine/changeCopy";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import {
   AVALON_DRAFT_DISCARD,
+  AVALON_NOT_LIVE_YET,
   avalonDraftStanding,
   type AvalonEngineProblem,
 } from "@t3tools/client-runtime/avalon/engine/drafts";
@@ -27,7 +29,7 @@ import { DraftChangesCard } from "./build/DraftChangesCard";
 import { DraftCheckProgress } from "./build/DraftCheckProgress";
 import { DraftProblemsCard } from "./build/DraftProblemsCard";
 
-/** What a draft says about itself, above its interactive sample preview. */
+/** What a Space nobody uses yet says about itself, above its samples. */
 export function EngineDraftFrame(props: {
   readonly draft: AvalonEngineDraftView;
   readonly studio: AvalonEngineDraftStudio | null;
@@ -48,7 +50,7 @@ export function EngineDraftFrame(props: {
   /** Hands one specific problem to the Chief of staff; null when nobody can. */
   readonly onFixOne: ((problem: AvalonEngineProblem) => void) | null;
   /** Hands all problems to the Chief of staff; null when nobody can. */
-  readonly onFixAll: (() => void) | null;
+  readonly onFixAll: ((problems: ReadonlyArray<AvalonEngineProblem>) => void) | null;
   readonly onOpenLive: () => void;
   /** Opens Connections, for an app this Space needs. */
   readonly onConnect: () => void;
@@ -92,21 +94,13 @@ export function EngineDraftFrame(props: {
             <EngineIcon icon={draft.icon} />
             {draft.backTo !== undefined
               ? gt`Restoring version ${{ version: draft.backTo }}`
-              : draft.over === null
-                ? gt`Draft`
-                : gt`Draft of changes`}
+              : m(AVALON_NOT_LIVE_YET)}
           </Badge>
-          {studio?.savedBy !== null && studio?.savedBy !== undefined ? (
+          {studio?.savedBy == null ? null : (
             <span>
               {savedAt === null
                 ? gt`Last changed by ${{ name: studio.savedBy.name }}`
                 : gt`Last changed by ${{ name: studio.savedBy.name }}, ${{ when: savedAt }}`}
-            </span>
-          ) : (
-            <span>
-              {draft.over === null
-                ? gt`Nobody is using this yet.`
-                : gt`Everyone still uses the live version while you test this.`}
             </span>
           )}
         </div>
@@ -135,11 +129,7 @@ export function EngineDraftFrame(props: {
         ask={
           discarding
             ? {
-                title: m(
-                  draft.over === null
-                    ? AVALON_DRAFT_DISCARD.title
-                    : AVALON_DRAFT_DISCARD.titleChanges,
-                ),
+                title: m(AVALON_DRAFT_DISCARD.title),
                 detail: m(AVALON_DRAFT_DISCARD.detail),
                 action: m(AVALON_DRAFT_DISCARD.action),
                 destructive: true,
@@ -162,14 +152,7 @@ export function EngineDraftFrame(props: {
         </Alert>
       )}
 
-      {studio === null ? null : (
-        <DraftChangesCard
-          key={draft.rev}
-          sinceLast={studio.sinceLast}
-          // The card to publish it says all of these itself.
-          sinceLive={draft.card === null ? studio.sinceLive : []}
-        />
-      )}
+      {studio === null ? null : <DraftChangesCard key={draft.rev} lines={studio.sinceLast} />}
 
       {checking ? (
         <DraftCheckProgress progress={progress} />
@@ -203,13 +186,6 @@ export function EngineDraftFrame(props: {
                   : gt`Check it before it goes live`
             }
           />
-          {passed ? null : (
-            <p className="text-sm text-muted-foreground">
-              {again
-                ? gt`An unfinished check cannot publish a Space. Run the check again once ready.`
-                : gt`We try every step, rule, role and worked example before anyone uses it. This can take a few minutes.`}
-            </p>
-          )}
           {again && report !== undefined && report.unchecked.length > 0 ? (
             <ul className="flex list-disc flex-col gap-1 ps-4 text-xs text-muted-foreground">
               {report.unchecked.map((line) => (
@@ -226,12 +202,26 @@ export function EngineDraftFrame(props: {
           )}
           <div className="flex justify-end">
             <Button size="sm" disabled={blocked} onClick={props.onCheck}>
-              {passed ? gt`Read publish card` : again ? gt`Check again` : gt`Check it`}
+              {m(AVALON_ENGINE_CHANGE_COPY.checkAgain)}
             </Button>
           </div>
         </SpaceSurface>
       )}
     </div>
+  );
+}
+
+/** What people will notice, worst first. */
+export function EngineChangeLines(props: { readonly lines: ReadonlyArray<string> }) {
+  if (props.lines.length === 0) return null;
+  return (
+    <ul className="flex flex-col gap-1.5 text-sm text-foreground">
+      {props.lines.map((line) => (
+        <li key={line} className="wrap-anywhere">
+          {line}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -260,17 +250,11 @@ export function EnginePublish(props: {
             ? m(AVALON_ENGINE_PAGE_COPY.goBackToOf(card.backTo, card.name))
             : card.isNew
               ? gt`Publish ${{ name: card.name }}?`
-              : gt`Update ${{ name: card.name }}?`
+              : m(AVALON_ENGINE_CHANGE_COPY.title)
         }
       />
 
-      <ul className="flex flex-col gap-1.5 text-sm text-foreground">
-        {card.lines.map((line) => (
-          <li key={line} className="wrap-anywhere">
-            {line}
-          </li>
-        ))}
-      </ul>
+      <EngineChangeLines lines={card.lines} />
 
       {card.itself.length === 0 ? null : (
         <div className="flex flex-col gap-1.5 text-sm">
@@ -327,7 +311,7 @@ export function EnginePublish(props: {
           aria-busy={props.busy}
           onClick={() => props.onPublish(card, why.trim() || undefined)}
         >
-          {card.backTo !== undefined ? gt`Go back` : card.isNew ? gt`Publish` : gt`Update`}
+          {card.backTo === undefined ? gt`Publish` : gt`Go back`}
         </Button>
       </div>
     </SpaceSurface>

@@ -1,39 +1,24 @@
-import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
-import { useAtomValue } from "@effect/atom-react";
+import { AVALON_UNDO_MS } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
 import {
-  formatAvalonWhen,
-  type AvalonEngineDraftView,
-  type AvalonEngineVersion,
-} from "@t3tools/contracts";
-import { useNavigate } from "@tanstack/react-router";
+  AVALON_ENGINE_CHANGE_COPY,
+  avalonWentBackSays,
+} from "@t3tools/client-runtime/avalon/engine/changeCopy";
+import { avalonVersionsLikeLive } from "@t3tools/client-runtime/avalon/engine/governClient";
+import { formatAvalonWhen } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { useState } from "react";
 
+import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import { AvalonConfirm } from "../AvalonConfirm";
+import { Spinner } from "../../components/ui/spinner";
+import { toastAvalonUndo } from "../avalonUndoToast";
 import { SpaceHeading, SpaceSurface } from "../space/surfaces";
-import type { AvalonWorkTarget } from "../useAvalonWork";
 import type { EngineManagePartProps } from "./engineHost";
 import { EngineNewerReady } from "./EngineNewerReady";
 import { EngineManageLooks } from "./EngineManageLooks";
 import { intoView, ManageGap, ManageNotice } from "./engineManageParts";
-import { useAvalonEngineVersions } from "./avalonEngineGovernHooks";
-import { avalonEngineShownAtom } from "./avalonEngineHooks";
-
-/** Opens a Space's draft, where it is checked and put live. */
-export function useOpenEngineDraft({ environmentId, orgId }: AvalonWorkTarget) {
-  const navigate = useNavigate();
-  return (space: string) =>
-    void navigate({
-      to: "/avalon/$environmentId/$orgId/engine/$space/draft",
-      params: { environmentId, orgId, space },
-    });
-}
-
-/** Whether a draft of this Space is waiting, which another draft would write over. */
-export const useEngineDraftWaits = (target: AvalonWorkTarget, space: string) =>
-  useAtomValue(avalonEngineShownAtom(target)).drafts.some((one) => one.draftId === space);
+import { useAvalonEngineRestore, useAvalonEngineVersions } from "./avalonEngineGovernHooks";
 
 /** Every version of a Space, newest first, who put each live and when, and the way back to one. */
 export function EngineManageVersions(props: EngineManagePartProps) {
@@ -45,54 +30,45 @@ export function EngineManageVersions(props: EngineManagePartProps) {
     target,
     space.space,
   );
-  const waits = useEngineDraftWaits(target, space.space);
-  const openDraft = useOpenEngineDraft(target);
-  const [asking, setAsking] = useState<AvalonEngineVersion | null>(null);
-  const [misfits, setMisfits] = useState<{
-    readonly version: number;
-    readonly draft: AvalonEngineDraftView;
-  } | null>(null);
+  const restore = useAvalonEngineRestore(target);
+  const [asked, setAsked] = useState<number | null>(null);
   if (versions._tag !== "ready")
     return <ManageGap target={target} state={versions} online={online} onRetry={refresh} />;
-  const all = versions.value.versions;
+  const { versions: all } = versions.value;
   const live = all.find((one) => one.live);
-  const blocked = busy || !online || !may;
-  const back = async (version: number) => {
-    setMisfits(null);
-    const draft = await goBack(version, waits);
+  const like = avalonVersionsLikeLive(all);
+  const going = busy ? asked : (versions.value.going ?? null);
+  const blocked = going !== null || !online || !may;
+  // An owner who left, or another one, finds out here why the last try changed nothing.
+  const refused =
+    problem !== null && asked !== null
+      ? { version: asked, say: problem }
+      : busy
+        ? undefined
+        : versions.value.refused;
+  const back = async (version: number, over: number) => {
+    clear();
+    setAsked(version);
+    const done = await goBack(version, over);
     refresh();
-    if (draft === null) return;
-    if (draft.problems.length > 0) setMisfits({ version, draft });
-    else openDraft(space.space);
+    if (done?._tag !== "live") return;
+    toastAvalonUndo({
+      title: m(AVALON_ENGINE_CHANGE_COPY.wentBack(version)),
+      detail: avalonWentBackSays(m, done.says),
+      timeout: AVALON_UNDO_MS,
+      undone: m(AVALON_ENGINE_CHANGE_COPY.asItWas(space.name)),
+      undo: async () => {
+        const again = await restore(space.space, done.was, done.version);
+        if (!again.ok) return again.problem;
+        return again.value._tag === "live"
+          ? { detail: avalonWentBackSays(m, again.value.says) }
+          : undefined;
+      },
+    });
   };
   return (
     <>
-      <ManageNotice online={online} may={may} problem={problem} />
-      {misfits === null ? null : (
-        <SpaceSurface ref={intoView} className="flex flex-col gap-3 px-4 py-3.5" role="alert">
-          <SpaceHeading
-            title={gt`Version ${{ version: misfits.version }} doesn't fit today's records`}
-          />
-          <p className="text-sm text-muted-foreground">
-            {m(AVALON_ENGINE_MANAGE_COPY.goBackBlocked)}
-          </p>
-          <ul className="flex list-disc flex-col gap-1.5 ps-4 text-sm">
-            {misfits.draft.problems.map((one) => (
-              <li key={`${one.place}:${one.say}`} className="wrap-anywhere">
-                {one.say}
-              </li>
-            ))}
-          </ul>
-          <Button
-            size="sm"
-            variant="outline"
-            className="self-start"
-            onClick={() => openDraft(space.space)}
-          >
-            {m(AVALON_ENGINE_MANAGE_COPY.openTheDraft)}
-          </Button>
-        </SpaceSurface>
-      )}
+      <ManageNotice online={online} may={may} problem={null} />
       <EngineNewerReady {...props} />
       <EngineManageLooks {...props} />
       <ol className="flex flex-col gap-3">
@@ -119,16 +95,24 @@ export function EngineManageVersions(props: EngineManagePartProps) {
                 </p>
                 {one.backTo === undefined ? null : (
                   <p className="text-sm text-foreground">
-                    {m(AVALON_ENGINE_MANAGE_COPY.wentBack(one.backTo))}
+                    {m(AVALON_ENGINE_CHANGE_COPY.wentBack(one.backTo))}
                   </p>
                 )}
                 {one.why === undefined ? null : (
                   <p className="text-sm text-foreground wrap-anywhere">{one.why}</p>
                 )}
                 <VersionSays says={one.says} />
-                {one.live ? null : one.version === live?.backTo ? (
+                {one.live || live === undefined ? null : like.has(one.version) ? (
                   <p className="text-xs text-muted-foreground">
-                    {m(AVALON_ENGINE_MANAGE_COPY.liveNow)}
+                    {m(AVALON_ENGINE_CHANGE_COPY.sameAsLive)}
+                  </p>
+                ) : going === one.version ? (
+                  <p
+                    role="status"
+                    className="flex items-center gap-2 text-sm text-muted-foreground"
+                  >
+                    <Spinner className="size-3.5" />
+                    {m(AVALON_ENGINE_CHANGE_COPY.goingBack(one.version))}
                   </p>
                 ) : (
                   <Button
@@ -136,36 +120,26 @@ export function EngineManageVersions(props: EngineManagePartProps) {
                     variant="outline"
                     className="self-start"
                     disabled={blocked}
-                    aria-busy={busy}
-                    onClick={() => {
-                      clear();
-                      if (waits) setAsking(one);
-                      else void back(one.version);
-                    }}
+                    onClick={() => void back(one.version, live.version)}
                   >
-                    {m(AVALON_ENGINE_MANAGE_COPY.goBackTo(one.version))}
+                    {m(AVALON_ENGINE_CHANGE_COPY.goBack(one.version))}
                   </Button>
+                )}
+                {refused?.version !== one.version ? null : (
+                  <Alert
+                    key={refused.say}
+                    ref={problem === null ? undefined : intoView}
+                    variant="warning"
+                    role="alert"
+                  >
+                    <AlertDescription>{refused.say}</AlertDescription>
+                  </Alert>
                 )}
               </SpaceSurface>
             </li>
           );
         })}
       </ol>
-      <AvalonConfirm
-        ask={
-          asking === null
-            ? null
-            : {
-                title: m(AVALON_ENGINE_MANAGE_COPY.goBackToAsk(asking.version)),
-                detail: m(AVALON_ENGINE_MANAGE_COPY.waitingDraftReplaced),
-                action: m(AVALON_ENGINE_MANAGE_COPY.makeTheDraft),
-              }
-        }
-        onConfirm={() => {
-          if (asking !== null) void back(asking.version);
-        }}
-        onClose={() => setAsking(null)}
-      />
     </>
   );
 }

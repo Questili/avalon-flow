@@ -6,7 +6,13 @@ import { SpaceHeading, SpaceSurface } from "../../space/surfaces";
 import { ShareBar } from "../../space/values";
 
 /** How far a running Space check is, whoever started it. */
-export function DraftCheckProgress(props: { readonly progress: AvalonEngineCheckProgress | null }) {
+export function DraftCheckProgress(props: {
+  readonly progress: AvalonEngineCheckProgress | null;
+  readonly title?: string;
+  readonly detail?: string;
+  /** What is being checked. */
+  readonly children?: React.ReactNode;
+}) {
   const gt = useGT();
   const working = props.progress?._tag === "working" ? props.progress : null;
   const share = working === null || working.of === 0 ? 0 : working.done / working.of;
@@ -23,13 +29,16 @@ export function DraftCheckProgress(props: { readonly progress: AvalonEngineCheck
         title={
           <span className="inline-flex items-center gap-2">
             <Spinner className="size-3.5" />
-            <span>{gt`Checking this Space`}</span>
+            <span>{props.title ?? gt`Checking this Space`}</span>
           </span>
         }
         aside={percent === null ? null : `${percent}%`}
       />
+      {props.children}
       <ShareBar share={share} />
-      <p className="text-xs text-muted-foreground">{gt`You can leave, and it carries on.`}</p>
+      <p className="text-xs text-muted-foreground">
+        {props.detail ?? gt`You can leave, and it carries on.`}
+      </p>
     </SpaceSurface>
   );
 }
