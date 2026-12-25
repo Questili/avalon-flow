@@ -38,9 +38,9 @@ export const runStatementWorker = async () => {
     ? await readStatementFile(bytes, password, {
         ...base,
         own: {
-          dates: (["dmy", "mdy"] as const).find((order) => order === given("dates")),
+          dates: (["dmy", "mdy", "ymd"] as const).find((order) => order === given("dates")),
           currency: code("currency"),
-          plus: (["debit", "credit"] as const).find((way) => way === given("plus")),
+          way: (["debit", "credit"] as const).find((way) => way === given("way")),
         },
       })
     : await readSheetFile(bytes, password, {

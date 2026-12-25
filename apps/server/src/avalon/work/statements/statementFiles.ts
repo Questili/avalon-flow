@@ -8,16 +8,19 @@ import { AVALON_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts";
 import { openZip } from "../../files/zipParts.ts";
 import { officeProblem } from "../../gendocs/officeCheck.ts";
 import { inflatedTooFar } from "./pdfStreamLimits.ts";
-import { formatCode, sheetRows, shownNumber } from "./sheetCells.ts";
-import { type DateOrder, regionNamedIn, statementRegion } from "./statementRegion.ts";
+import { DAYS_1904, formatCode, sheetRows, shownNumber } from "./sheetCells.ts";
+import { statementRegion } from "./statementRegion.ts";
 import {
   type Cell,
   cellBudget,
   columnFacts,
+  type DayOrder,
+  currenciesOfRows,
   currencyIn,
   delimitedLines,
   EMPTY_CELL,
   findHeader,
+  holdsLines,
   htmlLines,
   type Line,
   LINE_CAPS,
@@ -134,8 +137,30 @@ const readsAsTable = (lines: ReadonlyArray<Line>) =>
 /** One sheet of a workbook, read only when it is wanted. */
 type Tab = { readonly name: string; readonly read: () => Promise<ReadonlyArray<Line>> };
 
-/** The first sheet with a statement table, else the first sheet. */
-const statementLines = async (tabs: ReadonlyArray<Tab>) => {
+/**
+ * The first sheet with a statement table, else the first sheet. Whose own it is stands by, and is
+ * told when others hold lines as well: which ones count twice can't be told here.
+ */
+const statementLines = async (
+  tabs: ReadonlyArray<Tab>,
+  isOwn: boolean,
+): Promise<ReadonlyArray<Line> | Failure> => {
+  if (isOwn) {
+    const full: Array<{ readonly name: string; readonly lines: ReadonlyArray<Line> }> = [];
+    for (const { name, read } of tabs) {
+      const lines = await read();
+      if (holdsLines(lines)) full.push({ name, lines });
+    }
+    if (full.length > 1)
+      return {
+        _tag: "unreadable",
+        reason: `It has lines on more than one sheet (${full
+          .slice(0, 5)
+          .map((one) => `“${one.name.slice(0, 40)}”`)
+          .join(", ")}). Save the one you want as a file of its own and choose that.`,
+      };
+    if (full[0] !== undefined) return full[0].lines;
+  }
   for (const tab of tabs) {
     const lines = await tab.read();
     if (readsAsTable(lines)) return lines;
@@ -221,10 +246,10 @@ export const readSheetFile = async (
 
 /** What a person said of their own statement so far. */
 export type OwnSaid = {
-  readonly dates?: DateOrder | undefined;
+  readonly dates?: DayOrder | undefined;
   readonly currency?: string | undefined;
-  /** What an amount without a sign is. */
-  readonly plus?: Direction | undefined;
+  /** What the line they were shown is. */
+  readonly way?: Direction | undefined;
 };
 
 /** Reads a statement file. `password` opens a protected PDF for this read only. */
@@ -251,12 +276,16 @@ export const readStatementFile = async (
       _tag: "unreadable",
       reason: "This isn't a statement file Avalon Flow reads: send a PDF, CSV, XLS or XLSX.",
     };
-  const read = await linesOf(format, bytes, password, options.precheck !== false).catch(
-    (error: unknown) => {
-      if (isTooLarge(error)) return tooLarge(error.reason);
-      throw error;
-    },
-  );
+  const read = await linesOf(
+    format,
+    bytes,
+    password,
+    options.precheck !== false,
+    options.own !== undefined,
+  ).catch((error: unknown) => {
+    if (isTooLarge(error)) return tooLarge(error.reason);
+    throw error;
+  });
   if (!Array.isArray(read)) return read as Failure;
   const pageLines = format === "pdf" ? (read as ReadonlyArray<ReadonlyArray<Line>>) : undefined;
   const lines = pageLines === undefined ? (read as ReadonlyArray<Line>) : pageLines.flat();
@@ -268,26 +297,37 @@ export const readStatementFile = async (
     header === undefined
       ? [whole]
       : [lines.slice(0, header.at).map(lineText).join("\n"), lineText(lines[header.at]!)];
+  const named = own === undefined ? [] : currenciesOfRows(lines);
+  if (named.length > 1)
+    return {
+      _tag: "unreadable",
+      reason: `Its lines are in more than one currency (${named.join(", ")}). Choose a file with one.`,
+    };
   // A Currency column every row agrees on outranks the text.
-  const column = columnFacts(lines).currency;
-  const said =
-    own?.currency !== undefined
-      ? { currency: own.currency }
-      : column === null
-        ? currencyIn(whole, home, undefined, {
-            head,
-            ...(heading === undefined ? {} : { heading }),
-          })
-        : currencyIn(`Currency ${column}`, home);
-  if ("refused" in said) return { _tag: "unreadable", reason: said.refused };
+  const column = columnFacts(lines).currency ?? named[0] ?? null;
+  const found =
+    column !== null
+      ? currencyIn(`Currency ${column}`, home)
+      : currencyIn(whole, home, undefined, {
+          head,
+          ...(heading === undefined ? {} : { heading }),
+        });
+  if ("refused" in found) return { _tag: "unreadable", reason: found.refused };
   // Asked before an amount is read: how many decimals it has goes by the currency.
-  if (own !== undefined && header !== undefined && "choose" in said && said.choose !== undefined)
-    return { _tag: "asks", ask: { about: "currency", seen: (said.seen ?? []).slice(0, 20) } };
+  const isOpen = found.isByName === true || found.choose !== undefined;
+  if (own !== undefined && header !== undefined && isOpen && own.currency === undefined)
+    return {
+      _tag: "asks",
+      ask: {
+        about: "currency",
+        seen: found.isByName === true ? [found.currency] : (found.seen ?? []).slice(0, 20),
+      },
+    };
+  const said = isOpen && own?.currency !== undefined ? { currency: own.currency } : found;
   const reading = {
     currency: said.currency,
-    dateOrder: own?.dates ?? statementRegion(head, home).dateOrder,
-    isSure: own?.dates !== undefined || regionNamedIn(head) !== undefined,
-    ...(own === undefined ? {} : { asks: { plus: own.plus } }),
+    dateOrder: statementRegion(head, home).dateOrder,
+    ...(own === undefined ? {} : { asks: { dates: own.dates, way: own.way } }),
   };
   const parsed = readTable(lines, reading);
   const table =
@@ -351,19 +391,20 @@ const linesOf = async (
   bytes: Uint8Array,
   password: string | undefined,
   precheck: boolean,
+  isOwn = false,
 ): Promise<ReadonlyArray<Line> | ReadonlyArray<ReadonlyArray<Line>> | Failure> =>
   format === "pdf"
     ? pdfLines(bytes, password, precheck)
     : format === "xlsx"
-      ? linesIn(await xlsxTabs(bytes))
+      ? linesIn(await xlsxTabs(bytes), isOwn)
       : format === "xls"
-        ? linesIn(xlsTabs(bytes))
+        ? linesIn(xlsTabs(bytes), isOwn)
         : format === "html"
           ? htmlLines(decodeText(bytes))
           : delimitedLines(decodeText(bytes));
 
-const linesIn = async (tabs: ReadonlyArray<Tab> | Failure) =>
-  Array.isArray(tabs) ? statementLines(tabs as ReadonlyArray<Tab>) : (tabs as Failure);
+const linesIn = async (tabs: ReadonlyArray<Tab> | Failure, isOwn: boolean) =>
+  Array.isArray(tabs) ? statementLines(tabs as ReadonlyArray<Tab>, isOwn) : (tabs as Failure);
 
 // pdf.js reports a missing or wrong password with these codes (`PasswordResponses`).
 const NEED_PASSWORD = 1;
@@ -610,7 +651,13 @@ const openTabs = async (bytes: Uint8Array): Promise<ReadonlyArray<Tab>> => {
     const lines: Array<Array<Cell>> = [];
     let row: Array<Cell> = [];
     let cell:
-      | { column: number | undefined; type: string; style: number; value: string }
+      | {
+          column: number | undefined;
+          type: string;
+          style: number;
+          value: string;
+          isFormula: boolean;
+        }
       | undefined;
     let inValue = false;
     await parse(name, {
@@ -623,7 +670,9 @@ const openTabs = async (bytes: Uint8Array): Promise<ReadonlyArray<Tab>> => {
             type: attributes.t ?? "n",
             style: Number(attributes.s ?? 0),
             value: "",
+            isFormula: false,
           };
+        if (tag === "f" && cell !== undefined) cell.isFormula = true;
         if (tag === "v" || tag === "t") inValue = true;
       },
       text: (value) => {
@@ -635,6 +684,7 @@ const openTabs = async (bytes: Uint8Array): Promise<ReadonlyArray<Tab>> => {
           const text = cell.type === "s" ? (strings[Number(cell.value)] ?? "") : cell.value;
           const number = cell.type === "n" && cell.value !== "" ? Number(cell.value) : undefined;
           const finite = number !== undefined && Number.isFinite(number);
+          const isUnsaved = cell.isFormula && cell.value === "";
           if (cell.column !== undefined)
             place(
               row,
@@ -642,7 +692,7 @@ const openTabs = async (bytes: Uint8Array): Promise<ReadonlyArray<Tab>> => {
               finite
                 ? {
                     text: String(number),
-                    serial: number,
+                    serial: from1904 ? number + DAYS_1904 : number,
                     shown: shownNumber(
                       number,
                       formatCode(styles[cell.style] ?? 0, codes),
@@ -653,7 +703,9 @@ const openTabs = async (bytes: Uint8Array): Promise<ReadonlyArray<Tab>> => {
                   ? { text, shown: text === "1" ? "Yes" : "No" }
                   : cell.type === "e"
                     ? { text, shown: "" }
-                    : { text },
+                    : isUnsaved
+                      ? { text, unsaved: true }
+                      : { text },
               budget,
             );
           cell = undefined;
@@ -805,7 +857,7 @@ const xlsTabs = (bytes: Uint8Array): ReadonlyArray<Tab> | Failure => {
   let from1904 = false;
   const number = (value: number, style: number) => ({
     text: String(value),
-    serial: value,
+    serial: from1904 ? value + DAYS_1904 : value,
     shown: shownNumber(value, formatCode(styles[style] ?? 0, codes), from1904),
   });
   const readRecord = (record: Record) => {

@@ -2,6 +2,7 @@ import { AVALON_ENGINE_IMPORT_COPY } from "@t3tools/client-runtime/avalon/engine
 import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
 import {
   avalonOwnDay,
+  avalonOwnNear,
   avalonOwnWords,
   useAvalonOwnStatement,
   type AvalonOwnLinesHow,
@@ -201,14 +202,14 @@ function Question(props: {
   const COPY = AVALON_ENGINE_MAIL_COPY;
   const answers: ReadonlyArray<{ readonly label: string; readonly says: AvalonOwnLinesHow }> =
     ask._tag === "dates"
-      ? (["dmy", "mdy"] as const).map((dates) => ({
-          label: avalonOwnDay(ask[dates], locale),
-          says: { dates },
+      ? ask.days.map(({ order, day }) => ({
+          label: avalonOwnDay(day, locale),
+          says: { dates: order },
         }))
       : ask._tag === "way"
         ? [
-            { label: m(COPY.paidIt), says: { plus: "paid" } },
-            { label: m(COPY.gotItBack), says: { plus: "back" } },
+            { label: m(COPY.paidIt), says: { way: "paid" } },
+            { label: m(COPY.gotItBack), says: { way: "back" } },
           ]
         : [];
   return (
@@ -265,6 +266,10 @@ function Lines(props: {
   const { statement, read, blocked } = props;
   const { groups, more } = statement;
   const m = useMessages();
+  const notes = [
+    ...(read.rough === undefined ? [] : [m(AVALON_ENGINE_MAIL_COPY.roughNames)]),
+    ...(read.left === undefined ? [] : [m(AVALON_ENGINE_MAIL_COPY.leftOut(read.left))]),
+  ];
   const row = (line: AvalonEngineOwnLine, at: number) => (
     <Line key={line.n} line={line} statement={statement} blocked={blocked} separated={at > 0} />
   );
@@ -275,9 +280,7 @@ function Lines(props: {
         <ListRowLayout
           icon="doc.text"
           label={statement.file?.name ?? ""}
-          {...(read.rough === undefined
-            ? {}
-            : { description: m(AVALON_ENGINE_MAIL_COPY.roughNames) })}
+          {...(notes.length === 0 ? {} : { description: notes.join("\n") })}
         />
         <ListActionRow
           tone="accent"
@@ -351,7 +354,9 @@ function Line(props: {
   const { line, statement } = props;
   const gt = useGT();
   const m = useMessages();
-  const day = avalonOwnDay(line.day, engineLocale(useLocale()));
+  const locale = engineLocale(useLocale());
+  const day = avalonOwnDay(line.day, locale);
+  const near = avalonOwnNear(line, locale);
   const words = avalonOwnWords(line);
   const { also, like } = line;
   const isPicked = statement.isPicked(line);
@@ -367,9 +372,9 @@ function Line(props: {
         ...(line.maybe !== undefined
           ? [
               m(
-                like === undefined
+                near === null
                   ? AVALON_ENGINE_MAIL_COPY.maybeThere
-                  : AVALON_ENGINE_MAIL_COPY.maybeThisOne(like),
+                  : AVALON_ENGINE_MAIL_COPY.maybeThisOne(near),
               ),
             ]
           : like === undefined

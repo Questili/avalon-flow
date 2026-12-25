@@ -108,8 +108,10 @@ const askOf = (ask: StatementAsk, home: string): AvalonEngineOwnLines => {
       return {
         _tag: "dates",
         text: ask.text,
-        dmy: parseDay(ask.text, "dmy")!,
-        mdy: parseDay(ask.text, "mdy")!,
+        days: ask.orders.flatMap((order) => {
+          const day = parseDay(ask.text, order);
+          return day === undefined ? [] : [{ order, day }];
+        }),
       };
     case "way":
       return { _tag: "way", text: ask.text };
@@ -204,14 +206,14 @@ export const makeOwnStatement = (deps: {
       {
         dates: input.dates,
         currency: input.currency,
-        plus: input.plus === undefined ? undefined : input.plus === "paid" ? "debit" : "credit",
+        way: input.way === undefined ? undefined : input.way === "paid" ? "debit" : "credit",
       },
     );
     if (outcome._tag === "asks") return askOf(outcome.ask, home);
     const problem = problemIn(outcome);
     if (problem !== undefined || outcome._tag !== "read")
       return problem ?? stopped(`This file can't be read. ${ELSE}`);
-    const { currency } = outcome.statement;
+    const { currency, left } = outcome.statement;
     const rows = outcome.statement.rows.filter((row) => row.amountMinor > 0);
     const texts = rows.map((row) => lineText(row, outcome.statement));
     const calls = callsFor(texts);
@@ -239,7 +241,7 @@ export const makeOwnStatement = (deps: {
       };
     });
     const person = asker.person.personId;
-    const { counted, maybe, out, near } = yield* countedLines(
+    const { counted, facts, maybe, out, near } = yield* countedLines(
       orgId,
       target,
       theirs.map((line) => ({ ...line, person, currency })),
@@ -254,10 +256,12 @@ export const makeOwnStatement = (deps: {
       _tag: "lines",
       currency,
       ...(read.rough ? { rough: true as const } : {}),
+      ...(left === undefined ? {} : { left }),
       seen: near.map((record) => tokenOf(asker, record)),
       lines: theirs.map((line, at) => {
         const record = counted.get(at) ?? maybe.get(at);
         const like = record === undefined ? undefined : titles.get(record);
+        const fact = like === undefined ? undefined : facts.get(maybe.get(at) ?? "");
         const says =
           said.get(shopKey(line.shop)) ??
           (read.rough ? said.get(shopKey(shopInLine(texts[at]!))) : undefined);
@@ -265,6 +269,7 @@ export const makeOwnStatement = (deps: {
           ...line,
           ...(counted.has(at) ? { counted: true as const } : {}),
           ...(maybe.has(at) ? { maybe: true as const } : {}),
+          ...(fact === undefined ? {} : { near: fact }),
           ...(out.has(at) ? { out: true as const } : {}),
           ...(like === undefined ? {} : { like }),
           ...(says === undefined ? {} : { said: says }),

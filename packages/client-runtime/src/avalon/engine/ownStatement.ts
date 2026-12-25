@@ -23,9 +23,9 @@ export interface AvalonOwnStatementCalls {
 /** What the person said of a file that couldn't be read without it. */
 export interface AvalonOwnLinesHow {
   readonly password?: string | undefined;
-  readonly dates?: "dmy" | "mdy" | undefined;
+  readonly dates?: "dmy" | "mdy" | "ymd" | undefined;
   readonly currency?: string | undefined;
-  readonly plus?: "paid" | "back" | undefined;
+  readonly way?: "paid" | "back" | undefined;
 }
 /** What the file leaves open and only its person can say. */
 type Ask = Extract<AvalonEngineOwnLines, { readonly _tag: "dates" | "currency" | "way" }>;
@@ -41,6 +41,22 @@ const startsPicked = (line: AvalonEngineOwnLine) =>
 export const avalonOwnDay = (day: string, locale: string | undefined) =>
   // oxlint-disable-next-line effecttsgo/global-date -- A pure view helper, outside an Effect runtime.
   avalonSpaceDay(day, { now: Date.now(), ...(locale === undefined ? {} : { locale }) });
+/** The record a line may be, as its person tells it from others: its name, its amount and its day. */
+export const avalonOwnNear = (
+  { like, near }: Pick<AvalonEngineOwnLine, "like" | "near">,
+  locale: string | undefined,
+) =>
+  like === undefined
+    ? null
+    : [
+        like,
+        ...(near === undefined
+          ? []
+          : [
+              formatAvalonMoney(near.minor, near.currency, locale === undefined ? {} : { locale }),
+              avalonOwnDay(near.day, locale),
+            ]),
+      ].join(", ");
 /** The bank's own words for a line, unless its shop's name already is them. */
 export const avalonOwnWords = ({ text, shop }: AvalonEngineOwnLine) =>
   text === "" || text.toLowerCase() === shop.toLowerCase() ? null : text;

@@ -87,6 +87,7 @@ const StatementOut = Schema.Struct({
     Schema.Array(Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/))).check(Schema.isMaxLength(20)),
   ),
   dateOrder: Schema.optionalKey(Schema.Literals(["dmy", "mdy"])),
+  left: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
 });
 const Reason = Schema.String.check(Schema.isMaxLength(1_000));
 // 300 pages of a dense statement's text is a few megabytes; a page past this is not a statement's.
@@ -103,6 +104,7 @@ const {
   currencyChoice: _choice,
   dateOrder: _order,
   balanceStep: _step,
+  left: _left,
   ...factFields
 } = StatementOut.fields;
 const Outcome = Schema.Union([
@@ -126,7 +128,12 @@ const Outcome = Schema.Union([
   Schema.TaggedStruct("asks", {
     ask: Schema.Union([
       Schema.Struct({ about: Schema.Literal("currency"), seen: Schema.Array(Short) }),
-      Schema.Struct({ about: Schema.Literals(["dates", "way"]), text: Short }),
+      Schema.Struct({
+        about: Schema.Literal("dates"),
+        text: Short,
+        orders: Schema.Array(Schema.Literals(["dmy", "mdy", "ymd"])),
+      }),
+      Schema.Struct({ about: Schema.Literal("way"), text: Short }),
     ]),
   }),
   Schema.TaggedStruct("needs_password", {}),
@@ -206,7 +213,7 @@ export const runReader = Effect.fn("AvalonStatements.runReader")(
       ...(own === undefined ? [] : ["--own"]),
       ...(own?.dates === undefined ? [] : [`--dates=${own.dates}`]),
       ...(own?.currency === undefined ? [] : [`--currency=${own.currency}`]),
-      ...(own?.plus === undefined ? [] : [`--plus=${own.plus}`]),
+      ...(own?.way === undefined ? [] : [`--way=${own.way}`]),
       ...(limits.precheck === false ? ["--no-precheck"] : []),
     ];
     const scoped =

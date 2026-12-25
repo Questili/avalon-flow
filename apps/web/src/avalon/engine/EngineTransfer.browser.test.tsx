@@ -733,21 +733,29 @@ describe("a Space's import and export", () => {
           return {
             _tag: "dates",
             text: "12/02/2020",
-            dmy: "2020-02-12",
-            mdy: "2020-12-02",
+            days: [
+              { order: "dmy", day: "2020-02-12" },
+              { order: "mdy", day: "2020-12-02" },
+            ],
           };
         if (currency === undefined) return { _tag: "currency", first: ["INR", "USD"] };
         return {
           _tag: "lines",
           currency: "INR",
           rough: true,
+          left: 2,
           seen: ["ride"],
           lines: [
             line(1, "Figma", 126_850, { said: "yes" }),
             line(2, "Cloudloft", -25_000),
             line(3, "Orbit Cabs", 25_000, { counted: true, like: "Ride" }),
             line(4, "Petal & Stem", 90_000, { said: "no" }),
-            line(0, "Notely", 9_900, { said: "yes", maybe: true, like: "Notes" }),
+            line(0, "Notely", 9_900, {
+              said: "yes",
+              maybe: true,
+              like: "Notes",
+              near: { minor: 1_500, currency: "USD", day: "2020-11-30" },
+            }),
             line(70, "Autopay", -500_000, { own: true }),
             ...Array.from({ length: 60 }, (_, at) => line(at + 5, `Shop ${at}`, 1_000)),
           ],
@@ -820,7 +828,10 @@ describe("a Space's import and export", () => {
 
     // Only the shop they always say yes to is ticked, and not where it may be there already.
     await expect.element(screen.getByText("Some names may look rough.")).toBeVisible();
-    await expect.element(screen.getByText("May be already there: Notes")).toBeVisible();
+    await expect.element(screen.getByText(/^Lines left out, .*: 2$/)).toBeVisible();
+    await expect
+      .element(screen.getByText("May be already there: Notes, $15, Nov 30, 2020"))
+      .toBeVisible();
     await expect.element(screen.getByRole("checkbox", { name: /Notely/ })).not.toBeChecked();
     const figma = screen.getByRole("checkbox", { name: /Figma/ });
     await expect.element(figma).toBeChecked();

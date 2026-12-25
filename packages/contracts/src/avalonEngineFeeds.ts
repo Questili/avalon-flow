@@ -223,18 +223,19 @@ export const AvalonEngineStatementTable = Schema.Union([
 ]);
 export type AvalonEngineStatementTable = typeof AvalonEngineStatementTable.Type;
 
+const DayOrder = Schema.Literals(["dmy", "mdy", "ymd"]);
 /** A person's own statement, to pick what they paid for the company. Nothing of it is kept. */
 export const AvalonEngineOwnLinesInput = Schema.Struct({
   orgId: AvalonOrgId,
   space: Name,
   data: AvalonEngineStatementTableInput.fields.data,
   password: AvalonEngineStatementTableInput.fields.password,
-  /** Their answer to `dates`: whether the day or the month comes first. */
-  dates: Schema.optional(Schema.Literals(["dmy", "mdy"])),
+  /** Their answer to `dates`: which part of a day comes first. */
+  dates: Schema.optional(DayOrder),
   /** Their answer to `currency`. */
   currency: Schema.optional(AvalonCurrency),
-  /** Their answer to `way`: whether an amount without a sign was paid, or came back. */
-  plus: Schema.optional(Schema.Literals(["paid", "back"])),
+  /** Their answer to `way`: whether the line they were shown was paid, or came back. */
+  way: Schema.optional(Schema.Literals(["paid", "back"])),
 });
 export type AvalonEngineOwnLinesInput = typeof AvalonEngineOwnLinesInput.Type;
 const Day = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/));
@@ -262,8 +263,10 @@ export const AvalonEngineOwnLine = Schema.Struct({
   counted: Schema.optional(Schema.Literal(true)),
   /** They took it out before. */
   out: Schema.optional(Schema.Literal(true)),
-  /** A record in another currency may be this one, or one of the lines beside it. */
+  /** A record may be this one, or a part of it, and only its person can tell. */
   maybe: Schema.optional(Schema.Literal(true)),
+  /** What that record says, when this person may open it. */
+  near: Schema.optional(Schema.Struct({ minor: Minor, currency: Schema.String, day: Day })),
   /** It looks like no payment to anyone else, nor a refund of one. */
   own: Schema.optional(Schema.Literal(true)),
   /** That record's title, when this person may open it. */
@@ -281,13 +284,18 @@ export const AvalonEngineOwnLines = Schema.Union([
     currency: Schema.String,
     /** No model told whom each line paid, so its shops are the bank's own words. */
     rough: Schema.optional(Schema.Literal(true)),
+    /** How many lines had no clear day or amount, and aren't here. */
+    left: Schema.optional(NonNegativeInt),
   }),
   Schema.TaggedStruct("password", { wrong: Schema.Boolean }),
-  /** Its days read two ways and nothing in it says which: one of them, as printed and as either. */
-  Schema.TaggedStruct("dates", { text: Schema.String, dmy: Day, mdy: Day }),
+  /** Its days read in several ways and nothing in it says which: one, as printed and as each. */
+  Schema.TaggedStruct("dates", {
+    text: Schema.String,
+    days: Schema.Array(Schema.Struct({ order: DayOrder, day: Day })),
+  }),
   /** It doesn't say its currency. `first`: the likeliest of all there are, the company's own first. */
   Schema.TaggedStruct("currency", { first: Schema.Array(Schema.String) }),
-  /** Its amounts have no sign: one of its lines, as printed, which was paid or came back. */
+  /** Nothing proves which way its amounts went: one line, as printed, which was paid or came back. */
   Schema.TaggedStruct("way", { text: Schema.String }),
   /** Why it can't be read. No error, as those are written down where others read. */
   Problem,

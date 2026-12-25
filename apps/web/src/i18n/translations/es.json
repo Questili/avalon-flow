@@ -11856,6 +11856,8 @@
   "68baf0211a7eca25": "Lo pagué",
   "fbdf4556298393a9": "Me lo devolvieron",
   "134a1ecde0ec62dc": "Algunos nombres pueden verse sin pulir.",
+  "6c6acda018a64047": ["Líneas omitidas, sin fecha o importe claros: ", ["count"]],
+  "4b76dd2a686aede5": "No se activó nada. Primero hay que actualizar Avalon Flow.",
   "79872d3e8c081517": "Puede que ya esté",
   "94aaa8603a54244e": ["Puede que ya esté: ", ["title"]],
   "a70e9d9a43f04293": "Reembolso",

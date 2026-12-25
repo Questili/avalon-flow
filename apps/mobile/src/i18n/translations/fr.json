@@ -9578,6 +9578,8 @@
   "68baf0211a7eca25": "Je l'ai payé",
   "fbdf4556298393a9": "On me l'a remboursé",
   "134a1ecde0ec62dc": "Certains noms peuvent sembler bruts.",
+  "6c6acda018a64047": ["Lignes laissées de côté, sans jour ou montant clair : ", ["count"]],
+  "4b76dd2a686aede5": "Rien n'a été activé. Avalon Flow doit d'abord être mis à jour.",
   "79872d3e8c081517": "Peut-être déjà là",
   "94aaa8603a54244e": ["Peut-être déjà là : ", ["title"]],
   "700f43c9c88215ac": "Any time",

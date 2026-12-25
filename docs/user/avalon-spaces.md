@@ -227,13 +227,17 @@ file, also one with a password. Tick what you paid for the company and add it.
   **Already added**, shops you never add under their own line, and lines that pay no shop,
   such as paying off the card, under **Not payments to a shop**. Any of them can still be ticked.
 - **It has to add up:** when the lines don't come to the totals the statement prints, none are shown and
-  it says so. If the file doesn't say its currency, its days read two ways, or it doesn't show which
-  amounts you paid, you are asked.
-- **In another currency:** when something there in another currency may be one of several lines, none of
-  them is ticked and each says **May be already there**. You tick the one that isn't.
-- **What the AI sees:** the company's AI reads the names in the lines, to say which shop each one paid.
-  Amounts, days, addresses and card, account and reference numbers are taken out first. Other words
-  around a name, such as a note on a transfer, can still be there. It counts towards the day's limit.
+  it says so. If the file doesn't prove its currency, the order of its days, or which amounts you paid,
+  you are asked once for the whole file. A file with more than one currency, or with lines on more than
+  one sheet, is turned down with what to do. Lines without a clear day or amount are counted for you.
+- **May be already there:** a line says so, with what is there and its amount and day, when it could be
+  part of a split bill, one with a tip, one posted a week later, or the same in another currency. It is
+  never ticked for you.
+- **What the AI sees:** the company's AI reads the words in the lines that can name a shop, to say which
+  shop each one paid. No number is sent, except a digit or two in a shop's name such as 7-Eleven: no
+  amount, day, or phone, card, account or reference number. Email addresses aren't sent either. **People's
+  names are**, such as whom you made a transfer to, and so can a note on it be. It counts towards the
+  day's limit.
   When no AI answers, you still get every line, with some names as your bank words them.
 - **Nothing else is kept:** not the file, its password or the lines you leave out. **Show what I added**
   lists what you picked, and takes one out again.
@@ -242,10 +246,11 @@ file, also one with a password. Tick what you paid for the company and add it.
 
 Only mail from the senders you add is read. Others see the expense, never the mail, and nobody else,
 owners included, can add a sender for you, see your senders or answer for you. While the mailbox is
-signed out or paused its mail waits, and it stops if you disconnect the mailbox. **Remove** deletes what
-was kept of a sender's mail and what you said of its shops, and so does leaving the company; expenses already added stay. A teammate needs the **Team** role in
-Spending. Without it nothing is read, and after 30 days with no way into the Space the senders and what
-was kept of their mail are deleted. With the role back sooner, turn them on again.
+signed out or paused its mail waits, and it stops if you disconnect the mailbox. **Remove sender** deletes
+what was kept of its mail and what you said of its shops, and so does leaving the company; expenses
+already added stay. What is deleted is still in the server's backups for 14 days. A teammate needs the
+**Team** role in Spending. Without it nothing is read, and after 30 days with no way into the Space the
+senders and what was kept of their mail are deleted. With the role back sooner, turn them on again.
 
 ## Who sees what
 

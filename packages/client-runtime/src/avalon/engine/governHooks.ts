@@ -1,3 +1,4 @@
+import { mSource } from "gt-i18n";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import type {
   AvalonEngineArchived,
@@ -25,6 +26,7 @@ import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
 import { avalonWorkReadState } from "../avalonWorkForms.ts";
 import { avalonNotesJoined, makeAvalonEngineGovernClient } from "./governClient.ts";
 import type { AvalonEngineHears } from "./live.ts";
+import { AVALON_ENGINE_MAIL_COPY } from "./mailCopy.ts";
 import type { AvalonOwnLinesHow } from "./ownStatement.ts";
 import { avalonRolesRead } from "./rolePeople.ts";
 
@@ -81,7 +83,7 @@ export function makeAvalonEngineGovernHooks<R, ER>(
         setBusy(false);
       }
     };
-    return { busy, problem, clear: () => setProblem(null), run };
+    return { busy, problem, clear: () => setProblem(null), fail: setProblem, run };
   }
 
   /** Gives and takes roles, all or none. The host refuses if a role has changed since `read`. */
@@ -403,7 +405,7 @@ export function makeAvalonEngineGovernHooks<R, ER>(
         : client.engineFeeds({ environmentId, input: { orgId, space, viewer, own } });
     const feeds = avalonWorkReadState(useAtomValue(atom));
     const refresh = useAtomRefresh(atom);
-    const { run, ...sending } = useSending(environmentId);
+    const { run, fail, ...sending } = useSending(environmentId);
     const may = useAtomValue(client.engineFeedTurn.permissionAtom(environmentId));
     const send = { environmentId };
     const whose = own ? { own } : {};
@@ -428,6 +430,11 @@ export function makeAvalonEngineGovernHooks<R, ER>(
           }),
         );
         refresh();
+        // A host from before people's own mail drops `own` and takes this for the company's.
+        if (own && saved !== null && saved.own !== true) {
+          fail(mSource(AVALON_ENGINE_MAIL_COPY.hostIsOlder));
+          return null;
+        }
         return saved;
       },
       /** `mark` names the plan the owner was looking at: the host refuses if it has changed. */

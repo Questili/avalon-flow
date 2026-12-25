@@ -332,6 +332,109 @@ describe("a person's own statement", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect(
+    "says it may be there: a part of it, one posted late, or another name and currency",
+    () =>
+      Effect.gen(function* () {
+        const { feeds, on, mail, later, item, itemsOf, choose, expenses, sql } = yield* setUp;
+        lines.says = named;
+        const charge = (vendor: string, minor: number, bought: string, currency = "INR") => ({
+          do: "add" as const,
+          kind: "expenses",
+          with: {
+            what: vendor,
+            vendor,
+            currency,
+            amount: { minor, currency },
+            bought,
+            funded_by: rhea.personId,
+            payback: "owed",
+          },
+        });
+        for (const [currency, rate] of [
+          ["USD", "1.1"],
+          ["INR", "95"],
+        ])
+          yield* sql`INSERT INTO avalon_reference_rates (source, day, currency, per_eur, fetched_at)
+          VALUES ('ECB', '2026-12-01', ${currency}, ${rate}, 0)`;
+        yield* writeAs(orgId, rhea.personId, [
+          charge("Lantern House", 100_000, "2026-12-10"),
+          charge("Orbit Cabs", 25_000, "2026-12-01"),
+          charge("Skyforge", 2_000, "2026-12-10", "USD"),
+          charge("Petal", 32_000, "2026-12-10"),
+        ]);
+        const read = linesIn(
+          yield* feeds.ownLines([rhea], {
+            ...place,
+            data: card([
+              ["2026-12-11", "LANTERN HOUSE", 300],
+              ["2026-12-11", "LANTERN HOUSE", 700],
+              ["2026-12-08", "ORBIT CABS", 250],
+              ["2026-12-10", "NIMBUS AI", 1730],
+              ["2026-12-10", "PETAL", 320],
+              // Another coffee in the same days: the first one's record is that line's.
+              ["2026-12-11", "PETAL", 280],
+            ]),
+          }),
+        );
+        assert.deepStrictEqual(
+          read.lines.map(({ shop, maybe, near }) => [shop, maybe, near]),
+          [
+            ["Lantern House", true, { minor: 100_000, currency: "INR", day: "2026-12-10" }],
+            ["Lantern House", true, { minor: 100_000, currency: "INR", day: "2026-12-10" }],
+            ["Orbit Cabs", true, { minor: 25_000, currency: "INR", day: "2026-12-01" }],
+            ["Nimbus AI", true, { minor: 2_000, currency: "USD", day: "2026-12-10" }],
+            ["Petal", undefined, undefined],
+            ["Petal", undefined, undefined],
+          ],
+        );
+
+        // The same of mails: a receipt, then the two cards it was split over.
+        const receipts = (yield* on(rhea, RECEIPTS)).feedId;
+        const alerts = (yield* on(rhea, CARD)).feedId;
+        const tell = (from: string, subject: string, amount: string) =>
+          mail("box-rhea", from, subject, `Quarry Print. You paid INR ${amount}`, {
+            vendor: "Quarry Print",
+            amount: `INR ${amount}`,
+            WAY: paid("You paid"),
+          });
+        tell(RECEIPTS, "Whole", "1,000.00");
+        yield* later();
+        yield* choose(rhea, receipts, "Whole", "always");
+        const before = (yield* expenses).length;
+        tell(CARD, "Six", "600.00");
+        tell(CARD, "Four", "400.00");
+        yield* later();
+        for (const subject of ["Six", "Four"])
+          assert.include(yield* item(rhea, alerts, subject), { state: "held" });
+        const [six] = yield* itemsOf(rhea, alerts);
+        yield* feeds.item([rhea], { orgId, feedId: alerts, itemId: six!.itemId, do: "skip" });
+        yield* later();
+        assert.lengthOf(yield* expenses, before);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("matches a thousand lines alike with five hundred records at once", () =>
+    Effect.gen(function* () {
+      const { feeds } = yield* setUp;
+      lines.says = named;
+      for (let at = 0; at < 500; at += 50)
+        yield* writeAs(
+          orgId,
+          rhea.personId,
+          Array.from({ length: 50 }, () => ride(15)),
+        );
+      const data = card(
+        Array.from({ length: 1000 }, () => ["2026-12-15", "ORBIT CABS", 250] as const),
+      );
+      const read = linesIn(yield* feeds.ownLines([rhea], { ...place, data }));
+      assert.lengthOf(
+        read.lines.filter((line) => line.counted),
+        500,
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("adds a line once when two devices add it at the same moment", () =>
     Effect.gen(function* () {
       const { feeds, expenses, itemsOf, on, mail, later, item } = yield* setUp;
@@ -442,15 +545,17 @@ describe("a person's own statement", () => {
         feeds.ownLines([rhea], {
           ...place,
           data: Buffer.from(
-            `Credit Card Statement\nCurrency: USD\n${head}\nDate,Description,Amount\n12/01/2026,NOTELY,20.00\n12/03/2026,TRANSFER TO CHASE,9.00\n12/09/2026,NOTELY REFUND,-5.00`,
+            `Credit Card Statement\nCurrency: USD\n${head}\nDate,Description,Debit,Credit\n12/01/2026,NOTELY,20.00,\n12/03/2026,TRANSFER TO CHASE,9.00,\n12/09/2026,NOTELY REFUND,,5.00`,
           ).toString("base64"),
           ...(dates === undefined ? {} : { dates }),
         });
       assert.deepStrictEqual(yield* read(""), {
         _tag: "dates",
         text: "12/01/2026",
-        dmy: "2026-01-12",
-        mdy: "2026-12-01",
+        days: [
+          { order: "dmy", day: "2026-01-12" },
+          { order: "mdy", day: "2026-12-01" },
+        ],
       });
       assert.lengthOf(seen.prompts, 0);
       const days = (answer: AvalonEngineOwnLines) => linesIn(answer).lines.map((line) => line.day);
@@ -466,7 +571,6 @@ describe("a person's own statement", () => {
         "Statement period: 11/15/2026 to 12/14/2026",
         "Statement date: 12/10/2026",
         "Closing date 10 December 2026",
-        "Routing number 000000000",
       ])
         assert.deepStrictEqual(days(yield* read(head)), december, head);
 
@@ -489,11 +593,11 @@ describe("a person's own statement", () => {
       const minors = (answer: AvalonEngineOwnLines) =>
         linesIn(answer).lines.map((one) => one.minor);
       assert.deepStrictEqual(
-        minors(yield* feeds.ownLines([rhea], { ...yen, plus: "paid" })),
+        minors(yield* feeds.ownLines([rhea], { ...yen, way: "paid" })),
         [1_500, -500],
       );
       assert.deepStrictEqual(
-        minors(yield* feeds.ownLines([rhea], { ...yen, plus: "back" })),
+        minors(yield* feeds.ownLines([rhea], { ...yen, way: "back" })),
         [-1_500, 500],
       );
     }).pipe(Effect.provide(layer)),
@@ -501,29 +605,40 @@ describe("a person's own statement", () => {
 
   it.effect("sends the AI names and no amounts, days, addresses or long numbers", () =>
     Effect.gen(function* () {
-      const sent = yield* linesRequest(
-        [
-          "FIGMA INR 450",
-          "Rs.450.00 FIGMA",
-          "FIGMA 45,300円 12月8日",
-          "FIGMA EUR 49,90 AM 08.12.2026",
-          "FIGMA 1.234,56",
-          "FIGMA 1 234,56 €",
-          "FIGMA 12 DEC 26",
-          "FIGMA DEC 12, 2026",
-          "FIGMA 8 décembre 14:32",
-          "FIGMA 2026-12-08 billing@figma.example 4029357733",
-          "FIGMA 450",
-        ].map((text) => ({ text, way: "out" as const, amounts: ["450"] })),
-      ).data;
-      assert.isFalse(/\d|@|dec|déc/i.test(sent.replace(/"n":\d+/g, "")), sent);
-      assert.lengthOf(sent.match(/FIGMA/g) ?? [], 11);
+      const texts = [
+        "NUAGE INR 450",
+        "Rs.450.00 NUAGE",
+        "NUAGE 45,300円 12月8日",
+        "NUAGE EUR 49,90 08.12.2026",
+        "45,- EUR NUAGE",
+        "NUAGE 1 234,56 €",
+        "NUAGE 45 руб",
+        "NUAGE 500원 12월 5일",
+        "₹१२.५० NUAGE",
+        "NUAGE BAL 950",
+        "NUAGE DEC 12, 2026 14:32",
+        "NUAGE 8 décembre",
+        "NUAGE 5 gru 26",
+        "5 декабря NUAGE",
+        "NUAGE 06 12 34 56 78",
+        "415-555- NUAGE",
+        "+91 98765 43210 NUAGE",
+        "123-456-789 NUAGE",
+        "NUAGE DE89 3704 0044 0532 0130 00",
+        "NEFT-INVB0001234-NUAGE billing@nuage.example 4029357733",
+      ];
+      const sent = yield* linesRequest(texts.map((text) => ({ text, way: "out" as const }))).data;
+      assert.isFalse(
+        /\p{Nd}|@|\p{Sc}|EUR|INR|руб|DEC|déc|gru|дек/iu.test(sent.replace(/"n":\d+/g, "")),
+        sent,
+      );
+      assert.lengthOf(sent.match(/NUAGE/g) ?? [], texts.length);
       // A shop's own number stays, and a purchase worded as a card payment is no card paid off.
       const kept = [
-        { text: "CARD PAYMENT TO STUDIO 54", way: "out" as const },
+        { text: "CARD PAYMENT TO 7-ELEVEN 4411", way: "out" as const },
         { text: "SPOTIFY AUTOPAY", way: "out" as const, card: true },
       ];
-      assert.include(yield* linesRequest(kept).data, "STUDIO 54");
+      assert.include(yield* linesRequest(kept).data, "7-ELEVEN");
       assert.strictEqual(callsFor(kept), 1);
     }),
   );
@@ -536,6 +651,8 @@ describe("a person's own statement", () => {
         feeds.ownLines([who], {
           ...place,
           data,
+          // Used where the file only names a bank of that country.
+          currency: "INR",
           ...(password === undefined ? {} : { password: Redacted.make(password) }),
         });
       const locked = fixture("statement-layout-a-locked.pdf");
@@ -552,7 +669,7 @@ describe("a person's own statement", () => {
         { minor: 1_500, currency: "USD" },
       );
       const dollars = Buffer.from(
-        "Credit Card Statement\nCurrency: USD\nCard No: XXXX XXXX XXXX 7777\nDate,Description,Amount\n2026-12-01,NOTELY,20.00\n2026-12-03,NOTELY REFUND,-5.00\n2026-12-04,,7.00",
+        "Credit Card Statement\nCurrency: USD\nCard No: XXXX XXXX XXXX 7777\nDate,Description,Debit,Credit\n2026-12-01,NOTELY,20.00,\n2026-12-03,NOTELY REFUND,,5.00\n2026-12-04,,7.00,",
       ).toString("base64");
       const usd = linesIn(yield* read(dollars));
       assert.strictEqual(usd.currency, "USD");

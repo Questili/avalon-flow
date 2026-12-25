@@ -72,6 +72,8 @@ export const AVALON_ENGINE_MAIL_COPY = {
   paidIt: msg({ context: "button, money left this person's account" })`I paid it`,
   gotItBack: msg({ context: "button, a shop gave this person money back" })`I got it back`,
   roughNames: msg("Some names may look rough."),
+  leftOut: (count: number) => msg`Lines left out, with no clear day or amount: ${{ count }}`,
+  hostIsOlder: msg("Nothing was turned on. Avalon Flow has to be updated first."),
   maybeThere: msg("May be already there"),
   maybeThisOne: (title: string) => msg`May be already there: ${{ title }}`,
   refund: msg({ context: "a line of a statement, the shop gave money back" })`Refund`,

@@ -9511,6 +9511,8 @@
   "68baf0211a7eca25": "Eu paguei",
   "fbdf4556298393a9": "Recebi de volta",
   "134a1ecde0ec62dc": "Alguns nomes podem parecer crus.",
+  "6c6acda018a64047": ["Linhas deixadas de fora, sem data ou valor claros: ", ["count"]],
+  "4b76dd2a686aede5": "Nada foi ativado. O Avalon Flow precisa ser atualizado primeiro.",
   "79872d3e8c081517": "Talvez já esteja aqui",
   "94aaa8603a54244e": ["Talvez já esteja aqui: ", ["title"]],
   "700f43c9c88215ac": "Any time",

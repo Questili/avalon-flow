@@ -3,6 +3,7 @@ import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/m
 import type { AvalonMailActs } from "@t3tools/client-runtime/avalon/engine/mailPlan";
 import {
   avalonOwnDay,
+  avalonOwnNear,
   avalonOwnWords,
   useAvalonOwnStatement,
   type AvalonOwnStatement,
@@ -112,13 +113,13 @@ function Question(props: {
     dates: () =>
       ask._tag !== "dates"
         ? []
-        : (["dmy", "mdy"] as const).map((dates) => ({
-            label: avalonOwnDay(ask[dates], locale),
-            says: { dates },
+        : ask.days.map(({ order, day }) => ({
+            label: avalonOwnDay(day, locale),
+            says: { dates: order },
           })),
     way: () => [
-      { label: m(COPY.paidIt), says: { plus: "paid" as const } },
-      { label: m(COPY.gotItBack), says: { plus: "back" as const } },
+      { label: m(COPY.paidIt), says: { way: "paid" as const } },
+      { label: m(COPY.gotItBack), says: { way: "back" as const } },
     ],
     currency: () => [],
   }[ask._tag]();
@@ -181,6 +182,11 @@ function Lines(props: {
           {read.rough === undefined ? null : (
             <p className="text-xs text-muted-foreground">{m(AVALON_ENGINE_MAIL_COPY.roughNames)}</p>
           )}
+          {read.left === undefined ? null : (
+            <p className="text-xs text-foreground">
+              {m(AVALON_ENGINE_MAIL_COPY.leftOut(read.left))}
+            </p>
+          )}
         </div>
         <Button size="xs" variant="outline" disabled={blocked} onClick={statement.startOver}>
           {m(AVALON_ENGINE_IMPORT_COPY.chooseAnotherFile)}
@@ -239,7 +245,9 @@ function Line(props: {
   const { line, statement } = props;
   const gt = useGT();
   const m = useMessages();
-  const day = avalonOwnDay(line.day, useLocale());
+  const locale = useLocale();
+  const day = avalonOwnDay(line.day, locale);
+  const near = avalonOwnNear(line, locale);
   const words = avalonOwnWords(line);
   const { also, like } = line;
   return (
@@ -267,9 +275,9 @@ function Line(props: {
               {line.maybe === undefined
                 ? gt`Already there: ${{ title: like ?? "" }}`
                 : m(
-                    like === undefined
+                    near === null
                       ? AVALON_ENGINE_MAIL_COPY.maybeThere
-                      : AVALON_ENGINE_MAIL_COPY.maybeThisOne(like),
+                      : AVALON_ENGINE_MAIL_COPY.maybeThisOne(near),
                   )}
             </span>
           )}

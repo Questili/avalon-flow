@@ -11329,6 +11329,8 @@
   "68baf0211a7eca25": "I paid it",
   "fbdf4556298393a9": "I got it back",
   "134a1ecde0ec62dc": "Some names may look rough.",
+  "6c6acda018a64047": ["Lines left out, with no clear day or amount: ", ["count"]],
+  "4b76dd2a686aede5": "Nothing was turned on. Avalon Flow has to be updated first.",
   "79872d3e8c081517": "May be already there",
   "94aaa8603a54244e": ["May be already there: ", ["title"]],
   "a70e9d9a43f04293": "Refund",

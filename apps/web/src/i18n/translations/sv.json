@@ -11603,6 +11603,8 @@
   "68baf0211a7eca25": "Jag betalade",
   "fbdf4556298393a9": "Jag fick tillbaka det",
   "134a1ecde0ec62dc": "Vissa namn kan se råa ut.",
+  "6c6acda018a64047": ["Rader som utelämnats, utan tydlig dag eller belopp: ", ["count"]],
+  "4b76dd2a686aede5": "Inget slogs på. Avalon Flow måste uppdateras först.",
   "79872d3e8c081517": "Finns kanske redan",
   "94aaa8603a54244e": ["Finns kanske redan: ", ["title"]],
   "a70e9d9a43f04293": "Återbetalning",

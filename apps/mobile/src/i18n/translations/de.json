@@ -9736,6 +9736,8 @@
   "68baf0211a7eca25": "Ich habe es bezahlt",
   "fbdf4556298393a9": "Ich habe es zurückbekommen",
   "134a1ecde0ec62dc": "Manche Namen sehen vielleicht unschön aus.",
+  "6c6acda018a64047": ["Ausgelassene Zeilen ohne klares Datum oder klaren Betrag: ", ["count"]],
+  "4b76dd2a686aede5": "Nichts wurde eingeschaltet. Avalon Flow muss zuerst aktualisiert werden.",
   "79872d3e8c081517": "Vielleicht schon da",
   "94aaa8603a54244e": ["Vielleicht schon da: ", ["title"]],
   "700f43c9c88215ac": "Any time",

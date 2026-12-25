@@ -1,7 +1,8 @@
-import { AVALON_CURRENCY_CODES, AVALON_MONEY_MARK, AVALON_MONEY_WORD } from "@t3tools/contracts";
+import { AVALON_CURRENCY_CODES, AVALON_MONEY_WORD, avalonWhenFormat } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
+import { DAY_MS } from "../../durations.ts";
 import { RoutineModel } from "../../reader/routineAsk.ts";
 import { capText } from "../../text.ts";
 
@@ -34,41 +35,108 @@ export type LineText = {
   readonly way: "out" | "in";
   /** Whom the file itself says was paid. */
   readonly payee?: string | undefined;
-  /** Its amounts in whole units, which may stand in its words with nothing beside them. */
+  /** Its amounts in whole units: a digit after a name that is one of them is no part of it. */
   readonly amounts?: ReadonlyArray<string>;
   /** It is of a card, where money in is the card being paid off. */
   readonly card?: boolean;
 };
 export type LineRead = { readonly who: string; readonly own: boolean };
 
-const MONTH =
-  "jan(?:uary|uar|vier|v|eiro)?|ene(?:ro)?|gen(?:naio)?|feb(?:ruary|ruar|rero|braio|ruari)?|f[eé]v(?:r(?:ier)?|ereiro)?|m[aä]r(?:ch|z|s|zo|[cç]o)?|mrt|maart|apr(?:il|ile)?|avr(?:il)?|abr(?:il)?|may(?:o)?|mai(?:o)?|mei|mag(?:gio)?|maj|june?|jun(?:i|io|ho)|juin|giu(?:gno)?|july?|jul(?:i|io|ho)|juil(?:let)?|lug(?:lio)?|aug(?:ust|usti|ustus)?|ao[uû]t|ago(?:sto)?|sept?(?:ember|embre|iembre)?|set(?:embro|tembre)?|oct(?:ober|obre|ubre)?|okt(?:ober)?|out(?:ubro)?|ott(?:obre)?|nov(?:ember|embre|iembre|embro)?|d[eé]c(?:ember|embre)?|dez(?:ember|embro)?|dic(?:iembre|embre)?";
-const CODES = [...AVALON_CURRENCY_CODES].join("|");
-const MONEY = String.raw`(?:${AVALON_MONEY_MARK}|r\$|(?<!\p{L})(?:${AVALON_MONEY_WORD}|${CODES})(?!\p{L}))`;
-const FIGURE = String.raw`\d(?:[\d.,'’ ]*\d)?`;
-/** Everything in a line that is no name: addresses, amounts, days, times and long numbers. */
-const NO_NAME: ReadonlyArray<RegExp> = [
-  /[\p{L}\p{N}._+-]+@[\p{L}\p{N}.-]+/gu,
-  /\d{1,2}:\d{2}(?::\d{2})?/gu,
-  new RegExp(String.raw`${MONEY}\s?[-+]?\s?${FIGURE}|${FIGURE}\s?${MONEY}`, "giu"),
-  new RegExp(
-    String.raw`(?<![\p{L}\p{N}])(?:\d{1,2}(?:st|nd|rd|th|er|º)?[\s./-]{0,2}(?:de\s)?(?:${MONTH})\.?(?:\sde)?(?:[\s.,/-]{0,2}(?:\d{4}|\d{2}))?|(?:${MONTH})\.?[\s-]?\d{1,2}(?:st|nd|rd|th)?(?:,?\s\d{4})?)(?![\p{L}\p{N}])`,
-    "giu",
-  ),
-  /\d{1,4}年|\d{1,2}月(?:\d{1,2}日)?|\d{1,2}日/gu,
-  /\d{4}[/.-]\d{1,2}[/.-]\d{1,2}(?!\d)|\d{1,2}[/.-]\d{1,2}(?:[/.-]\d{2,4})?(?!\d)/gu,
-  /\d{1,3}(?:[.,'’ ]\d{3})+(?:[.,]\d{1,3})?(?!\d)|\d+[.,]\d{1,3}(?!\d)/gu,
-];
+const LOCALES =
+  "en de fr es pt it nl sv da nb fi pl cs sk hu ro hr sl bg ru uk el tr he ar hi id ms vi th".split(
+    " ",
+  );
+/** Every month's name, short and long, as the languages people bank in write it beside a day. */
+const months = () => {
+  held ??= new Set(
+    LOCALES.flatMap((locale) =>
+      (["date", "longDay"] as const).flatMap((style) => {
+        const format = avalonWhenFormat(style, { zone: "UTC", locale });
+        return Array.from({ length: 12 }, (_, at) =>
+          format.formatToParts(at * 31 * DAY_MS),
+        ).flatMap((parts) =>
+          parts.flatMap((part) => (part.type === "month" ? [bareWord(part.value)] : [])),
+        );
+      }),
+    ),
+  );
+  return held;
+};
+let held: ReadonlySet<string> | undefined;
+const bareWord = (word: string) =>
+  word
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}]/gu, "");
+const CODES = new Set([...AVALON_CURRENCY_CODES].map((code) => code.toLowerCase()));
+const MONEY = new RegExp(
+  `^(?:${AVALON_MONEY_WORD}|руб|рублей|р|грн|лв|lei|leu|ft|din|tl|dhs?|rm|رس|دإ|دك)$`,
+  "iu",
+);
+/** What stands beside a number and belongs to it: a month, a currency, an hour. */
+const hangsOn = (word: string) => {
+  const bare = bareWord(word);
+  return (
+    months().has(bare) ||
+    CODES.has(bare) ||
+    MONEY.test(bare) ||
+    /^(?:st|nd|rd|th|er|am|pm|h|hrs?|uhr)$/u.test(bare)
+  );
+};
+const DIGIT = /\p{Nd}/u;
+const OF_CHINESE_OR_KOREAN =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+/** A hyphen parts words, but not a name's own number from it: "7-Eleven". */
+const WORD = /\p{Nd}{1,2}-\p{L}{3,}(?![\p{L}\p{Nd}-])|[^\s/|,;()<>[\]"*#-]+/gu;
+/** A number and what counts by it, where nothing parts words: "12月5日", "500円". */
+const COUNTED =
+  /\p{Nd}[\p{Nd}.,:/-]*(?:円|圆|元|원|年|年度|月|日|월|일|년|時|时|分|시|분|号|回)?/gu;
 /**
- * A line with what no shop's name needs taken out before it leaves, so that what the page says of
- * the AI is true. Words that stand around the name, such as a note, can still be there.
+ * Only the words of a line that can name a shop: nothing with a digit in it, in any script, and
+ * nothing that belongs to a number. So no amount, day, or number of a phone, card or account is in
+ * it. A digit or two within a name stay: 3M, 7-Eleven. A person's name or a note can still be there.
  */
-const bareLine = ({ text, amounts = [] }: LineText) =>
-  NO_NAME.reduce((rest, one) => rest.replace(one, "#"), plain(text.normalize("NFKC")))
-    .replace(/[\p{L}\p{N}•]+/gu, (word) =>
-      (word.match(/\p{N}/gu)?.length ?? 0) >= 4 || amounts.includes(word) ? "#" : word,
-    )
-    .replace(/#(?:[\s#/:*+.,-]*#)+/gu, "#");
+const bareLine = ({ text }: Pick<LineText, "text">) => {
+  const all = plain(text.normalize("NFKC"));
+  const words = [...all.matchAll(WORD)].map(([word]) => word);
+  const isNumber = (at: number) => DIGIT.test(words[at] ?? "");
+  const keep = (word: string, at: number) => {
+    if (word.includes("@")) return "#";
+    const isBeside = isNumber(at - 1) || isNumber(at + 1);
+    if (!DIGIT.test(word)) {
+      if (/\p{L}/u.test(word)) return isBeside && hangsOn(word) ? "#" : word;
+      return /\p{Sc}/u.test(word) ? "#" : word;
+    }
+    if (OF_CHINESE_OR_KOREAN.test(word)) return word.replace(COUNTED, "#");
+    const letters = bareWord(word).length;
+    const isName =
+      letters > 0 &&
+      (word.match(/\p{Nd}/gu)?.length ?? 0) <= 2 &&
+      !hangsOn(word) &&
+      !/^\p{Nd}{1,2}[oa]$/iu.test(word) &&
+      // Two letters and two digits begin an account number.
+      !/^\p{L}{2}\p{Nd}{2}$/u.test(word) &&
+      (letters >= 3 || !isBeside);
+    return isName ? word : "#";
+  };
+  let at = -1;
+  return all
+    .replace(WORD, (word) => keep(word, (at += 1)))
+    .replace(/#(?:[\s#/:*+.,'’-]*#)+/gu, "#");
+};
+/** "Uber 1": the digit after a name is its own when nothing says that it counts something. */
+const withDigit = (who: string, { text, amounts = [] }: LineText) => {
+  const all = plain(text.normalize("NFKC"));
+  const after = all.toLowerCase().indexOf(`${who.toLowerCase()} `) + who.length + 1;
+  const [digit, next = ""] = after > who.length ? all.slice(after).split(" ") : [];
+  return digit !== undefined &&
+    /^\d$/u.test(digit) &&
+    !amounts.includes(digit) &&
+    !DIGIT.test(next) &&
+    !hangsOn(next)
+    ? `${who} ${digit}`
+    : who;
+};
 
 const PAID_OFF =
   /\bpayment\b.*\b(?:received|thank)|\bauto ?pay\b|\b(?:cc|credit card|card) (?:bill|payment)\b/iu;
@@ -160,7 +228,8 @@ export const linesRead = (
     const sent = bareLine(line);
     const at = who === "" ? -1 : sent.toLowerCase().indexOf(who.toLowerCase());
     return {
-      who: at < 0 ? wholeLine(line) : capText(sent.slice(at, at + who.length), WHO),
+      who:
+        at < 0 ? wholeLine(line) : capText(withDigit(sent.slice(at, at + who.length), line), WHO),
       own: one?.own === true,
     };
   });

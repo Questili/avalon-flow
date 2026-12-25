@@ -12522,6 +12522,8 @@
   "68baf0211a7eca25": "To zapłata",
   "fbdf4556298393a9": "To zwrot",
   "134a1ecde0ec62dc": "Niektóre nazwy mogą wyglądać surowo.",
+  "6c6acda018a64047": ["Pominięte wiersze bez jasnej daty lub kwoty: ", ["count"]],
+  "4b76dd2a686aede5": "Nic nie włączono. Najpierw trzeba zaktualizować Avalon Flow.",
   "79872d3e8c081517": "Może już tu być",
   "94aaa8603a54244e": ["Może już tu być: ", ["title"]],
   "a70e9d9a43f04293": "Zwrot",
