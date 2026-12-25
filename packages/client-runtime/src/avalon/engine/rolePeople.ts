@@ -27,7 +27,7 @@ export const avalonRoleIsEveryones = (role: AvalonEngineRole) =>
   role.everyone !== undefined && role.everyone.only === undefined;
 
 /** Who this role could still be given to by name: nobody, once everyone has it. */
-export const avalonRoleCandidates = (people: AvalonEnginePeople, role: AvalonEngineRole) =>
+const avalonRoleCandidates = (people: AvalonEnginePeople, role: AvalonEngineRole) =>
   avalonRoleIsEveryones(role)
     ? []
     : people.team.filter(
