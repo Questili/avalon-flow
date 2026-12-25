@@ -607,7 +607,7 @@ export const addDoable = (
     return !here && (isTwice || first.waits(field)) ? { ...asked, more: true } : asked;
   });
   if (kind.cur === "@" && asks.some((field) => field.type._tag === "money")) {
-    // A company whose country isn't chosen has none to start from, so it is asked up front.
+    // Without a country the form asks for that at the first amount, and the currency comes from it.
     const { home } = asking.lookup;
     const known = home === AVALON_NO_CURRENCY ? [] : [home];
     asks.push({
@@ -618,7 +618,8 @@ export const addDoable = (
         of: [...new Set([...known, ...OFFERED])].map((id) => ({ id, label: id })),
       },
       need: true,
-      ...(known.length === 0 ? {} : { start: home, more: true }),
+      ...(known.length === 0 ? {} : { start: home }),
+      more: true,
     });
   }
   const label = kindWords(kindName, kind.d as never).add;
