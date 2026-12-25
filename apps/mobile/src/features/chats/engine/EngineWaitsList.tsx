@@ -6,12 +6,33 @@ import {
   avalonSpaceWaitDetail,
   type AvalonSpaceWaitRow,
 } from "@t3tools/client-runtime/avalon/engine/waits";
-import type { EnvironmentId, AvalonOrgId } from "@t3tools/contracts";
+import { avalonRowCurrency } from "@t3tools/client-runtime/avalon/engine/forms";
+import {
+  type AvalonWaitPressed,
+  makeAvalonWaitCalls,
+  useAvalonWaitSteps,
+} from "@t3tools/client-runtime/avalon/engine/waitSteps";
+import type { AvalonEngineWaitItem, EnvironmentId, AvalonOrgId } from "@t3tools/contracts";
 import { useMessages } from "gt-react-native";
+import type { ReactNode } from "react";
+import { View } from "react-native";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
+import { Button } from "../../../components/ui/Button";
 import { ListRow } from "../../../components/ui/ListRow";
 import { ListSection } from "../../../components/ui/ListSection";
+import { avalonHaptics } from "../avalonHaptics";
+import { avalonHookApp } from "../state/avalonHookApp";
+import {
+  dismissAvalonEngineDone,
+  sayAvalonEngineDone,
+  useAvalonEngineAct,
+} from "./useAvalonEngine";
+
+const useAvalonWaitCalls = makeAvalonWaitCalls(avalonHookApp, { useAvalonEngineAct });
+export type EngineWaitForm = Extract<AvalonWaitPressed, { readonly _tag: "form" }> & {
+  readonly currency: string | undefined;
+};
 
 /** Waiting records from live Spaces and scanned bills to decide on, drawn with the phone's own list components. */
 export function EngineWaitsList(props: {
@@ -22,14 +43,42 @@ export function EngineWaitsList(props: {
   readonly nowMs: number;
   readonly onUnfold: (key: string) => void;
   readonly onOpen: (space: string, recordId: string) => void;
+  /** The form that answers a wait, begun with what the record says. */
+  readonly onForm: (opened: EngineWaitForm) => void;
   readonly onOpenBatch: (batchId: string) => void;
 }) {
   const m = useMessages();
-  if (props.rows.length === 0 && props.batches.length === 0) return null;
+  const { environmentId, orgId } = props;
+  const target = { environmentId, orgId };
+  const { rows, stepOf } = useAvalonWaitSteps(target, props.rows, useAvalonWaitCalls(target));
+  const refuse = (why: string) => {
+    avalonHaptics.warning();
+    sayAvalonEngineDone(target, why, null);
+  };
+  const press = async (
+    item: AvalonEngineWaitItem,
+    run: () => Promise<AvalonWaitPressed | null>,
+  ) => {
+    const came = await run();
+    if (came === null) return;
+    if (came._tag === "open") return props.onOpen(item.space, item.recordId);
+    if (came._tag === "form")
+      return props.onForm({ ...came, currency: avalonRowCurrency(came.about) });
+    if (came._tag === "failed") return refuse(came.say);
+    const back = async () => {
+      dismissAvalonEngineDone();
+      const left = await came.undo(m);
+      if (typeof left === "string") refuse(left);
+      else if (left !== null) sayAvalonEngineDone(target, left.detail, null);
+    };
+    avalonHaptics.success();
+    sayAvalonEngineDone(target, came, () => void back());
+  };
+  if (rows.length === 0 && props.batches.length === 0) return null;
   const now = new Date(props.nowMs);
   return (
     <ListSection>
-      {props.rows.map((row) =>
+      {rows.map((row) =>
         row._tag === "alike" ? (
           <ListRow
             key={row.key}
@@ -64,23 +113,31 @@ export function EngineWaitsList(props: {
             onPress={() => props.onUnfold(row.key)}
           />
         ) : (
-          <ListRow
+          <WaitRow
             key={row.key}
-            leading={
-              <SymbolView
-                name={row.item.late ? "exclamationmark.circle" : "clock"}
-                size={20}
-                tintColorClassName={
-                  row.item.late ? "accent-danger-foreground" : "accent-icon-muted"
-                }
-                type="monochrome"
-              />
-            }
-            label={row.item.title}
-            description={avalonSpaceWaitDetail(row.item, now)}
-            {...(row.item.amount === undefined ? {} : { detail: avalonMoneyText(row.item.amount) })}
-            onPress={() => props.onOpen(row.item.space, row.item.recordId)}
-          />
+            step={stepOf(row.item)}
+            title={row.item.title}
+            onStep={(run) => void press(row.item, run)}
+          >
+            <ListRow
+              leading={
+                <SymbolView
+                  name={row.item.late ? "exclamationmark.circle" : "clock"}
+                  size={20}
+                  tintColorClassName={
+                    row.item.late ? "accent-danger-foreground" : "accent-icon-muted"
+                  }
+                  type="monochrome"
+                />
+              }
+              label={row.item.title}
+              description={avalonSpaceWaitDetail(row.item, now)}
+              {...(row.item.amount === undefined
+                ? {}
+                : { detail: avalonMoneyText(row.item.amount) })}
+              onPress={() => props.onOpen(row.item.space, row.item.recordId)}
+            />
+          </WaitRow>
         ),
       )}
       {props.batches.map((batch) => (
@@ -100,5 +157,32 @@ export function EngineWaitsList(props: {
         />
       ))}
     </ListSection>
+  );
+}
+
+/** A waiting record's row, with what can be done about it from here under its words. */
+function WaitRow(props: {
+  readonly step: ReturnType<ReturnType<typeof useAvalonWaitSteps>["stepOf"]>;
+  readonly title: string;
+  readonly onStep: (run: () => Promise<AvalonWaitPressed | null>) => void;
+  readonly children: ReactNode;
+}) {
+  const { step } = props;
+  return (
+    <View>
+      {props.children}
+      {step === undefined ? null : (
+        <View className="pl-13 pr-4 pb-3">
+          <Button
+            size="compact"
+            tone="outline"
+            label={step.label}
+            accessibilityLabel={`${step.label}: ${props.title}`}
+            loading={step.busy}
+            onPress={() => props.onStep(step.press)}
+          />
+        </View>
+      )}
+    </View>
   );
 }

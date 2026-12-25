@@ -1,8 +1,10 @@
 import {
+  AVALON_NO_CURRENCY,
   avalonDueElsewhere,
   AvalonOrgId,
   type AvalonDueElsewhere,
   type AvalonEngineWaitItem,
+  type AvalonEngineWaitNext,
   type AvalonEngineWaitsResult,
   type AvalonSignedMoney,
 } from "@t3tools/contracts";
@@ -20,17 +22,19 @@ import { addDate } from "../reader.ts";
 import { heldIn, withAlso } from "../roles.ts";
 import { companyFacts } from "../service/companyFacts.ts";
 import { outlinesFor } from "../service/compose.ts";
+import { rightsOf } from "../service/rights.ts";
 import { heldToNothing, PRIVATE } from "../service/shapes.ts";
 import { spaceStore } from "../service/SpaceRecords.ts";
 import { kindWords } from "../service/words.ts";
 import * as Sight from "../sight.ts";
 import { fromSql, Query, SHOWN, type Lens, type Statement } from "../sql.ts";
+import { toRow, type Row } from "../store/answers.ts";
 import { namesOf, readCatalog, type Catalog } from "../store/catalog.ts";
 import { holding } from "../store/held.ts";
 import { onceInSession, withReadSession } from "../store/readSession.ts";
 import { peopleNames } from "../store/titles.ts";
 import type { Company, SpaceStore, Who } from "../types.ts";
-import { mayAnswer } from "./answers.ts";
+import { mayAnswer, nextStep } from "./answers.ts";
 
 /** The company's own truth, for deciding whether something is so. Never for words a person reads. */
 export const EVERYTHING: Who = { id: "", owner: true, roles: [] };
@@ -717,6 +721,55 @@ const recordsBySpace = (all: ReadonlyArray<readonly [space: string, id: string]>
     ]),
   );
 
+/** What `who` may do about each of these right where it is listed, by record. */
+const readNext = Effect.fn("SpaceWaits.next")(function* (
+  orgId: string,
+  who: Who,
+  moment: string,
+  items: ReadonlyArray<Pick<AvalonEngineWaitItem, "kind" | "recordId" | "wait">>,
+) {
+  const next = new Map<string, AvalonEngineWaitNext>();
+  if (items.length === 0) return next;
+  const store = yield* spaceStore();
+  return yield* inOnePicture(
+    Effect.gen(function* () {
+      const { c, names, currencies, facts, company } = yield* roomFor(orgId, store);
+      const none = new Map<string, never>();
+      const asking = {
+        c,
+        rights: rightsOf(c, who),
+        me: who.id,
+        today: moment.slice(0, 10),
+        now: moment,
+        lookup: { titles: none, people: none, files: none, home: AVALON_NO_CURRENCY },
+      };
+      for (const [name, some] of Map.groupBy(items, (item) => item.kind)) {
+        const kind = c.kinds[name]!;
+        const steps = new Map(
+          kind.waits.flatMap((wait) => {
+            const money = amountOf(kind, wait) !== undefined;
+            const step = nextStep(asking, kind, wait, { money, paused: company.paused });
+            return step === undefined ? [] : [[wait.name, step] as const];
+          }),
+        );
+        const waits = new Map(some.map((item) => [item.recordId, item.wait]));
+        const ids = [...waits].flatMap(([id, wait]) => (steps.has(wait) ? [id] : []));
+        if (ids.length === 0) continue;
+        const reads = ["stage", ...[...steps.values()].flatMap((step) => step.reads)];
+        const query = new Query(c, names, who, moment, currencies, facts);
+        const asked = query.records(name, { ids }, reads);
+        for (const found of yield* run<Row>(asked)) {
+          const { row } = toRow(c, who, name, asked, found);
+          const step = steps.get(waits.get(row.id)!)?.on(row);
+          if (step !== undefined) next.set(row.id, step);
+        }
+      }
+      return next;
+    }),
+    orgId,
+  );
+});
+
 /**
  * What waits on `who` now in every live Space, for Waiting on you and the badges, but for what is
  * set aside. What is due later stays in its Space until its day comes.
@@ -755,7 +808,7 @@ export const readMySpaceWaits = Effect.fn("SpaceWaits.readMine")(function* (inpu
     .toSorted(orderItems);
   // One record is one row however many things it waits for: the most pressing, then what else,
   // and an amount only where they all wait for the same one.
-  const items = [...Map.groupBy(every, (item) => item.recordId).values()].map((some) => {
+  const folded = [...Map.groupBy(every, (item) => item.recordId).values()].map((some) => {
     const says = [...new Set(some.flatMap((one) => one.say ?? []))];
     const { amount, ...first } = some[0]!;
     const agreed = some.every((one) => one.amount?.minor === amount?.minor);
@@ -764,6 +817,11 @@ export const readMySpaceWaits = Effect.fn("SpaceWaits.readMine")(function* (inpu
       ...(says.length < 2 ? {} : { say: says.join(" · ") }),
       ...(amount === undefined || !agreed ? {} : { amount }),
     };
+  });
+  const steps = yield* readNext(input.orgId, input.who, input.moment, folded);
+  const items = folded.map((item): AvalonEngineWaitItem => {
+    const next = steps.get(item.recordId);
+    return next === undefined ? item : { ...item, next };
   });
   return {
     asOf: input.moment,

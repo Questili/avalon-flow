@@ -1347,6 +1347,198 @@ kinds:
   );
 });
 
+describe("SpaceWaits: what can be done from Home", () => {
+  const JOBS = `
+space: clinic
+name: Jobs
+kinds:
+  jobs:
+    title: what
+    tick: finish
+    fields:
+      what: { type: text, need: true }
+      owner: { type: person, need: true }
+      due: { type: date }
+      ready: { type: choice, of: ["yes", "no"], start: "'yes'" }
+    stages: { open: {}, done: { words: All done } }
+    moves:
+      finish: { words: Mark done, from: [open], to: done, only_if: { say: "It isn't ready.", is: "ready = 'yes'" } }
+      reopen: { from: [done], to: open }
+    done: "stage = 'done'"
+    waits:
+      due: { on: owner, by: due, while: "not blank(due)", say: "Do it" }
+      agree: { on: owner, while: "blank(due)", say: "Say when" }
+  letters:
+    title: what
+    fields: { what: { type: text, need: true }, owner: { type: person, need: true }, due: { type: date } }
+    stages: { draft: {}, posted: {} }
+    moves:
+      post: { words: Send letter, from: [draft], to: posted, tap: true }
+      unpost: { from: [posted], to: draft }
+    done: "stage = 'posted'"
+    waits: { on: owner, by: due }
+  burns:
+    title: what
+    tick: burn
+    fields: { what: { type: text, need: true }, owner: { type: person, need: true }, due: { type: date } }
+    stages: { whole: {}, burnt: {} }
+    moves: { burn: { from: [whole], to: burnt } }
+    done: "stage = 'burnt'"
+    waits: { on: owner, by: due }
+  claims:
+    title: what
+    fields:
+      what: { type: text, need: true }
+      owner: { type: person, need: true }
+      due: { type: date }
+      why: { type: text }
+    stages: { asked: {}, closed: {} }
+    moves:
+      close: { from: [asked], to: closed, asks: [why] }
+      reopen: { from: [closed], to: asked }
+    done: "stage = 'closed'"
+    waits: { on: owner, by: due }
+  fees:
+    title: what
+    currency: own
+    fields:
+      what: { type: text, need: true }
+      owner: { type: person, need: true }
+      total: { type: money, need: true }
+    values: { left: "total - sum(takings.amount)" }
+    done: "left = 0"
+    waits: { on: owner }
+  takings:
+    posted: true
+    currency: fee
+    words: { one: Taking, many: Takings, add: Record fee }
+    fields:
+      fee: { type: link, to: fees, need: true }
+      amount: { type: money, need: true, suggest: "fee.left" }
+      day: { type: date, need: true, suggest: "today" }
+roles:
+  front_desk:
+    jobs: { see: all, do: [add, edit] }
+    fees: { see: all, do: [add, edit] }
+    takings: { see: all, do: [] }
+  doctor_role:
+    jobs: { see: all, do: [add, edit, finish, reopen] }
+    takings: { see: all, do: [add] }
+`;
+  const DUE = "2026-12-20";
+  const nextOf = Effect.fnUntraced(function* (person: AvalonPersonId) {
+    const { items } = yield* decodeWaitsResult(yield* encodeWaitsResult(yield* waitingOn(person)));
+    return Object.fromEntries(items.map((item) => [item.title, item.next]));
+  });
+
+  it.effect("offers the one-tap finish only to whoever may make it, and takes it back", () =>
+    Effect.gen(function* () {
+      yield* seedOrg(JOBS);
+      const added = yield* actAs(rhea, [
+        { do: "add", kind: "jobs", with: { what: "Doctor's", owner: dev, due: DUE } },
+        { do: "add", kind: "jobs", with: { what: "Not ready", owner: dev, due: DUE, ready: "no" } },
+        { do: "add", kind: "jobs", with: { what: "No day", owner: dev } },
+        { do: "add", kind: "jobs", with: { what: "Desk's", owner: zoya, due: DUE } },
+        ...[dev, zoya].map((owner) => ({
+          do: "add" as const,
+          kind: "fees",
+          with: { what: "Fee", owner, currency: "USD", total: { minor: 500, currency: "USD" } },
+        })),
+      ]);
+      const finish = {
+        kind: "jobs",
+        label: "Mark done",
+        tap: { move: "finish", done: "All done", back: ["reopen"] },
+      };
+      const theirs = {
+        "Doctor's": finish,
+        "Not ready": undefined,
+        "No day": undefined,
+        Fee: { kind: "takings", label: "Record fee" },
+      };
+      assert.deepStrictEqual(yield* nextOf(dev), theirs);
+
+      // Zoya may change hers, so it waits on her, but not finish it: never offered, and refused.
+      const hers = { "Desk's": undefined, Fee: undefined };
+      assert.deepStrictEqual(yield* nextOf(zoya), hers);
+      const refused = yield* (yield* SpaceEngine.SpaceEngine).act(as(zoya), {
+        orgId,
+        requestId: "not-hers",
+        commands: [{ do: "move", id: added.wrote[3]!.id, by: "finish" }],
+      });
+      assert.strictEqual(refused._tag, "refused");
+      assert.deepStrictEqual(yield* nextOf(zoya), hers);
+
+      const id = added.wrote[0]!.id;
+      yield* actAs(dev, [{ do: "move", id, by: finish.tap.move }]);
+      assert.deepStrictEqual(Object.keys(yield* nextOf(dev)), ["Not ready", "Fee", "No day"]);
+      yield* actAs(
+        dev,
+        finish.tap.back.map((by) => ({ do: "move" as const, id, by })),
+      );
+      assert.deepStrictEqual(yield* nextOf(dev), theirs);
+    }).pipe(Effect.provide(makeLayer())),
+  );
+
+  it.effect("never offers one press for what asks, confirms, sends or can't be taken back", () =>
+    Effect.gen(function* () {
+      yield* seedOrg(JOBS);
+      const mine = { owner: rhea, due: DUE };
+      const usd = (minor: number) => ({ minor, currency: "USD" });
+      yield* actAs(rhea, [
+        { do: "add", kind: "letters", with: { what: "Letter", ...mine } },
+        { do: "add", kind: "burns", with: { what: "Burn", ...mine } },
+        { do: "add", kind: "claims", with: { what: "Claim", ...mine } },
+        { do: "add", kind: "tasks", with: { what: "Task", ...mine } },
+        {
+          do: "add",
+          kind: "subscriptions",
+          with: { what: "Renewal", currency: "USD", amount: usd(900), renews: DUE },
+        },
+        {
+          do: "add",
+          kind: "expenses",
+          with: { what: "Power", currency: "USD", amount: usd(9_000), bought: DUE },
+        },
+        { do: "add", kind: "clients", as: "c", with: { name: "Lumen" } },
+        { do: "add", kind: "projects", as: "p", with: { name: "Site", lead: rhea } },
+        { do: "add", kind: "milestones", with: { project: "$p", name: "Launch", due: DUE } },
+        {
+          do: "add",
+          kind: "invoices",
+          as: "bill",
+          with: {
+            what: "Site",
+            client: "$c",
+            typed_total: { minor: 5_000, currency: "INR" },
+            due: DUE,
+          },
+        },
+        { do: "move", id: "$bill", by: "issue", with: { issued: "2026-12-01" } },
+      ]);
+      assert.deepStrictEqual(yield* nextOf(rhea), {
+        Letter: undefined,
+        Burn: undefined,
+        Claim: undefined,
+        Renewal: undefined,
+        Task: {
+          kind: "tasks",
+          label: "Mark done",
+          tap: { move: "finish", done: "Done", back: ["reopen"] },
+        },
+        Launch: {
+          kind: "milestones",
+          label: "Mark done",
+          tap: { move: "finish", done: "Done", back: ["reopen"] },
+        },
+        // Paying asks how much and when, so it opens its form.
+        Power: { kind: "money_out", label: "Mark paid" },
+        "INV/26-27/001": { kind: "payments", label: "Record payment" },
+      });
+    }).pipe(Effect.provide(makeLayer())),
+  );
+});
+
 describe("SpaceWaits: a wait on a role", () => {
   /** Leave beside nothing else: Dev and Nita approve, Zoya asks, Rhea owns the company. */
   const seedLeave = Effect.fn("test.seedLeave")(function* (
