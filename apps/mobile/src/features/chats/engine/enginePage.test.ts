@@ -18,7 +18,7 @@ import { expect, it } from "vite-plus/test";
 import { engineCharts, enginePageItems } from "./enginePage";
 import { engineAsksOf } from "./enginePage";
 import { engineClearSort, engineFilterChoices, engineSorted } from "./engineQuery";
-import { engineBack, engineFormBefore } from "./engineUndo";
+import { engineAsksFirst, engineBack, engineFormBefore } from "./engineUndo";
 
 it("puts every record of every sample page on the phone once, under keys of its own", () => {
   for (const [name, page] of Object.entries(AVALON_ENGINE_SAMPLES)) {
@@ -470,4 +470,15 @@ it("never restores suggested move defaults or guessed nulls on undo, while keepi
       with: { notes: "Existing note", expected: null },
     },
   ]);
+});
+
+it("asks again after a form only when nothing takes the step back", () => {
+  const asks = [
+    { name: "due", label: "Due", type: { _tag: "date", time: false }, need: true },
+  ] as const;
+  expect(engineAsksFirst({ asks, confirm: true })).toBe(false);
+  expect(engineAsksFirst({ asks, confirm: true, final: true })).toBe(true);
+  // With no form, the question is the only thing between a tap and the change.
+  expect(engineAsksFirst({ asks: [], confirm: true })).toBe(true);
+  expect(engineAsksFirst({ asks: [], confirm: false })).toBe(false);
 });

@@ -53,6 +53,16 @@ export function engineFormBefore(input: {
     typeOf: (name) => doable.asks.find((field) => field.name === name)?.type,
   };
 }
+/**
+ * Whether a step is asked about before it is sent. Saving a form already said it was meant, so that
+ * is asked about again only when nothing takes it back.
+ */
+export const engineAsksFirst = ({
+  asks,
+  confirm,
+  final,
+}: Pick<AvalonEngineDoable, "asks" | "confirm" | "final">): boolean =>
+  confirm && (asks.length === 0 || final === true);
 /** What a step leaves its record called and at, or undefined when it stays where it was. */
 export const avalonStepBecame = (
   step: { readonly to?: string | undefined },

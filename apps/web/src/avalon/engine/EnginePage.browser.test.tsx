@@ -6,6 +6,7 @@ import {
   type AvalonEngineDoable,
   type AvalonEnginePageView,
 } from "@t3tools/contracts";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -15,6 +16,7 @@ import { ToastProvider } from "../../components/ui/toast";
 import type { AvalonEngineAnswer } from "@t3tools/client-runtime/avalon/engine/act";
 import { StillListRead, type EngineHost } from "./engineHost";
 import { EnginePage, type EnginePageState } from "./EnginePage";
+import { EngineQuickAddForm } from "./EngineQuickAddDialog";
 
 const makeHost = (over: Partial<EngineHost> = {}): EngineHost => ({
   target: { environmentId: "env" as EnvironmentId, orgId: AvalonOrgId.make("org") },
@@ -56,6 +58,33 @@ function Screen(props: {
         main={false}
       />
     </div>
+  );
+}
+
+/** The quick add of the empty Space's one kind, as the command palette opens it. */
+function QuickAdd(props: { readonly host: Partial<EngineHost> }) {
+  const [open, setOpen] = useState(true);
+  const buttons = AVALON_ENGINE_SAMPLES.emptySpace.blocks.find((one) => one._tag === "buttons")!;
+  return (
+    <ToastProvider>
+      {open ? (
+        <EngineQuickAddForm
+          option={{
+            space: "stock",
+            spaceName: "Stock",
+            kind: "items",
+            one: "Item",
+            many: "Items",
+            doable: buttons.can[0]!,
+            prefilled: [],
+            sameSpace: false,
+          }}
+          about={undefined}
+          host={makeHost(props.host)}
+          onClose={() => setOpen(false)}
+        />
+      ) : null}
+    </ToastProvider>
   );
 }
 
@@ -216,6 +245,74 @@ describe("EnginePage", () => {
     await userEvent.keyboard("Blue thread{Enter}");
     await expect.poll(() => sent.length).toBe(1);
     expect(sent[0]).toEqual({ do: "add", kind: "items", with: { name: "Blue thread" } });
+  });
+
+  it("adds one after another from a Space's list, and takes back each of them", async () => {
+    const sent: AvalonEngineCommand[] = [];
+    const undoes: Array<number | undefined> = [];
+    await using screen = await render(
+      <Screen
+        view={AVALON_ENGINE_SAMPLES.emptySpace}
+        host={{
+          act: async (commands, _uploads, undoing) => {
+            sent.push(...commands);
+            undoes.push(undoing);
+            const at = sent.length;
+            return {
+              _tag: "done",
+              seq: 400 + at,
+              wrote:
+                commands[0]?.do === "add" ? [{ id: `items:${at}`, kind: "items", rev: 1 }] : [],
+            };
+          },
+        }}
+      />,
+    );
+    await screen.getByRole("button", { name: "Add item" }).first().click();
+    const dialog = page.getByRole("dialog", { name: "Add item" });
+    const name = dialog.getByRole("textbox", { name: "Name" });
+    const another = dialog.getByRole("button", { name: "Save and add another" });
+    await name.fill("Blue thread");
+    await another.click();
+    await expect.element(dialog.getByText("Added so far: 1")).toBeVisible();
+    await expect.element(name).toHaveValue("");
+    await expect.element(name).toHaveFocus();
+    await name.fill("Red thread");
+    await another.click();
+    await expect.element(dialog.getByText("Added so far: 2")).toBeVisible();
+    const undo = dialog.getByRole("button", { name: "Undo" });
+    await undo.click();
+    await expect.element(dialog.getByText("Added so far: 1")).toBeVisible();
+    await undo.click();
+    await expect.element(dialog.getByText(/Added so far/)).not.toBeInTheDocument();
+    expect(sent).toEqual([
+      { do: "add", kind: "items", with: { name: "Blue thread" } },
+      { do: "add", kind: "items", with: { name: "Red thread" } },
+      { do: "reverse", id: "items:2" },
+      { do: "reverse", id: "items:1" },
+    ]);
+    expect(undoes).toEqual([undefined, undefined, 402, 401]);
+  });
+
+  it("says what was quick-added with an Undo that removes it", async () => {
+    const sent: Array<readonly [AvalonEngineCommand | undefined, number | undefined]> = [];
+    const act: EngineHost["act"] = async ([command], _uploads, undoing) => {
+      sent.push([command, undoing]);
+      const wrote = command?.do === "add" ? [{ id: "items:7", kind: "items", rev: 1 }] : [];
+      return { _tag: "done", seq: 420, wrote };
+    };
+    await using _screen = await render(<QuickAdd host={{ act }} />);
+    const dialog = page.getByRole("dialog", { name: "Add item" });
+    await dialog.getByRole("textbox", { name: "Name" }).fill("Blue thread");
+    await dialog.getByRole("button", { name: "Add", exact: true }).click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    await expect.element(page.getByText("Added", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect.element(page.getByText("Removed", { exact: true })).toBeVisible();
+    expect(sent).toEqual([
+      [{ do: "add", kind: "items", with: { name: "Blue thread" } }, undefined],
+      [{ do: "reverse", id: "items:7" }, 420],
+    ]);
   });
 
   it("picks a state by its code, and takes plain words where no states are known", async () => {

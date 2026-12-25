@@ -11,7 +11,7 @@ import { useRef, useState } from "react";
 
 import * as Dialog from "../../../components/ui/Dialog";
 import { avalonHaptics } from "../avalonHaptics";
-import type { EngineBefore } from "./engineUndo";
+import { engineAsksFirst, type EngineBefore } from "./engineUndo";
 
 /**
  * Saves all of these or none. Sent again after no answer, it is still the same tap to the host.
@@ -157,7 +157,7 @@ export function engineConfirmed(
   words: { readonly title: string; readonly message?: string },
   onConfirm: () => void,
 ) {
-  if (!doable.confirm) return onConfirm();
+  if (!engineAsksFirst(doable)) return onConfirm();
   void Dialog.confirm({
     ...words,
     confirmText: doable.label,

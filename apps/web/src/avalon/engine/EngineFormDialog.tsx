@@ -45,9 +45,11 @@ import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { useLiveRegion } from "../../hooks/useLiveRegion";
 import { cn } from "../../lib/utils";
+import { toastAvalonDone } from "../avalonUndoToast";
 import { AvalonSettingsFormDialog } from "../settings/AvalonSettingsControls";
 import { useAvalonCountryFirst } from "../useAvalonCompany";
 import { SPACE_HAIRLINE, SPACE_ROW_STATES, SpaceSurface } from "../space/surfaces";
+import { engineAdded, type EngineAdded } from "./engineAddUndo";
 import { EngineCountryFirst } from "./EngineCountryFirst";
 import { engineFileStray, useEngineUploading } from "./EngineFiles";
 import { EngineField } from "./EngineForm";
@@ -123,10 +125,16 @@ export function EngineFormDialog(props: {
   const stuck = amount !== null && country?.choose === null;
   const body = useRef<HTMLDivElement>(null);
   const { regionRef, announce } = useLiveRegion();
-  /** Rows of an open record come one after another: the form stays for the next. */
+  /** Records come one after another: the form stays for the next. */
   const again = useRef(false);
   const [count, setCount] = useState(0);
-  const rows = can.id === "add" && onChoose === undefined && props.about !== undefined;
+  /** What can still be taken back of those, the last one at the end. */
+  const [added, setAdded] = useState<ReadonlyArray<EngineAdded>>([]);
+  // One that is filled in on its own page opens there next, so another doesn't follow it here.
+  const rows =
+    can.id === "add" &&
+    onChoose === undefined &&
+    (props.about !== undefined || can.holds === undefined);
   /** Read and saved over: the record's count when someone else's save was shown here. */
   const [over, setOver] = useState<number | null>(null);
   const seen = row === undefined || over === null ? row : { ...row, rev: over };
@@ -155,6 +163,18 @@ export function EngineFormDialog(props: {
       else control?.focus();
     });
   };
+  const first = begin?.name ?? can.asks[0]?.name ?? "";
+  const undoLast = async (last: EngineAdded) => {
+    setBusy(true);
+    const { gone, why } = await last.takeBack();
+    setBusy(false);
+    if (why !== null) toastAvalonDone("", why);
+    if (!gone) return;
+    setAdded((held) => held.filter((one) => one !== last));
+    setCount((held) => held - 1);
+    announce(gt`Removed`);
+    requestAnimationFrame(() => focus(first));
+  };
   const send = async (commands: ReadonlyArray<AvalonEngineCommand>) => {
     setBusy(true);
     setSent(commands);
@@ -167,10 +187,12 @@ export function EngineFormDialog(props: {
       }
       // The form says so itself: a toast would lie over its buttons on a phone.
       setCount((held) => held + 1);
+      const back = engineAdded(host, commands[0], next, m);
+      if (back !== undefined) setAdded((held) => [...held, back]);
       setTyped({});
       setTried(false);
       setAnswer(null);
-      return requestAnimationFrame(() => focus(begin?.name ?? can.asks[0]?.name ?? ""));
+      return requestAnimationFrame(() => focus(first));
     }
     setAnswer(next);
     if (next._tag === "refused" && next.over !== undefined) setOver(next.over.rev);
@@ -194,6 +216,7 @@ export function EngineFormDialog(props: {
     if (made.command === null) return props.onClose();
     void send(same === null ? [made.command] : avalonSameChoices(same, sent, m).both);
   };
+  const last = added.at(-1);
   const open = (to: AvalonEngineRow) => {
     props.onClose();
     host.open(to);
@@ -291,7 +314,23 @@ export function EngineFormDialog(props: {
       }
     >
       {count === 0 ? null : (
-        <p role="status" className="text-xs text-muted-foreground">{gt`Added so far: ${count}`}</p>
+        <div className="flex items-center justify-between gap-3">
+          <p
+            role="status"
+            className="text-xs text-muted-foreground"
+          >{gt`Added so far: ${count}`}</p>
+          {last === undefined ? null : (
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              disabled={busy || !host.online || !host.may}
+              onClick={() => void undoLast(last)}
+            >
+              {gt`Undo`}
+            </Button>
+          )}
+        </div>
       )}
       {empty === null ? null : (
         <Alert variant="warning">
