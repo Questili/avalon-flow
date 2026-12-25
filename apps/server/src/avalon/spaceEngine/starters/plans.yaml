@@ -19,14 +19,17 @@ kinds:
     title: category
     words: { one: Budget, many: Budgets, add: Set a budget }
     currency: own
-    asks: [category, project, limit, month, month_ends]
+    asks: [category, project, limit, period, month, month_ends]
     fields:
       category:
         {
           words: Category,
           type: choice,
+          need: true,
+          start: "'everything'",
           of:
             [
+              everything,
               travel,
               software,
               hardware,
@@ -49,28 +52,42 @@ kinds:
         }
       project: { words: Project, type: link, to: projects }
       limit: { words: Limit, type: money, need: true }
-      month: { words: From, type: date, need: true, until: month_ends, start: "today" }
-      month_ends: { words: To, type: date, need: true }
-      every_month: { words: Every month, type: choice, of: ["yes", "no"], start: "'no'" }
-    unique:
-      {
-        fields: [category, month],
-        where: "not blank(category) and blank(project)",
-        say: "There is already a budget for this category in this period.",
-      }
+      # Days given say it runs once. Left blank, it starts afresh with each month.
+      period:
+        {
+          words: For,
+          type: choice,
+          of: [each month, each year, chosen days],
+          need: true,
+          start: "if(blank(month) and blank(month_ends), 'each month', 'chosen days')",
+        }
+      month: { words: From, type: date, until: month_ends, applies: { period: [chosen days] } }
+      month_ends: { words: To, type: date, applies: { period: [chosen days] } }
     values:
-      spent: "sum(money_out.amount on paid_on from this.month to this.month_ends where how = 'company paid' and (blank(this.category) or category = this.category) and (blank(this.project) or project = this.project) and currency = this.currency) + sum(expenses.by_partner on bought from this.month to this.month_ends where (blank(this.category) or category = this.category) and (blank(this.project) or project = this.project) and currency = this.currency)"
-      level: "if(spent > limit, 'over', if(spent >= limit * 0.8, 'near', 'ok'))"
+      counts_from:
+        {
+          words: Counted from,
+          is: "if(period = 'each month', company.last_month_end + 1, if(period = 'each year', company.year_start, month))",
+        }
+      counts_to: { words: Counted to, is: "if(period = 'chosen days', month_ends, today)" }
+      spent: "sum(money_out.amount on paid_on from this.counts_from to this.counts_to where how = 'company paid' and (this.category = 'everything' or category = this.category) and (blank(this.project) or project = this.project) and currency = this.currency) + sum(expenses.by_partner on bought from this.counts_from to this.counts_to where (this.category = 'everything' or category = this.category) and (blank(this.project) or project = this.project) and currency = this.currency)"
+      level: "if(spent > limit, 'over', if(spent >= limit * 0.8, 'nearly used', 'ok'))"
     rules:
       more_than_nothing: { say: "A budget is more than nothing.", is: "limit > 0" }
-      for_something:
-        { say: "Pick a category or a project.", is: "not blank(category) or not blank(project)" }
-      right_way_round: { say: "A budget ends on or after it starts.", is: "month_ends >= month" }
-      # Beside `unique`, which leaves out a budget with a project or without a category.
-      once_a_project:
+      has_days:
         {
-          say: "This project already has this budget for this period.",
-          is: "blank(project) or count(budgets where project = this.project and month = this.month and (category = this.category or (blank(category) and blank(this.category)))) <= 1",
+          say: "Pick its first and last day.",
+          is: "period != 'chosen days' or (not blank(month) and not blank(month_ends))",
+        }
+      right_way_round:
+        {
+          say: "A budget ends on or after it starts.",
+          is: "period != 'chosen days' or month_ends >= month",
+        }
+      only_one:
+        {
+          say: "There is already a budget for this.",
+          is: "count(budgets where category = this.category and period = this.period and (project = this.project or (blank(project) and blank(this.project))) and (period != 'chosen days' or month = this.month)) <= 1",
         }
   goals:
     title: what
@@ -213,7 +230,8 @@ figures:
   coming_in: "sum(invoices.owed where due_on >= today and due_on <= today + 30)"
   going_out: "sum(expenses.to_pay where pay_on <= today + 30) + sum(expenses.owed_back) + sum(subscriptions.next_charge where renewing = 'yes') + sum(dates.still_due where due <= today + 30)"
   dates_ahead: "count(dates where stage not in ('filed', 'not_applicable') and due <= today + 30)"
-  budgets_over: "count(budgets where level = 'over')"
+  # One for days that are over needs nothing done about it.
+  budgets_over: "count(budgets where level = 'over' and counts_to >= today)"
   goals_behind: "count(goals where behind = 'yes')"
   stale_numbers: "count(numbers where stale = 'yes')"
 roles:
@@ -290,7 +308,8 @@ screens:
         show: [what, target_money, target_number, stage, due],
         sort: -due,
       }
-    budgets: { list: budgets, show: [category, project, month, month_ends, spent, limit, level] }
+    budgets:
+      { list: budgets, show: [category, project, period, spent, limit, level, month, month_ends] }
     numbers:
       {
         list: numbers,
@@ -309,7 +328,7 @@ screens:
     of: budgets
     body:
       {
-        record: [category, project, month, month_ends, every_month, spent, limit, level],
+        record: [category, project, period, month, month_ends, spent, limit, level],
         lead: [spent, limit, level],
       }
     do: { buttons: [edit] }
@@ -427,7 +446,7 @@ examples:
           add: money_out,
           with: { expense: usd, how: company paid, amount: 300, paid_on: 2026-12-10 },
         }
-      - { expect: { t.spent: 8200, t.level: near, budgets_over: 0 } }
+      - { expect: { t.spent: 8200, t.level: nearly used, budgets_over: 0 } }
       - {
           add: expenses,
           as: cab,
@@ -437,7 +456,161 @@ examples:
           add: money_out,
           with: { expense: cab, how: company paid, amount: 1800, paid_on: 2026-12-31 },
         }
-      - { expect: { t.spent: 10000, t.level: near, budgets_over: 0 } }
+      - { expect: { t.spent: 10000, t.level: nearly used, budgets_over: 0 } }
+  - say: You may spend 1,000 a month in all, 300 of it on groceries. On 28 December 850 is spent, 250 of it on groceries, and November counts for nothing. In January both start again, and a second one for groceries is refused. The year has 2,000 of its own, and a trip has a budget for its days.
+    today: 2026-12-28
+    me: rhea
+    steps:
+      - { add: budgets, as: all, with: { limit: 1000 } }
+      - { add: budgets, as: food, with: { category: groceries, limit: 300 } }
+      - { add: budgets, as: year, with: { period: each year, limit: 2000 } }
+      - {
+          add: budgets,
+          as: trip,
+          with: { category: travel, limit: 700, month: 2026-12-20, month_ends: 2027-01-05 },
+        }
+      - {
+          add: expenses,
+          as: november,
+          with: { what: Big shop, amount: 900, category: groceries, bought: 2026-11-30 },
+        }
+      - {
+          add: money_out,
+          with: { expense: november, how: company paid, amount: 900, paid_on: 2026-11-30 },
+        }
+      - {
+          add: expenses,
+          as: shop,
+          with: { what: Shop, amount: 250, category: groceries, bought: 2026-12-01 },
+        }
+      - {
+          add: money_out,
+          with: { expense: shop, how: company paid, amount: 250, paid_on: 2026-12-01 },
+        }
+      - {
+          add: expenses,
+          as: train,
+          with: { what: Train, amount: 600, category: travel, bought: 2026-12-28 },
+        }
+      - {
+          add: money_out,
+          with: { expense: train, how: company paid, amount: 600, paid_on: 2026-12-28 },
+        }
+      - {
+          expect:
+            {
+              all.spent: 850,
+              all.level: nearly used,
+              all.counts_from: 2026-12-01,
+              all.counts_to: 2026-12-28,
+              food.spent: 250,
+              food.level: nearly used,
+              year.spent: 1750,
+              year.level: nearly used,
+              year.counts_from: 2026-01-01,
+              trip.spent: 600,
+              trip.period: chosen days,
+              trip.counts_from: 2026-12-20,
+              trip.counts_to: 2027-01-05,
+            },
+        }
+      - { refuse: { add: budgets, with: { category: groceries, limit: 400 } }, because: only_one }
+      - { refuse: { edit: trip, with: { month_ends: null } }, because: has_days }
+      - { day: 2027-01-01 }
+      - {
+          expect:
+            {
+              all.spent: 0,
+              all.level: ok,
+              all.counts_from: 2027-01-01,
+              food.spent: 0,
+              year.spent: 0,
+              year.counts_from: 2027-01-01,
+              trip.spent: 600,
+              trip.level: nearly used,
+              budgets_over: 0,
+            },
+        }
+  - say: A 100 stall at the fair, and 50 Meera paid for bunting, count on the budget for events and on the one for everything. Her 30 bus fare counts on travel and on everything. No other category's budget moves.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: budgets, as: all, with: { limit: 1000 } }
+      - { add: budgets, as: events, with: { category: events, limit: 1000 } }
+      - { add: budgets, as: travel, with: { category: travel, limit: 1000 } }
+      - { add: budgets, as: software, with: { category: software, limit: 1000 } }
+      - { add: budgets, as: hardware, with: { category: hardware, limit: 1000 } }
+      - { add: budgets, as: office, with: { category: office, limit: 1000 } }
+      - { add: budgets, as: meals, with: { category: meals, limit: 1000 } }
+      - { add: budgets, as: contractors, with: { category: contractors, limit: 1000 } }
+      - { add: budgets, as: rent, with: { category: rent, limit: 1000 } }
+      - { add: budgets, as: fees, with: { category: fees, limit: 1000 } }
+      - { add: budgets, as: taxes, with: { category: taxes, limit: 1000 } }
+      - { add: budgets, as: salaries, with: { category: salaries, limit: 1000 } }
+      - { add: budgets, as: groceries, with: { category: groceries, limit: 1000 } }
+      - { add: budgets, as: utilities, with: { category: utilities, limit: 1000 } }
+      - { add: budgets, as: insurance, with: { category: insurance, limit: 1000 } }
+      - { add: budgets, as: health, with: { category: health, limit: 1000 } }
+      - { add: budgets, as: education, with: { category: education, limit: 1000 } }
+      - { add: budgets, as: clothing, with: { category: clothing, limit: 1000 } }
+      - { add: budgets, as: other, with: { category: other, limit: 1000 } }
+      - {
+          add: expenses,
+          as: stall,
+          with: { what: Stall, amount: 100, category: events, bought: 2026-12-10 },
+        }
+      - {
+          add: money_out,
+          with: { expense: stall, how: company paid, amount: 100, paid_on: 2026-12-10 },
+        }
+      - {
+          add: expenses,
+          with:
+            {
+              what: Bunting,
+              amount: 50,
+              category: events,
+              funded_by: meera,
+              payback: owed,
+              bought: 2026-12-10,
+            },
+        }
+      - {
+          add: expenses,
+          with:
+            {
+              what: Bus fare,
+              amount: 30,
+              category: travel,
+              funded_by: meera,
+              payback: owed,
+              bought: 2026-12-10,
+            },
+        }
+      - {
+          expect:
+            {
+              all.spent: 180,
+              events.spent: 150,
+              travel.spent: 30,
+              software.spent: 0,
+              hardware.spent: 0,
+              office.spent: 0,
+              meals.spent: 0,
+              contractors.spent: 0,
+              rent.spent: 0,
+              fees.spent: 0,
+              taxes.spent: 0,
+              salaries.spent: 0,
+              groceries.spent: 0,
+              utilities.spent: 0,
+              insurance.spent: 0,
+              health.spent: 0,
+              education.spent: 0,
+              clothing.spent: 0,
+              other.spent: 0,
+            },
+        }
   - say: You want 10 lakh this quarter and have 130,000. By 22 December you should have about 9 lakh, so the goal is behind. Dollars and September's money are not counted.
     today: 2026-12-22
     me: rhea
@@ -621,7 +794,7 @@ examples:
               add: budgets,
               with: { project: site, limit: 50000, month: 2026-12-01, month_ends: 2026-12-31 },
             },
-          because: once_a_project,
+          because: only_one,
         }
       - {
           add: budgets,
@@ -647,7 +820,7 @@ examples:
                   month_ends: 2026-12-31,
                 },
             },
-          because: once_a_project,
+          because: only_one,
         }
       - {
           add: budgets,
@@ -658,8 +831,8 @@ examples:
           as: other,
           with: { project: app, limit: 90000, month: 2026-12-01, month_ends: 2026-12-31 },
         }
-      - { refuse: { edit: other, with: { project: site } }, because: once_a_project }
-  - say: A second travel budget, a budget of nothing, and a money goal without an amount are refused.
+      - { refuse: { edit: other, with: { project: site } }, because: only_one }
+  - say: A second travel budget, a budget of nothing, one with no last day, and a money goal without an amount are refused.
     today: 2026-12-22
     me: rhea
     people: { rhea: owner }
@@ -675,7 +848,7 @@ examples:
               add: budgets,
               with: { category: travel, limit: 5000, month: 2026-12-01, month_ends: 2026-12-31 },
             },
-          because: unique,
+          because: only_one,
         }
       - {
           refuse:
@@ -686,9 +859,12 @@ examples:
           because: more_than_nothing,
         }
       - {
-          refuse:
-            { add: budgets, with: { limit: 5000, month: 2026-12-01, month_ends: 2026-12-31 } },
-          because: for_something,
+          refuse: { add: budgets, with: { category: office, limit: 5000, month: 2026-12-01 } },
+          because: has_days,
+        }
+      - {
+          refuse: { add: budgets, with: { category: office, limit: 5000, month_ends: 2026-12-31 } },
+          because: has_days,
         }
       - {
           refuse:
@@ -911,12 +1087,12 @@ examples:
               app_trips.spent: 6000,
               app_trips.level: ok,
               office.spent: 8000,
-              office.level: near,
+              office.level: nearly used,
               budgets_over: 0,
             },
         }
-  - say: The team day on 18 December has 5,000 for food. Spending exactly 5,000 uses it up. 100 more for tea is over.
-    today: 2026-12-22
+  - say: The team day on 18 December has 5,000 for food. Spending exactly 5,000 uses it up. 100 more for tea is over, until the day has passed.
+    today: 2026-12-18
     me: rhea
     steps:
       - {
@@ -933,7 +1109,7 @@ examples:
           add: money_out,
           with: { expense: lunch, how: company paid, amount: 5000, paid_on: 2026-12-18 },
         }
-      - { expect: { food.spent: 5000, food.level: near, budgets_over: 0 } }
+      - { expect: { food.spent: 5000, food.level: nearly used, budgets_over: 0 } }
       - {
           add: expenses,
           as: tea,
@@ -944,6 +1120,8 @@ examples:
           with: { expense: tea, how: company paid, amount: 100, paid_on: 2026-12-18 },
         }
       - { expect: { food.spent: 5100, food.level: over, budgets_over: 1 } }
+      - { day: 2026-12-19 }
+      - { expect: { food.spent: 5100, food.level: over, budgets_over: 0 } }
   - say: You want 200,000 in the 20 days from 13 December. On day ten you should have 100,000, and under 80,000 is behind. Using an advance on an invoice adds nothing new, and money you give back comes off.
     today: 2026-12-22
     me: rhea

@@ -361,31 +361,50 @@ export const beginsAs = (
   return value === undefined || (node.ty.t === "money" && !(Number(value) > 0)) ? null : value;
 };
 type Via = Extract<Node, { op: "via" }>;
-/** The links a start is worked out through, or undefined when a form can't know all it reads. */
-const workedThrough = (rights: Rights, node: Node): ReadonlyArray<Via> | undefined => {
+/**
+ * The links a start is worked out through, or undefined when a form can't know all it reads.
+ * `isLeft` says which of the record's own fields are surely still blank.
+ */
+const workedThrough = (
+  rights: Rights,
+  node: Node,
+  isLeft: (name: string) => boolean,
+): ReadonlyArray<Via> | undefined => {
+  if (node.op === "field" && isLeft(node.name)) return [];
   if (node.op === "via")
     return node.x.op === "field" && rights.reads(node.to, node.x.name) ? [node] : undefined;
   if (["field", "value", "agg", "this", "group", "fact", "stage", "currency"].includes(node.op))
     return undefined;
-  const parts = inside(node).map((one) => workedThrough(rights, one));
+  const parts = inside(node).map((one) => workedThrough(rights, one, isLeft));
   return parts.every((one) => one !== undefined) ? parts.flat() : undefined;
 };
 const WORKED: ReadonlySet<T["t"]> = new Set(["num", "choice", "text", "date"]);
+/** The answers of one field that another waits for: until it has one of them, no form shows that other. */
+const shownOnlyBy = (kind: CKind, name: string, by: string) => {
+  const field = kind.fields[name];
+  return begin(field) === undefined
+    ? field?.applies?.find((one) => one.field === by)?.is
+    : undefined;
+};
+const readsField = (node: Node, name: string): boolean =>
+  (node.op === "field" && node.name === name) || inside(node).some((one) => readsField(one, name));
 /** The one link a start is worked out through beside the company's details, such as whose tax rate it is. */
-const workedBy = (rights: Rights, field: CKind["fields"][string]) => {
+const workedBy = (rights: Rights, kind: CKind, field: CKind["fields"][string]) => {
   const node = begin(field);
-  const vias = node && WORKED.has(field.ty.t) ? workedThrough(rights, node) : undefined;
+  const isLeft = (name: string) => shownOnlyBy(kind, name, field.name) !== undefined;
+  const vias = node && WORKED.has(field.ty.t) ? workedThrough(rights, node, isLeft) : undefined;
   const links = new Set(vias?.map((one) => one.link));
   return node && vias && links.size <= 1 ? { node, link: vias[0]?.link } : undefined;
 };
 /** What a start comes to as the form opens, so nobody is asked for what saving it would fill in. */
 const worksOutAs = (
   { c, rights, me, today, now, details, lookup }: Asking,
+  kind: CKind,
   field: CKind["fields"][string],
   link: string | undefined,
   about: (Pick<RawRow, "id" | "kind"> & Partial<Pick<RawRow, "cells">>) | undefined,
 ): Raw => {
-  const worked = workedBy(rights, field);
+  const worked = workedBy(rights, kind, field);
   if (worked === undefined || (details === undefined && asksCompany(worked.node))) return null;
   // Opened on another record, whose own link says what this reads and the form doesn't.
   if (about !== undefined && worked.link !== undefined && worked.link !== link) return null;
@@ -400,10 +419,17 @@ const worksOutAs = (
     f: amountsIn(c.kinds[about.kind]!, about.cells ?? {}),
   };
   const by = held ? { ...state.by, [held.kind]: [held] } : state.by;
-  return run(cx(c, { ...state, by }, me), worked.node, {
+  const starts = run(cx(c, { ...state, by }, me), worked.node, {
     ...plainRecord("", "", ""),
     f: link !== undefined && held ? { [link]: held.id } : {},
   });
+  // One that shows a field it was worked out from would no longer hold once that is filled in.
+  const isShaky = Object.keys(kind.fields).some(
+    (name) =>
+      readsField(worked.node, name) &&
+      shownOnlyBy(kind, name, field.name)?.includes(String(starts)),
+  );
+  return isShaky ? null : starts;
 };
 const formField = (
   { c, lookup, rights }: Asking,
@@ -589,7 +615,7 @@ export const addDoable = (
     return cell === null ? {} : { own: cell };
   };
   const linked = new Map(
-    fields.map((field) => [field.name, toldBy(field)?.link ?? workedBy(rights, field)?.link]),
+    fields.map((field) => [field.name, toldBy(field)?.link ?? workedBy(rights, kind, field)?.link]),
   );
   const sources = new Set(linked.values());
   const asks = fields.map((field) => {
@@ -607,7 +633,7 @@ export const addDoable = (
       : (beginsAs(asking, field, link?.name, about) ??
         only ??
         ownStart(field) ??
-        worksOutAs(asking, field, link?.name, about));
+        worksOutAs(asking, kind, field, link?.name, about));
     const asked = {
       ...formField(
         asking,
