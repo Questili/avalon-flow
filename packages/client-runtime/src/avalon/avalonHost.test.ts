@@ -403,6 +403,27 @@ describe("resolveAvalonHost", () => {
     expect(resolve({ [a]: flaky })).toEqual({ _tag: "none" });
   });
 
+  it("holds nobody the saved host no longer names, and nobody of a host that left", () => {
+    const previous = resolve({ [c]: ready }, { savedHostId: c });
+    const after = (probe: AvalonProbe) => resolve({ [c]: probe }, { savedHostId: c, previous });
+    expect(after(pending)).toMatchObject({ environmentId: c, probe: ready });
+    const teammate: AvalonProbe = {
+      _tag: "ready",
+      orgs: orgs([{ orgId: STORED_ID.defaultOrg, personId: "teammate" }] as never),
+    };
+    expect(after(teammate)).toMatchObject({ probe: teammate });
+    const ended: AvalonProbe = { _tag: "unauthorized", message: "signed out" };
+    expect(after(ended)).toMatchObject({ probe: ended });
+    expect(after({ _tag: "noIdentity", orgs: orgs([]) })).toMatchObject({
+      probe: { _tag: "noIdentity" },
+    });
+    expect(after(notAvalon)).toEqual({ _tag: "none" });
+    // The computer was removed; another one's answer is still awaited.
+    expect(
+      resolve({ [a]: pending }, { savedHostId: EnvironmentId.make("gone"), previous }),
+    ).toEqual({ _tag: "searching" });
+  });
+
   it("moves on from a saved host that is no longer Avalon or left the catalog", () => {
     expect(resolve({ [b]: ready }, { savedHostId: a })).toMatchObject({ environmentId: b });
     expect(resolve({ [b]: ready }, { savedHostId: EnvironmentId.make("gone") })).toMatchObject({
@@ -430,6 +451,88 @@ describe("resolveAvalonHost", () => {
     expect(resolve({}, { savedHostId: null, phases: { [a]: down, [b]: down, [c]: down } })).toEqual(
       { _tag: "none", unreachable: true },
     );
+  });
+});
+
+// Home reads the usual host and a page the one its address names; both keep the same person.
+describe.each(["hostAtom", "hostAtAtom"] as const)("%s through a drop", (which) => {
+  it("never brings back a signed-out viewer's directory when the host returns", () => {
+    const phase = Atom.make<"connected" | "error">("connected");
+    const answer = Atom.make<AsyncResult.AsyncResult<AvalonOrgsListResult, unknown>>(
+      AsyncResult.success(withIdentity),
+    );
+    const cache = Atom.make<AvalonOrgsListResult | null>(withIdentity);
+    const atoms = makeAvalonHostAtoms({
+      catalogValueAtom: Atom.make({ isReady: true }),
+      presentationsAtom: Atom.make(
+        (get) => new Map([[b, { connection: { phase: get(phase), error: null } }]]),
+      ),
+      orgs: Atom.family((_: { readonly environmentId: EnvironmentId }) =>
+        Atom.make((get) => get(answer)),
+      ),
+      cachedOrgs: (get) => () => get(cache),
+      savedHostId: () => b,
+      markKnown: () => {},
+    });
+    const registry = AtomRegistry.make();
+    const route = which === "hostAtom" ? atoms.hostAtom : atoms.hostAtAtom(b);
+    const unmount = registry.mount(route);
+    expect(registry.get(route)).toMatchObject({ connected: true, probe: ready });
+    // Signed out: the socket is blocked and the directory forgotten.
+    registry.set(phase, "error");
+    registry.set(answer, AsyncResult.initial());
+    registry.set(cache, null);
+    expect(registry.get(route)).toMatchObject({ connected: false, probe: pending });
+    // Paired again on the same environment, still asking who this is.
+    registry.set(phase, "connected");
+    expect(registry.get(route)).toMatchObject({ connected: true, probe: pending });
+    unmount();
+  });
+
+  it("holds identity while an async cache atom is still loading on disconnect, and clears once forgotten", () => {
+    const phase = Atom.make<"connected" | "error">("connected");
+    const answer = Atom.make<AsyncResult.AsyncResult<AvalonOrgsListResult, unknown>>(
+      AsyncResult.success(withIdentity),
+    );
+    const cache = Atom.make<AsyncResult.AsyncResult<AvalonOrgsListResult | null, unknown>>(
+      AsyncResult.initial(),
+    );
+    const atoms = makeAvalonHostAtoms({
+      catalogValueAtom: Atom.make({ isReady: true }),
+      presentationsAtom: Atom.make(
+        (get) => new Map([[b, { connection: { phase: get(phase), error: null } }]]),
+      ),
+      orgs: Atom.family((_: { readonly environmentId: EnvironmentId }) =>
+        Atom.make((get) => get(answer)),
+      ),
+      cachedOrgs: (get) => () => {
+        const cached = get(cache);
+        return cached._tag === "Initial" ? undefined : AsyncResult.getOrElse(cached, () => null);
+      },
+      savedHostId: () => b,
+      markKnown: () => {},
+    });
+    const registry = AtomRegistry.make();
+    const route = which === "hostAtom" ? atoms.hostAtom : atoms.hostAtAtom(b);
+    const unmount = registry.mount(route);
+    expect(registry.get(route)).toMatchObject({ connected: true, probe: ready });
+    // Normal disconnect blip: the unsubscribed cache atom remounts as Initial before SQLite answers.
+    registry.set(phase, "error");
+    registry.set(answer, AsyncResult.initial());
+    expect(registry.get(route)).toMatchObject({ connected: false, probe: ready });
+    // SQLite answers with the saved directory, then the socket reconnects before avalon.orgs.list settles.
+    registry.set(cache, AsyncResult.success(withIdentity));
+    expect(registry.get(route)).toMatchObject({ connected: false, probe: ready });
+    registry.set(phase, "connected");
+    expect(registry.get(route)).toMatchObject({ connected: true, probe: ready });
+    // Signed out / removed: the cache settles to Success(null), dropping the viewer immediately.
+    registry.set(phase, "error");
+    registry.set(cache, AsyncResult.success(null));
+    expect(registry.get(route)).toMatchObject({ connected: false, probe: pending });
+    // Re-paired on the same environment: starts pending without bringing the signed-out viewer back.
+    registry.set(phase, "connected");
+    expect(registry.get(route)).toMatchObject({ connected: true, probe: pending });
+    unmount();
   });
 });
 
@@ -516,84 +619,5 @@ describe("resolveAvalonHostAt", () => {
         previous,
       }),
     ).toMatchObject({ probe: pending });
-  });
-
-  it("never brings back a signed-out viewer's directory when the host returns", () => {
-    const phase = Atom.make<"connected" | "error">("connected");
-    const answer = Atom.make<AsyncResult.AsyncResult<AvalonOrgsListResult, unknown>>(
-      AsyncResult.success(withIdentity),
-    );
-    const cache = Atom.make<AvalonOrgsListResult | null>(withIdentity);
-    const { hostAtAtom } = makeAvalonHostAtoms({
-      catalogValueAtom: Atom.make({ isReady: true }),
-      presentationsAtom: Atom.make(
-        (get) => new Map([[b, { connection: { phase: get(phase), error: null } }]]),
-      ),
-      orgs: Atom.family((_: { readonly environmentId: EnvironmentId }) =>
-        Atom.make((get) => get(answer)),
-      ),
-      cachedOrgs: (get) => () => get(cache),
-      savedHostId: () => b,
-      markKnown: () => {},
-    });
-    const registry = AtomRegistry.make();
-    const route = hostAtAtom(b);
-    const unmount = registry.mount(route);
-    expect(registry.get(route)).toMatchObject({ connected: true, probe: ready });
-    // Signed out: the socket is blocked and the directory forgotten.
-    registry.set(phase, "error");
-    registry.set(answer, AsyncResult.initial());
-    registry.set(cache, null);
-    expect(registry.get(route)).toMatchObject({ connected: false, probe: pending });
-    // Paired again on the same environment, still asking who this is.
-    registry.set(phase, "connected");
-    expect(registry.get(route)).toMatchObject({ connected: true, probe: pending });
-    unmount();
-  });
-
-  it("holds identity while an async cache atom is still loading on disconnect, and clears once forgotten", () => {
-    const phase = Atom.make<"connected" | "error">("connected");
-    const answer = Atom.make<AsyncResult.AsyncResult<AvalonOrgsListResult, unknown>>(
-      AsyncResult.success(withIdentity),
-    );
-    const cache = Atom.make<AsyncResult.AsyncResult<AvalonOrgsListResult | null, unknown>>(
-      AsyncResult.initial(),
-    );
-    const { hostAtAtom } = makeAvalonHostAtoms({
-      catalogValueAtom: Atom.make({ isReady: true }),
-      presentationsAtom: Atom.make(
-        (get) => new Map([[b, { connection: { phase: get(phase), error: null } }]]),
-      ),
-      orgs: Atom.family((_: { readonly environmentId: EnvironmentId }) =>
-        Atom.make((get) => get(answer)),
-      ),
-      cachedOrgs: (get) => () => {
-        const cached = get(cache);
-        return cached._tag === "Initial" ? undefined : AsyncResult.getOrElse(cached, () => null);
-      },
-      savedHostId: () => b,
-      markKnown: () => {},
-    });
-    const registry = AtomRegistry.make();
-    const route = hostAtAtom(b);
-    const unmount = registry.mount(route);
-    expect(registry.get(route)).toMatchObject({ connected: true, probe: ready });
-    // Normal disconnect blip: the unsubscribed cache atom remounts as Initial before SQLite answers.
-    registry.set(phase, "error");
-    registry.set(answer, AsyncResult.initial());
-    expect(registry.get(route)).toMatchObject({ connected: false, probe: ready });
-    // SQLite answers with the saved directory, then the socket reconnects before avalon.orgs.list settles.
-    registry.set(cache, AsyncResult.success(withIdentity));
-    expect(registry.get(route)).toMatchObject({ connected: false, probe: ready });
-    registry.set(phase, "connected");
-    expect(registry.get(route)).toMatchObject({ connected: true, probe: ready });
-    // Signed out / removed: the cache settles to Success(null), dropping the viewer immediately.
-    registry.set(phase, "error");
-    registry.set(cache, AsyncResult.success(null));
-    expect(registry.get(route)).toMatchObject({ connected: false, probe: pending });
-    // Re-paired on the same environment: starts pending without bringing the signed-out viewer back.
-    registry.set(phase, "connected");
-    expect(registry.get(route)).toMatchObject({ connected: true, probe: pending });
-    unmount();
   });
 });

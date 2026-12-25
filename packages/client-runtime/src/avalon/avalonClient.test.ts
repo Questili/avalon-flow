@@ -35,6 +35,7 @@ import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import type * as RpcSession from "../rpc/session.ts";
 import { makeAvalonClient, type AvalonClientPlatform } from "./avalonClient.ts";
+import { avalonDirectoryOrgsAtom } from "./avalonRefresh.ts";
 import { avalonLatestStop } from "./react/avalonStopPending.ts";
 import { createAvalonOwnerTimeZoneSync } from "./avalonTimeZone.ts";
 
@@ -483,6 +484,63 @@ describe("createAvalonOwnerTimeZoneSync", () => {
         yield* run;
         yield* run;
         expect(host.count("avalon.triggers.setTimeZone")).toBe(1);
+      }),
+    ),
+  );
+});
+
+describe("the live viewer through a drop", () => {
+  const me = { access: "owner", personId: "owner" };
+  const watched = Effect.fn("TestAvalonHost.watched")(function* () {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    yield* Effect.addFinalizer(() => Effect.sync(() => vi.useRealTimers()));
+    const answer = { now: Effect.succeed(me) as Effect.Effect<unknown, AvalonChatError> };
+    const host = yield* setup({ "avalon.access.me": () => answer.now });
+    host.registry.set(avalonDirectoryOrgsAtom(env), [org]);
+    const viewer = host.avalonClient.liveViewer({ environmentId: env, orgId: org });
+    yield* AtomRegistry.mount(host.registry, viewer);
+    // Past every retry of the read, which atoms run on the real clock.
+    const settle = Effect.promise(() => vi.advanceTimersByTimeAsync(60_000));
+    yield* settle;
+    const now = () => host.registry.get(viewer).viewer;
+    return { ...host, answer, settle, now, first: now() };
+  });
+  const offline: SupervisorConnectionState = { ...connected, phase: "offline", network: "offline" };
+
+  it.effect("stays the same person while a read of who they are waits or fails", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { answer, count, first, now, refreshAccessMe, settle, supervisor } = yield* watched();
+        expect(first).not.toBeNull();
+        // Dropped while that read was under way.
+        answer.now = Effect.never;
+        refreshAccessMe(env);
+        yield* SubscriptionRef.set(supervisor.state, offline);
+        yield* settle;
+        expect(now()).toBe(first);
+        // Back, with Avalon still starting on the computer.
+        answer.now = Effect.fail(new AvalonChatError({ reason: "unavailable", message: "busy" }));
+        yield* SubscriptionRef.set(supervisor.state, { ...connected, generation: 2 });
+        yield* settle;
+        expect(count("avalon.access.me")).toBeGreaterThan(5);
+        expect(now()).toBe(first);
+      }),
+    ),
+  );
+
+  it.effect("ends when the host refuses, and changes with the person", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { answer, first, now, refreshAccessMe, settle } = yield* watched();
+        answer.now = Effect.succeed({ ...me, personId: "teammate" });
+        refreshAccessMe(env);
+        yield* settle;
+        expect(now()).not.toBeNull();
+        expect(now()).not.toBe(first);
+        answer.now = Effect.fail(new AvalonChatError({ reason: "not_allowed", message: "no" }));
+        refreshAccessMe(env);
+        yield* settle;
+        expect(now()).toBeNull();
       }),
     ),
   );

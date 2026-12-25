@@ -1402,8 +1402,8 @@ export function spaceLook(page: AvalonEnginePageView, context: AvalonLookContext
     switch (block._tag) {
       case "figures": {
         // A total of nothing says nothing beside one that adds something up.
-        const isNone = ({ value }: AvalonEngineFigure) =>
-          value === null || value === "" || isNothing(value);
+        const isNone = ({ value, partly }: AvalonEngineFigure) =>
+          partly !== true && (value === null || value === "" || isNothing(value));
         // Nor above a list or a chart. Alone, they are all the page has to say.
         const isAll =
           block.items.every(isNone) &&
