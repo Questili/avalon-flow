@@ -1,3 +1,5 @@
+// @design-only
+
 // One nonurgent, still-relevant notice to one registered device. A separate
 // branch checks an armed "start" deferral. Paths under apps/server/src/avalon.
 // quietHours.ts:1-5,43-52 imports Effect and avalonWhenParts. Use adjacent

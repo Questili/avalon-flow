@@ -35,7 +35,7 @@ const SKIP_DIRS = new Set([
 export interface CitationProblem {
   readonly model: string;
   readonly filePath: string;
-  readonly citation: string;
+  readonly citation: string | null;
 }
 
 interface RepoFileIndex {
@@ -102,7 +102,9 @@ export function extractSourceCitations(sourceText: string): Array<string> {
   return [...found].toSorted((a, b) => a.localeCompare(b));
 }
 
-/** Verify every cited source path or filename in the given `.tla.ts` specs still exists on disk. */
+const isDesignOnly = (source: string) => /^\s*\/\/\s*@design-only\s*$/m.test(source);
+
+/** Product models must cite sources. Even design models must keep any citations current. */
 export function verifySourceCitations(
   models: ReadonlyArray<Pick<ModelEntry, "name" | "filePath">>,
   root: string = ROOT,
@@ -114,7 +116,11 @@ export function verifySourceCitations(
 
   for (const model of models) {
     const text = NodeFS.readFileSync(model.filePath, "utf8");
-    for (const citation of extractSourceCitations(text)) {
+    const citations = extractSourceCitations(text);
+    if (citations.length === 0 && !isDesignOnly(text)) {
+      problems.push({ model: model.name, filePath: model.filePath, citation: null });
+    }
+    for (const citation of citations) {
       if (citation.includes("/")) {
         const isRepoRooted = INDEX_ROOTS.some((prefix) => citation.startsWith(`${prefix}/`));
         const exists = isRepoRooted
@@ -133,7 +139,7 @@ export function verifySourceCitations(
 
 interface ModelEntry {
   readonly name: string;
-  readonly kind: "ts" | "legacy";
+  readonly kind: "current-product" | "design-only" | "legacy";
   readonly filePath: string;
 }
 
@@ -158,11 +164,16 @@ function discoverTsModels(): Array<ModelEntry> {
   const entries = NodeFS.readdirSync(TS_MODELS_DIR, { withFileTypes: true });
   return entries
     .filter((entry) => entry.isFile() && entry.name.endsWith(".tla.ts"))
-    .map((entry) => ({
-      name: entry.name.slice(0, -".tla.ts".length),
-      kind: "ts" as const,
-      filePath: NodePath.join(TS_MODELS_DIR, entry.name),
-    }))
+    .map((entry): ModelEntry => {
+      const filePath = NodePath.join(TS_MODELS_DIR, entry.name);
+      return {
+        name: entry.name.slice(0, -".tla.ts".length),
+        kind: isDesignOnly(NodeFS.readFileSync(filePath, "utf8"))
+          ? "design-only"
+          : "current-product",
+        filePath,
+      };
+    })
     .toSorted((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -311,27 +322,40 @@ async function runModel(tla: TlaCommand, model: ModelEntry): Promise<ModelRunRes
     },
   );
   const elapsedMs = Date.now() - startedAt;
-  const combined = proc.output;
+  return { model, elapsedMs, ...checkerVerdict(proc.status, proc.output) };
+}
 
-  const statesMatch = /([\d,]+)\s+states generated,\s+([\d,]+)\s+distinct states found/.exec(
-    combined,
-  );
+export function checkerVerdict(status: number | null, combined: string) {
+  const statesMatch =
+    /^([\d,]+) states generated, ([\d,]+) distinct states found, 0 states left on queue\./m.exec(
+      combined,
+    );
   const depthMatch = /The depth of the complete state graph search is\s+([\d,]+)\./.exec(combined);
   const generatedStates = parseNumber(statesMatch?.[1]);
   const distinctStates = parseNumber(statesMatch?.[2]);
   const depth = parseNumber(depthMatch?.[1]);
 
   const noError = combined.includes("Model checking completed. No error has been found.");
-  const passed = proc.status === 0 && noError;
+  // TLC counts the initial states at depth one. Multiple initial states alone prove no step.
+  const explored =
+    distinctStates !== null &&
+    distinctStates > 1 &&
+    generatedStates !== null &&
+    generatedStates >= distinctStates &&
+    depth !== null &&
+    depth > 1;
+  const passed = status === 0 && noError && explored;
 
   return {
-    model,
     passed,
     distinctStates,
     generatedStates,
     depth,
-    elapsedMs,
-    failureSummary: passed ? null : extractFailureSummary(combined),
+    failureSummary: passed
+      ? null
+      : status === 0 && noError
+        ? "No completed exploration with multiple distinct states and a transition beyond the initial states"
+        : extractFailureSummary(combined),
   };
 }
 
@@ -346,7 +370,10 @@ function formatCount(value: number | null): string {
 
 function printSummaryTable(results: ReadonlyArray<ModelRunResult>): void {
   const rows = results.map((result) => ({
-    name: result.model.kind === "legacy" ? `${result.model.name} (legacy)` : result.model.name,
+    name:
+      result.model.kind === "current-product"
+        ? result.model.name
+        : `${result.model.name} (${result.model.kind})`,
     status: result.passed ? "PASS" : "FAIL",
     distinct: formatCount(result.distinctStates),
     generated: formatCount(result.generatedStates),
@@ -485,21 +512,28 @@ async function main(): Promise<void> {
     return;
   }
 
-  const tsSelected = selected.filter((entry) => entry.kind === "ts");
+  const tsSelected = selected.filter((entry) => entry.kind !== "legacy");
   const citationProblems = verifySourceCitations(tsSelected);
   if (citationProblems.length > 0) {
     console.error(
-      `Stale source citation(s) found in ${new Set(citationProblems.map((p) => p.model)).size} TLA-ts model(s):`,
+      `Source citation problems in ${new Set(citationProblems.map((p) => p.model)).size} TLA-ts model(s):`,
     );
     for (const problem of citationProblems) {
       const rel = NodePath.relative(ROOT, problem.filePath);
-      console.error(`  [DRIFT] ${rel}: cited file does not exist -> ${problem.citation}`);
+      const reason =
+        problem.citation === null
+          ? "missing source citation or // @design-only marker"
+          : `cited file does not exist -> ${problem.citation}`;
+      console.error(`  [DRIFT] ${rel}: ${reason}`);
     }
     process.exitCode = 1;
     return;
   }
   if (tsSelected.length > 0) {
-    console.log(`Source citations verified across ${tsSelected.length} TLA-ts model(s).`);
+    const designs = tsSelected.filter((model) => model.kind === "design-only").length;
+    console.log(
+      `TLA-ts models: ${tsSelected.length - designs} current-product, ${designs} design-only. Source citations verified.`,
+    );
   }
 
   const tla = resolveTlaCommand();

@@ -9,22 +9,25 @@ const CURRENCIES = ["INR", "USD", "EUR", "JPY", "KWD"] as const;
 const int = (minimum: number, maximum: number) =>
   Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum, maximum })));
 const currency = Arbitrary.schema(Schema.Literals(CURRENCIES));
-const money = Arbitrary.all({ minor: int(0, 10_000_000_000), currency });
-const rate = Arbitrary.all([int(0, 9_999), int(0, 999_999), int(1, 28)]).pipe(
-  Arbitrary.map(([whole, micros, date]) => ({
-    rate: `${whole}.${String(Math.max(micros, whole === 0 ? 1 : 0)).padStart(6, "0")}`,
-    asOf: `2026-${String((date % 12) + 1).padStart(2, "0")}-${String(date).padStart(2, "0")}`,
-  })),
+// Even two amounts scaled by 10,000 at three more decimal places stay safe integers.
+const minor = int(0, 400_000_000);
+const rate = Arbitrary.all([int(0, 9_999), int(0, 999_999)]).pipe(
+  Arbitrary.map(
+    ([whole, micros]) =>
+      `${whole}.${String(Math.max(micros, whole === 0 ? 1 : 0)).padStart(6, "0")}`,
+  ),
 );
 
 it.prop(
   "converting two amounts apart or together differs by at most one minor unit",
-  [money, money, rate, currency],
-  ([a, b, { rate: r }, home]) => {
-    const together = avalonConvert({ minor: a.minor + b.minor, currency: a.currency }, r, home);
-    const one = avalonConvert(a, r, home);
-    const two = avalonConvert({ minor: b.minor, currency: a.currency }, r, home);
-    if (together === null || one === null || two === null) return;
-    assert.isAtMost(Math.abs(together.minor - one.minor - two.minor), 1);
+  [minor, minor, currency, rate, currency],
+  ([a, b, from, r, home]) => {
+    const convert = (amount: number) => {
+      const result = avalonConvert({ minor: amount, currency: from }, r, home);
+      assert.isNotNull(result);
+      assert.strictEqual(result.currency, home);
+      return result.minor;
+    };
+    assert.isAtMost(Math.abs(convert(a + b) - convert(a) - convert(b)), 1);
   },
 );

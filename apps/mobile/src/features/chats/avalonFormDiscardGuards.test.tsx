@@ -1,6 +1,6 @@
-import { avalonRevocationReset, avalonShellReset } from "./avalonFormNavigation";
 import * as NodeFS from "node:fs";
-import * as NodeURL from "node:url";
+import { parseSync, Visitor } from "vite-plus";
+import { avalonRevocationReset, avalonShellReset } from "./avalonFormNavigation";
 import {
   avalonConnectionDraft,
   avalonConnectionDraftTyped,
@@ -11,7 +11,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { assert, describe, expect, it, vi } from "vite-plus/test";
 
 type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 type AlertButton = { readonly text: string; readonly onPress?: () => void };
@@ -115,17 +115,6 @@ vi.mock("./state/useAvalonShell", () => ({ useAvalonShell: () => null }));
 
 import { useAvalonAskBeforeDiscard } from "./components/AvalonWorkPieces";
 
-const connectionFormsSource = NodeFS.readFileSync(
-  NodeURL.fileURLToPath(new URL("./connections/AvalonConnectionFormScreens.tsx", import.meta.url)),
-  "utf8",
-);
-const source = (path: string) =>
-  NodeFS.readFileSync(NodeURL.fileURLToPath(new URL(path, import.meta.url)), "utf8");
-const briefsSource = NodeFS.readFileSync(
-  NodeURL.fileURLToPath(new URL("./AvalonBriefs.tsx", import.meta.url)),
-  "utf8",
-);
-
 function resetEnv() {
   env.preventEnabled = false;
   env.preventHandler = null;
@@ -227,7 +216,75 @@ describe("Mobile form discard guards", () => {
     expect(avalonShellReset([home, join, work], true)).toEqual(fresh);
   });
 
-  it("tracks dirty state accurately for mobile connection and brief forms and releases before goBack on save", () => {
+  // The guard itself is exercised above. Check each native form passes its edited values
+  // and that its successful save releases that same guard before navigating back.
+  it.each([
+    ["connections/AvalonConnectionFormScreens", "AddForm", ["shown", "clientId", "clientSecret"]],
+    ["connections/AvalonConnectionFormScreens", "NoteForm", ["shown"]],
+    ["connections/AvalonConnectionFormScreens", "EditForm", ["shown", "initial"]],
+    ["connections/AvalonOwnConnections", "AddOwn", ["shown"]],
+    ["connections/AvalonOwnConnections", "ReplaceOwnKey", ["value"]],
+    ["AvalonBriefs", "BriefForm", ["opened", "draft"]],
+    ["AvalonAgentInstructions", "AvalonAgentInstructions", ["draft", "body"]],
+  ] as const)("%s / %s guards unsaved edits", (path, name, fields) => {
+    const file = `./${path}.tsx`;
+    const { program } = parseSync(
+      file,
+      NodeFS.readFileSync(new URL(file, import.meta.url), "utf8"),
+    );
+    const form = program.body.find((item) => {
+      const fn = item.type === "ExportNamedDeclaration" ? item.declaration : item;
+      return fn?.type === "FunctionDeclaration" && fn.id?.name === name;
+    });
+    assert.isDefined(form);
+    let release: string | undefined;
+    let dirty: { start: number; end: number } | undefined;
+    const inputs = new Set<string>();
+    let savedAndClosed = false;
+    new Visitor({
+      VariableDeclarator({ id, init }) {
+        if (
+          id.type === "Identifier" &&
+          init?.type === "CallExpression" &&
+          init.callee.type === "Identifier" &&
+          init.callee.name === "useAvalonAskBeforeDiscard"
+        )
+          release = id.name;
+      },
+      CallExpression({ callee, arguments: args }) {
+        if (callee.type === "Identifier" && callee.name === "useAvalonAskBeforeDiscard")
+          dirty = args[0];
+      },
+      Identifier(node) {
+        if (dirty && node.start >= dirty.start && node.end <= dirty.end) inputs.add(node.name);
+      },
+      BlockStatement({ body }) {
+        if (!release) return;
+        let released = false;
+        for (const statement of body) {
+          if (
+            statement.type !== "ExpressionStatement" ||
+            statement.expression.type !== "CallExpression"
+          )
+            continue;
+          const { callee } = statement.expression;
+          if (callee.type === "Identifier" && callee.name === release) released = true;
+          if (
+            callee.type === "MemberExpression" &&
+            callee.property.type === "Identifier" &&
+            callee.property.name === "goBack" &&
+            released
+          )
+            savedAndClosed = true;
+        }
+      },
+    }).visit({ ...program, body: [form] });
+    for (const field of fields) expect(inputs).toContain(field);
+    // Agent instructions save in place.
+    if (name !== "AvalonAgentInstructions") expect(savedAndClosed).toBe(true);
+  });
+
+  it("tracks dirty state accurately for mobile connection and brief forms", () => {
     const cleanConnection = avalonConnectionDraft("custom");
     expect(avalonConnectionDraftTyped(cleanConnection)).toBe(false);
     expect(avalonConnectionDraftTyped({ ...cleanConnection, label: "   " })).toBe(false);
@@ -247,23 +304,5 @@ describe("Mobile form discard guards", () => {
     expect(avalonFormTyped(openedBrief, { ...openedBrief })).toBe(false);
     expect(avalonFormTyped(openedBrief, { ...openedBrief, at: "07:30" })).toBe(true);
     expect(avalonFormTyped(openedBrief, { ...openedBrief, days: [1, 2, 3, 4] })).toBe(true);
-
-    // All three mobile connection forms (AddForm, NoteForm, EditForm) wire useAvalonAskBeforeDiscard and release before goBack().
-    expect(connectionFormsSource.match(/useAvalonAskBeforeDiscard\(/g)).toHaveLength(3);
-    expect(connectionFormsSource.match(/leave\(\);\s*navigation\.goBack\(\);/g)).toHaveLength(3);
-
-    // Your own connections: adding one and replacing its key.
-    const own = source("./connections/AvalonOwnConnections.tsx");
-    expect(own).toMatch(/useAvalonAskBeforeDiscard\(avalonConnectionDraftTyped\(shown\)\)/);
-    expect(own).toMatch(/useAvalonAskBeforeDiscard\(value\.trim\(\) !== ""\)/);
-    expect(own.match(/leave\(\);\s*navigation\.goBack\(\);/g)).toHaveLength(2);
-    // Text edited in place on a page that is itself no form.
-    expect(source("./AvalonAgentInstructions.tsx")).toMatch(
-      /useAvalonAskBeforeDiscard\(draft !== null && /,
-    );
-
-    // Mobile BriefForm wires useAvalonAskBeforeDiscard(avalonFormTyped(opened, draft)) and releases before goBack().
-    expect(briefsSource).toMatch(/useAvalonAskBeforeDiscard\(avalonFormTyped\(opened, draft\)\)/);
-    expect(briefsSource).toMatch(/leave\(\);\s*navigation\.goBack\(\);/);
   });
 });

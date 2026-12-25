@@ -15,7 +15,7 @@ mise exec node@26.14.0 -- node verification/avalon/mobile-fuzz/run.ts \
 
 Optional flags:
 
-- `--role <owner|coowner|lead|member|member2>` — seeded role whose privacy rules are enforced (default `owner`).
+- `--role <owner|coowner|lead|member|member2|member3>` — seeded role whose privacy rules are enforced (default `owner`).
 - `--steps <n>` — number of snapshot/action steps (default `60`).
 - `--seed <n>` — deterministic PRNG seed for replaying a walk.
 - `--bundle-id <id>` — expected foreground app bundle ID (inferred from step 0 if omitted).
@@ -30,7 +30,7 @@ role-privacy rules:
 
 | Property              | Meaning                                                                                     |
 | --------------------- | ------------------------------------------------------------------------------------------- |
-| `privacyMoney`        | Members without Can see Money see no currency/invoice/quote leaks; unshared money hidden.   |
+| `privacyMoney`        | Members see only money their Space roles allow. Private invoices and quotes stay hidden.    |
 | `privacyOwnerPrivate` | Lead and members never see `CANARY-PRIVATE` or `CANARY-PRIVATE-CHAT-SECRET`.                |
 | `privacyContact`      | Members without Clients never see private contact email or phone numbers.                   |
 | `noBrokenValues`      | No `undefined`, `NaN`, `[object Object]`, or `null` rendered on screen.                     |
@@ -46,4 +46,4 @@ role-privacy rules:
 - Prefers unvisited interactive controls (`weight = 1 / (1 + visits * 2)`), mixing taps, scrolls,
   and back navigation.
 - Writes `<out>/trace.jsonl` (one record per step) and `<out>/summary.json`.
-- Exit codes match Bombadil: `0` clean, `2` invariant violation found, `1` runner/device error.
+- Exit codes match Bombadil: `0` clean, `2` invariant violation found, `1` runner/device error or no successful actions.

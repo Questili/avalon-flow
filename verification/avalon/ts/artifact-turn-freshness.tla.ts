@@ -1,3 +1,4 @@
+// Sources: widgets/cardPlans.ts, work/cardAnswers.ts, questions/AvalonAsks.ts.
 // One artifact per trace. The request log is independent of the widget index; turns are
 // also immutable PDF version IDs. Both owners may continue the same work in their own chat.
 type Chat = "ownerChat" | "coOwnerChat";
