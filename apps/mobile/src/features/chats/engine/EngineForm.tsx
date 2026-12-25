@@ -113,7 +113,7 @@ export function EngineForm(props: EngineFormProps) {
   useEffect(() => {
     reportBusy(busy);
   }, [busy]);
-  const known = avalonAmountCurrency(doable, draft) ?? avalonRowCurrency(row);
+  const known = avalonRowCurrency(row);
   const currency = known ?? props.currency ?? undefined;
   const typing = {
     currency,
@@ -153,7 +153,11 @@ export function EngineForm(props: EngineFormProps) {
   const [amount] = amounts;
   const read =
     amounts.length === 1 && amount !== undefined && currency !== undefined
-      ? avalonFieldSent(amount, draft[amount.name], typing)
+      ? avalonFieldSent(
+          { ...amount, currency: avalonAmountCurrency(doable, draft, amount) },
+          draft[amount.name],
+          typing,
+        )
       : null;
   const said =
     read?.ok === true &&
@@ -253,7 +257,9 @@ export function EngineForm(props: EngineFormProps) {
         note={field.type._tag === "person" ? unseen(field.name, m) : null}
         mark={markOf(field)}
         // Until the country is chosen nobody knows what the amount is in.
-        currency={country === null ? currency : undefined}
+        currency={
+          country === null ? (avalonAmountCurrency(doable, draft, field) ?? currency) : undefined
+        }
         country={props.country}
         closed={props.closed}
         disabled={busy}

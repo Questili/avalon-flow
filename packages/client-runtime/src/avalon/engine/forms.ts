@@ -41,6 +41,7 @@ interface Field extends Pick<AvalonEngineFormField, "name" | "type"> {
   readonly need?: boolean;
   readonly signed?: boolean | undefined;
   readonly start?: AvalonEngineCell | undefined;
+  readonly currency?: string | undefined;
 }
 
 export interface AvalonFormContext {
@@ -77,12 +78,22 @@ const pickedCurrency = (doable: AvalonEngineDoable, draft: AvalonEngineDraft) =>
   const picked = draft[CURRENCY];
   return asked && typeof picked === "string" && picked !== "" ? picked : undefined;
 };
-/** What this amount is read in: the currency picked on the form, else the one it starts in. */
+/**
+ * What this amount is labelled and read in: its own, else the currency picked on the form, else
+ * what it starts in, else what the record's others do.
+ */
 export const avalonAmountCurrency = (
   doable: AvalonEngineDoable,
   draft: AvalonEngineDraft,
-  field: AvalonEngineFormField | undefined = doable.asks.find((one) => currencyOf(one.start)),
-) => pickedCurrency(doable, draft) ?? currencyOf(field?.start);
+  field: AvalonEngineFormField,
+) =>
+  field.currency ??
+  pickedCurrency(doable, draft) ??
+  currencyOf(field.start) ??
+  doable.asks
+    .filter((one) => one.currency === undefined)
+    .map((one) => currencyOf(one.start))
+    .find((one) => one !== undefined);
 
 /**
  * The people, links and choices picked so far, to ask who couldn't open what is being given to
@@ -367,7 +378,7 @@ export function avalonFieldSent(
       return read === null ? problem(COPY.badNumber) : { ok: true, value: read };
     }
     case "money": {
-      const held = currencyOf(field.start);
+      const held = field.currency ?? currencyOf(field.start);
       const currency = held ?? context.currency;
       const read = parseAvalonMoney(size, currency ?? "");
       if ("error" in read)
@@ -425,20 +436,16 @@ export function avalonFormCommand(
   context: AvalonFormContext = {},
 ): AvalonFormResult {
   const start = avalonFormStart(doable, row);
-  const picked = pickedCurrency(doable, draft);
   const problems: Record<string, string> = {};
   const fields: Record<string, SentValue> = {};
   for (const field of doable.asks) {
     if (doable.id === "edit" && sameDraft(draft[field.name], start[field.name])) continue;
     const held = doable.id === "edit" ? row?.cells[field.name] : undefined;
+    const asked = held === undefined || held === null ? field : { ...field, start: held };
     const read = avalonFieldSent(
-      picked !== undefined
-        ? { name: field.name, type: field.type, need: field.need, signed: field.signed }
-        : held === undefined || held === null
-          ? field
-          : { ...field, start: held },
+      { ...asked, currency: avalonAmountCurrency(doable, draft, asked) },
       draft[field.name],
-      picked === undefined ? context : { ...context, currency: picked, sure: true },
+      context,
     );
     if (!read.ok) problems[field.name] = read.problem;
     // A new record's blank field is left to the definition's own start.

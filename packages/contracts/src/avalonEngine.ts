@@ -135,6 +135,8 @@ export const AvalonEngineFormField = Schema.Struct({
   start: Schema.optional(AvalonEngineCell),
   /** What it starts as instead on something this person paid themselves: who paid, and that it is owed. */
   own: Schema.optional(AvalonEngineCell),
+  /** An amount kept in the company's own currency, whatever the rest of the record is in. */
+  currency: Schema.optional(Schema.String),
   signed: Schema.optional(Schema.Boolean),
   /** The form asks for this under More, not at first. */
   more: Schema.optional(Schema.Boolean),
