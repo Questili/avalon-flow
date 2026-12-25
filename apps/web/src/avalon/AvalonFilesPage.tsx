@@ -122,7 +122,7 @@ import { AvalonFilesDisplayControls } from "./AvalonFilesDisplayControls";
 import { AvalonConfirm } from "./AvalonConfirm";
 import { AvalonWiderDialog } from "./AvalonWiderDialog";
 import { avalonClient } from "./avalonClient";
-import { avalonTakeLostFocus } from "./avalonFocus";
+import { avalonKeepFocus, avalonTakeLostFocus } from "./avalonFocus";
 import { avalonImportFromFiles } from "./engine/importFile";
 import { AvalonFileSendDialog } from "./AvalonFileSendDialog";
 import { AvalonLoadFailed, AvalonWorkNotice, AvalonWorkRowSkeletons } from "./AvalonWorkParts";
@@ -160,6 +160,9 @@ const ICON: Record<AvalonFileIcon, typeof FileIcon> = {
   image: FileImageIcon,
   file: FileIcon,
 };
+
+/** What was opened from a list or its path goes with it: the keyboard then starts at the new list. */
+const keepFilesFocus = avalonKeepFocus((page) => page.querySelector("[data-avalon-files]"));
 
 const ROW =
   "flex min-w-0 flex-1 items-center gap-3 rounded-md px-2 py-2 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset";
@@ -809,6 +812,7 @@ export function AvalonFilesPage(
 
   return (
     <div
+      ref={keepFilesFocus}
       className={cn("@container flex min-h-0 min-w-0 flex-1 flex-col", props.hidden && "hidden")}
     >
       {header}
@@ -894,7 +898,17 @@ export function AvalonFilesPage(
             {busy}
           </p>
         )}
-        {body}
+        <div
+          role="region"
+          aria-label={
+            trash ? m(AVALON_FILES.trash) : (crumbs.at(-1)?.name ?? m(AVALON_FILES.title))
+          }
+          tabIndex={-1}
+          data-avalon-files=""
+          className="flex flex-1 flex-col outline-none"
+        >
+          {body}
+        </div>
         {over ? (
           <p className="pointer-events-none sticky bottom-4 mx-auto mt-auto rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground shadow-sm">
             {m(AVALON_FILES.dropHere)}

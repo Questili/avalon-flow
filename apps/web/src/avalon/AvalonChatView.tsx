@@ -99,6 +99,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { flushSync } from "react-dom";
 
 import { shouldHandleComposerAttachmentPaste } from "../components/chat/composerAttachmentFiles";
 import { ExpandedImageDialogHost } from "../components/chat/ExpandedImageDialog";
@@ -1808,13 +1809,11 @@ function AvalonComposer(props: {
       : null;
   const mentionListId = useId();
   const pickMention = (target: AvalonMentionTarget) => {
-    const cursor = composer.mention.pick(target);
+    // Written before the caret moves: a letter typed in between would land in the wrong place.
+    const cursor = flushSync(() => composer.mention.pick(target));
     if (cursor === null) return;
-    // The caret moves once React has written the new text into the box.
-    requestAnimationFrame(() => {
-      textareaRef.current?.focus();
-      textareaRef.current?.setSelectionRange(cursor, cursor);
-    });
+    textareaRef.current?.focus();
+    textareaRef.current?.setSelectionRange(cursor, cursor);
   };
   const stopNow = (targets: NonNullable<typeof stop>) => {
     const wakeupIds = targets.targets.map((target) => target.wakeupId);

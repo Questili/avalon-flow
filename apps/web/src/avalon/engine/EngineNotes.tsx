@@ -37,6 +37,7 @@ import {
   type DragEvent,
   type KeyboardEvent,
 } from "react";
+import { flushSync } from "react-dom";
 
 import { ExpandedImageDialogHost } from "../../components/chat/ExpandedImageDialog";
 import {
@@ -66,6 +67,7 @@ import {
 } from "../AvalonComposerAttachments";
 import { AvalonMentionUnclear } from "../AvalonComposerNotice";
 import { AvalonConfirm } from "../AvalonConfirm";
+import { avalonKeepFocus } from "../avalonFocus";
 import { avalonHookApp } from "../avalonHookApp";
 import { AvalonMessageAttachments } from "../AvalonMessageAttachments";
 import { AvalonLoadFailed } from "../AvalonWorkParts";
@@ -74,6 +76,9 @@ import { useAvalonOpenChat } from "../useAvalonOpenChat";
 import type { EngineHost } from "./engineHost";
 
 const { useAvalonEngineNotes } = makeAvalonEngineNotesHooks(avalonHookApp);
+
+/** Send is off while a comment goes. */
+const keepWritingFocus = avalonKeepFocus((form) => form.querySelector("textarea"));
 
 /** Comments with `@mentions`, attached files, and "Talk it through" on any Space record. */
 export function EngineNotes(props: {
@@ -110,6 +115,7 @@ export function EngineNotes(props: {
   const [attachmentProblem, setAttachmentProblem] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const mentionListId = useId();
 
   const targets = avalonNoteMentionTargets(notes.mentionable, host.me || null);
@@ -126,17 +132,15 @@ export function EngineNotes(props: {
   const pickMention = (target: AvalonMentionTarget) => {
     if (mention === null) return;
     const next = avalonApplyMention(body, mention.start, caret, target.insert);
-    setBody(next.text);
-    setCaret(next.cursor);
-    setDismissedMention(null);
-    setMentionIndex(0);
-    requestAnimationFrame(() => {
-      const box = textareaRef.current;
-      if (box !== null) {
-        box.focus();
-        box.setSelectionRange(next.cursor, next.cursor);
-      }
+    // Written before the caret moves: a letter typed in between would land in the wrong place.
+    flushSync(() => {
+      setBody(next.text);
+      setCaret(next.cursor);
+      setDismissedMention(null);
+      setMentionIndex(0);
     });
+    textareaRef.current?.focus();
+    textareaRef.current?.setSelectionRange(next.cursor, next.cursor);
   };
 
   const canCompose = host.online && notes.canPost && !space.paused;
@@ -261,7 +265,11 @@ export function EngineNotes(props: {
           ) : null}
 
           {notes.notes.length === 0 ? null : (
-            <SpaceSurface className="divide-y divide-border/70">
+            <SpaceSurface
+              ref={listRef}
+              tabIndex={-1}
+              className="divide-y divide-border/70 outline-none"
+            >
               {notes.notes.map((note) => (
                 <NoteRow
                   key={note.noteId}
@@ -337,6 +345,7 @@ export function EngineNotes(props: {
                     )}
                   >
                     <form
+                      ref={keepWritingFocus}
                       className={cn(
                         dragOver &&
                           "rounded-[inherit] bg-accent/45 ring-1 ring-inset ring-primary/70",
@@ -361,9 +370,16 @@ export function EngineNotes(props: {
                           rows={2}
                           maxLength={AVALON_ENGINE_NOTE_BODY_MAX}
                           value={body}
-                          disabled={notes.posting}
+                          // Turned off, it would lose the keyboard.
+                          readOnly={notes.posting}
                           aria-label={m(AVALON_ENGINE_NOTES_COPY.placeholder)}
-                          aria-controls={mention === null ? undefined : mentionListId}
+                          {...(mention === null || mention.matches.length === 0
+                            ? {}
+                            : {
+                                "aria-controls": mentionListId,
+                                "aria-activedescendant": `${mentionListId}-${activeMention}`,
+                                "aria-autocomplete": "list" as const,
+                              })}
                           placeholder={
                             targets.length > 0
                               ? m(AVALON_ENGINE_NOTES_COPY.placeholderMentions)
@@ -432,6 +448,7 @@ export function EngineNotes(props: {
               }
         }
         notReady={notes.removingId !== null}
+        after={listRef}
         onClose={() => setRemovingNote(null)}
         onConfirm={() => {
           if (removingNote === null) return;
