@@ -11,7 +11,6 @@ import {
   avalonBriefFold,
   avalonLinkedMarkdown,
   avalonLinkOf,
-  avalonPageCut,
   avalonPageView,
 } from "@t3tools/client-runtime/avalon/avalonMessagePage";
 import {
@@ -39,6 +38,7 @@ import { ThreadMarkdownImageUnavailable } from "../../threads/ThreadMarkdownImag
 import { AvalonEmbedView } from "../widgets/AvalonEmbedView";
 import { AvalonOutsideMediaPlaceContext } from "./avalonOutsidePlace";
 import { AvalonRemoteImage } from "./AvalonRemoteImage";
+import { resolveAvalonRegularPageState } from "./avalonMessagePageState";
 
 /**
  * A message's pictures drawn in place: an outside one through our own server, as the place allows,
@@ -206,8 +206,6 @@ function AvalonPageSection(
   );
 }
 
-const AVALON_PAGE_READ_MORE = "Read more";
-
 /** A page's lead and sections, laid out from `shown`: the whole body, or only its first lines. */
 function AvalonPageBody(
   props: PageText & {
@@ -237,40 +235,45 @@ function AvalonPageBody(
 
 /**
  * An agent's long message as a page: sections under headings that fold, figures in place, a long
- * page's later sections folded, a too-long first one shown by its first lines with a Read more.
- * A brief is a calm card instead; the turn's card, when it has one, closes either.
+ * page's later sections folded, a too-long first one shown by its first lines with a Read more
+ * and Show less toggle. A brief is a calm card instead; the turn's card, when it has one, closes
+ * either.
  */
 export function AvalonMessagePage(
   props: PageText & {
     readonly head: { readonly greeting: string; readonly date: string } | null;
     readonly foot?: ReactNode;
-    /** A long brief was folded back: the feed brings its top into view. */
+    /** A long page or brief was folded back: the feed brings its top into view. */
     readonly onCollapse?: (() => void) | undefined;
   },
 ) {
   const { head, foot, onCollapse, ...text } = props;
+  const gt = useGT();
   const [expanded, setExpanded] = useState(false);
   if (head !== null)
     return <AvalonBriefCard {...text} head={head} foot={foot} onCollapse={onCollapse} />;
-  const cut = expanded ? null : avalonPageCut(props.body);
-  const sections = avalonPageView(props.body).sections.length;
-  const folded = cut?.clip === true ? avalonBriefFold(props.body, false) : null;
+  const page = resolveAvalonRegularPageState(props.body, expanded);
+  const { toggle } = page;
   return (
     <View className="w-full gap-3">
-      {folded === null ? (
-        <AvalonPageBody {...text} brief={false} foldFrom={cut?.shown ?? sections} />
+      {page.shown !== undefined ? (
+        <AvalonPageBody {...text} brief={false} shown={page.shown} />
       ) : (
-        <AvalonPageBody {...text} brief={false} shown={folded.preview} />
+        <AvalonPageBody {...text} brief={false} foldFrom={page.foldFrom} />
       )}
-      {folded === null ? null : (
+      {toggle === null ? null : (
         <Pressable
           accessibilityRole="button"
-          onPress={() => setExpanded(true)}
+          accessibilityState={{ expanded: toggle.expanded }}
+          onPress={() => {
+            setExpanded(toggle.nextExpanded);
+            if (toggle.notifyCollapse) onCollapse?.();
+          }}
           hitSlop={8}
           className="min-h-11 justify-center self-start active:opacity-60"
         >
           <Text textRole="body" className="font-t3-medium text-primary">
-            {AVALON_PAGE_READ_MORE}
+            {toggle.action === "readMore" ? gt`Read more` : gt`Show less`}
           </Text>
         </Pressable>
       )}

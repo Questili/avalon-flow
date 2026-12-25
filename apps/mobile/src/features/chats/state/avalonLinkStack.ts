@@ -19,6 +19,11 @@ const LINK_BOUNDARIES: ReadonlySet<string> = new Set([
   "AvalonSearch",
 ]);
 
+const sameDocInstance = (route: AvalonLinkRoute, opened: AvalonLinkRoute): boolean =>
+  opened.name !== "AvalonDoc" ||
+  ((param(route, "v") ?? "") === (param(opened, "v") ?? "") &&
+    (param(route, "card") ?? "") === (param(opened, "card") ?? ""));
+
 /** Already open on this team: go back to that page. Otherwise keep the whole stack for Back. */
 export function avalonLinkPlace(
   routes: ReadonlyArray<AvalonLinkRoute>,
@@ -36,7 +41,8 @@ export function avalonLinkPlace(
             route.name === opened.name &&
             param(route, "environmentId") === param(opened, "environmentId") &&
             param(route, "orgId") === param(opened, "orgId") &&
-            param(route, field) === param(opened, field),
+            param(route, field) === param(opened, field) &&
+            sameDocInstance(route, opened),
         );
   return at < 0 ? { keep: routes.length, again: false } : { keep: at, again: true };
 }
