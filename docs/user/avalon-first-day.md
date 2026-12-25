@@ -27,7 +27,7 @@ Profile**, on the phone under **Advanced** once connected (**Settings → Advanc
 Your agents need an AI account before they can work; [Spaces](./avalon-spaces.md) don't. A new company's
 Home asks what you need to keep track of and lists the ready-made ones: **Add** puts one to use at once. Choose **Connect AI account** when you
 want your agents: on the web it stays at the top of Home until there is one, and what needs you shows
-under it. You can also go there yourself under **Settings → Team & agents → AI accounts**.
+under it. You can also go there yourself under **Settings → AI accounts**.
 
 - **Claude:** choose **Sign in** and open the sign-in page. Sign in at Claude. It shows a one-time code.
   Copy the whole code, including the part after `#`, paste it into **Paste the code** and choose
@@ -101,8 +101,8 @@ publish card; see [Spaces](./avalon-spaces.md).
   on the card it sends. Pausing stops changes while keeping the Space readable; archiving hides it
   while keeping its records, versions and roles so you can bring it back later. See
   [Spaces](./avalon-spaces.md#pause-archive-and-bring-back).
-- **Everything at once:** **Stop all agents** in Settings (on the web, under **Team & agents →
-  Agents**; on the phone, under **Advanced**). Messages wait, and nothing goes out until you choose **Resume**.
+- **Everything at once:** **Stop all agents** in Settings (on the web, under **Agents**;
+  on the phone, under **Advanced**). Messages wait, and nothing goes out until you choose **Resume**.
 
 ## 8. Get your data out
 
@@ -118,7 +118,7 @@ and the Trash. `README.txt` inside says what is in it; see
 
 - **Avalon Flow's computer** (**Settings → Avalon Flow's computer** on the web and phone) lists what
   needs attention and what to do about each item.
-- **AI accounts** (**Settings → Team & agents → AI accounts**) shows whether an AI account is still
+- **AI accounts** (**Settings → AI accounts**) shows whether an AI account is still
   signed in. Sign in again there.
 - Ask your Chief of staff what happened. It can explain a recent workflow run or a change it made.
 - **Support & diagnostics** (**Settings → Help & guides → Support & diagnostics** on the web and

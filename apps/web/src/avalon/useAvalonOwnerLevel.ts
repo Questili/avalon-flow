@@ -1,6 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
 import { avalonAccessAtom, avalonAccessMeAtom } from "@t3tools/client-runtime/avalon/avalonAccess";
-import { avalonPlaceReach, type AvalonPlaceReach } from "@t3tools/client-runtime/avalon/avalonJoin";
 import { avalonOwnerLevel, type EnvironmentId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { useEffect } from "react";
@@ -20,11 +19,6 @@ export function useAvalonOwnerLevelKnown(environmentId: EnvironmentId): boolean 
   const access = useAtomValue(avalonAccessAtom(connectionAtomRuntime, environmentId));
   if (!isChatOnlySession()) return true;
   return access === null ? undefined : avalonOwnerLevel(access);
-}
-
-/** The places a member reaches here (switched on, or a project they lead); null until known. */
-export function useAvalonPlaceReach(environmentId: EnvironmentId): AvalonPlaceReach | null {
-  return avalonPlaceReach(useAtomValue(avalonAccessMeAtom(connectionAtomRuntime, environmentId)));
 }
 
 const noMeAtom: ReturnType<typeof avalonAccessMeAtom> = Atom.make(null);

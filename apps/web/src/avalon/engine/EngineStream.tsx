@@ -43,12 +43,8 @@ import { AvalonConfirm } from "../AvalonConfirm";
 import { avalonHookApp } from "../avalonHookApp";
 import { toastAvalonDone } from "../avalonUndoToast";
 import { AvalonLoadFailed } from "../AvalonWorkParts";
-import {
-  EngineNoteBox,
-  engineNotePreviewKey,
-  EngineNoteRow,
-  EngineTalkDialog,
-} from "./EngineNotes";
+import { avalonPreviewKey } from "../AvalonComposerAttachments";
+import { EngineNoteBox, EngineNoteRow, EngineTalkDialog } from "./EngineNotes";
 import type { EngineHost } from "./engineHost";
 
 const { useAvalonRecordStream } = makeAvalonRecordStreamHooks(avalonHookApp);
@@ -116,7 +112,7 @@ export function EngineStream(props: {
   const [removing, setRemoving] = useState<AvalonEngineRecordNote | null>(null);
   const list = useRef<HTMLOListElement>(null);
   const context = { now: host.now, zone: host.zone, locale, m };
-  const previewKey = engineNotePreviewKey(host, record.id);
+  const previewKey = avalonPreviewKey(notes.draftKey ?? record.id);
   const shut = notes.state._tag === "gone" || notes.state._tag === "refused";
   const undoOf = (seq: number) => {
     const { offer } = undo;
@@ -235,7 +231,15 @@ export function EngineStream(props: {
           {m(AVALON_SPACE_COPY.showMore)}
         </Button>
       )}
-      {shut ? null : <EngineNoteBox host={host} record={record} space={space} notes={notes} />}
+      {shut || notes.draftKey === null ? null : (
+        <EngineNoteBox
+          key={notes.draftKey}
+          host={host}
+          draftKey={notes.draftKey}
+          space={space}
+          notes={notes}
+        />
+      )}
 
       <ExpandedImageDialogHost threadKey={previewKey} />
       <AvalonConfirm

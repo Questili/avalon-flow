@@ -111,7 +111,7 @@ Look for `Issued client pairing token <id>.`, then `Token:`, **`Pair URL: https:
 
 ### The owner signs in to an AI account
 
-In the app: **Settings → Team & agents → AI accounts**, then sign in. For Claude, the host runs Claude's own `claude auth login` and the owner pastes the whole one-time code from claude.ai into the app, including the part after `#`; no terminal is needed. For Codex, the app shows a code to enter at OpenAI.
+In the app: **Settings → AI accounts**, then sign in. For Claude, the host runs Claude's own `claude auth login` and the owner pastes the whole one-time code from claude.ai into the app, including the part after `#`; no terminal is needed. For Codex, the app shows a code to enter at OpenAI.
 
 **You should see** `OK account: signed in` from `health.sh`.
 
@@ -157,14 +157,14 @@ The last line `update.sh` prints says what runs now. Its exit code:
 
 One line per host: `name reachable commit=<sha> behind=<n> migrations=<t3>/K<avalon> backup=<age> disk=<MiB free> AI=<state>`, then `OK` or `FAIL: <problem>`. Public hosts also show `HTTPS=ok` or `HTTPS=failed`. On failure, check DNS, nginx and certificate renewal: the site must answer within five seconds and its certificate must have more than 14 days left. `behind` counts commits on your named revision that the host lacks; lag alone is not a failure. `?` means unknown.
 
-| Line ends in                        | Meaning                                                                |
-| ----------------------------------- | ---------------------------------------------------------------------- |
-| `unreachable FAIL: timed out`       | No answer within 40 seconds (`--timeout 60` for more).                 |
-| `unreachable FAIL: SSH failed`      | Check SSH, the host key and that the host is up.                       |
-| `FAIL: nightly backups are off`     | `backup.env` is missing. Set backups up as on day one.                 |
-| `FAIL: check the nightly backup`    | No backup succeeded in 36 hours. Run `health.sh` there.                |
-| `FAIL: AI sign-in needed`           | The owner signs in again under Settings → Team & agents → AI accounts. |
-| `FAIL: service is not stable`, etc. | Run `health.sh` on the host; its line for that check says what to do.  |
+| Line ends in                        | Meaning                                                               |
+| ----------------------------------- | --------------------------------------------------------------------- |
+| `unreachable FAIL: timed out`       | No answer within 40 seconds (`--timeout 60` for more).                |
+| `unreachable FAIL: SSH failed`      | Check SSH, the host key and that the host is up.                      |
+| `FAIL: nightly backups are off`     | `backup.env` is missing. Set backups up as on day one.                |
+| `FAIL: check the nightly backup`    | No backup succeeded in 36 hours. Run `health.sh` there.               |
+| `FAIL: AI sign-in needed`           | The owner signs in again under Settings → AI accounts.                |
+| `FAIL: service is not stable`, etc. | Run `health.sh` on the host; its line for that check says what to do. |
 
 ### Monthly restore drill
 
@@ -275,7 +275,7 @@ The legal pages promise one full backup, once, with our notification keys taken 
 Do not wipe the host until the owner has exported their data (**Download everything** above) and confirmed they opened the ZIP.
 
 1. **Owner disconnects external accounts** (the host cannot end these):
-   - **AI accounts:** sign out under **Settings → Team & agents → AI accounts**, and revoke any provider token stored in `~/.t3/service.env`.
+   - **AI accounts:** sign out under **Settings → AI accounts**, and revoke any provider token stored in `~/.t3/service.env`.
    - **GitHub:** **Disconnect** under **Settings → Connections → GitHub**, revoke GitHub CLI in GitHub's Settings → Applications, and delete/uninstall any GitHub App Avalon Flow created.
    - **Mail:** remove Avalon Flow's access in each Google or Microsoft account (and delete any sign-in client created only for Avalon Flow).
 
@@ -330,7 +330,7 @@ In an avalon shell:
    - `destination ... does not exist.`: mount it or fix `AVALON_BACKUP_DEST`.
    - `couldn't send the copy to ...`: the other server can't be reached, or is full. The journal has restic's own words.
    - `A file or memory blob in the backup is missing or damaged.`: the earlier backups are kept. Check the live store and run the backup again, as the message says.
-2. **`FAIL account: owner: sign in under Settings → Team & agents → AI accounts`.** No AI account is signed in on the host. The owner signs in again.
+2. **`FAIL account: owner: sign in under Settings → AI accounts`.** No AI account is signed in on the host. The owner signs in again.
 3. **`update.sh: not enough disk space: <mount> has <n> free, and the update needs <n> there (...)`.** Nothing changed. **Free up space now** under **Settings → Avalon Flow's computer** removes old builds and update backups; see [Storage](../../ops/avalon/host/README.md#storage).
 4. **`update.sh: <sha> is not healthy: ...`**, then `rolled back to <previous>`. The host runs the old build again. The reason is one of `it didn't stay up`, `it didn't answer on <url>`, or `the database is at migrations ...`. Read the server journal from that start. The failed build stays in `~/avalon-builds/<sha>` until the next good update.
 5. **`sandbox version changed`** (exit 42) or **`FAIL sandbox: version or port mismatch; rerun setup.sh as root`.** Run the root step in [Update](../../ops/avalon/host/README.md#update).

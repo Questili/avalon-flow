@@ -130,6 +130,7 @@ export function AvalonTemplatesSection(props: AvalonWorkTarget) {
   return (
     <AvalonSettingsSection
       title={AVALON_TEMPLATES.title}
+      searchId="avalon-templates"
       problem={open === undefined ? failed : null}
       action={
         asker === null ? undefined : (

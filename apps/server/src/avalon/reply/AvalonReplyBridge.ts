@@ -473,6 +473,7 @@ type Segment = {
   readonly id: TurnItemId;
   ordinal: number;
   text: string;
+  finalAnswer: boolean;
   complete: boolean;
   outcome: Outcome | null;
 };
@@ -672,9 +673,9 @@ export class AvalonReplyBridge extends Context.Service<
 >()("t3/avalon/reply/AvalonReplyBridge") {}
 
 type AnswerItem = Extract<OrchestrationV2TurnItem, { type: "assistant_message" }>;
-/** The model's own words. Its reasoning never reaches a chat, even shown as an update. */
+// Commentary, like reasoning, can drive presence but must never become the last-note fallback.
 const isAnswer = (item: OrchestrationV2TurnItem) =>
-  item.type === "assistant_message" && !isClaudeThinkingItem(item);
+  item.type === "assistant_message" && item.phase !== "commentary" && !isClaudeThinkingItem(item);
 const encodeReplyIds = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(AvalonMessageId)));
 const withoutNul = (text: string) => text.replaceAll("\u0000", "");
 const textOf = (item: AnswerItem, projection?: Pick<OrchestrationV2ThreadProjection, "messages">) =>
@@ -2029,7 +2030,7 @@ const make = Effect.gen(function* () {
     next: SegmentNext | null,
   ) {
     if (segment.outcome !== null || !segment.complete) return;
-    const decision = classifySegment(segment.text, next, wake.startedByPerson);
+    const decision = classifySegment(segment.text, next, wake.startedByPerson, segment.finalAnswer);
     if (decision === null) return;
     switch (decision) {
       case "post":
@@ -2072,17 +2073,21 @@ const make = Effect.gen(function* () {
     return next;
   };
 
-  const segmentFor = (wake: Wake, id: TurnItemId, ordinal: number) => {
+  const segmentFor = (wake: Wake, { id, ordinal, phase }: AnswerItem) => {
     let segment = wake.segments.get(id);
     if (segment === undefined) {
       segment = {
         id,
         ordinal,
         text: "",
+        finalAnswer: phase === "final_answer",
         complete: false,
         outcome: null,
       };
       wake.segments.set(id, segment);
+    } else if (phase === "final_answer" && !segment.finalAnswer) {
+      segment.finalAnswer = true;
+      if (segment.outcome === "note") segment.outcome = null;
     }
     return segment;
   };
@@ -2195,7 +2200,7 @@ const make = Effect.gen(function* () {
     )
       delete wake.earlyTool;
     if (item.type === "assistant_message" && isAnswer(item)) {
-      const segment = segmentFor(wake, item.id, item.ordinal);
+      const segment = segmentFor(wake, item);
       for (const earlier of pendingBefore(wake, item.ordinal))
         yield* decide(wake, earlier, nextAfter(wake, earlier.ordinal));
       if (segment.outcome !== null) return;
@@ -2392,6 +2397,11 @@ const make = Effect.gen(function* () {
       if (item.runId === null) continue;
       if (item.type === "error" && item.status === "failed") failures.set(item.runId, item.failure);
       if (isAnswer(item)) lastAnswers.set(item.runId, item.id);
+      else if (item.type === "assistant_message") {
+        // The completed item can supply a phase missing from the live stream.
+        const segment = wake.segments.get(item.id);
+        if (segment !== undefined) segment.outcome = "dropped";
+      }
     }
     for (const [index, item] of items.entries()) {
       reopen(wake, item);
@@ -2402,7 +2412,7 @@ const make = Effect.gen(function* () {
         item.streaming
       )
         continue;
-      const segment = segmentFor(wake, item.id, item.ordinal);
+      const segment = segmentFor(wake, item);
       if (segment.outcome !== null && segment.outcome !== "held") continue;
       segment.text = textOf(item, projection);
       segment.complete = true;
@@ -2483,7 +2493,14 @@ const make = Effect.gen(function* () {
       )
         return [];
       const text = textOf(item, projection);
-      return classifySegment(text, answerNext(items, index), true) === "post" ? [text] : [];
+      return classifySegment(
+        text,
+        answerNext(items, index),
+        true,
+        item.phase === "final_answer",
+      ) === "post"
+        ? [text]
+        : [];
     });
     return held.length > 0 && (yield* replyText(wake, held.join("\n\n"))) !== "";
   });

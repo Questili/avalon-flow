@@ -98,6 +98,22 @@ export function AvalonSettingsSection(props: {
   );
 }
 
+/** Where a settings search lands on sections that take no `searchId` of their own. */
+export function AvalonSettingsAnchor(props: {
+  readonly searchId: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div
+      id={props.searchId}
+      tabIndex={-1}
+      className="flex flex-col gap-5 outline-none empty:hidden"
+    >
+      {props.children}
+    </div>
+  );
+}
+
 /**
  * The one row. Main text says which thing it is; `detail` is one secondary line; `status` shows
  * only when something is not fine; `control` is at most one quiet control; `onOpen` makes the
