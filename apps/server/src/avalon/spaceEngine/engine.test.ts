@@ -5,7 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { access } from "./access.ts";
 import { roleGlance, roleGlances } from "./build/roleGlance.ts";
-import { leastOf, usualRole } from "./build/grants.ts";
+import { leastOf, usualRole, withoutTwins } from "./build/grants.ts";
 import { roleSays } from "./build/roleWords.ts";
 import { check, QUICK } from "./check.ts";
 import { closedNotes } from "./checker/closedNotes.ts";
@@ -37,6 +37,8 @@ import { fitting } from "./service/shapes.ts";
 import { compile, type C, type Def } from "./lang.ts";
 import { anyDefinition } from "./fixtures/anyDefinition.ts";
 import { itselfSays } from "./build/can.ts";
+import { asMet } from "./asleep.ts";
+import { defsOf } from "./build/whole.ts";
 import { BILLS, SALON, STUDIO } from "./fixtures/firstMonths.ts";
 import { LEAVE } from "./fixtures/leave.ts";
 import { parity, randomly } from "./parity.ts";
@@ -1039,6 +1041,18 @@ describe("a role that brings another", () => {
       const said = roleGlances(all, roles);
       expect(new Set(said).size, `${space}: ${said.join(" | ")}`).toBe(said.length);
     }
+  });
+  it("leaves out a role that gives just what another does until a sleeping Space is added", () => {
+    const all = withHeldRoles(compileSources(starters.map(starter)).c);
+    const defs = defsOf(starters.map((space) => ({ ...starter(space), version: 1 })));
+    const roles = ["sales", "team"].map((role) => ({ role, spaces: ["tasks"] }));
+    const left = (...asleep: string[]) =>
+      withoutTwins(asMet(all, new Set(asleep), undefined), defs, new Set(asleep), roles).map(
+        ({ role }) => role,
+      );
+    // Sales may also say which client a task is for, which says nothing while there are none.
+    expect(left("clients")).toEqual(["team"]);
+    expect(left("bank")).toEqual(["sales", "team"]);
   });
   it("says a long rule in few words, and the whole of it behind the line", () => {
     const all = withHeldRoles(compileSources(starters.map(starter)).c);

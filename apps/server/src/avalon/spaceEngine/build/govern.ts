@@ -23,7 +23,7 @@ import type { Company, HeldRole, RolesGiven, Source, SpaceNote, SpaceStore } fro
 import { readBody, type ProblemLine } from "./body.ts";
 import type { Asker, DraftState } from "./build.ts";
 import { goingBackIn, type DraftStore } from "./drafts.ts";
-import { grantsMark, leastOf, usualRole } from "./grants.ts";
+import { grantsMark, leastOf, usualRole, withoutTwins } from "./grants.ts";
 import { roleGlances } from "./roleGlance.ts";
 import { roleSays, roleText } from "./roleWords.ts";
 import { namedHolders, openedBy, peopleSay } from "./peopleWords.ts";
@@ -192,7 +192,14 @@ export const makeSpaceGovern = (deps: Governing) => {
         const kept = company.sources.find((one) => one.space === keeper)!;
         const people = team.filter((one) => lacking(rolesOf(one.id))).map((one) => one.id);
         const keeps = defs.get(keeper)!;
-        const fits = offeredIn(keeps, c).filter((one) => !lacking([heldIn(keeper, one)]));
+        const fits = withoutTwins(
+          c,
+          defs,
+          company.asleep,
+          offeredIn(keeps, c)
+            .filter((one) => !lacking([heldIn(keeper, one)]))
+            .map((role) => ({ role, spaces: [keeper] })),
+        ).map((one) => one.role);
         const usual = leastOf(
           c,
           fits.map((role) => ({ role, spaces: [keeper] })),
@@ -237,19 +244,25 @@ export const makeSpaceGovern = (deps: Governing) => {
         return { role, part };
       });
     };
-    const parts = Map.groupBy(
-      spaces.flatMap((one) => asked.filter((source) => source.space === one).flatMap(partOf)),
-      (one) => one.role,
+    const every = [
+      ...Map.groupBy(
+        spaces.flatMap((one) => asked.filter((source) => source.space === one).flatMap(partOf)),
+        (one) => one.role,
+      ),
+    ].map(([role, some]) => ({
+      role,
+      all: some.map((one) => one.part),
+      spaces: some.map((one) => one.part.space),
+    }));
+    const apart = withoutTwins(c, defs, company.asleep, every);
+    const shown = every.filter(
+      (one) => apart.includes(one) || held.some((given) => given.role === one.role),
     );
     const glances = roleGlances(
       c,
-      [...parts].map(([role, some]) => ({
-        role,
-        parts: some.map(({ part }) => ({ space: part.space, role })),
-      })),
+      shown.map(({ role, spaces: on }) => ({ role, parts: on.map((space) => ({ space, role })) })),
     );
-    const roles = [...parts].map(([role, some], at): AvalonEngineRole => {
-      const all = some.map((one) => one.part);
+    const roles = shown.map(({ role, all }, at): AvalonEngineRole => {
       const mine = held.filter(
         (one) => one.role === role && all.some((part) => part.space === one.space),
       );
@@ -872,10 +885,11 @@ export const makeSpaceGovern = (deps: Governing) => {
     const { version } = source;
     if (change.do === "give_role" || change.do === "take_role") {
       const { role } = change;
-      const seen = (yield* peopleIn(asker, [space])).roles.find((one) => one.role === role);
+      const { roles } = yield* peopleIn(asker, [space]);
+      const seen = roles.find((one) => one.role === role);
       if (seen === undefined)
         return yield* invalid(
-          `${def.name} has no role "${role}". It has ${offeredIn(def, company.c).join(", ") || "none"}.${
+          `${def.name} has no role "${role}". It has ${roles.map((one) => one.role).join(", ") || "none"}.${
             def.holds?.length ? ` Each Space inside it has its own: ${def.holds.join(", ")}.` : ""
           }`,
         );

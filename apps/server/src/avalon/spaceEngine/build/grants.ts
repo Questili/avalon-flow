@@ -2,7 +2,7 @@ import { stableStringify } from "@t3tools/shared/relaySigning";
 
 import { sha256Hex } from "../../shortHash.ts";
 import { print } from "../formula.ts";
-import type { C, CGrant, Node } from "../lang.ts";
+import { alsoIn, type C, type CGrant, type Def, type Node } from "../lang.ts";
 import { heldIn, withAlso } from "../roles.ts";
 import { directReads, givenBy, maySet, shows } from "../sight.ts";
 import { covers, whichOf } from "./ruleWords.ts";
@@ -76,6 +76,38 @@ const TEAM = "team";
 /** The role a teammate ordinarily gets: the one a Space keeps for its team, else the least there is. */
 export const usualRole = (c: C, roles: ReadonlyArray<RoleIn>): string | undefined =>
   roles.some(({ role }) => role === TEAM) ? TEAM : leastOf(c, roles);
+
+/**
+ * These roles without any that gives just what another does while some Space sleeps, as whoever may
+ * also say which client a task is for before there are clients. Two written alike are both kept:
+ * that is how someone wanted them.
+ */
+export const withoutTwins = <One extends RoleIn>(
+  c: C,
+  defs: ReadonlyMap<string, Def>,
+  asleep: ReadonlySet<string>,
+  roles: ReadonlyArray<One>,
+): ReadonlyArray<One> => {
+  if (asleep.size === 0) return roles;
+  const written = ({ role, spaces }: RoleIn) =>
+    stableStringify(
+      spaces.map((space) => {
+        const own = defs.get(space);
+        return own && [role, ...alsoIn(own, role)].map((one) => own.roles?.[one] ?? null);
+      }),
+    );
+  const isTwin = (one: RoleIn, other: RoleIn) =>
+    one.spaces.length === other.spaces.length &&
+    one.spaces.every((space) => other.spaces.includes(space)) &&
+    roleWithin(c, one, other) &&
+    roleWithin(c, other, one) &&
+    written(one) !== written(other);
+  return roles.filter(
+    (one, at) =>
+      one.role === TEAM ||
+      !roles.some((other, i) => i !== at && (i < at || other.role === TEAM) && isTwin(one, other)),
+  );
+};
 
 /**
  * Exactly what these roles give now, as one mark: every grant, and every formula one stands on in
