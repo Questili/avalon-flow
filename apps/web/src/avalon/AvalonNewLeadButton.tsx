@@ -82,18 +82,24 @@ function NewChatTrigger({
 }
 
 /** The list's "+": a chat with a teammate for everyone; a group, an agent or a teammate by grant. */
-export function AvalonNewLeadButton() {
+export function AvalonNewLeadButton(props?: { readonly includeNewSpace?: boolean }) {
   const target = avalonNewLeadTarget(useAvalonHost());
   if (target === null) return null;
-  return <PermittedNewLeadButton target={target} />;
+  return (
+    <PermittedNewLeadButton target={target} includeNewSpace={props?.includeNewSpace ?? true} />
+  );
 }
 
-function PermittedNewLeadButton(props: { readonly target: AvalonLeadFormTarget }) {
+function PermittedNewLeadButton(props: {
+  readonly target: AvalonLeadFormTarget;
+  readonly includeNewSpace: boolean;
+}) {
   const { environmentId, orgId } = props.target;
   const canAddLead = useAtomValue(avalonClient.leadCreate.permissionAtom(environmentId));
   const canAddGroup = useAtomValue(avalonClient.groupCreate.permissionAtom(environmentId));
   const canAddTeammate = useAtomValue(avalonClient.inviteCreate.permissionAtom(environmentId));
-  const newSpace = useAvalonNewSpace(props.target);
+  const openNewSpace = useAvalonNewSpace(props.target);
+  const newSpace = props.includeNewSpace ? openNewSpace : null;
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const m = useMessages();

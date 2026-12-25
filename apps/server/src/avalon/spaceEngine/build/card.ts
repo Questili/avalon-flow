@@ -53,7 +53,7 @@ const lines = (says: ReadonlyArray<string>): ReadonlyArray<Line> => says.map((sa
 const must = (says: ReadonlyArray<string>): ReadonlyArray<Line> =>
   says.map((say) => ({ say, must: true }));
 const quote = (word: string) => `“${word}”`;
-/** "the step “packed”", "the views “Out now” and “Due back”". */
+/** "the stage “packed”", "the views “Out now” and “Due back”". */
 const calledAll = (what: string, names: ReadonlyArray<string>) =>
   names.length ? [`the ${what}${names.length === 1 ? "" : "s"} ${listed(names.map(quote))}`] : [];
 /** Names on one thing, then on the next: "Adds tag to gear, and pickup time to rentals." */
@@ -232,18 +232,17 @@ function stopsOf(before: Side, after: Side, isNew: IsNew, opened: (kind: string)
       gone.push({ names: [`all ${many}`] });
       continue;
     }
-    const steps = [
-      ...Object.keys(was.stages ?? {})
-        .filter((stage) => now.stages?.[stage] === undefined)
-        .map((stage) => stageWord(before.def, kind, stage)),
-      ...Object.entries(was.moves ?? {})
-        .filter(([move, { to }]) => now.moves?.[move] === undefined && now.stages?.[to])
-        .map(([move]) => moveWord(before.def, kind, move)),
-    ];
+    const stages = Object.keys(was.stages ?? {})
+      .filter((stage) => now.stages?.[stage] === undefined)
+      .map((stage) => stageWord(before.def, kind, stage));
+    const actions = Object.entries(was.moves ?? {})
+      .filter(([move, { to }]) => now.moves?.[move] === undefined && now.stages?.[to])
+      .map(([move]) => moveWord(before.def, kind, move));
     gone.push(
       {
         names: [
-          ...calledAll("step", steps),
+          ...calledAll("stage", stages),
+          ...calledAll("action", actions),
           ...Object.keys(was.fields)
             .filter((name) => !exists(after, kind, name))
             .map((name) => fieldWord(before.def, kind, name)),
@@ -324,13 +323,42 @@ function stopsOf(before: Side, after: Side, isNew: IsNew, opened: (kind: string)
   };
 }
 
+/** The lists that show a detail that is new on what people have. Its own page shows every one. */
+function whereOf(before: Side, after: Side, isNew: IsNew): ReadonlyArray<string> {
+  return Object.entries(after.def.kinds).flatMap(([kind, { fields }]) => {
+    if (isNew(kind) || before.def.kinds[kind] === undefined) return [];
+    const fresh = Object.keys(fields).filter(
+      (name) => !exists(before, kind, name) && isShown(after, kind, name),
+    );
+    if (fresh.length === 0) return [];
+    const shown = new Set<string>();
+    const lists = Object.values(after.def.screens ?? {}).flatMap((blocks) =>
+      Object.entries(blocks ?? {}).flatMap(([name, block]) => {
+        if (typeof block !== "object" || block === null || !("list" in block)) return [];
+        const { list, show } = block as { list?: unknown; show?: ReadonlyArray<string> };
+        const news = list === kind ? (show ?? []).filter((one) => fresh.includes(one)) : [];
+        for (const one of news) shown.add(one);
+        return news.length ? [quote(labelOf(name, block as { readonly words?: unknown }))] : [];
+      }),
+    );
+    const listing = fresh.filter((name) => shown.has(name));
+    if (listing.length === 0) return [];
+    const names = capital(listed(listing.map((name) => fieldWord(after.def, kind, name))));
+    return [`${names} ${listing.length === 1 ? "shows" : "show"} in ${listed(lists)}.`];
+  });
+}
+
 /** What there is that wasn't there, by name, and what of it only the Space itself reads. */
 function addsOf(before: Side, after: Side, isNew: IsNew) {
   const kinds: string[] = [];
   const inside: Names[] = [];
   const onKinds: Array<{
     readonly names: ReadonlyArray<string>;
-    readonly steps: ReadonlyArray<{ readonly id: string; readonly word: string }>;
+    readonly steps: ReadonlyArray<{
+      readonly id: string;
+      readonly word: string;
+      readonly what: "stage" | "action";
+    }>;
     readonly on: string;
   }> = [];
   const options: Names[] = [];
@@ -352,11 +380,19 @@ function addsOf(before: Side, after: Side, isNew: IsNew) {
       steps: [
         ...Object.keys(now.stages ?? {})
           .filter((stage) => was.stages?.[stage] === undefined)
-          .map((stage) => ({ id: `${kind} at ${stage}`, word: stageWord(after.def, kind, stage) })),
-        // One that leads to a new stage is that step.
+          .map((stage) => ({
+            id: `${kind} at ${stage}`,
+            word: stageWord(after.def, kind, stage),
+            what: "stage" as const,
+          })),
+        // One that leads to a new stage is said by that stage.
         ...Object.entries(now.moves ?? {})
           .filter(([move, { to }]) => was.moves?.[move] === undefined && was.stages?.[to])
-          .map(([move]) => ({ id: `${kind}.${move}`, word: moveWord(after.def, kind, move) })),
+          .map(([move]) => ({
+            id: `${kind}.${move}`,
+            word: moveWord(after.def, kind, move),
+            what: "action" as const,
+          })),
       ],
       on: ` to ${many}`,
     });
@@ -381,9 +417,13 @@ function addsOf(before: Side, after: Side, isNew: IsNew) {
         ...onKinds.map(({ names, steps, on }) => ({
           names: [
             ...names,
-            ...calledAll(
-              "step",
-              steps.filter(({ id }) => !said.has(id)).map(({ word }) => word),
+            ...(["stage", "action"] as const).flatMap((what) =>
+              calledAll(
+                what,
+                steps
+                  .filter((one) => one.what === what && !said.has(one.id))
+                  .map(({ word }) => word),
+              ),
             ),
           ],
           on,
@@ -771,7 +811,7 @@ export function cardLines(input: {
           },
         ]),
     ...must(lookOf(after, input.look)),
-    ...(typed === undefined ? adds.adds(said) : []),
+    ...(typed === undefined ? [...adds.adds(said), ...lines(whereOf(before, after, isNew))] : []),
     ...unheld,
     ...hides,
     ...itself().map((say, at) => ({ say, short: asked[at]!, must: true })),

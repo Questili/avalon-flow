@@ -4,7 +4,6 @@ import type {
   AvalonEngineCard,
   AvalonEngineDraftView,
   AvalonEnginePeople,
-  AvalonEngineVersion,
 } from "@t3tools/contracts";
 
 export const GOVERN_PARTS = [
@@ -119,34 +118,9 @@ export const governNames = (read: AvalonEnginePeople): ReadonlyArray<string> => 
   ...new Set(read.roles.flatMap((role) => role.in.map((part) => part.name))),
 ];
 
-export type GovernVersionRowState = "live" | "same_as_live" | "can_go_back";
-
-export function governVersionRowState(
-  one: AvalonEngineVersion,
-  live: AvalonEngineVersion | undefined,
-): GovernVersionRowState {
-  if (one.live) return "live";
-  if (live?.backTo !== undefined && one.version === live.backTo) return "same_as_live";
-  return "can_go_back";
-}
-
-/**
- * Matches the server's concurrent-draft refusal from `SpaceGovern.goBack` when another owner or
- * agent saved a draft while this screen was open.
- */
+/** Matches the host's refusal to bring a Space back over a draft saved while this was open. */
 export const governIsDraftClash = (problem: string | null): boolean =>
-  problem !== null && problem.includes("draft of this Space that isn't live yet");
-
-export type GovernGoBackOutcome =
-  | { readonly _tag: "open_draft"; readonly draftId: string }
-  | { readonly _tag: "misfits"; readonly draft: AvalonEngineDraftView }
-  | { readonly _tag: "failed" };
-
-export function governGoBackOutcome(draft: AvalonEngineDraftView | null): GovernGoBackOutcome {
-  if (draft === null) return { _tag: "failed" };
-  if (draft.problems.length > 0) return { _tag: "misfits", draft };
-  return { _tag: "open_draft", draftId: draft.draftId };
-}
+  problem !== null && problem.includes("change to this Space that isn't live yet");
 
 export type GovernBringBackOutcome =
   | { readonly _tag: "restored" }

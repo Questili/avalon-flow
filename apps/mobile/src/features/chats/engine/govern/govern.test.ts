@@ -7,7 +7,6 @@ import type {
   AvalonEngineCard,
   AvalonEngineDraftView,
   AvalonEnginePeople,
-  AvalonEngineVersion,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -17,7 +16,6 @@ import {
   governBringBackOutcome,
   governBulletLines,
   governGapKind,
-  governGoBackOutcome,
   governGoneArchiveState,
   governIsDraftClash,
   governManageSurface,
@@ -25,7 +23,6 @@ import {
   governQuietNotice,
   governHeld,
   governNames,
-  governVersionRowState,
   parseGovernPart,
 } from "./governState";
 
@@ -166,11 +163,6 @@ describe("phone govern state, permissions, offline and clash handling", () => {
     card: null,
   };
 
-  const draftWithMisfits: AvalonEngineDraftView = {
-    ...draftClean,
-    problems: [{ place: "tasks", say: "Task #12 has a priority that version 2 lacks.", fits: [] }],
-  };
-
   it("enforces owner-only gating, paused Space menus, and live-archived clashes", () => {
     expect(governMenuEntries(false, liveCard)).toEqual([]);
     expect(governMenuEntries(true, null)).toEqual([]);
@@ -238,7 +230,7 @@ describe("phone govern state, permissions, offline and clash handling", () => {
     ).toEqual({ _tag: "plain" });
   });
 
-  it("classifies offline, read-only, device refusal, roles, versions, and draft clashes", () => {
+  it("classifies offline, read-only, device refusal, roles and draft clashes", () => {
     expect(parseGovernPart("versions")).toBe("versions");
     expect(parseGovernPart("bad")).toBeNull();
     expect(parseGovernPart(undefined)).toBeNull();
@@ -262,27 +254,6 @@ describe("phone govern state, permissions, offline and clash handling", () => {
     expect(governHeld({ ...samplePeople, roles: [] })).toBe(false);
     expect(governNames(samplePeople)).toEqual(["Tasks"]);
 
-    const v3: AvalonEngineVersion = {
-      version: 3,
-      at: 300,
-      by: { id: "p-owner", name: "Maya" },
-      says: [],
-      live: true,
-      backTo: 1,
-    };
-    const v2: AvalonEngineVersion = { ...v3, version: 2, live: false, backTo: undefined };
-    const v1: AvalonEngineVersion = { ...v3, version: 1, live: false, backTo: undefined };
-    expect(governVersionRowState(v3, v3)).toBe("live");
-    expect(governVersionRowState(v1, v3)).toBe("same_as_live");
-    expect(governVersionRowState(v2, v3)).toBe("can_go_back");
-
-    expect(governGoBackOutcome(null)).toEqual({ _tag: "failed" });
-    expect(governGoBackOutcome(draftWithMisfits)).toEqual({
-      _tag: "misfits",
-      draft: draftWithMisfits,
-    });
-    expect(governGoBackOutcome(draftClean)).toEqual({ _tag: "open_draft", draftId: "tasks" });
-
     expect(governBringBackOutcome(null)).toEqual({ _tag: "failed" });
     expect(governBringBackOutcome({ _tag: "live", space: liveCard })).toEqual({ _tag: "restored" });
     expect(governBringBackOutcome({ _tag: "draft", draft: draftClean })).toEqual({
@@ -292,7 +263,7 @@ describe("phone govern state, permissions, offline and clash handling", () => {
 
     expect(
       governIsDraftClash(
-        "There is a draft of this Space that isn't live yet. Going back replaces it.",
+        "There is a change to this Space that isn't live yet. Going back replaces it.",
       ),
     ).toBe(true);
     expect(governIsDraftClash("Tasks changed since you read what this role may do.")).toBe(false);

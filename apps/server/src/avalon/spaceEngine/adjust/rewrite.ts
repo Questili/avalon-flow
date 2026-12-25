@@ -225,7 +225,10 @@ export function rewriteSpaceBody(input: {
           const norm = item.label.trim().toLowerCase();
           if (seenLabels.has(norm)) {
             problems.push(
-              problem(`kinds.${kindName}.stages`, `Two steps can't both be named “${item.label}”.`),
+              problem(
+                `kinds.${kindName}.stages`,
+                `Two stages can't both be named “${item.label}”.`,
+              ),
             );
             continue;
           }
@@ -284,7 +287,7 @@ export function rewriteSpaceBody(input: {
               if (oldLabel !== entry.label) {
                 if (isMap(old.value)) setLabel(old.value, "words", entry.label);
                 else old.value = doc.createNode({ words: entry.label }, { flow: true });
-                summary.push(`Renames step “${oldLabel}” to “${entry.label}”.`);
+                summary.push(`Renames stage “${oldLabel}” to “${entry.label}”.`);
                 const autoMove = kindDef.moves?.[`to_${entry.id}`];
                 if (
                   autoMove !== undefined &&
@@ -323,8 +326,8 @@ export function rewriteSpaceBody(input: {
           ) {
             summary.push(
               desiredOrder[0] !== beforeStages[0]
-                ? `Reorders steps and starts new records at “${desired[0]!.label}”.`
-                : `Reorders steps on ${many}.`,
+                ? `Reorders stages and starts new records at “${desired[0]!.label}”.`
+                : `Reorders stages on ${many}.`,
             );
           }
 
@@ -347,8 +350,8 @@ export function rewriteSpaceBody(input: {
                   : (desired.find((one) => one.id === target)?.label ?? target);
               summary.push(
                 targetLabel === undefined
-                  ? `Removes step “${label}”.`
-                  : `Removes step “${label}” and moves its records to “${targetLabel}”.`,
+                  ? `Removes stage “${label}”.`
+                  : `Removes stage “${label}” and moves its records to “${targetLabel}”.`,
               );
             }
             const nextMoveItems: Array<Pair> = [];

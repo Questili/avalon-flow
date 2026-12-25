@@ -53,6 +53,9 @@ export interface AvalonFace {
 
 const POSE = avalonFaceExpressions({ happy, idle, sad, sleepy, smug, surprised, thinking, unsure });
 
+/** What lifts a near-black body off a dark screen; empty for any other. */
+export type AvalonFaceTone = { readonly tone?: number };
+
 const NO_MESSAGES: ReadonlyArray<AvalonMessage> = [];
 
 /**
@@ -64,6 +67,7 @@ export function AvalonAgentFace(props: {
   readonly seed: string;
   readonly size: number;
   readonly face: AvalonFace;
+  readonly tone: AvalonFaceTone;
 }) {
   const shown = useAvalonShownFace(
     props.face.state,
@@ -89,20 +93,33 @@ export function AvalonAgentFace(props: {
     <AvalonFitted seed={props.seed} size={props.size}>
       {(frame) =>
         canMove ? (
-          <LiveFace seed={props.seed} frame={frame} pose={pose} />
+          <LiveFace seed={props.seed} frame={frame} pose={pose} tone={props.tone} />
         ) : (
-          <Blobatar name={props.seed} size={frame.drawn} expression={POSE[pose]} />
+          <Blobatar name={props.seed} size={frame.drawn} expression={POSE[pose]} {...props.tone} />
         )
       }
     </AvalonFitted>
   );
 }
 
+/** An agent's still picture, its square filling `size`. */
+export function AvalonStillBlobatar(props: {
+  readonly seed: string;
+  readonly size: number;
+  readonly tone: AvalonFaceTone;
+}) {
+  return <Blobatar name={props.seed} size={props.size} {...props.tone} />;
+}
+
 /** A still blobatar whose body, not its square, fills `size`: a header's group or agent. */
-export function AvalonFittedBlobatar(props: { readonly seed: string; readonly size: number }) {
+export function AvalonFittedBlobatar(props: {
+  readonly seed: string;
+  readonly size: number;
+  readonly tone: AvalonFaceTone;
+}) {
   return (
     <AvalonFitted seed={props.seed} size={props.size}>
-      {(frame) => <Blobatar name={props.seed} size={frame.drawn} />}
+      {(frame) => <AvalonStillBlobatar {...props} size={frame.drawn} />}
     </AvalonFitted>
   );
 }
@@ -175,12 +192,21 @@ function LiveFace(props: {
   readonly seed: string;
   readonly frame: AvalonFaceFrame;
   readonly pose: AvalonFacePose;
+  readonly tone: AvalonFaceTone;
 }) {
   const { pose, frame } = props;
+  const { tone } = props.tone;
   const size = frame.drawn;
   const art = useMemo(
-    () => avalonFaceLayers(blobatar(props.seed, { size, expression: POSE[pose] })),
-    [props.seed, size, pose],
+    () =>
+      avalonFaceLayers(
+        blobatar(props.seed, {
+          size,
+          expression: POSE[pose],
+          ...(tone === undefined ? {} : { tone }),
+        }),
+      ),
+    [props.seed, size, pose, tone],
   );
   const restBody = useLayer();
   const restEyes = useLayer();

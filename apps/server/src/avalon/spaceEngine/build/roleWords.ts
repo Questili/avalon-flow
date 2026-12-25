@@ -4,9 +4,11 @@ import type { C, CGrant } from "../lang.ts";
 import { heldIn } from "../roles.ts";
 import { figureLabel } from "../service/words.ts";
 import { allReads, givenBy, maySet, totalsOf } from "../sight.ts";
+import { SAYS_WHERE_TO } from "../textShapes.ts";
 import { covers, isYesNo, NAMES_THEM, orElse, whichOf, type Which } from "./ruleWords.ts";
 import {
   capital,
+  counted,
   fieldWord,
   listed,
   manyOf,
@@ -57,6 +59,8 @@ const briefWords = (some: ReadonlyArray<Which>): string | undefined => {
 type Held = { readonly grant: CGrant; readonly which: ReadonlyArray<Which> | "all" | undefined };
 
 const shows = (grant: CGrant, name: string) => !grant.show || grant.show.has(name);
+const isShownBy = (grants: ReadonlyArray<CGrant>, name: string) =>
+  grants.some((grant) => shows(grant, name));
 /** What a record has to tell. A yes or no the Space works out for its own rules is no detail of it. */
 const detailsOf = (c: C, kind: string) => [
   ...(c.kinds[kind]!.stages.length ? ["stage"] : []),
@@ -68,7 +72,7 @@ export const hiddenOn = (
   c: C,
   kind: string,
   grants: ReadonlyArray<CGrant>,
-  isShown = (name: string) => grants.some((grant) => shows(grant, name)),
+  isShown = (name: string) => isShownBy(grants, name),
 ) => {
   // A mark the rule itself goes by is no secret: whatever they open answers it.
   const asked = new Set(
@@ -87,6 +91,21 @@ export const moneyFirst = (c: C, kind: string, names: ReadonlyArray<string>) => 
     return type === "money" ? 0 : type === "person" || type === "people" ? 1 : 2;
   };
   return names.toSorted((a, b) => rank(a) - rank(b));
+};
+/** Amounts, then how to reach or pay someone, then the rest, by what the definition says a detail holds. */
+const telling = (c: C, kind: string, name: string) => {
+  if (typeOf(c, kind, name)?.t === "money") return 0;
+  const { as = "" } = c.kinds[kind]!.fields[name]?.d ?? {};
+  return as === "phone" || SAYS_WHERE_TO.has(as) ? 1 : 2;
+};
+/** What is shown of a kind, the most telling first. Nothing when it is all shown and nothing special. */
+const shownWords = (c: C, kind: string, seen: ReadonlyArray<string>, isAll: boolean) => {
+  if (seen.length === 0 || (isAll && seen.every((name) => telling(c, kind, name) === 2)))
+    return undefined;
+  const order = seen.toSorted((a, b) => telling(c, kind, a) - telling(c, kind, b));
+  return capital(
+    counted([...new Set(order.map((name) => fieldWord(c.def, kind, name)))], HIDDEN, "more"),
+  );
 };
 /** Hidden details at a glance: money first, then who, then the rest by name or by number. */
 export const hiddenWords = (
@@ -141,14 +160,14 @@ const actsOf = (c: C, kind: string, acts: Iterable<string>, more: Array<string>)
   const left = said(every.filter((act) => !all.has(act)));
   const most = steps.length >= NAMED && left.length < NAMED;
   if (most) {
-    const named = `Steps: ${listed(steps)}.${left.length ? ` Not ${listed(left)}.` : ""}`;
+    const named = `Actions: ${listed(steps)}.${left.length ? ` Not ${listed(left)}.` : ""}`;
     if (!more.includes(named)) more.push(named);
   }
   return {
     add: all.has("add"),
     own: [...(all.has("edit") ? ["edit"] : []), ...(all.has("reverse") ? ["take back"] : [])],
     steps: most
-      ? [left.length ? "take most steps" : "take every step"]
+      ? [left.length ? "take most actions" : "take every action"]
       : steps.length
         ? [`choose ${listed(steps)}`]
         : [],
@@ -273,16 +292,24 @@ const sayKind = (
   if (fixed.length > 0 && fixed.length < NAMED) can.push(`Can't change ${either(fixed)}`);
   else if (fixed.length > 0) more.push(`Can't change ${either(fixed)}.`);
   const full = [...new Set(held.flatMap((one) => [...one.grant.full]))];
+  /** Shown on every record they open: what only some of them show is said with those, under `can`. */
+  const isOnAll = (name: string) =>
+    wide.every((one) =>
+      held.some((other) => (other === one || within(one, other)) && shows(other.grant, name)),
+    );
+  const seen = details.filter(isOnAll);
+  const isAll =
+    hidden.length === 0 && !details.some((name) => !isOnAll(name) && isShownBy(grants, name));
+  const told = shownWords(c, kind, seen, isAll);
   return {
+    ...(told === undefined ? {} : { shows: told }),
     sees: `${sees}.`,
     ...(can.length ? { can: `${can.map(capital).join(". ")}.` } : {}),
     ...(hidden.length
-      ? hiddenWords(
-          c,
-          kind,
-          hidden,
-          details.filter((name) => !hidden.includes(name)),
-        )
+      ? {
+          hides: hidden.length === 1 ? "1 detail" : `${hidden.length} details`,
+          hidden: moneyFirst(c, kind, hidden).map((name) => capital(fieldWord(def, kind, name))),
+        }
       : {}),
     ...(full.length || more.length
       ? {
@@ -301,7 +328,7 @@ const sayKind = (
 /** What they do to only some of what they see: all but a few, or those few, whichever is shorter. */
 const narrowed = (
   does: string,
-  /** What joins it to the records: "edit those …", "take every step on those …". */
+  /** What joins it to the records: "edit those …", "take every action on those …". */
   on: string,
   one: Held,
   outer: Held | undefined,
@@ -374,16 +401,15 @@ export const cantSee = (hides: ReadonlyArray<string>, who?: string) =>
     .map((one) => `${one.charAt(0).toLowerCase()}${one.slice(1)}`.replace(/^every/, "any"))
     .join(", or ")}.`;
 
+const lower = (text: string) => `${text.charAt(0).toLowerCase()}${text.slice(1)}`;
 /** The same as sentences, for a chat or a card that holds only words. */
 export const roleText = (lines: ReadonlyArray<AvalonEngineRoleLine>): ReadonlyArray<string> =>
   lines.length === 0
     ? ["Opens nothing yet."]
-    : lines.map(({ of, sees, can, hides }) =>
+    : lines.map(({ of, shows, sees, can, hides }) =>
         [
-          `${of}: sees ${sees.charAt(0).toLowerCase()}${sees.slice(1)}`,
-          can === undefined
-            ? "Can only look."
-            : `Can ${can.charAt(0).toLowerCase()}${can.slice(1)}`,
+          `${of}: sees ${shows === undefined ? "" : `${lower(shows)} on `}${lower(sees)}`,
+          can === undefined ? "Can only look." : `Can ${lower(can)}`,
           ...(hides === undefined ? [] : [cantSee([hides])]),
         ].join(" "),
       );

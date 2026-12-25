@@ -2,6 +2,7 @@ import {
   avalonPlaceParts,
   type AvalonSpacePlace,
 } from "@t3tools/client-runtime/avalon/engine/places";
+import { AVALON_NOT_LIVE_YET } from "@t3tools/client-runtime/avalon/engine/drafts";
 import { AVALON_NAV_ARCHIVED_LABEL } from "@t3tools/client-runtime/avalon/avalonNavCopy";
 import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
@@ -72,15 +73,15 @@ export function AvalonSpaceDrafts(props: {
   readonly onOpen: (draft: string) => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   if (props.dock.drafts.length === 0) return null;
   return (
-    <ListSection title={gt`Being built`} footer={gt`Only owners see these.`}>
+    <ListSection title={m(AVALON_NOT_LIVE_YET)} footer={gt`Only owners see these.`}>
       {props.dock.drafts.map((draft) => (
         <ListRow
           key={draft.draftId}
           icon={engineIcon(draft.icon)}
           label={draft.name}
-          {...(draft.changes ? { description: gt`Changes one people already use` } : {})}
           onPress={() => props.onOpen(draft.draftId)}
         />
       ))}

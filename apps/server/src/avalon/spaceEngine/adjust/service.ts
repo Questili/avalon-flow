@@ -3,7 +3,6 @@ import {
   type AvalonEngineAdjustApplyResult,
   type AvalonEngineAdjustPatch,
   type AvalonEngineAdjustPreview,
-  type AvalonEngineAdjustUndoResult,
   type AvalonEngineAdjustView,
   type AvalonEngineDraftView,
 } from "@t3tools/contracts";
@@ -17,7 +16,7 @@ import type { DraftStore } from "../build/drafts.ts";
 import type { SpaceStore, Who } from "../types.ts";
 import { inspectSpace } from "./inspect.ts";
 import { assessImpact, planOf, type AdjustPlan } from "./migrate.ts";
-import { isLooksOnly, rewriteSpaceBody } from "./rewrite.ts";
+import { rewriteSpaceBody } from "./rewrite.ts";
 import { NO_SPACES, settledAs } from "../settled.ts";
 
 const refuse = (message: string) => new AvalonChatError({ reason: "not_allowed", message });
@@ -206,7 +205,7 @@ export const makeSpaceAdjust = (deps: AdjustDeps) => {
           input.overDraft !== true
         ) {
           return yield* invalid(
-            "There is already a draft of this Space that isn't live yet. Saving replaces it.",
+            "There is already a change to this Space that isn't live yet. Publish or discard it first.",
           );
         }
 
@@ -228,49 +227,6 @@ export const makeSpaceAdjust = (deps: AdjustDeps) => {
       }),
     );
 
-  const undoLooks = (
-    asker: Asker,
-    input: { readonly space: string; readonly version: number; readonly backTo: number },
-  ): Effect.Effect<AvalonEngineAdjustUndoResult, AvalonChatError> =>
-    kept(
-      Effect.gen(function* () {
-        yield* ownerOnly(asker);
-        const { company, source, def: liveDef } = yield* loadLive(asker.orgId, input.space);
-        if (source.version !== input.version)
-          return yield* invalid("This Space changed again since then, so undo is no longer ready.");
-        const versions = yield* store.versions(asker.orgId, input.space);
-        const target = versions.find((one) => one.version === input.backTo);
-        if (target === undefined)
-          return yield* invalid("Couldn't find the version to undo back to.");
-        const targetRead = readBody(input.space, target.body);
-        if (targetRead.def === undefined || !isLooksOnly(liveDef, targetRead.def))
-          return yield* invalid("That change wasn't looks-only. Use Versions to go back instead.");
-
-        const nextVersion = source.version + 1;
-        const summary = [`Undid the last display change (back to version ${input.backTo}).`];
-        const nextSources = company.sources.map((one) =>
-          one.space === input.space ? { ...one, version: nextVersion, body: target.body } : one,
-        );
-        const done = yield* store.publish(asker.orgId, {
-          sources: nextSources,
-          over: company.definition,
-          checkId: "looks-undo",
-          by: asker.personId,
-          notes: [
-            {
-              did: "published",
-              space: input.space,
-              version: nextVersion,
-              said: summary,
-              backTo: input.backTo,
-            },
-          ],
-        });
-        if (!done.ok) return yield* invalid(done.say);
-        return { version: nextVersion, summary } satisfies AvalonEngineAdjustUndoResult;
-      }),
-    );
-
-  return { read, preview, apply, undoLooks };
+  return { read, preview, apply };
 };
 export type SpaceAdjust = ReturnType<typeof makeSpaceAdjust>;

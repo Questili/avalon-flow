@@ -710,6 +710,7 @@ export const makeMemoryStore = (options: {
         const answer = decide(company.c, state, moving.who, moving.commands);
         return "no" in answer ? [{ place: "the records", say: answer.no }] : [];
       }),
+    writtenSince: () => Effect.succeed({ seq: 0, written: [] }),
     numberUnder: (org, c, kind, field) =>
       Effect.sync(() => {
         const held = c.kinds[kind]!;

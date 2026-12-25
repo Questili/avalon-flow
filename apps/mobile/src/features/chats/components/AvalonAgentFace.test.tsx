@@ -41,7 +41,7 @@ async function face(state: "idle" | "thinking" | "failed" | "waiting") {
   document.body.append(host);
   const root = createRoot(host);
   await act(async () =>
-    root.render(<AvalonAgentFace seed="chief" size={32} face={{ state, live: true }} />),
+    root.render(<AvalonAgentFace seed="chief" tone={{}} size={32} face={{ state, live: true }} />),
   );
   const shown = host.cloneNode(true) as HTMLDivElement;
   await act(async () => root.unmount());

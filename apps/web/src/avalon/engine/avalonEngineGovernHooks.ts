@@ -2,10 +2,12 @@ import { makeAvalonEngineGovernHooks } from "@t3tools/client-runtime/avalon/engi
 
 import { avalonHookApp } from "../avalonHookApp";
 import { avalonEngineHooks } from "./avalonEngineHooks";
+import { mayShowAgain } from "./mayShowAgain";
 
 export const {
   useAvalonEnginePeople,
   useAvalonEnginePersonSpaces,
+  useAvalonEngineRestore,
   useAvalonEngineVersions,
   useAvalonEngineNewer,
   useAvalonSpaceLooks,
@@ -14,4 +16,4 @@ export const {
   useAvalonEngineFeeds,
   useAvalonEnginePlace,
   useAvalonEngineAutomations,
-} = makeAvalonEngineGovernHooks(avalonHookApp, avalonEngineHooks);
+} = makeAvalonEngineGovernHooks(avalonHookApp, { ...avalonEngineHooks, mayShow: mayShowAgain });

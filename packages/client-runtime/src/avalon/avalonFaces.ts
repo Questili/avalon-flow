@@ -67,6 +67,17 @@ export function avalonInitialsTone(id: string): (typeof AVALON_INITIALS_TONES)[n
   return AVALON_INITIALS_TONES[hash % AVALON_INITIALS_TONES.length]!;
 }
 
+const BLOBATAR_INK_FLOOR = 0.93;
+const BLOBATAR_DARK_LIFT_TONE = 0.5;
+
+/**
+ * Blobatar's ink swatch (tone >= 0.93) sits near black and vanishes on dark surfaces.
+ * In dark mode, lift only that swatch into the mid-bright band while keeping shape and hue.
+ */
+export function avalonAgentToneForTheme(tone: number, dark: boolean): number | undefined {
+  return dark && tone >= BLOBATAR_INK_FLOOR ? BLOBATAR_DARK_LIFT_TONE : undefined;
+}
+
 // Agents: a face for what the turn is doing
 
 /**

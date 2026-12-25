@@ -642,6 +642,7 @@ const evaluateBurst = Effect.fn("SpaceLive.evaluateBurst")(function* (
 export const makeLiveStream = <E>(params: {
   readonly resolveAsker: Effect.Effect<SpaceAsker, E>;
   readonly input: AvalonEngineLiveSubscribeInput;
+  readonly drafts: Stream.Stream<unknown>;
   readonly codec: LiveCursorCodec;
   readonly burstCache: BurstCache;
   readonly onError: (error: unknown) => E;
@@ -752,7 +753,24 @@ export const makeLiveStream = <E>(params: {
       const turns = dayTurns(ownerZone(initial.orgId)).pipe(
         Stream.mapEffect(() => Effect.map(params.resolveAsker, (asker) => reload(asker, lastSeq))),
       );
-      return Stream.concat(Stream.succeed(opening), Stream.merge(updates, turns)).pipe(
+      // The list of Spaces names what waits to go live too, which only owners are told.
+      const waiting =
+        params.input.space !== undefined
+          ? Stream.empty
+          : params.drafts.pipe(
+              Stream.groupedWithin(BURST_MAX, BURST_WINDOW),
+              Stream.mapEffect(() => params.resolveAsker),
+              Stream.filter((asker) => asker.who.owner),
+              Stream.map((asker): AvalonEngineLiveEvent => ({
+                _tag: "changed",
+                cursor: seal(asker, lastSeq),
+                kinds: [],
+                records: [],
+                definition: true,
+              })),
+            );
+      const all = Stream.merge(Stream.merge(updates, turns), waiting);
+      return Stream.concat(Stream.succeed(opening), all).pipe(
         Stream.provideService(SqlClient.SqlClient, sql),
       );
     }),

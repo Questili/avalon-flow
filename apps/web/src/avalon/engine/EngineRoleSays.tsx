@@ -89,18 +89,18 @@ function RoleLine(props: { readonly line: AvalonEngineRoleLine }) {
     <div className="flex min-w-0 flex-col gap-0.5">
       <dt className="font-medium text-foreground">{line.of}</dt>
       <dd className="text-pretty text-muted-foreground wrap-anywhere">
-        {gt`Sees: ${{ what: line.sees }}`}
+        {gt`Sees: ${{ what: line.shows ?? line.sees }}`}
       </dd>
+      {line.shows === undefined ? null : (
+        <dd className="text-pretty text-muted-foreground wrap-anywhere">
+          {m(AVALON_ENGINE_MANAGE_COPY.whichOnes(line.sees))}
+        </dd>
+      )}
       <dd className="text-pretty text-muted-foreground wrap-anywhere">
         {line.can === undefined
           ? m(AVALON_ENGINE_MANAGE_COPY.canOnlyLook)
           : gt`Can: ${{ what: line.can }}`}
       </dd>
-      {line.hides === undefined ? null : (
-        <dd className="text-pretty text-muted-foreground wrap-anywhere">
-          {gt`Can't see: ${{ what: line.hides }}.`}
-        </dd>
-      )}
       {behind.length === 0 ? null : (
         <dd className="flex flex-col items-start gap-1.5 text-muted-foreground">
           <Button
@@ -112,9 +112,9 @@ function RoleLine(props: { readonly line: AvalonEngineRoleLine }) {
           >
             {open
               ? gt`Show less`
-              : line.hidden === undefined
+              : line.hides === undefined
                 ? gt`Details`
-                : gt`All they can't see`}
+                : m(AVALON_ENGINE_MANAGE_COPY.cantSee(line.hides))}
           </Button>
           {open
             ? behind.map((words) => (

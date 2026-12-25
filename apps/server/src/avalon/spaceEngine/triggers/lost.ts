@@ -44,7 +44,7 @@ const thing = (then: C, now: C, space: string, when: When): string => {
   if (when._tag === "figure")
     return `the total “${figureLabel(then, figureKeyOf(space, when.figure))}”`;
   if (now.kinds[when.kind]?.space !== space) return `“${kindManyWord(then, when.kind)}”`;
-  if (when._tag === "stage") return `the step “${stageWord(then, when.kind, when.stage)}”`;
+  if (when._tag === "stage") return `the stage “${stageWord(then, when.kind, when.stage)}”`;
   if (when._tag === "given")
     return `“${labelOf(when.field, then.kinds[when.kind]?.fields[when.field]?.d)}”`;
   return `a due day for “${kindManyWord(then, when.kind)}”`;

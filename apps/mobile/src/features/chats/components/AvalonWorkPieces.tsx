@@ -163,6 +163,7 @@ export function AvalonWorkFrame(
       avalonLiftAboveKeyboard(scroll.current, node, footerSpace.current, sheet),
   );
   const barOverlap = useBarOverlap();
+  const insetsItself = form === true || showTop !== undefined;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves the native scroll view so a save's problem, drawn at the top, isn't left under the header
   useEffect(() => {
     if (showTop === null || showTop === undefined || showTop === "") return;
@@ -189,13 +190,13 @@ export function AvalonWorkFrame(
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
           automaticallyAdjustKeyboardInsets
-          // A form insets itself under the bar: React Native clamps a scroll above offset 0, so
+          // These inset themselves under the bar: React Native clamps a scroll above offset 0, so
           // with UIKit's automatic inset a problem drawn at the top could never be scrolled to.
-          contentInsetAdjustmentBehavior={form ? "never" : "automatic"}
-          scrollIndicatorInsets={form ? { top: barOverlap } : undefined}
+          contentInsetAdjustmentBehavior={insetsItself ? "never" : "automatic"}
+          scrollIndicatorInsets={insetsItself ? { top: barOverlap } : undefined}
           contentContainerStyle={{
             padding: 16,
-            paddingTop: form ? 16 + barOverlap : 16,
+            paddingTop: insetsItself ? 16 + barOverlap : 16,
             paddingBottom: 32 + footerHeight + (tab?.bottomClearance ?? 0),
             gap: 20,
           }}

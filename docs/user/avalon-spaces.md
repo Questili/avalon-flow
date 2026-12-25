@@ -1,7 +1,7 @@
 # Spaces
 
 A Space is a place Avalon Flow builds for anything your company tracks: equipment loans, bookings,
-stock, maintenance or orders. Each Space has its own records, steps, rules, totals, views and
+stock, maintenance or orders. Each Space has its own records, stages, rules, totals, views and
 access. **Chats** and **Files** stay built in, and everything else your company keeps is a Space.
 
 ## Add a ready-made Space
@@ -23,28 +23,28 @@ with it (never in a group chat):
 > more than we have, and let teammates see only their own loans.
 
 If someone else asks for a change, their agent can ask an owner on a card. Saying yes there is
-enough: the agent drafts just that, and the owner still taps to publish it.
+enough: the agent makes just that, and the owner still taps to publish it.
 
 The Chief of staff checks what your company already keeps so it links to existing records instead of
-making duplicates, asks at most three questions about rules and access, and saves a draft. Say who
+making duplicates, asks at most three questions about rules and access, and builds it. Say who
 should have it and one tap both publishes and shares it. Nothing changes for your team while it is
 being built.
 
-## Try a draft and publish it
+## Try a new Space and publish it
 
-Only owners see drafts: under **Drafts** in the web sidebar, in the command palette, under **All
-Spaces → Being built** on a phone, or from **Look at it first** on the chat card. A draft opens its
-real screens with made-up records. In changes to a Space you already use you can try things out, and nothing
-you do there is saved.
+Only owners see a Space that isn't live yet: under **Not live yet** in the web sidebar or in **All
+Spaces** on a phone, in the command palette, or from **Look at it first** on the chat card. It opens
+its real screens with made-up records. In changes to a Space you already use you can try things out,
+and nothing you do there is saved.
 
-Before going live, Avalon Flow runs a full check (started by your Chief of staff or with **Check
-it** on the draft). It can take a few minutes and carries on if you leave:
+Before going live, Avalon Flow runs a full check. It can take a few minutes and carries on if you
+leave:
 
 - **Problems found:** each lists the steps that caused it. Choose **Ask to have these fixed** on the
   web, or ask your Chief of staff in chat.
-- **Didn't finish:** if limits left something untried, the draft can't go live yet.
+- **Didn't finish:** if limits left something untried, it can't go live yet.
 
-Once it passes, Avalon Flow writes one card itself—never the agent—in your chat and on the draft.
+Once it passes, Avalon Flow writes one card itself—never the agent—in your chat and on the Space.
 
 - **A new Space:** who can open it and what they can't see, what it does by itself, and anything
   still to connect. Reminders to your own people are one line; **Look at it first** lists each.
@@ -52,12 +52,12 @@ Once it passes, Avalon Flow writes one card itself—never the agent—in your c
   there is more than fits, it says so, and **Look at it first** has the rest.
 
 Only an owner's tap publishes a Space (typing "yes" in chat doesn't count), and only that exact
-draft over the live version it was checked against. If a draft depends on another unpublished draft,
-both are checked and published together. A card closes by itself once its draft changes or goes live
-another way.
+version over the live one it was checked against. If it depends on another Space that isn't live yet,
+both are checked and published together. A card closes by itself once what it shows changes or goes
+live another way.
 
-Don't want it? **Discard** on the draft throws it away for good, or ask your Chief of staff to. What is
-live stays as it is.
+Don't want it? **Discard** throws it away for good, or ask your Chief of staff to. What is live stays
+as it is.
 
 ## Use a Space
 
@@ -82,14 +82,14 @@ key); press and hold a row on a phone for quick moves.
 - **A closed month:** in a Space that closes months, nothing dated in a closed one can be added,
   changed or deleted, so its totals stay as they were. Someone who may opens it again to put it right,
   or the Space takes a late entry as a correction in the open month, whichever it was built to do.
-- **Steps that add many:** a step that adds one record for each of a list, such as this month's fees,
+- **Actions that add many:** an action that adds one record for each of a list, such as this month's fees,
   says how many first. One **Undo** takes them all back.
 - **Pin to a chat:** in a record's menu. Everyone in that chat finds it at the top.
 - **Undo:** a short banner offers **Undo** after edits and reversible moves; irreversible changes
   ask you to confirm first.
 - **Through an agent:** ask any agent in your own direct chat to find records, read a figure, or
   add, edit or move records in Spaces you can open, using your access only. Uneditable entries (such
-  as payments or stock counts) and tap-only steps still wait for you in the Space.
+  as payments or stock counts) and tap-only actions still wait for you in the Space.
 - **In a group chat:** an agent answers from a Space with only what everyone in that chat can see. It
   makes changes, and answers anything more, in your own chat with it.
 - **Handing something in:** send your agent photos or files, such as receipts. It adds them to a Space
@@ -141,7 +141,7 @@ Spaces of its own.
 
 ## What a Space does by itself
 
-A Space can watch its own records: when one is added, given to someone, reaches a step, is due soon
+A Space can watch its own records: when one is added, given to someone, reaches a stage, is due soon
 or is late, or when a figure passes a limit, it tells the people you name or asks your agent to do
 something. Say it when you ask for the Space ("tell me two weeks before a contract renews"), or
 later. The starting Spaces already watch late invoices, renewals and late tasks, and tell people
@@ -157,11 +157,12 @@ A record can also wait on a role, such as everyone who approves time off. Each o
 **Home** until one answers. An approval can leave out whoever asked, and when nobody with the role
 can answer, the owners are asked.
 
-The draft lists every new one in words. If something it needs isn't connected, such as mail,
-**Connect** is on the draft. You can publish first: what needs it waits until then.
+Before you publish, every new one is listed in words. If something it needs isn't connected, such as
+mail, **Connect** is beside it. You can publish first: what needs it waits until then.
 
-Each one acts as the owner who published it, with that owner's access, and anything an agent would
-change or send still waits for a tap. To see what each has done, or switch one off without changing
+Each one acts as the owner who published it, with that owner's access, until another owner publishes
+a change to what that automation itself does. Anything an agent would change or send still waits for
+a tap. To see what each has done, or switch one off without changing
 the Space, open **Automations**. What you switch off stays off when the Space
 changes.
 
@@ -186,11 +187,12 @@ a reply date, move the next time someone opens it.
 An owner runs a Space from its **⋯**, on the web or a phone. On a phone, **People** and
 **Change the icon** are right there, and **Manage this Space** lists every part.
 
-- **Settings** changes its name, icon, words, steps, choices, numbers in rules and the fields shown.
-  What only changes how it looks is live at once, with **Undo**. A change to rules or steps becomes a
-  draft that is checked, and waits for you to publish it. If you take out a step that has records,
-  you pick where they go. A step you add counts like the one before it in every total and rule: ask
-  an agent if it should count some other way.
+- **Settings** changes its name, icon, words, stages, choices, numbers in rules and the fields shown.
+  What only changes how it looks is live at once with **Save**. Anything else is **Review**: it is
+  checked, and one card on the Space says what changes and waits for you to publish it. Both have
+  **Undo**. If you take out a stage that has records, you pick where they go. A stage
+  you add counts like the one before it in every total and rule: ask an agent if it should count
+  some other way.
 - **From mail** turns mail from a sender you choose into records, such as your bank's alerts into
   Bank. Its fields are read by meaning, in any language, or you say which words stand around one.
   You see it done on that sender's newest mail before you turn it on. An offer or a failed payment is
@@ -231,19 +233,26 @@ after open records, **Hand over** gives those to one other person, in every Spac
 
 ## Change a Space or go back
 
-Ask your Chief of staff in your own chat to change a live Space. It edits a draft while everyone
-keeps using the live version. Changes that would strand live records (dropping a kind, step or
-choice, or changing a field's type) are refused; a new required field asks for a value at each
-record's next change.
+Change it in **Settings**, or ask your Chief of staff in your own chat. Everyone keeps using the live
+version meanwhile, and the Space tells its owners **A change is waiting**, above its real records.
+**Review** opens it. One change waits at a time. Changes that would strand live records (dropping a
+kind, stage or choice, or changing a field's type) are refused; a new required field asks for a value
+at each record's next change.
 
-Every published version is kept. To go back, open **Versions → Go back to version…**, or ask your Chief of staff in chat to draft that earlier version. Going back checks that
-live records still fit (naming any that don't before anything changes), runs the check, asks for
-your tap, and publishes as a new version so you can always move forward again.
+Every published version is kept, and going back works the same a minute or a month later: tap
+**Undo** right after a change, or **Versions → Go back to version…** any time. It applies at once.
+If that version has to be checked again first, it says so and carries on if you leave. No record is
+lost: what people had filled in then is back, and what they wrote or cleared since stays that way.
+If that version has no place for something written since, nothing changes and one line says what
+stands in the way, which stays under that version for any owner who looks later. If someone would see
+what was written while it was hidden from them, you are asked first. Going back is a new version too,
+so you can always move forward again.
 
 When an update of Avalon Flow makes a ready-made Space better, yours stays as it is until you say so.
-**Versions** then shows **Newer ready-made…** at the top. **Review** drafts what is new over everything
-you changed yourself: where both changed the same thing, yours stays, and the card says which. What you
-removed stays removed. You can also ask your Chief of staff in chat to bring the Space up to date.
+**Versions** then shows **Newer ready-made…** at the top. **Review** shows what is new over
+everything you changed yourself: where both changed the same thing, yours stays, and the card says which.
+What you removed stays removed. **Undo** takes it out again like any change, and it isn't offered a second
+time; it stays under **Versions**. You can also ask your Chief of staff in chat to bring the Space up to date.
 
 ## Pause, archive and bring back
 
@@ -254,7 +263,7 @@ removed stays removed. You can also ask your Chief of staff in chat to bring the
   this one. An empty one can, unless another can't do without it.
 - **Bring back** restores records and roles (naming who gets which role back). If nothing beside it
   and nothing in Avalon Flow changed since it was archived, it comes straight back live; otherwise
-  it opens as a draft to check first.
+  it is checked first and waits for you to publish it.
 
 Use **Status**, which also lists **What was done here**. Bring archived Spaces back from
 **Archived**, in the sidebar or in **All Spaces** on a phone. Or ask your Chief of staff in your own

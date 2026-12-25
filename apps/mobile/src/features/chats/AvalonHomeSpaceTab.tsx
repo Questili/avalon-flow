@@ -19,6 +19,7 @@ import { AvalonTabChips } from "./components/AvalonTabChips";
 import { AvalonUndoToast } from "./components/AvalonUndoToast";
 import { AvalonWorkFrame, AvalonWorkStaleNotice } from "./components/AvalonWorkPieces";
 import { useAvalonListPull } from "./components/useAvalonListPull";
+import { EngineChange } from "./engine/EngineChange";
 import { EngineExportSheet, useEngineMayExport } from "./engine/EngineExport";
 import { engineAsksOf, engineFolded } from "./engine/enginePage";
 import { engineStageOf } from "./engine/engineUndo";
@@ -31,7 +32,12 @@ import {
   useAvalonEngineSend,
   useAvalonEngineSpaceOf,
 } from "./engine/useAvalonEngine";
-import { useEngineManageMenuItems } from "./engine/govern/useAvalonEngineGovern";
+import { EngineAskPeople } from "./engine/govern/EngineAskPeople";
+import {
+  useAvalonEngineOwner,
+  useEngineChangeWaits,
+  useEngineManageMenuItems,
+} from "./engine/govern/useAvalonEngineGovern";
 import { useEnginePlace, type EngineAt } from "./engine/useEnginePlace";
 import { useEngineOpenFile } from "./engine/useEngineOpenFile";
 import { useAvalonHostAt } from "./state/useAvalonHost";
@@ -93,6 +99,15 @@ export function AvalonHomeSpaceTab(props: {
   );
   const mayExport = useEngineMayExport(target.environmentId);
   const mayImport = useEngineMayImport(target.environmentId);
+  const waits = useEngineChangeWaits(target, space);
+  const owner = useAvalonEngineOwner(target.environmentId);
+  /** The change open on the Space it was opened on, and who is asked about once it is live. */
+  const [change, setChange] = useState<{
+    readonly space: string;
+    readonly open: boolean;
+    readonly asks?: ReadonlyArray<string> | undefined;
+  } | null>(null);
+  const changeHere = change?.space === space ? change : null;
   const manage = useEngineManageMenuItems(
     target,
     state._tag === "ready" ? state.value.space : null,
@@ -176,6 +191,22 @@ export function AvalonHomeSpaceTab(props: {
         notice={
           state.stale || link === "offline" ? (
             <AvalonWorkStaleNotice environmentId={target.environmentId} onRetry={refresh} />
+          ) : changeHere?.asks?.length ? (
+            <EngineAskPeople
+              target={target}
+              spaces={changeHere.asks}
+              online={link === "connected"}
+              onDone={() => setChange(null)}
+            />
+          ) : waits && owner ? (
+            <EngineChange
+              key={space}
+              target={target}
+              space={page.space}
+              online={link === "connected"}
+              open={changeHere?.open === true ? 0 : null}
+              onOpen={(open, asks) => setChange({ space, open, asks })}
+            />
           ) : undefined
         }
         onOpen={open}

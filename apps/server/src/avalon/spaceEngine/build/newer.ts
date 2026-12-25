@@ -174,6 +174,19 @@ const fitted = Effect.fn("SpaceNewer.fitted")(function* (
   return { body, taken, left, told } satisfies Fitted;
 });
 
+/** The version that brought this ready-made text in, when what is live went back from it since. */
+const undoneSince = (versions: ReadonlyArray<SpaceVersion>, live: number, text: string) => {
+  const took = versions.findLast(
+    ({ ready, body, backTo }) => ready && backTo === undefined && (ready.text ?? body) === text,
+  );
+  let at = live;
+  while (took !== undefined && at > took.version) {
+    const back = versions.find((one) => one.version === at)?.backTo;
+    at = back !== undefined && back < at ? back : at - 1;
+  }
+  return took !== undefined && at < took.version ? took : undefined;
+};
+
 const invalid = (message: string) => new AvalonChatError({ reason: "invalid_state", message });
 /** Another draft is there, which this would replace. */
 const WAITS = { _tag: "waits" } as const;
@@ -356,17 +369,31 @@ export const makeSpaceNewer = (deps: NewerDeps) => {
     const company = yield* store.company(orgId);
     const live = awakeSources(company).find((one) => one.space === space);
     if (live === undefined) return yield* invalid("There is no Space like that here any more.");
-    const found = yield* joinedOf(yield* store.versions(orgId, space), live);
+    const versions = yield* store.versions(orgId, space);
+    const found = yield* joinedOf(versions, live);
     const def = defsOf([live]).get(space);
     if (found === undefined || def === undefined)
       return yield* invalid(
         `Nobody can tell what ${def?.name ?? space} began from, so what is new can't be put beside what was changed here. Ask for the parts you want instead.`,
       );
     const { joined, ready, goesBy } = found;
-    if (joined === undefined)
-      return yield* invalid(
-        `Nothing is new for ${def.name}: it has it all, or it was changed here.`,
+    if (joined === undefined) {
+      const took = undoneSince(versions, live.version, ready.body);
+      if (took === undefined)
+        return yield* invalid(
+          `Nothing is new for ${def.name}: it has it all, or it was changed here.`,
+        );
+      const before = versions.find((one) => one.version === took.version - 1);
+      const since =
+        before && (yield* joinReady({ base: before.body, mine: took.body, ready: live.body }));
+      const drops = namesOf(
+        [def, ...defsOf([{ ...live, body: took.body }]).values()],
+        since?.parts.map((one) => one.path) ?? [],
       );
+      return yield* invalid(
+        `Version ${took.version} has what is new for ${def.name}, and was undone. Going back to it in Versions takes it again${drops.length > 0 ? `, and drops what was changed since: ${some(drops)}` : ""}.`,
+      );
+    }
     const { fit, refused, ours } = yield* fitOf(asker, company, space, joined);
     if (fit.taken.length === 0) {
       knownIn(company).set(space, undefined);

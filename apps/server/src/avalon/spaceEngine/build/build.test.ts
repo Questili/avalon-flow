@@ -924,7 +924,7 @@ it("a card says what a removed step takes away, and that a list no longer follow
   });
   assert.deepStrictEqual(lines, [
     "Zoya will see some other visits and can edit and use “finish” on other visits.",
-    "Removes the step “waiting” on visits.",
+    "Removes the stage “waiting” on visits.",
     "2 visits need a look: Waiting is going away.",
   ]);
 });
@@ -1106,7 +1106,7 @@ it("a card for a changed Space says what is new to its people, and nothing that 
       naming: { home: "INR" },
     }).lines;
   const lines = [
-    "Adds deposit, deposit back and the step “not chasing” to loans, and the total deposits.",
+    "Adds deposit, deposit back and the stage “not chasing” to loans, and the total deposits.",
     "Tells you when a loan is 2 days late.",
     "Only loans at “returned” and where “deposit” is 0 now count as finished.",
   ];
@@ -1121,7 +1121,7 @@ it("a card for a changed Space says what is new to its people, and nothing that 
     ...lines,
   ]);
   assert.deepStrictEqual(said([], next, live), [
-    "Removes the step “not chasing”, deposit and deposit back on loans, and the total deposits.",
+    "Removes the stage “not chasing”, deposit and deposit back on loans, and the total deposits.",
     "Stops: Tells you when a loan is 2 days late.",
     "Only loans at “returned” now count as finished.",
   ]);
@@ -1265,7 +1265,7 @@ ${viewer}`;
   );
   assert.strictEqual(
     given(),
-    "Zoya will see all candidates. Can't see interview notes, why turned down and notes.",
+    "Zoya will see all candidates. That includes pay offered. Can't see interview notes, why turned down and notes.",
   );
   assert.deepStrictEqual(said(hiring(sees("all")), good).lines, [
     "Dev will no longer see pay offered, interview notes, why turned down and notes on candidates.",
@@ -1377,10 +1377,10 @@ roles:
       ["dev: team"],
     ).lines;
   assert.deepStrictEqual(own("added_by = me"), [
-    "Dev will see their own freelancers and can add and edit their own freelancers.",
+    "Dev will see their own freelancers and can add and edit their own freelancers. That includes day rate.",
   ]);
   assert.deepStrictEqual(own("added_by = me or trade = 'rigger'"), [
-    "Dev will see some freelancers and can add and edit some freelancers.",
+    "Dev will see some freelancers and can add and edit some freelancers. That includes day rate.",
   ]);
 });
 
@@ -3509,7 +3509,7 @@ it.effect("the publish card says who can open it, what it does by itself and wha
     assert.deepStrictEqual(next.card.lines, [
       "Now asks Chief when a loan is 5 days late: “Draft a reminder.”",
       "Stops: Tells you, whoever is under “Holder” and everyone with the role Team when a loan is added.",
-      "It now acts by itself as Ana. After this, as whoever publishes it.",
+      "What it does differently by itself is done as whoever publishes this, no longer as Ana.",
     ]);
     assert.isEmpty(next.card.itself);
     assert.isEmpty(next.card.connects);

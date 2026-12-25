@@ -23,7 +23,7 @@ const toggleVariants = cva(
       },
       variant: {
         default: "border-transparent",
-        pill: "border-transparent rounded-full px-3 font-normal text-muted-foreground data-pressed:text-foreground dark:data-pressed:bg-input",
+        pill: "border-transparent rounded-full px-3 font-normal text-muted-foreground data-pressed:text-foreground dark:data-pressed:bg-input dark:data-pressed:border-border",
         ghost:
           "border-transparent text-foreground shadow-none [:disabled,:active,[data-pressed]]:shadow-none before:shadow-none data-pressed:bg-(--contrast-accent) data-pressed:text-accent-foreground disabled:opacity-100 disabled:text-muted-foreground disabled:[&_svg]:opacity-100",
         outline:
@@ -32,7 +32,7 @@ const toggleVariants = cva(
         choice:
           "border-input bg-background not-dark:bg-clip-padding dark:bg-input/32 data-pressed:border-primary data-pressed:bg-primary data-pressed:text-primary-foreground data-pressed:hover:bg-primary/90",
         segmented:
-          "border-transparent text-muted-foreground shadow-none transition-colors before:shadow-none hover:bg-background/55 hover:text-foreground data-pressed:bg-background data-pressed:text-foreground data-pressed:shadow-xs/10 dark:hover:bg-input/32 dark:data-pressed:bg-input/72",
+          "border-transparent text-muted-foreground shadow-none transition-colors before:shadow-none hover:bg-background/55 hover:text-foreground data-pressed:bg-background data-pressed:text-foreground data-pressed:shadow-xs/10 dark:hover:bg-input/32 dark:data-pressed:bg-input dark:data-pressed:border-border",
       },
     },
   },

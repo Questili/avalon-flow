@@ -264,12 +264,12 @@ const closeUnfitCards = Effect.fn("SpacePublishCard.closeUnfit")(function* (
       widgetId: AvalonWidgetId.make(card.id),
       outcome:
         stands === "live"
-          ? { title: "Published", text: "Published from its draft." }
+          ? { title: "Published", text: "Published on its own page." }
           : stands === "gone"
-            ? { title: "Discarded", text: "The draft was discarded." }
+            ? { title: "Discarded", text: "It was discarded." }
             : {
                 title: "Out of date",
-                text: `${stands === "overtaken" ? "Another Space" : "Its draft"} changed after this card. Open the draft under Spaces to check it again.`,
+                text: `${stands === "overtaken" ? "Another Space" : "It"} changed after this card. Open it under Spaces to publish it.`,
               },
     });
   }
