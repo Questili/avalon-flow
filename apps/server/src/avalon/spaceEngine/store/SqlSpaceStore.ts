@@ -867,7 +867,11 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
           const live = yield* liveOf(org);
           const who = ask.dry ? asker : yield* stillMay(org, asker, live.c);
           if (who === undefined) return { no: GONE, rule: "role", step: 0 } satisfies Outcome;
-          const asked = fingerprint([who.id, ask.commands, ...(ask.numbers ? [ask.numbers] : [])]);
+          const asked = fingerprint([
+            who.id,
+            ask.sent ?? ask.commands,
+            ...(ask.numbers ? [ask.numbers] : []),
+          ]);
           const key = requestKey(who.id, ask.via, ask.requestId);
           const [before] = ask.dry
             ? []
