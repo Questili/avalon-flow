@@ -1,5 +1,5 @@
 import { AVALON_UNDO_MS } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
-import { avalonUndoLeft } from "@t3tools/client-runtime/avalon/engine/copy";
+import { avalonSavedToo, avalonUndoLeft } from "@t3tools/client-runtime/avalon/engine/copy";
 import { makeAvalonBarOrder } from "@t3tools/client-runtime/avalon/engine/barOrder";
 import { makeAvalonEngineHooks } from "@t3tools/client-runtime/avalon/engine/hooks";
 import { avalonPickedPart, avalonUploadPart } from "@t3tools/client-runtime/avalon/engine/files";
@@ -250,19 +250,25 @@ export function useAvalonEngineSend(target: AvalonWorkTarget, space: string) {
     if (said._tag !== "done" || before === undefined || command === undefined) return said;
     dismissAvalonEngineDone();
     // The change is saved either way, so nothing waits for its way back to be worked out.
+    const too = avalonSavedToo(said, m);
     void backOf(command, before, said).then((back) => {
-      if (back === null) return;
+      if (back === null && too === null) return;
       sayAvalonEngineDone(
         target,
-        `${before.title}: ${before.label}`,
-        () => void undo(back, said.seq),
+        [`${before.title}: ${before.label}`, ...(too === null ? [] : [too])].join(". "),
+        back && (() => void undo(back, said.seq)),
       );
     });
     return said;
   };
   /** Says a record was added, with the way back while it is still just as it was added. */
-  const sayAdded = (made: Omit<AvalonLanded, "at">) =>
-    sayAvalonEngineDone(target, gt`Added`, () => void undo([{ do: "reverse", id: made.id }]), made);
+  const sayAdded = (made: Omit<AvalonLanded, "at">, too: string | null) =>
+    sayAvalonEngineDone(
+      target,
+      too === null ? gt`Added` : `${gt`Added`}. ${too}`,
+      () => void undo([{ do: "reverse", id: made.id }]),
+      made,
+    );
   const [takeStep] = useState(() =>
     makeAvalonStepSend({
       calls: manyCalls(environmentId),

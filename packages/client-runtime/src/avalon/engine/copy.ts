@@ -93,6 +93,13 @@ export const AVALON_ENGINE_COPY = {
   notNow: msg("This can't be done now."),
 };
 
+const FILLED = msg("Also saved in your bank details.");
+/** What a save did beside the record itself, or null. */
+export const avalonSavedToo = (
+  answer: { readonly _tag: string; readonly filled?: "bank_details" | undefined },
+  m: M,
+): string | null => (answer.filled === undefined ? null : m(FILLED));
+
 /** What an Undo says of what is still there: what the host told of, then its one line on the rest. */
 export const avalonUndoLeft = (
   { stays, stayed }: { readonly stays?: string | undefined; readonly stayed?: string | undefined },

@@ -1,4 +1,4 @@
-import { avalonUndoLeft } from "@t3tools/client-runtime/avalon/engine/copy";
+import { avalonSavedToo, avalonUndoLeft } from "@t3tools/client-runtime/avalon/engine/copy";
 import { avalonActIdle, type AvalonEngineAnswer } from "@t3tools/client-runtime/avalon/engine/act";
 import {
   avalonFormCommand,
@@ -95,6 +95,7 @@ export function useEngineActs(input: {
     const [command, another] = commands;
     if (answer._tag !== "done") return;
     if (command === undefined || another !== undefined) return;
+    const too = avalonSavedToo(answer, m);
     // A step that leaves it where it was has only been saved: naming the stage would say nothing.
     const stageAt = (to: string | undefined) =>
       row === undefined || to === undefined || to === stageOf(row)
@@ -132,6 +133,7 @@ export function useEngineActs(input: {
       if (ran?.holds !== undefined) return host.open(made);
       toastAvalonUndo({
         title: gt`Added`,
+        ...(too === null ? {} : { detail: too }),
         timeout: UNDO_FOR,
         undone: gt`Removed`,
         undo: async () => {
@@ -172,9 +174,10 @@ export function useEngineActs(input: {
     });
     const stage = stageAt(move?.to);
     // The page shows what it holds now, so with no way back there is nothing to say.
-    if (undo === null && stage === undefined) return;
+    if (undo === null && stage === undefined && too === null) return;
     toastAvalonUndo({
       title: stage === undefined ? gt`Saved` : `${stage}: ${row.title}`,
+      ...(too === null ? {} : { detail: too }),
       timeout: UNDO_FOR,
       undone: gt`Put back`,
       undo:

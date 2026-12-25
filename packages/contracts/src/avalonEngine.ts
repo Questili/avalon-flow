@@ -482,6 +482,8 @@ export const AvalonEngineActResult = Schema.Union([
     ),
     /** Said of one sent with `undoes`, when some stayed on records this person can't open. */
     stayed: Schema.optional(Words),
+    /** Their own details that were empty and have what they just gave. */
+    filled: Schema.optional(Schema.Literal("bank_details")),
   }),
   /** It looks like one that is already here. Send again with `notSameAs` to keep both. */
   Schema.TaggedStruct("same", { step: NonNegativeInt, like: Schema.Array(AvalonEngineRow) }),

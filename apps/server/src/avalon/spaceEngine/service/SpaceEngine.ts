@@ -65,6 +65,7 @@ import { unseenBy } from "./unseen.ts";
 import { settledAs } from "../settled.ts";
 import { withUnasked } from "../waits/unasked.ts";
 import { activePersonIn } from "./chatRefs.ts";
+import { fillDetails, savedStarts, unfillDetails } from "./savedDetails.ts";
 
 type People = ReadonlyArray<PersonIdentity>;
 type Answer<A> = Effect.Effect<A, AvalonChatError>;
@@ -324,7 +325,8 @@ const make = Effect.gen(function* () {
   const page = Effect.fn("SpaceEngine.page")(
     function* (people: People, input: AvalonEnginePageInput) {
       const one = yield* asker(people, input.orgId);
-      const drawn = drawPage(one, input).pipe(
+      const drawn = savedStarts(one, input.space).pipe(
+        Effect.flatMap((saved) => drawPage({ ...one, saved }, input)),
         Effect.flatMap(theirs),
         Effect.flatMap((view) => withUnasked(one, view)),
       );
@@ -377,6 +379,29 @@ const make = Effect.gen(function* () {
     }
     return;
   });
+  /** The record is saved by now, so nothing that breaks here may say it isn't. */
+  const withDetails = (
+    one: SpaceAsker,
+    via: string,
+    [command, another]: ReadonlyArray<Cmd>,
+    recordId: string | undefined,
+  ) =>
+    via !== "rpc" || command === undefined || another !== undefined
+      ? Effect.succeed(false)
+      : (command.do === "reverse"
+          ? Effect.as(unfillDetails(one, command.id), false)
+          : recordId === undefined
+            ? Effect.succeed(false)
+            : fillDetails(one, command, recordId)
+        ).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("An account couldn't be kept in the saved details", {
+              orgId: one.orgId,
+              error: String(error),
+            }).pipe(Effect.as(false)),
+          ),
+        );
+
   const act = Effect.fn("SpaceEngine.act")(
     function* (
       people: People,
@@ -425,6 +450,9 @@ const make = Effect.gen(function* () {
           _tag: "done",
           seq: outcome.seq,
           wrote: toldOf(outcome.wrote),
+          ...((yield* withDetails(one, via, commands, outcome.wrote[0]?.id))
+            ? { filled: "bank_details" as const }
+            : {}),
           ...(stays ? { stayed: SOME_STAY } : {}),
         };
       if ("ask" in outcome)

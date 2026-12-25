@@ -27,7 +27,7 @@ import { stampReads } from "../../lead/OutsideContent.ts";
 import * as AvalonPersistence from "../../persistence/AvalonPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import { hostTimeZone } from "../../triggers/avalonSchedules.ts";
-import { setProfile } from "../../work/companyProfile.ts";
+import { readProfile, setProfile } from "../../work/companyProfile.ts";
 import { timeIn } from "../../work/money.ts";
 import type { Statement } from "../../work/statements/statementTable.ts";
 import { outsideIn } from "../build/outside.ts";
@@ -1789,5 +1789,84 @@ describe("mail read by what it means", () => {
       assert.lengthOf(yield* cards(), 1);
       assert.lengthOf((yield* feeds.list([rhea], { orgId, space: "bank" })).feeds, 0);
     }).pipe(Effect.provide(withReader)),
+  );
+
+  it.effect(
+    "an account an owner adds by hand fills empty bank details, and nothing else does",
+    () =>
+      Effect.gen(function* () {
+        const { write } = yield* bank(null);
+        const { orgId, rhea, zoya } = Asks;
+        const engine = yield* SpaceEngine.SpaceEngine;
+        const details = Effect.map(readProfile(orgId), ({ bank }) => bank);
+        const account = { name: "Lark", opened_on: "2026-12-01", bank: "Lark Bank" };
+        let taps = 0;
+        const act = (who: typeof rhea, command: Record<string, unknown>) =>
+          engine.act([who], {
+            orgId,
+            requestId: `tap-${(taps += 1)}`,
+            commands: [command as never],
+          });
+        const add = (who: typeof rhea, more: Record<string, string>) =>
+          act(who, { do: "add", kind: "accounts", with: { ...account, ...more } });
+        // An agent, an import and a mail write by this road, whoever they act for.
+        yield* write([
+          {
+            do: "add",
+            kind: "accounts",
+            with: { ...account, last_digits: "1111", number: "99991111" },
+          },
+        ]);
+        yield* Effect.exit(add(zoya, { last_digits: "2222", number: "99992222" }));
+        // Money owed on a card is paid nowhere.
+        yield* add(rhea, { last_digits: "3333", number: "99993333", type: "card" });
+        assert.deepInclude(yield* details, { bankName: null, accountNumber: null });
+
+        const added = yield* add(rhea, {
+          last_digits: "2021",
+          number: "5010 0099 882021",
+          code: "LARK0001234",
+        });
+        assert.deepInclude(added, { _tag: "done", filled: "bank_details" });
+        const kept = {
+          bankName: "Lark Bank",
+          accountNumber: "50100099882021",
+          ifsc: "LARK0001234",
+        };
+        assert.deepInclude(yield* details, kept);
+        // What is there is never written over, nor made half another's.
+        const other = yield* add(rhea, { bank: "Heron", last_digits: "4444", number: "99994444" });
+        assert.notProperty(other, "filled");
+        assert.deepInclude(yield* details, kept);
+        // The Undo of the record is the Undo of both.
+        if (added._tag !== "done") return assert.fail("not added");
+        yield* act(rhea, { do: "reverse", id: added.wrote[0]!.id });
+        assert.deepInclude(yield* details, { bankName: null, accountNumber: null, ifsc: null });
+
+        // The other way round: an owner's form starts with the saved account, by its last digits.
+        yield* setProfile(
+          orgId,
+          { _tag: "person", personId: rhea.personId },
+          { bank: { bankName: "Heron Bank", accountNumber: "70000000005566" } },
+          undefined,
+        );
+        const starts = Effect.map(engine.page([rhea], { orgId, space: "bank" }), ({ blocks }) =>
+          blocks
+            .flatMap((one) => ("can" in one ? one.can : []))
+            .find((one) => one.kind === "accounts" && one.id === "add")!
+            .asks.flatMap((one) =>
+              typeof one.start === "string" && one.type._tag === "text" ? [one.start] : [],
+            ),
+        );
+        assert.deepStrictEqual(yield* starts, ["Heron Bank", "Heron Bank", "5566"]);
+        yield* write([
+          {
+            do: "add",
+            kind: "accounts",
+            with: { ...account, bank: "Heron Bank", last_digits: "5566" },
+          },
+        ]);
+        assert.deepStrictEqual(yield* starts, []);
+      }).pipe(Effect.provide(withReader)),
   );
 });

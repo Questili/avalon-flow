@@ -349,6 +349,7 @@ type Asking = {
   /** The minute it is, when whoever asks knows it. */
   readonly now?: string | undefined;
   readonly company?: (name: CompanyDetailName) => Raw;
+  readonly saved?: ((kind: string, field: string) => Raw) | undefined;
   readonly lookup: Lookup;
 };
 /**
@@ -522,7 +523,10 @@ export const addDoable = (
       ? field.ty.t === "links"
         ? [about!.id]
         : about!.id
-      : (beginsAs(asking, field, link?.name, about) ?? only ?? null);
+      : (beginsAs(asking, field, link?.name, about) ??
+        only ??
+        asking.saved?.(kindName, field.name) ??
+        null);
     const asked = {
       ...formField(
         asking,

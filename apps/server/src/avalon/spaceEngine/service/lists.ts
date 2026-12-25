@@ -35,6 +35,7 @@ import {
   typeIn,
   type Lookup,
 } from "./shapes.ts";
+import type { SavedStarts } from "./savedDetails.ts";
 import { firstOfSome, saysEveryStage } from "./stageSaid.ts";
 import { type CompanyDetailName, companyDetailValue } from "../companyDetails.ts";
 import { paidThemselves } from "./ownPaid.ts";
@@ -61,6 +62,8 @@ export type Drawing = {
         SqlError
       >
     | undefined;
+  /** What a form starts with that nobody has to type again (`savedDetails.ts`). */
+  readonly saved?: SavedStarts | undefined;
 };
 
 type BlockDef = {
@@ -115,12 +118,13 @@ export const begin = Effect.fn("SpacePages.begin")(function* (drawing: Drawing) 
   return { ...drawing, home, details, company, c: company.c, outlines, holders, rights };
 });
 export type Room = Effect.Success<ReturnType<typeof begin>>;
-export const askingOf = ({ c, rights, who, today, now, details, home }: Room) => ({
+export const askingOf = ({ c, rights, who, today, now, details, home, saved }: Room) => ({
   c,
   rights,
   me: who.id,
   today,
   now,
+  saved,
   company: (name: CompanyDetailName) => companyDetailValue(details, today, home, name),
 });
 
