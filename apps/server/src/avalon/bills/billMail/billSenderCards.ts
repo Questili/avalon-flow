@@ -16,6 +16,7 @@ import { dayIn } from "../../work/money.ts";
 import { ownerZone, startOfDay } from "../../work/recordRows.ts";
 import { billReader } from "../billReader.ts";
 import { orgOwner } from "../../work/toolNames.ts";
+import { checkHeld } from "./billSenderArrivals.ts";
 import { decisionLabel, decisionLine } from "./billSenders.ts";
 import { turnThreadSql } from "../../lead/turnThread.ts";
 
@@ -80,6 +81,8 @@ export const offer = Effect.fn("AvalonBillSenders.offerCards")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const chat = yield* AvalonChatService;
+  if (yield* isOrgPaused(orgId)) return;
+  yield* checkHeld(orgId, now);
   yield* sql.withTransaction(
     Effect.gen(function* () {
       const zone = yield* ownerZone(orgId);
@@ -91,7 +94,7 @@ export const offer = Effect.fn("AvalonBillSenders.offerCards")(function* (
       const noteCapped = Effect.gen(function* () {
         const [waiting] = yield* sql<{ one: number }>`SELECT 1 AS one FROM avalon_bill_senders
           WHERE org_id = ${orgId} AND state = 'candidate' AND widget_id IS NULL
-            AND created_at <= ${now} LIMIT 1`;
+            AND seen_count > 0 AND created_at <= ${now} LIMIT 1`;
         if (waiting === undefined) return;
         const clockDayStart = startOfDay(dayIn(yield* Clock.currentTimeMillis, zone), zone);
         const [recorded] = yield* sql<{ one: number }>`SELECT 1 AS one FROM avalon_gate_hits
@@ -111,34 +114,26 @@ export const offer = Effect.fn("AvalonBillSenders.offerCards")(function* (
       }
       const waiting = yield* sql<{
         address: string;
-        seenCount: number;
-        lastSeenAt: number;
+        subject: string;
+        receivedAt: number;
         knownBiller: number;
         unconfirmed: number;
-        automated: number;
-      }>`SELECT s.address, s.seen_count AS "seenCount", s.last_seen_at AS "lastSeenAt",
-        s.known_biller AS "knownBiller",
-        (EXISTS (
-          SELECT 1 FROM avalon_bill_sender_mail m
-          JOIN avalon_arrivals a ON a.org_id = m.org_id AND a.connection_id = m.connection_id
-            AND a.message_id = m.message_id
-          WHERE m.org_id = s.org_id AND m.address = s.address AND a.sender_check = 'not checked'
-        ) AND NOT EXISTS (
-          SELECT 1 FROM avalon_bill_sender_mail m
-          JOIN avalon_arrivals a ON a.org_id = m.org_id AND a.connection_id = m.connection_id
-            AND a.message_id = m.message_id
-          WHERE m.org_id = s.org_id AND m.address = s.address AND a.sender_check = 'passed'
-        )) AS unconfirmed,
-        EXISTS (
-          SELECT 1 FROM avalon_bill_sender_mail m
-          JOIN avalon_arrivals a ON a.org_id = m.org_id AND a.connection_id = m.connection_id
-            AND a.message_id = m.message_id
-          WHERE m.org_id = s.org_id AND m.address = s.address
-            AND a.class IN ('automated', 'automated_file', 'automated_notice')
-        ) AS automated
-      FROM avalon_bill_senders s WHERE s.org_id = ${orgId} AND s.state = 'candidate' AND s.widget_id IS NULL
-        AND s.created_at <= ${now}
-      ORDER BY unconfirmed ASC, automated DESC, s.created_at ASC, s.address ASC`;
+      }>`SELECT s.address, m.card_subject AS subject, m.received_at AS "receivedAt",
+        s.known_biller AS "knownBiller", a.sender_check IS NOT 'passed' AS unconfirmed
+      FROM avalon_bill_senders s
+      JOIN avalon_bill_sender_mail m ON m.org_id = s.org_id AND m.mail_key = (
+        SELECT held.mail_key FROM avalon_bill_sender_mail held
+        JOIN avalon_connections c ON c.org_id = held.org_id AND c.connection_id = held.connection_id
+        WHERE held.org_id = s.org_id AND held.address = s.address AND held.card_subject IS NOT NULL
+          AND c.person_id IS NULL AND c.state = 'active' AND c.removed_at IS NULL AND c.paused_at IS NULL
+        ORDER BY held.received_at DESC, held.mail_key LIMIT 1
+      )
+      LEFT JOIN avalon_arrivals a ON a.org_id = m.org_id AND a.connection_id = m.connection_id
+        AND a.message_id = m.message_id
+      WHERE s.org_id = ${orgId} AND s.state = 'candidate' AND s.widget_id IS NULL
+        AND s.created_at <= ${now} AND s.seen_count > 0
+      ORDER BY unconfirmed ASC, (a.class IN ('automated', 'automated_file', 'automated_notice')) DESC,
+        s.created_at ASC, s.address ASC`;
       const candidates: Array<(typeof waiting)[number]> = [];
       let capped = false;
       for (const candidate of waiting) {
@@ -175,15 +170,13 @@ export const offer = Effect.fn("AvalonBillSenders.offerCards")(function* (
         address: string;
       }>`SELECT address FROM avalon_bill_senders
         WHERE org_id = ${orgId} AND state = 'approved' ORDER BY address`).map((row) => row.address);
-      for (const { address, seenCount, lastSeenAt, knownBiller, unconfirmed } of candidates) {
-        const date = formatAvalonWhen(lastSeenAt, "date", {
+      for (const { address, subject, receivedAt, knownBiller, unconfirmed } of candidates) {
+        const date = formatAvalonWhen(receivedAt, "date", {
           zone,
           locale: yield* textLocale(orgId),
         });
         const seen =
-          seenCount === 1
-            ? `Avalon Flow saw 1 mail from this address that looks like a bill, on ${date}.`
-            : `Avalon Flow saw ${seenCount} mails from this address that look like bills, the newest on ${date}.`;
+          subject === "" ? `Mail with no subject, ${date}.` : `Subject “${subject}”, ${date}.`;
         const resembling = approvedSenders.find((one) =>
           domainResembles(domainOf(address), domainOf(one)),
         );
@@ -215,8 +208,8 @@ export const offer = Effect.fn("AvalonBillSenders.offerCards")(function* (
                 ? []
                 : [`This is NOT your approved billing address ${resembling}.`]),
               ...(knownBiller === 1 ? ["Avalon Flow filed a bill from this sender before."] : []),
-              "Bills from this exact address, and any Avalon Flow held from it in the last 30 days, become suggested expenses, flagged when the mail server couldn't confirm the sender.",
-              "Nothing counts in Money until you keep it.",
+              "Approval lets Avalon Flow suggest expenses from this address, including mail held for up to 30 days.",
+              "Only expenses you keep count in Money.",
             ].join(" ");
             return {
               question: title,
