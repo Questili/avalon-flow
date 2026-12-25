@@ -774,7 +774,7 @@ export function AvalonConnectionPage(props: {
             input: { orgId, connectionId: connection.connectionId, to: "mine" },
           }).then((done) => {
             if (AsyncResult.isSuccess(done)) props.onRemoved();
-            else setAside(avalonFailureText(done, m(MINE.moving), undefined, m));
+            else setAside(avalonFailureText(done, m(MINE.moveFailed), undefined, m));
           });
         }}
         onClose={() => setTaking(false)}

@@ -308,7 +308,7 @@ function AvalonDeviceRows(
 }
 
 /**
- * The owner's Sign out of this browser, last in Profile where a teammate has Leave. It asks
+ * The owner's Sign out of this browser, last in Profile, where a teammate has their own. It asks
  * first, saying whether their other devices stay signed in or, on the last one, how they get back in.
  * The host lets the owner sign a session out only from one that manages access.
  */
