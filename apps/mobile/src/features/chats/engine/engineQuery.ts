@@ -1,5 +1,5 @@
 import type { AvalonViewQuery } from "@t3tools/client-runtime/avalon/engine/lists";
-import type { AvalonEngineColumn, AvalonEngineRow } from "@t3tools/contracts";
+import type { AvalonEngineColumn, AvalonEnginePageView, AvalonEngineRow } from "@t3tools/contracts";
 
 export type EngineFilter = NonNullable<AvalonViewQuery["filters"]>[number];
 
@@ -91,6 +91,17 @@ export function engineSearchTargets(input: {
     return hasOwnSavedSearch ? [] : [list.id];
   });
 }
+
+/** Words typed while a page loaded, once it shows whether it has anything to search. */
+export const engineEarlySearch = (
+  page: Pick<AvalonEnginePageView, "about" | "blocks" | "unused">,
+  typed: string,
+): string =>
+  page.about === undefined &&
+  page.unused !== true &&
+  page.blocks.some((block) => block._tag === "list")
+    ? typed
+    : "";
 
 /**
  * Synchronizes a newly opened tab with an active page-bar search unless the tab holds its own

@@ -1472,8 +1472,10 @@ export function* decideInTurns(
   for (const one of sent.values()) {
     const { rec } = one;
     if (!rec.repeated || rec.undone || made.has(rec.id)) continue;
+    const hasOwnNext = s.by[rec.kind]!.some((o) => !o.undone && o.repeatOf === rec.id);
     const isNext = nextTo(c.kinds[rec.kind]!, rec);
     if (
+      hasOwnNext ||
       ![...sent.values()].some(
         ({ rec: o }) =>
           o.undone && o.kind === rec.kind && (o.repeatOf ? o.repeatOf === rec.id : isNext(o)),

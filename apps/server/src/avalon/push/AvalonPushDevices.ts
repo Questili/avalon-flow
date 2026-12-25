@@ -190,6 +190,8 @@ const make = Effect.gen(function* () {
           withdraws = excluded.withdraws,
           session_id = excluded.session_id,
           proof_key_thumbprint = excluded.proof_key_thumbprint,
+          created_at = CASE WHEN avalon_push_devices.person_id = excluded.person_id
+            THEN avalon_push_devices.created_at ELSE excluded.created_at END,
           updated_at = excluded.updated_at
         WHERE avalon_push_devices.person_id = excluded.person_id OR ${unusable(now)}
           OR (avalon_push_devices.proof_key_thumbprint = excluded.proof_key_thumbprint AND NOT EXISTS (

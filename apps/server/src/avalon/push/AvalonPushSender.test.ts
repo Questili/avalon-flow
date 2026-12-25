@@ -5251,6 +5251,47 @@ roles:
     },
   );
 
+  it.effect(
+    "taking over a released device token resets created_at so recovery skips pre-takeover events",
+    () => {
+      const apns = makeApns();
+      return Effect.gen(function* () {
+        const { devices, sql, sender } = yield* seedTopical;
+        const earlier = Date.parse(T);
+        // Owner registered ownerPhone earlier; a message for member arrived before member owned it.
+        yield* sql`UPDATE avalon_push_devices SET created_at = ${earlier}
+          WHERE org_id = ${orgId} AND token = ${ownerPhone}`;
+        yield* pairChat(sql);
+        const msgId = yield* postMessage(
+          sql,
+          { personId: owner, memberId: "m_owner_pair" },
+          "posted",
+          { chatId: "chat_pair", body: "Before member signed in on this phone" },
+        );
+        yield* sql`UPDATE avalon_messages SET created_at = ${DateTime.formatIso(
+          DateTime.makeUnsafe(earlier + 60_000),
+        )} WHERE org_id = ${orgId} AND message_id = ${msgId}`;
+        // Owner's session is revoked; later, member signs in on the same phone token.
+        yield* sql`UPDATE auth_sessions SET revoked_at = ${T} WHERE session_id = 'sess-owner-phone'`;
+        yield* devices.register(caller("sess-member", member), {
+          orgId,
+          token: ownerPhone,
+          platform: "ios",
+          apsEnvironment: "development",
+          withdraws: true,
+        });
+        const [row] = yield* sql<{ created_at: number; person_id: string }>`
+          SELECT created_at, person_id FROM avalon_push_devices
+          WHERE org_id = ${orgId} AND token = ${ownerPhone}`;
+        assert.strictEqual(row?.person_id, member);
+        assert.isAbove(row?.created_at ?? 0, earlier + 60_000);
+        apns.sent.length = 0;
+        yield* sender.recover;
+        assert.isEmpty(apns.sent.filter((push) => push.token === ownerPhone));
+      }).pipe(Effect.provide(build(apns)));
+    },
+  );
+
   it.effect("the recovery pass withdraws what a restart's lost batch held, then is silent", () => {
     const apns = makeApns();
     return Effect.gen(function* () {

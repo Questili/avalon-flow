@@ -66,3 +66,34 @@ export function avalonWorkReadState<A>(
     ? { _tag: "failed", cause: result.cause }
     : { _tag: "loading" };
 }
+
+/** What stands where a list's rows would be; null once there are rows. */
+export type AvalonWorkListGap =
+  | "loading"
+  | "offline"
+  | "failed"
+  | "refused"
+  | "device"
+  | "gone"
+  | "empty"
+  | null;
+
+/**
+ * Nothing on a list page can mean that there is nothing, or that nothing was heard. `stale` says
+ * that what is here, even "nothing yet", may be behind.
+ */
+export function avalonWorkListView(
+  state: AvalonWorkReadState<unknown>,
+  here: { readonly count: number; readonly offline: boolean },
+): { readonly gap: AvalonWorkListGap; readonly stale: boolean } {
+  switch (state._tag) {
+    case "ready":
+      return { gap: here.count === 0 ? "empty" : null, stale: state.stale || here.offline };
+    case "refused":
+      return { gap: state.device === true ? "device" : "refused", stale: false };
+    case "gone":
+      return { gap: "gone", stale: false };
+    default:
+      return { gap: here.offline ? "offline" : state._tag, stale: false };
+  }
+}

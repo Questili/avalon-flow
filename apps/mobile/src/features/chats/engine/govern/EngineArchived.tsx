@@ -5,7 +5,13 @@ import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import type { AvalonWorkReadState } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import { formatAvalonWhen, type AvalonEngineArchived } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react-native";
-import { type ComponentProps, type ReactNode, useState } from "react";
+import {
+  type ComponentProps,
+  type ReactNode,
+  type Ref,
+  useImperativeHandle,
+  useState,
+} from "react";
 
 import { Button } from "../../../../components/ui/Button";
 import * as Dialog from "../../../../components/ui/Dialog";
@@ -37,24 +43,38 @@ import {
   useAvalonEngineOwner,
 } from "./useAvalonEngineGovern";
 
-/** Archived engine Spaces for owners; empty and zero RPCs for everyone else. */
-export function EngineArchivedSpaces(props: {
+/** Reads the archived Spaces again, for a page that pulls them with its own list. */
+export interface EngineArchivedRead {
+  readonly refresh: () => Promise<void>;
+}
+interface ArchivedSpacesProps {
   readonly target: AvalonWorkTarget;
-  readonly children: (spaces: ReadonlyArray<AvalonEngineArchived>) => ReactNode;
-}) {
-  return useAvalonEngineOwner(props.target.environmentId) ? (
-    <OwnersArchived {...props} />
+  readonly ref?: Ref<EngineArchivedRead> | undefined;
+  readonly children: (
+    spaces: ReadonlyArray<AvalonEngineArchived>,
+    /** They couldn't be read, so none here doesn't mean none. */
+    failed: { readonly cause: unknown; readonly retry: () => void } | null,
+  ) => ReactNode;
+}
+
+/** Archived engine Spaces for owners; empty and zero RPCs for everyone else. */
+export function EngineArchivedSpaces({ target, ref, children }: ArchivedSpacesProps) {
+  return useAvalonEngineOwner(target.environmentId) ? (
+    <OwnersArchived target={target} ref={ref}>
+      {children}
+    </OwnersArchived>
   ) : (
-    props.children([])
+    children([], null)
   );
 }
 
-function OwnersArchived(props: {
-  readonly target: AvalonWorkTarget;
-  readonly children: (spaces: ReadonlyArray<AvalonEngineArchived>) => ReactNode;
-}) {
-  const { archived } = useAvalonEngineArchive(props.target);
-  return props.children(archived._tag === "ready" ? archived.value.spaces : []);
+function OwnersArchived({ target, ref, children }: ArchivedSpacesProps) {
+  const { archived, refresh } = useAvalonEngineArchive(target);
+  useImperativeHandle(ref, () => ({ refresh }), [refresh]);
+  return children(
+    archived._tag === "ready" ? archived.value.spaces : [],
+    archived._tag === "failed" ? { cause: archived.cause, retry: refresh } : null,
+  );
 }
 
 /** Shared body for an archived Space, used on both a gone Space route and a live-archived clash. */

@@ -25,6 +25,7 @@ import { avalonHaptics } from "../avalonHaptics";
 import { useAvalonHostAt } from "../state/useAvalonHost";
 import { useAvalonWorkZone, type AvalonWorkTarget } from "../state/useAvalonWork";
 import { EngineDraft } from "./EngineDraft";
+import { engineDraftBack, engineDraftLeave } from "./engineDraftWays";
 import { EngineTryAs } from "./EngineTryAs";
 import { EngineWaiting } from "./EngineWaiting";
 import { useAvalonEngineOwner } from "./govern/useAvalonEngineGovern";
@@ -70,7 +71,9 @@ export function AvalonEngineDraftPage(props: {
   const studio = read._tag === "ready" ? read.value : null;
   const watch = useAvalonEngineDraftWatch(target, draftId, owner && draft._tag !== "refused");
   const pulse = watch._tag === "ready" ? watch.value : null;
-  const gone = !held.discarding && (draft._tag === "gone" || watch._tag === "gone");
+  /** Discarded here, once its reader had gone on to another screen. */
+  const [discarded, setDiscarded] = useState(false);
+  const gone = discarded || (!held.discarding && (draft._tag === "gone" || watch._tag === "gone"));
   useAvalonDraftGone(gone, held.refreshShown);
   const page = useAvalonEngineDraftTryPage(target, {
     draftId,
@@ -152,7 +155,8 @@ export function AvalonEngineDraftPage(props: {
                 return again();
               }
               avalonHaptics.success();
-              openLive(value.space, result.asks);
+              if (!engineDraftLeave(navigation, () => openLive(value.space, result.asks)))
+                void again();
             })
           }
           onConnect={() => navigation.navigate("AvalonConnections", { ...target })}
@@ -166,7 +170,10 @@ export function AvalonEngineDraftPage(props: {
                       return Dialog.alert(problem);
                     }
                     avalonHaptics.success();
-                    navigation.dispatch(StackActions.popTo("AvalonAllSpaces", target));
+                    const left = engineDraftBack(navigation, () =>
+                      navigation.dispatch(StackActions.replace("AvalonAllSpaces", target)),
+                    );
+                    if (!left) setDiscarded(true);
                   })
               : null
           }
