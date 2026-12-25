@@ -505,19 +505,34 @@ async function main(): Promise<void> {
   const tla = resolveTlaCommand();
   console.log(`Running ${selected.length} Avalon Flow TLA-ts model(s) via ${tla.label}...`);
 
+  // Start the longest models first so parallel runs don't leave a slow model trailing alone.
+  const slowModelsFirst: ReadonlyArray<string> = [
+    "mobile-sync-deeplink",
+    "client-chat-outbox",
+    "people-access",
+    "mail-memory-dream",
+    "multi-device-auth",
+    "push-deferrals",
+  ];
+
   // Results keep the selection's order; up to `jobs` checkers run at once.
   const startedAt = Date.now();
   const results = new Array<ModelRunResult>(selected.length);
+  const queue = selected
+    .map((model, index) => {
+      const rank = slowModelsFirst.indexOf(model.name);
+      return { model, index, rank: rank === -1 ? slowModelsFirst.length : rank };
+    })
+    .toSorted((a, b) => a.rank - b.rank || a.index - b.index);
   let next = 0;
   const worker = async () => {
-    while (next < selected.length) {
-      const index = next;
+    while (next < queue.length) {
+      const item = queue[next]!;
       next += 1;
-      const model = selected[index]!;
-      const result = await runModel(tla, model);
-      results[index] = result;
+      const result = await runModel(tla, item.model);
+      results[item.index] = result;
       if (!result.passed && result.failureSummary !== null) {
-        console.error(`\n[FAIL] ${model.name}: ${result.failureSummary}`);
+        console.error(`\n[FAIL] ${item.model.name}: ${result.failureSummary}`);
       }
     }
   };

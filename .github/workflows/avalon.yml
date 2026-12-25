@@ -202,8 +202,7 @@ jobs:
           fi
           echo "Avalon models gate passed (select=$SELECT_RESULT, models=$MODELS_RESULT)."
 
-  # Every TLA-ts model on every change: pure Node, no Java, a few minutes of CPU spread over the
-  # runner's cores. A model imports pure helpers from client-runtime, so only that package installs.
+  # Every TLA-ts model on every change: pure Node, no Java, no workspace install needed.
   tla-ts:
     name: Avalon TLA-ts models
     if: github.event_name != 'schedule'
@@ -216,7 +215,7 @@ jobs:
       - name: Setup Vite+
         uses: ./.github/actions/setup-ci-deps
         with:
-          install-args: --filter=@t3tools/client-runtime...
+          install: "false"
 
       # One fetch of the pinned checker (TLA_TS_VERSION in the runner) before the parallel run finds it.
       - name: Fetch TLA-ts

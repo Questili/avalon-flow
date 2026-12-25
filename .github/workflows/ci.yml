@@ -99,24 +99,9 @@ jobs:
           npm ci --prefix ops/avalon/agent --ignore-scripts --no-audit --no-fund
           npm ci --prefix verification/avalon/ui --ignore-scripts --no-audit --no-fund
 
-      # Files/dependencies are repo-wide; export checks cover clean workspaces only.
-      - name: Check unused code
-        run: vp run knip:check
-
-      - name: Check generated GitHub GraphQL operations
-        run: vp run --filter @t3tools/source-control-github generate --check
-
-      - name: Check generated Expo GraphQL operations
-        run: vp run --filter t3 generate --check
-
-      - name: Check generated Linear GraphQL operations
-        run: vp run --filter @t3tools/issue-tracker-linear generate --check
-
-      - name: Check generated HTML preview assets
-        run: vp run html-render:generate --check
-
-      - name: Check i18n catalogs
-        run: vp run i18n:check
+      # Unused code, generated files and i18n catalogs run together across the runner's cores.
+      - name: Check unused code, generated files, and i18n catalogs
+        run: node scripts/avalon-lint-precheck.ts
 
       # Format, lint and type errors in one pass, with the Effect diagnostics.
       - name: Check
@@ -451,11 +436,15 @@ jobs:
   test_mobile:
     permissions:
       contents: read
-    name: Test Mobile
+    name: Test Mobile ${{ matrix.shard }}
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.test_mobile != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -469,14 +458,15 @@ jobs:
       - name: Setup Vite+
         uses: ./.github/actions/setup-ci-deps
         with:
-          save-pnpm-store: "false"
+          install-args: --filter=@t3tools/mobile... --filter=@t3tools/scripts... --filter=@t3tools/monorepo
+          save-pnpm-store: ${{ matrix.shard == 1 && 'true' || 'false' }}
           save-vite-plus: "false"
 
       - name: Test
         run: |
           set -o pipefail
           # The runner's trace writer can crash on surrogate pairs in test output.
-          vp run --filter @t3tools/mobile test 2>&1 | python3 -u -c '
+          vp run --filter @t3tools/mobile test --shard ${{ matrix.shard }}/${{ strategy.job-total }} 2>&1 | python3 -u -c '
           import sys
           for line in sys.stdin:
               sys.stdout.write(line.encode("ascii", "backslashreplace").decode("ascii"))
@@ -514,7 +504,8 @@ jobs:
       - name: Setup Vite+
         uses: ./.github/actions/setup-ci-deps
         with:
-          save-pnpm-store: "false"
+          install-args: --filter=@t3tools/web... --filter=@t3tools/scripts... --filter=@t3tools/monorepo
+          save-pnpm-store: ${{ matrix.shard == 1 && 'true' || 'false' }}
           save-vite-plus: "false"
           task-cache-read-token: ${{ secrets.T3_TASK_CACHE_READ_TOKEN }}
 
@@ -628,7 +619,8 @@ jobs:
         if: steps.changes.outputs.test_server != 'false'
         uses: ./.github/actions/setup-ci-deps
         with:
-          save-pnpm-store: "false"
+          install-args: --filter=t3... --filter=!@t3tools/web --filter=@t3tools/scripts... --filter=@t3tools/monorepo
+          save-pnpm-store: ${{ matrix.shard == 1 && 'true' || 'false' }}
           save-vite-plus: "false"
           task-cache-read-token: ${{ secrets.T3_TASK_CACHE_READ_TOKEN }}
 
@@ -859,6 +851,7 @@ jobs:
       - name: Setup Vite+
         uses: ./.github/actions/setup-ci-deps
         with:
+          install-args: --filter=@t3tools/scripts...
           save-pnpm-store: "false"
           save-vite-plus: "false"
           task-cache-read-token: ${{ secrets.T3_TASK_CACHE_READ_TOKEN }}

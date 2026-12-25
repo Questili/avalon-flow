@@ -1,4 +1,11 @@
 import { mSource, msg, type M } from "gt-i18n";
+import {
+  avalonLeftEverything,
+  avalonSignOutGroup,
+  type AvalonExitCandidate,
+} from "./avalonDeviceGroup.ts";
+
+export { avalonLeftEverything, avalonSignOutGroup, type AvalonExitCandidate };
 
 /** What an Avalon client calls the thing it runs on, in sentences about that device. */
 export type AvalonDevice = "browser" | "phone";
@@ -191,15 +198,6 @@ export function avalonReplacedComputers<Id extends string>(
     .map((old) => old.environmentId);
 }
 
-/** A computer This phone lists, as its Sign out sees it. */
-export interface AvalonExitCandidate<Id extends string = string> {
-  readonly environmentId: Id;
-  readonly label: string;
-  /** The team it answered with, live or last saved; null when it never said. */
-  readonly team: string | null;
-  readonly connected: boolean;
-}
-
 /**
  * The computers that carry a "Sign out of <team>": one per team, the one Avalon opens on first, then
  * a connected one. A row that isn't connected and never named its team is no team to leave, so
@@ -217,31 +215,6 @@ export function avalonSignOutExits<Id extends string>(
     .sort((a, b) => rank(a) - rank(b))
     .filter((one, index, all) => all.findIndex((other) => teamOf(other) === teamOf(one)) === index)
     .map((one) => one.environmentId);
-}
-
-/** Every computer the phone `held` is in `left`: the phone has no team now and starts over at Welcome. */
-export const avalonLeftEverything = <Id extends string>(
-  held: ReadonlyArray<Id>,
-  left: ReadonlyArray<Id>,
-) => held.every((id) => left.includes(id));
-
-/**
- * What one "Sign out of <team>" leaves: every computer this phone holds for that team, the pressed
- * one first. Leaving only that one would hand its Sign out to the next copy of the team.
- */
-export function avalonSignOutGroup<Id extends string>(
-  computers: ReadonlyArray<AvalonExitCandidate<Id>>,
-  exitId: Id,
-): ReadonlyArray<Id> {
-  const exit = computers.find((one) => one.environmentId === exitId);
-  if (exit === undefined) return [];
-  const teamOf = (one: AvalonExitCandidate<Id>) => one.team ?? one.label;
-  return [
-    exitId,
-    ...computers
-      .filter((one) => one.environmentId !== exitId && teamOf(one) === teamOf(exit))
-      .map((one) => one.environmentId),
-  ];
 }
 
 /**

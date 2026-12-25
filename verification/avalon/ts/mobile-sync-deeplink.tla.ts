@@ -5,7 +5,7 @@
 import {
   avalonLeftEverything,
   avalonSignOutGroup,
-} from "../../../packages/client-runtime/src/avalon/avalonDevice.ts";
+} from "../../../packages/client-runtime/src/avalon/avalonDeviceGroup.ts";
 
 // Wi-Fi, cellular and the relay differ only in route: the outbox sees a socket that is up or down.
 // chats/state/avalonChatStack.ts is copied below: importing it makes CI install Expo for its tsconfig.
