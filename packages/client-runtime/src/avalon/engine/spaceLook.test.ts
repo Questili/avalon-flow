@@ -90,6 +90,14 @@ describe("a Space's page at first sight", () => {
     expect(shown(pageOf([total("owed", money(0), { partly: true })], mine!))).toEqual(["owed"]);
   });
 
+  it("has no totals while a search is on, since they count what it leaves out", () => {
+    const totals = [total("owed", money(900)), total("won", 4)];
+    const found = avalonCalmTotals(pageOf(totals, mine!), true);
+    expect(found.look.blocks.map((one) => one._tag)).toEqual(["list"]);
+    expect(found.held).toBe(0);
+    expect(shown(avalonCalmTotals(pageOf(totals, mine!)).look)).toEqual(["owed"]);
+  });
+
   it("stands lists under each other, late first and empty ones left out", () => {
     const plain = mine!.rows.map(({ late: _late, ...row }) => ({ ...row, done: false }));
     const calm: AvalonEngineListBlock = { ...mine!, columns: [], facts: {}, rows: plain };

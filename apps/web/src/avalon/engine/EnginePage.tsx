@@ -274,8 +274,9 @@ function useEngineScreen(
   const context: AvalonLookContext = { now: host.now, zone: host.zone, me: host.me, locale, m };
   const [allTotals, setAllTotals] = useState(false);
   const whole = spaceLook(page, context);
-  const calm = avalonCalmTotals(whole);
-  const look = allTotals ? whole : calm.look;
+  const [searching, setSearching] = useState(false);
+  const calm = avalonCalmTotals(whole, searching);
+  const look = allTotals && !searching ? whole : calm.look;
   const own = page.blocks.filter((one) => one._tag === "list");
   const said = new Set(
     look.blocks.flatMap((one) =>
@@ -376,6 +377,7 @@ function useEngineScreen(
           landed={landed?.id}
           glance={glance.get(place)}
           onShowAll={() => setOpened(block.id)}
+          onSearching={setSearching}
         />
       )}
     </host.ListRead>

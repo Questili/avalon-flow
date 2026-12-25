@@ -308,8 +308,9 @@ function Page(
     }),
   });
   const whole = isShort ? plain : read;
-  const calm = avalonCalmTotals(whole);
-  const look = allTotals ? whole : calm.look;
+  const searching = typed.trim() !== "";
+  const calm = avalonCalmTotals(whole, searching);
+  const look = allTotals && !searching ? whole : calm.look;
   const tabs = useAvalonPageTabs(look, page.seq, props.landed ?? null, stacked);
   const alone = look.blocks.find((block) => block._tag === "list" && block.id === opened);
   const can = stacked && alone?._tag === "list" ? avalonTabActs(look.can, alone) : tabs.can;
@@ -333,7 +334,7 @@ function Page(
     `${clock.isoDay}T${two(clock.hour)}:${two(clock.minute)}`,
     {
       picked: tabs.picked,
-      searching: typed.trim() !== "",
+      searching,
       narrowed: (id) => Boolean(lists.get(id)?.query.filters?.length),
       // Choosing goes through the whole list.
       whole: choosing?.list,
