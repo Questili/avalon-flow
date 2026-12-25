@@ -56,6 +56,7 @@ import {
   readProfile,
   setPrintLook,
   setProfile,
+  UNNAMED_ORG,
 } from "../../work/companyProfile.ts";
 import { makeSpaceBuild, SpaceBuildHost } from "../build/build.ts";
 import { sqlDrafts } from "../build/drafts.ts";
@@ -1429,6 +1430,7 @@ describe("SpacePrints", () => {
   it.effect("a page given out before the company had a name carries the one it has since", () =>
     Effect.gen(function* () {
       const { invoiceId } = yield* seedCompany();
+      yield* (yield* SqlClient.SqlClient)`UPDATE avalon_orgs SET name = ${UNNAMED_ORG}`;
       const company = (patch: ProfilePatch) =>
         setProfile(orgId, { _tag: "person", personId: rhea.personId }, patch, undefined);
       const bank = { accountName: null, accountNumber: null, ifsc: null, upi: null };
@@ -1438,18 +1440,24 @@ describe("SpacePrints", () => {
       ]);
       const prints = yield* SpacePrints.SpacePrints;
       const page = Effect.gen(function* () {
-        yield* prints.print([rhea], { orgId, space: "invoices", record: invoiceId });
+        const { lacks } = yield* prints.print([rhea], {
+          orgId,
+          space: "invoices",
+          record: invoiceId,
+        });
         const { company: from, pay } = lastSheet!.data;
-        return { name: from.name, address: from.address, pay };
+        return { name: from.name, address: from.address, pay, lacks };
       });
       const bare = yield* page;
       assert.deepStrictEqual([bare.address, bare.pay], [[], []]);
+      assert.deepStrictEqual(bare.lacks, ["name", "address", "account"]);
 
       const account = { accountName: "Harbour LLP", accountNumber: "111222" };
       yield* company({ legalName: "Harbour LLP", address: "1 Hill Road", bank: account });
       const filled = yield* page;
       assert.deepStrictEqual([filled.name, filled.address], ["Harbour LLP", ["1 Hill Road"]]);
       assert.include(filled.pay.join(), "111222");
+      assert.isUndefined(filled.lacks);
     }).pipe(Effect.provide(makeFullLayer())),
   );
 
