@@ -509,6 +509,15 @@ function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
       (row.cells[STAGE] === one.column.type.of[0]?.id ||
         (one.column.quiet !== undefined &&
           block.can.some((can) => can.id === block.facts?.tick && can.to === row.cells[STAGE]))));
+  // The lane it stands in is its stage; a status worked out from that says the same word again.
+  const by =
+    plan.group === undefined ? undefined : block.columns.find((one) => one.name === plan.group);
+  const lane = by === undefined ? null : avalonCellText(by.type, row.cells[by.name], context);
+  const isLaneSaid = (one: AvalonCellLook) =>
+    one.column.worked &&
+    one.column.type._tag === "choice" &&
+    one.text !== null &&
+    one.text === lane;
   // A job known by its number and its name needs both before any other fact.
   const names = row.title.split(PARTED);
   const isNamePart = (one: AvalonCellLook) =>
@@ -530,6 +539,7 @@ function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
         one.name !== plan.group &&
         !isLateWord(one) &&
         !isStepSaid(one) &&
+        !isLaneSaid(one) &&
         SECOND[one.role] !== undefined,
     )
     .sort((a, b) => Number(isNamePart(b)) - Number(isNamePart(a)) || rank(a) - rank(b))
