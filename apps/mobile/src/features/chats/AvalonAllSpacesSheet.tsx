@@ -249,9 +249,11 @@ function AvalonAllSpaces({ target }: { readonly target: AvalonWorkTarget }) {
               }
             />
 
-            <ListSection>
-              <ListActionRow tone="accent" icon="plus" label={gt`New Space`} onPress={openNew} />
-            </ListSection>
+            {mayStart ? (
+              <ListSection>
+                <ListActionRow tone="accent" icon="plus" label={gt`New Space`} onPress={openNew} />
+              </ListSection>
+            ) : null}
 
             {dock.customized ? (
               <ListSection>
