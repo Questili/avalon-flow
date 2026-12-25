@@ -13940,6 +13940,7 @@
   "e0f6af4a46504535": "Invite teammates with just the Spaces they need; everyone else stays focused on their own chats.",
   "3e599802901a5965": "暂时没有可登录的内容",
   "d8da4e798b2c2f75": ["请让管理 ", ["environment"], " 的人在那里设置一个 AI 账户。"],
+  "91fc4222f7a7c942": "你的智能体使用你自己的 AI 账户运行。请登录其中一个。",
   "5682adc26bd4d0fc": [["environment"], " 上尚未就绪。请让管理它的人进行设置。"],
   "72894e656164ec2d": "静音开始时间",
   "74b49bed2a2c8e5c": "静音结束时间",

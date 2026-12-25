@@ -67,6 +67,9 @@ export function ProviderAuthenticationSection({
   const terminalSending = useRef(false);
   const auth = query.data;
   const interaction = auth?.interaction;
+  // What the server takes with none chosen; an ACP agent can be set to start with another.
+  const first = provider.driver === "acpRegistry" ? undefined : auth?.methods?.[0];
+  const others = auth?.methods?.filter((method) => method !== first);
   const active =
     auth?.phase === "starting" || auth?.phase === "waiting" || auth?.phase === "verifying";
   const signedIn =
@@ -220,14 +223,13 @@ export function ProviderAuthenticationSection({
               <SelectTrigger size="sm" aria-label={gt`Sign-in method`} className="w-auto min-w-44!">
                 <SelectValue>
                   {auth?.methods?.find((method) => method.id === methodId)?.name ??
+                    first?.name ??
                     gt`Provider default`}
                 </SelectValue>
               </SelectTrigger>
               <SelectPopup>
-                <SelectItem value="">
-                  <T>Provider default</T>
-                </SelectItem>
-                {auth?.methods?.map((method) => (
+                <SelectItem value="">{first?.name ?? <T>Provider default</T>}</SelectItem>
+                {others?.map((method) => (
                   <SelectItem key={method.id} value={method.id}>
                     {method.name}
                   </SelectItem>

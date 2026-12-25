@@ -111,7 +111,7 @@ Look for `Issued client pairing token <id>.`, then `Token:`, **`Pair URL: https:
 
 ### The owner signs in to an AI account
 
-In the app: **Settings → Team & agents → AI accounts**, then sign in. For Claude, the host runs Claude's own `claude auth login` and the owner pastes the whole one-time code from claude.ai into the app, including the part after `#`; no terminal is needed. Codex is listed, and signs in the same way, once the owner has turned on **Let agents use OpenAI** (under **Settings → Team & agents → Agents** on the web, or **AI accounts** or **Agents** on the phone).
+In the app: **Settings → Team & agents → AI accounts**, then sign in. For Claude, the host runs Claude's own `claude auth login` and the owner pastes the whole one-time code from claude.ai into the app, including the part after `#`; no terminal is needed. For Codex, the app shows a code to enter at OpenAI.
 
 **You should see** `OK account: signed in` from `health.sh`.
 
