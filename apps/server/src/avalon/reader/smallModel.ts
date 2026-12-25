@@ -9,11 +9,13 @@ export class SmallModelUnavailable extends Schema.TaggedError<SmallModelUnavaila
   "SmallModelUnavailable",
   {
     generationDetail: Schema.optionalKey(Schema.String),
+    /** There is no model to ask, so asking again soon won't help. */
+    isMissing: Schema.optionalKey(Schema.Literal(true)),
     cause: Schema.optionalKey(Schema.Defect()),
   },
 ) {}
 
-class SmallModelUnparsable extends Schema.TaggedError<SmallModelUnparsable>()(
+export class SmallModelUnparsable extends Schema.TaggedError<SmallModelUnparsable>()(
   "SmallModelUnparsable",
   {},
 ) {}

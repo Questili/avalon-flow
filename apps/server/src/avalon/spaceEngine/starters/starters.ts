@@ -16,6 +16,19 @@ export const STARTERS = [
   "overview",
 ] as const;
 
+/**
+ * Texts that shipped before a version put live wrote down which one it goes by, oldest first. Nothing
+ * joins them: a company that started since says so itself. One may go once no company is left whose
+ * Space went live before that and never took a newer one.
+ */
+export const BEFORE = [
+  "before/bank.1",
+  "before/invoices.1",
+  "before/invoices.2",
+  "before/spending.1",
+  "before/spending.2",
+] as const;
+
 /** What each is for, in a line, for someone choosing one. */
 export const STARTER_WORDS: Readonly<Record<(typeof STARTERS)[number], string>> = {
   clients: "Who you work for, the people there, and when you last spoke.",
@@ -32,12 +45,20 @@ export const STARTER_WORDS: Readonly<Record<(typeof STARTERS)[number], string>> 
 export const starterWords = (space: string) =>
   STARTER_WORDS[space as (typeof STARTERS)[number]] ?? "";
 
+export const isStarter = (space: string) => (STARTERS as ReadonlyArray<string>).includes(space);
+
 export const starterSources = (): ReadonlyArray<Source> =>
   STARTERS.map((space) => ({
     space,
     version: 1,
     body: bodyOf(space),
   }));
+
+/** Every text of this Space a company may have started from without a word about it, oldest first. */
+export const textsBefore = (space: string): ReadonlyArray<string> => [
+  ...BEFORE.flatMap((one) => (one.startsWith(`before/${space}.`) ? [bodyOf(one)] : [])),
+  ...(isStarter(space) ? [bodyOf(space)] : []),
+];
 
 let read:
   | ReadonlyArray<{ readonly source: Source; readonly kinds: ReadonlyArray<string> }>

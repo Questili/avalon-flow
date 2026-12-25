@@ -850,6 +850,28 @@ export const AvalonEngineRpcs = [
     ]),
     error,
   }),
+  /**
+   * What the ready-made Space it began from is called, while that has something that fits this one.
+   * Asked by itself, since trying that out takes a moment.
+   */
+  Rpc.make("avalon.engine.newer", {
+    payload: OneSpace,
+    success: Schema.Struct({ name: Schema.optional(Words) }),
+    error,
+  }),
+  /**
+   * Drafts what is new in the ready-made Space it began from, over everything changed here since. As
+   * any draft it takes its own check, card and tap. `waits`: another draft is there, and `overDraft`
+   * replaces it.
+   */
+  Rpc.make("avalon.engine.takeNewer", {
+    payload: Schema.Struct({ ...OneSpace.fields, overDraft }),
+    success: Schema.Union([
+      Schema.TaggedStruct("draft", { draft: AvalonEngineDraftView }),
+      Schema.TaggedStruct("waits", {}),
+    ]),
+    error,
+  }),
   ...AvalonEngineNotesRpcs,
   ...AvalonEngineHistoryRpcs,
   ...AvalonEnginePrintRpcs,
@@ -880,5 +902,7 @@ export const AVALON_ENGINE_RPC_SCOPES = {
   "avalon.engine.archived": AuthAvalonChatScope,
   "avalon.engine.archive": AuthAvalonChatScope,
   "avalon.engine.bringBack": AuthAvalonChatScope,
+  "avalon.engine.newer": AuthAvalonChatScope,
+  "avalon.engine.takeNewer": AuthAvalonChatScope,
   ...AVALON_ENGINE_TRIGGER_RPC_SCOPES,
 } as const;

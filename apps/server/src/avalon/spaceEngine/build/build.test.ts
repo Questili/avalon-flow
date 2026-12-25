@@ -596,7 +596,9 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     small(again.json.card);
     assert.deepStrictEqual(again.json.card, [
       "Adds place to visits.",
+      "Whoever gets Sales will see all visits.",
       "New rule: “Plan visits from today on.”",
+      "Look at it first for the rest.",
     ]);
     assert.strictEqual(posted.at(-1)!.question, "Update Site visits?");
     assert.strictEqual(posted.at(-1)!.options[0]!.label, "Update");
@@ -1142,8 +1144,12 @@ it("a card for a changed Space says what is new to its people, and nothing that 
     "Tells you when a loan is 2 days late.",
     "Only loans at “returned” and where “deposit” is 0 now count as finished.",
   ];
-  // Nobody holds the role yet, so nobody will see anything.
-  assert.deepStrictEqual(said([]), lines);
+  // Nobody holds the role yet: what it will show is said of whoever gets it.
+  assert.deepStrictEqual(said([]), [
+    lines[0]!,
+    "Whoever gets Team will see deposit and deposit back on loans.",
+    ...lines.slice(1),
+  ]);
   assert.deepStrictEqual(said(["all: loans/team"]), [
     "Everyone will see deposit and deposit back on loans.",
     ...lines,
@@ -1479,7 +1485,7 @@ roles:
   ]);
   // Nobody has the role that changes, or nobody has any.
   assert.deepStrictEqual(said("do: [shut]", "do: [shut, reopen]", "all: shop/desk"), [
-    "Changes a role, but not what anyone sees or does now.",
+    "Whoever gets Lead can use “reopen” on orders.",
   ]);
 });
 

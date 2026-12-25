@@ -25,6 +25,8 @@ type Asked = {
   readonly touched: Touched | undefined;
   readonly depth: CheckAsk["depth"];
   readonly byHand: boolean;
+  /** Spaces this leaves as they are whose examples were untrue already: they can't show anything. */
+  readonly unasked: ReadonlySet<string>;
   /** Places the comparison with the live version named already. */
   readonly told: ReadonlySet<string>;
   readonly add: (at: string, say: string, steps?: ReadonlyArray<string>) => void;
@@ -43,6 +45,14 @@ export type Searched = {
 export const inOrder = (sources: ReadonlyArray<Source>) =>
   sources.toSorted((a, b) => (a.space < b.space ? -1 : a.space > b.space ? 1 : 0));
 
+/** The Space that wrote what is at a place: another may have added it to the kind. */
+const homeOf = (c: C, at: string) => {
+  const [part, name = "", , item = ""] = at.split(".");
+  if (part === "figures") return name.slice(0, name.indexOf("__"));
+  const kind = c.kinds[name];
+  return (kind?.values[item]?.from ?? kind?.fields[item]?.from ?? kind?.space) || "";
+};
+
 /** What of a company is tried again: all of it, or only what differs from the live one. */
 export const narrowed = (c: C, changed: Touched | undefined) => {
   const touched = changed?.kinds.size ? changed : undefined;
@@ -58,6 +68,7 @@ export function search({
   touched,
   depth: how,
   byHand,
+  unasked,
   told,
   add,
   step,
@@ -85,9 +96,9 @@ export function search({
     ];
     const open = unnoticed(defs, seen, looked.refused, {
       liveOnly: looked.liveOnly,
-      ...(touched
-        ? { asksAbout: (at: string) => touched.places.has(at.split(".").slice(0, 2).join(".")) }
-        : {}),
+      asksAbout: (at: string) =>
+        touched?.places.has(at.split(".").slice(0, 2).join(".")) !== false &&
+        !unasked.has(homeOf(c, at)),
     });
     for (const x of open.found) add(x.at, x.say, x.steps);
   }

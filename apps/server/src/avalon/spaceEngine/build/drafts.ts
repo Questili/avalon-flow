@@ -9,6 +9,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import type { AdjustPlan } from "../adjust/migrate.ts";
+import type { DraftReady } from "./newer.ts";
 
 /** The check a draft last had, and exactly what it was a check of. */
 export type DraftCheck = {
@@ -58,6 +59,8 @@ export type SpaceDraft = {
    * makes it an ordinary draft, whose author has to show with examples what it means.
    */
   readonly typed?: ReadonlyArray<string>;
+  /** The ready-made text it goes by, kept while it is changed further. */
+  readonly ready?: DraftReady;
   readonly check?: DraftCheck;
   readonly asked?: {
     /** The check and what it gives, as `sealOf` makes them one. */

@@ -60,7 +60,7 @@ import {
 import * as MemoryCache from "./MemoryCache.ts";
 import { MemoryConfig } from "./MemoryConfig.ts";
 import { leadOwner, readableFiles } from "./quoteAccess.ts";
-import { AvalonSecretScan } from "./secretScan.ts";
+import * as SecretScan from "./secretScan.ts";
 import type { WriteEpisode } from "./writeFailure.ts";
 
 export class MemoryError extends Schema.TaggedError<MemoryError>()("MemoryError", {
@@ -486,7 +486,7 @@ const make = Effect.gen(function* () {
   const cache = yield* MemoryCache.MemoryCache;
   const syncHooks = yield* MemorySyncHooks;
   const refresh = yield* AvalonRefreshObserver;
-  const optionalScanner = yield* Effect.serviceOption(AvalonSecretScan);
+  const scanner = yield* SecretScan.AvalonSecretScan.pipe(Effect.provide(SecretScan.layer));
   const mainBranch = config.defaultBranch ?? "main";
 
   const providedStore = yield* Effect.serviceOption(ScopedMemoryStore.ScopedMemoryStore);
@@ -824,8 +824,8 @@ const make = Effect.gen(function* () {
           yield* io(orgId, "importParseItem", parseFrontMatter(orgId, rel, content));
         }
       }
-      if (Option.isSome(optionalScanner) && plainFiles.size > 0) {
-        const findings = yield* optionalScanner.value
+      if (plainFiles.size > 0) {
+        const findings = yield* scanner
           .scan({
             orgId,
             files: [...plainFiles].map(([rel, content]) => ({

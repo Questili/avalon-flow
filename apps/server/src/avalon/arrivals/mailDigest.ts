@@ -33,7 +33,7 @@ import { DAY_MS, HOUR_MS, MINUTE_MS } from "../durations.ts";
 import type { AvalonBudget } from "../lead/AvalonBudget.ts";
 import { directChat } from "../lead/directChat.ts";
 import { mailLine, matchAgents, wakeMatches } from "../pulse/outside.ts";
-import { makeRoutineAsk } from "../reader/routineAsk.ts";
+import { RoutineModel } from "../reader/routineAsk.ts";
 import { shortHash } from "../shortHash.ts";
 import { cutLine, cutText } from "../text.ts";
 import { companyRuleMailbox } from "./ruleAccess.ts";
@@ -102,18 +102,11 @@ export class AvalonMailDigester extends Context.Service<
   }
 >()("t3/avalon/arrivals/mailDigest/AvalonMailDigester") {}
 
-const unavailable = AvalonMailDigester.of({
-  digest: Effect.fn("AvalonMailDigester.unavailable")(function* () {
-    return yield* new AvalonMailDigestUnavailable({});
-  }),
-});
-
-/** The rig's fake, else the host's cheapest routine model; none without text generation. */
+/** The rig's fake, else the host's cheapest routine model. */
 export const mailDigester = Effect.gen(function* () {
   const fake = (yield* AvalonDevFakes)?.mailDigester;
   if (fake !== undefined) return fake;
-  const ask = yield* makeRoutineAsk;
-  if (ask === undefined) return unavailable;
+  const { ask } = yield* RoutineModel;
   return AvalonMailDigester.of({
     digest: Effect.fn("AvalonMailDigester.digest")(
       function* (mailbox, mails) {

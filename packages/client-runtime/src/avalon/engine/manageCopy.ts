@@ -2,6 +2,12 @@ import { msg } from "gt-i18n";
 
 /** What the web and the phone say alike here; each renders it with its own `useMessages`. */
 export const AVALON_ENGINE_MANAGE_COPY = {
+  newerReady: (name: string) => msg`Newer ready-made ${{ name }}`,
+  newerDetail: msg("What you changed stays."),
+  newerReview: msg({ context: "verb, opens what is new to look at it first" })`Review`,
+  newerReplaceAsk: msg("Replace what waits?"),
+  newerReplaceDetail: msg("Another change to this Space isn't live yet. This takes its place."),
+  newerReplace: msg({ context: "verb, puts this in place of the change that waits" })`Replace`,
   draftWaits: msg("Some changes wait in a draft"),
   draftWaitsDetail: msg(
     "These settings show what is live now. The draft goes live when you publish it.",

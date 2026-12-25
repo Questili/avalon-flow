@@ -13,6 +13,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
 
+import { ProviderRegistry } from "../../../provider/ProviderRegistry.ts";
 import { ServerSettingsService } from "../../../serverSettings.ts";
 import { TextGeneration } from "../../../textGeneration/TextGeneration.ts";
 import { AvalonConnections } from "../../connections/ConnectionsService.ts";
@@ -24,6 +25,7 @@ import { spaceStore } from "../service/SpaceRecords.ts";
 import { publishStarters } from "../tasks.testkit.ts";
 import * as SpaceViews from "../views/SpaceViews.ts";
 import type { MailMeaningReply } from "./readMeaning.ts";
+import * as RoutineModel from "../../reader/routineAsk.ts";
 import * as SpaceFeeds from "./SpaceFeeds.ts";
 
 const { orgId, rhea, zoya } = Asks;
@@ -142,6 +144,12 @@ export const layer = SpaceFeeds.layer.pipe(
   Layer.provideMerge(SpaceEngine.layer),
   Layer.provideMerge(mailboxes),
   Layer.provideMerge(Asks.layer),
+  Layer.provide(RoutineModel.attachModels.pipe(Layer.provideMerge(RoutineModel.layer))),
+  Layer.provide(
+    Layer.succeed(ProviderRegistry, {
+      getProviders: Effect.succeed([]),
+    } as unknown as ProviderRegistry["Service"]),
+  ),
   Layer.provideMerge(reader),
   Layer.provideMerge(ServerSettingsService.layerTest()),
   Layer.provideMerge(NodeServices.layer),

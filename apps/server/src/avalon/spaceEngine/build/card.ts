@@ -6,6 +6,7 @@ import {
   actsWord,
   allOf,
   exists as isIn,
+  gainsUnheld,
   meaningOf,
   peopleSay,
   type Access,
@@ -13,6 +14,7 @@ import {
 } from "./peopleWords.ts";
 import type { CompanyPerson } from "./govern.ts";
 import { isYesNo, whichOf } from "./ruleWords.ts";
+import { mailSays, takesSays } from "./takesWords.ts";
 import {
   capital,
   figureWord,
@@ -724,6 +726,7 @@ export function cardLines(input: {
     isSaid: (kind) =>
       !isNew(kind) || gives.some(({ space }) => space === after.c.kinds[kind]?.space),
   });
+  const unheld = gainsUnheld({ before, after, held: [...held, ...gives], isNew });
   const stops = stopsOf(before, after, isNew, opened);
   const works = worksOf(before, after, opened, input.numbers);
   const adds = addsOf(before, after, isNew);
@@ -769,9 +772,11 @@ export function cardLines(input: {
         ]),
     ...must(lookOf(after, input.look)),
     ...(typed === undefined ? adds.adds(said) : []),
+    ...unheld,
     ...hides,
     ...itself().map((say, at) => ({ say, short: asked[at]!, must: true })),
-    ...must([...works.itself, ...acts]),
+    ...must([...takesSays(before, after, isNew), ...works.itself, ...acts]),
+    ...mailSays(before, after, isNew).map((line) => ({ ...line, must: true })),
     ...lines(places),
     ...stops.stops,
     ...lines([...works.stops, ...works.how, ...totalsOf(before, after)]),

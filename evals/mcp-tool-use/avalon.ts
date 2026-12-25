@@ -66,6 +66,7 @@ import { GUIDE, GUIDE_EXAMPLE } from "../../apps/server/src/avalon/spaceEngine/b
 import {
   drafted,
   mapNext,
+  newerNext,
   mapOf,
   readyOf,
 } from "../../apps/server/src/avalon/spaceEngine/build/tools.ts";
@@ -1493,6 +1494,13 @@ const BILL_CATEGORIES = (() => {
   return category?.t === "choice" ? category.of : [];
 })();
 
+/** What space_draft answers when a live Space was brought up to the ready-made one. */
+const newerAnswer = (space: string) => {
+  const answer = drafted(space, 1, []);
+  const stays = ["stale on accounts"];
+  return { ...answer, next: newerNext({ text: "", stays }, answer.next) };
+};
+
 const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
   // space_map for an owner, and for an owner's own coding agent with `key`.
   spaceMap: (input: {
@@ -1522,16 +1530,23 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
   keyMaterial: () => MATERIAL,
   spaceGuide: () => ({ guide: GUIDE, example: GUIDE_EXAMPLE }),
   // space_draft with the compiler's own problems for the body sent. A mock keeps nothing between
-  // calls, so a later `set` or `clear` is taken as the fix.
-  spaceDraft: (input: { company: CaseCompany; space: string; body: string | null }) =>
-    input.body === null
-      ? drafted(input.space, 2, [])
-      : drafted(
-          input.space,
-          1,
-          readWhole(spacesOf(input.company).sources, { space: input.space, body: input.body })
-            .problems,
-        ),
+  // calls, so a later `set` or `clear` is taken as the fix. `ready` on a live one brings in what is new.
+  spaceDraft: (input: {
+    company: CaseCompany;
+    space: string;
+    body: string | null;
+    ready?: boolean | string | null;
+  }) =>
+    input.ready && spacesOf(input.company).sources.some((one) => one.space === input.space)
+      ? newerAnswer(input.space)
+      : input.body === null
+        ? drafted(input.space, 2, [])
+        : drafted(
+            input.space,
+            1,
+            readWhole(spacesOf(input.company).sources, { space: input.space, body: input.body })
+              .problems,
+          ),
   outsideRefusal: (input: { after?: "file" }) => ({
     $error: {
       _tag: "AvalonChatError",

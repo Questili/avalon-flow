@@ -65,6 +65,7 @@ import type {
   Refusal,
   Shown,
   Source,
+  ReadyNote,
   SpaceNote,
   SpaceStore,
   SpaceVersion,
@@ -1486,16 +1487,25 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     );
   const versionsOf: SpaceStore["versions"] = (org, space) =>
     NodeSqliteClient.readOnly(sql<
-      Omit<SpaceVersion, "said" | "backTo"> & { note: string | null }
+      Omit<SpaceVersion, "said" | "backTo" | "ready"> & {
+        note: string | null;
+        ready: string | null;
+      }
     >`SELECT v.version, v.body, v.by_id AS "by", v.at, v.why, (SELECT became FROM avalon_engine_changes
           WHERE +org_id = v.org_id AND rid IS NULL AND op = 'publish'
             AND json_extract(became, '$.did') IN ('published', 'woken')
             AND json_extract(became, '$.space') = v.space
-            AND json_extract(became, '$.version') = v.version ORDER BY seq DESC LIMIT 1) AS note
+            AND json_extract(became, '$.version') = v.version ORDER BY seq DESC LIMIT 1) AS note,
+        (SELECT json_extract(became, '$.ready') FROM avalon_engine_changes
+          WHERE +org_id = v.org_id AND rid IS NULL AND op = 'publish'
+            AND json_extract(became, '$.ready') IS NOT NULL
+            AND json_extract(became, '$.space') = v.space
+            AND json_extract(became, '$.version') = v.version ORDER BY seq DESC LIMIT 1) AS ready
       FROM avalon_engine_versions v WHERE v.org_id = ${org} AND v.space = ${space}
       ORDER BY v.version DESC`).pipe(
       Effect.map((rows) =>
-        rows.map(({ note, ...row }): SpaceVersion => {
+        rows.map(({ note, ready, ...bare }): SpaceVersion => {
+          const row = ready === null ? bare : { ...bare, ready: JSON.parse(ready) as ReadyNote };
           const read = note === null ? undefined : (JSON.parse(note) as SpaceNote);
           if (read?.did === "woken") return { ...row, said: read.said };
           if (read?.did !== "published") return { ...row, said: [] };

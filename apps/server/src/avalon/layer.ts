@@ -29,6 +29,7 @@ import * as HostPolicy from "./hostPolicy.ts";
 import { checkPublicUrl } from "./publicAddress.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as Config from "effect/Config";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as HttpRouter from "effect/http/HttpRouter";
@@ -106,6 +107,7 @@ import * as ActionGateway from "./operations/ActionGateway.ts";
 import * as OAuthVault from "./connections/OAuthVault.ts";
 import { fenceLayer } from "./fence/scope.ts";
 import * as ScopedMemoryStore from "./storage/ScopedMemoryStore.ts";
+import * as RoutineModel from "./reader/routineAsk.ts";
 
 /** The host's blob store, under its state folder, and a turn's read-only copy of Files from it. */
 const storage = Layer.unwrap(
@@ -331,6 +333,7 @@ const enabled = Layer.effect(
       Layer.merge(AvalonScheduled.layer),
       Layer.merge(OwnerNotices.layer),
       Layer.merge(ReferenceRates.layer.pipe(Layer.provide(EgressGuard.layer))),
+      Layer.provideMerge(RoutineModel.layer),
       Layer.provideMerge(AvalonChat.layerWithWork),
       (core) => Bills.previewLayer.pipe(Layer.provideMerge(core)),
       (core) => Spaces.chatLayer.pipe(Layer.provideMerge(core)),
@@ -425,8 +428,31 @@ const taskCardUpdater = Layer.unwrap(
   }),
 );
 
+const attachModels = Layer.unwrap(
+  Effect.map(AvalonServer, ({ services }) =>
+    Option.match(services, {
+      onNone: () => Layer.empty,
+      onSome: (running) =>
+        RoutineModel.attachModels.pipe(
+          Layer.provide(
+            Layer.succeed(
+              RoutineModel.RoutineModel,
+              Context.get(running, RoutineModel.RoutineModel),
+            ),
+          ),
+        ),
+    }),
+  ),
+);
+
 export const mcpLayer = (base: Parameters<typeof AvalonMcp.transport>[0]) =>
-  Layer.mergeAll(AvalonMcp.transport(base), AvalonTasksKeyMcp.layer, taskCardUpdater);
+  Layer.mergeAll(
+    AvalonMcp.transport(base),
+    AvalonTasksKeyMcp.layer,
+    taskCardUpdater,
+    // The running server has its models only here, after the registry Avalon is built with.
+    attachModels,
+  );
 
 export const mcpRegistryLayer = <E, R, E2, R2>(
   base: Layer.Layer<McpSessionRegistry.McpSessionRegistry, E, R>,

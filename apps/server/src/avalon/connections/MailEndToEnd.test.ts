@@ -64,6 +64,7 @@ import { REFUSAL_WORDS } from "../refusalWords.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import { Scheduler } from "../../scheduling/Scheduler.ts";
 import * as ArrivalFeed from "../arrivals/ArrivalFeed.ts";
+import * as RoutineModel from "../reader/routineAsk.ts";
 import {
   type DigestMail,
   digestHeldMail,
@@ -1060,7 +1061,7 @@ const watchMail = Effect.fn("test.watchMail")(function* () {
 }, Effect.scoped);
 const arrivalSources = Effect.fn("test.arrivalSources")(function* () {
   const sources = new Map<string, Effect.Effect<void>>();
-  yield* Layer.build(ArrivalFeed.liveLayer).pipe(
+  yield* Layer.build(ArrivalFeed.liveLayer.pipe(Layer.provide(RoutineModel.layer))).pipe(
     Effect.provideService(Scheduler, {
       register: <E, R>(name: string, run: Effect.Effect<void, E, R>) =>
         Effect.gen(function* () {

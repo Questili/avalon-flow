@@ -176,6 +176,39 @@ export function makeAvalonEngineGovernHooks<R, ER>(
     };
   }
 
+  /**
+   * What the ready-made Space this one began from is called while it has something new, and drafting
+   * that. `take` resolves to the draft's rev, or to "waits" when another draft is there, which
+   * `overDraft` replaces; null when `problem` says why not, and then `name` is asked again.
+   */
+  function useAvalonEngineNewer(target: AvalonScreenTarget, space: string) {
+    const { environmentId, orgId } = target;
+    const { viewer, atom: waiting } = useAvalonLiveScope(target);
+    const atom: Read<{ readonly name?: string | undefined }> =
+      viewer === null
+        ? waiting
+        : client.engineNewer({ environmentId, input: { orgId, space, viewer } });
+    const read = avalonWorkReadState(useAtomValue(atom));
+    const refresh = useAtomRefresh(atom);
+    const { run, ...sending } = useSending(environmentId);
+    const may = useAtomValue(client.engineTakeNewer.permissionAtom(environmentId));
+    return {
+      name: read._tag === "ready" ? read.value.name : undefined,
+      may,
+      ...sending,
+      take: async (overDraft = false) => {
+        const done = await run(() =>
+          runAvalonCommand(app.registry, client.engineTakeNewer, {
+            environmentId,
+            input: { orgId, space, ...(overDraft ? { overDraft } : {}) },
+          }),
+        );
+        if (done === null) refresh();
+        return done?._tag === "draft" ? done.draft.rev : (done?._tag ?? null);
+      },
+    };
+  }
+
   /** The Space's printed pages with a look of their own: whether each prints in it, and the switch. */
   function useAvalonSpaceLooks(target: AvalonScreenTarget, space: string) {
     const { environmentId, orgId } = target;
@@ -456,6 +489,7 @@ export function makeAvalonEngineGovernHooks<R, ER>(
     useAvalonEnginePeople,
     useAvalonEnginePersonSpaces,
     useAvalonEngineVersions,
+    useAvalonEngineNewer,
     useAvalonSpaceLooks,
     useAvalonEngineNotes,
     useAvalonEngineArchive,

@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { makeRoutineAsk } from "../../reader/routineAsk.ts";
+import { RoutineModel } from "../../reader/routineAsk.ts";
 import { capText } from "../../text.ts";
 
 /**
@@ -96,10 +96,9 @@ export const callsFor = (lines: ReadonlyArray<LineText>) =>
 
 /** Undefined when no model could read them now. Why is not kept: it could repeat what they say. */
 export const makeLineReader = Effect.gen(function* () {
-  const ask = yield* makeRoutineAsk;
+  const { ask } = yield* RoutineModel;
   return Effect.fn("SpaceFeeds.readLines")(function* (lines: ReadonlyArray<LineText>) {
     if (asked(lines).length === 0) return lines.map((line) => saysItself(line.text)!);
-    if (ask === undefined) return undefined;
     const kinds = [...new Map(asked(lines).map((line) => [alike(line), line])).values()];
     const parts = Array.from({ length: Math.ceil(kinds.length / A_CALL) }, (_, at) =>
       kinds.slice(at * A_CALL, (at + 1) * A_CALL),

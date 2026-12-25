@@ -55,6 +55,12 @@ export function makeAvalonEngineGovernClient<R, ER>(
       tag: "avalon.engine.versions",
     }),
   );
+  const readNewer = avalonGuardedRead(
+    createAvalonRpcCommand(runtime, {
+      label: "avalon:engine:newer:read",
+      tag: "avalon.engine.newer",
+    }),
+  );
   const readArchived = avalonGuardedRead(
     createAvalonRpcCommand(runtime, {
       label: "avalon:engine:archived:read",
@@ -142,6 +148,12 @@ export function makeAvalonEngineGovernClient<R, ER>(
       staleTimeMs: FRESH_MS,
       refreshTrigger,
     }),
+    engineNewer: createAvalonQueryAtomFamily(runtime, {
+      label: "avalon:engine:newer",
+      execute: ({ orgId, space }: AvalonEngineSpaceAsk) => readNewer({ orgId, space }),
+      staleTimeMs: FRESH_MS,
+      refreshTrigger,
+    }),
     /** The newest notes; older ones come through `engineOlderNotes`. */
     engineNotes: createAvalonQueryAtomFamily(runtime, {
       label: "avalon:engine:notes",
@@ -209,6 +221,10 @@ export function makeAvalonEngineGovernClient<R, ER>(
     engineArchive: createAvalonRpcCommand(runtime, {
       label: "avalon:engine:archive",
       tag: "avalon.engine.archive",
+    }),
+    engineTakeNewer: createAvalonRpcCommand(runtime, {
+      label: "avalon:engine:takeNewer",
+      tag: "avalon.engine.takeNewer",
     }),
     engineBringBack: createAvalonRpcCommand(runtime, {
       label: "avalon:engine:bringBack",

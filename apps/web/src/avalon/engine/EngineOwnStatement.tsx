@@ -32,6 +32,7 @@ export function EngineOwnStatement(props: {
   readonly onDone: () => void;
 }) {
   const { acts } = props;
+  const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
   const statement = useAvalonOwnStatement({ calls: acts, newId: avalonHookApp.newId, locale });
@@ -42,7 +43,7 @@ export function EngineOwnStatement(props: {
     <div className="flex flex-col gap-5" data-engine-own-statement aria-busy={acts.busy}>
       <Button size="sm" variant="ghost" className="self-start" onClick={props.onDone}>
         <ArrowLeftIcon />
-        {m(AVALON_ENGINE_MAIL_COPY.whatIPaid)}
+        {gt`Back`}
       </Button>
       {problem === null ? null : (
         <Alert variant="error" role="alert">
@@ -165,7 +166,7 @@ function Lines(props: {
           <Fold title={m(AVALON_ENGINE_MAIL_COPY.notPayments(groups.own.length))}>
             {groups.own.map(row)}
           </Fold>
-          <div className="sticky bottom-0 -mx-6 flex flex-wrap items-center justify-between gap-3 border-t border-border/60 bg-background px-6 py-3">
+          <div className="sticky -bottom-8 -mx-6 -mb-8 flex flex-wrap items-center justify-between gap-3 border-t border-border/60 bg-popover px-6 py-3">
             <p className="min-w-0 flex-1 basis-40 text-xs text-muted-foreground">
               {m(AVALON_ENGINE_MAIL_COPY.addedAsYours)}
             </p>

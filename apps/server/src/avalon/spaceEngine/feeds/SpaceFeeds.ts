@@ -157,6 +157,11 @@ const MAILBOXES = 8;
 const SIGN_IN = "Mail with a sign-in code is never read.";
 const CRASHED = "This mail couldn't be read.";
 const NO_READER = "No model could read it just now.";
+/** Said where the mail is set up, for as long as it is so. Only an owner can do something about it. */
+const MAIL_WAITS =
+  "No AI model can read its mail right now. The mail waits, and is read once one works.";
+const noModel = ({ person }: Pick<Feed, "person">) =>
+  person === null ? `${MAIL_WAITS} Check Settings, Providers.` : MAIL_WAITS;
 const UNSURE = "The reader couldn't tell what this mail says.";
 type Meant = ReadonlyMap<string, Found>;
 const NOTHING_MEANT: Meant = new Map();
@@ -1895,10 +1900,24 @@ const make = Effect.gen(function* () {
       ask === undefined
         ? undefined
         : yield* readMeaning(ask).pipe(
-            Effect.catchTags({ MailReaderUnavailable: () => Effect.succeed("nobody" as const) }),
+            Effect.catchTags({
+              MailReaderUnavailable: ({ isMissing }) =>
+                Effect.succeed(
+                  isMissing === undefined ? ("nobody" as const) : ("no model" as const),
+                ),
+            }),
           );
     if (!(yield* stands(orgId, feed, row))) return;
-    if (reply === "nobody") return { again: yield* later(orgId, feed, row, NO_READER) };
+    if (reply === "nobody" || reply === "no model") {
+      // One miss is often only a slow answer.
+      if (reply === "no model" || row.why?.startsWith(NO_READER) === true)
+        yield* sql`UPDATE avalon_engine_feeds SET why = ${noModel(feed)}
+          WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND state = 'on'`;
+      return { again: yield* later(orgId, feed, row, NO_READER) };
+    }
+    if (reply !== undefined)
+      yield* sql`UPDATE avalon_engine_feeds SET why = NULL
+        WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND why = ${noModel(feed)}`;
     if (reply?.kind === "other" && anyway === null)
       return yield* finish({
         state: "skipped",
@@ -2277,7 +2296,14 @@ const make = Effect.gen(function* () {
       ),
     );
     const shut = all.find((one) => one.pausedAt !== null || one.state !== "active");
-    const why = shut === undefined ? null : shut.pausedAt === null ? SIGN_IN_AGAIN : MAILBOX_PAUSED;
+    const why =
+      shut !== undefined
+        ? shut.pausedAt === null
+          ? SIGN_IN_AGAIN
+          : MAILBOX_PAUSED
+        : feed.why === noModel(feed)
+          ? feed.why
+          : null;
     const behind = Math.min(...all.map((one) => reads.get(one.connectionId) ?? readTo));
     // Unless its person said meanwhile from when it reads.
     if (why !== feed.why || behind !== readTo)

@@ -161,6 +161,14 @@ export const makeAvalonEngineHandlers = Effect.fn("makeAvalonEngineHandlers")(fu
       const { build, asker } = yield* building(input.orgId);
       return yield* build.archive(asker, input);
     }),
+    "avalon.engine.newer": Effect.fn("SpaceEngine.rpc.newer")(function* (input) {
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.newer(asker, input);
+    }),
+    "avalon.engine.takeNewer": Effect.fn("SpaceEngine.rpc.takeNewer")(function* (input) {
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.takeNewer(asker, input);
+    }),
     "avalon.engine.bringBack": Effect.fn("SpaceEngine.rpc.bringBack")(function* (input) {
       const { build, asker } = yield* building(input.orgId);
       return yield* build.bringBack(asker, input);

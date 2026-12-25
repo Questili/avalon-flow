@@ -285,6 +285,11 @@ Every published version is kept. To go back, open **Versions → Go back to vers
 live records still fit (naming any that don't before anything changes), runs the check, asks for
 your tap, and publishes as a new version so you can always move forward again.
 
+When an update of Avalon Flow makes a ready-made Space better, yours stays as it is until you say so.
+**Versions** then shows **Newer ready-made…** at the top. **Review** drafts what is new over everything
+you changed yourself: where both changed the same thing, yours stays, and the card says which. What you
+removed stays removed. You can also ask your Chief of staff in chat to bring the Space up to date.
+
 ## Pause, archive and bring back
 
 - **Pause** makes a Space read-only for people and agents until an owner turns it back on.

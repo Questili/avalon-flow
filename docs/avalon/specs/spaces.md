@@ -307,6 +307,18 @@ answers the next check with the same key (`checker/passes.ts`).
   one from another search is never read. After changing those files or a ready-made Space, run
   `node apps/server/src/avalon/spaceEngine/starters/makePasses.ts`; a test fails until you do.
 
+### Examples that are untrue already
+
+A live company can have an example that no longer comes out as told, after a change to the engine or the
+move from the old lists. It can't stop every other Space from changing, and it can't vouch for anything:
+
+- One that is untrue live doesn't fail a draft of another Space. "Live" is all that runs now (`live` in
+  `CheckAsk`), never `before`, which leaves Spaces out when an earlier version returns.
+- Every example of the Space that changes has to come out as told, and every one that is true live has to
+  stay true, in any Space.
+- Only one that comes out as told can notice a planted mistake. A Space left alone whose examples were
+  untrue isn't asked to notice any, and a pass kept for that answers no question without it.
+
 ### Role proof
 
 Every read goes through `eyes` (`sight.ts`), which leaves hidden records out. Taking hidden records
@@ -422,6 +434,32 @@ from their own draft page, where what changed can be read. It gives nobody a rol
 leaves the draft with its report for an agent, and tells the person only that it wasn't added. What a
 ready-made Space shows before that is one invented company (`starters/samples.ts`). Its own examples
 are the checker's cases, and the invented company never reaches the checker.
+
+### A newer ready-made Space
+
+A release makes the ready-made Spaces better, and a company's own copy stays as it was until an owner
+takes what is new. `build/newerJoin.ts` joins three texts part by part: the ready-made one this Space
+goes by, what is live, and the ready-made one now. `build/newer.ts` makes that an ordinary draft.
+
+- **What it goes by is written down at each publish** (`ready` on the note, `build/goesBy.ts`). Version 1
+  can't stand in for it: an agent often changes a ready-made draft before it first goes live, and the
+  move from the old lists makes each one fit the company, so version 1 already holds changes of theirs.
+  Where nothing was written down, it is the shipped text nearest to version 1, of those with all their
+  kinds, steps, moves and fields still in it (`starters/before` holds the older ones). A wrong guess is
+  safe because whatever differs from it counts as theirs: it keeps too much, or offers again what they
+  took out, and the card shows that. What they may have put back to an older shipped wording is replaced,
+  and the card names it. If none is all there, nothing is offered.
+- **What an owner changed is held whole where halves would mislead:** a role's rights on a kind, a test and
+  its words, and a list there was none of before, since no list may mean everything. An example of theirs
+  holds back what would make it untrue.
+- **What works today still does.** A part that can't be read beside what they have is left out, and so is
+  one that makes an example untrue which holds now. The card names what was left out, and it is offered
+  again once it fits, as when the Space it leans on was brought up to date too.
+- **Steps, choices and kinds never go this way**, nor does a field with something in it. A rename in a
+  text reads as one gone and one new, so records keep the old name until someone moves them.
+- **Its check leaves out one thing**, as for a change made in Settings: whether the examples would notice
+  a planted mistake. All of it either shipped or was live, and nobody is there to write sharper ones.
+  Any edit makes it a draft like all others.
 
 ## While it is used
 

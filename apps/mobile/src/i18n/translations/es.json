@@ -9921,5 +9921,11 @@
   "bba7e095c8d9db46": "Lee y envía desde este buzón compartido.",
   "1a2a74a70186c67c": "La condición de esta regla, correo de un remitente cuya factura ya se archivó, ya no es compatible. Elige un remitente, una frase del asunto, un archivo o un tipo de correo para reemplazarla.",
   "6bafa6e6621ef858": "Qué hace el agente",
-  "b1104ba59db21fa5": "Elige un filtro para reemplazar la condición que ya no es compatible."
+  "b1104ba59db21fa5": "Elige un filtro para reemplazar la condición que ya no es compatible.",
+  "fbf3b7e9e1adb5eb": "¿Reemplazar lo que está en espera?",
+  "ef7c7204fbe8af89": "Otro cambio en este Space aún no está activo. Este ocupará su lugar.",
+  "e9805b94b2db57b3": "Reemplazar",
+  "847bd548b72e5de1": ["", ["name"], " prediseñado más nuevo"],
+  "9365670c29b6106a": "Lo que cambiaste se conserva.",
+  "6125cd4f03e53f94": "Revisar"
 }

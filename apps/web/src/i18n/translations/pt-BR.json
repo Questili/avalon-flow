@@ -14993,5 +14993,11 @@
   "bba7e095c8d9db46": "Lê e envia desta caixa compartilhada.",
   "1a2a74a70186c67c": "A condição desta regra, e-mail de um remetente cuja conta já foi arquivada, não é mais compatível. Escolha um remetente, uma frase do assunto, um arquivo ou um tipo de e-mail para substituí-la.",
   "6bafa6e6621ef858": "O que o agente faz",
-  "b1104ba59db21fa5": "Escolha um filtro para substituir a condição que não é mais compatível."
+  "b1104ba59db21fa5": "Escolha um filtro para substituir a condição que não é mais compatível.",
+  "847bd548b72e5de1": ["", ["name"], " pronto mais novo"],
+  "9365670c29b6106a": "O que você mudou continua.",
+  "6125cd4f03e53f94": "Revisar",
+  "fbf3b7e9e1adb5eb": "Substituir o que está à espera?",
+  "ef7c7204fbe8af89": "Outra mudança neste Space ainda não está no ar. Esta toma o lugar dela.",
+  "e9805b94b2db57b3": "Substituir"
 }

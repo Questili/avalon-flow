@@ -90,6 +90,7 @@ import {
   namedIn,
   shownRows,
 } from "./records.ts";
+import { type DraftReady, readySays } from "./newer.ts";
 import { readyMade, starterWords } from "../starters/starters.ts";
 import { defsOf } from "./whole.ts";
 import { capital, either, listed as listedNames, manyOf } from "./words.ts";
@@ -181,7 +182,8 @@ export const SpaceDraftInput = Schema.Struct({
     description: "The whole definition as YAML.",
   }),
   ready: Schema.optional(Schema.Literal(true)).annotate({
-    description: "Alone: start from this ready-made one.",
+    description:
+      "Alone: start from this ready-made one, or bring a live one up to what is new in it.",
   }),
   set: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)).annotate({
     description:
@@ -834,6 +836,10 @@ const runGuide = Effect.fnUntraced(function* (lead: Lead, input: typeof Tool.Emp
   return { guide: GUIDE, example: GUIDE_EXAMPLE };
 });
 
+/** What to say of a live Space brought up to the ready-made one. Pure, so the evals answer with it too. */
+export const newerNext = (ready: DraftReady | undefined, next: string) =>
+  ["Has what is new in it, and keeps what was changed here.", ...readySays(ready), next].join(" ");
+
 export const draftSpace = Effect.fn("SpaceEngineTools.draftSpace")(function* (
   { build, asker }: SpaceTurn,
   input: typeof SpaceDraftInput.Type,
@@ -852,6 +858,8 @@ export const draftSpace = Effect.fn("SpaceEngineTools.draftSpace")(function* (
       );
     const state = yield* build.startReady(asker, space);
     const answer = drafted(space, state.draft.rev, state.problems);
+    if (awakeSources(state.company).some((one) => one.space === space))
+      return { ...answer, next: newerNext(state.draft.ready, answer.next) };
     const patterns = Object.values(state.c?.kinds ?? {})
       .filter((kind) => kind.space === space)
       .flatMap((kind) =>

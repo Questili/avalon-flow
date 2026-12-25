@@ -448,7 +448,8 @@ export const layer = Layer.effect(
       };
     });
 
-    /** One recipe's RECIPE.md at `ref`, parsed; `undefined`, logged, when it doesn't read. */
+    const saidUnread = new Set<string>();
+    /** One recipe's RECIPE.md at `ref`, parsed; `undefined`, logged once a start, when it doesn't read. */
     const readRecipe = Effect.fn("AvalonWorkspace.readRecipe")(function* (
       root: string,
       ref: string,
@@ -462,10 +463,11 @@ export const layer = Layer.effect(
       if (!(size > 0 && size <= MAX_RECIPE_MD_BYTES)) return undefined;
       const parsed = parseRecipe(yield* git(root, ["cat-file", "blob", spec], { raw: true }));
       if ("reason" in parsed || parsed.name !== name) {
-        yield* Effect.logWarning("Avalon skipped a recipe it couldn't read", {
-          name,
-          reason: "reason" in parsed ? parsed.reason : "its name isn't its folder's",
-        });
+        const reason = "reason" in parsed ? parsed.reason : "its name isn't its folder's";
+        const said = `${root}\0${name}\0${reason}`;
+        if (saidUnread.has(said)) return undefined;
+        saidUnread.add(said);
+        yield* Effect.logWarning("Avalon skipped a recipe it couldn't read", { name, reason });
         return undefined;
       }
       return parsed;

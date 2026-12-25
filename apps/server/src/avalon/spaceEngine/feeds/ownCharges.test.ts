@@ -30,6 +30,7 @@ import {
   TODAY,
   world,
 } from "./ownCharges.testkit.ts";
+import * as RoutineModel from "../../reader/routineAsk.ts";
 import * as SpaceFeeds from "./SpaceFeeds.ts";
 
 const { orgId, rhea, meera, zoya } = Asks;
@@ -499,7 +500,7 @@ describe("nothing is lost, doubled or stuck", () => {
       // An older build stopped it with an owner's reason: it goes on where that was put right.
       yield* sql`UPDATE avalon_engine_feeds SET state = 'paused',
         why = 'The person who turned it on is no longer an owner.'`;
-      yield* Layer.build(Layer.fresh(SpaceFeeds.layer));
+      yield* Layer.build(Layer.fresh(SpaceFeeds.layer).pipe(Layer.provide(RoutineModel.layer)));
       assert.include(yield* now, { state: "on", why: null });
       world.pageSize = 1;
       const before = (yield* itemsOf(rhea, feedId)).length;

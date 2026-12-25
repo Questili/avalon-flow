@@ -62,7 +62,7 @@ const unfinished = (
 /** The same question answered the same way has the same id; any difference gives another. */
 const checkIdOf = (ask: CheckAsk, report: CheckReport) =>
   NodeCrypto.createHash("sha256")
-    .update(JSON.stringify([ask.sources, ask.before, ask.depth, report]))
+    .update(JSON.stringify([ask.sources, ask.before, ask.live ?? ask.before, ask.depth, report]))
     .digest("hex")
     .slice(0, 32);
 
