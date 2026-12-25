@@ -723,28 +723,6 @@ function ProfileForm(props: {
     setBusy(null);
   };
 
-  const quietFields = (
-    <>
-      <Field
-        label="From"
-        value={draft.quietFrom}
-        placeholder="HH:MM"
-        maxLength={5}
-        autoCapitalize="none"
-        borderTop
-        onChange={(quietFrom) => set({ quietFrom })}
-      />
-      <Field
-        label="Until"
-        value={draft.quietTo}
-        placeholder="HH:MM"
-        maxLength={5}
-        autoCapitalize="none"
-        borderTop
-        onChange={(quietTo) => set({ quietTo })}
-      />
-    </>
-  );
   const confirm = {
     label: AVALON_PROFILE_COPY.save,
     onPress: () => void save(),
@@ -760,20 +738,35 @@ function ProfileForm(props: {
         confirm={confirm}
       >
         {error}
-        <ListSection
-          title={
-            draft.quietOn ? avalonQuietSource(opened.profile, holding, locale, m, draft) : undefined
-          }
-          footer={m(AVALON_PROFILE_COPY.quietHint)}
-        >
+        <ListSection footer={m(AVALON_PROFILE_COPY.quietHint)}>
           <AvalonWorkToggleRow
             label={AVALON_PROFILE_COPY.quietLabel}
             value={draft.quietOn}
             disabled={busy !== null}
             onValueChange={setQuietOn}
           />
-          {draft.quietOn ? quietFields : null}
         </ListSection>
+        {draft.quietOn ? (
+          <ListSection title={avalonQuietSource(opened.profile, holding, locale, m, draft)}>
+            <Field
+              label="From"
+              value={draft.quietFrom}
+              placeholder="HH:MM"
+              maxLength={5}
+              autoCapitalize="none"
+              onChange={(quietFrom) => set({ quietFrom })}
+            />
+            <Field
+              label="Until"
+              value={draft.quietTo}
+              placeholder="HH:MM"
+              maxLength={5}
+              autoCapitalize="none"
+              borderTop
+              onChange={(quietTo) => set({ quietTo })}
+            />
+          </ListSection>
+        ) : null}
       </Frame>
     );
   return (
