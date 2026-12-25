@@ -89,6 +89,7 @@ import { TimeMark } from "../../../components/ui/TimeMark";
 import { useContentBottomInset } from "../../../components/ui/useBarInset";
 import { useHardwareBack } from "../../../lib/backHandler";
 import { useNowMinuteMs } from "../../../lib/clock";
+import { cn } from "../../../lib/cn";
 import { NativeScrollView } from "../../../native/NativeScrollViewMarker";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
@@ -1048,7 +1049,12 @@ function Page(
               )
             }
             ListHeaderComponent={
-              <View className="gap-3 px-4 pb-1">
+              <View
+                className={cn(
+                  "gap-3 px-4",
+                  !stacked && (props.notice ?? draft ?? null) !== null ? "pb-3" : "pb-1",
+                )}
+              >
                 {/* A list opened by itself leads back from the bar. */}
                 {stacked && opened === null && props.bar !== null ? (
                   <AvalonTabChips label={props.bar.label} tabs={props.bar.tabs} />
