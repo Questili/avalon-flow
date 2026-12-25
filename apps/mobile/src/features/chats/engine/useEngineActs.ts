@@ -9,7 +9,6 @@ import type {
 } from "@t3tools/contracts";
 import { useRef, useState } from "react";
 
-import * as Dialog from "../../../components/ui/Dialog";
 import { avalonHaptics } from "../avalonHaptics";
 import type { EngineBefore } from "./engineUndo";
 
@@ -66,6 +65,8 @@ export function useEngineActs(send: EngineSend) {
     options?: {
       readonly keepAnswer?: boolean;
       readonly uploads?: ReadonlyArray<AvalonAttachment> | undefined;
+      /** Sent another way than the rest, as an Undo is. */
+      readonly send?: EngineSend;
     },
   ): Promise<boolean> => {
     if (sending.current) return false;
@@ -74,7 +75,7 @@ export function useEngineActs(send: EngineSend) {
     setDoing(title);
     setProblem(null);
     if (options?.keepAnswer !== true) setAnswer(null);
-    const out = await send(commands, before, options?.uploads);
+    const out = await (options?.send ?? send)(commands, before, options?.uploads);
     sending.current = false;
     setBusy(null);
     setDoing(null);
@@ -149,19 +150,4 @@ export function useEngineActs(send: EngineSend) {
       setAnswer(null);
     },
   };
-}
-
-/** Asks once before what has to be meant. */
-export function engineConfirmed(
-  doable: AvalonEngineDoable,
-  words: { readonly title: string; readonly message?: string },
-  onConfirm: () => void,
-) {
-  if (!doable.confirm) return onConfirm();
-  void Dialog.confirm({
-    ...words,
-    confirmText: doable.label,
-    destructive: doable.id === "reverse",
-    onConfirm,
-  });
 }

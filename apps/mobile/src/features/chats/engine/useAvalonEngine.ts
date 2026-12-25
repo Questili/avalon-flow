@@ -1,4 +1,5 @@
 import { AVALON_UNDO_MS } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
+import type { AvalonAdded } from "@t3tools/client-runtime/avalon/engine/added";
 import { avalonUndoLeft } from "@t3tools/client-runtime/avalon/engine/copy";
 import { makeAvalonBarOrder } from "@t3tools/client-runtime/avalon/engine/barOrder";
 import { makeAvalonEngineHooks } from "@t3tools/client-runtime/avalon/engine/hooks";
@@ -265,5 +266,7 @@ export function useAvalonEngineSend(target: AvalonWorkTarget) {
       );
     return answer;
   };
-  return { send, sendStep, sayAdded };
+  /** Takes back what a form that is still open added; the form says how that went. */
+  const takeBack = ({ back, seq }: AvalonAdded) => act(back, undefined, seq);
+  return { send, sendStep, sayAdded, takeBack };
 }
