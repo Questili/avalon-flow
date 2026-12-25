@@ -69,7 +69,9 @@ import {
   type AvalonOrgsListResult,
   type AvalonChatSummary,
   avalonHasActiveWakeup,
+  type AvalonPresence as AvalonPresenceLine,
   type AvalonPresenceState,
+  type IsoDateTime,
   type AvalonChatHistoryInput,
   type AvalonChatHistoryResult,
   type AvalonChatReadMark,
@@ -988,6 +990,18 @@ const WORKING_PRESENCE: ReadonlySet<AvalonPresenceState> = new Set([
   "writing",
   "stalled",
 ]);
+
+/** Earliest last-output time of any stalled agent run in the chat; undefined while none is stalled. */
+function earliestStalledSince(lines: ReadonlyArray<AvalonPresenceLine>): IsoDateTime | undefined {
+  let earliest: { readonly iso: IsoDateTime; readonly ms: number } | undefined;
+  for (const line of lines) {
+    if (line.state !== "stalled") continue;
+    const ms = Date.parse(line.since);
+    if (Number.isNaN(ms)) continue;
+    if (earliest === undefined || ms < earliest.ms) earliest = { iso: line.since, ms };
+  }
+  return earliest?.iso;
+}
 
 /** A Space card is off a person's list while its chat hides it; one that can't be judged is too. */
 const hiddenCards = (identity: PersonIdentity, widgetIds: ReadonlyArray<AvalonWidgetId>) =>
@@ -3151,6 +3165,7 @@ const make = Effect.gen(function* () {
       const activeWakeups = lines
         .filter(avalonHasActiveWakeup)
         .map(({ agentId, wakeupId }) => ({ agentId, wakeupId }));
+      const stalledSince = earliestStalledSince(lines);
       return {
         ...shown[index]!,
         lastMessageAt: corrected === undefined ? chat.lastMessageAt : corrected.at,
@@ -3164,6 +3179,7 @@ const make = Effect.gen(function* () {
         ...(authorName === undefined ? {} : { lastAuthorName: authorName }),
         unread,
         working: lines.some((line) => WORKING_PRESENCE.has(line.state)),
+        ...(stalledSince === undefined ? {} : { stalledSince }),
         ...(activeWakeups.length === 0 ? {} : { activeWakeups }),
         ...(isPicturedGroup(chat)
           ? { faces: groupFaces(membersByChat.get(chat.chatId) ?? [], member.memberId) }

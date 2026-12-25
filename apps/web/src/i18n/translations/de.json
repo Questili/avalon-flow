@@ -15075,6 +15075,8 @@
   "c3b74ba91e0e8485": "Status nicht verfügbar",
   "0e9c72718fd411b6": "Zur Information",
   "9837b7e766802c65": ["Jetzt: ", ["state"]],
+  "ba32c095c2817865": ["Seit ", ["elapsed"], " kein Fortschritt"],
+  "90a8886713cfd146": [["who"], " hat seit ", ["elapsed"], " nicht geantwortet"],
   "abb85bb01eedbfc6": "Verbinde ein KI-Konto, damit deine Agenten antworten können.",
   "3f8b7bb6d0fa3917": "Auf dem Computer von Avalon Flow ist noch kein KI-Konto angemeldet. Melde eins an und komm dann zurück.",
   "91fe98211115799a": "Auf dem Computer von Avalon Flow ist noch kein KI-Konto angemeldet. Bitte den Inhaber, eins anzumelden.",

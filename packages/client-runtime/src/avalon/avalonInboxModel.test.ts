@@ -23,14 +23,16 @@ import {
   emptyAvalonInbox,
   AVALON_CACHED_MESSAGE_LIMIT,
   AVALON_WAITS_FOR_STALLED_MS,
-  AVALON_WORK_STALLED_MS,
   avalonBadgeCount,
   avalonChatSettled,
   avalonChatWaitingMessage,
   avalonInboxSettledSince,
   avalonThreadGroups,
+  avalonThreadStalledReason,
   avalonThreadStatus,
+  avalonWaitsForStalledReason,
   avalonWaitingCount,
+  formatAvalonStalledReason,
   selectAvalonInboxView,
   trimAvalonChatForCache,
   type AvalonChatState,
@@ -902,36 +904,70 @@ describe("extended compact inbox group expansion", () => {
 });
 
 describe("avalonThreadStatus", () => {
-  const rhea = { personId: "rhea" as never, name: "Rhea" };
+  const zoya = { personId: "zoya" as never, name: "Zoya" };
   const asked = Date.parse(at(0));
+  const stalledAt = at(30);
   const view = selectAvalonInboxView({
-    chats: [chat("mine"), chat("hers"), chat("agent", { working: true }), chat("quiet")],
-    waiting: [waiting("w1", "mine"), waiting("w2", "hers", { waitsFor: rhea })],
+    chats: [
+      chat("mine"),
+      chat("hers"),
+      chat("agent", { working: true }),
+      chat("stalled-agent", { working: true, stalledSince: stalledAt }),
+      chat("paused-agent", { working: false, stalledSince: stalledAt }),
+      chat("quiet"),
+    ],
+    waiting: [waiting("w1", "mine"), waiting("w2", "hers", { waitsFor: zoya })],
   });
-  const status = (chatId: string, now: number) => {
+  const inputOf = (chatId: string, now: number) => {
     const row = view.rows.find((one) => one.chat.chatId === chatId)!;
-    return avalonThreadStatus({
+    return {
       chat: row.chat,
       waitingCount: row.waitingCount,
       working: row.chat.working === true,
       waitsFor: view.waitsFor,
       now,
-    });
+    };
   };
+  const status = (chatId: string, now: number) => avalonThreadStatus(inputOf(chatId, now));
+  const reason = (chatId: string, now: number) => avalonThreadStalledReason(inputOf(chatId, now));
 
-  it("says covered while someone else has it, stalled once it has sat too long", () => {
+  it("never guesses stalled for a working run without stalledSince, even in a quiet chat", () => {
+    const twoHoursLater = asked + 2 * 60 * 60_000;
+    expect(status("agent", asked + 50_000)).toBe("covered");
+    expect(status("agent", twoHoursLater)).toBe("covered");
+    expect(reason("agent", twoHoursLater)).toBeNull();
+    expect(status("paused-agent", twoHoursLater)).toBe("quiet");
+    expect(reason("paused-agent", twoHoursLater)).toBeNull();
+  });
+
+  it("says covered while someone else has it, stalled with a plain reason once stuck", () => {
     expect(status("mine", asked)).toBe("needsYou");
     expect(status("hers", asked + 60_000)).toBe("covered");
     expect(status("hers", asked + AVALON_WAITS_FOR_STALLED_MS)).toBe("stalled");
-    expect(status("agent", asked + 60_000)).toBe("covered");
-    expect(status("agent", asked + AVALON_WORK_STALLED_MS)).toBe("stalled");
+    expect(status("stalled-agent", Date.parse(stalledAt) + 35 * 60_000)).toBe("stalled");
     expect(status("quiet", asked + AVALON_WAITS_FOR_STALLED_MS)).toBe("quiet");
+
+    const runNow = Date.parse(stalledAt) + 35 * 60_000;
+    const runReason = reason("stalled-agent", runNow);
+    expect(runReason).toEqual({ kind: "work", sinceMs: Date.parse(stalledAt) });
+    expect(formatAvalonStalledReason(runReason!, runNow)).toBe("No progress for 35m");
+    expect(formatAvalonStalledReason(runReason!, Date.parse(stalledAt) - 5_000)).toBe(
+      "No progress for 1m",
+    );
+
+    const twoDaysLater = asked + 2 * AVALON_WAITS_FOR_STALLED_MS;
+    const askReason = reason("hers", twoDaysLater);
+    expect(askReason).toEqual({ kind: "waitsFor", who: "Zoya", sinceMs: asked });
+    expect(formatAvalonStalledReason(askReason!, twoDaysLater)).toBe("Zoya hasn't answered for 2d");
+    expect(avalonWaitsForStalledReason(view.waitsFor[0]!, asked + 60_000)).toBeNull();
+    expect(avalonWaitsForStalledReason(view.waitsFor[0]!, twoDaysLater)).toEqual(askReason);
   });
 
   it("groups Needs you, then Waiting on others with stalled above covered", () => {
     const now = asked + AVALON_WAITS_FOR_STALLED_MS;
     const statuses = new Map([
-      ["agent", status("agent", asked + 60_000)],
+      ["agent", status("agent", now)],
+      ["stalled-agent", status("stalled-agent", now)],
       ["hers", status("hers", now)],
       ["mine", status("mine", now)],
       ["quiet", status("quiet", now)],
@@ -939,7 +975,7 @@ describe("avalonThreadStatus", () => {
     const groups = avalonThreadGroups([...statuses.keys()], (id) => statuses.get(id)!);
     expect(groups).toEqual({
       needsYou: ["mine"],
-      waitingOnOthers: ["hers", "agent"],
+      waitingOnOthers: ["stalled-agent", "hers", "agent"],
       rest: ["quiet"],
     });
   });

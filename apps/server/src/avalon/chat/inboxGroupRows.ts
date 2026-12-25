@@ -59,6 +59,7 @@ export function compactInboxSnapshot(
       (isDirect && chat.leadAgentId != null) ||
       chat.task !== undefined ||
       chat.working === true ||
+      chat.stalledSince !== undefined ||
       chat.activeWakeups !== undefined ||
       (!extended && chat.lastPreview !== undefined) ||
       chat.lastMessageAt === null ||

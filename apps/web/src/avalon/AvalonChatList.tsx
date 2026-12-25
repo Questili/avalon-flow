@@ -26,10 +26,12 @@ import {
 import {
   AVALON_THREAD_GROUP_COPY,
   avalonChatWaitingMessage,
+  formatAvalonStalledReason,
   selectAvalonInboxView,
   type AvalonInboxView,
   type AvalonThreadStatus,
 } from "@t3tools/client-runtime/avalon/avalonInboxModel";
+import { toServerClock } from "@t3tools/client-runtime/clock";
 import { avalonDirectory } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import {
   AVALON_RETIRED_LABEL,
@@ -310,7 +312,8 @@ function AvalonFoldedChats(props: {
   const keptNext = avalonChatsKeptUp(refold ? NOBODY_KEPT : kept.ids, fold.up);
   if (inView !== kept.inView || settleAfterHours !== kept.settleAfterHours || keptNext !== kept.ids)
     setKept({ inView, settleAfterHours, ids: keptNext });
-  const groups = avalonChatListGroups(props.rows, props.inbox, nowMs);
+  const statusNowMs = toServerClock(props.environmentId, nowMs);
+  const groups = avalonChatListGroups(props.rows, props.inbox, statusNowMs);
   const mainAgentId = leads?.teamAgentId ?? null;
   const sections = avalonChatListSections(fold, mainAgentId);
   const [open, setOpen] = useLocalStorage(SETTLED_OPEN_KEY, false, Schema.Boolean);
@@ -322,6 +325,9 @@ function AvalonFoldedChats(props: {
     toggled ?? (open || sections.settled.some((row) => row.chat.chatId === props.openChatId));
   const item = (row: AvalonChatListRow) => {
     const status = groups.statuses.get(row);
+    const stalled = groups.stalledReasons.get(row);
+    const stalledReason =
+      stalled === undefined ? null : formatAvalonStalledReason(stalled, statusNowMs, m);
     const waitingMessageId =
       status === "needsYou" ? avalonChatWaitingMessage(props.inbox.waiting, row.chat) : null;
     return (
@@ -334,6 +340,7 @@ function AvalonFoldedChats(props: {
         pinned={!fold.fixed.has(row.chat.chatId) && row.pinnedAt !== null}
         pinnable={avalonChatListRowPinnable(row, fold.fixed, props.me)}
         status={status}
+        stalledReason={stalledReason}
         waitingMessageId={waitingMessageId}
         onOpen={props.onOpen}
       />
@@ -603,6 +610,8 @@ export function AvalonChatListItem(props: {
   readonly pinnable?: boolean;
   /** Thread waiting status from `avalonChatListGroups`; unset outside the grouped inbox. */
   readonly status?: AvalonThreadStatus | undefined;
+  /** Short reason when `status === "stalled"`, shown in place of a bare badge. */
+  readonly stalledReason?: string | null | undefined;
   /** Oldest waiting card in this chat, so a 1-tap open lands directly on it. */
   readonly waitingMessageId?: AvalonMessageId | null;
   readonly onOpen: () => void;
@@ -718,7 +727,9 @@ export function AvalonChatListItem(props: {
     row.needsYou || props.status === undefined
       ? null
       : props.status === "stalled"
-        ? `${AVALON_THREAD_GROUP_COPY.stalled}.`
+        ? props.stalledReason
+          ? `${AVALON_THREAD_GROUP_COPY.stalled}: ${props.stalledReason}.`
+          : `${AVALON_THREAD_GROUP_COPY.stalled}.`
         : props.status === "covered"
           ? `${AVALON_THREAD_GROUP_COPY.covered}.`
           : null;
@@ -793,15 +804,12 @@ export function AvalonChatListItem(props: {
               <span className="min-w-0 flex-1 truncate text-xs text-sidebar-muted-foreground">
                 {messages(AVALON_PAUSED_CHAT.label)}
               </span>
-            ) : row.working ? (
-              <span
-                className={cn(
-                  "min-w-0 flex-1 truncate text-xs",
-                  props.status === "stalled" ? "text-warning-foreground" : "text-info-foreground",
-                )}
-              >
-                Working…
+            ) : props.stalledReason ? (
+              <span className="min-w-0 flex-1 truncate text-xs text-warning-foreground">
+                {props.stalledReason}
               </span>
+            ) : row.working ? (
+              <span className="min-w-0 flex-1 truncate text-xs text-info-foreground">Working…</span>
             ) : (
               <span
                 className={cn(
@@ -815,11 +823,6 @@ export function AvalonChatListItem(props: {
             )}
             {view.muted ? (
               <BellOffIcon aria-hidden className="size-3 shrink-0 text-sidebar-muted-foreground" />
-            ) : null}
-            {props.status === "stalled" ? (
-              <Badge size="sm" variant="warning">
-                {AVALON_THREAD_GROUP_COPY.stalled}
-              </Badge>
             ) : null}
             {row.mark > 0 ? <Badge size="sm">{row.mark}</Badge> : null}
           </span>
