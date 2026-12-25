@@ -62,7 +62,7 @@ vi.mock(import("./useAvalonBills"), () => ({
     readUnreadAgain: state.readUnreadAgain,
   })) as never,
   useAvalonBillFix: (() => ({ busy: false, problem: null, save: state.fix })) as never,
-  useAvalonBillReader: (() => null) as never,
+  useAvalonBillReader: (() => ({ state: { _tag: "none" }, refresh: () => {} })) as never,
   useAvalonCanScanBills: (() => state.canScan) as never,
 }));
 

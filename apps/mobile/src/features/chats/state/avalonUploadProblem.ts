@@ -1,0 +1,35 @@
+import { AVALON_CHECK_CONNECTION } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { AVALON_FILES } from "@t3tools/client-runtime/avalon/avalonFiles";
+import { errorDisplayMessage, errorI18nMessage } from "@t3tools/client-runtime/errors";
+import { shouldRetryThreadOutboxDelivery } from "@t3tools/client-runtime/state/thread-outbox";
+import { msg, type M } from "gt-react-native";
+
+const causeOf = (error: unknown) =>
+  typeof error === "object" && error !== null && "cause" in error ? error.cause : undefined;
+
+/** A host that answered with a status was reached, however its error is classed for retrying. */
+const answered = (error: unknown) =>
+  typeof error === "object" &&
+  error !== null &&
+  "httpStatus" in error &&
+  error.httpStatus !== undefined;
+
+/** Why an upload stopped: the connection only when it was that, else the file it stopped on. */
+export function avalonUploadProblem(
+  error: unknown,
+  upload: { readonly connected: boolean; readonly name: string | null },
+  m: M,
+): string {
+  const nothing = m(AVALON_FILES.uploadDropped);
+  if (
+    !upload.connected ||
+    (shouldRetryThreadOutboxDelivery(error) && !answered(error) && !answered(causeOf(error)))
+  )
+    return `${nothing} ${m(AVALON_CHECK_CONNECTION)}`;
+  // Only words written for a person: an unmarked error is the system's own.
+  const said = errorI18nMessage(error) === undefined ? null : errorDisplayMessage(error, m);
+  if (said !== null) return `${nothing} ${said}`;
+  return upload.name === null
+    ? m(AVALON_FILES.uploadFailed)
+    : m(msg`Couldn't upload ${{ name: upload.name }}, so nothing was uploaded.`);
+}

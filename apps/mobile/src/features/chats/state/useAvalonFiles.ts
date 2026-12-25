@@ -6,10 +6,10 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonFiles";
 import type { AvalonFileSendOpened } from "@t3tools/client-runtime/avalon/avalonFileSend";
 import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
-import { AVALON_CHECK_CONNECTION } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { createAvalonFileLinkReader } from "@t3tools/client-runtime/avalon/avalonFileLink";
 import { makeAvalonFilesClient } from "@t3tools/client-runtime/avalon/avalonFilesClient";
 import { makeAvalonFilesHooks } from "@t3tools/client-runtime/avalon/react/avalonFilesHooks";
+import { avalonSessionEnds } from "@t3tools/client-runtime/avalon/avalonSessionEnd";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type {
   EnvironmentId,
@@ -28,7 +28,9 @@ import {
   prepareTurnAttachments,
   releasePendingAttachmentUploads,
 } from "../../../lib/attachmentUpload";
+import { retainComposerAttachmentFileForPreview } from "../../../lib/composerAttachmentPreviewRetention";
 import {
+  isFileBackedComposerAttachment,
   removePersistedComposerAttachmentFile,
   type DraftComposerAttachment,
 } from "../../../lib/composerImages";
@@ -42,6 +44,8 @@ import { avalonHookApp } from "./avalonHookApp";
 import { avalonDeviceAttachmentSteps } from "./avalonDeviceAttachmentSteps";
 import { avalonLocalAttachment } from "./avalonLocalAttachment";
 import { avalonSendPicked } from "./avalonSendPicked";
+import { avalonUploadProblem } from "./avalonUploadProblem";
+import { avalonHostConnected } from "./useAvalonHost";
 
 export { avalonFilesPick } from "./avalonFilesLocal";
 
@@ -101,6 +105,15 @@ export const avalonFilesDoneAtom = Atom.make<{
   readonly at: number;
 } | null>(null).pipe(Atom.keepAlive);
 
+/** The change whose Undo is on its way, so a folder opened meanwhile doesn't offer it again. */
+export const avalonFilesUndoingAtom = Atom.make<object | null>(null).pipe(Atom.keepAlive);
+
+// The next person on this phone never sees, or takes back, the last one's change.
+avalonSessionEnds.onEnd(({ orgId: environmentId }) => {
+  if (appAtomRegistry.get(avalonFilesDoneAtom)?.environmentId === environmentId)
+    appAtomRegistry.set(avalonFilesDoneAtom, null);
+});
+
 /** Holds a change's text and Undo for the list; null when it was a refusal, which it returns. */
 export function avalonFilesReportDone(
   target: { readonly environmentId: EnvironmentId; readonly orgId: AvalonOrgId },
@@ -116,9 +129,20 @@ export function avalonFilesReportDone(
   return null;
 }
 
+/** Keeps picked copies on the phone, whatever an upload does with them, until they are let go. */
+export function avalonFilesHoldDrafts(drafts: ReadonlyArray<DraftComposerAttachment>): () => void {
+  const files = drafts.filter(isFileBackedComposerAttachment);
+  const releases = files.map((file) => retainComposerAttachmentFileForPreview(file));
+  return () => {
+    for (const release of releases) release();
+    for (const file of files) void removePersistedComposerAttachmentFile(file.fileUri);
+  };
+}
+
 /**
  * Picked files through the composer's upload path, as the references the host claims into a
- * folder; or why not. The phone's own copies go once they are sent or refused.
+ * folder; or why not. The phone's own copies go once they are sent or refused, unless something
+ * still holds them (`avalonFilesHoldDrafts`).
  */
 export async function avalonFilesUploadDrafts(
   environmentId: EnvironmentId,
@@ -129,6 +153,7 @@ export async function avalonFilesUploadDrafts(
 > {
   // One at a time, so on a failure every earlier upload has settled and can be let go.
   const held: Array<string> = [];
+  let stopped: string | null = null;
   const prepared = await settlePromise(() =>
     avalonSendPicked(environmentId, drafts, () =>
       Effect.runPromise(
@@ -139,6 +164,7 @@ export async function avalonFilesUploadDrafts(
           uploadAttachment: (attachment) =>
             uploadComposerAttachmentShared(environmentId, attachment).pipe(
               Effect.tap((id) => Effect.sync(() => held.push(id))),
+              Effect.tapError(() => Effect.sync(() => (stopped ??= attachment.name))),
             ),
         }),
       ),
@@ -157,7 +183,13 @@ export async function avalonFilesUploadDrafts(
   };
   const m = await getMessages();
   if (AsyncResult.isFailure(prepared))
-    return failed(`${m(AVALON_FILES.uploadDropped)} ${m(AVALON_CHECK_CONNECTION)}`);
+    return failed(
+      avalonUploadProblem(
+        squashAtomCommandFailure(prepared),
+        { connected: avalonHostConnected(environmentId), name: stopped },
+        m,
+      ),
+    );
   if (prepared.value.status !== "ready") return failed(m(AVALON_FILES.uploadFailed));
   const attachments = prepared.value.attachments.flatMap((uploaded): Array<AvalonAttachment> => {
     if ("dataUrl" in uploaded) return [];

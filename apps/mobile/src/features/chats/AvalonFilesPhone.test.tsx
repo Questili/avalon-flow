@@ -4,6 +4,7 @@ import {
   type AvalonFileChange,
   type AvalonFileItem,
 } from "@t3tools/contracts";
+import { avalonSessionEnds } from "@t3tools/client-runtime/avalon/avalonSessionEnd";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { act, useState, type ReactNode } from "react";
@@ -45,6 +46,16 @@ const { state } = vi.hoisted(() => ({
     reconnected: 0,
     reconnecting: false,
     done: null as unknown,
+    undoing: null as unknown,
+    undoingHeard: new Set<() => void>(),
+    routes: [] as Array<{ readonly name: string; readonly params: Record<string, unknown> }>,
+    picks: 0,
+    drafts: [] as Array<{ readonly name: string }>,
+    uploadSays: [] as Array<unknown>,
+    uploaded: [] as Array<unknown>,
+    fileSays: [] as Array<unknown>,
+    filed: [] as Array<{ readonly to: string; readonly ids: ReadonlyArray<string> }>,
+    letGo: 0,
     undoAsks: false,
     undoPlans: [] as Array<string | undefined>,
     moves: [] as Array<{ readonly to: string; readonly whenWider?: string }>,
@@ -104,10 +115,13 @@ vi.mock("@react-navigation/native", () => ({
     push: (name: string, params: Record<string, unknown>) => ({ name, params }),
     replace: (name: string, params: Record<string, unknown>) => ({ name, params }),
     popToTop: () => ({ name: "popToTop", params: {} }),
+    pop: (count: number) => ({ name: "pop", params: { count } }),
   },
   useIsFocused: () => true,
   useNavigation: () => ({
     goBack: () => {},
+    isFocused: () => true,
+    getState: () => ({ routes: state.routes }),
     navigate: (name: string, params: Record<string, unknown>) =>
       state.pushed.push({ name, params }),
     dispatch: (action: { readonly name: string; readonly params: Record<string, unknown> }) =>
@@ -116,13 +130,24 @@ vi.mock("@react-navigation/native", () => ({
 }));
 vi.mock("@effect/atom-react", async () => {
   const { AsyncResult: Result } = await import("effect/reactivity");
+  const { useSyncExternalStore } = await import("react");
+  const Cause = await import("effect/Cause");
+  const heard = (listen: () => void) => {
+    state.undoingHeard.add(listen);
+    return () => void state.undoingHeard.delete(listen);
+  };
+  const folderRead = (value: unknown) =>
+    value === "unread" ? Result.failure(Cause.fail(new Error("cut off"))) : Result.success(value);
+  const useUndoing = () => useSyncExternalStore(heard, () => state.undoing);
   return {
-    useAtomValue: (atom: { readonly read?: string; readonly folderId?: string }) =>
-      atom.read === "recent"
+    useAtomValue: (atom: { readonly read?: string; readonly folderId?: string }) => {
+      const undoing = useUndoing();
+      if (atom.read === "undoing") return undoing;
+      return atom.read === "recent"
         ? state.recent
         : atom.read === "list"
           ? atom.folderId !== undefined && state.folders.has(atom.folderId)
-            ? Result.success(state.folders.get(atom.folderId))
+            ? folderRead(state.folders.get(atom.folderId))
             : state.list === null
               ? Result.initial()
               : Result.success(state.list)
@@ -132,7 +157,8 @@ vi.mock("@effect/atom-react", async () => {
               ? state.scheduled
               : atom.read === "done"
                 ? state.done
-                : null,
+                : null;
+    },
   };
 });
 vi.mock("./state/useAvalonFiles", async () => {
@@ -159,6 +185,7 @@ vi.mock("./state/useAvalonFiles", async () => {
       get: "get",
     },
     avalonFilesDoneAtom: { read: "done" },
+    avalonFilesUndoingAtom: { read: "undoing" },
     useAvalonFileClosed: () => (gone: Parameters<typeof avalonFileClosed>[0]) =>
       avalonFileClosed(gone, false),
     avalonFilesFetchLocal: async () => state.local,
@@ -167,13 +194,20 @@ vi.mock("./state/useAvalonFiles", async () => {
       await state.shareWait;
       return state.shareSays;
     },
-    avalonFilesPick: async () => ({ drafts: [], error: null }),
+    avalonFilesPick: async () => {
+      state.picks += 1;
+      return { drafts: state.drafts, error: null };
+    },
+    avalonFilesHoldDrafts: () => () => void (state.letGo += 1),
     avalonFilesReleaseUploads: async () => {},
     avalonFilesReportDone: (
       _target: unknown,
       outcome: { readonly _tag: string; readonly text: string },
     ) => (outcome._tag === "done" ? null : outcome.text),
-    avalonFilesUploadDrafts: async () => ({ _tag: "failed", text: "" }),
+    avalonFilesUploadDrafts: async (_environmentId: string, drafts: unknown) => {
+      state.uploaded.push(drafts);
+      return state.uploadSays.shift() ?? { _tag: "ready", attachments: [{ id: "up-1" }] };
+    },
     useAvalonFileItem: () => held(state.item),
     useAvalonFileLines: () => held(state.lines),
     useAvalonFilesUnder: () => held(state.under),
@@ -186,6 +220,10 @@ vi.mock("./state/useAvalonFiles", async () => {
         return state.labelSays.shift() ?? { _tag: "done", text: "", batchId: "b-label" };
       },
       emptyTrash: state.emptyTrash,
+      upload: async (to: string, attachments: ReadonlyArray<{ readonly id: string }>) => {
+        state.filed.push({ to, ids: attachments.map((one) => one.id) });
+        return state.fileSays.shift() ?? { _tag: "done", text: "", batchId: null };
+      },
       undo: async (batchId: string, plan?: string) => {
         state.undoPlans.push(plan);
         if (state.undoAsks && plan === undefined)
@@ -259,9 +297,14 @@ vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => async () 
 vi.mock("../../state/atom-registry", () => ({
   appAtomRegistry: {
     refresh: () => {},
-    get: (atom: { readonly read?: string }) => (atom.read === "done" ? state.done : null),
+    get: (atom: { readonly read?: string }) =>
+      atom.read === "done" ? state.done : atom.read === "undoing" ? state.undoing : null,
     set: (atom: { readonly read?: string }, value: unknown) => {
       if (atom.read === "done") state.doneSet.push(value);
+      if (atom.read === "undoing") {
+        state.undoing = value;
+        for (const listen of state.undoingHeard) listen();
+      }
     },
   },
 }));
@@ -417,9 +460,14 @@ vi.mock("../../components/ui/Menu", () => ({
     ),
 }));
 vi.mock("../../components/ui/Notice", () => ({
-  Notice: ({ message, action }: Props) => (
+  Notice: ({ message, action, onDismiss }: Props) => (
     <>
       <p role="alert">{String(message)}</p>
+      {onDismiss === undefined ? null : (
+        <button type="button" onClick={onDismiss as () => void}>
+          Close notice
+        </button>
+      )}
       {action === undefined ? null : (
         <button
           type="button"
@@ -452,7 +500,14 @@ vi.mock("./components/AvalonScrollView", () => ({
   useAvalonBottomInset: () => 0,
 }));
 vi.mock("./components/AvalonLoadFailed", () => ({
-  AvalonLoadFailed: ({ title }: Props) => <p data-failed="">{String(title)}</p>,
+  AvalonLoadFailed: ({ title, onRetry }: Props) => (
+    <p data-failed="">
+      {String(title)}
+      <button type="button" onClick={onRetry as () => void}>
+        Read again
+      </button>
+    </p>
+  ),
 }));
 vi.mock("react-native-keyboard-controller", () => ({ useKeyboardState: () => 0 }));
 vi.mock("../../components/ui/Toast", () => ({
@@ -570,6 +625,15 @@ afterEach(async () => {
   state.reconnected = 0;
   state.reconnecting = false;
   state.done = null;
+  state.undoing = null;
+  state.routes = [];
+  state.picks = 0;
+  state.drafts = [];
+  state.uploadSays = [];
+  state.uploaded = [];
+  state.fileSays = [];
+  state.filed = [];
+  state.letGo = 0;
   state.undoAsks = false;
   state.undoPlans = [];
   state.moves = [];
@@ -850,6 +914,93 @@ describe("a web Files link opened on the phone", () => {
   });
 });
 
+describe("the names above a folder", () => {
+  const page = (org: string, folder?: string) => ({
+    name: "AvalonFiles",
+    params: {
+      environmentId: "env-1",
+      orgId: org,
+      ...(folder === undefined ? {} : { folder }),
+    },
+  });
+  const openTop = async (routes: ReturnType<typeof page>[]) => {
+    state.routes = routes;
+    state.list = { folder: company, path: [{ id: "F-0", name: "" }], items: [] };
+    const screen = await render(
+      <AvalonFilesPage {...target} folderId={"F-1" as never} trash={false} />,
+    );
+    await act(async () =>
+      screen
+        .querySelector<HTMLButtonElement>(
+          '[data-file-menu="Open a folder above"] [data-file-action="0"]',
+        )!
+        .click(),
+    );
+    return state.pushed;
+  };
+
+  // Every company's top folder is unnamed in its address, so another's looked like this one's.
+  it("never goes back to another company's Files", async () => {
+    expect(await openTop([page("org-1"), page("org-2"), page("org-1", "F-1")])).toEqual([
+      { name: "pop", params: { count: 2 } },
+    ]);
+  });
+
+  it("opens this company's top over another's when it isn't underneath", async () => {
+    expect(await openTop([page("org-2"), page("org-1", "F-1")])).toEqual([
+      { name: "AvalonFiles", params: { environmentId: "env-1", orgId: "org-1" } },
+    ]);
+  });
+});
+
+describe("adding a file on the phone", () => {
+  const add = async () => {
+    state.list = { folder: company, path: [], items: [] };
+    state.drafts = [{ name: "Brief.pdf" }];
+    const screen = await render(
+      <AvalonFilesPage {...target} folderId={"F-1" as never} trash={false} />,
+    );
+    await click(screen, "Add a file");
+    return screen;
+  };
+
+  it("sends the same files again after the upload, then the filing, failed", async () => {
+    state.uploadSays = [{ _tag: "failed", text: "Nothing was uploaded." }];
+    state.fileSays = [{ _tag: "refused", text: "Avalon Flow isn't answering right now." }];
+    const screen = await add();
+    expect(screen.querySelector("[role=alert]")?.textContent).toBe("Nothing was uploaded.");
+    expect(state.filed).toEqual([]);
+    await click(screen, "Try again");
+    expect(screen.querySelector("[role=alert]")?.textContent).toBe(
+      "Avalon Flow isn't answering right now.",
+    );
+    expect(state.letGo).toBe(0);
+    await click(screen, "Try again");
+    expect(screen.querySelector("[role=alert]")).toBeNull();
+    expect(state.uploaded).toEqual([state.drafts, state.drafts, state.drafts]);
+    expect(state.filed).toEqual([
+      { to: "F-1", ids: ["up-1"] },
+      { to: "F-1", ids: ["up-1"] },
+    ]);
+    expect([state.picks, state.letGo]).toEqual([1, 1]);
+  });
+
+  it.each([
+    ["closes the notice", (screen: HTMLElement) => click(screen, "Close notice")],
+    ["leaves the folder", async () => unmount?.()],
+    [
+      "signs out",
+      () => act(async () => void (await avalonSessionEnds.end(target.environmentId, "sign_out"))),
+    ],
+  ])("deletes the phone's copies when the person %s instead", async (_name, giveUp) => {
+    state.uploadSays = [{ _tag: "failed", text: "Nothing was uploaded." }];
+    const screen = await add();
+    expect(state.letGo).toBe(0);
+    await giveUp(screen);
+    expect(state.letGo).toBe(1);
+  });
+});
+
 describe("who sees a file, on the phone", () => {
   const folderOf = (items: ReadonlyArray<AvalonFileItem>) => ({ folder: company, path: [], items });
   const owners = (screen: HTMLElement, id: string) =>
@@ -978,13 +1129,29 @@ describe("Undo on the phone's Files", () => {
     expect(list.compareDocumentPosition(toast!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("goes when the person leaves the folder it showed in", async () => {
+  it("stays while the person looks in another folder, and goes in another company's Files", async () => {
     state.list = { folder: company, path: [], items: [item({ id: "F-4" })] };
     state.done = { ...target, text: "Moved Brief.txt to Trash", batchId: "b-move", at: 1 };
     await render(<AvalonFilesPage {...target} folderId={"F-1" as never} trash={false} />);
-    expect(state.doneSet).toEqual([]);
     await unmount?.();
-    unmount = null;
+    const next = await render(
+      <AvalonFilesPage {...target} folderId={"F-9" as never} trash={false} />,
+    );
+    expect(state.doneSet).toEqual([]);
+    expect(next.querySelector("[data-toast]")?.textContent).toContain("Moved Brief.txt to Trash");
+    await click(next, "Undo");
+    expect(state.undone).toEqual(["b-move"]);
+    await unmount?.();
+    state.doneSet = [];
+    const other = await render(
+      <AvalonFilesPage
+        {...target}
+        orgId={"org-2" as never}
+        folderId={"F-1" as never}
+        trash={false}
+      />,
+    );
+    expect(other.querySelector("[data-toast]")).toBeNull();
     expect(state.doneSet).toEqual([null]);
   });
 
@@ -1487,6 +1654,38 @@ describe("Move to on the phone", () => {
     await click(screen, "Move to Archive");
     expect(state.moves).toEqual([{ to: "F-8" }]);
     expect(state.alerts[0]?.buttons.map((one) => one.text)).toEqual(choices);
+  });
+
+  it("keeps the way back up, Retry and what is moved when a folder won't open", async () => {
+    state.folders.set("F-8", "unread");
+    const screen = await picker();
+    await click(screen, "Archive");
+    expect(screen.querySelector("[data-failed]")?.textContent).toContain(
+      "Couldn't open this folder",
+    );
+    expect(screen.textContent).toContain("Go to Files");
+    expect(screen.textContent).toContain("Assigning work.md");
+    await click(screen, "Up one folder");
+    await click(screen, "Archive");
+    // Read this time: it goes on from the folder that failed, still a move of the same file.
+    state.folders.set("F-8", {
+      folder: item({ id: "F-8", kind: "folder", name: "Archive" }),
+      path: [{ id: "F-0", name: "" }, company],
+      items: [],
+    });
+    await click(screen, "Go to Files");
+    await click(screen, "Archive");
+    await click(screen, "Move to Archive");
+    expect(state.moves).toEqual([{ to: "F-8" }]);
+  });
+
+  it("can leave a first folder that won't open", async () => {
+    state.folders.set("F-9", "unread");
+    const screen = await picker();
+    expect(screen.querySelector("[data-failed]")).not.toBeNull();
+    await click(screen, "Go to Files");
+    expect(screen.querySelector("[data-failed]")).toBeNull();
+    expect(screen.textContent).toContain("Move to Company");
   });
 
   // The iPhone critique: the picker dropped the Owners only mark Files shows on From mail.

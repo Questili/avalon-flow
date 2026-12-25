@@ -15799,6 +15799,7 @@
   "7fdf6e8823fd9cb5": "Brak czatów, na które możesz wysłać.",
   "ec282657072eb710": "Wczytywanie czatów…",
   "f4c20184f4cb2163": "Tego pliku nie można wysłać na czat.",
+  "e9ebfcf8e3b44ce0": "Nie udało się umieścić pliku w tym czacie.",
   "4618fa75cdf93ed2": [["name"], " jest większy niż ", ["max"], ", maksimum dla czatu, więc nie został dodany."],
   "25a250c20671c614": ["Tylko właściciele mogą otworzyć ten plik. Wysłanie go da osobom w ", ["chat"], " kopię."],
   "3c57ec7a9206f2a4": "Osoby w wybranym czacie dostaną kopię. Czeka w polu wiadomości, dopóki nie naciśniesz Wyślij.",

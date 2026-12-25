@@ -15001,6 +15001,7 @@
   "7fdf6e8823fd9cb5": "No hay chats a los que puedas enviar.",
   "ec282657072eb710": "Cargando chats…",
   "f4c20184f4cb2163": "Este archivo no se puede enviar a un chat.",
+  "e9ebfcf8e3b44ce0": "No se pudo poner el archivo en ese chat.",
   "4618fa75cdf93ed2": [["name"], " supera ", ["max"], ", el máximo que admite un chat, así que no se añadió."],
   "25a250c20671c614": ["Solo los propietarios pueden abrir este archivo. Al enviarlo, las personas de ", ["chat"], " recibirán una copia."],
   "3c57ec7a9206f2a4": "Las personas del chat que elijas reciben una copia. Espera en el cuadro de mensaje hasta que pulses Enviar.",

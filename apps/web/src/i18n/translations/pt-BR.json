@@ -14952,6 +14952,7 @@
   "7fdf6e8823fd9cb5": "Nenhum chat para onde você possa enviar.",
   "ec282657072eb710": "Carregando chats…",
   "f4c20184f4cb2163": "Este arquivo não pode ser enviado para um chat.",
+  "e9ebfcf8e3b44ce0": "Não foi possível colocar o arquivo nesse chat.",
   "4618fa75cdf93ed2": [["name"], " é maior que ", ["max"], ", o máximo que um chat aceita, então não foi adicionado."],
   "25a250c20671c614": ["Só os proprietários podem abrir este arquivo. Enviá-lo dá uma cópia às pessoas em ", ["chat"], "."],
   "3c57ec7a9206f2a4": "As pessoas do chat que você escolher recebem uma cópia. Ela fica na caixa de mensagem até você tocar em Enviar.",

@@ -455,7 +455,7 @@ function AddForm(props: AvalonWorkTarget) {
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const dirty = draft.trim() !== "";
-  const leave = useAvalonAskBeforeDiscard(dirty && !saving);
+  const leave = useAvalonAskBeforeDiscard(dirty, undefined, saving);
 
   const send = async (address: string) => {
     setSaving(true);
@@ -489,7 +489,7 @@ function AddForm(props: AvalonWorkTarget) {
     <AvalonWorkFrame
       title={AVALON_BILL_SENDERS.addTitle}
       form
-      guardBack={dirty && !saving}
+      guardBack={dirty || saving}
       showTop={problem}
       onClose={() => navigation.goBack()}
       confirm={{

@@ -15072,6 +15072,7 @@
   "7fdf6e8823fd9cb5": "Aucun chat où vous pouvez envoyer.",
   "ec282657072eb710": "Chargement des chats…",
   "f4c20184f4cb2163": "Ce fichier ne peut pas être envoyé dans un chat.",
+  "e9ebfcf8e3b44ce0": "Impossible de mettre le fichier dans ce chat.",
   "4618fa75cdf93ed2": [["name"], " dépasse ", ["max"], ", le maximum qu'accepte un chat ; il n'a donc pas été ajouté."],
   "25a250c20671c614": ["Seuls les propriétaires peuvent ouvrir ce fichier. L'envoyer donne une copie aux personnes de ", ["chat"], "."],
   "3c57ec7a9206f2a4": "Les personnes du chat choisi reçoivent une copie. Elle attend dans la zone de message jusqu'à ce que vous appuyiez sur Envoyer.",

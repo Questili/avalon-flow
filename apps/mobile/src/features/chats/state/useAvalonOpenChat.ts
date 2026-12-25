@@ -11,8 +11,10 @@ import type {
   AvalonOrgId,
 } from "@t3tools/contracts";
 import { StackActions, useNavigation } from "@react-navigation/native";
+import { getMessages } from "gt-react-native";
 
 import { AVALON_BILLS } from "@t3tools/client-runtime/avalon/avalonBills";
+import { AVALON_FILE_SEND } from "@t3tools/client-runtime/avalon/avalonFileSend";
 import {
   avalonAskDraft,
   avalonPickPhotosAtom,
@@ -29,6 +31,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { getComposerDraftSnapshot, setComposerDraftText } from "../../../state/use-composer-drafts";
 import { avalonDraftKey } from "./avalonDraftKey";
+import { avalonBillsBoxProblem } from "./avalonStageInBox";
 import { avalonClient } from "./avalonClient";
 import { avalonOutbox, deliverAvalonOutbox } from "./avalonOutboxDelivery";
 import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
@@ -149,7 +152,7 @@ export function useAvalonTellAgent() {
 /**
  * Adding bills: the viewer's chat with the agent that reads them, made the first time, with
  * "Bills to add" in its box. Files shared into Avalon go in the box; else the photo picker opens
- * there. Nothing is sent until the person sends it.
+ * there. Nothing is sent until the person sends it, and a box with no room for a bill stays closed.
  */
 export function useAvalonOpenBillsChat() {
   const navigation = useNavigation();
@@ -168,11 +171,11 @@ export function useAvalonOpenBillsChat() {
     });
     if (result._tag !== "Success") return avalonAgentChatProblem(squashAtomCommandFailure(result));
     const { chatId } = result.value;
-    if (shared !== undefined) {
-      const problem = await shared.stage(avalonDraftKey(environmentId, orgId, chatId));
-      if (problem !== null) return problem;
-      shared.onSaved();
-    }
+    const box = avalonDraftKey(environmentId, orgId, chatId);
+    const full = (await getMessages())(AVALON_FILE_SEND.full);
+    const problem = await avalonBillsBoxProblem(box, shared, full);
+    if (problem !== null) return problem;
+    shared?.onSaved();
     const key = readyDraft(environmentId, orgId, chatId, AVALON_BILLS.composer);
     if (shared === undefined) appAtomRegistry.set(avalonPickPhotosAtom(key), true);
     const params = { environmentId, orgId, chatId };

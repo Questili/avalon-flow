@@ -8,6 +8,7 @@ import {
   type AvalonFileSendOpened,
   type AvalonFileSendOutcome,
 } from "@t3tools/client-runtime/avalon/avalonFileSend";
+import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import type { AvalonPinnableChat } from "@t3tools/client-runtime/avalon/avalonPins";
 import { avalonDirectory } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import type { EnvironmentId, AvalonChatId, AvalonFileItem, AvalonOrgId } from "@t3tools/contracts";
@@ -15,7 +16,7 @@ import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { useMessages } from "gt-react-native";
-import { useState } from "react";
+import { use, useEffect, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
@@ -23,9 +24,12 @@ import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { ErrorBanner } from "../../../components/ui/ErrorBanner";
 import { Sheet } from "../../../components/ui/Sheet";
+import { SheetOpenContext } from "../../../components/ui/SheetOpenContext";
 import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
 import type { DraftComposerAttachment } from "../../../lib/composerImages";
+import { appAtomRegistry } from "../../../state/atom-registry";
 import { useServerConfigs } from "../../../state/entities";
+import { avalonSendChats, createAvalonChatSend } from "../state/avalonChatSend";
 import { avalonClient } from "../state/avalonClient";
 import { avalonDraftKey } from "../state/avalonDraftKey";
 import { avalonStageInBox } from "../state/avalonStageInBox";
@@ -36,7 +40,10 @@ import {
 } from "../state/useAvalonFiles";
 import { useAvalonHostAt } from "../state/useAvalonHost";
 import { useAvalonOpenChat } from "../state/useAvalonOpenChat";
+import { useAvalonRetry } from "../state/useAvalonReconnect";
 import { AvalonAvatar } from "./AvalonAvatar";
+import { AvalonLoadFailed } from "./AvalonLoadFailed";
+import { AvalonWorkStaleNotice } from "./AvalonWorkPieces";
 import { avalonLines, useAvalonTextGrows } from "./avalonTextGrows";
 
 /**
@@ -51,7 +58,9 @@ export function AvalonSendToChatSheet(props: {
   readonly send: (
     chat: AvalonPinnableChat,
     confirmed: boolean,
-    confirmedCannotOpen?: number | null,
+    confirmedCannotOpen: number | null | undefined,
+    /** Ends when the sheet starts closing: nothing may be put in the chat's box after it. */
+    signal: AbortSignal,
   ) => Promise<AvalonFileSendOutcome>;
   /** Once staged; the chat opens over this screen when unset. */
   readonly onSent?: (chatId: AvalonChatId) => void;
@@ -63,9 +72,12 @@ export function AvalonSendToChatSheet(props: {
   const bottomInset = useUnadjustedBottomInset();
   const { environmentId, orgId } = props;
   const host = useAvalonHostAt(environmentId);
-  const inboxResult = useAtomValue(avalonClient.inbox({ environmentId, input: {} }));
+  const inboxAtom = avalonClient.inbox({ environmentId, input: {} });
+  const inboxResult = useAtomValue(inboxAtom);
+  const { retry, reconnecting } = useAvalonRetry(environmentId);
   const openChat = useAvalonOpenChat();
   const [pending, setPending] = useState<AvalonChatId | null>(null);
+  const [sending] = useState(createAvalonChatSend);
   // The chat it was put in: the sheet closes first, and the chat opens once it is gone.
   const [sentTo, setSentTo] = useState<AvalonChatId | null>(null);
   const grows = useAvalonTextGrows();
@@ -87,16 +99,22 @@ export function AvalonSendToChatSheet(props: {
         });
 
   const said = problem ?? props.refused ?? null;
+  const list = avalonSendChats(inboxResult, chats, avalonHostLink(host) === "offline");
+  const refresh = () => retry(() => appAtomRegistry.refresh(inboxAtom));
 
   const pick = async (
     chat: AvalonPinnableChat,
     confirmed: boolean,
     confirmedCannotOpen?: number | null,
   ) => {
-    if (pending !== null) return;
+    if (sending.busy() || sentTo !== null) return;
     setPending(chat.chatId);
     setProblem(null);
-    const outcome = await props.send(chat, confirmed, confirmedCannotOpen);
+    const outcome = await sending.run<AvalonFileSendOutcome>(
+      (signal) => props.send(chat, confirmed, confirmedCannotOpen, signal),
+      { _tag: "refused", message: m(AVALON_FILE_SEND.failed) },
+    );
+    if (outcome === null) return setPending(null);
     if (outcome._tag === "staged") return setSentTo(chat.chatId);
     setPending(null);
     if (outcome._tag === "confirm")
@@ -112,12 +130,8 @@ export function AvalonSendToChatSheet(props: {
   };
 
   return (
-    <Sheet
-      title={m(AVALON_FILE_SEND.title)}
-      open={sentTo === null}
-      dismissDisabled={pending !== null}
-      onClose={closed}
-    >
+    <Sheet title={m(AVALON_FILE_SEND.title)} open={sentTo === null} onClose={closed}>
+      <EndWithSheet end={sending.end} />
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         contentContainerClassName="px-5"
@@ -149,41 +163,67 @@ export function AvalonSendToChatSheet(props: {
               onPress={() => setAsking(null)}
             />
           </View>
-        ) : props.refused != null ? null : chats === null ? (
+        ) : props.refused != null ? null : list._tag === "failed" ? (
+          <AvalonLoadFailed
+            variant="sheet"
+            title={m(AVALON_FILE_SEND.loadFailed)}
+            cause={list.cause}
+            onRetry={refresh}
+            retrying={reconnecting || inboxResult.waiting}
+          />
+        ) : list._tag === "loading" ? (
           <View className="flex-row items-center gap-2 py-4">
             <AppActivityIndicator size="small" />
             <Text textRole="footnote" className="text-foreground-muted">
               {m(AVALON_FILE_SEND.loadingChats)}
             </Text>
           </View>
-        ) : chats.length === 0 ? (
+        ) : list.chats.length === 0 && !list.stale ? (
           <Text textRole="body" className="py-2 text-foreground-muted">
             {m(AVALON_FILE_SEND.noChats)}
           </Text>
         ) : (
-          chats.map((chat) => (
-            <Pressable
-              key={chat.chatId}
-              accessibilityRole="button"
-              disabled={pending !== null}
-              onPress={() => void pick(chat, false)}
-              className="min-h-11 flex-row items-center gap-3 border-b border-border py-3 active:opacity-70"
-            >
-              <AvalonAvatar avatar={chat.avatar} size="small" />
-              <Text
-                textRole="body"
-                numberOfLines={avalonLines(1, grows)}
-                className="min-w-0 flex-1 text-foreground"
+          <>
+            {list.stale ? (
+              <View className="pb-3">
+                <AvalonWorkStaleNotice environmentId={environmentId} onRetry={refresh} />
+              </View>
+            ) : null}
+            {list.chats.map((chat) => (
+              <Pressable
+                key={chat.chatId}
+                accessibilityRole="button"
+                disabled={pending !== null}
+                onPress={() => void pick(chat, false)}
+                className="min-h-11 flex-row items-center gap-3 border-b border-border py-3 active:opacity-70"
               >
-                {chat.title}
-              </Text>
-              {pending === chat.chatId ? <AppActivityIndicator size="small" /> : null}
-            </Pressable>
-          ))
+                <AvalonAvatar avatar={chat.avatar} size="small" />
+                <Text
+                  textRole="body"
+                  numberOfLines={avalonLines(1, grows)}
+                  className="min-w-0 flex-1 text-foreground"
+                >
+                  {chat.title}
+                </Text>
+                {pending === chat.chatId ? <AppActivityIndicator size="small" /> : null}
+              </Pressable>
+            ))}
+          </>
         )}
       </ScrollView>
     </Sheet>
   );
+}
+
+/** Ends the send under way when the sheet starts closing, before its animation, or is taken down. */
+function EndWithSheet({ end }: { readonly end: () => void }) {
+  const open = use(SheetOpenContext);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- closing the sheet cancels its download
+  useEffect(() => {
+    if (!open) end();
+    return end;
+  }, [open, end]);
+  return null;
 }
 
 /** Send to chat for one file in Files: a copy read with this phone's own session. */
@@ -203,7 +243,7 @@ export function AvalonFileSendSheet(props: {
       subject={item.name}
       refused={avalonFileSendTooLarge(item, maxBytes, m)}
       onClose={props.onClose}
-      send={(chat, confirmed, confirmedCannotOpen) =>
+      send={(chat, confirmed, confirmedCannotOpen, signal) =>
         avalonFileSendToChat<
           AvalonFileSendOpened & { readonly url: string },
           DraftComposerAttachment
@@ -216,18 +256,13 @@ export function AvalonFileSendSheet(props: {
           reach: () =>
             avalonFilesCannotOpen({ environmentId, orgId, chatId: chat.chatId, id: item.id }),
           open: () => avalonFilesChatOpen({ environmentId, orgId, id: item.id }),
-          fetch: (opened) =>
-            avalonFilesChatFetch({
-              environmentId,
-              opened,
-              maxBytes,
-              signal: new AbortController().signal,
-            }),
+          fetch: (opened) => avalonFilesChatFetch({ environmentId, opened, maxBytes, signal }),
           stage: (_opened, body) =>
             avalonStageInBox(
               avalonDraftKey(environmentId, orgId, chat.chatId),
               body,
               m(AVALON_FILE_SEND.full),
+              signal,
             ),
           resolve: m,
         })

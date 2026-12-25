@@ -1,4 +1,4 @@
-import { avalonFailure } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { AVALON_RETRY, avalonFailure } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { useAtomValue } from "@effect/atom-react";
 import {
   StackActions,
@@ -46,7 +46,6 @@ import { Pressable, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
-import { avalonFilesAskAgain } from "./avalonFilesAskAgain";
 import { AppBar } from "./components/AvalonAppBar";
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -68,19 +67,19 @@ import { AvalonWorkRowSkeletons } from "./components/AvalonSkeletons";
 import { AvalonWorkLoading, AvalonWorkStaleNotice } from "./components/AvalonWorkPieces";
 import { avalonLines, useAvalonTextGrows, useAvalonTimeStacks } from "./components/avalonTextGrows";
 import { avalonFileMenuActions } from "./state/avalonFilesMenu";
+import { avalonFilesRouteBelow } from "./state/avalonFilesRoutes";
 import {
   avalonFiles,
   avalonFilesDoneAtom,
-  avalonFilesPick,
-  avalonFilesReleaseUploads,
   avalonFilesReportDone,
   avalonFilesShare,
-  avalonFilesUploadDrafts,
+  avalonFilesUndoingAtom,
   useAvalonFileClosed,
   useAvalonFilesChanges,
   useAvalonFilesDisplay,
   useAvalonFilesSearch,
 } from "./state/useAvalonFiles";
+import { useAvalonFilesUploads } from "./state/useAvalonFilesUploads";
 import { useAvalonHostAt } from "./state/useAvalonHost";
 import { useAvalonRetry } from "./state/useAvalonReconnect";
 import { useAvalonWorkDirectory, type AvalonWorkTarget } from "./state/useAvalonWork";
@@ -128,16 +127,6 @@ const ICON: Record<AvalonFileIcon, AppSymbolName> = {
 
 const quiet = { reportFailure: false } as const;
 
-/** The folder a Files page shows, or null for Trash, Recent and pages handing over to a file. */
-function avalonFilesRouteFolder(params: object | undefined): string | undefined | null {
-  if (params === undefined) return undefined;
-  const other = ["trash", "view", "file", "doc"].some(
-    (key) => key in params && params[key as keyof typeof params] !== undefined,
-  );
-  if (other) return null;
-  return "folder" in params && typeof params.folder === "string" ? params.folder : undefined;
-}
-
 /**
  * Files on the phone: one folder per page, so Back walks up; Trash is a page of its own. The top
  * folder is also the Files tab of the dock (`AvalonFilesPage` inside an `AvalonTabContext`).
@@ -178,6 +167,7 @@ export function AvalonFilesScreen({ route }: StaticScreenProps<AvalonFilesParams
     );
   return (
     <AvalonFilesPage
+      key={`${environmentId}:${orgId}`}
       environmentId={environmentId}
       orgId={orgId}
       folderId={folderId}
@@ -236,8 +226,11 @@ export function AvalonFilesPage(
   const getFile = useAtomCommand(avalonFiles.get, quiet);
   const done = useAtomValue(avalonFilesDoneAtom);
   const [problem, setProblem] = useState<string | null>(null);
+  const report = (outcome: AvalonFilesOutcome) => setProblem(avalonFilesReportDone(props, outcome));
   const [sending, setSending] = useState<AvalonFileItem | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
+  const uploads = useAvalonFilesUploads(props, changes.upload, report, m);
+  const [opening, setOpening] = useState<string | null>(null);
+  const busy = opening ?? (uploads.sending ? m(AVALON_FILES.uploading) : null);
   const scope = useRef(new AbortController());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- leaving the screen cancels its downloads
   useEffect(() => {
@@ -286,15 +279,13 @@ export function AvalonFilesPage(
     focused && done !== null && done.environmentId === environmentId && done.orgId === orgId
       ? done
       : null;
-  const [undoing, setUndoing] = useState<typeof toast>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the Undo belongs to the folder it showed in: leaving it (Back, another folder, a sheet over it) ends it, so it never follows into another
+  const undoing = useAtomValue(avalonFilesUndoingAtom);
+  // Another company's Files is on screen: its people never see, or take back, this one's change.
+  const elsewhere = focused && done !== null && toast === null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drops the app-wide Undo once another company's Files opens; within one company it stays through folders and sheets until it is used, dismissed, replaced or timed out
   useEffect(() => {
-    if (toast === null) return;
-    return () => {
-      if (appAtomRegistry.get(avalonFilesDoneAtom) === toast)
-        appAtomRegistry.set(avalonFilesDoneAtom, null);
-    };
-  }, [toast]);
+    if (elsewhere) dismissAvalonFilesDone();
+  }, [elsewhere]);
 
   const { retry, reconnecting } = useAvalonRetry(environmentId);
   const refresh = () =>
@@ -306,7 +297,6 @@ export function AvalonFilesPage(
     reconnecting || result.waiting || (searching && found.hits === null),
     refresh,
   );
-  const report = (outcome: AvalonFilesOutcome) => setProblem(avalonFilesReportDone(props, outcome));
   const push = (params: Omit<AvalonFilesParams, "environmentId" | "orgId">) => {
     setProblem(null);
     navigation.dispatch(
@@ -320,11 +310,11 @@ export function AvalonFilesPage(
 
   const shareFile = async (item: AvalonFileItem) => {
     setProblem(null);
-    setBusy(m(AVALON_FILES.opening));
+    setOpening(m(AVALON_FILES.opening));
     const answer = await getFile({ environmentId, input: { orgId, id: item.id } });
     const opened = AsyncResult.isSuccess(answer) ? answer.value.open : undefined;
     if (opened === undefined) {
-      setBusy(null);
+      setOpening(null);
       return setProblem(
         avalonFilesRefusal(
           AsyncResult.isFailure(answer) ? squashAtomCommandFailure(answer) : null,
@@ -339,7 +329,7 @@ export function AvalonFilesPage(
       file,
       signal: scope.current.signal,
     });
-    setBusy(null);
+    setOpening(null);
     setProblem(said);
   };
 
@@ -347,14 +337,12 @@ export function AvalonFilesPage(
   const openAbove = (index: number) => {
     const step = steps[index];
     if (step === undefined) return;
-    const folder = step.top ? undefined : String(step.id);
     const routes = navigation.getState()?.routes ?? [];
-    const at = routes.findLastIndex(
-      (route, at) =>
-        at < routes.length - 1 &&
-        route.name === "AvalonFiles" &&
-        avalonFilesRouteFolder(route.params) === folder,
-    );
+    const at = avalonFilesRouteBelow(routes, {
+      environmentId: String(environmentId),
+      orgId: String(orgId),
+      ...(step.top ? {} : { folder: String(step.id) }),
+    });
     if (at >= 0) return navigation.dispatch(StackActions.pop(routes.length - 1 - at));
     push(step.top ? {} : { folder: step.id, name: step.name, above: crumbs.slice(0, index) });
   };
@@ -383,22 +371,8 @@ export function AvalonFilesPage(
   const add = async (from: "file" | "photo") => {
     if (folder === null || busy !== null) return;
     setProblem(null);
-    const picked = await avalonFilesPick(from);
-    if (picked.error !== null) return setProblem(picked.error);
-    if (picked.drafts.length === 0) return;
-    setBusy(m(AVALON_FILES.uploading));
-    const sent = await avalonFilesUploadDrafts(environmentId, picked.drafts);
-    if (sent._tag === "failed") {
-      setBusy(null);
-      return setProblem(sent.text);
-    }
-    const outcome = await changes.upload(folder.id, sent.attachments, (names) =>
-      avalonFilesAskAgain(names, m),
-    );
-    setBusy(null);
-    if (outcome === null) return avalonFilesReleaseUploads(environmentId, sent.attachments);
-    if (outcome._tag !== "done") await avalonFilesReleaseUploads(environmentId, sent.attachments);
-    report(outcome);
+    const refused = await uploads.add(folder.id, from);
+    if (refused !== null) setProblem(refused);
   };
 
   const act = async (action: string, item: AvalonFileItem, path?: ReadonlyArray<string>) => {
@@ -451,9 +425,12 @@ export function AvalonFilesPage(
   const undo = async (change: NonNullable<typeof toast>, plan?: AvalonFilePlanId) => {
     const { batchId } = change;
     if (batchId === null || appAtomRegistry.get(avalonFilesDoneAtom) !== change) return;
-    setUndoing(change);
+    appAtomRegistry.set(avalonFilesUndoingAtom, change);
     avalonRowsMove();
-    const resume = () => setUndoing((held) => (held === change ? null : held));
+    const resume = () => {
+      if (appAtomRegistry.get(avalonFilesUndoingAtom) === change)
+        appAtomRegistry.set(avalonFilesUndoingAtom, null);
+    };
     const outcome = await changes.undo(batchId, plan);
     if (appAtomRegistry.get(avalonFilesDoneAtom) !== change) return resume();
     // Undo puts back what was: it widens or it doesn't happen, nothing to keep narrow. Its
@@ -462,7 +439,12 @@ export function AvalonFilesPage(
       return askAvalonWider(outcome, m, () => void undo(change, outcome.planId), resume);
     resume();
     appAtomRegistry.set(avalonFilesDoneAtom, null);
-    report(outcome);
+    // Another folder may be in front by now: the toast says a refusal there, with nothing to undo.
+    report(
+      outcome._tag === "refused" && !navigation.isFocused()
+        ? { _tag: "done", text: outcome.text, batchId: null }
+        : outcome,
+    );
   };
 
   const trashRevision = listed?.trashRevision;
@@ -724,6 +706,16 @@ export function AvalonFilesPage(
               {problem === null ? null : (
                 <View className="px-4">
                   <Notice tone="danger" message={problem} onDismiss={() => setProblem(null)} />
+                </View>
+              )}
+              {uploads.failed === null ? null : (
+                <View className="px-4">
+                  <Notice
+                    tone="danger"
+                    message={uploads.failed}
+                    action={{ label: m(AVALON_RETRY), onPress: uploads.retry }}
+                    onDismiss={uploads.dismiss}
+                  />
                 </View>
               )}
               {busy === null ? null : (
