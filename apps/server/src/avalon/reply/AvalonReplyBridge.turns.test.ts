@@ -242,6 +242,51 @@ it.effect.each([
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect.each([
+  { body: "The deploy finished at 6:40.", phase: "final_answer" as const },
+  { body: "- Rent: 40,000\n- Payroll: 210,000" },
+  { body: "- Open invoices: 2\n- Paid invoices: 7" },
+  { body: "Rent is paid.\n\nI'll remind you about payroll on Friday." },
+  {
+    body: "Rent is **paid**\n\nPayroll is scheduled (Friday)\n\nAll set ✅\n\nSee https://example.org/payroll",
+  },
+])("keeps the answer before journal bookkeeping ($body)", ({ body, phase }) =>
+  Effect.gen(function* () {
+    const { fake, runId, complete, posted } = yield* setup({ ask: "Any updates?" });
+    const answer = { ...text("a", 1, body, runId), phase };
+    fake.items = [
+      answer,
+      tool("t", 2, "mcp__avalon__avalon_journal", runId),
+      text("b", 3, "Saved.", runId),
+    ];
+    yield* complete;
+    assert.strictEqual((yield* posted).map((row) => row.body).join("\n\n"), `${body}\n\nSaved.`);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([
+  "Now let me read its fields.",
+  "Reading its fields now.",
+  "First, I'll check the invoices.",
+  "Now I'll read its fields.",
+  "I'm reading its fields.",
+  "Checking the invoices now.",
+])("keeps inspection narration out of the reply (%s)", (step) =>
+  Effect.gen(function* () {
+    const { fake, runId, complete, posted } = yield* setup({ ask: "Which fields are required?" });
+    fake.items = [
+      text("a", 1, `The space already exists.\n\n${step}`, runId),
+      tool("t", 2, "mcp__avalon__space_map", runId),
+      text("b", 3, "Only the name is required.", runId),
+    ];
+    yield* complete;
+    assert.deepStrictEqual(
+      (yield* posted).map((row) => row.body),
+      ["Only the name is required."],
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("asks for a missing answer when a live note is finally marked as commentary", () =>
   Effect.gen(function* () {
     const { fake, runId, complete, posted, services } = yield* setup({

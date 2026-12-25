@@ -195,17 +195,32 @@ export const withoutAsked = (text: string, questions: ReadonlyArray<string>) => 
 export type SegmentNext = "ask" | "tool" | "text" | "end";
 export type SegmentClass = "post" | "note" | "empty" | "dropped";
 
-const isSubstantive = (text: string, finalAnswer: boolean) => {
-  if (text.length > NOTE_MAX_CHARS || text.includes("```")) return true;
-  if (/^[ \t]*(?:[-*+]|\d+[.)])[ \t]/m.test(text)) return finalAnswer;
-  const paragraphs = text.split(/\r?\n(?:[ \t]*\r?\n)+/);
-  if (paragraphs.length < 2) return false;
-  if (finalAnswer) return true;
-  // Without an explicit answer phase, keep complete paragraphs unless they narrate the next step.
-  return (
-    paragraphs.every((part) => /\p{Sentence_Terminal}$/u.test(part.trimEnd())) &&
-    !/^[ \t]*(?:let me (?!know\b)|i(?:['’]ll| will| need to|['’]m going to)\b)/im.test(text)
+const INSPECTION_VERB = /^(?:read|check|look|pull|fetch|search|open|inspect)(ing)?\b/i;
+const INSPECTION_TARGET =
+  /^\s+(?:at|for|up|through|into|the|its|this|that|your|our|my|these|those|files?|docs?|fields?|invoices?|payments?|records?|rows?)\b/i;
+const narratesInspection = (sentence: string, listed = false) => {
+  const step = sentence.trim().replace(/^(?:now|first|next|ok(?:ay)?|alright)[,:]?\s+/i, "");
+  const action = step.replace(
+    /^(?:let me|i(?:['’]ll| will| need to|['’]m going to|['’]m| am))\s+/i,
+    "",
   );
+  const verb = INSPECTION_VERB.exec(action);
+  if (verb === null) return false;
+  const target = action.slice(verb[0].length);
+  if (verb[1] !== undefined) return INSPECTION_TARGET.test(target);
+  return action !== step || (listed && /^\s/.test(target) && !target.includes(":"));
+};
+
+const isSubstantive = (text: string) => {
+  if (text.length > NOTE_MAX_CHARS || text.includes("```")) return true;
+  const list = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+/m.exec(text);
+  if (list === null && !/\n[ \t]*\r?\n/.test(text)) return false;
+  // A checklist can name the action in its introduction or in the first step itself.
+  if (narratesInspection(sentencesOf(text).at(-1) ?? "")) return false;
+  if (list === null) return true;
+  const intro = text.slice(0, list.index);
+  const first = text.slice(list.index + list[0].length).split("\n", 1)[0]!;
+  return !narratesInspection(sentencesOf(intro).at(-1) ?? "") && !narratesInspection(first, true);
 };
 
 /** Short text before a tool is usually status, except before a person's question card. */
@@ -218,8 +233,9 @@ export function classifySegment(
   const trimmed = text.trim();
   if (trimmed === "") return "empty";
   if (isProviderHttpDiagnostic(trimmed)) return "dropped";
+  if (finalAnswer) return "post";
   if (next === "end" || next === "text" || (next === "ask" && startedByPerson)) return "post";
-  if (isSubstantive(trimmed, finalAnswer)) return "post";
+  if (isSubstantive(trimmed)) return "post";
   // Unknown yet: a short segment waits for the next item or the run's end.
   return next === null ? null : "note";
 }
