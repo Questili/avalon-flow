@@ -125,8 +125,8 @@ Your **Quiet hours** run on your own clock. They are off until you set them. Mes
 arrive in chat right away; quiet hours and a chat's mute only silence the alert (notifications
 arrive without sound during quiet hours). Outside your working hours, and while you are marked
 away, unprompted agent alerts also arrive quietly without ringing; a person's own message to you
-and a reply you asked for alert as normal outside quiet hours. Only you can change your quiet hours.
-On a phone, tap **Settings → Quiet hours** to edit them.
+and a reply you asked for alert as normal outside quiet hours. Only you can change your quiet hours,
+under **Settings → Notifications** on both the web and the phone.
 
 To take time off, tell an agent in your own chat with it ("I'm off 14 and 15 January") or set the
 first and last day under **Away** on your profile. You can book it ahead: it starts and ends by

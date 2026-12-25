@@ -488,9 +488,13 @@ function AvailabilitySection(
   const m = useMessages();
   const { profile } = props;
   const [hoursOpen, setHoursOpen] = useState(false);
-  const { zone } = useAvalonWorkZone(props, props.holding.isOwner || profile.timeZone === null);
+  const { zone } = useAvalonWorkZone(
+    props,
+    !props.mine && (props.holding.isOwner || profile.timeZone === null),
+  );
   const hoursSummary = avalonHoursLine(profile.workHours, locale) ?? AVALON_PROFILE_COPY.noHours;
   const showAway = props.mayEdit || profile.awayUntil != null;
+  const hasHoursDetails = profile.timeZone !== null || !props.mine;
   return (
     <ListSection>
       <AvalonAwayCompactRow
@@ -501,29 +505,37 @@ function AvailabilitySection(
         mayEdit={props.mayEdit}
       />
       <View className={showAway ? "border-t border-border-subtle" : undefined}>
-        <RowPressable
-          accessibilityRole="button"
-          accessibilityLabel={`${AVALON_PROFILE_COPY.hoursLabel}: ${hoursSummary}`}
-          accessibilityState={{ expanded: hoursOpen }}
-          onPress={() => setHoursOpen((open) => !open)}
-          className="bg-grouped-card"
-        >
+        {hasHoursDetails ? (
+          <RowPressable
+            accessibilityRole="button"
+            accessibilityLabel={`${AVALON_PROFILE_COPY.hoursLabel}: ${hoursSummary}`}
+            accessibilityState={{ expanded: hoursOpen }}
+            onPress={() => setHoursOpen((open) => !open)}
+            className="bg-grouped-card"
+          >
+            <ListRowLayout
+              icon="clock"
+              label={AVALON_PROFILE_COPY.hoursLabel}
+              detail={hoursSummary}
+              accessory={
+                <SymbolView
+                  name={hoursOpen ? "chevron.up" : "chevron.down"}
+                  size={13}
+                  tintColorClassName="accent-icon-muted"
+                  type="monochrome"
+                />
+              }
+            />
+          </RowPressable>
+        ) : (
           <ListRowLayout
             icon="clock"
             label={AVALON_PROFILE_COPY.hoursLabel}
             detail={hoursSummary}
-            accessory={
-              <SymbolView
-                name={hoursOpen ? "chevron.up" : "chevron.down"}
-                size={13}
-                tintColorClassName="accent-icon-muted"
-                type="monochrome"
-              />
-            }
           />
-        </RowPressable>
+        )}
       </View>
-      {hoursOpen ? (
+      {hasHoursDetails && hoursOpen ? (
         <>
           {profile.timeZone === null ? null : (
             <View className="border-t border-border-subtle">
@@ -533,17 +545,19 @@ function AvailabilitySection(
               />
             </View>
           )}
-          <View className="border-t border-border-subtle">
-            <ListRowLayout
-              label={AVALON_PROFILE_COPY.quietLabel}
-              description={avalonQuietLine(
-                profile,
-                { ...props.holding, companyZone: zone },
-                locale,
-                m,
-              )}
-            />
-          </View>
+          {props.mine ? null : (
+            <View className="border-t border-border-subtle">
+              <ListRowLayout
+                label={AVALON_PROFILE_COPY.quietLabel}
+                description={avalonQuietLine(
+                  profile,
+                  { ...props.holding, companyZone: zone },
+                  locale,
+                  m,
+                )}
+              />
+            </View>
+          )}
         </>
       ) : null}
     </ListSection>
@@ -600,7 +614,7 @@ function ProfileForm(props: {
   const [draft, setDraft] = useState<AvalonProfileDraft>(initial);
   const { zone } = useAvalonWorkZone(
     props,
-    props.mine && (props.holding.isOwner || draft.timeZone === ""),
+    props.quietOnly && props.mine && (props.holding.isOwner || draft.timeZone === ""),
   );
   const holding = { ...opened.holding, companyZone: zone };
   const [busy, setBusy] = useState<"saving" | "picture" | null>(null);
@@ -631,10 +645,11 @@ function ProfileForm(props: {
     update({ environmentId, input: { orgId, personId: profile.personId, ...changes } });
 
   const save = async () => {
-    const checked = avalonProfileChanges(opened.profile, draft, {
-      ...opened.holding,
-      mine: props.mine,
-    });
+    const checked = avalonProfileChanges(
+      opened.profile,
+      draft,
+      props.quietOnly ? { ...opened.holding, mine: props.mine } : undefined,
+    );
     if (!checked.ok) return setProblem(checked.problem);
     // A profile refreshed on another device must not be overwritten by fields this sheet never showed.
     const changes = props.quietOnly
@@ -829,17 +844,6 @@ function ProfileForm(props: {
           onChange={(end) => set({ end })}
         />
       </AvalonFoldSection>
-      {props.mine ? (
-        <AvalonFoldSection
-          title={AVALON_PROFILE_COPY.quietLabel}
-          summary={avalonQuietLine(opened.profile, holding, locale, m, draft)}
-        >
-          {quietFields}
-          <Text textRole="footnote" className="px-4 pb-3 text-foreground-muted">
-            {m(AVALON_PROFILE_COPY.quietHint)}
-          </Text>
-        </AvalonFoldSection>
-      ) : null}
       <AvalonPageFold
         title={props.mine ? AVALON_PROFILE_COPY.moreAboutYou : AVALON_PROFILE_COPY.moreAboutThem}
         summary={null}

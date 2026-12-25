@@ -83,8 +83,13 @@ describe("Avalon's Settings pages found by name", () => {
 
   it("opens a found setting on the page of Avalon's Settings that holds it, at its row", () => {
     // On the page its app address names.
-    expect(avalonSettingFound("avalon-quiet-hours")).toEqual({
+    expect(avalonSettingFound("avalon-working-hours")).toEqual({
       page: "profile",
+      target: "avalon-working-hours",
+    });
+    // Quiet hours lives under Notifications rather than Profile.
+    expect(avalonSettingFound("avalon-quiet-hours")).toEqual({
+      page: "notifications",
       target: "avalon-quiet-hours",
     });
     // On another page than its app address names.

@@ -14904,6 +14904,8 @@
   "3e599802901a5965": "Aún no hay nada en lo que iniciar sesión",
   "d8da4e798b2c2f75": ["Pide a quien gestiona ", ["environment"], " que configure allí una cuenta de IA."],
   "5682adc26bd4d0fc": ["Aún no está listo en ", ["environment"], ". Pide a quien lo gestiona que lo configure."],
+  "72894e656164ec2d": "Silencio desde",
+  "74b49bed2a2c8e5c": "Silencio hasta",
   "fd11d2b11236decf": "Obtener ayuda",
   "11069e5870f8cc3e": "Copia los detalles y añádelos a tu mensaje.",
   "189f361bd61303aa": "Copia los detalles y envíalos a quien configuró Avalon Flow para tu empresa.",

@@ -37,6 +37,7 @@ it("finds Avalon's own Profile settings only where a host runs Avalon", () => {
     id: "avalon-quiet-hours",
     to: "/settings/avalon-profile",
   });
+  expect(avalonSettingsPageHolding("profile", "avalon-quiet-hours")).toBe("notifications");
   expect(first("working hours", true)?.id).toBe("avalon-working-hours");
   expect(first("away", true)?.id).toBe("avalon-away");
   expect(first("quiet", false)?.id).not.toBe("avalon-quiet-hours");

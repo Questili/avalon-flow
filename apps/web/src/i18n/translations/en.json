@@ -14359,6 +14359,8 @@
   "3e599802901a5965": "Nothing to sign in to yet",
   "d8da4e798b2c2f75": ["Ask whoever runs ", ["environment"], " to set up an AI account there."],
   "5682adc26bd4d0fc": ["Not ready on ", ["environment"], " yet. Ask whoever runs it to set it up."],
+  "72894e656164ec2d": "Quiet from",
+  "74b49bed2a2c8e5c": "Quiet until",
   "fd11d2b11236decf": "Get help",
   "11069e5870f8cc3e": "Copy details and add them to your message.",
   "189f361bd61303aa": "Copy details and send them to whoever set up Avalon Flow for your company.",
