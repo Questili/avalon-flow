@@ -825,6 +825,30 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
           )).message,
           "You can't open this.",
         );
+
+        // Only a teammate limited to their own expenses starts as the payer.
+        yield* store.setRoles(orgId, {
+          space: "spending",
+          person: "nita",
+          roles: ["team"],
+          by: "rhea",
+        });
+        const paidBy = Effect.fnUntraced(function* (name: string) {
+          const { blocks } = yield* page(name, "spending");
+          const asks = blocks
+            .flatMap((block) => ("can" in block ? block.can : []))
+            .find((one) => one.id === "add" && one.kind === "expenses")?.asks;
+          return ["funded_by", "payback"].map((name) => {
+            const field = asks?.find((one) => one.name === name);
+            assert.isDefined(field, name);
+            return field.start;
+          });
+        });
+        assert.deepEqual(yield* paidBy("rhea"), [undefined, undefined]);
+        assert.deepEqual(yield* paidBy("nita"), [
+          { _tag: "people", who: [{ id: "nita", name: "Nita" }] },
+          "owed",
+        ]);
       }).pipe(Effect.provide(layer)),
   );
 });

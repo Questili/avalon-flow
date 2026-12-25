@@ -42,7 +42,7 @@ export const rightsTogether = (
   c: C,
   who: Who,
   others: ReadonlyArray<Who>,
-): Omit<Rights, "mayWith" | "fills"> => {
+): Pick<Rights, "opens" | "reads" | "may" | "list" | "figure" | "leavesOut"> => {
   const people = [who, ...others];
   const all = people.map((one) => rightsOf(c, one));
   const alone = others.length === 0;

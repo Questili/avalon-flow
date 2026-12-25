@@ -73,6 +73,7 @@ import { settledAs } from "../settled.ts";
 import { CurrentReadSession } from "../store/readSession.ts";
 import type { ListAnswer, RawRow, Who } from "../types.ts";
 import { guessedLists } from "./guess.ts";
+import { invoiceContactAsk } from "./invoiceContact.ts";
 import { buildPrintDocument, saidLists, type PrintListRows } from "./layout.ts";
 import { type PrintLook, styleOf } from "./look.ts";
 import { numberedAt } from "./numberedAt.ts";
@@ -295,6 +296,15 @@ const make = Effect.gen(function* () {
       }
     }
 
+    // The person is chosen first: one with no address leaves To empty, whoever else there has one.
+    const contact =
+      variant.id === "invoice"
+        ? invoiceContactAsk(company.c, rights, kind, print, row, linkedRows)
+        : undefined;
+    const contacts =
+      contact === undefined ? undefined : yield* asker.store.list(asker.org, who, contact.ask);
+    const [chosen, another] = contacts?.rows ?? [];
+
     const { records, people: personIds, files: held } = mentioned(company.c, allRows);
     const titles = yield* asker.store.titles(asker.org, who, [...records]);
     const peopleMap = yield* asker.people([...personIds]);
@@ -323,6 +333,10 @@ const make = Effect.gen(function* () {
       variant,
       lists,
       linkedRows,
+      contactAddress:
+        contact === undefined || contacts?.next !== undefined || another !== undefined
+          ? undefined
+          : chosen?.cells[contact.address],
       lookup,
       company: {
         name: orgName,
