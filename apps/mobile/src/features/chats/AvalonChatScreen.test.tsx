@@ -50,6 +50,11 @@ const { drawn, source, stub, box, chatEnv, phone } = vi.hoisted(() => {
         return () => void listeners.delete(listener);
       },
       atEnd: true,
+      /** Every row is 100 tall but the last, in a list 300 tall. */
+      lastRow: 100,
+      /** Whether the list keeps itself pinned to its end. */
+      pinned: false,
+      settled: (): Promise<void> => Promise.resolve(),
       scrolledTo: [] as Array<number>,
       params: {} as { message?: string },
       quotes: new Map<string, (() => void) | null>(),
@@ -94,19 +99,24 @@ vi.mock("@legendapp/list/keyboard", async () => {
     KeyboardAwareLegendList: (props: {
       readonly ref: React.Ref<unknown>;
       readonly data: ReadonlyArray<Row>;
+      readonly maintainScrollAtEnd: unknown;
       readonly renderItem: (row: { readonly item: Row; readonly index: number }) => ReactNode;
     }) => {
       drawn.list += 1;
+      phone.pinned = props.maintainScrollAtEnd !== false;
       useImperativeHandle(props.ref, () => ({
         getState: () => ({
           listen: () => () => {},
           isAtEnd: phone.atEnd,
-          contentLength: props.data.length * 100,
+          // A short feed is padded above its rows to fill the list.
+          contentLength: Math.max(300, (props.data.length - 1) * 100 + phone.lastRow),
           scrollLength: 300,
           positionAtIndex: (index: number) => index * 100,
+          sizeAtIndex: (index: number) => (index === props.data.length - 1 ? phone.lastRow : 100),
         }),
         scrollToIndex: async ({ index }: { readonly index: number }) => {
           phone.scrolledTo.push(index);
+          await phone.settled();
         },
         scrollToOffset: async () => {},
       }));
@@ -439,6 +449,8 @@ describe("what an open chat counts as read", () => {
     Object.assign(phone, {
       active: true,
       atEnd: false,
+      lastRow: 100,
+      settled: () => Promise.resolve(),
       params: {},
       markRead: () => Effect.succeed({}),
       readPage: () => new Promise(() => {}),
@@ -448,12 +460,12 @@ describe("what an open chat counts as read", () => {
     phone.quotes.clear();
   });
 
-  async function openChat(messages: Messages) {
+  async function openChat(messages: Messages, readSeq: number | null = null) {
     const registry = source.registry as AtomRegistry.AtomRegistry;
     const show = (next: Messages) => {
       registry.set(
         source.chat as Atom.Writable<unknown>,
-        synced({ ...emptyAvalonChat, messages: next, contiguousSeq: next.at(-1)!.seq }),
+        synced({ ...emptyAvalonChat, messages: next, readSeq, contiguousSeq: next.at(-1)!.seq }),
       );
       registry.set(
         source.inbox as Atom.Writable<unknown>,
@@ -514,10 +526,50 @@ describe("what an open chat counts as read", () => {
       expect(phone.scrolledTo).toHaveLength(1);
       expect(phone.marked).toEqual([]);
     }
-    phone.params = { message: "fixture-9" };
     phone.atEnd = true;
-    await using _newest = await openChat(seqs(1, 9));
-    expect(phone.marked).toEqual([9]);
+    // Newest in a long chat, one that fills most of the screen, and one in a chat that fits it.
+    for (const [newest, lastRow] of [
+      [9, 100],
+      [9, 280],
+      [2, 50],
+    ] as const) {
+      Object.assign(phone, { params: { message: `fixture-${newest}` }, lastRow });
+      phone.marked.length = 0;
+      await using _newest = await openChat(seqs(1, newest));
+      expect(phone.marked).toEqual([newest]);
+    }
+  });
+
+  // Three rows from the end and placed 0.45 down, or six unread rows: the end is out of sight.
+  it.each([
+    ["an older message", { message: "fixture-7" }, null],
+    ["the New line", {}, 3],
+  ])("not the end when it opens on %s and the list still says it is there", async (...opened) => {
+    const [, params, readSeq] = opened;
+    Object.assign(phone, { atEnd: true, params });
+    await using _chat = await openChat(seqs(1, 9), readSeq);
+    expect(phone.scrolledTo).toHaveLength(1);
+    expect(phone.pinned).toBe(false);
+    expect(phone.marked).toEqual([]);
+  });
+
+  it.each([
+    ["read back for", "fixture-3", [30]],
+    ["loaded", "fixture-31", []],
+  ])("keeps to a tapped quote, %s, when the opening scroll settles late", async (...tapped) => {
+    const [, replyTo, pages] = tapped;
+    let settle = () => {};
+    const late = new Promise<void>((resolve) => (settle = resolve));
+    Object.assign(phone, { atEnd: true, params: { message: "fixture-36" }, settled: () => late });
+    const messages = seqs(30, 36).map((message, at) =>
+      at === 6 ? { ...message, replyTo: replyTo as typeof message.messageId } : message,
+    );
+    await using _chat = await openChat(messages);
+    await act(async () => phone.quotes.get("fixture-36")!());
+    expect(phone.pages).toEqual(pages);
+    await act(async () => settle());
+    expect(phone.pinned).toBe(false);
+    expect(phone.marked).toEqual([]);
   });
 
   it("nothing while a tapped quote is read back for, and says when it is gone", async () => {

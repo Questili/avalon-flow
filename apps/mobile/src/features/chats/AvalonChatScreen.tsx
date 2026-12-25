@@ -1586,6 +1586,10 @@ function AvalonChatFeed(props: {
   const openKey = openRow?.key ?? null;
   const openIndex = openRow?.index ?? -1;
   const openViewPosition = openKind === "land" ? 0.45 : (openRow?.viewPosition ?? 0);
+  // Bumped by whatever takes the reader elsewhere: an opening scroll settles some frames later.
+  const landScroll = useRef(0);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an opening scroll that settles after the feed is gone moves nothing
+  useEffect(() => () => void (landScroll.current += 1), []);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the list, outside React, to the requested message or the "New" line on open
   useEffect(() => {
     if (openKind === null || openKey === null || openIndex < 0) return;
@@ -1602,19 +1606,24 @@ function AvalonChatFeed(props: {
     setArrived(openKey);
     const list = listRef.current;
     if (list === null) return;
+    const token = (landScroll.current += 1);
     // Landing on the newest message is being at the end: nothing scrolls there later to say so.
     void list
       .scrollToIndex({ index: openIndex, animated: false, viewPosition: openViewPosition })
       .then(() => {
-        if (followRef.current.away) return;
+        const { away, holding } = followRef.current;
+        if (token !== landScroll.current || away || holding) return;
         const at = list.getState();
-        // The row and the end share the screen: `isAtEnd` alone can still be from before the move.
+        // `isAtEnd` can still be from before the move, so the end must also fit below where the row
+        // was placed. A short chat is padded above its rows, so there the whole feed is measured.
         const room = at.contentLength - at.positionAtIndex(openIndex);
-        if (at.isAtEnd && (openKind === "new-line" || room <= at.scrollLength))
-          transition({ type: "jump-to-end" });
+        const size = at.sizeAtIndex(openIndex) ?? 0;
+        const below = at.scrollLength * (1 - openViewPosition) + size * openViewPosition;
+        const allShows = at.contentLength + barOverlap <= at.scrollLength + 1;
+        if (at.isAtEnd && (allShows || room <= below)) transition({ type: "jump-to-end" });
       });
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- transition reads only refs and the stable setFollow.
-  }, [openKind, openKey, openIndex, openViewPosition, followsEnd, listRef, arrived]);
+  }, [openKind, openKey, openIndex, openViewPosition, followsEnd, listRef, arrived, barOverlap]);
   const marked = landOn !== null && landIndex >= 0 && markDone !== landOn;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer: the mark on the message a row opened lasts a moment, then goes
   useEffect(() => {
@@ -1710,6 +1719,7 @@ function AvalonChatFeed(props: {
       for (const one of [row.first, ...row.cards]) messageRows.set(one.message.messageId, one);
   }
   const jumpToMessage = (messageId: string, viewPosition: number) => {
+    landScroll.current += 1;
     const index = rows.findIndex(
       (row) =>
         ((row.type === "message" || row.type === "relay" || row.type === "system") &&
