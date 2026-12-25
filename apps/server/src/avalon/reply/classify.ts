@@ -198,11 +198,37 @@ export type SegmentClass = "post" | "note" | "empty" | "dropped";
 const INSPECTION_VERB = /^(?:read|check|look|pull|fetch|search|open|inspect)(ing)?\b/i;
 const INSPECTION_TARGET =
   /^\s+(?:at|for|up|through|into|the|its|this|that|your|our|my|these|those|\S+['’]s|files?|docs?|fields?|invoices?|payments?|records?|rows?)\b/i;
+/** Work about to start, unlike "for now", "by now" or "from now on". */
+const AT_ONCE =
+  /(?<!\b(?:for|from|by|until|till)\s)\bnow\b(?!\s+on\b)|\bimmediately\b|\bfirst[.!?…]*$/i;
+/** After a listed verb, words only a step has: "Check the invoices", "Check if CI is green". */
+const STEP_TARGET =
+  /^\s+(?:the|its|this|that|your|our|my|these|those|if|whether|what|which|who|why|how|when|where)\b/i;
+/**
+ * A listed fact whose first word only looks like a step: "Pull request #7 approved", "Search console
+ * up 40%", "Open invoices 2", "Check suite green".
+ */
+const LISTED_FACT = new RegExp(
+  [
+    String.raw`^pull requests?\b(?!\s+(?:from|for|list|details)\b)`,
+    String.raw`\d\s?%`,
+    String.raw`\b(?:up|down)\s+\p{Sc}?\d`,
+    String.raw`s\s+(?:\p{Pd}\s+)?\p{Sc}?\d[\d,.]*$`,
+    String.raw`[✅✔✓❌✗🟢🔴]`,
+    String.raw`(?<!\b(?:is|are)\s)\b(?:approved|blocked|cancelled|cleared|closed|completed?|declined|delivered|deployed|disabled|done|enabled|expired|failed|failing|fixed|flat|green|live|merged|passed|passing|pending|ready|rebuilt|red|rejected|resolved|settled|steady|unchanged|verified)[.!]?$`,
+  ].join("|"),
+  "iu",
+);
 const preToolSentence = (sentence: string, listed = false) => {
   const line = sentence.trim().replace(/^(?:ok(?:ay)?|alright)[,:]?\s+/i, "");
   const step = line.replace(/^(?:now|first|next)[,:]?\s+/i, "");
-  if (/^i(?:['’]ll| will)\s+/i.test(step)) {
-    return step !== line || /\b(?:now|immediately)\b|\bfirst[.!?…]*$/i.test(step) ? "note" : "post";
+  const promised = /^i(?:['’]ll| will)\s+/i.exec(step);
+  if (promised !== null) {
+    if (step !== line) return "note";
+    // "I'll leave it there for now" or "I'll pay Orbit first" closes an answer; a check starts work.
+    return INSPECTION_VERB.test(step.slice(promised[0].length)) && AT_ONCE.test(step)
+      ? "note"
+      : "post";
   }
   const action = step.replace(/^(?:let me|i(?: need to|['’]m going to|['’]m| am))\s+/i, "");
   const verb = INSPECTION_VERB.exec(action);
@@ -210,7 +236,8 @@ const preToolSentence = (sentence: string, listed = false) => {
   if (action !== step) return "note";
   const target = action.slice(verb[0].length);
   if (verb[1] !== undefined) return INSPECTION_TARGET.test(target) ? "note" : null;
-  return listed && /^\s/.test(target) && !target.includes(":") ? "note" : null;
+  if (!listed || !/^\s/.test(target) || target.includes(":")) return null;
+  return STEP_TARGET.test(target) || !LISTED_FACT.test(action.trim()) ? "note" : null;
 };
 
 const isSubstantive = (text: string) => {

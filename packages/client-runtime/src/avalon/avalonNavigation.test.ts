@@ -90,7 +90,7 @@ describe("avalonSettingsGroups", () => {
     Object.fromEntries(avalonSettingsGroups(input).map((group) => [group.id, group.pages]));
 
   it("lists every page as its own entry, and for a teammate what is theirs or handed to them", () => {
-    const you = ["profile", "notifications", "appearance"];
+    const you = ["profile", "devices", "notifications", "appearance"];
     expect(menu({ ...ROLES.owner, rules: true })).toEqual({
       you,
       company: ["company", "team", "connections"],
@@ -181,6 +181,7 @@ describe("avalonSettingsGroups", () => {
     // address, whose, the page it names, whether they may open it
     ["connections", ROLES.member, "connections", true],
     ["guides", ROLES.member, "guides", true],
+    ["devices", ROLES.member, "devices", true],
     ["team", ROLES.coOwner, "team", true],
     ["team", ROLES.member, "team", false],
     ["host", ROLES.member, "host", false],

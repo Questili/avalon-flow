@@ -113,10 +113,12 @@ export const AvalonHostTroubleCard = memo(function AvalonHostTroubleCard(props: 
               search: (prev) => withAvalonAgentPage(prev, view.agentId!),
             });
       case "open_daily_limit":
-        return openAvalonSettings(router.history, "company", undefined, "avalon-daily-limit");
+        return openAvalonSettings(router.history, "company", { at: "avalon-daily-limit" });
       case "open_connection":
         // Connections opens at the named one, or on its list when it is gone.
-        return openAvalonSettings(router.history, "connections", view.connectionId ?? undefined);
+        return openAvalonSettings(router.history, "connections", {
+          open: view.connectionId ?? undefined,
+        });
       case "copy_details":
         return view.detail === null ? undefined : copyToClipboard(view.detail, undefined);
     }

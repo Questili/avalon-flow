@@ -76,6 +76,19 @@ describe("Settings search for Coding agent keys", () => {
   });
 });
 
+describe("Settings search for what Devices & sign-in holds", () => {
+  it.each([
+    ["link a device", "Link a device", "avalon-devices"],
+    ["recovery code", "Recovery code", "avalon-recovery"],
+    ["coding agent keys", "Coding agent keys", "avalon-coding-agent-keys"],
+    ["sign out of this browser", "Sign out of this browser", "avalon-sign-out"],
+  ])("%s lands on its row there", (query, title, target) => {
+    expect(firstFound(query)).toBe(title);
+    const id = rows.find((row) => row.title === title)?.value.slice("setting:".length) ?? "";
+    expect(avalonSettingFound(id)).toEqual({ page: "devices", target });
+  });
+});
+
 describe("Avalon's Settings pages found by name", () => {
   it.each([
     ["memory", "Memory", "memory"],
@@ -136,7 +149,16 @@ describe("the settings a search offers", () => {
     expect(avalonSettingOpens("avalon-own-mail", member)).toEqual({
       page: "connections",
       target: "avalon-own-mail",
+      open: undefined,
     });
+    // The company's mail rules have a subpage; a teammate's own are on Connections itself.
+    expect(avalonSettingOpens("avalon-mail-rules", member)?.open).toBe("mail-rules");
+    expect(
+      avalonSettingOpens("avalon-mail-rules", {
+        ...member,
+        absent: { "avalon-other-services": true },
+      }),
+    ).toEqual({ page: "connections", target: "avalon-mail-rules", open: undefined });
     expect(avalonSettingOpens("avalon-invite", member)).toBeNull();
     const company = new Set(["company", "host"] as const);
     expect(avalonSettingOpens("avalon-daily-limit", { pages: company, absent: {} })).not.toBeNull();

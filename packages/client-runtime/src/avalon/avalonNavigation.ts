@@ -37,6 +37,7 @@ export const avalonDockBack = <Tab extends string>(
 
 export type AvalonSettingsPage =
   | "profile"
+  | "devices"
   | "notifications"
   | "appearance"
   | "company"
@@ -50,8 +51,9 @@ export type AvalonSettingsPage =
 
 export const AVALON_SETTINGS_PAGE_TITLES: Readonly<Record<AvalonSettingsPage, string>> = {
   profile: msg("Profile"),
+  devices: msg("Devices & sign-in"),
   notifications: msg("Notifications"),
-  appearance: msg("Appearance"),
+  appearance: msg("Appearance & chats"),
   company: msg("Company details"),
   team: msg("Team"),
   connections: msg("Connections"),
@@ -73,7 +75,7 @@ export interface AvalonSettingsGroup {
 
 /** Web's Settings menu: one entry per page, so nothing sits behind another page's tabs. */
 const AVALON_SETTINGS_MENU: ReadonlyArray<AvalonSettingsGroup> = [
-  { id: "you", title: msg("You"), pages: ["profile", "notifications", "appearance"] },
+  { id: "you", title: msg("You"), pages: ["profile", "devices", "notifications", "appearance"] },
   { id: "company", title: msg("Company"), pages: ["company", "team", "connections"] },
   { id: "agents", title: msg("Agents"), pages: ["agents", "rules", "memory"] },
   {
@@ -101,6 +103,7 @@ export function avalonSettingsGroups(input: {
   const { ownerLevel } = input;
   const held: Readonly<Record<AvalonSettingsPage, boolean>> = {
     profile: true,
+    devices: true,
     notifications: true,
     appearance: true,
     company: ownerLevel || input.company === true,

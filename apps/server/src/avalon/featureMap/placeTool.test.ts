@@ -158,8 +158,8 @@ describe("avalon_place", () => {
     const owner = role === "owner";
     const pair = owner
       ? "Settings › Sharing & access"
-      : "Settings › Profile › Your devices › Link a device";
-    const remove = owner ? pair : "Settings › Profile › Your devices";
+      : "Settings › Devices & sign-in › Your devices › Link a device";
+    const remove = owner ? pair : "Settings › Devices & sign-in › Your devices";
     const devices = owner ? "owner-linked-devices" : "linked-devices";
 
     it.each([
@@ -230,8 +230,18 @@ describe("avalon_place", () => {
         "Settings › Company details › Download everything",
         owner ? "yes" : "owner",
       ],
-      ["remove an MCP key", "coding-agent-keys", "Profile › Coding agent keys", "yes"],
-      ["remove a coding agent key", "coding-agent-keys", "Profile › Coding agent keys", "yes"],
+      [
+        "remove an MCP key",
+        "coding-agent-keys",
+        "Settings › Devices & sign-in › Coding agent keys",
+        "yes",
+      ],
+      [
+        "remove a coding agent key",
+        "coding-agent-keys",
+        "Settings › Devices & sign-in › Coding agent keys",
+        "yes",
+      ],
       [
         "remove a teammate's MCP key",
         "teammate-coding-agent-keys",
@@ -498,10 +508,14 @@ describe("avalon_place", () => {
     ["where are company details?", "company", "Settings › Company details"],
     ["how do I delete a doc?", "doc-delete", "Files › View"],
     ["where are a doc's versions?", "doc-history", "Files › a doc › History"],
-    ["where is the recovery code?", "recovery-code", "Settings › Profile › Your devices"],
+    ["where is the recovery code?", "recovery-code", "Settings › Devices & sign-in"],
     ["a space restore please", "space-archive", "Spaces › Archived › the Space › Bring it back"],
     ["check-in edit", "check-ins", "Scheduled › the check-in › Edit"],
-    ["remove my coding agent keys", "coding-agent-keys", "Profile › Coding agent keys"],
+    [
+      "remove my coding agent keys",
+      "coding-agent-keys",
+      "Settings › Devices & sign-in › Coding agent keys",
+    ],
     ["daily limit set", "daily-limit", "Settings › Company details › Daily limit"],
     [
       "turn github reviews on please",
@@ -684,7 +698,7 @@ describe("avalon_place", () => {
   it("matches everyday data export, password, invite, and quiet-hours wordings per role", () => {
     const roles = ["owner", "co_owner", "lead", "member"] as const;
     const noPasswordSay =
-      "Avalon Flow has no passwords. You get back in with a linked device or a recovery code under Settings › Profile › Your devices (teammates without a linked device ask the owner or a co-owner for a new link).";
+      "Avalon Flow has no passwords. You get back in with a linked device or a recovery code under Settings › Devices & sign-in (teammates without a linked device ask the owner or a co-owner for a new link).";
 
     for (const role of roles) {
       const ownerLevel = role === "owner" || role === "co_owner";

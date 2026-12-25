@@ -70,7 +70,7 @@ import { AvalonConfirm } from "./AvalonConfirm";
 import { useAvalonProfiles } from "./avalonPictures";
 import { AVALON_BRIEFS } from "@t3tools/client-runtime/avalon/avalonCheckIns";
 import { avalonClient } from "./avalonClient";
-import { avalonSettingsAtIn } from "./avalonSettingsAddress";
+import { avalonSettingsAtIn, useAvalonSettingsSubpage } from "./avalonSettingsAddress";
 import { avalonTeamAddRequestAtom } from "./avalonTeamForm";
 import { openAvalonProfile } from "./avalonProfileState";
 import { AvalonPersonReach, AvalonReachList } from "./AvalonReach";
@@ -201,7 +201,7 @@ function AvalonTeamBody(props: AvalonTeamTarget) {
   // The link the host just made. Held here and nowhere else, and dropped when its dialog closes.
   const [made, setMade] = useState<AvalonInviteDialogState | null>(null);
   const [adding, setAdding] = useState(false);
-  const [openKey, setOpenKey] = useState<string | null>(null);
+  const subpage = useAvalonSettingsSubpage();
   const [invitesOpen, setInvitesOpen] = useState(false);
   const [reachOpen, setReachOpen] = useState(false);
   // A search for who can message finds every restriction, or that there are none, unfolded. As the
@@ -226,7 +226,9 @@ function AvalonTeamBody(props: AvalonTeamTarget) {
   const gt = useGT();
   const m = useMessages();
   const rows = list === null ? null : avalonTeamView(list, edits, team.ownerPersonId, m);
-  const open = avalonTeammateAt(rows ?? [], openKey);
+  const named = avalonTeammateAt(rows ?? [], subpage.open === "" ? null : subpage.open);
+  // Your own row is your profile; there is no access of yours to manage here.
+  const open = named?.state === "you" ? null : named;
   const alone = rows !== null && rows.every((row) => row.state === "you");
   const grouped = avalonTeamGroups(rows ?? []);
   const githubToConfirm = (personId: AvalonPersonId | null) =>
@@ -253,10 +255,9 @@ function AvalonTeamBody(props: AvalonTeamTarget) {
         }
         openLabel={AVALON_TEAM_PAGE.open(row.name)}
         onOpen={() => {
-          // Your own row is your profile; there is no access of yours to manage here.
           if (row.state === "you" && row.personId !== null)
             openAvalonProfile({ environmentId, orgId, personId: row.personId });
-          else setOpenKey(row.key);
+          else subpage.enter(row.key);
           // They may have joined since this was read; their page then opens as their own.
           if (row.personId === null) team.refresh();
         }}
@@ -289,7 +290,7 @@ function AvalonTeamBody(props: AvalonTeamTarget) {
       <AvalonSettingsSubpage
         title={open.name}
         backTo={AVALON_TEAM_TITLE}
-        onBack={() => setOpenKey(null)}
+        onBack={() => subpage.leave()}
       >
         <AvalonTeammatePage
           teammate={open}
@@ -299,10 +300,10 @@ function AvalonTeamBody(props: AvalonTeamTarget) {
           viewer={team.viewer}
           problem={edits.problem}
           onMade={(invite) => {
-            setOpenKey(null);
+            subpage.leave();
             setMade({ stage: "link", invite });
           }}
-          onClose={() => setOpenKey(null)}
+          onClose={() => subpage.leave()}
         />
         {inviteDialog}
       </AvalonSettingsSubpage>
@@ -472,10 +473,7 @@ function AvalonTeammatePage(props: {
             title={AVALON_TEAMMATE_PAGE.profile}
             detail={teammate.roles === "" ? undefined : teammate.roles}
             openLabel={AVALON_TEAMMATE_PAGE.openProfile(teammate.name)}
-            onOpen={() => {
-              props.onClose();
-              openAvalonProfile({ ...target, personId });
-            }}
+            onOpen={() => openAvalonProfile({ ...target, personId })}
           />
           <AvalonTeammateAway {...target} personId={personId} />
           {props.viewer === "owner" || props.viewer === "co_owner" ? (
@@ -528,7 +526,6 @@ function AvalonTeammatePage(props: {
             personId={personId}
             name={teammate.name}
             ownerLevel={agentsLine !== null}
-            onOpenAgent={props.onClose}
           />
         </>
       )}

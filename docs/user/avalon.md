@@ -34,10 +34,13 @@ On a phone, **Settings** puts **This phone** first when disconnected, and folds 
 On the web and desktop, every Settings page is one entry in the menu, and **Search settings** at the top
 finds any setting you can open and takes you to it:
 
-- **You:** Profile, Notifications and Appearance.
+- **You:** Profile, Devices & sign-in, Notifications and Appearance & chats.
 - **Company:** Company details, Team and Connections. Everyone has Connections; a teammate sees only their own.
 - **Agents:** Agents, Standing rules and Memory.
 - **System:** Avalon Flow's computer and Help & guides (including **Support & diagnostics**).
+
+A teammate or connection you open inside a page has its own address: refreshing opens it again, Back goes
+up one level, and Close leaves Settings.
 
 You see only the pages you can open. A link to one you can't open says who to ask. The person who set up the
 host also has **This computer**: the **AI accounts** your agents run on, **Sharing & access** (what is connected to the
@@ -80,7 +83,7 @@ the old one; your data stays.
 ### Your devices
 
 Once you're in, you add your other devices yourself. Open **Your devices** (on the web, **Settings →
-Profile**; on the phone, **Settings → Advanced → This phone → Your devices**) and choose **Link a device**.
+Devices & sign-in**; on the phone, **Settings → Advanced → This phone → Your devices**) and choose **Link a device**.
 Avalon Flow shows a link and a QR code that work once, for 10 minutes; the host’s pairing link works once, for
 a few minutes. Scan the QR code with the new phone, or open the link in the new
 browser. Each time a device is linked, Avalon Flow tells you on Home, and your phones with
@@ -90,7 +93,7 @@ reaches you, check **Your devices** for any you didn't add.
 A linked device stays signed in while you use it; one left unused for 30 days signs out, and you
 link it again the same way. You can link as many devices as you like. Remove a device from the same list to
 sign out only that device, cancel any open one-time device links it made, and end any coding agent
-keys made on it, without signing out your other devices. Signing a device out from **Sharing & access** does the same. If you paired with the host, one of your own devices signed out this way can't link again until you let it back in: **Let back in** on it under **Your devices** in **Settings → Profile** (on a phone, **Settings → Advanced → This phone → Your devices**). Then a new device link works as usual; a device still signed in to your T3 Connect account can also sign in again through it without one. Signing out on the device itself is different: it ends that device's sign-in, its alerts, and the sign-in and join links it made that nobody has used, and you can link it again with a new link at once, with nobody letting it back in. A device removed from another device stays out until it is let back in. On the web, **Sign out of this browser**, last in **Settings → Profile**, signs that browser out, cancels the open links it made, and keeps your other devices signed in. It asks first, saying how many of your other devices stay signed in, or, on your last one, how you get back in: your recovery code, or a new sign-in link from the computer your Avalon Flow runs on. On a phone, **Sign out of** your team under **Settings → Advanced → This phone** signs the phone out on your
+keys made on it, without signing out your other devices. Signing a device out from **Sharing & access** does the same. If you paired with the host, one of your own devices signed out this way can't link again until you let it back in: **Let back in** on it under **Your devices** in **Settings → Devices & sign-in** (on a phone, **Settings → Advanced → This phone → Your devices**). Then a new device link works as usual; a device still signed in to your T3 Connect account can also sign in again through it without one. Signing out on the device itself is different: it ends that device's sign-in, its alerts, and the sign-in and join links it made that nobody has used, and you can link it again with a new link at once, with nobody letting it back in. A device removed from another device stays out until it is let back in. On the web, **Sign out of this browser**, last in **Settings → Devices & sign-in**, signs that browser out, cancels the open links it made, and keeps your other devices signed in. It asks first, saying how many of your other devices stay signed in, or, on your last one, how you get back in: your recovery code, or a new sign-in link from the computer your Avalon Flow runs on. On a phone, **Sign out of** your team under **Settings → Advanced → This phone** signs the phone out on your
 team's Avalon Flow, asks it to stop that team's notifications there, and forgets the team on every
 computer the phone holds for it. It asks first; for a paired device it says how many other devices stay
 signed in, or how you get back in: a teammate asks an owner for a new join link, and the person who set up the host
@@ -102,7 +105,7 @@ can remove any other device of yours. Owners can see and remove devices linked b
 ### If you lose your devices
 
 Owners can keep a recovery code. On the web or in the desktop app, open **Settings →
-Profile** and choose **Make a recovery code**; on the phone it is under **Settings → Advanced → This phone → Your
+Devices & sign-in** and choose **Make a recovery code**; on the phone it is under **Settings → Advanced → This phone → Your
 devices**. Copy it or save it somewhere safe that isn't the device you're on (on a phone, **Share**
 sends it to another app): you see it only once. Making a new one stops the old one working, and
 **Remove** deletes it.
@@ -131,8 +134,8 @@ arrive in chat right away; quiet hours and a chat's mute only silence the alert 
 arrive without sound during quiet hours). Outside your working hours, and while you are marked
 away, unprompted agent alerts also arrive quietly without ringing; a person's own message to you
 and a reply you asked for alert as normal outside quiet hours. Only you can change your quiet hours,
-under **Settings → Notifications** on both the web and the phone. Switch them off there anytime,
-even when your company has its own quiet hours.
+under **Settings → Notifications** on both the web and the phone. On the web the switch there takes
+effect at once, and choosing the times changes them. Switch them off anytime, even when your company has its own quiet hours.
 
 To take time off, tell an agent in your own chat with it ("I'm off 14 and 15 January") or set the
 first and last day under **Away** on your profile. You can book it ahead: it starts and ends by
@@ -154,7 +157,7 @@ Opening a chat clears its unread dot and takes its notifications away. A **New**
 the messages you hadn't seen begin, and stays there while the chat is open. An agent may still
 correct or take back what it said until you reply, react to it or answer its card. A chat you have
 read stays up in Chats for 12 hours after its last message before moving under **Settled**; change
-that under **Settings → Profile → Chats → Move read chats to Settled** (on the phone, **Settings →
+that under **Settings → Appearance & chats → Move read chats to Settled** (on the phone, **Settings →
 Chats**).
 
 ### Adding a teammate (owners)
@@ -391,7 +394,7 @@ chats or agents.
 and read its reply, and see the cards in Needs You. An owner's key can draft and check a Space.
 Publishing one always waits for an owner's tap in the app.
 
-On the web, open **Settings → Profile → Coding agent keys**. When you make a key with
+On the web, open **Settings → Devices & sign-in → Coding agent keys**. When you make a key with
 **Everything you can do**, you can check **Let this agent answer questions for me**.
 It's off by default, and keys made without it can't answer questions. To change your
 choice, remove the key and make a new one.
@@ -405,7 +408,7 @@ A key can't manage keys, people, roles or handovers, publish a Space, or enter a
 secret. It can't manage connections or sign-ins, update or back up Avalon Flow, or change company
 settings.
 
-To make one, open **Settings → Profile** and choose **Make a
+To make one, open **Settings → Devices & sign-in** (on the phone, **Settings → Profile**) and choose **Make a
 key** under **Coding agent keys**. Name it for the computer or tool it's for. Avalon Flow shows the key, its
 address and ready-to-paste setup for common coding agents once; copy them before you close it. You
 can hold as many keys as you like, and each works for 30 days. If your coding agent's computer reaches
@@ -442,7 +445,7 @@ Space](./avalon-import.md) for spreadsheets and bank statements.
 
 When you open a record, Avalon Flow says what changed since you last opened it.
 
-In **Settings → Appearance → Open details in**, choose **Side panel** to keep the list or chat
+In **Settings → Appearance & chats → Open details in**, choose **Side panel** to keep the list or chat
 beside a record, or **Main view** to give the record more room. This is your own preference. Narrow
 screens show one view at a time.
 
@@ -753,7 +756,7 @@ three of each at most, until it is settled.
 
 Check-in times are loose: "around 9:30" means near then, not on the minute. When you give an agent
 a plain time it keeps to it; say "around" or "-ish" for a loose one. The morning brief comes on a
-quiet day too, as one line. The evening summary comes only on a day with something to sum up, and only that
+quiet day too, as one line that arrives without an alert. The evening summary comes only on a day with something to sum up, and only that
 day; another check-in with nothing to report stays quiet.
 
 Under **Your check-ins** in **Settings → Notifications**, choose which days the morning

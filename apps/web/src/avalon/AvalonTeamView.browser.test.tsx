@@ -4,6 +4,13 @@ import {
   type AvalonPeopleListInvitesResult,
   type AvalonPeopleListResult,
 } from "@t3tools/contracts";
+import {
+  createBrowserHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
@@ -11,7 +18,10 @@ import "~/index.css";
 import { render } from "../../test/render";
 import { Dialog, DialogPopup, DialogTitle } from "../components/ui/dialog";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
+import { setAvalonProfileHistory } from "./avalonProfileState";
+import { closeAvalonSettings, openAvalonSettings } from "./avalonSettingsAddress";
 import { AvalonTeamView } from "./AvalonTeamView";
+import { ownTestRouter } from "./avalonTestRouter.testkit";
 
 type Read<T> = { readonly _tag: "loading" } | { readonly _tag: "failed" } | (T & { _tag?: never });
 
@@ -86,7 +96,6 @@ vi.mock("./AvalonDevices", () => ({
   AvalonMyDevices: () => null,
   AvalonTeammateDevices: () => null,
 }));
-vi.mock("./avalonProfileState", () => ({ openAvalonProfile: () => {} }));
 vi.mock("./AvalonGithubLogin", () => ({
   AvalonGithubLoginRow: () => null,
   AvalonTeammateStatus: () => null,
@@ -94,10 +103,6 @@ vi.mock("./AvalonGithubLogin", () => ({
 // Their Spaces read the engine; its own tests cover them.
 vi.mock("./engine/EngineMany", () => ({ EngineHeldRow: () => null }));
 vi.mock("./engine/EnginePersonSpaces", () => ({ EnginePersonSpaces: () => null }));
-vi.mock("./AvalonReach", () => ({
-  AvalonPersonReach: () => null,
-  AvalonReachList: () => <p>Every restriction</p>,
-}));
 vi.mock("../state/use-atom-command", async () => {
   const { AsyncResult } = await import("effect/reactivity");
   return {
@@ -133,7 +138,10 @@ vi.mock("./avalonClient", async () => {
   const people = Atom.make(() => answer(host.people));
   const invites = Atom.make(() => answer(host.invites));
   const projects = Atom.make(R.success({ theirs: [], open: [] }));
-  const reach = Atom.make(R.success({ limits: [] }));
+  const reach = Atom.make(R.success({ limits: [], restrictable: ["zoya"] }));
+  const leads = Atom.make(
+    R.success({ leads: [{ agentId: "finance", name: "Finance", ownerChatId: "rhea-finance" }] }),
+  );
   const connections = Atom.make(
     R.success({ connections: [{ connectionId: "box-sales", label: "Sales inbox" }] }),
   );
@@ -152,6 +160,7 @@ vi.mock("./avalonClient", async () => {
       invites: () => invites,
       teammateProjects: () => projects,
       reach: () => reach,
+      leads: () => leads,
       inviteCreate: cmd("avalon:invite:create"),
       inviteCancel: cmd("avalon:invite:cancel"),
       personRemoveAccess: cmd("avalon:person:remove-access"),
@@ -192,11 +201,12 @@ function setup(input: {
   host.invitesSent = [];
 }
 
-const renderTeam = () =>
+const renderTeam = (router = "/") =>
   render(
     <AppAtomRegistryProvider>
       <AvalonTeamView environmentId={environmentId} orgId={orgId} />
     </AppAtomRegistryProvider>,
+    { router },
   );
 
 describe("Settings → Team says what it offers", () => {
@@ -208,7 +218,90 @@ describe("Settings → Team says what it offers", () => {
       </AppAtomRegistryProvider>,
       { router: "/avalon?settings=team&at=avalon-who-can-message" },
     );
-    await expect.element(page.getByText("Every restriction")).toBeVisible();
+    await expect.element(page.getByText(/Nobody is restricted/)).toBeVisible();
+  });
+
+  it("opens a teammate at an address a reload opens again, and Back returns to the list", async () => {
+    setup({
+      people: {
+        people: [person("rhea", "Rhea Kapoor", "owner"), person("zoya", "Zoya Sheikh", "member")],
+        joined: ["rhea", "zoya"],
+      },
+    });
+    const address = "?settings=team&open=person%3Azoya";
+    {
+      await using view = await renderTeam("/avalon?settings=team");
+      await userEvent.click(page.getByRole("button", { name: /Zoya Sheikh/ }));
+      await vi.waitFor(() => expect(view.router!.state.location.searchStr).toBe(address));
+      await expect.element(page.getByText("Rhea Kapoor")).not.toBeInTheDocument();
+      view.router!.history.back();
+      await expect.element(page.getByText("Rhea Kapoor").first()).toBeVisible();
+      expect(view.router!.state.location.searchStr).toBe("?settings=team");
+    }
+    await using reloaded = await renderTeam(`/avalon${address}`);
+    await expect.element(page.getByText("Zoya Sheikh").first()).toBeVisible();
+    await expect.element(page.getByText("Rhea Kapoor")).not.toBeInTheDocument();
+    closeAvalonSettings(reloaded.router!.history);
+    await vi.waitFor(() => expect(reloaded.router!.state.location.href).toBe("/avalon"));
+  });
+
+  it.each([
+    [
+      "their profile",
+      "Open Zoya Sheikh's profile",
+      "/avalon?settings=team&open=person%3Azoya&profile=zoya",
+    ],
+    ["an agent's chat", "Open Finance's page", "/avalon/env-team/org-1/rhea-finance"],
+  ])("opens %s from a teammate, and Back returns to them", async (_what, button, opened) => {
+    setup({
+      people: {
+        people: [person("rhea", "Rhea Kapoor", "owner"), person("zoya", "Zoya Sheikh", "member")],
+        joined: ["rhea", "zoya"],
+      },
+    });
+    // The browser's own history goes back on its own time, which a test router's never does.
+    using stack = new DisposableStack();
+    const before = window.location.href;
+    stack.defer(() => window.history.replaceState(null, "", before));
+    const history = createBrowserHistory();
+    stack.defer(() => history.destroy());
+    history.push("/avalon");
+    history.flush();
+    openAvalonSettings(history, "team", { open: "person:zoya" });
+    history.flush();
+    setAvalonProfileHistory(history);
+    stack.defer(() => setAvalonProfileHistory(null));
+    const Page = () => <AvalonTeamView environmentId={environmentId} orgId={orgId} />;
+    const owned = ownTestRouter("/avalon", () => {
+      const root = createRootRoute();
+      return createRouter({
+        routeTree: root.addChildren([
+          createRoute({ getParentRoute: () => root, path: "/avalon", component: Page }),
+          createRoute({
+            getParentRoute: () => root,
+            path: "/avalon/$environmentId/$orgId/$chatId",
+            component: () => <p>The chat</p>,
+          }),
+        ]),
+        history,
+      });
+    })!;
+    stack.defer(owned.dispose);
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <RouterProvider router={owned.router} />
+      </AppAtomRegistryProvider>,
+      // The router above runs on the browser's history.
+      { router: false },
+    );
+    const here = () => `${window.location.pathname}${window.location.search}`;
+    await userEvent.click(page.getByRole("button", { name: button }));
+    await vi.waitFor(() => expect(here()).toBe(opened));
+    // One step back is the teammate: nothing else was popped behind the page that opened.
+    history.back();
+    await vi.waitFor(() => expect(here()).toBe("/avalon?settings=team&open=person%3Azoya"));
+    history.forward();
+    await vi.waitFor(() => expect(here()).toBe(opened));
   });
 
   it("gives focus back to Add teammate inside Settings when its dialog closes", async () => {

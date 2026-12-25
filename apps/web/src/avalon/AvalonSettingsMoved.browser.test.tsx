@@ -54,10 +54,11 @@ const HOLDS: Readonly<Record<string, AvalonSettingsPage>> = {
   "avalon-own-connections": "connections",
   "avalon-visual-hosts": "connections",
   "avalon-profile": "profile",
-  "avalon-devices": "profile",
-  "avalon-recovery": "profile",
-  "avalon-sign-out": "profile",
-  "avalon-leave-team": "profile",
+  "avalon-devices": "devices",
+  "avalon-link-device": "devices",
+  "avalon-recovery": "devices",
+  "avalon-sign-out": "devices",
+  "avalon-leave-team": "devices",
   "avalon-theme": "appearance",
   "avalon-backups": "host",
   "avalon-host-space": "host",
@@ -69,9 +70,9 @@ const HOLDS: Readonly<Record<string, AvalonSettingsPage>> = {
   "avalon-working-hours": "profile",
   "avalon-away": "profile",
   "avalon-github-username": "profile",
-  "avalon-coding-agent-keys": "profile",
+  "avalon-coding-agent-keys": "devices",
   "avalon-notifications": "notifications",
-  "avalon-settle-read-chats": "notifications",
+  "avalon-settle-read-chats": "appearance",
   "avalon-chat-opens-in": "appearance",
   "avalon-memory": "memory",
   "avalon-rules": "rules",
@@ -81,7 +82,6 @@ const HOLDS: Readonly<Record<string, AvalonSettingsPage>> = {
 // Found by the page's own name: the page opens with no row to land on, so none is asked for.
 const WHOLE_PAGE: ReadonlySet<string> = new Set([
   "avalon-profile",
-  "avalon-leave-team",
   "avalon-team",
   "avalon-connections",
   "avalon-agents",
@@ -90,6 +90,12 @@ const WHOLE_PAGE: ReadonlySet<string> = new Set([
   "avalon-host",
   "avalon-guides",
 ]);
+
+// Kept in a subpage of the page above, which the address opens too.
+const SUBPAGE: Readonly<Record<string, string>> = {
+  "avalon-mail-rules": "mail-rules",
+  "avalon-bill-senders": "billing-senders",
+};
 
 const avalonEntries = () => AVALON_SETTINGS_SEARCH_ITEMS;
 
@@ -115,7 +121,7 @@ describe("an app settings address that moved into Avalon's Settings", () => {
         expect(screen.router!.state.location.href).toBe(
           WHOLE_PAGE.has(item.id)
             ? `/avalon?settings=${HOLDS[item.id]}`
-            : `/avalon?settings=${HOLDS[item.id]}&at=${found}`,
+            : `/avalon?settings=${HOLDS[item.id]}&at=${found}${item.id in SUBPAGE ? `&open=${SUBPAGE[item.id]}` : ""}`,
         ),
       );
     }

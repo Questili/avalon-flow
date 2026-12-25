@@ -39,5 +39,13 @@ export const openAvalonProfile = (target: AvalonProfileTarget) => {
   params.set(PROFILE_PARAM, target.personId);
   const href = `${pathname}?${params.toString()}${hash}`;
   if (already) avalonHistory.replace(href, state);
-  else avalonHistory.push(href, { ...state, avalonProfilePushed: true });
+  else
+    avalonHistory.push(href, {
+      ...state,
+      avalonProfilePushed: true,
+      // Over Settings it is one more entry for Close to leave behind.
+      ...(params.has("settings")
+        ? { avalonSettingsSteps: (state.avalonSettingsSteps ?? 0) + 1 }
+        : {}),
+    });
 };

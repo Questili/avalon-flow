@@ -62,8 +62,6 @@ import { AvalonTasksKeysSection } from "./AvalonTasksKeys";
 import { AvalonTimeZoneCombobox } from "./AvalonTimeZoneCombobox";
 import { useAvalonOwnerLevelKnown } from "./useAvalonOwnerLevel";
 import { AVALON_DIALOG_PARTS, AVALON_SHEET_PARTS } from "./avalonOverlayParts";
-import { AvalonMyDevices } from "./AvalonDevices";
-import { AvalonRecoveryCode } from "./AvalonRecoveryCode";
 import { avalonClient } from "./avalonClient";
 import { avalonGroupFormAtom } from "./avalonGroupForm";
 import { avalonLeadFormAtom } from "./avalonLeadForm";
@@ -355,15 +353,6 @@ export function AvalonProfileBody(props: AvalonProfileTarget) {
           name={profile.displayName}
         />
       ) : null}
-      {mine ? (
-        <AvalonMyDevices
-          environmentId={environmentId}
-          orgId={orgId}
-          personId={personId}
-          owner={holding.isOwner}
-        />
-      ) : null}
-      {mine ? <AvalonRecoveryCode environmentId={environmentId} orgId={orgId} /> : null}
       {/* Hide GitHub username unless already set or the workspace has GitHub connected. */}
       {profile.githubLogin === undefined ? null : (
         <AvalonGithubProfileSection
@@ -374,13 +363,13 @@ export function AvalonProfileBody(props: AvalonProfileTarget) {
           mayEdit={mayEdit}
         />
       )}
-      {mine || ownerLevel === true || (mayManagePeople && mayEdit) ? (
+      {/* Your own keys are under Settings → Devices & sign-in. */}
+      {!mine && (ownerLevel === true || (mayManagePeople && mayEdit)) ? (
         <AvalonTasksKeysSection
           environmentId={environmentId}
           orgId={orgId}
           personId={profile.personId}
-          holder={mine ? null : profile.displayName}
-          {...(mine ? { searchId: "avalon-coding-agent-keys" } : {})}
+          holder={profile.displayName}
         />
       ) : null}
     </>

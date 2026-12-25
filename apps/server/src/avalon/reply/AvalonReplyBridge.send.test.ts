@@ -24,6 +24,7 @@ import {
   type OrchestrationV2TurnItem,
   STORED_ID,
 } from "@t3tools/contracts";
+import { readAvalonVisualPage } from "@t3tools/shared/avalonVisual";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -1089,6 +1090,8 @@ it.effect.each([
   "avalon_visual refused",
   "a file with it",
   "skipped after page owed",
+  "its page's own words",
+  "its page's own words twice",
 ] as const)(
   "a check-in told to post its page: text alone goes back once, then stands in with headings and Health counts it (%s)",
   (go) =>
@@ -1113,6 +1116,22 @@ it.effect.each([
       } else if (go === "avalon_visual refused") {
         yield* bridge.pageFailed(threadId);
         yield* send(text);
+      } else if (go === "its page's own words" || go === "its page's own words twice") {
+        yield* page;
+        const repeated = "Orbit Dental went quiet on us after the third reminder.";
+        const { sentences } = readAvalonVisualPage(`<b>3</b><p>${repeated}</p>`);
+        yield* bridge.pageMade(threadId, sentences);
+        assert.strictEqual((yield* Effect.flip(send(repeated))).reason, "page repeated");
+        assert.deepStrictEqual(yield* posted, []);
+        yield* send(go === "its page's own words" ? takeaway : repeated);
+        yield* complete;
+        assert.deepStrictEqual(
+          (yield* posted).map((post) => post.body),
+          [
+            `\`\`\`avalon_visual Afternoon\nf_testpage02\n\`\`\`\n\n${go === "its page's own words" ? takeaway : repeated}`,
+          ],
+        );
+        return;
       } else if (go === "a file with it") {
         // A post with a file is already made: it goes as it is, file and all.
         yield* bridge.send({
@@ -1214,7 +1233,7 @@ it.effect.each([
       orgId,
       wakeupId,
       text: row.given === "two lines" ? `${line}\nNothing is due.` : line,
-      level: "now",
+      level: "quiet",
     });
     if (!row.quiet) {
       assert.strictEqual((yield* Effect.flip(sent)).reason, "page owed");
@@ -1227,7 +1246,30 @@ it.effect.each([
       (yield* posted).map((post) => post.body),
       [`## Today\n\n${line}`],
     );
+    assert.deepStrictEqual(
+      yield* sql`SELECT silent FROM avalon_messages WHERE org_id = ${orgId}
+        AND posting_wakeup_id = ${wakeupId} AND kind = 'text'`,
+      [{ silent: 1 }],
+    );
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([true, false])(
+  "Avalon's own line for a morning that wrote nothing rings only when it wasn't quiet (quiet %s)",
+  (quiet) =>
+    Effect.gen(function* () {
+      const { orgId, wakeupId, complete, sql } = yield* setupSend({
+        sendOnly: "default",
+        opening: { quietMorning: quiet },
+        event: checkInEvent("checkin-morning"),
+      });
+      yield* complete;
+      assert.deepStrictEqual(
+        yield* sql`SELECT silent FROM avalon_messages WHERE org_id = ${orgId}
+          AND posting_wakeup_id = ${wakeupId} AND kind = 'text'`,
+        [{ silent: quiet ? 1 : 0 }],
+      );
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect.each(["nothing more", "an answer"] as const)(

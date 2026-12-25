@@ -97,6 +97,8 @@ export function AvalonConnectionPage(props: {
   readonly signInAddress: string;
   /** Opened from Connections' Needs attention notice: starts sign-in immediately on mount. */
   readonly askSignIn?: boolean;
+  /** That sign-in has started, so coming back to this page doesn't start another. */
+  readonly onSignInAsked?: () => void;
   readonly onRemoved: () => void;
   /** A company mailbox's Rules open one rule's page. */
   readonly onOpenRule?: (ruleId: string, removed: boolean) => void;
@@ -185,6 +187,7 @@ export function AvalonConnectionPage(props: {
     });
   };
   const startSignInOnMount = useEffectEvent(() => {
+    props.onSignInAsked?.();
     void signInAgain();
   });
   const askedOnMount = useRef(false);

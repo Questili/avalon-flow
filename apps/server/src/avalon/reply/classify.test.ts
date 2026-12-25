@@ -146,6 +146,28 @@ it("keeps short text before the question card only when a person started the tur
   expect(classifySegment(answer, "tool", true)).toBe("note");
 });
 
+it.each([
+  "The invoice is paid.\n\nEverything is up to date now.",
+  "The invoice is paid.\n\nI'll leave it there for now.",
+  "The review is still open.\n\nI'll put Orbit first.",
+  "- Pull request #2275 approved\n- CI green",
+  "- Search console up 40%",
+  "- Open invoices 2\n- Paid invoices 7",
+])("keeps an answer whose last line or first bullet only looks like a step (%s)", (body) => {
+  expect(classifySegment(body, "tool", true)).toBe("post");
+});
+
+it.each([
+  "The invoice is paid.\n\nI'll check the refund now.",
+  "The invoice is paid.\n\nI'll read the refunds first.",
+  "- Check CI\n- Merge",
+  "- Check if CI is green",
+  "- Fetch PR 2275\n- Read the diff",
+  "- Pull the records\n- Compare them",
+])("keeps a real step before a tool out of the answer (%s)", (body) => {
+  expect(classifySegment(body, "tool", true)).toBe("note");
+});
+
 it.each(["silent", "(no reply needed)"])("classifies %s as reply text", (body) => {
   expect(classifySegment(body, "end")).toBe("post");
 });

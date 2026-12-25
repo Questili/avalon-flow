@@ -88,8 +88,8 @@ interface FixtureOptions {
   readonly at?: number;
   readonly linkReader?: AvalonDeferralGithubReaderShape;
   readonly truncatedRepos?: number;
-  /** GitHub with no review or red check in it, read whole or with a repository missed. */
-  readonly github?: "nothing" | "unread";
+  /** GitHub with no review in it: nothing at all, a repository missed, or only a red check. */
+  readonly github?: "nothing" | "unread" | "red";
   /** Runs inside the GitHub read, after the first lead lookup and before the write transaction. */
   readonly onGithubRead?: Effect.Effect<void, never, SqlClient.SqlClient>;
   /** Delegated tasks' child threads, by id: their latest run's assistant messages, or unreadable. */
@@ -143,7 +143,10 @@ function layerFor(files: ReadonlyArray<readonly [string, string]>, options: Fixt
                         },
                       ]
                     : [],
-                ciRed: options.github === undefined ? [{ repo: "acme/app", branch: "main" }] : [],
+                ciRed:
+                  options.github === undefined || options.github === "red"
+                    ? [{ repo: "acme/app", branch: "main" }]
+                    : [],
                 failedRepos: options.github === "unread" ? 1 : 0,
                 truncatedRepos: options.truncatedRepos ?? 0,
                 repos: 1,
@@ -554,12 +557,11 @@ it.effect.each([
         yield* sql`UPDATE avalon_people SET github_login = 'rhea-k' WHERE org_id = ${orgId} AND person_id = 'owner'`;
       assert.strictEqual((yield* readMorning()).quiet, quiet);
     }),
-    has === "a red check"
-      ? {}
-      : {
-          github: has === "a repository left unread" ? "unread" : "nothing",
-          truncatedRepos: has === "a repository with more pull requests than were read" ? 1 : 0,
-        },
+    {
+      github:
+        has === "a red check" ? "red" : has === "a repository left unread" ? "unread" : "nothing",
+      truncatedRepos: has === "a repository with more pull requests than were read" ? 1 : 0,
+    },
   ),
 );
 

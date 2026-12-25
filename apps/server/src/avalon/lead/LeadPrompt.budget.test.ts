@@ -253,7 +253,8 @@ it.effect.each([
       routineFacts: new Map([[event.eventId, "{}"]]),
       ...(row.quiet ? { quietMorning: true as const } : {}),
     });
-    expect(built.includes("make no page")).toBe(row.quiet);
+    expect(built.includes("make no page: avalon_send, level quiet")).toBe(row.quiet);
+    expect(built.includes("avalon_send level now")).toBe(!row.quiet);
     expect(built.includes("one page with avalon_visual")).toBe(!row.quiet);
     if (row.quiet) expect(built).not.toContain("Its page's sections");
   }).pipe(Effect.provide(layer)),
