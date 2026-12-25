@@ -176,11 +176,13 @@ export function useAvalonEngineUploads(target: AvalonWorkTarget) {
   };
 }
 
-/** The last change that can be taken back, for whichever page is in front once a form has closed. */
+/** The last change made here, for whichever page is in front once a form has closed. */
 export const avalonEngineDoneAtom = Atom.make<
   | (AvalonWorkTarget & {
       readonly text: string;
-      /** Null once taking it back was refused; `text` then says why. */
+      /** What was done, on one line. Why something couldn't be done is said whole. */
+      readonly brief: boolean;
+      /** Null when there is no way back, or once taking it back was refused; `text` then says why. */
       readonly back: (() => void) | null;
       readonly at: number;
       /** The record it added, so its page turns to the list that holds it. */
@@ -189,15 +191,17 @@ export const avalonEngineDoneAtom = Atom.make<
   | null
 >(null).pipe(Atom.keepAlive);
 let forget = () => {};
-/** Says what was just done, and offers the way back when there is one. */
+/** Says what was just done, `to` which record, and offers the way back when there is one. */
 export const sayAvalonEngineDone = (
   target: AvalonWorkTarget,
-  text: string,
+  said: string | { readonly did: string; readonly to: string },
   back: (() => void) | null,
   added?: Omit<AvalonLanded, "at">,
 ) => {
-  const at = Date.now();
-  registry.set(avalonEngineDoneAtom, { ...target, text, back, at, added });
+  const at = Math.max(Date.now(), (registry.get(avalonEngineDoneAtom)?.at ?? 0) + 1);
+  const text = typeof said === "string" ? said : `${said.did}: ${said.to}`;
+  const brief = back !== null || typeof said !== "string";
+  registry.set(avalonEngineDoneAtom, { ...target, text, brief, back, at, added });
   forget();
   // Its page may be gone before its own eight seconds start, and the next page would show it.
   forget = avalonSchedule(() => {
@@ -248,13 +252,12 @@ export function useAvalonEngineSend(target: AvalonWorkTarget, space: string) {
     const said = await act(commands, uploads);
     const [command] = commands;
     if (said._tag !== "done" || before === undefined || command === undefined) return said;
-    dismissAvalonEngineDone();
     // The change is saved either way, so nothing waits for its way back to be worked out.
     void backOf(command, before, said).then((back) => {
-      if (back === null) return;
+      if (back === null) return dismissAvalonEngineDone();
       sayAvalonEngineDone(
         target,
-        `${before.title}: ${before.label}`,
+        { did: before.label, to: before.title },
         () => void undo(back, said.seq),
       );
     });

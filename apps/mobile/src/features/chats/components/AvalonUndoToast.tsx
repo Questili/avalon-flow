@@ -10,10 +10,14 @@ import { useAppActive } from "../../../lib/appState";
 
 /**
  * What was just done, with its Undo, for eight seconds: under a list, or floating `over` a page
- * at `bottom`.
+ * at `bottom`. The next thing done takes its place where it stands, and has its own eight seconds.
  */
 export function AvalonUndoToast(props: {
+  /** Which act this is about. */
+  readonly id: string | number;
   readonly text: string;
+  /** On one line, cut where it ends: for a record's name, not for why something went wrong. */
+  readonly brief?: boolean;
   readonly bottom: number;
   readonly over?: boolean;
   /** Stays while its Undo is on its way. */
@@ -21,17 +25,19 @@ export function AvalonUndoToast(props: {
   readonly onUndo: (() => void) | null;
   readonly onDismiss: () => void;
 }) {
-  const { bottom, onDismiss, onUndo } = props;
+  const { bottom, id, onDismiss, onUndo } = props;
   const focused = useIsFocused();
   const active = useAppActive();
   const waits = !focused || !active || props.paused === true;
   const keyboard = useKeyboardState((state) => (state.isVisible ? state.height : 0));
-  const dismiss = useEffectEvent(onDismiss);
+  const dismiss = useEffectEvent((of: string | number) => {
+    if (of === id) onDismiss();
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- give Undo its full window again after a sheet or the app switcher covered it
   useEffect(() => {
     if (waits) return;
-    return scheduleAvalonBounded({ delayMs: AVALON_UNDO_MS, maxRuns: 1 }, () => dismiss());
-  }, [waits]);
+    return scheduleAvalonBounded({ delayMs: AVALON_UNDO_MS, maxRuns: 1 }, () => dismiss(id));
+  }, [waits, id]);
   return (
     <View
       collapsable={false}
@@ -45,6 +51,7 @@ export function AvalonUndoToast(props: {
     >
       <Toast
         opaque
+        singleLine={props.brief === true}
         message={props.text}
         {...(onUndo === null ? {} : { action: { label: AVALON_WORK_COPY.undo, onPress: onUndo } })}
         dismissMode="swipe"

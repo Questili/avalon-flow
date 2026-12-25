@@ -791,7 +791,7 @@ export function AvalonFilesPage(
       )}
       {toast === null ? null : (
         <AvalonUndoToast
-          key={toast.at}
+          id={toast.at}
           paused={undoing === toast}
           text={toast.text}
           bottom={atTop && tab !== null ? tab.bottomClearance : insets.bottom + 8}
