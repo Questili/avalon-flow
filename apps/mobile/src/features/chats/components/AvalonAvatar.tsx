@@ -1,5 +1,5 @@
-import { Blobatar } from "@blobatar/react-native";
 import {
+  avalonAgentToneForTheme,
   avalonGroupCluster,
   avalonInitials,
   avalonInitialsFontSize,
@@ -7,17 +7,33 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonFaces";
 import { avalonPersonSeed } from "@t3tools/client-runtime/avalon/avalonProfiles";
 import type { AvalonAvatarView } from "@t3tools/client-runtime/avalon/avalonScreenState";
+import { traits } from "blobatar";
 import { Image } from "expo-image";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { useAssetUrl } from "../../../state/assets";
+import { useAppearancePreferences } from "../../settings/appearance/AppearancePreferencesProvider";
 import { useAvalonHostProfiles } from "../state/useAvalonProfiles";
-import { AvalonAgentFace, AvalonFittedBlobatar, type AvalonFace } from "./AvalonAgentFace";
+import {
+  AvalonAgentFace,
+  AvalonFittedBlobatar,
+  AvalonStillBlobatar,
+  type AvalonFace,
+  type AvalonFaceTone,
+} from "./AvalonAgentFace";
 
 // `bar` matches the navigation bar's round back button, so a chat's face reads beside it.
 const SIZE = { mini: 18, small: 28, bar: 44, regular: 40, large: 48, profile: 88 } as const;
+
+function useAgentTone(): (seed: string) => AvalonFaceTone {
+  const dark = useAppearancePreferences().themeAppearance === "dark";
+  return (seed) => {
+    const tone = avalonAgentToneForTheme(traits(seed)("tone"), dark);
+    return tone === undefined ? {} : { tone };
+  };
+}
 
 /**
  * Who a chat is with. A person is the picture they chose, else their initials; an agent is the
@@ -33,6 +49,7 @@ export function AvalonAvatar(props: {
 }) {
   const size = SIZE[props.size ?? "regular"];
   const { avatar } = props;
+  const toneOf = useAgentTone();
   if (avatar.kind === "agent") {
     const inner = Math.round(size * AGENT_INSET);
     return (
@@ -43,11 +60,16 @@ export function AvalonAvatar(props: {
         style={{ width: size, height: size }}
       >
         {props.face !== undefined ? (
-          <AvalonAgentFace seed={avatar.seed} size={inner} face={props.face} />
+          <AvalonAgentFace
+            seed={avatar.seed}
+            size={inner}
+            face={props.face}
+            tone={toneOf(avatar.seed)}
+          />
         ) : props.size === "bar" || props.size === "large" || props.size === "profile" ? (
-          <AvalonFittedBlobatar seed={avatar.seed} size={inner} />
+          <AvalonFittedBlobatar seed={avatar.seed} size={inner} tone={toneOf(avatar.seed)} />
         ) : (
-          <Blobatar name={avatar.seed} size={inner} />
+          <AvalonStillBlobatar seed={avatar.seed} size={inner} tone={toneOf(avatar.seed)} />
         )}
       </View>
     );
@@ -71,6 +93,7 @@ const AGENT_INSET = 1;
  */
 function AvalonGroupAvatar(props: { readonly avatar: AvalonAvatarView; readonly size: number }) {
   const { size } = props;
+  const toneOf = useAgentTone();
   const cluster = avalonGroupCluster(props.avatar, size);
   if (cluster === null)
     return (
@@ -126,7 +149,7 @@ function AvalonGroupAvatar(props: { readonly avatar: AvalonAvatarView; readonly 
             ) : member.kind === "person" ? (
               <AvalonPersonAvatar avatar={member} size={inner} />
             ) : (
-              <AvalonFittedBlobatar seed={member.seed} size={inner} />
+              <AvalonFittedBlobatar seed={member.seed} size={inner} tone={toneOf(member.seed)} />
             )}
           </View>
         );
