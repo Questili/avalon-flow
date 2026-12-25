@@ -6,13 +6,7 @@ import { AVALON_COLUMN_COPY } from "@t3tools/client-runtime/avalon/engine/column
 import { AVALON_MANY_COPY } from "@t3tools/client-runtime/avalon/engine/many";
 import type { AvalonEngineColumn } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
-import {
-  DownloadIcon,
-  EllipsisIcon,
-  ListChecksIcon,
-  TextCursorInputIcon,
-  UploadIcon,
-} from "lucide-react";
+import { EllipsisIcon } from "lucide-react";
 import { useRef, useState, type RefObject } from "react";
 
 import { Button } from "../../components/ui/button";
@@ -32,6 +26,7 @@ import {
   SheetPopup,
   SheetTitle,
 } from "../../components/ui/sheet";
+import { ACTION_ICONS } from "../avalonActionIcons";
 import type { EngineManagePartProps } from "./engineHost";
 import { EngineExportPanel } from "./EngineExport";
 import { EngineImportPanel } from "./EngineImport";
@@ -56,13 +51,13 @@ export function EngineTransferItems(
     <>
       {props.imports ? (
         <MenuItem disabled={blocked || props.space.paused} onClick={() => props.onOpen("import")}>
-          <UploadIcon />
+          <ACTION_ICONS.import />
           {gt`Import`}
         </MenuItem>
       ) : null}
       {props.exports ? (
         <MenuItem disabled={blocked} onClick={() => props.onOpen("export")}>
-          <DownloadIcon />
+          <ACTION_ICONS.export />
           {gt`Export`}
         </MenuItem>
       ) : null}
@@ -149,7 +144,7 @@ export function EngineListMenu(
         <MenuPopup align="end">
           {props.onSelect === undefined ? null : (
             <MenuItem disabled={!props.online || !props.may} onClick={props.onSelect}>
-              <ListChecksIcon />
+              <ACTION_ICONS.select />
               {m(AVALON_MANY_COPY.selectSeveral)}
             </MenuItem>
           )}
@@ -182,14 +177,14 @@ function FillItems(props: {
   if (another === undefined)
     return (
       <MenuItem disabled={disabled} onClick={() => onFill(only.name)}>
-        <TextCursorInputIcon />
+        <ACTION_ICONS.fill />
         {m(AVALON_COLUMN_COPY.fillInOne(only.label))}
       </MenuItem>
     );
   return (
     <MenuSub>
       <MenuSubTrigger disabled={disabled}>
-        <TextCursorInputIcon />
+        <ACTION_ICONS.fill />
         {m(AVALON_COLUMN_COPY.fillIn)}
       </MenuSubTrigger>
       <MenuSubPopup>

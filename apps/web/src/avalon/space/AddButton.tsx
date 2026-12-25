@@ -10,7 +10,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../../components/ui/toolt
 interface Entry {
   readonly key: string;
   readonly label: string;
-  readonly icon?: LucideIcon | undefined;
+  readonly icon: LucideIcon;
   readonly disabled?: boolean | undefined;
   readonly run: () => void;
 }
@@ -39,7 +39,7 @@ export function AddButton(props: {
   const more = gt`More ways to add`;
   const items = (list: typeof entries) =>
     list.map((entry) => {
-      const Icon = entry.icon ?? PlusIcon;
+      const { icon: Icon } = entry;
       return (
         <MenuItem key={entry.key} disabled={entry.disabled} onClick={entry.run}>
           <Icon />

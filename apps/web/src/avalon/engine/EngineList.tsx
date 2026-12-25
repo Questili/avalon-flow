@@ -28,6 +28,7 @@ import {
 } from "@t3tools/client-runtime/avalon/engine/many";
 import { avalonViewLook } from "@t3tools/client-runtime/avalon/engine/viewLook";
 import { avalonBoardDrop, type AvalonListQuery } from "@t3tools/client-runtime/avalon/engine/lists";
+import { avalonStagesOf } from "@t3tools/client-runtime/avalon/engine/act";
 import type { AvalonEngineCard, AvalonEngineRow, AvalonEngineViewMode } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { PlusIcon, SearchIcon } from "lucide-react";
@@ -210,8 +211,7 @@ export function EngineList(props: {
       onClick={(event) => event.stopPropagation()}
     />
   );
-  const steps = block.columns.find((one) => one.name === "stage")?.type;
-  const lastStage = steps?._tag === "choice" ? steps.of.at(-1)?.id : undefined;
+  const stages = avalonStagesOf(props.space, block.kind, block);
   const menuOf = (row: AvalonRowLook) => {
     // With a record open, its own page is where things are done.
     if (props.narrow && props.about === undefined) return null;
@@ -223,7 +223,7 @@ export function EngineList(props: {
         title={row.title || row.row.title}
         can={can}
         row={row.row}
-        lastStage={lastStage}
+        stages={stages}
         disabled={blocked}
         onRun={(one) => void acts.run(one, row.row)}
       />

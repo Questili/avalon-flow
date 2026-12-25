@@ -29,7 +29,7 @@ import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListChoiceRow } from "../../../components/ui/ListChoiceRow";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
-import { Menu } from "../../../components/ui/Menu";
+import { Menu } from "../components/AvalonMenu";
 import { Notice } from "../../../components/ui/Notice";
 import { GroupHeading } from "../../../components/ui/RecordRow";
 import { AvalonCodePicker } from "../components/AvalonCountryPicker";

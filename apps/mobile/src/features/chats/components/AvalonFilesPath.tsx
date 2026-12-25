@@ -3,7 +3,7 @@ import { View } from "react-native";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
-import { Menu } from "../../../components/ui/Menu";
+import { Menu } from "./AvalonMenu";
 
 /**
  * A folder's whole path, wrapped rather than cut as the bar's subtitle is. A tap lists the folders
@@ -24,7 +24,7 @@ export function AvalonFilesPath(props: {
       accessibilityLabel={gt`Path: ${{ path }}. Open a folder above`}
       title={gt`Open a folder above`}
       actions={above
-        .map((name, index) => ({ id: String(index), title: name, image: "folder" }))
+        .map((name, index) => ({ id: String(index), title: name, image: "folder" as const }))
         .reverse()}
       onPressAction={({ nativeEvent }) => {
         const index = Number(nativeEvent.event);

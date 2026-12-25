@@ -45,7 +45,8 @@ import { useState } from "react";
 import { View } from "react-native";
 
 import { AppBar } from "./components/AvalonAppBar";
-import type { AppBarAction, AppBarMenu } from "../../components/ui/AppBar.types";
+import type { AppBarAction } from "../../components/ui/AppBar.types";
+import { AVALON_ACTION_ICONS, type AvalonBarMenu } from "./components/avalonMenus";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
@@ -184,7 +185,7 @@ export function AvalonWaitingScreen() {
     });
   };
 
-  const headerMenus: ReadonlyArray<AppBarMenu> = offerDismiss
+  const headerMenus: ReadonlyArray<AvalonBarMenu> = offerDismiss
     ? [
         {
           title: gt`More actions`,
@@ -193,7 +194,7 @@ export function AvalonWaitingScreen() {
             {
               id: "dismiss-all",
               title: m(AVALON_DISMISS_ALL.action),
-              icon: "xmark.circle",
+              icon: AVALON_ACTION_ICONS.drop,
               destructive: true,
               disabled: dismissing,
               onPress: askDismissAll,

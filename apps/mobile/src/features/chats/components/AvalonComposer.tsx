@@ -48,7 +48,8 @@ import { ComposerSurface } from "../../../components/ComposerSurface";
 import { SendActionButton } from "../../threads/ThreadComposer";
 import { ComposerActionButton } from "../../../components/ComposerToolbar";
 import { IconButton } from "../../../components/ui/IconButton";
-import { Menu } from "../../../components/ui/Menu";
+import { Menu } from "./AvalonMenu";
+import { AVALON_ACTION_ICONS } from "./avalonMenus";
 import { AVALON_CHAT_COPY } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import { type AvalonStopState } from "@t3tools/client-runtime/avalon/avalonLive";
 import {
@@ -884,10 +885,18 @@ function AvalonComposerStop(props: {
         ...targets.map((target) => ({
           id: target.wakeupId,
           title: copy.stopAgent(name(target.agentId)),
+          image: AVALON_ACTION_ICONS.stop,
           attributes: { destructive: true },
         })),
         ...(targets.length > 1
-          ? [{ id: STOP_ALL, title: copy.stopAll, attributes: { destructive: true } }]
+          ? [
+              {
+                id: STOP_ALL,
+                title: copy.stopAll,
+                image: AVALON_ACTION_ICONS.stop,
+                attributes: { destructive: true },
+              },
+            ]
           : []),
       ]}
       onPressAction={({ nativeEvent }) => {

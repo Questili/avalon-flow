@@ -14,6 +14,7 @@ import {
   MenuShortcut,
   MenuTrigger,
 } from "../components/ui/menu";
+import { ACTION_ICONS } from "./avalonActionIcons";
 /** The other way to send, beside Send while the agent works; the shortcut does the same. */
 export function AvalonSendChoiceMenu(props: {
   readonly disabled: boolean;
@@ -39,6 +40,7 @@ export function AvalonSendChoiceMenu(props: {
       <MenuPopup side="top" align="end">
         {choices.map((choice) => (
           <MenuItem key={choice} onClick={() => props.onChoose(choice)}>
+            {choice === "now" ? <ACTION_ICONS.send /> : <ACTION_ICONS.wait />}
             <MenuItemLabel>
               {choice === "now" ? AVALON_WAITING_COPY.sendNow : AVALON_WAITING_COPY.wait}
             </MenuItemLabel>

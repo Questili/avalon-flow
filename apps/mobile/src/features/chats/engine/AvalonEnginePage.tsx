@@ -1,7 +1,9 @@
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import { LegendList } from "@legendapp/list/react-native";
 import {
+  avalonActDoes,
   avalonActEnds,
+  avalonStagesOf,
   avalonActIdle,
   avalonActLabel,
   avalonActSays,
@@ -61,7 +63,13 @@ import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { View } from "react-native";
 
-import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "../../../components/ui/AppBar.types";
+import type { AppBarAction } from "../../../components/ui/AppBar.types";
+import {
+  AVALON_ACTION_ICONS,
+  type AvalonBarAct,
+  type AvalonBarChoice,
+  type AvalonBarMenu,
+} from "../components/avalonMenus";
 import { Button } from "../../../components/ui/Button";
 import * as Dialog from "../../../components/ui/Dialog";
 import { EmptyState } from "../../../components/ui/EmptyState";
@@ -150,10 +158,10 @@ export interface AvalonEnginePageProps {
   readonly draft?: ReactNode;
   /** Floats over the page: the way back from the last change. */
   readonly over?: ReactNode;
-  /** Running the Space, for owners: folded into the bar's overflow menu. */
-  readonly manage?: ReadonlyArray<AppBarMenuItem>;
+  /** Owner-only Space management items folded into the bar's overflow menu. */
+  readonly manage?: ReadonlyArray<AvalonBarAct>;
   /** Another way to add what the Space takes from people: right under adding one by hand. */
-  readonly paid?: AppBarMenuItem | null;
+  readonly paid?: AvalonBarAct | null;
 }
 
 /** One person's page of a Space, whatever the Space is for. */
@@ -449,12 +457,13 @@ function Page(
   const pageRow = (doable: AvalonEngineDoable) =>
     about !== null && doable.id !== "add" && doable.kind === about.row.kind ? about.row : null;
   const isAdd = (doable: AvalonEngineDoable) => doable.id === "add";
-  const lastStage = (kind: string) =>
-    page.space.kinds.find((one) => one.kind === kind)?.stages.at(-1)?.id;
-  const ends = (doable: AvalonEngineDoable) => avalonActEnds(doable, lastStage(doable.kind));
+  const stagesOf = (kind: string) => avalonStagesOf(page.space, kind);
+  const ends = (doable: AvalonEngineDoable) =>
+    avalonActEnds(doable, stagesOf(doable.kind).at(-1)?.id);
   const menuItem = (doable: AvalonEngineDoable) => ({
     id: `${doable.id}:${doable.kind}`,
     title: avalonActLabel(doable, m),
+    icon: AVALON_ACTION_ICONS[avalonActDoes(doable, stagesOf(doable.kind), about?.stage)],
     disabled: avalonActIdle(doable, about?.stage),
     destructive: ends(doable),
     onPress: () => act(doable, pageRow(doable)),
@@ -495,11 +504,11 @@ function Page(
   const printItems = printOptions.map((option) => ({
     id: `print:${option.id}`,
     title: avalonPrintLabel(option, printOptions.length === 1, kindLabel, m),
-    icon: "doc.text",
+    icon: AVALON_ACTION_ICONS.print,
     onPress: () => props.onPrint?.(option),
   }));
   const { onExport, place } = props;
-  const exportItems: ReadonlyArray<AppBarMenuItem> =
+  const exportItems: ReadonlyArray<AvalonBarChoice> =
     onExport === undefined || place === null
       ? []
       : [
@@ -523,14 +532,14 @@ function Page(
   const { onImport } = props;
   const imports = avalonImportKinds(page.space).map((one) => one.kind);
   // A row brought in on a record's page wouldn't belong to that record, so it is offered only here.
-  const importItems: ReadonlyArray<AppBarMenuItem> =
+  const importItems: ReadonlyArray<AvalonBarAct> =
     onImport === undefined || about !== null || fixed || imports.length === 0
       ? []
       : [
           {
             id: "import",
             title: gt`Import`,
-            icon: "tray.and.arrow.down",
+            icon: AVALON_ACTION_ICONS.import,
             onPress: () =>
               onImport(states.map(({ block }) => block.kind).find((one) => imports.includes(one))),
           },
@@ -582,7 +591,7 @@ function Page(
   const menuOf = new Map(looks.map((one) => [one.id, one]));
   const lookItems = engineListMenus(looks);
   const grave = more.filter(ends);
-  const actItems: ReadonlyArray<AppBarMenuItem> = [
+  const actItems: ReadonlyArray<AvalonBarAct> = [
     ...more.filter((doable) => !ends(doable)).map(menuItem),
     ...printItems,
     ...(about === null || draft !== undefined
@@ -591,7 +600,7 @@ function Page(
           {
             id: "pin",
             title: m(AVALON_PINS_COPY.pinToChat),
-            icon: "pin" as const,
+            icon: AVALON_ACTION_ICONS.pin,
             onPress: () => setPinning(true),
           },
           ...(stream.talk === undefined
@@ -600,14 +609,14 @@ function Page(
                 {
                   id: "talk",
                   title: m(AVALON_ENGINE_NOTES_COPY.talk),
-                  icon: "bubble.left",
+                  icon: AVALON_ACTION_ICONS.askAgent,
                   onPress: stream.talk,
                 },
               ]),
           {
             id: "changes",
             title: m(AVALON_ENGINE_PAGE_COPY.allChanges),
-            icon: "clock",
+            icon: AVALON_ACTION_ICONS.history,
             selected: stream.all,
             onPress: () => stream.setAll(!stream.all),
           },
@@ -615,7 +624,9 @@ function Page(
     ...importItems,
     ...(exportItems.length === 0
       ? []
-      : [{ id: "export", title: gt`Export`, icon: "square.and.arrow.up", items: exportItems }]),
+      : [
+          { id: "export", title: gt`Export`, icon: AVALON_ACTION_ICONS.export, items: exportItems },
+        ]),
     ...(props.manage ?? []),
     ...(grave.length > 0 ? [{ id: "ends", inline: true, items: grave.map(menuItem) }] : []),
   ];
@@ -627,7 +638,7 @@ function Page(
     parts.length < 2
       ? parts.flat()
       : parts.map((part, at) => ({ id: `part:${at}`, inline: true, items: part }));
-  const menus: ReadonlyArray<AppBarMenu> = [
+  const menus: ReadonlyArray<AvalonBarMenu> = [
     ...(addItems.length > 1 || (add === undefined && addItems.length > 0)
       ? [{ title: gt`Add`, icon: "plus" as const, primary: true, items: addItems }]
       : []),
@@ -1126,7 +1137,7 @@ function Page(
         <EngineMovesSheet
           list={holding[0]}
           row={holding[1]}
-          lastStage={lastStage(holding[1].row.kind)}
+          stages={avalonStagesOf(page.space, holding[1].row.kind, holding[0].block)}
           onClose={() => setHolding(null)}
           onPick={(move) => pick(holding[1], move)}
         />

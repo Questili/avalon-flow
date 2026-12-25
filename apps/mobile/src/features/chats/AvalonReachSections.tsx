@@ -24,7 +24,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import { ListRow } from "../../components/ui/ListRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
-import { Menu } from "../../components/ui/Menu";
+import { Menu } from "./components/AvalonMenu";
 import { AvalonPageFold } from "./components/AvalonPageFold";
 import { AvalonFoldSection } from "./components/AvalonWorkPieces";
 import { AvalonAvatar } from "./components/AvalonAvatar";

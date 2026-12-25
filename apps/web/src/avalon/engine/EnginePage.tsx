@@ -1,7 +1,12 @@
 import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
-import { avalonActIdle, avalonActLabel } from "@t3tools/client-runtime/avalon/engine/act";
+import {
+  avalonActDoes,
+  avalonActIdle,
+  avalonActLabel,
+  avalonStagesOf,
+} from "@t3tools/client-runtime/avalon/engine/act";
 import { avalonEngineNow } from "@t3tools/client-runtime/avalon/engine/cells";
 import {
   AVALON_LIST_QUERY,
@@ -42,6 +47,7 @@ import { cn } from "../../lib/utils";
 import { hasDesktopWindowChrome } from "../avalonDesktopWindow";
 import { AvalonBackToChat } from "../AvalonBackToChat";
 import { AvalonLoadFailed, AvalonWorkNotice } from "../AvalonWorkParts";
+import { ACTION_ICONS } from "../avalonActionIcons";
 import { AddButton } from "../space/AddButton";
 import { SpaceCanvas, SpacePane } from "../space/SpaceCanvas";
 import { SPACE_CANVAS, SPACE_VARS, SpaceRowSkeletons } from "../space/surfaces";
@@ -465,6 +471,7 @@ function ReadyPage(props: {
           {
             key: `${one.kind}:${one.id}`,
             label: one.label,
+            icon: ACTION_ICONS[avalonActDoes(one, avalonStagesOf(page.space, one.kind), undefined)],
             disabled: !host.online || !host.may || page.space.paused,
             run: () => void acts.run(one, undefined),
           },
@@ -642,7 +649,7 @@ function EngineRecordPage(props: {
         size="icon-sm"
         onRun={run}
         prints={prints}
-        lastStage={stages.at(-1)?.id}
+        stages={stages}
         {...(kindCard === undefined ? {} : { kindLabel: kindCard.one })}
         onPrint={setPrinting}
         onPin={!host.online || row === undefined ? undefined : () => setPinning(true)}

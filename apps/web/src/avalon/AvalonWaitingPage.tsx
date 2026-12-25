@@ -54,6 +54,7 @@ import {
 } from "../components/ui/empty";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
 import { Spinner } from "../components/ui/spinner";
+import { ACTION_ICONS } from "./avalonActionIcons";
 import { getDocumentActivity, subscribeDocumentActivity } from "../lib/documentActivity";
 import { cn } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -198,7 +199,10 @@ function AvalonWaitingDismissMenu(props: {
         <EllipsisIcon />
       </MenuTrigger>
       <MenuPopup align="end">
-        <MenuItem onClick={props.onAsk}>{gt`Dismiss all`}</MenuItem>
+        <MenuItem onClick={props.onAsk}>
+          <ACTION_ICONS.drop />
+          {gt`Dismiss all`}
+        </MenuItem>
       </MenuPopup>
     </Menu>
   );

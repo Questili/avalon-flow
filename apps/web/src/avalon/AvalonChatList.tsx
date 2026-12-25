@@ -58,7 +58,6 @@ import {
   EllipsisIcon,
   MailOpenIcon,
   PinIcon,
-  PinOffIcon,
 } from "lucide-react";
 import { msg, useMessages } from "gt-react";
 import { type MouseEvent as ReactMouseEvent, useId, useState } from "react";
@@ -75,6 +74,7 @@ import { contextMenuSourceOf } from "../contextMenuSource";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { readLocalApi } from "../localApi";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
+import { ACTION_ICONS } from "./avalonActionIcons";
 import { useRelativeTimeState } from "../hooks/useRelativeTimeState";
 import { useClientSettings } from "../hooks/useSettings";
 import { formatChatTimestampTooltip } from "../timestampFormat";
@@ -844,7 +844,11 @@ export function AvalonChatListItem(props: {
             <MenuPopup align="end">
               {pins ? (
                 <MenuItem onClick={togglePin}>
-                  {pinned ? <PinOffIcon className="size-3.5" /> : <PinIcon className="size-3.5" />}
+                  {pinned ? (
+                    <ACTION_ICONS.unpin className="size-3.5" />
+                  ) : (
+                    <ACTION_ICONS.pin className="size-3.5" />
+                  )}
                   {pinned ? messages(msg("Unpin")) : messages(msg("Pin"))}
                 </MenuItem>
               ) : null}

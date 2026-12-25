@@ -8,7 +8,7 @@ import { avalonPlacesFor, avalonSpacePlaces } from "@t3tools/client-runtime/aval
 import type { EnvironmentId, AvalonEngineCard } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 
-import type { AppBarMenuItem } from "../../../../components/ui/AppBar.types";
+import { AVALON_ACTION_ICONS, type AvalonBarAct } from "../../components/avalonMenus";
 import { avalonOwnerLevelAtom } from "../../state/avalonChatOnly";
 import { avalonHookApp } from "../../state/avalonHookApp";
 import type { AvalonWorkTarget } from "../../state/useAvalonWork";
@@ -65,7 +65,7 @@ export function useOpenEngineChange(target: AvalonWorkTarget) {
 function useEnginePlaceItems(
   target: AvalonWorkTarget,
   space: string | undefined,
-): ReadonlyArray<AppBarMenuItem> {
+): ReadonlyArray<AvalonBarAct> {
   const gt = useGT();
   const m = useMessages();
   const { may, place } = useAvalonEnginePlace(target);
@@ -95,7 +95,7 @@ function useEnginePlaceItems(
           {
             id: "place:into",
             title: gt({ context: "menu, keeps a Space inside another" })`Move into…`,
-            icon: "folder",
+            icon: AVALON_ACTION_ICONS.move,
             items: into.map((one) => ({
               id: `place:into:${one.space}`,
               title: one.name,
@@ -109,7 +109,7 @@ function useEnginePlaceItems(
           {
             id: "place:out",
             title: m(AVALON_ENGINE_MANAGE_COPY.takeOutOf(card.inside.name)),
-            icon: "arrow.up.right",
+            icon: AVALON_ACTION_ICONS.takeOut,
             onPress: () => void move(null),
           },
         ]),
@@ -120,7 +120,7 @@ function useEnginePlaceItems(
 export function useEngineManageMenuItems(
   target: AvalonWorkTarget,
   space: Pick<AvalonEngineCard, "space" | "name"> | null,
-): ReadonlyArray<AppBarMenuItem> {
+): ReadonlyArray<AvalonBarAct> {
   const navigation = useNavigation();
   const gt = useGT();
   const owner = useAvalonEngineOwner(target.environmentId);
@@ -147,7 +147,7 @@ export function useEngineManageMenuItems(
     {
       id: "govern",
       title: gt`Manage Space`,
-      icon: "gearshape",
+      icon: AVALON_ACTION_ICONS.manage,
       items: [
         ...entries.map((entry) => ({
           id: entry.id,
@@ -165,13 +165,14 @@ export function useEngineManageMenuItems(
 export function useEngineWhatIPaid(
   target: AvalonWorkTarget,
   space: Pick<AvalonEngineCard, "space" | "name" | "ownMail"> | null,
-): AppBarMenuItem | null {
+): AvalonBarAct | null {
   const navigation = useNavigation();
   const m = useMessages();
   if (space?.ownMail === undefined) return null;
   return {
     id: "own-mail",
     title: m(AVALON_ENGINE_MAIL_COPY.whatIPaid),
+    icon: AVALON_ACTION_ICONS.paid,
     onPress: () =>
       navigation.dispatch(
         StackActions.push("AvalonEngineManage", {

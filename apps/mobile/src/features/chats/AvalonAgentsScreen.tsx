@@ -42,7 +42,7 @@ import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
 import { AvalonFoldSection } from "./components/AvalonWorkPieces";
 import { ListRow } from "../../components/ui/ListRow";
 import { ListSection } from "../../components/ui/ListSection";
-import { Menu } from "../../components/ui/Menu";
+import { Menu } from "./components/AvalonMenu";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { AvalonScrollView } from "./components/AvalonScrollView";
 import { appAtomRegistry } from "../../state/atom-registry";

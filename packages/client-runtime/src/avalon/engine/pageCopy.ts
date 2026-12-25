@@ -32,6 +32,8 @@ export const AVALON_ENGINE_PAGE_COPY = {
   emailFailed: msg("Couldn't start the email right now."),
   email: msg("Email"),
   justForMe: msg("Just for me"),
+  /** Over the ways to see a list: list, board, calendar. */
+  viewAs: msg("View as"),
   saveCurrentView: msg("Save current view…"),
   viewNameExample: msg("e.g. Late this week"),
   viewForAll: msg("People who can open this list will see this view."),

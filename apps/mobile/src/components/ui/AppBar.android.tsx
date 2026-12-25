@@ -1,3 +1,4 @@
+import { headerMenuHeading } from "./headerFit";
 import { useGT } from "gt-react-native";
 import { type RefObject, use, useRef, useState } from "react";
 import { Keyboard, type TextInputInstance, View } from "react-native";
@@ -192,7 +193,7 @@ function AppBarView(props: AppBarProps & { readonly searchState?: SearchState })
     <AndroidAnchoredMenu
       key={menu.title}
       actions={menuActionsFromAppBarItems(menu.items)}
-      title={menu.status ?? menu.title}
+      title={headerMenuHeading(menu)}
       onPressAction={({ nativeEvent }) => selectMenuItem(menu.items, nativeEvent.event)}
     >
       {(open) => (

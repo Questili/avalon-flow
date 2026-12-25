@@ -10,7 +10,7 @@ import { mSource } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { AtomCommandResult } from "../../state/runtime.ts";
-import { makeAvalonEngineTaps } from "./act.ts";
+import { avalonActDoes, makeAvalonEngineTaps } from "./act.ts";
 import { avalonActLeads } from "./spaceLook.ts";
 import {
   avalonDraftValue,
@@ -91,6 +91,28 @@ it("leads with the next step, not with a way out that jumps past others", () => 
   expect(avalonActLeads(move("approved"), stages, "asked")).toBe(true);
   expect(avalonActLeads(move("cancelled"), stages, "approved")).toBe(false);
   expect(avalonActLeads(move("done"), ["open", "doing", "done"], "doing")).toBe(true);
+});
+
+it("tells what a step does by the stages of its Space, whatever its words are", () => {
+  const stages = [
+    { id: "a", label: "Seed" },
+    { id: "b", label: "Potted" },
+    { id: "c", label: "Drop", done: true },
+    { id: "d", label: "Done", done: true },
+    { id: "e", label: "Void", done: true },
+  ];
+  const does = (act: Partial<AvalonEngineDoable>, stage = "b") =>
+    avalonActDoes({ id: "m", asks: [], confirm: false, ...act }, stages, stage);
+  expect(does({ to: "c" })).toBe("finish");
+  expect(does({ to: "d" })).toBe("drop");
+  expect(does({ to: "e", confirm: true })).toBe("drop");
+  expect(does({ to: "b" }, "a")).toBe("on");
+  expect(does({ to: "a" })).toBe("back");
+  expect(does({ to: "b" }, "d")).toBe("back");
+  expect(does({})).toBe("back");
+  expect(does({ to: "b", asks: [{} as never] })).toBe("ask");
+  expect(does({ to: "b" })).toBe("change");
+  expect(does({ id: "reverse", confirm: true })).toBe("remove");
 });
 
 it("starts fields again from the record picked on a new one, and blank while nothing says", () => {

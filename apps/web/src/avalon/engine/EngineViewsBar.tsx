@@ -1,7 +1,7 @@
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import type { AvalonEngineSavedView } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
-import { BookmarkIcon, Trash2Icon, UsersIcon } from "lucide-react";
+import { BookmarkIcon, ListIcon, UsersIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Alert, AlertDescription } from "../../components/ui/alert";
@@ -28,6 +28,7 @@ import {
   MenuTrigger,
 } from "../../components/ui/menu";
 import { Switch } from "../../components/ui/switch";
+import { ACTION_ICONS } from "../avalonActionIcons";
 
 const DEFAULT_VIEW = "\u0000default";
 
@@ -120,7 +121,10 @@ export function EngineViewsMenu(props: {
             }}
           >
             <MenuRadioItem value={DEFAULT_VIEW} closeOnClick>
-              {props.label}
+              <span className="flex min-w-0 items-center gap-2">
+                <ListIcon aria-hidden className="text-muted-foreground opacity-80" />
+                <span className="truncate">{props.label}</span>
+              </span>
             </MenuRadioItem>
             {sharedViews.length > 0 ? (
               <>
@@ -130,7 +134,7 @@ export function EngineViewsMenu(props: {
                   {sharedViews.map((one) => (
                     <MenuRadioItem key={one.id} value={one.id} closeOnClick>
                       <span className="flex min-w-0 items-center gap-2">
-                        <UsersIcon aria-hidden />
+                        <UsersIcon aria-hidden className="text-muted-foreground opacity-80" />
                         <span className="truncate">{one.name}</span>
                       </span>
                     </MenuRadioItem>
@@ -146,7 +150,7 @@ export function EngineViewsMenu(props: {
                   {mineViews.map((one) => (
                     <MenuRadioItem key={one.id} value={one.id} closeOnClick>
                       <span className="flex min-w-0 items-center gap-2">
-                        <BookmarkIcon aria-hidden />
+                        <BookmarkIcon aria-hidden className="text-muted-foreground opacity-80" />
                         <span className="truncate">{one.name}</span>
                       </span>
                     </MenuRadioItem>
@@ -168,10 +172,12 @@ export function EngineViewsMenu(props: {
                   });
               }}
             >
+              <ACTION_ICONS.save aria-hidden />
               {gt`Save changes to "${props.active.name}"`}
             </MenuItem>
           ) : null}
           <MenuItem disabled={props.disabled} onClick={() => openSaveDialog()}>
+            <ACTION_ICONS.add aria-hidden />
             {m(AVALON_ENGINE_PAGE_COPY.saveCurrentView)}
           </MenuItem>
           {props.active !== null && props.active.canEdit ? (
@@ -179,6 +185,7 @@ export function EngineViewsMenu(props: {
               disabled={props.disabled || props.saving}
               onClick={() => props.active !== null && openSaveDialog(props.active)}
             >
+              <ACTION_ICONS.edit aria-hidden />
               {gt`Edit "${props.active.name}"…`}
             </MenuItem>
           ) : null}
@@ -190,7 +197,7 @@ export function EngineViewsMenu(props: {
                 if (props.active !== null) void props.onDelete(props.active.id);
               }}
             >
-              <Trash2Icon aria-hidden />
+              <ACTION_ICONS.remove aria-hidden />
               {gt`Remove "${props.active.name}"`}
             </MenuItem>
           ) : null}

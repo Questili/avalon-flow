@@ -8,7 +8,6 @@ import {
 import { AVALON_UNDO_MS } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT, useMessages } from "gt-react";
-import { FolderInputIcon, FolderOutputIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
 
 import {
@@ -20,6 +19,7 @@ import {
 } from "../../components/ui/menu";
 import { toastManager } from "../../components/ui/toast";
 import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
+import { ACTION_ICONS } from "../avalonActionIcons";
 import { cn } from "../../lib/utils";
 import { toastAvalonUndo } from "../avalonUndoToast";
 import { useAvalonOwnerLevel } from "../useAvalonOwnerLevel";
@@ -146,7 +146,7 @@ export function EnginePlaceItems(props: {
       {into.length === 0 ? null : (
         <MenuSub>
           <MenuSubTrigger>
-            <FolderInputIcon />
+            <ACTION_ICONS.move />
             {gt({ context: "menu, keeps a Space inside another" })`Move into…`}
           </MenuSubTrigger>
           <MenuSubPopup>
@@ -160,14 +160,14 @@ export function EnginePlaceItems(props: {
       )}
       {inside === undefined ? null : (
         <MenuItem onClick={() => void move(card, null)}>
-          <FolderOutputIcon />
+          <ACTION_ICONS.takeOut />
           {m(AVALON_ENGINE_MANAGE_COPY.takeOutOf(inside.name))}
         </MenuItem>
       )}
       {parts.length === 0 ? null : (
         <MenuSub>
           <MenuSubTrigger>
-            <FolderOutputIcon />
+            <ACTION_ICONS.takeOut />
             {gt({ context: "menu, gives a Space inside this one its own row" })`Take out`}
           </MenuSubTrigger>
           <MenuSubPopup>

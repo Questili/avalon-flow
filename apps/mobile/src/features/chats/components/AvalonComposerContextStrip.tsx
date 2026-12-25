@@ -13,7 +13,8 @@ import { Pressable, View } from "react-native";
 
 import { SymbolView, type AppSymbolName } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
-import { Menu } from "../../../components/ui/Menu";
+import { Menu } from "./AvalonMenu";
+import { AVALON_ACTION_ICONS } from "./avalonMenus";
 import { cn } from "../../../lib/cn";
 
 /** What the queue offers on each row; edit puts the message back in the box. */
@@ -142,13 +143,18 @@ function AvalonQueuedRow(props: {
   const actions = [
     ...(queue.move === null || !row.canMoveUp
       ? []
-      : [{ id: "up", title: AVALON_WAITING_COPY.moveUp }]),
+      : [{ id: "up", title: AVALON_WAITING_COPY.moveUp, image: AVALON_ACTION_ICONS.up }]),
     ...(queue.move === null || !row.canMoveDown
       ? []
-      : [{ id: "down", title: AVALON_WAITING_COPY.moveDown }]),
-    { id: "now", title: AVALON_WAITING_COPY.sendNow },
-    { id: "edit", title: AVALON_WAITING_COPY.edit },
-    { id: "remove", title: AVALON_WAITING_COPY.remove, attributes: { destructive: true } },
+      : [{ id: "down", title: AVALON_WAITING_COPY.moveDown, image: AVALON_ACTION_ICONS.down }]),
+    { id: "now", title: AVALON_WAITING_COPY.sendNow, image: AVALON_ACTION_ICONS.send },
+    { id: "edit", title: AVALON_WAITING_COPY.edit, image: AVALON_ACTION_ICONS.edit },
+    {
+      id: "remove",
+      title: AVALON_WAITING_COPY.remove,
+      image: AVALON_ACTION_ICONS.remove,
+      attributes: { destructive: true },
+    },
   ];
   const act = (id: string) => {
     if (id === "up") queue.move?.(row.id, index - 1);

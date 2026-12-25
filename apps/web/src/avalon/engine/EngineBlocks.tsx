@@ -6,6 +6,7 @@ import type {
   AvalonPageLook,
 } from "@t3tools/client-runtime/avalon/engine/lookTypes";
 import {
+  avalonActDoes,
   avalonActEnds,
   avalonActIdle,
   avalonActLabel,
@@ -17,12 +18,13 @@ import {
   avalonChartProblem,
   type AvalonChartSpec,
   type AvalonEngineBlockView,
+  type AvalonEngineCard,
   type AvalonEngineDoable,
   type AvalonEnginePrintOption,
   type AvalonEngineRow,
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
-import { EllipsisIcon, MessageSquareIcon, PinIcon, PrinterIcon } from "lucide-react";
+import { EllipsisIcon } from "lucide-react";
 
 import { cn } from "../../lib/utils";
 import { Button } from "../../components/ui/button";
@@ -34,6 +36,7 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "../../components/ui/menu";
+import { ACTION_ICONS } from "../avalonActionIcons";
 import { AvalonChart } from "../AvalonChart";
 import { AVALON_TASK_LEAD_TONE } from "../AvalonTaskRowParts";
 import { FigureStrip, FigureTile } from "../space/FigureTile";
@@ -222,8 +225,8 @@ export function EngineMore(props: {
   readonly onRun: (can: AvalonEngineDoable) => void;
   readonly prints?: ReadonlyArray<AvalonEnginePrintOption>;
   readonly kindLabel?: string;
-  /** The last step its kind has. */
-  readonly lastStage?: string | undefined;
+  /** The steps its kind has. */
+  readonly stages: AvalonEngineCard["kinds"][number]["stages"];
   readonly onPrint?: (option: AvalonEnginePrintOption) => void;
   /** Pins the record to one of the reader's chats, or takes it off. */
   readonly onPin?: (() => void) | undefined;
@@ -239,9 +242,20 @@ export function EngineMore(props: {
   const reads =
     prints.length > 0 || onPin !== undefined || onTalk !== undefined || changes !== undefined;
   if (props.can.length === 0 && !reads) return null;
-  const ends = (one: AvalonEngineDoable) => avalonActEnds(one, props.lastStage);
+  const ends = (one: AvalonEngineDoable) => avalonActEnds(one, props.stages.at(-1)?.id);
   const calm = props.can.filter((one) => !ends(one));
   const grave = props.can.filter(ends);
+  const said = props.row?.cells.stage;
+  const stage = props.stage ?? (typeof said === "string" ? said : props.row?.stage);
+  const step = (one: AvalonEngineDoable) => {
+    const Icon = ACTION_ICONS[avalonActDoes(one, props.stages, stage)];
+    return (
+      <>
+        <Icon />
+        {avalonActLabel(one, m)}
+      </>
+    );
+  };
   return (
     <Menu>
       <MenuTrigger
@@ -263,31 +277,39 @@ export function EngineMore(props: {
             disabled={props.disabled || avalonActIdle(one, props.stage)}
             onClick={() => props.onRun(one)}
           >
-            {avalonActLabel(one, m)}
+            {step(one)}
           </MenuItem>
         ))}
         {calm.length > 0 && reads ? <MenuSeparator /> : null}
         {prints.map((option) => (
           <MenuItem key={`print:${option.id}`} onClick={() => props.onPrint?.(option)}>
-            <PrinterIcon />
+            <ACTION_ICONS.print />
             {avalonPrintLabel(option, prints.length === 1, props.kindLabel, m)}
           </MenuItem>
         ))}
         {onPin === undefined ? null : (
           <MenuItem onClick={onPin}>
-            <PinIcon />
+            <ACTION_ICONS.pin />
             {m(AVALON_PINS_COPY.pinToChat)}
           </MenuItem>
         )}
         {onTalk === undefined ? null : (
           <MenuItem onClick={onTalk}>
-            <MessageSquareIcon />
+            <ACTION_ICONS.askAgent />
             {m(AVALON_ENGINE_NOTES_COPY.talk)}
           </MenuItem>
         )}
         {changes === undefined ? null : (
-          <MenuCheckboxItem closeOnClick checked={changes.all} onCheckedChange={changes.show}>
-            {m(AVALON_ENGINE_PAGE_COPY.allChanges)}
+          <MenuCheckboxItem
+            closeOnClick
+            indicatorPlacement="end"
+            checked={changes.all}
+            onCheckedChange={changes.show}
+          >
+            <span className="flex items-center gap-2">
+              <ACTION_ICONS.history className="-mx-0.5 text-muted-foreground opacity-80" />
+              {m(AVALON_ENGINE_PAGE_COPY.allChanges)}
+            </span>
           </MenuCheckboxItem>
         )}
         {grave.length > 0 && (calm.length > 0 || reads) ? <MenuSeparator /> : null}
@@ -298,7 +320,7 @@ export function EngineMore(props: {
             disabled={props.disabled || avalonActIdle(one, props.stage)}
             onClick={() => props.onRun(one)}
           >
-            {avalonActLabel(one, m)}
+            {step(one)}
           </MenuItem>
         ))}
       </MenuPopup>

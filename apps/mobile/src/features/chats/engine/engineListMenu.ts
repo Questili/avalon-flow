@@ -18,7 +18,12 @@ import { avalonWorkDueLabel } from "@t3tools/client-runtime/avalon/avalonWork";
 import type { AvalonEngineColumn, AvalonEngineSavedView } from "@t3tools/contracts";
 import type { useGT, useMessages } from "gt-react-native";
 
-import type { AppBarMenuItem } from "../../../components/ui/AppBar.types";
+import {
+  AVALON_ACTION_ICONS,
+  type AvalonBarAct,
+  type AvalonBarChoice,
+  type AvalonMenuIcon,
+} from "../components/avalonMenus";
 import {
   engineClearSort,
   engineDayAfter,
@@ -35,14 +40,14 @@ import type { EngineListState } from "./EngineLists";
 
 /** On a record's own page, fewer sub-records than this are quicker to scan than narrow. */
 const WORTH_NARROWING = 6;
-const VIEW_ICONS: Record<AvalonListView, string> = {
+const VIEW_ICONS: Record<AvalonListView, AvalonMenuIcon> = {
   rows: "list.bullet",
   board: "rectangle.split.3x1",
   calendar: "calendar.badge.clock",
 };
 
 interface Choosing {
-  readonly item: AppBarMenuItem;
+  readonly item: AvalonBarChoice;
   /** What is chosen now, said on a chip that takes it off again. */
   readonly on: string | null;
 }
@@ -192,10 +197,10 @@ function savedItems(input: {
   readonly gt: ReturnType<typeof useGT>;
   readonly m: ReturnType<typeof useMessages>;
   readonly onAsk: (ask: EngineListAsk) => void;
-}): ReadonlyArray<AppBarMenuItem> {
+}): ReadonlyArray<AvalonBarAct> {
   const { gt, m, state } = input;
   const { activeView: active, saved } = state;
-  const pick = (views: ReadonlyArray<AvalonEngineSavedView>, icon: string) =>
+  const pick = (views: ReadonlyArray<AvalonEngineSavedView>, icon: AvalonMenuIcon) =>
     views.map((one) => ({
       id: `saved:${one.id}`,
       title: one.name,
@@ -205,13 +210,13 @@ function savedItems(input: {
     }));
   const mine = pick(
     saved.filter((one) => !one.shared),
-    "star",
+    AVALON_ACTION_ICONS.savedView,
   );
   const shared = pick(
     saved.filter((one) => one.shared),
-    "person.2",
+    AVALON_ACTION_ICONS.everyone,
   );
-  const group = (id: string, title: string, items: ReadonlyArray<AppBarMenuItem>) =>
+  const group = (id: string, title: string, items: ReadonlyArray<AvalonBarAct>) =>
     items.length === 0 ? [] : [{ id, title, inline: true, items }];
   return [
     ...(saved.length === 0
@@ -220,6 +225,7 @@ function savedItems(input: {
           {
             id: "saved:none",
             title: input.label,
+            icon: VIEW_ICONS.rows,
             selected: active === null,
             onPress: () => state.applyView(null),
           },
@@ -235,6 +241,7 @@ function savedItems(input: {
               {
                 id: "saved:update",
                 title: gt`Save changes to “${{ name: active.name }}”`,
+                icon: AVALON_ACTION_ICONS.save,
                 onPress: () =>
                   void state.saveView({ id: active.id, name: active.name, shared: active.shared }),
               },
@@ -243,6 +250,7 @@ function savedItems(input: {
         {
           id: "saved:new",
           title: m(AVALON_ENGINE_PAGE_COPY.saveCurrentView),
+          icon: AVALON_ACTION_ICONS.add,
           onPress: () => input.onAsk({ kind: "view", view: null }),
         },
         ...(active?.canEdit === true
@@ -250,11 +258,13 @@ function savedItems(input: {
               {
                 id: "saved:edit",
                 title: gt`Edit “${{ name: active.name }}”…`,
+                icon: AVALON_ACTION_ICONS.edit,
                 onPress: () => input.onAsk({ kind: "view", view: active }),
               },
               {
                 id: "saved:remove",
                 title: gt`Remove “${{ name: active.name }}”`,
+                icon: AVALON_ACTION_ICONS.remove,
                 destructive: true,
                 onPress: () => void state.deleteView(active.id),
               },
@@ -296,7 +306,7 @@ export function engineListMenu(props: {
   readonly gt: ReturnType<typeof useGT>;
   readonly m: ReturnType<typeof useMessages>;
 }): {
-  readonly items: ReadonlyArray<AppBarMenuItem>;
+  readonly items: ReadonlyArray<AvalonBarAct>;
   readonly chosen: ReadonlyArray<EngineListChosen>;
 } {
   const { gt, list, m, state, today } = props;
@@ -395,7 +405,7 @@ export function engineListMenu(props: {
   );
   const [fill, ...others] = fills;
   // One field is named right in the menu; several wait behind one item.
-  const fillItems: ReadonlyArray<AppBarMenuItem> =
+  const fillItems: ReadonlyArray<AvalonBarAct> =
     fill === undefined
       ? []
       : others.length === 0
@@ -403,55 +413,57 @@ export function engineListMenu(props: {
             {
               ...fill,
               title: m(AVALON_COLUMN_COPY.fillInOne(fill.title)),
-              icon: "square.and.pencil",
+              icon: AVALON_ACTION_ICONS.ask,
             },
           ]
         : [
             {
               id: "fill",
               title: m(AVALON_COLUMN_COPY.fillIn),
-              icon: "square.and.pencil",
+              icon: AVALON_ACTION_ICONS.ask,
               items: fills,
             },
           ];
-  const items: ReadonlyArray<AppBarMenuItem> = [
-    ...(list.views.length > 1
-      ? [
-          {
-            id: "views",
-            inline: true,
-            items: list.views.map((view) => ({
-              id: `view:${view}`,
-              title: names[view],
-              icon: VIEW_ICONS[view],
-              selected: view === list.view,
-              onPress: () => state.setView(view),
-            })),
-          },
-        ]
-      : []),
+  const views = list.views.map((view) => ({
+    id: `view:${view}`,
+    title: names[view],
+    icon: VIEW_ICONS[view],
+    selected: view === list.view,
+    onPress: () => state.setView(view),
+  }));
+  // A Space's page is for looking through, so there each way is one tap away.
+  const viewItem: AvalonBarAct = props.onRecord
+    ? {
+        id: "views",
+        title: m(AVALON_ENGINE_PAGE_COPY.viewAs),
+        icon: VIEW_ICONS[list.view],
+        items: views,
+      }
+    : { id: "views", inline: true, items: views };
+  const items: ReadonlyArray<AvalonBarAct> = [
+    ...(views.length < 2 ? [] : [viewItem]),
     ...(filters.length > 0
       ? [
           {
             id: "filters",
             title: gt`Filter by`,
-            icon: "line.3.horizontal.decrease",
+            icon: AVALON_ACTION_ICONS.filter,
             items: filters.map((one) => one.item),
           },
         ]
       : []),
     ...(narrows && sortItems.length > 0
-      ? [{ id: "sort", title: gt`Sort by`, icon: "arrow.up.arrow.down", items: sortItems }]
+      ? [{ id: "sort", title: gt`Sort by`, icon: AVALON_ACTION_ICONS.sort, items: sortItems }]
       : []),
     ...(narrows && groups.length > 0
-      ? [{ id: "group", title: gt`Group by`, icon: "list.bullet.indent", items: groupItems }]
+      ? [{ id: "group", title: gt`Group by`, icon: AVALON_ACTION_ICONS.group, items: groupItems }]
       : []),
     ...(narrows && state.live
       ? [
           {
             id: "saved",
             title: gt`Saved views`,
-            icon: "star",
+            icon: AVALON_ACTION_ICONS.savedView,
             items: savedItems({ label: list.label, state, gt, m, onAsk: props.onAsk }),
           },
         ]
@@ -466,7 +478,7 @@ export function engineListMenu(props: {
               {
                 id: "select:several",
                 title: m(AVALON_MANY_COPY.selectSeveral),
-                icon: "checkmark.circle",
+                icon: AVALON_ACTION_ICONS.select,
                 onPress: props.onSelect,
               },
               ...fillItems,
@@ -521,7 +533,7 @@ export function engineListMenu(props: {
   return { items, chosen };
 }
 
-const within = (item: AppBarMenuItem, list: string): AppBarMenuItem =>
+const within = <Item extends AvalonBarAct | AvalonBarChoice>(item: Item, list: string): Item =>
   "items" in item
     ? { ...item, id: `${list}:${item.id}`, items: item.items.map((one) => within(one, list)) }
     : { ...item, id: `${list}:${item.id}` };
@@ -531,15 +543,15 @@ export function engineListMenus(
   lists: ReadonlyArray<{
     readonly id: string;
     readonly title: string;
-    readonly items: ReadonlyArray<AppBarMenuItem>;
+    readonly items: ReadonlyArray<AvalonBarAct>;
   }>,
-): ReadonlyArray<AppBarMenuItem> {
+): ReadonlyArray<AvalonBarAct> {
   const some = lists.filter((one) => one.items.length > 0);
   if (some.length === 1) return some[0]!.items;
   return some.map(({ id, title, items }) => ({
     id: `list:${id}`,
     title,
-    icon: "line.3.horizontal.decrease",
+    icon: AVALON_ACTION_ICONS.filter,
     items: items.map((item) => within(item, id)),
   }));
 }

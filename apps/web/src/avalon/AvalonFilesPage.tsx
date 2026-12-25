@@ -117,6 +117,7 @@ import {
 } from "../components/WorkspaceBreadcrumb";
 import { releaseAttachmentUpload } from "../lib/attachmentUploadQueue";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
+import { ACTION_ICONS } from "./avalonActionIcons";
 import { cn } from "../lib/utils";
 import { AvalonFilesDisplayControls } from "./AvalonFilesDisplayControls";
 import { AvalonConfirm } from "./AvalonConfirm";
@@ -1023,6 +1024,15 @@ export function AvalonFilesPage(
 /** A file's or a doc's id in the address, as `selected` names the one open beside the list. */
 const fileKey = (item: AvalonFileItem) => item.doc?.key ?? item.id;
 
+const FILE_ACTION_ICONS = {
+  open: ACTION_ICONS.on,
+  rename: ACTION_ICONS.rename,
+  move: ACTION_ICONS.move,
+  copy: ACTION_ICONS.copy,
+  trash: ACTION_ICONS.remove,
+  restore: ACTION_ICONS.back,
+} satisfies Record<AvalonFileAction, typeof FileIcon>;
+
 const WAY_ICON: Record<AvalonWhatWeSellWay, typeof ArrowRightIcon> = {
   website: ArrowRightIcon,
   brochure: FileTextIcon,
@@ -1195,6 +1205,22 @@ function FileRow(props: {
   const inTrash = item.trashed !== undefined;
   const label = (action: AvalonFileAction) => avalonFileActionLabel(action, item, "open", m);
   const offReason = actions.find((one) => one.off !== null)?.off ?? undefined;
+  const trash = actions.find((one) => one.action === "trash");
+  const actionRow = (one: (typeof actions)[number]) => {
+    const ActionIcon = FILE_ACTION_ICONS[one.action];
+    return (
+      <MenuItem
+        key={one.action}
+        disabled={one.off !== null}
+        title={one.off ?? undefined}
+        variant={one.action === "trash" ? "destructive" : "default"}
+        onClick={() => props.onAct(one.action)}
+      >
+        <ActionIcon />
+        {label(one.action)}
+      </MenuItem>
+    );
+  };
   const sight = props.canLabel ? avalonFileOwnersOnlySwitch(item, m) : null;
   const meta = [row.kind, row.size].filter((one) => one !== "").join(" · ");
   return (
@@ -1286,22 +1312,18 @@ function FileRow(props: {
             </MenuTrigger>
             <MenuPopup align="end">
               {props.onSend === null ? null : (
-                <MenuItem onClick={props.onSend}>{m(AVALON_FILE_SEND.action)}</MenuItem>
+                <MenuItem onClick={props.onSend}>
+                  <ACTION_ICONS.sendToChat />
+                  {m(AVALON_FILE_SEND.action)}
+                </MenuItem>
               )}
               {props.onImport === undefined ? null : (
-                <MenuItem onClick={props.onImport}>{m(AVALON_IMPORT_FILE.action)}</MenuItem>
-              )}
-              {actions.map((one) => (
-                <MenuItem
-                  key={one.action}
-                  disabled={one.off !== null}
-                  title={one.off ?? undefined}
-                  variant={one.action === "trash" ? "destructive" : "default"}
-                  onClick={() => props.onAct(one.action)}
-                >
-                  {label(one.action)}
+                <MenuItem onClick={props.onImport}>
+                  <ACTION_ICONS.import />
+                  {m(AVALON_IMPORT_FILE.action)}
                 </MenuItem>
-              ))}
+              )}
+              {actions.filter((one) => one.action !== "trash").map(actionRow)}
               {sight === null ? null : (
                 <>
                   <MenuSeparator />
@@ -1313,10 +1335,19 @@ function FileRow(props: {
                     onCheckedChange={(on) => props.onOwnersOnly(on)}
                   >
                     <span className="flex items-center gap-2">
-                      <LockIcon aria-hidden className="size-4 text-muted-foreground" />
+                      <ACTION_ICONS.lock
+                        aria-hidden
+                        className="-mx-0.5 size-4 text-muted-foreground"
+                      />
                       {m(AVALON_FILES.ownersOnly)}
                     </span>
                   </MenuCheckboxItem>
+                </>
+              )}
+              {trash === undefined ? null : (
+                <>
+                  <MenuSeparator />
+                  {actionRow(trash)}
                 </>
               )}
               {(offReason ?? sight?.off ?? null) === null ? null : (
