@@ -14,6 +14,7 @@ import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListRow } from "../../components/ui/ListRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
+import { Notice } from "../../components/ui/Notice";
 import { RowPressable } from "../../components/ui/RowPressable";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { appAtomRegistry } from "../../state/atom-registry";
@@ -24,12 +25,12 @@ import { AvalonScrollView } from "./components/AvalonScrollView";
 import {
   AvalonSpaceDrafts,
   AvalonSpacesArchived,
-  AvalonSpacesLoaded,
+  AvalonSpacesStatus,
   useAvalonPlaceDescription,
+  useAvalonSpacesPull,
 } from "./components/AvalonSpaceSections";
 import { AvalonWorkFrame } from "./components/AvalonWorkPieces";
 import { NO_LINK, targetOf } from "./components/AvalonFormShell";
-import { useAvalonListPull } from "./components/useAvalonListPull";
 import { avalonPhoneDockSymbol } from "./avalonBar";
 import {
   avalonPhoneDockActiveReplace,
@@ -76,7 +77,8 @@ function AvalonAllSpaces({ target }: { readonly target: AvalonWorkTarget }) {
   const insets = useSafeAreaInsets();
   const rippleStyle = useResolveClassNames("bg-subtle-strong");
   const dock = useAvalonPhoneDock(target);
-  const pull = useAvalonListPull(false, dock.refresh);
+  const { archived, pull } = useAvalonSpacesPull(dock);
+  const any = dock.places.length + dock.drafts.length > 0;
   const [replaceTarget, setReplaceTarget] = useState<AvalonPhonePin | null>(null);
 
   const byId = new Map(dock.places.map((card) => [card.space, card]));
@@ -165,157 +167,164 @@ function AvalonAllSpaces({ target }: { readonly target: AvalonWorkTarget }) {
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 18 }}
           {...pull}
         >
-          <AvalonSpacesLoaded dock={dock} onNew={mayStart ? openNew : null}>
-            <ListSection
-              title={m(AVALON_GUIDE_COPY.bottomBar)}
-              footer={m(AVALON_GUIDE_COPY.bottomBarOpens)}
-            >
-              <AvalonDragRows
-                items={dock.tabs}
-                keyOf={(tab) => tab}
-                titleOf={titleOf}
-                disabled={false}
-                onMove={(from, to) => dock.apply({ kind: "move", from, to })}
-                renderRow={(tab, _index, handle) => {
-                  const card = cardOf(tab);
-                  const action = avalonAllSpacesTabAction({
-                    target,
-                    tab,
-                    card,
-                    avalonIsHome: readAvalonIsHome(),
-                    homeScope: readAvalonHomeScope(),
-                    mayStart,
-                  });
-                  const rowBody = (
-                    <ListRowLayout
-                      icon={avalonPhoneDockSymbol(tab, dock.icons)}
-                      label={titleOf(tab)}
-                      {...(card === undefined ? {} : describe(card))}
-                    />
-                  );
-                  return (
-                    <>
-                      {action.kind === "stay" ? (
-                        <View className="min-w-0 flex-1 bg-grouped-card">{rowBody}</View>
-                      ) : (
-                        <RowPressable
-                          accessibilityRole="button"
-                          accessibilityLabel={titleOf(tab)}
-                          {...(action.kind === "homeTab"
-                            ? { accessibilityHint: gt`Switches to this tab` }
-                            : card !== undefined
-                              ? { accessibilityHint: gt`Opens this space` }
-                              : {})}
-                          onPress={() => openTab(tab, card)}
-                          android_ripple={{ color: rippleStyle.backgroundColor }}
-                          unstable_pressDelay={Platform.OS === "android" ? 50 : undefined}
-                          className="min-w-0 flex-1 bg-grouped-card"
-                        >
-                          {rowBody}
-                        </RowPressable>
-                      )}
-                      {!isAvalonPhonePin(tab) ? null : (
-                        <IconButton
-                          icon="pin.slash"
-                          tintColorClassName="accent-icon-muted"
-                          accessibilityLabel={gt`Remove ${{ space: titleOf(tab) }} from bar`}
-                          onPress={() => togglePin(tab)}
-                        />
-                      )}
-                      {handle}
-                    </>
-                  );
-                }}
-              />
-            </ListSection>
-
-            {dock.tabs.includes("spaces") ? null : (
-              <ListSection>
-                <View className="flex-row items-center bg-grouped-card">
-                  <RowPressable
-                    accessibilityRole="button"
-                    accessibilityLabel={gt`Pin ${{ space: titleOf("spaces") }} to bar`}
-                    onPress={() => togglePin("spaces")}
-                    android_ripple={{ color: rippleStyle.backgroundColor }}
-                    unstable_pressDelay={Platform.OS === "android" ? 50 : undefined}
-                    className="min-w-0 flex-1 bg-grouped-card"
-                  >
-                    <ListRowLayout
-                      icon={avalonPhoneDockSymbol("spaces")}
-                      label={titleOf("spaces")}
-                      description={gt`All of them in one tab`}
-                    />
-                  </RowPressable>
-                  <View className="pr-1">
-                    <IconButton
-                      icon="pin"
-                      tintColorClassName="accent-icon-muted"
-                      accessibilityLabel={gt`Pin ${{ space: titleOf("spaces") }} to bar`}
-                      onPress={() => togglePin("spaces")}
-                    />
-                  </View>
-                </View>
+          <AvalonSpacesStatus target={target} dock={dock} onNew={mayStart ? openNew : null} />
+          {dock.unsaved ? (
+            <Notice tone="danger" message={gt`Couldn't save your bottom bar. Change it again.`} />
+          ) : null}
+          {dock.editable ? (
+            <>
+              <ListSection
+                title={m(AVALON_GUIDE_COPY.bottomBar)}
+                footer={m(AVALON_GUIDE_COPY.bottomBarOpens)}
+              >
+                <AvalonDragRows
+                  items={dock.tabs}
+                  keyOf={(tab) => tab}
+                  titleOf={titleOf}
+                  disabled={false}
+                  onMove={(from, to) => dock.apply({ kind: "move", from, to })}
+                  renderRow={(tab, _index, handle) => {
+                    const card = cardOf(tab);
+                    const action = avalonAllSpacesTabAction({
+                      target,
+                      tab,
+                      card,
+                      avalonIsHome: readAvalonIsHome(),
+                      homeScope: readAvalonHomeScope(),
+                      mayStart,
+                    });
+                    const rowBody = (
+                      <ListRowLayout
+                        icon={avalonPhoneDockSymbol(tab, dock.icons)}
+                        label={titleOf(tab)}
+                        {...(card === undefined ? {} : describe(card))}
+                      />
+                    );
+                    return (
+                      <>
+                        {action.kind === "stay" ? (
+                          <View className="min-w-0 flex-1 bg-grouped-card">{rowBody}</View>
+                        ) : (
+                          <RowPressable
+                            accessibilityRole="button"
+                            accessibilityLabel={titleOf(tab)}
+                            {...(action.kind === "homeTab"
+                              ? { accessibilityHint: gt`Switches to this tab` }
+                              : card !== undefined
+                                ? { accessibilityHint: gt`Opens this space` }
+                                : {})}
+                            onPress={() => openTab(tab, card)}
+                            android_ripple={{ color: rippleStyle.backgroundColor }}
+                            unstable_pressDelay={Platform.OS === "android" ? 50 : undefined}
+                            className="min-w-0 flex-1 bg-grouped-card"
+                          >
+                            {rowBody}
+                          </RowPressable>
+                        )}
+                        {!isAvalonPhonePin(tab) ? null : (
+                          <IconButton
+                            icon="pin.slash"
+                            tintColorClassName="accent-icon-muted"
+                            accessibilityLabel={gt`Remove ${{ space: titleOf(tab) }} from bar`}
+                            onPress={() => togglePin(tab)}
+                          />
+                        )}
+                        {handle}
+                      </>
+                    );
+                  }}
+                />
               </ListSection>
-            )}
 
-            {dock.unpinnedSpaces.length > 0 ? (
-              <ListSection title={m(AVALON_GUIDE_COPY.moreSpaces)}>
-                {dock.unpinnedSpaces.map((card) => (
-                  <View key={card.space} className="flex-row items-center bg-grouped-card">
+              {dock.tabs.includes("spaces") ? null : (
+                <ListSection>
+                  <View className="flex-row items-center bg-grouped-card">
                     <RowPressable
                       accessibilityRole="button"
-                      accessibilityLabel={card.paused ? `${card.name}, ${gt`Paused`}` : card.name}
-                      accessibilityHint={gt`Opens this space`}
-                      onPress={() => openSpace(card)}
+                      accessibilityLabel={gt`Pin ${{ space: titleOf("spaces") }} to bar`}
+                      onPress={() => togglePin("spaces")}
                       android_ripple={{ color: rippleStyle.backgroundColor }}
                       unstable_pressDelay={Platform.OS === "android" ? 50 : undefined}
                       className="min-w-0 flex-1 bg-grouped-card"
                     >
                       <ListRowLayout
-                        icon={engineIcon(card.icon)}
-                        label={card.name}
-                        {...describe(card)}
+                        icon={avalonPhoneDockSymbol("spaces")}
+                        label={titleOf("spaces")}
+                        description={gt`All of them in one tab`}
                       />
                     </RowPressable>
                     <View className="pr-1">
                       <IconButton
                         icon="pin"
                         tintColorClassName="accent-icon-muted"
-                        accessibilityLabel={gt`Pin ${{ space: card.name }} to bar`}
-                        onPress={() => togglePin(avalonPhoneSpaceTab(card.space))}
+                        accessibilityLabel={gt`Pin ${{ space: titleOf("spaces") }} to bar`}
+                        onPress={() => togglePin("spaces")}
                       />
                     </View>
                   </View>
-                ))}
-              </ListSection>
-            ) : null}
+                </ListSection>
+              )}
+            </>
+          ) : null}
+          {dock.unpinnedSpaces.length > 0 ? (
+            <ListSection title={m(AVALON_GUIDE_COPY.moreSpaces)}>
+              {dock.unpinnedSpaces.map((card) => (
+                <View key={card.space} className="flex-row items-center bg-grouped-card">
+                  <RowPressable
+                    accessibilityRole="button"
+                    accessibilityLabel={card.paused ? `${card.name}, ${gt`Paused`}` : card.name}
+                    accessibilityHint={gt`Opens this space`}
+                    onPress={() => openSpace(card)}
+                    android_ripple={{ color: rippleStyle.backgroundColor }}
+                    unstable_pressDelay={Platform.OS === "android" ? 50 : undefined}
+                    className="min-w-0 flex-1 bg-grouped-card"
+                  >
+                    <ListRowLayout
+                      icon={engineIcon(card.icon)}
+                      label={card.name}
+                      {...describe(card)}
+                    />
+                  </RowPressable>
+                  <View className="pr-1">
+                    <IconButton
+                      icon="pin"
+                      tintColorClassName="accent-icon-muted"
+                      accessibilityLabel={gt`Pin ${{ space: card.name }} to bar`}
+                      onPress={() => togglePin(avalonPhoneSpaceTab(card.space))}
+                    />
+                  </View>
+                </View>
+              ))}
+            </ListSection>
+          ) : null}
 
-            <AvalonSpaceDrafts
-              dock={dock}
-              onOpen={(draft) =>
-                leaveTo(() => navigation.navigate("AvalonEngineDraft", { ...target, draft }))
-              }
-            />
+          <AvalonSpaceDrafts
+            dock={dock}
+            onOpen={(draft) =>
+              leaveTo(() => navigation.navigate("AvalonEngineDraft", { ...target, draft }))
+            }
+          />
 
-            {mayStart ? (
-              <ListSection>
-                <ListActionRow tone="accent" icon="plus" label={gt`New Space`} onPress={openNew} />
-              </ListSection>
-            ) : null}
+          {mayStart && any ? (
+            <ListSection>
+              <ListActionRow tone="accent" icon="plus" label={gt`New Space`} onPress={openNew} />
+            </ListSection>
+          ) : null}
 
-            {dock.customized ? (
-              <ListSection>
-                <ListActionRow
-                  tone="accent"
-                  icon="arrow.uturn.backward"
-                  label={gt`Use default bar`}
-                  onPress={() => dock.apply({ kind: "reset" })}
-                />
-              </ListSection>
-            ) : null}
-          </AvalonSpacesLoaded>
+          {dock.customized ? (
+            <ListSection>
+              <ListActionRow
+                tone="accent"
+                icon="arrow.uturn.backward"
+                label={gt`Use default bar`}
+                onPress={() => dock.apply({ kind: "reset" })}
+              />
+            </ListSection>
+          ) : null}
           <AvalonSpacesArchived
+            ref={archived}
             target={target}
+            saysFailed={dock.state._tag === "ready"}
             onOpen={(space) =>
               leaveTo(() => navigation.navigate("AvalonEngine", { ...target, space }))
             }

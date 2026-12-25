@@ -9,6 +9,7 @@ import {
   AVALON_DRAFT_DISCARD,
   avalonDraftFixAsk,
   avalonDraftIsWrong,
+  useAvalonDraftGone,
   useAvalonDraftMoves,
 } from "@t3tools/client-runtime/avalon/engine/drafts";
 import { AVALON_READY_MADE_COPY } from "@t3tools/client-runtime/avalon/engine/readyMade";
@@ -19,7 +20,9 @@ import { useState } from "react";
 import * as Dialog from "../../../components/ui/Dialog";
 import { avalonHaptics } from "../avalonHaptics";
 import { useAvalonWorkDirectory, type AvalonWorkTarget } from "../state/useAvalonWork";
+import { retryAvalonAccess } from "../state/avalonClient";
 import { EngineChangeWaits, EnginePublish } from "./EngineChangeCard";
+import { engineChangeGap } from "./engineDraftWays";
 import { EngineChangeNotice } from "./govern/EngineGovernParts";
 import { useAvalonEngineRestore } from "./govern/useAvalonEngineGovern";
 import {
@@ -70,6 +73,7 @@ function EngineChangeCard(props: EngineChangeProps & { readonly made: number }) 
   const { names } = useAvalonWorkDirectory(target, true);
   /** The card a tap was refused on. */
   const [refused, setRefused] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState(false);
   const check = () => {
     publish.clear();
     read.check();
@@ -81,6 +85,32 @@ function EngineChangeCard(props: EngineChangeProps & { readonly made: number }) 
     refresh: read.refresh,
     check,
   });
+  useAvalonDraftGone(read.draft._tag === "gone" && !read.discarding, read.refreshShown);
+  if (read.draft._tag !== "ready") {
+    const { say, retry } = engineChangeGap(m, read.draft);
+    return (
+      <EngineChangeWaits
+        name={space.name}
+        outs={{ by: null, onLater: () => props.onOpen(false), onDiscard: null }}
+        online={online}
+        busy={retrying}
+        say={say}
+        act={
+          retry
+            ? {
+                label: m(AVALON_RETRY),
+                run: () => {
+                  setRetrying(true);
+                  retryAvalonAccess(target.environmentId);
+                  void read.refresh().finally(() => setRetrying(false));
+                },
+              }
+            : undefined
+        }
+      />
+    );
+  }
+  // Live by now: its line over the records goes with the next list of what waits.
   if (view === null || view.over === null || view.live === true) return null;
 
   const { over, rev } = view;

@@ -71,7 +71,7 @@ import {
   type AvalonEngineRow,
 } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react-native";
-import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useState, type ReactNode } from "react";
 import { Platform, View } from "react-native";
 
 import type { AppBarAction } from "../../../components/ui/AppBar.types";
@@ -131,6 +131,7 @@ import {
   type EngineMove,
 } from "./enginePage";
 import {
+  engineEarlySearch,
   engineFindsKind,
   engineReturnSearch,
   engineSearchTargets,
@@ -145,7 +146,7 @@ import { useAvalonWorkDirectory, type AvalonWorkTarget } from "../state/useAvalo
 import type { EnginePlaceBar } from "./useEnginePlace";
 import { EngineFoundRow } from "./EngineSearchHits";
 import { EngineStream, useEngineStream } from "./EngineStream";
-import { useAvalonSpaceSearch, useEngineSearch } from "./useEngineSearch";
+import { useAvalonSpaceSearch, useEngineSearch, type EngineSearchWords } from "./useEngineSearch";
 
 export interface AvalonEnginePageProps {
   readonly page: AvalonEnginePageView;
@@ -175,6 +176,8 @@ export interface AvalonEnginePageProps {
   readonly landed?: AvalonLanded | null;
   /** It was waited for, so it fades in where its placeholder stood. */
   readonly waited?: boolean;
+  /** Typed in its bar while it was waited for. */
+  readonly early?: EngineSearchWords;
   readonly pull?: { readonly refreshing: boolean; readonly onRefresh: () => void };
   /** Over the page: what is old, offline or being reconnected. */
   readonly notice?: ReactNode;
@@ -244,7 +247,9 @@ function Page(
   } | null>(null);
   const [changing, setChanging] = useState(false);
   const [asksFor, setOpened] = useState<string | null>(null);
-  const [pageSearch, setPageSearch] = useState("");
+  const early = engineEarlySearch(props.page, props.early?.value ?? "");
+  // One list holds the words itself.
+  const [pageSearch, setPageSearch] = useState(lists.size > 1 ? early : "");
   const [allTotals, setAllTotals] = useState(false);
   const [pinning, setPinning] = useState(false);
   const mayMany = useMayChangeMany(props.target.environmentId);
@@ -252,6 +257,25 @@ function Page(
   const tab = useAvalonTab();
   const grows = useAvalonTextGrows();
   const opened = props.page.blocks.some((block) => block.id === asksFor) ? asksFor : null;
+  /** The lists the bar searches, past any that a saved view narrows by words of its own. */
+  const searchedLists = (previous: string) =>
+    engineSearchTargets({
+      lists: [...lists.entries()].map(([id, state]) => ({
+        id,
+        query: state.query,
+        savedSearch: state.activeView?.spec.search,
+      })),
+      opened,
+      previous,
+    }).flatMap((id) => lists.get(id) ?? []);
+  const takeEarly = useEffectEvent(() => {
+    if (!props.early?.value) return;
+    props.early.onChange("");
+    if (early === "") return;
+    for (const state of searchedLists("")) state.setQuery({ ...state.query, search: early });
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands what the native bar took before this page existed to the lists that mount with it
+  useLayoutEffect(() => takeEarly(), []);
   // Under the Space's own row of tabs, its lists stand under each other.
   const stacked = props.page.about === undefined && props.bar !== null && props.bar.tabs.length > 0;
   const closeOpened = () => {
@@ -410,19 +434,7 @@ function Page(
     }
     const previous = pageSearch;
     setPageSearch(text);
-    const targets = engineSearchTargets({
-      lists: [...lists.entries()].map(([id, state]) => ({
-        id,
-        query: state.query,
-        savedSearch: state.activeView?.spec.search,
-      })),
-      opened,
-      previous,
-    });
-    for (const id of targets) {
-      const state = lists.get(id);
-      if (state !== undefined) state.setQuery({ ...state.query, search: text });
-    }
+    for (const state of searchedLists(previous)) state.setQuery({ ...state.query, search: text });
   };
 
   const onScreen = items

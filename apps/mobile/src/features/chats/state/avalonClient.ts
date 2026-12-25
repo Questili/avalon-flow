@@ -20,36 +20,56 @@ import { connectionAtomRuntime } from "../../../connection/runtime";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { avalonOutboxIdentity } from "@t3tools/client-runtime/avalon/avalonOutbox";
 
+import * as MobileSecureStorage from "../../../persistence/mobile-secure-storage";
 import {
+  AVALON_ORGS_CACHE_KEY,
   clearAvalonCache,
   syncAvalonCacheIdentity,
   withAvalonCache,
   withAvalonCacheStream,
 } from "./avalonCache";
+import { makeAvalonDockPrefs } from "./avalonDockPrefs";
 import { syncAvalonOutboxIdentity } from "./avalonOutboxRemoval";
 
 export type { AvalonSynced } from "@t3tools/client-runtime/avalon/avalonStreams";
 
 // Saved with the chats it names, and cleared with them when the identity changes.
 const orgsCache = persistQuery(AvalonOrgsListResult);
-const ORGS_CACHE_KEY = "orgs";
 
 /** The directory from a host's last `avalon.orgs.list` answer, for reading its cache offline. */
 export const avalonCachedOrgsAtom = Atom.family((environmentId: EnvironmentId) =>
   connectionAtomRuntime
     .atom(
       Effect.gen(function* () {
-        const cached = yield* withAvalonCache(orgsCache.load(environmentId, ORGS_CACHE_KEY));
+        const cached = yield* withAvalonCache(orgsCache.load(environmentId, AVALON_ORGS_CACHE_KEY));
         return Option.getOrNull(cached);
       }),
     )
     .pipe(Atom.withLabel(`avalon:orgs-cache:${environmentId}`)),
 );
 
+const DOCK_STORAGE_KEY = "kin.phoneDock";
+
+/** Each person's own bar, out of the cache: neither eviction nor clearing the cache resets it. */
+export const avalonDockPrefs = makeAvalonDockPrefs({
+  runtime: connectionAtomRuntime,
+  registry: appAtomRegistry,
+  storage: {
+    read: MobileSecureStorage.MobileSecureStorage.pipe(
+      Effect.flatMap((storage) => storage.getItem(DOCK_STORAGE_KEY)),
+    ),
+    write: (text) =>
+      MobileSecureStorage.MobileSecureStorage.pipe(
+        Effect.flatMap((storage) => storage.setItem(DOCK_STORAGE_KEY, text)),
+      ),
+  },
+});
+
 // One per environment: two companies dropped together each finish, neither interrupts the other.
 const forgetAvalonCacheAtom = Atom.family((environmentId: EnvironmentId) =>
   connectionAtomRuntime.fn((_: void) =>
     clearAvalonCache(environmentId).pipe(
+      Effect.andThen(avalonDockPrefs.forget(environmentId)),
       Effect.andThen(
         Effect.sync(() => appAtomRegistry.refresh(avalonCachedOrgsAtom(environmentId))),
       ),
@@ -85,7 +105,7 @@ const avalon = makeAvalonClient(connectionAtomRuntime, appAtomRegistry, {
     yield* syncAvalonCacheIdentity(environmentId, identity, (changed) =>
       Effect.promise(() => syncAvalonOutboxIdentity(environmentId, identity, changed)),
     );
-    yield* withAvalonCache(orgsCache.save(environmentId, ORGS_CACHE_KEY, result));
+    yield* withAvalonCache(orgsCache.save(environmentId, AVALON_ORGS_CACHE_KEY, result));
     appAtomRegistry.refresh(avalonCachedOrgsAtom(environmentId));
   }),
   choicesFollowTasks: true,

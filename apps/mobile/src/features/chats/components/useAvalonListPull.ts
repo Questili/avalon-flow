@@ -21,10 +21,17 @@ export function useAvalonListPull(busy: boolean, refresh: () => void | Promise<u
       if (waits || pending.current) return;
       pending.current = true;
       setPulled(true);
-      const read = refresh();
-      if (read === undefined) return;
-      setReading(true);
-      void read.finally(() => setReading(false));
+      // What failed is the list's own to say; the pull only has to let go of it.
+      const lost = (problem: unknown) =>
+        console.warn("[avalon] a list pulled to refresh wasn't read", problem);
+      try {
+        const read = refresh();
+        if (read === undefined) return;
+        setReading(true);
+        void read.catch(lost).finally(() => setReading(false));
+      } catch (problem) {
+        lost(problem);
+      }
     },
   };
 }

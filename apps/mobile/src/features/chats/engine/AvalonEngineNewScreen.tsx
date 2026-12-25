@@ -9,9 +9,11 @@ import { View } from "react-native";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { EmptyState } from "../../../components/ui/EmptyState";
+import { AvalonLoadFailed } from "../components/AvalonLoadFailed";
 import { AvalonWorkFrame } from "../components/AvalonWorkPieces";
 import { useAvalonListPull } from "../components/useAvalonListPull";
 import { targetOf } from "../components/AvalonFormShell";
+import { retryAvalonAccess } from "../state/avalonClient";
 import { useAvalonWorkZone, type AvalonWorkTarget } from "../state/useAvalonWork";
 import { AvalonEnginePage } from "./AvalonEnginePage";
 import {
@@ -82,7 +84,9 @@ function Starter(props: { readonly target: AvalonWorkTarget; readonly params: St
     revision: one?.revision,
     ...(record === undefined ? { screen } : { record }),
   });
-  const pull = useAvalonListPull(false, read.refresh);
+  const pull = useAvalonListPull(false, () =>
+    Promise.all([read.refresh(), ...(record === undefined ? [starters.refresh()] : [])]),
+  );
   const back = () => navigation.goBack();
   if (read._tag !== "ready")
     return (
@@ -115,7 +119,13 @@ function Starter(props: { readonly target: AvalonWorkTarget; readonly params: St
               })),
       }}
       pull={pull}
-      draft={one === undefined ? null : <AddStarter target={target} starter={one} />}
+      draft={
+        one !== undefined ? (
+          <AddStarter target={target} starter={one} />
+        ) : starters._tag === "failed" ? (
+          <AboutFailed target={target} cause={starters.cause} onRetry={starters.refresh} />
+        ) : null
+      }
       onBack={back}
       onOpen={(row) =>
         navigation.dispatch(
@@ -124,6 +134,29 @@ function Starter(props: { readonly target: AvalonWorkTarget; readonly params: St
       }
       onOpenFile={nothing}
       onForm={nothing}
+    />
+  );
+}
+
+/** The sample is here, but not what is needed to add it. */
+function AboutFailed(props: {
+  readonly target: AvalonWorkTarget;
+  readonly cause: unknown;
+  readonly onRetry: () => Promise<void>;
+}) {
+  const gt = useGT();
+  const [retrying, setRetrying] = useState(false);
+  return (
+    <AvalonLoadFailed
+      variant="card"
+      title={gt`Couldn't get this Space ready to add`}
+      cause={props.cause}
+      retrying={retrying}
+      onRetry={() => {
+        setRetrying(true);
+        retryAvalonAccess(props.target.environmentId);
+        void props.onRetry().finally(() => setRetrying(false));
+      }}
     />
   );
 }

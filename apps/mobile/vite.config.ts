@@ -88,6 +88,7 @@ const reactTests = [
   "src/features/chats/components/AvalonFold.test.tsx",
   "src/features/chats/components/AvalonAgentFace.test.tsx",
   "src/features/chats/state/useAvalonRetry.test.tsx",
+  "src/features/chats/components/useAvalonListPull.test.tsx",
   "src/features/voice-input/useVoiceInputController.test.tsx",
 ];
 

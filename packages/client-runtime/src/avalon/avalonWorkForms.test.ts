@@ -4,7 +4,7 @@ import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
-import { avalonWorkReadState } from "./avalonWorkForms.ts";
+import { avalonWorkListView, avalonWorkReadState } from "./avalonWorkForms.ts";
 
 describe("avalonWorkReadState", () => {
   // A deal page or Deals tab read again after the Clients switch went off.
@@ -24,4 +24,26 @@ describe("avalonWorkReadState", () => {
       stale: true,
     });
   });
+});
+
+describe("avalonWorkListView", () => {
+  const ready = (stale: boolean) => ({ _tag: "ready", value: [], stale }) as const;
+  const failed = { _tag: "failed", cause: "Invented" } as const;
+  it.each([
+    [ready(false), 2, false, { gap: null, stale: false }],
+    [ready(false), 0, false, { gap: "empty", stale: false }],
+    [ready(true), 0, false, { gap: "empty", stale: true }],
+    [ready(false), 2, true, { gap: null, stale: true }],
+    [{ _tag: "loading" }, 0, false, { gap: "loading", stale: false }],
+    [{ _tag: "loading" }, 0, true, { gap: "offline", stale: false }],
+    [failed, 0, false, { gap: "failed", stale: false }],
+    [failed, 0, true, { gap: "offline", stale: false }],
+    [{ _tag: "refused" }, 0, true, { gap: "refused", stale: false }],
+    [{ _tag: "refused", device: true }, 0, false, { gap: "device", stale: false }],
+    [{ _tag: "gone" }, 0, false, { gap: "gone", stale: false }],
+  ] as const)(
+    "never reads %j as an empty list (%i here, offline: %s)",
+    (state, count, offline, view) =>
+      expect(avalonWorkListView(state, { count, offline })).toEqual(view),
+  );
 });
