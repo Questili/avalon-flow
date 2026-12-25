@@ -550,8 +550,6 @@ export const AvalonEngineChangeSays = Schema.Struct({
   itself: Schema.Array(Words),
   /** The rest, by what it is about: nothing here lets anyone do more, removes, sends or spends. */
   rest: Schema.Array(Schema.Struct({ about: Schema.optional(Words), lines: Schema.Array(Words) })),
-  /** What it can only do once its owner takes one more step: turn on a sender under From mail. */
-  next: Schema.optional(Schema.Literal("mail")),
 });
 export type AvalonEngineChangeSays = typeof AvalonEngineChangeSays.Type;
 

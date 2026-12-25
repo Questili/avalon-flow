@@ -30,11 +30,8 @@ function AvalonEngineRoute() {
   const under = useLocation({ select: (location) => location.state.avalonEngineUnder ?? NOTHING });
   const asks = useLocation({ select: (location) => location.state.avalonEngineAsks ?? NOTHING });
   const change = useLocation({ select: (location) => location.state.avalonEngineChange ?? null });
-  const mail = useLocation({ select: (location) => location.state.avalonEngineMail ?? null });
   const opensIn = useAvalonChatOpensIn({ environmentId, orgId });
-  const keep = (
-    next: Pick<HistoryState, "avalonEngineAsks" | "avalonEngineChange" | "avalonEngineMail">,
-  ) =>
+  const keep = (next: Pick<HistoryState, "avalonEngineAsks" | "avalonEngineChange">) =>
     void navigate({
       to: ".",
       search: (search) => search,
@@ -80,11 +77,7 @@ function AvalonEngineRoute() {
       }
       asks={asks}
       onAsked={() => keep({ avalonEngineAsks: undefined })}
-      mail={mail}
-      onMailDone={() => keep({ avalonEngineMail: undefined })}
-      onLive={(avalonEngineAsks, avalonEngineMail) =>
-        keep({ avalonEngineAsks, avalonEngineMail, avalonEngineChange: undefined })
-      }
+      onLive={(avalonEngineAsks) => keep({ avalonEngineAsks, avalonEngineChange: undefined })}
       change={change}
       onChange={(open) => keep({ avalonEngineChange: open ? 0 : undefined })}
       under={under.at(-1)}

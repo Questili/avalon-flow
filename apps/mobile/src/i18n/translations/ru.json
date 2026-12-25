@@ -9938,8 +9938,6 @@
   "054b9bed64a90e1d": "Why this change (optional)",
   "c7415d743c8c3b42": "Добавить заметку",
   "acf0e622318ed574": "Пока вы читали, это изменилось. Вот как сейчас.",
-  "c3e64719ba6cf812": ["«", ["name"], "» может читать почту от выбранных вами отправителей."],
-  "cdcaaf27bfe8654f": "Выбрать отправителя",
   "8ac2cc022a01b5e8": ["Connected to ", ["app"]],
   "3f4fbbcf677e2848": ["Connect ", ["app"]],
   "04b0013cbe6f1cd1": "What needs it waits until it is connected.",

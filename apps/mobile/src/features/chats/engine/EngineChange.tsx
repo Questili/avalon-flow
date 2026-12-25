@@ -41,8 +41,8 @@ interface EngineChangeProps {
   /** Its card is open on the one saved then, 0 for whichever there is, null while it is put away. */
   readonly open: number | null;
   readonly onOpen: (open: boolean) => void;
-  /** Live, with Spaces nobody has been given yet, and its version where it can now read mail. */
-  readonly onLive: (asks: ReadonlyArray<string> | undefined, mail: number | undefined) => void;
+  /** Live, with Spaces nobody has been given yet. */
+  readonly onLive: (asks: ReadonlyArray<string> | undefined) => void;
 }
 
 /** A change to a live Space that waits for its owner: one line above its records, then its card. */
@@ -112,7 +112,7 @@ function EngineChangeCard(props: EngineChangeProps & { readonly made: number }) 
           },
     );
     read.refreshShown();
-    props.onLive(done.asks, card.says?.next === "mail" ? version : undefined);
+    props.onLive(done.asks);
   };
   const discard = async () => {
     const why = await read.discard(rev);

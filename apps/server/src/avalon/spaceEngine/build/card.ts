@@ -1022,7 +1022,6 @@ export function cardLines(input: {
           ...(about === undefined ? {} : { about }),
           lines: [...new Set(parts.map(({ say, under = say }) => capital(under)))],
         })),
-      ...(mail.length > 0 ? { next: "mail" as const } : {}),
     };
   };
   /** A chat card's lines, after what an update says of itself. */

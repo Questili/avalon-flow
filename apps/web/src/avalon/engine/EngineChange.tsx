@@ -46,8 +46,8 @@ export interface EngineChangeProps {
   readonly onOpen: (open: boolean) => void;
   /** Who is looking, once known, so only someone else's change says whose it is. */
   readonly me: string | null | undefined;
-  /** Live, with Spaces nobody has been given yet, and its version where it can now read mail. */
-  readonly onLive: (asks: ReadonlyArray<string>, mail: number | undefined) => void;
+  /** Live, with Spaces nobody has been given yet. */
+  readonly onLive: (asks: ReadonlyArray<string>) => void;
 }
 
 /** Whether a change to this live Space waits for its owner. */
@@ -137,7 +137,7 @@ function EngineChangeCard(props: EngineChangeProps & { readonly made: number }) 
       return read.refresh();
     }
     const { version } = done;
-    props.onLive(done.asks ?? [], card.says?.next === "mail" ? version : undefined);
+    props.onLive(done.asks ?? []);
     read.refreshShown();
     toastAvalonUndo({
       title: m(AVALON_ENGINE_CHANGE_COPY.updated(space.name)),

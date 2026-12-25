@@ -26,9 +26,6 @@ export const AVALON_ENGINE_CHANGE_COPY = {
   sayWhy: msg({ context: "menu row, opens a box for why a Space is changed" })`Add a note`,
   /** It isn't what they read any more: this is how it is now. */
   moved: msg("This changed while you were reading. Here is how it is now."),
-  /** After an update that can read mail, with the button that opens where. */
-  mailNext: (name: string) => msg`${{ name }} can read mail from senders you choose.`,
-  mailNextAct: msg({ context: "button, opens where mail senders are picked" })`Choose a sender`,
   by: (name: string) => msg`By ${{ name }}`,
   updated: (name: string) => msg`${{ name }} is updated`,
   asItWas: (name: string) => msg`${{ name }} is as it was`,

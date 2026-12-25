@@ -1774,7 +1774,6 @@ it.effect.each([
     assert.deepEqual(card.says?.itself, [
       "Mail can now add bank alerts, only from senders you turn on under Manage, From mail.",
     ]);
-    assert.strictEqual(card.says?.next, "mail");
     assert.deepEqual(
       card.says?.rest.map((one) => one.about),
       [undefined, "Accounts", "Totals"],

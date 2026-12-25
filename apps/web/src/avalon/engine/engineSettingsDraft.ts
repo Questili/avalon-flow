@@ -8,8 +8,6 @@ declare module "@tanstack/react-router" {
     avalonEngineChange?: number | undefined;
     /** Spaces a tap just put live with nobody but owners in them: this page asks who should have them. */
     avalonEngineAsks?: ReadonlyArray<string> | undefined;
-    /** The version that just went live here and can read mail once a sender is chosen. */
-    avalonEngineMail?: number | undefined;
     /** What each open record under this one is called, outermost first. */
     avalonEngineUnder?: ReadonlyArray<string> | undefined;
   }
