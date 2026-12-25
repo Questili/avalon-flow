@@ -126,6 +126,37 @@ export type AvalonRouteHost = AvalonHost | { readonly _tag: "unpaired" };
 const isTransient = (probe: AvalonProbe) => probe._tag === "error" && probe.transient;
 
 /**
+ * One host's probe, connected or not. A dropped or restarting host is asked again; until it answers,
+ * who is who stays as it last said, so an open page isn't thrown away, and the viewer's own messages
+ * and a chat's name don't fall back to a stranger's.
+ */
+function avalonHeldProbe(
+  candidate: AvalonHostCandidate,
+  input: {
+    readonly probe: (environmentId: EnvironmentId) => AvalonProbe;
+    readonly cachedOrgs?: (environmentId: EnvironmentId) => AvalonOrgsListResult | null | undefined;
+    readonly previous?: AvalonRouteHost;
+  },
+): AvalonProbe {
+  const { environmentId } = candidate;
+  const cached = candidate.connected ? undefined : input.cachedOrgs?.(environmentId);
+  // Undefined means the saved directory is still loading (or no cache was wired), so the last
+  // ready answer holds until it settles. Null means it was forgotten (sign-out, removal):
+  // nothing of who was here holds.
+  if (cached === null) return avalonOfflineProbe(null);
+  const probe = candidate.connected
+    ? input.probe(environmentId)
+    : avalonOfflineProbe(cached ?? null);
+  const { previous } = input;
+  return (probe._tag === "pending" || isTransient(probe)) &&
+    previous?._tag === "host" &&
+    previous.environmentId === environmentId &&
+    previous.probe._tag === "ready"
+    ? previous.probe
+    : probe;
+}
+
+/**
  * Saved host first, unless it isn't Avalon or lacks an identity another host has; a saved host that
  * is down lends its place, unsaved, to a connected one with an identity. Then the first connected
  * host with an identity in catalog order, awaiting earlier probes; then one without. A transient
@@ -138,7 +169,10 @@ export function resolveAvalonHost(input: {
   readonly savedHostId: EnvironmentId | null | undefined;
   /** The directory saved at a host's last answer, read only while it is offline (`undefined` while loading). */
   readonly cachedOrgs?: (environmentId: EnvironmentId) => AvalonOrgsListResult | null | undefined;
-  /** The last answer. A stand-in stays until the saved host is back, not just retrying. */
+  /**
+   * The last answer. The saved host's directory holds through a reconnect, and a stand-in stays
+   * until the saved host is back, not just retrying.
+   */
   readonly previous?: AvalonHost;
 }): AvalonHost {
   if (input.savedHostId === undefined) return { _tag: "searching" };
@@ -188,10 +222,10 @@ export function resolveAvalonHost(input: {
         environmentId: saved.environmentId,
         connected: false,
         ...connectingOf(saved),
-        probe: avalonOfflineProbe(input.cachedOrgs?.(saved.environmentId) ?? null),
+        probe: avalonHeldProbe(saved, input),
       };
     }
-    const probe = input.probe(saved.environmentId);
+    const probe = avalonHeldProbe(saved, input);
     const host: AvalonHost = {
       _tag: "host",
       environmentId: saved.environmentId,
@@ -232,30 +266,16 @@ export function resolveAvalonHostAt(input: {
 }): AvalonRouteHost {
   const candidate = input.candidates.find((c) => c.environmentId === input.environmentId);
   if (candidate === undefined) return { _tag: "unpaired" };
-  // A dropped or restarting host is asked again; until it answers, who is who stays as it last
-  // said, so the viewer's own messages and a chat's name don't fall back to a stranger's.
-  const { previous } = input;
-  const held = (probe: AvalonProbe): AvalonProbe =>
-    (probe._tag === "pending" || isTransient(probe)) &&
-    previous?._tag === "host" &&
-    previous.environmentId === candidate.environmentId &&
-    previous.probe._tag === "ready"
-      ? previous.probe
-      : probe;
+  const probe = avalonHeldProbe(candidate, input);
   if (!candidate.connected) {
-    // Undefined means the saved directory is still loading (or no cache was wired), so the last
-    // ready answer holds until it settles. Null means it was forgotten (sign-out, removal):
-    // nothing of who was here holds.
-    const cached = input.cachedOrgs?.(candidate.environmentId);
     return {
       _tag: "host",
       environmentId: candidate.environmentId,
       connected: false,
       ...connectingOf(candidate),
-      probe: cached === null ? avalonOfflineProbe(null) : held(avalonOfflineProbe(cached ?? null)),
+      probe,
     };
   }
-  const probe = held(input.probe(candidate.environmentId));
   if (probe._tag === "notAvalon") return { _tag: "none" };
   return { _tag: "host", environmentId: candidate.environmentId, connected: true, probe };
 }

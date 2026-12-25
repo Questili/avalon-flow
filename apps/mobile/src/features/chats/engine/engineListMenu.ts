@@ -17,6 +17,7 @@ import { AVALON_MANY_COPY } from "@t3tools/client-runtime/avalon/engine/many";
 import { avalonWorkDueLabel } from "@t3tools/client-runtime/avalon/avalonWork";
 import type { AvalonEngineColumn, AvalonEngineSavedView } from "@t3tools/contracts";
 import type { useGT, useMessages } from "gt-react-native";
+import { Platform } from "react-native";
 
 import {
   AVALON_ACTION_ICONS,
@@ -216,8 +217,17 @@ function savedItems(input: {
     saved.filter((one) => one.shared),
     AVALON_ACTION_ICONS.everyone,
   );
-  const group = (id: string, title: string, items: ReadonlyArray<AvalonBarAct>) =>
-    items.length === 0 ? [] : [{ id, title, inline: true, items }];
+  // Android's menu has no headings inside it: a titled part would hide its views one level down.
+  const group = (
+    id: string,
+    title: string,
+    items: ReturnType<typeof pick>,
+  ): ReadonlyArray<AvalonBarAct> =>
+    Platform.OS === "android"
+      ? items.map((item) => ({ ...item, subtitle: title }))
+      : items.length === 0
+        ? []
+        : [{ id, title, inline: true, items }];
   return [
     ...(saved.length === 0
       ? []

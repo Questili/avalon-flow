@@ -109,12 +109,12 @@ export function AvalonHomeScreen(props: {
     host._tag === "host" ? avalonPhoneCachedDockAtom(host.environmentId) : noCachedDockAtom,
   );
   const cachedDock = AsyncResult.getOrElse(cachedDockResult, () => null);
-  const orgId =
-    host._tag === "host" && host.probe._tag === "ready"
-      ? (host.probe.orgs.me[0]?.orgId ?? null)
-      : null;
+  const me =
+    host._tag === "host" && host.probe._tag === "ready" ? host.probe.orgs.me[0] : undefined;
   const workTarget =
-    host._tag === "host" && orgId !== null ? { environmentId: host.environmentId, orgId } : null;
+    host._tag === "host" && me !== undefined
+      ? { environmentId: host.environmentId, orgId: me.orgId }
+      : null;
   // Only the company on screen: another paired company's ended access leaves this one alone.
   const revoked = useAvalonRevoked();
   const teammateEnded = useAvalonAccessEnded();
@@ -136,7 +136,7 @@ export function AvalonHomeScreen(props: {
   }
   // The saved bar says which tab comes first, so nothing is drawn before it is read.
   if (cachedDockResult._tag === "Initial") return <View className="flex-1 bg-screen" />;
-  if (workTarget === null) {
+  if (workTarget === null || me === undefined) {
     const cold = avalonPhoneColdOpenDock({
       live: null,
       cached: host._tag === "host" ? cachedDock : null,
@@ -157,6 +157,8 @@ export function AvalonHomeScreen(props: {
   }
   return (
     <AvalonHomeWithSpaces
+      // The same company signed in as someone else starts afresh; a reconnect keeps every tab.
+      key={`${workTarget.environmentId}:${me.orgId}:${me.personId}`}
       workTarget={workTarget}
       hostOlder={hostOlder}
       cachedDock={cachedDock}
