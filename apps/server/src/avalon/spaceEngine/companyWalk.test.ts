@@ -26,16 +26,20 @@ import type { CompanyDetails } from "./companyDetails.ts";
 import { makeMemoryStore } from "./service/memoryStore.ts";
 import * as SpaceEngine from "./service/SpaceEngine.ts";
 import * as SpaceRecords from "./service/SpaceRecords.ts";
+import { timeIn } from "../work/money.ts";
+import { ownerZone } from "../work/recordRows.ts";
 import { starterSources } from "./starters/starters.ts";
-import type { Source } from "./types.ts";
+import type { RawRow, Source } from "./types.ts";
 
-// Each of these four once showed a different fault. Every night walks new ones.
+// Each of these once showed a different fault. Every night walks new ones.
 const from = Number(process.env.AVALON_WALK_FROM ?? 0);
 const COMPANIES = from
   ? Array.from({ length: Number(process.env.AVALON_WALK_COMPANIES ?? 1) }, (_, at) => from + at)
-  : [18, 20, 33, 69];
+  : [18, 20, 33, 69, 3000];
 const STEPS = 150;
 const LOOK_EVERY = 30;
+/** In these companies two people also change one record at once. */
+const COLLIDES_FROM = 1000;
 
 const orgId = AvalonOrgId.make("org");
 const TODAY = "2026-12-22";
@@ -63,14 +67,14 @@ const inDatabase = SpaceEngine.layer.pipe(
   Layer.provideMerge(SpaceRecords.layer),
   Layer.provideMerge(base),
 );
-const inMemory = (sources: ReadonlyArray<Source>, company: CompanyDetails) =>
+const inMemory = (sources: ReadonlyArray<Source>, company: CompanyDetails, moment: string) =>
   SpaceEngine.layer.pipe(
     Layer.provideMerge(
       Layer.sync(SpaceRecords.SpaceRecords, () =>
         makeMemoryStore({
           sources,
           now: () => NOW,
-          today: () => TODAY,
+          today: () => moment,
           ...(company.home_currency === undefined ? {} : { home: company.home_currency }),
           company: () => company,
         }),
@@ -156,6 +160,13 @@ const MARK = /zq\d+z/gi;
 const marksIn = (value: unknown) =>
   new Set((encoded(value ?? null).match(MARK) ?? []).map((mark) => mark.toLowerCase()));
 
+/** Of two fields that aren't theirs to change, each store may name the other. */
+const eitherField = (came: AvalonEngineActResult): AvalonEngineActResult => {
+  if (came._tag !== "refused" || !came.say.startsWith("Your role doesn't let you")) return came;
+  const { field: _, ...rest } = came;
+  return { ...rest, say: "Your role doesn't let you make this change." };
+};
+
 /** Refused as something they may not do, unlike a refusal of what they filled in. */
 const notTheirs = ({ say, field }: { readonly say: string; readonly field?: string | undefined }) =>
   /can't happen|You can't do this|There is no|You can't change that|nothing can be changed/.test(
@@ -182,8 +193,9 @@ const walk = Effect.fnUntraced(function* (seed: number) {
     records((store) => store.company(orgId)),
     database,
   );
+  const zone = yield* Effect.provide(ownerZone(orgId), database);
   const memory: Context.Context<Services> = yield* Layer.build(
-    inMemory(live.sources, live.details ?? {}),
+    inMemory(live.sources, live.details ?? {}, timeIn(NOW, zone).slice(0, 16)),
   );
   yield* Effect.provide(found(country), memory);
   const { c } = live;
@@ -277,6 +289,16 @@ const walk = Effect.fnUntraced(function* (seed: number) {
         .filter(([, value]) => value !== undefined),
     );
 
+  /** What a record's page lets this person do to it. */
+  const offers = Effect.fnUntraced(function* (person: string, id: string) {
+    const { name: kind, space } = kindOf(id);
+    const view = yield* inOne(
+      `page ${person} ${id}`,
+      engine((the) => the.page(as(person), { orgId, space, record: id })),
+    );
+    return view.ok?.about?.can.filter((a) => a.kind === kind && a.id !== "add") ?? [];
+  });
+
   /** One thing a person tries. `offered`: their own page offered it. */
   const attempt = Effect.fnUntraced(function* (person: string, step: number, mark: string) {
     const way = below(100);
@@ -294,17 +316,13 @@ const walk = Effect.fnUntraced(function* (seed: number) {
       return { command: { do: "add", kind, with: filled(kind, names, mark) } };
     }
     const id = one(odds(0.6) ? all().slice(-12) : all());
-    const { name: kind, space, fields, d } = kindOf(id);
+    const { name: kind, fields, d } = kindOf(id);
     if (way < 65) {
       const names = [one(Object.keys(fields)), one(Object.keys(fields))];
       return { id, command: { do: "edit", id, with: filled(kind, names, mark) } };
     }
     if (way < 90) {
-      const view = yield* inOne(
-        `page ${person} ${id}`,
-        engine((the) => the.page(as(person), { orgId, space, record: id })),
-      );
-      const can = view.ok?.about?.can.filter((a) => a.kind === kind && a.id !== "add") ?? [];
+      const can = yield* offers(person, id);
       if (can.length === 0) return;
       const offered = one(can);
       const isEdit = offered.id === "edit";
@@ -423,23 +441,112 @@ const walk = Effect.fnUntraced(function* (seed: number) {
     }
   });
 
+  /** One save, sent to both stores. */
+  const send = (label: string, person: string, requestId: string, command: unknown) =>
+    inBoth(
+      label,
+      Effect.flatMap(readAct({ orgId, requestId, commands: [command] }), (input) =>
+        Effect.map(
+          engine((the) => the.act(as(person), input)),
+          eitherField,
+        ),
+      ),
+    );
+  const remember = ({ wrote }: Extract<AvalonEngineActResult, { _tag: "done" }>) => {
+    for (const { id, kind } of wrote)
+      if (!made.get(kind)?.includes(id)) made.set(kind, [...(made.get(kind) ?? []), id]);
+  };
+
+  /**
+   * Two people open one record, both change it, and the second saves without having seen the first.
+   * Nobody's words go without them being asked, and the same save sent again says the same.
+   */
+  const collide = Effect.fnUntraced(function* (step: number) {
+    const id = one(all().slice(-25));
+    const { name: kind, fields } = kindOf(id);
+    const stored = inOne(
+      `stored ${id}`,
+      records((store) =>
+        Effect.flatMap(store.who(orgId, { id: OWNER, owner: true }), (who) =>
+          store.record(orgId, who, id),
+        ),
+      ),
+    ).pipe(Effect.map(({ ok }) => ok));
+    const same = (left: RawRow, right: RawRow, name: string) =>
+      encoded(left.cells[name] ?? null) === encoded(right.cells[name] ?? null);
+    const names = Object.keys(fields).filter((name) => !fields[name]!.d.auto);
+    /** Mostly someone whose own page lets them change it, and what it lets them change. */
+    const edit = Effect.fnUntraced(function* (mark: string) {
+      let person = one(PEOPLE);
+      let from = names;
+      for (let tries = 0; tries < 4 && odds(0.9); tries += 1) {
+        const asks = (yield* offers(person, id)).find((can) => can.id === "edit")?.asks ?? [];
+        if (asks.length > 0) {
+          from = asks.map(({ name }) => name);
+          break;
+        }
+        person = one(PEOPLE);
+      }
+      return { person, given: filled(kind, [one(from), one(from)], mark) };
+    });
+
+    const opened = yield* stored;
+    // One taken back is nobody's to change.
+    if (opened === undefined) return;
+    const { person, given } = yield* edit(`Zq${step}3000z`);
+    const late = { do: "edit", id, rev: opened.rev, with: given };
+    for (const turn of [1, 2, 3]) {
+      const first = yield* edit(`Zq${step}${turn}000z`);
+      const command = { do: "edit", id, with: first.given };
+      yield* send(
+        `first ${first.person} ${encoded(command)}`,
+        first.person,
+        `first-${step}-${turn}`,
+        command,
+      );
+      if (odds(0.5)) break;
+    }
+    const before = (yield* stored)!;
+    const label = `late ${person} ${encoded(late)}`;
+    const came = yield* send(label, person, `late-${step}`, late);
+    const now = (yield* stored)!;
+    for (const name of names) {
+      if (same(before, now, name)) continue;
+      const detail = `${label}\n${name}: opened ${encoded(opened.cells[name] ?? null)}, then ${encoded(before.cells[name] ?? null)}, now ${encoded(now.cells[name] ?? null)}\n${encoded(came.ok ?? null)}`;
+      if (came.ok?._tag !== "done") problem("refused, and still saved", detail);
+      else if (!(name in given)) problem("a late save changed what it didn't name", detail);
+      else if (!same(opened, before, name)) problem("a late save wrote over another's", detail);
+    }
+    const again = yield* send(`again ${label}`, person, `late-${step}`, late);
+    if (came.ok?._tag === "done" && encoded(again.ok ?? null) !== encoded(came.ok))
+      problem(
+        "the same save sent again says something else",
+        `${label}\n${encoded(came.ok)}\n${encoded(again)}`,
+      );
+    if (encoded(now) !== encoded(yield* stored))
+      problem("the same save sent again saved twice", label);
+    if (came.ok?._tag === "done") {
+      saved += 1;
+      if (before.rev > opened.rev) joined += 1;
+    }
+  });
+
   let saved = 0;
+  let joined = 0;
   for (let step = 1; step <= STEPS; step++) {
     const person = odds(0.55) ? OWNER : one(PEOPLE);
     const tried = yield* attempt(person, step, `Zq${step}z`);
     if (tried !== undefined) {
       const label = `act ${person} ${encoded(tried.command)}`;
-      const came: Came<AvalonEngineActResult> = yield* inBoth(
+      const came: Came<AvalonEngineActResult> = yield* send(
         label,
-        Effect.flatMap(
-          readAct({ orgId, requestId: `walk-${step}`, commands: [tried.command] }),
-          (input) => engine((the) => the.act(as(person), input)),
-        ),
+        person,
+        `walk-${step}`,
+        tried.command,
       );
       if (came.ok?._tag === "done") {
         saved += 1;
-        for (const { id, kind } of came.ok.wrote)
-          if (!made.get(kind)?.includes(id)) made.set(kind, [...(made.get(kind) ?? []), id]);
+        remember(came.ok);
       }
       if (tried.offered !== undefined && came.ok?._tag === "refused" && notTheirs(came.ok))
         problem(
@@ -447,9 +554,10 @@ const walk = Effect.fnUntraced(function* (seed: number) {
           `${label}\n${came.ok.say} ${came.ok.field ?? ""}`,
         );
     }
+    if (seed >= COLLIDES_FROM && step > 12 && step % 3 === 0) yield* collide(step);
     if (step % LOOK_EVERY === 0) yield* lookAround();
   }
-  return { saved, problems: [...problems].map(([sort, detail]) => `${sort}\n${detail}`) };
+  return { saved, joined, problems: [...problems].map(([sort, detail]) => `${sort}\n${detail}`) };
 }, Effect.scoped);
 
 // A failure names its company. To walk that one again, or many others:
@@ -459,10 +567,11 @@ describe("a company's random work", () => {
     "company %i: the preview matches, nothing leaks, nothing offered is refused",
     (seed) =>
       Effect.gen(function* () {
-        const { saved, problems } = yield* walk(seed);
+        const { saved, joined, problems } = yield* walk(seed);
         assert.deepEqual(problems, []);
         // A walk where nearly everything is refused would prove nothing.
         assert.isAbove(saved, STEPS / 4);
+        if (seed >= COLLIDES_FROM) assert.isAbove(joined, 0);
       }),
   );
 });
