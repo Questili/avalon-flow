@@ -55,6 +55,7 @@ import { AddButton } from "../space/AddButton";
 import { SpaceCanvas, SpacePane } from "../space/SpaceCanvas";
 import { SPACE_CANVAS, SPACE_VARS, SpaceRowSkeletons } from "../space/surfaces";
 import { EngineBars, EngineFigures, EngineKey, EngineMore, EngineStands } from "./EngineBlocks";
+import { enginePageAhead } from "./engineAhead";
 import { useEngineKit, withEngineTick } from "./engineDrawn";
 import type { EngineHost, EngineOpening } from "./engineHost";
 import { EngineList, type EngineTabs } from "./EngineList";
@@ -300,21 +301,16 @@ function useEngineScreen(
       return own.find((one) => one.kind === kind)?.columns ?? [];
     },
   });
+  const ahead = enginePageAhead(page, acts.ahead);
   const listKit = withEngineTick(kit, {
-    busy: acts.busy,
+    saving: (row) => acts.busy === row.id || acts.ahead(row.row) !== null,
     disabled: !host.online || !host.may || host.made === true || page.space.paused,
-    toggle: (row, column, on) =>
-      void acts.send(
-        [
-          {
-            do: "edit",
-            id: row.id,
-            rev: row.row.rev,
-            with: { [column.name]: column.type._tag === "yesno" ? on : on ? "yes" : "no" },
-          },
-        ],
-        row.row,
-      ),
+    toggle: (row, column, on) => {
+      const cells = { [column.name]: column.type._tag === "yesno" ? on : on ? "yes" : "no" };
+      void acts.send([{ do: "edit", id: row.id, rev: row.row.rev, with: cells }], row.row, {
+        ahead: { cells },
+      });
+    },
   });
   // A record's first button stands in sight; its others wait in a menu, so lists keep their own.
   const buttons = (
@@ -443,7 +439,8 @@ function useEngineScreen(
     }
   };
   return {
-    look,
+    // What it says of itself changes with the tap; its buttons, once it is saved.
+    look: ahead === null ? look : { ...look, head: spaceLook(ahead, context).head },
     acts,
     draw,
     context,
@@ -703,7 +700,8 @@ function EngineRecordPage(props: {
   const { main, more } = look.can;
   const { button: toPrint } = placed;
   const hasRow = main !== null || toPrint !== null;
-  const disabled = !host.online || !host.may || acts.busy !== null || page.space.paused;
+  const isSaving = acts.busy !== null || (row !== undefined && acts.ahead(row) !== null);
+  const disabled = !host.online || !host.may || isSaving || page.space.paused;
   const close = () => closeRecord(host, row?.id ?? null);
   const menu =
     host.made === true ? null : (

@@ -5,6 +5,7 @@ import type { AvalonSpaceRow } from "@t3tools/contracts";
 import type { ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
+import { avalonRow } from "../avalonRowMotion";
 import { AVALON_TASK_LEAD_TONE } from "../AvalonTaskRowParts";
 import {
   amountColumn,
@@ -27,8 +28,6 @@ export function ListTable(
   props: Drawn & {
     /** A row's own controls, in a last column that never opens the row. */
     readonly rowEnd?: ((row: AvalonSpaceRow) => ReactNode) | undefined;
-    /** Before a row's name: the box that chooses it. */
-    readonly rowStart?: ((row: AvalonSpaceRow) => ReactNode) | undefined;
   },
 ) {
   const { block, kit, groups } = props;
@@ -115,9 +114,12 @@ export function ListTable(
               {group.rows.map((row) => {
                 const open = props.opener(row);
                 const said = props.slots?.said?.(row) ?? null;
+                const control = props.slots?.control?.(row) ?? null;
+                const isQuiet = props.slots?.quiet?.(row) === true;
                 return (
                   <tr
                     key={row.key}
+                    ref={avalonRow}
                     data-avalon-row={row.key}
                     aria-current={kit.openKey === row.key ? true : undefined}
                     className={cn(
@@ -155,38 +157,46 @@ export function ListTable(
                             cellFold(name, index),
                           )}
                         >
-                          {index === 0 && props.rowStart !== undefined ? (
+                          {index === 0 ? (
                             <span className="flex min-w-0 items-center gap-3">
-                              {props.rowStart(row)}
-                              <span className="line-clamp-2 font-medium wrap-anywhere">
-                                {nameOf(props, row)}
-                              </span>
+                              {control === null ? null : (
+                                <span
+                                  className="-ms-1 shrink-0"
+                                  onClick={(event) => event.stopPropagation()}
+                                >
+                                  {control}
+                                </span>
+                              )}
+                              {open === undefined || props.slots?.choosing === true ? (
+                                <span className="line-clamp-2 font-medium wrap-anywhere">
+                                  {nameOf(props, row)}
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className={cn(
+                                    "line-clamp-2 max-w-full text-start font-medium wrap-anywhere outline-none focus-visible:underline",
+                                    isQuiet && "text-muted-foreground",
+                                  )}
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    open();
+                                  }}
+                                >
+                                  {nameOf(props, row)}
+                                  {said === null ? null : (
+                                    <span
+                                      className={cn(
+                                        "ms-2 text-xs font-medium",
+                                        AVALON_TASK_LEAD_TONE[said.tone],
+                                      )}
+                                    >
+                                      {said.text}
+                                    </span>
+                                  )}
+                                </button>
+                              )}
                             </span>
-                          ) : index === 0 ? (
-                            open === undefined ? (
-                              <span className="line-clamp-2 font-medium">{nameOf(props, row)}</span>
-                            ) : (
-                              <button
-                                type="button"
-                                className="line-clamp-2 max-w-full text-start font-medium wrap-anywhere outline-none focus-visible:underline"
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  open();
-                                }}
-                              >
-                                {nameOf(props, row)}
-                                {said === null ? null : (
-                                  <span
-                                    className={cn(
-                                      "ms-2 text-xs font-medium",
-                                      AVALON_TASK_LEAD_TONE[said.tone],
-                                    )}
-                                  >
-                                    {said.text}
-                                  </span>
-                                )}
-                              </button>
-                            )
                           ) : (
                             <span
                               className={cn(

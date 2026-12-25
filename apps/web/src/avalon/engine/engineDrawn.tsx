@@ -27,7 +27,7 @@ import { Amount, ShareBar, ShareDots } from "../space/values";
 import type { EngineHost } from "./engineHost";
 
 export interface EngineTickControl {
-  readonly busy: string | null;
+  readonly saving: (row: AvalonRowLook) => boolean;
   readonly disabled: boolean;
   readonly toggle: (row: AvalonRowLook, column: AvalonEngineColumn, on: boolean) => void;
 }
@@ -353,7 +353,7 @@ export function engineDrawn(input: {
               state={on ? "done" : "open"}
               tick={mayTick ? (on ? "reopen" : "done") : null}
               title={lookRow.title || lookRow.row.title}
-              saving={tick?.busy === lookRow.id}
+              saving={tick?.saving(lookRow) === true}
               onTick={() => tick?.toggle(lookRow, tickCol, !on)}
             />
           </span>

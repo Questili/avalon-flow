@@ -220,14 +220,18 @@ export function EngineKey(props: { readonly head: NonNullable<AvalonPageLook["he
 export function engineRowTick(row: AvalonRowLook, host: EngineHost, acts: EngineActs) {
   const { lead } = row;
   if (lead._tag !== "tick") return null;
+  // Just pressed: it keeps its button, and so the keyboard, until the page has caught up.
+  const isAhead = acts.ahead(row.row)?.done !== undefined;
+  const was = isAhead ? !lead.on : lead.on;
+  const may = isAhead || (lead.run !== null && host.online && host.may);
   return (
     <span className="[&>*]:mt-0 [&>*]:pt-0">
       <AvalonTaskTick
         state={lead.on ? "done" : "open"}
-        tick={lead.run === null || !host.online || !host.may ? null : lead.on ? "reopen" : "done"}
+        tick={!may ? null : was ? "reopen" : "done"}
         title={row.title || row.row.title}
         label={lead.run?.label}
-        saving={acts.busy === row.id}
+        saving={isAhead || acts.busy === row.id}
         onTick={() => lead.run !== null && void acts.run(lead.run, row.row)}
       />
     </span>

@@ -8,6 +8,7 @@ import { avalonSpaceCanChoose, avalonSpaceValueKey, type AvalonSpaceRow } from "
 import { useId, useState } from "react";
 
 import { cn } from "../../lib/utils";
+import { avalonRow } from "../avalonRowMotion";
 import { AVALON_TASK_LEAD_TONE } from "../AvalonTaskRowParts";
 import { fieldOf, GroupLabel, restColumns, rowTotal, RowName, type Drawn } from "./listParts";
 import { SPACE_HAIRLINE, SPACE_RAISED, SPACE_WELL } from "./surfaces";
@@ -136,6 +137,7 @@ export function ListBoard(props: Drawn) {
                 const total = rowTotal(props, row);
                 const said = props.slots?.said?.(row) ?? null;
                 const end = props.slots?.end?.(row) ?? null;
+                const control = props.slots?.control?.(row) ?? null;
                 const personValue =
                   person === undefined ||
                   row.values[person] == null ||
@@ -149,7 +151,7 @@ export function ListBoard(props: Drawn) {
                     />
                   );
                 return (
-                  <li key={row.key}>
+                  <li key={row.key} ref={avalonRow}>
                     <div
                       className={cn(
                         "relative rounded-lg transition-[border-color,box-shadow,opacity] duration-150 motion-reduce:transition-none",
@@ -197,6 +199,7 @@ export function ListBoard(props: Drawn) {
                         }}
                         className={cn(
                           "flex w-full flex-col gap-0.5 rounded-lg p-3.5 text-start outline-none ring-ring focus-visible:ring-2 focus-visible:ring-inset",
+                          control !== null && "ps-10",
                           canMove
                             ? "cursor-grab active:cursor-grabbing"
                             : open === undefined
@@ -250,6 +253,9 @@ export function ListBoard(props: Drawn) {
                           </span>
                         )}
                       </button>
+                      {control === null ? null : (
+                        <span className="absolute start-2 top-3">{control}</span>
+                      )}
                       {end === null ? null : <span className="absolute end-2 top-2.5">{end}</span>}
                     </div>
                   </li>

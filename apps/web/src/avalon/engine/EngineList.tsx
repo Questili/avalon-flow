@@ -51,6 +51,7 @@ import { EngineFound } from "./EngineFound";
 import { EngineFilterChips, EngineListFilter } from "./EngineListFilter";
 import { SpaceRowSkeletons } from "../space/surfaces";
 import { EngineViewsMenu } from "./EngineViewsBar";
+import { engineBlockAhead } from "./engineAhead";
 import { engineDrawn, type EngineShape, type useEngineKit } from "./engineDrawn";
 import type { EngineHost, EngineListRead } from "./engineHost";
 import { useAvalonSpaceSearch } from "./engineSearchHooks";
@@ -121,7 +122,8 @@ export function EngineList(props: {
     saves: host.saves,
   });
 
-  const block = views.live ? views.block : state.block;
+  const read = views.live ? views.block : state.block;
+  const block = engineBlockAhead(read, acts.ahead);
   const ask = views.query;
   const narrowed = views.live ? views.narrowed : state.narrowed;
   const loading = views.live ? views.loading : state.loading;
@@ -537,14 +539,6 @@ export function EngineList(props: {
       ) : shape === "table" ? (
         <ListTable
           {...drawn}
-          rowStart={
-            picking
-              ? (row) => {
-                  const chosenRow = byId.get(row.key);
-                  return chosenRow === undefined ? null : boxOf(chosenRow);
-                }
-              : undefined
-          }
           rowEnd={
             !picking && look.rows.some((row) => row.can.length > 0)
               ? (row) => drawn.slots?.end?.(row)

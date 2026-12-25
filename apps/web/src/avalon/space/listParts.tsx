@@ -9,6 +9,7 @@ import type {
 } from "@t3tools/contracts";
 
 import { cn } from "../../lib/utils";
+import { avalonRow } from "../avalonRowMotion";
 import type { Kit } from "./kit";
 import { SPACE_HAIRLINE, SPACE_WELL } from "./surfaces";
 import { Amount, PersonValue, choiceTone, ToneDot } from "./values";
@@ -131,6 +132,7 @@ export function GroupBand(props: {
 }) {
   return (
     <h3
+      ref={avalonRow}
       className={cn(
         "flex min-h-9 items-center gap-2 border-b px-4 text-xs",
         SPACE_WELL,

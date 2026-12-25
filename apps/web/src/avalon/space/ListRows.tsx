@@ -4,6 +4,7 @@ import { ChevronRightIcon } from "lucide-react";
 
 import { cn } from "../../lib/utils";
 import { AvalonInitials } from "../AvalonAvatar";
+import { avalonRow } from "../avalonRowMotion";
 import { AVALON_TASK_LEAD_TONE } from "../AvalonTaskRowParts";
 import {
   bandsShown,
@@ -45,7 +46,11 @@ export function ListRows(props: Drawn) {
     <SpaceSurface className="overflow-hidden">
       {groups.map((group) =>
         group.rows.length === 0 ? null : (
-          <div key={group.value ?? ""} className={cn("border-t first:border-t-0", SPACE_HAIRLINE)}>
+          <div
+            key={group.value ?? ""}
+            ref={avalonRow}
+            className={cn("border-t first:border-t-0", SPACE_HAIRLINE)}
+          >
             {banded ? (
               <GroupBand
                 label={<GroupLabel drawn={props} value={group.value} />}
@@ -151,6 +156,7 @@ export function ListRows(props: Drawn) {
                 return (
                   <li
                     key={row.key}
+                    ref={avalonRow}
                     className={
                       control === null && end === null
                         ? undefined
