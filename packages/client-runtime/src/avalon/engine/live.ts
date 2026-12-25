@@ -1,4 +1,4 @@
-import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import type {
   EnvironmentId,
   AvalonEngineCommand,
@@ -35,7 +35,11 @@ import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
 import { resubscribeWhenAvalonReturns, retryWhileAvalonUnavailable } from "../avalonStreams.ts";
 import { subscribeAvalonDynamic } from "../avalonSubscription.ts";
 import { avalonWorkReadState } from "../avalonWorkForms.ts";
-import { makeAvalonLiveHooks, type AvalonHookApp } from "../react/avalonHookApp.ts";
+import {
+  makeAvalonLiveHooks,
+  type AvalonHookApp,
+  useAvalonReread,
+} from "../react/avalonHookApp.ts";
 import { avalonIsOwn } from "./own.ts";
 
 /** Burst window on the client: consecutive visible events become one page refetch. */
@@ -329,7 +333,7 @@ export function makeAvalonEngineLiveHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     const result = useAtomValue(scope.active ? atom : heldAtom(atom));
     return {
       ...avalonWorkReadState(result),
-      refresh: useAtomRefresh(atom),
+      refresh: useAvalonReread(atom),
     };
   }
 

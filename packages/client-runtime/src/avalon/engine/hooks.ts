@@ -1,4 +1,4 @@
-import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import type {
   AvalonEngineDoable,
   AvalonEngineUnseen,
@@ -18,7 +18,11 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import type { M } from "gt-i18n";
 import { useEffect, useMemo, useState } from "react";
 
-import { makeAvalonLiveHooks, type AvalonHookApp } from "../react/avalonHookApp.ts";
+import {
+  makeAvalonLiveHooks,
+  type AvalonHookApp,
+  useAvalonReread,
+} from "../react/avalonHookApp.ts";
 import { avalonSchedule } from "../react/avalonPeopleHooks.ts";
 import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
 import { squashAtomCommandFailure } from "../../state/runtime.ts";
@@ -118,7 +122,7 @@ export function makeAvalonEngineHooks<R, ER>(app: AvalonHookApp<R, ER>) {
         ? scope.atom
         : live.spaces({ environmentId, input: { orgId, viewer: scope.viewer } });
     const result = useAtomValue(atom);
-    return { ...avalonWorkReadState(result), refresh: useAtomRefresh(atom) };
+    return { ...avalonWorkReadState(result), refresh: useAvalonReread(atom) };
   }
 
   /**
@@ -138,7 +142,7 @@ export function makeAvalonEngineHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     const result = useAtomValue(scope.active ? atom : heldAtom(atom));
     return {
       ...avalonWorkReadState(result),
-      refresh: useAtomRefresh(atom),
+      refresh: useAvalonReread(atom),
     };
   }
 
@@ -449,10 +453,10 @@ export function makeAvalonEngineHooks<R, ER>(app: AvalonHookApp<R, ER>) {
         ? scope.atom
         : client.engineDraft({ environmentId, input: { orgId, draftId, viewer } });
     const draft = avalonWorkReadState(useAtomValue(draftAtom));
-    const refresh = useAtomRefresh(draftAtom);
+    const refresh = useAvalonReread(draftAtom);
     const shownRead: Read<unknown> =
       viewer === null ? scope.atom : live.spaces({ environmentId, input: { orgId, viewer } });
-    const refreshShown = useAtomRefresh(shownRead);
+    const refreshShown = useAvalonReread(shownRead);
     const mayDiscard = useAtomValue(client.engineDraftDiscard.permissionAtom(environmentId));
     const [discarding, setDiscarding] = useState(false);
     const view = draft._tag === "ready" ? draft.value : null;

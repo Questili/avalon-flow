@@ -1,4 +1,4 @@
-import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import type {
   AvalonEngineCommand,
   AvalonEngineDraftPulse,
@@ -27,7 +27,11 @@ import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
 import { retryWhileAvalonUnavailable } from "../avalonStreams.ts";
 import { subscribeAvalonDynamic } from "../avalonSubscription.ts";
 import { avalonWorkReadState } from "../avalonWorkForms.ts";
-import { makeAvalonLiveHooks, type AvalonHookApp } from "../react/avalonHookApp.ts";
+import {
+  makeAvalonLiveHooks,
+  type AvalonHookApp,
+  useAvalonReread,
+} from "../react/avalonHookApp.ts";
 import { avalonSchedule } from "../react/avalonPeopleHooks.ts";
 import { AVALON_READY_MADE_COPY } from "./readyMade.ts";
 import { useAvalonPicks } from "./pickHooks.ts";
@@ -197,7 +201,7 @@ export function makeAvalonEngineBuildHooks<R, ER>(app: AvalonHookApp<R, ER>) {
         ? scope.atom
         : client.starters({ environmentId, input: { orgId, viewer: scope.viewer } });
     const result = useAtomValue(atom);
-    return { ...avalonWorkReadState(result), refresh: useAtomRefresh(atom) };
+    return { ...avalonWorkReadState(result), refresh: useAvalonReread(atom) };
   }
 
   function useAvalonEngineStarterPage(
@@ -236,7 +240,7 @@ export function makeAvalonEngineBuildHooks<R, ER>(app: AvalonHookApp<R, ER>) {
             },
           });
     const result = useAtomValue(atom);
-    return { ...avalonWorkReadState(result), refresh: useAtomRefresh(atom) };
+    return { ...avalonWorkReadState(result), refresh: useAvalonReread(atom) };
   }
 
   /** The one tap that puts an unchanged ready-made Space live. One at a time. */
@@ -293,7 +297,7 @@ export function makeAvalonEngineBuildHooks<R, ER>(app: AvalonHookApp<R, ER>) {
             },
           });
     const result = useAtomValue(atom);
-    return { ...avalonWorkReadState(result), refresh: useAtomRefresh(atom) };
+    return { ...avalonWorkReadState(result), refresh: useAvalonReread(atom) };
   }
 
   function useAvalonEngineDraftTryPage(
@@ -327,7 +331,7 @@ export function makeAvalonEngineBuildHooks<R, ER>(app: AvalonHookApp<R, ER>) {
             },
           });
     const result = useAtomValue(atom);
-    return { ...avalonWorkReadState(result), refresh: useAtomRefresh(atom) };
+    return { ...avalonWorkReadState(result), refresh: useAvalonReread(atom) };
   }
 
   function useAvalonEngineDraftTryList(

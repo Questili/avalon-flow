@@ -83,19 +83,15 @@ export function AvalonEngineDraftPage(props: {
   const publish = useAvalonEnginePublish(target);
   const chief = useEngineAskChief(target);
   const again = () => {
-    held.refresh();
-    refreshStudio();
+    return Promise.all([held.refresh(), refreshStudio()]);
   };
-  const pull = useAvalonListPull(false, () => {
-    again();
-    page.refresh();
-  });
+  const pull = useAvalonListPull(false, () => Promise.all([again(), page.refresh()]));
   useAvalonDraftMoves(pulse, (now, saved) => {
     if (saved) {
       setVersion((count) => count + 1);
       setChanged(avalonDraftChanged(m, now));
     }
-    again();
+    void again();
   });
   const check = () => {
     publish.clear();

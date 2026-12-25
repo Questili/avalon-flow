@@ -126,6 +126,7 @@ import { useAvalonHost, useAvalonHostAt } from "./state/useAvalonHost";
 import type { AvalonHost } from "@t3tools/client-runtime/avalon/avalonHost";
 import { useAvalonProfiles } from "./state/useAvalonProfiles";
 import type { AvalonWorkTarget } from "./state/useAvalonWork";
+import { useAvalonListPull } from "./components/useAvalonListPull";
 import { avalonTabFoot, useAvalonTab } from "./components/AvalonTab";
 
 const NO_ENVIRONMENT = EnvironmentId.make("avalon:none");
@@ -500,7 +501,7 @@ type ChatPull = Pick<
 export function AvalonChatsView(props: {
   readonly searchOrg?: AvalonOrgId | null;
   readonly header?: AvalonBarProps;
-  readonly onRefresh?: () => void;
+  readonly onRefresh?: () => Promise<unknown>;
   readonly state: AvalonInboxScreenState;
   readonly directory: AvalonDirectory;
   readonly onRetry: () => void;
@@ -531,13 +532,13 @@ export function AvalonChatsView(props: {
   const canSearch = searchOrg != null && state._tag === "ready" && state.inbox.access !== "ended";
   if (!canSearch && query) setQuery("");
   const words = canSearch ? query.trim() : "";
+  const pulls = useAvalonListPull(false, onRefresh ?? (() => {}));
   const pull: ChatPull = {
     alwaysBounceVertical: true,
     keyboardDismissMode: "on-drag",
     keyboardShouldPersistTaps: "handled",
-    // The inbox is a live subscription. Its waiting flag stays true between snapshots.
     ...(onRefresh && state._tag === "ready"
-      ? { refreshControl: <RefreshControl refreshing={false} onRefresh={onRefresh} /> }
+      ? { refreshControl: <RefreshControl {...pulls} /> }
       : {}),
   };
   const inbox = state._tag === "ready" ? state.inbox.value : null;
