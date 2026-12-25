@@ -15,16 +15,7 @@ import { holdsFor, type Hold } from "../../pulse/holds.ts";
 import { ownerLevelPeople } from "../../people/AvalonAccess.ts";
 import { timeIn } from "../../work/money.ts";
 import { kindOfId } from "../engine.ts";
-import {
-  ANY,
-  asksWho,
-  canLeaveAllOut,
-  walk,
-  type C,
-  type CKind,
-  type Node,
-  type Wait,
-} from "../lang.ts";
+import { ANY, asksWho, canLeaveAllOut, type C, type CKind, type Node, type Wait } from "../lang.ts";
 import { addDate } from "../reader.ts";
 import { heldIn, withAlso } from "../roles.ts";
 import { companyFacts } from "../service/companyFacts.ts";
@@ -352,25 +343,29 @@ type WaitRow = {
   readonly about: ReadonlyArray<string | null>;
   readonly amount: AvalonSignedMoney | undefined;
 };
+/** The record's own amount a rule holds to nothing: never one inside a sum or through a link. */
+const heldToNothing = (rule: Node | undefined): Node | undefined => {
+  switch (rule?.op) {
+    case "and":
+    case "or":
+      return heldToNothing(rule.a) ?? heldToNothing(rule.b);
+    case "not":
+      return heldToNothing(rule.a);
+    case "cmp": {
+      const isNothing = (one: Node) => one.op === "lit" && one.v === 0;
+      const left = isNothing(rule.b) ? rule.a : isNothing(rule.a) ? rule.b : undefined;
+      if (left?.op !== "value" && left?.op !== "field") return undefined;
+      return left.ty.t === "money" && left.ty.cur !== "each" ? left : undefined;
+    }
+    default:
+      return undefined;
+  }
+};
 /**
  * The amount a wait is for: the one its own `while`, else what its kind is done by, holds to
  * nothing, as in "to_pay != 0". Of "paid < amount" neither is what is left, so none is said.
  */
-const amountOf = (kind: CKind, wait: Wait): Node | undefined => {
-  for (const rule of [wait.while, kind.done]) {
-    let found: Node | undefined;
-    if (rule !== undefined)
-      walk(rule, (node) => {
-        if (node.op !== "cmp") return;
-        const isNothing = (one: Node) => one.op === "lit" && one.v === 0;
-        const left = isNothing(node.b) ? node.a : isNothing(node.a) ? node.b : undefined;
-        if (left?.op !== "value" && left?.op !== "field") return;
-        if (left.ty.t === "money" && left.ty.cur !== "each") found ??= left;
-      });
-    if (found !== undefined) return found;
-  }
-  return undefined;
-};
+const amountOf = (kind: CKind, wait: Wait) => heldToNothing(wait.while) ?? heldToNothing(kind.done);
 /** What waits by one rule, whom on and until when, as `who` may know it. */
 const rowsOver = Effect.fn("SpaceWaits.rows")(function* (
   room: Room,
