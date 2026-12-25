@@ -64,10 +64,10 @@ layer(NodeServices.layer)("avalon-first-content-budget", (it) => {
           seed: "lifecycle",
           throttle: false,
           marginNote: "3x median",
-          ciScheduleNote: "nightly",
+          ciScheduleNote: "manual",
           web: {
-            enforcedInCi: true,
-            ciJob: ".github/workflows/avalon.yml#first-content-budget",
+            enforcedInCi: false,
+            ciJob: null,
             metrics: {
               "chats-cold.fcpMs": { description: "Chats FCP", measuredMedianMs: 30, budgetMs: 500 },
               "chats-cold.visibleMs": {

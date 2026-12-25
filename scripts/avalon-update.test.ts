@@ -1886,6 +1886,30 @@ ln -sfn "$(build "$sha" 149)" "$CURRENT"
 mkdir -p "$HOME/.config/avalon" "$HOME/proc/123" "$HOME/.cache/avalon-tmp" "$BACKUP_DIR"
 printf 'AVALON_BUILD_COMMIT=%s\0' "$sha" >"$HOME/proc/123/environ"
 update="$BACKUP_DIR/statev2-20261214T120000Z-aaaaaaaaaaaa.sqlite"
+mkdir -p "$HOME/volume" "$HOME/.t3/userdata/secrets"
+echo 'AVALON_BACKUP_DEST="'"$HOME"'/volume"' >"$HOME/.config/avalon/backup.env"
+echo 11111111-1111-4111-8111-111111111111 >"$HOME/.t3/userdata/environment-id"
+echo private >"$HOME/.t3/userdata/secrets/key"
+echo private >"$SERVICE_ENV"
+hash="$(printf hello | sha256sum | cut -d' ' -f1)"
+blob="kin/blobs/$(echo "$hash" | cut -c1-2)/$hash"
+mkdir -p "$HOME/.t3/userdata/$(dirname "$blob")"
+printf hello >"$HOME/.t3/userdata/$blob"
+sqlite3 "$DB" "CREATE TABLE avalon_blob_refs(sha256 TEXT); INSERT INTO avalon_blob_refs VALUES ('$hash');"
+getent() { echo "user:x:1000:1000::$HOME:/bin/bash"; }
+findmnt() {
+  case "$*" in
+    *TARGET*) echo /mnt/backup ;;
+    *"$HOME/volume"*) if [ -e "$HOME/unmounted" ]; then echo /dev/data; else echo /dev/backup; fi ;;
+    *) echo /dev/data ;;
+  esac
+}
+export -f getent findmnt
+backup() {
+  bash "$(dirname "$SCRIPT")/backup.sh" --user "$(id -un)" --dest "$HOME/volume" --i-know-dest-is-encrypted >/dev/null
+}
+copy="$HOME/volume/avalon-$(date +%F)"
+nightly="$copy/userdata/statev2.sqlite"
 cat >"$HOME/drill" <<'BASH'
 source "$(dirname "$SCRIPT")/restore-drill.sh" || exit 1
 PROC_DIR="$HOME/proc"
@@ -1896,16 +1920,16 @@ BASH
 `;
 
 describe("avalon restore-drill.sh", () => {
-  it("checks the newest snapshot on a copy, comparing older migrations and committed live WAL rows", () => {
-    const { out, said } = onFakeHost(`
+  // The real nightly writer and restore checks use GNU find, stat and sha256sum.
+  const onLinux = it.skipIf(HostProcess.Platform.defaultValue() !== "linux");
+  onLinux(
+    "checks the newest nightly on a copy, comparing older migrations and committed live WAL rows",
+    () => {
+      const { out, said } = onFakeHost(`
 set -e
 ${drillHost}
-echo 'AVALON_BACKUP_DEST="'"$HOME"'/volume"' >"$HOME/.config/avalon/backup.env"
-nightly="$HOME/volume/avalon-2026-12-14/userdata/statev2.sqlite"
-mkdir -p "$(dirname "$nightly")"
+backup
 echo broken >"$update"
-touch -t 200001010000 "$update"
-sqlite3 "$DB" ".backup '$nightly'"
 before=$(cksum "$nightly" "$update")
 # The writer holds uncheckpointed and uncommitted rows while the drill runs.
 export DB
@@ -1921,80 +1945,132 @@ JS
 [ "$before" = "$(cksum "$nightly" "$update")" ] && echo "backups unchanged"
 sqlite3 "$DB" 'SELECT count(*) FROM notes;'
 [ -z "$(ls -A "$HOME/.cache/avalon-tmp")" ] && echo clean`);
-    expect(out, said).toContain(
-      "nightly: integrity and foreign keys OK; migrations 80/K148 (running 80/K149)",
-    );
-    expect(out).toContain("table backup live");
-    expect(out).toContain("notes 1 2");
-    expect(out.slice(-3)).toEqual(["backups unchanged", "2", "clean"]);
-    expect(out.join(" ") + said).not.toContain("private");
-  });
+      expect(out, said).toContain(
+        "nightly: integrity and foreign keys OK; migrations 80/K148 (running 80/K149)",
+      );
+      expect(out).toContain("table backup live");
+      expect(out).toContain("notes 1 2");
+      expect(out.slice(-3)).toEqual(["backups unchanged", "2", "clean"]);
+      expect(out.join(" ") + said).not.toContain("private");
+    },
+  );
 
-  it("fetches the newest database from another server and removes what it fetched", () => {
-    const { out, said } = onFakeHost(`
+  onLinux(
+    "fetches the complete nightly backup from another server and removes what it fetched",
+    () => {
+      const { out, said } = onFakeHost(`
 set -e
 ${drillHost}
 sqlite3 "$DB" "INSERT INTO avalon_sql_migrations VALUES (149, 'New');"
+backup
 echo 'AVALON_BACKUP_DEST=sftp:away:/repo' >"$HOME/.config/avalon/backup.env"
 mkdir -p "$HOME/.local/bin"
 cat >"$HOME/.local/bin/restic" <<'SH'
 #!/bin/bash
-[ ! -e "$HOME/down" ] || exit 1
-to="\${!#}/avalon-2026-12-14/userdata"
-mkdir -p "$to"
-sqlite3 "$HOME/.t3/userdata/statev2.sqlite" ".backup '$to/statev2.sqlite'"
+case "$*" in
+  *--include*) exit 1 ;;
+  *"stats latest --tag avalon-nightly"*) echo '{"total_size":40960}'; exit ;;
+  *"restore latest --tag avalon-nightly"*) [ ! -e "$HOME/down" ] || exit 1 ;;
+  *) exit 1 ;;
+esac
+cp -a "$HOME/volume" "\${!#}"
 SH
 chmod +x "$HOME/.local/bin/restic"
 bash "$HOME/drill"
 touch "$HOME/down"
 bash "$HOME/drill" 2>&1 || echo "status $?"
 [ -z "$(ls -A "$HOME/.cache/avalon-tmp")" ] && echo clean`);
-    expect(out, said).toContain(
-      "nightly: integrity and foreign keys OK; migrations 80/K149 (running 80/K149)",
-    );
-    expect(out.slice(-3)).toEqual([
-      "restore-drill.sh: cannot fetch the newest backup from sftp:away:/repo",
-      "status 1",
-      "clean",
-    ]);
-  });
+      expect(out, said).toContain(
+        "nightly: integrity and foreign keys OK; migrations 80/K149 (running 80/K149)",
+      );
+      expect(out.slice(-3)).toEqual([
+        "restore-drill.sh: cannot fetch the newest backup from sftp:away:/repo",
+        "status 1",
+        "clean",
+      ]);
+    },
+  );
 
-  it("fails on missing, old, corrupt, orphaned or incompatible backups and removes the copy", () => {
-    const { out, said } = onFakeHost(`
+  onLinux(
+    "rejects an incomplete or damaged nightly even with a fresh update and an older good nightly",
+    () => {
+      const { out, said } = onFakeHost(`
+set -e
+${drillHost}
+sqlite3 "$DB" "INSERT INTO avalon_sql_migrations VALUES (149, 'New');"
+backup
+cp -a "$copy" "$HOME/volume/avalon-2000-01-01"
+sqlite3 "$DB" ".backup '$update'"
+run() { bash "$HOME/drill" 2>&1 || echo "status $?"; }
+touch "$HOME/unmounted"
+run
+rm "$HOME/unmounted"
+printf wrong >"$copy/userdata/$blob"
+run
+printf hello >"$copy/userdata/$blob"
+for item in userdata/secrets/key service.env userdata/environment-id userdata/kin/blobs userdata/statev2.sqlite files.txt; do
+  mv "$copy/$item" "$HOME/removed"
+  run
+  mv "$HOME/removed" "$copy/$item"
+done
+echo 22222222-2222-4222-8222-222222222222 >"$copy/userdata/environment-id"
+run
+rm "$HOME/.config/avalon/backup.env"
+run
+[ -z "$(ls -A "$HOME/.cache/avalon-tmp")" ] && echo clean`);
+      expect(
+        out.filter((line) => line === "status 1"),
+        said,
+      ).toHaveLength(10);
+      expect(out.join(" ")).toContain("Mount the backup volume");
+      expect(out.join(" ")).toContain("blob in the copy is missing or damaged");
+      expect(out.join(" ")).toContain("backup belongs to another environment");
+      expect(out.join(" ") + said).not.toContain("private");
+      expect(out.at(-1)).toBe("clean");
+    },
+  );
+
+  onLinux(
+    "fails on missing, old, corrupt, orphaned or incompatible nightlies and removes the copy",
+    () => {
+      const { out, said } = onFakeHost(`
 set -e
 ${drillHost}
 sqlite3 "$DB" "INSERT INTO avalon_sql_migrations VALUES (149, 'New');"
 run() { bash "$HOME/drill" "$@" 2>&1 || echo "status $?"; }
-run
 sqlite3 "$DB" ".backup '$update'"
-touch -t 200001010000 "$update"
+run
+backup
+touch -t 200001010000 "$nightly"
 run
 run --max-days 30000
-echo corrupt >"$update"
+printf corrupt | dd of="$nightly" conv=notrunc status=none
 run
-rm "$update"
-sqlite3 "$DB" ".backup '$update'"
-sqlite3 "$update" "PRAGMA foreign_keys=OFF; CREATE TABLE p (id INTEGER PRIMARY KEY); CREATE TABLE c (id INTEGER REFERENCES p); INSERT INTO c VALUES (1);"
+backup
+sqlite3 "$nightly" "PRAGMA foreign_keys=OFF; CREATE TABLE p (id INTEGER PRIMARY KEY); CREATE TABLE c (id INTEGER REFERENCES p); INSERT INTO c VALUES (1);"
+source "$(dirname "$SCRIPT")/backup-layout.sh"
+list_files "$copy" >"$copy/files.txt"
 run
-sqlite3 "$update" "DELETE FROM c; INSERT INTO avalon_sql_migrations VALUES (150, 'Future');"
+sqlite3 "$nightly" "DELETE FROM c; INSERT INTO avalon_sql_migrations VALUES (150, 'Future');"
 run
-sqlite3 "$update" "DELETE FROM avalon_sql_migrations WHERE migration_id=150; UPDATE avalon_sql_migrations SET name='other' WHERE migration_id=148;"
+sqlite3 "$nightly" "DELETE FROM avalon_sql_migrations WHERE migration_id=150; UPDATE avalon_sql_migrations SET name='other' WHERE migration_id=148;"
 run
 [ -z "$(ls -A "$HOME/.cache/avalon-tmp")" ] && echo clean`);
-    expect(
-      out.filter((line) => line.startsWith("status")),
-      said,
-    ).toEqual(Array(6).fill("status 1"));
-    expect(out).toContain("restore-drill.sh: no backup found");
-    expect(out).toContain("restore-drill.sh: backup older than 2 days");
-    expect(out).toContain(
-      "update: integrity and foreign keys OK; migrations 80/K149 (running 80/K149)",
-    );
-    expect(out).toContain("restore-drill.sh: backup failed the SQLite integrity check");
-    expect(out).toContain("restore-drill.sh: backup failed the foreign key check");
-    expect(out.filter((line) => line.includes("incompatible migrations"))).toHaveLength(2);
-    expect(out.at(-1)).toBe("clean");
-  });
+      expect(
+        out.filter((line) => line.startsWith("status")),
+        said,
+      ).toEqual(Array(6).fill("status 1"));
+      expect(out).toContain("restore-drill.sh: no nightly backup found");
+      expect(out).toContain("restore-drill.sh: backup older than 2 days");
+      expect(out).toContain(
+        "nightly: integrity and foreign keys OK; migrations 80/K149 (running 80/K149)",
+      );
+      expect(out).toContain("restore-drill.sh: backup failed the SQLite integrity check");
+      expect(out).toContain("restore-drill.sh: backup failed the foreign key check");
+      expect(out.filter((line) => line.includes("incompatible migrations"))).toHaveLength(2);
+      expect(out.at(-1)).toBe("clean");
+    },
+  );
 });
 
 describe("avalon retire-workers.sh", () => {
