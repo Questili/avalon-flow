@@ -895,9 +895,9 @@ test("saving a file after an outside read succeeds and carries the outside-read 
     // Words of a file one of them can't open find nothing.
     const actor = { ...agent, people: [rhea, meera] } as Extract<FilesActor, { _tag: "agent" }>;
     const words = ["brightwell", "quoted"];
-    assert.lengthOf(yield* files.searchText(orgId, actor, words, 5), 1);
+    assert.lengthOf((yield* files.searchText(orgId, actor, words, 5)).found, 1);
     itemOf(yield* files.setAudience(orgId, owner, parentId, "owners"));
-    assert.lengthOf(yield* files.searchText(orgId, actor, words, 5), 0);
+    assert.lengthOf((yield* files.searchText(orgId, actor, words, 5)).found, 0);
   }));
 
 test("techlead round two: bring-back finds a version only by its own file, company, place and readers", () =>
