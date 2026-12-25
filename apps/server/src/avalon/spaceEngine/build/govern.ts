@@ -17,12 +17,13 @@ import { awakeSources, awakeWith } from "../asleep.ts";
 import { compileSources } from "../company.ts";
 import type { Def } from "../lang.ts";
 import { iconPart } from "../service/icons.ts";
-import { cantAdd, leastFirst, needsOf } from "../roleNeeds.ts";
+import { cantAdd, leastFirst, needsOf, usualRole } from "../roleNeeds.ts";
 import { heldIn, offeredIn, withAlso } from "../roles.ts";
 import type { Company, HeldRole, RolesGiven, Source, SpaceNote, SpaceStore } from "../types.ts";
 import { readBody, type ProblemLine } from "./body.ts";
 import type { Asker, DraftState } from "./build.ts";
 import { goingBackIn, type DraftStore } from "./drafts.ts";
+import { roleGlance } from "./roleGlance.ts";
 import { roleSays, roleText } from "./roleWords.ts";
 import { namedHolders, openedBy, peopleSay } from "./peopleWords.ts";
 import { heldNames, partsStay, placed } from "./place.ts";
@@ -208,6 +209,7 @@ export const makeSpaceGovern = (deps: Governing) => {
               role: one,
               name: roleWord(one),
               says: [...roleSays(c, keeper, one)],
+              glance: roleGlance(c, [{ space: keeper, role: one }]),
             })),
             people,
             everyone: lacking(rolesOf(null)),
@@ -248,12 +250,20 @@ export const makeSpaceGovern = (deps: Governing) => {
         role,
         name: roleWord(role),
         in: all,
+        glance: roleGlance(
+          c,
+          all.map((part) => ({ space: part.space, role })),
+        ),
         ...(toAll === undefined ? {} : { everyone: givenOf(toAll) }),
         people: [...byPerson].flatMap(([person, found]) =>
           person === null ? [] : [{ ...named(person), ...givenOf(found) }],
         ),
       };
     });
+    const usual = usualRole(
+      c,
+      roles.map(({ role, in: all }) => ({ role, spaces: all.map((part) => part.space) })),
+    );
     const stays = (yield* maySleep(asker.orgId, company, space))
       ? undefined
       : whyKept(awakeSources(company), space);
@@ -264,6 +274,7 @@ export const makeSpaceGovern = (deps: Governing) => {
       ...(stays === undefined ? {} : { stays }),
       owners: everyone.filter((one) => one.here && one.owner).map((one) => named(one.id)),
       roles,
+      ...(usual === undefined ? {} : { usual }),
       team: team.map((one) => named(one.id)),
     } satisfies AvalonEnginePeople;
   });

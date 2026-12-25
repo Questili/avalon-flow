@@ -106,3 +106,38 @@ export const leastFirst = (c: C, space: string, on: string, roles: ReadonlyArray
     .toSorted((a, b) => a.gives.map((one, at) => one - b.gives[at]!).find((by) => by !== 0) ?? 0)
     .map((one) => one.role);
 };
+
+/** What a Space calls the role meant for the whole team, as the guide for building one teaches. */
+const TEAM = "team";
+/**
+ * The role a teammate ordinarily gets: the one a Space keeps for its team, else the one that gives
+ * least. Whoever lets them in is shown what it gives and can pick another.
+ */
+export const usualRole = (
+  c: C,
+  roles: ReadonlyArray<{ readonly role: string; readonly spaces: ReadonlyArray<string> }>,
+): string | undefined => {
+  if (roles.some(({ role }) => role === TEAM)) return TEAM;
+  const gives = ({ role, spaces }: (typeof roles)[number]) => {
+    const held = withAlso(
+      c,
+      spaces.map((space) => heldIn(space, role)),
+    );
+    const all = Object.keys(c.kinds).flatMap((kind) =>
+      held.flatMap((one) => grantsBy(c, one, kind).map((grant) => ({ kind, grant }))),
+    );
+    const shown = all.flatMap(({ kind, grant }) =>
+      [...(grant.show ?? Object.keys(c.kinds[kind]!.fields))].map((name) => `${kind}.${name}`),
+    );
+    return [
+      new Set(all.map((one) => one.kind)).size,
+      new Set(shown).size,
+      all.reduce((sum, { grant }) => sum + grant.do.size, 0),
+    ];
+  };
+  return roles
+    .map((one) => ({ role: one.role, gives: gives(one) }))
+    .filter((one) => one.gives[0]! > 0)
+    .toSorted((a, b) => a.gives.map((n, at) => n - b.gives[at]!).find((by) => by !== 0) ?? 0)[0]
+    ?.role;
+};

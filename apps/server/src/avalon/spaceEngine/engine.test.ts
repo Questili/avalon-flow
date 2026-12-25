@@ -4,6 +4,8 @@ import * as NodeFS from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 
 import { access } from "./access.ts";
+import { roleGlance } from "./build/roleGlance.ts";
+import { usualRole } from "./roleNeeds.ts";
 import { roleSays } from "./build/roleWords.ts";
 import { check, QUICK } from "./check.ts";
 import { closedNotes } from "./checker/closedNotes.ts";
@@ -955,6 +957,19 @@ describe("a role that brings another", () => {
     expect(roleSays(c, "desk", "planner")[0]!.sees).toBe(
       "Those at “open” and either with no “looked after by”, where “due” is on or before 7 days from today, or where “size” is big.",
     );
+  });
+  it("fits in one line, which names amounts, what others are kept from, and letting others in", () => {
+    const line = (role: string) => roleGlance(c, [{ space: "desk", role }]);
+    expect(line("team")).toBe(
+      "Sees some jobs and notes. Adds and changes jobs. Can't see amounts.",
+    );
+    expect(line("planner")).toBe(
+      "Sees and changes some jobs, with amounts, even some marked “owners only”. Can open them to others.",
+    );
+    // The one kept for the team is what a teammate ordinarily gets, else the one that gives least.
+    const all = ["planner", "own_jobs", "team"].map((role) => ({ role, spaces: ["desk"] }));
+    expect(usualRole(c, all)).toBe("team");
+    expect(usualRole(c, all.slice(0, 2))).toBe("own_jobs");
   });
   it("says a long rule in few words, and the whole of it behind the line", () => {
     const all = withHeldRoles(compileSources(starters.map(starter)).c);

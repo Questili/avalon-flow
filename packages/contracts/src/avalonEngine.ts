@@ -636,7 +636,12 @@ export const AvalonEngineRoleNeed = Schema.Struct({
   version: NonNegativeInt,
   /** Its roles that would open it, and what each gives there. Empty when it has none to give. */
   roles: Schema.Array(
-    Schema.Struct({ role: Name, name: Words, says: Schema.Array(AvalonEngineRoleLine) }),
+    Schema.Struct({
+      role: Name,
+      name: Words,
+      says: Schema.Array(AvalonEngineRoleLine),
+      glance: Schema.optional(Words),
+    }),
   ),
   /** Who on the team can't open it now, holding this role or not. */
   people: Schema.Array(Schema.String),
@@ -666,6 +671,8 @@ export const AvalonEngineRole = Schema.Struct({
   role: Name,
   name: Words,
   in: Schema.Array(AvalonEngineRolePart),
+  /** All of `says` in one line: "Sees and adds expenses funded by them, with amounts." */
+  glance: Schema.optional(Words),
   /** Everyone on the team who isn't an owner has it, now and whoever joins later. */
   everyone: Schema.optional(Given),
   people: Schema.Array(Schema.Struct({ ...Someone.fields, ...Given.fields })),
@@ -687,6 +694,8 @@ export const AvalonEnginePeople = Schema.Struct({
   /** They see and do everything, and hold no role. */
   owners: Schema.Array(Someone),
   roles: Schema.Array(AvalonEngineRole),
+  /** The role a teammate ordinarily gets here; absent when it has none, or from older hosts. */
+  usual: Schema.optional(Name),
   /** Everyone else in the company, holding a role here or not. */
   team: Schema.Array(Someone),
   /** Why it can't be archived now: the Spaces that stand on it. Absent when it can. */
