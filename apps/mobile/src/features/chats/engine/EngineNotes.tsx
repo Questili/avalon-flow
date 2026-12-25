@@ -1,9 +1,10 @@
+import { useAtomValue } from "@effect/atom-react";
+import { avalonComposerDraftKey } from "@t3tools/client-runtime/avalon/avalonDraft";
 import {
   AVALON_ENGINE_NOTES_COPY,
   avalonNoteBodyRuns,
   avalonNoteMentionNames,
   avalonNoteMentionTargets,
-  avalonRecordNoteDraftKey,
 } from "@t3tools/client-runtime/avalon/engine/notes";
 import { type AvalonAskAgent } from "@t3tools/client-runtime/avalon/avalonAskRecord";
 import {
@@ -42,10 +43,13 @@ import { Notice } from "../../../components/ui/Notice";
 import { Sheet } from "../../../components/ui/Sheet";
 import { prepareTurnAttachments } from "../../../lib/attachmentUpload";
 import { uploadComposerAttachmentShared } from "../../../state/composer-attachment-uploads";
+import { startComposerDraftOperation } from "../../../state/composerDraftOperations";
 import { useServerConfigs } from "../../../state/entities";
 import { useComposerAttachmentActions } from "../../../state/use-composer-attachment-actions";
 import {
-  clearComposerDraftContent,
+  clearComposerDraft,
+  composerDraftsLoadedAtom,
+  setComposerDraftText,
   getComposerDraftSnapshot,
   removeComposerDraftAttachment,
   useComposerDraft,
@@ -53,6 +57,7 @@ import {
 import { AvalonAvatar } from "../components/AvalonAvatar";
 import { AvalonWorkTextField } from "../components/AvalonWorkPieces";
 import { avalonAttachmentFailure } from "../state/avalonAttachmentFailure";
+import { useAvalonDraftFilesBesideText } from "../state/useAvalonDraftFilesBesideText";
 import { useAvalonHostAt } from "../state/useAvalonHost";
 import { useAvalonOpenChat } from "../state/useAvalonOpenChat";
 import type { AvalonRecordStream } from "@t3tools/client-runtime/avalon/engine/stream";
@@ -83,28 +88,33 @@ export const engineNoteFile = (
 /** The box a comment is written in, with `@mentions` and attached files. */
 export function EngineNoteBox(props: {
   readonly target: AvalonWorkTarget;
-  readonly record: AvalonEngineRow;
+  readonly noteKey: string;
   readonly space: AvalonEngineCard;
   readonly notes: AvalonRecordStream["notes"];
 }) {
-  const { notes, target, record, space } = props;
+  const { notes, target, space } = props;
   const gt = useGT();
   const m = useMessages();
   const online = avalonHostLink(useAvalonHostAt(target.environmentId)) === "connected";
   const { names } = useAvalonWorkDirectory(target, true);
 
-  const draftKey = avalonRecordNoteDraftKey(target.orgId, record.id);
+  const draftKey = avalonComposerDraftKey(props.noteKey);
   const draft = useComposerDraft(draftKey);
+  useAvalonDraftFilesBesideText(draftKey, draft);
+  const loaded = useAtomValue(composerDraftsLoadedAtom);
   const serverConfig = useServerConfigs().get(target.environmentId) ?? null;
   const canCompose = online && notes.canPost && !space.paused;
   const attach = useComposerAttachmentActions({
     draftKey,
     serverConfig,
-    locked: !canCompose || notes.posting,
+    locked: !loaded || !canCompose || notes.posting,
     inlineReferences: false,
   });
 
-  const [body, setBody] = useState("");
+  const body = draft.text;
+  const setBody = (value: string) => {
+    if (notes.ownsDraft()) setComposerDraftText(draftKey, value);
+  };
   const [uploading, setUploading] = useState(false);
   const [uploadProblem, setUploadProblem] = useState<string | null>(null);
 
@@ -122,16 +132,22 @@ export function EngineNoteBox(props: {
     setBody(next.text);
   };
 
-  const busy = notes.posting || uploading;
+  const busy = !loaded || notes.posting || uploading;
   const hasContent = body.trim() !== "" || draft.attachments.length > 0;
 
   const submit = async () => {
     if (!canCompose || busy || !hasContent) return;
+    const staged = draft.attachments;
+    const unchanged = () => {
+      const current = getComposerDraftSnapshot(draftKey);
+      return notes.ownsDraft() && current.text === body && current.attachments === staged;
+    };
+    if (!unchanged()) return;
     setUploadProblem(null);
-    const staged = getComposerDraftSnapshot(draftKey).attachments;
     let uploaded: ReadonlyArray<AvalonAttachment> = [];
     if (staged.length > 0) {
       setUploading(true);
+      const operation = startComposerDraftOperation(draftKey);
       const prepared = await settlePromise(() =>
         Effect.runPromise(
           prepareTurnAttachments({
@@ -139,11 +155,17 @@ export function EngineNoteBox(props: {
             attachments: staged,
             supportsImageUploads: true,
             uploadAttachment: (attachment) =>
-              uploadComposerAttachmentShared(target.environmentId, attachment),
+              Effect.suspend(() =>
+                unchanged()
+                  ? uploadComposerAttachmentShared(target.environmentId, attachment)
+                  : Effect.interrupt,
+              ),
           }),
+          { signal: operation.signal },
         ),
-      );
+      ).finally(operation.finish);
       setUploading(false);
+      if (!unchanged()) return;
       if (AsyncResult.isFailure(prepared)) {
         setUploadProblem(
           avalonAttachmentFailure(
@@ -172,10 +194,7 @@ export function EngineNoteBox(props: {
       );
     }
     const saved = await notes.add(body, uploaded);
-    if (saved !== null) {
-      setBody("");
-      if (staged.length > 0) clearComposerDraftContent(draftKey, { deferAttachmentCleanup: true });
-    }
+    if (saved !== null && unchanged()) clearComposerDraft(draftKey);
   };
 
   const errorLine = uploadProblem ?? notes.problem;
@@ -266,7 +285,9 @@ export function EngineNoteBox(props: {
               <Button
                 tone="primary"
                 label={
-                  busy ? m(AVALON_ENGINE_NOTES_COPY.sending) : m(AVALON_ENGINE_NOTES_COPY.send)
+                  notes.posting || uploading
+                    ? m(AVALON_ENGINE_NOTES_COPY.sending)
+                    : m(AVALON_ENGINE_NOTES_COPY.send)
                 }
                 disabled={busy || !hasContent}
                 onPress={() => void submit()}

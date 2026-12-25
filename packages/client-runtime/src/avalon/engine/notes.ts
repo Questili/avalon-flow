@@ -15,6 +15,7 @@ import { useRef, useState } from "react";
 import type * as EnvironmentRegistry from "../../connection/registry.ts";
 import { createAvalonQueryAtomFamily, createAvalonRpcCommand } from "../avalonAccess.ts";
 import { avalonGuardedRead } from "../avalonClient.ts";
+import { avalonRecordNoteDraftKey } from "../avalonDraft.ts";
 import { avalonListSend } from "../avalonLists.ts";
 import type { AvalonMentionTarget } from "../avalonGroups.ts";
 import { avalonMentionMarkdown, type AvalonMentionName } from "../avalonMentions.ts";
@@ -42,12 +43,9 @@ export const AVALON_ENGINE_NOTES_COPY = {
   talkNoAgent: msg("No agent is available right now."),
   talkWho: msg("Choose an agent"),
   paused: msg("This Space is paused. You can read comments, but can't add or remove them."),
-  offline: msg("You're offline. Comments send when you're back."),
+  offline: msg("Reconnect to post a comment."),
   loadFailed: msg("Comments didn't load."),
 } as const;
-
-export const avalonRecordNoteDraftKey = (orgId: string, recordId: string) =>
-  `avalon-engine-note:${orgId}:${recordId}`;
 
 /** Merges older pages with the newest page in ascending sequence order, deduplicated by id. */
 export function avalonRecordNotesJoined(
@@ -243,6 +241,13 @@ export function makeAvalonEngineNotesHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     const mayRemove = useAtomValue(client.notesRemove.permissionAtom(environmentId));
     const mayTalk = useAtomValue(client.notesTalk.permissionAtom(environmentId));
 
+    const draftKey =
+      about === null || scope.viewer === null
+        ? null
+        : avalonRecordNoteDraftKey(target, scope.me.personId, about);
+    const ownsDraft = () =>
+      draftKey !== null &&
+      app.registry.get(app.avalonClient.liveViewer(target)).viewer === scope.viewer;
     const scopeKey = JSON.stringify([environmentId, orgId, recordId, scope.viewer]);
     const [older, setOlder] = useState<OlderState | null>(null);
     const [loadingEarlier, setLoadingEarlier] = useState(false);
@@ -287,7 +292,7 @@ export function makeAvalonEngineNotesHooks<R, ER>(app: AvalonHookApp<R, ER>) {
       body: string,
       files: ReadonlyArray<AvalonAttachment> = [],
     ): Promise<AvalonEngineRecordNote | null> => {
-      if (posting) return null;
+      if (posting || !ownsDraft()) return null;
       const trimmed = body.trim();
       if (trimmed === "" && files.length === 0) return null;
       const { requestId } = (pendingAddRef.current = avalonKeptRequest(
@@ -386,6 +391,8 @@ export function makeAvalonEngineNotesHooks<R, ER>(app: AvalonHookApp<R, ER>) {
 
     return {
       state,
+      draftKey,
+      ownsDraft,
       notes,
       count: ready?.count ?? 0,
       mentionable: ready?.mentionable ?? [],

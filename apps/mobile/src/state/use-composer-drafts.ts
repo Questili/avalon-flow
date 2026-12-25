@@ -77,7 +77,7 @@ import {
 } from "./thread-outbox-model";
 import { flushThreadOutbox, threadOutboxManager } from "./thread-outbox";
 import { avalonComposerDraftGoesWith } from "@t3tools/client-runtime/avalon/avalonDraft";
-import { avalonDraftWithoutFile } from "../features/chats/state/avalonComposerDraft";
+import { avalonDraftWithoutFile, dropOldNotes } from "../features/chats/state/avalonComposerDraft";
 import {
   composerAttachmentUploadKey,
   composerDraftEnvironmentId,
@@ -1212,6 +1212,7 @@ export function ensureComposerDraftsLoaded(): void {
     return;
   }
   const loading = loadPersistedComposerState().then((persisted) => {
+    dropOldNotes(persisted, schedulePersistComposerState, scheduleUnusedComposerAttachmentCleanup);
     appAtomRegistry.set(composerCloudDraftsAtom, persisted.cloudDrafts);
     if (Object.keys(persisted.drafts).length > 0) {
       const current = appAtomRegistry.get(composerDraftsAtom);
@@ -2293,6 +2294,7 @@ export async function clearComposerDraftsEnvironment(environmentId: EnvironmentI
   abortComposerDraftOperationsWhere(
     (draftKey) =>
       draftKey.startsWith(environmentPrefix) ||
+      avalonComposerDraftGoesWith(draftKey, environmentId) ||
       (current[draftKey] !== undefined && next[draftKey] === undefined),
   );
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
+  AvalonOrgId,
   ComposerContextId,
   EnvironmentId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
@@ -58,6 +59,12 @@ vi.mock("./attachments", () => ({ attachmentEnvironment: {} }));
 vi.mock("./session", () => ({ environmentSession: {} }));
 vi.mock("../lib/uuid", () => ({ uuidv4: () => "uuid", randomHex: () => "0000" }));
 
+import {
+  avalonComposerDraftKey,
+  avalonRecordNoteDraftKey,
+} from "@t3tools/client-runtime/avalon/avalonDraft";
+import { composerDraftEnvironmentId } from "../lib/composerAttachmentUploadQueue";
+import { startComposerDraftOperation } from "./composerDraftOperations";
 import { createAvalonOutbox } from "@t3tools/client-runtime/avalon/avalonOutbox";
 import { AvalonChatId } from "@t3tools/contracts";
 import { AtomRegistry } from "effect/reactivity";
@@ -70,6 +77,7 @@ import { threadOutboxManager } from "./thread-outbox";
 import {
   appendComposerDraftAttachments,
   clearComposerDraftContent,
+  clearComposerDraftsEnvironment,
   composerCloudDraftsAtom,
   composerDraftsAtom,
   decodePersistedComposerState,
@@ -632,5 +640,75 @@ describe("a file shared into the phone and sent to a full chat", () => {
     );
     expect(outcome).toEqual({ _tag: "staged" });
     expect(getComposerDraftSnapshot(key).attachments).toEqual([copied]);
+  });
+});
+
+describe("EngineNotes drafts", () => {
+  const other = EnvironmentId.make("other");
+  const noteKey = (environmentId: EnvironmentId, viewer: string, record = "tasks:1") =>
+    avalonComposerDraftKey(
+      avalonRecordNoteDraftKey({ environmentId, orgId: AvalonOrgId.make("org-1") }, viewer, record),
+    );
+  const restart = async () => {
+    await flushComposerDrafts();
+    resetComposerDraftsLoadState();
+    appAtomRegistry.set(composerDraftsAtom, {});
+    await waitForComposerDraftsLoaded();
+  };
+
+  it("does not restore a staged comment after sign-out and re-pair on the same record", async () => {
+    setup();
+    await waitForComposerDraftsLoaded();
+    const note = noteKey(host, "a");
+    const paired = noteKey(host, "b");
+    const unrelated = noteKey(other, "a");
+    setComposerDraftText(note, "private");
+    appendComposerDraftAttachments(note, [quote]);
+    updateComposerDraftSettings(note, { inlineReferences: false });
+    setComposerDraftText(unrelated, "other company");
+    await restart();
+    expect(getComposerDraftSnapshot(note)).toMatchObject({ text: "private", attachments: [quote] });
+    expect(getComposerDraftSnapshot(paired)).toEqual({ text: "", attachments: [] });
+    // The generic background upload queue doesn't check which person is signed in.
+    expect(composerDraftEnvironmentId(note, [host, other], [])).toBeNull();
+    const picking = startComposerDraftOperation(noteKey(host, "a", "tasks:2"));
+    await clearComposerDraftsEnvironment(host);
+    expect(picking.signal.aborted).toBe(true);
+    picking.finish();
+    await restart();
+    expect(getComposerDraftSnapshot(paired)).toEqual({ text: "", attachments: [] });
+    expect(getComposerDraftSnapshot(note)).toEqual({ text: "", attachments: [] });
+    expect(getComposerDraftSnapshot(unrelated).text).toBe("other company");
+    expect(storage.remove).toHaveBeenCalledWith(quote.fileUri);
+  });
+
+  it("purges unowned comments at startup, deleting only files no other draft holds", async () => {
+    setup();
+    const legacy = "avalon-engine-note:org-1:tasks:1";
+    const removed = Promise.withResolvers<string>();
+    storage.remove.mockImplementationOnce(async (uri) => {
+      removed.resolve(uri);
+      return undefined;
+    });
+    storage.save({
+      schemaVersion: 1,
+      drafts: {
+        [legacy]: { text: "unowned", attachments: [quote, receipt] },
+        [key]: { text: "chat", attachments: [receipt], inlineReferences: false },
+      },
+      signedOutDrafts: {
+        account: {
+          drafts: { [legacy]: { text: "unowned", attachments: [quote] } },
+          queuedMessages: [],
+        },
+      },
+    });
+    resetComposerDraftsLoadState();
+    await waitForComposerDraftsLoaded();
+    expect(getComposerDraftSnapshot(legacy)).toEqual({ text: "", attachments: [] });
+    expect(await removed.promise).toBe(quote.fileUri);
+    expect(storage.read()).not.toContain(legacy);
+    expect(getComposerDraftSnapshot(key).attachments).toEqual([receipt]);
+    expect(storage.remove).not.toHaveBeenCalledWith(receipt.fileUri);
   });
 });

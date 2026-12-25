@@ -3,7 +3,6 @@ import {
   avalonNoteBodyRuns,
   avalonNoteMentionNames,
   avalonNoteMentionTargets,
-  avalonRecordNoteDraftKey,
 } from "@t3tools/client-runtime/avalon/engine/notes";
 import { type AvalonAskAgent } from "@t3tools/client-runtime/avalon/avalonAskRecord";
 import {
@@ -51,7 +50,6 @@ import { AvalonAvatar } from "../AvalonAvatar";
 import {
   AvalonAttachButton,
   AvalonComposerAttachmentStrip,
-  avalonPreviewKey,
   useAvalonComposerAttachments,
 } from "../AvalonComposerAttachments";
 import { AvalonMentionUnclear } from "../AvalonComposerNotice";
@@ -64,22 +62,17 @@ import type { EngineHost } from "./engineHost";
 /** Send is off while a comment goes. */
 const keepWritingFocus = avalonKeepFocus((form) => form.querySelector("textarea"));
 
-/** The preview one record's comments and its box share. */
-export const engineNotePreviewKey = (host: EngineHost, recordId: string) =>
-  avalonPreviewKey(avalonRecordNoteDraftKey(host.target.orgId, recordId));
-
 /** The box a comment is written in, with `@mentions` and attached files. */
 export function EngineNoteBox(props: {
   readonly host: EngineHost;
-  readonly record: AvalonEngineRow;
+  readonly draftKey: string;
   readonly space: AvalonEngineCard;
   readonly notes: AvalonRecordStream["notes"];
 }) {
-  const { host, notes, record, space } = props;
+  const { host, notes, draftKey, space } = props;
   const gt = useGT();
   const m = useMessages();
 
-  const draftKey = avalonRecordNoteDraftKey(host.target.orgId, record.id);
   const attachments = useAvalonComposerAttachments({
     environmentId: host.target.environmentId,
     draftKey,
@@ -127,7 +120,7 @@ export function EngineNoteBox(props: {
   const canSend = canCompose && !busy && hasContent && attachments.blockReason === null;
 
   const submit = async () => {
-    if (!canSend) return;
+    if (!canSend || !notes.ownsDraft()) return;
     setAttachmentProblem(null);
     setUploading(true);
     const settled = await attachments.settle();
@@ -137,7 +130,7 @@ export function EngineNoteBox(props: {
       return;
     }
     const saved = await notes.add(body, settled.attachments);
-    if (saved !== null) {
+    if (saved !== null && notes.ownsDraft()) {
       setBody("");
       setCaret(0);
       setDismissedMention(null);
