@@ -4,6 +4,7 @@ import { StyleSheet } from "react-native";
 import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
 import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
 import { AvalonKeyboardRoom } from "./AvalonKeyboardRoom";
+import { AvalonUnderSheet } from "./AvalonSheetTyping";
 import { useAvalonTab } from "./AvalonTab";
 
 /**
@@ -28,20 +29,21 @@ export function AvalonScrollView(
   const style = StyleSheet.flatten(rest.contentContainerStyle) ?? {};
   const own = style.paddingBottom ?? style.paddingVertical ?? style.padding ?? 0;
   const page =
-    underFooter === true || inset === 0 ? (
-      <ScreenScrollView {...rest} />
-    ) : (
-      <ScreenScrollView
-        {...rest}
-        contentContainerStyle={{
-          ...style,
-          paddingBottom: (typeof own === "number" ? own : 0) + inset,
-        }}
-      />
-    );
+    underFooter === true || inset === 0
+      ? rest
+      : {
+          ...rest,
+          contentContainerStyle: {
+            ...style,
+            paddingBottom: (typeof own === "number" ? own : 0) + inset,
+          },
+        };
+  const scroll = (
+    <AvalonUnderSheet>{(touches) => <ScreenScrollView {...page} {...touches} />}</AvalonUnderSheet>
+  );
   return rest.automaticallyAdjustKeyboardInsets === true ? (
-    <AvalonKeyboardRoom>{page}</AvalonKeyboardRoom>
+    <AvalonKeyboardRoom>{scroll}</AvalonKeyboardRoom>
   ) : (
-    page
+    scroll
   );
 }
