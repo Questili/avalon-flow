@@ -403,8 +403,12 @@ restore_main() (
     fi
   fi
 
+  # A restore that was killed or lost power left its staged copy, secrets and all. The lock says none runs now.
+  if [ -d "$userdata" ]; then rm -rf "$t3"/.restore-stage.*; fi
   restore_check_space "$t3" "$source_dir"
 
+  # Until the swap, which holds these back.
+  trap 'echo "restore.sh: stopped before any data was changed. Run the same command again." >&2; exit 1' HUP INT TERM
   RESTORE_WORK="$(mktemp -d "$t3/.restore-stage.XXXXXX")" || restore_die "cannot create staging directory under $t3."
   mkdir "$RESTORE_WORK/stage"
 

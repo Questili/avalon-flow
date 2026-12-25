@@ -383,6 +383,18 @@ echo "carried_status=$([ -e "$HOME/.t3/userdata/avalon-backup-status.json" ] && 
       const { out, stdout, said, status } = onFakeHost(String.raw`
 sqlite3 "$HOME/.t3/userdata/statev2.sqlite" "UPDATE avalon_records SET title = 'BEFORE_SWAP' WHERE record_id = 'rec-1';"
 
+# 0. TERM while it copies, beside what a killed run left: nothing changes, it says so, and no copy stays.
+mkdir -p "$HOME/.t3/.restore-stage.killed/stage/userdata/secrets"
+set +e
+(
+  cp() { command cp "$@"; kill -TERM "$BASHPID"; }
+  restore_main "$BACKUP_DIR_PATH" --replace-existing
+)
+echo "early_status=$?"
+set -e
+echo "live_after_early=$(sqlite3 -readonly "$HOME/.t3/userdata/statev2.sqlite" "SELECT title FROM avalon_records WHERE record_id='rec-1';")"
+echo "stage_after_early=$(ls -1d "$HOME/.t3"/.restore-stage.* 2>/dev/null | wc -l)"
+
 # 1. TERM arrives right between the two renames: Recovery directory is printed first,
 #    HUP/INT/TERM are held across both renames so new data lands intact, no orphaned stage.
 set +e
@@ -422,6 +434,10 @@ echo "live_after_failed_swap=$(sqlite3 -readonly "$HOME/.t3/userdata/statev2.sql
 )
 `);
       expect(status, said).toBe(0);
+      expect(out, said).toContain("early_status=1");
+      expect(said).toContain("stopped before any data was changed. Run the same command again.");
+      expect(out, said).toContain("live_after_early=BEFORE_SWAP");
+      expect(out, said).toContain("stage_after_early=0");
       expect(out, said).toContain("signal_status=143");
       expect(stdout).toMatch(/Recovery directory: .+\/before-restore-/);
       expect(out, said).toContain("live_after_signal=INVENTED_ROW_PRIVATE_NOTE");
