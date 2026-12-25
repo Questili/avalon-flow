@@ -11,10 +11,27 @@ import { msg, mSource } from "gt-i18n";
 import type * as EnvironmentRegistry from "../../connection/registry.ts";
 import { createAvalonRpcCommand } from "../avalonAccess.ts";
 
-const AVALON_PRINT_COPY = {
+export const AVALON_PRINT_COPY = {
   print: msg("Print"),
+  add: msg("Add"),
+  lacks: (what: string) => msg`Not on this page yet: ${{ what }}.`,
   printNamed: (name: string) => msg`Print ${{ name }}`,
 } as const;
+
+const LACKS = {
+  name: msg("your name"),
+  address: msg("your address"),
+  account: msg("your bank account"),
+} as const;
+
+/** What the page doesn't say yet of whoever it is from, for the one who can add it. */
+export const avalonPrintLacks = (
+  { lacks }: Pick<AvalonEnginePrintResult, "lacks">,
+  m: typeof mSource = mSource,
+): string | null =>
+  lacks === undefined
+    ? null
+    : m(AVALON_PRINT_COPY.lacks(lacks.map((one) => m(LACKS[one])).join(", ")));
 
 /** A printed page's own look: beside the page, and in Manage. */
 export const AVALON_LOOK_COPY = {

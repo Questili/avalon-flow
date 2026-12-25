@@ -1,9 +1,12 @@
+import { useAtomValue } from "@effect/atom-react";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { AVALON_ENGINE_FILES } from "@t3tools/client-runtime/avalon/engine/files";
 import {
   avalonParseAddresses,
   avalonPrintBytes,
+  avalonPrintLacks,
   AVALON_LOOK_COPY,
+  AVALON_PRINT_COPY,
   avalonPrintMetaLine,
   makeAvalonEnginePrintClient,
 } from "@t3tools/client-runtime/avalon/engine/prints";
@@ -31,6 +34,7 @@ import {
   writeGeneratedAttachmentFile,
   type AttachmentPreviewFile,
 } from "../../../lib/attachmentDownload";
+import { avalonClient } from "../state/avalonClient";
 import { avalonHookApp } from "../state/avalonHookApp";
 import type { AvalonWorkTarget } from "../state/useAvalonWork";
 
@@ -104,6 +108,7 @@ function PrintSheetBody(props: {
   const [problem, setProblem] = useState<string | null>(null);
   const [mailing, setMailing] = useState(false);
   const navigation = useNavigation();
+  const mayAdd = useAtomValue(avalonClient.companyProfileSet.permissionAtom(target.environmentId));
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches the PDF from the host and writes a local preview file when this sheet mounts
   useEffect(() => {
@@ -181,6 +186,7 @@ function PrintSheetBody(props: {
     navigation.navigate("AvalonChat", { ...target, chatId: answer.value.chatId });
   };
 
+  const lacks = state._tag === "ready" ? avalonPrintLacks(state.ready.result, m) : null;
   return (
     <Sheet title={option.label} onClose={onClose} dismissDisabled={mailing}>
       <SheetScrollView
@@ -212,6 +218,22 @@ function PrintSheetBody(props: {
                 {m(AVALON_ENGINE_FILES.notSaved)}
               </Text>
             ) : null}
+            {lacks === null ? null : (
+              <Notice
+                message={lacks}
+                {...(mayAdd
+                  ? {
+                      action: {
+                        label: m(AVALON_PRINT_COPY.add),
+                        onPress: () => {
+                          onClose();
+                          navigation.navigate("AvalonCompanyForm", { ...target });
+                        },
+                      },
+                    }
+                  : {})}
+              />
+            )}
             {problem === null ? null : <Notice tone="danger" message={problem} />}
             <ListSection>
               <ListRow
