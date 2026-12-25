@@ -2,7 +2,13 @@ import { AvalonOrgId, EnvironmentId } from "@t3tools/contracts";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it } from "vite-plus/test";
 
-import { avalonFreshNews, rereadAvalonHome } from "./useAvalonBell.ts";
+import {
+  avalonFreshNews,
+  createAvalonBellReadTracker,
+  finishAvalonBellReadAttempt,
+  nextAvalonBellReadAttempt,
+  rereadAvalonHome,
+} from "./useAvalonBell.ts";
 
 it("news stays new for the whole visit, and no longer on the next one", () => {
   const came = avalonFreshNews(new Set(), true, [1]);
@@ -45,4 +51,58 @@ it("a pull on Home reads the Space waits and the bell again, each only where it 
   registry.set(allowed, false);
   await pull();
   expect(reads).toEqual({ open: 2, bell: 2 });
+});
+
+it("retries failed mark-read on reconnect/focus epoch and isolates acknowledgements per target", () => {
+  const tracker = createAvalonBellReadTracker();
+  const targetA = "env-a\u0000org-shared";
+  const targetB = "env-b\u0000org-shared";
+
+  const first = nextAvalonBellReadAttempt(tracker, { targetKey: targetB, upTo: 7, retryEpoch: 0 });
+  expect(first).not.toBeNull();
+  // Does not duplicate while in flight.
+  expect(
+    nextAvalonBellReadAttempt(tracker, { targetKey: targetB, upTo: 7, retryEpoch: 0 }),
+  ).toBeNull();
+
+  // Failure does not advance ackedUpTo and does not spin in the same epoch.
+  finishAvalonBellReadAttempt(tracker, {
+    targetKey: targetB,
+    upTo: 7,
+    attemptKey: first!,
+    succeeded: false,
+    active: true,
+  });
+  expect(tracker.ackedUpTo).toBe(0);
+  expect(
+    nextAvalonBellReadAttempt(tracker, { targetKey: targetB, upTo: 7, retryEpoch: 0 }),
+  ).toBeNull();
+
+  // Reconnect or refocus bumps retryEpoch and retries cleanly.
+  const retry = nextAvalonBellReadAttempt(tracker, { targetKey: targetB, upTo: 7, retryEpoch: 1 });
+  expect(retry).not.toBeNull();
+  finishAvalonBellReadAttempt(tracker, {
+    targetKey: targetB,
+    upTo: 7,
+    attemptKey: retry!,
+    succeeded: true,
+    active: true,
+  });
+  expect(tracker.ackedUpTo).toBe(7);
+  // Once acknowledged, same seq is not sent again even on a new epoch.
+  expect(
+    nextAvalonBellReadAttempt(tracker, { targetKey: targetB, upTo: 7, retryEpoch: 2 }),
+  ).toBeNull();
+
+  // Switching to another host with the same seq resets the tracker and ignores late completions.
+  const onA = nextAvalonBellReadAttempt(tracker, { targetKey: targetA, upTo: 7, retryEpoch: 3 });
+  expect(onA).not.toBeNull();
+  finishAvalonBellReadAttempt(tracker, {
+    targetKey: targetB,
+    upTo: 99,
+    attemptKey: retry!,
+    succeeded: true,
+    active: true,
+  });
+  expect(tracker.ackedUpTo).toBe(0);
 });

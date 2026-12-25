@@ -54,6 +54,7 @@ export function AppBar(props: AvalonBarProps) {
 function MarkedButton({ item }: { readonly item: AvalonBarAction }) {
   return (
     <Pressable
+      accessible
       className="size-11 items-center justify-center"
       accessibilityRole="button"
       accessibilityLabel={item.accessibilityLabel}
@@ -66,9 +67,17 @@ function MarkedButton({ item }: { readonly item: AvalonBarAction }) {
         tintColorClassName="accent-icon"
       />
       {item.count === undefined ? null : item.count === "" ? (
-        <View className="absolute end-1.5 top-1.5 size-2 rounded-full bg-danger-foreground" />
+        <View
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          className="absolute end-1.5 top-1.5 size-2 rounded-full bg-danger-foreground"
+        />
       ) : (
-        <View className="absolute end-0 top-0 h-4.5 min-w-4.5 items-center justify-center rounded-full bg-danger-foreground px-1">
+        <View
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          className="absolute end-0 top-0 h-4.5 min-w-4.5 items-center justify-center rounded-full bg-danger-foreground px-1"
+        >
           <Text allowFontScaling={false} className="font-t3-semibold text-2xs text-screen">
             {item.count}
           </Text>

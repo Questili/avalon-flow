@@ -223,8 +223,10 @@ export function enginePageItems(
     readonly picked?: Readonly<Record<string, string>>;
     /** Lists with no match step aside, and one line says so when none has any. */
     readonly searching?: boolean;
-    /** Whether filters are on in this list, by its id. */
+    /** Whether filters or search are on in this list, by its id. */
     readonly narrowed?: (list: string) => boolean;
+    /** Whether a list must stay visible even with 0 rows (e.g. loading or failed query). */
+    readonly keep?: (list: string) => boolean;
     /** A list of a record's page shown whole where it stands, by id: the others start with their first rows. */
     readonly whole?: string | undefined;
     /** The one list the page is opened on, with nothing else of it. */
@@ -257,7 +259,10 @@ export function enginePageItems(
       ? [{ kind: "headline", id: "headline" }]
       : [];
   const isEmpty = (list: AvalonListLook) =>
-    !avalonListHolds(list) && !searching && reader.narrowed?.(list.id) !== true;
+    !avalonListHolds(list) &&
+    !searching &&
+    reader.narrowed?.(list.id) !== true &&
+    reader.keep?.(list.id) !== true;
   const holds = look.blocks.some((one) => one._tag === "list" && avalonListHolds(one));
   const begins: AvalonEngineDoable[] = [];
   const blocks = places.flatMap((place): ReadonlyArray<EngineItem> => {
@@ -278,7 +283,7 @@ export function enginePageItems(
       return [{ kind: "block", id: full.id, at: look.blocks.indexOf(full) }];
     if (stacked !== undefined && stack?.short === true && alike.length === 0) {
       const list = stacked(full);
-      if (searching && list.count === 0) return [];
+      if (searching && list.count === 0 && reader.keep?.(list.id) !== true) return [];
       const section: EngineItem = { kind: "section", id: `${list.id}/section`, list };
       if (list.rows.length === 0)
         return [section, { kind: "empty", id: `${list.id}/empty`, list, alone: false, add: null }];
@@ -288,7 +293,11 @@ export function enginePageItems(
     const rows = alike.length > 0 || reader.whole === full.id ? undefined : glance.get(place.id);
     const cut = rows === undefined ? null : avalonGlance(full, rows);
     const block = cut ?? full;
-    if (searching && (tabs?.lists ?? [block]).every((one) => one.count === 0)) return [];
+    if (
+      searching &&
+      (tabs?.lists ?? [block]).every((one) => one.count === 0 && reader.keep?.(one.id) !== true)
+    )
+      return [];
     // The page's own buttons already hold most adds; one only this list offers sits under it.
     const add =
       block.add === null || engineActs(look.can).some((one) => sameAct(one, block.add!))

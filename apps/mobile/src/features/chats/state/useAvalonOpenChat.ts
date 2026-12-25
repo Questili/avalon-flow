@@ -98,7 +98,8 @@ export function useAvalonOpenChat() {
 /** Opens what waits on the viewer, to answer there. */
 export function useAvalonOpenHome() {
   const navigation = useNavigation();
-  return () => navigation.navigate("AvalonWaiting");
+  return (environmentId: EnvironmentId, orgId: AvalonOrgId) =>
+    navigation.navigate("AvalonWaiting", { environmentId, orgId });
 }
 
 /** Opens the viewer's chat with an agent, made the first time; the problem when it can't. */

@@ -29,7 +29,7 @@ export function AvalonPlaceEntries({
         {...(needs === null ? {} : { summary: needs })}
         symbol="house"
         accessibilityLabel={needs === null ? home : `${home}, ${needs}`}
-        onPress={() => navigation.navigate("AvalonWaiting")}
+        onPress={() => navigation.navigate("AvalonWaiting", target)}
       />
       <View className="ml-5 h-px bg-border-subtle" />
       <AvalonListBanner

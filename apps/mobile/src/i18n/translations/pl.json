@@ -5592,6 +5592,22 @@
   "f82c8efa65bf6672": [["count", "plural", { "one": [["count"], " pasted line had no row to go in."], "other": [["count"], " pasted lines had no row to go in."] }]],
   "e70cfb885836f873": ["“", ["text"], "” isn't one of the choices."],
   "363568e78cbbd42b": ["Write “", ["text"], "” as a day, such as 2026-12-24."],
+  "37fccb9a93f267de": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " edytowany wiersz nie znajduje się już na tej liście i nie zostanie zapisany."],
+        "few": [["count"], " edytowane wiersze nie znajdują się już na tej liście i nie zostaną zapisane."],
+        "many": [["count"], " edytowanych wierszy nie znajduje się już na tej liście i nie zostanie zapisanych."],
+        "other": [["count"], " edytowanego wiersza nie znajduje się już na tej liście i nie zostanie zapisane."]
+      }
+    ]
+  ],
+  "9462b7ce73410e60": "Nie ma już na tej liście",
+  "8da2cb2319c96a81": "Odrzuć",
+  "e72ce6d50cb5fd2a": "Nie możesz już edytować tego wiersza.",
+  "3d16d53bdadf6d7c": "Zmieniono od rozpoczęcia edycji. Zapisz ponownie, aby zachować swoją zmianę.",
   "52ea99ef222a3e9a": "Nothing here for you yet",
   "70a2a951a9068984": "What you can open shows here once there is some.",
   "722356459db25e3c": "No name yet",
@@ -9994,6 +10010,7 @@
   "7d150ac65cb6fc06": [["name"], " nie będzie już tu odpowiadać. Agenta można dodać ponownie w każdej chwili."],
   "dafcff0dbeeedf35": ["Do tej grupy nie można ponownie dodać: ", ["name"], "."],
   "536f22b18be19223": [["count"], " need you"],
+  "2ac7b378ec2ac481": "nowe aktualizacje",
   "97847af4466c09a7": "Ustawienia",
   "51dd7b67241f7b53": "Witaj w Avalon Flow",
   "8ac0e6f2292a442d": "Your team and AI agents, working together.",
@@ -10321,6 +10338,9 @@
   "52412dc288dd82b2": "e.g. Late this week",
   "cdcf2f385a460ef4": "For everyone",
   "898655dad05d9567": "People who can open this list will see this view.",
+  "07e4c9d14847e0f2": ["Usunąć „", ["name"], "”?"],
+  "a89c0fe854b9a7a3": ["Spowoduje to usunięcie dla wszystkich w przestrzeni ", ["space"], "."],
+  "64a8f52958614f1b": ["Szukaj: „", ["text"], "”"],
   "0989618b786b347c": "Chosen earlier",
   "6949d4fa0d4d0a1e": "Attachments did not finish uploading.",
   "ea78606edbb4c2d5": "Couldn't prepare this PDF right now.",

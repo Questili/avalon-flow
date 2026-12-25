@@ -9,6 +9,8 @@ import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { AVALON_ONLY } from "../../../lib/avalonOnly";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { avalonAppShellAtom } from "./avalonChatOnly";
+import { avalonHomeScope, type AvalonHomeTabScope } from "./avalonHomeTab";
+import { subscribeAvalonShellReset } from "./avalonShellReset";
 import { avalonHostAtom, savedAvalonHostAtom } from "./useAvalonHost";
 
 const avalonHomeAtom = Atom.make((get) => {
@@ -36,6 +38,11 @@ export function useAvalonIsHome(): boolean {
 
 export function readAvalonIsHome(): boolean {
   return appAtomRegistry.get(avalonHomeAtom) === "avalon" || AVALON_ONLY;
+}
+
+/** The active company and viewer on Home, or null while Home has not resolved a signed-in company. */
+export function readAvalonHomeScope(): AvalonHomeTabScope | null {
+  return avalonHomeScope(appAtomRegistry.get(avalonHostAtom));
 }
 
 export async function restoreCodingLaunchURL(restore: () => Promise<string | null>) {
@@ -79,10 +86,5 @@ const homeShellAtom = Atom.make((get) => {
  * team), start Home afresh.
  */
 export function installAvalonShellReset(resetToHome: () => void): () => void {
-  let last = appAtomRegistry.get(homeShellAtom);
-  return appAtomRegistry.subscribe(homeShellAtom, (next) => {
-    const changed = last !== null && next !== null && next !== last;
-    last = next;
-    if (changed) resetToHome();
-  });
+  return subscribeAvalonShellReset(appAtomRegistry, homeShellAtom, resetToHome);
 }
