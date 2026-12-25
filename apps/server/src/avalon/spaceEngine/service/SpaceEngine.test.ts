@@ -348,6 +348,22 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
       assert.isString(idOf(added, "deal"));
       assert.deepEqual(yield* openValue("nita"), [inr(50_000), true]);
       assert.deepEqual(yield* openValue("rhea"), [inr(12_395_678), undefined]);
+      // A count of nothing is left out the same way, and one of something is not.
+      const late = Effect.map(page("nita", "tasks"), (view) =>
+        view.blocks
+          .flatMap((block) => (block._tag === "figures" ? block.items : []))
+          .filter((figure) => figure.name === "late")
+          .map((figure) => [figure.value, figure.partly]),
+      );
+      assert.deepEqual(yield* late, []);
+      yield* act("nita", [
+        {
+          do: "add",
+          kind: "tasks",
+          with: { what: "Invented call", owner: "nita", due: "2026-12-01T10:00" },
+        },
+      ]);
+      assert.deepEqual(yield* late, [[1, true]]);
     }).pipe(Effect.provide(layer)),
   );
   it.effect("saves a client, project and task together, or nothing", () =>

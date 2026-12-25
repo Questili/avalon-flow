@@ -40,6 +40,7 @@ import * as EffectWorker from "../../orchestration-v2/EffectWorker.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
 import { provideDeterministicTestRuntime } from "../../../testkit/DeterministicRuntime.ts";
+import * as RoutineModel from "../reader/routineAsk.ts";
 import * as Scheduled from "../scheduled/AvalonScheduled.ts";
 import * as ChatService from "../chat/AvalonChatService.ts";
 import * as ChatHub from "../chat/AvalonChatHub.ts";
@@ -51,7 +52,9 @@ import * as AvalonLead from "./layer.ts";
 import { avalonInstructions } from "./turn/session.ts";
 import { event, harness, seed, orgId } from "./WakeupRunner.testkit.ts";
 
-const runtime = AvalonLead.layerRuntime.pipe(Layer.provide(Scheduled.layer));
+const runtime = AvalonLead.layerRuntime.pipe(
+  Layer.provide(Layer.merge(Scheduled.layer, RoutineModel.layer)),
+);
 const external = Layer.mergeAll(
   Layer.mock(UsageService.UsageService)({}),
   // The lead runtime attaches its memory reader for deferral card taps.

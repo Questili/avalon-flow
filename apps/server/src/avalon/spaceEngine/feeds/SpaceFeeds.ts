@@ -111,6 +111,9 @@ const COMPANIES = 8;
 const SIGN_IN = "Mail with a sign-in code is never read.";
 const CRASHED = "This mail couldn't be read.";
 const NO_READER = "No model could read it just now.";
+/** Said where the mail is set up, for as long as it is so. */
+const NO_MODEL =
+  "No AI model can read its mail right now. The mail waits, and is read once one works. Check Settings, Providers.";
 const UNSURE = "The reader couldn't tell what this mail says.";
 type Meant = ReadonlyMap<string, Found>;
 const NOTHING_MEANT: Meant = new Map();
@@ -1343,7 +1346,14 @@ const make = Effect.gen(function* () {
             Effect.catchTags({ MailReaderUnavailable: () => Effect.succeed("nobody" as const) }),
           );
     if (!(yield* stands(orgId, feed, row))) return;
-    if (reply === "nobody") return { again: yield* later(orgId, feed, row, NO_READER) };
+    if (reply === "nobody") {
+      yield* sql`UPDATE avalon_engine_feeds SET why = ${NO_MODEL}
+        WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND state = 'on'`;
+      return { again: yield* later(orgId, feed, row, NO_READER) };
+    }
+    if (reply !== undefined)
+      yield* sql`UPDATE avalon_engine_feeds SET why = NULL
+        WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND why = ${NO_MODEL}`;
     if (reply?.kind === "other" && anyway === null)
       return yield* finish({ state: "skipped", why: noneIn(company, plan) });
     if (reply?.kind === "unsure") return yield* finish({ state: "held", why: UNSURE });

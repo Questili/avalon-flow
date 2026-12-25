@@ -28,7 +28,7 @@ const together = (a: Total, b: Total): Total => {
   return sum;
 };
 
-/** In the field's own order. Records linked to things this person can't open are one group. */
+/** In the field's own order, or by name where it has none. Records linked to things this person can't open are one group. */
 export const groupsOf = (
   c: C,
   kindName: string,
@@ -78,9 +78,12 @@ export const groupsOf = (
     );
   const place = (one: Group) => {
     if (one.value === "") return Number.MAX_SAFE_INTEGER;
+    if (one.value === NOT_SHOWN && type.t === "link") return Number.MAX_SAFE_INTEGER - 1;
     if (type.t === "bool") return one.value === "true" ? 0 : 1;
     const at = options.findIndex((option) => option.id === one.value);
-    return at === -1 ? Number.MAX_SAFE_INTEGER - 1 : at;
+    return at === -1 ? Number.MAX_SAFE_INTEGER - 2 : at;
   };
-  return out.toSorted((a, b) => place(a) - place(b));
+  return out.toSorted(
+    (a, b) => place(a) - place(b) || a.label.localeCompare(b.label, "en", { numeric: true }),
+  );
 };

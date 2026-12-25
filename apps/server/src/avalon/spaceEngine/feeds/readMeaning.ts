@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import { AvalonDevFakes } from "../../connections/DevFakes.ts";
-import { makeRoutineAsk } from "../../reader/routineAsk.ts";
+import { RoutineModel } from "../../reader/routineAsk.ts";
 import { capText } from "../../text.ts";
 import { fold } from "../../work/nameMatch.ts";
 import { timeIn } from "../../work/money.ts";
@@ -127,11 +127,14 @@ export type MailReader = (
 /** A small model answers in seconds. One that doesn't is taken as none, and the mail is tried later. */
 const READ_WITHIN = "45 seconds";
 /** The rig's fake, else the host's cheapest routine model. With neither, mail waits. */
-export const makeMailReader = Effect.gen(function* (): Effect.fn.Return<MailReader> {
+export const makeMailReader = Effect.gen(function* (): Effect.fn.Return<
+  MailReader,
+  never,
+  RoutineModel
+> {
   const fake = (yield* AvalonDevFakes)?.mailReader;
   if (fake !== undefined) return fake;
-  const ask = yield* makeRoutineAsk;
-  if (ask === undefined) return () => Effect.fail(new MailReaderUnavailable());
+  const { ask } = yield* RoutineModel;
   return Effect.fn("SpaceFeeds.readMeaning")(function* (input: MeaningAsk) {
     return yield* ask(mailMeaningRequest(input)).pipe(
       Effect.catchTags({
