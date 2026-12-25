@@ -160,7 +160,6 @@ export function useAvalonOpenBillsChat() {
     shared?: {
       readonly stage: (key: string) => Promise<string | null>;
       readonly onSaved: () => void;
-      readonly active: () => boolean;
     },
   ) => {
     const result = await runAvalonCommand(appAtomRegistry, avalonClient.chatWithAgent, {
@@ -170,10 +169,8 @@ export function useAvalonOpenBillsChat() {
     if (result._tag !== "Success") return avalonAgentChatProblem(squashAtomCommandFailure(result));
     const { chatId } = result.value;
     if (shared !== undefined) {
-      if (!shared.active()) return AVALON_BILLS.uploadFailed;
       const problem = await shared.stage(avalonDraftKey(environmentId, orgId, chatId));
       if (problem !== null) return problem;
-      if (!shared.active()) return AVALON_BILLS.uploadFailed;
       shared.onSaved();
     }
     const key = readyDraft(environmentId, orgId, chatId, AVALON_BILLS.composer);

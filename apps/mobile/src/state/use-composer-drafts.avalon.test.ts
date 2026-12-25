@@ -14,7 +14,11 @@ import { onTestFinished, vi } from "vite-plus/test";
 const storage = vi.hoisted(() => {
   let document = JSON.stringify({ schemaVersion: 1, drafts: {} });
   let failNext = false;
+  let onWrite: (() => void) | undefined;
   return {
+    onNextWrite(run: () => void) {
+      onWrite = run;
+    },
     failNextWrite() {
       failNext = true;
     },
@@ -42,6 +46,9 @@ const storage = vi.hoisted(() => {
           throw new Error("disk full");
         }
         document = value;
+        const during = onWrite;
+        onWrite = undefined;
+        during?.();
       }
     },
   };
@@ -592,16 +599,127 @@ describe("files shared into a phone chat", () => {
       uri: `content://shared/${name}`,
     })),
   };
-  const stage = () =>
-    avalonSharedFileDraft(batch, key, 50 * 1024 * 1024, mSource, {
-      copy: async ({ name }) => (name === quote.name ? quote : pdf("receipt", receipt.name)),
-      fit: async () => null,
-      persist: async () => quote.fileUri,
-      remove: async () => undefined,
-      own: async () => {
-        throw new Error("a PDF is never made a photo");
-      },
+  const saved = () => decodePersistedComposerState(JSON.parse(storage.read())).drafts[key];
+  const steps = {
+    copy: async ({ name }: { name: string }) =>
+      name === quote.name ? quote : pdf("receipt", receipt.name),
+    fit: async () => null,
+    persist: async () => quote.fileUri,
+    remove: async () => undefined,
+    own: async () => {
+      throw new Error("a PDF is never made a photo");
+    },
+  };
+  const stage = (active = () => true, destination = key) =>
+    avalonSharedFileDraft(batch, destination, 50 * 1024 * 1024, mSource, steps, { active });
+
+  it("keeps shared documents beside an empty message even before the composer mounts", async () => {
+    setup();
+    expect(await stage()).toBeNull();
+    expect(getComposerDraftSnapshot(key).text).toBe("");
+    expect(saved()?.text).toBe("");
+    expect(saved()?.inlineReferences).toBe(false);
+  });
+
+  it("restores only the missing attachment when an earlier receipt survives its removal", async () => {
+    setup();
+    await waitForComposerDraftsLoaded();
+    setComposerDraftText(key, "Check these");
+    expect(await stage()).toBeNull();
+    const first = getComposerDraftSnapshot(key).attachments[0]!;
+    removeComposerDraftAttachment(key, first.id);
+    expect(getComposerDraftSnapshot(key).importedShareIds).toEqual([batch.id]);
+    expect(await stage()).toBeNull();
+    expect(
+      saved()
+        ?.attachments.map((file) => file.name)
+        .toSorted(),
+    ).toEqual([quote.name, receipt.name].toSorted());
+    expect(saved()?.text).toBe("Check these");
+  });
+
+  it("does not also save in the first chat when choosing a different chat after a failed write", async () => {
+    setup();
+    await waitForComposerDraftsLoaded();
+    storage.failNextWrite();
+    expect(await stage()).not.toBeNull();
+    const other = avalonDraftKey(host, "org-1", "chat-2");
+    expect(await stage(() => true, other)).toBeNull();
+    const drafts = decodePersistedComposerState(JSON.parse(storage.read())).drafts;
+    expect(drafts[key]).toBeUndefined();
+    expect(drafts[other]?.attachments).toHaveLength(2);
+  });
+
+  it("undoes Back during the bill draft write without removing edits made in flight", async () => {
+    setup();
+    await waitForComposerDraftsLoaded();
+    setComposerDraftText(key, "Existing");
+    await flushComposerDrafts();
+    let active = true;
+    storage.onNextWrite(() => {
+      active = false;
+      setComposerDraftText(key, "Later text");
     });
+    expect(await stage(() => active)).not.toBeNull();
+    expect(getComposerDraftSnapshot(key)).toMatchObject({ text: "Later text", attachments: [] });
+    expect(saved()).toMatchObject({ text: "Later text", attachments: [] });
+    expect(await stage()).toBeNull();
+    expect(saved()?.attachments).toHaveLength(2);
+    expect(saved()?.text).toBe("Later text");
+  });
+
+  it.each(["image/heic", "image/png"])(
+    "Scan bills makes a readable JPEG for a shared %s not sendable as-is",
+    async (mimeType) => {
+      setup();
+      const file = {
+        uri: "content://camera/42",
+        name: mimeType === "image/heic" ? "scan.heic" : "scan.png",
+        mimeType,
+      };
+      const result = await avalonSharedFileDraft(
+        { id: "bill", files: [file] },
+        key,
+        50 * 1024 * 1024,
+        mSource,
+        {
+          ...steps,
+          copy: async () => ({
+            ...pdf("raw", file.name),
+            mimeType,
+            sizeBytes: mimeType === "image/png" ? 20 * 1024 * 1024 : 4000,
+          }),
+          persist: async (uri) => {
+            if (uri !== "file:///cache/converted.jpg") throw new Error("raw photo");
+            return "file:///documents/t3-composer-attachments/readable.jpg";
+          },
+          own: async (input) => ({
+            ...input,
+            id: "readable",
+            type: "image",
+            previewUri: input.fileUri,
+            sizeBytes: 4000,
+          }),
+        },
+        {
+          active: () => true,
+          bill: {
+            render: async (uri, format) => {
+              if (uri !== pdf("raw", file.name).fileUri || format !== "jpeg")
+                throw new Error("wrong conversion");
+              return { uri: "file:///cache/converted.jpg", sizeBytes: 4000 };
+            },
+            removeTemporary: async () => undefined,
+          },
+        },
+      );
+      expect(result).toBeNull();
+      expect(saved()?.attachments).toMatchObject([
+        { type: "image", mimeType: "image/jpeg", name: "scan.jpg" },
+      ]);
+      expect(saved()?.text).toBe("");
+    },
+  );
 
   it.each([0, 1])(
     "refuses the whole batch with %i slots free and leaves the chat untouched",
@@ -624,10 +742,11 @@ describe("files shared into a phone chat", () => {
     await flushComposerDrafts();
     storage.failNextWrite();
     expect(await stage()).not.toBeNull();
-    const saved = () => decodePersistedComposerState(JSON.parse(storage.read())).drafts[key];
+    expect(getComposerDraftSnapshot(key)).toMatchObject({ text: "Check these", attachments: [] });
+    expect(getComposerDraftSnapshot(key).importedShareIds).toBeUndefined();
     expect(saved()?.attachments).toEqual([]);
     expect(await stage()).toBeNull();
-    expect(saved()?.text).toContain("Check these");
+    expect(saved()?.text).toBe("Check these");
     expect(saved()?.attachments.map((file) => file.name)).toEqual([quote.name, receipt.name]);
     expect(saved()?.importedShareIds).toEqual([batch.id]);
   });

@@ -53,7 +53,10 @@ import { AvalonWorkFrame, AvalonWorkLoading } from "./components/AvalonWorkPiece
 import { useAvalonSharedFileExit } from "./state/avalonSharedFileCopy";
 import type { AvalonSharedBatch } from "./state/avalonSharedFile";
 import { avalonSharedFileDraft } from "./state/avalonStageInBox";
-import { avalonDeviceAttachmentSteps } from "./state/avalonDeviceAttachmentSteps";
+import {
+  avalonBillPhotoSteps,
+  avalonDeviceAttachmentSteps,
+} from "./state/avalonDeviceAttachmentSteps";
 import { useAvalonFileSendMaxBytes } from "./components/AvalonSendToChatSheet";
 import { AvalonSharedFileOffers } from "./AvalonSharedFileScreen";
 import { avalonBillFixParamsOf } from "./state/avalonBillsPick";
@@ -134,9 +137,12 @@ function PrepareBills(
     if (!opened.current) {
       opened.current = true;
       void openBills(environmentId, orgId, reader, {
-        stage: (key) => avalonSharedFileDraft(batch, key, maxBytes, m, avalonDeviceAttachmentSteps),
+        stage: (key) =>
+          avalonSharedFileDraft(batch, key, maxBytes, m, avalonDeviceAttachmentSteps, {
+            active: () => active.current && exit.active(),
+            bill: avalonBillPhotoSteps,
+          }),
         onSaved: exit.saved,
-        active: () => active.current && navigation.isFocused(),
       })
         .then((problem) => {
           if (problem !== null) onFailure(problem);
@@ -146,7 +152,7 @@ function PrepareBills(
     return () => {
       active.current = false;
     };
-  }, [environmentId, orgId, reader, openBills, batch, maxBytes, m, navigation, exit, onFailure]);
+  }, [environmentId, orgId, reader, openBills, batch, maxBytes, m, exit, onFailure]);
   return (
     <AvalonWorkFrame title={AVALON_BILLS.title} onClose={() => navigation.goBack()}>
       <AvalonWorkLoading label="Opening the chat" />

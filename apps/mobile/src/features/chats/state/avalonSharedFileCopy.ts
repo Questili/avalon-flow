@@ -85,6 +85,7 @@ export function useAvalonSharedFileExit(
   });
   return {
     forward,
+    active: () => !forwarded.current && navigation.isFocused(),
     save: hold.save,
     saved: () => {
       forward();

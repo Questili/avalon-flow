@@ -4,6 +4,7 @@ import {
   AVALON_IMPORT_FILE,
   avalonImportFileName,
 } from "@t3tools/client-runtime/avalon/engine/importFile";
+import { AVALON_READ_COPY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_FILE_SEND } from "@t3tools/client-runtime/avalon/avalonFileSend";
 import { AVALON_FILES } from "@t3tools/client-runtime/avalon/avalonFiles";
 import type { EnvironmentId, AvalonOrgId } from "@t3tools/contracts";
@@ -19,7 +20,7 @@ import {
   AvalonSendToChatSheet,
   useAvalonFileSendMaxBytes,
 } from "./components/AvalonSendToChatSheet";
-import { AvalonWorkFrame } from "./components/AvalonWorkPieces";
+import { AvalonGateView, AvalonWorkFrame } from "./components/AvalonWorkPieces";
 import { useEngineMayImport } from "./engine/importCalls";
 import {
   AVALON_SHARED_FILE,
@@ -28,6 +29,8 @@ import {
 } from "./state/avalonSharedFile";
 import { useAvalonSharedFileExit } from "./state/avalonSharedFileCopy";
 import { targetOf } from "./components/AvalonFormShell";
+import { avalonClient } from "./state/avalonClient";
+import { useAvalonGate } from "./state/useAvalonHost";
 import { avalonDraftKey } from "./state/avalonDraftKey";
 import { avalonSharedFileDraft } from "./state/avalonStageInBox";
 import { avalonDeviceAttachmentSteps } from "./state/avalonDeviceAttachmentSteps";
@@ -71,7 +74,11 @@ export function AvalonSharedFileOffers(props: {
   const { files } = batch;
   const exit = useAvalonSharedFileExit(batch);
   const target = { environmentId, orgId };
-  const { canPost, canChange } = useAvalonFilesChanges(target, m);
+  const { canChange } = useAvalonFilesChanges(target, m);
+  const postGate = useAvalonGate(
+    avalonClient.send.permissionStateAtom(environmentId),
+    environmentId,
+  );
   // Saving starts where a file with no other home is filed: Unfiled, else the top.
   const top = useAtomValue(avalonFiles.list({ environmentId, input: { orgId } }));
   const unfiled = AsyncResult.isSuccess(top)
@@ -84,7 +91,7 @@ export function AvalonSharedFileOffers(props: {
   const canScan = useAvalonCanScanBills(target);
   const offers = avalonSharedOffers(files, {
     save: canChange,
-    post: canPost,
+    post: postGate === null,
     scan: canScan,
   });
   const base = { environmentId: String(environmentId), orgId: String(orgId) };
@@ -101,6 +108,16 @@ export function AvalonSharedFileOffers(props: {
       <Text textRole="body" className="px-1">
         {files.map((file) => file.name).join("\n")}
       </Text>
+      {offers.length === 0 &&
+      (!canImport || rows === null) &&
+      !props.problem &&
+      postGate !== null ? (
+        <AvalonGateView
+          gate={postGate}
+          label={m(AVALON_SHARED_FILE.title)}
+          refused={{ title: m(AVALON_READ_COPY.refused), detail: m(AVALON_READ_COPY.refusedHelp) }}
+        />
+      ) : null}
       <ListSection>
         {offers.includes("files") ? (
           <ListRow
@@ -159,6 +176,7 @@ export function AvalonSharedFileOffers(props: {
               maxBytes,
               m,
               avalonDeviceAttachmentSteps,
+              { active: exit.active },
             );
             return problem === null ? { _tag: "staged" } : { _tag: "refused", message: problem };
           }}

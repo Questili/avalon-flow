@@ -184,9 +184,9 @@ export function avalonSharedFileHold(
 }
 
 /** Copy in order and roll back only temporary drafts if one file couldn't be read. */
-export async function avalonSharedCopies<T>(
-  files: ReadonlyArray<AvalonSharedFile>,
-  copy: (file: AvalonSharedFile) => Promise<T>,
+export async function avalonSharedCopies<File extends AvalonSharedFile, T>(
+  files: ReadonlyArray<File>,
+  copy: (file: File) => Promise<T>,
   remove: (draft: T) => Promise<void>,
 ) {
   const drafts: T[] = [];
