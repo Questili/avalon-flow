@@ -665,6 +665,7 @@ const moveDoable = (asking: Asking, kind: CKind, id: string): AvalonEngineDoable
     confirm: final || (move.tap === true && (adds === undefined || each)),
     ...(final ? { final } : {}),
     ...(move.to === "previous" ? {} : { to: move.to }),
+    ...(stays && (move.clears?.length ?? 0) > 0 ? { empties: true } : {}),
     ...(adds === undefined || each || !asking.rights.opens(adds) ? {} : { makes: adds }),
     ...(adds === undefined || !each
       ? {}

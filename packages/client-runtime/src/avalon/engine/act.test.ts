@@ -103,16 +103,35 @@ it("tells what a step does by the stages of its Space, whatever its words are", 
   ];
   const does = (act: Partial<AvalonEngineDoable>, stage = "b") =>
     avalonActDoes({ id: "m", asks: [], confirm: false, ...act }, stages, stage);
+  const asked = (type: string) => ({ need: true, type: { _tag: type } }) as never;
   expect(does({ to: "c" })).toBe("finish");
   expect(does({ to: "d" })).toBe("drop");
-  expect(does({ to: "e", confirm: true })).toBe("drop");
+  expect(does({ to: "e" })).toBe("void");
   expect(does({ to: "b" }, "a")).toBe("on");
   expect(does({ to: "a" })).toBe("back");
   expect(does({ to: "b" }, "d")).toBe("back");
   expect(does({})).toBe("back");
-  expect(does({ to: "b", asks: [{} as never] })).toBe("ask");
+  expect(does({ to: "b", asks: [asked("money")] })).toBe("amount");
+  expect(does({ to: "b", asks: [asked("date")] })).toBe("day");
+  expect(does({ to: "b", asks: [asked("money"), asked("date")] })).toBe("ask");
+  expect(does({ to: "b", empties: true })).toBe("takeOut");
   expect(does({ to: "b" })).toBe("change");
   expect(does({ id: "reverse", confirm: true })).toBe("remove");
+});
+
+it("tells apart the steps between the first stage and the finished ones, wherever a record stands", () => {
+  const stages = ["a", "b", "c", "d", "e", "f"].map((id) => ({ id, label: id, done: id >= "e" }));
+  const does = (to: string, stage: string) =>
+    avalonActDoes({ id: "m", asks: [], confirm: false, to }, stages, stage);
+  for (const stage of ["a", "b", "c", "d"])
+    expect(
+      ["a", "b", "c", "d", "e", "f"].map((to) => (to === stage ? null : does(to, stage))),
+    ).toEqual(
+      ["back", "begin", "on", "wait", "finish", "drop"].map((one, at) =>
+        stages[at]!.id === stage ? null : one,
+      ),
+    );
+  expect(does("c", "f")).toBe("back");
 });
 
 it("starts fields again from the record picked on a new one, and blank while nothing says", () => {
