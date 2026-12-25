@@ -45,6 +45,7 @@ import type {
   SpaceVersion,
   Who,
 } from "../types.ts";
+import { updateStarters } from "./automatic.ts";
 import { patchBody, problem, readBody, treeOf, type BodyPatch, type ProblemLine } from "./body.ts";
 import type { makeJoinedChecks } from "./joinedChecks.ts";
 import { itselfBriefly, itselfSays, named, needsOf, whoOpens } from "./can.ts";
@@ -1518,6 +1519,9 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       };
       const state = yield* stateOf(draft, []);
       const { def, c, company, sources } = state;
+      // The publish lock checks this snapshot, not the one read before preparing the restore.
+      if (!awakeSources(company).some((one) => one.space === space && one.version === over))
+        continue;
       if (state.problems.length || def === undefined || c === undefined)
         return yield* invalid(
           state.problems[0]?.say ?? "That version can't be read any more, so nothing changed.",
@@ -1639,6 +1643,15 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
 
   return {
     store,
+    updateStarters: (asker: Asker) =>
+      kept(
+        Effect.andThen(
+          owners(asker),
+          updateStarters(asker, { ...deps, store }, (space) =>
+            goingBack.has(placeKey(asker.orgId, space)),
+          ),
+        ),
+      ),
     /** Drafts that aren't live yet, for an owner to open. */
     draftCards: (asker: Asker) =>
       kept(

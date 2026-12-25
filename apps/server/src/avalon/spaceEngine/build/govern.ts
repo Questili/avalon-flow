@@ -417,10 +417,10 @@ export const makeSpaceGovern = (deps: Governing) => {
     const { named } = yield* naming(asker.orgId);
     return {
       name: readBody(space, all[0]!.body).def?.name ?? space,
-      versions: all.map(({ version, by, at, why, said, backTo }): AvalonEngineVersion => ({
+      versions: all.map(({ version, by, at, why, said, backTo, ready }): AvalonEngineVersion => ({
         version,
         at,
-        by: named(by),
+        by: ready?.automatic ? { id: "avalon", name: "Avalon Flow" } : named(by),
         ...(why === null ? {} : { why }),
         says: [...said],
         live: version === live,
@@ -667,7 +667,10 @@ export const makeSpaceGovern = (deps: Governing) => {
       notes: found.map(({ seq, at, by, note }): AvalonEngineNote => ({
         seq,
         at,
-        by: named(by),
+        by:
+          note.did === "published" && note.ready?.automatic
+            ? { id: "avalon", name: "Avalon Flow" }
+            : named(by),
         say: noteSays(note, (id) => named(id).name),
       })),
       ...(last === undefined || found.length < NOTES_PAGE ? {} : { next: last.seq }),
@@ -1098,6 +1101,7 @@ const NOTES_PAGE = 50;
 const noteSays = (note: SpaceNote, name: (id: string) => string): string => {
   switch (note.did) {
     case "published":
+      if (note.ready?.automatic) return `Updated automatically to version ${note.version}.`;
       return note.backTo !== undefined
         ? `Went back to version ${note.backTo}, as version ${note.version}.`
         : note.version === 1

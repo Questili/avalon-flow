@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
   AVALON_COMPANY,
+  AVALON_COUNTRY_FIRST,
   AVALON_COMPANY_SETTINGS,
   avalonCompanyCountrySuggestion,
   avalonCompanyDraftEdit,
@@ -13,7 +14,6 @@ import {
   avalonDeviceRegion,
 } from "@t3tools/client-runtime/avalon/avalonCompanyProfile";
 import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
-import { AVALON_MONEY } from "@t3tools/client-runtime/avalon/avalonMoney";
 import { avalonZoneLabel, avalonZoneName } from "@t3tools/client-runtime/avalon/avalonTimeZone";
 import { EnvironmentId, AvalonOrgId, type AvalonCompanyProfile } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -174,8 +174,8 @@ function Profile(
       </View>
       {canEdit ? (
         <ListSection
-          {...(waiting ? { title: AVALON_MONEY.countryFirst.title } : {})}
-          {...(!empty && !profile.country ? { footer: AVALON_MONEY.countryFirst.detail } : {})}
+          {...(waiting ? { title: m(AVALON_COUNTRY_FIRST.title) } : {})}
+          {...(!empty && !profile.country ? { footer: m(AVALON_COUNTRY_FIRST.detail) } : {})}
         >
           {offer === null || region === null ? null : (
             <ListActionRow

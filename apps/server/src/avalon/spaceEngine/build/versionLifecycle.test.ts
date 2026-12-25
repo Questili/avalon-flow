@@ -31,6 +31,7 @@ import { compileSources } from "../company.ts";
 import { brokenStories } from "../examples.ts";
 import { yaml } from "../yaml.ts";
 import { patchBody, treeOf } from "./body.ts";
+import { harmless } from "./automatic.ts";
 import { joinReady } from "./newerJoin.ts";
 import { fullCheck } from "../checker/full.ts";
 import { LEAVE } from "../fixtures/leave.ts";
@@ -1467,6 +1468,125 @@ const OWNERS: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
 const BOTH: Readonly<Record<string, string>> = { bank: "“stale” on wallets" };
 /** Lists each side added to: theirs keeps its own words, with what is new put in. */
 const JOINED = new Set(["screens.home.accounts.show"]);
+
+it("a harmless label never excuses a change to money, access, a default or what was visible", () => {
+  const before = {
+    space: "sales",
+    name: "Sales",
+    kinds: {
+      sales: { fields: { state: { type: "choice", of: ["open", "paid"] } } },
+    },
+    figures: { total: "sum(sales.cost)" },
+    screens: { sale: { of: "sales", top: { record: [] } } },
+  };
+  const after = { ...before, icon: "people" };
+  assert.isTrue(harmless(before, after));
+  assert.isFalse(harmless(before, { ...after, figures: { total: "sum(sales.net)" } }));
+  assert.isFalse(harmless(before, { ...after, roles: { team: { sales: { see: "all" } } } }));
+  assert.isFalse(
+    harmless(before, {
+      ...after,
+      kinds: {
+        sales: { fields: { state: { type: "choice", of: ["paid", "open"] } } },
+      },
+    }),
+  );
+  assert.isFalse(
+    harmless(before, { ...after, screens: { sale: { of: "sales", top: { record: ["state"] } } } }),
+  );
+});
+
+it.effect("only harmless ready-made updates go live once, and Undo survives another start", () =>
+  Effect.gen(function* () {
+    const { build, seedLive, store } = yield* setup(passCheck);
+    const space = "clients";
+    yield* seedLive(
+      starterSources().map((one) =>
+        [space, "plans", "bank", "spending"].includes(one.space)
+          ? { ...one, body: FIRST(one.space) }
+          : one,
+      ),
+    );
+    const dev = by("dev", false);
+    assert.strictEqual((yield* Effect.flip(build.updateStarters(dev))).reason, "not_allowed");
+    yield* build.updateStarters(rhea);
+    yield* build.updateStarters(meera);
+    const versions = yield* store.versions(orgId, space);
+    assert.lengthOf(versions, 2);
+    assert.include(versions[0], { body: nowReady(space), by: "rhea" });
+    const seen = yield* build.newer(rhea, space, true);
+    assert.deepInclude(seen.applied, { space, previous: 1, version: 2 });
+    assert.isUndefined(seen.offer);
+    yield* build.dismissNewer(rhea, { space, revision: seen.applied!.revision });
+    assert.deepEqual(yield* build.newer(rhea, space, true), {});
+    assert.deepEqual(yield* build.newer(meera, space, true), seen);
+    for (const other of ["plans", "bank", "spending"]) {
+      assert.lengthOf(yield* store.versions(orgId, other), 1);
+      assert.isDefined((yield* build.newer(rhea, other)).offer);
+    }
+    yield* build.restore(meera, { space, version: 1, over: 2 });
+    yield* build.updateStarters(rhea);
+    assert.deepEqual(yield* build.newer(meera, space, true), {});
+    const undone = yield* store.versions(orgId, space);
+    assert.lengthOf(undone, 3);
+    assert.include(undone[0], { body: FIRST(space), backTo: 1 });
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a harmless update waits through a pause, an unfinished check and an unknown release",
+  () =>
+    Effect.gen(function* () {
+      const space = "clients";
+      const checks: CheckAsk[] = [];
+      const { build, seedLive, store, engine } = yield* setup((ask) => {
+        checks.push(ask);
+        return Stream.empty;
+      });
+      const older = starterSources().map((one) =>
+        one.space === space ? { ...one, body: FIRST(space) } : one,
+      );
+      yield* seedLive(older);
+      yield* engine.pause(as("rhea"), { orgId, space, paused: true });
+      yield* build.updateStarters(rhea);
+      assert.isEmpty(checks);
+      yield* engine.pause(as("rhea"), { orgId, space, paused: false });
+      yield* build.updateStarters(rhea);
+      assert.lengthOf(checks, 1);
+      assert.strictEqual(checks[0]?.depth, "full");
+      assert.lengthOf(yield* store.versions(orgId, space), 1);
+      const future = nowReady(space).replace("Contact people", "Team members");
+      const company = yield* store.company(orgId);
+      const done = yield* store.publish(orgId, {
+        sources: older.map((one) =>
+          one.space === space ? { space, version: 2, body: future } : one,
+        ),
+        over: company.definition,
+        by: "rhea",
+        checkId: "seed-check",
+        notes: [{ did: "published", space, version: 2, said: [], ready: {} }],
+      });
+      assert.isTrue(done.ok);
+      yield* build.updateStarters(rhea);
+      assert.lengthOf(checks, 1);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a draft arriving during a harmless update keeps the live Space as it was", () =>
+  Effect.gen(function* () {
+    const { build, seedLive, store, race, drafts } = yield* setup(passCheck);
+    const space = "clients";
+    const body = FIRST(space);
+    yield* seedLive(starterSources().map((one) => (one.space === space ? { ...one, body } : one)));
+    const mine = body.replace("name: Clients", "name: Customers");
+    race.publishing = drafts
+      .save({ space, orgId, body: mine, by: "meera", rev: 1, at: 1, keepBoth: [] }, undefined)
+      .pipe(Effect.orDie, Effect.asVoid);
+    yield* build.updateStarters(rhea);
+    assert.strictEqual((yield* drafts.get(orgId, space))?.body, mine);
+    assert.lengthOf(yield* store.versions(orgId, space), 1);
+  }).pipe(Effect.provide(layer)),
+);
 
 it.effect.each(["bank", "spending"])(
   "an owner takes what is new in a ready-made %s, and all they changed themselves stays",

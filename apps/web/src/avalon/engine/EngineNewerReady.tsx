@@ -42,11 +42,14 @@ export function EngineNewerOffer(
       <ManageNotice online may problem={problem} />
       {update.onPage ? (
         <EngineChangeNotice
-          message={m(
-            AVALON_ENGINE_MANAGE_COPY.newFor(name, lines.map((line) => m(line)).join(" ")),
-          )}
-          busy={busy}
-          review={() => void review(false)}
+          undo={!!update.undo}
+          message={
+            update.undo
+              ? m(AVALON_ENGINE_MANAGE_COPY.automatic(name))
+              : m(AVALON_ENGINE_MANAGE_COPY.newFor(name, lines.map((line) => m(line)).join(" ")))
+          }
+          busy={busy || !online || !may}
+          review={update.undo ?? (() => void review(false))}
           dismiss={dismiss}
         />
       ) : (

@@ -59,16 +59,6 @@ export const AVALON_MONEY = {
     detail:
       "Owners keep Money and decide who sees it. Ask one of them if you need something from it.",
   },
-  /** A company made new records no money until its country is chosen (`countryNeeded`). */
-  countryFirst: {
-    title: "Choose your country",
-    detail: "Choose your company's country first, so amounts, tax and dates read right.",
-  },
-  countryFirstMember: {
-    title: "Not set up yet",
-    detail: "An owner chooses the company's country first, so amounts, tax and dates read right.",
-  },
-  chooseCountry: "Open Company details",
   /** Cash in the bank, as one line, before Avalon has any statement or recorded money to show. */
   noBank: "No bank statement yet",
   /** The Expenses row's quiet line: "₹32,590 spent this month". */
