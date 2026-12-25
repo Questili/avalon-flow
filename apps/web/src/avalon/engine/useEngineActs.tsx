@@ -35,7 +35,7 @@ import { AvalonSettingsDialog } from "../settings/AvalonSettingsControls";
 import { avalonHoldPlace } from "../avalonFocus";
 import { avalonRowActs } from "../avalonRowMotion";
 import { closeAvalonUndo, toastAvalonDone, toastAvalonUndo } from "../avalonUndoToast";
-import { ENGINE_UNDO_FOR, engineTakeBack } from "./engineAddUndo";
+import { ENGINE_UNDO_FOR, engineTakeBack, engineUndoPlace } from "./engineAddUndo";
 import { useEngineAhead, type EngineAhead } from "./engineAhead";
 import { EngineFormDialog, Refusal } from "./EngineFormDialog";
 import type { EngineHost } from "./engineHost";
@@ -100,6 +100,7 @@ export function useEngineActs(input: {
   } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const ahead = useEngineAhead(host);
+  const place = engineUndoPlace(host);
 
   const { page } = input;
   const may = host.online && host.may && host.made !== true && !page.space.paused;
@@ -155,6 +156,7 @@ export function useEngineActs(input: {
       return toastAvalonUndo({
         title: stage === undefined ? gt`Added` : `${stage}: ${row?.title}`,
         timeout: ENGINE_UNDO_FOR,
+        place,
         undone: stage === undefined ? gt`Removed` : gt`Put back`,
         undo:
           undo &&
@@ -179,6 +181,7 @@ export function useEngineActs(input: {
       toastAvalonUndo({
         title: gt`Added`,
         timeout: ENGINE_UNDO_FOR,
+        place,
         undone: gt`Removed`,
         undo: async () => (await engineTakeBack(host, back, m)).why,
       });
@@ -230,6 +233,7 @@ export function useEngineActs(input: {
     toastAvalonUndo({
       title: stage === undefined ? gt`Saved` : `${stage}: ${row.title}`,
       timeout: ENGINE_UNDO_FOR,
+      place,
       undone: gt`Put back`,
       undo:
         undo === null

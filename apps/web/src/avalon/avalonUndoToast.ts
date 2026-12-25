@@ -11,16 +11,22 @@ interface Notice {
 }
 let notice: Notice | undefined;
 
-interface Company {
+/** A company, and who the person is in it: undefined until the host has answered. */
+export interface AvalonUndoPlace {
   readonly environmentId: string;
   readonly orgId: string;
+  readonly personId: string | undefined;
 }
-let shown: (Company & { readonly personId: string | undefined }) | undefined;
+let shown: AvalonUndoPlace | undefined;
 /** Goes up when another company, or another person in it, comes on screen. */
 let switches = 0;
-const isOther = (company: Company) =>
+const isElsewhere = (place: AvalonUndoPlace) =>
   shown !== undefined &&
-  (shown.environmentId !== company.environmentId || shown.orgId !== company.orgId);
+  (shown.environmentId !== place.environmentId ||
+    shown.orgId !== place.orgId ||
+    (shown.personId !== undefined &&
+      place.personId !== undefined &&
+      shown.personId !== place.personId));
 
 const say = (
   mine: Notice,
@@ -69,12 +75,9 @@ export const closeAvalonUndo = () => {
 };
 
 /** Whose company is on screen, and as whom: what was done in another can't be undone from there. */
-export const avalonUndoIn = (now: NonNullable<typeof shown>) => {
-  const moved = isOther(now);
-  // Who it is isn't known until the host has answered.
-  const personId = now.personId ?? (moved ? undefined : shown?.personId);
-  const left = moved || (shown?.personId !== undefined && shown.personId !== personId);
-  shown = { ...now, personId };
+export const avalonUndoIn = (now: AvalonUndoPlace) => {
+  const left = isElsewhere(now);
+  shown = left ? now : { ...now, personId: now.personId ?? shown?.personId };
   if (!left) return;
   switches += 1;
   if (notice === undefined) return;
@@ -93,12 +96,12 @@ export const toastAvalonUndo = (input: {
   readonly timeout: number;
   readonly undo: (() => Promise<string | null | { readonly detail: string } | undefined>) | null;
   readonly undone: string;
-  /** Where it was done, when that may not be the company on screen by now. */
-  readonly company?: Company;
+  /** Where and as whom it was done, when a save may land after that has left the screen. */
+  readonly place?: AvalonUndoPlace;
 }) => {
-  const { undo, undone, company, ...what } = input;
+  const { undo, undone, place, ...what } = input;
   const mine: Notice = { undo: null };
-  if (undo === null || (company !== undefined && isOther(company))) return say(mine, what);
+  if (undo === null || (place !== undefined && isElsewhere(place))) return say(mine, what);
   const at = switches;
   const run = () => {
     if (mine.undo === null) return;

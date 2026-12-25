@@ -1,9 +1,20 @@
 import { avalonUndoSays, type AvalonAdded } from "@t3tools/client-runtime/avalon/engine/added";
 import type { useMessages } from "gt-react";
 
+import type { AvalonUndoPlace } from "../avalonUndoToast";
 import type { EngineHost } from "./engineHost";
 
 export const ENGINE_UNDO_FOR = 10_000;
+
+/** Whose company a save is made in, and as whom: read before it is sent, as either may change. */
+export const engineUndoPlace = ({
+  target,
+  me,
+}: Pick<EngineHost, "target" | "me">): AvalonUndoPlace => ({
+  environmentId: target.environmentId,
+  orgId: target.orgId,
+  personId: me === "" ? undefined : me,
+});
 
 /** Takes back a record just added, and leaves its page when nothing of it is left. */
 export const engineTakeBack = async (

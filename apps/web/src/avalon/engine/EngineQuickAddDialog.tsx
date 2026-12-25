@@ -11,7 +11,7 @@ import { useNowMinuteMs } from "../useAvalonClock";
 import { useAvalonHostAt } from "../useAvalonHost";
 import { useAvalonCompanyCountry, useAvalonHomeCurrency } from "../useAvalonCompany";
 import { useAvalonWorkDirectory } from "../useAvalonWork";
-import { ENGINE_UNDO_FOR, engineTakeBack } from "./engineAddUndo";
+import { ENGINE_UNDO_FOR, engineTakeBack, engineUndoPlace } from "./engineAddUndo";
 import { LiveListRead, useAvalonEngineAct, type EngineHost } from "./engineHost";
 import { EngineFormDialog } from "./EngineFormDialog";
 import {
@@ -93,6 +93,7 @@ export function EngineQuickAddForm(props: {
   const gt = useGT();
   const m = useMessages();
   const currency = avalonRowCurrency(about) ?? host.currency;
+  const place = engineUndoPlace(host);
 
   return (
     <EngineFormDialog
@@ -116,7 +117,7 @@ export function EngineQuickAddForm(props: {
           timeout: ENGINE_UNDO_FOR,
           undone: gt`Removed`,
           undo: async () => (await engineTakeBack(host, added, m)).why,
-          company: host.target,
+          place,
         });
       }}
       onClose={props.onClose}

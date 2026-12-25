@@ -7,7 +7,7 @@ import {
   type AvalonEnginePageView,
 } from "@t3tools/contracts";
 import { useState } from "react";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
@@ -317,7 +317,56 @@ describe("EnginePage", () => {
     ]);
   });
 
+  it("offers no Undo for a save that lands once another company or person is on screen", async () => {
+    const place = { environmentId: "env", orgId: "org", personId: "person_rhea" };
+    onTestFinished(() => avalonUndoIn(place));
+    avalonUndoIn(place);
+    const answers: Array<() => void> = [];
+    const act: EngineHost["act"] = () =>
+      new Promise((resolve) =>
+        answers.push(() =>
+          resolve({
+            _tag: "done",
+            seq: 420,
+            wrote: [{ id: "items:7", kind: "items", rev: 1 }],
+          }),
+        ),
+      );
+    const undo = page.getByRole("button", { name: "Undo" });
+    const save = async () => {
+      const dialog = page.getByRole("dialog", { name: "Add item" });
+      await dialog.getByRole("textbox", { name: "Name" }).fill("Blue thread");
+      await dialog.getByRole("button", { name: "Add", exact: true }).click();
+      await expect.poll(() => answers.length).toBe(1);
+    };
+    const list = (host: Partial<EngineHost>) => (
+      <ToastProvider>
+        <Screen view={AVALON_ENGINE_SAMPLES.emptySpace} host={{ act, ...host }} />
+      </ToastProvider>
+    );
+    {
+      await using screen = await render(list({}));
+      await screen.getByRole("button", { name: "Add item" }).first().click();
+      await save();
+      avalonUndoIn({ ...place, orgId: "other" });
+      answers.pop()!();
+      await expect.element(page.getByText("Added", { exact: true })).toBeVisible();
+      expect(undo.elements()).toEqual([]);
+    }
+    avalonUndoIn(place);
+    await using screen = await render(<QuickAdd host={{ act }} />);
+    await save();
+    // The form is drawn again as whoever is there now, and the save is still the first person's.
+    avalonUndoIn({ ...place, personId: "person_zoya" });
+    await screen.rerender(<QuickAdd host={{ act, me: "person_zoya" }} />);
+    answers.pop()!();
+    await expect.element(page.getByText("Added", { exact: true })).toBeVisible();
+    expect(undo.elements()).toEqual([]);
+  });
+
   it("offers a quick add's Undo only while its own company and person are on screen", async () => {
+    const place = { environmentId: "env", orgId: "org", personId: "person_rhea" };
+    onTestFinished(() => avalonUndoIn(place));
     const sent: Array<string | undefined> = [];
     const act: EngineHost["act"] = async ([command]) => {
       sent.push(command?.do);
@@ -352,9 +401,9 @@ describe("EnginePage", () => {
     await add();
     await expect.element(undo).toBeVisible();
     // The host answers who this is, and then it is somebody else.
-    avalonUndoIn({ environmentId: "env", orgId: "org", personId: "rhea" });
+    avalonUndoIn(place);
     await expect.element(undo).toBeVisible();
-    avalonUndoIn({ environmentId: "env", orgId: "org", personId: "zoya" });
+    avalonUndoIn({ ...place, personId: "person_zoya" });
     await expect.element(undo).not.toBeInTheDocument();
     expect(sent).toEqual(["add", "add", "add"]);
   });
