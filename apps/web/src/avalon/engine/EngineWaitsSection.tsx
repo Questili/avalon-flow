@@ -1,5 +1,6 @@
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { AVALON_BILLS } from "@t3tools/client-runtime/avalon/avalonBills";
+import { avalonMoneyText } from "@t3tools/client-runtime/avalon/avalonLists";
 import {
   type AvalonOpenBillBatch,
   avalonSpaceWaitParts,
@@ -106,6 +107,11 @@ export function EngineWaitsSection(props: {
                     {rest}
                   </span>
                 </div>
+                {item.amount === undefined ? null : (
+                  <span className="shrink-0 text-sm font-medium text-foreground tabular-nums">
+                    {avalonMoneyText(item.amount)}
+                  </span>
+                )}
                 <ChevronRightIcon
                   aria-hidden
                   className="size-4 shrink-0 text-muted-foreground/60 rtl:rotate-180"

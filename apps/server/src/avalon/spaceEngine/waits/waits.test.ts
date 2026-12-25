@@ -573,6 +573,81 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
       }).pipe(Effect.provide(makeLayer())),
   );
 
+  // Where a rule, or a record's rules together, name two amounts, neither is surely the one.
+  const RENTS = `
+space: clinic
+name: Rents
+kinds:
+  rents:
+    title: label
+    currency: own
+    fields:
+      label: { type: text, need: true }
+      total: { type: money, need: true }
+      paid: { type: money, need: true }
+    values: { left: "total - paid" }
+    done: "left = 0"
+    waits:
+      one: { on: added_by, while: "(label = 'one' or label = 'two rules') and left != 0" }
+      twice: { on: added_by, while: "label = 'same twice' and left > 0 and left != 0" }
+      paid_first: { on: added_by, while: "label = 'paid first' and paid > 0 and left != 0" }
+      left_first: { on: added_by, while: "label = 'left first' and left != 0 and paid > 0" }
+      other: { on: added_by, while: "label = 'two rules' and paid != 0" }
+`;
+  it.effect("says how much is still to pay, and nothing where money isn't what it waits for", () =>
+    Effect.gen(function* () {
+      yield* seedOrg(RENTS);
+      const usd = (minor: number) => ({ minor, currency: "USD" });
+      const bought = { currency: "USD", bought: "2026-12-20" };
+      yield* actAs(rhea, [
+        {
+          do: "add",
+          kind: "expenses",
+          as: "power",
+          with: { ...bought, what: "Power", amount: usd(9_000) },
+        },
+        {
+          do: "add",
+          kind: "money_out",
+          with: {
+            expense: "$power",
+            how: "company paid",
+            amount: usd(2_500),
+            paid_on: "2026-12-21",
+          },
+        },
+        {
+          do: "add",
+          kind: "expenses",
+          with: { ...bought, what: "Shoes", amount: usd(4_000), funded_by: dev, payback: "owed" },
+        },
+        {
+          do: "add",
+          kind: "tasks",
+          with: { what: "Call the plumber", owner: rhea, due: "2026-12-22" },
+        },
+        ...["one", "same twice", "paid first", "left first", "two rules"].map(
+          (label): AvalonEngineCommand => ({
+            do: "add",
+            kind: "rents",
+            with: { currency: "USD", label, total: usd(9_000), paid: usd(2_500) },
+          }),
+        ),
+      ]);
+      const { items } = yield* decodeWaitsResult(yield* encodeWaitsResult(yield* waitingOn(rhea)));
+      assert.deepStrictEqual(Object.fromEntries(items.map((item) => [item.title, item.amount])), {
+        Power: usd(6_500),
+        Shoes: usd(4_000),
+        "Call the plumber": undefined,
+        one: usd(6_500),
+        "same twice": usd(6_500),
+        "paid first": undefined,
+        "left first": undefined,
+        "two rules": undefined,
+      });
+    }).pipe(Effect.provide(makeLayer())),
+  );
+
   it.effect(
     "feeds Waiting on you, AvalonOpen counts, and per-Space badges across live Spaces without leaks",
     () =>

@@ -4,6 +4,7 @@ import {
   type AvalonDueElsewhere,
   type AvalonEngineWaitItem,
   type AvalonEngineWaitsResult,
+  type AvalonSignedMoney,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -23,7 +24,7 @@ import { PRIVATE } from "../service/shapes.ts";
 import { spaceStore } from "../service/SpaceRecords.ts";
 import { kindWords } from "../service/words.ts";
 import * as Sight from "../sight.ts";
-import { Query, SHOWN, type Lens, type Statement } from "../sql.ts";
+import { fromSql, Query, SHOWN, type Lens, type Statement } from "../sql.ts";
 import { namesOf, readCatalog, type Catalog } from "../store/catalog.ts";
 import { holding } from "../store/held.ts";
 import { onceInSession, withReadSession } from "../store/readSession.ts";
@@ -54,6 +55,8 @@ export interface SpaceWaitItem {
   /** Set for a moment when its reader's own clock shows another one then. */
   readonly elsewhere?: AvalonDueElsewhere;
   readonly say: string | undefined;
+  /** What it waits for in money, when `readSpaceWaits` was asked and its reader may know. */
+  readonly amount?: AvalonSignedMoney;
   /** `open` waits with no day of its own; `undated` could have one and doesn't yet. */
   readonly state: "late" | "today" | "coming" | "open" | "undated";
   readonly daysOverdue: number | null;
@@ -338,6 +341,34 @@ type WaitRow = {
   readonly due: string | null;
   readonly title: string | number | null;
   readonly about: ReadonlyArray<string | null>;
+  readonly amount: AvalonSignedMoney | undefined;
+};
+/** The record's own amount a rule holds to nothing: never one inside a sum or through a link. */
+const heldToNothing = (rule: Node | undefined): ReadonlyArray<Node & { op: "field" | "value" }> => {
+  switch (rule?.op) {
+    case "and":
+    case "or":
+      return [...heldToNothing(rule.a), ...heldToNothing(rule.b)];
+    case "not":
+      return heldToNothing(rule.a);
+    case "cmp": {
+      const isNothing = (one: Node) => one.op === "lit" && one.v === 0;
+      const left = isNothing(rule.b) ? rule.a : isNothing(rule.a) ? rule.b : undefined;
+      if (left?.op !== "value" && left?.op !== "field") return [];
+      return left.ty.t === "money" && left.ty.cur !== "each" ? [left] : [];
+    }
+    default:
+      return [];
+  }
+};
+/**
+ * The amount a wait is for: the one its own `while`, else what its kind is done by, holds to
+ * nothing, as in "to_pay != 0". Of two, or of "paid < amount", none is surely what is left.
+ */
+const amountOf = (kind: CKind, wait: Wait) => {
+  const own = heldToNothing(wait.while);
+  const [first, ...rest] = own.length > 0 ? own : heldToNothing(kind.done);
+  return rest.every((one) => one.name === first?.name) ? first : undefined;
 };
 /** What waits by one rule, whom on and until when, as `who` may know it. */
 const rowsOver = Effect.fn("SpaceWaits.rows")(function* (
@@ -349,6 +380,7 @@ const rowsOver = Effect.fn("SpaceWaits.rows")(function* (
   input: {
     readonly title?: Node | undefined;
     readonly about?: ReadonlyArray<Node | undefined>;
+    readonly amount?: Node | undefined;
     readonly on?: string | undefined;
     readonly dueBy?: string | undefined;
     readonly ids?: ReadonlyArray<string> | undefined;
@@ -382,44 +414,55 @@ const rowsOver = Effect.fn("SpaceWaits.rows")(function* (
     moment,
     kind,
     wait,
-    [input.title, stage, ...(input.about ?? [])],
+    [input.title, stage, input.amount, ...(input.about ?? [])],
     ids,
     isAsked,
     on === undefined ? undefined : [on, ...fallen],
   );
   if (src === undefined) return none;
   const by = src.maybe(wait.until);
+  const money = input.amount?.ty.t === "money" ? input.amount.ty : undefined;
+  const coin = money === undefined ? "NULL" : src.q.currency(kind.name, src.a, money.cur);
   const rows = yield* run<
-    Omit<WaitRow, "holders" | "about"> & {
+    Omit<WaitRow, "holders" | "about" | "amount"> & {
       readonly holder: string | null;
       readonly stage: string | null;
       readonly about: string;
+      readonly amount: number | null;
+      readonly coin: string | null;
     }
   >(
     src.select(
-      `${idOf(src.a)} AS id, ${src.holder ?? "NULL"} AS holder, ${src.words(stage)} AS stage, ${by} AS due, ${src.words(input.title)} AS title, json_array(${(input.about ?? []).map(src.words).join(", ")}) AS about`,
+      `${idOf(src.a)} AS id, ${src.holder ?? "NULL"} AS holder, ${src.words(stage)} AS stage, ${by} AS due, ${src.words(input.title)} AS title, json_array(${(input.about ?? []).map(src.words).join(", ")}) AS about, ${src.words(input.amount)} AS amount, ${coin} AS coin`,
       [...src.open, dueBy !== undefined && `substr(${by}, 1, 10) <= ${src.q.bind(dueBy)}`],
     ),
   );
   return {
-    rows: rows.flatMap(({ holder, stage: at, due, about, ...row }): ReadonlyArray<WaitRow> => {
-      const all =
-        holder === null
-          ? (asked?.get(row.id) ?? [])
-          : room.isShutOut(holder, kind.name, at)
-            ? [...room.owners]
-            : [holder];
-      if (holder !== null && on !== undefined && !all.includes(on)) return [];
-      return [
-        {
-          ...row,
-          due: due === "" ? null : due,
-          about: decodeAbout(about),
-          // Who holds a role is for owners to know.
-          holders: asked === undefined || who.owner ? all : all.filter((one) => one === who.id),
-        },
-      ];
-    }),
+    rows: rows.flatMap(
+      ({ holder, stage: at, due, about, amount, coin, ...row }): ReadonlyArray<WaitRow> => {
+        const all =
+          holder === null
+            ? (asked?.get(row.id) ?? [])
+            : room.isShutOut(holder, kind.name, at)
+              ? [...room.owners]
+              : [holder];
+        if (holder !== null && on !== undefined && !all.includes(on)) return [];
+        const minor = fromSql(money, amount);
+        return [
+          {
+            ...row,
+            due: due === "" ? null : due,
+            about: decodeAbout(about),
+            amount:
+              typeof minor === "number" && minor !== 0 && coin !== null
+                ? { minor: Math.round(minor), currency: coin }
+                : undefined,
+            // Who holds a role is for owners to know.
+            holders: asked === undefined || who.owner ? all : all.filter((one) => one === who.id),
+          },
+        ];
+      },
+    ),
     // Someone who can't read the day still has it waiting on them.
     mayHaveDay: by !== "NULL",
   };
@@ -544,7 +587,7 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
   readonly dueBy?: string | undefined;
   readonly ids?: ReadonlyArray<string> | undefined;
   readonly kinds?: ReadonlySet<string> | undefined;
-  /** Also says what each is for: an invoice's client, a step's task. */
+  /** Also says what each is for: an invoice's client, a step's task, how much. */
   readonly withAbout?: boolean | undefined;
 }) {
   const { orgId, who, moment, clock, dueBy } = input;
@@ -577,6 +620,7 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
           const { rows, mayHaveDay } = yield* rowsOver(room, who, moment, kind, wait, {
             title,
             about,
+            amount: input.withAbout ? amountOf(kind, wait) : undefined,
             on: input.on,
             dueBy: upTo,
             ids: input.ids,
@@ -599,6 +643,7 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
               by: due,
               ...(elsewhere === undefined ? {} : { elsewhere }),
               say: wait.say,
+              ...(row.amount === undefined ? {} : { amount: row.amount }),
               ...(due === null && mayHaveDay
                 ? { state: "undated" as const, daysOverdue: null }
                 : standing(due, moment, input.today, elsewhere)),
@@ -717,6 +762,7 @@ export const readMySpaceWaits = Effect.fn("SpaceWaits.readMine")(function* (inpu
       title: one.title,
       ...(one.of === undefined ? {} : { of: one.of }),
       ...(one.say === undefined ? {} : { say: one.say }),
+      ...(one.amount === undefined ? {} : { amount: one.amount }),
       ...(one.by === null ? {} : { by: one.by }),
       ...(one.by === null || one.by.length === 10 || input.clock === undefined
         ? {}
@@ -725,10 +771,17 @@ export const readMySpaceWaits = Effect.fn("SpaceWaits.readMine")(function* (inpu
       dueToday: one.state === "today",
     }))
     .toSorted(orderItems);
-  // One record is one row however many things it waits for: the most pressing, then what else.
+  // One record is one row however many things it waits for: the most pressing, then what else,
+  // and an amount only where they all wait for the same one.
   const items = [...Map.groupBy(every, (item) => item.recordId).values()].map((some) => {
     const says = [...new Set(some.flatMap((one) => one.say ?? []))];
-    return says.length < 2 ? some[0]! : { ...some[0]!, say: says.join(" · ") };
+    const { amount, ...first } = some[0]!;
+    const agreed = some.every((one) => one.amount?.minor === amount?.minor);
+    return {
+      ...first,
+      ...(says.length < 2 ? {} : { say: says.join(" · ") }),
+      ...(amount === undefined || !agreed ? {} : { amount }),
+    };
   });
   return {
     asOf: input.moment,

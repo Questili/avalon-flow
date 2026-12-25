@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 
+import { AvalonSignedMoney } from "./avalonMoney.ts";
 import { AvalonTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
 
 const Name = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,59}$/));
@@ -18,6 +19,8 @@ export const AvalonEngineWaitItem = Schema.Struct({
   /** What it is for or part of, by name: an invoice's client, a step's task. */
   of: Schema.optional(Schema.String),
   say: Schema.optional(Words),
+  /** How much it waits for, when it is about money: what is still to pay, or owed. */
+  amount: Schema.optional(AvalonSignedMoney),
   /** Day ("2026-12-22") or moment ("2026-12-22T09:30") on the company's clock, when visible. */
   by: Schema.optional(Schema.String),
   /** The company's time zone, with a moment: named to a reader whose clock is another. */
