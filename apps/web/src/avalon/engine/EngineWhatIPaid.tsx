@@ -16,6 +16,7 @@ export function EngineWhatIPaid(
   props: EngineManagePartProps & {
     readonly open: boolean;
     readonly onOpenChange: (open: boolean) => void;
+    readonly onRecord: (record: string) => void;
   },
 ) {
   const { open, onOpenChange, ...managing } = props;

@@ -514,6 +514,10 @@ function ReadyPage(props: {
           may={host.may}
           open={isPaidOpen}
           onOpenChange={setPaidOpen}
+          onRecord={(id) => {
+            setPaidOpen(false);
+            host.open({ id, kind: ownMail });
+          }}
         />
       )}
     </>

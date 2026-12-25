@@ -24,37 +24,28 @@ interface Coded {
   readonly name: string;
 }
 
-/** One of a long list, found by typing its name or code and picking from the matches. */
-export function AvalonCodePicker(props: {
-  readonly label: string;
-  readonly icon?: "globe";
-  /** What is picked now, or the ask to pick. */
-  readonly detail: string;
+interface CodeListProps {
   readonly find: string;
   readonly clear: string;
   readonly none: string;
   readonly choices: (query: string) => ReadonlyArray<Coded>;
   readonly chosen: (choice: Coded) => boolean;
-  readonly disabled: boolean;
-  /** Opens on its search and matches, as in a sheet that holds nothing else. */
-  readonly startOpen?: boolean;
   readonly onPick: (choice: Coded) => void;
-}) {
+}
+
+/** One of a long list, found by typing its name or code and picking from the matches. */
+export function AvalonCodePicker(
+  props: CodeListProps & {
+    readonly label: string;
+    readonly icon?: "globe";
+    /** What is picked now, or the ask to pick. */
+    readonly detail: string;
+    readonly disabled: boolean;
+    /** Opens on its search and matches, as in a sheet that holds nothing else. */
+    readonly startOpen?: boolean;
+  },
+) {
   const [open, setOpen] = useState(props.startOpen === true);
-  const [query, setQuery] = useState("");
-  const inputRef = useRef<TextInputInstance>(null);
-  const found = useRef<ComponentRef<typeof View>>(null);
-  const aboveKeyboard = use(AvalonWorkAboveKeyboard);
-  const keyboardUp = useKeyboardState((keyboard) => keyboard.isVisible);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the native scroll view so the search and its rows clear the keyboard once it is up
-  useEffect(() => {
-    if (open && keyboardUp && found.current !== null) aboveKeyboard?.(found.current);
-  }, [open, keyboardUp, aboveKeyboard]);
-  const choices = open ? props.choices(query) : [];
-  const close = () => {
-    setOpen(false);
-    setQuery("");
-  };
   return (
     <>
       <ListRow
@@ -63,58 +54,79 @@ export function AvalonCodePicker(props: {
         detail={props.detail}
         detailEllipsizeMode="tail"
         disabled={props.disabled}
-        onPress={() => (open ? close() : setOpen(true))}
+        onPress={() => setOpen(!open)}
       />
-      {!open ? null : (
-        <View ref={found} collapsable={false}>
-          <View className="flex-row px-4 py-2">
-            <SearchField
-              autoFocus
-              inputRef={inputRef}
-              accessibilityLabel={props.find}
-              clearAccessibilityLabel={props.clear}
-              placeholder={props.find}
-              value={query}
-              onChangeText={setQuery}
-            />
-          </View>
-          {choices.length === 0 ? (
-            <Text textRole="footnote" className="px-4 py-3 text-foreground-muted">
-              {props.none}
-            </Text>
-          ) : (
-            /* oxlint-disable-next-line t3code/require-registered-list-scroll -- nested in the screen's own registered scroll view */
-            <LegendList<Coded>
-              style={{ maxHeight: keyboardUp ? KEYBOARD_LIST_MAX_HEIGHT : LIST_MAX_HEIGHT }}
-              nestedScrollEnabled
-              // "handled" would lose a sheet's first tap to the keyboard: see AvalonSheetTyping.
-              keyboardShouldPersistTaps="always"
-              data={choices}
-              keyExtractor={(choice) => choice.code}
-              extraData={props.detail}
-              estimatedItemSize={48}
-              recycleItems
-              renderItem={({ item: choice }) => (
-                <ListChoiceRow
-                  label={choice.name}
-                  meta={
-                    <Text textRole="footnote" className="text-foreground-muted">
-                      {choice.code}
-                    </Text>
-                  }
-                  selected={props.chosen(choice)}
-                  separated
-                  onPress={() => {
-                    props.onPick(choice);
-                    close();
-                  }}
-                />
-              )}
+      {open ? (
+        <AvalonCodeList
+          {...props}
+          autoFocus
+          onPick={(choice) => {
+            props.onPick(choice);
+            setOpen(false);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/** The search and its matches, in the page. Without `autoFocus` the likeliest are read first. */
+export function AvalonCodeList(props: CodeListProps & { readonly autoFocus?: boolean }) {
+  const [query, setQuery] = useState("");
+  const inputRef = useRef<TextInputInstance>(null);
+  const found = useRef<ComponentRef<typeof View>>(null);
+  const aboveKeyboard = use(AvalonWorkAboveKeyboard);
+  const keyboardUp = useKeyboardState((keyboard) => keyboard.isVisible);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the native scroll view so the search and its rows clear the keyboard once it is up
+  useEffect(() => {
+    if (keyboardUp && found.current !== null) aboveKeyboard?.(found.current);
+  }, [keyboardUp, aboveKeyboard]);
+  const choices = props.choices(query);
+  return (
+    <View ref={found} collapsable={false}>
+      <View className="flex-row px-4 py-2">
+        <SearchField
+          autoFocus={props.autoFocus === true}
+          inputRef={inputRef}
+          accessibilityLabel={props.find}
+          clearAccessibilityLabel={props.clear}
+          placeholder={props.find}
+          value={query}
+          onChangeText={setQuery}
+        />
+      </View>
+      {choices.length === 0 ? (
+        <Text textRole="footnote" className="px-4 py-3 text-foreground-muted">
+          {props.none}
+        </Text>
+      ) : (
+        /* oxlint-disable-next-line t3code/require-registered-list-scroll -- nested in the screen's own registered scroll view */
+        <LegendList<Coded>
+          style={{ maxHeight: keyboardUp ? KEYBOARD_LIST_MAX_HEIGHT : LIST_MAX_HEIGHT }}
+          nestedScrollEnabled
+          // "handled" would lose a sheet's first tap to the keyboard: see AvalonSheetTyping.
+          keyboardShouldPersistTaps="always"
+          data={choices}
+          keyExtractor={(choice) => choice.code}
+          extraData={props.chosen}
+          estimatedItemSize={48}
+          recycleItems
+          renderItem={({ item: choice }) => (
+            <ListChoiceRow
+              label={choice.name}
+              meta={
+                <Text textRole="footnote" className="text-foreground-muted">
+                  {choice.code}
+                </Text>
+              }
+              selected={props.chosen(choice)}
+              separated
+              onPress={() => props.onPick(choice)}
             />
           )}
-        </View>
+        />
       )}
-    </>
+    </View>
   );
 }
 

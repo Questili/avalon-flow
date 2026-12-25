@@ -741,7 +741,6 @@ describe("a Space's import and export", () => {
           _tag: "lines",
           currency: "INR",
           rough: true,
-          check: "It adds up to its totals.",
           seen: ["ride"],
           lines: [
             line(1, "Figma", 126_850, { said: "yes" }),
@@ -774,6 +773,7 @@ describe("a Space's import and export", () => {
       updatedAt: 0,
       own: true,
     };
+    const opened: Array<string> = [];
     const shown = (statement: AvalonEngineFeed | null) => (
       <div className="flex flex-col gap-6 bg-background p-4 text-foreground">
         <EngineMailFeeds
@@ -788,6 +788,7 @@ describe("a Space's import and export", () => {
           statement={statement}
           acts={acts}
           refresh={() => undefined}
+          onRecord={(record) => opened.push(record)}
         />
       </div>
     );
@@ -806,9 +807,9 @@ describe("a Space's import and export", () => {
     await screen.getByRole("button", { name: "Dec 2, 2020" }).click();
     // Any currency there is can be found by its name, the company's own first.
     await screen.getByLabelText("Which currency is it in?").click();
-    await expect.element(page.getByRole("option").first()).toHaveTextContent("Indian Rupee (INR)");
+    await expect.element(page.getByRole("option").first()).toHaveTextContent("Indian RupeeINR");
     await screen.getByLabelText("Which currency is it in?").fill("yen");
-    await page.getByRole("option", { name: "Japanese Yen (JPY)" }).click();
+    await page.getByRole("option", { name: /Japanese Yen/ }).click();
     expect(asked).toEqual([
       {},
       { password: "river-1" },
@@ -838,7 +839,14 @@ describe("a Space's import and export", () => {
     // Back where they began, with what was just added on show.
     await screen.rerender(shown(list));
     await expect.element(screen.getByRole("status")).toHaveTextContent("Added: 1");
-    await expect.element(screen.getByText("Figma, ₹1,268.50, Dec 2, 2020")).toBeVisible();
+    await expect.element(screen.getByText(/^Added: /)).toBeVisible();
+    await screen.getByRole("button", { name: "Figma Dec 2, 2020 ₹1,268.50" }).click();
+    expect(opened).toEqual(["entries:1"]);
+    await screen.getByRole("button", { name: "More for Figma" }).click();
+    await page.getByRole("menuitem", { name: "Take out" }).click();
+    await expect
+      .element(page.getByRole("alertdialog").getByRole("button", { name: "Take out" }))
+      .toBeVisible();
     expect(sent.map(({ lines, known }) => [lines.map((one) => one.shop), known])).toEqual([
       [["Figma", "Cloudloft"], ["ride"]],
       [["Figma"], ["ride", "new"]],

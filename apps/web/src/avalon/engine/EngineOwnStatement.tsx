@@ -178,7 +178,6 @@ function Lines(props: {
       <SpaceSurface className="flex flex-col items-start gap-3 p-4">
         <div className="flex max-w-full flex-col gap-1">
           <p className="truncate text-sm font-semibold text-foreground">{statement.file?.name}</p>
-          <p className="text-xs text-muted-foreground wrap-anywhere">{read.check}</p>
           {read.rough === undefined ? null : (
             <p className="text-xs text-muted-foreground">{m(AVALON_ENGINE_MAIL_COPY.roughNames)}</p>
           )}

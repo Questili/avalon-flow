@@ -85,7 +85,6 @@ describe("a person's own statement", () => {
         ["2026-12-09", "CLOUDLOFT REFUND", -250],
       ]);
       const read = linesIn(yield* feeds.ownLines([zoya], { ...place, data }));
-      assert.include(read.check, "It adds up");
       // Paying off the card is no payment to anyone, which is said of it, and no model is asked.
       assert.deepStrictEqual(
         read.lines.map(({ shop, minor, own }) => [shop, minor, own]),
@@ -557,8 +556,6 @@ describe("a person's own statement", () => {
       ).toString("base64");
       const usd = linesIn(yield* read(dollars));
       assert.strictEqual(usd.currency, "USD");
-      // It prints no totals, which is said.
-      assert.include(usd.check, "aren't enough balances");
       assert.deepStrictEqual(
         usd.lines.map((line) => [line.shop, line.minor]),
         [

@@ -175,7 +175,6 @@ export function useEngineWhatIPaid(
   return {
     id: "own-mail",
     title: m(AVALON_ENGINE_MAIL_COPY.whatIPaid),
-    icon: "doc.text",
     onPress: () =>
       navigation.dispatch(
         StackActions.push("AvalonEngineManage", {

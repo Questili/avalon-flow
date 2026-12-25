@@ -35,6 +35,7 @@ export function EngineConnectMailbox(props: AvalonWorkTarget & { readonly onDone
         environmentId={environmentId}
         orgId={orgId}
         title={m(AVALON_ENGINE_MAIL_COPY.connectMailbox)}
+        purpose={m(AVALON_ENGINE_MAIL_COPY.connectMailboxDetail)}
       />
     </div>
   );

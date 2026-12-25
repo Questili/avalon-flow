@@ -1,6 +1,5 @@
 import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
 import {
-  avalonItemName,
   avalonMailCan,
   avalonMailIsSame,
   avalonMailTakesOut,
@@ -14,10 +13,9 @@ import {
   type AvalonEngineFeedItem,
 } from "@t3tools/contracts";
 import { plural, part, useGT, useLocale, useMessages } from "gt-react";
-import { FileTextIcon, MailIcon, PlusIcon } from "lucide-react";
+import { MailIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 
-import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { AvalonConfirm } from "../AvalonConfirm";
@@ -26,11 +24,18 @@ import { EngineConnectMailbox } from "./EngineConnectMailbox";
 import { EngineMailPlan } from "./EngineMailPlan";
 import { EngineOwnStatement } from "./EngineOwnStatement";
 import type { EngineManagePartProps } from "./engineHost";
+import { EnginePicked, EngineTakeOut, type EngineTaking } from "./EnginePicked";
 import { ManageGap, ManageNotice } from "./engineManageParts";
 import { useAvalonEngineFeeds } from "./avalonEngineGovernHooks";
 
 /** Mail that becomes records of this Space: whose, how it is read, and what waits for a look. */
-export function EngineManageMail(props: EngineManagePartProps & { readonly own?: boolean }) {
+export function EngineManageMail(
+  props: EngineManagePartProps & {
+    readonly own?: boolean;
+    /** Opens a record this person added themselves. */
+    readonly onRecord?: (record: string) => void;
+  },
+) {
   const { feeds, refresh, ...acts } = useAvalonEngineFeeds(
     props.target,
     props.space.space,
@@ -55,6 +60,7 @@ export function EngineMailFeeds(
     readonly statement?: AvalonEngineFeed | null | undefined;
     readonly acts: AvalonMailActs;
     readonly refresh: () => void;
+    readonly onRecord?: ((record: string) => void) | undefined;
   },
 ) {
   const { acts, online, space, refused, statement, mailbox = true } = props;
@@ -105,11 +111,13 @@ export function EngineMailFeeds(
   const blocked = acts.busy || !online || !acts.may;
   const statements =
     statement === undefined ? null : (
-      <Statements
-        {...props}
+      <EnginePicked
+        acts={acts}
         statement={statement}
         blocked={blocked}
         added={added}
+        refused={refused}
+        onRecord={props.onRecord}
         onPick={() => open("statement")}
       />
     );
@@ -145,107 +153,6 @@ export function EngineMailFeeds(
       </section>
       {isStatementFirst ? null : statements}
     </>
-  );
-}
-
-/** What they picked from their own statements, and the way to pick more. */
-function Statements(props: {
-  readonly statement: AvalonEngineFeed | null;
-  readonly acts: AvalonMailActs;
-  readonly blocked: boolean;
-  readonly added: number | null;
-  readonly refused?: string | undefined;
-  readonly onPick: () => void;
-}) {
-  const { acts, added, blocked, statement } = props;
-  const m = useMessages();
-  return (
-    <section className="flex flex-col gap-3" data-engine-own-statements>
-      <SpaceHeading title={m(AVALON_ENGINE_MAIL_COPY.fromStatements)} />
-      {added === null ? null : (
-        <Alert variant="success" role="status">
-          <AlertDescription>{m(AVALON_ENGINE_MAIL_COPY.pickedAdded(added))}</AlertDescription>
-        </Alert>
-      )}
-      {statement === null ? null : (
-        <Picked
-          key={added}
-          statement={statement}
-          acts={acts}
-          blocked={blocked}
-          startsOpen={added !== null}
-        />
-      )}
-      <Button
-        size="sm"
-        variant="outline"
-        className="self-start"
-        disabled={blocked || props.refused !== undefined}
-        onClick={props.onPick}
-      >
-        <FileTextIcon />
-        {m(AVALON_ENGINE_MAIL_COPY.pickFromStatement)}
-      </Button>
-    </section>
-  );
-}
-
-function Picked(props: {
-  readonly statement: AvalonEngineFeed;
-  readonly acts: AvalonMailActs;
-  readonly blocked: boolean;
-  readonly startsOpen: boolean;
-}) {
-  const { acts, blocked, statement } = props;
-  const m = useMessages();
-  const mail = useAvalonFeedMail(statement, acts, props.startsOpen);
-  const [asking, setAsking] = useState(false);
-  return (
-    <SpaceSurface className="flex flex-col gap-3 px-4 py-3.5">
-      {/* What was just added is said above it, and two counts would read as one of them wrong. */}
-      {props.startsOpen ? null : (
-        <p className="text-sm text-foreground tabular-nums">
-          {m(AVALON_ENGINE_MAIL_COPY.pickedAdded(statement.made))}
-        </p>
-      )}
-      <div className="flex flex-wrap gap-2">
-        <Button
-          size="sm"
-          variant="ghost"
-          aria-expanded={mail.items !== null}
-          disabled={mail.items === null && blocked}
-          onClick={mail.items === null ? mail.show : mail.hide}
-        >
-          {m(
-            mail.items === null
-              ? AVALON_ENGINE_MAIL_COPY.showPicked
-              : AVALON_ENGINE_MAIL_COPY.hidePicked,
-          )}
-        </Button>
-        <Button size="sm" variant="ghost" disabled={blocked} onClick={() => setAsking(true)}>
-          {m(AVALON_ENGINE_MAIL_COPY.forgetPicked)}
-        </Button>
-      </div>
-      {mail.items === null ? null : (
-        <FeedMail mail={mail} items={mail.items} own picked blocked={blocked} />
-      )}
-      <AvalonConfirm
-        ask={
-          asking
-            ? {
-                title: m(AVALON_ENGINE_MAIL_COPY.forgetPickedAsk),
-                detail: m(AVALON_ENGINE_MAIL_COPY.forgetPickedDetail),
-                action: m(AVALON_ENGINE_MAIL_COPY.forgetPicked),
-                destructive: true,
-              }
-            : null
-        }
-        onConfirm={() =>
-          void acts.turn({ feedId: statement.feedId, to: "removed", mark: statement.mark })
-        }
-        onClose={() => setAsking(false)}
-      />
-    </SpaceSurface>
   );
 }
 
@@ -385,17 +292,12 @@ function FeedMail(props: {
   readonly mail: ReturnType<typeof useAvalonFeedMail>;
   readonly items: ReadonlyArray<AvalonEngineFeedItem>;
   readonly own: boolean;
-  /** Lines of a statement, not mails. */
-  readonly picked?: boolean;
   readonly blocked: boolean;
 }) {
-  const { mail, own, picked = false, blocked } = props;
+  const { mail, own, blocked } = props;
   const gt = useGT();
   const m = useMessages();
-  const [taking, setTaking] = useState<{
-    readonly item: AvalonEngineFeedItem;
-    readonly what: AvalonEngineFeedDo;
-  } | null>(null);
+  const [taking, setTaking] = useState<EngineTaking | null>(null);
   const locale = useLocale();
   const states: Record<AvalonEngineFeedItem["state"], string> = {
     made: gt({ context: "state of a mail, its record was made" })`Added`,
@@ -414,7 +316,7 @@ function FeedMail(props: {
   };
   return (
     <section className="flex flex-col gap-2">
-      {picked ? null : <SpaceHeading title={gt`Its mail`} />}
+      <SpaceHeading title={gt`Its mail`} />
       <ol className="flex flex-col divide-y divide-border/60">
         {props.items.map((item) => (
           <li
@@ -423,8 +325,7 @@ function FeedMail(props: {
             data-mail-state={item.state}
           >
             <span className="text-sm text-foreground wrap-anywhere">
-              {avalonItemName(item, locale) ||
-                (item.state === "waiting" ? gt`Not read yet` : gt`(no subject)`)}
+              {item.subject || (item.state === "waiting" ? gt`Not read yet` : gt`(no subject)`)}
             </span>
             <span className="text-xs text-muted-foreground">
               {states[item.state]}, {formatAvalonWhen(item.receivedAt, "dateTime", { locale })}
@@ -475,30 +376,9 @@ function FeedMail(props: {
           {gt`Show older`}
         </Button>
       )}
-      <AvalonConfirm
-        ask={
-          taking === null
-            ? null
-            : {
-                title: m(
-                  taking.what === "never"
-                    ? AVALON_ENGINE_MAIL_COPY.neverAsk
-                    : AVALON_ENGINE_MAIL_COPY.takeOutAsk,
-                ),
-                detail: m(
-                  taking.what === "never"
-                    ? AVALON_ENGINE_MAIL_COPY.takeOutNever
-                    : picked
-                      ? AVALON_ENGINE_MAIL_COPY.takeOutPicked
-                      : AVALON_ENGINE_MAIL_COPY.takeOutDetail,
-                ),
-                action: does[taking.what],
-                destructive: true,
-              }
-        }
-        onConfirm={() => {
-          if (taking !== null) void mail.decide(taking.item, taking.what);
-        }}
+      <EngineTakeOut
+        taking={taking}
+        onConfirm={({ item, what }) => void mail.decide(item, what)}
         onClose={() => setTaking(null)}
       />
     </section>

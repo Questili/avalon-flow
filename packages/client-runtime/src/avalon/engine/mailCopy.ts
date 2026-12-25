@@ -50,6 +50,7 @@ export const AVALON_ENGINE_MAIL_COPY = {
   ),
   fromYourMail: msg("From your mail"),
   connectMailbox: msg("Connect your mailbox"),
+  connectMailboxDetail: msg("Receipts and payment alerts from senders you pick are read from it."),
   onlyYouSeeSpace: (space: string) => msg`${{ space }}. Only you see this.`,
   alsoThisMonth: msg("Also read this month's mail"),
   alsoThisMonthHint: msg("Mail from this sender since the 1st is read too."),

@@ -281,8 +281,6 @@ export const AvalonEngineOwnLines = Schema.Union([
     currency: Schema.String,
     /** No model told whom each line paid, so its shops are the bank's own words. */
     rough: Schema.optional(Schema.Literal(true)),
-    /** Whether it adds up to its own balances, in words. */
-    check: Schema.String,
   }),
   Schema.TaggedStruct("password", { wrong: Schema.Boolean }),
   /** Its days read two ways and nothing in it says which: one of them, as printed and as either. */

@@ -54,6 +54,7 @@ export function AvalonCurrencyCombobox(props: {
           {(choice: AvalonCurrencyChoice) => (
             <ComboboxItem key={choice.code} value={choice} title={choice.name}>
               <span className="min-w-0 flex-1 truncate">{choice.name}</span>
+              <span className="shrink-0 text-xs text-muted-foreground">{choice.code}</span>
             </ComboboxItem>
           )}
         </ComboboxList>

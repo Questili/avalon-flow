@@ -26,7 +26,7 @@ import { ListSection } from "../../../../components/ui/ListSection";
 import { Notice } from "../../../../components/ui/Notice";
 import { useContentBottomInset } from "../../../../components/ui/useBarInset";
 import { avalonHaptics } from "../../avalonHaptics";
-import { AvalonCodePicker } from "../../components/AvalonCountryPicker";
+import { AvalonCodeList } from "../../components/AvalonCountryPicker";
 import { AvalonTickRow } from "../../components/AvalonTickRow";
 import {
   AvalonFoldSection,
@@ -224,17 +224,15 @@ function Question(props: {
       </Text>
       {ask._tag !== "currency" ? null : (
         <ListSection>
-          <AvalonCodePicker
-            startOpen
-            label={gt`Currency`}
-            detail={gt`Choose`}
+          <AvalonCodeList
             find={m(COPY.findCurrency)}
             clear={gt`Clear`}
             none={m(COPY.noCurrencyFound)}
             choices={(typed) => avalonCurrenciesFound(avalonCurrencyChoices(ask.first), typed)}
             chosen={() => false}
-            disabled={blocked}
-            onPick={({ code }) => onAnswer({ currency: code })}
+            onPick={({ code }) => {
+              if (!blocked) onAnswer({ currency: code });
+            }}
           />
         </ListSection>
       )}
@@ -277,10 +275,9 @@ function Lines(props: {
         <ListRowLayout
           icon="doc.text"
           label={statement.file?.name ?? ""}
-          description={[
-            read.check,
-            ...(read.rough === undefined ? [] : [m(AVALON_ENGINE_MAIL_COPY.roughNames)]),
-          ].join("\n")}
+          {...(read.rough === undefined
+            ? {}
+            : { description: m(AVALON_ENGINE_MAIL_COPY.roughNames) })}
         />
         <ListActionRow
           tone="accent"

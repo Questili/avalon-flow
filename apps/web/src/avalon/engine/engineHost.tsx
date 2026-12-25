@@ -74,6 +74,7 @@ export interface EngineHost {
     props: EngineManagePartProps & {
       readonly open: boolean;
       readonly onOpenChange: (open: boolean) => void;
+      readonly onRecord: (record: string) => void;
     },
   ) => ReactNode;
   /** Something was saved beside `act`. Without it nothing can be done to several records at once. */

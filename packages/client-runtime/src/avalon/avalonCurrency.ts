@@ -59,14 +59,18 @@ const dayFormat = avalonWhenFormat("dateYear", { zone: "UTC" });
 /** "Nov 10, 2026" for a rate's `YYYY-MM-DD` day. */
 export const avalonRateDay = (day: string) => dayFormat.format(new Date(`${day}T00:00:00Z`));
 
-/** "US Dollar (USD)", or the code alone where this device can't name it. */
-export function avalonCurrencyName(currency: string): string {
+/** "US Dollar", or the code where this device can't name it. */
+const bareName = (currency: string) => {
   try {
-    const name = new Intl.DisplayNames(undefined, { type: "currency" }).of(currency);
-    return name === undefined || name === currency ? currency : `${name} (${currency})`;
+    return new Intl.DisplayNames(undefined, { type: "currency" }).of(currency) ?? currency;
   } catch {
     return currency;
   }
+};
+/** "US Dollar (USD)", or the code alone where this device can't name it. */
+export function avalonCurrencyName(currency: string): string {
+  const name = bareName(currency);
+  return name === currency ? currency : `${name} (${currency})`;
 }
 
 export interface AvalonCurrencyChoice {
@@ -79,7 +83,7 @@ export const avalonCurrencyChoices = (
 ): ReadonlyArray<AvalonCurrencyChoice> =>
   [...new Set([...first, ...AVALON_CURRENCY_CODES])].map((code) => ({
     code,
-    name: avalonCurrencyName(code),
+    name: bareName(code),
   }));
 /** The ones whose code or name holds what was typed. */
 export const avalonCurrenciesFound = (

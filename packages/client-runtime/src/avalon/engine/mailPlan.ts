@@ -268,18 +268,24 @@ export const avalonMailTakesOut = (
   what: AvalonEngineFeedItemInput["do"],
 ) => what === "undo" || (what === "never" && state === "made");
 
-/** What an item is called: a line of a statement in this reader's own way of writing, a mail as it came. */
-export const avalonItemName = (
-  { paid, subject }: Pick<AvalonEngineFeedItem, "paid" | "subject">,
+/** A line they picked as a Space's row says it: its name, its amount, and its day under it. */
+export const avalonPickedRow = (
+  { paid, subject, state, why }: AvalonEngineFeedItem,
   locale: string | undefined,
-) =>
-  paid === undefined
-    ? subject
-    : [
-        paid.shop,
-        formatAvalonMoney(paid.minor, paid.currency, locale === undefined ? {} : { locale }),
-        avalonOwnDay(paid.day, locale),
-      ].join(", ");
+) => {
+  // Of one that is there, there is nothing more to say.
+  const more = state === "made" || why === null ? [] : [why];
+  return paid === undefined
+    ? { name: subject, amount: null, line: more.join(" · ") }
+    : {
+        name: paid.shop,
+        amount: formatAvalonMoney(paid.minor, paid.currency, {
+          cents: "always",
+          ...(locale === undefined ? {} : { locale }),
+        }),
+        line: [avalonOwnDay(paid.day, locale), ...more].join(" · "),
+      };
+};
 
 /** What each mail of one sender became, newest first: null until it is asked for. */
 export function useAvalonFeedMail(

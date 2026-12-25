@@ -1,9 +1,9 @@
 import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
 import {
-  avalonItemName,
   avalonMailCan,
   avalonMailIsSame,
   avalonMailTakesOut,
+  avalonPickedRow,
   useAvalonFeedMail,
   type AvalonMailActs,
 } from "@t3tools/client-runtime/avalon/engine/mailPlan";
@@ -15,8 +15,8 @@ import {
   type AvalonEngineFeedItem,
 } from "@t3tools/contracts";
 import { part, plural, useGT, useLocale, useMessages } from "gt-react-native";
-import { useNavigation } from "@react-navigation/native";
-import { useEffect, useEffectEvent } from "react";
+import { StackActions, useNavigation } from "@react-navigation/native";
+import { useEffect, useEffectEvent, useState } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../../../components/ui/AppText";
@@ -27,6 +27,9 @@ import { ListActionRow } from "../../../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../../components/ui/ListSection";
 import { Notice } from "../../../../components/ui/Notice";
+import { RecordRow } from "../../../../components/ui/RecordRow";
+import { Sheet } from "../../../../components/ui/Sheet";
+import { SheetScrollView } from "../../../../components/ui/SheetScrollView";
 import { avalonHaptics } from "../../avalonHaptics";
 import type { AvalonWorkTarget } from "../../state/useAvalonWork";
 import { engineLocale } from "../enginePage";
@@ -85,6 +88,11 @@ export function EngineGovernMail(props: {
             props.onEdit("statement");
           }}
           onProblem={onProblem}
+          onRecord={(record) =>
+            navigation.dispatch(
+              StackActions.push("AvalonEngineRecord", { ...target, space: props.space, record }),
+            )
+          }
         />
       </>
     );
@@ -177,11 +185,19 @@ function Statements(props: {
   readonly refused: boolean;
   readonly onPick: () => void;
   readonly onProblem: () => void;
+  readonly onRecord: (record: string) => void;
 }) {
   const { statement, blocked } = props;
   const m = useMessages();
   return (
     <ListSection title={m(AVALON_ENGINE_MAIL_COPY.fromStatements)}>
+      <ListActionRow
+        icon="doc.text"
+        tone="accent"
+        label={m(AVALON_ENGINE_MAIL_COPY.pickFromStatement)}
+        disabled={blocked || props.refused}
+        onPress={props.onPick}
+      />
       {statement === null ? null : (
         <Picked
           key={props.added}
@@ -190,13 +206,6 @@ function Statements(props: {
           startsOpen={props.added !== undefined}
         />
       )}
-      <ListActionRow
-        icon="doc.text"
-        tone="accent"
-        label={m(AVALON_ENGINE_MAIL_COPY.pickFromStatement)}
-        disabled={blocked || props.refused}
-        onPress={props.onPick}
-      />
     </ListSection>
   );
 }
@@ -207,12 +216,16 @@ function Picked(props: {
   readonly blocked: boolean;
   readonly startsOpen: boolean;
   readonly onProblem: () => void;
+  readonly onRecord: (record: string) => void;
 }) {
   const { acts, blocked, statement } = props;
   const gt = useGT();
   const m = useMessages();
   const mail = useAvalonFeedMail(statement, acts, props.startsOpen);
   const said = saidBy(props.onProblem);
+  const [holding, setHolding] = useState<AvalonEngineFeedItem | null>(null);
+  const decide = (item: AvalonEngineFeedItem, what: AvalonEngineFeedDo) =>
+    void mail.decide(item, what).then(said);
   const askRemove = () =>
     void Dialog.confirm({
       title: m(AVALON_ENGINE_MAIL_COPY.forgetPickedAsk),
@@ -233,18 +246,20 @@ function Picked(props: {
             ? AVALON_ENGINE_MAIL_COPY.showPicked
             : AVALON_ENGINE_MAIL_COPY.hidePicked,
         )}
-        description={m(AVALON_ENGINE_MAIL_COPY.pickedAdded(statement.made))}
+        // What was just added is said above, and two counts would read as one of them wrong.
+        {...(props.startsOpen
+          ? {}
+          : { description: m(AVALON_ENGINE_MAIL_COPY.pickedAdded(statement.made)) })}
         disabled={mail.items === null && blocked}
         onPress={mail.items === null ? mail.show : mail.hide}
       />
       {mail.items?.map((item) => (
-        <Mail
+        <PickedRow
           key={item.itemId}
           item={item}
-          own
-          picked
           blocked={blocked}
-          onDecide={(what) => void mail.decide(item, what).then(said)}
+          onRecord={props.onRecord}
+          onHold={() => setHolding(item)}
         />
       ))}
       {mail.older === null ? null : (
@@ -264,8 +279,107 @@ function Picked(props: {
           onPress={askRemove}
         />
       )}
+      {holding === null ? null : (
+        <PickedMoves
+          item={holding}
+          onClose={() => setHolding(null)}
+          onDecide={(what) => decide(holding, what)}
+        />
+      )}
     </>
   );
+}
+
+/** One of them as Spending lists it: a tap opens its record, and its own menu takes it out. */
+function PickedRow(props: {
+  readonly item: AvalonEngineFeedItem;
+  readonly blocked: boolean;
+  readonly onRecord: (record: string) => void;
+  readonly onHold: () => void;
+}) {
+  const { item, onHold, onRecord } = props;
+  const gt = useGT();
+  const { name, amount, line } = avalonPickedRow(item, engineLocale(useLocale()));
+  const { record } = item;
+  const isThere = item.state === "made";
+  const canHold = !props.blocked && avalonMailCan(item).length > 0;
+  return (
+    <RecordRow
+      title={name}
+      accessibilityLabel={[name, amount, line].filter(Boolean).join(", ")}
+      separated
+      done={!isThere}
+      line={line}
+      amount={amount ?? undefined}
+      onPress={isThere && record !== null ? () => onRecord(record) : undefined}
+      onLongPress={canHold ? onHold : undefined}
+      more={
+        canHold
+          ? { label: gt`What you can do with ${{ title: name }}`, onPress: onHold }
+          : undefined
+      }
+    />
+  );
+}
+
+/** What can be done to one of them. */
+function PickedMoves(props: {
+  readonly item: AvalonEngineFeedItem;
+  readonly onClose: () => void;
+  readonly onDecide: (what: AvalonEngineFeedDo) => void;
+}) {
+  const { item, onClose } = props;
+  const m = useMessages();
+  const { name } = avalonPickedRow(item, undefined);
+  const labels: Partial<Record<AvalonEngineFeedDo, string>> = {
+    undo: m(AVALON_ENGINE_MAIL_COPY.takeOut),
+    never: m(AVALON_ENGINE_MAIL_COPY.neverThisShop),
+    always: m(AVALON_ENGINE_MAIL_COPY.yesAlways),
+  };
+  const ask = useTakeOut(item, props.onDecide, true);
+  return (
+    <Sheet title={name} onClose={onClose}>
+      <SheetScrollView contentContainerStyle={{ padding: 16 }}>
+        <ListSection>
+          {avalonMailCan(item).map((what) => {
+            const label = labels[what];
+            return label === undefined ? null : (
+              <ListActionRow
+                key={what}
+                tone={avalonMailTakesOut(item, what) ? "danger" : "default"}
+                label={label}
+                onPress={() => {
+                  onClose();
+                  ask(what);
+                }}
+              />
+            );
+          })}
+        </ListSection>
+      </SheetScrollView>
+    </Sheet>
+  );
+}
+
+/** Does it, or asks first when it takes a record away. `picked`: of a statement, not a mail. */
+function useTakeOut(
+  item: AvalonEngineFeedItem,
+  onDecide: (what: AvalonEngineFeedDo) => void,
+  picked = false,
+) {
+  const m = useMessages();
+  const COPY = AVALON_ENGINE_MAIL_COPY;
+  return (what: AvalonEngineFeedDo) => {
+    if (!avalonMailTakesOut(item, what)) return onDecide(what);
+    const isNever = what === "never";
+    Dialog.confirm({
+      title: m(isNever ? COPY.neverAsk : COPY.takeOutAsk),
+      message: m(isNever ? COPY.takeOutNever : picked ? COPY.takeOutPicked : COPY.takeOutDetail),
+      confirmText: m(isNever ? COPY.neverThisShop : COPY.takeOut),
+      destructive: true,
+      onConfirm: () => onDecide(what),
+    });
+  };
 }
 
 const saidBy =
@@ -419,12 +533,11 @@ function Sender(props: {
 function Mail(props: {
   readonly item: AvalonEngineFeedItem;
   readonly own: boolean;
-  /** A line of a statement, not a mail. */
-  readonly picked?: boolean;
   readonly blocked: boolean;
   readonly onDecide: (what: AvalonEngineFeedDo) => void;
 }) {
-  const { item, own, picked = false, blocked, onDecide } = props;
+  const { item, own, blocked, onDecide } = props;
+  const decide = useTakeOut(item, onDecide);
   const gt = useGT();
   const m = useMessages();
   const locale = engineLocale(useLocale());
@@ -449,10 +562,7 @@ function Mail(props: {
   });
   return (
     <ListRowLayout
-      label={
-        avalonItemName(item, locale) ||
-        (item.state === "waiting" ? gt`Not read yet` : gt`(no subject)`)
-      }
+      label={item.subject || (item.state === "waiting" ? gt`Not read yet` : gt`(no subject)`)}
       description={[
         `${states[item.state]}, ${when}`,
         ...(item.why === null ? [] : [item.why]),
@@ -473,27 +583,7 @@ function Mail(props: {
                     : does[what]
                 }
                 disabled={blocked}
-                onPress={() =>
-                  avalonMailTakesOut(item, what)
-                    ? void Dialog.confirm({
-                        title: m(
-                          what === "never"
-                            ? AVALON_ENGINE_MAIL_COPY.neverAsk
-                            : AVALON_ENGINE_MAIL_COPY.takeOutAsk,
-                        ),
-                        message: m(
-                          what === "never"
-                            ? AVALON_ENGINE_MAIL_COPY.takeOutNever
-                            : picked
-                              ? AVALON_ENGINE_MAIL_COPY.takeOutPicked
-                              : AVALON_ENGINE_MAIL_COPY.takeOutDetail,
-                        ),
-                        confirmText: does[what],
-                        destructive: true,
-                        onConfirm: () => onDecide(what),
-                      })
-                    : onDecide(what)
-                }
+                onPress={() => decide(what)}
               />
             ))}
           </View>
