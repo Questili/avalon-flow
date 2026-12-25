@@ -16,6 +16,7 @@ import { useState } from "react";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { AvalonTabChips } from "../components/AvalonTabChips";
 import { AvalonWorkFrame, AvalonWorkStaleNotice } from "../components/AvalonWorkPieces";
+import { useAvalonWaited } from "../components/avalonRowMotion";
 import { useAvalonListPull } from "../components/useAvalonListPull";
 import { targetOf } from "../components/AvalonFormShell";
 import { useAvalonHostAt } from "../state/useAvalonHost";
@@ -144,6 +145,7 @@ function LivePage({ target, params }: PageProps) {
   const { send, sendStep } = useAvalonEngineSend(target);
   const done = useAtomValue(avalonEngineDoneAtom);
   const link = avalonHostLink(useAvalonHostAt(target.environmentId));
+  const waited = useAvalonWaited(`${space}/${record ?? ""}`, state._tag === "ready");
   const pull = useAvalonListPull(false, refresh);
   const [printing, setPrinting] = useState<AvalonEnginePrintOption | null>(null);
   const [exporting, setExporting] = useState<{ readonly list: AvalonExportList | null } | null>(
@@ -231,6 +233,7 @@ function LivePage({ target, params }: PageProps) {
             : undefined
         }
         over={<EngineDoneToast target={target} />}
+        waited={waited}
         pull={pull}
         stale={state.stale || link === "offline"}
         notice={

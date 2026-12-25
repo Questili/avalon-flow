@@ -98,7 +98,7 @@ vi.mock("./components/AvalonScrollView", () => ({ AvalonScrollView: () => null }
 vi.mock("./components/AvalonLoadFailed", () => ({ AvalonLoadFailed: () => null }));
 vi.mock("./components/AvalonAvatar", () => ({ AvalonAvatar: () => null }));
 vi.mock("./components/AvalonTab", () => ({ avalonTabActions: {}, useAvalonTab: () => ({}) }));
-vi.mock("./components/AvalonTick", () => ({ AVALON_TICK_COLUMN: 0, AvalonTick: () => null }));
+vi.mock("./components/avalonRowMotion", () => ({ AvalonUnfold: () => null }));
 vi.mock("./components/AvalonWorkStateSymbol", () => ({ AvalonWorkStateSymbol: () => null }));
 vi.mock("./components/avalonTextGrows", () => ({
   avalonLines: () => 1,

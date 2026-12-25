@@ -3,7 +3,6 @@ import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_CHIEF_OF_STAFF } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
 import type { AvalonScreenTarget } from "@t3tools/client-runtime/avalon/avalonScreenReads";
 import { AVALON_PEOPLE_CHAT } from "@t3tools/client-runtime/avalon/avalonPeopleChat";
-import { LegendList } from "@legendapp/list/react-native";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { avalonAgentAvatar } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import type { AvalonNewChatAgent } from "@t3tools/client-runtime/avalon/avalonPeopleChat";
@@ -126,6 +125,12 @@ import { useAvalonHost, useAvalonHostAt } from "./state/useAvalonHost";
 import type { AvalonHost } from "@t3tools/client-runtime/avalon/avalonHost";
 import { useAvalonProfiles } from "./state/useAvalonProfiles";
 import type { AvalonWorkTarget } from "./state/useAvalonWork";
+import {
+  AvalonRow,
+  AvalonRowList,
+  AvalonUnfold,
+  avalonRowsMove,
+} from "./components/avalonRowMotion";
 import { useAvalonListPull } from "./components/useAvalonListPull";
 import { avalonTabFoot, useAvalonTab } from "./components/AvalonTab";
 
@@ -738,6 +743,7 @@ function AvalonChatsFoldedList(props: {
       ? {
           pinned: row.pinnedAt !== null,
           onToggle: () => {
+            avalonRowsMove();
             void runPin({
               environmentId: state.environmentId,
               input: { chatId: row.chat.chatId, pinned: row.pinnedAt === null },
@@ -750,6 +756,7 @@ function AvalonChatsFoldedList(props: {
   const markUnreadOf = (row: AvalonChatListRow) =>
     canMarkUnread && avalonChatListRowMarksUnread(row)
       ? () => {
+          avalonRowsMove();
           void runMarkUnread({
             environmentId: state.environmentId,
             input: { chatId: row.chat.chatId },
@@ -763,6 +770,7 @@ function AvalonChatsFoldedList(props: {
       ? {
           muted: row.view.muted,
           onToggle: () => {
+            avalonRowsMove();
             void runMute({
               environmentId: state.environmentId,
               input: { chatId: row.chat.chatId, muted: !row.view.muted },
@@ -797,11 +805,10 @@ function AvalonChatsFoldedList(props: {
       ];
   return (
     <AvalonChatSwipeGroupContext value={swipes}>
-      <LegendList
-        renderScrollComponent={ChatsScrollView}
+      <AvalonRowList
+        scroll={ChatsScrollView}
         {...props.pull}
         onScrollBeginDrag={swipes.closeOpen}
-        className="flex-1"
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{
           paddingTop: 4,
@@ -841,6 +848,7 @@ function AvalonChatsFoldedList(props: {
                 accessibilityHint={m(avalonChatsSettledLine(props.settleAfterHours))}
                 className="min-h-[48px] justify-center px-5 py-2 active:opacity-60"
                 onPress={() => {
+                  avalonRowsMove();
                   setOpenNow(!open);
                   saveOpen(!open);
                 }}
@@ -860,7 +868,7 @@ function AvalonChatsFoldedList(props: {
           const onMarkUnread = markUnreadOf(item.row);
           const mute = muteOf(item.row);
           return (
-            <>
+            <AvalonRow id={item.row.chat.chatId}>
               {item.row.company ? (
                 <AvalonCompanyChatRow
                   row={item.row}
@@ -890,7 +898,7 @@ function AvalonChatsFoldedList(props: {
               {items[index + 1]?.type === "chat" ? (
                 <View className="ml-5 h-px bg-border-subtle" />
               ) : null}
-            </>
+            </AvalonRow>
           );
         }}
         ListHeaderComponent={
@@ -931,7 +939,7 @@ function AvalonAgentsToMessage(props: {
           tintColorClassName="accent-icon-muted"
         />
       </Pressable>
-      {open ? (
+      <AvalonUnfold open={open}>
         <View>
           {props.agents.map((agent, index) => (
             <View key={agent.agentId}>
@@ -963,7 +971,7 @@ function AvalonAgentsToMessage(props: {
             </View>
           ))}
         </View>
-      ) : null}
+      </AvalonUnfold>
     </View>
   );
 }

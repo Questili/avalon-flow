@@ -13,6 +13,8 @@ import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
 import { AvalonSkeletonStatus, AvalonWorkRowSkeletons } from "./components/AvalonSkeletons";
 import { AvalonTabChips } from "./components/AvalonTabChips";
 import { AvalonWorkFrame, AvalonWorkStaleNotice } from "./components/AvalonWorkPieces";
+import { useAvalonWaited } from "./components/avalonRowMotion";
+import { useEngineSearch } from "./engine/useEngineSearch";
 import { useAvalonListPull } from "./components/useAvalonListPull";
 import { EngineNewerOffer } from "./engine/govern/EngineNewerReady";
 import { EngineChange } from "./engine/EngineChange";
@@ -86,6 +88,8 @@ export function AvalonHomeSpaceTab(props: {
   const { zone } = useAvalonWorkZone(target);
   const { send } = useAvalonEngineSend(target);
   const link = avalonHostLink(useAvalonHostAt(target.environmentId));
+  const waited = useAvalonWaited(space, state._tag === "ready");
+  const search = useEngineSearch(name ?? props.title);
   const pull = useAvalonListPull(false, refresh);
   const openFile = useEngineOpenFile(target);
   const [exporting, setExporting] = useState<{ readonly list: AvalonExportList | null } | null>(
@@ -119,7 +123,10 @@ export function AvalonHomeSpaceTab(props: {
 
   if (state._tag !== "ready") {
     return (
-      <AvalonWorkFrame title={name ?? props.title}>
+      <AvalonWorkFrame
+        title={name ?? props.title}
+        {...(state._tag === "loading" ? { search } : {})}
+      >
         {bar === null || bar.tabs.length === 0 ? null : (
           <AvalonTabChips label={bar.label} tabs={bar.tabs} />
         )}
@@ -179,6 +186,7 @@ export function AvalonHomeSpaceTab(props: {
         manage={manage}
         paid={paid}
         over={<EngineDoneToast target={target} />}
+        waited={waited}
         pull={pull}
         stale={state.stale || link === "offline"}
         notice={

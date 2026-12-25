@@ -4,12 +4,16 @@ import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import { avalonSchedule } from "@t3tools/client-runtime/avalon/react/avalonPeopleHooks";
 import { Atom } from "effect/reactivity";
 import { useState, type ComponentType, type ReactNode } from "react";
-import { type ScrollViewProps } from "react-native";
+import { View, type ScrollViewProps } from "react-native";
 import Animated, {
   Easing,
   FadeIn,
   makeMutable,
   ReduceMotion,
+  runOnJS,
+  useAnimatedStyle,
+  useDerivedValue,
+  useSharedValue,
   withTiming,
   type EntryAnimationsValues,
   type ExitAnimationsValues,
@@ -137,3 +141,47 @@ export function AvalonRowList<Item>({
   );
 }
 const FILLS = { flex: 1 } as const;
+
+/** What a row unfolds: it opens and closes under its row, and moves what is below with it. */
+export function AvalonUnfold(props: { readonly open: boolean; readonly children: ReactNode }) {
+  const { open } = props;
+  const [mounted, setMounted] = useState(open);
+  if (open && !mounted) setMounted(true);
+  const height = useSharedValue(0);
+  const share = useDerivedValue(() =>
+    withTiming(open ? 1 : 0, TIMING, (finished) => {
+      if (finished === true && !open) runOnJS(setMounted)(false);
+    }),
+  );
+  const clip = useAnimatedStyle(() => ({
+    height: share.value === 1 ? "auto" : height.value * share.value,
+    opacity: share.value,
+  }));
+  if (!mounted) return null;
+  return (
+    <Animated.View style={[CLIPPED, clip]}>
+      <View onLayout={(event) => height.set(event.nativeEvent.layout.height)}>
+        {props.children}
+      </View>
+    </Animated.View>
+  );
+}
+
+/** What was waited for fades in over its placeholder, and what was here at once just stands. */
+export function AvalonLoaded(props: { readonly waited: boolean; readonly children: ReactNode }) {
+  const [entering] = useState(() => (props.waited ? appears : undefined));
+  return (
+    <Animated.View collapsable={false} entering={entering} className="flex-1">
+      {props.children}
+    </Animated.View>
+  );
+}
+
+/** Whether what is `ready` at `place` came after a wait for it that was seen. */
+export function useAvalonWaited(place: string, ready: boolean) {
+  const [last, setLast] = useState({ place, ready, waited: false });
+  if (last.place === place && last.ready === ready) return last.waited;
+  const waited = last.place === place && ready;
+  setLast({ place, ready, waited });
+  return waited;
+}
