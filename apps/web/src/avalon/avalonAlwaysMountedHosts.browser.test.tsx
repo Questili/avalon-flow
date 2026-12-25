@@ -1,4 +1,4 @@
-import type { DesktopAppActivationRequest } from "@t3tools/contracts";
+import type { DesktopAppActivationRequest, DesktopSnapShotEvent } from "@t3tools/contracts";
 import { buildPairingAppLink } from "@t3tools/shared/remote";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -16,29 +16,24 @@ vi.mock(import("../hooks/useOpenLocalWorkspace"), () => ({
     }) as never,
 }));
 
-// The keep-alive's own logic has its tests (state/threads.test.ts); here, whether it runs at all.
-const keepAlive = vi.hoisted(() => ({ reads: 0 }));
-vi.mock(import("../state/threads"), async (importOriginal) => {
-  const { Atom } = await import("effect/reactivity");
-  return {
-    ...(await importOriginal()),
-    runningThreadKeepAliveAtom: Atom.make(() => {
-      keepAlive.reads += 1;
-      return new Map();
-    }) as never,
-  };
-});
+vi.mock(import("../env"), () => ({ isElectron: true }));
 
+import {
+  getClientSettings,
+  __setClientSettingsForTests,
+  __resetClientSettingsPersistenceForTests,
+} from "../hooks/useSettings";
+import { useThemeEditorStore } from "../components/settings/themeEditorStore";
+import { runningThreadKeepAliveAtom } from "../state/threads";
 import { installFakeEnvironment } from "../../test/fakeEnvironment";
 import { openApp } from "../../test/openApp";
 import { act, render, stubGlobal } from "../../test/render";
 import { ConfirmDialogHost } from "../components/ConfirmDialogHost";
 import { DesktopAppActivationCoordinator } from "../components/desktop/DesktopAppActivationCoordinator";
 import { DesktopWebLinkCoordinator } from "../components/desktop/DesktopWebLinkCoordinator";
-import { RunningThreadKeepAlive } from "../components/desktop/RunningThreadKeepAlive";
 import { ToastProvider } from "../components/ui/toast";
 import { requestConfirmDialog, resetConfirmDialogForTests } from "../confirmDialog";
-import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
+import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 
 const ON_AVALON = { router: "/avalon" } as const;
 
@@ -126,14 +121,46 @@ describe("hosts every route keeps, on a company route", () => {
     expect(workspace.opened).toEqual([request]);
   });
 
-  it("the running-thread keep-alive runs over Chats", async () => {
-    const before = keepAlive.reads;
-    await using _screen = await render(
-      <AppAtomRegistryProvider>
-        <RunningThreadKeepAlive />
-      </AppAtomRegistryProvider>,
-      ON_AVALON,
+  it("keeps running threads, desktop capture and the theme editor available before a coding screen opens", async () => {
+    using _environment = installFakeEnvironment([]);
+    using _settings = { [Symbol.dispose]: __resetClientSettingsPersistenceForTests };
+    let receive: ((event: DesktopSnapShotEvent) => void) | undefined;
+    using _desktop = stubGlobal("desktopBridge", {
+      ...desktopBridge().bridge,
+      onQuitShortcut: () => () => undefined,
+      onMenuAction: () => () => undefined,
+      onSnapShotEvent: (listener: (event: DesktopSnapShotEvent) => void) => {
+        receive = listener;
+        return () => {
+          receive = undefined;
+        };
+      },
+      listPendingSnapShots: async () => [],
+      getSnapShotState: async () => ({ message: "Capture unavailable in this window" }),
+    });
+    await using app = await openApp("/avalon", () => {
+      __setClientSettingsForTests({
+        ...getClientSettings(),
+        snapShotEnabled: true,
+      });
+    });
+    await expect.poll(() => receive).toBeDefined();
+    expect(app.router.state.location.pathname).toBe("/avalon");
+    expect(appAtomRegistry.getNodes().has(runningThreadKeepAliveAtom)).toBe(true);
+    await act(() => receive!({ type: "failed" }));
+    await expect.element(page.getByText("Capture unavailable in this window")).toBeVisible();
+    await act(() =>
+      useThemeEditorStore.getState().openThemeEditor({
+        editingThemeId: null,
+        seedThemeId: null,
+        seedName: "Studio palette",
+        initialAppearance: "dark",
+      }),
     );
-    await expect.poll(() => keepAlive.reads).toBeGreaterThan(before);
+    await expect
+      .element(page.getByRole("textbox", { name: "Theme name" }))
+      .toHaveValue("Studio palette");
+    await page.getByRole("button", { name: "Close the theme editor" }).click();
+    await expect.element(page.getByRole("textbox", { name: "Theme name" })).not.toBeInTheDocument();
   });
 });

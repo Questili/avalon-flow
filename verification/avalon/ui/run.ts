@@ -76,9 +76,10 @@ let serverLog: string | undefined;
 const start = async (log: string) => {
   NodeFS.mkdirSync(instance.meta, { recursive: true });
   NodeFS.writeFileSync(logPath(instance), "");
-  const server = await startServer(instance);
-  serverPid = server.pid;
-  serverLog = log;
+  const server = await startServer(instance, undefined, (pid) => {
+    serverPid = pid;
+    serverLog = log;
+  });
   if (!server.web) throw new Error("dev server has no web origin");
   await fetch(`${server.web}/avalon`);
   return server.web;
@@ -89,8 +90,11 @@ const stopServer = async () => {
   if (serverLog) NodeFS.copyFileSync(logPath(instance), serverLog);
   serverLog = undefined;
 };
+let shutdown: Promise<void> | undefined;
 for (const signal of ["SIGINT", "SIGTERM"] as const)
-  process.on(signal, () => void stopServer().finally(() => process.exit(130)));
+  process.on(signal, () => {
+    shutdown ??= stopServer().finally(() => process.exit(130));
+  });
 
 // Every agent turn must fail at the stub; a wake-up that reached a model is a broken guard.
 const modelTurns = () => {
@@ -234,5 +238,5 @@ try {
   )
     process.exitCode = 2;
 } finally {
-  await stopServer();
+  await (shutdown ?? stopServer());
 }

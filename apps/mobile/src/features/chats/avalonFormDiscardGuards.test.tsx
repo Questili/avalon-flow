@@ -1,3 +1,5 @@
+import * as NodeFS from "node:fs";
+import { parseSync, Visitor } from "vite-plus";
 import { avalonRevocationReset, avalonShellReset } from "./avalonFormNavigation";
 import {
   avalonConnectionDraft,
@@ -9,7 +11,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { assert, describe, expect, it, vi } from "vite-plus/test";
 
 type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 type AlertButton = { readonly text: string; readonly onPress?: () => void };
@@ -212,6 +214,74 @@ describe("Mobile form discard guards", () => {
     const fresh = { index: 0, routes: [{ name: "Home" }] };
     expect(avalonShellReset([home, work, join], false)).toEqual(fresh);
     expect(avalonShellReset([home, join, work], true)).toEqual(fresh);
+  });
+
+  // The guard itself is exercised above. Check each native form passes its edited values
+  // and that its successful save releases that same guard before navigating back.
+  it.each([
+    ["connections/AvalonConnectionFormScreens", "AddForm", ["shown", "clientId", "clientSecret"]],
+    ["connections/AvalonConnectionFormScreens", "NoteForm", ["shown"]],
+    ["connections/AvalonConnectionFormScreens", "EditForm", ["shown", "initial"]],
+    ["connections/AvalonOwnConnections", "AddOwn", ["shown"]],
+    ["connections/AvalonOwnConnections", "ReplaceOwnKey", ["value"]],
+    ["AvalonBriefs", "BriefForm", ["opened", "draft"]],
+    ["AvalonAgentInstructions", "AvalonAgentInstructions", ["draft", "body"]],
+  ] as const)("%s / %s guards unsaved edits", (path, name, fields) => {
+    const file = `./${path}.tsx`;
+    const { program } = parseSync(
+      file,
+      NodeFS.readFileSync(new URL(file, import.meta.url), "utf8"),
+    );
+    const form = program.body.find((item) => {
+      const fn = item.type === "ExportNamedDeclaration" ? item.declaration : item;
+      return fn?.type === "FunctionDeclaration" && fn.id?.name === name;
+    });
+    assert.isDefined(form);
+    let release: string | undefined;
+    let dirty: { start: number; end: number } | undefined;
+    const inputs = new Set<string>();
+    let savedAndClosed = false;
+    new Visitor({
+      VariableDeclarator({ id, init }) {
+        if (
+          id.type === "Identifier" &&
+          init?.type === "CallExpression" &&
+          init.callee.type === "Identifier" &&
+          init.callee.name === "useAvalonAskBeforeDiscard"
+        )
+          release = id.name;
+      },
+      CallExpression({ callee, arguments: args }) {
+        if (callee.type === "Identifier" && callee.name === "useAvalonAskBeforeDiscard")
+          dirty = args[0];
+      },
+      Identifier(node) {
+        if (dirty && node.start >= dirty.start && node.end <= dirty.end) inputs.add(node.name);
+      },
+      BlockStatement({ body }) {
+        if (!release) return;
+        let released = false;
+        for (const statement of body) {
+          if (
+            statement.type !== "ExpressionStatement" ||
+            statement.expression.type !== "CallExpression"
+          )
+            continue;
+          const { callee } = statement.expression;
+          if (callee.type === "Identifier" && callee.name === release) released = true;
+          if (
+            callee.type === "MemberExpression" &&
+            callee.property.type === "Identifier" &&
+            callee.property.name === "goBack" &&
+            released
+          )
+            savedAndClosed = true;
+        }
+      },
+    }).visit({ ...program, body: [form] });
+    for (const field of fields) expect(inputs).toContain(field);
+    // Agent instructions save in place.
+    if (name !== "AvalonAgentInstructions") expect(savedAndClosed).toBe(true);
   });
 
   it("tracks dirty state accurately for mobile connection and brief forms", () => {
