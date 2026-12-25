@@ -8,7 +8,6 @@ import { usePrimaryEnvironmentId } from "../../state/environments";
 import { isChatOnlySession, signOutThisBrowser } from "../avalonChatOnlySession";
 import { AvalonOwnerSignOut } from "../AvalonDevices";
 import { endAvalonSession } from "../avalonSessionEnd";
-import { AvalonBriefsSetting } from "../AvalonBriefs";
 import { AvalonConfirm } from "../AvalonConfirm";
 import { AvalonProfileBody } from "../AvalonProfileSheet";
 import { useAvalonMe } from "../useAvalonMe";
@@ -24,8 +23,8 @@ import {
 import type { AvalonSettingsTarget } from "./avalonSettingsTarget";
 
 /**
- * Settings → Profile: your profile, your briefs, and last, Leave on a teammate's browser or Sign
- * out on the owner's.
+ * Settings → Profile: your profile, and last, Leave on a teammate's browser or Sign out on the
+ * owner's.
  */
 export function AvalonProfilePage(props: AvalonSettingsTarget) {
   const me = useAvalonMe(props.environmentId, props.orgId);
@@ -38,11 +37,7 @@ export function AvalonProfilePage(props: AvalonSettingsTarget) {
           <AvalonSettingsLoading rows={6} />
         </AvalonSettingsSection>
       ) : (
-        <AvalonProfileBody
-          {...props}
-          personId={me}
-          afterProfile={<AvalonBriefsSetting {...props} />}
-        />
+        <AvalonProfileBody {...props} personId={me} />
       )}
       {/* A teammate's browser is a chat-only session; the desktop app signs out via its own menu. */}
       {!hasDesktopWindowChrome && isChatOnlySession() ? (

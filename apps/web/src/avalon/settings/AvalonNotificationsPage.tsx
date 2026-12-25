@@ -23,6 +23,7 @@ import {
   requestAvalonNotificationPermission,
   useNotificationPermission,
 } from "../AvalonNotifications";
+import { AvalonBriefsSetting } from "../AvalonBriefs";
 import { AvalonChatsSettleSetting } from "./AvalonChatsSettleSetting";
 import { AvalonQuietHoursSetting } from "./AvalonQuietHoursSetting";
 import { AvalonSettingsChoice } from "./AvalonSettingsControls";
@@ -34,13 +35,14 @@ import {
 } from "./AvalonSettingsLayout";
 import type { AvalonSettingsTarget } from "./avalonSettingsTarget";
 
-/** Settings → You → Notifications: this computer's alerts for Avalon messages, and your quiet hours. */
+/** Settings → You → Notifications: this computer's alerts for Avalon messages, your check-ins and quiet hours. */
 export function AvalonSettingsNotifications(props: AvalonSettingsTarget) {
   return (
     // This device's own setting: the app-wide scope, which the Avalon modal doesn't otherwise hold.
     <SettingsScopeProvider search={{}} onChange={() => {}}>
       <AvalonSettingsPage>
         <MessageAlerts />
+        <AvalonBriefsSetting {...props} />
         <AvalonQuietHoursSetting {...props} />
         <AvalonChatsSettleSetting {...props} />
       </AvalonSettingsPage>
