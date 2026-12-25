@@ -1,6 +1,10 @@
 import { avalonZoneBeside } from "@t3tools/client-runtime/avalon/engine/cells";
 import { AVALON_ENGINE_COPY } from "@t3tools/client-runtime/avalon/engine/copy";
-import type { AvalonDraftValue } from "@t3tools/client-runtime/avalon/engine/forms";
+import {
+  avalonCurrencyFirst,
+  type AvalonDraftValue,
+} from "@t3tools/client-runtime/avalon/engine/forms";
+import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
 import type { AvalonPickAdd, AvalonPickNear } from "@t3tools/client-runtime/avalon/engine/picks";
 import {
   avalonAmountTyped,
@@ -21,6 +25,7 @@ import {
 import { Switch } from "../../components/ui/switch";
 import { Textarea } from "../../components/ui/textarea";
 import { PersonValue } from "../space/values";
+import { AvalonCurrencyCombobox } from "../AvalonCurrencyCombobox";
 import type { AvalonWorkTarget } from "../useAvalonWork";
 import { EngineDayField } from "./EngineDayField";
 import { EngineFiles, type EngineFileStray } from "./EngineFiles";
@@ -75,6 +80,7 @@ export function EngineField(props: {
   const id = useId();
   const why = useId();
   const several = type._tag === "text" && type.many === true;
+  const currencies = avalonCurrencyFirst(field);
   const text = typeof props.draft === "string" ? props.draft : "";
   const held =
     typeof props.draft === "object"
@@ -135,6 +141,19 @@ export function EngineField(props: {
   else if (type._tag === "person" && type.many)
     input = (
       <PeoplePicker people={props.people} held={held} many control={control} onChange={hold} />
+    );
+  else if (currencies !== null)
+    input = (
+      <AvalonCurrencyCombobox
+        id={id}
+        control={control}
+        value={text}
+        first={currencies}
+        placeholder={gt`Choose`}
+        none={m(AVALON_ENGINE_MAIL_COPY.noCurrencyFound)}
+        disabled={props.busy}
+        onPick={onChange}
+      />
     );
   else if (type._tag === "choice" || type._tag === "person") {
     const items =

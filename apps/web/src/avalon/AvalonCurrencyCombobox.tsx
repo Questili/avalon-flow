@@ -1,9 +1,10 @@
 import {
   avalonCurrenciesFound,
   avalonCurrencyChoices,
+  avalonCurrencyName,
   type AvalonCurrencyChoice,
 } from "@t3tools/client-runtime/avalon/avalonCurrency";
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 
 import {
   Combobox,
@@ -17,6 +18,9 @@ import {
 /** Any currency there is, the likeliest first, found by typing its name or code. */
 export function AvalonCurrencyCombobox(props: {
   readonly id: string;
+  /** The one picked now, shown until the list is open. Without it each pick is a new answer. */
+  readonly value?: string;
+  readonly control?: Omit<ComponentProps<typeof ComboboxInput>, "id" | "placeholder" | "value">;
   readonly first: ReadonlyArray<string>;
   readonly placeholder: string;
   readonly none: string;
@@ -24,14 +28,17 @@ export function AvalonCurrencyCombobox(props: {
   readonly onPick: (code: string) => void;
 }) {
   const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
   const choices = avalonCurrencyChoices(props.first);
+  const picked = choices.find((one) => one.code === props.value) ?? null;
+  const shown = picked === null ? "" : avalonCurrencyName(picked.code);
   return (
     <Combobox
       items={choices}
       filteredItems={avalonCurrenciesFound(choices, query)}
       filter={null}
-      value={null}
-      inputValue={query}
+      value={picked}
+      inputValue={open || query !== "" ? query : shown}
       autoHighlight
       itemToStringLabel={(choice: AvalonCurrencyChoice) => choice.name}
       isItemEqualToValue={(a: AvalonCurrencyChoice, b: AvalonCurrencyChoice) => a.code === b.code}
@@ -39,15 +46,16 @@ export function AvalonCurrencyCombobox(props: {
       onInputValueChange={(text, details) => {
         if (details.reason === "input-change" || details.reason === "clear-press") setQuery(text);
       }}
-      onOpenChange={(open) => {
-        if (!open) setQuery("");
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setQuery("");
       }}
       onValueChange={(choice: AvalonCurrencyChoice | null) => {
         setQuery("");
         if (choice !== null) props.onPick(choice.code);
       }}
     >
-      <ComboboxInput id={props.id} placeholder={props.placeholder} />
+      <ComboboxInput {...props.control} id={props.id} placeholder={shown || props.placeholder} />
       <ComboboxPopup>
         <ComboboxEmpty>{props.none}</ComboboxEmpty>
         <ComboboxList>
