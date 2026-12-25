@@ -100,6 +100,12 @@ kinds:
           say: "That is more than this expense.",
           is: "if(amount > 0, paid >= 0 and paid <= amount, paid <= 0 and paid >= amount)",
         }
+      # Else what the company paid counts again as what they did, or a repayment stands for nothing.
+      payer_keeps_payments:
+        {
+          say: "Take the payment back before changing who paid.",
+          is: "sum(money_out.amount where how != this.settled_by) = 0",
+        }
       partner_both:
         {
           say: "Say who paid, and whether they get it back.",
@@ -107,12 +113,6 @@ kinds:
         }
       partner_day: { say: "Say which day they paid.", is: "blank(funded_by) or not blank(bought)" }
       void_keeps_cash: { say: "Take the payment back first.", is: "stage != 'void' or paid = 0" }
-      # Else what the company paid counts again as what they did, or a repayment stands for nothing.
-      payer_keeps_payments:
-        {
-          say: "Take the payment back before changing who paid.",
-          is: "sum(money_out.amount where how != this.settled_by) = 0",
-        }
       repeat_needs_date:
         {
           say: "Set a due date before making it repeat.",
@@ -438,6 +438,7 @@ examples:
           refuse: { edit: paint, with: { funded_by: meera, payback: owed } },
           because: payer_keeps_payments,
         }
+      - { refuse: { edit: paint, with: { funded_by: meera } }, because: payer_keeps_payments }
       - { expect: { paint.counted: 120 } }
       - { reverse: card }
       - { edit: paint, with: { funded_by: meera, payback: owed } }

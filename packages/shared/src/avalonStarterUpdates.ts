@@ -81,7 +81,7 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
   ],
   spending: [
     [
-      "faf7fada0bdbf0cb",
+      "e309d6321106ff8a",
       msg("Once an expense is paid, take the payment back before changing who paid."),
     ],
     [
