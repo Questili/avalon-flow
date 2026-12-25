@@ -1,4 +1,5 @@
 import { AVALON_UNDO_MS } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
+import type { AvalonAdded } from "@t3tools/client-runtime/avalon/engine/added";
 import { avalonUndoLeft } from "@t3tools/client-runtime/avalon/engine/copy";
 import { makeAvalonBarOrder } from "@t3tools/client-runtime/avalon/engine/barOrder";
 import { makeAvalonEngineHooks } from "@t3tools/client-runtime/avalon/engine/hooks";
@@ -238,10 +239,10 @@ export function useAvalonEngineSend(target: AvalonWorkTarget) {
     );
     return said;
   };
-  /** Says a record was added, with the way back while it is still just as it was added. */
+  /** Says a record was added, with the way back, if any, while it is still just as it was added. */
   const sayAdded = (made: Omit<AvalonLanded, "at">, back: ReadonlyArray<AvalonEngineCommand>) => {
     avalonRowsMove({ arrive: [made.id] });
-    sayAvalonEngineDone(target, gt`Added`, () => void undo(back), made);
+    sayAvalonEngineDone(target, gt`Added`, back.length === 0 ? null : () => void undo(back), made);
   };
   const [takeStep] = useState(() =>
     makeAvalonStepSend({
@@ -265,5 +266,7 @@ export function useAvalonEngineSend(target: AvalonWorkTarget) {
       );
     return answer;
   };
-  return { send, sendStep, sayAdded };
+  /** Takes back what a form that is still open added; the form says how that went. */
+  const takeBack = ({ back, seq }: AvalonAdded) => act(back, undefined, seq);
+  return { send, sendStep, sayAdded, takeBack };
 }

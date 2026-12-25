@@ -1,15 +1,22 @@
 import { mSource as m } from "gt-react-native";
 import { expect, it } from "vite-plus/test";
 
-import { CONNECT_TO_TEAM, AVALON_JOIN_TEAM, AVALON_SIGNED_OUT } from "./avalonOnlyCopy";
+import {
+  AVALON_JOIN_FIELD,
+  AVALON_JOIN_TEAM,
+  AVALON_SIGNED_OUT,
+  CONNECT_TO_TEAM,
+} from "./avalonOnlyCopy";
 
-it("tells a phone signed out on purpose to ask the owner to let it back in from Settings", () => {
-  expect(m(AVALON_SIGNED_OUT.detail)).toBe(
-    "Sign in with a new pairing link from the computer that runs Avalon Flow. If it doesn't work, ask the owner to let this phone back in from Settings.",
-  );
+it("guides a signed-out owner directly without telling them to ask the owner", () => {
+  const detail = m(AVALON_SIGNED_OUT.detail);
+  expect(detail).not.toMatch(/ask the owner/i);
+  expect(detail).toMatch(/recovery code/i);
+  expect(detail).toMatch(/Your devices/i);
 });
 
-it("aligns the ways in to Join your team and Enter pairing code", () => {
+it("aligns the ways in to Join your team, Enter pairing code, and recovery codes", () => {
   expect(m(AVALON_JOIN_TEAM)).toBe("Join your team");
   expect(m(CONNECT_TO_TEAM)).toBe("Enter pairing code");
+  expect(m(AVALON_JOIN_FIELD)).toMatch(/recovery code/i);
 });

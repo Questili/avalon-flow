@@ -23,11 +23,12 @@ export const avalonWaitingWatcher = createAvalonWaitingWatcher({
   inbox: (environmentId) =>
     avalonClient.inbox({ environmentId: EnvironmentId.make(environmentId), input: {} }),
   connected: connectedAtom,
-  send: async (key, body) => {
+  send: async (key, body, replyTo) => {
     const queued = await avalonOutbox.enqueue({
       environmentId: EnvironmentId.make(key.environmentId),
       chatId: AvalonChatId.make(key.chatId),
       body,
+      ...(replyTo === undefined ? {} : { replyTo }),
     });
     if (queued._tag === "queued") void deliverAvalonOutbox();
     return queued._tag;

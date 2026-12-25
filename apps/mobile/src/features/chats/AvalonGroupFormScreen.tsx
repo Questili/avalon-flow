@@ -23,7 +23,7 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useGT, useMessages } from "gt-react-native";
+import { part, plural, useGT, useLocale, useMessages } from "gt-react-native";
 import { useRef, useState, type ComponentRef } from "react";
 import {
   Keyboard,
@@ -56,6 +56,8 @@ import { AvalonScrollView, useAvalonBottomInset } from "./components/AvalonScrol
 import { AvalonWorkFieldBox } from "./components/AvalonWorkPieces";
 import { useAvalonPreventRemove } from "./avalonFormNavigation";
 import { avalonClient } from "./state/avalonClient";
+import { avalonOneAtATime } from "./state/avalonOneAtATime";
+import { addToAvalonGroup, avalonGroupAddsProblem } from "./state/avalonGroupAdds";
 import { useAvalonHostAt } from "./state/useAvalonHost";
 import { useAvalonReinvited } from "./state/useAvalonWork";
 
@@ -113,6 +115,7 @@ function GroupForm(props: {
   const navigation = useNavigation();
   const gt = useGT();
   const resolve = useMessages();
+  const locale = useLocale();
   const bottomInset = useAvalonBottomInset();
   const { environmentId, orgId, chatId } = props;
   const creating = chatId === null;
@@ -142,10 +145,13 @@ function GroupForm(props: {
   const [name, setName] = useState("");
   // In the order picked: the first agent answers messages that name none.
   const [pickedKeys, setPickedKeys] = useState<ReadonlyArray<string>>([]);
+  // Who this form has put in the group, left out of the list even when it can't be read again.
+  const [addedKeys, setAddedKeys] = useState<ReadonlyArray<string>>([]);
   const [query, setQuery] = useState("");
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const saved = useRef(false);
+  const [once] = useState(avalonOneAtATime);
 
   const group = membersResult === null ? null : Option.getOrNull(AsyncResult.value(membersResult));
   const people = Option.getOrNull(AsyncResult.value(peopleResult));
@@ -174,7 +180,7 @@ function GroupForm(props: {
             group,
           },
           resolve,
-        );
+        ).filter((choice) => !addedKeys.includes(choice.key));
   const picked = pickedKeys.flatMap((key) => choices.find((choice) => choice.key === key) ?? []);
   const found = avalonGroupChoicesFound(choices, query);
   const maker = people?.people.find((person) => me.has(person.personId))?.displayName ?? null;
@@ -208,61 +214,74 @@ function GroupForm(props: {
       held.includes(key) ? held.filter((one) => one !== key) : [...held, key],
     );
 
-  const fail = (result: unknown, doing: string) =>
-    setProblem(
-      avalonGroupProblem(
-        AsyncResult.isAsyncResult(result) && AsyncResult.isFailure(result)
-          ? squashAtomCommandFailure(result)
-          : null,
-        doing,
-      ),
-    );
-
-  const save = async () => {
-    if (off || picked.length === 0) return;
-    setSaving(true);
-    setProblem(null);
-    const principals = picked.map((choice) => choice.principal);
-    if (chatId === null) {
-      const result = await create({
-        environmentId,
-        input: {
-          orgId,
-          title: name.trim() || autoName,
-          agentIds: principals.flatMap((one) => (one._tag === "agent" ? [one.agentId] : [])),
-          personIds: principals.flatMap((one) => (one._tag === "person" ? [one.personId] : [])),
-        },
-      });
-      setSaving(false);
-      if (!AsyncResult.isSuccess(result)) {
-        fail(result, "make this group");
+  const save = () =>
+    once(async () => {
+      // Once saved, the form is on its way out.
+      if (off || saved.current || picked.length === 0) return;
+      setSaving(true);
+      setProblem(null);
+      if (chatId === null) {
+        const principals = picked.map((choice) => choice.principal);
+        const result = await create({
+          environmentId,
+          input: {
+            orgId,
+            title: name.trim() || autoName,
+            agentIds: principals.flatMap((one) => (one._tag === "agent" ? [one.agentId] : [])),
+            personIds: principals.flatMap((one) => (one._tag === "person" ? [one.personId] : [])),
+          },
+        });
+        setSaving(false);
+        if (!AsyncResult.isSuccess(result)) {
+          setProblem(
+            avalonGroupProblem(
+              AsyncResult.isFailure(result) ? squashAtomCommandFailure(result) : null,
+              "make this group",
+            ),
+          );
+          return;
+        }
+        saved.current = true;
+        navigation.goBack();
+        navigation.navigate("AvalonChat", { environmentId, orgId, chatId: result.value.chatId });
         return;
       }
-      saved.current = true;
-      navigation.goBack();
-      navigation.navigate("AvalonChat", { environmentId, orgId, chatId: result.value.chatId });
-      return;
-    }
-    for (const principal of principals) {
-      const result = await add({ environmentId, input: { chatId, principal } });
-      if (AsyncResult.isSuccess(result)) continue;
+      const adds = await addToAvalonGroup(picked, ({ principal }) =>
+        add({ environmentId, input: { chatId, principal } }),
+      );
+      if (adds.stopped !== null) {
+        const joined = adds.joined.map((choice) => choice.key);
+        setSaving(false);
+        // Those already added stay added, so a second try adds only the rest.
+        setAddedKeys((held) => [...held, ...joined]);
+        setPickedKeys((held) => held.filter((key) => !joined.includes(key)));
+        if (membersAtom !== null) appAtomRegistry.refresh(membersAtom);
+        setProblem(avalonGroupAddsProblem(adds, gt, resolve, locale));
+        return;
+      }
       setSaving(false);
-      // Those already added stay added; the list drops them so a second try adds only the rest.
+      saved.current = true;
       if (membersAtom !== null) appAtomRegistry.refresh(membersAtom);
-      fail(result, "add to this group");
-      return;
-    }
-    setSaving(false);
-    saved.current = true;
-    if (membersAtom !== null) appAtomRegistry.refresh(membersAtom);
-    navigation.goBack();
-  };
+      navigation.goBack();
+    });
 
   const empty = choices.length === 0 && !loading;
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
         title={words?.title ?? resolve(AVALON_GROUP_FORM.newGroup)}
+        // The picked row scrolls away with the page; this stays beside Add.
+        subtitle={
+          picked.length === 0
+            ? null
+            : gt`${plural(
+                { count: picked.length },
+                {
+                  one: part`${{ count: picked.length }} selected`,
+                  other: part`${{ count: picked.length }} selected`,
+                },
+              )}`
+        }
         onClose={() => navigation.goBack()}
         confirm={{
           label: resolve(creating ? AVALON_GROUP_FORM.create : AVALON_GROUP_FORM.add),

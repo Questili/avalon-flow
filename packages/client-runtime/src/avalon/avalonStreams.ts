@@ -418,6 +418,7 @@ export function avalonInboxStream(
                   acceptPreview: true,
                   acceptWaitsFor: true,
                   acceptCompact: true,
+                  acceptFileLinks: true,
                   resumeFrom: cursor,
                 };
                 leftDuringOpen = new Set();
@@ -721,8 +722,13 @@ export function makeAvalonChatStream<E, R>(
                     afterSeq: state.contiguousSeq,
                     afterChangeSeq: state.changeSeq,
                     acceptEvents: AVALON_CHAT_ACCEPT_EVENTS,
+                    acceptFileLinks: true,
                   }
-                : { chatId: input.chatId, acceptEvents: AVALON_CHAT_ACCEPT_EVENTS },
+                : {
+                    chatId: input.chatId,
+                    acceptEvents: AVALON_CHAT_ACCEPT_EVENTS,
+                    acceptFileLinks: true,
+                  },
             ),
           ).pipe(
             Stream.mapEffect(onEvent),

@@ -103,7 +103,7 @@ function HostPage(props: { readonly environmentId: EnvironmentId; readonly orgId
     return (
       <AvalonSettingsPage>
         <AvalonHostStatusPart {...props} can={null} taps={null} />
-        <AvalonSettingsSection title={AVALON_HOST_COPY.space}>
+        <AvalonSettingsSection title={AVALON_HOST_COPY.space} searchId="avalon-host-space">
           {AsyncResult.isFailure(result) ? (
             <AvalonSettingsLoadFailed onRetry={refresh}>
               {AVALON_HOST_COPY.unreadable}
@@ -164,6 +164,7 @@ function HostPage(props: { readonly environmentId: EnvironmentId; readonly orgId
       )}
       <AvalonSettingsSection
         title={AVALON_HOST_COPY.space}
+        searchId="avalon-host-space"
         action={
           canAct && view.canFreeSpace ? (
             <TapButton tap={free.tap} busyLabel={AVALON_HOST_COPY.freeing} onTap={free.go}>
@@ -183,6 +184,7 @@ function HostPage(props: { readonly environmentId: EnvironmentId; readonly orgId
       {view.backup === null ? null : (
         <AvalonSettingsSection
           title={AVALON_HOST_COPY.backups}
+          searchId="avalon-backups"
           action={
             canAct && view.backup.canBackUp ? (
               <TapButton tap={backup.tap} busyLabel={AVALON_HOST_COPY.backingUp} onTap={backup.go}>

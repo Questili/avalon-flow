@@ -1,17 +1,33 @@
 import { AvalonChatError } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
-import { act, type ReactNode } from "react";
+import { act, use, useImperativeHandle, type ReactNode, type Ref } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
 type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 
 const { phone } = vi.hoisted(() => ({
-  phone: { grows: false, result: null as unknown, rereads: 0 },
+  phone: {
+    grows: false,
+    result: null as unknown,
+    rereads: 0,
+    /** Told when the keyboard has risen, as React Native tells it. */
+    keyboardShown: new Set<() => void>(),
+    lifted: [] as Array<ReadonlyArray<unknown>>,
+  },
 }));
 
 vi.mock("react-native", () => ({
+  Platform: { OS: "ios" },
+  Dimensions: { get: () => ({ width: 390, height: 844 }) },
+  Keyboard: {
+    isVisible: () => false,
+    addListener: (_event: string, shown: () => void) => {
+      phone.keyboardShown.add(shown);
+      return { remove: () => phone.keyboardShown.delete(shown) };
+    },
+  },
   View: ({ children }: Props) => <div>{children}</div>,
   ScrollView: ({ children, nestedScrollEnabled, style }: Props) => (
     <div
@@ -61,9 +77,27 @@ vi.mock("../../../components/ui/Sheet", () => ({
   Sheet: ({ children }: Props) => <main>{children}</main>,
 }));
 vi.mock("../../../components/ui/ScreenScrollView", () => ({
-  ScreenScrollView: ({ children, stickyHeaderIndices }: Props) => (
-    <section data-sticky={JSON.stringify(stickyHeaderIndices ?? null)}>{children}</section>
-  ),
+  ScreenScrollView: ({
+    children,
+    stickyHeaderIndices,
+    automaticallyAdjustKeyboardInsets,
+    ref,
+  }: Props) => {
+    useImperativeHandle(ref as Ref<object>, () => ({
+      measureInWindow: (measured: (...frame: ReadonlyArray<number>) => void) =>
+        measured(0, 56, 390, 600),
+      scrollResponderScrollNativeHandleToKeyboard: (...args: ReadonlyArray<unknown>) =>
+        phone.lifted.push(args),
+    }));
+    return (
+      <section
+        data-sticky={JSON.stringify(stickyHeaderIndices ?? null)}
+        data-keyboard-room={String(automaticallyAdjustKeyboardInsets === true)}
+      >
+        {children}
+      </section>
+    );
+  },
 }));
 vi.mock("../widgets/AvalonAskBlocks", () => ({
   AVALON_ASK_PHONE_COPY: {
@@ -73,13 +107,20 @@ vi.mock("../widgets/AvalonAskBlocks", () => ({
   },
 }));
 vi.mock("../widgets/AvalonWidgetView", () => ({
-  AvalonWidgetView: ({ direct }: Props) => (
-    <article data-direct={String(direct)}>the card, its answers and Dismiss</article>
-  ),
+  AvalonWidgetView: ({ direct }: Props) => {
+    const reveal = use(AvalonFeedReveal);
+    return (
+      <article data-direct={String(direct)}>
+        the card, its answers and Dismiss
+        <input onFocus={(event) => reveal(event.currentTarget as never)} />
+      </article>
+    );
+  },
 }));
 vi.mock("./avalonTextGrows", () => ({ useAvalonTextGrows: () => phone.grows }));
 
 import { AvalonAskSheet } from "./AvalonAskSheet";
+import { AvalonFeedReveal } from "./avalonFeedReveal";
 
 const OWN_CHAT = { chatId: "finance-rhea", direct: true };
 
@@ -240,6 +281,38 @@ it.each([
   phone.grows = false;
   await using screen = await sheet(chat);
   expect(screen.html()).toContain(`data-direct="${seen}"`);
+});
+
+it("a field typed in lifts the sheet's own scroll view once the keyboard is up", async () => {
+  phone.result = AsyncResult.success({ kind: "card", ask: { widget: ask } });
+  phone.grows = false;
+  phone.lifted.length = 0;
+  await using screen = await sheet();
+  document.body.append(screen.host);
+  const field = screen.host.querySelector("input")!;
+  expect(screen.host.querySelector("section")!.dataset.keyboardRoom).toBe("true");
+  try {
+    await act(async () => field.focus());
+    expect(phone.lifted).toEqual([]);
+    for (const shown of phone.keyboardShown) shown();
+    expect(phone.lifted).toEqual([[field, 8 + 844 - 56 - 600, true]]);
+    expect(phone.keyboardShown.size).toBe(0);
+  } finally {
+    screen.host.remove();
+  }
+});
+
+it("a sheet closed before the keyboard is up stops listening for it", async () => {
+  phone.result = AsyncResult.success({ kind: "card", ask: { widget: ask } });
+  phone.grows = false;
+  {
+    await using screen = await sheet();
+    document.body.append(screen.host);
+    await act(async () => screen.host.querySelector("input")!.focus());
+    expect(phone.keyboardShown.size).toBe(1);
+    screen.host.remove();
+  }
+  expect(phone.keyboardShown.size).toBe(0);
 });
 
 it("offers View in chat when opened from Home", async () => {

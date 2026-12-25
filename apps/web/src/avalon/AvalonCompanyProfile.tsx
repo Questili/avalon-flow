@@ -474,11 +474,14 @@ export function AvalonCompanyExportSection(props: AvalonWorkTarget) {
         title={AVALON_COMPANY_SETTINGS.exportRow}
         wrap
         detail={
-          state === "started" ? (
-            <span role="status">{AVALON_COMPANY.export.started}</span>
-          ) : (
-            `${AVALON_COMPANY_SETTINGS.exportDetail} ${m(AVALON_COMPANY.export.leaves)}`
-          )
+          <>
+            {state === "started" ? (
+              <span role="status">{AVALON_COMPANY.export.started}</span>
+            ) : (
+              `${AVALON_COMPANY_SETTINGS.exportDetail} ${m(AVALON_COMPANY.export.leaves)}`
+            )}
+            <span className="mt-1 block">{m(AVALON_COMPANY.export.closing)}</span>
+          </>
         }
         control={
           <Button

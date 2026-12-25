@@ -27,7 +27,7 @@ import { AvalonMarkdown } from "./AvalonMarkdown";
 import { cn } from "../lib/utils";
 import { AvalonEmbedView } from "./AvalonEmbedView";
 import { openAvalonProfile } from "./avalonProfileState";
-import { avalonChatRecordPlace } from "./avalonPlaces";
+import { avalonChatFilePlace, avalonChatRecordPlace } from "./avalonPlaces";
 import { useAvalonChatOpen } from "./AvalonSidePanel";
 import { openAvalonSettings } from "./avalonSettingsAddress";
 import { avalonProfileRequestAtom } from "./avalonTeamForm";
@@ -93,6 +93,17 @@ export function AvalonInAppLink(
         >
           {label}
         </button>
+      );
+    case "file":
+      return (
+        <Link
+          {...avalonChatFilePlace(to)}
+          params={params}
+          title={title}
+          className={props.className}
+        >
+          {label}
+        </Link>
       );
     case "record": {
       const place = avalonChatRecordPlace(to);

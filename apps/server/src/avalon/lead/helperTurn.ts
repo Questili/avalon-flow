@@ -38,6 +38,8 @@ export const HELPER_TOOLS: ReadonlySet<string> = new Set([
   "bills_list",
   "files_list",
   "files_read",
+  "web_page",
+  "avalon_place",
 ]);
 
 export const HELPER_REFUSAL =

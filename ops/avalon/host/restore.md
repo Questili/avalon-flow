@@ -130,7 +130,7 @@ Then, in an `avalon` shell (`sudo -iu avalon`), restore the SQLite replica to a 
 
 - **Nightly backup config:** `~/.config/avalon/backup.env` (`AVALON_BACKUP_DEST`, and `AVALON_BACKUP_FLAGS` if needed). On a brand-new host, run the first backup (`systemctl --user start avalon-backup`) before `health.sh` reports `OK backup`.
 - **Android push key (if used):** `~/.config/avalon/fcm-service-account.json` (`chmod 600`, owned by `avalon`), matching `AVALON_FCM_SERVICE_ACCOUNT_FILE` in `service.env`.
-- **AI provider sign-ins:** `~/.claude/` and `~/.codex/` are not backed up; the owner signs in again under **Settings → Team & agents → AI accounts**. (Fenced tokens stored in `service.env`, such as `CLAUDE_CODE_OAUTH_TOKEN`, are restored with `service.env`.)
+- **AI provider sign-ins:** `~/.claude/` and `~/.codex/` are not backed up; the owner signs in again under **Settings → AI accounts**. (Fenced tokens stored in `service.env`, such as `CLAUDE_CODE_OAUTH_TOKEN`, are restored with `service.env`.)
 - **GitHub CLI login (if used):** `~/.config/gh/` is not backed up; the owner reconnects under **Settings → Connections → GitHub**. (Avalon Flow's GitHub App key lives in `userdata/secrets/` and is restored.)
 - **Public HTTPS proxy and certificate (if `AVALON_PUBLIC_URL` is set):** point DNS at the restored host and rerun `sudo /root/avalon-ops/ops/avalon/host/public-address.sh <host>`.
 - **An old host with another home folder:** a host set up as Kin kept its files in `/home/kin`, and agents' folders are stored by that name. `restore.sh` then prints a line starting `Note: this company lived in`. Until you run the command in it as root, no agent starts.

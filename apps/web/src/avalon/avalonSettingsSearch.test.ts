@@ -1,3 +1,6 @@
+// oxlint-disable effecttsgo/node-builtin-import -- checks the index against the pages on disk.
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
 import { mSource } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -8,7 +11,11 @@ import {
   SETTINGS_SECTION_LABELS,
 } from "../components/settings/settingsSearch";
 import { avalonSettingsShown } from "./avalonNoCode";
-import { avalonSettingFound } from "./avalonSettingsSearch";
+import {
+  AVALON_SETTINGS_SEARCH_ITEMS,
+  avalonSettingFound,
+  avalonSettingOpens,
+} from "./avalonSettingsSearch";
 
 // Every row the app can offer; the Avalon web app then leaves the coding ones out.
 const SETTINGS_SEARCH_ITEMS = filterAvailableSettingsSearchItems({
@@ -105,8 +112,41 @@ describe("Avalon's Settings pages found by name", () => {
     const avalon = rows
       .map((row) => row.value.slice("setting:".length))
       .filter((id) => avalonSettingFound(id) !== null);
-    expect(avalon.length).toBeGreaterThan(20);
+    expect(avalon.length).toBe(AVALON_SETTINGS_SEARCH_ITEMS.length);
     expect(avalonSettingFound("keybindings")).toBeNull();
     expect(avalonSettingFound("theme")).toBeNull();
+  });
+});
+
+describe("the settings a search offers", () => {
+  it("draws a row for every one it lands on", () => {
+    const pages = NodeFS.readdirSync(import.meta.dirname, { recursive: true, encoding: "utf8" })
+      .filter((file) => /\.tsx$/.test(file) && !/\.test\.tsx$/.test(file))
+      .map((file) => NodeFS.readFileSync(NodePath.join(import.meta.dirname, file), "utf8"))
+      .join("\n");
+    const undrawn = AVALON_SETTINGS_SEARCH_ITEMS.flatMap(({ id }) => {
+      const target = avalonSettingFound(id)?.target;
+      return target === undefined || pages.includes(`"${target}"`) ? [] : [target];
+    });
+    expect(undrawn).toEqual([]);
+  });
+
+  it("leaves out what a person's pages don't hold, and what a held page doesn't show", () => {
+    const member = { pages: new Set(["profile", "connections"] as const), absent: {} };
+    expect(avalonSettingOpens("avalon-own-mail", member)).toEqual({
+      page: "connections",
+      target: "avalon-own-mail",
+    });
+    expect(avalonSettingOpens("avalon-invite", member)).toBeNull();
+    const company = new Set(["company", "host"] as const);
+    expect(avalonSettingOpens("avalon-daily-limit", { pages: company, absent: {} })).not.toBeNull();
+    // Limits switched off on the host: the row isn't there to land on.
+    expect(
+      avalonSettingOpens("avalon-daily-limit", {
+        pages: company,
+        absent: { "avalon-daily-limit": true },
+      }),
+    ).toBeNull();
+    expect(avalonSettingOpens("avalon-stop", { pages: company, absent: {} })?.page).toBe("company");
   });
 });

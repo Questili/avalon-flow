@@ -6,7 +6,8 @@ import type {
   AvalonMessageRef,
   AvalonPresence,
 } from "@t3tools/contracts";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { mSource } from "gt-i18n";
 
 import { avalonPlainText } from "../avalonChatFeed.ts";
 import {
@@ -28,9 +29,12 @@ import { avalonPendingRefAtom, type AvalonPendingRef } from "../avalonPendingRef
 import {
   AVALON_WAITING_COPY,
   AVALON_WAITING_DEFAULT,
+  AVALON_WAITING_EDIT_CONFLICT,
+  avalonRestorePlan,
   avalonWaitingQueue,
   avalonWaitingRefusal,
   type AvalonSendChoice,
+  type AvalonWaitingItem,
   type AvalonWaitingQueueRow,
 } from "../avalonWaiting.ts";
 import type { AvalonHookApp } from "./avalonHookApp.ts";
@@ -96,11 +100,15 @@ export interface AvalonComposerDraft {
   /** The words now, read outside render, so a send never takes stale text. */
   readonly read: () => string;
   readonly write: (text: string) => void;
+  /** Clears text and any draft attachments when replacing a conflicting draft. */
+  readonly clear?: () => void;
 }
 
 /** What the box's attachments say, from the app's own uploader; null where none can be added. */
 export interface AvalonComposerFiles {
   readonly count: number;
+  /** Live attachment count read outside render, for async conflict checks. */
+  readonly readCount?: () => number;
   readonly blockReason: string | null;
   readonly refusal: string | null;
 }
@@ -146,12 +154,25 @@ export function makeAvalonComposerHooks<R, ER>(
     const pendingAtom = avalonPendingRefAtom(input.pendingRefKey);
     const pendingRef = useAtomValue(pendingAtom);
     const full = useAtomValue(outbox.fullAtom(input.environmentId));
-    const [replyTo, setReplyTo] = useState<AvalonReplyTarget | null>(null);
+    const [replyTo, setReplyState] = useState<AvalonReplyTarget | null>(null);
+    const replyRef = useRef<AvalonReplyTarget | null>(null);
     const [sending, setSending] = useState(false);
-    // The text a queue was refused for, and why: said until the box changes.
-    const [refused, setRefused] = useState<{ readonly text: string; readonly why: string } | null>(
-      null,
-    );
+    // The draft + reply a queue or edit was refused for, and why: cleared when either changes.
+    const [refused, setRefused] = useState<{
+      readonly text: string;
+      readonly replyId: AvalonMessageId | null;
+      readonly why: string;
+    } | null>(null);
+    const setReplyTo = (next: AvalonReplyTarget | null) => {
+      replyRef.current = next;
+      setReplyState(next);
+      setRefused(null);
+    };
+    const clearReplyToIf = (target: AvalonReplyTarget | null) => {
+      if (replyRef.current === target) replyRef.current = null;
+      setReplyState((current) => (current === target ? null : current));
+      setRefused(null);
+    };
 
     const length = text.trim().length;
     const tooLong = length > AVALON_MESSAGE_MAX_LENGTH;
@@ -167,7 +188,12 @@ export function makeAvalonComposerHooks<R, ER>(
       : full
         ? AVALON_COMPOSER_COPY.tooMany
         : blockReason;
-    const notice = hint ?? input.files?.refusal ?? (refused?.text === text ? refused.why : null);
+    const notice =
+      hint ??
+      input.files?.refusal ??
+      (refused !== null && refused.text === text && refused.replyId === (replyTo?.messageId ?? null)
+        ? refused.why
+        : null);
 
     // Stop sits beside Send while anything here can be stopped, typed words or not; the older
     // swap (Stop in Send's place with an empty box) is `action`, kept for screens not moved yet.
@@ -194,31 +220,36 @@ export function makeAvalonComposerHooks<R, ER>(
     ): Promise<AvalonComposerSendResult> => {
       const drafted = draft.read();
       const body = drafted.trim();
+      const reply = replyRef.current;
       if (body.length > AVALON_MESSAGE_MAX_LENGTH) return "blocked";
       if (choice === "wait" && waiting !== null && waiting.offered) {
         const onlyText = avalonWaitingRefusal(fileCount, registry.get(pendingAtom) !== null);
         if (onlyText !== null) {
-          setRefused({ text: drafted, why: onlyText });
+          setRefused({ text: drafted, replyId: reply?.messageId ?? null, why: onlyText });
           return "refused";
         }
         if (body.length === 0) return "blocked";
         setSending(true);
-        const added = await waiting.add(body).finally(() => setSending(false));
+        const added = await waiting.add(body, reply).finally(() => setSending(false));
         if (added === "notSaved") {
-          setRefused({ text: drafted, why: AVALON_WAITING_COPY.notKept });
+          setRefused({
+            text: drafted,
+            replyId: reply?.messageId ?? null,
+            why: AVALON_WAITING_COPY.notKept,
+          });
           return "refused";
         }
         if (added === "added") {
-          // Only once it is kept; anything typed meanwhile stays.
+          // Only once it is kept; anything typed or a newer reply selected meanwhile stays.
           const typed = draft.read();
           draft.write(typed.startsWith(drafted) ? typed.slice(drafted.length) : typed);
+          clearReplyToIf(reply);
           return "waiting";
         }
       }
       if (body.length === 0 && fileCount === 0) return "blocked";
       setSending(true);
       const held = registry.get(pendingAtom);
-      const reply = replyTo;
       // The words leave the box as their Sending bubble appears; anything typed meanwhile stays.
       const typed = draft.read();
       const took = typed.startsWith(drafted);
@@ -236,8 +267,127 @@ export function makeAvalonComposerHooks<R, ER>(
         return "kept";
       }
       if (registry.get(pendingAtom) === held) registry.set(pendingAtom, null);
-      setReplyTo((current) => (current === reply ? null : current));
+      clearReplyToIf(reply);
       return "sent";
+    };
+
+    const currentDraftState = () => ({
+      text: draft.read(),
+      attachmentCount: input.files?.readCount ? input.files.readCount() : fileCount,
+      replyTo: replyRef.current?.messageId ?? null,
+      pendingRef: registry.get(pendingAtom)?.ref ?? null,
+    });
+
+    const editPlan = (id: string): "replace" | "merge" | "conflict" | "missing" => {
+      const row = waiting?.rows.find((one) => one.id === id);
+      if (row === undefined || row.elsewhere) return "missing";
+      if (row.replyTo !== undefined && row.replyQuote === undefined) return "missing";
+      return avalonRestorePlan(currentDraftState(), {
+        replyTo: row.replyTo ?? null,
+        pendingRef: null,
+      });
+    };
+
+    const editWithOutcome = async (
+      id: string,
+      options?: { readonly replace?: boolean },
+    ): Promise<"edited" | "conflict" | "missing"> => {
+      if (waiting === null) return "missing";
+      const initialPlan = editPlan(id);
+      if (initialPlan === "missing") return "missing";
+      if (initialPlan === "conflict" && options?.replace !== true) {
+        setRefused({
+          text: draft.read(),
+          replyId: replyRef.current?.messageId ?? null,
+          why: mSource(AVALON_WAITING_EDIT_CONFLICT),
+        });
+        return "conflict";
+      }
+      let appliedInAccept = false;
+      let conflicted = false;
+      const applyTaken = (
+        item: AvalonWaitingItem,
+        live: ReturnType<typeof currentDraftState>,
+        finalPlan: "replace" | "merge",
+      ) => {
+        if (finalPlan === "merge") {
+          draft.write(live.text === "" ? item.body : `${item.body}\n\n${live.text}`);
+          setRefused(null);
+          return;
+        }
+        const target: AvalonReplyTarget | null =
+          item.replyTo !== undefined && item.replyQuote !== undefined
+            ? {
+                messageId: item.replyTo,
+                author: item.replyQuote.author,
+                line: item.replyQuote.line,
+              }
+            : null;
+        draft.clear?.();
+        registry.set(pendingAtom, null);
+        setReplyTo(target);
+        draft.write(item.body);
+      };
+      const canAccept = (item: AvalonWaitingItem): boolean => {
+        const live = currentDraftState();
+        const finalPlan = avalonRestorePlan(live, {
+          replyTo: item.replyTo ?? null,
+          pendingRef: null,
+        });
+        if (finalPlan === "conflict" && options?.replace !== true) {
+          conflicted = true;
+          return false;
+        }
+        // Commit synchronously inside accept so no await sits between check, draft write, and queue removal.
+        applyTaken(item, live, finalPlan === "conflict" ? "replace" : finalPlan);
+        appliedInAccept = true;
+        return true;
+      };
+      const taken: AvalonWaitingItem | null =
+        waiting.takeItem !== undefined
+          ? await waiting.takeItem(id, canAccept)
+          : await waiting.take(id).then((body): AvalonWaitingItem | null =>
+              body === null
+                ? null
+                : {
+                    id,
+                    body,
+                    createdAt: "",
+                    session: "",
+                    held: null,
+                    error: null,
+                  },
+            );
+      if (taken === null) {
+        if (conflicted) {
+          setRefused({
+            text: draft.read(),
+            replyId: replyRef.current?.messageId ?? null,
+            why: mSource(AVALON_WAITING_EDIT_CONFLICT),
+          });
+          return "conflict";
+        }
+        return "missing";
+      }
+      if (appliedInAccept) return "edited";
+      const live = currentDraftState();
+      const finalPlan = avalonRestorePlan(live, {
+        replyTo: taken.replyTo ?? null,
+        pendingRef: null,
+      });
+      if (finalPlan === "conflict" && options?.replace !== true) {
+        // Fallback only when a custom waiting implementation omitted or ignored accept: keep text safely.
+        const merged = live.text === "" ? taken.body : `${taken.body}\n\n${live.text}`;
+        draft.write(merged);
+        setRefused({
+          text: merged,
+          replyId: replyRef.current?.messageId ?? null,
+          why: mSource(AVALON_WAITING_EDIT_CONFLICT),
+        });
+        return "conflict";
+      }
+      applyTaken(taken, live, finalPlan === "conflict" ? "replace" : finalPlan);
+      return "edited";
     };
 
     return {
@@ -256,10 +406,20 @@ export function makeAvalonComposerHooks<R, ER>(
       notice,
       context: avalonComposerContext({ replyTo, pendingRef, waiting }),
       replyTo,
+      /** Live reply target read outside render, so async handlers never check stale state. */
+      readReplyTo: () => replyRef.current,
       setReplyTo,
       clearReplyTo: () => setReplyTo(null),
-      setPendingRef: (next: AvalonPendingRef | null) => registry.set(pendingAtom, next),
-      clearPendingRef: () => registry.set(pendingAtom, null),
+      /** Clears only the reply target that a send or queue accepted, leaving any newer selection. */
+      clearReplyToIf,
+      setPendingRef: (next: AvalonPendingRef | null) => {
+        registry.set(pendingAtom, next);
+        setRefused(null);
+      },
+      clearPendingRef: () => {
+        registry.set(pendingAtom, null);
+        setRefused(null);
+      },
       /** Always-visible Stop: what it can end now, or null when nothing here can be stopped. */
       stop,
       action,
@@ -269,12 +429,13 @@ export function makeAvalonComposerHooks<R, ER>(
       queue: {
         sendNow: (id: string) => waiting?.sendNow(id) ?? Promise.resolve(),
         remove: (id: string) => waiting?.remove(id) ?? Promise.resolve(),
-        /** Puts the message back in the box to change and send again. */
-        edit: async (id: string) => {
-          const body = (await waiting?.take(id)) ?? null;
-          if (body !== null) draft.write(body + (draft.read() === "" ? "" : `\n${draft.read()}`));
-          return body !== null;
-        },
+        /** Checks whether editing a queued message can merge, replace, or conflicts with the draft. */
+        editPlan,
+        /** Same as `edit`, distinguishing pre-take or mid-take conflicts from missing items. */
+        editWithOutcome,
+        /** Puts the message back in the box to change and send again without clobbering context. */
+        edit: async (id: string, options?: { readonly replace?: boolean }) =>
+          (await editWithOutcome(id, options)) === "edited",
         sendAll: () => waiting?.sendAll() ?? Promise.resolve(),
       },
       mention: {

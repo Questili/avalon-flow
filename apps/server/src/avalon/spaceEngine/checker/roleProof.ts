@@ -15,7 +15,7 @@ import {
   takenBy,
   walk,
 } from "../lang.ts";
-import { type Check, isKept } from "../engine.ts";
+import { type Check, isKept, linkSource } from "../engine.ts";
 import { allReads, directReads, grantsBy, isLink, maySet, shows } from "../sight.ts";
 
 // Answers go through `eyes`, so taking a hidden record away changes only who opens what, what is filled in or refused,
@@ -390,9 +390,12 @@ function fillsOf(c: C, role: string, by: Holder, also?: (kind: string) => Readon
           .filter((f) => !f.start && maySet(c, grant, k.name, f.name))
           .map((f) => f.name),
       );
-      for (const f of Object.values(k.fields))
-        // What is on a new record already, they sent themselves or is among the fills.
-        if (f.start) note("add", f.name, f.start, () => true, sent);
+      for (const f of Object.values(k.fields)) {
+        if (!f.start) continue;
+        // A direct link copy checks its source in draft even when another start supplied it.
+        const link = linkSource(f);
+        note("add", f.name, f.start, () => true, link ? new Set([...sent, link]) : sent);
+      }
     }
     const own0 = (f: string) => by.isGiven(k.name, f, also?.(k.name), grant);
     const relinks = Object.values(k.fields).filter(

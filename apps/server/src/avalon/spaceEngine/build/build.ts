@@ -956,7 +956,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     }
     const people = yield* deps.people(orgId);
     const held = namedHolders(yield* store.held(orgId), people);
-    const before = compileSources(against).c;
+    const before = compileSources(against, true).c;
     return { says: shownAgain({ before, after: c, past, written, held, people }), looked };
   });
   const cardOf = Effect.fn("SpaceBuild.cardOf")(function* (
@@ -984,7 +984,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       gives.map((one) => ({ ...one, space: draft.space })),
       everyone,
     );
-    const was = compileSources(state.against).c;
+    const was = compileSources(state.against, true).c;
     const numbers = yield* Effect.forEach(
       Object.values(c.kinds).flatMap((kind) =>
         numberFields(kind).flatMap(({ name, d }) => {

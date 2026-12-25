@@ -299,28 +299,41 @@ describe("recovery codes", () => {
   );
 
   // regression: a redeem that waited for the sign-in lock inside its transaction froze the host.
-  it.live("a redeem behind another sign-in waits for it without holding the database", () =>
+  it.effect("a redeem behind another sign-in waits for it without holding the database", () =>
     Effect.gen(function* () {
       const { recovery, sql, orgId } = yield* setup;
       const auth = yield* EnvironmentAuth;
       const made = yield* recovery.make(ownerSession, orgId);
       const holding = yield* Deferred.make<void>();
+      const waitingForLock = yield* Deferred.make<void>();
+      const sqlDone = yield* Deferred.make<void>();
       const release = yield* Deferred.make<void>();
+      const observedRecovery = yield* Recovery.make.pipe(
+        Effect.provideService(EnvironmentAuth, {
+          ...auth,
+          withConnectTrustLock: (effect) =>
+            Deferred.succeed(waitingForLock, undefined).pipe(
+              Effect.andThen(auth.withConnectTrustLock(effect)),
+            ),
+        }),
+      );
       const other = yield* auth
         .withConnectTrustLock(
           Deferred.succeed(holding, undefined).pipe(
-            Effect.andThen(Deferred.await(release)),
+            Effect.andThen(Deferred.await(waitingForLock)),
             Effect.andThen(sql`SELECT 1 FROM auth_sessions`),
+            Effect.andThen(Deferred.succeed(sqlDone, undefined)),
+            Effect.andThen(Deferred.await(release)),
           ),
         )
         .pipe(Effect.forkChild);
       yield* Deferred.await(holding);
-      const redeem = yield* recovery.redeem(made.code).pipe(Effect.forkChild);
-      yield* Effect.yieldNow.pipe(Effect.repeat({ times: 50 }));
+      const redeem = yield* observedRecovery.redeem(made.code).pipe(Effect.forkChild);
+      yield* Deferred.await(sqlDone);
       yield* Deferred.succeed(release, undefined);
       yield* Fiber.join(other);
       assert.strictEqual((yield* Fiber.join(redeem))._tag, "signIn");
-    }).pipe(Effect.timeout("10 seconds"), Effect.provide(layer)),
+    }).pipe(Effect.provide(layer)),
   );
 
   it.effect("a sign-in that can't be made leaves the code unused and tells no one", () =>

@@ -76,8 +76,7 @@ export const isBinaryTrace = (tracePath: string): boolean => {
   return !trimmed.startsWith("{");
 };
 
-const validateTraceLine = (raw: string, index: number): TraceLine => {
-  const parsed: unknown = JSON.parse(raw);
+const validateTraceLine = (parsed: unknown, index: number): TraceLine => {
   if (!isRecord(parsed)) throw new Error(`trace line ${index + 1} is not a JSON object`);
   const entry: unknown = "metadata" in parsed ? parsed.metadata : parsed;
   if (!isRecord(entry)) throw new Error(`trace line ${index + 1} metadata is not an object`);
@@ -107,7 +106,20 @@ export const parseTraceJsonl = (text: string): TraceLine[] => {
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
-  return rawLines.map((raw, index) => validateTraceLine(raw, index));
+  return rawLines.flatMap((raw, index) => {
+    const entry: unknown = JSON.parse(raw);
+    // Bombadil can end with an interrupted action, without a resulting screen.
+    if (
+      index === rawLines.length - 1 &&
+      isRecord(entry) &&
+      "action" in entry &&
+      !("state" in entry || "metadata" in entry || "violations" in entry) &&
+      isRecord(entry.error) &&
+      entry.error.kind === "time_limit"
+    )
+      return [];
+    return [validateTraceLine(entry, index)];
+  });
 };
 
 export const readTraceLines = (
@@ -158,7 +170,7 @@ export const summarizeRoleTrace = (roleDir: string, bombadil?: string): RoleTrac
       else violations.set(name, { count: 1, first: i });
     }
   });
-  const actions = lines.filter((l) => l.action !== null && l.action !== undefined).length;
+  const actions = lines.filter((l) => l.action !== null && l.action !== "Wait").length;
   if (actions === 0) throw new Error("no actions recorded");
   return {
     states: lines.length,

@@ -157,7 +157,7 @@ export const AvalonMessageFileChip = Schema.Union([
 ]);
 export type AvalonMessageFileChip = typeof AvalonMessageFileChip.Type;
 
-/** Where a name in a message goes: a chat, a teammate's profile, a record, or Settings. */
+/** Where a name in a message goes: a chat, a teammate's profile, a record, a file, or Settings. */
 export const AvalonMessageLinkTarget = Schema.Union([
   Schema.TaggedStruct("chat", { chatId: TrimmedNonEmptyString }),
   Schema.TaggedStruct("person", { personId: TrimmedNonEmptyString }),
@@ -166,6 +166,11 @@ export const AvalonMessageLinkTarget = Schema.Union([
     kind: AvalonRecordLinkKind,
     /** The Space it opens in, for a `record`. */
     space: Schema.optional(AvalonSpaceRefId),
+  }),
+  /** Sent only to a client that says `acceptFileLinks`. */
+  Schema.TaggedStruct("file", {
+    id: AvalonFileId,
+    folder: Schema.optionalKey(Schema.Literal(true)),
   }),
   Schema.TaggedStruct("settings", {}),
 ]);
@@ -178,7 +183,7 @@ export const AvalonMessageLink = Schema.Struct({
   text: AvalonTrimmedText,
   to: AvalonMessageLinkTarget,
   note: Schema.NullOr(AvalonText),
-  /** Where `text` is a record's id or key: what this reader calls it (its number, else its title). */
+  /** From older hosts, where `text` is a record's id or key: what this reader calls it. */
   name: Schema.optional(AvalonTrimmedText),
 });
 export type AvalonMessageLink = typeof AvalonMessageLink.Type;
@@ -1414,6 +1419,8 @@ export const AvalonChatsSubscribeInput = Schema.Struct({
   acceptWaitsFor: Schema.optional(Schema.Boolean),
   /** The client expands compact direct, agent-authored and preview-shortened rows; older servers ignore it. */
   acceptCompact: Schema.optional(Schema.Boolean),
+  /** The client opens `file` links; without it a file's name in a message is plain words. */
+  acceptFileLinks: Schema.optional(Schema.Boolean),
   /** Null asks for a checkpoint. Only send a cursor from the inbox this stream still holds. */
   resumeFrom: Schema.NullOr(AvalonInboxCursor),
 });
@@ -1553,12 +1560,16 @@ export const AvalonChatSubscribeInput = Schema.Struct({
   acceptEvents: Schema.optional(
     Schema.Array(AvalonChatSubscribeEventTag).check(Schema.isMaxLength(16)),
   ),
+  /** The client opens `file` links; without it a file's name in a message is plain words. */
+  acceptFileLinks: Schema.optional(Schema.Boolean),
 });
 export type AvalonChatSubscribeInput = typeof AvalonChatSubscribeInput.Type;
 export const AvalonChatHistoryInput = Schema.Struct({
   chatId: AvalonChatId,
   beforeSeq: PositiveInt,
   limit: PositiveInt.check(Schema.isLessThanOrEqualTo(100)),
+  /** The client opens `file` links; without it a file's name in a message is plain words. */
+  acceptFileLinks: Schema.optional(Schema.Boolean),
 });
 export type AvalonChatHistoryInput = typeof AvalonChatHistoryInput.Type;
 export const AvalonChatHistoryResult = Schema.Struct({

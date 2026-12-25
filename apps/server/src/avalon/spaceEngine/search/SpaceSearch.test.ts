@@ -335,6 +335,26 @@ describe("SpaceSearch", () => {
           _tag: "links",
           to: [{ id: ids.client, title: "Orbit Dental" }],
         });
+        const milestone = yield* act("rhea", [
+          {
+            do: "add",
+            kind: "milestones",
+            as: "demo",
+            with: { name: "Demo", project: ids.project },
+          },
+        ]);
+        const fromMilestone = yield* search.quickAdd(as("rhea"), {
+          orgId,
+          kind: "tasks",
+          record: idOf(milestone, "demo"),
+        });
+        const fields = fromMilestone.options[0]!.doable.asks;
+        assert.deepStrictEqual(
+          fields.find((f) => f.name === "project")?.start,
+          projectField?.start,
+        );
+        assert.deepStrictEqual(fields.find((f) => f.name === "client")?.start, clientField?.start);
+
         // Part kinds (e.g. `steps`) are NOT offered on a project page, but ARE offered on a task page.
         assert.isUndefined(ownerOnProject.options.find((o) => o.kind === "steps"));
         const ownerOnTask = yield* search.quickAdd(as("rhea"), {
@@ -870,6 +890,8 @@ screens:
       yield* deskSeed;
       const made = yield* act("rhea", [
         { do: "add", kind: "crates", as: "crate", with: { name: "Oak", weighs: 12 } },
+        // The only one there is would be picked from the start.
+        { do: "add", kind: "crates", with: { name: "Elm", weighs: 5 } },
         { do: "add", kind: "cases", as: "case", with: { name: "Delivery", crate: "$crate" } },
       ]);
       const search = yield* SpaceSearch.SpaceSearch;

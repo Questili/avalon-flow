@@ -139,8 +139,13 @@ interface HeldRows {
   readonly rows: ReadonlyArray<AvalonEngineRow>;
 }
 
-const storageKey = (orgId: string, viewer: string, place: AvalonEngineListPlace, blockId: string) =>
-  `avalon:engine:viewChoice:v1:${orgId}:${viewer}:${place.space}:${place.screen}:${blockId}`;
+export const avalonViewChoiceKey = (
+  { environmentId, orgId }: AvalonScreenTarget,
+  viewer: string,
+  place: AvalonEngineListPlace,
+  blockId: string,
+) =>
+  `avalon:engine:viewChoice:v2:${JSON.stringify([environmentId, orgId, viewer, place.space, place.screen, blockId])}`;
 
 /** For an app with no `localStorage`: a list opened again starts as it was left. */
 const choices = new Map<string, AvalonEngineViewChoice>();
@@ -197,7 +202,9 @@ export function makeAvalonEngineViewsHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     const { environmentId, orgId } = target;
     const live = place !== undefined;
     const localKey =
-      live && place.record === undefined ? storageKey(orgId, viewer, place, base.id) : null;
+      live && place.record === undefined
+        ? avalonViewChoiceKey(target, viewer, place, base.id)
+        : null;
     const initialLocal = useRef(readLocalChoice(localKey));
 
     const [asked, setAsked] = useState<AvalonViewQuery>(() => ({

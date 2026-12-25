@@ -12,20 +12,22 @@ node verification/avalon/ui/run.ts --out ~/avalon-ui-fuzz-mobile --viewport mobi
 node verification/avalon/ui/run.ts --out <dir> --roles member,lead --time 90s --headed
 ```
 
+Use `--strict` to exit with code 2 after writing the summaries if any trace records a violation.
+By default, completed walks report violations without failing. Missing traces, empty walks and
+runner errors fail in either mode.
+
 It uses `BOMBADIL`, `~/.cache/avalon-bombadil/bombadil` if present, or `bombadil` on `PATH` (macOS arm64:
 [release](https://github.com/antithesishq/bombadil/releases) asset `bombadil-aarch64-darwin`; check
 its sha256 against the digest GitHub shows for the asset). Bombadil drives its own headless Chrome.
 
-The runner wipes and uses `<worktree>/.t3/avalon-ui-fuzz` (gitignored), starts `vp run dev` there
-with `AVALON_ENABLED=true` and a throwaway dev token, imports `seed.jsonl`, runs `seed.ts` (people,
-roles, private entries) and snapshots the result. Each role then walks a fresh copy of that
-snapshot, so one role's taps can't change what the next one sees. It writes `summary.json` and
+The runner wipes and uses `<worktree>/.t3/avalon-ui-fuzz` (gitignored) and starts the verification
+server there. It pairs the owner, invites teammates, grants roles in the starter Spaces and runs
+the commands in `seed.jsonl` through `avalon.engine.act`. Each role walks a fresh copy of the
+seeded company so its taps can't change what the next one sees. It writes `summary.json` and
 stops the server it started. It refuses an `--out` under `~/.t3`.
 
-No model is ever called: the server runs with stub `claude`, `codex` and other provider CLIs first
-on its `PATH`, so any agent turn fails at once, and the runner fails if any turn produced a token.
-(An early version without the stubs let a walk create an agent and tap its suggestion chips: 18
-real Opus turns.)
+The server uses the scripted verification provider and stubs real provider CLIs.
+The runner fails if any turn produced a token.
 
 For each role, `<out>/<role>/trace` holds Bombadil's trace and screenshots:
 
@@ -35,10 +37,10 @@ For each role, `<out>/<role>/trace` holds Bombadil's trace and screenshots:
 ## The company
 
 Rhea Kapoor (owner), Arjun Mehta (co-owner), Dev Iyer (member who leads the Lumen Grove project),
-Zoya Sheikh (member, no Clients or Money place) and Kabir Rao (member with Clients and **Can see
-Money**), plus two live agents: **Chief of staff** (`chief-of-staff`, set as team agent) and
+Zoya Sheikh (tasks and projects), Kabir Rao (also sales and bookkeeping) and Neha Shah
+(also bookkeeping), plus two agents, **Chief of staff** (`chief-of-staff`, set as team agent) and
 **Finance** (`finance`). Three clients, three projects, milestones, tasks held by different people,
-an overdue invoice of ₹7,31,941 (INV/26-27/731), two quotes, a contact with email and phone, two
+a private overdue invoice of ₹7,31,941, four quotes, two contacts and two
 owner-private tasks titled `CANARY-PRIVATE-…`, an owner direct chat with Chief of staff containing
 a collapsible morning Brief card, a pending Send/Confirm card and pending Question card (for
 `AvalonApprovalDock` `"1 of 2"` stepping and `Needs you`), a local-CSP inline HTML visual, and an
@@ -49,7 +51,7 @@ direct chats. Leaks are detected by these strings.
 
 | Property                                                                                      | Meaning                                                                                                                                                                      |
 | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `privacyMoney`                                                                                | A member without Can see Money sees no amount (₹, Rs, INR, 7,31,941-style numbers) and no invoice or quote number; one with it sees none of what isn't shared with the team. |
+| `privacyMoney`                                                                                | Members see only amounts their Space roles allow. Dev can see the Lumen Grove quote. Even bookkeepers cannot see the private Orbit invoice or the private Harbourline quote. |
 | `privacyOwnerPrivate`                                                                         | Lead and members never see an owner-private `CANARY-PRIVATE` title or `CANARY-PRIVATE-CHAT-SECRET` owner chat text.                                                          |
 | `privacyContact`                                                                              | A member without the Clients place never sees the contact's email or phone.                                                                                                  |
 | `noCouldntLoad`, `noGoneRecord`, `noSomethingWrong`, `noNotAvailable`                         | No screen reached by tapping what the app offered says it couldn't load, the thing is gone, something went wrong, or it is not available.                                    |

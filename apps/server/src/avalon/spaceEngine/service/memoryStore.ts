@@ -41,6 +41,7 @@ import { requestKey } from "../store/requestKey.ts";
 import { titlesOf } from "../store/titles.ts";
 import { withKeyRole } from "../keyRole.ts";
 import { heldIn, withAlso, withHeldRoles } from "../roles.ts";
+import { RepeatRefused } from "../types.ts";
 import type {
   Change,
   Company,
@@ -335,7 +336,7 @@ export const makeMemoryStore = (options: {
       const asleep = options.asleep ?? new Set<string>();
       const c = withKeyRole(
         asMet(
-          withHeldRoles(options.c ?? compileSources(options.sources).c),
+          withHeldRoles(options.c ?? compileSources(options.sources, true).c),
           asleep,
           options.company?.(),
         ),
@@ -498,6 +499,22 @@ export const makeMemoryStore = (options: {
         return found && rowOf(room, found.at, found.record);
       }),
     list: (org, who, ask, others) => Effect.sync(() => listRows(roomOf(org), who, ask, others)),
+    newest: (org, who, { kind, linked, most }) =>
+      Effect.sync(() => {
+        const room = roomOf(org);
+        const { c } = room.company;
+        if (!isListed(c, kind) || (!who.owner && grantsOf(c, who, kind).length === 0)) return [];
+        const at = eyes(c, room.state, who);
+        const found: Array<RawRow> = [];
+        for (const record of room.state.by[kind]!.toReversed()) {
+          if (found.length === most) break;
+          if (linked && !linksTo(record.f[linked.field] ?? null, linked.to)) continue;
+          if (!opens(at, record)) continue;
+          const row = rowOf(room, at, record);
+          if (linked === undefined || row.cells[linked.field] !== undefined) found.push(row);
+        }
+        return found;
+      }),
     figure: (org, who, ask) =>
       Effect.sync(() => {
         const room = roomOf(org);
@@ -638,12 +655,23 @@ export const makeMemoryStore = (options: {
     rounds: Effect.fn("MemoryStore.rounds")(function* (org, who, { via, ids, since }) {
       const room = roomOf(org);
       const made: Array<string> = [];
+      let refused;
       for (const id of ids) {
+        if (room.paused.has(room.company.c.kinds[kindOfId(id)]?.space ?? "")) continue;
         const answer = decide(room.company.c, room.state, who, [], undefined, { id, since });
-        if (!("ok" in answer) || answer.wrote.length === 0) continue;
+        if (!("ok" in answer)) {
+          refused ??= { id, rule: "no" in answer ? answer.rule : "same" };
+          continue;
+        }
+        if (answer.wrote.length === 0) continue;
+        made.push(
+          ...answer.wrote.flatMap((rec) =>
+            find(room.state, rec.id)?.rev === rec.rev ? [] : [rec.id],
+          ),
+        );
         yield* write(room, answer, who, via);
-        made.push(...answer.wrote.flatMap((rec) => (rec.id === id ? [] : [rec.id])));
       }
+      if (refused) return yield* new RepeatRefused({ ...refused, saved: made });
       return made;
     }),
     history: (org, who, id) =>
@@ -663,7 +691,7 @@ export const makeMemoryStore = (options: {
       const no = (say: string) => ({ ok: false as const, say });
       if (ask.over !== room.company.definition)
         return no("Something else was published first. Check this again.");
-      const { c, problems } = compileSources(ask.sources);
+      const { c, problems } = compileSources(ask.sources, false, room.company.sources);
       if (problems.length > 0) return no(problems[0]!.message);
       if (ask.moving?.commands.length) {
         const { who, via, commands } = ask.moving;
@@ -788,6 +816,7 @@ export const makeMemoryStore = (options: {
     ...store,
     record: next(store.record),
     list: next(store.list),
+    newest: next(store.newest),
     figure: next(store.figure),
     titles: next(store.titles),
     act: next(store.act),

@@ -122,8 +122,20 @@ const make = Effect.gen(function* () {
             ),
           ),
     rounds: (org, who, ask) =>
-      Effect.tap(store.rounds(org, who, ask), (made) =>
-        made.length > 0 ? Effect.flatMap(near(org, made), (ids) => follow(org, ids)) : Effect.void,
+      store.rounds(org, who, ask).pipe(
+        // A sweep asks one kind at a time. Keep the other kinds running and refresh every successful write.
+        Effect.catchTags({
+          RepeatRefused: ({ id, rule, saved }) =>
+            Effect.as(
+              Effect.logError("A repeating record needs attention", { org, id, rule }),
+              saved,
+            ),
+        }),
+        Effect.tap((made) =>
+          made.length > 0
+            ? Effect.flatMap(near(org, made), (ids) => follow(org, ids))
+            : Effect.void,
+        ),
       ),
     takeBack: (org, who, ask) => returning(store.takeBack(org, who, ask), org),
     putBack: (org, who, ask) => returning(store.putBack(org, who, ask), org),

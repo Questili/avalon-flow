@@ -13,6 +13,8 @@ export function AvalonInlineConfirm(props: {
   readonly title: string;
   readonly message: string;
   readonly confirmText: string;
+  /** While another change is on its way. */
+  readonly disabled?: boolean;
   readonly onConfirm: () => void;
   readonly onCancel: () => void;
 }) {
@@ -29,7 +31,13 @@ export function AvalonInlineConfirm(props: {
         {props.message}
       </Text>
       <View className="gap-2 pt-1">
-        <Button label={props.confirmText} tone="danger" fullWidth onPress={props.onConfirm} />
+        <Button
+          label={props.confirmText}
+          tone="danger"
+          fullWidth
+          disabled={props.disabled === true}
+          onPress={props.onConfirm}
+        />
         <Button label={gt`Cancel`} tone="secondary" fullWidth onPress={props.onCancel} />
       </View>
     </View>

@@ -83,7 +83,7 @@ function Form(props: { readonly target: AvalonWorkTarget; readonly params: Param
   const closed = useAvalonClosedDays(target);
   const { zone } = useAvalonWorkZone(target);
   const now = avalonEngineNow(params.today, useNowMinuteMs(), zone ?? undefined);
-  const { send, sendStep, sayAdded } = useAvalonEngineSend(target);
+  const { send, sendStep, sayAdded, takeBack } = useAvalonEngineSend(target);
   const spaceOf = useAvalonEngineSpaceOf(target, params.space);
   const choices = useAvalonEngineChoices(target, params.space);
   const uploads = useAvalonEngineUploads(target);
@@ -108,7 +108,8 @@ function Form(props: { readonly target: AvalonWorkTarget; readonly params: Param
       choices={choices}
       files={avalonEngineFileChoices(target)}
       uploadFile={uploads.upload}
-      send={async (commands, before, files) => {
+      takeBack={takeBack}
+      send={async (commands, before, files, stays) => {
         const [added, another] = commands;
         if (params.doable.adds !== undefined && added?.do === "move")
           return sendStep(added, avalonStepBecame(params.doable, before));
@@ -119,7 +120,7 @@ function Form(props: { readonly target: AvalonWorkTarget; readonly params: Param
           const row =
             said._tag === "done" ? said.wrote.find((one) => one.kind === added.kind) : undefined;
           if (params.doable.holds !== undefined) made.current = row;
-          else if (row !== undefined && said._tag === "done")
+          else if (!stays && row !== undefined && said._tag === "done")
             sayAdded({ id: row.id, kind: row.kind, seq: said.seq }, avalonAddUndo(added, said));
         }
         if (said._tag === "done" && into !== undefined)

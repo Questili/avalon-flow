@@ -104,8 +104,13 @@ kinds:
           need: true,
           start: "'typed by hand'",
         }
-      target_money: { words: Target amount, type: money }
-      target_number: { words: Target, type: number }
+      target_money: { words: Target amount, type: money, applies: { counts: [revenue received] } }
+      target_number:
+        {
+          words: Target,
+          type: number,
+          applies: { counts: [projects done, tasks done, new clients, typed by hand] },
+        }
       so_far: { words: So far, type: number, signed: true }
       unit: { words: Unit, type: text }
       starts: { words: Starts, type: date, need: true, start: "today" }
@@ -187,7 +192,7 @@ kinds:
         }
     done: "stage in ('filed', 'not_applicable')"
     waits: { on: "if(blank(looks_after), added_by, looks_after)", by: due }
-    repeats: due
+    repeats: { on: due, every: repeat_every }
   numbers:
     title: name
     words: { one: Watched number, many: Watched numbers, add: Watch a number }
@@ -209,10 +214,32 @@ kinds:
     unique:
       { fields: [name], where: "stage = 'open'", say: "There is already a number with this name." }
     values:
-      now: "last(readings.value on at)"
+      now: "latest_reading"
+      latest_reading: "last(readings.value on at)"
       first_seen: "first(readings.value on at)"
       last_seen: "last(readings.at on at)"
-      stale: "if(stage != 'open', 'no', if(blank(last_seen), 'yes', if(days(last_seen, today) > 7, 'yes', 'no')))"
+      stale: "if(stage != 'open', 'no', if(blank(last_seen) or days(last_seen, today) > if(blank(check_every), 7, if(check_every = 'day', 1, if(check_every = 'month', 30, 7))), 'yes', 'no'))"
+      trend: "if(blank(better) or blank(latest_reading) or latest_reading = first_seen, 'steady', if((better = 'up') = (latest_reading > first_seen), 'better', 'worse'))"
+    done: "stage != 'open'"
+    waits:
+      high:
+        {
+          on: "if(blank(looks_after), added_by, looks_after)",
+          while: "not blank(above) and latest_reading > above",
+          say: "Above the upper limit",
+        }
+      low:
+        {
+          on: "if(blank(looks_after), added_by, looks_after)",
+          while: "not blank(below) and latest_reading < below",
+          say: "Below the lower limit",
+        }
+      read:
+        {
+          on: "if(blank(looks_after), added_by, looks_after)",
+          while: "not blank(check_every) and stale = 'yes'",
+          say: "Record a reading",
+        }
   readings:
     posted: true
     title: at
@@ -246,7 +273,7 @@ roles:
     dates:
       {
         see: "shared = 'yes' and private = 'no'",
-        show: [what, sort, form, period, due, looks_after, notes, stage, late],
+        show: [what, sort, form, period, due, repeat_every, looks_after, notes, stage, late],
         do: [],
       }
   # Runs the dates for the owners. Only an owner hides one.
@@ -314,7 +341,7 @@ screens:
       {
         list: numbers,
         where: "stage = 'open'",
-        show: [name, now, unit, last_seen, stale, looks_after],
+        show: [name, now, unit, trend, last_seen, stale, looks_after],
       }
     past_numbers:
       {
@@ -374,6 +401,7 @@ screens:
             name,
             now,
             first_seen,
+            trend,
             last_seen,
             stale,
             unit,
@@ -1564,11 +1592,11 @@ examples:
       - { add: numbers, as: visits, with: { name: Website visits } }
       - { add: numbers, as: seats, with: { name: Seats taken } }
       - { add: readings, with: { number: visits, at: "2026-12-15T10:00", value: 400 } }
-      - { expect: { visits.stale: "no", seats.stale: "yes", stale_numbers: 1 } }
+      - { expect: { visits.stale: "no", seats.done: false, seats.stale: "yes", stale_numbers: 1 } }
       - { day: 2026-12-23 }
       - { expect: { visits.stale: "yes", stale_numbers: 2 } }
       - { move: seats, by: drop }
-      - { expect: { seats.stale: "no", stale_numbers: 1 } }
+      - { expect: { seats.done: true, seats.stale: "no", stale_numbers: 1 } }
   - say: Zoya keeps the goals. She sets one, moves its day and marks it reached. Dev keeps the numbers, and records this month's visitors.
     today: 2026-12-22
     me: zoya
@@ -1639,3 +1667,32 @@ examples:
       - { add: other_income, with: { what: Interest, amount: 7, received_on: 2026-12-21 } }
       - { add: other_income, with: { what: Gift, amount: 300, received_on: 2026-12-22 } }
       - { expect: { kept_last_7_days: 1007, kept: 1347 } }
+  - say: Finishing a monthly date makes one new date even if the first is reopened and finished again.
+    today: 2027-01-31
+    me: rhea
+    steps:
+      - { add: dates, as: jan, with: { what: Inspection, due: 2027-01-31, repeat_every: month } }
+      - { move: jan, by: file, as: feb }
+      - { move: jan, by: reopen }
+      - { move: jan, by: file }
+      - { expect: { feb.due: 2027-02-28, dates_ahead: 1 } }
+  - say: A daily reading goes stale sooner than a monthly one. A shorter wait is better.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - {
+          add: numbers,
+          as: queue,
+          with: { name: Wait, better: down, above: 20, below: 5, check_every: day },
+        }
+      - { expect: { queue.trend: steady } }
+      - { add: readings, with: { number: queue, at: "2026-12-18T09:00", value: 25 } }
+      - { expect: { queue.trend: steady } }
+      - { add: readings, with: { number: queue, at: "2026-12-20T10:00", value: 4 } }
+      - { expect: { queue.stale: "yes", queue.trend: better } }
+      - { edit: queue, with: { check_every: month } }
+      - { expect: { queue.stale: "no" } }
+      - { edit: queue, with: { better: up } }
+      - { expect: { queue.trend: worse } }
+      - { edit: queue, with: { better: null } }
+      - { expect: { queue.trend: steady } }

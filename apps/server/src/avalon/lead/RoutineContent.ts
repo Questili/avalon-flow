@@ -42,6 +42,7 @@ import { draftOpening } from "../work/draftOpening.ts";
 import { AVALON_OWNER_LEVEL, viewerOfPeople } from "../work/teamView.ts";
 import { dayRecord, dayRecordEmpty, shownDay } from "./dayRecord.ts";
 import {
+  morningQuiet,
   renderRoutine,
   routineEmpty,
   type EveningFacts,
@@ -116,12 +117,18 @@ export class AvalonRoutineContent extends Context.Service<
       event: RoutineEvent,
       note?: string,
     ) => Effect.Effect<AvalonWidget | null, AvalonRoutineContentError>;
-    /** The morning brief's sections as JSON, for the morning check-in; null with no live lead. */
+    /**
+     * The morning brief's sections as JSON, for the morning check-in, and whether they hold nothing
+     * to tell (`morningQuiet`); null with no live lead.
+     */
     readonly morningFacts: (
       orgId: AvalonOrgId,
       agentId: AvalonAgentId,
       wakeupId?: string,
-    ) => Effect.Effect<string | null, AvalonRoutineContentError>;
+    ) => Effect.Effect<
+      { readonly body: string; readonly quiet: boolean } | null,
+      AvalonRoutineContentError
+    >;
     /**
      * The evening summary's sections as JSON, for the evening check-in; null with no live lead or
      * nothing to sum up today.
@@ -695,7 +702,10 @@ const make = Effect.gen(function* () {
         owner,
         wakeupId === undefined ? {} : { wakeupId },
       );
-      return gathered.facts.routine === "morning_brief" ? yield* encodeFacts(gathered.facts) : null;
+      const { facts } = gathered;
+      return facts.routine === "morning_brief"
+        ? { body: yield* encodeFacts(facts), quiet: morningQuiet(facts) }
+        : null;
     },
     (effect, orgId) =>
       effect.pipe(

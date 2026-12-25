@@ -6,13 +6,14 @@ import {
 import { PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@t3tools/contracts";
 import { imageMimeType } from "@t3tools/shared/image";
 
-import type { fitComposerImageFile } from "../../../lib/composerImageFit";
+import type { fitComposerImageFile, renderPhotoFile } from "../../../lib/composerImageFit";
 import type {
   createComposerFileAttachment,
   DraftComposerAttachment,
   ownedComposerImageAttachment,
   persistComposerAttachmentFile,
   removePersistedComposerAttachmentFile,
+  removeTemporaryCapture,
 } from "../../../lib/composerImages";
 
 /** The phone's own copy and photo steps (`avalonDeviceAttachmentSteps`). */
@@ -22,6 +23,32 @@ export interface AvalonLocalAttachmentSteps {
   readonly persist: typeof persistComposerAttachmentFile;
   readonly remove: typeof removePersistedComposerAttachmentFile;
   readonly own: typeof ownedComposerImageAttachment;
+}
+
+export interface AvalonBillPhotoSteps {
+  readonly render: typeof renderPhotoFile;
+  readonly removeTemporary: typeof removeTemporaryCapture;
+}
+
+/** Unlike an ordinary file share, a bill photo must be readable as a picture by the agent. */
+async function billJpeg(
+  source: string,
+  name: string,
+  steps: AvalonLocalAttachmentSteps,
+  photo: AvalonBillPhotoSteps,
+) {
+  try {
+    const jpeg = await photo.render(source, "jpeg", { maxEdge: AVALON_CHAT_PHOTO_MAX_EDGE });
+    const filename = `${name.replace(/\.[^.]+$/, "")}.jpg`;
+    try {
+      const fileUri = await steps.persist(jpeg.uri, filename, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES);
+      return await steps.own({ fileUri, name: filename, mimeType: "image/jpeg" });
+    } finally {
+      await photo.removeTemporary(jpeg.uri);
+    }
+  } finally {
+    await steps.remove(source);
+  }
 }
 
 /**
@@ -42,6 +69,7 @@ export async function avalonLocalAttachment(
     /** The message box's limit, as the host advertises it. */
     readonly maxBytes: number;
     readonly failed: string;
+    readonly billPhoto?: AvalonBillPhotoSteps | undefined;
     readonly resolve?: Parameters<typeof fileAttachmentTooLargeMessage>[2];
   },
   steps: AvalonLocalAttachmentSteps,
@@ -50,7 +78,10 @@ export async function avalonLocalAttachment(
   const limit = clampFileAttachmentUploadBytes(input.maxBytes);
   const name = file.name.trim().length > 0 ? file.name : "file";
   const mimeType = imageMimeType({ name, mimeType: file.mimeType });
-  const maxBytes = mimeType === null ? limit : Math.max(limit, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES);
+  const maxBytes =
+    mimeType === null && !input.billPhoto
+      ? limit
+      : Math.max(limit, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES);
   if (file.sizeBytes !== null && file.sizeBytes > maxBytes)
     throw new Error(fileAttachmentTooLargeMessage(name, maxBytes, input.resolve));
   const attachment = await steps.copy({
@@ -61,7 +92,9 @@ export async function avalonLocalAttachment(
     maxBytes,
   });
   if (mimeType === null || attachment.sizeBytes > PROVIDER_SEND_TURN_MAX_IMAGE_BYTES)
-    return attachment;
+    return input.billPhoto === undefined
+      ? attachment
+      : billJpeg(attachment.fileUri, name, steps, input.billPhoto);
   let fileUri = attachment.fileUri;
   try {
     const candidate = await steps

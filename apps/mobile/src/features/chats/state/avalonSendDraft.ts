@@ -16,10 +16,13 @@ type Enqueued =
     }
   | { readonly _tag: "full" | "too_long" };
 
+export type AvalonSendDraftOutcome = "sent" | "notSaved" | "full" | "tooLong" | "failed";
+
 /**
  * Hands what the box held at Send to the outbox. With files the box keeps them until the outbox
  * has the message, then loses only what was sent; `emptied` (words alone, gone at the tap) leaves
- * the box as it is now. An outbox that can't be read refuses, so the words can go back.
+ * the box as it is now. Capacity, length, save and unexpected failures stay distinct so the
+ * composer can explain why the draft stayed.
  */
 export async function sendAvalonDraft(
   draftKey: string,
@@ -27,11 +30,11 @@ export async function sendAvalonDraft(
   enqueue: () => Promise<Enqueued>,
   discard: (clientMessageId: string) => Promise<string | null>,
   emptied = false,
-): Promise<"sent" | "refused" | "notSaved"> {
+): Promise<AvalonSendDraftOutcome> {
   try {
     return await handOver(draftKey, sent, enqueue, discard, emptied);
   } catch {
-    return "refused";
+    return "failed";
   }
 }
 
@@ -41,9 +44,9 @@ async function handOver(
   enqueue: () => Promise<Enqueued>,
   discard: (clientMessageId: string) => Promise<string | null>,
   emptied: boolean,
-): Promise<"sent" | "refused" | "notSaved"> {
+): Promise<AvalonSendDraftOutcome> {
   const queued = await enqueue();
-  if (queued._tag !== "queued") return "refused";
+  if (queued._tag !== "queued") return queued._tag === "full" ? "full" : "tooLong";
   // Unsaved, a restart would lose it, so it is withdrawn and stays here; one a delivery already
   // took can't be, so it is sent as any other.
   if (!queued.saved && (await discard(queued.entry.clientMessageId)) !== null) return "notSaved";

@@ -283,7 +283,7 @@ kinds:
         while: "stage = 'issued'",
         say: "Invoice due",
       }
-    repeats: due
+    repeats: { on: due, every: repeat_every, when: "stage = 'issued'" }
     prints:
       invoice:
         heading: document
@@ -429,6 +429,12 @@ kinds:
       billed_tax_number: "invoice.billed_tax_number"
       billed_tax_label: "invoice.billed_tax_label"
       invoice_number: "invoice.number"
+    only_if:
+      advance_fits:
+        {
+          say: "That exceeds the remaining advance or uses another currency.",
+          is: "blank(advance) or (advance.currency = currency and advance.unused >= 0)",
+        }
     rules:
       after_issue:
         { say: "Issue the invoice before recording money on it.", is: "invoice.stage = 'issued'" }
@@ -438,8 +444,6 @@ kinds:
           say: "Pick the advance this comes from.",
           is: "if(how = 'from advance', not blank(advance), blank(advance))",
         }
-      advance_once:
-        { say: "That advance is already used.", is: "blank(advance) or advance.times_used <= 1" }
       own_client:
         {
           say: "That advance is from another client.",
@@ -560,7 +564,7 @@ kinds:
       hidden: "if(private = 'yes' or (not blank(project) and project.hidden = 'yes'), 'yes', client.private)"
       theirs: "project.theirs"
       times_used: "count(payments where how = 'from advance')"
-      unused: "if(times_used = 0, amount, 0)"
+      unused: "amount - sum(payments.amount where how = 'from advance' and currency = this.currency)"
       receipted: "count(receipts where stage != 'void')"
       client_name: "client.name"
       client_address: "client.address"
@@ -705,7 +709,7 @@ kinds:
         }
       bill_to_email: { words: Billing email, type: text, as: email }
       dated: { words: Dated, type: date, suggest: "today" }
-      valid_until: { words: Valid until, type: date }
+      valid_until: { words: Valid until, type: date, start: "today + 30" }
       typed_total: { words: "Total, tax included", type: money }
       typed_tax: { words: Tax, type: money }
       tax_percent: {
@@ -1060,6 +1064,8 @@ roles:
             issued,
             due,
             days_to_pay,
+            stage,
+            repeat_every,
             bill_to_name,
             bill_to_address,
             bill_to_tax_number,
@@ -1078,6 +1084,7 @@ roles:
             message,
             private,
           ],
+        fixed: [repeat_every],
         do: [edit],
       }
     quotes:
@@ -1698,7 +1705,7 @@ examples:
                   paid_on: 2027-01-04,
                 },
             },
-          because: advance_once,
+          because: advance_fits,
         }
       - { refuse: { reverse: adv }, because: advances_stand }
       - { refuse: { move: inv, by: void }, because: void_keeps_cash }
@@ -3417,3 +3424,56 @@ examples:
           expect:
             { gift.hidden: "no", salary.hidden: "yes", grant.hidden: "no", legacy.hidden: "yes" },
         }
+  - say: An advance can pay two invoices. Only the part still available can be used again.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: c, with: { name: Orbit } }
+      - { add: advances, as: a, with: { client: c, amount: 1000, paid_on: 2026-12-22 } }
+      - { add: invoices, as: first, with: { client: c, what: Signs, typed_total: 200 } }
+      - { move: first, by: issue, with: { issued: 2026-12-22 } }
+      - {
+          add: payments,
+          with: { invoice: first, how: from advance, advance: a, amount: 200, paid_on: 2026-12-22 },
+        }
+      - { expect: { first.owed: 0, a.unused: 800, c.advance_left: 800, received: 1000 } }
+      - { add: invoices, as: second, with: { client: c, what: Posters, typed_total: 900 } }
+      - { move: second, by: issue, with: { issued: 2026-12-22 } }
+      - {
+          refuse:
+            {
+              add: payments,
+              with:
+                {
+                  invoice: second,
+                  how: from advance,
+                  advance: a,
+                  amount: 801,
+                  paid_on: 2026-12-22,
+                },
+            },
+          because: advance_fits,
+        }
+      - {
+          add: payments,
+          as: rest,
+          with:
+            { invoice: second, how: from advance, advance: a, amount: 800, paid_on: 2026-12-22 },
+        }
+      - { expect: { second.owed: 100, c.advance_left: 0, received: 1000 } }
+      - { reverse: rest }
+      - { expect: { second.owed: 900, c.advance_left: 800 } }
+  - say: Issuing a monthly invoice prepares the next draft. A quote starts with thirty days to respond.
+    today: 2027-01-31
+    me: rhea
+    steps:
+      - { add: clients, as: c, with: { name: Orbit } }
+      - { add: quotes, as: q, with: { client: c, what: Signs, typed_total: 100 } }
+      - { expect: { q.valid_until: 2027-03-02 } }
+      - {
+          add: invoices,
+          as: jan,
+          with: { client: c, what: Rent, typed_total: 100, due: 2027-01-31, repeat_every: month },
+        }
+      - { move: jan, by: issue, with: { issued: 2027-01-31 }, as: feb }
+      - { expect: { feb.stage: draft, feb.due: 2027-02-28, feb.total: 100, feb.number: null } }

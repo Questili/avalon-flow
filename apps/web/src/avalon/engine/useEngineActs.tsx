@@ -1,4 +1,4 @@
-import { avalonUndoLeft } from "@t3tools/client-runtime/avalon/engine/copy";
+import { avalonAdded, avalonUndoSays } from "@t3tools/client-runtime/avalon/engine/added";
 import {
   avalonActIdle,
   avalonActLooks,
@@ -6,7 +6,6 @@ import {
   type AvalonEngineAnswer,
 } from "@t3tools/client-runtime/avalon/engine/act";
 import {
-  avalonAddUndo,
   avalonFormCommand,
   avalonMadeBy,
   avalonRefusal,
@@ -36,12 +35,11 @@ import { AvalonSettingsDialog } from "../settings/AvalonSettingsControls";
 import { avalonHoldPlace } from "../avalonFocus";
 import { avalonRowActs } from "../avalonRowMotion";
 import { closeAvalonUndo, toastAvalonDone, toastAvalonUndo } from "../avalonUndoToast";
+import { ENGINE_UNDO_FOR, engineTakeBack, engineUndoPlace } from "./engineAddUndo";
 import { useEngineAhead, type EngineAhead } from "./engineAhead";
 import { EngineFormDialog, Refusal } from "./EngineFormDialog";
 import type { EngineHost } from "./engineHost";
 import { manyCalls, stepNow } from "./engineManyCalls";
-
-const UNDO_FOR = 10_000;
 
 /** What a save left a record at; none when it wasn't changed. */
 const revOf = (answer: AvalonEngineAnswer, id: string) =>
@@ -102,6 +100,7 @@ export function useEngineActs(input: {
   } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const ahead = useEngineAhead(host);
+  const place = engineUndoPlace(host);
 
   const { page } = input;
   const may = host.online && host.may && host.made !== true && !page.space.paused;
@@ -156,7 +155,8 @@ export function useEngineActs(input: {
       const stage = stageAt(ran.to);
       return toastAvalonUndo({
         title: stage === undefined ? gt`Added` : `${stage}: ${row?.title}`,
-        timeout: UNDO_FOR,
+        timeout: ENGINE_UNDO_FOR,
+        place,
         undone: stage === undefined ? gt`Removed` : gt`Put back`,
         undo:
           undo &&
@@ -169,27 +169,21 @@ export function useEngineActs(input: {
     }
     const takeBack = (undo: ReadonlyArray<AvalonEngineCommand>) =>
       host.act(undo, undefined, answer.seq);
-    const wentBack = (said: AvalonEngineAnswer) => {
-      if (said._tag === "done") return avalonUndoLeft(said, m);
-      return said._tag === "same" ? null : said.say;
-    };
     const stood = row === undefined ? undefined : stageOf(row);
     const added = avalonMadeBy(ran, answer, stood);
     if (added?.alone === true) return host.open(added);
     if (command.do === "add") {
       const made = answer.wrote.find((one) => one.kind === command.kind);
       if (made === undefined) return;
+      const back = avalonAdded(command, answer);
       input.onLanded({ id: made.id, kind: made.kind, seq: answer.seq });
       if (ran?.holds !== undefined) return host.open(made);
       toastAvalonUndo({
         title: gt`Added`,
-        timeout: UNDO_FOR,
+        timeout: ENGINE_UNDO_FOR,
+        place,
         undone: gt`Removed`,
-        undo: async () => {
-          const said = wentBack(await takeBack(avalonAddUndo(command, answer)));
-          if (said === null) host.leave?.(made.id);
-          return said;
-        },
+        undo: back === undefined ? null : async () => (await engineTakeBack(host, back, m)).why,
       });
       return;
     }
@@ -238,7 +232,8 @@ export function useEngineActs(input: {
     if (undo === null && stage === undefined) return;
     toastAvalonUndo({
       title: stage === undefined ? gt`Saved` : `${stage}: ${row.title}`,
-      timeout: UNDO_FOR,
+      timeout: ENGINE_UNDO_FOR,
+      place,
       undone: gt`Put back`,
       undo:
         undo === null
@@ -256,7 +251,7 @@ export function useEngineActs(input: {
                 refocus();
               });
               ownSaved(commands, said);
-              return wentBack(said);
+              return avalonUndoSays(said, m);
             },
     });
   };

@@ -1,6 +1,11 @@
-import { STORED_ID } from "@t3tools/contracts";
+import {
+  avalonComposerDraftKey,
+  avalonRecordNoteDraftKey,
+} from "@t3tools/client-runtime/avalon/avalonDraft";
+import { startComposerDraftOperation } from "../../../state/composerDraftOperations";
+import { AvalonOrgId, STORED_ID } from "@t3tools/contracts";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const done: Array<string> = [];
 const faults = new Set<string>();
@@ -38,20 +43,12 @@ let tray: Array<ReturnType<typeof note>>;
 let lastResponse: { notification: ReturnType<typeof note> } | null;
 let badge: number;
 let active: EnvironmentId;
-let reconciliation: Promise<void> | undefined;
 const askHost = vi.fn();
-vi.mock("@t3tools/client-runtime/state/runtime", () => ({ runAtomCommand: askHost }));
-vi.mock("../notifications/avalonCoalesced", async (importOriginal) => {
-  const { avalonCoalesced } =
-    await importOriginal<typeof import("../notifications/avalonCoalesced")>();
-  return {
-    avalonCoalesced: (run: () => Promise<void>) =>
-      avalonCoalesced(() => {
-        reconciliation = run();
-        return reconciliation;
-      }),
-  };
-});
+vi.mock("../../../connection/runtime", () => ({ connectionAtomRuntime: {} }));
+vi.mock("@t3tools/client-runtime/state/runtime", () => ({
+  runAtomCommand: askHost,
+  environmentSessionGenerationAtom: () => "generation",
+}));
 const listener = () => ({ remove: () => {} });
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
@@ -60,10 +57,22 @@ vi.mock("react-native", () => ({
 vi.mock("./useAvalonHost", () => ({ avalonHostAtom: "host" }));
 vi.mock("../../../state/atom-registry", () => ({
   appAtomRegistry: {
-    get: () => ({ _tag: "host", environmentId: active, probe: { _tag: "loading" } }),
+    get: (atom: string) =>
+      atom === "generation"
+        ? 1
+        : {
+            _tag: "host",
+            environmentId: active,
+            connected: true,
+            probe: {
+              _tag: "ready",
+              orgs: { me: [{ orgId: STORED_ID.defaultOrg, personId: "p-ana" }] },
+            },
+          },
     subscribe: (atom: string, receive: (result?: unknown) => void) => {
       if (atom === "host") receive();
-      else
+      else if (atom === "bell") receive({ items: [], unread: 0 });
+      else if (atom === "inbox")
         receive({
           _tag: "Success",
           value: {
@@ -88,10 +97,14 @@ vi.mock("expo-notifications", () => ({
   },
   setBadgeCountAsync: async (count: number) => {
     badge = count;
+    return true;
   },
 }));
 vi.mock("expo-file-system", () => ({
-  Paths: { cache: "cache" },
+  Paths: { cache: "cache", document: "document" },
+  File: class {
+    exists = false;
+  },
   Directory: class {
     exists = false;
   },
@@ -111,11 +124,15 @@ beforeEach(() => {
   done.length = 0;
   faults.clear();
   active = a;
-  reconciliation = undefined;
-  askHost.mockReset();
+  vi.useFakeTimers();
+  askHost.mockReset().mockResolvedValue({ _tag: "Failure" });
   badge = 8;
   lastResponse = null;
   tray = [note(a, chat(a)), note(b, chat(b))];
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("avalonEndSessions", () => {
@@ -168,7 +185,24 @@ describe("avalonEndSessions", () => {
   });
 
   it("on an identity switch keeps only the new person's messages, the cache that noticed, and nothing else", async () => {
-    await avalonEndSessions([a], "sign_out", "p-ben");
+    const operation = (environmentId: EnvironmentId) =>
+      startComposerDraftOperation(
+        avalonComposerDraftKey(
+          avalonRecordNoteDraftKey(
+            { environmentId, orgId: AvalonOrgId.make(STORED_ID.defaultOrg) },
+            "p-ana",
+            "tasks:1",
+          ),
+        ),
+      );
+    const outgoing = operation(a);
+    const other = operation(b);
+    const ending = avalonEndSessions([a], "sign_out", "p-ben");
+    expect(outgoing.signal.aborted).toBe(true);
+    expect(other.signal.aborted).toBe(false);
+    outgoing.finish();
+    other.finish();
+    await ending;
     expect(done.toSorted()).toEqual([
       "drafts:env-a",
       "files:",
@@ -258,7 +292,7 @@ describe("avalonEndSessions", () => {
     });
     const dispose = installAvalonNotificationSync();
     try {
-      await reconciliation;
+      await vi.advanceTimersByTimeAsync(0);
       expect(tray).toEqual([newer]);
       expect(badge).toBe(2);
     } finally {
@@ -285,7 +319,7 @@ describe("avalonEndSessions", () => {
         _tag: "Success",
         value: { badge: 10, unknown: [], remove: [{ topic: "q:which", version: 1 }] },
       });
-      await reconciliation;
+      await vi.advanceTimersByTimeAsync(0);
       expect(tray).toEqual([tag]);
       expect(badge).toBe(0);
     } finally {

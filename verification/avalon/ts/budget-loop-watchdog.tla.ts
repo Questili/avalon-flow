@@ -1,3 +1,5 @@
+// @design-only
+
 // Paths relative to apps/server/src/avalon. Two independent experiments:
 // (1) three teammate requests in distinct lanes; (2) one run with a waiter.
 // No fairness on Stop or provider completion: neither is guaranteed to arrive.

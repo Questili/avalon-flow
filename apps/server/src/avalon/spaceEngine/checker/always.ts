@@ -46,8 +46,23 @@ const YES: Node = { ty: { t: "bool" }, op: "lit", v: "yes" };
 export const movedBy = (c: C, n: Agg, kind: string): ReadonlyArray<string> => {
   const own = (node: Node): Node => (isShare(node) || node.op === "this" ? YES : mapped(node, own));
   const { from: _, to: __, ...rest } = n;
-  return allReads(c, own(rest), kind).flatMap(({ kind: of, name }) => {
+  return allReads(c, own(rest), kind).flatMap(({ kind: of, name, steps }) => {
     const k = c.kinds[of];
+    // A linked parent's currency is immutable. A posted payment keeps its link and prevents removal of that parent.
+    const last = steps.at(-1);
+    const source = steps.at(-2);
+    const parent =
+      source && ("down" in source ? source.down : "all" in source ? source.all : source.to);
+    const linked = parent ? c.kinds[parent] : undefined;
+    if (
+      name === "#" &&
+      last &&
+      "up" in last &&
+      k?.cur === "@" &&
+      linked?.d.posted &&
+      linked.cur === `@${last.up}`
+    )
+      return [];
     const isKept = !!k?.d.posted && (name in k.fields || name === "#" || name === "added_at");
     return isKept ? [] : [of ? `${of}.${name}` : name];
   });

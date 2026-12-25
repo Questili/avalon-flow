@@ -185,6 +185,7 @@ export function AvalonMyDevices(props: AvalonDevicesTarget & { readonly owner?: 
   return (
     <AvalonSettingsSection
       title={m(AVALON_DEVICES_COPY.title)}
+      searchId="avalon-devices"
       {...(readOnly
         ? {
             description: gt`To remove one, use Sharing & access in Settings on a device that can manage access.`,
@@ -308,7 +309,7 @@ function AvalonDeviceRows(
 }
 
 /**
- * The owner's Sign out of this browser, last in Profile where a teammate has Leave. It asks
+ * The owner's Sign out of this browser, last in Profile, where a teammate has their own. It asks
  * first, saying whether their other devices stay signed in or, on the last one, how they get back in.
  * The host lets the owner sign a session out only from one that manages access.
  */
@@ -338,7 +339,10 @@ export function AvalonOwnerSignOut(
     setFailed(true);
   };
   return (
-    <AvalonSettingsSection problem={failed ? m(AVALON_OWNER_DEVICE_COPY.signOutFailed) : null}>
+    <AvalonSettingsSection
+      searchId="avalon-sign-out"
+      problem={failed ? m(AVALON_OWNER_DEVICE_COPY.signOutFailed) : null}
+    >
       <AvalonSettingsRow
         title={copy.button}
         wrap

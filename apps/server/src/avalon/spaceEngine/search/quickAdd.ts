@@ -12,7 +12,8 @@ import * as Effect from "effect/Effect";
 import { type CompanyDetailName, companyDetailValue } from "../companyDetails.ts";
 import { kindOfId } from "../engine.ts";
 import { outlinesFor } from "../service/compose.ts";
-import { onlyChoices, type Drawing } from "../service/lists.ts";
+import { formStarts } from "../service/formStarts.ts";
+import type { Drawing } from "../service/lists.ts";
 import { rightsOf } from "../service/rights.ts";
 import {
   addDoable,
@@ -141,18 +142,33 @@ export const drawQuickAdd = Effect.fn("SpaceSearch.drawQuickAdd")(function* (
   const aboutTitle = about === undefined ? undefined : titleOf(c, about, baseLookup);
   const titles = new Map<string, string>(openTitles);
   if (about !== undefined && aboutTitle !== undefined) titles.set(about.id, aboutTitle);
-  const sole = yield* onlyChoices(
-    { ...drawing, c, rights },
-    input.kind === undefined ? outlines.flatMap((outline) => outline.kinds) : [input.kind],
+  const { who, today, now } = drawing;
+  const details = drawing.store.details && (yield* drawing.store.details(drawing.org));
+  const known = yield* formStarts(
+    { ...drawing, now, c, rights, details, home },
+    (input.kind === undefined ? outlines.flatMap((outline) => outline.kinds) : [input.kind]).filter(
+      (name) => {
+        const kind = Object.hasOwn(c.kinds, name) ? c.kinds[name] : undefined;
+        return kind && (!kind.part || input.kind === name || kind.part.to === about?.kind);
+      },
+    ),
+    about,
   );
-  for (const [id, title] of sole.titles) titles.set(id, title);
-  const lookup: Lookup = { titles, people, files, home, locale: viewer.locale, only: sole.only };
+  const said = mentioned(c, known.rows);
+  for (const [id, title] of yield* viewer.titles([...said.records])) titles.set(id, title);
+  for (const [id, title] of known.titles) titles.set(id, title);
+  const lookup: Lookup = {
+    titles,
+    people: new Map([...people, ...(yield* drawing.people([...said.people]))]),
+    files,
+    home,
+    locale: viewer.locale,
+    starts: known.starts,
+  };
 
   // Drop any parent link whose target this viewer cannot open.
   for (const [kind, id] of contextByKind) if (!titles.has(id)) contextByKind.delete(kind);
 
-  const { who, today, now } = drawing;
-  const details = drawing.store.details && (yield* drawing.store.details(drawing.org));
   const asking = {
     c,
     rights,

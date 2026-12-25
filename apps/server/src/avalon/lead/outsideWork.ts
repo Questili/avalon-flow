@@ -24,6 +24,7 @@ import {
   stampReads,
 } from "./OutsideContent.ts";
 import { inHostSpace } from "./hostSpace.ts";
+import { alwaysOutsideWork } from "./t3Tools.ts";
 import { t3CallArguments } from "./t3Calls.ts";
 
 /** What a company turn reads when a T3 tool would act outside its own work. */
@@ -51,8 +52,6 @@ export const outsideWork = (detail: OutsideWorkDetail) =>
     detail: AvalonBlockDetail;
   };
 
-/** Their every answer shows threads outside the caller's work. */
-const LISTS_THREADS: ReadonlySet<string> = new Set(["t3_thread_list", "t3_thread_search"]);
 const THREAD_FIELDS: ReadonlySet<string> = new Set([
   "threadId",
   "threadIds",
@@ -60,34 +59,6 @@ const THREAD_FIELDS: ReadonlySet<string> = new Set([
   "sourceThreadId",
   "parentThreadId",
   "childThreadId",
-]);
-
-/** Each takes a thread or checkout somewhere Avalon's session plan and gate don't follow. */
-export const MOVES_WORK: ReadonlySet<string> = new Set([
-  "t3_worktree_handoff",
-  "t3_thread_handoff",
-  "t3_thread_transfer",
-  "t3_thread_launch",
-  "create_threads",
-  "t3_thread_import",
-  "t3_workflow",
-]);
-
-/** Each changes what runs later, outside any company turn: scripts, servers, schedules, links. */
-export const CHANGES_CONFIG: ReadonlySet<string> = new Set([
-  "t3_project_update",
-  "t3_project_delete",
-  "t3_mcp_server_update",
-  "t3_environment_preferences_update",
-  "t3_environment_link",
-  "t3_environment_unlink",
-  "t3_thread_configure",
-  "t3_thread_update",
-  "t3_thread_organize",
-  "t3_theme_set",
-  "schedule_task",
-  "delete_scheduled_task",
-  "run_scheduled_task_now",
 ]);
 
 /** Every value a call gives for a thread, at any depth of its arguments. */
@@ -237,17 +208,11 @@ const placesFiles = (tool: string, args: unknown) => {
     : [undefined];
   return placed === undefined ? folders : [placed, ...folders];
 };
-/** Writes text outside the turn that no outside-read label follows. */
-const WRITES_UNLABELLED: ReadonlySet<string> = new Set(["write_pull_request_guides"]);
-
 /** Whether a call lists threads, names one, moves work, changes configuration or browses. */
 export const actsOutsideWork = (tool: string, args: unknown) =>
   tool === "t3_project_clone" ||
   placesFiles(tool, args) !== undefined ||
-  WRITES_UNLABELLED.has(tool) ||
-  LISTS_THREADS.has(tool) ||
-  MOVES_WORK.has(tool) ||
-  CHANGES_CONFIG.has(tool) ||
+  alwaysOutsideWork(tool) !== undefined ||
   plantsScripts(tool, args) ||
   tool === "preview_open" ||
   tool === "preview_navigate" ||
@@ -277,14 +242,13 @@ const inOwnWork = Effect.fnUntraced(function* (caller: ThreadId, target: string)
  */
 export const outsideWorkRefusal = Effect.fn("AvalonOutsideWork.refusal")(
   function* (caller: ThreadId | undefined, tool: string, args: unknown) {
-    if (MOVES_WORK.has(tool)) return outsideWork("move");
-    if (CHANGES_CONFIG.has(tool) || plantsScripts(tool, args)) return outsideWork("config");
+    const always = alwaysOutsideWork(tool);
+    if (always !== undefined) return outsideWork(always);
+    if (plantsScripts(tool, args)) return outsideWork("config");
     if (usesProfile(tool, args)) return outsideWork("browser_profile");
-    if (WRITES_UNLABELLED.has(tool)) return outsideWork("pull_request_guide");
     for (const placed of placesFiles(tool, args) ?? [])
       if (placed === undefined || (yield* inHostSpace(caller, placed)))
         return outsideWork("host_space");
-    if (LISTS_THREADS.has(tool)) return outsideWork("thread");
     const named = namedThreads(args);
     if (named.length > 0 && caller === undefined) return outsideWork("thread");
     for (const target of named)

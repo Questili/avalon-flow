@@ -1,6 +1,13 @@
+import type { AvalonMessageId, AvalonMessageRef } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { avalonRestoredDraft, avalonUnsentChange, type AvalonSentWords } from "./avalonUnsentText";
+import { avalonResolveUploadedAttachments } from "./avalonAttachmentFailure";
+import {
+  avalonRestoredDraft,
+  avalonRestorePlan,
+  avalonUnsentChange,
+  type AvalonSentWords,
+} from "./avalonUnsentText";
 
 const sent = (text: string, at = 1_000): AvalonSentWords => ({ text, at, seen: text });
 
@@ -68,5 +75,114 @@ describe("avalonUnsentChange", () => {
   // the watch whenever the app writes words into it, so the next change meets none.
   it("keeps a put-back draft and the letter typed after it", () => {
     expect(avalonUnsentChange("Rent for March!", null, true, 1_100).text).toBe("Rent for March!");
+  });
+});
+
+describe("avalonRestorePlan", () => {
+  const msgA = "msg-a" as AvalonMessageId;
+  const msgB = "msg-b" as AvalonMessageId;
+  const refA = {
+    _tag: "doc",
+    docId: "doc-1",
+    title: "Plan",
+    sectionId: null,
+    sectionTitle: null,
+  } as unknown as AvalonMessageRef;
+  const refB = {
+    _tag: "doc",
+    docId: "doc-2",
+    title: "Spec",
+    sectionId: null,
+    sectionTitle: null,
+  } as unknown as AvalonMessageRef;
+  const empty = { text: "", attachmentCount: 0, replyTo: null, pendingRef: null };
+
+  it("replaces an empty composer with plain or structured restored content", () => {
+    expect(avalonRestorePlan(empty, { replyTo: null, pendingRef: null })).toBe("replace");
+    expect(avalonRestorePlan(empty, { replyTo: msgA, pendingRef: refA })).toBe("replace");
+  });
+
+  it("merges plain text into an active plain-text draft", () => {
+    expect(
+      avalonRestorePlan({ ...empty, text: "Still typing" }, { replyTo: null, pendingRef: null }),
+    ).toBe("merge");
+  });
+
+  it("reports a conflict instead of smashing over an active draft or differing context", () => {
+    expect(
+      avalonRestorePlan({ ...empty, text: "Still typing" }, { replyTo: msgA, pendingRef: null }),
+    ).toBe("conflict");
+    expect(
+      avalonRestorePlan({ ...empty, text: "Still typing" }, { replyTo: null, pendingRef: refA }),
+    ).toBe("conflict");
+    expect(
+      avalonRestorePlan({ ...empty, replyTo: msgB }, { replyTo: null, pendingRef: null }),
+    ).toBe("conflict");
+    expect(
+      avalonRestorePlan({ ...empty, replyTo: msgB }, { replyTo: msgA, pendingRef: null }),
+    ).toBe("conflict");
+    expect(
+      avalonRestorePlan({ ...empty, pendingRef: refB }, { replyTo: null, pendingRef: refA }),
+    ).toBe("conflict");
+    expect(
+      avalonRestorePlan({ ...empty, attachmentCount: 1 }, { replyTo: null, pendingRef: null }),
+    ).toBe("conflict");
+  });
+});
+
+describe("avalonResolveUploadedAttachments", () => {
+  const fitted = [{ id: "draft-1" }, { id: "draft-2" }];
+
+  it("distinguishes abandoned/unready uploads from unmatched references", () => {
+    expect(avalonResolveUploadedAttachments({ status: "abandoned" }, fitted)).toEqual({
+      _tag: "unready",
+    });
+    expect(
+      avalonResolveUploadedAttachments(
+        {
+          status: "ready",
+          attachments: [
+            {
+              type: "image",
+              name: "a.jpg",
+              mimeType: "image/jpeg",
+              sizeBytes: 100,
+              dataUrl: "data:image/jpeg;base64,AA==",
+            },
+          ],
+          draftAttachments: [],
+          pendingAttachmentIds: [],
+        },
+        [{ id: "draft-1" }],
+      ),
+    ).toEqual({ _tag: "unmatched" });
+  });
+
+  it("returns host attachment references and links each draft image when all match", () => {
+    const linked: Array<readonly [string, string]> = [];
+    const result = avalonResolveUploadedAttachments(
+      {
+        status: "ready",
+        attachments: [
+          { type: "image", id: "up-1", name: "a.jpg", mimeType: "image/jpeg", sizeBytes: 100 },
+          { type: "file", id: "up-2", name: "b.pdf", mimeType: "application/pdf", sizeBytes: 200 },
+        ],
+        draftAttachments: [],
+        pendingAttachmentIds: ["up-1", "up-2"],
+      },
+      fitted,
+      (uploadedId, draftId) => linked.push([uploadedId, draftId]),
+    );
+    expect(result).toEqual({
+      _tag: "ready",
+      attachments: [
+        { type: "image", id: "up-1", name: "a.jpg", mimeType: "image/jpeg", sizeBytes: 100 },
+        { type: "file", id: "up-2", name: "b.pdf", mimeType: "application/pdf", sizeBytes: 200 },
+      ],
+    });
+    expect(linked).toEqual([
+      ["up-1", "draft-1"],
+      ["up-2", "draft-2"],
+    ]);
   });
 });

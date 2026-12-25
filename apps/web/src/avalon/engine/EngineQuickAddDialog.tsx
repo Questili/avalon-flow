@@ -1,15 +1,17 @@
 import { useAtomValue } from "@effect/atom-react";
+import { avalonAdded } from "@t3tools/client-runtime/avalon/engine/added";
 import { avalonRowCurrency } from "@t3tools/client-runtime/avalon/engine/forms";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { useNavigate } from "@tanstack/react-router";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
-import { toastAvalonDone } from "../avalonUndoToast";
+import { toastAvalonDone, toastAvalonUndo } from "../avalonUndoToast";
 import { useNowMinuteMs } from "../useAvalonClock";
 import { useAvalonHostAt } from "../useAvalonHost";
 import { useAvalonCompanyCountry, useAvalonHomeCurrency } from "../useAvalonCompany";
 import { useAvalonWorkDirectory } from "../useAvalonWork";
+import { ENGINE_UNDO_FOR, engineTakeBack, engineUndoPlace } from "./engineAddUndo";
 import { LiveListRead, useAvalonEngineAct, type EngineHost } from "./engineHost";
 import { EngineFormDialog } from "./EngineFormDialog";
 import {
@@ -32,8 +34,7 @@ export function EngineQuickAddHost() {
 
 function EngineQuickAddDialog(props: { readonly request: AvalonEngineQuickAddRequest }) {
   const { target, option, about } = props.request;
-  const { doable: can, space } = option;
-  const gt = useGT();
+  const { space } = option;
   const navigate = useNavigate();
   const { names } = useAvalonWorkDirectory(target, true);
   const { may, act } = useAvalonEngineAct(target);
@@ -53,8 +54,8 @@ function EngineQuickAddDialog(props: { readonly request: AvalonEngineQuickAddReq
     online,
     may,
     ListRead: LiveListRead,
-    act: async (commands, uploads) => {
-      const answer = await act(commands, uploads);
+    act: async (commands, uploads, undoes) => {
+      const answer = await act(commands, uploads, undoes);
       if (answer._tag === "done") setSaves((count) => count + 1);
       return answer;
     },
@@ -70,7 +71,29 @@ function EngineQuickAddDialog(props: { readonly request: AvalonEngineQuickAddReq
       }
     },
   };
-  const currency = avalonRowCurrency(about) ?? homeCurrency;
+  return (
+    <EngineQuickAddForm
+      option={option}
+      about={about}
+      host={host}
+      onClose={closeAvalonEngineQuickAdd}
+    />
+  );
+}
+
+/** The form of what is quick-added, and what is said once it is. */
+export function EngineQuickAddForm(props: {
+  readonly option: AvalonEngineQuickAddRequest["option"];
+  readonly about: AvalonEngineQuickAddRequest["about"];
+  readonly host: EngineHost;
+  readonly onClose: () => void;
+}) {
+  const { option, about, host } = props;
+  const { doable: can, space } = option;
+  const gt = useGT();
+  const m = useMessages();
+  const currency = avalonRowCurrency(about) ?? host.currency;
+  const place = engineUndoPlace(host);
 
   return (
     <EngineFormDialog
@@ -85,15 +108,19 @@ function EngineQuickAddDialog(props: { readonly request: AvalonEngineQuickAddReq
           ? `${option.spaceName} · ${option.prefilled.join(", ")}`
           : option.spaceName
       }
-      onDone={(answer) => {
-        const made =
-          can.holds !== undefined && answer._tag === "done"
-            ? answer.wrote.find((one) => one.kind === can.kind)
-            : undefined;
-        if (made === undefined) toastAvalonDone(option.one, gt`Added.`);
-        else host.open(made);
+      onDone={(answer, [command]) => {
+        const added = avalonAdded(command, answer);
+        if (added === undefined) return toastAvalonDone(gt`Added`, null);
+        if (can.holds !== undefined) return host.open(added.made);
+        toastAvalonUndo({
+          title: gt`Added`,
+          timeout: ENGINE_UNDO_FOR,
+          undone: gt`Removed`,
+          undo: async () => (await engineTakeBack(host, added, m)).why,
+          place,
+        });
       }}
-      onClose={closeAvalonEngineQuickAdd}
+      onClose={props.onClose}
     />
   );
 }

@@ -110,7 +110,7 @@ function AvalonRecoveryCodeSection(props: Target) {
         )
       : null;
   return (
-    <AvalonSettingsSection problem={problem ?? loadProblem}>
+    <AvalonSettingsSection searchId="avalon-recovery" problem={problem ?? loadProblem}>
       {held === null ? null : (
         <AvalonSettingsRow
           wrap

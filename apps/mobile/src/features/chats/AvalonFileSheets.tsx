@@ -26,7 +26,7 @@ import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { useGT, useMessages } from "gt-react-native";
-import { useEffect, useRef, useState, type ComponentRef } from "react";
+import { useRef, useState, type ComponentRef } from "react";
 import { Platform, Pressable, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -43,9 +43,12 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
 import { avalonRowsMove } from "./components/avalonRowMotion";
 import { AvalonWorkFieldBox, AvalonWorkLoading } from "./components/AvalonWorkPieces";
-import { AVALON_SHARED_FILE } from "./state/avalonSharedFile";
-import { forgetAvalonSharedFile } from "./state/avalonSharedFileCopy";
-import type { AvalonSharedFile } from "./state/avalonSharedFile";
+import {
+  AVALON_SHARED_FILE,
+  avalonSharedCopies,
+  type AvalonSharedBatch,
+} from "./state/avalonSharedFile";
+import { useAvalonSharedFileExit } from "./state/avalonSharedFileCopy";
 import {
   avalonFiles,
   avalonFilesReleaseUploads,
@@ -55,17 +58,20 @@ import {
 } from "./state/useAvalonFiles";
 import type { AvalonWorkTarget } from "./state/useAvalonWork";
 
-/** A shared file copied as Files' Add file copies one, within Files' limit. */
-async function sharedFileDraft(file: AvalonSharedFile) {
+async function sharedFileDrafts(batch: AvalonSharedBatch) {
   // Loaded when saving: the copy needs the device's file system, which Files' other sheets don't.
-  const { createComposerFileAttachment } = await import("../../lib/composerImages");
-  return createComposerFileAttachment({
-    uri: file.uri,
-    name: file.name,
-    mimeType: file.mimeType,
-    sizeBytes: null,
-    maxBytes: AVALON_FILES_MAX_BYTES,
-  });
+  const { createComposerFileAttachment, removePersistedComposerAttachmentFile } =
+    await import("../../lib/composerImages");
+  return avalonSharedCopies(
+    batch.files,
+    (file) =>
+      createComposerFileAttachment({
+        ...file,
+        sizeBytes: null,
+        maxBytes: AVALON_FILES_MAX_BYTES,
+      }),
+    (draft) => removePersistedComposerAttachmentFile(draft.fileUri),
+  );
 }
 
 export type AvalonFileNameParams = {
@@ -82,15 +88,14 @@ export type AvalonFileNameParams = {
 export type AvalonFileMoveParams = {
   readonly environmentId: string;
   readonly orgId: string;
-  /** `save` puts a file shared into Avalon from another app (`file`) in the folder picked. */
+  /** `save` puts a file shared into Avalon from another app (`batch`) in the folder picked. */
   readonly mode: "move" | "copy" | "save";
   /** The item moved or copied; empty when saving. */
   readonly id: string;
   readonly name: string;
   /** Where it is now, and where the picker starts; empty at the top. */
   readonly parent: string;
-  readonly file?: string;
-  readonly fileType?: string;
+  readonly batch?: AvalonSharedBatch;
 };
 
 const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
@@ -282,21 +287,9 @@ export function AvalonFileMoveScreen({ route }: StaticScreenProps<AvalonFileMove
   const id = Option.getOrNull(decodeFileId(route.params.id));
   const parent =
     route.params.parent === "" ? null : Option.getOrNull(decodeFileId(route.params.parent));
-  const { file, mode } = route.params;
-  if (target !== null && mode === "save" && file !== undefined)
-    return (
-      <AvalonFilePicker
-        {...target}
-        copy={false}
-        start={parent}
-        moving={null}
-        saving={{
-          uri: file,
-          name: route.params.name,
-          mimeType: route.params.fileType ?? "application/octet-stream",
-        }}
-      />
-    );
+  const { batch, mode } = route.params;
+  if (target !== null && mode === "save" && batch !== undefined)
+    return <SaveSharedFiles {...target} start={parent} batch={batch} />;
   if (target === null || id === null)
     return (
       <SheetFrame title={m(AVALON_FILES.pickerTitle)} onClose={() => navigation.goBack()}>
@@ -315,6 +308,18 @@ export function AvalonFileMoveScreen({ route }: StaticScreenProps<AvalonFileMove
   );
 }
 
+function SaveSharedFiles(
+  props: AvalonWorkTarget & {
+    readonly start: AvalonFileId | null;
+    readonly batch: AvalonSharedBatch;
+  },
+) {
+  const exit = useAvalonSharedFileExit(props.batch, props);
+  return (
+    <AvalonFilePicker {...props} copy={false} moving={null} saving={{ ...props.batch, exit }} />
+  );
+}
+
 function AvalonFilePicker(
   props: AvalonWorkTarget & {
     readonly copy: boolean;
@@ -326,23 +331,18 @@ function AvalonFilePicker(
       readonly parentId: AvalonFileId | null;
       readonly name: string;
     } | null;
-    readonly saving?: AvalonSharedFile;
+    readonly saving?: AvalonSharedBatch & {
+      readonly exit: ReturnType<typeof useAvalonSharedFileExit>;
+    };
   },
 ) {
   const navigation = useNavigation();
   const m = useMessages();
   const { copy, moving, saving } = props;
-  const name = moving?.name ?? saving?.name ?? "";
+  const name = moving?.name ?? saving?.files.map((file) => file.name).join(", ") ?? "";
   const target = { environmentId: props.environmentId, orgId: props.orgId };
   const changes = useAvalonFilesChanges(target, m);
   const [at, setAt] = useState<AvalonFileId | null>(props.start);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the system's copy of a shared file goes when this picker closes, saved or not
-  useEffect(() => {
-    const uri = saving?.uri;
-    return () => {
-      if (uri !== undefined) void forgetAvalonSharedFile(uri);
-    };
-  }, [saving?.uri]);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const listAtom = avalonFiles.list({
@@ -367,29 +367,34 @@ function AvalonFilePicker(
     setAt(next);
   };
 
-  const save = async (to: AvalonFileStep, file: AvalonSharedFile) => {
+  const save = async (to: AvalonFileStep, batch: NonNullable<typeof saving>) => {
     setBusy(true);
     setProblem(null);
-    const draft = await sharedFileDraft(file).catch((cause: unknown) =>
-      cause instanceof Error ? cause.message : m(AVALON_FILES.uploadFailed),
-    );
-    if (typeof draft === "string") {
-      setBusy(false);
-      return setProblem(draft);
+    try {
+      const saved = await batch.exit.save(async () => {
+        const drafts = await sharedFileDrafts(batch);
+        const sent = await avalonFilesUploadDrafts(props.environmentId, drafts);
+        if (sent._tag === "failed") {
+          setProblem(sent.text);
+          return false;
+        }
+        const outcome = await changes.upload(to.id, sent.attachments, (names) =>
+          avalonFilesAskAgain(names, m),
+        );
+        if (outcome?._tag !== "done")
+          await avalonFilesReleaseUploads(props.environmentId, sent.attachments);
+        if (outcome === null) return false;
+        setProblem(avalonFilesReportDone(target, outcome));
+        return outcome._tag === "done";
+      });
+      if (saved) {
+        batch.exit.forward();
+        close();
+      }
+    } catch (cause) {
+      setProblem(cause instanceof Error ? cause.message : m(AVALON_FILES.uploadFailed));
     }
-    const sent = await avalonFilesUploadDrafts(props.environmentId, [draft]);
-    if (sent._tag === "failed") {
-      setBusy(false);
-      return setProblem(sent.text);
-    }
-    const outcome = await changes.upload(to.id, sent.attachments, (names) =>
-      avalonFilesAskAgain(names, m),
-    );
     setBusy(false);
-    if (outcome === null) return avalonFilesReleaseUploads(props.environmentId, sent.attachments);
-    if (outcome._tag !== "done")
-      await avalonFilesReleaseUploads(props.environmentId, sent.attachments);
-    setProblem(settleInSheet(target, outcome, close));
   };
 
   const put = async (

@@ -522,12 +522,22 @@ describe("the next one of a record that repeats", () => {
     const s = stateAfter(c, empty(c, TODAY), OWNER, firstFee[0]!, ...dues.map(old));
     const next = rounds(c, s, OWNER, "2026-12-01T09:00");
     expect(duesOf(next)).toEqual([...dues, "2027-01-05"]);
-    // One somebody added already is the next one.
-    const both = stateAfter(c, s, OWNER, {
-      ...(old("2027-01-05") as Extract<Cmd, { do: "add" }>),
-      with: { student: "students:1", amount: 60_000, due: "2027-01-05", every: "month" },
-    });
-    expect(duesOf(rounds(c, both, OWNER, "2026-12-01T09:00"))).toEqual([...dues, "2027-01-05"]);
+    // A matching fee entered by hand stands in for the next one, a different amount doesn't.
+    const withJanuary = (amount: number) =>
+      stateAfter(c, s, OWNER, {
+        do: "add",
+        kind: "fees",
+        with: { student: "students:1", amount, due: "2027-01-05", every: "month" },
+      });
+    expect(duesOf(rounds(c, withJanuary(50_000), OWNER, "2026-12-01T09:00"))).toEqual([
+      ...dues,
+      "2027-01-05",
+    ]);
+    expect(duesOf(rounds(c, withJanuary(60_000), OWNER, "2026-12-01T09:00"))).toEqual([
+      ...dues,
+      "2027-01-05",
+      "2027-01-05",
+    ]);
   });
 
   it("tells nobody what they aren't shown", () => {
@@ -1417,4 +1427,18 @@ describe("G9: unique.takes_over", () => {
       assert.strictEqual(ben?.cells.primary, "yes");
     }).pipe(Effect.provide(makeMigratedSqliteLayer())),
   );
+});
+
+it("rejects a date alone as a repeat schedule but can still read a published version", () => {
+  const body = REPEAT_SPACE.replace(/repeats: .+/, "repeats: due");
+  const old = { space: "chores", version: 1, body };
+  const [problem] = compileSources([old]).problems;
+  expect(problem?.place).toBe("kinds.chores.repeats");
+  expect(problem?.message).toContain("every");
+  const running = compileSources([old], true);
+  expect(running.problems).toEqual([]);
+  expect(running.c.unruled).toBeFalsy();
+  expect(running.c.kinds.chores?.repeat?.every).toBeUndefined();
+  expect(compileSources([old], false, [old]).problems).toEqual([]);
+  expect(compileSources([{ ...old, body: REPEAT_SPACE }], false, [old]).problems).toEqual([]);
 });

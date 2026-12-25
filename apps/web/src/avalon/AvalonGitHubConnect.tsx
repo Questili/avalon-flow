@@ -243,7 +243,7 @@ function GitHubSection(props: {
           )}
         </AvalonSettingsPage>
       ) : (
-        <AvalonSettingsSection title={COPY.title} problem={problem}>
+        <AvalonSettingsSection title={COPY.title} searchId="avalon-github" problem={problem}>
           {accountRow}
         </AvalonSettingsSection>
       )}

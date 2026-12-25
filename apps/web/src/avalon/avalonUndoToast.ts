@@ -11,6 +11,24 @@ interface Notice {
 }
 let notice: Notice | undefined;
 
+/** A company, and who the person is in it: undefined until the host has answered. */
+export interface AvalonUndoPlace {
+  readonly environmentId: string;
+  readonly orgId: string;
+  readonly personId: string | undefined;
+}
+let shown: AvalonUndoPlace | undefined;
+/** Goes up when another company, or another person in it, comes on screen. */
+let switches = 0;
+/** Whether another company, or another person in it, is on screen by now. */
+export const avalonIsElsewhere = (place: AvalonUndoPlace) =>
+  shown !== undefined &&
+  (shown.environmentId !== place.environmentId ||
+    shown.orgId !== place.orgId ||
+    (shown.personId !== undefined &&
+      place.personId !== undefined &&
+      shown.personId !== place.personId));
+
 const say = (
   mine: Notice,
   what: {
@@ -57,6 +75,18 @@ export const closeAvalonUndo = () => {
   if (notice !== undefined) toastManager.close(NOTICE);
 };
 
+/** Whose company is on screen, and as whom: what was done in another can't be undone from there. */
+export const avalonUndoIn = (now: AvalonUndoPlace) => {
+  const left = avalonIsElsewhere(now);
+  shown = left ? now : { ...now, personId: now.personId ?? shown?.personId };
+  if (!left) return;
+  switches += 1;
+  if (notice === undefined) return;
+  notice.undo = null;
+  notice = undefined;
+  toastManager.close(NOTICE);
+};
+
 /**
  * Says what was done, with Undo for `timeout` ms where there is a way back. Undo runs `undo`, and
  * says how that went in the same place: `undone` with what it did. Why not is said as an error.
@@ -67,10 +97,13 @@ export const toastAvalonUndo = (input: {
   readonly timeout: number;
   readonly undo: (() => Promise<string | null | { readonly detail: string } | undefined>) | null;
   readonly undone: string;
+  /** Where and as whom it was done, when a save may land after that has left the screen. */
+  readonly place?: AvalonUndoPlace;
 }) => {
-  const { undo, undone, ...what } = input;
+  const { undo, undone, place, ...what } = input;
   const mine: Notice = { undo: null };
-  if (undo === null) return say(mine, what);
+  if (undo === null || (place !== undefined && avalonIsElsewhere(place))) return say(mine, what);
+  const at = switches;
   const run = () => {
     if (mine.undo === null) return;
     mine.undo = null;
@@ -84,7 +117,8 @@ export const toastAvalonUndo = (input: {
       if (how === undefined || typeof how === "string") {
         if (!newer) toastManager.close(NOTICE);
         if (how !== undefined) toastAvalonDone("", how);
-      } else if (!newer) say({ undo: null }, { title: undone, detail });
+      } else if (at !== switches) return;
+      else if (!newer) say({ undo: null }, { title: undone, detail });
       // The notice is about a later change by now, and keeps its Undo.
       else if (detail !== undefined)
         toastManager.add({ type: "success", title: undone, description: detail });

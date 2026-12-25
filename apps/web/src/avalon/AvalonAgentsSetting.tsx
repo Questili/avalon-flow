@@ -64,7 +64,10 @@ function OtherProviderAgents(props: AvalonWorkTarget) {
   const updateSettings = useUpdateEnvironmentSettings(props.environmentId);
   const managedBy = useAvalonManagedBy(props.environmentId, "avalonNonClaudeAgents");
   return (
-    <AvalonSettingsSection title={AVALON_OTHER_PROVIDER_AGENTS.section}>
+    <AvalonSettingsSection
+      title={AVALON_OTHER_PROVIDER_AGENTS.section}
+      searchId="avalon-other-agents"
+    >
       <AvalonSettingsRow
         title={AVALON_OTHER_PROVIDER_AGENTS.row}
         wrap
@@ -257,7 +260,7 @@ function CompanyDefault(props: AvalonWorkTarget) {
   return (
     <AvalonSettingsSection
       title={AVALON_AGENTS_PAGE.forNew}
-      searchId={searchableSetting("avalon-agents").id}
+      searchId={searchableSetting("avalon-agent-model").id}
     >
       <AvalonSettingsRow
         title={AVALON_AGENTS_PAGE.model}

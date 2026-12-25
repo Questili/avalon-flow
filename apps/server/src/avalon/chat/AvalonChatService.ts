@@ -160,6 +160,16 @@ import { previewRow } from "./chatRowPreview.ts";
 import { compactInboxSnapshot } from "./inboxGroupRows.ts";
 import { chips as fileChips } from "../files/visibility.ts";
 import { linkAccessStamp, withLinks } from "./messageLinks.ts";
+import { namedForViewer } from "./namedForViewer.ts";
+import {
+  asWritten,
+  keepCardNames,
+  type NamedKey,
+  namesOf,
+  namesShut,
+  OUTCOME_FIELD,
+  refsForNobody,
+} from "./refNames.ts";
 import {
   attachOutsideMedia,
   decideComposedPage,
@@ -169,7 +179,7 @@ import { makeInboxResume } from "./inboxResume.ts";
 import * as Hub from "./AvalonChatHub.ts";
 import { makeTypingTracker, READS_BATCH_MS } from "./typing.ts";
 import { AvalonPresence, syncQueued } from "../reply/AvalonPresence.ts";
-import { effectiveAudience } from "../lead/Audience.ts";
+import { effectiveAudience, turnReaders } from "../lead/Audience.ts";
 import { AvalonStop } from "../lead/AvalonStop.ts";
 import { isOrgOwner } from "../lead/orgState.ts";
 import { keepVisualPageLoad } from "./visualOutside.ts";
@@ -376,6 +386,8 @@ export type AvalonChatServiceShape = {
     readonly attachments?: ReadonlyArray<AvalonAttachment>;
     readonly askRef?: NonNullable<AvalonMessage["askRef"]>;
     readonly waitingFor?: AvalonPersonId;
+    /** What `body` quotes of an agent's words (`quoting`), written again for each reader. */
+    readonly names?: ReadonlyArray<NamedKey>;
     /** Who `body` is for (`WriteAudience`), checked against the chat in the write's transaction. */
     readonly audience: WriteAudience;
     /** Posted as this lead while it is in the chat, such as a relay held through quiet hours. */
@@ -720,6 +732,8 @@ export type AvalonChatServiceShape = {
       readonly chatId: AvalonChatId;
       readonly clientMessageId: string;
       readonly intent: "answer" | "evidence";
+      /** What the page names (`pageFor`), to judge each later reader of it by. */
+      readonly names?: ReadonlyArray<NamedKey>;
     },
   ) => Effect.Effect<AvalonWidget | { readonly figure: string }, ServiceError>;
   /**
@@ -1303,18 +1317,24 @@ const make = Effect.gen(function* () {
     },
     Effect.mapError(toPersistenceSqlError("AvalonChatService.leadMayRead")),
   );
+  /** The turn an agent acts in now; undefined when it runs none. */
+  const turnOf = Effect.fn("AvalonChatService.turnOf")(function* (agent: AgentIdentity) {
+    const [row] =
+      agent.wakeupId !== undefined
+        ? [{ wakeupId: agent.wakeupId }]
+        : yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId" FROM avalon_wakeups
+            WHERE org_id = ${agent.orgId} AND agent_id = ${agent.agentId}
+              AND thread_id = ${agent.threadId} AND status = 'running'
+            ORDER BY wakeup_id`;
+    return row === undefined
+      ? undefined
+      : { orgId: agent.orgId, agentId: agent.agentId, wakeupId: row.wakeupId };
+  });
   /** Whether the calling lead's running turn is shared (`effectiveAudience`); none found is. */
   const sharedTurn = Effect.fn("AvalonChatService.sharedTurn")(
     function* (agent: AgentIdentity) {
-      const [row] =
-        agent.wakeupId !== undefined
-          ? [{ wakeupId: agent.wakeupId }]
-          : yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId" FROM avalon_wakeups
-              WHERE org_id = ${agent.orgId} AND agent_id = ${agent.agentId}
-                AND thread_id = ${agent.threadId} AND status = 'running'
-              ORDER BY wakeup_id`;
-      if (row === undefined) return true;
-      const turn = { orgId: agent.orgId, agentId: agent.agentId, wakeupId: row.wakeupId };
+      const turn = yield* turnOf(agent);
+      if (turn === undefined) return true;
       return (
         (yield* effectiveAudience(turn).pipe(Effect.provideService(SqlClient.SqlClient, sql))) ===
         "shared"
@@ -1322,20 +1342,47 @@ const make = Effect.gen(function* () {
     },
     Effect.mapError(toPersistenceSqlError("AvalonChatService.sharedTurn")),
   );
+  /** For an agent's read: whoever its turn is for, so it is told only what they all may open. */
+  const readFor = Effect.fn("AvalonChatService.readFor")(
+    function* (identity: Identity) {
+      if (identity._tag !== "agent") return { turnReaders: undefined };
+      const turn = yield* turnOf(identity);
+      return turn === undefined
+        ? { turnReaders: undefined }
+        : {
+            turnReaders: yield* turnReaders(turn).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+            ),
+          };
+    },
+    Effect.mapError(toPersistenceSqlError("AvalonChatService.readFor")),
+  );
   /** Who reads a doc a message points at: a person, or a lead's turn by its stored audience. */
   const docViewer = (identity: Identity) =>
     identity._tag === "agent"
-      ? sharedTurn(identity).pipe(Effect.map((shared) => ({ sharedTurn: shared })))
+      ? Effect.all([sharedTurn(identity), readFor(identity)]).pipe(
+          Effect.map(([shared, readers]) => ({
+            sharedTurn: shared,
+            turnReaders: readers.turnReaders ?? null,
+          })),
+        )
       : Effect.succeed(identity);
   const redactForViewer = (
     orgId: AvalonOrgId,
-    viewer: { readonly personId: AvalonPersonId } | { readonly sharedTurn: boolean },
+    viewer:
+      | { readonly personId: AvalonPersonId }
+      | {
+          readonly sharedTurn: boolean;
+          readonly turnReaders: ReadonlyArray<AvalonPersonId> | null;
+        },
     page: {
       readonly messages: ReadonlyArray<AvalonMessage>;
       readonly widgets: ReadonlyArray<AvalonWidget>;
     },
   ) =>
     docsForViewer(orgId, viewer, page).pipe(
+      // Before the cards are judged, so one isn't shut for words this viewer reads another way.
+      Effect.flatMap((next) => namedForViewer(orgId, viewer, next)),
       Effect.flatMap((next) => cardsForViewer(orgId, viewer, next)),
       Effect.flatMap((next) =>
         repliesForViewer(orgId, viewer, next.messages).pipe(
@@ -2990,9 +3037,23 @@ const make = Effect.gen(function* () {
       return false;
     const label = state.options.find((option) => option.optionId === state.answer?.optionId)?.label;
     if (label === undefined) return false;
+    const text = yield* refsForNobody(agent.orgId, input.text).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.mapError(toPersistenceSqlError("AvalonChatService.setChoiceOutcome")),
+    );
+    if (text !== input.text)
+      yield* keepCardNames(
+        agent.orgId,
+        widget.messageId,
+        [{ text, key: input.text, card: true, field: OUTCOME_FIELD }],
+        true,
+      ).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.mapError(toPersistenceSqlError("AvalonChatService.setChoiceOutcome")),
+      );
     const saved = yield* repo.updateWidget({
       ...widget,
-      state: { ...state, outcome: { title: `You chose “${label}”`, text: input.text } },
+      state: { ...state, outcome: { title: `You chose “${label}”`, text } },
       expectedRevision: widget.revision,
       audience: yield* authorAudience(agent),
       updatedAt: yield* now,
@@ -3602,17 +3663,25 @@ const make = Effect.gen(function* () {
   const encodeEmbed = Schema.encodeEffect(storedEmbed);
   const stageFigure = Effect.fn("AvalonChatService.stageFigure")(function* (
     agent: AgentIdentity & { wakeupId: NonNullable<AgentIdentity["wakeupId"]> },
-    input: { chatId: AvalonChatId; clientMessageId: string },
+    input: {
+      chatId: AvalonChatId;
+      clientMessageId: string;
+      names?: ReadonlyArray<NamedKey> | undefined;
+    },
     embed: Exclude<AvalonEmbed, { _tag: "broken" }>,
   ) {
     const member = yield* memberFor(agent, input.chatId);
     yield* canWrite(agent, member);
     const rows = yield* figureRows(agent, input.chatId, false);
     const existing = rows.find((row) => row.clientId === input.clientMessageId);
-    const title = (embed._tag === "chart" ? embed.chart.title : embed.title).replace(
-      /[[\]\\]/g,
-      "",
-    );
+    // The agent writes this where the page goes, and a reply that can't hold the page keeps it.
+    const title = (
+      input.names?.some((one) => one.hidden !== true) === true
+        ? "Page"
+        : embed._tag === "chart"
+          ? embed.chart.title
+          : embed.title
+    ).replace(/[[\]\\]/g, "");
     const result = (id: string) => ({ figure: `![${title}](${AVALON_FIGURE_SCHEME}${id})` });
     if (existing !== undefined) return { ...result(existing.id), kept: false };
     const id = `f_${Buffer.from(SecureRandom.randomBytesUnsafe(8)).toString("base64url").slice(0, 10)}`;
@@ -3758,12 +3827,17 @@ const make = Effect.gen(function* () {
                   ),
                 }),
               );
+        // Its words may read differently since: what it quotes is what makes it the same line.
+        const before = (yield* namesOf(input.orgId, [messageId]).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.mapError(toPersistenceSqlError("AvalonChatService.notice")),
+        )).get(messageId);
         if (
           (input.from === undefined
             ? message.author._tag !== "system"
             : message.author._tag === "human") ||
           message.chatId !== input.chatId ||
-          message.body !== input.body ||
+          asWritten(message.body, before ?? []) !== asWritten(input.body, input.names ?? []) ||
           (waiting?.personId ?? undefined) !== input.waitingFor
         )
           return yield* notAllowed;
@@ -3807,6 +3881,7 @@ const make = Effect.gen(function* () {
         audience: input.audience,
         kind: agent === undefined ? "system" : "text",
         body: input.body,
+        ...(input.names === undefined ? {} : { names: input.names }),
         ...(input.askRef === undefined ? {} : { askRef: input.askRef }),
         ...(input.attachments === undefined || input.attachments.length === 0
           ? {}
@@ -4891,6 +4966,15 @@ const make = Effect.gen(function* () {
         // A picture's file and its image on the reply have one rule, whoever holds the URL.
         const picture = yield* pictureReadable(caller, attachmentId);
         if (picture !== undefined) return picture;
+        // A page is one file for everyone, so it goes only to who may open all it names.
+        for (const viewer of "_tag" in caller ? [caller] : caller)
+          if (
+            (yield* namesShut(viewer.orgId, [viewer.personId], [attachmentId]).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.mapError(toPersistenceSqlError("AvalonChatService.attachmentReadable")),
+            )).size > 0
+          )
+            return false;
         const owner = yield* repo.attachmentChat(attachmentId);
         // A bill's file is for the owner level of its company, whoever added it (`work/bills.ts`).
         const billReadable = (identity: PersonIdentity) =>
@@ -5115,6 +5199,7 @@ const make = Effect.gen(function* () {
         viewerMemberId: member.memberId,
         // Whatever page it asks for, a shared turn sees nothing below the chat's history floor.
         fromHistoryFloor: "sharedTurn" in viewer && viewer.sharedTurn,
+        ...(yield* readFor(identity)),
       });
       // An agent reads "owner" as an owner now: a chat's stored `owner` role only says
       // who runs a group, and a teammate can hold it.
@@ -5199,6 +5284,7 @@ const make = Effect.gen(function* () {
           ...("sharedTurn" in viewer && viewer.sharedTurn
             ? { fromHistoryFloor: true as const }
             : {}),
+          ...(yield* readFor(identity)),
         });
         const page = {
           ...stored,
@@ -6213,6 +6299,7 @@ const make = Effect.gen(function* () {
         ...(sensitive ? { sensitive: true as const } : {}),
       };
       const keepLoad = keepVisualPageLoad(identity.orgId, attachmentId, load).pipe(
+        Effect.andThen(keepCardNames(identity.orgId, attachmentId, input.names ?? [])),
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.mapError(toPersistenceSqlError("AvalonChatService.visual")),
       );

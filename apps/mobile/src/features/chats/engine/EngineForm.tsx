@@ -1,9 +1,13 @@
 import type { AvalonClosedDays } from "@t3tools/client-runtime/avalon/avalonDays";
+import { avalonActLabel, type AvalonEngineAnswer } from "@t3tools/client-runtime/avalon/engine/act";
 import {
-  avalonActEmpty,
-  avalonActLabel,
-  avalonActSays,
-} from "@t3tools/client-runtime/avalon/engine/act";
+  AVALON_ADD_ROUNDS,
+  avalonAddNext,
+  avalonAddTakenBack,
+  avalonAdded,
+  avalonUndoSays,
+  type AvalonAdded,
+} from "@t3tools/client-runtime/avalon/engine/added";
 import { avalonAmountTexts } from "@t3tools/client-runtime/avalon/engine/cells";
 import { AVALON_ENGINE_COPY } from "@t3tools/client-runtime/avalon/engine/copy";
 import {
@@ -43,8 +47,8 @@ import type { AvalonWorkTarget } from "../state/useAvalonWork";
 import { EngineCountryFirst } from "./EngineCountryFirst";
 import type { EngineAdd } from "./engineAdds";
 import { EngineAnswerBody } from "./EngineSheets";
-import { engineFormBefore } from "./engineUndo";
-import { engineConfirmed, useEngineActs, type EngineSend } from "./useEngineActs";
+import { engineFormBefore, engineStepSays } from "./engineUndo";
+import { useEngineActs, type EngineSend } from "./useEngineActs";
 import { useAvalonEngineTold, useAvalonEngineUnseen } from "./useAvalonEngine";
 
 /** Above what was typed there is room to name this many records. */
@@ -72,7 +76,14 @@ export interface EngineFormProps {
   readonly choices: EngineChoices;
   readonly files: EngineFileChoices;
   readonly uploadFile: EngineFileUpload;
-  readonly send: EngineSend;
+  readonly send: (
+    commands: Parameters<EngineSend>[0],
+    before: Parameters<EngineSend>[1],
+    uploads: Parameters<EngineSend>[2],
+    /** The form stays for the next one, over any page that could offer Undo, so it does itself. */
+    stays: boolean,
+  ) => Promise<AvalonEngineAnswer>;
+  readonly takeBack: (added: AvalonAdded) => Promise<AvalonEngineAnswer>;
   readonly onTyped: (typed: boolean) => void;
   readonly onBusy?: (busy: boolean) => void;
   readonly onClose: () => void;
@@ -106,7 +117,19 @@ export function EngineForm(props: EngineFormProps) {
   const [checked, setChecked] = useState(false);
   /** Files on their way: a save now would leave them behind. */
   const [uploading, setUploading] = useState(0);
-  const acts = useEngineActs(props.send);
+  /** Records come one after another: the form stays for the next. */
+  const again = useRef(false);
+  const [rounds, setRounds] = useState(AVALON_ADD_ROUNDS);
+  const last = rounds.added.at(-1);
+  /** What the last Undo couldn't take back. */
+  const [left, setLeft] = useState<string | null>(null);
+  const acts = useEngineActs(async (commands, before, uploads) => {
+    const stays = again.current;
+    const said = await props.send(commands, before, uploads, stays);
+    if (stays && said._tag === "done")
+      setRounds((held) => avalonAddNext(held, avalonAdded(commands[0], said)));
+    return said;
+  });
   const busy = acts.busy !== null;
   const reportBusy = useEffectEvent((next: boolean) => props.onBusy?.(next));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports saving state to the parent screen so Android back cannot pop the sheet mid-request
@@ -148,7 +171,7 @@ export function EngineForm(props: EngineFormProps) {
   );
   // A problem is never left behind the fold.
   const open = all || rest.some((field) => problemOf(field.name) !== undefined);
-  // "Record payment · ₹10,000": the question before saving repeats the one amount in it.
+  // "Record payment · ₹10,000": the save button repeats the one amount in it.
   const amounts = doable.asks.filter((field) => field.type._tag === "money");
   const [amount] = amounts;
   const amountIn =
@@ -195,15 +218,31 @@ export function EngineForm(props: EngineFormProps) {
       }),
     );
   }, [show, overlap]);
-  /** Rows of an open record come one after another: the form stays for the next. */
-  const again = useRef(false);
-  const rows = doable.id === "add" && props.onChoose === undefined && props.about !== undefined;
+  // One that is filled in on its own page opens there next, so another doesn't follow it here.
+  const rows =
+    doable.id === "add" &&
+    props.onChoose === undefined &&
+    (props.about !== undefined || doable.holds === undefined);
+  const warning = engineStepSays(doable, m, m(AVALON_ENGINE_COPY.cantUndo));
   const saved = () => {
     if (!again.current) return props.onSaved();
     setTyped({});
+    setLeft(null);
     setChecked(false);
     props.onTyped(false);
     setShow({ field: null });
+  };
+  const undoLast = async (one: AvalonAdded) => {
+    setLeft(null);
+    const gone = await acts.run(gt`Undo`, one.back, undefined, {
+      send: async () => {
+        const said = await props.takeBack(one);
+        if (said._tag === "done") setLeft(avalonUndoSays(said, m));
+        return said;
+      },
+    });
+    if (gone) setRounds((held) => avalonAddTakenBack(held, one));
+    else setShow({ field: null });
   };
   const save = (more = false) => {
     if (busy || uploading > 0 || stuck) return;
@@ -218,24 +257,10 @@ export function EngineForm(props: EngineFormProps) {
     }
     const { command, uploads } = sent;
     if (command === null) return props.onSaved();
-    engineConfirmed(
-      doable,
-      {
-        title: saves,
-        message: [
-          avalonActSays(doable, m),
-          avalonActEmpty(doable, m),
-          doable.final === true ? gt`You can't undo this yourself.` : null,
-        ]
-          .filter((one) => one !== null)
-          .join(" "),
-      },
-      () =>
-        void acts.run(doable.label, [command], before, { uploads }).then((done) => {
-          if (done) saved();
-          else setShow({ field: null });
-        }),
-    );
+    void acts.run(doable.label, [command], before, { uploads }).then((done) => {
+      if (done) saved();
+      else setShow({ field: null });
+    });
   };
   const lead = first[0]?.type._tag;
   const alone = doable.asks.length === 1;
@@ -243,7 +268,7 @@ export function EngineForm(props: EngineFormProps) {
   const fields = (asks: ReadonlyArray<AvalonEngineFormField>, leads: boolean) =>
     asks.map((field, index) => (
       <EngineFormField
-        key={field.name}
+        key={`${field.name}:${rounds.round}`}
         boxRef={(node) => {
           if (node === null) boxes.current.delete(field.name);
           else boxes.current.set(field.name, node);
@@ -314,6 +339,14 @@ export function EngineForm(props: EngineFormProps) {
       {acts.problem === null ? null : (
         <Notice tone="danger" message={acts.problem} onDismiss={acts.clear} />
       )}
+      {last === undefined ? null : (
+        <Notice
+          icon="checkmark.circle"
+          message={m(AVALON_ENGINE_COPY.addedSoFar(rounds.added.length))}
+          action={{ label: gt`Undo`, onPress: () => void undoLast(last), pending: busy }}
+        />
+      )}
+      {left === null ? null : <Notice message={left} onDismiss={() => setLeft(null)} />}
       {answer === null || named !== null ? null : (
         <EngineAnswerBody
           answer={
@@ -338,6 +371,7 @@ export function EngineForm(props: EngineFormProps) {
       {checked && (!sent.ok || waits !== null) ? (
         <Notice message={gt`Some of this still needs filling in.`} />
       ) : null}
+      {warning === null ? null : <Notice icon="info.circle" message={warning} />}
       <ListSection
         {...(lead === "file" && alone ? { title: first[0]?.label } : {})}
         {...(props.says === undefined ? {} : { footer: props.says })}

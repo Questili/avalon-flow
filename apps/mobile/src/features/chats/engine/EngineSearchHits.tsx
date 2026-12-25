@@ -1,86 +1,91 @@
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { AVALON_ENGINE_COPY } from "@t3tools/client-runtime/avalon/engine/copy";
+import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import {
+  AVALON_ENGINE_SEARCH_MAX,
   avalonEngineHitLabel,
   avalonEngineHitMeta,
-  avalonEngineQuickAddDescription,
-  avalonEngineQuickAddMatches,
   avalonEngineSearchGroups,
   avalonFoundLine,
   makeAvalonEngineSearchClient,
 } from "@t3tools/client-runtime/avalon/engine/search";
 import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
-import type {
-  AvalonEngineQuickAddOption,
-  AvalonEngineRow,
-  AvalonEngineSearchHit,
-} from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { AvalonEngineSearchHit } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
 
+import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListSection } from "../../../components/ui/ListSection";
 import { RecordRow } from "../../../components/ui/RecordRow";
+import { AvalonLoadFailedRow } from "../components/AvalonLoadFailed";
+import { AvalonResultRow, type AvalonResultReturn } from "../components/AvalonResultReturn";
 import { avalonHookApp } from "../state/avalonHookApp";
 import type { AvalonWorkTarget } from "../state/useAvalonWork";
 import { engineIcon } from "./engineIcon";
+import { engineQuickAddRows, type QuickAddRead } from "./engineSearch";
 import { useAvalonEngineSearch } from "./useEngineSearch";
 import { avalonEngineShownAtom } from "./useAvalonEngine";
 
 const { registry, runtime } = avalonHookApp;
 const client = makeAvalonEngineSearchClient(runtime);
 
-/** Ranked Space search hits and matching quick-add actions inside mobile global search. */
-export function EngineSearchHits(props: {
-  readonly target: AvalonWorkTarget;
-  readonly text: string;
-  readonly onCount?: (count: number) => void;
-}) {
-  const navigation = useNavigation();
-  const gt = useGT();
-  const m = useMessages();
-  const { environmentId, orgId } = props.target;
-  const { state } = useAvalonEngineSearch(props.target, props.text);
-  const { spaces } = useAtomValue(avalonEngineShownAtom(props.target));
-  const [quickAdd, setQuickAdd] = useState<{
-    readonly options: ReadonlyArray<AvalonEngineQuickAddOption>;
-    readonly about: AvalonEngineRow | undefined;
-  }>({ options: [], about: undefined });
+/** A return needs both reads to settle before measuring the rows below them. */
+export function useEngineSearchHits(target: AvalonWorkTarget, text: string, active: boolean) {
+  const { environmentId, orgId } = target;
+  const words = active ? text.trim().slice(0, AVALON_ENGINE_SEARCH_MAX) : "";
+  const { state } = useAvalonEngineSearch(target, words);
+  const [quickAdd, setQuickAdd] = useState<QuickAddRead>(null);
+  if (!active && quickAdd !== null) setQuickAdd(null);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads addable kinds once for the active company
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reauthorize actions and defaults each time search becomes visible
   useEffect(() => {
+    if (!active || quickAdd !== null) return;
     let cancelled = false;
     void runAvalonCommand(registry, client.engineQuickAdd, {
       environmentId,
       input: { orgId },
     }).then((result) => {
-      if (cancelled || !AsyncResult.isSuccess(result)) return;
-      setQuickAdd({ options: result.value.options, about: result.value.about });
+      if (!cancelled) setQuickAdd(result);
     });
     return () => {
       cancelled = true;
     };
-  }, [environmentId, orgId]);
+  }, [active, environmentId, orgId, quickAdd]);
 
-  const hits = state.answered === props.text.trim() ? (state.hits ?? []) : [];
-  const adds = avalonEngineQuickAddMatches(quickAdd.options, props.text);
-  const total = hits.length + adds.length;
-  const onCount = props.onCount;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- informs host search screen when Space hits are shown so empty state stays hidden
-  useEffect(() => {
-    onCount?.(total);
-  }, [onCount, total]);
+  const answered = state.answered === words;
+  const hits = answered ? (state.hits ?? []) : [];
+  return {
+    hits,
+    adds: engineQuickAddRows(quickAdd, words),
+    more: answered && state.more,
+    retry: () => setQuickAdd(null),
+    ready: active && quickAdd !== null && !state.loading && (answered || state.failed !== null),
+  };
+}
 
-  if (total === 0) return null;
+/** Ranked Space search hits and matching quick-add actions inside mobile global search. */
+export function EngineSearchHits(props: {
+  readonly target: AvalonWorkTarget;
+  readonly results: ReturnType<typeof useEngineSearchHits>;
+  readonly place: AvalonResultReturn;
+}) {
+  const navigation = useNavigation();
+  const gt = useGT();
+  const m = useMessages();
+  const { environmentId, orgId } = props.target;
+  const { spaces } = useAtomValue(avalonEngineShownAtom(props.target));
+  const { hits, adds, more, retry } = props.results;
+  if (hits.length === 0 && adds.rows.length === 0 && adds.status === "ready") return null;
   const groups = avalonEngineSearchGroups(hits);
 
   const openHit = (hit: AvalonEngineSearchHit) => {
+    props.place.remember(`engine:${hit.id}`);
     navigation.dispatch(
       StackActions.push("AvalonEngineRecord", {
         environmentId: String(environmentId),
@@ -91,28 +96,32 @@ export function EngineSearchHits(props: {
     );
   };
 
-  const openAdd = (option: AvalonEngineQuickAddOption) => {
-    navigation.navigate("AvalonEngineForm", {
-      environmentId: String(environmentId),
-      orgId: String(orgId),
-      space: option.space,
-      doable: option.doable,
-      row: null,
-    });
-  };
-
   return (
     <View className="gap-3 px-4 pb-2">
-      {adds.length === 0 ? null : (
+      {adds.status === "loading" ? (
+        <AppActivityIndicator />
+      ) : adds.status === "failed" ? (
         <ListSection title={gt`Add`}>
-          {adds.map((option) => (
-            <ListActionRow
-              key={`${option.space}:${option.kind}`}
-              label={option.doable.label}
-              description={avalonEngineQuickAddDescription(option)}
-              icon="plus"
-              onPress={() => openAdd(option)}
-            />
+          <AvalonLoadFailedRow
+            title={m(AVALON_ENGINE_MANAGE_COPY.loadFailed)}
+            cause={adds.cause}
+            onRetry={retry}
+          />
+        </ListSection>
+      ) : adds.rows.length === 0 ? null : (
+        <ListSection title={gt`Add`}>
+          {adds.rows.map(({ id, description, form }) => (
+            <AvalonResultRow key={id} id={id} place={props.place}>
+              <ListActionRow
+                label={form.doable.label}
+                description={description}
+                icon="plus"
+                onPress={() => {
+                  props.place.remember(id);
+                  navigation.navigate("AvalonEngineForm", { environmentId, orgId, ...form });
+                }}
+              />
+            </AvalonResultRow>
           ))}
         </ListSection>
       )}
@@ -135,23 +144,24 @@ export function EngineSearchHits(props: {
             const meta = avalonEngineHitMeta(hit);
             const line = [meta, hit.snippet].filter(Boolean).join(" · ");
             return (
-              <RecordRow
-                key={hit.id}
-                title={hit.title}
-                accessibilityLabel={avalonEngineHitLabel(hit)}
-                separated={index < group.hits.length - 1}
-                done={hit.done === true}
-                {...(line === "" ? {} : { line })}
-                {...(hit.late === true && hit.done !== true
-                  ? { mark: { text: gt`Late`, tone: "late" as const } }
-                  : {})}
-                onPress={() => openHit(hit)}
-              />
+              <AvalonResultRow key={hit.id} id={`engine:${hit.id}`} place={props.place}>
+                <RecordRow
+                  title={hit.title}
+                  accessibilityLabel={avalonEngineHitLabel(hit)}
+                  separated={index < group.hits.length - 1}
+                  done={hit.done === true}
+                  {...(line === "" ? {} : { line })}
+                  {...(hit.late === true && hit.done !== true
+                    ? { mark: { text: gt`Late`, tone: "late" as const } }
+                    : {})}
+                  onPress={() => openHit(hit)}
+                />
+              </AvalonResultRow>
             );
           })}
         </ListSection>
       ))}
-      {state.more ? (
+      {more ? (
         <Text textRole="footnote" className="px-1 text-foreground-muted">
           {m(AVALON_ENGINE_PAGE_COPY.narrowSearch)}
         </Text>

@@ -1,4 +1,3 @@
-import { avalonSessionEnds } from "@t3tools/client-runtime/avalon/avalonSessionEnd";
 import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
 import {
   environmentSessionGenerationAtom,
@@ -10,7 +9,7 @@ import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import * as Effect from "effect/Effect";
 import { AtomRegistry } from "effect/reactivity";
-import { getMessages, msg } from "gt-react-native";
+import { getMessages, msg, onLocaleChange, type M } from "gt-react-native";
 import { Linking, Platform } from "react-native";
 
 import * as Dialog from "../../../components/ui/Dialog";
@@ -22,7 +21,8 @@ import { avalonCachedOrgsAtom, avalonClient } from "../state/avalonClient";
 import { avalonHostAtom } from "../state/useAvalonHost";
 import { followAvalonAnswers, isConnected, avalonAnswers } from "./avalonAnswers";
 import { AVALON_ANDROID_CHANNELS, AVALON_NOTIFICATION_CATEGORIES } from "./avalonCategories";
-import { avalonNotificationRoute } from "./avalonPushPayload";
+import { avalonTopicSettledNow } from "./avalonNotificationSync";
+import { createAvalonNotificationResponses } from "./avalonNotificationResponses";
 import { whenRootNavigationReady } from "../../../lib/rootNavigation";
 import {
   createAvalonPushFence,
@@ -38,7 +38,7 @@ import {
 } from "./avalonPushRegistration";
 
 // Android shows a push only in a channel the app made; the server names one per kind.
-async function createChannels(): Promise<boolean> {
+async function createChannels(m: M): Promise<boolean> {
   if (Platform.OS !== "android") return false;
   const channels = await Promise.all(
     Object.entries(AVALON_ANDROID_CHANNELS).map(
@@ -46,8 +46,8 @@ async function createChannels(): Promise<boolean> {
         const quiet = "quiet" in channel;
         try {
           const created = await Notifications.setNotificationChannelAsync(identifier, {
-            name,
-            description,
+            name: m(name),
+            description: m(description),
             importance: quiet
               ? Notifications.AndroidImportance.LOW
               : Notifications.AndroidImportance.HIGH,
@@ -67,7 +67,7 @@ async function createChannels(): Promise<boolean> {
   return channels.some(Boolean);
 }
 
-function registerCategories(): void {
+function registerCategories(m: M): void {
   for (const [identifier, actions] of Object.entries(AVALON_NOTIFICATION_CATEGORIES)) {
     // An older build may have registered buttons here; the OS keeps them until removed.
     if (actions.length === 0) {
@@ -78,7 +78,11 @@ function registerCategories(): void {
     }
     void Notifications.setNotificationCategoryAsync(
       identifier,
-      actions.map((action) => ({ ...action, options: { ...action.options } })),
+      actions.map((action) => ({
+        ...action,
+        buttonTitle: m(action.buttonTitle),
+        options: { ...action.options },
+      })),
     ).catch((cause: unknown) => console.warn(`Registering ${identifier} failed`, cause));
   }
 }
@@ -326,26 +330,25 @@ function createTokenRegistration(channels: Promise<boolean>) {
 export function installAvalonNotifications(
   navigate: (paths: readonly string[]) => void,
 ): () => void {
-  const channels = createChannels();
-  registerCategories();
-  const stopAnswers = followAvalonAnswers();
-  const handled = new Set<string>();
-  const handleResponse = (response: Notifications.NotificationResponse) => {
-    const route = avalonNotificationRoute(response);
-    if (route === null || handled.has(route.responseKey)) return;
-    handled.add(route.responseKey);
-    const { sessionId } = avalonSessionEnds.namespaceOf(route.environmentId);
-    whenRootNavigationReady(() => {
-      if (avalonSessionEnds.namespaceOf(route.environmentId).sessionId === sessionId)
-        navigate(route.paths);
-    });
-    if (route.act !== null)
-      void avalonAnswers.post({
-        environmentId: route.environmentId,
-        chatId: route.chatId,
-        input: route.act,
-      });
+  const refreshLabels = async () => {
+    try {
+      const m = await getMessages();
+      registerCategories(m);
+      return await createChannels(m);
+    } catch (cause) {
+      console.warn("Registering Avalon notification labels failed", cause);
+      return false;
+    }
   };
+  const channels = refreshLabels();
+  const unsubscribeLocale = onLocaleChange(() => void refreshLabels());
+  const stopAnswers = followAvalonAnswers();
+  const { handleResponse, dispose } = createAvalonNotificationResponses({
+    post: avalonAnswers.post,
+    whenReady: whenRootNavigationReady,
+    settled: avalonTopicSettledNow,
+    navigate,
+  });
   const subscription = Notifications.addNotificationResponseReceivedListener(handleResponse);
   try {
     const coldStart = Notifications.getLastNotificationResponse();
@@ -357,7 +360,9 @@ export function installAvalonNotifications(
   const disposeRegistration = createTokenRegistration(channels);
 
   return () => {
+    dispose();
     subscription.remove();
+    unsubscribeLocale();
     stopAnswers();
     disposeRegistration();
   };

@@ -1,3 +1,4 @@
+// Sources: chats/AvalonHomeScreen.tsx, features/voice-input/voiceDestination.ts, avalonOutboxDelivery.ts.
 // Entry routes before sign-in and after access ends. Welcome is optional,
 // not the route that grants authority. Pairing and recovery can deep-link.
 type Access = "new" | "signed_out" | "access_ended" | "signed_in";

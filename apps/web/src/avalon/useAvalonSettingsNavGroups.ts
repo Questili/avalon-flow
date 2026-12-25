@@ -1,12 +1,15 @@
-import { useAtomValue } from "@effect/atom-react";
 import { useLocation } from "@tanstack/react-router";
 import type { settingsNavGroups, SettingsSearchItem } from "../components/settings/settingsSearch";
-import { avalonClient } from "./avalonClient";
 import { avalonListShownAt } from "./avalonListSwitch";
 import { AVALON_CODING_SETTINGS } from "./avalonNoCode";
-import { avalonSettingsSearchHidden } from "./avalonSettingsSearch";
+import {
+  avalonSettingFound,
+  avalonSettingOpens,
+  avalonSettingsSearchHidden,
+} from "./avalonSettingsSearch";
 import { AVALON_WEB_ONLY } from "./avalonWebOnly";
-import { avalonHostTarget, useAvalonHost } from "./useAvalonHost";
+import { useAvalonHost } from "./useAvalonHost";
+import { useAvalonSettingsReach } from "./useAvalonSettingsReach";
 
 type SettingsNavGroups = ReturnType<typeof settingsNavGroups>;
 
@@ -24,15 +27,10 @@ export function useAvalonSettingsSearchHidden() {
     host: avalonHost._tag === "host",
     codingPagesHidden,
   });
-  // Connections is personal too; each company mail row needs its own owner-level list grant.
-  const environmentId = avalonHostTarget(avalonHost)?.environmentId ?? null;
-  const bills = useAtomValue(avalonClient.billSendersList.permissionAtom(environmentId));
-  // Anyone lists their own rules; search offers them to whoever holds a mailbox to make one in.
-  const rules = useAtomValue(avalonClient.mailRuleResume.permissionAtom(environmentId));
+  const reach = useAvalonSettingsReach();
   return (item: SettingsSearchItem) =>
     hidden(item) ||
-    (!bills && item.id === "avalon-bill-senders") ||
-    (!rules && item.id === "avalon-mail-rules");
+    (avalonSettingFound(item.id) !== null && avalonSettingOpens(item.id, reach) === null);
 }
 
 export function avalonSettingsNavGroups(

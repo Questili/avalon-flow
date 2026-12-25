@@ -13,7 +13,16 @@ export interface AvalonLinkRoute {
 const param = (route: AvalonLinkRoute, field: string): unknown =>
   route.params === undefined ? undefined : Reflect.get(route.params, field);
 
-const SPACE_ROUTES: ReadonlySet<string> = new Set(["AvalonEngine", "AvalonEngineRecord"]);
+const LINK_BOUNDARIES: ReadonlySet<string> = new Set([
+  "AvalonEngine",
+  "AvalonEngineRecord",
+  "AvalonSearch",
+]);
+
+const sameDocInstance = (route: AvalonLinkRoute, opened: AvalonLinkRoute): boolean =>
+  opened.name !== "AvalonDoc" ||
+  ((param(route, "v") ?? "") === (param(opened, "v") ?? "") &&
+    (param(route, "card") ?? "") === (param(opened, "card") ?? ""));
 
 /** Already open on this team: go back to that page. Otherwise keep the whole stack for Back. */
 export function avalonLinkPlace(
@@ -21,18 +30,19 @@ export function avalonLinkPlace(
   opened: AvalonLinkRoute,
 ): { readonly keep: number; readonly again: boolean } {
   const field = KEY_PARAM[opened.name];
-  // A link from a Space must not pop the Space to reuse a page further down the stack.
-  const space = routes.findLastIndex((route) => SPACE_ROUTES.has(route.name));
+  // Reusing a page beneath a Space or search would lose the way back to its results.
+  const boundary = routes.findLastIndex((route) => LINK_BOUNDARIES.has(route.name));
   const at =
     field === undefined || param(opened, field) === undefined
       ? -1
       : routes.findIndex(
           (route, index) =>
-            index > space &&
+            index > boundary &&
             route.name === opened.name &&
             param(route, "environmentId") === param(opened, "environmentId") &&
             param(route, "orgId") === param(opened, "orgId") &&
-            param(route, field) === param(opened, field),
+            param(route, field) === param(opened, field) &&
+            sameDocInstance(route, opened),
         );
   return at < 0 ? { keep: routes.length, again: false } : { keep: at, again: true };
 }
