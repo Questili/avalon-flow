@@ -5271,4 +5271,133 @@ describe("WakeupRunner", () => {
         );
       }).pipe(provideDeterministicTestRuntime),
   );
+
+  it.effect(
+    "releases omitted events from an oversized batch back to pending instead of marking them heard or done, and still makes progress on a single oversized event",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const queue = yield* AvalonEventQueue.AvalonEventQueue;
+        const repo = yield* AvalonChatRepository.AvalonChatRepository;
+        const floor = yield* Floor.AvalonFloor;
+        const ownerChat = AvalonChatId.make("owner-chat");
+        const memberId = "owner-chat-owner";
+        const ownerPerson = AvalonPersonId.make("owner");
+        yield* sql`UPDATE avalon_chats SET kind = 'direct', direct_key = 'owner:lead'
+          WHERE org_id = ${orgId} AND chat_id = ${ownerChat}`;
+        yield* sql`INSERT OR IGNORE INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+          VALUES (${memberId}, ${orgId}, ${ownerChat}, 'person', ${ownerPerson}, 'owner', '2026-11-08T00:00:00.000Z')`;
+        yield* sql`INSERT OR IGNORE INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+          VALUES ('owner-chat-lead', ${orgId}, ${ownerChat}, 'agent', ${agentId}, 'member', '2026-11-08T00:00:00.000Z')`;
+        const chat = Option.getOrThrow(yield* repo.getChat({ orgId, chatId: ownerChat }));
+        const count = 12;
+        for (let i = 0; i < count; i++) {
+          const messageId = AvalonMessageId.make(`batch-big-${i}`);
+          const receivedAt = `2026-11-08T00:${i.toString().padStart(2, "0")}:00.000Z`;
+          yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind,
+              author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
+            VALUES (${messageId}, ${orgId}, ${ownerChat}, ${i + 1}, 'human', ${ownerPerson},
+              ${memberId}, 'owner', 'text', ${`big-msg-${i} ${"z".repeat(7_000)}`}, '[]', 'posted', ${receivedAt})`;
+          const posted = Option.getOrThrow(yield* repo.getMessage({ orgId, messageId }));
+          yield* floor.open(posted, chat);
+          yield* queue.enqueue(
+            decodeEvent({
+              _tag: "chat.message",
+              orgId,
+              agentId,
+              eventId: `batch-ev-${i}`,
+              receivedAt,
+              dedupeKey: null,
+              provenance: { _tag: "human", personId: ownerPerson, memberId },
+              chatId: ownerChat,
+              messageId,
+            }),
+          );
+        }
+        yield* sql`UPDATE avalon_chats SET last_seq = ${count} WHERE org_id = ${orgId} AND chat_id = ${ownerChat}`;
+
+        // First wake-up claims all 12 events, omits the oldest ones past 60k, and releases them.
+        yield* Fiber.join(yield* run());
+        const afterFirst = yield* sql<{
+          eventId: string;
+          state: string;
+          attempts: number;
+          heard: number;
+        }>`SELECT event_id AS "eventId", state, attempts, replied_at IS NOT NULL AS heard
+          FROM avalon_events WHERE org_id = ${orgId} ORDER BY received_at`;
+        const releasedAfterFirst = afterFirst.filter((row) => row.state === "queued");
+        const doneAfterFirst = afterFirst.filter((row) => row.state === "done");
+        assert.isAbove(releasedAfterFirst.length, 0);
+        assert.isAbove(doneAfterFirst.length, 0);
+        assert.strictEqual(releasedAfterFirst[0]?.eventId, "batch-ev-0");
+        assert.strictEqual(doneAfterFirst.at(-1)?.eventId, "batch-ev-11");
+        for (const row of releasedAfterFirst) {
+          assert.strictEqual(row.attempts, 0);
+          assert.strictEqual(row.heard, 0);
+        }
+        for (const row of doneAfterFirst) assert.strictEqual(row.heard, 1);
+
+        // Next wake-up claims the released older events and marks them heard and done.
+        yield* Fiber.join(yield* run());
+        const afterSecond = yield* sql<{
+          eventId: string;
+          state: string;
+          heard: number;
+        }>`SELECT event_id AS "eventId", state, replied_at IS NOT NULL AS heard
+          FROM avalon_events WHERE org_id = ${orgId} ORDER BY received_at`;
+        assert.deepStrictEqual(
+          afterSecond.map((row) => ({ state: row.state, heard: row.heard })),
+          Array.from({ length: count }, () => ({ state: "done", heard: 1 })),
+        );
+
+        // A single event exceeding 60k chars alone completes in one wake-up without looping.
+        yield* queue.enqueue(
+          decodeEvent({
+            _tag: "github",
+            orgId,
+            agentId,
+            eventId: "huge-single-ev",
+            receivedAt: "2026-11-08T02:00:00.000Z",
+            dedupeKey: null,
+            provenance: { _tag: "system" },
+            deliveryId: "delivery-huge",
+            eventName: "pull_request",
+            repo: "fixture/repo",
+            summary: "Oversized PR trigger",
+            scheduledTaskId: "task",
+            webhookDeliveryId: "delivery-huge",
+            trigger: {
+              key: "review:fixture/repo#9:huge-single-ev",
+              kind: "review",
+              item: "pull",
+              inside: true,
+              ownerAuthored: true,
+              author: "owner",
+              association: "MEMBER",
+              number: 9,
+              title: "Huge PR",
+              text: "B".repeat(75_000),
+              url: "https://github.com/fixture/repo/pull/9",
+            },
+          }),
+        );
+        yield* Fiber.join(yield* run());
+        assert.deepStrictEqual(
+          yield* sql`SELECT event_id, state FROM avalon_events
+            WHERE org_id = ${orgId} AND event_id = 'huge-single-ev'`,
+          [{ event_id: "huge-single-ev", state: "done" }],
+        );
+      }).pipe(
+        Effect.provide(
+          harnessWith(
+            { replyText: "Handled." },
+            Layer.mergeAll(AvalonLeadPrompt.layer, ReplyBridge.layer).pipe(
+              Layer.provideMerge(chatLayers),
+            ),
+          ),
+        ),
+        provideDeterministicTestRuntime,
+      ),
+  );
 });
