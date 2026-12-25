@@ -89,10 +89,10 @@ export function AvalonChatSwipe(props: {
                   methods.close();
                   action.onPress();
                 }}
-                className="h-full items-center justify-center gap-1 px-1"
+                className="h-full items-center justify-center gap-0.5 px-1"
                 style={({ pressed }) => ({ width: ACTION_WIDTH, opacity: pressed ? 0.72 : 1 })}
               >
-                <View className="size-9 items-center justify-center rounded-full bg-secondary">
+                <View className="size-8 items-center justify-center rounded-full bg-secondary">
                   <SymbolView
                     name={action.icon}
                     size={15}
@@ -101,9 +101,12 @@ export function AvalonChatSwipe(props: {
                   />
                 </View>
                 <Text
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={1.1}
-                  className="text-3xs font-t3-medium text-foreground-muted"
+                  // Two lines and the icon just fit the shortest row; the full label is always spoken.
+                  numberOfLines={2}
+                  maxFontSizeMultiplier={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.85}
+                  className="text-center text-3xs font-t3-medium text-foreground-muted"
                 >
                   {action.label}
                 </Text>
