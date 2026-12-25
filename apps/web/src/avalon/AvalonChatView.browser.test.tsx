@@ -19,9 +19,18 @@ const host = vi.hoisted(() => ({
   firstAnswer: null as Promise<boolean> | null,
   // Marks read, each with whether the main view covered the chat when it went.
   reads: [] as Array<{ readonly seq: unknown; readonly covered: boolean }>,
+  // Optional gate that holds the next markRead call in flight until the test releases it.
+  nextReadGate: null as Promise<void> | null,
+  onReadFinished: null as (() => void) | null,
   covered: false,
   // A chat a message arrives in while the main view covers it, and its unread count.
   arrive: null as
+    | ((registry: { readonly set: (atom: never, value: never) => void }) => void)
+    | null,
+  arriveReadLive: null as
+    | ((registry: { readonly set: (atom: never, value: never) => void }) => void)
+    | null,
+  resetReadLive: null as
     | ((registry: { readonly set: (atom: never, value: never) => void }) => void)
     | null,
   // How many times the chat's message feed drew, and a way to move its task alone.
@@ -272,6 +281,50 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
     }),
   );
   chats.set("chat-covered", coveredChat);
+  // Read-gating chats: tall unread backlog (>1 screen), short unread backlog, and live follow-up.
+  const tallUnreadMessages = Array.from({ length: 30 }, (_, index) => {
+    const seq = index + 1;
+    return {
+      ...said(
+        "chat-read-tall",
+        seq,
+        seq === 1,
+        `Invented update ${seq}: crate ${seq} checked and logged.\nSecond line of details for crate ${seq} in the yard.`,
+      ),
+      createdAt: new Date(Date.now() - (30 - seq) * 60_000).toISOString(),
+    };
+  });
+  chats.set(
+    "chat-read-tall",
+    Atom.make(synced({ ...emptyAvalonChat, readSeq: 1, messages: tallUnreadMessages })),
+  );
+  const shortUnreadMessages = Array.from({ length: 3 }, (_, index) => {
+    const seq = index + 1;
+    return {
+      ...said("chat-read-short", seq, seq === 1, `Invented short update ${seq}: van ready.`),
+      createdAt: new Date(Date.now() - (3 - seq) * 60_000).toISOString(),
+    };
+  });
+  chats.set(
+    "chat-read-short",
+    Atom.make(synced({ ...emptyAvalonChat, readSeq: 1, messages: shortUnreadMessages })),
+  );
+  const liveReadBase = Array.from({ length: 20 }, (_, index) => {
+    const seq = index + 1;
+    return {
+      ...said(
+        "chat-read-live",
+        seq,
+        seq === 1,
+        `Invented live update ${seq}: pallet ${seq} packed.\nNotes for pallet ${seq} loading bay.`,
+      ),
+      createdAt: new Date(Date.now() - (22 - seq) * 60_000).toISOString(),
+    };
+  });
+  const liveReadChat = Atom.make(
+    synced({ ...emptyAvalonChat, readSeq: 19, messages: liveReadBase }),
+  );
+  chats.set("chat-read-live", liveReadChat);
   // A task's chat whose stream moves the task while its messages stay as they were.
   const liveTask = (state: string) => ({
     key: "W-12",
@@ -307,6 +360,9 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
       chats: [
         ...Object.keys(WORKING).map(summary),
         { ...group("chat-covered"), lastSeq: unread + 1, unread },
+        { ...group("chat-read-tall"), lastSeq: 30, unread: 29 },
+        { ...group("chat-read-short"), lastSeq: 3, unread: 2 },
+        { ...group("chat-read-live"), lastSeq: 20, unread: 1 },
         // Task chats, invented: one in progress and one whose task was dropped.
         ...(["doing", "dropped"] as const).map((state) => ({
           ...group(`task-${state}`),
@@ -338,6 +394,33 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
       }) as never,
     );
     registry.set(inbox as never, inboxOf(1) as never);
+  };
+  host.resetReadLive = (registry) => {
+    registry.set(
+      liveReadChat as never,
+      synced({ ...emptyAvalonChat, readSeq: 19, messages: liveReadBase }) as never,
+    );
+  };
+  host.arriveReadLive = (registry) => {
+    registry.set(
+      liveReadChat as never,
+      synced({
+        ...emptyAvalonChat,
+        readSeq: 19,
+        messages: [
+          ...liveReadBase,
+          {
+            ...said(
+              "chat-read-live",
+              21,
+              false,
+              "Invented live update 21: final crate arrived after the first mark-read started.",
+            ),
+            createdAt: new Date().toISOString(),
+          },
+        ],
+      }) as never,
+    );
   };
   const members = Atom.make(AsyncResult.success({ chat: group("chat-one"), members: [] }));
   const { appAtomRegistry: pauseRegistry } = await import("../rpc/atomRegistry");
@@ -387,6 +470,12 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
         run: commandRun(
           async (_registry: unknown, { input }: { readonly input: Record<string, unknown> }) => {
             host.reads.push({ seq: input.seq, covered: host.covered });
+            const gate = host.nextReadGate;
+            if (gate !== null) {
+              host.nextReadGate = null;
+              await gate;
+            }
+            host.onReadFinished?.();
             return AsyncResult.success({});
           },
         ),
@@ -438,7 +527,10 @@ function setup(refuse: string | null, stopFails = false) {
   host.again = 0;
   host.firstAnswer = null;
   host.reads = [];
+  host.nextReadGate = null;
+  host.onReadFinished = null;
   host.covered = false;
+  host.resetReadLive?.(appAtomRegistry as never);
   host.paused = null;
   host.readPause();
 }
@@ -965,6 +1057,188 @@ describe("a chat the main view covers", () => {
       line.element().compareDocumentPosition(quote) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     await vi.waitFor(() => expect(host.reads).toEqual([{ seq: 2, covered: false }]));
+  });
+});
+
+describe("marking a chat read", () => {
+  const openTall = (chatId: string, message?: string) =>
+    render(
+      <div className="flex h-dvh min-h-0 w-full flex-col">
+        <AppAtomRegistryProvider>
+          <SidebarProvider>
+            <AvalonChatView
+              environmentId={EnvironmentId.make("env-1")}
+              orgId="org-1"
+              chatId={chatId}
+              message={message}
+            />
+          </SidebarProvider>
+        </AppAtomRegistryProvider>
+      </div>,
+    );
+
+  const scroller = () => {
+    const node = document.querySelector<HTMLElement>(".scrollbar-gutter-both");
+    expect(node).not.toBeNull();
+    return node!;
+  };
+
+  const distanceFromEnd = (node: HTMLElement) =>
+    node.scrollHeight - node.scrollTop - node.clientHeight;
+
+  const hideTab = () => {
+    const spy = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    return () => {
+      spy.mockRestore();
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+  };
+
+  const scrollToBottom = async (node: HTMLElement) => {
+    await act(() => {
+      node.scrollTop = node.scrollHeight;
+      node.dispatchEvent(new Event("scroll"));
+    });
+  };
+
+  it("does not mark read when opened on an older message above unread messages, then marks read on scrolling to the bottom", async () => {
+    setup(null);
+    await page.viewport(1024, 600);
+    await using _view = await openTall("chat-read-tall", "chat-read-tall-2");
+    await expect
+      .element(page.getByText(/Invented update 2: crate 2 checked and logged\./))
+      .toBeVisible();
+    await vi.waitFor(() => expect(distanceFromEnd(scroller())).toBeGreaterThan(100));
+    expect(host.reads).toEqual([]);
+
+    await scrollToBottom(scroller());
+    await vi.waitFor(() => expect(host.reads).toEqual([{ seq: 30, covered: false }]));
+  });
+
+  it("does not mark read when opened at the New divider above more than a screen of unread messages, then marks read at the bottom", async () => {
+    setup(null);
+    await page.viewport(1024, 600);
+    await using _view = await openTall("chat-read-tall");
+    await expect.element(page.getByText("New", { exact: true })).toBeVisible();
+    await vi.waitFor(() => expect(distanceFromEnd(scroller())).toBeGreaterThan(100));
+    expect(host.reads).toEqual([]);
+
+    await scrollToBottom(scroller());
+    await vi.waitFor(() => expect(host.reads).toEqual([{ seq: 30, covered: false }]));
+  });
+
+  it("marks read normally when opening a short unread chat or jumping to the newest message", async () => {
+    setup(null);
+    await page.viewport(1024, 600);
+    {
+      await using _short = await openTall("chat-read-short");
+      await expect.element(page.getByText("Invented short update 3: van ready.")).toBeVisible();
+      await vi.waitFor(() => expect(host.reads).toEqual([{ seq: 3, covered: false }]));
+    }
+    setup(null);
+    {
+      await using _newest = await openTall("chat-read-tall", "chat-read-tall-30");
+      await expect
+        .element(page.getByText(/Invented update 30: crate 30 checked and logged\./))
+        .toBeVisible();
+      await vi.waitFor(() => expect(host.reads).toEqual([{ seq: 30, covered: false }]));
+    }
+  });
+
+  it("waits to mark read while the tab is hidden, and marks read once the tab becomes visible", async () => {
+    setup(null);
+    await page.viewport(1024, 600);
+    const restoreTab = hideTab();
+    try {
+      await using _view = await openTall("chat-read-short");
+      await expect.element(page.getByText("Invented short update 3: van ready.")).toBeVisible();
+      expect(host.reads).toEqual([]);
+
+      await act(() => {
+        restoreTab();
+      });
+      await vi.waitFor(() => expect(host.reads).toEqual([{ seq: 3, covered: false }]));
+    } finally {
+      restoreTab();
+    }
+  });
+
+  it("does not fire a follow-up markRead after an earlier one finishes if the tab went hidden meanwhile, then marks read on return", async () => {
+    setup(null);
+    await page.viewport(1024, 600);
+    const gate = Promise.withResolvers<void>();
+    const finished = Promise.withResolvers<void>();
+    host.nextReadGate = gate.promise;
+    host.onReadFinished = () => finished.resolve();
+    await using _view = await openTall("chat-read-live");
+    await vi.waitFor(() => expect(host.reads).toEqual([{ seq: 20, covered: false }]));
+
+    await act(() => host.arriveReadLive!(appAtomRegistry as never));
+    await expect
+      .element(page.getByText(/Invented live update 21: final crate arrived/))
+      .toBeInTheDocument();
+
+    const spy = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    try {
+      // Even before visibilitychange reaches React, resolving the in-flight markRead must not
+      // chain a follow-up while document.visibilityState is hidden.
+      await act(async () => {
+        gate.resolve();
+        await finished.promise;
+      });
+      await act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      expect(host.reads).toEqual([{ seq: 20, covered: false }]);
+
+      spy.mockRestore();
+      await act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await vi.waitFor(() =>
+        expect(host.reads).toEqual([
+          { seq: 20, covered: false },
+          { seq: 21, covered: false },
+        ]),
+      );
+    } finally {
+      spy.mockRestore();
+      document.dispatchEvent(new Event("visibilitychange"));
+    }
+  });
+
+  it("does not fire a follow-up markRead after an earlier one finishes if the reader scrolled up meanwhile, then marks read at the bottom", async () => {
+    setup(null);
+    await page.viewport(1024, 600);
+    const gate = Promise.withResolvers<void>();
+    const finished = Promise.withResolvers<void>();
+    host.nextReadGate = gate.promise;
+    host.onReadFinished = () => finished.resolve();
+    await using _view = await openTall("chat-read-live");
+    await vi.waitFor(() => expect(host.reads).toEqual([{ seq: 20, covered: false }]));
+
+    await act(() => host.arriveReadLive!(appAtomRegistry as never));
+    const node = scroller();
+    await vi.waitFor(() => expect(node.scrollHeight).toBeGreaterThan(node.clientHeight + 100));
+
+    // User wheels up and the first mark-read resolves before React re-renders.
+    node.dispatchEvent(new WheelEvent("wheel", { deltaY: -400, bubbles: true }));
+    node.scrollTop = 0;
+    node.dispatchEvent(new Event("scroll"));
+    await act(async () => {
+      gate.resolve();
+      await finished.promise;
+    });
+    expect(host.reads).toEqual([{ seq: 20, covered: false }]);
+
+    await scrollToBottom(node);
+    await vi.waitFor(() =>
+      expect(host.reads).toEqual([
+        { seq: 20, covered: false },
+        { seq: 21, covered: false },
+      ]),
+    );
   });
 });
 

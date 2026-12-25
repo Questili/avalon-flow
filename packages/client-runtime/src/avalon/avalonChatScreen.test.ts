@@ -29,11 +29,14 @@ import {
   type AvalonFeedViewer,
 } from "./avalonChatFeed.ts";
 import {
+  avalonAwaitingOpen,
   avalonChatFeedFollow,
   avalonChatFeedRows,
   avalonChatFeedView,
   avalonChatReads,
   avalonChatScreen,
+  avalonOpenRowKey,
+  avalonOpenRowLanded,
   avalonRecentCut,
   avalonRecentHidden,
   avalonRecentSince,
@@ -546,6 +549,67 @@ describe("avalonChatFeedView", () => {
       viewPosition: 0.3,
     });
     expect(feed({ newLine, landOn: "fixture-99" }).openRow).toBeNull();
+  });
+
+  it("holds awaitingOpen until an explicit target or New divider lands, and re-arms on a fresh New divider", () => {
+    const newRow = { kind: "new-line" as const, key: "new-line", index: 1, viewPosition: 0.08 };
+    const landRow = { kind: "land" as const, key: "fixture-2", index: 1, viewPosition: 0.3 };
+
+    expect(
+      avalonAwaitingOpen({
+        landOn: null,
+        landMissing: false,
+        openRow: null,
+        openRowKey: null,
+        landedKey: null,
+      }),
+    ).toBe(false);
+
+    expect(
+      avalonAwaitingOpen({
+        landOn: "fixture-2",
+        landMissing: false,
+        openRow: null,
+        openRowKey: null,
+        landedKey: null,
+      }),
+    ).toBe(true);
+    expect(
+      avalonAwaitingOpen({
+        landOn: "fixture-2",
+        landMissing: false,
+        openRow: landRow,
+        openRowKey: avalonOpenRowKey(landRow, null),
+        landedKey: null,
+      }),
+    ).toBe(true);
+    expect(
+      avalonAwaitingOpen({
+        landOn: "fixture-2",
+        landMissing: false,
+        openRow: landRow,
+        openRowKey: avalonOpenRowKey(landRow, null),
+        landedKey: "fixture-2",
+      }),
+    ).toBe(false);
+    expect(
+      avalonAwaitingOpen({
+        landOn: "fixture-99",
+        landMissing: true,
+        openRow: null,
+        openRowKey: null,
+        landedKey: null,
+      }),
+    ).toBe(false);
+
+    const firstNewKey = avalonOpenRowKey(newRow, 1);
+    const nextNewKey = avalonOpenRowKey(newRow, 5);
+    expect(firstNewKey).toBe("new-line:1");
+    expect(nextNewKey).toBe("new-line:5");
+    expect(avalonOpenRowLanded("new-line", firstNewKey, null)).toBe(false);
+    expect(avalonOpenRowLanded("new-line", firstNewKey, firstNewKey)).toBe(true);
+    expect(avalonOpenRowLanded("new-line", nextNewKey, firstNewKey)).toBe(false);
+    expect(avalonOpenRowLanded("new-line", firstNewKey, "fixture-2")).toBe(true);
   });
 
   it("follows the end until the reader scrolls away, then counts what they have not seen", () => {
