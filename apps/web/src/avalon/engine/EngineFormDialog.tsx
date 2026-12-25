@@ -78,6 +78,12 @@ interface Adding {
   readonly can: AvalonEngineDoable;
 }
 
+/** What was typed before the form opened, and why that couldn't be saved by itself. */
+export interface EngineFormBegun {
+  readonly typed: AvalonEngineDraft;
+  readonly answer: Extract<AvalonEngineAnswer, { readonly _tag: "refused" }>;
+}
+
 /** What one act asks for. A field that links to another record can add one, in a form over this one. */
 export function EngineFormDialog(props: {
   readonly can: AvalonEngineDoable;
@@ -91,6 +97,9 @@ export function EngineFormDialog(props: {
   readonly idle?: boolean;
   /** Said under the title, when the act and its record don't say enough. */
   readonly description?: string | undefined;
+  readonly begun?: EngineFormBegun | undefined;
+  /** Refused over something this form doesn't ask: true when a fuller form takes over. */
+  readonly onRefused?: ((begun: EngineFormBegun) => boolean) | undefined;
   /** It was opened to choose a record, so one that is already here is chosen, not opened. */
   readonly onChoose?: ((row: AvalonEngineRow) => void) | undefined;
   readonly onDone: (
@@ -99,12 +108,12 @@ export function EngineFormDialog(props: {
   ) => void;
   readonly onClose: () => void;
 }) {
-  const { can, row, host, onChoose } = props;
+  const { can, row, host, onChoose, begun } = props;
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
   const start = avalonFormStart(can, row);
-  const [typed, setTyped] = useState<AvalonEngineDraft>({});
+  const [typed, setTyped] = useState<AvalonEngineDraft>(begun?.typed ?? {});
   const told = useAvalonEngineTold(host.target, can, { ...start, ...typed }, row);
   const country = useAvalonCountryFirst(host.target);
   const [asksCountry] = useState(country !== null);
@@ -120,10 +129,12 @@ export function EngineFormDialog(props: {
       (field, at) =>
         (at === 0 && isBlank(field)) || ["text", "number", "money"].includes(field.type._tag),
     );
-  const [more, setMore] = useState(false);
+  const [more, setMore] = useState(() =>
+    parts.later.some(({ name }) => name === begun?.answer.field),
+  );
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [answer, setAnswer] = useState<AvalonEngineAnswer | null>(null);
+  const [answer, setAnswer] = useState<AvalonEngineAnswer | null>(begun?.answer ?? null);
   const [sent, setSent] = useState<ReadonlyArray<AvalonEngineCommand>>([]);
   const [adding, setAdding] = useState<Adding | null>(null);
   const { uploading, onUploading } = useEngineUploading();
@@ -197,6 +208,7 @@ export function EngineFormDialog(props: {
       setAnswer(null);
       return requestAnimationFrame(() => focus(first));
     }
+    if (next._tag === "refused" && props.onRefused?.({ typed, answer: next }) === true) return;
     setAnswer(next);
     if (next._tag === "refused" && next.over !== undefined) setOver(next.over.rev);
     const why = next._tag === "refused" ? avalonRefusal(next, can, m, undefined, look) : null;
@@ -362,7 +374,13 @@ export function EngineFormDialog(props: {
             today={avalonEngineToday(host)}
             zone={host.zone}
             busy={busy}
-            first={can.id === "add" && begin !== undefined ? field === begin : at === 0}
+            first={
+              begun !== undefined
+                ? field.name === begun.answer.field
+                : can.id === "add" && begin !== undefined
+                  ? field === begin
+                  : at === 0
+            }
             stray={engineFileStray(fileFields.indexOf(field), fileFields.length)}
             onUploading={onUploading}
             people={host.people}

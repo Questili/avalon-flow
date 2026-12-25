@@ -107,7 +107,10 @@ function EngineRecordFiles(props: {
                   onChange={async (next) => {
                     const made = avalonCellCommand(look.row, column, next, { m });
                     if (!made.ok || made.command === null) return made.ok;
-                    return acts.send([made.command], look.row, { uploads: made.uploads });
+                    return acts.send([made.command], look.row, {
+                      uploads: made.uploads,
+                      typed: { [column.name]: next },
+                    });
                   }}
                 />
               ) : (
@@ -214,7 +217,10 @@ export function EngineRecordFields(props: {
               toastAvalonDone("", made.problems[field.name] ?? null);
               return false;
             }
-            return made.command === null || acts.send([made.command], look.row);
+            return (
+              made.command === null ||
+              acts.send([made.command], look.row, { typed: { [field.name]: draft } })
+            );
           },
         }}
         list={ENGINE_LIST}

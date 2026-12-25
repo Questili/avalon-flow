@@ -11,6 +11,7 @@ import {
   avalonRefusal,
   avalonRowCurrency,
   avalonUndo,
+  type AvalonEngineDraft,
   type AvalonRefusal,
 } from "@t3tools/client-runtime/avalon/engine/forms";
 import {
@@ -37,7 +38,7 @@ import { avalonRowActs } from "../avalonRowMotion";
 import { closeAvalonUndo, toastAvalonDone, toastAvalonUndo } from "../avalonUndoToast";
 import { ENGINE_UNDO_FOR, engineTakeBack, engineUndoPlace } from "./engineAddUndo";
 import { useEngineAhead, type EngineAhead } from "./engineAhead";
-import { EngineFormDialog, Refusal } from "./EngineFormDialog";
+import { EngineFormDialog, Refusal, type EngineFormBegun } from "./EngineFormDialog";
 import type { EngineHost } from "./engineHost";
 import { manyCalls, stepNow } from "./engineManyCalls";
 
@@ -66,12 +67,15 @@ interface Asking {
   readonly row: AvalonEngineRow | undefined;
   /** Said under the form's title. */
   readonly says?: string | undefined;
+  readonly begun?: EngineFormBegun | undefined;
 }
 
 interface SendHow {
   /** The step it was, when it was one. */
   readonly ran?: AvalonEngineDoable | undefined;
   readonly uploads?: ReadonlyArray<AvalonAttachment> | undefined;
+  /** What was put in one detail where it stands, for the whole form to start with if that needs more. */
+  readonly typed?: AvalonEngineDraft | undefined;
   /** What the page shows from the tap on. Without it the record waits for its answer. */
   readonly ahead?: EngineAhead | undefined;
 }
@@ -307,7 +311,7 @@ export function useEngineActs(input: {
   const sendNow = async (
     made: ReadonlyArray<AvalonEngineCommand>,
     row: AvalonEngineRow,
-    { ran, uploads, ahead: isShown }: SendHow,
+    { ran, uploads, typed, ahead: isShown }: SendHow,
   ) => {
     const commands = made.map(sinceOwn);
     const refocus = avalonHoldPlace(row.id);
@@ -319,7 +323,7 @@ export function useEngineActs(input: {
     if (isShown === undefined) setBusy(null);
     ownSaved(commands, answer);
     saved(answer, commands, row, ran);
-    if (answer._tag === "refused")
+    if (answer._tag === "refused" && !(typed !== undefined && askWhole(row, 1, { typed, answer })))
       setRefused({ title: row.title, answer: avalonRefusal(answer, undefined, m) });
     if (answer._tag === "unsent") toastAvalonDone("", answer.say);
     refocus();
@@ -328,6 +332,19 @@ export function useEngineActs(input: {
   const ask = (next: Asking) => {
     closeAvalonUndo();
     setAsking(next);
+  };
+  /** A detail may only be right together with another, so the whole form opens to take both. */
+  const askWhole = (row: AvalonEngineRow | undefined, asked: number, begun: EngineFormBegun) => {
+    const { field, over } = begun.answer;
+    if (field === undefined || over !== undefined) return false;
+    const whole =
+      row !== undefined && page.about?.row.id === row.id
+        ? page.about.can.find((one) => one.id === "edit")
+        : undefined;
+    if (whole === undefined || whole.asks.length <= asked) return false;
+    if (!whole.asks.some((one) => one.name === field)) return false;
+    ask({ can: whole, row, begun });
+    return true;
   };
   const run = async (
     can: AvalonEngineDoable,
@@ -368,7 +385,7 @@ export function useEngineActs(input: {
     <>
       {asking === null ? null : (
         <EngineFormDialog
-          key={`${asking.can.id}:${asking.row?.id ?? ""}`}
+          key={`${asking.can.id}:${asking.row?.id ?? ""}:${asking.begun === undefined ? "" : "whole"}`}
           can={asking.can}
           row={asking.row}
           host={asking.can.adds === undefined ? host : { ...host, act }}
@@ -376,6 +393,10 @@ export function useEngineActs(input: {
           space={input.space}
           about={input.about}
           description={asking.says}
+          begun={asking.begun}
+          onRefused={(begun) =>
+            asking.can.id === "edit" && askWhole(asking.row, asking.can.asks.length, begun)
+          }
           currency={avalonRowCurrency(asking.row ?? input.about) ?? host.currency}
           onDone={(answer, commands) => saved(answer, commands, asking.row, asking.can)}
           onClose={() => setAsking(null)}

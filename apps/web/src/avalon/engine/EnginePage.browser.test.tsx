@@ -525,6 +525,32 @@ describe("EnginePage", () => {
     expect(opened).toEqual(["steps:4"]);
   });
 
+  it("opens the whole form when one detail can't be saved without another", async () => {
+    const { view, sent, act, answer } = typedRecord();
+    const asks = (["name", "shelf"] as const).map((name) => ({
+      name,
+      label: name === "name" ? "Name" : "Shelf",
+      type: { _tag: "text" as const },
+      need: false,
+    }));
+    const about = { ...view.about!, can: [{ ...view.about!.can[0]!, asks }] };
+    await using screen = await render(<Screen view={{ ...view, about }} host={{ act }} />);
+    await screen.getByRole("textbox", { name: "Shelf" }).fill("B2");
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => sent.length).toBe(1);
+    answer({ _tag: "refused", say: "Shelf B is for ribbon.", step: 0, field: "shelf", fix: [] });
+    const dialog = page.getByRole("dialog", { name: "Edit" });
+    const shelf = dialog.getByRole("textbox", { name: "Shelf" });
+    await expect.element(shelf).toHaveValue("B2");
+    await expect.element(dialog.getByText("Shelf B is for ribbon.")).toBeVisible();
+    await expect.element(shelf).toHaveFocus();
+    await dialog.getByRole("textbox", { name: "Name" }).fill("Blue ribbon");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect
+      .poll(() => sent[1])
+      .toEqual({ do: "edit", id: "items:1", rev: 1, with: { name: "Blue ribbon", shelf: "B2" } });
+  });
+
   it("moves a board's card with the keyboard, by the move that ends in that lane", async () => {
     const sent: AvalonEngineCommand[] = [];
     await page.viewport(1440, 900);
