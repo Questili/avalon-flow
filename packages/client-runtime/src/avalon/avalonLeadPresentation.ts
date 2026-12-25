@@ -216,10 +216,10 @@ export const AVALON_OTHER_PROVIDER_AGENTS = {
   rowDetail: (where: string) =>
     `Turn this on, then sign in to ${switched.map((facts) => facts.label).join(" and ")} under ${where}.`,
   /** Where each app signs AI accounts in. */
-  signInWeb: "Settings → Team & agents → AI accounts",
+  signInWeb: "Settings → AI accounts",
   signInPhone: "AI accounts",
   title: "Agents on other providers",
-  detail: `An experiment: agents may also run on ${switched.map((facts) => facts.label).join(" and ")} models. As on Claude, in your own chats they have a shell, files and the web, each step checked by Avalon Flow, and in chats others read only their own tools. Set the account up under Settings → Team & agents → AI accounts first.`,
+  detail: `An experiment: agents may also run on ${switched.map((facts) => facts.label).join(" and ")} models. As on Claude, in your own chats they have a shell, files and the web, each step checked by Avalon Flow, and in chats others read only their own tools. Set the account up under Settings → AI accounts first.`,
 };
 
 /**

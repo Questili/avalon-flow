@@ -3,10 +3,32 @@ import {
   type AvalonSettingsPage,
 } from "@t3tools/client-runtime/avalon/avalonNavigation";
 
+import {
+  AVALON_AGENTS_PAGE,
+  AVALON_OTHER_PROVIDER_AGENTS,
+} from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
 import { AVALON_BILL_SENDERS } from "@t3tools/client-runtime/avalon/avalonBillSenders";
+import { AVALON_BRAND } from "@t3tools/client-runtime/avalon/avalonBrand";
 import { AVALON_CHATS_SETTLE } from "@t3tools/client-runtime/avalon/avalonChatListRows";
+import { AVALON_COMPANY_SETTINGS } from "@t3tools/client-runtime/avalon/avalonCompanyProfile";
+import {
+  AVALON_CONNECTIONS_COPY,
+  AVALON_CONNECTIONS_LIST,
+  AVALON_MAIL_COPY,
+  AVALON_VISUAL_HOSTS,
+} from "@t3tools/client-runtime/avalon/avalonConnections";
+import { AVALON_DEVICE_COPY } from "@t3tools/client-runtime/avalon/avalonDevice";
+import {
+  AVALON_DEVICES_COPY,
+  AVALON_OWNER_DEVICE_COPY,
+} from "@t3tools/client-runtime/avalon/avalonDevices";
+import { AVALON_HOST_COPY } from "@t3tools/client-runtime/avalon/avalonHostCare";
 import { AVALON_MAIL_RULES } from "@t3tools/client-runtime/avalon/avalonMailRules";
 import { AVALON_MESSAGE_ALERTS } from "@t3tools/client-runtime/avalon/avalonMessageAlerts";
+import { AVALON_OWN_CONNECTIONS_COPY } from "@t3tools/client-runtime/avalon/avalonOwnConnections";
+import { AVALON_RECOVERY_COPY } from "@t3tools/client-runtime/avalon/avalonRecovery";
+import { AVALON_TEAM_ADD, AVALON_TEAM_PAGE } from "@t3tools/client-runtime/avalon/avalonTeam";
+import { AVALON_TEMPLATES } from "@t3tools/client-runtime/avalon/avalonTemplates";
 import { AVALON_CHAT_OPENS_IN } from "./avalonChatOpensInCopy";
 import { AVALON_WORKDAYS } from "@t3tools/client-runtime/avalon/avalonWorkdays";
 import { msg } from "gt-react";
@@ -48,8 +70,7 @@ export const AVALON_SETTINGS_CATEGORY_SCOPES: Readonly<
 
 /**
  * Avalon's own Profile settings, found from the app's settings search; the address opens Avalon's
- * Settings on Profile at the one found. Devices are left out: the owner's are the app's own
- * pairings, and a teammate's session has no app settings to search.
+ * Settings on Profile at the one found.
  */
 export const AVALON_PROFILE_SETTINGS_SEARCH_ITEMS = [
   {
@@ -104,11 +125,49 @@ export const AVALON_SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "avalon-connections",
-    title: "Connections",
+    title: AVALON_SETTINGS_PAGE_TITLES.connections,
     to: "/settings/avalon-connections",
     searchTerms: [
       "avalon connected services tools apps integrations add service connect posthog github stripe notion key agents read",
     ],
+  },
+  {
+    id: "avalon-company-mail",
+    title: AVALON_CONNECTIONS_LIST.companyMail,
+    to: "/settings/avalon-connections",
+    searchTerms: ["avalon company mailbox email inbox calendar google gmail microsoft outlook"],
+  },
+  {
+    id: "avalon-github",
+    title: AVALON_CONNECTIONS_COPY.github,
+    to: "/settings/avalon-connections",
+    searchTerms: [
+      "avalon github connection connect account repos repositories pull requests watch",
+    ],
+  },
+  {
+    id: "avalon-other-services",
+    title: AVALON_MAIL_COPY.otherServices,
+    to: "/settings/avalon-connections",
+    searchTerms: ["avalon add service tool integration api key server custom"],
+  },
+  {
+    id: "avalon-own-mail",
+    title: AVALON_CONNECTIONS_LIST.ownMail,
+    to: "/settings/avalon-connections",
+    searchTerms: ["avalon my personal mailbox email inbox calendar google gmail microsoft outlook"],
+  },
+  {
+    id: "avalon-own-connections",
+    title: AVALON_OWN_CONNECTIONS_COPY.title,
+    to: "/settings/avalon-connections",
+    searchTerms: ["avalon my personal services tools key"],
+  },
+  {
+    id: "avalon-visual-hosts",
+    title: AVALON_VISUAL_HOSTS.title,
+    to: "/settings/avalon-connections",
+    searchTerms: ["avalon seal charts allowed websites maps advanced"],
   },
   {
     id: "avalon-mail-rules",
@@ -119,6 +178,24 @@ export const AVALON_SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "avalon-brand",
+    title: AVALON_BRAND.title,
+    to: "/settings/company",
+    searchTerms: ["avalon logo colour color font letterhead look invoices"],
+  },
+  {
+    id: "avalon-templates",
+    title: AVALON_TEMPLATES.title,
+    to: "/settings/company",
+    searchTerms: ["avalon template documents invoice receipt letter quote layout"],
+  },
+  {
+    id: "avalon-export",
+    title: AVALON_COMPANY_SETTINGS.exportRow,
+    to: "/settings/company",
+    searchTerms: ["avalon export your data download everything copy archive zip"],
+  },
+  {
     id: "avalon-time-zone",
     title: "Time zone",
     to: "/settings/company",
@@ -126,9 +203,39 @@ export const AVALON_SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "avalon-agents",
-    title: "Agents",
+    title: AVALON_SETTINGS_PAGE_TITLES.agents,
     to: "/settings/company",
-    searchTerms: ["avalon agents model character personality pause retire new agents default"],
+    searchTerms: ["avalon agents character personality pause retire new agent add"],
+  },
+  {
+    id: "avalon-agent-model",
+    title: AVALON_AGENTS_PAGE.model,
+    to: "/settings/company",
+    searchTerms: ["avalon default model effort new agents"],
+  },
+  {
+    id: "avalon-talk-to",
+    title: AVALON_TEAM_PAGE.talkTo,
+    to: "/settings/company",
+    searchTerms: ["avalon team agent company chat who everyone talks to"],
+  },
+  {
+    id: "avalon-other-agents",
+    title: AVALON_OTHER_PROVIDER_AGENTS.section,
+    to: "/settings/company",
+    searchTerms: ["avalon experiments other providers background model agents use"],
+  },
+  {
+    id: "avalon-team",
+    title: AVALON_SETTINGS_PAGE_TITLES.team,
+    to: "/settings/company",
+    searchTerms: ["avalon people teammates members roles co-owner access remove spaces"],
+  },
+  {
+    id: "avalon-invite",
+    title: AVALON_TEAM_ADD,
+    to: "/settings/company",
+    searchTerms: ["avalon invite invitation link add person people member join"],
   },
   {
     id: "avalon-who-can-message",
@@ -166,7 +273,47 @@ export const AVALON_SETTINGS_SEARCH_ITEMS = [
     to: "/settings/avalon-profile",
     searchTerms: ["avalon quiet night silence alerts notifications do not disturb sleep"],
   },
+  {
+    id: "avalon-profile",
+    title: AVALON_SETTINGS_PAGE_TITLES.profile,
+    to: "/settings/avalon-profile",
+    searchTerms: ["avalon my name picture photo avatar roles tags skills how to talk to me"],
+  },
   ...AVALON_PROFILE_SETTINGS_SEARCH_ITEMS,
+  {
+    id: "avalon-devices",
+    title: AVALON_DEVICES_COPY.title,
+    to: "/settings/avalon-profile",
+    searchTerms: [
+      "avalon devices phone browser link a device signed in sessions qr code pair remove",
+    ],
+  },
+  {
+    id: "avalon-recovery",
+    title: AVALON_RECOVERY_COPY.title,
+    to: "/settings/avalon-profile",
+    searchTerms: ["avalon recover lost device locked out backup code sign in"],
+  },
+  {
+    id: "avalon-sign-out",
+    title: AVALON_OWNER_DEVICE_COPY.signOut.browser,
+    to: "/settings/avalon-profile",
+    searchTerms: ["avalon sign out log out logout leave this browser"],
+  },
+  {
+    id: "avalon-leave-team",
+    title: AVALON_DEVICE_COPY.leaveTeam,
+    to: "/settings/avalon-profile",
+    searchTerms: ["avalon sign out log out logout leave this browser"],
+  },
+  {
+    id: "avalon-theme",
+    title: msg("Theme"),
+    to: "/settings/avalon-profile",
+    searchTerms: ["avalon light dark mode system colour color scheme night"],
+    // The app's own Theme comes first where both are listed.
+    secondary: true,
+  },
   {
     id: "avalon-notifications",
     // Avalon's message alerts are the same setting as T3's thread notifications, under that anchor.
@@ -206,7 +353,25 @@ export const AVALON_SETTINGS_SEARCH_ITEMS = [
     id: "avalon-host",
     title: AVALON_SETTINGS_PAGE_TITLES.host,
     to: "/settings/company",
-    searchTerms: ["avalon host computer server machine backup update version runs"],
+    searchTerms: ["avalon host computer server machine update version runs restart phone apps"],
+  },
+  {
+    id: "avalon-backups",
+    title: AVALON_HOST_COPY.backups,
+    to: "/settings/company",
+    searchTerms: ["avalon backup back up now nightly restore"],
+  },
+  {
+    id: "avalon-host-space",
+    title: AVALON_HOST_COPY.space,
+    to: "/settings/company",
+    searchTerms: ["avalon disk space storage free up full"],
+  },
+  {
+    id: "avalon-guides",
+    title: AVALON_SETTINGS_PAGE_TITLES.guides,
+    to: "/settings/avalon-profile",
+    searchTerms: ["avalon help guides how to support contact get help"],
   },
 ] as const satisfies ReadonlyArray<SettingsSearchItem>;
 
@@ -238,11 +403,29 @@ const AVALON_SETTINGS_FOUND: ReadonlyMap<
   }),
 );
 
+export type AvalonSettingId = (typeof AVALON_SETTINGS_SEARCH_ITEMS)[number]["id"];
+
 /**
  * Where Avalon's Settings holds the setting a search found by its id: the page, and the row it lands
  * on, if it has one. Null for a setting that isn't Avalon's.
  */
 export const avalonSettingFound = (id: string) => AVALON_SETTINGS_FOUND.get(id) ?? null;
+
+/** What this person holds: the pages Settings lists for them, and settings those pages don't show. */
+export interface AvalonSettingsReach {
+  readonly pages: ReadonlySet<AvalonSettingsPage>;
+  readonly absent: Readonly<Partial<Record<AvalonSettingId, boolean>>>;
+}
+
+/** Where a found setting opens for this person, or null when no page of theirs shows it. */
+export function avalonSettingOpens(id: string, reach: AvalonSettingsReach) {
+  const found = avalonSettingFound(id);
+  if (found === null || (reach.absent as Readonly<Record<string, boolean>>)[id] === true)
+    return null;
+  // Whoever holds the company but not its agents finds Stop on Company details.
+  const page = id === "avalon-stop" && !reach.pages.has("agents") ? "company" : found.page;
+  return reach.pages.has(page) ? { page, target: found.target } : null;
+}
 
 const AVALON_SEARCH_IDS: ReadonlySet<string> = new Set(
   AVALON_SETTINGS_SEARCH_ITEMS.map((item) => item.id),

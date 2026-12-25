@@ -56,8 +56,7 @@ export const AVALON_HOST_COPY = {
   lastFailed: "Last try failed",
   version: "Version",
   restarted: "Last restarted",
-  signInOnComputer:
-    "Sign in again from Avalon Flow on a computer: Settings → Team & agents → AI accounts.",
+  signInOnComputer: "Sign in again from Avalon Flow on a computer: Settings → AI accounts.",
   avalonData: "Avalon Flow's data",
   temporary: "Temporary files",
   everythingElse: "Everything else on this computer",
