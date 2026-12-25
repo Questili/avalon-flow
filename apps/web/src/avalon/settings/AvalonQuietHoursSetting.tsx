@@ -163,8 +163,8 @@ function AvalonQuietHoursDialog(
     >
       <AvalonSettingsField
         name="quiet"
-        label={AVALON_PROFILE_COPY.quietLabel}
-        help={`${avalonQuietSource(opened.profile, holding, undefined, m, draft)}. ${m(AVALON_PROFILE_COPY.quietHint)}`}
+        label={avalonQuietSource(opened.profile, holding, undefined, m, draft)}
+        help={m(AVALON_PROFILE_COPY.quietHint)}
       >
         {(ids) => (
           <div role="group" aria-labelledby={ids.label} className="flex items-center gap-2">
