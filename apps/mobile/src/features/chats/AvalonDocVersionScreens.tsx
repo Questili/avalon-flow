@@ -40,6 +40,7 @@ import { PatchDiffView } from "../review/PatchDiffView";
 import { AvalonMissingLink } from "./components/AvalonFormShell";
 import { AvalonWorkFrame, AvalonWorkLoading } from "./components/AvalonWorkPieces";
 import { AvalonDocChangesView } from "./AvalonDocChangesView";
+import { resolveAvalonDocChangesView } from "./avalonDocChangesState";
 import { avalonDocVersionOffers } from "./avalonDocFileLook";
 import { avalonDocVersionParam, useAvalonDocRestore } from "./AvalonDocScreen";
 import { avalonClient } from "./state/avalonClient";
@@ -95,6 +96,7 @@ function AvalonDocChanges(
     readonly from: number | null;
   },
 ) {
+  const gt = useGT();
   const m = useMessages();
   const navigation = useNavigation();
   const { environmentId, orgId, docKey: key, to, from } = props;
@@ -121,9 +123,17 @@ function AvalonDocChanges(
       {children}
     </AvalonWorkFrame>
   );
-  if (to === 1 && from === null)
+  const resolved = resolveAvalonDocChangesView({
+    to,
+    from,
+    diffState: state,
+    docState: doc.state,
+    beforeState: before.state,
+    preferSource: source,
+  });
+  if (resolved.kind === "firstVersion")
     return frame(<EmptyState variant="plain" {...AVALON_DOCS.firstVersion} />);
-  if (state._tag === "refused" || doc.state._tag === "refused")
+  if (resolved.kind === "refused")
     return frame(
       <EmptyState
         variant="plain"
@@ -131,7 +141,9 @@ function AvalonDocChanges(
         detail={m(AVALON_DOCS.unavailable.detail)}
       />,
     );
-  if (state._tag === "gone")
+  if (resolved.kind === "private")
+    return frame(<EmptyState variant="plain" {...AVALON_DOCS.privateNow(resolved.by)} />);
+  if (resolved.kind === "gone")
     return frame(
       <EmptyState
         variant="plain"
@@ -139,27 +151,48 @@ function AvalonDocChanges(
         detail={m(AVALON_DOCS.gone.detail)}
       />,
     );
-  if (state._tag === "failed")
+  if (resolved.kind === "failed")
     return frame(
       <EmptyState
         variant="plain"
-        title={AVALON_DOCS.changesFailed}
+        title={resolved.title}
         detail={m(AVALON_CHECK_CONNECTION)}
         action={
           <Button
             tone="secondary"
             label={m(AVALON_RETRY)}
-            onPress={() => appAtomRegistry.refresh(atom)}
+            onPress={() => {
+              if (resolved.retryDiff) appAtomRegistry.refresh(atom);
+              if (resolved.retryDoc) doc.refresh();
+            }}
           />
         }
       />,
     );
-  if (state._tag === "loading" || doc.state._tag !== "ready")
-    return frame(<AvalonWorkLoading label="Loading changes" />);
-  const diff = state.value;
-  const held = doc.state.value;
+  if (resolved.kind === "loading") return frame(<AvalonWorkLoading label="Loading changes" />);
+  const { diff, doc: held, body } = resolved;
   const latest = held.latest.version;
   const view = avalonDocVersionView(diff.to, latest, names, now);
+  const beforeNotice =
+    body.kind !== "source" || body.notice === null ? null : body.notice.kind === "beforeFailed" ? (
+      <Notice
+        tone="danger"
+        message={gt`Couldn't load the earlier version for document view. Showing the source diff instead.`}
+        action={{ label: m(AVALON_RETRY), onPress: before.refresh }}
+      />
+    ) : body.notice.kind === "beforeGone" ? (
+      <Notice
+        message={gt`The earlier version isn't here any more, so only the source diff is available.`}
+      />
+    ) : body.notice.kind === "beforePrivate" ? (
+      <Notice
+        message={gt`${{ by: body.notice.by }} kept the earlier version to owners only, so only the source diff is available.`}
+      />
+    ) : (
+      <Notice
+        message={gt`You don't have access to the earlier version, so only the source diff is available.`}
+      />
+    );
   return frame(
     <>
       <View className="gap-1 px-2">
@@ -183,12 +216,13 @@ function AvalonDocChanges(
       {restore.problem === null ? null : (
         <Notice tone="danger" message={restore.problem} onDismiss={restore.dismiss} />
       )}
-      {diff.patch.trim() === "" ? (
+      {beforeNotice}
+      {body.kind === "sameWords" ? (
         <EmptyState variant="plain" {...avalonDocSameWords(diff)} />
-      ) : !source && fromVersion !== null && before.state._tag === "loading" ? (
+      ) : body.kind === "loadingDocument" ? (
         <AvalonWorkLoading label="Loading changes" />
-      ) : !source && before.state._tag === "ready" ? (
-        <AvalonDocChangesView before={before.state.value.body} after={held.body} />
+      ) : body.kind === "document" ? (
+        <AvalonDocChangesView before={body.beforeBody} after={held.body} />
       ) : (
         <View className="overflow-hidden rounded-lg border border-border-subtle">
           <PatchDiffView
@@ -201,7 +235,7 @@ function AvalonDocChanges(
       <Text textRole="footnote" className="px-2 text-foreground-muted">
         {avalonDocDiffSummary(diff, held.outline.length)}
       </Text>
-      {diff.patch.trim() === "" ? null : (
+      {body.kind === "sameWords" || !body.canToggle ? null : (
         <Button
           tone="secondary"
           label={source ? AVALON_DOC_CHANGES.showDocument : AVALON_DOC_CHANGES.showSource}

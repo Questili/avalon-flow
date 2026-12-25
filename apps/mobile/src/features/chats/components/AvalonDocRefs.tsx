@@ -1,11 +1,11 @@
 import { useNavigation } from "@react-navigation/native";
-import { avalonDocRefLabel } from "@t3tools/client-runtime/avalon/avalonDocs";
 import type { EnvironmentId, AvalonMessageRef } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { View } from "react-native";
 
 import { Chip } from "../../../components/ui/Chip";
 import { cn } from "../../../lib/cn";
+import { resolveAvalonDocRefChip, type AvalonDocRefDestination } from "./avalonDocRefsState";
 
 /** The doc sections, records, or Spaces a message points at; each opens in place. */
 export function AvalonDocRefs(props: {
@@ -18,44 +18,46 @@ export function AvalonDocRefs(props: {
   const m = useMessages();
   const navigation = useNavigation();
   const at = { environmentId: props.environmentId, orgId: props.orgId };
-  const open = (ref: AvalonMessageRef) => {
-    if (ref._tag === "space") {
-      // Files is a screen of its own, not a Space.
-      if (ref.space === "files") navigation.navigate("AvalonFiles", at);
-      else navigation.navigate("AvalonEngine", { ...at, space: ref.space });
-    } else if (ref._tag === "doc")
-      navigation.navigate("AvalonDoc", {
-        ...at,
-        doc: ref.key,
-        ...(ref.section === null ? {} : { section: ref.section }),
-      });
-    else if (ref.space !== undefined)
-      navigation.navigate("AvalonEngineRecord", { ...at, space: ref.space, record: ref.key });
-    // One this reader may no longer open says only that it is private.
-    else if (ref.kind === "record") return;
-    else if (ref.kind === "doc") navigation.navigate("AvalonDoc", { ...at, doc: ref.key });
-    else navigation.navigate("AvalonRecordLanding", { ...at, key: ref.key });
+  const open = (destination: AvalonDocRefDestination) => {
+    switch (destination.screen) {
+      case "AvalonFiles":
+        navigation.navigate("AvalonFiles", destination.params);
+        break;
+      case "AvalonEngine":
+        navigation.navigate("AvalonEngine", destination.params);
+        break;
+      case "AvalonDoc":
+        navigation.navigate("AvalonDoc", destination.params);
+        break;
+      case "AvalonEngineRecord":
+        navigation.navigate("AvalonEngineRecord", destination.params);
+        break;
+      case "AvalonRecordLanding":
+        navigation.navigate("AvalonRecordLanding", destination.params);
+        break;
+    }
   };
   return (
     <View
       className={cn("max-w-[85%] flex-row flex-wrap gap-x-1 gap-y-5.5", props.own && "justify-end")}
     >
       {props.refs.map((ref) => {
-        const label = avalonDocRefLabel(ref, m);
+        const chip = resolveAvalonDocRefChip(ref, at, m);
+        if (!chip.interactive) {
+          const unavailableLabel =
+            chip.reason === "private"
+              ? gt`Private record (unavailable)`
+              : gt`${{ label: chip.label }} (unavailable)`;
+          return <Chip key={chip.key} size="small" icon={chip.icon} label={unavailableLabel} />;
+        }
         return (
           <Chip
-            key={
-              ref._tag === "space"
-                ? `space:${ref.space}:${ref.page ?? ""}`
-                : ref._tag === "record"
-                  ? `record:${ref.key}`
-                  : `${ref.key}:${ref.section ?? ""}`
-            }
+            key={chip.key}
             size="small"
-            icon={ref._tag === "space" ? "square.grid.2x2" : "doc.text"}
-            label={label}
-            accessibilityLabel={gt`Open ${{ label }}`}
-            onPress={() => open(ref)}
+            icon={chip.icon}
+            label={chip.label}
+            accessibilityLabel={gt`Open ${{ label: chip.label }}`}
+            onPress={() => open(chip.destination)}
           />
         );
       })}

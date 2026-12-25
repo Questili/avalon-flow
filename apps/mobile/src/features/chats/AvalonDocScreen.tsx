@@ -27,10 +27,6 @@ import {
   avalonDocCanEdit,
   avalonDocChat,
   avalonDocCopyText,
-  avalonDocEditInput,
-  avalonDocEditOpen,
-  avalonDocEditOutcome,
-  avalonDocExport,
   avalonDocSuggestStarter,
   avalonDocPdfInput,
   avalonDocPieceKey,
@@ -45,7 +41,6 @@ import {
   avalonPendingRefAtom,
   avalonPendingRefKey,
   type AvalonDocAsk,
-  type AvalonDocEditOpened,
 } from "@t3tools/client-runtime/avalon/avalonDocs";
 import {
   avalonDocLookedUpTo,
@@ -64,7 +59,7 @@ import * as Linking from "expo-linking";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
-import { Fragment, useRef, useState, type ComponentRef, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { File, Paths } from "expo-file-system";
 import { Pressable, TextInput, View } from "react-native";
 
@@ -126,6 +121,12 @@ import {
 } from "./state/useAvalonWork";
 import { AvalonEmbedView } from "./widgets/AvalonEmbedView";
 import { AvalonSinceLookedLine, useAvalonScreenVisible } from "./components/AvalonSinceLookedLine";
+import {
+  AVALON_DOC_EDIT_INITIAL,
+  createAvalonDocEditController,
+  exportAvalonDocMarkdown,
+  isAvalonDocEditDirty,
+} from "./avalonDocEditGuard";
 
 export type AvalonDocParams = {
   readonly environmentId: string;
@@ -323,61 +324,54 @@ export function useAvalonDocRestore(
 
 /**
  * One section changed by hand: it saves against the section as opened (`avalonDocEditOpen`), however
- * the doc refreshes meanwhile, and its typed text is kept on any refusal.
+ * the doc refreshes meanwhile, and its typed text is kept on any refusal. All start, switch,
+ * reselect, close, and leave paths go through one guarded transition.
  */
 function useAvalonDocEdit(target: AvalonWorkTarget, onSaved: () => void) {
   const { environmentId, orgId } = target;
   const send = useAtomCommand(avalonClient.docEditSection, { reportFailure: false });
-  const [editing, setEditing] = useState<{
-    readonly opened: AvalonDocEditOpened;
-    readonly text: string;
-    readonly requestId: string;
-  } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [saved, setSaved] = useState<number | null>(null);
-  const save = async () => {
-    if (editing === null || busy) return;
-    if (!avalonHostConnected(environmentId)) return setProblem(AVALON_DOCS.editOffline);
-    const input = avalonDocEditInput(orgId, editing.opened, editing.text, editing.requestId);
-    setBusy(true);
-    setProblem(null);
-    const outcome = avalonDocEditOutcome(await send({ environmentId, input }));
-    setBusy(false);
-    if (outcome._tag === "refused") return setProblem(outcome.text);
-    setEditing(null);
-    setSaved(outcome.doc.version.version);
-    onSaved();
+  const [state, setState] = useState(AVALON_DOC_EDIT_INITIAL);
+  const [controller] = useState(() => createAvalonDocEditController(setState));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- invalidates in-flight save completions on unmount
+  useEffect(() => {
+    controller.mount();
+    return () => controller.dispose();
+  }, [controller]);
+
+  const confirmDiscard = (onConfirm: () => void) => {
+    void Dialog.confirm({
+      title: AVALON_DOCS.discard.title,
+      cancelText: AVALON_DOCS.discard.keep,
+      confirmText: AVALON_DOCS.discard.confirm,
+      destructive: true,
+      onConfirm,
+    });
   };
-  const close = () => {
-    setEditing(null);
-    setProblem(null);
-  };
+  const transitionDeps = { confirmDiscard, makeRequestId: uuidv4 };
+
   return {
-    editing,
-    busy,
-    problem,
-    saved,
-    dismissSaved: () => setSaved(null),
-    start: (doc: AvalonDocDetail, section: string) => {
-      const opened = avalonDocEditOpen(doc, section);
-      if (opened === null) return;
-      setSaved(null);
-      setProblem(null);
-      setEditing({ opened, text: opened.was, requestId: uuidv4() });
-    },
-    type: (text: string) => setEditing((held) => (held === null ? held : { ...held, text })),
-    save,
-    cancel: () => {
-      if (editing === null || editing.text === editing.opened.was) return close();
-      Dialog.confirm({
-        title: AVALON_DOCS.discard.title,
-        cancelText: AVALON_DOCS.discard.keep,
-        confirmText: AVALON_DOCS.discard.confirm,
-        destructive: true,
-        onConfirm: close,
-      });
-    },
+    editing: state.editing,
+    busy: state.busy,
+    problem: state.problem,
+    saved: state.saved,
+    dirty: isAvalonDocEditDirty(state.editing),
+    dismissSaved: controller.dismissSaved,
+    start: (doc: AvalonDocDetail, section: string, onOpened?: () => void) =>
+      controller.transition(
+        { kind: "open", doc, section, ...(onOpened === undefined ? {} : { onOpened }) },
+        transitionDeps,
+      ),
+    type: controller.type,
+    save: () =>
+      controller.save({
+        orgId,
+        isConnected: () => avalonHostConnected(environmentId),
+        send: (input) => send({ environmentId, input }),
+        onSaved,
+      }),
+    cancel: () => controller.transition({ kind: "close" }, transitionDeps),
+    guardLeave: (onProceed: () => void) =>
+      controller.transition({ kind: "leave", onProceed }, transitionDeps),
   };
 }
 
@@ -388,6 +382,7 @@ function AvalonDocBody(
     readonly onRefresh: () => void;
   },
 ) {
+  const gt = useGT();
   const navigation = useNavigation();
   const m = useMessages();
   const openRecord = useAvalonWorkLink();
@@ -415,19 +410,15 @@ function AvalonDocBody(
   const openLink = useOpenPullRequest();
   const restore = useAvalonDocRestore(target, doc.key, doc);
   const edit = useAvalonDocEdit(target, props.onRefresh);
-  const sectionChanged = edit.editing !== null && edit.editing.text !== edit.editing.opened.was;
-  useAvalonPreventRemove(sectionChanged, ({ data }) =>
-    Dialog.confirm({
-      title: AVALON_DOCS.discard.title,
-      cancelText: AVALON_DOCS.discard.keep,
-      confirmText: AVALON_DOCS.discard.confirm,
-      destructive: true,
-      onConfirm: () => navigation.dispatch(data.action),
-    }),
+  const sectionChanged = edit.dirty;
+  useAvalonPreventRemove(sectionChanged || edit.busy, ({ data }) =>
+    edit.guardLeave(() => navigation.dispatch(data.action)),
   );
   const canRender = useAtomValue(avalonClient.docRender.permissionAtom(environmentId));
   const render = useAtomCommand(avalonClient.docRender, { reportFailure: false });
   const [making, setMaking] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportProblem, setExportProblem] = useState<string | null>(null);
   const scroll = useRef<ComponentRef<typeof AvalonScrollView>>(null);
   // On iOS the page scrolls under the bar, so a section's top sits that far down the screen.
   const bar = useContentTopInset();
@@ -504,16 +495,23 @@ function AvalonDocBody(
       setCopied(AVALON_DOCS.textCopied);
   };
   const share = async () => {
-    const exported = avalonDocExport(doc);
-    const file = new File(Paths.cache, exported.filename);
-    if (file.exists) file.delete();
-    file.create();
-    file.write(exported.text);
-    await shareFileFromSource(
-      file.uri,
-      { mimeType: "text/markdown", UTI: "net.daringfireball.markdown", dialogTitle: doc.title },
-      "avalon-doc",
-    );
+    if (exporting) return;
+    setExporting(true);
+    setExportProblem(null);
+    let failed = false;
+    try {
+      await exportAvalonDocMarkdown(doc, {
+        openFile: (filename) => new File(Paths.cache, filename),
+        share: shareFileFromSource,
+      });
+    } catch {
+      failed = true;
+    }
+    setExporting(false);
+    if (failed) {
+      setExportProblem(gt`Couldn't export this doc as Markdown.`);
+      scroll.current?.scrollTo({ y: 0, animated: true });
+    }
   };
   const exportPdf = async () => {
     const input = avalonDocPdfInput(orgId, doc, uuidv4());
@@ -555,6 +553,7 @@ function AvalonDocBody(
           {
             icon: "pencil",
             accessibilityLabel: AVALON_DOCS.change,
+            disabled: edit.busy,
             onPress: () =>
               sections[0] !== undefined ? edit.start(doc, sections[0].id) : point(null, "change"),
           },
@@ -569,10 +568,8 @@ function AvalonDocBody(
             items: sections.map((one) => ({
               id: `change:${one.id}`,
               title: one.title,
-              onPress: () => {
-                jump(one.id);
-                edit.start(doc, one.id);
-              },
+              disabled: edit.busy,
+              onPress: () => edit.start(doc, one.id, () => jump(one.id)),
             })),
           },
         ]
@@ -621,13 +618,19 @@ function AvalonDocBody(
                         title: making ? AVALON_DOCS.exportingPdf : AVALON_DOCS.sharePdf,
                         onPress: () => void exportPdf(),
                       },
-                      { id: "export-md", title: AVALON_DOCS.export, onPress: () => void share() },
+                      {
+                        id: "export-md",
+                        title: AVALON_DOCS.export,
+                        disabled: exporting,
+                        onPress: () => void share(),
+                      },
                     ],
                   }
                 : {
                     id: "export",
                     title: AVALON_DOCS.export,
                     icon: AVALON_ACTION_ICONS.export,
+                    disabled: exporting,
                     onPress: () => void share(),
                   },
             ]),
@@ -742,6 +745,7 @@ function AvalonDocBody(
       <AppBar
         title={doc.title}
         onBack={() => navigation.goBack()}
+        guardBack={sectionChanged || edit.busy}
         refresh={{ accessibilityLabel: "Refresh", onPress: props.onRefresh }}
         {...(actions.length === 0 ? {} : { actions })}
         menus={menus}
@@ -752,6 +756,8 @@ function AvalonDocBody(
           className="flex-1"
           // The section editor's Save and Cancel answer the first tap with the keyboard up.
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
+          automaticallyAdjustKeyboardInsets
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: 48 }}
         >
@@ -883,6 +889,18 @@ function AvalonDocBody(
             {props.stale ? <Notice message="Offline. Showing the last copy read." /> : null}
             {restore.problem === null ? null : (
               <Notice tone="danger" message={restore.problem} onDismiss={restore.dismiss} />
+            )}
+            {exportProblem === null ? null : (
+              <Notice
+                tone="danger"
+                message={exportProblem}
+                onDismiss={() => setExportProblem(null)}
+                action={{
+                  label: m(AVALON_RETRY),
+                  pending: exporting,
+                  onPress: () => void share(),
+                }}
+              />
             )}
             {edit.saved === null ? null : (
               <Notice message={AVALON_DOCS.saved(edit.saved)} onDismiss={edit.dismissSaved} />

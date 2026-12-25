@@ -1,0 +1,321 @@
+import {
+  AVALON_DOCS,
+  avalonDocEditInput,
+  avalonDocEditOpen,
+  avalonDocEditOutcome,
+  avalonDocExport,
+  type AvalonDocEditOpened,
+  type AvalonDocEditOutcome,
+} from "@t3tools/client-runtime/avalon/avalonDocs";
+import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
+import type { AvalonDocDetail, AvalonDocEditSectionInput, AvalonOrgId } from "@t3tools/contracts";
+
+export interface AvalonDocEditSession {
+  readonly opened: AvalonDocEditOpened;
+  readonly text: string;
+  readonly requestId: string;
+}
+
+export interface AvalonDocEditState {
+  readonly editing: AvalonDocEditSession | null;
+  readonly busy: boolean;
+  readonly problem: string | null;
+  readonly saved: number | null;
+}
+
+export const AVALON_DOC_EDIT_INITIAL: AvalonDocEditState = {
+  editing: null,
+  busy: false,
+  problem: null,
+  saved: null,
+};
+
+export interface AvalonDocEditInternalState {
+  readonly view: AvalonDocEditState;
+  readonly editorSeq: number;
+  readonly saveRequestSeq: number;
+  readonly activeSaveId: number | null;
+  readonly disposed: boolean;
+}
+
+export type AvalonDocEditTransition =
+  | {
+      readonly kind: "open";
+      readonly doc: AvalonDocDetail;
+      readonly section: string;
+      readonly onOpened?: () => void;
+    }
+  | {
+      readonly kind: "close";
+      readonly onClosed?: () => void;
+    }
+  | {
+      readonly kind: "leave";
+      readonly onProceed: () => void;
+    };
+
+export const isAvalonDocEditDirty = (editing: AvalonDocEditSession | null): boolean =>
+  editing !== null && editing.text !== editing.opened.was;
+
+/**
+ * Applies a save outcome only when it matches the currently in-flight save request and editor
+ * session, so a stale completion from an older request can never clear or overwrite a newer editor.
+ */
+export function applyAvalonDocSaveOutcome(
+  current: AvalonDocEditInternalState,
+  completion: {
+    readonly saveId: number;
+    readonly editorSeq: number;
+    readonly outcome: AvalonDocEditOutcome;
+  },
+): {
+  readonly next: AvalonDocEditInternalState;
+  readonly applied: boolean;
+  readonly saved: boolean;
+} {
+  if (
+    current.disposed ||
+    current.activeSaveId !== completion.saveId ||
+    current.editorSeq !== completion.editorSeq
+  ) {
+    return { next: current, applied: false, saved: false };
+  }
+  if (completion.outcome._tag === "refused") {
+    return {
+      next: {
+        ...current,
+        activeSaveId: null,
+        view: { ...current.view, busy: false, problem: completion.outcome.text },
+      },
+      applied: true,
+      saved: false,
+    };
+  }
+  return {
+    next: {
+      ...current,
+      editorSeq: current.editorSeq + 1,
+      activeSaveId: null,
+      view: {
+        editing: null,
+        busy: false,
+        problem: null,
+        saved: completion.outcome.doc.version.version,
+      },
+    },
+    applied: true,
+    saved: true,
+  };
+}
+
+export interface AvalonDocEditController {
+  readonly getState: () => AvalonDocEditState;
+  readonly transition: (
+    action: AvalonDocEditTransition,
+    deps: {
+      readonly confirmDiscard: (onConfirm: () => void) => void;
+      readonly makeRequestId: () => string;
+    },
+  ) => void;
+  readonly type: (text: string) => void;
+  readonly dismissSaved: () => void;
+  readonly save: (deps: {
+    readonly orgId: AvalonOrgId;
+    readonly isConnected: () => boolean;
+    readonly send: (
+      input: AvalonDocEditSectionInput,
+    ) => Promise<AtomCommandResult<AvalonDocDetail, unknown>>;
+    readonly onSaved: () => void;
+  }) => Promise<void>;
+  readonly mount: () => void;
+  readonly dispose: () => void;
+}
+
+/**
+ * Centralizes guarded section-edit transitions (start, switch, reselect, close, leave) and tags
+ * each save with a monotonic request ID so stale completions cannot clear a newer editor.
+ */
+export function createAvalonDocEditController(
+  onChange: (state: AvalonDocEditState) => void,
+): AvalonDocEditController {
+  let internal: AvalonDocEditInternalState = {
+    view: AVALON_DOC_EDIT_INITIAL,
+    editorSeq: 0,
+    saveRequestSeq: 0,
+    activeSaveId: null,
+    disposed: false,
+  };
+
+  const commit = (next: AvalonDocEditInternalState) => {
+    internal = next;
+    if (!internal.disposed) onChange(internal.view);
+  };
+
+  return {
+    getState: () => internal.view,
+
+    transition: (action, deps) => {
+      if (internal.disposed || internal.view.busy) return;
+
+      if (action.kind === "leave") {
+        if (!isAvalonDocEditDirty(internal.view.editing)) {
+          action.onProceed();
+          return;
+        }
+        const guardEditorSeq = internal.editorSeq;
+        deps.confirmDiscard(() => {
+          if (internal.disposed || internal.view.busy || internal.editorSeq !== guardEditorSeq)
+            return;
+          action.onProceed();
+        });
+        return;
+      }
+
+      if (action.kind === "close") {
+        if (internal.view.editing === null) return;
+        const closeNow = () => {
+          commit({
+            ...internal,
+            editorSeq: internal.editorSeq + 1,
+            activeSaveId: null,
+            view: { ...internal.view, editing: null, problem: null },
+          });
+          action.onClosed?.();
+        };
+        if (!isAvalonDocEditDirty(internal.view.editing)) {
+          closeNow();
+          return;
+        }
+        const guardEditorSeq = internal.editorSeq;
+        deps.confirmDiscard(() => {
+          if (internal.disposed || internal.view.busy || internal.editorSeq !== guardEditorSeq)
+            return;
+          closeNow();
+        });
+        return;
+      }
+
+      const opened = avalonDocEditOpen(action.doc, action.section);
+      if (opened === null) return;
+      const openNow = () => {
+        commit({
+          ...internal,
+          editorSeq: internal.editorSeq + 1,
+          activeSaveId: null,
+          view: {
+            editing: { opened, text: opened.was, requestId: deps.makeRequestId() },
+            busy: false,
+            problem: null,
+            saved: null,
+          },
+        });
+        action.onOpened?.();
+      };
+      if (!isAvalonDocEditDirty(internal.view.editing)) {
+        openNow();
+        return;
+      }
+      const guardEditorSeq = internal.editorSeq;
+      deps.confirmDiscard(() => {
+        if (internal.disposed || internal.view.busy || internal.editorSeq !== guardEditorSeq)
+          return;
+        openNow();
+      });
+    },
+
+    type: (text) => {
+      if (internal.disposed || internal.view.busy || internal.view.editing === null) return;
+      commit({
+        ...internal,
+        view: {
+          ...internal.view,
+          editing: { ...internal.view.editing, text },
+        },
+      });
+    },
+
+    dismissSaved: () => {
+      if (internal.disposed || internal.view.saved === null) return;
+      commit({ ...internal, view: { ...internal.view, saved: null } });
+    },
+
+    save: async (deps) => {
+      const editing = internal.view.editing;
+      if (internal.disposed || editing === null || internal.view.busy) return;
+      if (!deps.isConnected()) {
+        commit({ ...internal, view: { ...internal.view, problem: AVALON_DOCS.editOffline } });
+        return;
+      }
+      const saveId = internal.saveRequestSeq + 1;
+      const editorSeq = internal.editorSeq;
+      const input = avalonDocEditInput(deps.orgId, editing.opened, editing.text, editing.requestId);
+      commit({
+        ...internal,
+        saveRequestSeq: saveId,
+        activeSaveId: saveId,
+        view: { ...internal.view, busy: true, problem: null },
+      });
+      const outcome = avalonDocEditOutcome(await deps.send(input));
+      const applied = applyAvalonDocSaveOutcome(internal, { saveId, editorSeq, outcome });
+      if (!applied.applied) return;
+      commit(applied.next);
+      if (applied.saved) deps.onSaved();
+    },
+
+    mount: () => {
+      internal = { ...internal, disposed: false };
+    },
+
+    dispose: () => {
+      internal = { ...internal, disposed: true, activeSaveId: null };
+    },
+  };
+}
+
+export interface AvalonDocMarkdownTempFile {
+  readonly uri: string;
+  readonly exists: boolean;
+  readonly create: () => void;
+  readonly write: (content: string) => void;
+  readonly delete: () => void;
+}
+
+/** Writes a doc's Markdown export to a cache file and shares it, removing the temp file on failure. */
+export async function exportAvalonDocMarkdown(
+  doc: Pick<AvalonDocDetail, "title" | "body" | "key">,
+  deps: {
+    readonly openFile: (filename: string) => AvalonDocMarkdownTempFile;
+    readonly share: (
+      uri: string,
+      options: { readonly mimeType: string; readonly UTI: string; readonly dialogTitle: string },
+      sourceIdentifier: string,
+    ) => Promise<void>;
+  },
+): Promise<void> {
+  const exported = avalonDocExport(doc);
+  let file: AvalonDocMarkdownTempFile | null = null;
+  try {
+    file = deps.openFile(exported.filename);
+    if (file.exists) file.delete();
+    file.create();
+    file.write(exported.text);
+    await deps.share(
+      file.uri,
+      {
+        mimeType: "text/markdown",
+        UTI: "net.daringfireball.markdown",
+        dialogTitle: doc.title,
+      },
+      "avalon-doc",
+    );
+  } catch (cause) {
+    if (file !== null) {
+      try {
+        if (file.exists) file.delete();
+      } catch {
+        // Temp-file cleanup failure must not mask the export error.
+      }
+    }
+    throw cause;
+  }
+}

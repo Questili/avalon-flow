@@ -1,6 +1,7 @@
+import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonDocFileLine } from "@t3tools/client-runtime/avalon/avalonInvoices";
 import { EnvironmentId, type AvalonDocFile } from "@t3tools/contracts";
-import { getMessages, useGT } from "gt-react-native";
+import { getMessages, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 import { FilePreviewModal, type FilePreviewSource } from "../../../components/ui/FilePreviewModal";
@@ -12,8 +13,9 @@ import {
   downloadAndShareAttachment,
   nativeViewerErrorMessage,
 } from "../../../lib/attachmentDownload";
-import { useAssetUrlState } from "../../../state/assets";
+import { useAssetUrlState, useRefreshAssetUrl } from "../../../state/assets";
 import { avalonDocFilePreview, avalonDocFileResource } from "../avalonDocFileLook";
+import { resolveAvalonDocFileShareView } from "./avalonDocFileRowsState";
 
 async function shareFile(
   url: string,
@@ -29,19 +31,43 @@ async function shareFile(
 
 /** Shares a doc's made file through the system sheet, once its download address is known. */
 function useAvalonDocFileShare(environmentId: EnvironmentId, file: AvalonDocFile) {
+  const resource = avalonDocFileResource(file);
   const preview = avalonDocFilePreview(environmentId, file);
-  const asset = useAssetUrlState(environmentId, avalonDocFileResource(file));
+  const asset = useAssetUrlState(environmentId, resource);
+  const refreshUrl = useRefreshAssetUrl(environmentId, resource);
   const url = asset._tag === "Success" ? asset.url : null;
+  const [retryingUrl, setRetryingUrl] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const retryUrl = async () => {
+    if (retryingUrl) return;
+    setRetryingUrl(true);
+    try {
+      await refreshUrl();
+    } catch {
+      // Asset state already reports the failure reason.
+    }
+    setRetryingUrl(false);
+  };
   const share = async () => {
-    if (url === null) return;
+    if (url === null || busy) return;
     setBusy(true);
     setProblem(null);
     setProblem(await shareFile(url, { name: file.name, mimeType: file.mimeType }));
     setBusy(false);
   };
-  return { preview, ready: url !== null, busy, problem, share };
+  return {
+    preview,
+    asset,
+    ready: url !== null,
+    loadingUrl: asset._tag === "Loading" || retryingUrl,
+    retryingUrl,
+    busy,
+    problem,
+    dismissProblem: () => setProblem(null),
+    retryUrl,
+    share,
+  };
 }
 
 export function AvalonDocFileRows(props: {
@@ -49,9 +75,26 @@ export function AvalonDocFileRows(props: {
   readonly file: AvalonDocFile;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { file } = props;
   const shared = useAvalonDocFileShare(props.environmentId, file);
   const [preview, setPreview] = useState<FilePreviewSource | null>(null);
+  const view = resolveAvalonDocFileShareView({
+    asset: shared.asset,
+    retryingUrl: shared.retryingUrl,
+    busy: shared.busy,
+    shareProblem: shared.problem,
+  });
+  const noticeMessage =
+    view.notice === null
+      ? null
+      : view.notice.kind === "urlMissingAccess"
+        ? gt`This device isn't allowed to download this file to share it.`
+        : view.notice.kind === "urlDisconnected"
+          ? gt`This file can't be shared while disconnected.`
+          : view.notice.kind === "urlFailed"
+            ? gt`Couldn't prepare a share link for this file.`
+            : view.notice.message;
   return (
     <View className="gap-2">
       <ListSection>
@@ -64,12 +107,28 @@ export function AvalonDocFileRows(props: {
         />
         <ListActionRow
           label={gt`Share or save`}
-          loading={shared.busy}
-          disabled={!shared.ready || shared.busy}
+          loading={view.loading}
+          disabled={view.disabled}
           onPress={() => void shared.share()}
         />
       </ListSection>
-      {shared.problem === null ? null : <Notice message={shared.problem} tone="danger" />}
+      {view.notice === null || noticeMessage === null ? null : (
+        <Notice
+          message={noticeMessage}
+          tone="danger"
+          {...(view.notice.kind === "shareFailed" ? { onDismiss: shared.dismissProblem } : {})}
+          {...(view.notice.retryable
+            ? {
+                action: {
+                  label: m(AVALON_RETRY),
+                  pending: view.notice.pending,
+                  onPress: () =>
+                    void (view.notice?.kind === "shareFailed" ? shared.share() : shared.retryUrl()),
+                },
+              }
+            : {})}
+        />
+      )}
       <FilePreviewModal source={preview} onRequestClose={() => setPreview(null)} />
     </View>
   );

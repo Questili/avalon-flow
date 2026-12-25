@@ -1,0 +1,106 @@
+import { EnvironmentId, type AvalonMessageRef } from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
+import { avalonDocRefDestination, resolveAvalonDocRefChip } from "./avalonDocRefsState";
+
+const WHERE = { environmentId: EnvironmentId.make("env-1"), orgId: "org-1" };
+
+describe("avalonDocRefsState", () => {
+  it("resolves private and unavailable record refs as non-interactive lock chips", () => {
+    const privateRecord: AvalonMessageRef = {
+      _tag: "record",
+      key: "R-7",
+      kind: "record",
+      title: "a private document",
+    };
+    const unavailableRecord: AvalonMessageRef = {
+      _tag: "record",
+      key: "R-8",
+      kind: "record",
+      title: "Q3 Budget",
+    };
+
+    expect(avalonDocRefDestination(privateRecord, WHERE)).toBeNull();
+    expect(resolveAvalonDocRefChip(privateRecord, WHERE)).toEqual({
+      key: "record:R-7",
+      interactive: false,
+      icon: "lock",
+      reason: "private",
+      label: "a private record",
+    });
+
+    expect(avalonDocRefDestination(unavailableRecord, WHERE)).toBeNull();
+    expect(resolveAvalonDocRefChip(unavailableRecord, WHERE)).toEqual({
+      key: "record:R-8",
+      interactive: false,
+      icon: "lock",
+      reason: "unavailable",
+      label: "Q3 Budget",
+    });
+  });
+
+  it("keeps navigable doc, space, engine record, and record landing refs interactive", () => {
+    const docRef: AvalonMessageRef = {
+      _tag: "doc",
+      key: "D-3",
+      version: 2,
+      section: "pricing",
+      title: "Launch plan",
+      sectionTitle: "Pricing",
+    };
+    expect(resolveAvalonDocRefChip(docRef, WHERE)).toEqual({
+      key: "D-3:pricing",
+      interactive: true,
+      icon: "doc.text",
+      label: "Launch plan › Pricing",
+      destination: {
+        screen: "AvalonDoc",
+        params: { ...WHERE, doc: "D-3", section: "pricing" },
+      },
+    });
+
+    const filesRef: AvalonMessageRef = { _tag: "space", space: "files", title: "Files" };
+    expect(resolveAvalonDocRefChip(filesRef, WHERE)).toEqual({
+      key: "space:files:",
+      interactive: true,
+      icon: "square.grid.2x2",
+      label: "Files",
+      destination: { screen: "AvalonFiles", params: WHERE },
+    });
+
+    const engineRecord: AvalonMessageRef = {
+      _tag: "record",
+      key: "R-1",
+      kind: "record",
+      space: "sales",
+      title: "Acme Deal",
+    };
+    expect(resolveAvalonDocRefChip(engineRecord, WHERE)).toEqual({
+      key: "record:R-1",
+      interactive: true,
+      icon: "doc.text",
+      label: "Acme Deal",
+      destination: {
+        screen: "AvalonEngineRecord",
+        params: { ...WHERE, space: "sales", record: "R-1" },
+      },
+    });
+
+    const taskRef: AvalonMessageRef = {
+      _tag: "record",
+      key: "W-9",
+      kind: "task",
+      title: "Ship fix",
+    };
+    expect(resolveAvalonDocRefChip(taskRef, WHERE)).toEqual({
+      key: "record:W-9",
+      interactive: true,
+      icon: "doc.text",
+      label: "Ship fix",
+      destination: {
+        screen: "AvalonRecordLanding",
+        params: { ...WHERE, key: "W-9" },
+      },
+    });
+  });
+});
