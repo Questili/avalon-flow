@@ -21,6 +21,7 @@ import { AvalonWorkFrame, AvalonWorkStaleNotice } from "./components/AvalonWorkP
 import { useAvalonListPull } from "./components/useAvalonListPull";
 import { EngineNewerOffer } from "./engine/govern/EngineNewerReady";
 import { EngineChange } from "./engine/EngineChange";
+import { EngineMailNext } from "./engine/EngineMailNext";
 import { EngineExportSheet, useEngineMayExport } from "./engine/EngineExport";
 import { engineAsksOf, engineFolded } from "./engine/enginePage";
 import { engineStageOf } from "./engine/engineUndo";
@@ -106,19 +107,23 @@ export function AvalonHomeSpaceTab(props: {
   const mayImport = useEngineMayImport(target.environmentId);
   const waits = useEngineChangeWaits(target, space);
   const owner = useAvalonEngineOwner(target.environmentId);
-  /** The change open on the Space it was opened on, and who is asked about once it is live. */
+  /** The change open on the Space it was opened on, then who to ask about, and the version that can now read mail. */
   const [change, setChange] = useState<{
     readonly space: string;
     readonly open: boolean;
     readonly asks?: ReadonlyArray<string> | undefined;
+    readonly mail?: number | undefined;
   } | null>(null);
   const changeHere = change?.space === space ? change : null;
   const card = state._tag === "ready" ? state.value.space : null;
+  const readsMail =
+    owner && state._tag === "ready" && state.value.space.version === changeHere?.mail;
   const update = useAvalonEngineNewer(
     target,
     owner &&
       !waits &&
       !changeHere?.asks?.length &&
+      !readsMail &&
       state._tag === "ready" &&
       !state.stale &&
       link === "connected"
@@ -214,7 +219,7 @@ export function AvalonHomeSpaceTab(props: {
               target={target}
               spaces={changeHere.asks}
               online={link === "connected"}
-              onDone={() => setChange(null)}
+              onDone={() => setChange({ space, open: false, mail: changeHere.mail })}
             />
           ) : waits && owner ? (
             <EngineChange
@@ -223,8 +228,11 @@ export function AvalonHomeSpaceTab(props: {
               space={page.space}
               online={link === "connected"}
               open={changeHere?.open === true ? 0 : null}
-              onOpen={(open, asks) => setChange({ space, open, asks })}
+              onOpen={(open) => setChange({ space, open })}
+              onLive={(asks, mail) => setChange({ space, open: false, asks, mail })}
             />
+          ) : readsMail ? (
+            <EngineMailNext target={target} space={page.space} onDone={() => setChange(null)} />
           ) : update.pending || (update.may && update.dismiss) ? (
             <EngineNewerOffer target={target} online={link === "connected"} update={update} />
           ) : undefined

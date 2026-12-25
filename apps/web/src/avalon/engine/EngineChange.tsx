@@ -2,7 +2,6 @@ import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { useAtomValue } from "@effect/atom-react";
 import { AVALON_UNDO_MS } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
 import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
-import { AVALON_READY_MADE_COPY } from "@t3tools/client-runtime/avalon/engine/readyMade";
 import { useAvalonCheckOnArrival } from "@t3tools/client-runtime/avalon/engine/adjustForm";
 import {
   AVALON_ENGINE_CHANGE_COPY,
@@ -14,12 +13,13 @@ import {
   useAvalonDraftMoves,
 } from "@t3tools/client-runtime/avalon/engine/drafts";
 import type { AvalonEngineCard, AvalonEnginePublishCard } from "@t3tools/contracts";
+import { AVALON_READY_MADE_COPY } from "@t3tools/client-runtime/avalon/engine/readyMade";
 import { useRouter } from "@tanstack/react-router";
 import { useMessages } from "gt-react";
 import { XIcon } from "lucide-react";
 import { useState } from "react";
 
-import { Alert, AlertAction, AlertDescription, AlertTitle } from "../../components/ui/alert";
+import { Alert, AlertAction, AlertTitle } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { toastManager } from "../../components/ui/toast";
 import { openAvalonSettings } from "../avalonSettingsAddress";
@@ -34,8 +34,8 @@ import {
   useAvalonEngineDraftWatch,
   useAvalonEnginePublish,
 } from "./build/avalonEngineBuildHooks";
-import { EngineDraftWrong } from "./build/EngineDraftWrong";
-import { EngineChangeLines, EnginePublish } from "./EngineDraft";
+import { useEngineFixAsk } from "./build/EngineDraftWrong";
+import { EngineChangeWaits, EnginePublish } from "./EngineChangeCard";
 
 export interface EngineChangeProps {
   readonly target: AvalonWorkTarget;
@@ -44,8 +44,10 @@ export interface EngineChangeProps {
   /** Its card is open on the one saved then, 0 for whichever there is, null while it is put away. */
   readonly open: number | null;
   readonly onOpen: (open: boolean) => void;
-  /** Live, with Spaces nobody has been given yet. */
-  readonly onAsks: (asks: ReadonlyArray<string>) => void;
+  /** Who is looking, once known, so only someone else's change says whose it is. */
+  readonly me: string | null | undefined;
+  /** Live, with Spaces nobody has been given yet, and its version where it can now read mail. */
+  readonly onLive: (asks: ReadonlyArray<string>, mail: number | undefined) => void;
 }
 
 /** Whether a change to this live Space waits for its owner. */
@@ -108,6 +110,8 @@ function EngineChangeCard(props: EngineChangeProps & { readonly made: number }) 
   const publish = useAvalonEnginePublish(target);
   const restore = useAvalonEngineRestore(target);
   const [discarding, setDiscarding] = useState(false);
+  /** The card a tap was refused on. */
+  const [refused, setRefused] = useState<string | null>(null);
   const check = () => {
     publish.clear();
     read.check();
@@ -119,6 +123,7 @@ function EngineChangeCard(props: EngineChangeProps & { readonly made: number }) 
     refresh: read.refresh,
     check,
   });
+  const fix = useEngineFixAsk(target, space.name);
   if (view === null || view.over === null || view.live === true) return null;
 
   const { over, rev } = view;
@@ -127,11 +132,13 @@ function EngineChangeCard(props: EngineChangeProps & { readonly made: number }) 
   const problem = publish.problem ?? read.problem;
   const put = async (card: AvalonEnginePublishCard, why: string | undefined) => {
     const done = await publish.publish(card, why);
-    if (!done.ok) return;
-    props.onOpen(false);
-    read.refreshShown();
-    if (done.asks !== undefined && done.asks.length > 0) props.onAsks(done.asks);
+    if (!done.ok) {
+      setRefused(card.checkId);
+      return read.refresh();
+    }
     const { version } = done;
+    props.onLive(done.asks ?? [], card.says?.next === "mail" ? version : undefined);
+    read.refreshShown();
     toastAvalonUndo({
       title: m(AVALON_ENGINE_CHANGE_COPY.updated(space.name)),
       timeout: AVALON_UNDO_MS,
@@ -153,65 +160,52 @@ function EngineChangeCard(props: EngineChangeProps & { readonly made: number }) 
     if (why === null) props.onOpen(false);
     else toastManager.add({ type: "error", title: why });
   };
+  const { savedBy = null } = said ?? {};
+  const outs = {
+    by:
+      savedBy === null || props.me == null || savedBy.id === props.me
+        ? null
+        : m(AVALON_ENGINE_CHANGE_COPY.by(savedBy.name)),
+    onLater: () => props.onOpen(false),
+    onDiscard: read.mayDiscard ? () => setDiscarding(true) : null,
+  };
+  const isWrong = !read.checking && problem === null && avalonDraftIsWrong(view);
+  const isChecking = read.checking || (problem === null && !isWrong);
+  const moved = view.card !== null && refused !== null && refused !== view.card.checkId;
   return (
     <div className="flex flex-col gap-2" data-engine-change="card">
-      {read.checking ? (
-        <>
-          <p role="status" className="text-sm text-muted-foreground">
-            {m(AVALON_READY_MADE_COPY.adding)}
-          </p>
-          <EngineChangeLines lines={said?.sinceLive ?? []} />
-        </>
-      ) : view.card !== null ? (
+      {view.card !== null && !read.checking ? (
         <EnginePublish
           key={view.card.checkId}
           card={view.card}
           busy={busy}
           online={online}
           mayPublish={publish.may}
-          problem={problem}
+          problem={moved ? null : problem}
+          moved={moved}
+          outs={outs}
           onConnect={() => openAvalonSettings(router.history, "connections")}
           onPublish={(card, why) => void put(card, why)}
         />
-      ) : problem === null ? (
-        <>
-          <EngineChangeLines lines={said?.sinceLive ?? []} />
-          {avalonDraftIsWrong(view) ? (
-            <EngineDraftWrong target={target} name={space.name} online={online} />
-          ) : null}
-        </>
       ) : (
-        <Alert variant="warning">
-          <AlertDescription>{problem}</AlertDescription>
-          {read.problem === null ? null : (
-            <AlertAction>
-              <Button size="xs" variant="outline" disabled={busy || !online} onClick={check}>
-                {m(AVALON_RETRY)}
-              </Button>
-            </AlertAction>
-          )}
-        </Alert>
+        <EngineChangeWaits
+          name={space.name}
+          outs={outs}
+          online={online}
+          busy={busy || (isWrong && fix?.asking === true)}
+          {...(isChecking
+            ? { say: m(AVALON_ENGINE_CHANGE_COPY.checking), checked: read.checked }
+            : isWrong
+              ? {
+                  say: m(AVALON_ENGINE_CHANGE_COPY.wrong),
+                  act:
+                    fix === null
+                      ? undefined
+                      : { label: m(AVALON_READY_MADE_COPY.send), run: () => void fix.ask() },
+                }
+              : { say: problem ?? "", act: { label: m(AVALON_RETRY), run: check } })}
+        />
       )}
-      <div className="flex flex-wrap items-center justify-end gap-1.5 px-1">
-        {said?.savedBy == null ? null : (
-          <span className="me-auto text-xs text-muted-foreground">
-            {m(AVALON_ENGINE_CHANGE_COPY.by(said.savedBy.name))}
-          </span>
-        )}
-        {read.mayDiscard ? (
-          <Button
-            size="xs"
-            variant="ghost-muted"
-            disabled={busy || !online}
-            onClick={() => setDiscarding(true)}
-          >
-            {m(AVALON_DRAFT_DISCARD.action)}
-          </Button>
-        ) : null}
-        <Button size="xs" variant="ghost-muted" onClick={() => props.onOpen(false)}>
-          {m(AVALON_ENGINE_CHANGE_COPY.later)}
-        </Button>
-      </div>
       <AvalonConfirm
         ask={
           discarding

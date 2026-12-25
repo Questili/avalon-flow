@@ -538,6 +538,23 @@ export const AvalonEngineCheckProgress = Schema.Union([
 ]);
 export type AvalonEngineCheckProgress = typeof AvalonEngineCheckProgress.Type;
 
+/** The lines of a change's card, by what they answer. Whatever isn't there has nothing to say. */
+export const AvalonEngineChangeSays = Schema.Struct({
+  /** What is new: a ready-made update's own words, which the apps translate, or what was asked for. */
+  news: Schema.Array(Words),
+  /** What is removed, moved or needs a look. */
+  goes: Schema.Array(Words),
+  /** Who sees or does more or less than before, people and agents alike. */
+  who: Schema.Array(Words),
+  /** What it does by itself from then on. */
+  itself: Schema.Array(Words),
+  /** The rest, by what it is about: nothing here lets anyone do more, removes, sends or spends. */
+  rest: Schema.Array(Schema.Struct({ about: Schema.optional(Words), lines: Schema.Array(Words) })),
+  /** What it can only do once its owner takes one more step: turn on a sender under From mail. */
+  next: Schema.optional(Schema.Literal("mail")),
+});
+export type AvalonEngineChangeSays = typeof AvalonEngineChangeSays.Type;
+
 /** What an owner reads before the tap. Written by the host from the definition, never by an agent. */
 export const AvalonEnginePublishCard = Schema.Struct({
   draftId: Schema.String,
@@ -553,6 +570,8 @@ export const AvalonEnginePublishCard = Schema.Struct({
   itself: Schema.Array(Words),
   /** Outside apps it needs. */
   connects: Schema.Array(AvalonEngineNeed),
+  /** `lines` of a change to a live Space, sorted. Absent on a new Space and from older hosts. */
+  says: Schema.optional(AvalonEngineChangeSays),
 });
 export type AvalonEnginePublishCard = typeof AvalonEnginePublishCard.Type;
 export const AvalonEngineDraftView = Schema.Struct({

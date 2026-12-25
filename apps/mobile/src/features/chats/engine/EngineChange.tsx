@@ -1,6 +1,5 @@
 import { useNavigation } from "@react-navigation/native";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
-import { AVALON_READY_MADE_COPY } from "@t3tools/client-runtime/avalon/engine/readyMade";
 import { useAvalonCheckOnArrival } from "@t3tools/client-runtime/avalon/engine/adjustForm";
 import {
   AVALON_ENGINE_CHANGE_COPY,
@@ -8,20 +7,19 @@ import {
 } from "@t3tools/client-runtime/avalon/engine/changeCopy";
 import {
   AVALON_DRAFT_DISCARD,
+  avalonDraftFixAsk,
   avalonDraftIsWrong,
   useAvalonDraftMoves,
 } from "@t3tools/client-runtime/avalon/engine/drafts";
+import { AVALON_READY_MADE_COPY } from "@t3tools/client-runtime/avalon/engine/readyMade";
 import type { AvalonEngineCard, AvalonEnginePublishCard } from "@t3tools/contracts";
 import { useMessages } from "gt-react-native";
-import { View } from "react-native";
+import { useState } from "react";
 
 import * as Dialog from "../../../components/ui/Dialog";
-import { ListActionRow } from "../../../components/ui/ListActionRow";
-import { ListSection } from "../../../components/ui/ListSection";
-import { Notice } from "../../../components/ui/Notice";
 import { avalonHaptics } from "../avalonHaptics";
-import type { AvalonWorkTarget } from "../state/useAvalonWork";
-import { EngineChangeLines, EngineDraftWrong, EnginePublish } from "./EngineDraft";
+import { useAvalonWorkDirectory, type AvalonWorkTarget } from "../state/useAvalonWork";
+import { EngineChangeWaits, EnginePublish } from "./EngineChangeCard";
 import { EngineChangeNotice } from "./govern/EngineGovernParts";
 import { useAvalonEngineRestore } from "./govern/useAvalonEngineGovern";
 import {
@@ -42,8 +40,9 @@ interface EngineChangeProps {
   readonly online: boolean;
   /** Its card is open on the one saved then, 0 for whichever there is, null while it is put away. */
   readonly open: number | null;
-  /** Its card opens, or is put away, once live with the Spaces nobody has been given yet. */
-  readonly onOpen: (open: boolean, asks?: ReadonlyArray<string>) => void;
+  readonly onOpen: (open: boolean) => void;
+  /** Live, with Spaces nobody has been given yet, and its version where it can now read mail. */
+  readonly onLive: (asks: ReadonlyArray<string> | undefined, mail: number | undefined) => void;
 }
 
 /** A change to a live Space that waits for its owner: one line above its records, then its card. */
@@ -68,6 +67,9 @@ function EngineChangeCard(props: EngineChangeProps & { readonly made: number }) 
   const publish = useAvalonEnginePublish(target);
   const restore = useAvalonEngineRestore(target);
   const chief = useEngineAskChief(target);
+  const { names } = useAvalonWorkDirectory(target, true);
+  /** The card a tap was refused on. */
+  const [refused, setRefused] = useState<string | null>(null);
   const check = () => {
     publish.clear();
     read.check();
@@ -84,13 +86,13 @@ function EngineChangeCard(props: EngineChangeProps & { readonly made: number }) 
   const { over, rev } = view;
   const busy = publish.busy || read.discarding;
   const said = studio._tag === "ready" ? studio.value : null;
-  const lines = said?.sinceLive ?? [];
   const problem = publish.problem ?? read.problem;
   const say = (text: string, back: (() => void) | null) => sayAvalonEngineDone(target, text, back);
   const put = async (card: AvalonEnginePublishCard, why: string | undefined) => {
     const done = await publish.publish(card, why);
     if (!done.ok) {
       avalonHaptics.error();
+      setRefused(card.checkId);
       return read.refresh();
     }
     avalonHaptics.success();
@@ -110,7 +112,7 @@ function EngineChangeCard(props: EngineChangeProps & { readonly made: number }) 
           },
     );
     read.refreshShown();
-    props.onOpen(false, done.asks);
+    props.onLive(done.asks, card.says?.next === "mail" ? version : undefined);
   };
   const discard = async () => {
     const why = await read.discard(rev);
@@ -121,67 +123,63 @@ function EngineChangeCard(props: EngineChangeProps & { readonly made: number }) 
     avalonHaptics.success();
     props.onOpen(false);
   };
+  const { savedBy = null } = said ?? {};
+  const outs = {
+    by:
+      savedBy === null || names.me == null || savedBy.id === names.me
+        ? null
+        : m(AVALON_ENGINE_CHANGE_COPY.by(savedBy.name)),
+    onLater: () => props.onOpen(false),
+    onDiscard: read.mayDiscard
+      ? () =>
+          void Dialog.confirm({
+            title: m(AVALON_DRAFT_DISCARD.titleChanges),
+            message: m(AVALON_DRAFT_DISCARD.detail),
+            confirmText: m(AVALON_DRAFT_DISCARD.action),
+            destructive: true,
+            onConfirm: () => void discard(),
+          })
+      : null,
+  };
+  if (view.card !== null && !read.checking) {
+    const moved = refused !== null && refused !== view.card.checkId;
+    return (
+      <EnginePublish
+        key={view.card.checkId}
+        card={view.card}
+        busy={busy}
+        online={online}
+        mayPublish={publish.may}
+        problem={moved ? null : problem}
+        moved={moved}
+        outs={outs}
+        onConnect={() => navigation.navigate("AvalonConnections", { ...target })}
+        onPublish={(card, why) => void put(card, why)}
+      />
+    );
+  }
+  const isWrong = !read.checking && problem === null && avalonDraftIsWrong(view);
+  const isChecking = read.checking || (problem === null && !isWrong);
   return (
-    <View className="gap-5">
-      {read.checking ? (
-        <ListSection title={m(AVALON_READY_MADE_COPY.adding)}>
-          <EngineChangeLines lines={lines} />
-        </ListSection>
-      ) : view.card !== null ? (
-        <EnginePublish
-          key={view.card.checkId}
-          card={view.card}
-          busy={busy}
-          online={online}
-          mayPublish={publish.may}
-          problem={problem}
-          onConnect={() => navigation.navigate("AvalonConnections", { ...target })}
-          onPublish={(card, why) => void put(card, why)}
-        />
-      ) : problem === null ? (
-        <>
-          <EngineChangeLines lines={lines} />
-          {avalonDraftIsWrong(view) ? (
-            <EngineDraftWrong name={space.name} chief={chief} online={online} />
-          ) : null}
-        </>
-      ) : (
-        <Notice
-          tone="danger"
-          message={problem}
-          {...(read.problem === null || !online
-            ? {}
-            : { action: { label: m(AVALON_RETRY), onPress: check, pending: busy } })}
-        />
-      )}
-      <ListSection
-        {...(said?.savedBy == null
-          ? {}
-          : { footer: m(AVALON_ENGINE_CHANGE_COPY.by(said.savedBy.name)) })}
-      >
-        <ListActionRow
-          icon="clock"
-          label={m(AVALON_ENGINE_CHANGE_COPY.later)}
-          onPress={() => props.onOpen(false)}
-        />
-        {read.mayDiscard ? (
-          <ListActionRow
-            icon="trash"
-            tone="danger"
-            label={m(AVALON_DRAFT_DISCARD.action)}
-            disabled={busy || !online}
-            onPress={() =>
-              void Dialog.confirm({
-                title: m(AVALON_DRAFT_DISCARD.titleChanges),
-                message: m(AVALON_DRAFT_DISCARD.detail),
-                confirmText: m(AVALON_DRAFT_DISCARD.action),
-                destructive: true,
-                onConfirm: () => void discard(),
-              })
+    <EngineChangeWaits
+      name={space.name}
+      outs={outs}
+      online={online}
+      busy={busy || (isWrong && chief?.busy === true)}
+      {...(isChecking
+        ? { say: m(AVALON_ENGINE_CHANGE_COPY.checking), checked: read.checked }
+        : isWrong
+          ? {
+              say: m(AVALON_ENGINE_CHANGE_COPY.wrong),
+              act:
+                chief === null
+                  ? undefined
+                  : {
+                      label: m(AVALON_READY_MADE_COPY.send),
+                      run: () => chief.ask(avalonDraftFixAsk(m, space.name)),
+                    },
             }
-          />
-        ) : null}
-      </ListSection>
-    </View>
+          : { say: problem ?? "", act: { label: m(AVALON_RETRY), run: check } })}
+    />
   );
 }

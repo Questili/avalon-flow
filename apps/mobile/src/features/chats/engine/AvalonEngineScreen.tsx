@@ -25,6 +25,7 @@ import { EngineChange } from "./EngineChange";
 import { EngineDoneToast } from "./EngineDoneToast";
 import { EngineExportSheet, useEngineMayExport } from "./EngineExport";
 import { EnginePrintSheet } from "./EnginePrint";
+import { EngineMailNext } from "./EngineMailNext";
 import { engineAsksOf, engineFolded } from "./enginePage";
 import { engineStageOf } from "./engineUndo";
 import { EngineGoneScreen } from "./govern/EngineArchived";
@@ -64,6 +65,8 @@ type Params = {
   readonly role?: string;
   /** What just went live from here with nobody but owners in it: this page asks who should have it. */
   readonly asks?: ReadonlyArray<string> | undefined;
+  /** The version that just went live from here and can read mail; gone once that is undone. */
+  readonly mail?: number | undefined;
   /** The change that waits for this Space is open on it: when Settings just saved it, or 0. */
   readonly change?: number | undefined;
 };
@@ -86,7 +89,7 @@ export function AvalonEngineScreen({ route }: StaticScreenProps<Params>) {
       </AvalonWorkFrame>
     );
   // Another of the Space's screens is the same page to Back, but starts afresh.
-  const key = JSON.stringify({ ...params, change: undefined });
+  const key = JSON.stringify({ ...params, change: undefined, mail: undefined });
   return params.draft === undefined ? (
     <LivePage key={key} target={target} params={params} />
   ) : (
@@ -152,12 +155,18 @@ function LivePage({ target, params }: PageProps) {
   const mayExport = useEngineMayExport(target.environmentId);
   const mayImport = useEngineMayImport(target.environmentId);
   const card = state._tag === "ready" && record === undefined ? state.value.space : null;
+  const readsMail =
+    owner &&
+    record === undefined &&
+    state._tag === "ready" &&
+    state.value.space.version === params.mail;
   const update = useAvalonEngineNewer(
     target,
     owner &&
       !changeWaits &&
       record === undefined &&
       !params.asks?.length &&
+      !readsMail &&
       state._tag === "ready" &&
       !state.stale &&
       link === "connected"
@@ -249,14 +258,28 @@ function LivePage({ target, params }: PageProps) {
               space={page.space}
               online={link === "connected"}
               open={params.change ?? null}
-              onOpen={(open, asks) =>
+              onOpen={(open) =>
                 navigation.setParams({
                   draft: undefined,
                   space,
                   change: open ? 0 : undefined,
-                  ...(asks === undefined ? {} : { asks }),
                 } as never)
               }
+              onLive={(asks, mail) =>
+                navigation.setParams({
+                  draft: undefined,
+                  space,
+                  change: undefined,
+                  asks,
+                  mail,
+                } as never)
+              }
+            />
+          ) : readsMail ? (
+            <EngineMailNext
+              target={target}
+              space={page.space}
+              onDone={() => navigation.setParams({ mail: undefined } as never)}
             />
           ) : update.pending || (update.may && update.dismiss) ? (
             <EngineNewerOffer target={target} online={link === "connected"} update={update} />
