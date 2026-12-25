@@ -581,7 +581,7 @@ function ReadyPage(props: {
         >
           {/* A list opened by itself starts at its top. */}
           <SpaceCanvas key={leave === null ? "page" : "list"} wide={wide}>
-            {props.notice}
+            {leave === null ? props.notice : null}
             <PageNotes host={host} readAt={props.readAt} space={page.space} />
             {leave === null ? null : <BackTo title={look.title} onBack={leave} />}
             {looksFor === null ? null : (

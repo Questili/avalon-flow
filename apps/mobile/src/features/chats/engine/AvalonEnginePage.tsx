@@ -1050,7 +1050,7 @@ function Page(
                 {stacked && opened === null && props.bar !== null ? (
                   <AvalonTabChips label={props.bar.label} tabs={props.bar.tabs} />
                 ) : null}
-                {draft}
+                {opened === null ? draft : null}
                 {props.notice}
                 {page.about?.unasked === undefined ? null : <Notice message={page.about.unasked} />}
                 {page.space.paused ? (
