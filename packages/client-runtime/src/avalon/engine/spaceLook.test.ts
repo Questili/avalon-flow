@@ -177,29 +177,36 @@ describe("spaceLook", () => {
       kind,
       asks: links.map(([name, to]) => link(name, to)),
     });
+    const pageOf = (...can: ReadonlyArray<typeof addItem & object>) => ({
+      ...emptySpace,
+      unused: true,
+      space: {
+        ...emptySpace.space,
+        kinds: can.map(({ kind }) => ({ ...emptySpace.space.kinds[0]!, kind })),
+      },
+      blocks: emptySpace.blocks.map((one) => (one._tag === "buttons" ? { ...one, can } : one)),
+    });
     const first = (...can: ReadonlyArray<typeof addItem & object>) =>
-      avalonUnused(
-        {
-          ...emptySpace,
-          unused: true,
-          space: {
-            ...emptySpace.space,
-            kinds: can.map(({ kind }) => ({ ...emptySpace.space.kinds[0]!, kind })),
-          },
-          blocks: emptySpace.blocks.map((one) => (one._tag === "buttons" ? { ...one, can } : one)),
-        },
-        context,
-      )?.add?.kind;
+      avalonUnused(pageOf(...can), context)?.add?.kind;
     expect(first(add("items"))).toBe("items");
     expect(first(add("items", ["shelf", "shelves"]), add("shelves", ["shop", "shops"]))).toBe(
       "shelves",
     );
     // What is made up of rows waits for what those rows name.
     expect(first({ ...add("hires"), holds: ["items"] }, add("items"))).toBe("items");
-    // Two that ask for each other still leave one to start with.
-    expect(first(add("items", ["shelf", "shelves"]), add("shelves", ["item", "items"]))).toBe(
-      "shelves",
+    // A button that couldn't be saved yet isn't offered beside it.
+    const { can } = spaceLook(
+      pageOf(add("people", ["client", "clients"]), add("clients"), add("notes")),
+      context,
     );
+    expect(can.main?.kind).toBe("clients");
+    expect(can.more.map((one) => one.kind)).toContain("notes");
+    expect(can.more.map((one) => one.kind)).not.toContain("people");
+    // Two that ask for each other still leave one to start with.
+    const pair = [add("items", ["shelf", "shelves"]), add("shelves", ["item", "items"])];
+    expect(first(...pair)).toBe("shelves");
+    const both = spaceLook(pageOf(...pair), context).can;
+    expect([both.main, ...both.more].map((one) => one?.kind)).toContain("shelves");
   });
 
   it("says a page holds nothing for its reader yet rather than standing blank", () => {

@@ -1223,6 +1223,16 @@ function needsFirst(
   return before === undefined ? kind : needsFirst(before, adds, seen);
 }
 
+/** In an unused Space, no button for a record that needs another one there first: it can't be saved. */
+function startable({ main, more }: AvalonActionsLook): AvalonActionsLook {
+  const all = main === null ? more : [main, ...more];
+  const adds = all.filter((one) => one.id === "add");
+  // Two that ask for each other are both kept, so there is one to start with.
+  const starts = new Set(adds.map((one) => needsFirst(one.kind, adds)));
+  const [first = null, ...rest] = all.filter((one) => one.id !== "add" || starts.has(one.kind));
+  return { main: first, more: rest };
+}
+
 /**
  * A Space nobody has used yet says so, and leads to the first record. Null when it holds any.
  * What its first list shows comes first: other records often need one of those.
@@ -1429,7 +1439,7 @@ export function spaceLook(page: AvalonEnginePageView, context: AvalonLookContext
   return avalonOneAdd({
     title: page.screen.title.trim() || page.space.name,
     head: headOf(page, context),
-    can: pageActions(page),
+    can: page.unused === true ? startable(pageActions(page)) : pageActions(page),
     blocks: blocks
       .map((block, at) => ({ block, at }))
       .sort(
