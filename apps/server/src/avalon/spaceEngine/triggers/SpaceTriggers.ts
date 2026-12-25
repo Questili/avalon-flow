@@ -38,7 +38,10 @@ import { ownerZone } from "../../work/recordRows.ts";
 import { WITH_NUMBER } from "../serials.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
-import type { Company, Who } from "../types.ts";
+import type { Automation } from "../automations.ts";
+import { readBody } from "../build/body.ts";
+import type { Def } from "../lang.ts";
+import type { Company, SpaceNote, Who } from "../types.ts";
 import { readCatalog } from "../store/catalog.ts";
 import { peopleNames } from "../store/titles.ts";
 import { EVERYTHING, readDone } from "../waits/query.ts";
@@ -173,6 +176,41 @@ const together = (
 };
 
 /** What a company's Spaces do by themselves: what their definitions name, and what all of them do. */
+type PublishNote = {
+  readonly seq: number;
+  readonly by: string;
+  readonly did: SpaceNote["did"];
+  readonly version: number | null;
+};
+type DefOf = (version: number) => Def | undefined;
+/**
+ * Who made an automation what it is, by what went live after `since`, newest first: whoever brought
+ * the Space back, or put live the version where it became this. Several owners may have since the
+ * last look. Nobody when it was so before; without `defOf` it is known to be the same.
+ */
+const makerSince = (
+  published: ReadonlyArray<PublishNote>,
+  since: number,
+  { name, when }: Automation,
+  defOf: DefOf | undefined,
+): string | undefined => {
+  /** As written. One the app adds by itself goes by the whole kind it watches. */
+  const does = (def: Def | undefined) =>
+    JSON.stringify(
+      isLateAgent({ part: name }) && when.on === "late"
+        ? def?.kinds[when.kind]
+        : def?.automations?.[name],
+    );
+  for (const [at, { seq, by, did, version }] of published.entries()) {
+    if (seq <= since) return undefined;
+    if (did === "archived" || did === "asleep") continue;
+    const before = published[at + 1];
+    if (did !== "published" || version === null) return by;
+    if (before === undefined || before.did === "archived") return by;
+    if (defOf !== undefined && does(defOf(version)) !== does(defOf(version - 1))) return by;
+  }
+  return undefined;
+};
 const everyAutomation = ({ c }: Company) => [...c.automations, ...lateAgents(c)];
 
 const make = Effect.gen(function* () {
@@ -378,7 +416,7 @@ const make = Effect.gen(function* () {
     }
     if (when._tag === "stage" && !kind.stages.includes(when.stage)) {
       return invalid(
-        `Kind "${when.kind}" has no step "${when.stage}".${kind.stages.length ? ` Steps: ${kind.stages.join(", ")}.` : " It has no steps."}`,
+        `Kind "${when.kind}" has no stage "${when.stage}".${kind.stages.length ? ` Stages: ${kind.stages.join(", ")}.` : " It has no stages."}`,
       );
     }
     if (when._tag === "given" && !isPersonField(company.c, when.kind, when.field)) {
@@ -470,10 +508,21 @@ const make = Effect.gen(function* () {
   // The definition each company's automations were last settled from.
   const settledFrom = new Map<string, number>();
 
+  /** Each version of a Space as it was written, read once it is asked for. */
+  const defsIn = Effect.fn("SpaceTriggers.defsIn")(function* (orgId: AvalonOrgId, space: string) {
+    const rows = yield* sql<{ version: number; body: string }>`SELECT version, body
+      FROM avalon_engine_versions WHERE org_id = ${orgId} AND space = ${space}`;
+    const bodies = new Map(rows.map((one) => [one.version, one.body]));
+    const read = new Map<number, Def | undefined>();
+    return (version: number) => {
+      if (!read.has(version)) read.set(version, readBody(space, bodies.get(version) ?? "").def);
+      return read.get(version);
+    };
+  });
+
   /**
-   * Switches on what live Spaces bring: publishing a Space, or bringing it back, is switching on
-   * what is in it, so each acts as whoever did that. Moving it is not. One an owner switched off
-   * stays off.
+   * Switches on what live Spaces bring, each acting as whoever made it what it is (`makerSince`), so
+   * nobody's access is ever used for what they didn't agree to. One that is off stays off.
    */
   const settle = Effect.fn("SpaceTriggers.settle")(function* (
     orgId: AvalonOrgId,
@@ -491,12 +540,17 @@ const make = Effect.gen(function* () {
         const had = new Map(rows.map((row) => [row.triggerId, row]));
         for (const { space } of company.sources) {
           // `+` leaves only the few changes with no record to look through, not all of history.
-          const [live] = yield* sql<{ seq: number; by: string }>`SELECT seq, by_id AS "by"
+          const published = yield* sql<PublishNote>`SELECT seq, by_id AS "by",
+              json_extract(became, '$.did') AS did, json_extract(became, '$.version') AS version
             FROM avalon_engine_changes WHERE +org_id = ${orgId} AND rid IS NULL
               AND op = 'publish' AND json_extract(became, '$.space') = ${space}
-              AND json_extract(became, '$.beside') IS NULL
-            ORDER BY seq DESC LIMIT 1`;
+              AND (json_extract(became, '$.beside') IS NULL
+                OR json_extract(became, '$.did') = 'archived')
+            ORDER BY seq DESC`;
+          const [live] = published;
           if (live === undefined) continue;
+          let defOf: DefOf = () => undefined;
+          let isRead = false;
           for (const automation of everyAutomation(company)) {
             if (automation.space !== space) continue;
             const part = automation.name;
@@ -509,18 +563,25 @@ const make = Effect.gen(function* () {
             const needsJson = encodeNeeds("agent" in automation.does ? automation.does.needs : []);
             const again = row === undefined || row.settledSeq < live.seq;
             const watchesElse = row?.whenJson !== whenJson;
-            if (
-              !again &&
+            const isSame =
+              row !== undefined &&
               !watchesElse &&
               row.state !== "removed" &&
               row.actionJson === actionJson &&
-              row.needsJson === needsJson
-            )
-              continue;
-            const maker = AvalonPersonId.make(again ? live.by : row.madeBy);
+              row.needsJson === needsJson;
+            if (!again && isSame) continue;
+            if (again && !isSame && !isRead) {
+              defOf = yield* defsIn(orgId, space);
+              isRead = true;
+            }
+            const made = again
+              ? makerSince(published, row?.settledSeq ?? 0, automation, isSame ? undefined : defOf)
+              : undefined;
+            const isKept = isSame && made === undefined;
+            const maker = AvalonPersonId.make(made ?? row?.madeBy ?? live.by);
             const name = yield* nameNow(orgId, company, { space, part, name: part }, maker);
             const off = row?.state === "paused" && row.pausedBy !== null;
-            const fresh = !off && (watchesElse || row?.state !== "active");
+            const fresh = !off && !isKept && (watchesElse || row?.state !== "active");
             const seq = Math.max(row?.cursorSeq ?? 0, live.seq);
             if (row === undefined)
               yield* sql`INSERT INTO avalon_engine_triggers

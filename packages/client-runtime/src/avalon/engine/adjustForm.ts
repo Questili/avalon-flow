@@ -39,14 +39,17 @@ export function useAvalonAdjustForm(input: {
   const { view, online } = input;
   const [edits, setEdits] = useState<AvalonAdjustEdits>(() => avalonAdjustEdits(view));
   /** Saved, so it no longer counts as a change while the new version is read. */
-  const [sent, setSent] = useState<AvalonAdjustEdits | null>(null);
+  const [sent, setSent] = useState<string | null>(null);
   const [answer, setAnswer] = useState<{
     readonly key: string;
     readonly value: AvalonEngineAdjustPreview | AvalonAdjustUnknown;
   } | null>(null);
   const [tries, setTries] = useState(0);
 
-  const patch = sent === edits ? null : avalonAdjustPatch(view, edits);
+  // By what they change: closing the keyboard writes the same change another way.
+  const changes = avalonAdjustPatch(view, edits);
+  const written = JSON.stringify(changes);
+  const patch = sent === written ? null : changes;
   const key = patch === null ? null : JSON.stringify([tries, patch]);
   const said = key !== null && answer?.key === key ? answer.value : null;
 
@@ -85,44 +88,49 @@ export function useAvalonAdjustForm(input: {
           : { ...was, blocks: { ...was.blocks, [at]: { ...mine, ...next } } };
       }),
     /** They are live now, or wait in a draft. */
-    saved: () => setSent(edits),
+    saved: () => setSent(written),
     reset: () => setEdits(avalonAdjustEdits(view)),
   };
 }
 
 export type AvalonAdjustForm = ReturnType<typeof useAvalonAdjustForm>;
 
-/** Starts the check of a draft Settings made once, unless it has an answer or is under way. */
+/** Checks what an owner opens to put live, once, unless it has an answer or is under way. */
 export function useAvalonCheckOnArrival(input: {
-  /** The revision Settings just made, or null when the draft was opened some other way. */
+  /** When Settings saved the change it just made, 0 when it was opened some other way, null not to check. */
   readonly made: number | null;
   readonly draft: Pick<
     AvalonEngineDraftView,
-    "rev" | "live" | "problems" | "report" | "card" | "checking"
+    "savedAt" | "live" | "problems" | "report" | "card" | "checking"
   > | null;
   readonly online: boolean;
   readonly refresh: () => void;
   readonly check: () => void;
 }) {
   const { made, draft, online, refresh, check } = input;
-  const did = useRef<"nothing" | "read" | "checked">("nothing");
+  const did = useRef({ arrived: false, read: false, checked: false });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the host's check starts once the draft that was just made arrives here
   useEffect(() => {
-    if (made === null || draft === null || !online || did.current === "checked") return;
-    if (draft.rev < made) {
-      // What is on screen was read before the change was saved.
-      if (did.current === "nothing") refresh();
-      did.current = "read";
-      return;
+    if (made === null || !online) return;
+    const now = did.current;
+    const isKept = draft !== null && !now.arrived;
+    now.arrived = true;
+    if (draft === null) return;
+    // It was read before this page or the change: one discarded since may still be what is here.
+    const isOld = (draft.savedAt ?? 0) < made;
+    if ((isKept || isOld) && !now.read) {
+      now.read = true;
+      refresh();
     }
-    did.current = "checked";
     const settled =
-      draft.rev !== made ||
       draft.live === true ||
       draft.problems.length > 0 ||
-      draft.report !== undefined ||
+      // One that passed after whoever started it left has no card yet, and asking again brings it.
+      (draft.report !== undefined && draft.report.result !== "passed") ||
       draft.card !== null ||
       draft.checking === true;
-    if (!settled) check();
+    if (isOld || settled || now.checked) return;
+    now.checked = true;
+    check();
   }, [made, draft, online, refresh, check]);
 }

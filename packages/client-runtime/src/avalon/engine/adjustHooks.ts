@@ -16,6 +16,7 @@ import { runAvalonCommand } from "../avalonRunCommand.ts";
 import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
 import { avalonWorkReadState } from "../avalonWorkForms.ts";
 import { makeAvalonLiveHooks, type AvalonHookApp } from "../react/avalonHookApp.ts";
+import { avalonGoBack, type AvalonShownAsk } from "./goBack.ts";
 import type { AvalonEngineHears } from "./live.ts";
 
 const FRESH_MS = 5_000;
@@ -31,7 +32,7 @@ type Read<A> = Atom.Atom<AsyncResult.AsyncResult<A, unknown>>;
 /** Hand-editing a Space's words, steps, choices, rule numbers, and fields shown (owners only). */
 export function makeAvalonEngineAdjustHooks<R, ER>(
   app: AvalonHookApp<R, ER>,
-  { engineDefinitions }: AvalonEngineHears,
+  { engineDefinitions, mayShow }: AvalonEngineHears & { readonly mayShow: AvalonShownAsk },
 ) {
   const { runtime } = app;
   const { useAvalonLiveScope } = makeAvalonLiveHooks(app);
@@ -62,7 +63,7 @@ export function makeAvalonEngineAdjustHooks<R, ER>(
   });
   const undoCmd = createAvalonRpcCommand(runtime, {
     label: "avalon:engine:adjust:undo",
-    tag: "avalon.engine.adjustUndo",
+    tag: "avalon.engine.restore",
   });
 
   function useAvalonEngineAdjust(target: AvalonScreenTarget, space: string) {
@@ -112,11 +113,11 @@ export function makeAvalonEngineAdjustHooks<R, ER>(
         });
         return result.ok ? result.value : ({ kind: "unknown", problem: result.problem } as const);
       },
-      apply: async (version: number, patch: AvalonEngineAdjustPatch, overDraft = false) => {
+      apply: async (version: number, patch: AvalonEngineAdjustPatch) => {
         const done = await run(() =>
           runAvalonCommand(app.registry, applyCmd, {
             environmentId,
-            input: { orgId, space, version, patch, ...(overDraft ? { overDraft } : {}) },
+            input: { orgId, space, version, patch },
           }),
         );
         if (done !== null) refresh();
@@ -124,10 +125,14 @@ export function makeAvalonEngineAdjustHooks<R, ER>(
       },
       undo: async (version: number, backTo: number) => {
         const done = await run(() =>
-          runAvalonCommand(app.registry, undoCmd, {
-            environmentId,
-            input: { orgId, space, version, backTo },
-          }),
+          avalonGoBack(
+            (shown) =>
+              runAvalonCommand(app.registry, undoCmd, {
+                environmentId,
+                input: { orgId, space, version: backTo, over: version, ...shown },
+              }),
+            mayShow,
+          ),
         );
         if (done !== null) refresh();
         return done;

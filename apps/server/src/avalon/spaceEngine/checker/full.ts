@@ -48,12 +48,19 @@ type Question = ReturnType<typeof questionOf>;
 /** What there was to tell about the live version was told when it was published. */
 const ONLY_WORDS =
   "Nothing works differently from what is live, so what was tried for that still holds.";
-/** A pass that answers this: of the same question, or of a live company that does the same as it did. */
-const answering = ({ key, of, over }: Question, known: ReadonlyArray<Pass>): Pass | undefined => {
+/**
+ * A pass that answers this: of the same question, or of a live company that does the same as it did,
+ * or `again` of one that was live before.
+ */
+const answering = (
+  { key, of, over }: Question,
+  known: ReadonlyArray<Pass>,
+  again = false,
+): Pass | undefined => {
   const same = known.find((pass) => pass.key === key);
-  if (same !== undefined || of !== over) return same;
+  if (same !== undefined || (of !== over && !again)) return same;
   const live = known.find((pass) => pass.of === of && pass.whole);
-  return live && { ...live, key, notices: [ONLY_WORDS] };
+  return live && { ...live, key, notices: of === over ? [ONLY_WORDS] : [] };
 };
 
 /** The whole check, with nothing taken from an earlier one. */
@@ -206,7 +213,7 @@ export function checkOnce(
   const { touched, asLive } = narrowed(c, live && touchedBy(live.c, c));
   // One of a live version nobody can read says nothing about it.
   const question = finished ? questionOf(now, live, touched, byHand, untrue) : undefined;
-  const had = question && answering(question, known);
+  const had = question && answering(question, known, ask.again);
   if (had === undefined && opts.searches === false)
     return question === undefined ? {} : { key: question.key };
   if (asLive.length && question?.of !== question?.over)

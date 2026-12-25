@@ -104,20 +104,20 @@ export function pinnedInCompany(company: C, ownSpace: string): Pinned {
     if (kind.unique?.where) inspectNode(kind.unique.where, other ? prefix : "used by a rule");
     if (kind.apart?.where) inspectNode(kind.apart.where, other ? prefix : "used by a rule");
     for (const sets of Object.values(kind.sets))
-      for (const item of sets) inspectNode(item.node, other ? prefix : "Filled in by a step");
+      for (const item of sets) inspectNode(item.node, other ? prefix : "Filled in by an action");
     for (const field of Object.values(kind.fields)) {
       for (const node of [field.start, field.suggest])
         if (node) inspectNode(node, other ? prefix : "Used as a starting value");
       for (const stage of field.d.need_at ?? [])
-        pin(stages, `${kind.name}:${stage}`, "Requires fields at this step");
+        pin(stages, `${kind.name}:${stage}`, "Requires fields at this stage");
       if (field.d.at) {
         const move = kind.d.moves?.[field.d.at];
-        if (move?.to) pin(stages, `${kind.name}:${move.to}`, "Numbers records at this step");
+        if (move?.to) pin(stages, `${kind.name}:${move.to}`, "Numbers records at this stage");
       }
     }
     for (const [stage, info] of Object.entries(kind.d.stages ?? {})) {
-      if (info?.closes) pin(stages, `${kind.name}:${stage}`, "Closes other records at this step");
-      if (info?.locks) pin(stages, `${kind.name}:${stage}`, "Locks records at this step");
+      if (info?.closes) pin(stages, `${kind.name}:${stage}`, "Closes other records at this stage");
+      if (info?.locks) pin(stages, `${kind.name}:${stage}`, "Locks records at this stage");
     }
   }
 

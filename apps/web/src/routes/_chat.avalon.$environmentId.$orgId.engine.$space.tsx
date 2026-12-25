@@ -1,5 +1,11 @@
 import { AvalonOrgId, type EnvironmentId } from "@t3tools/contracts";
-import { createFileRoute, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  useLocation,
+  useNavigate,
+  useRouter,
+  type HistoryState,
+} from "@tanstack/react-router";
 
 import { validateEngineSearch } from "../avalon/engine/engineSearch";
 import type { EngineOpening } from "../avalon/engine/engineHost";
@@ -23,7 +29,15 @@ function AvalonEngineRoute() {
   const pushed = useLocation({ select: (location) => location.state.avalonDialogPushed === true });
   const under = useLocation({ select: (location) => location.state.avalonEngineUnder ?? NOTHING });
   const asks = useLocation({ select: (location) => location.state.avalonEngineAsks ?? NOTHING });
+  const change = useLocation({ select: (location) => location.state.avalonEngineChange ?? null });
   const opensIn = useAvalonChatOpensIn({ environmentId, orgId });
+  const keep = (next: Pick<HistoryState, "avalonEngineAsks" | "avalonEngineChange">) =>
+    void navigate({
+      to: ".",
+      search: (search) => search,
+      replace: true,
+      state: (state) => ({ ...state, ...next }),
+    });
   const open = (next: string | null, how: EngineOpening = {}) => {
     // Closing a record this page opened is the browser's Back, so Back never reopens it.
     if (next === null && under.length > 0 && how.all !== true) return router.history.back();
@@ -62,14 +76,10 @@ function AvalonEngineRoute() {
         })
       }
       asks={asks}
-      onAsked={() =>
-        void navigate({
-          to: ".",
-          search: (search) => search,
-          replace: true,
-          state: (state) => ({ ...state, avalonEngineAsks: undefined }),
-        })
-      }
+      onAsked={() => keep({ avalonEngineAsks: undefined })}
+      onAsks={(avalonEngineAsks) => keep({ avalonEngineAsks, avalonEngineChange: undefined })}
+      change={change}
+      onChange={(open) => keep({ avalonEngineChange: open ? 0 : undefined })}
       under={under.at(-1)}
       onLeave={(gone) => {
         if (router.state.location.search.record === gone) open(null);

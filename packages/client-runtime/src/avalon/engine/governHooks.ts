@@ -21,6 +21,7 @@ import { avalonListSend } from "../avalonLists.ts";
 import { runAvalonCommand } from "../avalonRunCommand.ts";
 import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
 import { avalonWorkReadState } from "../avalonWorkForms.ts";
+import { avalonGoBack, type AvalonShownAsk } from "./goBack.ts";
 import { avalonNotesJoined, makeAvalonEngineGovernClient } from "./governClient.ts";
 import type { AvalonEngineHears } from "./live.ts";
 import { avalonRolesRead } from "./rolePeople.ts";
@@ -29,6 +30,10 @@ type Read<A> = Atom.Atom<AsyncResult.AsyncResult<A, unknown>>;
 interface SpaceVersions {
   readonly name: string;
   readonly versions: ReadonlyArray<AvalonEngineVersion>;
+  /** The version it is going back to now. */
+  readonly going?: number | undefined;
+  /** Why the last try at going back changed nothing. */
+  readonly refused?: { readonly version: number; readonly say: string } | undefined;
 }
 interface SpaceFeeds {
   readonly feeds: ReadonlyArray<AvalonEngineFeed>;
@@ -49,7 +54,7 @@ interface OlderNotes extends NotesPage {
  */
 export function makeAvalonEngineGovernHooks<R, ER>(
   app: AvalonHookApp<R, ER>,
-  engine: AvalonEngineHears,
+  engine: AvalonEngineHears & { readonly mayShow: AvalonShownAsk },
 ) {
   const client = makeAvalonEngineGovernClient(app.runtime, engine);
   const { useAvalonLiveScope } = makeAvalonLiveHooks(app);
@@ -140,10 +145,24 @@ export function makeAvalonEngineGovernHooks<R, ER>(
     return { spaces, refresh, ...useSettingRoles(target, refresh) };
   }
 
-  /**
-   * Every version, newest first. `goBack` only makes a draft, which `useAvalonEngineDraft` then checks
-   * and publishes; its `problems` name the records that version couldn't hold.
-   */
+  /** Puts an earlier version live again in place of `over`: the one way back from any change to a Space. */
+  function useAvalonEngineRestore({ environmentId, orgId }: AvalonScreenTarget) {
+    return (space: string, version: number, over: number) =>
+      avalonListSend({
+        online: () => app.avalonHostConnected(environmentId),
+        send: () =>
+          avalonGoBack(
+            (shown) =>
+              runAvalonCommand(app.registry, client.engineRestore, {
+                environmentId,
+                input: { orgId, space, version, over, ...shown },
+              }),
+            engine.mayShow,
+          ),
+      });
+  }
+
+  /** Every version, newest first. */
   function useAvalonEngineVersions(target: AvalonScreenTarget, space: string) {
     const { environmentId, orgId } = target;
     const { viewer, atom: waiting } = useAvalonLiveScope(target);
@@ -153,19 +172,23 @@ export function makeAvalonEngineGovernHooks<R, ER>(
         : client.engineVersions({ environmentId, input: { orgId, space, viewer } });
     const versions = avalonWorkReadState(useAtomValue(atom));
     const { run, ...sending } = useSending(environmentId);
-    const may = useAtomValue(client.engineGoBack.permissionAtom(environmentId));
+    const may = useAtomValue(client.engineRestore.permissionAtom(environmentId));
     return {
       versions,
       refresh: useAtomRefresh(atom),
       may,
       ...sending,
-      /** `overDraft` only once the owner agreed to lose the draft that is there. */
-      goBack: (version: number, overDraft = false) =>
+      /** Live at once in place of `over`. Resolves to null when it can't, and `problem` says why. */
+      goBack: (version: number, over: number) =>
         run(() =>
-          runAvalonCommand(app.registry, client.engineGoBack, {
-            environmentId,
-            input: { orgId, space, version, ...(overDraft ? { overDraft } : {}) },
-          }),
+          avalonGoBack(
+            (shown) =>
+              runAvalonCommand(app.registry, client.engineRestore, {
+                environmentId,
+                input: { orgId, space, version, over, ...shown },
+              }),
+            engine.mayShow,
+          ),
         ),
     };
   }
@@ -452,6 +475,7 @@ export function makeAvalonEngineGovernHooks<R, ER>(
   return {
     useAvalonEnginePeople,
     useAvalonEnginePersonSpaces,
+    useAvalonEngineRestore,
     useAvalonEngineVersions,
     useAvalonEngineNewer,
     useAvalonSpaceLooks,

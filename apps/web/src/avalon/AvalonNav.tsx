@@ -1,3 +1,4 @@
+import { AVALON_NOT_LIVE_YET } from "@t3tools/client-runtime/avalon/engine/drafts";
 import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -241,7 +242,9 @@ function AvalonNavList(props: AvalonWorkTarget) {
   const overflowSpaces = direct === undefined ? [] : visibleRows.slice(direct);
   const hiddenRows = ordered.hidden.map((space) => makeLiveRow(space, { hidden: true }));
 
-  const drafts = engine.drafts.map((draft): AvalonNavRow => ({
+  // One that changes a live Space is said on that Space, never as a second one of its name.
+  const unborn = engine.drafts.filter((draft) => !draft.changes);
+  const drafts = unborn.map((draft): AvalonNavRow => ({
     id: `draft:${draft.draftId}`,
     icon: engineIcon(draft.icon),
     name: draft.name,
@@ -320,7 +323,7 @@ function AvalonNavList(props: AvalonWorkTarget) {
               />
             )}
             <AvalonNavFold
-              name={gt({ context: "sidebar, Spaces being built that nobody uses yet" })`Drafts`}
+              name={m(AVALON_NOT_LIVE_YET)}
               count={drafts.length}
               kind="drafts"
               rows={drafts}

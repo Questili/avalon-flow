@@ -14,6 +14,7 @@ import { sqlPasses } from "../checker/keptPasses.ts";
 import { checkSpaces } from "../checker/process.ts";
 import { SpaceBuilding, type SpaceAsker } from "../service/SpaceEngine.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
+import { JOINED } from "../store/held.ts";
 import { makersOf } from "../triggers/makers.ts";
 import { readNeeds } from "../triggers/needs.ts";
 import { ensureTriggerTables } from "../triggers/schema.ts";
@@ -22,6 +23,7 @@ import { keptViews } from "../views/lostViews.ts";
 import { makeSpaceBuild, SpaceBuildHost, type Asker } from "./build.ts";
 import { makeBuildStudio } from "./buildStudio.ts";
 import { sqlDrafts } from "./drafts.ts";
+import { sqlGoingBacks } from "./goingBack.ts";
 import type { TellOpened } from "./govern.ts";
 import { makeJoinedChecks } from "./joinedChecks.ts";
 import { listed } from "./words.ts";
@@ -36,8 +38,15 @@ const askerOf = (one: SpaceAsker): Asker => ({
 /** Everyone who is or was in a company, as its Spaces name them. */
 export const peopleIn = Effect.fn("SpaceBuilding.people")(function* (orgId: string) {
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ id: string; name: string; owner: number; here: number }>`SELECT
+  const rows = yield* sql<{
+    id: string;
+    name: string;
+    owner: number;
+    here: number;
+    joined: number;
+  }>`SELECT
       p.person_id AS id, p.display_name AS name, p.removed_at IS NULL AS here,
+      ${sql.literal(JOINED("p"))} AS joined,
       ${sql.literal(isOwnerLevelSql("p"))} AS owner
     FROM avalon_people p WHERE p.org_id = ${orgId} ORDER BY p.display_name, p.person_id`;
   return rows.map((row) => ({ ...row, owner: row.owner === 1, here: row.here === 1 }));
@@ -51,6 +60,7 @@ export const layer = Layer.effectContext(
     const sql = yield* SqlClient.SqlClient;
     const store = yield* SpaceRecords;
     const drafts = yield* sqlDrafts;
+    const goingBacks = yield* sqlGoingBacks;
     const passes = yield* sqlPasses;
     const checks = makeJoinedChecks(yield* Effect.scope);
     const people = (orgId: string) =>
@@ -67,8 +77,8 @@ export const layer = Layer.effectContext(
       Effect.provideService(SqlClient.SqlClient, sql),
     );
     yield* ensureTriggerTables();
-    const makers = (orgId: string, spaces: ReadonlyArray<string>) =>
-      makersOf(orgId, spaces).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+    const makers = (orgId: string, space: string, parts: ReadonlyArray<string>) =>
+      makersOf(orgId, space, parts).pipe(Effect.provideService(SqlClient.SqlClient, sql));
     const opened: TellOpened = Effect.fn("SpaceBuilding.opened")(
       function* ({ orgId, person, by, spaces }) {
         const about = `space-opened:${spaces.map((one) => one.space).join("+")}`;
@@ -98,6 +108,7 @@ export const layer = Layer.effectContext(
       powers,
       store,
       drafts,
+      goingBacks,
       check: (ask, orgId) => checkSpaces(ask, { passes: passes(orgId) }),
       engine: ENGINE_ID,
       checks,
@@ -124,6 +135,8 @@ export const layer = Layer.effectContext(
       drafts: Effect.fn("SpaceBuilding.drafts")((asker: SpaceAsker) =>
         build.draftCards(askerOf(asker)),
       ),
+      waitingMoved: (orgId) =>
+        Stream.filter(Stream.merge(drafts.saved, goingBacks.moved), (one) => one === orgId),
       check: (asker, input) =>
         build
           .check(askerOf(asker), input.draftId)
@@ -155,8 +168,10 @@ export const layer = Layer.effectContext(
       versions: Effect.fn("SpaceBuilding.versions")((asker: SpaceAsker, input: Input<"versions">) =>
         build.versions(askerOf(asker), input.space),
       ),
-      goBack: Effect.fn("SpaceBuilding.goBack")((asker: SpaceAsker, input: Input<"goBack">) =>
-        build.goBack(askerOf(asker), input),
+      restore: Effect.fn("SpaceBuilding.restore")((asker: SpaceAsker, input: Input<"restore">) =>
+        build
+          .restore(askerOf(asker), input)
+          .pipe(Effect.tap(() => studio.notify(asker.orgId, input.space))),
       ),
       notes: Effect.fn("SpaceBuilding.notes")((asker: SpaceAsker, input: Input<"notes">) =>
         build.notes(askerOf(asker), input),
@@ -216,9 +231,6 @@ export const layer = Layer.effectContext(
       adjustApply: Effect.fn("SpaceBuilding.adjustApply")(
         (asker: SpaceAsker, input: Input<"adjustApply">) =>
           build.adjustApply(askerOf(asker), input),
-      ),
-      adjustUndo: Effect.fn("SpaceBuilding.adjustUndo")(
-        (asker: SpaceAsker, input: Input<"adjustUndo">) => build.adjustUndo(askerOf(asker), input),
       ),
     });
     return Context.make(SpaceBuilding, building).pipe(Context.add(SpaceBuildHost, build));

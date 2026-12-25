@@ -40,7 +40,7 @@ import { useAvalonEngineDraft } from "./useAvalonEngine";
 
 const nothing = () => {};
 
-/** A Space being built: where it stands, its check, going live, and its pages over made-up records. */
+/** A Space nobody uses yet: its check, going live, and its pages over made-up records. */
 export function AvalonEngineDraftPage(props: {
   readonly target: AvalonWorkTarget;
   readonly draftId: string;
@@ -48,8 +48,6 @@ export function AvalonEngineDraftPage(props: {
   /** One of its made-up records, seen as `role`. */
   readonly record?: string | undefined;
   readonly role?: string | undefined;
-  /** The revision Settings just made, which then checks itself. */
-  readonly made?: number | undefined;
 }) {
   const { target, draftId, record } = props;
   const navigation = useNavigation();
@@ -104,7 +102,7 @@ export function AvalonEngineDraftPage(props: {
     held.check();
   };
   useAvalonCheckOnArrival({
-    made: props.made ?? null,
+    made: owner ? 0 : null,
     draft: view,
     online,
     refresh: held.refresh,
@@ -116,30 +114,27 @@ export function AvalonEngineDraftPage(props: {
     navigation.dispatch(StackActions.replace("AvalonEngine", { ...target, space, asks }));
   if (draft._tag === "refused")
     return (
-      <AvalonWorkFrame title={gt`Draft`} onBack={back}>
+      <AvalonWorkFrame title={gt`New Space`} onBack={back}>
         <EmptyState
           variant="plain"
           title={m(AVALON_ENGINE_PAGE_COPY.onlyOwnersBuild)}
-          detail={gt`Ask an owner to look at this draft and publish it.`}
+          detail={gt`Ask an owner to publish it.`}
         />
       </AvalonWorkFrame>
     );
   if (gone)
     return (
-      <AvalonWorkFrame title={gt`Draft`} onBack={back}>
+      <AvalonWorkFrame title={gt`New Space`} onBack={back}>
         <Notice icon="trash" message={m(AVALON_DRAFT_DISCARD.gone)} />
       </AvalonWorkFrame>
     );
   if (draft._tag !== "ready")
-    return <EngineWaiting state={draft} title={gt`Draft`} onRetry={held.refresh} />;
+    return <EngineWaiting state={draft} title={gt`New Space`} onRetry={held.refresh} />;
   const { value } = draft;
-  const name = value.name ?? gt`Draft`;
+  const name = value.name ?? draftId;
   const about =
     record !== undefined ? (
-      <Notice
-        icon="pencil"
-        message={gt`This is a draft. Nobody is using it yet, and its records are made up.`}
-      />
+      <Notice icon="pencil" message={gt`Nobody is using this yet, and its records are made up.`} />
     ) : (
       <View className="gap-5">
         <EngineDraft
@@ -177,7 +172,6 @@ export function AvalonEngineDraftPage(props: {
                       return Dialog.alert(problem);
                     }
                     avalonHaptics.success();
-                    if (value.over !== null) return openLive(value.space);
                     navigation.dispatch(StackActions.popTo("AvalonAllSpaces", target));
                   })
               : null
@@ -187,7 +181,7 @@ export function AvalonEngineDraftPage(props: {
           <>
             <EngineTryAs roles={studio.roles} role={role} onRole={setRole} />
             <Text textRole="footnote" className="px-2 text-foreground-muted">
-              {gt`The records below are made up. To try changing them, open this draft on a computer.`}
+              {gt`The records below are made up. To try changing them, open this on a computer.`}
             </Text>
           </>
         )}
@@ -227,7 +221,11 @@ export function AvalonEngineDraftPage(props: {
       target={target}
       place={null}
       send={() =>
-        Promise.resolve({ _tag: "unsent", say: gt`Nothing in a draft is saved.`, retry: false })
+        Promise.resolve({
+          _tag: "unsent",
+          say: gt`These records are made up, so nothing is saved.`,
+          retry: false,
+        })
       }
       bar={{
         title: undefined,

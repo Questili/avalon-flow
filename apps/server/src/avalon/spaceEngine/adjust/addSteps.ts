@@ -62,7 +62,7 @@ export function joinSteps(input: {
       problems.push(
         problem(
           `kinds.${kind}.stages.${step.id}`,
-          `Every other step is an end or locks the record, so nothing could go on from “${step.label}”. Ask your agent to add it.`,
+          `Every other stage is an end or locks the record, so nothing could go on from “${step.label}”. Ask your agent to add it.`,
         ),
       );
       continue;
@@ -90,10 +90,10 @@ export function joinSteps(input: {
     };
 
     for (const move of onward) move.node.set("from", flowList(doc, [...move.from, step.id]));
-    // New records start at a first step, so the step they used to start at needs a way in.
-    const start = first
-      ? (onward.find((move) => move.to === beside.id)?.id ?? make(beside, [step.id]))
-      : undefined;
+    // Every new step has a way on to the one beside it: nobody is stuck there, and where new
+    // records start at it, that is how they go on.
+    const home = onward.find((move) => move.to === beside.id)?.id ?? make(beside, [step.id]);
+    const start = first ? home : undefined;
     const back = others.filter(
       (id) =>
         now.some((move) => move.to === beside.id && move.from.includes(id)) &&
@@ -105,13 +105,11 @@ export function joinSteps(input: {
 
     const names = [
       ...onward.map((move) => moveLabel(move, doc)),
-      ...(start !== undefined && !onward.some((move) => move.id === start)
-        ? [`Move to ${beside.label}`]
-        : []),
+      ...(onward.some((move) => move.id === home) ? [] : [`Move to ${beside.label}`]),
     ];
     const from = listed(reachedFrom.map((id) => `“${labels.get(id) ?? id}”`));
     summary.push(
-      `Adds step “${step.label}”, ${first ? `where new ${many} start` : `reached from ${from}`}.${names.length > 0 ? ` From it: ${listed(names)}.` : ""} It counts like “${beside.label}”.`,
+      `Adds stage “${step.label}”, ${first ? `where new ${many} start` : `reached from ${from}`}.${names.length > 0 ? ` From it: ${listed(names)}.` : ""} It counts like “${beside.label}”.`,
     );
 
     const working = new Set(outOf.map((move) => move.id));

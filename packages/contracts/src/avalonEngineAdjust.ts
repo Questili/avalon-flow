@@ -214,12 +214,6 @@ export const AvalonEngineAdjustApplyResult = Schema.Union([
 ]);
 export type AvalonEngineAdjustApplyResult = typeof AvalonEngineAdjustApplyResult.Type;
 
-export const AvalonEngineAdjustUndoResult = Schema.Struct({
-  version: NonNegativeInt,
-  summary: Schema.Array(Words),
-});
-export type AvalonEngineAdjustUndoResult = typeof AvalonEngineAdjustUndoResult.Type;
-
 const error = Schema.Union([AvalonChatError, EnvironmentAuthorizationError]);
 
 export const AvalonEngineAdjustRpcs = [
@@ -249,21 +243,10 @@ export const AvalonEngineAdjustRpcs = [
     success: AvalonEngineAdjustApplyResult,
     error,
   }),
-  Rpc.make("avalon.engine.adjustUndo", {
-    payload: Schema.Struct({
-      orgId: AvalonOrgId,
-      space: Name,
-      version: NonNegativeInt,
-      backTo: NonNegativeInt,
-    }),
-    success: AvalonEngineAdjustUndoResult,
-    error,
-  }),
 ] as const;
 
 export const AVALON_ENGINE_ADJUST_RPC_SCOPES = {
   "avalon.engine.adjustRead": AuthAvalonChatScope,
   "avalon.engine.adjustPreview": AuthAvalonChatScope,
   "avalon.engine.adjustApply": AuthAvalonChatScope,
-  "avalon.engine.adjustUndo": AuthAvalonChatScope,
 } as const;

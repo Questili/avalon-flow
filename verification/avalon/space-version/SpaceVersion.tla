@@ -27,6 +27,7 @@ NoCard == [active |-> FALSE, rev |-> 0, def |-> 0, eng |-> 0, other |-> 0,
            body |-> "none", back |-> 0, need |-> 1, tapped |-> 0]
 NoStale == [has |-> FALSE, body |-> "none", back |-> 0]
 NoPending == [has |-> FALSE, body |-> "none", back |-> 0, def |-> 0, valid |-> FALSE, holds |-> FALSE, owners |-> 0]
+NoRestore == [has |-> FALSE, ver |-> 0, over |-> 0, other |-> 0, eng |-> 0]
 NoWrite == [has |-> FALSE, d |-> 1, val |-> "both", req |-> 0, base |-> 0]
 
 VARIABLES
@@ -51,6 +52,7 @@ VARIABLES
   running,         \* in-memory joinedChecks: set of [rev, body, baseDef, eng, other, back]
   chk,             \* persisted draft.check in avalon_engine_drafts (NoChk when cleared)
   card,            \* persisted draft.asked in avalon_engine_drafts (NoCard when inactive)
+  restoring,       \* in-memory: an owner's tap on version ver over live version over, being checked beside `other` by `eng`
   staleCard,       \* an older card left in chat after draft/def/engine moved (NoStale or [has, body, back])
 
   recVal,          \* "none" | Vals (the Space's live record)
@@ -76,7 +78,7 @@ VARIABLES
 
 hostVars == <<up, eng, defNum, otherVer, troubles>>
 spaceVars == <<liveVer, verBody, verPassed, paused, archVer, archOther, archEng, archPaused>>
-draftVars == <<draftRev, draftBody, draftBack, running, chk, card, staleCard>>
+draftVars == <<draftRev, draftBody, draftBack, running, restoring, chk, card, staleCard>>
 recVars == <<recVal, recRev, linkedOk, reqTable, devSt, devReq, devBase, dev1Val, devApplied>>
 ghostVars == <<pendingTap, inflightWrite, livePassedOk, staleTapMoved,
                cardHiddenFail, checkClobbered, clobberedWrite, lostAckedWrite, versionMutated>>
@@ -118,7 +120,7 @@ Init ==
   /\ paused = FALSE
   /\ archVer = 0 /\ archOther = 0 /\ archEng = 0 /\ archPaused = FALSE
   /\ draftRev = 0 /\ draftBody = "none" /\ draftBack = 0
-  /\ running = {}
+  /\ running = {} /\ restoring = NoRestore
   /\ chk = NoChk /\ card = NoCard /\ staleCard = NoStale
   /\ recVal = "none" /\ recRev = 0 /\ linkedOk = TRUE /\ reqTable = {}
   /\ devSt = [d \in Devices |-> "idle"]
@@ -145,9 +147,9 @@ DraftSave(b) ==
   /\ chk' = NoChk
   /\ staleCard' = SaveStale
   /\ card' = NoCard
-  /\ UNCHANGED <<hostVars, spaceVars, recVars, ghostVars>>
+  /\ UNCHANGED <<hostVars, spaceVars, restoring, recVars, ghostVars>>
 
-(* SpaceGovern.goBack: drafts an earlier published version v with back = v. *)
+(* SpaceGovern.goBack: an agent drafts an earlier published version v with back = v. *)
 GoBackDraft(v) ==
   /\ up /\ draftRev < MaxRev /\ ~pendingTap.has
   /\ v \in 1..MaxVer /\ verBody[v] # "none"
@@ -160,7 +162,7 @@ GoBackDraft(v) ==
   /\ chk' = NoChk
   /\ staleCard' = SaveStale
   /\ card' = NoCard
-  /\ UNCHANGED <<hostVars, spaceVars, recVars, ghostVars>>
+  /\ UNCHANGED <<hostVars, spaceVars, restoring, recVars, ghostVars>>
 
 (* SpaceBuild.check + makeJoinedChecks: starts a background check of the current draft against
    (defNum, eng, otherVer). If defNum changed while an older check is still running, a second
@@ -173,7 +175,7 @@ CheckStart ==
                  eng |-> eng, other |-> otherVer, back |-> draftBack]
      IN /\ job \notin running
         /\ running' = running \cup {job}
-  /\ UNCHANGED <<hostVars, spaceVars, draftRev, draftBody, draftBack, chk, card, staleCard,
+  /\ UNCHANGED <<hostVars, spaceVars, draftRev, draftBody, draftBack, restoring, chk, card, staleCard,
                  recVars, ghostVars>>
 
 (* SpaceBuild.remember: a running background check finishes with "passed" or "bad" (failed/unfinished).
@@ -199,7 +201,7 @@ CheckFinish ==
                /\ card' = NoCard
                /\ checkClobbered' = (checkClobbered \/ clobbers)
           ELSE UNCHANGED <<chk, card, staleCard, checkClobbered>>
-       /\ UNCHANGED <<hostVars, spaceVars, draftRev, draftBody, draftBack, recVars,
+       /\ UNCHANGED <<hostVars, spaceVars, draftRev, draftBody, draftBack, restoring, recVars,
                       pendingTap, inflightWrite, livePassedOk, staleTapMoved,
                       cardHiddenFail, clobberedWrite, lostAckedWrite, versionMutated>>
 
@@ -214,14 +216,14 @@ AskToPublish ==
                 eng |-> IF CurrentCheck THEN chk.eng ELSE eng,
                 other |-> otherVer, body |-> draftBody, back |-> draftBack,
                 need |-> need, tapped |-> 0]
-  /\ UNCHANGED <<hostVars, spaceVars, draftRev, draftBody, draftBack, running, chk, staleCard,
+  /\ UNCHANGED <<hostVars, spaceVars, draftRev, draftBody, draftBack, running, restoring, chk, staleCard,
                  recVars, ghostVars>>
 
 (* SpaceBuild.publish (Card 1 of 2): persists first card tap; does not swap live version yet. *)
 TapFirstCard ==
   /\ up /\ CardCurrent /\ card.need = 2 /\ card.tapped = 0 /\ ~pendingTap.has
   /\ card' = [card EXCEPT !.tapped = 1]
-  /\ UNCHANGED <<hostVars, spaceVars, draftRev, draftBody, draftBack, running, chk, staleCard,
+  /\ UNCHANGED <<hostVars, spaceVars, draftRev, draftBody, draftBack, running, restoring, chk, staleCard,
                  recVars, ghostVars>>
 
 (* Commit a version swap inside SqlSpaceStore.publish's write transaction. *)
@@ -262,7 +264,7 @@ TapFinalCard(rightAnswer) ==
        /\ card' = [card EXCEPT !.tapped = card.need]
        /\ pendingTap' = [has |-> TRUE, body |-> card.body, back |-> card.back, def |-> card.def,
                          valid |-> isValidPass, holds |-> enforceHolds, owners |-> 1]
-       /\ UNCHANGED <<hostVars, spaceVars, draftRev, draftBody, draftBack, running, chk, staleCard,
+       /\ UNCHANGED <<hostVars, spaceVars, draftRev, draftBody, draftBack, running, restoring, chk, staleCard,
                       recVars, inflightWrite, livePassedOk, staleTapMoved, cardHiddenFail,
                       checkClobbered, clobberedWrite, lostAckedWrite, versionMutated>>
      ELSE IF Broken = "second-owner-double-swap"
@@ -283,9 +285,53 @@ TapFinalCard(rightAnswer) ==
                   /\ chk' = NoChk
              ELSE UNCHANGED <<card, staleCard, chk>>
           /\ UNCHANGED <<up, eng, otherVer, troubles,
-                         draftRev, draftBody, draftBack, running, recVars,
+                         draftRev, draftBody, draftBack, running, restoring, recVars,
                          pendingTap, inflightWrite, staleTapMoved, cardHiddenFail,
                          checkClobbered, clobberedWrite, lostAckedWrite>>
+
+(* SpaceBuild.restore: an owner's tap on an earlier version, or on Undo. Records it has no place for
+   refuse it at once; else its check runs behind the tap. No draft is made or replaced. *)
+RestoreTap(v) ==
+  /\ up /\ liveVer > 0 /\ ~restoring.has /\ ~pendingTap.has
+  /\ v \in 1..MaxVer /\ verBody[v] # "none" /\ verBody[v] # LiveBody
+  /\ Fits(verBody[v], recVal, linkedOk)
+  /\ restoring' = [has |-> TRUE, ver |-> v, over |-> liveVer, other |-> otherVer, eng |-> eng]
+  /\ UNCHANGED <<hostVars, spaceVars, draftRev, draftBody, draftBack, running, chk, card, staleCard,
+                 recVars, ghostVars>>
+
+(* SpaceBuild.restoring: its check ends. A pass beside what is no longer there is checked again, and
+   it goes live only over the version the owner tapped on, with the records there are by then. *)
+RestoreEnds(passes) ==
+  /\ up /\ restoring.has
+  /\ LET r == restoring
+         sameOver == liveVer = r.over
+         sameBeside == r.other = otherVer
+         \* What this check says of the Space as it would be live now.
+         isValidPass == passes /\ sameBeside /\ r.eng = eng
+         stops == ~passes /\ Broken # "restore-ignores-check"
+         body == verBody[r.ver]
+         holds == Broken # "restore-skips-fits"
+         commits == ~holds \/ Fits(body, recVal, linkedOk)
+     IN
+     IF stops \/ (~sameOver /\ Broken # "restore-over-moved-live")
+     THEN /\ restoring' = NoRestore
+          /\ UNCHANGED <<hostVars, spaceVars, draftRev, draftBody, draftBack, running, chk, card,
+                         staleCard, recVars, ghostVars>>
+     ELSE IF ~sameBeside /\ Broken # "restore-ignores-beside"
+     THEN /\ restoring' = [r EXCEPT !.other = otherVer]
+          /\ UNCHANGED <<hostVars, spaceVars, draftRev, draftBody, draftBack, running, chk, card,
+                         staleCard, recVars, ghostVars>>
+     ELSE /\ CommitSwap(body, isValidPass, holds, TRUE)
+          /\ restoring' = NoRestore
+          /\ staleTapMoved' = (staleTapMoved \/ (commits /\ ~sameOver))
+          /\ IF commits
+             THEN /\ staleCard' = SaveStale
+                  /\ card' = NoCard
+                  /\ chk' = NoChk
+             ELSE UNCHANGED <<card, staleCard, chk>>
+          /\ UNCHANGED <<up, eng, otherVer, troubles, draftRev, draftBody, draftBack, running, recVars,
+                         pendingTap, inflightWrite, cardHiddenFail, checkClobbered, clobberedWrite,
+                         lostAckedWrite>>
 
 (* Step 2 for broken variants "tap-marks-before-publish" and "second-owner-double-swap". *)
 FinishPendingTap ==
@@ -312,7 +358,7 @@ FinishPendingTap ==
           /\ IF commits THEN /\ staleCard' = SaveStale /\ card' = NoCard
                         ELSE UNCHANGED <<card, staleCard>>
      /\ UNCHANGED <<up, eng, otherVer, troubles,
-                    draftRev, draftBody, draftBack, running, chk, recVars,
+                    draftRev, draftBody, draftBack, running, restoring, chk, recVars,
                     inflightWrite, checkClobbered, clobberedWrite, lostAckedWrite>>
 
 (* Tapping an old / stale card still visible in chat.
@@ -335,7 +381,7 @@ SecondOwnerPublishOther ==
   /\ staleCard' = SaveStale
   /\ card' = NoCard
   /\ chk' = NoChk
-  /\ UNCHANGED <<up, eng, spaceVars, draftRev, draftBody, draftBack, running,
+  /\ UNCHANGED <<up, eng, spaceVars, draftRev, draftBody, draftBack, running, restoring,
                  recVars, ghostVars>>
 
 (* SpaceEngine.pause / SqlSpaceStore.pause: bumps defNum, toggles paused on live Space.
@@ -350,7 +396,7 @@ TogglePause ==
   /\ card' = NoCard
   /\ chk' = NoChk
   /\ UNCHANGED <<up, eng, otherVer, liveVer, verBody, verPassed, archVer, archOther, archEng,
-                 archPaused, draftRev, draftBody, draftBack, running, recVars, ghostVars>>
+                 archPaused, draftRev, draftBody, draftBack, running, restoring, recVars, ghostVars>>
 
 (* SpaceGovern.archive: removes live Space, keeps versions & records, records archive note. *)
 Archive ==
@@ -362,7 +408,7 @@ Archive ==
   /\ card' = NoCard
   /\ chk' = NoChk
   /\ UNCHANGED <<up, eng, otherVer, troubles, verBody, verPassed, draftRev, draftBody, draftBack,
-                 running, recVars, ghostVars>>
+                 running, restoring, recVars, ghostVars>>
 
 (* SpaceGovern.bringBack (fast path when beside & engine match archive note).
    Clean design: checks archOther == otherVer, archEng == eng, AND Fits(body, recVal, linkedOk).
@@ -384,7 +430,7 @@ BringBackFast ==
      /\ card' = NoCard
      /\ chk' = NoChk
      /\ UNCHANGED <<up, eng, otherVer, troubles, verBody, verPassed,
-                    draftRev, draftBody, draftBack, running, recVars,
+                    draftRev, draftBody, draftBack, running, restoring, recVars,
                     pendingTap, inflightWrite, staleTapMoved, cardHiddenFail,
                     checkClobbered, clobberedWrite, lostAckedWrite, versionMutated>>
 
@@ -499,6 +545,7 @@ Crash ==
   /\ up /\ troubles < Troubles
   /\ up' = FALSE /\ troubles' = troubles + 1
   /\ running' = {}
+  /\ restoring' = IF Broken = "restore-outlives-engine" THEN restoring ELSE NoRestore
   /\ inflightWrite' = NoWrite
   /\ cardHiddenFail' = (cardHiddenFail \/ (Broken = "tap-marks-before-publish" /\ pendingTap.has))
   /\ pendingTap' = NoPending
@@ -523,7 +570,7 @@ Recover ==
                /\ chk' = IF Broken = "check-ignores-engine" THEN chk ELSE NoChk
           ELSE UNCHANGED <<card, staleCard, chk>>
   /\ UNCHANGED <<defNum, otherVer, troubles, spaceVars, draftRev, draftBody, draftBack,
-                 running, recVars, ghostVars>>
+                 running, restoring, recVars, ghostVars>>
 
 Next ==
   \/ \E b \in Bodies : DraftSave(b)
@@ -533,6 +580,8 @@ Next ==
   \/ AskToPublish
   \/ TapFirstCard
   \/ \E right \in BOOLEAN : TapFinalCard(right)
+  \/ \E v \in 1..MaxVer : RestoreTap(v)
+  \/ \E passes \in BOOLEAN : RestoreEnds(passes)
   \/ FinishPendingTap
   \/ TapStaleCard
   \/ SecondOwnerPublishOther
@@ -549,6 +598,7 @@ Next ==
   \/ Recover
 
 Spec == Init /\ [][Next]_vars /\ WF_vars(Recover) /\ WF_vars(CheckFinish)
+        /\ WF_vars(\E passes \in BOOLEAN : RestoreEnds(passes))
 
 (* ----------------------------- PROMISES (INVARIANTS) ----------------------------- *)
 
@@ -577,5 +627,5 @@ NewerCheckNotClobbered == ~checkClobbered
 
 AlwaysRecovers == []<>(up = TRUE)
 
-RunningCheckEnds == []<>(running = {})
+RunningCheckEnds == []<>(running = {}) /\ []<>(~restoring.has)
 =============================================================================

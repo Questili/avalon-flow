@@ -20,6 +20,7 @@ import { useAvalonListPull } from "../components/useAvalonListPull";
 import { targetOf } from "../components/AvalonFormShell";
 import { useAvalonHostAt } from "../state/useAvalonHost";
 import { useAvalonWorkZone, type AvalonWorkTarget } from "../state/useAvalonWork";
+import { EngineChange } from "./EngineChange";
 import { EngineDoneToast } from "./EngineDoneToast";
 import { EngineExportSheet, useEngineMayExport } from "./EngineExport";
 import { EnginePrintSheet } from "./EnginePrint";
@@ -27,7 +28,11 @@ import { engineAsksOf, engineFolded } from "./enginePage";
 import { engineStageOf } from "./engineUndo";
 import { EngineGoneScreen } from "./govern/EngineArchived";
 import { EngineAskPeople } from "./govern/EngineAskPeople";
-import { useEngineManageMenuItems } from "./govern/useAvalonEngineGovern";
+import {
+  useAvalonEngineOwner,
+  useEngineChangeWaits,
+  useEngineManageMenuItems,
+} from "./govern/useAvalonEngineGovern";
 import { AvalonEngineDraftPage } from "./AvalonEngineDraftPage";
 import { useEngineMayImport } from "./importCalls";
 import { AvalonEnginePage } from "./AvalonEnginePage";
@@ -56,8 +61,8 @@ type Params = {
   readonly role?: string;
   /** What just went live from here with nobody but owners in it: this page asks who should have it. */
   readonly asks?: ReadonlyArray<string> | undefined;
-  /** The draft's revision that Settings just made. */
-  readonly made?: number;
+  /** The change that waits for this Space is open on it: when Settings just saved it, or 0. */
+  readonly change?: number | undefined;
 };
 type PageProps = { readonly target: AvalonWorkTarget; readonly params: Params };
 
@@ -78,18 +83,25 @@ export function AvalonEngineScreen({ route }: StaticScreenProps<Params>) {
       </AvalonWorkFrame>
     );
   // Another of the Space's screens is the same page to Back, but starts afresh.
-  const key = JSON.stringify(params);
+  const key = JSON.stringify({ ...params, change: undefined });
   return params.draft === undefined ? (
     <LivePage key={key} target={target} params={params} />
   ) : (
+    <DraftPage key={key} target={target} params={params} draft={params.draft} />
+  );
+}
+
+function DraftPage({ target, params, draft }: PageProps & { readonly draft: string }) {
+  // A change to a live Space is read on the Space itself, among its own records.
+  if (useEngineChangeWaits(target, draft))
+    return <LivePage target={target} params={{ ...params, space: draft, change: 0 }} />;
+  return (
     <AvalonEngineDraftPage
-      key={key}
       target={target}
-      draftId={params.draft}
+      draftId={draft}
       screen={params.screen}
       record={params.record}
       role={params.role}
-      made={params.made}
     />
   );
 }
@@ -121,6 +133,8 @@ function LivePage({ target, params }: PageProps) {
     ...(record === undefined ? {} : { record }),
   });
   const spaceOf = useAvalonEngineSpaceOf(target, space);
+  const owner = useAvalonEngineOwner(target.environmentId);
+  const changeWaits = useEngineChangeWaits(target, space) && owner;
   const { zone } = useAvalonWorkZone(target);
   const { send, sendStep } = useAvalonEngineSend(target, space);
   const done = useAtomValue(avalonEngineDoneAtom);
@@ -210,6 +224,21 @@ function LivePage({ target, params }: PageProps) {
               spaces={params.asks}
               online={link === "connected"}
               onDone={() => navigation.setParams({ asks: undefined } as never)}
+            />
+          ) : changeWaits && record === undefined ? (
+            <EngineChange
+              target={target}
+              space={page.space}
+              online={link === "connected"}
+              open={params.change ?? null}
+              onOpen={(open, asks) =>
+                navigation.setParams({
+                  draft: undefined,
+                  space,
+                  change: open ? 0 : undefined,
+                  ...(asks === undefined ? {} : { asks }),
+                } as never)
+              }
             />
           ) : undefined
         }

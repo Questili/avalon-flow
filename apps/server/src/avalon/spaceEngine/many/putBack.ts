@@ -5,12 +5,13 @@ import type { C } from "../lang.ts";
 import { cx, momentOf, type Rec, type State } from "../reader.ts";
 import { numberFields } from "../serials.ts";
 import { eyes, showsLink, showsStep } from "../sight.ts";
+import { stillFits } from "../store/fits.ts";
 import type { TakenBack } from "../takeBack.ts";
 import type { AddedRecord, Stayed, Who } from "../types.ts";
 
 /**
- * A record comes back only as it was removed: nobody touched it since, everything it links to is
- * here, what it belongs to isn't locked, no other has its number, and every rule holds with it. It
+ * A record comes back only as it was removed: nobody touched it since, its Space still has a place
+ * for all it holds, everything it links to is here, what it belongs to isn't locked, no other has its number, and every rule holds with it. It
  * comes with its own parts or not at all. A posted record that was reversed is never brought back: that is a new one.
  */
 export function putBack(
@@ -82,7 +83,7 @@ export function putBack(
       };
       if (gone.length > 0) keep.set(id, gone.some(isTold) ? "linked" : "rule");
       else if (lock) keep.set(id, showsStep(e, lock) ? "locked" : "rule");
-      else if (closedBy(c, after, now)) keep.set(id, "rule");
+      else if (closedBy(c, after, now) || !stillFits(c.kinds[now.kind]!, now)) keep.set(id, "rule");
     }
     const numbered = [...back.values()].map((rec) => {
       const kind = c.kinds[rec.kind]!;

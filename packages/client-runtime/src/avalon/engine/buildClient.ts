@@ -65,6 +65,7 @@ interface StarterPageAsk extends OrgAsk {
 interface DraftStudioAsk extends OrgAsk {
   readonly draftId: string;
   readonly rev: number;
+  readonly savedAt?: number | undefined;
 }
 interface DraftTryPageAsk extends DraftStudioAsk {
   readonly role?: string | undefined;
@@ -147,7 +148,8 @@ function makeAvalonEngineBuildClient<R, ER>(
     }),
     studio: createAvalonQueryAtomFamily(runtime, {
       label: "avalon:engine:build:studio",
-      execute: ({ viewer: _viewer, rev: _rev, ...input }: DraftStudioAsk) => readStudio(input),
+      execute: ({ viewer: _viewer, rev: _rev, savedAt: _savedAt, ...input }: DraftStudioAsk) =>
+        readStudio(input),
       staleTimeMs: FRESH_MS,
     }),
     tryPage: createAvalonQueryAtomFamily(runtime, {
@@ -284,7 +286,12 @@ export function makeAvalonEngineBuildHooks<R, ER>(app: AvalonHookApp<R, ER>) {
 
   function useAvalonEngineDraftStudio(
     target: AvalonScreenTarget,
-    ask: { readonly draftId: string; readonly rev: number | null },
+    ask: {
+      readonly draftId: string;
+      readonly rev: number | null;
+      /** Tells it from one that was discarded, whose `rev` counted from 1 too. */
+      readonly savedAt?: number | undefined;
+    },
   ) {
     const { environmentId, orgId } = target;
     const scope = useAvalonLiveScope(target);
@@ -293,7 +300,13 @@ export function makeAvalonEngineBuildHooks<R, ER>(app: AvalonHookApp<R, ER>) {
         ? (waitingAtom as Read<AvalonEngineDraftStudio>)
         : client.studio({
             environmentId,
-            input: { orgId, viewer: scope.viewer, draftId: ask.draftId, rev: ask.rev },
+            input: {
+              orgId,
+              viewer: scope.viewer,
+              draftId: ask.draftId,
+              rev: ask.rev,
+              ...(ask.savedAt === undefined ? {} : { savedAt: ask.savedAt }),
+            },
           });
     const result = useAtomValue(atom);
     return { ...avalonWorkReadState(result), refresh: useAtomRefresh(atom) };
@@ -597,8 +610,8 @@ export function makeAvalonEngineBuildHooks<R, ER>(app: AvalonHookApp<R, ER>) {
       setBusy(false);
       if (!result.ok) setProblem(result.problem);
       return result.ok
-        ? { ok: true, problem: null, asks: result.value.asks }
-        : { ok: false, problem: result.problem, asks: undefined };
+        ? { ok: true, problem: null, asks: result.value.asks, version: result.value.version }
+        : { ok: false, problem: result.problem, asks: undefined, version: undefined };
     };
     return { may, busy, problem, clear: () => setProblem(null), publish };
   }

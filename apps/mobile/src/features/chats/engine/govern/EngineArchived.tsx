@@ -1,5 +1,5 @@
 import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
-import { useNavigation } from "@react-navigation/native";
+import { StackActions, useNavigation } from "@react-navigation/native";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import type { AvalonWorkReadState } from "@t3tools/client-runtime/avalon/avalonWorkForms";
@@ -34,7 +34,6 @@ import {
   useEngineDraftWaits,
   useAvalonEngineArchive,
   useAvalonEngineOwner,
-  useOpenEngineDraft,
 } from "./useAvalonEngineGovern";
 
 /** Archived engine Spaces for owners; empty and zero RPCs for everyone else. */
@@ -72,7 +71,7 @@ export function EngineArchivedBody(props: {
   const m = useMessages();
   const locale = useLocale();
   const waits = useEngineDraftWaits(target, away.space);
-  const openDraft = useOpenEngineDraft(target);
+  const navigation = useNavigation();
   const blocked = governBlocked({ online, may, busy });
   const when = formatAvalonWhen(away.at, "dateYear", {
     locale: engineLocale(locale),
@@ -87,7 +86,14 @@ export function EngineArchivedBody(props: {
       return;
     }
     avalonHaptics.success();
-    if (outcome._tag === "open_draft") openDraft(away.space, outcome.draftId, "replace");
+    if (outcome._tag === "open_draft")
+      navigation.dispatch(
+        StackActions.replace("AvalonEngine", {
+          ...target,
+          space: away.space,
+          draft: outcome.draftId,
+        }),
+      );
     else props.onRestored();
   };
 
@@ -122,7 +128,7 @@ export function EngineArchivedBody(props: {
         {...(draftClash && !blocked
           ? {
               problemAction: {
-                label: gt`Replace draft`,
+                label: m(AVALON_ENGINE_MANAGE_COPY.bringItBack),
                 pending: busy,
                 onPress: () => askBringBack(true),
               },

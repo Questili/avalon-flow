@@ -489,8 +489,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
       return yield* invalid(`${name} can't be added beside the Spaces you have.`);
     const was = yield* drafts.get(orgId, space);
     const isTheirs = was !== undefined && !was.brought && was.body !== ready.body;
-    if (isTheirs)
-      return yield* invalid(`Someone has changed ${name}. Open its draft to publish it.`);
+    if (isTheirs) return yield* invalid(`Someone has changed ${name}. Open it to publish it.`);
     if (was === undefined || was.brought || company.asleep.has(space))
       yield* build.startReady(asker, space);
     const draft = yield* drafts.get(orgId, space);
@@ -500,7 +499,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     const changed = together(company, draft, all, yield* store.kept(orgId)).beside.find(isChanged);
     if (changed !== undefined)
       return yield* invalid(
-        `${name} needs ${cachedStarters.defs.get(changed.space)?.name ?? capital(changed.space)}, which someone is changing. Publish that draft first.`,
+        `${name} needs ${cachedStarters.defs.get(changed.space)?.name ?? capital(changed.space)}, which someone is changing. Publish that first.`,
       );
     const last = yield* Stream.runLast(build.check(asker, space));
     const report =
@@ -512,7 +511,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     // Nobody gets a role by this tap, whoever an agent's card had asked for.
     const asked = yield* build.askToPublish(asker, space, []);
     if (asked.draft.body !== ready.body)
-      return yield* invalid(`Someone has changed ${name}. Open its draft to publish it.`);
+      return yield* invalid(`Someone has changed ${name}. Open it to publish it.`);
     yield* build.publish(asker, { draftId: space, checkId: asked.card.checkId });
     yield* notify(orgId, space);
     return { _tag: "added", space } as const;

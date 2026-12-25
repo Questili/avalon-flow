@@ -1,4 +1,8 @@
-import { useAvalonCheckOnArrival } from "@t3tools/client-runtime/avalon/engine/adjustForm";
+import {
+  useAvalonAdjustForm,
+  useAvalonCheckOnArrival,
+} from "@t3tools/client-runtime/avalon/engine/adjustForm";
+import { avalonAddStep } from "@t3tools/client-runtime/avalon/engine/adjustEdit";
 import type {
   AvalonEngineAdjustPatch,
   AvalonEngineAdjustPreview,
@@ -156,11 +160,7 @@ function Harness(props: {
     version: number,
     patch: AvalonEngineAdjustPatch,
   ) => Promise<AvalonEngineAdjustPreview>;
-  readonly onApply: (
-    version: number,
-    patch: AvalonEngineAdjustPatch,
-    overDraft: boolean,
-  ) => Promise<boolean>;
+  readonly onApply: (version: number, patch: AvalonEngineAdjustPatch) => Promise<boolean>;
   readonly onUndo?: (version: number, backTo: number) => Promise<void>;
 }) {
   const [view, setView] = useState(SAMPLE_VIEW);
@@ -193,15 +193,15 @@ function Harness(props: {
             problem={null}
             lastUndo={lastUndo}
             onClearUndo={() => setLastUndo(null)}
-            onOpenDraft={() => undefined}
+            onReview={() => undefined}
             onUndo={async (version, backTo) => {
               await props.onUndo?.(version, backTo);
               setView((prev) => ({ ...prev, name: SAMPLE_VIEW.name, version: prev.version + 1 }));
               setLastUndo(null);
             }}
             onPreview={props.onPreview}
-            onApply={async (version, patch, overDraft) => {
-              const ok = await props.onApply(version, patch, overDraft);
+            onApply={async (version, patch) => {
+              const ok = await props.onApply(version, patch);
               if (ok && patch.name) {
                 const nextVersion = version + 1;
                 setView((prev) => ({ ...prev, name: patch.name!, version: nextVersion }));
@@ -221,7 +221,7 @@ function Harness(props: {
 }
 
 describe("EngineAdjustEditor", () => {
-  it("applies display-only edits immediately with undo and asks where records go when removing a step", async () => {
+  it("applies display-only edits immediately with undo and asks where records go when removing a stage", async () => {
     const applied: Array<AvalonEngineAdjustPatch> = [];
     let undone = false;
 
@@ -233,7 +233,7 @@ describe("EngineAdjustEditor", () => {
             const move = patch.kinds?.[0]?.stageMoves?.find((m) => m.from === "proposal");
             return {
               kind: "meaning",
-              summary: ["Removes step “Proposal” and moves its records to “Deciding”."],
+              summary: ["Removes stage “Proposal” and moves its records to “Deciding”."],
               impact: [
                 {
                   kind: "deals",
@@ -270,7 +270,7 @@ describe("EngineAdjustEditor", () => {
     await page.viewport(1440, 900);
     document.documentElement.classList.remove("dark");
 
-    // 1. Looks-only rename -> Save now -> Undo!
+    // 1. Looks-only rename -> Save -> Undo
     const nameInput = page.getByRole("textbox", { name: "Space name" });
     await userEvent.clear(nameInput);
     await userEvent.type(nameInput, "Sales Deals");
@@ -278,7 +278,7 @@ describe("EngineAdjustEditor", () => {
     await userEvent.click(page.getByRole("button", { name: "truck", exact: true }));
 
     await expect.element(page.getByText("Display only: updates now")).toBeVisible();
-    await userEvent.click(page.getByRole("button", { name: "Save now" }));
+    await userEvent.click(page.getByRole("button", { name: "Save", exact: true }));
 
     await expect.element(page.getByText("Updated right away")).toBeVisible();
     expect(applied[0]).toEqual({ name: "Sales Deals", icon: "truck" });
@@ -286,12 +286,12 @@ describe("EngineAdjustEditor", () => {
     expect(undone).toBe(true);
     await expect.element(page.getByRole("textbox", { name: "Space name" })).toHaveValue("Deals");
 
-    // 2. Remove Proposal (2 deals) -> shows destination picker & meaning preview -> Make draft & check!
+    // 2. Remove Proposal (2 deals) -> shows destination picker & meaning preview -> Review
     await userEvent.click(page.getByRole("button", { name: "Remove Proposal" }));
     await expect.element(page.getByText(/2 deals at “Proposal”\. Move to:/)).toBeVisible();
-    await expect.element(page.getByText("Rules or steps: checks first")).toBeVisible();
+    await expect.element(page.getByText("Changes how it works: read it first")).toBeVisible();
 
-    await userEvent.click(page.getByRole("button", { name: "Make draft & check" }));
+    await userEvent.click(page.getByRole("button", { name: "Review" }));
     expect(applied.at(-1)?.kinds?.[0]?.stageMoves?.[0]?.from).toBe("proposal");
 
     // 3. Verify narrow 390px layout doesn't horizontally overflow the sheet container.
@@ -307,7 +307,7 @@ function Arrival(props: {
   readonly log: Array<string>;
 }) {
   useAvalonCheckOnArrival({
-    made: 4,
+    made: 400,
     draft: props.draft,
     online: true,
     refresh: () => props.log.push("refresh"),
@@ -317,15 +317,36 @@ function Arrival(props: {
 }
 
 describe("useAvalonCheckOnArrival", () => {
-  const draft = { rev: 4, problems: [], card: null };
+  const draft = { savedAt: 400, problems: [], card: null };
   it("reads a draft again that is older than the change, then checks it once", async () => {
     const log: Array<string> = [];
-    await using screen = await render(<Arrival draft={{ ...draft, rev: 3 }} log={log} />);
-    await screen.rerender(<Arrival draft={{ ...draft, rev: 3 }} log={log} />);
+    // The one discarded before it was rev 1 too, and it is still what this page last read.
+    const discarded = {
+      savedAt: 300,
+      problems: [{ place: "kinds", say: "No.", fits: [] }],
+      card: null,
+    };
+    await using screen = await render(<Arrival draft={discarded} log={log} />);
+    await screen.rerender(<Arrival draft={{ ...discarded }} log={log} />);
     expect(log).toEqual(["refresh"]);
     await screen.rerender(<Arrival draft={draft} log={log} />);
     await screen.rerender(<Arrival draft={{ ...draft }} log={log} />);
     expect(log).toEqual(["refresh", "check"]);
+  });
+  it("asks for the card of one that passed after whoever started its check left", async () => {
+    const log: Array<string> = [];
+    const report = {
+      result: "passed" as const,
+      problems: [],
+      notices: [],
+      unchecked: [],
+      states: 0,
+      ms: 0,
+      engine: "x",
+    };
+    await using screen = await render(<Arrival draft={null} log={log} />);
+    await screen.rerender(<Arrival draft={{ ...draft, report }} log={log} />);
+    expect(log).toEqual(["check"]);
   });
   it("leaves a draft alone that has problems or is being checked", async () => {
     const log: Array<string> = [];
@@ -338,6 +359,40 @@ describe("useAvalonCheckOnArrival", () => {
         log={log}
       />,
     );
-    expect(log).toEqual([]);
+    expect(log).not.toContain("check");
+  });
+});
+
+function Typed(props: { readonly log: Array<unknown> }) {
+  const form = useAvalonAdjustForm({
+    view: SAMPLE_VIEW,
+    online: false,
+    preview: () => Promise.reject(new Error("offline")),
+  });
+  props.log.push(form.patch);
+  return (
+    <>
+      <button
+        onClick={() => form.setKind("deals", (was) => ({ ...was, newStep: "Signed" }))}
+      >{`Type`}</button>
+      {/* A phone's keyboard hands over a typed stage as it closes, after what was sent was read. */}
+      <button
+        onClick={() => {
+          form.setKind("deals", (was) => avalonAddStep(SAMPLE_VIEW.kinds[0]!, was));
+          form.saved();
+        }}
+      >{`Review`}</button>
+    </>
+  );
+}
+
+describe("useAvalonAdjustForm", () => {
+  it("counts a stage as sent that was still being typed when it was", async () => {
+    const log: Array<unknown> = [];
+    await using _screen = await render(<Typed log={log} />);
+    await userEvent.click(page.getByRole("button", { name: "Type" }));
+    expect(log.at(-1)).not.toBeNull();
+    await userEvent.click(page.getByRole("button", { name: "Review" }));
+    expect(log.at(-1)).toBeNull();
   });
 });

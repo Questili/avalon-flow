@@ -13,8 +13,9 @@ import { planUndo } from "../history/describe.ts";
 import { isPausedFor } from "../service/lists.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { SOME_STAY } from "../service/told.ts";
+import { readLogged } from "../store/logged.ts";
 import { openViewer, type Held } from "../store/viewer.ts";
-import type { AddedRecord, Change, Cmd, Raw, Refusal, Stayed, Written } from "../types.ts";
+import type { AddedRecord, Change, Cmd, Refusal, Stayed, Written } from "../types.ts";
 import type { Unit } from "./sift.ts";
 import { commandsOf, staysFor, type Picked } from "./units.ts";
 
@@ -96,16 +97,8 @@ const changesOf = Effect.fn("SpaceMany.changesOf")(function* (
   for (const { rid, was, became, ...change } of rows) {
     const id = idAt.get(rid)!;
     const { row } = held.get(id)!;
-    const ever = viewer.catalog.get(row.kind)!.ever;
-    const readable = (text: string) =>
-      Object.fromEntries(
-        Object.entries(JSON.parse(text) as Record<string, Raw>).flatMap(([key, value]) => {
-          const name = key === "stage" ? key : ever.get(Number(key))?.name;
-          return name !== undefined && (asker.who.owner || name in row.cells)
-            ? [[name, value]]
-            : [];
-        }),
-      );
+    const table = viewer.catalog.get(row.kind)!;
+    const readable = (text: string) => readLogged(table, asker.who, row.cells, text);
     changes.set(id, { ...change, id, was: readable(was), became: readable(became) });
   }
   return { company, held, changes };

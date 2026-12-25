@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_CHANGE_COPY } from "@t3tools/client-runtime/avalon/engine/changeCopy";
 import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import {
   AVALON_ADJUST_CHOICES_MOST,
@@ -58,22 +59,28 @@ import {
   SelectValue,
 } from "../../components/ui/select";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../components/ui/tooltip";
-import { AvalonConfirm } from "../AvalonConfirm";
 import { avalonHookApp } from "../avalonHookApp";
 import { SPACE_VARS, SpaceHeading, SpaceSurface } from "../space/surfaces";
 import type { EngineManagePartProps } from "./engineHost";
 import { EngineIconPick } from "./EngineIconPick";
 import { intoView, ManageGap, ManageNotice } from "./engineManageParts";
-import { useOpenSettingsDraft } from "./engineSettingsDraft";
 import { avalonEngineHooks } from "./avalonEngineHooks";
+import { mayShowAgain } from "./mayShowAgain";
 
-const { useAvalonEngineAdjust } = makeAvalonEngineAdjustHooks(avalonHookApp, avalonEngineHooks);
+const { useAvalonEngineAdjust } = makeAvalonEngineAdjustHooks(avalonHookApp, {
+  ...avalonEngineHooks,
+  mayShow: mayShowAgain,
+});
 
-/** Hand-editing a Space's words, steps, choices, rule numbers, and fields shown. */
-export function EngineAdjust(props: EngineManagePartProps) {
+/** Hand-editing a Space's words, stages, choices, rule numbers, and fields shown. */
+export function EngineAdjust(
+  props: EngineManagePartProps & {
+    /** Opens the change that waits, at the revision just made or 0. */
+    readonly onReview: (made: number) => void;
+  },
+) {
   const { target, space, online } = props;
   const adjust = useAvalonEngineAdjust(target, space.space);
-  const openDraft = useOpenSettingsDraft(target);
   const [lastUndo, setLastUndo] = useState<{
     readonly version: number;
     readonly backTo: number;
@@ -97,19 +104,19 @@ export function EngineAdjust(props: EngineManagePartProps) {
       onClearUndo={() => setLastUndo(null)}
       onUndo={async (version, backTo) => {
         const done = await adjust.undo(version, backTo);
-        if (done !== null) setLastUndo(null);
+        if (done?._tag === "live") setLastUndo(null);
       }}
-      onOpenDraft={() => openDraft(space.space, 0)}
+      onReview={() => props.onReview(0)}
       onPreview={adjust.preview}
-      onApply={async (version, patch, overDraft) => {
-        const done = await adjust.apply(version, patch, overDraft);
+      onApply={async (version, patch) => {
+        const done = await adjust.apply(version, patch);
         if (done === null) return false;
         if (done._tag === "applied") {
           setLastUndo({ version: done.version, backTo: done.undoFrom, summary: done.summary });
           return true;
         }
         setLastUndo(null);
-        openDraft(space.space, done.draft.rev);
+        props.onReview(done.draft.savedAt ?? 0);
         return true;
       }}
     />
@@ -128,35 +135,27 @@ export function EngineAdjustEditor(props: {
     readonly summary: ReadonlyArray<string>;
   } | null;
   readonly onClearUndo: () => void;
-  readonly onOpenDraft: () => void;
+  readonly onReview: () => void;
   readonly onUndo: (version: number, backTo: number) => Promise<void>;
   readonly onPreview: (
     version: number,
     patch: AvalonEngineAdjustPatch,
   ) => Promise<AvalonEngineAdjustPreview | AvalonAdjustUnknown>;
-  readonly onApply: (
-    version: number,
-    patch: AvalonEngineAdjustPatch,
-    overDraft: boolean,
-  ) => Promise<boolean>;
+  readonly onApply: (version: number, patch: AvalonEngineAdjustPatch) => Promise<boolean>;
 }) {
   const { view, online, may, busy, problem, lastUndo, onPreview } = props;
   const gt = useGT();
   const m = useMessages();
   const form = useAvalonAdjustForm({ view, online, preview: onPreview });
   const { edits: draft, patch, preview, asking: previewing } = form;
-  const [confirmOverwrite, setConfirmOverwrite] = useState(false);
 
   const blocked = busy || !online || !may;
 
-  const submit = async (overDraft: boolean) => {
-    if (patch === null) return;
-    if (preview?.kind === "meaning" && view.draftWaits && !overDraft) {
-      setConfirmOverwrite(true);
-      return;
-    }
-    const ok = await props.onApply(view.version, patch, overDraft);
-    if (ok) form.saved();
+  /** One change waits at a time, and nobody's is written over from here. */
+  const held = preview?.kind === "meaning" && view.draftWaits;
+
+  const submit = async () => {
+    if (patch !== null && (await props.onApply(view.version, patch))) form.saved();
   };
 
   return (
@@ -165,11 +164,11 @@ export function EngineAdjustEditor(props: {
 
       {view.draftWaits ? (
         <Alert variant="info" data-engine-adjust-waits>
-          <AlertTitle>{m(AVALON_ENGINE_MANAGE_COPY.draftWaits)}</AlertTitle>
-          <AlertDescription>{m(AVALON_ENGINE_MANAGE_COPY.draftWaitsDetail)}</AlertDescription>
+          <AlertTitle>{m(AVALON_ENGINE_CHANGE_COPY.waits)}</AlertTitle>
+          <AlertDescription>{m(AVALON_ENGINE_CHANGE_COPY.waitsDetail)}</AlertDescription>
           <AlertAction>
-            <Button size="xs" variant="outline" onClick={props.onOpenDraft}>
-              {m(AVALON_ENGINE_MANAGE_COPY.openTheDraft)}
+            <Button size="xs" variant="outline" onClick={props.onReview}>
+              {m(AVALON_ENGINE_CHANGE_COPY.review)}
             </Button>
           </AlertAction>
         </Alert>
@@ -275,7 +274,7 @@ export function EngineAdjustEditor(props: {
               <Badge variant={preview.kind === "looks" ? "secondary" : "warning"}>
                 {preview.kind === "looks"
                   ? gt`Display only: updates now`
-                  : gt`Rules or steps: checks first`}
+                  : gt`Changes how it works: read it first`}
               </Badge>
             ) : null}
           </div>
@@ -328,40 +327,27 @@ export function EngineAdjustEditor(props: {
             </Alert>
           ) : null}
 
+          {held ? (
+            <Alert variant="info">
+              <AlertDescription>{m(AVALON_ENGINE_CHANGE_COPY.waitsStopsSaving)}</AlertDescription>
+            </Alert>
+          ) : null}
+
           <div className="flex flex-wrap items-center justify-end gap-2">
             <Button size="sm" variant="outline" disabled={busy} onClick={form.reset}>
               {gt`Discard`}
             </Button>
             <Button
               size="sm"
-              disabled={blocked || previewing || preview === null || !preview.canApply}
+              disabled={blocked || held || previewing || preview === null || !preview.canApply}
               aria-busy={busy || previewing}
-              onClick={() => void submit(false)}
+              onClick={() => void submit()}
             >
-              {preview?.kind === "looks"
-                ? gt`Save now`
-                : m(AVALON_ENGINE_MANAGE_COPY.makeDraftAndCheck)}
+              {preview?.kind === "looks" ? gt`Save` : m(AVALON_ENGINE_CHANGE_COPY.review)}
             </Button>
           </div>
         </div>
       ) : null}
-
-      <AvalonConfirm
-        ask={
-          confirmOverwrite
-            ? {
-                title: gt`Replace the waiting draft?`,
-                detail: m(AVALON_ENGINE_MANAGE_COPY.replacesDraft(view.name)),
-                action: gt`Replace draft`,
-              }
-            : null
-        }
-        onConfirm={() => {
-          setConfirmOverwrite(false);
-          void submit(true);
-        }}
-        onClose={() => setConfirmOverwrite(false)}
-      />
     </div>
   );
 }
@@ -476,7 +462,7 @@ function KindSection(props: {
       {/* Steps */}
       {kind.stages.length > 0 ? (
         <SpaceSurface className="flex flex-col gap-3 px-4 py-3.5" data-engine-adjust-stages>
-          <span className="text-xs font-medium text-muted-foreground">{gt`Steps`}</span>
+          <span className="text-xs font-medium text-muted-foreground">{gt`Stages`}</span>
           <ol className="flex flex-col gap-2">
             {draft.stages.map((stage, index) => {
               const orig = stage.id ? kind.stages.find((s) => s.id === stage.id) : undefined;
@@ -512,7 +498,7 @@ function KindSection(props: {
                     value={stage.label}
                     disabled={disabled}
                     maxLength={80}
-                    aria-label={gt`Step name`}
+                    aria-label={gt`${{ kind: kind.many }}, stage ${{ number: index + 1 }}`}
                     onChange={(e) =>
                       onChange((c) => ({
                         ...c,
@@ -550,8 +536,8 @@ function KindSection(props: {
               value={newStep}
               disabled={disabled || draft.stages.length >= AVALON_ADJUST_STEPS_MOST}
               maxLength={80}
-              placeholder={gt`Add a step`}
-              aria-label={gt`New step name`}
+              placeholder={gt`Add a stage`}
+              aria-label={gt`${{ kind: kind.many }}, new stage`}
               onChange={(e) => {
                 const words = e.target.value;
                 onChange((c) => ({ ...c, newStep: words }));
@@ -577,7 +563,7 @@ function KindSection(props: {
 
           {removedStages.map((removed) => {
             const chosen = draft.stageMoves[removed.id] ?? "";
-            const chosenLabel = takes.find((s) => s.id === chosen)?.label ?? gt`Pick a step`;
+            const chosenLabel = takes.find((s) => s.id === chosen)?.label ?? gt`Pick a stage`;
             return (
               <div
                 key={removed.id}
@@ -585,7 +571,7 @@ function KindSection(props: {
                 data-engine-stage-move={removed.id}
               >
                 <p className="text-xs text-foreground">
-                  {gt`${{ count: removed.records }} ${{ what: (removed.records === 1 ? kind.one : kind.many).toLowerCase() }} at “${{ step: removed.label }}”. Move to:`}
+                  {gt`${{ count: removed.records }} ${{ what: (removed.records === 1 ? kind.one : kind.many).toLowerCase() }} at “${{ stage: removed.label }}”. Move to:`}
                 </p>
                 <Select
                   value={chosen}

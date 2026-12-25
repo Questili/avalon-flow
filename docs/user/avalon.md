@@ -11,7 +11,7 @@ coding agent you set up then can't connect, add it again from Settings. On GitHu
 
 A [Space](./avalon-spaces.md) holds what your company keeps track of, such as jobs, orders or bills.
 On your phone, tap **All Spaces** (the grid at the top of Notifications, behind the bell on Chats) to open any Space you can see, and
-**Being built** drafts for owners. Pin up to three there to keep them in the bottom bar, after
+for owners those **Not live yet**. Pin up to three there to keep them in the bottom bar, after
 **Home**, **Chats** and **Files**. Until you choose, the bar has the two with the most waiting on you or the most of your own open work.
 
 To search on your phone, pull down at the top of Chats and type. It finds conversations; tap
@@ -22,8 +22,8 @@ On the web and desktop, **Home**, **Search** and **Files** sit at the top of the
 **Spaces** come the Spaces you can open. Move one up or down, or hide it for yourself, from its
 **…** menu; the **…** beside **Spaces** puts your order back. **Scheduled** sits below them. In a
 narrow window, the menu at the top left opens the sidebar. The **+** beside Spaces opens your chat
-with your Chief of staff, where you can ask for a new Space. Owners also see **Drafts** for Spaces
-being built, and **Archived** for Spaces put away.
+with your Chief of staff, where you can ask for a new Space. Owners also see **Not live yet** for
+Spaces being built, and **Archived** for Spaces put away.
 **Settings** is the gear at the bottom left on the web and the desktop app, and the gear on Chats on
 the phone and in a narrow window. It opens over whatever you're looking at; close it to carry on
 where you were. What you see in each depends on your place in the team; see
@@ -429,7 +429,7 @@ revokes all their keys. If you made a key before keys were tied to a device, mak
 
 **Chats** and **Files** stay fixed. Everything else your company keeps is a Space, with its own
 records, steps, rules, totals and roles. Ask your Chief of staff for one in your own words. See
-[Spaces](./avalon-spaces.md) for how to try a draft, publish it, give teammates roles, change it, go
+[Spaces](./avalon-spaces.md) for how to try one, publish it, give teammates roles, change it, go
 back to an earlier version, pause or archive it, and [Bringing records into a
 Space](./avalon-import.md) for spreadsheets and bank statements.
 
