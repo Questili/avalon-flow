@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/global-date -- Pure view helpers format a mail thread's date outside an Effect runtime.
+import { type AvalonCardBar, avalonQuestionBar } from "./avalonCardBar.ts";
 import { mSource, msg, part, plural, select, type M } from "gt-i18n";
 import {
   avalonClaimText,
@@ -188,8 +189,6 @@ function choiceDraft(
 }
 
 export interface AvalonSendView {
-  /** "Email from owner@company.com", "Event in Google Calendar". */
-  readonly heading: string;
   /** Labelled lines, in order: From, Account, To, Cc, Subject; or Event, Calendar, Invites. */
   readonly lines: ReadonlyArray<{ readonly label: string; readonly value: string }>;
   /** The From and Account lines of `lines`, which an editor shows as the card does. */
@@ -547,17 +546,8 @@ function avalonSendView(
 ): AvalonSendView {
   // Cards from before accounts carry only the account, in `from`.
   const account = send.account === undefined ? send.from : send.account;
-  const legacy = send.account === undefined ? (send.from === null ? "" : ` from ${send.from}`) : "";
-  const heading =
-    send.action === "event"
-      ? `Event in ${send.service}${legacy}`
-      : send.action === "call"
-        ? `${send.service}${legacy}`
-        : send.outcome?.state === "sent"
-          ? `${send.action === "reply" ? "Reply sent" : "Email sent"}${legacy}`
-          : `${send.action === "reply" ? "Reply in this thread" : "New email"}${legacy}`;
   const fromLines =
-    send.account === undefined || send.from === null
+    send.from === null
       ? []
       : [
           { label: "From", value: fromLabel(send.from, send.fromName) },
@@ -569,9 +559,7 @@ function avalonSendView(
     send.action === "event"
       ? [
           { label: "Event", value: send.subject },
-          ...(send.account === undefined || account === null
-            ? []
-            : [{ label: "Calendar", value: account }]),
+          ...(account === null ? [] : [{ label: "Calendar", value: account }]),
           { label: "Invites", value: send.to.length === 0 ? "No one" : send.to.join(", ") },
         ]
       : send.action === "call"
@@ -584,7 +572,6 @@ function avalonSendView(
           ];
   const choices = send.fromChoices ?? [];
   return {
-    heading,
     lines,
     from: send.action === "email" || send.action === "reply" ? fromLines : [],
     thread:
@@ -797,6 +784,7 @@ export function avalonChoiceCardView(
     label: line(option.label),
     action: option.action === undefined ? null : line(option.action.line),
     kind: option.kind ?? null,
+    refusal: option.refusal ?? null,
     stopsAgent: option.action?.stopsAgent === true,
   }));
   // The server repeats each option's action line in `detail` for older clients; shown here once.
@@ -986,43 +974,25 @@ export function avalonChoicePhase(view: AvalonChoiceCardView, nowMs: number): Av
 }
 
 export const AVALON_CHOICE_DISMISS_COPY = {
-  dismiss: "Dismiss",
-  dismissName: "Dismiss this question without choosing",
   dismissed: "Dismissed",
   undo: "Undo",
   undoName: "Undo dismiss and show the question again",
 } as const;
 
-const DISMISS_NEGATIVE_OPTION = /^(?:cancel|decline|not now|dismiss|don['’]t send)$/i;
-
-const hasNegativeOption = (
-  options: ReadonlyArray<{ readonly kind?: string | null; readonly label: string }> | undefined,
-) =>
-  options?.some(
-    (option) => option.kind === "no" || DISMISS_NEGATIVE_OPTION.test(option.label.trim()),
-  ) ?? false;
-
 /**
- * Whether the viewer is offered Dismiss: an open card that asks them, not a Confirm for
- * something leaving the company or any card that already offers Cancel/Decline/Not now/Don't send.
+ * Whether the viewer may close it without choosing: an open card that asks them, not a Confirm for
+ * something leaving the company, nor any that already has a no.
  */
-export function avalonChoiceDismissible(
-  view: Pick<AvalonChoiceCardView, "send" | "awaiting"> & {
-    readonly options?: ReadonlyArray<{ readonly kind?: string | null; readonly label: string }>;
-  },
+export const avalonChoiceDismissible = (
+  view: Pick<AvalonChoiceCardView, "send" | "awaiting" | "options">,
   phase: AvalonChoicePhase,
   viewerPersonId: AvalonPersonId | null,
-  buttons?: ReadonlyArray<{ readonly kind?: string | null; readonly label: string }>,
-): boolean {
-  return (
-    phase === "open" &&
-    view.send === null &&
-    viewerPersonId !== null &&
-    view.awaiting.includes(viewerPersonId) &&
-    !hasNegativeOption(view.options) &&
-    !hasNegativeOption(buttons)
-  );
-}
+): boolean =>
+  phase === "open" &&
+  view.send === null &&
+  viewerPersonId !== null &&
+  view.awaiting.includes(viewerPersonId) &&
+  !view.options.some((option) => option.kind === "no");
 
 /**
  * A dismissed card's one line, and whether it offers Undo: the dismisser's says "Dismissed" with
@@ -1116,22 +1086,14 @@ const saysOnlyChoice = (view: Pick<AvalonChoiceCardView, "answer" | "outcome">) 
   view.answer !== null &&
   view.outcome?.title.replace(/\.+$/u, "") === `You chose “${view.answer.label}”`;
 
-/** "Undone by you at 9:52 AM.", or by name on another day: under a taken default's note. */
-export function avalonChoiceUndoneLine(
+/** "Undone by you.", or by name: under a taken default's note. */
+export const avalonChoiceUndoneLine = (
   view: Pick<AvalonChoiceCardView, "undone">,
   viewerPersonId: AvalonPersonId | null,
-  now: Date = avalonNow(),
-): string | null {
-  const { undone } = view;
-  if (undone === null) return null;
-  const at = new Date(undone.atMs);
-  const who = undone.personId === viewerPersonId ? "you" : undone.name;
-  const when =
-    at.toDateString() === now.toDateString()
-      ? `at ${formatAvalonWhen(at, "time")}`
-      : `on ${formatAvalonWhen(at, "dayTime")}`;
-  return `Undone by ${who} ${when}.`;
-}
+): string | null =>
+  view.undone === null
+    ? null
+    : `Undone by ${view.undone.personId === viewerPersonId ? "you" : view.undone.name}.`;
 
 /**
  * A settled card's Undo for this viewer: shown to a current owner or co-owner only (unknown kind
@@ -1594,79 +1556,78 @@ type AvalonChoiceSend<I, A> = (value: {
   readonly input: I;
 }) => Promise<AtomCommandResult<A, unknown>>;
 
-// The inline card: three parts a person reads top to bottom, and a settled card's one line.
+const AVALON_SEND_EDITS = msg("Send with edits");
 
-type AvalonChoiceOption = AvalonChoiceCardView["options"][number];
-
-export interface AvalonChoiceInlineView {
-  readonly widgetId: AvalonChoiceCardView["widgetId"];
-  readonly revision: number;
-  /** Who asks, and the question in one line. */
-  readonly ask: {
-    readonly by: string | null;
-    readonly question: string;
-    /** A send card's "Email from …"; null on a plain question. */
-    readonly heading: string | null;
-  };
-  /** What it is about: a send's labelled lines and words, or the question's detail. */
-  readonly content: {
-    readonly lines: ReadonlyArray<{ readonly label: string; readonly value: string }>;
-    readonly text: string | null;
-    /** A mail's words a person may change in place before Confirm; null on any other card. */
-    readonly editable: AvalonSendEditDraft | null;
-  };
-  /** The yes and the no of a yes/no card, and every other choice. */
-  readonly actions: {
-    readonly confirm: AvalonChoiceOption | null;
-    readonly decline: AvalonChoiceOption | null;
-    readonly others: ReadonlyArray<AvalonChoiceOption>;
-  };
-}
-
-export function avalonChoiceInlineView(view: AvalonChoiceCardView): AvalonChoiceInlineView {
-  const confirm = view.options.find((option) => option.kind === "yes") ?? null;
-  const decline = view.options.find((option) => option.kind === "no") ?? null;
-  return {
-    widgetId: view.widgetId,
-    revision: view.revision,
-    ask: { by: view.askedBy, question: view.question, heading: view.send?.heading ?? null },
-    content:
-      view.send === null
-        ? { lines: [], text: view.detail, editable: null }
-        : { lines: view.send.lines, text: view.send.body, editable: view.send.edit },
-    actions: {
-      confirm,
-      decline,
-      others: view.options.filter((option) => option !== confirm && option !== decline),
-    },
-  };
-}
-
-/** The person changed the mail's words in place: Send then sends their words. */
-export function avalonChoiceInlineDirty(
-  original: AvalonSendEditDraft | null,
-  edited: AvalonSendEditDraft | null,
-): boolean {
-  if (original === null || edited === null) return false;
-  return (
-    original.to !== edited.to ||
-    original.cc !== edited.cc ||
-    original.subject !== edited.subject ||
-    original.body !== edited.body
-  );
-}
-
-/** Shared copy: resolve each with the app's `m`. */
-export const AVALON_CHOICE_INLINE_COPY = {
-  dockHeading: {
-    approval: msg("Review before confirming"),
-    question: msg("Question for you"),
-  },
-  feedbackUnavailable: msg("This device can’t send feedback."),
-  feedbackFailed: msg("Couldn’t send feedback."),
-  replyInChat: msg("Reply in chat"),
-  sendEdits: msg("Send with edits"),
+/** The mail editor's rows under "…". Any other id is an answer's own, which may be any word. */
+export const AVALON_SEND_EDIT_ROW = {
+  edit: "avalon:edit",
+  save: "avalon:save",
+  discard: "avalon:discard",
 } as const;
+
+/** A card's options as its bar: a mail's yes sends the words on screen, and Edit sits under "…". */
+export function avalonChoiceBar(
+  choice: Pick<AvalonChoiceCardView, "send">,
+  options: AvalonChoiceCardView["options"],
+  dismissible: boolean,
+  mail: {
+    readonly editable: boolean;
+    readonly editing: AvalonSendEditing | null;
+    readonly controls: ReturnType<typeof avalonSendEditControls> | null;
+    readonly ticked: AvalonSendTry | null;
+  },
+  resolve: M = mSource,
+): AvalonCardBar {
+  const { controls, ticked } = mail;
+  const dirty = avalonSendEditDirty(choice, mail.editing);
+  const bar = avalonQuestionBar(
+    options.map((option) => {
+      const edits = dirty && option.kind === "yes";
+      return {
+        ...option,
+        label: edits ? resolve(AVALON_SEND_EDITS) : option.label,
+        line: option.action,
+        main: option.kind === "yes",
+        disabled: edits
+          ? controls?.send.disabled === true
+          : avalonSendCheckPending(choice, ticked, option.id),
+      };
+    }),
+    dismissible,
+    resolve,
+  );
+  return {
+    ...bar,
+    // The card's own facts say it already; a line stays as its button's hint.
+    lines: [],
+    rows: [
+      ...(controls !== null
+        ? [
+            { id: AVALON_SEND_EDIT_ROW.save, icon: "save" as const, ...controls.save },
+            { id: AVALON_SEND_EDIT_ROW.discard, icon: "remove" as const, ...controls.discard },
+          ]
+        : mail.editable
+          ? [
+              {
+                id: AVALON_SEND_EDIT_ROW.edit,
+                icon: "edit" as const,
+                label: AVALON_SEND_EDIT_COPY.edit,
+              },
+            ]
+          : []),
+      ...bar.rows,
+    ],
+  };
+}
+
+/** The mail's words on screen aren't the ones the card holds: Send then sends them. */
+export const avalonSendEditDirty = (
+  choice: Pick<AvalonChoiceCardView, "send">,
+  editing: AvalonSendEditing | null,
+): boolean =>
+  editing !== null &&
+  choice.send?.edit != null &&
+  avalonSendEditUnsaved({ ...editing, opened: choice.send.edit });
 
 export type AvalonReviewStatusTone = "done" | "declined" | "failed" | "dismissed" | "lapsed";
 
@@ -1710,25 +1671,24 @@ export function avalonReviewStatusLine(
   };
 }
 
-/** The folded line's two halves. What came of a tap says it all, so what was asked isn't said beside it. */
+/** The folded line's two halves: what became of it, and what it was about when that says too little. */
 export function avalonReviewStatusSaid(
   view: AvalonChoiceCardView,
   line: AvalonReviewStatusLine,
   said: {
-    readonly question: string;
+    /** "Email to anita@…", for a mail. */
+    readonly about: string | null;
     readonly ended: string | null;
     readonly undone: string | null;
   },
 ): { readonly status: string; readonly summary: string | null } {
   const answer = view.send?.answer;
-  if (answer?.warn === true) return { status: answer.text, summary: said.question };
-  if (said.undone !== null) return { status: said.undone, summary: said.question };
-  const isOutcome =
-    view.outcome !== null && (said.ended === null || said.ended === view.outcome.text);
+  if (answer?.warn === true) return { status: answer.text, summary: said.about };
+  if (said.undone !== null) return { status: said.undone, summary: said.about };
   const status = said.ended ?? line.text;
   // "Set" or "Started" alone leaves out who and when, which its text says.
-  const bare = isOutcome && status === view.outcome?.title && !status.includes(" ");
-  return { status, summary: bare ? view.outcome.text : isOutcome ? null : said.question };
+  const bare = view.outcome !== null && status === view.outcome.title && !status.includes(" ");
+  return { status, summary: bare ? view.outcome.text : said.about };
 }
 
 /**

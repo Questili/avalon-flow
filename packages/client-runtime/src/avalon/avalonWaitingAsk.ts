@@ -13,7 +13,6 @@ export interface AvalonWaitingAskView {
   readonly options: ReadonlyArray<{
     readonly optionId: string;
     readonly label: string;
-    readonly isDefault: boolean;
   }>;
   /** The host's one status line for the ask, as sent. */
   readonly status: string | null;
@@ -48,11 +47,7 @@ export function avalonWaitingAskView(
   return {
     target: { widgetId: item.widgetId, revision: ask.revision },
     line,
-    options: ask.options.map((option) => ({
-      optionId: option.optionId,
-      label: option.label,
-      isDefault: option.label === ask.default,
-    })),
+    options: ask.options,
     status: item.status ?? null,
   };
 }

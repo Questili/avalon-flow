@@ -487,7 +487,7 @@ it("a held call always names its tool, and nothing it is given hides that or the
   expect(inView(screen.getByText("$50,000").element())).toBe(true);
   expect(inView(tool.element())).toBe(true);
   expect(inView(page.getByRole("button", { name: "Confirm" }).element())).toBe(true);
-  expect(inView(page.getByRole("button", { name: "Cancel" }).element())).toBe(true);
+  expect(inView(page.getByRole("button", { name: "No", exact: true }).element())).toBe(true);
   expect(errors.mock.calls.flat().join(" ")).not.toMatch(/same key/);
 });
 
@@ -547,6 +547,12 @@ it("a held call's claim can't speak as the card, no value reads reversed, and mo
   await expect.element(page.getByRole("button", { name: "Confirm" })).toBeEnabled();
 });
 
+/** Presses a row under the card's "…". */
+const pressMore = async (name: string) => {
+  await userEvent.click(page.getByRole("button", { name: "More" }));
+  await userEvent.click(page.getByRole("menuitem", { name }));
+};
+
 /** The From line, as the card's term and its value. */
 const fromLine = () => page.getByRole("definition").filter({ hasText: "ambermill.example" });
 
@@ -566,6 +572,8 @@ describe("a mail card's Edit", () => {
       null,
     );
     await using screen = await render(view());
+    await expect.element(page.getByLabelText("To")).not.toBeInTheDocument();
+    await pressMore("Edit");
 
     const to = page.getByLabelText("To");
     await expect.element(to).toHaveValue("anita@orbitdental.example");
@@ -623,16 +631,20 @@ describe("a mail card's Edit", () => {
   it("saves or discards edits without sending, and isn't offered to one who can't send", async () => {
     setup();
     await using screen = await render(view());
+    await pressMore("Edit");
     await userEvent.type(page.getByLabelText("Subject"), " for November");
-    await userEvent.click(page.getByRole("button", { name: "Discard edits" }));
+    await pressMore("Discard edits");
     await expect.element(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+    await expect.element(page.getByLabelText("Subject")).not.toBeInTheDocument();
+    await pressMore("Edit");
     await expect.element(page.getByLabelText("Subject")).toHaveValue("Invoice");
     expect(state.sent).toHaveLength(0);
     expect(state.saved).toHaveLength(0);
 
     // Save keeps the words on the card for its Confirm; nothing is sent.
     await userEvent.type(page.getByLabelText("Subject"), " for November");
-    await userEvent.click(page.getByRole("button", { name: "Save", exact: true }));
+    await pressMore("Save");
+    await pressMore("Edit");
     await expect.element(page.getByLabelText("Subject")).toHaveValue("Invoice for November");
     expect(state.saved).toEqual([
       {
@@ -651,8 +663,8 @@ describe("a mail card's Edit", () => {
     // Edit again before the saved card's update arrives: the saved words stay in place, and Discard
     // resets the card the save made, however late that update is.
     await userEvent.type(page.getByLabelText("Subject"), "!");
-    await userEvent.click(page.getByRole("button", { name: "Discard edits" }));
-    await expect.element(page.getByLabelText("Subject")).toHaveValue("Invoice");
+    await pressMore("Discard edits");
+    await expect.element(page.getByLabelText("Subject")).not.toBeInTheDocument();
     expect(state.saved[1]).toEqual({
       orgId: "org-1",
       widgetId: "choice:m1",
@@ -666,9 +678,10 @@ describe("a mail card's Edit", () => {
       view(mail({ revision: 5, send: { subject: "Invoice for November", edited } })),
     );
     await expect.element(screen.getByText("Edited by you")).toBeVisible();
+    await pressMore("Edit");
     await expect.element(page.getByLabelText("Subject")).toHaveValue("Invoice for November");
     await userEvent.type(page.getByLabelText("Subject"), "!");
-    await userEvent.click(page.getByRole("button", { name: "Discard edits" }));
+    await pressMore("Discard edits");
     expect(state.saved[2]).toEqual({
       orgId: "org-1",
       widgetId: "choice:m1",
@@ -679,6 +692,7 @@ describe("a mail card's Edit", () => {
     // Hiding the tab saves the words and the editor stays. The save's answer lands before the
     // card's update does, and Discard edits still puts the draft back on the saved card.
     await screen.rerender(view(mail({ revision: 6 })));
+    await pressMore("Edit");
     await userEvent.type(page.getByLabelText("Subject"), ", again");
     {
       using _hidden = hideTab();
@@ -687,7 +701,7 @@ describe("a mail card's Edit", () => {
     expect(state.saved[3]).toMatchObject({ revision: 6, edit: { subject: "Invoice, again" } });
     await expect.element(page.getByLabelText("Subject")).toHaveValue("Invoice, again");
     await userEvent.type(page.getByLabelText("Subject"), "!");
-    await userEvent.click(page.getByRole("button", { name: "Discard edits" }));
+    await pressMore("Discard edits");
     expect(state.saved[4]).toEqual({
       orgId: "org-1",
       widgetId: "choice:m1",
@@ -708,7 +722,7 @@ describe("a mail card's Edit", () => {
     );
     await expect.element(screen.getByText(/may already have gone/)).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
-    await expect.element(page.getByRole("button", { name: "Don't send" })).toBeEnabled();
+    await expect.element(page.getByRole("button", { name: "No", exact: true })).toBeEnabled();
     const tick = page.getByRole("checkbox", { name: "I've checked the sent mail" });
     await userEvent.click(tick);
     await expect.element(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
@@ -719,6 +733,7 @@ describe("a mail card's Edit", () => {
     );
     await expect.element(tick).not.toBeChecked();
     await expect.element(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
+    await pressMore("Edit");
     await userEvent.fill(
       page.getByLabelText("Mail message", { exact: true }),
       "Hi Anita,\nResending the invoice.\nRhea",
@@ -754,6 +769,7 @@ describe("a mail card's Edit", () => {
     );
     await expect.element(fromLine().first()).toHaveTextContent(`Ambermill Billing <${BILLING}>`);
     await expect.element(screen.getByText("Account", { exact: true })).toBeVisible();
+    await pressMore("Edit");
     await expect
       .element(page.getByLabelText("Quoted message"))
       .toHaveTextContent("On Mon, Anita wrote: > Could you resend the invoice?");
@@ -777,6 +793,7 @@ describe("a mail card's Edit", () => {
       null,
     );
     await using screen = await render(view());
+    await pressMore("Edit");
     await userEvent.fill(
       page.getByLabelText("Mail message", { exact: true }),
       "Hi Anita,\nThe invoice is attached.\nRhea\nPS: GST is on page 2.",
@@ -812,6 +829,7 @@ describe("a mail card's Edit", () => {
     });
     {
       await using _left = await render(view());
+      await pressMore("Edit");
       await userEvent.type(page.getByLabelText("Subject"), " for November");
     }
     expect(state.saved).toEqual([
@@ -832,7 +850,7 @@ describe("a mail card's Edit", () => {
       .toHaveTextContent("This card changed or was answered. Look at it again.");
     await expect.element(fromLine().last()).toHaveTextContent(BILLING);
     expect(state.saved).toHaveLength(1);
-    await userEvent.click(page.getByRole("button", { name: "Save", exact: true }));
+    await pressMore("Save");
     expect(state.saved[1]).toMatchObject({
       revision: 3,
       edit: { subject: "Invoice for November" },
@@ -860,7 +878,7 @@ const asked = (change: Record<string, unknown> = {}): AvalonWidget =>
     ...change,
   }) as never;
 describe("an agent's open question", () => {
-  it("marks a taken default's note Undone, with who and when, once it is put back", async () => {
+  it("marks a taken default's note Undone, with who, once it is put back", async () => {
     setup();
     const note = (personId: string, name: string) =>
       asked({
@@ -882,15 +900,14 @@ describe("an agent's open question", () => {
         },
       });
     await using screen = await render(view(note("rhea", "Rhea Kapoor")));
-    await expect.element(page.getByText(/^Undone by you at .+\.$/)).toBeVisible();
+    await expect.element(page.getByText("Undone by you.")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Undo" })).not.toBeInTheDocument();
     await screen.rerender(view(note("zoya", "Zoya Sheikh")));
-    await expect.element(page.getByText(/^Undone by Zoya Sheikh at .+\.$/)).toBeVisible();
+    await expect.element(page.getByText("Undone by Zoya Sheikh.")).toBeVisible();
   });
 
   it("dismisses without choosing, collapses to Dismissed with Undo, and opens again on Undo", async () => {
     setup();
-    const question = "Can we close Design the booking flow screens?";
     const dismissed = (personId: string, name: string) =>
       asked({
         revision: 2,
@@ -902,15 +919,12 @@ describe("an agent's open question", () => {
         },
       });
     await using screen = await render(view(asked()));
-    await userEvent.click(
-      page.getByRole("button", { name: "Dismiss this question without choosing" }),
-    );
+    await userEvent.click(page.getByRole("button", { name: "Dismiss", exact: true }));
     expect(state.acted).toMatchObject([
       { widgetId: "choice:q1", revision: 1, actionId: "dismiss" },
     ]);
     await screen.rerender(view(dismissed("rhea", "Rhea Rao")));
     await expect.element(page.getByText("Dismissed", { exact: true })).toBeVisible();
-    await expect.element(page.getByText(question, { exact: false })).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Keep open" })).not.toBeInTheDocument();
     await userEvent.click(
       page.getByRole("button", { name: "Undo dismiss and show the question again" }),
@@ -927,10 +941,10 @@ describe("an agent's open question", () => {
     await expect.element(page.getByRole("button", { name: /^Dismiss/ })).not.toBeInTheDocument();
   });
 
-  it("Don't send answers a mail's card at once", async () => {
+  it("No answers a mail's card at once", async () => {
     setup();
     await using _screen = await render(view());
-    await userEvent.click(page.getByRole("button", { name: "Don't send" }));
+    await userEvent.click(page.getByRole("button", { name: "No", exact: true }));
     await vi.waitFor(() => expect(state.acted).toHaveLength(1));
     expect(state.acted[0]).toMatchObject({ widgetId: "choice:m1", value: "option-2" });
   });
@@ -1523,7 +1537,7 @@ describe("an ended ask card", () => {
     await expect
       .element(
         screen.getByRole("button", {
-          name: /You replied: “Leave it, the fee is theirs to cover\.”.*Correct the Juniper Cold Chain payment\?/,
+          name: "You replied: “Leave it, the fee is theirs to cover.”",
         }),
       )
       .toBeVisible();

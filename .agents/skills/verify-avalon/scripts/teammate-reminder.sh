@@ -84,36 +84,34 @@ done
 sleep 2
 expect_in "$(kv push sent | rg "/eeeeee" | rg -F "Reminder: $WHAT" || true)" "Reminder:" "Zoya's phone didn't ring for it"
 
-# Due, her card offers every tap, and each one works for her.
+# Due, her card offers every tap, and each one works for her. All but two are under its "…".
+more() {
+  kv as zoya web click --name More --within "$WHAT" >/dev/null &&
+    kv as zoya web click --name "$1" --role menuitem >/dev/null
+}
 kv as zoya web open chat:chief >/dev/null
-if ! kv as zoya web wait "Tomorrow 9" >/dev/null; then
+if ! kv as zoya web wait "Snooze 1 hour" >/dev/null; then
   # It failed only in long runs: say what the card and her page held, for the next one.
   kv db "select widget_id, closed_at, revision, state_json from avalon_widgets where state_json like '%$WHAT%'" >&2
   kv as zoya web snapshot 2>&1 | tail -40 >&2
   fail "Zoya's due reminder card never showed"
 fi
 card="$(kv as zoya web snapshot --full)"
-# The same 9am action uses the device's 12- or 24-hour clock.
-tomorrow="Snooze this reminder to tomorrow at 9:00"
-if contains "$card" "Snooze this reminder to tomorrow at 9 AM"; then
-  tomorrow="Snooze this reminder to tomorrow at 9 AM"
-fi
-for name in "Change this with your agent" "Snooze this reminder for 10 minutes" \
-  "Snooze this reminder for an hour" "$tomorrow" "Mark this reminder done"; do
+for name in "Snooze this reminder for an hour" "Mark this reminder done"; do
   expect_in "$card" "$name" "Zoya's due reminder has no \"$name\""
 done
-kv as zoya web click --name "Snooze this reminder for 10 minutes" --within "$WHAT" >/dev/null
+more "Snooze 10 min" || fail "Zoya has no Snooze 10 min on her reminder"
 wait_state "$ITEM" snoozed "Zoya's Snooze didn't snooze her reminder"
 snoozed_until() { q "select json_extract(snapshot_json, '\$.snoozedUntil') from avalon_deferral_runs where item_id = '$ITEM'"; }
 soon="$(snoozed_until)"
-kv as zoya web click --name "$tomorrow" --within "$WHAT" >/dev/null || fail "no Tomorrow 9:00 after a snooze"
+more "Tomorrow 9" || fail "no Tomorrow 9:00 after a snooze"
 for _ in $(seq 1 15); do
   [[ "$(snoozed_until)" != "$soon" ]] && break
   sleep 1
 done
 # Tomorrow at 9:00 is at least nine hours past a ten-minute snooze.
 (($(snoozed_until) > soon + 8 * 3600000)) || fail "Zoya's Tomorrow 9:00 didn't move her reminder ($soon to $(snoozed_until))"
-kv as zoya web click --name "Change this with your agent" --within "$WHAT" >/dev/null || fail "Zoya has no Change on her reminder"
+more Change || fail "Zoya has no Change on her reminder"
 for _ in $(seq 1 15); do
   [[ "$(q "select count(*) from avalon_messages where chat_id = '$CHAT' and kind = 'widget_action' and body like '%\"change\"%'")" -ge 1 ]] && break
   sleep 1

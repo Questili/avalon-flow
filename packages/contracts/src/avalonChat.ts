@@ -619,8 +619,13 @@ export type AvalonReaction = typeof AvalonReaction.Type;
 export const AvalonChoiceOption = Schema.Struct({
   optionId: AvalonTrimmedText.check(Schema.isMaxLength(40)),
   label: AvalonTrimmedText.check(Schema.isMaxLength(80)),
-  // Marks the yes/no pair a 👍/👎 reaction can answer.
+  // Marks a yes/no question's two answers; clients say a plain no as "No".
   kind: Schema.optional(Schema.Literals(["yes", "no"])),
+  /**
+   * A refusal that is more than a plain no to this one question, so it always reads as written:
+   * the agent's own words, which are its answer, or one that lasts ("Not a billing sender").
+   */
+  refusal: Schema.optionalKey(Schema.Literals(["own_words", "lasting"])),
   /** Set by the server when a tap on this option runs a fixed action: what it does, in its words. */
   action: Schema.optionalKey(
     Schema.Struct({

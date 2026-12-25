@@ -20,6 +20,7 @@ import { leadTool, type Lead } from "../work/leadWork.ts";
 import { writeActor } from "./agentActor.ts";
 import * as DocItems from "./docItems.ts";
 import { AvalonFiles } from "./AvalonFiles.ts";
+import { yesNo } from "../widgets/choiceCard.ts";
 
 export const FolderInput = Schema.Struct({ parentId: AvalonFileId, name: AvalonFileName });
 export const RenameInput = Schema.Struct({ id: AvalonFileId, name: AvalonFileName });
@@ -77,7 +78,7 @@ const hold = Effect.fn("AvalonFiles.hold")(function* (
       const render = () => ({
         question,
         detail: fullDetail,
-        options: choices.map(({ label }) => ({ label })),
+        options: yesNo(choices),
         plans: choices,
         blocks: {
           v: 1 as const,
