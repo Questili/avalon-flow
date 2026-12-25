@@ -284,6 +284,11 @@ it.effect(
         yield* fs.writeFileString(path.join(chat, "keep.md"), "Chat document");
         // Disallowed / agent-config files must be ignored during import.
         yield* fs.writeFileString(path.join(legacyDir, "CLAUDE.md"), "Ignore me");
+        const withSecret = path.join(legacyDir, "MEMORY.md");
+        yield* fs.writeFileString(withSecret, `Invented key: ghp_${"a1B2".repeat(9)}\n`);
+        const refused = yield* memory.items(orgA).pipe(Effect.flip);
+        expect(refused).toMatchObject({ operation: "importSecretScan" });
+        yield* fs.remove(withSecret);
 
         const items = yield* memory.items(orgA);
         expect(items.map((item) => item.head.id)).toEqual(["clm-legacy"]);
