@@ -53,23 +53,32 @@ const LATIN_1 =
 /** The names a browser also reads without their semicolon. */
 const OLD_ENTITIES: ReadonlyMap<string, string> = new Map([
   ...LATIN_1.split(" ").map((name, at) => [name, String.fromCharCode(160 + at)] as const),
-  ...Object.entries({ amp: "&", gt: ">", lt: "<", quot: '"', shy: "" }),
+  ...Object.entries({ amp: "&", AMP: "&", gt: ">", lt: "<", quot: '"', shy: "" }),
 ]);
+/** HTML 4's other names, and the punctuation HTML 5 adds that a page is likely to use. */
 const SYMBOLS =
-  "apos ' lsquo ‘ rsquo ’ sbquo ‚ ldquo “ rdquo ” bdquo „ ndash – mdash — hellip … bull • prime ′ Prime ″ permil ‰ larr ← uarr ↑ rarr → darr ↓ harr ↔ check ✓ cross ✗ minus − ne ≠ le ≤ ge ≥ asymp ≈ infin ∞ euro € trade ™";
+  "apos ' lsquo ‘ rsquo ’ sbquo ‚ ldquo “ rdquo ” bdquo „ lsaquo ‹ rsaquo › ndash – mdash — hellip … bull • dagger † Dagger ‡ permil ‰ prime ′ Prime ″ oline ‾ frasl ⁄ euro € trade ™ " +
+  "Alpha Α Beta Β Gamma Γ Delta Δ Epsilon Ε Zeta Ζ Eta Η Theta Θ Iota Ι Kappa Κ Lambda Λ Mu Μ Nu Ν Xi Ξ Omicron Ο Pi Π Rho Ρ Sigma Σ Tau Τ Upsilon Υ Phi Φ Chi Χ Psi Ψ Omega Ω " +
+  "alpha α beta β gamma γ delta δ epsilon ε zeta ζ eta η theta θ iota ι kappa κ lambda λ mu μ nu ν xi ξ omicron ο pi π rho ρ sigmaf ς sigma σ tau τ upsilon υ phi φ chi χ psi ψ omega ω thetasym ϑ upsih ϒ piv ϖ " +
+  "OElig Œ oelig œ Scaron Š scaron š Yuml Ÿ fnof ƒ circ ˆ tilde ˜ weierp ℘ image ℑ real ℜ alefsym ℵ " +
+  "larr ← uarr ↑ rarr → darr ↓ harr ↔ crarr ↵ lArr ⇐ uArr ⇑ rArr ⇒ dArr ⇓ hArr ⇔ " +
+  "forall ∀ part ∂ exist ∃ empty ∅ nabla ∇ isin ∈ notin ∉ ni ∋ prod ∏ sum ∑ minus − lowast ∗ radic √ prop ∝ infin ∞ ang ∠ and ∧ or ∨ cap ∩ cup ∪ int ∫ there4 ∴ sim ∼ cong ≅ asymp ≈ ne ≠ equiv ≡ le ≤ ge ≥ sub ⊂ sup ⊃ nsub ⊄ sube ⊆ supe ⊇ oplus ⊕ otimes ⊗ perp ⊥ sdot ⋅ lceil ⌈ rceil ⌉ lfloor ⌊ rfloor ⌋ lang ⟨ rang ⟩ loz ◊ spades ♠ clubs ♣ hearts ♥ diams ♦ " +
+  "check ✓ cross ✗ star ☆ starf ★ excl ! num # dollar $ percnt % lpar ( rpar ) ast * plus + comma , period . sol / colon : semi ; equals = quest ? commat @ lsqb [ bsol \\ rsqb ] lowbar _ lcub { verbar | rcub }";
 const ENTITIES: ReadonlyMap<string, string> = new Map([
   ...OLD_ENTITIES,
   ...[...SYMBOLS.matchAll(/(\w+) (\S)/g)].map(([, name, symbol]) => [name!, symbol!] as const),
+  ..."ensp emsp emsp13 emsp14 numsp puncsp thinsp hairsp NewLine Tab"
+    .split(" ")
+    .map((name) => [name, " "] as const),
   // Marks with no width: they join the letters beside them.
   ...["zwnj", "zwj", "lrm", "rlm"].map((name) => [name, ""] as const),
 ]);
-/** A name in neither list is a space or a symbol: it goes, since its letters are no word on the page. */
+/** As a browser reads them. A name nothing defines, as in `AT&T;`, stays the text it is. */
 const decoded = (text: string) =>
   text.replace(
     /&(?:#(\d{1,7});?|#x([\da-f]{1,6});?|([a-z][a-z\d]*)(;?))/gi,
     (whole, dec, hex, name, end) => {
-      if (name !== undefined)
-        return end === "" ? (OLD_ENTITIES.get(name) ?? whole) : (ENTITIES.get(name) ?? " ");
+      if (name !== undefined) return (end === "" ? OLD_ENTITIES : ENTITIES).get(name) ?? whole;
       const code = dec === undefined ? Number.parseInt(hex, 16) : Number(dec);
       return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : " ";
     },
@@ -85,21 +94,27 @@ const attributesOf = (source: string): ReadonlyMap<string, string> =>
 
 /** Whether a declaration block draws its element, by the two properties that decide it. */
 const drawing = (css: string) =>
-  [...css.matchAll(/(?:^|;)\s*(display|visibility)\s*:\s*([a-z-]+)\s*(!\s*important)?/gi)].map(
-    ([, property, value, important]) => ({
+  [...css.matchAll(/(?:^|;)\s*(display|visibility)\s*:\s*([a-z-]+)\s*(!\s*important)?/gi)]
+    // These take the parent's visibility, which an element has anyway.
+    .filter(([, , value]) => !/^(?:inherit|unset|revert|revert-layer)$/i.test(value!))
+    .map(([, property, value, important]) => ({
       property: property!.toLowerCase(),
       drawn: !/^(?:none|hidden|collapse)$/i.test(value!),
       weight: important === undefined ? 0 : 10_000,
-    }),
-  );
+    }));
 
 interface Element {
   readonly tag: string;
   readonly id: string;
   readonly classes: ReadonlyArray<string>;
-  readonly hidden: boolean;
+  /** In a `display: none` element: nothing inside can be drawn. */
+  readonly removed: boolean;
+  /** `visibility: hidden`, its own or inherited: an element inside can turn it back on. */
+  readonly invisible: boolean;
 }
 type Named = Pick<Element, "tag" | "id" | "classes">;
+const isHidden = (element: Element | undefined) =>
+  element !== undefined && (element.removed || element.invisible);
 const fits = (compound: string, { tag, id, classes }: Named) =>
   (compound.match(/[.#]?[^.#]+/g) ?? []).every((part) =>
     part.startsWith(".")
@@ -123,53 +138,65 @@ const rulesOf = (css: string) =>
     const declared = drawing(body!);
     if (declared.length === 0) return [];
     return selectors!.split(",").flatMap((selector) => {
-      const compounds = selector.trim().split(/\s*>\s*|\s+/);
-      if (!compounds.every((one) => /^(?:\*|[a-z][\w-]*)?(?:[.#][\w-]+)*$/i.test(one))) return [];
+      // Compounds with the combinator ahead of each: ".tabs > .more" is .tabs, then ">", .more.
+      const [first = "", ...rest] = selector.trim().split(/\s*(>)\s*|\s+/);
+      const steps = [{ child: false, compound: first }];
+      for (let at = 0; at < rest.length; at += 2)
+        steps.push({ child: rest[at] === ">", compound: rest[at + 1] ?? "" });
+      const compounds = steps.map((step) => step.compound);
+      if (!compounds.every((one) => /^(?=.)(?:\*|[a-z][\w-]*)?(?:[.#][\w-]+)*$/i.test(one)))
+        return [];
       const count = (mark: string) => selector.split(mark).length - 1;
       const weight =
         count("#") * 100 + count(".") * 10 + compounds.filter((one) => /^[a-z]/i.test(one)).length;
-      return [{ compounds, weight, declared }];
+      return [{ steps, weight, declared }];
     });
   });
 
-const isHidden = (
-  element: Named,
+type Steps = ReturnType<typeof rulesOf>[number]["steps"];
+/** Whether the last step fits the element and the rest fit its ancestors, the nearest last. */
+const selects = (steps: Steps, element: Named, above: ReadonlyArray<Named>): boolean => {
+  const { child, compound } = steps.at(-1)!;
+  if (!fits(compound, element)) return false;
+  const rest = steps.slice(0, -1);
+  if (rest.length === 0) return true;
+  return above.some(
+    (one, at) => (!child || at === above.length - 1) && selects(rest, one, above.slice(0, at)),
+  );
+};
+
+const opened = (
+  named: Named,
   attributes: ReadonlyMap<string, string>,
   open: ReadonlyArray<Element>,
   rules: ReturnType<typeof rulesOf>,
-) => {
-  if (open.at(-1)?.hidden === true) return true;
-  if (attributes.get("aria-hidden")?.toLowerCase() === "true") return true;
-  const closed = attributes.has("hidden") || (element.tag === "dialog" && !attributes.has("open"));
-  const matching = rules.filter(({ compounds }) => {
-    if (!fits(compounds.at(-1)!, element)) return false;
-    let above = open.length;
-    return compounds
-      .slice(0, -1)
-      .toReversed()
-      .every((compound) => {
-        above = open.slice(0, above).findLastIndex((one) => fits(compound, one));
-        return above >= 0;
-      });
-  });
+): Element => {
+  const closed = attributes.has("hidden") || (named.tag === "dialog" && !attributes.has("open"));
   const declared = [
     // The browser's own rule for these is the weakest, so a page's `display: grid` undoes it.
     { property: "display", drawn: !closed, weight: -1 },
-    ...matching.flatMap((rule) =>
-      rule.declared.map((one) => ({ ...one, weight: one.weight + rule.weight })),
-    ),
+    ...rules
+      .filter(({ steps }) => selects(steps, named, open))
+      .flatMap((rule) =>
+        rule.declared.map((one) => ({ ...one, weight: one.weight + rule.weight })),
+      ),
     ...drawing(attributes.get("style") ?? "").map((one) => ({
       ...one,
       weight: one.weight + 5_000,
     })),
   ];
-  return ["display", "visibility"].some(
-    (property) =>
-      declared
-        .filter((one) => one.property === property)
-        .toSorted((a, b) => a.weight - b.weight)
-        .at(-1)?.drawn === false,
-  );
+  const drawn = (property: string) =>
+    declared
+      .filter((one) => one.property === property)
+      .toSorted((a, b) => a.weight - b.weight)
+      .at(-1)?.drawn;
+  const parent = open.at(-1);
+  const visible = drawn("visibility");
+  return {
+    ...named,
+    removed: parent?.removed === true || drawn("display") === false,
+    invisible: visible === undefined ? parent?.invisible === true : !visible,
+  };
 };
 
 /**
@@ -196,7 +223,7 @@ export const pageText = (html: string): { readonly text: string; readonly sectio
   let text = "";
   let from = 0;
   const show = (to: number) => {
-    if (open.at(-1)?.hidden !== true) text += source.slice(from, to);
+    if (!isHidden(open.at(-1))) text += source.slice(from, to);
   };
   for (const token of tokens) {
     show(token.index);
@@ -217,14 +244,14 @@ export const pageText = (html: string): { readonly text: string; readonly sectio
       id: attributes.get("id") ?? "",
       classes: (attributes.get("class") ?? "").split(" ").filter((one) => one !== ""),
     };
-    const hidden = isHidden(named, attributes, open, rules);
-    if (!hidden) {
+    const element = opened(named, attributes, open, rules);
+    if (!isHidden(element)) {
       if (HEADING.test(tag) || attributes.get("role") === "heading") headings++;
       else if (SECTION.has(tag)) sections++;
     }
     // `<path/>` closes itself in a drawing; `<div/>` doesn't in a page.
     const closesItself = rest.endsWith("/") && open.some((one) => one.tag === "svg");
-    if (!VOID.has(tag) && !closesItself) open.push({ ...named, hidden });
+    if (!VOID.has(tag) && !closesItself) open.push(element);
   }
   show(source.length);
   return {

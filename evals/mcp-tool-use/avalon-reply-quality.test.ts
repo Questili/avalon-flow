@@ -74,7 +74,6 @@ describe("a page as its reader sees it", () => {
       'style="color:red; display : none"',
       "style='visibility:hidden'",
       'style="display:none!important"',
-      'aria-hidden="true"',
     ])
       assert.equal(
         shown(`<p>Seen</p><div ${attribute}><h2>Secret</h2><p>One<p>Two</div><p>After</p>`),
@@ -84,7 +83,9 @@ describe("a page as its reader sees it", () => {
     assert.equal(shown("<template><p>Secret</p></template><dialog>Secret</dialog>Seen"), "Seen");
     assert.equal(pageText("<h2>Seen</h2><h2 hidden>Secret</h2>").sections, 1);
     // Only the attribute itself hides, a void element holds nothing, and `<p>` closes a `<p>`.
-    assert.equal(shown('<p title="hidden" data-hidden aria-hidden="false">Seen</p>'), "Seen");
+    assert.equal(shown('<p title="hidden" data-hidden>Seen</p>'), "Seen");
+    // It hides from a screen reader alone: the text is on the screen.
+    assert.equal(shown('<p aria-hidden="true">Seen</p>'), "Seen");
     assert.equal(shown("<input hidden>Seen<p hidden>Secret<p>After"), "Seen\nAfter");
     assert.equal(shown('<svg><rect style="display:none"/><text>Sales</text></svg>'), "Sales");
   });
@@ -101,14 +102,47 @@ describe("a page as its reader sees it", () => {
     );
   });
 
+  it("hides a child selector's children only, and whatever is inside them", () => {
+    const shown = (css: string, html: string) => pageText(`<style>${css}</style>${html}`).text;
+    const nested =
+      '<div class="a"><p class="b">Child</p><div><p class="b">Grandchild</p></div></div>';
+    assert.equal(shown(".a > .b{display:none}", nested), "Grandchild");
+    assert.equal(shown(".a>.b{display:none}", nested), "Grandchild");
+    assert.equal(shown(".a .b{display:none}", nested), "");
+    // The nearest .a isn't in a .top, the outer one is: a match may need the farther ancestor.
+    assert.equal(
+      shown(
+        ".top > .a .b{display:none}",
+        '<div class="top"><div class="a"><div><div class="a"><p class="b">Secret</p></div></div></div></div><div class="a"><p class="b">Seen</p></div>',
+      ),
+      "Seen",
+    );
+  });
+
+  it("lets a descendant undo visibility, and never display", () => {
+    const inside = (outer: string, inner: string) =>
+      pageText(`<div style="${outer}">Secret<p><b style="${inner}">Back</b> Secret</p></div>`).text;
+    assert.equal(inside("visibility:hidden", "visibility:visible"), "Back");
+    assert.equal(inside("visibility:hidden", "display:block"), "");
+    assert.equal(inside("visibility:hidden", "visibility:inherit"), "");
+    assert.equal(inside("display:none", "display:block;visibility:visible"), "");
+    const { sections } = pageText(
+      '<div style="visibility:hidden"><h2>No</h2><h2 style="visibility:visible">Yes</h2></div>',
+    );
+    assert.equal(sections, 1);
+  });
+
   it("decodes named entities, and counts none as a word", () => {
     const { text } = pageText(
       "<p>&copy;&nbsp;Acme&thinsp;&mdash;&ensp;caf&eacute; &amp; bar&trade; &rarr; 5&nbsp;&euro; &hearts; &#8377;40 &#x2713; co&shy;op &copy 2026</p>",
     );
-    assert.equal(text, "© Acme — café & bar™ → 5 € ₹40 ✓ coop © 2026");
+    assert.equal(text, "© Acme — café & bar™ → 5 € ♥ ₹40 ✓ coop © 2026");
     const symbols = pageText("<p>&copy; &thinsp; &nbsp; &mdash; &hearts; &check;</p>").text;
     assert.lengthOf(wordsIn(symbols), 0);
-    assert.equal(pageText("<p>&lt;p hidden&gt; AT&T; R&D</p>").text, "<p hidden> AT R&D");
+    assert.equal(
+      pageText("<p>&lt;p hidden&gt; AT&T; R&D &alpha; &beta;-test &Omega;</p>").text,
+      "<p hidden> AT&T; R&D α β-test Ω",
+    );
   });
 
   it("reads only pages the turn showed", () => {
