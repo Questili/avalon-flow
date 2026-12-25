@@ -18,7 +18,7 @@ ChatOf == [w \in Work |->
 
 VARIABLES
   st,        \* [Work -> "new" | "queued" | "claimed" | "done"], avalon_events.state
-  turn,      \* [Slots -> [chat, works, acted, shown]], the running avalon_wakeups; no works is a free slot
+  turn,      \* [Slots -> [chat, works, acted, shown]], running avalon_wakeups; shown is replied_at IS NOT NULL
   gave,      \* [Work -> 0..2], times it stepped aside (`_gaveWay`)
   shows,     \* [Work -> 0..2], times something visible was done for it
   acts,      \* [Work -> 0..2], times something it can't take back was done for it (`actedAlready`)
@@ -26,7 +26,7 @@ VARIABLES
   overtook   \* background work started in a chat where someone waited
 vars == <<st, turn, gave, shows, acts, crashes, overtook>>
 
-Free == [chat |-> "none", works |-> {}, acted |-> FALSE, shown |-> FALSE]
+Free == [chat |-> "none", works |-> {}, acted |-> FALSE, shown |-> {}]
 On(t) == turn[t].works # {}
 Waited(t) == turn[t].works \cap People # {}
 PeopleTurns == {t \in Slots : On(t) /\ Waited(t)}
@@ -68,7 +68,7 @@ Claim(c) ==
                       ELSE IF SomeoneWaits(c) THEN {all, all \cap People} ELSE {all}
          IN \E take \in takes :
             /\ turn' = [turn EXCEPT ![t] = [chat |-> c, works |-> take, acted |-> FALSE,
-                                           shown |-> FALSE]]
+                                           shown |-> {}]]
             /\ st' = [w \in Work |-> IF w \in take THEN "claimed" ELSE st[w]]
             /\ overtook' = (overtook \/ (SomeoneWaits(c) /\ take \cap People = {}))
   /\ UNCHANGED <<gave, shows, acts, crashes>>
@@ -83,22 +83,22 @@ Steer(t) ==
 
 (* A change on a connected service, a worker, a record: another run would make it twice. *)
 Act(t) ==
-  /\ On(t) /\ ~turn[t].acted /\ ~turn[t].shown /\ turn[t].works \cap Acting # {}
+  /\ On(t) /\ ~turn[t].acted /\ turn[t].shown = {} /\ turn[t].works \cap Acting # {}
   /\ turn' = [turn EXCEPT ![t].acted = TRUE]
   /\ acts' = [w \in Work |-> IF w \in turn[t].works \cap Acting THEN acts[w] + 1 ELSE acts[w]]
   /\ UNCHANGED <<st, gave, shows, crashes, overtook>>
 
 Show(t) ==
-  /\ On(t) /\ ~turn[t].shown
-  /\ turn' = [turn EXCEPT ![t].shown = TRUE]
-  /\ shows' = [w \in Work |-> IF w \in turn[t].works THEN shows[w] + 1 ELSE shows[w]]
+  /\ On(t) /\ turn[t].works \ turn[t].shown # {}
+  /\ LET fresh == turn[t].works \ turn[t].shown
+     IN /\ turn' = [turn EXCEPT ![t].shown = @ \cup fresh]
+        /\ shows' = [w \in Work |-> IF w \in fresh THEN shows[w] + 1 ELSE shows[w]]
   /\ UNCHANGED <<st, gave, acts, crashes, overtook>>
 
 (* AvalonEventQueue.giveWay, then finish hands the work back. *)
 GiveWay(t) ==
-  /\ Broken # "never-aside"
   /\ On(t) /\ ~Waited(t) /\ SomeoneWaits(turn[t].chat)
-  /\ Broken = "aside-after-showing" \/ ~turn[t].shown
+  /\ Broken = "aside-after-showing" \/ turn[t].shown = {}
   /\ Broken = "aside-after-acting" \/ ~turn[t].acted
   /\ \A w \in turn[t].works : gave[w] < IF Broken = "aside-again" THEN 2 ELSE 1
   /\ gave' = [w \in Work |-> IF w \in turn[t].works THEN gave[w] + 1 ELSE gave[w]]
@@ -108,20 +108,21 @@ GiveWay(t) ==
 
 (* AvalonReplyBridge.complete, then finish *)
 End(t) ==
-  /\ On(t) /\ turn[t].shown
+  /\ On(t) /\ turn[t].works \subseteq turn[t].shown
   /\ st' = [w \in Work |-> IF w \in turn[t].works THEN "done" ELSE st[w]]
   /\ turn' = [turn EXCEPT ![t] = Free]
   /\ UNCHANGED <<gave, shows, acts, crashes, overtook>>
 
-(* The host restarts: recoverOrg finishes a turn that acted or showed something, saying it stopped
-   partway, and requeues the rest. *)
+(* The host restarts: recoverOrg finishes a turn that acted, saying it stopped partway, and
+   requeueUnfinished marks already-replied events done while requeuing unanswered ones. *)
 Crash ==
   /\ crashes < MaxCrashes /\ \E t \in Slots : On(t)
   /\ crashes' = crashes + 1
-  /\ LET ends == {s \in Slots : On(s) /\ (turn[s].shown
-                    \/ (turn[s].acted /\ Broken # "restart-repeats"))}
-         over == UNION {turn[t].works : t \in ends}
-         back == UNION {turn[t].works : t \in {s \in Slots : On(s)} \ ends}
+  /\ LET acted == {s \in Slots : On(s) /\ turn[s].acted /\ Broken # "restart-repeats"}
+         replied == IF Broken = "restart-requeues-replied" THEN {}
+                    ELSE UNION {turn[t].shown : t \in {s \in Slots : On(s)}}
+         over == (UNION {turn[t].works : t \in acted}) \cup replied
+         back == (UNION {turn[t].works : t \in {s \in Slots : On(s)}}) \ over
      IN st' = [w \in Work |->
           IF w \in over THEN "done"
           ELSE IF w \in back /\ Broken # "restart-forgets" THEN "queued" ELSE st[w]]

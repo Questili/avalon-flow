@@ -4,6 +4,7 @@ import {
   avalonFieldSent,
   avalonMadeBy,
   avalonUndo,
+  type AvalonEditConflictBaseline,
 } from "@t3tools/client-runtime/avalon/engine/forms";
 import type {
   AvalonEngineActResult,
@@ -25,31 +26,38 @@ export interface EngineBefore {
   /** The moves this person has on its page, the one made among them, for the way back. */
   readonly can: ReadonlyArray<AvalonEngineDoable>;
   readonly typeOf: (name: string) => AvalonEngineValueType | undefined;
+  /** Set after a stale-edit conflict: only these fields have verified pre-save values at `row.rev`. */
+  readonly known?: ReadonlySet<string> | undefined;
 }
 /** What a form's record held before saving: only an edit form's fields carry stored values. */
 export function engineFormBefore(input: {
   readonly doable: AvalonEngineDoable;
   readonly row: AvalonEngineRow | undefined;
+  readonly over?: AvalonEditConflictBaseline | null | undefined;
   readonly label: string;
   readonly stage: string | undefined;
 }): EngineBefore | undefined {
-  const { doable, row, label, stage } = input;
+  const { doable, row, over, label, stage } = input;
   if (row === undefined) return undefined;
+  // A record's own page may send what a change starts from with the fields, not the record;
+  // a move's fields carry suggested defaults, never stored values.
+  const baseCells =
+    doable.id === "edit"
+      ? {
+          ...Object.fromEntries(doable.asks.map((field) => [field.name, field.start ?? null])),
+          ...row.cells,
+        }
+      : row.cells;
   return {
     title: row.title,
     label,
-    // A record's own page may send what a change starts from with the fields, not the record;
-    // a move's fields carry suggested defaults, never stored values.
     row:
-      doable.id === "edit"
-        ? {
-            ...row,
-            cells: {
-              ...Object.fromEntries(doable.asks.map((field) => [field.name, field.start ?? null])),
-              ...row.cells,
-            },
-          }
-        : row,
+      over != null
+        ? { ...row, rev: over.rev, cells: { ...baseCells, ...over.cells } }
+        : doable.id === "edit"
+          ? { ...row, cells: baseCells }
+          : row,
+    ...(over != null ? { known: over.known } : {}),
     stage,
     can: [doable],
     typeOf: (name) => doable.asks.find((field) => field.name === name)?.type,
@@ -98,6 +106,7 @@ function engineEditBack(command: Edit, before: EngineBefore, done: Done): Edit |
   if (rev === undefined) return null;
   const fields: Record<string, Edit["with"][string]> = {};
   for (const name of Object.keys(command.with)) {
+    if (before.known !== undefined && !before.known.has(name)) return null;
     const held = before.row.cells[name];
     const type = before.typeOf(name);
     if (held === undefined || type === undefined || !sendable(held)) return null;

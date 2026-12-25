@@ -1,5 +1,4 @@
 import { avalonChartView } from "@t3tools/client-runtime/avalon/avalonChart";
-import { avalonCellReach } from "@t3tools/client-runtime/avalon/engine/cells";
 import type {
   AvalonBarsLook,
   AvalonCellLook,
@@ -34,7 +33,7 @@ import { AvalonFigureTile } from "../components/AvalonFigureTile";
 import { AvalonChart } from "../widgets/AvalonChart";
 import type { AvalonWorkTarget } from "../state/useAvalonWork";
 import { EngineFileRow } from "./EngineFileField";
-import { engineCharts } from "./enginePage";
+import { engineCharts, engineFieldOpenPlan } from "./enginePage";
 
 const ACROSS = 3;
 const AT_FIRST = 6;
@@ -128,6 +127,8 @@ export interface EngineFieldActs {
   /** The company its files are read from; null while its records are made up. */
   readonly target: AvalonWorkTarget | null;
   readonly busy: boolean;
+  /** Editable fields that must keep a value, so inline choice pickers omit "None". */
+  readonly required?: ReadonlySet<string> | undefined;
   /** Null while this person can't change the record. */
   readonly onSet: ((name: string, value: string | boolean | null) => void) | null;
   /** Opens the form on one field. */
@@ -160,6 +161,7 @@ function Field(props: {
     return (
       <AvalonListPickRow
         labelFirst
+        needs={acts.required?.has(cell.name) ? gt`Choose` : undefined}
         label={cell.label}
         shown={cell.text}
         current={typeof props.raw === "string" ? props.raw : null}
@@ -175,34 +177,42 @@ function Field(props: {
     ...(value === "" ? {} : beside ? { detail: value } : { description: value }),
   };
   const edit = cell.column.editable ? acts.onEdit : null;
-  const opens = [
-    ...cell.parts.flatMap((part) => {
-      const { id } = part;
-      return type._tag === "link" && id !== null
-        ? [{ key: id, text: part.text, open: () => acts.onOpen(id, type.kind) }]
-        : [];
-    }),
-    ...avalonCellReach(cell.role, props.raw, mapUrl).map(({ text, url }) => ({
-      key: text,
-      text,
-      open: () => void tryOpenExternalUrl(url),
-    })),
-  ];
+  const openPlan = engineFieldOpenPlan({
+    cell,
+    raw: props.raw,
+    canEdit: acts.onEdit !== null,
+    mapUrl,
+  });
   return (
     <>
-      {opens.length > 0 ? (
-        opens.map((one, index) => (
-          <ListRow
-            key={one.key}
-            label={index === 0 ? cell.label : one.text}
-            {...(index > 0
-              ? {}
-              : one.text.length <= limit
-                ? { detail: one.text }
-                : { description: one.text })}
-            onPress={one.open}
-          />
-        ))
+      {openPlan.opens.length > 0 ? (
+        <>
+          {openPlan.opens.map((one, index) => (
+            <ListRow
+              key={one.key}
+              label={index === 0 ? cell.label : one.text}
+              {...(index > 0
+                ? {}
+                : one.text.length <= limit
+                  ? { detail: one.text }
+                  : { description: one.text })}
+              onPress={() =>
+                one._tag === "record"
+                  ? acts.onOpen(one.id, one.kind)
+                  : void tryOpenExternalUrl(one.url)
+              }
+            />
+          ))}
+          {openPlan.showEditAction && edit !== null ? (
+            <ListActionRow
+              icon="pencil"
+              tone="accent"
+              label={gt`Change ${{ field: cell.label }}`}
+              disabled={acts.busy}
+              onPress={() => edit(cell.name)}
+            />
+          ) : null}
+        </>
       ) : type._tag === "file" && cell.parts.length > 0 ? (
         <>
           {cell.parts.map((part) => (

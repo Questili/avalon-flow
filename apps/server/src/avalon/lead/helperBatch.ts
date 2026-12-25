@@ -6,18 +6,21 @@ import {
   type AvalonOrgId,
   AvalonWakeupId,
   NodeId,
+  type OrchestrationV2Subagent,
   type OrchestratorMcpDelegateTaskResult,
   ThreadId,
   STORED_ID,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { firstLineTitle } from "../../mcp/firstLineTitle.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import { OrchestratorMcpService } from "../../mcp/OrchestratorMcpService.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
@@ -106,7 +109,9 @@ const REPORT_NEXT =
 
 const refused = (message: string) => new AvalonChatError({ reason: "not_allowed", message });
 
-const stateOf = (status: OrchestratorMcpDelegateTaskResult["status"]): State =>
+const stateOf = (
+  status: OrchestratorMcpDelegateTaskResult["status"] | OrchestrationV2Subagent["status"],
+): State =>
   status === "completed"
     ? "done"
     : status === "cancelled"
@@ -234,30 +239,42 @@ const close = Effect.fnUntraced(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const now = yield* Clock.currentTimeMillis;
-  yield* sql`UPDATE avalon_helpers SET state = ${state}, ended_at = ${now}
-    WHERE org_id = ${turn.orgId} AND wakeup_id = ${turn.wakeupId}
-      AND state IN ('starting', 'running')`;
-  yield* sql`UPDATE avalon_helper_batches SET ended_at = ${now}
-    WHERE org_id = ${turn.orgId} AND wakeup_id = ${turn.wakeupId} AND ended_at IS NULL`;
-  const claimed = yield* sql<{ chatId: string | null }>`UPDATE avalon_helper_batches
-    SET reported_at = ${now}
-    WHERE org_id = ${turn.orgId} AND wakeup_id = ${turn.wakeupId} AND reported_at IS NULL
-    RETURNING chat_id AS "chatId"`;
-  const chatId = claimed[0]?.chatId;
-  const rows = yield* rowsOf(turn.orgId, turn.wakeupId);
-  if (why === undefined || chatId === undefined || chatId === null) return rows;
-  const chat = yield* AvalonChatService;
-  yield* chat.notice({
-    messageId: AvalonMessageId.make(`helpers:${turn.wakeupId}`),
-    sourceWakeupId: AvalonWakeupId.make(turn.wakeupId),
-    orgId: turn.orgId,
-    chatId: AvalonChatId.make(chatId),
-    body: unfinishedLine(rows, why),
-    audience: "chat",
-    from: turn.agentId,
-  });
-  return rows;
-});
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      yield* sql`UPDATE avalon_helpers SET state = ${state}, ended_at = ${now}
+          WHERE org_id = ${turn.orgId} AND wakeup_id = ${turn.wakeupId}
+            AND state IN ('starting', 'running')`;
+      yield* sql`UPDATE avalon_helper_batches SET ended_at = ${now}
+          WHERE org_id = ${turn.orgId} AND wakeup_id = ${turn.wakeupId} AND ended_at IS NULL`;
+      const claimed = yield* sql<{ chatId: string | null }>`UPDATE avalon_helper_batches
+          SET reported_at = ${now}
+          WHERE org_id = ${turn.orgId} AND wakeup_id = ${turn.wakeupId} AND reported_at IS NULL
+          RETURNING chat_id AS "chatId"`;
+      const chatId = claimed[0]?.chatId;
+      const rows = yield* rowsOf(turn.orgId, turn.wakeupId);
+      if (why === undefined || chatId === undefined || chatId === null) return rows;
+      const chat = yield* AvalonChatService;
+      yield* chat
+        .notice({
+          messageId: AvalonMessageId.make(`helpers:${turn.wakeupId}`),
+          sourceWakeupId: AvalonWakeupId.make(turn.wakeupId),
+          orgId: turn.orgId,
+          chatId: AvalonChatId.make(chatId),
+          body: unfinishedLine(rows, why),
+          audience: "chat",
+          from: turn.agentId,
+        })
+        .pipe(
+          // A deleted chat can't receive a notice; keep the batch closed so sweep won't loop.
+          Effect.catchIf(
+            (error) => error._tag === "AvalonChatError" && error.reason === "not_found",
+            () => Effect.void,
+          ),
+        );
+      return rows;
+    }),
+  );
+}, Effect.uninterruptible);
 
 /**
  * Starts the turn's research helpers as T3 tasks of its run, then waits in this one call until
@@ -358,26 +375,30 @@ export const start = Effect.fn("AvalonResearchHelpers.start")(function* (
   });
   const run = Effect.gen(function* () {
     for (const [index, helper] of input.helpers!.entries()) {
-      const started = yield* tasks
-        .delegateTask(scope, {
-          task: `${helper.brief}\n\n${instructions}`,
-          title: helper.title,
-          clientRequestId: `${STORED_ID.helper}${turn.wakeupId}:${index + 1}`,
-        })
-        .pipe(Effect.result);
-      if (started._tag === "Failure") {
-        yield* save(
-          turn.orgId,
-          turn.wakeupId,
-          index + 1,
-          "failed",
-          `Didn't start: ${started.failure.message}`,
-        );
-        continue;
-      }
-      yield* sql`UPDATE avalon_helpers SET task_id = ${started.success.taskId},
-          child_thread_id = ${started.success.childThreadId}, state = 'running'
-        WHERE org_id = ${turn.orgId} AND wakeup_id = ${turn.wakeupId} AND ordinal = ${index + 1}`;
+      yield* Effect.uninterruptible(
+        Effect.gen(function* () {
+          const started = yield* tasks
+            .delegateTask(scope, {
+              task: `${helper.brief}\n\n${instructions}`,
+              title: helper.title,
+              clientRequestId: `${STORED_ID.helper}${turn.wakeupId}:${index + 1}`,
+            })
+            .pipe(Effect.result);
+          if (started._tag === "Failure") {
+            yield* save(
+              turn.orgId,
+              turn.wakeupId,
+              index + 1,
+              "failed",
+              `Didn't start: ${started.failure.message}`,
+            );
+            return;
+          }
+          yield* sql`UPDATE avalon_helpers SET task_id = ${started.success.taskId},
+              child_thread_id = ${started.success.childThreadId}, state = 'running'
+            WHERE org_id = ${turn.orgId} AND wakeup_id = ${turn.wakeupId} AND ordinal = ${index + 1}`;
+        }),
+      );
     }
     let reason: "done" | "timed_out" | "stopped" | "spend" = "timed_out";
     // The deadline ends it first; the count only bounds the loop.
@@ -448,6 +469,20 @@ export const start = Effect.fn("AvalonResearchHelpers.start")(function* (
   return yield* run.pipe(
     Effect.onInterrupt(() =>
       cancelRunning.pipe(
+        Effect.andThen(
+          Effect.gen(function* () {
+            const rows = yield* rowsOf(turn.orgId, turn.wakeupId);
+            if (!rows.some((row) => row.state === "starting")) return;
+            const [wake] = yield* sql<{ runId: string | null }>`SELECT run_id AS "runId"
+              FROM avalon_wakeups WHERE org_id = ${turn.orgId} AND wakeup_id = ${turn.wakeupId}`;
+            yield* reconcileBatch({
+              ...turn,
+              leadThread: lead.threadId,
+              leadRun: wake?.runId ?? null,
+              startedAt: now,
+            });
+          }),
+        ),
         Effect.andThen(finish("stopped", "The helpers stopped before the report.")),
         Effect.ignore,
       ),
@@ -455,10 +490,123 @@ export const start = Effect.fn("AvalonResearchHelpers.start")(function* (
   );
 });
 
+type OpenBatch = {
+  readonly orgId: AvalonOrgId;
+  readonly agentId: AvalonAgentId;
+  readonly wakeupId: string;
+  readonly leadThread: string | null;
+  readonly leadRun: string | null;
+  readonly startedAt: number;
+};
+
+// Matches OrchestratorMcpService.stableCommandId + IdAllocatorV2.derive.delegatedTaskNode.
+const helperTaskIdSuffix = (wakeupId: string, ordinal: number) =>
+  encodeURIComponent(
+    `:delegate-task:${encodeURIComponent(`${STORED_ID.helper}${wakeupId}:${ordinal}`)}`,
+  );
+
+const isHelperPrompt = (task: OrchestrationV2Subagent) =>
+  task.prompt.includes(HELPER_LAST_WORD) || task.prompt.includes(ASKER_LAST_WORD);
+
+const reconcileBatch = Effect.fnUntraced(function* (batch: OpenBatch) {
+  const sql = yield* SqlClient.SqlClient;
+  const threads = yield* Effect.serviceOption(ThreadManagement.ThreadManagementService);
+  const tasks =
+    batch.leadThread === null || Option.isNone(threads)
+      ? []
+      : yield* threads.value.getThreadRecords(ThreadId.make(batch.leadThread), ["subagents"]).pipe(
+          Effect.map((records) => records.subagents),
+          Effect.orElseSucceed(() => []),
+        );
+  const rows = yield* rowsOf(batch.orgId, batch.wakeupId);
+  const matched = new Set<string>();
+  for (const row of rows) {
+    if (row.taskId !== null) matched.add(row.taskId);
+    if (row.childThreadId !== null) {
+      const byChild = tasks.find((one) => one.childThreadId === row.childThreadId);
+      if (byChild !== undefined) matched.add(byChild.id);
+    }
+  }
+  for (const row of rows) {
+    if (row.state !== "running" && row.state !== "starting") continue;
+    let task =
+      row.taskId !== null
+        ? tasks.find((one) => one.id === row.taskId)
+        : row.childThreadId !== null
+          ? tasks.find((one) => one.childThreadId === row.childThreadId)
+          : undefined;
+    if (task === undefined && row.state === "starting" && batch.leadRun !== null) {
+      const suffix = helperTaskIdSuffix(batch.wakeupId, row.ordinal);
+      const expectedTitle = firstLineTitle(row.title) ?? row.title;
+      task =
+        tasks.find(
+          (one) =>
+            one.origin === "app_owned" &&
+            one.runId === batch.leadRun &&
+            !matched.has(one.id) &&
+            one.id.endsWith(suffix),
+        ) ??
+        tasks.find(
+          (one) =>
+            one.origin === "app_owned" &&
+            one.runId === batch.leadRun &&
+            !matched.has(one.id) &&
+            DateTime.toEpochMillis(one.startedAt ?? one.updatedAt) >= batch.startedAt &&
+            (firstLineTitle(one.title ?? undefined) ?? "") === expectedTitle &&
+            isHelperPrompt(one),
+        );
+      if (task !== undefined) {
+        matched.add(task.id);
+        yield* sql`UPDATE avalon_helpers
+          SET task_id = COALESCE(task_id, ${task.id}),
+              child_thread_id = COALESCE(child_thread_id, ${task.childThreadId})
+          WHERE org_id = ${batch.orgId} AND wakeup_id = ${batch.wakeupId}
+            AND ordinal = ${row.ordinal} AND state = 'starting'`;
+      }
+    }
+    if (task !== undefined) {
+      const outcome = stateOf(task.status);
+      if (outcome !== "running") {
+        yield* save(batch.orgId, batch.wakeupId, row.ordinal, outcome, task.result ?? "");
+        continue;
+      }
+      const child = task.childThreadId ?? row.childThreadId;
+      if (child !== null && Option.isSome(threads))
+        yield* stopChild(threads.value, ThreadId.make(child));
+    } else if (row.childThreadId !== null && Option.isSome(threads)) {
+      yield* stopChild(threads.value, ThreadId.make(row.childThreadId));
+    }
+  }
+});
+
 /** A later turn in the same chat takes up what an unfinished batch saved, and its marks. */
 const pickUp = Effect.fnUntraced(function* (turn: Turn) {
   const sql = yield* SqlClient.SqlClient;
   const chatId = (yield* turnChat(turn))?.chatId ?? null;
+  if (chatId === null) return yield* refused("No helpers' findings wait in this chat.");
+  // Reconcile any dead batch in this chat before sweepLayer's startup delay runs.
+  const unswept = yield* sql<OpenBatch>`SELECT b.org_id AS "orgId", b.agent_id AS "agentId",
+      b.wakeup_id AS "wakeupId", w.thread_id AS "leadThread", w.run_id AS "leadRun",
+      b.started_at AS "startedAt"
+    FROM avalon_helper_batches b
+    LEFT JOIN avalon_wakeups w ON w.org_id = b.org_id AND w.wakeup_id = b.wakeup_id
+    WHERE b.org_id = ${turn.orgId} AND b.agent_id = ${turn.agentId} AND b.chat_id = ${chatId}
+      AND b.wakeup_id <> ${turn.wakeupId} AND b.ended_at IS NULL
+      AND (w.status IS NULL OR w.status <> 'running')
+    ORDER BY b.started_at`;
+  for (const dead of unswept) {
+    yield* reconcileBatch(dead);
+    const now = yield* Clock.currentTimeMillis;
+    yield* sql.withTransaction(
+      Effect.gen(function* () {
+        yield* sql`UPDATE avalon_helpers SET state = 'stopped', ended_at = ${now}
+          WHERE org_id = ${dead.orgId} AND wakeup_id = ${dead.wakeupId}
+            AND state IN ('starting', 'running')`;
+        yield* sql`UPDATE avalon_helper_batches SET ended_at = ${now}
+          WHERE org_id = ${dead.orgId} AND wakeup_id = ${dead.wakeupId} AND ended_at IS NULL`;
+      }),
+    );
+  }
   const [batch] = yield* sql<{
     wakeupId: string;
     ownersOnly: number;
@@ -469,7 +617,7 @@ const pickUp = Effect.fnUntraced(function* (turn: Turn) {
     LEFT JOIN avalon_wakeups w ON w.org_id = b.org_id AND w.wakeup_id = b.wakeup_id
     WHERE b.org_id = ${turn.orgId} AND b.agent_id = ${turn.agentId} AND b.chat_id = ${chatId}
       AND b.ended_at IS NOT NULL
-    ORDER BY b.started_at DESC LIMIT 1`;
+    ORDER BY b.started_at DESC, b.wakeup_id DESC LIMIT 1`;
   if (batch === undefined) return yield* refused("No helpers' findings wait in this chat.");
   // A batch that began for the owners alone stays theirs, whoever joined since.
   if (batch.ownersOnly === 1 && (yield* effectiveAudience(turn)) !== "owner_only")
@@ -486,8 +634,15 @@ const pickUp = Effect.fnUntraced(function* (turn: Turn) {
     return yield* refused(
       "Those helpers read someone's own mailbox, so only that person's own chat picks up what they found.",
     );
-  yield* inheritSession({ ...turn, fromWakeupIds: [batch.wakeupId] });
-  if (privateTo !== undefined) yield* markPrivate(turn, privateTo.personId);
+  yield* sql.withTransaction(
+    Effect.gen(function* () {
+      yield* inheritSession({ ...turn, fromWakeupIds: [batch.wakeupId] });
+      if (privateTo !== undefined) yield* markPrivate(turn, privateTo.personId);
+      const now = yield* Clock.currentTimeMillis;
+      yield* sql`UPDATE avalon_helper_batches SET reported_at = ${now}
+        WHERE org_id = ${turn.orgId} AND wakeup_id = ${batch.wakeupId} AND reported_at IS NULL`;
+    }),
+  );
   const rows = yield* rowsOf(turn.orgId, batch.wakeupId);
   return {
     helpers: rows.map((row) => reported(row, "stopped")),
@@ -502,38 +657,25 @@ const pickUp = Effect.fnUntraced(function* (turn: Turn) {
  */
 export const sweep = Effect.fn("AvalonResearchHelpers.sweep")(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const threads = yield* Effect.serviceOption(ThreadManagement.ThreadManagementService);
-  const open = yield* sql<{
-    orgId: AvalonOrgId;
-    agentId: AvalonAgentId;
-    wakeupId: string;
-    leadThread: string | null;
-  }>`SELECT b.org_id AS "orgId", b.agent_id AS "agentId", b.wakeup_id AS "wakeupId",
-      w.thread_id AS "leadThread"
+  const open = yield* sql<OpenBatch>`SELECT b.org_id AS "orgId", b.agent_id AS "agentId",
+      b.wakeup_id AS "wakeupId", w.thread_id AS "leadThread", w.run_id AS "leadRun",
+      b.started_at AS "startedAt"
     FROM avalon_helper_batches b
     LEFT JOIN avalon_wakeups w ON w.org_id = b.org_id AND w.wakeup_id = b.wakeup_id
     WHERE b.reported_at IS NULL AND (w.status IS NULL OR w.status <> 'running')
     ORDER BY b.started_at`;
   for (const batch of open) {
-    const turn: Turn = batch;
-    const tasks =
-      batch.leadThread === null || Option.isNone(threads)
-        ? []
-        : yield* threads.value
-            .getThreadRecords(ThreadId.make(batch.leadThread), ["subagents"])
-            .pipe(
-              Effect.map((records) => records.subagents),
-              Effect.orElseSucceed(() => []),
-            );
-    for (const row of yield* rowsOf(turn.orgId, turn.wakeupId)) {
-      if (row.state !== "running" && row.state !== "starting") continue;
-      const task = tasks.find((one) => one.id === row.taskId);
-      if (task !== undefined && task.status === "completed")
-        yield* save(turn.orgId, turn.wakeupId, row.ordinal, "done", task.result ?? "");
-      else if (row.childThreadId !== null && Option.isSome(threads))
-        yield* stopChild(threads.value, ThreadId.make(row.childThreadId));
-    }
-    yield* close(turn, "stopped", "The helpers stopped when Avalon Flow restarted.");
+    yield* reconcileBatch(batch).pipe(
+      Effect.andThen(close(batch, "stopped", "The helpers stopped when Avalon Flow restarted.")),
+      Effect.sandbox,
+      Effect.catch((cause) =>
+        Effect.logWarning("Avalon couldn't close a research helper batch", {
+          orgId: batch.orgId,
+          wakeupId: batch.wakeupId,
+          cause,
+        }),
+      ),
+    );
   }
 });
 

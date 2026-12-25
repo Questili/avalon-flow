@@ -26,14 +26,35 @@ import { avalonSharedCopies, type AvalonSharedBatch } from "./avalonSharedFile";
 
 /**
  * Puts a copy in a chat's message box without sending it; `full` when the box had no room for it.
- * The box counts what it turned away; a copy it already holds is not turned away.
+ * The box counts what it turned away; a copy it already holds is not turned away. Once `signal`
+ * has ended the send, the copy is let go instead.
  */
 export function avalonStageInBox(
   draftKey: string,
   attachment: DraftComposerAttachment,
   full: string,
+  signal?: AbortSignal,
 ): string | null {
+  if (signal?.aborted === true) {
+    scheduleUnusedComposerAttachmentCleanup([attachment]);
+    return full;
+  }
   return appendComposerDraftAttachments(draftKey, [attachment]) > 0 ? full : null;
+}
+
+/**
+ * Why bills can't go in a chat's box, asked before the chat opens; null once it is ready for them.
+ * Shared files are put there first, as many as are missing; else there must be room to pick one.
+ */
+export async function avalonBillsBoxProblem(
+  draftKey: string,
+  shared: { readonly stage: (key: string) => Promise<string | null> } | undefined,
+  full: string,
+): Promise<string | null> {
+  if (shared !== undefined) return shared.stage(draftKey);
+  await waitForComposerDraftsLoaded();
+  const { attachments } = getComposerDraftSnapshot(draftKey);
+  return attachments.length >= PROVIDER_SEND_TURN_MAX_ATTACHMENTS ? full : null;
 }
 
 /** Keep the incoming share until the whole batch is in the chosen, still-active draft. */

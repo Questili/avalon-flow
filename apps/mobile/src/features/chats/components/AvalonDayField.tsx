@@ -44,7 +44,8 @@ export function AvalonDayField(props: {
 }) {
   const { day, now, zone } = props;
   const none = props.none === undefined ? AVALON_WORK_NEW_COPY.noDue : props.none;
-  const [open, setOpen] = useState(false);
+  const [unfolded, setOpen] = useState(false);
+  const open = unfolded && props.disabled !== true;
   useHardwareBack(open, () => {
     setOpen(false);
     return true;

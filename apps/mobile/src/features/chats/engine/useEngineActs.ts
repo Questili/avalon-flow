@@ -1,6 +1,10 @@
 import type { useAvalonAccepted } from "@t3tools/client-runtime/avalon/engine/accepted";
 import type { AvalonEngineAnswer } from "@t3tools/client-runtime/avalon/engine/act";
-import { avalonSameChoices } from "@t3tools/client-runtime/avalon/engine/forms";
+import {
+  avalonMergeEditConflict,
+  avalonSameChoices,
+  type AvalonEditConflictBaseline,
+} from "@t3tools/client-runtime/avalon/engine/forms";
 import type {
   AvalonAttachment,
   AvalonEngineActResult,
@@ -32,14 +36,23 @@ export type EngineAnswer = Extract<
   readonly uploads?: ReadonlyArray<AvalonAttachment> | undefined;
 };
 
+/** Guarantees `done` runs whether `work` resolves, rejects, or throws synchronously. */
+async function withFinally<T>(work: () => Promise<T>, done: () => void): Promise<T> {
+  try {
+    return await work();
+  } finally {
+    done();
+  }
+}
+
 /** Sends one act at a time and holds what the host said back. */
 export function useEngineActs(send: EngineSend) {
   const [busy, setBusy] = useState<string | null>(null);
   const [doing, setDoing] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [answer, setAnswer] = useState<EngineAnswer | null>(null);
-  /** Read and saved over: the record's count when someone else's save was shown here. */
-  const [over, setOver] = useState<number | null>(null);
+  /** Read and saved over: the newer revision and authoritative server cells from a stale-edit conflict. */
+  const [over, setOver] = useState<AvalonEditConflictBaseline | null>(null);
   const sending = useRef(false);
   const rows = useRef(new Set<string>());
 
@@ -47,13 +60,24 @@ export function useEngineActs(send: EngineSend) {
   const unsaved = (
     out: Exclude<AvalonEngineAnswer, { readonly _tag: "done" }>,
     what: Pick<EngineAnswer, "title" | "commands" | "uploads">,
+    before?: EngineBefore,
   ) => {
     if (out._tag === "unsent") {
       avalonHaptics.error();
       return setProblem(out.say);
     }
     avalonHaptics.warning();
-    if (out._tag === "refused" && out.over !== undefined) setOver(out.over.rev);
+    if (out._tag === "refused" && out.over !== undefined) {
+      const conflict = out.over;
+      setOver((prev) =>
+        avalonMergeEditConflict({
+          prev,
+          initialCells: before?.row.cells ?? {},
+          commands: what.commands,
+          over: conflict,
+        }),
+      );
+    }
     setAnswer({ ...out, ...what });
   };
 
@@ -75,15 +99,20 @@ export function useEngineActs(send: EngineSend) {
     setDoing(title);
     setProblem(null);
     if (options?.keepAnswer !== true) setAnswer(null);
-    const out = await (options?.send ?? send)(commands, before, options?.uploads);
-    sending.current = false;
-    setBusy(null);
-    setDoing(null);
+    const out = await withFinally(
+      () => (options?.send ?? send)(commands, before, options?.uploads),
+      () => {
+        sending.current = false;
+        setBusy(null);
+        setDoing(null);
+      },
+    );
     if (out._tag !== "done") {
-      unsaved(out, { title, commands, uploads: options?.uploads });
+      unsaved(out, { title, commands, uploads: options?.uploads }, before);
       return false;
     }
     avalonHaptics.success();
+    setOver(null);
     setAnswer(null);
     return true;
   };
@@ -104,10 +133,17 @@ export function useEngineActs(send: EngineSend) {
     rows.current.add(id);
     kept.start(id, on);
     avalonHaptics.confirm();
-    const out = await send(commands, before);
+    let out: AvalonEngineAnswer;
+    try {
+      out = await send(commands, before);
+    } catch {
+      rows.current.delete(id);
+      kept.answered(id, { _tag: "unsent", say: "", retry: true });
+      return;
+    }
     rows.current.delete(id);
     kept.answered(id, out);
-    if (out._tag !== "done") unsaved(out, { title, commands });
+    if (out._tag !== "done") unsaved(out, { title, commands }, before);
   };
   return {
     busy,
@@ -124,9 +160,10 @@ export function useEngineActs(send: EngineSend) {
       sending.current = true;
       setBusy(id);
       setProblem(null);
-      const found = await read();
-      sending.current = false;
-      setBusy(null);
+      const found = await withFinally(read, () => {
+        sending.current = false;
+        setBusy(null);
+      });
       if (found.ok) return found.can;
       setProblem(found.problem);
       return null;

@@ -170,6 +170,28 @@ describe("Mobile form discard guards", () => {
     expect(env.dispatched).toEqual([backAction]);
   });
 
+  it("holds a form that is saving without asking, then lets its save close it", () => {
+    const held: { leave: (() => void) | null } = { leave: null };
+    function Harness({ saving }: { readonly saving: boolean }) {
+      held.leave = useAvalonAskBeforeDiscard(true, undefined, saving);
+      return null;
+    }
+    resetEnv();
+    renderToStaticMarkup(<Harness saving />);
+    const backAction = { type: "GO_BACK" };
+    expect(env.preventEnabled).toBe(true);
+    env.preventHandler?.({ data: { action: backAction } });
+    expect([env.alerts, env.dispatched]).toEqual([[], []]);
+    // Failed: what was typed is still here, and leaving asks again.
+    renderToStaticMarkup(<Harness saving={false} />);
+    env.preventHandler?.({ data: { action: backAction } });
+    expect(env.alerts).toHaveLength(1);
+    renderToStaticMarkup(<Harness saving />);
+    held.leave?.();
+    env.preventHandler?.({ data: { action: backAction } });
+    expect(env.dispatched).toEqual([backAction]);
+  });
+
   it("removes a revoked company's dirty form even over another Home, but still guards ordinary resets", () => {
     function Harness() {
       useAvalonAskBeforeDiscard(true);

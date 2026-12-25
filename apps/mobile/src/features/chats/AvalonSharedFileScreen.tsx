@@ -20,6 +20,7 @@ import {
   AvalonSendToChatSheet,
   useAvalonFileSendMaxBytes,
 } from "./components/AvalonSendToChatSheet";
+import { AvalonLoadFailedRow } from "./components/AvalonLoadFailed";
 import { AvalonGateView, AvalonWorkFrame } from "./components/AvalonWorkPieces";
 import { useEngineMayImport } from "./engine/importCalls";
 import {
@@ -34,7 +35,8 @@ import { useAvalonGate } from "./state/useAvalonHost";
 import { avalonDraftKey } from "./state/avalonDraftKey";
 import { avalonSharedFileDraft } from "./state/avalonStageInBox";
 import { avalonDeviceAttachmentSteps } from "./state/avalonDeviceAttachmentSteps";
-import { useAvalonCanScanBills } from "./state/useAvalonBills";
+import { AVALON_BILL_SCAN, avalonSharedScan } from "./state/avalonBillScan";
+import { useAvalonBillScan } from "./state/useAvalonBillScan";
 import { Notice } from "../../components/ui/Notice";
 import { avalonFiles, useAvalonFilesChanges } from "./state/useAvalonFiles";
 
@@ -88,12 +90,19 @@ export function AvalonSharedFileOffers(props: {
   const [shared] = files;
   const rows = files.length === 1 && shared ? avalonImportFileName(shared) : null;
   const canImport = useEngineMayImport(environmentId);
-  const canScan = useAvalonCanScanBills(target);
+  const scan = useAvalonBillScan(target);
   const offers = avalonSharedOffers(files, {
     save: canChange,
     post: postGate === null,
-    scan: canScan,
+    scan: scan._tag === "ready",
   });
+  const nowhere = offers.length === 0 && (!canImport || rows === null);
+  // A photo or PDF would be offered Scan bills: say what is in the way instead of leaving it out.
+  const bills = avalonSharedScan(files, scan);
+  const why =
+    bills?._tag === "refused" || bills?._tag === "offline" || bills?._tag === "none"
+      ? m(AVALON_BILL_SCAN[bills._tag])
+      : null;
   const base = { environmentId: String(environmentId), orgId: String(orgId) };
   const handOn = (screen: "AvalonFileMove" | "AvalonBillsAdd", params: object) => {
     exit.forward();
@@ -108,17 +117,14 @@ export function AvalonSharedFileOffers(props: {
       <Text textRole="body" className="px-1">
         {files.map((file) => file.name).join("\n")}
       </Text>
-      {offers.length === 0 &&
-      (!canImport || rows === null) &&
-      !props.problem &&
-      postGate !== null ? (
+      {nowhere && !props.problem && postGate !== null ? (
         <AvalonGateView
           gate={postGate}
           label={m(AVALON_SHARED_FILE.title)}
           refused={{ title: m(AVALON_READ_COPY.refused), detail: m(AVALON_READ_COPY.refusedHelp) }}
         />
       ) : null}
-      <ListSection>
+      <ListSection {...(why === null ? {} : { footer: why })}>
         {offers.includes("files") ? (
           <ListRow
             icon="folder"
@@ -160,6 +166,20 @@ export function AvalonSharedFileOffers(props: {
             label={m(AVALON_SHARED_FILE.scanBills)}
             onPress={() => handOn("AvalonBillsAdd", {})}
           />
+        ) : bills?._tag === "loading" ? (
+          <ListRow
+            icon="doc.text"
+            label={m(AVALON_SHARED_FILE.scanBills)}
+            detail={m(AVALON_READ_COPY.loading)}
+            disabled
+            onPress={() => {}}
+          />
+        ) : bills?._tag === "failed" ? (
+          <AvalonLoadFailedRow
+            title={m(AVALON_BILL_SCAN.failed)}
+            cause={bills.cause}
+            onRetry={bills.retry}
+          />
         ) : null}
       </ListSection>
       {sending ? (
@@ -168,7 +188,7 @@ export function AvalonSharedFileOffers(props: {
           orgId={orgId}
           subject={subject}
           onClose={() => setSending(false)}
-          send={async (chat) => {
+          send={async (chat, _confirmed, _cannotOpen, signal) => {
             const key = avalonDraftKey(environmentId, orgId, chat.chatId);
             const problem = await avalonSharedFileDraft(
               batch,
@@ -176,7 +196,7 @@ export function AvalonSharedFileOffers(props: {
               maxBytes,
               m,
               avalonDeviceAttachmentSteps,
-              { active: exit.active },
+              { active: () => exit.active() && !signal.aborted },
             );
             return problem === null ? { _tag: "staged" } : { _tag: "refused", message: problem };
           }}

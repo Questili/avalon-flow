@@ -35,6 +35,7 @@ import type { EngineFileChoices, EngineFileUpload } from "./EngineFileField";
 import type { EngineChoices } from "./EngineFormFields";
 import { avalonRowsMove } from "../components/avalonRowMotion";
 import { engineBack } from "./engineUndo";
+import { createEngineUploadTracker } from "./engineUploads";
 import { avalonHaptics } from "../avalonHaptics";
 import type { EngineSend } from "./useEngineActs";
 
@@ -79,42 +80,53 @@ export function useAvalonEngineSpaceOf(target: AvalonWorkTarget, space: string) 
 export function useAvalonEngineChoices(target: AvalonWorkTarget, space: string): EngineChoices {
   const { environmentId, orgId } = target;
   const { people } = useAvalonWorkDirectory(target, true);
-  return async (field, text, near = []) => {
-    if (field.type._tag === "person") {
-      const words = text.toLocaleLowerCase();
-      if (people == null) return null;
-      return {
-        options: people
-          .filter((person) => person.displayName.toLocaleLowerCase().includes(words))
-          .map((person) => ({ id: person.personId, text: person.displayName })),
-      };
-    }
-    if (field.type._tag !== "link") return null;
-    const { kind } = field.type;
-    const found = await avalonPickRead(
-      (more) =>
-        avalonListSend({
-          online: () => avalonHostConnected(environmentId),
-          send: () =>
-            runAvalonCommand(registry, listRead, {
-              environmentId,
-              input: {
-                orgId,
-                space,
-                screen: "home",
-                // Every record of a kind this person may open, whichever Space shows it.
-                block: `pick.${kind}`,
-                ...(text === "" ? {} : { search: text }),
-                ...more,
-              },
-            }),
-        }),
-      near,
-    );
-    if (!found.ok) return null;
-    const { options, add, none } = avalonPicked(found.value);
-    return { options: options.map(({ name, ...one }) => ({ ...one, text: name })), add, none };
-  };
+  const directoryKey =
+    people == null
+      ? "pending"
+      : people.map((person) => `${person.personId}\0${person.displayName}`).join("\n");
+  return Object.assign(
+    async (
+      field: Parameters<EngineChoices>[0],
+      text: Parameters<EngineChoices>[1],
+      near: Parameters<EngineChoices>[2] = [],
+    ) => {
+      if (field.type._tag === "person") {
+        const words = text.toLocaleLowerCase();
+        if (people == null) return null;
+        return {
+          options: people
+            .filter((person) => person.displayName.toLocaleLowerCase().includes(words))
+            .map((person) => ({ id: person.personId, text: person.displayName })),
+        };
+      }
+      if (field.type._tag !== "link") return null;
+      const { kind } = field.type;
+      const found = await avalonPickRead(
+        (more) =>
+          avalonListSend({
+            online: () => avalonHostConnected(environmentId),
+            send: () =>
+              runAvalonCommand(registry, listRead, {
+                environmentId,
+                input: {
+                  orgId,
+                  space,
+                  screen: "home",
+                  // Every record of a kind this person may open, whichever Space shows it.
+                  block: `pick.${kind}`,
+                  ...(text === "" ? {} : { search: text }),
+                  ...more,
+                },
+              }),
+          }),
+        near,
+      );
+      if (!found.ok) return null;
+      const { options, add, none } = avalonPicked(found.value);
+      return { options: options.map(({ name, ...one }) => ({ ...one, text: name })), add, none };
+    },
+    { directoryKey },
+  );
 }
 
 /** The company's files a field can hold: the recent ones, or any found by name. */
@@ -147,30 +159,43 @@ export const avalonEngineFileChoices =
 const pickable = (items: ReadonlyArray<AvalonFileItem>) =>
   items.filter((item) => item.kind === "file" && item.doc === undefined).map(avalonPickedPart);
 
-/** Uploads what is picked or photographed here; a save files it, and leaving lets it go. */
+/** Uploads what is picked or photographed here; a save files only what it claims, and leaving lets the rest go. */
 export function useAvalonEngineUploads(target: AvalonWorkTarget) {
   const { environmentId } = target;
-  const held = useRef<Array<AvalonAttachment>>([]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- lets go of uploads no save took when the form closes
+  const trackerRef = useRef<ReturnType<typeof createEngineUploadTracker> | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- disposes unclaimed and late-finishing uploads when the form closes or switches host
   useEffect(() => {
-    const mine = held.current;
+    const tracker = createEngineUploadTracker((attachments) => {
+      void avalonFilesReleaseUploads(environmentId, attachments);
+    });
+    trackerRef.current = tracker;
     return () => {
-      if (mine.length > 0) void avalonFilesReleaseUploads(environmentId, mine.splice(0));
+      tracker.dispose();
+      if (trackerRef.current === tracker) trackerRef.current = null;
     };
   }, [environmentId]);
   const upload: EngineFileUpload = async (from, many) => {
+    const started = trackerRef.current;
     const picked = await avalonFilesPick(from, many);
     if (picked.error !== null) return { ok: false, problem: picked.error };
     if (picked.drafts.length === 0) return { ok: true, files: [] };
     const sent = await avalonFilesUploadDrafts(environmentId, picked.drafts);
     if (sent._tag === "failed") return { ok: false, problem: sent.text };
-    held.current.push(...sent.attachments);
-    return { ok: true, files: sent.attachments.map(avalonUploadPart) };
+    const tracker = started ?? trackerRef.current;
+    if (tracker === null) {
+      void avalonFilesReleaseUploads(environmentId, sent.attachments);
+      return { ok: true, files: [] };
+    }
+    const kept = tracker.track(sent.attachments);
+    return { ok: true, files: kept.map(avalonUploadPart) };
   };
   return {
     upload,
-    /** Saved: the host has filed them. */
-    saved: () => void held.current.splice(0),
+    /** Releases staged uploads removed or replaced before save. */
+    release: (ids: ReadonlyArray<string>) => trackerRef.current?.releaseIds(ids),
+    /** Marks only the uploads claimed by the host as filed, optionally releasing any unclaimed remainder. */
+    claimed: (files: ReadonlyArray<AvalonAttachment>, releaseUnclaimed = false) =>
+      trackerRef.current?.claim(files, releaseUnclaimed),
   };
 }
 

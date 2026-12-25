@@ -56,6 +56,7 @@ import {
   avalonFilesUploadDrafts,
   useAvalonFilesChanges,
 } from "./state/useAvalonFiles";
+import { useAvalonRetry } from "./state/useAvalonReconnect";
 import type { AvalonWorkTarget } from "./state/useAvalonWork";
 
 async function sharedFileDrafts(batch: AvalonSharedBatch) {
@@ -342,7 +343,13 @@ function AvalonFilePicker(
   const name = moving?.name ?? saving?.files.map((file) => file.name).join(", ") ?? "";
   const target = { environmentId: props.environmentId, orgId: props.orgId };
   const changes = useAvalonFilesChanges(target, m);
-  const [at, setAt] = useState<AvalonFileId | null>(props.start);
+  const { retry, reconnecting } = useAvalonRetry(props.environmentId);
+  // `above`: the folders over `at` as the last read knew them, top (null) first, so a folder that
+  // won't open still has a way back up.
+  const [{ at, above }, setPlace] = useState<{
+    readonly at: AvalonFileId | null;
+    readonly above: ReadonlyArray<AvalonFileId | null>;
+  }>({ at: props.start, above: [] });
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const listAtom = avalonFiles.list({
@@ -358,14 +365,18 @@ function AvalonFilePicker(
       ? null
       : avalonFilesPickerProblem([moving], { id: here.id, path: listed.path }, copy, m);
   const hereName = here === null ? "" : here.parentId === null ? m(AVALON_FILES.top) : here.name;
-  const up = listed?.path.at(-1) ?? null;
-  const upId = listed?.path.length === 1 ? null : (up?.id ?? null);
+  const known = Option.getOrNull(AsyncResult.value(result));
+  const over =
+    known === null ? above : known.path.map((step, index) => (index === 0 ? null : step.id));
+  /** The folder over this one: null the top, undefined when there is none or none is known. */
+  const upId = over.at(-1);
   const close = () => navigation.goBack();
-  const walk = (next: AvalonFileId | null) => {
+  const walk = (next: AvalonFileId | null, over: ReadonlyArray<AvalonFileId | null>) => {
     if (busy) return;
     setProblem(null);
-    setAt(next);
+    setPlace({ at: next, above: over });
   };
+  const walkIn = (next: AvalonFileId) => walk(next, [...over, at]);
 
   const save = async (to: AvalonFileStep, batch: NonNullable<typeof saving>) => {
     setBusy(true);
@@ -482,18 +493,26 @@ function AvalonFilePicker(
         {name}
       </Text>
       <ListSection title={hereName}>
-        {up === null ? null : (
+        {upId === undefined ? null : (
           <PickerRow
             icon="chevron.left"
             label={m(AVALON_FILES.pickerUp)}
-            onPress={() => walk(upId)}
+            onPress={() => walk(upId, over.slice(0, -1))}
+          />
+        )}
+        {listed !== null || at === null || upId === null ? null : (
+          <PickerRow
+            icon="chevron.left"
+            label={m(AVALON_FILES.toFiles)}
+            onPress={() => walk(null, [])}
           />
         )}
         {AsyncResult.isFailure(result) && listed === null ? (
           <AvalonLoadFailed
             title={m(AVALON_FILES.loadFailed)}
             cause={result.cause}
-            onRetry={() => appAtomRegistry.refresh(listAtom)}
+            onRetry={() => retry(() => appAtomRegistry.refresh(listAtom))}
+            retrying={reconnecting || result.waiting}
             variant="plain"
           />
         ) : listed === null ? (
@@ -503,7 +522,7 @@ function AvalonFilePicker(
             {m(AVALON_FILES.pickerEmpty)}
           </Text>
         ) : (
-          pickerFolders(folders, walk)
+          pickerFolders(folders, walkIn)
         )}
       </ListSection>
       {problem !== null ? (
@@ -522,10 +541,15 @@ function AvalonFilePicker(
       {!copy &&
       moving !== null &&
       changes.canChange &&
-      up !== null &&
+      upId !== undefined &&
       here !== null &&
       here.id === moving.parentId ? (
-        <SiblingFolders {...target} parentId={upId} current={here.id} onWalk={walk} />
+        <SiblingFolders
+          {...target}
+          parentId={upId}
+          current={here.id}
+          onWalk={(next) => walk(next, over)}
+        />
       ) : null}
     </SheetFrame>
   );
