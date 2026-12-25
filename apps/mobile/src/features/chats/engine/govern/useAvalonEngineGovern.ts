@@ -22,6 +22,7 @@ import { governMenuEntries, type GovernMenuEntry } from "./governState";
 import { mayShowAgain } from "./mayShowAgain";
 
 export const {
+  useAvalonAskToOpen,
   useAvalonEnginePeople,
   useAvalonEnginePersonSpaces,
   useAvalonEngineRestore,

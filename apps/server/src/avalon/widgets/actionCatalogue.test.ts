@@ -376,7 +376,11 @@ const connectionsStub = Layer.unwrap(
 
 /** Left out here: a feed's question needs its feed. */
 // A yes to a change to a Space writes nothing itself: the turn it wakes may then draft it.
-const ELSEWHERE = { "space.which": "SpaceFeeds.test.ts", "space.build": "AvalonAsks.test.ts" };
+const ELSEWHERE = {
+  "space.which": "SpaceFeeds.test.ts",
+  "space.open": "askToOpen.test.ts",
+  "space.build": "AvalonAsks.test.ts",
+};
 
 const FIXTURES = {
   ...AVALON_CARD_FIXTURES,
@@ -589,6 +593,7 @@ it("each action names its handover, owner level or the turn’s people", () => {
       "space.act": ["turn_people", false],
       "space.build": ["owner_level", true],
       "space.which": ["owner_level", true],
+      "space.open": ["owner_level", true],
     },
   );
 });

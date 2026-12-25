@@ -8,7 +8,6 @@ import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
-import { EmptyState } from "../../components/ui/EmptyState";
 import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
 import { AvalonSkeletonStatus, AvalonWorkRowSkeletons } from "./components/AvalonSkeletons";
 import { AvalonTabChips } from "./components/AvalonTabChips";
@@ -29,6 +28,7 @@ import {
   useAvalonEngineSend,
   useAvalonEngineSpaceOf,
 } from "./engine/useAvalonEngine";
+import { EngineAskToOpen } from "./engine/govern/EngineArchived";
 import { EngineAskPeople } from "./engine/govern/EngineAskPeople";
 import {
   useAvalonEngineNewer,
@@ -141,17 +141,7 @@ export function AvalonHomeSpaceTab(props: {
             onRetry={refresh}
           />
         ) : (
-          <EmptyState
-            variant="plain"
-            title={m(
-              state._tag === "gone" ? AVALON_SPACE_COPY.gone : AVALON_SPACE_COPY.noAccessTitle,
-            )}
-            detail={
-              state._tag === "gone"
-                ? m(AVALON_SPACE_COPY.goneDetail)
-                : gt`An owner can open it to you.`
-            }
-          />
+          <EngineAskToOpen target={target} space={space} owner={owner} />
         )}
       </AvalonWorkFrame>
     );

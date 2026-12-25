@@ -17,6 +17,8 @@ export function EngineWhatIPaid(
     readonly open: boolean;
     readonly onOpenChange: (open: boolean) => void;
     readonly onRecord: (record: string) => void;
+    /** Adds one by hand; absent where this person can't. */
+    readonly onAddOne?: (() => void) | undefined;
   },
 ) {
   const { open, onOpenChange, ...managing } = props;

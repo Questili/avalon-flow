@@ -1,9 +1,14 @@
+import { avalonPaidMyself } from "@t3tools/client-runtime/avalon/engine/forms";
 import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
 import { AvalonWait } from "../AvalonWait";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { avalonCalmTotals, avalonStack } from "@t3tools/client-runtime/avalon/engine/stack";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
-import { avalonPrintLabel, avalonPrintsPlaced } from "@t3tools/client-runtime/avalon/engine/prints";
+import {
+  AVALON_PRINT_COPY,
+  avalonPrintLabel,
+  avalonPrintsPlaced,
+} from "@t3tools/client-runtime/avalon/engine/prints";
 import {
   avalonActDoes,
   avalonActIdle,
@@ -39,7 +44,14 @@ import {
   type AvalonEnginePrintOption,
 } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react";
-import { ArrowLeftIcon, PlusIcon, ReceiptTextIcon, SearchIcon, XIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  MailIcon,
+  PlusIcon,
+  ReceiptTextIcon,
+  SearchIcon,
+  XIcon,
+} from "lucide-react";
 import { useReducer, useState } from "react";
 
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../../components/WorkspaceBreadcrumb";
@@ -47,6 +59,7 @@ import { WorkspacePageHeader } from "../../components/WorkspacePageHeader";
 import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { Skeleton } from "../../components/ui/skeleton";
+import { Spinner } from "../../components/ui/spinner";
 import { cn } from "../../lib/utils";
 import { hasDesktopWindowChrome } from "../avalonDesktopWindow";
 import { AvalonBackToChat } from "../AvalonBackToChat";
@@ -62,19 +75,20 @@ import type { EngineHost, EngineOpening } from "./engineHost";
 import { EngineList, type EngineTabs } from "./EngineList";
 import { EnginePlaceTabs, type EnginePlaceBar } from "./EnginePlace";
 import { EnginePinDialog } from "./EnginePin";
-import { EnginePrintDialog } from "./EnginePrint";
+import { EnginePrintDialog, useAvalonSendPage } from "./EnginePrint";
 import { EngineRecordFields } from "./EngineRecord";
 import { EngineShortList, EngineStackSearch } from "./EngineStack";
 import { EngineStream, useEngineStream } from "./EngineStream";
 import { EngineTabRow } from "./EngineTabRow";
 import { useEngineActs } from "./useEngineActs";
 import { useAvalonPageTitle } from "../avalonPageTitle";
+import { toastAvalonDone } from "../avalonUndoToast";
 
 export type EnginePageState =
   | { readonly _tag: "loading" }
   | { readonly _tag: "failed"; readonly cause: unknown; readonly retry: () => void }
-  /** Not there, or not this reader's to see: the same words for both. */
-  | { readonly _tag: "gone" }
+  /** Not there, or not this reader's to see: the same words for both, and the same way to ask. */
+  | { readonly _tag: "gone"; readonly detail?: string; readonly ask?: React.ReactNode }
   /** A draft with mistakes in it has no page to draw yet. */
   | { readonly _tag: "blank"; readonly name: string }
   | {
@@ -186,8 +200,9 @@ function PageGap(props: { readonly state: EnginePageState; readonly pane?: boole
         detail={
           props.pane === true
             ? m(AVALON_ENGINE_PAGE_COPY.goneDetail)
-            : m(AVALON_SPACE_COPY.goneDetail)
+            : (state.detail ?? m(AVALON_SPACE_COPY.goneDetail))
         }
+        action={state.ask}
       />
     );
   return props.pane === true ? (
@@ -492,6 +507,7 @@ function ReadyPage(props: {
   const searches = short && unused === null && host.made !== true;
   const looksFor = searches ? words : null;
   const { ownMail } = page.space;
+  const mine = avalonPaidMyself(page, m);
   const paid =
     ownMail === undefined || host.WhatIPaid === undefined
       ? []
@@ -639,6 +655,14 @@ function ReadyPage(props: {
             setPaidOpen(false);
             host.open({ id, kind: ownMail });
           }}
+          onAddOne={
+            mine === null
+              ? undefined
+              : () => {
+                  setPaidOpen(false);
+                  void acts.run(mine, undefined, m(AVALON_ENGINE_MAIL_COPY.owedToYou));
+                }
+          }
         />
       )}
     </>
@@ -706,8 +730,16 @@ function EngineRecordPage(props: {
   const stream = useEngineStream(host, host.made === true ? null : (row?.id ?? null), page.seq);
   const run = (one: AvalonEngineDoable) => void acts.run(one, one.id === "add" ? undefined : row);
   const { main, more } = look.can;
-  const { button: toPrint } = placed;
-  const hasRow = main !== null || toPrint !== null;
+  const sending = useAvalonSendPage(host.target, {
+    space: page.space.space,
+    record: row?.id,
+    option: placed.button,
+    seq: page.seq,
+  });
+  // Sending holds the page too, so its own button gives way to that and waits in the menu.
+  const toPrint = sending === null ? placed.button : null;
+  const inMenu = sending === null ? placed.menu : prints;
+  const hasRow = main !== null || placed.button !== null;
   const isSaving = acts.busy !== null || (row !== undefined && acts.ahead(row) !== null);
   const disabled = !host.online || !host.may || isSaving || page.space.paused;
   const close = () => closeRecord(host, row?.id ?? null);
@@ -721,7 +753,7 @@ function EngineRecordPage(props: {
         disabled={disabled}
         size="icon-sm"
         onRun={run}
-        prints={placed.menu}
+        prints={inMenu}
         solePrint={prints.length === 1}
         stages={stages}
         {...(kindCard === undefined ? {} : { kindLabel: kindCard.one })}
@@ -782,9 +814,26 @@ function EngineRecordPage(props: {
         {look.head === null ? null : <EngineStands head={look.head} stages={stages} />}
         {hasRow ? (
           <div className="flex flex-wrap items-center gap-2">
+            {sending === null ? null : (
+              <Button
+                size="sm"
+                disabled={!host.online || sending.busy}
+                aria-busy={sending.busy}
+                title={sending.to}
+                onClick={() =>
+                  void sending.send().then((why) => {
+                    if (why !== null) toastAvalonDone("", why);
+                  })
+                }
+              >
+                {sending.busy ? <Spinner /> : <MailIcon />}
+                {m(AVALON_PRINT_COPY.send)}
+              </Button>
+            )}
             {main === null ? null : (
               <Button
                 size="sm"
+                variant={sending === null ? "default" : "outline"}
                 disabled={disabled || avalonActIdle(main, page.about?.stage)}
                 onClick={() => run(main)}
               >

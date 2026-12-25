@@ -9,32 +9,18 @@ import { Button } from "../../components/ui/button";
 const SHOWN = 3;
 
 /**
- * What a role gives, in the host's words, kind by kind. One that reaches several Spaces names them
- * first, and says what it gives in each once asked, or at once when `whole`.
+ * What a role gives, in the host's words: one line, and every right in every Space it reaches once
+ * asked. A host that sends no line has the rights said outright.
  */
 export function EngineRoleSays(props: {
-  readonly role: AvalonEngineRole;
-  readonly whole?: boolean;
+  readonly role: Pick<AvalonEngineRole, "name" | "glance" | "in">;
+  /** Its line stands above already. */
+  readonly isSaid?: boolean;
 }) {
   const gt = useGT();
-  const m = useMessages();
   const [open, setOpen] = useState(false);
-  const parts = props.role.in;
-  if (parts.length > 1 && props.whole !== true && !open)
-    return (
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-muted-foreground">
-        <span>{gt`In ${{ spaces: parts.map((part) => part.name).join(", ") }}`}</span>
-        <Button
-          size="xs"
-          variant="outline"
-          aria-label={gt`What ${{ role: props.role.name }} can see and do`}
-          onClick={() => setOpen(true)}
-        >
-          {m(AVALON_ENGINE_MANAGE_COPY.whatTheySeeAndDo)}
-        </Button>
-      </div>
-    );
-  return (
+  const { name, glance, in: parts } = props.role;
+  const every = (
     <div className="flex flex-col gap-3.5">
       {parts.map((part) => (
         <div key={part.space} className="flex flex-col gap-1.5">
@@ -44,6 +30,25 @@ export function EngineRoleSays(props: {
           <EngineRoleLines lines={part.says} />
         </div>
       ))}
+    </div>
+  );
+  if (glance === undefined) return every;
+  return (
+    <div className="flex flex-col items-start gap-1.5 text-start">
+      {props.isSaid === true ? null : (
+        <p className="text-pretty text-sm text-muted-foreground wrap-anywhere">{glance}</p>
+      )}
+      <Button
+        size="xs"
+        variant="ghost-muted"
+        className="-ms-2"
+        aria-expanded={open}
+        aria-label={gt`What ${{ role: name }} can see and do`}
+        onClick={() => setOpen(!open)}
+      >
+        {open ? gt`Show less` : gt`Details`}
+      </Button>
+      {open ? every : null}
     </div>
   );
 }

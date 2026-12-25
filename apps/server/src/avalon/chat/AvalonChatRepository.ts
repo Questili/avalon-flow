@@ -597,7 +597,10 @@ const waitingColumns = `${waitingBaseColumns},
  (SELECT json_object('detail', json_extract(g.state_json, '$.detail'),
     'askedBy', json_extract(g.state_json, '$.askedBy'), 'whileOpen', json_extract(g.state_json, '$.whileOpen'))
   FROM avalon_widgets g WHERE g.org_id = avalon_waiting.org_id AND g.widget_id = avalon_waiting.widget_id
-    AND json_extract(g.state_json, '$.send') IS NULL) AS "about"`;
+    AND json_extract(g.state_json, '$.send') IS NULL
+    -- A short access grant is shown in full beside its button on Home. Don't repeat it above.
+    AND NOT (json_extract(g.state_json, '$.blocks.buttons[0].does.action') IS 'space.open'
+      AND json_extract(g.state_json, '$.blocks.buttons[0].line') IS NOT NULL)) AS "about"`;
 /**
  * `waitingColumns` with what only a reader of the asking message may see: its words, and whom a
  * mail goes to and about what. An owner-level ask's mail opens for every owner-level person.

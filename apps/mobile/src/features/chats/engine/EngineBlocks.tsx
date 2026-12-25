@@ -250,10 +250,12 @@ export function EngineHead(props: {
   readonly title: string | null;
   readonly head: AvalonPageLook["head"];
   readonly next: EngineNext | null;
+  /** Sending its page, when that is what comes next. */
+  readonly send: EngineNext | null;
   /** The page it prints, once there is one to hand over. */
   readonly print: EnginePrintAct | null;
 }) {
-  const { head, next, print, title } = props;
+  const { head, next, print, send, title } = props;
   const lead = head?.lead ?? null;
   const stage = lead?._tag === "stage" ? lead : null;
   const late = head?.late ?? null;
@@ -301,7 +303,10 @@ export function EngineHead(props: {
           </View>
         )}
       </View>
-      {next === null ? null : <Button fullWidth tone="primary" {...next} />}
+      {send === null ? null : <Button fullWidth tone="primary" {...send} />}
+      {next === null ? null : (
+        <Button fullWidth tone={send === null ? "primary" : "secondary"} {...next} />
+      )}
       {print === null ? null : (
         <Button fullWidth label={print.title} icon={print.icon} onPress={print.onPress} />
       )}

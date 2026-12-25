@@ -5,7 +5,7 @@ import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import type { AvalonWorkReadState } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import { formatAvalonWhen, type AvalonEngineArchived } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react-native";
-import { useState, type ReactNode } from "react";
+import { type ComponentProps, type ReactNode, useState } from "react";
 
 import { Button } from "../../../../components/ui/Button";
 import * as Dialog from "../../../../components/ui/Dialog";
@@ -31,6 +31,7 @@ import {
   governIsDraftClash,
 } from "./governState";
 import {
+  useAvalonAskToOpen,
   useEngineDraftWaits,
   useAvalonEngineArchive,
   useAvalonEngineOwner,
@@ -152,7 +153,7 @@ export function EngineArchivedBody(props: {
 
 /**
  * Shown when a live Space route returns gone/refused: for owners, checks if the Space is archived
- * and offers Bring it back; for everyone else, renders the standard empty screen without asking.
+ * and offers Bring it back; everyone else can ask the owners for it.
  */
 export function EngineGoneScreen(props: {
   readonly target: AvalonWorkTarget;
@@ -163,25 +164,56 @@ export function EngineGoneScreen(props: {
   return useAvalonEngineOwner(props.target.environmentId) ? (
     <OwnersGone {...props} />
   ) : (
-    <PlainGone state={props.state} />
+    <ClosedSpace target={props.target} space={props.space} owner={false} />
   );
 }
 
-function PlainGone(props: {
-  readonly state: Extract<AvalonWorkReadState<unknown>, { readonly _tag: "gone" | "refused" }>;
-}) {
+function ClosedSpace(props: ComponentProps<typeof EngineAskToOpen>) {
   const navigation = useNavigation();
-  const gt = useGT();
-  const m = useMessages();
-  const gone = props.state._tag === "gone";
   return (
     <AvalonWorkFrame title="" onBack={() => navigation.goBack()}>
+      <EngineAskToOpen {...props} />
+    </AvalonWorkFrame>
+  );
+}
+
+/** A Space that is closed to this person, or was never there: they are told the same, and can ask. */
+export function EngineAskToOpen(props: {
+  readonly target: AvalonWorkTarget;
+  readonly space: string;
+  /** Nothing is closed to an owner, so for them it is gone. */
+  readonly owner: boolean;
+}) {
+  const m = useMessages();
+  const { may, busy, problem, asked, ask } = useAvalonAskToOpen(props.target, props.space);
+  const online = avalonHostLink(useAvalonHostAt(props.target.environmentId)) === "connected";
+  if (props.owner)
+    return (
       <EmptyState
         variant="plain"
-        title={m(gone ? AVALON_SPACE_COPY.gone : AVALON_SPACE_COPY.noAccessTitle)}
-        detail={gone ? m(AVALON_SPACE_COPY.goneDetail) : gt`An owner can open it to you.`}
+        title={m(AVALON_SPACE_COPY.gone)}
+        detail={m(AVALON_SPACE_COPY.goneDetail)}
       />
-    </AvalonWorkFrame>
+    );
+  return (
+    <EmptyState
+      variant="plain"
+      title={m(AVALON_SPACE_COPY.noAccessTitle)}
+      detail={
+        problem ?? m(asked ? AVALON_SPACE_COPY.askedToOpen : AVALON_SPACE_COPY.noAccessDetail)
+      }
+      action={
+        asked ? undefined : (
+          <Button
+            tone="primary"
+            label={m(AVALON_SPACE_COPY.askToOpen)}
+            disabled={!online || !may}
+            loading={busy}
+            onPress={() => void ask()}
+          />
+        )
+      }
+    />
   );
 }
 
@@ -234,7 +266,7 @@ function OwnersGone(props: {
       </AvalonWorkFrame>
     );
 
-  if (view._tag === "plain") return <PlainGone state={props.state} />;
+  if (view._tag === "plain") return <ClosedSpace target={target} space={space} owner />;
 
   return (
     <AvalonWorkFrame

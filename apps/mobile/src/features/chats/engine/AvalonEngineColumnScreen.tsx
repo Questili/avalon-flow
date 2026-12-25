@@ -39,7 +39,11 @@ import { AvalonSkeletonStatus, AvalonWorkRowSkeletons } from "../components/Aval
 import { AvalonWorkStaleNotice, useAvalonAskBeforeDiscard } from "../components/AvalonWorkPieces";
 import { avalonHookApp } from "../state/avalonHookApp";
 import { useAvalonHostAt } from "../state/useAvalonHost";
-import { useAvalonCompanyCountry, useAvalonHomeCurrency } from "../state/useAvalonMoney";
+import {
+  useAvalonClosedDays,
+  useAvalonCompanyCountry,
+  useAvalonHomeCurrency,
+} from "../state/useAvalonMoney";
 import { useAvalonWorkZone, type AvalonWorkTarget } from "../state/useAvalonWork";
 import { EngineDoneToast } from "./EngineDoneToast";
 import { EngineFormField } from "./EngineFormFields";
@@ -113,6 +117,7 @@ function Filling(props: {
   const online = avalonHostLink(useAvalonHostAt(target.environmentId)) === "connected";
   const currency = useAvalonHomeCurrency(target) ?? undefined;
   const country = useAvalonCompanyCountry(target);
+  const closed = useAvalonClosedDays(target);
   const { zone } = useAvalonWorkZone(target);
   const now = avalonEngineNow(props.today, useNowMinuteMs(), zone ?? undefined);
   const bottomInset = useAvalonBottomInset() + useContentBottomInset();
@@ -191,6 +196,7 @@ function Filling(props: {
           note={note}
           currency={currency}
           country={country}
+          closed={closed}
           disabled={!box.may}
           autoFocus={false}
           context={context}

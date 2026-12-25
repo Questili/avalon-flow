@@ -18,6 +18,7 @@ import type { AuthenticatedSession } from "../../../auth/EnvironmentAuth.ts";
 import { AvalonBell } from "../../bell/AvalonBell.ts";
 import { AvalonIdentity } from "../../chat/AvalonIdentity.ts";
 import { AvalonServer } from "../../AvalonServer.ts";
+import { askedOpened, askToOpen } from "../build/askToOpen.ts";
 import { SpaceSearch } from "../search/SpaceSearch.ts";
 import { SpaceFiles } from "../files/SpaceFiles.ts";
 import { SpaceMany } from "../many/SpaceMany.ts";
@@ -139,7 +140,19 @@ export const makeAvalonEngineHandlers = Effect.fn("makeAvalonEngineHandlers")(fu
     }),
     "avalon.engine.setRoles": Effect.fn("SpaceEngine.rpc.setRoles")(function* (input) {
       const { build, asker } = yield* building(input.orgId);
-      return yield* build.setRoles(asker, input);
+      const people = yield* build.setRoles(asker, input);
+      const { context } = yield* services;
+      yield* askedOpened(input.orgId, input.changes).pipe(
+        Effect.provide(context),
+        Effect.ignore({ log: "Warn" }),
+      );
+      return people;
+    }),
+    "avalon.engine.askToOpen": Effect.fn("SpaceEngine.rpc.askToOpen")(function* (input) {
+      const { context, engine, people } = yield* services;
+      const { person } = yield* engine.asker(people, input.orgId);
+      yield* askToOpen({ ...input, personId: person.personId }).pipe(Effect.provide(context));
+      return {};
     }),
     "avalon.engine.versions": Effect.fn("SpaceEngine.rpc.versions")(function* (input) {
       const { build, asker } = yield* building(input.orgId);
@@ -351,6 +364,10 @@ export const makeAvalonEngineHandlers = Effect.fn("makeAvalonEngineHandlers")(fu
     "avalon.engine.printMail": Effect.fn("SpaceEngine.rpc.printMail")(function* (input) {
       const { context, people } = yield* services;
       return yield* Context.get(context, SpacePrints).mail(people, input);
+    }),
+    "avalon.engine.printNext": Effect.fn("SpaceEngine.rpc.printNext")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpacePrints).next(people, input);
     }),
     "avalon.engine.looks": Effect.fn("SpaceEngine.rpc.looks")(function* (input) {
       const { context, people } = yield* services;

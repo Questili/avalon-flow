@@ -833,7 +833,7 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
           roles: ["team"],
           by: "rhea",
         });
-        const paidBy = Effect.fnUntraced(function* (name: string) {
+        const paidBy = Effect.fnUntraced(function* (name: string, says: "start" | "own" = "start") {
           const { blocks } = yield* page(name, "spending");
           const asks = blocks
             .flatMap((block) => ("can" in block ? block.can : []))
@@ -841,11 +841,14 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
           return ["funded_by", "payback"].map((name) => {
             const field = asks?.find((one) => one.name === name);
             assert.isDefined(field, name);
-            return field.start;
+            return field[says];
           });
         });
+        // An owner's bill is the company's until they say they paid it themselves.
         assert.deepEqual(yield* paidBy("rhea"), [undefined, undefined]);
         const payer = { _tag: "people" as const, who: [{ id: "nita", name: "Nita" }] };
+        const owner = { _tag: "people" as const, who: [{ id: "rhea", name: "Rhea" }] };
+        assert.deepEqual(yield* paidBy("rhea", "own"), [owner, "owed"]);
         assert.deepEqual(yield* paidBy("nita"), [payer, "owed"]);
         const company = yield* store.company(orgId);
         const spending = company.sources.find((one) => one.space === "spending")!;
@@ -860,6 +863,7 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
           by: "rhea",
         });
         assert.isTrue(changed.ok);
+        assert.deepEqual(yield* paidBy("rhea", "own"), [owner, "owed"]);
         assert.deepEqual(yield* paidBy("nita"), [payer, "owed"]);
 
         // What was bought and paid for is saved with its payment, once, and goes with it.

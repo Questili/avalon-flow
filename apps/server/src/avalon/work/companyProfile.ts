@@ -23,6 +23,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { DAY_MS } from "../durations.ts";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 import { accessSql } from "../people/AvalonAccess.ts";
 import { holds } from "../people/handoverRows.ts";
@@ -550,6 +551,26 @@ export const notRegisteredFact = (
 export const companyMoney = Effect.fn("AvalonCompanyProfile.money")(function* (orgId: AvalonOrgId) {
   const stored = yield* storedProfile(orgId).pipe(Effect.orElseSucceed(() => ({ data: EMPTY })));
   return moneyOf(stored.data);
+});
+
+/** Next week's first working day is never further off than this, whatever a company closes for. */
+const HOLIDAYS_AHEAD_MS = 45 * DAY_MS;
+/** When the company is closed, for the days a form offers: only what isn't a plain weekend. */
+export const companyClosed = Effect.fn("AvalonCompanyProfile.closed")(function* (
+  orgId: AvalonOrgId,
+) {
+  const { data } = yield* storedProfile(orgId).pipe(Effect.orElseSucceed(() => ({ data: EMPTY })));
+  const now = yield* Clock.currentTimeMillis;
+  // The day before too: a company's day may still be the one this host has left.
+  const [from, to] = [now - DAY_MS, now + HOLIDAYS_AHEAD_MS].map((at) => iso(at).slice(0, 10));
+  const holidays = (data.holidays ?? []).flatMap(({ day }) =>
+    day >= from! && day <= to! ? [day] : [],
+  );
+  const daysOff = [...(data.daysOff ?? [0, 6])].sort((a, b) => a - b);
+  return {
+    ...(daysOff.join() === "0,6" ? {} : { daysOff }),
+    ...(holidays.length === 0 ? {} : { holidays }),
+  };
 });
 
 /** What the company keeps its books in: an amount that names no currency is in it. */

@@ -1,3 +1,4 @@
+import type { AvalonClosedDays } from "@t3tools/client-runtime/avalon/avalonDays";
 import type { AvalonEngineAnswer } from "@t3tools/client-runtime/avalon/engine/act";
 import type { AvalonEngineListPlace } from "@t3tools/client-runtime/avalon/engine/hooks";
 import {
@@ -58,6 +59,8 @@ export interface EngineHost {
   readonly now: number;
   readonly currency: string | undefined;
   readonly country: string | null | undefined;
+  /** When the company is closed. */
+  readonly closed?: AvalonClosedDays;
   readonly online: boolean;
   /** This person may change things from this device. */
   readonly may: boolean;
@@ -91,6 +94,8 @@ export interface EngineHost {
       readonly open: boolean;
       readonly onOpenChange: (open: boolean) => void;
       readonly onRecord: (record: string) => void;
+      /** Adds one by hand; absent where this person can't. */
+      readonly onAddOne?: (() => void) | undefined;
     },
   ) => ReactNode;
   /** Something was saved beside `act`. Without it nothing can be done to several records at once. */

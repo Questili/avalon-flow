@@ -216,6 +216,10 @@ export function makeAvalonEngineGovernClient<R, ER>(
       label: "avalon:engine:setRoles",
       tag: "avalon.engine.setRoles",
     }),
+    engineAskToOpen: createAvalonRpcCommand(runtime, {
+      label: "avalon:engine:askToOpen",
+      tag: "avalon.engine.askToOpen",
+    }),
     engineRestore: createAvalonRpcCommand(runtime, {
       label: "avalon:engine:restore",
       tag: "avalon.engine.restore",

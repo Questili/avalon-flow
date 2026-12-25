@@ -23,6 +23,8 @@ import type { Company, HeldRole, RolesGiven, Source, SpaceNote, SpaceStore } fro
 import { readBody, type ProblemLine } from "./body.ts";
 import type { Asker, DraftState } from "./build.ts";
 import { goingBackIn, type DraftStore } from "./drafts.ts";
+import { grantsMark, leastOf, usualRole } from "./grants.ts";
+import { roleGlance } from "./roleGlance.ts";
 import { roleSays, roleText } from "./roleWords.ts";
 import { namedHolders, openedBy, peopleSay } from "./peopleWords.ts";
 import { heldNames, partsStay, placed } from "./place.ts";
@@ -190,6 +192,11 @@ export const makeSpaceGovern = (deps: Governing) => {
         const kept = company.sources.find((one) => one.space === keeper)!;
         const people = team.filter((one) => lacking(rolesOf(one.id))).map((one) => one.id);
         const keeps = defs.get(keeper)!;
+        const fits = offeredIn(keeps, c).filter((one) => !lacking([heldIn(keeper, one)]));
+        const usual = leastOf(
+          c,
+          fits.map((role) => ({ role, spaces: [keeper] })),
+        );
         return [
           {
             follow: manyOf(c.def, on),
@@ -199,15 +206,12 @@ export const makeSpaceGovern = (deps: Governing) => {
             space: keeper,
             name: keeps.name,
             version: kept.version,
-            roles: leastFirst(
-              c,
-              keeper,
-              on,
-              offeredIn(keeps, c).filter((one) => !lacking([heldIn(keeper, one)])),
-            ).map((one) => ({
+            ...(usual === undefined ? {} : { usual }),
+            roles: leastFirst(c, keeper, on, fits).map((one) => ({
               role: one,
               name: roleWord(one),
               says: [...roleSays(c, keeper, one)],
+              glance: roleGlance(c, [{ space: keeper, role: one }]),
             })),
             people,
             everyone: lacking(rolesOf(null)),
@@ -248,12 +252,26 @@ export const makeSpaceGovern = (deps: Governing) => {
         role,
         name: roleWord(role),
         in: all,
+        glance: roleGlance(
+          c,
+          all.map((part) => ({ space: part.space, role })),
+        ),
         ...(toAll === undefined ? {} : { everyone: givenOf(toAll) }),
         people: [...byPerson].flatMap(([person, found]) =>
           person === null ? [] : [{ ...named(person), ...givenOf(found) }],
         ),
       };
     });
+    const usual = usualRole(
+      c,
+      // One that another brings is nobody's to be let in as, though someone may hold it by itself.
+      roles.flatMap(({ role, in: all }) => {
+        const spaces = all.flatMap((part) =>
+          offeredIn(defs.get(part.space)!, c).includes(role) ? [part.space] : [],
+        );
+        return spaces.length === 0 ? [] : [{ role, spaces }];
+      }),
+    );
     const stays = (yield* maySleep(asker.orgId, company, space))
       ? undefined
       : whyKept(awakeSources(company), space);
@@ -264,6 +282,7 @@ export const makeSpaceGovern = (deps: Governing) => {
       ...(stays === undefined ? {} : { stays }),
       owners: everyone.filter((one) => one.here && one.owner).map((one) => named(one.id)),
       roles,
+      ...(usual === undefined ? {} : { usual }),
       team: team.map((one) => named(one.id)),
     } satisfies AvalonEnginePeople;
   });
@@ -286,6 +305,76 @@ export const makeSpaceGovern = (deps: Governing) => {
   ) {
     yield* owners(asker);
     return yield* peopleIn(asker, yield* together(asker.orgId, input));
+  });
+
+  /**
+   * What would let one teammate into a Space, each way whole: the exact roles, with whatever they are
+   * no use without, and what those give. One way where it is clear what a teammate ordinarily gets,
+   * else one for each role, for an owner to choose from. Undefined when there is no such Space, or no
+   * such teammate.
+   */
+  const waysIn = Effect.fn("SpaceGovern.waysIn")(function* (
+    orgId: string,
+    space: string,
+    person: string,
+  ) {
+    const company = yield* store.company(orgId);
+    const { c } = company;
+    if (!awakeSources(company).some((one) => one.space === space)) return undefined;
+    const read = yield* peopleIn(
+      { orgId, personId: person, owner: false },
+      yield* together(orgId, { space }),
+    );
+    const them = read.team.find((one) => one.id === person);
+    if (them === undefined) return undefined;
+    const holds = (role: AvalonEngineRole, part: string) =>
+      [role.everyone, role.people.find((one) => one.id === person)].some(
+        (given) => given !== undefined && (given.only === undefined || given.only.includes(part)),
+      );
+    const offered = read.usual === undefined ? read.roles : [];
+    const usual = read.roles.filter((role) => role.role === read.usual);
+    const ways = [...usual, ...offered].flatMap((role) => {
+      const parts = role.in.filter((part) => !holds(role, part.space));
+      // Only what it shows nothing without: one that just shows less is let in all the same.
+      const needs = role.in
+        .flatMap((part) => part.needs ?? [])
+        .filter((need) => need.none !== undefined && need.people.includes(person))
+        .map((need) => ({ need, fit: need.roles.find((one) => one.role === need.usual) }));
+      // With no clear role to open the rest, nobody could say in one tap what they would get.
+      if (needs.some((one) => one.fit === undefined)) return [];
+      const gives = [
+        ...parts.map((part) => ({ space: part.space, version: part.version, role: role.role })),
+        ...needs.map(({ need, fit }) => ({
+          space: need.space,
+          version: need.version,
+          role: fit!.role,
+        })),
+      ];
+      if (gives.length === 0) return [];
+      return [
+        {
+          name: role.name,
+          gives,
+          says: [
+            role.glance,
+            ...needs.map(({ need, fit }) => `Opens ${need.name} too: ${fit!.glance}`),
+          ].join("\n"),
+          mark: grantsMark(c, gives),
+        },
+      ];
+    });
+    const isOpen = [...usual, ...offered].some((role) =>
+      role.in.every((part) => holds(role, part.space)),
+    );
+    return {
+      spaceName: read.name,
+      personName: them.name,
+      /** Whether it is clear which: then there is one way at most. */
+      isUsual: usual.length > 0,
+      hasRoles: read.roles.length > 0,
+      isOpen,
+      ways: isOpen && offered.length > 0 ? [] : ways,
+    };
   });
 
   /** What one teammate holds in every Space, each with those it keeps. Empty for an owner. */
@@ -1064,6 +1153,7 @@ export const makeSpaceGovern = (deps: Governing) => {
 
   return {
     people,
+    waysIn,
     personSpaces,
     place,
     setRoles,

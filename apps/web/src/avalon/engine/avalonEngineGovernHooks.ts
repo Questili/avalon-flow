@@ -5,6 +5,7 @@ import { avalonEngineHooks } from "./avalonEngineHooks";
 import { mayShowAgain } from "./mayShowAgain";
 
 export const {
+  useAvalonAskToOpen,
   useAvalonEnginePeople,
   useAvalonEnginePersonSpaces,
   useAvalonEngineRestore,

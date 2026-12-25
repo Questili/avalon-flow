@@ -12,6 +12,7 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import { avalonDatesMonth, avalonMonthCellLabel } from "./avalonDates.ts";
+import { avalonNextWeekStart } from "./avalonDays.ts";
 import type { AvalonWorkNames } from "./avalonWork.ts";
 
 const rhea = AvalonPersonId.make("person-rhea-7f3a");
@@ -109,4 +110,17 @@ describe("calendar events beside Work dates", () => {
       .find((one) => one.day === day)!;
     expect(avalonMonthCellLabel(cell)).toBe(label);
   });
+});
+
+it.each([
+  ["Friday, a plain weekend", "2026-12-25", {}, "2026-12-28"],
+  ["Monday: a week on, not today", "2026-12-28", {}, "2027-01-04"],
+  ["that Monday is a holiday", "2026-12-25", { holidays: ["2026-12-28"] }, "2026-12-29"],
+  ["Friday and Saturday off", "2026-12-24", { daysOff: [5, 6] }, "2026-12-27"],
+  ["only Sunday off", "2026-12-25", { daysOff: [0] }, "2026-12-28"],
+  ["a day off in the middle too", "2026-12-25", { daysOff: [0, 3, 6] }, "2026-12-28"],
+  ["a midweek break is not a new week", "2026-12-28", { daysOff: [0, 3, 6] }, "2027-01-04"],
+  ["never closed", "2026-12-25", { daysOff: [] }, "2026-12-28"],
+])("starts the next week: %s", (_, today, closed, start) => {
+  expect(avalonNextWeekStart(today, closed)).toBe(start);
 });

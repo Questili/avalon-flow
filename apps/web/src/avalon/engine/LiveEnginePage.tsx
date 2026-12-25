@@ -13,7 +13,11 @@ import { retryAvalonAccess } from "../avalonClient";
 import { avalonHookApp } from "../avalonHookApp";
 import { useNowMinuteMs } from "../useAvalonClock";
 import { useAvalonHostAt } from "../useAvalonHost";
-import { useAvalonCompanyCountry, useAvalonHomeCurrency } from "../useAvalonCompany";
+import {
+  useAvalonClosedDays,
+  useAvalonCompanyCountry,
+  useAvalonHomeCurrency,
+} from "../useAvalonCompany";
 import { useAvalonOwnerLevel } from "../useAvalonOwnerLevel";
 import { useAvalonWorkDirectory, type AvalonWorkTarget } from "../useAvalonWork";
 import { EngineGonePage } from "./EngineGonePage";
@@ -112,6 +116,7 @@ function ViewerPage(props: AvalonWorkTarget & Opening & { readonly viewer: strin
     now: useNowMinuteMs(),
     currency: useAvalonHomeCurrency(target),
     country: useAvalonCompanyCountry(target),
+    closed: useAvalonClosedDays(target),
     online: avalonHostLink(useAvalonHostAt(environmentId)) === "connected",
     may,
     ListRead: LiveListRead,

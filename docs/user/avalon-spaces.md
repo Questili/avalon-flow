@@ -103,6 +103,9 @@ for that Space.
 - **Taking it off** a record leaves it in Files.
 - **Deleting it in Files** doesn't take it off a record. It is kept for as long as a record uses it.
 - **Printing** an invoice or a quote as an owner saves the PDF on the record.
+- **Sending** comes next once a record that prints is given out, such as an invoice you issued. **Send**
+  puts its PDF on an email to the client's contact, and nothing goes until you tap **Send** there. It
+  shows for owners, while a company mailbox is connected and the record names someone to write to.
 - **An invoice, credit note, receipt or quote that went out** always prints with your company's name,
   address, tax details and bank account as they were that day. Changing Company details, even to fix a
   typing mistake, changes only what you send after that. If one that went out has to say something else,
@@ -200,7 +203,8 @@ An owner runs a Space from its **⋯**, on the web or a phone. On a phone, **Peo
 ### What you paid yourself
 
 Paid for something of the company's with your own card? Open **+** on Spending, then **What I paid**.
-Pick what you paid from your card's or bank's statement, or have it read from your mail: connect your
+**Add one** takes a single bill, already marked as paid by you and owed back to you. Or pick what you
+paid from your card's or bank's statement, or have it read from your mail: connect your
 mailbox there, then add who sends the receipt, or your card's alerts. You can also ask an agent in your
 own chat ("add what I pay to Figma to Spending"), and tap its card.
 
@@ -269,8 +273,10 @@ Some records follow others, such as a visit its project, and stay hidden from an
 those. If a role would show someone nothing for that reason, you are told before you give it, and
 **Give both** adds the role that opens the rest.
 
-To change it later, open **⋯ → People**, read what the role lets people see and do, and
-choose **Give to everyone**, **Give to someone** or **×** beside a name. **Everyone** is the whole
+To change it later, open **⋯ → People** and choose **Let someone in**, **Let everyone in** or **×**
+beside a name. The role a teammate ordinarily gets is chosen already, with one line on what it gives;
+pick another, or open **Details** for all of it. Where they have that one, or it isn't clear which gives
+least, nothing is chosen until you do. **Everyone** is the whole
 team, and whoever joins later. Agents and guests are never part of it. In a Space that holds others,
 a role given there is given in each of them that has it.
 
@@ -281,6 +287,11 @@ sees or makes a record **Owners only**.
 To see it person by person, open someone under **Settings → Team** and look at **Spaces**. Or ask
 your Chief of staff in your own chat ("give Zoya the team role in Equipment loans", "give everyone
 Bookings") and tap the confirmation card.
+
+A teammate who meets a Space that is closed to them can tap **Ask** there. The owners get it on Home,
+with what it would let them see and do: **Let them in** gives the role a teammate ordinarily gets, and
+a **No** isn't asked over again. Where it isn't clear which role that is, the card has a button for each.
+If what a role gives changes before you answer, the old card gives nothing and they can ask again.
 
 Taking a role away works at once, and the records they added stay. Removing someone from the team
 takes their Space roles too.

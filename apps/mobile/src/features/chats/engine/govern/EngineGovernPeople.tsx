@@ -2,13 +2,16 @@ import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import {
+  avalonHasRole,
   avalonNeedChanges,
   avalonNeedSays,
-  avalonRoleCandidates,
+  avalonPeopleLeft,
   avalonRoleChanges,
+  avalonRoleChosen,
   avalonRoleIsEveryones,
   avalonRoleNeeds,
   avalonRoleOnlyIn,
+  avalonRolesLeft,
   type AvalonNeedPicks,
 } from "@t3tools/client-runtime/avalon/engine/rolePeople";
 import {
@@ -32,6 +35,7 @@ import { Button } from "../../../../components/ui/Button";
 import * as Dialog from "../../../../components/ui/Dialog";
 import { IconButton } from "../../../../components/ui/IconButton";
 import { ListActionRow } from "../../../../components/ui/ListActionRow";
+import { ListChoiceRow } from "../../../../components/ui/ListChoiceRow";
 import { ListRowLayout } from "../../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../../components/ui/ListSection";
 import { ListRow } from "../../../../components/ui/ListRow";
@@ -56,18 +60,23 @@ type Given = NonNullable<AvalonEngineRole["everyone"]>;
 interface Picking {
   /** Snapshot the owner read; the host refuses if the Space's version changed meanwhile. */
   readonly read: AvalonEnginePeople;
-  readonly role: AvalonEngineRole;
   /**
-   * Who is about to get it, confirmed inside the sheet (avoids Dialog-over-FormSheet races). Null
-   * `who` is everyone. `fix` is for those who have it and get only what it needs to show them something.
+   * Who is about to get what, confirmed inside the sheet (avoids Dialog-over-FormSheet races); null
+   * while an owner looks for someone. Null `who` is everyone. `fix` is for those who have the role
+   * and get only what it needs to show them something.
    */
-  readonly chosen: { readonly who: Someone | null; readonly fix?: boolean } | null;
+  readonly chosen: {
+    readonly who: Someone | null;
+    /** Null until an owner picks one, where none is clearly the one to give. */
+    readonly role: AvalonEngineRole | null;
+    readonly fix?: boolean;
+  } | null;
   readonly needPicks: AvalonNeedPicks;
 }
 
 const principal = (id: string) => ({ _tag: "person" as const, personId: AvalonPersonId.make(id) });
 
-/** Who can open a Space, a role at a time: what it lets them do, who has it, give it, take it. */
+/** Who can open a Space, as what, and letting someone in: the role they ordinarily get is chosen. */
 export function EngineGovernPeople(props: {
   readonly target: AvalonWorkTarget;
   readonly spaceName: string;
@@ -87,7 +96,6 @@ export function EngineGovernPeople(props: {
   const mayInvite = useAtomValue(avalonClient.inviteCreate.permissionAtom(target.environmentId));
   const [picking, setPicking] = useState<Picking | null>(null);
   const [sheetOpen, setSheetOpen] = useState(true);
-  const [pendingRole, setPendingRole] = useState<string | null>(null);
 
   if (people._tag !== "ready")
     return <GovernGap target={target} state={people} online={online} onRetry={refresh} />;
@@ -96,13 +104,10 @@ export function EngineGovernPeople(props: {
   const blocked = governBlocked({ online, may, busy });
   const runChange = async (
     seen: AvalonEnginePeople,
-    role: AvalonEngineRole,
     changes: ReadonlyArray<AvalonEngineRoleChange>,
   ) => {
     if (busy) return false;
-    setPendingRole(role.role);
     const ok = await setRoles(seen, changes);
-    setPendingRole(null);
     if (ok) avalonHaptics.success();
     else {
       avalonHaptics.error();
@@ -111,38 +116,48 @@ export function EngineGovernPeople(props: {
     return ok;
   };
 
-  const openGive = (role: AvalonEngineRole, chosen: Picking["chosen"]) => {
+  const openGive = (chosen: Picking["chosen"]) => {
     clear();
     setSheetOpen(true);
-    setPicking({ read, role, chosen, needPicks: {} });
+    setPicking({ read, chosen, needPicks: {} });
   };
-  const person = picking?.chosen?.who?.id ?? null;
-  const needs =
-    picking === null || picking.chosen === null ? [] : avalonRoleNeeds(picking.role, person);
+  const usualFor = (seen: AvalonEnginePeople, who: Someone | null): Picking["chosen"] => ({
+    who,
+    role: avalonRoleChosen(seen, who?.id ?? null),
+  });
+  const chosen = picking?.chosen ?? null;
+  const person = chosen?.who?.id ?? null;
+  const role = chosen?.role ?? null;
+  const needs = role === null ? [] : avalonRoleNeeds(role, person);
   const besides = avalonNeedChanges(needs, picking?.needPicks ?? {}, person);
-  const confirmGive = async ({ read: seen, role, chosen }: Picking) => {
-    await runChange(seen, role, [
+  const confirmGive = async (seen: AvalonEnginePeople) => {
+    if (role === null) return;
+    await runChange(seen, [
       ...(chosen?.fix === true ? [] : avalonRoleChanges(role, person, true)),
       ...besides,
     ]);
     setSheetOpen(false);
   };
-  const giveLabel = ({ chosen }: Picking) => {
-    if (chosen?.fix === true || besides.length === 0)
-      return gt({ context: "button, gives someone a role" })`Give role`;
+  const giveLabel = () => {
+    if (chosen?.fix === true) return gt({ context: "button, gives someone a role" })`Give role`;
+    if (besides.length === 0) return m(AVALON_ENGINE_MANAGE_COPY.letIn);
     return besides.length === 1
       ? gt({ context: "button, gives someone two roles" })`Give both`
       : gt({ context: "button, gives someone several roles" })`Give all`;
   };
-  const giveTitle = ({ role, chosen }: Picking) => {
-    if (chosen === null) return gt`Give ${{ role: role.name }}`;
-    if (chosen.fix === true)
-      return chosen.who === null
+  const giveTitle = () => {
+    if (picking === null || chosen === null) return m(AVALON_ENGINE_MANAGE_COPY.letSomeoneIn);
+    const { who, fix } = chosen;
+    if (role !== null && fix === true)
+      return who === null
         ? m(AVALON_ENGINE_MANAGE_COPY.giveEveryoneNeeds(role.name))
-        : gt`Give ${{ name: chosen.who.name }} what ${{ role: role.name }} needs?`;
-    return chosen.who === null
-      ? m(AVALON_ENGINE_MANAGE_COPY.giveEveryoneRole(role.name))
-      : gt`Give ${{ name: chosen.who.name }} ${{ role: role.name }}?`;
+        : gt`Give ${{ name: who.name }} what ${{ role: role.name }} needs?`;
+    if (who === null) return m(AVALON_ENGINE_MANAGE_COPY.letEveryoneOpen(spaceName));
+    return m(
+      avalonHasRole(picking.read, who.id)
+        ? AVALON_ENGINE_MANAGE_COPY.letThemDoMore(who.name, spaceName)
+        : AVALON_ENGINE_MANAGE_COPY.letThemOpen(who.name, spaceName),
+    );
   };
 
   /** `who` is null for everyone on the team. */
@@ -160,24 +175,50 @@ export function EngineGovernPeople(props: {
             : m(AVALON_ENGINE_MANAGE_COPY.takeFromOneDetail),
       confirmText: gt({ context: "button, takes a role away" })`Take away`,
       destructive: true,
-      onConfirm: () => void runChange(seen, role, avalonRoleChanges(role, who?.id ?? null, false)),
+      onConfirm: () => void runChange(seen, avalonRoleChanges(role, who?.id ?? null, false)),
     });
   };
 
-  const pickLeft = picking === null ? [] : avalonRoleCandidates(picking.read, picking.role);
+  const left = avalonPeopleLeft(read);
+  const pickLeft = picking === null ? [] : avalonPeopleLeft(picking.read);
+  const choices = picking === null || chosen === null ? [] : avalonRolesLeft(picking.read, person);
 
   return (
     <>
       <GovernNotice online={online} may={may} problem={problem} onDismiss={clear} />
-      <ListSection title={gt`Owners`} footer={m(AVALON_ENGINE_MANAGE_COPY.ownersSeeAll)}>
-        {read.owners.map((one) => (
-          <ListRowLayout
-            key={one.id}
-            leading={<AvalonAvatar avatar={avalonWorkAvatar(principal(one.id))} size="small" />}
-            label={one.name}
-          />
-        ))}
-      </ListSection>
+      {read.roles.length === 0 ? null : read.team.length === 0 ? (
+        <ListSection footer={m(AVALON_ENGINE_MANAGE_COPY.allOwners)}>
+          {mayInvite ? (
+            <ListActionRow
+              icon="person.badge.plus"
+              tone="accent"
+              label={m(AVALON_ENGINE_MANAGE_COPY.addTeammate)}
+              onPress={() => navigation.navigate("AvalonInvite", target)}
+            />
+          ) : null}
+        </ListSection>
+      ) : left.length === 0 && avalonRolesLeft(read, null).length === 0 ? null : (
+        <ListSection>
+          {left.length === 0 ? null : (
+            <ListActionRow
+              icon="plus"
+              tone="accent"
+              label={m(AVALON_ENGINE_MANAGE_COPY.letSomeoneIn)}
+              disabled={blocked}
+              onPress={() => openGive(null)}
+            />
+          )}
+          {avalonRolesLeft(read, null).length === 0 ? null : (
+            <ListActionRow
+              icon="person.2"
+              tone="accent"
+              label={m(AVALON_ENGINE_MANAGE_COPY.letEveryoneIn)}
+              disabled={blocked}
+              onPress={() => openGive(usualFor(read, null))}
+            />
+          )}
+        </ListSection>
+      )}
       {read.roles.length === 0 ? (
         <Text textRole="footnote" className="px-2 text-foreground-muted">
           {props.parts.length === 0
@@ -186,17 +227,14 @@ export function EngineGovernPeople(props: {
         </Text>
       ) : (
         read.roles.map((role) => {
-          const left = avalonRoleCandidates(read, role);
+          // One nobody has is among the choices once someone is let in.
+          if (role.everyone === undefined && role.people.length === 0) return null;
           const all = avalonRoleIsEveryones(role);
           /** Who has it and sees nothing by it, because of what they can't open elsewhere. */
           const short = [...(role.everyone === undefined ? [] : [null]), ...role.people].flatMap(
             (who) => avalonRoleNeeds(role, who?.id ?? null).map((need) => ({ who, need })),
           );
-          const footer = all
-            ? m(AVALON_ENGINE_MANAGE_COPY.joinersGetIt)
-            : read.team.length === 0
-              ? m(AVALON_ENGINE_MANAGE_COPY.allOwners)
-              : undefined;
+          const footer = all ? m(AVALON_ENGINE_MANAGE_COPY.joinersGetIt) : undefined;
           const line = (given: Given) => {
             const day = formatAvalonWhen(given.at, "date", {
               locale: engineLocale(locale),
@@ -229,24 +267,20 @@ export function EngineGovernPeople(props: {
                   accessory={take(null, gt`Take ${{ role: role.name }} away from everyone`)}
                 />
               )}
-              {role.everyone === undefined && role.people.length === 0 ? (
-                <ListRowLayout label={m(AVALON_ENGINE_MANAGE_COPY.nobodyHasThisYet)} disabled />
-              ) : (
-                role.people.map((one) => (
-                  <ListRowLayout
-                    key={one.id}
-                    leading={
-                      <AvalonAvatar avatar={avalonWorkAvatar(principal(one.id))} size="small" />
-                    }
-                    label={one.name}
-                    description={line(one)}
-                    accessory={take(
-                      one,
-                      gt`Take ${{ role: role.name }} away from ${{ name: one.name }}`,
-                    )}
-                  />
-                ))
-              )}
+              {role.people.map((one) => (
+                <ListRowLayout
+                  key={one.id}
+                  leading={
+                    <AvalonAvatar avatar={avalonWorkAvatar(principal(one.id))} size="small" />
+                  }
+                  label={one.name}
+                  description={line(one)}
+                  accessory={take(
+                    one,
+                    gt`Take ${{ role: role.name }} away from ${{ name: one.name }}`,
+                  )}
+                />
+              ))}
               {short.map(({ who, need }) => {
                 const said = avalonNeedSays(need, who?.name ?? null, m);
                 const key = `${need.follow}:${who?.id ?? ""}`;
@@ -259,43 +293,23 @@ export function EngineGovernPeople(props: {
                     label={said}
                     description={m(AVALON_ENGINE_MANAGE_COPY.letThemSeeIt)}
                     disabled={blocked}
-                    onPress={() => openGive(role, { who, fix: true })}
+                    onPress={() => openGive({ who, role, fix: true })}
                   />
                 );
               })}
-              {all || read.team.length === 0 ? null : (
-                <ListActionRow
-                  icon="person.2"
-                  tone="accent"
-                  label={m(AVALON_ENGINE_MANAGE_COPY.giveToEveryone)}
-                  accessibilityLabel={gt`Give ${{ role: role.name }} to everyone`}
-                  disabled={blocked}
-                  onPress={() => openGive(role, { who: null })}
-                />
-              )}
-              {all || read.team.length > 0 || !mayInvite ? null : (
-                <ListActionRow
-                  icon="person.badge.plus"
-                  tone="accent"
-                  label={m(AVALON_ENGINE_MANAGE_COPY.addTeammate)}
-                  onPress={() => navigation.navigate("AvalonInvite", target)}
-                />
-              )}
-              {left.length === 0 ? null : (
-                <ListActionRow
-                  icon="plus"
-                  tone="accent"
-                  label={m(AVALON_ENGINE_MANAGE_COPY.giveToSomeone)}
-                  accessibilityLabel={gt`Give ${{ role: role.name }} to someone`}
-                  disabled={blocked}
-                  loading={busy && pendingRole === role.role}
-                  onPress={() => openGive(role, null)}
-                />
-              )}
             </ListSection>
           );
         })
       )}
+      <ListSection title={gt`Owners`} footer={m(AVALON_ENGINE_MANAGE_COPY.ownersSeeAll)}>
+        {read.owners.map((one) => (
+          <ListRowLayout
+            key={one.id}
+            leading={<AvalonAvatar avatar={avalonWorkAvatar(principal(one.id))} size="small" />}
+            label={one.name}
+          />
+        ))}
+      </ListSection>
       {props.parts.length === 0 ? null : (
         <ListSection title={m(AVALON_ENGINE_MANAGE_COPY.oneSpaceAtATime)}>
           {props.parts.map((part) => (
@@ -305,7 +319,7 @@ export function EngineGovernPeople(props: {
       )}
       {picking === null ? null : (
         <Sheet
-          title={giveTitle(picking)}
+          title={giveTitle()}
           open={sheetOpen}
           onClose={() => {
             setPicking(null);
@@ -318,7 +332,7 @@ export function EngineGovernPeople(props: {
             keyboardDismissMode="on-drag"
             contentContainerStyle={SHEET_CONTENT}
           >
-            {picking.chosen === null ? (
+            {chosen === null ? (
               <AvalonPeoplePicker
                 choices={avalonPeoplePickerChoices(
                   pickLeft.map((one) => ({ who: principal(one.id), name: one.name })),
@@ -331,68 +345,59 @@ export function EngineGovernPeople(props: {
                   const who = pickLeft.find(
                     (one) => avalonWorkPrincipalKey(principal(one.id)) === row.key,
                   );
-                  if (who !== undefined) setPicking({ ...picking, chosen: { who } });
+                  if (who !== undefined)
+                    setPicking({ ...picking, chosen: usualFor(picking.read, who) });
                 }}
               />
             ) : (
               <View className="gap-5">
+                {chosen.fix === true ? null : (
+                  <ListSection
+                    {...(role === null ? { title: m(AVALON_ENGINE_MANAGE_COPY.chooseRole) } : {})}
+                    {...(chosen.who === null
+                      ? { footer: m(AVALON_ENGINE_MANAGE_COPY.joinersGetIt) }
+                      : {})}
+                  >
+                    {choices.length < 2 && role !== null
+                      ? null
+                      : choices.map((one) => (
+                          <ListChoiceRow
+                            key={one.role}
+                            label={one.name}
+                            selected={one.role === role?.role}
+                            disabled={blocked}
+                            onPress={() =>
+                              setPicking({
+                                ...picking,
+                                chosen: { who: chosen.who, role: one },
+                                needPicks: {},
+                              })
+                            }
+                          />
+                        ))}
+                    {role === null ? null : <EngineRoleSays key={role.role} role={role} />}
+                  </ListSection>
+                )}
                 <EngineRoleNeeds
                   needs={needs}
-                  name={picking.chosen.who?.name ?? null}
+                  name={chosen.who?.name ?? null}
                   picks={picking.needPicks}
                   disabled={blocked}
                   onPick={(space, role) =>
                     setPicking({ ...picking, needPicks: { ...picking.needPicks, [space]: role } })
                   }
                 />
-                {picking.chosen.fix === true ? null : (
-                  <ListSection
-                    title={gt`In ${{ space: spaceName }}, this role:`}
-                    {...(picking.chosen.who === null
-                      ? {
-                          footer: m(AVALON_ENGINE_MANAGE_COPY.everyoneDetail),
-                        }
-                      : {})}
-                  >
-                    {picking.chosen.who === null ? (
-                      <ListRowLayout
-                        icon="person.2"
-                        label={gt`Everyone`}
-                        description={picking.role.name}
-                      />
-                    ) : (
-                      <ListRowLayout
-                        leading={
-                          <AvalonAvatar
-                            avatar={avalonWorkAvatar(principal(picking.chosen.who.id))}
-                            size="small"
-                          />
-                        }
-                        label={picking.chosen.who.name}
-                        description={picking.role.name}
-                      />
-                    )}
-                    <EngineRoleSays role={picking.role} whole />
-                  </ListSection>
-                )}
                 <View className="gap-3">
                   <Button
                     fullWidth
                     tone="primary"
-                    label={giveLabel(picking)}
-                    disabled={blocked || (picking.chosen.fix === true && besides.length === 0)}
+                    label={giveLabel()}
+                    disabled={
+                      blocked || role === null || (chosen.fix === true && besides.length === 0)
+                    }
                     loading={busy}
-                    onPress={() => void confirmGive(picking)}
+                    onPress={() => void confirmGive(picking.read)}
                   />
-                  {picking.chosen.who === null || picking.chosen.fix === true ? null : (
-                    <Button
-                      fullWidth
-                      tone="secondary"
-                      label={gt`Pick someone else`}
-                      disabled={busy}
-                      onPress={() => setPicking({ ...picking, chosen: null, needPicks: {} })}
-                    />
-                  )}
                 </View>
               </View>
             )}

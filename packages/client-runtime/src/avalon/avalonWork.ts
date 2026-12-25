@@ -15,6 +15,7 @@ import {
   type AvalonWorkPrincipal,
   avalonOwnerLevel,
   avalonWhenFormat,
+  formatAvalonWhen,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
@@ -26,6 +27,8 @@ import {
   avalonCivilDay,
   avalonCivilDaysBetween,
   avalonDaysBetween,
+  avalonNextWeekStart,
+  type AvalonClosedDays,
 } from "./avalonDays.ts";
 import type { AvalonLink } from "./avalonHost.ts";
 import {
@@ -359,17 +362,20 @@ export function avalonWorkDueLabel(day: string, now: Date, zone: string | null =
 export function avalonWorkDueChoices(
   now: Date,
   zone: string | null = null,
+  /** When the company is closed: its next week starts on the first day it works. */
+  closed: AvalonClosedDays = {},
 ): ReadonlyArray<{ readonly label: string; readonly day: string }> {
   const today = avalonCivilDay(now, zone);
   const at = (days: number) => civilDayOf(new Date(today.getTime() + days * AVALON_DAY_MS));
   const weekday = today.getUTCDay();
   const toFriday = 5 - weekday;
-  const toMonday = ((8 - weekday) % 7) + (weekday === 1 ? 7 : 0);
+  const start = avalonNextWeekStart(at(0), closed);
+  const starts = formatAvalonWhen(Date.parse(`${start}T12:00:00Z`), "weekday", { zone: "UTC" });
   return [
     { label: "Today", day: at(0) },
     { label: "Tomorrow", day: at(1) },
-    ...(toFriday > 1 ? [{ label: "Friday", day: at(toFriday) }] : []),
-    ...(toMonday > 1 ? [{ label: "Next Monday", day: at(toMonday) }] : []),
+    ...(toFriday > 1 && at(toFriday) !== start ? [{ label: "Friday", day: at(toFriday) }] : []),
+    ...(start === at(1) ? [] : [{ label: `Next ${starts}`, day: start }]),
     { label: "In two weeks", day: at(14) },
   ];
 }

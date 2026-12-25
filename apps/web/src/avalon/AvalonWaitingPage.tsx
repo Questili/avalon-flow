@@ -26,7 +26,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonWorkHome";
 import { useAvalonHome } from "@t3tools/client-runtime/avalon/react/useAvalonBell";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { AvalonWaitingItem } from "@t3tools/contracts";
+import type { AvalonWaitingId } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { msg, useGT, useMessages } from "gt-react";
 import { ChevronRightIcon, CircleCheckIcon, EllipsisIcon } from "lucide-react";
@@ -135,7 +135,7 @@ function useAvalonWaitingView(
     read: (upTo) => void readNews({ environmentId, input: { orgId, upTo } }),
   });
   const nowMs = useNowMinuteMs();
-  const [inPlace, setInPlace] = useState<AvalonWaitingItem | null>(null);
+  const [inPlaceId, setInPlace] = useState<AvalonWaitingId | null>(null);
   const dismissAll = useAvalonWaitingDismissAll(props, doneRef, sectionRef);
 
   const ready = state._tag === "ready" ? state : null;
@@ -171,7 +171,7 @@ function useAvalonWaitingView(
     home,
     nowMs,
     statusNowMs,
-    inPlace,
+    inPlace: inPlaceId === null ? null : waiting.find((item) => item.waitingId === inPlaceId),
     setInPlace,
     dismissAll,
     directory,
@@ -379,7 +379,7 @@ function AvalonWaitingContent(props: {
                           <button
                             type="button"
                             aria-haspopup="dialog"
-                            onClick={() => setInPlace(item)}
+                            onClick={() => setInPlace(item.waitingId)}
                             className={cn(
                               "flex w-full items-start gap-3 px-4 py-3.5 text-start",
                               SPACE_ROW_STATES,

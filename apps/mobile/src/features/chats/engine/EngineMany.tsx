@@ -40,7 +40,11 @@ import { AVALON_SHEET_TYPING } from "../components/AvalonSheetTyping";
 import { avalonHaptics } from "../avalonHaptics";
 import { avalonHookApp } from "../state/avalonHookApp";
 import { useAvalonHostAt } from "../state/useAvalonHost";
-import { useAvalonCompanyCountry, useAvalonHomeCurrency } from "../state/useAvalonMoney";
+import {
+  useAvalonClosedDays,
+  useAvalonCompanyCountry,
+  useAvalonHomeCurrency,
+} from "../state/useAvalonMoney";
 import {
   useAvalonWorkDirectory,
   useAvalonWorkZone,
@@ -186,6 +190,7 @@ export function EngineManySheet(props: {
   const online = avalonHostLink(useAvalonHostAt(environmentId)) === "connected";
   const currency = useAvalonHomeCurrency(target) ?? undefined;
   const country = useAvalonCompanyCountry(target);
+  const closed = useAvalonClosedDays(target);
   const { zone } = useAvalonWorkZone(target);
   const choices = useAvalonEngineChoices(target, props.space);
   const say = useSaid(target, props.onChanged);
@@ -266,6 +271,7 @@ export function EngineManySheet(props: {
                   note={null}
                   currency={currency}
                   country={country}
+                  closed={closed}
                   disabled={form.saving}
                   autoFocus={false}
                   context={{

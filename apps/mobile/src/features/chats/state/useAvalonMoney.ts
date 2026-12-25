@@ -16,6 +16,7 @@ export const {
   useAvalonCountryNeeded,
   useAvalonCountryFirst,
   useAvalonCompanyCountry,
+  useAvalonClosedDays,
 } = makeAvalonCompanyHooks(avalonHookApp, { useAvalonOpenChat });
 
 /**

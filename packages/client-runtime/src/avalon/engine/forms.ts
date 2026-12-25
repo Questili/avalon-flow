@@ -8,6 +8,7 @@ import {
   type AvalonEngineCommand,
   type AvalonEngineDoable,
   type AvalonEngineFormField,
+  type AvalonEnginePageView,
   type AvalonEngineRow,
 } from "@t3tools/contracts";
 import { msg, mSource, type M } from "gt-i18n";
@@ -24,6 +25,7 @@ import type {
   AvalonLookContext,
   AvalonRowLook,
 } from "./lookTypes.ts";
+import { AVALON_ENGINE_MAIL_COPY } from "./mailCopy.ts";
 
 /**
  * What a person has put in a field: typed text for text, numbers, amounts, days ("2026-12-22"),
@@ -762,3 +764,31 @@ export const avalonRefusal = (
     .filter((row) => row.id !== about && !namedByOther(row, answer.fix))
     .map((row) => ({ id: row.id, title: row.title.trim() || m(COPY.untitled), row })),
 });
+
+/**
+ * The form for one thing this person paid themselves, with who paid and that it is owed back filled
+ * in. Null where the Space takes none from them, or its host can't say what those fields are.
+ */
+export function avalonPaidMyself(
+  page: Pick<AvalonEnginePageView, "space" | "blocks">,
+  m: M,
+): AvalonEngineDoable | null {
+  if (page.space.paused || page.space.ownMail === undefined) return null;
+  const add = page.blocks
+    .flatMap((block) => ("can" in block ? block.can : []))
+    .find((one) => one.id === "add" && one.kind === page.space.ownMail);
+  // A custom form or a limited role can give us just one half of the reimbursement.
+  if (
+    add === undefined ||
+    !add.asks.some((field) => field.type._tag === "person" && field.own != null) ||
+    !add.asks.some((field) => field.type._tag === "choice" && field.own != null)
+  )
+    return null;
+  return {
+    ...add,
+    label: m(AVALON_ENGINE_MAIL_COPY.whatIPaid),
+    asks: add.asks.map((field) =>
+      field.own === undefined ? field : { ...field, start: field.own },
+    ),
+  };
+}

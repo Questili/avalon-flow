@@ -51,27 +51,42 @@ export const AvalonEnginePrintResult = Schema.Struct({
 });
 export type AvalonEnginePrintResult = typeof AvalonEnginePrintResult.Type;
 
+/** Mail fields initialize a new card. Reopening a waiting card keeps its edits, even a cleared address. */
 export const AvalonEnginePrintMailInput = Schema.Struct({
   orgId: AvalonOrgId,
   space: Name,
   record: RecordId,
   variant: Schema.optional(Variant),
-  /** Empty when the record names nobody: the card asks for it before it sends. */
-  to: Schema.Array(AvalonTrimmedText).check(Schema.isMaxLength(20)),
+  /** Empty when the record names nobody: the card asks for it before it sends. Absent: whom it names. */
+  to: Schema.optional(Schema.Array(AvalonTrimmedText).check(Schema.isMaxLength(20))),
   cc: Schema.optional(Schema.Array(AvalonTrimmedText).check(Schema.isMaxLength(20))),
-  subject: AvalonTrimmedText.check(Schema.isMaxLength(300)),
-  body: Schema.String.check(Schema.isMaxLength(20_000)),
+  /** Absent: as the page itself is called. */
+  subject: Schema.optional(AvalonTrimmedText.check(Schema.isMaxLength(300))),
+  body: Schema.optional(Schema.String.check(Schema.isMaxLength(20_000))),
 });
 export type AvalonEnginePrintMailInput = typeof AvalonEnginePrintMailInput.Type;
 
 export const AvalonEnginePrintMailResult = Schema.Struct({
   chatId: AvalonChatId,
+  /** That chat is another owner's own: this one answers the card on Home. */
+  onHome: Schema.optional(Schema.Literal(true)),
   widgetId: AvalonWidgetId,
   fileName: AvalonTrimmedText,
   service: AvalonTrimmedText,
   from: Schema.NullOr(Schema.String),
 });
 export type AvalonEnginePrintMailResult = typeof AvalonEnginePrintMailResult.Type;
+
+/** Whether sending its page is what comes next for a record: empty when it isn't, or can't be done. */
+export const AvalonEnginePrintNext = Schema.Struct({
+  /** Whom it goes to: as the waiting card has it, absent while that names nobody, else whom the record names. */
+  to: Schema.optional(Schema.String),
+  /** Its mail is on a card in this chat already, waiting to be sent. */
+  chatId: Schema.optional(AvalonChatId),
+  /** That chat is another owner's own: this one answers the card on Home. */
+  onHome: Schema.optional(Schema.Literal(true)),
+});
+export type AvalonEnginePrintNext = typeof AvalonEnginePrintNext.Type;
 
 /** A Space's pages with a look of their own, by kind. `on` false: put away, to be brought back. */
 export const AvalonEngineLooks = Schema.Struct({
@@ -100,6 +115,11 @@ export const AvalonEnginePrintRpcs = [
     success: AvalonEnginePrintMailResult,
     error,
   }),
+  Rpc.make("avalon.engine.printNext", {
+    payload: AvalonEnginePrintInput,
+    success: AvalonEnginePrintNext,
+    error,
+  }),
   Rpc.make("avalon.engine.looks", {
     payload: AvalonEngineLooksInput,
     success: AvalonEngineLooks,
@@ -115,6 +135,7 @@ export const AvalonEnginePrintRpcs = [
 export const AVALON_ENGINE_PRINT_RPC_SCOPES = {
   "avalon.engine.print": AuthAvalonChatScope,
   "avalon.engine.printMail": AuthAvalonChatScope,
+  "avalon.engine.printNext": AuthAvalonChatScope,
   "avalon.engine.looks": AuthAvalonChatScope,
   "avalon.engine.setLook": AuthAvalonChatScope,
 } as const;

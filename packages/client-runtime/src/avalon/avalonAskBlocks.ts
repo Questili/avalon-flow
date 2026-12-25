@@ -481,9 +481,20 @@ export function avalonAskWidgetView(
       });
 }
 
+/** Actions that give someone access. */
+const GIVES_ACCESS: ReadonlySet<string> = new Set(["space.open"]);
+/**
+ * Whether a button gives access that only the card says whole. A row on Home cuts its words, and what
+ * a tap gives is never cut beside the button that gives it.
+ */
+const saysItOnCard = (widget: AvalonWidget, view: Extract<AvalonAskView, { kind: "blocks" }>) =>
+  decodeAvalonAskBlocks(avalonChoiceCardState(widget)?.blocks)?.buttons.some(
+    ({ does }) => typeof does === "object" && GIVES_ACCESS.has(does.action),
+  ) === true && view.buttons.some((one) => one.kind !== "no" && one.line === null);
+
 /**
  * An open ask's bar on Home: the answers one tap gives beside the row's own words. Null for one that
- * is answered on its whole card: a mail to read, or something to fill in.
+ * is answered on its whole card: a mail to read, something to fill in, or access too long to say here.
  */
 export function avalonHomeAskBar(
   widget: AvalonWidget,
@@ -493,6 +504,7 @@ export function avalonHomeAskBar(
 ): AvalonCardBar | null {
   const choice = avalonChoiceCardView(widget);
   if (choice === null || choice.send !== null || view.kind !== "blocks") return null;
+  if (saysItOnCard(widget, view)) return null;
   const words = avalonAskWordsOnTap(view);
   const buttons = view.buttons.filter((one) => one.id !== words?.button.id);
   if (buttons.length === 0 || buttons.some((one) => one.does === "submit")) return null;
