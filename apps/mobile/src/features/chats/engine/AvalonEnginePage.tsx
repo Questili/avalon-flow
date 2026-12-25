@@ -946,7 +946,7 @@ function Page(
           />
         );
         if (sectionSearch === null || state === undefined) return heading;
-        const chipLabel = m(AVALON_ENGINE_PAGE_COPY.searchChip(sectionSearch));
+        const sectionSearchLabel = m(AVALON_ENGINE_PAGE_COPY.searchChip(sectionSearch));
         return (
           <View className="gap-2">
             {heading}
@@ -954,8 +954,8 @@ function Page(
               <View className="min-h-11 justify-center">
                 <Chip
                   selected
-                  label={chipLabel}
-                  accessibilityLabel={gt`Remove ${{ filter: chipLabel }}`}
+                  label={sectionSearchLabel}
+                  accessibilityLabel={gt`Remove ${{ filter: sectionSearchLabel }}`}
                   trailingIcon="xmark"
                   wrap={grows}
                   onPress={() => {
