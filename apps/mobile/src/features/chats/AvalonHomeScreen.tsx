@@ -477,6 +477,14 @@ function AvalonStartTab(props: {
       title={m(AVALON_HOME.title)}
       bottomClearance={props.bottomClearance}
     >
+      <View className="gap-1 px-1">
+        <Text textRole="title" accessibilityRole="header" className="font-t3-bold text-foreground">
+          {m(AVALON_HOME.start)}
+        </Text>
+        <Text textRole="body" className="text-foreground-muted">
+          {m(AVALON_HOME.startSays)}
+        </Text>
+      </View>
       <AvalonStart target={target} />
     </AvalonHomeMessage>
   );

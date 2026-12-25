@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { AVALON_HOME } from "@t3tools/client-runtime/avalon/avalonHome";
 import { AVALON_READY_MADE_COPY } from "@t3tools/client-runtime/avalon/engine/readyMade";
 import { AVALON_HOST_STATUS_COPY } from "@t3tools/client-runtime/avalon/avalonHostStatus";
 import { useAvalonComputerAttention } from "@t3tools/client-runtime/avalon/react/useAvalonComputerAttention";
@@ -310,7 +311,15 @@ function AvalonCompanyLanding(props: AvalonWorkTarget) {
         actions={narrowSettings}
         above={
           starts ? (
-            readyMade
+            <div className="flex flex-col gap-4">
+              <div className="flex flex-col gap-1 px-1">
+                <h2 className="text-lg font-semibold text-foreground">{m(AVALON_HOME.start)}</h2>
+                <p className="text-pretty text-sm text-muted-foreground">
+                  {m(AVALON_HOME.startSays)}
+                </p>
+              </div>
+              {readyMade}
+            </div>
           ) : none ? (
             <div className="flex flex-col gap-4">
               <p className="px-1 text-sm text-muted-foreground">

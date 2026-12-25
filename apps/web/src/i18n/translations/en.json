@@ -10061,6 +10061,8 @@
   "474db3fce8eb73f9": "Updates",
   "2a1adc374948a52f": "Nothing needs you",
   "c94cab01915abb8a": "Couldn't load updates",
+  "382c6ce134fa7e19": "Choose your first Space",
+  "21be929948c72198": "A Space keeps one part of your company in one place. You can change it and add more later.",
   "c509b1f3f867965e": "Check installed provider CLIs for newer available versions and fetch model catalog updates. When off, new models may not appear.",
   "0f07e21a024523ec": "Reset provider update checks to default",
   "be59e72e2dd9153b": "Check provider versions",
