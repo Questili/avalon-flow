@@ -561,7 +561,8 @@ export const AVALON_PLACES = [
     "id": "ai-accounts",
     "name": "Sign the AI accounts agents run on in or out",
     "web": [
-      "settings/providers"
+      "settings",
+      "section:AI accounts"
     ],
     "phone": [],
     "roles": {
@@ -991,7 +992,7 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "On web Settings is a modal over the open page (`?settings=<section>`), from the gear at the bottom left of the sidebar, or on Chats in a narrow window. Its menu is flat, one entry per page and no tabs: You (Profile, Devices & sign-in, Notifications, Appearance & chats), Company (Company details, Team, Connections), Agents (Agents, Standing rules, Memory) and System (Avalon Flow's computer, Help & guides). A teammate sees You, Connections, Help & guides and the pages an owner handed them. The owner's own session also lists This computer: AI accounts, Sharing & access, Maintenance, About and Usage. Search settings, at the top of the menu, finds any setting the person can open and goes to it. A teammate, connection or mail rule opened inside a page has an address of its own (`&open=`): Back goes up one level and Close leaves Settings. A page someone can't open says so and names the person who runs the company. The phone keeps the day's rows (you, notifications, appearance, briefs, and for the owner level Team, Agents, Company details and Stop all agents) and one line naming what is set up on the computer.",
+    "note": "On web Settings is a modal over the open page (`?settings=<section>`), from the gear at the bottom left of the sidebar, or on Chats in a narrow window. Its menu is flat, one entry per page and no tabs: You (Profile, Devices & sign-in, Notifications, Appearance & chats), Company (Company details, Team, Connections), Agents (Agents, Standing rules, Memory) and System (Avalon Flow's computer, Help & guides). A teammate sees You, Connections, Help & guides and the pages an owner handed them. The owner's own session also lists This computer: AI accounts, Sharing & access, Maintenance, About and Usage, each opening inside the same Settings (`?settings=providers`, `access`, `maintenance`, `about`, `usage`). Search settings, at the top of the menu, finds any setting the person can open and goes to it. A teammate, connection or mail rule opened inside a page has an address of its own (`&open=`): Back goes up one level and Close leaves Settings. A page someone can't open says so and names the person who runs the company. The phone keeps the day's rows (you, notifications, appearance, briefs, and for the owner level Team, Agents, Company details and Stop all agents) and one line naming what is set up on the computer.",
     "form": false
   },
   {

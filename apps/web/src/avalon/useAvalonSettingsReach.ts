@@ -5,12 +5,12 @@ import {
   avalonSettingsGroups,
   type AvalonSettingsGroup,
 } from "@t3tools/client-runtime/avalon/avalonNavigation";
-import { AuthAccessWriteScope } from "@t3tools/contracts";
+import { AuthAccessWriteScope, AuthOrchestrationReadScope } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { usePrimaryEnvironmentId } from "../state/environments";
-import { useEnvironmentScope } from "../state/session";
+import { useEnvironmentScope, useEnvironmentScopeDenied } from "../state/session";
 import { isChatOnlySession } from "./avalonChatOnlySession";
 import { avalonClient } from "./avalonClient";
 import { hasDesktopWindowChrome } from "./avalonDesktopWindow";
@@ -59,7 +59,17 @@ export function useAvalonSettingsReach(): AvalonSettingsReach & {
   const agents = useAtomValue(grant.agents.permissionAtom(environmentId));
   const rules = useAtomValue(grant.rules.permissionAtom(environmentId));
   const team = useAtomValue(grant.team.permissionAtom(environmentId));
-  const groups = avalonSettingsGroups({ ownerLevel, company, agents, rules, team });
+  const chatOnly = isChatOnlySession();
+  // A browser with no server of its own learns that its session is a teammate's from the host.
+  const chatOnlyThere = useEnvironmentScopeDenied(environmentId, AuthOrchestrationReadScope);
+  const groups = avalonSettingsGroups({
+    ownerLevel,
+    company,
+    agents,
+    rules,
+    team,
+    computer: !chatOnly && !chatOnlyThere,
+  });
 
   const zone = useAtomValue(avalonClient.timeZoneSet.permissionAtom(environmentId));
   const limit = useAtomValue(avalonClient.budgetSet.permissionAtom(environmentId));
@@ -77,7 +87,6 @@ export function useAvalonSettingsReach(): AvalonSettingsReach & {
   const checkIns = useAtomValue(avalonClient.briefSave.permissionAtom(environmentId));
   const managesAccess = useEnvironmentScope(environmentId, AuthAccessWriteScope);
   const here = usePrimaryEnvironmentId() === environmentId && !hasDesktopWindowChrome;
-  const chatOnly = isChatOnlySession();
 
   // Some rows depend on what the host holds, not on a grant: offered only once it says they show.
   const query =

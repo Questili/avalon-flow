@@ -47,7 +47,18 @@ export type AvalonSettingsPage =
   | "rules"
   | "memory"
   | "host"
-  | "guides";
+  | "guides"
+  | "providers"
+  | "access"
+  | "maintenance"
+  | "about"
+  | "usage";
+
+/** The names of the pages that open inside Maintenance and About. */
+export const AVALON_SETTINGS_SUBPAGE_TITLES = {
+  diagnostics: msg("Diagnostics"),
+  licenses: msg("Open source licenses"),
+} as const;
 
 export const AVALON_SETTINGS_PAGE_TITLES: Readonly<Record<AvalonSettingsPage, string>> = {
   profile: msg("Profile"),
@@ -62,9 +73,14 @@ export const AVALON_SETTINGS_PAGE_TITLES: Readonly<Record<AvalonSettingsPage, st
   memory: msg("Memory"),
   host: msg("Avalon Flow's computer"),
   guides: msg("Help & guides"),
+  providers: msg("AI accounts"),
+  access: msg("Sharing & access"),
+  maintenance: msg("Maintenance"),
+  about: msg("About"),
+  usage: msg("Usage"),
 };
 
-export type AvalonSettingsGroupId = "you" | "company" | "agents" | "system";
+export type AvalonSettingsGroupId = "you" | "company" | "agents" | "system" | "computer";
 
 export interface AvalonSettingsGroup {
   readonly id: AvalonSettingsGroupId;
@@ -83,6 +99,11 @@ const AVALON_SETTINGS_MENU: ReadonlyArray<AvalonSettingsGroup> = [
     title: msg({ context: "settings menu group" })`System`,
     pages: ["host", "guides"],
   },
+  {
+    id: "computer",
+    title: msg("This computer"),
+    pages: ["providers", "access", "maintenance", "about", "usage"],
+  },
 ];
 
 /**
@@ -99,8 +120,11 @@ export function avalonSettingsGroups(input: {
   readonly rules?: boolean;
   /** `inviteCreate.permissionAtom`. */
   readonly team?: boolean;
+  /** A session that reaches the app around Avalon Flow; a co-owner's or a teammate's holds only chats. */
+  readonly computer?: boolean;
 }): ReadonlyArray<AvalonSettingsGroup> {
   const { ownerLevel } = input;
+  const computer = input.computer === true;
   const held: Readonly<Record<AvalonSettingsPage, boolean>> = {
     profile: true,
     devices: true,
@@ -115,6 +139,11 @@ export function avalonSettingsGroups(input: {
     memory: ownerLevel,
     host: ownerLevel || input.company === true,
     guides: true,
+    providers: computer,
+    access: computer,
+    maintenance: computer,
+    about: computer,
+    usage: computer,
   };
   return AVALON_SETTINGS_MENU.flatMap((group) => {
     const pages = group.pages.filter((page) => held[page]);

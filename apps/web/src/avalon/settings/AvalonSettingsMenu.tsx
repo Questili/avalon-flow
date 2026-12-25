@@ -5,7 +5,6 @@ import {
   type AvalonSettingsPage,
 } from "@t3tools/client-runtime/avalon/avalonNavigation";
 import { useAvalonComputerAttention } from "@t3tools/client-runtime/avalon/react/useAvalonComputerAttention";
-import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { SearchIcon, XIcon } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useId, useRef, useState } from "react";
@@ -24,9 +23,7 @@ import { avalonClient } from "../avalonClient";
 import type { AvalonSettingsReach } from "../avalonSettingsSearch";
 import {
   AVALON_SETTINGS_PAGE_ICONS,
-  AVALON_THIS_COMPUTER,
   avalonSettingsRowsFound,
-  avalonThisComputerLinks,
   type AvalonSettingsRow,
   useAvalonSettingsRows,
 } from "../useAvalonSettingsRows";
@@ -187,7 +184,6 @@ function Pages(props: {
 }) {
   const m = useMessages();
   const attention = useAvalonComputerAttention(avalonClient, props.target);
-  const links = avalonThisComputerLinks();
   return (
     // The sidebar's muted text at 80% reads 3.2:1 on light; Settings' labels need 4.5:1.
     <div className="flex flex-col gap-4 [--contrast-sidebar-muted-foreground:color-mix(in_oklab,var(--contrast-sidebar-foreground)_75%,var(--sidebar))]">
@@ -217,18 +213,6 @@ function Pages(props: {
           })}
         </MenuGroup>
       ))}
-      {links.length === 0 ? null : (
-        <MenuGroup title={m(AVALON_THIS_COMPUTER)}>
-          {links.map((link) => (
-            <SidebarMenuItem key={link.to}>
-              <SidebarMenuButton render={<Link to={link.to} />}>
-                <link.icon />
-                <span className="truncate">{m(link.label)}</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          ))}
-        </MenuGroup>
-      )}
     </div>
   );
 }

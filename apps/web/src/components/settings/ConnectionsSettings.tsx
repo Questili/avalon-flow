@@ -164,6 +164,7 @@ import {
   RevokeConnectDeviceDialog,
 } from "./RevokeConnectDeviceDialog";
 import { avalonSettingHidden } from "~/avalon/avalonNoCode";
+import { useAvalonPanelComputer } from "~/avalon/AvalonPanelModal";
 
 // Sessions T3 Connect minted for a device signed in to the linked account.
 const CLOUD_CONNECT_SESSION_SUBJECT = "cloud-connect";
@@ -203,7 +204,9 @@ function AccessSettings() {
     select: (search) =>
       typeof search.machine === "string" ? EnvironmentId.make(search.machine) : null,
   });
-  const [selectedEnvironmentId, setSelectedEnvironmentId] = useState(linkedEnvironmentId);
+  const [selectedEnvironmentId, setSelectedEnvironmentId] = useState(
+    useAvalonPanelComputer() ?? linkedEnvironmentId,
+  );
   const { candidates, environment: accessEnvironment } =
     useAccessEnvironment(selectedEnvironmentId);
   const accessEnvironmentId = accessEnvironment?.environmentId ?? null;

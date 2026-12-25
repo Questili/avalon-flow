@@ -34,6 +34,7 @@ import {
   avalonPageHostIn,
 } from "./useAvalonHost";
 import { avalonCodingLanding } from "./avalonRootLanding";
+import { startAvalonAppSettings } from "./avalonAppSettings";
 import { startAvalonBackToChat } from "./avalonLeftChat";
 import { startAvalonStrayThreadLanding } from "./avalonStrayThread";
 import { AVALON_WEB_ONLY } from "./avalonWebOnly";
@@ -171,6 +172,7 @@ export function startAvalonListTracking(
 
   const stopStrayLanding = startAvalonStrayThreadLanding(router, registry);
   const stopBackToChat = startAvalonBackToChat(router, registry);
+  const stopAppSettings = startAvalonAppSettings(router, registry);
 
   return () => {
     cancelled = true;
@@ -178,6 +180,7 @@ export function startAvalonListTracking(
     stopSettle();
     stopStrayLanding();
     stopBackToChat();
+    stopAppSettings();
   };
 }
 

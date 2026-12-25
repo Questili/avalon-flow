@@ -79,7 +79,7 @@ export function AvalonGuidesPage(props: AvalonSettingsTarget) {
         openAvalonSettings(router.history, "notifications");
         return;
       case "settings:providers":
-        void navigate({ to: "/settings/providers" });
+        openAvalonSettings(router.history, "providers");
         return;
     }
   };

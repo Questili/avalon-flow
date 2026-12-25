@@ -183,7 +183,7 @@ function LeadRoute() {
   return path === "/avalon" ? <AvalonLeadDialogHost /> : null;
 }
 
-it("keeps the first agent draft through Providers when installed models are signed out", async () => {
+it("keeps the first agent draft through AI accounts when installed models are signed out", async () => {
   const environmentId = EnvironmentId.make("empty");
   appAtomRegistry.ensureNode(environmentSession.sessionStateAtom(environmentId)).setInitialValue(
     AsyncResult.success<AuthSessionState>({
@@ -232,7 +232,7 @@ it("keeps the first agent draft through Providers when installed models are sign
     await expect.element(page.getByRole("button", { name: "Create agent" })).toBeDisabled();
     await userEvent.click(page.getByRole("button", { name: "Sign in to an AI account" }));
     await vi.waitFor(() =>
-      expect(screen.router!.state.location.pathname).toBe("/settings/providers"),
+      expect(screen.router!.state.location.searchStr).toBe("?settings=providers&find=claudeAgent"),
     );
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
     screen.router!.history.back();

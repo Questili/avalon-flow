@@ -65,7 +65,7 @@ const avalonSettingsOpenIn = (searchStr: string): string =>
 
 /** What a section opens at. */
 interface AvalonSettingsSpot {
-  /** What Memory opens filtered to. */
+  /** What Memory opens filtered to; the account or computer a page for this computer opens on. */
   readonly find?: string | undefined;
   /** The setting the section scrolls to, by its settings-search id. */
   readonly at?: string | undefined;
@@ -73,7 +73,12 @@ interface AvalonSettingsSpot {
   readonly open?: string | undefined;
 }
 
-function withSection(href: string, section: string | null, spot: AvalonSettingsSpot = {}): string {
+/** The address of the page at `href` with Settings open on `section` over it; null closes it. */
+export function avalonSettingsHref(
+  href: string,
+  section: string | null,
+  spot: AvalonSettingsSpot = {},
+): string {
   const url = new URL(href, "http://avalon.invalid");
   const params = [
     [SETTINGS_PARAM, section ?? undefined],
@@ -115,7 +120,9 @@ export function openAvalonSettings(
 ): void {
   appAtomRegistry.set(avalonPeoplePickAtom, null);
   appAtomRegistry.set(avalonGroupFormAtom, null);
-  appAtomRegistry.set(avalonLeadFormAtom, null);
+  // An agent form that sent the person here to sign in waits until Settings closes.
+  if (appAtomRegistry.get(avalonLeadFormAtom)?.signingIn !== true)
+    appAtomRegistry.set(avalonLeadFormAtom, null);
   const { open } = spot;
   // The setting is in the subpage, so the section behind it has none to land on.
   const onSection = open === undefined ? spot : { find: spot.find };
@@ -125,11 +132,11 @@ export function openAvalonSettings(
   };
   if (avalonListAt(pathname) !== "avalon") {
     // Outside Avalon's pages, over the Avalon page last open.
-    history.push(withSection(avalonReturnHref(), section, onSection));
+    history.push(avalonSettingsHref(avalonReturnHref(), section, onSection));
     return openSubpage();
   }
   if (avalonSettingsSectionIn(search) === null) {
-    history.push(withSection(hereIn(history), section, onSection), {
+    history.push(avalonSettingsHref(hereIn(history), section, onSection), {
       ...state,
       avalonSettingsPushed: true,
       avalonSettingsSteps: 0,
@@ -138,7 +145,10 @@ export function openAvalonSettings(
   }
   // From one section to another keeps the one step back to the page underneath.
   pastAvalonSubpages(history, () => {
-    history.replace(withSection(hereIn(history), section, onSection), history.location.state);
+    history.replace(
+      avalonSettingsHref(hereIn(history), section, onSection),
+      history.location.state,
+    );
     openSubpage();
   });
 }
@@ -148,7 +158,7 @@ function openAvalonSettingsSubpage(history: RouterHistory, open: string, at?: st
   // Two entries made in one go would reach the browser as one.
   history.flush();
   const section = avalonSettingsSectionIn(history.location.search);
-  history.push(withSection(hereIn(history), section, { open, at }), {
+  history.push(avalonSettingsHref(hereIn(history), section, { open, at }), {
     ...history.location.state,
     avalonSettingsSteps: stepsIn(history) + 1,
   });
@@ -162,7 +172,10 @@ function closeAvalonSettingsSubpage(history: RouterHistory, parent: string): voi
   }
   // The address itself opened this subpage, so nothing of Settings is behind it.
   const section = avalonSettingsSectionIn(history.location.search);
-  history.replace(withSection(hereIn(history), section, { open: parent }), history.location.state);
+  history.replace(
+    avalonSettingsHref(hereIn(history), section, { open: parent }),
+    history.location.state,
+  );
 }
 
 /**
@@ -194,9 +207,21 @@ export function openAvalonSettingsInstead(
   params.delete(dialogParam);
   const rest = params.toString();
   history.push(
-    withSection(`${pathname}${rest === "" ? "" : `?${rest}`}${hash}`, section, { find }),
+    avalonSettingsHref(`${pathname}${rest === "" ? "" : `?${rest}`}${hash}`, section, { find }),
     { ...state, avalonSettingsPushed: true, avalonSettingsSteps: 0 },
   );
+}
+
+/**
+ * Settings on AI accounts, at one of them if named. The agent's page or agent form it was asked
+ * from comes back once Settings closes.
+ */
+export function openAvalonAiAccounts(history: RouterHistory, instanceId?: string) {
+  const form = appAtomRegistry.get(avalonLeadFormAtom);
+  if (form !== null) appAtomRegistry.set(avalonLeadFormAtom, { ...form, signingIn: true });
+  if (new URLSearchParams(history.location.search).has("agent"))
+    return openAvalonSettingsInstead(history, "providers", "agent", instanceId);
+  openAvalonSettings(history, "providers", { find: instanceId });
 }
 
 /** Leaves Settings altogether, past every subpage open in it. */
@@ -206,7 +231,7 @@ export function closeAvalonSettings(history: RouterHistory): void {
     return history.go(-(stepsIn(history) + 1));
   }
   pastAvalonSubpages(history, () =>
-    history.replace(withSection(hereIn(history), null), history.location.state),
+    history.replace(avalonSettingsHref(hereIn(history), null), history.location.state),
   );
 }
 

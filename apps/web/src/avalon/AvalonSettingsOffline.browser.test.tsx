@@ -1,3 +1,6 @@
+import "~/index.css";
+
+import { AtomRegistry } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { expectAvalonScreenAccessible } from "./avalonA11y.testkit";
@@ -78,8 +81,16 @@ vi.mock("./settings/AvalonRulesPage", () => ({
 import { render } from "../../test/render";
 import { SidebarProvider } from "../components/ui/sidebar";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
+import { startAvalonListTracking } from "./avalonListSwitch";
 import { openAvalonSettings } from "./avalonSettingsAddress";
+import { avalonHostAtom } from "./useAvalonHost";
 import { AvalonSettingsModalHost } from "./settings/AvalonSettingsModalFrame";
+
+const chatOnly = vi.hoisted(() => ({ on: false }));
+vi.mock(import("./avalonChatOnlySession"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  isChatOnlySession: () => chatOnly.on,
+}));
 
 describe("Avalon's Settings while its host is offline", () => {
   it("stays open on the page being typed into, with the typing kept", async () => {
@@ -104,8 +115,9 @@ describe("Avalon's Settings while its host is offline", () => {
   });
 });
 
-const openSettings = (address: string) =>
-  render(
+const openSettings = async (address: string, width = 1280) => {
+  await page.viewport(width, 900);
+  return render(
     <AppAtomRegistryProvider>
       <SidebarProvider>
         <AvalonSettingsModalHost />
@@ -113,6 +125,7 @@ const openSettings = (address: string) =>
     </AppAtomRegistryProvider>,
     { router: address },
   );
+};
 
 describe("Settings' menu", () => {
   it("says who to ask for a page this person can't open, and never opens another", async () => {
@@ -145,10 +158,7 @@ describe("Settings' menu", () => {
   });
 
   it("puts focus on the name of a page found by name, from the narrow menu and from a subpage", async () => {
-    await page.viewport(390, 800);
-    await using stack = new AsyncDisposableStack();
-    stack.defer(() => page.viewport(1280, 900));
-    await using screen = await openSettings("/avalon?settings=");
+    await using screen = await openSettings("/avalon?settings=", 390);
     const search = page.getByRole("combobox", { name: "Search settings" });
     const name = page.getByRole("heading", { name: "Standing rules" });
     await userEvent.fill(search, "standing rules");
@@ -214,17 +224,150 @@ describe("Settings' Devices & sign-in", () => {
 });
 
 describe("This computer in Avalon's Settings", () => {
-  const open = async () => {
-    const screen = await openSettings("/avalon?settings=profile");
-    await expect.element(page.getByRole("link", { name: "AI accounts" })).toBeVisible();
-    return screen;
+  const heading = (name: string) => page.getByRole("heading", { name, exact: true });
+  const address = (screen: Awaited<ReturnType<typeof openSettings>>) => {
+    const { pathname, searchStr } = screen.router!.state.location;
+    return `${pathname}${searchStr}`;
   };
-  const developerPages = ["Keyboard shortcuts", "Environments", "All app settings"];
+  // The app's own tracking, which turns its addresses for these pages into Settings'.
+  const track = (screen: Awaited<ReturnType<typeof openSettings>>) => {
+    const registry = AtomRegistry.make({
+      initialValues: [
+        [
+          avalonHostAtom,
+          {
+            _tag: "host",
+            environmentId: "env-1",
+            connected: false,
+            probe: { _tag: "ready", orgs: { orgs: [], me: [{ orgId: "org-1" }] } },
+          } as never,
+        ],
+      ],
+    });
+    const stop = startAvalonListTracking(screen.router!, registry);
+    return {
+      [Symbol.dispose]() {
+        stop();
+        registry.dispose();
+      },
+    };
+  };
 
-  it("keeps pages only a developer reads out of the list", async () => {
-    await using _screen = await open();
-    for (const name of developerPages)
-      expect(page.getByRole("link", { name }).elements()).toHaveLength(0);
-    await expect.element(page.getByRole("link", { name: "Maintenance" })).toBeVisible();
+  it("opens each of its pages in Settings, with none of the menu a link out", async () => {
+    await using screen = await openSettings("/avalon?settings=profile");
+    for (const [name, section] of [
+      ["AI accounts", "providers"],
+      ["Sharing & access", "access"],
+      ["Maintenance", "maintenance"],
+      ["About", "about"],
+      ["Usage", "usage"],
+    ] as const) {
+      await userEvent.click(page.getByRole("button", { name, exact: true }));
+      await vi.waitFor(() => expect(address(screen)).toBe(`/avalon?settings=${section}`));
+      await expect.element(heading(name)).toBeVisible();
+      await vi.waitFor(() =>
+        expect(
+          document.querySelector(
+            "[data-avalon-panel] [data-settings-page-scroll], [data-avalon-panel] header",
+          ),
+        ).not.toBeNull(),
+      );
+      // Only the panel scrolls, never the page around it as well.
+      const panel = document.querySelector<HTMLElement>("[data-avalon-panel]")!;
+      expect(getComputedStyle(panel.parentElement!).overflowY).toBe("hidden");
+      expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
+      // One name and one close button, whatever the panel draws on its own page.
+      expect(
+        heading(name)
+          .elements()
+          .filter((one) => one.checkVisibility()),
+      ).toHaveLength(1);
+      expect(page.getByRole("button", { name: "Close" }).elements()).toHaveLength(1);
+    }
+    for (const link of document.querySelectorAll("nav a"))
+      expect(link.getAttribute("href")).toBeNull();
+    for (const name of ["Keyboard shortcuts", "Environments", "All app settings"])
+      expect(page.getByRole("button", { name }).elements()).toHaveLength(0);
+  });
+
+  it("finds its pages by what people call them", async () => {
+    await using screen = await openSettings("/avalon?settings=profile");
+    const search = page.getByRole("combobox", { name: "Search settings" });
+    for (const [words, section] of [
+      ["providers", "providers"],
+      ["tailscale", "access"],
+      ["pairing", "access"],
+      ["diagnostics", "maintenance"],
+      ["licenses", "about"],
+      ["tokens", "usage"],
+    ] as const) {
+      await userEvent.fill(search, words);
+      await userEvent.keyboard("{Enter}");
+      await vi.waitFor(() => expect(address(screen)).toBe(`/avalon?settings=${section}`));
+    }
+  });
+
+  it("keeps the app's own addresses inside Settings, one step back at a time", async () => {
+    await using screen = await openSettings("/avalon");
+    using _tracking = track(screen);
+    const { history } = screen.router!;
+    history.push("/usage");
+    await vi.waitFor(() => expect(address(screen)).toBe("/avalon?settings=usage"));
+    await expect.element(heading("Usage")).toBeVisible();
+    history.push("/settings/diagnostics");
+    await vi.waitFor(() =>
+      expect(address(screen)).toBe("/avalon?settings=maintenance&open=diagnostics"),
+    );
+    await expect.element(page.getByRole("button", { name: "Back to Maintenance" })).toBeVisible();
+    history.back();
+    await vi.waitFor(() => expect(address(screen)).toBe("/avalon?settings=usage"));
+    history.forward();
+    await vi.waitFor(() => expect(address(screen)).toContain("open=diagnostics"));
+    await userEvent.click(page.getByRole("button", { name: "Close" }));
+    await vi.waitFor(() => expect(address(screen)).toBe("/avalon"));
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+
+    // A page Settings doesn't hold is still the app's.
+    history.push("/settings/keybindings");
+    await vi.waitFor(() => expect(address(screen)).toBe("/settings/keybindings"));
+    // Opened from a coding thread, so are the ones it does.
+    history.push("/env-1/a-coding-thread");
+    await vi.waitFor(() => expect(address(screen)).toBe("/env-1/a-coding-thread"));
+    history.push("/usage");
+    await vi.waitFor(() => expect(address(screen)).toBe("/usage"));
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("reopens in Settings when one of the app's addresses is loaded cold", async () => {
+    // The tab was on Avalon before the reload.
+    {
+      await using before = await openSettings("/avalon");
+      using _before = track(before);
+    }
+    await using screen = await openSettings("/settings/open-source-licenses");
+    using _tracking = track(screen);
+    await vi.waitFor(() => expect(address(screen)).toBe("/avalon?settings=about&open=licenses"));
+    await userEvent.click(page.getByRole("button", { name: "Back to About" }));
+    await vi.waitFor(() => expect(address(screen)).toBe("/avalon?settings=about"));
+  });
+
+  it("tells a teammate and a co-owner who to ask, and lists none of it", async () => {
+    chatOnly.on = true;
+    using _usual = {
+      [Symbol.dispose]() {
+        shown.owner = true;
+        chatOnly.on = false;
+      },
+    };
+    for (const owner of [false, true]) {
+      shown.owner = owner;
+      await using _screen = await openSettings("/avalon?settings=access");
+      await expect
+        .element(page.getByText("You don't have access to Sharing & access"))
+        .toBeVisible();
+      await expect.element(page.getByText(/Rhea Kapoor runs the company/)).toBeVisible();
+      expect(page.getByRole("button", { name: "Sharing & access" }).elements()).toHaveLength(0);
+      expect(page.getByText("This computer").elements()).toHaveLength(0);
+    }
   });
 });

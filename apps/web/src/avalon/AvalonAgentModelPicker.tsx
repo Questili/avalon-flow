@@ -13,7 +13,7 @@ import {
   type ModelSelection,
 } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
-import { useNavigate } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 import { useMessages } from "gt-react";
 
 import { ProviderModelPicker } from "../components/chat/ProviderModelPicker";
@@ -22,6 +22,7 @@ import { SETTINGS_PICKER_TRIGGER_CLASSNAME } from "../components/settings/settin
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import { useEnvironmentScope } from "../state/session";
+import { openAvalonAiAccounts } from "./avalonSettingsAddress";
 import { useAvalonAgentModels } from "./useAvalonAgentModels";
 
 /**
@@ -38,7 +39,7 @@ export function AvalonAgentModelPicker(props: {
   readonly onChange: (selection: ModelSelection) => void;
 }) {
   const m = useMessages();
-  const navigate = useNavigate();
+  const router = useRouter();
   const { checking, instanceEntries, modelOptionsByInstance, withMediumEffort } =
     useAvalonAgentModels(props.environmentId);
   const canSignIn = useEnvironmentScope(props.environmentId, AuthProvidersManageScope);
@@ -54,12 +55,7 @@ export function AvalonAgentModelPicker(props: {
               variant="outline"
               size="multiline"
               className="max-w-full self-start"
-              onClick={() =>
-                void navigate({
-                  to: "/settings/providers",
-                  search: { environmentId: props.environmentId },
-                })
-              }
+              onClick={() => openAvalonAiAccounts(router.history)}
             >
               {m(noModel.signIn)}
             </Button>

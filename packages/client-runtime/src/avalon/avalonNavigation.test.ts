@@ -102,6 +102,14 @@ describe("avalonSettingsGroups", () => {
       company: ["connections"],
       system: ["guides"],
     });
+    // Only a session that holds the app on this computer lists the computer's own pages.
+    expect(menu({ ...ROLES.member, computer: true }).computer).toEqual([
+      "providers",
+      "access",
+      "maintenance",
+      "about",
+      "usage",
+    ]);
     expect(menu({ ...ROLES.member, agents: true, rules: true })).toEqual({
       you,
       company: ["connections"],
