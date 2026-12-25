@@ -180,10 +180,12 @@ export const otherNumber = Effect.fn("SpaceFeeds.otherNumber")(function* (
   });
   if (own.length === 0) return undefined;
   const rest = read.reduce((text, one) => (one === "" ? text : text.replaceAll(one, " ")), mail);
-  const printed = (rest.match(/(?<!\d)(?<!\d[-./:,])\d+(?!\d)(?![-./:,]\d)/gu) ?? []).filter(
+  const printed = rest.match(/(?<!\d)(?<!\d[-./:,])\d+(?!\d)(?![-./:,]\d)/gu) ?? [];
+  if (printed.some((one) => own.some((code) => one.endsWith(code)))) return undefined;
+  // A year is no other record's number, though an account's own last digits may look like one.
+  return printed.find(
     (one) => own.some((code) => one.length >= code.length) && !/^20\d\d$/u.test(one),
   );
-  return printed.some((one) => own.some((code) => one.endsWith(code))) ? undefined : printed[0];
 });
 
 const TYPED = new Set(["money", "num", "date", "choice", "link"]);

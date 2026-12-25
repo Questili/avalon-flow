@@ -191,6 +191,7 @@ export const cardOf = (
         many,
         stages,
         ...(room.rights.may(kind, "add") && takesRows(outline, kind) ? { add: true } : {}),
+        ...(held.d.takes?.mail_read === undefined ? {} : { mail: true }),
       };
     }),
     paused: room.company.paused.has(outline.space),
