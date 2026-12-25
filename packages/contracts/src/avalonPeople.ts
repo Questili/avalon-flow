@@ -28,7 +28,7 @@ import {
   AvalonRoleTags,
   AvalonTrimmedText,
 } from "./avalonChat.ts";
-import { AvalonCountryCode, AvalonMonthNumber } from "./avalonFinance.ts";
+import { AvalonCountryCode, AvalonDaysOff, AvalonMonthNumber } from "./avalonFinance.ts";
 import { AvalonCurrency, AvalonDay } from "./avalonMoney.ts";
 import { TimeOfDay, TimeZone } from "./avalonTime.ts";
 import { AvalonScopeTransferInput, AvalonScopeTransferResult } from "./avalonScopes.ts";
@@ -309,6 +309,10 @@ export const AvalonAccessMeResult = Schema.Struct({
   country: Schema.optional(Schema.NullOr(AvalonCountryCode)),
   /** The month the company's financial year starts in, 1 for January; absent from an older host. */
   financialYearStartMonth: Schema.optional(AvalonMonthNumber),
+  /** The weekdays the company doesn't work, 0 for Sunday; absent for Saturday and Sunday, or from an older host. */
+  daysOff: Schema.optional(AvalonDaysOff),
+  /** Its next few holidays, which a form's next working day steps over; absent when there are none. */
+  holidays: Schema.optional(Schema.Array(AvalonDay)),
   /** True while a company created new has no country chosen: nothing that records money is made until it is. */
   countryNeeded: Schema.optional(Schema.Boolean),
   /** The origin another device reaches this host at, for links and QR codes; absent when it has none or from an older host. */

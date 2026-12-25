@@ -122,7 +122,13 @@ import {
 } from "../triggers/quietHours.ts";
 import { profileSets } from "./profileFields.ts";
 import { reholdAfter, validZone } from "../triggers/quietHold.ts";
-import { companyMoney, companyName, countryNeeded, textLocale } from "../work/companyProfile.ts";
+import {
+  companyClosed,
+  companyMoney,
+  companyName,
+  countryNeeded,
+  textLocale,
+} from "../work/companyProfile.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { closeHeldQuestions } from "../questions/openQuestions.ts";
 import { live as liveKey } from "../tasksKey/TasksKeys.ts";
@@ -2134,6 +2140,7 @@ export const make = Effect.gen(function* () {
         })),
         Effect.provideService(SqlClient.SqlClient, sql),
       )),
+      ...(yield* companyClosed(input.orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql))),
       ...((yield* countryNeeded(input.orgId).pipe(
         Effect.orElseSucceed(() => false),
         Effect.provideService(SqlClient.SqlClient, sql),

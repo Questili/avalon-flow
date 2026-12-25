@@ -1,3 +1,4 @@
+import type { AvalonClosedDays } from "@t3tools/client-runtime/avalon/avalonDays";
 import {
   avalonActEmpty,
   avalonActLabel,
@@ -63,6 +64,7 @@ export interface EngineFormProps {
   /** What an amount is typed in when neither the act nor its record says. */
   readonly currency: string | null;
   readonly country: string | null | undefined;
+  readonly closed: AvalonClosedDays;
   readonly context: AvalonLookContext;
   readonly choices: EngineChoices;
   readonly files: EngineFileChoices;
@@ -251,6 +253,7 @@ export function EngineForm(props: EngineFormProps) {
         // Until the country is chosen nobody knows what the amount is in.
         currency={country === null ? currency : undefined}
         country={props.country}
+        closed={props.closed}
         disabled={busy}
         // The first field to type in is the one people came for; picking fields wait for a tap.
         autoFocus={

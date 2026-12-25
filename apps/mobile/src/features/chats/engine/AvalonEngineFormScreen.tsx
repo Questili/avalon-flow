@@ -17,7 +17,11 @@ import { useNowMinuteMs } from "../../../lib/clock";
 import { useAvalonAskBeforeDiscard } from "../components/AvalonWorkPieces";
 import { useAvalonPreventRemove } from "../avalonFormNavigation";
 import { NO_LINK, targetOf } from "../components/AvalonFormShell";
-import { useAvalonCompanyCountry, useAvalonHomeCurrency } from "../state/useAvalonMoney";
+import {
+  useAvalonClosedDays,
+  useAvalonCompanyCountry,
+  useAvalonHomeCurrency,
+} from "../state/useAvalonMoney";
 import { useAvalonWorkZone, type AvalonWorkTarget } from "../state/useAvalonWork";
 import { awaitEngineAdd, settleEngineAdd } from "./engineAdds";
 import { EngineForm } from "./EngineForm";
@@ -74,6 +78,7 @@ function Form(props: { readonly target: AvalonWorkTarget; readonly params: Param
   useHardwareBack(busy, () => true);
   const home = useAvalonHomeCurrency(target);
   const country = useAvalonCompanyCountry(target);
+  const closed = useAvalonClosedDays(target);
   const { zone } = useAvalonWorkZone(target);
   const now = avalonEngineNow(params.today, useNowMinuteMs(), zone ?? undefined);
   const { send, sendStep, sayAdded } = useAvalonEngineSend(target, params.space);
@@ -95,6 +100,7 @@ function Form(props: { readonly target: AvalonWorkTarget; readonly params: Param
       became={params.became}
       currency={params.currency ?? home ?? null}
       country={country}
+      closed={closed}
       context={{ now, zone: zone ?? undefined, locale: engineLocale(locale), m }}
       choices={choices}
       files={avalonEngineFileChoices(target)}

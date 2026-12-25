@@ -11,6 +11,7 @@ import { useState } from "react";
 
 import { avalonAccessMeAtom } from "../avalonAccess.ts";
 import type { AvalonBillSenderAction } from "../avalonBillSenders.ts";
+import type { AvalonClosedDays } from "../avalonDays.ts";
 import { avalonListSend } from "../avalonLists.ts";
 import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
 import { avalonWorkReadState } from "../avalonWorkForms.ts";
@@ -155,6 +156,12 @@ export function makeAvalonCompanyHooks<R, ER>(
     return useAtomValue(avalonAccessMeAtom(runtime, target.environmentId))?.country;
   }
 
+  /** When the company is closed, which says what day its next week starts on. */
+  function useAvalonClosedDays(target: AvalonScreenTarget): AvalonClosedDays {
+    const me = useAtomValue(avalonAccessMeAtom(runtime, target.environmentId));
+    return { daysOff: me?.daysOff, holidays: me?.holidays };
+  }
+
   const noRecipesAtom: ReturnType<typeof avalonClient.recipes> = Atom.make(AsyncResult.initial());
 
   /** The company's document templates; `enabled` is off where the host would refuse. */
@@ -204,6 +211,7 @@ export function makeAvalonCompanyHooks<R, ER>(
     useAvalonCountryNeeded,
     useAvalonCountryFirst,
     useAvalonCompanyCountry,
+    useAvalonClosedDays,
     useAvalonRecipes,
     useAvalonTemplatePreview,
   };

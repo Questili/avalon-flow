@@ -316,6 +316,7 @@ export function EngineFormDialog(props: {
             // Until the country is chosen nobody knows what the amount is in.
             currency={country === null ? amountCurrency(field) : undefined}
             country={host.country}
+            closed={host.closed}
             today={avalonEngineToday(host)}
             zone={host.zone}
             busy={busy}
