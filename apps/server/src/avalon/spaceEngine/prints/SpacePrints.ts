@@ -307,7 +307,7 @@ const make = Effect.gen(function* () {
     };
 
     const profile = yield* readProfile(input.orgId);
-    const orgName = (yield* companyName(input.orgId)) ?? "Company";
+    const orgName = (yield* companyName(input.orgId)) ?? null;
     const { locale } = lookup;
     const zone = yield* ownerZone(input.orgId);
     const logo = profile.logo === null ? null : yield* logoFile(profile.logo);
@@ -467,7 +467,7 @@ const make = Effect.gen(function* () {
 
   const print: SpacePrints["Service"]["print"] = Effect.fn("SpacePrints.print")(
     function* (people, input) {
-      const { built, pdf, saved, page, canSend, plain } = yield* renderFor(people, input);
+      const { asker, built, pdf, saved, page, canSend, plain } = yield* renderFor(people, input);
       return {
         name: built.fileName,
         title: built.data.heading,
@@ -482,6 +482,7 @@ const make = Effect.gen(function* () {
         ...(saved === undefined ? {} : { saved }),
         ...(plain === undefined ? {} : { plain: true as const }),
         mail: { ...built.mail, canSend },
+        ...(built.lacks === undefined || !asker.who.owner ? {} : { lacks: built.lacks }),
       };
     },
     settled,

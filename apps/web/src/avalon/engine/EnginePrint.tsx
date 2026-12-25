@@ -1,9 +1,12 @@
+import { useAtomValue } from "@effect/atom-react";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { AVALON_ENGINE_FILES } from "@t3tools/client-runtime/avalon/engine/files";
 import {
   AVALON_LOOK_COPY,
+  AVALON_PRINT_COPY,
   avalonParseAddresses,
   avalonPrintBytes,
+  avalonPrintLacks,
   avalonPrintMetaLine,
   makeAvalonEnginePrintClient,
 } from "@t3tools/client-runtime/avalon/engine/prints";
@@ -15,7 +18,7 @@ import { useGT, useMessages } from "gt-react";
 import { DownloadIcon, MailIcon, PrinterIcon, Share2Icon } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { Alert, AlertDescription } from "../../components/ui/alert";
+import { Alert, AlertAction, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import {
   Dialog,
@@ -26,6 +29,8 @@ import {
   DialogTitle,
 } from "../../components/ui/dialog";
 import { Spinner } from "../../components/ui/spinner";
+import { AvalonCompanyDetailsDialog } from "../AvalonCompanyProfile";
+import { avalonClient } from "../avalonClient";
 import { avalonHookApp } from "../avalonHookApp";
 import { useAvalonOpenChat } from "../useAvalonOpenChat";
 import type { AvalonWorkTarget } from "../useAvalonWork";
@@ -104,6 +109,8 @@ function PrintDialogBody(props: {
   const m = useMessages();
   const [state, setState] = useState<PrintState>({ _tag: "loading" });
   const [mailing, setMailing] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const mayAdd = useAtomValue(avalonClient.companyProfileSet.permissionAtom(target.environmentId));
   const [mailError, setMailError] = useState<string | null>(null);
   const [shareNote, setShareNote] = useState<string | null>(null);
   const openChat = useAvalonOpenChat();
@@ -190,6 +197,7 @@ function PrintDialogBody(props: {
     openChat(target.environmentId, target.orgId, answer.value.chatId);
   };
 
+  const lacks = state._tag === "ready" ? avalonPrintLacks(state.result, m) : null;
   const shareable = state._tag === "ready" && canSharePdf(state.result.name, state.bytes);
 
   return (
@@ -235,6 +243,18 @@ function PrintDialogBody(props: {
                 {m(AVALON_ENGINE_FILES.notSaved)}
               </p>
             ) : null}
+            {lacks === null ? null : (
+              <Alert variant="warning">
+                <AlertDescription>{lacks}</AlertDescription>
+                {mayAdd ? (
+                  <AlertAction>
+                    <Button size="xs" variant="outline" onClick={() => setAdding(true)}>
+                      {m(AVALON_PRINT_COPY.add)}
+                    </Button>
+                  </AlertAction>
+                ) : null}
+              </Alert>
+            )}
             {mailError === null ? null : (
               <Alert variant="error">
                 <AlertDescription>{mailError}</AlertDescription>
@@ -289,6 +309,12 @@ function PrintDialogBody(props: {
           {gt`Close`}
         </Button>
       </DialogFooter>
+      {adding ? (
+        <AvalonCompanyDetailsDialog
+          {...target}
+          onClose={(saved) => (saved ? onRetry() : setAdding(false))}
+        />
+      ) : null}
     </>
   );
 }
