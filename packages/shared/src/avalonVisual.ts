@@ -627,10 +627,10 @@ export const AVALON_VISUAL_PAGE_GUIDE = [
 
 // What a chat page may show at rest before it goes back to the agent. The guide above aims for 120
 // words in 5 sections; these leave room for a brief of many cards, and a table's rows never count.
-export const AVALON_VISUAL_MAX_WORDS = 300;
+const AVALON_VISUAL_MAX_WORDS = 300;
 /** Words in blocks of `PROSE_BLOCK` words or more, in a table or out of one. */
-export const AVALON_VISUAL_MAX_PROSE_WORDS = 150;
-export const AVALON_VISUAL_MAX_SECTIONS = 6;
+const AVALON_VISUAL_MAX_PROSE_WORDS = 150;
+const AVALON_VISUAL_MAX_SECTIONS = 6;
 const PROSE_BLOCK = 20;
 /** A block this long is a sentence to read, not a label. */
 const SENTENCE_BLOCK = 12;
