@@ -36,6 +36,9 @@ import { AvalonPlainSheet } from "./AvalonPlainSheet";
 import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
 
 const PER_ROW = 6;
+// Six across: 52 pt where there is room, and at 320 pt still 44 with a gap between.
+const REACTION_CLASS_NAME =
+  "aspect-square max-w-13 flex-1 items-center justify-center rounded-full active:opacity-70";
 // Android's plain sheet pads its content above this sheet's own top row (`pt-4` there).
 const SHEET_TOP_PADDING = Platform.OS === "android" ? 16 : 0;
 
@@ -85,6 +88,8 @@ const ALL_ROWS = [
  */
 export function AvalonMessageSheet(props: {
   readonly body: string;
+  /** What stands for a message of files alone, so the sheet still says what it acts on. */
+  readonly files?: string;
   readonly markdownStyle: NativeMarkdownTextStyle;
   /** The viewer's own reactions on this message, shown selected. */
   readonly mine: ReadonlySet<AvalonReactionEmoji>;
@@ -119,20 +124,27 @@ export function AvalonMessageSheet(props: {
   const [actionsHeight, setActionsHeight] = useState(0);
   const [topHeight, setTopHeight] = useState(0);
   const bodyHeight = Math.max(0, height * 0.7 - topHeight - SHEET_TOP_PADDING);
-  const excerpt = avalonMessageExcerpt(props.body);
+  const excerpt = hasBody ? avalonMessageExcerpt(props.body) : (props.files ?? "");
   return (
     <AvalonPlainSheet title={gt`Message actions`} onClose={onClose}>
       <View
-        className="flex-row items-center gap-2 pt-4 pr-2 pl-5"
+        className={cn("flex-row items-center gap-2 pt-4 pr-2", selecting ? "pl-2" : "pl-5")}
         onLayout={(event) => setTopHeight(Math.ceil(event.nativeEvent.layout.height))}
       >
+        {selecting ? (
+          <IconButton
+            icon="chevron.left"
+            accessibilityLabel={gt`Back`}
+            onPress={() => setSelecting(false)}
+          />
+        ) : null}
         <Text
           textRole="footnote"
           numberOfLines={2}
           className="min-w-0 flex-1 text-foreground-muted"
-          accessibilityLabel={hasBody ? gt`Message: ${{ excerpt }}` : undefined}
+          accessibilityLabel={excerpt === "" ? undefined : gt`Message: ${{ excerpt }}`}
         >
-          {hasBody ? excerpt : ""}
+          {excerpt}
         </Text>
         <IconButton icon="xmark" accessibilityLabel={gt`Close`} onPress={onClose} />
       </View>
@@ -160,7 +172,7 @@ export function AvalonMessageSheet(props: {
           {onReact === null ? null : (
             <View className="gap-3" accessibilityRole="toolbar" accessibilityLabel={gt`Reactions`}>
               {rows.map((row) => (
-                <View key={row[0]} className="flex-row justify-between">
+                <View key={row[0]} className="flex-row justify-between gap-1">
                   {Array.from({ length: PER_ROW }, (_, column) => {
                     const emoji = row[column];
                     if (emoji === undefined && !allReactions)
@@ -170,7 +182,7 @@ export function AvalonMessageSheet(props: {
                           accessibilityRole="button"
                           accessibilityLabel={gt`More reactions`}
                           onPress={() => setAllReactions(true)}
-                          className="size-13 items-center justify-center rounded-full bg-subtle-strong active:opacity-70"
+                          className={cn(REACTION_CLASS_NAME, "bg-subtle-strong")}
                         >
                           <SymbolView
                             name="ellipsis"
@@ -179,7 +191,8 @@ export function AvalonMessageSheet(props: {
                           />
                         </Pressable>
                       );
-                    if (emoji === undefined) return <View key={column} className="size-13" />;
+                    if (emoji === undefined)
+                      return <View key={column} className="max-w-13 flex-1" />;
                     const selected = props.mine.has(emoji);
                     return (
                       <Pressable
@@ -201,7 +214,7 @@ export function AvalonMessageSheet(props: {
                           onClose();
                         }}
                         className={cn(
-                          "size-13 items-center justify-center rounded-full active:opacity-70",
+                          REACTION_CLASS_NAME,
                           selected ? "border-2 border-primary bg-primary/15" : "bg-subtle-strong",
                         )}
                       >

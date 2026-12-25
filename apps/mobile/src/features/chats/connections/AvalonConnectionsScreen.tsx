@@ -1,4 +1,5 @@
-import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { AVALON_OFFLINE_PAGE } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
@@ -28,7 +29,11 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
 import { AvalonScrollView } from "../components/AvalonScrollView";
+import { AvalonLoadFailed } from "../components/AvalonLoadFailed";
+import { AvalonWorkStaleNotice } from "../components/AvalonWorkPieces";
 import { avalonClient } from "../state/avalonClient";
+import { avalonReadDisplay } from "../state/avalonFormLatch";
+import { useAvalonHostAt } from "../state/useAvalonHost";
 import {
   decodeConnectionsTarget,
   AvalonConnectionsMissing,
@@ -104,6 +109,12 @@ function ConnectionsList(props: {
   const result = useAtomValue(listAtom);
   const reload = useAtomRefresh(listAtom);
   const view = Option.getOrNull(AsyncResult.value(result));
+  const link = avalonHostLink(useAvalonHostAt(target.environmentId));
+  const display = avalonReadDisplay({
+    hasData: view !== null,
+    failed: AsyncResult.isFailure(result),
+    link,
+  });
   const add = () => navigation.navigate("AvalonConnectionAdd", route.params);
   // Mail leads, as on the web, and within each group whatever needs you comes first.
   const sorted = [...(view?.connections ?? [])].sort(
@@ -155,12 +166,17 @@ function ConnectionsList(props: {
               onPress={() => navigation.navigate("AvalonMyMailbox", route.params)}
             />
           </ListSection>
+          {display.kind === "ready" && display.stale ? (
+            <AvalonWorkStaleNotice environmentId={target.environmentId} onRetry={reload} />
+          ) : null}
           {view === null ? (
-            AsyncResult.isFailure(result) ? (
-              <Notice
-                tone="danger"
-                message={m(COPY.loadFailed)}
-                action={{ label: m(AVALON_RETRY), onPress: reload }}
+            display.kind === "failed" ? (
+              <AvalonLoadFailed title={m(COPY.loadFailed)} cause={result} onRetry={reload} />
+            ) : display.kind === "offline" ? (
+              <EmptyState
+                variant="plain"
+                title={m(AVALON_OFFLINE_PAGE.title)}
+                detail={m(AVALON_OFFLINE_PAGE.detail)}
               />
             ) : (
               <AppActivityIndicator />

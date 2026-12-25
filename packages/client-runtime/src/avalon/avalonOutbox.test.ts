@@ -29,6 +29,7 @@ import {
   AVALON_OUTBOX_STUCK_MS,
   avalonOutboxRetractable,
   avalonPendingStatus,
+  avalonUndelivered,
   splitAvalonOutbox,
   type AvalonOutboxEntry,
   type AvalonOutboxRecord,
@@ -1145,6 +1146,32 @@ describe("avalonPendingStatus", () => {
     expect(avalonPendingStatus(entry("failed"), false, late).text).toBe(
       "Not sent: this chat is gone",
     );
+  });
+
+  it("tells a chat's row in the list of what stopped, not of what is on its way", async () => {
+    const host = makeHost();
+    host.setOnline(true);
+    host.setRefuse("limit");
+    const { outbox, chat } = setup(host);
+    const now = Date.parse("2026-11-08T09:00:00.000Z");
+    const row = (at: Partial<Parameters<typeof avalonUndelivered>[1]> = {}) =>
+      avalonUndelivered(chat(), { connected: false, now, ...at });
+    await outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Invented note" });
+    expect(row()).toBeNull();
+    expect(row({ now: now + AVALON_OUTBOX_STUCK_MS })).toEqual({
+      count: 1,
+      failed: false,
+      text: "Not sent yet",
+    });
+    // The list already shows it as the chat's last message: it arrived, though its reply was lost.
+    expect(row({ now: now + AVALON_OUTBOX_STUCK_MS, lastMessageId: "client-1" })).toBeNull();
+
+    await outbox.deliver(ENV);
+    expect(row()).toEqual({ count: 1, failed: true, text: "Not sent: over the limit" });
+    host.setRefuse(null);
+    await outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Another" });
+    await outbox.deliver(ENV);
+    expect(row()).toMatchObject({ count: 1, failed: true });
   });
 
   it("blames the attached item or the chat when a message with a reference isn't found", () => {

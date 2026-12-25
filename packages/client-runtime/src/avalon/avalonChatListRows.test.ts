@@ -407,6 +407,11 @@ describe("avalonChatListFold", () => {
       settled: result.settled.map((item) => item.chat.chatId),
     };
   };
+  it("never folds away a chat holding a message that hasn't gone out", () => {
+    const rows = [company, chief, old("sales"), old("books")];
+    const options = { settleAfterHours: 0, unsent: new Set(["sales"]) } as const;
+    expect(fold(rows, options)).toEqual({ up: ["company", "chief", "sales"], settled: ["books"] });
+  });
   it("only finds conversations in the current company, even behind a closed fold", () => {
     const other = row("other", said, { agentId: "old" });
     const chats = list([

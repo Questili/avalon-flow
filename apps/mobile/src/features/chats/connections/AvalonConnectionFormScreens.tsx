@@ -1,5 +1,6 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { AVALON_OFFLINE_PAGE } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import {
   AVALON_CONNECTIONS_COPY as COPY,
   AVALON_OWNER_CLIENT_SETUP,
@@ -13,6 +14,7 @@ import {
   avalonServicesFound,
   type AvalonConnectionDraft,
 } from "@t3tools/client-runtime/avalon/avalonConnections";
+import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import { AvalonConnectionKey, type AvalonConnectionId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -26,6 +28,7 @@ import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicato
 import { AppBar } from "../../../components/ui/AppBar";
 import { AppText as Text } from "../../../components/ui/AppText";
 import * as Dialog from "../../../components/ui/Dialog";
+import { EmptyState } from "../../../components/ui/EmptyState";
 import { ErrorBanner } from "../../../components/ui/ErrorBanner";
 import { ListChoiceRow } from "../../../components/ui/ListChoiceRow";
 import { ListSection } from "../../../components/ui/ListSection";
@@ -43,6 +46,8 @@ import {
   useAvalonAskBeforeDiscard,
 } from "../components/AvalonWorkPieces";
 import { avalonClient } from "../state/avalonClient";
+import { avalonConnectionRenameState, useAvalonFormLatch } from "../state/avalonFormLatch";
+import { useAvalonHostAt } from "../state/useAvalonHost";
 import { AvalonServiceMark } from "./AvalonConnectionIcon";
 import {
   avalonSignInInApp,
@@ -472,12 +477,19 @@ export function AvalonConnectionEditScreen({
       : edit === "note"
         ? m(COPY.noteTitle)
         : m(COPY.replaceKeyTitle);
-  return target === null || connectionId === null ? (
-    <AvalonConnectionsMissing title={title} sheet />
-  ) : edit === "note" ? (
-    <NoteForm target={target} connectionId={connectionId} />
+  if (target === null || connectionId === null) {
+    return <AvalonConnectionsMissing title={title} sheet />;
+  }
+  const formKey = `${target.environmentId}:${target.orgId}:${connectionId}:${edit}`;
+  return edit === "note" ? (
+    <NoteForm key={formKey} target={target} connectionId={connectionId} />
   ) : (
-    <EditForm target={target} connectionId={connectionId} rename={edit === "rename"} />
+    <EditForm
+      key={formKey}
+      target={target}
+      connectionId={connectionId}
+      rename={edit === "rename"}
+    />
   );
 }
 
@@ -493,14 +505,22 @@ function NoteForm(props: {
   const detailAtom = avalonClient.connection({ environmentId, input: ref });
   const read = useAtomValue(detailAtom);
   const reread = useAtomRefresh(detailAtom);
-  const detail = Option.getOrNull(AsyncResult.value(read));
+  const link = avalonHostLink(useAvalonHostAt(environmentId));
+  const liveDetail = Option.getOrNull(AsyncResult.value(read));
+  const detail = useAvalonFormLatch(
+    `${environmentId}:${orgId}:${props.connectionId}:note`,
+    liveDetail,
+  );
   const update = useAtomCommand(avalonClient.connectionUpdate, { reportFailure: false });
   const [value, setValue] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const shown = value ?? detail?.connection.note ?? "";
+  const initial = detail?.connection.note ?? "";
+  const shown = value ?? initial;
   const leave = useAvalonAskBeforeDiscard(
-    avalonFormTyped({ note: detail?.connection.note ?? "" }, { note: shown }),
+    avalonFormTyped({ note: initial }, { note: shown }),
+    undefined,
+    busy,
   );
 
   const save = async () => {
@@ -526,6 +546,7 @@ function NoteForm(props: {
       <AppBar
         title={m(COPY.noteTitle)}
         onClose={() => navigation.goBack()}
+        guardBack={avalonFormTyped({ note: initial }, { note: shown }) || busy}
         confirm={{
           label: m(COPY.save),
           onPress: () => void save(),
@@ -545,9 +566,16 @@ function NoteForm(props: {
           {detail === null ? (
             AsyncResult.isFailure(read) ? (
               <AvalonLoadFailed
+                variant="sheet"
                 title="Couldn't load this connection"
                 cause={read}
                 onRetry={reread}
+              />
+            ) : link === "offline" ? (
+              <EmptyState
+                variant="plain"
+                title={m(AVALON_OFFLINE_PAGE.title)}
+                detail={m(AVALON_OFFLINE_PAGE.detail)}
               />
             ) : (
               <AppActivityIndicator />
@@ -582,26 +610,44 @@ function EditForm(props: {
   readonly rename: boolean;
 }) {
   const m = useMessages();
+  const gt = useGT();
   const nameInput = useRef<ComponentRef<typeof TextInput>>(null);
   const navigation = useNavigation();
   const { environmentId, orgId } = props.target;
   const ref = { orgId, connectionId: props.connectionId };
-  const detail = Option.getOrNull(
-    AsyncResult.value(useAtomValue(avalonClient.connection({ environmentId, input: ref }))),
+  const detailAtom = avalonClient.connection({ environmentId, input: ref });
+  const read = useAtomValue(detailAtom);
+  const reread = useAtomRefresh(detailAtom);
+  const link = avalonHostLink(useAvalonHostAt(environmentId));
+  const liveDetail = Option.getOrNull(AsyncResult.value(read));
+  const detail = useAvalonFormLatch(
+    `${environmentId}:${orgId}:${props.connectionId}:edit`,
+    liveDetail,
   );
   const update = useAtomCommand(avalonClient.connectionUpdate, { reportFailure: false });
   const setKey = useAtomCommand(avalonClient.connectionSetKey, { reportFailure: false });
   const [value, setValue] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const initial = props.rename ? (detail?.connection.label ?? "") : "";
-  const shown = value ?? initial;
-  const valid = shown.trim() !== "";
-  const leave = useAvalonAskBeforeDiscard(avalonFormTyped({ value: initial }, { value: shown }));
+  const renameState = avalonConnectionRenameState({
+    loadedLabel: detail?.connection.label ?? null,
+    typed: value,
+    failed: AsyncResult.isFailure(read),
+    link,
+    busy,
+  });
+  const initial = props.rename ? renameState.initial : "";
+  const shown = props.rename ? renameState.shown : (value ?? "");
+  const valid = props.rename ? renameState.canSave : shown.trim() !== "";
+  const leave = useAvalonAskBeforeDiscard(
+    avalonFormTyped({ value: initial }, { value: shown }),
+    undefined,
+    busy,
+  );
 
   const save = async (typed?: string) => {
     const text = typed ?? shown;
-    if (busy || text.trim() === "") return;
+    if (busy || (props.rename && detail === null) || text.trim() === "") return;
     setBusy(true);
     setProblem(null);
     const failed = await avalonConnectionChange<unknown>(
@@ -627,6 +673,7 @@ function EditForm(props: {
             : m(COPY.replaceKeyTitle)
         }
         onClose={() => navigation.goBack()}
+        guardBack={avalonFormTyped({ value: initial }, { value: shown }) || busy}
         confirm={{
           label: m(COPY.save),
           onPress: () => void save(),
@@ -644,28 +691,45 @@ function EditForm(props: {
         >
           {problem === null ? null : <ErrorBanner message={problem} />}
           {props.rename ? (
-            <Field
-              input={nameInput}
-              label={m(COPY.nameLabel)}
-              {...(detail !== null && avalonIsMailConnection(detail.connection)
-                ? { hint: m(COPY.renameHint) }
-                : {})}
-            >
-              <TextInput
-                ref={nameInput}
-                accessibilityLabel={m(COPY.nameLabel)}
-                value={shown}
-                editable={!busy}
-                autoFocus
-                autoCorrect={false}
-                returnKeyType="done"
-                placeholder={m(COPY.namePlaceholder)}
-                placeholderTextColorClassName="accent-placeholder"
-                onChangeText={setValue}
-                onSubmitEditing={() => void save()}
-                className="min-h-8 font-sans text-base text-foreground"
+            renameState.phase === "failed" ? (
+              <AvalonLoadFailed
+                variant="sheet"
+                title={gt`Couldn't load this connection`}
+                cause={read}
+                onRetry={reread}
               />
-            </Field>
+            ) : renameState.phase === "offline" ? (
+              <EmptyState
+                variant="plain"
+                title={m(AVALON_OFFLINE_PAGE.title)}
+                detail={m(AVALON_OFFLINE_PAGE.detail)}
+              />
+            ) : renameState.phase === "loading" ? (
+              <AppActivityIndicator />
+            ) : (
+              <Field
+                input={nameInput}
+                label={m(COPY.nameLabel)}
+                {...(detail !== null && avalonIsMailConnection(detail.connection)
+                  ? { hint: m(COPY.renameHint) }
+                  : {})}
+              >
+                <TextInput
+                  ref={nameInput}
+                  accessibilityLabel={m(COPY.nameLabel)}
+                  value={shown}
+                  editable={!busy}
+                  autoFocus
+                  autoCorrect={false}
+                  returnKeyType="done"
+                  placeholder={m(COPY.namePlaceholder)}
+                  placeholderTextColorClassName="accent-placeholder"
+                  onChangeText={setValue}
+                  onSubmitEditing={() => void save()}
+                  className="min-h-8 font-sans text-base text-foreground"
+                />
+              </Field>
+            )
           ) : (
             <Field label={m(COPY.keyLabel)} hint={`${m(COPY.replaceKeyDetail)} ${m(COPY.keyHint)}`}>
               <SecretTextInput

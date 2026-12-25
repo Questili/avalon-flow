@@ -90,7 +90,10 @@ import { useAvalonWorkDirectory } from "./useAvalonWork";
 import { useNowMinuteMs } from "./useAvalonClock";
 import { Skeleton } from "../components/ui/skeleton";
 
-type AvalonAgentOpenSettings = (section: "connections" | "memory" | "team", find?: string) => void;
+type AvalonAgentOpenSettings = (
+  section: "connections" | "memory" | "providers" | "team",
+  find?: string,
+) => void;
 
 /** Who the viewer is to an agent's page; the host decides again on every read and write. */
 function useAvalonAgentPageCan(environmentId: EnvironmentId) {
@@ -479,7 +482,11 @@ function AgentPageBody(props: {
                 )}
               </div>
             ) : null}
-            <AgentModels {...props} retired={retired} />
+            <AgentModels
+              {...props}
+              retired={retired}
+              onSignIn={() => props.onOpenSettings("providers")}
+            />
             <AgentCharacter {...props} retired={retired} onRewrite={openChatWith} />
             {canShare ? (
               <AvalonAgentReach
@@ -524,6 +531,7 @@ function AgentModels(props: {
   readonly orgId: AvalonOrgId;
   readonly page: AvalonAgentPage;
   readonly retired: boolean;
+  readonly onSignIn: () => void;
   readonly onChanged: () => void;
 }) {
   const m = useMessages();
@@ -569,6 +577,7 @@ function AgentModels(props: {
           selection={page.model}
           disabled={busy}
           onChange={(selection) => void choose(selection)}
+          onSignIn={props.onSignIn}
         />
       ) : (
         <span className="text-sm text-muted-foreground">

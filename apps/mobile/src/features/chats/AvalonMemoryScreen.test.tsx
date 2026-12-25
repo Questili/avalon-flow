@@ -76,7 +76,10 @@ vi.mock("../../state/use-atom-command", async () => {
       },
   };
 });
-vi.mock("./state/useAvalonHost", () => ({ useAvalonGate: () => null }));
+vi.mock("./state/useAvalonHost", () => ({
+  useAvalonGate: () => null,
+  useAvalonHostAt: () => ({ _tag: "host", connected: true, probe: { _tag: "ready" } }),
+}));
 vi.mock("../../state/atom-registry", () => ({ appAtomRegistry: { refresh: () => {} } }));
 vi.mock("../../components/ui/Dialog", () => ({
   confirm: () => state.asked.push("confirm"),
@@ -108,10 +111,14 @@ vi.mock("./components/AvalonScrollView", () => ({
   useAvalonBottomInset: () => 0,
 }));
 vi.mock("./components/AvalonListBanner", () => ({ AvalonListBanner: () => null }));
-vi.mock("./components/AvalonLoadFailed", () => ({ AvalonLoadFailed: () => null }));
+vi.mock("./components/AvalonLoadFailed", () => ({
+  AvalonLoadFailed: () => null,
+  AvalonLoadFailedRow: () => null,
+}));
 vi.mock("./components/AvalonWorkPieces", () => ({
   AvalonFoldSection: box,
   AvalonGateView: () => null,
+  AvalonWorkStaleNotice: () => null,
   AvalonWorkToggleRow: () => null,
 }));
 

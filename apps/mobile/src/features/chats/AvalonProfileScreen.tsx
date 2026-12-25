@@ -59,20 +59,32 @@ import { AvalonScrollView } from "./components/AvalonScrollView";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { AvalonAvatar } from "./components/AvalonAvatar";
 import { avalonClient } from "./state/avalonClient";
+import {
+  avalonMissingEntityState,
+  avalonProfileEditReady,
+  useAvalonFormLatch,
+} from "./state/avalonFormLatch";
 import { pickAvalonPicture } from "./state/avalonPicture";
-import { useAvalonHostAt } from "./state/useAvalonHost";
+import { useAvalonGate, useAvalonHostAt } from "./state/useAvalonHost";
 import { useAvalonProfiles } from "./state/useAvalonProfiles";
 import { useAvalonWorkZone, type AvalonWorkTarget } from "./state/useAvalonWork";
 import { EngineHeldSection } from "./engine/EngineMany";
 import { EnginePersonSpaces } from "./engine/govern/EnginePersonSpaces";
 import { AvalonAwayCompactRow } from "./components/AvalonAway";
+import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
 import { AvalonPageFold } from "./components/AvalonPageFold";
 import { AvalonTasksKeysSection } from "./components/AvalonTasksKeysSection";
-import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import {
+  AVALON_OFFLINE_PAGE,
+  avalonFailureText,
+} from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { avalonZoneLabel } from "@t3tools/client-runtime/avalon/avalonTimeZone";
 import {
   AvalonFoldSection,
+  AvalonGateView,
   AvalonWorkFieldBox,
+  AvalonWorkStaleNotice,
   AvalonWorkToggleRow,
 } from "./components/AvalonWorkPieces";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -92,20 +104,31 @@ function useTarget(params: AvalonProfileParams) {
   const environmentId = Option.getOrNull(decodeEnvironmentId(params.environmentId));
   const orgId = Option.getOrNull(decodeOrgId(params.orgId));
   const personId = Option.getOrNull(decodePersonId(params.personId));
-  const { held, failed } = useAvalonProfiles(environmentId, orgId);
+  const { result, held, failed, refresh } = useAvalonProfiles(environmentId, orgId);
+  const resolvedEnvironmentId = environmentId ?? EnvironmentId.make("none");
+  const permissionGate = useAvalonGate(
+    avalonClient.profileUpdate.permissionStateAtom(resolvedEnvironmentId),
+    resolvedEnvironmentId,
+  );
   const allowed = useAtomValue(avalonClient.profileUpdate.permissionAtom(environmentId));
-  const host = useAvalonHostAt(environmentId ?? EnvironmentId.make("none"));
-  const viewer = avalonFeedViewer(
-    host._tag === "host" && host.probe._tag === "ready" ? host.probe.orgs : null,
-    orgId,
-  ).personId;
+  const host = useAvalonHostAt(resolvedEnvironmentId);
+  const link = environmentId === null ? "offline" : avalonHostLink(host);
+  const viewerKnown = host._tag === "host" && host.probe._tag === "ready";
+  const viewer = avalonFeedViewer(viewerKnown ? host.probe.orgs : null, orgId).personId;
   const profile = held?.profiles.find((entry) => entry.personId === personId) ?? null;
   return {
     environmentId,
     orgId,
     profile,
+    result,
+    refresh,
     failed,
+    stale: held !== null && (failed || link === "offline"),
+    link,
+    viewerKnown,
+    permissionGate: environmentId === null ? ("refused" as const) : permissionGate,
     loading: held === null && !failed,
+    hasList: held !== null,
     mine: viewer !== null && viewer === personId,
     mayEdit:
       allowed &&
@@ -129,6 +152,7 @@ const noGithubAtom = Atom.make(AsyncResult.initial<never, never>());
 function Frame(props: {
   readonly title: string;
   readonly onBack?: () => void;
+  readonly guardBack?: boolean;
   readonly onClose?: () => void;
   readonly actions?: ComponentProps<typeof AppBar>["actions"];
   readonly confirm?: ComponentProps<typeof AppBar>["confirm"];
@@ -139,6 +163,7 @@ function Frame(props: {
       <AppBar
         title={props.title}
         {...(props.onBack === undefined ? {} : { onBack: props.onBack })}
+        {...(props.guardBack === undefined ? {} : { guardBack: props.guardBack })}
         {...(props.onClose === undefined ? {} : { onClose: props.onClose })}
         actions={props.actions}
         confirm={props.confirm}
@@ -159,8 +184,41 @@ function Frame(props: {
   );
 }
 
-function Missing(props: { readonly loading: boolean; readonly failed: boolean }) {
-  return props.loading ? (
+function Missing(props: {
+  readonly loading: boolean;
+  readonly hasList?: boolean;
+  readonly failed: boolean;
+  readonly offline?: boolean;
+  readonly cause?: unknown;
+  readonly onRetry?: () => void;
+  readonly sheet?: boolean;
+}) {
+  const m = useMessages();
+  const state = avalonMissingEntityState({
+    hasList: props.hasList ?? !props.loading,
+    failed: props.failed,
+    link: props.offline === true ? "offline" : "connected",
+  });
+  if (state === "failed" && props.onRetry !== undefined) {
+    return (
+      <AvalonLoadFailed
+        variant={props.sheet ? "sheet" : "plain"}
+        title={AVALON_PROFILE_COPY.loadFailed}
+        cause={props.cause ?? null}
+        onRetry={props.onRetry}
+      />
+    );
+  }
+  if (state === "offline") {
+    return (
+      <EmptyState
+        variant="plain"
+        title={m(AVALON_OFFLINE_PAGE.title)}
+        detail={m(AVALON_OFFLINE_PAGE.detail)}
+      />
+    );
+  }
+  return state === "loading" ? (
     <View className="items-center py-6">
       <AppActivityIndicator />
     </View>
@@ -236,7 +294,14 @@ export function AvalonProfileScreen({ route }: StaticScreenProps<AvalonProfilePa
   if (profile === null || target.environmentId === null || target.orgId === null)
     return (
       <Frame title={title} onBack={back}>
-        <Missing loading={target.loading} failed={target.failed} />
+        <Missing
+          loading={target.loading}
+          hasList={target.hasList}
+          failed={target.failed}
+          offline={target.link === "offline"}
+          cause={target.result}
+          onRetry={target.refresh}
+        />
       </Frame>
     );
   const editActions = target.mayEdit
@@ -250,6 +315,9 @@ export function AvalonProfileScreen({ route }: StaticScreenProps<AvalonProfilePa
     : undefined;
   return (
     <Frame title={title} onBack={back} actions={editActions}>
+      {target.stale ? (
+        <AvalonWorkStaleNotice environmentId={target.environmentId} onRetry={target.refresh} />
+      ) : null}
       <View className="items-center gap-3 pt-2">
         <AvalonAvatar
           avatar={{ kind: "person", seed: avalonPersonSeed(profile.personId) }}
@@ -580,31 +648,78 @@ function AvailabilitySection(
 
 /** The profile form: a full sheet, saved with the bar's Save. Pictures save as soon as picked. */
 export function AvalonProfileEditScreen({ route }: StaticScreenProps<AvalonProfileParams>) {
+  const gt = useGT();
   const navigation = useNavigation();
   const target = useTarget(route.params);
   const { profile, environmentId, orgId } = target;
   const quietOnly = route.params.section === "quietHours";
-  if (
-    profile === null ||
-    environmentId === null ||
-    orgId === null ||
-    !target.mayEdit ||
-    (quietOnly && !target.mine)
-  )
+  const key = `${route.params.environmentId}:${route.params.orgId}:${route.params.personId}:${quietOnly ? "quiet" : "full"}`;
+  // Wait for `viewerKnown` before latching so a cold open with cached `profile.canEdit === true`
+  // never latches `mine: false` and hides "How to talk to me".
+  const liveReady = avalonProfileEditReady({
+    viewerKnown: target.viewerKnown,
+    environmentId,
+    orgId,
+    profile,
+    mayEdit: target.mayEdit,
+    mine: target.mine,
+    quietOnly,
+    holding: target.holding,
+  });
+  // Once loaded, keep the form mounted across background refreshes and reconnects so typed fields
+  // are never unmounted or overwritten.
+  const latched = useAvalonFormLatch(key, liveReady);
+  if (latched !== null) {
     return (
-      <Frame title={AVALON_PROFILE_COPY.edit} onClose={() => navigation.goBack()}>
-        <Missing loading={target.loading} failed={target.failed} />
-      </Frame>
+      <ProfileForm
+        key={key}
+        environmentId={latched.environmentId}
+        orgId={latched.orgId}
+        profile={latched.profile}
+        livePictureId={profile?.pictureId ?? latched.profile.pictureId}
+        mine={target.viewerKnown ? target.mine : latched.mine}
+        quietOnly={quietOnly}
+        holding={latched.holding}
+      />
     );
+  }
+  const title = quietOnly ? AVALON_PROFILE_COPY.quietLabel : AVALON_PROFILE_COPY.edit;
   return (
-    <ProfileForm
-      environmentId={environmentId}
-      orgId={orgId}
-      profile={profile}
-      mine={target.mine}
-      quietOnly={quietOnly}
-      holding={target.holding}
-    />
+    <Frame title={title} onClose={() => navigation.goBack()}>
+      {environmentId === null || orgId === null ? (
+        <Missing loading={false} failed={false} />
+      ) : target.permissionGate === "refused" ? (
+        <AvalonGateView
+          gate="refused"
+          refused={{
+            title: gt`You can't edit this profile`,
+            detail: gt`This phone isn't allowed to change profile details.`,
+          }}
+          label={title}
+        />
+      ) : profile === null && target.failed ? (
+        <Missing loading={false} failed sheet cause={target.result} onRetry={target.refresh} />
+      ) : target.permissionGate !== null ? (
+        <AvalonGateView
+          gate={target.permissionGate}
+          refused={{
+            title: gt`You can't edit this profile`,
+            detail: gt`This phone isn't allowed to change profile details.`,
+          }}
+          label={title}
+        />
+      ) : (
+        <Missing
+          loading={target.loading || !target.viewerKnown}
+          hasList={target.hasList && target.viewerKnown}
+          failed={target.failed}
+          offline={target.link === "offline"}
+          sheet
+          cause={target.result}
+          onRetry={target.refresh}
+        />
+      )}
+    </Frame>
   );
 }
 
@@ -612,6 +727,7 @@ function ProfileForm(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: AvalonOrgId;
   readonly profile: AvalonPersonProfile;
+  readonly livePictureId: AvalonPersonProfile["pictureId"];
   /** Only the person sets how they like to be spoken to and when alerts stay silent. */
   readonly mine: boolean;
   readonly quietOnly: boolean;
@@ -649,8 +765,9 @@ function ProfileForm(props: {
     setProblem(null);
   };
 
-  useAvalonPreventRemove(dirty && busy === null, ({ data }) => {
+  useAvalonPreventRemove(dirty || busy !== null, ({ data }) => {
     if (saved.current) return navigation.dispatch(data.action);
+    if (busy !== null) return;
     Dialog.alert(
       "Discard changes?",
       "What you typed will be lost.",
@@ -743,6 +860,7 @@ function ProfileForm(props: {
       <Frame
         title={AVALON_PROFILE_COPY.quietLabel}
         onClose={() => navigation.goBack()}
+        guardBack={dirty || busy !== null}
         confirm={confirm}
       >
         {error}
@@ -761,6 +879,7 @@ function ProfileForm(props: {
               value={draft.quietFrom}
               placeholder="HH:MM"
               maxLength={5}
+              editable={busy === null}
               autoCapitalize="none"
               onChange={(quietFrom) => set({ quietFrom })}
             />
@@ -769,6 +888,7 @@ function ProfileForm(props: {
               value={draft.quietTo}
               placeholder="HH:MM"
               maxLength={5}
+              editable={busy === null}
               autoCapitalize="none"
               borderTop
               onChange={(quietTo) => set({ quietTo })}
@@ -778,7 +898,12 @@ function ProfileForm(props: {
       </Frame>
     );
   return (
-    <Frame title={AVALON_PROFILE_COPY.edit} onClose={() => navigation.goBack()} confirm={confirm}>
+    <Frame
+      title={AVALON_PROFILE_COPY.edit}
+      onClose={() => navigation.goBack()}
+      guardBack={dirty || busy !== null}
+      confirm={confirm}
+    >
       {error}
       <View className="items-center gap-2">
         <AvalonAvatar
@@ -789,7 +914,7 @@ function ProfileForm(props: {
       <ListSection>
         <ListActionRow
           label={
-            profile.pictureId === null
+            props.livePictureId === null
               ? AVALON_PROFILE_COPY.pictureAdd
               : AVALON_PROFILE_COPY.pictureChange
           }
@@ -798,7 +923,7 @@ function ProfileForm(props: {
           disabled={busy !== null}
           onPress={() => void changePicture()}
         />
-        {profile.pictureId === null ? null : (
+        {props.livePictureId === null ? null : (
           <View className="border-t border-border-subtle">
             <ListActionRow
               label={AVALON_PROFILE_COPY.pictureRemove}
@@ -823,11 +948,16 @@ function ProfileForm(props: {
           label={AVALON_PROFILE_COPY.nameLabel}
           value={draft.displayName}
           maxLength={AVALON_PROFILE_NAME_MAX}
+          editable={busy === null}
           autoCapitalize="words"
           onChange={(displayName) => set({ displayName })}
         />
       </ListSection>
-      <AvalonTimeZonePicker value={draft.timeZone} onChange={(timeZone) => set({ timeZone })} />
+      <AvalonTimeZonePicker
+        value={draft.timeZone}
+        disabled={busy !== null}
+        onChange={(timeZone) => set({ timeZone })}
+      />
       <AvalonFoldSection
         title={AVALON_PROFILE_COPY.hoursLabel}
         summary={avalonHoursLine(draft, locale) ?? AVALON_PROFILE_COPY.noHours}
@@ -838,6 +968,7 @@ function ProfileForm(props: {
               key={label}
               label={label}
               selected={draft.days.includes(day)}
+              disabled={busy !== null}
               onPress={() =>
                 set({
                   days: draft.days.includes(day)
@@ -853,6 +984,7 @@ function ProfileForm(props: {
           value={draft.start}
           placeholder="HH:MM"
           maxLength={5}
+          editable={busy === null}
           autoCapitalize="none"
           borderTop
           onChange={(start) => set({ start })}
@@ -862,6 +994,7 @@ function ProfileForm(props: {
           value={draft.end}
           placeholder="HH:MM"
           maxLength={5}
+          editable={busy === null}
           autoCapitalize="none"
           borderTop
           onChange={(end) => set({ end })}
@@ -877,6 +1010,7 @@ function ProfileForm(props: {
               label={AVALON_PROFILE_COPY.tagsLabel}
               value={draft.tags}
               maxLength={200}
+              editable={busy === null}
               autoCapitalize="none"
               onChange={(tags) => set({ tags })}
             />
@@ -893,6 +1027,7 @@ function ProfileForm(props: {
             multiline
             accessibilityLabel={AVALON_PROFILE_COPY.skillsLabel}
             value={draft.skills}
+            editable={busy === null}
             maxLength={AVALON_PROFILE_SKILLS_MAX}
             onChangeText={(skills) => set({ skills })}
             placeholder={AVALON_PROFILE_COPY.skillsExample}
@@ -907,6 +1042,7 @@ function ProfileForm(props: {
               multiline
               accessibilityLabel={AVALON_PROFILE_COPY.talkLabel}
               value={draft.talkStyle}
+              editable={busy === null}
               maxLength={AVALON_PROFILE_TALK_MAX}
               onChangeText={(talkStyle) => set({ talkStyle })}
               placeholderTextColorClassName="accent-placeholder"
@@ -925,6 +1061,7 @@ function Field(props: {
   readonly value: string;
   readonly placeholder?: string;
   readonly maxLength: number;
+  readonly editable?: boolean;
   readonly autoCapitalize: "words" | "sentences" | "none";
   readonly borderTop?: boolean;
   readonly onChange: (value: string) => void;
@@ -934,12 +1071,14 @@ function Field(props: {
     <AvalonWorkFieldBox
       label={props.label}
       input={input}
+      disabled={props.editable === false}
       className={props.borderTop ? "border-t border-border-subtle" : undefined}
     >
       <TextInput
         ref={input}
         accessibilityLabel={props.label}
         value={props.value}
+        editable={props.editable ?? true}
         autoCapitalize={props.autoCapitalize}
         autoCorrect={false}
         maxLength={props.maxLength}

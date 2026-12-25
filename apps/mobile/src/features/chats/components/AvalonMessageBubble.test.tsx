@@ -20,13 +20,15 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 
-const { asked, alert, nothing, announce, copy, deliver, spoken } = vi.hoisted(() => ({
+const { asked, alert, nothing, announce, copy, deliver, spoken, held } = vi.hoisted(() => ({
   /** The last drawn element that carries VoiceOver actions. */
   spoken: {} as {
     label?: string;
     actions?: ReadonlyArray<{ readonly name: string; readonly label?: string }>;
     act?: (event: { nativeEvent: { actionName: string } }) => void;
   },
+  /** What a native touch and hold on the last drawn file runs. */
+  held: { start: (): void => {} },
   asked: [] as Array<{ title: string; onConfirm: () => void }>,
   announce: vi.fn(),
   copy: vi.fn(async (_text: string) => true),
@@ -87,6 +89,20 @@ vi.mock("react-native", () => ({
     );
   },
 }));
+vi.mock("react-native-gesture-handler", () => {
+  const gesture = {
+    minDuration: () => gesture,
+    runOnJS: () => gesture,
+    onStart: (start: () => void) => {
+      held.start = start;
+      return gesture;
+    },
+  };
+  return {
+    Gesture: { LongPress: () => gesture },
+    GestureDetector: ({ children }: Props) => <>{children}</>,
+  };
+});
 vi.mock("../../../components/ui/Menu", () => ({
   Menu: ({
     children,
@@ -169,7 +185,6 @@ vi.mock("../widgets/AvalonCardGroup", () => ({ AvalonCardGroup: nothing }));
 vi.mock("./AvalonAskSheet", () => ({ AvalonAskSheet: nothing }));
 vi.mock("./AvalonAttachmentImage", () => ({ AvalonAttachmentImage: nothing }));
 vi.mock("./AvalonAvatar", () => ({ AvalonAvatar: nothing }));
-vi.mock("./avalonTextGrows", () => ({ avalonLines: () => 1, useAvalonTextGrows: () => false }));
 vi.mock("./AvalonDocRefs", () => ({ AvalonDocRefs: () => <p>doc link</p> }));
 vi.mock("./AvalonMessagePage", () => ({
   AvalonLinkedText: nothing,
@@ -491,7 +506,7 @@ describe("an agent's message it put new words in after reading a mail, on the ph
 
 describe("a long message read by VoiceOver", () => {
   const notes = Array.from({ length: 60 }, (_, at) => `Invented site note ${at + 1}.`).join("\n");
-  const draw = async (own: boolean, body: string) => {
+  const draw = async (own: boolean, body: string, files: ReadonlyArray<string> = []) => {
     for (const key of Object.keys(spoken)) delete spoken[key as keyof typeof spoken];
     const author = own
       ? { _tag: "human", personId: "zoya", memberId: "member-zoya" }
@@ -508,13 +523,24 @@ describe("a long message read by VoiceOver", () => {
       kind: "text",
       status: "posted",
       body,
+      ...(files.length === 0
+        ? {}
+        : {
+            attachments: files.map((name) => ({
+              type: "file",
+              id: name,
+              name,
+              mimeType: "application/pdf",
+              sizeBytes: 1024,
+            })),
+          }),
     } as unknown as AvalonMessage;
     const row = buildAvalonFeedRows([message], {
       personId: "zoya" as never,
       agentNames: new Map([["lead" as never, "Tech lead"]]),
     }).find((one) => one.type === "message");
     if (row?.type !== "message") throw new Error("no message row");
-    const did = { opened: 0, reacted: [] as Array<string> };
+    const did = { opened: 0, reacted: [] as Array<string>, previewed: 0 };
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     const container = document.createElement("div");
     const root = createRoot(container);
@@ -533,7 +559,7 @@ describe("a long message read by VoiceOver", () => {
           onReact={(emoji) => did.reacted.push(emoji)}
           onOpenActions={() => (did.opened += 1)}
           direct
-          onPressPreview={() => {}}
+          onPressPreview={() => (did.previewed += 1)}
           onOpenReceipt={() => {}}
         />,
       ),
@@ -541,7 +567,7 @@ describe("a long message read by VoiceOver", () => {
     unmount = () => act(async () => root.unmount());
     const run = (name: string) =>
       act(async () => spoken.act?.({ nativeEvent: { actionName: name } }));
-    return { did, run, names: () => spoken.actions?.map((one) => one.name) ?? [] };
+    return { did, run, container, names: () => spoken.actions?.map((one) => one.name) ?? [] };
   };
 
   it("offers a page-style reply's actions from one element before its text", async () => {
@@ -550,7 +576,21 @@ describe("a long message read by VoiceOver", () => {
     expect(names()).toEqual(expect.arrayContaining(["react-👍", "copy", "activate"]));
     await run("react-👍");
     await run("activate");
-    expect(did).toEqual({ reacted: ["👍"], opened: 1 });
+    expect(did).toMatchObject({ reacted: ["👍"], opened: 1 });
+  });
+
+  it("opens the menu of a file sent without words, and a tap still opens the file", async () => {
+    const { did, run, container } = await draw(false, "", ["Kiln log.pdf"]);
+    expect(spoken.label).toContain("Kiln log.pdf");
+    await run("activate");
+    await act(async () => held.start());
+    expect(did).toMatchObject({ opened: 2, previewed: 0 });
+    await act(async () =>
+      [...container.querySelectorAll("button")]
+        .find((one) => one.textContent === "Kiln log.pdf")
+        ?.click(),
+    );
+    expect(did).toMatchObject({ opened: 2, previewed: 1 });
   });
 
   it("shows and reads the rest of a folded one, then folds it back", async () => {

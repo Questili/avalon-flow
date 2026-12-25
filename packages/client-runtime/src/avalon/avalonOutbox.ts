@@ -254,6 +254,34 @@ export function avalonPendingStatus(
     : { kind: "waiting", text: resolve(AVALON_OUTBOX_STATUS.waiting), stuckInMs };
 }
 
+/**
+ * The messages of a chat that stopped on their way, for its row in the list: how many, and
+ * what the first says in the chat. Null while the rest are only going out or waiting for a
+ * connection. `lastMessageId`: the client id of the chat's newest message, which did arrive.
+ */
+export function avalonUndelivered(
+  entries: ReadonlyArray<AvalonOutboxEntry>,
+  at: {
+    readonly connected: boolean;
+    readonly now: number;
+    readonly lastMessageId?: string | undefined;
+  },
+  resolve: M = mSource,
+): { readonly count: number; readonly failed: boolean; readonly text: string } | null {
+  const stopped = entries.flatMap((entry) => {
+    if (entry.state === "sent" || entry.clientMessageId === at.lastMessageId) return [];
+    const status = avalonPendingStatus(entry, at.connected, at.now, resolve);
+    return status.kind === "failed" || status.kind === "stuck" ? [status] : [];
+  });
+  const [first] = stopped;
+  if (first === undefined) return null;
+  return {
+    count: stopped.length,
+    failed: stopped.some((status) => status.kind === "failed"),
+    text: first.text,
+  };
+}
+
 let pagesMade = 0;
 
 export function createAvalonOutbox(options: AvalonOutboxOptions) {
@@ -274,6 +302,16 @@ export function createAvalonOutbox(options: AvalonOutboxOptions) {
   );
   const waitingEntries = Atom.family((_environmentId: EnvironmentId) =>
     Atom.make<ReadonlyArray<AvalonOutboxEntry>>(EMPTY).pipe(Atom.keepAlive),
+  );
+  // Joined ids, so a list redraws only when a chat gains its first unsent message or loses its last.
+  const unsentChats = Atom.family((_environmentId: EnvironmentId) =>
+    Atom.make("").pipe(Atom.keepAlive),
+  );
+  const unsentChatsAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get): ReadonlySet<string> => {
+      const ids = get(unsentChats(environmentId));
+      return new Set(ids === "" ? [] : ids.split("\n"));
+    }).pipe(Atom.withLabel("avalon:outbox:unsentChats")),
   );
   const waitingAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) => get(waitingEntries(environmentId)).length > 0).pipe(
@@ -325,6 +363,10 @@ export function createAvalonOutbox(options: AvalonOutboxOptions) {
       (entry) => entry.environmentId === environmentId && entry.state === "waiting",
     );
     options.registry.set(waitingEntries(environmentId), waiting.length ? waiting : EMPTY);
+    const unsent = new Set<string>();
+    for (const entry of entries.values())
+      if (entry.environmentId === environmentId && entry.state !== "sent") unsent.add(entry.chatId);
+    options.registry.set(unsentChats(environmentId), [...unsent].sort().join("\n"));
   };
 
   const set = (entry: AvalonOutboxEntry) => {
@@ -950,6 +992,8 @@ export function createAvalonOutbox(options: AvalonOutboxOptions) {
     fullAtom,
     /** True while the environment holds a message waiting to go out, whoever wrote it. */
     waitingAtom,
+    /** The chats holding a message the host hasn't acked, refused ones too. */
+    unsentChatsAtom,
     /** Across all chats on this host, including stopped sends, just as for manual delivery. */
     retryCountAtom,
     /** Resolves once every queued save has reached storage. */

@@ -61,7 +61,11 @@ vi.mock("../../../components/ui/IconButton", () => ({
   ),
 }));
 vi.mock("../../../components/ui/ListActionRow", () => ({
-  ListActionRow: ({ label }: Props) => <button type="button">{String(label)}</button>,
+  ListActionRow: ({ label, onPress }: Props) => (
+    <button type="button" onClick={onPress as () => void}>
+      {String(label)}
+    </button>
+  ),
 }));
 vi.mock("../../../components/ui/ListSection", () => ({ ListSection: box }));
 vi.mock("../../../lib/copyTextWithHaptic", () => ({ copyTextWithHaptic: () => {} }));
@@ -125,6 +129,36 @@ describe("a message's long-press sheet", () => {
       [...host.querySelectorAll("button")].find((each) => each.textContent === "Close")!.click(),
     );
     expect(closed).toBe(1);
+    await act(async () => root.unmount());
+  });
+
+  it("goes back from Select text to the message's actions", async () => {
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    await act(async () =>
+      root.render(
+        <AvalonMessageSheet
+          body="The matte proofs are at the north desk."
+          markdownStyle={{} as never}
+          mine={new Set()}
+          onReact={null}
+          opens={[]}
+          onOpen={() => {}}
+          onClose={() => {}}
+        />,
+      ),
+    );
+    const labels = () => [...host.querySelectorAll("button")].map((each) => each.textContent);
+    const tap = (label: string) =>
+      act(async () =>
+        [...host.querySelectorAll("button")].find((each) => each.textContent === label)!.click(),
+      );
+    const menu = labels();
+    expect(menu).not.toContain("Back");
+    await tap("Select text");
+    expect(labels()).toEqual(["Back", "Close"]);
+    await tap("Back");
+    expect(labels()).toEqual(menu);
     await act(async () => root.unmount());
   });
 

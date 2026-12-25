@@ -8,6 +8,7 @@ import {
   AVALON_KEEP_READER_PLACE,
   AVALON_LAND_MARK_MS,
   avalonChatFeedFollow,
+  avalonFeedOpening,
   avalonReadsEarlierAtTop,
   type AvalonChatRow,
 } from "@t3tools/client-runtime/avalon/avalonChatScreen";
@@ -98,7 +99,7 @@ import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/Fi
 import { LoadingStrip } from "../../components/ui/LoadingStrip";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { useContentTopInset } from "../../components/ui/useBarInset";
-import { useAppActive, useReduceMotionEnabled } from "../../lib/appState";
+import { isAppActive, useAppActive, useReduceMotionEnabled } from "../../lib/appState";
 import { NativeScrollViewMarker } from "../../native/NativeScrollViewMarker";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { HeaderItemsWidthContext } from "../../native/header-items-width";
@@ -137,6 +138,7 @@ import { AvalonChatTitle } from "./components/AvalonChatTitle";
 import {
   avalonDeadEnd,
   AvalonMessageMissing,
+  AvalonMessageSeeking,
   AvalonOfflineState,
   AvalonSignedOutEmptyState,
   AvalonStaleNoticeView,
@@ -178,6 +180,7 @@ import {
   AVALON_CHAT_COPY,
   avalonEmptyChat,
 } from "@t3tools/client-runtime/avalon/avalonChatFeed";
+import { avalonAttachmentSummary } from "@t3tools/client-runtime/avalon/avalonAttachments";
 import { avalonMessageOutsideMedia } from "@t3tools/client-runtime/avalon/avalonOutsideMedia";
 import { avalonMessageCopyText } from "@t3tools/client-runtime/avalon/avalonMessagePage";
 import { useLocalDayStartMs } from "./state/useLocalDayStartMs";
@@ -1467,11 +1470,12 @@ function AvalonChatFeed(props: {
   const { stops, composerStops, stopRefused } = chatStops;
   const onStop = props.stopLead === null ? null : chatStops.onStop;
   const onStopAll = props.stopLead === null || props.stopAll === null ? null : chatStops.onStopAll;
-  const landed = useRef<string | null>(null);
   const openingLine = useRef(false);
   // The message a row opened, tinted a moment once it has loaded so the eye lands on it.
   const [markDone, setMarkDone] = useState<string | null>(null);
-  const [missingDismissed, setMissingDismissed] = useState<string | null>(null);
+  // Where the chat was opened (`openRow.key`), once it has gone there or the reader has called
+  // the search off.
+  const [arrived, setArrived] = useState<string | null>(null);
   // LegendList grows an empty list to its frame, under both insets, which hid the intro under the
   // composer; the visible height ends it above the composer instead.
   const emptyMinHeight =
@@ -1482,19 +1486,22 @@ function AvalonChatFeed(props: {
   const canLoadEarlier = props.readHistory !== null && earlierPage !== null;
   const { latestSeq, showIntro } = feed;
   const { connected, markRead, unread } = props;
-  const seesEnd = followsEnd && focused && connected && props.chat.live;
   const appActive = useAppActive();
-  const visibleEnd = seesEnd && appActive;
-  const reading = useRef({ markRead, seesEnd, latestSeq, unread, connected, focused });
+  const onScreen = focused && appActive;
+  const visibleEnd = followsEnd && onScreen && connected && props.chat.live;
+  const pageFailed = paging.error !== null;
+  const seesEnd = visibleEnd && !avalonFeedOpening(feed, { landOn, landed: arrived, pageFailed });
+  const reading = useRef({ markRead, seesEnd, latestSeq, unread, connected, focused: onScreen });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the host what the reader has seen, one call in flight at a time
   useEffect(() => {
-    const next = { markRead, seesEnd, latestSeq, unread, connected, focused };
+    const next = { markRead, seesEnd, latestSeq, unread, connected, focused: onScreen };
     if (avalonMarkReadRearms(reading.current, next)) attemptedSeq.current = markedSeq.current;
     reading.current = next;
     // Re-reads the latest inputs when a call settles, so a message that arrived meanwhile is marked.
     const send = () => {
       const current = reading.current;
-      if (current.markRead === null || marking.current) return;
+      // A call can settle in the background before React has drawn that the app left the screen.
+      if (current.markRead === null || marking.current || !isAppActive()) return;
       const seq = avalonSeqToMarkRead({
         ...current,
         markedSeq: markedSeq.current,
@@ -1510,7 +1517,7 @@ function AvalonChatFeed(props: {
       });
     };
     send();
-  }, [markRead, seesEnd, latestSeq, unread, connected, focused]);
+  }, [markRead, seesEnd, latestSeq, unread, connected, onScreen]);
 
   // Read by scroll callbacks in the same frame as the reader's drag, before React renders.
   const followRef = useRef(follow);
@@ -1567,49 +1574,56 @@ function AvalonChatFeed(props: {
   };
 
   const seekBefore = feed.landPage?.beforeSeq ?? null;
-  const pageFailed = paging.error !== null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads back, a page at a time, to the message the chat was opened on; stops at the chat's start or a failed page
   useEffect(() => {
     if (seekBefore === null || pageFailed || loading || !canLoadEarlier) return;
-    if (landed.current === landOn) return;
+    if (arrived === landOn) return;
     loadEarlier();
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- loadEarlier is rebuilt each render and reads the page these name.
-  }, [seekBefore, pageFailed, loading, canLoadEarlier, landOn, landed]);
+  }, [seekBefore, pageFailed, loading, canLoadEarlier, landOn, arrived]);
 
   const openKind = openRow?.kind ?? null;
   const openKey = openRow?.key ?? null;
   const openIndex = openRow?.index ?? -1;
   const openViewPosition = openKind === "land" ? 0.45 : (openRow?.viewPosition ?? 0);
+  // Bumped by whatever takes the reader elsewhere: an opening scroll settles some frames later.
+  const landScroll = useRef(0);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an opening scroll that settles after the feed is gone moves nothing
+  useEffect(() => () => void (landScroll.current += 1), []);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the list, outside React, to the requested message or the "New" line on open
   useEffect(() => {
     if (openKind === null || openKey === null || openIndex < 0) return;
-    if (openKind === "new-line" ? landed.current !== null : landed.current === openKey) return;
+    if (openKind === "new-line" ? arrived !== null : arrived === openKey) return;
     // Leave the scroll position alone when the reader already moved away before the backlog arrived.
-    if (openKind === "new-line" && !followsEnd && !openingLine.current) {
-      landed.current = openKey;
-      return;
-    }
+    if (openKind === "new-line" && !followsEnd && !openingLine.current) return setArrived(openKey);
     // Let go of the end first, so the list's pin to its end can't take the reader back down.
     if (followsEnd) {
       if (openKind === "new-line") openingLine.current = true;
       return transition({ type: "land", seq: reading.current.latestSeq });
     }
     openingLine.current = false;
-    landed.current = openKey;
+    // oxlint-disable-next-line react/set-state-in-effect -- the read mark waits for this scroll, which only the mounted list can take.
+    setArrived(openKey);
     const list = listRef.current;
     if (list === null) return;
-    let active = true;
+    const token = (landScroll.current += 1);
+    // Landing on the newest message is being at the end: nothing scrolls there later to say so.
     void list
       .scrollToIndex({ index: openIndex, animated: false, viewPosition: openViewPosition })
       .then(() => {
-        if (!active || openKind !== "new-line" || followRef.current.away) return;
-        if (list.getState().isAtEnd) transition({ type: "jump-to-end" });
+        const { away, holding } = followRef.current;
+        if (token !== landScroll.current || away || holding) return;
+        const at = list.getState();
+        // `isAtEnd` can still be from before the move, so the end must also fit below where the row
+        // was placed. A short chat is padded above its rows, so there the whole feed is measured.
+        const room = at.contentLength - at.positionAtIndex(openIndex);
+        const size = at.sizeAtIndex(openIndex) ?? 0;
+        const below = at.scrollLength * (1 - openViewPosition) + size * openViewPosition;
+        const allShows = at.contentLength + barOverlap <= at.scrollLength + 1;
+        if (at.isAtEnd && (allShows || room <= below)) transition({ type: "jump-to-end" });
       });
-    return () => {
-      active = false;
-    };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- transition reads only refs and the stable setFollow.
-  }, [openKind, openKey, openIndex, openViewPosition, followsEnd, listRef, landed]);
+  }, [openKind, openKey, openIndex, openViewPosition, followsEnd, listRef, arrived, barOverlap]);
   const marked = landOn !== null && landIndex >= 0 && markDone !== landOn;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer: the mark on the message a row opened lasts a moment, then goes
   useEffect(() => {
@@ -1705,16 +1719,25 @@ function AvalonChatFeed(props: {
       for (const one of [row.first, ...row.cards]) messageRows.set(one.message.messageId, one);
   }
   const jumpToMessage = (messageId: string, viewPosition: number) => {
+    landScroll.current += 1;
     const index = rows.findIndex(
       (row) =>
-        (row.type === "message" && row.message.messageId === messageId) ||
+        ((row.type === "message" || row.type === "relay" || row.type === "system") &&
+          row.message.messageId === messageId) ||
         (row.type === "cards" &&
           [row.first, ...row.cards].some((one) => one.message.messageId === messageId)),
     );
-    if (index < 0) return navigation.setParams({ message: messageId });
+    if (index < 0) {
+      // Not loaded: open the chat on it, which reads back to it. Asked again, it looks again.
+      if (arrived === messageId) setArrived(null);
+      if (pageFailed) setPaging({ ...paging, error: null });
+      return navigation.setParams({ message: messageId });
+    }
     leftEndByHand();
     void listRef.current?.scrollToIndex({ index, animated: !reduceMotion, viewPosition });
   };
+  // A row keeps the handlers it was last drawn with, and a page landing above doesn't redraw it.
+  const jumpToQuoted = useEffectEvent((messageId: string) => jumpToMessage(messageId, 0.3));
   const authorOf = (row: MessageRow) => (row.own ? reactorWords(msg("You")) : row.authorLabel);
   const replyTargetOf = (
     messageId: AvalonMessageId | null | undefined,
@@ -1726,15 +1749,13 @@ function AvalonChatFeed(props: {
   const quoteOf = (messageId: AvalonMessageId | null | undefined): AvalonQuoted | null => {
     if (messageId == null) return null;
     const target = replyTargetOf(messageId);
-    if (target === null)
-      return { author: null, line: reactorWords(msg("An earlier message")), onOpen: null };
-    return {
-      author: target.author,
-      line: target.line,
-      onOpen: () => jumpToMessage(messageId, 0.3),
-    };
+    const onOpen = () => jumpToQuoted(messageId);
+    return target === null
+      ? { author: null, line: reactorWords(msg("An earlier message")), onOpen }
+      : { author: target.author, line: target.line, onOpen };
   };
   const canReply = feed.composer === "open";
+  const canImport = useEngineMayImport(props.environmentId);
 
   // What is working for this chat: only while the feed is live, as a stale turn may be over.
   const turnsHere = props.connected && props.chat.live ? live.presence : NO_PRESENCE;
@@ -1858,6 +1879,13 @@ function AvalonChatFeed(props: {
     const reacting = reactions.forMessage(message, widget);
     const time = formatHeadTime(message.createdAt);
     const head = feed.display.get(item.key)?.head ?? null;
+    const replies = canReply && message.status === "posted" && message.author._tag !== "system";
+    const hasActions =
+      message.status !== "deleted" &&
+      (reacting.onReact !== null ||
+        message.body.trim().length > 0 ||
+        ((message.attachments?.length ?? 0) > 0 &&
+          (replies || (canImport && avalonImportable(message).length > 0))));
     return (
       <>
         <AvalonMessageBubble
@@ -1874,16 +1902,11 @@ function AvalonChatFeed(props: {
               personId,
             })
           }
-          onOpenActions={
-            message.status !== "deleted" &&
-            (reacting.onReact !== null || message.body.trim().length > 0)
-              ? () => openActions(message.messageId)
-              : null
-          }
+          onOpenActions={hasActions ? () => openActions(message.messageId) : null}
           time={head !== null && head.endsWith(time) ? time : null}
           replyQuote={quoteOf(message.replyTo)}
           onReply={
-            canReply && message.status === "posted" && message.author._tag !== "system"
+            replies
               ? () => composerRef.current?.reply(avalonReplyTarget(message, authorOf(item)))
               : null
           }
@@ -2215,10 +2238,22 @@ function AvalonChatFeed(props: {
       </View>
     );
 
-  const missingBar =
-    !feed.landMissing || missingDismissed === landOn ? null : (
+  // Reconnecting with a saved copy on screen isn't a search yet; what was asked for may be in it.
+  const seeking =
+    feed.landPending && arrived !== landOn && (props.offline || pageFailed || props.chat.live);
+  const dismissLand = () => setArrived(landOn);
+  const landBar =
+    !seeking && (!feed.landMissing || arrived === landOn) ? null : (
       <View className="px-4 pb-3">
-        <AvalonMessageMissing onDismiss={() => setMissingDismissed(landOn)} />
+        {feed.landMissing ? (
+          <AvalonMessageMissing onDismiss={dismissLand} />
+        ) : (
+          <AvalonMessageSeeking
+            state={props.offline ? "offline" : pageFailed ? "failed" : "reading"}
+            onRetry={() => setPaging({ ...paging, error: null })}
+            onDismiss={dismissLand}
+          />
+        )}
       </View>
     );
 
@@ -2331,6 +2366,7 @@ function AvalonChatFeed(props: {
           streamed.reactions,
           canReact,
           canReply,
+          canImport,
           markdownStyle,
           ownMarkdownStyle,
           updateMarkdownStyle,
@@ -2429,7 +2465,7 @@ function AvalonChatFeed(props: {
             onScrollToEnd={jumpToEnd}
           />
           {noticeBar}
-          {missingBar}
+          {landBar}
           <AvalonAnswerWaiting environmentId={props.environmentId} chatId={props.chatId} />
           {props.groupNotice === null ? null : (
             <View className="px-6 pb-2">
@@ -2506,6 +2542,7 @@ function AvalonChatFeed(props: {
             actionsMessage.widgetId === null ? undefined : widgets.get(actionsMessage.widgetId),
           )}
           environmentId={props.environmentId}
+          canImport={canImport}
           markdownStyle={markdownStyle}
           {...(canReply &&
           actionsMessage.status === "posted" &&
@@ -2539,6 +2576,15 @@ function AvalonChatFeed(props: {
   );
 }
 
+/** A posted message's files whose rows can go to a Space, each under the name it goes by there. */
+const avalonImportable = (message: AvalonMessage) =>
+  message.status !== "posted"
+    ? []
+    : (message.attachments ?? []).flatMap((file) => {
+        const name = avalonImportFileName(file);
+        return name === null ? [] : [{ file, name }];
+      });
+
 /** The long-press sheet for one message, reacting through the same path as its chips. */
 function AvalonFeedMessageActions(props: {
   readonly message: AvalonMessage;
@@ -2549,6 +2595,8 @@ function AvalonFeedMessageActions(props: {
     readonly onReact: ((emoji: AvalonReactionEmoji) => void) | null;
   };
   readonly environmentId: EnvironmentId;
+  /** The viewer may put a file's rows in a Space. */
+  readonly canImport: boolean;
   readonly markdownStyle: NativeMarkdownTextStyle;
   readonly onReply?: () => void;
   readonly onClose: () => void;
@@ -2556,7 +2604,6 @@ function AvalonFeedMessageActions(props: {
   const { message } = props;
   const openTarget = useAvalonOpenTarget(props.environmentId, message.orgId);
   const navigation = useNavigation();
-  const canImport = useEngineMayImport(props.environmentId);
   const { chips, onReact } = props.reacting;
   // Its words are the message's: each outside picture in them follows that message's decision.
   return (
@@ -2565,6 +2612,7 @@ function AvalonFeedMessageActions(props: {
     >
       <AvalonMessageSheet
         body={message.status === "deleted" ? "" : avalonMessageCopyText(message)}
+        files={avalonAttachmentSummary(message.attachments ?? [])}
         markdownStyle={props.markdownStyle}
         mine={new Set(chips.flatMap((chip) => (chip.mine ? [chip.emoji] : [])))}
         onReact={onReact}
@@ -2572,24 +2620,20 @@ function AvalonFeedMessageActions(props: {
         opens={avalonReplyButtons(message)}
         onOpen={openTarget}
         imports={
-          !canImport || message.status !== "posted"
+          !props.canImport
             ? []
-            : (message.attachments ?? []).flatMap((file) => {
-                const name = avalonImportFileName(file);
-                if (name === null) return [];
+            : avalonImportable(message).map(({ file, name }) => {
                 const params = {
                   environmentId: String(props.environmentId),
                   orgId: String(message.orgId),
                   name,
                   file: { from: "chat", id: file.id, type: file.mimeType },
                 } as const;
-                return [
-                  {
-                    id: file.id,
-                    name: file.name,
-                    onPress: () => navigation.navigate("AvalonEngineImportTo", params),
-                  },
-                ];
+                return {
+                  id: file.id,
+                  name: file.name,
+                  onPress: () => navigation.navigate("AvalonEngineImportTo", params),
+                };
               })
         }
         onClose={props.onClose}

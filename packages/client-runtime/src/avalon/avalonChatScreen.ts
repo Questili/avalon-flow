@@ -497,7 +497,7 @@ export function avalonChatFeedRows(input: AvalonChatFeedInput) {
     landOn === null
       ? -1
       : rows.findIndex((row) =>
-          row.type === "message"
+          row.type === "message" || row.type === "relay" || row.type === "system"
             ? row.message.messageId === landOn
             : row.type === "cards" &&
               [row.question, ...row.cards].some((card) => card?.message.messageId === landOn),
@@ -523,14 +523,15 @@ export function avalonChatFeedRows(input: AvalonChatFeedInput) {
   const earlierPage = avalonEarlierPage(input.chatId, messages, input.exhausted, live.clearedSeq);
   // Older than what has loaded: page back to it rather than open at the end. A deleted one is
   // never found, so the search stops at the chat's start or after so many messages.
-  const seeksLand =
+  const landUnheld =
     landOn !== null &&
     landIndex < 0 &&
-    input.caughtUp &&
     held?.ids.has(landOn) !== true &&
     !messages.some((message) => message.messageId === landOn);
+  const seeksLand = landUnheld && input.caughtUp;
   const landPage =
     seeksLand && input.earlier.messages.length < AVALON_LAND_SEARCH_MAX ? earlierPage : null;
+  const landMissing = seeksLand && landPage === null && !live.needsHistoryReload;
   const showIntro = avalonIntroVisible({
     // Nobody is there to greet in a retired agent's chat.
     ownsLead: input.ownsLead && !input.retired,
@@ -566,7 +567,9 @@ export function avalonChatFeedRows(input: AvalonChatFeedInput) {
     /** The page to read next to reach `landOn`; null once it has loaded or nothing is left. */
     landPage,
     /** `landOn` wasn't found, and the search is over. */
-    landMissing: seeksLand && landPage === null && !live.needsHistoryReload,
+    landMissing,
+    /** `landOn` isn't here yet, and the chat will still look for it. */
+    landPending: landUnheld && !landMissing,
     /** The row to open the feed on, or null to open at its end. */
     openRow,
     // A monotone read mark cannot skip the hidden row, even if later rows are visible.
@@ -577,6 +580,25 @@ export function avalonChatFeedRows(input: AvalonChatFeedInput) {
     empty: rows.length === 0 && earlierPage === null && !live.needsHistoryReload,
     composer,
   };
+}
+
+/**
+ * Whether the feed is about to move to where it was opened: a message still being read back for,
+ * or a row it hasn't scrolled to (`landed`: the last it did). Until then the end on screen is not
+ * where the reader will be, so it counts nothing as read. A search whose page failed has stopped.
+ */
+export function avalonFeedOpening(
+  feed: Pick<ReturnType<typeof avalonChatFeedRows>, "landPending" | "openRow">,
+  at: {
+    readonly landOn: string | null;
+    readonly landed: string | null;
+    readonly pageFailed: boolean;
+  },
+): boolean {
+  if (feed.landPending) return at.landed !== at.landOn && !at.pageFailed;
+  if (feed.openRow === null) return false;
+  // The New line opens a chat once, and never after a message it was opened on.
+  return feed.openRow.kind === "new-line" ? at.landed === null : at.landed !== feed.openRow.key;
 }
 
 /** Where the feed scrolls, apart from its rows, so a scroll recomputes only this. */

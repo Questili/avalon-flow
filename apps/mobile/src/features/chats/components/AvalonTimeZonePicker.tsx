@@ -15,11 +15,14 @@ import { SearchField } from "../../../components/ui/SearchField";
 export function AvalonTimeZonePicker(props: {
   readonly value: string;
   readonly footer?: string;
+  readonly disabled?: boolean;
   readonly onChange: (timeZone: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const inputRef = useRef<TextInputInstance>(null);
+  const disabled = props.disabled === true;
+  const shownOpen = open && !disabled;
   return (
     <ListSection
       title={AVALON_PROFILE_COPY.timeZoneLabel}
@@ -28,13 +31,15 @@ export function AvalonTimeZonePicker(props: {
       <ListRow
         icon="clock"
         label={props.value === "" ? "Pick a time zone" : props.value.replace(/_/g, " ")}
-        detail={open ? "Done" : "Change"}
+        detail={shownOpen ? "Done" : "Change"}
+        disabled={disabled}
         onPress={() => {
+          if (disabled) return;
           setOpen(!open);
           setQuery("");
         }}
       />
-      {!open ? null : (
+      {!shownOpen ? null : (
         <>
           <View className="flex-row px-4 py-2">
             {/* Unfocused: the keyboard would cover the zones it lists. */}
@@ -54,7 +59,9 @@ export function AvalonTimeZonePicker(props: {
               label={zone.replace(/_/g, " ")}
               selected={zone === props.value}
               separated
+              disabled={disabled}
               onPress={() => {
+                if (disabled) return;
                 props.onChange(zone);
                 setOpen(false);
               }}

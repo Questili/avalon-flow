@@ -164,7 +164,7 @@ describe("AvalonAgentModelPicker signed-in providers", () => {
       .toBeVisible();
     await userEvent.click(page.getByRole("button", { name: mSource(AVALON_LEAD_MODELS.signIn) }));
     await vi.waitFor(() =>
-      expect(screen.router!.state.location.pathname).toBe("/settings/providers"),
+      expect(screen.router!.state.location.searchStr).toBe("?settings=providers"),
     );
   });
 
