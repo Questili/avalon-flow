@@ -2,7 +2,7 @@
 import * as Effect from "effect/Effect";
 
 import { isStopped } from "../settled.ts";
-import type { RawRow } from "../types.ts";
+import type { NewestAsk, RawRow } from "../types.ts";
 import { askingOf, readLookup, type Grouped, type Room } from "./lists.ts";
 import {
   lastKey,
@@ -15,8 +15,6 @@ import {
   type Lookup,
 } from "./shapes.ts";
 
-/** Records added in one minute have the same time, and come oldest first. */
-const SAME_MINUTE = 10;
 type Reading = Parameters<typeof askingOf>[0] & Pick<Room, "store" | "org">;
 
 /**
@@ -38,14 +36,17 @@ export const formStarts = Effect.fn("SpacePages.formStarts")(function* (
       const row = id === about.id ? about : yield* store.record(org, who, id);
       if (row !== undefined) held.set(id, row);
     }
+  /** One that takes too long is no start, and the page is drawn without it. */
+  const newest = (ask: NewestAsk) =>
+    store
+      .newest(org, who, ask)
+      .pipe(Effect.catchIf(isStopped, () => Effect.succeed<ReadonlyArray<RawRow>>([])));
   const only = new Map<string, RawRow>();
   for (const kind of new Set(added.flatMap((one) => onlyWanted(room, one, about)))) {
     if (several.has(kind)) continue;
-    const read = yield* store
-      .list(org, who, { kind, size: 1 })
-      .pipe(Effect.catchIf(isStopped, () => Effect.undefined));
-    const [row] = read?.rows ?? [];
-    if (read?.count !== 1 || row === undefined) continue;
+    // Two are enough to know there is a choice, however many more there are.
+    const [row, another] = yield* newest({ kind, most: 2 });
+    if (row === undefined || another !== undefined) continue;
     // One that is done with is no start for something new, where another can be added.
     const isDone = standing(c, row, who.id, room.now ?? `${today}T00:00`).done === true;
     if (!isDone || !rights.may(kind, "add")) only.set(kind, row);
@@ -57,16 +58,7 @@ export const formStarts = Effect.fn("SpacePages.formStarts")(function* (
   for (const kind of added) {
     const linked = lastWanted({ ...askingOf(room), lookup }, kind, about);
     if (linked === undefined) continue;
-    const read = yield* store
-      .list(org, who, {
-        kind,
-        linked,
-        sort: { name: "added_at", down: true },
-        size: SAME_MINUTE,
-      })
-      .pipe(Effect.catchIf(isStopped, () => Effect.undefined));
-    const newest = read?.rows[0]?.cells.added_at;
-    const row = read?.rows.findLast((one) => one.cells.added_at === newest);
+    const [row] = yield* newest({ kind, linked, most: 1 });
     if (row !== undefined) last.set(lastKey(kind, linked.to), row);
   }
   const rows = [...held.values(), ...only.values()];

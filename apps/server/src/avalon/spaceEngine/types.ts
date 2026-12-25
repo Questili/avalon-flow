@@ -162,6 +162,12 @@ export type ListAsk = {
   /** None asks only how many there are and what they come to. */
   readonly size?: number;
 };
+/** Which of a kind's newest records, all of them or those linking to one through this field. */
+export type NewestAsk = {
+  readonly kind: string;
+  readonly linked?: { readonly field: string; readonly to: string } | undefined;
+  readonly most: number;
+};
 export type ListAnswer = {
   readonly rows: ReadonlyArray<RawRow>;
   readonly count: number;
@@ -426,6 +432,8 @@ export interface SpaceStore {
      */
     others?: ReadonlyArray<Who>,
   ) => Io<ListAnswer | undefined>;
+  /** The newest the asker can open, last added first. It looks no further than `most`, and doesn't count. */
+  readonly newest: (org: string, who: Who, ask: NewestAsk) => Io<ReadonlyArray<RawRow>>;
   readonly figure: (org: string, who: Who, ask: FigureAsk) => Io<FigureAnswer | undefined>;
   /** Titles of the records among these that the asker can open. */
   readonly titles: (

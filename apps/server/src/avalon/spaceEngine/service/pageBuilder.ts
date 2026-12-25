@@ -19,7 +19,7 @@ import { printOptionsOf } from "../prints/words.ts";
 import {
   answering,
   addDoable,
-  asksInSight,
+  asksFor,
   cellOf,
   columnOf,
   factCells,
@@ -82,6 +82,8 @@ type Drawn = {
 
 /** Lists after the first on a page start shorter; each reads on by itself. */
 const NEXT_PAGE = 20;
+/** So many forms a record's page carries for kinds it has none of yet. */
+const MOST_OFFERED = 6;
 const VIEWS = ["rows", "board", "calendar"] as const;
 const RANK = { buttons: 0, waiting: 1, record: 2, figures: 3, bars: 4, list: 5, past: 6 } as const;
 const PERIODS: Readonly<Record<string, (today: string) => { from: string; before: string }>> = {
@@ -325,12 +327,18 @@ const aboutView = (
         (a, b) => place(a) - place(b),
       );
   /**
-   * Its list is left out while empty, and the way to add the first one mustn't go with it. Only of
-   * what belongs here: each is a whole form, and nearly everything can point at a project.
+   * Its list is left out while empty, and the way to add the first one mustn't go with it. Each is a
+   * whole form on the wire and nearly everything can point at a project, so only what belongs here:
+   * what asks whose it is before anything else, is kept in the same Space, or is used by it.
    */
+  const home = homeOf(room, about.kind);
+  const asks = (of: string, link: string) => {
+    const { first, inSight } = asksFor(c.kinds[of]!, link);
+    return first || (inSight && home?.kinds.includes(of) === true);
+  };
   const belongs = (of: string, link: string) =>
-    asksInSight(c.kinds[of]!, link) ||
-    (homeOf(room, about.kind)?.uses.includes(of) === true &&
+    asks(of, link) ||
+    (home?.uses.includes(of) === true &&
       !Object.values(kind.fields).some(
         ({ name, ty }) => ty.t === "link" && ty.to === of && (about.cells[name] ?? null) !== null,
       ));
@@ -342,7 +350,8 @@ const aboutView = (
     .filter((one) =>
       one.asks.some((field) => pointsAt(field, about.id) && belongs(one.kind, field.name)),
     )
-    .filter(({ label }) => !labels.has(label) && labels.add(label));
+    .filter(({ label }) => !labels.has(label) && labels.add(label))
+    .slice(0, MOST_OFFERED);
   const facts = factsOf(
     c,
     rights,

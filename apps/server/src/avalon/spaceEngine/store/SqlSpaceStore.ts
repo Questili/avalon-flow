@@ -113,6 +113,7 @@ import {
 import { EVERYONE, filesNamed, holding, rolesOf } from "./held.ts";
 import { linkingTo } from "./linking.ts";
 import { readLogged } from "./logged.ts";
+import { newestIn } from "./newest.ts";
 import { saveRecords } from "./save.ts";
 import { Loader } from "./load.ts";
 import { requestKey } from "./requestKey.ts";
@@ -528,6 +529,23 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             : {}),
         };
         return answer;
+      }),
+    );
+
+  const latest: SpaceStore["newest"] = (org, who, ask) =>
+    reading(
+      org,
+      Effect.gen(function* () {
+        const live = yield* committed(org);
+        if (!opens(live, who, ask.kind)) return [];
+        const query = yield* asking(org, live, who);
+        const asked = newestIn(query(), ask);
+        if (asked === undefined) return [];
+        const rids = (yield* run(asked)).map((row) => row.rid as number);
+        if (rids.length === 0) return [];
+        const rows = yield* rowsOf(ask.kind, query().records(ask.kind, { rids }), live.c, who);
+        const found = new Map(rows.map((one) => [one.rid, one.row]));
+        return rids.flatMap((rid) => found.get(rid) ?? []);
       }),
     );
 
@@ -1751,6 +1769,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     setRoles,
     record,
     list,
+    newest: latest,
     figure,
     titles,
     files: (org, ids) => NodeSqliteClient.readOnly(provide(filesNamed(org, ids))),

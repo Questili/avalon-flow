@@ -36,6 +36,14 @@ import { compileSources } from "../company.ts";
 import { presetOf } from "./presets.ts";
 import { makeMemoryStore } from "./memoryStore.ts";
 import { LEAVE } from "../fixtures/leave.ts";
+import {
+  avalonFormCommand,
+  avalonFormStart,
+} from "../../../../../../packages/client-runtime/src/avalon/engine/forms.ts";
+import { newestIn } from "../store/newest.ts";
+import { openViewer } from "../store/viewer.ts";
+import type { NewestAsk, SpaceStore, Who } from "../types.ts";
+import { storeTogether } from "./together.ts";
 import * as SpaceEngine from "./SpaceEngine.ts";
 import * as SpaceRecords from "./SpaceRecords.ts";
 
@@ -566,6 +574,164 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect(
+    "a Net 15 invoice written on 22 December and issued on the 29th is due on 13 January",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const net = idOf(
+          yield* act("rhea", [
+            { do: "add", kind: "clients", as: "net", with: { name: "Orbit", terms: "Net 15" } },
+          ]),
+          "net",
+        );
+        // Saved just as its form begins, with only what has to be typed.
+        const form = addOn(yield* page("rhea", "clients", net), "invoices")!;
+        const start = avalonFormStart(form);
+        const made = avalonFormCommand(
+          form,
+          { ...start, what: "Site", typed_total: "500" },
+          undefined,
+          {
+            currency: "INR",
+          },
+        );
+        assert.isTrue(made.ok, JSON.stringify(made));
+        const saved = yield* act("rhea", made.ok && made.command ? [{ ...made.command }] : []);
+        const id = saved._tag === "done" ? saved.wrote[0]!.id : JSON.stringify(saved);
+        const issued = yield* act("rhea", [
+          { do: "move", id, by: "issue", with: { issued: "2026-12-29" } },
+        ]);
+        assert.strictEqual(issued._tag, "done", JSON.stringify(issued));
+        const store = yield* SpaceRecords.SpaceRecords;
+        const row = yield* store.record(orgId, { id: "rhea", owner: true, roles: [] }, id);
+        assert.deepInclude(row?.cells, { due: null, due_on: "2027-01-13" });
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("only choices that can't stand together aren't both filled in", () =>
+    Effect.gen(function* () {
+      const { client } = yield* seed;
+      const made = yield* act("rhea", [
+        {
+          do: "add",
+          kind: "invoices",
+          as: "inv",
+          with: { what: "Site", client, typed_total: { minor: 500, currency: "INR" } },
+        },
+        { do: "move", id: "$inv", by: "issue", with: { issued: "2026-12-01" } },
+        {
+          do: "add",
+          kind: "payments",
+          as: "paid",
+          with: {
+            invoice: "$inv",
+            how: "money received",
+            amount: { minor: 500, currency: "INR" },
+            paid_on: "2026-12-02",
+          },
+        },
+        {
+          do: "add",
+          kind: "advances",
+          as: "early",
+          with: { client, amount: { minor: 100, currency: "INR" }, paid_on: "2026-12-02" },
+        },
+      ]);
+      const paid = idOf(made, "paid");
+      const early = idOf(made, "early");
+      const onPayment = yield* page("rhea", "invoices", paid);
+      assert.strictEqual(startOn(onPayment, "receipts", "payment"), paid);
+      assert.isNull(startOn(onPayment, "receipts", "advance"));
+      const onAdvance = yield* page("rhea", "invoices", early);
+      assert.strictEqual(startOn(onAdvance, "receipts", "advance"), early);
+      assert.isNull(startOn(onAdvance, "receipts", "payment"));
+      // Untouched, it saves.
+      const form = avalonFormCommand(
+        addOn(onPayment, "receipts")!,
+        avalonFormStart(addOn(onPayment, "receipts")!),
+      );
+      const receipt = yield* act("rhea", form.ok && form.command ? [{ ...form.command }] : []);
+      assert.strictEqual(receipt._tag, "done", JSON.stringify(receipt));
+
+      // A bank line could be either, so neither is guessed.
+      const bank = yield* act("rhea", [
+        {
+          do: "add",
+          kind: "expenses",
+          as: "ink",
+          with: { what: "Ink", amount: { minor: 50, currency: "INR" } },
+        },
+        {
+          do: "add",
+          kind: "money_out",
+          with: { expense: "$ink", amount: { minor: 50, currency: "INR" }, paid_on: "2026-12-03" },
+        },
+        {
+          do: "add",
+          kind: "accounts",
+          as: "acc",
+          with: { name: "Current", opened_on: "2026-01-01" },
+        },
+        {
+          do: "add",
+          kind: "statements",
+          as: "dec",
+          with: {
+            account: "$acc",
+            starts: "2026-12-01",
+            ends: "2026-12-20",
+            opening: { minor: 0, currency: "INR" },
+            closing: { minor: 500, currency: "INR" },
+          },
+        },
+        {
+          do: "add",
+          kind: "bank_lines",
+          as: "line",
+          with: {
+            statement: "$dec",
+            day: "2026-12-02",
+            what: "In",
+            direction: "in",
+            amount: { minor: 500, currency: "INR" },
+          },
+        },
+      ]);
+      const line = idOf(bank, "line");
+      const onLine = yield* page("rhea", "bank", line);
+      assert.strictEqual(startOn(onLine, "explanations", "line"), line);
+      for (const name of ["money_in", "money_out"])
+        assert.isNull(startOn(onLine, "explanations", name), name);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("reads the newest a person can open and no more than it is asked for", () =>
+    Effect.gen(function* () {
+      const { client, app, other } = yield* seed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const rhea = { id: "rhea", owner: true, roles: [] };
+      const ids = (who: Who, ask: NewestAsk, from: SpaceStore = store) =>
+        Effect.map(from.newest(orgId, who, ask), (rows) => rows.map((row) => row.id));
+      const linked = { field: "client", to: client };
+      yield* act("rhea", [{ do: "add", kind: "projects", as: "p", with: { name: "Last" } }]);
+      const [last, ...older] = yield* ids(rhea, { kind: "projects", most: 2 });
+      assert.deepEqual(older, [other]);
+      assert.notInclude([app, other], last);
+      assert.deepEqual(yield* ids(rhea, { kind: "projects", linked, most: 1 }), [other]);
+      // Dev opens the project he leads, but not whose it is, so he isn't told it is that client's.
+      const dev = yield* store.who(orgId, { id: "dev", owner: false });
+      assert.deepEqual(yield* ids(dev, { kind: "projects", most: 2 }), [app]);
+      assert.deepEqual(yield* ids(dev, { kind: "clients", most: 2 }), []);
+      const nita = yield* store.who(orgId, { id: "nita", owner: false });
+      assert.deepEqual(yield* ids(nita, { kind: "projects", linked, most: 2 }), []);
+      assert.deepEqual(
+        yield* ids(rhea, { kind: "projects", most: 2 }, storeTogether(store, [dev])),
+        [],
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("a contact is no start for a conversation with somebody else's client", () =>
     Effect.gen(function* () {
       const { client } = yield* seed;
@@ -625,77 +791,95 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
       }).pipe(Effect.provide(Layer.fresh(layer))),
   );
 
-  it.effect(
-    "an invoice is due by its client's own terms, and a bill starts as the last one did",
-    () =>
-      Effect.gen(function* () {
-        const { client } = yield* seed;
-        const made = yield* act("rhea", [
-          { do: "add", kind: "clients", as: "net", with: { name: "Orbit", terms: "Net 15" } },
-          { do: "add", kind: "projects", as: "site", with: { name: "Site", client: "$net" } },
-          { do: "add", kind: "clients", as: "paper", with: { name: "Paper Co", type: "vendor" } },
-        ]);
-        const [net, site, paper] = ["net", "site", "paper"].map((name) => idOf(made, name));
-        const due = (space: string, id: string) =>
-          Effect.map(page("rhea", space, id), (view) => startOn(view, "invoices", "due"));
-        assert.strictEqual(yield* due("clients", net!), "2027-01-06");
-        // The project says whose it is, and that client says when it is due.
-        assert.strictEqual(yield* due("projects", site!), "2027-01-06");
-        assert.isNull(yield* due("clients", client));
-        const invoice = addOn(yield* page("rhea", "clients", net!), "invoices");
-        const field = invoice?.asks.find((one) => one.name === "due");
-        assert.deepInclude(field, { need: false, from: "client" });
+  it.effect("an invoice says its client's own terms, and a bill starts as the last one did", () =>
+    Effect.gen(function* () {
+      const { client } = yield* seed;
+      const made = yield* act("rhea", [
+        { do: "add", kind: "clients", as: "net", with: { name: "Orbit", terms: "Net 15" } },
+        { do: "add", kind: "projects", as: "site", with: { name: "Site", client: "$net" } },
+        { do: "add", kind: "clients", as: "paper", with: { name: "Paper Co", type: "vendor" } },
+      ]);
+      const [net, site, paper] = ["net", "site", "paper"].map((name) => idOf(made, name));
+      const terms = (space: string, id: string) =>
+        Effect.map(page("rhea", space, id), (view) =>
+          addOn(view, "invoices")?.asks.find((one) => one.name === "days_to_pay"),
+        );
+      // In sight, and the project says whose it is, so its client's terms count there too.
+      for (const on of [terms("clients", net!), terms("projects", site!)]) {
+        const days = yield* on;
+        assert.deepInclude(days, { start: 15, from: "client" });
+        assert.isUndefined(days?.more);
+      }
+      assert.isTrue((yield* terms("clients", client))?.more);
+      assert.isNull(startOn(yield* page("rhea", "clients", net!), "invoices", "due"));
 
-        const bill = (what: string, category: string, extra = {}) =>
-          act("rhea", [
-            {
-              do: "add",
-              kind: "expenses",
-              with: {
-                what,
-                category,
-                amount: { minor: 500, currency: "INR" },
-                supplier: paper!,
-                ...extra,
-              },
+      const bill = (what: string, category: string, extra = {}) =>
+        act("rhea", [
+          {
+            do: "add",
+            kind: "expenses",
+            with: {
+              what,
+              category,
+              amount: { minor: 500, currency: "INR" },
+              supplier: paper!,
+              ...extra,
             },
-          ]);
-        const on = (name: string) =>
-          Effect.map(page("rhea", "clients", paper!), (view) => startOn(view, "expenses", name));
-        assert.isNull(yield* on("category"));
-        yield* bill("Paper", "office", { paid_with: "cash" });
-        yield* bill("Ink", "software", {
-          paid_with: "card",
-          due: "2027-01-01",
-          repeat_every: "month",
-        });
-        assert.strictEqual(yield* on("category"), "software");
-        assert.strictEqual(yield* on("paid_with"), "card");
-        // What makes one repeat, or be owed back, is said anew each time.
-        assert.isNull(yield* on("repeat_every"));
-        assert.isNull(yield* on("payback"));
-        assert.isNull(yield* on("amount"));
+          },
+        ]);
+      const on = (name: string) =>
+        Effect.map(page("rhea", "clients", paper!), (view) => startOn(view, "expenses", name));
+      assert.isNull(yield* on("category"));
+      yield* bill("Paper", "office", { paid_with: "cash" });
+      yield* bill("Ink", "software", {
+        paid_with: "card",
+        due: "2027-01-01",
+        repeat_every: "month",
+      });
+      assert.strictEqual(yield* on("category"), "software");
+      assert.strictEqual(yield* on("paid_with"), "card");
+      // Eleven of one minute: the last one added counts, not the first the clock can tell apart.
+      yield* act(
+        "rhea",
+        Array.from({ length: 11 }, (_, at) => ({
+          do: "add" as const,
+          kind: "expenses",
+          with: {
+            what: `Bill ${at}`,
+            amount: { minor: 100 + at, currency: "INR" },
+            supplier: paper!,
+            category: at === 10 ? "rent" : "meals",
+            paid_with: "card",
+          },
+        })),
+      );
+      assert.strictEqual(yield* on("category"), "rent");
+      yield* bill("Ink again", "software", { paid_with: "card" });
+      // What makes one repeat, or be owed back, is said anew each time.
+      assert.isNull(yield* on("repeat_every"));
+      assert.isNull(yield* on("payback"));
+      assert.isNull(yield* on("amount"));
 
-        const talked = { client: paper!, how: "meeting", at: "2026-12-21T10:00" };
-        yield* act("rhea", [{ do: "add", kind: "touches", with: talked }]);
-        const paperPage = yield* page("rhea", "clients", paper!);
-        assert.strictEqual(startOn(paperPage, "touches", "how"), "meeting");
-        const other = yield* page("rhea", "clients", net!);
-        assert.isNull(startOn(other, "touches", "how"));
+      const talked = { client: paper!, how: "meeting", at: "2026-12-21T10:00" };
+      yield* act("rhea", [{ do: "add", kind: "touches", with: talked }]);
+      const paperPage = yield* page("rhea", "clients", paper!);
+      assert.strictEqual(startOn(paperPage, "touches", "how"), "meeting");
+      const other = yield* page("rhea", "clients", net!);
+      assert.isNull(startOn(other, "touches", "how"));
 
-        // The newest bill is on a hidden project, so a keeper of spending starts from the one before.
-        const store = yield* SpaceRecords.SpaceRecords;
-        for (const [space, role] of [
-          ["spending", "spending_keeper"],
-          ["clients", "sales"],
-        ] as const)
-          yield* store.setRoles(orgId, { space, person: "nita", roles: [role], by: "rhea" });
-        yield* bill("HIDDEN trip", "travel", { private: "yes" });
-        const hers = yield* page("nita", "clients", paper!);
-        assert.strictEqual(startOn(hers, "expenses", "category"), "software");
-        noneHidden(hers, []);
-        assert.strictEqual(yield* on("category"), "travel");
-      }).pipe(Effect.provide(layer)),
+      // The newest bill is on a hidden project, so a keeper of spending starts from the one before.
+      const store = yield* SpaceRecords.SpaceRecords;
+      for (const [space, role] of [
+        ["spending", "spending_keeper"],
+        ["clients", "sales"],
+      ] as const)
+        yield* store.setRoles(orgId, { space, person: "nita", roles: [role], by: "rhea" });
+      yield* bill("HIDDEN trip", "travel", { private: "yes" });
+      const hers = yield* page("nita", "clients", paper!);
+      assert.strictEqual(startOn(hers, "expenses", "category"), "software");
+      noneHidden(hers, []);
+      assert.strictEqual(yield* on("category"), "travel");
+    }).pipe(Effect.provide(layer)),
   );
 
   it.effect("keeps a page of 40 rows inside its wire budget", () =>
@@ -1350,6 +1534,38 @@ it.effect(
       yield* allowance("rhea");
       assert.isUndefined(yield* starts("nita"));
       assert.include(JSON.stringify(yield* starts("dev")), `"id":"${his}"`);
+    }).pipe(Effect.provide(STORES.database)),
+);
+
+it.effect(
+  "finds the newest by walking back from the last one, with nothing sorted or gathered first",
+  () =>
+    Effect.gen(function* () {
+      const { client } = yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const viewer = yield* openViewer(
+        {
+          org: orgId,
+          who: { id: "rhea", owner: true, roles: [] },
+          today: TODAY,
+          people: () => Effect.succeed(new Map()),
+        },
+        yield* store.company(orgId),
+      );
+      for (const ask of [
+        { kind: "clients", most: 2 },
+        { kind: "projects", linked: { field: "client", to: client }, most: 1 },
+      ]) {
+        const asked = newestIn(viewer.query(), ask)!;
+        assert.match(asked.text, /LIMIT \?\d+$/u);
+        const plan = yield* sql.unsafe<{ detail: string }>(
+          `EXPLAIN QUERY PLAN ${asked.text}`,
+          asked.values as ReadonlyArray<unknown>,
+        );
+        const steps = plan.map((one) => one.detail).join("; ");
+        assert.notMatch(steps, /TEMP B-TREE|MATERIALIZE|CO-ROUTINE/u, steps);
+      }
     }).pipe(Effect.provide(STORES.database)),
 );
 

@@ -494,9 +494,11 @@ const askedFirst = (kind: CKind) => {
   };
 };
 
-/** Whether a new one is asked for this in sight, not under More. */
-export const asksInSight = (kind: CKind, name: string) =>
-  !askedFirst(kind).waits(kind.fields[name]!);
+/** Whether a new one is asked for this in sight, not under More, and before anything else. */
+export const asksFor = (kind: CKind, name: string) => ({
+  inSight: !askedFirst(kind).waits(kind.fields[name]!),
+  first: asksOf(kind)[0] === name,
+});
 
 /**
  * What the rows a record is made up of need to be there first, or undefined when it says all it has
@@ -630,21 +632,33 @@ const linksBegun = (
     if (row !== undefined) begun.set(field.name, row);
   }
   /** It belongs to another client than the form is about, or to one nobody has picked yet. */
-  const belongsElsewhere = (field: FormField, row: RawRow) =>
+  const belongsElsewhere = (field: FormField, row: RawRow, given: ReadonlyMap<string, About>) =>
     others.concat(here ?? []).some((other) => {
       if (other === field || other.ty.t !== "link") return false;
       const type = typeIn(c.kinds[row.kind]!, other.name);
       if (type?.t !== "link" || type.to !== other.ty.to) return false;
-      const [its, ours] = [row.cells[other.name] ?? null, begun.get(other.name)?.id ?? null];
+      const [its, ours] = [row.cells[other.name] ?? null, given.get(other.name)?.id ?? null];
       return ours === null ? its !== null && other.d.need !== true : its !== ours;
     });
+  const sole = new Map<string, About>();
   for (const field of others) {
     if (field.ty.t !== "link" || begun.has(field.name) || !takesOnly(kind, field)) continue;
     // This record has one, and it isn't this person's to open: another would be wrong.
     if ((alikeOn(c, field, about) ?? null) !== null) continue;
     const row = lookup.starts?.only.get(field.ty.to);
-    if (row === undefined || belongsElsewhere(field, row)) continue;
-    if (!refusesNew(asking, kind, field.name, row)) begun.set(field.name, row);
+    if (row === undefined || belongsElsewhere(field, row, new Map([...begun, ...sole]))) continue;
+    if (!refusesNew(asking, kind, new Map([...begun, [field.name, row]])))
+      sole.set(field.name, row);
+  }
+  const fixed = [...begun];
+  for (const [name, row] of sole) {
+    // A bank line is money in or money out. With one of each there is a choice after all.
+    const clashes = [...sole].some(
+      ([other, its]) =>
+        other !== name && refusesNew(asking, kind, new Map([...fixed, [name, row], [other, its]])),
+    );
+    if (!clashes && !refusesNew(asking, kind, new Map([...begun, [name, row]])))
+      begun.set(name, row);
   }
   return begun;
 };
@@ -703,28 +717,24 @@ export const lastWanted = (
 };
 
 /**
- * The days that count for a date left blank, as "if(blank(due), issued + days_to_pay, due)" says, and
- * the link whose record gives them: a client's own terms.
+ * The number of days that count while a date is blank, as "if(blank(due), issued + days_to_pay, due)"
+ * says, where another record gives it: a client's own terms. The date itself stays blank, as it is
+ * counted from the day the record is issued and not from the day it is written.
  */
 const termsOf = (
   c: C,
   kind: CKind,
-  field: FormField,
   linked: ReadonlyMap<string, string | undefined>,
-) => {
-  if (field.ty.t !== "date" || begin(field) !== undefined) return undefined;
-  const isIt = (node: Node) => node.op === "field" && node.name === field.name;
+): ReadonlySet<string> => {
+  const days = new Set<string>();
   for (const { node } of Object.values(kind.values)) {
-    if (node.op !== "if" || node.c.op !== "blank" || !isIt(node.c.a) || !isIt(node.b)) continue;
-    const reads = allReads(c, node.a, kind.name);
-    if (!reads.every(({ steps, name }) => steps.length === 0 && name in kind.fields)) continue;
-    const names = [...new Set(reads.map(({ name }) => name))];
-    const days = names.find(
-      (name) => kind.fields[name]!.ty.t === "num" && linked.get(name) !== undefined,
-    );
-    if (days !== undefined) return { node: node.a, names, link: linked.get(days)! };
+    if (node.op !== "if" || node.c.op !== "blank" || node.c.a.op !== "field") continue;
+    if (node.b.op !== "field" || node.b.name !== node.c.a.name || node.ty.t !== "date") continue;
+    for (const { steps, name } of allReads(c, node.a, kind.name))
+      if (steps.length === 0 && kind.fields[name]?.ty.t === "num" && linked.get(name) !== undefined)
+        days.add(name);
   }
-  return undefined;
+  return days;
 };
 
 export const addDoable = (
@@ -747,7 +757,7 @@ export const addDoable = (
   const needed = Object.values(kind.fields).filter((field) => field.d.need && !field.start);
   if (needed.some((field) => !fields.includes(field))) return;
   const link = hereIn(fields, about);
-  if (link?.ty.t === "link" && about !== undefined && refusesNew(asking, kind, link.name, about))
+  if (link?.ty.t === "link" && about && refusesNew(asking, kind, new Map([[link.name, about]])))
     return;
   // Someone who opens only what names them adds their own, and what they paid is owed to them.
   const own = rights.ownOn(kindName);
@@ -797,27 +807,13 @@ export const addDoable = (
       lastTime(field)
     );
   };
-  const starts = new Map(fields.map((field) => [field.name, beginsWith(field)]));
-  for (const field of fields) {
-    const terms = termsOf(c, kind, field, linked);
-    if (terms === undefined) continue;
-    linked.set(field.name, terms.link);
-    const f = Object.fromEntries(
-      terms.names.map((name) => [
-        name,
-        starts.get(name) ?? startsWith(begin(kind.fields[name]), asking),
-      ]),
-    );
-    if (Object.values(f).some((value) => value === null)) continue;
-    const at = cx(c, empty(c, asking.today), asking.me);
-    starts.set(field.name, run(at, terms.node, { ...plainRecord("", kindName, ""), f }));
-  }
+  const terms = termsOf(c, kind, linked);
   const asks = fields.map((field) => {
     const here = field === link;
     const via =
       linked.get(field.name) ?? (same?.names.has(field.name) === true ? same.by : undefined);
     const from = fields.find((one) => one.name === via && one.ty.t === "link")?.name;
-    const begins = starts.get(field.name) ?? null;
+    const begins = beginsWith(field);
     const asked = {
       ...formField(
         asking,
@@ -834,7 +830,7 @@ export const addDoable = (
     // Taken over from another record, so it is in sight and not under More.
     const isTaken =
       (begun.has(field.name) && beginsAs(asking, field, link?.name, about) === null) ||
-      (begins !== null && same?.names.has(field.name) === true);
+      (begins !== null && (same?.names.has(field.name) === true || terms.has(field.name)));
     // An amount in the company's own currency says the same again unless the record is in another.
     const isTwice =
       field.ty.t === "money" &&
@@ -1137,32 +1133,37 @@ const refusedNow = (
 };
 
 /**
- * Whether a kind's own rules refuse any record added to this one, whatever is filled in, from what is
- * shown of this one alone: money can't be recorded on a draft.
+ * Whether a kind's own rules refuse any record that links to these, whatever else is filled in, from
+ * what is shown of them alone: money can't be recorded on a draft, nor a receipt be for two things.
  */
 const refusesNew = (
   { c, me, today, now }: Asking,
   kind: CKind,
-  link: string,
-  about: NonNullable<Parameters<typeof addDoable>[2]>,
+  links: ReadonlyMap<string, About>,
 ): boolean => {
-  const { stage, cells = {} } = about;
-  const parent = c.kinds[about.kind]!;
-  const told = ({ steps: [step, ...further], name }: Read) =>
-    step === undefined
-      ? name === link
-      : "up" in step &&
-        step.up === link &&
-        further.length === 0 &&
-        (name === "stage" ? stage != null : name in cells && name in parent.fields);
-  const one: Rec = {
-    ...plainRecord(about.id, about.kind, stage ?? ""),
-    cur: about.currency ?? "",
-    f: amountsIn(parent, cells),
+  const told = ({ steps: [step, ...further], name }: Read) => {
+    if (step === undefined) return links.has(name);
+    const row = "up" in step && further.length === 0 ? links.get(step.up) : undefined;
+    if (row === undefined) return false;
+    return name === "stage"
+      ? row.stage != null
+      : name in (row.cells ?? {}) && name in c.kinds[row.kind]!.fields;
   };
-  const state = empty(c, today);
-  const at = cx(c, { ...state, ...(now && { now }), by: { ...state.by, [about.kind]: [one] } }, me);
-  const added = { ...plainRecord(`${kind.name}:0`, kind.name, ""), f: { [link]: about.id } };
+  const by = { ...empty(c, today).by };
+  for (const row of new Map([...links.values()].map((one) => [one.id, one])).values())
+    by[row.kind] = [
+      ...by[row.kind]!,
+      {
+        ...plainRecord(row.id, row.kind, row.stage ?? ""),
+        cur: row.currency ?? "",
+        f: amountsIn(c.kinds[row.kind]!, row.cells ?? {}),
+      },
+    ];
+  const at = cx(c, { ...empty(c, today), ...(now && { now }), by }, me);
+  const added = {
+    ...plainRecord(`${kind.name}:0`, kind.name, ""),
+    f: Object.fromEntries([...links].map(([name, row]) => [name, row.id])),
+  };
   return kind.rules.some(
     ({ node }) =>
       allReads(c, node, kind.name).every(told) &&
