@@ -11,6 +11,7 @@ import "~/index.css";
 import { render } from "../../test/render";
 import { Dialog, DialogPopup, DialogTitle } from "../components/ui/dialog";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
+import { closeAvalonSettings } from "./avalonSettingsAddress";
 import { AvalonTeamView } from "./AvalonTeamView";
 
 type Read<T> = { readonly _tag: "loading" } | { readonly _tag: "failed" } | (T & { _tag?: never });
@@ -192,11 +193,12 @@ function setup(input: {
   host.invitesSent = [];
 }
 
-const renderTeam = () =>
+const renderTeam = (router = "/") =>
   render(
     <AppAtomRegistryProvider>
       <AvalonTeamView environmentId={environmentId} orgId={orgId} />
     </AppAtomRegistryProvider>,
+    { router },
   );
 
 describe("Settings → Team says what it offers", () => {
@@ -209,6 +211,30 @@ describe("Settings → Team says what it offers", () => {
       { router: "/avalon?settings=team&at=avalon-who-can-message" },
     );
     await expect.element(page.getByText("Every restriction")).toBeVisible();
+  });
+
+  it("opens a teammate at an address a reload opens again, and Back returns to the list", async () => {
+    setup({
+      people: {
+        people: [person("rhea", "Rhea Kapoor", "owner"), person("zoya", "Zoya Sheikh", "member")],
+        joined: ["rhea", "zoya"],
+      },
+    });
+    const address = "?settings=team&open=person%3Azoya";
+    {
+      await using view = await renderTeam("/avalon?settings=team");
+      await userEvent.click(page.getByRole("button", { name: /Zoya Sheikh/ }));
+      await vi.waitFor(() => expect(view.router!.state.location.searchStr).toBe(address));
+      await expect.element(page.getByText("Rhea Kapoor")).not.toBeInTheDocument();
+      view.router!.history.back();
+      await expect.element(page.getByText("Rhea Kapoor").first()).toBeVisible();
+      expect(view.router!.state.location.searchStr).toBe("?settings=team");
+    }
+    await using reloaded = await renderTeam(`/avalon${address}`);
+    await expect.element(page.getByText("Zoya Sheikh").first()).toBeVisible();
+    await expect.element(page.getByText("Rhea Kapoor")).not.toBeInTheDocument();
+    closeAvalonSettings(reloaded.router!.history);
+    await vi.waitFor(() => expect(reloaded.router!.state.location.href).toBe("/avalon"));
   });
 
   it("gives focus back to Add teammate inside Settings when its dialog closes", async () => {

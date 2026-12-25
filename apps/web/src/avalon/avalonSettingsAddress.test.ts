@@ -6,6 +6,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   closeAvalonSettings,
   avalonMovedSettingsSearch,
+  openAvalonSettings,
   openAvalonSettingsInstead,
 } from "./avalonSettingsAddress";
 
@@ -32,6 +33,56 @@ describe("openAvalonSettingsInstead", () => {
     );
     closeAvalonSettings(history);
     expect(history.location.search).toBe("?agent=finance");
+  });
+});
+
+describe("a subpage of Settings in the address", () => {
+  const at = (entry: string) => {
+    const history = createMemoryHistory({ initialEntries: ["/avalon/before", entry] });
+    return { history, here: () => `${history.location.pathname}${history.location.search}` };
+  };
+
+  it("goes back one level at a time: subpage, section, the page Settings was over", () => {
+    const { history, here } = at("/avalon/chat");
+    openAvalonSettings(history, "connections", { open: "mail-rules" });
+    expect(here()).toBe("/avalon/chat?settings=connections&open=mail-rules");
+    history.back();
+    expect(here()).toBe("/avalon/chat?settings=connections");
+    history.back();
+    expect(here()).toBe("/avalon/chat");
+  });
+
+  it("closes past every subpage, and Back then never returns into one", () => {
+    const { history, here } = at("/avalon/chat");
+    openAvalonSettings(history, "team", { open: "person:zoya" });
+    closeAvalonSettings(history);
+    expect(here()).toBe("/avalon/chat");
+    history.back();
+    expect(here()).toBe("/avalon/before");
+  });
+
+  it("closes a subpage a link or a reload opened, with none of Settings behind it", () => {
+    const { history, here } = at("/avalon/chat?tab=x&settings=team&open=person%3Azoya");
+    closeAvalonSettings(history);
+    expect(here()).toBe("/avalon/chat?tab=x");
+  });
+
+  it("closes a subpage opened from a linked section, leaving Settings nowhere behind", () => {
+    const { history, here } = at("/avalon/chat?settings=team");
+    openAvalonSettings(history, "connections", { open: "github" });
+    closeAvalonSettings(history);
+    expect(here()).toBe("/avalon/chat");
+    history.back();
+    expect(here()).toBe("/avalon/before");
+  });
+
+  it("opens a section at its top from inside a subpage, still one step from the page underneath", () => {
+    const { history, here } = at("/avalon/chat");
+    openAvalonSettings(history, "connections", { open: "mail-rules" });
+    openAvalonSettings(history, "connections");
+    expect(here()).toBe("/avalon/chat?settings=connections");
+    history.back();
+    expect(here()).toBe("/avalon/chat");
   });
 });
 
@@ -67,5 +118,15 @@ describe("avalonMovedSettingsSearch", () => {
     expect(
       avalonMovedSettingsSearch({ ...answeredHost, connected: true }, "company", "avalon-memory"),
     ).toEqual({ settings: "memory" });
+  });
+
+  it("opens a setting kept in a subpage on that subpage", () => {
+    expect(
+      avalonMovedSettingsSearch(
+        { ...answeredHost, connected: true },
+        "connections",
+        "avalon-mail-rules",
+      ),
+    ).toEqual({ settings: "connections", at: "avalon-mail-rules", open: "mail-rules" });
   });
 });

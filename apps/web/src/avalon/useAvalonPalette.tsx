@@ -268,7 +268,8 @@ export function useAvalonPalette(input: {
                 .join(" · "),
               icon: <Icon className={ITEM_ICON_CLASS} />,
               run: async () => {
-                if (hit.kind === "memory") openAvalonSettings(router.history, "memory", hit.title);
+                if (hit.kind === "memory")
+                  openAvalonSettings(router.history, "memory", { find: hit.title });
                 else
                   await navigate({
                     to: AVALON_FILES_PATH,

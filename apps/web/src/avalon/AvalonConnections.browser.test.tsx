@@ -119,6 +119,7 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
 import "~/index.css";
 import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
+import { closeAvalonSettings } from "./avalonSettingsAddress";
 import { AvalonConnectionsSettings } from "./AvalonConnections";
 
 // An invented key: it must reach the host and never the page.
@@ -334,15 +335,36 @@ describe("a settings search for mail rules", () => {
       ],
       rules: [{ connectionId: "conn-m" }],
     });
-    await using view = await render(screen(), { router: "/?at=avalon-mail-rules" });
+    await using view = await render(screen(), {
+      router: "/?settings=connections&open=mail-rules&at=avalon-mail-rules",
+    });
     await expect.element(page.getByText("Rules under every mailbox")).toBeVisible();
     // The landing takes `at` away at the person's first scroll, click or key.
-    await view.router!.history.replace("/");
+    view.router!.history.replace("/?settings=connections&open=mail-rules");
     await expect.element(page.getByText("Rules under every mailbox")).toBeVisible();
   });
 });
 
 describe("company mail", () => {
+  it("opens a mailbox at its own address, which Back and Close both leave", async () => {
+    setup(null, { connections: [mailbox("conn-g", "google", "accounts@ambermill.example")] });
+    await using view = await render(screen(), { router: "/avalon?settings=connections" });
+    const search = () => view.router!.state.location.searchStr;
+    const open = page.getByRole("button", { name: /accounts@ambermill\.example/ });
+    await userEvent.click(open.first());
+    await expect.element(page.getByText("Rules under conn-g")).toBeVisible();
+    expect(search()).toBe("?settings=connections&open=conn-g");
+
+    view.router!.history.back();
+    await expect.element(page.getByText("Rules under conn-g")).not.toBeInTheDocument();
+    expect(search()).toBe("?settings=connections");
+
+    await userEvent.click(open.first());
+    await expect.element(page.getByText("Rules under conn-g")).toBeVisible();
+    closeAvalonSettings(view.router!.history);
+    await vi.waitFor(() => expect(view.router!.state.location.href).toBe("/avalon"));
+  });
+
   it("shows eight mailboxes with one that needs a sign-in among them, and the rest in place", async () => {
     const boxes = Array.from({ length: 10 }, (_, index) =>
       mailbox(`conn-${index}`, "google", `box${index}@ambermill.example`),

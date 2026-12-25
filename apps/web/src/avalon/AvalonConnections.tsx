@@ -41,7 +41,6 @@ import type {
   AvalonConnectionsView,
   AvalonOrgId,
 } from "@t3tools/contracts";
-import { useLocation } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { PlusIcon } from "lucide-react";
@@ -73,7 +72,12 @@ import { AvalonOwnConnections, AvalonTeammatesConnections } from "./AvalonOwnCon
 import { useAvalonFormDiscard } from "./AvalonFormDiscard";
 import { AvalonVisualHosts } from "./AvalonVisualHosts";
 import { avalonClient } from "./avalonClient";
-import { avalonSettingsAtIn, avalonSettingsFindIn } from "./avalonSettingsAddress";
+import {
+  avalonConnectionsSubpageAddress,
+  avalonConnectionsSubpageAt,
+  type AvalonConnectionsSubpage,
+} from "./avalonConnectionsSubpage";
+import { useAvalonSettingsSubpage } from "./avalonSettingsAddress";
 import { AvalonBillSendersSection } from "./settings/AvalonBillSendersSection";
 import { AvalonMailRulePage, AvalonMailRulesBlock } from "./settings/AvalonMailRules";
 import { AvalonMailRuleNew } from "./settings/AvalonMailRuleNew";
@@ -93,28 +97,6 @@ import { avalonHostKeptTarget, useAvalonHost, useAvalonHostAt } from "./useAvalo
 import { useAvalonBillSenders } from "./useAvalonCompany";
 
 type Target = { readonly environmentId: EnvironmentId; readonly orgId: AvalonOrgId };
-/** The drill-in that replaces the list: one connection's page, or GitHub's. */
-type Open =
-  | {
-      readonly kind: "connection";
-      readonly id: string;
-      /** Opened from the Needs attention notice: its sign-in confirmation opens with the page. */
-      readonly signIn?: boolean;
-    }
-  | { readonly kind: "github" }
-  | { readonly kind: "mailRules" }
-  | { readonly kind: "bills" }
-  | {
-      readonly kind: "rule";
-      readonly id: string;
-      readonly ruleId: string;
-      /** Opened from the mailbox's Removed group. */
-      readonly removed: boolean;
-      /** Opened from every mailbox's rules, so Back returns there. */
-      readonly fromAll: boolean;
-    }
-  /** Back on the list, so a search that landed on one mailbox's rules doesn't open it again. */
-  | { readonly kind: "list" };
 type Adding = { readonly title: string; readonly offered: ReadonlyArray<AvalonConnectionService> };
 
 const isMailService = (service: AvalonConnectionService) =>
@@ -175,20 +157,12 @@ function ConnectionsBody(
   const { environmentId, orgId, view } = props;
   const stale = props.staleSince !== null;
   const reload = useAtomRefresh(avalonClient.connections({ environmentId, input: { orgId } }));
-  // A link into Settings can name the connection to open at, as a done suggestion does.
-  const named = useLocation({ select: (location) => avalonSettingsFindIn(location.searchStr) });
-  // A settings search for mail rules or a sender list opens that list. As the address said on
-  // arrival: the landing takes `at` away at the first scroll or click.
-  const searched = useLocation({ select: (location) => avalonSettingsAtIn(location.searchStr) });
-  const [open, setOpen] = useState<Open | null>(() =>
-    named !== ""
-      ? { kind: "connection", id: named }
-      : searched === "avalon-mail-rules"
-        ? { kind: "mailRules" }
-        : searched === "avalon-bill-senders"
-          ? { kind: "bills" }
-          : null,
-  );
+  const subpage = useAvalonSettingsSubpage();
+  const open = avalonConnectionsSubpageAt(subpage.open);
+  const setOpen = (next: AvalonConnectionsSubpage) =>
+    subpage.enter(avalonConnectionsSubpageAddress(next));
+  // The account whose sign-in starts as its page opens, from the Needs attention notice.
+  const [signIn, setSignIn] = useState<string | null>(null);
   const [adding, setAdding] = useState<Adding | null>(null);
   const [allMail, setAllMail] = useState(false);
   const add = useAtomCommand(avalonClient.connectionAdd, { reportFailure: false });
@@ -228,18 +202,20 @@ function ConnectionsBody(
     open?.kind === "connection" || open?.kind === "rule"
       ? (connections.find((connection) => connection.connectionId === open.id) ?? null)
       : null;
-  const back = () => setOpen({ kind: "list" });
+  const back = () => subpage.leave();
   if (opened !== null && open?.kind === "rule") {
     const address = opened.accountLabel ?? opened.label;
+    const up = () =>
+      subpage.leave(
+        avalonConnectionsSubpageAddress(
+          open.fromAll ? { kind: "mailRules" } : { kind: "connection", id: opened.connectionId },
+        ),
+      );
     return (
       <AvalonSettingsSubpage
         title={RULES.pageTitle}
         backTo={open.fromAll ? RULES.allTitle : address}
-        onBack={() =>
-          setOpen(
-            open.fromAll ? { kind: "mailRules" } : { kind: "connection", id: opened.connectionId },
-          )
-        }
+        onBack={up}
       >
         <AvalonMailRulePage
           environmentId={environmentId}
@@ -248,13 +224,7 @@ function ConnectionsBody(
           ruleId={open.ruleId}
           removed={open.removed}
           mailbox={address}
-          onGone={() =>
-            setOpen(
-              open.fromAll
-                ? { kind: "mailRules" }
-                : { kind: "connection", id: opened.connectionId },
-            )
-          }
+          onGone={up}
         />
       </AvalonSettingsSubpage>
     );
@@ -269,7 +239,8 @@ function ConnectionsBody(
           connection={opened}
           actions={actions}
           signInAddress={view?.signInAddress ?? ""}
-          askSignIn={open?.kind === "connection" && open.signIn === true}
+          askSignIn={signIn === opened.connectionId}
+          onSignInAsked={() => setSignIn(null)}
           onRemoved={back}
           onOpenRule={(ruleId, removed) =>
             setOpen({ kind: "rule", id: opened.connectionId, ruleId, removed, fromAll: false })
@@ -365,13 +336,10 @@ function ConnectionsBody(
                 <Button
                   size="sm"
                   disabled={stale}
-                  onClick={() =>
-                    setOpen({
-                      kind: "connection",
-                      id: firstStopped.connectionId,
-                      signIn: true,
-                    })
-                  }
+                  onClick={() => {
+                    setSignIn(firstStopped.connectionId);
+                    setOpen({ kind: "connection", id: firstStopped.connectionId });
+                  }}
                 >
                   {m(COPY.signInAgain)}
                 </Button>

@@ -17,7 +17,6 @@ import {
   AVALON_MAIL_COPY,
   AVALON_VISUAL_HOSTS,
 } from "@t3tools/client-runtime/avalon/avalonConnections";
-import { AVALON_DEVICE_COPY } from "@t3tools/client-runtime/avalon/avalonDevice";
 import {
   AVALON_DEVICES_COPY,
   AVALON_OWNER_DEVICE_COPY,
@@ -69,8 +68,8 @@ export const AVALON_SETTINGS_CATEGORY_SCOPES: Readonly<
 };
 
 /**
- * Avalon's own Profile settings, found from the app's settings search; the address opens Avalon's
- * Settings on Profile at the one found.
+ * A person's own settings, found from the app's settings search; the address opens Avalon's
+ * Settings at the one found.
  */
 export const AVALON_PROFILE_SETTINGS_SEARCH_ITEMS = [
   {
@@ -289,6 +288,16 @@ export const AVALON_SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    // The button on Your devices, found by what someone comes to do.
+    id: "avalon-link-device",
+    targetId: "avalon-devices",
+    title: AVALON_DEVICES_COPY.link,
+    to: "/settings/avalon-profile",
+    searchTerms: [
+      "avalon link a phone add pair my phone tablet laptop new browser qr code sign in",
+    ],
+  },
+  {
     id: "avalon-recovery",
     title: AVALON_RECOVERY_COPY.title,
     to: "/settings/avalon-profile",
@@ -302,7 +311,7 @@ export const AVALON_SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "avalon-leave-team",
-    title: AVALON_DEVICE_COPY.leaveTeam,
+    title: AVALON_OWNER_DEVICE_COPY.signOut.browser,
     to: "/settings/avalon-profile",
     searchTerms: ["avalon sign out log out logout leave this browser"],
   },
@@ -376,7 +385,11 @@ export const AVALON_SETTINGS_SEARCH_ITEMS = [
 ] as const satisfies ReadonlyArray<SettingsSearchItem>;
 
 import { AVALON_CODING_SETTINGS, avalonSettingHidden } from "./avalonNoCode";
-import { avalonSettingsPageHolding, avalonSettingsRowHolding } from "./avalonSettingsHolding";
+import {
+  avalonSettingsPageHolding,
+  avalonSettingsRowHolding,
+  avalonSettingsSubpageHolding,
+} from "./avalonSettingsHolding";
 import { AVALON_WEB_ONLY } from "./avalonWebOnly";
 
 export { avalonSettingsPageHolding };
@@ -417,14 +430,21 @@ export interface AvalonSettingsReach {
   readonly absent: Readonly<Partial<Record<AvalonSettingId, boolean>>>;
 }
 
-/** Where a found setting opens for this person, or null when no page of theirs shows it. */
+/**
+ * Where a found setting opens for this person: the page, the row it lands on and, for one inside a
+ * subpage, that subpage. Null when no page of theirs shows it.
+ */
 export function avalonSettingOpens(id: string, reach: AvalonSettingsReach) {
   const found = avalonSettingFound(id);
   if (found === null || (reach.absent as Readonly<Record<string, boolean>>)[id] === true)
     return null;
   // Whoever holds the company but not its agents finds Stop on Company details.
   const page = id === "avalon-stop" && !reach.pages.has("agents") ? "company" : found.page;
-  return reach.pages.has(page) ? { page, target: found.target } : null;
+  if (!reach.pages.has(page)) return null;
+  // A teammate's own mail rules are on Connections itself; the company's have a subpage.
+  const onPage = id === "avalon-mail-rules" && reach.absent["avalon-other-services"] === true;
+  const open = onPage ? undefined : avalonSettingsSubpageHolding(id);
+  return { page, target: found.target, open };
 }
 
 const AVALON_SEARCH_IDS: ReadonlySet<string> = new Set(

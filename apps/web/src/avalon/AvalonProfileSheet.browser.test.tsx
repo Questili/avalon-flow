@@ -548,7 +548,7 @@ describe("quiet hours on Notifications rather than your own Profile", () => {
     }
   });
 
-  it("edits your own quiet hours in place on Notifications and saves only quietHours", async () => {
+  it("switches quiet hours on and off at once, and edits their times on their own", async () => {
     setup({}, "failed");
     await using _screen = await render(
       <AppAtomRegistryProvider>
@@ -557,67 +557,46 @@ describe("quiet hours on Notifications rather than your own Profile", () => {
       { router: "/avalon?settings=notifications" },
     );
     expect(document.getElementById("avalon-quiet-hours")).not.toBeNull();
-    await expect.element(page.getByText("Off")).toBeVisible();
-    // Untouched Cancel closes immediately; off hides the times and names "Quiet hours" once.
-    await page.getByRole("button", { name: "Change your quiet hours" }).click();
-    const dialog = page.getByRole("dialog", { name: "Quiet hours" });
-    await expect.element(dialog).toBeVisible();
-    expect(dialog.element().textContent?.match(/Quiet hours/gi)).toHaveLength(1);
-    const toggle = dialog.getByRole("switch", { name: "Quiet hours" });
+    const toggle = page.getByRole("switch", { name: "Quiet hours" });
+    const change = page.getByRole("button", { name: "Change your quiet hours" });
     await expect.element(toggle).not.toBeChecked();
-    await expect.element(dialog.getByLabelText("Quiet from")).not.toBeInTheDocument();
-    await expect.element(dialog.getByLabelText("Quiet until")).not.toBeInTheDocument();
-    await dialog.getByRole("button", { name: "Cancel" }).click();
-    await expect.element(dialog).not.toBeInTheDocument();
+    await expect.element(change).not.toBeInTheDocument();
 
-    // Turning on fills 22:00 to 07:00; toggling off and back on restores edited times;
-    // a failed save shows the error in place and retrying saves only quietHours.
-    await page.getByRole("button", { name: "Change your quiet hours" }).click();
+    // A failed save says so on the row and puts the switch back.
     await toggle.click();
-    await expect.element(toggle).toBeChecked();
-    const from = dialog.getByLabelText("Quiet from");
-    const until = dialog.getByLabelText("Quiet until");
-    await expect.element(from).toHaveValue("22:00");
-    await expect.element(until).toHaveValue("07:00");
-    await userEvent.fill(from, "23:00");
-    await userEvent.fill(until, "06:30");
-    await toggle.click();
-    await expect.element(from).not.toBeInTheDocument();
-    await toggle.click();
-    await expect.element(from).toHaveValue("23:00");
-    await expect.element(until).toHaveValue("06:30");
-    await dialog.getByRole("button", { name: "Save" }).click();
-    await expect.element(dialog.getByText(/Couldn't save\./)).toBeVisible();
+    await expect.element(page.getByText(/Couldn't save\./)).toBeVisible();
+    await expect.element(toggle).not.toBeChecked();
+    expect(state.updates).toEqual([]);
+
+    // On saves 22:00 to 07:00 with no form in the way.
     state.answer = "saved";
+    await toggle.click();
+    await expect.element(toggle).toBeChecked();
+    expect(page.getByRole("dialog").elements()).toHaveLength(0);
+    expect(state.updates.splice(0)).toEqual([
+      { orgId, personId: rhea, quietHours: { from: "22:00", to: "07:00" } },
+    ]);
+
+    await change.click();
+    const dialog = page.getByRole("dialog", { name: "Quiet hours" });
+    const until = dialog.getByLabelText("Quiet until");
+    await userEvent.fill(until, "22:00");
+    await expect.element(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+    await userEvent.fill(until, "06:30");
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect.element(dialog).not.toBeInTheDocument();
-    expect(state.updates).toEqual([
-      { orgId, personId: rhea, quietHours: { from: "23:00", to: "06:30" } },
+    expect(state.updates.splice(0)).toEqual([
+      { orgId, personId: rhea, quietHours: { from: "22:00", to: "06:30" } },
     ]);
-  });
 
-  it("turns active quiet hours off and saves equal midnight times", async () => {
-    setup({}, "saved");
-    state.companyQuiet = { from: "21:00", to: "08:00" };
-    await using _screen = await render(
-      <AppAtomRegistryProvider>
-        <AvalonQuietHoursSetting environmentId={environmentId} orgId={orgId} />
-      </AppAtomRegistryProvider>,
-      { router: "/avalon?settings=notifications" },
-    );
-    await page.getByRole("button", { name: "Change your quiet hours" }).click();
-    const dialog = page.getByRole("dialog", { name: "Quiet hours" });
-    const toggle = dialog.getByRole("switch", { name: "Quiet hours" });
-    await expect.element(toggle).toBeChecked();
-    await expect.element(dialog.getByLabelText("Quiet from")).toHaveValue("21:00");
-    await expect.element(dialog.getByLabelText("Quiet until")).toHaveValue("08:00");
+    // Off is held as equal midnight times; on again brings back the times it had.
     await toggle.click();
     await expect.element(toggle).not.toBeChecked();
-    await expect.element(dialog.getByLabelText("Quiet from")).not.toBeInTheDocument();
-    await dialog.getByRole("button", { name: "Save" }).click();
-    await expect.element(dialog).not.toBeInTheDocument();
+    await toggle.click();
+    await expect.element(toggle).toBeChecked();
     expect(state.updates).toEqual([
       { orgId, personId: rhea, quietHours: { from: "00:00", to: "00:00" } },
+      { orgId, personId: rhea, quietHours: { from: "22:00", to: "06:30" } },
     ]);
   });
 });
