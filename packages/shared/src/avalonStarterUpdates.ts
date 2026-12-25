@@ -10,7 +10,15 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
     ["4a36cc0b31d7715a", msg("Your balance can now stay up to date from your bank's emails.")],
     ["a893c65e5c739d83", null],
   ],
-  clients: [["09f7154a6b45dde5", null]],
+  clients: [
+    [
+      "9c7033331cc7f04e",
+      msg(
+        "Where a client has two boxes for a tax number, the second now says it is for one abroad.",
+      ),
+    ],
+    ["09f7154a6b45dde5", null],
+  ],
   deals: [["24ff3d4483e3279d", null]],
   invoices: [
     ["269913234e7a762d", msg("A client's terms, such as net 15, now set when an invoice is due.")],
@@ -23,6 +31,10 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
   ],
   projects: [["71058b238bd628cb", null]],
   spending: [
+    [
+      "1948ea2a775e6683",
+      msg('Picking a supplier fills in the vendor, and "Funded by" is now "Paid personally by".'),
+    ],
     [
       "8c82a4c425311b73",
       msg("Your team can add what they paid themselves, and you're asked to pay them back."),

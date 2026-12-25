@@ -34,7 +34,7 @@ kinds:
           as: tax_number,
           applies: { company.taxes_by_state: ["yes"] },
         }
-      tax_number: { words: Tax number, type: text }
+      tax_number: { words: company.foreign_tax_id_name, type: text }
       accounts_for_tax:
         { words: Pays the tax themselves, type: choice, of: ["yes", "no"], start: "'no'" }
       place_of_supply:

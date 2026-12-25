@@ -899,6 +899,27 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
           paid_on: "2026-12-20",
           how: "company paid",
         });
+        // A supplier's name typed as the vendor links the bill, for whoever can open that supplier.
+        const croma = yield* act("rhea", [
+          { do: "add", kind: "clients", as: "croma", with: { name: "Croma", type: "vendor" } },
+        ]);
+        const lamp = {
+          do: "add",
+          kind: "expenses",
+          as: "lamp",
+          with: { what: "Lamp", vendor: "Croma", amount: { minor: 50_000, currency: "INR" } },
+        } as const;
+        const linked = idOf(yield* act("rhea", [lamp]), "lamp");
+        assert.strictEqual(
+          (yield* store.record(orgId, rhea, linked))?.cells.supplier,
+          idOf(croma, "croma"),
+        );
+        const owed = { bought: TODAY, funded_by: "nita", payback: "owed" };
+        const hers = idOf(
+          yield* act("nita", [{ ...lamp, with: { ...lamp.with, ...owed } }]),
+          "lamp",
+        );
+        assert.isNull((yield* store.record(orgId, rhea, hers))?.cells.supplier);
         const refused = yield* act("nita", [groceries]);
         assert.strictEqual(refused._tag, "refused");
         const gone = yield* act("rhea", [

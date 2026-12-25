@@ -52,8 +52,14 @@ kinds:
           type: choice,
           of: [bank transfer, payment app, card, cash, cheque, other],
         }
-      paid_by: { words: Paid by, type: person }
-      funded_by: { words: Funded by, type: person }
+      # Whose hands our own money went through. Someone's own money is the field below.
+      paid_by:
+        {
+          words: Paid by,
+          type: person,
+          applies: { paid_with: [bank transfer, payment app, card, cash, cheque, other] },
+        }
+      funded_by: { words: Paid personally by, type: person }
       payback: { words: Reimbursement, type: choice, of: [owed, not reimbursable] }
       looks_after: { words: Looked after by, type: person, start: "me" }
       receipt: { words: Receipt, type: file }
@@ -125,6 +131,7 @@ kinds:
             amount: amount,
             day: bought,
             from: vendor,
+            from_link: supplier,
             file: receipt,
             tax: tax,
             category: category,

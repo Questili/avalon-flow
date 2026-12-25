@@ -61,6 +61,7 @@ import { isPausedFor, type Drawing } from "./lists.ts";
 import { drawList, drawPage, drawRows, drawSpaces } from "./pageBuilder.ts";
 import { fieldWord } from "../build/words.ts";
 import { type SentCmd, withPayments } from "./payment.ts";
+import { withLinks } from "./sameName.ts";
 import { SpaceRecords } from "./SpaceRecords.ts";
 import { unseenBy } from "./unseen.ts";
 import { settledAs } from "../settled.ts";
@@ -397,7 +398,7 @@ const make = Effect.gen(function* () {
           ...(newFiles === undefined ? {} : { newFiles }),
           ...(shown === undefined ? {} : { dry: true, shown }),
         });
-      const whole = yield* withPayments(one, commands, attempt);
+      const whole = yield* withPayments(one, yield* withLinks(one, commands), attempt);
       if (whole.commands === undefined)
         return { _tag: "refused", say: whole.say, step: whole.step, fix: [] };
       // Asked before, as the records still say what the save they take back added.
