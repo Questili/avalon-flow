@@ -5,7 +5,9 @@ import {
   avalonActEnds,
   avalonStagesOf,
   avalonActIdle,
+  avalonActLooks,
   avalonActLabel,
+  avalonActEmpty,
   avalonActSays,
 } from "@t3tools/client-runtime/avalon/engine/act";
 import {
@@ -382,7 +384,7 @@ function Page(
       .find((one) => one.kind === doable.kind)
       ?.stages.find((stage) => stage.id === doable.to)?.label ?? doable.label;
 
-  /** Asks first, with how many it would add, which only the record's own page says. */
+  /** Asks first, with what only the record's own page says: how many it would add, what is still empty. */
   const ask = async (step: AvalonEngineDoable, row: AvalonEngineRow) => {
     const now = await acts.look(row.id, () =>
       stepNow(
@@ -399,8 +401,7 @@ function Page(
   };
   const act = (doable: AvalonEngineDoable, row: AvalonEngineRow | null): void => {
     if (fixed) return;
-    if (doable.adds !== undefined && doable.adds.count === undefined && row !== null)
-      return void ask(doable, row);
+    if (avalonActLooks(doable) && row !== null) return void ask(doable, row);
     if (doable.asks.length > 0 || doable.id === "edit") return onForm(doable, row);
     const made = avalonFormCommand(doable, {}, row ?? undefined);
     if (!made.ok || made.command === null) return;
@@ -411,6 +412,7 @@ function Page(
         title: row?.title ?? doable.label,
         message: [
           avalonActSays(doable, m),
+          avalonActEmpty(doable, m),
           doable.final === true ? gt`You can't undo this yourself.` : null,
         ]
           .filter((one) => one !== null)

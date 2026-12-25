@@ -1,6 +1,10 @@
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { avalonEngineToday } from "@t3tools/client-runtime/avalon/engine/cells";
-import { avalonActSays, type AvalonEngineAnswer } from "@t3tools/client-runtime/avalon/engine/act";
+import {
+  avalonActEmpty,
+  avalonActSays,
+  type AvalonEngineAnswer,
+} from "@t3tools/client-runtime/avalon/engine/act";
 import { AVALON_ENGINE_COPY } from "@t3tools/client-runtime/avalon/engine/copy";
 import { AVALON_ENGINE_FILES } from "@t3tools/client-runtime/avalon/engine/files";
 import {
@@ -129,6 +133,7 @@ export function EngineFormDialog(props: {
   const refusal =
     answer?._tag === "refused" ? avalonRefusal(answer, can, m, props.about?.id, look) : null;
   const same = answer?._tag === "same" ? answer : null;
+  const empty = avalonActEmpty(can, m);
   /** The field it is about says it, so nothing more has to. */
   const named = refusal !== null && refusal.fix.length === 0 ? refusal.field : null;
   /** Opens "More details" first when that is where the field waits. */
@@ -285,6 +290,11 @@ export function EngineFormDialog(props: {
     >
       {count === 0 ? null : (
         <p role="status" className="text-xs text-muted-foreground">{gt`Added so far: ${count}`}</p>
+      )}
+      {empty === null ? null : (
+        <Alert variant="warning">
+          <AlertDescription>{empty}</AlertDescription>
+        </Alert>
       )}
       <p ref={regionRef} aria-live="polite" className="sr-only" />
       <div ref={body} className="flex flex-col gap-3 empty:hidden">
