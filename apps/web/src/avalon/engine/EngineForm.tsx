@@ -3,6 +3,8 @@ import { avalonZoneBeside } from "@t3tools/client-runtime/avalon/engine/cells";
 import { AVALON_ENGINE_COPY } from "@t3tools/client-runtime/avalon/engine/copy";
 import {
   avalonCurrencyFirst,
+  avalonIsSwitch,
+  avalonSwitched,
   type AvalonDraftValue,
 } from "@t3tools/client-runtime/avalon/engine/forms";
 import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
@@ -105,10 +107,15 @@ export function EngineField(props: {
     "aria-required": field.need || undefined,
     "aria-describedby": said === null && hint === null ? undefined : why,
   };
+  const isSwitch = avalonIsSwitch(field);
   let input: React.ReactNode;
-  if (type._tag === "yesno")
+  if (isSwitch)
     input = (
-      <Switch {...control} checked={props.draft === true} onCheckedChange={(on) => onChange(on)} />
+      <Switch
+        {...control}
+        checked={props.draft === avalonSwitched(field, true)}
+        onCheckedChange={(on) => onChange(avalonSwitched(field, on))}
+      />
     );
   else if (type._tag === "file")
     input = (
@@ -274,9 +281,9 @@ export function EngineField(props: {
           {unit}
         </label>
         {props.mark == null ? null : <span className="shrink-0">{props.mark}</span>}
-        {type._tag === "yesno" ? input : null}
+        {isSwitch ? input : null}
       </div>
-      {type._tag === "yesno" ? null : <div className="w-full">{input}</div>}
+      {isSwitch ? null : <div className="w-full">{input}</div>}
       {said !== null ? (
         <p id={why} className="text-xs text-destructive-foreground">
           {said}

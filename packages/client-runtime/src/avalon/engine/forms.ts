@@ -62,6 +62,22 @@ export const avalonRowCurrency = (row: AvalonEngineRow | undefined) =>
     .find((one) => one !== undefined);
 
 const CURRENCY = "currency";
+/**
+ * A plain yes or no with an answer from the start, so one tap says the other. One nobody has answered
+ * keeps its list, where it can stay blank, and so does one whose Space has its own words for them.
+ */
+export const avalonIsSwitch = ({ start, type }: AvalonEngineFormField) =>
+  type._tag === "yesno" ||
+  (type._tag === "choice" &&
+    (start === "yes" || start === "no") &&
+    type.of.length === 2 &&
+    ["yes", "no"].every((id) =>
+      type.of.some((one) => one.id === id && one.label.toLowerCase() === id),
+    ));
+/** What a field's switch leaves in the draft: a Space's own yes or no is kept as that word. */
+export const avalonSwitched = ({ type }: AvalonEngineFormField, on: boolean): AvalonDraftValue =>
+  type._tag === "yesno" ? on : on ? "yes" : "no";
+
 /** The currencies a form's currency field offers first, of every one there is; null for other fields. */
 export const avalonCurrencyFirst = ({
   name,
@@ -306,14 +322,11 @@ export function avalonFormParts(
  * or those that may be left. Nothing when they are all the same.
  */
 export function avalonFormMark(fields: ReadonlyArray<AvalonEngineFormField>, m: M) {
-  const asked = fields.filter((one) => one.type._tag !== "yesno");
+  const asked = fields.filter((one) => !avalonIsSwitch(one));
   const needed = asked.filter((one) => one.need).length;
   const marksNeeded = needed <= asked.length - needed;
   return (field: AvalonEngineFormField) =>
-    needed === 0 ||
-    needed === asked.length ||
-    field.type._tag === "yesno" ||
-    field.need !== marksNeeded
+    needed === 0 || needed === asked.length || avalonIsSwitch(field) || field.need !== marksNeeded
       ? null
       : m(marksNeeded ? COPY.mustFill : COPY.mayLeave);
 }
