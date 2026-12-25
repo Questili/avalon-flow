@@ -114,6 +114,7 @@ export function EngineNotes(props: {
   const [talkOpen, setTalkOpen] = useState(false);
   const [attachmentProblem, setAttachmentProblem] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const mentionListId = useId();
@@ -145,12 +146,16 @@ export function EngineNotes(props: {
 
   const canCompose = host.online && notes.canPost && !space.paused;
   const hasContent = body.trim() !== "" || attachments.count > 0;
-  const canSend = canCompose && !notes.posting && hasContent && attachments.blockReason === null;
+  /** What is added now would be cleared with the comment on its way. */
+  const busy = notes.posting || uploading;
+  const canSend = canCompose && !busy && hasContent && attachments.blockReason === null;
 
   const submit = async () => {
     if (!canSend) return;
     setAttachmentProblem(null);
+    setUploading(true);
     const settled = await attachments.settle();
+    setUploading(false);
     if (settled._tag === "blocked") {
       setAttachmentProblem(settled.reason);
       return;
@@ -201,7 +206,7 @@ export function EngineNotes(props: {
     const files = [...event.clipboardData.files];
     if (files.length === 0) return;
     event.preventDefault();
-    void attachments.add(files);
+    if (!busy) void attachments.add(files);
   };
 
   const onDragOver = (event: DragEvent<HTMLFormElement>) => {
@@ -216,7 +221,7 @@ export function EngineNotes(props: {
     const files = [...event.dataTransfer.files];
     if (files.length === 0) return;
     event.preventDefault();
-    void attachments.add(files);
+    if (!busy) void attachments.add(files);
   };
 
   const canTalk = notes.canTalk && agents.length > 0 && host.online;
@@ -371,7 +376,7 @@ export function EngineNotes(props: {
                           maxLength={AVALON_ENGINE_NOTE_BODY_MAX}
                           value={body}
                           // Turned off, it would lose the keyboard.
-                          readOnly={notes.posting}
+                          readOnly={busy}
                           aria-label={m(AVALON_ENGINE_NOTES_COPY.placeholder)}
                           {...(mention === null || mention.matches.length === 0
                             ? {}
@@ -405,7 +410,9 @@ export function EngineNotes(props: {
                         <div className="flex items-center gap-1">
                           {attachments.canAttach ? (
                             <AvalonAttachButton
-                              addComposerAttachments={attachments.add}
+                              addComposerAttachments={async (files) =>
+                                !busy && attachments.add(files)
+                              }
                               focusComposer={() => textareaRef.current?.focus()}
                             />
                           ) : null}
@@ -414,13 +421,13 @@ export function EngineNotes(props: {
                           type="submit"
                           size="sm"
                           disabled={!canSend}
-                          aria-busy={notes.posting}
+                          aria-busy={busy}
                           // A tap keeps the box focused: on a phone the bottom bar would come back
                           // mid-tap and move this button out from under the finger.
                           onPointerDown={(event) => event.preventDefault()}
                         >
                           <SendHorizontalIcon />
-                          {notes.posting
+                          {busy
                             ? m(AVALON_ENGINE_NOTES_COPY.sending)
                             : m(AVALON_ENGINE_NOTES_COPY.send)}
                         </Button>
