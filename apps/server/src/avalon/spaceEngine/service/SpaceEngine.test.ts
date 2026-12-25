@@ -570,6 +570,10 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
       const adds = draft.about!.can.flatMap((one) => (one.id === "add" ? [one.kind] : []));
       assert.notInclude(adds, "payments");
       assert.include(adds, "credit_notes");
+      const leads = ({ blocks }: typeof draft) =>
+        blocks.flatMap((one) => (one._tag === "record" ? (one.lead ?? []) : []));
+      assert.deepEqual(leads(draft), ["total", "status", "due_on"]);
+      assert.deepEqual(leads(yield* page("rhea", "invoices", bill)), ["owed", "status", "due_on"]);
       // Issuing takes a number for good, so what would go out to nobody says so first.
       const issue = ({ about }: typeof draft) => about!.can.find((one) => one.id === "issue");
       assert.isUndefined(issue(draft)!.blanks);

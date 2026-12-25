@@ -22,6 +22,7 @@ import {
   columnOf,
   factCells,
   factsOf,
+  heldToNothing,
   fitting,
   isPast,
   mentionsMe,
@@ -503,7 +504,21 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
     ).filter(
       (name) => name !== "stage" && name !== kind.title[0] && room.rights.reads(about.kind, name),
     );
-    const lead = held.flatMap(({ block }) => block.lead ?? []).filter((one) => names.includes(one));
+    const led = held.flatMap(({ block }) => block.lead ?? []).filter((one) => names.includes(one));
+    // What is left is nothing before a record begins and once it is done: its next amount says more.
+    const settled = heldToNothing(kind.done).find(
+      ({ name }) => led.includes(name) && about.cells[name] === 0,
+    )?.name;
+    const instead = names.find((name) => {
+      const type = kind.values[name]?.node.ty ?? kind.fields[name]?.ty;
+      return (
+        type?.t === "money" && typeof about.cells[name] === "number" && about.cells[name] !== 0
+      );
+    });
+    const lead =
+      settled === undefined || instead === undefined
+        ? led
+        : [...new Set(led.map((name) => (name === settled ? instead : name)))];
     leading = lead;
     blocks.push({
       rank: RANK.record,

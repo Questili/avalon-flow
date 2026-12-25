@@ -20,7 +20,7 @@ import { addDate } from "../reader.ts";
 import { heldIn, withAlso } from "../roles.ts";
 import { companyFacts } from "../service/companyFacts.ts";
 import { outlinesFor } from "../service/compose.ts";
-import { PRIVATE } from "../service/shapes.ts";
+import { heldToNothing, PRIVATE } from "../service/shapes.ts";
 import { spaceStore } from "../service/SpaceRecords.ts";
 import { kindWords } from "../service/words.ts";
 import * as Sight from "../sight.ts";
@@ -342,24 +342,6 @@ type WaitRow = {
   readonly title: string | number | null;
   readonly about: ReadonlyArray<string | null>;
   readonly amount: AvalonSignedMoney | undefined;
-};
-/** The record's own amount a rule holds to nothing: never one inside a sum or through a link. */
-const heldToNothing = (rule: Node | undefined): ReadonlyArray<Node & { op: "field" | "value" }> => {
-  switch (rule?.op) {
-    case "and":
-    case "or":
-      return [...heldToNothing(rule.a), ...heldToNothing(rule.b)];
-    case "not":
-      return heldToNothing(rule.a);
-    case "cmp": {
-      const isNothing = (one: Node) => one.op === "lit" && one.v === 0;
-      const left = isNothing(rule.b) ? rule.a : isNothing(rule.a) ? rule.b : undefined;
-      if (left?.op !== "value" && left?.op !== "field") return [];
-      return left.ty.t === "money" && left.ty.cur !== "each" ? [left] : [];
-    }
-    default:
-      return [];
-  }
 };
 /**
  * The amount a wait is for: the one its own `while`, else what its kind is done by, holds to
