@@ -977,8 +977,8 @@ export const AVALON_COUNTRY_ASK = {
 
 /** The same question asked at the first amount somebody types, before there is a currency for it. */
 export const AVALON_COUNTRY_FIRST = {
-  question: msg("Which country is your company in?"),
-  others: msg("An owner needs to choose the company's country before an amount can be saved."),
+  question: msg("Which country are you in?"),
+  others: msg("An owner needs to choose your country before an amount can be saved."),
 };
 
 /** How a country card closed, in one line. */

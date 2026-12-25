@@ -62,11 +62,11 @@ export const AVALON_MONEY = {
   /** A company made new records no money until its country is chosen (`countryNeeded`). */
   countryFirst: {
     title: "Choose your country",
-    detail: "Choose your company's country first, so amounts, tax and dates read right.",
+    detail: "Amounts, tax and dates follow it.",
   },
   countryFirstMember: {
     title: "Not set up yet",
-    detail: "An owner chooses the company's country first, so amounts, tax and dates read right.",
+    detail: "An owner chooses your country first. Amounts, tax and dates follow it.",
   },
   chooseCountry: "Open Company details",
   /** Cash in the bank, as one line, before Avalon has any statement or recorded money to show. */
