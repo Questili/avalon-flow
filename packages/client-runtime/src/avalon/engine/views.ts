@@ -13,6 +13,7 @@ import type {
   AvalonEngineViewsListInput,
   AvalonEngineViewsState,
 } from "@t3tools/contracts";
+import { useAtomValue } from "@effect/atom-react";
 import type { Atom } from "effect/reactivity";
 import { useEffect, useRef, useState } from "react";
 
@@ -35,6 +36,7 @@ import {
   avalonViewQuery,
   type AvalonViewQuery,
 } from "./lists.ts";
+import { avalonOwnSeqAtom } from "./own.ts";
 
 const TYPING_MS = 250;
 const NONE: ReadonlySet<string> = new Set();
@@ -99,6 +101,31 @@ interface QueryFailure {
   readonly key: string;
   readonly problem: string;
   readonly retry: boolean;
+}
+
+export interface AvalonListRead {
+  readonly base: unknown;
+  readonly seq: number;
+  /** The reader's own newest save, whose rows were asked for without waiting for the page. */
+  readonly own: number;
+  /** Moves when the list has to be read. */
+  readonly n: number;
+}
+
+/**
+ * The next read of a list, or the same one while nothing asks for another. The reader's own save asks
+ * for its rows beside the page rather than after it, and the page that then arrives with that save
+ * doesn't ask again.
+ */
+export function avalonListRead(
+  last: AvalonListRead,
+  now: Omit<AvalonListRead, "n">,
+): AvalonListRead {
+  if (last.base === now.base && last.seq === now.seq && last.own === now.own) return last;
+  const ahead = now.own > last.own && now.own > now.seq;
+  const caughtUp = now.seq > last.seq && now.seq <= last.own;
+  const moved = last.base !== now.base || last.seq !== now.seq;
+  return { ...now, n: ahead || (moved && !caughtUp) ? last.n + 1 : last.n };
 }
 
 interface HeldRows {
@@ -197,6 +224,11 @@ export function makeAvalonEngineViewsHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     // Whoever left and came back sees what is true now, not what stood under their finger then.
     const { active } = useAvalonLiveScope(target);
     if (!active && held !== null) setHeld(null);
+    const ownSeq = useAtomValue(avalonOwnSeqAtom(environmentId, orgId));
+    const [lastRead, setLastRead] = useState<AvalonListRead>({ base, seq, own: ownSeq, n: 0 });
+    const read = avalonListRead(lastRead, { base, seq, own: active ? ownSeq : lastRead.own });
+    if (read !== lastRead) setLastRead(read);
+    const turn = read.n;
 
     const placeKey = live
       ? JSON.stringify([
@@ -370,7 +402,7 @@ export function makeAvalonEngineViewsHooks<R, ER>(app: AvalonHookApp<R, ER>) {
             }),
         });
       const runQuery = async () => {
-        const read = JSON.stringify([fullKey, seq]);
+        const read = JSON.stringify([fullKey, turn]);
         const already = avalonPagesHeld(answerRef.current, { read, pages });
         let acc = already.block;
         let lastViews: ReadonlyArray<AvalonEngineViewMode> = fallbackCaps.views;
@@ -431,8 +463,8 @@ export function makeAvalonEngineViewsHooks<R, ER>(app: AvalonHookApp<R, ER>) {
       pages,
       fullKey,
       queryKey,
-      base,
-      seq,
+      base.id,
+      turn,
       attempt,
       environmentId,
       orgId,

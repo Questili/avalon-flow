@@ -30,6 +30,7 @@ import {
   avalonEngineSightSummary,
   makeAvalonEngineLivePages,
 } from "./live.ts";
+import { avalonOwnStarts } from "./own.ts";
 import { AVALON_ENGINE_SAMPLES } from "./samples.testkit.ts";
 
 const environmentId = EnvironmentId.make("live-host");
@@ -185,6 +186,18 @@ describe("Space live client (E4, E13, E14)", () => {
             after: "v1.opaque-5",
           });
           expect(host.reads).toBe(3);
+
+          // News of a change made here is read without the wait that gathers everybody else's.
+          avalonOwnStarts(orgId, [{ do: "reverse", id: "tasks:7" }]);
+          yield* push({
+            _tag: "changed",
+            cursor: "v1.opaque-7",
+            kinds: ["tasks"],
+            records: ["tasks:7"],
+            definition: false,
+          });
+          yield* settle;
+          expect(host.reads).toBe(4);
         }),
       ),
   );

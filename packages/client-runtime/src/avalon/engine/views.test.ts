@@ -11,6 +11,7 @@ import {
   avalonViewNarrowed,
   avalonViewQuery,
 } from "./lists.ts";
+import { avalonListRead } from "./views.ts";
 import { avalonRangeRead, avalonRangeText, avalonViewLook } from "./viewLook.ts";
 
 const makeBlock = (over: Partial<AvalonEngineListBlock> = {}): AvalonEngineListBlock => ({
@@ -257,6 +258,19 @@ describe("lists & views helpers", () => {
 });
 
 describe("the reader's own save", () => {
+  it("reads its rows once, beside the page, and everybody else's after it", () => {
+    const base = {};
+    const start = { base, seq: 10, own: 0, n: 0 };
+    const saved = avalonListRead(start, { base, seq: 10, own: 11 });
+    expect(saved.n).toBe(1);
+    const paged = avalonListRead(saved, { base: {}, seq: 11, own: 11 });
+    expect(paged.n).toBe(1);
+    expect(avalonListRead(paged, { base: {}, seq: 12, own: 11 }).n).toBe(2);
+    // The page was there first, and had it already.
+    const ahead = avalonListRead(start, { base: {}, seq: 11, own: 0 });
+    expect(avalonListRead(ahead, { ...ahead, own: 11 }).n).toBe(1);
+  });
+
   it("stands for a row until the page and every list have it", () => {
     const row = { ...makeBlock(), rows: [{ id: "t1", rev: 3 } as AvalonEngineRow] };
     const lists = [{ block: row, gone: new Set<string>() }];

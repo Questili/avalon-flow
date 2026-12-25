@@ -37,6 +37,7 @@ import {
 import { makeAvalonEngineTaps, type AvalonEngineAnswer } from "./act.ts";
 import { makeAvalonEngineClient } from "./engineClient.ts";
 import { makeAvalonEngineLiveHooks } from "./live.ts";
+import { avalonOwnSaved, avalonOwnStarts } from "./own.ts";
 import { avalonPickRead, type AvalonPickNear } from "./picks.ts";
 import { useAvalonPicks } from "./pickHooks.ts";
 import {
@@ -418,8 +419,10 @@ export function makeAvalonEngineHooks<R, ER>(app: AvalonHookApp<R, ER>) {
       undoes?: number,
     ) => {
       setBusy(true);
+      avalonOwnStarts(orgId, commands);
       try {
         const said = await tapFor(commands, uploads, undoes).run();
+        if (said._tag === "done") avalonOwnSaved(app.registry, { environmentId, orgId }, said);
         setAnswer(said);
         return said;
       } finally {

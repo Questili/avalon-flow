@@ -1,0 +1,40 @@
+// oxlint-disable effecttsgo/global-date -- Read by React handlers and a stream's fold, outside an Effect runtime.
+import type { AvalonEngineCommand, AvalonOrgId, EnvironmentId } from "@t3tools/contracts";
+import { Atom, type AtomRegistry } from "effect/reactivity";
+
+/** How long the host may take to tell of a change made here before it is anyone's again. */
+const TELLS_MS = 10_000;
+const told = new Map<string, number>();
+const keyOf = (orgId: string, id: string) => `${orgId}:${id}`;
+
+/** The newest change this person saved in a company, by its `seq`: 0 before there is one. */
+const seqAtom = Atom.family((_company: string) => Atom.make(0).pipe(Atom.keepAlive));
+export const avalonOwnSeqAtom = (environmentId: EnvironmentId, orgId: AvalonOrgId) =>
+  seqAtom(JSON.stringify([environmentId, orgId]));
+
+/** Records about to be changed from here, whose news is read at once instead of being gathered. */
+export function avalonOwnStarts(
+  orgId: AvalonOrgId,
+  commands: ReadonlyArray<AvalonEngineCommand>,
+  now = Date.now(),
+) {
+  for (const [key, until] of told) if (until < now) told.delete(key);
+  for (const command of commands)
+    if (command.do !== "add") told.set(keyOf(orgId, command.id), now + TELLS_MS);
+}
+
+export function avalonOwnSaved(
+  registry: AtomRegistry.AtomRegistry,
+  at: { readonly environmentId: EnvironmentId; readonly orgId: AvalonOrgId },
+  answer: { readonly seq: number; readonly wrote: ReadonlyArray<{ readonly id: string }> },
+  now = Date.now(),
+) {
+  for (const { id } of answer.wrote) told.set(keyOf(at.orgId, id), now + TELLS_MS);
+  registry.update(avalonOwnSeqAtom(at.environmentId, at.orgId), (seq) => Math.max(seq, answer.seq));
+}
+
+export const avalonIsOwn = (
+  orgId: AvalonOrgId,
+  records: ReadonlyArray<string>,
+  now = Date.now(),
+): boolean => records.some((id) => (told.get(keyOf(orgId, id)) ?? 0) > now);
