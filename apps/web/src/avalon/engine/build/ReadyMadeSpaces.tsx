@@ -155,7 +155,7 @@ export function ReadyMadeSpaces(props: {
   };
   const opens =
     "flex min-w-0 flex-1 items-center gap-3 rounded-sm text-start outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
-  const { drafts, offered } = avalonReadyMade(
+  const { drafts, offered, hasChoices } = avalonReadyMade(
     starters._tag === "ready" ? starters.value.starters : [],
     props.withDrafts === true ? shown.drafts : [],
   );
@@ -217,7 +217,7 @@ export function ReadyMadeSpaces(props: {
           </li>
         ))}
         <li className="flex flex-col gap-2 px-4 py-3">
-          <SomethingElse target={target} onDone={onDone} />
+          <SomethingElse target={target} hasChoices={hasChoices} onDone={onDone} />
         </li>
       </ul>
     </div>
@@ -225,8 +225,12 @@ export function ReadyMadeSpaces(props: {
 }
 
 /** Says what to keep track of to the Chief of staff. Without an AI account it signs one in first. */
-function SomethingElse(props: { readonly target: AvalonWorkTarget; readonly onDone: () => void }) {
-  const { target, onDone } = props;
+function SomethingElse(props: {
+  readonly target: AvalonWorkTarget;
+  readonly hasChoices: boolean;
+  readonly onDone: () => void;
+}) {
+  const { target, hasChoices, onDone } = props;
   const { environmentId, orgId } = target;
   const m = useMessages();
   const navigate = useNavigate();
@@ -235,6 +239,7 @@ function SomethingElse(props: { readonly target: AvalonWorkTarget; readonly onDo
   const { checking, offered } = useAvalonAgentModels(environmentId);
   const canSignIn = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const stuck = tellChief === null && offered.length === 0 && !checking && !canSignIn;
+  const askLabel = m(AVALON_ENGINE_PAGE_COPY.newSpaceAsk);
   const submit = async () => {
     if (ask.words.trim() === "") return;
     if (tellChief !== null) return void ((await ask.send()) && onDone());
@@ -252,15 +257,18 @@ function SomethingElse(props: { readonly target: AvalonWorkTarget; readonly onDo
         void submit();
       }}
     >
-      <label htmlFor="avalon-new-space-words" className="text-sm font-medium text-foreground">
-        {m(COPY.other)}
-      </label>
+      {hasChoices ? (
+        <label htmlFor="avalon-new-space-words" className="text-sm font-medium text-foreground">
+          {m(COPY.other)}
+        </label>
+      ) : null}
       <Textarea
         id="avalon-new-space-words"
         rows={2}
         value={ask.words}
         disabled={ask.busy || stuck}
-        placeholder={m(AVALON_ENGINE_PAGE_COPY.newSpaceAsk)}
+        aria-label={hasChoices ? undefined : askLabel}
+        placeholder={askLabel}
         onChange={(event) => ask.setWords(event.target.value)}
         onKeyDown={(event) => {
           if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {

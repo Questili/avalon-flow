@@ -96,7 +96,7 @@ export function AvalonReadyMadeSpaces(props: {
   const starters = useAvalonEngineStarters(target, owner);
   const shown = useAtomValue(avalonEngineShownAtom(target));
   const adds = useAddReadyMade(target);
-  const { drafts, offered } = avalonReadyMade(
+  const { drafts, offered, hasChoices } = avalonReadyMade(
     starters._tag === "ready" ? starters.value.starters : [],
     props.withDrafts === true ? shown.drafts : [],
   );
@@ -119,7 +119,7 @@ export function AvalonReadyMadeSpaces(props: {
           }}
         />
       ) : null}
-      {drafts.length + offered.length === 0 ? null : (
+      {!hasChoices ? null : (
         <ListSection>
           {drafts.map((draft) => (
             <ListRow
@@ -181,7 +181,7 @@ export function AvalonReadyMadeSpaces(props: {
           )}
         </ListSection>
       )}
-      <SomethingElse target={target} />
+      <SomethingElse target={target} hasChoices={hasChoices} />
     </>
   );
 }
@@ -199,7 +199,13 @@ export function AddingReadyMade() {
 }
 
 /** Says what to keep track of to the Chief of staff. Without an AI account it signs one in first. */
-function SomethingElse({ target }: { readonly target: AvalonWorkTarget }) {
+function SomethingElse({
+  target,
+  hasChoices,
+}: {
+  readonly target: AvalonWorkTarget;
+  readonly hasChoices: boolean;
+}) {
   const { environmentId } = target;
   const navigation = useNavigation();
   const m = useMessages();
@@ -230,7 +236,7 @@ function SomethingElse({ target }: { readonly target: AvalonWorkTarget }) {
   return (
     <View ref={block} collapsable={false} className="gap-3">
       <ListSection
-        title={m(COPY.other)}
+        {...(hasChoices ? { title: m(COPY.other) } : {})}
         {...(stuck ? { footer: m(avalonLeadNoModel(false).detail) } : {})}
       >
         <AvalonWorkAboveKeyboard value={lift}>
