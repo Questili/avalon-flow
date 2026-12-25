@@ -187,6 +187,17 @@ restore_print_summary() {
   fi
 }
 
+# The database holds agents' folders by their full path, so on a host whose account has another home (one set
+# up as Kin, restored under avalon) no agent starts until the old name leads here.
+restore_note_old_home() {
+  local was
+  was="$(sqlite3 -readonly "$1" "PRAGMA trusted_schema=OFF; SELECT workspace_root FROM projection_projects WHERE workspace_root LIKE '%/.t3/userdata/kin/%' LIMIT 1;" 2>/dev/null)" || return 0
+  was="${was%%/.t3/userdata/kin/*}"
+  if [ -n "$was" ] && [ ! "$was" -ef "$HOME" ]; then
+    echo "Note: this company lived in $was, and its agents can't start until that name leads here. As root: ln -sT $HOME $was"
+  fi
+}
+
 restore_stop_services() {
   user_bus
   if [ "$(systemctl --user show -P ActiveState avalon-server 2>/dev/null || true)" = active ]; then
@@ -524,6 +535,7 @@ restore_main() (
   restore_print_summary "$source_dir" "$userdata" "$env_state" "$RESTORE_RECOVERY"
   [ -f "$source_dir/files.txt" ] ||
     echo "Note: this copy has no list of its files, so nothing can tell whether one was missing. Check the counts above."
+  restore_note_old_home "$userdata/statev2.sqlite"
   if lists_unseen; then
     # Started here, a newer build could bring the database past what the build that moves them reads.
     echo "Restore succeeded. Services left stopped: this backup is from before the lists moved into Spaces. Everything in them is here, but nobody sees it in the installed build until they move: $RESTORE_CHECKOUT/ops/avalon/host/update.sh $LAST_TO_MOVE --rehearse"

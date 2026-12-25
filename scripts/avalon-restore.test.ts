@@ -316,7 +316,7 @@ echo "enables_after_nostart=$(grep -c ' enable ' "$HOME/calls" || true)"
   );
 
   it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
-    "refuses a backup with newer migration heads than the installed build, and notes when a backup is older",
+    "refuses a backup with newer migration heads than the installed build, and notes when a backup is older or its account had another home",
     () => {
       const { out, stdout, said, status } = onFakeHost(String.raw`
 # 1. Newer Avalon migration head (99999 > 294)
@@ -332,9 +332,10 @@ set +e; (restore_main "$HOME/newer-t3" --replace-existing); echo "newer_t3=$?"; 
 echo "calls_after_newer=$([ -f "$HOME/calls" ] && wc -l <"$HOME/calls" || echo 0)"
 echo "stage_leftovers=$(ls -1d "$HOME/.t3"/.restore-stage.* 2>/dev/null | wc -l)"
 
-# 3. Older migration head (290 < 294) succeeds and prints a note
+# 3. Older migration head (290 < 294) succeeds and prints a note, as does an account that had another home
 cp -a "$BACKUP_DIR_PATH" "$HOME/older-avalon"
-sqlite3 "$HOME/older-avalon/userdata/statev2.sqlite" "UPDATE avalon_sql_migrations SET migration_id = 290 WHERE migration_id = 294;"
+sqlite3 "$HOME/older-avalon/userdata/statev2.sqlite" "UPDATE avalon_sql_migrations SET migration_id = 290 WHERE migration_id = 294;
+  CREATE TABLE projection_projects (workspace_root TEXT); INSERT INTO projection_projects VALUES ('/home/kin/.t3/userdata/kin/org-1/lead');"
 restore_main "$HOME/older-avalon" --replace-existing
 echo "older_avalon=$?"
 `);
@@ -345,6 +346,7 @@ echo "older_avalon=$?"
       expect(out, said).toContain("stage_leftovers=0");
       expect(out, said).toContain("older_avalon=0");
       expect(stdout).toMatch(/80\/K290.*80\/K294.*migrate forward/);
+      expect(stdout).toMatch(/lived in \/home\/kin, .* As root: ln -sT \S+ \/home\/kin\n/);
     },
   );
 
