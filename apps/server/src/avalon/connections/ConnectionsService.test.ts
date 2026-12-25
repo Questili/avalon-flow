@@ -540,6 +540,8 @@ type Hooks = {
   beforeCard?: Effect.Effect<void> | undefined;
   beforeKeyRead?: Effect.Effect<void> | undefined;
   beforeSignInRead?: Effect.Effect<void> | undefined;
+  /** Runs as each sweep of the keys ends. */
+  readonly swept?: Effect.Effect<void>;
 };
 const once = (hooks: Hooks, name: "beforeKeyRead" | "beforeSignInRead") =>
   Effect.suspend(() => {
@@ -568,6 +570,8 @@ const secretsFor = (hooks: Hooks) =>
         getSignIn: (connectionId) =>
           once(hooks, "beforeSignInRead").pipe(Effect.andThen(getSignIn(connectionId))),
         setSignIn,
+        removeStatementPasswords: () =>
+          real.removeStatementPasswords().pipe(Effect.andThen(hooks.swept ?? Effect.void)),
       });
     }),
   ).pipe(Layer.provide(ConnectionSecrets.layer));
@@ -674,6 +678,7 @@ const layerWithRefreshes = <R>(
   refreshes: Layer.Layer<R, never, SqlClient.SqlClient>,
   cards: Array<Card> = [],
   hooks: Hooks = {},
+  database = sqlite,
 ) =>
   Connections.layer.pipe(
     Layer.provide(Layer.succeed(AvalonDecisionModel, safeTestDecisionModel)),
@@ -691,7 +696,7 @@ const layerWithRefreshes = <R>(
     Layer.provideMerge(refreshes),
     Layer.provide(AvalonEventQueue.layer),
     Layer.provideMerge(AvalonPersistence.layer),
-    Layer.provideMerge(sqlite),
+    Layer.provideMerge(database),
     Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ AVALON_ENABLED: true }))),
     Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-connections-" })),
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, PlatformCrypto.layer)),
@@ -2232,6 +2237,55 @@ describe("AvalonConnections", () => {
       }).pipe(Effect.provide(layerFor(fake, [])), Effect.provideService(InsideEgress, inside));
     }).pipe(Effect.scoped);
   });
+
+  it.effect("the daily clean-up leaves the key of a connection still being added", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFake(BASE);
+      const sweeps = yield* Queue.unbounded<void>();
+      const reached = Promise.withResolvers<void>();
+      const answers = Promise.withResolvers<void>();
+      const slow = Object.assign(
+        async (...args: Parameters<typeof globalThis.fetch>) => {
+          reached.resolve();
+          await answers.promise;
+          return fake.fetch(...args);
+        },
+        { preconnect: () => {} },
+      );
+      const swept = Queue.offer(sweeps, undefined).pipe(Effect.asVoid);
+      yield* Effect.gen(function* () {
+        yield* seed;
+        yield* Queue.take(sweeps);
+        const fs = yield* FileSystem.FileSystem;
+        const { secretsDir } = yield* ServerConfig;
+        const keyFile = (id: string) => `${secretsDir}/${STORED_ID.connectionDash}${id}.bin`;
+        const left = keyFile(`conn_${"a".repeat(24)}`);
+        yield* fs.writeFileString(left, "an add the server died in");
+        yield* TestClock.adjust("86395 seconds");
+        const adding = yield* Effect.forkChild(addPosthog);
+        yield* Effect.promise(() => reached.promise);
+        yield* TestClock.adjust("5 seconds");
+        yield* Queue.take(sweeps);
+        answers.resolve();
+        const id = (yield* Fiber.join(adding)).connection.connectionId;
+        assert.isTrue(yield* fs.exists(keyFile(id)));
+        yield* TestClock.adjust("1 day");
+        yield* Queue.take(sweeps);
+        assert.isTrue(yield* fs.exists(keyFile(id)));
+        assert.isFalse(yield* fs.exists(left));
+      }).pipe(
+        Effect.provide(
+          layerWithRefreshes(
+            { fetch: slow },
+            Layer.empty,
+            [],
+            { swept },
+            makeMigratedSqliteLayer({ backgroundLoops: true }),
+          ),
+        ),
+      );
+    }).pipe(Effect.scoped),
+  );
 
   it.effect("removes a connection: agents stop at once and the key goes", () =>
     withFake(BASE, (_fake, touches) =>

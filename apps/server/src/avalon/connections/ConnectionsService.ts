@@ -9382,25 +9382,33 @@ const make = Effect.gen(function* () {
     return { status: "saved" as const, connection: label };
   }, settle);
 
-  // A key whose add never committed, or whose removal failed half way, has no row: it goes. The
-  // removed row is the durable record; this sweep, at start and daily, finishes what it says.
+  const runDailyLoops = yield* backgroundLoopsEnabled;
+  // Taken before anyone can add a connection. A key is saved ahead of its row, while the service is
+  // asked for its tools, so one with no row goes only if it was already there at the look before.
+  let seenKeys: ReadonlySet<string> = new Set(
+    runDailyLoops ? yield* secrets.stored().pipe(Effect.orElseSucceed(() => [])) : [],
+  );
+  // A key whose add never committed, or whose removal failed half way, goes. The removed row is
+  // the durable record; this sweep, at start and daily, finishes what it says.
   const sweepKeys = Effect.gen(function* () {
+    const stored = yield* secrets.stored();
     // A scan over every org: secrets aren't kept per org.
-    const live = new Set(
-      (yield* sql<{ connectionId: string }>`SELECT connection_id AS "connectionId"
-        FROM avalon_connections WHERE removed_at IS NULL ORDER BY connection_id`).map(
-        (row) => row.connectionId,
+    const removed = new Map(
+      (yield* sql<{ connectionId: string; removed: number }>`SELECT connection_id AS "connectionId",
+        MIN(removed_at IS NOT NULL) AS "removed" FROM avalon_connections GROUP BY connection_id`).map(
+        (row) => [row.connectionId, row.removed === 1],
       ),
     );
-    for (const connectionId of yield* secrets.stored())
-      if (!live.has(connectionId)) yield* secrets.remove(connectionId);
+    for (const connectionId of stored)
+      if (removed.get(connectionId) ?? seenKeys.has(connectionId))
+        yield* secrets.remove(connectionId);
+    seenKeys = new Set(stored);
     yield* secrets.removeStatementPasswords();
   }).pipe(
     Effect.catchCause((cause) =>
       Effect.logWarning("Avalon connection key sweep failed", { cause }),
     ),
   );
-  const runDailyLoops = yield* backgroundLoopsEnabled;
   if (runDailyLoops)
     yield* Effect.forkScoped(sweepKeys.pipe(Effect.repeat(Schedule.spaced(Duration.days(1)))));
 
