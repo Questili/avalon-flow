@@ -424,6 +424,8 @@ export type AvalonThreadStatus = "needsYou" | "stalled" | "covered" | "quiet";
 
 /** A teammate's answer unanswered this long is stalled. */
 export const AVALON_WAITS_FOR_STALLED_MS = 24 * 60 * 60_000;
+/** The host marks a run quiet after two minutes; a long command is often that quiet, so lists wait. */
+const WORK_STALLED_MS = 10 * 60_000;
 
 /** Why a chat or waiting group is stalled: a run with no progress, or someone's unanswered ask. */
 export type AvalonStalledReason =
@@ -483,7 +485,7 @@ export function avalonThreadStalledReason(input: {
     return { kind: "waitsFor", ...oldestAsk };
   if (input.working && chat.stalledSince !== undefined) {
     const sinceMs = Date.parse(chat.stalledSince);
-    if (!Number.isNaN(sinceMs)) return { kind: "work", sinceMs };
+    if (now - sinceMs >= WORK_STALLED_MS) return { kind: "work", sinceMs };
   }
   return null;
 }

@@ -944,6 +944,7 @@ describe("avalonThreadStatus", () => {
     expect(status("mine", asked)).toBe("needsYou");
     expect(status("hers", asked + 60_000)).toBe("covered");
     expect(status("hers", asked + AVALON_WAITS_FOR_STALLED_MS)).toBe("stalled");
+    expect(status("stalled-agent", Date.parse(stalledAt) + 3 * 60_000)).toBe("covered");
     expect(status("stalled-agent", Date.parse(stalledAt) + 35 * 60_000)).toBe("stalled");
     expect(status("quiet", asked + AVALON_WAITS_FOR_STALLED_MS)).toBe("quiet");
 
