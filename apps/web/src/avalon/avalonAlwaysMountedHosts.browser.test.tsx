@@ -29,6 +29,8 @@ vi.mock(import("../state/threads"), async (importOriginal) => {
   };
 });
 
+import { installFakeEnvironment } from "../../test/fakeEnvironment";
+import { openApp } from "../../test/openApp";
 import { act, render, stubGlobal } from "../../test/render";
 import { ConfirmDialogHost } from "../components/ConfirmDialogHost";
 import { DesktopAppActivationCoordinator } from "../components/desktop/DesktopAppActivationCoordinator";
@@ -74,7 +76,8 @@ function desktopBridge() {
 describe("hosts every route keeps, on a company route", () => {
   it("a confirmation shows its dialog over Chats", async () => {
     resetConfirmDialogForTests();
-    await using _screen = await render(<ConfirmDialogHost />, ON_AVALON);
+    using _environment = installFakeEnvironment([]);
+    await using _app = await openApp("/avalon");
     let answer: Promise<boolean> | undefined;
     await act(() => {
       answer = requestConfirmDialog("Invented: archive the studio thread?");

@@ -1,3 +1,4 @@
+// Sources: chat/privateDocs.ts, chat/AvalonChatRepository.ts, lead/LeadPrompt.ts.
 // A sender and one arbitrary other active human: any violating reader can be
 // chosen as that witness. Direct means one human and an agent. Places are
 // independent for each member; ordinary includes a readable project doc.

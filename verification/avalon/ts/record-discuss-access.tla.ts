@@ -1,3 +1,4 @@
+// Sources: work/taskDiscuss.ts, spaceEngine/service/chatRefs.ts, chat/memberAccess.ts.
 // One arbitrary entry and teammate, their agent, and the owner. The cutoff is
 // relative to this entry's creation. Every change commits together with pruning.
 type Gate =

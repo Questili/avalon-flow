@@ -6,7 +6,7 @@ import * as NodeURL from "node:url";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { extractSourceCitations, verifySourceCitations } from "./avalon-tla-ts.ts";
+import { checkerVerdict, extractSourceCitations, verifySourceCitations } from "./avalon-tla-ts.ts";
 
 const ROOT = NodePath.resolve(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)), "..");
 const TS_MODELS_DIR = NodePath.join(ROOT, "verification", "avalon", "ts");
@@ -50,7 +50,22 @@ describe("avalon-tla-ts source citation drift guard", () => {
     }
   });
 
-  it("verifies every committed verification/avalon/ts/*.tla.ts model has zero stale source citations", () => {
+  it("requires a citation unless a model explicitly checks a design", () => {
+    const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "avalon-tla-ts-drift-"));
+    try {
+      const model = { name: "uncited", filePath: NodePath.join(dir, "uncited.tla.ts") };
+      NodeFS.writeFileSync(model.filePath, 'const text = "@design-only";');
+      expect(verifySourceCitations([model], dir)).toEqual([
+        { model: model.name, filePath: model.filePath, citation: null },
+      ]);
+      NodeFS.writeFileSync(model.filePath, "// @design-only\n");
+      expect(verifySourceCitations([model], dir)).toEqual([]);
+    } finally {
+      NodeFS.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("checks citation coverage and drift for every committed model", () => {
     const models = NodeFS.readdirSync(TS_MODELS_DIR)
       .filter((name) => name.endsWith(".tla.ts"))
       .toSorted()
@@ -62,4 +77,18 @@ describe("avalon-tla-ts source citation drift guard", () => {
     expect(models.length).toBeGreaterThanOrEqual(25);
     expect(verifySourceCitations(models, ROOT)).toEqual([]);
   });
+});
+
+it("rejects successful checker runs without a transition beyond the initial states", () => {
+  const success = "Model checking completed. No error has been found.";
+  const output = (states: number, depth: number) =>
+    [
+      success,
+      `4 states generated, ${states} distinct states found, 0 states left on queue.`,
+      `The depth of the complete state graph search is ${depth}.`,
+    ].join("\n");
+  expect(checkerVerdict(0, success).passed).toBe(false);
+  expect(checkerVerdict(0, output(1, 1)).passed).toBe(false);
+  expect(checkerVerdict(0, output(4, 1)).passed).toBe(false);
+  expect(checkerVerdict(0, output(2, 2)).passed).toBe(true);
 });
