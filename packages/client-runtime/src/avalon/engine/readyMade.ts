@@ -6,7 +6,7 @@ import { AVALON_NOT_LIVE_YET } from "./drafts.ts";
 export const AVALON_READY_MADE_COPY = {
   newSpace: msg("New Space"),
   add: msg("Add"),
-  adding: msg("Getting it ready"),
+  adding: msg({ context: "a ready-made Space is being added" })`Adding`,
   other: msg("Something else"),
   send: msg("Ask Chief of staff"),
   open: msg("Open"),

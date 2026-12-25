@@ -8,7 +8,7 @@ import {
   CollapsibleTrigger,
 } from "../../../components/ui/collapsible";
 import { SpaceCount, SpaceSurface } from "../../space/surfaces";
-import { EngineChangeLines } from "../EngineDraft";
+import { EngineChangeLines } from "../EngineChangeCard";
 
 /** What the last save changed in a Space nobody uses yet. */
 export function DraftChangesCard({ lines }: { readonly lines: ReadonlyArray<string> }) {

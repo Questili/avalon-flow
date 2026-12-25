@@ -95,6 +95,7 @@ import { TimeMark } from "../../../components/ui/TimeMark";
 import { useContentBottomInset } from "../../../components/ui/useBarInset";
 import { useHardwareBack } from "../../../lib/backHandler";
 import { useNowMinuteMs } from "../../../lib/clock";
+import { cn } from "../../../lib/cn";
 import { NativeScrollView } from "../../../native/NativeScrollViewMarker";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
@@ -315,8 +316,9 @@ function Page(
     }),
   });
   const whole = isShort ? plain : read;
-  const calm = avalonCalmTotals(whole);
-  const look = allTotals ? whole : calm.look;
+  const searching = typed.trim() !== "";
+  const calm = avalonCalmTotals(whole, searching);
+  const look = allTotals && !searching ? whole : calm.look;
   const tabs = useAvalonPageTabs(look, page.seq, props.landed ?? null, stacked);
   const alone = look.blocks.find((block) => block._tag === "list" && block.id === opened);
   const can = stacked && alone?._tag === "list" ? avalonTabActs(look.can, alone) : tabs.can;
@@ -340,7 +342,7 @@ function Page(
     `${clock.isoDay}T${two(clock.hour)}:${two(clock.minute)}`,
     {
       picked: tabs.picked,
-      searching: typed.trim() !== "",
+      searching,
       narrowed: (id) => Boolean(lists.get(id)?.query.filters?.length),
       // Choosing goes through the whole list.
       whole: choosing?.list,
@@ -1086,7 +1088,12 @@ function Page(
               )
             }
             ListHeaderComponent={
-              <View className="gap-3 px-4 pb-1">
+              <View
+                className={cn(
+                  "gap-3 px-4",
+                  !stacked && (props.notice ?? draft ?? null) !== null ? "pb-3" : "pb-1",
+                )}
+              >
                 {/* A list opened by itself leads back from the bar. */}
                 {stacked && opened === null && props.bar !== null ? (
                   <AvalonTabChips label={props.bar.label} tabs={props.bar.tabs} />

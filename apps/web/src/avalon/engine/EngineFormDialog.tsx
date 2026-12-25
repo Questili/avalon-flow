@@ -118,6 +118,8 @@ export function EngineFormDialog(props: {
   const [adding, setAdding] = useState<Adding | null>(null);
   const { uploading, onUploading } = useEngineUploading();
   const amount = country === null ? null : avalonFormAmount(can, draft);
+  /** Only somebody else can say what the amount is in, and the form says so under it. */
+  const stuck = amount !== null && country?.choose === null;
   const body = useRef<HTMLDivElement>(null);
   const { regionRef, announce } = useLiveRegion();
   /** Rows of an open record come one after another: the form stays for the next. */
@@ -177,6 +179,9 @@ export function EngineFormDialog(props: {
     if (field !== null) requestAnimationFrame(() => focus(field, why?.say));
   };
   const submit = (more = false) => {
+    // The amount waits for a country, so saving goes to that question.
+    if (amount !== null)
+      return body.current?.querySelector<HTMLElement>("[data-engine-country] input")?.focus();
     // Saving what looks the same is still the save that was asked for.
     if (same === null) again.current = more;
     setTried(true);
@@ -252,7 +257,7 @@ export function EngineFormDialog(props: {
             ? gt`You can't change this from this device.`
             : uploading
               ? m(AVALON_ENGINE_FILES.waits)
-              : props.idle === true || amount !== null
+              : props.idle === true || stuck
                 ? ""
                 : null
       }
@@ -264,7 +269,7 @@ export function EngineFormDialog(props: {
           <Button
             type="button"
             variant="outline"
-            disabled={busy || uploading || !host.online || !host.may}
+            disabled={busy || uploading || stuck || !host.online || !host.may}
             onClick={() => submit(true)}
           >
             {m(AVALON_ENGINE_COPY.addAnother)}

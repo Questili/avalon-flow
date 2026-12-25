@@ -23,6 +23,11 @@ export function Button(props: ButtonProps) {
   const typography = useScaledTextRole("footnote");
   const { scale, mediumIconSize } = useAndroidControlSizing();
   const tone = props.tone ?? "secondary";
+  // The grey fill is nearly the page's own colour, so an edge shows where the button is.
+  const edged =
+    tone === "secondary" ||
+    tone === "outline" ||
+    (tone !== "text" && Boolean(props.disabled || props.loading));
   const Component =
     tone === "text" ? TextButton : tone === "secondary" ? FilledTonalButton : ComposeButton;
   const containerColor =
@@ -61,15 +66,17 @@ export function Button(props: ButtonProps) {
       }}
       style={[
         props.fullWidth ? { width: "100%" } : { alignSelf: "flex-start" },
-        tone === "outline" && {
+        edged && {
           borderWidth: 1,
           borderColor: colors["--color-secondary-border"],
           borderRadius: 999,
         },
-        props.disabled && { opacity: 0.5 },
       ]}
     >
-      <View importantForAccessibility="no-hide-descendants">
+      <View
+        importantForAccessibility="no-hide-descendants"
+        style={props.disabled ? { opacity: 0.5 } : undefined}
+      >
         <NativeThemeHost
           matchContents={props.fullWidth ? { vertical: true } : true}
           ignoreSafeAreaKeyboardInsets

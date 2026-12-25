@@ -57,7 +57,9 @@ export const rightsOf = (c: C, who: Who) => {
     mayWith,
     /** The fields that have to name them on one they add, or they couldn't open it afterwards. */
     ownOn: (kind: string): ReadonlySet<string> => {
-      const [first, ...rest] = (who.owner ? [] : grantsOf(c, who, kind))
+      // A part inherits its parent's grants, not its field names.
+      if (who.owner || isPart(kind)) return new Set();
+      const [first, ...rest] = grantsOf(c, who, kind)
         .filter((grant) => gives(grant, kind, "add"))
         .map((grant) => heldToMe(grant.see));
       return new Set(first?.filter((name) => rest.every((names) => names.includes(name))));

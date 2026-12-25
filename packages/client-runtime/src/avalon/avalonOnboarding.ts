@@ -6,7 +6,7 @@ import { msg } from "gt-i18n";
 import { avalonIsDirectChatWith } from "./avalonPeopleChat.ts";
 
 export const AVALON_ONBOARDING_COPY = {
-  chiefStarterPrompt: msg("Give me a quick overview of how you can help run our company here."),
+  chiefStarterPrompt: msg("Give me a quick overview of how you can help us here."),
   hideFromHome: msg("Hide"),
   teammateTitle: msg("Message Chief of staff"),
   teammateDetail: msg("Your team's assistant. Ask it anything."),

@@ -162,6 +162,8 @@ export const AvalonEngineDoable = Schema.Struct({
   holds: Schema.optional(Schema.Array(Name)),
   /** Where a move leaves the record. */
   to: Schema.optional(Name),
+  /** It leaves the record where it is and empties something on it, such as the project it is in. */
+  empties: Schema.optional(Schema.Boolean),
   /** The kind a move also adds one of, when this person may open it. */
   makes: Schema.optional(Name),
   /**
@@ -547,6 +549,21 @@ export const AvalonEngineCheckProgress = Schema.Union([
 ]);
 export type AvalonEngineCheckProgress = typeof AvalonEngineCheckProgress.Type;
 
+/** The lines of a change's card, by what they answer. Whatever isn't there has nothing to say. */
+export const AvalonEngineChangeSays = Schema.Struct({
+  /** What is new: a ready-made update's own words, which the apps translate, or what was asked for. */
+  news: Schema.Array(Words),
+  /** What is removed, moved or needs a look. */
+  goes: Schema.Array(Words),
+  /** Who sees or does more or less than before, people and agents alike. */
+  who: Schema.Array(Words),
+  /** What it does by itself from then on. */
+  itself: Schema.Array(Words),
+  /** The rest, by what it is about: nothing here lets anyone do more, removes, sends or spends. */
+  rest: Schema.Array(Schema.Struct({ about: Schema.optional(Words), lines: Schema.Array(Words) })),
+});
+export type AvalonEngineChangeSays = typeof AvalonEngineChangeSays.Type;
+
 /** What an owner reads before the tap. Written by the host from the definition, never by an agent. */
 export const AvalonEnginePublishCard = Schema.Struct({
   draftId: Schema.String,
@@ -562,6 +579,8 @@ export const AvalonEnginePublishCard = Schema.Struct({
   itself: Schema.Array(Words),
   /** Outside apps it needs. */
   connects: Schema.Array(AvalonEngineNeed),
+  /** `lines` of a change to a live Space, sorted. Absent on a new Space and from older hosts. */
+  says: Schema.optional(AvalonEngineChangeSays),
 });
 export type AvalonEnginePublishCard = typeof AvalonEnginePublishCard.Type;
 export const AvalonEngineDraftView = Schema.Struct({
@@ -764,6 +783,15 @@ export const AvalonEnginePlaced = Schema.Struct({
 export type AvalonEnginePlaced = typeof AvalonEnginePlaced.Type;
 
 export const AvalonEngineNewer = Schema.Struct({
+  applied: Schema.optional(
+    Schema.Struct({
+      name: Words,
+      space: Name,
+      revision: Words,
+      version: NonNegativeInt,
+      previous: NonNegativeInt,
+    }),
+  ),
   name: Schema.optional(Words),
   /** Absent on older hosts. A holder's page can offer a change to a Space inside it. */
   offer: Schema.optional(

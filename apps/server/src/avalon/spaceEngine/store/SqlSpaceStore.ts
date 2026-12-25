@@ -1489,6 +1489,15 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
           const live = yield* liveOf(org);
           if (live.definition !== ask.over)
             return no("Something else was published first. Check this again.");
+          // A saved draft does not advance the live definition. Check it inside the publish lock.
+          for (const note of ask.notes ?? []) {
+            if (note.did !== "published" || !note.ready?.automatic) continue;
+            const [pending] = yield* sql`SELECT 1 FROM avalon_engine_drafts d
+              JOIN avalon_engine_spaces s ON s.org_id = d.org_id AND s.space = d.space
+              JOIN avalon_engine_versions v ON v.org_id = s.org_id AND v.space = s.space AND v.version = s.live
+              WHERE d.org_id = ${org} AND d.space = ${note.space} AND json_extract(d.json, '$.body') <> v.body`;
+            if (pending) return no("A change to this Space is waiting.");
+          }
           if (live.definition === 0 && (yield* provide(hasYetToMove(org))))
             return no(
               "Your lists haven't moved to Spaces yet, so nothing was published. Finish the move first.",

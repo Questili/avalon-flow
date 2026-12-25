@@ -24,7 +24,7 @@ import type { DraftStore, SpaceDraft } from "./drafts.ts";
 import { type GoesBy, goesByOf, mayHaveBegunAs } from "./goesBy.ts";
 import { type Joined, joinReady, type Part, type Told } from "./newerJoin.ts";
 import { defsOf, neededDrafts, readWhole } from "./whole.ts";
-import { fieldWord, listed, manyOf, moveWord, roleWord, stageWord } from "./words.ts";
+import { fieldLabel, listed, manyOf, moveWord, roleWord, stageWord } from "./words.ts";
 
 /** On a draft: the ready-made text it goes by, and what its card says of bringing in a newer one. */
 export type DraftReady = GoesBy & {
@@ -57,9 +57,26 @@ export const readySays = (ready: DraftReady | undefined): ReadonlyArray<string> 
   ...(ready?.leaves?.length ? [`New, but doesn't fit what you have: ${some(ready.leaves)}.`] : []),
 ];
 
+/** What people are told is new in a ready-made Space since the text theirs goes by. */
+export const newsOf = (space: string, { text }: GoesBy) =>
+  avalonStarterNews(avalonStarterUpdates[space] ?? [], shortHash(text, 16));
+
 const same = (one: ReadonlyArray<string>, other: ReadonlyArray<string>) =>
   one.join("\0") === other.join("\0");
 const quote = (word: string) => `“${word}”`;
+/** Whether people meet it: a form or list shows it, or its author gave it words. */
+const isNamed = (defs: ReadonlyArray<Def>, kind: string, name: string) =>
+  defs.some(
+    (def) =>
+      def.kinds[kind]?.fields[name] !== undefined ||
+      treeOf(def.kinds[kind]?.values?.[name]).words !== undefined ||
+      Object.values(def.screens ?? {}).some((blocks) =>
+        Object.values(blocks ?? {}).some((block) => {
+          const { list, show } = treeOf(block);
+          return list === kind && Array.isArray(show) && show.includes(name);
+        }),
+      ),
+  );
 /** What people call the part at a place, in whichever text has it. */
 const nameOf = (defs: ReadonlyArray<Def>, path: ReadonlyArray<string>): string => {
   const [section = "", name = "", group = "", item = ""] = path;
@@ -73,7 +90,9 @@ const nameOf = (defs: ReadonlyArray<Def>, path: ReadonlyArray<string>): string =
     if (group === "fields" || group === "values")
       return section === "uses"
         ? `${item.replaceAll("_", " ")} on ${many}`
-        : `${fieldWord(def, name, item)} on ${many}`;
+        : isNamed(defs, name, item)
+          ? `${fieldLabel(def, name, item)} on ${many}`
+          : `how some details on ${many} are worked out`;
     if (group === "stages") return `${quote(stageWord(def, name, item))} on ${many}`;
     if (group === "moves") return `${quote(moveWord(def, name, item))} on ${many}`;
     if (group === "rules") return `a rule on ${many}`;
@@ -358,18 +377,31 @@ export const makeSpaceNewer = (deps: NewerDeps) => {
     if (live === undefined || !isStarter(space)) return undefined;
     const known = knownIn(company);
     if (!known.has(space)) {
-      const found = yield* joinedOf(yield* store.versions(asker.orgId, space), live);
+      const versions = yield* store.versions(asker.orgId, space);
+      const current = versions.find((one) => one.version === live.version);
+      const found = yield* joinedOf(versions, live);
       let result: AvalonEngineNewer | undefined;
       if (
         found?.joined &&
         (yield* fitOf(asker, company, space, found.joined)).fit.taken.length > 0
       ) {
         const updates = avalonStarterUpdates[space]!;
-        const lines = avalonStarterNews(updates, shortHash(found.goesBy.text, 16));
+        const lines = newsOf(space, found.goesBy);
         const revision = updates.find(([, line]) => line !== null)?.[0];
         result = {
           name: defsOf([found.ready]).get(space)?.name,
           ...(revision && lines.length ? { offer: { space, revision, lines } } : {}),
+        };
+      }
+      if (!result && current?.ready?.automatic && current.stood) {
+        result = {
+          applied: {
+            space,
+            name: defsOf([live]).get(space)?.name ?? space,
+            revision: `automatic:${live.version}`,
+            version: live.version,
+            previous: current.stood.version,
+          },
         };
       }
       known.set(space, result);
@@ -383,18 +415,22 @@ export const makeSpaceNewer = (deps: NewerDeps) => {
     onPage = false,
   ): Effect.fn.Return<AvalonEngineNewer, SqlError> {
     const company = yield* store.company(asker.orgId);
-    if (!onPage) return (yield* newerFor(asker, company, space)) ?? {};
+    if (!onPage) {
+      const result = yield* newerFor(asker, company, space);
+      return result?.applied ? {} : (result ?? {});
+    }
     const outlines = outlinesFor(company);
     const holders = holdersOf(outlines, company.paused);
     if (holders.has(space)) return {};
     const parts = outlines.find((one) => one.space === space)?.holds ?? [];
     const here = [space, ...parts.filter((part) => holders.get(part)?.space === space)];
     for (const id of here) {
-      if (!isStarter(id) || !avalonStarterUpdates[id]?.some(([, line]) => line !== null)) continue;
+      if (!isStarter(id)) continue;
       const found = yield* newerFor(asker, company, id);
-      if (!found?.offer) continue;
+      const notice = found?.offer ?? found?.applied;
+      if (!notice || !found) continue;
       const closed = yield* (
-        deps.offers?.closed(asker.orgId, asker.personId, id, found.offer.revision) ??
+        deps.offers?.closed(asker.orgId, asker.personId, id, notice.revision) ??
         Effect.succeed(false)
       );
       if (!closed) return found;
@@ -407,7 +443,7 @@ export const makeSpaceNewer = (deps: NewerDeps) => {
     { space, revision }: { readonly space: string; readonly revision: string },
   ) {
     const found = yield* newerFor(asker, yield* store.company(asker.orgId), space);
-    if (found?.offer?.revision !== revision || !deps.offers)
+    if ((found?.offer ?? found?.applied)?.revision !== revision || !deps.offers)
       return yield* invalid("This update is no longer available.");
     yield* deps.offers.close(asker.orgId, asker.personId, space, revision);
   });

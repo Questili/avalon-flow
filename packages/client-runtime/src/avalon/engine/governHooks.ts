@@ -186,19 +186,26 @@ export function makeAvalonEngineGovernHooks<R, ER>(
   }
 
   /** Puts an earlier version live again in place of `over`: the one way back from any change to a Space. */
-  function useAvalonEngineRestore({ environmentId, orgId }: AvalonScreenTarget) {
+  const restore = (
+    { environmentId, orgId }: AvalonScreenTarget,
+    space: string,
+    version: number,
+    over: number,
+  ) =>
+    avalonGoBack(
+      (shown) =>
+        runAvalonCommand(app.registry, client.engineRestore, {
+          environmentId,
+          input: { orgId, space, version, over, ...shown },
+        }),
+      engine.mayShow,
+    );
+  function useAvalonEngineRestore(target: AvalonScreenTarget) {
+    const { environmentId } = target;
     return (space: string, version: number, over: number) =>
       avalonListSend({
         online: () => app.avalonHostConnected(environmentId),
-        send: () =>
-          avalonGoBack(
-            (shown) =>
-              runAvalonCommand(app.registry, client.engineRestore, {
-                environmentId,
-                input: { orgId, space, version, over, ...shown },
-              }),
-            engine.mayShow,
-          ),
+        send: () => restore(target, space, version, over),
       });
   }
 
@@ -219,17 +226,7 @@ export function makeAvalonEngineGovernHooks<R, ER>(
       may,
       ...sending,
       /** Live at once in place of `over`. Resolves to null when it can't, and `problem` says why. */
-      goBack: (version: number, over: number) =>
-        run(() =>
-          avalonGoBack(
-            (shown) =>
-              runAvalonCommand(app.registry, client.engineRestore, {
-                environmentId,
-                input: { orgId, space, version, over, ...shown },
-              }),
-            engine.mayShow,
-          ),
-        ),
+      goBack: (version: number, over: number) => run(() => restore(target, space, version, over)),
     };
   }
 
@@ -273,15 +270,23 @@ export function makeAvalonEngineGovernHooks<R, ER>(
     const may = useAtomValue(client.engineTakeNewer.permissionAtom(environmentId));
     const mayDismiss = useAtomValue(client.engineDismissNewer.permissionAtom(environmentId));
     const answer = read._tag === "ready" ? read.value : undefined;
-    const offer = answer?.offer;
+    const applied = answer?.applied;
+    const offer = applied ?? answer?.offer;
+    const mayRestore = useAtomValue(client.engineRestore.permissionAtom(environmentId));
     const change = offer?.space ?? space;
     return {
-      name: answer?.name,
+      name: applied?.name ?? answer?.name,
+      undo: applied
+        ? async () => {
+            await run(() => restore(target, applied.space, applied.previous, applied.version));
+            refresh();
+          }
+        : undefined,
       space: change,
       pending: pending?.space,
       onPage,
-      lines: offer?.lines ?? [],
-      may,
+      lines: answer?.offer?.lines ?? [],
+      may: applied ? mayRestore : may,
       ...sending,
       dismiss:
         !offer || !mayDismiss

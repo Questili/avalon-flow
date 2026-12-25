@@ -27,7 +27,9 @@ import {
 } from "../lang.ts";
 import type { Raw, RawRow } from "../types.ts";
 import { restsOn } from "../world.ts";
+import { owedOption } from "./ownPaid.ts";
 import type { Rights } from "./rights.ts";
+import { standInOf } from "./titleFields.ts";
 import type { CompanyDetailName, CompanyDetails } from "../companyDetails.ts";
 import { kindWords, labelOf, optionLabel, partLabel } from "./words.ts";
 
@@ -217,19 +219,6 @@ export const ownTitle = (kind: CKind, cells: Readonly<Record<string, unknown>>):
         : [said.trim()];
     }),
   );
-/**
- * What a record goes by before it has its number, as a draft that gets one when it is issued: the
- * first link and the first words among what its form asks, who it is for and what it is about.
- */
-const standInOf = (kind: CKind): ReadonlyArray<string> => {
-  if (kind.title.length !== 1 || kind.fields[kind.title[0]!]?.d.type !== "serial") return [];
-  const first = (type: string) =>
-    (kind.d.asks ?? []).find((name) => kind.fields[name]?.ty.t === type);
-  const about = first("text");
-  return about === undefined ? [] : [first("link"), about].filter((name) => name !== undefined);
-};
-/** The cells a record's title is made from. */
-export const titleFields = (kind: CKind) => [...kind.title, ...standInOf(kind)];
 /** What a reader is told a record is called. A part they aren't shown, or can't open, is left out. */
 export const titleOf = (c: C, row: RawRow, lookup: Lookup) => {
   const kind = c.kinds[row.kind]!;
@@ -567,7 +556,7 @@ export const addDoable = (
       : ty.t === "person" && name === bills.payer
         ? asking.me
         : ty.t === "choice" && name === bills.payback
-          ? (ty.of[0] ?? null)
+          ? (owedOption(ty.of) ?? null)
           : null;
   const ownStart = (field: CKind["fields"][string]): Raw =>
     bills?.payer !== undefined && own.has(bills.payer) && paidByMe(field) !== null
@@ -579,15 +568,17 @@ export const addDoable = (
     const cell = cellOf(field.ty, paidByMe(field), null, asking.lookup);
     return cell === null ? {} : { own: cell };
   };
-  const goesBy = (field: CKind["fields"][string]) =>
-    toldBy(field)?.link ?? workedBy(rights, field)?.link;
+  const linked = new Map(
+    fields.map((field) => [field.name, toldBy(field)?.link ?? workedBy(rights, field)?.link]),
+  );
+  const sources = new Set(linked.values());
   const asks = fields.map((field) => {
     const here = field === link;
     // Others that start from what is picked are only filled in when somebody picks it.
-    const tells = fields.some((one) => goesBy(one) === field.name);
+    const tells = sources.has(field.name);
     const only =
       field.ty.t === "link" && field.d.need && !tells ? asking.lookup.only?.get(field.ty.to) : null;
-    const via = goesBy(field);
+    const via = linked.get(field.name);
     const from = fields.find((one) => one.name === via && one.ty.t === "link")?.name;
     const begins = here
       ? field.ty.t === "links"
@@ -620,7 +611,7 @@ export const addDoable = (
     return !here && (isTwice || first.waits(field)) ? { ...asked, more: true } : asked;
   });
   if (kind.cur === "@" && asks.some((field) => field.type._tag === "money")) {
-    // Without a country the form asks for that at the first amount, and the currency comes from it.
+    // Only a required amount guarantees the country question will supply a missing currency.
     const { home } = asking.lookup;
     const known = home === AVALON_NO_CURRENCY ? [] : [home];
     asks.push({
@@ -632,7 +623,7 @@ export const addDoable = (
       },
       need: true,
       ...(known.length === 0 ? {} : { start: home }),
-      more: true,
+      more: known.length > 0 || asks.some((field) => field.type._tag === "money" && field.need),
     });
   }
   const label = kindWords(kindName, kind.d as never).add;
@@ -770,6 +761,7 @@ const moveDoable = (
     ...(final ? { final } : {}),
     ...(final && adds === undefined ? blanksOf(asking, kind, row) : {}),
     ...(move.to === "previous" ? {} : { to: move.to }),
+    ...(stays && (move.clears?.length ?? 0) > 0 ? { empties: true } : {}),
     ...(adds === undefined || each || !asking.rights.opens(adds) ? {} : { makes: adds }),
     ...(adds === undefined || !each
       ? {}
@@ -940,20 +932,6 @@ const refusesNew = (
       !asksCompany(node) &&
       run(at, node, added) === false,
   );
-};
-
-/** Whether a rule about nothing but a record's own fields and stage holds for this one. */
-export const saysOfItself = (c: C, rule: Node, row: RawRow) => {
-  let isPlain = true;
-  walk(rule, (one) => {
-    isPlain &&= !["via", "value", "agg", "company", "today", "now", "me"].includes(one.op);
-  });
-  if (!isPlain) return false;
-  const one = {
-    ...plainRecord(row.id, row.kind, row.stage ?? ""),
-    f: amountsIn(c.kinds[row.kind]!, row.cells),
-  };
-  return run(cx(c, empty(c, ""), ""), rule, one) === true;
 };
 
 const readsCompany = (one: Node) => one.op === "company" || restsOn(one);

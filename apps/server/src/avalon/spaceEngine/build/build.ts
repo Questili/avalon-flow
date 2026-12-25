@@ -45,11 +45,12 @@ import type {
   SpaceVersion,
   Who,
 } from "../types.ts";
+import { updateStarters } from "./automatic.ts";
 import { patchBody, problem, readBody, treeOf, type BodyPatch, type ProblemLine } from "./body.ts";
 import type { makeJoinedChecks } from "./joinedChecks.ts";
 import { itselfBriefly, itselfSays, named, needsOf, whoOpens } from "./can.ts";
-import { type sqlOffers, withReady } from "./goesBy.ts";
-import { makeSpaceNewer, readySays, type DraftReady } from "./newer.ts";
+import { goesByOf, type sqlOffers, withReady } from "./goesBy.ts";
+import { makeSpaceNewer, newsOf, readySays, type DraftReady } from "./newer.ts";
 import { stoppedBy, type Watch } from "../triggers/lost.ts";
 import { type KeptView, lostViews } from "../views/lostViews.ts";
 import { cardLines, sideOf, type NeedsLook } from "./card.ts";
@@ -1002,7 +1003,17 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const unshared = fresh.filter((space) => space !== draft.space || given.length === 0);
     // Compiled as the new side is, whose roles go by the names their author gave them.
     const before = asMet(was, unmet(company, state.against), company.details);
-    const { lines, brief } = cardLines({
+    const live = company.sources.find((one) => one.space === draft.space);
+    // Once anyone edits it, it holds more than our own words say.
+    const began =
+      draft.ready?.joined && live !== undefined
+        ? yield* goesByOf(
+            draft.space,
+            yield* store.versions(asker.orgId, draft.space),
+            live.version,
+          )
+        : undefined;
+    const { lines, brief, says } = cardLines({
       before: sideOf(before, awakeSources(company)),
       after: sideOf(c, awake),
       typed: draft.typed,
@@ -1031,7 +1042,9 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         ...(yield* peopleOf(state)),
         ...(yield* shownBack(asker, state)).says,
       ],
-      acts: [...(yield* actsAs(state, before, c)), ...readySays(draft.ready)],
+      acts: yield* actsAs(state, before, c),
+      news: began === undefined ? [] : newsOf(draft.space, began),
+      kept: readySays(draft.ready),
       places: [
         ...placeSays(awakeSources(company), awake),
         ...[draft, ...beside].flatMap((one) => {
@@ -1060,6 +1073,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       lines,
       itself: itselfSays(does),
       connects: needs.filter((one) => !one.ready),
+      ...(isNew ? {} : { says }),
     };
     const keepsMoney = Object.values(c.kinds).some(
       ({ space, fields }) =>
@@ -1505,6 +1519,9 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       };
       const state = yield* stateOf(draft, []);
       const { def, c, company, sources } = state;
+      // The publish lock checks this snapshot, not the one read before preparing the restore.
+      if (!awakeSources(company).some((one) => one.space === space && one.version === over))
+        continue;
       if (state.problems.length || def === undefined || c === undefined)
         return yield* invalid(
           state.problems[0]?.say ?? "That version can't be read any more, so nothing changed.",
@@ -1626,6 +1643,15 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
 
   return {
     store,
+    updateStarters: (asker: Asker) =>
+      kept(
+        Effect.andThen(
+          owners(asker),
+          updateStarters(asker, { ...deps, store }, (space) =>
+            goingBack.has(placeKey(asker.orgId, space)),
+          ),
+        ),
+      ),
     /** Drafts that aren't live yet, for an owner to open. */
     draftCards: (asker: Asker) =>
       kept(

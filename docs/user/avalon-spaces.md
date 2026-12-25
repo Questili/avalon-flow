@@ -299,7 +299,9 @@ after open records, **Hand over** gives those to one other person, in every Spac
 
 Change it in **Settings**, or ask your Chief of staff in your own chat. Everyone keeps using the live
 version meanwhile, and the Space tells its owners **A change is waiting**, above its real records.
-**Review** opens it. One change waits at a time. Changes that would strand live records (dropping a
+**Review** opens it: what is new, then anything you have now that goes or stays as it was, who can
+see or do more, and what the Space does by itself. **All changes** lists the smaller things. Nothing
+changes until you tap **Update**. One change waits at a time. Changes that would strand live records (dropping a
 kind, stage or choice, or changing a field's type) are refused; a new required field asks for a value
 at each record's next change.
 
@@ -312,16 +314,19 @@ stands in the way, which stays under that version for any owner who looks later.
 what was written while it was hidden from them, you are asked first. Going back is a new version too,
 so you can always move forward again.
 
-When an update of Avalon Flow makes a ready-made Space better, yours stays as it is until you say so.
-Owners see what’s new above the records. For a Space inside another, look on the opening page of the
-Space that holds it, like **Money** for **Bank**. A change waiting for you to publish comes first.
+If you haven’t changed a ready-made Space, Avalon Flow can update labels and page layouts
+automatically. Owners see a note above the records. Tap **Undo** to put the previous version back.
+The same update won’t return on its own.
 
-Tap **×** to hide this update for yourself. To find it again, open the Space it’s for and choose
-**⋯ → Versions** (**Manage Space → All settings → Versions** on a phone).
-**Review** shows what is new alongside everything you changed yourself.
-Where both changed the same thing, yours stays, and the card says which.
-What you removed stays removed. **Undo** takes it out again like any change, and it isn't offered a second
-time; it stays under **Versions**. You can also ask your Chief of staff in chat to bring the Space up to date.
+Other updates wait for an owner to tap **Review** and then **Update**. That includes changes to who
+has access, how amounts are calculated, or what the Space does by itself. **Review** shows what’s
+new alongside your own changes. Where both changed the same thing, yours stays. What you removed
+stays removed.
+
+For a Space inside another, look on the opening page of the Space that holds it, like **Money** for
+**Bank**. A change waiting for you to publish comes first. Tap **×** to hide the notice just for you.
+You can still find the update in **⋯ → Versions** (**Manage Space → All settings → Versions** on
+a phone), or ask your Chief of staff in chat to bring the Space up to date.
 
 ## Pause, archive and bring back
 

@@ -13,8 +13,13 @@ export const AVALON_ACTION_ICONS = {
   remove: "trash",
   finish: "checkmark.circle",
   drop: "xmark.circle",
+  void: "slash.circle",
+  begin: "play",
+  wait: "hourglass",
   on: "arrow.right.circle",
   back: "arrow.uturn.backward",
+  amount: "banknote",
+  day: "calendar",
   ask: "square.and.pencil",
   change: "slider.horizontal.3",
   askAgent: "questionmark.bubble",
@@ -49,7 +54,6 @@ export const AVALON_ACTION_ICONS = {
   totals: "chart.bar.xaxis",
   unpin: "pin.slash",
   up: "arrow.up",
-  wait: "clock",
 } satisfies Record<AvalonActDoes, AvalonMenuIcon> & Record<string, AvalonMenuIcon>;
 
 /**

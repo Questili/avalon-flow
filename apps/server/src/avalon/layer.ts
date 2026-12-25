@@ -7,6 +7,7 @@ import * as AvalonRecoveryHttp from "./auth/recoveryHttp.ts";
 import * as AvalonExportHttp from "./work/exportHttp.ts";
 import * as AvalonFilesHttp from "./files/http.ts";
 import * as Spaces from "./spaceEngine/layer.ts";
+import { SpaceBuildHost } from "./spaceEngine/build/build.ts";
 import { followPublishCards } from "./spaceEngine/build/chatCard.ts";
 import * as AvalonOutsideMediaHttp from "./media/http.ts";
 import * as AvalonOutsideMedia from "./media/AvalonOutsideMedia.ts";
@@ -195,6 +196,20 @@ const enabled = Layer.effect(
     yield* DevFakes.connectFakeAccounts(owner).pipe(Effect.provide(services));
     const hub = yield* AvalonChatHub;
     const scope = yield* Effect.scope;
+    const build = yield* SpaceBuildHost;
+    if (build)
+      yield* build
+        .updateStarters({
+          orgId: owner.orgId,
+          personId: owner.personId,
+          owner: true,
+        })
+        .pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Avalon could not update ready-made Spaces", Cause.pretty(cause)),
+          ),
+          Effect.forkIn(scope),
+        );
     // Files' backfill and catch-up of docs, Trash expiry, blob collection and check: in the
     // background, so none of it holds up the host's start.
     const avalonFiles = yield* AvalonFiles.AvalonFiles;

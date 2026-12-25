@@ -21,17 +21,19 @@ import { governGapKind, governQuietNotice } from "./governState";
 
 export function EngineChangeNotice(props: {
   readonly review: () => void;
+  readonly undo?: boolean;
   readonly message?: string;
   readonly busy?: boolean;
   readonly dismiss?: (() => void) | undefined;
 }) {
+  const gt = useGT();
   const m = useMessages();
   return (
     <Notice
       icon="pencil"
       message={props.message ?? m(AVALON_ENGINE_CHANGE_COPY.waits)}
       action={{
-        label: m(AVALON_ENGINE_CHANGE_COPY.review),
+        label: props.undo ? gt`Undo` : m(AVALON_ENGINE_CHANGE_COPY.review),
         onPress: props.review,
         pending: props.busy ?? false,
       }}

@@ -65,15 +65,19 @@ import { compileSources } from "../company.ts";
 import type { CompanyDetails } from "../companyDetails.ts";
 import { cx, decide, empty, run, type Cmd } from "../engine.ts";
 import { starterSources } from "../starters/starters.ts";
+import { rightsOf } from "../service/rights.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
+import type { RawRow } from "../types.ts";
 import { planFor } from "../../widgets/cardPlans.ts";
 import { CodingAgentTap } from "../../work/keyCall.ts";
 import { formatPrintValue } from "./format.ts";
+import { invoiceContactAsk } from "./invoiceContact.ts";
 import type { PrintDocumentData } from "./layout.ts";
 import { contrast, lookRefusal, type PrintLook, styleOf } from "./look.ts";
 import { changeLook, takeLook } from "./offerLook.ts";
 import * as SpacePrints from "./SpacePrints.ts";
+import { printsOf } from "./words.ts";
 
 const pdfSaying = (words: string) =>
   new TextEncoder().encode(`%PDF-1.4\n1 0 obj << /Type /Page >> endobj\n%%EOF\n${words}`);
@@ -704,35 +708,6 @@ describe("SpacePrints", () => {
       assert.strictEqual(draftPdf.mail?.to, "billing@kaveri.example");
       assert.isTrue(draftPdf.mail?.canSend);
 
-      // With no address of its own it goes to the client's one person, to the one who gets invoices
-      // when there are more, and to nobody when that isn't said.
-      const { wrote } = yield* act(rhea, [
-        {
-          do: "add",
-          kind: "invoices",
-          as: "bare",
-          with: { client: seeded.clientId, what: "Tape" },
-        },
-      ]);
-      const bare = wrote.find((one) => one.as === "bare")!.id;
-      const goesTo = Effect.map(
-        prints.print([rhea], { orgId, space: "invoices", record: bare }),
-        ({ mail }) => mail?.to,
-      );
-      const person = (name: string, more = {}) => ({
-        do: "add" as const,
-        kind: "contacts",
-        as: name,
-        with: { name, client: seeded.clientId, emails: [`${name}@kaveri.example`], ...more },
-      });
-      assert.isUndefined(yield* goesTo);
-      yield* act(rhea, [person("anu")]);
-      assert.strictEqual(yield* goesTo, "anu@kaveri.example");
-      yield* act(rhea, [person("bala")]);
-      assert.isUndefined(yield* goesTo);
-      yield* act(rhea, [person("chitra", { billing: "yes" })]);
-      assert.strictEqual(yield* goesTo, "chitra@kaveri.example");
-
       // Issue the invoice so it receives its serial number.
       yield* act(rhea, [
         { do: "move", id: seeded.invoiceId, by: "issue", with: { issued: "2026-11-27" } },
@@ -760,6 +735,106 @@ describe("SpacePrints", () => {
       assert.isFalse(taskPdf.mail?.canSend);
     }).pipe(Effect.provide(makeFullLayer())),
   );
+
+  it.effect("addresses an invoice to who gets that client's invoices, or to nobody", () =>
+    Effect.gen(function* () {
+      const { clientId: client, projectId: project, invoiceId } = yield* seedCompany();
+      const prints = yield* SpacePrints.SpacePrints;
+      const add = Effect.fn("test.addOne")(function* (kind: string, given: object) {
+        const { wrote } = yield* act(rhea, [
+          { do: "add", kind, as: "one", with: { client, ...given } } as AvalonEngineCommand,
+        ]);
+        return wrote.find((one) => one.as === "one")!.id;
+      });
+      const to = (record: string) =>
+        Effect.map(
+          prints.print([rhea], { orgId, space: "invoices", record }),
+          ({ mail }) => mail?.to,
+        );
+      const bare = yield* add("invoices", { what: "Tape", project });
+      const quote = yield* add("quotes", { what: "Tape" });
+      const other = yield* add("invoices", { what: "Tape", bill_to_name: "Deccan Exports" });
+
+      // The only person there is, but nobody said they get the invoices.
+      yield* add("contacts", { name: "Anu", emails: ["anu@kaveri.example"] });
+      assert.isUndefined(yield* to(bare));
+
+      // Who gets them has no address: the only one who has an address isn't suggested instead.
+      const bala = yield* add("contacts", { name: "Bala", billing: "yes" });
+      assert.isUndefined(yield* to(bare));
+
+      yield* act(rhea, [{ do: "edit", id: bala, with: { emails: ["bala@kaveri.example"] } }]);
+      assert.strictEqual(yield* to(bare), "bala@kaveri.example");
+      // An address on the invoice comes first; a quote, or one billed to somebody else, isn't theirs.
+      assert.strictEqual(yield* to(invoiceId), "billing@kaveri.example");
+      assert.isUndefined(yield* to(quote));
+      assert.isUndefined(yield* to(other));
+
+      // What comes after issuing names the same person, and nobody once there is no such person.
+      const next = prints.next([rhea], { orgId, space: "invoices", record: bare });
+      yield* act(rhea, [
+        { do: "add", kind: "lines", with: { invoice: bare, what: "Tape", rate: 100 } },
+        { do: "move", id: bare, by: "issue", with: { issued: "2026-11-27" } },
+      ] as ReadonlyArray<AvalonEngineCommand>);
+      assert.deepStrictEqual(yield* next, { to: "bala@kaveri.example" });
+
+      yield* act(rhea, [{ do: "move", id: bala, by: "leave" }]);
+      assert.isUndefined(yield* to(bare));
+      assert.deepStrictEqual(yield* next, {});
+    }).pipe(Effect.provide(makeFullLayer())),
+  );
+
+  it("finds who gets the invoices only by the rule that says so", () => {
+    const asked = (change: (body: string) => string) => {
+      const made = compileSources(
+        starterSources().map((source) =>
+          source.space === "clients" ? { ...source, body: change(source.body) } : source,
+        ),
+      );
+      assert.deepStrictEqual(made.problems, []);
+      const { c } = made;
+      const kind = c.kinds.invoices!;
+      const row = (of: string, id: string, cells: RawRow["cells"]): RawRow => ({
+        id,
+        kind: of,
+        rev: 1,
+        stage: null,
+        currency: null,
+        cells,
+      });
+      return invoiceContactAsk(
+        c,
+        rightsOf(c, { id: "rhea", owner: true, roles: [] }),
+        kind,
+        printsOf(kind.d, kind.name).get("invoice"),
+        row("invoices", "invoices:1", { client: "clients:1", billed_name: "Kaveri" }),
+        new Map([["clients:1", row("clients", "clients:1", { name: "Kaveri" })]]),
+      );
+    };
+    const rule = `where: "billing = 'yes' and stage = 'active'"`;
+    const swap = (from: string, into: string) => (body: string) => {
+      assert.include(body, from);
+      return body.replace(from, into);
+    };
+    assert.deepStrictEqual(asked((body) => body)?.ask, {
+      kind: "contacts",
+      linked: { field: "client", to: "clients:1" },
+      filters: [
+        { name: "billing", is: ["yes"] },
+        { name: "stage", is: ["active"] },
+      ],
+      size: 2,
+    });
+    // A rule about something else, or one that says more than who it is, chooses nobody.
+    assert.isUndefined(asked(swap(rule, `where: "private = 'yes' and stage = 'active'"`)));
+    assert.isUndefined(asked(swap(rule, `where: "billing = 'yes' or stage = 'active'"`)));
+    // Nor does a person whose mail isn't filed under the client.
+    assert.isUndefined(
+      asked(
+        swap("received_mail: { from: emails, about: client }", "received_mail: { from: emails }"),
+      ),
+    );
+  });
 
   it.effect("prints one set of tax lines for each rate, and a state with its code", () =>
     Effect.gen(function* () {

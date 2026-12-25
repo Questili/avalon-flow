@@ -10,6 +10,7 @@ import { companyDetailValue } from "../spaceEngine/companyDetails.ts";
 import type { C, CKind } from "../spaceEngine/lang.ts";
 import { everyRow, systemWho, whoFor } from "../spaceEngine/service/chatRefs.ts";
 import { outlinesFor } from "../spaceEngine/service/compose.ts";
+import { owedOption } from "../spaceEngine/service/ownPaid.ts";
 import { rightsOf } from "../spaceEngine/service/rights.ts";
 import { beginsAs, toldBy } from "../spaceEngine/service/shapes.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
@@ -121,8 +122,8 @@ const targetFromKind = (kind: CKind, company: Company): BillTarget | undefined =
     payback?.ty.t === "choice" && payback.ty.of.length > 0
       ? {
           name: payback.name,
-          // The first choice a Space lists is what someone who paid a bill is given.
-          owed: payback.ty.of[0]!,
+          // Custom imports without an owed option keep their original first-choice convention.
+          owed: owedOption(payback.ty.of) ?? payback.ty.of[0]!,
         }
       : undefined;
   const notes = field("notes");

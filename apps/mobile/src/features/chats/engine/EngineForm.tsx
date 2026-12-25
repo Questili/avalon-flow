@@ -121,6 +121,8 @@ export function EngineForm(props: EngineFormProps) {
   const seen = row === undefined || acts.over === null ? row : { ...row, rev: acts.over };
   const sent = avalonFormCommand(doable, draft, seen, typing);
   const waits = country === null ? null : avalonFormAmount(doable, draft);
+  /** Only somebody else can say what the amount is in, and the form says so under it. */
+  const stuck = waits !== null && country?.choose === null;
   const unseen = useAvalonEngineUnseen(props.target, doable, draft, row?.id);
   const { answer } = acts;
   const refusal =
@@ -128,7 +130,12 @@ export function EngineForm(props: EngineFormProps) {
   /** The field it is about says it, so nothing more has to. */
   const named = refusal !== null && refusal.fix.length === 0 ? refusal.field : null;
   const problemOf = (name: string) =>
-    refusal?.field === name ? refusal.say : checked && !sent.ok ? sent.problems[name] : undefined;
+    refusal?.field === name
+      ? refusal.say
+      : // The country question under this amount says what it needs.
+        checked && !sent.ok && name !== waits
+        ? sent.problems[name]
+        : undefined;
   const [all, setAll] = useState(false);
   const { first, later: rest } = avalonFormParts(
     doable,
@@ -203,9 +210,10 @@ export function EngineForm(props: EngineFormProps) {
     setShow({ field: null });
   };
   const save = (more = false) => {
-    if (busy || uploading > 0 || waits !== null) return;
+    if (busy || uploading > 0 || stuck) return;
     again.current = more;
     setChecked(true);
+    if (waits !== null) return setShow({ field: waits });
     if (!sent.ok) {
       const { problems } = sent;
       return setShow({
@@ -299,7 +307,7 @@ export function EngineForm(props: EngineFormProps) {
                   label: saves,
                   onPress: () => save(),
                   loading: busy,
-                  disabled: busy || uploading > 0 || waits !== null,
+                  disabled: busy || uploading > 0 || stuck,
                 },
               })}
         />
@@ -329,7 +337,9 @@ export function EngineForm(props: EngineFormProps) {
           }}
         />
       )}
-      {checked && !sent.ok ? <Notice message={gt`Some of this still needs filling in.`} /> : null}
+      {checked && (!sent.ok || waits !== null) ? (
+        <Notice message={gt`Some of this still needs filling in.`} />
+      ) : null}
       <ListSection
         {...(lead === "file" && alone ? { title: first[0]?.label } : {})}
         {...(props.says === undefined ? {} : { footer: props.says })}
@@ -349,7 +359,7 @@ export function EngineForm(props: EngineFormProps) {
             tone="accent"
             label={m(AVALON_ENGINE_COPY.addAnother)}
             icon="plus"
-            disabled={busy || uploading > 0 || waits !== null}
+            disabled={busy || uploading > 0 || stuck}
             onPress={() => save(true)}
           />
         ) : null}

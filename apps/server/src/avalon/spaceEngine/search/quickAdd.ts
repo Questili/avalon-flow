@@ -163,6 +163,7 @@ export const drawQuickAdd = Effect.fn("SpaceSearch.drawQuickAdd")(function* (
     lookup,
     company: (name: CompanyDetailName) => companyDetailValue(details, today, home, name),
   };
+  const parents = new Map<string, RawRow | undefined>();
   const options: Array<AvalonEngineQuickAddOption> = [];
 
   for (const outline of outlines) {
@@ -217,7 +218,32 @@ export const drawQuickAdd = Effect.fn("SpaceSearch.drawQuickAdd")(function* (
         };
       });
 
-      const doable: AvalonEngineDoable = { ...base, asks };
+      // A preselected parent won't fire a picker change. Start its dependent fields
+      // just as if the person picked it, reading each visible parent only once.
+      const starts = new Map<string, ReadonlyArray<AvalonEngineFormField>>();
+      for (const { from } of asks) {
+        if (!from || starts.has(from)) continue;
+        const link = asks.find((field) => field.name === from)?.start;
+        if (!link || typeof link !== "object" || link._tag !== "links") continue;
+        const id = link.to[0]?.id;
+        if (!id || id === about?.id) continue;
+        if (!parents.has(id)) parents.set(id, yield* drawing.store.record(drawing.org, who, id));
+        const parent = parents.get(id);
+        if (parent) starts.set(from, addDoable(asking, kindName, parent)?.asks ?? []);
+      }
+      const doable: AvalonEngineDoable = {
+        ...base,
+        asks:
+          starts.size === 0
+            ? asks
+            : asks.map((field) =>
+                field.from === undefined
+                  ? field
+                  : (starts
+                      .get(field.from)
+                      ?.find((one) => one.name === field.name && one.from === field.from) ?? field),
+              ),
+      };
       const { one, many } = kindWords(kindName, kind.d as never);
       options.push({
         space: outline.space,

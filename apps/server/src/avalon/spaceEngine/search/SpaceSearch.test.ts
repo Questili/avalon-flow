@@ -640,6 +640,7 @@ kinds:
       ref: { type: serial, pattern: "C-{0}" }
       note: { type: text }
       side: { type: text }
+      crate: { type: link, to: crates }
     stages: { open: { words: Open }, closed: { words: Closed } }
     moves:
       close: { from: [open], to: closed }
@@ -869,6 +870,7 @@ screens:
       yield* deskSeed;
       const made = yield* act("rhea", [
         { do: "add", kind: "crates", as: "crate", with: { name: "Oak", weighs: 12 } },
+        { do: "add", kind: "cases", as: "case", with: { name: "Delivery", crate: "$crate" } },
       ]);
       const search = yield* SpaceSearch.SpaceSearch;
       const picked = { orgId, record: idOf(made, "crate") };
@@ -886,6 +888,10 @@ screens:
         ["crate", 1],
         ["crate", 24],
       ]);
+      // Adding on a case already chooses its crate. There is no picker change to refresh the defaults.
+      const onCase = { record: idOf(made, "case") };
+      assert.strictEqual((yield* line("rhea", "dues", onCase))[0]?.start, 24);
+      assert.strictEqual((yield* line("rhea", "weighs", onCase))[0]?.start, 12);
       const [asked, ...others] = yield* weighs("rhea");
       assert.lengthOf(others, 0);
       assert.strictEqual(asked?.from, "crate");

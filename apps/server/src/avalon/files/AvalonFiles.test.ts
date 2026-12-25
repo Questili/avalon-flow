@@ -127,6 +127,8 @@ describe("AvalonFiles", () => {
       assert.lengthOf((yield* files.search(orgId, owner, "rhea harbourline")).hits, 1);
       assert.lengthOf((yield* files.search(orgId, owner, "meera harbourline")).hits, 0);
       assert.deepStrictEqual((yield* files.search(orgId, member, "rhea harbourline")).hits, []);
+      itemOf(yield* files.rename(orgId, coOwner, invoice.id, "Harbourline receipt.txt"));
+      assert.lengthOf((yield* files.search(orgId, owner, "rhea receipt")).hits, 1);
       // A mention or a link of a Money file and of no file at all look the same to a teammate.
       assert.deepStrictEqual(yield* files.chips(orgId, member, [invoice.id, missing]), [
         { _tag: "locked", id: invoice.id },
@@ -333,11 +335,15 @@ describe("AvalonFiles", () => {
       const company = yield* roleOf("company");
       const privateFolder = itemOf(yield* files.makeFolder(orgId, owner, company, "Private"));
       itemOf(yield* files.setAudience(orgId, owner, privateFolder.id, "owners"));
-      const file = yield* upload(owner, privateFolder.id, "Notes.txt", "notes");
+      const file = yield* upload(coOwner, privateFolder.id, "Notes.txt", "notes");
       const moved = yield* confirm((plan) =>
         files.move(orgId, owner, [file.id], company, "widen", plan),
       );
       assert.strictEqual((yield* files.get(orgId, member, { id: file.id })).item.parentId, company);
+
+      // A newly admitted reader sees the file, not who supplied its earlier private version.
+      assert.lengthOf((yield* files.search(orgId, owner, "ravi notes")).hits, 1);
+      assert.isEmpty((yield* files.search(orgId, member, "ravi notes")).hits);
 
       const back = itemOf(yield* files.undo(orgId, owner, batchOf(moved)));
       assert.deepStrictEqual([back.parentId, back.audience], [privateFolder.id, "owners"]);

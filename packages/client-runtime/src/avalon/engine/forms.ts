@@ -62,6 +62,12 @@ export const avalonRowCurrency = (row: AvalonEngineRow | undefined) =>
     .find((one) => one !== undefined);
 
 const CURRENCY = "currency";
+/** The currencies a form's currency field offers first, of every one there is; null for other fields. */
+export const avalonCurrencyFirst = ({
+  name,
+  type,
+}: AvalonEngineFormField): ReadonlyArray<string> | null =>
+  name === CURRENCY && type._tag === "choice" ? type.of.map((one) => one.id) : null;
 /** A new record that keeps its own currency asks for it, and its amounts are read in that. */
 const pickedCurrency = (doable: AvalonEngineDoable, draft: AvalonEngineDraft) => {
   const asked = doable.asks.some((one) => one.name === CURRENCY && one.type._tag === "choice");

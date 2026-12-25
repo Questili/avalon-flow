@@ -55,8 +55,8 @@ export interface PrintContext {
   readonly variant: AvalonEnginePrintOption;
   readonly lists: ReadonlyArray<PrintListRows>;
   readonly linkedRows: ReadonlyMap<string, RawRow>;
-  /** Who to write to at one of those, when nothing on them says an address. */
-  readonly contact?: RawRow | undefined;
+  /** What the one who gets its invoices has for an address, when nothing above says one. */
+  readonly contactAddress?: Raw | undefined;
   readonly lookup: Lookup;
   readonly company: {
     /** Null until anyone has said what it is called. */
@@ -473,23 +473,26 @@ const companyOf = (
   };
 };
 
-/** Whom mail with a record's page goes to, as this person may read it: on it, on what it links to, else their contact. */
+const addressesIn = (held: Raw | undefined): ReadonlyArray<string> =>
+  (Array.isArray(held) ? held : [held]).flatMap((one) =>
+    typeof one === "string" && one.trim().includes("@") ? [one.trim()] : [],
+  );
+
+/** Whom mail with a record's page goes to, as this person may read it. */
 export const mailToOf = (
-  ctx: Pick<PrintContext, "c" | "rights" | "row" | "linkedRows" | "contact">,
+  ctx: Pick<PrintContext, "c" | "rights" | "row" | "linkedRows" | "contactAddress">,
 ): string | undefined => {
   const emails = (row: RawRow, may: (name: string) => boolean) =>
     Object.values(ctx.c.kinds[row.kind]!.fields).flatMap((field) => {
       if (field.d.as !== "email" || !may(field.name)) return [];
-      const held = row.cells[field.name];
-      return (Array.isArray(held) ? held : [held]).flatMap((one) =>
-        typeof one === "string" && one.trim().includes("@") ? [one.trim()] : [],
-      );
+      return addressesIn(row.cells[field.name]);
     });
   return [
     ...emails(ctx.row, (name) => ctx.rights.reads(ctx.row.kind, name)),
-    ...[...ctx.linkedRows.values(), ...(ctx.contact ? [ctx.contact] : [])].flatMap((one) =>
+    ...[...ctx.linkedRows.values()].flatMap((one) =>
       emails(one, (name) => ctx.rights.reads(one.kind, name)),
     ),
+    ...addressesIn(ctx.contactAddress),
   ][0];
 };
 

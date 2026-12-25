@@ -465,9 +465,12 @@ figure must be pinned by an example, which the owner can look at in the draft.
 
 An agent can draft, check and ask. Only an owner can publish, give or take roles, pause, resume,
 archive or bring a Space back. The publish card (`build/card.ts`) is written by the host from the
-definition and the check, never by the model. It is one card. For a change it says only what people
-will notice, worst first; what doesn't fit is on the draft, and the card says so. Who sees or does
-more is never what is left out, and whatever a role isn't shown on a kind it opens is named or
+definition and the check, never by the model. It is one card. In chat a change says only what people
+will notice, worst first; what doesn't fit is on the Space's page, and the card says so. That page
+says it in order: what is new, what goes, who can do more, what happens by itself, and the rest folded
+under **All changes**. A line may be folded only if it takes nothing away, sends nothing and lets nobody
+see or do more. A ready-made update opens with our own lines instead of the list of what it adds. Who
+sees or does more is never what is left out or folded, and whatever a role isn't shown on a kind it opens is named or
 counted, never passed over: an owner can't otherwise tell a good draft from one that forgot to hide
 something. Its lines are about people, not roles (`build/peopleWords.ts`): all that a person's roles and
 everyone's give together before, against after. A loss that rests on a test the host can't compare is
@@ -543,8 +546,9 @@ are the checker's cases, and the invented company never reaches the checker.
 
 ### A newer ready-made Space
 
-A release makes the ready-made Spaces better, and a company's own copy stays as it was until an owner
-takes what is new. `build/newerJoin.ts` joins three texts part by part: the ready-made one this Space
+At host start, an unchanged ready-made Space can take a checked update to labels and layout
+automatically. Owners see it on the Space with Undo. Going back keeps that update from returning.
+A custom copy, a pending change or anything that might change how the Space works waits for review. `build/newerJoin.ts` joins three texts part by part: the ready-made one this Space
 goes by, what is live, and the ready-made one now. `build/newer.ts` makes that an ordinary draft.
 
 - **What it goes by is written down at each publish** (`ready` on the note, `build/goesBy.ts`). Version 1

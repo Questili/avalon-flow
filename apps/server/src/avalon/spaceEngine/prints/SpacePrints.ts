@@ -70,14 +70,15 @@ import * as SpaceFiles from "../files/SpaceFiles.ts";
 import { factsOfProfile } from "../service/companyFacts.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { rightsOf } from "../service/rights.ts";
-import { finishes, mentioned, saysOfItself, standing } from "../service/shapes.ts";
+import { finishes, mentioned, standing } from "../service/shapes.ts";
 import { type SpaceAsker, SpaceEngine } from "../service/SpaceEngine.ts";
 import { numberFields } from "../serials.ts";
 import { settledAs } from "../settled.ts";
 import { CurrentReadSession } from "../store/readSession.ts";
 import type { C } from "../lang.ts";
-import type { ListAnswer, Raw, RawRow, Who } from "../types.ts";
+import type { ListAnswer, RawRow, Who } from "../types.ts";
 import { guessedLists } from "./guess.ts";
+import { invoiceContactAsk } from "./invoiceContact.ts";
 import { buildPrintDocument, mailToOf, saidLists, type PrintListRows } from "./layout.ts";
 import { type PrintLook, styleOf } from "./look.ts";
 import { numberedAt } from "./numberedAt.ts";
@@ -85,8 +86,6 @@ import { PRINT_TEMPLATE } from "./template.ts";
 import { printOptionsOf, printsOf } from "./words.ts";
 
 type People = ReadonlyArray<PersonIdentity>;
-const hasSome = (cell: Raw | undefined) =>
-  (typeof cell === "string" || Array.isArray(cell)) && cell.length > 0;
 type Answer<A> = Effect.Effect<A, AvalonChatError>;
 
 export type StoredPrint = {
@@ -231,55 +230,33 @@ const make = Effect.gen(function* () {
     });
   });
 
-  /**
-   * Who mail to one of these goes to, from the people their kind files mail by (`received_mail`): the
-   * one its own rule keeps for that, such as who gets the invoices, else the only one there is.
-   */
-  const contactAt = Effect.fn("SpacePrints.contactAt")(function* (
-    asker: SpaceAsker,
-    who: Who,
-    c: C,
-    linked: ReadonlyArray<RawRow>,
-  ) {
-    const rights = rightsOf(c, who);
-    for (const target of linked)
-      for (const kind of Object.values(c.kinds)) {
-        const { from, about } = kind.d.takes?.received_mail ?? {};
-        const ty = about === undefined ? undefined : kind.fields[about]?.ty;
-        if (from === undefined || about === undefined || !rights.reads(kind.name, from)) continue;
-        if (ty?.t !== "link" || ty.to !== target.kind) continue;
-        const listed = yield* asker.store.list(asker.org, who, {
-          kind: kind.name,
-          linked: { field: about, to: target.id },
-          size: 200,
-        });
-        const there = (listed?.rows ?? []).filter(
-          (row) => (row.stage ?? kind.stages[0]) === kind.stages[0] && hasSome(row.cells[from]),
-        );
-        const rule = kind.unique?.fields.includes(about) ? kind.unique.where : undefined;
-        const chosen = there.filter((row) => rule !== undefined && saysOfItself(c, rule, row));
-        const [one, another] = chosen.length > 0 ? chosen : there;
-        if (one !== undefined && another === undefined) return one;
-      }
-  });
-
-  /** The records this one links to that this person may open, and whom mail about them goes to. */
+  /** The records this one links to that this person may open, and who there gets its invoices. */
   const addressedBy = Effect.fn("SpacePrints.addressedBy")(function* (
     asker: SpaceAsker,
     who: Who,
     c: C,
     row: RawRow,
+    page: string,
   ) {
     const rights = rightsOf(c, who);
+    const kind = c.kinds[row.kind]!;
     const linkedRows = new Map<string, RawRow>();
-    for (const field of Object.values(c.kinds[row.kind]!.fields)) {
-      if (field.ty.t !== "link" || !rights.reads(row.kind, field.name)) continue;
+    for (const field of Object.values(kind.fields)) {
+      if (field.ty.t !== "link" || !rights.reads(kind.name, field.name)) continue;
       const targetId = row.cells[field.name];
       if (typeof targetId !== "string" || linkedRows.has(targetId)) continue;
       const target = yield* asker.store.record(asker.org, who, targetId);
       if (target !== undefined) linkedRows.set(targetId, target);
     }
-    return { linkedRows, contact: yield* contactAt(asker, who, c, [...linkedRows.values()]) };
+    // The person is chosen first: one with no address leaves To empty, whoever else there has one.
+    const print = printsOf(kind.d, kind.name).get(page);
+    const contact =
+      page === "invoice" ? invoiceContactAsk(c, rights, kind, print, row, linkedRows) : undefined;
+    if (contact === undefined) return { linkedRows, contactAddress: undefined };
+    const contacts = yield* asker.store.list(asker.org, who, contact.ask);
+    const [chosen, another] = contacts?.rows ?? [];
+    const isOne = contacts?.next === undefined && another === undefined;
+    return { linkedRows, contactAddress: isOne ? chosen?.cells[contact.address] : undefined };
   });
 
   /** The document of one record as this person may read it, with the company as `CompanyAsOf` has it. */
@@ -346,7 +323,13 @@ const make = Effect.gen(function* () {
       lists.push({ ...spec, rows, ...(totalValue === undefined ? {} : { totalValue }) });
     }
 
-    const { linkedRows, contact } = yield* addressedBy(asker, who, company.c, row);
+    const { linkedRows, contactAddress } = yield* addressedBy(
+      asker,
+      who,
+      company.c,
+      row,
+      variant.id,
+    );
     allRows.push(...linkedRows.values());
 
     const { records, people: personIds, files: held } = mentioned(company.c, allRows);
@@ -377,7 +360,7 @@ const make = Effect.gen(function* () {
       variant,
       lists,
       linkedRows,
-      contact,
+      contactAddress,
       lookup,
       company: {
         name: orgName,
@@ -744,7 +727,7 @@ const make = Effect.gen(function* () {
         c,
         row,
         rights: rightsOf(c, who),
-        ...(yield* addressedBy(asker, who, c, row)),
+        ...(yield* addressedBy(asker, who, c, row, page.id)),
       });
       return to === undefined ? nothing : { to };
     },

@@ -9,7 +9,8 @@ import { userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../../test/render";
-import { EngineDraftFrame, EnginePublish } from "../EngineDraft";
+import { EnginePublish } from "../EngineChangeCard";
+import { EngineDraftFrame } from "../EngineDraft";
 import { DraftRoleBar } from "./DraftRoleBar";
 
 const BASE_DRAFT: AvalonEngineDraftView = {
@@ -95,16 +96,26 @@ describe("EngineDraftFrame and DraftRoleBar", () => {
     expect(onDiscard).toHaveBeenCalledOnce();
   });
 
-  it("says what an update changes, links what it needs, and sends the note with one tap", async () => {
+  it("says what is new, what goes and who can do more, folds the rest, and sends the note", async () => {
     const onPublish = vi.fn();
     const onConnect = vi.fn();
+    const onLater = vi.fn();
+    const onDiscard = vi.fn();
+    const rest = "Adds “room” to visits.";
     const card: AvalonEnginePublishCard = {
       draftId: "bookings",
       checkId: "chk-1",
       name: "Bookings",
       isNew: false,
-      lines: ["Tells you when a visit is late.", "Adds room to visits."],
+      lines: ["Takes “desk” off visits.", "Staff can also delete visits.", rest],
       itself: [],
+      says: {
+        news: ["See visits on a calendar."],
+        goes: ["Takes “desk” off visits."],
+        who: ["Staff can also delete visits."],
+        itself: [],
+        rest: [{ about: "Visits", lines: [rest] }],
+      },
       connects: [{ need: "mail", label: "mail", ready: false }],
     };
     await using screen = await render(
@@ -115,18 +126,31 @@ describe("EngineDraftFrame and DraftRoleBar", () => {
           online
           mayPublish
           problem={null}
+          outs={{ by: "By Meera Iyer", onLater, onDiscard }}
           onConnect={onConnect}
           onPublish={onPublish}
         />
       </div>,
     );
 
-    await expect.element(screen.getByText("Publish this change?")).toBeVisible();
+    await expect.element(screen.getByText("What changes in Bookings")).toBeVisible();
+    await expect.element(screen.getByText("By Meera Iyer")).toBeVisible();
+    for (const line of [...card.says!.news, ...card.says!.goes, ...card.says!.who])
+      await expect.element(screen.getByText(line)).toBeVisible();
+    await expect.element(screen.getByText(rest)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "All changes" }));
+    await expect.element(screen.getByText(rest)).toBeVisible();
+
     await userEvent.click(screen.getByRole("button", { name: "Connect mail" }));
     expect(onConnect).toHaveBeenCalledOnce();
+    await userEvent.click(screen.getByRole("button", { name: "Later" }));
+    expect(onLater).toHaveBeenCalledOnce();
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Add a note" }));
     await userEvent.type(screen.getByLabelText("Why this change (optional)"), "Track rooms");
-    await userEvent.click(screen.getByRole("button", { name: "Publish", exact: true }));
+    await userEvent.click(screen.getByRole("button", { name: "Update Bookings" }));
     expect(onPublish).toHaveBeenCalledWith(card, "Track rooms");
+    expect(onDiscard).not.toHaveBeenCalled();
   });
 
   it("switches roles and enables Reset sample records only when sandbox is dirty", async () => {

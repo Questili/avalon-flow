@@ -1,5 +1,4 @@
 import { AVALON_ENGINE_CHANGE_COPY } from "@t3tools/client-runtime/avalon/engine/changeCopy";
-import { AVALON_READY_MADE_COPY } from "@t3tools/client-runtime/avalon/engine/readyMade";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import {
   AVALON_DRAFT_DISCARD,
@@ -13,17 +12,16 @@ import {
 } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { EyeIcon, RefreshCwIcon } from "lucide-react";
-import { useId, useState } from "react";
+import { useState } from "react";
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../../components/ui/alert";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import { Input } from "../../components/ui/input";
 import { AvalonConfirm } from "../AvalonConfirm";
-import { SpaceHeading, SpaceSurface } from "../space/surfaces";
 import { EngineIcon } from "./engineIcon";
-import { NeedRow } from "./EngineNeeds";
 import { DraftChangesCard } from "./build/DraftChangesCard";
+import { EnginePublish } from "./EngineChangeCard";
+
 /** What a Space nobody uses yet says about itself, above its samples. */
 export function EngineDraftFrame(props: {
   readonly draft: AvalonEngineDraftView;
@@ -143,7 +141,7 @@ export function EngineDraftFrame(props: {
 
       {checking ? (
         <p role="status" className="text-sm text-muted-foreground">
-          {m(AVALON_READY_MADE_COPY.adding)}
+          {m(AVALON_ENGINE_CHANGE_COPY.checkingNew)}
         </p>
       ) : draft.card !== null ? (
         <EnginePublish
@@ -162,112 +160,5 @@ export function EngineDraftFrame(props: {
         </Alert>
       )}
     </div>
-  );
-}
-
-/** What people will notice, worst first. */
-export function EngineChangeLines(props: { readonly lines: ReadonlyArray<string> }) {
-  if (props.lines.length === 0) return null;
-  return (
-    <ul className="flex flex-col gap-1.5 text-sm text-foreground">
-      {props.lines.map((line) => (
-        <li key={line} className="wrap-anywhere">
-          {line}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** What an owner reads before the tap: who can open it, or what people will notice. */
-export function EnginePublish(props: {
-  readonly card: AvalonEnginePublishCard;
-  readonly busy: boolean;
-  readonly online: boolean;
-  readonly mayPublish?: boolean;
-  readonly problem: string | null;
-  readonly onConnect: () => void;
-  readonly onPublish: (card: AvalonEnginePublishCard, why: string | undefined) => void;
-}) {
-  const { card } = props;
-  const gt = useGT();
-  const m = useMessages();
-  const whyId = useId();
-  const [why, setWhy] = useState("");
-  const mayPublish = props.mayPublish ?? true;
-
-  return (
-    <SpaceSurface className="flex flex-col gap-4 px-4 py-4 sm:px-5" data-engine-publish>
-      <SpaceHeading
-        title={
-          card.backTo !== undefined
-            ? m(AVALON_ENGINE_PAGE_COPY.goBackToOf(card.backTo, card.name))
-            : card.isNew
-              ? gt`Publish ${{ name: card.name }}?`
-              : m(AVALON_ENGINE_CHANGE_COPY.title)
-        }
-      />
-
-      <EngineChangeLines lines={card.lines} />
-
-      {card.itself.length === 0 ? null : (
-        <div className="flex flex-col gap-1.5 text-sm">
-          <h4 className="text-muted-foreground">{gt`What it does in your name`}</h4>
-          <ul className="flex flex-col gap-1.5">
-            {card.itself.map((line) => (
-              <li key={line} className="wrap-anywhere">
-                {line}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {card.connects.map((need) => (
-        <NeedRow key={need.need} need={need} onConnect={props.onConnect} />
-      ))}
-
-      {card.isNew ? null : (
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor={whyId} className="text-xs font-medium text-muted-foreground">
-            {gt`Why this change (optional)`}
-          </label>
-          <Input
-            id={whyId}
-            size="sm"
-            maxLength={200}
-            value={why}
-            disabled={props.busy || !mayPublish}
-            onChange={(event) => setWhy(event.target.value)}
-          />
-        </div>
-      )}
-
-      {props.problem === null ? null : (
-        <Alert variant="error">
-          <AlertDescription>{props.problem}</AlertDescription>
-        </Alert>
-      )}
-
-      <div className="flex flex-wrap items-center justify-end gap-3">
-        {!props.online ? (
-          <span className="text-xs text-muted-foreground">
-            {m(AVALON_ENGINE_PAGE_COPY.needsAConnection)}
-          </span>
-        ) : !mayPublish ? (
-          <span className="text-xs text-muted-foreground">
-            {gt`Use a device where you signed in as an owner to publish.`}
-          </span>
-        ) : null}
-        <Button
-          size="sm"
-          disabled={props.busy || !props.online || !mayPublish}
-          aria-busy={props.busy}
-          onClick={() => props.onPublish(card, why.trim() || undefined)}
-        >
-          {card.backTo === undefined ? gt`Publish` : gt`Go back`}
-        </Button>
-      </div>
-    </SpaceSurface>
   );
 }

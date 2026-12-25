@@ -826,7 +826,7 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
           "You can't open this.",
         );
 
-        // Nita may add only what she paid herself, so the form says so for her and it is kept.
+        // Only a teammate limited to their own expenses starts as the payer.
         yield* store.setRoles(orgId, {
           space: "spending",
           person: "nita",
@@ -838,34 +838,33 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
           const asks = blocks
             .flatMap((block) => ("can" in block ? block.can : []))
             .find((one) => one.id === "add" && one.kind === "expenses")?.asks;
-          return ["funded_by", "payback"].map(
-            (field) => asks?.find((one) => one.name === field)?.[says],
-          );
+          return ["funded_by", "payback"].map((name) => {
+            const field = asks?.find((one) => one.name === name);
+            assert.isDefined(field, name);
+            return field[says];
+          });
         });
         // An owner's bill is the company's until they say they paid it themselves.
         assert.deepEqual(yield* paidBy("rhea"), [undefined, undefined]);
-        assert.deepEqual(yield* paidBy("rhea", "own"), [
-          { _tag: "people", who: [{ id: "rhea", name: "Rhea" }] },
-          "owed",
-        ]);
-        assert.deepEqual(yield* paidBy("nita"), [
-          { _tag: "people", who: [{ id: "nita", name: "Nita" }] },
-          "owed",
-        ]);
-        const taxi = yield* act("nita", [
-          {
-            do: "add",
-            kind: "expenses",
-            with: {
-              what: "Taxi",
-              amount: { minor: 45_000, currency: "INR" },
-              bought: TODAY,
-              funded_by: "nita",
-              payback: "owed",
-            },
-          },
-        ]);
-        assert.strictEqual(taxi._tag, "done");
+        const payer = { _tag: "people" as const, who: [{ id: "nita", name: "Nita" }] };
+        const owner = { _tag: "people" as const, who: [{ id: "rhea", name: "Rhea" }] };
+        assert.deepEqual(yield* paidBy("rhea", "own"), [owner, "owed"]);
+        assert.deepEqual(yield* paidBy("nita"), [payer, "owed"]);
+        const company = yield* store.company(orgId);
+        const spending = company.sources.find((one) => one.space === "spending")!;
+        const body = spending.body.replace("[owed, not reimbursable]", "[not reimbursable, owed]");
+        assert.notStrictEqual(body, spending.body);
+        const changed = yield* store.publish(orgId, {
+          sources: company.sources.map((one) =>
+            one === spending ? { ...one, version: one.version + 1, body } : one,
+          ),
+          over: company.definition,
+          checkId: "reordered",
+          by: "rhea",
+        });
+        assert.isTrue(changed.ok);
+        assert.deepEqual(yield* paidBy("rhea", "own"), [owner, "owed"]);
+        assert.deepEqual(yield* paidBy("nita"), [payer, "owed"]);
       }).pipe(Effect.provide(layer)),
   );
 });

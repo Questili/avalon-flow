@@ -11,10 +11,10 @@ export const AVALON_HOME = {
   news: msg("Updates"),
   empty: msg("Nothing needs you"),
   failed: msg("Couldn't load updates"),
-  /** Over the ready-made Spaces, until the company has one. */
+  /** Over the ready-made Spaces, until there is one. */
   start: msg("Choose your first Space"),
   startSays: msg(
-    "A Space keeps one kind of thing in one place. You can change it and add more later.",
+    "A Space is a place for one thing you keep track of. You can change it and add more later.",
   ),
 };
 
