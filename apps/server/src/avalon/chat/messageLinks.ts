@@ -1,4 +1,5 @@
 import {
+  AvalonChatId,
   EnvironmentId,
   AVALON_MESSAGE_LINKS_CAP,
   type AvalonChatMember,
@@ -23,6 +24,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { oneLine } from "../text.ts";
+import { chatPeople } from "../files/chatFiles.ts";
 import { chips as fileChips } from "../files/visibility.ts";
 import { shortHash } from "../shortHash.ts";
 import { turnChanges } from "../lead/turnChanges.ts";
@@ -38,7 +40,6 @@ import {
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import {
   asWritten,
-  chatPeople,
   docLink,
   type NamedKey,
   namesOf,
@@ -46,6 +47,7 @@ import {
   recordLink,
   refsFor,
   type RefReaders,
+  type Refs,
   whosOf,
   withCurrentKeys,
   writeRefs,
@@ -97,18 +99,28 @@ export function linkMatcher(
   keys: ReadonlyMap<string, Omit<AvalonMessageLink, "text">>,
   settings: boolean,
 ) {
-  const usable = names
-    .filter((one) => one.name.trim().length >= MIN_NAME)
-    .sort((a, b) => b.name.length - a.name.length)
-    .map((one) => ({
-      name: one.name,
-      lower: one.name.toLowerCase(),
-      link: { to: one.to, note: one.note },
-      ignoreCase: one.ignoreCase === true,
-      exact: around(escape(one.name), one.ignoreCase === true ? "giu" : "gu"),
-      chat: one.chat === true ? around(`${escape(one.name)}\\s+chat`, "giu") : null,
-    }));
-  return (body: string): ReadonlyArray<AvalonMessageLink> => {
+  const matching = (some: ReadonlyArray<LinkName>) =>
+    some
+      .filter((one) => one.name.trim().length >= MIN_NAME)
+      .map((one) => ({
+        name: one.name,
+        lower: one.name.toLowerCase(),
+        link: { to: one.to, note: one.note },
+        ignoreCase: one.ignoreCase === true,
+        exact: around(escape(one.name), one.ignoreCase === true ? "giu" : "gu"),
+        chat: one.chat === true ? around(`${escape(one.name)}\\s+chat`, "giu") : null,
+      }));
+  const shared = matching(names);
+  // `own` is what one message calls things: there its words go where it says, or nowhere (null).
+  return (
+    body: string,
+    own: ReadonlyMap<string, LinkName | null> = new Map(),
+  ): ReadonlyArray<AvalonMessageLink> => {
+    const said = new Set([...own.keys()].map((name) => name.toLowerCase()));
+    const usable = [
+      ...matching([...own.values()].filter((one) => one !== null)),
+      ...shared.filter((one) => !said.has(one.lower)),
+    ].sort((a, b) => b.name.length - a.name.length);
     const text = linkableText(body);
     const lower = text.toLowerCase();
     const found: Array<AvalonMessageLink & { readonly at: number }> = [];
@@ -409,7 +421,7 @@ export const chatReaders = Effect.fn("AvalonMessageLinks.chatReaders")(function*
   orgId: AvalonOrgId,
   chatId: string,
 ) {
-  return (yield* readersOf(orgId, yield* chatPeople(orgId, chatId))).viewer;
+  return (yield* readersOf(orgId, yield* chatPeople(orgId, AvalonChatId.make(chatId)))).viewer;
 });
 
 /**
@@ -424,25 +436,64 @@ export const nameKeys = Effect.fn("AvalonMessageLinks.nameKeys")(function* (
 ) {
   const tokens = avalonRefsIn(body);
   if (tokens.length === 0) return { body, names: [] as ReadonlyArray<NamedKey> };
-  const readers = yield* readersOf(orgId, yield* chatPeople(orgId, chatId));
+  const readers = yield* readersOf(orgId, yield* chatPeople(orgId, AvalonChatId.make(chatId)));
   const written = writeRefs(body, yield* refsFor(orgId, readers, tokens), {
     owner: readers.viewer._tag === "ownerLevel",
   });
   return { body: written.body, names: yield* withCurrentKeys(orgId, written.names) };
 });
 
-/** Agents' messages as they were written, ids and all, for an agent to read. */
+/**
+ * A message's words for these readers: what they may open as `known` writes it, what they may not
+ * as `a record`, whichever it was written with first.
+ */
+const wordsFor = (
+  message: { readonly body: string },
+  own: ReadonlyArray<NamedKey>,
+  known: Refs["named"],
+  refs: Refs,
+  owner: boolean,
+) => {
+  // The owner keeps the name of a record since deleted, where the message has it.
+  const kept = own.filter((one) => !(owner && one.hidden !== true && !refs.named.has(one.key)));
+  const now = writeRefs(asWritten(message.body, kept), { ...refs, named: known }, { owner });
+  const body = own
+    .filter((one) => one.at === undefined && !owner && !refs.named.has(one.key))
+    .reduce((out, one) => withoutTitle(out, one.text), now.body);
+  return { body, names: now.names };
+};
+const NOTHING: Refs["named"] = new Map();
+const onMessage = (names: ReadonlyArray<NamedKey>) => names.filter((one) => one.card !== true);
+
+/**
+ * Agents' messages for an agent to read: with the ids it can use for whatever everyone its turn is
+ * for may open now, and nothing of the rest, not even what its own message said of them once.
+ * Unsettled readers (null) leave the words the chat reads.
+ */
 export const agentsWords = Effect.fn("AvalonMessageLinks.agentsWords")(function* <
   M extends { readonly messageId: string; readonly body: string },
->(orgId: AvalonOrgId, messages: ReadonlyArray<M>) {
+>(orgId: AvalonOrgId, people: ReadonlyArray<AvalonPersonId> | null, messages: ReadonlyArray<M>) {
+  if (people === null || messages.length === 0) return messages;
   const names = yield* namesOf(
     orgId,
     messages.map((message) => message.messageId),
   );
-  return messages.map((message) => {
-    const written = names.get(message.messageId);
-    return written === undefined ? message : { ...message, body: asWritten(message.body, written) };
+  const ownOf = (message: M) => onMessage(names.get(message.messageId) ?? []);
+  const tokens = messages.flatMap((message) => {
+    const own = ownOf(message);
+    return [
+      ...avalonRefsIn(asWritten(message.body, own)),
+      ...own.flatMap((one) => avalonRefsIn(one.key)),
+    ];
   });
+  if (tokens.length === 0) return messages;
+  const readers = yield* readersOf(orgId, people);
+  const refs = yield* refsFor(orgId, readers, tokens);
+  const owner = readers.viewer._tag === "ownerLevel";
+  return messages.map((message) => ({
+    ...message,
+    body: wordsFor(message, ownOf(message), NOTHING, refs, owner).body,
+  }));
 });
 
 /** Whether the client asking opens `file` links; an older one can't read a message that has one. */
@@ -502,9 +553,24 @@ export const withLinks = Effect.fn("AvalonMessageLinks.withLinks")(function* (
   messages: ReadonlyArray<AvalonMessage>,
   // A chat list's preview has no use for what a turn changed. `titles` is `titlesIn` of the same
   // messages, when another reader's links already needed it.
-  options: { readonly receipts?: boolean; readonly titles?: LinkTitles } = {},
+  options: {
+    readonly receipts?: boolean;
+    readonly titles?: LinkTitles;
+    /** Whoever an agent's turn is for (`turnReaders`); without it, everyone who reads the chat. */
+    readonly turnReaders?: ReadonlyArray<AvalonPersonId> | null | undefined;
+  } = {},
 ) {
-  if (reader?._tag === "agent") return yield* agentsWords(orgId, messages);
+  if (reader?._tag === "agent") {
+    const theirs = linkedTexts(messages).filter((message) => message.author._tag === "agent");
+    const read = new Map<AvalonMessage, AvalonMessage>();
+    for (const [chatId, some] of Map.groupBy(theirs, (message) => message.chatId)) {
+      const people =
+        options.turnReaders === undefined ? yield* chatPeople(orgId, chatId) : options.turnReaders;
+      const words = yield* agentsWords(orgId, people, some);
+      some.forEach((message, index) => read.set(message, words[index]!));
+    }
+    return messages.map((message) => read.get(message) ?? message);
+  }
   if (reader?._tag !== "person") return messages;
   const withFiles = drawFiles(orgId, reader.personId);
   const texts = linkedTexts(messages);
@@ -514,9 +580,13 @@ export const withLinks = Effect.fn("AvalonMessageLinks.withLinks")(function* (
   const { viewer } = readers;
   const owner = viewer._tag === "ownerLevel";
   const agentTexts = texts.filter((message) => message.author._tag === "agent");
-  const names = yield* namesOf(
-    orgId,
-    texts.flatMap((message) => (message.author._tag === "human" ? [] : [message.messageId])),
+  const names = new Map(
+    [
+      ...(yield* namesOf(
+        orgId,
+        texts.flatMap((message) => (message.author._tag === "human" ? [] : [message.messageId])),
+      )),
+    ].map(([id, some]) => [id, onMessage(some)] as const),
   );
   const written = new Map(
     agentTexts.map((message) => [
@@ -537,35 +607,35 @@ export const withLinks = Effect.fn("AvalonMessageLinks.withLinks")(function* (
     [...new Set(texts.flatMap((message) => numbersIn(wordsOf(message))))],
     options.titles ?? (yield* titlesIn(orgId, texts)),
   );
-  // A name Avalon wrote for a key links where the key did, for a reader who may open it.
-  const taken = new Set(sources.names.map((one) => one.name));
-  const linkable = new Map<string, LinkName>();
-  const keep = (one: NamedKey) => {
-    const link = sources.keys.get(one.key);
-    if (link !== undefined && !taken.has(one.text) && !linkable.has(one.text))
-      linkable.set(one.text, { name: one.text, to: link.to, note: link.note });
+  // A name Avalon wrote for a key links where the key did, in the message it wrote it in. One name
+  // for two things there links to neither: which is which would be a guess.
+  const callsOf = (some: ReadonlyArray<NamedKey>) => {
+    const calls = new Map<string, { readonly key: string; readonly link: LinkName | null }>();
+    for (const { text, key, hidden } of some) {
+      const to = hidden === true ? undefined : sources.keys.get(key);
+      if (to === undefined) continue;
+      const other = calls.get(text);
+      calls.set(text, {
+        key,
+        link: other !== undefined && other.key !== key ? null : { name: text, ...to },
+      });
+    }
+    return new Map([...calls].map(([text, { link }]) => [text, link]));
   };
   const bodies = new Map<AvalonMessage, string>();
-  for (const message of agentTexts) {
+  const calls = new Map<AvalonMessage, ReadonlyMap<string, LinkName | null>>();
+  for (const message of texts) {
     const own = names.get(message.messageId) ?? [];
-    // The owner keeps the name of a record since deleted, where the message has it.
-    const kept = own.filter(
-      (one) => !(owner && one.hidden !== true && !sources.refs.named.has(one.key)),
-    );
-    const now = writeRefs(asWritten(message.body, kept), sources.refs, { owner });
-    let body = now.body;
-    for (const one of now.names) if (one.hidden !== true) keep(one);
-    for (const one of own)
-      if (one.at === undefined) {
-        if (sources.refs.named.has(one.key)) keep(one);
-        else if (!owner) body = withoutTitle(body, one.text);
-      }
+    const older = own.filter((one) => one.at === undefined);
+    if (message.author._tag !== "agent") {
+      calls.set(message, callsOf(own));
+      continue;
+    }
+    const { body, names: now } = wordsFor(message, own, sources.refs.named, sources.refs, owner);
     bodies.set(message, body);
+    calls.set(message, callsOf([...now, ...older]));
   }
-  for (const message of texts)
-    if (message.author._tag === "system")
-      for (const one of names.get(message.messageId) ?? []) keep(one);
-  const match = linkMatcher([...sources.names, ...linkable.values()], sources.keys, owner);
+  const match = linkMatcher(sources.names, sources.keys, owner);
   const opensFiles = yield* avalonFileLinks;
   const receipts =
     options.receipts !== false
@@ -584,7 +654,7 @@ export const withLinks = Effect.fn("AvalonMessageLinks.withLinks")(function* (
         const notice = isNotice(message);
         if (message.kind !== "text" && !notice) return message;
         const body = bodies.get(message) ?? message.body;
-        const links = match(body).filter(
+        const links = match(body, calls.get(message)).filter(
           // A notice is about what it names, not whoever did it.
           ({ to }) =>
             (to._tag !== "file" || opensFiles) &&

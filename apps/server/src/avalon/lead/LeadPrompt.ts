@@ -58,7 +58,13 @@ import { liveReactions } from "../chat/reactions.ts";
 import { historyFloor, isAgentHandoff, readableBy, visibleToPeople } from "../chat/sharing.ts";
 
 import { githubTriggerText } from "../github/eventPrompt.ts";
-import { effectiveAudience, recordAudience, turnAudience, type TurnAudience } from "./Audience.ts";
+import {
+  effectiveAudience,
+  recordAudience,
+  turnAudience,
+  type TurnAudience,
+  turnReaders,
+} from "./Audience.ts";
 import { docSensitiveNow } from "../docs/docRules.ts";
 import { sectionsOf } from "../docs/docBody.ts";
 import { countryChosenLine } from "../work/companyProfile.ts";
@@ -1935,6 +1941,9 @@ export class AvalonLeadPrompt extends Context.Service<
               limit: RECENT_FETCH,
               viewerMemberId: member.value.memberId,
               ...(!ownerOnly ? { fromHistoryFloor: true as const } : {}),
+              turnReaders: yield* turnReaders({ orgId, agentId, wakeupId: input.wakeupId }).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+              ),
             });
             // System rows are Avalon's own bookkeeping; they taught leads to recite it. What came of a
             // request it passed on, or of a question it asked for this chat, is the exception: no

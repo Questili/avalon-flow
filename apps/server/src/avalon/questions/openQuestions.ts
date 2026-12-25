@@ -51,7 +51,8 @@ import { workingDays, textLocale } from "../work/companyProfile.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { readableBy } from "../chat/sharing.ts";
 import { unreadableBy } from "../work/teamView.ts";
-import { cardForReaders, chatPeople, plainRefs } from "../chat/refNames.ts";
+import { cardForReaders, keepCardNames, plainRefs } from "../chat/refNames.ts";
+import { chatPeople } from "../files/chatFiles.ts";
 import { leadNamer } from "../work/toolNames.ts";
 import {
   currentNames,
@@ -844,7 +845,9 @@ const quotedIn = Effect.fn("AvalonQuestions.quotedIn")(function* (
   chatId: string,
   question: string,
 ) {
-  const [words] = yield* plainRefs(orgId, yield* chatPeople(orgId, chatId), [question]);
+  const [words] = yield* plainRefs(orgId, yield* chatPeople(orgId, AvalonChatId.make(chatId)), [
+    question,
+  ]);
   return words!;
 });
 
@@ -1698,6 +1701,12 @@ const postHeldCard = Effect.fn("AvalonQuestions.postHeldCard")(function* (
     (yield* pairRestricted(orgId, row))
   )
     return yield* withdraw(orgId, [row], () => "", now, chat);
+  const read = yield* cardForReaders(orgId, [row.personId], {
+    question: row.question,
+    detail: card.detail,
+    ...(row.draft === null ? {} : { draft: row.draft.text, ...draftDocOf(row.draft) }),
+    options: card.options,
+  });
   const widget = yield* chat.ask(
     {
       _tag: "agent",
@@ -1708,12 +1717,7 @@ const postHeldCard = Effect.fn("AvalonQuestions.postHeldCard")(function* (
       hostPosted: true,
     },
     {
-      ...(yield* cardForReaders(orgId, [row.personId], {
-        question: row.question,
-        detail: card.detail,
-        ...(row.draft === null ? {} : { draft: row.draft.text, ...draftDocOf(row.draft) }),
-        options: card.options,
-      })),
+      ...read.card,
       ...(card.askedBy === undefined ? {} : { askedBy: card.askedBy }),
       untilAnswered: true,
       chatId: row.chatId,
@@ -1722,6 +1726,7 @@ const postHeldCard = Effect.fn("AvalonQuestions.postHeldCard")(function* (
       forChat: true,
     },
   );
+  yield* keepCardNames(orgId, widget.messageId, read.names);
   // Its day counts from the minute it reached them, never earlier than the day it named.
   const clock = yield* personClock(orgId, row.personId);
   const dueAt = Math.max(row.dueAt, defaultDue(now, clock.zone, clock.work));
@@ -1939,6 +1944,7 @@ const raise = Effect.fn("AvalonQuestions.raise")(function* (
     actions: row.draft !== null ? DRAFT_OPTIONS.map(() => undefined) : offered.map(() => undefined),
     untilAnswered: true as const,
   };
+  const read = yield* cardForReaders(orgId, [row.personId], asked);
   const card = yield* chat.ask(
     {
       _tag: "agent",
@@ -1949,13 +1955,14 @@ const raise = Effect.fn("AvalonQuestions.raise")(function* (
       hostPosted: true,
     },
     {
-      ...(yield* cardForReaders(orgId, [row.personId], asked)),
+      ...read.card,
       chatId: row.chatId,
       // Keyed on the card it replaces: a reopened question's raise draws anew, a retry finds its own.
       clientMessageId: `${STORED_ID.questionRaise}${row.questionId}${row.raiseWidgetId === null ? "" : `:${row.raiseWidgetId}`}`,
       ...(row.forChatId === null ? {} : { forChat: true as const }),
     },
   );
+  yield* keepCardNames(orgId, card.messageId, read.names);
   const options = choiceCardState(asked).options.map(({ optionId, label }) => ({
     optionId,
     label,

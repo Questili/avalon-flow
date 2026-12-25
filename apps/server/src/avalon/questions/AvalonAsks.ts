@@ -94,7 +94,8 @@ import {
 } from "../widgets/cardPlans.ts";
 import { choiceCardState, type AskInput } from "../widgets/choiceCard.ts";
 import { unreadableBy } from "../work/teamView.ts";
-import { cardForReaders, chatPeople, plainRefs } from "../chat/refNames.ts";
+import { cardForReaders, fieldsAsked, keepCardNames } from "../chat/refNames.ts";
+import { chatPeople } from "../files/chatFiles.ts";
 import { turnThreadFor } from "../lead/turnThread.ts";
 import { currentRecordId } from "../spaceEngine/service/chatRefs.ts";
 import { personClock, personOfChat } from "./openQuestions.ts";
@@ -861,6 +862,8 @@ const make = Effect.gen(function* () {
     extra?: {
       readonly answer?: {
         readonly saved: typeof StoredAnswer.Type;
+        /** The same as the person saw it, for their card; absent where it reads alike. */
+        readonly shown?: Parameters<typeof answerLine>[0];
         readonly button: string;
         readonly via: "tap" | "words";
         readonly clientActionId: string | null;
@@ -887,7 +890,9 @@ const make = Effect.gen(function* () {
       const widget = stored.value;
       const card = yield* decodeCard(widget.state);
       const line =
-        answer === undefined ? "" : answerLine(answer.saved, decodeAvalonAskBlocks(card.blocks));
+        answer === undefined
+          ? ""
+          : answerLine(answer.shown ?? answer.saved, decodeAvalonAskBlocks(card.blocks));
       const updated = yield* repo.updateWidget({
         ...widget,
         audience: "chat",
@@ -1042,36 +1047,6 @@ const make = Effect.gen(function* () {
     return { state, blocks };
   });
 
-  /** An agent's words on the card as the people of its chat read them; the ask keeps its own. */
-  const namedCard = Effect.fn("AvalonAsks.namedCard")(function* (
-    card: CardContent,
-    where: { readonly orgId: AvalonOrgId; readonly chatId: AvalonChatId },
-  ) {
-    if (card.extras?.send !== undefined || card.extras?.draft !== undefined) return card;
-    const people = yield* chatPeople(where.orgId, where.chatId);
-    const named = yield* cardForReaders(where.orgId, people, card);
-    const { blocks } = card;
-    if (blocks === undefined) return named;
-    const texts = blocks.show.map((one) => ("text" in one ? one.text : ""));
-    const shown = yield* plainRefs(where.orgId, people, texts);
-    return {
-      ...named,
-      blocks: {
-        ...blocks,
-        show: blocks.show.map((one, index) =>
-          "text" in one && shown[index] !== one.text
-            ? { ...one, text: shown[index]!, fallback: capText(shown[index]!, 600) }
-            : one,
-        ),
-        buttons: blocks.buttons.map((one, index) =>
-          one.label === card.options[index]?.label
-            ? { ...one, label: named.options[index]!.label }
-            : one,
-        ),
-      },
-    };
-  });
-
   const draw = Effect.fn("AvalonAsks.draw")(function* (
     card: CardContent,
     where: {
@@ -1081,7 +1056,7 @@ const make = Effect.gen(function* () {
       readonly protectedAsk: boolean;
     },
   ) {
-    const { state, blocks } = yield* buildCard(yield* namedCard(card, where), where);
+    const { state, blocks } = yield* buildCard(card, where);
     for (const attachmentId of [
       ...blocks.show.flatMap((one) => ("attachmentId" in one ? [one.attachmentId] : [])),
       ...(state.image === undefined ? [] : [state.image.attachmentId]),
@@ -1424,12 +1399,19 @@ const make = Effect.gen(function* () {
     const askId = yield* freshId(orgId);
     yield* stampEvent(orgId, askStampKey(askId), outside);
     yield* stampEvent(orgId, privateStampKey(askId), privatePerson ?? undefined);
-    const { state, blocks } = yield* draw(card, {
-      orgId,
-      chatId: targetChatId,
-      owner,
-      protectedAsk,
-    });
+    const where = { orgId, chatId: targetChatId, owner, protectedAsk };
+    // The people of its chat read names; the ask keeps the agent's words, ids and all, which is
+    // what its other checks judge and what the agent is told.
+    const read =
+      input.source === "agent"
+        ? yield* cardForReaders(orgId, yield* chatPeople(orgId, targetChatId), {
+            ...card,
+            send: card.extras?.send,
+            draft: card.extras?.draft,
+          })
+        : undefined;
+    const written = yield* draw(card, where);
+    const { state, blocks } = read === undefined ? written : yield* draw(read.card, where);
 
     const given = input.source === "agent" ? (input.files ?? []) : [];
     if (given.length > 0 && Option.isNone(store)) return yield* unavailable;
@@ -1478,12 +1460,13 @@ const make = Effect.gen(function* () {
         ...(avalon ? { silent: true as const } : {}),
       },
     );
-    const buttons = buttonsShown(state, blocks);
+    if (read !== undefined) yield* keepCardNames(orgId, widget.messageId, read.names);
+    const buttons = buttonsShown(written.state, written.blocks);
     const [row] = yield* sql<AskRow>`INSERT INTO avalon_asks (org_id, ask_id, serial, agent_id,
       asker_chat_id, person_id, recipient, chat_id, widget_id, request_key, about_json, question,
       due_at, expires_at, asked_at, agent_name, person_name, chat_name, buttons_json, protected)
       VALUES (${orgId}, ${askId}, ${serial}, ${agentId}, ${askerChatId}, ${personId}, ${recipient},
-        ${targetChatId}, ${widget.widgetId}, ${requestKey}, ${yield* encodeStrings(about)}, ${state.question},
+        ${targetChatId}, ${widget.widgetId}, ${requestKey}, ${yield* encodeStrings(about)}, ${written.state.question},
         ${dueAt}, ${expiresAt}, ${now}, ${agent.agentName}, ${personNameForCard},
         ${targetChatName}, ${yield* encodeStrings(buttons)}, ${protectedAsk ? 1 : 0})
       RETURNING ${sql.literal(columns)}`;
@@ -1934,13 +1917,17 @@ const make = Effect.gen(function* () {
     }
     if (ran === undefined) yield* beginEnding(row, "answered");
     const name = (yield* personName(row.orgId, input.personId)) ?? row.personName;
+    // The agent is told its own words back, for the button and any field left as it stood.
+    const asked = index >= 0 && !dismissed ? (yield* decodeButtons(row.buttons))[index] : undefined;
     const saved = {
       personId: input.personId,
       ...(yield* tapper(name)),
-      button: option.label,
+      button: asked ?? option.label,
       ...(dismissed ? { dismissed: true as const } : {}),
       ...(typed === undefined ? {} : { words: typed }),
-      ...(values === undefined ? {} : { values }),
+      ...(values === undefined
+        ? {}
+        : { values: yield* fieldsAsked(row.orgId, widget.messageId, values) }),
       ...(input.attachmentId === undefined ? {} : { attachmentId: input.attachmentId }),
       ...(ran === undefined ? {} : { outcome: ran.text }),
     };
@@ -1951,6 +1938,7 @@ const make = Effect.gen(function* () {
       ...(awaitSend ? { awaitSend: true as const } : {}),
       answer: {
         saved,
+        shown: { words: typed, values, button: option.label },
         button: option.optionId,
         via: input.via,
         clientActionId: input.via === "tap" ? input.clientActionId : null,

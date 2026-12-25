@@ -28,6 +28,7 @@ import { ownAmounts } from "../spaceEngine/service/ownAmounts.ts";
 import { unreadableBy } from "../work/teamView.ts";
 import { openToAll } from "../docs/homes.ts";
 import { actorCanSeeChat, readableMemberForPerson } from "./memberAccess.ts";
+import { cardNamesShut } from "./refNames.ts";
 import { sensitiveDocs } from "./privateDocs.ts";
 import { chatShared, historyFloor, readableBy, readableFrom, taskViewerFloor } from "./sharing.ts";
 
@@ -153,6 +154,8 @@ type CardRead = {
   readonly card: ChoiceCard;
   readonly ask: Pick<AskRowMeta, "recipient" | "personId" | "aboutJson"> | undefined;
   readonly plans: ReadonlyArray<CardPlan>;
+  /** The posted card, whose names are judged by what they stand for. */
+  readonly widgetId?: string | undefined;
   /** The record this chat is about: it never hides a card from someone in the chat. */
   readonly onRecord?: string | undefined;
 };
@@ -195,6 +198,11 @@ export const cardHiddenFrom = Effect.fn("AvalonPrivateCards.hiddenFrom")(functio
     if (!(yield* openToAll(input.orgId, [input.personId], recordId)))
       return `${recordId} is something they can't see`;
   }
+  if (
+    input.widgetId !== undefined &&
+    (yield* cardNamesShut(input.orgId, input.personId, input.widgetId, input.onRecord))
+  )
+    return "it names something they can't see";
   const about =
     input.ask === undefined
       ? []
@@ -486,6 +494,7 @@ export const canChatAudienceReadWidget = Effect.fn("AvalonPrivateCards.canChatAu
         personId,
         isOwner: false,
         card,
+        widgetId: input.widgetId,
         ask: input.ask,
         plans,
         onRecord,
@@ -641,6 +650,7 @@ export const canPersonReadChoiceWidget = Effect.fn("AvalonPrivateCards.canPerson
       personId,
       isOwner: false,
       card: parsed.value,
+      widgetId,
       ask,
       plans,
     });
@@ -742,6 +752,7 @@ export const readableChoiceWidgetIds = Effect.fn("AvalonPrivateCards.readableCho
         personId,
         isOwner: false,
         card: parsed.value,
+        widgetId,
         ask: asks.get(widgetId),
         plans: plansByWidget.get(widgetId) ?? [],
       });
@@ -830,6 +841,7 @@ export const cardsForViewer = Effect.fn("AvalonPrivateCards.forViewer")(function
             personId: viewer.personId,
             isOwner,
             card,
+            widgetId,
             ask,
             plans,
           })

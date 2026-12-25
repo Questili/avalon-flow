@@ -5,6 +5,7 @@ import {
   AvalonWaitingId,
   type AvalonAgentId,
   type AvalonOrgId,
+  type AvalonPersonId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -105,6 +106,8 @@ export const ownUnread = Effect.fn("AvalonOwnMessages.unread")(function* (input:
   readonly chatIds: ReadonlyArray<AvalonChatId>;
   /** A turn others read: only what its history shows. */
   readonly shared: boolean;
+  /** Whoever the turn is for (`turnReaders`). */
+  readonly turnReaders: ReadonlyArray<AvalonPersonId> | null;
 }) {
   if (input.chatIds.length === 0) return { shown: [] as ReadonlyArray<OwnUnread>, total: 0 };
   const sql = yield* SqlClient.SqlClient;
@@ -130,8 +133,7 @@ export const ownUnread = Effect.fn("AvalonOwnMessages.unread")(function* (input:
       ORDER BY g.widget_id LIMIT 1)
     WHERE ${where}
     ORDER BY m.created_at DESC, m.chat_id, m.seq DESC LIMIT ${OWN_UNREAD_SHOWN}`;
-  // Its own words, by the ids it wrote.
-  const written = yield* agentsWords(input.orgId, rows);
+  const written = yield* agentsWords(input.orgId, input.turnReaders, rows);
   return {
     shown: written.map((row): OwnUnread => ({
       messageId: AvalonMessageId.make(row.messageId),

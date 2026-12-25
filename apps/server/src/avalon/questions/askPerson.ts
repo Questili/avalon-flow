@@ -24,7 +24,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { oneLine as flat } from "../text.ts";
 import { storedClientId } from "../chat/AvalonChatRepository.ts";
 import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
-import { cardForReaders } from "../chat/refNames.ts";
+import { cardForReaders, keepCardNames } from "../chat/refNames.ts";
 import type { AgentIdentity } from "../chat/AvalonIdentity.ts";
 import {
   aborted,
@@ -845,17 +845,26 @@ const ask = Effect.fn("AvalonQuestions.ask")(function* (
             ${widgetId === null ? heldCard : null}, ${draft})
           ON CONFLICT (question_id) DO NOTHING`.pipe(Effect.asVoid);
       const off = (yield* holdFor({ orgId, personId: target.id, chatId: direct.chatId }))?.why;
+      const read = yield* cardForReaders(orgId, [target.id], card);
       yield* askTo(
         lead,
         target.id,
         {
-          ...(yield* cardForReaders(orgId, [target.id], card)),
+          ...read.card,
           untilAnswered: true,
           chatId: direct.chatId,
           clientMessageId: `${STORED_ID.askFor}${questionId}`,
           ...(asker === null ? {} : { requestedBy: { personId: asker, chatId: here.chatId } }),
         },
-        (widget) => store(widget === null ? null : widget.widgetId),
+        (widget) =>
+          Effect.andThen(
+            store(widget === null ? null : widget.widgetId),
+            widget === null
+              ? Effect.void
+              : keepCardNames(orgId, widget.messageId, read.names).pipe(
+                  Effect.provideService(SqlClient.SqlClient, sql),
+                ),
+          ),
       );
       yield* stampEvent(orgId, questionId, cardStamp);
       // Her card that sent the first one up reads sent again.

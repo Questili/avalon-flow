@@ -999,6 +999,8 @@ export class AvalonChatRepository extends Context.Service<
       input: Scope &
         AvalonChatHistoryInput & {
           readonly viewerMemberId?: AvalonMemberId;
+          /** Whoever an agent's turn is for, where one reads (`turnReaders`). */
+          readonly turnReaders?: ReadonlyArray<AvalonPersonId> | null | undefined;
           readonly viewerPerson?: {
             readonly personId: AvalonPersonId;
             readonly memberId?: AvalonMemberId | undefined;
@@ -1017,6 +1019,7 @@ export class AvalonChatRepository extends Context.Service<
         readonly latest?: boolean;
         readonly limit: number;
         readonly viewerMemberId?: AvalonMemberId;
+        readonly turnReaders?: ReadonlyArray<AvalonPersonId> | null | undefined;
         /** A shared turn's read: nothing below the chat's history floor (`historyFloor`). */
         readonly fromHistoryFloor?: boolean;
       },
@@ -3256,6 +3259,7 @@ const make = Effect.gen(function* () {
                 .map((m) => messageForViewer(m, resolvedViewer.principal));
               const messages = yield* linked(input.orgId, resolvedViewer.principal, shaped, {
                 receipts: input.receipts !== false,
+                turnReaders: input.turnReaders,
               });
               const widgets =
                 messages.length === 0
@@ -3300,6 +3304,7 @@ const make = Effect.gen(function* () {
               (input.latest === true ? messages.toReversed() : messages).map((m) =>
                 messageForViewer(m, viewer?.principal),
               ),
+              { turnReaders: input.turnReaders },
             ),
           ),
         );

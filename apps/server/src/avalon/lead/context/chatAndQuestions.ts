@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { turnReaders } from "../Audience.ts";
 import * as OwnMessages from "../../chat/ownMessages.ts";
 import { readablePrivately } from "../../connections/privateCarry.ts";
 import { ownerLevelPeople } from "../../people/AvalonAccess.ts";
@@ -196,6 +197,11 @@ export const chatAndQuestionsProviders: ReadonlyArray<LeadContextProvider> = [
           agentId: ctx.agentId,
           chatIds: [laneId, ...others.filter((chatId) => chatId !== laneId)],
           shared: !ctx.ownerOnly,
+          turnReaders: yield* turnReaders({
+            orgId: ctx.orgId,
+            agentId: ctx.agentId,
+            wakeupId: ctx.input.wakeupId,
+          }),
         });
         // As recent history: what a turn private to someone posted stays theirs.
         const shown = yield* readablePrivately(

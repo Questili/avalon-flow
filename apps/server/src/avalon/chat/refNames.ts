@@ -1,4 +1,6 @@
 import {
+  type AvalonAskBlock,
+  type AvalonAskBlocks,
   type AvalonMessageLinkTarget,
   type AvalonOrgId,
   type AvalonPersonId,
@@ -8,6 +10,7 @@ import {
   type AvalonRefToken,
   avalonRefsIn,
   avalonShortLabel,
+  linkableText,
 } from "@t3tools/shared/avalonMentions";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -30,7 +33,7 @@ import {
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { readCatalog } from "../spaceEngine/store/catalog.ts";
 import type { Who } from "../spaceEngine/types.ts";
-import { oneLine } from "../text.ts";
+import { capText, oneLine } from "../text.ts";
 import { AVALON_OWNER_LEVEL, type AvalonViewer, viewerOfPeople } from "../work/teamView.ts";
 
 // What people read in place of Avalon's own ids and keys, worked out for whoever reads.
@@ -67,17 +70,6 @@ export const whosOf = (
     ? Effect.succeed([systemWho()])
     : Effect.forEach(viewer.people, (personId) => whoFor(orgId, personId));
 
-export const chatPeople = Effect.fn("AvalonRefNames.chatPeople")(function* (
-  orgId: AvalonOrgId,
-  chatId: string,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const members = yield* sql<{ personId: AvalonPersonId }>`SELECT person_id AS "personId"
-    FROM avalon_chat_members WHERE org_id = ${orgId} AND chat_id = ${chatId}
-      AND principal_kind = 'person' AND left_at IS NULL ORDER BY person_id`;
-  return members.map((member) => member.personId);
-});
-
 /** What a token stands for, to readers who may all open it. */
 export interface RefName {
   /** The id it has now. */
@@ -97,6 +89,8 @@ export interface Refs {
    * never was are told apart nowhere: this says only what sort of thing the id is written like.
    */
   readonly nouns: ReadonlyMap<string, Noun>;
+  /** What those are called, to take their names out of the words around their ids. Never shown. */
+  readonly hidden: ReadonlyMap<string, ReadonlyArray<string>>;
   /** Each of `numbers` that is one record to all of them. */
   readonly records: ReadonlyMap<string, NamedRecord>;
 }
@@ -111,7 +105,7 @@ export const docLink = (doc: { readonly key: string; readonly title: string }) =
   note: doc.title,
 });
 
-/** Whether the company's records are, or were, called by keys that start this way. */
+/** Which of these start the keys of records in the Spaces the company has now. */
 const keyPrefixes = Effect.fn("AvalonRefNames.keyPrefixes")(function* (
   orgId: AvalonOrgId,
   prefixes: ReadonlySet<string>,
@@ -122,6 +116,7 @@ const keyPrefixes = Effect.fn("AvalonRefNames.keyPrefixes")(function* (
     numberFields(kind).map((field) => patternOf(field.d).toUpperCase()),
   );
   const kept = yield* hasKeysTable();
+  const kinds = Object.keys(c.kinds);
   const sql = yield* SqlClient.SqlClient;
   const ours = new Set<string>();
   for (const prefix of prefixes) {
@@ -129,8 +124,11 @@ const keyPrefixes = Effect.fn("AvalonRefNames.keyPrefixes")(function* (
     if (
       patterns.some((pattern) => pattern.startsWith(start)) ||
       (kept &&
-        (yield* sql`SELECT 1 FROM avalon_engine_keys WHERE org_id = ${orgId}
-          AND key >= ${start} AND key < ${prefixEnd(start)} LIMIT 1`).length > 0)
+        kinds.length > 0 &&
+        (yield* sql`SELECT 1 FROM avalon_engine_keys k
+          JOIN avalon_engine_ids i ON i.org_id = k.org_id AND i.rid = k.rid
+          WHERE k.org_id = ${orgId} AND k.key >= ${start} AND k.key < ${prefixEnd(start)}
+            AND substr(i.id, 1, instr(i.id, ':') - 1) IN ${sql.in(kinds)} LIMIT 1`).length > 0)
     )
       ours.add(prefix);
   }
@@ -220,13 +218,48 @@ export const refsFor = Effect.fn("AvalonRefNames.refsFor")(function* (
     else if (form === "key" && prefixOf(token) === "D") nouns.set(token, "doc");
     else if (form === "key" && prefixes.has(prefixOf(token))) nouns.set(token, "record");
   }
-  return { named, nouns, records } satisfies Refs;
+  const hidden =
+    readers.viewer._tag === "ownerLevel"
+      ? new Map<string, ReadonlyArray<string>>()
+      : yield* titlesHeldBack(orgId, nouns, forms);
+  return { named, nouns, hidden, records } satisfies Refs;
+});
+
+/** What hidden things are called, read past every reader: only ever to take the words out. */
+const titlesHeldBack = Effect.fn("AvalonRefNames.titlesHeldBack")(function* (
+  orgId: AvalonOrgId,
+  nouns: ReadonlyMap<string, Noun>,
+  forms: ReadonlyMap<string, AvalonRefToken["form"]>,
+) {
+  const titles = new Map<string, ReadonlyArray<string>>();
+  const add = (token: string, names: ReadonlyArray<string | null>) => {
+    const said = names.flatMap((name) => {
+      const line = oneLine(name ?? "");
+      return line.length < 2 ? [] : [line, avalonShortLabel(line)];
+    });
+    titles.set(token, [...new Set([...(titles.get(token) ?? []), ...said])]);
+  };
+  const files = [...nouns.keys()].filter((token) => forms.get(token) === "file");
+  const others = [...nouns.keys()].filter((token) => forms.get(token) !== "file");
+  if (files.length > 0)
+    for (const chip of yield* fileChips(orgId, { _tag: "system" }, files))
+      if (chip._tag === "open" || chip._tag === "trashed") add(chip.id, [chip.name]);
+  if (others.length === 0) return titles;
+  for (const [token, one] of yield* recordsNamed(orgId, [systemWho()], others))
+    add(token, [one.title, one.number]);
+  const sql = yield* SqlClient.SqlClient;
+  for (const doc of yield* sql<{ id: string; key: string; title: string }>`SELECT
+      record_id AS id, key, title FROM avalon_docs WHERE org_id = ${orgId}
+        AND (key IN ${sql.in(others)} OR record_id IN ${sql.in(others)})`)
+    for (const said of [doc.key, doc.id]) if (nouns.has(said)) add(said, [doc.title]);
+  return titles;
 });
 
 /**
  * What Avalon wrote in place of an id: the name and the id it has now. Messages from before `at`
  * was kept hold those two alone. With it, `shown` (else `text`) stands at `at` in the stored body
- * where the agent wrote `said`; `hidden` where the words tell nothing of what it is.
+ * where the agent wrote `said`; `hidden` where the words tell nothing of what it is. `card` is
+ * something named on the message's card: `field` is the input it fills, `text` as the person sees it.
  */
 const NamedKeys = Schema.Array(
   Schema.Struct({
@@ -236,6 +269,8 @@ const NamedKeys = Schema.Array(
     said: Schema.optionalKey(Schema.String),
     shown: Schema.optionalKey(Schema.String),
     hidden: Schema.optionalKey(Schema.Literal(true)),
+    card: Schema.optionalKey(Schema.Literal(true)),
+    field: Schema.optionalKey(Schema.String),
   }),
 );
 export type NamedKey = (typeof NamedKeys.Type)[number];
@@ -336,123 +371,202 @@ const titleAfter = (after: string, name: string) => {
 };
 
 /**
+ * Where a hidden thing's titles are written: anywhere, for one no one would say by chance; a plain
+ * word such as "Logo" only beside its id, or alone in its place on a page. Taking it out tells that
+ * a title matched, which leaving it in would say outright.
+ */
+const titlePlaces = (
+  body: string,
+  hidden: ReadonlyMap<string, ReadonlyArray<string>>,
+  onPage: boolean,
+) => {
+  if (hidden.size === 0) return [];
+  const text = linkableText(body);
+  return [...hidden].flatMap(([token, titles]) =>
+    titles.flatMap((title) => {
+      const own = title.length > 4 && /[\s\d./_-]/u.test(title);
+      const places = text.matchAll(
+        new RegExp(
+          `(?<![\\p{L}\\p{N}])${RegExp.escape(title)}(?![\\p{L}\\p{N}])`,
+          own ? "giu" : "gu",
+        ),
+      );
+      const id = RegExp.escape(token);
+      const before = new RegExp(`(?<![\\p{L}\\p{N}_])${id}[^\\p{L}\\p{N}]{1,5}$`, "u");
+      const after = new RegExp(`^[^\\p{L}\\p{N}]{1,5}${id}(?![\\p{L}\\p{N}_])`, "u");
+      return [...places].flatMap(({ index: at, 0: { length } }) =>
+        own ||
+        (onPage && text.trim() === title) ||
+        before.test(text.slice(0, at)) ||
+        after.test(text.slice(at + length))
+          ? [{ at, end: at + length, token, title: true as const }]
+          : [],
+      );
+    }),
+  );
+};
+
+/** One stretch of a body and what stands in its place. */
+interface Written {
+  readonly token: string;
+  readonly from: number;
+  to: number;
+  /** The hidden thing's noun, words to keep as they are, or a name between its marks. */
+  readonly as:
+    | { readonly noun: Noun }
+    | { readonly words: string }
+    | { readonly text: string; readonly open: string; close: string };
+}
+
+/**
  * `body` with each id or key written as people name it: the printed number, else the title, cut
  * short; `a record` where these readers may not be told, or there is none. A title the agent set
- * beside its id is said once, and beside an id they can't be told of, not at all. Code, links and
- * anything Avalon can't call its own (`COVID-19`) stay as written.
+ * beside its id is said once; one of a thing they can't be told of, not at all. Code, links,
+ * addresses and anything Avalon can't call its own (`COVID-19`) stay as written.
  */
 export function writeRefs(
   body: string,
-  refs: Pick<Refs, "named" | "nouns">,
+  refs: Pick<Refs, "named" | "nouns"> & Partial<Pick<Refs, "hidden">>,
   options: {
     /** The owner level reads it alone, so an id that names nothing is only a record long gone. */
     readonly owner?: boolean;
-    /** Leaves out an id in brackets after words, `Logo files (tasks:4)`. */
-    readonly dropAsides?: boolean;
+    /** Leaves out an id in brackets after words, `Logo files (tasks:4)`, as a page does. */
+    readonly onPage?: boolean;
+    /** The ids of everything this is read with, where a title here may be of an id there. */
+    readonly beside?: ReadonlySet<string>;
   } = {},
 ): { readonly body: string; readonly names: ReadonlyArray<NamedKey> } {
-  const names: Array<NamedKey & { readonly at: number; readonly said: string }> = [];
-  let out = "";
-  let read = 0;
-  /** Where the last name written ends, in `out`. */
-  let taken = 0;
-  const write = (
-    from: number,
-    to: number,
-    one: { readonly key: string; readonly text: string; readonly shown: string },
-    hidden = false,
-  ) => {
-    const last = names.at(-1);
-    // A title said after its own name joins that name.
-    const joined = last !== undefined && from < taken;
-    const at = joined ? last.at : from;
-    // Past `taken`, `out` is the body as written, so a place in one is a place in the other.
-    const since = body.slice(read - (out.length - (joined ? taken : from)), to);
-    const said = joined ? last.said + since : since;
-    const shown = out.slice(at, from) + one.shown;
-    if (joined) names.pop();
-    out = out.slice(0, from) + one.shown;
-    read = to;
-    taken = out.length;
-    names.push({
-      text: one.text,
-      key: one.key,
-      at,
-      said,
-      ...(shown === one.text ? {} : { shown }),
-      ...(hidden ? { hidden: true as const } : {}),
-    });
-  };
-  for (const { at, end, token } of avalonRefsIn(body)) {
+  const onPage = options.onPage === true;
+  const tokens = avalonRefsIn(body);
+  const about = options.beside ?? new Set(tokens.map((one) => one.token));
+  const titles = titlePlaces(
+    body,
+    new Map([...(refs.hidden ?? [])].filter(([token]) => about.has(token))),
+    onPage,
+  );
+  const places = [...tokens.map((one) => ({ ...one, title: false as const })), ...titles].sort(
+    (a, b) => a.at - b.at || b.end - a.end,
+  );
+  const all: Array<Written> = [];
+  for (const { at, end, token, title } of places) {
     const ref = refs.named.get(token);
     const noun = refs.nouns.get(token);
-    if ((ref === undefined && noun === undefined) || at < read) continue;
+    const last = all.at(-1);
+    const taken = last?.to ?? 0;
+    if ((ref === undefined && noun === undefined) || at < taken) continue;
     // A printed number that looks like a key is already what people call it.
     if (ref?.name.toLowerCase() === token.toLowerCase()) continue;
-    out += body.slice(read, at);
-    read = at;
     const after = body.slice(end);
-    const aside = out.endsWith(" (") && after.startsWith(")");
-    if (aside && options.dropAsides === true) {
-      out = out.slice(0, -2);
-      read = end + 1;
-      taken = Math.min(taken, out.length);
-      continue;
-    }
+    const same = last?.token === token ? last : undefined;
+    const bracket =
+      title || body[at - 1] !== "(" || body[end] !== ")"
+        ? undefined
+        : /\s?\($/u.exec(body.slice(0, at))!;
+    const aside = bracket?.index;
     if (ref === undefined) {
-      const key = token;
-      if (aside) {
-        const before = out.slice(0, -2);
-        const title = options.owner === true ? null : TITLE_BEFORE.exec(before);
-        if (title !== null && title.index >= taken) {
-          const text = nounAfter(before.slice(0, title.index), noun!);
-          write(title.index, end + 1, { key, text, shown: text }, true);
+      const as = { noun: noun! };
+      if (title) {
+        const gap =
+          same === undefined
+            ? null
+            : /^(?:, | \(|:? | [–-] )(["“]?)$/u.exec(body.slice(same.to, at));
+        if (same === undefined || gap === null) {
+          all.push({ token, from: at, to: end, as });
           continue;
         }
-        const word = /\S+$/u.exec(before);
-        if (word !== null && word.index >= taken) {
-          write(word.index, end + 1, { key, text: word[0], shown: word[0] }, true);
+        const close = `${QUOTES[gap[1]!] ?? ""}${gap[0].startsWith(" (") ? ")" : ""}`;
+        same.to = end + (after.startsWith(close) ? close.length : 0);
+        continue;
+      }
+      if (aside !== undefined) {
+        // Quoted or bold words before it go whoever it is, so they never tell a real id from none.
+        const wrapped = options.owner === true ? null : TITLE_BEFORE.exec(body.slice(0, aside));
+        if (
+          wrapped !== null &&
+          wrapped.index >= (same === undefined ? taken : (all.at(-2)?.to ?? 0))
+        ) {
+          if (same !== undefined && same.from >= wrapped.index) all.pop();
+          all.push({ token, from: wrapped.index, to: end + 1, as });
+          continue;
+        }
+        if (same !== undefined && same.to === aside) {
+          same.to = end + 1;
+          continue;
+        }
+        const word = onPage ? null : /\S+$/u.exec(body.slice(0, aside));
+        if (onPage || (word !== null && word.index >= taken)) {
+          const from = word?.index ?? aside;
+          all.push({ token, from, to: end + 1, as: { words: word?.[0] ?? "" } });
           continue;
         }
       }
+      if (same !== undefined && /^(?:[,:]? | [–-] )$/u.test(body.slice(same.to, at))) {
+        same.to = end;
+        continue;
+      }
       const beside = options.owner === true ? null : TITLE_AFTER.exec(after);
-      const text = nounAfter(out, noun!);
-      write(out.length, end + (beside?.[0].length ?? 0), { key, text, shown: text }, true);
+      all.push({ token, from: at, to: end + (beside?.[0].length ?? 0), as });
       continue;
     }
-    const { key, name, label } = ref;
+    if (aside !== undefined && onPage) {
+      all.push({ token, from: aside, to: end + 1, as: { words: "" } });
+      continue;
+    }
+    const { name, label } = ref;
     const short = (written: string) => (name.length > AVALON_LABEL_MAX ? label : written);
     const follows = titleAfter(after, name);
     if (follows !== undefined) {
-      const text = short(follows.written);
-      const shown = `${follows.open}${text}${follows.close}`;
-      write(out.length, end + follows.end, { key, text, shown });
+      const { open, close, written } = follows;
+      all.push({
+        token,
+        from: at,
+        to: end + follows.end,
+        as: { text: short(written), open, close },
+      });
       continue;
     }
-    if (aside) {
-      const before = out.slice(0, -2);
-      const last = names.at(-1);
-      const found = [name, label].flatMap((title) =>
-        WRAPS.flatMap(([open, close]) => {
-          const whole = open.length + title.length + close.length;
-          const from = before.length - whole;
-          const written = before.slice(from + open.length, before.length - close.length);
-          return from >= 0 &&
-            before.startsWith(open, from) &&
-            before.endsWith(close) &&
-            written.toLowerCase() === title.toLowerCase() &&
-            (from + open.length >= taken || (last?.key === key && from + open.length >= last.at))
-            ? [{ from: from + open.length, written, close }]
-            : [];
-        }),
-      )[0];
-      if (found !== undefined) {
-        const text = short(found.written);
-        write(found.from, end + 1, { key, text, shown: `${text}${found.close}` });
+    if (aside !== undefined) {
+      const gap = same === undefined ? undefined : body.slice(same.to, aside);
+      if (same !== undefined && "text" in same.as && /^(?:\*\*|["”])?$/u.test(gap!)) {
+        same.as.close += gap;
+        same.to = end + 1;
+        continue;
+      }
+      const wrap = WRAPS.flatMap(([open, close]) => {
+        const start = aside - close.length - name.length;
+        const written = body.slice(Math.max(0, start), aside - close.length);
+        return start - open.length >= taken &&
+          body.startsWith(open, start - open.length) &&
+          body.startsWith(close, aside - close.length) &&
+          written.toLowerCase() === name.toLowerCase()
+          ? [{ from: start, written, close }]
+          : [];
+      })[0];
+      if (wrap !== undefined) {
+        const { from, close, written } = wrap;
+        all.push({ token, from, to: end + 1, as: { text: short(written), open: "", close } });
         continue;
       }
     }
-    write(out.length, end, { key, text: label, shown: label });
+    all.push({ token, from: at, to: end, as: { text: label, open: "", close: "" } });
+  }
+  let out = "";
+  let read = 0;
+  const names: Array<NamedKey> = [];
+  for (const { token, from, to, as } of all) {
+    out += body.slice(read, from);
+    read = to;
+    const text = "noun" in as ? nounAfter(out, as.noun) : "words" in as ? as.words : as.text;
+    const shown = "open" in as ? `${as.open}${text}${as.close}` : text;
+    names.push({
+      text,
+      key: refs.named.get(token)?.key ?? token,
+      at: out.length,
+      said: body.slice(from, to),
+      ...(shown === text ? {} : { shown }),
+      ...("text" in as ? {} : { hidden: true as const }),
+    });
+    out += shown;
   }
   return { body: out + body.slice(read), names };
 }
@@ -471,24 +585,39 @@ export const withCurrentKeys = Effect.fn("AvalonRefNames.withCurrentKeys")(funct
   );
 });
 
+/** Texts one person reads together, each as `writeRefs` writes it for these people. */
+const togetherFor = Effect.fn("AvalonRefNames.togetherFor")(function* (
+  orgId: AvalonOrgId,
+  people: ReadonlyArray<AvalonPersonId>,
+  texts: ReadonlyArray<string>,
+) {
+  const tokens = texts.flatMap(avalonRefsIn);
+  const readers = yield* readersOf(orgId, people);
+  const refs = yield* refsFor(orgId, readers, tokens);
+  const owner = readers.viewer._tag === "ownerLevel";
+  const beside = new Set(tokens.map((one) => one.token));
+  return {
+    refs,
+    tokens,
+    write: (text: string) => writeRefs(text, refs, { owner, beside }).body,
+  };
+});
+
 /** Plain words an agent wrote for these people, as `writeRefs` writes them; in the same order. */
 export const plainRefs = Effect.fn("AvalonRefNames.plainRefs")(function* (
   orgId: AvalonOrgId,
   people: ReadonlyArray<AvalonPersonId>,
   texts: ReadonlyArray<string>,
 ) {
-  const tokens = texts.flatMap(avalonRefsIn);
-  if (tokens.length === 0) return texts;
-  const readers = yield* readersOf(orgId, people);
-  const refs = yield* refsFor(orgId, readers, tokens);
-  const owner = readers.viewer._tag === "ownerLevel";
-  return texts.map((text) => writeRefs(text, refs, { owner }).body);
+  if (!texts.some((text) => avalonRefsIn(text).length > 0)) return texts;
+  return texts.map((yield* togetherFor(orgId, people, texts)).write);
 });
 
 /**
- * A question card as the people it is put to read it. Only the card changes: the question keeps the
- * agent's own words, which later checks and the agent read. A card that sends or drafts something
- * shows exactly that, so its detail stays.
+ * A question card as the people it is put to read it, and what it names (`keepCardNames`). Only the
+ * card changes: the question keeps the agent's own words, which later checks and the agent read. A
+ * card that sends or drafts something shows exactly that, so its detail stays. What a field sends
+ * back untouched is still what the agent put there (`fieldsAsked`).
  */
 export const cardForReaders = Effect.fn("AvalonRefNames.cardForReaders")(function* <
   C extends {
@@ -497,28 +626,143 @@ export const cardForReaders = Effect.fn("AvalonRefNames.cardForReaders")(functio
     readonly options: ReadonlyArray<{ readonly label: string }>;
     readonly draft?: unknown;
     readonly send?: unknown;
+    readonly blocks?: AvalonAskBlocks | undefined;
   },
 >(orgId: AvalonOrgId, people: ReadonlyArray<AvalonPersonId>, card: C) {
-  if (card.send !== undefined) return card;
+  const none: ReadonlyArray<NamedKey> = [];
+  if (card.send !== undefined) return { card, names: none };
   const own = card.draft === undefined ? card.detail : undefined;
-  const [question, detail, ...labels] = yield* plainRefs(orgId, people, [
+  const blocks = card.draft === undefined ? card.blocks : undefined;
+  const wordsIn = (block: AvalonAskBlock) =>
+    (["text", "label", "value", "fallback"] as const).flatMap((field) => {
+      const words = (block as Partial<Record<typeof field, unknown>>)[field];
+      return typeof words === "string" ? [words] : [];
+    });
+  const texts = [
     card.question,
     own ?? "",
     ...card.options.map((one) => one.label),
-  ]);
+    ...[...(blocks?.show ?? []), ...(blocks?.ask ?? [])].flatMap(wordsIn),
+  ];
+  if (!texts.some((text) => avalonRefsIn(text).length > 0)) return { card, names: none };
+  const { refs, tokens, write } = yield* togetherFor(orgId, people, texts);
   const used = new Map<string, number>();
+  const options = card.options.map((one) => {
+    const label = write(one.label);
+    const again = (used.get(label) ?? 0) + 1;
+    used.set(label, again);
+    // Two hidden things read alike; their buttons may not.
+    return { ...one, label: again === 1 || label === one.label ? label : `${label} (${again})` };
+  });
+  const block = <B extends AvalonAskBlock>(one: B): B => ({
+    ...one,
+    fallback: capText(write(one.fallback), 600),
+    ...("text" in one ? { text: write(one.text) } : {}),
+    ...("label" in one ? { label: capText(write(one.label), 80) } : {}),
+    ...("value" in one && typeof one.value === "string"
+      ? { value: capText(write(one.value), 200) }
+      : {}),
+  });
+  const names = [...new Map(tokens.map((one) => [one.token, one])).keys()].flatMap(
+    (token): ReadonlyArray<NamedKey> => {
+      const ref = refs.named.get(token);
+      if (ref !== undefined) return [{ text: ref.label, key: ref.key, card: true }];
+      return refs.nouns.has(token) ? [{ text: token, key: token, card: true, hidden: true }] : [];
+    },
+  );
+  const ask = blocks?.ask.map(block);
+  const fields = (blocks?.ask ?? []).flatMap((one, index): ReadonlyArray<NamedKey> => {
+    const shown = ask![index]!;
+    return one.type === "value" &&
+      "id" in one &&
+      "value" in shown &&
+      typeof one.value === "string" &&
+      typeof shown.value === "string" &&
+      shown.value !== one.value
+      ? [{ text: shown.value, key: one.value, card: true, field: one.id }]
+      : [];
+  });
   return {
-    ...card,
-    question: question!,
-    ...(own === undefined ? {} : { detail: detail! }),
-    options: card.options.map((one, index) => {
-      const label = labels[index]!;
-      const again = (used.get(label) ?? 0) + 1;
-      used.set(label, again);
-      // Two hidden things read alike; their buttons may not.
-      return { ...one, label: again === 1 || label === one.label ? label : `${label} (${again})` };
-    }),
+    card: {
+      ...card,
+      question: write(card.question),
+      ...(own === undefined ? {} : { detail: write(own) }),
+      options,
+      ...(blocks === undefined
+        ? {}
+        : {
+            blocks: {
+              ...blocks,
+              show: blocks.show.map(block),
+              ask: ask!,
+              buttons: blocks.buttons.map((one, index) =>
+                one.label === card.options[index]?.label
+                  ? { ...one, label: options[index]!.label }
+                  : one,
+              ),
+            },
+          }),
+    },
+    names: [...(yield* withCurrentKeys(orgId, names)), ...fields],
   };
+});
+
+/** Keeps what a posted card names, for who may still read it and what its fields send back. */
+export const keepCardNames = Effect.fn("AvalonRefNames.keepCardNames")(function* (
+  orgId: AvalonOrgId,
+  messageId: string,
+  names: ReadonlyArray<NamedKey>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const held = ((yield* namesOf(orgId, [messageId])).get(messageId) ?? []).filter(
+    (one) => one.card !== true,
+  );
+  const now = [...held, ...names];
+  if (now.length === 0)
+    return void (yield* sql`DELETE FROM avalon_message_names
+      WHERE org_id = ${orgId} AND message_id = ${messageId}`);
+  yield* sql`INSERT INTO avalon_message_names (org_id, message_id, names_json)
+    VALUES (${orgId}, ${messageId}, ${encodeNames(now)})
+    ON CONFLICT (org_id, message_id) DO UPDATE SET names_json = excluded.names_json`;
+});
+
+/** A card's filled fields as the agent put them, where the person left the name standing. */
+export const fieldsAsked = Effect.fn("AvalonRefNames.fieldsAsked")(function* (
+  orgId: AvalonOrgId,
+  messageId: string,
+  values: Readonly<Record<string, string>>,
+) {
+  const names = (yield* namesOf(orgId, [messageId])).get(messageId) ?? [];
+  return Object.fromEntries(
+    Object.entries(values).map(([id, value]) => [
+      id,
+      names.find((one) => one.field === id && one.text === value)?.key ?? value,
+    ]),
+  );
+});
+
+/** Whether a card names something this person could open when it was posted and can't now. */
+export const cardNamesShut = Effect.fn("AvalonRefNames.cardNamesShut")(function* (
+  orgId: AvalonOrgId,
+  personId: AvalonPersonId,
+  widgetId: string,
+  except?: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [card] = yield* sql<{ names: string }>`SELECT n.names_json AS names FROM avalon_widgets w
+    JOIN avalon_message_names n ON n.org_id = w.org_id AND n.message_id = w.message_id
+    WHERE w.org_id = ${orgId} AND w.widget_id = ${widgetId}`;
+  if (card === undefined) return false;
+  const names = Option.getOrElse(decodeNames(card.names), (): ReadonlyArray<NamedKey> => []);
+  const tokens = names.flatMap((one) =>
+    one.card === true && one.hidden !== true && one.field === undefined && one.key !== except
+      ? avalonRefsIn(one.key)
+      : [],
+  );
+  if (tokens.length === 0) return false;
+  const { hidden } = yield* refsFor(orgId, yield* readersOf(orgId, [personId]), tokens);
+  // One deleted since names nothing any more: only what is there and closed to them counts.
+  return hidden.size > 0;
 });
 
 const ATTRIBUTES = String.raw`(?:"[^"]*(?:"|$)|'[^']*(?:'|$)|[^'">])*`;
@@ -550,9 +794,10 @@ export const htmlRefs = Effect.fn("AvalonRefNames.htmlRefs")(function* (
   });
   if (tokens.length === 0) return html;
   const readers = yield* readersOf(orgId, people);
-  const { named, nouns } = yield* refsFor(orgId, readers, tokens);
+  const { named, nouns, hidden } = yield* refsFor(orgId, readers, tokens);
   const refs = {
     nouns,
+    hidden: new Map([...hidden].map(([token, titles]) => [token, titles.map(escapeHtml)])),
     named: new Map(
       [...named].map(([token, ref]) => [
         token,
@@ -561,5 +806,6 @@ export const htmlRefs = Effect.fn("AvalonRefNames.htmlRefs")(function* (
     ),
   };
   const owner = readers.viewer._tag === "ownerLevel";
-  return eachHtmlText(html, (text) => writeRefs(text, refs, { owner, dropAsides: true }).body);
+  const beside = new Set(tokens.map((one) => one.token));
+  return eachHtmlText(html, (text) => writeRefs(text, refs, { owner, onPage: true, beside }).body);
 });

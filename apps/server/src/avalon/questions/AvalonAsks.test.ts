@@ -95,7 +95,7 @@ import {
   wakeupId,
   zoya,
 } from "./AvalonAsks.testkit.ts";
-import { addTask, writeAs } from "../spaceEngine/tasks.testkit.ts";
+import { addClients, addTask, writeAs } from "../spaceEngine/tasks.testkit.ts";
 import { prepareActCard } from "../spaceEngine/build/actCard.ts";
 import { cardRef, openCardLines } from "../spaceEngine/build/ownCards.ts";
 import { sealPlans } from "../widgets/cardPlans.ts";
@@ -341,6 +341,105 @@ it.effect(
       assert.isNotNull(widget.closedAt);
       assert.strictEqual(decode(widget.state).answerWords, hers);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a card reads by names all through, and the agent gets its own ids back", () =>
+  Effect.gen(function* () {
+    const { chat, sql, direct } = yield* seed();
+    const task = yield* addTask(orgId, rhea.personId, { title: "Pack the Juniper van" });
+    const lead = yield* askTurn("Which one first?", direct.chatId, rhea);
+    const call = (input: Parameters<typeof askQuestion>[2]) =>
+      inAskTurn(lead, "avalon_ask", input, (turn, chatId) => askQuestion(turn, chatId, input));
+    const fill = yield* call({
+      question: `Start with ${task}?`,
+      detail: "It follows tasks:999.",
+      fill: [
+        { label: `Before ${task}`, value: task },
+        { label: "Van", value: "Ford F-150" },
+        { label: "After", value: "tasks:999" },
+      ],
+    });
+    const { widget } = yield* chat.readAsk([rhea], fill.askId);
+    const shown = JSON.stringify(widget.state);
+    assert.notMatch(shown, /tasks:\d/);
+    const { question, blocks } = decode(widget.state) as unknown as {
+      question: string;
+      blocks: { ask: ReadonlyArray<Record<string, string>> };
+    };
+    assert.strictEqual(question, "Start with Pack the Juniper van?");
+    assert.deepStrictEqual(
+      blocks.ask.map(({ id, label, value }) => [id, label, value]),
+      [
+        ["value-1", "Before Pack the Juniper van", "Pack the Juniper van"],
+        ["value-2", "Van", "Ford F-150"],
+        ["value-3", "After", "A record"],
+      ],
+    );
+    // What later checks judge, and the agent is told, stays as it asked.
+    assert.deepStrictEqual(
+      yield* sql`SELECT question FROM avalon_asks WHERE ask_id = ${fill.askId}`,
+      [{ question: `Start with ${task}?` }],
+    );
+    yield* chat.act([rhea], {
+      ...tap(widget),
+      actionId: AVALON_ASK_SUBMIT_ACTION,
+      value: {
+        button: "option-1",
+        values: { "value-1": "Pack the Juniper van", "value-2": "A bike", "value-3": "A record" },
+      },
+    });
+    const [stored] = yield* sql<{ answer: string }>`SELECT answer_json AS answer FROM avalon_asks
+      WHERE ask_id = ${fill.askId}`;
+    assert.deepStrictEqual(JSON.parse(stored!.answer).values, {
+      "value-1": task,
+      "value-2": "A bike",
+      "value-3": "tasks:999",
+    });
+    const settled = decode((yield* chat.readAsk([rhea], fill.askId)).widget.state);
+    assert.strictEqual(
+      settled.answerWords,
+      "Before Pack the Juniper van: Pack the Juniper van · Van: A bike · After: A record",
+    );
+
+    // Two buttons for things nobody can be told of still differ, and each answers as itself.
+    const pick = yield* call({
+      question: "Which goes first?",
+      answers: [{ label: "tasks:998" }, { label: "tasks:999" }],
+    });
+    const { widget: picked } = yield* chat.readAsk([rhea], pick.askId);
+    assert.deepStrictEqual(
+      decode(picked.state).options.map((one) => one.label),
+      ["A record", "A record (2)"],
+    );
+    yield* chat.act(rhea, { ...tap(picked), value: "option-2" });
+    const [answered] = yield* sql<{ answer: string }>`SELECT answer_json AS answer FROM avalon_asks
+      WHERE ask_id = ${pick.askId}`;
+    assert.strictEqual(JSON.parse(answered!.answer).button, "tasks:999");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a card that named a client is closed to someone who can no longer open it", () =>
+  Effect.gen(function* () {
+    const { chat, direct } = yield* seed();
+    yield* addClients(orgId, rhea.personId, ["Harbourline Hotels"], [zoya.personId]);
+    const lead = yield* askTurn("Ask Zoya", direct.chatId, rhea);
+    const input = {
+      to: "Zoya",
+      question: "Did clients:1 sign?",
+      answers: [{ label: "Yes" }, { label: "No" }],
+    };
+    const asked = yield* inAskTurn(lead, "avalon_ask", input, (turn, chatId) =>
+      askQuestion(turn, chatId, input),
+    );
+    const { widget } = yield* chat.readAsk([zoya], asked.askId);
+    assert.strictEqual(decode(widget.state).question, "Did Harbourline Hotels sign?");
+    const reads = canPersonReadChoiceWidget(orgId, zoya.personId, widget.widgetId);
+    assert.isTrue(yield* reads);
+    yield* writeAs(orgId, rhea.personId, [
+      { do: "edit", id: "clients:1", with: { private: "yes" } },
+    ]);
+    assert.isFalse(yield* reads);
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect("in a task's turn, asking Rhea leaves Meera's separate ask open", () =>

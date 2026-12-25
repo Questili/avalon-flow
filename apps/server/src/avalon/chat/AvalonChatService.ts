@@ -160,6 +160,8 @@ import { previewRow } from "./chatRowPreview.ts";
 import { compactInboxSnapshot } from "./inboxGroupRows.ts";
 import { chips as fileChips } from "../files/visibility.ts";
 import { linkAccessStamp, withLinks } from "./messageLinks.ts";
+import { plainRefs } from "./refNames.ts";
+import { chatPeople } from "../files/chatFiles.ts";
 import {
   attachOutsideMedia,
   decideComposedPage,
@@ -169,7 +171,7 @@ import { makeInboxResume } from "./inboxResume.ts";
 import * as Hub from "./AvalonChatHub.ts";
 import { makeTypingTracker, READS_BATCH_MS } from "./typing.ts";
 import { AvalonPresence, syncQueued } from "../reply/AvalonPresence.ts";
-import { effectiveAudience } from "../lead/Audience.ts";
+import { effectiveAudience, turnReaders } from "../lead/Audience.ts";
 import { AvalonStop } from "../lead/AvalonStop.ts";
 import { isOrgOwner } from "../lead/orgState.ts";
 import { keepVisualPageLoad } from "./visualOutside.ts";
@@ -1304,23 +1306,44 @@ const make = Effect.gen(function* () {
     Effect.mapError(toPersistenceSqlError("AvalonChatService.leadMayRead")),
   );
   /** Whether the calling lead's running turn is shared (`effectiveAudience`); none found is. */
+  /** The turn an agent acts in now; undefined when it runs none. */
+  const turnOf = Effect.fn("AvalonChatService.turnOf")(function* (agent: AgentIdentity) {
+    const [row] =
+      agent.wakeupId !== undefined
+        ? [{ wakeupId: agent.wakeupId }]
+        : yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId" FROM avalon_wakeups
+            WHERE org_id = ${agent.orgId} AND agent_id = ${agent.agentId}
+              AND thread_id = ${agent.threadId} AND status = 'running'
+            ORDER BY wakeup_id`;
+    return row === undefined
+      ? undefined
+      : { orgId: agent.orgId, agentId: agent.agentId, wakeupId: row.wakeupId };
+  });
   const sharedTurn = Effect.fn("AvalonChatService.sharedTurn")(
     function* (agent: AgentIdentity) {
-      const [row] =
-        agent.wakeupId !== undefined
-          ? [{ wakeupId: agent.wakeupId }]
-          : yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId" FROM avalon_wakeups
-              WHERE org_id = ${agent.orgId} AND agent_id = ${agent.agentId}
-                AND thread_id = ${agent.threadId} AND status = 'running'
-              ORDER BY wakeup_id`;
-      if (row === undefined) return true;
-      const turn = { orgId: agent.orgId, agentId: agent.agentId, wakeupId: row.wakeupId };
+      const turn = yield* turnOf(agent);
+      if (turn === undefined) return true;
       return (
         (yield* effectiveAudience(turn).pipe(Effect.provideService(SqlClient.SqlClient, sql))) ===
         "shared"
       );
     },
     Effect.mapError(toPersistenceSqlError("AvalonChatService.sharedTurn")),
+  );
+  /** For an agent's read: whoever its turn is for, so it is told only what they all may open. */
+  const readFor = Effect.fn("AvalonChatService.readFor")(
+    function* (identity: Identity) {
+      if (identity._tag !== "agent") return {};
+      const turn = yield* turnOf(identity);
+      return turn === undefined
+        ? {}
+        : {
+            turnReaders: yield* turnReaders(turn).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+            ),
+          };
+    },
+    Effect.mapError(toPersistenceSqlError("AvalonChatService.readFor")),
   );
   /** Who reads a doc a message points at: a person, or a lead's turn by its stored audience. */
   const docViewer = (identity: Identity) =>
@@ -2990,9 +3013,15 @@ const make = Effect.gen(function* () {
       return false;
     const label = state.options.find((option) => option.optionId === state.answer?.optionId)?.label;
     if (label === undefined) return false;
+    const [text] = yield* Effect.flatMap(chatPeople(agent.orgId, input.chatId), (people) =>
+      plainRefs(agent.orgId, people, [input.text]),
+    ).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.mapError(toPersistenceSqlError("AvalonChatService.setChoiceOutcome")),
+    );
     const saved = yield* repo.updateWidget({
       ...widget,
-      state: { ...state, outcome: { title: `You chose “${label}”`, text: input.text } },
+      state: { ...state, outcome: { title: `You chose “${label}”`, text: text! } },
       expectedRevision: widget.revision,
       audience: yield* authorAudience(agent),
       updatedAt: yield* now,
@@ -5115,6 +5144,7 @@ const make = Effect.gen(function* () {
         viewerMemberId: member.memberId,
         // Whatever page it asks for, a shared turn sees nothing below the chat's history floor.
         fromHistoryFloor: "sharedTurn" in viewer && viewer.sharedTurn,
+        ...(yield* readFor(identity)),
       });
       // An agent reads "owner" as an owner now: a chat's stored `owner` role only says
       // who runs a group, and a teammate can hold it.
@@ -5199,6 +5229,7 @@ const make = Effect.gen(function* () {
           ...("sharedTurn" in viewer && viewer.sharedTurn
             ? { fromHistoryFloor: true as const }
             : {}),
+          ...(yield* readFor(identity)),
         });
         const page = {
           ...stored,
