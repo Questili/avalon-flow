@@ -27,6 +27,11 @@ restore_die() {
   exit 1
 }
 
+# The copy itself is at fault, and nothing has been touched yet.
+restore_bad_copy() {
+  restore_die "$* Nothing was changed. If you copied this folder here, copy it again; otherwise restore an earlier avalon-<date>."
+}
+
 restore_usage() {
   sed -n '2,6p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
@@ -37,6 +42,18 @@ restore_check_entries_only_files_and_dirs() {
   if [ -n "$bad" ]; then
     restore_die "refusing non-regular entry in $label: ${bad#"$root"/}"
   fi
+}
+
+# backup.sh lists the copy's files with their sizes in files.txt, so a copy cut off on its way here shows.
+# Keep in step with list_files there.
+restore_check_whole() {
+  local source_dir="$1" gone
+  [ -f "$source_dir/files.txt" ] || return 0
+  gone="$(LC_ALL=C comm -23 "$source_dir/files.txt" <(
+    (cd "$source_dir" && find userdata -type f -printf '%s %p\n' && { [ ! -f service.env ] || echo service.env; }) | LC_ALL=C sort
+  ))" || restore_die "cannot check the files in $source_dir. Nothing was changed."
+  [ -z "$gone" ] ||
+    restore_bad_copy "this copy isn't whole. Files missing or cut short: $(wc -l <<<"$gone"), such as $(head -n1 <<<"$gone" | sed 's/^[0-9]* //')."
 }
 
 restore_read_uuid() {
@@ -75,14 +92,15 @@ restore_warn_service_env() {
 restore_verify_db() {
   local candidate="$1" fk
   [ -f "$candidate" ] && [ ! -L "$candidate" ] && [ -s "$candidate" ] ||
-    restore_die "backup database is missing or empty."
-  [ "$(avalon_rows "$candidate" 'PRAGMA trusted_schema=OFF; SELECT 1 FROM avalon_sql_migrations LIMIT 1;')" = 1 ] ||
-    restore_die "backup does not contain an Avalon Flow database."
+    restore_bad_copy "the copy's database is missing or empty."
+  # First: a database cut short has no tables to look for either.
   [ "$(sqlite3 -readonly "$candidate" 'PRAGMA trusted_schema=OFF; PRAGMA integrity_check;' 2>/dev/null)" = ok ] ||
-    restore_die "backup database failed its SQLite integrity check."
+    restore_bad_copy "the copy's database is damaged: it failed SQLite's integrity check."
+  [ "$(avalon_rows "$candidate" 'PRAGMA trusted_schema=OFF; SELECT 1 FROM avalon_sql_migrations LIMIT 1;')" = 1 ] ||
+    restore_die "that folder doesn't hold an Avalon Flow database. Nothing was changed."
   fk="$(sqlite3 -readonly "$candidate" 'PRAGMA trusted_schema=OFF; PRAGMA foreign_key_check;' 2>/dev/null)" ||
-    restore_die "backup database failed its foreign key check."
-  [ -z "$fk" ] || restore_die "backup database failed its foreign key check."
+    restore_bad_copy "the copy's database failed its foreign key check."
+  [ -z "$fk" ] || restore_bad_copy "the copy's database is damaged: it has rows that point at rows that aren't there."
 }
 
 restore_verify_migrations() {
@@ -133,8 +151,8 @@ restore_verify_blobs() {
       dir="kin/blobs/${hash:0:2}"
       [ ! -L "$dir" ] && [ ! -L "$dir/$hash" ] && [ -f "$dir/$hash" ] || exit 1
       printf '%s  %s/%s\n' "$hash" "$dir" "$hash" || exit 1
-    done <"$refs" | sha256sum -c - >/dev/null
-  ) || restore_die "a file or memory blob in the backup is missing or damaged."
+    done <"$refs" | sha256sum -c - >/dev/null 2>&1
+  ) || restore_bad_copy "a file or memory blob in the copy is missing or damaged."
 }
 
 restore_count_dir() {
@@ -337,11 +355,12 @@ restore_main() (
   [ ! -L "$source_dir/userdata" ] && [ -d "$source_dir/userdata" ] ||
     restore_die "backup directory $source_dir has no userdata folder."
   restore_check_entries_only_files_and_dirs "$source_dir/userdata" "backup userdata"
+  restore_check_whole "$source_dir"
   [ -f "$source_dir/userdata/statev2.sqlite" ] && [ -s "$source_dir/userdata/statev2.sqlite" ] ||
-    restore_die "backup has no statev2.sqlite."
+    restore_bad_copy "the copy has no database (userdata/statev2.sqlite)."
   local backup_env_id
   backup_env_id="$(restore_read_uuid "$source_dir/userdata/environment-id")" ||
-    restore_die "backup environment-id is missing or not a valid UUID."
+    restore_bad_copy "the copy's environment-id is missing or damaged."
   if [ "$restore_service_env" -eq 1 ] && { [ -e "$source_dir/service.env" ] || [ -L "$source_dir/service.env" ]; }; then
     [ ! -L "$source_dir/service.env" ] && [ -f "$source_dir/service.env" ] ||
       restore_die "backup service.env must be a regular file, not a symlink."
@@ -389,7 +408,8 @@ restore_main() (
   RESTORE_WORK="$(mktemp -d "$t3/.restore-stage.XXXXXX")" || restore_die "cannot create staging directory under $t3."
   mkdir "$RESTORE_WORK/stage"
 
-  cp -a "$source_dir/userdata" "$RESTORE_WORK/stage/userdata"
+  cp -a "$source_dir/userdata" "$RESTORE_WORK/stage/userdata" ||
+    restore_die "couldn't copy $source_dir to $t3; cp says why above. If that disk is full, make room on it. Nothing was changed."
   local staged_ud="$RESTORE_WORK/stage/userdata"
   RESTORE_STAGED_UD="$staged_ud"
   restore_check_entries_only_files_and_dirs "$staged_ud" "staged userdata"
@@ -498,6 +518,8 @@ restore_main() (
     printf '%s\n' "$RESTORE_MIGRATION_NOTE"
   fi
   restore_print_summary "$source_dir" "$userdata" "$env_state" "$RESTORE_RECOVERY"
+  [ -f "$source_dir/files.txt" ] ||
+    echo "Note: this copy has no list of its files, so nothing can tell whether one was missing. Check the counts above."
   if lists_unseen; then
     echo "Note: this backup is from before the lists moved into Spaces. Everything in them is here, but nobody sees it in the installed build until they move: $RESTORE_CHECKOUT/ops/avalon/host/update.sh $(basename "$(readlink "$CURRENT")") --rehearse"
   fi

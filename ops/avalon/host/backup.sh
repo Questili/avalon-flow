@@ -11,7 +11,8 @@
 # with the password in ~/.config/avalon/backup-password, before it leaves.
 #
 # Writes avalon-YYYY-MM-DD/userdata/ (all of ~/.t3/userdata except logs and rebuildable
-# files, with statev2.sqlite as a consistent snapshot) and avalon-YYYY-MM-DD/service.env.
+# files, with statev2.sqlite as a consistent snapshot), avalon-YYYY-MM-DD/service.env and files.txt,
+# the list restore.sh checks the copy against.
 # Each run records its outcome in ~/.t3/userdata/avalon-backup-status.json, which Avalon reads to tell
 # the owner when the last good backup is over 36 hours old.
 set -euo pipefail
@@ -24,7 +25,7 @@ ASSUME_ENCRYPTED=0
 KEEP_DAYS=14
 
 usage() {
-  sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 while [ $# -gt 0 ]; do
@@ -168,11 +169,19 @@ files_whole() (
   done <<<"$refs" | sha256sum -c - >/dev/null 2>&1
 )
 
+# Every file of a copy with its size, as restore.sh lists them again to see that none is missing or cut
+# short. service.env by name alone: it may be edited in the copy. Keep the two in step.
+list_files() {
+  (cd "$1" && find userdata -type f -printf '%s %p\n' && { [ ! -f service.env ] || echo service.env; }) | LC_ALL=C sort
+}
+
 # refused_for <userdata> <database>: why restore.sh would refuse this copy, its files aside. Nothing when
 # it wouldn't. Keep the two in step.
 refused_for() (
   cd "$1" 2>/dev/null || { echo "it has no userdata"; exit 0; }
   if [ ! -s statev2.sqlite ] || ! is_avalon "$2"; then echo "it holds no Avalon Flow database"; exit 0; fi
+  [ ! -f ../files.txt ] || [ -z "$(LC_ALL=C comm -23 ../files.txt <(list_files ..))" ] ||
+    { echo "some of its files are missing or cut short"; exit 0; }
   odd="$(find . ! -type f ! -type d -print -quit)" || { echo "its files can't all be read"; exit 0; }
   [ -z "$odd" ] || { echo "it holds a link: $odd"; exit 0; }
   uuid='^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$'
@@ -283,6 +292,8 @@ files_whole "$STAGE/$NAME/userdata" statev2.sqlite ||
 if [ -f "$BASE/service.env" ]; then
   cp -p "$BASE/service.env" "$STAGE/$NAME/service.env"
 fi
+list_files "$STAGE/$NAME" >"$STAGE/files.txt"
+mv "$STAGE/files.txt" "$STAGE/$NAME/files.txt"
 
 if [ -n "$REMOTE" ]; then
   REFUSED="$(refused_for "$STAGE/$NAME/userdata" statev2.sqlite)"

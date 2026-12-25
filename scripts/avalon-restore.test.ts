@@ -191,6 +191,11 @@ cp -a "$BACKUP_DIR_PATH" "$HOME/bad-fifo"
 mkfifo "$HOME/bad-fifo/userdata/named-pipe"
 set +e; (restore_main "$HOME/bad-fifo" --replace-existing); echo "bad_fifo=$?"; set -e
 
+# 8. A copy cut off on its way here: the database came, an attachment didn't
+cp -a "$BACKUP_DIR_PATH" "$HOME/bad-cut"
+rm "$HOME/bad-cut/userdata/attachments/att-test-1.pdf"
+set +e; (restore_main "$HOME/bad-cut" --replace-existing); echo "bad_cut=$?"; set -e
+
 echo "live_after=$(sqlite3 -readonly "$HOME/.t3/userdata/statev2.sqlite" "SELECT title FROM avalon_records WHERE record_id='rec-1';")"
 echo "calls_total=$([ -f "$HOME/calls" ] && wc -l <"$HOME/calls" || echo 0)"
 echo "recovery_dirs=$(ls -1d "$HOME/.t3"/before-restore-* 2>/dev/null | wc -l)"
@@ -205,6 +210,10 @@ echo "stage_leftovers=$(ls -1d "$HOME/.t3"/.restore-stage.* 2>/dev/null | wc -l)
       expect(out, said).toContain("bad_settings_link=1");
       expect(out, said).toContain("bad_nested_link=1");
       expect(out, said).toContain("bad_fifo=1");
+      expect(out, said).toContain("bad_cut=1");
+      expect(said).toContain(
+        "Files missing or cut short: 1, such as userdata/attachments/att-test-1.pdf. Nothing was changed.",
+      );
       expect(out, said).toContain("live_after=UNTOUCHED_LIVE");
       expect(out, said).toContain("calls_total=0");
       expect(out, said).toContain("recovery_dirs=0");
