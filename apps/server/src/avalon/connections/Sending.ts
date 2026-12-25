@@ -28,8 +28,8 @@ import { readStoredFile } from "../gendocs/brand.ts";
 import { outsideStamp } from "../lead/OutsideContent.ts";
 import { kindOfId } from "../spaceEngine/engine.ts";
 import type { CKind } from "../spaceEngine/lang.ts";
-import { PLAIN_PAGE } from "../spaceEngine/prints/look.ts";
-import { PRINT_DOC, printedAmount, printsBank, printsOf } from "../spaceEngine/prints/words.ts";
+import { PLAIN_PAGE, PRINT_DOC } from "../spaceEngine/prints/look.ts";
+import { printedAmount, printsBank, printsOf } from "../spaceEngine/prints/words.ts";
 import { outlinesFor } from "../spaceEngine/service/compose.ts";
 import {
   emailsForRecord,
@@ -471,6 +471,7 @@ export const attachmentOf = Effect.fn("AvalonSending.attachment")(function* (
   }
 
   // Only a page someone laid out: one nobody did says the day it was made, so tomorrow's differs.
+  // Its hash is a mail's only while `said` in `prints/layout.ts` gives such a page `printedOn: null`.
   const page = PRINT_DOC.exec(version.origin ?? "")?.[2];
   const isLaidOut =
     page !== undefined &&
@@ -820,8 +821,10 @@ const asPrinted = Effect.fnUntraced(function* (orgId: AvalonOrgId, one: Attachme
     WHERE org_id = ${orgId} AND record_id = ${one.recordId}`;
   if (!/^print(?:-for-[^:]+)?:/.test(doc?.origin ?? "")) return [];
   const now = Option.getOrUndefined(yield* attachmentOf(orgId, one.key).pipe(Effect.option));
-  if (now?.printed !== undefined && now.version === one.version)
-    return [{ ...one, printed: now.printed }];
+  // Filed again only when the page came to say something else: no page says this.
+  if (now !== undefined && now.version !== one.version)
+    return [{ ...one, printed: { page: "", says: "superseded" } }];
+  if (now?.printed !== undefined) return [{ ...one, printed: now.printed }];
   return one.entryRev === undefined ? [] : [one];
 });
 

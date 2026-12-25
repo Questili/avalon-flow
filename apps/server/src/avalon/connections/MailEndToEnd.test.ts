@@ -119,6 +119,7 @@ import { answerChoice, resumeInterruptedSends } from "../work/cardAnswers.ts";
 import { askTurnText, AvalonAsks } from "../questions/AvalonAsks.ts";
 import { makeSpaceBuild, SpaceBuildHost } from "../spaceEngine/build/build.ts";
 import { sqlDrafts } from "../spaceEngine/build/drafts.ts";
+import { fileRecordPdf } from "../spaceEngine/prints/recordPdf.ts";
 import * as SpacePrints from "../spaceEngine/prints/SpacePrints.ts";
 import * as SpaceEngine from "../spaceEngine/service/SpaceEngine.ts";
 import { starterSources } from "../spaceEngine/starters/starters.ts";
@@ -8001,6 +8002,24 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
           yield* change;
           isOutdated(yield* confirm(before));
         }
+        assert.lengthOf(fake.sent(), 2);
+        // Paid, then its PDF filed again while the older card waits: that card is a version behind.
+        const behind = yield* agentMail("Your invoice, a version behind");
+        yield* old;
+        yield* pay(500001);
+        const [turn] = yield* sql<{ wakeupId: AvalonWakeupId }>`SELECT wakeup_id AS "wakeupId"
+          FROM avalon_connection_asks WHERE widget_id = ${behind}`;
+        const agent = yield* (yield* AvalonIdentity).resolveAgent(scope);
+        const { written } = yield* fileRecordPdf(
+          { ...agent, wakeupId: turn!.wakeupId, startedAt: NOW },
+          "avalon_document",
+          { record },
+        ).pipe(Effect.provide(prints), Effect.provideService(SpaceBuildHost, build));
+        const [shown] = yield* sql<{ version: number }>`SELECT
+            json_extract(payload_json, '$.attachments[0].version') AS version
+          FROM avalon_connection_asks WHERE widget_id = ${behind}`;
+        assert.strictEqual(written.version.version, shown!.version + 1);
+        isOutdated(yield* confirm(behind));
         assert.lengthOf(fake.sent(), 2);
         const unchanged = yield* agentMail("Your invoice, as it is");
         yield* old;

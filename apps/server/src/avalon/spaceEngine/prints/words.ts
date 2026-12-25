@@ -88,9 +88,6 @@ export const printsOf = (d: KindDef, kind: string): ReadonlyMap<string, PrintDef
       ? new Map(d.prints.map((id) => [id, undefined]))
       : new Map(Object.entries(d.prints).map(([id, said]) => [id, said ?? undefined]));
 
-/** The doc a page's PDFs are filed as: `print:<n>:<record>:<page>`, `n` counting its deleted docs. */
-export const PRINT_DOC = /^print:\d+:([^:]+:[^:]+):(.+)$/s;
-
 const saidOf = (d: KindDef, kind: string) =>
   [...printsOf(d, kind).values()].flatMap((said) => said ?? []);
 /** Whether one of its pages tells whoever gets it where to pay. */

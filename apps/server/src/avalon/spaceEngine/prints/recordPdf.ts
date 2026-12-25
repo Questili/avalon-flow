@@ -17,9 +17,9 @@ import { turnOf } from "../build/tools.ts";
 import { manyOf } from "../build/words.ts";
 import { resolveRecordRef } from "../service/chatRefs.ts";
 import { rightsOf } from "../service/rights.ts";
-import { PLAIN_PAGE } from "./look.ts";
+import { PLAIN_PAGE, PRINT_DOC } from "./look.ts";
 import { SpacePrints } from "./SpacePrints.ts";
-import { PRINT_DOC, printsBank, printsOf } from "./words.ts";
+import { printsBank, printsOf } from "./words.ts";
 
 /**
  * A record's own page as a file an agent can show in its chat or put on a mail: the PDF its asker

@@ -38,6 +38,8 @@ export const PrintLook = Schema.Struct({
 export type PrintLook = typeof PrintLook.Type;
 
 const PLAIN_FONT = "Libertinus Serif";
+/** The doc a page's PDFs are filed as: `print:<n>:<record>:<page>`, `n` counting its deleted docs. */
+export const PRINT_DOC = /^print:\d+:([^:]+:[^:]+):(.+)$/s;
 /** What a filed page says of itself when its look couldn't be drawn; a mail's card asks for it. */
 export const PLAIN_PAGE =
   "The plain page: its own look couldn't be drawn. Ask your agent to fix the look.";
