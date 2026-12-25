@@ -49,6 +49,10 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
   ],
   plans: [
     [
+      "a7f9a2f3f2ebfccf",
+      msg("A budget starts again each month by itself, and can cover everything you spend."),
+    ],
+    [
       "9e597f1bf298eae9",
       msg(
         "Dates repeat when finished. Goals ask for the right target, and watched numbers flag overdue readings and limits.",
