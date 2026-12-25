@@ -227,11 +227,11 @@ const KIND: { keys: Record<string, Shape> } = {
       either: [
         "text",
         {
-          keys: { on: "text", every: "text", when: "formula" },
+          keys: { on: "text", every: "text", when: "formula", roll: "flag" },
           need: ["on", "every"],
         },
       ],
-      say: "a date field, or `on`, `every`, and optional `when`",
+      say: "`on`, `every`, and optional `when`",
     },
     prints: {
       either: ["names", { map: PRINT }],

@@ -138,7 +138,7 @@ export function checkOnce(
   };
 
   step("Reading the definition");
-  const now = readCompany(sources, problems);
+  const now = readCompany(sources, problems, [...(ask.live ?? before), ...(ask.was ?? [])]);
   if (!now) return { report: report() };
   const add = (
     at: string,
@@ -153,7 +153,7 @@ export function checkOnce(
   const { c, defs } = now;
   // Without a live version to stand on, everything is new and has to be shown.
   const byHand = ask.byHand === true && before.length > 0;
-  const live = before.length ? readCompany(before, []) : undefined;
+  const live = before.length ? readCompany(before, [], before) : undefined;
   of = 9 + Object.keys(c.kinds).length + Object.keys(c.roles).length;
 
   step("Playing the examples");
@@ -163,7 +163,7 @@ export function checkOnce(
     ask.live === undefined || same(liveNow, before)
       ? live
       : liveNow.length > 0
-        ? readCompany(liveNow, [])
+        ? readCompany(liveNow, [], liveNow)
         : undefined;
   const already = new Set(running && playExamples(running.c).map(storyOf));
   const untouched = new Set(
@@ -191,7 +191,7 @@ export function checkOnce(
   for (const { at, say } of unlockedMoney(c, live?.c, ask.written)) add(at, say);
   step("Opening it as each of its people");
   const made = inOrder([...before, ...(ask.was ?? [])]);
-  const was = made.length === before.length ? live : readCompany(made, []);
+  const was = made.length === before.length ? live : readCompany(made, [], made);
   const met = usable({ now, sources, was, made, byHand });
   hard = met.hard;
   for (const { at, say } of met.block) add(at, say);

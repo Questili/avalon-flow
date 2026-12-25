@@ -543,6 +543,11 @@ export class Loader {
         for (const id of yield* this.#back(some, steps, k.name)) again.add(id);
       }
       yield* this.#formula(again, when, k.name);
+      if (!again.size || k.repeat?.roll) continue;
+      const scheduled = new Set(
+        [...again].filter((id) => [...this.#holds(id, every)].some((v) => v !== BLANK)),
+      );
+      if (scheduled.size) yield* this.#alike(scheduled, k.name, nextLike(k));
       for (const id of again) {
         const kept: Values = new Map();
         for (const field of Object.values(k.fields))
@@ -572,7 +577,6 @@ export class Loader {
     const k = this.c.kinds[kindOf(id)];
     if (!k?.repeat?.every) return;
     yield* this.load([{ do: "edit", id, with: {} }]);
-    yield* this.#alike(new Set([id]), k.name, nextLike(k));
   }
 
   /** What these values of the records the commands write read, so they can be worked out unsaved. */

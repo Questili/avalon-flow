@@ -7,6 +7,10 @@ const MORE_CATEGORIES = msg("There are more categories, such as groceries, healt
 /** Newest first. Prepend the definition's hash and what changed for people, or null for no visible change. */
 export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>>> = {
   bank: [
+    [
+      "565ca74eebd242d3",
+      msg("New accounts start today. Bookkeepers can match bank lines to income."),
+    ],
     ["75bf576828a61791", null],
     ["a9054ddc66292699", null],
     ["4a36cc0b31d7715a", msg("Your balance can now stay up to date from your bank's emails.")],
@@ -24,6 +28,12 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
   deals: [["24ff3d4483e3279d", null]],
   invoices: [
     [
+      "2513e56689eb6006",
+      msg(
+        "You can split an advance across invoices. Issuing a repeating invoice prepares the next draft. Quotes start with 30 days to respond.",
+      ),
+    ],
+    [
       "c693bafa1b9e371e",
       msg("You can record income nobody was billed for, such as a gift, a grant or a salary."),
     ],
@@ -38,6 +48,12 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
     ["c69c2147ed45d766", null],
   ],
   plans: [
+    [
+      "9e597f1bf298eae9",
+      msg(
+        "Dates repeat when finished. Goals ask for the right target, and watched numbers flag overdue readings and limits.",
+      ),
+    ],
     ["66e38c1929906177", msg("Money goals and what you kept now count other income too.")],
     [
       "7d461c59bfd035f5",
@@ -52,6 +68,7 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
     ["0dec51f66fa565fc", null],
   ],
   projects: [
+    ["172b8208c429a62f", msg("You can add a task with just its milestone.")],
     [
       "3afef63e1eb78b03",
       msg("A project asks for rates, hours and renewal only once you say how it is billed."),
@@ -59,6 +76,12 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
     ["71058b238bd628cb", null],
   ],
   spending: [
+    [
+      "f2c0400eaba8718d",
+      msg(
+        "Repeating bills come back on their due date. Subscriptions roll forward to the next renewal.",
+      ),
+    ],
     [
       "26488efc2d6d9f48",
       msg("You can now have someone else add and pay bills, as Spending keeper."),

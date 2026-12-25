@@ -951,7 +951,7 @@ export type Round = { readonly id: string; readonly since: string };
 function repeating(c: C, s0: State, s1: State, written: ReadonlyArray<Rec>): Set<string> {
   const out = new Set<string>();
   for (const { name, repeat } of Object.values(c.kinds)) {
-    if (!repeat?.every || !repeat.when) continue;
+    if (!repeat?.every || !repeat.when || repeat.roll) continue;
     for (const now of written) {
       const was = find(s0, now.id);
       if (now.kind === name) out.add(now.id);
@@ -987,7 +987,7 @@ export function nextTo(
 /** Whether somebody added the next of this one already. */
 const hasNext = (c: C, s: State, rec: Rec): boolean => {
   const isNext = nextTo(c.kinds[rec.kind]!, rec);
-  return s.by[rec.kind]!.some((other) => !other.undone && isNext(other));
+  return s.by[rec.kind]!.some((other) => !other.undone && other.cur === rec.cur && isNext(other));
 };
 /** What the next one says just as this one does, whoever adds it. */
 export const nextLike = (k: CKind): string[] =>
@@ -1082,8 +1082,15 @@ export function* decideInTurns(
             }
           : { no: PLAIN, rule: "hidden" },
       );
-    if (!nextDate) return undefined;
+    if (!nextDate)
+      return refusal(step, { no: "Use a positive repeat interval.", rule: "type", field: every! });
     const marked: Rec = { ...now, repeated: true };
+    if (hasNext(c, s, now)) {
+      s = put(s, marked, false);
+      const had = sent.get(now.id);
+      sent.set(now.id, had ? { ...had, rec: marked } : { step, fields: none, rec: marked });
+      return undefined;
+    }
     const nextWith: Record<string, unknown> = { [on]: nextDate };
     if (k.cur === "@") nextWith.currency = marked.cur;
     /** What one of them takes over. A date within one round of the day is about this round, so it moves on with it. */
@@ -1410,8 +1417,32 @@ export function* decideInTurns(
   let last = round && find(s, round.id);
   const from = last && round && last.changed > round.since ? last.changed : (round?.since ?? "");
   while (last && !last.undone && !last.repeated) {
-    const { when } = c.kinds[last.kind]!.repeat ?? {};
-    if (!when || run(cx(c, s, who.id), when, last) !== true || hasNext(c, s, last)) break;
+    const repeat = c.kinds[last.kind]!.repeat;
+    if (!repeat?.when || run(cx(c, s, who.id), repeat.when, last) !== true) break;
+    const { when, on, every } = repeat;
+    if (repeat.roll) {
+      const day = last.f[on];
+      const often = last.f[every!];
+      if (
+        typeof day !== "string" ||
+        day >= s.today ||
+        (typeof often !== "string" && typeof often !== "number")
+      )
+        break;
+      const anchorDay = last.anchorDay ?? dayOfMonth(day);
+      const due = nextRepeatDate(day, often, anchorDay, s.today);
+      if (!due || due === TOO_FAR)
+        return refusal(0, { no: "No next date fits this interval.", rule: "type", field: every! });
+      const edit = draft(c, s, who, { do: "edit", id: last.id, with: { [on]: due } });
+      if ("no" in edit) return refusal(0, edit);
+      const rec = { ...edit.now, anchorDay };
+      const before = s;
+      s = put(edit.s1, rec, false);
+      sent.set(last.id, { step: 0, rec, fields: new Set([on]) });
+      const no = shut(0, last, rec, before);
+      if (no) return no;
+      break;
+    }
     // So already when it was last looked at, it may be one of many old ones: only the last of them goes on.
     const then = { ...s, today: from.slice(0, 10), now: from };
     const isOld = run(cx(c, then, who.id), when, last) === true;

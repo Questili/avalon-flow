@@ -10,7 +10,7 @@ uses:
       campaign: { words: Campaign, type: link, to: projects }
   tasks:
     fields:
-      project: { words: Project, type: link, to: projects }
+      project: { words: Project, type: link, to: projects, suggest: "milestone.project" }
       milestone: { words: Milestone, type: link, to: milestones }
 kinds:
   projects:
@@ -152,7 +152,7 @@ kinds:
       same_project:
         {
           say: "A task's milestone must be in the task's project.",
-          is: "count(tasks where blank(project) or project != milestone.project) = 0",
+          is: "count(tasks where not blank(project) and project != milestone.project) = 0",
         }
     done: "stage != 'open'"
     waits:
@@ -584,10 +584,8 @@ examples:
       - { expect: { near.at_risk: "no", near.done: true } }
       - { edit: t1, with: { due: 2026-12-24 } }
       - { expect: { near.late_work: 0 } }
-      - {
-          refuse: { add: tasks, with: { what: No project, milestone: far } },
-          because: same_project,
-        }
+      - { add: tasks, as: inferred, with: { what: Prepare slides, milestone: far } }
+      - { expect: { inferred.milestone: far, far.total: 2 } }
   - say: You are on a project you lead, one that names you, and one where you hold a task. Zoya's own project isn't yours.
     today: 2026-12-22
     me: rhea

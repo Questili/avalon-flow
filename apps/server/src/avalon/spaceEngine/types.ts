@@ -1,4 +1,5 @@
 import type { AvalonEngineCheckReport, AvalonEngineFile } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import type * as Effect from "effect/Effect";
 import type * as Stream from "effect/Stream";
 import type { SqlError } from "effect/sql/SqlError";
@@ -373,6 +374,12 @@ export type WrittenBack = { readonly seq: number; readonly written: ReadonlyArra
 /** Records some sources have no place for, or whose rules they would break. */
 export type Misfit = { readonly place: string; readonly say: string };
 
+export class RepeatRefused extends Schema.TaggedError<RepeatRefused>()("RepeatRefused", {
+  id: Schema.String,
+  rule: Schema.String,
+  saved: Schema.Array(Schema.String),
+}) {}
+
 type Io<A> = Effect.Effect<A, SqlError>;
 
 /** The PDF made of a record, for the field that keeps it. */
@@ -507,7 +514,7 @@ export interface SpaceStore {
     org: string,
     who: Who,
     ask: { readonly via: string; readonly ids: ReadonlyArray<string>; readonly since: string },
-  ) => Io<ReadonlyArray<string>>;
+  ) => Effect.Effect<ReadonlyArray<string>, SqlError | RepeatRefused>;
   /** Puts a record's print into the field that keeps it, on a locked step too. False: not saved. */
   readonly keepPrint: (org: string, who: Who, ask: PrintToKeep) => Io<boolean>;
   readonly history: (org: string, who: Who, id: string) => Io<ReadonlyArray<Change> | undefined>;

@@ -134,7 +134,10 @@ export function readWhole(
     return { mine, place: mine ? place.replace(/^kinds/, "uses") : place };
   };
   try {
-    const { c, problems: found } = compileSources(sources);
+    const { c, problems: found } = compileSources(sources, false, [
+      ...live,
+      ...[draft, ...beside].filter((one) => one.back !== undefined),
+    ]);
     const retired =
       draft.back === undefined ? newlyRetired(def, defsOf(live).get(draft.space)) : [];
     const told = firstCauses(found).map((one) => {

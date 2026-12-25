@@ -7,6 +7,7 @@ name: Bank
 icon: bank
 uses:
   payments: {}
+  other_income: {}
   money_out: {}
 kinds:
   accounts:
@@ -19,7 +20,7 @@ kinds:
       last_digits: { words: Last digits, type: text }
       type: { words: Kind, type: choice, of: [account, card], need: true, start: "'account'" }
       opening: { words: Opening balance, type: money, need: true, start: "0", signed: true }
-      opened_on: { words: Counted from, type: date, need: true }
+      opened_on: { words: Counted from, type: date, need: true, start: "today" }
     unique:
       {
         fields: [bank, last_digits],
@@ -40,7 +41,7 @@ kinds:
       last_mailed: "latest(bank_alerts.at where only_balance = 'yes')"
       # A statement closes at the end of its last day, so it goes before mail of that same day.
       by_mail: "if(blank(last_mailed), 'no', if(blank(last_confirmed), 'yes', if(last_mailed > last_confirmed, 'yes', 'no')))"
-      stale: "if(blank(as_of), 'yes', if(days(as_of, today) > 7, 'yes', 'no'))"
+      stale: "if(days(if(blank(as_of), opened_on, as_of), today) > 7, 'yes', 'no')"
     prints: []
   statements:
     title: ends
@@ -97,7 +98,7 @@ kinds:
     values:
       net: "if(direction = 'in', amount, 0 - amount)"
       answers: "count(explanations)"
-      loose_answers: "count(explanations where blank(money_in) and blank(money_out))"
+      loose_answers: "count(explanations where blank(money_in) and blank(income) and blank(money_out))"
       kept: "if(statement.stage = 'confirmed' or statement.stage = 'no_balance', 'yes', 'no')"
       answer: "if(count(explanations where how = 'ignored') > 0, 'ignored', if(count(explanations) > 0, 'explained', 'unexplained'))"
     rules:
@@ -151,12 +152,13 @@ kinds:
     posted: true
     title: note
     words: { one: Explanation, many: Explanations, add: Say what this is }
-    asks: [line, how, sort, money_in, money_out, note]
+    asks: [line, how, sort, money_in, income, money_out, note]
     fields:
       line: { words: Bank line, type: link, to: bank_lines, need: true }
       how:
         { words: Answer, type: choice, of: [explained, ignored], need: true, start: "'explained'" }
       money_in: { words: Payment received, type: link, to: payments }
+      income: { words: Income, type: link, to: other_income }
       money_out: { words: Payment made, type: link, to: money_out }
       sort:
         {
@@ -168,8 +170,8 @@ kinds:
       by: { words: Answered by, type: person, auto: true, start: "me" }
     same:
       {
-        fields: [line, money_in, money_out],
-        where: "not blank(money_in) or not blank(money_out)",
+        fields: [line, money_in, income, money_out],
+        where: "not blank(money_in) or not blank(income) or not blank(money_out)",
         say: "This line is already matched to that payment.",
       }
     rules:
@@ -182,14 +184,19 @@ kinds:
       one_match:
         {
           say: "Match a line to money in or money out, not both.",
-          is: "blank(money_in) or blank(money_out)",
+          is: "if(blank(income), blank(money_in) or blank(money_out), blank(money_in) and blank(money_out))",
         }
 figures:
   in_the_bank: "sum(accounts.balance where type = 'account')"
   on_cards: "sum(accounts.balance where type = 'card')"
   lines_to_explain: "count(bank_lines where answer = 'unexplained' and kept = 'yes')"
   statements_waiting: "count(statements where stage = 'to_check')"
-roles: {}
+roles:
+  bookkeeper:
+    accounts: { see: all, do: [] }
+    statements: { see: all, do: [] }
+    bank_lines: { see: all, do: [] }
+    explanations: { see: all, do: [add, reverse] }
 screens:
   home:
     now: { figures: [in_the_bank, on_cards, statements_waiting, lines_to_explain] }
@@ -254,6 +261,11 @@ screens:
         show: [day, what, direction, amount, answer],
         sort: -day,
       }
+  line:
+    of: bank_lines
+    body: { record: [statement, day, what, direction, amount, balance, reference, answer] }
+    do: { buttons: [add explanations] }
+    matches: { list: explanations, show: [how, sort, money_in, income, money_out, note] }
 examples:
   - say: December's statement opens at 50,000 and closes at 86,580. It counts only when you confirm it, and only if every line adds up.
     today: 2026-12-22
@@ -523,7 +535,7 @@ examples:
       - { expect: { lines_to_explain: 2 } }
       - { move: typed, by: undo }
       - { expect: { l1.kept: "no", lines_to_explain: 0 } }
-  - say: An account is stale until a statement is confirmed, stays fresh for seven days after the newest confirmed statement ends, and turns stale on day eight. Unconfirmed and undone statements do not refresh it.
+  - say: An account stays fresh for seven days from its opening balance or newest confirmed statement and turns stale on day eight. Unconfirmed and undone statements do not refresh it.
     today: 2026-12-22
     me: rhea
     steps:
@@ -810,3 +822,31 @@ examples:
       - { expect: { l.answers: 2, l.loose_answers: 0, l.answer: explained } }
       - { refuse: { add: explanations, with: { line: l, sort: charges } }, because: answered_once }
       - { expect: { l.answers: 2, l.loose_answers: 0 } }
+  - say: A new account starts today. The bookkeeper matches a gift to its statement line and can undo the match.
+    today: 2026-12-22
+    me: rhea
+    people: { rhea: owner, dev: [bookkeeper, invoices/bookkeeper] }
+    steps:
+      - { add: accounts, as: a, with: { name: Current } }
+      - { expect: { a.opened_on: 2026-12-22, a.stale: "no" } }
+      - {
+          add: statements,
+          as: s,
+          with: { account: a, starts: 2026-12-22, ends: 2026-12-22, opening: 0, closing: 200 },
+        }
+      - {
+          add: bank_lines,
+          as: l,
+          with: { statement: s, day: 2026-12-22, what: Gift, direction: in, amount: 200 },
+        }
+      - { move: s, by: confirm }
+      - {
+          add: other_income,
+          as: gift,
+          with: { what: Gift, received_on: 2026-12-22, amount: 200 },
+          who: dev,
+        }
+      - { add: explanations, as: match, with: { line: l, income: gift }, who: dev }
+      - { expect: { l.answer: explained, lines_to_explain: 0 } }
+      - { reverse: match, who: dev }
+      - { expect: { l.answer: unexplained, lines_to_explain: 1 } }

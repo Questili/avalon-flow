@@ -41,6 +41,7 @@ import { requestKey } from "../store/requestKey.ts";
 import { titlesOf } from "../store/titles.ts";
 import { withKeyRole } from "../keyRole.ts";
 import { heldIn, withAlso, withHeldRoles } from "../roles.ts";
+import { RepeatRefused } from "../types.ts";
 import type {
   Change,
   Company,
@@ -335,7 +336,7 @@ export const makeMemoryStore = (options: {
       const asleep = options.asleep ?? new Set<string>();
       const c = withKeyRole(
         asMet(
-          withHeldRoles(options.c ?? compileSources(options.sources).c),
+          withHeldRoles(options.c ?? compileSources(options.sources, true).c),
           asleep,
           options.company?.(),
         ),
@@ -638,12 +639,21 @@ export const makeMemoryStore = (options: {
     rounds: Effect.fn("MemoryStore.rounds")(function* (org, who, { via, ids, since }) {
       const room = roomOf(org);
       const made: Array<string> = [];
+      let refused;
       for (const id of ids) {
+        if (room.paused.has(room.company.c.kinds[kindOfId(id)]?.space ?? "")) continue;
         const answer = decide(room.company.c, room.state, who, [], undefined, { id, since });
-        if (!("ok" in answer) || answer.wrote.length === 0) continue;
+        if (!("ok" in answer)) {
+          refused ??= { id, rule: "no" in answer ? answer.rule : "same" };
+          continue;
+        }
+        if (answer.wrote.length === 0) continue;
         yield* write(room, answer, who, via);
-        made.push(...answer.wrote.flatMap((rec) => (rec.id === id ? [] : [rec.id])));
+        made.push(
+          ...answer.wrote.flatMap((rec) => (rec.id !== id || !rec.repeated ? [rec.id] : [])),
+        );
       }
+      if (refused) return yield* new RepeatRefused({ ...refused, saved: made });
       return made;
     }),
     history: (org, who, id) =>
@@ -663,7 +673,7 @@ export const makeMemoryStore = (options: {
       const no = (say: string) => ({ ok: false as const, say });
       if (ask.over !== room.company.definition)
         return no("Something else was published first. Check this again.");
-      const { c, problems } = compileSources(ask.sources);
+      const { c, problems } = compileSources(ask.sources, false, room.company.sources);
       if (problems.length > 0) return no(problems[0]!.message);
       if (ask.moving?.commands.length) {
         const { who, via, commands } = ask.moving;

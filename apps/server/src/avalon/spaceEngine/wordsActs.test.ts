@@ -1418,3 +1418,17 @@ describe("G9: unique.takes_over", () => {
     }).pipe(Effect.provide(makeMigratedSqliteLayer())),
   );
 });
+
+it("rejects a date alone as a repeat schedule but can still read a published version", () => {
+  const body = REPEAT_SPACE.replace(/repeats: .+/, "repeats: due");
+  const old = { space: "chores", version: 1, body };
+  const [problem] = compileSources([old]).problems;
+  expect(problem?.place).toBe("kinds.chores.repeats");
+  expect(problem?.message).toContain("every");
+  const running = compileSources([old], true);
+  expect(running.problems).toEqual([]);
+  expect(running.c.unruled).toBeFalsy();
+  expect(running.c.kinds.chores?.repeat?.every).toBeUndefined();
+  expect(compileSources([old], false, [old]).problems).toEqual([]);
+  expect(compileSources([{ ...old, body: REPEAT_SPACE }], false, [old]).problems).toEqual([]);
+});

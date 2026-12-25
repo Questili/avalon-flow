@@ -335,6 +335,13 @@ const setup = (
       }>,
     ) {
       const { definition } = yield* store.company(orgId);
+      // Date-only repeats are no longer publishable. Load the versions an older host had already kept.
+      for (const { space, version, body } of sources) {
+        if (!/^    repeats: due$/m.test(body)) continue;
+        yield* sql`INSERT OR IGNORE INTO avalon_engine_companies (org_id) VALUES (${orgId})`;
+        yield* sql`INSERT OR IGNORE INTO avalon_engine_versions (org_id, space, version, body, check_id, by_id, at)
+          VALUES (${orgId}, ${space}, ${version}, ${body}, 'seed-check', 'rhea', 0)`;
+      }
       const res = yield* store.publish(orgId, {
         sources,
         over: definition,
@@ -1488,7 +1495,9 @@ const OWNERS: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
   },
 };
 /** Where the newer text and the owner changed the same part, which their card has to say. */
-const BOTH: Readonly<Record<string, string>> = { bank: "“stale” on wallets" };
+const BOTH: Readonly<Record<string, string>> = {
+  bank: "“stale” on wallets and the role Bookkeeper",
+};
 /** Lists each side added to: theirs keeps its own words, with what is new put in. */
 const JOINED = new Set(["screens.home.accounts.show"]);
 
@@ -1941,6 +1950,7 @@ it.effect.each([
     if (space !== "bank") return;
     // Our own words first, what mail may do in sight, and no name of what nobody is shown.
     assert.deepEqual(card.says?.news, [
+      "New accounts start today. Bookkeepers can match bank lines to income.",
       "Your balance can now stay up to date from your bank's emails.",
     ]);
     assert.deepEqual(card.says?.itself, [
@@ -1950,7 +1960,14 @@ it.effect.each([
       card.says?.rest.map((one) => one.about),
       [undefined, "Accounts", "Totals"],
     );
-    assert.notMatch(JSON.stringify(card.says), /last mailed|by mail|stale|mail read/);
+    assert.include(
+      card.says?.who.join(" "),
+      "Can't see balance, last mailed and balance from on accounts.",
+    );
+    assert.notMatch(
+      JSON.stringify({ ...card.says, who: undefined }),
+      /last mailed|by mail|stale|mail read/,
+    );
   }).pipe(Effect.provide(layer)),
 );
 
