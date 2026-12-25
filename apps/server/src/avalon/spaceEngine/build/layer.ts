@@ -198,9 +198,6 @@ export const layer = Layer.effectContext(
         (asker: SpaceAsker, input: Input<"starterPage">) =>
           studio.starterPage(askerOf(asker), input),
       ),
-      starterUse: Effect.fn("SpaceBuilding.starterUse")(
-        (asker: SpaceAsker, input: Input<"starterUse">) => studio.starterUse(askerOf(asker), input),
-      ),
       starterAdd: Effect.fn("SpaceBuilding.starterAdd")(
         (asker: SpaceAsker, input: Input<"starterAdd">) => studio.starterAdd(askerOf(asker), input),
       ),

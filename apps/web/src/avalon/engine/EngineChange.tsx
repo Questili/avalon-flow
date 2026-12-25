@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { AVALON_UNDO_MS } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
+import { AVALON_READY_MADE_COPY } from "@t3tools/client-runtime/avalon/engine/readyMade";
 import { useAvalonCheckOnArrival } from "@t3tools/client-runtime/avalon/engine/adjustForm";
 import {
   AVALON_ENGINE_CHANGE_COPY,
@@ -7,7 +8,8 @@ import {
 } from "@t3tools/client-runtime/avalon/engine/changeCopy";
 import {
   AVALON_DRAFT_DISCARD,
-  avalonDraftStanding,
+  avalonDraftIsWrong,
+  useAvalonDraftMoves,
 } from "@t3tools/client-runtime/avalon/engine/drafts";
 import type { AvalonEngineCard, AvalonEnginePublishCard } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
@@ -21,14 +23,15 @@ import { openAvalonSettings } from "../avalonSettingsAddress";
 import { AvalonConfirm } from "../AvalonConfirm";
 import { toastAvalonUndo } from "../avalonUndoToast";
 import { useAvalonOwnerLevel } from "../useAvalonOwnerLevel";
-import { SpaceHeading, SpaceSurface } from "../space/surfaces";
 import type { AvalonWorkTarget } from "../useAvalonWork";
 import { useAvalonEngineRestore } from "./avalonEngineGovernHooks";
 import { avalonEngineShownAtom, useAvalonEngineDraft } from "./avalonEngineHooks";
-import { useAvalonEngineDraftStudio, useAvalonEnginePublish } from "./build/avalonEngineBuildHooks";
-import { DraftCheckProgress } from "./build/DraftCheckProgress";
-import { DraftProblemsCard } from "./build/DraftProblemsCard";
-import { useAskDraftFix } from "./build/useAskDraftFix";
+import {
+  useAvalonEngineDraftStudio,
+  useAvalonEngineDraftWatch,
+  useAvalonEnginePublish,
+} from "./build/avalonEngineBuildHooks";
+import { EngineDraftWrong } from "./build/EngineDraftWrong";
 import { EngineChangeLines, EnginePublish } from "./EngineDraft";
 
 export interface EngineChangeProps {
@@ -71,6 +74,8 @@ function EngineChangeCard(props: EngineChangeProps & { readonly made: number }) 
   const m = useMessages();
   const router = useRouter();
   const read = useAvalonEngineDraft(target, space.space);
+  const watch = useAvalonEngineDraftWatch(target, space.space);
+  useAvalonDraftMoves(watch._tag === "ready" ? watch.value : null, read.refresh);
   const view = read.draft._tag === "ready" ? read.draft.value : null;
   const studio = useAvalonEngineDraftStudio(target, {
     draftId: space.space,
@@ -79,7 +84,6 @@ function EngineChangeCard(props: EngineChangeProps & { readonly made: number }) 
   });
   const publish = useAvalonEnginePublish(target);
   const restore = useAvalonEngineRestore(target);
-  const fixes = useAskDraftFix(target, space.name);
   const [discarding, setDiscarding] = useState(false);
   const check = () => {
     publish.clear();
@@ -95,7 +99,6 @@ function EngineChangeCard(props: EngineChangeProps & { readonly made: number }) 
   if (view === null || view.over === null || view.live === true) return null;
 
   const { over, rev } = view;
-  const { report, problems } = avalonDraftStanding(view, read.progress);
   const busy = publish.busy || read.discarding;
   const said = studio._tag === "ready" ? studio.value : null;
   const problem = publish.problem ?? read.problem;
@@ -130,20 +133,12 @@ function EngineChangeCard(props: EngineChangeProps & { readonly made: number }) 
   return (
     <div className="flex flex-col gap-2" data-engine-change="card">
       {read.checking ? (
-        <DraftCheckProgress
-          title={m(AVALON_ENGINE_CHANGE_COPY.title)}
-          detail={m(AVALON_ENGINE_CHANGE_COPY.checking)}
-          progress={read.progress}
-        >
+        <>
+          <p role="status" className="text-sm text-muted-foreground">
+            {m(AVALON_READY_MADE_COPY.adding)}
+          </p>
           <EngineChangeLines lines={said?.sinceLive ?? []} />
-        </DraftCheckProgress>
-      ) : problems.length > 0 ? (
-        <DraftProblemsCard
-          problems={problems}
-          blocked={busy || !online}
-          onCheck={check}
-          {...fixes}
-        />
+        </>
       ) : view.card !== null ? (
         <EnginePublish
           key={view.card.checkId}
@@ -155,28 +150,16 @@ function EngineChangeCard(props: EngineChangeProps & { readonly made: number }) 
           onConnect={() => openAvalonSettings(router.history, "connections")}
           onPublish={(card, why) => void put(card, why)}
         />
-      ) : (report === undefined || report.result === "passed") && problem === null ? (
-        <SpaceSurface className="flex flex-col gap-3 px-4 py-4 sm:px-5" data-engine-change="ready">
-          <SpaceHeading title={m(AVALON_ENGINE_CHANGE_COPY.title)} />
+      ) : problem === null ? (
+        <>
           <EngineChangeLines lines={said?.sinceLive ?? []} />
-          <Button
-            size="sm"
-            variant="outline"
-            className="self-end"
-            disabled={busy || !online}
-            onClick={check}
-          >
-            {m(AVALON_ENGINE_CHANGE_COPY.checkAgain)}
-          </Button>
-        </SpaceSurface>
+          {avalonDraftIsWrong(view) ? (
+            <EngineDraftWrong target={target} name={space.name} online={online} />
+          ) : null}
+        </>
       ) : (
         <Alert variant="warning">
-          <AlertDescription>{problem ?? m(AVALON_ENGINE_CHANGE_COPY.unfinished)}</AlertDescription>
-          <AlertAction>
-            <Button size="xs" variant="outline" disabled={busy || !online} onClick={check}>
-              {m(AVALON_ENGINE_CHANGE_COPY.checkAgain)}
-            </Button>
-          </AlertAction>
+          <AlertDescription>{problem}</AlertDescription>
         </Alert>
       )}
       <div className="flex flex-wrap items-center justify-end gap-1.5 px-1">

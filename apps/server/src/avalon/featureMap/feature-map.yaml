@@ -1572,8 +1572,8 @@ features:
     walk: [web, phone]
 
   - id: space-new
-    name: Start a new Space by describing it to an agent, or from a ready-made one
-    synonyms: [New Space, Ready-made Space, Start a Space]
+    name: Add a ready-made Space or describe a new one to an agent
+    synonyms: [New Space, Ready-made Space, Add a Space]
     tab: spaces
     web: [home, "section:Spaces", "dialog:New Space"]
     phone: [AvalonWaiting, AvalonAllSpaces, AvalonEngineNew, AvalonEngineStarter]
@@ -1591,7 +1591,7 @@ features:
     web: [home, "section:Spaces"]
     phone: [tab:chats, AvalonEngineDraft]
     roles: { owner: both, co_owner: both, lead: none, member: none }
-    note: An agent drafts it from what they ask for; it goes live only when an owner or co-owner approves it. Until then they, or their agent, can discard it for good.
+    note: The agent gets problems to fix. Only an owner or co-owner can publish. Until then they or their agent can discard the draft.
     tools: [space_guide, space_draft, space_check, space_publish_ask]
     proof:
       - apps/web/src/avalon/engine/EngineAdjust.browser.test.tsx
@@ -1606,7 +1606,7 @@ features:
     roles: { owner: both, co_owner: both, lead: none, member: none }
     tools: [space_manage_ask, space_trigger]
     proof:
-      - apps/web/src/avalon/engine/EngineStream.browser.test.tsx
+      - apps/web/src/avalon/engine/EngineAdjust.browser.test.tsx
       - apps/mobile/src/features/chats/engine/govern/govern.test.ts
 
   - id: space-history
@@ -1858,7 +1858,6 @@ features:
     walk: [phone]
 
 unlisted:
-  "rpc:avalon.engine.build.starterUse": Apps installed before Add start a ready-made Space as a draft with it; today's use starterAdd.
   "rpc:avalon.scopes.transfer": Served; moves a chat to another access scope. No screen offers it yet, and the server decides who may.
   "tool:avalon_why_read": Agents can look up recorded reasons in chat; there is no separate screen.
   "tool:avalon_place": Reads paths across this whole map, not one feature in it.

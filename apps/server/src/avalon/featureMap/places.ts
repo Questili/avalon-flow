@@ -1873,11 +1873,11 @@ export const AVALON_PLACES = [
   },
   {
     "id": "space-new",
-    "name": "Start a new Space by describing it to an agent, or from a ready-made one",
+    "name": "Add a ready-made Space or describe a new one to an agent",
     "synonyms": [
       "New Space",
       "Ready-made Space",
-      "Start a Space"
+      "Add a Space"
     ],
     "web": [
       "home",
@@ -1922,7 +1922,7 @@ export const AVALON_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "An agent drafts it from what they ask for; it goes live only when an owner or co-owner approves it. Until then they, or their agent, can discard it for good.",
+    "note": "The agent gets problems to fix. Only an owner or co-owner can publish. Until then they or their agent can discard the draft.",
     "form": false
   },
   {

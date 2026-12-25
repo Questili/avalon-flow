@@ -332,6 +332,9 @@ describe("useAvalonCheckOnArrival", () => {
     await screen.rerender(<Arrival draft={draft} log={log} />);
     await screen.rerender(<Arrival draft={{ ...draft }} log={log} />);
     expect(log).toEqual(["refresh", "check"]);
+    // The agent fixed it while the owner was still looking.
+    await screen.rerender(<Arrival draft={{ ...draft, savedAt: 500 }} log={log} />);
+    expect(log).toEqual(["refresh", "check", "check"]);
   });
   it("asks for the card of one that passed after whoever started its check left", async () => {
     const log: Array<string> = [];

@@ -1,14 +1,12 @@
 import { AVALON_ENGINE_CHANGE_COPY } from "@t3tools/client-runtime/avalon/engine/changeCopy";
+import { AVALON_READY_MADE_COPY } from "@t3tools/client-runtime/avalon/engine/readyMade";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import {
   AVALON_DRAFT_DISCARD,
   AVALON_NOT_LIVE_YET,
-  avalonDraftStanding,
-  type AvalonEngineProblem,
 } from "@t3tools/client-runtime/avalon/engine/drafts";
 import {
   formatAvalonWhen,
-  type AvalonEngineCheckProgress,
   type AvalonEngineDraftStudio,
   type AvalonEngineDraftView,
   type AvalonEnginePublishCard,
@@ -26,9 +24,6 @@ import { SpaceHeading, SpaceSurface } from "../space/surfaces";
 import { EngineIcon } from "./engineIcon";
 import { NeedRow } from "./EngineNeeds";
 import { DraftChangesCard } from "./build/DraftChangesCard";
-import { DraftCheckProgress } from "./build/DraftCheckProgress";
-import { DraftProblemsCard } from "./build/DraftProblemsCard";
-
 /** What a Space nobody uses yet says about itself, above its samples. */
 export function EngineDraftFrame(props: {
   readonly draft: AvalonEngineDraftView;
@@ -37,7 +32,6 @@ export function EngineDraftFrame(props: {
   /** Set when another person or agent saved a newer revision while this page was open. */
   readonly updatedNotice: string | null;
   readonly onDismissUpdated: () => void;
-  readonly progress: AvalonEngineCheckProgress | null;
   /** A check is under way, whoever started it. */
   readonly checking: boolean;
   readonly busy: boolean;
@@ -46,11 +40,6 @@ export function EngineDraftFrame(props: {
   readonly mayPublish: boolean;
   /** Why the last try didn't go through. */
   readonly problem: string | null;
-  readonly onCheck: () => void;
-  /** Hands one specific problem to the Chief of staff; null when nobody can. */
-  readonly onFixOne: ((problem: AvalonEngineProblem) => void) | null;
-  /** Hands all problems to the Chief of staff; null when nobody can. */
-  readonly onFixAll: ((problems: ReadonlyArray<AvalonEngineProblem>) => void) | null;
   readonly onOpenLive: () => void;
   /** Opens Connections, for an app this Space needs. */
   readonly onConnect: () => void;
@@ -58,15 +47,13 @@ export function EngineDraftFrame(props: {
   /** Throws the draft away; null where this device may not. */
   readonly onDiscard: (() => void) | null;
 }) {
-  const { draft, studio, viewers, progress, checking } = props;
+  const { draft, studio, viewers, checking } = props;
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
   const [discarding, setDiscarding] = useState(false);
-  const { report, problems } = avalonDraftStanding(draft, progress);
+
   const blocked = props.busy || !props.online;
-  const passed = report?.result === "passed";
-  const again = report?.result === "unfinished";
   const savedAt =
     studio !== null && studio.savedAt > 0
       ? formatAvalonWhen(studio.savedAt, "dateTimeYear", { locale })
@@ -155,15 +142,9 @@ export function EngineDraftFrame(props: {
       {studio === null ? null : <DraftChangesCard key={draft.rev} lines={studio.sinceLast} />}
 
       {checking ? (
-        <DraftCheckProgress progress={progress} />
-      ) : problems.length > 0 ? (
-        <DraftProblemsCard
-          problems={problems}
-          blocked={blocked}
-          onCheck={props.onCheck}
-          onFixOne={props.onFixOne}
-          onFixAll={props.onFixAll}
-        />
+        <p role="status" className="text-sm text-muted-foreground">
+          {m(AVALON_READY_MADE_COPY.adding)}
+        </p>
       ) : draft.card !== null ? (
         <EnginePublish
           key={draft.card.checkId}
@@ -175,37 +156,10 @@ export function EngineDraftFrame(props: {
           onConnect={props.onConnect}
           onPublish={props.onPublish}
         />
-      ) : (
-        <SpaceSurface className="flex flex-col gap-3 px-4 py-4 sm:px-5">
-          <SpaceHeading
-            title={
-              passed
-                ? gt`It passed its check`
-                : again
-                  ? gt`The check didn't finish`
-                  : gt`Check it before it goes live`
-            }
-          />
-          {again && report !== undefined && report.unchecked.length > 0 ? (
-            <ul className="flex list-disc flex-col gap-1 ps-4 text-xs text-muted-foreground">
-              {report.unchecked.map((line) => (
-                <li key={line} className="wrap-anywhere">
-                  {line}
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          {props.problem === null ? null : (
-            <Alert variant="error">
-              <AlertDescription>{props.problem}</AlertDescription>
-            </Alert>
-          )}
-          <div className="flex justify-end">
-            <Button size="sm" disabled={blocked} onClick={props.onCheck}>
-              {m(AVALON_ENGINE_CHANGE_COPY.checkAgain)}
-            </Button>
-          </div>
-        </SpaceSurface>
+      ) : props.problem === null ? null : (
+        <Alert variant="error">
+          <AlertDescription>{props.problem}</AlertDescription>
+        </Alert>
       )}
     </div>
   );

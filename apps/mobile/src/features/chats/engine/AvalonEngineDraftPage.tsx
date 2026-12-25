@@ -143,14 +143,12 @@ export function AvalonEngineDraftPage(props: {
           viewers={pulse?.viewers ?? studio?.viewers ?? []}
           changed={changed}
           onChangedRead={() => setChanged(null)}
-          progress={held.progress}
           checking={held.checking || pulse?.checking === true}
           busy={publish.busy || held.discarding}
           online={online}
           mayPublish={publish.may}
           problem={publish.problem ?? held.problem}
           chief={chief}
-          onCheck={check}
           onPublish={(card, why) =>
             void publish.publish(card, why).then((result) => {
               if (!result.ok) {
@@ -187,14 +185,11 @@ export function AvalonEngineDraftPage(props: {
         )}
       </View>
     );
-  // A draft with mistakes in it has no page yet; what needs fixing still shows.
   if (page._tag !== "ready")
     return (
       <AvalonWorkFrame title={name} onBack={back} pull={pull}>
         {about}
-        {value.problems.length > 0 ? (
-          <Notice message={gt`There's no page to show until this is fixed.`} />
-        ) : page._tag === "loading" ? (
+        {value.problems.length > 0 ? null : page._tag === "loading" ? (
           <AvalonSkeletonStatus label={gt`Loading`}>
             <AvalonWorkRowSkeletons />
           </AvalonSkeletonStatus>

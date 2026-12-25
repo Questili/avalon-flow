@@ -25,10 +25,12 @@ export function StarterPreview(props: {
 
   const home = useAvalonEngineStarterPage(target, {
     space: starter.space,
+    revision: starter.revision,
     screen,
   });
   const opened = useAvalonEngineStarterPage(target, {
     space: record === null ? null : starter.space,
+    revision: starter.revision,
     record: record ?? undefined,
   });
   const now = useNowMinuteMs();

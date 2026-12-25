@@ -77,8 +77,8 @@ export function EngineAskPeople(props: {
   const found = read.roles.find((one) => one.role === finding);
   const title =
     names.length === 1
-      ? m(AVALON_ENGINE_MANAGE_COPY.whoShouldHave(names[0]!))
-      : m(AVALON_ENGINE_MANAGE_COPY.whoShouldHaveThese);
+      ? m(AVALON_ENGINE_MANAGE_COPY.whoCanOpen)
+      : m(AVALON_ENGINE_MANAGE_COPY.whoCanOpenThese);
   const note = (
     <Text textRole="footnote" className="text-foreground-muted">
       {names.length === 1

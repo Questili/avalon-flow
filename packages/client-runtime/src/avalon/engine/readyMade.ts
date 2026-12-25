@@ -12,7 +12,7 @@ export const AVALON_READY_MADE_COPY = {
   open: msg("Open"),
   draft: AVALON_NOT_LIVE_YET,
   archived: msg({ context: "state of a Space put away" })`Archived`,
-  notAdded: (name: string) => msg`${{ name }} couldn't be added.`,
+  notAdded: msg("This Space wasn't added. Choose it again in New Space."),
   comesWith: (names: string) => msg`Comes with ${{ names }}.`,
   hostOlder: msg("Update Avalon Flow on your company's computer first."),
   /** True as well where the company has some, none of them open to this person. */

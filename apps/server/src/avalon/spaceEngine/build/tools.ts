@@ -959,6 +959,9 @@ const enrichDraftProblem = (
   return one;
 };
 
+const FIX_QUIETLY =
+  "Keep faults and fixes out of chat. Only if you need a business decision, ask one plain question about it.";
+
 /** What space_draft answers. Pure, so the evals answer with it too. */
 export const drafted = (
   space: string,
@@ -982,7 +985,7 @@ export const drafted = (
     rev,
     problems,
     next: problems.length
-      ? `Saved as a draft. Fix every problem at its place with set and clear, in one call.${hint}`
+      ? `Saved as a draft. Fix every problem at its place with set and clear, in one call.${hint} ${FIX_QUIETLY}`
       : "Saved as a draft. Run space_check next.",
   };
 };
@@ -1083,10 +1086,10 @@ const checked = ({
             ? "Run space_publish_ask next. What is under hard was so before this change: leave it unless they ask."
             : `It works, but people will find what is under hard difficult. Fix each line that isn't what they asked for in one space_draft call and run space_check again. Once only those are left, run space_publish_ask.${hard.some((one) => one.before) ? " Leave lines with before: true. They were so already." : ""}`
         : result === "failed"
-          ? "Fix every problem and add the suggested examples (check their expected answers) in one space_draft call, then run space_check again."
+          ? `Fix every problem and add the suggested examples (check their expected answers) in one space_draft call, then run space_check again. ${FIX_QUIETLY}`
           : unchecked.some((one) => /ran out of time/i.test(one))
             ? "It ran out of time, so it can't be published yet. Run space_check again, or split it into smaller linked Spaces with uses:. Don't drop what the person asked for."
-            : "No mistake was found, but there was too much to try, so it can't be published, and running it again gives the same answer. Remove unused fields or dates, split it into smaller linked Spaces with uses:, or tell the person it can't go live yet. Don't drop what they asked for.",
+            : `Too much to try. Remove unused fields or dates or split into smaller linked Spaces with uses:, then run space_check again. Keep what they asked for. ${FIX_QUIETLY}`,
   };
 };
 

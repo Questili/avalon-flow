@@ -74,7 +74,7 @@ export interface AvalonEngineShown {
   readonly waiting?: true;
 }
 type Read<A> = Atom.Atom<AsyncResult.AsyncResult<A, unknown>>;
-const AVALON_CHECK_STOPPED = "The check stopped before it finished. Try it again.";
+const AVALON_CHECK_STOPPED = "Couldn't prepare this Space.";
 const NONE: ReadonlySet<string> = new Set();
 /** What a read holds now, without keeping it going. */
 const heldAtom = Atom.family(<A>(source: Atom.Atom<A>) =>
@@ -474,8 +474,6 @@ export function makeAvalonEngineHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     return {
       draft,
       refresh,
-      /** Null when no check is running and none was asked for here. */
-      progress: failed ? null : progress,
       checking: listens && !failed && progress?._tag !== "finished",
       problem: failure,
       check: () => setAsked({ savedAt: view?.savedAt, ask: (asked?.ask ?? 0) + 1 }),

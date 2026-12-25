@@ -4,7 +4,6 @@ import type {
   AvalonEngineDraftPulse,
   AvalonEngineDraftRole,
   AvalonEngineDraftStudio,
-  AvalonEngineDraftView,
   AvalonEngineListBlock,
   AvalonEngineListInput,
   AvalonEnginePageView,
@@ -21,7 +20,6 @@ import type * as EnvironmentRegistry from "../../connection/registry.ts";
 import { createEnvironmentSubscriptionAtomFamily } from "../../state/runtime.ts";
 import { createAvalonQueryAtomFamily, createAvalonRpcCommand } from "../avalonAccess.ts";
 import { avalonGuardedRead } from "../avalonClient.ts";
-import { avalonHostLacksCall } from "../avalonHost.ts";
 import { avalonDeviceRegion } from "../avalonCompanyProfile.ts";
 import { avalonListSend } from "../avalonLists.ts";
 import { runAvalonCommand } from "../avalonRunCommand.ts";
@@ -56,6 +54,7 @@ interface OrgAsk {
   readonly viewer: string;
 }
 interface StarterPageAsk extends OrgAsk {
+  readonly revision?: string | undefined;
   readonly space: string;
   readonly screen?: string | undefined;
   readonly record?: string | undefined;
@@ -91,15 +90,6 @@ interface HeldRows {
   readonly key: string;
   readonly saves: number;
   readonly rows: ReadonlyArray<AvalonEngineRow>;
-}
-
-/** Why a ready-made Space wasn't added. */
-export interface AvalonStarterFailed {
-  readonly space: string;
-  readonly name: string;
-  /** What to tell the person; null when its check failed, which is for an agent to look into. */
-  readonly say: string | null;
-  readonly problems: AvalonEngineDraftView["problems"];
 }
 
 /** Client RPC bindings for building and trying Spaces (starters, sandbox, watch). */
@@ -214,6 +204,7 @@ export function makeAvalonEngineBuildHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     target: AvalonScreenTarget,
     ask: {
       readonly space: string | null;
+      readonly revision?: string | undefined;
       readonly screen?: string | undefined;
       readonly record?: string | undefined;
       readonly role?: string | undefined;
@@ -237,6 +228,7 @@ export function makeAvalonEngineBuildHooks<R, ER>(app: AvalonHookApp<R, ER>) {
               orgId,
               viewer: scope.viewer,
               space: ask.space,
+              ...(ask.revision === undefined ? {} : { revision: ask.revision }),
               ...(ask.screen === undefined ? {} : { screen: ask.screen }),
               ...(ask.record === undefined ? {} : { record: ask.record }),
               ...(ask.role === undefined ? {} : { role: ask.role }),
@@ -251,35 +243,27 @@ export function makeAvalonEngineBuildHooks<R, ER>(app: AvalonHookApp<R, ER>) {
   function useAvalonEngineStarterAdd(target: AvalonScreenTarget) {
     const { environmentId, orgId } = target;
     const [adding, setAdding] = useState<string | null>(null);
-    const [failed, setFailed] = useState<AvalonStarterFailed | null>(null);
+    const [failed, setFailed] = useState<string | null>(null);
     const may = useAtomValue(client.starterAdd.permissionAtom(environmentId));
-    const add = async ({ space, name }: Pick<AvalonEngineStarter, "space" | "name">) => {
+    const add = async ({ space, revision }: AvalonEngineStarter) => {
+      if (revision === undefined) {
+        setFailed(AVALON_READY_MADE_COPY.hostOlder);
+        return null;
+      }
       setAdding(space);
       setFailed(null);
-      let isOlder = false;
       const result = await avalonListSend({
         online: () => app.avalonHostConnected(environmentId),
-        send: async () => {
-          const answer = await runAvalonCommand(app.registry, client.starterAdd, {
+        send: () =>
+          runAvalonCommand(app.registry, client.starterAdd, {
             environmentId,
-            input: { orgId, space },
-          });
-          isOlder = answer._tag === "Failure" && avalonHostLacksCall(answer.cause);
-          return answer;
-        },
+            input: { orgId, space, revision },
+          }),
       });
       setAdding(null);
-      if (result.ok && result.value._tag === "added") return true;
-      if (isOlder) {
-        setFailed({ space, name, say: AVALON_READY_MADE_COPY.hostOlder, problems: [] });
-        return false;
-      }
-      setFailed(
-        result.ok && result.value._tag === "failed"
-          ? { space, name, say: null, problems: result.value.problems }
-          : { space, name, say: result.ok ? null : result.problem, problems: [] },
-      );
-      return false;
+      if (result.ok && result.value._tag === "added") return result.value.asks ?? [];
+      setFailed(result.ok ? AVALON_READY_MADE_COPY.notAdded : result.problem);
+      return null;
     };
     return { may, adding, failed, add };
   }

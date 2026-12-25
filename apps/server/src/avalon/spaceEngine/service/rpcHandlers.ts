@@ -183,12 +183,6 @@ export const makeAvalonEngineHandlers = Effect.fn("makeAvalonEngineHandlers")(fu
         return yield* build.starterPage(asker, input);
       },
     ),
-    "avalon.engine.build.starterUse": Effect.fn("SpaceEngine.rpc.build.starterUse")(
-      function* (input) {
-        const { build, asker } = yield* building(input.orgId);
-        return yield* build.starterUse(asker, input);
-      },
-    ),
     "avalon.engine.build.starterAdd": Effect.fn("SpaceEngine.rpc.build.starterAdd")(
       function* (input) {
         const { build, asker } = yield* building(input.orgId);

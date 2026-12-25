@@ -72,15 +72,16 @@ function Starter(props: { readonly target: AvalonWorkTarget; readonly params: St
   const gt = useGT();
   const { zone } = useAvalonWorkZone(target);
   const [screen, setScreen] = useState<string | undefined>();
-  const read = useAvalonEngineStarterPage(target, {
-    space,
-    ...(record === undefined ? { screen } : { record }),
-  });
   const starters = useAvalonEngineStarters(target, record === undefined);
   const one =
     starters._tag === "ready"
       ? starters.value.starters.find((each) => each.space === space)
       : undefined;
+  const read = useAvalonEngineStarterPage(target, {
+    space,
+    revision: one?.revision,
+    ...(record === undefined ? { screen } : { record }),
+  });
   const pull = useAvalonListPull(false, read.refresh);
   const back = () => navigation.goBack();
   if (read._tag !== "ready")

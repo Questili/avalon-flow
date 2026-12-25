@@ -215,7 +215,7 @@ export function together(
     company.sources.some((one) => one.space === space) && !company.asleep.has(space);
   const awake = awakeWith(defsOf(sources), [
     draft.space,
-    ...beside.filter((one) => one.brought !== true).map((one) => one.space),
+    ...beside.filter((one) => !one.brought && !one.ready?.adding).map((one) => one.space),
     ...sources.flatMap((one) => (isMet(one.space) ? [one.space] : [])),
   ]);
   const has = new Map(company.sources.map((one) => [one.space, one.version]));

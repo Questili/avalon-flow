@@ -32,6 +32,8 @@ export type DraftReady = GoesBy & {
    * wrote it, so nobody is asked for sharper ones. Any edit makes it an ordinary draft.
    */
   readonly joined?: true;
+  /** A direct Add is consent for this Space only, not an invitation to publish it from another draft. */
+  readonly adding?: true;
 };
 
 const NAMED = 4;

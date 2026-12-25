@@ -94,12 +94,19 @@ const makeStudio = (options?: {
       ),
   });
   const studio = makeBuildStudio({ build, store, drafts, people });
-  return { store, build, studio };
+  const pick = (space: string) =>
+    studio.starters(owner).pipe(
+      Effect.map(({ starters }) => ({
+        space,
+        revision: starters.find((one) => one.space === space)!.revision!,
+      })),
+    );
+  return { store, build, studio, pick };
 };
 
 it.effect("lists ready-made starters, previews them by role, and drafts prerequisites on use", () =>
   Effect.gen(function* () {
-    const { studio, store } = makeStudio();
+    const { studio, store, build } = makeStudio();
     const denied = yield* studio.starters(member).pipe(Effect.flip);
     assert.strictEqual(denied.reason, "not_allowed");
 
@@ -117,9 +124,13 @@ it.effect("lists ready-made starters, previews them by role, and drafts prerequi
     assert.strictEqual(companyBefore.sources.length, 0);
 
     const picked = starters.find((one) => one.needs.length > 0) ?? first;
-    const used = yield* studio.starterUse(owner, { space: picked.space });
-    assert.strictEqual(used.draftId, picked.space);
-    assert.include(used.created, picked.space);
+    const used = yield* build.startReady(owner, picked.space);
+    assert.strictEqual(used.draft.space, picked.space);
+    for (const need of picked.needs)
+      assert.include(
+        used.beside.map((one) => one.space),
+        need.space,
+      );
   }),
 );
 
@@ -283,39 +294,59 @@ ${Array.from({ length: 40 }, (_, at) => `      - {add: items, as: n${at}, with: 
 
 it.effect("one tap puts an unchanged ready-made Space live, and never one somebody changed", () =>
   Effect.gen(function* () {
-    const { build, store, studio } = makeStudio();
+    const { build, store, studio, pick } = makeStudio();
+    const clients = yield* pick("clients");
     const live = Effect.map(store.company(orgId), ({ sources }) => sources.map((one) => one.space));
     assert.strictEqual(
-      (yield* studio.starterAdd(member, { space: "clients" }).pipe(Effect.flip)).reason,
+      (yield* studio.starterAdd(member, clients).pipe(Effect.flip)).reason,
       "not_allowed",
     );
 
+    const stale = { ...clients, revision: "earlier" };
+    assert.strictEqual(
+      (yield* studio.starterPage(owner, stale).pipe(Effect.flip)).reason,
+      "invalid_state",
+    );
+    assert.strictEqual(
+      (yield* studio.starterAdd(owner, stale).pipe(Effect.flip)).reason,
+      "invalid_state",
+    );
+    assert.deepStrictEqual(yield* live, []);
+
     // What Projects can't do without is being changed, so its tap would put that live unread.
-    yield* studio.starterUse(owner, { space: "clients" });
+    yield* build.startReady(owner, "clients");
     const { body } = yield* build.draft(owner, "clients");
     yield* build.draftSave(owner, {
       space: "clients",
       body: body.replace("name: Clients", "name: Buyers"),
     });
     assert.strictEqual(
-      (yield* studio.starterAdd(owner, { space: "clients" }).pipe(Effect.flip)).reason,
+      (yield* studio.starterAdd(owner, clients).pipe(Effect.flip)).reason,
       "invalid_state",
     );
     assert.strictEqual(
-      (yield* studio.starterAdd(owner, { space: "projects" }).pipe(Effect.flip)).reason,
+      (yield* studio.starterAdd(owner, yield* pick("projects")).pipe(Effect.flip)).reason,
       "invalid_state",
     );
     assert.deepStrictEqual(yield* live, []);
 
     yield* build.draftSave(owner, { space: "clients", body });
-    for (const _tap of ["first", "again"])
-      assert.deepStrictEqual(yield* studio.starterAdd(owner, { space: "clients" }), {
+    for (const tap of ["first", "again"])
+      assert.deepStrictEqual(yield* studio.starterAdd(owner, clients), {
         _tag: "added",
         space: "clients",
+        ...(tap === "first" ? { asks: ["clients"] } : {}),
       });
     assert.include(yield* live, "clients");
     const { starters } = yield* studio.starters(owner);
     assert.strictEqual(starters.find((one) => one.space === "clients")?.status, "live");
+    // A late tap from an old list cannot undo another owner's Archive.
+    yield* build.archive(owner, "clients");
+    assert.strictEqual(
+      (yield* studio.starterAdd(owner, clients).pipe(Effect.flip)).reason,
+      "invalid_state",
+    );
+    assert.notInclude(yield* live, "clients");
   }),
 );
 
@@ -327,23 +358,24 @@ it.effect("two owners who add at once are both told it is there", () =>
       // Neither check answers before both owners are waiting for one, so each publishes over the other.
       const both = yield* Latch.make();
       let checking = 0;
-      const { studio, store } = makeStudio({
+      const { studio, store, pick } = makeStudio({
         says: () =>
           Effect.suspend(() => ((checking += 1) === 2 ? both.open : both.await)).pipe(
             Effect.as("passed" as const),
           ),
       });
+      const clients = yield* pick("clients");
       const added = yield* Effect.all(
-        [
-          studio.starterAdd(owner, { space: "clients" }),
-          studio.starterAdd(meera, { space: second }),
-        ],
+        [studio.starterAdd(owner, clients), studio.starterAdd(meera, yield* pick(second))],
         { concurrency: "unbounded" },
       );
-      assert.deepStrictEqual(added, [
-        { _tag: "added", space: "clients" },
-        { _tag: "added", space: second },
-      ]);
+      assert.deepStrictEqual(
+        added.map(({ _tag, space }) => ({ _tag, space })),
+        [
+          { _tag: "added", space: "clients" },
+          { _tag: "added", space: second },
+        ],
+      );
       const live = (yield* store.company(orgId)).sources.map((one) => one.space);
       assert.strictEqual(new Set(live).size, live.length);
     }
@@ -353,12 +385,14 @@ it.effect("two owners who add at once are both told it is there", () =>
 it.effect("a check that didn't finish is tried again by the next tap", () =>
   Effect.gen(function* () {
     let checks = 0;
-    const { studio } = makeStudio({
+    const { studio, store, pick } = makeStudio({
       says: () => Effect.sync(() => ((checks += 1) === 1 ? "unfinished" : "passed")),
     });
-    const first = yield* studio.starterAdd(owner, { space: "clients" });
+    const clients = yield* pick("clients");
+    const first = yield* studio.starterAdd(owner, clients);
     assert.strictEqual(first._tag, "failed");
-    const again = yield* studio.starterAdd(owner, { space: "clients" });
+    assert.deepStrictEqual((yield* store.company(orgId)).sources, []);
+    const again = yield* studio.starterAdd(owner, clients);
     assert.strictEqual(again._tag, "added");
   }),
 );
