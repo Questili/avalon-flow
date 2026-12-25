@@ -56,6 +56,19 @@ const TAKES: Readonly<Record<string, Intake>> = {
       lone_amount: { is: ["money"], need: true },
     },
   },
+  bank_details: {
+    words: "your bank details",
+    slots: {
+      /** The last digits, which tell one account from another. */
+      digits: { is: ["text"], need: true },
+      bank: { is: ["text"] },
+      number: { is: ["text"] },
+      code: { is: ["text"] },
+      /** Which of these are an account money is paid into, where others are kept beside them. */
+      type: { is: ["choice"] },
+      type_is: { is: { choiceOf: "type" } },
+    },
+  },
   received_mail: {
     words: "received mail",
     slots: {

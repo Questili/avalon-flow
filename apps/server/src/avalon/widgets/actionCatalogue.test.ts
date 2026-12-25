@@ -374,9 +374,13 @@ const connectionsStub = Layer.unwrap(
   ),
 );
 
-/** Left out here: a feed's question needs its feed. */
+/** Left out here: a feed's question needs its feed, and one about a sender its mail. */
 // A yes to a change to a Space writes nothing itself: the turn it wakes may then draft it.
-const ELSEWHERE = { "space.which": "SpaceFeeds.test.ts", "space.build": "AvalonAsks.test.ts" };
+const ELSEWHERE = {
+  "space.which": "SpaceFeeds.test.ts",
+  "space.mail": "SpaceFeeds.test.ts",
+  "space.build": "AvalonAsks.test.ts",
+};
 
 const FIXTURES = {
   ...AVALON_CARD_FIXTURES,
@@ -589,6 +593,7 @@ it("each action names its handover, owner level or the turn’s people", () => {
       "space.act": ["turn_people", false],
       "space.build": ["owner_level", true],
       "space.which": ["owner_level", true],
+      "space.mail": ["owner_level", true],
     },
   );
 });

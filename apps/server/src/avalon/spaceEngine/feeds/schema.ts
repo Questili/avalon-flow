@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { shortHash } from "../../shortHash.ts";
+import { ensureShapes } from "./balanceRule.ts";
 
 const PlanJson = Schema.fromJsonString(AvalonEngineFeedPlan);
 export const encodePlan = Schema.encodeEffect(PlanJson);
@@ -139,6 +140,7 @@ export const ensureFeedTables = Effect.fn("SpaceFeeds.ensureTables")(function* (
     PRIMARY KEY (org_id, feed_id, day),
     FOREIGN KEY (org_id, feed_id) REFERENCES avalon_engine_feeds(org_id, feed_id)
   ) STRICT, WITHOUT ROWID`;
+  yield* ensureShapes();
   yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS avalon_engine_feed_items_mail
     ON avalon_engine_feed_items (org_id, feed_id, mail_key) WHERE mail_key IS NOT NULL`;
   yield* sql`CREATE INDEX IF NOT EXISTS avalon_engine_feed_items_due

@@ -20,11 +20,26 @@ kinds:
       type: { words: Kind, type: choice, of: [account, card], need: true, start: "'account'" }
       opening: { words: Opening balance, type: money, need: true, start: "0", signed: true }
       opened_on: { words: Counted from, type: date, need: true }
+      number: { words: Account number, type: text }
+      code: { words: Bank code, type: text, as: bank_code }
     unique:
       {
         fields: [bank, last_digits],
         where: "not blank(last_digits)",
         say: "This account is already here.",
+      }
+    # An owner gives these once, here or in their own details.
+    takes:
+      {
+        bank_details:
+          {
+            bank: bank,
+            digits: last_digits,
+            number: number,
+            code: code,
+            type: type,
+            type_is: account,
+          },
       }
     values:
       # The bank's own figure, from the newer of the two. Never worked out from what came in and went out.
@@ -33,6 +48,11 @@ kinds:
       as_of:
         {
           is: "if(by_mail = 'yes', last(bank_alerts.at on came where only_balance = 'yes' and days(at, account.last_mailed) = 0), last_confirmed)",
+          words: As of,
+        }
+      source:
+        {
+          is: "if(blank(as_of), 'Opening balance', if(by_mail = 'yes', 'From mail', 'From statement'))",
           words: Balance from,
         }
       waiting: "count(statements where stage = 'to_check')"
@@ -198,7 +218,7 @@ screens:
       {
         words: Accounts and cards,
         list: accounts,
-        show: [name, bank, last_digits, balance, as_of, stale],
+        show: [name, bank, last_digits, balance, source, as_of, stale],
       }
     waiting:
       {
@@ -578,6 +598,7 @@ examples:
               acc.balance: 900,
               acc.last_mailed: null,
               acc.by_mail: "no",
+              acc.source: Opening balance,
               acc.stale: "yes",
               paid.only_balance: "no",
               paid.on_statement: "no",
@@ -597,6 +618,7 @@ examples:
               acc.last_mailed: "2026-12-14T21:00",
               acc.as_of: "2026-12-14T21:00",
               acc.by_mail: "yes",
+              acc.source: From mail,
               acc.stale: "no",
               evening.only_balance: "yes",
               in_the_bank: 450,
@@ -623,6 +645,7 @@ examples:
               acc.balance: 500,
               acc.as_of: 2026-12-18,
               acc.by_mail: "no",
+              acc.source: From statement,
               paid.on_statement: "yes",
               in_the_bank: 500,
               lines_to_explain: 2,

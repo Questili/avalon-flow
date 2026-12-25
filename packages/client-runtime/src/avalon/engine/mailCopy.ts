@@ -7,6 +7,8 @@ export const AVALON_ENGINE_MAIL_COPY = {
   eachOneBecomes: msg("Each one becomes"),
   showItsMail: msg("Show its mail"),
   whereEachFieldComesFrom: msg("Where each field comes from"),
+  readsEachMail: msg("Avalon Flow reads each mail"),
+  changeWhatIsRead: msg("Change what is read"),
   currencyWhenUnsaid: msg("Currency of amounts written without one"),
   dayFirst: msg("Day first (DD/MM)"),
   monthFirst: msg("Month first (MM/DD)"),

@@ -316,9 +316,22 @@ function Fields(props: {
   };
   return (
     <ListSection
-      {...(mail.own ? {} : { title: m(AVALON_ENGINE_MAIL_COPY.whereEachFieldComesFrom) })}
+      {...(mail.own || mail.unfold !== null
+        ? {}
+        : { title: m(AVALON_ENGINE_MAIL_COPY.whereEachFieldComesFrom) })}
     >
-      {(mail.own ? [] : mail.fields).map((field) => (
+      {mail.unfold === null ? null : (
+        <>
+          <ListRowLayout label={m(AVALON_ENGINE_MAIL_COPY.readsEachMail)} />
+          <ListActionRow
+            tone="accent"
+            label={m(AVALON_ENGINE_MAIL_COPY.changeWhatIsRead)}
+            disabled={disabled}
+            onPress={mail.unfold}
+          />
+        </>
+      )}
+      {(mail.own || mail.unfold !== null ? [] : mail.fields).map((field) => (
         <FieldRead
           key={field.name}
           field={field}

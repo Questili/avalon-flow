@@ -43,6 +43,7 @@ export const AVALON_CARD_ACTIONS = {
   "relay.send": "relay_send",
   "files.filing": "filing",
   "space.which": "space_which",
+  "space.mail": "space_mail",
 } as const;
 
 /**
@@ -529,6 +530,35 @@ const SpaceWhichPlan = Schema.Struct({
   outside: Schema.String,
 });
 export type SpaceWhichPlan = typeof SpaceWhichPlan.Type;
+/**
+ * Avalon's own card on a sender whose mail keeps a figure in a Space fresh
+ * (`spaceEngine/feeds/offerMail.ts`): go on reading it, or never ask again.
+ */
+const SpaceMailPlan = Schema.Struct({
+  kind: Schema.Literal("space_mail"),
+  on: Schema.Boolean,
+  plan: AvalonEngineFeedPlan,
+  /** What it keeps fresh, as the Space calls it. */
+  label: Schema.String,
+  /** The account the saved bank details name: added, or its digits written on the one kept. */
+  account: Schema.NullOr(
+    Schema.Struct({
+      kind: Schema.String,
+      id: Schema.NullOr(Schema.String),
+      with: Schema.Record(Schema.String, Schema.String),
+    }),
+  ),
+  /** The mail that was there when this was asked. */
+  mails: Schema.Array(
+    Schema.Struct({
+      connectionId: Schema.String,
+      messageId: Schema.String,
+      receivedAt: Schema.Number,
+    }),
+  ),
+  seenAt: Schema.Number,
+});
+export type SpaceMailPlan = typeof SpaceMailPlan.Type;
 
 /** Rows an agent checked, to add in one tap (`spaceEngine/build/importCard.ts`). */
 const ImportPlan = Schema.Struct({
@@ -682,6 +712,7 @@ export const CardPlan = Schema.Union([
   SpaceActPlan,
   SpaceBuildPlan,
   SpaceWhichPlan,
+  SpaceMailPlan,
   RoutePlan,
   MailRulePlan,
   BillSenderPlan,

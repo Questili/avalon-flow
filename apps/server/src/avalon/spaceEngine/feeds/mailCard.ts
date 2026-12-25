@@ -1,6 +1,7 @@
 import {
   avalonFeedMeans,
   AvalonChatError,
+  type AvalonChoiceOutcome,
   type AvalonEngineFeedPlan,
   type AvalonOrgId,
   type AvalonPersonId,
@@ -10,6 +11,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import { AvalonServer } from "../../AvalonServer.ts";
+import type { SpaceMailPlan } from "../../widgets/cardPlans.ts";
 import type { Company } from "../types.ts";
 import { rightsOf } from "../service/rights.ts";
 import { transferFields } from "../transfer/columns.ts";
@@ -106,4 +108,16 @@ export const takeMailFromCard = Effect.fn("SpaceFeeds.takeFromCard")(function* (
         Effect.succeed({ title: "Nothing changed", text: error.message, refused: true as const }),
     }),
   );
+});
+
+/** The yes on Avalon's own card about a sender (`offerMail.ts`), in the tap's transaction. */
+export const takeOfferFromCard = Effect.fn("SpaceFeeds.takeOfferFromCard")(function* (
+  tap: Person,
+  plan: SpaceMailPlan,
+): Effect.fn.Return<AvalonChoiceOutcome, AvalonChatError> {
+  yield* (yield* feedsHere).takeOffer(as(tap), { orgId: tap.orgId, plan });
+  return {
+    title: "Turned on",
+    text: `Your ${plan.label} now follows mail from ${plan.plan.address}.`,
+  };
 });

@@ -142,7 +142,16 @@ export function EngineMailPlan(props: {
         <>
           {mail.own && current && !mail.asks.currency ? null : (
             <SpaceSurface className="flex flex-col gap-3 p-4">
-              {mail.own ? null : (
+              {mail.unfold !== null ? (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-sm text-foreground">
+                    {m(AVALON_ENGINE_MAIL_COPY.readsEachMail)}
+                  </span>
+                  <Button size="sm" variant="ghost" onClick={mail.unfold}>
+                    {m(AVALON_ENGINE_MAIL_COPY.changeWhatIsRead)}
+                  </Button>
+                </div>
+              ) : mail.own ? null : (
                 <>
                   <SpaceHeading title={m(AVALON_ENGINE_MAIL_COPY.whereEachFieldComesFrom)} />
                   <ul className="flex flex-col divide-y divide-border/70">

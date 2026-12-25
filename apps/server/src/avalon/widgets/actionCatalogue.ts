@@ -15,6 +15,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as SqlError from "effect/sql/SqlError";
 
 import type { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import { SHARED_REFUSAL, aborted, peopleBehind, turnChat } from "../lead/Audience.ts";
@@ -53,6 +54,7 @@ import { askedBuildWords } from "../spaceEngine/build/askedBuild.ts";
 import { filesGiven } from "../spaceEngine/build/agentFiles.ts";
 import { commandsOf } from "../spaceEngine/build/records.ts";
 import { runWhich, whichWaits } from "../spaceEngine/feeds/which.ts";
+import { offerShown, offerWaits, refuseOffer } from "../spaceEngine/feeds/offerCard.ts";
 import { outlinesFor } from "../spaceEngine/service/compose.ts";
 import { isOwnChat } from "../spaceEngine/service/ownAmounts.ts";
 import { cutText } from "../text.ts";
@@ -72,6 +74,7 @@ import {
   type MailPlan,
   type SpaceActPlan,
   type SpaceBuildPlan,
+  type SpaceMailPlan,
   type SpaceWhichPlan,
   markStalePlan,
 } from "./cardPlans.ts";
@@ -594,6 +597,48 @@ const spaceWhichEntry = define({
   run: (plan: SpaceWhichPlan, ctx: TapCtx) => runWhich({ ...ctx.tap, owner: ctx.owner }, plan),
 });
 
+const spaceMailShown = (plan: SpaceMailPlan) => {
+  const { label, line } = offerShown(plan);
+  return { button: label, line };
+};
+const spaceMailEntry = define({
+  name: "space.mail",
+  kind: "space_mail",
+  protected: true,
+  tapper: "owner_level",
+  sealedBy: "host",
+  input: HostPlan,
+  shown: spaceMailShown,
+  prepare: Effect.fn("AvalonActionCatalogue.prepareMailOffer")(function* ({ plan }) {
+    if (plan.kind !== "space_mail") return yield* notTheKind();
+    return { plan, ...spaceMailShown(plan) };
+  }),
+  check: Effect.fn("AvalonActionCatalogue.checkMailOffer")(function* (
+    plan: SpaceMailPlan,
+    ctx: TapCtx,
+  ) {
+    if (!ctx.owner) return yield* notAllowed("Only an owner can answer this.");
+    const row = yield* offerWaits(ctx.tap.orgId, plan);
+    if (row?.widgetId !== ctx.tap.widget.widgetId)
+      return yield* stale(`mail from ${plan.plan.address} was set up since this card was made`);
+  }),
+  run: Effect.fn("AvalonActionCatalogue.runMailOffer")(function* (
+    plan: SpaceMailPlan,
+    ctx: TapCtx,
+  ): Effect.fn.Return<
+    AvalonChoiceOutcome,
+    AvalonChatError | SqlError.SqlError,
+    SqlClient.SqlClient
+  > {
+    if (!plan.on) return yield* refuseOffer(ctx.tap.orgId, plan);
+    // The feeds import much of Avalon, so they are read at the call: at load, a cycle.
+    const { takeOfferFromCard } = yield* Effect.promise(
+      () => import("../spaceEngine/feeds/mailCard.ts"),
+    );
+    return yield* takeOfferFromCard(ctx.tap, plan);
+  }),
+});
+
 const AVALON_CARD_ENTRIES = [
   billSenderEntry,
   duplicateBillEntry,
@@ -603,6 +648,7 @@ const AVALON_CARD_ENTRIES = [
   serviceReachEntry,
   relayEntry,
   spaceWhichEntry,
+  spaceMailEntry,
 ] as const;
 
 /** A connection's Confirm card: the tap sends or drops the one proposal its plan names. */

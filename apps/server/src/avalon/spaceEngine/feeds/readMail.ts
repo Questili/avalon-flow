@@ -3,6 +3,8 @@ import type { AvalonEngineFeedPart, AvalonEngineFeedRead } from "@t3tools/contra
 export type FeedMail = Readonly<Record<AvalonEngineFeedPart, string>> & {
   /** When it came, to the last figure: mails of one minute keep their order. */
   readonly came?: string;
+  /** Names it in whichever mailbox it is. */
+  readonly id?: string;
 };
 export type Found = { readonly value: string } | { readonly say: string };
 

@@ -147,14 +147,32 @@ export function useAvalonMailPlan(input: {
   const uses = (...kinds: ReadonlyArray<AvalonMailField["kind"]>) =>
     fields.some((field) => kinds.includes(field.kind) && reads[field.name] !== undefined);
 
-  /** An amount no currency could be told for: all there is to ask of a person's own mail. */
-  const asksCurrency =
-    written.currency !== undefined ||
-    fields.some(
-      ({ name, kind }) =>
-        kind === "money" &&
-        shown?.samples.some((one) => one.problems.some(({ field }) => field === name)),
+  const gone =
+    shown === null
+      ? []
+      : Object.keys(reads).filter((field) => !fields.some((known) => known.name === field));
+  /** Every field is read by meaning, so there is nothing to look at one by one until it is asked for. */
+  const [unfolded, setUnfolded] = useState(false);
+  const folded =
+    !own &&
+    !unfolded &&
+    shown !== null &&
+    shown.problems.length === 0 &&
+    gone.length === 0 &&
+    fields.some(avalonFeedMeans) &&
+    fields.every((field) =>
+      avalonFeedMeans(field)
+        ? reads[field.name]?._tag === "meaning"
+        : reads[field.name] === undefined,
     );
+
+  /** An amount no currency could be told for: all there is to ask of a person's own mail. */
+  const lacksCurrency = fields.some(
+    ({ name, kind }) =>
+      kind === "money" &&
+      shown?.samples.some((one) => one.problems.some(({ field }) => field === name)),
+  );
+  const asksCurrency = written.currency !== undefined || lacksCurrency;
 
   return {
     plan,
@@ -179,19 +197,18 @@ export function useAvalonMailPlan(input: {
     written,
     setWritten: (next: Written) => setWritten((was) => ({ ...was, ...next })),
     asks: {
-      currency: own ? asksCurrency : uses("money"),
-      decimalMark: uses("money", "number"),
-      dateFormat: uses("date", "datetime"),
+      currency: own ? asksCurrency : folded ? lacksCurrency : uses("money"),
+      decimalMark: !folded && uses("money", "number"),
+      dateFormat: !folded && uses("date", "datetime"),
     },
     /** What the last try said, and whether nothing has changed since. */
     shown,
     current,
     fields,
     /** Fields it still reads into that the Space no longer has. */
-    gone:
-      shown === null
-        ? []
-        : Object.keys(reads).filter((field) => !fields.some((known) => known.name === field)),
+    gone,
+    /** Opens the rows, which stay open. */
+    unfold: folded ? () => setUnfolded(true) : null,
     reading,
     ready:
       current &&
