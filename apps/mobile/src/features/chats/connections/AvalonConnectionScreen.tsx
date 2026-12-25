@@ -53,6 +53,7 @@ import { AvalonScrollView } from "../components/AvalonScrollView";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { connectionAtomRuntime } from "../../../connection/runtime";
 import { useAtomCommand } from "../../../state/use-atom-command";
+import { avalonCanReplaceConnectionKey } from "../avalonGuideRoutes";
 import { avalonClient } from "../state/avalonClient";
 import {
   avalonSignInInApp,
@@ -109,6 +110,7 @@ function ConnectionRecord(props: {
   const canSetTeammates = useAtomValue(
     avalonClient.connectionSetTeammatesAllowed.permissionAtom(environmentId),
   );
+  const canSetKey = useAtomValue(avalonClient.connectionSetKey.permissionAtom(environmentId));
   const accept = useAtomCommand(avalonClient.connectionAccept, { reportFailure: false });
   const refresh = useAtomCommand(avalonClient.connectionRefresh, { reportFailure: false });
   const update = useAtomCommand(avalonClient.connectionUpdate, { reportFailure: false });
@@ -281,7 +283,7 @@ function ConnectionRecord(props: {
                 onPress={() => void signInAgain()}
               />
             ) : null}
-            {connection.auth === "key" ? (
+            {avalonCanReplaceConnectionKey({ auth: connection.auth, canSetKey }) ? (
               <ListActionRow
                 tone="accent"
                 label={m(COPY.replaceKey)}

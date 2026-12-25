@@ -7,7 +7,7 @@ import { avalonAttentionBadge } from "@t3tools/client-runtime/avalon/avalonAtten
 import { AVALON_TEAMMATE_WELCOME } from "@t3tools/client-runtime/avalon/avalonChatListRows";
 import { AVALON_HOME } from "@t3tools/client-runtime/avalon/avalonHome";
 import { selectAvalonInboxView } from "@t3tools/client-runtime/avalon/avalonInboxModel";
-import { avalonAccessEndedCopy } from "@t3tools/client-runtime/avalon/avalonJoin";
+import { AVALON_RECOVERY_COPY } from "@t3tools/client-runtime/avalon/avalonRecovery";
 import {
   avalonDockBack,
   avalonDockSelection,
@@ -59,7 +59,8 @@ import {
 import type { AvalonSpacePlace } from "@t3tools/client-runtime/avalon/engine/places";
 import { avalonOpenSpaceWaitCount } from "@t3tools/client-runtime/avalon/engine/waits";
 import { useAvalonOpen } from "./state/useAvalonAttention";
-import { AVALON_JOIN_TEAM, AVALON_SIGNED_OUT, AVALON_START_COMPANY } from "./avalonOnlyCopy";
+import { AVALON_JOIN_TEAM, AVALON_START_COMPANY } from "./avalonOnlyCopy";
+import { avalonSignedOutView } from "./components/avalonSignedOutState";
 import {
   avalonPhoneCachedDockKey,
   avalonPhoneColdOpenDock,
@@ -80,8 +81,6 @@ import {
   useAvalonPhoneDock,
 } from "./state/useAvalonPhoneDock";
 import type { AvalonWorkTarget } from "./state/useAvalonWork";
-
-const ACCESS_ENDED = avalonAccessEndedCopy("phone");
 
 const noCachedDockAtom = Atom.make<AsyncResult.AsyncResult<AvalonPhoneCachedDock | null, unknown>>(
   AsyncResult.success(null),
@@ -229,20 +228,10 @@ function AvalonHomeTabs(props: {
   const { workTarget } = props;
   const teammate = useAvalonAppShell() === "chatOnly";
   const ended = props.ended ?? null;
-  const endedCopy =
-    ended === "owner"
-      ? {
-          title: m(AVALON_SIGNED_OUT.title),
-          detail: m(AVALON_SIGNED_OUT.detail),
-          action: m(AVALON_SIGNED_OUT.action),
-          open: () => navigation.navigate("SettingsEnvironmentNew"),
-        }
-      : {
-          title: m(ACCESS_ENDED.title),
-          detail: m(ACCESS_ENDED.detail),
-          action: m(ACCESS_ENDED.action),
-          open: () => navigation.navigate("AvalonJoin"),
-        };
+  const endedView = avalonSignedOutView(
+    ended === "owner" ? { kind: "ownerSignedOut" } : { kind: "teammateEnded" },
+    m,
+  );
   const insets = useSafeAreaInsets();
   const held = useAtomValue(avalonHomeTabAtom);
   const [, holdDraft] = useState(false);
@@ -322,10 +311,24 @@ function AvalonHomeTabs(props: {
         >
           <EmptyState
             variant="plain"
-            title={endedCopy.title}
-            detail={endedCopy.detail}
-            actionLabel={endedCopy.action}
-            onAction={endedCopy.open}
+            title={endedView.title}
+            detail={endedView.detail}
+            action={
+              <View className="items-center gap-3">
+                <Button
+                  tone="primary"
+                  label={endedView.primaryLabel}
+                  onPress={() => navigation.navigate(endedView.primaryRoute)}
+                />
+                {endedView.recoveryLabel !== null && endedView.recoveryRoute !== null ? (
+                  <Button
+                    tone="text"
+                    label={endedView.recoveryLabel}
+                    onPress={() => navigation.navigate(endedView.recoveryRoute!)}
+                  />
+                ) : null}
+              </View>
+            }
           />
         </AvalonHomeMessage>
       );
@@ -565,12 +568,20 @@ function AvalonWelcome() {
               </View>
             </View>
             <View className="gap-4">
-              <Button
-                tone="primary"
-                fullWidth
-                label={m(AVALON_JOIN_TEAM)}
-                onPress={() => navigation.navigate("AvalonJoin")}
-              />
+              <View className="gap-3">
+                <Button
+                  tone="primary"
+                  fullWidth
+                  label={m(AVALON_JOIN_TEAM)}
+                  onPress={() => navigation.navigate("AvalonJoin")}
+                />
+                <Button
+                  tone="text"
+                  fullWidth
+                  label={m(AVALON_RECOVERY_COPY.entry)}
+                  onPress={() => navigation.navigate("AvalonRecover")}
+                />
+              </View>
               <Text textRole="footnote" className="text-center text-foreground-muted">
                 {m(AVALON_START_COMPANY)}
               </Text>
