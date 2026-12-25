@@ -128,3 +128,44 @@ export const CODING_T3_TOOLS = [
 /** A remit that builds software: the leads that see `CODING_T3_TOOLS`. */
 export const isEngineeringDomain = (domain: string) =>
   /^(engineering|tech|dev|software)/.test(domain);
+
+/** Their every answer shows threads outside the caller's work. */
+const LISTS_THREADS: ReadonlySet<string> = new Set(["t3_thread_list", "t3_thread_search"]);
+/** Each takes a thread or checkout somewhere Avalon's session plan and gate don't follow. */
+export const MOVES_WORK: ReadonlySet<string> = new Set([
+  "t3_worktree_handoff",
+  "t3_thread_handoff",
+  "t3_thread_transfer",
+  "t3_thread_launch",
+  "create_threads",
+  "t3_thread_import",
+  "t3_workflow",
+]);
+
+/** Each changes what runs later, outside any company turn: scripts, servers, schedules, links. */
+export const CHANGES_CONFIG: ReadonlySet<string> = new Set([
+  "t3_project_update",
+  "t3_project_delete",
+  "t3_mcp_server_update",
+  "t3_environment_preferences_update",
+  "t3_environment_link",
+  "t3_environment_unlink",
+  "t3_thread_configure",
+  "t3_thread_update",
+  "t3_thread_organize",
+  "t3_theme_set",
+  "schedule_task",
+  "delete_scheduled_task",
+  "run_scheduled_task_now",
+]);
+/** Writes text outside the turn that no outside-read label follows. */
+const WRITES_UNLABELLED: ReadonlySet<string> = new Set(["write_pull_request_guides"]);
+
+/** The same unconditional refusals govern calls and discovery. Argument-dependent checks stay at call time. */
+export const alwaysOutsideWork = (tool: string) => {
+  if (MOVES_WORK.has(tool)) return "move";
+  if (CHANGES_CONFIG.has(tool)) return "config";
+  if (WRITES_UNLABELLED.has(tool)) return "pull_request_guide";
+  if (LISTS_THREADS.has(tool)) return "thread";
+  return undefined;
+};

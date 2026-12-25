@@ -46,7 +46,9 @@ import { AvalonChatRepository } from "../../chat/AvalonChatRepository.ts";
 import { AvalonIdentity } from "../../chat/AvalonIdentity.ts";
 import { environment } from "../../chat/TaskCard.testkit.ts";
 import { authorityLayer, startAgentWakeup } from "../../chat/WakeupAuthority.testkit.ts";
+import { AvalonPlaceToolkit, handlers as placeHandlers } from "../../featureMap/placeTool.ts";
 import * as Connections from "../../connections/mcp.ts";
+import { AvalonGitHubLogin } from "../../connections/GitHubLogin.ts";
 import { AvalonDevFakes } from "../../connections/DevFakes.ts";
 import { avalonDevFakes } from "../../connections/DevFakeVendors.ts";
 import { fileStore, makeFakeMail } from "../../connections/FakeMail.ts";
@@ -75,7 +77,21 @@ const host = Layer.effect(
   ServerConfig,
   Effect.map(ServerConfig, (config) => ({ ...config, devUrl: new URL("http://localhost:5173") })),
 ).pipe(Layer.provide(layerTest(process.cwd(), { prefix: "avalon-everyday-" })));
-export const journeyLayer = Avalon.layer.pipe(
+// The catalog checks the host's GitHub login. Keep offline journeys off the host and on TestClock.
+export const offlineCatalog = Layer.effect(
+  Avalon.AvalonServer,
+  Effect.map(Avalon.AvalonServer, (server) => ({
+    ...server,
+    services: Option.map(server.services, (services) =>
+      Context.add(services, AvalonGitHubLogin, {
+        ...Context.get(services, AvalonGitHubLogin),
+        connected: () => Effect.succeed(false),
+      }),
+    ),
+  })),
+);
+export const journeyLayer = offlineCatalog.pipe(
+  Layer.provideMerge(Avalon.layer),
   Layer.provideMerge(attachmentStore.pipe(Layer.provide(DocumentText.layer))),
   Layer.provideMerge(host),
   Layer.provide(
@@ -122,6 +138,7 @@ const selected = <Tools extends Record<string, Tool.Any>, All extends Tools>(
 
 const registrations = Layer.mergeAll(
   registerToolkit(webTools, webHandlers),
+  registerToolkit(AvalonPlaceToolkit, placeHandlers),
   selected(
     Toolkit.make(
       AvalonLeadToolkit.tools.avalon_ask,
@@ -163,7 +180,11 @@ const helperOrdinal = (id: string) =>
 
 export const journeyTasks = (sql: SqlClient.SqlClient) => {
   let state: OrchestratorMcpDelegateTaskResult["status"] | "absent" = "absent";
-  const helpers = { script: undefined as HelperScript | undefined, cancelled: [] as number[] };
+  const helpers = {
+    script: undefined as HelperScript | undefined,
+    cancelled: [] as number[],
+    briefs: [] as string[],
+  };
   const childThreadId = ThreadId.make("fixture-build");
   const snapshot = (
     status: OrchestratorMcpDelegateTaskResult["status"],
@@ -217,6 +238,7 @@ export const journeyTasks = (sql: SqlClient.SqlClient) => {
               FROM avalon_wakeups WHERE thread_id = ${parent} AND status = 'running' LIMIT 1`.pipe(
               Effect.orDie,
             );
+            helpers.briefs.push(input.task);
             yield* helpers.script?.started?.(task.childThreadId) ?? Effect.void;
             return snapshot("running", { ...task, summary: null });
           }
