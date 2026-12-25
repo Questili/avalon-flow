@@ -64,6 +64,11 @@ export type EngineFilterChoices =
   | { readonly kind: "days" }
   | null;
 
+/**
+ * Which lists receive a page-bar search edit. Targets every list on the page except one whose own
+ * saved-view search is actively protected, so pending, zero-match, or off-tab lists never stall on
+ * stale search terms.
+ */
 export function engineSearchTargets(input: {
   readonly lists: ReadonlyArray<{
     readonly id: string;
@@ -71,27 +76,42 @@ export function engineSearchTargets(input: {
     readonly savedSearch: string | undefined;
   }>;
   readonly opened: string | null;
-  readonly visible: ReadonlySet<string>;
   readonly previous: string;
-  readonly next: string;
 }): ReadonlyArray<string> {
-  const { lists, next, opened, previous, visible } = input;
+  const { lists, opened, previous } = input;
   if (opened !== null) return lists.some((one) => one.id === opened) ? [opened] : [];
   if (lists.length <= 1) return lists.map((one) => one.id);
-  const singleVisible = visible.size === 1;
-  const clearing = next.trim() === "";
   return lists.flatMap((list) => {
     const current = list.query.search ?? "";
-    const isVisible = visible.has(list.id);
-    if (!isVisible) return clearing && previous !== "" && current === previous ? [list.id] : [];
     const hasOwnSavedSearch =
       list.savedSearch !== undefined &&
       list.savedSearch.trim() !== "" &&
       current === list.savedSearch &&
       current !== previous;
-    if (hasOwnSavedSearch && (!singleVisible || clearing)) return [];
-    return [list.id];
+    return hasOwnSavedSearch ? [] : [list.id];
   });
+}
+
+/**
+ * Synchronizes a newly opened tab with an active page-bar search unless the tab holds its own
+ * saved-view search.
+ */
+export function engineTabSearch(
+  list: {
+    readonly query: AvalonViewQuery;
+    readonly savedSearch: string | undefined;
+  },
+  barSearch: string,
+): AvalonViewQuery | null {
+  if (barSearch.trim() === "") return null;
+  const current = list.query.search ?? "";
+  if (current === barSearch) return null;
+  const hasOwnSavedSearch =
+    list.savedSearch !== undefined &&
+    list.savedSearch.trim() !== "" &&
+    current === list.savedSearch;
+  if (hasOwnSavedSearch) return null;
+  return { ...list.query, search: barSearch };
 }
 
 /** The kind of record a column's filter finds by name on the host; null when no one kind says. */

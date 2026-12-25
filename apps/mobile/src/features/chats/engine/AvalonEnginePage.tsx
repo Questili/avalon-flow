@@ -128,7 +128,7 @@ import {
   type EngineItem,
   type EngineMove,
 } from "./enginePage";
-import { engineFindsKind, engineSearchTargets } from "./engineQuery";
+import { engineFindsKind, engineSearchTargets, engineTabSearch } from "./engineQuery";
 import { engineStageOf, engineStepSays, engineStepWay, type EngineBefore } from "./engineUndo";
 import { useEngineActs, type EngineSend } from "./useEngineActs";
 import { useEngineKept } from "./useEngineKept";
@@ -382,11 +382,6 @@ function Page(
   const { items, look } = kept.shown;
   const stays = kept.keeps ? new Set(newestItems.map((item) => item.id)) : null;
   const headIds = new Set(items.flatMap((item) => (item.kind === "head" ? [item.list.id] : [])));
-  const visibleListIds = new Set(
-    items.flatMap((item) =>
-      item.kind === "head" || item.kind === "section" ? [item.list.id] : [],
-    ),
-  );
   const search = (text: string) => {
     if (singleList !== undefined) {
       singleList.setQuery({ ...singleList.query, search: text });
@@ -401,9 +396,7 @@ function Page(
         savedSearch: state.activeView?.spec.search,
       })),
       opened,
-      visible: visibleListIds,
       previous,
-      next: text,
     });
     for (const id of targets) {
       const state = lists.get(id);
@@ -419,7 +412,18 @@ function Page(
     )
     .join();
   const openLists = useEffectEvent((ids: string) => {
-    for (const id of ids.split(",")) lists.get(id)?.open();
+    for (const id of ids.split(",")) {
+      const state = lists.get(id);
+      if (state === undefined) continue;
+      state.open();
+      if (singleList === undefined && pageSearch.trim() !== "") {
+        const synced = engineTabSearch(
+          { query: state.query, savedSearch: state.activeView?.spec.search },
+          pageSearch,
+        );
+        if (synced !== null) state.setQuery(synced);
+      }
+    }
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the host for what a tab holds once it is open, tapped or turned to by what was just added
   useEffect(() => openLists(onScreen), [onScreen]);
@@ -987,7 +991,7 @@ function Page(
                     (state.query.search ?? "") === pageSearch &&
                     pageSearch !== ""
                   )
-                    setPageSearch("");
+                    search("");
                   state.clearNarrowing();
                 }}
               />

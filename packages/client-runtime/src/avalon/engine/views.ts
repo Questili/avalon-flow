@@ -99,18 +99,33 @@ interface QueryAnswer {
 
 /**
  * Strips rows, counts, totals, groups, and paging cursor from a list block when no answer
- * matching the active query has arrived yet, so rows from a prior query never leak under a
- * changed filter or search.
+ * matching a non-plain or failed query has arrived yet, so rows from a prior query never leak
+ * under a changed filter or search. Preserves `stopped` when failed so stacked pages keep the
+ * list visible with its Retry UI.
  */
-function avalonEmptyQueryBlock(base: AvalonEngineListBlock): AvalonEngineListBlock {
-  const { total: _total, groups: _groups, next: _next, stopped: _stopped, ...rest } = base;
-  return { ...rest, rows: [], count: 0 };
+function avalonEmptyQueryBlock(
+  base: AvalonEngineListBlock,
+  stopped?: string | undefined,
+): AvalonEngineListBlock {
+  const {
+    total: _total,
+    groups: _groups,
+    next: _next,
+    later: _later,
+    stopped: _stopped,
+    ...rest
+  } = base;
+  return {
+    ...rest,
+    rows: [],
+    count: 0,
+    ...(stopped === undefined ? {} : { stopped }),
+  };
 }
 
 /**
- * Resolves the block to display for the active query `fullKey`.
- * - Same-key refresh retains the last good answer matching `fullKey`.
- * - Changed-key pending/failed never falls back to a prior query's rows or unqualified `base`.
+ * Resolves the block for `fullKey`. Keeps `base` for plain `later`/`stopped` blocks (preserving tab
+ * counts and Retry visibility), retains same-key answers, and clears rows on unmatched queries.
  */
 export function avalonViewBlock(input: {
   readonly base: AvalonEngineListBlock;
@@ -119,21 +134,36 @@ export function avalonViewBlock(input: {
   readonly plain: boolean;
   readonly later: boolean;
   readonly answer: { readonly key: string; readonly block: AvalonEngineListBlock } | null;
+  readonly failedProblem?: string | undefined;
 }): {
   readonly block: AvalonEngineListBlock;
   readonly newest: AvalonEngineListBlock | null;
   readonly matched: boolean;
 } {
-  const { base, fullKey, needsServerQuery, plain, later, answer } = input;
+  const { base, fullKey, needsServerQuery, plain, later, answer, failedProblem } = input;
   const answered = answer?.key === fullKey ? answer : null;
   const baseMatches = plain && !later && base.stopped === undefined;
   if (!needsServerQuery) {
-    if (!baseMatches) return { block: avalonEmptyQueryBlock(base), newest: null, matched: false };
-    return { block: base, newest: base, matched: true };
+    if (baseMatches) return { block: base, newest: base, matched: true };
+    if (plain && (later || base.stopped !== undefined) && failedProblem === undefined) {
+      return { block: base, newest: null, matched: false };
+    }
+    return {
+      block: avalonEmptyQueryBlock(base, failedProblem ?? base.stopped),
+      newest: null,
+      matched: false,
+    };
   }
   const newest = answered?.block ?? (baseMatches ? base : null);
   if (newest !== null) return { block: newest, newest, matched: true };
-  return { block: avalonEmptyQueryBlock(base), newest: null, matched: false };
+  if (plain && (later || base.stopped !== undefined) && failedProblem === undefined) {
+    return { block: base, newest: null, matched: false };
+  }
+  return {
+    block: avalonEmptyQueryBlock(base, failedProblem),
+    newest: null,
+    matched: false,
+  };
 }
 
 export interface AvalonKeptHydration {
@@ -570,14 +600,6 @@ export function makeAvalonEngineViewsHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     ]);
 
     const answered = answer?.key === fullKey ? answer : null;
-    const { block, newest, matched } = avalonViewBlock({
-      base,
-      fullKey,
-      needsServerQuery,
-      plain,
-      later,
-      answer,
-    });
     const failed = needsServerQuery
       ? failure?.key === fullKey
         ? failure
@@ -585,6 +607,15 @@ export function makeAvalonEngineViewsHooks<R, ER>(app: AvalonHookApp<R, ER>) {
       : base.stopped === undefined
         ? null
         : { problem: base.stopped, retry: true };
+    const { block, newest, matched } = avalonViewBlock({
+      base,
+      fullKey,
+      needsServerQuery,
+      plain,
+      later,
+      answer,
+      failedProblem: failed?.problem,
+    });
     const settled =
       held !== null && held.key === fullKey && held.saves === saves && newest !== null
         ? avalonHoldList(held.rows, newest)

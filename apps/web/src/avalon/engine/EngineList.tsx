@@ -317,6 +317,7 @@ export function EngineList(props: {
       : baseDrawn;
 
   const count = block.count;
+  const knownCount = matched ? block.count : state.block.count;
   // Narrowing a few rows is only noise unless active.
   const narrows =
     state.still !== true &&
@@ -325,7 +326,7 @@ export function EngineList(props: {
       views.saved.length > 0 ||
       ask.sort !== undefined ||
       ask.group !== undefined ||
-      block.count > (props.about === undefined ? GLANCE.page : GLANCE.record));
+      knownCount > (props.about === undefined ? GLANCE.page : GLANCE.record));
   // One search goes through all of a Space's lists, so a short one doesn't hide it.
   const held = tabs?.row.lists.reduce((all, one) => all + one.count, 0) ?? 0;
   const searches = narrows || (searchesSpace && held > GLANCE.page);
@@ -403,6 +404,7 @@ export function EngineList(props: {
       {views.live && host.made !== true && narrows ? (
         <EngineViewsMenu
           label={look.label}
+          spaceName={props.space.name}
           saved={views.saved}
           active={views.activeView}
           dirty={views.dirty}

@@ -16,6 +16,9 @@ import {
   avalonViewNarrowed,
   avalonViewQuery,
 } from "./lists.ts";
+import { spaceLook } from "./spaceLook.ts";
+import { avalonStack } from "./stack.ts";
+import { avalonLandedList } from "./tabHooks.ts";
 import {
   avalonKeptHydration,
   avalonListRead,
@@ -447,6 +450,7 @@ describe("query-truthful list blocks & metadata hydration", () => {
       plain: false,
       later: false,
       answer: redAnswer,
+      failedProblem: "Blue failed",
     });
     expect(changedKey.matched).toBe(false);
     expect(changedKey.newest).toBeNull();
@@ -454,18 +458,94 @@ describe("query-truthful list blocks & metadata hydration", () => {
     expect(changedKey.block.count).toBe(0);
     expect(changedKey.block.total).toBeUndefined();
     expect(changedKey.block.next).toBeUndefined();
+    // Preserves failure marker on stopped so stacked pages keep the list visible with Retry.
+    expect(changedKey.block.stopped).toBe("Blue failed");
 
-    // Deferred or stopped base block is also unmatched until a matching server answer arrives.
+    // Unopened plain `later` tab keeps its real count for tab badges & avalonLandedList, while staying unmatched.
+    const laterTab = makeBlock({
+      id: "home.team",
+      label: "Team",
+      later: true,
+      rows: [],
+      count: 12,
+    });
+    const unopenedLater = avalonViewBlock({
+      base: laterTab,
+      fullKey: "place:{}",
+      needsServerQuery: false,
+      plain: true,
+      later: true,
+      answer: null,
+    });
+    expect(unopenedLater.matched).toBe(false);
+    expect(unopenedLater.block.count).toBe(12);
+    expect(unopenedLater.block.later).toBe(true);
+    expect(unopenedLater.block.rows).toEqual([]);
+
+    // avalonLandedList resolves a newly added record to the unopened `later` tab whose count grew.
+    const mineBlock = makeBlock({
+      id: "home.mine",
+      label: "Mine",
+      rows: [row("tasks:1", "One")],
+      count: 1,
+    });
+    const grewLater = avalonViewBlock({
+      base: { ...laterTab, count: 13 },
+      fullKey: "place:{}",
+      needsServerQuery: false,
+      plain: true,
+      later: true,
+      answer: null,
+    });
+    const pageLook = spaceLook(
+      {
+        space: { space: "tasks", name: "Tasks", version: 1, paused: false, kinds: [], screens: [] },
+        screen: { id: "home", title: "Tasks" },
+        seq: 2,
+        blocks: [mineBlock, grewLater.block],
+      },
+      { now: Date.parse("2026-12-23T06:00:00Z"), locale: "en" },
+    );
+    const listLooks = pageLook.blocks.filter((b) => b._tag === "list");
+    expect(
+      avalonLandedList(
+        listLooks,
+        listLooks[0]!,
+        { id: "tasks:99", kind: "tasks" },
+        { "home.mine": 1, "home.team": 12 },
+      )?.id,
+    ).toBe("home.team");
+
+    // Stopped list preserves `stopped` so avalonStack keeps both ok and slow lists on stacked pages.
+    const stoppedBlock = makeBlock({
+      id: "home.slow",
+      label: "Slow",
+      stopped: "Timed out",
+      rows: [],
+      count: 0,
+    });
     const stopped = avalonViewBlock({
-      base: makeBlock({ stopped: "Timed out", rows: [], count: 0 }),
+      base: stoppedBlock,
       fullKey: "place:{}",
       needsServerQuery: false,
       plain: true,
       later: false,
       answer: null,
+      failedProblem: "Timed out",
     });
     expect(stopped.matched).toBe(false);
     expect(stopped.block.rows).toEqual([]);
+    expect(stopped.block.stopped).toBe("Timed out");
+    const stackedLook = spaceLook(
+      {
+        space: { space: "tasks", name: "Tasks", version: 1, paused: false, kinds: [], screens: [] },
+        screen: { id: "home", title: "Tasks" },
+        seq: 2,
+        blocks: [mineBlock, stopped.block],
+      },
+      { now: Date.parse("2026-12-23T06:00:00Z"), locale: "en" },
+    );
+    expect(avalonStack(stackedLook).blocks.map((b) => b.id)).toEqual(["home.mine", "home.slow"]);
   });
 
   it("blocks late initial metadata hydration from clobbering newer user query or view edits", () => {

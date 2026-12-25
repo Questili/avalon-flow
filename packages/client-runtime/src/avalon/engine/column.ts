@@ -58,6 +58,7 @@ export const AVALON_COLUMN_COPY = {
   removedRowDetail: msg("No longer in this list"),
   discardRemoved: msg("Discard"),
   cantEdit: msg("You can't edit this row any more."),
+  changedSaveAgain: msg("Changed since you started. Save again to keep yours."),
 };
 
 /** What of a list can be typed down it by this reader: one plain value on each record. */
@@ -113,6 +114,8 @@ interface Typed {
   readonly value: AvalonDraftValue;
   /** What the record held when typing began, to tell when somebody changed it meanwhile. */
   readonly over: AvalonDraftValue;
+  /** Concurrent host value already surfaced to the reader; a second Save confirms keeping theirs. */
+  readonly seen?: AvalonDraftValue | undefined;
   /** Remembered row title so a vanished dirty row can still be named for discard. */
   readonly title?: string | undefined;
 }
@@ -347,12 +350,19 @@ export function makeAvalonEngineColumnHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     };
     const put = (row: AvalonEngineRow, value: AvalonDraftValue) => {
       const prev = latest.current.get(row.id);
-      const before = prev?.over ?? heldBy(row);
+      const now = heldBy(row);
+      const before = prev?.over ?? now;
+      const seen = before !== now ? now : prev?.seen;
       const title = row.title.trim() || prev?.title;
       type(
-        value === before && value === heldBy(row)
+        value === before && value === now
           ? without(latest.current, [row.id])
-          : new Map(latest.current).set(row.id, { value, over: before, title }),
+          : new Map(latest.current).set(row.id, {
+              value,
+              over: before,
+              ...(seen === undefined ? {} : { seen }),
+              title,
+            }),
       );
       setSpilled(0);
       if (refused.has(row.id)) setRefused(without(refused, [row.id]));
@@ -390,14 +400,15 @@ export function makeAvalonEngineColumnHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     const save = async (): Promise<ReadonlyMap<string, string>> => {
       if (session() !== opened || sending.current || !input.online || activeCount === 0)
         return NOTHING;
+      // Snapshot before awaiting revalidation so edits typed after pressing Save stay local.
+      const snapshot = latest.current;
       setProblem(null);
       setSpilled(0);
       sending.current = true;
       setSaving(true);
       try {
         const fresh = await read.revalidate();
-        const currentDraft = latest.current;
-        if (session() !== opened || kept.get(key)?.get(column.name) !== currentDraft)
+        if (session() !== opened || kept.get(key)?.get(column.name) !== latest.current)
           return NOTHING;
         if (!fresh.ok) {
           setProblem(fresh.problem);
@@ -406,13 +417,16 @@ export function makeAvalonEngineColumnHooks<R, ER>(app: AvalonHookApp<R, ER>) {
         const liveRows = avalonColumnRows(rows, fresh.rows);
         const wrong = new Map<string, string>();
         const same: Array<string> = [];
+        const seenConflicts = new Map<string, AvalonDraftValue>();
         const values: Array<{
           readonly id: string;
           readonly value: typeof AvalonEngineSentField.Type;
         }> = [];
         for (const row of liveRows) {
-          const mine = currentDraft.get(row.id);
+          const mine = snapshot.get(row.id);
           if (mine === undefined) continue;
+          // If the user edited this row again while revalidating, keep the newer edit for next Save.
+          if (latest.current.get(row.id) !== mine) continue;
           if (!may(row)) {
             wrong.set(row.id, m(AVALON_COLUMN_COPY.cantEdit));
             continue;
@@ -421,17 +435,40 @@ export function makeAvalonEngineColumnHooks<R, ER>(app: AvalonHookApp<R, ER>) {
             ...context,
             currency: avalonRowCurrency(row) ?? context.currency,
           });
-          if (!made.ok) wrong.set(row.id, made.problems[column.name] ?? "");
-          else if (made.command?.do !== "edit") same.push(row.id);
-          else values.push({ id: row.id, value: made.command.with[column.name] ?? null });
+          if (!made.ok) {
+            wrong.set(row.id, made.problems[column.name] ?? "");
+            continue;
+          }
+          if (made.command?.do !== "edit") {
+            same.push(row.id);
+            continue;
+          }
+          const freshNow = heldBy(row);
+          if (mine.over !== freshNow && mine.seen !== freshNow) {
+            wrong.set(row.id, m(AVALON_COLUMN_COPY.changedSaveAgain));
+            seenConflicts.set(row.id, freshNow);
+            continue;
+          }
+          values.push({ id: row.id, value: made.command.with[column.name] ?? null });
         }
         setRefused(wrong);
-        if (same.length > 0) type(without(latest.current, same));
+        if (same.length > 0 || seenConflicts.size > 0) {
+          const next = new Map(latest.current);
+          for (const id of same) {
+            if (next.get(id) === snapshot.get(id)) next.delete(id);
+          }
+          for (const [id, freshNow] of seenConflicts) {
+            const existing = snapshot.get(id);
+            if (existing !== undefined && next.get(id) === existing) {
+              next.set(id, { ...existing, seen: freshNow });
+            }
+          }
+          type(next);
+        }
         if (values.length === 0) {
           if (latest.current.size === 0) input.onDone();
           return wrong;
         }
-        const sentDraft = latest.current;
         const answer = await send(
           { _tag: "some", ids: values.map((one) => one.id) },
           { _tag: "column", field: column.name, values },
@@ -450,14 +487,14 @@ export function makeAvalonEngineColumnHooks<R, ER>(app: AvalonHookApp<R, ER>) {
         setRefused(left);
         // What was typed again while it was being saved is still to save.
         const done = values.filter(
-          (one) => !stays.has(one.id) && latest.current.get(one.id) === sentDraft.get(one.id),
+          (one) => !stays.has(one.id) && latest.current.get(one.id) === snapshot.get(one.id),
         );
         const revs = new Map(liveRows.map((row) => [row.id, row.rev]));
         setSettled(
           new Map(
             done.map((one) => [
               one.id,
-              { value: sentDraft.get(one.id)!.value, rev: revs.get(one.id) ?? 0 },
+              { value: snapshot.get(one.id)!.value, rev: revs.get(one.id) ?? 0 },
             ]),
           ),
         );

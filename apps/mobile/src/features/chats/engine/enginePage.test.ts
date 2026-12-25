@@ -27,6 +27,7 @@ import {
   engineFilterChoices,
   engineSearchTargets,
   engineSorted,
+  engineTabSearch,
 } from "./engineQuery";
 import { engineBack, engineFormBefore, engineStepSays, engineStepWay } from "./engineUndo";
 
@@ -750,71 +751,91 @@ it("requires confirmation before deleting a shared saved view, disables while sa
   expect(onFill).not.toHaveBeenCalled();
 });
 
-it("isolates multi-list search so typing never clobbers hidden or secondary saved-view searches, and keeps failed/loading lists visible", () => {
-  // Multi-list tabbed page: list 0 visible, list 1 hidden with saved-view search "urgent".
-  const lists = [
+it("keeps multi-list search in sync across rapid stacked edits, search changes, clears, and tab switches while protecting saved-view searches and keeping failed stacked lists visible", () => {
+  // Stacked rapid typing ("a" -> "ac" -> "acme"): targets every non-saved list regardless of render/pending state.
+  const stackedLists = [
+    { id: "deals", query: { search: "a" }, savedSearch: undefined },
+    { id: "clients", query: { search: "a" }, savedSearch: undefined },
+  ];
+  expect(engineSearchTargets({ lists: stackedLists, opened: null, previous: "a" })).toEqual([
+    "deals",
+    "clients",
+  ]);
+
+  // Stacked search-change ("renewal" -> "beta") and clear (""): zero-match/unrendered Clients still updates & clears.
+  const afterRenewal = [
+    { id: "deals", query: { search: "renewal" }, savedSearch: undefined },
+    { id: "clients", query: { search: "renewal" }, savedSearch: undefined },
+  ];
+  expect(engineSearchTargets({ lists: afterRenewal, opened: null, previous: "renewal" })).toEqual([
+    "deals",
+    "clients",
+  ]);
+
+  // Tabbed search ("acme") targets both tabs unless Team holds its own protected saved-view search.
+  const tabbedPlain = [
     { id: "mine", query: {}, savedSearch: undefined },
+    { id: "team", query: {}, savedSearch: undefined },
+  ];
+  expect(engineSearchTargets({ lists: tabbedPlain, opened: null, previous: "" })).toEqual([
+    "mine",
+    "team",
+  ]);
+  // Switching to a newly opened tab syncs the active bar search unless it owns a saved-view search.
+  expect(engineTabSearch({ query: {}, savedSearch: undefined }, "acme")).toEqual({
+    search: "acme",
+  });
+  expect(
+    engineTabSearch({ query: { search: "urgent" }, savedSearch: "urgent" }, "acme"),
+  ).toBeNull();
+
+  // Protected saved-view search on secondary list is never clobbered by page-bar typing or clearing.
+  const withSaved = [
+    { id: "mine", query: { search: "acme" }, savedSearch: undefined },
     { id: "team", query: { search: "urgent" }, savedSearch: "urgent" },
   ];
-  expect(
-    engineSearchTargets({
-      lists,
-      opened: null,
-      visible: new Set(["mine"]),
-      previous: "",
-      next: "acme",
-    }),
-  ).toEqual(["mine"]);
-
-  // Clearing bar after switching tabs clears the list that received the bar search, never the saved-view search.
-  expect(
-    engineSearchTargets({
-      lists: [
-        { id: "mine", query: { search: "acme" }, savedSearch: undefined },
-        { id: "team", query: { search: "urgent" }, savedSearch: "urgent" },
-      ],
-      opened: null,
-      visible: new Set(["team"]),
-      previous: "acme",
-      next: "",
-    }),
-  ).toEqual(["mine"]);
-
-  // Stacked multi-list keeps secondary saved-view search intact while searching other visible lists.
-  expect(
-    engineSearchTargets({
-      lists,
-      opened: null,
-      visible: new Set(["mine", "team"]),
-      previous: "",
-      next: "acme",
-    }),
-  ).toEqual(["mine"]);
+  expect(engineSearchTargets({ lists: withSaved, opened: null, previous: "acme" })).toEqual([
+    "mine",
+  ]);
 
   // Opening one list targets only that list.
-  expect(
-    engineSearchTargets({
-      lists,
-      opened: "team",
-      visible: new Set(["team"]),
-      previous: "",
-      next: "beta",
-    }),
-  ).toEqual(["team"]);
+  expect(engineSearchTargets({ lists: withSaved, opened: "team", previous: "" })).toEqual(["team"]);
 
-  // enginePageItems keeps a failed/loading list visible while searching even when count is 0.
+  // Stacked page with one healthy list and one stopped/failed list keeps BOTH lists so Retry renders.
   const sample = AVALON_ENGINE_SAMPLES.taskBoard;
   const baseList = sample.blocks.find((one) => one._tag === "list")!;
-  const emptyList = { ...baseList, rows: [], count: 0 };
-  const look = spaceLook(
-    { ...sample, blocks: [emptyList] },
+  const dealsList = { ...baseList, id: "home.deals", label: "Deals" };
+  const failedClients = {
+    ...baseList,
+    id: "home.clients",
+    label: "Clients",
+    rows: [],
+    count: 0,
+    stopped: "Search failed",
+  };
+  const stackedLook = spaceLook(
+    { ...sample, blocks: [dealsList, failedClients] },
     { now: Date.parse(`${AVALON_ENGINE_SAMPLE_TODAY}T06:00:00Z`), locale: "en", m: mSource },
   );
-  const items = enginePageItems(
-    look,
+  const stackedItems = enginePageItems(
+    stackedLook,
     { day: (day) => day, undated: "No date" },
     `${AVALON_ENGINE_SAMPLE_TODAY}T11:30`,
-    { searching: true, keep: (id) => id === emptyList.id },
+    {
+      searching: true,
+      stacked: ({ block }) =>
+        avalonShortList(block, {
+          now: Date.parse(`${AVALON_ENGINE_SAMPLE_TODAY}T06:00:00Z`),
+          locale: "en",
+          m: mSource,
+        }),
+      keep: (id) => id === failedClients.id,
+    },
   );
-  expect(items.map((item) => item.kind)).toContain("head");
+  expect(
+    stackedItems.filter((item) => item.kind === "section").map((item) => item.list.id),
+  ).toEqual(["home.deals", "home.clients"]);
+  expect(
+    stackedItems.some((item) => item.kind === "empty" && item.list.id === "home.clients"),
+  ).toBe(true);
 });
