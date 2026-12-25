@@ -2,6 +2,8 @@ import type { EnvironmentId, AvalonOrgId, AvalonPersonProfile } from "@t3tools/c
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 
+import { appAtomRegistry } from "../../../state/atom-registry";
+import { avalonClient } from "./avalonClient";
 import { useAvalonHost } from "./useAvalonHost";
 import { useAvalonProfileResult } from "./useAvalonWork";
 
@@ -9,8 +11,14 @@ import { useAvalonProfileResult } from "./useAvalonWork";
 export function useAvalonProfiles(environmentId: EnvironmentId | null, orgId: AvalonOrgId | null) {
   const result = useAvalonProfileResult(environmentId, orgId);
   return {
+    result,
     held: result === null ? null : Option.getOrNull(AsyncResult.value(result)),
     failed: result !== null && AsyncResult.isFailure(result),
+    refresh: () => {
+      if (environmentId !== null && orgId !== null) {
+        appAtomRegistry.refresh(avalonClient.profiles({ environmentId, input: { orgId } }));
+      }
+    },
   };
 }
 

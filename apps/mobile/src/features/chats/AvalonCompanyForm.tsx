@@ -1,6 +1,6 @@
-import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { avalonBillSenderToday } from "@t3tools/client-runtime/avalon/avalonBillSenders";
+import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import {
   AVALON_COMPANY,
   AVALON_COMPANY_SETTINGS,
@@ -34,7 +34,8 @@ import {
   useAvalonAskBeforeDiscard,
 } from "./components/AvalonWorkPieces";
 import { avalonClient } from "./state/avalonClient";
-import { avalonHostConnected, useAvalonGate } from "./state/useAvalonHost";
+import { useAvalonFormLatch } from "./state/avalonFormLatch";
+import { avalonHostConnected, useAvalonGate, useAvalonHostAt } from "./state/useAvalonHost";
 import { useAvalonCompanyProfile } from "./state/useAvalonMoney";
 import type { AvalonWorkTarget } from "./state/useAvalonWork";
 
@@ -49,21 +50,40 @@ export function AvalonCompanyEditing(
 ) {
   const { environmentId, orgId } = props;
   const gate = useAvalonGate(
-    avalonClient.companyRead.permissionStateAtom(environmentId),
+    avalonClient.companyProfileSet.permissionStateAtom(environmentId),
     environmentId,
   );
-  const canEdit = useAtomValue(avalonClient.companyProfileSet.permissionAtom(environmentId));
   const { state, refresh } = useAvalonCompanyProfile(props, gate === null);
+  const link = avalonHostLink(useAvalonHostAt(environmentId));
+  const key = `${environmentId}:${orgId}`;
+  // Once loaded, keep the form mounted across background refreshes and transient reconnects so
+  // typed company details are never discarded.
+  const latched = useAvalonFormLatch(
+    key,
+    gate === null && state._tag === "ready" ? state.value : null,
+  );
   const Form = props.form;
-  if (gate === null && canEdit && state._tag === "ready")
+  if (latched !== null)
     return (
-      <Form environmentId={environmentId} orgId={orgId} profile={state.value} refresh={refresh} />
+      <Form
+        key={key}
+        environmentId={environmentId}
+        orgId={orgId}
+        profile={latched}
+        refresh={refresh}
+      />
     );
   return (
     <FormMessage title={props.title}>
-      {gate !== null || !canEdit || state._tag === "refused" ? (
+      {gate !== null || state._tag === "refused" ? (
         <AvalonGateView
           gate={gate ?? "refused"}
+          refused={AVALON_COMPANY.onlyOwner}
+          label={AVALON_COMPANY.title}
+        />
+      ) : state._tag === "loading" && link === "offline" ? (
+        <AvalonGateView
+          gate="offline"
           refused={AVALON_COMPANY.onlyOwner}
           label={AVALON_COMPANY.title}
         />
@@ -109,7 +129,8 @@ function CompanyForm(props: Editing) {
   const [all, setAll] = useState(false);
   const m = useMessages();
   const first = all ? null : avalonCompanyFirstFields(profile, draft, m);
-  const leave = useAvalonAskBeforeDiscard(avalonFormTyped(opened, draft));
+  const dirty = avalonFormTyped(opened, draft);
+  const leave = useAvalonAskBeforeDiscard(dirty, undefined, saving);
   const change = (id: AvalonCompanyFieldId, value: string | boolean) => {
     setDraft(avalonCompanyDraftEdit(draft, id, value));
     setProblem(null);
@@ -148,6 +169,7 @@ function CompanyForm(props: Editing) {
       submit={AVALON_COMPANY.save}
       saving={saving}
       canSave
+      guardBack={dirty || saving}
       problem={problem}
       onSave={() => void save()}
     >

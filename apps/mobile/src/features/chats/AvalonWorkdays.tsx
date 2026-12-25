@@ -95,7 +95,8 @@ function WorkdaysForm(
   const [draft, setDraft] = useState(opened);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const leave = useAvalonAskBeforeDiscard(avalonFormTyped(opened, draft));
+  const dirty = avalonFormTyped(opened, draft);
+  const leave = useAvalonAskBeforeDiscard(dirty, undefined, saving);
   const save = async () => {
     const checked = avalonWorkdaysInput(orgId, profile, draft, m);
     setProblem(checked.ok ? null : checked.problem);
@@ -131,6 +132,7 @@ function WorkdaysForm(
       submit={AVALON_COMPANY.save}
       saving={saving}
       canSave
+      guardBack={dirty || saving}
       problem={problem}
       onSave={() => void save()}
     >

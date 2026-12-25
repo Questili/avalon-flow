@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import {
   AVALON_AGENT_PAGE,
   avalonInstructionsCount,
@@ -23,10 +23,12 @@ import { TextInput, View } from "react-native";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import * as Dialog from "../../components/ui/Dialog";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { ListSection } from "../../components/ui/ListSection";
 import { cn } from "../../lib/cn";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { AvalonLoadFailedRow } from "./components/AvalonLoadFailed";
 import { useAvalonAskBeforeDiscard } from "./components/AvalonWorkPieces";
 import { avalonClient } from "./state/avalonClient";
 
@@ -42,6 +44,7 @@ export function AvalonAgentInstructions(props: {
   readonly retired?: boolean;
 }) {
   const m = useMessages();
+  const gt = useGT();
   const { environmentId, orgId, agentId, name } = props;
   const atom = avalonClient.instructions({ environmentId, input: { orgId, agentId } });
   const result = useAtomValue(atom);
@@ -51,7 +54,7 @@ export function AvalonAgentInstructions(props: {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const body = loaded?.body ?? "";
-  useAvalonAskBeforeDiscard(draft !== null && draft.trim() !== body.trim());
+  useAvalonAskBeforeDiscard(draft !== null && draft.trim() !== body.trim(), undefined, busy);
   const length = draft?.trim().length ?? 0;
   const over = length > AVALON_AGENT_INSTRUCTIONS_MAX;
 
@@ -80,7 +83,29 @@ export function AvalonAgentInstructions(props: {
     appAtomRegistry.refresh(atom);
   };
 
-  if (loaded === null && AsyncResult.isFailure(result)) return null;
+  const confirmClear = () => {
+    if (busy) return;
+    Dialog.confirm({
+      title: gt`Clear instructions for ${{ name }}?`,
+      message: gt`Your saved instructions for ${{ name }} will be removed.`,
+      confirmText: AVALON_AGENT_PAGE.clearInstructions,
+      cancelText: AVALON_AGENT_PAGE.cancel,
+      destructive: true,
+      onConfirm: () => void write(""),
+    });
+  };
+
+  if (loaded === null && AsyncResult.isFailure(result)) {
+    return (
+      <ListSection title={AVALON_AGENT_PAGE.instructions}>
+        <AvalonLoadFailedRow
+          title={gt`Couldn't load your instructions`}
+          cause={result}
+          onRetry={() => appAtomRegistry.refresh(atom)}
+        />
+      </ListSection>
+    );
+  }
   const editable = canSave && props.retired !== true;
   return (
     <ListSection
@@ -94,7 +119,7 @@ export function AvalonAgentInstructions(props: {
                 tone="text"
                 size="compact"
                 disabled={busy}
-                onPress={() => void write("")}
+                onPress={confirmClear}
               />
             )}
             <Button

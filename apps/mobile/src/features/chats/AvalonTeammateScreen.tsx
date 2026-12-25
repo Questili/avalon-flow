@@ -21,6 +21,9 @@ import {
   type AvalonMadeInvite,
   type AvalonTeammate,
   AVALON_TEAM_COPY,
+  AVALON_TEAM_LOAD_FAILED,
+  AVALON_TEAM_ONLY_OWNER,
+  AVALON_TEAM_TITLE,
 } from "@t3tools/client-runtime/avalon/avalonTeam";
 import {
   EnvironmentId,
@@ -65,16 +68,22 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { AvalonScrollView } from "./components/AvalonScrollView";
 import { AvalonAvatar } from "./components/AvalonAvatar";
+import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
 import { AvalonPageFold } from "./components/AvalonPageFold";
 import { AvalonDeviceList } from "./AvalonDevicesScreen";
 import { AvalonInviteLink } from "./components/AvalonInviteLink";
 import { EngineHeldSection } from "./engine/EngineMany";
 import { EnginePersonSpaces } from "./engine/govern/EnginePersonSpaces";
 import { avalonClient } from "./state/avalonClient";
+import { avalonReadDisplay } from "./state/avalonFormLatch";
 import { AvalonPersonReachSections } from "./AvalonReachSections";
 import { refreshAvalonTeam, useAvalonTeam, type AvalonTeamTarget } from "./state/useAvalonTeam";
 import { useAvalonProfiles } from "./state/useAvalonProfiles";
-import { AvalonWorkToggleRow } from "./components/AvalonWorkPieces";
+import {
+  AvalonGateView,
+  AvalonWorkStaleNotice,
+  AvalonWorkToggleRow,
+} from "./components/AvalonWorkPieces";
 
 export type AvalonTeammateParams = {
   readonly environmentId: string;
@@ -140,6 +149,7 @@ function Frame(props: {
 }
 
 function AvalonTeammateBody(props: AvalonTeamTarget & { readonly rowKey: string }) {
+  const gt = useGT();
   const navigation = useNavigation();
   const team = useAvalonTeam(props);
   const m = useMessages();
@@ -164,6 +174,11 @@ function AvalonTeammateBody(props: AvalonTeamTarget & { readonly rowKey: string 
       </Frame>
     );
   }
+  const display = avalonReadDisplay({
+    hasData: team.list !== null,
+    failed: team.failed,
+    link: team.link,
+  });
   const teammate =
     team.list === null
       ? null
@@ -171,10 +186,33 @@ function AvalonTeammateBody(props: AvalonTeamTarget & { readonly rowKey: string 
           avalonTeamView(team.list, team.edits, team.ownerPersonId, m),
           props.rowKey,
         );
+  if (team.gate !== null) {
+    return (
+      <Frame title={gt`Teammate`} onBack={back}>
+        <AvalonGateView
+          gate={team.gate}
+          refused={AVALON_TEAM_ONLY_OWNER}
+          label={AVALON_TEAM_TITLE}
+        />
+      </Frame>
+    );
+  }
   if (team.list === null || teammate === null) {
     return (
       <Frame title="Teammate" onBack={back}>
-        {team.list === null && team.allowed && !team.failed ? (
+        {display.kind === "failed" ? (
+          <AvalonLoadFailed
+            title={AVALON_TEAM_LOAD_FAILED}
+            cause={team.failureCause}
+            onRetry={team.refresh}
+          />
+        ) : display.kind === "offline" ? (
+          <AvalonGateView
+            gate="offline"
+            refused={AVALON_TEAM_ONLY_OWNER}
+            label={AVALON_TEAM_TITLE}
+          />
+        ) : display.kind === "loading" ? (
           <View className="items-center py-12">
             <AppActivityIndicator />
           </View>
@@ -190,6 +228,9 @@ function AvalonTeammateBody(props: AvalonTeamTarget & { readonly rowKey: string 
   }
   return (
     <Frame title="Teammate" onBack={back}>
+      {display.kind === "ready" && display.stale ? (
+        <AvalonWorkStaleNotice environmentId={props.environmentId} onRetry={team.refresh} />
+      ) : null}
       <AvalonTeammateDetails
         target={props}
         teammate={teammate}

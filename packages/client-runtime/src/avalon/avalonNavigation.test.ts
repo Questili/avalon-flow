@@ -3,9 +3,12 @@ import { avalonAccessAllows, avalonRpcAccess, type AvalonHandoverThing } from "@
 
 import { avalonPlaceReach } from "./avalonJoin.ts";
 import {
+  AVALON_SETTINGS_SECTIONS,
+  AVALON_SETTINGS_SECTION_TITLES,
   avalonDockBack,
   avalonDockSelection,
   avalonPhoneSettingsRows,
+  avalonPhoneSettingsSections,
   avalonSettingsAddressed,
   avalonSettingsGroups,
 } from "./avalonNavigation.ts";
@@ -175,6 +178,13 @@ describe("avalonSettingsGroups", () => {
       "host",
       "stop",
     ]);
+  });
+
+  it("keeps the legacy three-section phone helper consistent for callers and catalogs", () => {
+    expect(AVALON_SETTINGS_SECTIONS).toEqual(["account", "teamAgents", "workspace"]);
+    expect(Object.keys(AVALON_SETTINGS_SECTION_TITLES)).toEqual(AVALON_SETTINGS_SECTIONS);
+    const sections = avalonPhoneSettingsSections(avalonPhoneSettingsRows(ROLES.owner));
+    expect(sections.map((section) => section.id)).toEqual(AVALON_SETTINGS_SECTIONS);
   });
 
   it.each([

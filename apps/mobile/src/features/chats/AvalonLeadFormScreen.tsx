@@ -1,6 +1,8 @@
 import { useAvalonPreventRemove } from "./avalonFormNavigation";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { AVALON_OFFLINE_PAGE } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import {
   AuthProvidersManageScope,
   EnvironmentId,
@@ -50,6 +52,9 @@ import { AvalonScrollView } from "./components/AvalonScrollView";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { avalonClient, refreshAvalonAgents } from "./state/avalonClient";
+import { useAvalonFormLatch } from "./state/avalonFormLatch";
+import { useAvalonHostAt } from "./state/useAvalonHost";
+import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
 import { AvalonWorkFieldBox } from "./components/AvalonWorkPieces";
 import {
   AvalonAgentEffortAdvice,
@@ -105,21 +110,37 @@ export function AvalonLeadFormScreen({ route }: StaticScreenProps<AvalonLeadForm
     );
   }
   return agentId === null ? (
-    <LeadForm environmentId={environmentId} orgId={orgId} lead={null} />
+    <LeadForm
+      key={`${environmentId}:${orgId}:new`}
+      environmentId={environmentId}
+      orgId={orgId}
+      lead={null}
+    />
   ) : (
-    <EditLead environmentId={environmentId} orgId={orgId} agentId={agentId} />
+    <EditLead
+      key={`${environmentId}:${orgId}:${agentId}`}
+      environmentId={environmentId}
+      orgId={orgId}
+      agentId={agentId}
+    />
   );
 }
 
 function FormFrame(props: {
   readonly title: string;
   readonly onClose: () => void;
+  readonly guardBack?: boolean;
   readonly confirm?: ComponentProps<typeof AppBar>["confirm"];
   readonly children: ReactNode;
 }) {
   return (
     <View collapsable={false} className="flex-1 bg-screen">
-      <AppBar title={props.title} onClose={props.onClose} confirm={props.confirm} />
+      <AppBar
+        title={props.title}
+        onClose={props.onClose}
+        {...(props.guardBack === undefined ? {} : { guardBack: props.guardBack })}
+        confirm={props.confirm}
+      />
       <ScreenContent surface="screen">
         <AvalonScrollView
           className="flex-1"
@@ -141,19 +162,40 @@ function EditLead(props: {
   readonly orgId: AvalonOrgId;
   readonly agentId: AvalonAgentId;
 }) {
+  const m = useMessages();
   const navigation = useNavigation();
-  const result = useAtomValue(
-    avalonClient.leads({ environmentId: props.environmentId, input: { orgId: props.orgId } }),
-  );
-  const lead = AsyncResult.isSuccess(result)
-    ? (result.value.leads.find((held) => held.agentId === props.agentId) ?? null)
-    : null;
+  const leadsAtom = avalonClient.leads({
+    environmentId: props.environmentId,
+    input: { orgId: props.orgId },
+  });
+  const result = useAtomValue(leadsAtom);
+  const reload = useAtomRefresh(leadsAtom);
+  const link = avalonHostLink(useAvalonHostAt(props.environmentId));
+  const liveList = Option.getOrNull(AsyncResult.value(result));
+  const liveLead = liveList?.leads.find((held) => held.agentId === props.agentId) ?? null;
+  const key = `${props.environmentId}:${props.orgId}:${props.agentId}`;
+  const lead = useAvalonFormLatch(key, liveLead);
   if (lead !== null) {
-    return <LeadForm environmentId={props.environmentId} orgId={props.orgId} lead={lead} />;
+    return (
+      <LeadForm key={key} environmentId={props.environmentId} orgId={props.orgId} lead={lead} />
+    );
   }
   return (
     <FormFrame title="Edit agent" onClose={() => navigation.goBack()}>
-      {AsyncResult.isInitial(result) ? (
+      {AsyncResult.isFailure(result) ? (
+        <AvalonLoadFailed
+          variant="sheet"
+          title={AVALON_AGENT_PAGE.loadFailed}
+          cause={result}
+          onRetry={reload}
+        />
+      ) : liveList === null && link === "offline" ? (
+        <EmptyState
+          variant="plain"
+          title={m(AVALON_OFFLINE_PAGE.title)}
+          detail={m(AVALON_OFFLINE_PAGE.detail)}
+        />
+      ) : liveList === null ? (
         <View className="items-center py-12">
           <AppActivityIndicator />
         </View>
@@ -330,6 +372,7 @@ function LeadForm(props: {
     <FormFrame
       title={creating ? "New agent" : "Edit agent"}
       onClose={() => navigation.goBack()}
+      guardBack={dirty || saving}
       confirm={{
         label: creating ? "Create" : "Save",
         onPress: () => void save(),

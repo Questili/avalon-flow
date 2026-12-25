@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { avalonAccessAtom } from "@t3tools/client-runtime/avalon/avalonAccess";
 import { avalonFeedViewer } from "@t3tools/client-runtime/avalon/avalonChatFeed";
+import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import {
   AVALON_TEAM_NO_EDITS,
   createAvalonTeamActions,
@@ -123,11 +124,21 @@ export function useAvalonTeam(target: AvalonTeamTarget) {
           profiles,
         };
   const { workspaceName, inviterName } = avalonTeamShareContext(orgs, orgId, list, personId);
+  const link = avalonHostLink(host);
+  const anyFailed = AsyncResult.isFailure(people) || AsyncResult.isFailure(invites);
+  const failureCause = AsyncResult.isFailure(people)
+    ? people
+    : AsyncResult.isFailure(invites)
+      ? invites
+      : null;
   return {
     allowed,
     gate,
+    link,
     list,
-    failed: list === null && (AsyncResult.isFailure(people) || AsyncResult.isFailure(invites)),
+    failed: list === null && anyFailed,
+    stale: list !== null && (anyFailed || link === "offline"),
+    failureCause,
     ownerPersonId: personId,
     workspaceName,
     inviterName,
