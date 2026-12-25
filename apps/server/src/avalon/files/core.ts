@@ -1677,6 +1677,7 @@ export function build(
   /**
    * The first `want` items this viewer may see, in the page's order: hidden items are passed
    * over before counting, so what a teammate is shown never depends on what they can't see.
+   * The `skip` before those are counted and let go, so a late page holds no more than the first.
    */
   const firstVisible = Effect.fn("AvalonFiles.firstVisible")(function* <
     A extends { readonly fileId: string },
@@ -1686,8 +1687,12 @@ export function build(
     page: (offset: number) => Effect.Effect<ReadonlyArray<A>, SqlError>,
     want: number,
     keep: (chain: ReadonlyArray<Row>, row: A) => boolean,
+    skip = 0,
   ) {
     const out: Array<ReadonlyArray<Row>> = [];
+    // Hidden items only push a visible one later, so past the last row there is nothing to look for.
+    if (skip > 0 && (yield* page(skip)).length === 0) return out;
+    let left = skip;
     for (let offset = 0; out.length < want; offset += PAGE) {
       const rows = yield* page(offset);
       const shown = yield* visible(
@@ -1697,7 +1702,9 @@ export function build(
       );
       for (const row of rows) {
         const chain = shown.get(row.fileId);
-        if (chain !== undefined && keep(chain, row) && out.length < want) out.push(chain);
+        if (chain === undefined || !keep(chain, row) || out.length >= want) continue;
+        if (left > 0) left -= 1;
+        else out.push(chain);
       }
       if (rows.length < PAGE) break;
     }
@@ -2005,6 +2012,7 @@ export function build(
     actor: FilesActor,
     query: string,
     limit = 50,
+    skip = 0,
   ) {
     const viewer = yield* viewerOf(orgId, actor);
     yield* rootOf(orgId);
@@ -2047,6 +2055,7 @@ export function build(
         ORDER BY instr(f.name_key, ${key}) > 0 DESC, f.changed_at DESC, f.serial DESC LIMIT ${PAGE} OFFSET ${offset}`,
       limit,
       (chain, row) => !trashedIn(chain) && (row.byName === 1 || versionSeen(viewer, row.readers)),
+      skip,
     );
     const now = yield* Clock.currentTimeMillis;
     const item = yield* itemsFor(orgId, viewer, chains, now, actor);

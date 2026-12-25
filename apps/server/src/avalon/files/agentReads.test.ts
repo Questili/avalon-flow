@@ -10,6 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import * as Tracer from "effect/Tracer";
 import * as TestClock from "effect/testing/TestClock";
 
 import { addRecord, openStudio } from "../access/studio.testkit.ts";
@@ -20,7 +21,7 @@ import { rels, relationship, types, zip } from "../gendocs/zip.testkit.ts";
 import { docxFixture, docxParagraph } from "../../../testkit/docxFixture.ts";
 
 import { AvalonFiles, make } from "./AvalonFiles.ts";
-import { read } from "./agentReads.ts";
+import { list, read } from "./agentReads.ts";
 import { makeDocumentReader, readContents } from "./readContents.ts";
 import { flowTest, seedFlow } from "./docFlows.testkit.ts";
 import { seedFilesTurn } from "./agentTurn.testkit.ts";
@@ -229,6 +230,89 @@ test("an owner's ask in a teammate-readable chat uses both people's file reach",
     assert.strictEqual((yield* readInTurn(shared.id)).text, "For the team");
     const error = yield* Effect.flip(readInTurn(privateFile.id));
     assert.strictEqual(isAvalonChatError(error) && error.reason, "not_found");
+  }));
+
+test("a search by name pages past fifty files, and files_read says which one selector to pass", () =>
+  Effect.gen(function* () {
+    const { files, sql, roleOf, upload } = yield* setup;
+    const turn = yield* seedFilesTurn(true);
+    const inTurn = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      effect.pipe(Effect.provideService(AvalonFiles, files), Effect.provide(turn.identity));
+    const company = yield* roleOf("company");
+    const money = yield* roleOf("money");
+    const named = Effect.fnUntraced(function* (name: string, total: number) {
+      const { id } = yield* upload(owner, company, `${name}.txt`, "Shared");
+      yield* sql`INSERT INTO avalon_files (org_id, file_id, serial, kind, parent_id, name,
+          name_key, disk_name, disk_key, sha256, bytes, mime_type, created_at, changed_at,
+          changed_by_kind)
+        WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${total - 1})
+        SELECT org_id, file_id || '-' || i, (SELECT MAX(serial) FROM avalon_files) + i, kind,
+          parent_id, i || name, i || name_key, i || disk_name, i || disk_key, sha256, bytes,
+          mime_type, created_at, changed_at, changed_by_kind
+        FROM avalon_files, n WHERE file_id = ${id}`;
+      // One only owners open sorts among them: neither shown, counted nor hinted at to the team.
+      yield* upload(owner, money, `${name} private.txt`, "Owners");
+      return id;
+    });
+    const loaded: Array<number> = [];
+    const counted = AvalonFiles.of({
+      ...files,
+      search: (...args) =>
+        files
+          .search(...args)
+          .pipe(Effect.tap(({ hits }) => Effect.sync(() => loaded.push(hits.length)))),
+    });
+    const search = (query: string, offset?: number) =>
+      list(turn.scope, { query, ...(offset === undefined ? {} : { offset }) }).pipe(
+        Effect.provideService(AvalonFiles, counted),
+        Effect.provide(turn.identity),
+      );
+    const id = yield* named("Rate", 120);
+    yield* named("Toll", 100);
+    yield* named("Fare", 50);
+    for (const [query, sizes] of [
+      ["rate", [50, 50, 20]],
+      ["toll", [50, 50]],
+      ["fare", [50]],
+    ] as const) {
+      const seen: Array<string> = [];
+      const got: Array<number> = [];
+      let offset: number | undefined;
+      do {
+        const page = yield* search(query, offset);
+        assert.strictEqual(page.more, page.nextOffset !== undefined);
+        seen.push(...page.items.map((item) => item.name));
+        got.push(page.items.length);
+        offset = page.nextOffset;
+      } while (offset !== undefined);
+      assert.deepStrictEqual(got, [...sizes]);
+      assert.strictEqual(new Set(seen).size, seen.length);
+      assert.isFalse(seen.some((name) => name.includes("private")));
+    }
+    // A later page loads itself and the one that says there are more, never the pages before it.
+    assert.deepStrictEqual(loaded, [51, 51, 20, 51, 50, 50]);
+    assert.lengthOf((yield* search("rate", 119)).items, 1);
+    assert.deepStrictEqual(yield* search("rate", 120), { items: [], more: false });
+
+    const spans: Array<string> = [];
+    const tracer = Tracer.make({
+      span: (options) => {
+        spans.push(options.name);
+        return new Tracer.NativeSpan(options);
+      },
+    });
+    const past = yield* search("rate", Number.MAX_SAFE_INTEGER).pipe(Effect.withTracer(tracer));
+    assert.deepStrictEqual(past, { items: [], more: false });
+    assert.include(spans, "AvalonFiles.firstVisible");
+    assert.notInclude(spans, "AvalonFiles.visible");
+
+    const refusal = (input: Parameters<typeof read>[1]) =>
+      inTurn(read(turn.scope, input)).pipe(
+        Effect.flip,
+        Effect.map((error) => (isAvalonChatError(error) ? error.message : String(error))),
+      );
+    assert.include(yield* refusal({}), "Pass id from files_list, or path");
+    assert.include(yield* refusal({ id, path: "/Company/Rate.txt" }), "Pass id alone");
   }));
 
 test("a file sent in this chat is read by its name, and one sent elsewhere isn't", () =>
