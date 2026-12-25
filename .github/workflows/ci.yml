@@ -458,7 +458,7 @@ jobs:
       - name: Setup Vite+
         uses: ./.github/actions/setup-ci-deps
         with:
-          install-args: --filter=@t3tools/mobile... --filter=@t3tools/monorepo
+          install-args: --filter=@t3tools/mobile... --filter=@t3tools/scripts... --filter=@t3tools/monorepo
           save-pnpm-store: ${{ matrix.shard == 1 && 'true' || 'false' }}
           save-vite-plus: "false"
 
