@@ -1,5 +1,10 @@
 import { STORED_ID } from "@t3tools/contracts";
-import type { AvalonChatSummary, AvalonMessage, AvalonPresence } from "@t3tools/contracts";
+import type {
+  AvalonChatSummary,
+  AvalonMessage,
+  AvalonMessageId,
+  AvalonPresence,
+} from "@t3tools/contracts";
 
 import { avalonFailedTurnNotice } from "./avalonChatFeed.ts";
 import { avalonTurnLanded, type AvalonFaceTurn } from "./avalonFaces.ts";
@@ -37,11 +42,21 @@ export type AvalonHeldReason =
   /** A window took it to send and closed before saying it went. */
   | "sendUnknown";
 
+/** Summary of the message a queued reply answers, kept on this device for display and Edit. */
+export interface AvalonWaitingReplyQuote {
+  readonly author: string;
+  readonly line: string;
+}
+
 /** One message as this device keeps it. `held` null: waiting, if `session` is this one. */
 export interface AvalonWaitingItem {
   readonly id: string;
   readonly body: string;
   readonly createdAt: string;
+  /** The message this waiting message answers, if it was queued as a reply. */
+  readonly replyTo?: AvalonMessageId | undefined;
+  /** Who wrote the quoted message and its first words, for the queue strip and Edit. */
+  readonly replyQuote?: AvalonWaitingReplyQuote | undefined;
   /** The app session that set it to wait; any other session reads it as held. */
   readonly session: string;
   readonly held: AvalonHeldReason | null;
@@ -247,14 +262,31 @@ const holdWaiting = (
 export function avalonWaitingAdd(
   state: AvalonWaitingState,
   view: AvalonWaitingView,
-  message: { readonly id: string; readonly body: string; readonly createdAt: string },
+  message: {
+    readonly id: string;
+    readonly body: string;
+    readonly createdAt: string;
+    readonly replyTo?: AvalonMessageId | null;
+    readonly replyQuote?: AvalonWaitingReplyQuote | null;
+  },
 ): AvalonWaitingState | null {
   const runs = view.live ? runsOf(view) : [];
   // A run already going that nobody stopped is the one it waits behind.
   const run = runs.find((one) => !stoppedRun(state, view, one)) ?? runs[0] ?? null;
   const waiting = state.items.some((item) => avalonWaitingNow(item, view.session));
   if (run === null && !(waiting && state.watch?.kind === "next")) return null;
-  const item: AvalonWaitingItem = { ...message, session: view.session, held: null, error: null };
+  const item: AvalonWaitingItem = {
+    id: message.id,
+    body: message.body,
+    createdAt: message.createdAt,
+    ...(message.replyTo == null ? {} : { replyTo: message.replyTo }),
+    ...(message.replyTo == null || message.replyQuote == null
+      ? {}
+      : { replyQuote: message.replyQuote }),
+    session: view.session,
+    held: null,
+    error: null,
+  };
   const watch: AvalonWaitingWatch =
     waiting && state.watch !== null
       ? state.watch
@@ -396,6 +428,8 @@ export interface AvalonWaitingRow {
   readonly line: string;
   /** All of it: a row shows two lines, and the whole on a press. */
   readonly body: string;
+  readonly replyTo?: AvalonMessageId | undefined;
+  readonly replyQuote?: AvalonWaitingReplyQuote | undefined;
   readonly waiting: boolean;
   /** Waiting in another open window: no Send now, Edit or Remove here. */
   readonly elsewhere: boolean;
@@ -418,6 +452,8 @@ export function avalonWaitingRows(
       id: item.id,
       line: firstLine(item.body),
       body: item.body.trim(),
+      ...(item.replyTo === undefined ? {} : { replyTo: item.replyTo }),
+      ...(item.replyQuote === undefined ? {} : { replyQuote: item.replyQuote }),
       waiting,
       elsewhere,
       status: elsewhere

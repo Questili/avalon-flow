@@ -14,6 +14,7 @@ import { View } from "react-native";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { EmptyState } from "../../../components/ui/EmptyState";
+import { useComposerDraft } from "../../../state/use-composer-drafts";
 import { useEnvironmentScope } from "../../../state/session";
 import { useAvalonAgentModelOptions } from "../AvalonAgentModelRow";
 
@@ -47,14 +48,20 @@ export function AvalonConnectAi(props: {
 export function AvalonIntro(props: {
   readonly environmentId: EnvironmentId;
   readonly agentName: string;
+  readonly draftKey?: string;
   readonly onSend: (text: string) => void;
   readonly onStart: (text: string) => void;
 }) {
   const { checking, modelOptions } = useAvalonAgentModelOptions(props.environmentId);
   const canSignIn = useEnvironmentScope(props.environmentId, AuthProvidersManageScope);
+  const draft = useComposerDraft(props.draftKey ?? "__avalon_intro_none__");
+  const hasDraft =
+    props.draftKey !== undefined && (draft.text.trim().length > 0 || draft.attachments.length > 0);
+  const needsAi = canSignIn && !checking && modelOptions.length === 0;
+  if (!needsAi && hasDraft) return null;
   return (
     <View className="w-full max-w-[520px] self-center">
-      {canSignIn && !checking && modelOptions.length === 0 ? (
+      {needsAi ? (
         <AvalonConnectAi environmentId={props.environmentId} agentName={props.agentName} />
       ) : (
         <View className="items-center gap-5 px-8 py-8">

@@ -194,6 +194,7 @@ export function makeAvalonComposerHooks<R, ER>(
     ): Promise<AvalonComposerSendResult> => {
       const drafted = draft.read();
       const body = drafted.trim();
+      const reply = replyTo;
       if (body.length > AVALON_MESSAGE_MAX_LENGTH) return "blocked";
       if (choice === "wait" && waiting !== null && waiting.offered) {
         const onlyText = avalonWaitingRefusal(fileCount, registry.get(pendingAtom) !== null);
@@ -203,22 +204,22 @@ export function makeAvalonComposerHooks<R, ER>(
         }
         if (body.length === 0) return "blocked";
         setSending(true);
-        const added = await waiting.add(body).finally(() => setSending(false));
+        const added = await waiting.add(body, reply).finally(() => setSending(false));
         if (added === "notSaved") {
           setRefused({ text: drafted, why: AVALON_WAITING_COPY.notKept });
           return "refused";
         }
         if (added === "added") {
-          // Only once it is kept; anything typed meanwhile stays.
+          // Only once it is kept; anything typed or a newer reply selected meanwhile stays.
           const typed = draft.read();
           draft.write(typed.startsWith(drafted) ? typed.slice(drafted.length) : typed);
+          setReplyTo((current) => (current === reply ? null : current));
           return "waiting";
         }
       }
       if (body.length === 0 && fileCount === 0) return "blocked";
       setSending(true);
       const held = registry.get(pendingAtom);
-      const reply = replyTo;
       // The words leave the box as their Sending bubble appears; anything typed meanwhile stays.
       const typed = draft.read();
       const took = typed.startsWith(drafted);
@@ -258,6 +259,9 @@ export function makeAvalonComposerHooks<R, ER>(
       replyTo,
       setReplyTo,
       clearReplyTo: () => setReplyTo(null),
+      /** Clears only the reply target that a send or queue accepted, leaving any newer selection. */
+      clearReplyToIf: (target: AvalonReplyTarget | null) =>
+        setReplyTo((current) => (current === target ? null : current)),
       setPendingRef: (next: AvalonPendingRef | null) => registry.set(pendingAtom, next),
       clearPendingRef: () => registry.set(pendingAtom, null),
       /** Always-visible Stop: what it can end now, or null when nothing here can be stopped. */
@@ -271,6 +275,20 @@ export function makeAvalonComposerHooks<R, ER>(
         remove: (id: string) => waiting?.remove(id) ?? Promise.resolve(),
         /** Puts the message back in the box to change and send again. */
         edit: async (id: string) => {
+          if (waiting?.takeItem !== undefined) {
+            const item = await waiting.takeItem(id);
+            if (item === null) return false;
+            draft.write(item.body + (draft.read() === "" ? "" : `\n${draft.read()}`));
+            if (item.replyTo !== undefined && item.replyQuote !== undefined) {
+              const target: AvalonReplyTarget = {
+                messageId: item.replyTo,
+                author: item.replyQuote.author,
+                line: item.replyQuote.line,
+              };
+              setReplyTo((current) => current ?? target);
+            }
+            return true;
+          }
           const body = (await waiting?.take(id)) ?? null;
           if (body !== null) draft.write(body + (draft.read() === "" ? "" : `\n${draft.read()}`));
           return body !== null;

@@ -1,6 +1,13 @@
-import { STORED_ID } from "@t3tools/contracts";
+import { RegistryContext } from "@effect/atom-react";
+import { EnvironmentId, STORED_ID, type AvalonMessageId } from "@t3tools/contracts";
 import type { AvalonOutboxEntry } from "@t3tools/client-runtime/avalon/avalonOutbox";
-import { act, useState, type ReactNode } from "react";
+import {
+  makeAvalonComposerHooks,
+  type AvalonReplyTarget,
+} from "@t3tools/client-runtime/avalon/react/useAvalonComposerState";
+import type { AvalonWaitingControls } from "@t3tools/client-runtime/avalon/react/avalonWaitingHooks";
+import { Atom, AtomRegistry } from "effect/reactivity";
+import { act, createElement, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -192,12 +199,23 @@ const refused = (extra: Partial<AvalonOutboxEntry> = {}) =>
   }) as unknown as AvalonOutboxEntry;
 
 let unmount: (() => Promise<void>) | null = null;
-afterEach(async () => {
-  await unmount?.();
+const cleanupMounted = async () => {
+  const fn = unmount;
   unmount = null;
-});
+  await fn?.();
+};
+afterEach(cleanupMounted);
 
-async function bubble(entry: AvalonOutboxEntry) {
+async function bubble(
+  entry: AvalonOutboxEntry,
+  extra?: {
+    readonly replyQuote?: {
+      readonly author: string;
+      readonly line: string;
+      readonly onOpen: null;
+    } | null;
+  },
+) {
   const said = { edited: 0, deleted: 0 };
   asked.length = 0;
   announce.mockClear();
@@ -217,6 +235,7 @@ async function bubble(entry: AvalonOutboxEntry) {
         connected={false}
         queueHead
         continues={false}
+        replyQuote={extra?.replyQuote ?? null}
         onEdit={() => (said.edited += 1)}
         onDiscard={() => (said.deleted += 1)}
       />,
@@ -331,17 +350,49 @@ describe("an unsent message on the phone", () => {
     expect(said.deleted).toBe(0);
   });
 
-  it("never edits a waiting one with a doc link, whose link Edit would drop", async () => {
-    const entry = refused({
+  it("edits a waiting or refused one with a single doc link, and restricts multi-ref or unresolvable quotes to Copy and confirmed Delete", async () => {
+    const waitingSingleRef = refused({
       state: "waiting",
       attempted: false,
       error: null,
       refs: [{ docId: "doc-1" }] as never,
     });
-    const { said, tap, find } = await bubble(entry);
-    await tap("Send the proofs to the north desk.");
-    expect(find("Edit")).toBeUndefined();
-    expect(said).toEqual({ edited: 0, deleted: 0 });
+    const single = await bubble(waitingSingleRef);
+    expect(single.find("Edit")).toBeDefined();
+    await single.tap("Send the proofs to the north desk.");
+    expect(single.said).toEqual({ edited: 1, deleted: 0 });
+    await cleanupMounted();
+
+    const multiRef = refused({
+      state: "waiting",
+      attempted: false,
+      error: null,
+      refs: [{ docId: "doc-1" }, { docId: "doc-2" }] as never,
+    });
+    const multi = await bubble(multiRef);
+    expect(multi.find("Edit")).toBeUndefined();
+    expect(multi.find("Copy")).toBeDefined();
+    await cleanupMounted();
+
+    const missingQuote = refused({
+      state: "waiting",
+      attempted: false,
+      error: null,
+      replyTo: "msg-missing" as never,
+    });
+    const unquoted = await bubble(missingQuote);
+    expect(unquoted.find("Edit")).toBeUndefined();
+    expect(unquoted.find("Copy")).toBeDefined();
+    await unquoted.tap("Delete");
+    expect(asked.map((ask) => ask.title)).toEqual(["Delete this message?"]);
+    await cleanupMounted();
+
+    const quoted = await bubble(missingQuote, {
+      replyQuote: { author: "Ada", line: "Original line", onOpen: null },
+    });
+    expect(quoted.find("Edit")).toBeDefined();
+    await quoted.tap("Edit");
+    expect(quoted.said).toEqual({ edited: 1, deleted: 0 });
   });
 
   it("keeps retry and confirmed deletion reachable for a file without a text bubble", async () => {
@@ -665,5 +716,183 @@ describe("an agent's short reply is a bubble, its structured one a page, on the 
     const theirs = await draw("The proofs are ready.", { direct: false, author: person });
     expect(theirs.bubble).not.toBeNull();
     expect((await draw("The proofs are ready.", { direct: false })).bubble).toBe(theirs.bubble);
+  });
+});
+
+describe("composer reply preservation on queued and late sends", () => {
+  const env = EnvironmentId.make("6f1d2c3b-0000-4000-8000-00000000a11e");
+  const replyA: AvalonReplyTarget = {
+    messageId: "msg-a" as AvalonMessageId,
+    author: "Ada",
+    line: "First message",
+  };
+  const replyB: AvalonReplyTarget = {
+    messageId: "msg-b" as AvalonMessageId,
+    author: "Ben",
+    line: "Second message",
+  };
+
+  async function mountComposer(options: {
+    readonly initialText?: string;
+    readonly waiting?: AvalonWaitingControls | null;
+    readonly onSend?: (message: {
+      readonly body: string;
+      readonly replyTo: AvalonMessageId | null;
+    }) => Promise<boolean>;
+  }) {
+    const registry = AtomRegistry.make();
+    const full = Atom.make(false);
+    const { useAvalonComposerState } = makeAvalonComposerHooks({ registry } as never, {
+      fullAtom: () => full,
+    });
+    let draftText = options.initialText ?? "";
+    let latest!: ReturnType<typeof useAvalonComposerState>;
+    function Harness() {
+      latest = useAvalonComposerState({
+        environmentId: env,
+        draft: {
+          text: draftText,
+          read: () => draftText,
+          write: (next) => {
+            draftText = next;
+          },
+        },
+        pendingRefKey: "env:chat-1",
+        mentionable: [],
+        files: { count: 0, blockReason: null, refusal: null },
+        waiting: options.waiting ?? null,
+        stop: null,
+        sentAt: null,
+        onSend: options.onSend ?? (async () => true),
+      });
+      return null;
+    }
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(createElement(RegistryContext, { value: registry }, createElement(Harness)));
+    });
+    unmount = () => act(async () => root.unmount());
+    return {
+      get state() {
+        return latest;
+      },
+    };
+  }
+
+  it("queueing a reply delivers the quoted target and clears only the accepted reply", async () => {
+    const queued: Array<{ readonly body: string; readonly reply: unknown }> = [];
+    let finishAdd!: (outcome: "added" | "notOffered" | "notSaved") => void;
+    const waiting: AvalonWaitingControls = {
+      offered: true,
+      rows: [],
+      count: null,
+      add: (body, reply) => {
+        queued.push({ body, reply });
+        return new Promise<"added" | "notOffered" | "notSaved">((resolve) => {
+          finishAdd = resolve;
+        });
+      },
+      stopped: () => {},
+      sendNow: async () => {},
+      sendAll: async () => {},
+      remove: async () => {},
+      take: async () => null,
+    };
+    const harness = await mountComposer({ initialText: "Following up", waiting });
+
+    await act(async () => {
+      harness.state.setReplyTo(replyA);
+    });
+    let sendPromise!: Promise<string>;
+    await act(async () => {
+      sendPromise = harness.state.send("wait");
+      await Promise.resolve();
+    });
+    expect(queued).toEqual([{ body: "Following up", reply: replyA }]);
+    await act(async () => {
+      finishAdd("added");
+      expect(await sendPromise).toBe("waiting");
+    });
+    expect(harness.state.replyTo).toBeNull();
+  });
+
+  it("queueing a reply keeps a newly selected reply B if changed while saving", async () => {
+    let finishAdd!: (outcome: "added" | "notOffered" | "notSaved") => void;
+    const waiting: AvalonWaitingControls = {
+      offered: true,
+      rows: [],
+      count: null,
+      add: () =>
+        new Promise<"added" | "notOffered" | "notSaved">((resolve) => {
+          finishAdd = resolve;
+        }),
+      stopped: () => {},
+      sendNow: async () => {},
+      sendAll: async () => {},
+      remove: async () => {},
+      take: async () => null,
+    };
+    const harness = await mountComposer({ initialText: "First queued", waiting });
+
+    await act(async () => {
+      harness.state.setReplyTo(replyA);
+    });
+    let sendPromise!: Promise<string>;
+    await act(async () => {
+      sendPromise = harness.state.send("wait");
+      await Promise.resolve();
+    });
+    await act(async () => {
+      harness.state.setReplyTo(replyB);
+    });
+    await act(async () => {
+      finishAdd("added");
+      expect(await sendPromise).toBe("waiting");
+    });
+    expect(harness.state.replyTo).toBe(replyB);
+  });
+
+  it("late send completion does not clear a newly selected reply B", async () => {
+    let finishSend!: (kept: boolean) => void;
+    const sent: Array<{ readonly body: string; readonly replyTo: AvalonMessageId | null }> = [];
+    const harness = await mountComposer({
+      initialText: "Answering A",
+      onSend: (message) => {
+        sent.push(message);
+        return new Promise<boolean>((resolve) => {
+          finishSend = resolve;
+        });
+      },
+    });
+
+    await act(async () => {
+      harness.state.setReplyTo(replyA);
+    });
+    let sendPromise!: Promise<string>;
+    await act(async () => {
+      sendPromise = harness.state.send("now");
+      await Promise.resolve();
+    });
+    expect(sent).toEqual([{ body: "Answering A", refs: [], replyTo: replyA.messageId }]);
+
+    await act(async () => {
+      harness.state.setReplyTo(replyB);
+    });
+    await act(async () => {
+      finishSend(true);
+      expect(await sendPromise).toBe("sent");
+    });
+    expect(harness.state.replyTo).toBe(replyB);
+
+    await act(async () => {
+      harness.state.clearReplyToIf(replyA);
+    });
+    expect(harness.state.replyTo).toBe(replyB);
+    await act(async () => {
+      harness.state.clearReplyToIf(replyB);
+    });
+    expect(harness.state.replyTo).toBeNull();
   });
 });

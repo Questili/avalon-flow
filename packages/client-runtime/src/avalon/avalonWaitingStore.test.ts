@@ -962,4 +962,95 @@ describe("nothing crosses Leave", () => {
     expect(side.outbox).toEqual([]);
     expect(side.records()).toEqual([]);
   });
+
+  it("persists and delivers replyTo for a queued reply and restores it via takeItem", async () => {
+    const disk = memory();
+    const registry = AtomRegistry.make();
+    const inbox = Atom.make(AsyncResult.initial() as never);
+    const connected = Atom.make(true);
+    const delivered: Array<{ readonly body: string; readonly replyTo: string | undefined }> = [];
+    const store = createAvalonWaiting({
+      registry,
+      storage: disk,
+      session: "s-1",
+      makeId: () => "q-1",
+    });
+    const watcher = createAvalonWaitingWatcher({
+      store,
+      registry,
+      inbox: () => inbox as never,
+      connected: () => connected,
+      send: async (_key, body, replyTo) => {
+        delivered.push({ body, replyTo });
+        return "queued";
+      },
+      now: () => 20_000,
+    });
+    const stop = watcher.start();
+    const activeView = avalonWaitingChatView({
+      session: "s-1",
+      live: true,
+      agentId: "agent-finn",
+      presence: [
+        {
+          agentId: "agent-finn",
+          wakeupId: "w-1",
+          state: "working",
+          label: null,
+          startedAt: "2026-12-01T09:00:10.000Z",
+          since: "2026-12-01T09:00:10.000Z",
+        } as AvalonPresence,
+      ],
+      messages: [],
+      now: 20_000,
+    });
+    const added = await watcher.add(ada, "q-1", (current) =>
+      avalonWaitingAdd(current, activeView, {
+        id: "q-1",
+        body: "Queued reply",
+        createdAt: "2026-12-01T09:00:12.000Z",
+        replyTo: "m-quoted" as never,
+        replyQuote: { author: "Ada", line: "Original prompt" },
+      }),
+    );
+    expect(added).toBe("added");
+    await store.flushWrites();
+
+    // Reload from disk in a fresh store and confirm replyTo + replyQuote survived persistence.
+    const reloaded = createAvalonWaiting({
+      registry: AtomRegistry.make(),
+      storage: disk,
+      session: "s-2",
+      makeId: () => "q-2",
+    });
+    await reloaded.load();
+    expect(reloaded.read(ada).items[0]).toMatchObject({
+      id: "q-1",
+      body: "Queued reply",
+      replyTo: "m-quoted",
+      replyQuote: { author: "Ada", line: "Original prompt" },
+    });
+
+    // Deliver via sendNow and verify replyTo reaches the outbox callback.
+    expect(await watcher.sendNow(ada, "q-1")).toBe(true);
+    expect(delivered).toEqual([{ body: "Queued reply", replyTo: "m-quoted" }]);
+
+    // Queue another reply and verify takeItem returns its body and reply metadata for Edit.
+    await watcher.add(ada, "q-2", (current) =>
+      avalonWaitingAdd(current, activeView, {
+        id: "q-2",
+        body: "Edit me",
+        createdAt: "2026-12-01T09:00:13.000Z",
+        replyTo: "m-quoted-2" as never,
+        replyQuote: { author: "Ben", line: "Second prompt" },
+      }),
+    );
+    const taken = await watcher.takeItem(ada, "q-2");
+    expect(taken).toMatchObject({
+      body: "Edit me",
+      replyTo: "m-quoted-2",
+      replyQuote: { author: "Ben", line: "Second prompt" },
+    });
+    stop();
+  });
 });

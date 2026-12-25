@@ -1,5 +1,5 @@
 import { avalonImportFileName } from "@t3tools/client-runtime/avalon/engine/importFile";
-import { getMessages, msg, useLocale, useMessages } from "gt-react-native";
+import { getMessages, msg, useGT, useLocale, useMessages } from "gt-react-native";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonReplyButtons } from "@t3tools/client-runtime/avalon/avalonReplyButtons";
 import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
@@ -259,7 +259,12 @@ import {
   useAvalonChatWorkTrail,
   type AvalonWorkTrailStep,
 } from "@t3tools/client-runtime/avalon/react/useAvalonChatWorkTrail";
-import { avalonReplyTarget } from "@t3tools/client-runtime/avalon/react/useAvalonComposerState";
+import {
+  avalonReplyTarget,
+  type AvalonReplyTarget,
+} from "@t3tools/client-runtime/avalon/react/useAvalonComposerState";
+import { AVALON_COMPOSER_COPY } from "@t3tools/client-runtime/avalon/avalonOutbox";
+import type { AvalonPendingRef } from "@t3tools/client-runtime/avalon/avalonPendingRef";
 import { avalonTaskChatReadOnly } from "@t3tools/client-runtime/avalon/avalonTaskDiscuss";
 import type { AvalonReactionChip } from "@t3tools/client-runtime/avalon/avalonReactions";
 import { avalonHookApp } from "./state/avalonHookApp";
@@ -274,7 +279,8 @@ import { AvalonChatRecordPin } from "./components/AvalonChatRecordPin";
 import { AvalonChatTaskPinLive } from "./components/AvalonChatTaskPin";
 import { avalonChatStreamTask, useAvalonChatTaskApart } from "./state/avalonChatTaskApart";
 import { useAvalonFeedRowsKept } from "./state/avalonFeedRowsKept";
-import { avalonRescueDraft } from "./state/avalonRescueDraft";
+import { avalonDraftKey } from "./state/avalonDraftKey";
+import { avalonRescueDraft, type AvalonRescueDraftResult } from "./state/avalonRescueDraft";
 import { useAvalonTaskDiscussWords } from "./components/avalonTaskDiscussWords";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 
@@ -967,19 +973,88 @@ function AvalonChatStateView(props: {
   const lost = state._tag === "gone" && state.reason === "not_found";
   const environmentId = props.environmentId;
   const lostDraft = useAvalonTaskDiscussWords().lostDraft;
+  const gt = useGT();
   const ended = useAvalonRevoked();
   const teammateEnded = useAvalonAccessEnded();
   const endedWords = useMessages();
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the host says this chat is gone for the reader (a task they no longer see): leave for the chat list, as a push into it must land there, and copy out what they were writing
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the host says this chat is gone for the reader (a task they no longer see): rescue the draft before leaving, never clearing text on failed copy or wiping attachments automatically
   useEffect(() => {
     if (!lost) return;
-    const rescued =
-      environmentId !== null && avalonRescueDraft(environmentId, props.orgId, props.chatId);
-    resetRootStack(navigation, (stack) =>
-      avalonStackWithoutChat(stack, props.chatId, avalonListRoute()),
-    );
-    if (rescued) Dialog.alert(lostDraft);
-  }, [lost, navigation, environmentId, props.orgId, props.chatId, lostDraft]);
+    let active = true;
+    const leave = () =>
+      resetRootStack(navigation, (stack) =>
+        avalonStackWithoutChat(stack, props.chatId, avalonListRoute()),
+      );
+    const present = (result: AvalonRescueDraftResult) => {
+      if (result._tag === "empty") return;
+      if (result._tag === "copied") {
+        Dialog.alert(lostDraft);
+        return;
+      }
+      if (result._tag === "copyFailed") {
+        Dialog.alert(
+          gt`You can no longer see that chat.`,
+          result.attachmentCount > 0
+            ? gt`Couldn't copy what you were writing. Your text and attachments are still saved on this device.`
+            : gt`Couldn't copy what you were writing. Your draft is still saved on this device.`,
+          [
+            {
+              text: gt`Copy text`,
+              onPress: () => {
+                void result.retryCopy().then(present);
+              },
+            },
+            {
+              text: gt`Discard`,
+              style: "destructive",
+              onPress: result.discard,
+            },
+            { text: gt`Keep draft`, style: "cancel" },
+          ],
+        );
+        return;
+      }
+      if (result._tag === "copiedTextKeptAttachments") {
+        Dialog.alert(
+          gt`You can no longer see that chat.`,
+          gt`What you were writing is copied, but its attachments couldn't be copied. They're still saved on this device until you discard them.`,
+          [
+            {
+              text: gt`Discard`,
+              style: "destructive",
+              onPress: result.discard,
+            },
+            { text: gt`Keep`, style: "cancel" },
+          ],
+        );
+        return;
+      }
+      Dialog.alert(
+        gt`You can no longer see that chat.`,
+        gt`Your draft attachments are still saved on this device until you discard them.`,
+        [
+          {
+            text: gt`Discard`,
+            style: "destructive",
+            onPress: result.discard,
+          },
+          { text: gt`Keep`, style: "cancel" },
+        ],
+      );
+    };
+    if (environmentId === null) {
+      leave();
+      return;
+    }
+    void avalonRescueDraft(environmentId, props.orgId, props.chatId).then((result) => {
+      if (!active) return;
+      leave();
+      present(result);
+    });
+    return () => {
+      active = false;
+    };
+  }, [lost, navigation, environmentId, props.orgId, props.chatId, lostDraft, gt]);
   const body = (() => {
     // The host ended this phone's session: say so, not "offline" with a Reconnect that can't help.
     if (environmentId !== null && ended.includes(environmentId)) {
@@ -1177,6 +1252,8 @@ function AvalonChatFeed(props: {
   const [deletedText, setDeletedText] = useState<{
     readonly id: string;
     readonly body: string;
+    readonly replyTarget: AvalonReplyTarget | null;
+    readonly pendingRef: AvalonPendingRef | null;
     readonly personId: AvalonFeedViewer["personId"];
   } | null>(null);
   const deletedId = deletedText?.id;
@@ -1678,12 +1755,18 @@ function AvalonChatFeed(props: {
     void listRef.current?.scrollToIndex({ index, animated: !reduceMotion, viewPosition });
   };
   const authorOf = (row: MessageRow) => (row.own ? reactorWords(msg("You")) : row.authorLabel);
-  const quoteOf = (messageId: AvalonMessageId | null | undefined): AvalonQuoted | null => {
+  const replyTargetOf = (
+    messageId: AvalonMessageId | null | undefined,
+  ): AvalonReplyTarget | null => {
     if (messageId == null) return null;
     const row = messageRows.get(messageId);
-    if (row === undefined)
+    return row === undefined ? null : avalonReplyTarget(row.message, authorOf(row));
+  };
+  const quoteOf = (messageId: AvalonMessageId | null | undefined): AvalonQuoted | null => {
+    if (messageId == null) return null;
+    const target = replyTargetOf(messageId);
+    if (target === null)
       return { author: null, line: reactorWords(msg("An earlier message")), onOpen: null };
-    const target = avalonReplyTarget(row.message, authorOf(row));
     return {
       author: target.author,
       line: target.line,
@@ -1759,20 +1842,47 @@ function AvalonChatFeed(props: {
   };
 
   const sendingSample = useRef(false);
+  const keepFailedSample = (body: string, reason: string) => {
+    const composer = composerRef.current;
+    if (composer !== null) void composer.failDraft(body, reason);
+    else Dialog.alert(reason);
+  };
   const sendSample = (body: string) => {
     if (sendingSample.current) return;
     sendingSample.current = true;
-    markSent();
     void avalonOutbox
       .enqueue({
         environmentId: props.environmentId,
         chatId: props.chatId,
         body,
       })
-      .then((queued) => {
-        if (queued._tag !== "queued") return;
+      .then(async (queued) => {
+        if (queued._tag === "full") {
+          keepFailedSample(body, AVALON_COMPOSER_COPY.tooMany);
+          return;
+        }
+        if (queued._tag === "too_long") {
+          keepFailedSample(
+            body,
+            reactorWords(msg("Couldn't send that prompt because it's over the message limit.")),
+          );
+          return;
+        }
+        if (!queued.saved && (await avalonOutbox.discard(queued.entry.clientMessageId)) !== null) {
+          keepFailedSample(body, AVALON_COMPOSER_COPY.notSaved);
+          return;
+        }
+        markSent();
         jumpToEnd();
         void deliverAvalonOutbox();
+      })
+      .catch(() => {
+        keepFailedSample(
+          body,
+          reactorWords(
+            msg("Couldn't send this message right now. Your draft is still here. Send it again."),
+          ),
+        );
       })
       .finally(() => {
         sendingSample.current = false;
@@ -1911,7 +2021,17 @@ function AvalonChatFeed(props: {
             }
           />
         );
-      case "pending":
+      case "pending": {
+        const replyTarget = replyTargetOf(item.entry.replyTo);
+        const refs = item.entry.refs ?? [];
+        const pendingRef: AvalonPendingRef | null =
+          refs.length === 1 ? { ref: refs[0]!, intent: "ask" } : null;
+        const canRestore =
+          feed.composer === "open" &&
+          (item.entry.attachments?.length ?? 0) === 0 &&
+          refs.length <= 1 &&
+          (item.entry.replyTo === undefined || replyTarget !== null);
+        const restoreContext = { replyTarget, pendingRef };
         return (
           <AvalonPendingBubble
             key={item.entry.clientMessageId}
@@ -1924,14 +2044,37 @@ function AvalonChatFeed(props: {
             queueHead={item.entry === queueHead}
             replyQuote={quoteOf(item.entry.replyTo)}
             onEdit={
-              feed.composer !== "open"
+              !canRestore
                 ? null
                 : () => {
                     const composer = composerRef.current;
                     if (composer === null) return;
-                    void composer.edit(item.entry.clientMessageId).then((edited) => {
-                      if (!edited) void takeBackFailed();
-                    });
+                    void composer
+                      .edit(item.entry.clientMessageId, restoreContext)
+                      .then((outcome) => {
+                        if (outcome === "failed") {
+                          void takeBackFailed();
+                          return;
+                        }
+                        if (outcome !== "conflict") return;
+                        void Dialog.confirm({
+                          title: reactorWords(msg("Replace current draft?")),
+                          message: reactorWords(
+                            msg(
+                              "Editing this message will replace what's currently in your message box.",
+                            ),
+                          ),
+                          confirmText: reactorWords(msg("Replace")),
+                          destructive: true,
+                          onConfirm: () => {
+                            void composerRef.current
+                              ?.edit(item.entry.clientMessageId, restoreContext, { replace: true })
+                              .then((replaced) => {
+                                if (replaced === "failed") void takeBackFailed();
+                              });
+                          },
+                        });
+                      });
                   }
             }
             onDiscard={(canUndo) =>
@@ -1941,12 +2084,15 @@ function AvalonChatFeed(props: {
                   setDeletedText({
                     id: item.entry.clientMessageId,
                     body,
+                    replyTarget,
+                    pendingRef,
                     personId: props.viewer.personId,
                   });
               })
             }
           />
         );
+      }
       case "day":
         return <AvalonDayLine row={item} />;
       case "draft":
@@ -2031,12 +2177,13 @@ function AvalonChatFeed(props: {
       />
     );
 
-  const startSample = (body: string) => composerRef.current?.fill(body);
+  const startSample = (body: string) => void composerRef.current?.fill(body);
   const intro =
     showIntro && props.agentName !== null ? (
       <AvalonIntro
         environmentId={props.environmentId}
         agentName={props.agentName}
+        draftKey={avalonDraftKey(props.environmentId, props.orgId, props.chatId)}
         onSend={sendSample}
         onStart={startSample}
       />
@@ -2336,8 +2483,33 @@ function AvalonChatFeed(props: {
               paused={!focused || !appActive}
               bottom={8}
               onUndo={() => {
-                void composerRef.current?.restore(deletedText.body);
-                dismissDeleted();
+                const draftToRestore = deletedText;
+                const composer = composerRef.current;
+                if (composer === null) {
+                  dismissDeleted();
+                  return;
+                }
+                void composer.restore(draftToRestore).then((outcome) => {
+                  if (outcome === "restored") {
+                    dismissDeleted();
+                    return;
+                  }
+                  void Dialog.confirm({
+                    title: reactorWords(msg("Replace current draft?")),
+                    message: reactorWords(
+                      msg(
+                        "Undoing this deletion will replace what's currently in your message box.",
+                      ),
+                    ),
+                    confirmText: reactorWords(msg("Replace")),
+                    destructive: true,
+                    onConfirm: () => {
+                      void composerRef.current
+                        ?.restore(draftToRestore, { replace: true })
+                        .then(() => dismissDeleted());
+                    },
+                  });
+                });
               }}
               onDismiss={dismissDeleted}
             />

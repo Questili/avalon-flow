@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/global-console -- A promise-based store driven from React, outside an Effect runtime.
+import { AvalonMessageId } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { Atom, type AtomRegistry } from "effect/reactivity";
 
@@ -72,6 +73,8 @@ const Record_ = Schema.Struct({
   chatId: Schema.String,
   id: Schema.String,
   body: Schema.String,
+  replyTo: Schema.optional(AvalonMessageId),
+  replyQuote: Schema.optional(Schema.Struct({ author: Schema.String, line: Schema.String })),
   createdAt: Schema.String,
   session: Schema.String,
   // Round one's "left the chat" reads as away.

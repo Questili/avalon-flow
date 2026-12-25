@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/global-timers -- One timer per watched chat, outside an Effect runtime.
-import type { AvalonMessage, AvalonPresence } from "@t3tools/contracts";
+import type { AvalonMessage, AvalonMessageId, AvalonPresence } from "@t3tools/contracts";
 import type { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
 import type { AvalonInboxState } from "./avalonInboxModel.ts";
@@ -70,7 +70,11 @@ export function createAvalonWaitingWatcher(options: {
   /** Whether the app is connected to the host now. */
   readonly connected: (environmentId: string) => Atom.Atom<boolean>;
   /** The ordinary send: the outbox, as Send uses it. */
-  readonly send: (key: AvalonWaitingChatKey, body: string) => Promise<AvalonWaitingSendResult>;
+  readonly send: (
+    key: AvalonWaitingChatKey,
+    body: string,
+    replyTo?: AvalonMessageId,
+  ) => Promise<AvalonWaitingSendResult>;
   /** This device's clock. */
   readonly now?: () => number;
 }) {
@@ -170,7 +174,7 @@ export function createAvalonWaitingWatcher(options: {
       store.write(key, { ...now, items: [away, ...now.items] });
       return store.settle(key, away, false);
     }
-    const refused = refusal(await options.send(key, item.body));
+    const refused = refusal(await options.send(key, item.body, item.replyTo));
     if (refused === null) return store.settle(key, item, true);
     const failed = { ...item, held: "sendFailed" as const, error: refused };
     store.write(key, avalonWaitingSendFailed(store.read(key), session, item, refused));
@@ -406,7 +410,7 @@ export function createAvalonWaitingWatcher(options: {
           await store.settle(key, away, false);
           return false;
         }
-        const refused = refusal(await options.send(key, item.body));
+        const refused = refusal(await options.send(key, item.body, item.replyTo));
         if (refused === null) {
           await store.settle(key, item, true);
           return true;
@@ -421,6 +425,8 @@ export function createAvalonWaitingWatcher(options: {
       }),
     /** Edit: the message's text for the composer once it is this window's, else null. */
     take: async (key: AvalonWaitingChatKey, id: string) => (await takeOut(key, id))?.body ?? null,
+    /** Edit: the full waiting item (body and any quoted reply) once it is this window's, else null. */
+    takeItem: (key: AvalonWaitingChatKey, id: string) => takeOut(key, id),
     /** Remove: true once this window had it and it is gone. */
     remove: async (key: AvalonWaitingChatKey, id: string) => (await takeOut(key, id)) !== null,
     /** Puts one waiting message at `to` in the queue (0 goes next). */
