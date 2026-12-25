@@ -157,7 +157,7 @@ export const AVALON_SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["avalon stop pause resume halt emergency all agents switch"],
   },
   {
-    // The check-ins that come to you, on Profile; once called briefs.
+    // The check-ins that come to you, on Notifications; once called briefs.
     id: "avalon-my-check-ins",
     title: msg("Your check-ins"),
     to: "/settings/avalon-profile",

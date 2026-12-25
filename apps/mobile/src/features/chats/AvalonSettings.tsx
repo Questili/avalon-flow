@@ -45,7 +45,6 @@ import { SettingsRow } from "../settings/components/SettingsRow";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { useSettingsPageBack } from "../settings/useSettingsPageBack";
 import { useAvalonTab, avalonTabFoot } from "./components/AvalonTab";
-import { AvalonBriefsSection } from "./AvalonBriefs";
 import { AvalonRulesSettingsRow } from "./AvalonRulesScreen";
 import { avalonClient } from "./state/avalonClient";
 import { useAvalonIsHome } from "./state/avalonHome";
@@ -131,7 +130,6 @@ export function AvalonSettings(props: {
   const team = useAtomValue(avalonClient.inviteCreate.permissionAtom(environmentId));
   const agents = useAtomValue(avalonClient.leadCreate.permissionAtom(environmentId));
   const companyPages = useAtomValue(avalonClient.companyRead.permissionAtom(environmentId));
-  const checkIns = useAtomValue(avalonClient.checkInSave.permissionAtom(environmentId));
   const scheduled = useAtomValue(avalonScheduled.listRead.permissionAtom(environmentId));
   const here =
     host._tag === "host" && orgId !== null ? { environmentId: host.environmentId, orgId } : null;
@@ -291,11 +289,6 @@ export function AvalonSettings(props: {
   // and rarer system controls tucked under Advanced.
   const sections = avalonPhoneSettingsSections(rows);
   const extras = (section: AvalonSettingsSection) => {
-    if (section === "teamAgents" && here !== null) {
-      return (
-        <AvalonBriefsSection {...here} checkIns={!scheduled && checkIns} personalOnly={scheduled} />
-      );
-    }
     if (section === "workspace" && company !== null) {
       return (
         <Text textRole="footnote" className="px-4 text-foreground-muted">

@@ -34,7 +34,7 @@ const ROUTE_PAGE: Partial<Record<SettingsPath, AvalonSettingsPage>> = {
 
 // The page of Avalon's Settings that draws each Avalon setting the app's search offers.
 const HOLDS: Readonly<Record<string, AvalonSettingsPage>> = {
-  "avalon-my-check-ins": "profile",
+  "avalon-my-check-ins": "notifications",
   "company-details": "company",
   "avalon-working-days": "company",
   "avalon-bill-senders": "connections",

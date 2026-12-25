@@ -470,7 +470,7 @@ export function avalonSettingsPageOf(
 /** Where an old app Settings address for an Avalon page now lives in Avalon's Settings. */
 export const AVALON_SETTINGS_MOVED: Readonly<Record<string, AvalonSettingsPage>> = {
   company: "company",
-  "check-ins": "profile",
+  "check-ins": "notifications",
   "avalon-connections": "connections",
   approvals: "profile",
 };

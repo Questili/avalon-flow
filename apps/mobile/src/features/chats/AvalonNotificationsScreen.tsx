@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import {
   AVALON_NOTIFICATIONS_OPENS,
@@ -15,9 +16,12 @@ import { ScreenContent } from "../../components/ui/ScreenContent";
 import { subscribeAppActive } from "../../lib/appState";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { AvalonScrollView } from "./components/AvalonScrollView";
+import { AvalonBriefsSection } from "./AvalonBriefs";
 import { AvalonChatsSettleRows } from "./AvalonChatsSettleRows";
 import { AvalonQuietHoursRows } from "./AvalonQuietHoursRows";
 import { openAvalonNotificationSettings } from "./notifications/installAvalonNotifications";
+import { avalonClient } from "./state/avalonClient";
+import { avalonScheduled } from "./state/avalonScheduled";
 import { useAvalonInbox } from "./state/useAvalonInbox";
 import { useAvalonProfiles } from "./state/useAvalonProfiles";
 import { useAvalonLeaving } from "./state/useAvalonReconnect";
@@ -29,7 +33,7 @@ function readAlertStatus(status: Notifications.NotificationPermissionsStatus): A
   return status.status === Notifications.PermissionStatus.UNDETERMINED ? "undetermined" : "off";
 }
 
-/** Settings › Notifications: phone alert status, OS notification settings, and quiet hours. */
+/** Settings › Notifications: phone alert status, OS notification settings, your check-ins and quiet hours. */
 export function AvalonNotificationsScreen() {
   const navigation = useNavigation();
   const gt = useGT();
@@ -44,6 +48,13 @@ export function AvalonNotificationsScreen() {
   const { held: profiles } = useAvalonProfiles(host?.environmentId ?? null, orgId);
   const here =
     host !== null && orgId !== null ? { environmentId: host.environmentId, orgId } : null;
+
+  const checkIns = useAtomValue(
+    avalonClient.checkInSave.permissionAtom(host?.environmentId ?? null),
+  );
+  const scheduled = useAtomValue(
+    avalonScheduled.listRead.permissionAtom(host?.environmentId ?? null),
+  );
 
   const checkPermission = useCallback(() => {
     void Notifications.getPermissionsAsync()
@@ -96,6 +107,13 @@ export function AvalonNotificationsScreen() {
               />
             </View>
           </SettingsSection>
+          {here === null ? null : (
+            <AvalonBriefsSection
+              {...here}
+              checkIns={!scheduled && checkIns}
+              personalOnly={scheduled}
+            />
+          )}
           {here !== null && profiles !== null && myPersonId !== null ? (
             <>
               <AvalonQuietHoursRows {...here} profiles={profiles} personId={myPersonId} />
