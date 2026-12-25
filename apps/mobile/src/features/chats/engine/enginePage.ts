@@ -275,8 +275,6 @@ export function enginePageItems(
           place.lists.find((one) => one.id === place.open) ??
           place.lists[0]!)
         : place;
-    // A chart counts everything too, whatever the words find.
-    if (searching && full._tag === "bars") return [];
     if (full._tag !== "list")
       return [{ kind: "block", id: full.id, at: look.blocks.indexOf(full) }];
     if (stacked !== undefined && stack?.short === true && alike.length === 0) {

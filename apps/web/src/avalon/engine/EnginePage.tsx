@@ -38,7 +38,7 @@ import {
 } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { ArrowLeftIcon, PlusIcon, ReceiptTextIcon, SearchIcon, XIcon } from "lucide-react";
-import { useState } from "react";
+import { useReducer, useState } from "react";
 
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../../components/WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../../components/WorkspacePageHeader";
@@ -274,7 +274,12 @@ function useEngineScreen(
   const context: AvalonLookContext = { now: host.now, zone: host.zone, me: host.me, locale, m };
   const [allTotals, setAllTotals] = useState(false);
   const whole = spaceLook(page, context);
-  const [searching, setSearching] = useState(false);
+  // Lists that are being searched now: one that stops leaves the others' as they are.
+  const [searches, countSearch] = useReducer(
+    (count: number, on: boolean) => count + (on ? 1 : -1),
+    0,
+  );
+  const searching = searches > 0;
   const calm = avalonCalmTotals(whole, searching);
   const look = allTotals && !searching ? whole : calm.look;
   const own = page.blocks.filter((one) => one._tag === "list");
@@ -377,7 +382,7 @@ function useEngineScreen(
           landed={landed?.id}
           glance={glance.get(place)}
           onShowAll={() => setOpened(block.id)}
-          onSearching={setSearching}
+          onSearching={countSearch}
         />
       )}
     </host.ListRead>

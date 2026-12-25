@@ -101,7 +101,8 @@ export function avalonActDoes(
   if (to === stages[0]?.id || finished.some((id) => id === stage)) return "back";
   // By where it leads, so a step keeps its icon wherever its record stands now.
   const between = stages.slice(1).filter((one) => one.done !== true);
-  if (between.length < 2 || finished.length === 0) return "on";
+  const place = (id: string | null | undefined) => stages.findIndex((one) => one.id === id);
+  if (between.length < 2 || finished.length === 0) return place(to) < place(stage) ? "back" : "on";
   return to === between[0]?.id ? "begin" : to === between.at(-1)?.id ? "wait" : "on";
 }
 

@@ -34,7 +34,7 @@ export function avalonCalmTotals(
     return {
       look: {
         ...look,
-        blocks: look.blocks.filter((one) => one._tag !== "figures"),
+        blocks: look.blocks.filter((one) => one._tag !== "figures" && one._tag !== "bars"),
       },
       held: 0,
     };

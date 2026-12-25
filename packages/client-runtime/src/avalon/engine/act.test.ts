@@ -132,6 +132,10 @@ it("tells apart the steps between the first stage and the finished ones, whereve
       ),
     );
   expect(does("c", "f")).toBe("back");
+  const open = ["a", "b", "c"].map((id) => ({ id, label: id }));
+  const goes = (to: string, stage: string) =>
+    avalonActDoes({ id: "m", asks: [], confirm: false, to }, open, stage);
+  expect([goes("b", "c"), goes("c", "b")]).toEqual(["back", "on"]);
 });
 
 it("starts fields again from the record picked on a new one, and blank while nothing says", () => {
