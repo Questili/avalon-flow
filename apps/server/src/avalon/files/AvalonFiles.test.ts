@@ -123,6 +123,10 @@ describe("AvalonFiles", () => {
       );
       assert.deepStrictEqual((yield* files.search(orgId, member, "Harbourline")).hits, []);
       assert.lengthOf((yield* files.search(orgId, owner, "harbourline")).hits, 1);
+      // Who sent it finds it too, with any words of its name, and still only for who may open it.
+      assert.lengthOf((yield* files.search(orgId, owner, "rhea harbourline")).hits, 1);
+      assert.lengthOf((yield* files.search(orgId, owner, "meera harbourline")).hits, 0);
+      assert.deepStrictEqual((yield* files.search(orgId, member, "rhea harbourline")).hits, []);
       // A mention or a link of a Money file and of no file at all look the same to a teammate.
       assert.deepStrictEqual(yield* files.chips(orgId, member, [invoice.id, missing]), [
         { _tag: "locked", id: invoice.id },

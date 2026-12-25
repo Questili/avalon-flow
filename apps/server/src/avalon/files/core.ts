@@ -129,6 +129,8 @@ const VERSION_OPS: ReadonlySet<string> = new Set(["make", "write", "copy"]);
 const TRASH_MIN_RUNNING = Duration.toNanosUnsafe(Duration.days(1));
 /** Rows read at a time while passing over what a viewer can't see. */
 const PAGE = 200;
+/** Words of a search that are looked for; the rest are left out. */
+const SEARCH_WORDS = 8;
 const TRASH_PAGE = 500;
 
 const notFound = new AvalonChatError({
@@ -1981,13 +1983,30 @@ export function build(
     yield* rootOf(orgId);
     const key = storedNameKey(query.trim());
     if (key.length === 0) return { hits: [] };
+    // A word is in the file's name or in the name of who it says changed it: people look for "what Zoya sent".
+    const people = yield* sql<{
+      personId: string;
+      name: string;
+    }>`SELECT person_id AS "personId", display_name AS "name"
+      FROM avalon_people WHERE org_id = ${orgId}`;
+    const words = [...new Set(key.split(/\s+/))].slice(0, SEARCH_WORDS).map((word) => {
+      const by = people.filter(({ name }) => storedNameKey(name).includes(word));
+      const inName = sql`instr(name_key, ${word}) > 0`;
+      return by.length === 0
+        ? inName
+        : sql`(${inName} OR (changed_by_kind = 'person'
+            AND ${sql.in(
+              "changed_by_id",
+              by.map((one) => one.personId),
+            )}))`;
+    });
     const chains = yield* firstVisible(
       orgId,
       viewer,
       (offset) => sql<{ fileId: string }>`SELECT file_id AS "fileId" FROM avalon_files
         WHERE org_id = ${orgId} AND parent_id IS NOT NULL AND trashed_at IS NULL
-          AND instr(name_key, ${key}) > 0
-        ORDER BY changed_at DESC, serial DESC LIMIT ${PAGE} OFFSET ${offset}`,
+          AND ${sql.and(words)}
+        ORDER BY instr(name_key, ${key}) > 0 DESC, changed_at DESC, serial DESC LIMIT ${PAGE} OFFSET ${offset}`,
       limit,
       (chain) => !trashedIn(chain),
     );
