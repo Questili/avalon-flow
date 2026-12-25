@@ -6,7 +6,8 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import { kindOfId } from "../engine.ts";
 import type { C } from "../lang.ts";
-import { mentioned, titleFields, titleOf } from "../service/shapes.ts";
+import { mentioned, titleOf } from "../service/shapes.ts";
+import { titleFields } from "../service/titleFields.ts";
 import type { RawRow } from "../types.ts";
 
 const encodeIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));

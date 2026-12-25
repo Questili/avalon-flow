@@ -27,6 +27,7 @@ import {
 import type { Raw, RawRow } from "../types.ts";
 import { restsOn } from "../world.ts";
 import type { Rights } from "./rights.ts";
+import { standInOf } from "./titleFields.ts";
 import type { CompanyDetailName } from "../companyDetails.ts";
 import { kindWords, labelOf, optionLabel, partLabel } from "./words.ts";
 
@@ -216,19 +217,6 @@ export const ownTitle = (kind: CKind, cells: Readonly<Record<string, unknown>>):
         : [said.trim()];
     }),
   );
-/**
- * What a record goes by before it has its number, as a draft that gets one when it is issued: the
- * first link and the first words among what its form asks, who it is for and what it is about.
- */
-const standInOf = (kind: CKind): ReadonlyArray<string> => {
-  if (kind.title.length !== 1 || kind.fields[kind.title[0]!]?.d.type !== "serial") return [];
-  const first = (type: string) =>
-    (kind.d.asks ?? []).find((name) => kind.fields[name]?.ty.t === type);
-  const about = first("text");
-  return about === undefined ? [] : [first("link"), about].filter((name) => name !== undefined);
-};
-/** The cells a record's title is made from. */
-export const titleFields = (kind: CKind) => [...kind.title, ...standInOf(kind)];
 /** What a reader is told a record is called. A part they aren't shown, or can't open, is left out. */
 export const titleOf = (c: C, row: RawRow, lookup: Lookup) => {
   const kind = c.kinds[row.kind]!;

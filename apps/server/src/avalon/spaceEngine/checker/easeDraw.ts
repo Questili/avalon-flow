@@ -20,7 +20,7 @@ import { cantAdd, leastFirst, needsOf, opens } from "../roleNeeds.ts";
 import { heldIn, offeredIn, withAlso, withHeldRoles } from "../roles.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
 import { drawList, drawPage } from "../service/pageBuilder.ts";
-import { titleFields } from "../service/shapes.ts";
+import { titleFields } from "../service/titleFields.ts";
 import type { RawRow, Source, SpaceStore, Who } from "../types.ts";
 import { addWhilePicking, holding } from "./stories.ts";
 

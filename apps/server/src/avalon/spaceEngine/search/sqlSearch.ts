@@ -21,13 +21,8 @@ import { openViewer, type Held, type Viewer } from "../store/viewer.ts";
 import type { Company } from "../types.ts";
 import { hasKeysTable, normalizeKey, prefixEnd, shortKeyOf } from "./keys.ts";
 import { ringsIn } from "./phones.ts";
-import {
-  EXACT_KEY,
-  matchedWordsForPerson,
-  parseSearchQuery,
-  verifyAndScore,
-  type ParsedQuery,
-} from "./rank.ts";
+import { EXACT_KEY, verifyAndScore } from "./rank.ts";
+import { matchedWordsForPerson, parseSearchQuery, type ParsedQuery } from "./typed.ts";
 
 const DEFAULT_LIMIT = 20;
 

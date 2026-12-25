@@ -54,7 +54,6 @@ export const AVALON_ACTION_ICONS = {
   totals: "chart.bar.xaxis",
   unpin: "pin.slash",
   up: "arrow.up",
-  wait: "clock",
 } satisfies Record<AvalonActDoes, AvalonMenuIcon> & Record<string, AvalonMenuIcon>;
 
 /**
