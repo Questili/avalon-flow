@@ -1,3 +1,4 @@
+import { AVALON_SEARCH } from "@t3tools/client-runtime/avalon/avalonDocs";
 import { AVALON_CHAT_COPY } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_CHIEF_OF_STAFF } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
@@ -531,12 +532,34 @@ export function AvalonChatsView(props: {
   readonly paused?: AvalonPausedAgents | null;
 }) {
   const gt = useGT();
+  const m = useMessages();
+  const navigation = useNavigation();
   const { state, onOpenChat } = props;
   const { searchOrg, header, onRefresh } = props;
   const [query, setQuery] = useState("");
   const canSearch = searchOrg != null && state._tag === "ready" && state.inbox.access !== "ended";
   if (!canSearch && query) setQuery("");
   const words = canSearch ? query.trim() : "";
+  const aboveChats = (
+    <>
+      {canSearch ? (
+        <ListActionRow
+          icon="magnifyingglass"
+          label={
+            words ? gt`Search everywhere for “${{ words }}”` : m(AVALON_SEARCH.mobilePlaceholder)
+          }
+          onPress={() =>
+            navigation.navigate("AvalonSearch", {
+              environmentId: state.environmentId,
+              orgId: searchOrg,
+              text: words,
+            })
+          }
+        />
+      ) : null}
+      {words ? null : props.memory}
+    </>
+  );
   const pulls = useAvalonListPull(false, onRefresh ?? (() => {}));
   const pull: ChatPull = {
     alwaysBounceVertical: true,
@@ -590,7 +613,7 @@ export function AvalonChatsView(props: {
         >
           {() => (
             <>
-              {props.memory == null ? null : <View className="-mx-4">{props.memory}</View>}
+              <View className="-mx-4">{aboveChats}</View>
               {props.firstAgentAt === undefined ? (
                 nothing
               ) : (
@@ -612,7 +635,7 @@ export function AvalonChatsView(props: {
         mainAgentId={props.mainAgentId ?? null}
         settleAfterHours={props.settleAfterHours ?? AVALON_CHATS_SETTLE_AFTER_DEFAULT_HOURS}
         bottomClearance={props.bottomClearance ?? 0}
-        memory={words ? null : props.memory}
+        aboveChats={aboveChats}
         agents={words ? null : agents}
         onOpenChat={onOpenChat}
       />
@@ -692,13 +715,12 @@ function AvalonChatsFoldedList(props: {
   readonly mainAgentId: AvalonAgentId | null;
   readonly settleAfterHours: AvalonChatsSettleAfterHours;
   readonly bottomClearance: number;
-  readonly memory: ReactNode;
+  readonly aboveChats: ReactNode;
   readonly agents: ReactElement | null;
   readonly onOpenChat: (chatId: AvalonChatRowView["chatId"]) => void;
 }) {
   const bottomInset = useAvalonBottomInset();
   const { state, onOpenChat, filter } = props;
-  const navigation = useNavigation();
   const gt = useGT();
   const m = useMessages();
   const nowMs = useNowMinuteMs();
@@ -818,23 +840,7 @@ function AvalonChatsFoldedList(props: {
         ListEmptyComponent={
           filter ? <EmptyState variant="plain" title={gt`No matching chats`} detail="" /> : null
         }
-        ListFooterComponent={
-          filter ? (
-            <ListActionRow
-              icon="magnifyingglass"
-              label={gt`Search everywhere for “${{ words: filter.words }}”`}
-              onPress={() =>
-                navigation.navigate("AvalonSearch", {
-                  environmentId: state.environmentId,
-                  orgId: filter.orgId,
-                  text: filter.words,
-                })
-              }
-            />
-          ) : (
-            props.agents
-          )
-        }
+        ListFooterComponent={props.agents}
         keyExtractor={(item) => (item.type === "chat" ? item.row.chat.chatId : "settled")}
         getItemType={(item) => item.type}
         estimatedItemSize={64}
@@ -904,7 +910,7 @@ function AvalonChatsFoldedList(props: {
         ListHeaderComponent={
           <>
             <AvalonInboxNotice state={state} className="px-4 pb-2 pt-2" />
-            {props.memory}
+            {props.aboveChats}
           </>
         }
       />

@@ -1,3 +1,8 @@
+import {
+  createAvalonSearch,
+  type AvalonSearchState,
+} from "@t3tools/client-runtime/avalon/avalonDocs";
+import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
 import { avalonLinkPlace, type AvalonLinkRoute } from "./avalonLinkStack";
@@ -43,7 +48,7 @@ describe("avalonLinkPlace", () => {
       name: "AvalonDoc",
       params: { environmentId, orgId, doc: "D-1" },
     });
-    const routes = [route("Home"), record("one", "team"), route("AvalonSearch")];
+    const routes = [route("Home"), record("one", "team"), route("AvalonChat")];
     expect(avalonLinkPlace(routes, record("two", "team"))).toEqual({ keep: 3, again: false });
     expect(avalonLinkPlace(routes, record("one", "other"))).toEqual({ keep: 3, again: false });
     expect(avalonLinkPlace(routes, record("one", "team"))).toEqual({ keep: 1, again: true });
@@ -55,5 +60,28 @@ describe("avalonLinkPlace", () => {
       "AvalonSearch",
       "AvalonDoc:D-1",
     ]);
+  });
+
+  it("keeps the edited query beneath even a previously opened result and refreshes it on Back", async () => {
+    const states: AvalonSearchState[] = [];
+    const search = createAvalonSearch({
+      read: async () =>
+        AsyncResult.success({ hits: [], indexed: true, asOf: "2026-01-01T00:00:00Z" }),
+      schedule: (run) => {
+        run();
+        return () => {};
+      },
+      onChange: (state) => states.push(state),
+    });
+    search.setText("ship");
+    search.setText("parcel");
+    const doc = route("AvalonDoc", "D-1");
+    const stack = opened([route("Home"), doc, route("AvalonSearch")], doc);
+    search.suspend();
+    expect(states.at(-1)).toMatchObject({ text: "parcel", hits: null });
+    expect(stack.slice(0, -1)).toEqual(["Home", "AvalonDoc:D-1", "AvalonSearch"]);
+    search.retry();
+    await Promise.resolve();
+    expect(states.at(-1)).toMatchObject({ text: "parcel", answered: "parcel", loading: false });
   });
 });
