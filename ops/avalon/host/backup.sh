@@ -11,7 +11,8 @@
 # with the password in ~/.config/avalon/backup-password, before it leaves.
 #
 # Writes avalon-YYYY-MM-DD/userdata/ (all of ~/.t3/userdata except logs and rebuildable
-# files, with statev2.sqlite as a consistent snapshot) and avalon-YYYY-MM-DD/service.env.
+# files, with statev2.sqlite as a consistent snapshot), avalon-YYYY-MM-DD/service.env and files.txt,
+# the list restore.sh checks the copy against.
 # Each run records its outcome in ~/.t3/userdata/avalon-backup-status.json, which Avalon reads to tell
 # the owner when the last good backup is over 36 hours old.
 set -euo pipefail
@@ -24,7 +25,7 @@ ASSUME_ENCRYPTED=0
 KEEP_DAYS=14
 
 usage() {
-  sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 while [ $# -gt 0 ]; do
@@ -168,11 +169,19 @@ files_whole() (
   done <<<"$refs" | sha256sum -c - >/dev/null 2>&1
 )
 
+# Every file of a copy with its size, as restore.sh lists them again to see that none is missing or cut
+# short. service.env by name alone: it may be edited in the copy. Keep the two in step.
+list_files() {
+  (cd "$1" && find userdata -type f -printf '%s %p\n' && { [ ! -f service.env ] || echo service.env; }) | LC_ALL=C sort
+}
+
 # refused_for <userdata> <database>: why restore.sh would refuse this copy, its files aside. Nothing when
 # it wouldn't. Keep the two in step.
 refused_for() (
   cd "$1" 2>/dev/null || { echo "it has no userdata"; exit 0; }
   if [ ! -s statev2.sqlite ] || ! is_avalon "$2"; then echo "it holds no Avalon Flow database"; exit 0; fi
+  [ ! -f ../files.txt ] || [ -z "$(LC_ALL=C comm -23 ../files.txt <(list_files ..))" ] ||
+    { echo "some of its files are missing or not the size they were"; exit 0; }
   odd="$(find . ! -type f ! -type d -print -quit)" || { echo "its files can't all be read"; exit 0; }
   [ -z "$odd" ] || { echo "it holds a link: $odd"; exit 0; }
   uuid='^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$'
@@ -231,21 +240,37 @@ prune_expired() {
 umask 077
 DAY="$(date +%F)"
 NAME="avalon-$DAY"
+# A new server that hasn't been restored yet would put its empty company over the lost one's newest copy.
+if [ -n "$REMOTE" ]; then
+  # Named by its own day, which is rarely today.
+  NEWEST="$(away snapshots --tag avalon-nightly --json 2>/dev/null | grep -oE '/avalon-[0-9]{4}(-[0-9]{2}){2}"' | tail -n1 | tr -d '"' || true)"
+  THEIRS="$([ -z "$NEWEST" ] || away dump --tag avalon-nightly latest "$NEWEST/userdata/environment-id" 2>/dev/null || true)"
+else
+  NEWEST="$(printf '%s\n' "$DEST"/avalon-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] | LC_ALL=C sort | tail -n1)"
+  THEIRS="$(cat "$NEWEST/userdata/environment-id" 2>/dev/null || true)"
+fi
+OURS="$(cat "$USERDATA/environment-id" 2>/dev/null || true)"
+if [ -n "$THEIRS" ] && [ -n "$OURS" ] && [ "$THEIRS" != "$OURS" ]; then
+  die "the newest copy at ${REMOTE:-$DEST} is another company's (environment-id $THEIRS, this host's is $OURS). To bring that company back here, run restore.sh first. Otherwise give this host a folder of its own."
+fi
 while IFS= read -r left; do
   remove "$left" || echo "backup.sh: couldn't remove $left, left by a stopped run." >&2
 done < <(find "$DEST" -mindepth 1 -maxdepth 1 -type d -name '.avalon-*' -mmin "$LEFT_FOR")
 prune_expired
 STAGE="$(mktemp -d "$DEST/.$NAME.XXXXXX")"
 
-# The database comes from VACUUM INTO. Exclude logs and files the server recreates;
+# The database comes from .backup. Exclude logs and files the server recreates;
 # worktrees and caches live outside userdata (apps/server/src/config.ts).
 # The server writes while this reads: tar exits 1 for a file that changed or vanished, which
 # is accepted on the create side only. The extract side stays strict.
 mkdir "$STAGE/$NAME" "$STAGE/$NAME/userdata"
 # Take the database first so every upload it names has already landed on disk.
 snapshot="$STAGE/$NAME/userdata/statev2.sqlite"
-# Not .backup: it starts over whenever the server writes, so on a busy host it never finishes.
-sqlite3 -readonly "$DB" "VACUUM INTO '$snapshot'"
+# Inside one read: on its own, .backup starts over whenever the server writes, so on a busy host it never
+# finishes. Not VACUUM INTO: Ubuntu 24.04's sqlite3 can't copy a Space's tables with it.
+sqlite3 -readonly "$DB" 'BEGIN; SELECT 1 FROM sqlite_schema LIMIT 1;' ".backup '$snapshot'" >/dev/null &&
+  sqlite3 "$snapshot" 'PRAGMA journal_mode = DELETE;' >/dev/null ||
+  die "couldn't copy the database to $DEST. Is the volume full? The journal has sqlite3's own words."
 is_avalon "$snapshot" ||
   die "backup does not contain an Avalon Flow database."
 [ "$(sqlite3 -readonly "$snapshot" 'PRAGMA quick_check;')" = ok ] ||
@@ -280,6 +305,8 @@ files_whole "$STAGE/$NAME/userdata" statev2.sqlite ||
 if [ -f "$BASE/service.env" ]; then
   cp -p "$BASE/service.env" "$STAGE/$NAME/service.env"
 fi
+list_files "$STAGE/$NAME" >"$STAGE/files.txt"
+mv "$STAGE/files.txt" "$STAGE/$NAME/files.txt"
 
 if [ -n "$REMOTE" ]; then
   REFUSED="$(refused_for "$STAGE/$NAME/userdata" statev2.sqlite)"
