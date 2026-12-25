@@ -3,7 +3,9 @@ import { AVALON_ENGINE_FILES } from "@t3tools/client-runtime/avalon/engine/files
 import {
   avalonParseAddresses,
   avalonPrintBytes,
+  avalonPrintLacks,
   AVALON_LOOK_COPY,
+  AVALON_PRINT_COPY,
   avalonPrintMetaLine,
   makeAvalonEnginePrintClient,
 } from "@t3tools/client-runtime/avalon/engine/prints";
@@ -181,6 +183,7 @@ function PrintSheetBody(props: {
     navigation.navigate("AvalonChat", { ...target, chatId: answer.value.chatId });
   };
 
+  const lacks = state._tag === "ready" ? avalonPrintLacks(state.ready.result, m) : null;
   return (
     <Sheet title={option.label} onClose={onClose} dismissDisabled={mailing}>
       <SheetScrollView
@@ -212,6 +215,18 @@ function PrintSheetBody(props: {
                 {m(AVALON_ENGINE_FILES.notSaved)}
               </Text>
             ) : null}
+            {lacks === null ? null : (
+              <Notice
+                message={lacks}
+                action={{
+                  label: m(AVALON_PRINT_COPY.add),
+                  onPress: () => {
+                    onClose();
+                    navigation.navigate("AvalonCompanyForm", { ...target });
+                  },
+                }}
+              />
+            )}
             {problem === null ? null : <Notice tone="danger" message={problem} />}
             <ListSection>
               <ListRow

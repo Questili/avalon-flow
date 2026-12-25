@@ -46,6 +46,8 @@ export const AvalonEnginePrintResult = Schema.Struct({
   /** Its own look couldn't be drawn, so this is the plain page. */
   plain: Schema.optional(Schema.Literal(true)),
   mail: Schema.optional(AvalonEnginePrintMailHint),
+  /** For an owner, while the page can't say who it is from: what it has room for and nobody has given. */
+  lacks: Schema.optional(Schema.Array(Schema.Literals(["name", "address", "account"]))),
 });
 export type AvalonEnginePrintResult = typeof AvalonEnginePrintResult.Type;
 

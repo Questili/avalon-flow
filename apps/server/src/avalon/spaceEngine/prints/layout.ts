@@ -2,6 +2,7 @@
 import type {
   AvalonCompanyProfile,
   AvalonEnginePrintMailHint,
+  AvalonEnginePrintResult,
   AvalonEnginePrintOption,
 } from "@t3tools/contracts";
 import { paperOf, regionOf, regionWords } from "@t3tools/contracts";
@@ -56,7 +57,8 @@ export interface PrintContext {
   readonly linkedRows: ReadonlyMap<string, RawRow>;
   readonly lookup: Lookup;
   readonly company: {
-    readonly name: string;
+    /** Null until anyone has said what it is called. */
+    readonly name: string | null;
     readonly profile: AvalonCompanyProfile;
     readonly details: CompanyDetails;
     readonly logoFileName: string | null;
@@ -419,7 +421,7 @@ const companyOf = (
 ): Pick<PrintDocumentData, "company" | "pay" | "sign" | "paper"> => {
   const legal = profile.legalName?.trim() || null;
   const trade = profile.tradeName?.trim() || null;
-  const called = legal ?? trade ?? name;
+  const called = legal ?? trade ?? name ?? "Company";
   const region = regionOf(profile.country);
   const words = regionWords(profile.country);
   const { bank, secondTax } = profile;
@@ -486,6 +488,18 @@ const mailToOf = ({ ctx, reads }: Printing): string | undefined => {
   ][0];
 };
 
+/** What the page has room for and nobody has given, by the parts of the company's details. */
+const lacksOf = (
+  { profile }: PrintContext["company"],
+  carries: ReadonlySet<string>,
+): NonNullable<AvalonEnginePrintResult["lacks"]> => [
+  "name",
+  ...(carries.has("address") && !profile.address?.trim() ? (["address"] as const) : []),
+  ...(carries.has("bank") && !profile.bank.accountNumber && !profile.bank.upi
+    ? (["account"] as const)
+    : []),
+];
+
 /** What a page carries of the company when its kind doesn't say. */
 const USUAL: ReadonlyArray<string> = ["address", "tax_number", "state"];
 
@@ -496,16 +510,18 @@ export const buildPrintDocument = (
   readonly data: PrintDocumentData;
   readonly fileName: string;
   readonly mail: Omit<AvalonEnginePrintMailHint, "canSend">;
+  readonly lacks: AvalonEnginePrintResult["lacks"];
 } => {
   const page = printing(ctx);
   const { kind, serial, serialField } = page;
   const print = printsOf(kind.d, kind.name).get(ctx.variant.id);
   const body = print === undefined ? guessed(page) : said(page, print);
+  const carries = new Set(print?.company ?? USUAL);
   const data: PrintDocumentData = {
     ...body,
     serial,
     unnumbered: serialField?.d.at !== undefined && serial === null,
-    ...companyOf(ctx.company, new Set(print?.company ?? USUAL)),
+    ...companyOf(ctx.company, carries),
   };
 
   const { label } = ctx.variant;
@@ -513,6 +529,7 @@ export const buildPrintDocument = (
   const to = mailToOf(page);
   return {
     data,
+    lacks: ctx.company.name === null ? lacksOf(ctx.company, carries) : undefined,
     fileName: printFileName(label, serial, title),
     mail: {
       ...(to === undefined ? {} : { to }),
