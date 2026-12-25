@@ -45,6 +45,7 @@ import { AvalonFileMoveScreen, AvalonFileNameScreen } from "./AvalonFileSheets";
 import { AvalonFilesScreen } from "./AvalonFilesScreen";
 import { AvalonFileScreen } from "./AvalonFileScreen";
 import { AvalonDocScreen } from "./AvalonDocScreen";
+import { avalonDocRouteId } from "./avalonDocEditGuard";
 import { AvalonDocChangesScreen, AvalonDocHistoryScreen } from "./AvalonDocVersionScreens";
 import { AvalonGroupFormScreen } from "./AvalonGroupFormScreen";
 import { AvalonPeoplePickScreen } from "./AvalonPeoplePickScreen";
@@ -338,6 +339,7 @@ export const AVALON_SCREENS = {
   }),
   AvalonDoc: createNativeStackScreen({
     screen: AvalonDocScreen,
+    getId: ({ params }) => avalonDocRouteId(params),
     linking: "kin/:environmentId/:orgId/docs/:doc",
     options: pageRoute({ title: "Doc" }),
   }),

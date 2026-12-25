@@ -62,7 +62,7 @@ import {
   useAvalonPublicUrl,
 } from "./state/avalonChatOnly";
 import { avalonClient } from "./state/avalonClient";
-import { AvalonRecoveryCodeSection } from "./AvalonRecoveryCode";
+import { AVALON_RECOVERY_UNSAVED_COPY, AvalonRecoveryCodeSection } from "./AvalonRecoveryCode";
 
 export type AvalonDevicesParams = {
   readonly environmentId: string;
@@ -122,6 +122,8 @@ export function AvalonDevicesScreen({ route }: StaticScreenProps<AvalonDevicesPa
   const readOnly = owner && !managesAccess;
   // Held here and nowhere else; leaving the page drops it.
   const [made, setMade] = useState<AvalonDeviceLinkMade | null>(null);
+  const [unsavedRecoveryCode, setUnsavedRecoveryCode] = useState(false);
+  const [makingRecoveryCode, setMakingRecoveryCode] = useState(false);
   const [linking, setLinking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const target =
@@ -130,7 +132,7 @@ export function AvalonDevicesScreen({ route }: StaticScreenProps<AvalonDevicesPa
       : { environmentId, orgId, personId };
 
   const link = async () => {
-    if (target === null || linking) return;
+    if (target === null || linking || makingRecoveryCode) return;
     setLinking(true);
     setProblem(null);
     if (owner) {
@@ -148,6 +150,7 @@ export function AvalonDevicesScreen({ route }: StaticScreenProps<AvalonDevicesPa
             ),
           ),
         );
+        setUnsavedRecoveryCode(false);
         setMade({
           linkId: paired.value.id,
           secret: paired.value.credential,
@@ -167,14 +170,29 @@ export function AvalonDevicesScreen({ route }: StaticScreenProps<AvalonDevicesPa
       { reportFailure: false, reportDefect: true },
     );
     setLinking(false);
-    if (AsyncResult.isSuccess(outcome)) setMade(outcome.value);
-    else setProblem(avalonDeviceLinkProblem(squashAtomCommandFailure(outcome)));
+    if (AsyncResult.isSuccess(outcome)) {
+      setUnsavedRecoveryCode(false);
+      setMade(outcome.value);
+    } else setProblem(avalonDeviceLinkProblem(squashAtomCommandFailure(outcome)));
+  };
+
+  const requestLink = () => {
+    if (linking || makingRecoveryCode) return;
+    if (!unsavedRecoveryCode) return void link();
+    Dialog.confirm({
+      title: m(AVALON_RECOVERY_UNSAVED_COPY.title),
+      message: m(AVALON_RECOVERY_UNSAVED_COPY.detail),
+      confirmText: m(AVALON_RECOVERY_UNSAVED_COPY.leave),
+      destructive: true,
+      onConfirm: () => void link(),
+    });
   };
 
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
         title={made === null ? m(AVALON_DEVICES_COPY.title) : AVALON_DEVICES_COPY.link}
+        guardBack={made === null && (unsavedRecoveryCode || makingRecoveryCode)}
         onBack={() => (made === null ? navigation.goBack() : setMade(null))}
         {...(made === null ? {} : { confirm: { label: "Done", onPress: () => setMade(null) } })}
       />
@@ -209,7 +227,8 @@ export function AvalonDevicesScreen({ route }: StaticScreenProps<AvalonDevicesPa
                     icon="plus"
                     label={AVALON_DEVICES_COPY.link}
                     loading={linking}
-                    onPress={() => void link()}
+                    disabled={makingRecoveryCode}
+                    onPress={requestLink}
                   />
                 </ListSection>
               )}
@@ -217,6 +236,9 @@ export function AvalonDevicesScreen({ route }: StaticScreenProps<AvalonDevicesPa
               <AvalonRecoveryCodeSection
                 environmentId={target.environmentId}
                 orgId={target.orgId}
+                linkingDevice={linking}
+                onBusyChange={setMakingRecoveryCode}
+                onUnsavedChange={setUnsavedRecoveryCode}
               />
             </>
           )}

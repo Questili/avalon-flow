@@ -173,6 +173,11 @@ function AvalonQueuedRow(props: {
         {row.position}
       </Text>
       <View className="min-w-0 flex-1">
+        {row.replyQuote === undefined ? null : (
+          <Text textRole="caption" numberOfLines={1} className="text-foreground-muted">
+            {gt`Replying to ${{ author: row.replyQuote.author }}`}
+          </Text>
+        )}
         <Text textRole="footnote" numberOfLines={1} className="text-foreground">
           {row.line}
         </Text>

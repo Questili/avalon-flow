@@ -1,7 +1,7 @@
 import type { AvalonMessage } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { avalonIntroVisible } from "./avalonIntro.ts";
+import { avalonIntroVisible, avalonStartDraft } from "./avalonIntro.ts";
 
 const from = (author: AvalonMessage["author"]) => ({ author }) as AvalonMessage;
 const lead = from({ _tag: "agent", agentId: "lead" } as never);
@@ -26,7 +26,23 @@ describe("avalonIntroVisible", () => {
     ["shows only to the lead's owner", { ownsLead: false }, false],
     ["needs the lead's name to introduce it", { agentName: null }, false],
     ["needs to know who the viewer is", { viewerPersonId: null }, false],
+    ["hides once the composer has an in-progress draft", { hasDraft: true }, false],
   ] as const)("%s", (_name, overrides, visible) => {
     expect(avalonIntroVisible({ ...base, ...overrides })).toBe(visible);
+  });
+});
+
+describe("avalonStartDraft", () => {
+  it("writes the starter when the draft is empty or whitespace", () => {
+    expect(avalonStartDraft("Remind me tomorrow at 9 to ", "")).toBe("Remind me tomorrow at 9 to ");
+    expect(avalonStartDraft("Remind me tomorrow at 9 to ", "   ")).toBe(
+      "Remind me tomorrow at 9 to ",
+    );
+  });
+
+  it("preserves existing draft text instead of overwriting it", () => {
+    expect(avalonStartDraft("Remind me tomorrow at 9 to ", "Check the invoice")).toBe(
+      "Check the invoice\n\nRemind me tomorrow at 9 to ",
+    );
   });
 });

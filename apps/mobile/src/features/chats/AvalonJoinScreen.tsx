@@ -345,6 +345,12 @@ function AvalonJoinForm(props: { readonly openedLink: string; readonly signingOu
                     onScan={onScan}
                     onScanPress={() => void startScanning()}
                   />
+                  <Button
+                    fullWidth
+                    tone="text"
+                    label={m(AVALON_RECOVERY_COPY.entry)}
+                    onPress={() => navigation.navigate("AvalonRecover")}
+                  />
                 </>
               )}
             </>
