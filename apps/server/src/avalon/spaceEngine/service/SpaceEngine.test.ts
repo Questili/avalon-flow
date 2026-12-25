@@ -825,6 +825,42 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
           )).message,
           "You can't open this.",
         );
+
+        // Nita may add only what she paid herself, so the form says so for her and it is kept.
+        yield* store.setRoles(orgId, {
+          space: "spending",
+          person: "nita",
+          roles: ["team"],
+          by: "rhea",
+        });
+        const paidBy = Effect.fnUntraced(function* (name: string) {
+          const { blocks } = yield* page(name, "spending");
+          const asks = blocks
+            .flatMap((block) => ("can" in block ? block.can : []))
+            .find((one) => one.id === "add" && one.kind === "expenses")?.asks;
+          return ["funded_by", "payback"].map(
+            (field) => asks?.find((one) => one.name === field)?.start,
+          );
+        });
+        assert.deepEqual(yield* paidBy("rhea"), [undefined, undefined]);
+        assert.deepEqual(yield* paidBy("nita"), [
+          { _tag: "people", who: [{ id: "nita", name: "Nita" }] },
+          "owed",
+        ]);
+        const taxi = yield* act("nita", [
+          {
+            do: "add",
+            kind: "expenses",
+            with: {
+              what: "Taxi",
+              amount: { minor: 45_000, currency: "INR" },
+              bought: TODAY,
+              funded_by: "nita",
+              payback: "owed",
+            },
+          },
+        ]);
+        assert.strictEqual(taxi._tag, "done");
       }).pipe(Effect.provide(layer)),
   );
 });

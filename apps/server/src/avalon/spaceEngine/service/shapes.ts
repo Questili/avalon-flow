@@ -510,6 +510,16 @@ export const addDoable = (
   );
   if (link?.ty.t === "link" && about !== undefined && refusesNew(asking, kind, link.name, about))
     return;
+  // Someone who opens only what names them adds their own, and what they paid is owed to them.
+  const own = rights.ownOn(kindName);
+  const bills = kind.d.takes?.bills;
+  const owedBack = bills?.payer !== undefined && own.has(bills.payer) ? bills.payback : undefined;
+  const ownStart = ({ name, ty }: CKind["fields"][string]): Raw =>
+    ty.t === "person" && own.has(name)
+      ? asking.me
+      : ty.t === "choice" && name === owedBack
+        ? (ty.of[0] ?? null)
+        : null;
   const asks = fields.map((field) => {
     const here = field === link;
     // Others that start from what is picked are only filled in when somebody picks it.
@@ -522,7 +532,7 @@ export const addDoable = (
       ? field.ty.t === "links"
         ? [about!.id]
         : about!.id
-      : (beginsAs(asking, field, link?.name, about) ?? only ?? null);
+      : (beginsAs(asking, field, link?.name, about) ?? only ?? ownStart(field));
     const asked = {
       ...formField(
         asking,
