@@ -11,6 +11,7 @@ import * as HttpClient from "effect/http/HttpClient";
 
 import { ServerConfig } from "../../config.ts";
 import { AvalonConnections } from "./ConnectionsService.ts";
+import type { BillCandidateReader } from "../bills/billMail/readBillCandidate.ts";
 import type { MailReader } from "../spaceEngine/feeds/readMeaning.ts";
 import type { AvalonDevFakesShape } from "./DevFakes.ts";
 import * as EgressGuard from "./EgressGuard.ts";
@@ -196,6 +197,13 @@ const fakeMailReader: MailReader = ({ fields, mail }) => {
   return Effect.succeed(read.length === 0 ? { kind: "other" } : { kind: "record", fields: read });
 };
 
+export const fakeBillCandidateReader: BillCandidateReader = ({ subject, text, files }) =>
+  Effect.succeed(
+    /\b(invoice|bill|receipt|rechnung)\b/iu.test([subject, text, ...files].join(" "))
+      ? "bill"
+      : "other",
+  );
+
 /** The fakes a test or the rig hands to `DevFakes`: the mailbox when `mail` names accounts. */
 export const avalonDevFakes = (options: {
   readonly mail?: string | undefined;
@@ -229,7 +237,11 @@ export const avalonDevFakes = (options: {
         : undefined,
     ...(mail === undefined || process.env.AVALON_VERIFY_REAL_MODELS === "1"
       ? {}
-      : { mailDigester: fakeMailDigester, mailReader: fakeMailReader }),
+      : {
+          mailDigester: fakeMailDigester,
+          mailReader: fakeMailReader,
+          billCandidateReader: fakeBillCandidateReader,
+        }),
     connect: (owner) => (mail === undefined ? Effect.void : connectFakeAccounts(mail, owner)),
   };
 };

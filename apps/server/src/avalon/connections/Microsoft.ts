@@ -588,7 +588,7 @@ const singleMessage: MailVendor["message"] = Effect.fn("AvalonMicrosoft.message"
           params: { $select: LISTED },
         })
       : undefined;
-    return messageOf(message, files);
+    return { ...messageOf(message, files), automation: automationOf(message) };
   },
   Effect.catchIf(
     (error) => answeredWith(error, 404),
