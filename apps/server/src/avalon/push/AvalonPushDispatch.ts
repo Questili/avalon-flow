@@ -9,12 +9,16 @@ import type {
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import type * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
 import { AvalonChatHub, type AvalonChatHubEvent } from "../chat/AvalonChatHub.ts";
-import { AvalonPushSender } from "./AvalonPushSender.ts";
+import { shortHash } from "../shortHash.ts";
+import { AvalonPushSender, type AvalonPushOutcome } from "./AvalonPushSender.ts";
 import { cardTopic, chatTopic } from "./AvalonPushTopics.ts";
+
+const wordingOf = (widget: AvalonWidget) => shortHash(JSON.stringify(widget.state) ?? "", 32);
 
 const phaseOf = (widget: AvalonWidget) =>
   typeof widget.state === "object" && widget.state !== null && "phase" in widget.state
@@ -27,28 +31,25 @@ const phaseOf = (widget: AvalonWidget) =>
 const make = Effect.gen(function* () {
   const hub = yield* AvalonChatHub;
   const sender = yield* AvalonPushSender;
-  // What each open card last pushed for. A card redraws often; it rings again only when it
-  // starts waiting on someone new or changes phase. Lost on restart: at most one repeat.
   const announced = new Map<
     AvalonWidgetId,
-    { readonly phase: string; readonly awaiting: Set<string> }
+    { phase: string; awaiting: Set<string>; revision: number; wording: string }
   >();
-
-  // An agent's turn in a chat, from its presence line to the line's end. A card the turn posts
-  // waits for the turn's end: whoever its words rang heard of the card with them.
   type Turn = {
-    /** Each agent showing a line here, and the wake-up it shows; null for a queue line. */
-    readonly agents: Map<AvalonAgentId, AvalonWakeupId | null>;
-    said: Array<AvalonMessageId>;
+    wakeupId: AvalonWakeupId | null;
+    readonly said: Map<AvalonMessageId, Fiber.Fiber<AvalonPushOutcome>>;
     readonly cards: Map<AvalonWidgetId, AvalonWidget>;
   };
   const turns = new Map<string, Turn>();
-  const turnKey = (orgId: AvalonOrgId, chatId: AvalonChatId) => `${orgId}\u0000${chatId}`;
+  const turnKey = (orgId: AvalonOrgId, chatId: AvalonChatId, agentId: AvalonAgentId) =>
+    `${orgId}\u0000${chatId}\u0000${agentId}`;
+  const posted = new Map<AvalonMessageId, Turn>();
 
   const release = Effect.fn("AvalonPushDispatch.release")(function* (
     orgId: AvalonOrgId,
     turn: Turn,
   ) {
+    for (const id of turn.said.keys()) posted.delete(id);
     if (turn.cards.size > 0)
       yield* Effect.logInfo("Avalon push sends the cards a turn held", {
         orgId,
@@ -69,34 +70,26 @@ const make = Effect.gen(function* () {
     agentId: AvalonAgentId,
     wakeupId: AvalonWakeupId | null | undefined,
   ) {
-    const key = turnKey(orgId, chatId);
+    const key = turnKey(orgId, chatId, agentId);
     const turn = turns.get(key);
-    if (wakeupId !== undefined) {
-      if (turn === undefined) {
-        turns.set(key, { agents: new Map([[agentId, wakeupId]]), said: [], cards: new Map() });
+    if (turn !== undefined) {
+      if (
+        wakeupId !== undefined &&
+        (wakeupId === null || turn.wakeupId === null || turn.wakeupId === wakeupId)
+      ) {
+        turn.wakeupId ??= wakeupId;
         return;
       }
-      const showing = turn.agents.get(agentId);
-      // A line that moves on to the next wake-up with no end between: the last one's turn is over.
-      if (showing !== undefined && showing !== null && wakeupId !== null && showing !== wakeupId) {
-        yield* release(orgId, turn);
-        turn.said = [];
-        turn.cards.clear();
-      }
-      if (wakeupId !== null || showing === undefined) turn.agents.set(agentId, wakeupId);
-      return;
+      turns.delete(key);
+      yield* release(orgId, turn);
     }
-    if (turn === undefined) return;
-    turn.agents.delete(agentId);
-    if (turn.agents.size > 0) return;
-    turns.delete(key);
-    yield* release(orgId, turn);
+    if (wakeupId !== undefined) turns.set(key, { wakeupId, said: new Map(), cards: new Map() });
   });
 
   const onWidget = Effect.fn("AvalonPushDispatch.onWidget")(function* (widget: AvalonWidget) {
     if (widget.type === "approval") return;
     const previous = announced.get(widget.widgetId);
-    const turn = turns.get(turnKey(widget.orgId, widget.chatId));
+    const turn = posted.get(widget.messageId);
     // Closed, answered, or no longer waiting on someone: what its push told them may be settled.
     if (
       widget.closedAt !== null ||
@@ -116,13 +109,20 @@ const make = Effect.gen(function* () {
       return;
     }
     const phase = phaseOf(widget);
-    announced.set(widget.widgetId, { phase, awaiting: new Set(widget.awaiting) });
+    const wording = wordingOf(widget);
+    if (previous !== undefined && previous.revision > widget.revision) return;
+    announced.set(widget.widgetId, {
+      phase,
+      awaiting: new Set(widget.awaiting),
+      revision: widget.revision,
+      wording,
+    });
     const fresh =
       previous === undefined ||
       previous.phase !== phase ||
       widget.awaiting.some((person) => !previous.awaiting.has(person));
-    if (!fresh) return;
-    if (turn !== undefined && turn.said.includes(widget.messageId)) {
+    if (!fresh && (previous.revision === widget.revision || previous.wording === wording)) return;
+    if (turn !== undefined) {
       if (!turn.cards.has(widget.widgetId)) {
         for (const personId of widget.awaiting)
           yield* sender.noteDecision({
@@ -141,16 +141,31 @@ const make = Effect.gen(function* () {
       turn.cards.set(widget.widgetId, widget);
       return;
     }
-    yield* sender.notify({ _tag: "widget", orgId: widget.orgId, widgetId: widget.widgetId });
+    yield* sender.notify({
+      _tag: "widget",
+      orgId: widget.orgId,
+      widgetId: widget.widgetId,
+      ...(!fresh ? { restate: true } : {}),
+    });
   });
 
-  const onMessage = (event: Extract<AvalonChatHubEvent, { type: "message.posted" }>) => {
-    const { message } = event;
-    const turn = turns.get(turnKey(event.orgId, message.chatId));
-    if (message.author._tag === "agent" && turn?.agents.has(message.author.agentId) === true)
-      turn.said.push(message.messageId);
-    return sender.notify({ _tag: "message", orgId: event.orgId, messageId: message.messageId });
-  };
+  const onMessage = Effect.fn("AvalonPushDispatch.onMessage")(function* (
+    event: Extract<AvalonChatHubEvent, { type: "message.posted" }>,
+  ) {
+    const { message, orgId } = event;
+    const sending = yield* sender.notify({ _tag: "message", orgId, messageId: message.messageId });
+    if (message.author._tag !== "agent") return;
+    const turn = turns.get(turnKey(orgId, message.chatId, message.author.agentId));
+    if (
+      turn === undefined ||
+      (message.sourceWakeupId !== undefined &&
+        turn.wakeupId !== null &&
+        message.sourceWakeupId !== turn.wakeupId)
+    )
+      return;
+    turn.said.set(message.messageId, sending);
+    posted.set(message.messageId, turn);
+  });
 
   const events = yield* hub.subscribeAll;
   const handle = (event: AvalonChatHubEvent) =>

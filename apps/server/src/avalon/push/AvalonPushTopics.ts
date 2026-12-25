@@ -7,14 +7,18 @@ import {
   type AvalonOrgId,
   type AvalonPersonId,
   type AvalonPushTopic,
+  type AvalonPushToken,
   type AvalonPushWithdrawn,
   type AvalonWidgetId,
   STORED_ID,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
+import * as RcMap from "effect/RcMap";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { AvalonChatRepository, unreadMessagesFor } from "../chat/AvalonChatRepository.ts";
@@ -39,6 +43,26 @@ export const avalonTopicCollapseId = (
   orgId: AvalonOrgId,
   topic: AvalonPushTopic,
 ) => `${STORED_ID.prefix}t:${shortHash(`${environmentId}\u0000${orgId}\u0000${topic}`, 32)}`;
+
+export const avalonPushGroup = (
+  environmentId: string,
+  orgId: AvalonOrgId,
+  topic: AvalonPushTopic,
+  chatId: AvalonChatId | undefined,
+  source: AvalonMessageId | undefined,
+  account: boolean,
+) => {
+  const group = account
+    ? "account"
+    : topic.startsWith("t:") ||
+        (source !== undefined && avalonComputerNoticeId(source)) ||
+        (chatId !== undefined && avalonNoticesOnlyChat({ chatId }))
+      ? "computer"
+      : chatId === undefined
+        ? "bell"
+        : `chat/${encodeURIComponent(chatId)}`;
+  return `${STORED_ID.prefix}${encodeURIComponent(environmentId)}/${encodeURIComponent(orgId)}/${group}`;
+};
 
 export type AvalonPushSentRow = {
   readonly personId: AvalonPersonId;
@@ -71,12 +95,39 @@ const ROW = `person_id AS "personId", topic, version, chat_id AS "chatId", messa
 const PRUNE_BATCH = 5_000;
 const PRUNE_BATCHES = 20;
 
+// Only outstanding deliveries need a cursor. Pre-upgrade reservations have no cursor and
+// must never replay. An acknowledgment of an older version cannot finish a newer attempt.
+const pending = (personId: AvalonPersonId, topic: AvalonPushTopic) =>
+  `push:${shortHash(JSON.stringify([personId, topic]), 32)}`;
+
 /** The topic store, read and written in the caller's services. */
 export const makeAvalonPushTopics = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const chats = yield* AvalonChatRepository;
   const provide = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
     Effect.provideService(effect, SqlClient.SqlClient, sql);
+
+  const acknowledge = Effect.fn("AvalonPushTopics.acknowledge")(function* (
+    orgId: AvalonOrgId,
+    personId: AvalonPersonId,
+    topic: AvalonPushTopic,
+    version: number,
+  ) {
+    yield* sql`DELETE FROM avalon_cursor WHERE org_id = ${orgId}
+      AND consumer = ${pending(personId, topic)} AND after_sequence = ${version}`;
+  });
+
+  const previous = Effect.fn("AvalonPushTopics.previous")(function* (
+    orgId: AvalonOrgId,
+    personId: AvalonPersonId,
+    topic: AvalonPushTopic,
+  ) {
+    const [row] = yield* sql<AvalonPushSentRow & { pending: number }>`SELECT ${sql.literal(ROW)},
+      EXISTS (SELECT 1 FROM avalon_cursor WHERE org_id = ${orgId}
+        AND consumer = ${pending(personId, topic)} AND after_sequence = version) AS pending
+      FROM avalon_push_sent WHERE org_id = ${orgId} AND person_id = ${personId} AND topic = ${topic}`;
+    return row;
+  });
 
   /**
    * `personId` is about to be sent a push about `topic`: its next version, which stands until
@@ -112,12 +163,20 @@ export const makeAvalonPushTopics = Effect.gen(function* () {
         seq = excluded.seq, source_revision = excluded.source_revision, withdrawn_at = NULL
       WHERE (${expectedVersion ?? null} IS NOT NULL OR excluded.topic NOT LIKE 'c:%'
           OR avalon_push_sent.seq IS NULL OR excluded.seq >= avalon_push_sent.seq)
-        AND (avalon_push_sent.message_id IS NOT excluded.message_id
+        AND (${expectedVersion ?? null} IS NOT NULL OR avalon_push_sent.withdrawn_at IS NOT NULL
+          OR avalon_push_sent.message_id IS NOT excluded.message_id
+          OR avalon_push_sent.source_revision IS NOT excluded.source_revision)
+        AND (excluded.topic NOT LIKE 'b:%' OR ${expectedVersion ?? null} IS NOT NULL)
+        AND (excluded.topic LIKE 'b:%' OR avalon_push_sent.message_id IS NOT excluded.message_id
           OR avalon_push_sent.source_revision IS NULL
           OR excluded.source_revision >= avalon_push_sent.source_revision)
       RETURNING version`;
+    if (row !== undefined)
+      yield* sql`INSERT INTO avalon_cursor (org_id, consumer, after_sequence)
+        VALUES (${orgId}, ${pending(personId, topic)}, ${row.version})
+        ON CONFLICT (org_id, consumer) DO UPDATE SET after_sequence = excluded.after_sequence`;
     return row?.version;
-  });
+  }, sql.withTransaction);
 
   const badgeFor = Effect.fn("AvalonPushTopics.badgeFor")(function* (
     orgId: AvalonOrgId,
@@ -127,16 +186,25 @@ export const makeAvalonPushTopics = Effect.gen(function* () {
     return (yield* chats.unreadTotal({ orgId, personId })) + bell.length;
   });
 
+  // Keep slow badge reads out of SQLite's write transaction, but order a person's
+  // snapshots from the start of each read through the atomic version bump.
+  const badgeLocks = yield* RcMap.make({ lookup: (_key: string) => Semaphore.make(1) });
   const badgeSnapshot = Effect.fn("AvalonPushTopics.badgeSnapshot")(function* (
     orgId: AvalonOrgId,
     personId: AvalonPersonId,
   ) {
-    const [row] = yield* sql<{ badgeVersion: number }>`INSERT INTO avalon_push_rings
-      (org_id, person_id, rang_at, badge_version) VALUES (${orgId}, ${personId}, 0, 1)
-      ON CONFLICT (org_id, person_id) DO UPDATE SET badge_version = badge_version + 1
-      RETURNING badge_version AS "badgeVersion"`;
-    return { badge: yield* badgeFor(orgId, personId), badgeVersion: row!.badgeVersion };
-  }, sql.withTransaction);
+    const lock = yield* RcMap.get(badgeLocks, `${orgId}\u0000${personId}`);
+    return yield* lock.withPermit(
+      Effect.gen(function* () {
+        const badge = yield* badgeFor(orgId, personId);
+        const [row] = yield* sql<{ badgeVersion: number }>`INSERT INTO avalon_push_rings
+          (org_id, person_id, rang_at, badge_version) VALUES (${orgId}, ${personId}, 0, 1)
+          ON CONFLICT (org_id, person_id) DO UPDATE SET badge_version = badge_version + 1
+          RETURNING badge_version AS "badgeVersion"`;
+        return { badge, badgeVersion: row!.badgeVersion };
+      }),
+    );
+  }, Effect.scoped);
 
   const memberOf = (orgId: AvalonOrgId, personId: AvalonPersonId, chatId: AvalonChatId) =>
     readableMemberForPerson(orgId, personId, chatId).pipe(
@@ -281,6 +349,7 @@ export const makeAvalonPushTopics = Effect.gen(function* () {
       WHERE org_id = ${orgId} AND person_id = ${row.personId} AND topic = ${row.topic}
         AND version = ${row.version} AND withdrawn_at IS NULL
       RETURNING topic`;
+    if (moved.length > 0) yield* acknowledge(orgId, row.personId, row.topic, row.version);
     return moved.length > 0;
   });
 
@@ -308,6 +377,100 @@ export const makeAvalonPushTopics = Effect.gen(function* () {
     return { remove, current, unknown: asked.filter((topic) => !known.has(topic)) };
   });
 
+  // A commit can outlive the hub event, the turn holding a card, or the fork that was to
+  // reserve its first version. Page the source journals newest first, not the delivery log.
+  const sources = Effect.fn("AvalonPushTopics.sources")(function* (
+    before: { message?: number; bell?: number },
+    limit: number,
+  ) {
+    const since = (yield* Clock.currentTimeMillis) - AVALON_PUSH_KEPT_MS;
+    const cutoff = DateTime.formatIso(DateTime.makeUnsafe(since));
+    const messages = yield* sql<{
+      rowid: number;
+      orgId: AvalonOrgId;
+      messageId: AvalonMessageId;
+      widgetId: AvalonWidgetId | null;
+      active: number;
+      createdAt: string;
+    }>`WITH page AS MATERIALIZED (
+      SELECT rowid AS position, org_id, chat_id, message_id, posting_wakeup_id, source_wakeup_id, created_at,
+        status, silent, kind FROM avalon_messages
+      ${before.message === undefined ? sql`` : sql`WHERE rowid < ${before.message}`}
+      ORDER BY rowid DESC LIMIT ${limit})
+      SELECT m.position AS rowid, m.org_id AS "orgId", m.message_id AS "messageId",
+        m.created_at AS "createdAt", w.widget_id AS "widgetId",
+        (m.status = 'posted' AND m.kind <> 'widget_action' AND m.silent = 0 AND
+          m.created_at >= ${cutoff} AND (w.widget_id IS NULL OR
+          (w.closed_at IS NULL AND w.awaiting_json <> '[]' AND w.type <> 'approval'
+            AND NOT EXISTS (SELECT 1 FROM avalon_wakeups k WHERE k.org_id = m.org_id
+              AND k.wakeup_id = COALESCE(m.posting_wakeup_id, m.source_wakeup_id)
+              AND k.status = 'running')))) AS active
+      FROM page m LEFT JOIN avalon_widgets w ON w.org_id = m.org_id AND w.chat_id = m.chat_id AND w.message_id = m.message_id
+      ORDER BY m.position DESC`;
+    const bells = yield* sql<{
+      seq: number;
+      orgId: AvalonOrgId;
+      personId: AvalonPersonId;
+      ring: number | null;
+      at: number;
+    }>`SELECT seq, COALESCE((SELECT last.at FROM avalon_bell last
+          WHERE last.org_id = b.org_id AND last.person_id = b.person_id AND last.seq = b.ring), b.at) AS at,
+        org_id AS "orgId", person_id AS "personId",
+        CASE WHEN replaced = 0 AND read_at IS NULL AND ring > 0 AND at >= ${since} THEN ring END AS ring
+       FROM avalon_bell b ${before.bell === undefined ? sql`` : sql`WHERE seq < ${before.bell}`}
+       ORDER BY seq DESC LIMIT ${limit}`;
+    const last = messages.at(-1);
+    return {
+      messages: messages.filter((item) => item.active === 1),
+      bells: [
+        ...new Map(
+          bells.filter((item) => item.ring !== null).map((item) => [item.ring, item]),
+        ).values(),
+      ],
+      before: {
+        ...(last && messages.length >= limit && last.createdAt >= cutoff
+          ? { message: last.rowid }
+          : {}),
+        ...(bells.length === limit ? { bell: bells.at(-1)!.seq } : {}),
+      },
+    };
+  });
+
+  const alreadyHandled = Effect.fn("AvalonPushTopics.alreadyHandled")(function* (
+    orgId: AvalonOrgId,
+    personId: AvalonPersonId,
+    source: AvalonMessageId | undefined,
+    at: number,
+  ) {
+    // Before legacy Bell deliveries reserved a topic, only Bell had neither a message
+    // nor a chat. Attribute such an outcome only until the next ring for this reader.
+    const matches =
+      source !== undefined
+        ? sql`message_id = ${source}`
+        : sql`message_id IS NULL AND chat_id IS NULL AND at >= ${at}
+          AND at < COALESCE((SELECT MIN(b.at) FROM avalon_bell b
+            WHERE b.org_id = ${orgId} AND b.person_id = ${personId} AND b.ring = b.seq
+              AND b.at > ${at}), ${Number.MAX_SAFE_INTEGER})`;
+    const [outcome] = yield* sql`SELECT 1 FROM avalon_push_outcomes
+      WHERE org_id = ${orgId} AND person_id = ${personId} AND ${matches}
+        AND (outcome IN ('sent','quiet','badge') OR reason IN ('covered_by_message','watching_chat','no_device'))
+      LIMIT 1`;
+    return outcome !== undefined;
+  });
+
+  const registeredAt = Effect.fn("AvalonPushTopics.registeredAt")(function* (
+    orgId: AvalonOrgId,
+    people: ReadonlyArray<AvalonPersonId>,
+    at: number,
+  ) {
+    if (people.length === 0) return new Map<AvalonPushToken, AvalonPersonId>();
+    const rows = yield* sql<{ token: AvalonPushToken; personId: AvalonPersonId }>`
+      SELECT token, person_id AS "personId" FROM avalon_push_devices
+      WHERE org_id = ${orgId} AND person_id IN ${sql.in(people)}
+        AND withdraws = 1 AND created_at <= ${at}`;
+    return new Map(rows.map((row) => [row.token, row.personId]));
+  });
+
   /** Live rows after `after`, oldest first, across orgs: the recovery pass's next page. */
   const due = Effect.fn("AvalonPushTopics.due")(function* (
     after: { readonly sentAt: number; readonly rowid: number } | undefined,
@@ -322,6 +485,19 @@ export const makeAvalonPushTopics = Effect.gen(function* () {
           : sql`AND (sent_at > ${after.sentAt} OR (sent_at = ${after.sentAt} AND rowid > ${after.rowid}))`
       }
       ORDER BY sent_at, rowid LIMIT ${limit}`;
+  });
+
+  const unreadSince = Effect.fn("AvalonPushTopics.unreadSince")(function* (
+    orgId: AvalonOrgId,
+    personId: AvalonPersonId,
+    chatId: AvalonChatId,
+    seq: number,
+  ) {
+    const [read] = yield* sql`SELECT 1 FROM avalon_chat_members m
+      JOIN avalon_read_state r USING (org_id, chat_id, member_id)
+      WHERE m.org_id = ${orgId} AND m.chat_id = ${chatId} AND m.person_id = ${personId}
+        AND r.last_read_seq >= ${seq}`;
+    return read === undefined;
   });
 
   /** Their unread count in `chatId`, 0 when they are not in it. */
@@ -352,10 +528,16 @@ export const makeAvalonPushTopics = Effect.gen(function* () {
   return {
     sourceVisible,
     reserve,
+    acknowledge,
+    previous,
+    sources,
+    alreadyHandled,
+    registeredAt,
     stands,
     live,
     withdraw,
     settledOf,
+    unreadSince,
     unreadIn,
     unreadAnchor,
     badgeFor,
@@ -377,9 +559,26 @@ export const prunePushSent = Effect.fn("AvalonPushTopics.prune")(function* (now:
   const before = now - AVALON_PUSH_KEPT_MS;
   for (let batch = 0; batch < PRUNE_BATCHES; batch++) {
     // Every org: a sweep by age, bounded by the batch size.
-    const gone = yield* sql`DELETE FROM avalon_push_sent WHERE rowid IN (
+    const gone = yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const rows = yield* sql<{
+          orgId: AvalonOrgId;
+          personId: AvalonPersonId;
+          topic: AvalonPushTopic;
+        }>`DELETE FROM avalon_push_sent WHERE rowid IN (
         SELECT rowid FROM avalon_push_sent WHERE sent_at < ${before} ORDER BY sent_at LIMIT ${PRUNE_BATCH})
-      RETURNING 1`;
+      RETURNING org_id AS "orgId", person_id AS "personId", topic`;
+        const cursors = new Map<AvalonOrgId, string[]>();
+        for (const row of rows) {
+          const keys = cursors.get(row.orgId) ?? [];
+          keys.push(pending(row.personId, row.topic));
+          cursors.set(row.orgId, keys);
+        }
+        for (const [orgId, keys] of cursors)
+          yield* sql`DELETE FROM avalon_cursor WHERE org_id = ${orgId} AND consumer IN ${sql.in(keys)}`;
+        return rows;
+      }),
+    );
     if (gone.length < PRUNE_BATCH) return;
   }
 });

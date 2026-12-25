@@ -134,17 +134,24 @@ it.effect("a turn's card is sent when its turn ends, though its line went on to 
         yield* Queue.offer(events, event);
       const got = [];
       for (let index = 0; index < 3; index++) got.push(yield* Queue.take(asked));
-      assert.deepStrictEqual(got, [
-        { _tag: "message", orgId, messageId: AvalonMessageId.make("msg_card") },
-        // Covered by its own turn's words only: the plan's reply says nothing of it.
-        {
-          _tag: "widget",
-          orgId,
-          widgetId: AvalonWidgetId.make("choice:msg_card"),
-          covered: [AvalonMessageId.make("msg_card")],
-        },
-        { _tag: "message", orgId, messageId: AvalonMessageId.make("msg_plan") },
-      ]);
+      assert.deepStrictEqual(
+        got.map((item) =>
+          item._tag === "widget" && item.covered
+            ? { ...item, covered: [...item.covered.keys()] }
+            : item,
+        ),
+        [
+          { _tag: "message", orgId, messageId: AvalonMessageId.make("msg_card") },
+          // Covered by its own turn's words only: the plan's reply says nothing of it.
+          {
+            _tag: "widget",
+            orgId,
+            widgetId: AvalonWidgetId.make("choice:msg_card"),
+            covered: [AvalonMessageId.make("msg_card")],
+          },
+          { _tag: "message", orgId, messageId: AvalonMessageId.make("msg_plan") },
+        ],
+      );
     }).pipe(Effect.provide(layer));
   }),
 );
@@ -167,17 +174,85 @@ it.effect("a card a turn posts is announced after the turn, with the turn's word
         yield* Queue.offer(events, event);
       const got = [];
       for (let index = 0; index < 5; index++) got.push(yield* Queue.take(asked));
-      assert.deepStrictEqual(got, [
-        { _tag: "message", orgId, messageId: AvalonMessageId.make("msg_card") },
-        { _tag: "message", orgId, messageId: AvalonMessageId.make("msg_reply") },
+      assert.deepStrictEqual(
+        got.map((item) =>
+          item._tag === "widget" && item.covered
+            ? { ...item, covered: [...item.covered.keys()] }
+            : item,
+        ),
+        [
+          { _tag: "message", orgId, messageId: AvalonMessageId.make("msg_card") },
+          { _tag: "message", orgId, messageId: AvalonMessageId.make("msg_reply") },
+          {
+            _tag: "widget",
+            orgId,
+            widgetId: AvalonWidgetId.make("choice:msg_card"),
+            covered: [AvalonMessageId.make("msg_card"), AvalonMessageId.make("msg_reply")],
+          },
+          { _tag: "message", orgId, messageId: AvalonMessageId.make("msg_later") },
+          { _tag: "widget", orgId, widgetId: AvalonWidgetId.make("choice:msg_later") },
+        ],
+      );
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("concurrent agents release only their own cards and delivery receipts", () =>
+  Effect.gen(function* () {
+    const { events, asked, layer } = yield* dispatching;
+    const other = AvalonAgentId.make("lead_ops");
+    const ops = (on: boolean): AvalonChatHubEvent => {
+      const event = presence(on, "wk_ops");
+      if (event.type !== "presence.updated") return assert.fail();
+      return {
+        ...event,
+        agentId: other,
+        presence: event.presence && { ...event.presence, agentId: other },
+      };
+    };
+    const message = said("ops_card");
+    const author = message.author;
+    if (author._tag !== "agent") return assert.fail();
+    yield* Effect.gen(function* () {
+      for (const event of [
+        presence(true, "wk_tech"),
+        ops(true),
         {
-          _tag: "widget",
+          type: "message.posted",
           orgId,
-          widgetId: AvalonWidgetId.make("choice:msg_card"),
-          covered: [AvalonMessageId.make("msg_card"), AvalonMessageId.make("msg_reply")],
+          message: { ...message, author: { ...author, agentId: other } },
         },
-        { _tag: "message", orgId, messageId: AvalonMessageId.make("msg_later") },
-        { _tag: "widget", orgId, widgetId: AvalonWidgetId.make("choice:msg_later") },
+        { type: "widget.updated", orgId, widget: card("ops_card") },
+        { type: "message.posted", orgId, message: said("tech_card") },
+        { type: "widget.updated", orgId, widget: card("tech_card") },
+        { type: "message.posted", orgId, message: said("tech_reply") },
+        ops(false),
+        { type: "message.posted", orgId, message: said("tech_more") },
+        presence(false),
+        {
+          type: "widget.updated",
+          orgId,
+          widget: { ...card("ops_card"), revision: 2, state: { question: "What changed?" } },
+        },
+      ] satisfies AvalonChatHubEvent[])
+        yield* Queue.offer(events, event);
+      const got = [];
+      for (let i = 0; i < 7; i++) {
+        const next = yield* Queue.take(asked);
+        got.push(
+          next._tag === "widget"
+            ? [String(next.widgetId), next.covered?.size ?? next.restate]
+            : next._tag,
+        );
+      }
+      assert.deepStrictEqual(got, [
+        "message",
+        "message",
+        "message",
+        ["choice:ops_card", 1],
+        "message",
+        ["choice:tech_card", 3],
+        ["choice:ops_card", true],
       ]);
     }).pipe(Effect.provide(layer));
   }),
