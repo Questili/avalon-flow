@@ -10,9 +10,11 @@ import {
 } from "@t3tools/client-runtime/avalon/react/avalonFirstAgentHooks";
 import { AuthProvidersManageScope, type AvalonOrgId, type EnvironmentId } from "@t3tools/contracts";
 import { useMessages } from "gt-react";
+import { BotIcon } from "lucide-react";
 
 import { Button } from "../components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";
+import { cn } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useEnvironmentScope } from "../state/session";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -20,6 +22,7 @@ import { useAvalonAgentModels } from "./useAvalonAgentModels";
 import { avalonClient, refreshAvalonAgents } from "./avalonClient";
 import { avalonAiAccountsAtom } from "./avalonNavSpaces";
 import { AvalonLoadingLine } from "./AvalonPageLine";
+import { SPACE_RAISED } from "./space/surfaces";
 import { useAvalonOpenChat } from "./useAvalonOpenChat";
 import type { AvalonWorkTarget } from "./useAvalonWork";
 
@@ -78,6 +81,42 @@ export function AvalonConnectAi(props: {
         </Button>
       ) : null}
     </Empty>
+  );
+}
+
+/** The same as one line over Home, whose Spaces work without an AI account. */
+export function AvalonFirstAgentRow(props: {
+  readonly target: AvalonWorkTarget;
+  readonly first: AvalonFirstAgent;
+}) {
+  const m = useMessages();
+  const { target, first } = props;
+  const canSignIn = useEnvironmentScope(target.environmentId, AuthProvidersManageScope);
+  if (first._tag === "making") return null;
+  return (
+    <section
+      aria-label={AVALON_CHIEF_OF_STAFF.name}
+      className={cn(
+        "flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl px-4 py-3",
+        SPACE_RAISED,
+      )}
+    >
+      <BotIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      <p className="min-w-0 flex-1 basis-48 text-sm text-pretty text-foreground">
+        {first._tag === "failed"
+          ? first.problem
+          : m(canSignIn ? AVALON_CONNECT_AI.detail : avalonLeadNoModel(false).detail)}
+      </p>
+      {first._tag === "failed" ? (
+        <Button size="sm" variant="outline" onClick={first.retry}>
+          {m(AVALON_RETRY)}
+        </Button>
+      ) : canSignIn ? (
+        <Button size="sm" onClick={() => appAtomRegistry.set(avalonAiAccountsAtom, target)}>
+          {m(AVALON_CONNECT_AI.action)}
+        </Button>
+      ) : null}
+    </section>
   );
 }
 
