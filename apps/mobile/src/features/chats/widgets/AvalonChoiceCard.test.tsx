@@ -87,7 +87,7 @@ vi.mock("react-native", () => {
   return {
     Platform: { OS: "ios", select: (choices: { ios?: unknown }) => choices.ios },
     StyleSheet: { flatten: () => ({}), create: <T,>(styles: T) => styles },
-    useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }),
+    useWindowDimensions: () => ({ width: 390, height: 844, fontScale: harness.grows ? 1.3 : 1 }),
     Alert: { alert: () => {} },
     AccessibilityInfo: { announceForAccessibility: (line: string) => harness.announced.push(line) },
     AppState: { addEventListener: () => ({ remove: () => {} }) },
@@ -438,9 +438,9 @@ vi.mock("uniwind", () => ({
 vi.mock("@legendapp/list/react-native", () => ({ useViewabilityAmount: () => {} }));
 vi.mock("../state/avalonOutboxDelivery", () => ({ avalonOutbox: { deliver: () => {} } }));
 vi.mock("../components/AvalonAvatar", () => ({ AvalonAvatar: () => null }));
-vi.mock("../components/avalonTextGrows", () => ({
-  avalonLines: (lines: number) => (harness.grows ? undefined : lines),
-  useAvalonTextGrows: () => harness.grows,
+vi.mock("react-native-gesture-handler", () => ({
+  Gesture: {},
+  GestureDetector: ({ children }: Props) => children,
 }));
 vi.mock("../components/AvalonDocRefs", () => ({ AvalonDocRefs: () => null }));
 vi.mock("../state/avalonHookApp", () => ({ avalonHookApp: {} }));

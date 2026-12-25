@@ -16,17 +16,20 @@ import {
   AvalonWakeupId,
   type AvalonChatSummary,
 } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 type Row = { readonly key: string };
 
-const { drawn, source, stub, box, chatEnv } = vi.hoisted(() => {
+const { drawn, source, stub, box, chatEnv, phone } = vi.hoisted(() => {
   const nothing = () => null;
   const hook = () => ({});
+  const listeners = new Set<() => void>();
   return {
     /** How often each part of the open chat drew. */
     drawn: { screen: 0, list: 0, messages: 0, draft: 0 },
@@ -37,6 +40,28 @@ const { drawn, source, stub, box, chatEnv } = vi.hoisted(() => {
       shell: "full" as "full" | "chatOnly",
       hostMode: "ready" as "ready" | "noHost" | "unpaired" | "unauthorized",
       navigated: [] as Array<string>,
+    },
+    /** The phone around the open chat: whether it is in front, where the list is, what was read. */
+    phone: {
+      active: true,
+      listeners,
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => void listeners.delete(listener);
+      },
+      atEnd: true,
+      /** Every row is 100 tall but the last, in a list 300 tall. */
+      lastRow: 100,
+      /** Whether the list keeps itself pinned to its end. */
+      pinned: false,
+      settled: (): Promise<void> => Promise.resolve(),
+      scrolledTo: [] as Array<number>,
+      params: {} as { message?: string },
+      quotes: new Map<string, (() => void) | null>(),
+      marked: [] as Array<number>,
+      markRead: (_seq: number): unknown => null,
+      pages: [] as Array<number>,
+      readPage: (): Promise<unknown> => new Promise(() => {}),
     },
     box: ({ children }: { readonly children?: ReactNode }) => <div>{children}</div>,
     /** A module whose components draw nothing and whose hooks return nothing, bar the ones named. */
@@ -68,23 +93,46 @@ vi.mock("react-native", () =>
     useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }),
   }),
 );
-vi.mock("@legendapp/list/keyboard", () => ({
-  KeyboardAwareLegendList: (props: {
-    readonly data: ReadonlyArray<Row>;
-    readonly renderItem: (row: { readonly item: Row; readonly index: number }) => ReactNode;
-  }) => {
-    drawn.list += 1;
-    return props.data.map((item, index) => (
-      <div key={item.key}>{props.renderItem({ item, index })}</div>
-    ));
-  },
-}));
+vi.mock("@legendapp/list/keyboard", async () => {
+  const { useImperativeHandle } = await import("react");
+  return {
+    KeyboardAwareLegendList: (props: {
+      readonly ref: React.Ref<unknown>;
+      readonly data: ReadonlyArray<Row>;
+      readonly maintainScrollAtEnd: unknown;
+      readonly renderItem: (row: { readonly item: Row; readonly index: number }) => ReactNode;
+    }) => {
+      drawn.list += 1;
+      phone.pinned = props.maintainScrollAtEnd !== false;
+      useImperativeHandle(props.ref, () => ({
+        getState: () => ({
+          listen: () => () => {},
+          isAtEnd: phone.atEnd,
+          // A short feed is padded above its rows to fill the list.
+          contentLength: Math.max(300, (props.data.length - 1) * 100 + phone.lastRow),
+          scrollLength: 300,
+          positionAtIndex: (index: number) => index * 100,
+          sizeAtIndex: (index: number) => (index === props.data.length - 1 ? phone.lastRow : 100),
+        }),
+        scrollToIndex: async ({ index }: { readonly index: number }) => {
+          phone.scrolledTo.push(index);
+          await phone.settled();
+        },
+        scrollToOffset: async () => {},
+      }));
+      return props.data.map((item, index) => (
+        <div key={item.key}>{props.renderItem({ item, index })}</div>
+      ));
+    },
+  };
+});
 vi.mock("./components/AvalonMessageBubble", async (importOriginal) => {
   const real = await importOriginal<typeof import("./components/AvalonMessageBubble")>();
   return {
     ...real,
-    AvalonMessageBubble: () => {
+    AvalonMessageBubble: ({ row, replyQuote }: Parameters<typeof real.AvalonMessageBubble>[0]) => {
       drawn.messages += 1;
+      phone.quotes.set(row.message.messageId, replyQuote?.onOpen ?? null);
       return null;
     },
   };
@@ -105,7 +153,20 @@ vi.mock("./state/avalonClient", async () => {
   const read = Object.assign(() => unread, { permissionAtom: () => allowed });
   return {
     avalonClient: new Proxy<Record<string, unknown>>(
-      { chat: () => source.chat, inbox: () => source.inbox },
+      {
+        chat: () => source.chat,
+        inbox: () => source.inbox,
+        markRead: {
+          run: (_registry: unknown, { input }: { readonly input: { readonly seq: number } }) => {
+            phone.marked.push(input.seq);
+            return phone.markRead(input.seq);
+          },
+        },
+        readHistoryPage: (_environmentId: string, input: { readonly beforeSeq: number }) => {
+          phone.pages.push(input.beforeSeq);
+          return phone.readPage();
+        },
+      },
       { get: (target, key) => (typeof key === "string" && key in target ? target[key] : read) },
     ),
   };
@@ -142,17 +203,27 @@ vi.mock("./state/useAvalonHost", () => ({
   },
 }));
 vi.mock("@legendapp/list/react-native", () => stub());
-vi.mock("@react-navigation/native", () =>
-  stub({
+vi.mock("@react-navigation/native", async () => {
+  const { useSyncExternalStore } = await import("react");
+  return stub({
     useNavigation: () => ({
       goBack: () => {},
       navigate: (name: string) => chatEnv.navigated.push(name),
+      setParams: (params: { readonly message?: string }) => {
+        phone.params = params;
+        for (const listener of phone.listeners) listener();
+      },
     }),
-  }),
-);
+    useRoute: () => ({ params: useSyncExternalStore(phone.subscribe, () => phone.params) }),
+  });
+});
+vi.mock("react-native-gesture-handler", () => stub());
 vi.mock("../../lib/avalonOnly", () => ({ AVALON_ONLY: true }));
 vi.mock("react-native-keyboard-controller", () =>
-  stub({ KeyboardEvents: { addListener: () => ({ remove: () => {} }) } }),
+  stub({
+    KeyboardEvents: { addListener: () => ({ remove: () => {} }) },
+    KeyboardStickyView: box,
+  }),
 );
 vi.mock("react-native-reanimated", () => stub());
 vi.mock("react-native-safe-area-context", () => stub());
@@ -195,7 +266,14 @@ vi.mock("../../components/ui/FilePreviewModal", () => stub());
 vi.mock("../../components/ui/LoadingStrip", () => stub());
 vi.mock("../../components/ui/ScreenScrollView", () => ({ ScreenScrollView: box }));
 vi.mock("../../components/ui/useBarInset", () => stub());
-vi.mock("../../lib/appState", () => stub());
+vi.mock("../../lib/appState", async () => {
+  const { useSyncExternalStore } = await import("react");
+  const isAppActive = () => phone.active;
+  return stub({
+    isAppActive,
+    useAppActive: () => useSyncExternalStore(phone.subscribe, isAppActive),
+  });
+});
 vi.mock("../../lib/copyTextWithHaptic", () => stub());
 vi.mock("../../lib/root-stack-reset", () => stub());
 vi.mock("../../lib/sentImageHandoff", () => stub());
@@ -242,6 +320,12 @@ vi.mock("./components/AvalonScreenState", async () => {
   const { Button } = await import("../../components/ui/Button");
   const { avalonSignedOutView } = await import("./components/avalonSignedOutState");
   return stub({
+    AvalonMessageMissing: () => <p>missing</p>,
+    AvalonMessageSeeking: ({ state, onRetry }: Props) => (
+      <button type="button" onClick={onRetry as () => void}>
+        {String(state)}
+      </button>
+    ),
     AvalonSignedOutEmptyState: ({
       reason,
     }: {
@@ -311,6 +395,7 @@ vi.mock("./state/avalonHookApp", async () => {
 });
 vi.mock("./state/avalonChatStack", () => stub());
 vi.mock("./state/avalonHome", () => stub());
+vi.mock("./engine/importCalls", () => ({ useEngineMayImport: () => false }));
 vi.mock("./state/avalonRescueDraft", () => stub());
 vi.mock("./state/avalonWaiting", () => stub());
 vi.mock("./state/avalonWaitingWatcher", () => stub());
@@ -352,6 +437,182 @@ const summary = (chatId: string, lastSeq: number) =>
 const synced = <T,>(value: T) => AsyncResult.success({ value, live: true, savedAt: AT });
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+describe("what an open chat counts as read", () => {
+  const seqs = (from: number, to: number) =>
+    makeAvalonFixtureMessages(to)
+      .slice(from - 1)
+      .map((message) => ({ ...message, chatId: CHAT, orgId: AvalonOrgId.make("org-1") }));
+  type Messages = ReturnType<typeof seqs>;
+
+  beforeEach(() => {
+    Object.assign(phone, {
+      active: true,
+      atEnd: false,
+      lastRow: 100,
+      settled: () => Promise.resolve(),
+      params: {},
+      markRead: () => Effect.succeed({}),
+      readPage: () => new Promise(() => {}),
+    });
+    phone.listeners.clear();
+    for (const list of [phone.scrolledTo, phone.marked, phone.pages]) list.length = 0;
+    phone.quotes.clear();
+  });
+
+  async function openChat(messages: Messages, readSeq: number | null = null) {
+    const registry = source.registry as AtomRegistry.AtomRegistry;
+    const show = (next: Messages) => {
+      registry.set(
+        source.chat as Atom.Writable<unknown>,
+        synced({ ...emptyAvalonChat, messages: next, readSeq, contiguousSeq: next.at(-1)!.seq }),
+      );
+      registry.set(
+        source.inbox as Atom.Writable<unknown>,
+        synced({ chats: [{ ...summary(CHAT, next.at(-1)!.seq), unread: 2 }], waiting: [] }),
+      );
+    };
+    show(messages);
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    await act(async () =>
+      root.render(
+        <RegistryContext value={registry}>
+          <AvalonChatScreen
+            route={{ params: { environmentId: "env-1", orgId: "org-1", chatId: CHAT } }}
+          />
+        </RegistryContext>,
+      ),
+    );
+    return {
+      host,
+      arrive: (next: Messages) => act(async () => show(next)),
+      front: (active: boolean) =>
+        act(async () => {
+          phone.active = active;
+          for (const listener of phone.listeners) listener();
+        }),
+      [Symbol.asyncDispose]: () => act(async () => root.unmount()),
+    };
+  }
+
+  it("nothing while the phone is away, even as an earlier mark settles", async () => {
+    phone.active = false;
+    await using chat = await openChat(seqs(1, 6));
+    await chat.arrive(seqs(1, 7));
+    expect(phone.marked).toEqual([]);
+
+    let settle = (_answer: object) => {};
+    const settled = new Promise<object>((resolve) => (settle = resolve));
+    phone.markRead = () => Effect.promise(() => settled);
+    await chat.front(true);
+    expect(phone.marked).toEqual([7]);
+
+    await chat.front(false);
+    await chat.arrive(seqs(1, 8));
+    phone.markRead = () => Effect.succeed({});
+    await act(async () => settle({}));
+    expect(phone.marked).toEqual([7]);
+
+    await chat.front(true);
+    expect(phone.marked).toEqual([7, 8]);
+  });
+
+  it("not the newer messages when it opens on an older one, but all when it opens on the newest", async () => {
+    phone.params = { message: "fixture-1" };
+    {
+      await using chat = await openChat(seqs(1, 9));
+      await chat.arrive(seqs(1, 10));
+      expect(phone.scrolledTo).toHaveLength(1);
+      expect(phone.marked).toEqual([]);
+    }
+    phone.atEnd = true;
+    // Newest in a long chat, one that fills most of the screen, and one in a chat that fits it.
+    for (const [newest, lastRow] of [
+      [9, 100],
+      [9, 280],
+      [2, 50],
+    ] as const) {
+      Object.assign(phone, { params: { message: `fixture-${newest}` }, lastRow });
+      phone.marked.length = 0;
+      await using _newest = await openChat(seqs(1, newest));
+      expect(phone.marked).toEqual([newest]);
+    }
+  });
+
+  // Three rows from the end and placed 0.45 down, or six unread rows: the end is out of sight.
+  it.each([
+    ["an older message", { message: "fixture-7" }, null],
+    ["the New line", {}, 3],
+  ])("not the end when it opens on %s and the list still says it is there", async (...opened) => {
+    const [, params, readSeq] = opened;
+    Object.assign(phone, { atEnd: true, params });
+    await using _chat = await openChat(seqs(1, 9), readSeq);
+    expect(phone.scrolledTo).toHaveLength(1);
+    expect(phone.pinned).toBe(false);
+    expect(phone.marked).toEqual([]);
+  });
+
+  it.each([
+    ["read back for", "fixture-3", [30]],
+    ["loaded", "fixture-31", []],
+  ])("keeps to a tapped quote, %s, when the opening scroll settles late", async (...tapped) => {
+    const [, replyTo, pages] = tapped;
+    let settle = () => {};
+    const late = new Promise<void>((resolve) => (settle = resolve));
+    Object.assign(phone, { atEnd: true, params: { message: "fixture-36" }, settled: () => late });
+    const messages = seqs(30, 36).map((message, at) =>
+      at === 6 ? { ...message, replyTo: replyTo as typeof message.messageId } : message,
+    );
+    await using _chat = await openChat(messages);
+    await act(async () => phone.quotes.get("fixture-36")!());
+    expect(phone.pages).toEqual(pages);
+    await act(async () => settle());
+    expect(phone.pinned).toBe(false);
+    expect(phone.marked).toEqual([]);
+  });
+
+  it("nothing while a tapped quote is read back for, and says when it is gone", async () => {
+    const messages = seqs(30, 36).map((message, at) =>
+      at === 6 ? { ...message, replyTo: "fixture-3" as typeof message.messageId } : message,
+    );
+    await using chat = await openChat(messages);
+    phone.marked.length = 0;
+    let fail = (_exit: unknown) => {};
+    phone.readPage = () => new Promise((resolve) => (fail = resolve));
+    await act(async () => phone.quotes.get("fixture-36")?.());
+    expect(phone.pages).toEqual([30]);
+    expect(chat.host.textContent).toContain("reading");
+    await chat.arrive([...messages, ...seqs(37, 37)]);
+    expect(phone.marked).toEqual([]);
+
+    await act(async () => fail(Exit.fail("offline")));
+    expect(chat.host.textContent).toContain("failed");
+
+    phone.readPage = async () =>
+      Exit.succeed({ messages: seqs(1, 29).slice(4), widgets: [], hasMore: false });
+    await act(async () => chat.host.querySelector("button")!.click());
+    expect(phone.pages).toEqual([30, 30]);
+    expect(chat.host.textContent).toContain("missing");
+    expect(phone.scrolledTo).toEqual([]);
+  });
+
+  it("goes to a loaded quote from where it is now, not from where it was when its row drew", async () => {
+    const messages = seqs(30, 36).map((message, at) =>
+      at === 6 ? { ...message, replyTo: "fixture-10" as typeof message.messageId } : message,
+    );
+    await using chat = await openChat(messages);
+    const tap = phone.quotes.get("fixture-36")!;
+    phone.readPage = async () =>
+      Exit.succeed({ messages: seqs(1, 29), widgets: [], hasMore: false });
+    await act(async () => tap());
+    expect(phone.scrolledTo).toHaveLength(1);
+    await act(async () => tap());
+    expect(phone.scrolledTo).toEqual([phone.scrolledTo[0], phone.scrolledTo[0]]);
+    expect(phone.pages).toEqual([30]);
+    expect(chat.host.textContent).not.toContain("missing");
+  });
+});
 
 it("draws a streaming reply in its own row and ignores other chats' inbox news", async () => {
   const registry = source.registry as AtomRegistry.AtomRegistry;

@@ -270,16 +270,17 @@ function avalonIsBreakoutChat(row: AvalonChatListRow): boolean {
 }
 
 /**
- * The few chats on top and the rest settled. A chat stays up while unread, waiting, working,
- * younger than `settleAfterHours` (a new one too), or in `keptUp` (so nothing moves under a finger); an open
- * task's chat too, so one just written in doesn't vanish, while a done task's settles at once. The main
- * agent is the host's `teamAgentId`, never matched by name.
+ * The few chats on top and the rest settled. `keptUp` holds a row where a finger may be; an open
+ * task's chat stays up and a done one's settles at once, but `unsent` always stays up, so a failed
+ * message is never folded away. The main agent is the host's `teamAgentId`, never matched by name.
  */
 export function avalonChatListFold(
   rows: ReadonlyArray<AvalonChatListRow>,
   options: {
     readonly mainAgentId: AvalonAgentId | null;
     readonly keptUp?: ReadonlySet<AvalonChatId>;
+    /** Chats holding a message this device hasn't sent (`avalonOutbox.unsentChatsAtom`). */
+    readonly unsent?: ReadonlySet<string>;
     /** Epoch ms used to measure each chat's newest message age. */
     readonly now: number;
     /** Hours after a chat's newest message before a read chat settles; defaults to 12. */
@@ -317,6 +318,7 @@ export function avalonChatListFold(
     return true;
   };
   const comesUp = (row: AvalonChatListRow) => {
+    if (options.unsent?.has(row.chat.chatId) === true) return true;
     if (taskSettled(row)) return false;
     return (
       row.view.unread > 0 ||

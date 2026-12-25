@@ -57,6 +57,8 @@ export function AvalonChatRow(props: {
   readonly mute?: AvalonChatRowMute;
   /** Messages this phone keeps to send after the agent's reply: "2 waiting" or "2 held". */
   readonly waiting?: string | null;
+  /** Messages that failed or got stuck on their way from here (`avalonUndelivered`); said first. */
+  readonly undelivered?: { readonly failed: boolean; readonly text: string } | null;
   /** The first line of what this person typed here and hasn't sent (`avalonChatDraftLine`). */
   readonly draft?: string | null;
   /** Thread waiting status from `avalonChatListGroups`; unset outside the grouped inbox. */
@@ -138,7 +140,18 @@ export function AvalonChatRow(props: {
           )}
         </View>
         <View className="flex-row items-center gap-2">
-          {row.retired ? (
+          {props.undelivered != null ? (
+            <Text
+              textRole="footnote"
+              numberOfLines={avalonLines(1, grows)}
+              className={cn(
+                "min-w-0 flex-1 font-t3-medium",
+                props.undelivered.failed ? "text-danger-foreground" : "text-warning-foreground",
+              )}
+            >
+              {props.undelivered.text}
+            </Text>
+          ) : row.retired ? (
             // A retired agent's chat is kept to read; its last line would look like a live one.
             <Text
               textRole="footnote"

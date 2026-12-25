@@ -1,4 +1,4 @@
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { AVALON_AGENT_CHANGES } from "@t3tools/client-runtime/avalon/avalonAgentPage";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
@@ -11,16 +11,18 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import { AvalonOrgId, type EnvironmentId, type AvalonMessage } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useState } from "react";
-import { View } from "react-native";
+import { ScrollView, useWindowDimensions, View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
+import { IconButton } from "../../../components/ui/IconButton";
 import { ListSection } from "../../../components/ui/ListSection";
 import { RowPressable } from "../../../components/ui/RowPressable";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { avalonClient } from "../state/avalonClient";
 import { useAvalonOpenTarget } from "./AvalonMessagePage";
 import { AvalonPlainSheet } from "./AvalonPlainSheet";
+import { useAvalonBottomInset } from "./AvalonScrollView";
 
 /** The changes one agent reply's turn made, each opening its entry, with Undo where Avalon can. */
 export function AvalonTurnReceiptSheet(props: {
@@ -31,6 +33,9 @@ export function AvalonTurnReceiptSheet(props: {
   readonly onClose: () => void;
 }) {
   const m = useMessages();
+  const gt = useGT();
+  const { height } = useWindowDimensions();
+  const bottomInset = useAvalonBottomInset();
   const { message, environmentId, onClose } = props;
   const orgId = AvalonOrgId.make(message.orgId);
   const openTarget = useAvalonOpenTarget(environmentId, message.orgId);
@@ -62,75 +67,97 @@ export function AvalonTurnReceiptSheet(props: {
   };
   return (
     <AvalonPlainSheet title={AVALON_TURN_RECEIPT_LABEL} onClose={onClose}>
-      <View className="gap-4 px-4 pt-7 pb-10">
-        <ListSection title={AVALON_TURN_RECEIPT_LABEL}>
-          {rows.map((row, index) => {
-            const undone = row.undo === "undone";
-            const what = undone ? `${row.what} · ${AVALON_AGENT_CHANGES.undone}` : row.what;
-            return (
-              <View
-                key={row.id}
-                className={index === 0 ? undefined : "border-t border-border-subtle"}
-              >
-                <RowPressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`${row.title}, ${what}`}
-                  onPress={() => {
-                    onClose();
-                    openTarget({ _tag: "record", key: row.key, kind: row.kind, space: row.space });
-                  }}
-                  className="bg-grouped-card"
+      {/* As in the Stop sheet: Android sheet drags follow the first scrolling view, so it comes first in a reversed column. */}
+      <View collapsable={false} className="flex-col-reverse" style={{ maxHeight: height * 0.8 }}>
+        <ScrollView
+          nestedScrollEnabled
+          className="shrink grow-0"
+          contentContainerClassName="px-4 pt-1"
+          contentContainerStyle={{ paddingBottom: 40 + bottomInset }}
+        >
+          <ListSection>
+            {rows.map((row, index) => {
+              const undone = row.undo === "undone";
+              const what = undone ? `${row.what} · ${AVALON_AGENT_CHANGES.undone}` : row.what;
+              return (
+                <View
+                  key={row.id}
+                  className={index === 0 ? undefined : "border-t border-border-subtle"}
                 >
-                  <View className="min-w-0 gap-1 px-4 py-3">
-                    <View className="min-w-0 flex-row gap-2">
-                      <Text
-                        textRole="body"
-                        numberOfLines={1}
-                        className="min-w-0 flex-1 text-foreground"
-                      >
-                        {row.title}
+                  <RowPressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`${row.title}, ${what}`}
+                    onPress={() => {
+                      onClose();
+                      openTarget({
+                        _tag: "record",
+                        key: row.key,
+                        kind: row.kind,
+                        space: row.space,
+                      });
+                    }}
+                    className="bg-grouped-card"
+                  >
+                    <View className="min-w-0 gap-1 px-4 py-3">
+                      <View className="min-w-0 flex-row gap-2">
+                        <Text
+                          textRole="body"
+                          numberOfLines={1}
+                          className="min-w-0 flex-1 text-foreground"
+                        >
+                          {row.title}
+                        </Text>
+                      </View>
+                      <Text textRole="footnote" className="text-foreground-muted">
+                        {what}
                       </Text>
                     </View>
-                    <Text textRole="footnote" className="text-foreground-muted">
-                      {what}
-                    </Text>
-                  </View>
-                </RowPressable>
-                {row.undo === "undo" && canUndo ? (
-                  <View className="flex-row items-center gap-3 px-4 pb-3">
-                    <Button
-                      tone="outline"
-                      size="compact"
-                      label={
-                        busy === row.id ? AVALON_AGENT_CHANGES.undoing : AVALON_AGENT_CHANGES.undo
-                      }
-                      accessibilityLabel={`${AVALON_AGENT_CHANGES.undo} ${row.title}: ${row.what}`}
-                      loading={busy === row.id}
-                      disabled={busy !== null || !props.connected}
-                      onPress={() => void run(row)}
-                    />
-                    {refused?.id === row.id ? (
-                      <Text
-                        textRole="footnote"
-                        accessibilityLiveRegion="polite"
-                        className="min-w-0 flex-1 text-foreground-muted"
-                      >
-                        {refused.text}
-                      </Text>
-                    ) : null}
-                  </View>
-                ) : null}
+                  </RowPressable>
+                  {row.undo === "undo" && canUndo ? (
+                    <View className="flex-row items-center gap-3 px-4 pb-3">
+                      <Button
+                        tone="outline"
+                        size="compact"
+                        label={
+                          busy === row.id ? AVALON_AGENT_CHANGES.undoing : AVALON_AGENT_CHANGES.undo
+                        }
+                        accessibilityLabel={`${AVALON_AGENT_CHANGES.undo} ${row.title}: ${row.what}`}
+                        loading={busy === row.id}
+                        disabled={busy !== null || !props.connected}
+                        onPress={() => void run(row)}
+                      />
+                      {refused?.id === row.id ? (
+                        <Text
+                          textRole="footnote"
+                          accessibilityLiveRegion="polite"
+                          className="min-w-0 flex-1 text-foreground-muted"
+                        >
+                          {refused.text}
+                        </Text>
+                      ) : null}
+                    </View>
+                  ) : null}
+                </View>
+              );
+            })}
+            {more === null ? null : (
+              <View className="border-t border-border-subtle px-4 py-3">
+                <Text textRole="footnote" className="text-foreground-muted">
+                  {more}
+                </Text>
               </View>
-            );
-          })}
-          {more === null ? null : (
-            <View className="border-t border-border-subtle px-4 py-3">
-              <Text textRole="footnote" className="text-foreground-muted">
-                {more}
-              </Text>
-            </View>
-          )}
-        </ListSection>
+            )}
+          </ListSection>
+        </ScrollView>
+        <View className="flex-row items-center gap-2 pt-3 pr-2 pb-1 pl-5">
+          <Text
+            accessibilityRole="header"
+            className="min-w-0 flex-1 font-t3-bold text-lg text-foreground"
+          >
+            {AVALON_TURN_RECEIPT_LABEL}
+          </Text>
+          <IconButton icon="xmark" accessibilityLabel={gt`Close`} onPress={onClose} />
+        </View>
       </View>
     </AvalonPlainSheet>
   );

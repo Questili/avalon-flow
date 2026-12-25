@@ -103,7 +103,9 @@ import {
   type AvalonInboxScreenState,
 } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import { useNowMinuteMs } from "../../lib/clock";
+import { avalonUndelivered } from "@t3tools/client-runtime/avalon/avalonOutbox";
 import { avalonClient } from "./state/avalonClient";
+import { avalonOutbox } from "./state/avalonOutboxDelivery";
 import { useAvalonRowTime } from "./state/useAvalonRowTime";
 import { avalonWaiting } from "./state/avalonWaiting";
 import { useAvalonWaitingCount } from "@t3tools/client-runtime/avalon/react/avalonWaitingHooks";
@@ -719,6 +721,7 @@ function AvalonChatsFoldedList(props: {
   const focused = useIsFocused();
   const active = useAppActive();
   const inView = focused && active;
+  const unsent = useAtomValue(avalonOutbox.unsentChatsAtom(state.environmentId));
   const [kept, setKept] = useState(() => ({
     inView: false,
     settleAfterHours: props.settleAfterHours,
@@ -731,6 +734,7 @@ function AvalonChatsFoldedList(props: {
   const fold = avalonChatListFold(props.rows, {
     mainAgentId: props.mainAgentId,
     keptUp: refold ? NOBODY_KEPT : kept.ids,
+    unsent,
     now: foldNow,
     settleAfterHours: props.settleAfterHours,
   });
@@ -870,6 +874,7 @@ function AvalonChatsFoldedList(props: {
                 <AvalonCompanyChatRow
                   row={item.row}
                   environmentId={state.environmentId}
+                  connected={state.connected}
                   me={props.directory.me}
                   onPress={() => onOpenChat(item.row.chat.chatId)}
                   {...(item.status === undefined ? {} : { status: item.status })}
@@ -882,6 +887,7 @@ function AvalonChatsFoldedList(props: {
                 <AvalonListChatRow
                   row={item.row}
                   environmentId={state.environmentId}
+                  connected={state.connected}
                   onPress={() => onOpenChat(item.row.chat.chatId)}
                   {...(item.status === undefined ? {} : { status: item.status })}
                   {...(item.stalledReason === undefined
@@ -973,6 +979,25 @@ function AvalonAgentsToMessage(props: {
   );
 }
 
+/** What stopped on its way from this phone in a chat, for its row; opening the chat has the ways on. */
+function useAvalonUndelivered(
+  environmentId: EnvironmentId,
+  chat: AvalonChatListRow["chat"],
+  connected: boolean,
+) {
+  const entries = useAtomValue(avalonOutbox.chatAtom(environmentId, chat.chatId));
+  const now = useNowMinuteMs(entries.length > 0);
+  const gt = useGT();
+  const stopped = avalonUndelivered(
+    entries,
+    { connected, now, lastMessageId: chat.lastMessage?.clientMessageId },
+    useMessages(),
+  );
+  if (stopped === null) return null;
+  const { count, failed } = stopped;
+  return { failed, text: count === 1 ? stopped.text : gt`Messages not sent: ${{ count }}` };
+}
+
 /**
  * The unsent draft a row shows in its last line, and says: not on a retired agent's chat, which
  * takes no messages, nor where messages kept waiting to send already stand in for that line.
@@ -987,6 +1012,7 @@ function useAvalonDraftShown(row: AvalonChatListRow, waiting: string | null, typ
 function AvalonListChatRow(props: {
   readonly row: AvalonChatListRow;
   readonly environmentId: EnvironmentId;
+  readonly connected: boolean;
   readonly onPress: () => void;
   readonly status?: AvalonThreadStatus;
   readonly stalledReason?: string;
@@ -998,6 +1024,7 @@ function AvalonListChatRow(props: {
     environmentId: props.environmentId,
     chatId: props.row.chat.chatId,
   });
+  const undelivered = useAvalonUndelivered(props.environmentId, props.row.chat, props.connected);
   const time = useAvalonRowTime(props.row.view.sentAt);
   const typed = useAvalonChatDraftLine(
     props.environmentId,
@@ -1005,12 +1032,17 @@ function AvalonListChatRow(props: {
     props.row.chat.chatId,
   );
   const draft = useAvalonDraftShown(props.row, waiting, typed);
-  const label = avalonChatListRowLabel(props.row, () => time ?? "", draft.said);
+  const label = avalonChatListRowLabel(
+    props.row,
+    () => time ?? "",
+    undelivered?.text ?? draft.said,
+  );
   return (
     <AvalonChatRow
       row={props.row}
       time={time}
       waiting={waiting}
+      undelivered={undelivered}
       draft={draft.line}
       accessibilityLabel={waiting === null ? label : `${label}, ${waiting}`}
       onPress={props.onPress}
@@ -1027,6 +1059,7 @@ function AvalonListChatRow(props: {
 function AvalonCompanyChatRow(props: {
   readonly row: AvalonChatListRow;
   readonly environmentId: EnvironmentId;
+  readonly connected: boolean;
   readonly me: ReadonlySet<string>;
   readonly onPress: () => void;
   readonly status?: AvalonThreadStatus;
@@ -1044,6 +1077,7 @@ function AvalonCompanyChatRow(props: {
     ),
   )?.members;
   const roomLine = members === undefined ? null : avalonRoomLine(members, props.me);
+  const undelivered = useAvalonUndelivered(props.environmentId, props.row.chat, props.connected);
   const time = useAvalonRowTime(props.row.view.sentAt);
   const typed = useAvalonChatDraftLine(
     props.environmentId,
@@ -1056,9 +1090,10 @@ function AvalonCompanyChatRow(props: {
       row={props.row}
       time={time}
       roomLine={roomLine}
+      undelivered={undelivered}
       draft={draft.line}
       accessibilityLabel={[
-        avalonChatListRowLabel(props.row, () => time ?? "", draft.said),
+        avalonChatListRowLabel(props.row, () => time ?? "", undelivered?.text ?? draft.said),
         roomLine,
       ]
         .filter((part) => part !== null)
