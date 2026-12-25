@@ -16,10 +16,9 @@ import {
 import { addDays } from "../../dayText.ts";
 import { DAY_MS } from "../../durations.ts";
 import { outsideSource } from "../../lead/OutsideContent.ts";
-import { homeCurrency } from "../../work/companyProfile.ts";
 import { currencyDigits } from "../../work/money.ts";
 import { fold } from "../../work/nameMatch.ts";
-import { effectiveRates } from "../../work/referenceRates.ts";
+import { perEuroOn } from "../../work/referenceRates.ts";
 import { systemWho } from "../service/chatRefs.ts";
 import { paidThemselves } from "../service/ownPaid.ts";
 import { rightsOf } from "../service/rights.ts";
@@ -403,34 +402,30 @@ type Edge = {
 const KIND = 10;
 /** A card adds its own few percent to the day's rate. */
 const RATE_PERCENT = 10;
-/** Whether two amounts in two currencies are about the same on a day, where the company has rates. */
-const makeWorth = Effect.fn("SpaceFeeds.makeWorth")(function* (orgId: AvalonOrgId) {
-  const home = yield* homeCurrency(orgId);
+/** Whether two amounts in two currencies are about the same on a day, where the host holds rates. */
+const makeWorth = () => {
   const held = new Map<string, number | undefined>();
-  const inHome = Effect.fn("SpaceFeeds.worthInHome")(function* (
+  const inEuros = Effect.fn("SpaceFeeds.inEuros")(function* (
     { minor, currency }: Pick<Near, "minor" | "currency">,
     day: string,
   ) {
     if (minor === null || currency === null) return undefined;
     const key = `${currency} ${day}`;
-    if (currency !== home && !held.has(key)) {
-      const [found] = (yield* effectiveRates(orgId, home, [currency], day)).rates;
-      held.set(key, found === undefined ? undefined : Number(found.rate));
-    }
-    const rate = currency === home ? 1 : held.get(key);
-    return rate === undefined ? undefined : (minor / 10 ** currencyDigits(currency)) * rate;
+    if (!held.has(key)) held.set(key, yield* perEuroOn(currency, day));
+    const per = held.get(key);
+    return per === undefined ? undefined : minor / 10 ** currencyDigits(currency) / per;
   });
   return Effect.fn("SpaceFeeds.isWorth")(function* (
     one: Money,
     other: Pick<Near, "minor" | "currency">,
     day: string,
   ) {
-    const [a, b] = [yield* inHome(one, day), yield* inHome(other, day)];
+    const [a, b] = [yield* inEuros(one, day), yield* inEuros(other, day)];
     return a === undefined || b === undefined
       ? undefined
       : Math.abs(a - b) * 100 <= Math.max(Math.abs(a), Math.abs(b)) * RATE_PERCENT;
   });
-});
+};
 /**
  * Lines that a record in another currency may be, when it could as well be the line beside it: by
  * its place, with that record. One the day's rate picks out keeps the record, and the rest may be it.
@@ -563,7 +558,7 @@ export const countedLines = Effect.fn("SpaceFeeds.countedLines")(function* (
     ]);
   for (const one of yield* billsNear(orgId, systemWho(), target, from, to))
     for (const day of new Set(one.days)) byDay.set(day, [...(byDay.get(day) ?? []), one]);
-  const isWorth = yield* makeWorth(orgId);
+  const isWorth = makeWorth();
   const edgesOf = Effect.fn("SpaceFeeds.edgesOf")(function* (line: (typeof lines)[number]) {
     const found = new Map<string, Edge>();
     for (let apart = -POSTED; apart <= DAYS; apart += 1)
@@ -630,7 +625,7 @@ export const tookOut = Effect.fn("SpaceFeeds.tookOut")(function* (
       AND i.state = 'skipped' AND i.why = ${TAKEN_OUT} AND i.shop IS NOT NULL
       AND ((i.minor = ${minor} AND i.currency = ${currency}) OR i.currency <> ${currency})
       AND i.day BETWEEN ${addDays(day, -DAYS)} AND ${addDays(day, POSTED)}`;
-  const isWorth = yield* makeWorth(orgId);
+  const isWorth = makeWorth();
   for (const row of rows) {
     if (!isOneShop(shop, row.shop) || Math.sign(row.minor) !== Math.sign(minor)) continue;
     if (row.currency === currency || (yield* isWorth(charge, row, day)) !== false) return true;
