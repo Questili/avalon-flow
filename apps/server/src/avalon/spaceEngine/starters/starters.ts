@@ -48,7 +48,7 @@ export const STARTER_WORDS: Readonly<Record<(typeof STARTERS)[number], string>> 
   spending: "Bills to pay, what was paid, and subscriptions.",
   bank: "Your accounts, and statements matched to payments.",
   plans: "Budgets, goals and dates to keep an eye on.",
-  overview: "Invoices, Spending and Bank in one place.",
+  overview: "What comes in, what goes out, and what is in the bank.",
 };
 
 /** What any group may keep, a family or a school as much as a business, is offered first. */

@@ -638,7 +638,12 @@ const saysNoMore = (room: Room, outline: SpaceOutline, parts: ReadonlyArray<Aval
       ...(block.figures ?? [])
         .map((one) => figureRef(outline.space, one))
         .filter(({ key }) => room.rights.figure(key))
-        .map(({ fromSpace }) => fromSpace),
+        // One of its own is worked out from its parts' records, so those say where it comes from.
+        .flatMap(({ fromSpace, key }) =>
+          fromSpace === outline.space
+            ? topAggs(room.c.figures[key]!.node).map((agg) => homeOf(room, agg.kind)?.space)
+            : [fromSpace],
+        ),
     ]),
   );
   return from.every((space) => space === only.space);

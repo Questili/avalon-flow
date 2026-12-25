@@ -725,7 +725,7 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
         if (barsBlock?._tag === "bars")
           assert.sameMembers(
             barsBlock.series.map((one) => one.from),
-            ["Invoices", "Spending"],
+            [undefined, "Spending"],
           );
         // Opening a record from overview uses its home Space's record screen.
         const openedInv = yield* page("rhea", "overview", openInv);
@@ -817,7 +817,12 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
         const devLists = devOverview.blocks.flatMap((block) =>
           block._tag === "list" ? [block.id] : [],
         );
-        assert.sameMembers(devLists, ["home.owed", "home.coming_in", "home.recent_in"]);
+        assert.sameMembers(devLists, [
+          "home.owed",
+          "home.coming_in",
+          "home.recent_in",
+          "home.income",
+        ]);
         assert.strictEqual(
           (yield* Effect.flip(
             engine.list(as("dev"), {
