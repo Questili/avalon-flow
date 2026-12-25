@@ -39,9 +39,15 @@ export function useAvalonAiAccounts(environment: EnvironmentPresentation) {
   return {
     loaded: loaded != null,
     readOnly: access.kind !== "editable",
-    shown: (loaded ?? EMPTY_SERVER_PROVIDERS).filter((provider) =>
-      avalonAgentDriverAllowed(provider.driver, settings.avalonNonClaudeAgents),
-    ),
+    // Claude first: the others are there only once an owner lets agents use them.
+    shown: (loaded ?? EMPTY_SERVER_PROVIDERS)
+      .filter((provider) =>
+        avalonAgentDriverAllowed(provider.driver, settings.avalonNonClaudeAgents),
+      )
+      .toSorted(
+        (one, other) =>
+          Number(other.driver === "claudeAgent") - Number(one.driver === "claudeAgent"),
+      ),
   };
 }
 

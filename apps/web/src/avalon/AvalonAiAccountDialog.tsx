@@ -45,14 +45,16 @@ function AiAccounts({ environment }: { readonly environment: EnvironmentPresenta
       <DialogPopup className="max-w-md" data-avalon-ai-accounts="">
         <DialogHeader>
           <DialogTitle>{m(AVALON_CONNECT_AI.action)}</DialogTitle>
-          {loaded && ready.length === 0 ? (
+          {loaded ? (
             <DialogDescription>
-              {gt`Ask whoever runs ${{ environment: environment.label }} to set up an AI account there.`}
+              {ready.length === 0
+                ? gt`Ask whoever runs ${{ environment: environment.label }} to set up an AI account there.`
+                : gt`Your agents run on your own AI account. Sign in to one.`}
             </DialogDescription>
           ) : null}
         </DialogHeader>
         <DialogPanel>
-          <SettingsGroup variant="plain">
+          <SettingsGroup variant="plain" className="-mx-3 sm:-mx-4">
             {ready.map((provider) => (
               <ProviderAuthenticationSection
                 key={provider.instanceId}
