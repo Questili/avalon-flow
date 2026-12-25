@@ -68,7 +68,7 @@ kinds:
     title: what
     words: { one: Goal, many: Goals, add: New goal }
     currency: own
-    asks: [what, counts, target_number, target_money, due]
+    asks: [what, counts, target_number, target_money, starts, due]
     fields:
       what: { words: Goal, type: text, need: true }
       counts:

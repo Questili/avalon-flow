@@ -16,7 +16,7 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
   overview: [["c69c2147ed45d766", null]],
   plans: [
     [
-      "e3b7734966a78a87",
+      "b2a0f0aff5ac5d88",
       msg("Adding a date asks only what, when and who. What was filed now says done."),
     ],
     ["92b2249d3d1f108e", msg("What you filed, reached or stopped watching now has its own list.")],
