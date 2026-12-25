@@ -1122,6 +1122,32 @@ const sameRefs = (
 ) => stored.length === asked.length && stored.every((ref, index) => sameRef(ref, asked[index]));
 const refRefused = (message: string) => new AvalonChatError({ reason: "not_allowed", message });
 
+// A card with no words of its own, once closed (answered, replaced, run out), is Avalon's status
+// of it, not a message: it leaves the unread count. A card that carries words still counts. Avalon's
+// notice leaves it once what it waited on is resolved (the trouble is over).
+const notStatusLine = (
+  sql: SqlClient.SqlClient,
+) => sql`NOT ${computerNotice(sql)} AND NOT (avalon_messages.body = '' AND EXISTS (SELECT 1 FROM avalon_widgets w
+ WHERE w.org_id = avalon_messages.org_id AND w.message_id = avalon_messages.message_id
+ AND w.closed_at IS NOT NULL))
+ AND NOT (avalon_messages.author_kind = 'system' AND EXISTS (SELECT 1 FROM avalon_waiting n
+ WHERE n.org_id = avalon_messages.org_id AND n.message_id = avalon_messages.message_id
+ AND n.widget_id IS NULL AND n.resolved_at IS NOT NULL))`;
+
+/** Unread by this member, optionally only as far as a notification covered. */
+export const unreadMessagesFor = (
+  sql: SqlClient.SqlClient,
+  input: MemberScope,
+  through?: number | null,
+) => sql`avalon_messages.org_id = ${input.orgId} AND avalon_messages.chat_id = ${input.chatId}
+ AND avalon_messages.status = 'posted' AND avalon_messages.silent = 0 AND ${notStatusLine(sql)}
+ AND (avalon_messages.author_member_id IS NULL OR avalon_messages.author_member_id != ${input.memberId})
+ AND ${readableBy(sql, input.orgId, input.memberId)}
+ AND avalon_messages.seq > COALESCE((SELECT last_read_seq FROM avalon_read_state WHERE org_id = ${input.orgId}
+ AND chat_id = ${input.chatId} AND member_id = ${input.memberId}), 0)
+ AND avalon_messages.seq > (SELECT cleared_seq FROM avalon_chats WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId})
+ ${through == null ? sql`` : sql`AND avalon_messages.seq <= ${through}`}`;
+
 const make = Effect.gen(function* () {
   const columns = messageColumns;
   const sql = yield* SqlClient.SqlClient;
@@ -1810,15 +1836,6 @@ const make = Effect.gen(function* () {
     },
     Effect.mapError(toRepositoryError("AvalonChatRepository.addWaiting")),
   );
-  // A card with no words of its own, once closed (answered, replaced, run out), is Avalon's status
-  // of it, not a message: it leaves the unread count. A card that carries words still counts. Avalon's
-  // notice leaves it once what it waited on is resolved (the trouble is over).
-  const notStatusLine = sql`NOT ${computerNotice(sql)} AND NOT (avalon_messages.body = '' AND EXISTS (SELECT 1 FROM avalon_widgets w
- WHERE w.org_id = avalon_messages.org_id AND w.message_id = avalon_messages.message_id
- AND w.closed_at IS NOT NULL))
- AND NOT (avalon_messages.author_kind = 'system' AND EXISTS (SELECT 1 FROM avalon_waiting n
- WHERE n.org_id = avalon_messages.org_id AND n.message_id = avalon_messages.message_id
- AND n.widget_id IS NULL AND n.resolved_at IS NOT NULL))`;
   // `unreadCount` for each of a person's chats in one read, each from its own member row's join.
   const unreadByChat = Effect.fn("AvalonChatRepository.unreadByChat")(function* (
     input: Scope & { readonly personId: AvalonPersonId },
@@ -1833,9 +1850,10 @@ const make = Effect.gen(function* () {
  COUNT(avalon_messages.message_id) AS count, c.team_id AS "teamId", c.task_record_id AS "taskRecordId"
  FROM avalon_chat_members m JOIN avalon_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id
  LEFT JOIN avalon_messages ON avalon_messages.org_id = m.org_id AND avalon_messages.chat_id = m.chat_id
- AND avalon_messages.status = 'posted' AND avalon_messages.silent = 0 AND ${notStatusLine}
+ AND avalon_messages.status = 'posted' AND avalon_messages.silent = 0 AND ${notStatusLine(sql)}
  AND (avalon_messages.author_member_id IS NULL OR avalon_messages.author_member_id != m.member_id)
  AND ${readableFrom(sql, input.orgId, sql`COALESCE(m.joined_seq, 0)`)}
+ AND avalon_messages.seq > c.cleared_seq
  AND avalon_messages.seq > COALESCE((SELECT r.last_read_seq FROM avalon_read_state r WHERE r.org_id = m.org_id
  AND r.chat_id = m.chat_id AND r.member_id = m.member_id), 0)
  WHERE m.org_id = ${input.orgId} AND m.person_id = ${input.personId} AND m.principal_kind = 'person'
@@ -1883,13 +1901,8 @@ const make = Effect.gen(function* () {
       const row = yield* SqlSchema.findOneOption({
         Request: Schema.Unknown,
         Result: Schema.Struct({ count: NonNegativeInt }),
-        execute:
-          () => sql`SELECT COUNT(*) AS count FROM avalon_messages WHERE org_id = ${input.orgId}
- AND chat_id = ${input.chatId} AND status = 'posted' AND silent = 0 AND ${notStatusLine}
- AND (author_member_id IS NULL OR author_member_id != ${input.memberId})
- AND ${readableBy(sql, input.orgId, input.memberId)}
- AND seq > COALESCE((SELECT last_read_seq FROM avalon_read_state WHERE org_id = ${input.orgId}
- AND chat_id = ${input.chatId} AND member_id = ${input.memberId}), 0)`,
+        execute: () =>
+          sql`SELECT COUNT(*) AS count FROM avalon_messages WHERE ${unreadMessagesFor(sql, input)}`,
       })(input).pipe(NodeSqliteClient.readOnly);
       return Option.isSome(row) ? row.value.count : 0;
     },
@@ -3391,7 +3404,7 @@ const make = Effect.gen(function* () {
       function* (input) {
         const [last] = yield* sql<{ seq: number | null }>`SELECT MAX(avalon_messages.seq) AS seq
  FROM avalon_chat_members m JOIN avalon_messages ON avalon_messages.org_id = m.org_id AND avalon_messages.chat_id = m.chat_id
- AND avalon_messages.status = 'posted' AND avalon_messages.silent = 0 AND ${notStatusLine}
+ AND avalon_messages.status = 'posted' AND avalon_messages.silent = 0 AND ${notStatusLine(sql)}
  AND (avalon_messages.author_member_id IS NULL OR avalon_messages.author_member_id != m.member_id)
  AND ${readableFrom(sql, input.orgId, sql`COALESCE(m.joined_seq, 0)`)}
  WHERE m.org_id = ${input.orgId} AND m.chat_id = ${input.chatId} AND m.member_id = ${input.memberId}

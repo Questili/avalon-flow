@@ -3130,6 +3130,33 @@ describe("Avalon migrations", () => {
       }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 
+  it.effect("K332 keeps prior push versions and never resets an issued badge version", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runAvalonMigrations();
+      yield* sql`ALTER TABLE avalon_push_sent DROP COLUMN source_revision`;
+      yield* sql`ALTER TABLE avalon_push_rings DROP COLUMN badge_version`;
+      yield* sql`INSERT INTO avalon_push_rings (org_id, person_id, rang_at) VALUES ('org', 'rhea', 42)`;
+      yield* sql`INSERT INTO avalon_push_sent (org_id, person_id, topic, version, sent_at)
+        VALUES ('org', 'rhea', 'w:card', 7, 5)`;
+      const rerun = sql`DELETE FROM avalon_sql_migrations WHERE migration_id >= 332`.pipe(
+        Effect.andThen(runAvalonMigrations()),
+      );
+      assert.deepStrictEqual(yield* rerun, avalonMigrationsFrom(332));
+      const rows = sql`SELECT version, source_revision, rang_at, badge_version
+        FROM avalon_push_sent JOIN avalon_push_rings USING (org_id, person_id)`;
+      assert.deepStrictEqual(yield* rows, [
+        { version: 7, rang_at: 42, source_revision: null, badge_version: 0 },
+      ]);
+      yield* sql`UPDATE avalon_push_rings SET badge_version = 8`;
+      yield* sql`UPDATE avalon_push_sent SET source_revision = 3`;
+      assert.deepStrictEqual(yield* rerun, avalonMigrationsFrom(332));
+      assert.deepStrictEqual(yield* rows, [
+        { version: 7, rang_at: 42, source_revision: 3, badge_version: 8 },
+      ]);
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
   it.effect("K214 keeps why an agent withdrew a message, keeps every message, and reruns", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;

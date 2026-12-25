@@ -152,6 +152,8 @@ export const AvalonPushData = Schema.Struct({
   version: Schema.optional(NonNegativeInt),
   /** On iOS's silent push: the badge the host counts for them, which the woken app sets. */
   badge: Schema.optional(NonNegativeInt),
+  /** Monotonic per host, company and person, shared with reconciliation. */
+  badgeVersion: Schema.optional(NonNegativeInt),
   /** On a silent push: these topics' notifications are settled, so the phone removes them. */
   withdraw: Schema.optional(
     Schema.Array(AvalonPushWithdrawn).check(Schema.isMaxLength(AVALON_PUSH_TOPICS_MAX)),
@@ -226,7 +228,10 @@ export type AvalonPushReconcileInput = typeof AvalonPushReconcileInput.Type;
 export const AvalonPushReconcileResult = Schema.Struct({
   remove: Schema.Array(AvalonPushWithdrawn),
   unknown: Schema.Array(AvalonPushTopic),
+  /** Live topics: a phone that missed a replacement can discard strictly older versions. */
+  current: Schema.optional(Schema.Array(AvalonPushWithdrawn)),
   badge: NonNegativeInt,
+  badgeVersion: Schema.optional(NonNegativeInt),
 });
 export type AvalonPushReconcileResult = typeof AvalonPushReconcileResult.Type;
 
