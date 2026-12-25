@@ -27,6 +27,7 @@ import {
 } from "../lang.ts";
 import type { Raw, RawRow } from "../types.ts";
 import { restsOn } from "../world.ts";
+import { owedOption } from "./ownPaid.ts";
 import type { Rights } from "./rights.ts";
 import { standInOf } from "./titleFields.ts";
 import type { CompanyDetailName, CompanyDetails } from "../companyDetails.ts";
@@ -553,7 +554,7 @@ export const addDoable = (
     ty.t === "person" && own.has(name)
       ? asking.me
       : ty.t === "choice" && name === owedBack
-        ? (ty.of[0] ?? null)
+        ? (owedOption(ty.of) ?? null)
         : null;
   const linked = new Map(
     fields.map((field) => [field.name, toldBy(field)?.link ?? workedBy(rights, field)?.link]),

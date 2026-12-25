@@ -845,10 +845,22 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
           });
         });
         assert.deepEqual(yield* paidBy("rhea"), [undefined, undefined]);
-        assert.deepEqual(yield* paidBy("nita"), [
-          { _tag: "people", who: [{ id: "nita", name: "Nita" }] },
-          "owed",
-        ]);
+        const payer = { _tag: "people" as const, who: [{ id: "nita", name: "Nita" }] };
+        assert.deepEqual(yield* paidBy("nita"), [payer, "owed"]);
+        const company = yield* store.company(orgId);
+        const spending = company.sources.find((one) => one.space === "spending")!;
+        const body = spending.body.replace("[owed, not reimbursable]", "[not reimbursable, owed]");
+        assert.notStrictEqual(body, spending.body);
+        const changed = yield* store.publish(orgId, {
+          sources: company.sources.map((one) =>
+            one === spending ? { ...one, version: one.version + 1, body } : one,
+          ),
+          over: company.definition,
+          checkId: "reordered",
+          by: "rhea",
+        });
+        assert.isTrue(changed.ok);
+        assert.deepEqual(yield* paidBy("nita"), [payer, "owed"]);
       }).pipe(Effect.provide(layer)),
   );
 });
