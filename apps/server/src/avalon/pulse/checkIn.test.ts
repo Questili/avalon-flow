@@ -217,6 +217,7 @@ const source = (lines: ReadonlyArray<AvalonPulseOutsideLine>): OutsideSource => 
   seen: () => Effect.void,
 });
 const nothingOutside: OutsideRead = { lines: [], seen: [] };
+const quietOwnerCheckIn = { _tag: "nothing_new", advanceOutsideCursor: true } as const;
 
 /**
  * The check-ins whose minute has come by `at` ran: only one still held past it (quiet hours, away)
@@ -248,6 +249,54 @@ const checkIn = (dueAt: number, outside: OutsideRead = nothingOutside, at = dueA
       }),
     ),
   );
+
+const checkInChat = Effect.gen(function* () {
+  yield* seed;
+  const sql = yield* SqlClient.SqlClient;
+  const chatId = `chat-${chief}`;
+  yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind,
+      person_id, agent_id, role, joined_at)
+    VALUES ('reader', ${orgId}, ${chatId}, 'person', ${owner}, NULL, 'owner', ${stamp}),
+      ('lead', ${orgId}, ${chatId}, 'agent', NULL, ${chief}, 'member', ${stamp})`;
+  const share = sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind,
+      person_id, role, joined_at)
+    VALUES ('guest', ${orgId}, ${chatId}, 'person', ${mate}, 'member', ${stamp})`;
+  return { sql, chatId, share };
+});
+
+const checkInFeed = Effect.fn("test.checkInFeed")(function* (lines: OutsideRead["lines"]) {
+  const cursor = { connectionId: mailbox, until: SLOT, cursor: "next" };
+  const seen: Array<OutsideRead["seen"][number]> = [];
+  const prepare = yield* makeCheckIn({
+    read: () => Effect.succeed(seen.length ? nothingOutside : { lines, seen: [cursor] }),
+    seen: (_, cursors) =>
+      Effect.sync(() => {
+        seen.push(...cursors);
+      }),
+  });
+  const run = Effect.fn("test.runCheckIn")(function* (at: number) {
+    yield* ranBy(at);
+    const fire = yield* prepare(orgId, chief, afternoon, false);
+    const result = yield* fire(
+      {
+        orgId,
+        agentId: chief,
+        scheduleId: afternoon,
+        title: "Check in",
+        what: "News",
+        dueAt: at,
+        looseAt: null,
+        zone: "UTC",
+        at,
+      },
+      DateTime.formatIso(DateTime.makeUnsafe(at)),
+      () => Effect.void,
+    );
+    yield* result.afterCommit;
+    return result.outcome;
+  });
+  return { run, seen, cursor };
+});
 
 const zoya = AvalonPersonId.make("zoya");
 const arjun = AvalonPersonId.make("arjun");
@@ -546,7 +595,7 @@ describe("pulse check-ins", () => {
     Effect.gen(function* () {
       yield* seed;
       // Nothing open and nothing new: no event, so no model starts.
-      assert.deepStrictEqual(yield* checkIn(SLOT), { _tag: "nothing_new" });
+      assert.deepStrictEqual(yield* checkIn(SLOT), quietOwnerCheckIn);
       assert.lengthOf(yield* pulseEvents, 0);
 
       yield* job("Invented site copy", MONDAY - DAY);
@@ -1025,7 +1074,7 @@ describe("pulse check-ins", () => {
         note: null,
         holding: { _tag: "may", forPersonId: owner, onWordOf: null },
       });
-      assert.deepStrictEqual(yield* checkIn(SLOT), { _tag: "nothing_new" });
+      assert.deepStrictEqual(yield* checkIn(SLOT), quietOwnerCheckIn);
       const brief = (personId?: string) =>
         buildPulseSection({ orgId, agentId: chief, now: SLOT, wokeFor: [], personId });
       assert.isUndefined(yield* brief(owner));
@@ -1090,13 +1139,13 @@ describe("pulse check-ins", () => {
           first_seen_at, last_seen_at, handled_by_kind, handled_by_id, handled_at, handled_until)
         VALUES (${orgId}, ${fact.key}, ${fact.sense}, ${fact.subject.recordId ?? null}, '{}',
           ${SLOT - HOUR}, ${SLOT - HOUR}, 'agent', ${chief}, ${SLOT - HOUR}, ${SLOT + 2 * DAY})`;
-      assert.deepStrictEqual(yield* checkIn(SLOT), { _tag: "nothing_new" });
+      assert.deepStrictEqual(yield* checkIn(SLOT), quietOwnerCheckIn);
       const back = yield* checkIn(SLOT + 2 * DAY);
       assert.strictEqual(back._tag === "queued" ? back.facts : 0, 1);
       // Marked not a problem, it has no end: on its own it starts no check-in.
       yield* sql`UPDATE avalon_pulse_facts SET handled_until = NULL WHERE fact_key = ${fact.key}`;
       yield* sql`DELETE FROM avalon_pulse_told WHERE fact_key = ${fact.key}`;
-      assert.deepStrictEqual(yield* checkIn(SLOT + 3 * DAY), { _tag: "nothing_new" });
+      assert.deepStrictEqual(yield* checkIn(SLOT + 3 * DAY), quietOwnerCheckIn);
     }).pipe(Effect.provide(layer)),
   );
 
@@ -1201,7 +1250,7 @@ describe("pulse check-ins", () => {
       const [w1] = yield* told("checkin:checkin-afternoon:2026-11-16");
       assert.match(w1 ?? "", /:jobs:1:/);
       // The next day it is still open and unchanged: no turn, so no "still" message.
-      assert.deepStrictEqual(yield* checkIn(SLOT + DAY), { _tag: "nothing_new" });
+      assert.deepStrictEqual(yield* checkIn(SLOT + DAY), quietOwnerCheckIn);
       // The first slot fired again after a restart is still that slot's own event.
       assert.strictEqual((yield* checkIn(SLOT))._tag, "duplicate");
       // Run now is someone asking: it runs, with everything open.
@@ -1309,7 +1358,7 @@ describe("pulse check-ins", () => {
           outside: nothingOutside,
           forPerson: { personId: mate, chatId: chat },
         });
-        assert.deepStrictEqual(next, { _tag: "nothing_new" });
+        assert.deepStrictEqual(next, { _tag: "nothing_new", advanceOutsideCursor: false });
       }).pipe(Effect.provide(layer)),
   );
 
@@ -1449,15 +1498,18 @@ describe("pulse check-ins", () => {
         WHERE org_id = ${orgId} AND person_id = ${owner}`;
         // The owner's Wednesday is off, and Sunday is a working day.
         const TUESDAY = MONDAY + DAY;
-        assert.deepStrictEqual(yield* run("checkin-afternoon", TUESDAY + 15 * HOUR), {
-          _tag: "nothing_new",
-        });
-        assert.deepStrictEqual(yield* run("checkin-evening", TUESDAY + 18 * HOUR), {
-          _tag: "nothing_new",
-        });
-        assert.deepStrictEqual(yield* run("checkin-morning", TUESDAY + DAY + 9 * HOUR), {
-          _tag: "nothing_new",
-        });
+        assert.deepStrictEqual(
+          yield* run("checkin-afternoon", TUESDAY + 15 * HOUR),
+          quietOwnerCheckIn,
+        );
+        assert.deepStrictEqual(
+          yield* run("checkin-evening", TUESDAY + 18 * HOUR),
+          quietOwnerCheckIn,
+        );
+        assert.deepStrictEqual(
+          yield* run("checkin-morning", TUESDAY + DAY + 9 * HOUR),
+          quietOwnerCheckIn,
+        );
         assert.include(
           yield* run("checkin-evening", TUESDAY + DAY + 18 * HOUR, {
             lines: [mail("new", "Meera", "A change")],
@@ -1479,7 +1531,7 @@ describe("pulse check-ins", () => {
           ["checkin-evening", TUESDAY + 19 * HOUR],
           ["checkin-morning", TUESDAY + DAY + 10 * HOUR],
         ] as const)
-          assert.deepStrictEqual(yield* run(scheduleId, at), { _tag: "nothing_new" }, scheduleId);
+          assert.deepStrictEqual(yield* run(scheduleId, at), quietOwnerCheckIn, scheduleId);
         assert.deepStrictEqual((yield* pulseEvents).map((event) => event.key).toSorted(), [
           "checkin:checkin-early:2026-11-17",
           "checkin:checkin-evening:2026-11-18",
@@ -1833,21 +1885,13 @@ describe("pulse check-ins", () => {
     "mail and calendar changes wait for the next owner check-in (%s)",
     (reason) =>
       Effect.gen(function* () {
-        yield* seed;
-        const sql = yield* SqlClient.SqlClient;
-        const chatId = `chat-${chief}`;
-        yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind,
-            person_id, agent_id, role, joined_at)
-          VALUES ('reader', ${orgId}, ${chatId}, 'person', ${owner}, NULL, 'owner', ${stamp}),
-            ('lead', ${orgId}, ${chatId}, 'agent', NULL, ${chief}, 'member', ${stamp})`;
+        const { sql, chatId, share } = yield* checkInChat;
         if (reason === "unread") {
           yield* checkIn(SLOT - DAY, { lines: [mail("old", "Dev", "Earlier mail")], seen: [] });
           const { eventId } = decodeEventJson((yield* pulseEvents)[0]!.json);
           yield* leadWakeup({ orgId, eventId, chatId, body: "Earlier mail" });
         } else {
-          yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind,
-              person_id, role, joined_at)
-            VALUES ('guest', ${orgId}, ${chatId}, 'person', ${mate}, 'member', ${stamp})`;
+          yield* share;
           yield* job("Shared job", SLOT - HOUR, mate);
         }
 
@@ -1855,36 +1899,7 @@ describe("pulse check-ins", () => {
           mail("new", "Dev", "New mail"),
           { ...mail("meeting", "Dev", "New meeting"), source: "calendar" as const },
         ];
-        const cursor = { connectionId: mailbox, until: SLOT, cursor: "next" };
-        let seen: OutsideRead["seen"] = [];
-        const prepare = yield* makeCheckIn({
-          read: () => Effect.succeed({ lines: seen.length ? [] : lines, seen: [cursor] }),
-          seen: (_, cursors) =>
-            Effect.sync(() => {
-              seen = [...seen, ...cursors];
-            }),
-        });
-        const run = Effect.fn("test.runCheckIn")(function* (at: number) {
-          yield* ranBy(at);
-          const fire = yield* prepare(orgId, chief, afternoon, false);
-          const result = yield* fire(
-            {
-              orgId,
-              agentId: chief,
-              scheduleId: afternoon,
-              title: "Check in",
-              what: "News",
-              dueAt: at,
-              looseAt: null,
-              zone: "UTC",
-              at,
-            },
-            DateTime.formatIso(DateTime.makeUnsafe(at)),
-            () => Effect.void,
-          );
-          if ("afterCommit" in result) yield* result.afterCommit;
-          return result.outcome;
-        });
+        const { run, seen, cursor } = yield* checkInFeed(lines);
         assert.equal(yield* run(SLOT), reason === "unread" ? "skipped" : "queued");
         assert.isEmpty(seen);
         if (reason === "unread") {
@@ -1905,6 +1920,39 @@ describe("pulse check-ins", () => {
         assert.equal(yield* run(SLOT + 2 * DAY), "skipped");
         assert.deepStrictEqual(seen, [cursor]);
       }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect.each(["owner", "shared"] as const)(
+    "handled mail stays out of the next owner check-in after a fact was queued (%s)",
+    (audience) =>
+      Effect.gen(function* () {
+        const { sql, chatId, share } = yield* checkInChat;
+        const done = mail("handled", "Dev", "Already answered");
+        yield* TestClock.setTime(SLOT - MINUTE);
+        const [wake] = yield* wakeMatches(orgId, SLOT - MINUTE, [{ line: done, domain: "chief" }]);
+        yield* leadWakeup({ orgId, eventId: wake!.eventId, chatId });
+        if (audience === "shared") yield* share;
+        yield* job("Shared job", SLOT - HOUR, mate);
+        const { run, seen, cursor } = yield* checkInFeed([done]);
+        assert.equal(yield* run(SLOT), "queued");
+        const row = (yield* pulseEvents).find((event) => event.key.startsWith("checkin:"));
+        assert.notProperty(decodeEventJson(row!.json), "outside");
+        assert.deepStrictEqual(seen, audience === "shared" ? [] : [cursor]);
+        if (audience === "shared")
+          yield* sql`UPDATE avalon_chat_members SET left_at = ${stamp} WHERE member_id = 'guest'`;
+        assert.equal(yield* run(SLOT + DAY), "skipped");
+        assert.deepStrictEqual(seen, [cursor]);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("an empty owner check-in saves the calendar cursor for subsequent deletions", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const { run, seen, cursor } = yield* checkInFeed([]);
+      assert.equal(yield* run(SLOT), "skipped");
+      assert.deepStrictEqual(seen, [cursor]);
+      assert.isEmpty(yield* pulseEvents);
+    }).pipe(Effect.provide(layer)),
   );
 
   it.effect("a check-in carries new outside lines, matched ones first, as metadata", () =>
@@ -2235,9 +2283,10 @@ describe("pulse check-ins", () => {
           checkIn: { scheduleId: "meera-own", title: "Mine", what: "Mine.", slot: "s" },
           origin: { agentId: chief, chatId: "chat-meera", personId: mate },
         })}, ${SLOT + 2 * MINUTE}, ${SLOT + 2 * MINUTE}, 'done')`;
-        assert.include(yield* checkIn(SLOT + 5 * MINUTE, { lines: [done], seen: [] }), {
-          _tag: "nothing_new",
-        });
+        assert.include(
+          yield* checkIn(SLOT + 5 * MINUTE, { lines: [done], seen: [] }),
+          quietOwnerCheckIn,
+        );
       }).pipe(Effect.provide(layer)),
   );
 

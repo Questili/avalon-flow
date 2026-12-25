@@ -88,16 +88,18 @@ export const makeCheckIn = Effect.fn("AvalonHandler.makeCheckIn")(function* (
               )}.`,
             },
       );
+      // A consumed read can contain only already-handled mail or an empty calendar delta.
+      const afterCommit =
+        "advanceOutsideCursor" in result && result.advanceOutsideCursor
+          ? outsideSource.seen(orgId, outside.seen)
+          : Effect.void;
       if (skipped)
         return {
           outcome: "skipped",
           code: result._tag === "unread" ? "nothing_new" : result._tag,
           reason: NOTHING_TO_REPORT,
+          afterCommit,
         } as const;
-      const afterCommit =
-        result._tag === "queued" && result.outside > 0
-          ? outsideSource.seen(orgId, outside.seen)
-          : Effect.void;
       return { outcome: "queued", afterCommit } as const;
     });
   });
