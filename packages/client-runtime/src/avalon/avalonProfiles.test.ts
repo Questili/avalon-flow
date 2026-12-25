@@ -3,6 +3,7 @@ import { AVALON_OWNER_NAME_UNSET, AvalonChatError, AvalonPersonId } from "@t3too
 
 import {
   AVALON_GITHUB_LOGIN,
+  avalonDraftQuietHours,
   avalonGithubLoginFailure,
   avalonGithubLoginInput,
   avalonHoursLine,
@@ -13,6 +14,7 @@ import {
   avalonProfileOffersMessage,
   avalonQuietLine,
   avalonQuietSource,
+  avalonSetQuietOn,
   avalonTimeZoneChoices,
 } from "./avalonProfiles.ts";
 
@@ -115,6 +117,44 @@ describe("avalonProfiles", () => {
         workHours: { days: [6], start: "09:00", end: "18:00" },
       },
     });
+  });
+
+  it("switches quiet hours on with 22:00–07:00, saves equal times when off, and restores times on toggle back", () => {
+    const offHolding = { isOwner: false, companyZone: "UTC", mine: true };
+    const offDraft = avalonProfileDraft(profile, offHolding);
+    expect(offDraft.quietOn).toBe(false);
+    expect(avalonQuietLine(profile, offHolding)).toBe("Off");
+    expect(avalonProfileChanges(profile, offDraft, offHolding)).toEqual({ ok: true, changes: {} });
+
+    const turnedOn = avalonSetQuietOn(offDraft, true);
+    expect(turnedOn.quietOn).toBe(true);
+    expect([turnedOn.quietFrom, turnedOn.quietTo]).toEqual(["22:00", "07:00"]);
+    expect(avalonProfileChanges(profile, turnedOn, offHolding)).toEqual({
+      ok: true,
+      changes: { quietHours: { from: "22:00", to: "07:00" } },
+    });
+
+    const company = {
+      companyQuiet: { from: "21:00", to: "08:00" },
+      isOwner: false,
+      companyZone: "UTC",
+      mine: true,
+    };
+    const onDraft = avalonProfileDraft(profile, company);
+    expect(onDraft.quietOn).toBe(true);
+    const turnedOff = avalonSetQuietOn(onDraft, false);
+    expect(turnedOff.quietOn).toBe(false);
+    expect(avalonDraftQuietHours(turnedOff)).toEqual({ from: "00:00", to: "00:00" });
+    expect(avalonQuietLine(profile, company, "en-GB", undefined, turnedOff)).toBe("Off");
+    expect(avalonProfileChanges(profile, turnedOff, company)).toEqual({
+      ok: true,
+      changes: { quietHours: { from: "00:00", to: "00:00" } },
+    });
+
+    const backOn = avalonSetQuietOn(turnedOff, true);
+    expect(backOn.quietOn).toBe(true);
+    expect([backOn.quietFrom, backOn.quietTo]).toEqual(["21:00", "08:00"]);
+    expect(avalonProfileChanges(profile, backOn, company)).toEqual({ ok: true, changes: {} });
   });
 
   it("offers Message on a teammate's profile, never on your own or on someone removed", () => {
