@@ -8,9 +8,9 @@ import { avalonHaptics } from "../../avalonHaptics";
 import type { AvalonWorkTarget } from "../../state/useAvalonWork";
 import { GovernNotice } from "./EngineGovernParts";
 import { governBlocked } from "./governState";
-import { useAvalonEngineNewer, useOpenEngineDraft } from "./useAvalonEngineGovern";
+import { useAvalonEngineNewer, useOpenEngineChange } from "./useAvalonEngineGovern";
 
-/** What this release's ready-made Space has that this one doesn't: one row, which leads to its draft. */
+/** What this release's ready-made Space has that this one doesn't: one row, which opens it as the change that waits. */
 export function EngineNewerReady(props: {
   readonly target: AvalonWorkTarget;
   readonly space: string;
@@ -20,7 +20,7 @@ export function EngineNewerReady(props: {
   const { target, space, online } = props;
   const m = useMessages();
   const { name, may, busy, problem, clear, take } = useAvalonEngineNewer(target, space);
-  const openDraft = useOpenEngineDraft(target);
+  const openChange = useOpenEngineChange(target);
   const review = async (overDraft: boolean) => {
     const done = await take(overDraft);
     if (done === "waits")
@@ -34,7 +34,7 @@ export function EngineNewerReady(props: {
       avalonHaptics.error();
       return props.onProblem();
     }
-    openDraft(space, space, "push", done);
+    openChange(space, done);
   };
   const notice = <GovernNotice online may problem={problem} onDismiss={clear} />;
   if (name === undefined) return notice;

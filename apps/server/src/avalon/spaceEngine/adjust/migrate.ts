@@ -151,7 +151,7 @@ export const movingFor = Effect.fn("SpaceAdjust.movingFor")(function* (deps: {
     if (way === undefined)
       return {
         ok: false as const,
-        say: `Records at “${stageLabel(kind, move.from)}” can't move by themselves to “${stageLabel(kind, move.to)}”. Pick another step.`,
+        say: `Records at “${stageLabel(kind, move.from)}” can't move by themselves to “${stageLabel(kind, move.to)}”. Pick another stage.`,
       };
     for (const row of rows) {
       for (const by of way.by) commands.push({ do: "move", id: row.id, by });
@@ -281,7 +281,7 @@ export const assessImpact = Effect.fn("SpaceAdjust.assessImpact")(function* (dep
     );
     const way = wayBetween(cKind, chosen.from, chosen.to);
     if (way === undefined) {
-      const say = `${count} ${kindLabel} at “${fromLabel}” can't move by ${count === 1 ? "itself" : "themselves"} to “${toLabel}”. Pick another step.`;
+      const say = `${count} ${kindLabel} at “${fromLabel}” can't move by ${count === 1 ? "itself" : "themselves"} to “${toLabel}”. Pick another stage.`;
       impact.push({ kind: removed.kind, kindLabel, records: count, say, severity: "block" });
       problems.push(problem(`kinds.${removed.kind}.stages.${removed.stage}`, say));
       continue;

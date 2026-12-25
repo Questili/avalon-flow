@@ -224,8 +224,8 @@ it.effect(
       assert.deepStrictEqual(after.screens[0]!.blocks[0]!.shown, ["name", "stage", "seats"]);
 
       // Undo reverts immediately back to v1 looks.
-      const undone = yield* build.adjustUndo(OWNER, { space: "pipeline", version: 2, backTo: 1 });
-      assert.strictEqual(undone.version, 3);
+      const undone = yield* build.restore(OWNER, { space: "pipeline", version: 1, over: 2 });
+      assert.strictEqual(undone._tag === "live" ? undone.version : 0, 3);
       const reverted = yield* build.adjustRead(OWNER, "pipeline");
       assert.strictEqual(reverted.name, "Pipeline");
       assert.strictEqual(reverted.kinds[0]!.stages[1]!.id, "in_talks");
@@ -468,7 +468,7 @@ it.effect("refuses non-owners on every adjust endpoint and proves isLooksOnly sa
     );
     assert.strictEqual(err2.reason, "not_allowed");
     const err3 = yield* Effect.flip(
-      build.adjustUndo(MEMBER, { space: "pipeline", version: 1, backTo: 1 }),
+      build.restore(MEMBER, { space: "pipeline", version: 1, over: 1 }),
     );
     assert.strictEqual(err3.reason, "not_allowed");
 
@@ -676,8 +676,8 @@ it.effect("persists looks+undo and stage migration end-to-end on real SQLite tab
     assert.strictEqual(looks._tag, "applied");
     if (looks._tag !== "applied") return;
     assert.strictEqual(looks.version, 2);
-    const undone = yield* build.adjustUndo(OWNER, { space: "pipeline", version: 2, backTo: 1 });
-    assert.strictEqual(undone.version, 3);
+    const undone = yield* build.restore(OWNER, { space: "pipeline", version: 1, over: 2 });
+    assert.strictEqual(undone._tag === "live" ? undone.version : 0, 3);
     const afterUndo = yield* build.adjustRead(OWNER, "pipeline");
     assert.strictEqual(afterUndo.name, "Pipeline");
 
@@ -935,7 +935,8 @@ it.effect("a new step never lets a record skip one, and says who may use it", ()
     assert.deepStrictEqual(between.moves.approve?.from, ["review"]);
     assert.deepStrictEqual(between.moves.submit?.from, ["draft", "intake"]);
     assert.deepStrictEqual(between.moves.to_intake?.from, ["draft"]);
-    assert.include(actsOf(between.def, "writer"), "to_intake");
+    assert.deepStrictEqual(between.moves.to_draft?.from, ["intake"]);
+    assert.includeMembers(actsOf(between.def, "writer"), ["to_intake", "to_draft"]);
     assert.notInclude(actsOf(between.def, "approver"), "to_intake");
     assert.include(between.said, "Writer can move papers to “Intake”.");
 

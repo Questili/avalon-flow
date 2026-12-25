@@ -1,7 +1,14 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { type AvalonEngineCheckProgress, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
+import {
+  type AvalonEngineCheckProgress,
+  type AvalonEngineCheckReport,
+  AvalonOrgId,
+  AvalonPersonId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
@@ -20,6 +27,7 @@ import * as SpaceRecords from "../service/SpaceRecords.ts";
 import type { Cmd } from "../types.ts";
 import { makeSpaceBuild } from "./build.ts";
 import { sqlDrafts } from "./drafts.ts";
+import { sqlGoingBacks } from "./goingBack.ts";
 import { peopleIn } from "./layer.ts";
 
 // Invented company, people and records only.
@@ -39,6 +47,15 @@ roles:
 screens:
   home:
     all: {list: clients, show: [name]}
+`;
+/** What a check asks of any Space. */
+const CLIENT_STORY = `examples:
+  - say: Lumen is a client.
+    today: 2026-12-22
+    me: zoya
+    people: {zoya: sales}
+    steps:
+      - {add: clients, as: lumen, with: {name: Lumen}}
 `;
 const ORDERS = `space: orders
 name: Orders
@@ -94,6 +111,8 @@ examples:
       - {move: signs, by: close}
       - {expect: {signs.left: 0, signs.done: true, menus.done: false, received: 100}}
 `;
+/** As it could go live before examples said who does what. */
+const UNTOLD = ORDERS.replace("    people: {zoya: sales}\n", "");
 /** A step to pack an order, and how each payment came. */
 const PACKED = ORDERS.replace("{open: {}, closed", "{open: {}, packed: {}, closed")
   .replace(
@@ -109,6 +128,9 @@ const PACKED = ORDERS.replace("{open: {}, closed", "{open: {}, packed: {}, close
     "      - {move: signs, by: close}\n",
     "      - {move: signs, by: pack}\n      - {expect: {signs.done: false}}\n      - {move: signs, by: close}\n",
   );
+
+/** The app after an update: what was live ran on another engine, so it is checked again. */
+const UPDATED = `${ENGINE_ID}-updated`;
 
 const layer = SpaceLive.layer.pipe(
   Layer.provideMerge(SpaceEngine.layer),
@@ -141,11 +163,12 @@ const one = (
 const started = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`INSERT INTO avalon_orgs VALUES (${orgId}, 'Invented Ambermill', ${at})`;
+  const start = DateTime.formatIso(yield* DateTime.now);
   yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
-    VALUES ('rhea', ${orgId}, 'rhea', 'Rhea', ${at}, 'owner'),
-      ('meera', ${orgId}, 'meera', 'Meera', ${at}, 'co_owner'),
-      ('dev', ${orgId}, 'dev', 'Dev', ${at}, 'member'),
-      ('zoya', ${orgId}, 'zoya', 'Zoya', ${at}, 'member')`;
+    VALUES ('rhea', ${orgId}, 'rhea', 'Rhea', ${start}, 'owner'),
+      ('meera', ${orgId}, 'meera', 'Meera', ${start}, 'co_owner'),
+      ('dev', ${orgId}, 'dev', 'Dev', ${start}, 'member'),
+      ('zoya', ${orgId}, 'zoya', 'Zoya', ${start}, 'member')`;
   const store = yield* SpaceRecords.SpaceRecords;
   const engine = yield* SpaceEngine.SpaceEngine;
   let checks = 0;
@@ -455,7 +478,7 @@ it.effect(
         ],
       );
       assert.deepEqual(seen.roles[0]!.in[0]!.says, [
-        { of: "Bills", sees: "All of them.", hides: "Cost" },
+        { of: "Bills", shows: "Name", sees: "All of them.", hides: "1 detail", hidden: ["Cost"] },
       ]);
 
       const old = yield* Effect.flip(
@@ -537,10 +560,7 @@ it.effect("goes back and forward without losing a payment, and archives and retu
       return row!.cells;
     });
     // Version 1 went live before examples said who does what, and must still be there to go back to.
-    const body = ORDERS.replace("    people: {zoya: sales}\n", "");
-    assert.notStrictEqual(body, ORDERS);
-    const { definition } = yield* store.company(orgId);
-    const old = { sources: [{ space: "orders", version: 1, body }], over: definition };
+    const old = { sources: [{ space: "orders", version: 1, body: UNTOLD }], over: 0 };
     assert.isTrue((yield* store.publish(orgId, { ...old, checkId: "old", by: "rhea" })).ok);
     yield* publishBody("orders", PACKED);
     const [signs, first] = yield* done(
@@ -622,6 +642,661 @@ it.effect("goes back and forward without losing a payment, and archives and retu
     assert.strictEqual(yield* opens("dev", "orders"), "Success");
     assert.deepEqual(yield* received(), before);
     assert.strictEqual((yield* cells(first!)).how, "Card");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("an earlier version is live again at one tap, or stays away and says why", () =>
+  Effect.gen(function* () {
+    const { sql, store, build, publishBody, done } = yield* started;
+    const owner = { id: "rhea", owner: true, roles: [] };
+    const back = (version: number, over: number, who = rhea) =>
+      build.restore(who, { space: "orders", version, over });
+    const says = (version: number, over: number) =>
+      Effect.map(Effect.flip(back(version, over)), (one) => one.message);
+    const live = Effect.map(store.company(orgId), ({ sources }) =>
+      sources.find((one) => one.space === "orders")!,
+    );
+    const old = { sources: [{ space: "orders", version: 1, body: UNTOLD }], over: 0 };
+    assert.isTrue((yield* store.publish(orgId, { ...old, checkId: "old", by: "rhea" })).ok);
+    yield* publishBody("orders", PACKED);
+    assert.strictEqual((yield* Effect.flip(back(1, 2, by("dev", false)))).reason, "not_allowed");
+
+    // Nothing recorded since stands in the way, and nobody is left with a draft that isn't one.
+    const undone = yield* back(1, 2, by("meera"));
+    assert.include(undone, { version: 3, was: 2 });
+    assert.strictEqual((yield* live).body, UNTOLD);
+    assert.deepEqual(yield* build.draftCards(rhea), []);
+    assert.include((yield* build.versions(rhea, "orders")).versions[0], {
+      version: 3,
+      live: true,
+      backTo: 1,
+    });
+    // Tapped twice, or its answer was lost: it is one change.
+    assert.include(yield* back(1, 2), { version: 3, was: 2 });
+    // The same way forward again.
+    assert.include(yield* back(2, 3), { version: 4, was: 3 });
+    assert.strictEqual((yield* live).body, PACKED);
+
+    const [signs, first] = yield* done(
+      "rhea",
+      { do: "add", kind: "orders", as: "signs", with: { name: "Signs", total: 100 } },
+      {
+        do: "add",
+        kind: "payments",
+        with: { ref: "First", order: "$signs", amount: 60, how: "Card" },
+      },
+    );
+    assert.strictEqual(
+      yield* says(1, 4),
+      "1 payment has how filled in since, which version 1 doesn't have: “First”.",
+    );
+    yield* done("rhea", { do: "move", id: signs!, by: "pack" });
+    assert.include(yield* says(1, 4), "a stage version 1 doesn't have");
+    assert.strictEqual((yield* live).version, 4);
+    assert.strictEqual((yield* store.record(orgId, owner, first!))!.cells.how, "Card");
+    assert.include(yield* says(1, 3), "changed since then", "read before the last change");
+
+    // What the checker refuses today, or can't finish, stays away too, and so does what comes in meanwhile.
+    yield* publishBody("orders", PACKED.replace("[add, edit, pack, close]", "[add, pack, close]"));
+    const answers = Effect.fnUntraced(function* (
+      report: Partial<AvalonEngineCheckReport>,
+      /** Comes in while its first check, which passes, still runs. */
+      meanwhile?: Effect.Effect<unknown>,
+    ) {
+      let checked = 0;
+      const next = Effect.suspend(() =>
+        (checked += 1) === 1 && meanwhile !== undefined
+          ? Effect.as(meanwhile, { result: "passed" as const, problems: [] })
+          : Effect.succeed(report),
+      );
+      const other = makeSpaceBuild({
+        store,
+        drafts: yield* sqlDrafts,
+        engine: UPDATED,
+        people: () => Effect.succeed([]),
+        check: (ask) =>
+          Stream.fromEffect(
+            Effect.map(next, (said) => ({
+              _tag: "finished" as const,
+              checkId: "again",
+              report: { ...fullCheck({ ...ask, depth: "quick" }), ...said },
+            })),
+          ),
+      });
+      const tap = other.restore(rhea, { space: "orders", version: 4, over: 5 });
+      return yield* Effect.match(tap, { onFailure: (e) => e.message, onSuccess: () => "live" });
+    });
+    const problems = [{ place: "examples", say: "Nobody can finish it.", fits: [] }];
+    assert.include(yield* answers({ result: "failed", problems }), "Nobody can finish it.");
+    const story = [
+      { place: "examples", say: "story 1 of orders, step 5: received is 0", fits: [] },
+    ];
+    assert.include(
+      yield* answers({ result: "failed", problems: story }),
+      "nothing changed: This example no longer holds: Lumen orders signs for 100",
+    );
+    assert.include(yield* answers({ result: "unfinished", problems: [] }), "didn't finish");
+    // It passed beside the Spaces there were: one that changed since has it checked once more.
+    const beside = Effect.orDie(publishBody("clients", CLIENTS + CLIENT_STORY));
+    assert.include(yield* answers({ result: "failed", problems }, beside), "Nobody can finish it.");
+
+    // Records a version gave their first stage, which nobody moved since, need no place for it.
+    yield* done("rhea", { do: "add", kind: "clients", with: { name: "Lumen" } });
+    const staged =
+      "    title: name\n    stages: {new: {}, active: {}}\n    moves: {start: {from: [new], to: active}}\n";
+    yield* publishBody("clients", CLIENTS.replace("    title: name\n", staged) + CLIENT_STORY);
+    yield* build.restore(rhea, { space: "clients", version: 1, over: 2 });
+
+    const left = Effect.orDie(
+      sql`UPDATE avalon_people SET access = 'member' WHERE person_id = 'rhea'`,
+    );
+    assert.include(yield* answers({ result: "passed", problems: [] }, left), "Only an owner");
+    assert.strictEqual((yield* live).version, 5);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a going back nobody waited for says what became of it to every owner", () =>
+  Effect.gen(function* () {
+    const { store, publishBody } = yield* started;
+    yield* publishBody("orders", ORDERS);
+    yield* publishBody("orders", PACKED);
+    const goingBacks = yield* sqlGoingBacks;
+    const heard = yield* Stream.toQueue(goingBacks.moved, { capacity: "unbounded" });
+    const checks = yield* Queue.unbounded<Partial<AvalonEngineCheckReport>>();
+    /** The app as it is after each start: what is kept is all it knows. */
+    const app = Effect.map(sqlDrafts, (drafts) =>
+      makeSpaceBuild({
+        store,
+        drafts,
+        goingBacks,
+        engine: UPDATED,
+        people: () => Effect.succeed([]),
+        check: (ask) =>
+          Stream.fromEffect(
+            Effect.map(Queue.take(checks), (report) => ({
+              _tag: "finished" as const,
+              checkId: "again",
+              report: { ...fullCheck({ ...ask, depth: "quick" }), ...report },
+            })),
+          ),
+      }),
+    );
+    const build = yield* app;
+    const seen = Effect.fnUntraced(function* (from: typeof build) {
+      const { going, refused } = yield* from.versions(by("meera"), "orders");
+      return { going, refused };
+    });
+    const tapAndLeave = Effect.fnUntraced(function* () {
+      const tap = yield* Effect.forkChild(
+        build.restore(rhea, { space: "orders", version: 1, over: 2 }),
+      );
+      yield* Queue.take(heard);
+      yield* Fiber.interrupt(tap);
+      assert.deepEqual(yield* seen(build), { going: 1, refused: undefined });
+    });
+    yield* tapAndLeave();
+    const problems = [{ place: "examples", say: "Nobody can finish it.", fits: [] }];
+    yield* Queue.offer(checks, { result: "failed", problems });
+    yield* Queue.take(heard);
+    const { going, refused } = yield* seen(build);
+    assert.deepEqual([going, refused?.version], [undefined, 1]);
+    assert.include(refused!.say, "Nobody can finish it.");
+
+    // The app stops in the middle of the next one: whoever looks afterwards reads that nothing changed.
+    yield* tapAndLeave();
+    const after = (yield* seen(yield* app)).refused;
+    assert.strictEqual(after?.version, 1);
+    assert.include(after!.say, "restarted");
+    yield* Queue.offer(checks, { result: "passed", problems: [] });
+    yield* Queue.take(heard);
+    assert.deepEqual(yield* seen(yield* app), { going: undefined, refused: undefined });
+    assert.strictEqual((yield* store.company(orgId)).sources[0]!.version, 3);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("a published change stops waiting, and one that waits outlives going back", () =>
+  Effect.gen(function* () {
+    const { store, build, publishBody } = yield* started;
+    yield* publishBody("orders", ORDERS);
+    yield* publishBody("orders", PACKED);
+    const waits = Effect.gen(function* () {
+      const [card] = yield* build.draftCards(rhea);
+      const { draftWaits } = yield* build.adjustRead(rhea, "orders");
+      assert.strictEqual(draftWaits, card !== undefined);
+      return card !== undefined;
+    });
+    // Whoever saves this label leaves the moment it is live.
+    const isOut = yield* Deferred.make<void>();
+    const leaving = makeSpaceBuild({
+      store: {
+        ...store,
+        publish: (...ask) =>
+          store.publish(...ask).pipe(
+            Effect.tap(() => Deferred.succeed(isOut, undefined)),
+            Effect.tap(Effect.yieldNow),
+          ),
+      },
+      drafts: yield* sqlDrafts,
+      engine: ENGINE_ID,
+      people: () => Effect.succeed([]),
+      check: () => Stream.empty,
+    });
+    const saving = yield* leaving
+      .adjustApply(rhea, { space: "orders", version: 2, patch: { name: "Order book" } })
+      .pipe(Effect.forkChild);
+    yield* Deferred.await(isOut);
+    yield* Fiber.interrupt(saving);
+    assert.isFalse(
+      yield* waits,
+      "what was published is no change that waits once a label is saved",
+    );
+    const [live] = (yield* store.company(orgId)).sources;
+    const patched = yield* build.patch(rhea, {
+      space: "orders",
+      set: { "roles.sales.payments": { see: "all" } },
+    });
+    assert.include(patched.draft.body, "Order book", "and nobody works on from it either");
+    assert.strictEqual(live!.version, 3);
+    // One left from before, or by a stop in between, goes when the app starts.
+    const old = { ...patched.draft, body: PACKED };
+    assert.isTrue(yield* (yield* sqlDrafts).save(old, patched.draft));
+    assert.isUndefined(yield* (yield* sqlDrafts).get(orgId, "orders"));
+
+    // An agent's own way back, waiting for a tap, is somebody's change like any other.
+    yield* build.goBack(rhea, { space: "orders", version: 1 });
+    yield* build.restore(rhea, { space: "orders", version: 2, over: 3 });
+    assert.isTrue(yield* waits);
+    assert.strictEqual((yield* build.draft(rhea, "orders")).backTo, 1);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("Undo of the last publish asks for no check, and after any other publish it does", () =>
+  Effect.gen(function* () {
+    const { store, publishBody } = yield* started;
+    let checks = 0;
+    const build = makeSpaceBuild({
+      store,
+      drafts: yield* sqlDrafts,
+      engine: ENGINE_ID,
+      people: () => Effect.succeed([]),
+      // No pass is left from before an update, and a whole check would take minutes.
+      check: (ask) =>
+        Stream.sync(() => {
+          checks += 1;
+          return { _tag: "finished" as const, checkId: "whole", report: fullCheck(ask) };
+        }),
+    });
+    const back = (version: number, over: number) =>
+      build.restore(rhea, { space: "orders", version, over });
+    yield* publishBody("orders", ORDERS);
+    yield* publishBody("orders", PACKED);
+    assert.strictEqual((yield* back(1, 2))._tag, "live");
+    assert.strictEqual((yield* back(2, 3))._tag, "live", "and Undo of that");
+    assert.strictEqual(checks, 0);
+    yield* publishBody("clients", CLIENTS + CLIENT_STORY);
+    assert.strictEqual((yield* back(3, 4))._tag, "live");
+    assert.strictEqual(checks, 1);
+  }).pipe(Effect.provide(layer)),
+);
+
+/** Orders whose payments keep how they were paid, one of these. */
+const paidBy = (...of: ReadonlyArray<string>) =>
+  ORDERS.replace(
+    "      amount: {type: money, need: true}\n",
+    `      amount: {type: money, need: true}\n      how: {type: choice, of: [${of.join(", ")}]}\n`,
+  );
+const SIGNS: Cmd = { do: "add", kind: "orders", as: "signs", with: { name: "Signs", total: 100 } };
+const pay = (ref: string, how: string): Cmd => ({
+  do: "add",
+  kind: "payments",
+  with: { ref, order: "$signs", amount: 40, how },
+});
+const owner = { id: "rhea", owner: true, roles: [] };
+
+it.effect("going back never leaves a detail blank that a record had filled in", () =>
+  Effect.gen(function* () {
+    const { store, build, publishBody, done } = yield* started;
+    yield* publishBody("orders", paidBy("card", "cash"));
+    yield* publishBody("orders", paidBy("card", "cash", "bank"));
+    const [, first, second] = yield* done(
+      "rhea",
+      SIGNS,
+      pay("First", "card"),
+      pay("Second", "bank"),
+    );
+    yield* publishBody("orders", ORDERS);
+    const back = build.restore(rhea, { space: "orders", version: 1, over: 3 });
+    assert.strictEqual(
+      (yield* Effect.flip(back)).message,
+      "1 payment had how “bank”, a choice version 1 doesn't have: “Second”.",
+    );
+    assert.strictEqual((yield* store.company(orgId)).sources[0]!.version, 3);
+    // One that is gone needs no place, and takes nobody else's with it.
+    yield* done("rhea", { do: "reverse", id: second! });
+    yield* back;
+    assert.strictEqual((yield* store.record(orgId, owner, first!))!.cells.how, "card");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("an agent's way back stops where a detail would be blank, and loses nothing", () =>
+  Effect.gen(function* () {
+    const { store, build, publishBody, putLive, saidBy, done } = yield* started;
+    yield* publishBody("orders", paidBy("card", "cash"));
+    yield* publishBody("orders", paidBy("card", "cash", "bank"));
+    const [, first, second] = yield* done(
+      "rhea",
+      SIGNS,
+      pay("First", "card"),
+      pay("Second", "bank"),
+    );
+    yield* publishBody("orders", ORDERS);
+    const why = "1 payment had how “bank”, a choice version 1 doesn't have: “Second”.";
+    const back = yield* build.goBack(rhea, { space: "orders", version: 1 });
+    assert.deepStrictEqual(
+      back.problems.map((one) => one.say),
+      [why],
+    );
+    assert.deepStrictEqual(
+      (yield* saidBy("orders")).problems.map((one) => one.say),
+      [why],
+    );
+    // It waits, though its text was live once, so nobody else's way back takes its place unsaid.
+    const other = { space: "orders", version: 2 };
+    assert.include(
+      (yield* Effect.flip(build.goBack(by("meera"), other))).message,
+      "isn't live yet",
+    );
+    yield* build.goBack(rhea, { ...other, overDraft: true });
+    yield* putLive("orders");
+    for (const [id, how] of [
+      [first!, "card"],
+      [second!, "bank"],
+    ] as const)
+      assert.strictEqual((yield* store.record(orgId, owner, id))!.cells.how, how);
+  }).pipe(Effect.provide(layer)),
+);
+
+/** Orders with one more detail, and what each of them holds in it. */
+const withHow = (how: string) =>
+  ORDERS.replace(
+    "      total: {type: money, need: true}\n",
+    `      total: {type: money, need: true}\n      how: {${how}}\n`,
+  );
+
+it.effect("going back never undoes what people wrote or cleared, nor does Undo right after", () =>
+  Effect.gen(function* () {
+    const { store, build, publishBody, done } = yield* started;
+    const add = (name: string, how: string): Cmd => ({
+      do: "add",
+      kind: "orders",
+      with: { name, total: 10, how },
+    });
+    const publish = (body: string) =>
+      Effect.andThen(TestClock.adjust("1 minute"), publishBody("orders", body));
+    const back = (version: number, over: number) =>
+      Effect.andThen(
+        TestClock.adjust("1 minute"),
+        build.restore(rhea, { space: "orders", version, over }),
+      );
+    yield* publish(withHow("type: choice, of: [card, cash, bank]"));
+    const ids = yield* done("rhea", add("A", "card"), add("B", "bank"), add("C", "card"));
+    const write = (id: string, how: string | null) =>
+      done("rhea", { do: "edit", id, with: { how } });
+    const hows = Effect.forEach(ids, (id) =>
+      Effect.map(store.record(orgId, owner, id), (one) => one!.cells.how ?? null),
+    );
+    yield* publish(ORDERS);
+    yield* back(1, 2);
+    assert.deepEqual(yield* hows, ["card", "bank", "card"]);
+    // What came back with that version is no news to the one before it, and stops nobody.
+    yield* back(2, 3);
+    yield* publish(withHow("type: choice, of: [card, cash]"));
+    assert.deepEqual(yield* hows, [null, null, null], "a new detail starts blank");
+    yield* write(ids[0]!, "cash");
+    yield* write(ids[2]!, "cash");
+    yield* write(ids[2]!, null);
+
+    yield* back(1, 5);
+    assert.deepEqual(yield* hows, ["cash", "bank", null], "a cleared one stays cleared");
+    yield* back(5, 6);
+    assert.deepEqual(yield* hows, ["cash", null, null]);
+
+    // The last word counts, whatever kind of detail it was written in, or it stops the way back.
+    yield* publish(ORDERS);
+    yield* publish(withHow("type: text"));
+    yield* write(ids[1]!, "card");
+    yield* write(ids[2]!, "by hand");
+    yield* publish(ORDERS);
+    assert.strictEqual(
+      (yield* Effect.flip(back(1, 10))).message,
+      "1 order had a how version 1 can't keep: “C”.",
+    );
+    yield* back(9, 10);
+    yield* write(ids[2]!, null);
+    yield* back(1, 11);
+    assert.deepEqual(yield* hows, ["cash", "card", null]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("what a new version did to records by itself goes back with it", () =>
+  Effect.gen(function* () {
+    const { store, build, publishBody, putLive, done } = yield* started;
+    const staged = (stages: string, moves: string, ...by: ReadonlyArray<string>) =>
+      CLIENTS.replace(
+        "      name: {type: text, need: true}\n",
+        `      name: {type: text, need: true}\n      kind: {type: choice, of: [shop, cafe]}\n    stages: {${stages}}\n    moves: {${moves}}\n`,
+      ).replace("do: [add, edit]", `do: [add, edit, ${by.join(", ")}]`) +
+      CLIENT_STORY +
+      by.map((move) => `      - {move: lumen, by: ${move}}\n`).join("");
+    const back = (version: number, over: number) =>
+      build.restore(rhea, { space: "clients", version, over });
+    yield* publishBody("clients", CLIENTS + CLIENT_STORY);
+    const ids = yield* done(
+      "rhea",
+      { do: "add", kind: "clients", with: { name: "Lumen" } },
+      { do: "add", kind: "clients", with: { name: "Hall" } },
+    );
+    const look = Effect.forEach(ids, (id) =>
+      Effect.map(store.record(orgId, owner, id), (one) => [one!.stage, one!.cells.kind ?? null]),
+    );
+    yield* publishBody(
+      "clients",
+      staged("new: {}, active: {}", "start: {from: [new], to: active}", "start"),
+    );
+    // Stages go with the version that had them, and come back with it.
+    yield* back(1, 2);
+    assert.deepEqual(yield* look, [
+      [null, null],
+      [null, null],
+    ]);
+    yield* back(2, 3);
+    assert.deepEqual(
+      (yield* look).map(([stage]) => stage),
+      ["new", "new"],
+    );
+    yield* back(1, 4);
+    yield* publishBody(
+      "clients",
+      staged(
+        "lead: {}, talks: {}, won: {}",
+        "talk: {from: [lead], to: talks}, win: {from: [lead, talks], to: won}",
+        "talk",
+        "win",
+      ),
+    );
+    assert.deepEqual(
+      (yield* look).map(([stage]) => stage),
+      ["lead", "lead"],
+    );
+
+    const [lumen, hall] = ids;
+    yield* done(
+      "rhea",
+      { do: "edit", id: lumen!, with: { kind: "cafe" } },
+      { do: "move", id: hall!, by: "talk" },
+    );
+    const before = yield* look;
+    yield* build.adjustApply(rhea, {
+      space: "clients",
+      version: 6,
+      patch: {
+        kinds: [
+          {
+            kind: "clients",
+            choices: [{ field: "kind", options: ["shop"] }],
+            stages: [
+              { id: "lead", label: "Lead" },
+              { id: "won", label: "Won" },
+            ],
+            stageMoves: [{ from: "talks", to: "won" }],
+            choiceMoves: [{ field: "kind", from: "cafe", to: "shop" }],
+          },
+        ],
+      },
+    });
+    yield* putLive("clients");
+    const moved = [
+      ["lead", "shop"],
+      ["won", null],
+    ];
+    assert.deepEqual(yield* look, moved);
+    yield* back(6, 7);
+    assert.deepEqual(yield* look, before);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "nobody is shown what was written while hidden before an owner has read who and what",
+  () =>
+    Effect.gen(function* () {
+      const { store, build, publishBody, saidBy, done } = yield* started;
+      const noted = (show: string, note = "      note: {type: text}\n") =>
+        CLIENTS.replace(
+          "      name: {type: text, need: true}\n",
+          `      name: {type: text, need: true}\n${note}`,
+        ).replace("clients: {see: all, do", `clients: {see: all, show: [${show}], do`) +
+        CLIENT_STORY;
+      const back = (version: number, over: number, shown?: ReadonlyArray<string>) =>
+        build.restore(rhea, { space: "clients", version, over, ...(shown ? { shown } : {}) });
+      const sales = { id: "dev", owner: false, roles: ["clients/sales"] };
+      yield* publishBody("clients", noted("name, note"));
+      yield* store.setRoles(orgId, {
+        space: "clients",
+        person: "dev",
+        roles: ["sales"],
+        by: "rhea",
+      });
+      const [id] = yield* done("rhea", {
+        do: "add",
+        kind: "clients",
+        with: { name: "Lumen", note: "Open" },
+      });
+      yield* publishBody("clients", noted("name"));
+      assert.strictEqual((yield* back(1, 2))._tag, "live", "nothing was written since");
+      yield* back(2, 3);
+      const says = ["Sales will see note on clients, also what was written since."];
+      // One that was removed can be put back, with all it held.
+      const [hall] = yield* done("rhea", {
+        do: "add",
+        kind: "clients",
+        with: { name: "Hall", note: "Paid late" },
+      });
+      yield* done("rhea", { do: "reverse", id: hall! });
+      assert.deepEqual(yield* back(1, 4), { _tag: "asks", says });
+      yield* done("rhea", { do: "edit", id: id!, with: { note: "Owes us" } });
+
+      assert.deepEqual(yield* back(1, 4), { _tag: "asks", says });
+      assert.deepEqual(yield* back(1, 4, ["Sales will see nothing."]), { _tag: "asks", says });
+      assert.strictEqual((yield* store.company(orgId)).sources[0]!.version, 4);
+      // An agent's way back has it on the card, which is what its owner reads before the tap.
+      yield* build.goBack(rhea, { space: "clients", version: 1 });
+      assert.strictEqual((yield* saidBy("clients")).result, "passed");
+      assert.include((yield* build.askToPublish(rhea, "clients")).card.lines, says[0]);
+      assert.strictEqual((yield* back(1, 4, says))._tag, "live");
+      assert.strictEqual((yield* store.record(orgId, sales, id!))!.cells.note, "Owes us");
+
+      // Another detail by that name tells nobody but an owner what the one before it held.
+      yield* publishBody("clients", noted("name", ""));
+      yield* publishBody(
+        "clients",
+        noted("name, note", "      note: {type: choice, of: [good, bad]}\n"),
+      );
+      yield* done("rhea", { do: "edit", id: id!, with: { note: "bad" } });
+      const lines = (who: typeof sales) =>
+        Effect.map(store.history(orgId, who, id!), (all) =>
+          all!.flatMap(({ became }) => (became.note === undefined ? [] : [became.note])),
+        );
+      assert.deepEqual(yield* lines(sales), ["bad"]);
+      assert.deepEqual(yield* lines(owner), ["Open", "Owes us", "bad"]);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("whoever got a role or came since is named before they are shown what was there", () =>
+  Effect.gen(function* () {
+    const { sql, store, build, publishBody, done } = yield* started;
+    const noted = (show: string) =>
+      CLIENTS.replace(
+        "      name: {type: text, need: true}\n",
+        "      name: {type: text, need: true}\n      note: {type: text}\n",
+      ).replace("clients: {see: all, do", `clients: {see: all, show: [${show}], do`) + CLIENT_STORY;
+    const back = (version: number, over: number, shown: ReadonlyArray<string> = []) =>
+      Effect.andThen(
+        TestClock.adjust("1 minute"),
+        build.restore(rhea, { space: "clients", version, over, shown }),
+      );
+    const give = (person: string | null) =>
+      Effect.andThen(
+        TestClock.adjust("1 minute"),
+        store.setRoles(orgId, { space: "clients", person, roles: ["sales"], by: "rhea" }),
+      );
+    yield* publishBody("clients", noted("name, note"));
+    const client = { name: "Lumen", note: "Owes us 900" };
+    yield* done("rhea", { do: "add", kind: "clients", with: client });
+    yield* TestClock.adjust("1 minute");
+    yield* publishBody("clients", noted("name"));
+    yield* give("dev");
+    const says = ["Dev will see note on clients, also what was written before."];
+    assert.deepEqual(yield* back(1, 2), { _tag: "asks", says });
+    assert.strictEqual((yield* back(1, 2, says))._tag, "live");
+
+    yield* give(null);
+    assert.strictEqual((yield* back(2, 3))._tag, "live");
+    assert.strictEqual((yield* back(3, 4))._tag, "live", "all of them had it by then");
+    yield* back(2, 5);
+    yield* TestClock.adjust("1 minute");
+    yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES ('arjun', ${orgId}, 'arjun', 'Arjun',
+        ${DateTime.formatIso(yield* DateTime.now)}, 'member')`;
+    assert.deepEqual(yield* back(5, 6), {
+      _tag: "asks",
+      says: ["Arjun will see note on clients, also what was written before."],
+    });
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("versions from before columns were noted give back their own, or stay away", () =>
+  Effect.gen(function* () {
+    const { sql, store, build, publishBody, done } = yield* started;
+    const publish = (body: string) =>
+      Effect.andThen(TestClock.adjust("1 minute"), publishBody("orders", body));
+    yield* publish(withHow("type: choice, of: [card, cash]"));
+    const [id] = yield* done("rhea", {
+      do: "add",
+      kind: "orders",
+      with: { name: "A", total: 10, how: "card" },
+    });
+    const how = Effect.map(store.record(orgId, owner, id!), (one) => one!.cells.how);
+    yield* publish(ORDERS);
+    // It can't read what the one before it holds, so it is a new one and starts blank.
+    yield* publish(withHow("type: choice, of: [bank]"));
+    assert.isNull(yield* how);
+    // Another Space keeps a detail on orders too, and was archived before and brought back after.
+    const sizes = `space: sizes
+name: Sizes
+uses:
+  orders:
+    fields:
+      size: {type: text}
+examples:
+  - say: An order has a size.
+    today: 2026-12-22
+    me: zoya
+    steps:
+      - {add: orders, as: signs, with: {name: Signs, total: 100, size: Wide}}
+      - {expect: {signs.size: Wide}}
+`;
+    yield* publishBody("sizes", sizes);
+    yield* done("rhea", { do: "edit", id: id!, with: { size: "Tall" } });
+    yield* TestClock.adjust("1 minute");
+    yield* build.archive(rhea, "sizes");
+    // As the build before left it: which column a version read was never said.
+    yield* sql`DROP TRIGGER avalon_engine_versions_fixed`;
+    yield* sql`UPDATE avalon_engine_versions SET columns = NULL`;
+    yield* sql`UPDATE avalon_engine_fields SET had_left_at = retired_at`;
+    const back = (version: number, over: number) =>
+      Effect.andThen(
+        TestClock.adjust("1 minute"),
+        build.restore(rhea, { space: "orders", version, over }),
+      );
+    yield* TestClock.adjust("1 minute");
+    yield* build.bringBack(rhea, { space: "sizes" });
+    yield* TestClock.adjust("1 minute");
+    yield* publishBody(
+      "sizes",
+      sizes.replaceAll("size", "width").replace("space: widths", "space: sizes"),
+    );
+    yield* build.restore(rhea, { space: "sizes", version: 1, over: 2 });
+    assert.strictEqual((yield* store.record(orgId, owner, id!))!.cells.size, "Tall");
+    yield* back(1, 3);
+    assert.strictEqual(yield* how, "card");
+    yield* back(3, 4);
+    assert.isNull(yield* how, "not the first one's, though that is the one live just before");
+    // Where a clock set back leaves no telling them apart, it says so and changes nothing.
+    yield* sql`UPDATE avalon_engine_versions SET at = 0 WHERE version = 2`;
+    assert.strictEqual(
+      (yield* Effect.flip(back(1, 5))).message,
+      "Orders had more than one how, and nobody can tell any more which was in version 1.",
+    );
   }).pipe(Effect.provide(layer)),
 );
 
@@ -774,7 +1449,7 @@ screens:
       card.detail,
       "aren't linked to one. With Team in Flats they see those of the flats it opens.\nVisits: sees",
     );
-    assert.include(card.detail, "\nTeam in Flats gives this:\nFlats: sees all of them.");
+    assert.include(card.detail, "\nTeam in Flats gives this:\nFlats: sees name on all of them.");
     assert.strictEqual(card.beside!.yes, "Give both");
     assert.strictEqual(card.beside!.only, "Only Crew");
     assert.deepEqual(card.beside!.roles, [{ space: "flats", version: 1, role: "team" }]);
@@ -1035,7 +1710,10 @@ examples:
         (one) => one.detail,
       );
     // With nothing else there, the role's own words say it.
-    assert.include(yield* asks("give_role", "phones"), "Can't see trade.");
+    assert.strictEqual(
+      yield* asks("give_role", "phones"),
+      "Freelancers: sees name and phone on all of them. Can only look. Can't see 1 detail.",
+    );
     yield* hold(null, ["team"]);
     assert.strictEqual(yield* asks("give_role", "phones"), "Zoya will see phone on freelancers.");
     assert.strictEqual(

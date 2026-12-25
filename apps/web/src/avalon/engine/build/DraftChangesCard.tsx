@@ -1,4 +1,3 @@
-import { avalonDraftChanges } from "@t3tools/client-runtime/avalon/engine/drafts";
 import { useGT } from "gt-react";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { useState } from "react";
@@ -9,22 +8,13 @@ import {
   CollapsibleTrigger,
 } from "../../../components/ui/collapsible";
 import { SpaceCount, SpaceSurface } from "../../space/surfaces";
+import { EngineChangeLines } from "../EngineDraft";
 
-/** Plain-word summary of what changed since the previous revision and compared with live. */
-export function DraftChangesCard(props: {
-  readonly sinceLast: ReadonlyArray<string>;
-  readonly sinceLive: ReadonlyArray<string>;
-}) {
+/** What the last save changed in a Space nobody uses yet. */
+export function DraftChangesCard({ lines }: { readonly lines: ReadonlyArray<string> }) {
   const gt = useGT();
-  const [open, setOpen] = useState(props.sinceLast.length > 0);
-  const { besides } = avalonDraftChanges(props);
-  if (props.sinceLast.length + besides.length === 0) return null;
-
-  const heading =
-    props.sinceLast.length > 0
-      ? gt`What changed since the last draft`
-      : gt`What changes from the live Space`;
-
+  const [open, setOpen] = useState(true);
+  if (lines.length === 0) return null;
   return (
     <SpaceSurface className="px-4 py-3 sm:px-5" data-engine-draft-changes>
       <Collapsible open={open} onOpenChange={setOpen}>
@@ -34,40 +24,12 @@ export function DraftChangesCard(props: {
           ) : (
             <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
           )}
-          <span className="min-w-0 flex-1 truncate">{heading}</span>
-          <SpaceCount
-            count={props.sinceLast.length > 0 ? props.sinceLast.length : props.sinceLive.length}
-          />
+          <span className="min-w-0 flex-1 truncate">{gt`What the last save changed`}</span>
+          <SpaceCount count={lines.length} />
         </CollapsibleTrigger>
         <CollapsiblePanel>
-          <div className="flex flex-col gap-3 pt-3">
-            {props.sinceLast.length > 0 ? (
-              <div className="flex flex-col gap-1.5">
-                <ul className="flex list-disc flex-col gap-1 ps-4 text-sm text-foreground">
-                  {props.sinceLast.map((line) => (
-                    <li key={line} className="wrap-anywhere">
-                      {line}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-            {besides.length > 0 ? (
-              <div className="flex flex-col gap-1.5">
-                {props.sinceLast.length > 0 ? (
-                  <p className="text-xs font-medium text-muted-foreground">
-                    {gt`Also different from live`}
-                  </p>
-                ) : null}
-                <ul className="flex list-disc flex-col gap-1 ps-4 text-sm text-muted-foreground">
-                  {besides.map((line) => (
-                    <li key={line} className="wrap-anywhere">
-                      {line}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
+          <div className="pt-3">
+            <EngineChangeLines lines={lines} />
           </div>
         </CollapsiblePanel>
       </Collapsible>

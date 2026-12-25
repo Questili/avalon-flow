@@ -1,6 +1,8 @@
 import type { AvalonEngineDraftCard, AvalonEngineStarter } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
 
+import { AVALON_NOT_LIVE_YET } from "./drafts.ts";
+
 export const AVALON_READY_MADE_COPY = {
   newSpace: msg("New Space"),
   add: msg("Add"),
@@ -8,7 +10,7 @@ export const AVALON_READY_MADE_COPY = {
   other: msg("Something else"),
   send: msg("Ask Chief of staff"),
   open: msg("Open"),
-  draft: msg({ context: "state of a Space nobody uses yet" })`Draft`,
+  draft: AVALON_NOT_LIVE_YET,
   archived: msg({ context: "state of a Space put away" })`Archived`,
   notAdded: (name: string) => msg`${{ name }} couldn't be added.`,
   comesWith: (names: string) => msg`Comes with ${{ names }}.`,

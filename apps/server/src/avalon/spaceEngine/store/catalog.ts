@@ -5,7 +5,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { ANY, type C, type CKind, type Field, type Node } from "../lang.ts";
 import { alikeText, largest, placesOf, whole } from "../reader.ts";
 import type { Names } from "../sql.ts";
-import type { Raw } from "../types.ts";
+import type { NotedColumns, Raw } from "../types.ts";
 
 /** How a field is kept: whole numbers, a link's row number, text, or a list as JSON. */
 type Holds = "number" | "link" | "text" | "list" | "links";
@@ -18,6 +18,10 @@ export type Column = {
   readonly toKind: number | null;
   /** Decimal places a number is kept with: 1.25 is 125 at two. */
   readonly places: number;
+  /** When it left, unless it is one of now. */
+  readonly retired?: number | null;
+  /** The same as it was before a version could go back to an older one than the last. */
+  readonly left?: number | null;
 };
 export type KindTable = {
   readonly kind: number;
@@ -117,58 +121,178 @@ const wantedColumns = (k: CKind, numbers: ReadonlyMap<string, number>) =>
   }));
 type Wanted = ReturnType<typeof wantedColumns>[number];
 
-/** The column each field of a kind already has: its own, or one that left and can still be read. */
+/** What a detail holds that a new definition can't read: in the column it would have, or written since in another. */
+export type LeftUnread = {
+  readonly kind: string;
+  readonly field: string;
+  /** What kind of detail it was when that was written. */
+  readonly type: string;
+  /** Whether people see it now. */
+  readonly live: boolean;
+  readonly rows: ReadonlyArray<{ readonly id: string; readonly value: unknown }>;
+};
+/** In place of a column's number: what was kept under that name before is left where it is. */
+export const NEW_COLUMN = 0;
+/** The column each detail had in an earlier version, or `NEW_COLUMN`, by kind and name. */
+export type ColumnsThen = ReadonlyMap<string, ReadonlyMap<string, number>>;
+
+const fits = (one: Wanted, column: Column) =>
+  column.name === one.name &&
+  column.holds === one.holds &&
+  column.type === one.type &&
+  column.toKind === one.toKind;
+/** What of a column a detail has no place for. Of a removed record only what couldn't be kept at all. */
+const unreadable = (one: Wanted, column: Column): readonly [string, unknown] | undefined => {
+  const at = columnOf(column.field);
+  if (one.of !== undefined)
+    return [`gone_at IS NULL AND ${at} NOT IN (SELECT value FROM json_each(?))`, asJson(one.of)];
+  if (column.holds !== "number") return undefined;
+  const by = 10 ** Math.abs(one.places - column.places);
+  return column.places > one.places
+    ? [`gone_at IS NULL AND ${at} % ? <> 0`, by]
+    : [`abs(${at}) > ?`, Math.floor(largest(one.places) / by)];
+};
+/**
+ * The column each field of a kind already has: the one it `was` in, going back, or its own, or the
+ * last that left and can still be read.
+ */
 const keptColumns = Effect.fn("SpaceStore.keptColumns")(function* (
   had: KindTable | undefined,
   wanted: ReadonlyArray<Wanted>,
+  {
+    unread,
+    was,
+  }: {
+    readonly unread?: Array<LeftUnread>;
+    readonly was?: ReadonlyMap<string, number> | undefined;
+  },
 ) {
   const sql = yield* SqlClient.SqlClient;
   const kept = new Map<string, Column>();
   if (had === undefined) return kept;
-  const fits = (one: Wanted, column: Column) =>
-    column.name === one.name &&
-    column.holds === one.holds &&
-    column.type === one.type &&
-    column.toKind === one.toKind;
   const live = new Set([...had.live.values()].map((column) => column.field));
   for (const one of wanted) {
     const own = had.live.get(one.name);
-    if (own !== undefined && fits(one, own)) {
+    const chosen = had.ever.get(was?.get(one.name) ?? -1);
+    if (own !== undefined && fits(one, own) && (chosen ?? own).field === own.field) {
       kept.set(one.name, own);
       continue;
     }
-    const left = [...had.ever.values()].filter((column) => !live.has(column.field));
-    const back = left.findLast((column) => fits(one, column));
+    if (was?.get(one.name) === NEW_COLUMN) continue;
+    const [last] = [...had.ever.values()]
+      .filter((column) => !live.has(column.field) && fits(one, column))
+      .toSorted((a, b) => (b.retired ?? 0) - (a.retired ?? 0) || b.field - a.field);
+    const back = chosen ?? last;
     if (back === undefined) continue;
-    const at = columnOf(back.field);
-    const by = 10 ** Math.abs(one.places - back.places);
-    const [bad, bound] =
-      one.of !== undefined
-        ? [`${at} NOT IN (SELECT value FROM json_each(?))`, asJson(one.of)]
-        : back.places > one.places
-          ? [`${at} % ? <> 0`, by]
-          : [`abs(${at}) > ?`, Math.floor(largest(one.places) / by)];
-    if (one.of !== undefined || back.holds === "number") {
-      const unread = yield* sql.unsafe(`SELECT 1 FROM ${tableOf(had.kind)} WHERE ${bad} LIMIT 1`, [
-        bound,
-      ]);
-      if (unread.length > 0) continue;
+    const bad = unreadable(one, back);
+    if (bad !== undefined && (chosen === undefined || unread !== undefined)) {
+      const rows = yield* sql.unsafe<{ id: string; value: string | number }>(
+        `SELECT (SELECT id FROM avalon_engine_ids WHERE rid = t.rid) AS id,
+            ${columnOf(back.field)} AS value
+          FROM ${tableOf(had.kind)} t WHERE ${bad[0]} ${unread === undefined ? "LIMIT 1" : ""}`,
+        [bad[1]],
+      );
+      if (rows.length > 0) {
+        unread?.push({ kind: had.name, field: one.name, type: back.type, live: false, rows });
+        // Going back it is this one all the same: what stands in the way is told, or written over since.
+        if (chosen === undefined) continue;
+      }
     }
     kept.set(one.name, back);
   }
   return kept;
 });
 
+/** The stage a record is at, among its details. No detail may be called that. */
+export const STAGE = "stage";
+/** The Space that says there is this detail: its kind's own, or one that adds to it. */
+export const spaceOf = (c: C, kind: string, name: string): string | undefined =>
+  c.kinds[kind]?.fields[name]?.from ?? c.kinds[kind]?.space;
+
+/** What a version says of its columns: from before they were written down, or null where nobody can tell. */
+export type Noted = NotedColumns | "before" | null;
+/**
+ * Which column each detail had in an earlier version, and those nobody can tell it of any more. Before
+ * that was written down, one that came back took the newest column that could hold it, or a new one: so
+ * the version had the oldest that could and was still there when its time ended.
+ */
+export const columnsThen = (
+  c: C,
+  catalog: Catalog,
+  went: ReadonlyMap<string, { readonly at: number; readonly columns: Noted }>,
+) => {
+  const numbers = new Map([...catalog].map(([name, table]) => [name, table.kind]));
+  const had = new Map<string, ReadonlyMap<string, number>>();
+  const unknown: Array<{ readonly kind: string; readonly field: string }> = [];
+  for (const k of Object.values(c.kinds)) {
+    const table = catalog.get(k.name);
+    if (table === undefined) continue;
+    const then = new Map<string, number>();
+    for (const one of wantedColumns(k, numbers)) {
+      const version = went.get(spaceOf(c, k.name, one.name)!);
+      if (version === undefined) continue;
+      const { at, columns } = version;
+      const could = [...table.ever.values()].filter((column) => fits(one, column));
+      const was =
+        columns === "before"
+          ? could.find(({ left }) => (left ?? at) >= at)
+          : columns === null
+            ? could.length === 1
+              ? could[0]
+              : undefined
+            : could.find(({ field }) => field === columns[k.name]?.[one.name]);
+      if (was !== undefined) then.set(one.name, was.field);
+      else unknown.push({ kind: k.name, field: one.name });
+    }
+    if (then.size > 0) had.set(k.name, then);
+  }
+  return { had, unknown };
+};
+/** The columns this version of a Space keeps its details in, those it adds to others' kinds too. */
+export const notedColumns = (c: C, catalog: Catalog, space: string): NotedColumns => {
+  const out: Record<string, Record<string, number>> = {};
+  for (const kind of Object.keys(c.kinds))
+    for (const { name, field } of catalog.get(kind)?.live.values() ?? [])
+      if (spaceOf(c, kind, name) === space) (out[kind] ??= {})[name] = field;
+  return out;
+};
+
+/** A value kept as one kind of detail, as another would have it, or undefined where that can't read it. */
+export const readAs = (field: Field, from: Column, into: Column, value: Raw): Raw | undefined => {
+  if (value === null) return null;
+  const isSame =
+    from.holds === into.holds && from.type === into.type && from.toKind === into.toKind;
+  const isWord = ({ type }: Column) => type === "text" || type === "choice";
+  if (!isSame && !(isWord(from) && isWord(into))) return undefined;
+  if (field.ty.t === "choice") return field.ty.of.includes(String(value)) ? value : undefined;
+  if (typeof value !== "number") return value;
+  const places = placesOf(field.ty);
+  return Number(value.toFixed(places)) === value && !tooLarge(value, Math.max(places, into.places))
+    ? value
+    : undefined;
+};
+
 /** The tables as they are, read through a definition they don't fit yet: what isn't there is blank. */
-export const readThrough = Effect.fn("SpaceStore.readThrough")(function* (c: C, catalog: Catalog) {
+export const readThrough = Effect.fn("SpaceStore.readThrough")(function* (
+  c: C,
+  catalog: Catalog,
+  old: ColumnsThen,
+) {
   const numbers = new Map([...catalog].map(([name, table]) => [name, table.kind]));
   const out = new Map<string, KindTable>();
+  const unread: Array<LeftUnread> = [];
   for (const k of Object.values(c.kinds)) {
     const table = catalog.get(k.name);
     if (table !== undefined)
-      out.set(k.name, { ...table, live: yield* keptColumns(table, wantedColumns(k, numbers)) });
+      out.set(k.name, {
+        ...table,
+        live: yield* keptColumns(table, wantedColumns(k, numbers), {
+          unread,
+          was: old.get(k.name),
+        }),
+      });
   }
-  return out satisfies Catalog;
+  return { through: out, unread };
 });
 
 export const namesOf = (catalog: Catalog): Names => {
@@ -199,7 +323,8 @@ export const readCatalog = Effect.fn("SpaceStore.readCatalog")(function* (org: s
   }>`SELECT kind, name FROM avalon_engine_kinds
     WHERE org_id = ${org} ORDER BY kind`;
   const fields = yield* sql<Column & { kind: number; retired: number | null }>`SELECT f.kind,
-      f.field, f.name, f.holds, f.type, f.to_kind AS "toKind", f.places, f.retired_at AS retired
+      f.field, f.name, f.holds, f.type, f.to_kind AS "toKind", f.places, f.retired_at AS retired,
+      f.had_left_at AS "left"
     FROM avalon_engine_fields f JOIN avalon_engine_kinds k ON k.kind = f.kind
     WHERE k.org_id = ${org} ORDER BY f.kind, f.field`;
   const byKind = Map.groupBy(fields, (one) => one.kind);
@@ -279,6 +404,22 @@ const postedTriggers = (kind: number, columns: ReadonlyArray<Column>) => {
       BEGIN SELECT RAISE(ABORT, 'posted: reverse it instead'); END`,
   ];
 };
+
+/** Lets a new version put right what a posted record keeps, inside the caller's transaction. */
+export const unposted = Effect.fnUntraced(function* <A, E, R>(
+  tables: ReadonlyArray<KindTable>,
+  write: Effect.Effect<A, E, R>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  for (const { kind } of tables) {
+    yield* sql.unsafe(`DROP TRIGGER ${tableOf(kind)}_posted`);
+    yield* sql.unsafe(`DROP TRIGGER ${tableOf(kind)}_stays`);
+  }
+  const done = yield* write;
+  for (const { kind, ever } of tables)
+    for (const trigger of postedTriggers(kind, [...ever.values()])) yield* sql.unsafe(trigger);
+  return done;
+});
 
 const HOLDS_FILES = { file: true, files: true } as Readonly<Record<string, boolean | undefined>>;
 /** Keeps `avalon_engine_files` true whoever writes the column. */
@@ -475,6 +616,8 @@ export type Fitting = {
   /** The moment on the company's own clock. */
   readonly moment: string;
   readonly definition: number;
+  /** Going back, the columns that version had. */
+  readonly had?: ColumnsThen | undefined;
 };
 
 /**
@@ -522,7 +665,7 @@ const keepAlike = Effect.fn("SpaceStore.keepAlike")(function* (
 export const fitTables = Effect.fn("SpaceStore.fitTables")(function* (
   org: string,
   c: C,
-  { by, moment, definition }: Fitting,
+  { by, moment, definition, had: old }: Fitting,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const now = yield* Clock.currentTimeMillis;
@@ -546,9 +689,9 @@ export const fitTables = Effect.fn("SpaceStore.fitTables")(function* (
     const had = before.get(k.name);
     const ever = [...(had?.ever.values() ?? [])];
     const wanted = wantedColumns(k, numbers);
-    const kept = yield* keptColumns(had, wanted);
+    const kept = yield* keptColumns(had, wanted, { was: old?.get(k.name) });
     for (const column of had?.live.values() ?? [])
-      if (kept.get(column.name) !== column)
+      if (kept.get(column.name)?.field !== column.field)
         yield* sql`UPDATE avalon_engine_fields SET retired_at = ${now}
           WHERE kind = ${kind} AND field = ${column.field}`;
     let next = Math.max(0, ...ever.map((one) => one.field));
@@ -594,16 +737,35 @@ export const fitTables = Effect.fn("SpaceStore.fitTables")(function* (
     // A step nobody chose is still a change to the record: it counts, and its history says so.
     if (k.stages.length > 0) {
       const [first] = k.stages;
+      // One left at another by a version without stages is at none, too. A removed one isn't put back.
+      const isAtNone = `(stage IS NULL OR (gone_at IS NULL AND stage NOT IN (SELECT value FROM json_each(?))))`;
+      const stages = asJson(k.stages);
       yield* sql.unsafe(
         `INSERT INTO avalon_engine_changes
           (org_id, kind, rid, rev, at, by_id, via, op, definition, was, became)
-        SELECT ?, ${numbered(kind)}, rid, rev + 1, ?, ?, 'adjust', 'edit', ?, ?, ?
-        FROM ${tableOf(kind)} WHERE stage IS NULL ORDER BY rid`,
-        [org, now, by, definition, asStage(null), asStage(first)],
+        SELECT ?, ${numbered(kind)}, rid, rev + 1, ?, ?, 'adjust', 'edit', ?, json_object('stage', stage), ?
+        FROM ${tableOf(kind)} WHERE ${isAtNone} ORDER BY rid`,
+        [org, now, by, definition, asStage(first), stages],
       );
       yield* sql.unsafe(
-        `UPDATE ${tableOf(kind)} SET stage = ?, rev = rev + 1, stage_since = ? WHERE stage IS NULL`,
-        [first, moment],
+        `UPDATE ${tableOf(kind)} SET stage = ?, prev_stage = NULL, rev = rev + 1, stage_since = ?
+          WHERE ${isAtNone}`,
+        [first, moment, stages],
+      );
+    }
+    // Without stages it is at none, or one it can't leave would be back with the next that come.
+    else if (had !== undefined) {
+      yield* sql.unsafe(
+        `INSERT INTO avalon_engine_changes
+          (org_id, kind, rid, rev, at, by_id, via, op, definition, was, became)
+        SELECT ?, ${numbered(kind)}, rid, rev + 1, ?, ?, 'adjust', 'edit', ?, json_object('stage', stage), ?
+        FROM ${tableOf(kind)} WHERE stage IS NOT NULL ORDER BY rid`,
+        [org, now, by, definition, asStage(null)],
+      );
+      yield* sql.unsafe(
+        `UPDATE ${tableOf(kind)} SET stage = NULL, prev_stage = NULL, rev = rev + 1, stage_since = ?
+          WHERE stage IS NOT NULL`,
+        [moment],
       );
     }
     if (k.d.posted) for (const trigger of postedTriggers(kind, ever)) yield* sql.unsafe(trigger);

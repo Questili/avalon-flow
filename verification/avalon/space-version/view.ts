@@ -96,6 +96,31 @@ export const variants = [
     breaks: "StaleTapChangesNothing",
     what: "two owners tapping the same card both commit without over == definition fencing",
   },
+  {
+    name: "restore-skips-fits",
+    breaks: "RecordsFitLiveRules",
+    what: "going back goes live without looking at records written while its check ran",
+  },
+  {
+    name: "restore-over-moved-live",
+    breaks: "StaleTapChangesNothing",
+    what: "going back goes live although what was live when the owner tapped no longer is",
+  },
+  {
+    name: "restore-ignores-beside",
+    breaks: "NeverLiveWithoutPass",
+    what: "going back uses a pass from beside another Space that changed while its check ran",
+  },
+  {
+    name: "restore-ignores-check",
+    breaks: "NeverLiveWithoutPass",
+    what: "going back goes live although its check failed or never finished",
+  },
+  {
+    name: "restore-outlives-engine",
+    breaks: "NeverLiveWithoutPass",
+    what: "going back outlasts a restart onto a newer engine and goes live on the older one's pass",
+  },
 ];
 
 export const chartConstants = {
@@ -154,6 +179,14 @@ export const step = (action: string, _from: Vars, to: Vars) => {
       return Number(to["liveVer"]) > 0
         ? `Owner taps final card -> live v${String(to["liveVer"])}`
         : "Owner taps final card";
+    case "RestoreTap":
+      return `Owner taps going back to v${String(recOf(to["restoring"])["ver"])}`;
+    case "RestoreEnds":
+      return recOf(to["restoring"])["has"] === true
+        ? "Another Space changed, so going back is checked again"
+        : Number(_from["liveVer"]) === Number(to["liveVer"])
+          ? "Going back stops, nothing changed"
+          : `Went back -> live v${String(to["liveVer"])}`;
     case "FinishPendingTap":
       return "Pending tap runs store.publish";
     case "TapStaleCard":

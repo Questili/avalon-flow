@@ -1,3 +1,4 @@
+import { AVALON_NOT_LIVE_YET } from "@t3tools/client-runtime/avalon/engine/drafts";
 import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
@@ -240,15 +241,12 @@ function AvalonAllSpaces({ target }: { readonly target: AvalonWorkTarget }) {
               ) : null}
 
               {dock.drafts.length > 0 ? (
-                <ListSection title={gt`Being built`} footer={gt`Only owners see these.`}>
+                <ListSection title={m(AVALON_NOT_LIVE_YET)} footer={gt`Only owners see these.`}>
                   {dock.drafts.map((draft) => (
                     <ListRow
                       key={draft.draftId}
                       icon={engineIcon(draft.icon)}
                       label={draft.name}
-                      {...(draft.changes
-                        ? { description: gt`Changes one people already use` }
-                        : {})}
                       onPress={() => {
                         navigation.goBack();
                         navigation.navigate("AvalonEngineDraft", {

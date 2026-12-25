@@ -436,7 +436,10 @@ export function makeAvalonEngineHooks<R, ER>(app: AvalonHookApp<R, ER>) {
   function useAvalonEngineDraft(target: AvalonScreenTarget, draftId: string) {
     const { environmentId, orgId } = target;
     const scope = useAvalonLiveScope(target);
-    const [asked, setAsked] = useState<{ readonly rev: number; readonly ask: number } | null>(null);
+    const [asked, setAsked] = useState<{
+      readonly savedAt: number | undefined;
+      readonly ask: number;
+    } | null>(null);
     const { viewer } = scope;
     const draftAtom: Read<AvalonEngineDraftView> =
       viewer === null
@@ -450,7 +453,7 @@ export function makeAvalonEngineHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     const mayDiscard = useAtomValue(client.engineDraftDiscard.permissionAtom(environmentId));
     const [discarding, setDiscarding] = useState(false);
     const view = draft._tag === "ready" ? draft.value : null;
-    const wanted = asked !== null && asked.rev === view?.rev ? asked.ask : 0;
+    const wanted = asked !== null && asked.savedAt === view?.savedAt ? asked.ask : 0;
     const listens = viewer !== null && view !== null && (wanted > 0 || view.checking === true);
     const heard = useAtomValue(
       listens
@@ -475,7 +478,7 @@ export function makeAvalonEngineHooks<R, ER>(app: AvalonHookApp<R, ER>) {
       progress: failed ? null : progress,
       checking: listens && !failed && progress?._tag !== "finished",
       problem: failure,
-      check: () => setAsked({ rev: view?.rev ?? 0, ask: (asked?.ask ?? 0) + 1 }),
+      check: () => setAsked({ savedAt: view?.savedAt, ask: (asked?.ask ?? 0) + 1 }),
       /** Reads again which Spaces and drafts there are. */
       refreshShown,
       mayDiscard,

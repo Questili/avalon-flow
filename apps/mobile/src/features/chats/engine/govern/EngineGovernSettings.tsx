@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_CHANGE_COPY } from "@t3tools/client-runtime/avalon/engine/changeCopy";
 import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import { useNavigation } from "@react-navigation/native";
 import { avalonAdjustBlockKey } from "@t3tools/client-runtime/avalon/engine/adjustEdit";
@@ -8,13 +9,10 @@ import {
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import type { AvalonEngineAdjustView } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
-import { useState } from "react";
-import { Keyboard, View } from "react-native";
+import { useEffect, useEffectEvent, useState } from "react";
+import { Keyboard } from "react-native";
 
-import { AppText as Text } from "../../../../components/ui/AppText";
-import { Button } from "../../../../components/ui/Button";
 import { ListRow } from "../../../../components/ui/ListRow";
-import { ListRowLayout } from "../../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../../components/ui/ListSection";
 import { Notice } from "../../../../components/ui/Notice";
 import { Sheet } from "../../../../components/ui/Sheet";
@@ -31,7 +29,7 @@ import { engineIcon } from "../engineIcon";
 import { EngineGovernBlock, EngineGovernKind } from "./EngineGovernKind";
 import { GovernGap, GovernNotice, GovernPage } from "./EngineGovernParts";
 import { governBlocked } from "./governState";
-import { useAvalonEngineAdjust, useOpenEngineDraft } from "./useAvalonEngineGovern";
+import { useAvalonEngineAdjust, useOpenEngineChange } from "./useAvalonEngineGovern";
 
 const SHEET_CONTENT = { paddingHorizontal: 16, paddingTop: 16, gap: 20 } as const;
 
@@ -43,8 +41,8 @@ interface Saved {
 type Adjust = ReturnType<typeof useAvalonEngineAdjust>;
 
 /**
- * A Space's name, icon, words, steps, choices, rule numbers and fields shown. What only changes how
- * it looks is live at once with a way back; anything else becomes a draft that is checked.
+ * A Space's name, icon, words, stages, choices, rule numbers and fields shown. What only changes how
+ * it looks is live at once with a way back; anything else is a change to read on the Space first.
  */
 export function EngineGovernSettings(props: {
   readonly target: AvalonWorkTarget;
@@ -96,10 +94,13 @@ function Settings(props: {
   const gt = useGT();
   const m = useMessages();
   const navigation = useNavigation();
-  const openDraft = useOpenEngineDraft(props.target);
+  const openChange = useOpenEngineChange(props.target);
   const form = useAvalonAdjustForm({ view, online, preview: adjust.preview });
   const { edits, patch, preview } = form;
   const [reviewing, setReviewing] = useState(false);
+  /** When the change just made was saved. */
+  const [made, setMade] = useState<number | null>(null);
+  const openMade = useEffectEvent((savedAt: number) => openChange(view.space, savedAt));
   const [topTick, setTopTick] = useState(0);
   useAvalonAskBeforeDiscard(patch !== null);
   const blocked = governBlocked({ online, may, busy });
@@ -108,30 +109,34 @@ function Settings(props: {
     setIcons(false);
     props.onIconsClosed();
   };
-  const looks = preview === null || (preview.kind === "looks" && preview.canApply);
+  const looks = preview === null || preview.kind === "looks";
+  /** One change waits at a time, and nobody's is written over from here. */
+  const held = view.draftWaits && !looks;
 
-  /** The revision of the draft it made, or null when it is live or was refused. */
-  const save = async (overDraft: boolean): Promise<number | null> => {
-    if (patch === null) return null;
-    const done = await adjust.apply(view.version, patch, overDraft);
+  const save = async () => {
+    if (patch === null) return;
+    const done = await adjust.apply(view.version, patch);
     setTopTick((count) => count + 1);
-    if (done === null) {
-      avalonHaptics.error();
-      return null;
-    }
+    if (done === null) return avalonHaptics.error();
     avalonHaptics.success();
-    if (done._tag === "draft") {
-      props.onSaved(null);
-      form.reset();
-      return done.draft.rev;
-    }
     form.saved();
-    props.onSaved({ version: done.version, backTo: done.undoFrom, summary: done.summary });
-    return null;
+    if (done._tag === "applied")
+      return props.onSaved({
+        version: done.version,
+        backTo: done.undoFrom,
+        summary: done.summary,
+      });
+    props.onSaved(null);
+    setMade(done.draft.savedAt ?? 0);
   };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- leaves for the change once what was typed no longer holds this page back
+  useEffect(() => {
+    if (made !== null && patch === null) openMade(made);
+  }, [made, patch]);
   const undo = async ({ version, backTo }: Saved) => {
     const done = await adjust.undo(version, backTo);
     if (done === null) return avalonHaptics.error();
+    if (done._tag === "asks") return;
     avalonHaptics.success();
     props.onSaved(null);
   };
@@ -149,7 +154,7 @@ function Settings(props: {
         loading: busy,
         onPress: () => {
           Keyboard.dismiss();
-          if (looks) void save(false);
+          if (preview?.canApply === true && !held) void save();
           else setReviewing(true);
         },
       }}
@@ -173,10 +178,13 @@ function Settings(props: {
       {view.draftWaits ? (
         <Notice
           icon="pencil"
-          message={m(AVALON_ENGINE_MANAGE_COPY.draftWaitsLiveShown)}
+          message={[
+            m(AVALON_ENGINE_CHANGE_COPY.waits),
+            m(AVALON_ENGINE_CHANGE_COPY.waitsDetail),
+          ].join("\n")}
           action={{
-            label: m(AVALON_ENGINE_MANAGE_COPY.openTheDraft),
-            onPress: () => openDraft(view.space),
+            label: m(AVALON_ENGINE_CHANGE_COPY.review),
+            onPress: () => openChange(view.space),
           }}
         />
       ) : null}
@@ -220,17 +228,7 @@ function Settings(props: {
         />
       ) : null}
       {reviewing ? (
-        <Review
-          view={view}
-          preview={preview}
-          busy={busy}
-          blocked={blocked}
-          save={() => save(view.draftWaits)}
-          onClose={(made) => {
-            setReviewing(false);
-            if (made !== null) openDraft(view.space, view.space, "push", made);
-          }}
-        />
+        <InTheWay preview={preview} held={held} onClose={() => setReviewing(false)} />
       ) : null}
     </AvalonWorkFrame>
   );
@@ -267,34 +265,24 @@ function Blocks(props: {
   );
 }
 
-/** What a change to rules or steps does, read before it becomes a draft. */
-function Review(props: {
-  readonly view: AvalonEngineAdjustView;
+/** Why these edits can't be saved yet. */
+function InTheWay(props: {
   readonly preview: AvalonAdjustForm["preview"];
-  readonly busy: boolean;
-  readonly blocked: boolean;
-  readonly save: () => Promise<number | null>;
-  /** The draft's revision once it was made. */
-  readonly onClose: (made: number | null) => void;
+  /** Another change waits. */
+  readonly held: boolean;
+  readonly onClose: () => void;
 }) {
-  const { view, preview, busy } = props;
+  const { preview } = props;
   const gt = useGT();
   const m = useMessages();
-  const [open, setOpen] = useState(true);
-  const [made, setMade] = useState<number | null>(null);
   const impact = preview?.impact ?? [];
   const problems = (preview?.problems ?? []).filter(
     ({ say }) => !impact.some((one) => one.say === say),
   );
-  const meaning = preview?.kind === "meaning";
   return (
-    <Sheet
-      title={gt`What this changes`}
-      open={open}
-      onClose={() => props.onClose(made)}
-      dismissDisabled={busy}
-    >
+    <Sheet title={gt`Not saved yet`} open onClose={props.onClose}>
       <SheetScrollView contentContainerStyle={SHEET_CONTENT}>
+        {props.held ? <Notice message={m(AVALON_ENGINE_CHANGE_COPY.waitsStopsSaving)} /> : null}
         {impact.map((one) => (
           <Notice
             key={`${one.kind}:${one.say}`}
@@ -311,39 +299,6 @@ function Review(props: {
             message={say}
           />
         ))}
-        {preview === null || preview.summary.length === 0 ? null : (
-          <ListSection>
-            {preview.summary.map((line) => (
-              <ListRowLayout key={line} label={line} />
-            ))}
-          </ListSection>
-        )}
-        <View className="gap-3">
-          {meaning && preview.canApply ? (
-            <Text textRole="footnote" className="px-2 text-foreground-muted">
-              {view.draftWaits
-                ? m(AVALON_ENGINE_MANAGE_COPY.replacesDraft(view.name))
-                : gt`This changes rules or steps, so it is checked first. Nothing is live until you publish it.`}
-            </Text>
-          ) : null}
-          <Button
-            fullWidth
-            tone="primary"
-            label={
-              view.draftWaits && meaning
-                ? gt`Replace draft`
-                : m(AVALON_ENGINE_MANAGE_COPY.makeDraftAndCheck)
-            }
-            loading={busy}
-            disabled={props.blocked || preview === null || !preview.canApply}
-            onPress={() =>
-              void props.save().then((rev) => {
-                setMade(rev);
-                setOpen(false);
-              })
-            }
-          />
-        </View>
       </SheetScrollView>
     </Sheet>
   );

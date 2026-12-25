@@ -4,7 +4,8 @@ Models the full lifecycle of a dynamic Space's versions and concurrent record wr
 background checking (including concurrent checks when the company moves underneath), passing/failing
 or unfinished reports, host-written one- or two-step publish cards with owner example questions,
 tapping (including stale cards and two owners racing), atomic swap, live record writes happening
-meanwhile, going back to an earlier version, pause and resume, archive and bring back, server
+meanwhile, going back to an earlier version in one tap (`RestoreTap`, `RestoreEnds`: its check runs
+behind the tap) or as an agent's draft, pause and resume, archive and bring back, server
 crashes at every point (with optional engine upgrade on restart), and two offline devices queuing
 conflicting edits and retrying lost replies.
 
@@ -18,7 +19,8 @@ conflicting edits and retrying lost replies.
   and every published version stays immutable. _Harm:_ split-brain rules or rewritten version history.
 - `StaleTapChangesNothing`: tapping an old card (after a draft edit, another owner publishing first,
   an engine upgrade, or a concurrent tap by a second owner) changes nothing. _Harm:_ an owner's tap
-  applies over a company state they never previewed.
+  applies over a company state they never previewed. The same holds for a tap on going back when what was live
+  then no longer is.
 - `RecordsFitLiveRules`: no record write is applied under rules it was not checked against, and no
   version swap (ordinary upgrade, going back, or bringing back from archive) goes live while live
   records violate its rules. _Harm:_ live company data silently breaks the Space's own invariants.
@@ -34,17 +36,28 @@ conflicting edits and retrying lost replies.
   _Harm:_ a live publish card vanishes mid-review.
 - `AlwaysRecovers`, `RunningCheckEnds` (liveness, weak fairness on `Recover` and `CheckFinish`):
   after any crash the server comes back up with durable state intact, and no background check stays
-  stuck forever.
+  stuck forever, nor one behind going back.
 
 **Bound.** Default: up to 3 published versions (`MaxVer = 3`, enough for `v1 -> v2 -> goBack(v1)` as
-`v3`), 3 draft revisions (`MaxRev = 3`), company definition counter up to 3 (`MaxDef = 3`), 1
+`v3`), 3 draft revisions (`MaxRev = 3`), company definition counter up to 4 (`MaxDef = 4`, so another Space can go live while
+a going back is checked), 1
 disruption (`Troubles = 1`: crash/restart with optional engine upgrade, second-owner other-Space
 publish, or pause/resume), plus archive/bring-back, cross-Space linked-record edits while archived,
-and 2 offline devices. 132,739 distinct states; all 9 rules hold; `--variants`: 14/14 caught.
-`--bound wide`: `MaxVer = 3`, `MaxRev = 3`, `MaxDef = 4`, `Troubles = 2`.
+and 2 offline devices. 829,574 distinct states; all 9 rules hold; `--variants`: 19/19 caught.
+`--bound wide`: `MaxVer = 3`, `MaxRev = 3`, `MaxDef = 4`, `Troubles = 2` (1,901,631 states).
 
 **Left out.**
 
+- Who did it: owners and co-owners by name, people removed meanwhile, and whom an automation runs as
+  after each publish, going back or bringing back (`triggers/SpaceTriggers.test.ts` holds those).
+- What an owner reads of a going back that was refused or cut off by a restart: here it only stops.
+- Going back to a version that differs only in looks, which needs no check: both bodies here differ in
+  rules.
+- What a detail that left still holds, and that going back brings it back or stops at it: it takes a
+  fourth version (kept, dropped, added anew, back) and fields on each record, which no rule here has
+  (`build/govern.test.ts` and `store/SqlSpaceStore.test.ts` hold those).
+- Clearing away a draft once its text was live and something else is (`build/govern.test.ts` and
+  `build/versionLifecycle.test.ts` hold that).
 - Individual record fields, formulas, SQL parity, and role sight (covered by `check.ts` and
   `checker/roleProof.ts`).
 - Multi-Space `beside` bundles of 2+ simultaneous new drafts (represented by `otherVer` for

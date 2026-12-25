@@ -1,4 +1,9 @@
-import type { EnvironmentId, AvalonEngineNote, AvalonOrgId } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  AvalonEngineNote,
+  AvalonEngineVersion,
+  AvalonOrgId,
+} from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 
 import type * as EnvironmentRegistry from "../../connection/registry.ts";
@@ -201,9 +206,9 @@ export function makeAvalonEngineGovernClient<R, ER>(
       label: "avalon:engine:setRoles",
       tag: "avalon.engine.setRoles",
     }),
-    engineGoBack: createAvalonRpcCommand(runtime, {
-      label: "avalon:engine:goBack",
-      tag: "avalon.engine.goBack",
+    engineRestore: createAvalonRpcCommand(runtime, {
+      label: "avalon:engine:restore",
+      tag: "avalon.engine.restore",
     }),
     enginePlace: createAvalonRpcCommand(runtime, {
       label: "avalon:engine:place",
@@ -226,6 +231,20 @@ export function makeAvalonEngineGovernClient<R, ER>(
       tag: "avalon.engine.pause",
     }),
   };
+}
+
+/** The versions that are what is live now: itself, and those it is the same as by going back. */
+export function avalonVersionsLikeLive(
+  versions: ReadonlyArray<Pick<AvalonEngineVersion, "version" | "backTo" | "live">>,
+): ReadonlySet<number> {
+  const backTo = new Map(versions.map((one) => [one.version, one.backTo]));
+  const first = (version: number): number => {
+    const back = backTo.get(version);
+    return back === undefined ? version : first(back);
+  };
+  const live = versions.find((one) => one.live);
+  const like = live === undefined ? undefined : first(live.version);
+  return new Set(versions.flatMap(({ version }) => (first(version) === like ? [version] : [])));
 }
 
 /** Older notes under the newest ones; a note both reads hold is shown once. */

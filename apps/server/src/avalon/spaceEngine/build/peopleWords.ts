@@ -1,13 +1,22 @@
 // peopleWords.ts: who sees or may do more or less than before, person by person. Someone's roles and
 // everyone's count together, so nobody is told of a change another role of theirs undoes.
-import { topKind, givers, grantsOf, isWholeValue, maySet } from "../sight.ts";
+import { allReads, topKind, givers, grantsOf, isWholeValue, maySet } from "../sight.ts";
 import { walk, type C, type CGrant, type Node } from "../lang.ts";
 import { givesName, heldIn, isWhole, withAlso, withHeldRoles } from "../roles.ts";
-import type { HeldRole } from "../types.ts";
+import type { HeldRole, WrittenThen } from "../types.ts";
 import type { Side } from "./card.ts";
 import type { CompanyPerson } from "./govern.ts";
 import { cantSee, doesOn, hiddenOn, hiddenWords, moneyFirst } from "./roleWords.ts";
-import { counted, fieldWord, listed, manyOf, moveWord, roleWord, typeOf } from "./words.ts";
+import {
+  capital,
+  counted,
+  fieldWord,
+  listed,
+  manyOf,
+  moveWord,
+  roleWord,
+  typeOf,
+} from "./words.ts";
 
 /** Names a chat card holds before it counts the rest, and the full list. */
 const FEW = 3;
@@ -19,16 +28,19 @@ export type Holder = {
   readonly role: string;
   readonly person: string | null;
   readonly name: string;
+  /** When it was given. */
+  readonly at?: number;
 };
 /** What was given to people still here. Owners hold no role. */
 export const namedHolders = (
-  held: ReadonlyArray<Pick<HeldRole, "space" | "role" | "person">>,
+  held: ReadonlyArray<Pick<HeldRole, "space" | "role" | "person"> & Pick<Holder, "at">>,
   everyone: ReadonlyArray<CompanyPerson>,
 ) =>
-  held.flatMap(({ space, role, person }): ReadonlyArray<Holder> => {
-    if (person === null) return [{ space, role, person, name: "everyone" }];
+  held.flatMap(({ space, role, person, at }): ReadonlyArray<Holder> => {
+    const since = at === undefined ? {} : { at };
+    if (person === null) return [{ space, role, person, name: "everyone", ...since }];
     const them = everyone.find(({ id }) => id === person);
-    return them?.here && !them.owner ? [{ space, role, person, name: them.name }] : [];
+    return them?.here && !them.owner ? [{ space, role, person, name: them.name, ...since }] : [];
   });
 type Person = { readonly id: string; readonly name: string };
 /** People a line is about: those named, or everyone but those. */
@@ -194,6 +206,8 @@ type Part =
       readonly kind: string;
       /** "" for all of them, or "some ", "their own ", "some other ". */
       readonly which: string;
+      /** Amounts they are shown on those. */
+      readonly amounts?: string;
       /** What they aren't shown on those. */
       readonly hides: ReadonlyArray<string>;
       readonly maybe: boolean;
@@ -235,6 +249,18 @@ const withheld = (eye: Eye, kind: string): ReadonlyArray<string> => {
   return [...say(none, many), ...say(partly, `some ${many}`)];
 };
 
+/** The amounts they are shown on a kind: what an owner least wants to learn afterwards. */
+const amountsOn = (eye: Eye, kind: string): string | undefined => {
+  const names = visible(eye, kind).filter((name) => typeOf(eye.c, kind, name)?.t === "money");
+  return names.length === 0
+    ? undefined
+    : `${counted(
+        names.map((name) => fieldWord(eye.c.def, kind, name)),
+        FEW,
+        "more",
+      )} on ${manyOf(eye.c.def, kind)}`;
+};
+
 /** Whether a record that goes with another is met more often, since more of those are. */
 const followsMore = (less: Eye, more: Eye, kind: string, isLoss: boolean): boolean => {
   const [had, has] = [less, more].map(({ c }) => c.kinds[kind]?.follows ?? []) as [
@@ -273,10 +299,12 @@ function partsOf(
     const isFresh = had.length === 0;
     const opened = beyond(open, reachOf(c, has));
     const followed = !isFresh && followsMore(less, more, kind, isLoss);
+    const amounts = isLoss ? undefined : amountsOn(more, kind);
     if (isFresh || opened.length || followed)
       out.push({
         t: "kind",
         kind,
+        ...(amounts === undefined ? {} : { amounts }),
         which:
           isFresh && isLoss ? "" : isLoss ? "some " : all ? "" : isFresh ? limited : "some other ",
         hides: isLoss ? [] : withheld(more, kind),
@@ -451,13 +479,12 @@ const gainSays = (c: C, { who, also, parts }: Said<Part>, isGiven: boolean): Acc
   // With one kind in the sentence before it, what stays hidden needs no "on orders".
   const [kind, another] = new Set(parts.map((one) => one.kind));
   const on = another === undefined && kind !== undefined ? ` on ${manyOf(c.def, kind)}` : "";
-  const cant = hidden.length
-    ? [
-        cantSee(
-          hidden.map((one) => (one.endsWith(on) ? one.slice(0, one.length - on.length) : one)),
-        ),
-      ]
-    : [];
+  const bare = (one: string) => (one.endsWith(on) ? one.slice(0, one.length - on.length) : one);
+  const cant = hidden.length ? [cantSee(hidden.map(bare))] : [];
+  const amounts = parts.flatMap((one) =>
+    one.t === "kind" && one.amounts !== undefined ? [bare(one.amounts)] : [],
+  );
+  const shown = amounts.length ? [`That includes ${listed(amounts)}.`] : [];
   const more = also ? " also" : "";
   const call = (most: number) => `${callOf(who, most)}${isGiven ? ", now and later," : ""}`;
   const long = (them: string) =>
@@ -468,6 +495,7 @@ const gainSays = (c: C, { who, also, parts }: Said<Part>, isGiven: boolean): Acc
           ? [sees.length ? `and can ${listed(acts)}` : `${them} can${more} ${listed(acts)}`]
           : []),
       ].join(" ")}.`,
+      ...shown,
       ...cant,
     ].join(" ");
   const them = call(FEW);
@@ -477,6 +505,7 @@ const gainSays = (c: C, { who, also, parts }: Said<Part>, isGiven: boolean): Acc
     long: long(them),
     named: [
       `${them} will${more} ${sees.length ? `see ${listed(sees)}` : "do more here"}${acts.length && sees.length ? ", and can change some of it" : ""}.`,
+      ...shown,
       ...cant,
     ].join(" "),
     short: kinds.length
@@ -636,4 +665,115 @@ export const gainsUnheld = (input: {
         : [],
     );
   });
+};
+
+/** By kind, the details of it. */
+type Details = Map<string, Set<string>>;
+/**
+ * What going back would show of what was written while it was hidden, by role, or before someone had
+ * the role, by person: nobody sees that without an owner having read who and what. `past` is the
+ * company as each of those versions had it; one that can't be read any more is taken to have shown
+ * nothing.
+ */
+export const shownAgain = (input: {
+  readonly before: C;
+  readonly after: C;
+  readonly past: ReadonlyMap<number, C>;
+  readonly written: ReadonlyArray<WrittenThen>;
+  readonly held: ReadonlyArray<Holder>;
+  readonly people: ReadonlyArray<CompanyPerson>;
+}): ReadonlyArray<string> => {
+  const { written, held, people } = input;
+  const [before, after] = [withHeldRoles(input.before), withHeldRoles(input.after)];
+  const past = new Map([...input.past].map(([version, c]) => [version, withHeldRoles(c)]));
+  const shows = (less: Eye, more: Eye, kind: string, name: string) =>
+    beyond(reachOf(less.c, giving(less, kind, name)), reachOf(more.c, giving(more, kind, name)))
+      .length > 0 || followsMore(less, more, kind, false);
+  /** What was written since, by role. */
+  const found = new Map<string, Details>();
+  /** What was there before someone had their role, by person. */
+  const late = new Map<string, Details>();
+  const add = (to: Map<string, Details>, who: string, kind: string, name: string) => {
+    const kinds: Details = to.get(who) ?? new Map();
+    to.set(who, kinds.set(kind, (kinds.get(kind) ?? new Set<string>()).add(name)));
+  };
+  /** Kinds a role newly opens records of. */
+  const opens = new Set<string>();
+  const joined = new Map(people.map((one) => [one.id, one.joined ?? 0]));
+  // Whoever came since has everyone's roles only from then on.
+  const came = people.flatMap(({ id, name, here, owner, joined: at = 0 }) =>
+    here && !owner && written.some(({ until }) => until !== undefined && at > until)
+      ? held.flatMap((one) => (one.person === null ? [{ ...one, person: id, name }] : []))
+      : [],
+  );
+  for (const { id, name: who, now: roles } of themOf([], [...held, ...came])) {
+    const [had, has] = [eyeOf(before, roles), eyeOf(after, roles)];
+    /** The roles they had by the end of a version. */
+    const rolesBy = (until = Infinity) =>
+      (joined.get(id ?? "") ?? 0) > until
+        ? []
+        : held.flatMap(({ space, role, person, at = 0 }) =>
+            (person === null || person === id) && at <= until ? [heldIn(space, role)] : [],
+          );
+    for (const kind of kindsOf(has))
+      for (const name of visible(has, kind)) {
+        const value = after.kinds[kind]!.values[name];
+        const reads = value ? allReads(after, value.node, kind) : [{ kind, name }];
+        const isNew = (rolesThen: (one: WrittenThen) => ReadonlyArray<string>) =>
+          written.some((one) => {
+            if (!reads.some((read) => read.kind === one.kind && read.name === one.name))
+              return false;
+            if (one.isLive && !shows(had, has, kind, name)) return false;
+            const c = past.get(one.version);
+            return c === undefined || shows(eyeOf(c, rolesThen(one)), has, kind, name);
+          });
+        if (!isNew(() => roles)) {
+          if (isNew(({ until }) => rolesBy(until))) add(late, who, kind, name);
+          continue;
+        }
+        for (const role of roles) {
+          const own = eyeOf(after, [role]);
+          if (giving(own, kind, name).length === 0) continue;
+          add(found, role, kind, name);
+          if (
+            beyond(reachOf(before, grantsOn(had, kind)), reachOf(after, grantsOn(own, kind))).length
+          )
+            opens.add(`${role} ${kind}`);
+        }
+      }
+  }
+  const whatOf = (kinds: Details, isWholly: (kind: string) => boolean = () => false) =>
+    listed(
+      [...kinds].map(([kind, names]) =>
+        isWholly(kind)
+          ? manyOf(after.def, kind)
+          : `${listed([...names].map((name) => fieldWord(after.def, kind, name)))} on ${manyOf(after.def, kind)}`,
+      ),
+    );
+  // Someone is named beside everyone only for more than everyone sees.
+  const all = late.get("everyone");
+  const lately = [...late].flatMap(([who, kinds]): ReadonlyArray<readonly [string, string]> => {
+    const more = [...kinds].flatMap(([kind, names]) => {
+      const left = who === "everyone" ? names : names.difference(all?.get(kind) ?? new Set());
+      return left.size > 0 ? [[kind, left] as const] : [];
+    });
+    return more.length > 0 ? [[who, whatOf(new Map(more))]] : [];
+  });
+  return [
+    ...[...found].map(([role, kinds]) => {
+      const isAll = held.some((one) => one.person === null && heldIn(one.space, one.role) === role);
+      const who = isAll ? "Everyone" : roleWord(role.slice(role.indexOf("/") + 1));
+      const what = whatOf(kinds, (kind) => opens.has(`${role} ${kind}`));
+      return `${who} will see ${what}, also what was written since.`;
+    }),
+    ...[...Map.groupBy(lately, ([, what]) => what)].map(
+      ([what, some]) =>
+        `${capital(
+          counted(
+            some.map(([who]) => who),
+            MANY,
+          ),
+        )} will see ${what}, also what was written before.`,
+    ),
+  ];
 };

@@ -83,25 +83,34 @@ export const goesByOf = Effect.fn("SpaceNewer.goesBy")(function* (
   return first && (yield* beganAs(space, first.body));
 });
 
-/** The notes of a publish, with the ready-made text each new version goes by. */
+/**
+ * The notes of a publish, with the ready-made text each new version goes by. One that goes back goes
+ * by the text of the version it leaves, so an update that was undone isn't offered again.
+ */
 export const withReady = Effect.fn("SpaceNewer.withReady")(function* (
   notes: ReadonlyArray<SpaceNote>,
   sources: ReadonlyArray<Source>,
   live: ReadonlyArray<Source>,
-  draft: { readonly space: string; readonly ready?: GoesBy | undefined },
+  draft: {
+    readonly space: string;
+    readonly ready?: GoesBy | undefined;
+    readonly back?: number | undefined;
+  },
   /** Those of the draft's Space so far. */
   versions: ReadonlyArray<SpaceVersion>,
 ): Effect.fn.Return<ReadonlyArray<SpaceNote>> {
   const ours = starterSources();
   const was = live.find((one) => one.space === draft.space);
   const had = was && (yield* goesByOf(draft.space, versions, was.version));
+  const then = draft.back === undefined ? had : yield* goesByOf(draft.space, versions, draft.back);
   const out = [...notes];
   for (const { space, version, body } of sources) {
     if (live.some((one) => one.space === space && one.version === version)) continue;
     const isOurs = ours.some((one) => one.space === space && one.body === body);
-    const goesBy = space === draft.space && draft.ready ? draft.ready : isOurs && { text: body };
-    const isKnown =
-      space === draft.space && goesBy && had?.text === goesBy.text && had.part === goesBy.part;
+    const isDrafts = space === draft.space;
+    const own = draft.back === undefined ? draft.ready : had;
+    const goesBy = isDrafts && own ? own : isOurs && { text: body };
+    const isKnown = isDrafts && goesBy && then?.text === goesBy.text && then.part === goesBy.part;
     if (!goesBy || isKnown) continue;
     const ready = readyNote(body, goesBy);
     const at = out.findIndex(

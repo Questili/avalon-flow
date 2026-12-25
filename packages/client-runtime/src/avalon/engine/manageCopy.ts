@@ -8,23 +8,15 @@ export const AVALON_ENGINE_MANAGE_COPY = {
   newerReplaceAsk: msg("Replace what waits?"),
   newerReplaceDetail: msg("Another change to this Space isn't live yet. This takes its place."),
   newerReplace: msg({ context: "verb, puts this in place of the change that waits" })`Replace`,
-  draftWaits: msg("Some changes wait in a draft"),
-  draftWaitsDetail: msg(
-    "These settings show what is live now. The draft goes live when you publish it.",
-  ),
-  openTheDraft: msg("Open the draft"),
   updatedRightAway: msg("Updated right away"),
   nameAndIcon: msg("Name and icon"),
-  makeDraftAndCheck: msg("Make draft & check"),
-  replacesDraft: (name: string) =>
-    msg`There is already an unpublished draft of ${{ name }}. Saving these settings replaces it.`,
   fieldAndButtonLabels: msg("Field and button labels"),
   bringItBack: msg("Bring it back"),
   bringBackDetail: msg(
-    "Its records come back with it. If Spaces beside it changed meanwhile, it comes back as a draft to check first.",
+    "Its records come back with it. If Spaces beside it changed meanwhile, it is checked first and you publish it.",
   ),
   everyoneGetsBack: (role: string) => msg`Everyone on the team gets ${{ role }} back.`,
-  bringBackReplaces: msg("If it comes back as a draft, the draft that is waiting now is replaced."),
+  bringBackReplaces: msg("The change that is waiting for it now may be replaced."),
   whoShouldHave: (name: string) => msg`Who should have ${{ name }}?`,
   whoShouldHaveThese: msg("Who should have these?"),
   onlyOwnersYet: msg(
@@ -82,13 +74,6 @@ export const AVALON_ENGINE_MANAGE_COPY = {
   pausedDetail: msg("People can read it, but nothing in it can be changed."),
   turnItBackOn: msg("Turn it back on"),
   whatWasDoneHere: msg("What was done here"),
-  goBackBlocked: msg("Nothing has changed for anyone. Fix these first, then go back again."),
-  wentBack: (version: number) => msg`Went back to version ${{ version }}.`,
-  liveNow: msg("This is what is live now."),
-  goBackTo: (version: number) => msg`Go back to version ${{ version }}`,
-  goBackToAsk: (version: number) => msg`Go back to version ${{ version }}?`,
-  waitingDraftReplaced: msg("The draft that is waiting now will be replaced."),
-  makeTheDraft: msg("Make the draft"),
   cantOpenIt: msg("Can't open it"),
   personSpacesDetail: msg("What they can open, and as what."),
   everyoneHasThis: msg(
@@ -99,6 +84,10 @@ export const AVALON_ENGINE_MANAGE_COPY = {
   whatTheySeeAndDo: msg("What they see and do"),
   thisOpensNothingYet: msg("This opens nothing yet."),
   canOnlyLook: msg("Can only look."),
+  /** After the details a role is shown: which records it is shown them of. */
+  whichOnes: (which: string) => msg`Which ones: ${{ which }}`,
+  /** `details` is how many: "32 details". */
+  cantSee: (details: string) => msg`Can't see ${{ details }}`,
   offlineOpensLater: msg("You're offline. This opens when you're back."),
   loadFailed: msg("Couldn't load this"),
   deviceCantManageDetail: msg(
@@ -112,13 +101,10 @@ export const AVALON_ENGINE_MANAGE_COPY = {
   everyoneDetail: msg(
     "Everyone on the team now, and whoever joins later. Agents and guests don't get it.",
   ),
-  draftWaitsLiveShown: msg("Some changes wait in a draft. These settings show what is live now."),
   archiveDetailAllSpaces: msg(
     "It leaves everyone's Spaces and nobody can open it. Its records, versions and roles are kept, and you can bring it back from Archived in All Spaces.",
   ),
   archiveRolesDetailAllSpaces: msg(
     "It leaves everyone's Spaces, and people with a role lose it until it is back. Its records, versions and roles are kept, and you can bring it back from Archived in All Spaces.",
   ),
-  goBackBlockedVersion: (version: number) =>
-    msg`Version ${{ version }} doesn't fit today's records. Nothing has changed for anyone. Fix these first, then go back again.`,
 };

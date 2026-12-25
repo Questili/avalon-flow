@@ -802,18 +802,18 @@ it.effect("an open publish card closes by itself however its draft moves on or g
     yield* build.draftSave(rhea, { space: "orders", body: `${ORDERS_V1}# Again.\n` });
     assert.deepEqual(yield* Queue.take(closed), [
       "edited",
-      "Its draft changed after this card. Open the draft under Spaces to check it again.",
+      "It changed after this card. Open it under Spaces to publish it.",
     ]);
 
     // Published from its own page, not from this card.
     const { checkId } = yield* post("live");
     yield* build.publish(rhea, { draftId: "orders", checkId });
-    assert.deepEqual(yield* Queue.take(closed), ["live", "Published from its draft."]);
+    assert.deepEqual(yield* Queue.take(closed), ["live", "Published on its own page."]);
 
     yield* build.draftSave(rhea, { space: "orders", body: ORDERS_PACKED });
     yield* post("dropped");
     yield* build.discard(rhea, { space: "orders" });
-    assert.deepEqual(yield* Queue.take(closed), ["dropped", "The draft was discarded."]);
+    assert.deepEqual(yield* Queue.take(closed), ["dropped", "It was discarded."]);
 
     // Something it works with goes live and leaves no room for it, so it can't be published.
     yield* build.draftSave(rhea, { space: "visits", body: VISITS });
@@ -829,7 +829,7 @@ it.effect("an open publish card closes by itself however its draft moves on or g
     ]);
     assert.deepEqual(yield* Queue.take(closed), [
       "behind",
-      "Another Space changed after this card. Open the draft under Spaces to check it again.",
+      "Another Space changed after this card. Open it under Spaces to publish it.",
     ]);
     assert.strictEqual(yield* Queue.size(closed), 0);
   }).pipe(Effect.provide(layer)),
@@ -1102,7 +1102,7 @@ it.effect("one owner's tap publishes a Space and gives its roles, together or no
     const { card } = yield* build.askToPublish(rhea, "hiring", gives);
     assert.deepStrictEqual(card.lines, [
       "Everyone but Dev, now and later, will see all roles and candidates. Can't see pay offered and notes on candidates.",
-      "Dev will see all roles and candidates and can add and edit roles and add, edit and choose “Hire” on candidates.",
+      "Dev will see all roles and candidates and can add and edit roles and add, edit and choose “Hire” on candidates. That includes pay offered on candidates.",
     ]);
     // Asked again from the draft's page, it is the same card.
     assert.strictEqual((yield* build.askToPublish(rhea, "hiring")).card.checkId, card.checkId);
@@ -1325,7 +1325,7 @@ it.effect("asking for one Space gives that and what it can't do without; the res
 
 it.effect("a company's own takes the place of a sleeping one, or has it step aside", () =>
   Effect.gen(function* () {
-    const { act, asleep, build, engine, map, publishBody, store } = yield* invoicesAlone;
+    const { act, askFor, asleep, build, engine, map, publishBody, store } = yield* invoicesAlone;
     const names = Effect.map(engine.spaces(as("rhea"), orgId), ({ spaces }) =>
       spaces.map((one) => one.name),
     );
@@ -1335,7 +1335,10 @@ it.effect("a company's own takes the place of a sleeping one, or has it step asi
     assert.deepEqual(yield* asleep, ["projects", "tasks"]);
 
     // Projects reads more of a task than this one has, so the sleeping one goes by another name.
+    // Someone's card to open it goes on waiting, though its text changes.
+    yield* askFor("projects");
     const { lines } = yield* publishBody("tasks", OWN_TASKS);
+    assert.include((yield* build.draft(rhea, "projects")).body, "space: projects");
     assert.deepEqual(lines, ["Only owners can open it until you share it."]);
     assert.sameMembers(yield* names, ["Clients", "Invoices", "Our bids", "Our jobs"]);
     assert.deepEqual(yield* asleep, ["projects", "tasks_2"]);
@@ -1514,13 +1517,17 @@ it.effect.each(["bank", "spending"])(
       assert.deepEqual(both, BOTH[space] ? [`Stays as you have it: ${BOTH[space]}.`] : []);
       yield* build.publish(rhea, { draftId: space, checkId: card.checkId });
       assert.isUndefined((yield* build.newer(rhea, space)).name);
-      // Going back goes by the text that version went by.
+      // Undone, by a tap or by a draft of the version before it, it isn't offered again.
+      yield* build.restore(rhea, { space, version: 2, over: 3 });
+      assert.isUndefined((yield* build.newer(rhea, space)).name);
+      yield* build.restore(rhea, { space, version: 3, over: 4 });
       yield* build.goBack(rhea, { space, version: 2 });
       yield* runCheck(space);
       const back = yield* build.askToPublish(rhea, space);
       yield* build.publish(rhea, { draftId: space, checkId: back.card.checkId });
-      assert.isDefined((yield* build.newer(rhea, space)).name);
-      assert.strictEqual((yield* store.versions(orgId, space)).length, 4);
+      assert.isUndefined((yield* build.newer(rhea, space)).name);
+      const [last] = yield* store.versions(orgId, space);
+      assert.include(last, { version: 6, body: mine });
     }).pipe(Effect.provide(layer)),
 );
 

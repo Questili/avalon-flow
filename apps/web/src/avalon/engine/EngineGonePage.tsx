@@ -1,4 +1,5 @@
 import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
+import { useAtomValue } from "@effect/atom-react";
 import { formatAvalonWhen } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { useState } from "react";
@@ -8,7 +9,8 @@ import { AvalonConfirm } from "../AvalonConfirm";
 import { SpaceHeading, SpaceSurface } from "../space/surfaces";
 import { useAvalonOwnerLevel } from "../useAvalonOwnerLevel";
 import { ManageNotice } from "./engineManageParts";
-import { useEngineDraftWaits, useOpenEngineDraft } from "./EngineManageVersions";
+import { avalonEngineShownAtom } from "./avalonEngineHooks";
+import { useOpenEngineDraft } from "./engineSettingsDraft";
 import type { EngineHost } from "./engineHost";
 import { EnginePage, type EnginePageState } from "./EnginePage";
 import { useAvalonEngineArchive } from "./avalonEngineGovernHooks";
@@ -30,7 +32,9 @@ function OwnersGone(props: React.ComponentProps<typeof EngineGonePage>) {
   const m = useMessages();
   const locale = useLocale();
   const { archived, may, busy, problem, bringBack } = useAvalonEngineArchive(target);
-  const waits = useEngineDraftWaits(target, space);
+  const waits = useAtomValue(avalonEngineShownAtom(target)).drafts.some(
+    (one) => one.draftId === space,
+  );
   const openDraft = useOpenEngineDraft(target);
   const [asking, setAsking] = useState(false);
   const away =

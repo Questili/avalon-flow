@@ -7,7 +7,6 @@ import {
   type AvalonEngineAdjustApplyResult,
   type AvalonEngineAdjustPatch,
   type AvalonEngineAdjustPreview,
-  type AvalonEngineAdjustUndoResult,
   type AvalonEngineAdjustView,
   type AvalonEngineArchived,
   type AvalonEngineCard,
@@ -32,6 +31,7 @@ import {
   type AvalonEngineStarterAdded,
   type AvalonEngineUndoInput,
   type AvalonEngineUndoResult,
+  type AvalonEngineRestored,
   type AvalonEngineVersion,
   type AvalonOrgId,
 } from "@t3tools/contracts";
@@ -90,6 +90,8 @@ export class SpaceBuilding extends Context.Service<
     ) => Answer<void>;
     readonly drafts: (asker: SpaceAsker) => Answer<ReadonlyArray<AvalonEngineDraftCard>>;
     readonly draft: (asker: SpaceAsker, input: Draft) => Answer<AvalonEngineDraftView>;
+    /** Speaks each time a draft of this company is saved or dropped, and as a going back starts or ends. */
+    readonly waitingMoved: (orgId: AvalonOrgId) => Stream.Stream<string>;
     readonly check: (
       asker: SpaceAsker,
       input: Draft,
@@ -121,11 +123,20 @@ export class SpaceBuilding extends Context.Service<
     readonly versions: (
       asker: SpaceAsker,
       input: OneSpace,
-    ) => Answer<{ readonly name: string; readonly versions: ReadonlyArray<AvalonEngineVersion> }>;
-    readonly goBack: (
+    ) => Answer<{
+      readonly name: string;
+      readonly versions: ReadonlyArray<AvalonEngineVersion>;
+      readonly going?: number;
+      readonly refused?: { readonly version: number; readonly say: string };
+    }>;
+    readonly restore: (
       asker: SpaceAsker,
-      input: OneSpace & OverDraft & { readonly version: number },
-    ) => Answer<AvalonEngineDraftView>;
+      input: OneSpace & {
+        readonly version: number;
+        readonly over: number;
+        readonly shown?: ReadonlyArray<string> | undefined;
+      },
+    ) => Answer<AvalonEngineRestored>;
     readonly notes: (
       asker: SpaceAsker,
       input: OneSpace & { readonly before?: number | undefined },
@@ -207,10 +218,6 @@ export class SpaceBuilding extends Context.Service<
       input: OneSpace &
         OverDraft & { readonly version: number; readonly patch: AvalonEngineAdjustPatch },
     ) => Answer<AvalonEngineAdjustApplyResult>;
-    readonly adjustUndo: (
-      asker: SpaceAsker,
-      input: OneSpace & { readonly version: number; readonly backTo: number },
-    ) => Answer<AvalonEngineAdjustUndoResult>;
   }
 >()("t3/avalon/spaceEngine/service/SpaceEngine/SpaceBuilding") {}
 

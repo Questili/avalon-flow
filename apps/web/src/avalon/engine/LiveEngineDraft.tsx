@@ -4,12 +4,8 @@ import {
   AVALON_DRAFT_DISCARD,
   AVALON_DRAFT_OWNER,
   avalonDraftChanged,
-  avalonDraftFixAll,
-  avalonDraftFixOne,
-  avalonDraftStanding,
   useAvalonDraftGone,
   useAvalonDraftMoves,
-  type AvalonEngineProblem,
 } from "@t3tools/client-runtime/avalon/engine/drafts";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import type { AvalonWorkReadState } from "@t3tools/client-runtime/avalon/avalonWorkForms";
@@ -20,13 +16,10 @@ import type {
 } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
-import { ArrowLeftIcon } from "lucide-react";
 import { use, useState } from "react";
 
-import { Button } from "../../components/ui/button";
 import { toastManager } from "../../components/ui/toast";
 import { retryAvalonAccess } from "../avalonClient";
-import { useAvalonAskChief } from "../avalonNavSpaces";
 import { openAvalonSettings } from "../avalonSettingsAddress";
 import { AvalonWorkNotice } from "../AvalonWorkParts";
 import { useNowMinuteMs } from "../useAvalonClock";
@@ -36,6 +29,7 @@ import { useAvalonOwnerLevel } from "../useAvalonOwnerLevel";
 import { useAvalonWorkDirectory, type AvalonWorkTarget } from "../useAvalonWork";
 import { DraftPickerContext } from "./build/draftPickerContext";
 import { DraftRoleBar } from "./build/DraftRoleBar";
+import { useAskDraftFix } from "./build/useAskDraftFix";
 import {
   useAvalonEngineDraftStudio,
   useAvalonEngineDraftTryAct,
@@ -50,7 +44,7 @@ import { StillListRead, type EngineHost, type EngineListReadProps } from "./engi
 import { EnginePage, type EnginePageState } from "./EnginePage";
 import { useAvalonEngineDraft } from "./avalonEngineHooks";
 
-/** A Space being built: interactive sample preview as any role, live diff, check progress and publish card. */
+/** A Space nobody uses yet: samples to try as any role, its check, and the card that puts it live. */
 export function LiveEngineDraft(
   props: AvalonWorkTarget & {
     readonly draftId: string;
@@ -62,9 +56,6 @@ export function LiveEngineDraft(
     readonly onLive: (asks?: ReadonlyArray<string>) => void;
     /** Goes to where the drafts are listed. */
     readonly onLeave: () => void;
-    /** Opened from Settings: the revision they just made, checked by itself, or 0. */
-    readonly made: number | null;
-    readonly onSettings: () => void;
   },
 ) {
   const { environmentId, orgId, draftId, record } = props;
@@ -79,7 +70,6 @@ export function LiveEngineDraft(
   const [screen, setScreen] = useState<string | undefined>(props.screen);
   const [sandboxVersion, setSandboxVersion] = useState(0);
   const [dirtyLocal, setDirtyLocal] = useState(false);
-  const [asking, setAsking] = useState(false);
   const [reset, setReset] = useState(false);
   const [updatedNotice, setUpdatedNotice] = useState<string | null>(null);
 
@@ -117,7 +107,6 @@ export function LiveEngineDraft(
   const tryAct = useAvalonEngineDraftTryAct(target, draftId, activeRole);
   const tryReset = useAvalonEngineDraftTryReset(target, draftId);
   const publish = useAvalonEnginePublish(target);
-  const askChief = useAvalonAskChief(target);
   const router = useRouter();
   const now = useNowMinuteMs();
   const currency = useAvalonHomeCurrency(target);
@@ -138,19 +127,22 @@ export function LiveEngineDraft(
     read.check();
   };
   useAvalonCheckOnArrival({
-    made: owner ? props.made : null,
+    made: owner ? 0 : null,
     draft: view,
     online,
     refresh: read.refresh,
     check: handleCheck,
   });
 
+  const name = view?.name ?? draftId;
+  const fixes = useAskDraftFix(target, name);
+
   if (!owner || draft._tag === "refused") {
     return (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center p-6">
         <AvalonWorkNotice
           title={m(AVALON_ENGINE_PAGE_COPY.onlyOwnersBuild)}
-          detail={gt`Ask a company owner to review or publish this draft.`}
+          detail={gt`Ask a company owner to publish it.`}
         />
       </div>
     );
@@ -186,15 +178,12 @@ export function LiveEngineDraft(
       ? { _tag: "ready", page: page.value, readAt: null }
       : (stateOf(page) ?? { _tag: "loading" });
 
-  const name = view?.name ?? draftId;
   const changesLive = view !== null && view.over !== null;
   const pageState: EnginePageState =
     stateOf(draft) ??
-    (view !== null && view.problems.length > 0
+    (roleRefused || (view !== null && view.problems.length > 0)
       ? { _tag: "blank", name }
-      : roleRefused
-        ? { _tag: "blank", name }
-        : pageOf(tryHome));
+      : pageOf(tryHome));
 
   const roles: ReadonlyArray<AvalonEngineDraftRole> = studio?.roles ?? [
     { id: AVALON_DRAFT_OWNER, name: gt`Owner`, says: [] },
@@ -228,14 +217,6 @@ export function LiveEngineDraft(
     open: (row) => props.onOpen(row?.id ?? null),
   };
 
-  const sendToChief = async (message: string) => {
-    if (askChief === null) return;
-    setAsking(true);
-    const problem = await askChief(message);
-    setAsking(false);
-    if (problem !== null) toastManager.add({ type: "error", title: problem });
-  };
-
   const handleReset = async () => {
     const ok = await tryReset.reset();
     if (ok) {
@@ -255,11 +236,10 @@ export function LiveEngineDraft(
     if (result.ok) props.onLive(result.asks);
   };
 
-  const handleDiscard = async ({ rev, over }: AvalonEngineDraftView) => {
+  const handleDiscard = async ({ rev }: AvalonEngineDraftView) => {
     const problem = await read.discard(rev);
     if (problem !== null) toastManager.add({ type: "error", title: problem });
-    else if (over === null) props.onLeave();
-    else props.onLive();
+    else props.onLeave();
   };
 
   const showRoleBar = view !== null && view.problems.length === 0 && view.live !== true;
@@ -277,12 +257,6 @@ export function LiveEngineDraft(
         notice={
           view === null ? null : (
             <div className="flex flex-col gap-3">
-              {props.made === null || view.live === true ? null : (
-                <Button size="sm" variant="ghost" className="self-start" onClick={props.onSettings}>
-                  <ArrowLeftIcon />
-                  {gt`Back to settings`}
-                </Button>
-              )}
               <EngineDraftFrame
                 draft={view}
                 studio={studio}
@@ -296,24 +270,7 @@ export function LiveEngineDraft(
                 mayPublish={publish.may}
                 problem={publish.problem ?? read.problem}
                 onCheck={handleCheck}
-                onFixOne={
-                  askChief === null || asking
-                    ? null
-                    : (one: AvalonEngineProblem) =>
-                        void sendToChief(avalonDraftFixOne(m, name, one))
-                }
-                onFixAll={
-                  askChief === null || asking
-                    ? null
-                    : () =>
-                        void sendToChief(
-                          avalonDraftFixAll(
-                            m,
-                            name,
-                            avalonDraftStanding(view, read.progress).problems,
-                          ),
-                        )
-                }
+                {...fixes}
                 onOpenLive={() => props.onLive()}
                 onConnect={() => openAvalonSettings(router.history, "connections")}
                 onPublish={(card, why) => void handlePublish(card, why)}

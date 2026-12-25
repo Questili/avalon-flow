@@ -881,7 +881,11 @@ export const draftSpace = Effect.fn("SpaceEngineTools.draftSpace")(function* (
       return { ok: true, space, rev: 0, problems: [], next };
     }
     const back = yield* build.goBack(asker, { space, version: input.version });
-    return drafted(space, back.rev, back.problems);
+    const answer = drafted(space, back.rev, back.problems);
+    const shows = yield* build.shownBack(asker, space);
+    return shows.length === 0
+      ? answer
+      : { ...answer, next: `${answer.next} Tell them before the card: ${shows.join(" ")}` };
   }
   if ((body === undefined) === !patching)
     return yield* invalid(
