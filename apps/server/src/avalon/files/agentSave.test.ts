@@ -117,6 +117,7 @@ test("an agent files once for its requester and keeps the old copy when it saves
     );
     assert.strictEqual(stale.reason, "conflict");
     const checks = yield* Ref.make(0);
+    yield* files.purgeExpired(orgId);
     yield* keepRecord(orgId, "clients:1");
     const late = yield* Effect.flip(
       files.saveForAgent(
@@ -133,14 +134,14 @@ test("an agent files once for its requester and keeps the old copy when it saves
     yield* keepRecord(orgId, "clients:1", false);
     const still = yield* files.get(orgId, owner, { id: updated.id });
     assert.strictEqual(still.item.bytes, new TextEncoder().encode("Second").length);
-    const [history, copies] = yield* Effect.all([
-      files.activity(orgId, owner, { folderId: parentId }),
-      sql<{ sha256: string }>`SELECT sha256 FROM avalon_file_copies WHERE org_id = ${orgId}`,
-    ]);
-    assert.includeMembers(
-      copies.map(({ sha256 }) => sha256),
-      [created.revision, updated.revision],
-    );
+    const history = yield* files.activity(orgId, owner, { folderId: parentId });
+    const copies = sql<{ sha256: string }>`SELECT sha256 FROM avalon_file_copies
+      WHERE org_id = ${orgId}`.pipe(Effect.map((rows) => rows.map(({ sha256 }) => sha256)));
+    assert.includeMembers(yield* copies, [created.revision, updated.revision]);
+    // What the refused save put down goes with the next sweep, though no file or change is old.
+    assert.lengthOf(yield* copies, 3);
+    yield* files.purgeExpired(orgId);
+    assert.sameMembers(yield* copies, [created.revision, updated.revision]);
     assert.sameMembers(
       history.changes.filter((change) => change.item.id === created.id).map(({ op }) => op),
       ["make", "write"],

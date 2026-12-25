@@ -543,6 +543,52 @@ test("a Word file too slow to read holds up no other, and the search says it is 
     });
   }));
 
+test("a file that wouldn't read makes the search partial, and is read again by the next", () =>
+  Effect.gen(function* () {
+    const studio = yield* setup;
+    const company = yield* studio.roleOf("company");
+    const word = docxFixture(docxParagraph("Harwick opens at nine"));
+    const saved = yield* uploadBytes(studio, company, "Hours.docx", word);
+    let tries = 0;
+    const files = yield* filesReading(
+      studio,
+      Layer.effect(
+        DocumentText.DocumentText,
+        Effect.map(DocumentText.DocumentText, ({ ensure }) => ({
+          ensure: (path: string) => ((tries += 1) === 1 ? Effect.undefined : ensure(path)),
+        })),
+      ).pipe(Layer.provide(DocumentText.layer)),
+    );
+    const search = files.searchText(orgId, agent(rhea), ["harwick"], 5);
+    const said = { found: [{ id: saved.id, name: "Hours.docx" }], partial: false };
+    assert.deepStrictEqual(yield* search, { found: [], partial: true });
+    assert.deepStrictEqual(yield* search, said);
+    // One whose kept bytes are gone can't be read either.
+    const lost = yield* studio.upload(owner, company, "Lost.txt", "Granite");
+    yield* studio.sql`DELETE FROM avalon_file_copies WHERE sha256 = (SELECT sha256 FROM avalon_files
+      WHERE file_id = ${lost.id})`;
+    assert.deepStrictEqual(yield* search, { ...said, partial: true });
+  }));
+
+test("a newer Word file comes before the older text files that say the same", () =>
+  Effect.gen(function* () {
+    const studio = yield* setup;
+    const company = yield* studio.roleOf("company");
+    const upload = (name: string) =>
+      studio.upload(owner, company, name, `Harwick ${name}`).pipe(Effect.map(({ id }) => id));
+    const notes = yield* Effect.forEach([1, 2, 3, 4, 5], (n) => upload(`Note ${n}.txt`));
+    const word = docxFixture(docxParagraph("Harwick opens at nine"));
+    const hours = yield* uploadBytes(studio, company, "Hours.docx", word);
+    const newest = yield* upload("Newest.txt");
+    const files = yield* filesReading(studio, DocumentText.layer);
+    const { found, partial } = yield* files.searchText(orgId, agent(rhea), ["harwick"], 5);
+    assert.deepStrictEqual(
+      found.map(({ id }) => id),
+      [newest, hours.id, notes[4], notes[3], notes[2]],
+    );
+    assert.isTrue(partial);
+  }));
+
 test("a search that leaves older files out says so, but never of files the turn can't open", () =>
   Effect.gen(function* () {
     const { files, sql, upload, roleOf } = yield* setup;
