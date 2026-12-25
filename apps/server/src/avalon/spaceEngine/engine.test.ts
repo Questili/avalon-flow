@@ -4,8 +4,8 @@ import * as NodeFS from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 
 import { access } from "./access.ts";
-import { roleGlance } from "./build/roleGlance.ts";
-import { leastOf, usualRole } from "./build/grants.ts";
+import { roleGlance, roleGlances } from "./build/roleGlance.ts";
+import { leastOf, usualRole, withoutTwins } from "./build/grants.ts";
 import { roleSays } from "./build/roleWords.ts";
 import { check, QUICK } from "./check.ts";
 import { closedNotes } from "./checker/closedNotes.ts";
@@ -37,6 +37,8 @@ import { fitting } from "./service/shapes.ts";
 import { compile, type C, type Def } from "./lang.ts";
 import { anyDefinition } from "./fixtures/anyDefinition.ts";
 import { itselfSays } from "./build/can.ts";
+import { asMet } from "./asleep.ts";
+import { defsOf } from "./build/whole.ts";
 import { BILLS, SALON, STUDIO } from "./fixtures/firstMonths.ts";
 import { LEAVE } from "./fixtures/leave.ts";
 import { parity, randomly } from "./parity.ts";
@@ -996,6 +998,73 @@ describe("a role that brings another", () => {
     expect(roles({ every: open!, own: own!, helped: helped! })).toBeUndefined();
     expect(roles({ one: own!, same: own! })).toBeUndefined();
     expect(roles({ every: open! })).toBe("every");
+  });
+  it("says what sets two roles apart that would read the same, and never claims more than is so", () => {
+    const lines = (some: Record<string, string>) => {
+      const written = Object.entries(some).map(
+        ([role, grants]) => `  ${role}:\n    jobs: ${grants}\n`,
+      );
+      const held = withHeldRoles(
+        company(`${DESK.slice(0, DESK.indexOf("roles:"))}roles:\n${written.join("")}`),
+      );
+      return roleGlances(
+        held,
+        Object.keys(some).map((role) => ({ role, parts: [{ space: "desk", role }] })),
+      ).map((line) => / Also .*/.exec(line)?.[0].trim());
+    };
+    const grant = (see: string, show: string, more = "") =>
+      `{ see: "${see}", show: [${show}], do: [edit]${more} }`;
+    const mine = "private = 'no' and (holder = me or helpers has me)";
+    expect(
+      lines({
+        plain: grant(mine, "name, due, size", ", fixed: [due]"),
+        planner: grant(mine, "name, due, size"),
+      }),
+    ).toEqual([undefined, "Also changes due on jobs, which Plain can't."]);
+    // The same records, once in one rule and once in two.
+    const halves = ["holder = me", "helpers has me"].map((who) =>
+      grant(`private = 'no' and ${who}`, "name, due"),
+    );
+    expect(lines({ one: grant(mine, "name, due"), two: `[${halves.join(", ")}]` })).toEqual([
+      undefined,
+      undefined,
+    ]);
+    const all = withHeldRoles(compileSources(starters.map(starter)).c);
+    const offered = Map.groupBy(Object.keys(all.roles), (role) => role.split("/")[0]!);
+    for (const space of starters) {
+      const roles = (offered.get(space) ?? [])
+        .filter((role) => role.includes("/") && !Object.values(all.also).flat().includes(role))
+        .map((held) => ({
+          role: held.slice(space.length + 1),
+          parts: [{ space, role: held.slice(space.length + 1) }],
+        }));
+      const said = roleGlances(all, roles);
+      expect(new Set(said).size, `${space}: ${said.join(" | ")}`).toBe(said.length);
+    }
+  });
+  it("leaves out a role that gives just what another does until a sleeping Space is added", () => {
+    const all = withHeldRoles(compileSources(starters.map(starter)).c);
+    const defs = defsOf(starters.map((space) => ({ ...starter(space), version: 1 })));
+    const roles = ["sales", "team"].map((role) => ({ role, spaces: ["tasks"] }));
+    const left = (...asleep: string[]) =>
+      withoutTwins(asMet(all, new Set(asleep), undefined), defs, new Set(asleep), roles).map(
+        ({ role }) => role,
+      );
+    // Sales may also say which client a task is for, which says nothing while there are none.
+    expect(left("clients")).toEqual(["team"]);
+    expect(left("bank")).toEqual(["sales", "team"]);
+    // Written like the team's own on purpose: it stays, whatever else stands beside them.
+    const tasks = defs.get("tasks")!;
+    const helped = new Map(defs).set("tasks", {
+      ...tasks,
+      roles: { ...tasks.roles, helper: tasks.roles!.team! },
+    });
+    const met = asMet(all, new Set(["clients"]), undefined);
+    const same = { ...met, also: { ...met.also, "tasks/helper": met.also["tasks/team"]! } };
+    const three = ["sales", "helper", "team"].map((role) => ({ role, spaces: ["tasks"] }));
+    expect(withoutTwins(same, helped, new Set(["clients"]), three).map(({ role }) => role)).toEqual(
+      ["helper", "team"],
+    );
   });
   it("says a long rule in few words, and the whole of it behind the line", () => {
     const all = withHeldRoles(compileSources(starters.map(starter)).c);

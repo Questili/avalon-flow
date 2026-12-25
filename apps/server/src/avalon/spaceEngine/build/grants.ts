@@ -2,7 +2,7 @@ import { stableStringify } from "@t3tools/shared/relaySigning";
 
 import { sha256Hex } from "../../shortHash.ts";
 import { print } from "../formula.ts";
-import type { C, CGrant, Node } from "../lang.ts";
+import { alsoIn, type C, type CGrant, type Def, type Node } from "../lang.ts";
 import { heldIn, withAlso } from "../roles.ts";
 import { directReads, givenBy, maySet, shows } from "../sight.ts";
 import { covers, whichOf } from "./ruleWords.ts";
@@ -31,24 +31,25 @@ const settable = (c: C, kind: string, grant: CGrant) =>
       : [],
   );
 
+/** Whether every record one grant opens is opened by another too. */
+export const opensNoMore = (c: C, kind: string, one: CGrant, other: CGrant): boolean => {
+  if (other.see === undefined) return true;
+  if (one.see === undefined) return false;
+  if (print(one.see) === print(other.see)) return true;
+  const [narrow, wide] = [whichOf(c, kind, one.see), whichOf(c, kind, other.see)];
+  // A rule no sentence can say is never taken to be the narrower one.
+  return narrow !== undefined && wide !== undefined && covers(wide, narrow);
+};
 /** Whether one grant opens nothing, shows nothing and lets nothing be done that another doesn't. */
 const grantWithin = (c: C, kind: string, one: CGrant, other: CGrant) => {
   const shown = (grant: CGrant) =>
     new Set(namesOf(c, kind).filter((name) => !grant.show || grant.show.has(name)));
-  const opensNoMore = (): boolean => {
-    if (other.see === undefined) return true;
-    if (one.see === undefined) return false;
-    if (print(one.see) === print(other.see)) return true;
-    const [narrow, wide] = [whichOf(c, kind, one.see), whichOf(c, kind, other.see)];
-    // A rule no sentence can say is never taken to be the narrower one.
-    return narrow !== undefined && wide !== undefined && covers(wide, narrow);
-  };
   return (
     isWithin(one.do, other.do) &&
     isWithin(one.full, other.full) &&
     isWithin(shown(one), shown(other)) &&
     isWithin(settable(c, kind, one), settable(c, kind, other)) &&
-    opensNoMore()
+    opensNoMore(c, kind, one, other)
   );
 };
 const roleWithin = (c: C, one: RoleIn, other: RoleIn) => {
@@ -75,6 +76,38 @@ const TEAM = "team";
 /** The role a teammate ordinarily gets: the one a Space keeps for its team, else the least there is. */
 export const usualRole = (c: C, roles: ReadonlyArray<RoleIn>): string | undefined =>
   roles.some(({ role }) => role === TEAM) ? TEAM : leastOf(c, roles);
+
+/**
+ * These roles without any that gives just what another does while some Space sleeps, as whoever may
+ * also say which client a task is for before there are clients. Two written alike are both kept:
+ * that is how someone wanted them.
+ */
+export const withoutTwins = <One extends RoleIn>(
+  c: C,
+  defs: ReadonlyMap<string, Def>,
+  asleep: ReadonlySet<string>,
+  roles: ReadonlyArray<One>,
+): ReadonlyArray<One> => {
+  if (asleep.size === 0) return roles;
+  const written = ({ role, spaces }: RoleIn) =>
+    stableStringify(
+      spaces.map((space) => {
+        const own = defs.get(space);
+        return own && [role, ...alsoIn(own, role)].map((one) => own.roles?.[one] ?? null);
+      }),
+    );
+  const isTwin = (one: RoleIn, other: RoleIn) =>
+    one.spaces.length === other.spaces.length &&
+    one.spaces.every((space) => other.spaces.includes(space)) &&
+    roleWithin(c, one, other) &&
+    roleWithin(c, other, one) &&
+    written(one) !== written(other);
+  // Only one that stays can stand in for another, and the team's own always stays.
+  const kept: Array<One> = [];
+  for (const one of roles.toSorted((a, b) => Number(b.role === TEAM) - Number(a.role === TEAM)))
+    if (!kept.some((other) => isTwin(one, other))) kept.push(one);
+  return roles.filter((one) => kept.includes(one));
+};
 
 /**
  * Exactly what these roles give now, as one mark: every grant, and every formula one stands on in
