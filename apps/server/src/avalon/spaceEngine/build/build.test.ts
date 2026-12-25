@@ -1127,6 +1127,17 @@ figures:
     assert.include(live, from);
     return said(side(live.replaceAll(from, to)));
   };
+  // A change nothing here can name is never behind our own words.
+  const unnamed = cardLines({
+    before: side(live),
+    after: { ...side(live), def: { ...side(live).def, unheard_of: true } as never },
+    look: [],
+    held,
+    naming: { home: "INR" },
+    news: ["Our own words for it."],
+  });
+  assert.deepStrictEqual(unnamed.says.goes, unnamed.lines);
+  assert.match(unnamed.lines.join(), /can't name\. Look at it first/);
   assert.deepStrictEqual(changed(", tap: true", ""), [
     "An agent can now set “bank” on sales without asking anyone.",
   ]);

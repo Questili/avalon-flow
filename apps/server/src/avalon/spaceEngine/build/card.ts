@@ -1043,12 +1043,13 @@ export function cardLines(input: {
       brief: withNews(0, [], inside, false),
       says: says(inside),
     };
-  const only = onlyRoles(before, after)
-    ? "Changes a role, but not what anyone sees or does now."
+  const [only, at]: readonly [string, At] = onlyRoles(before, after)
+    ? ["Changes a role, but not what anyone sees or does now.", "rest"]
     : !worksAnew(before, after)
-      ? "Changes only words or how pages are laid out."
+      ? ["Changes only words or how pages are laid out.", "rest"]
       : worksAnew(before, without(after, adds.unseen))
-        ? "Changes how this works in a way this card can't name. Look at it first."
-        : "Adds details it fills in for itself, which no list shows.";
-  return { lines: [only], brief: [only], says: says(lines("rest", [only])) };
+        ? // Nothing says this one is harmless, so it is never folded away.
+          ["Changes how this works in a way this card can't name. Look at it first.", "goes"]
+        : ["Adds details it fills in for itself, which no list shows.", "rest"];
+  return { lines: [only], brief: [only], says: says(lines(at, [only])) };
 }
