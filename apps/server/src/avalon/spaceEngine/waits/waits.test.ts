@@ -39,6 +39,7 @@ import { decide, empty, type Cmd, type Who } from "../engine.ts";
 import { LEAVE } from "../fixtures/leave.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
+import { addedTo } from "../service/told.ts";
 import { starterSources } from "../starters/starters.ts";
 import { planImport } from "../transfer/importPlan.ts";
 import { applyImport } from "../transfer/importSave.ts";
@@ -1344,6 +1345,371 @@ kinds:
           assert.deepStrictEqual(yield* lists(zoya), []);
         }
       }).pipe(Effect.provide(makeLayer())),
+  );
+});
+
+describe("SpaceWaits: what can be done from Home", () => {
+  const JOBS = `
+space: clinic
+name: Jobs
+kinds:
+  jobs:
+    title: what
+    tick: finish
+    fields:
+      what: { type: text, need: true }
+      owner: { type: person, need: true }
+      due: { type: date }
+      ready: { type: choice, of: ["yes", "no"], start: "'yes'" }
+    stages: { open: {}, done: { words: All done } }
+    moves:
+      finish: { words: Mark done, from: [open], to: done, only_if: { say: "It isn't ready.", is: "ready = 'yes'" } }
+      reopen: { from: [done], to: open }
+    done: "stage = 'done'"
+    waits:
+      due: { on: owner, by: due, while: "not blank(due)", say: "Do it" }
+      agree: { on: owner, while: "blank(due)", say: "Say when" }
+  letters:
+    title: what
+    fields: { what: { type: text, need: true }, owner: { type: person, need: true }, due: { type: date } }
+    stages: { draft: {}, posted: {} }
+    moves:
+      post: { words: Send letter, from: [draft], to: posted, tap: true }
+      unpost: { from: [posted], to: draft }
+    done: "stage = 'posted'"
+    waits: { on: owner, by: due }
+  burns:
+    title: what
+    tick: burn
+    fields: { what: { type: text, need: true }, owner: { type: person, need: true }, due: { type: date } }
+    stages: { whole: {}, burnt: {} }
+    moves: { burn: { from: [whole], to: burnt } }
+    done: "stage = 'burnt'"
+    waits: { on: owner, by: due }
+  claims:
+    title: what
+    fields:
+      what: { type: text, need: true }
+      owner: { type: person, need: true }
+      due: { type: date }
+      why: { type: text }
+    stages: { asked: {}, closed: {} }
+    moves:
+      close: { from: [asked], to: closed, asks: [why] }
+      reopen: { from: [closed], to: asked }
+    done: "stage = 'closed'"
+    waits: { on: owner, by: due }
+  fees:
+    title: what
+    currency: own
+    fields:
+      what: { type: text, need: true }
+      owner: { type: person, need: true }
+      total: { type: money, need: true }
+    values: { left: "total - sum(takings.amount)" }
+    done: "left = 0"
+    waits: { on: owner }
+  takings:
+    posted: true
+    currency: fee
+    words: { one: Taking, many: Takings, add: Record fee }
+    fields:
+      fee: { type: link, to: fees, need: true }
+      amount: { type: money, need: true, suggest: "fee.left" }
+      day: { type: date, need: true, suggest: "today" }
+roles:
+  front_desk:
+    jobs: { see: all, do: [add, edit] }
+    fees: { see: all, do: [add, edit] }
+    takings: { see: all, do: [] }
+  doctor_role:
+    jobs: { see: all, do: [add, edit, finish, reopen] }
+    takings: { see: all, do: [add] }
+`;
+  const DUE = "2026-12-20";
+  const nextOf = Effect.fnUntraced(function* (person: AvalonPersonId) {
+    const { items } = yield* decodeWaitsResult(yield* encodeWaitsResult(yield* waitingOn(person)));
+    return Object.fromEntries(items.map((item) => [item.title, item.next]));
+  });
+
+  it.effect("offers the one-tap finish only to whoever may make it, and takes it back", () =>
+    Effect.gen(function* () {
+      yield* seedOrg(JOBS);
+      const added = yield* actAs(rhea, [
+        { do: "add", kind: "jobs", with: { what: "Doctor's", owner: dev, due: DUE } },
+        { do: "add", kind: "jobs", with: { what: "Not ready", owner: dev, due: DUE, ready: "no" } },
+        { do: "add", kind: "jobs", with: { what: "No day", owner: dev } },
+        { do: "add", kind: "jobs", with: { what: "Desk's", owner: zoya, due: DUE } },
+        ...[dev, zoya].map((owner) => ({
+          do: "add" as const,
+          kind: "fees",
+          with: { what: "Fee", owner, currency: "USD", total: { minor: 500, currency: "USD" } },
+        })),
+      ]);
+      const finish = {
+        kind: "jobs",
+        label: "Mark done",
+        tap: { move: "finish", rev: 1, done: "All done", back: ["reopen"] },
+      };
+      const theirs = {
+        "Doctor's": finish,
+        "Not ready": undefined,
+        "No day": undefined,
+        Fee: { kind: "takings", label: "Record fee" },
+      };
+      assert.deepStrictEqual(yield* nextOf(dev), theirs);
+
+      // Dev may record a fee and not take one back, so what is saved says so, and an owner's doesn't.
+      const usd = { minor: 100, currency: "USD" };
+      const takes = (person: AvalonPersonId, day: string) =>
+        actAs(person, [
+          { do: "add", kind: "takings", with: { fee: added.wrote[4]!.id, amount: usd, day } },
+        ]);
+      const [his] = (yield* takes(dev, "2026-12-21")).wrote;
+      assert.isTrue(his?.final);
+      const reversed = yield* (yield* SpaceEngine.SpaceEngine).act(as(dev), {
+        orgId,
+        requestId: "his-to-stay",
+        commands: [{ do: "reverse", id: his!.id }],
+      });
+      assert.strictEqual(reversed._tag, "refused");
+      const [owners] = (yield* takes(rhea, "2026-12-22")).wrote;
+      assert.isUndefined(owners?.final);
+      // It is saved by the time that is asked, so when it can't be read there is only no Undo.
+      const store = yield* SpaceRecords.SpaceRecords;
+      const unread = yield* addedTo(
+        {
+          store: { ...store, record: () => Effect.die("unreadable") },
+          org: orgId,
+          who: { id: dev, owner: false, roles: ["doctor_role"] },
+        },
+        [{ id: his!.id, kind: "takings", rev: 1 }],
+      );
+      assert.deepStrictEqual(unread, [{ id: his!.id, kind: "takings", rev: 1, final: true }]);
+      yield* actAs(rhea, [{ do: "reverse", id: owners!.id }]);
+
+      // Zoya may change hers, so it waits on her, but not finish it: never offered, and refused.
+      const hers = { "Desk's": undefined, Fee: undefined };
+      assert.deepStrictEqual(yield* nextOf(zoya), hers);
+      const refused = yield* (yield* SpaceEngine.SpaceEngine).act(as(zoya), {
+        orgId,
+        requestId: "not-hers",
+        commands: [{ do: "move", id: added.wrote[3]!.id, by: "finish" }],
+      });
+      assert.strictEqual(refused._tag, "refused");
+      assert.deepStrictEqual(yield* nextOf(zoya), hers);
+
+      const id = added.wrote[0]!.id;
+      yield* actAs(dev, [{ do: "move", id, by: finish.tap.move }]);
+      assert.deepStrictEqual(Object.keys(yield* nextOf(dev)), ["Not ready", "Fee", "No day"]);
+      yield* actAs(
+        dev,
+        finish.tap.back.map((by) => ({ do: "move" as const, id, by })),
+      );
+      assert.deepStrictEqual(yield* nextOf(dev), {
+        ...theirs,
+        "Doctor's": { ...finish, tap: { ...finish.tap, rev: 3 } },
+      });
+    }).pipe(Effect.provide(makeLayer())),
+  );
+
+  it.effect("never offers one press for what asks, confirms, sends or can't be taken back", () =>
+    Effect.gen(function* () {
+      yield* seedOrg(JOBS);
+      const mine = { owner: rhea, due: DUE };
+      const usd = (minor: number) => ({ minor, currency: "USD" });
+      yield* actAs(rhea, [
+        { do: "add", kind: "letters", with: { what: "Letter", ...mine } },
+        { do: "add", kind: "burns", with: { what: "Burn", ...mine } },
+        { do: "add", kind: "claims", with: { what: "Claim", ...mine } },
+        { do: "add", kind: "tasks", with: { what: "Task", ...mine } },
+        {
+          do: "add",
+          kind: "subscriptions",
+          with: { what: "Renewal", currency: "USD", amount: usd(900), renews: DUE },
+        },
+        {
+          do: "add",
+          kind: "expenses",
+          with: { what: "Power", currency: "USD", amount: usd(9_000), bought: DUE },
+        },
+        { do: "add", kind: "clients", as: "c", with: { name: "Lumen" } },
+        { do: "add", kind: "projects", as: "p", with: { name: "Site", lead: rhea } },
+        { do: "add", kind: "milestones", with: { project: "$p", name: "Launch", due: DUE } },
+        {
+          do: "add",
+          kind: "invoices",
+          as: "bill",
+          with: {
+            what: "Site",
+            client: "$c",
+            typed_total: { minor: 5_000, currency: "INR" },
+            due: DUE,
+          },
+        },
+        { do: "move", id: "$bill", by: "issue", with: { issued: "2026-12-01" } },
+      ]);
+      assert.deepStrictEqual(yield* nextOf(rhea), {
+        Letter: undefined,
+        Burn: undefined,
+        Claim: undefined,
+        Renewal: undefined,
+        Task: {
+          kind: "tasks",
+          label: "Mark done",
+          tap: { move: "finish", rev: 1, done: "Done", back: ["reopen"] },
+        },
+        Launch: {
+          kind: "milestones",
+          label: "Mark done",
+          tap: { move: "finish", rev: 1, done: "Done", back: ["reopen"] },
+        },
+        // Paying asks how much and when, so it opens its form.
+        Power: { kind: "money_out", label: "Mark paid" },
+        "INV/26-27/001": { kind: "payments", label: "Record payment" },
+      });
+    }).pipe(Effect.provide(makeLayer())),
+  );
+
+  /** One kind as its finish and its way back are written, with `held` as what its records may say. */
+  const finishing = (
+    kind: string,
+    { more = "", finish = "", reopen = "" }: Partial<Record<"more" | "finish" | "reopen", string>>,
+  ) => `
+  ${kind}:
+    title: what
+    tick: finish
+    fields:
+      what: { type: text, need: true }
+      owner: { type: person, need: true }
+      due: { type: date }
+      note: { type: text }
+      ended: { type: date }
+      again: { type: choice, of: [week, month] }
+    stages: { open: {}, done: {} }
+    moves:
+      finish: { words: Mark done, from: [open], to: done${finish} }
+      reopen: { from: [done], to: open${reopen} }
+    done: "stage = 'done'"
+    waits: { on: owner, by: due }${more}`;
+
+  it.effect("offers one press only where Undo puts everything back and is sure to be allowed", () =>
+    Effect.gen(function* () {
+      yield* seedOrg(`
+space: clinic
+name: Back
+kinds:${finishing("empties", { finish: ", clears: [note]" })}${finishing("stamps", {
+        finish: ', sets: { ended: "today" }',
+        reopen: ", clears: [ended]",
+      })}${finishing("leaves", { finish: ', sets: { ended: "today" }' })}${finishing("guards", {
+        reopen: `, only_if: { say: It stays done., is: "blank(note)" }`,
+      })}${finishing("waited", {
+        reopen: `, only_if: { say: Too soon., is: "days(stage_since, today) > 2" }`,
+      })}${finishing("sights", {})}${finishing("repeats", {
+        finish: `, sets: { again: "'month'" }`,
+        reopen: ", clears: [again]",
+        more: `\n    repeats: { on: due, every: again, when: "stage = 'done'" }`,
+      })}
+roles:
+  front_desk:
+    empties: { see: all, do: [] }
+  doctor_role:
+    sights: { see: "stage = 'open'", do: [edit, finish, reopen] }
+    guards: { see: all, do: [edit, finish, reopen] }
+`);
+      const kinds = ["empties", "stamps", "leaves", "guards", "waited", "repeats"];
+      const add = (kind: string, what: string, more: Record<string, string> = {}) => ({
+        do: "add" as const,
+        kind,
+        with: { what, owner: rhea, due: DUE, ...more },
+      });
+      const { wrote } = yield* actAs(rhea, [
+        ...kinds.flatMap((kind) => [
+          add(kind, kind),
+          add(kind, `${kind}, noted`, { note: "Kept" }),
+        ]),
+        add("sights", "Dev's own", { owner: dev }),
+        add("guards", "Dev's guarded", { owner: dev }),
+        add("sights", "Rhea's own"),
+        add("tasks", "Once"),
+        add("tasks", "Monthly", { repeat_every: "month" }),
+        { ...add("tasks", "Dev's task", { owner: dev }), as: "begun" },
+        { do: "move", id: "$begun", by: "wait" },
+      ]);
+      const offered = Object.entries(yield* nextOf(rhea)).flatMap(([title, next]) =>
+        next?.tap === undefined ? [] : [title],
+      );
+      assert.sameMembers(offered, [
+        "empties",
+        "stamps",
+        "stamps, noted",
+        "guards",
+        "Rhea's own",
+        "Once",
+      ]);
+      // The role that opens it only while it is open would lose it by finishing it.
+      const devs = yield* nextOf(dev);
+      assert.isUndefined(devs["Dev's own"]);
+      assert.isDefined(devs["Dev's guarded"]?.tap);
+      assert.deepStrictEqual(devs["Dev's task"]?.tap?.back, ["reopen", "wait"]);
+
+      const store = yield* SpaceRecords.SpaceRecords;
+      const read = Effect.fnUntraced(function* (id: string) {
+        const row = yield* store.record(orgId, { id: rhea, owner: true, roles: [] }, id);
+        return { stage: row?.stage, cells: row?.cells };
+      });
+      const titled = new Map<string, string>();
+      for (const { id } of wrote) {
+        const { cells } = yield* read(id);
+        titled.set(String(cells?.what), id);
+      }
+      const there = (title: string) => {
+        const id = titled.get(title)!;
+        return [{ do: "move" as const, id, by: "finish" }];
+      };
+      const back = (title: string) => there(title).map((one) => ({ ...one, by: "reopen" }));
+      for (const title of offered) {
+        const before = yield* read(titled.get(title)!);
+        yield* actAs(rhea, there(title));
+        yield* actAs(rhea, back(title));
+        assert.deepStrictEqual(yield* read(titled.get(title)!), before, title);
+      }
+      // What isn't offered is what going back would have lost, or been refused.
+      yield* actAs(rhea, there("empties, noted"));
+      yield* actAs(rhea, back("empties, noted"));
+      assert.isNull((yield* read(titled.get("empties, noted")!)).cells?.note);
+      const engine = yield* SpaceEngine.SpaceEngine;
+      for (const [person, title] of [
+        [rhea, "guards, noted"],
+        [rhea, "waited"],
+        [dev, "Dev's own"],
+      ] as const) {
+        yield* actAs(person, there(title));
+        const said = yield* engine.act(as(person), {
+          orgId,
+          requestId: `back-${title}`,
+          commands: back(title),
+        });
+        assert.strictEqual(said._tag, "refused", title);
+      }
+      // One repeats already, the other only once it is finished: the next one stays either way.
+      for (const title of ["Monthly", "repeats"]) {
+        assert.lengthOf((yield* actAs(rhea, there(title))).wrote, 2, title);
+        assert.lengthOf((yield* actAs(rhea, back(title))).wrote, 1, title);
+      }
+      // Noted by someone else after it was offered: finishing it would lose the note for good.
+      const { empties } = yield* nextOf(rhea);
+      const id = titled.get("empties")!;
+      yield* actAs(rhea, [{ do: "edit", id, with: { note: "Just now" } }]);
+      const { move, rev } = empties!.tap!;
+      const late = yield* engine.act(as(rhea), {
+        orgId,
+        requestId: "late-press",
+        commands: [{ do: "move", id, by: move, rev }],
+      });
+      assert.strictEqual(late._tag, "refused");
+      assert.strictEqual((yield* read(id)).cells?.note, "Just now");
+    }).pipe(Effect.provide(makeLayer())),
   );
 });
 

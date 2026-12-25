@@ -7,6 +7,26 @@ const Name = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,59}$/));
 const Words = AvalonTrimmedText;
 const RecordId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120));
 
+/** What this reader may do about a wait from its row. Whoever may not is never sent one. */
+export const AvalonEngineWaitNext = Schema.Struct({
+  /** The record's own kind with `tap`; without it, the kind added to it through its form. */
+  kind: Name,
+  label: Words,
+  /** A step that asks nothing and can be taken back, so one press does it. */
+  tap: Schema.optional(
+    Schema.Struct({
+      move: Name,
+      /** The record as it was when this was offered. Changed since, it may no longer go back whole. */
+      rev: NonNegativeInt,
+      /** What the record is called once it is made: "Done". */
+      done: Words,
+      /** The moves that put the record back where it is now, in order. */
+      back: Schema.Array(Name).check(Schema.isMinLength(1)),
+    }),
+  ),
+});
+export type AvalonEngineWaitNext = typeof AvalonEngineWaitNext.Type;
+
 /** One unfinished record in a live Space that is waiting on someone. */
 export const AvalonEngineWaitItem = Schema.Struct({
   space: Name,
@@ -32,6 +52,7 @@ export const AvalonEngineWaitItem = Schema.Struct({
    * that row stands for both, and says when this one is due.
    */
   asked: Schema.optional(Schema.String.check(Schema.isMaxLength(120))),
+  next: Schema.optional(AvalonEngineWaitNext),
 });
 export type AvalonEngineWaitItem = typeof AvalonEngineWaitItem.Type;
 
