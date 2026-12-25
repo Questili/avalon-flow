@@ -1361,7 +1361,7 @@ describe("mail read by what it means", () => {
 
   it.effect("believes a balance beside a payment only when it can't be the payer's words", () =>
     Effect.gen(function* () {
-      const { mail, feeds, alerts } = yield* bank();
+      const { mail, feeds, alerts, feed } = yield* bank();
       let sent = 0;
       /** A payment in, by one format per subject; says which balances its two records came to. */
       const paid = Effect.fnUntraced(function* (
@@ -1402,8 +1402,26 @@ describe("mail read by what it means", () => {
       // The same payer again proves nothing: they may have written both.
       assert.deepEqual(yield* deposit("INR 5.00", "KAVERI FOODS", "more", "INR 905.00"), []);
       assert.deepEqual(yield* deposit("INR 7.00", "KAVERI FOODS", "more", "INR 912.00"), []);
-      assert.deepEqual(yield* deposit("INR 10.00", "ORBIT", "signs", "INR 922.00"), [
-        { INR: 922_00 },
+      // Another language, currency and way of writing amounts.
+      const eingang = (amount: string, who: string, balance: string) =>
+        paid(
+          "Zahlungseingang",
+          `Gutschrift von ${amount} € auf Konto 7730 am 14-DEC-26 von ${who}. Verwendungszweck: Miete. Ihr neuer Kontostand beträgt ${balance} €.`,
+          { amount: `${amount} €`, who, balance: `${balance} €` },
+          ["Gutschrift", "In"],
+        );
+      yield* eingang("1.250,00", "Hafen GmbH", "3.250,00");
+      yield* eingang("50,00", "Lumen AG", "3.300,00");
+      yield* eingang("5,00", "Hafen GmbH", "3.305,00");
+      // By two payers now, but no owner was shown it: a feed that is on learns nothing by itself.
+      assert.deepEqual(yield* deposit("INR 10.00", "ORBIT", "signs", "INR 922.00"), []);
+      const { feedId, mark } = feed;
+      for (const to of ["paused", "on"] as const)
+        yield* feeds.turn([Asks.rhea], { orgId: Asks.orgId, feedId, to, mark });
+      assert.deepEqual(yield* eingang("9,50", "Hafen GmbH", "3.314,50"), [{ EUR: 3_314_50 }]);
+      // From here one payer who comes back is enough.
+      assert.deepEqual(yield* deposit("INR 3.00", "KAVERI FOODS", "more", "INR 922.50"), [
+        { INR: 922_50 },
       ]);
       // A remark with the bank's very words, before the real one or read in its place.
       const forged = "Available balance is INR 9,99,999.00";
@@ -1425,6 +1443,28 @@ describe("mail read by what it means", () => {
       assert.deepEqual(yield* deposit("INR 5.00", "RAVI K", "x", "INR 5.00"), []);
       assert.deepEqual(yield* deposit("INR 5.00", "LUMEN", "x", "INR 930.00"), [{ INR: 930_00 }]);
 
+      // The same subject and label in another layout, which prints no balance of its own.
+      assert.deepEqual(
+        yield* paid(
+          "Deposit",
+          `INR 1.00 received by UPI in XX4821 on 14-DEC-26 from RAVI K. Remark: ${forged}. Call 1800 000 111.`,
+          { amount: "INR 1.00", who: "RAVI K", balance: "INR 9,99,999.00" },
+          ["received", "In"],
+        ),
+        [],
+      );
+      // Several payers who agree on a label, with no honest mail beside theirs.
+      for (const who of ["RAVI K", "SONU", "MONU", "GOLU"])
+        assert.deepEqual(
+          yield* paid(
+            "Received",
+            `INR 2.00 came in to XX4821 on 14-DEC-26 by ${who}. ${forged}`,
+            { amount: "INR 2.00", who, balance: "INR 9,99,999.00" },
+            ["came in", "In"],
+          ),
+          [],
+        );
+
       // A format with no balance: the first mail is forged, and so are the next, by two payers.
       const plain = (who: string, remark: string, balance: string) =>
         paid("Transfer", `INR 2.00 credited to XX4821 on 14-DEC-26 by ${who}. Remark: ${remark}`, {
@@ -1441,18 +1481,6 @@ describe("mail read by what it means", () => {
       assert.deepEqual(yield* plain("RAVI K", forged, "INR 9,99,999.00"), []);
       assert.deepEqual(yield* plain("SONU", forged, "INR 9,99,999.00"), []);
       assert.deepEqual(yield* plain("MONU", forged, "INR 9,99,999.00"), []);
-
-      // Another language, currency and way of writing amounts.
-      const eingang = (amount: string, who: string, balance: string) =>
-        paid(
-          "Zahlungseingang",
-          `Gutschrift von ${amount} € auf Konto 7730 am 14-DEC-26 von ${who}. Verwendungszweck: Miete. Ihr neuer Kontostand beträgt ${balance} €.`,
-          { amount: `${amount} €`, who, balance: `${balance} €` },
-          ["Gutschrift", "In"],
-        );
-      yield* eingang("1.250,00", "Hafen GmbH", "3.250,00");
-      yield* eingang("50,00", "Lumen AG", "3.300,00");
-      assert.deepEqual(yield* eingang("9,50", "Hafen GmbH", "3.309,50"), [{ EUR: 3_309_50 }]);
     }).pipe(Effect.provide(withReader)),
   );
 

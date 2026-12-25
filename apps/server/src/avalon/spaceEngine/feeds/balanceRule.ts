@@ -12,10 +12,9 @@ import { amountsIn, figureOf } from "./amounts.ts";
 import type { FeedMail } from "./readMail.ts";
 
 /**
- * When a balance printed beside a payment counts. Whoever pays writes the remark, so no mail proves
- * its own balance. It counts when the mail prints the payment and one other amount and no third, and
- * the same two words stand before that one in every mail of this format the sender sent: three at
- * least, of two payers. In a format that prints no balance, any other payer's mail gives a forger away.
+ * Whoever pays writes the remark, so no mail proves its own balance. One beside a payment counts when
+ * no third amount is printed, three mails or more of two payers word it alike, and none of that format
+ * leaves it out; and once a feed is on, only in a wording an owner was shown. Payers teach it none.
  */
 
 /** Mails a format is known by, this one included. */
@@ -26,6 +25,8 @@ const TELLS_MS = 180 * DAY_MS;
 /** What is kept of a mail to know its format again: marks of its words, never the words. */
 const Shape = Schema.Struct({
   format: Schema.String,
+  /** The words around the payment and after the balance, which another layout has otherwise. */
+  frame: Schema.String,
   /** What stands before each amount. */
   leads: Schema.Array(Schema.String),
   /** What stands before the only other amount, when there is one and no more. */
@@ -79,6 +80,11 @@ export const shapeOf = ({ kind, lone, mail, values }: Read): Shape => {
         ...read("choice").map(([name, value]) => `${name}:${value}`),
       ].join(" "),
     ),
+    frame: mark(
+      [amounts.find(({ figure }) => paid.has(figure)), others[0]]
+        .map((one, at) => `${at === 0 ? (one?.lead ?? "") : ""}|${one?.tail ?? ""}`)
+        .join("|"),
+    ),
     leads: leadsOf(amounts),
     lead: isPair ? lead : null,
     other: isPair ? (other ?? null) : null,
@@ -95,13 +101,17 @@ const areTwo = (a: Shape, b: Shape) => {
   return both.length > 0 && both.every((name) => a.names[name] !== b.names[name]);
 };
 
+/** Names how a mail words its payment and balance. */
+export const wordingOf = ({ format, frame, lead }: Shape) =>
+  lead === null ? null : `${format}.${frame}.${lead}`;
+
 /** Whether this mail's balance is the bank's own, by what its sender's other mails look like. */
 export const isBanksOwn = (one: Shape, balance: string, others: ReadonlyArray<Shape>) => {
   const { lead } = one;
   if (lead === null || figureOf(balance) !== one.other) return false;
   const alike = others.filter(({ format }) => format === one.format);
   if (!alike.every(({ leads }) => leads.includes(lead))) return false;
-  const known = [one, ...alike.filter((other) => other.lead === lead)];
+  const known = [one, ...alike.filter((other) => wordingOf(other) === wordingOf(one))];
   return known.length >= KNOWN_BY && known.some((a) => known.some((b) => areTwo(a, b)));
 };
 
@@ -147,4 +157,26 @@ export const shapesBeside = Effect.fn("SpaceFeeds.shapesBeside")(function* (
     WHERE org_id = ${orgId} AND kind = ${plan.kind} AND address = ${plan.address}
       AND mail <> ${shortHash(mail, 24)} AND received_at >= ${receivedAt - TELLS_MS}`;
   return rows.flatMap(({ json }) => Option.toArray(decodeShape(json)));
+});
+/** The wordings believed among this sender's newest mails, which is what an owner was just shown. */
+export const wordingsShown = Effect.fn("SpaceFeeds.wordingsShown")(function* (
+  { orgId, plan }: Pick<Sent, "orgId" | "plan">,
+  most: number,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ json: string }>`SELECT shape_json AS json FROM avalon_engine_mail_shapes
+    WHERE org_id = ${orgId} AND kind = ${plan.kind} AND address = ${plan.address}
+    ORDER BY received_at DESC, mail`;
+  const shapes = rows.flatMap(({ json }) => Option.toArray(decodeShape(json)));
+  return [
+    ...new Set(
+      shapes.slice(0, most).flatMap((one) => {
+        const wording = wordingOf(one);
+        const others = shapes.filter((other) => other !== one);
+        return wording !== null && one.other !== null && isBanksOwn(one, one.other, others)
+          ? [wording]
+          : [];
+      }),
+    ),
+  ];
 });

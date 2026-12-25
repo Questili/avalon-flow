@@ -28,6 +28,8 @@ export type StoredFeed = {
   readonly person: string | null;
   /** Their mailbox was read up to here. */
   readonly readTo: number | null;
+  /** The wordings whose balance counts beside a payment (`balanceRule.ts`). Null until one was shown. */
+  readonly wordings: string | null;
 };
 export type StoredItem = {
   readonly itemId: string;
@@ -90,6 +92,7 @@ export const ensureFeedTables = Effect.fn("SpaceFeeds.ensureTables")(function* (
     ["avalon_engine_feeds", "person_id", "TEXT"],
     ["avalon_engine_feeds", "read_to", "INTEGER"],
     ["avalon_engine_feeds", "lost_at", "INTEGER"],
+    ["avalon_engine_feeds", "wordings", "TEXT"],
     ["avalon_engine_feed_items", "shop", "TEXT"],
     ["avalon_engine_feed_items", "minor", "INTEGER"],
     ["avalon_engine_feed_items", "currency", "TEXT"],

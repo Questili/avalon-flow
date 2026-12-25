@@ -74,7 +74,14 @@ import {
 } from "./collectMail.ts";
 import { type FeedMail, type Found, mailAsTable, readField } from "./readMail.ts";
 import { amountCell, amountsPrinted, currencyNamed, isOtherCurrency } from "./amounts.ts";
-import { isBanksOwn, noteShape, shapeOf, shapesBeside } from "./balanceRule.ts";
+import {
+  isBanksOwn,
+  noteShape,
+  shapeOf,
+  shapesBeside,
+  wordingOf,
+  wordingsShown,
+} from "./balanceRule.ts";
 import {
   forgetPairs,
   isStatementFeed,
@@ -197,6 +204,8 @@ type Weighed = {
   readonly same: ReadonlyArray<string>;
   /** Those a link names alike, when it names more than one. */
   readonly among?: ReadonlyArray<string> | undefined;
+  /** How it words a balance that counts beside its payment. */
+  readonly wording?: string | undefined;
   /** Why nothing in it is sure enough to keep. */
   readonly passes?: string | undefined;
 };
@@ -337,7 +346,7 @@ const make = Effect.gen(function* () {
   ) {
     const rows = yield* sql<StoredFeed>`SELECT f.feed_id AS "feedId", f.plan_json AS "planJson",
         f.state, f.why, f.on_by AS "onBy", p.display_name AS "onByName", f.since,
-        f.updated_at AS "updatedAt", f.person_id AS person, f.read_to AS "readTo"
+        f.updated_at AS "updatedAt", f.person_id AS person, f.read_to AS "readTo", f.wordings
       FROM avalon_engine_feeds f
       LEFT JOIN avalon_people p ON p.org_id = f.org_id AND p.person_id = f.on_by
       WHERE f.org_id = ${orgId} AND ${
@@ -536,6 +545,8 @@ const make = Effect.gen(function* () {
     lenient: boolean,
     /** A record someone, or the app for them, says it belongs to, whatever the mail reads. */
     chosen?: { readonly field: string; readonly id: string },
+    /** The wordings an owner was shown. Left out while they are being shown. */
+    shown?: ReadonlyArray<string>,
   ) {
     const problems: Array<AvalonEngineFeedProblem> = [];
     const values: Record<string, string> = {};
@@ -585,10 +596,14 @@ const make = Effect.gen(function* () {
         name === lone || name === chosen?.field || need || hasStart || set.includes(name),
     );
     const isAlone = all.every((one) => bare.includes(one) || !values[one.name]);
+    let wording: string | undefined;
     if (its !== undefined && lone !== undefined && !set.includes(lone)) {
+      const says = wordingOf(its.shape);
       const isSure = isAlone
         ? amountsPrinted(mail.text, mail.subject) === 1
         : mail.id !== undefined &&
+          says !== null &&
+          shown?.includes(says) !== false &&
           isBanksOwn(
             its.shape,
             values[lone]!,
@@ -597,6 +612,7 @@ const make = Effect.gen(function* () {
               Date.parse(`${mail.received}Z`),
             ),
           );
+      if (isSure && !isAlone && says !== null) wording = says;
       if (!isSure) {
         if (!all.some(({ name, kind }) => kind === "money" && name !== lone && values[name]))
           return { ...NOTHING_READ, passes: NOT_SURE };
@@ -652,6 +668,7 @@ const make = Effect.gen(function* () {
       commands: [],
       same: [],
       among,
+      wording,
     } satisfies Weighed;
     if (cells.every(([, value]) => value === "")) return nothing;
     for (const { name } of all)
@@ -1373,6 +1390,10 @@ const make = Effect.gen(function* () {
       // As if it had been on since the month began, so what came since is read too, once.
       const zone = yield* ownerZone(input.orgId);
       const month = startOfDay(`${timeIn(now, zone).slice(0, 7)}-01`, zone) + OWN_OVERLAP_MS;
+      const wordings =
+        feed.person === null && feed.wordings === null
+          ? yield* wordingsShown({ orgId: input.orgId, plan: feed.plan }, SAMPLES)
+          : [];
       const readFrom =
         input.month === true
           ? sql`MIN(COALESCE(read_to, ${month}), ${month})`
@@ -1387,7 +1408,8 @@ const make = Effect.gen(function* () {
           yield* sql`UPDATE avalon_engine_feeds SET state = 'on', why = NULL,
               on_by = ${asker.person.personId}, updated_at = ${now}, ${
                 feed.person === null
-                  ? sql`since = COALESCE(since, ${now})`
+                  ? sql`since = COALESCE(since, ${now}), wordings = COALESCE(wordings,
+                      ${wordings.length === 0 ? null : encodeSame(wordings)})`
                   : sql`read_to = ${readFrom}`
               }
             WHERE ${at}`;
@@ -1451,6 +1473,9 @@ const make = Effect.gen(function* () {
     return others.length === 0 ? only : alike.find((feed) => feed.plan.subject === plan.subject);
   });
 
+  const wordingsOf = ({ wordings }: Feed) =>
+    Option.getOrElse(decodeSame(wordings ?? "[]"), (): ReadonlyArray<string> => []);
+
   const versionOf = ({ sources }: Company, space: string) =>
     sources.find((one) => one.space === space)?.version ?? 0;
 
@@ -1513,8 +1538,15 @@ const make = Effect.gen(function* () {
       const lines = yield* Effect.forEach(
         looked,
         Effect.fnUntraced(function* (one) {
-          const add = Option.getOrUndefined(sealWhichAdd(one.read.commands[0]));
-          const facts = add === undefined ? [] : yield* typedFacts(asker, company, add);
+          // A balance beside the payment is its own record, and has to be seen to be turned on.
+          const facts = [
+            ...new Set(
+              (yield* Effect.forEach(one.read.commands, (command) => {
+                const add = Option.getOrUndefined(sealWhichAdd(command));
+                return add === undefined ? Effect.succeed([]) : typedFacts(asker, company, add);
+              })).flat(),
+            ),
+          ];
           const became =
             one.fate === "made"
               ? facts.join(", ")
@@ -1621,7 +1653,7 @@ const make = Effect.gen(function* () {
       { orgId, plan: offer }: { readonly orgId: AvalonOrgId; readonly plan: SpaceMailPlan },
     ) {
       const asker = yield* owner(people, orgId);
-      const { account, mails, plan, seenAt } = offer;
+      const { account, mails, plan, seenAt, wording } = offer;
       yield* sql.withTransaction(
         Effect.gen(function* () {
           if (account !== null) {
@@ -1640,7 +1672,8 @@ const make = Effect.gen(function* () {
           // The plan is held to the Space as it is now, so a Space changed since still takes it.
           const version = versionOf(yield* asker.store.company(asker.org), plan.space);
           const { feedId } = yield* take(people, { orgId, version, plan, over: null });
-          yield* sql`UPDATE avalon_engine_feeds SET since = MIN(since, ${seenAt})
+          yield* sql`UPDATE avalon_engine_feeds SET since = MIN(since, ${seenAt}),
+              wordings = ${wording === null ? null : encodeSame([wording])}
             WHERE org_id = ${orgId} AND feed_id = ${feedId}`;
           const now = yield* Clock.currentTimeMillis;
           for (const { connectionId, messageId, receivedAt } of mails)
@@ -2064,6 +2097,8 @@ const make = Effect.gen(function* () {
       mail,
       meant,
       anyway !== null,
+      undefined,
+      wordingsOf(feed),
     ).pipe(
       Effect.catchIf(isChatError, (error) =>
         Effect.succeed({
@@ -2657,6 +2692,7 @@ const make = Effect.gen(function* () {
                       (one) => one.connectionId === connectionId && one.messageId === messageId,
                     )!,
                     values: read.values,
+                    wording: read.wording ?? null,
                     stops: fate === "held",
                     link: onlyLink(asker, company, plan, read.problems)?.name,
                   })),

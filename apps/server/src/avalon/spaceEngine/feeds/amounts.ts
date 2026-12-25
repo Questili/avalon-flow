@@ -124,10 +124,14 @@ const leadAt = (text: string, at: number) => {
   );
   return words.length < 2 ? undefined : fold(words.slice(-2).join(" "));
 };
+/** The two words after it. */
+const tailAt = (text: string, to: number) =>
+  fold((text.slice(to, to + 160).match(/[\p{L}\p{M}]+/gu) ?? []).slice(0, 2).join(" "));
 type Printed = {
   readonly digits: string;
   readonly figure: string;
   readonly lead: string | undefined;
+  readonly tail: string;
 };
 /** Each amount printed in a text, in any language: a figure with a currency's mark or two decimals. */
 const printedIn = (text: string): ReadonlyArray<Printed> =>
@@ -148,6 +152,7 @@ const printedIn = (text: string): ReadonlyArray<Printed> =>
             digits: figure.replace(/\D/gu, ""),
             figure: figureOf(figure) ?? figure,
             lead: leadAt(text, at),
+            tail: tailAt(text, to),
           },
         ]
       : [];

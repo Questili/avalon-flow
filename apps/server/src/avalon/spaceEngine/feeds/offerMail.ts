@@ -65,6 +65,7 @@ export type SentMail = {
 /** What the plan made of one mail. */
 export type Tried = {
   readonly mail: SentMail;
+  readonly wording: string | null;
   readonly values: Readonly<Record<string, string>>;
   /** It stops at something; `link` when that is only which record it belongs to. */
   readonly stops: boolean;
@@ -334,6 +335,7 @@ export const makeMailOffers = (input: {
       account,
       mails: opened.map(({ mail }) => mail),
       seenAt: now,
+      wording: best.wording,
     };
     const plans = [
       { ...offer, on: true },
