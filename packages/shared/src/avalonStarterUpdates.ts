@@ -49,7 +49,7 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
   ],
   spending: [
     [
-      "463c802955650889",
+      "26488efc2d6d9f48",
       msg("You can now have someone else add and pay bills, as Spending keeper."),
     ],
     [

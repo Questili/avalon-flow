@@ -395,6 +395,8 @@ export function access(c: C) {
   const power = add("expenses", bill),
     ownersOnly = add("expenses", { ...bill, what: "Legal", private: "yes" }),
     lapses = add("subscriptions", { what: "Paper", amount: 900 }),
+    vault = add("subscriptions", { what: "Vault", amount: 900, project: trust }),
+    host = add("subscriptions", { what: "Host", amount: 900, project: app }),
     filing = add("dates", { what: "Filing", due: "2026-12-30" }),
     board = add("dates", { what: "Board", due: "2026-12-30", private: "yes" });
   for (const [who, kind, fields, id, hidden] of [
@@ -418,6 +420,8 @@ export function access(c: C) {
     true,
   );
   can("...and cancels a subscription", pays, { do: "move", id: lapses, by: "cancel" }, true);
+  sees("...and sees one for a project", pays, host, true);
+  sees("...but none for a project kept to owners", pays, vault, false);
   sees("...and is shown no dates", pays, filing, false);
   sees("Who keeps the dates is shown no spending", dates, power, false);
   return { n, wrong };

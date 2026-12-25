@@ -248,7 +248,11 @@ roles:
     expenses: { see: "hidden = 'no'", fixed: [private], do: [add, edit, void, restore] }
     money_out: { see: "hidden = 'no'", do: [add, reverse] }
     subscriptions:
-      { see: "private = 'no'", fixed: [private], do: [add, edit, cancel, not_cancelled] }
+      {
+        see: "private = 'no' and (blank(project) or project.hidden = 'no')",
+        fixed: [private],
+        do: [add, edit, cancel, not_cancelled],
+      }
   team:
     expenses: {
         # What they paid themselves, and no other: they may add only what they could open.
