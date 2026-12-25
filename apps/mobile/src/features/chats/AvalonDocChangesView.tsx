@@ -14,6 +14,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
+import { AvalonUnfold } from "./components/avalonRowMotion";
 
 // The review diff's own tints: they read on a light and on a dark screen alike.
 const ADDED = "rgba(16, 185, 129, 0.24)";
@@ -193,7 +194,9 @@ function Folded(props: {
           {open ? AVALON_DOC_CHANGES.hide : AVALON_DOC_CHANGES.show}
         </Text>
       </Pressable>
-      {open ? <Markdown markdown={props.markdown} mark={props.mark} /> : null}
+      <AvalonUnfold open={open}>
+        <Markdown markdown={props.markdown} mark={props.mark} />
+      </AvalonUnfold>
     </View>
   );
 }

@@ -106,7 +106,7 @@ function EngineRecordFiles(props: {
                   onChange={async (next) => {
                     const made = avalonCellCommand(look.row, column, next, { m });
                     if (!made.ok || made.command === null) return made.ok;
-                    return acts.send([made.command], look.row, undefined, made.uploads);
+                    return acts.send([made.command], look.row, { uploads: made.uploads });
                   }}
                 />
               ) : (

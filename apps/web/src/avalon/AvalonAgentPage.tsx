@@ -1,4 +1,5 @@
 import { useGT, useMessages } from "gt-react";
+import { AvalonWait } from "./AvalonWait";
 import { useAtomValue } from "@effect/atom-react";
 import {
   AVALON_AGENT_CHANGES,
@@ -170,10 +171,14 @@ function AvalonAgentSheet(props: { readonly target: AvalonAgentPageTarget }) {
               }
             />
           ) : can.card === "unknown" ? (
-            <div className="flex flex-col gap-2" role="status" aria-label={`Loading ${name}`}>
+            <AvalonWait
+              className="flex flex-col gap-2"
+              role="status"
+              aria-label={`Loading ${name}`}
+            >
               <Skeleton className="h-3.5 w-3/5" />
               <Skeleton className="h-3.5 w-2/5" />
-            </div>
+            </AvalonWait>
           ) : contact === undefined ? (
             <p className="text-sm text-muted-foreground">{AVALON_AGENT_PAGE.ownerLevelOnly}</p>
           ) : (

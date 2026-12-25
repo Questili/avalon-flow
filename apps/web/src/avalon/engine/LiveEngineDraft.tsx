@@ -72,6 +72,7 @@ export function LiveEngineDraft(
   const [sandboxVersion, setSandboxVersion] = useState(0);
   const [dirtyLocal, setDirtyLocal] = useState(false);
   const [reset, setReset] = useState(false);
+  const [resets, setResets] = useState(0);
   const [updatedNotice, setUpdatedNotice] = useState<string | null>(null);
 
   const read = useAvalonEngineDraft(target, draftId);
@@ -193,6 +194,8 @@ export function LiveEngineDraft(
 
   const host: EngineHost = {
     target,
+    // A new draft, and one started again, makes its samples afresh under the same ids.
+    scope: JSON.stringify([draftId, rev, resets]),
     me: roles.find((one) => one.id === role)?.samplePersonId ?? "",
     people: studio?.people ?? [],
     zone,
@@ -223,6 +226,7 @@ export function LiveEngineDraft(
       setDirtyLocal(false);
       props.onOpen(null);
       setSandboxVersion((n) => n + 1);
+      setResets((n) => n + 1);
       studioRead.refresh();
       setReset(true);
     }

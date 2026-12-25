@@ -6,6 +6,7 @@ import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { RowPressable } from "../../../components/ui/RowPressable";
+import { AvalonUnfold } from "./avalonRowMotion";
 
 /**
  * Something that waits on someone else, to look at only: a tap opens what it asks, its answers
@@ -50,7 +51,7 @@ export function AvalonWaitsForRow(props: {
           }
         />
       </RowPressable>
-      {open ? (
+      <AvalonUnfold open={open}>
         <View className="gap-1 px-4 pb-3">
           {props.detail.map((line) => (
             <Text key={line} textRole="footnote" className="text-foreground-secondary">
@@ -58,7 +59,7 @@ export function AvalonWaitsForRow(props: {
             </Text>
           ))}
         </View>
-      ) : null}
+      </AvalonUnfold>
     </View>
   );
 }

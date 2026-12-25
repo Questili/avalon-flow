@@ -999,6 +999,7 @@ function AvalonDocBody(
       {opening.done === null ? null : (
         <AvalonUndoToast
           over
+          id={opening.done.batchId ?? opening.done.text}
           text={opening.done.text}
           bottom={insets.bottom + 8}
           paused={opening.pending}

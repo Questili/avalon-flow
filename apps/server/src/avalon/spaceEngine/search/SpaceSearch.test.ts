@@ -640,6 +640,7 @@ kinds:
       ref: { type: serial, pattern: "C-{0}" }
       note: { type: text }
       side: { type: text }
+      crate: { type: link, to: crates }
     stages: { open: { words: Open }, closed: { words: Closed } }
     moves:
       close: { from: [open], to: closed }
@@ -651,6 +652,7 @@ kinds:
       what: { type: text, need: true }
       crate: { type: link, to: crates }
       weighs: { type: number, suggest: "crate.weighs" }
+      dues: { type: number, need: true, start: "if(blank(crate.weighs), 1, crate.weighs * 2)" }
   crates:
     title: name
     fields:
@@ -868,13 +870,28 @@ screens:
       yield* deskSeed;
       const made = yield* act("rhea", [
         { do: "add", kind: "crates", as: "crate", with: { name: "Oak", weighs: 12 } },
+        { do: "add", kind: "cases", as: "case", with: { name: "Delivery", crate: "$crate" } },
       ]);
       const search = yield* SpaceSearch.SpaceSearch;
       const picked = { orgId, record: idOf(made, "crate") };
-      const weighs = (name: string) =>
-        Effect.map(search.quickAdd(as(name), { ...picked, kind: "lines" }), ({ options }) =>
-          options.map((one) => one.doable.asks.find((field) => field.name === "weighs")),
+      const line = (name: string, field: string, on: { readonly record?: string } = picked) =>
+        Effect.map(search.quickAdd(as(name), { orgId, ...on, kind: "lines" }), ({ options }) =>
+          options.map((one) => one.doable.asks.find((asks) => asks.name === field)),
         );
+      const weighs = (name: string) => line(name, "weighs");
+      // One worked out says what it comes to, before anything is picked and after.
+      const dues = Effect.map(
+        Effect.all([line("rhea", "dues", {}), line("rhea", "dues")]),
+        (both) => both.map(([one]) => [one?.from, one?.start]),
+      );
+      assert.deepStrictEqual(yield* dues, [
+        ["crate", 1],
+        ["crate", 24],
+      ]);
+      // Adding on a case already chooses its crate. There is no picker change to refresh the defaults.
+      const onCase = { record: idOf(made, "case") };
+      assert.strictEqual((yield* line("rhea", "dues", onCase))[0]?.start, 24);
+      assert.strictEqual((yield* line("rhea", "weighs", onCase))[0]?.start, 12);
       const [asked, ...others] = yield* weighs("rhea");
       assert.lengthOf(others, 0);
       assert.strictEqual(asked?.from, "crate");

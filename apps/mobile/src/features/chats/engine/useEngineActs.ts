@@ -1,3 +1,4 @@
+import type { useAvalonAccepted } from "@t3tools/client-runtime/avalon/engine/accepted";
 import type { AvalonEngineAnswer } from "@t3tools/client-runtime/avalon/engine/act";
 import { avalonSameChoices } from "@t3tools/client-runtime/avalon/engine/forms";
 import type {
@@ -41,6 +42,21 @@ export function useEngineActs(send: EngineSend) {
   /** Read and saved over: the record's count when someone else's save was shown here. */
   const [over, setOver] = useState<number | null>(null);
   const sending = useRef(false);
+  const rows = useRef(new Set<string>());
+
+  /** What the host said when it didn't save. */
+  const unsaved = (
+    out: Exclude<AvalonEngineAnswer, { readonly _tag: "done" }>,
+    what: Pick<EngineAnswer, "title" | "commands" | "uploads">,
+  ) => {
+    if (out._tag === "unsent") {
+      avalonHaptics.error();
+      return setProblem(out.say);
+    }
+    avalonHaptics.warning();
+    if (out._tag === "refused" && out.over !== undefined) setOver(out.over.rev);
+    setAnswer({ ...out, ...what });
+  };
 
   /** Whether it was saved. The record in `before` shows that it is being saved. */
   const run = async (
@@ -62,20 +78,35 @@ export function useEngineActs(send: EngineSend) {
     sending.current = false;
     setBusy(null);
     setDoing(null);
-    if (out._tag === "unsent") {
-      avalonHaptics.error();
-      setProblem(out.say);
+    if (out._tag !== "done") {
+      unsaved(out, { title, commands, uploads: options?.uploads });
       return false;
     }
-    if (out._tag === "done") {
-      avalonHaptics.success();
-      setAnswer(null);
-      return true;
-    }
-    avalonHaptics.warning();
-    if (out._tag === "refused" && out.over !== undefined) setOver(out.over.rev);
-    setAnswer({ ...out, title, commands, uploads: options?.uploads });
-    return false;
+    avalonHaptics.success();
+    setAnswer(null);
+    return true;
+  };
+  /**
+   * An act on one row of a list, which shows it at once and is put back when it isn't saved. Several
+   * rows can be on their way together, and one row only once.
+   */
+  const runRow = async (
+    kept: Pick<ReturnType<typeof useAvalonAccepted>, "of" | "start" | "answered">,
+    on: boolean | null,
+    title: string,
+    commands: ReadonlyArray<AvalonEngineCommand>,
+    before: EngineBefore,
+  ) => {
+    const { id } = before.row;
+    if (rows.current.has(id) || kept.of(id) !== undefined) return;
+    if (rows.current.size === 0) setProblem(null);
+    rows.current.add(id);
+    kept.start(id, on);
+    avalonHaptics.confirm();
+    const out = await send(commands, before);
+    rows.current.delete(id);
+    kept.answered(id, out);
+    if (out._tag !== "done") unsaved(out, { title, commands });
   };
   return {
     busy,
@@ -104,6 +135,7 @@ export function useEngineActs(send: EngineSend) {
     problem,
     answer,
     run,
+    runRow,
     /** Sends what looked like a record already here again, saying the two are different. */
     keepBoth: () =>
       answer?._tag === "same"

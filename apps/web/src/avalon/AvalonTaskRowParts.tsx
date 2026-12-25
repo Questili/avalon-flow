@@ -36,16 +36,19 @@ export function AvalonTaskTick(props: {
       </span>
     );
   return (
-    <span className="pt-1.5">
+    <span className="pt-1.5" data-avalon-tick>
       <Button
         size="icon-xs"
         variant="ghost"
-        disabled={props.saving}
+        // Not `disabled`, which would take the keyboard off it.
+        aria-disabled={props.saving || undefined}
         aria-label={`${label}: ${props.title}`}
         title={label}
         // The second click of a double click would land on the flipped circle and undo it.
         onClick={(event) =>
-          event.detail > 1 ? undefined : props.onTick(tick === "done" ? "done" : "open")
+          event.detail > 1 || props.saving
+            ? undefined
+            : props.onTick(tick === "done" ? "done" : "open")
         }
       >
         <AvalonWorkStateIcon state={props.state} />

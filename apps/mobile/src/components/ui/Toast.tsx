@@ -39,7 +39,7 @@ export type ToastProps = {
   readonly tone?: "default" | "success" | "warning" | "danger";
   readonly busy?: boolean;
   readonly action?: { readonly label: string; readonly onPress: () => void };
-  /** Dark iOS glass is clear; this backs it with the sheet colour so a busy list can't show through. */
+  /** Backs iOS glass with the sheet colour, so a busy list can't show through. */
   readonly opaque?: boolean;
   /** Details a chevron beside the message reveals below it while `expanded`. */
   readonly children?: ReactNode;
@@ -85,7 +85,7 @@ function ToastContent(props: ToastProps & { readonly glassReady?: boolean }) {
   }, [props.message]);
   const surface = (
     <GlassSurface
-      key={props.glassReady === false ? "entering" : "settled"}
+      key={props.glassReady === false && !props.opaque ? "entering" : "settled"}
       chrome={Platform.OS === "ios" && colorScheme === "dark" ? "none" : undefined}
       tintColor={Platform.OS === "ios" ? null : undefined}
       className={Platform.OS === "ios" ? "bg-transparent p-2" : "p-3"}
@@ -167,7 +167,7 @@ function ToastContent(props: ToastProps & { readonly glassReady?: boolean }) {
   );
   return Platform.OS === "ios" ? (
     <View
-      className={props.opaque && colorScheme === "dark" ? "bg-sheet-solid" : undefined}
+      className={props.opaque ? "bg-sheet-solid" : undefined}
       style={{
         borderRadius,
         boxShadow: [

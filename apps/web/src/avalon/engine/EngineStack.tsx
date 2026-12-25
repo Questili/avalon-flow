@@ -17,6 +17,7 @@ import { Amount } from "../space/values";
 import { cn } from "../../lib/utils";
 import { useAvalonEngineViews } from "./avalonEngineViewsHooks";
 import { engineRowTick } from "./EngineBlocks";
+import { engineBlockAhead } from "./engineAhead";
 import { engineDrawn, type useEngineKit } from "./engineDrawn";
 import { EngineFound } from "./EngineFound";
 import type { EngineHost } from "./engineHost";
@@ -53,7 +54,7 @@ export function EngineShortList(props: {
     seq: page.seq,
     saves: host.saves,
   });
-  const block = views.live ? views.block : look.block;
+  const block = engineBlockAhead(views.live ? views.block : look.block, undefined, acts.ahead);
   const failed = views.live ? views.failed : null;
   const list = avalonShortList(block, props.context, props.landed);
   const drawn = engineDrawn({
@@ -65,7 +66,7 @@ export function EngineShortList(props: {
     opener: (row) => () => host.open(row.row),
     move: async () => false,
     slots: {
-      control: (row) => engineRowTick(row, host, acts),
+      control: (row) => engineRowTick(row, acts),
       end: () => null,
     },
   });

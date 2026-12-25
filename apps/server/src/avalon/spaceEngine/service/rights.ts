@@ -1,7 +1,15 @@
 import { canHave, grantsOf, listOpen, maySet, mayRead } from "../engine.ts";
-import type { C, CGrant, CList } from "../lang.ts";
+import type { C, CGrant, CList, Node } from "../lang.ts";
 import { knows, leavesOut } from "../sight.ts";
 import type { RawRow, Who } from "../types.ts";
+
+/** The person fields a role's `see` holds to whoever is asking: "funded_by = me and hidden = 'no'". */
+const heldToMe = (node: Node | undefined): ReadonlyArray<string> => {
+  if (node?.op === "and") return [...heldToMe(node.a), ...heldToMe(node.b)];
+  if (node?.op !== "cmp" || node.o !== "=") return [];
+  const [field, me] = node.a.op === "me" ? [node.b, node.a] : [node.a, node.b];
+  return field.op === "field" && me.op === "me" ? [field.name] : [];
+};
 
 /** What one person's roles let them read and do, before any one record is looked at. */
 export const rightsOf = (c: C, who: Who) => {
@@ -47,6 +55,15 @@ export const rightsOf = (c: C, who: Who) => {
             (row?.through === undefined || row.through.includes(grant.at)),
         )),
     mayWith,
+    /** The fields that have to name them on one they add, or they couldn't open it afterwards. */
+    ownOn: (kind: string): ReadonlySet<string> => {
+      // A part inherits its parent's grants, not its field names.
+      if (who.owner || isPart(kind)) return new Set();
+      const [first, ...rest] = grantsOf(c, who, kind)
+        .filter((grant) => gives(grant, kind, "add"))
+        .map((grant) => heldToMe(grant.see));
+      return new Set(first?.filter((name) => rest.every((names) => names.includes(name))));
+    },
     list: (list: CList) => listOpen(c, who, list),
     figure: (name: string) => {
       const figure = c.figures[name];

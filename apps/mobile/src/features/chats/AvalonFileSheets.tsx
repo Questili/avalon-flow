@@ -41,6 +41,7 @@ import { avalonFilesAskAgain } from "./avalonFilesAskAgain";
 import { AvalonScrollView } from "./components/AvalonScrollView";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
+import { avalonRowsMove } from "./components/avalonRowMotion";
 import { AvalonWorkFieldBox, AvalonWorkLoading } from "./components/AvalonWorkPieces";
 import { AVALON_SHARED_FILE } from "./state/avalonSharedFile";
 import { forgetAvalonSharedFile } from "./state/avalonSharedFileCopy";
@@ -400,6 +401,7 @@ function AvalonFilePicker(
     if (saving !== undefined) return save(to, saving);
     if (moving === null) return;
     setBusy(true);
+    avalonRowsMove(copy ? {} : { leave: [moving.id] });
     const outcome = await changes.moveOrCopy(
       copy ? "copy" : "move",
       [moving.id],

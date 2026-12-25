@@ -1,12 +1,22 @@
-import { useAtomValue } from "@effect/atom-react";
-import type { Atom, AtomRegistry } from "effect/reactivity";
+import { RegistryContext, useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
+import * as Option from "effect/Option";
+import { AsyncResult, type Atom, type AtomRegistry } from "effect/reactivity";
 import {
   type EnvironmentId,
   type AvalonChatId,
   type AvalonMessageRef,
   type AvalonOrgId,
 } from "@t3tools/contracts";
-import { createContext, createElement, useContext, useEffect, useRef, type ReactNode } from "react";
+import {
+  createContext,
+  createElement,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  type ReactNode,
+} from "react";
 
 import type * as EnvironmentRegistry from "../../connection/registry.ts";
 import type { AtomCommand, AtomCommandOptions, AtomCommandResult } from "../../state/runtime.ts";
@@ -62,6 +72,39 @@ export type AvalonUseOpenChat = () => (
   chatId: AvalonChatId,
   draft?: string | AvalonMessageRef,
 ) => void;
+
+/** Nobody watches a list wait longer than this for a host that doesn't answer. */
+const REREAD_MOST_MS = 10_000;
+
+/** Reads again, and resolves once that has been answered: a live one never stops waiting for more. */
+export function avalonReread<A, E>(
+  registry: AtomRegistry.AtomRegistry,
+  atom: Atom.Atom<AsyncResult.AsyncResult<A, E>>,
+): Promise<void> {
+  const held = Option.getOrNull(AsyncResult.value(registry.get(atom)));
+  registry.refresh(atom);
+  return new Promise((resolve) => {
+    let stop = () => {};
+    const cancel = scheduleAvalonBounded({ delayMs: REREAD_MOST_MS, maxRuns: 1 }, () => end());
+    const end = () => {
+      cancel();
+      stop();
+      resolve();
+    };
+    const look = (result: AsyncResult.AsyncResult<A, E>) => {
+      if (!result.waiting || Option.getOrNull(AsyncResult.value(result)) !== held) end();
+    };
+    stop = registry.subscribe(atom, look);
+    look(registry.get(atom));
+  });
+}
+
+/** `useAtomRefresh` that says when the newest is there. */
+export function useAvalonReread<A, E>(atom: Atom.Atom<AsyncResult.AsyncResult<A, E>>) {
+  const registry = useContext(RegistryContext);
+  useAtomRefresh(atom);
+  return useCallback(() => avalonReread(registry, atom), [registry, atom]);
+}
 
 /** Reads again when `change` moves; null while that isn't known. */
 export function useRereadOnChange(change: number | null, reread: () => void) {

@@ -66,7 +66,7 @@ export function useAddReadyMade(target: AvalonWorkTarget) {
   };
 }
 
-/** Where a Space starts: the ready-made ones not in use, each a tap from being live, and a box. */
+/** Where a Space starts: a box to say what to keep, and the ready-made ones, each a tap from being live. */
 export function AvalonReadyMadeSpaces(props: {
   readonly target: AvalonWorkTarget;
   /** Lists what is being built as well, where nothing beside this does. */
@@ -82,7 +82,7 @@ export function AvalonReadyMadeSpaces(props: {
   const starters = useAvalonEngineStarters(target, owner);
   const shown = useAtomValue(avalonEngineShownAtom(target));
   const adds = useAddReadyMade(target);
-  const { drafts, offered, hasChoices } = avalonReadyMade(
+  const { drafts, offered } = avalonReadyMade(
     starters._tag === "ready" ? starters.value.starters : [],
     props.withDrafts === true ? shown.drafts : [],
   );
@@ -90,6 +90,20 @@ export function AvalonReadyMadeSpaces(props: {
     navigation.navigate("AvalonEngineDraft", { ...target, draft });
   return (
     <>
+      {drafts.length === 0 ? null : (
+        <ListSection>
+          {drafts.map((draft) => (
+            <ListRow
+              key={draft.draftId}
+              icon={engineIcon(draft.icon)}
+              label={draft.name}
+              detail={m(COPY.draft)}
+              onPress={() => openDraft(draft.draftId)}
+            />
+          ))}
+        </ListSection>
+      )}
+      <OwnSpace target={target} />
       {adds.problem}
       {!owner ? null : starters._tag === "loading" && online ? (
         <AvalonSkeletonStatus label={gt`Loading`}>
@@ -105,17 +119,8 @@ export function AvalonReadyMadeSpaces(props: {
           }}
         />
       ) : null}
-      {!hasChoices ? null : (
-        <ListSection>
-          {drafts.map((draft) => (
-            <ListRow
-              key={`draft:${draft.draftId}`}
-              icon={engineIcon(draft.icon)}
-              label={draft.name}
-              detail={m(COPY.draft)}
-              onPress={() => openDraft(draft.draftId)}
-            />
-          ))}
+      {offered.length === 0 ? null : (
+        <ListSection title={m(COPY.orReady)}>
           {offered.map((one) =>
             one.status !== "available" ? (
               <ListRow
@@ -167,7 +172,6 @@ export function AvalonReadyMadeSpaces(props: {
           )}
         </ListSection>
       )}
-      <SomethingElse target={target} hasChoices={hasChoices} />
     </>
   );
 }
@@ -185,13 +189,7 @@ export function AddingReadyMade() {
 }
 
 /** Says what to keep track of to the Chief of staff. Without an AI account it signs one in first. */
-function SomethingElse({
-  target,
-  hasChoices,
-}: {
-  readonly target: AvalonWorkTarget;
-  readonly hasChoices: boolean;
-}) {
+function OwnSpace({ target }: { readonly target: AvalonWorkTarget }) {
   const { environmentId } = target;
   const navigation = useNavigation();
   const m = useMessages();
@@ -221,13 +219,11 @@ function SomethingElse({
   };
   return (
     <View ref={block} collapsable={false} className="gap-3">
-      <ListSection
-        {...(hasChoices ? { title: m(COPY.other) } : {})}
-        {...(stuck ? { footer: m(avalonLeadNoModel(false).detail) } : {})}
-      >
+      <ListSection {...(stuck ? { footer: m(avalonLeadNoModel(false).detail) } : {})}>
         <AvalonWorkAboveKeyboard value={lift}>
           <AvalonWorkTextField
             label={m(AVALON_ENGINE_PAGE_COPY.newSpaceAsk)}
+            placeholder={m(COPY.askExample)}
             value={ask.words}
             multiline
             disabled={ask.busy || stuck}

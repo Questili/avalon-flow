@@ -9,7 +9,6 @@ import {
 import { useResolveClassNames } from "uniwind";
 
 import { cn } from "../../lib/cn";
-import { AppActivityIndicator } from "./AppActivityIndicator";
 import { SymbolView } from "./AppSymbol";
 import { AppText as Text } from "./AppText";
 import { IconButton } from "./IconButton";
@@ -120,6 +119,7 @@ export function RecordRow(props: {
   readonly level?: LevelMarkProps | undefined;
   /** Finished, so it reads quieter than what is left to do. */
   readonly done?: boolean;
+  /** Still being saved. The row keeps its width, so nothing in it wraps again. */
   readonly busy?: boolean;
   /** A line above it, from the row before. */
   readonly separated?: boolean;
@@ -162,6 +162,7 @@ export function RecordRow(props: {
         "min-h-12 gap-1 py-3 pe-4 android:min-h-14",
         props.tick ? "ps-0" : "ps-4",
         !stacks && "flex-row items-start gap-3",
+        props.busy && "opacity-60",
       )}
     >
       {when}
@@ -199,7 +200,6 @@ export function RecordRow(props: {
         {props.level ? <LevelMark {...props.level} /> : null}
       </View>
       {amount}
-      {props.busy ? <AppActivityIndicator /> : null}
     </View>
   );
   const row =

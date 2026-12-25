@@ -25,6 +25,7 @@ import {
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { usePortalContainer } from "./portal-container";
 import { useAvalonDialogFinalFocus } from "~/avalon/avalonFocus";
+import { avalonOverlayLeaves } from "~/avalon/avalonOverlayLeaves";
 
 const ControlledOpenContext = createContext<boolean | undefined>(undefined);
 const DialogOpenerContext = createContext<HTMLElement | null>(null);
@@ -48,6 +49,7 @@ function renderRetainedPopup(props: ComponentProps<"div">, state: { open: boolea
   return (
     <div {...props}>
       <RetainedWhileClosed open={state.open}>{props.children}</RetainedWhileClosed>
+      <span hidden ref={avalonOverlayLeaves} />
     </div>
   );
 }

@@ -125,6 +125,7 @@ export const askingOf = ({ c, rights, who, today, now, details, home, saved }: R
   today,
   now,
   saved,
+  details,
   company: (name: CompanyDetailName) => companyDetailValue(details, today, home, name),
 });
 

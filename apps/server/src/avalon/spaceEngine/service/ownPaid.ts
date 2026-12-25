@@ -2,6 +2,10 @@ import type { C } from "../lang.ts";
 import type { Who } from "../types.ts";
 import { rightsOf } from "./rights.ts";
 
+/** Changing the order of a choice in Settings does not change the option the rules call owed. */
+export const owedOption = (choices: ReadonlyArray<string>) =>
+  choices.find((choice) => choice === "owed");
+
 /** What has to be theirs to fill for something a person paid themselves to be added. */
 const GIVEN = ["amount", "day", "from", "payer", "payback"];
 

@@ -81,7 +81,6 @@ vi.mock("../../components/ui/Dialog", () => ({
 }));
 vi.mock("../../lib/copyTextWithHaptic", () => ({ copyTextWithHaptic: () => {} }));
 vi.mock("../../lib/composerContextClipboard", () => ({ attachComposerContextClipboard: () => {} }));
-vi.mock("../../lib/clipboardWriteObserver", () => ({ notifyClipboardWriteStart: () => {} }));
 vi.mock("../../native/selectionCopyComposerContext", () => ({
   writeCopiedSelectionComposerContext: () => {},
 }));
@@ -162,6 +161,7 @@ vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: Props) => children,
 }));
 // The app's own audio player, which loads its `uri` as soon as it is drawn.
+vi.mock("./components/avalonRowMotion", () => ({ AvalonUnfold: () => null }));
 vi.mock("../files/AudioFilePreview", () => ({
   AudioFilePreview: (props: { readonly uri: string; readonly failedText?: string }) => {
     useLayoutEffect(() => {

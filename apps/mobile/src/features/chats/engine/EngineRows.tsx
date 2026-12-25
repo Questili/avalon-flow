@@ -7,7 +7,7 @@ import type {
 import { avalonCheckColumn } from "@t3tools/client-runtime/avalon/engine/spaceLook";
 import type { AvalonEngineColumn, AvalonEngineDoable } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { View } from "react-native";
 
 import { BoardLanes } from "../../../components/ui/BoardLanes";
@@ -15,15 +15,21 @@ import { SymbolView } from "../../../components/ui/AppSymbol";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { RecordRow, type RecordRowTone } from "../../../components/ui/RecordRow";
+import type { AvalonAccepted } from "@t3tools/client-runtime/avalon/engine/accepted";
+import { AvalonRow } from "../components/avalonRowMotion";
 import { AvalonTick } from "../components/AvalonTick";
+import { avalonSchedule } from "../state/useAvalonWork";
+import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { AvalonWorkStateSymbol } from "../components/AvalonWorkStateSymbol";
 
 const ROW_TONES: Partial<Record<AvalonLookTone, RecordRowTone>> = { late: "late", near: "soon" };
 const isText = (text: string | null): text is string => text !== null && text !== "";
 
 export interface EngineRowActs {
-  /** The record a change is being saved on now. */
+  /** The record something is being asked about now. */
   readonly busy: string | null;
+  /** What was just done to a record, until the page has it. */
+  readonly accepted: (id: string) => AvalonAccepted | undefined;
   readonly onOpen: (row: AvalonRowLook) => void;
   readonly onAct: (doable: AvalonEngineDoable, row: AvalonRowLook) => void;
   /** Toggles a checklist-style yes/no column in place; null on paused or draft pages. */
@@ -98,7 +104,9 @@ function ActRow(props: EngineRowProps) {
   const gt = useGT();
   const { list, row, acts } = props;
   const { lead } = row;
-  const busy = acts.busy === row.id;
+  const accepted = acts.accepted(row.id);
+  const busy = acts.busy === row.id || accepted !== undefined;
+  const slow = useSlow(acts.busy === row.id || accepted?.saved === null);
   const toggleCol = avalonCheckColumn(list);
   const toggleRaw = toggleCol === null ? undefined : row.row.cells[toggleCol.name];
   const toggled = toggleCol !== null && (toggleRaw === true || toggleRaw === "yes");
@@ -107,7 +115,7 @@ function ActRow(props: EngineRowProps) {
     toggleCol.editable &&
     acts.onToggle !== null &&
     row.row.can.includes("edit");
-  const done = row.tone === "done" || toggled;
+  const done = accepted?.on ?? (row.tone === "done" || toggled);
   const holdable = row.can.length > 0;
   const secondCells =
     toggleCol === null ? row.second : row.second.filter((cell) => cell.name !== toggleCol.name);
@@ -142,8 +150,10 @@ function ActRow(props: EngineRowProps) {
     .map((text) => text.replace(/ (?=\S{1,6}$)/, "\u00a0"))
     .join(" · ");
   const run = lead._tag === "tick" ? lead.run : null;
-  const symbol = (
-    <AvalonWorkStateSymbol state={done ? "done" : "open"} late={row.tone === "late"} />
+  const symbol = slow ? (
+    <AppActivityIndicator />
+  ) : (
+    <AvalonWorkStateSymbol state={done ? "done" : "open"} late={!done && row.tone === "late"} />
   );
   const spoken =
     toggleCol === null
@@ -162,7 +172,7 @@ function ActRow(props: EngineRowProps) {
       accessibilityLabel={spoken}
       separated={props.separated}
       done={done}
-      busy={busy}
+      busy={slow}
       {...(lead._tag === "date" || lead._tag === "time" ? { when: lead.text } : {})}
       {...(lead._tag === "tick"
         ? {
@@ -235,6 +245,22 @@ function ActRow(props: EngineRowProps) {
   );
 }
 
+const SLOW_MS = 250;
+/** Whether something on its way is worth showing: most saves are back before anyone would see it. */
+function useSlow(waits: boolean) {
+  const [slow, setSlow] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- shows a save as slow once the host has had time to answer
+  useEffect(() => {
+    if (!waits) return;
+    const cancel = avalonSchedule(() => setSlow(true), SLOW_MS);
+    return () => {
+      cancel();
+      setSlow(false);
+    };
+  }, [waits]);
+  return waits && slow;
+}
+
 /** Lanes on a phone: unfinished ones first, and the other finished ones behind a row in the last. */
 export function EngineBoard(props: {
   readonly list: AvalonListLook;
@@ -264,14 +290,14 @@ export function EngineBoard(props: {
               <ListRowLayout label={gt`Nothing here`} disabled />
             ) : (
               lane.rows.map((row, at) => (
-                <EngineRow
+                <AvalonRow
                   key={row.id}
-                  list={list}
-                  row={row}
-                  separated={at > 0}
-                  moves
-                  acts={acts}
-                />
+                  id={row.id}
+                  leaving={acts.accepted(row.id) !== undefined}
+                  glides
+                >
+                  <EngineRow list={list} row={row} separated={at > 0} moves acts={acts} />
+                </AvalonRow>
               ))
             )}
             {lane.rows.length < lane.count && lane.rows.length > 0 ? (

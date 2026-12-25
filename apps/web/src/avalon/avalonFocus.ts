@@ -35,6 +35,7 @@ const shown = (element: Element) =>
 
 const ROW = "[data-avalon-row]";
 const LIST = "[data-avalon-block]";
+const TICK = "[data-avalon-tick]";
 /** Ends the wait of the save before this one. */
 let stopHolding = () => {};
 
@@ -52,9 +53,12 @@ export function avalonHoldPlace(id: string) {
   const own = `[data-avalon-row="${CSS.escape(id)}"]`;
   const list = from?.closest(LIST) ?? document.querySelector(own)?.closest(LIST) ?? null;
   const at = list === null ? -1 : rowsIn(list).findIndex((row) => row.matches(own));
+  // From one tick to the next one, so the keyboard can go down a list.
+  const ticks = from?.closest(TICK) != null;
   const next = () => {
     // Turned off only while it saves: it takes the keyboard once it is back on.
-    if (from?.isConnected === true && from.checkVisibility()) return shown(from) ? from : null;
+    if (from?.isConnected === true && from.checkVisibility() && !from.closest("[inert]"))
+      return shown(from) ? from : null;
     if (panel !== null && shown(panel)) return panel;
     // An emptied list can leave the page whole; the record may stand in another by now.
     const here = list?.isConnected === true ? list : null;
@@ -63,6 +67,10 @@ export function avalonHoldPlace(id: string) {
       rows.find((one) => one.matches(own)) ??
       rows[Math.min(Math.max(at, 0), rows.length - 1)] ??
       (here === null ? document.querySelector<HTMLElement>(own) : null);
+    const tick = ticks
+      ? row?.closest("li, tr")?.querySelector<HTMLElement>(`${TICK} button`)
+      : null;
+    if (tick) return tick;
     // A table's row is not a control; the name in it is.
     if (row !== null) return row.matches("button") ? row : row.querySelector("button");
     return (here ?? document.querySelector(LIST))?.querySelector<HTMLElement>("button") ?? null;
