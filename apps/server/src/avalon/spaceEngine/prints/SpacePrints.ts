@@ -35,6 +35,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { ServerConfig } from "../../../config.ts";
 import type { PersonIdentity } from "../../chat/AvalonIdentity.ts";
 import { AvalonChatService } from "../../chat/AvalonChatServiceKey.ts";
+import { personReads } from "../../chat/sharing.ts";
 import { sendOptions } from "../../connections/ConnectionsService.ts";
 import { mailKey } from "../../connections/mailKey.ts";
 import { MAIL_TOOL, type MailProvider } from "../../connections/MailProvider.ts";
@@ -643,6 +644,24 @@ const make = Effect.gen(function* () {
     readonly isOutdated: boolean;
   };
   /**
+   * Only mail of `k` that every owner may read and answer: from a company mailbox, asked of the owner
+   * level. One from a person's own mailbox, or asked of one person alone, is as if it never was.
+   */
+  const isOwnersMail = sql`EXISTS (SELECT 1 FROM avalon_connections c
+      WHERE c.org_id = k.org_id AND c.connection_id = k.connection_id AND c.person_id IS NULL)
+    AND EXISTS (SELECT 1 FROM avalon_asks a
+      WHERE a.org_id = k.org_id AND a.widget_id = k.widget_id AND a.recipient = 'owner_level')`;
+  /** Where this person finds a card: its chat, or Home while that chat is another owner's own. */
+  const cardAt = Effect.fn("SpacePrints.cardAt")(function* (
+    { orgId, person }: SpaceAsker,
+    card: { readonly chatId: AvalonChatId; readonly widgetId: AvalonWidgetId },
+  ) {
+    const [read] = yield* sql`SELECT 1 FROM avalon_messages
+      WHERE avalon_messages.org_id = ${orgId} AND avalon_messages.chat_id = ${card.chatId}
+        AND avalon_messages.widget_id = ${card.widgetId} AND ${personReads(sql, person.personId)} LIMIT 1`;
+    return { chatId: card.chatId, ...(read === undefined ? { onHome: true as const } : {}) };
+  });
+  /**
    * This page of a record on mails that wait to be sent, newest first, each as its card stands now:
    * a person may have changed whom it goes to.
    */
@@ -663,7 +682,7 @@ const make = Effect.gen(function* () {
       FROM avalon_connection_asks k
       JOIN avalon_widgets w ON w.org_id = k.org_id AND w.widget_id = k.widget_id
       WHERE k.org_id = ${orgId} AND k.entry_record_id = ${row.id} AND k.state = 'open'
-        AND k.tool_name = ${MAIL_TOOL.send} AND w.closed_at IS NULL
+        AND k.tool_name = ${MAIL_TOOL.send} AND w.closed_at IS NULL AND ${isOwnersMail}
       ORDER BY k.proposed_at DESC, k.rowid DESC`;
     return rows.flatMap((one): ReadonlyArray<Waiting> => {
       const mail = Option.getOrUndefined(decodePrepared(one.payload));
@@ -711,17 +730,19 @@ const make = Effect.gen(function* () {
       if (page === undefined) return nothing;
       // A page that can't say whom it is from is looked at first, where that is said.
       if ((yield* companyName(input.orgId)) == null) return nothing;
-      const [sent] = yield* sql`SELECT 1 FROM avalon_connection_asks
-        WHERE org_id = ${input.orgId} AND entry_record_id = ${row.id}
-          AND tool_name = ${MAIL_TOOL.send} AND state IN ('sending', 'sent') LIMIT 1`;
+      const [sent] = yield* sql`SELECT 1 FROM avalon_connection_asks k
+        WHERE k.org_id = ${input.orgId} AND k.entry_record_id = ${row.id}
+          AND k.tool_name = ${MAIL_TOOL.send} AND k.state IN ('sending', 'sent')
+          AND ${isOwnersMail} LIMIT 1`;
       if (sent !== undefined) return nothing;
       // One that waits goes to whom its own card says, whatever the record would say now.
       const waiting = (yield* waitingMails(input.orgId, row, page.id)).find(
         (one) => !one.isOutdated,
       );
       if (waiting !== undefined) {
-        const { chatId, send } = waiting;
-        return send.to.length === 0 ? { chatId } : { chatId, to: send.to.join(", ") };
+        const { to } = waiting.send;
+        const at = yield* cardAt(asker, waiting);
+        return to.length === 0 ? at : { ...at, to: to.join(", ") };
       }
       const to = mailToOf({
         c,
@@ -758,7 +779,7 @@ const make = Effect.gen(function* () {
       const same = waiting.find((one) => !one.isOutdated);
       if (same !== undefined)
         return {
-          chatId: same.chatId,
+          ...(yield* cardAt(caller, same)),
           widgetId: same.widgetId,
           fileName: same.fileName,
           service: same.send.service,
@@ -963,7 +984,7 @@ const make = Effect.gen(function* () {
       );
 
       return {
-        chatId: posted.chatId,
+        ...(yield* cardAt(caller, posted)),
         widgetId: posted.widgetId,
         fileName: built.fileName,
         service: provider.mailService,

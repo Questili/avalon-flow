@@ -67,6 +67,8 @@ export type AvalonEnginePrintMailInput = typeof AvalonEnginePrintMailInput.Type;
 
 export const AvalonEnginePrintMailResult = Schema.Struct({
   chatId: AvalonChatId,
+  /** That chat is another owner's own: this one answers the card on Home. */
+  onHome: Schema.optional(Schema.Literal(true)),
   widgetId: AvalonWidgetId,
   fileName: AvalonTrimmedText,
   service: AvalonTrimmedText,
@@ -80,6 +82,8 @@ export const AvalonEnginePrintNext = Schema.Struct({
   to: Schema.optional(Schema.String),
   /** Its mail is on a card in this chat already, waiting to be sent. */
   chatId: Schema.optional(AvalonChatId),
+  /** That chat is another owner's own: this one answers the card on Home. */
+  onHome: Schema.optional(Schema.Literal(true)),
 });
 export type AvalonEnginePrintNext = typeof AvalonEnginePrintNext.Type;
 

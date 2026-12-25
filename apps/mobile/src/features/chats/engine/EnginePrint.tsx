@@ -37,12 +37,13 @@ import {
 } from "../../../lib/attachmentDownload";
 import { avalonClient } from "../state/avalonClient";
 import { avalonHookApp } from "../state/avalonHookApp";
-import { useAvalonOpenChat } from "../state/useAvalonOpenChat";
+import { useAvalonOpenChat, useAvalonOpenHome } from "../state/useAvalonOpenChat";
 import type { AvalonWorkTarget } from "../state/useAvalonWork";
 
 const printClient = makeAvalonEnginePrintClient(avalonHookApp.runtime);
-export const { useAvalonSendPage } = makeAvalonEnginePrintHooks(avalonHookApp, {
+export const { useAvalonOpenMail, useAvalonSendPage } = makeAvalonEnginePrintHooks(avalonHookApp, {
   useAvalonOpenChat,
+  useAvalonOpenHome,
 });
 const SHEET_CONTENT = { paddingHorizontal: 16, paddingTop: 16, gap: 20 } as const;
 
@@ -113,6 +114,7 @@ function PrintSheetBody(props: {
   const [problem, setProblem] = useState<string | null>(null);
   const [mailing, setMailing] = useState(false);
   const navigation = useNavigation();
+  const openMail = useAvalonOpenMail(target);
   const mayAdd = useAtomValue(avalonClient.companyProfileSet.permissionAtom(target.environmentId));
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches the PDF from the host and writes a local preview file when this sheet mounts
@@ -188,7 +190,7 @@ function PrintSheetBody(props: {
       return;
     }
     onClose();
-    navigation.navigate("AvalonChat", { ...target, chatId: answer.value.chatId });
+    openMail(answer.value);
   };
 
   const lacks = state._tag === "ready" ? avalonPrintLacks(state.ready.result, m) : null;

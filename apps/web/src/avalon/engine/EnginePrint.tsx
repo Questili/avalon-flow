@@ -33,12 +33,13 @@ import { Spinner } from "../../components/ui/spinner";
 import { AvalonCompanyDetailsDialog } from "../AvalonCompanyProfile";
 import { avalonClient } from "../avalonClient";
 import { avalonHookApp } from "../avalonHookApp";
-import { useAvalonOpenChat } from "../useAvalonOpenChat";
+import { useAvalonOpenChat, useAvalonOpenHome } from "../useAvalonOpenChat";
 import type { AvalonWorkTarget } from "../useAvalonWork";
 
 const printClient = makeAvalonEnginePrintClient(avalonHookApp.runtime);
-export const { useAvalonSendPage } = makeAvalonEnginePrintHooks(avalonHookApp, {
+export const { useAvalonOpenMail, useAvalonSendPage } = makeAvalonEnginePrintHooks(avalonHookApp, {
   useAvalonOpenChat,
+  useAvalonOpenHome,
 });
 
 type PrintState =
@@ -117,7 +118,7 @@ function PrintDialogBody(props: {
   const mayAdd = useAtomValue(avalonClient.companyProfileSet.permissionAtom(target.environmentId));
   const [mailError, setMailError] = useState<string | null>(null);
   const [shareNote, setShareNote] = useState<string | null>(null);
-  const openChat = useAvalonOpenChat();
+  const openMail = useAvalonOpenMail(target);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads the PDF from the host when this print view mounts, and revokes its blob URL on unmount
   useEffect(() => {
@@ -198,7 +199,7 @@ function PrintDialogBody(props: {
       return;
     }
     onClose();
-    openChat(target.environmentId, target.orgId, answer.value.chatId);
+    openMail(answer.value);
   };
 
   const lacks = state._tag === "ready" ? avalonPrintLacks(state.result, m) : null;
