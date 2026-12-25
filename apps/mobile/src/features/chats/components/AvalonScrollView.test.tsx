@@ -2,10 +2,11 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-const platform = { OS: "android" as "android" | "ios" };
+const platform = vi.hoisted(() => ({ OS: "android" as "android" | "ios" }));
 const drawn: Array<{ readonly paddingBottom: unknown }> = [];
 
 vi.mock("react-native", () => ({
+  Platform: platform,
   StyleSheet: {
     flatten: (style: unknown) =>
       Array.isArray(style) ? Object.assign({}, ...style.filter(Boolean)) : style,
