@@ -344,28 +344,32 @@ type WaitRow = {
   readonly amount: AvalonSignedMoney | undefined;
 };
 /** The record's own amount a rule holds to nothing: never one inside a sum or through a link. */
-const heldToNothing = (rule: Node | undefined): Node | undefined => {
+const heldToNothing = (rule: Node | undefined): ReadonlyArray<Node & { op: "field" | "value" }> => {
   switch (rule?.op) {
     case "and":
     case "or":
-      return heldToNothing(rule.a) ?? heldToNothing(rule.b);
+      return [...heldToNothing(rule.a), ...heldToNothing(rule.b)];
     case "not":
       return heldToNothing(rule.a);
     case "cmp": {
       const isNothing = (one: Node) => one.op === "lit" && one.v === 0;
       const left = isNothing(rule.b) ? rule.a : isNothing(rule.a) ? rule.b : undefined;
-      if (left?.op !== "value" && left?.op !== "field") return undefined;
-      return left.ty.t === "money" && left.ty.cur !== "each" ? left : undefined;
+      if (left?.op !== "value" && left?.op !== "field") return [];
+      return left.ty.t === "money" && left.ty.cur !== "each" ? [left] : [];
     }
     default:
-      return undefined;
+      return [];
   }
 };
 /**
  * The amount a wait is for: the one its own `while`, else what its kind is done by, holds to
- * nothing, as in "to_pay != 0". Of "paid < amount" neither is what is left, so none is said.
+ * nothing, as in "to_pay != 0". Of two, or of "paid < amount", none is surely what is left.
  */
-const amountOf = (kind: CKind, wait: Wait) => heldToNothing(wait.while) ?? heldToNothing(kind.done);
+const amountOf = (kind: CKind, wait: Wait) => {
+  const own = heldToNothing(wait.while);
+  const [first, ...rest] = own.length > 0 ? own : heldToNothing(kind.done);
+  return rest.every((one) => one.name === first?.name) ? first : undefined;
+};
 /** What waits by one rule, whom on and until when, as `who` may know it. */
 const rowsOver = Effect.fn("SpaceWaits.rows")(function* (
   room: Room,
@@ -767,10 +771,17 @@ export const readMySpaceWaits = Effect.fn("SpaceWaits.readMine")(function* (inpu
       dueToday: one.state === "today",
     }))
     .toSorted(orderItems);
-  // One record is one row however many things it waits for: the most pressing, then what else.
+  // One record is one row however many things it waits for: the most pressing, then what else,
+  // and an amount only where they all wait for the same one.
   const items = [...Map.groupBy(every, (item) => item.recordId).values()].map((some) => {
     const says = [...new Set(some.flatMap((one) => one.say ?? []))];
-    return says.length < 2 ? some[0]! : { ...some[0]!, say: says.join(" · ") };
+    const { amount, ...first } = some[0]!;
+    const agreed = some.every((one) => one.amount?.minor === amount?.minor);
+    return {
+      ...first,
+      ...(says.length < 2 ? {} : { say: says.join(" · ") }),
+      ...(amount === undefined || !agreed ? {} : { amount }),
+    };
   });
   return {
     asOf: input.moment,
