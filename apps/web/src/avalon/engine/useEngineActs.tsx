@@ -1,5 +1,9 @@
 import { avalonUndoLeft } from "@t3tools/client-runtime/avalon/engine/copy";
-import { avalonActIdle, type AvalonEngineAnswer } from "@t3tools/client-runtime/avalon/engine/act";
+import {
+  avalonActIdle,
+  avalonActLooks,
+  type AvalonEngineAnswer,
+} from "@t3tools/client-runtime/avalon/engine/act";
 import {
   avalonFormCommand,
   avalonMadeBy,
@@ -241,7 +245,7 @@ export function useEngineActs(input: {
     can: AvalonEngineDoable,
     row: AvalonEngineRow | undefined,
   ): Promise<boolean> => {
-    if (can.adds !== undefined && can.adds.count === undefined && row !== undefined) {
+    if (avalonActLooks(can) && row !== undefined) {
       setBusy(row.id);
       const now = await stepNow(
         environmentId,

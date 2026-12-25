@@ -615,7 +615,35 @@ const backPaths = (
   return found;
 };
 
-const moveDoable = (asking: Asking, kind: CKind, id: string): AvalonEngineDoable | undefined => {
+/** Whose or what a record is, where its form asks that up front and still lets it be left empty. */
+const optionalLinks = ({ rights }: Asking, kind: CKind) =>
+  (kind.d.asks ?? []).flatMap((name) => {
+    const field = kind.fields[name];
+    return field?.ty.t === "link" && !field.d.need && !field.d.part && rights.reads(kind.name, name)
+      ? [field]
+      : [];
+  });
+
+const blanksOf = (
+  asking: Asking,
+  kind: CKind,
+  row: RawRow | undefined,
+): Pick<AvalonEngineDoable, "blanks"> => {
+  const links = optionalLinks(asking, kind);
+  if (links.length === 0) return {};
+  if (row === undefined) return { blanks: {} };
+  // One of them filled in says whose it is: a receipt is for a payment or for an advance.
+  return links.some(({ name }) => (row.cells[name] ?? null) !== null)
+    ? {}
+    : { blanks: { labels: links.map(({ name }) => partLabel(kind, name)) } };
+};
+
+const moveDoable = (
+  asking: Asking,
+  kind: CKind,
+  id: string,
+  row?: RawRow,
+): AvalonEngineDoable | undefined => {
   const move = kind.d.moves?.[id];
   if (move === undefined || !asking.rights.may(kind.name, id)) return;
   const adds = move.makes?.kind;
@@ -664,6 +692,7 @@ const moveDoable = (asking: Asking, kind: CKind, id: string): AvalonEngineDoable
     }),
     confirm: final || (move.tap === true && (adds === undefined || each)),
     ...(final ? { final } : {}),
+    ...(final && adds === undefined ? blanksOf(asking, kind, row) : {}),
     ...(move.to === "previous" ? {} : { to: move.to }),
     ...(adds === undefined || each || !asking.rights.opens(adds) ? {} : { makes: adds }),
     ...(adds === undefined || !each
@@ -701,7 +730,7 @@ export const recordDoables = (
       ...written.filter(goesBack),
     ]),
   ];
-  const can = moves.flatMap((move) => moveDoable(asking, kind, move) ?? []);
+  const can = moves.flatMap((move) => moveDoable(asking, kind, move, options.row) ?? []);
   const { waits } = askedFirst(kind);
   const edits = options.edits.filter(
     (name) =>

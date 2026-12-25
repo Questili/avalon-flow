@@ -54,7 +54,7 @@ const BILL_WORD =
   /(?<![\p{L}\p{M}\p{N}_])(?:invoice|receipt|bill|statement|payment|order|renewal)(?![\p{L}\p{M}\p{N}_])/iu;
 
 /** The address and subject hint after checking only what arrived in the message headers. */
-export const billingHint = (mail: Omit<MailArrival, "hasBillFile">) => {
+export const billingHint = (mail: MailAutomation & Parameters<typeof billingSenderOf>[0]) => {
   const sender = billingSenderOf(mail);
   if (sender === undefined || sender.check === "failed" || looksLikeSignInMail(mail.subject, ""))
     return undefined;

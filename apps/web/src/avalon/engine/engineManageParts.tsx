@@ -1,11 +1,13 @@
 import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import type { AvalonWorkReadState } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import { useGT, useMessages } from "gt-react";
+import { ChevronRightIcon } from "lucide-react";
 
 import { Alert, AlertDescription } from "../../components/ui/alert";
+import { Button } from "../../components/ui/button";
 import { retryAvalonAccess } from "../avalonClient";
 import { AvalonLoadFailed } from "../AvalonWorkParts";
-import { SpaceRowSkeletons } from "../space/surfaces";
+import { SpaceHeading, SpaceRowSkeletons } from "../space/surfaces";
 import type { AvalonWorkTarget } from "../useAvalonWork";
 
 /** Why there is nothing to manage yet: still loading, failed, or not this person's to see. */
@@ -44,6 +46,35 @@ export function ManageGap(props: {
           : gt`This isn't here any more, or only an owner can see it.`}
       </AlertDescription>
     </Alert>
+  );
+}
+
+/** The Spaces inside this one, each managed on its own. */
+export function ManageInside(props: {
+  readonly inside: ReadonlyArray<{ readonly space: string; readonly name: string }>;
+  readonly label?: (name: string) => string;
+  readonly onInside: (space: string) => void;
+}) {
+  const m = useMessages();
+  if (props.inside.length === 0) return null;
+  return (
+    <section className="flex flex-col gap-2">
+      <SpaceHeading title={m(AVALON_ENGINE_MANAGE_COPY.oneSpaceAtATime)} />
+      <div className="flex flex-wrap gap-2">
+        {props.inside.map((one) => (
+          <Button
+            key={one.space}
+            size="sm"
+            variant="outline"
+            aria-label={props.label?.(one.name)}
+            onClick={() => props.onInside(one.space)}
+          >
+            {one.name}
+            <ChevronRightIcon className="rtl:-scale-x-100" />
+          </Button>
+        ))}
+      </div>
+    </section>
   );
 }
 

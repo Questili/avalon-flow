@@ -2505,6 +2505,40 @@ describe("Avalon migrations", () => {
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 
+  it.effect(
+    "rechecks held bill mail on upgrade without reopening existing cards or decisions",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* runAvalonMigrations();
+        yield* sql`DELETE FROM avalon_sql_migrations WHERE migration_id >= 330`;
+        yield* sql`DROP INDEX avalon_bill_sender_mail_due`;
+        for (const column of ["verdict", "card_subject", "check_after"])
+          yield* sql`ALTER TABLE avalon_bill_sender_mail DROP COLUMN ${sql(column)}`;
+        yield* sql`INSERT INTO avalon_bill_senders
+        (org_id, address, state, seen_count, created_at, widget_id) VALUES
+        ('org', 'a@studio.example', 'candidate', 1, 1, NULL),
+        ('org', 'b@studio.example', 'candidate', 2, 1, 'card'),
+        ('org', 'c@studio.example', 'approved', 3, 1, NULL)`;
+        yield* sql`INSERT INTO avalon_bill_sender_mail
+        (org_id, mail_key, address, connection_id, message_id, thread_id, received_at)
+        VALUES ('org', 'key', 'a@studio.example', 'box', 'message', 'thread', 1)`;
+        assert.deepStrictEqual(yield* runAvalonMigrations(), avalonMigrationsFrom(330));
+        assert.deepStrictEqual(
+          yield* sql`SELECT message_id, verdict, card_subject, check_after FROM avalon_bill_sender_mail`,
+          [{ message_id: "message", verdict: null, card_subject: null, check_after: 0 }],
+        );
+        assert.deepStrictEqual(
+          yield* sql`SELECT state, seen_count, widget_id FROM avalon_bill_senders ORDER BY address`,
+          [
+            { state: "candidate", seen_count: 0, widget_id: null },
+            { state: "candidate", seen_count: 2, widget_id: "card" },
+            { state: "approved", seen_count: 3, widget_id: null },
+          ],
+        );
+      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
   it.effect("the bill mail migration preserves rows and can run again", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;

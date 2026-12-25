@@ -253,7 +253,12 @@ const dayIn = (
   },
 ): Found => {
   const no = { say: `${quoted(printed)} doesn't read as a day.` };
-  const [, year = "", month = "", day = ""] = /^(\d{4})-(\d{2})-(\d{2})/u.exec(means ?? "") ?? [];
+  // What is printed the way days are kept says itself, with nothing left for the reader to add.
+  const [, year = "", month = "", day = ""] =
+    [means ?? "", printed].flatMap((text) => {
+      const found = /^(\d{4})-(\d{2})-(\d{2})/u.exec(text);
+      return found === null ? [] : [found];
+    })[0] ?? [];
   if (parseDayCell(`${year}-${month}-${day}`, undefined) === undefined) return no;
   const [y, m, d] = [Number(year), Number(month), Number(day)];
   const clock = /(\d{1,2}):(\d{2})(?::\d{2})?\s*(?:([ap])\.?\s?m\b)?/iu.exec(printed);
