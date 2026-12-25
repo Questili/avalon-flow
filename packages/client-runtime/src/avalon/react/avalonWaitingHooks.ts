@@ -57,8 +57,6 @@ export interface AvalonWaitingControls {
     id: string,
     accept?: (item: AvalonWaitingItem) => boolean,
   ) => Promise<AvalonWaitingItem | null>;
-  /** Fallback restore hook for custom waiting controls whose `takeItem` ignores `accept`. */
-  readonly restoreItem?: (item: AvalonWaitingItem) => Promise<boolean>;
 }
 
 /**

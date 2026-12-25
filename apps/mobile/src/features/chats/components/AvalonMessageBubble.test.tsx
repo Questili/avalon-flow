@@ -1152,5 +1152,80 @@ describe("composer reply preservation on queued and late sends", () => {
     expect(queuedEnv.store.read(key).items).toEqual([queuedSecond]);
     expect(queuedHarness.text).toBe("Queued reply for A");
     expect(queuedHarness.state.replyTo).toEqual(replyA);
+    await cleanupMounted();
+
+    // Case 3: Typing or changing reply during the second storage write (after accept runs) is never overwritten.
+    let saveCalls = 0;
+    let releaseSettle = () => {};
+    let settleStarted = () => {};
+    const settleWaiting = new Promise<void>((resolve) => {
+      settleStarted = resolve;
+    });
+    const settleGate = new Promise<void>((resolve) => {
+      releaseSettle = resolve;
+    });
+    let payload: string | null = null;
+    const raceRegistry = AtomRegistry.make();
+    const raceStore = createAvalonWaiting({
+      registry: raceRegistry,
+      session: "s-1",
+      makeId: () => "new-id",
+      storage: {
+        load: async () => payload,
+        save: async (next) => {
+          saveCalls += 1;
+          // 1st save = initial write, 2nd save = claim, 3rd save = settle after accept.
+          if (saveCalls === 3) {
+            settleStarted();
+            await settleGate;
+          }
+          payload = next;
+        },
+      },
+    });
+    const raceInbox = Atom.make(AsyncResult.initial() as never);
+    const raceConnected = Atom.make(true);
+    const raceWatcher = createAvalonWaitingWatcher({
+      store: raceStore,
+      registry: raceRegistry,
+      inbox: () => raceInbox as never,
+      connected: () => raceConnected,
+      send: async () => "queued",
+    });
+    raceStore.write(key, { ...AVALON_WAITING_EMPTY, items: [queuedA] });
+    await raceStore.flushWrites();
+    const raceControls: AvalonWaitingControls = {
+      offered: true,
+      get rows() {
+        return avalonWaitingRows(raceStore.read(key).items, "s-1");
+      },
+      count: null,
+      add: async () => "notOffered",
+      stopped: () => {},
+      sendNow: async () => {},
+      sendAll: async () => {},
+      remove: async () => {},
+      take: (id) => raceWatcher.take(key, id),
+      takeItem: (id, accept) => raceWatcher.takeItem(key, id, accept),
+    };
+    const raceHarness = await mountComposer({ initialText: "", waiting: raceControls });
+    let raceOutcome!: Promise<"edited" | "conflict" | "missing">;
+    await act(async () => {
+      raceOutcome = raceHarness.state.queue.editWithOutcome("queued-a");
+      await settleWaiting;
+    });
+    // Composer already received queued-a synchronously inside accept; user now edits text & switches reply before settle finishes.
+    expect(raceHarness.text).toBe("Queued reply for A");
+    expect(raceHarness.state.replyTo).toEqual(replyA);
+    await act(async () => {
+      raceHarness.state.setText("Queued reply for A plus user edit");
+      raceHarness.state.setReplyTo(replyB);
+    });
+    await act(async () => {
+      releaseSettle();
+      expect(await raceOutcome).toBe("edited");
+    });
+    expect(raceHarness.text).toBe("Queued reply for A plus user edit");
+    expect(raceHarness.state.replyTo).toBe(replyB);
   });
 });

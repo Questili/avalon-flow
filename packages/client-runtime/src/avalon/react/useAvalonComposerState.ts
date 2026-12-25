@@ -303,20 +303,44 @@ export function makeAvalonComposerHooks<R, ER>(
         });
         return "conflict";
       }
-      let acceptRan = false;
+      let appliedInAccept = false;
       let conflicted = false;
+      const applyTaken = (
+        item: AvalonWaitingItem,
+        live: ReturnType<typeof currentDraftState>,
+        finalPlan: "replace" | "merge",
+      ) => {
+        if (finalPlan === "merge") {
+          draft.write(live.text === "" ? item.body : `${item.body}\n\n${live.text}`);
+          setRefused(null);
+          return;
+        }
+        const target: AvalonReplyTarget | null =
+          item.replyTo !== undefined && item.replyQuote !== undefined
+            ? {
+                messageId: item.replyTo,
+                author: item.replyQuote.author,
+                line: item.replyQuote.line,
+              }
+            : null;
+        draft.clear?.();
+        registry.set(pendingAtom, null);
+        setReplyTo(target);
+        draft.write(item.body);
+      };
       const canAccept = (item: AvalonWaitingItem): boolean => {
-        acceptRan = true;
-        if (options?.replace === true) return true;
         const live = currentDraftState();
         const finalPlan = avalonRestorePlan(live, {
           replyTo: item.replyTo ?? null,
           pendingRef: null,
         });
-        if (finalPlan === "conflict") {
+        if (finalPlan === "conflict" && options?.replace !== true) {
           conflicted = true;
           return false;
         }
+        // Commit synchronously inside accept so no await sits between check, draft write, and queue removal.
+        applyTaken(item, live, finalPlan === "conflict" ? "replace" : finalPlan);
+        appliedInAccept = true;
         return true;
       };
       const taken: AvalonWaitingItem | null =
@@ -345,29 +369,14 @@ export function makeAvalonComposerHooks<R, ER>(
         }
         return "missing";
       }
-      const target: AvalonReplyTarget | null =
-        taken.replyTo !== undefined && taken.replyQuote !== undefined
-          ? {
-              messageId: taken.replyTo,
-              author: taken.replyQuote.author,
-              line: taken.replyQuote.line,
-            }
-          : null;
+      if (appliedInAccept) return "edited";
       const live = currentDraftState();
       const finalPlan = avalonRestorePlan(live, {
-        replyTo: target?.messageId ?? null,
+        replyTo: taken.replyTo ?? null,
         pendingRef: null,
       });
-      if (!acceptRan && finalPlan === "conflict" && options?.replace !== true) {
-        if (waiting.restoreItem !== undefined && (await waiting.restoreItem(taken))) {
-          setRefused({
-            text: live.text,
-            replyId: live.replyTo,
-            why: mSource(AVALON_WAITING_EDIT_CONFLICT),
-          });
-          return "conflict";
-        }
-        // Fallback if a custom waiting store has no atomic guard or restore: keep text rather than dropping it.
+      if (finalPlan === "conflict" && options?.replace !== true) {
+        // Fallback only when a custom waiting implementation omitted or ignored accept: keep text safely.
         const merged = live.text === "" ? taken.body : `${taken.body}\n\n${live.text}`;
         draft.write(merged);
         setRefused({
@@ -377,14 +386,7 @@ export function makeAvalonComposerHooks<R, ER>(
         });
         return "conflict";
       }
-      if (finalPlan === "merge") {
-        draft.write(live.text === "" ? taken.body : `${taken.body}\n\n${live.text}`);
-        return "edited";
-      }
-      draft.clear?.();
-      registry.set(pendingAtom, null);
-      setReplyTo(target);
-      draft.write(taken.body);
+      applyTaken(taken, live, finalPlan === "conflict" ? "replace" : finalPlan);
       return "edited";
     };
 
