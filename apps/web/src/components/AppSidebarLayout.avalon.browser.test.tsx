@@ -1,9 +1,13 @@
+import type { AvalonHost } from "@t3tools/client-runtime/avalon/avalonHost";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import "~/index.css";
 
-import { render } from "../../test/render";
+import { act, render } from "../../test/render";
+import { avalonHostAtom } from "../avalon/useAvalonHost";
+import { appAtomRegistry, AppAtomRegistryProvider } from "../rpc/atomRegistry";
+import { dispatchMenuAction } from "../shortcuts/dispatcher";
 import { AppSidebarLayout } from "./AppSidebarLayout";
 import { Button } from "./ui/button";
 import { Dialog, DialogPanel, DialogPopup, DialogTitle, DialogTrigger } from "./ui/dialog";
@@ -84,5 +88,47 @@ describe("the sidebar toggle at phone width", () => {
       await vi.waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
     }
     expect(document.activeElement).not.toBe(toggle);
+  });
+});
+
+describe("the desktop app's Settings command", () => {
+  const openAt = (path: string, host: AvalonHost) => {
+    appAtomRegistry.ensureNode(avalonHostAtom).setInitialValue(host);
+    return render(
+      <AppAtomRegistryProvider>
+        <AppSidebarLayout>
+          <main />
+        </AppSidebarLayout>
+      </AppAtomRegistryProvider>,
+      { router: path },
+    );
+  };
+  const AVALON = {
+    _tag: "host",
+    environmentId: "env-1",
+    connected: false,
+    probe: { _tag: "ready", orgs: { orgs: [], me: [{ orgId: "org-1" }] } },
+  } as unknown as AvalonHost;
+
+  it("opens Avalon's Settings over Avalon, one step back from the page, and stays on an open page", async () => {
+    await using screen = await openAt("/avalon", AVALON);
+    const router = screen.router!;
+    await act(() => dispatchMenuAction("open-settings"));
+    await vi.waitFor(() => expect(router.state.location.href).toBe("/avalon?settings="));
+    await act(() => router.history.back());
+    await vi.waitFor(() => expect(router.state.location.href).toBe("/avalon"));
+
+    await act(() => router.history.push("/avalon?settings=team"));
+    await act(() => dispatchMenuAction("open-settings"));
+    expect(router.history.location.href).toBe("/avalon?settings=team");
+  });
+
+  it.each([
+    ["a coding thread", "/env-1/a-coding-thread", AVALON],
+    ["a server without Avalon", "/avalon", { _tag: "none" } as AvalonHost],
+  ])("opens the app's own settings from %s", async (_name, path, host) => {
+    await using screen = await openAt(path, host);
+    await act(() => dispatchMenuAction("open-settings"));
+    await vi.waitFor(() => expect(screen.router!.state.location.pathname).toBe("/settings"));
   });
 });

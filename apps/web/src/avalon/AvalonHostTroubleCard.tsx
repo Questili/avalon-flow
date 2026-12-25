@@ -12,7 +12,6 @@ import {
 import { avalonHostTroubleReceipt } from "@t3tools/client-runtime/avalon/avalonCardPresentation";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
-  ProviderInstanceId,
   type EnvironmentId,
   type AvalonOrgId,
   type AvalonTroubleAction,
@@ -30,7 +29,7 @@ import { CardFrame } from "./AvalonCards";
 import { AvalonReceiptLine } from "./AvalonReceiptLine";
 import { avalonClient, refreshAvalonHost } from "./avalonClient";
 import { withAvalonAgentPage } from "./avalonPlaces";
-import { openAvalonSettings } from "./avalonSettingsAddress";
+import { openAvalonAiAccounts, openAvalonSettings } from "./avalonSettingsAddress";
 import { useNowMinuteMs } from "./useAvalonClock";
 
 export type AvalonHostTapDone = { readonly line: string; readonly failed: boolean } | null;
@@ -96,15 +95,7 @@ export const AvalonHostTroubleCard = memo(function AvalonHostTroubleCard(props: 
       case "back_up":
         return void run(action, () => backUp(query), avalonBackUpLine);
       case "sign_in":
-        return void navigate({
-          to: "/settings/providers",
-          search: {
-            environmentId,
-            ...(view.instanceId === null
-              ? {}
-              : { instanceId: ProviderInstanceId.make(view.instanceId) }),
-          },
-        });
+        return openAvalonAiAccounts(router.history, view.instanceId ?? undefined);
       case "open_agent":
         return view.agentId === null
           ? undefined

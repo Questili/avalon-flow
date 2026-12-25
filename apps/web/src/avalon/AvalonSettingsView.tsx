@@ -20,6 +20,7 @@ import {
 } from "../components/WorkspaceBreadcrumb";
 import { Button } from "../components/ui/button";
 import { cn } from "../lib/utils";
+import { isChatOnlySession } from "./avalonChatOnlySession";
 import { AvalonConnectServer } from "./AvalonConnectServer";
 import { AvalonSettingsNotifications } from "./settings/AvalonNotificationsPage";
 import { useAvalonProfiles } from "./avalonPictures";
@@ -36,10 +37,21 @@ import { AvalonGateView } from "./AvalonWorkParts";
 import { avalonHostKeptTarget, useAvalonGate, useAvalonHost } from "./useAvalonHost";
 import { useAvalonMe } from "./useAvalonMe";
 import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
-import { AVALON_SETTINGS_PAGE_GRANT, useAvalonSettingsReach } from "./useAvalonSettingsReach";
+import {
+  AVALON_SETTINGS_PAGE_GRANT,
+  AVALON_THIS_COMPUTER_GRANT,
+  useAvalonSettingsReach,
+} from "./useAvalonSettingsReach";
 import type { AvalonSettingsRow } from "./useAvalonSettingsRows";
 import { AvalonAgentsPage } from "./settings/AvalonAgentsPage";
 import { AvalonAppearancePage } from "./settings/AvalonAppearancePage";
+import {
+  AvalonAboutPanel,
+  AvalonAccessPanel,
+  AvalonAiAccountsPanel,
+  AvalonMaintenancePanel,
+  AvalonUsagePanel,
+} from "./settings/AvalonComputerPanels";
 import { AvalonCompanyPage } from "./settings/AvalonCompanyPage";
 import { AvalonConnectionsPage } from "./settings/AvalonConnectionsPage";
 import { AvalonDevicesPage } from "./settings/AvalonDevicesPage";
@@ -131,8 +143,8 @@ function AvalonSettingsHostUnavailable({ host }: { readonly host: AvalonHost }) 
 }
 
 /**
- * The menu lists each page this person may open under You, Company, Agents and System, with the
- * app's own pages for this computer last. Wide, it sits beside the open page; narrow, it is the
+ * The menu lists each page this person may open under You, Company, Agents, System and This
+ * computer. Wide, it sits beside the open page; narrow, it is the
  * first screen and each page opens over it.
  */
 function AvalonSettingsModal(props: {
@@ -178,7 +190,6 @@ function AvalonSettingsModal(props: {
   const openFound = (row: AvalonSettingsRow) => {
     found.current = null;
     void row.run();
-    if (row.opens === null) return;
     if (row.opens.target === at) setVisit({ at, count: visit.count + 1 });
     if (row.opens.target !== undefined || row.opens.open !== undefined) return;
     found.current = row.opens.page;
@@ -244,6 +255,8 @@ function AvalonSettingsModal(props: {
           className={cn(
             // A stable gutter, so a page tall enough to scroll keeps its column where the rest have it.
             "flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-gutter:stable]",
+            // The app's own panels scroll themselves, up to the modal's edge.
+            "has-[[data-avalon-panel]]:overflow-hidden has-[[data-avalon-panel]]:[scrollbar-gutter:auto]",
             AVALON_FOUND_MARK,
             AVALON_SEGMENTED_CONTRAST,
           )}
@@ -279,17 +292,19 @@ function AvalonSettingsKept(props: {
   const m = useMessages();
   const grant = AVALON_SETTINGS_PAGE_GRANT[props.page as keyof typeof AVALON_SETTINGS_PAGE_GRANT];
   const gate = useAvalonGate(grant.permissionStateAtom(environmentId), environmentId);
+  const computer = grant === AVALON_THIS_COMPUTER_GRANT;
   const me = useAvalonMe(environmentId, orgId);
   const ownerLevel = useAvalonOwnerLevel(environmentId);
   const people = Option.getOrNull(AsyncResult.value(useAvalonProfiles(environmentId, orgId)));
   const owner = people?.profiles.find((one) => one.personId === people.ownerPersonId);
   const page = m(AVALON_SETTINGS_PAGE_TITLES[props.page]);
   // Whoever runs the company is short of nothing but what this device was signed in with.
-  const runs = ownerLevel || (owner !== undefined && owner.personId === me);
+  // This computer's pages come with the computer, which the owner has and a co-owner may not.
+  const runs = (!computer && ownerLevel) || (owner !== undefined && owner.personId === me);
   return (
     <AvalonGateView
       // The menu has already left the page out, so a grant that says otherwise never opens it here.
-      gate={gate ?? "refused"}
+      gate={(computer && isChatOnlySession() ? null : gate) ?? "refused"}
       label={page}
       refused={
         runs
@@ -340,5 +355,15 @@ function AvalonSettingsPageBody(props: {
       return <AvalonHostPage {...target} />;
     case "guides":
       return <AvalonGuidesPage {...target} />;
+    case "providers":
+      return <AvalonAiAccountsPanel {...target} />;
+    case "access":
+      return <AvalonAccessPanel {...target} />;
+    case "maintenance":
+      return <AvalonMaintenancePanel {...target} />;
+    case "about":
+      return <AvalonAboutPanel {...target} />;
+    case "usage":
+      return <AvalonUsagePanel {...target} />;
   }
 }

@@ -519,7 +519,7 @@ features:
   - id: ai-accounts
     name: Sign the AI accounts agents run on in or out
     tab: settings
-    web: [settings/providers]
+    web: [settings, section:AI accounts]
     roles: { owner: web, co_owner: none, lead: none, member: none }
     note: >-
       Lists only the providers agents may run on (Codex once agents on other providers are on),
@@ -848,7 +848,8 @@ features:
       (Company details, Team, Connections), Agents (Agents, Standing rules, Memory) and System (Avalon Flow's computer, Help &
       guides). A teammate sees You, Connections, Help & guides and the pages an owner handed them. The
       owner's own session also lists This computer: AI accounts, Sharing & access, Maintenance, About
-      and Usage. Search settings, at the top of the menu, finds any setting the person can open and
+      and Usage, each opening inside the same Settings (`?settings=providers`, `access`, `maintenance`,
+      `about`, `usage`). Search settings, at the top of the menu, finds any setting the person can open and
       goes to it. A teammate, connection or mail rule opened inside a page has an address of its own
       (`&open=`): Back goes up one level and Close leaves Settings. A page someone can't open says so and names the person who runs the company. The phone keeps the day's rows (you, notifications, appearance,
       briefs, and for the owner level Team, Agents, Company details and Stop all agents) and one
@@ -1883,6 +1884,7 @@ unlisted:
   "web:memory": Old address; opens the Settings modal on Memory.
   "web:settings/company": The app's old address; opens Avalon Flow's Settings → Company details.
   "web:settings/check-ins": The app's old address; opens Your check-ins on Notifications.
+  "web:settings/providers": The app's own page for its coding threads; over Avalon Flow it opens Settings → AI accounts.
   "web:settings/avalon-connections": The app's old address; opens Avalon Flow's Settings → Connections.
   "web:settings/avalon-profile": Where app Settings search lands for working hours, away and GitHub username; opens Avalon Flow's Settings → Profile.
   "web:?v": Picks the version of the open doc; not a screen.

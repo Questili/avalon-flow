@@ -26,7 +26,7 @@ import {
   ProviderInstanceId,
 } from "@t3tools/contracts";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { useMessages } from "gt-react";
@@ -56,6 +56,7 @@ import { useAvalonFormDiscard } from "./AvalonFormDiscard";
 import { AvalonAgentModelPicker } from "./AvalonAgentModelPicker";
 import { useAvalonAgentModels } from "./useAvalonAgentModels";
 import { prefillAvalonDraft } from "./avalonDraft";
+import { openAvalonAiAccounts } from "./avalonSettingsAddress";
 import { avalonLeadFormAtom, type AvalonLeadFormTarget } from "./avalonLeadForm";
 
 const closeLeadForm = () => appAtomRegistry.set(avalonLeadFormAtom, null);
@@ -63,7 +64,7 @@ const closeLeadForm = () => appAtomRegistry.set(avalonLeadFormAtom, null);
 /** The create-or-edit lead form, wherever it was opened from. Mounted once, on Avalon's page. */
 export function AvalonLeadDialogHost() {
   const target = useAtomValue(avalonLeadFormAtom);
-  if (target === null) return null;
+  if (target === null || target.signingIn === true) return null;
   return (
     <AvalonLeadDialog
       key={`${target.environmentId}:${target.lead?.agentId ?? "new"}`}
@@ -79,6 +80,7 @@ function AvalonLeadDialog(props: { readonly target: AvalonLeadFormTarget }) {
   const { environmentId, orgId, lead, draft } = props.target;
   const m = useMessages();
   const navigate = useNavigate();
+  const router = useRouter();
   const create = useAtomCommand(avalonClient.leadCreate, { reportFailure: false });
   const update = useAtomCommand(avalonClient.leadUpdate, { reportFailure: false });
   const [initial] = useState(() =>
@@ -241,10 +243,7 @@ function AvalonLeadDialog(props: { readonly target: AvalonLeadFormTarget }) {
                             ...props.target,
                             draft: { name, area, charter, intro, character, writeForMe },
                           });
-                          void navigate({
-                            to: "/settings/providers",
-                            search: { environmentId, instanceId: CLAUDE_INSTANCE },
-                          });
+                          openAvalonAiAccounts(router.history, CLAUDE_INSTANCE);
                         }}
                       >
                         {m(noModel.signIn)}

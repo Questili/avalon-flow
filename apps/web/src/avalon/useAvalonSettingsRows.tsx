@@ -3,8 +3,8 @@ import {
   type AvalonSettingsGroup,
   type AvalonSettingsPage,
 } from "@t3tools/client-runtime/avalon/avalonNavigation";
-import { useNavigate, useRouter } from "@tanstack/react-router";
-import { mSource, msg, useMessages } from "gt-react";
+import { useRouter } from "@tanstack/react-router";
+import { mSource, useMessages } from "gt-react";
 import {
   ActivityIcon,
   BellIcon,
@@ -31,8 +31,6 @@ import {
   filterCommandPaletteGroups,
   ITEM_ICON_CLASS,
 } from "../components/CommandPalette.logic";
-import { isChatOnlySession } from "./avalonChatOnlySession";
-import { avalonSettingsShown } from "./avalonNoCode";
 import { openAvalonSettings } from "./avalonSettingsAddress";
 import {
   AVALON_SETTINGS_SEARCH_ITEMS,
@@ -53,52 +51,27 @@ export const AVALON_SETTINGS_PAGE_ICONS: Readonly<Record<AvalonSettingsPage, Luc
   memory: BrainIcon,
   host: HardDriveIcon,
   guides: BookOpenIcon,
+  providers: KeyRoundIcon,
+  access: ShareIcon,
+  maintenance: WrenchIcon,
+  about: InfoIcon,
+  usage: ActivityIcon,
 };
 
-export const AVALON_THIS_COMPUTER = msg("This computer");
+/** The words that find each page of the app's own that Settings shows for this computer. */
+const COMPUTER_SEARCH_TERMS = {
+  providers: ["providers sign in subscription model claude codex login account"],
+  access: ["remote network pairing link devices tailscale tunnel"],
+  maintenance: ["storage diagnostics updates keep awake background"],
+  about: ["version licenses privacy"],
+  usage: ["cost tokens limits spend"],
+} as const satisfies Partial<Record<AvalonSettingsPage, ReadonlyArray<string>>>;
 
-const THIS_COMPUTER_LINKS = [
-  {
-    to: "/settings/providers",
-    label: msg("AI accounts"),
-    icon: KeyRoundIcon,
-    searchTerms: ["providers sign in subscription model claude codex login account"],
-  },
-  {
-    to: "/settings/access",
-    label: msg("Sharing & access"),
-    icon: ShareIcon,
-    searchTerms: ["remote network pairing link devices tailscale tunnel"],
-  },
-  {
-    to: "/settings/maintenance",
-    label: msg("Maintenance"),
-    icon: WrenchIcon,
-    searchTerms: ["storage diagnostics updates keep awake background"],
-  },
-  {
-    to: "/settings/about",
-    label: msg("About"),
-    icon: InfoIcon,
-    searchTerms: ["version licenses privacy"],
-  },
-  {
-    to: "/usage",
-    label: msg("Usage"),
-    icon: ActivityIcon,
-    searchTerms: ["cost tokens limits spend"],
-  },
-] as const;
-
-/** The app's own pages for this computer, where the session can open them. */
-export const avalonThisComputerLinks = () =>
-  isChatOnlySession() ? [] : avalonSettingsShown(THIS_COMPUTER_LINKS);
-
-/** A setting a search found: where in Avalon's Settings it opens, or null for a page of the app's. */
+/** A setting a search found, and where in Settings it opens. */
 export interface AvalonSettingsRow extends CommandPaletteActionItem {
   /** The page it is on, or the part of the menu that lists the page it names. */
   readonly description: string;
-  readonly opens: ReturnType<typeof avalonSettingOpens>;
+  readonly opens: NonNullable<ReturnType<typeof avalonSettingOpens>>;
 }
 
 /** Every setting this person can open, for Settings' own search and the command palette alike. */
@@ -107,7 +80,6 @@ export function useAvalonSettingsRows(
 ): ReadonlyArray<AvalonSettingsRow> {
   const m = useMessages();
   const router = useRouter();
-  const navigate = useNavigate();
   // Matches the English and the displayed language, like the app's settings search.
   const terms = (all: ReadonlyArray<string>) => all.flatMap((term) => [m(term), mSource(term)]);
   const settings = AVALON_SETTINGS_SEARCH_ITEMS.flatMap((item): AvalonSettingsRow[] => {
@@ -131,19 +103,26 @@ export function useAvalonSettingsRows(
       },
     ];
   });
-  const links = avalonThisComputerLinks().map((link): AvalonSettingsRow => ({
-    kind: "action",
-    value: `setting:${link.to}`,
-    searchTerms: terms([link.label, AVALON_THIS_COMPUTER, ...link.searchTerms]),
-    title: m(link.label),
-    description: m(AVALON_THIS_COMPUTER),
-    icon: <link.icon className={ITEM_ICON_CLASS} />,
-    opens: null,
-    run: async () => {
-      await navigate({ to: link.to });
-    },
-  }));
-  return [...settings, ...links];
+  const computer = Object.entries(COMPUTER_SEARCH_TERMS).flatMap(([id, words]) => {
+    const page = id as keyof typeof COMPUTER_SEARCH_TERMS;
+    const group = reach.groups.find((one) => one.pages.includes(page));
+    if (group === undefined) return [];
+    const Icon = AVALON_SETTINGS_PAGE_ICONS[page];
+    const title = AVALON_SETTINGS_PAGE_TITLES[page];
+    return [
+      {
+        kind: "action",
+        value: `setting:${page}`,
+        searchTerms: [...terms([title, ...words]), m(group.title), mSource(group.title)],
+        title: m(title),
+        description: m(group.title),
+        icon: <Icon className={ITEM_ICON_CLASS} />,
+        opens: { page, target: undefined, open: undefined },
+        run: async () => openAvalonSettings(router.history, page),
+      } satisfies AvalonSettingsRow,
+    ];
+  });
+  return [...settings, ...computer];
 }
 
 /** The settings `query` finds, ranked as the command palette ranks them. */
