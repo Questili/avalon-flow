@@ -9,6 +9,7 @@ import { avalonDraftKey } from "./avalonDraftKey";
 
 export type AvalonRescueDraftResult =
   | { readonly _tag: "empty" }
+  | { readonly _tag: "aborted" }
   | { readonly _tag: "copied" }
   | {
       readonly _tag: "copiedTextKeptAttachments";
@@ -28,6 +29,12 @@ export type AvalonRescueDraftResult =
       readonly discard: () => void;
     };
 
+export interface AvalonRescueDraftOptions {
+  readonly copyText?: (text: string) => Promise<boolean>;
+  /** Checked after clipboard write resolves, before clearing any saved text. */
+  readonly shouldClear?: () => boolean;
+}
+
 const copyToDeviceClipboard = async (text: string): Promise<boolean> => {
   const Clipboard = await import("expo-clipboard");
   return (await Clipboard.setStringAsync(text)) !== false;
@@ -35,14 +42,17 @@ const copyToDeviceClipboard = async (text: string): Promise<boolean> => {
 
 /**
  * Rescues what the reader was writing in a chat they can no longer see. Text is cleared only after
- * the clipboard write confirms success, and attachments are never wiped automatically.
+ * the clipboard write confirms success and the caller is still active; attachments are never wiped
+ * automatically.
  */
 export async function avalonRescueDraft(
   environmentId: EnvironmentId,
   orgId: string,
   chatId: string,
-  copyText: (text: string) => Promise<boolean> = copyToDeviceClipboard,
+  options?: AvalonRescueDraftOptions,
 ): Promise<AvalonRescueDraftResult> {
+  const copyText = options?.copyText ?? copyToDeviceClipboard;
+  const shouldClear = options?.shouldClear ?? (() => true);
   const key = avalonDraftKey(environmentId, orgId, chatId);
   const snapshot = getComposerDraftSnapshot(key);
   const text = snapshot.text.trim();
@@ -62,10 +72,12 @@ export async function avalonRescueDraft(
       _tag: "copyFailed",
       text,
       attachmentCount,
-      retryCopy: () => avalonRescueDraft(environmentId, orgId, chatId, copyText),
+      // Manual retry from the alert runs after the lost chat unmounts, so it always clears on success.
+      retryCopy: () => avalonRescueDraft(environmentId, orgId, chatId, { copyText }),
       discard,
     };
   }
+  if (shouldClear() !== true) return { _tag: "aborted" };
 
   const latest = getComposerDraftSnapshot(key);
   if (latest.attachments.length > 0) {

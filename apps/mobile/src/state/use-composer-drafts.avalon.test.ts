@@ -584,20 +584,26 @@ describe("avalonRescueDraft on a lost chat", () => {
     setup();
     await waitForComposerDraftsLoaded();
     setComposerDraftText(key, "Important note");
-    const failed = await avalonRescueDraft(host, "org-1", "chat-1", async () => {
-      throw new Error("clipboard denied");
+    const failed = await avalonRescueDraft(host, "org-1", "chat-1", {
+      copyText: async () => {
+        throw new Error("clipboard denied");
+      },
     });
     expect(failed._tag).toBe("copyFailed");
     expect(getComposerDraftSnapshot(key).text).toBe("Important note");
 
-    const refusedFalse = await avalonRescueDraft(host, "org-1", "chat-1", async () => false);
+    const refusedFalse = await avalonRescueDraft(host, "org-1", "chat-1", {
+      copyText: async () => false,
+    });
     expect(refusedFalse._tag).toBe("copyFailed");
     expect(getComposerDraftSnapshot(key).text).toBe("Important note");
 
     const copied: Array<string> = [];
-    const ok = await avalonRescueDraft(host, "org-1", "chat-1", async (text) => {
-      copied.push(text);
-      return true;
+    const ok = await avalonRescueDraft(host, "org-1", "chat-1", {
+      copyText: async (text) => {
+        copied.push(text);
+        return true;
+      },
     });
     expect(ok).toEqual({ _tag: "copied" });
     expect(copied).toEqual(["Important note"]);
@@ -612,9 +618,11 @@ describe("avalonRescueDraft on a lost chat", () => {
     updateComposerDraftSettings(key, { inlineReferences: false });
 
     const copied: Array<string> = [];
-    const rescued = await avalonRescueDraft(host, "org-1", "chat-1", async (text) => {
-      copied.push(text);
-      return true;
+    const rescued = await avalonRescueDraft(host, "org-1", "chat-1", {
+      copyText: async (text) => {
+        copied.push(text);
+        return true;
+      },
     });
     expect(rescued._tag).toBe("copiedTextKeptAttachments");
     expect(copied).toEqual(["See attached"]);
@@ -632,9 +640,28 @@ describe("avalonRescueDraft on a lost chat", () => {
     appendComposerDraftAttachments(key, [quote]);
     updateComposerDraftSettings(key, { inlineReferences: false });
 
-    const rescued = await avalonRescueDraft(host, "org-1", "chat-1", async () => true);
+    const rescued = await avalonRescueDraft(host, "org-1", "chat-1", {
+      copyText: async () => true,
+    });
     expect(rescued._tag).toBe("attachmentsOnly");
     expect(getComposerDraftSnapshot(key).attachments).toEqual([quote]);
+  });
+
+  it("keeps the draft intact if the screen unmounts or chat returns while clipboard write is pending", async () => {
+    setup();
+    await waitForComposerDraftsLoaded();
+    setComposerDraftText(key, "Still writing");
+    let active = true;
+    const finishCopy = Promise.withResolvers<boolean>();
+    const rescuing = avalonRescueDraft(host, "org-1", "chat-1", {
+      copyText: () => finishCopy.promise,
+      shouldClear: () => active,
+    });
+    // Caller unmounts before clipboard resolves.
+    active = false;
+    finishCopy.resolve(true);
+    expect(await rescuing).toEqual({ _tag: "aborted" });
+    expect(getComposerDraftSnapshot(key).text).toBe("Still writing");
   });
 });
 

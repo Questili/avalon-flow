@@ -1,6 +1,11 @@
 import type { AvalonPendingRef } from "@t3tools/client-runtime/avalon/avalonPendingRef";
+import {
+  avalonRestorePlan,
+  type AvalonComposerDraftState,
+} from "@t3tools/client-runtime/avalon/avalonWaiting";
 import type { AvalonReplyTarget } from "@t3tools/client-runtime/avalon/react/useAvalonComposerState";
-import type { AvalonMessageId, AvalonMessageRef } from "@t3tools/contracts";
+
+export { avalonRestorePlan, type AvalonComposerDraftState };
 
 /** Put the unsent words back in front of the current draft, without trimming either. */
 export const avalonRestoredDraft = (body: string, typed: string) =>
@@ -14,44 +19,6 @@ export interface AvalonRestorableContext {
 
 export interface AvalonRestorableDraft extends AvalonRestorableContext {
   readonly body: string;
-}
-
-export interface AvalonComposerDraftState {
-  readonly text: string;
-  readonly attachmentCount: number;
-  readonly replyTo: AvalonMessageId | null;
-  readonly pendingRef: AvalonMessageRef | null;
-}
-
-const sameMessageRef = (a: AvalonMessageRef | null, b: AvalonMessageRef | null) =>
-  a === b || (a !== null && b !== null && JSON.stringify(a) === JSON.stringify(b));
-
-/**
- * Decides whether restoring an unsent or deleted message into the composer can replace an empty
- * draft, safely merge plain text into plain text, or conflicts with an active draft or context.
- */
-export function avalonRestorePlan(
-  current: AvalonComposerDraftState,
-  incoming: {
-    readonly replyTo: AvalonMessageId | null;
-    readonly pendingRef: AvalonMessageRef | null;
-  },
-): "replace" | "merge" | "conflict" {
-  const currentHasText = current.text.trim().length > 0;
-  const currentHasContext =
-    current.attachmentCount > 0 || current.replyTo !== null || current.pendingRef !== null;
-  const incomingHasContext = incoming.replyTo !== null || incoming.pendingRef !== null;
-  if (!currentHasText && !currentHasContext) return "replace";
-  if (!incomingHasContext && !currentHasContext) return "merge";
-  if (
-    !currentHasText &&
-    current.attachmentCount === 0 &&
-    (current.replyTo === null || current.replyTo === incoming.replyTo) &&
-    (current.pendingRef === null || sameMessageRef(current.pendingRef, incoming.pendingRef))
-  ) {
-    return "replace";
-  }
-  return "conflict";
 }
 
 /** What the last send took from the chat's box, when, and the field's text still holding it. */

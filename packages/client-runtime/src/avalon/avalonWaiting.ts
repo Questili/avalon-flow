@@ -3,8 +3,10 @@ import type {
   AvalonChatSummary,
   AvalonMessage,
   AvalonMessageId,
+  AvalonMessageRef,
   AvalonPresence,
 } from "@t3tools/contracts";
+import { msg } from "gt-i18n";
 
 import { avalonFailedTurnNotice } from "./avalonChatFeed.ts";
 import { avalonTurnLanded, type AvalonFaceTurn } from "./avalonFaces.ts";
@@ -542,6 +544,51 @@ export function avalonWaitingEdit(
   items[index] = { ...item, body: trimmed };
   return { ...state, items };
 }
+
+/** Live composer state checked before Edit or Undo writes into the message box. */
+export interface AvalonComposerDraftState {
+  readonly text: string;
+  readonly attachmentCount: number;
+  readonly replyTo: AvalonMessageId | null;
+  readonly pendingRef: AvalonMessageRef | null;
+}
+
+const sameMessageRef = (a: AvalonMessageRef | null, b: AvalonMessageRef | null) =>
+  a === b || (a !== null && b !== null && JSON.stringify(a) === JSON.stringify(b));
+
+/**
+ * Decides whether restoring an unsent, deleted, or queued message into the composer can replace
+ * an empty draft, safely merge plain text into plain text, or conflicts with an active draft or
+ * context.
+ */
+export function avalonRestorePlan(
+  current: AvalonComposerDraftState,
+  incoming: {
+    readonly replyTo: AvalonMessageId | null;
+    readonly pendingRef: AvalonMessageRef | null;
+  },
+): "replace" | "merge" | "conflict" {
+  const currentHasText = current.text.trim().length > 0;
+  const currentHasContext =
+    current.attachmentCount > 0 || current.replyTo !== null || current.pendingRef !== null;
+  const incomingHasContext = incoming.replyTo !== null || incoming.pendingRef !== null;
+  if (!currentHasText && !currentHasContext) return "replace";
+  if (!incomingHasContext && !currentHasContext) return "merge";
+  if (
+    !currentHasText &&
+    current.attachmentCount === 0 &&
+    (current.replyTo === null || current.replyTo === incoming.replyTo) &&
+    (current.pendingRef === null || sameMessageRef(current.pendingRef, incoming.pendingRef))
+  ) {
+    return "replace";
+  }
+  return "conflict";
+}
+
+/** Shown when editing a queued message would overwrite or mix with an active draft or reply. */
+export const AVALON_WAITING_EDIT_CONFLICT = msg(
+  "Clear or send your current draft before editing this queued message.",
+);
 
 /** Why a message can't wait, or null: only text waits, as uploads and doc links are the host's. */
 export const avalonWaitingRefusal = (files: number, docLink: boolean) =>

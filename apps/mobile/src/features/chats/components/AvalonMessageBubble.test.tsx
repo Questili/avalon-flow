@@ -778,6 +778,9 @@ describe("composer reply preservation on queued and late sends", () => {
       get state() {
         return latest;
       },
+      get text() {
+        return draftText;
+      },
     };
   }
 
@@ -894,5 +897,97 @@ describe("composer reply preservation on queued and late sends", () => {
       harness.state.clearReplyToIf(replyB);
     });
     expect(harness.state.replyTo).toBeNull();
+  });
+
+  it("queue edit refuses without removing the item when replying to another message or holding an unrelated draft", async () => {
+    const takenIds: Array<string> = [];
+    const queuedReplyItem = {
+      id: "q-reply-a",
+      body: "Answer for A",
+      createdAt: "2026-12-01T09:00:00.000Z",
+      replyTo: replyA.messageId,
+      replyQuote: { author: replyA.author, line: replyA.line },
+      session: "s-1",
+      held: null,
+      error: null,
+    };
+    const waiting: AvalonWaitingControls = {
+      offered: true,
+      rows: [
+        {
+          id: queuedReplyItem.id,
+          line: queuedReplyItem.body,
+          body: queuedReplyItem.body,
+          replyTo: queuedReplyItem.replyTo,
+          replyQuote: queuedReplyItem.replyQuote,
+          waiting: true,
+          elsewhere: false,
+          status: "Waiting",
+          error: null,
+        },
+      ],
+      count: "1 waiting",
+      add: async () => "added",
+      stopped: () => {},
+      sendNow: async () => {},
+      sendAll: async () => {},
+      remove: async () => {},
+      take: async () => null,
+      takeItem: async (id) => {
+        takenIds.push(id);
+        return id === queuedReplyItem.id ? queuedReplyItem : null;
+      },
+    };
+
+    // Case 1: Active draft replying to B must NOT absorb queued reply to A.
+    const withReplyB = await mountComposer({ initialText: "Draft for B", waiting });
+    await act(async () => {
+      withReplyB.state.setReplyTo(replyB);
+    });
+    expect(withReplyB.state.queue.editPlan(queuedReplyItem.id)).toBe("conflict");
+    let edited!: boolean;
+    await act(async () => {
+      edited = await withReplyB.state.queue.edit(queuedReplyItem.id);
+    });
+    expect(edited).toBe(false);
+    expect(takenIds).toEqual([]);
+    expect(withReplyB.text).toBe("Draft for B");
+    expect(withReplyB.state.replyTo).toBe(replyB);
+    expect(withReplyB.state.notice).toContain("Clear or send your current draft");
+
+    // Explicit replace confirmation takes the queued item and switches to A's reply target.
+    await act(async () => {
+      edited = await withReplyB.state.queue.edit(queuedReplyItem.id, { replace: true });
+    });
+    expect(edited).toBe(true);
+    expect(takenIds).toEqual([queuedReplyItem.id]);
+    expect(withReplyB.text).toBe("Answer for A");
+    expect(withReplyB.state.replyTo).toEqual(replyA);
+    await cleanupMounted();
+
+    // Case 2: Active unrelated plain-text draft must NOT be sent as a reply to A.
+    takenIds.length = 0;
+    const withPlainDraft = await mountComposer({ initialText: "Unrelated draft", waiting });
+    expect(withPlainDraft.state.queue.editPlan(queuedReplyItem.id)).toBe("conflict");
+    await act(async () => {
+      edited = await withPlainDraft.state.queue.edit(queuedReplyItem.id);
+    });
+    expect(edited).toBe(false);
+    expect(takenIds).toEqual([]);
+    expect(withPlainDraft.text).toBe("Unrelated draft");
+    expect(withPlainDraft.state.replyTo).toBeNull();
+    await cleanupMounted();
+
+    // Case 3: Empty composer cleanly restores queued reply A.
+    takenIds.length = 0;
+    const emptyComposer = await mountComposer({ initialText: "", waiting });
+    expect(emptyComposer.state.queue.editPlan(queuedReplyItem.id)).toBe("replace");
+    await act(async () => {
+      edited = await emptyComposer.state.queue.edit(queuedReplyItem.id);
+    });
+    expect(edited).toBe(true);
+    expect(takenIds).toEqual([queuedReplyItem.id]);
+    expect(emptyComposer.text).toBe("Answer for A");
+    expect(emptyComposer.state.replyTo).toEqual(replyA);
   });
 });

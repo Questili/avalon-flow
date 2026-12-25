@@ -163,6 +163,11 @@ const AVALON_CHOICE_LABELS = {
   queue: { title: AVALON_WAITING_COPY.wait, subtitle: AVALON_WAITING_COPY.waitDetail },
 };
 
+export type AvalonComposerEditResult =
+  | { readonly _tag: "edited" }
+  | { readonly _tag: "failed" }
+  | { readonly _tag: "conflict"; readonly discarded: AvalonRestorableDraft | null };
+
 /** How the feed writes into the composer; each call leaves the caret after what it wrote. */
 export interface AvalonComposerHandle {
   /** Inserts a starter prompt without wiping an existing draft, and focuses the editor. */
@@ -174,12 +179,12 @@ export interface AvalonComposerHandle {
     draft: AvalonRestorableDraft,
     options?: { readonly replace?: boolean },
   ) => Promise<"restored" | "conflict">;
-  /** Moves an unsent message back into the draft; checks conflicts before discarding. */
+  /** Moves an unsent message back into the draft; checks live conflicts before and after discarding. */
   readonly edit: (
     clientMessageId: string,
     context: AvalonRestorableContext,
     options?: { readonly replace?: boolean },
-  ) => Promise<"edited" | "conflict" | "failed">;
+  ) => Promise<AvalonComposerEditResult>;
   /** Answers this message with the next send; the bar over the box shows it, with a way out. */
   readonly reply: (target: AvalonReplyTarget) => void;
 }
@@ -271,10 +276,19 @@ export function AvalonComposer({
         sentPrefix.current = null;
         setComposerDraftText(draftKey, text);
       },
+      clear: () => {
+        sentPrefix.current = null;
+        clearComposerDraftContent(draftKey);
+      },
     },
     pendingRefKey: avalonPendingRefKey(props.environmentId, props.chatId),
     mentionable: props.mentionable ?? NO_MENTIONS,
-    files: { count: draft.attachments.length, blockReason: null, refusal: null },
+    files: {
+      count: draft.attachments.length,
+      readCount: () => getComposerDraftSnapshot(draftKey).attachments.length,
+      blockReason: null,
+      refusal: null,
+    },
     waiting: props.waiting,
     stop: props.stop,
     sentAt: props.sentAt,
@@ -306,7 +320,7 @@ export function AvalonComposer({
       state: {
         text: snapshot.text,
         attachmentCount: snapshot.attachments.length,
-        replyTo: shared.replyTo?.messageId ?? null,
+        replyTo: shared.readReplyTo()?.messageId ?? null,
         pendingRef: held?.ref ?? null,
       },
     };
@@ -368,20 +382,23 @@ export function AvalonComposer({
         replyTo: context.replyTarget?.messageId ?? null,
         pendingRef: context.pendingRef?.ref ?? null,
       });
-      if (initialPlan === "conflict" && options?.replace !== true) return "conflict";
+      if (initialPlan === "conflict" && options?.replace !== true)
+        return { _tag: "conflict", discarded: null };
       const body = await avalonOutbox.discard(clientMessageId);
-      if (body === null) return "failed";
+      if (body === null) return { _tag: "failed" };
       const { snapshot, state: afterDiscard } = currentDraftState();
       const finalPlan = avalonRestorePlan(afterDiscard, {
         replyTo: context.replyTarget?.messageId ?? null,
         pendingRef: context.pendingRef?.ref ?? null,
       });
+      if (finalPlan === "conflict" && options?.replace !== true)
+        return { _tag: "conflict", discarded: { body, ...context } };
       applyRestored(
         { body, ...context },
         finalPlan === "conflict" ? "replace" : finalPlan,
         snapshot.text,
       );
-      return "edited";
+      return { _tag: "edited" };
     },
   }));
   const gt = useGT();
@@ -603,7 +620,7 @@ export function AvalonComposer({
 
   const send = async (choice: AvalonSendChoice = AVALON_WAITING_DEFAULT) => {
     if (sending || voice.blocksSubmission) return;
-    const reply = shared.replyTo;
+    const reply = shared.readReplyTo();
     setRefused(null);
     await editorRef.current?.flushPendingInput();
     const snapshot = getComposerDraftSnapshot(draftKey);
@@ -764,7 +781,25 @@ export function AvalonComposer({
         context={shared.context}
         onClearReply={shared.clearReplyTo}
         onClearRef={shared.clearPendingRef}
-        queue={{ ...shared.queue, move: props.onMoveWaiting }}
+        queue={{
+          ...shared.queue,
+          edit: async (id) => {
+            await editorRef.current?.flushPendingInput();
+            const plan = shared.queue.editPlan(id);
+            if (plan !== "conflict") return shared.queue.edit(id);
+            void Dialog.confirm({
+              title: gt`Replace current draft?`,
+              message: gt`Editing this message will replace what's currently in your message box.`,
+              confirmText: gt`Replace`,
+              destructive: true,
+              onConfirm: () => {
+                void shared.queue.edit(id, { replace: true });
+              },
+            });
+            return false;
+          },
+          move: props.onMoveWaiting,
+        }}
       />
       <ComposerSurface
         animateLayout={false}

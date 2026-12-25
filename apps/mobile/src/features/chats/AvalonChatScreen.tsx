@@ -986,7 +986,7 @@ function AvalonChatStateView(props: {
         avalonStackWithoutChat(stack, props.chatId, avalonListRoute()),
       );
     const present = (result: AvalonRescueDraftResult) => {
-      if (result._tag === "empty") return;
+      if (result._tag === "empty" || result._tag === "aborted") return;
       if (result._tag === "copied") {
         Dialog.alert(lostDraft);
         return;
@@ -1046,8 +1046,10 @@ function AvalonChatStateView(props: {
       leave();
       return;
     }
-    void avalonRescueDraft(environmentId, props.orgId, props.chatId).then((result) => {
-      if (!active) return;
+    void avalonRescueDraft(environmentId, props.orgId, props.chatId, {
+      shouldClear: () => active,
+    }).then((result) => {
+      if (!active || result._tag === "aborted") return;
       leave();
       present(result);
     });
@@ -2052,11 +2054,12 @@ function AvalonChatFeed(props: {
                     void composer
                       .edit(item.entry.clientMessageId, restoreContext)
                       .then((outcome) => {
-                        if (outcome === "failed") {
+                        if (outcome._tag === "failed") {
                           void takeBackFailed();
                           return;
                         }
-                        if (outcome !== "conflict") return;
+                        if (outcome._tag !== "conflict") return;
+                        const discarded = outcome.discarded;
                         void Dialog.confirm({
                           title: reactorWords(msg("Replace current draft?")),
                           message: reactorWords(
@@ -2067,11 +2070,25 @@ function AvalonChatFeed(props: {
                           confirmText: reactorWords(msg("Replace")),
                           destructive: true,
                           onConfirm: () => {
+                            if (discarded !== null) {
+                              void composerRef.current?.restore(discarded, { replace: true });
+                              return;
+                            }
                             void composerRef.current
                               ?.edit(item.entry.clientMessageId, restoreContext, { replace: true })
                               .then((replaced) => {
-                                if (replaced === "failed") void takeBackFailed();
+                                if (replaced._tag === "failed") void takeBackFailed();
                               });
+                          },
+                          onCancel: () => {
+                            if (discarded === null) return;
+                            setDeletedText({
+                              id: item.entry.clientMessageId,
+                              body: discarded.body,
+                              replyTarget: discarded.replyTarget,
+                              pendingRef: discarded.pendingRef,
+                              personId: props.viewer.personId,
+                            });
                           },
                         });
                       });
