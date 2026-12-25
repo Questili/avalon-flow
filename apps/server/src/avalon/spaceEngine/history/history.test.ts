@@ -526,6 +526,40 @@ describe("SpaceHistory", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect(
+    "undoing a finished repeating task removes only its repeat_of child and keeps a hand-typed record from the same save",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const store = yield* SpaceRecords.SpaceRecords;
+        const engine = yield* SpaceEngine.SpaceEngine;
+        const owner = yield* store.who(orgId, { id: "rhea", owner: true });
+        const rent = { what: "Rent", due: "2027-01-31", repeat_every: "month" };
+        const started = yield* act("rhea", [{ do: "add", kind: "tasks", as: "first", with: rent }]);
+        const first = idOf(started, "first");
+        const saved = yield* act("rhea", [
+          { do: "move", id: first, by: "finish" },
+          {
+            do: "add",
+            kind: "tasks",
+            as: "hand",
+            with: { what: "Rent", due: "2027-02-28", repeat_every: "month" },
+          },
+        ]);
+        if (saved._tag !== "done") throw new Error(JSON.stringify(saved));
+        const hand = idOf(saved, "hand");
+        const spawned = saved.wrote.find(({ id }) => id !== first && id !== hand)!.id;
+        const result = yield* engine.undo(as("rhea"), {
+          orgId,
+          record: first,
+          requestId: nextReq("undo"),
+        });
+        assert.strictEqual(result._tag, "undone");
+        assert.isUndefined(yield* store.record(orgId, owner, spawned));
+        assert.isDefined(yield* store.record(orgId, owner, hand));
+      }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("an Undo of a step says that what it added stays, once they can't open that", () =>
     Effect.gen(function* () {
       yield* seed;

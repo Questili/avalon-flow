@@ -230,8 +230,8 @@ export const makeSpaceHistory = () => {
         ) ||
         (name === about.kind &&
           repeats &&
-          // Older hosts kept no source. For those, a change may have left only the day to go by.
-          (origin.has(row.id)
+          // Older hosts kept no source. Once any row in this save carries repeat_of, only an exact match counts.
+          (origin.size > 0
             ? origin.get(row.id) === about.id
             : isAsAdded(row)
               ? isNext({ f: row.cells as Rec["f"] })
