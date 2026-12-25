@@ -426,16 +426,19 @@ export function access(c: C) {
   sees("Who keeps the dates is shown no spending", dates, power, false);
   const books = P("isha", "bookkeeper");
   const gift = { what: "Gift", amount: 5_000, received_on: "2026-12-20" };
-  const given = add("income", gift),
-    salary = add("income", { ...gift, what: "Salary", private: "yes" });
+  const given = add("other_income", gift),
+    salary = add("other_income", { ...gift, what: "Salary", private: "yes" });
   can(
     "A bookkeeper records income",
     books,
-    { do: "add", kind: "income", with: { ...gift, what: "Grant" } },
+    { do: "add", kind: "other_income", with: { ...gift, what: "Grant" } },
     true,
   );
   sees("...and sees what others recorded", books, given, true);
   sees("...but not a salary kept to owners", books, salary, false);
   sees("The team is shown no income", nobody, given, false);
+  const grant = add("other_income", { ...gift, what: "Grant", project: app });
+  sees("Who leads a project sees what came in for it", boss, grant, true);
+  sees("...and no other income", boss, given, false);
   return { n, wrong };
 }

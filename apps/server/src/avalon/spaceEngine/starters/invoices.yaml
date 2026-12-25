@@ -34,7 +34,7 @@ uses:
     values:
       overdue_invoices: "count(invoices where status = 'overdue')"
       billed: "sum(invoices.total where stage = 'issued')"
-      received: "sum(invoices.received) + sum(invoices.from_advance) + sum(advances.unused)"
+      received: "sum(invoices.received) + sum(invoices.from_advance) + sum(advances.unused) + sum(other_income.amount)"
       owed: "sum(invoices.owed)"
       quoted: "sum(quotes.total where stage = 'accepted')"
       awaiting_answer: "sum(quotes.total where stage = 'sent')"
@@ -571,7 +571,7 @@ kinds:
       more_than_nothing: { say: "An advance is more than nothing.", is: "amount > 0" }
   # What nobody was billed for: a gift, a grant, a salary, interest. Who gave it stays plain text, and
   # can be left out, so a donor needn't become a client.
-  income:
+  other_income:
     posted: true
     title: what
     words: { one: Income, many: Income, add: Record income }
@@ -582,10 +582,14 @@ kinds:
       amount: { words: Amount, type: money, need: true }
       received_on: { words: Received on, type: date, need: true, suggest: "today" }
       payer: { words: From, type: text }
+      project: { words: Project, type: link, to: projects }
       sort: { words: Kind, type: choice, of: [gift, grant, salary, sale, fees, interest, other] }
       proof: { words: Proof, type: file }
       private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
     same: [what, amount, received_on, payer]
+    values:
+      hidden: "if(private = 'yes' or (not blank(project) and project.hidden = 'yes'), 'yes', 'no')"
+      theirs: "project.theirs"
     rules:
       more_than_nothing: { say: "Income is more than nothing.", is: "amount > 0" }
     prints: []
@@ -1006,6 +1010,7 @@ roles:
       }
     payments: { see: "hidden = 'no' and theirs = 'yes'", do: [] }
     advances: { see: "hidden = 'no' and theirs = 'yes'", do: [] }
+    other_income: { see: "hidden = 'no' and theirs = 'yes'", do: [] }
     receipts: { see: "hidden = 'no' and not blank(advance) and theirs = 'yes'", do: [] }
     quotes:
       {
@@ -1127,11 +1132,11 @@ roles:
       }
     receipts: { see: "hidden = 'no'", do: [] }
     credit_notes: { see: "hidden = 'no'", do: [] }
-    income: { see: "private = 'no'", fixed: [private], do: [add, reverse] }
+    other_income: { see: "hidden = 'no'", fixed: [private], do: [add, reverse] }
 screens:
   home:
     now: { figures: [owed, overdue, "received in this_month", "tax_withheld in this_month"] }
-    do: { buttons: [add invoices, add quotes, add advances, add income, read invoices] }
+    do: { buttons: [add invoices, add quotes, add advances, add other_income, read invoices] }
     open:
       {
         words: Awaiting payment,
@@ -1207,7 +1212,7 @@ screens:
     income:
       {
         words: Other income,
-        list: income,
+        list: other_income,
         show: [what, payer, sort, received_on, amount],
         sort: -received_on,
         total: amount,
@@ -3368,14 +3373,47 @@ examples:
     people: { rhea: owner, dev: [bookkeeper] }
     steps:
       - {
-          add: income,
+          add: other_income,
           as: gift,
           with: { what: Winter appeal, amount: 500, received_on: 2026-12-11, sort: gift },
           who: dev,
         }
       - { expect: { gift.amount: 500, received: 0 } }
       - {
-          refuse: { add: income, with: { what: Nothing, amount: 0, received_on: 2026-12-11 } },
+          refuse:
+            { add: other_income, with: { what: Nothing, amount: 0, received_on: 2026-12-11 } },
           because: more_than_nothing,
         }
       - { reverse: gift, who: dev }
+      - { add: projects, as: well, with: { name: New well } }
+      - {
+          add: other_income,
+          with: { what: Grant, amount: 900, received_on: 2026-12-12, project: well, sort: grant },
+        }
+      - { expect: { well.received: 900, well.billed: 0, received: 0 } }
+  - say: Income marked Owners only is kept to them, and so is any for a project that is.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: projects, as: open, with: { name: New well } }
+      - { add: projects, as: closed, with: { name: Land, private: "yes" } }
+      - { add: other_income, as: gift, with: { what: Gift, amount: 100, received_on: 2026-12-11 } }
+      - {
+          add: other_income,
+          as: salary,
+          with: { what: Salary, amount: 200, received_on: 2026-12-11, private: "yes" },
+        }
+      - {
+          add: other_income,
+          as: grant,
+          with: { what: Grant, amount: 300, received_on: 2026-12-11, project: open },
+        }
+      - {
+          add: other_income,
+          as: legacy,
+          with: { what: Legacy, amount: 400, received_on: 2026-12-11, project: closed },
+        }
+      - {
+          expect:
+            { gift.hidden: "no", salary.hidden: "yes", grant.hidden: "no", legacy.hidden: "yes" },
+        }

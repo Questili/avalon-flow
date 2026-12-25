@@ -817,7 +817,12 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
         const devLists = devOverview.blocks.flatMap((block) =>
           block._tag === "list" ? [block.id] : [],
         );
-        assert.sameMembers(devLists, ["home.owed", "home.coming_in", "home.recent_in"]);
+        assert.sameMembers(devLists, [
+          "home.owed",
+          "home.coming_in",
+          "home.recent_in",
+          "home.income",
+        ]);
         assert.strictEqual(
           (yield* Effect.flip(
             engine.list(as("dev"), {
