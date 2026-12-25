@@ -20,6 +20,7 @@ import {
   avalonFormStart,
   avalonFormTells,
   avalonFormTold,
+  type AvalonEngineDraft,
   avalonSameChoices,
   avalonUndo,
 } from "./forms.ts";
@@ -173,6 +174,44 @@ it("starts fields again from the record picked on a new one, and blank while not
   // Never the price of the one picked before.
   expect(avalonFormTold(opened, new Map([["item", undefined]]))).toEqual({ each: "" });
   expect(avalonFormTold(opened, new Map())).toEqual({});
+});
+
+it("asks whether something bought is paid already, and takes it as paid only when told", () => {
+  const field = (name: string, _tag: "date" | "person", start?: string) => ({
+    name,
+    label: name,
+    type: _tag === "date" ? { _tag, time: false } : { _tag, many: false },
+    need: false,
+    ...(start === undefined ? {} : { start }),
+  });
+  const bill = {
+    id: "add",
+    kind: "expenses",
+    label: "New expense",
+    confirm: false,
+    asks: [field("bought", "date", "2026-12-22"), field("due", "date"), field("payer", "person")],
+    pays: { day: "bought", payer: "payer" },
+  } as AvalonEngineDoable;
+  const said = (typed: AvalonEngineDraft) => {
+    const start = avalonFormStart(bill);
+    const draft = { ...start, ...typed };
+    const made = avalonFormCommand(bill, draft);
+    const asked = avalonFormParts(bill, start, undefined, draft).first[1];
+    return {
+      asked: asked?.type._tag === "yesno" ? asked.name : null,
+      command: made.ok && made.command,
+    };
+  };
+  // Bought today with no day it is due says nothing of whether it is paid.
+  const { asked, command } = said({});
+  expect(asked).not.toBeNull();
+  expect(command).not.toHaveProperty("paid");
+  expect(said({ [asked!]: true }).command).toMatchObject({ paid: true });
+  expect(said({ [asked!]: false }).command).not.toHaveProperty("paid");
+  // Somebody who paid it themselves is owed it back, so it isn't asked.
+  const theirs = said({ [asked!]: true, payer: [{ id: "nita", text: "Nita" }] });
+  expect(theirs.asked).toBeNull();
+  expect(theirs.command).not.toHaveProperty("paid");
 });
 
 describe("a tap", () => {

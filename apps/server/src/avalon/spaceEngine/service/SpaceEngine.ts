@@ -48,7 +48,7 @@ import { isOwnerLevelSql, ownerLevel } from "../../people/AvalonAccess.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { timeIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
-import type { Cmd, SpaceStore } from "../types.ts";
+import type { Cmd, Shown, SpaceStore } from "../types.ts";
 import { withReadSession } from "../store/readSession.ts";
 import { onScreen } from "../store/readTurns.ts";
 import { SOME_STAY, toldOf } from "./told.ts";
@@ -60,6 +60,7 @@ import { countryBeforeAmounts } from "./companyFacts.ts";
 import { isPausedFor, type Drawing } from "./lists.ts";
 import { drawList, drawPage, drawRows, drawSpaces } from "./pageBuilder.ts";
 import { fieldWord } from "../build/words.ts";
+import { type SentCmd, withPayments } from "./payment.ts";
 import { SpaceRecords } from "./SpaceRecords.ts";
 import { unseenBy } from "./unseen.ts";
 import { settledAs } from "../settled.ts";
@@ -385,16 +386,20 @@ const make = Effect.gen(function* () {
       newFiles?: ReadonlySet<string>,
     ): Effect.fn.Return<AvalonEngineActResult, unknown, SqlClient.SqlClient> {
       const one = yield* asker(people, input.orgId);
-      const commands = input.commands as ReadonlyArray<Cmd>;
+      const commands = input.commands as ReadonlyArray<SentCmd>;
       yield* countryBeforeAmounts(one.orgId, (yield* store.company(one.org)).c, commands);
-      const attempt = (now: ReadonlyArray<Cmd>) =>
+      const attempt = (now: ReadonlyArray<Cmd>, shown?: Shown) =>
         store.act(one.org, one.who, {
           requestId: input.requestId,
           via,
           commands: now,
           ...(now === commands ? {} : { sent: commands }),
           ...(newFiles === undefined ? {} : { newFiles }),
+          ...(shown === undefined ? {} : { dry: true, shown }),
         });
+      const whole = yield* withPayments(one, commands, attempt);
+      if (whole.commands === undefined)
+        return { _tag: "refused", say: whole.say, step: whole.step, fix: [] };
       // Asked before, as the records still say what the save they take back added.
       const stays =
         input.undoes !== undefined &&
@@ -403,7 +408,12 @@ const make = Effect.gen(function* () {
           input.undoes,
           commands.flatMap((command) => (command.do === "add" ? [] : [command.id])),
         ));
-      let outcome = yield* attempt(commands);
+      let outcome = yield* attempt(whole.commands);
+      // Nobody sent the payment itself, so what stops it is said of the form.
+      if ("no" in outcome && outcome.step >= commands.length) {
+        const { field: _field, ...rest } = outcome;
+        outcome = { ...rest, step: 0 };
+      }
       // Two people who changed different fields of one record both keep what they saved.
       const [edit] = commands;
       let over: Effect.Success<ReturnType<typeof overtaken>>;

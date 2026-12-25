@@ -28,10 +28,11 @@ import { iconPart } from "../service/icons.ts";
 import { makeMemoryStore, TRIED } from "../service/memoryStore.ts";
 import type { Drawing } from "../service/lists.ts";
 import { drawList, drawPage, drawRows } from "../service/pageBuilder.ts";
+import { type SentCmd, withPayments } from "../service/payment.ts";
 import { toldOf } from "../service/told.ts";
 import { SAMPLE_OWNER, SAMPLE_PEOPLE, sampleStory } from "../starters/samples.ts";
 import { readyMade, STARTER_WORDS, starterSources, type STARTERS } from "../starters/starters.ts";
-import type { Cmd, Source, SpaceStore, Who } from "../types.ts";
+import type { Cmd, Shown, Source, SpaceStore, Who } from "../types.ts";
 import { readBody } from "./body.ts";
 import { noDraft, type Asker, type SpaceBuild } from "./build.ts";
 import { cardLines, sideOf, type Naming, type Side } from "./card.ts";
@@ -697,12 +698,19 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     );
     const peopleMap = yield* companyPeopleMap(asker.orgId);
     const who = whoForRole(asker, draft.space, whole.def, c, input.role);
-    const outcome = yield* sandbox.store.act(asker.orgId, who, {
-      requestId: input.requestId,
-      via: "draft-try",
-      commands: input.commands as ReadonlyArray<Cmd>,
-    });
     const drawing = drawingFor(asker, sandbox, who, peopleMap);
+    const act = (commands: ReadonlyArray<Cmd>, shown?: Shown) =>
+      sandbox.store.act(asker.orgId, who, {
+        requestId: input.requestId,
+        via: "draft-try",
+        commands,
+        ...(shown === undefined ? {} : { dry: true, shown }),
+      });
+    const sent = input.commands as ReadonlyArray<SentCmd>;
+    const paid = yield* withPayments(drawing, sent, act);
+    if (paid.commands === undefined)
+      return { _tag: "refused" as const, say: paid.say, step: paid.step, fix: [] };
+    const outcome = yield* act(paid.commands);
     if ("ok" in outcome) {
       sandbox.dirty = true;
       const done: AvalonEngineActResult = {

@@ -10,7 +10,7 @@ import {
   type AvalonEngineFormField,
   type AvalonEngineRow,
 } from "@t3tools/contracts";
-import { mSource, type M } from "gt-i18n";
+import { msg, mSource, type M } from "gt-i18n";
 
 import { avalonMoneyDraft } from "../avalonLists.ts";
 import type { AvalonEngineAnswer } from "./act.ts";
@@ -136,6 +136,12 @@ export const avalonFormStart = (
     ]),
   );
 
+/** The form's own question, under a name no field can have. It is off until somebody says so. */
+const PAID = "paid?";
+const ALREADY_PAID = msg({ context: "a form's yes or no about a bill or purchase" })`Already paid`;
+/** Nobody asks it of what somebody paid themselves: that is owed back to them. */
+const asksPaid = ({ pays }: AvalonEngineDoable, draft: AvalonEngineDraft) =>
+  pays !== undefined && (pays.payer === undefined || blank(draft[pays.payer]));
 /** "No" is an answer; a yes or no nobody chose is "". */
 const blank = (value: AvalonDraftValue | undefined) => {
   if (value === undefined) return true;
@@ -255,6 +261,7 @@ export function avalonFormParts(
   about?: AvalonEngineRow,
   /** What is filled in by now. */
   draft: AvalonEngineDraft = start,
+  m: M = mSource,
 ): AvalonFormParts {
   const settled =
     doable.id === "add" && about !== undefined
@@ -269,8 +276,18 @@ export function avalonFormParts(
     field.more === true &&
     doable.asks.length > 1 &&
     !(doable.id === "edit" && !blank(start[field.name]));
+  const first = asks.filter((field) => !waits(field));
+  if (asksPaid(doable, draft)) {
+    const at = first.findIndex((field) => field.name === doable.pays?.day);
+    first.splice(at < 0 ? first.length : at + 1, 0, {
+      name: PAID,
+      label: m(ALREADY_PAID),
+      type: { _tag: "yesno" },
+      need: false,
+    });
+  }
   return {
-    first: asks.filter((field) => !waits(field)),
+    first,
     later: asks.filter(waits),
     settled: settled !== undefined,
   };
@@ -413,7 +430,16 @@ export function avalonFormCommand(
   if (Object.keys(problems).length > 0) return { ok: false, problems };
   const uploads = avalonDraftUploads(draft, Object.keys(fields));
   if (doable.id === "add")
-    return { ok: true, uploads, command: { do: "add", kind: doable.kind, with: fields } };
+    return {
+      ok: true,
+      uploads,
+      command: {
+        do: "add",
+        kind: doable.kind,
+        with: fields,
+        ...(asksPaid(doable, draft) && draft[PAID] === true ? { paid: true as const } : {}),
+      },
+    };
   if (row === undefined) return { ok: true, uploads: [], command: null };
   if (doable.id === "reverse")
     return { ok: true, uploads: [], command: { do: "reverse", id: row.id } };
@@ -548,6 +574,19 @@ export const avalonMadeBy = (
   if (ran?.makes === undefined || answer._tag !== "done") return undefined;
   const made = answer.wrote.find((one) => one.kind === ran.makes);
   return made && { id: made.id, kind: made.kind, alone: ran.to === stage };
+};
+
+/** Takes back a record just added, and first what was saved to pay it. */
+export const avalonAddUndo = (
+  command: AvalonEngineCommand,
+  answer: Extract<AvalonEngineActResult, { readonly _tag: "done" }>,
+): ReadonlyArray<AvalonEngineCommand> => {
+  if (command.do !== "add") return [];
+  const made = answer.wrote.find((one) => one.kind === command.kind);
+  const paid = command.paid
+    ? answer.wrote.filter((one) => one.kind !== command.kind && one.rev === made?.rev)
+    : [];
+  return [...paid, ...(made ? [made] : [])].map(({ id }) => ({ do: "reverse", id }));
 };
 
 /** How a saved move or change is taken back, or null when this person has no way to. */
