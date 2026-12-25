@@ -596,6 +596,10 @@ export const isKept = (k: CKind, f: Field): boolean =>
     f.start?.op === "me" ||
     (f.d.who_set !== undefined && isKept(k, k.fields[f.d.who_set]!)));
 
+/** A link copied directly from a linked record, which the person must be able to open. */
+export const linkSource = (f: Field) =>
+  f.ty.t === "link" && f.start?.op === "via" && f.start.x.op === "field" ? f.start.link : undefined;
+
 /**
  * The write a command asks for, before any rule has looked at it. `made` holds what this request added so far, and
  * `kept` what a new one takes over from a saved record: it fitted there, so it isn't asked again. `byMove`: a move makes it.
@@ -673,8 +677,20 @@ export function draft(
     // Whether they may change the parent was asked of the one they named.
     if (parent && !who.owner && vals[parent] == null) return no(fillIn(k, parent), "needs", parent);
     const x = cx(c, s, who.id);
-    for (const f of Object.values(k.fields))
-      if (f.start && !(f.name in now.f)) now.f[f.name] = run(x, f.start, now);
+    // As in Loader.#started, resolve a link before copying from it, whichever field came first.
+    const later: Array<{ name: string; start: Node; link: string }> = [];
+    for (const field of Object.values(k.fields)) {
+      const { name, start } = field;
+      if (!start) continue;
+      const link = linkSource(field);
+      if (link && k.fields[link]?.start && !(link in vals)) later.push({ name, start, link });
+      else if (!(name in now.f)) now.f[name] = run(x, start, now);
+    }
+    for (const { name, start, link } of later) {
+      // An inferred link must pass the same sight check as one they sent.
+      if (fits(k, s, link, now.f[link] ?? null, may)) return no(NONE, "not found", link);
+      if (!(name in now.f)) now.f[name] = run(x, start, now);
+    }
     if (k.repeat?.every && typeof now.f[k.repeat.on] === "string")
       now.anchorDay = dayOfMonth(now.f[k.repeat.on] as string);
     const held = k.part && locked(find(s, now.f[k.part.field]));

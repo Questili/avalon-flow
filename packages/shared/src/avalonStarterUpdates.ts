@@ -68,7 +68,7 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
     ["0dec51f66fa565fc", null],
   ],
   projects: [
-    ["172b8208c429a62f", msg("You can add a task with just its milestone.")],
+    ["834e9bfbfdbcc7b6", msg("You can add a task with just its milestone.")],
     [
       "3afef63e1eb78b03",
       msg("A project asks for rates, hours and renewal only once you say how it is billed."),
