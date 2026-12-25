@@ -17,7 +17,6 @@ import {
   AVALON_MAIL_COPY,
   AVALON_VISUAL_HOSTS,
 } from "@t3tools/client-runtime/avalon/avalonConnections";
-import { AVALON_DEVICE_COPY } from "@t3tools/client-runtime/avalon/avalonDevice";
 import {
   AVALON_DEVICES_COPY,
   AVALON_OWNER_DEVICE_COPY,
@@ -302,7 +301,7 @@ export const AVALON_SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "avalon-leave-team",
-    title: AVALON_DEVICE_COPY.leaveTeam,
+    title: AVALON_OWNER_DEVICE_COPY.signOut.browser,
     to: "/settings/avalon-profile",
     searchTerms: ["avalon sign out log out logout leave this browser"],
   },
