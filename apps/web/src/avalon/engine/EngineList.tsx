@@ -47,11 +47,13 @@ import { ViewSwitch } from "../space/ViewSwitch";
 import { Amount } from "../space/values";
 import { EngineMore } from "./EngineBlocks";
 import { EngineColumn } from "./EngineColumn";
+import { EngineFound } from "./EngineFound";
 import { EngineFilterChips, EngineListFilter } from "./EngineListFilter";
 import { SpaceRowSkeletons } from "../space/surfaces";
 import { EngineViewsMenu } from "./EngineViewsBar";
 import { engineDrawn, type EngineShape, type useEngineKit } from "./engineDrawn";
 import type { EngineHost, EngineListRead } from "./engineHost";
+import { useAvalonSpaceSearch } from "./engineSearchHooks";
 import { useAvalonEngineViews } from "./avalonEngineViewsHooks";
 import { EngineManyBar, EngineManyDialog } from "./EngineMany";
 import { EngineTabRow } from "./EngineTabRow";
@@ -81,6 +83,8 @@ export function EngineList(props: {
   readonly about: AvalonEngineRow | undefined;
   /** A pane or a record: a list with many columns keeps to rows there. */
   readonly narrow: boolean;
+  /** The record open beside it. */
+  readonly openId?: string | null;
   /** The page's own button already adds one of these. */
   readonly addShown: boolean;
   /** What the page's own figures already say, so a list's total doesn't say it again. */
@@ -90,6 +94,8 @@ export function EngineList(props: {
   readonly landed?: string | undefined;
   /** How many rows it starts with among the other parts of a record's page. */
   readonly glance?: number | undefined;
+  /** On a record's page, whether it is all there is to it now. */
+  readonly alone?: boolean;
   /** Opens it as the one list of the page. */
   readonly onShowAll?: (() => void) | undefined;
 }) {
@@ -129,6 +135,16 @@ export function EngineList(props: {
   const retry = views.live ? views.retry : state.retry;
   const hold = views.live ? views.hold : state.hold;
 
+  const typed = ask.search ?? "";
+  const searchesSpace =
+    host.made !== true && props.about === undefined && state.still !== true && views.live;
+  const found = useAvalonSpaceSearch(
+    searchesSpace ? host.target : null,
+    props.space.space,
+    typed,
+    state.seq ?? 0,
+  );
+
   const picking = chosen !== undefined && livePlace !== undefined;
   const picked = avalonManyHeld(ask, chosen);
   const choose = (what: AvalonManyChosen) => setChosen(avalonManyHold(ask, what));
@@ -158,6 +174,13 @@ export function EngineList(props: {
   // A record just added is never left behind the button.
   const cut =
     landed !== undefined && glance?.rows.every((row) => row.id !== landed) ? null : glance;
+
+  // Its own matches come whole before what the Space's other lists hold.
+  const inSight = new Set(block.rows.map((row) => row.id));
+  const elsewhere =
+    picking || loading || more !== null || failed !== null
+      ? []
+      : found.hits.filter((hit) => !inSight.has(hit.id));
 
   const folded = look.lanes.filter((lane) => lane.folded && lane.count > 0);
   const lastOpen = look.lanes.findLast((lane) => !lane.folded);
@@ -190,6 +213,8 @@ export function EngineList(props: {
   const steps = block.columns.find((one) => one.name === "stage")?.type;
   const lastStage = steps?._tag === "choice" ? steps.of.at(-1)?.id : undefined;
   const menuOf = (row: AvalonRowLook) => {
+    // With a record open, its own page is where things are done.
+    if (props.narrow && props.about === undefined) return null;
     const tick = row.lead._tag === "tick" ? row.lead.run : null;
     // A row carries only the fields its list shows, so changing one is done on its own page.
     const can = row.can.filter((one) => one !== tick && one.id !== "edit");
@@ -279,6 +304,9 @@ export function EngineList(props: {
       ask.sort !== undefined ||
       ask.group !== undefined ||
       block.count > (props.about === undefined ? GLANCE.page : GLANCE.record));
+  // One search goes through all of a Space's lists, so a short one doesn't hide it.
+  const held = tabs?.row.lists.reduce((all, one) => all + one.count, 0) ?? 0;
+  const searches = narrows || (searchesSpace && held > GLANCE.page);
   const total =
     shape === "table" || look.total === null || props.said.has(look.total) ? null : look.total;
   const coming = block.later === true && failed === null;
@@ -320,7 +348,7 @@ export function EngineList(props: {
     />
   ) : (
     <>
-      {!narrows ? null : (
+      {!searches ? null : (
         <Button
           size="icon-sm"
           variant="ghost"
@@ -388,16 +416,17 @@ export function EngineList(props: {
           {look.add.label}
         </Button>
       )}
-      {list === undefined || host.made === true || quiet ? null : (
+      {list === undefined ||
+      host.made === true ||
+      quiet ||
+      (props.about !== undefined && props.alone !== true) ? null : (
         <EngineListMenu
           target={host.target}
           space={props.space}
           zone={host.zone}
           online={host.online}
           may={host.may}
-          kind={block.kind}
           list={list}
-          exportOnly={props.about !== undefined}
           onSelect={many ? () => choose(AVALON_MANY_NONE) : undefined}
           fields={many ? avalonColumnFields(block, look.titleColumn) : []}
           onFill={setFilling}
@@ -446,6 +475,7 @@ export function EngineList(props: {
             tabs={tabs.row}
             current={tabs.current}
             quiet={tabs.quiet}
+            narrow={props.narrow}
             count={count}
             onPick={(next) =>
               tabs.pick(next, ask.search === undefined ? {} : { search: ask.search })
@@ -498,7 +528,10 @@ export function EngineList(props: {
         </div>
       ) : coming ? (
         <SpaceRowSkeletons rows={Math.min(count, 5)} />
-      ) : quiet ? null : look.rows.length === 0 ? (
+      ) : quiet || (elsewhere.length > 0 && look.rows.length === 0) ? null : found.waiting &&
+        look.rows.length === 0 ? (
+        <SpaceRowSkeletons rows={2} />
+      ) : look.rows.length === 0 ? (
         <div className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
           <p>{narrowed ? gt`No ${views.many} match.` : look.empty}</p>
           {narrowed ? (
@@ -541,6 +574,16 @@ export function EngineList(props: {
       ) : (
         <ListRows {...drawn} />
       )}
+      {searchesSpace && typed.trim() !== "" && elsewhere.length > 0 ? (
+        <EngineFound
+          hits={elsewhere}
+          more={found.more}
+          kind={block.kind}
+          space={look.rows.length === 0 ? null : props.space.name}
+          openId={props.openId ?? null}
+          onOpen={(hit) => host.open({ id: hit.id, kind: hit.kind })}
+        />
+      ) : null}
       {!changing || livePlace === undefined || list === undefined ? null : (
         <EngineManyDialog
           host={host}

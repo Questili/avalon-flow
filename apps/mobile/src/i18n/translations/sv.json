@@ -9150,7 +9150,6 @@
   "6f1546bc8a9def22": "Ingen använder det här än, och posterna är påhittade.",
   "5c63ce0b7fcf7c55": "Posterna nedan är påhittade. Öppna det här på en dator för att prova att ändra dem.",
   "f6e3a3a9fc7544b2": "Only an owner can build Spaces",
-  "16001dc86b606203": "What happened",
   "2f87b7b4e92d1888": "You can't undo this yourself.",
   "e2fdbb585b6bd605": ["Everything in ", ["space"]],
   "3f9d11c226deb3e7": "Export",
@@ -9627,5 +9626,10 @@
   "847bd548b72e5de1": ["Nyare färdig ", ["name"]],
   "9365670c29b6106a": "Det du har ändrat finns kvar.",
   "6125cd4f03e53f94": "Granska",
-  "3f203436e2bc34d7": "Alla i en flik"
+  "3f203436e2bc34d7": "Alla i en flik",
+  "0380a82457e92a84": "Lägg till detaljer",
+  "2832ca0f2c01e964": [["name"], " har den"],
+  "cb404cc2a72af30e": "Du har den",
+  "cb3ec659867f3230": ["Mer i ", ["space"]],
+  "318bf9ff411ecb99": "Alla ändringar"
 }

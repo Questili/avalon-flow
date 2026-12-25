@@ -13,8 +13,7 @@ stages and payments they had come in with them, cancelled ones too, and one **Un
 
 ## Import a list
 
-Open the list, then **More for** that list and **Import**. The Space's own menu has **Import** too,
-and there you pick which list the rows go to.
+Open the Space's own menu (**…** at the top) and choose **Import**. You pick which list the rows go to.
 
 Already have the spreadsheet in a chat or in Files, or in another app on your phone? Choose **Import
 to a Space** on it, or share it into Avalon Flow, and pick where its rows go. On a phone, press and

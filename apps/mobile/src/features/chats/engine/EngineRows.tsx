@@ -129,7 +129,10 @@ function ActRow(props: EngineRowProps) {
       ? { text: `${why}${toned.text}`, tone: ROW_TONES[toned.tone] ?? "quiet" }
       : said?.tone !== undefined
         ? { text: said.text, tone: said.tone }
-        : undefined;
+        : // Under its day's own heading there is no day beside it to say it.
+          row.late !== null && !secondCells.some((one) => one.text === row.late)
+          ? { text: row.late, tone: "late" as const }
+          : undefined;
   const line = [
     said !== null && said.text !== mark?.text ? said.text : null,
     ...secondCells.filter((cell) => cell !== toned).map((cell) => cell.text),

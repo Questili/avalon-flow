@@ -9575,7 +9575,6 @@
   "6f1546bc8a9def22": "Das nutzt noch niemand, und die Einträge sind erfunden.",
   "5c63ce0b7fcf7c55": "Die Einträge unten sind erfunden. Um Änderungen daran auszuprobieren, öffne das am Computer.",
   "f6e3a3a9fc7544b2": "Only an owner can build Spaces",
-  "16001dc86b606203": "What happened",
   "2f87b7b4e92d1888": "You can't undo this yourself.",
   "e2fdbb585b6bd605": ["Everything in ", ["space"]],
   "3f9d11c226deb3e7": "Export",
@@ -10052,5 +10051,10 @@
   "847bd548b72e5de1": ["Neueres fertiges ", ["name"]],
   "9365670c29b6106a": "Deine Änderungen bleiben.",
   "6125cd4f03e53f94": "Ansehen",
-  "3f203436e2bc34d7": "Alle in einem Tab"
+  "3f203436e2bc34d7": "Alle in einem Tab",
+  "0380a82457e92a84": "Details hinzufügen",
+  "2832ca0f2c01e964": ["Liegt bei ", ["name"]],
+  "cb404cc2a72af30e": "Liegt bei dir",
+  "cb3ec659867f3230": ["Mehr in ", ["space"]],
+  "318bf9ff411ecb99": "Alle Änderungen"
 }

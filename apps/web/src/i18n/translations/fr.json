@@ -12931,8 +12931,6 @@
   "16001dc86b606203": "Ce qui s’est passé",
   "c029c724107fc357": "No changes recorded yet.",
   "8e9550ee454a2cd5": ["What it started with (", ["count"], ")"],
-  "780a2ddd9042a80c": ["Earlier changes (", ["_gt_1"], ")"],
-  "1916a950ea8ab754": "Hide earlier",
   "323f00355e0ea757": ["for ", ["_gt_1"]],
   "6a160caf99f38197": ["through ", ["_gt_1"]],
   "7f20f0a6eaa39140": ["Open ", ["_gt_1"]],
@@ -15066,5 +15064,12 @@
   "6125cd4f03e53f94": "Examiner",
   "fbf3b7e9e1adb5eb": "Remplacer ce qui est en attente ?",
   "ef7c7204fbe8af89": "Une autre modification de ce Space n’est pas encore en ligne. Celle-ci prendra sa place.",
-  "e9805b94b2db57b3": "Remplacer"
+  "e9805b94b2db57b3": "Remplacer",
+  "cb3ec659867f3230": ["Plus dans ", ["space"]],
+  "318bf9ff411ecb99": "Toutes les modifications",
+  "3f6a780b16b6c599": "Add a word to narrow Space results.",
+  "0380a82457e92a84": "Ajouter des détails",
+  "2832ca0f2c01e964": ["Entre les mains de ", ["name"]],
+  "cb404cc2a72af30e": "Entre vos mains",
+  "d492822a52e4bc3b": ["Ajouter ", ["field"]]
 }

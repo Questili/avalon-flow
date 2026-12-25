@@ -304,6 +304,31 @@ describe("stays", () => {
       ).toEqual(said);
   });
 
+  it("leaves a day to its heading, and only a time of it on the row", () => {
+    const under = (cell: string, late = false) =>
+      avalonViewLook(
+        {
+          block: makeBlock({
+            views: ["rows", "calendar"],
+            columns: [{ ...day("due"), type: { _tag: "date", time: true } }],
+            facts: { due: "due" },
+            rows: [{ ...stay("Call", cell, cell), cells: { due: cell }, late }],
+            count: 1,
+          }),
+          query: { group: "due" },
+          views: ["rows", "calendar"],
+          view: "rows",
+          boardBy: undefined,
+          calendarOn: "due",
+        },
+        { now: Date.parse("2026-12-23T06:00:00Z"), zone: "Asia/Kolkata", locale: "en-GB" },
+        { undated: "No date" },
+      ).look.lanes[0]!.rows.map((row) => [row.second.map((one) => one.text).join(), row.late])[0];
+    expect(under("2026-12-28")).toEqual(["", null]);
+    expect(under("2026-12-28T14:00")).toEqual(["14:00", null]);
+    expect(under("2026-12-20", true)).toEqual(["", "Late"]);
+  });
+
   it("shows a stay under today and each later day it covers", () => {
     expect(
       look("calendar").lanes.map((one) => [one.value, one.rows.map((row) => row.title)]),

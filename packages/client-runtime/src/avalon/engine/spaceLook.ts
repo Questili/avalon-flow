@@ -207,6 +207,8 @@ interface ListPlan {
   readonly trailing: AvalonEngineColumn | undefined;
   readonly columns: ReadonlyArray<AvalonEngineColumn>;
   readonly group: string | undefined;
+  /** The day its rows stand under, each below a heading that says it. */
+  readonly day: string | undefined;
 }
 
 function leadColumnOf(block: AvalonEngineListBlock, lead: AvalonLookLeadKind) {
@@ -345,6 +347,8 @@ function stays(
   cells: ReadonlyArray<AvalonCellLook>,
   row: AvalonEngineRow,
   context: AvalonLookContext,
+  /** The day said above the row, of which only a time is left to say. */
+  day: string | undefined,
 ) {
   const ends = new Map<string, AvalonCellLook>();
   for (const first of cells) {
@@ -357,8 +361,12 @@ function stays(
     const { until } = one.column;
     if (ends.has(one.name)) return [];
     const last = until === undefined ? undefined : row.cells[until];
-    if (until === undefined || ends.get(until) !== one || last === row.cells[one.name])
-      return [one];
+    if (until === undefined || ends.get(until) !== one || last === row.cells[one.name]) {
+      const said = row.cells[one.name];
+      if (one.name !== day || typeof said !== "string") return [one];
+      const text = avalonEngineTime(said, context);
+      return text === null ? [] : [{ ...one, label: "", text }];
+    }
     const end = avalonCellLook({ ...one.column, name: until }, last, context, one.tone);
     // Its words are its own: another row may end on the same day and start on another.
     const column = { ...end.column, type: { _tag: "text" as const } };
@@ -414,7 +422,8 @@ function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
   const m = resolver(context);
   const lead = rowLead(plan, row);
   const due = block.facts?.due;
-  const dueShown = plan.columns.some((one) => one.name === due) || plan.leadColumn?.name === due;
+  const dueShown =
+    plan.columns.some((one) => one.name === due) || [plan.leadColumn?.name, plan.day].includes(due);
   const { isLate, saysSo } = lateness(plan.block.columns, row);
   const cells = plan.columns.map((column) => {
     const cell = avalonCellLook(
@@ -466,7 +475,7 @@ function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
     late && !dueShown && due !== undefined && row.cells[due] != null
       ? [avalonCellLook(dayColumn(due), row.cells[due], context, "late")]
       : [];
-  const line = [...since, ...stays(cells, row, context)];
+  const line = [...since, ...stays(cells, row, context, plan.day)];
   const dueOn = line.some((one) => one.name === due && one.text !== null) ? row.cells[due!] : null;
   // Beside the day it is due, the day it began is only looked for on the record.
   const isBefore = (one: AvalonCellLook) => {
@@ -619,6 +628,8 @@ export interface AvalonListLookOptions {
   readonly group?: string | undefined;
   /** The view the reader picked, when it isn't the first. */
   readonly view?: AvalonListView | undefined;
+  /** The date its rows are drawn under, day by day. */
+  readonly day?: string | undefined;
 }
 
 function lanesOf(
@@ -753,6 +764,7 @@ export function avalonListLook(
     trailing,
     columns,
     group: undefined,
+    day: options.day,
   };
   const views = block.views.filter(
     (one) =>
@@ -960,7 +972,7 @@ export function avalonTabActs(
 }
 
 /** Fewer lines than this aren't worth a tap to see. */
-const WORTH_FOLDING = 3;
+const WORTH_CUTTING = 3;
 /** A record says this much of itself; the rest of a long one is a tap away. */
 const MOST_FIELDS = 15;
 
@@ -980,9 +992,12 @@ const cellsOf = (page: AvalonEnginePageView, block: RecordBlock, given: AvalonLo
     ),
   );
 };
+/** Nobody chose it: the record only started with it. */
+const isPreset = (block: RecordBlock, { column, name }: AvalonCellLook) =>
+  column.preset !== undefined && block.row.cells[name] === column.preset;
 /** A blank field that goes with another choice than this record's has nothing to say here. */
 const applies = (block: RecordBlock, cell: AvalonCellLook) =>
-  cell.text !== null ||
+  (cell.text !== null && !isPreset(block, cell)) ||
   (cell.column.applies ?? []).every((by) => {
     const said = block.row.cells[by.field];
     return typeof said !== "string" || by.is.includes(said);
@@ -1040,18 +1055,38 @@ function recordLook(
       !isLateMark(page, one) &&
       applies(block, one),
   );
-  const quiet = cells.filter((one) => saysNothing(one, block.row.cells[one.name]));
-  // What the Space works out for itself and comes to nothing is only looked for, never read.
-  const folded = quiet.length < WORTH_FOLDING ? quiet.filter((one) => one.column.worked) : quiet;
+  const holder = holderOf(page, context)?.name;
+  const folded = cells.filter(
+    (one) =>
+      saysNothing(one, block.row.cells[one.name]) || isPreset(block, one) || one.name === holder,
+  );
   const fields = cells.filter((one) => !folded.includes(one));
-  const most = fields.length - MOST_FIELDS < WORTH_FOLDING ? fields.length : MOST_FIELDS;
+  const most = fields.length - MOST_FIELDS < WORTH_CUTTING ? fields.length : MOST_FIELDS;
   return {
     _tag: "record",
     id: block.id,
     row: block.row,
     fields: fields.slice(0, most),
     folded: [...fields.slice(most), ...folded],
+    cut: fields.length > most,
   };
+}
+
+/** The button to what a record's fields leave out: to fill it in, or only to read it. */
+export const avalonDetailsCopy = ({ cut }: Pick<AvalonRecordLook, "cut">, mayEdit: boolean) =>
+  mayEdit && !cut ? COPY.addDetails : COPY.moreDetails;
+
+/** The one person a record waits on, and the field that says so. */
+function holderOf(page: AvalonEnginePageView, context: AvalonLookContext) {
+  const { about } = page;
+  const name = about?.facts?.who;
+  if (about === undefined || name === undefined || about.row.done === true) return null;
+  const cell = about.row.cells[name];
+  if (cell === null || typeof cell !== "object" || cell._tag !== "people") return null;
+  const [only, another] = cell.who;
+  if (only === undefined || another !== undefined) return null;
+  const m = resolver(context);
+  return { name, text: m(only.id === context.me ? COPY.youHaveIt : COPY.hasIt(only.name)) };
 }
 
 function headOf(page: AvalonEnginePageView, context: AvalonLookContext): AvalonPageLook["head"] {
@@ -1121,8 +1156,10 @@ function headOf(page: AvalonEnginePageView, context: AvalonLookContext): AvalonP
       !(isYesNo(one) && marks.includes(one)) &&
       !(isYesNo(one) && saysNothing(one, row.cells[one.name])),
   );
-  if (lead._tag === "none" && !isLate && big.length === 0) return null;
+  const holder = holderOf(page, context)?.text ?? null;
+  if (lead._tag === "none" && !isLate && big.length === 0 && holder === null) return null;
   return {
+    holder,
     lead,
     key: big,
     text: lead._tag === "level" || lead._tag === "stage" ? lead.text : null,
@@ -1136,14 +1173,36 @@ function headOf(page: AvalonEnginePageView, context: AvalonLookContext): AvalonP
   };
 }
 
-/** Figures, then ledgers and lists, then what other Spaces link here, then fields and charts. */
+/** Figures and the record's own fields, then ledgers and lists, then what other Spaces link here, then charts. */
 function place(block: AvalonBlockLook, record: boolean): number {
   if (block._tag === "figures") return 0;
+  if (block._tag === "record") return 1;
   if (block._tag === "list") {
-    if (block.from !== null) return 3;
-    return record && block.lead === "entry" ? 1 : 2;
+    if (block.from !== null) return 4;
+    return record && block.lead === "entry" ? 2 : 3;
   }
-  return block._tag === "record" ? 4 : 5;
+  return 5;
+}
+
+/**
+ * One button for each thing a record's page adds: the main one, else the first list of them, and
+ * the menu only what no list there offers.
+ */
+export function avalonOneAdd(look: AvalonPageLook): AvalonPageLook {
+  if (!isRecordPage(look)) return look;
+  const { main, more } = look.can;
+  const offered = new Set(main?.id === "add" ? [main.kind] : []);
+  const blocks = look.blocks.map((block) => {
+    if (block._tag !== "list" || block.add === null) return block;
+    if (offered.has(block.add.kind)) return { ...block, add: null };
+    offered.add(block.add.kind);
+    return block;
+  });
+  return {
+    ...look,
+    blocks,
+    can: { main, more: more.filter((one) => one.id !== "add" || !offered.has(one.kind)) },
+  };
 }
 
 /** With no records anywhere, the first thing to add is the one that needs no other to be there. */
@@ -1320,7 +1379,9 @@ export function avalonGlance(list: AvalonListLook, rows: number): AvalonListLook
     left -= some.length;
     return some.length === 0 ? [] : [{ ...lane, rows: some }];
   });
-  return { ...list, lanes, rows: list.rows.slice(0, rows) };
+  // Its first rows are those of its first groups, whatever order the list itself came in.
+  const first = lanes.length > 0 ? lanes.flatMap((lane) => lane.rows) : list.rows.slice(0, rows);
+  return { ...list, lanes, rows: first };
 }
 
 /** From a page to how it is drawn. One function for every app; it never names a colour or a size. */
@@ -1365,7 +1426,7 @@ export function spaceLook(page: AvalonEnginePageView, context: AvalonLookContext
       }
     }
   });
-  return {
+  return avalonOneAdd({
     title: page.screen.title.trim() || page.space.name,
     head: headOf(page, context),
     can: pageActions(page),
@@ -1376,5 +1437,5 @@ export function spaceLook(page: AvalonEnginePageView, context: AvalonLookContext
           place(a.block, about !== undefined) - place(b.block, about !== undefined) || a.at - b.at,
       )
       .map((one) => one.block),
-  };
+  });
 }

@@ -22,6 +22,7 @@ import type { Company } from "../types.ts";
 import { hasKeysTable, normalizeKey, prefixEnd, shortKeyOf } from "./keys.ts";
 import { ringsIn } from "./phones.ts";
 import {
+  EXACT_KEY,
   matchedWordsForPerson,
   parseSearchQuery,
   verifyAndScore,
@@ -55,6 +56,15 @@ const spacesOf = (company: Company) =>
       outline.kinds.map((kind) => [kind, { space: outline.space, name: outline.name }] as const),
     ),
   );
+
+/** The kinds a Space keeps, and those its lists show from other Spaces. */
+const kindsIn = (company: Company, space: string) => {
+  const outline = outlinesFor(company).find((one) => one.space === space);
+  return new Set([
+    ...(outline?.kinds ?? []),
+    ...company.c.lists.flatMap((one) => (one.id.startsWith(`${space}__`) ? [one.kind] : [])),
+  ]);
+};
 
 const both = (parts: ReadonlyArray<string | undefined>) =>
   parts.filter((part) => part !== undefined).join(" AND ");
@@ -215,16 +225,22 @@ const matchesIn = (
       ? undefined
       : `CASE ${ranks.map((when, at) => `WHEN ${when} THEN ${at}`).join(" ")} ELSE ${ranks.length} END`;
   const done = doneOf(viewer, q, kind, a);
-  const open =
-    includeDone || done === undefined
+  // Finished ones come after all others, but for the one whose number was typed.
+  const unfinished =
+    done === undefined
       ? undefined
       : `(${[`NOT ${done}`, ...serials.map((text) => `${text} = lower(${raw})`)].join(" OR ")})`;
+  const open = includeDone ? undefined : unfinished;
   return `SELECT * FROM (SELECT ${number} AS kind, ${a}.rid AS rid FROM ${table} ${a} WHERE ${both([
     `(${holds})`,
     viewer.seen(q, kind, a, many),
     open,
-  ])} ORDER BY ${[rank, done, `${a}.rid DESC`].filter((by) => by !== undefined).join(", ")} LIMIT ${q.bind(most)})`;
+  ])} ORDER BY ${[unfinished && `COALESCE(${unfinished}, 0) DESC`, rank, `${a}.rid DESC`].filter((by) => by !== undefined).join(", ")} LIMIT ${q.bind(most)})`;
 };
+
+/** Finished, and not the very one asked for by its number. */
+const isPast = ({ done, matchBy, score }: AvalonEngineSearchHit) =>
+  Number(done === true && !(matchBy === "key" && score >= EXACT_KEY));
 
 type Found = { readonly kind: number; readonly rid: number };
 
@@ -247,10 +263,9 @@ export const runSqlSearch = Effect.fn("SpaceSearch.runSqlSearch")(function* (
       const viewer = yield* openViewer(one, company);
       const { c, catalog, names } = viewer;
       const spaceOf = spacesOf(company);
+      const within = input.space === undefined ? undefined : kindsIn(company, input.space);
       const kinds = Object.keys(c.kinds).filter(
-        (kind) =>
-          viewer.opens(kind) &&
-          (input.space === undefined || spaceOf.get(kind)?.space === input.space),
+        (kind) => viewer.opens(kind) && (within === undefined || within.has(kind)),
       );
       if (kinds.length === 0) return { hits: [], more: false };
       const kindOf = new Map(kinds.map((kind) => [catalog.get(kind)!.kind, kind]));
@@ -387,7 +402,9 @@ export const runSqlSearch = Effect.fn("SpaceSearch.runSqlSearch")(function* (
         });
         if (hit !== undefined) scored.push({ rid, hit });
       }
-      scored.sort((x, y) => y.hit.score - x.hit.score || y.rid - x.rid);
+      scored.sort(
+        (x, y) => isPast(x.hit) - isPast(y.hit) || y.hit.score - x.hit.score || y.rid - x.rid,
+      );
       return {
         hits: scored.slice(0, limit).map(({ hit }) => hit),
         more: scored.length > limit || full,

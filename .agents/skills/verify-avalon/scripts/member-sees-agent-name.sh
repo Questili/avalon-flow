@@ -10,7 +10,7 @@ kv as zoya web wait "$TITLE" >/dev/null || fail "Zoya never saw Finance's task"
 row="$(kv as zoya web snapshot --full | grep "$TITLE" | grep -v "Mark done\|More for" | head -1)"
 expect_in "$row" "Finance" "Zoya's row doesn't name Finance"
 kv as zoya web open "engine/tasks?record=$task" >/dev/null
-kv as zoya web wait "What happened" >/dev/null || fail "Zoya can't open $task"
+eventually on_page zoya "What happened" || fail "Zoya can't open $task"
 page="$(kv as zoya web snapshot --full)"
 expect_in "$page" "Finance" "the task's page doesn't name who has it"
 expect_not_in "$page" "An agent" "the task's page"

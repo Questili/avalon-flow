@@ -135,12 +135,13 @@ export function createAvalonEngineSearch(options: {
 }
 
 export interface AvalonEngineSearchGroup {
-  readonly space: string;
-  readonly spaceName: string;
+  /** Null holds the finished ones of every Space. */
+  readonly space: string | null;
+  readonly spaceName: string | null;
   readonly hits: ReadonlyArray<AvalonEngineSearchHit>;
 }
 
-/** Groups ranked hits by Space while keeping the highest-ranked Space first. */
+/** Groups ranked hits by Space, the highest-ranked Space first and the finished ones last. */
 export function avalonEngineSearchGroups(
   hits: ReadonlyArray<AvalonEngineSearchHit>,
 ): ReadonlyArray<AvalonEngineSearchGroup> {
@@ -148,7 +149,12 @@ export function avalonEngineSearchGroups(
     string,
     { readonly spaceName: string; hits: Array<AvalonEngineSearchHit> }
   >();
+  // One asked for by its number leads though it is finished.
+  const isPast = (hit: AvalonEngineSearchHit) =>
+    hit.done === true && !(hit === hits[0] && hit.matchBy === "key");
+  const past = hits.filter(isPast);
   for (const hit of hits) {
+    if (isPast(hit)) continue;
     let group = bySpace.get(hit.space);
     if (group === undefined) {
       group = { spaceName: hit.spaceName, hits: [] };
@@ -156,12 +162,21 @@ export function avalonEngineSearchGroups(
     }
     group.hits.push(hit);
   }
-  return [...bySpace.entries()].map(([space, { spaceName, hits: items }]) => ({
-    space,
-    spaceName,
-    hits: items,
-  }));
+  return [
+    ...[...bySpace.entries()].map(([space, { spaceName, hits: items }]) => ({
+      space,
+      spaceName,
+      hits: items,
+    })),
+    ...(past.length === 0 ? [] : [{ space: null, spaceName: null, hits: past }]),
+  ];
 }
+
+/** What to say of a record found from a list of its Space: its kind only where it isn't that list's. */
+export const avalonFoundLine = (hit: AvalonEngineSearchHit, kind: string): string =>
+  [hit.kind === kind ? null : hit.kindLabel, hitNumber(hit), hit.snippet]
+    .filter((part) => part !== null && part !== undefined && part !== "")
+    .join(" · ");
 
 /** Compact metadata shown beside a search hit without repeating a serial that is already the title. */
 /** The number people know a record by; a record without one has only its id, which nobody reads. */

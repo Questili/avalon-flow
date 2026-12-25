@@ -1,8 +1,5 @@
-import {
-  AVALON_ENGINE_SEARCH_INITIAL,
-  createAvalonEngineSearch,
-  makeAvalonEngineSearchClient,
-} from "@t3tools/client-runtime/avalon/engine/search";
+import { makeAvalonEngineSearchClient } from "@t3tools/client-runtime/avalon/engine/search";
+import { makeAvalonEngineSearchHooks } from "@t3tools/client-runtime/avalon/engine/searchHooks";
 import { avalonFailure } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
 import type { AvalonEngineQuickAddOption, AvalonEngineRow } from "@t3tools/contracts";
@@ -11,9 +8,11 @@ import { useEffect, useState } from "react";
 
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { avalonHookApp } from "../avalonHookApp";
-import { avalonSchedule, type AvalonWorkTarget } from "../useAvalonWork";
+import type { AvalonWorkTarget } from "../useAvalonWork";
 
 const avalonEngineSearchClient = makeAvalonEngineSearchClient(avalonHookApp.runtime);
+export const { useAvalonEngineSearch, useAvalonSpaceSearch } =
+  makeAvalonEngineSearchHooks(avalonHookApp);
 
 export interface AvalonEngineQuickAddRequest {
   readonly target: AvalonWorkTarget;
@@ -32,57 +31,6 @@ export const openAvalonEngineQuickAdd = (request: AvalonEngineQuickAddRequest) =
 export const closeAvalonEngineQuickAdd = () => {
   appAtomRegistry.set(avalonEngineQuickAddAtom, null);
 };
-
-/** Debounced search over every Space this viewer can open. */
-export function useAvalonEngineSearch(
-  target: AvalonWorkTarget | null,
-  text: string,
-  limit?: number,
-) {
-  const [state, setState] = useState(AVALON_ENGINE_SEARCH_INITIAL);
-  const environmentId = target?.environmentId ?? null;
-  const orgId = target?.orgId ?? null;
-  const [held, setHeld] = useState<{
-    readonly at: string | null;
-    readonly search: ReturnType<typeof createAvalonEngineSearch> | null;
-  }>({ at: null, search: null });
-  const at =
-    environmentId === null || orgId === null ? null : `${environmentId}:${orgId}:${limit ?? ""}`;
-  if (held.at !== at) {
-    setHeld({
-      at,
-      search:
-        environmentId === null || orgId === null
-          ? null
-          : createAvalonEngineSearch({
-              onChange: setState,
-              schedule: avalonSchedule,
-              ...(limit === undefined ? {} : { limit }),
-              read: ({ text: asked, limit: max }) =>
-                runAvalonCommand(appAtomRegistry, avalonEngineSearchClient.engineSearch, {
-                  environmentId,
-                  input: { orgId, text: asked, limit: max },
-                }),
-            }),
-    });
-  }
-  const { search } = held;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- resumes after StrictMode remount and abandons in-flight search on unmount
-  useEffect(() => {
-    search?.resume();
-    return search?.dispose;
-  }, [search]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs typed search words to the debounced host query
-  useEffect(() => {
-    search?.setText(text);
-  }, [search, text]);
-
-  const current =
-    search === null || state.answered !== text.trim()
-      ? { ...state, hits: text.trim() === "" ? null : state.hits }
-      : state;
-  return { state: current, retry: () => search?.retry() };
-}
 
 const NOTHING_TO_ADD: {
   readonly key: string;

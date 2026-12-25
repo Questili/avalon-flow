@@ -1,10 +1,6 @@
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
-import {
-  avalonActIdle,
-  avalonActLabel,
-  avalonActsBeside,
-} from "@t3tools/client-runtime/avalon/engine/act";
+import { avalonActIdle, avalonActLabel } from "@t3tools/client-runtime/avalon/engine/act";
 import { avalonEngineNow } from "@t3tools/client-runtime/avalon/engine/cells";
 import {
   AVALON_LIST_QUERY,
@@ -33,7 +29,7 @@ import {
   type AvalonEnginePrintOption,
 } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react";
-import { ArrowLeftIcon, PencilIcon, PlusIcon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, PlusIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../../components/WorkspaceBreadcrumb";
@@ -48,15 +44,15 @@ import { AvalonLoadFailed, AvalonWorkNotice } from "../AvalonWorkParts";
 import { AddButton } from "../space/AddButton";
 import { SpaceCanvas, SpacePane } from "../space/SpaceCanvas";
 import { SPACE_CANVAS, SPACE_VARS, SpaceRowSkeletons } from "../space/surfaces";
-import { EngineBars, EngineFigures, EngineHead, EngineMore } from "./EngineBlocks";
+import { EngineBars, EngineFigures, EngineKey, EngineMore, EngineStands } from "./EngineBlocks";
 import { useEngineKit, withEngineTick } from "./engineDrawn";
 import type { EngineHost, EngineOpening } from "./engineHost";
 import { EngineList, type EngineTabs } from "./EngineList";
-import { EngineNotes } from "./EngineNotes";
 import { EnginePlaceTabs, type EnginePlaceBar } from "./EnginePlace";
 import { EnginePinDialog } from "./EnginePin";
 import { EnginePrintDialog } from "./EnginePrint";
 import { EngineRecordFields } from "./EngineRecord";
+import { EngineStream, useEngineStream } from "./EngineStream";
 import { EngineTabRow } from "./EngineTabRow";
 import { useEngineActs } from "./useEngineActs";
 import { useAvalonPageTitle } from "../avalonPageTitle";
@@ -93,7 +89,7 @@ export function EnginePage(props: {
   const host = { ...props.host, now: avalonEngineNow(home?.today, now, zone) };
   return (
     <div
-      className={cn("flex min-h-0 flex-1 flex-col", SPACE_CANVAS)}
+      className={cn("@container/space flex min-h-0 flex-1 flex-col", SPACE_CANVAS)}
       style={SPACE_VARS}
       data-engine-page
     >
@@ -138,7 +134,7 @@ export function EnginePage(props: {
                 ) : (
                   <div className="flex flex-col gap-4 p-5">
                     {props.main ? null : (
-                      <span className="max-lg:hidden">
+                      <span className="@max-[62rem]/space:hidden">
                         <CloseRecord onClose={() => host.open(null, { all: true })} />
                       </span>
                     )}
@@ -219,7 +215,7 @@ function EngineHeader(props: {
     <WorkspacePageHeader electron={hasDesktopWindowChrome} className="border-b border-border/70">
       <AvalonBackToChat>
         {over === undefined ? null : (
-          <span className={over.always ? undefined : "lg:hidden"}>
+          <span className={over.always ? undefined : "@min-[62rem]/space:hidden"}>
             <Button
               size="icon-sm"
               variant="ghost"
@@ -246,7 +242,7 @@ function EngineHeader(props: {
       <div
         className={cn(
           "ms-auto flex shrink-0 items-center gap-2",
-          over !== undefined && (over.always ? "hidden" : "max-lg:hidden"),
+          over !== undefined && (over.always ? "hidden" : "@max-[62rem]/space:hidden"),
         )}
       >
         {props.children}
@@ -265,7 +261,7 @@ function useEngineScreen(
 ) {
   const m = useMessages();
   const locale = useLocale();
-  const context: AvalonLookContext = { now: host.now, zone: host.zone, locale, m };
+  const context: AvalonLookContext = { now: host.now, zone: host.zone, me: host.me, locale, m };
   const look = spaceLook(page, context);
   const own = page.blocks.filter((one) => one._tag === "list");
   const said = new Set(
@@ -353,7 +349,12 @@ function useEngineScreen(
           acts={acts}
           about={page.about?.row}
           narrow={narrow}
-          addShown={buttons.some((one) => one.id === "add" && one.kind === block.block.kind)}
+          openId={openId}
+          addShown={
+            block.add === null ||
+            buttons.some((one) => one.id === "add" && one.kind === block.block.kind)
+          }
+          alone={alone.length > 0}
           said={said}
           tabs={beside === undefined ? undefined : { ...beside, current: block.id, quiet: tabbed }}
           landed={landed?.id}
@@ -376,8 +377,7 @@ function useEngineScreen(
           <EngineRecordFields
             key={block.id}
             look={block}
-            seq={page.seq}
-            edits={page.about?.can.some((one) => one.id === "edit") === true}
+            edit={page.about?.can.find((one) => one.id === "edit")}
             host={host}
             kit={kit}
             acts={acts}
@@ -394,6 +394,7 @@ function useEngineScreen(
                 tabs={block}
                 current={chart.id}
                 quiet={tabbed}
+                narrow={narrow}
                 onPick={(id) => tabs.pick(block.id, id)}
               />
               {draw(chart, narrow)}
@@ -481,18 +482,26 @@ function ReadyPage(props: {
             zone={host.zone}
             online={host.online}
             may={host.may}
+            // A list takes itself out, from its own menu.
+            exports={!page.blocks.some((one) => one._tag === "list")}
           />
         )}
       </EngineHeader>
       <EnginePlaceTabs
         place={props.place}
-        className={props.pane === null ? undefined : props.main ? "hidden" : "max-lg:hidden"}
+        className={
+          props.pane === null ? undefined : props.main ? "hidden" : "@max-[62rem]/space:hidden"
+        }
       />
       <div className="flex min-h-0 flex-1">
         <div
           className={cn(
             "min-h-0 min-w-0 flex-1 flex-col",
-            props.pane !== null ? (props.main ? "hidden" : "hidden lg:flex") : "flex",
+            props.pane !== null
+              ? props.main
+                ? "hidden"
+                : "hidden @min-[62rem]/space:flex"
+              : "flex",
           )}
         >
           <SpaceCanvas wide={wide}>
@@ -567,7 +576,7 @@ function closeRecord(host: EngineHost, id: string | null, how?: EngineOpening) {
 
 const focusOnMount = (node: HTMLDivElement | null) => node?.focus();
 
-/** One record: where it stands, what to do next, what belongs to it, then its own fields. */
+/** One record: what it is and where it stands, what to do next, what it says, then what was said and done. */
 function EngineRecordPage(props: {
   readonly page: AvalonEnginePageView;
   readonly host: EngineHost;
@@ -584,40 +593,36 @@ function EngineRecordPage(props: {
   const prints = host.made === true || !host.online ? [] : (page.about?.prints ?? []);
   const [printing, setPrinting] = useState<AvalonEnginePrintOption | null>(null);
   const [pinning, setPinning] = useState(false);
+  const stream = useEngineStream(host, host.made === true ? null : (row?.id ?? null), page.seq);
   const run = (one: AvalonEngineDoable) => void acts.run(one, one.id === "add" ? undefined : row);
-  const idle = (one: AvalonEngineDoable) => avalonActIdle(one, page.about?.stage);
-  const { main } = look.can;
-  const edit = host.made === true ? undefined : look.can.more.find((one) => one.id === "edit");
-  const more = look.can.more.filter((one) => one.id !== "edit");
+  const { main, more } = look.can;
   const disabled = !host.online || !host.may || acts.busy !== null || page.space.paused;
   const close = () => closeRecord(host, row?.id ?? null);
-  const beside = avalonActsBeside(more);
-  // With no move to make, the menu sits by the name.
-  const bare = host.made === true || (main === null && more.every((one) => one.id === "reverse"));
-  const menu = (
-    <EngineMore
-      title={title}
-      can={more.filter((one) => !beside.includes(one))}
-      row={row ?? null}
-      stage={page.about?.stage}
-      disabled={disabled}
-      size="icon-sm"
-      onRun={run}
-      prints={prints}
-      lastStage={stages.at(-1)?.id}
-      {...(kindCard === undefined ? {} : { kindLabel: kindCard.one })}
-      onPrint={setPrinting}
-      onPin={
-        host.made === true || !host.online || row === undefined ? undefined : () => setPinning(true)
-      }
-    />
-  );
+  const menu =
+    host.made === true ? null : (
+      <EngineMore
+        title={title}
+        can={more}
+        row={row ?? null}
+        stage={page.about?.stage}
+        disabled={disabled}
+        size="icon-sm"
+        onRun={run}
+        prints={prints}
+        lastStage={stages.at(-1)?.id}
+        {...(kindCard === undefined ? {} : { kindLabel: kindCard.one })}
+        onPrint={setPrinting}
+        onPin={!host.online || row === undefined ? undefined : () => setPinning(true)}
+        onTalk={stream.talk}
+        changes={stream.changes}
+      />
+    );
   return (
     <div
       ref={focusOnMount}
       tabIndex={-1}
       className={cn(
-        "flex flex-col gap-8 px-5 pt-5 pb-8 outline-none sm:px-6",
+        "flex flex-col gap-6 px-5 pt-5 pb-8 outline-none sm:px-6",
         props.main && "mx-auto w-full max-w-3xl",
       )}
       data-engine-record={row?.id}
@@ -640,7 +645,7 @@ function EngineRecordPage(props: {
             <Button
               size="icon-sm"
               variant="ghost-muted"
-              className="max-lg:hidden"
+              className="@max-[62rem]/space:hidden"
               aria-label={gt`Back to ${host.under}`}
               title={gt`Back to ${host.under}`}
               onClick={close}
@@ -651,48 +656,29 @@ function EngineRecordPage(props: {
           <h2 className="min-w-0 flex-1 text-xl font-semibold tracking-tight text-foreground wrap-anywhere">
             {title}
           </h2>
-          {edit === undefined ? null : (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={disabled}
-              aria-label={edit.label}
-              onClick={() => run(edit)}
-            >
-              <PencilIcon />
-              {gt`Edit`}
-            </Button>
-          )}
-          {bare && host.made !== true ? menu : null}
+          {/* With no step to take, the menu sits by the name. */}
+          {main === null ? menu : null}
           {/* Where the record covers the page, the page's own header leads back. */}
           {props.main ? null : (
-            <span className="max-lg:hidden">
+            <span className="@max-[62rem]/space:hidden">
               <CloseRecord onClose={() => closeRecord(host, row?.id ?? null, { all: true })} />
             </span>
           )}
         </div>
-        {look.head === null ? null : <EngineHead head={look.head} stages={stages} />}
-        {bare ? null : (
+        {look.head === null ? null : <EngineStands head={look.head} stages={stages} />}
+        {main === null ? null : (
           <div className="flex flex-wrap items-center gap-2">
-            {main === null ? null : (
-              <Button size="sm" disabled={disabled || idle(main)} onClick={() => run(main)}>
-                {avalonActLabel(main, m)}
-              </Button>
-            )}
-            {beside.map((one) => (
-              <Button
-                key={`${one.kind}:${one.id}`}
-                size="sm"
-                variant="outline"
-                disabled={disabled || idle(one)}
-                onClick={() => run(one)}
-              >
-                {avalonActLabel(one, m)}
-              </Button>
-            ))}
+            <Button
+              size="sm"
+              disabled={disabled || avalonActIdle(main, page.about?.stage)}
+              onClick={() => run(main)}
+            >
+              {avalonActLabel(main, m)}
+            </Button>
             {menu}
           </div>
         )}
+        {look.head === null ? null : <EngineKey head={look.head} />}
       </div>
       <PageNotes host={host} readAt={null} space={page.space} />
       {page.about?.unasked === undefined ? null : (
@@ -708,8 +694,9 @@ function EngineRecordPage(props: {
       )}
       {places.map((block) => draw(block, true))}
       {host.made === true || row === undefined || leave !== null ? null : (
-        <EngineNotes host={host} record={row} space={page.space} />
+        <EngineStream host={host} record={row} space={page.space} stream={stream} />
       )}
+      {stream.dialog(page.space, row)}
       {acts.dialog}
       {pinning && row !== undefined ? (
         <EnginePinDialog

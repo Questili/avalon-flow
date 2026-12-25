@@ -255,11 +255,6 @@ function LivePage({ target, params }: PageProps) {
             ...(record === undefined ? {} : { record }),
           })
         }
-        onHistory={
-          record === undefined
-            ? undefined
-            : () => navigation.navigate("AvalonEngineHistory", { ...target, space, record })
-        }
         onForm={(doable, row, only) => {
           const about = page.about?.row;
           // A list's row carries only the columns it shows, so a change starts from the whole record.
