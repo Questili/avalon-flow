@@ -533,7 +533,7 @@ type Wake = {
   readonly steerEvents: Map<number, ReadonlyArray<string>>;
   movedNoticed: boolean;
   lastOutputAt: number;
-  helperThreads?: ReadonlyArray<ThreadId>;
+  helpers?: { readonly threads: ReadonlyArray<ThreadId>; readonly label: string };
   // When the provider last worked on the thread, by the event's own time (`activityAt`).
   workedAt: number;
   state: AvalonPresenceState;
@@ -617,7 +617,7 @@ export class AvalonReplyBridge extends Context.Service<
     readonly helperProgress: (input: {
       readonly orgId: AvalonOrgId;
       readonly wakeupId: AvalonWakeupId;
-      readonly children: ReadonlyArray<ThreadId>;
+      readonly children: ReadonlyArray<ThreadId | null>;
       readonly label: string;
     }) => Effect.Effect<void>;
     readonly recordRelayAttempt: (attempt: RelayAttempt) => Effect.Effect<void>;
@@ -739,10 +739,10 @@ const make = Effect.gen(function* () {
   const toolStarts = yield* Effect.serviceOption(ToolBlockStarts.ToolBlockStarts);
   const wakes = new Map<ThreadId, Wake>();
   const helperParents = new Map<ThreadId, Wake>();
-  const setHelpers = (wake: Wake, children: ReadonlyArray<ThreadId>) => {
-    for (const id of wake.helperThreads ?? []) helperParents.delete(id);
-    wake.helperThreads = children;
-    for (const id of children) helperParents.set(id, wake);
+  const clearHelpers = (wake: Wake) => {
+    if (wake.helpers === undefined) return;
+    for (const id of wake.helpers.threads) helperParents.delete(id);
+    delete wake.helpers;
   };
   const byWakeup = new Map<AvalonWakeupId, Wake>();
   // Wake-ups between their claim and `begin`, and the chat whose line they hold.
@@ -831,6 +831,11 @@ const make = Effect.gen(function* () {
     since?: number,
   ) {
     if (wake.done) return;
+    // Parallel tools can finish while the batch is still open. Keep its counts until it ends.
+    if (wake.helpers !== undefined && (state === "working" || state === "thinking")) {
+      state = "working";
+      label = wake.secrets.size > 0 ? PHASE_LABELS.secret : wake.helpers.label;
+    }
     if (wake.state === state && wake.label === label && since === undefined) return;
     wake.state = state;
     wake.label = label;
@@ -2783,7 +2788,7 @@ const make = Effect.gen(function* () {
     wake.lock.withPermits(1)(
       Effect.gen(function* () {
         wake.done = true;
-        if (wake.helperThreads !== undefined) setHelpers(wake, []);
+        clearHelpers(wake);
         if (wake.stall !== undefined) yield* Fiber.interrupt(wake.stall);
         // T3 closes a request with its run; a card still waiting here says it ended.
         for (const [widgetId, { state, audience }] of wake.secrets)
@@ -3641,7 +3646,12 @@ const make = Effect.gen(function* () {
       yield* wake.lock.withPermits(1)(
         Effect.gen(function* () {
           if (wake.done) return;
-          setHelpers(wake, input.children);
+          clearHelpers(wake);
+          if (input.children.length > 0) {
+            const threads = input.children.filter((id) => id !== null);
+            wake.helpers = { threads, label: input.label };
+            for (const id of threads) helperParents.set(id, wake);
+          }
           wake.lastOutputAt = wake.workedAt = yield* Clock.currentTimeMillis;
           yield* show(wake, "working", input.label);
         }),

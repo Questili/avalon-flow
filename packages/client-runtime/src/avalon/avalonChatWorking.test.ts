@@ -120,7 +120,7 @@ describe("avalonChatWorkingItems", () => {
     ).toEqual(["Waiting to start", "Working"]);
   });
 
-  it("keeps waiting and blocked workers in the trail without running their timers", () => {
+  it("leads with moving workers and keeps held workers in order without running their timers", () => {
     const widgets = ["waiting", "working", "needs_decision", "blocked"].map((state) =>
       task(state, state),
     );
@@ -138,8 +138,8 @@ describe("avalonChatWorkingItems", () => {
       now: START + 10_000,
     });
     expect(trail.steps.map((step) => [step.text, step.held, step.stop])).toEqual([
-      ["Waiting", true, null],
       ["Working…", false, null],
+      ["Waiting", true, null],
       ["Needs your decision", true, null],
       ["Blocked", true, null],
     ]);

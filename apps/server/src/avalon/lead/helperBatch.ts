@@ -129,17 +129,32 @@ const reported = (row: Row, unfinished: typeof HelperState.Type) => {
   };
 };
 
-// A completed run can return only a refusal. Keep its words and run outcome for the lead,
-// but don't count that as research in the chat or leave it out of notCovered.
-const NO_ACCESS = [
-  /^(?:blocked|no mailbox (?:i can read|of theirs is connected)|(?:access|permission) denied)\b/i,
-  /^(?:(?:i |we )?have )?no (?:access|permission)\b/i,
-  /^(?:i |we )?(?:don['’]t|do not) have (?:access|permission)\b/i,
-  /^(?:i |we )?(?:can['’]t|cannot|couldn['’]t|(?:was |were )?unable to) (?:access|read|open)\b/i,
-];
+// Helpers return prose, including gaps alongside their findings. Only a short, standalone
+// refusal is evidence that a completed run couldn't cover its brief.
+const accessRefusal = (findings: string) => {
+  if (findings.length > 240) return false;
+  const line = findings
+    .replace(/^#{1,6}[ \t]+[^\r\n\d]{1,60}\r?\n/, "")
+    .trimStart()
+    .replaceAll("**", "")
+    .replaceAll("’", "'")
+    .replace(/^(?:findings?|result|status|blocked):\s*(?=\w)/i, "")
+    .replace(/^(?:unfortunately|sorry),\s*/i, "")
+    .replace(/^(?:i(?:'m| am| was)?|we(?:'re| are| were)?) /i, "")
+    .replace(/[.!…]+$/, "")
+    .trim();
+  if (/^blocked:?$/i.test(line)) return true;
+  if (/[\r\n.!?;:,\d]|\b(?:but|however|found|total|instead|though|yet)\b/i.test(line)) return false;
+  return (
+    /^no mailbox (?:i can read(?: here)?|of theirs is connected)$/i.test(line) ||
+    /^(?:access|permission) denied(?: (?:to|for) .+)?$/i.test(line) ||
+    /^(?:have no|don't have|do not have|no) (?:access|permission)(?: to .+)?$/i.test(line) ||
+    /^(?:can't|cannot|couldn't|could not|unable to) (?:access|read|open)(?: .+)?$/i.test(line)
+  );
+};
 const covered = (row: Row) => {
   const findings = row.findings?.trim();
-  return row.state === "done" && !!findings && !NO_ACCESS.some((pattern) => pattern.test(findings));
+  return row.state === "done" && !!findings && !accessRefusal(findings);
 };
 const notCovered = (rows: ReadonlyArray<Row>) =>
   rows.filter((row) => !covered(row)).map((row) => row.title);
@@ -224,17 +239,19 @@ const close = Effect.fnUntraced(function* (
     WHERE org_id = ${turn.orgId} AND wakeup_id = ${turn.wakeupId} AND reported_at IS NULL
     RETURNING chat_id AS "chatId"`;
   const chatId = claimed[0]?.chatId;
-  if (why === undefined || chatId === undefined || chatId === null) return;
+  const rows = yield* rowsOf(turn.orgId, turn.wakeupId);
+  if (why === undefined || chatId === undefined || chatId === null) return rows;
   const chat = yield* AvalonChatService;
   yield* chat.notice({
     messageId: AvalonMessageId.make(`helpers:${turn.wakeupId}`),
     sourceWakeupId: AvalonWakeupId.make(turn.wakeupId),
     orgId: turn.orgId,
     chatId: AvalonChatId.make(chatId),
-    body: unfinishedLine(yield* rowsOf(turn.orgId, turn.wakeupId), why),
+    body: unfinishedLine(rows, why),
     audience: "chat",
     from: turn.agentId,
   });
+  return rows;
 });
 
 /**
@@ -296,12 +313,14 @@ export const start = Effect.fn("AvalonResearchHelpers.start")(function* (
           orgId: turn.orgId,
           wakeupId: AvalonWakeupId.make(turn.wakeupId),
           children: rows.flatMap((row) =>
-            row.state === "running" && row.childThreadId !== null
-              ? [ThreadId.make(row.childThreadId)]
+            row.state === "running"
+              ? [row.childThreadId === null ? null : ThreadId.make(row.childThreadId)]
               : [],
           ),
           label: progressLabel(rows, observed),
         });
+  const finish = (state: "stopped" | "timed_out", why?: string) =>
+    close(turn, state, why).pipe(Effect.tap(showProgress));
   // Reading each cancelled task back acknowledges it, so T3 sends the lead no notice of it.
   const cancelRunning = Effect.gen(function* () {
     for (const row of yield* rowsOf(turn.orgId, turn.wakeupId)) {
@@ -382,13 +401,11 @@ export const start = Effect.fn("AvalonResearchHelpers.start")(function* (
     }
     yield* cancelRunning;
     if (reason === "stopped") {
-      yield* close(turn, "stopped", "Stopped before the report.");
+      yield* finish("stopped", "Stopped before the report.");
       return yield* refused("Stopped by the person; the helpers stopped too.");
     }
     const unfinished = reason === "spend" ? "stopped" : "timed_out";
-    yield* close(turn, unfinished, undefined);
-    const rows = yield* rowsOf(turn.orgId, turn.wakeupId);
-    yield* showProgress(rows);
+    const rows = yield* finish(unfinished);
     const result: Result = {
       helpers: rows.map((row) => reported(row, unfinished)),
       notCovered: notCovered(rows),
@@ -405,7 +422,7 @@ export const start = Effect.fn("AvalonResearchHelpers.start")(function* (
   return yield* run.pipe(
     Effect.onInterrupt(() =>
       cancelRunning.pipe(
-        Effect.andThen(close(turn, "stopped", "The helpers stopped before the report.")),
+        Effect.andThen(finish("stopped", "The helpers stopped before the report.")),
         Effect.ignore,
       ),
     ),

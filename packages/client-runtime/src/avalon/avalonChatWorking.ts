@@ -149,6 +149,7 @@ export function avalonChatWorkingItems(input: {
       },
     ];
   });
+  workers.sort((a, b) => Number(a.held) - Number(b.held));
   return [...agents, ...handoffs, ...workers];
 }
 
