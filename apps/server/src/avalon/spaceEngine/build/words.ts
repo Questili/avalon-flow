@@ -29,6 +29,9 @@ export const addWord = (def: Def, kind: string) =>
 export const oneOf = (def: Def, kind: string) => lower(saidOf(def.kinds[kind], "one", kind));
 export const fieldWord = (def: Def, kind: string, field: string) =>
   lower(saidOf(def.kinds[kind]?.fields?.[field] ?? def.kinds[kind]?.values?.[field], "one", field));
+/** Its name as a label in a sentence. Where a record stands is no field of its own. */
+export const fieldLabel = (def: Def, kind: string, field: string) =>
+  field === "stage" ? "stage" : `“${fieldWord(def, kind, field)}”`;
 export const moveWord = (def: Def, kind: string, move: string) =>
   lower(saidOf(def.kinds[kind]?.moves?.[move], "one", move));
 export const stageWord = (def: Def, kind: string, stage: string) =>

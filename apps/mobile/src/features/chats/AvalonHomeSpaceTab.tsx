@@ -223,7 +223,8 @@ export function AvalonHomeSpaceTab(props: {
               space={page.space}
               online={link === "connected"}
               open={changeHere?.open === true ? 0 : null}
-              onOpen={(open, asks) => setChange({ space, open, asks })}
+              onOpen={(open) => setChange({ space, open })}
+              onLive={(asks) => setChange({ space, open: false, asks })}
             />
           ) : update.pending || (update.may && update.dismiss) ? (
             <EngineNewerOffer target={target} online={link === "connected"} update={update} />

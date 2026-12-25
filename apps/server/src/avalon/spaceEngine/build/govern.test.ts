@@ -584,7 +584,7 @@ it.effect("goes back and forward without losing a payment, and archives and retu
     yield* done("rhea", { do: "move", id: signs!, by: "close" });
     assert.deepEqual((yield* goBack(1)).problems, []);
     const said = yield* putLive("orders");
-    assert.include(said.join(" "), "how on payments", "the card says what is taken away");
+    assert.include(said.join(" "), "“how” on payments", "the card says what is taken away");
     assert.include((yield* build.versions(rhea, "orders")).versions[0], { version: 3, backTo: 1 });
     assert.notProperty(yield* cells(first!), "how");
 
@@ -1715,7 +1715,7 @@ examples:
       "Freelancers: sees name and phone on all of them. Can only look. Can't see 1 detail.",
     );
     yield* hold(null, ["team"]);
-    assert.strictEqual(yield* asks("give_role", "phones"), "Zoya will see phone on freelancers.");
+    assert.strictEqual(yield* asks("give_role", "phones"), "Zoya will see “phone” on freelancers.");
     assert.strictEqual(
       yield* asks("give_role", "names"),
       "It adds nothing to what they can see and do already.",
@@ -1723,7 +1723,7 @@ examples:
     yield* hold("zoya", ["phones", "names"]);
     assert.strictEqual(
       yield* asks("take_role", "phones"),
-      "Zoya will no longer see phone on freelancers.\nWhat they added stays.",
+      "Zoya will no longer see “phone” on freelancers.\nWhat they added stays.",
     );
     assert.strictEqual(
       yield* asks("take_role", "names"),

@@ -10,6 +10,7 @@ import { cantSee, doesOn, hiddenOn, hiddenWords, moneyFirst } from "./roleWords.
 import {
   capital,
   counted,
+  fieldLabel,
   fieldWord,
   listed,
   manyOf,
@@ -426,7 +427,7 @@ type Named = Extract<Part, { readonly name: string }>;
 const fieldsSay = ({ def }: C, parts: ReadonlyArray<Part>) =>
   groupsOf(parts.filter((one): one is Extract<Part, { t: "field" }> => one.t === "field")).map(
     ({ first: { kind, which, full }, some }) =>
-      `${listed(some.map(({ name }) => fieldWord(def, kind, name)))} on ${which}${manyOf(def, kind)}${full ? ", counting what they can't open" : ""}`,
+      `${listed(some.map(({ name }) => fieldLabel(def, kind, name)))} on ${which}${manyOf(def, kind)}${full ? ", counting what they can't open" : ""}`,
   );
 const actsSay = (c: C, parts: ReadonlyArray<Part>) =>
   groupsOf(parts.filter((one): one is Named => one.t === "act" || one.t === "set")).map(
@@ -434,7 +435,7 @@ const actsSay = (c: C, parts: ReadonlyArray<Part>) =>
       const names = some.map(({ name }) => name);
       const those = `${which}${manyOf(c.def, kind)}`;
       return t === "set"
-        ? `change ${listed(names.map((name) => fieldWord(c.def, kind, name)))} on ${those}`
+        ? `change ${listed(names.map((name) => fieldLabel(c.def, kind, name)))} on ${those}`
         : "fresh" in rest
           ? `${doesOn(c, kind, names)} ${those}`
           : actsWord(c, kind, names, which);
@@ -652,7 +653,12 @@ export const gainsUnheld = (input: {
   return Object.keys(c.roles).flatMap((id) => {
     const [space = "", role] = id.split("/");
     if (role === undefined || had.has(id)) return [];
-    const one = { space, role, person: `\0${id}`, name: `Whoever gets ${roleWord(role)}` };
+    const one = {
+      space,
+      role,
+      person: `\0${id}`,
+      name: `Anyone you give the role ${roleWord(role)}`,
+    };
     const { gains } = peopleSay({
       before,
       after,

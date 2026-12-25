@@ -249,12 +249,19 @@ function LivePage({ target, params }: PageProps) {
               space={page.space}
               online={link === "connected"}
               open={params.change ?? null}
-              onOpen={(open, asks) =>
+              onOpen={(open) =>
                 navigation.setParams({
                   draft: undefined,
                   space,
                   change: open ? 0 : undefined,
-                  ...(asks === undefined ? {} : { asks }),
+                } as never)
+              }
+              onLive={(asks) =>
+                navigation.setParams({
+                  draft: undefined,
+                  space,
+                  change: undefined,
+                  asks,
                 } as never)
               }
             />
