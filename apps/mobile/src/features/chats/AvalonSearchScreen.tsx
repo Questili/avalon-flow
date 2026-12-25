@@ -1,23 +1,37 @@
-import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { useAtomValue } from "@effect/atom-react";
+import {
+  StackActions,
+  useIsFocused,
+  useNavigation,
+  type StaticScreenProps,
+} from "@react-navigation/native";
 import { AVALON_SEARCH } from "@t3tools/client-runtime/avalon/avalonDocs";
+import {
+  AVALON_FILES,
+  AVALON_FILES_RECENT_LIMIT,
+} from "@t3tools/client-runtime/avalon/avalonFiles";
 import { avalonViewerScope } from "@t3tools/client-runtime/avalon/avalonViewerScope";
 import type { AvalonAccessMeResult } from "@t3tools/contracts";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { Keyboard, type TextInputInstance, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
+import { ListRow } from "../../components/ui/ListRow";
+import { ListSection } from "../../components/ui/ListSection";
 import { SearchField } from "../../components/ui/SearchField";
 import { useAppForeground } from "../../lib/appState";
 import { NO_LINK, targetOf } from "./components/AvalonFormShell";
 import { AvalonResultGate } from "./components/AvalonResultGate";
-import { useAvalonResultReturn } from "./components/AvalonResultReturn";
+import { AvalonResultRow, useAvalonResultReturn } from "./components/AvalonResultReturn";
 import { AvalonSearchHits } from "./components/AvalonSearchHits";
 import { AvalonTaskChatHits, useAvalonTaskChatHits } from "./components/AvalonTaskChatHits";
 import { AvalonWorkFrame } from "./components/AvalonWorkPieces";
-import { EngineSearchHits } from "./engine/EngineSearchHits";
+import { EngineSearchHits, useEngineSearchHits } from "./engine/EngineSearchHits";
 import { useAvalonOpenHit, useAvalonWorkLink } from "./state/avalonWorkLink";
 import { useAvalonSearch } from "./state/useAvalonDocs";
+import { avalonFiles } from "./state/useAvalonFiles";
 import type { AvalonWorkTarget } from "./state/useAvalonWork";
 
 export type AvalonSearchParams = {
@@ -53,6 +67,8 @@ export function AvalonSearchScreen({ route }: StaticScreenProps<AvalonSearchPara
   );
 }
 
+const noRecentFiles = Atom.make(null);
+
 function AvalonSearch(
   props: AvalonWorkTarget & { readonly initialText: string; readonly me: AvalonAccessMeResult },
 ) {
@@ -63,61 +79,115 @@ function AvalonSearch(
   const placeholder = m(AVALON_SEARCH.mobilePlaceholder);
   const focused = useIsFocused();
   const foreground = useAppForeground();
-  const place = useAvalonResultReturn(state.hits !== null && !state.loading);
-  const [initialText] = useState(() => props.initialText.trim());
-  const [engineCount, setEngineCount] = useState(0);
+  const active = focused && foreground;
+  const { environmentId, orgId } = props;
+  const words = state.text.trim();
+  const engine = useEngineSearchHits(props, state.text, active);
+  const recent = useAtomValue(
+    active && !words
+      ? avalonFiles.list({ environmentId, input: { orgId, view: "recent" } })
+      : noRecentFiles,
+  );
+  const files =
+    recent && AsyncResult.isSuccess(recent)
+      ? recent.value.items.slice(0, AVALON_FILES_RECENT_LIMIT)
+      : [];
+  const ready = words
+    ? !state.loading && (state.hits !== null || state.failed !== null)
+    : recent !== null && !AsyncResult.isInitial(recent);
+  const place = useAvalonResultReturn(ready && engine.ready);
+  const initialText = useRef(props.initialText.trim());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the host once for the words the screen was opened with
   useEffect(() => {
-    if (initialText !== "") search.setText(initialText);
-  }, [search, initialText]);
+    if (initialText.current !== "") search.setText(initialText.current);
+    initialText.current = "";
+  }, [search]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the host must authorize fresh hits whenever the search becomes visible again
   useEffect(() => {
-    if (focused && foreground) search.retry();
+    if (active) search.retry();
     else search.suspend();
-  }, [focused, foreground, search]);
+  }, [active, search]);
   const { scrollRef } = place;
   const input = useRef<TextInputInstance>(null);
   const open = useAvalonOpenHit(props);
   const openRecord = useAvalonWorkLink();
   const taskChats = useAvalonTaskChatHits(props.environmentId, props.orgId, state.text);
-  const words = state.text.trim();
   const changeText = (text: string) => {
     place.clear();
     search.setText(text);
   };
   const results = (
-    <>
-      {!words ? (
-        <Text textRole="footnote" className="px-1 text-foreground-muted">
-          {m(AVALON_SEARCH.emptyHint)}
-        </Text>
+    <View className="-mx-4">
+      {words ? (
+        <View className="px-4 pb-2">
+          <AvalonTaskChatHits {...props} hits={taskChats} place={place} />
+        </View>
       ) : (
-        <View className="-mx-4">
-          <View className="px-4 pb-2">
-            <AvalonTaskChatHits {...props} hits={taskChats} place={place} />
-          </View>
-          <EngineSearchHits target={props} text={state.text} onCount={setEngineCount} />
-          <AvalonSearchHits
-            place={place}
-            state={state}
-            scope={avalonViewerScope(props.me)}
-            shell={props.me.shell}
-            onRetry={search.retry}
-            onOpen={open}
-            // A message opens its chat at that message, as a notice's tap does.
-            onOpenMessage={(row) =>
-              openRecord("AvalonChat", {
-                environmentId: String(props.environmentId),
-                orgId: String(props.orgId),
-                chatId: String(row.chatId),
-                message: row.messageId,
-              })
-            }
-            quietWhenNone={taskChats.length > 0 || engineCount > 0}
-          />
+        <View className="gap-3 px-4 pb-3">
+          <Text textRole="footnote" className="px-1 text-foreground-muted">
+            {m(AVALON_SEARCH.emptyHint)}
+          </Text>
+          {files.length > 0 ? (
+            <ListSection title={m(AVALON_FILES.recent)}>
+              {files.map((file) => {
+                const id = `file:${file.id}`;
+                return (
+                  <AvalonResultRow key={id} id={id} place={place}>
+                    <ListRow
+                      icon={file.doc ? "doc.text" : "doc"}
+                      label={file.name}
+                      onPress={() => {
+                        place.remember(id);
+                        navigation.dispatch(
+                          file.doc
+                            ? StackActions.push("AvalonDoc", {
+                                environmentId,
+                                orgId,
+                                doc: file.doc.key,
+                              })
+                            : StackActions.push("AvalonFile", {
+                                environmentId,
+                                orgId,
+                                file: file.id,
+                                name: file.name,
+                              }),
+                        );
+                      }}
+                    />
+                  </AvalonResultRow>
+                );
+              })}
+            </ListSection>
+          ) : null}
         </View>
       )}
-    </>
+      {active ? <EngineSearchHits target={props} results={engine} place={place} /> : null}
+      {words ? (
+        <AvalonSearchHits
+          place={place}
+          state={state}
+          scope={avalonViewerScope(props.me)}
+          shell={props.me.shell}
+          onRetry={search.retry}
+          onOpen={open}
+          // A message opens its chat at that message, as a notice's tap does.
+          onOpenMessage={(row) =>
+            openRecord("AvalonChat", {
+              environmentId: String(props.environmentId),
+              orgId: String(props.orgId),
+              chatId: String(row.chatId),
+              message: row.messageId,
+            })
+          }
+          quietWhenNone={
+            taskChats.length > 0 ||
+            !engine.ready ||
+            engine.hits.length > 0 ||
+            engine.adds.rows.length > 0
+          }
+        />
+      ) : null}
+    </View>
   );
   return (
     <AvalonWorkFrame
