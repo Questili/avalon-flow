@@ -25,7 +25,7 @@ import { AvalonCompanyToolkit } from "./mcp/companyTools.ts";
 import { AvalonLeadToolkit } from "./mcp/tools.ts";
 import { AvalonWebPageToolkit } from "./mcp/webPageTool.ts";
 import type { LeadToolName } from "./SharedTools.ts";
-import { LEAD_T3_TOOLS } from "./t3Tools.ts";
+import { alwaysOutsideWork, LEAD_T3_TOOLS } from "./t3Tools.ts";
 import { isCore, type AVALON_CORE, summarizeToolDescription } from "./toolCatalog.ts";
 
 export const AVALON_TOOLKITS = [
@@ -58,7 +58,9 @@ const T3_LEAD_TOOLKITS = [
   ThreadToolkit,
 ] as const;
 
-const leadT3Set: ReadonlySet<string> = new Set(LEAD_T3_TOOLS);
+const leadT3Set: ReadonlySet<string> = new Set(
+  LEAD_T3_TOOLS.filter((name) => alwaysOutsideWork(name) === undefined),
+);
 
 /**
  * Index lines for tools whose description's first clause is over 48 characters or doesn't say what
@@ -148,14 +150,11 @@ export const LEAD_SUMMARY_OVERRIDES: Readonly<Record<string, string>> = {
   t3_environment_links: "List the user's other machines",
   t3_environment_read: "Read this server's settings and load",
   t3_project_clone: "Clone a repository",
-  t3_thread_list: "List threads, newest first",
   t3_thread_send_attachments: "Send uploaded files to a thread",
-  t3_worktree_handoff: "Move this thread into a new git worktree",
   t3_worktree_list: "List a workspace's branches and checkouts",
   unlink_pull_requests: "Unlink a thread's PRs by state",
   watch_pull_request: "Watch a PR; you are woken when it changes",
   web_page: "Read a public web page",
-  write_pull_request_guides: "Write review guides for PRs",
 };
 
 /** Listed at the top of `# Tools by name` so leads spot them without scanning the full list. */

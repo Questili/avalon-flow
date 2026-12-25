@@ -35,7 +35,12 @@ import {
   REVIEW_THREAD_PREFIX,
   REVIEW_TOOLS,
 } from "./outsideReview.ts";
-import { CODING_T3_TOOLS, isEngineeringDomain, LEAD_T3_TOOLS } from "./t3Tools.ts";
+import {
+  alwaysOutsideWork,
+  CODING_T3_TOOLS,
+  isEngineeringDomain,
+  LEAD_T3_TOOLS,
+} from "./t3Tools.ts";
 import { isT3Tool } from "./t3Calls.ts";
 import { isDiscoveryTool } from "./toolCatalog.ts";
 import { leadToolNames, leadToolSummaries } from "./leadToolIndex.ts";
@@ -405,16 +410,20 @@ export const visibleOnAvalonEndpoint = Effect.fn("AvalonAgentSession.visible")(f
   return !codingT3Tools.has(name) || (yield* threadSeat(threadId))?.seat === "engineering";
 });
 
+const helperVisible = (name: string, thread: ThreadId) =>
+  HELPER_TOOLS.has(name) ? visibleOnAvalonEndpoint(name, thread) : Effect.succeed(false);
+
 /** A stable index for a thread's current configuration, with no records or turn/user text. */
 export const leadCatalog = Effect.fn("AvalonAgentSession.toolCatalog")(function* (
   thread: ThreadId,
+  helper = false,
 ) {
   const avalon = yield* Effect.serviceOption(AvalonServer);
   const services = Option.flatMap(avalon, (entry) => entry.services);
   if (Option.isNone(services) || Context.getOption(services.value, AvalonIdentity)._tag === "None")
     return "";
   const names = yield* Effect.filter(leadToolNames, (name) =>
-    visibleOnAvalonEndpoint(name, thread),
+    helper ? helperVisible(name, thread) : visibleOnAvalonEndpoint(name, thread),
   );
   return names.map((name) => `${name}: ${leadToolSummaries[name]}`).join("\n");
 });
@@ -424,7 +433,8 @@ export const discovery = Effect.fn("AvalonAgentSession.discovery")(function* (na
   const thread = Option.getOrUndefined(scope)?.thread?.threadId;
   if (thread === undefined) return false;
   if (Option.isSome(yield* Effect.serviceOption(AvalonResearchHelper)))
-    return HELPER_TOOLS.has(name);
+    return yield* helperVisible(name, thread);
+  if (alwaysOutsideWork(name) !== undefined) return false;
   return yield* visibleOnAvalonEndpoint(name, thread);
 });
 
@@ -436,7 +446,7 @@ export const endpointVisibility = McpToolPolicy.toolVisibility((name, method) =>
     if (isDiscoveryTool(name)) return true;
     // A helper runs as its lead's turn, so the lead's own tools are not its to see or call.
     if (Option.isSome(yield* Effect.serviceOption(AvalonResearchHelper))) {
-      if (HELPER_TOOLS.has(name)) return true;
+      if (yield* helperVisible(name, thread)) return true;
       if (method !== "tools/list") yield* recordHiddenTool(thread, name);
       return false;
     }
@@ -551,8 +561,8 @@ export const sessionPolicyLayer = Layer.effect(
     const identity = yield* AvalonIdentity;
     const config = yield* ServerConfig;
     return AvalonAgentSessionPolicy.of({
-      toolCatalog: Effect.fn("AvalonAgentSessionPolicy.toolCatalog")((thread, server) =>
-        leadCatalog(thread).pipe(Effect.provideService(AvalonServer, server)),
+      toolCatalog: Effect.fn("AvalonAgentSessionPolicy.toolCatalog")((thread, server, helper) =>
+        leadCatalog(thread, helper).pipe(Effect.provideService(AvalonServer, server)),
       ),
       recordRefusal: Effect.fn("AvalonAgentSessionPolicy.recordRefusal")(
         (thread: ThreadId, attempted: string, why: string | undefined) =>

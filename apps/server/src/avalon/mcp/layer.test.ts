@@ -1491,6 +1491,9 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         const indexBeforeLookup = yield* readIndex;
         assert.isTrue(indexBeforeLookup.startsWith("delegate_task: "));
         assert.include(indexBeforeLookup, "doc_edit: ");
+        assert.notInclude(indexBeforeLookup, "t3_thread_list:");
+        assert.isFalse(yield* discoverable("t3_thread_list"));
+        assert.include(indexBeforeLookup, "t3_thread_read: ");
         const stringifiedArgs = JSON.parse(
           yield* leadCall("tool_call", {
             name: "mail_rule",

@@ -1,0 +1,51 @@
+import type { AvalonEngineCommand } from "@t3tools/contracts";
+
+import type { AvalonEngineAnswer } from "./act.ts";
+import { avalonUndoLeft } from "./copy.ts";
+import { avalonAddUndo } from "./forms.ts";
+
+/** A record just added, and what takes it back. */
+export interface AvalonAdded {
+  readonly made: { readonly id: string; readonly kind: string };
+  readonly back: ReadonlyArray<AvalonEngineCommand>;
+  /** The save it takes back. */
+  readonly seq: number;
+}
+
+/** What this save added; none when it added nothing. */
+export const avalonAdded = (
+  command: AvalonEngineCommand | undefined,
+  answer: AvalonEngineAnswer,
+): AvalonAdded | undefined => {
+  if (command?.do !== "add" || answer._tag !== "done") return undefined;
+  const made = answer.wrote.find((one) => one.kind === command.kind);
+  return made && { made, back: avalonAddUndo(command, answer), seq: answer.seq };
+};
+
+/** What an Undo has to say: what it left behind, or why it wasn't done. Null when all of it is back. */
+export const avalonUndoSays = (
+  said: AvalonEngineAnswer,
+  m: Parameters<typeof avalonUndoLeft>[1],
+): string | null =>
+  said._tag === "done" ? avalonUndoLeft(said, m) : said._tag === "same" ? null : said.say;
+
+/** One record after another from a form that stays open. */
+export interface AvalonAddRounds {
+  /** Part of each field's key: what a field keeps beside the draft, such as a search, starts over. */
+  readonly round: number;
+  /** What can still be taken back, the last one at the end. */
+  readonly added: ReadonlyArray<AvalonAdded>;
+}
+export const AVALON_ADD_ROUNDS: AvalonAddRounds = { round: 0, added: [] };
+
+/** The form is blank again for the next one. */
+export const avalonAddNext = (
+  { round, added }: AvalonAddRounds,
+  one: AvalonAdded | undefined,
+): AvalonAddRounds => ({ round: round + 1, added: one === undefined ? added : [...added, one] });
+
+/** One was taken back. What is being typed for the next one stays. */
+export const avalonAddTakenBack = (
+  { round, added }: AvalonAddRounds,
+  one: AvalonAdded,
+): AvalonAddRounds => ({ round, added: added.filter((other) => other !== one) });

@@ -9,6 +9,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
+import { AvalonServer } from "../AvalonServer.ts";
 import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
 import { registerLeadToolkit } from "../mcp/registerToolkit.ts";
@@ -41,6 +42,7 @@ export const AvalonHelpersToolkit = Toolkit.make(
     dependencies: [
       McpInvocationContext,
       AvalonIdentity,
+      AvalonServer,
       AvalonBudget,
       AvalonChatService,
       SqlClient.SqlClient,

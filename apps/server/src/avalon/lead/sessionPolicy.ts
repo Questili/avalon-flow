@@ -37,6 +37,7 @@ export class AvalonAgentSessionPolicy extends Context.Service<
     readonly toolCatalog?: (
       thread: ThreadId,
       server: AvalonServer["Service"],
+      helper?: boolean,
     ) => Effect.Effect<string>;
     readonly recordRefusal?: (
       thread: ThreadId,

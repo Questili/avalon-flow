@@ -5,6 +5,13 @@ import {
   avalonActSays,
   type AvalonEngineAnswer,
 } from "@t3tools/client-runtime/avalon/engine/act";
+import {
+  AVALON_ADD_ROUNDS,
+  avalonAddNext,
+  avalonAddTakenBack,
+  avalonAdded,
+  type AvalonAdded,
+} from "@t3tools/client-runtime/avalon/engine/added";
 import { AVALON_ENGINE_COPY } from "@t3tools/client-runtime/avalon/engine/copy";
 import { AVALON_ENGINE_FILES } from "@t3tools/client-runtime/avalon/engine/files";
 import {
@@ -45,9 +52,11 @@ import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { useLiveRegion } from "../../hooks/useLiveRegion";
 import { cn } from "../../lib/utils";
+import { toastAvalonDone } from "../avalonUndoToast";
 import { AvalonSettingsFormDialog } from "../settings/AvalonSettingsControls";
 import { useAvalonCountryFirst } from "../useAvalonCompany";
 import { SPACE_HAIRLINE, SPACE_ROW_STATES, SpaceSurface } from "../space/surfaces";
+import { engineTakeBack } from "./engineAddUndo";
 import { EngineCountryFirst } from "./EngineCountryFirst";
 import { engineFileStray, useEngineUploading } from "./EngineFiles";
 import { EngineField } from "./EngineForm";
@@ -123,10 +132,15 @@ export function EngineFormDialog(props: {
   const stuck = amount !== null && country?.choose === null;
   const body = useRef<HTMLDivElement>(null);
   const { regionRef, announce } = useLiveRegion();
-  /** Rows of an open record come one after another: the form stays for the next. */
+  /** Records come one after another: the form stays for the next. */
   const again = useRef(false);
-  const [count, setCount] = useState(0);
-  const rows = can.id === "add" && onChoose === undefined && props.about !== undefined;
+  const [rounds, setRounds] = useState(AVALON_ADD_ROUNDS);
+  const last = rounds.added.at(-1);
+  // One that is filled in on its own page opens there next, so another doesn't follow it here.
+  const rows =
+    can.id === "add" &&
+    onChoose === undefined &&
+    (props.about !== undefined || can.holds === undefined);
   /** Read and saved over: the record's count when someone else's save was shown here. */
   const [over, setOver] = useState<number | null>(null);
   const seen = row === undefined || over === null ? row : { ...row, rev: over };
@@ -155,6 +169,17 @@ export function EngineFormDialog(props: {
       else control?.focus();
     });
   };
+  const first = begin?.name ?? can.asks[0]?.name ?? "";
+  const undoLast = async (one: AvalonAdded) => {
+    setBusy(true);
+    const { gone, why } = await engineTakeBack(host, one, m);
+    setBusy(false);
+    if (why !== null) toastAvalonDone("", why);
+    if (!gone) return;
+    setRounds((held) => avalonAddTakenBack(held, one));
+    announce(gt`Removed`);
+    requestAnimationFrame(() => focus(first));
+  };
   const send = async (commands: ReadonlyArray<AvalonEngineCommand>) => {
     setBusy(true);
     setSent(commands);
@@ -166,11 +191,11 @@ export function EngineFormDialog(props: {
         return props.onClose();
       }
       // The form says so itself: a toast would lie over its buttons on a phone.
-      setCount((held) => held + 1);
+      setRounds((held) => avalonAddNext(held, avalonAdded(commands[0], next)));
       setTyped({});
       setTried(false);
       setAnswer(null);
-      return requestAnimationFrame(() => focus(begin?.name ?? can.asks[0]?.name ?? ""));
+      return requestAnimationFrame(() => focus(first));
     }
     setAnswer(next);
     if (next._tag === "refused" && next.over !== undefined) setOver(next.over.rev);
@@ -231,12 +256,14 @@ export function EngineFormDialog(props: {
           ? [
               `${row.title}.`,
               avalonActSays(can, m),
-              ...(can.final === true && props.idle !== true ? [gt`This can't be undone.`] : []),
+              ...(can.final === true && props.idle !== true
+                ? [m(AVALON_ENGINE_COPY.cantUndo)]
+                : []),
             ].join(" ")
           : can.final !== true
             ? (props.description ?? row?.title ?? (parts.settled ? props.about?.title : undefined))
             : row === undefined
-              ? gt`This can't be undone.`
+              ? m(AVALON_ENGINE_COPY.cantUndo)
               : gt`${row.title}. This can't be undone.`
       }
       submitLabel={
@@ -290,8 +317,21 @@ export function EngineFormDialog(props: {
         )
       }
     >
-      {count === 0 ? null : (
-        <p role="status" className="text-xs text-muted-foreground">{gt`Added so far: ${count}`}</p>
+      {last === undefined ? null : (
+        <div className="flex items-center justify-between gap-3">
+          <p role="status" className="text-xs text-muted-foreground">
+            {m(AVALON_ENGINE_COPY.addedSoFar(rounds.added.length))}
+          </p>
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            disabled={busy || !host.online || !host.may}
+            onClick={() => void undoLast(last)}
+          >
+            {gt`Undo`}
+          </Button>
+        </div>
       )}
       {empty === null ? null : (
         <Alert variant="warning">
@@ -302,7 +342,7 @@ export function EngineFormDialog(props: {
       <div ref={body} className="flex flex-col gap-3 empty:hidden">
         {shown.map((field, at) => (
           <EngineField
-            key={field.name}
+            key={`${field.name}:${rounds.round}`}
             {...(country !== null && amount === field.name
               ? { ask: <EngineCountryFirst country={country} /> }
               : {})}
