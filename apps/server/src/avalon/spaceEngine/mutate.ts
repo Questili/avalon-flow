@@ -207,11 +207,29 @@ function breaks(c: C): Break[] {
   }
   return out;
 }
-const broken = (def: Def | ReadonlyArray<Def>, b: Break): C => {
-  const { c } = compile(def);
+/** Give a slip its own path through the compiled company. All other formulas can be shared. */
+const broken = (original: C, b: Break): C => {
+  const c = { ...original };
+  const path =
+    b.node?.path ?? (b.place.rule === CLOSED ? ["kinds", b.place.kind!, "closings"] : b.place.path);
+  let parent: Record<string, unknown> = c;
+  for (const name of path.slice(0, -1)) {
+    const child = parent[name];
+    const copy = Array.isArray(child)
+      ? child.slice()
+      : Object.assign(Object.create(Object.getPrototypeOf(child)), child);
+    parent[name] = copy;
+    parent = copy;
+  }
+  const key = path.at(-1)!;
   if (b.node) {
-    const owner = at(c, b.node.path.slice(0, -1));
-    owner[b.node.path.at(-1)!] = b.node.now;
+    parent[key] = b.node.now;
+    // Without an explicit `when`, a repeat shares the done formula. A change inside it reaches both.
+    if (path[2] === "done" && path.length > 3) {
+      const k = c.kinds[path[1]!]!;
+      if (k.repeat && k.repeat.when === original.kinds[k.name]!.done)
+        k.repeat = { ...k.repeat, when: k.done! };
+    }
   } else if (b.place.rule === CLOSED) {
     const k = c.kinds[b.place.kind!]!;
     const [by, stage] = b.place.path;
@@ -219,9 +237,7 @@ const broken = (def: Def | ReadonlyArray<Def>, b: Break): C => {
   } else if (b.place.rule === "unique" || b.place.rule === "apart") {
     delete c.kinds[b.place.kind!]![b.place.rule];
   } else {
-    const holder = at(c, b.place.path.slice(0, -1));
-    const name = b.place.path.at(-1)!;
-    holder[name] = TRUE(holder[name]);
+    parent[key] = TRUE(parent[key] as Node);
   }
   return c;
 };
@@ -527,7 +543,8 @@ export function unnoticed(
   const asksAbout = opts.asksAbout ?? (() => true);
   const all = breaks(c).filter((b) => asksAbout(b.at));
   // One that is untrue unbroken would be untrue of every slip, and so notice none.
-  const sound = [...trueStories(c)];
+  const sound = trueStories(c);
+  const ordered = sound.slice();
   const open = new Map<
     string,
     {
@@ -542,10 +559,13 @@ export function unnoticed(
   let caught = 0;
   for (const [i, b] of all.entries()) {
     opts.onBreak?.(i, all.length);
-    const d = broken(def, b);
+    const d = broken(c, b);
     const told = (examples: Example[] | undefined) =>
       playExamples(d, { ...c.def, examples: examples ?? [] }).length > 0;
-    if (told(sound)) {
+    // Nearby slips often fail the same example. Try it first next time.
+    const hit = ordered.findIndex((ex) => told([ex]));
+    if (hit !== -1) {
+      if (hit > 0) ordered.unshift(...ordered.splice(hit, 1));
       caught++;
       continue;
     }

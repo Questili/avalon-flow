@@ -320,22 +320,17 @@ function build(n: Node): Fn {
     }
     case "value": {
       const { kind, name } = n;
-      let i = 0;
-      let f: Fn | undefined;
       return (x, r) => {
-        if (!f) {
-          const v = x.c.kinds[kind]!.values[name]!;
-          i = v.i;
-          f = fn(v.node);
-        }
+        // A planted mistake shares this reference but changes the value it names.
+        const { i, node } = x.c.kinds[kind]!.values[name]!;
         let m = x.memo.get(r);
         if (!m) x.memo.set(r, (m = []));
         const had = m[i];
         if (had !== undefined) return had;
         const at = x.at ? x.at(r, name) : x;
         if (!at) return (m[i] = null);
-        x.s.spend?.(sizeOf(x.c.kinds[kind]!.values[name]!.node));
-        return (m[i] = at === x ? f(x, r) : run(at, n, r));
+        x.s.spend?.(sizeOf(node));
+        return (m[i] = at === x ? fn(node)(x, r) : run(at, n, r));
       };
     }
     case "via": {

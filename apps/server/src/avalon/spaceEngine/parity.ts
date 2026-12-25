@@ -176,6 +176,7 @@ const numbersFor = (c: C): Names => {
 
 function throwaway(c: C, names: Names) {
   const db = new NodeSqlite.DatabaseSync(":memory:");
+  db.exec("PRAGMA temp_store = MEMORY");
   db.function(GO_ON, { deterministic: true }, goesOn);
   db.exec(`CREATE TABLE avalon_engine_ids (rid INTEGER PRIMARY KEY, kind INTEGER NOT NULL, id TEXT NOT NULL UNIQUE) STRICT;
     CREATE TABLE avalon_engine_links (from_rid INTEGER NOT NULL, field INTEGER NOT NULL, to_rid INTEGER NOT NULL) STRICT;`);
@@ -236,7 +237,14 @@ function throwaway(c: C, names: Names) {
     );
   };
   const all = (q: Statement): Row[] => prepare(q.text).all(...q.values) as Row[];
-  return { db, load, all };
+  const clear = [
+    "avalon_engine_ids",
+    "avalon_engine_links",
+    ...Object.keys(c.kinds).map(names.table),
+  ]
+    .map((table) => `DELETE FROM ${table}`)
+    .join(";");
+  return { db, load, all, clear: () => db.exec(clear) };
 }
 
 /** Every question one person's screens ask on one day, written once and asked of each state. */
@@ -248,11 +256,12 @@ function questions(
   currencies: ReadonlyArray<string>,
   company: CompanyDetails,
   most: number,
+  person: number,
 ) {
   const rids = Array.from({ length: most }, (_, i) => i + 1);
   const passes = new Map<string, PreparedPass>();
   const made = [...sharedPassPlans(c)].flatMap(([kind, plan], i) => {
-    const table = `pass_${i}`;
+    const table = `pass_${person}_${i}`;
     const built = new Query(c, names, who, moment, currencies, company).materialize(
       kind,
       plan.values,
@@ -261,7 +270,7 @@ function questions(
     );
     if (!built) return [];
     passes.set(`${kind}:${who.owner ? "open" : "shown"}`, built.pass);
-    return [{ table, make: built.statement }];
+    return [{ table, make: built.statement, fill: built.fill }];
   });
   const asking = (shared?: ReadonlyMap<string, PreparedPass>) => {
     const query = () => new Query(c, names, who, moment, currencies, company, shared);
@@ -419,6 +428,8 @@ export function parity(
   // Every record of the fullest state is asked for: a company with many Spaces makes up hundreds.
   const most = Math.max(1, ...[...states, ...made].map((s) => Object.values(s.by).flat().length));
   const asked = new Map<string, ReturnType<typeof questions>>();
+  // Dropping a temp table invalidates every prepared query. Each reader has a fixed set of columns.
+  const created = new Set<string>();
   let screens = 0;
   let answers = 0;
   const end = (more: { differ?: string } = {}): Parity => {
@@ -431,7 +442,6 @@ export function parity(
       .flat()
       .map((r) => r.id);
     const idOf = (rid: number) => ids[rid - 1]!;
-    store.db.exec("BEGIN");
     store.load(s);
     for (const [i, who] of people.entries()) {
       const company: CompanyDetails = {
@@ -441,7 +451,7 @@ export function parity(
       const key = `${i} ${momentOf(s)} ${JSON.stringify(company)}`;
       let ask = asked.get(key);
       if (!ask)
-        asked.set(key, (ask = questions(c, names, who, momentOf(s), currencies, company, most)));
+        asked.set(key, (ask = questions(c, names, who, momentOf(s), currencies, company, most, i)));
       const { plain, shared, records, made } = ask;
       const memory = fromMemory(c, s, who);
       const differs = (database: Answers, how = "") => {
@@ -460,9 +470,12 @@ export function parity(
           ...recordsFromDatabase(c, who, records, all),
         });
         if (first || !shared) return first;
-        for (const one of made) store.all(one.make);
+        for (const one of made) {
+          store.all(created.has(one.table) ? one.fill : one.make);
+          created.add(one.table);
+        }
         const second = differs(fromDatabase(shared, all, idOf), " (from a shared pass)");
-        for (const one of made) store.db.exec(`DROP TABLE temp.${one.table}`);
+        for (const one of made) store.db.exec(`DELETE FROM temp.${one.table}`);
         return second;
       };
       const tried = Result.try({
@@ -477,7 +490,7 @@ export function parity(
           differ: `${who.owner ? "owner" : who.roles.join(" and ")}, ${differ}, with ${n < states.length ? "" : "made-up records "}${ids.join(", ") || "no records"}.`,
         });
     }
-    store.db.exec("ROLLBACK");
+    store.clear();
   }
   return end();
 }
