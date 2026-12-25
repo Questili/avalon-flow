@@ -1345,7 +1345,7 @@ describe("mail read by what it means", () => {
 
   it.effect("takes a balance alone only where it is the one amount the mail prints", () =>
     Effect.gen(function* () {
-      const { mail, feeds, alerts, item } = yield* bank();
+      const { mail, feeds, alerts, item, write, account } = yield* bank();
       const alone = (balance: string) =>
         record({ account: "4821", at: ["14-DEC-26", "2026-12-14"], balance });
       yield* mail(
@@ -1366,6 +1366,19 @@ describe("mail read by what it means", () => {
         (yield* alerts).map((one) => one.balance),
         [{ INR: 118_000_50 }],
       );
+      // Its last digits read like a year, a helpline stands beside them, and no day is printed.
+      yield* write([account("Lark savings", "2021")]);
+      yield* mail(
+        "Digits like a year",
+        "The available balance of XX2021 is INR 700.00. Call 1800 1600.",
+        record({ account: "2021", at: "2026-12-15", balance: "INR 700.00" }),
+      );
+      yield* feeds.tick();
+      assert.strictEqual((yield* item("Digits like a year")).why, null);
+      assert.deepInclude((yield* alerts).at(-1), {
+        at: "2026-12-15",
+        balance: { INR: 700_00 },
+      });
       for (const [n, text] of [
         [1, "Verfügbarer Saldo: 1.234,56 € (Stand: 14.12.2026, 10.32 Uhr, 3,50 % Zinsen)"],
         [2, "Eingang 5,00 €. Verwendungszweck: Saldo 5,00 €"],

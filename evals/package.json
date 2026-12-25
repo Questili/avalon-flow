@@ -19,6 +19,7 @@
     "avalon:compare": "node mcp-tool-use/compare.ts",
     "avalon:written": "node mcp-tool-use/avalon-written.ts",
     "avalon:surface": "node mcp-tool-use/avalon-cases.ts changed/surface-main.ts",
+    "avalon:bill-mail": "node mcp-tool-use/avalon-bill-mail.ts",
     "avalon:mail-meaning": "node mcp-tool-use/avalon-mail-meaning.ts",
     "avalon:statement-lines": "node mcp-tool-use/avalon-statement-lines.ts",
     "avalon:changed": "node --env-file-if-exists=../.env mcp-tool-use/avalon-cases.ts changed/main.ts",

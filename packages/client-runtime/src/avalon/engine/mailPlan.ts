@@ -91,7 +91,7 @@ type Written = Pick<AvalonEngineFeedPlan, "currency" | "decimalMark" | "dateForm
  */
 export function useAvalonMailPlan(input: {
   readonly space: string;
-  readonly kinds: ReadonlyArray<{ readonly kind: string }>;
+  readonly kinds: ReadonlyArray<{ readonly kind: string; readonly mail?: boolean | undefined }>;
   /** Where a person's own goes, as the Space says. */
   readonly ownMail?: string | undefined;
   readonly feed: AvalonEngineFeed | null;
@@ -104,7 +104,9 @@ export function useAvalonMailPlan(input: {
   const [address, setAddress] = useState(start?.address ?? "");
   const [subject, setSubject] = useState(start?.subject ?? "");
   const [kind, setKind] = useState(
-    start?.kind ?? (own ? input.ownMail : input.kinds[0]?.kind) ?? "",
+    start?.kind ??
+      (own ? input.ownMail : (input.kinds.find((one) => one.mail) ?? input.kinds[0])?.kind) ??
+      "",
   );
   const [reads, setReads] = useState<Reads>(() =>
     Object.fromEntries([

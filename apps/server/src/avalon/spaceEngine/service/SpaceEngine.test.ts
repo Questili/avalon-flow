@@ -561,6 +561,7 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
         { do: "add", kind: "invoices", as: "bill", with: { what: "Site", client, typed_total } },
         { do: "move", id: "$bill", by: "issue", with: { issued: TODAY } },
         { do: "add", kind: "invoices", as: "draft", with: { what: "Site", client, typed_total } },
+        { do: "add", kind: "invoices", as: "nobody", with: { what: "Site", typed_total } },
       ]);
       const bill = idOf(made, "bill");
       const { about } = yield* page("rhea", "invoices", bill);
@@ -569,6 +570,11 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
       const adds = draft.about!.can.flatMap((one) => (one.id === "add" ? [one.kind] : []));
       assert.notInclude(adds, "payments");
       assert.include(adds, "credit_notes");
+      // Issuing takes a number for good, so what would go out to nobody says so first.
+      const issue = ({ about }: typeof draft) => about!.can.find((one) => one.id === "issue");
+      assert.isUndefined(issue(draft)!.blanks);
+      const nobody = yield* page("rhea", "invoices", idOf(made, "nobody"));
+      assert.deepEqual(issue(nobody)!.blanks, { labels: ["Client"] });
       const pay = about?.can.find((one) => one.kind === "payments");
       const offered = (name: string) => pay?.asks.find((one) => one.name === name)?.start;
       assert.deepEqual(offered("amount"), { _tag: "money", amounts: [typed_total] });

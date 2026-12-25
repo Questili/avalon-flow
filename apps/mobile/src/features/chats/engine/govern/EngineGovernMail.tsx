@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
 import {
   avalonMailCan,
@@ -24,6 +25,7 @@ import { Button } from "../../../../components/ui/Button";
 import * as Dialog from "../../../../components/ui/Dialog";
 import { EmptyState } from "../../../../components/ui/EmptyState";
 import { ListActionRow } from "../../../../components/ui/ListActionRow";
+import { ListRow } from "../../../../components/ui/ListRow";
 import { ListRowLayout } from "../../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../../components/ui/ListSection";
 import { Notice } from "../../../../components/ui/Notice";
@@ -48,6 +50,9 @@ export function EngineGovernMail(props: {
   readonly own?: boolean;
   /** How many lines of a statement they just added, which are then on show. */
   readonly added?: number | undefined;
+  /** The Spaces inside this one, which take mail of their own. */
+  readonly parts?: ReadonlyArray<{ readonly space: string; readonly name: string }>;
+  readonly onPart?: (part: { readonly space: string; readonly name: string }) => void;
   /** Opens how one sender's mail is read, or a new sender. */
   readonly onEdit: (feed: string) => void;
 }) {
@@ -57,7 +62,7 @@ export function EngineGovernMail(props: {
   const { feeds, refresh, ...acts } = useAvalonEngineFeeds(target, props.space, props.own);
   const navigation = useNavigation();
   const blocked = governBlocked({ ...acts, online });
-  const { added } = props;
+  const { added, parts = [] } = props;
   const isWithoutMailbox = feeds._tag === "ready" && feeds.value.mailbox === false;
   const again = useEffectEvent(refresh);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a mailbox is connected on its own screen, and nothing tells this one when they come back from it
@@ -137,11 +142,13 @@ export function EngineGovernMail(props: {
               />
             ))}
             {kinds.length === 0 ? (
-              <EmptyState
-                variant="plain"
-                title={gt`No records of its own`}
-                detail={gt`Set this up in a Space that keeps records.`}
-              />
+              parts.length > 0 ? null : (
+                <EmptyState
+                  variant="plain"
+                  title={gt`No records of its own`}
+                  detail={gt`Set this up in a Space that keeps records.`}
+                />
+              )
             ) : (
               <ListSection
                 {...(acts.own ? { title: m(AVALON_ENGINE_MAIL_COPY.fromYourMail) } : {})}
@@ -166,6 +173,13 @@ export function EngineGovernMail(props: {
                     else props.onEdit("new");
                   }}
                 />
+              </ListSection>
+            )}
+            {parts.length === 0 ? null : (
+              <ListSection title={m(AVALON_ENGINE_MANAGE_COPY.oneSpaceAtATime)}>
+                {parts.map((one) => (
+                  <ListRow key={one.space} label={one.name} onPress={() => props.onPart?.(one)} />
+                ))}
               </ListSection>
             )}
             {isWithoutMailbox || added !== undefined ? null : statements(feeds.value, onProblem)}

@@ -1,4 +1,8 @@
-import { avalonActLabel, avalonActSays } from "@t3tools/client-runtime/avalon/engine/act";
+import {
+  avalonActEmpty,
+  avalonActLabel,
+  avalonActSays,
+} from "@t3tools/client-runtime/avalon/engine/act";
 import { avalonAmountTexts } from "@t3tools/client-runtime/avalon/engine/cells";
 import { AVALON_ENGINE_COPY } from "@t3tools/client-runtime/avalon/engine/copy";
 import {
@@ -212,6 +216,7 @@ export function EngineForm(props: EngineFormProps) {
         title: saves,
         message: [
           avalonActSays(doable, m),
+          avalonActEmpty(doable, m),
           doable.final === true ? gt`You can't undo this yourself.` : null,
         ]
           .filter((one) => one !== null)
