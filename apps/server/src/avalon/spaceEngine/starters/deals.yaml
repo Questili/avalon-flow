@@ -4,6 +4,8 @@ name: Deals
 icon: target
 uses:
   clients: {}
+  quotes: {}
+  invoices: {}
   projects:
     fields:
       deal: { words: Deal, type: link, to: deals }
@@ -226,7 +228,7 @@ screens:
           ],
         lead: [value, expected],
       }
-    do: { buttons: [win, lose, reopen, add tasks, add projects] }
+    do: { buttons: [win, lose, reopen, add tasks, add projects, add quotes, add invoices] }
     heard: { words: What we hear, list: concerns, show: [about, heard], sort: -heard }
     steps: { words: Next steps, list: tasks, show: [what, type, owner, due, stage], sort: due }
 examples:

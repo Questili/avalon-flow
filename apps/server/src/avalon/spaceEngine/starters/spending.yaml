@@ -100,11 +100,11 @@ kinds:
           say: "That is more than this expense.",
           is: "if(amount > 0, paid >= 0 and paid <= amount, paid <= 0 and paid >= amount)",
         }
-      # Else what the company paid counts again as what they did, or a repayment stands for nothing.
+      # Payments from before we recorded the payee have no name to compare.
       payer_keeps_payments:
         {
           say: "Take the payment back before changing who paid.",
-          is: "sum(money_out.amount where how != this.settled_by) = 0",
+          is: "count(money_out where how != this.settled_by or (how = 'paid back' and (blank(this.payback) or this.payback != 'owed' or (not blank(payee) and payee != this.funded_by)))) = 0",
         }
       partner_both:
         {
@@ -177,6 +177,7 @@ kinds:
           # Who the expense says paid leaves one answer, so nobody is asked.
           start: "expense.settled_by",
         }
+      payee: { words: Paid back to, type: person, auto: true, start: "expense.funded_by" }
       amount: { words: Amount, type: money, need: true, signed: true, suggest: "expense.to_settle" }
       left_bank: { words: Left the bank, type: money, currency: home, signed: true }
       paid_on: { words: Paid on, type: date, need: true, suggest: "today" }
@@ -184,6 +185,12 @@ kinds:
       note: { words: Note, type: text }
       proof: { words: Proof, type: file }
     same: [expense, how, amount, paid_on]
+    only_if:
+      right_payee:
+        {
+          say: "Pay back the person who paid the expense.",
+          is: "if(blank(expense.funded_by), blank(payee), not blank(payee) and payee = expense.funded_by)",
+        }
     values:
       hidden: "expense.hidden"
       theirs: "expense.theirs"
@@ -420,7 +427,7 @@ screens:
       {
         words: Payments made,
         list: money_out,
-        show: [paid_on, how, amount, left_bank, proof],
+        show: [paid_on, how, payee, amount, left_bank, proof],
         sort: -paid_on,
       }
 examples:
@@ -439,7 +446,8 @@ examples:
           because: payer_keeps_payments,
         }
       - { refuse: { edit: paint, with: { funded_by: meera } }, because: payer_keeps_payments }
-      - { expect: { paint.counted: 120 } }
+      - { edit: paint, with: { vendor: Paint shop, notes: Two tins } }
+      - { expect: { paint.counted: 120, card.payee: null, paint.vendor: Paint shop } }
       - { reverse: card }
       - { edit: paint, with: { funded_by: meera, payback: owed } }
       - { expect: { paint.counted: 120, paint.owed_back: 120 } }
@@ -449,6 +457,54 @@ examples:
           because: payer_keeps_payments,
         }
       - { expect: { paint.counted: 120, paint.owed_back: 0 } }
+  - say: Even a partial repayment belongs to Rhea. To repay Dev instead, take back both payments first.
+    today: 2026-12-22
+    me: rhea
+    people: { rhea: owner, dev: team }
+    steps:
+      - {
+          add: expenses,
+          as: taxi,
+          with: { what: Taxi, amount: 100, funded_by: rhea, payback: owed, bought: 2026-12-19 },
+        }
+      - {
+          refuse:
+            {
+              add: money_out,
+              with: { expense: taxi, amount: 40, paid_on: 2026-12-20, payee: dev },
+            },
+          because: right_payee,
+        }
+      - {
+          refuse:
+            {
+              add: money_out,
+              with: { expense: taxi, amount: 40, paid_on: 2026-12-20, payee: null },
+            },
+          because: right_payee,
+        }
+      - { add: money_out, as: part, with: { expense: taxi, amount: 40, paid_on: 2026-12-20 } }
+      - { expect: { part.payee: rhea, taxi.owed_back: 60 } }
+      - { refuse: { edit: taxi, with: { funded_by: dev } }, because: payer_keeps_payments }
+      - {
+          refuse: { edit: taxi, with: { payback: not reimbursable } },
+          because: payer_keeps_payments,
+        }
+      - { refuse: { edit: taxi, with: { payback: null } }, because: payer_keeps_payments }
+      - { add: money_out, as: rest, with: { expense: taxi, amount: 60, paid_on: 2026-12-21 } }
+      - { expect: { rest.payee: rhea, taxi.owed_back: 0 } }
+      - { edit: taxi, with: { category: travel, notes: Airport } }
+      - { refuse: { edit: taxi, with: { funded_by: dev } }, because: payer_keeps_payments }
+      - {
+          refuse: { edit: taxi, with: { payback: not reimbursable } },
+          because: payer_keeps_payments,
+        }
+      - { reverse: part }
+      - { refuse: { edit: taxi, with: { funded_by: dev } }, because: payer_keeps_payments }
+      - { reverse: rest }
+      - { edit: taxi, with: { funded_by: dev } }
+      - { add: money_out, as: back, with: { expense: taxi, amount: 100, paid_on: 2026-12-22 } }
+      - { expect: { back.payee: dev, taxi.owed_back: 0 } }
   - say: Meera pays 8,200 for a flight on 9 December. The company owes her that, but has spent nothing yet. Paying her back on 11 January counts as spending.
     today: 2027-01-12
     me: rhea

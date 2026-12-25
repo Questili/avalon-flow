@@ -535,6 +535,42 @@ const waitingOn = Effect.fn("test.waitingOn")(function* (id: AvalonPersonId) {
 
 describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () => {
   it.effect(
+    "each budget over its limit waits on the owners until spending or the period changes",
+    () =>
+      Effect.gen(function* () {
+        yield* seedOrg();
+        const budgets = (id: AvalonPersonId) =>
+          Effect.map(waitingOn(id), ({ bySpace }) => bySpace.plans ?? 0);
+        const { wrote } = yield* actAs(rhea, [
+          { do: "add", kind: "budgets", with: { limit: 90, category: "meals", alerts: null } },
+          { do: "add", kind: "budgets", with: { limit: 100 } },
+          {
+            do: "add",
+            kind: "expenses",
+            as: "meal",
+            with: { what: "Lunch", category: "meals", amount: 110 },
+          },
+          { do: "add", kind: "money_out", with: { expense: "$meal", amount: 90, paid_on: TODAY } },
+        ]);
+        const expense = wrote.find((row) => row.as === "meal")!.id;
+        const pay = (amount: number) =>
+          actAs(rhea, [
+            { do: "add", kind: "money_out", with: { expense, amount, paid_on: TODAY } },
+          ]);
+        assert.strictEqual(yield* budgets(rhea), 0);
+        yield* pay(10);
+        assert.strictEqual(yield* budgets(rhea), 1);
+        const last = yield* pay(9);
+        assert.strictEqual(yield* budgets(rhea), 2);
+        assert.strictEqual(yield* budgets(dev), 0);
+        yield* actAs(rhea, [{ do: "reverse", id: last.wrote[0]!.id }]);
+        assert.strictEqual(yield* budgets(rhea), 1);
+        yield* TestClock.setTime(Date.UTC(2027, 0, 1, 10));
+        assert.strictEqual(yield* budgets(rhea), 0);
+      }).pipe(Effect.provide(makeLayer())),
+  );
+
+  it.effect(
     "what was late already in an imported list reminds nobody, what comes due after does",
     () =>
       Effect.gen(function* () {

@@ -54,9 +54,8 @@ import {
   figureRef,
   cardOf,
   blocksOf,
-  specOf,
+  listsFor,
   plainColumns,
-  linkedSpecs,
   paused,
   rowView,
   shutsParts,
@@ -303,7 +302,9 @@ const aboutView = (
   const asking = { ...askingOf(room), lookup };
   const begins = buttons
     .filter((button) => button.startsWith("add "))
-    .flatMap((button) => addDoable(asking, button.slice(4), about) ?? []);
+    .map((button) => button.slice(4))
+    .filter((of) => !paused(room, of))
+    .flatMap((of) => addDoable(asking, of, about) ?? []);
   const own = recordDoables(asking, about.kind, {
     own: true,
     first: buttons,
@@ -338,6 +339,16 @@ const aboutView = (
   };
   const belongs = (of: string, link: string) =>
     asks(of, link) ||
+    // An optional Space can add a total here, such as Spending adding a project's cost.
+    Object.values(kind.values).some(
+      ({ from, node }) =>
+        from === c.kinds[of]!.space &&
+        node.op === "agg" &&
+        node.fn === "sum" &&
+        !node.where &&
+        node.kind === of &&
+        node.link === link,
+    ) ||
     (home?.uses.includes(of) === true &&
       !Object.values(kind.fields).some(
         ({ name, ty }) => ty.t === "link" && ty.to === of && (about.cells[name] ?? null) !== null,
@@ -380,7 +391,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
   const opened = yield* openPage(room, input);
   if (opened === undefined) return;
   const { outline, screen, about, held } = opened;
-  const written = held.flatMap((one) => specOf(room, outline, one, about) ?? []);
+  const { buttons, written, linked } = listsFor(room, opened);
   const lead =
     written.find((spec) => mentionsMe(spec.list?.where)) ??
     written.find((spec) => room.c.kinds[spec.kind]!.waits.length > 0) ??
@@ -388,7 +399,6 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
   const specs = written.map((spec) =>
     spec === lead ? spec : { ...spec, size: Math.min(spec.size, NEXT_PAGE) },
   );
-  const linked = about === undefined ? [] : linkedSpecs(room, about, specs);
   const session = yield* CurrentReadSession;
   const uses = [
     ...[...specs, ...linked].flatMap((spec) =>
@@ -410,7 +420,6 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
   const blocks: Array<Drawn> = [];
   let leading: ReadonlyArray<string> = [];
   let seen = false;
-  const buttons = held.flatMap(({ block }) => block.buttons ?? []);
 
   const waits = (spec: ListSpec) =>
     room.c.kinds[spec.kind]!.waits.length > 0 &&

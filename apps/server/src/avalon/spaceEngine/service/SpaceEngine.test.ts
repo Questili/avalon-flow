@@ -191,6 +191,14 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
         linked.map((block) => (block._tag === "list" ? block.from : "")),
         ["Invoices", "Projects", "Tasks", "Deals"],
       );
+      const refreshed = yield* engine.list(as("rhea"), {
+        orgId,
+        space: "clients",
+        screen: whole.screen.id,
+        record: client,
+        block: "client.invoices",
+      });
+      assert.isFalse(refreshed.can.some((action) => action.id === "add"));
       // They say where one stands as that Space's own lists do: never "Open", and "Overdue" for an invoice.
       const stands = linked.flatMap((block) =>
         block._tag === "list" && ["invoices", "projects"].includes(block.kind)
@@ -229,6 +237,8 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
       const unsent = yield* page("rhea", "invoices", quote);
       assert.deepInclude(unsent.about?.row, { done: false });
       assert.isUndefined(unsent.about?.row.late);
+      assert.isTrue(unsent.about?.can.some((action) => action.id === "make_invoice"));
+      assert.isUndefined(addOn(unsent, "invoices"));
       yield* act("rhea", [
         {
           do: "move",
@@ -509,20 +519,40 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
       ]);
       const second = idOf(made, "second");
       const deal = yield* page("rhea", "deals", idOf(made, "deal"));
-      assert.strictEqual(startOn(deal, "projects", "client"), second);
-      assert.strictEqual(startOn(deal, "tasks", "client"), second);
+      for (const kind of ["projects", "tasks", "quotes", "invoices"]) {
+        assert.strictEqual(startOn(deal, kind, "client"), second, kind);
+        assert.strictEqual(startOn(deal, kind, "deal"), idOf(made, "deal"), kind);
+      }
       const asked = addOn(deal, "tasks")?.asks.find((one) => one.name === "client");
       assert.isUndefined(asked?.more, "what was taken over is in sight");
       const asha = yield* page("rhea", "clients", idOf(made, "asha"));
       assert.strictEqual(startOn(asha, "touches", "client"), second);
       const whole = yield* page("rhea", "projects", app);
-      assert.strictEqual(startOn(whole, "invoices", "client"), client);
+      for (const kind of ["tasks", "invoices"]) {
+        assert.strictEqual(startOn(whole, kind, "client"), client, kind);
+        assert.strictEqual(startOn(whole, kind, "project"), app, kind);
+      }
+      assert.strictEqual(startOn(whole, "expenses", "project"), app);
+      assert.isNull(startOn(whole, "expenses", "supplier"));
 
       // Dev leads the project and can't open its client.
       const his = yield* page("dev", "projects", app);
       assert.isDefined(addOn(his, "tasks"));
       noneHidden(his, [client]);
       assert.notStrictEqual(startOn(his, "tasks", "client"), second);
+
+      const store = yield* SpaceRecords.SpaceRecords;
+      yield* store.setRoles(orgId, {
+        space: "invoices",
+        person: "dev",
+        roles: ["project_lead"],
+        by: "rhea",
+      });
+      const draft = yield* act("dev", [
+        { do: "add", kind: "invoices", with: { what: "Design", project: app } },
+      ]);
+      assert.strictEqual(draft._tag, "refused");
+      noneHidden(draft, [client]);
     }).pipe(Effect.provide(layer)),
   );
 
@@ -781,8 +811,16 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
         const first = mine.about?.can[0]?.id;
         for (const kind of ["projects", "invoices", "tasks", "deals"]) {
           const offers = mine.about?.can.filter((one) => one.id === "add" && one.kind === kind);
-          const listed = mine.blocks.some((one) => one._tag === "list" && one.kind === kind);
-          assert.strictEqual((offers?.length ?? 0) + Number(listed), 1, kind);
+          assert.lengthOf(offers ?? [], 1, kind);
+          assert.isFalse(
+            mine.blocks.some(
+              (one) =>
+                one._tag === "list" &&
+                one.kind === kind &&
+                one.can.some((action) => action.id === "add"),
+            ),
+            kind,
+          );
           assert.strictEqual(startOn(mine, kind, "client"), fresh, kind);
         }
         // What the Space put first stays first, and the lists themselves stay away while empty.

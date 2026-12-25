@@ -224,6 +224,8 @@ export const drawQuickAdd = Effect.fn("SpaceSearch.drawQuickAdd")(function* (
         // Fill link to an ancestor of `about` or `link: any`.
         const targetId = field.type.kind === "any" ? about?.id : contextByKind.get(field.type.kind);
         if (targetId === undefined) return field;
+        // A project's client isn't the supplier on an expense for that project.
+        if (kind.d.takes?.bills?.from_link === field.name && targetId !== about?.id) return field;
         const title = titles.get(targetId);
         if (title === undefined) return field;
         notePrefilled(targetId);
