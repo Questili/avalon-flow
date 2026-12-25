@@ -85,6 +85,9 @@ import * as BillFiles from "../chat/AvalonAttachmentStore.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as Bills from "../bills/bills.ts";
 import { readSince } from "../bills/billMail/billCatchUp.ts";
+import type { BillCandidateReader } from "../bills/billMail/readBillCandidate.ts";
+import { AvalonDevFakes } from "./DevFakes.ts";
+import { avalonDevFakes, fakeBillCandidateReader } from "./DevFakeVendors.ts";
 import * as BillSenders from "../bills/billMail/billSenders.ts";
 import { makeGapCollector, makeQuietMailboxes } from "../spaceEngine/feeds/collectMail.ts";
 import { ensureFeedTables } from "../spaceEngine/feeds/schema.ts";
@@ -1059,9 +1062,12 @@ const watchMail = Effect.fn("test.watchMail")(function* () {
   );
   yield* sources.get("avalon-pulse-outside") ?? Effect.void;
 }, Effect.scoped);
-const arrivalSources = Effect.fn("test.arrivalSources")(function* () {
+const arrivalSources = Effect.fn("test.arrivalSources")(function* (
+  billCandidateReader: BillCandidateReader = fakeBillCandidateReader,
+) {
   const sources = new Map<string, Effect.Effect<void>>();
   yield* Layer.build(ArrivalFeed.liveLayer.pipe(Layer.provide(RoutineModel.layer))).pipe(
+    Effect.provideService(AvalonDevFakes, { ...avalonDevFakes({}), billCandidateReader }),
     Effect.provideService(Scheduler, {
       register: <E, R>(name: string, run: Effect.Effect<void, E, R>) =>
         Effect.gen(function* () {
@@ -1084,8 +1090,8 @@ const arrivalSources = Effect.fn("test.arrivalSources")(function* () {
   );
   return sources;
 });
-const arrivalTick = () =>
-  arrivalSources().pipe(Effect.map((sources) => sources.get("avalon-arrivals")!));
+const arrivalTick = (read?: BillCandidateReader) =>
+  arrivalSources(read).pipe(Effect.map((sources) => sources.get("avalon-arrivals")!));
 
 const gapTick = () =>
   arrivalSources().pipe(Effect.map((sources) => sources.get("avalon-mail-gaps")!));
@@ -4528,7 +4534,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
           assert.strictEqual(keyed(mail.id)[0]?.searchParams.get("format"), "metadata");
           assert.deepStrictEqual(
             yield* sql`SELECT address, seen_count AS count FROM avalon_bill_senders WHERE org_id = ${orgId}`,
-            [{ address: "no-reply@inkspot.example", count: 1 }],
+            [{ address: "no-reply@inkspot.example", count: 0 }],
           );
           assert.deepStrictEqual(
             yield* sql`SELECT message_id FROM avalon_bill_sender_mail WHERE org_id = ${orgId}`,
@@ -4636,6 +4642,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
           });
           yield* readMail(accounts);
           yield* readMail(hello);
+          yield* yield* arrivalTick();
           const rows = () => sql`SELECT address, state, seen_count AS count FROM avalon_bill_senders
         WHERE org_id = ${orgId} ORDER BY address`;
           assert.deepStrictEqual(yield* rows(), [{ address: from, state: "candidate", count: 1 }]);
@@ -4686,6 +4693,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
             headers: { "Auto-Submitted": "auto-generated" },
           });
         yield* readMail(connectionId);
+        yield* yield* arrivalTick();
         assert.deepStrictEqual(
           yield* sql`SELECT address, state, seen_count AS count FROM avalon_bill_senders
             WHERE org_id = ${orgId} ORDER BY address`,
@@ -4740,6 +4748,126 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
     return yield* sql<{ state: string; reason: string | null }>`SELECT state, reason
       FROM avalon_bill_mail ORDER BY queued_at, connection_id, message_id`;
   });
+  it.effect.each([
+    ["google", ACCOUNTS],
+    ["microsoft", HELLO],
+  ] as const)(
+    "checks each held PDF once before asking about a later bill on %s",
+    ([provider, to]) =>
+      setUp((fake) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const box = yield* connect(fake, provider, to);
+          yield* readMail(box);
+          yield* TestClock.adjust("1 minute");
+          const from = "mira@studio.example";
+          const mail = { to, from, authResults: [], files: pdfMail.files };
+          const contract = fake.deliver({
+            ...mail,
+            subject: "Your copy",
+            body: "Signed agreement attached.",
+            at: NOW + 1,
+          });
+          yield* readMail(box);
+          const seen: string[] = [];
+          const tick = yield* arrivalTick(({ text, files, subject }) => {
+            seen.push(subject);
+            return Effect.succeed(
+              text.includes("Signed agreement")
+                ? "other"
+                : files.includes("charges.pdf")
+                  ? "bill"
+                  : "unsure",
+            );
+          });
+          yield* tick;
+          assert.deepStrictEqual((yield* BillSenders.list(orgId, owner)).rows, []);
+          assert.deepStrictEqual(
+            yield* sql`SELECT verdict FROM avalon_bill_sender_mail WHERE message_id = ${contract.id}`,
+            [{ verdict: "other" }],
+          );
+          yield* TestClock.adjust("6 minutes");
+          const invoice = fake.deliver({
+            ...mail,
+            subject: "INV-204”\n\u202e “" + "x".repeat(120),
+            body: "For last month.",
+            at: NOW + 2,
+            files: [{ ...pdfMail.files[0]!, name: "charges.pdf" }],
+          });
+          yield* tick;
+          assert.lengthOf(seen, 2);
+          const [sender] = (yield* BillSenders.list(orgId, owner)).rows;
+          assert.include(sender, {
+            address: from,
+            seenCount: 1,
+            lastSeenAt: NOW + 2,
+            askedInChat: true,
+          });
+          const [card] = yield* sql<{
+            detail: string;
+          }>`SELECT json_extract(w.state_json, '$.detail') AS detail
+          FROM avalon_bill_senders s JOIN avalon_widgets w ON w.org_id = s.org_id AND w.widget_id = s.widget_id
+          WHERE s.org_id = ${orgId} AND s.address = ${from}`;
+          assert.match(card!.detail, /Subject “INV-204’ ’x+…”, 16 Nov\./u);
+          yield* BillSenders.decide(orgId, owner, from, "approved");
+          assert.deepStrictEqual(yield* sql`SELECT message_id FROM avalon_bill_mail`, [
+            { message_id: invoice.id },
+          ]);
+        }),
+      ),
+  );
+
+  it.effect(
+    "waits for a reader and only offers unsure mail with both automation and a bill subject",
+    () =>
+      setUp((fake) =>
+        Effect.gen(function* () {
+          const box = yield* connect(fake, "google", ACCOUNTS);
+          yield* readMail(box);
+          yield* TestClock.adjust("1 minute");
+          for (const [from, subject] of [
+            ["billing@a.example", "Invoice"],
+            ["billing@b.example", "Update"],
+            ["mira@c.example", "Invoice"],
+            ["mira@d.example", "Update"],
+            ["mira@e.example", "Update"],
+            ["mira@f.example", "Update"],
+            ["mira@g.example", "Update"],
+          ] as const)
+            fake.deliver({
+              to: ACCOUNTS,
+              from,
+              subject,
+              body: "See attached.",
+              files: pdfMail.files,
+              at: NOW + 1,
+              authResults: [],
+            });
+          const sql = yield* SqlClient.SqlClient;
+          let available = false;
+          const tick = yield* arrivalTick(() => Effect.succeed(available ? "unsure" : undefined));
+          yield* tick;
+          assert.deepStrictEqual((yield* BillSenders.list(orgId, owner)).rows, []);
+          assert.lengthOf(
+            yield* sql`SELECT 1 FROM avalon_bill_sender_mail WHERE check_after > 0`,
+            6,
+          );
+          available = true;
+          yield* TestClock.adjust("5 minutes");
+          yield* tick;
+          yield* TestClock.adjust("1 minute");
+          yield* tick;
+          assert.lengthOf(
+            yield* sql`SELECT 1 FROM avalon_bill_sender_mail WHERE verdict = 'unsure'`,
+            7,
+          );
+          const rows = (yield* BillSenders.list(orgId, owner)).rows;
+          assert.lengthOf(rows, 1);
+          assert.include(rows[0], { address: "billing@a.example", askedInChat: true });
+        }),
+      ),
+  );
+
   it.effect("offers a billing sender card for bills@ and keeps the owner's mail rule match", () =>
     setUp((fake) =>
       Effect.gen(function* () {

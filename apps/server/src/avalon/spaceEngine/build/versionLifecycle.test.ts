@@ -1463,7 +1463,7 @@ const OWNERS: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
   },
 };
 /** Where the newer text and the owner changed the same part, which their card has to say. */
-const BOTH: Readonly<Record<string, string>> = { bank: "stale on wallets" };
+const BOTH: Readonly<Record<string, string>> = { bank: "“stale” on wallets" };
 /** Lists each side added to: theirs keeps its own words, with what is new put in. */
 const JOINED = new Set(["screens.home.accounts.show"]);
 
@@ -1511,7 +1511,8 @@ it.effect.each(["bank", "spending"])(
       for (const [path, value] of theirs)
         if (!JOINED.has(path)) assert.deepEqual(partAt(now, path), value, path);
       const shown = partAt(now, "screens.home.accounts.show");
-      if (space === "bank") assert.deepEqual(shown, ["name", "bank", "branch", "balance", "as_of"]);
+      if (space === "bank")
+        assert.deepEqual(shown, ["name", "bank", "branch", "balance", "source", "as_of"]);
       // Everything they left alone reads as it does in the newer text.
       const left = patchBody(ready === undefined ? "" : nowReady(space), {
         set: Object.fromEntries(
@@ -1627,7 +1628,7 @@ it.effect(
       assert.isTrue(drafted.ok);
       assert.include(
         drafted.next,
-        "Stays as you have it: “on hold” on expenses and PO number on expenses.",
+        "Stays as you have it: “on hold” on expenses and “PO number” on expenses.",
       );
     }).pipe(Effect.provide(layer)),
 );
@@ -1721,9 +1722,17 @@ const movedCompany = (one: (typeof BEFORE)[number] = "before/bank.1"): ReadonlyA
 };
 
 it.effect.each([
-  { space: "bank", kind: "accounts", says: "Mail can now add bank alerts. None is read for them" },
-  { space: "spending", kind: "expenses", says: "New bills already paid are now kept under" },
-  { space: "invoices", kind: "invoices", says: "Adds second half charged as" },
+  {
+    space: "bank",
+    kind: "accounts",
+    says: "Mail can now add bank alerts, only from senders you turn on",
+  },
+  {
+    space: "spending",
+    kind: "expenses",
+    says: "A bill that comes in paid now also adds to payments made",
+  },
+  { space: "invoices", kind: "invoices", says: "“issue” works differently on invoices" },
   { space: "tasks", kind: "tasks", says: undefined },
 ])("a moved company that wrote nothing down is offered a newer $space", ({ space, kind, says }) =>
   Effect.gen(function* () {
@@ -1758,6 +1767,24 @@ it.effect.each([
       card.lines.join("\n"),
     );
     assert.isFalse(card.lines.some((line) => line.includes("can't name")));
+    if (space !== "bank") return;
+    // Our own words first, what mail may do in sight, and no name of what nobody is shown.
+    assert.deepEqual(card.says?.news, [
+      "Bank says where each balance is from, and you give your bank details only once.",
+      "Your balance can now stay up to date from your bank's emails.",
+    ]);
+    assert.sameMembers(
+      [...card.says!.itself],
+      [
+        "Your bank details are now shared with accounts.",
+        "Mail can now add bank alerts, only from senders you turn on under Manage, From mail.",
+      ],
+    );
+    assert.deepEqual(
+      card.says?.rest.map((one) => one.about),
+      [undefined, "Accounts", "Totals"],
+    );
+    assert.notMatch(JSON.stringify(card.says), /last mailed|by mail|stale|mail read/);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -1956,7 +1983,7 @@ it.effect(
         return (yield* build.askToPublish(rhea, "bank")).card;
       });
       yield* build.takeNewer(rhea, { space: "bank" });
-      assert.include((yield* lines).lines.join(" "), "Stays as you have it: stale");
+      assert.include((yield* lines).lines.join(" "), "Stays as you have it: “stale”");
       yield* build.patch(rhea, { space: "bank", set: { name: "Money box" } });
       assert.notInclude((yield* lines).lines.join(" "), "Stays as you have it");
       const { rev } = yield* build.draft(rhea, "bank");

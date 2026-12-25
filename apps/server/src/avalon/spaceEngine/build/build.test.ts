@@ -622,8 +622,8 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     const again = yield* call("space_publish_ask", { space: "visits", more: false });
     small(again.json.card);
     assert.deepStrictEqual(again.json.card, [
-      "Adds place to visits.",
-      "Whoever gets Sales will see all visits.",
+      "Adds “place” to visits.",
+      "Anyone you give the role Sales will see all visits.",
       "New rule: “Plan visits from today on.”",
       "Look at it first for the rest.",
     ]);
@@ -1030,20 +1030,20 @@ roles:
     "Changes what this rule checks: “Add a seat.”",
   ]);
   assert.deepStrictEqual(said('start: "8"', 'start: "10"'), [
-    "Changes how seats is filled in on jobs.",
+    "“seats” on jobs is filled in differently.",
   ]);
   assert.deepStrictEqual(said(", tap: true", ""), [
     "An agent can now use “hand back” on jobs without asking anyone.",
   ]);
   assert.deepStrictEqual(said("[what, seats]", "[what]"), [
-    "Zoya will no longer see seats on jobs.",
+    "Zoya will no longer see “seats” on jobs.",
   ]);
   // More of it on some records only, and then on the rest.
   const own = (first: string) =>
     `jobs: [{see: all, show: [${first}]}, {see: "seats > 9", show: [what, seats], do: [edit]}]`;
   assert.deepStrictEqual(said("jobs: {see: all, show: [what, seats]}", own("what")), [
     "Zoya can edit some jobs.",
-    "Zoya will no longer see seats on some jobs.",
+    "Zoya will no longer see “seats” on some jobs.",
   ]);
   const wider = cardLines({
     before: side(live.replace("jobs: {see: all, show: [what, seats]}", own("what"))),
@@ -1052,7 +1052,7 @@ roles:
     held,
     naming: { home: "INR" },
   });
-  assert.deepStrictEqual(wider.lines, ["Zoya will see seats on other jobs."]);
+  assert.deepStrictEqual(wider.lines, ["Zoya will see “seats” on other jobs."]);
   const fixed = "[what, seats], fixed: [seats], do: [add, edit]";
   const freed = cardLines({
     before: side(live.replace("[what, seats]", fixed)),
@@ -1061,7 +1061,7 @@ roles:
     held,
     naming: { home: "INR" },
   });
-  assert.deepStrictEqual(freed.lines, ["Zoya can change seats on jobs."]);
+  assert.deepStrictEqual(freed.lines, ["Zoya can change “seats” on jobs."]);
   assert.deepStrictEqual(said("name: Jobs", "name: Work"), [
     "Changes only words or how pages are laid out.",
   ]);
@@ -1105,14 +1105,41 @@ figures:
     assert.deepStrictEqual(problems, []);
     return sideOf(c!, sources);
   };
-  const said = (after: ReturnType<typeof side>) =>
-    cardLines({ before: side(live), after, look: [], held, naming: { home: "INR" } }).lines;
+  const said = (after: ReturnType<typeof side>) => {
+    const { lines, says } = cardLines({
+      before: side(live),
+      after,
+      look: [],
+      held,
+      naming: { home: "INR" },
+      news: ["Our own words for it."],
+    });
+    // Whatever lets someone or the Space do more is in sight, however long the rest is.
+    const folded = says.rest.flatMap((one) => one.lines);
+    assert.deepStrictEqual(
+      lines.filter((line) => !says.who.includes(line) && !says.itself.includes(line)),
+      lines.filter((line) => line.includes("works differently")),
+    );
+    assert.strictEqual(folded.length, lines.length - says.who.length - says.itself.length);
+    return lines;
+  };
   const changed = (from: string, to: string) => {
     assert.include(live, from);
     return said(side(live.replaceAll(from, to)));
   };
+  // A change nothing here can name is never behind our own words.
+  const unnamed = cardLines({
+    before: side(live),
+    after: { ...side(live), def: { ...side(live).def, unheard_of: true } as never },
+    look: [],
+    held,
+    naming: { home: "INR" },
+    news: ["Our own words for it."],
+  });
+  assert.deepStrictEqual(unnamed.says.goes, unnamed.lines);
+  assert.match(unnamed.lines.join(), /can't name\. Look at it first/);
   assert.deepStrictEqual(changed(", tap: true", ""), [
-    "An agent can now set bank on sales without asking anyone.",
+    "An agent can now set “bank” on sales without asking anyone.",
   ]);
   assert.deepStrictEqual(changed("    posted: true\n", ""), [
     "An agent can now add payments without asking anyone.",
@@ -1122,7 +1149,7 @@ figures:
     "Sales at “shut” can now be changed or removed.",
   ]);
   assert.deepStrictEqual(changed(`{name: "'Shut'"}`, `{name: "'Open to all'"}`), [
-    "“shut” does something different on sales.",
+    "“shut” works differently on sales.",
   ]);
   const everybody = changed("{see: all, show: [name, stage]}", "{see: all, do: [add, edit, shut]}");
   assert.include(everybody[0], "P0, P1, P2, P3, P4, P5, P6 and 3 others will see");
@@ -1167,22 +1194,22 @@ it("a card for a changed Space says what is new to its people, and nothing that 
       naming: { home: "INR" },
     }).lines;
   const lines = [
-    "Adds deposit, deposit back and the stage “not chasing” to loans, and the total deposits.",
+    "Adds “deposit”, “deposit back” and the stage “not chasing” to loans, and the total “deposits”.",
     "Tells you when a loan is 2 days late.",
     "Only loans at “returned” and where “deposit” is 0 now count as finished.",
   ];
   // Nobody holds the role yet: what it will show is said of whoever gets it.
   assert.deepStrictEqual(said([]), [
     lines[0]!,
-    "Whoever gets Team will see deposit and deposit back on loans.",
+    "Anyone you give the role Team will see “deposit” and “deposit back” on loans.",
     ...lines.slice(1),
   ]);
   assert.deepStrictEqual(said(["all: loans/team"]), [
-    "Everyone will see deposit and deposit back on loans.",
+    "Everyone will see “deposit” and “deposit back” on loans.",
     ...lines,
   ]);
   assert.deepStrictEqual(said([], next, live), [
-    "Removes the stage “not chasing”, deposit and deposit back on loans, and the total deposits.",
+    "Removes the stage “not chasing”, “deposit” and “deposit back” on loans, and the total “deposits”.",
     "Stops: Tells you when a loan is 2 days late.",
     "Only loans at “returned” now count as finished.",
   ]);
@@ -1236,7 +1263,7 @@ screens:
     assert.deepStrictEqual(problems, []);
     return sideOf(c!, sources);
   };
-  const { lines, brief } = cardLines({
+  const { lines, brief, says } = cardLines({
     before: side(live),
     after: side(next),
     look: [],
@@ -1246,15 +1273,30 @@ screens:
   const both = [
     "Zoya can use “hand out” and “hasn't left yet” on pieces.",
     "Removed rule: “Nothing goes out on a Sunday.”",
-    "Adds tag and day rate to gear, and the view “Out now”.",
+    "Adds “tag” and “day rate” to gear, and the view “Out now”.",
     "New rule: “Say what it is and when it is due.”",
   ];
   assert.deepStrictEqual(brief, [...both, "Look at it first for the rest."]);
   assert.deepStrictEqual(lines, [
     ...both,
     "Rule replaced: “Say what it is.”",
-    "Changes how type is filled in on gear.",
+    "“type” on gear is filled in differently.",
   ]);
+  // With room, each is under what it answers, and the small print under what it is about.
+  assert.deepStrictEqual(says, {
+    news: [
+      "Adds “tag” and “day rate” to gear.",
+      "Adds the view “Out now”.",
+      "New rule: “Say what it is and when it is due.”",
+    ],
+    goes: [],
+    who: both.slice(0, 2),
+    itself: [],
+    rest: [
+      { about: "Pieces", lines: ["Rule replaced: “Say what it is.”"] },
+      { about: "Gear", lines: ["“type” is filled in differently."] },
+    ],
+  });
 });
 
 it("names everything a role isn't shown on what it opens, money first", () => {
@@ -1301,7 +1343,7 @@ ${viewer}`;
     "Dev will see all candidates. Can't see pay offered, interview notes and why turned down.",
   ]);
   assert.deepStrictEqual(said(good, hiring(sees("all"))).lines, [
-    "Dev will see pay offered, interview notes, why turned down and notes on candidates.",
+    "Dev will see “pay offered”, “interview notes”, “why turned down” and “notes” on candidates.",
   ]);
   // Given to someone who opens them already, a second role says only what it adds.
   const rates = `${good}  rates:
@@ -1318,22 +1360,22 @@ ${viewer}`;
     }).lines[0];
   assert.strictEqual(
     given("zoya: hiring/hiring_viewer"),
-    "Zoya will see pay offered on candidates.",
+    "Zoya will see “pay offered” on candidates.",
   );
   assert.strictEqual(
     given("all: hiring/hiring_viewer"),
-    "Zoya will see pay offered on candidates.",
+    "Zoya will see “pay offered” on candidates.",
   );
   assert.strictEqual(
     given(),
     "Zoya will see all candidates. That includes pay offered. Can't see interview notes, why turned down and notes.",
   );
   assert.deepStrictEqual(said(hiring(sees("all")), good).lines, [
-    "Dev will no longer see pay offered, interview notes, why turned down and notes on candidates.",
+    "Dev will no longer see “pay offered”, “interview notes”, “why turned down” and “notes” on candidates.",
   ]);
   const more = "      phone: {type: text}\n      email: {type: text}\n";
   assert.deepStrictEqual(said(good, hiring(sees("[name, stage]"), more)).lines, [
-    "Adds phone and email to candidates.",
+    "Adds “phone” and “email” to candidates.",
     "Dev can't see phone and email on candidates.",
   ]);
   // More than a line holds is counted, never left out.
@@ -1384,7 +1426,7 @@ roles:
     });
   assert.deepStrictEqual(said(live, next, ["all: team", "zoya: rates"]).lines, [
     "Everyone will see all bookings.",
-    "Zoya will no longer see day rate on freelancers.",
+    "Zoya will no longer see “day rate” on freelancers.",
     "Adds bookings.",
   ]);
   // One role may shrink while another still gives the same.
@@ -1392,19 +1434,23 @@ roles:
   const twice = live.replace("[name, day_rate]", "[name, trade, day_rate]");
   assert.deepStrictEqual(
     said(twice, twice.replace("[name, trade]", "[name]"), ["all: team", "zoya: rates"]).lines,
-    ["Everyone but Zoya will no longer see trade on freelancers."],
+    ["Everyone but Zoya will no longer see “trade” on freelancers."],
   );
   assert.deepStrictEqual(said(live, less, ["zoya: team", "dev: team"]).lines, [
-    "Zoya and Dev will no longer see trade on freelancers.",
+    "Zoya and Dev will no longer see “trade” on freelancers.",
   ]);
   const six = ["zoya", "dev", "ines", "omar", "asha", "ravi"].map((one) => `${one}: team`);
-  assert.deepStrictEqual(said(live, less, six), {
-    lines: ["Zoya, Dev, Ines, Omar, Asha and Ravi will no longer see trade on freelancers."],
-    brief: [
-      "Zoya, Dev and 4 others will no longer see trade on freelancers.",
-      "Look at it first for the rest.",
-    ],
-  });
+  const { lines, brief } = said(live, less, six);
+  assert.deepStrictEqual(
+    { lines, brief },
+    {
+      lines: ["Zoya, Dev, Ines, Omar, Asha and Ravi will no longer see “trade” on freelancers."],
+      brief: [
+        "Zoya, Dev and 4 others will no longer see “trade” on freelancers.",
+        "Look at it first for the rest.",
+      ],
+    },
+  );
   // More for everyone, and for one of them more again.
   const more = live
     .replace("[name, trade], do: []", "[name, trade], do: [add]")
@@ -1419,7 +1465,7 @@ roles:
     said(editor, editor.replace("[name], do: [edit]", "[name, day_rate], do: [edit]"), [
       "zoya: rates",
     ]).lines,
-    ["Zoya will see day rate on freelancers and can change day rate on freelancers."],
+    ["Zoya will see “day rate” on freelancers and can change “day rate” on freelancers."],
   );
   // All of them, then only some.
   const some = live.replace(
@@ -1496,11 +1542,11 @@ roles:
     "Zoya can use “reopen” on orders.",
   ]);
   assert.deepStrictEqual(said("fixed: [place], ", "", ...both), [
-    "Everyone can change place on orders.",
+    "Everyone can change “place” on orders.",
   ]);
   assert.deepStrictEqual(
     said("stage], do: [shut]", "stage], in_full: [spent], do: [shut]", ...both),
-    ["Zoya will see spent on orders, counting what they can't open."],
+    ["Zoya will see “spent” on orders, counting what they can't open."],
   );
   // Another role shows the step on their own orders alone.
   assert.deepStrictEqual(said("[name, holder, stage]", "[name, holder]", ...both), [
@@ -1508,11 +1554,11 @@ roles:
   ]);
   assert.deepStrictEqual(said('"holder = me"', "all", ...both), [
     "Everyone but Zoya will see all orders and can edit and use “shut” on other orders. Can't see spent.",
-    "Zoya will see place on other orders and can edit other orders.",
+    "Zoya will see “place” on other orders and can edit other orders.",
   ]);
   // Nobody has the role that changes, or nobody has any.
   assert.deepStrictEqual(said("do: [shut]", "do: [shut, reopen]", "all: shop/desk"), [
-    "Whoever gets Lead can use “reopen” on orders.",
+    "Anyone you give the role Lead can use “reopen” on orders.",
   ]);
 });
 
@@ -1688,7 +1734,7 @@ it("a card names a kind or a detail for someone exactly when what they really se
       let waiting: string[] = [];
       for (const item of seen.split(/, | and /).filter(Boolean)) {
         const [, word = "", on] =
-          /^(?:all |some |their own )?(?:other )?(\w+)(?: on (?:some |other |their own )?(\w+))?$/.exec(
+          /^(?:all |some |their own )?(?:other )?“?(\w+)”?(?: on (?:some |other |their own )?(\w+))?$/.exec(
             item,
           )!;
         if (KINDS.includes(word)) kinds.add(word);

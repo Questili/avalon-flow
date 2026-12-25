@@ -7,6 +7,8 @@ import {
   avalonCompanyDraftEdit,
   avalonCompanyDraftOf,
   avalonCompanyEditSections,
+  avalonCompanyFirstFields,
+  avalonCompanyNamed,
   avalonCompanyInput,
   type AvalonCompanyFieldId,
 } from "@t3tools/client-runtime/avalon/avalonCompanyProfile";
@@ -14,9 +16,10 @@ import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
 import { avalonNow } from "@t3tools/client-runtime/avalon/avalonNow";
 import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import type { AvalonCompanyProfile } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useState, type ComponentType } from "react";
 
+import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -103,6 +106,9 @@ function CompanyForm(props: Editing) {
   const [draft, setDraft] = useState(opened);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [all, setAll] = useState(false);
+  const m = useMessages();
+  const first = all ? null : avalonCompanyFirstFields(profile, draft, m);
   const leave = useAvalonAskBeforeDiscard(avalonFormTyped(opened, draft));
   const change = (id: AvalonCompanyFieldId, value: string | boolean) => {
     setDraft(avalonCompanyDraftEdit(draft, id, value));
@@ -111,7 +117,12 @@ function CompanyForm(props: Editing) {
   const save = async () => {
     const checked = avalonCompanyInput(orgId, profile, draft);
     setProblem(checked.ok ? null : Object.values(checked.problems).join("\n"));
-    if (!checked.ok) return;
+    if (!checked.ok) {
+      const { problems } = checked;
+      // A problem is never left behind the fold.
+      if (first?.some((field) => problems[field.id] !== undefined) !== true) setAll(true);
+      return;
+    }
     const { input } = checked;
     if (input !== null) {
       setSaving(true);
@@ -129,15 +140,25 @@ function CompanyForm(props: Editing) {
   };
   return (
     <FormShell
-      title={AVALON_COMPANY_SETTINGS.editTitle}
+      title={
+        avalonCompanyNamed(profile)
+          ? AVALON_COMPANY_SETTINGS.editTitle
+          : m(AVALON_COMPANY.firstTitle)
+      }
       submit={AVALON_COMPANY.save}
       saving={saving}
       canSave
       problem={problem}
       onSave={() => void save()}
     >
-      {avalonCompanyEditSections(profile, draft).map((section) => (
-        <ListSection key={section.title} title={section.title}>
+      {(first === null
+        ? avalonCompanyEditSections(profile, draft)
+        : [{ title: null, fields: first }]
+      ).map((section) => (
+        <ListSection
+          key={section.title}
+          {...(section.title === null ? {} : { title: section.title })}
+        >
           {section.fields.map((field) =>
             field.choice ? (
               <ListChoiceRow
@@ -180,6 +201,15 @@ function CompanyForm(props: Editing) {
                 onChangeText={(text) => change(field.id, text)}
               />
             ),
+          )}
+          {first === null ? null : (
+            <ListActionRow
+              tone="accent"
+              label={m(AVALON_COMPANY.moreDetails)}
+              icon="chevron.down"
+              disabled={saving}
+              onPress={() => setAll(true)}
+            />
           )}
         </ListSection>
       ))}

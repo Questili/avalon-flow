@@ -5,6 +5,10 @@ type Update = readonly [revision: string, line: string | null];
 /** Newest first. Prepend the definition's hash and what changed for people, or null for no visible change. */
 export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>>> = {
   bank: [
+    [
+      "ffdaa3063cbe3c4c",
+      msg("Bank says where each balance is from, and you give your bank details only once."),
+    ],
     ["75bf576828a61791", null],
     ["a9054ddc66292699", null],
     ["4a36cc0b31d7715a", msg("Your balance can now stay up to date from your bank's emails.")],

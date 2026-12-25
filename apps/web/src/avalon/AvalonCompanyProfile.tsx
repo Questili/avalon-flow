@@ -5,6 +5,8 @@ import {
   AVALON_COMPANY_SETTINGS,
   avalonCompanyCountrySuggestion,
   avalonCompanyEditSections,
+  avalonCompanyFirstFields,
+  avalonCompanyNamed,
   avalonCompanyDraftEdit,
   avalonCompanyDraftOf,
   avalonCountryName,
@@ -24,7 +26,8 @@ import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms"
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { AvalonCompanyProfile } from "@t3tools/contracts";
-import { useId, useState } from "react";
+import { PlusIcon } from "lucide-react";
+import { useId, useRef, useState } from "react";
 
 import { useSearchableSetting } from "../components/settings/settingsSearch";
 import { Button } from "../components/ui/button";
@@ -143,8 +146,8 @@ function Profile(
       label: row.label,
       ...(row.missing && row.id === "country" && waiting
         ? { attention: m(AVALON_COMPANY.countryRequired) }
-        : row.missing && row.id === "legalName"
-          ? { attention: m(AVALON_COMPANY.templateName) }
+        : row.missing && row.id === "legalName" && !avalonCompanyNamed(profile)
+          ? { attention: m(AVALON_COMPANY.nameNeeded) }
           : {}),
       value: row.missing ? (
         <span className="text-muted-foreground">{row.value}</span>
@@ -214,6 +217,31 @@ function Profile(
   );
 }
 
+/** The same form over whatever needs a detail, such as a page about to go out. */
+export function AvalonCompanyDetailsDialog(
+  props: AvalonWorkTarget & {
+    /** `saved` once something was sent, so what stands under it can be read again. */
+    readonly onClose: (saved: boolean) => void;
+  },
+) {
+  const { environmentId, orgId, onClose } = props;
+  const { state, refresh } = useAvalonCompanyProfile(props, true);
+  const saved = useRef(false);
+  if (state._tag !== "ready") return null;
+  return (
+    <ProfileDialog
+      environmentId={environmentId}
+      orgId={orgId}
+      profile={state.value}
+      onRefresh={() => {
+        saved.current = true;
+        refresh();
+      }}
+      onClose={() => onClose(saved.current)}
+    />
+  );
+}
+
 /** Every detail in one form, in the order an invoice needs them. */
 function ProfileDialog(
   props: AvalonWorkTarget & {
@@ -235,10 +263,18 @@ function ProfileDialog(
   );
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [all, setAll] = useState(false);
+  const m = useMessages();
+  const first = all ? null : avalonCompanyFirstFields(profile, draft, m);
   const save = async () => {
     const checked = avalonCompanyInput(orgId, profile, draft);
     setProblem(null);
-    if (!checked.ok) return setProblems(checked.problems);
+    if (!checked.ok) {
+      const { problems } = checked;
+      // A problem is never left behind the fold.
+      if (first?.some((field) => problems[field.id] !== undefined) !== true) setAll(true);
+      return setProblems(problems);
+    }
     setProblems({});
     const { input } = checked;
     if (input === null) return props.onClose();
@@ -253,10 +289,13 @@ function ProfileDialog(
     props.onClose();
   };
   const suggestion = avalonCompanyCountrySuggestion(draft, region, waiting);
-  const m = useMessages();
   return (
     <AvalonSettingsFormDialog
-      title={AVALON_COMPANY_SETTINGS.editTitle}
+      title={
+        avalonCompanyNamed(profile)
+          ? AVALON_COMPANY_SETTINGS.editTitle
+          : m(AVALON_COMPANY.firstTitle)
+      }
       submitLabel={AVALON_COMPANY_SETTINGS.save}
       busy={saving}
       problem={problem}
@@ -264,11 +303,16 @@ function ProfileDialog(
       onSubmit={() => void save()}
       onClose={props.onClose}
     >
-      {avalonCompanyEditSections(profile, draft).map((section) => (
+      {(first === null
+        ? avalonCompanyEditSections(profile, draft)
+        : [{ title: null, fields: first }]
+      ).map((section) => (
         <fieldset key={section.title} className="flex flex-col gap-3">
-          <legend className="pb-2 text-xs font-medium text-muted-foreground">
-            {section.title}
-          </legend>
+          {section.title === null ? null : (
+            <legend className="pb-2 text-xs font-medium text-muted-foreground">
+              {section.title}
+            </legend>
+          )}
           {section.fields.map((field) => {
             if (field.choice)
               return (
@@ -283,14 +327,12 @@ function ProfileDialog(
             const fieldProblem = problems[field.id];
             const help =
               fieldProblem === undefined ? (
-                field.id === "country" ? (
+                field.id === "country" && first === null ? (
                   waiting ? (
                     m(AVALON_COMPANY.countryRequired)
                   ) : (
                     AVALON_COMPANY_SETTINGS.countryHelp
                   )
-                ) : field.id === "legalName" ? (
-                  m(AVALON_COMPANY.templateName)
                 ) : undefined
               ) : (
                 <span className="text-destructive-foreground">{fieldProblem}</span>
@@ -359,6 +401,19 @@ function ProfileDialog(
           })}
         </fieldset>
       ))}
+      {first === null ? null : (
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost"
+          className="self-start"
+          disabled={saving}
+          onClick={() => setAll(true)}
+        >
+          <PlusIcon />
+          {m(AVALON_COMPANY.moreDetails)}
+        </Button>
+      )}
     </AvalonSettingsFormDialog>
   );
 }

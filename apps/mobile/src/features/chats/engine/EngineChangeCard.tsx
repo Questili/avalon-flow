@@ -1,0 +1,252 @@
+import { AVALON_ENGINE_CHANGE_COPY as COPY } from "@t3tools/client-runtime/avalon/engine/changeCopy";
+import {
+  avalonChangeCard,
+  type AvalonChangeGroup,
+} from "@t3tools/client-runtime/avalon/engine/changeCard";
+import { AVALON_DRAFT_DISCARD } from "@t3tools/client-runtime/avalon/engine/drafts";
+import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
+import type { AvalonEnginePublishCard } from "@t3tools/contracts";
+import { useGT, useMessages } from "gt-react-native";
+import { useState, type ReactNode } from "react";
+import { View } from "react-native";
+
+import { SymbolView } from "../../../components/ui/AppSymbol";
+import { AppText as Text } from "../../../components/ui/AppText";
+import { Button } from "../../../components/ui/Button";
+import { ListActionRow } from "../../../components/ui/ListActionRow";
+import { ListSection } from "../../../components/ui/ListSection";
+import { Notice } from "../../../components/ui/Notice";
+import { Progress } from "../../../components/ui/Progress";
+import { Menu } from "../components/AvalonMenu";
+import { AVALON_ACTION_ICONS } from "../components/avalonMenus";
+import { AvalonWorkTextField } from "../components/AvalonWorkPieces";
+import { EngineNeedRow } from "./EngineNeedRow";
+
+/** The ways out of a change that waits; a new Space has its own on its page. */
+export interface EngineChangeOuts {
+  /** Who made it, where that is someone else. */
+  readonly by: string | null;
+  readonly onLater: () => void;
+  /** Null where this phone may not. */
+  readonly onDiscard: (() => void) | null;
+}
+
+/** Read as one text, so no line is a row of its own. */
+export function EngineChangeLines(props: { readonly lines: ReadonlyArray<string> }) {
+  if (props.lines.length === 0) return null;
+  return (
+    <View className="gap-1.5 px-4 py-3">
+      {props.lines.map((line) => (
+        <Text key={line} textRole="body" className="text-foreground">
+          {line}
+        </Text>
+      ))}
+    </View>
+  );
+}
+
+function ChangeGroups(props: { readonly groups: ReadonlyArray<AvalonChangeGroup> }) {
+  return props.groups.map(({ title, lines }) => (
+    <ListSection key={title} {...(title === null ? {} : { title })}>
+      <EngineChangeLines lines={lines} />
+    </ListSection>
+  ));
+}
+
+function ChangeHeading(props: { readonly title: string; readonly by: string | null | undefined }) {
+  return (
+    <View className="gap-0.5 px-2">
+      <Text accessibilityRole="header" textRole="headline" className="text-foreground">
+        {props.title}
+      </Text>
+      {props.by == null ? null : (
+        <Text textRole="footnote" className="text-foreground-muted">
+          {props.by}
+        </Text>
+      )}
+    </View>
+  );
+}
+
+/** One act, Later, and the rest under "…", as every card that asks has them. */
+function EngineChangeBar(props: {
+  readonly outs: EngineChangeOuts | null;
+  readonly blocked: boolean;
+  readonly onWhy?: (() => void) | undefined;
+  /** The act. */
+  readonly children?: ReactNode;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const { outs, onWhy, blocked } = props;
+  const attributes = { disabled: blocked };
+  const actions = [
+    ...(onWhy === undefined
+      ? []
+      : [{ id: "why", title: m(COPY.sayWhy), image: AVALON_ACTION_ICONS.edit, attributes }]),
+    ...(outs === null || outs.onDiscard === null
+      ? []
+      : [
+          {
+            id: "discard",
+            title: m(AVALON_DRAFT_DISCARD.action),
+            image: AVALON_ACTION_ICONS.remove,
+            attributes: { ...attributes, destructive: true },
+          },
+        ]),
+  ];
+  return (
+    <View className="flex-row flex-wrap items-center gap-2">
+      {props.children}
+      {outs === null ? null : (
+        <>
+          <Button size="compact" tone="outline" label={m(COPY.later)} onPress={outs.onLater} />
+          {actions.length === 0 ? null : (
+            <Menu
+              accessible
+              accessibilityRole="button"
+              accessibilityLabel={gt`More`}
+              actions={actions}
+              onPressAction={({ nativeEvent }) =>
+                nativeEvent.event === "why" ? onWhy?.() : outs.onDiscard?.()
+              }
+            >
+              <View className="size-11 items-center justify-center android:size-12">
+                <SymbolView
+                  name="ellipsis"
+                  size={18}
+                  tintColorClassName="accent-icon-muted"
+                  type="monochrome"
+                />
+              </View>
+            </Menu>
+          )}
+        </>
+      )}
+    </View>
+  );
+}
+
+/** A change nobody can put live yet, under the same title and over the same ways out as its card. */
+export function EngineChangeWaits(props: {
+  readonly name: string;
+  readonly outs: EngineChangeOuts;
+  readonly online: boolean;
+  readonly busy: boolean;
+  readonly say: string;
+  /** How far the host is with trying it, from 0 to 1. */
+  readonly checked?: number | undefined;
+  /** The one way on, if any. */
+  readonly act?: { readonly label: string; readonly run: () => void } | undefined;
+}) {
+  const m = useMessages();
+  const { act, checked, online } = props;
+  return (
+    <View className="gap-4">
+      <ChangeHeading title={m(COPY.changesIn(props.name))} by={props.outs.by} />
+      <View className="gap-3 px-2">
+        <Text accessibilityLiveRegion="polite" textRole="body" className="text-foreground-muted">
+          {online ? props.say : m(AVALON_ENGINE_PAGE_COPY.needsAConnection)}
+        </Text>
+        {online && checked !== undefined ? <Progress value={checked} label={props.say} /> : null}
+      </View>
+      <EngineChangeBar outs={props.outs} blocked={props.busy || !online}>
+        {act === undefined ? null : (
+          <Button
+            size="compact"
+            tone="primary"
+            label={act.label}
+            disabled={!online}
+            loading={props.busy}
+            onPress={act.run}
+          />
+        )}
+      </EngineChangeBar>
+    </View>
+  );
+}
+
+const NOTE_MAX = 200;
+
+/** What an owner reads before the tap: what is new, what goes, who can do more, and the rest folded. */
+export function EnginePublish(props: {
+  readonly card: AvalonEnginePublishCard;
+  readonly busy: boolean;
+  readonly online: boolean;
+  /** Whether this phone may publish Spaces. */
+  readonly mayPublish: boolean;
+  /** Why the last try didn't go through. */
+  readonly problem: string | null;
+  /** It is no longer the card they tapped. */
+  readonly moved?: boolean;
+  readonly outs?: EngineChangeOuts;
+  /** Opens Connections, for an app this Space needs. */
+  readonly onConnect: () => void;
+  readonly onPublish: (card: AvalonEnginePublishCard, why: string | undefined) => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const { busy, card, mayPublish, online, outs = null, problem } = props;
+  const [why, setWhy] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const { title, act, groups, more } = avalonChangeCard(m, card);
+  return (
+    <View className="gap-4">
+      <ChangeHeading title={title} by={outs?.by} />
+      {props.moved === true ? <Notice message={m(COPY.moved)} /> : null}
+      <ChangeGroups groups={groups} />
+      {card.connects.length === 0 ? null : (
+        <ListSection>
+          {card.connects.map((need) => (
+            <EngineNeedRow key={need.need} need={need} onConnect={props.onConnect} />
+          ))}
+        </ListSection>
+      )}
+      {more.length === 0 ? null : (
+        <ListSection>
+          <ListActionRow
+            icon={open ? "chevron.down" : "chevron.right"}
+            label={m(COPY.all)}
+            onPress={() => setOpen(!open)}
+          />
+        </ListSection>
+      )}
+      {open ? <ChangeGroups groups={more} /> : null}
+      {why === null ? null : (
+        <ListSection>
+          <AvalonWorkTextField
+            label={m(COPY.why)}
+            value={why}
+            maxLength={NOTE_MAX}
+            wraps
+            autoFocus
+            disabled={busy || !mayPublish}
+            onChangeText={setWhy}
+          />
+        </ListSection>
+      )}
+      {problem === null ? null : <Notice tone="danger" message={problem} />}
+      {online && mayPublish ? null : (
+        <Text textRole="footnote" className="px-2 text-foreground-muted">
+          {online
+            ? gt`Use a phone where you signed in as an owner to publish.`
+            : m(AVALON_ENGINE_PAGE_COPY.needsAConnection)}
+        </Text>
+      )}
+      <EngineChangeBar
+        outs={outs}
+        blocked={busy || !online}
+        onWhy={mayPublish && why === null ? () => setWhy("") : undefined}
+      >
+        <Button
+          size="compact"
+          tone="primary"
+          label={act}
+          disabled={!online || !mayPublish}
+          loading={busy}
+          onPress={() => props.onPublish(card, why?.trim() || undefined)}
+        />
+      </EngineChangeBar>
+    </View>
+  );
+}

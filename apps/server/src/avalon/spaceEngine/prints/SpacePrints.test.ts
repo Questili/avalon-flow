@@ -56,6 +56,7 @@ import {
   readProfile,
   setPrintLook,
   setProfile,
+  UNNAMED_ORG,
 } from "../../work/companyProfile.ts";
 import { makeSpaceBuild, SpaceBuildHost } from "../build/build.ts";
 import { sqlDrafts } from "../build/drafts.ts";
@@ -1423,6 +1424,40 @@ describe("SpacePrints", () => {
       yield* act(rhea, [{ do: "move", id: id("quote"), by: "send" }]);
       yield* company({ address: "2 Main St" });
       assert.deepStrictEqual((yield* page(id("quote"))).company.address, ["1 Main St"]);
+    }).pipe(Effect.provide(makeFullLayer())),
+  );
+
+  it.effect("a page given out before the company had a name carries the one it has since", () =>
+    Effect.gen(function* () {
+      const { invoiceId } = yield* seedCompany();
+      yield* (yield* SqlClient.SqlClient)`UPDATE avalon_orgs SET name = ${UNNAMED_ORG}`;
+      const company = (patch: ProfilePatch) =>
+        setProfile(orgId, { _tag: "person", personId: rhea.personId }, patch, undefined);
+      const bank = { accountName: null, accountNumber: null, ifsc: null, upi: null };
+      yield* company({ legalName: null, tradeName: null, address: null, bank });
+      yield* act(rhea, [
+        { do: "move", id: invoiceId, by: "issue", with: { issued: "2026-11-20" } },
+      ]);
+      const prints = yield* SpacePrints.SpacePrints;
+      const page = Effect.gen(function* () {
+        const { lacks } = yield* prints.print([rhea], {
+          orgId,
+          space: "invoices",
+          record: invoiceId,
+        });
+        const { company: from, pay } = lastSheet!.data;
+        return { name: from.name, address: from.address, pay, lacks };
+      });
+      const bare = yield* page;
+      assert.deepStrictEqual([bare.address, bare.pay], [[], []]);
+      assert.deepStrictEqual(bare.lacks, ["name", "address", "account"]);
+
+      const account = { accountName: "Harbour LLP", accountNumber: "111222" };
+      yield* company({ legalName: "Harbour LLP", address: "1 Hill Road", bank: account });
+      const filled = yield* page;
+      assert.deepStrictEqual([filled.name, filled.address], ["Harbour LLP", ["1 Hill Road"]]);
+      assert.include(filled.pay.join(), "111222");
+      assert.isUndefined(filled.lacks);
     }).pipe(Effect.provide(makeFullLayer())),
   );
 

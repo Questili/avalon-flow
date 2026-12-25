@@ -167,6 +167,11 @@ export const AvalonEngineDoable = Schema.Struct({
    * for this person, and then `what` is "95 fees".
    */
   adds: Schema.optional(Schema.Struct({ what: Words, count: Schema.optional(NonNegativeInt) })),
+  /**
+   * On a final step of a kind that asks up front whose or what it is, but can go without: "Client".
+   * On the record's own page only while all of those are empty, and then `labels` names them.
+   */
+  blanks: Schema.optional(Schema.Struct({ labels: Schema.optional(Schema.Array(Words)) })),
   /** By the stage it left, the move this person can take it back with at once. */
   back: Schema.optional(Schema.Record(Schema.String, Name)),
   /** By the stage it left, a short sequence of one-tap moves back when no single move returns. */
@@ -542,6 +547,21 @@ export const AvalonEngineCheckProgress = Schema.Union([
 ]);
 export type AvalonEngineCheckProgress = typeof AvalonEngineCheckProgress.Type;
 
+/** The lines of a change's card, by what they answer. Whatever isn't there has nothing to say. */
+export const AvalonEngineChangeSays = Schema.Struct({
+  /** What is new: a ready-made update's own words, which the apps translate, or what was asked for. */
+  news: Schema.Array(Words),
+  /** What is removed, moved or needs a look. */
+  goes: Schema.Array(Words),
+  /** Who sees or does more or less than before, people and agents alike. */
+  who: Schema.Array(Words),
+  /** What it does by itself from then on. */
+  itself: Schema.Array(Words),
+  /** The rest, by what it is about: nothing here lets anyone do more, removes, sends or spends. */
+  rest: Schema.Array(Schema.Struct({ about: Schema.optional(Words), lines: Schema.Array(Words) })),
+});
+export type AvalonEngineChangeSays = typeof AvalonEngineChangeSays.Type;
+
 /** What an owner reads before the tap. Written by the host from the definition, never by an agent. */
 export const AvalonEnginePublishCard = Schema.Struct({
   draftId: Schema.String,
@@ -557,6 +577,8 @@ export const AvalonEnginePublishCard = Schema.Struct({
   itself: Schema.Array(Words),
   /** Outside apps it needs. */
   connects: Schema.Array(AvalonEngineNeed),
+  /** `lines` of a change to a live Space, sorted. Absent on a new Space and from older hosts. */
+  says: Schema.optional(AvalonEngineChangeSays),
 });
 export type AvalonEnginePublishCard = typeof AvalonEnginePublishCard.Type;
 export const AvalonEngineDraftView = Schema.Struct({

@@ -203,12 +203,16 @@ describe("a GitHub username", () => {
 });
 
 describe("avalonOwnerToName", () => {
-  it("asks only the owner, and only while nobody has said their name", () => {
+  it("asks only an owner nobody has named, once a teammate would read it", () => {
     const asha = profile.personId;
     const unnamed = { ...profile, displayName: AVALON_OWNER_NAME_UNSET };
-    const held = { profiles: [unnamed], ownerPersonId: asha };
+    const mira = { ...profile, personId: AvalonPersonId.make("mira") };
+    const held = { profiles: [unnamed, mira], ownerPersonId: asha };
     expect(avalonOwnerToName(held, asha)).toBe(unnamed);
-    expect(avalonOwnerToName({ ...held, profiles: [profile] }, asha)).toBeNull();
+    expect(avalonOwnerToName({ ...held, profiles: [profile, mira] }, asha)).toBeNull();
+    expect(avalonOwnerToName({ ...held, profiles: [unnamed] }, asha)).toBeNull();
+    const left = { ...mira, removed: true as const };
+    expect(avalonOwnerToName({ ...held, profiles: [unnamed, left] }, asha)).toBeNull();
     expect(
       avalonOwnerToName({ ...held, ownerPersonId: AvalonPersonId.make("rhea") }, asha),
     ).toBeNull();

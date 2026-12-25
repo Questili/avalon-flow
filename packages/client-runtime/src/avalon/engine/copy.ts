@@ -90,6 +90,7 @@ export const AVALON_ENGINE_COPY = {
   someStay: msg("Some changes stay."),
   adds: (what: string) => msg`Adds ${{ what }}.`,
   addsNone: msg("Nothing to add."),
+  stillEmpty: (what: string) => msg`Still empty: ${{ what }}.`,
   notNow: msg("This can't be done now."),
 };
 

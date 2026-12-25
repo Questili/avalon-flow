@@ -245,6 +245,8 @@ export function EngineMore(props: {
   readonly size?: "icon-xs" | "icon-sm";
   readonly onRun: (can: AvalonEngineDoable) => void;
   readonly prints?: ReadonlyArray<AvalonEnginePrintOption>;
+  /** Its kind prints one page, which "Print" alone names. */
+  readonly solePrint?: boolean;
   readonly kindLabel?: string;
   /** The steps its kind has. */
   readonly stages: AvalonEngineCard["kinds"][number]["stages"];
@@ -305,7 +307,7 @@ export function EngineMore(props: {
         {prints.map((option) => (
           <MenuItem key={`print:${option.id}`} onClick={() => props.onPrint?.(option)}>
             <ACTION_ICONS.print />
-            {avalonPrintLabel(option, prints.length === 1, props.kindLabel, m)}
+            {avalonPrintLabel(option, props.solePrint === true, props.kindLabel, m)}
           </MenuItem>
         ))}
         {onPin === undefined ? null : (

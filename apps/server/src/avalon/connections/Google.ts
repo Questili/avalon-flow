@@ -800,7 +800,7 @@ const google: MailVendor = {
   attachment: attachmentOf,
   message: (context, messageId) =>
     api(context, `${GMAIL}/messages/${encodeURIComponent(messageId)}`, { format: "full" }).pipe(
-      Effect.map(messageOf(context.mailbox.account, true)),
+      Effect.map(messageOf(context.mailbox.account, true, true)),
       Effect.catchIf(
         (error) => answeredWith(error, 404),
         () => Effect.succeed(null),

@@ -358,19 +358,15 @@ function AvalonJoinedName(props: {
   const canEdit = useAtomValue(avalonClient.profileUpdate.permissionAtom(props.environmentId));
   const { held } = useAvalonProfiles(joined ? props.environmentId : null, props.orgId);
   const mine = held?.profiles.find((profile) => profile.personId === props.personId) ?? null;
-  const asked = useAtomSet(dismissAvalonOnboardingAtom);
-  if (!joined || mine === null) return null;
+  // An owner's own phone has no name to confirm: `AvalonOwnerName` asks when a teammate reads it.
+  if (!joined || mine === null || held?.ownerPersonId === props.personId) return null;
   if (canEdit && mine.canEdit !== false) {
     return (
       <AvalonJoinSetupSheet
         environmentId={props.environmentId}
         orgId={props.orgId}
         profile={mine}
-        onDone={() => {
-          if (avalonOwnerToName(held, props.personId) !== null)
-            asked(avalonOwnerNameAskedKey(props.environmentId, props.orgId, props.personId));
-          setJoined(null);
-        }}
+        onDone={() => setJoined(null)}
       />
     );
   }
@@ -404,7 +400,6 @@ function AvalonOwnerName(props: {
   readonly profiles: AvalonPeopleProfilesResult | null;
 }) {
   const { environmentId, orgId, personId } = props;
-  const joined = useAtomValue(avalonJoinedNameAtom) === environmentId;
   const canEdit = useAtomValue(avalonClient.profileUpdate.permissionAtom(environmentId));
   const dismissed = useAtomValue(avalonOnboardingDismissedAtom);
   const dismiss = useAtomSet(dismissAvalonOnboardingAtom);
@@ -414,11 +409,7 @@ function AvalonOwnerName(props: {
   const key = avalonOwnerNameAskedKey(environmentId, orgId, personId);
   const profile = avalonOwnerToName(props.profiles, personId);
   const due =
-    profile !== null &&
-    canEdit &&
-    !joined &&
-    AsyncResult.isSuccess(dismissed) &&
-    !dismissed.value.has(key);
+    profile !== null && canEdit && AsyncResult.isSuccess(dismissed) && !dismissed.value.has(key);
   if (step === "waiting" && due && focused) setStep("asking");
   if (step !== "asking" || profile === null) return null;
   return (
