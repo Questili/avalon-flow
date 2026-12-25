@@ -195,6 +195,11 @@ cp -a "$BACKUP_DIR_PATH" "$HOME/bad-fifo"
 mkfifo "$HOME/bad-fifo/userdata/named-pipe"
 set +e; (restore_main "$HOME/bad-fifo" --replace-existing); echo "bad_fifo=$?"; set -e
 
+# 8. A copy cut off on its way here: the database came, an attachment didn't
+cp -a "$BACKUP_DIR_PATH" "$HOME/bad-cut"
+rm "$HOME/bad-cut/userdata/attachments/att-test-1.pdf"
+set +e; (restore_main "$HOME/bad-cut" --replace-existing); echo "bad_cut=$?"; set -e
+
 echo "live_after=$(sqlite3 -readonly "$HOME/.t3/userdata/statev2.sqlite" "SELECT title FROM avalon_records WHERE record_id='rec-1';")"
 echo "calls_total=$([ -f "$HOME/calls" ] && wc -l <"$HOME/calls" || echo 0)"
 echo "recovery_dirs=$(ls -1d "$HOME/.t3"/before-restore-* 2>/dev/null | wc -l)"
@@ -209,6 +214,10 @@ echo "stage_leftovers=$(ls -1d "$HOME/.t3"/.restore-stage.* 2>/dev/null | wc -l)
       expect(out, said).toContain("bad_settings_link=1");
       expect(out, said).toContain("bad_nested_link=1");
       expect(out, said).toContain("bad_fifo=1");
+      expect(out, said).toContain("bad_cut=1");
+      expect(said).toContain(
+        "Files missing or not the size they were: 1, such as userdata/attachments/att-test-1.pdf. Nothing was changed.",
+      );
       expect(out, said).toContain("live_after=UNTOUCHED_LIVE");
       expect(out, said).toContain("calls_total=0");
       expect(out, said).toContain("recovery_dirs=0");
@@ -307,7 +316,7 @@ echo "enables_after_nostart=$(grep -c ' enable ' "$HOME/calls" || true)"
   );
 
   it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
-    "refuses a backup with newer migration heads than the installed build, and notes when a backup is older",
+    "refuses a backup with newer migration heads than the installed build, and notes when a backup is older or its account had another home",
     () => {
       const { out, stdout, said, status } = onFakeHost(String.raw`
 # 1. Newer Avalon migration head (99999 > 294)
@@ -323,9 +332,11 @@ set +e; (restore_main "$HOME/newer-t3" --replace-existing); echo "newer_t3=$?"; 
 echo "calls_after_newer=$([ -f "$HOME/calls" ] && wc -l <"$HOME/calls" || echo 0)"
 echo "stage_leftovers=$(ls -1d "$HOME/.t3"/.restore-stage.* 2>/dev/null | wc -l)"
 
-# 3. Older migration head (290 < 294) succeeds and prints a note
+# 3. Older migration head (290 < 294) succeeds and prints a note, as does an account that had another home
 cp -a "$BACKUP_DIR_PATH" "$HOME/older-avalon"
-sqlite3 "$HOME/older-avalon/userdata/statev2.sqlite" "UPDATE avalon_sql_migrations SET migration_id = 290 WHERE migration_id = 294;"
+rm "$HOME/older-avalon/files.txt" # As in a copy an older backup.sh made.
+sqlite3 "$HOME/older-avalon/userdata/statev2.sqlite" "UPDATE avalon_sql_migrations SET migration_id = 290 WHERE migration_id = 294;
+  CREATE TABLE projection_projects (workspace_root TEXT); INSERT INTO projection_projects VALUES ('/home/kin/.t3/userdata/kin/org-1/lead');"
 restore_main "$HOME/older-avalon" --replace-existing
 echo "older_avalon=$?"
 `);
@@ -336,6 +347,8 @@ echo "older_avalon=$?"
       expect(out, said).toContain("stage_leftovers=0");
       expect(out, said).toContain("older_avalon=0");
       expect(stdout).toMatch(/80\/K290.*80\/K294.*migrate forward/);
+      expect(stdout).toContain("this copy has no list of its files");
+      expect(stdout).toMatch(/lived in \/home\/kin, .* As root: ln -sT \S+ \/home\/kin\n/);
     },
   );
 
@@ -378,6 +391,18 @@ echo "carried_status=$([ -e "$HOME/.t3/userdata/avalon-backup-status.json" ] && 
       const { out, stdout, said, status } = onFakeHost(String.raw`
 sqlite3 "$HOME/.t3/userdata/statev2.sqlite" "UPDATE avalon_records SET title = 'BEFORE_SWAP' WHERE record_id = 'rec-1';"
 
+# 0. TERM while it copies, beside what a killed run left: nothing changes, it says so, and no copy stays.
+mkdir -p "$HOME/.t3/.restore-stage.killed/stage/userdata/secrets"
+set +e
+(
+  cp() { command cp "$@"; kill -TERM "$BASHPID"; }
+  restore_main "$BACKUP_DIR_PATH" --replace-existing
+)
+echo "early_status=$?"
+set -e
+echo "live_after_early=$(sqlite3 -readonly "$HOME/.t3/userdata/statev2.sqlite" "SELECT title FROM avalon_records WHERE record_id='rec-1';")"
+echo "stage_after_early=$(ls -1d "$HOME/.t3"/.restore-stage.* 2>/dev/null | wc -l)"
+
 # 1. TERM arrives right between the two renames: Recovery directory is printed first,
 #    HUP/INT/TERM are held across both renames so new data lands intact, no orphaned stage.
 set +e
@@ -417,6 +442,10 @@ echo "live_after_failed_swap=$(sqlite3 -readonly "$HOME/.t3/userdata/statev2.sql
 )
 `);
       expect(status, said).toBe(0);
+      expect(out, said).toContain("early_status=1");
+      expect(said).toContain("stopped before any data was changed. Run the same command again.");
+      expect(out, said).toContain("live_after_early=BEFORE_SWAP");
+      expect(out, said).toContain("stage_after_early=0");
       expect(out, said).toContain("signal_status=143");
       expect(stdout).toMatch(/Recovery directory: .+\/before-restore-/);
       expect(out, said).toContain("live_after_signal=INVENTED_ROW_PRIVATE_NOTE");

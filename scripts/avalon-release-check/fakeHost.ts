@@ -84,6 +84,9 @@ sqlite3 "$DB" "
   INSERT INTO avalon_sql_migrations VALUES (294, 'UnifiedStorage');
   CREATE TABLE avalon_records (record_id TEXT PRIMARY KEY, title TEXT NOT NULL);
   INSERT INTO avalon_records VALUES ('rec-1', 'INVENTED_ROW_PRIVATE_NOTE');
+  -- As a Space keeps its records: a computed column beside a CHECK.
+  CREATE TABLE avalon_k_1 (rid INTEGER PRIMARY KEY, kind INTEGER GENERATED ALWAYS AS (1) VIRTUAL, f_1 INTEGER CHECK (abs(f_1) <= 9007199254740991)) STRICT;
+  INSERT INTO avalon_k_1 (rid, f_1) VALUES (1, 4200);
   CREATE TABLE avalon_blob_refs (org_id TEXT, ref_kind TEXT, ref_key TEXT, sha256 TEXT, scope_id TEXT, bytes INTEGER, made_at INTEGER);
   INSERT INTO avalon_blob_refs VALUES ('org-1', 'file', 'file-1', '$FILE_SHA', NULL, 33, 1700000000000);
   CREATE TABLE avalon_memory_slots (org_id TEXT, scope_id TEXT, path TEXT, sha256 TEXT, bytes INTEGER, updated_at INTEGER);

@@ -347,7 +347,7 @@ AVALON_BACKUP_DEST=/mnt/backup/avalon
 
 The destination must be a mounted volume of its own: `backup.sh` refuses one on the same filesystem as `~/.t3`, or on `/`, which is what an unmounted mountpoint looks like. The encryption override doesn't skip that check.
 
-Each run first removes copies older than 14 days, so a volume that filled up makes its own room, but always keeps the newest copy `restore.sh` would accept, with every file it names. If no copy passes, it removes none and says so in the journal. The backup leaves out logs, caches, the `statev2.sqlite.failed-*` databases rolled-back updates left, and the `statev2.sqlite.after-move-*` ones `--undo-move` set aside.
+Each run first removes copies older than 14 days, so a volume that filled up makes its own room, but always keeps the newest copy `restore.sh` would accept, with every file it names. If no copy passes, it removes none and says so in the journal. It refuses a destination whose newest copy is another company's (another `environment-id`), so give each host a folder of its own. The backup leaves out logs, caches, the `statev2.sqlite.failed-*` databases rolled-back updates left, and the `statev2.sqlite.after-move-*` ones `--undo-move` set aside.
 
 #### To another server
 
