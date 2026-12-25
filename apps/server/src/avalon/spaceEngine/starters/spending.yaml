@@ -970,3 +970,25 @@ examples:
           add: money_out,
           with: { expense: paper, how: company paid, amount: 2350, paid_on: 2026-12-22 },
         }
+  - say: Meera keeps a club's spending for its owner. She adds the electricity bill, puts its amount right and pays it, voids one added twice, and cancels the newspaper.
+    today: 2026-12-22
+    me: meera
+    people: { rhea: owner, meera: spending_keeper }
+    steps:
+      - {
+          add: expenses,
+          as: power,
+          with: { what: Electricity, amount: 2400, category: utilities, bought: 2026-12-19 },
+        }
+      - { edit: power, with: { amount: 2450 } }
+      - { add: expenses, as: twice, with: { what: Hall hire, amount: 900, bought: 2026-12-20 } }
+      - { expect: { to_pay: 3350 } }
+      - { move: twice, by: void }
+      - {
+          add: money_out,
+          with: { expense: power, how: company paid, amount: 2450, paid_on: 2026-12-21 },
+        }
+      - { add: subscriptions, as: paper, with: { what: Newspaper, amount: 300, cycle: monthly } }
+      - { expect: { subscriptions_a_month: 300 } }
+      - { move: paper, by: cancel }
+      - { expect: { to_pay: 0, spent: 2450, subscriptions_a_month: 0, power.status: paid } }

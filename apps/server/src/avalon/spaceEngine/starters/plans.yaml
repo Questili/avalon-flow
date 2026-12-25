@@ -1410,3 +1410,18 @@ examples:
       - { move: ten, by: reach }
       - { add: numbers, as: visitors, with: { name: Visitors }, who: dev }
       - { add: readings, with: { number: visitors, at: "2026-12-22T00:00", value: 1200 }, who: dev }
+  - say: Ravi keeps a school's dates for its owner. He adds the safety check, moves it by a day, and marks it done. One marked not applicable by mistake he opens again.
+    today: 2026-12-22
+    me: ravi
+    people: { rhea: owner, ravi: dates_keeper }
+    steps:
+      - { add: dates, as: check, with: { what: Safety check, due: 2026-12-20 } }
+      - { expect: { check.late: "yes" } }
+      - { edit: check, with: { due: 2026-12-23 } }
+      - { move: check, by: start }
+      - { move: check, by: file }
+      - { expect: { check.stage: filed, check.late: "no" } }
+      - { add: dates, as: visit, with: { what: Inspection, due: 2026-12-30 }, who: rhea }
+      - { move: visit, by: skip }
+      - { move: visit, by: reopen }
+      - { expect: { visit.stage: upcoming } }

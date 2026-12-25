@@ -274,6 +274,10 @@ choose **Give to everyone**, **Give to someone** or **×** beside a name. **Ever
 team, and whoever joins later. Agents and guests are never part of it. In a Space that holds others,
 a role given there is given in each of them that has it.
 
+Someone can run a ready-made Space without being an owner. In Spending, **Spending keeper** adds,
+changes and pays bills and subscriptions. In Plans, **Dates keeper** does the same for dates. Neither
+sees or makes a record **Owners only**.
+
 To see it person by person, open someone under **Settings → Team** and look at **Spaces**. Or ask
 your Chief of staff in your own chat ("give Zoya the team role in Equipment loans", "give everyone
 Bookings") and tap the confirmation card.
