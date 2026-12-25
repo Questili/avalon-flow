@@ -689,7 +689,7 @@ describe("a Space's import and export", () => {
       minor,
       ...more,
     });
-    const passwords: Array<string | undefined> = [];
+    const asked: Array<Parameters<AvalonMailActs["ownLines"]>[1]> = [];
     const sent: Array<Parameters<AvalonMailActs["ownLinesAdd"]>[0]> = [];
     const acts: AvalonMailActs = {
       own: true,
@@ -702,27 +702,33 @@ describe("a Space's import and export", () => {
       turn: async () => null,
       items: async () => null,
       item: async () => null,
-      ownLines: async (_data, password) => {
-        passwords.push(password);
+      ownLines: async (_data, how) => {
+        asked.push(how);
+        const { password, dates } = how;
         if (password !== "river-9") return { _tag: "password", wrong: password !== undefined };
+        if (dates === undefined)
+          return { _tag: "dates", text: "12/02/2026", dmy: "2026-02-12", mdy: "2026-12-02" };
         return {
           _tag: "lines",
           currency: "INR",
           currencies: ["INR", "USD"],
           check: "It adds up to its totals.",
-          left: 2,
+          seen: ["ride"],
           lines: [
             line(1, "Figma", 126_850, { said: "yes" }),
             line(2, "Cloudloft", -25_000),
-            line(3, "Orbit Cabs", 25_000, { counted: "seen", like: "Ride" }),
+            line(3, "Orbit Cabs", 25_000, { counted: true, like: "Ride" }),
             line(4, "Petal & Stem", 90_000, { said: "no" }),
+            line(70, "Autopay", -500_000, { own: true }),
             ...Array.from({ length: 60 }, (_, at) => line(at + 5, `Shop ${at}`, 1_000)),
           ],
         };
       },
       ownLinesAdd: async (picked) => {
         sent.push(picked);
-        return sent.length === 1 ? { _tag: "counted", lines: [1] } : { _tag: "added", count: 1 };
+        return sent.length === 1
+          ? { _tag: "counted", lines: [1], seen: ["ride", "new"] }
+          : { _tag: "added", count: 1 };
       },
     };
     await using screen = await render(
@@ -751,7 +757,14 @@ describe("a Space's import and export", () => {
     await screen.getByRole("button", { name: "Open it" }).click();
     await screen.getByLabelText(/That password didn't open november.pdf/).fill("river-9");
     await screen.getByRole("button", { name: "Open it" }).click();
-    expect(passwords).toEqual([undefined, "river-1", "river-9"]);
+    // Its days read two ways, so they are asked about, with the password still in hand.
+    await screen.getByRole("button", { name: "Dec 2, 2026" }).click();
+    expect(asked).toEqual([
+      {},
+      { password: "river-1" },
+      { password: "river-9" },
+      { password: "river-9", dates: "mdy" },
+    ]);
 
     // Only the shop they always say yes to is ticked. The amounts wait for their currency.
     const figma = screen.getByRole("checkbox", { name: /Figma/ });
@@ -762,6 +775,7 @@ describe("a Space's import and export", () => {
     await expect.element(screen.getByText("Orbit Cabs", { exact: true })).not.toBeInTheDocument();
     await screen.getByRole("button", { name: "Already added: 1" }).click();
     await expect.element(screen.getByText("Already there: Ride")).toBeVisible();
+    await expect.element(screen.getByText("Not payments to a shop: 1")).toBeVisible();
     await expect.element(screen.getByText("Shop 59", { exact: true })).not.toBeInTheDocument();
     await screen.getByRole("button", { name: "Show 12 more" }).click();
     await expect.element(screen.getByText("Shop 59", { exact: true })).toBeVisible();
@@ -772,9 +786,11 @@ describe("a Space's import and export", () => {
     await screen.getByRole("button", { name: "Add 1 (₹1,268.50)" }).click();
     await expect.element(screen.getByText("Added: 1")).toBeVisible();
     expect(sent.map(({ lines, known }) => [lines.map((one) => one.shop), known])).toEqual([
-      [["Figma", "Cloudloft"], ["seen"]],
-      [["Figma"], ["seen"]],
+      [["Figma", "Cloudloft"], ["ride"]],
+      [["Figma"], ["ride", "new"]],
     ]);
+    // The host sees the lines they left as well: a record that came since may be one of those.
+    expect(sent.map(({ rest }) => rest.length)).toEqual([63, 64]);
     expect(sent[0]!.requestId).not.toBe(sent[1]!.requestId);
   });
 

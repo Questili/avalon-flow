@@ -41,6 +41,10 @@ export type StoredItem = {
   readonly tries: number;
   /** Whom its person paid, when what became of it was their word on that. */
   readonly shop: string | null;
+  /** What of it a mail or a statement printed, kept to know the same payment again. */
+  readonly minor: number | null;
+  readonly currency: string | null;
+  readonly day: string | null;
 };
 
 /** Made here, not in a numbered migration, so branches adding their own don't collide. */
@@ -88,6 +92,7 @@ export const ensureFeedTables = Effect.fn("SpaceFeeds.ensureTables")(function* (
     ["avalon_engine_feed_items", "shop", "TEXT"],
     ["avalon_engine_feed_items", "minor", "INTEGER"],
     ["avalon_engine_feed_items", "currency", "TEXT"],
+    ["avalon_engine_feed_items", "day", "TEXT"],
   ] as const) {
     const [had] = yield* sql`SELECT 1 FROM pragma_table_info(${table}) WHERE name = ${column}`;
     if (had === undefined)

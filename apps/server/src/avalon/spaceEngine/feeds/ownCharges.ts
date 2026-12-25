@@ -354,7 +354,11 @@ export const openTo = (asker: SpaceAsker) => (ids: ReadonlyArray<string>) =>
   asker.store.titles(asker.org, asker.who, ids);
 type Opens = ReturnType<typeof openTo>;
 /** How far a record is like this charge, or undefined when it can't be the same. */
-const likeness = (charge: Charge, one: BillNear) => {
+type Near = Pick<
+  BillNear,
+  "recordId" | "title" | "vendor" | "minor" | "currency" | "payer" | "days"
+>;
+const likeness = (charge: Charge, one: Near) => {
   const { minor } = one;
   if (minor === null || (one.payer !== null && one.payer !== charge.person)) return undefined;
   const isAlike = mayBeOneShop(charge.shop, one.vendor ?? one.title);
@@ -375,16 +379,19 @@ const likeness = (charge: Charge, one: BillNear) => {
     : undefined;
 };
 
+/** Why an item is no longer added: its person took its record back. */
+export const TAKEN_OUT = "You took it out.";
 /** A statement gives the day a charge was posted, some days after it was made. */
 const POSTED = 5;
 /** What a person picked from a statement is kept beside their senders, and read by nothing. */
 export const isStatementFeed = (feedId: string) => feedId.startsWith("lines_");
 const daysFrom = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / DAY_MS;
 
-type Edge = { readonly id: string; readonly tier: number; readonly apart: number };
+/** `rank`: how unlikely, by the name and money first and then by the days between. */
+type Edge = { readonly id: string; readonly rank: number };
 /**
  * Gives as many lines a record as can have one, each record to one line: a line that finds its
- * record taken moves the other to another of its own. Surer likenesses are settled first.
+ * record taken moves the other to another of its own. The likeliest are settled first.
  */
 const matchLines = (edges: ReadonlyArray<ReadonlyArray<Edge>>, order: ReadonlyArray<number>) => {
   const of = new Map<number, string>();
@@ -393,8 +400,8 @@ const matchLines = (edges: ReadonlyArray<ReadonlyArray<Edge>>, order: ReadonlyAr
     of.set(at, id);
     by.set(id, at);
   };
-  const place = (at: number, tier: number, tried: Set<string>): boolean => {
-    const mine = edges[at]!.filter((edge) => edge.tier <= tier && !tried.has(edge.id));
+  const place = (at: number, rank: number, tried: Set<string>): boolean => {
+    const mine = edges[at]!.filter((edge) => edge.rank <= rank && !tried.has(edge.id));
     const free = mine.find((edge) => !by.has(edge.id));
     if (free !== undefined) {
       take(at, free.id);
@@ -403,35 +410,64 @@ const matchLines = (edges: ReadonlyArray<ReadonlyArray<Edge>>, order: ReadonlyAr
     for (const { id } of mine) {
       if (tried.has(id)) continue;
       tried.add(id);
-      if (!place(by.get(id)!, tier, tried)) continue;
+      if (!place(by.get(id)!, rank, tried)) continue;
       take(at, id);
       return true;
     }
     return false;
   };
-  for (const tier of [0, 1, 2]) for (const at of order) if (!of.has(at)) place(at, tier, new Set());
+  const ranks = [...new Set(edges.flat().map((edge) => edge.rank))].toSorted((a, b) => a - b);
+  for (const rank of ranks) for (const at of order) if (!of.has(at)) place(at, rank, new Set());
   return of;
 };
 
 /**
  * Which record each line of a statement already is, by its place, and every record any of them may
- * be. One record is one line only, so two rides of one price are two.
+ * be. One record is one line only, so two rides of one price are two. `out`: lines they took out.
  */
 export const countedLines = Effect.fn("SpaceFeeds.countedLines")(function* (
   orgId: AvalonOrgId,
   target: OwnTarget,
-  /** `own`: likely no payment, so only a record of the same name counts, and only one left over. */
-  lines: ReadonlyArray<Charge & { readonly own?: boolean | undefined }>,
+  /**
+   * `own`: likely no payment, so only a record of the same name counts, and only one left over.
+   * `turn`: whose turn to keep a record comes first. `picked`: what they took out doesn't stop it.
+   */
+  lines: ReadonlyArray<
+    Charge & {
+      readonly own?: boolean | undefined;
+      readonly turn?: number;
+      readonly picked?: boolean;
+    }
+  >,
   opens: Opens,
-  /** Records they had in sight as they picked. */
-  isKnown: (record: string) => boolean = () => false,
 ) {
+  const sql = yield* SqlClient.SqlClient;
   const days = lines.map((line) => line.day).toSorted();
   const [first, last] = [days[0], days.at(-1)];
   if (first === undefined || last === undefined)
-    return { counted: new Map<number, string>(), near: [] };
-  const byDay = new Map<string, Array<BillNear>>();
+    return { counted: new Map<number, string>(), out: new Set<number>(), near: [] };
+  const byDay = new Map<string, Array<Near>>();
   const [from, to] = [addDays(first, -POSTED), addDays(last, DAYS)];
+  const person = lines[0]!.person;
+  // What they took out stands for its line too, or that line takes the record of another.
+  const out = new Map(
+    (yield* sql<{
+      item: string;
+      shop: string;
+      minor: number;
+      currency: string;
+      day: string;
+    }>`SELECT i.item_id AS item, i.shop, i.minor, i.currency, i.day
+      FROM avalon_engine_feed_items i JOIN avalon_engine_feeds f USING (org_id, feed_id)
+      WHERE i.org_id = ${orgId} AND f.person_id = ${person} AND i.state = 'skipped'
+        AND i.why = ${TAKEN_OUT} AND i.shop IS NOT NULL AND i.minor IS NOT NULL
+        AND i.day BETWEEN ${from} AND ${to}`).map((row) => [`out:${row.item}`, row]),
+  );
+  for (const [recordId, { shop, day, minor, currency }] of out)
+    byDay.set(day, [
+      ...(byDay.get(day) ?? []),
+      { recordId, title: shop, vendor: shop, minor, currency, payer: person, days: [day] },
+    ]);
   for (const one of yield* billsNear(orgId, systemWho(), target, from, to))
     for (const day of new Set(one.days)) byDay.set(day, [...(byDay.get(day) ?? []), one]);
   const edges = lines.map((line) => {
@@ -440,25 +476,54 @@ export const countedLines = Effect.fn("SpaceFeeds.countedLines")(function* (
       for (const one of byDay.get(addDays(line.day, apart)) ?? []) {
         const like = likeness(line, one);
         if (like === undefined || (line.own === true && !like.isAlike)) continue;
-        const edge = {
-          id: like.id,
-          tier: like.isAlike ? (like.isSameMoney ? 0 : 1) : 2,
-          apart: Math.abs(apart),
-        };
-        if (edge.apart < (found.get(like.id)?.apart ?? Infinity)) found.set(like.id, edge);
+        if (out.has(like.id) && !like.isSure) continue;
+        const kind = out.has(like.id) ? 3 : like.isAlike ? (like.isSameMoney ? 0 : 1) : 2;
+        // It is made before it is posted, so a record of a later day is the less likely one.
+        const rank = kind * 10 + (apart > 0 ? apart * 2 : -apart);
+        if (rank < (found.get(like.id)?.rank ?? Infinity))
+          found.set(like.id, { id: like.id, rank });
       }
-    return [...found.values()].toSorted((a, b) => a.tier - b.tier || a.apart - b.apart);
+    return [...found.values()].toSorted((a, b) => a.rank - b.rank);
   });
-  const open = yield* opens([...new Set(edges.flat().map((one) => one.id))]);
+  const open = yield* opens([
+    ...new Set(edges.flat().flatMap((one) => (out.has(one.id) ? [] : [one.id]))),
+  ]);
   const order = lines
-    .map((line, at) => ({ at, day: line.day, own: line.own === true }))
-    .toSorted((a, b) => Number(a.own) - Number(b.own) || a.day.localeCompare(b.day))
+    .map((line, at) => ({
+      at,
+      day: line.day,
+      turn: (line.turn ?? 0) * 2 + Number(line.own === true),
+    }))
+    .toSorted((a, b) => a.turn - b.turn || a.day.localeCompare(b.day))
     .map((one) => one.at);
-  const counted = matchLines(
-    edges.map((all) => all.filter(({ id }) => open.has(id) && !isKnown(id))),
-    order,
-  );
-  return { counted, near: [...open.keys()] };
+  const all = [
+    ...matchLines(
+      edges.map((some, at) =>
+        some.filter(({ id }) => (out.has(id) ? lines[at]!.picked !== true : open.has(id))),
+      ),
+      order,
+    ),
+  ];
+  return {
+    counted: new Map(all.filter(([, id]) => !out.has(id))),
+    out: new Set(all.flatMap(([at, id]) => (out.has(id) ? [at] : []))),
+    near: [...open.keys()],
+  };
+});
+
+/** Whether another sender, or a statement, told of this very money and they took it out. */
+export const tookOut = Effect.fn("SpaceFeeds.tookOut")(function* (
+  orgId: AvalonOrgId,
+  { person, shop, day, minor, currency, feedId }: Charge & { readonly feedId: string },
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ shop: string }>`SELECT i.shop FROM avalon_engine_feed_items i
+    JOIN avalon_engine_feeds f USING (org_id, feed_id)
+    WHERE i.org_id = ${orgId} AND f.person_id = ${person} AND i.feed_id <> ${feedId}
+      AND i.state = 'skipped' AND i.why = ${TAKEN_OUT} AND i.minor = ${minor}
+      AND i.currency = ${currency} AND i.shop IS NOT NULL
+      AND i.day BETWEEN ${addDays(day, -DAYS)} AND ${addDays(day, POSTED)}`;
+  return rows.some((row) => isOneShop(shop, row.shop));
 });
 
 /**

@@ -63,6 +63,7 @@ export const AVALON_ENGINE_MAIL_COPY = {
   whichDay: (day: string) => msg`Its days read two ways. Which day is “${{ day }}”?`,
   whichCurrency: msg("Which currency is it in?"),
   refund: msg({ context: "a line of a statement, the shop gave money back" })`Refund`,
+  tookOutBefore: msg("You took it out before"),
   addedMeanwhile: msg("Added by now, maybe from another mail"),
   countedMeanwhile: msg(
     "Nothing was added yet. Some of these were added meanwhile, so they are no longer ticked.",

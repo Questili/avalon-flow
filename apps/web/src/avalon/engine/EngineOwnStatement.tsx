@@ -250,6 +250,11 @@ function Line(props: {
               {gt`Already there: ${{ title: like }}`}
             </span>
           )}
+          {line.out === undefined ? null : (
+            <span className="text-xs text-foreground">
+              {m(AVALON_ENGINE_MAIL_COPY.tookOutBefore)}
+            </span>
+          )}
           {statement.late.has(line.n) ? (
             <span className="text-xs text-foreground">
               {m(AVALON_ENGINE_MAIL_COPY.addedMeanwhile)}

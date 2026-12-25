@@ -223,13 +223,18 @@ and tap its card.
 No mail for it? Choose **Pick from a statement** there and give it your card's or your bank's statement
 as a PDF, Excel or CSV file, also one with a password. Tick what you paid for the company and add it.
 
-- **Already ticked:** only shops you said **Yes, always** to. What your mail or somebody else already
-  added is folded away under **Already added**, and shops you said **No, never** to under their own line.
+- **Already ticked:** only shops you said **Yes, always** to. What is already there is folded away under
+  **Already added**, shops you said **No, never** to under their own line, and lines that pay no shop,
+  such as paying off the card, under **Not payments to a shop**. Any of them can still be ticked.
 - **It has to add up:** when the lines don't come to the totals the statement prints, none are shown and
-  it says so. If the file doesn't say its currency, you pick it.
-- **Nothing else is kept:** not the file, its password or the lines you leave out. The lines are read by
-  the company's AI model, which counts towards the day's limit. **Show what I added** lists what you
-  picked, and takes one out again.
+  it says so. If the file doesn't say its currency, or its days read two ways, you are asked.
+- **What the AI sees:** the company's AI reads the names in the lines, to say which shop each one paid.
+  Amounts, days, addresses and card, account and reference numbers are taken out first. Other words
+  around a name, such as a note on a transfer, can still be there. It counts towards the day's limit.
+- **Nothing else is kept:** not the file, its password or the lines you leave out. **Show what I added**
+  lists what you picked, and takes one out again.
+- **A receipt that comes later:** it is settled with the line when it is for the same amount at the same
+  shop and dated no later than the line. A later one is asked about.
 
 Only mail from the senders you add is read. Others see the expense, never the mail, and nobody else,
 owners included, can add a sender for you, see your senders or answer for you. While the mailbox is

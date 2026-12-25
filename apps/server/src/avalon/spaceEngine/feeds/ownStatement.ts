@@ -193,7 +193,7 @@ export const makeOwnStatement = (deps: {
       };
     });
     const person = asker.person.personId;
-    const { counted, near } = yield* countedLines(
+    const { counted, out, near } = yield* countedLines(
       orgId,
       target,
       theirs.map((line) => ({ ...line, person, currency })),
@@ -216,6 +216,7 @@ export const makeOwnStatement = (deps: {
         return {
           ...line,
           ...(record === undefined ? {} : { counted: true as const }),
+          ...(out.has(at) ? { out: true as const } : {}),
           ...(like === undefined ? {} : { like }),
           ...(says === undefined ? {} : { said: says }),
         };
@@ -273,20 +274,28 @@ export const makeOwnStatement = (deps: {
           return { _tag: "added", count: had.length } satisfies AvalonEngineOwnLinesAdded;
         if (had.length > 0)
           return stopped("These were added and taken out since. Choose the file again.");
+        const all = [
+          ...lines.map((line) => ({ ...line, picked: true, turn: line.again === true ? 0 : 2 })),
+          ...input.rest.map((line) => ({ ...line, turn: 1 })),
+        ];
         const { counted, near } = yield* countedLines(
           orgId,
           target,
-          lines.map((line) => ({ ...line, person, currency })),
+          all.map((line) => ({ ...line, person, currency })),
           openTo(asker),
-          (record) => known.has(tokenOf(asker, record)),
         );
+        const isNew = (record: string) => !known.has(tokenOf(asker, record));
         const meanwhile = (places: ReadonlyArray<number>, records: ReadonlyArray<string>) =>
           ({
             _tag: "counted",
             lines: places,
             seen: records.map((record) => tokenOf(asker, record)),
           }) satisfies AvalonEngineOwnLinesAdded;
-        if (counted.size > 0) return meanwhile([...counted.keys()], near);
+        // One new record can stand for any line of the statement, and so leave another without one.
+        const late = lines.flatMap((line, at) =>
+          line.again !== true && counted.has(at) ? [at] : [],
+        );
+        if (late.length > 0 && near.some(isNew)) return meanwhile(late, near);
         for (;;) {
           const outcome = yield* asker.store.act(asker.org, asker.who, {
             requestId: `own-lines:${person}:${requestId}`,
@@ -305,8 +314,11 @@ export const makeOwnStatement = (deps: {
             const had = adds[step];
             const before = had?.notSameAs ?? [];
             // The Space's own rule finds one like it, which the person had in sight or hadn't.
-            const isNew = ask.some((record) => !known.has(tokenOf(asker, record)));
-            if (had === undefined || isNew || ask.every((record) => before.includes(record)))
+            if (
+              had === undefined ||
+              ask.some(isNew) ||
+              ask.every((record) => before.includes(record))
+            )
               return meanwhile([step], ask);
             adds[step] = { ...had, notSameAs: [...new Set([...before, ...ask])] };
             continue;
@@ -315,10 +327,10 @@ export const makeOwnStatement = (deps: {
           for (const [at, line] of lines.entries())
             yield* sql`INSERT INTO avalon_engine_feed_items (org_id, feed_id, item_id,
                 connection_id, message_ref, subject, received_at, state, record_id, next_at,
-                done_at, done_by, shop, minor, currency)
+                done_at, done_by, shop, minor, currency, day)
               VALUES (${orgId}, ${feedId}, ${idOf(at)}, 'statement', 'statement', ${says(line)},
                 ${now}, 'made', ${made.get(`line${at}`)!}, ${now}, ${now}, ${person},
-                ${line.shop}, ${line.minor}, ${currency})`;
+                ${line.shop}, ${line.minor}, ${currency}, ${line.day})`;
           return { _tag: "added", count: lines.length } satisfies AvalonEngineOwnLinesAdded;
         }
       }),

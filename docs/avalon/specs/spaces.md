@@ -164,9 +164,16 @@ bills says where it goes: the shop, the amount, who paid and that it is owed bac
 - **A statement is looked at, not kept.** Its lines go to the person's screen and back
   (`feeds/ownStatement.ts`); only what they tick is stored, as records and the note that lets them take
   one out. So everything that stops it is an answer and not an error, since errors are written down where
-  others read. A statement whose lines don't come to its printed totals shows none. Which record a line
-  already is goes by the same rules as mail, one line for one record, and is looked up again as they are
-  added.
+  others read. A statement whose lines don't come to its printed totals shows none, and one whose days or
+  currency nothing in it settles is asked about, never read the company's way.
+- **Lines and records are matched as a whole.** A line is posted up to five days after its charge, so a
+  line that takes the nearest record can leave a later one looking new. As many lines as can have a record
+  get one, each record one line, and it is matched again with every line of the statement in the
+  transaction that adds: another device, a mail or a person can have added one meanwhile. What they took
+  out stands for its line too, or that line would take the record of another.
+- **The model is sent no more than names need.** Lines that say what they are, a card paid off, interest
+  or a fee, are not sent; the rest go without addresses, amounts, days and long numbers
+  (`feeds/readLines.ts`).
 - **Read to the last page, or not at all.** How far a mailbox was read moves on only once a listing
   reached its last page. A page that fails ends the listing and the next begins at the first page, or
   what came between would be lost. Asked too often, the mailbox is left alone for ten minutes or as long

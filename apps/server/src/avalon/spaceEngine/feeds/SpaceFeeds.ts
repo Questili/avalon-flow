@@ -90,6 +90,8 @@ import {
   shopKey,
   shopSaid,
   shopsSaid,
+  TAKEN_OUT,
+  tookOut,
   OWN_ROAD,
   OWN_STAMP,
   withPayer,
@@ -163,7 +165,6 @@ const OWN_OVERLAP_MS = HOUR_MS;
 /** How far back the newest mail to try a plan on may be: past a yearly renewal. */
 const OWN_NEWEST_MS = 400 * DAY_MS;
 const NO_ANSWERS: ReadonlyMap<string, "yes" | "no"> = new Map();
-const TAKEN_OUT = "You took it out.";
 const NOT_OWNER = "The person who turned it on is no longer an owner.";
 /** How long someone may be without access before what was kept of their own mail is deleted. */
 const LOST_MS = 30 * DAY_MS;
@@ -1548,7 +1549,7 @@ const make = Effect.gen(function* () {
 
   const itemColumns = sql.literal(`item_id AS "itemId", connection_id AS "connectionId",
     message_ref AS "messageRef", subject, received_at AS "receivedAt", state, why,
-    record_id AS "recordId", same_json AS "sameJson", tries, shop`);
+    record_id AS "recordId", same_json AS "sameJson", tries, shop, minor, currency, day`);
   /** What can be done about a mail. One the reader couldn't tell gives nothing to add. */
   const canDo = (
     { state, why, sameJson, shop }: StoredItem,
@@ -1668,7 +1669,11 @@ const make = Effect.gen(function* () {
   });
 
   /** What a mail of one's own said was paid, kept to know the next one like it. */
-  type Said = { readonly shop: string; readonly minor: number; readonly currency: string };
+  type Said = {
+    readonly minor: number | null;
+    readonly currency: string | null;
+    readonly day: string | null;
+  };
   type End =
     | {
         readonly state: "made";
@@ -1698,6 +1703,7 @@ const make = Effect.gen(function* () {
         same_json = ${encodeSame(result.state === "made" ? [] : (result.same ?? []))},
         shop = ${result.shop ?? null},
         minor = ${result.money?.minor ?? null}, currency = ${result.money?.currency ?? null},
+        day = ${result.money?.day ?? null},
         done_at = ${now}, done_by = ${by}
       WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND item_id = ${itemId}
         AND state = ${state} RETURNING item_id`;
@@ -1786,6 +1792,8 @@ const make = Effect.gen(function* () {
         shop,
         money: charge,
       };
+    if (said === undefined && (yield* tookOut(orgId, { ...charge, person, feedId: feed.feedId })))
+      return { state: "held", why: "It looks like one you took out. Add it again?", shop };
     if (says === undefined) {
       const money = formatAvalonMoney(charge.minor, charge.currency);
       const day = avalonDayName(charge.day, yield* textLocale(orgId));
@@ -2109,9 +2117,15 @@ const make = Effect.gen(function* () {
           asker.orgId,
           feed,
           row,
-          { state: "skipped", why: TAKEN_OUT, shop: row.shop ?? undefined },
+          { state: "skipped", why: TAKEN_OUT, shop: row.shop ?? undefined, money: row },
           asker.person.personId,
         );
+        // What waited because it looked like that record looks like none now.
+        yield* sql`UPDATE avalon_engine_feed_items SET state = 'waiting', why = NULL,
+            same_json = '[]', next_at = ${yield* Clock.currentTimeMillis}
+          WHERE org_id = ${asker.orgId} AND state = 'held' AND feed_id IN (SELECT feed_id
+              FROM avalon_engine_feeds WHERE org_id = ${asker.orgId} AND person_id = ${feed.person})
+            AND EXISTS (SELECT 1 FROM json_each(same_json) WHERE value = ${recordId})`;
       }),
     );
   });

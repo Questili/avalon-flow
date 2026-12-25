@@ -19,6 +19,7 @@ import * as ReferenceRates from "./work/referenceRates.ts";
 import { AvalonConnections } from "./connections/ConnectionsService.ts";
 import * as DevFakes from "./connections/DevFakes.ts";
 import * as Marking from "./connections/marking.ts";
+import { attachHostModels } from "./reader/routineAsk.ts";
 
 export { companyGateway } from "./mcp/companyGateway.ts";
 export { agentScope } from "./fence/scope.ts";
@@ -39,7 +40,9 @@ const attachDecisionModel = Layer.effectDiscard(
   }),
 );
 export const mcpLayer = (entry: Parameters<typeof Avalon.mcpLayer>[0]) =>
-  Layer.merge(Avalon.mcpLayer(entry), attachDecisionModel).pipe(Layer.provide(bankAlertReader));
+  Layer.mergeAll(Avalon.mcpLayer(entry), attachDecisionModel, attachHostModels).pipe(
+    Layer.provide(bankAlertReader),
+  );
 
 export const registry = <E, R>(settings: Layer.Layer<ServerSettingsService, E, R>) =>
   Avalon.mcpRegistryLayer(McpSessionRegistry.layer, settings);

@@ -53,13 +53,23 @@ const linesIn = (read: AvalonEngineOwnLines) => {
   if (read._tag !== "lines") return assert.fail(JSON.stringify(read));
   return read;
 };
-const picked = (some: ReadonlyArray<AvalonEngineOwnLine>) =>
-  some.map(({ day, shop, minor, also }) => ({
-    day,
-    shop,
-    minor,
-    ...(also === undefined ? {} : { also }),
-  }));
+const sentOf = ({ day, shop, minor, also }: AvalonEngineOwnLine) => ({
+  day,
+  shop,
+  minor,
+  ...(also === undefined ? {} : { also }),
+});
+/** What the app sends of these lines and the rest of their statement. */
+const picked = (
+  some: ReadonlyArray<AvalonEngineOwnLine>,
+  all: ReadonlyArray<AvalonEngineOwnLine> = some,
+) => ({
+  lines: some.map((line) => ({
+    ...sentOf(line),
+    ...(line.counted === undefined ? {} : { again: true as const }),
+  })),
+  rest: all.filter((line) => !some.includes(line)).map(sentOf),
+});
 
 describe("a person's own statement", () => {
   it.effect("adds the lines they pick as theirs, once, and takes one out again", () =>
@@ -91,7 +101,7 @@ describe("a person's own statement", () => {
         ...place,
         requestId: "tap-1",
         currency,
-        lines: picked([figma!, refund!]),
+        ...picked([figma!, refund!], read.lines),
         known: [],
       };
       const added = { _tag: "added", count: 2 } as const;
@@ -195,7 +205,7 @@ describe("a person's own statement", () => {
           ...place,
           requestId,
           currency: "INR",
-          lines: picked(some),
+          ...picked(some, read.lines),
           known: read.seen,
         });
       // The second ride is a ride of its own, though the first one's record looks just like it.
@@ -277,7 +287,7 @@ describe("a person's own statement", () => {
           ...place,
           requestId,
           currency: "INR",
-          lines: picked(two.lines).slice(0, count),
+          ...picked(two.lines.slice(0, count), two.lines),
           known,
         });
       const stopped = yield* add("both", 2, two.seen);
@@ -294,15 +304,19 @@ describe("a person's own statement", () => {
 
   it.effect("adds a line once when two devices add it at the same moment", () =>
     Effect.gen(function* () {
-      const { feeds, expenses } = yield* setUp;
+      const { feeds, expenses, itemsOf, on, mail, later, item } = yield* setUp;
       lines.says = named;
-      const read = linesIn(yield* feeds.ownLines([rhea], { ...place, data: rides([12]) }));
+      const receipts = (yield* on(rhea, RECEIPTS)).feedId;
+      const look = Effect.map(feeds.ownLines([rhea], { ...place, data: rides([12]) }), (answer) =>
+        linesIn(answer),
+      );
+      const read = yield* look;
       const add = (requestId: string) =>
         feeds.ownLinesAdd([rhea], {
           ...place,
           requestId,
           currency: "INR",
-          lines: picked(read.lines),
+          ...picked(read.lines),
           known: read.seen,
         });
       const both = yield* Effect.all([add("phone"), add("laptop")], { concurrency: 2 }).pipe(
@@ -310,6 +324,29 @@ describe("a person's own statement", () => {
       );
       assert.deepStrictEqual(both.map((one) => one._tag).toSorted(), ["added", "counted"]);
       assert.lengthOf(yield* expenses, 1);
+
+      // Taken out, it is no longer said to be added, and neither its line nor its mail brings it back.
+      const { statement } = yield* feeds.list([rhea], { ...place, own: true });
+      const [{ itemId } = assert.fail("nothing was added")] = yield* itemsOf(
+        rhea,
+        statement!.feedId,
+      );
+      yield* feeds.item([rhea], { orgId, feedId: statement!.feedId, itemId, do: "never" });
+      yield* feeds.item([rhea], { orgId, feedId: statement!.feedId, itemId, do: "always" });
+      const again = yield* add(both[0]._tag === "added" ? "phone" : "laptop");
+      assert.strictEqual(again._tag, "problem");
+      assert.include((yield* look).lines[0], { out: true, said: "yes" });
+      mail("box-rhea", RECEIPTS, "Its receipt", "Orbit Cabs. You paid INR 250.00 on 2026-12-11", {
+        vendor: "Orbit Cabs",
+        amount: "INR 250.00",
+        bought: ["2026-12-11", "2026-12-11"],
+        WAY: paid("You paid"),
+      });
+      yield* later();
+      const receipt = yield* item(rhea, receipts, "Its receipt");
+      assert.include(receipt, { state: "held" }, receipt.why ?? "");
+      assert.include(receipt.why ?? "", "you took out");
+      assert.lengthOf(yield* expenses, 0);
     }).pipe(Effect.provide(layer)),
   );
 
@@ -323,7 +360,7 @@ describe("a person's own statement", () => {
         ...place,
         requestId: "ride",
         currency: "INR",
-        lines: picked(read.lines),
+        ...picked(read.lines),
         known: [],
       });
       for (const [subject, day] of [
@@ -470,7 +507,7 @@ describe("a person's own statement", () => {
         ...place,
         requestId: "all",
         currency: "INR",
-        lines: picked(read.lines),
+        ...picked(read.lines),
         known: [],
       });
       assert.deepStrictEqual(all, { _tag: "added", count: 300 });
@@ -510,7 +547,7 @@ describe("a person's own statement", () => {
             ...place,
             requestId,
             currency: "INR",
-            lines: picked(some).map((line) => ({ ...line, day })),
+            ...picked(some.map((line) => ({ ...line, day }))),
             known: [],
           });
         // Refused by the Space, and then by a store that breaks half way.

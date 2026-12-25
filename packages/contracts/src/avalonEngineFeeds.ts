@@ -247,6 +247,8 @@ export const AvalonEngineOwnLine = Schema.Struct({
   text: Schema.String,
   /** A record is already there that it looks to be. */
   counted: Schema.optional(Schema.Literal(true)),
+  /** They took it out before. */
+  out: Schema.optional(Schema.Literal(true)),
   /** It looks like no payment to anyone else, nor a refund of one. */
   own: Schema.optional(Schema.Literal(true)),
   /** That record's title, when this person may open it. */
@@ -280,10 +282,17 @@ export const AvalonEngineOwnLinesAddInput = Schema.Struct({
   /** The same for the same tap, so asking again after a lost answer adds nothing twice. */
   requestId: Id,
   currency: AvalonCurrency,
-  lines: Schema.Array(Schema.Struct(OwnPaid)).check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(1_000),
-  ),
+  lines: Schema.Array(
+    Schema.Struct({
+      ...OwnPaid,
+      /** It was shown as already counted, and picked all the same. */
+      again: Schema.optional(Schema.Literal(true)),
+    }),
+  ).check(Schema.isMinLength(1), Schema.isMaxLength(1_000)),
+  /** The lines they left, kept nowhere: a record that came since may be one of those instead. */
+  rest: Schema.Array(
+    Schema.Struct({ ...OwnPaid, own: Schema.optional(Schema.Literal(true)) }),
+  ).check(Schema.isMaxLength(1_000)),
   /** Every `seen` so far: they picked with those records in sight, so none of them stops it. */
   known: Schema.Array(Schema.String.check(Schema.isMaxLength(64))).check(
     Schema.isMaxLength(10_000),

@@ -313,6 +313,7 @@ function Line(props: {
         ].join(", "),
         ...(line.text === line.shop ? [] : [line.text]),
         ...(like === undefined ? [] : [gt`Already there: ${{ title: like }}`]),
+        ...(line.out === undefined ? [] : [m(AVALON_ENGINE_MAIL_COPY.tookOutBefore)]),
         ...(statement.late.has(line.n) ? [m(AVALON_ENGINE_MAIL_COPY.addedMeanwhile)] : []),
       ].join("\n")}
       selected={isPicked}

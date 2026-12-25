@@ -33,7 +33,7 @@ type Read = Extract<AvalonEngineOwnLines, { readonly _tag: "lines" }>;
 const SHOWN = 50;
 /** Every payment there is the company's, by their standing word, and none stands for this one. */
 const startsPicked = (line: AvalonEngineOwnLine) =>
-  line.said === "yes" && line.counted === undefined && line.own === undefined;
+  line.said === "yes" && line.counted === undefined && !line.own && !line.out;
 
 /** The lines in the order they are shown: the picked first, then the newest. It holds while they pick. */
 export const avalonOwnLineGroups = (lines: ReadonlyArray<AvalonEngineOwnLine>) => {
@@ -53,6 +53,13 @@ export const avalonOwnLineGroups = (lines: ReadonlyArray<AvalonEngineOwnLine>) =
     sorted.filter((line) => groupOf(line) === group);
   return { open: of("open"), counted: of("counted"), never: of("never"), own: of("own") };
 };
+
+const sentOf = ({ day, shop, minor, also }: AvalonEngineOwnLine) => ({
+  day,
+  shop,
+  minor,
+  ...(also === undefined ? {} : { also }),
+});
 
 /** Picking what was paid for the company from a person's own statement, step by step. */
 export function useAvalonOwnStatement(input: {
@@ -168,12 +175,13 @@ export function useAvalonOwnStatement(input: {
       setProblem(null);
       const wanted = {
         currency,
-        lines: picked.map(({ day, shop, minor, also }) => ({
-          day,
-          shop,
-          minor,
-          ...(also === undefined ? {} : { also }),
+        lines: picked.map((line) => ({
+          ...sentOf(line),
+          ...(line.counted === undefined && !late.has(line.n) ? {} : { again: true as const }),
         })),
+        rest: lines
+          .filter((line) => !picks.has(line.n))
+          .map((line) => ({ ...sentOf(line), ...(line.own ? { own: line.own } : {}) })),
         known: seen,
       };
       const what = JSON.stringify(wanted);

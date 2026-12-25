@@ -5,7 +5,7 @@ import * as Schema from "effect/Schema";
 
 import * as TextGeneration from "../../textGeneration/TextGeneration.ts";
 
-class SmallModelUnavailable extends Schema.TaggedError<SmallModelUnavailable>()(
+export class SmallModelUnavailable extends Schema.TaggedError<SmallModelUnavailable>()(
   "SmallModelUnavailable",
   {
     generationDetail: Schema.optionalKey(Schema.String),
