@@ -14,6 +14,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonPeopleChat";
 import { avalonPersonSeed } from "@t3tools/client-runtime/avalon/avalonProfiles";
 import { avalonAgentAvatar } from "@t3tools/client-runtime/avalon/avalonScreenState";
+import { AVALON_TEAM_ADD, AVALON_TEAM_ADD_COPY } from "@t3tools/client-runtime/avalon/avalonTeam";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -133,6 +134,9 @@ export function AvalonPeoplePickScreen({ route }: StaticScreenProps<AvalonPeople
     leadsResult === null || leadsFailure !== null
       ? null
       : Option.getOrNull(AsyncResult.value(leadsResult));
+  const canAddTeammate = useAtomValue(
+    avalonClient.inviteCreate.permissionAtom(environmentId ?? EnvironmentId.make("none")),
+  );
   const openPerson = useOpenAvalonPeopleChat();
   const openAgent = useOpenAvalonAgentChat();
   const [busy, setBusy] = useState<string | null>(null);
@@ -161,6 +165,18 @@ export function AvalonPeoplePickScreen({ route }: StaticScreenProps<AvalonPeople
     setBusy(null);
     setProblem(failure);
   };
+  // Nobody to message: adding someone is the way on, for whoever may.
+  const nobodyYet =
+    canAddTeammate && environmentId !== null && orgId !== null
+      ? {
+          detail: AVALON_TEAM_ADD_COPY.detail,
+          actionLabel: AVALON_TEAM_ADD,
+          onAction: () => {
+            navigation.goBack();
+            navigation.navigate("AvalonInvite", { environmentId, orgId });
+          },
+        }
+      : { detail: AVALON_PEOPLE_CHAT.noOneDetail };
   const loading = (
     <View className="items-center py-12">
       <AppActivityIndicator />
@@ -198,11 +214,7 @@ export function AvalonPeoplePickScreen({ route }: StaticScreenProps<AvalonPeople
               loading
             )
           ) : leads !== null && list.people.length === 0 && list.agents.length === 0 ? (
-            <EmptyState
-              variant="plain"
-              title={AVALON_PEOPLE_CHAT.noOne}
-              detail={AVALON_PEOPLE_CHAT.noOneDetail}
-            />
+            <EmptyState variant="plain" title={AVALON_PEOPLE_CHAT.noOne} {...nobodyYet} />
           ) : (
             <>
               <AvalonSegmentedControl
@@ -231,11 +243,7 @@ export function AvalonPeoplePickScreen({ route }: StaticScreenProps<AvalonPeople
               </View>
               {activeTab === "people" ? (
                 list.people.length === 0 ? (
-                  <EmptyState
-                    variant="plain"
-                    title={AVALON_PEOPLE_CHAT.noOne}
-                    detail={AVALON_PEOPLE_CHAT.noOneDetail}
-                  />
+                  <EmptyState variant="plain" title={AVALON_PEOPLE_CHAT.noOne} {...nobodyYet} />
                 ) : shownPeople.length === 0 ? (
                   <EmptyState
                     variant="plain"

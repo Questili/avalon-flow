@@ -64,6 +64,7 @@ import { type MouseEvent as ReactMouseEvent, useId, useState } from "react";
 
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
+import { AVALON_PEOPLE_CHAT } from "@t3tools/client-runtime/avalon/avalonPeopleChat";
 import { Button } from "../components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
@@ -84,6 +85,7 @@ import { avalonChatRowWords } from "./avalonChatRowTime";
 import { useAvalonPageVisible } from "./AvalonSinceLookedLine";
 import { AvalonRestoreButton, useAvalonRestore } from "./AvalonAgentRetire";
 import { AvalonAvatar } from "./AvalonAvatar";
+import { openAvalonPeoplePicker } from "./avalonPeoplePickerState";
 import { avalonClient } from "./avalonClient";
 import { avalonDraftKey, useAvalonChatDraftLine } from "./avalonDraft";
 import { useAvalonProfiles } from "./avalonPictures";
@@ -211,6 +213,11 @@ export function AvalonChatList() {
           <EmptyHeader>
             <EmptyTitle>{AVALON_CHATS_EMPTY.title}</EmptyTitle>
           </EmptyHeader>
+          {mine === null ? null : (
+            <Button size="sm" variant="outline" onClick={() => openAvalonPeoplePicker(mine)}>
+              {AVALON_PEOPLE_CHAT.newChat}
+            </Button>
+          )}
         </Empty>
       ) : (
         <AvalonFoldedChats

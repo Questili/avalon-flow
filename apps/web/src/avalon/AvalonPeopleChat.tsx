@@ -11,6 +11,8 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonPeopleChat";
 import { avalonPersonSeed } from "@t3tools/client-runtime/avalon/avalonProfiles";
 import { avalonAgentAvatar } from "@t3tools/client-runtime/avalon/avalonScreenState";
+import { AVALON_TEAM_ADD } from "@t3tools/client-runtime/avalon/avalonTeam";
+import type { EnvironmentId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { useMessages } from "gt-react";
@@ -31,6 +33,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { AvalonAvatar } from "./AvalonAvatar";
 import { avalonClient } from "./avalonClient";
 import { useAvalonProfiles } from "./avalonPictures";
+import { useAvalonAddTeammate } from "./useAvalonAddTeammate";
 import { useAvalonMe } from "./useAvalonMe";
 import { useAvalonOpenAgentChat } from "./useAvalonOpenChat";
 import { useOpenAvalonPeopleChat } from "./useOpenAvalonPeopleChat";
@@ -46,6 +49,32 @@ export function AvalonPeoplePickerHost() {
   const target = useAtomValue(avalonPeoplePickAtom);
   if (target === null) return null;
   return <AvalonPeoplePicker key={`${target.environmentId}:${target.orgId}`} target={target} />;
+}
+
+/** Nobody to message: adding someone is the way on, for whoever may. */
+function NobodyYet(props: { readonly environmentId: EnvironmentId; readonly onAdd: () => void }) {
+  const add = useAvalonAddTeammate(props.environmentId);
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 py-2">
+      <p className="text-sm text-muted-foreground">
+        {add === null
+          ? `${AVALON_PEOPLE_CHAT.noOne} ${AVALON_PEOPLE_CHAT.noOneDetail}`
+          : AVALON_PEOPLE_CHAT.noOne}
+      </p>
+      {add === null ? null : (
+        <Button
+          type="button"
+          size="sm"
+          onClick={() => {
+            props.onAdd();
+            add();
+          }}
+        >
+          {AVALON_TEAM_ADD}
+        </Button>
+      )}
+    </div>
+  );
 }
 
 /** New → Message someone: segmented People / Agents tabs with search and paged rendering. */
@@ -153,7 +182,7 @@ function AvalonPeoplePicker(props: { readonly target: AvalonPeopleChatTarget }) 
               Loading…
             </p>
           ) : list.people.length === 0 && list.agents.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{AVALON_PEOPLE_CHAT.noOne}</p>
+            <NobodyYet environmentId={environmentId} onAdd={close} />
           ) : (
             <div className="flex flex-col gap-3">
               <ToggleGroup
@@ -180,7 +209,7 @@ function AvalonPeoplePicker(props: { readonly target: AvalonPeopleChatTarget }) 
               />
               {activeTab === "people" ? (
                 list.people.length === 0 ? (
-                  <p className="py-2 text-sm text-muted-foreground">{AVALON_PEOPLE_CHAT.noOne}</p>
+                  <NobodyYet environmentId={environmentId} onAdd={close} />
                 ) : shownPeople.length === 0 ? (
                   <p className="py-2 text-sm text-muted-foreground">
                     {m(AVALON_PEOPLE_CHAT.noMatch)}
