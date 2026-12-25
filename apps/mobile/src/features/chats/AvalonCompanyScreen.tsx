@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { AVALON_OFFLINE_PAGE } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import {
   AVALON_COMPANY,
   AVALON_COUNTRY_FIRST,
@@ -13,6 +14,7 @@ import {
   avalonCompanyNamed,
   avalonDeviceRegion,
 } from "@t3tools/client-runtime/avalon/avalonCompanyProfile";
+import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
 import { avalonZoneLabel, avalonZoneName } from "@t3tools/client-runtime/avalon/avalonTimeZone";
 import { EnvironmentId, AvalonOrgId, type AvalonCompanyProfile } from "@t3tools/contracts";
@@ -36,6 +38,7 @@ import {
   AvalonWorkFrame,
   AvalonWorkLoading,
   AvalonWorkPrivateMark,
+  AvalonWorkStaleNotice,
 } from "./components/AvalonWorkPieces";
 import { AvalonTimeZonePicker } from "./components/AvalonTimeZonePicker";
 import { AvalonCountryPicker } from "./components/AvalonCountryPicker";
@@ -45,7 +48,7 @@ import { AvalonCompanyExportSection } from "./AvalonCompanyExport";
 import { AvalonRulesSettingsRow } from "./AvalonRulesScreen";
 import { AvalonWorkdaysSection } from "./AvalonWorkdays";
 import { avalonClient } from "./state/avalonClient";
-import { avalonHostConnected, useAvalonGate } from "./state/useAvalonHost";
+import { avalonHostConnected, useAvalonGate, useAvalonHostAt } from "./state/useAvalonHost";
 import { useAvalonCompanyProfile, useAvalonCountryNeeded } from "./state/useAvalonMoney";
 import { type AvalonWorkTarget } from "./state/useAvalonWork";
 
@@ -80,6 +83,7 @@ function Permitted(props: AvalonWorkTarget) {
   );
   const allowed = gate === null;
   const { state, refresh } = useAvalonCompanyProfile(props, allowed);
+  const link = avalonHostLink(useAvalonHostAt(props.environmentId));
   const back = () => navigation.goBack();
   if (!allowed || state._tag === "refused") {
     return (
@@ -95,7 +99,13 @@ function Permitted(props: AvalonWorkTarget) {
   if (state._tag !== "ready") {
     return (
       <AvalonWorkFrame title={AVALON_COMPANY.title} onBack={back}>
-        {state._tag === "loading" ? (
+        {state._tag === "loading" && link === "offline" ? (
+          <AvalonGateView
+            gate="offline"
+            refused={AVALON_COMPANY.onlyOwner}
+            label={AVALON_COMPANY.title}
+          />
+        ) : state._tag === "loading" ? (
           <AvalonWorkLoading label={AVALON_COMPANY.loading} />
         ) : (
           <AvalonLoadFailed
@@ -107,12 +117,20 @@ function Permitted(props: AvalonWorkTarget) {
       </AvalonWorkFrame>
     );
   }
-  return <Profile {...props} profile={state.value} onRefresh={refresh} />;
+  return (
+    <Profile
+      {...props}
+      profile={state.value}
+      stale={state.stale || link === "offline"}
+      onRefresh={refresh}
+    />
+  );
 }
 
 function Profile(
   props: AvalonWorkTarget & {
     readonly profile: AvalonCompanyProfile;
+    readonly stale: boolean;
     readonly onRefresh: () => void;
   },
 ) {
@@ -172,6 +190,9 @@ function Profile(
           {AVALON_COMPANY.private}
         </Text>
       </View>
+      {props.stale ? (
+        <AvalonWorkStaleNotice environmentId={environmentId} onRetry={props.onRefresh} />
+      ) : null}
       {canEdit ? (
         <ListSection
           {...(waiting ? { title: m(AVALON_COUNTRY_FIRST.title) } : {})}
@@ -269,6 +290,7 @@ function CompanyTimeZone(props: AvalonWorkTarget) {
   });
   const result = useAtomValue(atom);
   const zone = Option.getOrNull(AsyncResult.value(result));
+  const link = avalonHostLink(useAvalonHostAt(props.environmentId));
   if (zone === null)
     return AsyncResult.isFailure(result) ? (
       <ListSection title={AVALON_COMPANY.timeZone}>
@@ -277,6 +299,10 @@ function CompanyTimeZone(props: AvalonWorkTarget) {
           cause={result}
           onRetry={() => appAtomRegistry.refresh(atom)}
         />
+      </ListSection>
+    ) : link === "offline" ? (
+      <ListSection title={AVALON_COMPANY.timeZone}>
+        <ListRowLayout label={m(AVALON_OFFLINE_PAGE.detail)} />
       </ListSection>
     ) : null;
   const about =

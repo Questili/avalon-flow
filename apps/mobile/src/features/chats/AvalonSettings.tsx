@@ -18,15 +18,11 @@ import { useGT, useMessages } from "gt-react-native";
 import {
   AVALON_SET_UP_ON_COMPUTER,
   AVALON_SETTINGS_PAGE_TITLES,
-  AVALON_SETTINGS_SECTIONS,
-  AVALON_SETTINGS_SECTION_TITLES,
   avalonPhoneSettingsRows,
-  avalonPhoneSettingsSections,
   type AvalonPhoneSettingsRow,
-  type AvalonSettingsSection,
 } from "@t3tools/client-runtime/avalon/avalonNavigation";
 import { Atom } from "effect/reactivity";
-import { Fragment, type ReactNode } from "react";
+import { Fragment } from "react";
 import { View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
@@ -47,6 +43,7 @@ import { useSettingsPageBack } from "../settings/useSettingsPageBack";
 import { useAvalonTab, avalonTabFoot } from "./components/AvalonTab";
 import { AvalonRulesSettingsRow } from "./AvalonRulesScreen";
 import { avalonConnectionsRoute } from "./avalonGuideRoutes";
+import { avalonPhoneSettingsGroups, type AvalonPhoneSettingsItem } from "./avalonPhoneSettings";
 import { avalonClient } from "./state/avalonClient";
 import { useAvalonIsHome } from "./state/avalonHome";
 import { AvalonStopRows } from "./AvalonStopRows";
@@ -172,33 +169,7 @@ export function AvalonSettings(props: {
   // Off the host, how this phone connects is the first thing to see.
   const phone = <SettingsSection>{phoneRow}</SettingsSection>;
   const disconnected = hostComputer?.connection.phase !== "connected";
-  /** What a group opens with besides its own pages. */
-  const first: Partial<Record<AvalonSettingsSection, ReactNode>> =
-    here === null
-      ? {}
-      : {
-          workspace: (
-            <SettingsRow
-              labelWholeWords
-              icon="square.grid.2x2"
-              label={m(AVALON_GUIDE_COPY.spacesAndBar)}
-              onPress={() => navigation.navigate("AvalonAllSpaces", here)}
-            />
-          ),
-          ...(scheduled
-            ? {
-                teamAgents: (
-                  <SettingsRow
-                    labelWholeWords
-                    icon="calendar.badge.clock"
-                    label={m(AVALON_SCHEDULED.title)}
-                    onPress={() => navigation.navigate("AvalonScheduled", here)}
-                  />
-                ),
-              }
-            : {}),
-        };
-  const row = (page: AvalonPhoneSettingsRow) => {
+  const row = (page: AvalonPhoneSettingsItem) => {
     switch (page) {
       case "profile":
         return host._tag !== "host" || orgId === null || mine === null ? null : (
@@ -248,6 +219,40 @@ export function AvalonSettings(props: {
             }
           />
         );
+      case "spacesAndBar":
+        return here === null ? null : (
+          <SettingsRow
+            key={page}
+            labelWholeWords
+            icon="square.grid.2x2"
+            label={m(AVALON_GUIDE_COPY.spacesAndBar)}
+            onPress={() => navigation.navigate("AvalonAllSpaces", here)}
+          />
+        );
+      case "scheduled":
+        return here === null || !scheduled ? null : (
+          <SettingsRow
+            key={page}
+            labelWholeWords
+            icon="calendar.badge.clock"
+            label={m(AVALON_SCHEDULED.title)}
+            onPress={() => navigation.navigate("AvalonScheduled", here)}
+          />
+        );
+      case "guides":
+        return (
+          <SettingsRow
+            key={page}
+            labelWholeWords
+            icon="questionmark.bubble"
+            label={m(AVALON_GUIDE_COPY.helpAndGuides)}
+            onPress={() =>
+              navigation.navigate("AvalonGuides", {
+                ...(here === null ? {} : here),
+              })
+            }
+          />
+        );
       case "appearance":
         return (
           <Fragment key={page}>
@@ -262,9 +267,6 @@ export function AvalonSettings(props: {
             {inCodingApp ? null : <AvalonLanguageRow />}
           </Fragment>
         );
-      // Stop is folded under Advanced with its confirm.
-      case "stop":
-        return null;
       default: {
         if (here === null) return null;
         if (page === "rules") return <AvalonRulesSettingsRow key={page} {...here} />;
@@ -287,19 +289,15 @@ export function AvalonSettings(props: {
       }
     }
   };
-  // The phone's rows in three groups (Account, Team & Agents, Workspace), top-level Help & guides,
-  // and rarer system controls tucked under Advanced.
-  const sections = avalonPhoneSettingsSections(rows);
-  const extras = (section: AvalonSettingsSection) => {
-    if (section === "workspace" && company !== null) {
-      return (
-        <Text textRole="footnote" className="px-4 text-foreground-muted">
-          {m(AVALON_SET_UP_ON_COMPUTER.line)}
-        </Text>
-      );
-    }
-    return null;
-  };
+  // Align mobile Settings with Web's four groups (You, Company, Agents, System),
+  // with rarer system controls tucked under Advanced.
+  const groups = avalonPhoneSettingsGroups({
+    rows,
+    hasHost: here !== null,
+    hasProfile: mine !== null,
+    hasAppearance: !inCodingApp,
+    hasScheduled: scheduled,
+  });
   const hasAdvanced = (here !== null && rows.company.includes("stop")) || !disconnected;
 
   const bar = {
@@ -326,33 +324,16 @@ export function AvalonSettings(props: {
           }}
         >
           {disconnected ? phone : null}
-          {AVALON_SETTINGS_SECTIONS.map((id) => {
-            const section = sections.find((one) => one.id === id);
-            const items = section?.items.filter((page) => page !== "stop") ?? [];
-            return (
-              <Fragment key={id}>
-                {items.length === 0 && first[id] === undefined ? null : (
-                  <SettingsSection title={m(AVALON_SETTINGS_SECTION_TITLES[id])}>
-                    {first[id]}
-                    {items.map(row)}
-                  </SettingsSection>
-                )}
-                {section === undefined ? null : extras(id)}
-              </Fragment>
-            );
-          })}
-          <SettingsSection>
-            <SettingsRow
-              labelWholeWords
-              icon="questionmark.bubble"
-              label={m(AVALON_GUIDE_COPY.helpAndGuides)}
-              onPress={() =>
-                navigation.navigate("AvalonGuides", {
-                  ...(here === null ? {} : here),
-                })
-              }
-            />
-          </SettingsSection>
+          {groups.map((group) => (
+            <Fragment key={group.id}>
+              <SettingsSection title={m(group.title)}>{group.items.map(row)}</SettingsSection>
+              {group.id === "agents" && company !== null ? (
+                <Text textRole="footnote" className="px-4 text-foreground-muted">
+                  {m(AVALON_SET_UP_ON_COMPUTER.line)}
+                </Text>
+              ) : null}
+            </Fragment>
+          ))}
           {hasAdvanced ? (
             <AvalonPageFold title={gt`Advanced`} summary={null}>
               {here !== null && rows.company.includes("stop") ? <AvalonStopRows {...here} /> : null}

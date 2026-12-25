@@ -1,5 +1,6 @@
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { LegendList } from "@legendapp/list/react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
@@ -55,11 +56,16 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { ListRow } from "../../components/ui/ListRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { AvalonListBanner } from "./components/AvalonListBanner";
-import { AvalonFoldSection, AvalonWorkToggleRow } from "./components/AvalonWorkPieces";
+import {
+  AvalonFoldSection,
+  AvalonGateView,
+  AvalonWorkStaleNotice,
+  AvalonWorkToggleRow,
+} from "./components/AvalonWorkPieces";
 import { avalonClient } from "./state/avalonClient";
-import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
-import { useAvalonGate } from "./state/useAvalonHost";
-import { AvalonGateView } from "./components/AvalonWorkPieces";
+import { avalonReadDisplay } from "./state/avalonFormLatch";
+import { AvalonLoadFailed, AvalonLoadFailedRow } from "./components/AvalonLoadFailed";
+import { useAvalonGate, useAvalonHostAt } from "./state/useAvalonHost";
 
 export type AvalonMemoryParams = {
   readonly environmentId: string;
@@ -217,6 +223,16 @@ function AvalonMemoryBody({
   );
   // What was last read stays up while it is read again.
   const list = Option.getOrNull(AsyncResult.value(result));
+  const link = avalonHostLink(useAvalonHostAt(environmentId));
+  const display = avalonReadDisplay({
+    hasData: list !== null,
+    failed: AsyncResult.isFailure(result),
+    link,
+  });
+  const staleNotice =
+    display.kind === "ready" && display.stale ? (
+      <AvalonWorkStaleNotice environmentId={environmentId} onRetry={refresh} />
+    ) : null;
   const view =
     list === null
       ? null
@@ -250,6 +266,15 @@ function AvalonMemoryBody({
     ) : list === null || view === null ? (
       AsyncResult.isFailure(result) ? (
         <AvalonLoadFailed title={AVALON_MEMORY_LOAD_FAILED} cause={result} onRetry={refresh} />
+      ) : display.kind === "offline" ? (
+        <AvalonGateView
+          gate="offline"
+          refused={{
+            title: AVALON_MEMORY_COPY.ownerOnly,
+            detail: AVALON_MEMORY_COPY.ownerOnlyDetail,
+          }}
+          label={AVALON_MEMORY_TITLE}
+        />
       ) : (
         <View
           className="items-center py-6"
@@ -319,6 +344,7 @@ function AvalonMemoryBody({
             refreshControl={refreshControl}
             contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
           >
+            {staleNotice}
             {view?.total === 0 ? teamSwitch : null}
             {view?.total === 0 && edits.problem !== null ? (
               <ErrorBanner message={edits.problem} />
@@ -348,8 +374,9 @@ function AvalonMemoryBody({
             estimatedItemSize={72}
             recycleItems
             ListHeaderComponent={
-              edits.problem === null && teamSwitch === null ? null : (
+              edits.problem === null && teamSwitch === null && staleNotice === null ? null : (
                 <View className="gap-3 px-4 pt-3">
+                  {staleNotice}
                   {teamSwitch}
                   {edits.problem === null ? null : <ErrorBanner message={edits.problem} />}
                 </View>
@@ -418,6 +445,17 @@ function AvalonMemoryForgotten(props: AvalonMemoryTarget & { readonly onRestored
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const items = Option.getOrNull(AsyncResult.value(result))?.items ?? null;
+  if (items === null && AsyncResult.isFailure(result)) {
+    return (
+      <ListSection title={AVALON_MEMORY_FORGOTTEN.title}>
+        <AvalonLoadFailedRow
+          title={AVALON_MEMORY_LOAD_FAILED}
+          cause={result}
+          onRetry={() => appAtomRegistry.refresh(forgottenAtom)}
+        />
+      </ListSection>
+    );
+  }
   // Nothing forgotten: no fold with nothing in it.
   if (items === null || items.length === 0) return null;
   const bringBack = async (itemId: AvalonMemoryItemId) => {

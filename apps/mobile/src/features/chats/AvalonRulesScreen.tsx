@@ -3,6 +3,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_THIS_PHONE_COPY } from "@t3tools/client-runtime/avalon/avalonDevice";
+import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import {
   AVALON_RULES_COPY,
   AVALON_RULES_NO_EDITS,
@@ -51,10 +52,12 @@ import {
   AvalonGateView,
   AvalonFoldSection,
   AvalonWorkFrame,
+  AvalonWorkStaleNotice,
   AvalonWorkTextField,
   useAvalonAskBeforeDiscard,
 } from "./components/AvalonWorkPieces";
 import { avalonClient } from "./state/avalonClient";
+import { avalonReadDisplay } from "./state/avalonFormLatch";
 import { useAvalonListPull } from "./components/useAvalonListPull";
 import { useAvalonGate, useAvalonHostAt } from "./state/useAvalonHost";
 
@@ -138,6 +141,12 @@ function AvalonRulesBody({ environmentId, orgId }: AvalonRulesTarget) {
       ? (host.probe.orgs.me.find((entry) => entry.orgId === orgId)?.displayName ?? null)
       : null;
   const view = read === null ? null : avalonRulesView(read, edits, { now, me: myName });
+  const link = avalonHostLink(host);
+  const display = avalonReadDisplay({
+    hasData: read !== null && view !== null,
+    failed: AsyncResult.isFailure(result) && (view === null || view.replacing === null),
+    link,
+  });
   // Kept while saving too: a save that fails or finds the rules changed leaves the draft here.
   const guarded = view !== null && view.dirty;
   const searchable = view !== null && (view.searchable || query.trim() !== "");
@@ -209,6 +218,15 @@ function AvalonRulesBody({ environmentId, orgId }: AvalonRulesTarget) {
       ) : read === null || view === null ? (
         AsyncResult.isFailure(result) ? (
           <AvalonRulesLoadFailed result={result} onRetry={refresh} />
+        ) : display.kind === "offline" ? (
+          <AvalonGateView
+            gate="offline"
+            refused={{
+              title: AVALON_RULES_COPY.ownerOnly,
+              detail: AVALON_RULES_COPY.ownerOnlyDetail,
+            }}
+            label={AVALON_RULES_COPY.title}
+          />
         ) : (
           <View
             className="items-center py-6"
@@ -221,6 +239,9 @@ function AvalonRulesBody({ environmentId, orgId }: AvalonRulesTarget) {
         )
       ) : (
         <>
+          {display.kind === "ready" && display.stale ? (
+            <AvalonWorkStaleNotice environmentId={environmentId} onRetry={refresh} />
+          ) : null}
           <View className="px-2">
             <AvalonGuideLink context="rules" environmentId={environmentId} orgId={orgId} />
           </View>

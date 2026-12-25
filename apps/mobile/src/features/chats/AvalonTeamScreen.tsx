@@ -35,8 +35,13 @@ import { AvalonScrollView } from "./components/AvalonScrollView";
 import { AvalonAvatar } from "./components/AvalonAvatar";
 import { AvalonListBanner } from "./components/AvalonListBanner";
 import { refreshAvalonTeam, useAvalonTeam, type AvalonTeamTarget } from "./state/useAvalonTeam";
+import { avalonReadDisplay } from "./state/avalonFormLatch";
 import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
-import { AvalonFoldSection, AvalonGateView } from "./components/AvalonWorkPieces";
+import {
+  AvalonFoldSection,
+  AvalonGateView,
+  AvalonWorkStaleNotice,
+} from "./components/AvalonWorkPieces";
 import { AvalonReachListSection } from "./AvalonReachSections";
 
 export type AvalonTeamParams = { readonly environmentId: string; readonly orgId: string };
@@ -98,6 +103,11 @@ function AvalonTeamBody(target: AvalonTeamTarget) {
   const navigation = useNavigation();
   const team = useAvalonTeam(target);
   const { list, allowed } = team;
+  const display = avalonReadDisplay({
+    hasData: list !== null,
+    failed: team.readFailed,
+    link: team.link,
+  });
   const [refreshing, setRefreshing] = useState(false);
   const onRefresh = () => {
     if (!allowed || refreshing) return;
@@ -180,11 +190,17 @@ function AvalonTeamBody(target: AvalonTeamTarget) {
               label={AVALON_TEAM_TITLE}
             />
           ) : list === null ? (
-            team.failed ? (
+            display.kind === "failed" ? (
               <AvalonLoadFailed
                 title={AVALON_TEAM_LOAD_FAILED}
-                cause={null}
+                cause={team.failureCause}
                 onRetry={team.refresh}
+              />
+            ) : display.kind === "offline" ? (
+              <AvalonGateView
+                gate="offline"
+                refused={AVALON_TEAM_ONLY_OWNER}
+                label={AVALON_TEAM_TITLE}
               />
             ) : (
               <View
@@ -197,21 +213,29 @@ function AvalonTeamBody(target: AvalonTeamTarget) {
               </View>
             )
           ) : alone ? (
-            <EmptyState
-              variant="plain"
-              title={GROUPS.aloneTitle}
-              detail={GROUPS.aloneDetail}
-              action={
-                <Button
-                  tone="primary"
-                  icon="person.badge.plus"
-                  label={AVALON_TEAM_ADD}
-                  onPress={add}
-                />
-              }
-            />
+            <>
+              {display.kind === "ready" && display.stale ? (
+                <AvalonWorkStaleNotice environmentId={environmentId} onRetry={team.refresh} />
+              ) : null}
+              <EmptyState
+                variant="plain"
+                title={GROUPS.aloneTitle}
+                detail={GROUPS.aloneDetail}
+                action={
+                  <Button
+                    tone="primary"
+                    icon="person.badge.plus"
+                    label={AVALON_TEAM_ADD}
+                    onPress={add}
+                  />
+                }
+              />
+            </>
           ) : (
             <>
+              {display.kind === "ready" && display.stale ? (
+                <AvalonWorkStaleNotice environmentId={environmentId} onRetry={team.refresh} />
+              ) : null}
               {team.edits.problem === null ? null : <ErrorBanner message={team.edits.problem} />}
               {grouped.invited.length === 0 ? null : (
                 <AvalonFoldSection

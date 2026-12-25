@@ -1,5 +1,9 @@
 import { avalonAccessAtom } from "@t3tools/client-runtime/avalon/avalonAccess";
-import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import {
+  AVALON_OFFLINE_PAGE,
+  avalonFailureText,
+} from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
@@ -43,6 +47,7 @@ import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicato
 import { AppBar } from "../../../components/ui/AppBar";
 import { AppText as Text } from "../../../components/ui/AppText";
 import * as Dialog from "../../../components/ui/Dialog";
+import { EmptyState } from "../../../components/ui/EmptyState";
 import { ErrorBanner } from "../../../components/ui/ErrorBanner";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
@@ -55,6 +60,8 @@ import { connectionAtomRuntime } from "../../../connection/runtime";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { avalonCanReplaceConnectionKey } from "../avalonGuideRoutes";
 import { avalonClient } from "../state/avalonClient";
+import { avalonReadDisplay } from "../state/avalonFormLatch";
+import { useAvalonHostAt } from "../state/useAvalonHost";
 import {
   avalonSignInInApp,
   avalonSignInReturn,
@@ -67,7 +74,11 @@ import {
   type AvalonConnectionParams,
   type AvalonConnectionsTarget,
 } from "./avalonConnectionTarget";
-import { AvalonFoldSection, AvalonWorkToggleRow } from "../components/AvalonWorkPieces";
+import {
+  AvalonFoldSection,
+  AvalonWorkStaleNotice,
+  AvalonWorkToggleRow,
+} from "../components/AvalonWorkPieces";
 import { AvalonMailRulesSection } from "./AvalonMailRules";
 import { AvalonLoadFailed } from "../components/AvalonLoadFailed";
 
@@ -96,6 +107,12 @@ function ConnectionRecord(props: {
   const result = useAtomValue(detailAtom);
   const reload = useAtomRefresh(detailAtom);
   const detail = Option.getOrNull(AsyncResult.value(result));
+  const link = avalonHostLink(useAvalonHostAt(environmentId));
+  const display = avalonReadDisplay({
+    hasData: detail !== null,
+    failed: AsyncResult.isFailure(result),
+    link,
+  });
   const nowMs = useNowMinuteMs();
   const setModes = useAtomCommand(avalonClient.connectionSetToolModes, { reportFailure: false });
   const setAudience = useAtomCommand(avalonClient.connectionSetToolAudience, {
@@ -146,11 +163,17 @@ function ConnectionRecord(props: {
         <ScreenContent surface="screen">
           <View className="p-4">
             {/* A removed one says it is gone, with no Retry; Back is the list. */}
-            {AsyncResult.isFailure(result) ? (
+            {display.kind === "failed" ? (
               <AvalonLoadFailed
                 title="Couldn't load this connection"
                 cause={result}
                 onRetry={reload}
+              />
+            ) : display.kind === "offline" ? (
+              <EmptyState
+                variant="plain"
+                title={m(AVALON_OFFLINE_PAGE.title)}
+                detail={m(AVALON_OFFLINE_PAGE.detail)}
               />
             ) : (
               <AppActivityIndicator />
@@ -249,6 +272,9 @@ function ConnectionRecord(props: {
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
         >
+          {display.kind === "ready" && display.stale ? (
+            <AvalonWorkStaleNotice environmentId={environmentId} onRetry={reload} />
+          ) : null}
           <ListSection>
             <View accessible className="bg-grouped-card">
               {stopped ? (
@@ -287,6 +313,7 @@ function ConnectionRecord(props: {
               <ListActionRow
                 tone="accent"
                 label={m(COPY.replaceKey)}
+                disabled={busy !== null}
                 onPress={() =>
                   navigation.navigate("AvalonConnectionEdit", { ...props.params, edit: "key" })
                 }
@@ -312,6 +339,7 @@ function ConnectionRecord(props: {
                 tone="accent"
                 label={connection.note ?? m(COPY.noteAdd)}
                 description={connection.note == null ? m(COPY.noteNone) : m(COPY.noteEdit)}
+                disabled={busy !== null}
                 onPress={() =>
                   navigation.navigate("AvalonConnectionEdit", { ...props.params, edit: "note" })
                 }
@@ -536,6 +564,7 @@ function ConnectionRecord(props: {
             <ListActionRow
               tone="accent"
               label={avalonIsMailConnection(connection) ? m(ACCOUNT.nameTitle) : m(COPY.rename)}
+              disabled={busy !== null}
               onPress={() =>
                 navigation.navigate("AvalonConnectionEdit", { ...props.params, edit: "rename" })
               }
