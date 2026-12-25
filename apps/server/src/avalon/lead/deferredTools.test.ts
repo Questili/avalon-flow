@@ -27,6 +27,14 @@ import { listedOnSharedThread, SHARED_TOOLS } from "./SharedTools.ts";
 import { LEAD_T3_TOOLS } from "./t3Tools.ts";
 import { AvalonLeadToolkit } from "./mcp/tools.ts";
 
+const alwaysRefused = new Set([
+  "t3_thread_list",
+  "t3_project_update",
+  "t3_project_delete",
+  "t3_worktree_handoff",
+  "write_pull_request_guides",
+]);
+
 const avalonTools = [
   AvalonChatToolkit,
   AvalonLeadToolkit,
@@ -50,7 +58,7 @@ it("the same core serves a private or shared lead, and everything else derives o
   }
   const pinned = new Set<string>(PINNED_LEAD_TOOLS);
   const deferred = [...new Set([...Object.keys(SHARED_TOOLS), ...LEAD_T3_TOOLS])].filter(
-    (name) => !avalonExposure.directTools.has(name),
+    (name) => !avalonExposure.directTools.has(name) && !alwaysRefused.has(name),
   );
   const expectedDeferred = [
     ...PINNED_LEAD_TOOLS.filter((name) => deferred.includes(name)),

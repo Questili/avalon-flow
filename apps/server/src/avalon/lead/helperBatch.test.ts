@@ -18,13 +18,15 @@ import { AvalonReplyBridge } from "../reply/AvalonReplyBridge.ts";
 import {
   base,
   itemEvent,
-  layer,
+  layer as bridgeLayer,
   setup,
   threadId,
   tool,
 } from "../reply/AvalonReplyBridge.testkit.ts";
 import { start } from "./helperBatch.ts";
-import { type HelperScript, journeyTasks } from "./turn/journeys.testkit.ts";
+import { type HelperScript, journeyTasks, offlineCatalog } from "./turn/journeys.testkit.ts";
+
+const layer = offlineCatalog.pipe(Layer.provideMerge(bridgeLayer));
 
 const startBatch = Effect.fn("test.startBatch")(function* (titles: string[], script: HelperScript) {
   const { bridge, services, owner, chatId, wakeupId, sql, fake, runId } = yield* setup({

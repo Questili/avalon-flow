@@ -38,8 +38,8 @@ import {
   outsideToolAllowed,
 } from "../lead/OutsideContent.ts";
 import { taskOutsideTurn } from "../lead/AgentSession.ts";
-import { CHANGES_CONFIG, MOVES_WORK, OUTSIDE_WORK_REFUSAL } from "../lead/outsideWork.ts";
-import { LEAD_T3_TOOLS } from "../lead/t3Tools.ts";
+import { OUTSIDE_WORK_REFUSAL } from "../lead/outsideWork.ts";
+import { CHANGES_CONFIG, MOVES_WORK, LEAD_T3_TOOLS } from "../lead/t3Tools.ts";
 import * as AvalonToolGate from "./AvalonToolGate.ts";
 import { REMOTE_REFUSAL } from "./AvalonToolGate.ts";
 import * as McpToolPolicy from "./toolPolicy.ts";
