@@ -71,8 +71,8 @@ import { useAvalonPageTitle } from "../avalonPageTitle";
 export type EnginePageState =
   | { readonly _tag: "loading" }
   | { readonly _tag: "failed"; readonly cause: unknown; readonly retry: () => void }
-  /** Not there, or not this reader's to see: the same words for both. */
-  | { readonly _tag: "gone" }
+  /** Not there, or not this reader's to see: the same words for both, and the same way to ask. */
+  | { readonly _tag: "gone"; readonly detail?: string; readonly ask?: React.ReactNode }
   /** A draft with mistakes in it has no page to draw yet. */
   | { readonly _tag: "blank"; readonly name: string }
   | {
@@ -184,8 +184,9 @@ function PageGap(props: { readonly state: EnginePageState; readonly pane?: boole
         detail={
           props.pane === true
             ? m(AVALON_ENGINE_PAGE_COPY.goneDetail)
-            : m(AVALON_SPACE_COPY.goneDetail)
+            : (state.detail ?? m(AVALON_SPACE_COPY.goneDetail))
         }
+        action={state.ask}
       />
     );
   return props.pane === true ? (

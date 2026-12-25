@@ -877,6 +877,11 @@ export const AvalonEngineRpcs = [
     success: AvalonEnginePeople,
     error,
   }),
+  /**
+   * Asks the owners to open a Space to whoever asks. The answer is the same whether or not there is
+   * one, and an owner's No isn't asked over again.
+   */
+  Rpc.make("avalon.engine.askToOpen", { payload: OneSpace, success: Schema.Struct({}), error }),
   Rpc.make("avalon.engine.versions", {
     payload: OneSpace,
     success: Schema.Struct({
@@ -981,6 +986,7 @@ export const AVALON_ENGINE_RPC_SCOPES = {
   "avalon.engine.people": AuthAvalonChatScope,
   "avalon.engine.personSpaces": AuthAvalonChatScope,
   "avalon.engine.setRoles": AuthAvalonChatScope,
+  "avalon.engine.askToOpen": AuthAvalonChatScope,
   "avalon.engine.versions": AuthAvalonChatScope,
   "avalon.engine.restore": AuthAvalonChatScope,
   "avalon.engine.notes": AuthAvalonChatScope,

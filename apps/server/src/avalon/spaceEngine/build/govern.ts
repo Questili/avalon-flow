@@ -299,6 +299,61 @@ export const makeSpaceGovern = (deps: Governing) => {
     return yield* peopleIn(asker, yield* together(asker.orgId, input));
   });
 
+  /**
+   * What would let one teammate into a Space: the role people ordinarily get there, with whatever it
+   * is no use without. Undefined when there is no such Space, or no such teammate.
+   */
+  const wayIn = Effect.fn("SpaceGovern.wayIn")(function* (
+    orgId: string,
+    space: string,
+    person: string,
+  ) {
+    const live = awakeSources(yield* store.company(orgId)).some((one) => one.space === space);
+    if (!live) return undefined;
+    const read = yield* peopleIn(
+      { orgId, personId: person, owner: false },
+      yield* together(orgId, { space }),
+    );
+    const them = read.team.find((one) => one.id === person);
+    if (them === undefined) return undefined;
+    const role = read.roles.find((one) => one.role === read.usual);
+    const had = role?.people.find((one) => one.id === person);
+    const isTheirs = (given: AvalonEngineRole["everyone"], part: string) =>
+      given !== undefined && (given.only === undefined || given.only.includes(part));
+    const parts = (role?.in ?? []).filter(
+      (part) => !isTheirs(role?.everyone, part.space) && !isTheirs(had, part.space),
+    );
+    // Only what it shows nothing without: one that just shows less is let in all the same.
+    const needs = (role?.in ?? []).flatMap((part) =>
+      (part.needs ?? []).flatMap((need) => {
+        const [first] = need.roles;
+        return need.none === undefined || first === undefined || !need.people.includes(person)
+          ? []
+          : [
+              {
+                space: need.space,
+                version: need.version,
+                role: first.role,
+                name: need.name,
+                says: first.glance,
+              },
+            ];
+      }),
+    );
+    return {
+      spaceName: read.name,
+      personName: them.name,
+      gives: [
+        ...parts.map((part) => ({ space: part.space, version: part.version, role: role!.role })),
+        ...needs.map((need) => ({ space: need.space, version: need.version, role: need.role })),
+      ],
+      says: [
+        ...(role?.glance === undefined ? [] : [role.glance]),
+        ...needs.map((need) => `Opens ${need.name} too: ${need.says}`),
+      ].join("\n"),
+    };
+  });
+
   /** What one teammate holds in every Space, each with those it keeps. Empty for an owner. */
   const personSpaces = Effect.fn("SpaceGovern.personSpaces")(function* (
     asker: Asker,
@@ -1072,6 +1127,7 @@ export const makeSpaceGovern = (deps: Governing) => {
 
   return {
     people,
+    wayIn,
     personSpaces,
     place,
     setRoles,

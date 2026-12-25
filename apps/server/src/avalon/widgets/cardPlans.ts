@@ -43,6 +43,7 @@ export const AVALON_CARD_ACTIONS = {
   "relay.send": "relay_send",
   "files.filing": "filing",
   "space.which": "space_which",
+  "space.open": "space_open",
 } as const;
 
 /**
@@ -530,6 +531,25 @@ const SpaceWhichPlan = Schema.Struct({
 });
 export type SpaceWhichPlan = typeof SpaceWhichPlan.Type;
 
+/**
+ * A teammate's ask to open a Space (`spaceEngine/build/askToOpen.ts`): an owner's tap gives these
+ * roles, or leaves it closed. Never drawn by an agent.
+ */
+const SpaceOpenPlan = Schema.Struct({
+  kind: Schema.Literal("space_open"),
+  open: Schema.Boolean,
+  space: Schema.String,
+  spaceName: Schema.String,
+  personId: Schema.String,
+  personName: Schema.String,
+  gives: Schema.Array(
+    Schema.Struct({ space: Schema.String, version: Schema.Number, role: Schema.String }),
+  ),
+  /** What those roles give, as the card said it. */
+  says: Schema.String,
+});
+export type SpaceOpenPlan = typeof SpaceOpenPlan.Type;
+
 /** Rows an agent checked, to add in one tap (`spaceEngine/build/importCard.ts`). */
 const ImportPlan = Schema.Struct({
   kind: Schema.Literal("space_import"),
@@ -682,6 +702,7 @@ export const CardPlan = Schema.Union([
   SpaceActPlan,
   SpaceBuildPlan,
   SpaceWhichPlan,
+  SpaceOpenPlan,
   RoutePlan,
   MailRulePlan,
   BillSenderPlan,

@@ -147,6 +147,31 @@ export function makeAvalonEngineGovernHooks<R, ER>(
     return { people, refresh, ...useSettingRoles(target, refresh) };
   }
 
+  /**
+   * Asking the owners to open a Space that is closed to this person. Whether there is such a Space is
+   * never said, so what the screen says afterwards holds either way.
+   */
+  function useAvalonAskToOpen({ environmentId, orgId }: AvalonScreenTarget, space: string) {
+    const { run, busy, problem } = useSending(environmentId);
+    const may = useAtomValue(client.engineAskToOpen.permissionAtom(environmentId));
+    const [asked, setAsked] = useState<string | null>(null);
+    return {
+      may,
+      busy,
+      problem,
+      asked: asked === space,
+      ask: async () => {
+        const done = await run(() =>
+          runAvalonCommand(app.registry, client.engineAskToOpen, {
+            environmentId,
+            input: { orgId, space },
+          }),
+        );
+        if (done !== null) setAsked(space);
+      },
+    };
+  }
+
   /** The Spaces one teammate can open, by role, and giving or taking one from their own page. */
   function useAvalonEnginePersonSpaces(target: AvalonScreenTarget, person: string) {
     const { environmentId, orgId } = target;
@@ -566,6 +591,7 @@ export function makeAvalonEngineGovernHooks<R, ER>(
   }
 
   return {
+    useAvalonAskToOpen,
     useAvalonEnginePeople,
     useAvalonEnginePersonSpaces,
     useAvalonEngineRestore,

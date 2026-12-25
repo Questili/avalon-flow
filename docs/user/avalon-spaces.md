@@ -278,6 +278,10 @@ To see it person by person, open someone under **Settings → Team** and look at
 your Chief of staff in your own chat ("give Zoya the team role in Equipment loans", "give everyone
 Bookings") and tap the confirmation card.
 
+A teammate who meets a Space that is closed to them can tap **Ask** there. The owners get it on Home,
+with what it would let them see and do: **Let them in** gives the role a teammate ordinarily gets, and
+a **No** isn't asked over again.
+
 Taking a role away works at once, and the records they added stay. Removing someone from the team
 takes their Space roles too.
 

@@ -1,3 +1,4 @@
+import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import { useAtomValue } from "@effect/atom-react";
 import { formatAvalonWhen } from "@t3tools/contracts";
@@ -13,16 +14,47 @@ import { avalonEngineShownAtom } from "./avalonEngineHooks";
 import { useOpenEngineDraft } from "./engineSettingsDraft";
 import type { EngineHost } from "./engineHost";
 import { EnginePage, type EnginePageState } from "./EnginePage";
-import { useAvalonEngineArchive } from "./avalonEngineGovernHooks";
+import { useAvalonAskToOpen, useAvalonEngineArchive } from "./avalonEngineGovernHooks";
 
-/** A Space's address with no page behind it: an owner learns it is archived and can bring it back. */
+/**
+ * A Space's address with no page behind it: an owner learns it is archived and can bring it back, and
+ * anyone else can ask the owners for it.
+ */
 export function EngineGonePage(props: {
   readonly host: EngineHost;
   readonly space: string;
   readonly main: boolean;
 }) {
-  const gone = <EnginePage state={{ _tag: "gone" }} record={null} {...props} />;
-  return useAvalonOwnerLevel(props.host.target.environmentId) ? <OwnersGone {...props} /> : gone;
+  return useAvalonOwnerLevel(props.host.target.environmentId) ? (
+    <OwnersGone {...props} />
+  ) : (
+    <ClosedToThem {...props} />
+  );
+}
+
+function ClosedToThem(props: React.ComponentProps<typeof EngineGonePage>) {
+  const { target, online } = props.host;
+  const m = useMessages();
+  const { may, busy, problem, asked, ask } = useAvalonAskToOpen(target, props.space);
+  const state: EnginePageState = {
+    _tag: "gone",
+    detail: problem ?? m(asked ? AVALON_SPACE_COPY.askedToOpen : AVALON_SPACE_COPY.noAccessDetail),
+    ...(asked
+      ? {}
+      : {
+          ask: (
+            <Button
+              size="sm"
+              disabled={busy || !online || !may}
+              aria-busy={busy}
+              onClick={() => void ask()}
+            >
+              {m(AVALON_SPACE_COPY.askToOpen)}
+            </Button>
+          ),
+        }),
+  };
+  return <EnginePage state={state} record={null} host={props.host} main={props.main} />;
 }
 
 function OwnersGone(props: React.ComponentProps<typeof EngineGonePage>) {

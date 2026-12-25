@@ -1650,6 +1650,8 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       ),
     /** `avalon.engine.people`, and the rest an owner needs once a Space is live. */
     people: (...args: Parameters<typeof govern.people>) => kept(govern.people(...args)),
+    /** What an owner would give a teammate who asks for a Space (`askToOpen.ts`). */
+    wayIn: (...args: Parameters<typeof govern.wayIn>) => kept(govern.wayIn(...args)),
     personSpaces: (...args: Parameters<typeof govern.personSpaces>) =>
       kept(govern.personSpaces(...args)),
     /** `avalon.engine.place` */
