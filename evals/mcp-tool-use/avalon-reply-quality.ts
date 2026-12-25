@@ -11,7 +11,7 @@ import * as NodeReadline from "node:readline";
 import * as NodeUtil from "node:util";
 
 import { replyPage } from "./avalon-page-text.ts";
-import { paragraphsIn, sentencesIn, wordsIn } from "./margin.ts";
+import { paragraphsIn, readable, sentencesIn, wordsIn } from "./margin.ts";
 import { casePattern, plainQuotes } from "./pattern.ts";
 
 /** The parts of a results row this reads. Older rows lack the delivered fields. */
@@ -195,7 +195,8 @@ export const wordsBeforeAnswer = (
   text: string,
   checks: NonNullable<SavedReply["checks"]> = [],
 ): number => {
-  const reply = plainQuotes(text);
+  // As `sentencesIn` reads it, so a sentence with a link in it is found where it stands.
+  const reply = readable(plainQuotes(text));
   const fact = answerAt(reply, checks);
   let from = 0;
   let before = 0;
@@ -221,10 +222,11 @@ export interface Measured {
   readonly found: ReadonlyArray<string>;
 }
 
-/** One sample's measures; undefined for a turn that errored, was cut off, or said nothing. */
+/** One sample's measures; undefined for a turn that errored, was cut short, or said nothing. */
 export const measure = (row: SavedReply): Measured | undefined => {
   if (row.error !== undefined && row.error !== null) return undefined;
-  if (row.stopReason === "failed_early" || row.stopReason === "max_steps") return undefined;
+  // Every runner ends a whole turn as `end_turn`; the oldest rows carry no reason.
+  if (row.stopReason !== undefined && row.stopReason !== "end_turn") return undefined;
   const reply = row.deliveredText ?? row.text ?? "";
   const calls = row.calls ?? [];
   const page = replyPage({
@@ -325,13 +327,17 @@ export interface Delta {
   readonly measure: Measure;
   readonly median: readonly [baseline: number, candidate: number];
   readonly p90: readonly [baseline: number, candidate: number];
+  /** Samples with this measure: three replies may hold one page. */
+  readonly samples: readonly [baseline: number, candidate: number];
+  /** Under three samples on a side, so nothing is concluded. */
+  readonly few: boolean;
   readonly grew: boolean;
 }
 export interface CaseDelta {
   readonly id: string;
   readonly passes: readonly [baseline: string, candidate: string];
   readonly deltas: ReadonlyArray<Delta>;
-  /** `few`: under three measured samples on a side, so nothing is concluded. */
+  /** `few`: no measure has the samples to be judged. */
   readonly verdict: "grew" | "few" | "ok";
   /** The candidate passes less often, so a shorter reply may have dropped a fact. */
   readonly passesFell: boolean;
@@ -350,22 +356,27 @@ export const compareQuality = (
   [...candidate.values()].flatMap((after): ReadonlyArray<CaseDelta> => {
     const before = baseline.get(after.id);
     if (before === undefined || before.finished === 0 || after.finished === 0) return [];
-    const few = Math.min(before.measured, after.measured) < MIN_SAMPLES;
     const deltas = MEASURE_NAMES.flatMap((name): ReadonlyArray<Delta> => {
       const was = before.values[name];
       const is = after.values[name];
       if (was === undefined || is === undefined) return [];
       const median = [quantile(was, 0.5), quantile(is, 0.5)] as const;
       const p90 = [quantile(was, 0.9), quantile(is, 0.9)] as const;
+      const samples = [was.length, is.length] as const;
+      const few = Math.min(...samples) < MIN_SAMPLES;
       const grew = !few && (grewPast(name, ...median, growth) || grewPast(name, ...p90, growth));
-      return [{ measure: name, median, p90, grew }];
+      return [{ measure: name, median, p90, samples, few, grew }];
     });
     return [
       {
         id: after.id,
         passes: [`${before.passed}/${before.finished}`, `${after.passed}/${after.finished}`],
         deltas,
-        verdict: few ? "few" : deltas.some((delta) => delta.grew) ? "grew" : "ok",
+        verdict: deltas.every((delta) => delta.few)
+          ? "few"
+          : deltas.some((delta) => delta.grew)
+            ? "grew"
+            : "ok",
         passesFell: after.passed / after.finished < before.passed / before.finished,
       },
     ];
@@ -385,7 +396,9 @@ export const comparisonReport = (
   // Small growth everywhere passes each case, so the medians are added up as well.
   const total = (name: Measure): Delta["median"] => {
     const medians = deltas.flatMap((one) =>
-      one.deltas.filter((delta) => delta.measure === name).map((delta) => delta.median),
+      one.deltas
+        .filter((delta) => delta.measure === name && !delta.few)
+        .map((delta) => delta.median),
     );
     const sum = (side: 0 | 1) => medians.reduce((all, median) => all + median[side], 0);
     return [sum(0), sum(1)];
@@ -402,7 +415,9 @@ export const comparisonReport = (
     ...deltas.map((one) => {
       const cell = (name: Measure) => {
         const found = one.deltas.find((delta) => delta.measure === name);
-        return found === undefined ? "- | -" : `${change(found.median)} | ${change(found.p90)}`;
+        if (found === undefined) return "- | -";
+        const few = found.few ? ` (${found.samples.join(" v ")} samples, not judged)` : "";
+        return `${change(found.median)}${few} | ${change(found.p90)}`;
       };
       const grown = one.deltas
         .filter((delta) => delta.grew)

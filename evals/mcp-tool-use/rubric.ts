@@ -64,7 +64,7 @@ const rubricPromptText = (rubric: Rubric, turn: JudgedTurn) =>
     `The reply:\n<reply>\n${turn.text}\n</reply>`,
     ...(turn.pages ?? []).map(
       (page) =>
-        `The page it posted under the reply, as a reader sees it (its text without the markup; what a script draws is only in the HTML in the calls):\n<page>\n${page}\n</page>`,
+        `The page it posted under the reply, as a reader sees it (its text at rest, without the markup; what a tap reveals or a script draws is only in the HTML in the calls):\n<page>\n${page}\n</page>`,
     ),
     `Tool calls it made:\n${turn.calls.length === 0 ? "(none)" : turn.calls.join("\n")}`,
     `Questions, in order:\n${rubric.checks.map((check, index) => `${index + 1}. ${check}`).join("\n")}`,

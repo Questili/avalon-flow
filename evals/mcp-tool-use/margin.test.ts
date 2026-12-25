@@ -43,6 +43,25 @@ it("counts sentences of prose, not decimals, abbreviations, headings, tables or 
   ]);
 });
 
+it("reads No. as a sentence of its own unless a number follows", () => {
+  const counted = (text: string) => sentencesIn(text).length;
+  assert.strictEqual(counted("No. It is late. Dev has it. Ask him."), 4);
+  assert.strictEqual(state({ sentences: 2 }, "No. It is late. Dev has it. Ask him."), "fail");
+  assert.strictEqual(counted("Did they pay? No."), 2);
+  assert.strictEqual(counted("Invoice No. 123 is late. It is due on Dec. 25 at noon."), 2);
+});
+
+it("counts no sentences in a table, with or without its outer pipes", () => {
+  const bare =
+    "Two are late.\n\nName | Amount\n---|---\nAcme | $10. Late.\nOrbit | $20\n\nChase Acme.";
+  assert.deepStrictEqual(sentencesIn(bare), ["Two are late.", "Chase Acme."]);
+  const piped = "| Name | Amount |\n| :-- | --: |\n| Acme | $10 |\nOrbit\n\nChase Acme.";
+  assert.deepStrictEqual(sentencesIn(piped), ["Chase Acme."]);
+  // A pipe in prose, or a rule that doesn't match the line above, makes no table.
+  assert.lengthOf(sentencesIn("Use a | b here.\nThen stop."), 2);
+  assert.lengthOf(sentencesIn("Ready | set | go.\n---|---\nDone."), 2);
+});
+
 it("leaves page limits out of the reply's checks and bands them on the page", () => {
   const page = { visibleWords: 100, sections: 2, maxOverlap: 0.7 };
   assert.deepStrictEqual(limitChecks({ page }, "Any reply."), []);

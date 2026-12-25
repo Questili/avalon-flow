@@ -19,6 +19,7 @@ import {
   wordsBeforeAnswer,
 } from "./avalon-reply-quality.ts";
 import { gradeReply } from "./avalon-run.ts";
+import { wordsIn } from "./margin.ts";
 import { rubricRequest, rubricTurn } from "./rubric.ts";
 
 const decodeCase = Schema.decodeUnknownSync(Schema.fromJsonString(McpToolUseCase));
@@ -63,6 +64,51 @@ describe("a page as its reader sees it", () => {
     });
     assert.equal(pageText("<section><p>a</p></section><section>b</section>").sections, 2);
     assert.equal(pageText('<p title="a > b">kept</p><script>never closed').text, "kept");
+  });
+
+  it("leaves out what the page hides at rest", () => {
+    const shown = (html: string) => pageText(html).text;
+    for (const attribute of [
+      "hidden",
+      'hidden=""',
+      'style="color:red; display : none"',
+      "style='visibility:hidden'",
+      'style="display:none!important"',
+      'aria-hidden="true"',
+    ])
+      assert.equal(
+        shown(`<p>Seen</p><div ${attribute}><h2>Secret</h2><p>One<p>Two</div><p>After</p>`),
+        "Seen\nAfter",
+        attribute,
+      );
+    assert.equal(shown("<template><p>Secret</p></template><dialog>Secret</dialog>Seen"), "Seen");
+    assert.equal(pageText("<h2>Seen</h2><h2 hidden>Secret</h2>").sections, 1);
+    // Only the attribute itself hides, a void element holds nothing, and `<p>` closes a `<p>`.
+    assert.equal(shown('<p title="hidden" data-hidden aria-hidden="false">Seen</p>'), "Seen");
+    assert.equal(shown("<input hidden>Seen<p hidden>Secret<p>After"), "Seen\nAfter");
+    assert.equal(shown('<svg><rect style="display:none"/><text>Sales</text></svg>'), "Sales");
+  });
+
+  it("follows the page's own stylesheet, as it stands before a tap", () => {
+    const sheet = `<style>/* tabs */ .panel{display:none} .panel.on{display:block}
+      .tabs > .more , #late{visibility:hidden} #t:checked ~ .panel{display:block}
+      @media print{.kept{display:none}}</style>`;
+    assert.equal(
+      pageText(
+        `${sheet}<div class="tabs"><p class="panel on">Money</p><p class="panel">Secret</p><p class="more">Secret</p></div><p class="more kept">Work</p><p id="late">Secret</p><p class="panel" style="display:block">Clients</p>`,
+      ).text,
+      "Money\nWork\nClients",
+    );
+  });
+
+  it("decodes named entities, and counts none as a word", () => {
+    const { text } = pageText(
+      "<p>&copy;&nbsp;Acme&thinsp;&mdash;&ensp;caf&eacute; &amp; bar&trade; &rarr; 5&nbsp;&euro; &hearts; &#8377;40 &#x2713; co&shy;op &copy 2026</p>",
+    );
+    assert.equal(text, "© Acme — café & bar™ → 5 € ₹40 ✓ coop © 2026");
+    const symbols = pageText("<p>&copy; &thinsp; &nbsp; &mdash; &hearts; &check;</p>").text;
+    assert.lengthOf(wordsIn(symbols), 0);
+    assert.equal(pageText("<p>&lt;p hidden&gt; AT&T; R&D</p>").text, "<p hidden> AT R&D");
   });
 
   it("reads only pages the turn showed", () => {
@@ -154,6 +200,15 @@ describe("reply measures", () => {
       wordsBeforeAnswer("Sure! I checked the invoices. It is due 25 December.", checks),
       5,
     );
+    assert.equal(
+      wordsBeforeAnswer("[Orbit's invoice](https://a.example/i/31) is due 25 December.", checks),
+      0,
+    );
+    assert.equal(
+      wordsBeforeAnswer("Sure! [Orbit's invoice](https://a.example/i/31) is due 25 Dec.", checks),
+      1,
+    );
+    assert.equal(wordsBeforeAnswer("[Orbit](https://a.example/o) is paid. Nothing is late."), 0);
     // With no required fact in the row, greetings and accounts of the looking are what is skipped.
     assert.equal(wordsBeforeAnswer("I looked through the invoices. Nothing is late."), 5);
     assert.equal(wordsBeforeAnswer("I checked: nothing is late."), 0);
@@ -164,7 +219,12 @@ describe("reply measures", () => {
     assert.equal(old?.quality.words, 4);
     assert.isUndefined(old?.quality.bubbles);
     assert.isUndefined(old?.quality.pageWords);
-    assert.isUndefined(measure({ id: "a", text: "Half a", stopReason: "failed_early" }));
+    for (const stopReason of ["failed_early", "max_steps", "max_tokens", "refusal", "unknown"])
+      assert.isUndefined(measure({ id: "a", text: "Half a", stopReason }), stopReason);
+    assert.equal(
+      measure({ id: "a", text: "All of it.", stopReason: "end_turn" })?.quality.words,
+      3,
+    );
     assert.isUndefined(measure({ id: "a", text: "Draft", deliveredText: "" }));
     assert.isUndefined(measure({ id: "a", text: "Paid.", error: "overloaded" }));
   });
@@ -196,6 +256,21 @@ describe("comparing two runs", () => {
   it("ignores a few words' growth, and concludes nothing from two samples", () => {
     assert.equal(compared(rows("a", [4, 4, 4]), rows("a", [9, 9, 9]))[0]?.verdict, "ok");
     assert.equal(compared(rows("a", [40, 40]), rows("a", [90, 90]))[0]?.verdict, "few");
+  });
+
+  it("judges each measure on its own samples, so one page among three replies concludes nothing", () => {
+    const paged = (words: number, pages: number) =>
+      rows("a", [40, 40, 40]).map((row, at) =>
+        at < pages ? { ...row, calls: [visual(`<p>${"word ".repeat(words)}</p>`)] } : row,
+      );
+    const [one] = compared(paged(50, 1), paged(500, 1));
+    assert.equal(one?.verdict, "ok");
+    assert.isTrue(one?.deltas.find((delta) => delta.measure === "pageWords")?.few);
+    const report = comparisonReport(one === undefined ? [] : [one], 0.25, 0);
+    assert.include(report, "50 → 500 (1 v 1 samples, not judged)");
+    assert.include(report, "page words 0.");
+    assert.equal(compared(paged(50, 3), paged(500, 2))[0]?.verdict, "ok");
+    assert.equal(compared(paged(50, 3), paged(500, 3))[0]?.verdict, "grew");
   });
 
   it("says when a shorter reply also passes less", () => {

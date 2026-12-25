@@ -52,46 +52,73 @@ export interface Check {
 }
 
 const FENCE = /^[ \t]*(?:```|~~~)/;
-const TABLE_LINE = /^[ \t]*\|/;
 const HEADING = /^[ \t]{0,3}#{1,6}[ \t]/;
 const LIST_MARK = /^[ \t]*(?:[-*+•]|\d+[.)])[ \t]+/;
-/** The words a reader sees: a figure's line draws a picture, and a link shows its label only. */
-const readable = (text: string) =>
-  text.replace(/!\[[^\]\n]*\]\([^)\n]*\)/g, " ").replace(/\]\([^)\n]*\)/g, "] ");
+/** The text a reader sees: a figure's line draws a picture, and a link shows its label only. */
+export const readable = (text: string) =>
+  text
+    .replace(/!\[[^\]\n]*\]\([^)\n]*\)/g, " ")
+    .replace(/\[([^\]\n]*)\]\([^)\n]*\)/g, (_, label: string) => label);
 export const wordsIn = (text: string): ReadonlyArray<string> =>
   readable(text)
     .split(/\s+/)
     .filter((word) => /[\p{L}\p{N}]/u.test(word));
 
+const TABLE_RULE = /^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
+const cellsIn = (line: string) =>
+  line
+    .trim()
+    .replace(/^\||(?<!\\)\|$/g, "")
+    .split(/(?<!\\)\|/).length;
+/** The lines that are not in a table. Its outer pipes are optional; its rule line is not. */
+const outsideTables = (lines: ReadonlyArray<string>) => {
+  let inTable = false;
+  return lines.filter((line, at) => {
+    const next = lines[at + 1] ?? "";
+    const heads =
+      line.includes("|") &&
+      next.includes("|") &&
+      TABLE_RULE.test(next) &&
+      cellsIn(line) === cellsIn(next);
+    const ends =
+      line.trim() === "" || FENCE.test(line) || HEADING.test(line) || LIST_MARK.test(line);
+    inTable = heads || (inTable && !ends);
+    return !inTable && !/^[ \t]*\|/.test(line);
+  });
+};
+
 const SENTENCES = new Intl.Segmenter("en", { granularity: "sentence" });
-const ABBREVIATION =
-  /(?:^|[\s(])(?:e\.g|i\.e|etc|vs|approx|no|nos|rs|mr|mrs|ms|dr|st|ltd|inc|co|pvt|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\.\s*$/i;
+const ABBREVIATION = /(?:^|[\s(])(?:e\.g|i\.e|vs|approx|rs|mr|mrs|ms|dr|st|pvt)\.\s*$/i;
+/** Short for something only ahead of a number: "No. 12", "Dec. 25". Alone, "No." is a sentence. */
+const NUMBERED = /(?:^|[\s(])(?:nos?|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\.\s*$/i;
 /** The segmenter joins a sentence that starts with a number to the one before: "Paid. ₹500 is left." */
 const BEFORE_NUMBER = /(?<=[.!?]["'’”)]?\s+)(?=\p{Sc}?\d)/u;
-/** Sentences of prose. A list item is one or more; headings, table rows and code are none. */
+/** Sentences of prose. A list item is one or more; headings, tables and code are none. */
 export const sentencesIn = (text: string): ReadonlyArray<string> => {
   let fenced = false;
-  return readable(text)
+  const prose = readable(text)
     .split("\n")
-    .flatMap((line) => {
-      if (FENCE.test(line)) {
-        fenced = !fenced;
-        return [];
-      }
-      if (fenced || TABLE_LINE.test(line) || HEADING.test(line)) return [];
-      const sentences: Array<string> = [];
-      let open = "";
-      const parts = [...SENTENCES.segment(line.replace(LIST_MARK, ""))].flatMap(({ segment }) =>
-        segment.split(BEFORE_NUMBER),
-      );
-      for (const part of parts) {
-        open += part;
-        if (ABBREVIATION.test(open)) continue;
-        sentences.push(open);
-        open = "";
-      }
-      return [...sentences, open].map((one) => one.trim()).filter((one) => wordsIn(one).length > 0);
+    .filter((line) => {
+      if (!FENCE.test(line)) return !fenced;
+      fenced = !fenced;
+      return false;
     });
+  return outsideTables(prose).flatMap((line) => {
+    if (HEADING.test(line)) return [];
+    const parts = [...SENTENCES.segment(line.replace(LIST_MARK, ""))].flatMap(({ segment }) =>
+      segment.split(BEFORE_NUMBER),
+    );
+    const sentences: Array<string> = [];
+    let open = "";
+    for (const [at, part] of parts.entries()) {
+      open += part;
+      if (ABBREVIATION.test(open) || (NUMBERED.test(open) && /^#?\d/.test(parts[at + 1] ?? "")))
+        continue;
+      sentences.push(open);
+      open = "";
+    }
+    return [...sentences, open].map((one) => one.trim()).filter((one) => wordsIn(one).length > 0);
+  });
 };
 
 const EMOJI = /[\uD83C-\uD83E][\uDC00-\uDFFF]|[☀-➿]/g;
