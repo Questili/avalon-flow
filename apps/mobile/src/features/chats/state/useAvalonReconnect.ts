@@ -20,7 +20,7 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useAtomValue } from "@effect/atom-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AccessibilityInfo } from "react-native";
 
 import { connectionAtomRuntime } from "../../../connection/runtime";
@@ -77,16 +77,53 @@ export function useAvalonReconnect(environmentId: EnvironmentId | null): {
   readonly reconnect: (() => void) | null;
 } {
   const run = useAtomCommand(avalonReconnect, { reportFailure: false });
-  const [status, setStatus] = useState<AvalonReconnectStatus>("idle");
+  const [state, setState] = useState<{
+    readonly environmentId: EnvironmentId | null;
+    readonly status: AvalonReconnectStatus;
+  }>({ environmentId, status: "idle" });
+  if (state.environmentId !== environmentId) {
+    setState({ environmentId, status: "idle" });
+  }
+  const active = useRef<{ environmentId: EnvironmentId | null; generation: number }>({
+    environmentId,
+    generation: 0,
+  });
+  const pendingGeneration = useRef<number | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tracks the active host and ignores late completions after host change or unmount
+  useLayoutEffect(() => {
+    const nextGeneration = active.current.generation + 1;
+    active.current = { environmentId, generation: nextGeneration };
+    pendingGeneration.current = null;
+    return () => {
+      active.current = { environmentId: null, generation: nextGeneration + 1 };
+      pendingGeneration.current = null;
+    };
+  }, [environmentId]);
+
   if (environmentId === null) return { status: "idle", reconnect: null };
+  const status: AvalonReconnectStatus =
+    state.environmentId === environmentId ? state.status : "idle";
   const reconnect = () => {
-    if (status === "pending") return;
-    setStatus("pending");
+    const { environmentId: activeEnv, generation } = active.current;
+    if (
+      status === "pending" ||
+      activeEnv !== environmentId ||
+      pendingGeneration.current === generation
+    )
+      return;
+    pendingGeneration.current = generation;
+    setState({ environmentId, status: "pending" });
     void run(environmentId).then((result) => {
+      if (
+        active.current.environmentId !== environmentId ||
+        active.current.generation !== generation
+      )
+        return;
+      if (pendingGeneration.current === generation) pendingGeneration.current = null;
       const connected = result._tag === "Success" && result.value === "connected";
       // A success removes the notice, which announces failures itself, so VoiceOver hears it here.
       if (connected) AccessibilityInfo.announceForAccessibility("Reconnected");
-      setStatus(connected ? "idle" : "failed");
+      setState({ environmentId, status: connected ? "idle" : "failed" });
     });
   };
   return { status, reconnect };
@@ -104,29 +141,47 @@ export function useAvalonRetry(environmentId: EnvironmentId): {
   const run = useAtomCommand(avalonReconnect, { reportFailure: false });
   const host = useAvalonHostAt(environmentId);
   const connected = host._tag === "host" && host.connected;
-  const [reconnecting, setReconnecting] = useState(false);
-  // A second tap in the same tick, before the busy state renders, and a screen left meanwhile.
-  const inFlight = useRef(false);
-  const mounted = useRef(true);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- marks the screen gone, so a reconnect that ends after it reads nothing
-  useEffect(() => {
-    mounted.current = true;
+  const [state, setState] = useState<{
+    readonly environmentId: EnvironmentId;
+    readonly reconnecting: boolean;
+  }>({ environmentId, reconnecting: false });
+  if (state.environmentId !== environmentId) {
+    setState({ environmentId, reconnecting: false });
+  }
+  // A second tap in the same tick, before the busy state renders, a host switch, or an unmount.
+  const active = useRef<{ environmentId: EnvironmentId | null; generation: number }>({
+    environmentId,
+    generation: 0,
+  });
+  const pendingGeneration = useRef<number | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tracks the active host and marks unmount so late reconnect completions read nothing
+  useLayoutEffect(() => {
+    const nextGeneration = active.current.generation + 1;
+    active.current = { environmentId, generation: nextGeneration };
+    pendingGeneration.current = null;
     return () => {
-      mounted.current = false;
+      active.current = { environmentId: null, generation: nextGeneration + 1 };
+      pendingGeneration.current = null;
     };
-  }, []);
+  }, [environmentId]);
   const retry = (read: () => void) => {
-    if (inFlight.current) return;
+    const { environmentId: activeEnv, generation } = active.current;
+    if (activeEnv !== environmentId || pendingGeneration.current === generation) return;
     if (connected) return read();
-    inFlight.current = true;
-    setReconnecting(true);
+    pendingGeneration.current = generation;
+    setState({ environmentId, reconnecting: true });
     void run(environmentId).then(() => {
-      inFlight.current = false;
-      if (!mounted.current) return;
-      setReconnecting(false);
+      if (
+        active.current.environmentId !== environmentId ||
+        active.current.generation !== generation
+      )
+        return;
+      if (pendingGeneration.current === generation) pendingGeneration.current = null;
+      setState({ environmentId, reconnecting: false });
       read();
     });
   };
+  const reconnecting = state.environmentId === environmentId && state.reconnecting;
   return { retry, reconnecting };
 }
 

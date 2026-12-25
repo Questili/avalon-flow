@@ -50,7 +50,7 @@ import { AVALON_JOIN_FIELD, AVALON_JOIN_TEAM } from "./avalonOnlyCopy";
 import { AVALON_RECOVERY_COPY } from "@t3tools/client-runtime/avalon/avalonRecovery";
 import { avalonHaptics } from "./avalonHaptics";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { avalonHomeTabAtom } from "./state/avalonHomeTab";
+import { requestAvalonHomeTab } from "./state/avalonHomeTab";
 import { readAvalonIsHome } from "./state/avalonHome";
 import { joinAvalon, avalonSavedSignInAtom, readAvalonJoinStanding } from "./state/avalonJoin";
 import { avalonLeavingAtom } from "./state/avalonLeaving";
@@ -107,7 +107,7 @@ function AvalonJoinForm(props: { readonly openedLink: string; readonly signingOu
       navigation.dispatch(StackActions.replace("AvalonChats"));
       // A first join already restarted Home as the Avalon list, and this sheet went with it.
     } else {
-      appAtomRegistry.set(avalonHomeTabAtom, { tab: "chats" });
+      requestAvalonHomeTab(appAtomRegistry, "chats", environmentId);
       if (rootNavigationRef.canGoBack()) rootNavigationRef.dispatch(StackActions.popToTop());
     }
   };

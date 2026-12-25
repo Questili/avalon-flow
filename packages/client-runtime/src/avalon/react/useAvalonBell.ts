@@ -1,6 +1,6 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { Atom, type AtomRegistry } from "effect/reactivity";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { avalonAskedNews, type AvalonOpenSpaceWaitsSummary } from "../engine/waits.ts";
 import type { AvalonBellClient } from "../avalonBellClient.ts";
@@ -47,6 +47,60 @@ export async function rereadAvalonHome(
   ]);
 }
 
+/** Tracks per-target mark-read acknowledgements so failures retry on reconnect/focus without looping. */
+export interface AvalonBellReadTracker {
+  targetKey: string | null;
+  ackedUpTo: number;
+  inFlightKey: string | null;
+  failedKey: string | null;
+}
+
+export function createAvalonBellReadTracker(): AvalonBellReadTracker {
+  return { targetKey: null, ackedUpTo: 0, inFlightKey: null, failedKey: null };
+}
+
+export function nextAvalonBellReadAttempt(
+  tracker: AvalonBellReadTracker,
+  input: {
+    readonly targetKey: string | null;
+    readonly upTo: number | null;
+    readonly retryEpoch: number;
+  },
+): string | null {
+  if (tracker.targetKey !== input.targetKey) {
+    tracker.targetKey = input.targetKey;
+    tracker.ackedUpTo = 0;
+    tracker.inFlightKey = null;
+    tracker.failedKey = null;
+  }
+  if (input.targetKey === null || input.upTo === null) return null;
+  if (input.upTo <= tracker.ackedUpTo) return null;
+  const attemptKey = `${input.targetKey}:${input.upTo}:${input.retryEpoch}`;
+  if (tracker.inFlightKey === attemptKey || tracker.failedKey === attemptKey) return null;
+  tracker.inFlightKey = attemptKey;
+  return attemptKey;
+}
+
+export function finishAvalonBellReadAttempt(
+  tracker: AvalonBellReadTracker,
+  input: {
+    readonly targetKey: string;
+    readonly upTo: number;
+    readonly attemptKey: string;
+    readonly succeeded: boolean;
+    readonly active: boolean;
+  },
+): void {
+  if (tracker.inFlightKey === input.attemptKey) tracker.inFlightKey = null;
+  if (!input.active || tracker.targetKey !== input.targetKey) return;
+  if (input.succeeded) {
+    tracker.ackedUpTo = Math.max(tracker.ackedUpTo, input.upTo);
+    if (tracker.failedKey === input.attemptKey) tracker.failedKey = null;
+  } else {
+    tracker.failedKey = input.attemptKey;
+  }
+}
+
 /**
  * Home: what waits in Spaces with the newest thing said of each, and the rest of what this person
  * was told, older ones on ask. While they are `looking`, what it shows is marked read; it stays
@@ -58,12 +112,28 @@ export function useAvalonHome(
   input: {
     readonly waits: Pick<AvalonOpenSpaceWaitsSummary, "items" | "bySpace" | "asked">;
     readonly looking: boolean;
-    readonly read: (upTo: number) => void;
+    /** Whether the target host is currently reachable; reconnecting retries failed mark-read. */
+    readonly online?: boolean;
+    readonly read: (
+      upTo: number,
+      target: AvalonScreenTarget,
+    ) => boolean | void | Promise<boolean | void>;
   },
 ) {
-  const [pages, setPages] = useState(1);
-  const [held, setHeld] = useState<ReadonlySet<number>>(NOBODY);
-  const [open, setOpen] = useState<ReadonlySet<string>>(NOBODY);
+  const targetEnvId = target?.environmentId ?? null;
+  const targetOrgId = target?.orgId ?? null;
+  const targetKey =
+    targetEnvId === null || targetOrgId === null ? null : `${targetEnvId}\u0000${targetOrgId}`;
+  const online = input.online ?? true;
+  const [viewState, setViewState] = useState<{
+    readonly targetKey: string | null;
+    readonly pages: number;
+    readonly held: ReadonlySet<number>;
+    readonly open: ReadonlySet<string>;
+  }>({ targetKey, pages: 1, held: NOBODY, open: NOBODY });
+  const pages = viewState.targetKey === targetKey ? viewState.pages : 1;
+  const held = viewState.targetKey === targetKey ? viewState.held : NOBODY;
+  const open = viewState.targetKey === targetKey ? viewState.open : NOBODY;
   const shown = useAtomValue(client.shown(target, pages));
   const retry = useAtomRefresh(
     target === null || shown.last === null
@@ -72,15 +142,85 @@ export function useAvalonHome(
   );
   const unread = (shown.items ?? []).filter((item) => item.unread).map((item) => item.seq);
   const fresh = avalonFreshNews(held, input.looking, unread);
-  if (fresh !== held) setHeld(fresh);
-  const upTo = unread.length === 0 || !input.looking ? null : (shown.items?.[0]?.seq ?? null);
+  if (viewState.targetKey !== targetKey || fresh !== held) {
+    setViewState({ targetKey, pages, held: fresh, open });
+  }
+  const [retryState, setRetryState] = useState({
+    targetKey,
+    looking: input.looking,
+    online,
+    epoch: 0,
+  });
+  const retryEpoch =
+    retryState.targetKey !== targetKey
+      ? retryState.epoch + 1
+      : (!retryState.looking && input.looking) || (!retryState.online && online)
+        ? retryState.epoch + 1
+        : retryState.epoch;
+  if (
+    retryState.targetKey !== targetKey ||
+    retryState.looking !== input.looking ||
+    retryState.online !== online ||
+    retryState.epoch !== retryEpoch
+  ) {
+    setRetryState({ targetKey, looking: input.looking, online, epoch: retryEpoch });
+  }
+  const upTo =
+    target === null || !input.looking || !online || unread.length === 0
+      ? null
+      : (shown.items?.[0]?.seq ?? null);
+  const ackState = useRef<AvalonBellReadTracker>(createAvalonBellReadTracker());
   const markRead = useEffectEvent(input.read);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the host what this page put before the person, also what comes in while they look
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the resolved target host what this page put before the person, retrying failed acknowledgements on reconnect or refocus
   useEffect(() => {
-    if (upTo !== null) markRead(upTo);
-  }, [upTo]);
+    const attemptKey = nextAvalonBellReadAttempt(ackState.current, {
+      targetKey,
+      upTo,
+      retryEpoch,
+    });
+    if (
+      targetEnvId === null ||
+      targetOrgId === null ||
+      targetKey === null ||
+      upTo === null ||
+      attemptKey === null
+    ) {
+      return;
+    }
+    let active = true;
+    const resolvedTarget: AvalonScreenTarget = {
+      environmentId: targetEnvId,
+      orgId: targetOrgId,
+    };
+    let result: boolean | void | Promise<boolean | void>;
+    try {
+      result = markRead(upTo, resolvedTarget);
+    } catch {
+      result = false;
+    }
+    void Promise.resolve(result)
+      .then(
+        (ok) => ok !== false,
+        () => false,
+      )
+      .then((succeeded) => {
+        finishAvalonBellReadAttempt(ackState.current, {
+          targetKey,
+          upTo,
+          attemptKey,
+          succeeded,
+          active,
+        });
+      });
+    return () => {
+      active = false;
+    };
+  }, [targetKey, targetEnvId, targetOrgId, upTo, retryEpoch]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a phone's tab stays mounted once left, so leaving it is only heard of here
-  useEffect(() => () => setHeld(NOBODY), []);
+  useEffect(
+    () => () => setViewState((prev) => (prev.held === NOBODY ? prev : { ...prev, held: NOBODY })),
+    [],
+  );
   const { asked, told } = avalonAskedNews(input.waits.asked, shown.items ?? []);
   return {
     ...avalonHomeParts(input.waits.items, open, told, input.waits.bySpace),
@@ -88,8 +228,12 @@ export function useAvalonHome(
     end: shown.end,
     isFresh: (seq: number) => fresh.has(seq) || unread.includes(seq),
     /** Shows a fold's rows too. */
-    unfold: (key: string) => setOpen(new Set([...open, key])),
+    unfold: (key: string) =>
+      setViewState({ targetKey, pages, held: fresh, open: new Set([...open, key]) }),
     /** Reads the next page, or the one that failed again. */
-    more: shown.end === "failed" ? retry : () => setPages(pages + 1),
+    more:
+      shown.end === "failed"
+        ? retry
+        : () => setViewState({ targetKey, pages: pages + 1, held: fresh, open }),
   };
 }

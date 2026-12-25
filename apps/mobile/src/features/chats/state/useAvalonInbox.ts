@@ -12,7 +12,10 @@ import {
   avalonInboxScreenState,
   type AvalonInboxScreenState,
 } from "@t3tools/client-runtime/avalon/avalonScreenState";
+import { filterAvalonInboxState } from "../avalonWaitingTarget";
 import { useAvalonHost, useAvalonHostAt } from "./useAvalonHost";
+
+export { filterAvalonInboxState };
 
 type InboxResult = AsyncResult.AsyncResult<AvalonSynced<AvalonInboxState>, unknown> | null;
 
@@ -41,8 +44,9 @@ export function useAvalonInbox() {
 
 /** One host's inbox, for a screen that names its host: never the usual one's chats on it. */
 export function useAvalonInboxOf(environmentId: EnvironmentId) {
-  const host = useAvalonHostAt(environmentId);
-  return useAvalonInboxAt(host._tag === "unpaired" ? { _tag: "none" } : host);
+  const routeHost = useAvalonHostAt(environmentId);
+  const inbox = useAvalonInboxAt(routeHost._tag === "unpaired" ? { _tag: "none" } : routeHost);
+  return { ...inbox, routeHost };
 }
 
 export function useAvalonInboxAt(host: AvalonHost): {

@@ -26,7 +26,13 @@ import {
 } from "../avalonPhoneDock";
 import { withAvalonCache } from "./avalonCache";
 import { avalonOwnerLevelAtom } from "./avalonChatOnly";
-import { avalonHomeTabAtom } from "./avalonHomeTab";
+import {
+  avalonHomeTabAtom,
+  avalonTargetScope,
+  selectAvalonHomeTab,
+  setAvalonHomeTab,
+} from "./avalonHomeTab";
+import { useAvalonHostAt } from "./useAvalonHost";
 import type { AvalonWorkTarget } from "./useAvalonWork";
 
 const prefCache = persistQuery(AvalonPhoneDockPrefSchema);
@@ -105,6 +111,7 @@ export const saveAvalonPhoneCachedDockAtom = connectionAtomRuntime.fn(
 
 /** Live Spaces, drafts, and this person's own phone dock. */
 export function useAvalonPhoneDock(target: AvalonWorkTarget) {
+  const host = useAvalonHostAt(target.environmentId);
   const state = useAvalonEngineSpaces(target);
   const shown = useAtomValue(avalonEngineShownAtom(target));
   const prefResult = useAtomValue(
@@ -133,9 +140,16 @@ export function useAvalonPhoneDock(target: AvalonWorkTarget) {
       action,
     });
     if (result.kind === "save") {
-      // Whoever is still where the app opened stays there when another tab becomes the first.
-      const open = appAtomRegistry.get(avalonHomeTabAtom).tab ?? layout.tabs[0] ?? null;
-      appAtomRegistry.set(avalonHomeTabAtom, { tab: open });
+      // Whoever is still where the app opened stays there when another tab becomes the first,
+      // scoped to this company and viewer so reordering company B never overwrites company A.
+      const scope = host._tag === "host" ? avalonTargetScope(host, target.orgId) : null;
+      if (scope !== null) {
+        const open =
+          selectAvalonHomeTab(appAtomRegistry.get(avalonHomeTabAtom), scope) ??
+          layout.tabs[0] ??
+          null;
+        setAvalonHomeTab(appAtomRegistry, scope, open);
+      }
       saveChosen({
         environmentId: target.environmentId,
         orgId: target.orgId,

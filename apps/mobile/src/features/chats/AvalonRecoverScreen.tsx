@@ -26,7 +26,7 @@ import { avalonRecoverAfterPair, avalonRecoverControls } from "./avalonLeaveGuar
 import { AvalonScrollView } from "./components/AvalonScrollView";
 import { AvalonWorkFieldBox } from "./components/AvalonWorkPieces";
 import { readAvalonIsHome } from "./state/avalonHome";
-import { avalonHomeTabAtom } from "./state/avalonHomeTab";
+import { requestAvalonHomeTab } from "./state/avalonHomeTab";
 
 /** Signs this phone in with a recovery code; `continueAvalonRecovery` decides where it goes next. */
 export function AvalonRecoverScreen({
@@ -103,10 +103,10 @@ export function AvalonRecoverScreen({
       canGoBack: navigation.canGoBack(),
     });
     if (afterPair === "popToTop") {
-      appAtomRegistry.set(avalonHomeTabAtom, { tab: "chats" });
+      requestAvalonHomeTab(appAtomRegistry, "chats");
       navigation.dispatch(StackActions.popToTop());
     } else if (afterPair === "replaceHome") {
-      if (readAvalonIsHome()) appAtomRegistry.set(avalonHomeTabAtom, { tab: "chats" });
+      if (readAvalonIsHome()) requestAvalonHomeTab(appAtomRegistry, "chats");
       navigation.dispatch(StackActions.replace("Home"));
     } else {
       leaveSettingsPage(navigation, workspaceHasColumns(), "SettingsEnvironments");
