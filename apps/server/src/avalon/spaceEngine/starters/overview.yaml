@@ -10,9 +10,13 @@ uses:
   invoices: {}
   payments: {}
   advances: {}
+  income: {}
   expenses: {}
   money_out: {}
   subscriptions: {}
+figures:
+  # Added up here and not in Invoices, whose own figure is what clients paid.
+  received: "sum(payments.amount on paid_on where how = 'money received') + sum(advances.amount on paid_on) - sum(payments.amount on paid_on where how = 'refund') + sum(income.amount on received_on)"
 screens:
   home:
     now:
@@ -21,9 +25,9 @@ screens:
         - invoices.owed
         - invoices.overdue
         - spending.to_pay
-        - "invoices.received in this_month"
+        - "received in this_month"
         - "spending.spent in this_month"
-    do: { buttons: [add invoices, add expenses, add advances, read statements] }
+    do: { buttons: [add invoices, add expenses, add income, add advances, read statements] }
     owed:
       words: Owed to you
       list: invoices
@@ -45,6 +49,12 @@ screens:
       list: payments
       show: [invoice, paid_on, how, amount]
       sort: -paid_on
+      total: amount
+    income:
+      words: Income
+      list: income
+      show: [what, payer, sort, received_on, amount]
+      sort: -received_on
       total: amount
     to_pay:
       words: Bills to pay
@@ -94,7 +104,7 @@ screens:
       show: [account, starts, ends, closing, off_by]
     months:
       words: Received and spent
-      figures: ["invoices.received by month", "spending.spent by month"]
+      figures: ["received by month", "spending.spent by month"]
       as: bars
   next_30_days:
     words: Next 30 days
@@ -127,3 +137,35 @@ screens:
       by: funded_by
       sort: -bought
       total: owed_back
+examples:
+  - say: Kaveri pays 1,000 of its invoice, holds back 100 tax and gets 50 back. It pays 300 ahead for the next one. A donor gives 500 without leaving a name, and a salary of 5,000 is kept to owners. Money counts each once. A gift entered by mistake is taken back.
+    today: 2026-12-22
+    me: rhea
+    people: { rhea: owner, dev: [invoices/bookkeeper] }
+    steps:
+      - { add: clients, as: kaveri, with: { name: Kaveri Foods } }
+      - { add: invoices, as: inv, with: { what: Menu, client: kaveri, typed_total: 1100 } }
+      - { move: inv, by: issue, with: { issued: 2026-12-01 } }
+      - {
+          add: payments,
+          with: { invoice: inv, how: money received, amount: 1000, paid_on: 2026-12-10 },
+        }
+      - {
+          add: payments,
+          with: { invoice: inv, how: tax withheld, amount: 100, paid_on: 2026-12-10 },
+        }
+      - { add: payments, with: { invoice: inv, how: refund, amount: 50, paid_on: 2026-12-12 } }
+      - { add: advances, with: { client: kaveri, amount: 300, paid_on: 2026-12-15 } }
+      - {
+          add: income,
+          as: gift,
+          with: { what: Winter appeal, amount: 500, received_on: 2026-12-11, sort: gift },
+          who: dev,
+        }
+      - {
+          add: income,
+          with: { what: Salary, amount: 5000, received_on: 2026-11-30, private: "yes" },
+        }
+      - { expect: { received: 6750, received in 2026-12: 1750 } }
+      - { reverse: gift, who: dev }
+      - { expect: { received: 6250, received in 2026-12: 1250 } }

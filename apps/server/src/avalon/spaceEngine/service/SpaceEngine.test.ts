@@ -725,7 +725,7 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
         if (barsBlock?._tag === "bars")
           assert.sameMembers(
             barsBlock.series.map((one) => one.from),
-            ["Invoices", "Spending"],
+            [undefined, "Spending"],
           );
         // Opening a record from overview uses its home Space's record screen.
         const openedInv = yield* page("rhea", "overview", openInv);

@@ -569,6 +569,26 @@ kinds:
       for_what: "if(blank(towards), 'Advance', towards)"
     rules:
       more_than_nothing: { say: "An advance is more than nothing.", is: "amount > 0" }
+  # What nobody was billed for: a gift, a grant, a salary, interest. Who gave it stays plain text, and
+  # can be left out, so a donor needn't become a client.
+  income:
+    posted: true
+    title: what
+    words: { one: Income, many: Income, add: Record income }
+    currency: own
+    asks: [what, amount, received_on, payer, sort]
+    fields:
+      what: { words: What, type: text, need: true }
+      amount: { words: Amount, type: money, need: true }
+      received_on: { words: Received on, type: date, need: true, suggest: "today" }
+      payer: { words: From, type: text }
+      sort: { words: Kind, type: choice, of: [gift, grant, salary, sale, fees, interest, other] }
+      proof: { words: Proof, type: file }
+      private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
+    same: [what, amount, received_on, payer]
+    rules:
+      more_than_nothing: { say: "Income is more than nothing.", is: "amount > 0" }
+    prints: []
   receipts:
     title: number
     words: { one: Receipt, many: Receipts, add: Make receipt }
@@ -1107,10 +1127,11 @@ roles:
       }
     receipts: { see: "hidden = 'no'", do: [] }
     credit_notes: { see: "hidden = 'no'", do: [] }
+    income: { see: "private = 'no'", fixed: [private], do: [add, reverse] }
 screens:
   home:
     now: { figures: [owed, overdue, "received in this_month", "tax_withheld in this_month"] }
-    do: { buttons: [add invoices, add quotes, add advances, read invoices] }
+    do: { buttons: [add invoices, add quotes, add advances, add income, read invoices] }
     open:
       {
         words: Awaiting payment,
@@ -1182,6 +1203,14 @@ screens:
         list: receipts,
         show: [number, dated, stage, paid, in_advance],
         sort: -dated,
+      }
+    income:
+      {
+        words: Other income,
+        list: income,
+        show: [what, payer, sort, received_on, amount],
+        sort: -received_on,
+        total: amount,
       }
     months: { words: Received by month, figures: ["received by month"], as: bars }
   invoice:
@@ -3333,3 +3362,20 @@ examples:
             { invoice: inv, how: money received, amount: 1000, arrived: 1000, paid_on: 2026-12-22 },
           who: dev,
         }
+  - say: Dev writes down a gift nobody was billed for. It is not what clients paid. A gift of nothing is refused, and one entered by mistake is taken back.
+    today: 2026-12-22
+    me: rhea
+    people: { rhea: owner, dev: [bookkeeper] }
+    steps:
+      - {
+          add: income,
+          as: gift,
+          with: { what: Winter appeal, amount: 500, received_on: 2026-12-11, sort: gift },
+          who: dev,
+        }
+      - { expect: { gift.amount: 500, received: 0 } }
+      - {
+          refuse: { add: income, with: { what: Nothing, amount: 0, received_on: 2026-12-11 } },
+          because: more_than_nothing,
+        }
+      - { reverse: gift, who: dev }
