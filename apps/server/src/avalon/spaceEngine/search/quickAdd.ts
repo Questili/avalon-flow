@@ -9,6 +9,7 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
+import { type CompanyDetailName, companyDetailValue } from "../companyDetails.ts";
 import { kindOfId } from "../engine.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { onlyChoices, type Drawing } from "../service/lists.ts";
@@ -150,7 +151,18 @@ export const drawQuickAdd = Effect.fn("SpaceSearch.drawQuickAdd")(function* (
   // Drop any parent link whose target this viewer cannot open.
   for (const [kind, id] of contextByKind) if (!titles.has(id)) contextByKind.delete(kind);
 
-  const asking = { c, rights, me: drawing.who.id, today: drawing.today, lookup };
+  const { who, today, now } = drawing;
+  const details = drawing.store.details && (yield* drawing.store.details(drawing.org));
+  const asking = {
+    c,
+    rights,
+    me: who.id,
+    today,
+    now,
+    details,
+    lookup,
+    company: (name: CompanyDetailName) => companyDetailValue(details, today, home, name),
+  };
   const options: Array<AvalonEngineQuickAddOption> = [];
 
   for (const outline of outlines) {

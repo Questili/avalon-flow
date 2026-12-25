@@ -651,6 +651,7 @@ kinds:
       what: { type: text, need: true }
       crate: { type: link, to: crates }
       weighs: { type: number, suggest: "crate.weighs" }
+      dues: { type: number, need: true, start: "if(blank(crate.weighs), 1, crate.weighs * 2)" }
   crates:
     title: name
     fields:
@@ -871,10 +872,20 @@ screens:
       ]);
       const search = yield* SpaceSearch.SpaceSearch;
       const picked = { orgId, record: idOf(made, "crate") };
-      const weighs = (name: string) =>
-        Effect.map(search.quickAdd(as(name), { ...picked, kind: "lines" }), ({ options }) =>
-          options.map((one) => one.doable.asks.find((field) => field.name === "weighs")),
+      const line = (name: string, field: string, on: { readonly record?: string } = picked) =>
+        Effect.map(search.quickAdd(as(name), { orgId, ...on, kind: "lines" }), ({ options }) =>
+          options.map((one) => one.doable.asks.find((asks) => asks.name === field)),
         );
+      const weighs = (name: string) => line(name, "weighs");
+      // One worked out says what it comes to, before anything is picked and after.
+      const dues = Effect.map(
+        Effect.all([line("rhea", "dues", {}), line("rhea", "dues")]),
+        (both) => both.map(([one]) => [one?.from, one?.start]),
+      );
+      assert.deepStrictEqual(yield* dues, [
+        ["crate", 1],
+        ["crate", 24],
+      ]);
       const [asked, ...others] = yield* weighs("rhea");
       assert.lengthOf(others, 0);
       assert.strictEqual(asked?.from, "crate");
