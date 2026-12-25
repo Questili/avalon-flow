@@ -614,6 +614,17 @@ export const isGitHubRateLimited = (
 export const refusedFor = (answer: ApiAnswer, now: number) =>
   isGitHubRateLimited(answer) ? { until: retryAtFrom(answer.headers, now) } : undefined;
 
+const retryFailedRead = Effect.fn("AvalonGitHubWatch.retryFailedRead")(function* (
+  answer: ApiAnswer,
+  endpoint: string,
+) {
+  const { status } = answer;
+  if (status === 0 || (status >= 500 && status < 600) || isGitHubRateLimited(answer)) return true;
+  if (status !== 404 && status !== 410)
+    yield* Effect.logWarning("Avalon skipped an unreadable GitHub response", { endpoint, status });
+  return false;
+});
+
 const readCommentPages = Effect.fn("AvalonGitHubWatch.readComments")(function* (
   get: (path: string) => Effect.Effect<ApiAnswer>,
   endpoint: string,
@@ -665,7 +676,7 @@ const readCommentPages = Effect.fn("AvalonGitHubWatch.readComments")(function* (
             const itemDecoded =
               itemAnswer.status === 200 ? decodeComments(itemAnswer.body) : Option.none();
             if (Option.isNone(itemDecoded)) {
-              incomplete = true;
+              incomplete = yield* retryFailedRead(itemAnswer, endpoint);
               stop = true;
               break;
             }
@@ -684,7 +695,7 @@ const readCommentPages = Effect.fn("AvalonGitHubWatch.readComments")(function* (
         }
         const decoded = subAnswer.status === 200 ? decodeComments(subAnswer.body) : Option.none();
         if (Option.isNone(decoded)) {
-          incomplete = true;
+          incomplete = yield* retryFailedRead(subAnswer, endpoint);
           stop = true;
           break;
         }
@@ -703,7 +714,7 @@ const readCommentPages = Effect.fn("AvalonGitHubWatch.readComments")(function* (
     }
     const decoded = answer.status === 200 ? decodeComments(answer.body) : Option.none();
     if (Option.isNone(decoded)) {
-      incomplete = true;
+      incomplete = yield* retryFailedRead(answer, endpoint);
       break;
     }
     for (const comment of decoded.value) {
@@ -733,7 +744,7 @@ const pullEvent = (issue: typeof Issue.Type, pull: typeof Pull.Type): PullEvent 
 
 type CommentPages = Partial<Record<ThreadComment["kind"], number>>;
 
-/** A missing thread is gone. An undefined answer or a rate limit leaves the thread unread. */
+/** Only transient failures leave a thread unread, since a retry holds the whole org's cursors. */
 export const readThread = Effect.fn("AvalonGitHubWatch.snapshot")(function* (
   get: (path: string) => Effect.Effect<ApiAnswer>,
   thread: Thread,
@@ -741,22 +752,24 @@ export const readThread = Effect.fn("AvalonGitHubWatch.snapshot")(function* (
   pages: CommentPages = {},
 ) {
   const base = `repos/${thread.repo}`;
-  const issueAnswer = yield* get(`${base}/issues/${thread.number}`);
-  if (issueAnswer.status === 404 || issueAnswer.status === 410) return { thread: undefined };
+  const issuePath = `${base}/issues/${thread.number}`;
+  const issueAnswer = yield* get(issuePath);
   const refused = refusedFor(issueAnswer, yield* Clock.currentTimeMillis);
   if (refused !== undefined) return { refused };
   const issue = issueAnswer.status === 200 ? decodeIssue(issueAnswer.body) : Option.none();
-  if (Option.isNone(issue)) return undefined;
+  if (Option.isNone(issue))
+    return (yield* retryFailedRead(issueAnswer, issuePath)) ? undefined : { thread: undefined };
   const pull = issue.value.pull_request !== undefined;
   let pullFacts: Option.Option<typeof Pull.Type> = Option.none();
   let pullTag: string | undefined;
   if (pull) {
-    const answer = yield* get(`${base}/pulls/${thread.number}`);
-    if (answer.status === 404 || answer.status === 410) return { thread: undefined };
+    const pullPath = `${base}/pulls/${thread.number}`;
+    const answer = yield* get(pullPath);
     const pullRefused = refusedFor(answer, yield* Clock.currentTimeMillis);
     if (pullRefused !== undefined) return { refused: pullRefused };
     pullFacts = answer.status === 200 ? decodePull(answer.body) : Option.none();
-    if (Option.isNone(pullFacts)) return undefined;
+    if (Option.isNone(pullFacts))
+      return (yield* retryFailedRead(answer, pullPath)) ? undefined : { thread: undefined };
     pullTag = answer.headers.etag;
   }
   const comments: ThreadComment[] = [];

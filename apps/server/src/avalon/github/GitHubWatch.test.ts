@@ -1450,27 +1450,48 @@ describe("AvalonGitHubWatch", () => {
     },
   );
 
-  it.effect.each([404, 410])("a gone thread (%s) lets the watch move on", (status) => {
+  it.effect.each([
+    [404, "issues"],
+    [410, "issues"],
+    [403, "issues"],
+    [200, "pulls"],
+    [422, "comments"],
+  ] as const)("an unreadable thread (%s on %s) lets the watch move on", ([status, resource]) => {
     let endpoint = "";
     const { github, layer } = setup({
       beforeCall: (path) =>
         Effect.sync(() => {
-          github.world.down = path === endpoint ? status : null;
+          // The outage fixture returns an error body even for status 200.
+          github.world.down = path.split("?")[0] === endpoint ? status : null;
         }),
     });
     return Effect.gen(function* () {
-      yield* start(github);
+      yield* start(github, { triage: false });
+      const before = yield* watchRow(orgId);
       const number = github.openItem({
         repo: REPO,
-        pull: false,
+        pull: resource === "pulls",
         author: "teammate-a",
         association: "MEMBER",
-        title: "Deleted issue",
+        title: "Unreadable thread",
       });
-      endpoint = `repos/${REPO}/issues/${number}`;
+      github.comment({
+        repo: REPO,
+        number,
+        author: github.world.user,
+        association: "OWNER",
+        body: "/avalon check this",
+      });
+      endpoint =
+        resource === "comments"
+          ? `repos/${REPO}/issues/${number}/comments`
+          : `repos/${REPO}/${resource}/${number}`;
       yield* look(github);
       assert.include(github.world.calls, `GET ${endpoint}`);
-      assert.isAbove((yield* watchRow(orgId))!.sinceAt, T0);
+      const after = yield* watchRow(orgId);
+      assert.isAbove(after!.sinceAt, before!.sinceAt);
+      assert.notStrictEqual(after?.notificationsModified, before?.notificationsModified);
+      assert.notStrictEqual(after?.eventsEtag, before?.eventsEtag);
       assert.deepStrictEqual(yield* events, []);
     }).pipe(Effect.provide(layer));
   });
