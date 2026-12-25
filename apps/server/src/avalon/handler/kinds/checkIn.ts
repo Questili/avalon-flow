@@ -12,7 +12,7 @@ import { AvalonConnections } from "../../connections/ConnectionsService.ts";
 import * as AvalonEventQueue from "../../lead/AvalonEventQueue.ts";
 import * as RoutineContent from "../../lead/RoutineContent.ts";
 import { queueCheckIn } from "../../pulse/checkIn.ts";
-import { fromConnections, noOutside } from "../../pulse/outside.ts";
+import { fromConnections, noOutside, type OutsideSource } from "../../pulse/outside.ts";
 import { NOTHING_TO_REPORT } from "../../scheduled/runs.ts";
 import { textLocale } from "../../work/companyProfile.ts";
 
@@ -20,14 +20,15 @@ import { textLocale } from "../../work/companyProfile.ts";
 const clockTime = (ms: number, zone: string, locale: string) =>
   formatAvalonWhen(ms, "time", { zone, locale });
 
-export const makeCheckIn = Effect.fn("AvalonHandler.makeCheckIn")(function* () {
+export const makeCheckIn = Effect.fn("AvalonHandler.makeCheckIn")(function* (
+  source?: OutsideSource,
+) {
   const sql = yield* SqlClient.SqlClient;
   const queue = yield* AvalonEventQueue.AvalonEventQueue;
   const routineContent = yield* Effect.serviceOption(RoutineContent.AvalonRoutineContent);
   const connections = yield* Effect.serviceOption(AvalonConnections);
-  const outsideSource = Option.isNone(connections)
-    ? noOutside
-    : fromConnections(connections.value, sql);
+  const outsideSource =
+    source ?? (Option.isNone(connections) ? noOutside : fromConnections(connections.value, sql));
 
   return Effect.fn("AvalonHandler.prepareCheckIn")(function* (
     orgId: AvalonOrgId,
@@ -87,7 +88,11 @@ export const makeCheckIn = Effect.fn("AvalonHandler.makeCheckIn")(function* () {
               )}.`,
             },
       );
-      const afterCommit = outsideSource.seen(orgId, outside.seen);
+      // A consumed read can contain only already-handled mail or an empty calendar delta.
+      const afterCommit =
+        "advanceOutsideCursor" in result && result.advanceOutsideCursor
+          ? outsideSource.seen(orgId, outside.seen)
+          : Effect.void;
       if (skipped)
         return {
           outcome: "skipped",
