@@ -23,14 +23,19 @@ import {
 export { shouldBundleCliDependency };
 
 const sourceDir = NodePath.join(import.meta.dirname, "src");
-const serverAssets = Object.fromEntries(
-  NodeFS.globSync("**/*.raw.{html,js,mjs,cjs}", { cwd: sourceDir })
-    .sort()
-    .map((file) => [
-      file.replaceAll("\\", "/"),
-      NodeFS.readFileSync(NodePath.join(sourceDir, file), "utf8"),
-    ]),
-);
+// Only the packed CLI embeds these. Listing every folder here made each cached test run again
+// whenever any file was added under src.
+const serverAssets =
+  process.env.T3_CACHED_TEST_INCLUDE === "1"
+    ? {}
+    : Object.fromEntries(
+        NodeFS.globSync("**/*.raw.{html,js,mjs,cjs}", { cwd: sourceDir })
+          .sort()
+          .map((file) => [
+            file.replaceAll("\\", "/"),
+            NodeFS.readFileSync(NodePath.join(sourceDir, file), "utf8"),
+          ]),
+      );
 
 const repoEnv = loadRepoEnv();
 const serverManifestPath = NodePath.join(import.meta.dirname, "package.json");

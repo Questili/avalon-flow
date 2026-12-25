@@ -1,18 +1,23 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Vite loads this config before Effect runtime initialization.
 import * as NodeFS from "node:fs";
 import type { OxlintConfig } from "vite-plus/lint";
-import legacyMocks from "./avalon-legacy-test-mocks.json" with { type: "json" };
 
-// Cached test runs never invoke oxlint; reading avalon-t3-footprint.json here makes Vite Task's
-// auto-input tracker miss every server test cache entry whenever a file is registered.
-export const avalonOwnedCopyExcludes: ReadonlyArray<string> =
+// Cached test runs never invoke oxlint; reading these lists here makes Vite Task's auto-input
+// tracker miss every server test cache entry whenever a file is registered or a mock is moved.
+const readList = <T>(name: string, none: T): T =>
   process.env.T3_CACHED_TEST_INCLUDE === "1"
-    ? []
-    : (
-        JSON.parse(
-          NodeFS.readFileSync(new URL("./avalon-t3-footprint.json", import.meta.url), "utf8"),
-        ) as { readonly avalonOwned: ReadonlyArray<string> }
-      ).avalonOwned;
+    ? none
+    : (JSON.parse(NodeFS.readFileSync(new URL(name, import.meta.url), "utf8")) as T);
+
+export const avalonOwnedCopyExcludes = readList<{ readonly avalonOwned: ReadonlyArray<string> }>(
+  "./avalon-t3-footprint.json",
+  { avalonOwned: [] },
+).avalonOwned;
+
+const legacyMocks = readList<Readonly<Record<string, Array<string>>>>(
+  "./avalon-legacy-test-mocks.json",
+  {},
+);
 
 // Avalon's own lint rules, spread into the root vite.config.ts overrides in place.
 export const avalonLintOverrides = [

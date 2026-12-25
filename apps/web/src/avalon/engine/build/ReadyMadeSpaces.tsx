@@ -10,7 +10,7 @@ import { avalonLeadNoModel } from "@t3tools/client-runtime/avalon/avalonLeadPres
 import { AuthProvidersManageScope, type AvalonEngineStarter } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 
 import { Alert, AlertAction, AlertDescription } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
@@ -232,6 +232,8 @@ function SomethingElse(props: {
 }) {
   const { target, hasChoices, onDone } = props;
   const { environmentId, orgId } = target;
+  // Home and the New Space dialog can both be showing one.
+  const wordsId = useId();
   const m = useMessages();
   const navigate = useNavigate();
   const tellChief = useAvalonTellChief(target);
@@ -258,12 +260,12 @@ function SomethingElse(props: {
       }}
     >
       {hasChoices ? (
-        <label htmlFor="avalon-new-space-words" className="text-sm font-medium text-foreground">
+        <label htmlFor={wordsId} className="text-sm font-medium text-foreground">
           {m(COPY.other)}
         </label>
       ) : null}
       <Textarea
-        id="avalon-new-space-words"
+        id={wordsId}
         rows={2}
         value={ask.words}
         disabled={ask.busy || stuck}

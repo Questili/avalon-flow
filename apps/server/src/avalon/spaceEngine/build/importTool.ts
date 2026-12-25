@@ -26,7 +26,14 @@ import { FROM_CHAT, type ImportInput, planImport } from "../transfer/importPlan.
 import { splitTarget } from "../transfer/sides.ts";
 import { postImportCard, undoPrint } from "./importCard.ts";
 import { readImportFile } from "./importFile.ts";
-import { amountsShown, counted, importProblems, importWords } from "./importWords.ts";
+import {
+  amountsShown,
+  counted,
+  importProblems,
+  importWords,
+  lowersOwed,
+  sideNamed,
+} from "./importWords.ts";
 import { markShown } from "./outside.ts";
 import type { SpaceTurn } from "./tools.ts";
 import { listed } from "./words.ts";
@@ -190,6 +197,36 @@ const unlinked = (check: Plan["check"], kind: CKind, said: ReadonlyArray<string>
         ];
   });
 
+/**
+ * Rows the agent wrote out itself have no column left over to show that it dropped what was paid,
+ * and each would come in owed in full. `amounts` are those that lower it (`lowersOwed`).
+ */
+export const unpaid = (
+  amounts: ReadonlyArray<string>,
+  input: Pick<typeof SpaceImportInput.Type, "columns" | "rows" | "same" | "fix" | "leave">,
+) => {
+  const says = (cell: typeof Cell.Type | undefined) => text(cell ?? null).trim() !== "";
+  const given = new Set([
+    ...(input.columns ?? []).flatMap((name, at) =>
+      input.rows?.some((row) => says(row[at])) ? [name.trim()] : [],
+    ),
+    ...[input.same ?? {}, ...Object.values(input.fix ?? {})].flatMap((cells) =>
+      Object.entries(cells).flatMap(([name, cell]) => (says(cell) ? [name.trim()] : [])),
+    ),
+  ]);
+  const left = new Set((input.leave ?? []).map(sideNamed));
+  if (
+    amounts.length === 0 ||
+    amounts.some((amount) => given.has(amount) || left.has(sideNamed(amount)))
+  )
+    return [];
+  return [
+    `No row says what was paid, so each would come in owed in full. Work out each one's from what they sent: "paid" is its whole total, "50%" half of it, a balance the total less that. Give it in ${amounts.join(" or ")}, with its day; where they give no day, use the record's own and say so in note. The card is where they confirm, so don't leave it out to ask first. Only if nothing they sent speaks of payment, put "${sideNamed(amounts[0]!)}" in leave.`,
+  ];
+};
+
+export const NO_CARD_YET =
+  "Nothing was added and there is no card yet. Put these right and send all of it again; ask the person only what the file and they haven't said.";
 const STAYS_SAID = 5;
 const STAYS_LINKS = 50;
 /** One card to take back the person's last imports, each record exactly as it was added. */
@@ -361,7 +398,12 @@ export const runImport = Effect.fn("SpaceEngineTools.import")(function* (
         rights.reads(kind.name, name),
     ),
     ...importProblems(check),
-    ...(read === undefined ? [] : loose(plan, kind, input.leave ?? [])),
+    ...(read === undefined
+      ? unpaid(
+          lowersOwed(c, kind).filter((name) => check.fields.some((field) => field.name === name)),
+          input,
+        )
+      : loose(plan, kind, input.leave ?? [])),
     ...unlinked(check, kind, [...said, ...(input.leave ?? [])]),
   ];
   const back = {
@@ -378,7 +420,7 @@ export const runImport = Effect.fn("SpaceEngineTools.import")(function* (
   if (problems.length > 0 || !check.ready)
     return {
       ok: false as const,
-      say: "Nothing was added and there is no card yet. Put these right and send all of it again; ask the person only what the file and they haven't said.",
+      say: NO_CARD_YET,
       problems:
         problems.length === 0
           ? ["There is nothing to add."]
