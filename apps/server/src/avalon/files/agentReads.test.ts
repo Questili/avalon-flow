@@ -20,7 +20,7 @@ import { rels, relationship, types, zip } from "../gendocs/zip.testkit.ts";
 import { docxFixture, docxParagraph } from "../../../testkit/docxFixture.ts";
 
 import { AvalonFiles, make } from "./AvalonFiles.ts";
-import { read } from "./agentReads.ts";
+import { list, read } from "./agentReads.ts";
 import { makeDocumentReader, readContents } from "./readContents.ts";
 import { flowTest, seedFlow } from "./docFlows.testkit.ts";
 import { seedFilesTurn } from "./agentTurn.testkit.ts";
@@ -229,6 +229,48 @@ test("an owner's ask in a teammate-readable chat uses both people's file reach",
     assert.strictEqual((yield* readInTurn(shared.id)).text, "For the team");
     const error = yield* Effect.flip(readInTurn(privateFile.id));
     assert.strictEqual(isAvalonChatError(error) && error.reason, "not_found");
+  }));
+
+test("a search by name pages past fifty files, and files_read says which one selector to pass", () =>
+  Effect.gen(function* () {
+    const { files, sql, roleOf, upload } = yield* setup;
+    const turn = yield* seedFilesTurn(true);
+    const inTurn = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      effect.pipe(Effect.provideService(AvalonFiles, files), Effect.provide(turn.identity));
+    const { id } = yield* upload(owner, yield* roleOf("company"), "Rate.txt", "Shared");
+    yield* sql`INSERT INTO avalon_files (org_id, file_id, serial, kind, parent_id, name,
+        name_key, disk_name, disk_key, sha256, bytes, mime_type, created_at, changed_at,
+        changed_by_kind)
+      WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 119)
+      SELECT org_id, file_id || '-' || i, (SELECT MAX(serial) FROM avalon_files) + i, kind,
+        parent_id, i || name, i || name_key, i || disk_name, i || disk_key, sha256, bytes,
+        mime_type, created_at, changed_at, changed_by_kind
+      FROM avalon_files, n WHERE file_id = ${id}`;
+    // One only owners open: neither shown, counted nor hinted at to the team.
+    yield* upload(owner, yield* roleOf("money"), "Rate private.txt", "Owners");
+    const seen: Array<string> = [];
+    const sizes: Array<number> = [];
+    let offset: number | undefined;
+    do {
+      const page = yield* inTurn(
+        list(turn.scope, { query: "rate", ...(offset === undefined ? {} : { offset }) }),
+      );
+      assert.strictEqual(page.more, page.nextOffset !== undefined);
+      seen.push(...page.items.map((item) => item.name));
+      sizes.push(page.items.length);
+      offset = page.nextOffset;
+    } while (offset !== undefined);
+    assert.deepStrictEqual(sizes, [50, 50, 20]);
+    assert.strictEqual(new Set(seen).size, 120);
+    assert.notInclude(seen, "Rate private.txt");
+
+    const refusal = (input: Parameters<typeof read>[1]) =>
+      inTurn(read(turn.scope, input)).pipe(
+        Effect.flip,
+        Effect.map((error) => (isAvalonChatError(error) ? error.message : String(error))),
+      );
+    assert.include(yield* refusal({}), "Pass id from files_list, or path");
+    assert.include(yield* refusal({ id, path: "/Company/Rate.txt" }), "Pass id alone");
   }));
 
 test("a file sent in this chat is read by its name, and one sent elsewhere isn't", () =>

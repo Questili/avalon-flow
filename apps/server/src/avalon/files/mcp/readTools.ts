@@ -33,7 +33,7 @@ export const AvalonFilesReadToolkit = Toolkit.make(
   Tool.make("files_list", {
     ...shared,
     description:
-      "List Files by folderId, the top with no input, or the bin with view trash. Search by name with query alone. Only items everyone here can open. For docs (items with a key), use doc_read. Keep sensitive items private.",
+      "List Files by folderId, the top with no input, or the bin with view trash. Search by name with query, not folderId. Pass nextOffset as offset for more. Only items everyone here can open. For docs (items with a key), use doc_read. Keep sensitive items private.",
     parameters: ListInput,
     success: ListResult,
   }).annotate(McpSchema.EnabledWhen, enabled),

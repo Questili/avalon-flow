@@ -35,14 +35,17 @@ const kept = Effect.mapError((error: unknown) => (isChatError(error) ? error : u
 
 const material = { material: Schema.String };
 const [FoundRows, FoundFigure] = SpaceFindResult.members;
+// Comments mark the turn that reads them, and a key has no turn to mark, so it isn't offered them.
+const { notes: _askNotes, ...findFields } = SpaceFindInput.fields;
+const { notes: _foundNotes, ...rowsFields } = FoundRows.fields;
 export const KeySpaceMapResult = Schema.Struct({ ...SpaceMapResult.fields, ...material });
 export const KeySpaceFindResult = Schema.Union([
-  Schema.Struct({ ...FoundRows.fields, ...material }),
+  Schema.Struct({ ...rowsFields, ...material }),
   Schema.Struct({ ...FoundFigure.fields, ...material }),
 ]);
 
 export const KeySpaceFindInput = Schema.Struct({
-  ...SpaceFindInput.fields,
+  ...findFields,
   limit: Schema.optional(
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 })).annotate({
       description: "Rows on this page, 50 at most (default 20).",

@@ -114,14 +114,16 @@ export const list = leadTool(
         reason: "invalid_state",
         message: "List Trash without a folder or query.",
       });
+    const start = input.offset ?? 0;
+    const next = start + LIMIT;
     if (input.query !== undefined) {
-      if (input.folderId !== undefined || input.offset !== undefined)
+      if (input.folderId !== undefined)
         return yield* new AvalonChatError({
           reason: "invalid_state",
-          message: "Search by name, or list a folder with an optional offset.",
+          message: "Pass query to search by name, or folderId to list a folder, not both.",
         });
-      const { hits } = yield* files.search(lead.orgId, actor, input.query, LIMIT + 1);
-      const shown = hits.slice(0, LIMIT);
+      const { hits } = yield* files.search(lead.orgId, actor, input.query, next + 1);
+      const shown = hits.slice(start, next);
       const labels = yield* renderLabels(shown.map(({ item }) => item));
       return {
         items: shown.map(({ item, path }) => {
@@ -132,14 +134,13 @@ export const list = leadTool(
             ...(afterReading === undefined ? {} : { afterReading }),
           };
         }),
-        more: hits.length > LIMIT,
+        more: hits.length > next,
+        ...(hits.length > next ? { nextOffset: next } : {}),
       };
     }
     const { folder, path, items } = yield* files.list(lead.orgId, actor, input);
     const names = path.flatMap(({ name }) => (name === "" ? [] : [name]));
     if (folder?.name) names.push(folder.name);
-    const start = input.offset ?? 0;
-    const next = start + LIMIT;
     const shown = items.slice(start, next);
     const labels = yield* renderLabels(shown);
     return {
@@ -166,7 +167,10 @@ export const read = leadTool(
     if ((id === undefined) === (path === undefined))
       return yield* new AvalonChatError({
         reason: "invalid_state",
-        message: "Choose a file ID or a path.",
+        message:
+          id === undefined
+            ? "Nothing says which file. Pass id from files_list, or path when you only know its path or name."
+            : "Pass id alone and leave path out: id already names one file.",
       });
     const ref = id === undefined ? { path: path! } : { id };
     const chat = path === undefined || path.includes("/") ? undefined : yield* turnChat(lead);

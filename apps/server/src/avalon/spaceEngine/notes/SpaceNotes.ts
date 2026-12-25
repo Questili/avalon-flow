@@ -45,6 +45,7 @@ import {
   insertNoteRow,
   listNoteRows,
   markNoteRemoved,
+  noteAuthors,
   type StoredNoteRow,
 } from "./store.ts";
 import { settledAs } from "../settled.ts";
@@ -146,22 +147,6 @@ export const makeSpaceNotes = Effect.fn("SpaceNotes.make")(function* (deps: Spac
     );
   });
 
-  const resolvePeopleMap = Effect.fn("SpaceNotes.resolvePeople")(function* (
-    orgId: AvalonOrgId,
-    ids: ReadonlyArray<string>,
-  ) {
-    const unique = [...new Set(ids)];
-    if (unique.length === 0)
-      return new Map<string, { readonly name: string; readonly handle: string | null }>();
-    const rows = yield* sql<{ id: string; name: string; handle: string | null }>`
-      SELECT person_id AS id, display_name AS name, handle FROM avalon_people
-        WHERE org_id = ${orgId} AND ${sql.in("person_id", unique)}
-      UNION ALL
-      SELECT agent_id AS id, display_name AS name, NULL AS handle FROM avalon_agents
-        WHERE org_id = ${orgId} AND ${sql.in("agent_id", unique)}`;
-    return new Map(rows.map((row) => [row.id, { name: row.name, handle: row.handle }]));
-  });
-
   const presentNotes = Effect.fn("SpaceNotes.present")(function* (
     one: SpaceAsker,
     rows: ReadonlyArray<StoredNoteRow>,
@@ -172,7 +157,7 @@ export const makeSpaceNotes = Effect.fn("SpaceNotes.make")(function* (deps: Spac
       if (row.removedById !== null) ids.push(row.removedById);
       if (row.removedAt === null) ids.push(...decodeStoredMentionIds(row.mentionsJson));
     }
-    const directory = yield* resolvePeopleMap(one.orgId, ids);
+    const directory = yield* noteAuthors(one.orgId, ids);
     const authorOf = (kind: "person" | "agent", id: string): AvalonEngineNoteAuthor => ({
       kind,
       id,

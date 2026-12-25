@@ -60,6 +60,7 @@ import { handlers as billHandlers } from "../../bills/mcp/billHandlers.ts";
 import * as Handoff from "../Handoff.ts";
 import { LeadMemory } from "../LeadMemory.ts";
 import { snapshotSource } from "../OutsideContent.ts";
+import { AvalonCompanyToolkit, handlers as companyHandlers } from "../mcp/companyTools.ts";
 import { handlers as leadHandlers } from "../mcp/handlers.ts";
 import { AvalonLeadToolkit } from "../mcp/tools.ts";
 import { acpFake } from "./providers/acp.testkit.ts";
@@ -131,6 +132,7 @@ const registrations = Layer.mergeAll(
     leadHandlers,
   ),
   selected(Toolkit.make(AvalonBillToolkit.tools.bills_add), billHandlers),
+  selected(Toolkit.make(AvalonCompanyToolkit.tools.space_find), companyHandlers),
   selected(
     Toolkit.make(
       OrchestratorToolkit.tools.delegate_task,
