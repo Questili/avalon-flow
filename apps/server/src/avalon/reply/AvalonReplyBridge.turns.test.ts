@@ -165,6 +165,57 @@ it.effect.each([
     expected: ["CI is green on main."],
   },
   {
+    name: "one-line work announcements stay out of the reply",
+    items: (runId: RunId) => [
+      text("a", 1, "I'll check the deploy status.", runId),
+      tool("t1", 2, "mcp__avalon__avalon_github_read", runId),
+      text("b", 3, "I'll pull the records.", runId),
+      tool("t2", 4, "mcp__avalon__space_find", runId),
+      text("c", 5, "The deploy finished at 6:40.", runId),
+    ],
+    expected: ["The deploy finished at 6:40."],
+  },
+  {
+    name: "long formatted commentary stays out of the final answer",
+    items: (runId: RunId) => [
+      {
+        ...text("a", 1, `## Review notes\n\n- ${githubAnswer}`, runId),
+        phase: "commentary" as const,
+      },
+      tool("t1", 2, "mcp__avalon__avalon_github_review", runId),
+      {
+        ...text("b", 3, "CI is green.\n\nOne review remains.", runId),
+        phase: "final_answer" as const,
+      },
+    ],
+    expected: ["CI is green.", "One review remains."],
+  },
+  {
+    name: "a short list marked as the final answer survives a later tool",
+    items: (runId: RunId) => [
+      {
+        ...text("a", 1, "- CI passed\n- Review approved", runId),
+        phase: "final_answer" as const,
+      },
+      tool("t1", 2, "mcp__avalon__avalon_journal", runId),
+      text("b", 3, "Ready to merge.", runId),
+    ],
+    expected: ["- CI passed\n- Review approved\n\nReady to merge."],
+  },
+  {
+    name: "short formatted plans before tools leave the reply bubbles intact",
+    items: (runId: RunId) => [
+      text("a", 1, "The space already exists.\n\nLet me read its fields.", runId),
+      tool("t1", 2, "mcp__avalon__space_map", runId),
+      text("b", 3, "1. Read the doc", runId),
+      tool("t2", 4, "mcp__avalon__doc_read", runId),
+      text("c", 5, "Let me check:\n- invoices\n- payments", runId),
+      tool("t3", 6, "mcp__avalon__space_find", runId),
+      text("d", 7, "Both invoices are paid.\n\nNothing is due.", runId),
+    ],
+    expected: ["Both invoices are paid.", "Nothing is due."],
+  },
+  {
     name: "thinking, then the reply",
     items: (runId: RunId) => [
       narration(1, runId),
@@ -199,6 +250,99 @@ it.effect.each([
       expected,
     );
     assert.strictEqual(fake.rescues, 0);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([
+  { body: "The deploy finished at 6:40.", phase: "final_answer" as const },
+  { body: "- Rent: 40,000\n- Payroll: 210,000" },
+  { body: "- Open invoices: 2\n- Paid invoices: 7" },
+  { body: "Rent is paid.\n\nI'll remind you about payroll on Friday." },
+  { body: "The refund hasn't arrived.\n\nI'll check again on Friday." },
+  { body: "The refund hasn't arrived.\n\nI'll look into it tomorrow morning." },
+  { body: "The refund hasn't arrived.\n\nI'll check in an hour." },
+  { body: "The refund hasn't arrived.\n\nI'll check at 6 pm." },
+  { body: "The space already exists.\n\nI'll check Friday's invoices." },
+  { body: "The refund hasn't arrived.\n\nI will check once the bank opens." },
+  { body: "The invoice is overdue.\n\nI'll pass this to Finance after lunch." },
+  { body: "The review is still open.\n\nI'll tell you first thing Monday." },
+  { body: "- Rent: paid\n- Payroll: due Friday\n\nI'll check the refund on Monday." },
+  { body: "The refund hasn't arrived.\n\nI will check the refund on January 12." },
+  {
+    body: "Rent is **paid**\n\nPayroll is scheduled (Friday)\n\nAll set ✅\n\nSee https://example.org/payroll",
+  },
+])("keeps the answer before journal bookkeeping ($body)", ({ body, phase }) =>
+  Effect.gen(function* () {
+    const { fake, runId, complete, posted } = yield* setup({ ask: "Any updates?" });
+    const answer = { ...text("a", 1, body, runId), phase };
+    fake.items = [
+      answer,
+      tool("t", 2, "mcp__avalon__avalon_journal", runId),
+      text("b", 3, "Saved.", runId),
+    ];
+    yield* complete;
+    assert.strictEqual((yield* posted).map((row) => row.body).join("\n\n"), `${body}\n\nSaved.`);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([
+  "Now let me read its fields.",
+  "Reading its fields now.",
+  "First, I'll check the invoices.",
+  "Now I'll read its fields.",
+  "I'm reading its fields.",
+  "Checking the invoices now.",
+  "Let me check again now.",
+  "Let me check again.",
+  "Let me look back at its fields.",
+  "Let me read the Friday report.",
+  "Next, I'll check the invoices.",
+  "I'll check the invoices first.",
+  "I'm reading Friday's report.",
+  "Reading Friday's report.",
+])("keeps inspection narration out of the reply (%s)", (step) =>
+  Effect.gen(function* () {
+    const { fake, runId, complete, posted } = yield* setup({ ask: "Which fields are required?" });
+    fake.items = [
+      text("a", 1, `The space already exists.\n\n${step}`, runId),
+      tool("t", 2, "mcp__avalon__space_map", runId),
+      text("b", 3, "Only the name is required.", runId),
+    ];
+    yield* complete;
+    assert.deepStrictEqual(
+      (yield* posted).map((row) => row.body),
+      ["Only the name is required."],
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("asks for a missing answer when a live note is finally marked as commentary", () =>
+  Effect.gen(function* () {
+    const { fake, runId, complete, posted, services } = yield* setup({
+      ask: "Did the deploy finish?",
+    });
+    const note = text("a", 1, "Checking the deploy.", runId);
+    const call = tool("t", 2, "mcp__avalon__avalon_github_read", runId);
+    const working = yield* (yield* Context.get(services, AvalonChatHub).subscribeAll).pipe(
+      Stream.filter(
+        (event) => event.type === "presence.updated" && event.presence?.state === "working",
+      ),
+      Stream.take(1),
+      Stream.runDrain,
+      Effect.forkScoped,
+    );
+    yield* Queue.offer(fake.live, itemEvent(note));
+    yield* Queue.offer(fake.live, itemEvent({ ...call, status: "running" }));
+    yield* Fiber.join(working);
+    const completed = { ...note, phase: "commentary" as const };
+    fake.items = [completed, call];
+    fake.rescueItems = [text("r", 3, "It finished.", rescueRunId)];
+    yield* complete;
+    assert.strictEqual(fake.rescues, 1);
+    assert.deepStrictEqual(
+      (yield* posted).map((row) => row.body),
+      ["It finished."],
+    );
   }).pipe(Effect.provide(layer)),
 );
 
@@ -1705,6 +1849,11 @@ it.effect.each([
     expected: [],
   },
   { items: ["avalon_hand_off"], skip: true, rescues: 0, expected: [] },
+  {
+    items: ["Finance has the figures.\n\nI'll check with you after lunch.", "avalon_hand_off"],
+    rescues: 0,
+    expected: ["agent:Finance has the figures.", "agent:I'll check with you after lunch."],
+  },
   {
     items: ["avalon_hand_off", "Finance keeps the March figures."],
     rescues: 0,

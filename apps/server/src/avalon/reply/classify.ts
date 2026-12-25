@@ -90,7 +90,7 @@ export function setupFailureIn(
   return null;
 }
 
-/** A pre-tool segment up to this long, in one paragraph, is a status note, not a message. */
+/** Short text before a tool needs evidence of an answer beyond its formatting. */
 const NOTE_MAX_CHARS = 160;
 /** Presence labels are cut to this length. */
 const LABEL_MAX_CHARS = 60;
@@ -195,28 +195,54 @@ export const withoutAsked = (text: string, questions: ReadonlyArray<string>) => 
 export type SegmentNext = "ask" | "tool" | "text" | "end";
 export type SegmentClass = "post" | "note" | "empty" | "dropped";
 
-const isStructured = (text: string) =>
-  text.length > NOTE_MAX_CHARS ||
-  /\n[ \t]*\n/.test(text) ||
-  /^[ \t]*(?:[-*+]|\d+[.)])[ \t]/m.test(text) ||
-  text.includes("```");
+const INSPECTION_VERB = /^(?:read|check|look|pull|fetch|search|open|inspect)(ing)?\b/i;
+const INSPECTION_TARGET =
+  /^\s+(?:at|for|up|through|into|the|its|this|that|your|our|my|these|those|\S+['’]s|files?|docs?|fields?|invoices?|payments?|records?|rows?)\b/i;
+const preToolSentence = (sentence: string, listed = false) => {
+  const line = sentence.trim().replace(/^(?:ok(?:ay)?|alright)[,:]?\s+/i, "");
+  const step = line.replace(/^(?:now|first|next)[,:]?\s+/i, "");
+  if (/^i(?:['’]ll| will)\s+/i.test(step)) {
+    return step !== line || /\b(?:now|immediately)\b|\bfirst[.!?…]*$/i.test(step) ? "note" : "post";
+  }
+  const action = step.replace(/^(?:let me|i(?: need to|['’]m going to|['’]m| am))\s+/i, "");
+  const verb = INSPECTION_VERB.exec(action);
+  if (verb === null) return null;
+  if (action !== step) return "note";
+  const target = action.slice(verb[0].length);
+  if (verb[1] !== undefined) return INSPECTION_TARGET.test(target) ? "note" : null;
+  return listed && /^\s/.test(target) && !target.includes(":") ? "note" : null;
+};
 
-/**
- * Plain code decides what a segment is, so a model can't misroute it. Long or structured text
- * is content wherever it sits. Short text before a tool is status, except before a person's question card.
- */
+const isSubstantive = (text: string) => {
+  if (text.length > NOTE_MAX_CHARS || text.includes("```")) return true;
+  const closing = preToolSentence(sentencesOf(text).at(-1) ?? "");
+  if (closing === "note") return false;
+  const list = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+/m.exec(text);
+  if (list === null) return /\n[ \t]*\r?\n/.test(text);
+  // A checklist can name the action in its introduction or in the first step itself.
+  const intro = text.slice(0, list.index);
+  const first = text.slice(list.index + list[0].length).split("\n", 1)[0]!;
+  return (
+    preToolSentence(sentencesOf(intro).at(-1) ?? "") !== "note" &&
+    preToolSentence(first, true) !== "note"
+  );
+};
+
+/** Short text before a tool is usually status, except before a person's question card. */
 export function classifySegment(
   text: string,
   next: SegmentNext | null,
   startedByPerson = false,
+  finalAnswer = false,
 ): SegmentClass | null {
   const trimmed = text.trim();
   if (trimmed === "") return "empty";
   if (isProviderHttpDiagnostic(trimmed)) return "dropped";
-  if (isStructured(trimmed)) return "post";
+  if (finalAnswer) return "post";
+  if (next === "end" || next === "text" || (next === "ask" && startedByPerson)) return "post";
+  if (isSubstantive(trimmed)) return "post";
   // Unknown yet: a short segment waits for the next item or the run's end.
-  if (next === null) return null;
-  return next === "tool" || (next === "ask" && !startedByPerson) ? "note" : "post";
+  return next === null ? null : "note";
 }
 
 export function cutLabel(text: string): string {
