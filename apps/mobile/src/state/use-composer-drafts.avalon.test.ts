@@ -1,4 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
+import { mSource } from "gt-react-native";
+import { AVALON_FILE_SEND } from "@t3tools/client-runtime/avalon/avalonFileSend";
 import {
   ComposerContextId,
   EnvironmentId,
@@ -11,7 +13,11 @@ import { onTestFinished, vi } from "vite-plus/test";
 
 const storage = vi.hoisted(() => {
   let document = JSON.stringify({ schemaVersion: 1, drafts: {} });
+  let failNext = false;
   return {
+    failNextWrite() {
+      failNext = true;
+    },
     remove: vi.fn(async (_uri: string) => undefined),
     releaseUploads: vi.fn(async (_environmentId: string, _ids: ReadonlyArray<string>) => undefined),
     read: () => document,
@@ -31,6 +37,10 @@ const storage = vi.hoisted(() => {
         return document;
       }
       write(value: string) {
+        if (failNext) {
+          failNext = false;
+          throw new Error("disk full");
+        }
         document = value;
       }
     },
@@ -63,7 +73,7 @@ import { AvalonChatId } from "@t3tools/contracts";
 import { AtomRegistry } from "effect/reactivity";
 import { avalonDraftKey } from "../features/chats/state/avalonDraftKey";
 import { sendAvalonDraft } from "../features/chats/state/avalonSendDraft";
-import { avalonStageInBox, avalonStageLocalFile } from "../features/chats/state/avalonStageInBox";
+import { avalonStageInBox, avalonSharedFileDraft } from "../features/chats/state/avalonStageInBox";
 import { appAtomRegistry } from "./atom-registry";
 import { queuedEditDraftKey } from "./queued-edit-draft-key";
 import { threadOutboxManager } from "./thread-outbox";
@@ -573,64 +583,52 @@ describe("Send to chat puts its copy in the box only when there is room", () => 
   });
 });
 
-describe("a file shared into the phone and sent to a full chat", () => {
-  const full = "That chat's message already holds as many files as it can.";
-  const copied = pdf("shared", "lantern-quote.pdf");
-  const steps = {
-    copy: async () => copied,
-    fit: async () => null,
-    persist: async () => copied.fileUri,
-    remove: async () => undefined,
-    own: async () => {
-      throw new Error("a PDF is never made a photo");
+describe("files shared into a phone chat", () => {
+  const batch = {
+    id: "share",
+    files: [quote, receipt].map(({ name, mimeType }) => ({
+      name,
+      mimeType,
+      uri: `content://shared/${name}`,
+    })),
+  };
+  const stage = () =>
+    avalonSharedFileDraft(batch, key, 50 * 1024 * 1024, mSource, {
+      copy: async ({ name }) => (name === quote.name ? quote : pdf("receipt", receipt.name)),
+      fit: async () => null,
+      persist: async () => quote.fileUri,
+      remove: async () => undefined,
+      own: async () => {
+        throw new Error("a PDF is never made a photo");
+      },
+    });
+
+  it.each([0, 1])(
+    "refuses the whole batch with %i slots free and leaves the chat untouched",
+    async (free) => {
+      setup();
+      await waitForComposerDraftsLoaded();
+      const held = Array.from({ length: PROVIDER_SEND_TURN_MAX_ATTACHMENTS - free }, (_, index) =>
+        pdf(`held-${index}`, `held-${index}.pdf`),
+      );
+      appendComposerDraftAttachments(key, held);
+      expect(await stage()).toBe(mSource(AVALON_FILE_SEND.full));
+      expect(getComposerDraftSnapshot(key).attachments).toEqual(held);
     },
-  } as never;
+  );
 
-  it("is refused, so the landing stays and keeps the shared file", async () => {
+  it("does not acknowledge a failed write and persists both unsent attachments once on retry", async () => {
     setup();
     await waitForComposerDraftsLoaded();
-    const held = Array.from({ length: PROVIDER_SEND_TURN_MAX_ATTACHMENTS }, (_, index) =>
-      pdf(`held-${index}`, `held-${index}.pdf`),
-    );
-    appendComposerDraftAttachments(key, held);
-    const outcome = await avalonStageLocalFile(
-      {
-        file: {
-          uri: "content://shared/1",
-          name: copied.name,
-          mimeType: copied.mimeType,
-          sizeBytes: null,
-        },
-        maxBytes: 50 * 1024 * 1024,
-        failed: "Couldn't read it",
-        draftKey: key,
-        full,
-      },
-      steps,
-    );
-    expect(outcome).toEqual({ _tag: "refused", message: full });
-    expect(getComposerDraftSnapshot(key).attachments).toEqual(held);
-  });
-
-  it("is staged in a chat with room", async () => {
-    setup();
-    await waitForComposerDraftsLoaded();
-    const outcome = await avalonStageLocalFile(
-      {
-        file: {
-          uri: "content://shared/1",
-          name: copied.name,
-          mimeType: copied.mimeType,
-          sizeBytes: null,
-        },
-        maxBytes: 50 * 1024 * 1024,
-        failed: "Couldn't read it",
-        draftKey: key,
-        full,
-      },
-      steps,
-    );
-    expect(outcome).toEqual({ _tag: "staged" });
-    expect(getComposerDraftSnapshot(key).attachments).toEqual([copied]);
+    setComposerDraftText(key, "Check these");
+    await flushComposerDrafts();
+    storage.failNextWrite();
+    expect(await stage()).not.toBeNull();
+    const saved = () => decodePersistedComposerState(JSON.parse(storage.read())).drafts[key];
+    expect(saved()?.attachments).toEqual([]);
+    expect(await stage()).toBeNull();
+    expect(saved()?.text).toContain("Check these");
+    expect(saved()?.attachments.map((file) => file.name)).toEqual([quote.name, receipt.name]);
+    expect(saved()?.importedShareIds).toEqual([batch.id]);
   });
 });

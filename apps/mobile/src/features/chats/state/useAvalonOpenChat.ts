@@ -26,13 +26,8 @@ import {
 import { avalonAgentChatProblem } from "@t3tools/client-runtime/avalon/avalonPeopleChat";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 
-import type { DraftComposerAttachment } from "../../../lib/composerImages";
 import { appAtomRegistry } from "../../../state/atom-registry";
-import {
-  appendComposerDraftAttachments,
-  getComposerDraftSnapshot,
-  setComposerDraftText,
-} from "../../../state/use-composer-drafts";
+import { getComposerDraftSnapshot, setComposerDraftText } from "../../../state/use-composer-drafts";
 import { avalonDraftKey } from "./avalonDraftKey";
 import { avalonClient } from "./avalonClient";
 import { avalonOutbox, deliverAvalonOutbox } from "./avalonOutboxDelivery";
@@ -162,11 +157,11 @@ export function useAvalonOpenBillsChat() {
     environmentId: EnvironmentId,
     orgId: AvalonOrgId,
     agentId: AvalonAgentId,
-    options: {
-      readonly attachments?: ReadonlyArray<DraftComposerAttachment>;
-      /** In place of the screen that opened it, as a shared file's landing. */
-      readonly replace?: boolean;
-    } = {},
+    shared?: {
+      readonly stage: (key: string) => Promise<string | null>;
+      readonly onSaved: () => void;
+      readonly active: () => boolean;
+    },
   ) => {
     const result = await runAvalonCommand(appAtomRegistry, avalonClient.chatWithAgent, {
       environmentId,
@@ -174,12 +169,17 @@ export function useAvalonOpenBillsChat() {
     });
     if (result._tag !== "Success") return avalonAgentChatProblem(squashAtomCommandFailure(result));
     const { chatId } = result.value;
+    if (shared !== undefined) {
+      if (!shared.active()) return AVALON_BILLS.uploadFailed;
+      const problem = await shared.stage(avalonDraftKey(environmentId, orgId, chatId));
+      if (problem !== null) return problem;
+      if (!shared.active()) return AVALON_BILLS.uploadFailed;
+      shared.onSaved();
+    }
     const key = readyDraft(environmentId, orgId, chatId, AVALON_BILLS.composer);
-    const attachments = options.attachments ?? [];
-    if (attachments.length > 0) appendComposerDraftAttachments(key, attachments);
-    else appAtomRegistry.set(avalonPickPhotosAtom(key), true);
+    if (shared === undefined) appAtomRegistry.set(avalonPickPhotosAtom(key), true);
     const params = { environmentId, orgId, chatId };
-    if (options.replace === true) navigation.dispatch(StackActions.replace("AvalonChat", params));
+    if (shared !== undefined) navigation.dispatch(StackActions.replace("AvalonChat", params));
     else navigation.navigate("AvalonChat", params);
     return null;
   };
