@@ -188,7 +188,9 @@ export const partsApart = (one: unknown, other: unknown): ReadonlyArray<Path> =>
   pathsOf([one, other]).filter((path) => !same(at(one, path), at(other, path)));
 
 const mentions = (value: unknown, name: string) =>
-  new RegExp(`(?<![a-z0-9_])${name}(?![a-z0-9_])`).test(JSON.stringify(value ?? null));
+  new RegExp(`(?<![a-z0-9_])${RegExp.escape(name)}(?![a-z0-9_])`).test(
+    JSON.stringify(value ?? null),
+  );
 
 /**
  * What the newer text takes away and records may be in: kinds, steps and choices. The check never lets

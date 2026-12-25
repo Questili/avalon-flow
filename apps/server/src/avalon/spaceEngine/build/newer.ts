@@ -109,7 +109,7 @@ const isAt = (place: string, path: ReadonlyArray<string>) => {
   return place === here || place.startsWith(`${here}.`) || here.startsWith(`${place}.`);
 };
 const names = (part: Part, say: string) =>
-  part.path.some((one) => new RegExp(`\\b${one}\\b`).test(say));
+  part.path.some((one) => new RegExp(`\\b${RegExp.escape(one)}\\b`).test(say));
 
 /**
  * As much of what is new as works with what they have. A part that can't be read there is left out,
@@ -283,7 +283,8 @@ export const makeSpaceNewer = (deps: NewerDeps) => {
     const out = new Set<Part>();
     for (const part of taken) {
       const [section, kind = "", group, name = ""] = part.path;
-      if (section !== "kinds" || group !== "fields" || part.now !== undefined) continue;
+      if (section !== "kinds" && section !== "uses") continue;
+      if (group !== "fields" || part.now !== undefined) continue;
       if (company.c.kinds[kind]?.fields[name] === undefined) continue;
       const all = yield* store.list(asker.orgId, owner, { kind, size: 1 });
       const empty = yield* store.list(asker.orgId, owner, {
