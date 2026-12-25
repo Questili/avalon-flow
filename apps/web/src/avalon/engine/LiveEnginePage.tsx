@@ -61,7 +61,7 @@ export function LiveEnginePage(props: AvalonWorkTarget & Opening) {
   const { viewer } = useAvalonLiveViewer(avalonHookApp, props);
   return (
     <ViewerPage
-      key={JSON.stringify([viewer, props.space, props.screen])}
+      key={JSON.stringify([props.environmentId, props.orgId, viewer, props.space, props.screen])}
       {...props}
       viewer={viewer}
     />
@@ -136,7 +136,7 @@ function ViewerPage(props: AvalonWorkTarget & Opening & { readonly viewer: strin
   const stateOf = (read: ReturnType<typeof useAvalonEnginePage>): EnginePageState => {
     switch (read._tag) {
       case "ready":
-        return { _tag: "ready", page: read.value, readAt: null };
+        return { _tag: "ready", page: read.value, readAt: read.value.readAt };
       case "failed":
         return {
           _tag: "failed",
@@ -147,7 +147,7 @@ function ViewerPage(props: AvalonWorkTarget & Opening & { readonly viewer: strin
           },
         };
       case "loading":
-        return { _tag: "loading" };
+        return { _tag: "loading", id: record };
       default:
         return { _tag: "gone" };
     }
@@ -157,6 +157,7 @@ function ViewerPage(props: AvalonWorkTarget & Opening & { readonly viewer: strin
   return (
     <EnginePage
       state={stateOf(home)}
+      prefetchRecord={home.prefetchRecord}
       record={record === null ? null : stateOf(opened)}
       host={host}
       main={props.opensIn === "main"}

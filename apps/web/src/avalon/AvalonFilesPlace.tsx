@@ -8,13 +8,13 @@ import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../components/Work
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { Button } from "../components/ui/button";
 import { useMediaQuery } from "../hooks/useMediaQuery";
+import { useAvalonRecordLink } from "./engine/avalonEngineHooks";
 import { AvalonDocPage } from "./AvalonDocPage";
 import { AvalonFilesPage } from "./AvalonFilesPage";
 import { AvalonFileViewer } from "./AvalonFileViewer";
 import { hasDesktopWindowChrome } from "./avalonDesktopWindow";
 import {
   AVALON_FILES_PATH,
-  AVALON_RECORD_PATH,
   avalonFilesOpen,
   avalonFilesSearchOf,
   type AvalonFilesOpen,
@@ -51,6 +51,7 @@ export function AvalonFilesPlace(props: {
   const wide = useMediaQuery("lg");
   const beside = useAvalonChatOpensIn(target) === "side" && wide;
   const directory = useAvalonWorkDirectory(target, true);
+  const recordLink = useAvalonRecordLink(target);
   const open = avalonFilesOpen(search);
   const title = m(AVALON_FILES.title);
   // The folder stays in the address under what opens over it.
@@ -185,9 +186,7 @@ export function AvalonFilesPlace(props: {
                 inPane={beside}
                 onGo={(next) => go(next, true)}
                 linkTo={(section) => docLink(open.doc, section)}
-                onOpenRecord={(record) =>
-                  void navigate({ to: AVALON_RECORD_PATH, params: { ...target, record } })
-                }
+                onOpenRecord={(record) => void navigate(recordLink(record))}
               />
             )}
           </section>

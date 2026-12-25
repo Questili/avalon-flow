@@ -457,6 +457,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       org,
       Effect.gen(function* () {
         const live = yield* committed(org);
+        if (ask.definition !== undefined && ask.definition !== live.definition) return undefined;
         if (![who, ...others].every((one) => opens(live, one, ask.kind))) return undefined;
         if (others.length > 0 && (ask.list !== undefined || ask.group !== undefined))
           return undefined;

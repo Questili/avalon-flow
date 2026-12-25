@@ -228,6 +228,7 @@ const listRows = (
   ask: ListAsk,
   others: ReadonlyArray<Who> = [],
 ): ListAnswer | undefined => {
+  if (ask.definition !== undefined && ask.definition !== room.company.definition) return undefined;
   const { c } = room.company;
   if (others.length > 0 && (ask.list !== undefined || ask.group !== undefined)) return;
   const mine = matching(room, who, ask);

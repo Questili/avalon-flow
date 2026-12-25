@@ -44,7 +44,7 @@ export const recordFiles = (
         used.add(name.toLowerCase());
         return {
           name: `${name}.csv`,
-          data: kindCsv(asker, company.c, rights, kind, true).pipe(
+          data: kindCsv(asker, company, rights, kind, true).pipe(
             Stream.map(({ csv }) => `${csv}\r\n`),
           ),
         };
@@ -166,7 +166,7 @@ export const changesFor = ({ asker, company, rights, open }: Spaces) => {
     }));
   });
   return Stream.fromIterable(open.flatMap(({ kinds }) => kinds)).pipe(
-    Stream.flatMap((kind) => recordPages(asker, kind)),
+    Stream.flatMap((kind) => recordPages(asker, company.definition, kind)),
     Stream.flatMap((rows) => Stream.fromIterable(rows)),
     Stream.mapEffect((row) =>
       Effect.flatMap(asker.store.history(asker.org, asker.who, row.id), (changes) =>

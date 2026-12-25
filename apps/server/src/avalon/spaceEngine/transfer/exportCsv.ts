@@ -19,7 +19,7 @@ import { rightsOf, type Rights } from "../service/rights.ts";
 import { cellOf, columnOf, mentioned, typeIn, type Lookup } from "../service/shapes.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { kindWords } from "../service/words.ts";
-import type { RawRow } from "../types.ts";
+import type { Company, RawRow } from "../types.ts";
 import type { SpaceViews } from "../views/SpaceViews.ts";
 import { csvLines, formatCellForCsv, writeCsv } from "./csv.ts";
 
@@ -84,21 +84,23 @@ const headOf = (label: string, currency: string | null) =>
   currency === null ? label : `${label} (${currency})`;
 
 /** Every record of a kind this person can open, a page at a time, in the order of its own list. */
-export const recordPages = (asker: SpaceAsker, kindName: string) =>
+export const recordPages = (asker: SpaceAsker, definition: number, kindName: string) =>
   Stream.paginate(undefined as string | undefined, (cursor) =>
     asker.store
       .list(asker.org, asker.who, {
+        definition,
         kind: kindName,
         size: PAGE_SIZE,
         ...(cursor === undefined ? {} : { cursor }),
       })
       .pipe(
-        Effect.map(
-          (page) =>
-            [
-              page === undefined || page.rows.length === 0 ? [] : [page.rows],
-              Option.fromUndefinedOr(page?.next),
-            ] as const,
+        Effect.flatMap((page) =>
+          page === undefined
+            ? Effect.fail(moved)
+            : Effect.succeed([
+                page.rows.length === 0 ? [] : [page.rows],
+                Option.fromUndefinedOr(page.next),
+              ] as const),
         ),
       ),
   );
@@ -106,11 +108,11 @@ export const recordPages = (asker: SpaceAsker, kindName: string) =>
 /** A kind's records as CSV: the line of labels, then each page's lines. `ids` puts each record's id first. */
 export const kindCsv = (
   asker: SpaceAsker,
-  c: C,
+  { c, definition }: Company,
   rights: Rights,
   kindName: string,
   ids = false,
-): Stream.Stream<{ readonly csv: string; readonly rows: number }, SqlError> => {
+): Stream.Stream<{ readonly csv: string; readonly rows: number }, SqlError | AvalonChatError> => {
   const kind = c.kinds[kindName]!;
   const columns = readableColumns(c, rights, kindName);
   const own = kind.cur === "@";
@@ -119,7 +121,7 @@ export const kindCsv = (
   const head = writeCsv([...(ids ? ["Id"] : []), ...heads, ...(own ? ["Currency"] : [])], []);
   return Stream.make({ csv: head, rows: 0 }).pipe(
     Stream.concat(
-      recordPages(asker, kindName).pipe(
+      recordPages(asker, definition, kindName).pipe(
         Stream.mapEffect((rows) =>
           Effect.map(lookupFor(asker, c, rows), (lookup) => ({
             csv: csvLines(
@@ -143,7 +145,7 @@ export const kindCsv = (
 
 const exportKindCsv = Effect.fn("SpaceTransfer.exportKind")(function* (
   asker: SpaceAsker,
-  c: C,
+  company: Company,
   rights: Rights,
   space: string,
   kindName: string,
@@ -151,7 +153,7 @@ const exportKindCsv = Effect.fn("SpaceTransfer.exportKind")(function* (
 ) {
   const parts: Array<string> = [];
   let rows = 0;
-  yield* kindCsv(asker, c, rights, kindName).pipe(
+  yield* kindCsv(asker, company, rights, kindName).pipe(
     Stream.runForEach((page) =>
       Effect.suspend(() => {
         if (page.rows > 0 && !fits(page.csv)) return Effect.fail(tooBig);
@@ -163,7 +165,7 @@ const exportKindCsv = Effect.fn("SpaceTransfer.exportKind")(function* (
   );
   return {
     kind: kindName,
-    label: labelOfKind(c, kindName),
+    label: labelOfKind(company.c, kindName),
     fileName: `${safeSlug(space)}-${safeSlug(kindName)}-${asker.today}.csv`,
     rows,
     csv: parts.join("\r\n"),
@@ -278,7 +280,7 @@ export const exportTransfer = Effect.fn("SpaceTransfer.export")(function* (
   const fits = measured();
   const files: ReadonlyArray<AvalonEngineTransferExportFile> = yield* Effect.forEach(
     targetKinds,
-    (kindName) => exportKindCsv(asker, company.c, rights, outline.name, kindName, fits),
+    (kindName) => exportKindCsv(asker, company, rights, outline.name, kindName, fits),
   );
 
   if (files.length === 1) {

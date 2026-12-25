@@ -1219,6 +1219,43 @@ describe("SpaceTransfer", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("refuses a whole-kind CSV when a publish would restart the next page", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const engine = yield* SpaceEngine.SpaceEngine;
+      const views = yield* SpaceViews.SpaceViews;
+      const asker = yield* engine.asker(as("rhea"), orgId);
+      const { store } = asker;
+      const { definition } = yield* store.company(orgId);
+      const list: typeof store.list = (org, who, ask) =>
+        store.list(org, who, { ...ask, size: 1 }).pipe(
+          Effect.tap((page) =>
+            Effect.gen(function* () {
+              if (ask.cursor !== undefined) return;
+              assert.isDefined(page?.next);
+              const published = yield* store.publish(orgId, {
+                sources: sources.map((one) =>
+                  one.space === "clients" ? { ...one, version: one.version + 1 } : one,
+                ),
+                over: definition,
+                checkId: "republish",
+                by: "rhea",
+              });
+              assert.isTrue(published.ok);
+            }),
+          ),
+        );
+      const error = yield* Effect.flip(
+        exportTransfer(
+          { ...asker, store: { ...store, list } },
+          { orgId, space: "clients", kind: "clients" },
+          views.query,
+        ),
+      );
+      assert.include(String(error), "This Space changed while it was read. Export it again.");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("a file or a list too large is said so or brought whole, never cut", () =>
     Effect.gen(function* () {
       yield* seed;
