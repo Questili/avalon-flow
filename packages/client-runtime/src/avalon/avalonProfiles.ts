@@ -238,10 +238,10 @@ export interface AvalonProfileHolding {
   readonly isOwner: boolean;
 }
 
-export const AVALON_QUIET_DEFAULT: AvalonPersonQuietHours = { from: "22:00", to: "07:00" };
+const AVALON_QUIET_DEFAULT: AvalonPersonQuietHours = { from: "22:00", to: "07:00" };
 const AVALON_QUIET_OFF: AvalonPersonQuietHours = { from: "00:00", to: "00:00" };
 
-export const avalonQuietIsOn = (quiet: AvalonPersonQuietHours): boolean => quiet.from !== quiet.to;
+const avalonQuietIsOn = (quiet: AvalonPersonQuietHours): boolean => quiet.from !== quiet.to;
 
 /** The quiet hours a draft saves: equal midnight times when switched off. */
 export function avalonDraftQuietHours(
