@@ -5,7 +5,8 @@
 #   ~/t3code/ops/avalon/host/update.sh --tip         # origin/main's tip, unchecked
 #   ~/t3code/ops/avalon/host/update.sh --sync-tools  # refresh /var/lib/avalon-agent/tools after CLI upgrades
 #
-# The one update that moves a company's lists into Spaces takes two runs, and a third undoes it:
+# The one update that moves a company's lists into Spaces takes two runs, and a third undoes it. Builds
+# after LAST_TO_MOVE, below, can't do it any more, so a host that still has such lists goes there first:
 #
 #   ~/t3code/ops/avalon/host/update.sh <commit> --rehearse       # builds it and tries the move on a copy; the server stays up
 #   ~/t3code/ops/avalon/host/update.sh <commit> --agreed <code>  # updates and moves, with the code the rehearsal printed
@@ -39,6 +40,8 @@ SERVICE_ENV="$HOME/.t3/service.env"
 STATE_LOCK="$HOME/.t3/.avalon-state.lock"
 # Where root's clone has the script for a host from before the rename.
 ADOPT=/root/avalon-ops/ops/avalon/host/adopt-kin-host.sh
+# The last commit whose build can move a company's lists into Spaces.
+LAST_TO_MOVE=4ab366132c94d6700038e6c1675e168ea997101e
 # What `avalon movein --apply` is given, when this update moves the lists too.
 MOVE=()
 AGENT_TOOLS_DIR="${AVALON_AGENT_TOOLS_DIR:-/var/lib/avalon-agent/tools}"
@@ -248,7 +251,7 @@ lists() {
 }
 
 # Whether a build shows Spaces, and so has no screens for the old lists.
-shows_spaces() { [ -f "$1/apps/server/src/avalon/spaceEngine/movein/command.ts" ]; }
+shows_spaces() { [ -f "$1/apps/server/src/avalon/spaceEngine/engine.ts" ]; }
 
 # movein <build> <node version> [args]: that build's `avalon movein` on this host's data. Prints what it
 # says without its steps for doing this by hand, which set AGREE to the code it asks for and AWAY to
@@ -332,6 +335,9 @@ prune_backups() {
   [ -d "$BACKUP_DIR" ] || return 0
   ls -1 "$BACKUP_DIR" | { grep -E '^statev2-[0-9]{8}T[0-9]{6}Z-[0-9a-f]+\.sqlite$' || true; } | sort -r |
     tail -n +$(($(backups_to_keep) + 1)) | while IFS= read -r name; do rm -f "$BACKUP_DIR/$name"; done
+  # Checking a copy read-only leaves these beside it.
+  local side
+  for side in "$BACKUP_DIR"/statev2-*.sqlite-{shm,wal}; do [ -e "${side%-*}" ] || rm -f "$side"; done
 }
 
 # The mount point and free bytes of the filesystem holding $1, or its nearest existing parent.
@@ -982,7 +988,7 @@ main() {
 
   local rehearse="" where spaces=""
   where="$(lists)"
-  if git -C "$REPO" cat-file -e "$SHA:apps/server/src/avalon/spaceEngine/movein/command.ts" 2>/dev/null; then spaces=1; fi
+  if git -C "$REPO" cat-file -e "$SHA:apps/server/src/avalon/spaceEngine/engine.ts" 2>/dev/null; then spaces=1; fi
   short="$(sqlite_too_old)"
   if [ -n "$spaces" ] && [ -n "$short" ]; then
     say "this host's sqlite3 is $short, and this version needs $SQLITE_NEEDED or newer to check, back up and go back. Nothing changed. Put a newer one from https://sqlite.org/download.html at /usr/local/bin/sqlite3, then run this again."
@@ -990,6 +996,11 @@ main() {
   fi
   if [ -n "$spaces" ] && [ "$where" = unreadable ]; then
     say "couldn't read $DB, so nothing changed: $(sqlite3 -readonly "$DB" 'SELECT count(*) FROM sqlite_schema;' 2>&1 | tail -n1)"
+    exit 1
+  fi
+  if [ -n "$spaces" ] && [ "$where" = waiting ] &&
+    ! git -C "$REPO" cat-file -e "$SHA:apps/server/src/avalon/spaceEngine/movein/command.ts" 2>/dev/null; then
+    say "this version can't move your old lists into Spaces any more. Nothing changed. Update to the last one that can, then to this one: $(if [ -n "$old_build" ]; then echo "git -C ${ADOPT%/ops/*} checkout -B main $LAST_TO_MOVE, then sudo $ADOPT"; else echo "$SELF $LAST_TO_MOVE"; fi) --rehearse"
     exit 1
   fi
   case "${2:-}" in
@@ -1021,7 +1032,7 @@ main() {
   local ran
   ran="$(moves_kept | tail -n1)"
   ran="$(cat "$ran.before/build" 2>/dev/null || true)"
-  if [ "$where" = waiting ] && [ "$PREVIOUS" = "$BUILD" ] && [ -f "$ran/apps/server/dist/bin.mjs" ]; then PREVIOUS="$ran"; fi
+  if [ -n "$spaces" ] && [ "$where" = waiting ] && shows_spaces "$PREVIOUS" && [ -f "$ran/apps/server/dist/bin.mjs" ]; then PREVIOUS="$ran"; fi
 
   if [ "$PREVIOUS" = "$BUILD" ] && [ -f "$BUILD/apps/server/dist/bin.mjs" ] && [ -z "$rehearse" ] && [ "${#MOVE[@]}" -eq 0 ]; then
     # A run cut off after the switch leaves it chosen and perhaps not started.

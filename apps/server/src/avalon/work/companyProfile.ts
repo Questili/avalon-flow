@@ -117,8 +117,7 @@ export interface CompanyMoney {
 }
 
 /** The country of a profile stored before countries: India's for rupees, else none. */
-export const countryBefore = (home: string) =>
-  home === AVALON_DEFAULT_HOME_CURRENCY ? "IN" : null;
+const countryBefore = (home: string) => (home === AVALON_DEFAULT_HOME_CURRENCY ? "IN" : null);
 
 /** The tax a country starts a company with: its one tax with no rate yet. */
 const taxOf = (country: string | null | undefined): AvalonCompanyTax | null => {
@@ -363,16 +362,6 @@ const settledIn = (sql: SqlClient.SqlClient) => {
 const markSettled = (sql: SqlClient.SqlClient, orgId: AvalonOrgId) =>
   sql.afterCommit(Effect.sync(() => settledIn(sql).add(orgId)));
 
-/** The company's money as it reads, and whether it still waits on its country, in one read. */
-export const companyMoneyState = Effect.fn("AvalonCompanyProfile.moneyState")(function* (
-  orgId: AvalonOrgId,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const stored = yield* storedProfile(orgId);
-  if (!stored.pending) yield* markSettled(sql, orgId);
-  return { ...moneyOf(stored.data), pending: stored.pending };
-});
-
 /** Refuses anything that records money while the company's country is not chosen. */
 export const countryFirst = Effect.fn("AvalonCompanyProfile.countryFirst")(function* (
   orgId: AvalonOrgId,
@@ -440,14 +429,6 @@ const withReference = Effect.fn("AvalonCompanyProfile.withReference")(function* 
 /** The profile with its country, year and tax as they read, set or not. */
 export const readProfile = Effect.fn("AvalonCompanyProfile.read")(function* (orgId: AvalonOrgId) {
   return yield* withReference(yield* storedProfile(orgId));
-});
-
-/** The rates people typed, and whether an estimate may use reference rates for the rest. */
-export const typedRates = Effect.fn("AvalonCompanyProfile.typedRates")(function* (
-  orgId: AvalonOrgId,
-) {
-  const { data } = yield* storedProfile(orgId);
-  return { rates: data.rates, autoRates: data.autoRates };
 });
 
 /** What an agent reads instead of a currency, country, year or tax while the country waits. */

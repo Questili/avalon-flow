@@ -12,6 +12,10 @@ import {
   AVALON_CHAT_COPY,
 } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import { avalonMessageSummary } from "@t3tools/client-runtime/avalon/avalonAttachments";
+import {
+  avalonReplyTarget,
+  type AvalonReplyTarget,
+} from "@t3tools/client-runtime/avalon/react/useAvalonComposerState";
 import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
 import { avalonTurnReceiptLine } from "@t3tools/client-runtime/avalon/avalonTurnReceipt";
 import { avalonCardDraws } from "@t3tools/client-runtime/avalon/avalonCardPresentation";
@@ -78,7 +82,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { avalonSettledRunLine } from "@t3tools/client-runtime/avalon/avalonChoicePresentation";
 import { useGT, useMessages } from "gt-react";
 import { ArrowRightIcon, FileTextIcon, ReplyIcon, SmilePlusIcon, TerminalIcon } from "lucide-react";
-import { Fragment, useEffect, useId, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 
 import { AvalonMarkdown } from "./AvalonMarkdown";
 import { AvalonConfirm } from "./AvalonConfirm";
@@ -293,9 +297,13 @@ export function AvalonMessageRow(props: {
   readonly onJumpToStart?: () => void;
 }) {
   const { row, onReact } = props;
+  const gt = useGT();
   const m = useMessages();
-  const bubble = useId();
   const { message } = row;
+  const about = avalonReplyTarget(
+    { messageId: message.messageId, body: avalonMessageSummary(message) },
+    row.own ? gt`You` : row.authorLabel,
+  );
   const { author } = message;
   const withdrawn = avalonWithdrawnLine(row);
   if (withdrawn !== null)
@@ -474,7 +482,6 @@ export function AvalonMessageRow(props: {
             </div>
           ) : hasBubble ? (
             <div
-              id={bubble}
               role="article"
               aria-label={label}
               className={
@@ -519,10 +526,10 @@ export function AvalonMessageRow(props: {
             </div>
           ) : null}
           {canReact && (hasBubble || !hasCard) ? (
-            <AvalonReactMenu about={bubble} mine={mine} onReact={onReact} />
+            <AvalonReactMenu about={about} mine={mine} onReact={onReact} />
           ) : null}
           {onReply !== null && (hasBubble || !hasCard) ? (
-            <AvalonReplyAction about={bubble} onReply={onReply} />
+            <AvalonReplyAction about={about} onReply={onReply} />
           ) : null}
         </div>
         {inPlace.kind === "card" && !deleted ? (
@@ -693,19 +700,17 @@ export function AvalonReplyQuote(props: { readonly quote: AvalonQuoted; readonly
   );
 }
 
-function AvalonReplyAction(props: {
-  /** The message's own id, so a screen reader hears which one this answers. */
-  readonly about: string;
-  readonly onReply: () => void;
-}) {
+/** Whose message a button is for and its first words: heard whole, a long one hides the button. */
+type AvalonAbout = Pick<AvalonReplyTarget, "author" | "line">;
+
+function AvalonReplyAction(props: { readonly about: AvalonAbout; readonly onReply: () => void }) {
   const gt = useGT();
   return (
     <span className="opacity-0 group-hover/avalon-message:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
       <Button
         size="icon-xs"
         variant="ghost-muted"
-        aria-label={gt`Reply`}
-        aria-describedby={props.about}
+        aria-label={gt`Reply to ${{ author: props.about.author }}: ${{ line: props.about.line }}`}
         onClick={props.onReply}
       >
         <ReplyIcon />
@@ -715,10 +720,11 @@ function AvalonReplyAction(props: {
 }
 
 function AvalonReactMenu(props: {
-  readonly about?: string;
+  readonly about?: AvalonAbout;
   readonly mine: ReadonlySet<AvalonReactionEmoji>;
   readonly onReact: (emoji: AvalonReactionEmoji) => void;
 }) {
+  const gt = useGT();
   return (
     <span className="opacity-0 group-hover/avalon-message:opacity-100 focus-within:opacity-100 has-data-popup-open:opacity-100 pointer-coarse:opacity-100">
       <Menu>
@@ -727,8 +733,11 @@ function AvalonReactMenu(props: {
             <Button
               size="icon-xs"
               variant="ghost-muted"
-              aria-label="React"
-              aria-describedby={props.about}
+              aria-label={
+                props.about === undefined
+                  ? gt`React`
+                  : gt`React to ${{ author: props.about.author }}: ${{ line: props.about.line }}`
+              }
             />
           }
         >

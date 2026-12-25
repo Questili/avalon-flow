@@ -962,7 +962,7 @@ echo before >"$HOME/.t3/userdata/settings.json"
 NEW="$(build new 149)"
 SHA="$(printf 'c%.0s' {1..40})"
 command mv "$NEW" "$BUILDS/$SHA" && NEW="$BUILDS/$SHA" && touch "$NEW/apps/server/dist/.built"
-mkdir -p "$NEW/apps/server/src/avalon/spaceEngine/movein" && touch "$NEW/apps/server/src/avalon/spaceEngine/movein/command.ts"
+mkdir -p "$NEW/apps/server/src/avalon/spaceEngine/movein" && touch "$NEW/apps/server/src/avalon/spaceEngine/"{engine,movein/command}.ts
 echo '{ "engines": { "node": "24.13.1" } }' | tee "$NEW/package.json" >"$OLD/package.json"
 SERVER_MIGRATES=0
 MOVES=1
@@ -1054,7 +1054,12 @@ use "a day in Spaces"
 use "kept"
 run --undo-move
 at back
-ls "$DB".after-move-* | wc -l | tr -d ' '`);
+ls "$DB".after-move-* | wc -l | tr -d ' '
+# Cut off on the way back, a later build chosen: the build kept for the way back is still the old one.
+LATER="$BUILDS/$(printf 'e%.0s' {1..40})"
+cp -R "$NEW" "$LATER" && ln -sfn "$LATER" "$CURRENT"
+run "$SHA" --agreed 0a1b2c3d >/dev/null
+basename "$(cat "$BACKUP_DIR"/before-spaces-*.before/build)"`);
       expect(out, said).toEqual([
         "cut off: old, 149, before the update,moved, before",
         "status 1",
@@ -1066,6 +1071,7 @@ ls "$DB".after-move-* | wc -l | tr -d ' '`);
         "status 0",
         "back: old, 148, before the update,kept, before",
         "1",
+        "old",
       ]);
       expect(said).toContain("the lists had moved already, in a run that was cut off");
       expect(said).toContain(`Finish it with: ${SCRIPT} ${"c".repeat(40)} --agreed 0a1b2c3d`);
@@ -1156,6 +1162,22 @@ grep movein "$HOME/calls"`);
           "99999999 isn't the code the last rehearsal printed. Nothing changed.",
         );
       }
+    });
+
+    it("sends a host with old lists to the last version that moves them, and stops nothing", () => {
+      const { out, said } = onFakeHost(`${LISTS}
+git() { case "$*" in *"cat-file -e"*movein*) return 1 ;; *"branch --show-current"*) echo main ;; *absolute-git-dir*) echo "$HOME" ;; *rev-parse*) echo "$SHA" ;; esac; }
+for how in "" "--rehearse" "--agreed 0a1b2c3d"; do run "$SHA" $how; done
+at now
+grep -c "stop avalon-server" "$HOME/calls"`);
+      expect(out, said).toEqual([
+        "status 1",
+        "status 1",
+        "status 1",
+        "now: old, 148, before the update, before",
+        "0",
+      ]);
+      expect(said.match(/update\.sh [0-9a-f]{40} --rehearse/g)).toHaveLength(3);
     });
 
     it("on a host with its old names only rehearses, and says what to run as root", () => {
@@ -1384,11 +1406,11 @@ now=$(date +%s%3N)
 for status in "" '"ok":true,"lastGoodAt":'$((now - 3600000)) '"ok":true,"lastGoodAt":'$((now - 37 * 3600000)) '"ok":false,"lastGoodAt":'$((now - 3600000)); do
   mkdir -p "$BACKUP_DIR" && rm -f "$BACKUP_DIR"/* "$BACKUP_STATUS"
   [ -z "$status" ] || printf '{"ranAt":%s,%s,"bytes":1,"error":""}\\n' "$now" "$status" >"$BACKUP_STATUS"
-  for n in $(seq -w 1 12); do touch "$BACKUP_DIR/statev2-202601\${n}T000000Z-aaaaaaaaaaaa.sqlite"; done
+  for n in $(seq -w 1 12); do touch "$BACKUP_DIR/statev2-202601\${n}T000000Z-aaaaaaaaaaaa.sqlite"{,-shm,-wal}; done
   prune_backups
-  echo "kept $(ls "$BACKUP_DIR" | wc -l | tr -d ' ')"
+  echo "kept $(ls "$BACKUP_DIR"/*.sqlite | wc -l | tr -d ' ') of $(ls "$BACKUP_DIR" | wc -l | tr -d ' ')"
 done`);
-      expect(out).toEqual(["kept 10", "kept 3", "kept 10", "kept 10"]);
+      expect(out).toEqual(["kept 10 of 30", "kept 3 of 9", "kept 10 of 30", "kept 10 of 30"]);
     },
   );
 

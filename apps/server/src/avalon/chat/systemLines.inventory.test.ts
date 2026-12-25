@@ -58,8 +58,7 @@ const IN_CHATS: Readonly<Record<string, readonly [lines: number, what: string]>>
 it("only what belongs in a chat is written there; the rest goes to the bell", () => {
   const found: Record<string, number> = {};
   for (const path of NodeFS.readdirSync(root, { recursive: true, encoding: "utf8" })) {
-    // `movein/old` only reads what an old host wrote, to compare.
-    if (!path.endsWith(".ts") || /\.(test|testkit)\.ts$|movein\/old\//.test(path)) continue;
+    if (!path.endsWith(".ts") || /\.(test|testkit)\.ts$/.test(path)) continue;
     const lines = [...NodeFS.readFileSync(new URL(path, root), "utf8").matchAll(writer)].length;
     if (lines > 0) found[path] = lines;
   }

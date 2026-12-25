@@ -177,7 +177,7 @@ export const AvalonDealNumbers = Schema.Struct({
 });
 export type AvalonDealNumbers = typeof AvalonDealNumbers.Type;
 
-export const AVALON_DEALS_CAP = 1_000;
+const AVALON_DEALS_CAP = 1_000;
 export const AvalonDealsInput = Schema.Struct({
   orgId: AvalonOrgId,
   /** One client's or prospect's deals, open first. */

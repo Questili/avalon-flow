@@ -193,7 +193,7 @@ export const AvalonRegisterChildSpec = Schema.Struct({
 });
 export type AvalonRegisterChildSpec = typeof AvalonRegisterChildSpec.Type;
 
-export const AvalonRegisterFeatures = {
+const AvalonRegisterFeatures = {
   computed: Schema.optional(Schema.Array(AvalonComputedField).check(Schema.isMaxLength(24))),
   actions: Schema.optional(Schema.Array(AvalonRegisterAction).check(Schema.isMaxLength(12))),
   lookups: Schema.optional(
@@ -258,25 +258,6 @@ export const AvalonListDefinition = Schema.Struct({
   open: NonNegativeInt,
 });
 export type AvalonListDefinition = typeof AvalonListDefinition.Type;
-
-const DEBIT = /^(debit|dr|out|withdrawal|paid|spent|money out)/i;
-const CREDIT = /^(credit|cr|in|deposit|received|money in)/i;
-/** Which way a bank row's money went, from its `direction` field in the list's own words. */
-export const avalonBankDirection = (said: unknown) => {
-  const text = typeof said === "string" ? said : "";
-  return DEBIT.test(text) ? ("debit" as const) : CREDIT.test(text) ? ("credit" as const) : null;
-};
-
-/** Company-made lists that keep money or bank rows and are never opened to the team. */
-export const AVALON_LISTS_NEVER_TEAM = [
-  "expenses",
-  "invoices",
-  "receipts",
-  "quotes",
-  "payments",
-  "bank_transactions",
-  "credit_notes",
-] as const;
 
 /** One entry on a day: its due date or its own date. An entry with both is on the list twice. */
 export const AvalonDateRow = Schema.Struct({

@@ -119,7 +119,7 @@ health_main() {
     report migrations false "cannot confirm both migration heads; check avalon-server logs before updating" "$heads"
   fi
   if lists_unseen; then
-    report lists false "still where they were before Spaces, so nobody sees them; run update.sh <commit> --rehearse"
+    report lists false "still where they were before Spaces, so nobody sees them; run update.sh $LAST_TO_MOVE --rehearse. If that finds a newer database, restore the backup again and run it before anything starts"
   fi
   version="$(fence_version "$FENCE_MARKER")"
   if [ ! -e "$FENCE_MARKER" ] && [ ! -d "$AGENT_OPT_DIR" ]; then

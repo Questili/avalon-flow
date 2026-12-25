@@ -33,13 +33,14 @@
       // agent-device's CLI by path, and mobile-behavior.ts spawns its runner by path.
       // release-desktop.yml runs the desktop launch check through xvfb-run, which knip
       // does not trace. avalon-verify and avalon-eval run by hand, and a dev server spawns its scripted agent by path.
-      // The Avalon host's update.sh runs avalon-served-brand by path.
+      // The Avalon host's update.sh runs avalon-served-brand by path, and avalon-service-lookups loads its hook by path.
       "entry": [
         // These fixture scripts are injected into a browser page by path.
         "fixtures/*/*.js",
         "avalon-eval.ts",
         "avalon-model.ts",
         "avalon-served-brand.ts",
+        "avalon-service-lookups.hook.mjs",
         "avalon-verify.ts",
         "avalon-verify/engine-seed.ts",
         "avalon-verify/phoneTap.ts",
@@ -71,9 +72,6 @@
         "src/claude-history-worker.ts!",
         // The server reads these scripts as text and embeds them in the CLI bundle.
         "src/**/*.raw.{js,mjs,cjs}!",
-        // The one-time move out of the old company pages keeps its own copy of their readers whole,
-        // and goes in one piece once every company has moved.
-        "src/avalon/spaceEngine/movein/**/*.ts",
         // Run by hand when a starter Space changes; its answers are passes.json.
         "src/avalon/spaceEngine/starters/makePasses.ts",
         "scripts/cli.ts",

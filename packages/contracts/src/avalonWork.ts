@@ -12,12 +12,7 @@ import {
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import { AvalonMonth } from "./avalonChart.ts";
-import {
-  avalonEntityId,
-  AVALON_PAGE_CAP,
-  AvalonPageInputFields,
-  AvalonWorkPageFields,
-} from "./avalonSchemas.ts";
+import { avalonEntityId, AvalonPageInputFields, AvalonWorkPageFields } from "./avalonSchemas.ts";
 import {
   AvalonRecordName,
   AvalonAgentId,
@@ -65,7 +60,7 @@ const AVALON_RECORD_STATES = ["open", "doing", "waiting", "done", "dropped"] as 
 export const AvalonRecordState = Schema.Literals(AVALON_RECORD_STATES);
 export type AvalonRecordState = typeof AvalonRecordState.Type;
 /** What every screen calls a state its list never renamed; the stored and tool value stays the id. */
-export const AVALON_RECORD_STATE_WORDS: Readonly<Record<AvalonRecordState, string>> = {
+const AVALON_RECORD_STATE_WORDS: Readonly<Record<AvalonRecordState, string>> = {
   open: "Open",
   doing: "In progress",
   waiting: "Waiting",
@@ -200,18 +195,12 @@ export const AvalonWorkSteps = Schema.Array(AvalonWorkStep).check(
 export const AvalonWorkStepCount = Schema.Struct({ done: NonNegativeInt, of: NonNegativeInt });
 export type AvalonWorkStepCount = typeof AvalonWorkStepCount.Type;
 
-/** How many people and agents may be on a task besides its holder. */
-export const AVALON_WORK_ALSO_ON_MAX = 10;
-
 /** Who is in (or would be in) a task's discussion chat. */
 export const AvalonTaskDiscussionMember = Schema.Struct({
   principal: AvalonWorkPrincipal,
   name: AvalonTrimmedText,
 });
 export type AvalonTaskDiscussionMember = typeof AvalonTaskDiscussionMember.Type;
-
-export const AVALON_TASK_DISCUSSION_PREVIEW_MAX = 140;
-export const AVALON_TASK_DISCUSSION_DETAIL_PREVIEW_MAX = 240;
 
 /** Summary of a task's linked discussion chat, shown on task detail and task list rows. */
 export const AvalonTaskDiscussion = Schema.Struct({
@@ -428,8 +417,6 @@ export const AVALON_TAKEN_DEFAULT_FIELD = `${STORED_ID.prefix}default`;
  * which stopped the task waiting on them: the question's id in `to`.
  */
 export const AVALON_DISMISSED_FIELD = `${STORED_ID.prefix}dismissed`;
-/** The field a deal's hand-over carries for each next step that went with it: the step's key in `to`. */
-export const AVALON_DEAL_STEP_FIELD = `${STORED_ID.prefix}step`;
 /**
  * A note on an entry from anyone who sees it, a person or an agent. It never changes the entry.
  * A removed one keeps its place with no words or files.
@@ -601,7 +588,6 @@ export const AvalonRecordDetail = Schema.Struct({
 });
 export type AvalonRecordDetail = typeof AvalonRecordDetail.Type;
 export const AVALON_RECORD_CHANGES_CAP = 50;
-export const AVALON_RECORDS_PAGE_CAP = AVALON_PAGE_CAP;
 
 /** How a defined list's totals split: none, its categories, or its entries' dates. */
 export const AvalonListGroupBy = Schema.Literals(["none", "category", "month", "financialYear"]);
@@ -951,9 +937,6 @@ export const AVALON_SENSITIVE_FIELDS = {
 } as const;
 const SensitiveFields = Schema.Array(TrimmedNonEmptyString);
 const Name = AvalonTrimmedText.check(Schema.isMaxLength(200));
-/** How many emails, and how many phones, one contact takes. */
-export const AVALON_CONTACT_DETAILS_MAX = 8;
-export const AVALON_CONTACT_EMAIL_ERROR = "Enter an email like name@example.com.";
 export const avalonEmailOk = (email: string) => /^[^\s<>@,;"]+@[^\s<>@,;"]+$/.test(email);
 /** Every one, main first; read `email` or `phone` from an older host that sends none. */
 const ContactDetailsRead = Schema.Array(AvalonTrimmedText).pipe(
@@ -964,10 +947,8 @@ const Source = AvalonTrimmedText.check(Schema.isMaxLength(120));
 /** A client's own words for it, the company's to choose. */
 export const AvalonPartyTag = AvalonTrimmedText.check(Schema.isMaxLength(60));
 /** How many tags one client, prospect or contact carries. */
-export const AVALON_TAGS_MAX = 20;
+const AVALON_TAGS_MAX = 20;
 const Tags = Schema.Array(AvalonPartyTag).check(Schema.isMaxLength(AVALON_TAGS_MAX));
-/** A `source` naming a campaign: `campaign:<its project's key>`. */
-export const AVALON_CAMPAIGN_SOURCE = "campaign:";
 
 /** One row of the clients directory and the Work screen's clients section. */
 export const AvalonPartyRow = Schema.Struct({
@@ -1094,7 +1075,7 @@ export const AvalonProjectRow = Schema.Struct({
   rev: NonNegativeInt,
 });
 export type AvalonProjectRow = typeof AvalonProjectRow.Type;
-export const AVALON_PROJECT_BILLING = ["fixed", "hourly", "retainer"] as const;
+const AVALON_PROJECT_BILLING = ["fixed", "hourly", "retainer"] as const;
 export const AvalonProjectBilling = Schema.Literals(AVALON_PROJECT_BILLING);
 export type AvalonProjectBilling = typeof AvalonProjectBilling.Type;
 export const AvalonBillableHours = Schema.String.check(

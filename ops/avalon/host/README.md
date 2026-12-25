@@ -296,13 +296,13 @@ To roll back: `ln -sfn ~/avalon-builds/<previous-sha> ~/avalon-current.new && mv
 
 ### A host from before the rename
 
-One move gives a host that was set up under the name Kin today's names, today's version and Spaces, and stops the server once. Until then its `update.sh` refuses every commit, and an urgent fix goes in with `update-kin-host.sh` ([below](#an-urgent-fix-before-the-move)). The host keeps its `kin` account: where these pages say `avalon`, use `kin` there.
+One move gives a host that was set up under the name Kin today's names and Spaces, and stops the server once. Update it to today's version after that. Until then its `update.sh` refuses every commit, and an urgent fix goes in with `update-kin-host.sh` ([below](#an-urgent-fix-before-the-move)). The host keeps its `kin` account: where these pages say `avalon`, use `kin` there.
 
 Send or dismiss open mail cards first: a card left open must be made again. Then, as root:
 
 ```bash
 git clone --branch main https://github.com/Questili/avalon-flow /root/avalon-ops
-git -C /root/avalon-ops checkout -B main <commit>                                # the commit the release check passed
+git -C /root/avalon-ops checkout -B main <commit>                                # LAST_TO_MOVE in update.sh, the last that moves lists
 /root/avalon-ops/ops/avalon/host/adopt-kin-host.sh --rehearse                    # stops nothing
 /root/avalon-ops/ops/avalon/host/adopt-kin-host.sh --agreed <code>               # the one stop
 /root/avalon-ops/ops/avalon/host/public-address.sh <name>                        # only with a public address

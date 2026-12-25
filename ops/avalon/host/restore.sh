@@ -499,7 +499,9 @@ restore_main() (
   fi
   restore_print_summary "$source_dir" "$userdata" "$env_state" "$RESTORE_RECOVERY"
   if lists_unseen; then
-    echo "Note: this backup is from before the lists moved into Spaces. Everything in them is here, but nobody sees it in the installed build until they move: $RESTORE_CHECKOUT/ops/avalon/host/update.sh $(basename "$(readlink "$CURRENT")") --rehearse"
+    # Started here, a newer build could bring the database past what the build that moves them reads.
+    echo "Restore succeeded. Services left stopped: this backup is from before the lists moved into Spaces. Everything in them is here, but nobody sees it in the installed build until they move: $RESTORE_CHECKOUT/ops/avalon/host/update.sh $LAST_TO_MOVE --rehearse"
+    return 0
   fi
 
   if [ "$start_after" -eq 0 ]; then

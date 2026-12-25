@@ -34,7 +34,7 @@ import {
 import { filesIn, peopleIn } from "../files/fileCommands.ts";
 import { keepPrint as withPrint } from "../keepPrint.ts";
 import { countedPast, numberFields, patternOf } from "../serials.ts";
-import { hasYetToMove } from "../movein/schema.ts";
+import { hasYetToMove } from "../oldLists.ts";
 import { putBack as broughtBack } from "../many/putBack.ts";
 import { siftFor } from "../many/sift.ts";
 import type { C } from "../lang.ts";
