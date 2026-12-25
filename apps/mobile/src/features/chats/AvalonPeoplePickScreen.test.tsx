@@ -7,7 +7,11 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { AvalonPeoplePickScreen } from "./AvalonPeoplePickScreen";
 
 type Props = { readonly children?: ReactNode };
-const { profiles, leads } = vi.hoisted(() => ({ profiles: vi.fn(), leads: vi.fn() }));
+const { profiles, leads, mayInvite } = vi.hoisted(() => ({
+  profiles: vi.fn(),
+  leads: vi.fn(),
+  mayInvite: vi.fn(() => false),
+}));
 vi.mock("react-native", () => ({
   ActivityIndicator: () => null,
   Text: ({ children }: Props) => <p>{children}</p>,
@@ -43,7 +47,9 @@ vi.mock("gt-react-native", () => ({
 }));
 vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({}) }));
 vi.mock("@effect/atom-react", () => ({ useAtomValue: (value: unknown) => value }));
-vi.mock("./state/avalonClient", () => ({ avalonClient: { leads } }));
+vi.mock("./state/avalonClient", () => ({
+  avalonClient: { leads, inviteCreate: { permissionAtom: mayInvite } },
+}));
 vi.mock("./state/useAvalonProfiles", () => ({ useAvalonProfiles: profiles }));
 vi.mock("./state/useAvalonHost", () => ({ useAvalonHostAt: () => ({ _tag: "none" }) }));
 vi.mock("../../state/atom-registry", () => ({ appAtomRegistry: {} }));
@@ -113,6 +119,9 @@ describe("New chat audiences", () => {
     const failed = picker([], unavailable);
     expect(failed).toContain("load your agents");
     expect(failed).not.toContain("Nobody else");
-    expect(picker([], AsyncResult.success({ leads: [] }))).toContain("Nobody else");
+    const alone = AsyncResult.success({ leads: [] });
+    expect(picker([], alone)).toMatch(/^(?!.*Add teammate).*Nobody else/);
+    mayInvite.mockReturnValueOnce(true);
+    expect(picker([], alone)).toMatch(/Nobody else.*Add teammate/);
   });
 });
