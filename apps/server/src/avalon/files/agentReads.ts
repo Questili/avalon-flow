@@ -122,8 +122,8 @@ export const list = leadTool(
           reason: "invalid_state",
           message: "Pass query to search by name, or folderId to list a folder, not both.",
         });
-      const { hits } = yield* files.search(lead.orgId, actor, input.query, next + 1);
-      const shown = hits.slice(start, next);
+      const { hits } = yield* files.search(lead.orgId, actor, input.query, LIMIT + 1, start);
+      const shown = hits.slice(0, LIMIT);
       const labels = yield* renderLabels(shown.map(({ item }) => item));
       return {
         items: shown.map(({ item, path }) => {
@@ -134,8 +134,8 @@ export const list = leadTool(
             ...(afterReading === undefined ? {} : { afterReading }),
           };
         }),
-        more: hits.length > next,
-        ...(hits.length > next ? { nextOffset: next } : {}),
+        more: hits.length > LIMIT,
+        ...(hits.length > LIMIT ? { nextOffset: next } : {}),
       };
     }
     const { folder, path, items } = yield* files.list(lead.orgId, actor, input);
