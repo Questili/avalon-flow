@@ -53,7 +53,11 @@ export function makeAvalonDockPrefs<R, ER, E>(app: {
 }) {
   const { registry, runtime, storage } = app;
   const lock = Semaphore.makeUnsafe(1);
+  /** The bars read or changed since the app opened. */
   const touched = new Set<string>();
+  /** How often each computer was forgotten: a change made before the last time is never written. */
+  const forgets = new Map<string, number>();
+  const forgetsOf = (environmentId: string) => forgets.get(environmentId) ?? 0;
 
   const readAll = storage.read.pipe(
     Effect.map((text) => (text === null ? {} : Option.getOrElse(decode(text), () => ({})))),
@@ -63,6 +67,7 @@ export function makeAvalonDockPrefs<R, ER, E>(app: {
   });
 
   const load = Effect.fn("AvalonDockPrefs.load")(function* (key: string) {
+    touched.add(key);
     const saved = (yield* readAll)[key];
     if (saved !== undefined) return avalonPhoneDockChosen(saved);
     const [environment = "", orgId = ""] = key.split("\u0000");
@@ -98,13 +103,20 @@ export function makeAvalonDockPrefs<R, ER, E>(app: {
   };
   // Concurrent, or a second change would interrupt the first one's write.
   const saveAtom = runtime.fn(
-    (input: { readonly key: string; readonly change: number; readonly tabs: Chosen }) =>
-      writeOne(input.key, input.tabs).pipe(
-        lock.withPermit,
+    Effect.fnUntraced(function* (input: {
+      readonly environmentId: EnvironmentId;
+      readonly forgets: number;
+      readonly key: string;
+      readonly change: number;
+      readonly tabs: Chosen;
+    }) {
+      if (input.forgets !== forgetsOf(input.environmentId)) return;
+      const kept = yield* writeOne(input.key, input.tabs).pipe(
         Effect.as(true),
         Effect.catch(() => Effect.as(Effect.logWarning("Saving the phone's bar failed"), false)),
-        Effect.map((kept) => settle(input.key, input.change, input.tabs, kept)),
-      ),
+      );
+      settle(input.key, input.change, input.tabs, kept);
+    }, lock.withPermit),
     { concurrent: true },
   );
   let mounted = false;
@@ -121,6 +133,8 @@ export function makeAvalonDockPrefs<R, ER, E>(app: {
       const chosen = registry.get(chosenByKey(key));
       const held = registry.get(heldAtom(key));
       if (chosen._tag === "Initial") return { kind: "noop" };
+      // Being read again, so the value still at hand may be one that was just forgotten.
+      if (chosen._tag === "Success" && chosen.waiting) return { kind: "noop" };
       if (chosen._tag === "Failure") {
         // The bar on screen isn't the one they chose, so building on it would lose theirs.
         registry.set(heldAtom(key), { ...held, failed: true });
@@ -140,7 +154,14 @@ export function makeAvalonDockPrefs<R, ER, E>(app: {
       // Held for good: the sheet a change was made on may close before it is written.
       if (!mounted) registry.mount(saveAtom);
       mounted = true;
-      registry.set(saveAtom, { key, change, tabs: result.chosen });
+      const { environmentId } = scope;
+      registry.set(saveAtom, {
+        environmentId,
+        forgets: forgetsOf(environmentId),
+        key,
+        change,
+        tabs: result.chosen,
+      });
       return result;
     },
     /** Drops everyone's bars of a computer this phone left. */
@@ -150,16 +171,14 @@ export function makeAvalonDockPrefs<R, ER, E>(app: {
         const all = Object.entries(yield* readAll);
         const others = all.filter(([key]) => !key.startsWith(prefix));
         if (others.length < all.length) yield* storage.write(encode(Object.fromEntries(others)));
-      }).pipe(
-        lock.withPermit,
-        Effect.catch(() => Effect.logWarning("Dropping the phone's saved bar failed")),
-      );
-      for (const key of touched) {
-        if (!key.startsWith(prefix)) continue;
-        const { change } = registry.get(heldAtom(key));
-        registry.set(heldAtom(key), { ...NOTHING, change: change + 1 });
+      }).pipe(Effect.catch(() => Effect.logWarning("Dropping the phone's saved bar failed")));
+      forgets.set(environmentId, forgetsOf(environmentId) + 1);
+      for (const key of [...touched].filter((one) => one.startsWith(prefix))) {
+        // Before the refresh, which adds it again if someone still shows it.
+        touched.delete(key);
+        registry.set(heldAtom(key), NOTHING);
         registry.refresh(storedAtom(key));
       }
-    }),
+    }, lock.withPermit),
   };
 }

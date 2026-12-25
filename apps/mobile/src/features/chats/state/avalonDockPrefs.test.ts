@@ -3,6 +3,7 @@ import { AvalonOrgId, AvalonPersonId, EnvironmentId } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -66,6 +67,9 @@ function makePhone() {
       prefs,
       registry,
       chosen,
+      /** Past a value that is only at hand until it is read again. */
+      settled: (scope: AvalonHomeTabScope) =>
+        AtomRegistry.getResult(registry, prefs.chosenAtom(scope), { suspendOnWaiting: true }),
       failed: (scope: AvalonHomeTabScope) => registry.get(prefs.failedAtom(scope)),
       act: (scope: AvalonHomeTabScope, action: AvalonPhoneDockAction) =>
         prefs.change(scope, (now) => {
@@ -158,5 +162,57 @@ describe("the bar each person chose", () => {
         yield* app.prefs.forget(environmentId).pipe(phone.cache);
         expect(yield* phone.launch().chosen(ana)).toBeNull();
       }),
+  );
+
+  it.effect("forgets a bar that was only read, in the app that is still open", () =>
+    Effect.gen(function* () {
+      const phone = makePhone();
+      const before = phone.launch();
+      yield* before.chosen(ana);
+      before.act(ana, { kind: "toggle", pin: "engine:clinic" });
+      yield* before.prefs.forget(elsewhere).pipe(phone.cache);
+
+      const app = phone.launch();
+      app.registry.mount(app.prefs.chosenAtom(ana));
+      expect(yield* app.chosen(ana)).toEqual(["chats", "files", "engine:clinic"]);
+      yield* app.prefs.forget(environmentId).pipe(phone.cache);
+      // Until it is read again the old bar is still at hand, and nothing may build on it.
+      expect(app.act(ana, { kind: "toggle", pin: "engine:stock" }).kind).toBe("noop");
+      expect(yield* app.settled(ana)).toBeNull();
+      app.act(ana, { kind: "toggle", pin: "engine:stock" });
+      yield* app.prefs.forget(elsewhere).pipe(phone.cache);
+      expect(yield* phone.launch().chosen(ana)).toEqual(["chats", "files", "engine:stock"]);
+    }),
+  );
+
+  it.effect("never brings back a forgotten bar from changes that were still being written", () =>
+    Effect.gen(function* () {
+      const phone = makePhone();
+      const writing = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const app = phone.launch(
+        Deferred.succeed(writing, undefined).pipe(Effect.andThen(Deferred.await(release))),
+      );
+      app.registry.mount(app.prefs.chosenAtom(ana));
+      yield* app.chosen(ana);
+      app.act(ana, { kind: "toggle", pin: "engine:clinic" });
+      yield* Deferred.await(writing);
+      const forgetting = yield* app.prefs
+        .forget(environmentId)
+        .pipe(phone.cache, Effect.forkChild({ startImmediately: true }));
+      // Behind the forget, which waits for the first one's write.
+      app.act(ana, { kind: "toggle", pin: "engine:stock" });
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(forgetting);
+      yield* app.prefs.forget(elsewhere).pipe(phone.cache);
+      expect(yield* app.settled(ana)).toBeNull();
+      expect(yield* phone.launch().chosen(ana)).toBeNull();
+
+      // Nor by going back to it when a later one can't be written.
+      phone.disk.full = true;
+      app.act(ana, { kind: "toggle", pin: "engine:repairs" });
+      yield* app.until(app.prefs.failedAtom(ana));
+      expect(yield* app.settled(ana)).toBeNull();
+    }),
   );
 });

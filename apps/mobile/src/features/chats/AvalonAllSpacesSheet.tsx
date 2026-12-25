@@ -311,7 +311,7 @@ function AvalonAllSpaces({ target }: { readonly target: AvalonWorkTarget }) {
             </ListSection>
           ) : null}
 
-          {dock.customized ? (
+          {dock.editable && dock.customized ? (
             <ListSection>
               <ListActionRow
                 tone="accent"
