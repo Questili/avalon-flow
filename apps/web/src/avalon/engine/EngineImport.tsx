@@ -1,3 +1,4 @@
+import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_ENGINE_IMPORT_COPY } from "@t3tools/client-runtime/avalon/engine/importCopy";
 import {
   AVALON_IMPORT_FILE,
@@ -75,7 +76,21 @@ export function EngineImportPanel(props: {
     calls,
     newId: avalonHookApp.newId,
   });
-  const { adds, applied, blocked, book, busy, kinds, locked, picked, review, undone } = importing;
+  const {
+    adds,
+    applied,
+    blocked,
+    book,
+    busy,
+    canApply,
+    kinds,
+    locked,
+    picked,
+    recheckFailed,
+    review,
+    stale,
+    undone,
+  } = importing;
   const { into: space, problem, setProblem } = importing;
   const { paused } = space;
   const [asking, setAsking] = useState<{ readonly batch: string; readonly label: string } | null>(
@@ -84,9 +99,10 @@ export function EngineImportPanel(props: {
   const list = new Intl.ListFormat(useLocale());
   const said = (sums: ReturnType<typeof avalonImportSums>) =>
     list.format(sums.each.map(({ count, label }) => m(AVALON_IMPORT_FILE.sum(count, label))));
+  const ready = review !== null && !stale && review.check.ready;
   const coming =
     review === null ? null : avalonImportSums({ ...review.check, added: review.check.willAdd });
-  const leftOut = review === null ? [] : avalonImportLeftOut(review.check);
+  const leftOut = review === null || stale ? [] : avalonImportLeftOut(review.check);
   const kindName = kinds.find((one) => one.kind === picked)?.many ?? "";
 
   return (
@@ -103,7 +119,23 @@ export function EngineImportPanel(props: {
       ) : null}
       {problem === null ? null : (
         <Alert variant="error" role="alert">
-          <AlertDescription>{problem}</AlertDescription>
+          <AlertDescription>
+            {recheckFailed ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>{problem}</span>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={blocked}
+                  onClick={() => void importing.retryCheck()}
+                >
+                  {m(AVALON_RETRY)}
+                </Button>
+              </div>
+            ) : (
+              problem
+            )}
+          </AlertDescription>
         </Alert>
       )}
       {undone === null ? null : <EngineImportUndone undone={undone} />}
@@ -131,7 +163,7 @@ export function EngineImportPanel(props: {
             </Button>
           </div>
         </SpaceSurface>
-      ) : review === null ? (
+      ) : review === null && book === null ? (
         <>
           {props.kind !== undefined || kinds.length < 2 ? null : (
             <div className="flex flex-col gap-1.5">
@@ -196,11 +228,17 @@ export function EngineImportPanel(props: {
         <div className="flex flex-col gap-5" data-engine-import-review>
           <SpaceSurface className="flex flex-wrap items-center justify-between gap-3 p-4">
             <div className="min-w-0">
-              <p className="truncate text-sm font-semibold text-foreground">{review.label}</p>
+              <p className="truncate text-sm font-semibold text-foreground">
+                {review?.label ?? book?.name ?? ""}
+              </p>
               <p className="text-xs text-muted-foreground">
-                {review.check.rows === 1
-                  ? gt`1 row for ${{ kind: review.check.kindLabel }}`
-                  : gt`${{ rows: review.check.rows }} rows for ${{ kind: review.check.kindLabel }}`}
+                {review !== null
+                  ? review.check.rows === 1
+                    ? gt`1 row for ${{ kind: review.check.kindLabel }}`
+                    : gt`${{ rows: review.check.rows }} rows for ${{ kind: review.check.kindLabel }}`
+                  : busy === "checking"
+                    ? gt`Checking…`
+                    : m(AVALON_ENGINE_IMPORT_COPY.checkSheetAgain)}
               </p>
             </div>
             <Button
@@ -245,12 +283,15 @@ export function EngineImportPanel(props: {
               <AlertDescription className="wrap-anywhere">{adds}</AlertDescription>
             </Alert>
           )}
-          <EngineImportReview
-            check={review.check}
-            answers={review.answers}
-            busy={blocked}
-            onAnswer={(change) => void importing.answer(change)}
-          />
+          {review === null ? null : (
+            <EngineImportReview
+              check={review.check}
+              answers={review.answers}
+              busy={blocked}
+              stale={stale}
+              onAnswer={(change) => void importing.answer(change)}
+            />
+          )}
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <div className="flex min-w-0 flex-1 basis-64 flex-col gap-1 text-xs text-muted-foreground wrap-anywhere">
               {leftOut.length === 0 ? null : (
@@ -267,16 +308,26 @@ export function EngineImportPanel(props: {
                   )}
                 </p>
               )}
-              {review.check.ready && coming !== null && coming.each.length > 1 ? (
+              {ready && coming !== null && coming.each.length > 1 ? (
                 <p>{gt`This adds ${{ added: said(coming) }}.`}</p>
               ) : null}
-              {review.check.ready ? null : <p>{m(AVALON_ENGINE_IMPORT_COPY.addsWhenReady)}</p>}
+              {recheckFailed ? (
+                <p>
+                  {m(
+                    review === null
+                      ? AVALON_ENGINE_IMPORT_COPY.checkSheetAgain
+                      : AVALON_ENGINE_IMPORT_COPY.checkChangesAgain,
+                  )}
+                </p>
+              ) : ready ? null : (
+                <p>{m(AVALON_ENGINE_IMPORT_COPY.addsWhenReady)}</p>
+              )}
               {busy === "importing" ? (
                 <p role="status">{m(AVALON_ENGINE_IMPORT_COPY.goesOn)}</p>
               ) : null}
             </div>
             <Button
-              disabled={!review.check.ready || blocked}
+              disabled={!canApply}
               aria-busy={busy === "importing"}
               onClick={() => void importing.apply()}
               data-engine-import-submit
@@ -286,7 +337,7 @@ export function EngineImportPanel(props: {
                 ? gt`Importing…`
                 : busy === "checking"
                   ? gt`Checking…`
-                  : !review.check.ready || coming === null
+                  : !ready || coming === null
                     ? gt`Import`
                     : coming.total === 1
                       ? gt`Import 1 record`
@@ -307,7 +358,9 @@ export function EngineImportPanel(props: {
           calls={calls}
           online={online}
           disabled={blocked}
-          onAgain={review === null ? (check) => void importing.again(check) : undefined}
+          onAgain={
+            review === null && book === null ? (check) => void importing.again(check) : undefined
+          }
           onUndo={(run) => setAsking({ batch: run.batch, label: run.file ?? run.kindLabel })}
         />
       )}

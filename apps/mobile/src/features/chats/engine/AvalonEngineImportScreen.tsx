@@ -16,6 +16,7 @@ import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { avalonListed } from "@t3tools/client-runtime/avalon/avalonList";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
+import { AVALON_FORM_DISCARD } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import {
   formatAvalonWhen,
   AVALON_ENGINE_TRANSFER_MAX_ROWS,
@@ -38,11 +39,8 @@ import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
 import { SecretTextInput } from "../../../components/ui/SecretTextInput";
-import {
-  AvalonWorkFrame,
-  AvalonWorkTextField,
-  useAvalonAskBeforeDiscard,
-} from "../components/AvalonWorkPieces";
+import { AvalonWorkFrame, AvalonWorkTextField } from "../components/AvalonWorkPieces";
+import { useAvalonPreventRemove } from "../avalonFormNavigation";
 import { avalonHaptics } from "../avalonHaptics";
 import { targetOf } from "../components/AvalonFormShell";
 import { avalonHookApp } from "../state/avalonHookApp";
@@ -50,6 +48,11 @@ import { importCalls, useEngineMayImport } from "./importCalls";
 import { useAvalonHostAt } from "../state/useAvalonHost";
 import type { AvalonWorkTarget } from "../state/useAvalonWork";
 import { pickEngineImportFile } from "./engineImportFile";
+import {
+  engineImportConfirmChooseAnother,
+  engineImportExitGuard,
+  engineImportHandleBeforeRemove,
+} from "./engineImportGuards";
 import { avalonImportGiven, type AvalonImportFrom } from "./importFile";
 import { EngineImportReview, PickRow } from "./EngineImportReview";
 import { engineLocale } from "./enginePage";
@@ -137,24 +140,82 @@ function Import(props: {
     blocked,
     book,
     busy,
+    canApply,
     into: space,
     kinds,
     locked,
     picked,
     problem,
+    recheckFailed,
     review,
+    stale,
     undone,
   } = importing;
+  const [pastedText, setPastedText] = useState("");
   const locale = useLocale();
   const list = (words: ReadonlyArray<string>) => avalonListed(words, locale, m);
   const said = (sums: ReturnType<typeof avalonImportSums>) =>
     list(sums.each.map(({ count, label }) => m(AVALON_IMPORT_FILE.sum(count, label))));
+  const ready = review !== null && !stale && review.check.ready;
   const coming =
     review === null ? null : avalonImportSums({ ...review.check, added: review.check.willAdd });
-  const leftOut = review === null ? [] : avalonImportLeftOut(review.check);
-  // Nothing is saved until the last tap, so leaving a file half settled asks first.
-  useAvalonAskBeforeDiscard(review !== null && busy !== "importing");
+  const leftOut = review === null || stale ? [] : avalonImportLeftOut(review.check);
+  const exitGuard = engineImportExitGuard({
+    pastedText,
+    hasReview: review !== null,
+    hasBook: book !== null,
+    hasApplied: applied !== null,
+    isLocked: locked !== null,
+    busy,
+  });
+  const guardExit = exitGuard !== "none";
+  // Guard unsaved pasted rows, active reviews, and in-flight imports against accidental dismissal.
+  useAvalonPreventRemove(guardExit, ({ data }) => {
+    engineImportHandleBeforeRemove({
+      guard: exitGuard,
+      onDispatch: () => navigation.dispatch(data.action),
+      onAlertImporting: (onConfirmLeave) =>
+        Dialog.alert(
+          gt`Import still running`,
+          gt`Your records are still being added. Leave anyway? You can check the result under Earlier imports.`,
+          [
+            { text: gt`Stay`, style: "cancel" },
+            { text: gt`Leave`, style: "destructive", onPress: onConfirmLeave },
+          ],
+          { cancelable: true },
+        ),
+      onAlertDiscard: (onConfirmLeave) =>
+        Dialog.alert(
+          AVALON_FORM_DISCARD.title,
+          undefined,
+          [
+            { text: AVALON_FORM_DISCARD.keep, style: "cancel" },
+            { text: AVALON_FORM_DISCARD.discard, style: "destructive", onPress: onConfirmLeave },
+          ],
+          { cancelable: true },
+        ),
+    });
+  });
 
+  const startOver = () => {
+    setPastedText("");
+    importing.startOver();
+  };
+  const chooseAnotherFile = () => {
+    engineImportConfirmChooseAnother({
+      hasReview: review !== null,
+      pastedText,
+      onDiscard: startOver,
+      confirm: (onConfirm) =>
+        void Dialog.confirm({
+          title: gt`Choose another file?`,
+          message: gt`Your column matches, fixes, and row choices for this file will be lost.`,
+          confirmText: gt`Discard`,
+          destructive: true,
+          onConfirm,
+        }),
+    });
+  };
   const apply = async () => {
     if (await importing.apply()) avalonHaptics.success();
     else avalonHaptics.error();
@@ -187,7 +248,7 @@ function Import(props: {
       form
       title={gt`Import into ${{ name: space.name }}`}
       onBack={() => navigation.goBack()}
-      guardBack={review !== null}
+      guardBack={guardExit}
       showTop={problem}
     >
       {online ? null : <Notice message={m(AVALON_ENGINE_IMPORT_COPY.offline)} />}
@@ -233,19 +294,23 @@ function Import(props: {
             tone="accent"
             label={gt`Import another`}
             disabled={busy !== null}
-            onPress={importing.startOver}
+            onPress={startOver}
           />
         </ListSection>
-      ) : review !== null ? (
+      ) : review !== null || book !== null ? (
         <>
           <ListSection>
             <ListRowLayout
               icon="doc.text"
-              label={review.label}
+              label={review?.label ?? book?.name ?? ""}
               description={
-                review.check.rows === 1
-                  ? gt`1 row for ${{ kind: review.check.kindLabel }}`
-                  : gt`${{ rows: review.check.rows }} rows for ${{ kind: review.check.kindLabel }}`
+                review !== null
+                  ? review.check.rows === 1
+                    ? gt`1 row for ${{ kind: review.check.kindLabel }}`
+                    : gt`${{ rows: review.check.rows }} rows for ${{ kind: review.check.kindLabel }}`
+                  : busy === "checking"
+                    ? gt`Checking…`
+                    : m(AVALON_ENGINE_IMPORT_COPY.checkSheetAgain)
               }
             />
             {book === null
@@ -259,20 +324,31 @@ function Import(props: {
                     onPress={() => void importing.pickSheet(sheet)}
                   />
                 ))}
+            {recheckFailed ? (
+              <ListActionRow
+                tone="accent"
+                label={m(AVALON_RETRY)}
+                disabled={blocked}
+                onPress={() => void importing.retryCheck()}
+              />
+            ) : null}
             <ListActionRow
               tone="accent"
               label={m(AVALON_ENGINE_IMPORT_COPY.chooseAnotherFile)}
               disabled={busy !== null}
-              onPress={importing.startOver}
+              onPress={chooseAnotherFile}
             />
           </ListSection>
           {importing.adds === null ? null : <Notice message={importing.adds} />}
-          <EngineImportReview
-            check={review.check}
-            answers={review.answers}
-            busy={blocked}
-            onAnswer={(change) => void importing.answer(change)}
-          />
+          {review === null ? null : (
+            <EngineImportReview
+              check={review.check}
+              answers={review.answers}
+              busy={blocked}
+              stale={stale}
+              onAnswer={(change) => void importing.answer(change)}
+            />
+          )}
           <View className="gap-2">
             {leftOut.length === 0 ? null : (
               <Text textRole="footnote" className="px-2 text-foreground">
@@ -290,14 +366,14 @@ function Import(props: {
               fullWidth
               tone="primary"
               label={
-                !review.check.ready || coming === null
+                !ready || coming === null
                   ? gt`Import`
                   : coming.total === 1
                     ? gt`Import 1 record`
                     : gt`Import ${{ count: coming.total }} records`
               }
               loading={busy === "importing" || busy === "checking"}
-              disabled={!review.check.ready || blocked}
+              disabled={!canApply}
               onPress={() => void apply()}
             />
             <Text textRole="footnote" className="px-2 text-foreground-muted">
@@ -305,11 +381,17 @@ function Import(props: {
                 ? m(AVALON_ENGINE_IMPORT_COPY.goesOn)
                 : busy === "checking"
                   ? gt`Checking every row again…`
-                  : review.check.ready
-                    ? coming !== null && coming.each.length > 1
-                      ? gt`This adds ${{ added: said(coming) }}.`
-                      : null
-                    : m(AVALON_ENGINE_IMPORT_COPY.addsWhenReady)}
+                  : recheckFailed
+                    ? m(
+                        review === null
+                          ? AVALON_ENGINE_IMPORT_COPY.checkSheetAgain
+                          : AVALON_ENGINE_IMPORT_COPY.checkChangesAgain,
+                      )
+                    : ready
+                      ? coming !== null && coming.each.length > 1
+                        ? gt`This adds ${{ added: said(coming) }}.`
+                        : null
+                      : m(AVALON_ENGINE_IMPORT_COPY.addsWhenReady)}
             </Text>
           </View>
         </>
@@ -343,8 +425,14 @@ function Import(props: {
               environmentId={target.environmentId}
               disabled={blocked || !may}
               checking={busy === "checking"}
+              pastedText={pastedText}
+              onChangePastedText={setPastedText}
               onProblem={importing.setProblem}
-              onChoose={(source, label) => void importing.choose(source, label)}
+              onChoose={(source, label) =>
+                void importing.choose(source, label).then((ok) => {
+                  if (ok) setPastedText("");
+                })
+              }
             />
           ) : (
             <EngineUnlock
@@ -353,13 +441,13 @@ function Import(props: {
               disabled={blocked}
               checking={busy === "checking"}
               onOpen={(password) => void importing.unlock(password)}
-              onCancel={importing.startOver}
+              onCancel={startOver}
             />
           )}
         </>
       )}
 
-      {review !== null ? null : (
+      {review !== null || book !== null ? null : (
         <Runs
           key={picked}
           target={target}
@@ -383,6 +471,8 @@ function Choose(props: {
   readonly environmentId: AvalonWorkTarget["environmentId"];
   readonly disabled: boolean;
   readonly checking: boolean;
+  readonly pastedText: string;
+  readonly onChangePastedText: (text: string) => void;
   readonly onChoose: (source: AvalonEngineTransferSource, label: string) => void;
   readonly onProblem: (problem: string | null) => void;
 }) {
@@ -391,9 +481,8 @@ function Choose(props: {
   const most = new Intl.NumberFormat(engineLocale(useLocale())).format(
     AVALON_ENGINE_TRANSFER_MAX_ROWS,
   );
-  const { checking, disabled } = props;
-  const [pasting, setPasting] = useState(false);
-  const [text, setText] = useState("");
+  const { checking, disabled, pastedText } = props;
+  const [pasting, setPasting] = useState(pastedText !== "");
   const [opening, setOpening] = useState(false);
   const pick = async () => {
     props.onProblem(null);
@@ -422,18 +511,18 @@ function Choose(props: {
           <>
             <AvalonWorkTextField
               label={gt`Rows from a spreadsheet, with the column names first`}
-              value={text}
+              value={pastedText}
               multiline
               autoFocus
               disabled={disabled}
-              onChangeText={setText}
+              onChangeText={props.onChangePastedText}
             />
             <ListActionRow
               tone="accent"
               label={checking ? gt`Checking…` : gt`Check these rows`}
               loading={checking}
-              disabled={disabled || text.trim() === ""}
-              onPress={() => props.onChoose({ _tag: "paste", text }, gt`Pasted rows`)}
+              disabled={disabled || pastedText.trim() === ""}
+              onPress={() => props.onChoose({ _tag: "paste", text: pastedText }, gt`Pasted rows`)}
             />
           </>
         ) : (

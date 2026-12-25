@@ -15,6 +15,8 @@ export const AVALON_ENGINE_IMPORT_COPY = {
   needsPassword: (file: string) =>
     msg`${{ file }} opens with a password. It is used once and not kept.`,
   chooseAnotherFile: msg("Choose another file"),
+  checkSheetAgain: msg("Check this sheet again before importing."),
+  checkChangesAgain: msg("Check your changes again before importing."),
   firstRow: (count: string) => msg`First row names the columns. Up to ${{ count }} rows.`,
   chooseAFile: msg("Choose a file"),
   bringThemBack: msg("Bring them back"),

@@ -48,6 +48,8 @@ interface AskProps {
   readonly check: AvalonEngineTransferCheck;
   readonly answers: AvalonImportAnswers;
   readonly busy: boolean;
+  /** True while the latest mapping or skip edit has not been verified by a fresh check. */
+  readonly stale?: boolean;
   /** Settles something, and has the file checked again with it. */
   readonly onAnswer: (change: Partial<AvalonImportAnswers>) => void;
 }
@@ -56,7 +58,7 @@ interface AskProps {
 export function EngineImportReview(props: AskProps) {
   const gt = useGT();
   const m = useMessages();
-  const { check, answers, busy, onAnswer } = props;
+  const { check, answers, busy, onAnswer, stale } = props;
   const skip = (rows: ReadonlyArray<number>) =>
     onAnswer({ skipRows: avalonImportWithRows(answers.skipRows, rows) });
   return (
@@ -89,7 +91,7 @@ export function EngineImportReview(props: AskProps) {
           </Button>
         </div>
       )}
-      <Preview check={check} />
+      {stale === true ? null : <Preview check={check} />}
     </>
   );
 }
