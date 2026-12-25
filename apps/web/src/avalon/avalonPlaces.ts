@@ -1,4 +1,4 @@
-import type { AvalonAgentId, AvalonMessageLinkTarget } from "@t3tools/contracts";
+import type { AvalonAgentId, AvalonEngineCard, AvalonMessageLinkTarget } from "@t3tools/contracts";
 
 import { AVALON_ENGINE_PATH, AVALON_FILES_PATH, AVALON_RECORD_PATH } from "./avalonPlaceSearch";
 
@@ -10,6 +10,19 @@ export function avalonChatRecordPlace({ key, kind, space }: AvalonRecordLink) {
   return space === undefined
     ? ({ to: AVALON_RECORD_PATH, params: { record: key }, search: {} } as const)
     : ({ to: AVALON_ENGINE_PATH, params: { space }, search: { record: key } } as const);
+}
+
+/** A record id starts with its kind, not necessarily the name of its Space. */
+export function avalonLinkedRecordPlace(
+  spaces: ReadonlyArray<Pick<AvalonEngineCard, "space" | "kinds">>,
+  key: string,
+  id: string = key,
+) {
+  const kind = /^(.+):[1-9]\d*$/.exec(id)?.[1];
+  const space = spaces.find((card) => card.kinds.some((one) => one.kind === kind))?.space;
+  return avalonChatRecordPlace(
+    space === undefined ? { key, kind: "record" } : { key: id, kind: "record", space },
+  );
 }
 
 /** The address with an agent's page open over it; Settings closes as it opens. */

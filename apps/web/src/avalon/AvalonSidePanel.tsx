@@ -18,12 +18,13 @@ import { useMediaQuery } from "../hooks/useMediaQuery";
 import { isTerminalFocused } from "../lib/terminalFocus";
 import type { RightPanelSurface } from "../rightPanelStore";
 import { primaryServerKeybindingsAtom } from "../state/server";
+import { useAvalonRecordLink } from "./engine/avalonEngineHooks";
 import { AvalonDocPage } from "./AvalonDocPage";
 import { AvalonOpenHereProvider, openAvalonDoc, type AvalonPreviewFile } from "./AvalonFilePreview";
 import { AvalonChatCovered } from "./avalonChatCovered";
 import { hasDesktopWindowChrome } from "./avalonDesktopWindow";
 import { focusAfterPageLine } from "./AvalonPageLine";
-import { AVALON_FILES_PATH, AVALON_RECORD_PATH } from "./avalonPlaceSearch";
+import { AVALON_FILES_PATH } from "./avalonPlaceSearch";
 import {
   avalonSideActive,
   avalonSideClose,
@@ -314,6 +315,7 @@ function AvalonSideDoc(
   const navigate = useNavigate();
   const router = useRouter();
   const directory = useAvalonWorkDirectory(target, true);
+  const recordLink = useAvalonRecordLink(target);
   const side = useAvalonSide(target);
   const docTab = (key: AvalonRecordKey) =>
     side.open({ kind: "doc", key, title: key, where: { doc: key } });
@@ -354,9 +356,7 @@ function AvalonSideDoc(
             window.location.href,
           ).toString()
         }
-        onOpenRecord={(record) =>
-          void navigate({ to: AVALON_RECORD_PATH, params: { ...target, record } })
-        }
+        onOpenRecord={(record) => void navigate(recordLink(record))}
       />
     </AvalonOpenHereProvider>
   );

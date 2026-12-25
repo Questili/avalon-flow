@@ -25,6 +25,7 @@ import * as EnvironmentRegistry from "../../connection/registry.ts";
 import * as EnvironmentSupervisor from "../../connection/supervisor.ts";
 import type { WsRpcProtocolClient } from "../../rpc/protocol.ts";
 import type * as RpcSession from "../../rpc/session.ts";
+import { awaitAtomResult } from "../../state/runtime.ts";
 import {
   avalonEngineSightLossWarning,
   avalonEngineSightSummary,
@@ -200,6 +201,29 @@ describe("Space live client (E4, E13, E14)", () => {
           expect(host.reads).toBe(4);
         }),
       ),
+  );
+
+  it.effect("a prefetched record keeps its original read time on open and reconnect", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { host, registry, pages, reconnect } = yield* makeLiveHost();
+        const input = { orgId, space: "tasks", record: "tasks:1", viewer: "dev" };
+        const page = pages.page({ environmentId, input });
+        const first = yield* awaitAtomResult(registry, page);
+        expect(first.readAt).toBeTypeOf("number");
+        expect(host.reads).toBe(1);
+        yield* TestClock.adjust("200 millis");
+        yield* AtomRegistry.mount(registry, pages.page({ environmentId, input }));
+        const opened = yield* AtomRegistry.getResult(registry, page);
+        expect(opened.readAt).toBe(first.readAt);
+        expect(host.reads, "opening reuses the read").toBe(1);
+        yield* reconnect;
+        yield* TestClock.adjust("200 millis");
+        const held = yield* AtomRegistry.getResult(registry, page);
+        expect(held.readAt).toBe(first.readAt);
+        expect(host.reads).toBe(1);
+      }),
+    ),
   );
 
   it.effect("a page that wasn't open to them opens by itself once a role lets them in", () =>

@@ -14,6 +14,7 @@ import type {
   AvalonEngineSightResult,
   AvalonOrgId,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
@@ -234,7 +235,10 @@ export function makeAvalonEngineLivePages<R, ER, E>(
     page: createAvalonQueryAtomFamily(runtime, {
       label: "avalon:engine:livePage",
       execute: ({ viewer: _viewer, ...input }: AvalonEnginePageAsk) =>
-        readPage({ oneTab: true, ...input }),
+        // A connection change can re-emit a kept answer with a new atom timestamp.
+        readPage({ oneTab: true, ...input }).pipe(
+          Effect.zipWith(Clock.currentTimeMillis, (page, readAt) => ({ ...page, readAt })),
+        ),
       staleTimeMs: FRESH_MS,
       refreshTrigger: (target) => pageMoves(keyOf(target)),
       onAnswer: (target, page, registry) =>

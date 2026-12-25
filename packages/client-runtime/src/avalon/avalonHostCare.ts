@@ -87,12 +87,12 @@ const AVALON_TROUBLE_TITLES: Readonly<Record<AvalonTroubleCause, string>> = {
  */
 export const avalonHostWhen =
   (now: number) =>
-  (iso: string): string => {
-    const at = Date.parse(iso);
-    if (!Number.isFinite(at)) return iso;
+  (when: string | number): string => {
+    const at = typeof when === "number" ? when : Date.parse(when);
+    if (!Number.isFinite(at)) return String(when);
     return formatAvalonWhen(
       at,
-      formatAvalonWhen(at, "date") === formatAvalonWhen(now, "date") ? "time" : "dateTime",
+      formatAvalonWhen(at, "dateYear") === formatAvalonWhen(now, "dateYear") ? "time" : "dateTime",
     );
   };
 

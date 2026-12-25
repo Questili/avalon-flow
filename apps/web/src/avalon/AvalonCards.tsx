@@ -155,7 +155,8 @@ import { AvalonFoldText } from "./AvalonFold";
 import { avalonCardFold } from "@t3tools/client-runtime/avalon/avalonFold";
 import { SecretRequestCard } from "../components/chat/SecretRequestCard";
 import { avalonDocPreviewFile, openAvalonDoc, useAvalonOpenHere } from "./AvalonFilePreview";
-import { AVALON_BILLS_PATH, AVALON_RECORD_PATH } from "./avalonPlaceSearch";
+import { AVALON_BILLS_PATH } from "./avalonPlaceSearch";
+import { useAvalonRecordLink } from "./engine/avalonEngineHooks";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -517,26 +518,27 @@ type TaskCardProps = {
   readonly readOnly: boolean;
 };
 
-export function AvalonTaskDetails({ task, environmentId, readOnly }: TaskCardProps) {
+function TaskRecordLink({ task, environmentId }: TaskCardProps) {
   const m = useMessages();
+  const link = useAvalonRecordLink({ environmentId, orgId: task.orgId });
+  return (
+    <div className="flex">
+      <Button
+        size="xs"
+        variant="outline"
+        render={<Link {...link(task.workKey!, task.workRecordId ?? undefined)} />}
+      >
+        {m(AVALON_OPEN_RECORD)}
+      </Button>
+    </div>
+  );
+}
+
+export function AvalonTaskDetails(props: TaskCardProps) {
+  const { task, environmentId, readOnly } = props;
   return (
     <>
-      {task.workKey === null ? null : (
-        <div className="flex">
-          <Button
-            size="xs"
-            variant="outline"
-            render={
-              <Link
-                to={AVALON_RECORD_PATH}
-                params={{ environmentId, orgId: task.orgId, record: task.workKey }}
-              />
-            }
-          >
-            {m(AVALON_OPEN_RECORD)}
-          </Button>
-        </div>
-      )}
+      {task.workKey === null ? null : <TaskRecordLink {...props} />}
       {task.progress === null ? null : (
         <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{task.progress}</p>
       )}

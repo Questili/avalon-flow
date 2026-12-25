@@ -54,12 +54,17 @@ export const outlinesFor = (company: {
 export const governingSpaces = (
   company: Parameters<typeof outlinesFor>[0],
   kinds: ReadonlySet<string>,
+  purpose: "write" | "export" = "write",
 ) => {
   const touched = new Set<string>();
   for (const kind of kinds) {
     const held = company.c.kinds[kind];
     if (held === undefined) continue;
     touched.add(held.space);
+    // Only the export takes its columns from computed values as well as writable fields.
+    if (purpose === "export")
+      for (const value of Object.values(held.values))
+        if (value.from !== undefined) touched.add(value.from);
     // A Space that adds a field here, or keeps the kind a field links to.
     for (const field of Object.values(held.fields)) {
       if (field.from !== undefined) touched.add(field.from);
@@ -76,6 +81,14 @@ export const governingSpaces = (
     .filter((outline) => touched.has(outline.space))
     .map((outline) => ({ space: outline.space, name: outline.name, version: outline.version }));
 };
+
+export const exportVersion = (company: Parameters<typeof outlinesFor>[0], kind: string) =>
+  JSON.stringify(
+    governingSpaces(company, new Set([kind]), "export").map(({ space, version }) => [
+      space,
+      version,
+    ]),
+  );
 
 /** Where each Space sits now. A paused holder keeps nothing in it, so its parts stay in reach. */
 export const holdersOf = (
