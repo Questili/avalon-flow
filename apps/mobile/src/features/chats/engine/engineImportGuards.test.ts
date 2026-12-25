@@ -22,6 +22,10 @@ describe("engine import exit guards", () => {
     expect(
       engineImportExitGuard({ ...idle, pastedText: "Name\tEmail\nOrbit Studio\ta@o.test" }),
     ).toBe("discard");
+    // Pasted rows stay guarded even if a workbook check failed before any review succeeded.
+    expect(engineImportExitGuard({ ...idle, pastedText: "Name\nOrbit", hasBook: true })).toBe(
+      "discard",
+    );
     // Once finished or prompting for password, no pasted-rows guard remains.
     expect(engineImportExitGuard({ ...idle, pastedText: "Name\nOrbit", hasApplied: true })).toBe(
       "none",
@@ -104,6 +108,22 @@ describe("engine import exit guards", () => {
     callbacks.length = 0;
     engineImportConfirmChooseAnother({
       hasReview: true,
+      onDiscard: () => events.push("startOver"),
+      confirm: (onConfirm) => {
+        events.push("confirm");
+        callbacks.push(onConfirm);
+      },
+    });
+    expect(events).toEqual(["confirm"]);
+    callbacks[0]?.();
+    expect(events).toEqual(["confirm", "startOver"]);
+
+    // Also confirms when no review succeeded yet (e.g. failed workbook check) if pastedText is non-blank.
+    events.length = 0;
+    callbacks.length = 0;
+    engineImportConfirmChooseAnother({
+      hasReview: false,
+      pastedText: "Name\nOrbit",
       onDiscard: () => events.push("startOver"),
       confirm: (onConfirm) => {
         events.push("confirm");

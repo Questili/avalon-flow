@@ -1,7 +1,12 @@
 import type { AvalonEngineTransferCheck } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { avalonImportStaleReview, type AvalonImportReview } from "./importing.ts";
+import {
+  avalonImportMergeAnswers,
+  avalonImportStaleReview,
+  type AvalonImportAnswers,
+  type AvalonImportReview,
+} from "./importing.ts";
 
 const baseCheck: AvalonEngineTransferCheck = {
   space: "directory",
@@ -63,5 +68,51 @@ describe("avalonImportStaleReview", () => {
     expect(stale.check.columns.map((column) => column.target)).toEqual(["name", "skip"]);
     expect(stale.check.asks.newLinks?.[0]?.adding).toBe(true);
     expect(stale.answers.skipRows).toEqual([2]);
+  });
+});
+
+describe("avalonImportMergeAnswers", () => {
+  const empty: AvalonImportAnswers = {
+    edits: {},
+    links: {},
+    skipRows: [],
+    keepBoth: [],
+    joinRows: [],
+  };
+
+  it("clears a failed skip when the row is later kept, joined, linked, or edited", () => {
+    const skipped = avalonImportMergeAnswers(empty, { skipRows: [2, 3] });
+
+    const kept = avalonImportMergeAnswers(skipped, { keepBoth: [3] });
+    expect(kept.skipRows).toEqual([2]);
+    expect(kept.keepBoth).toEqual([3]);
+
+    const joined = avalonImportMergeAnswers(skipped, { joinRows: [3] });
+    expect(joined.skipRows).toEqual([2]);
+    expect(joined.joinRows).toEqual([3]);
+
+    const linked = avalonImportMergeAnswers(skipped, { links: { "3": { owner: "person-1" } } });
+    expect(linked.skipRows).toEqual([2]);
+    expect(linked.links).toEqual({ "3": { owner: "person-1" } });
+
+    const edited = avalonImportMergeAnswers(skipped, { edits: { "3": { email: "a@b.test" } } });
+    expect(edited.skipRows).toEqual([2]);
+    expect(edited.edits).toEqual({ "3": { email: "a@b.test" } });
+  });
+
+  it("clears prior keepBoth, joinRows, edits, and links when a row is later skipped", () => {
+    const base: AvalonImportAnswers = {
+      edits: { "2": { email: "keep@b.test" }, "3": { email: "drop@b.test" } },
+      links: { "3": { owner: "person-1" } },
+      skipRows: [],
+      keepBoth: [2, 3],
+      joinRows: [3],
+    };
+    const next = avalonImportMergeAnswers(base, { skipRows: [3] });
+    expect(next.skipRows).toEqual([3]);
+    expect(next.keepBoth).toEqual([2]);
+    expect(next.joinRows).toEqual([]);
+    expect(next.edits).toEqual({ "2": { email: "keep@b.test" } });
+    expect(next.links).toEqual({});
   });
 });

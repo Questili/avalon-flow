@@ -120,6 +120,70 @@ export const avalonImportWithCell = (
   ...had,
   ...Object.fromEntries(rows.map((row) => [row, { ...had[String(row)], [field]: value }])),
 });
+
+const omitRows = (rows: ReadonlyArray<number>, remove: ReadonlySet<number>) =>
+  remove.size === 0 ? rows : rows.filter((row) => !remove.has(row));
+
+const omitPerRow = (had: PerRow, remove: ReadonlySet<number>): PerRow =>
+  remove.size === 0
+    ? had
+    : Object.fromEntries(Object.entries(had).filter(([row]) => !remove.has(Number(row))));
+
+const touchedPerRow = (had: PerRow, next: PerRow): ReadonlySet<number> => {
+  const rows = new Set<number>();
+  for (const [row, fields] of Object.entries(next)) {
+    const prev = had[row];
+    if (
+      prev === undefined ||
+      Object.entries(fields).some(([field, value]) => prev[field] !== value)
+    ) {
+      const num = Number(row);
+      if (Number.isInteger(num)) rows.add(num);
+    }
+  }
+  return rows;
+};
+
+/** Merges a new row or mapping choice onto pending answers, clearing conflicting choices for touched rows. */
+export function avalonImportMergeAnswers(
+  base: AvalonImportAnswers,
+  change: Partial<AvalonImportAnswers>,
+): AvalonImportAnswers {
+  let { edits, joinRows, keepBoth, links, skipRows } = { ...base, ...change };
+  if (change.skipRows !== undefined) {
+    const skipped = new Set(change.skipRows);
+    const addedSkips = new Set(change.skipRows.filter((row) => !base.skipRows.includes(row)));
+    keepBoth = omitRows(keepBoth, skipped);
+    joinRows = omitRows(joinRows, skipped);
+    edits = omitPerRow(edits, addedSkips);
+    links = omitPerRow(links, addedSkips);
+  }
+  if (change.keepBoth !== undefined) {
+    const kept = new Set(change.keepBoth);
+    skipRows = omitRows(skipRows, kept);
+    joinRows = omitRows(joinRows, kept);
+  }
+  if (change.joinRows !== undefined) {
+    const joined = new Set(change.joinRows);
+    skipRows = omitRows(skipRows, joined);
+    keepBoth = omitRows(keepBoth, joined);
+  }
+  if (change.links !== undefined) {
+    skipRows = omitRows(skipRows, touchedPerRow(base.links, change.links));
+  }
+  if (change.edits !== undefined) {
+    skipRows = omitRows(skipRows, touchedPerRow(base.edits, change.edits));
+  }
+  const mapping = change.mapping ?? base.mapping;
+  return {
+    ...(mapping === undefined ? {} : { mapping }),
+    edits,
+    links,
+    skipRows,
+    keepBoth,
+    joinRows,
+  };
+}
 /** Whether a problem goes away by leaving the cell empty: then the Space begins it, or it says nothing. */
 export const avalonImportCanBlank = (
   check: AvalonEngineTransferCheck,
@@ -472,7 +536,6 @@ export function useAvalonImport(input: {
         setRecheck(null);
         setBookState(null);
         setAddsState(null);
-        setLocked(null);
         setProblem(null);
       }
     },
@@ -563,7 +626,7 @@ export function useAvalonImport(input: {
           pendingRecheckRef.current?._tag === "answers"
             ? pendingRecheckRef.current.answers
             : reviewState.answers;
-        const nextAnswers: AvalonImportAnswers = { ...base, ...change };
+        const nextAnswers = avalonImportMergeAnswers(base, change);
         const to =
           pendingRecheckRef.current?._tag === "answers"
             ? pendingRecheckRef.current.to

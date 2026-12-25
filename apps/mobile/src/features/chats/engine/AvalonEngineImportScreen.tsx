@@ -204,6 +204,7 @@ function Import(props: {
   const chooseAnotherFile = () => {
     engineImportConfirmChooseAnother({
       hasReview: review !== null,
+      pastedText,
       onDiscard: startOver,
       confirm: (onConfirm) =>
         void Dialog.confirm({

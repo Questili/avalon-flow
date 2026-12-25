@@ -7704,7 +7704,7 @@
   "4618a27ff5782bed": "Выйти",
   "b4bd98798276f4f9": "Выбрать другой файл?",
   "8b561f588f7daead": "Сопоставления столбцов, исправления и выбор строк для этого файла будут потеряны.",
-  "8da2cb2319c96a81": "Отменить",
+  "8da2cb2319c96a81": "Отбросить",
   "1cbe2a5baa867646": ["Undo the import of ", ["label"], "?"],
   "073a19f20f683ad6": "This removes the records it added. Any that someone changed since, or that another record links to, stay.",
   "d58ec9ab8a9b502f": "Undo import",

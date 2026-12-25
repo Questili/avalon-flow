@@ -1050,6 +1050,86 @@ describe("a Space's import and export", () => {
     });
   });
 
+  it("clears a failed row skip when the row is kept instead, and keeps a locked PDF across kind changes", async () => {
+    await page.viewport(1440, 900);
+    const host = directory();
+    const checks: Array<AvalonEngineTransferCheckInput> = [];
+    const statementKinds: Array<string | undefined> = [];
+    let failSkipOnce = true;
+
+    const multiKindSpace: AvalonEngineCard = {
+      ...space,
+      kinds: space.kinds.map((one) => ({ ...one, add: true })),
+    };
+
+    const calls: AvalonImportCalls = {
+      ...host.calls,
+      statement: async (input) => {
+        statementKinds.push(input.into?.kind);
+        return host.calls.statement(input);
+      },
+      check: async (input) => {
+        checks.push(input);
+        if (input.skipRows?.includes(1) && failSkipOnce) {
+          failSkipOnce = false;
+          return { ok: false, problem: "Skip check failed." };
+        }
+        return host.calls.check({
+          ...input,
+          edits: { "2": { email: "ben@lumen.test" } },
+        });
+      },
+    };
+
+    // 1. Skip row 1 fails -> tap "Add anyway" succeeds -> sends ONLY keepBoth: [1] (no skipRows).
+    {
+      await using screen = await render(
+        <div className="mx-auto max-w-2xl bg-background p-4 text-foreground">
+          <EngineImportPanel target={target} space={space} online calls={calls} />
+        </div>,
+      );
+      await screen.getByRole("button", { name: "Paste rows" }).click();
+      await screen
+        .getByRole("textbox", { name: /Paste cells/ })
+        .fill("Name\tEmail\nOrbit Studio\ta@o.test");
+      await screen.getByRole("button", { name: "Check rows" }).click();
+      await expect.element(screen.getByRole("button", { name: "Skip row" })).toBeVisible();
+
+      await screen.getByRole("button", { name: "Skip row" }).click();
+      await expect.element(screen.getByText("Skip check failed.")).toBeVisible();
+      await expect.element(screen.getByRole("button", { name: "Import" })).toBeDisabled();
+
+      await screen.getByRole("button", { name: "Add anyway" }).click();
+      await expect.element(screen.getByRole("button", { name: "Import 2 records" })).toBeEnabled();
+      expect(checks.at(-1)?.keepBoth).toEqual([1]);
+      expect(checks.at(-1)?.skipRows).toBeUndefined();
+    }
+
+    // 2. Changing "Import into" while a locked PDF awaits its password preserves the prompt and unlocks into the new kind.
+    {
+      await using screen = await render(
+        <div className="mx-auto max-w-2xl bg-background p-4 text-foreground">
+          <EngineImportPanel target={target} space={multiKindSpace} online calls={calls} />
+        </div>,
+      );
+      await userEvent.upload(
+        screen.getByLabelText("Choose a file"),
+        new File(["%PDF"], "locked.pdf", { type: "application/pdf" }),
+      );
+      await expect.element(screen.getByLabelText(/locked.pdf opens with a password/)).toBeVisible();
+
+      await screen.getByLabelText("Import into").click();
+      await page.getByRole("option", { name: "People" }).click();
+      await expect.element(screen.getByLabelText(/locked.pdf opens with a password/)).toBeVisible();
+
+      await screen.getByLabelText(/locked.pdf opens with a password/).fill("river-9");
+      await screen.getByRole("button", { name: "Open it" }).click();
+      await expect.element(screen.getByText("Its rows add up to its balances.")).toBeVisible();
+      expect(statementKinds).toEqual(["entries", "people"]);
+      expect(checks.at(-1)?.kind).toBe("people");
+    }
+  });
+
   it("checks a file it was opened with at once, and offers it again after a failed read", async () => {
     const { calls, checks } = directory();
     let reads = 0;

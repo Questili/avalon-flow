@@ -13,7 +13,7 @@ export interface EngineImportGuardInput {
 export function engineImportExitGuard(input: EngineImportGuardInput): EngineImportExitGuard {
   if (input.busy === "importing") return "importing";
   if (input.hasReview) return "discard";
-  if (!input.hasBook && !input.hasApplied && !input.isLocked && input.pastedText.trim() !== "") {
+  if (!input.hasApplied && !input.isLocked && input.pastedText.trim() !== "") {
     return "discard";
   }
   return "none";
@@ -21,10 +21,11 @@ export function engineImportExitGuard(input: EngineImportGuardInput): EngineImpo
 
 export function engineImportConfirmChooseAnother(input: {
   readonly hasReview: boolean;
+  readonly pastedText?: string;
   readonly onDiscard: () => void;
   readonly confirm: (onConfirm: () => void) => void;
 }): void {
-  if (!input.hasReview) {
+  if (!input.hasReview && (input.pastedText?.trim() ?? "") === "") {
     input.onDiscard();
     return;
   }
