@@ -1,6 +1,6 @@
 import { AVALON_WORK_COPY } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
 
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 
 import {
   AlertDialog,
@@ -12,6 +12,7 @@ import {
   AlertDialogTitle,
 } from "../components/ui/alert-dialog";
 import { Button } from "../components/ui/button";
+import { useAvalonDialogFinalFocus } from "./avalonFocus";
 
 /** A yes-or-cancel question before a change the owner should mean. */
 export function AvalonConfirm(props: {
@@ -27,10 +28,13 @@ export function AvalonConfirm(props: {
   readonly children?: ReactNode;
   /** The action waits until the control has an answer. */
   readonly notReady?: boolean;
+  /** Takes the keyboard when the button that asked went with what it removed. */
+  readonly after?: RefObject<HTMLElement | null>;
   readonly onConfirm: () => void;
   readonly onClose: () => void;
 }) {
-  const { ask } = props;
+  const { ask, after } = props;
+  const back = useAvalonDialogFinalFocus(ask !== null);
   return (
     <AlertDialog
       open={ask !== null}
@@ -38,7 +42,12 @@ export function AvalonConfirm(props: {
         if (!next) props.onClose();
       }}
     >
-      <AlertDialogPopup>
+      <AlertDialogPopup
+        finalFocus={() => {
+          const to = back?.() ?? true;
+          return to === true ? (after?.current ?? true) : to;
+        }}
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>{ask?.title}</AlertDialogTitle>
           <AlertDialogDescription className="shrink-0">{ask?.detail}</AlertDialogDescription>
