@@ -7841,6 +7841,15 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
           FROM avalon_connection_asks WHERE state = 'sent'`;
         assert.include(yield* fs.readFileString(`${attachmentsDir}/${sent!.id}.pdf`), "4,00,000");
         assert.strictEqual((yield* studioRecord(orgId, "invoices:2"))?.stage, "sent");
+
+        // A mail held to what its record's page said goes only while the page still says it.
+        yield* mail(doc!.key, "Attached, once more.");
+        yield* (yield* SqlClient.SqlClient)`UPDATE avalon_connection_asks
+          SET payload_json = json_set(payload_json, '$.attachments[0].printed',
+            json('{"page":"invoice","says":"what it said before"}')) WHERE state = 'open'`;
+        const refused = yield* tap(cards.at(-1)!.widgetId, owner).pipe(Effect.provide(prints));
+        assert.include(JSON.stringify(refused), "its record changed since this card was made");
+        assert.lengthOf(fake.sent(), 1);
       }),
     ),
   );

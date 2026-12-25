@@ -303,6 +303,7 @@ import {
   type FromChoice,
   fromOf,
   prepareMail,
+  printedChanged,
   type Prepared,
   PreparedJson,
   sendCard,
@@ -947,6 +948,7 @@ const askBlocked = Effect.fnUntraced(function* (
   if (reader !== null && !(yield* filesReadable(orgId, reader, prepared))) return UNREADABLE_FILE;
   return (
     (yield* subjectClosed(orgId, prepared)) ??
+    (yield* printedChanged(orgId, prepared, confirm.by)) ??
     (yield* mailFilesBlocked(confirm.files, orgId, confirm.by, prepared, ATTACHMENT_CHANGED)) ??
     ((yield* attachmentsCurrent(orgId, prepared)) ? null : ATTACHMENT_CHANGED)
   );
@@ -7985,7 +7987,11 @@ const make = Effect.gen(function* () {
     const made = yield* Effect.forEach(stale.prepared.attachments, (one) =>
       Effect.gen(function* () {
         if (one.fileId === undefined) return yield* attachmentOf(orgId, one.key);
-        return yield* mailFileFor(mailFiles, orgId, stale.row.decidedBy, one);
+        const now = yield* mailFileFor(mailFiles, orgId, stale.row.decidedBy, one);
+        if ("gone" in now || one.printed === undefined) return now;
+        // A record's printed page stays that record's, so the fresh card's Confirm checks it too.
+        const { name, sha256, mimeType, bytes } = now;
+        return { ...one, name, sha256, mimeType, bytes };
       }).pipe(provideSql),
     );
     // A file from Files the person who confirmed can't send now keeps the mail from coming back.

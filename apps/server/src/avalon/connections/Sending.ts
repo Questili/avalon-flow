@@ -9,6 +9,7 @@ import {
   AvalonFileId,
   type AvalonMailAddress,
   type AvalonOrgId,
+  AvalonPersonId,
   type AvalonSendCard,
   formatAvalonWhen,
 } from "@t3tools/contracts";
@@ -91,6 +92,8 @@ const Attachment = Schema.Struct({
   bankMissing: Schema.optionalKey(Schema.Literal(true)),
   /** A record's page printed plain, as its own look couldn't be drawn. */
   plain: Schema.optionalKey(Schema.Literal(true)),
+  /** Which of the record's pages it is and the hash of all it said; missing on cards from before. */
+  printed: Schema.optionalKey(Schema.Struct({ page: Schema.String, says: Schema.String })),
   /** A file in Files: its bytes come through Files at the send, never by `attachmentId`. */
   fileId: Schema.optionalKey(Schema.String),
 });
@@ -789,6 +792,29 @@ export const subjectClosed = Effect.fn("AvalonSending.subjectClosed")(function* 
     if (!canLeave || moved.length > 0)
       return `${noun} ${recordTitle(cKind, row)} is ${readable(stage).toLowerCase()} now, so nothing was sent.`;
   }
+  return null;
+});
+
+/**
+ * Why a record's printed page may not go any more, or null: the page would say something else now,
+ * as an invoice's does once a payment on it is recorded, though the invoice itself never changed.
+ */
+export const printedChanged = Effect.fn("AvalonSending.printedChanged")(function* (
+  orgId: AvalonOrgId,
+  prepared: Prepared,
+  confirmer: string | null,
+) {
+  if (prepared._tag !== "email" || confirmer === null) return null;
+  const pages = prepared.attachments.filter((one) => one.printed !== undefined);
+  if (pages.length === 0) return null;
+  // Loaded here: printing a record draws its own send card with this module.
+  const { printsHere } = yield* Effect.promise(() => import("../spaceEngine/prints/recordPdf.ts"));
+  const prints = yield* printsHere;
+  if (Option.isNone(prints)) return null;
+  const people = [{ _tag: "person", orgId, personId: AvalonPersonId.make(confirmer) }] as const;
+  for (const page of pages)
+    if (!(yield* prints.value.isCurrent(people, orgId, page)))
+      return `${page.name} is out of date: its record changed since this card was made, so nothing was sent. Send it again from the record.`;
   return null;
 });
 

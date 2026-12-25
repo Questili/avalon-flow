@@ -68,6 +68,7 @@ import {
 } from "../../work/companyProfile.ts";
 import { ownerZone } from "../../work/recordRows.ts";
 import * as SpaceFiles from "../files/SpaceFiles.ts";
+import { kindOfId } from "../engine.ts";
 import { factsOfProfile } from "../service/companyFacts.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { rightsOf } from "../service/rights.ts";
@@ -133,6 +134,12 @@ export class SpacePrints extends Context.Service<
     readonly next: (people: People, input: AvalonEnginePrintInput) => Answer<AvalonEnginePrintNext>;
     /** The same PDF `print` gives this person, stored to be filed. */
     readonly stored: (people: People, input: AvalonEnginePrintInput) => Answer<StoredPrint>;
+    /** Whether a page on a mail still says what its record's page says now. Reads only. */
+    readonly isCurrent: (
+      people: People,
+      orgId: AvalonOrgId,
+      attached: Attachment,
+    ) => Answer<boolean>;
     readonly lookPage: (people: People, input: AvalonEnginePrintInput) => Answer<LookPage>;
     /** The record's page in this look, saved nowhere, or why it can't be drawn. */
     readonly preview: (
@@ -445,6 +452,47 @@ const make = Effect.gen(function* () {
       country,
     });
 
+  const saysHashOf = (
+    { built, data, logo }: Effect.Success<ReturnType<typeof documentFor>>,
+    isPlain: boolean,
+  ) =>
+    sha256Hex(
+      stableStringify({
+        name: built.fileName,
+        data,
+        logo: logo === null ? null : sha256Hex(logo.bytes),
+        ...(isPlain ? { plain: true } : {}),
+      }),
+    );
+  /** The same without the day it was printed, which alone makes no page out of date. */
+  const heldTo = (sheet: Effect.Success<ReturnType<typeof documentFor>>, isPlain: boolean) =>
+    saysHashOf({ ...sheet, data: { ...sheet.data, printedOn: null } }, isPlain);
+
+  /** One from before pages kept what they said is held to its record's revision alone. */
+  const saysTheSame = Effect.fn("SpacePrints.saysTheSame")(function* (
+    asker: SpaceAsker,
+    { printed, entryRecordId: record, plain }: Attachment,
+  ) {
+    if (printed === undefined || record === null) return true;
+    const { c } = yield* asker.store.company(asker.org);
+    const space = c.kinds[kindOfId(record)]?.space;
+    if (space === undefined) return false;
+    const input = { orgId: asker.orgId, space, record, variant: printed.page };
+    return yield* documentFor(asker, asker.who, input, plain ? null : undefined).pipe(
+      Effect.map((sheet) => heldTo(sheet, plain === true) === printed.says),
+      // A page that can't be made any more is not the one attached.
+      Effect.catchTags({ AvalonChatError: () => Effect.succeed(false) }),
+    );
+  });
+
+  const isCurrent: SpacePrints["Service"]["isCurrent"] = Effect.fn("SpacePrints.isCurrent")(
+    function* (people, orgId, attached) {
+      return yield* saysTheSame(yield* engine.asker(people, orgId), attached);
+    },
+    settled,
+    withEnv,
+  );
+
   const renderFor = Effect.fn("SpacePrints.render")(function* (
     people: People,
     input: AvalonEnginePrintInput,
@@ -459,7 +507,7 @@ const make = Effect.gen(function* () {
       sheet = yield* documentFor(asker, asker.who, input, null);
       rendered = yield* drawn(asker, sheet);
     }
-    const { built, logo, locale, zone, variant } = sheet;
+    const { built, locale, zone, variant } = sheet;
     if (rendered._tag !== "made")
       return yield* new AvalonChatError({
         reason: "unavailable",
@@ -485,14 +533,8 @@ const make = Effect.gen(function* () {
       asker,
       variant: variant.id,
       built,
-      saysHash: sha256Hex(
-        stableStringify({
-          name: built.fileName,
-          data: sheet.data,
-          logo: logo === null ? null : sha256Hex(logo.bytes),
-          ...(plain === undefined ? {} : { plain: true }),
-        }),
-      ),
+      saysHash: saysHashOf(sheet, plain !== undefined),
+      printed: { page: variant.id, says: heldTo(sheet, plain !== undefined) },
       plain,
       pdf,
       saved,
@@ -640,7 +682,7 @@ const make = Effect.gen(function* () {
     readonly chatId: AvalonChatId;
     readonly fileName: string;
     readonly send: AvalonSendCard;
-    /** The record changed since, so its PDF is no longer the record's. */
+    /** The record, or what its page says of others such as payments, changed since. */
     readonly isOutdated: boolean;
   };
   /**
@@ -666,7 +708,7 @@ const make = Effect.gen(function* () {
    * a person may have changed whom it goes to.
    */
   const waitingMails = Effect.fn("SpacePrints.waitingMails")(function* (
-    orgId: AvalonOrgId,
+    asker: SpaceAsker,
     row: RawRow,
     variant: string,
   ) {
@@ -681,10 +723,10 @@ const make = Effect.gen(function* () {
         k.wakeup_id AS "madeBy", k.payload_json AS payload, w.state_json AS state
       FROM avalon_connection_asks k
       JOIN avalon_widgets w ON w.org_id = k.org_id AND w.widget_id = k.widget_id
-      WHERE k.org_id = ${orgId} AND k.entry_record_id = ${row.id} AND k.state = 'open'
+      WHERE k.org_id = ${asker.orgId} AND k.entry_record_id = ${row.id} AND k.state = 'open'
         AND k.tool_name = ${MAIL_TOOL.send} AND w.closed_at IS NULL AND ${isOwnersMail}
       ORDER BY k.proposed_at DESC, k.rowid DESC`;
-    return rows.flatMap((one): ReadonlyArray<Waiting> => {
+    const found = rows.flatMap((one) => {
       const mail = Option.getOrUndefined(decodePrepared(one.payload));
       const send = Option.getOrUndefined(decodeCard(one.state))?.send;
       if (mail?._tag !== "email" || send === undefined) return [];
@@ -699,12 +741,17 @@ const make = Effect.gen(function* () {
           askId: one.askId,
           widgetId: AvalonWidgetId.make(one.widgetId),
           chatId: AvalonChatId.make(one.chatId),
-          fileName: page.name,
+          page,
           send,
-          isOutdated: page.entryRev !== row.rev,
         },
       ];
     });
+    return yield* Effect.forEach(found, ({ page, ...one }) =>
+      Effect.gen(function* () {
+        const isOutdated = page.entryRev !== row.rev || !(yield* saysTheSame(asker, page));
+        return { ...one, fileName: page.name, isOutdated } satisfies Waiting;
+      }),
+    );
   });
 
   const next: SpacePrints["Service"]["next"] = Effect.fn("SpacePrints.next")(
@@ -736,9 +783,7 @@ const make = Effect.gen(function* () {
           AND ${isOwnersMail} LIMIT 1`;
       if (sent !== undefined) return nothing;
       // One that waits goes to whom its own card says, whatever the record would say now.
-      const waiting = (yield* waitingMails(input.orgId, row, page.id)).find(
-        (one) => !one.isOutdated,
-      );
+      const waiting = (yield* waitingMails(asker, row, page.id)).find((one) => !one.isOutdated);
       if (waiting !== undefined) {
         const { to } = waiting.send;
         const at = yield* cardAt(asker, waiting);
@@ -775,7 +820,7 @@ const make = Effect.gen(function* () {
       const { c } = yield* caller.store.company(caller.org);
       const pages = printOptionsOf(c.kinds[before.kind]!, rightsOf(c, caller.who));
       const variant = input.variant ?? pages[0]?.id ?? "";
-      const waiting = yield* waitingMails(input.orgId, before, variant);
+      const waiting = yield* waitingMails(caller, before, variant);
       const same = waiting.find((one) => !one.isOutdated);
       if (same !== undefined)
         return {
@@ -786,12 +831,13 @@ const make = Effect.gen(function* () {
           from: same.send.from,
         };
 
-      const { asker, built, pdf, locale, zone, mailConnections, plain } = yield* renderFor(people, {
+      const rendered = renderFor(people, {
         orgId: input.orgId,
         space: input.space,
         record: input.record,
         ...(input.variant === undefined ? {} : { variant: input.variant }),
       });
+      const { asker, built, pdf, printed, locale, zone, mailConnections, plain } = yield* rendered;
       const typed = (input.to ?? (built.mail.to === undefined ? [] : [built.mail.to]))
         .map((one) => one.trim())
         .filter((one) => one !== "");
@@ -888,6 +934,7 @@ const make = Effect.gen(function* () {
         label: labelParts.length > 0 ? labelParts.join(" · ") : null,
         entryRecordId: row.id,
         entryRev: row.rev,
+        printed,
         fileId,
         ...(plain === undefined ? {} : { plain: true as const }),
       };
@@ -997,7 +1044,17 @@ const make = Effect.gen(function* () {
     withEnv,
   );
 
-  return SpacePrints.of({ print, stored, lookPage, preview, looks, setLook, mail, next });
+  return SpacePrints.of({
+    print,
+    stored,
+    isCurrent,
+    lookPage,
+    preview,
+    looks,
+    setLook,
+    mail,
+    next,
+  });
 });
 
 export const layer = Layer.effect(SpacePrints, make).pipe(Layer.provide(SpaceFiles.layer));
