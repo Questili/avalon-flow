@@ -5,17 +5,21 @@ import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert } from "@effect/vitest";
 import { AvalonChatError, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import * as TestClock from "effect/testing/TestClock";
 
 import { addRecord, openStudio } from "../access/studio.testkit.ts";
+import { AvalonAttachmentStore } from "../chat/AvalonAttachmentStore.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import { toXlsx } from "../gendocs/tables.ts";
 import { rels, relationship, types, zip } from "../gendocs/zip.testkit.ts";
 import { docxFixture, docxParagraph } from "../../../testkit/docxFixture.ts";
 
-import { AvalonFiles } from "./AvalonFiles.ts";
+import { AvalonFiles, make } from "./AvalonFiles.ts";
 import { read } from "./agentReads.ts";
 import { makeDocumentReader, readContents } from "./readContents.ts";
 import { flowTest, seedFlow } from "./docFlows.testkit.ts";
@@ -25,6 +29,7 @@ import type { FilesActor } from "./visibility.ts";
 import {
   failure,
   filesTest,
+  itemOf,
   meera,
   orgId,
   owner,
@@ -472,4 +477,141 @@ test("reads the words of the documents T3's reader leaves out", () =>
       );
       assert.strictEqual(page.text, expected, name);
     }
+  }));
+
+/** Files as a host with a document reader runs it, over what `setup` made. */
+const filesReading = Effect.fn("test.filesReading")(function* (
+  { stateDir, attachments, blobs }: Effect.Success<typeof setup>,
+  documents: Layer.Layer<DocumentText.DocumentText, never, NodeServices.NodeServices>,
+) {
+  return yield* make({ stateDir, attachmentsDir: NodePath.join(stateDir, "attachments") }).pipe(
+    Effect.provide(
+      Layer.mergeAll(blobs, documents, Layer.succeed(AvalonAttachmentStore, attachments)).pipe(
+        Layer.provideMerge(NodeServices.layer),
+      ),
+    ),
+  );
+});
+const uploadBytes = Effect.fn("test.uploadBytes")(function* (
+  { files, pending, pendingDir }: Effect.Success<typeof setup>,
+  parentId: string,
+  name: string,
+  data: Uint8Array,
+) {
+  const file = { ...pending(name, ""), sizeBytes: data.byteLength };
+  NodeFS.writeFileSync(NodePath.join(pendingDir, file.id), data);
+  return itemOf(yield* files.upload(orgId, owner, parentId, [file], "session:test"));
+});
+
+test("a search of what files say reads Word files too", () =>
+  Effect.gen(function* () {
+    const studio = yield* setup;
+    const company = yield* studio.roleOf("company");
+    const word = docxFixture(docxParagraph("Pallets leave the Harwick depot on Tuesday"));
+    const saved = yield* uploadBytes(studio, company, "Delivery.docx", word);
+    // Read with time stopped: the reader is a real process, however long it takes here.
+    const files = yield* filesReading(studio, DocumentText.layer);
+    assert.deepStrictEqual(yield* files.searchText(orgId, agent(rhea), ["harwick", "pallets"], 5), {
+      found: [{ id: saved.id, name: "Delivery.docx" }],
+      partial: false,
+    });
+    assert.deepStrictEqual(yield* files.searchText(orgId, agent(rhea), ["granite"], 5), {
+      found: [],
+      partial: false,
+    });
+  }));
+
+test("a Word file too slow to read holds up no other, and the search says it is partial", () =>
+  Effect.gen(function* () {
+    const studio = yield* setup;
+    const company = yield* studio.roleOf("company");
+    const note = yield* studio.upload(owner, company, "Note.txt", "Harwick opens at nine");
+    yield* uploadBytes(studio, company, "Slow.docx", docxFixture(docxParagraph("Harwick")));
+    const reading = yield* Deferred.make<void>();
+    const files = yield* filesReading(
+      studio,
+      Layer.succeed(DocumentText.DocumentText, {
+        ensure: () => Deferred.succeed(reading, undefined).pipe(Effect.andThen(Effect.never)),
+      }),
+    );
+    const search = yield* Effect.forkChild(files.searchText(orgId, agent(rhea), ["harwick"], 5));
+    yield* Deferred.await(reading);
+    yield* TestClock.adjust("3 seconds");
+    assert.deepStrictEqual(yield* Fiber.join(search), {
+      found: [{ id: note.id, name: "Note.txt" }],
+      partial: true,
+    });
+  }));
+
+test("a file that wouldn't read makes the search partial, and is read again by the next", () =>
+  Effect.gen(function* () {
+    const studio = yield* setup;
+    const company = yield* studio.roleOf("company");
+    const word = docxFixture(docxParagraph("Harwick opens at nine"));
+    const saved = yield* uploadBytes(studio, company, "Hours.docx", word);
+    let tries = 0;
+    const files = yield* filesReading(
+      studio,
+      Layer.effect(
+        DocumentText.DocumentText,
+        Effect.map(DocumentText.DocumentText, ({ ensure }) => ({
+          ensure: (path: string) => ((tries += 1) === 1 ? Effect.undefined : ensure(path)),
+        })),
+      ).pipe(Layer.provide(DocumentText.layer)),
+    );
+    const search = files.searchText(orgId, agent(rhea), ["harwick"], 5);
+    const said = { found: [{ id: saved.id, name: "Hours.docx" }], partial: false };
+    assert.deepStrictEqual(yield* search, { found: [], partial: true });
+    assert.deepStrictEqual(yield* search, said);
+    // One whose kept bytes are gone can't be read either.
+    const lost = yield* studio.upload(owner, company, "Lost.txt", "Granite");
+    yield* studio.sql`DELETE FROM avalon_file_copies WHERE sha256 = (SELECT sha256 FROM avalon_files
+      WHERE file_id = ${lost.id})`;
+    assert.deepStrictEqual(yield* search, { ...said, partial: true });
+  }));
+
+test("a newer Word file comes before the older text files that say the same", () =>
+  Effect.gen(function* () {
+    const studio = yield* setup;
+    const company = yield* studio.roleOf("company");
+    const upload = (name: string) =>
+      studio.upload(owner, company, name, `Harwick ${name}`).pipe(Effect.map(({ id }) => id));
+    const notes = yield* Effect.forEach([1, 2, 3, 4, 5], (n) => upload(`Note ${n}.txt`));
+    const word = docxFixture(docxParagraph("Harwick opens at nine"));
+    const hours = yield* uploadBytes(studio, company, "Hours.docx", word);
+    const newest = yield* upload("Newest.txt");
+    const files = yield* filesReading(studio, DocumentText.layer);
+    const { found, partial } = yield* files.searchText(orgId, agent(rhea), ["harwick"], 5);
+    assert.deepStrictEqual(
+      found.map(({ id }) => id),
+      [newest, hours.id, notes[4], notes[3], notes[2]],
+    );
+    assert.isTrue(partial);
+  }));
+
+test("a search that leaves older files out says so, but never of files the turn can't open", () =>
+  Effect.gen(function* () {
+    const { files, sql, upload, roleOf } = yield* setup;
+    const company = yield* roleOf("company");
+    const old = yield* upload(owner, company, "Old.txt", "Harwick opens at nine");
+    const copies = (from: string, parentId: string) =>
+      upload(owner, parentId, from, "Nothing of note").pipe(
+        Effect.flatMap(
+          ({ id }) => sql`INSERT INTO avalon_files (org_id, file_id, serial, kind, parent_id, name,
+              name_key, disk_name, disk_key, sha256, bytes, mime_type, created_at, changed_at,
+              changed_by_kind)
+            WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200)
+            SELECT org_id, file_id || '-' || i, (SELECT MAX(serial) FROM avalon_files) + i, kind,
+              parent_id, i || name, i || name_key, i || disk_name, i || disk_key, sha256, bytes,
+              mime_type, created_at, changed_at + 1, changed_by_kind
+            FROM avalon_files, n WHERE file_id = ${id}`,
+        ),
+      );
+    const search = (who: AvalonPersonId) => files.searchText(orgId, agent(who), ["harwick"], 5);
+    const said = { found: [{ id: old.id, name: "Old.txt" }], partial: false };
+    yield* copies("Private.txt", yield* roleOf("money"));
+    assert.deepStrictEqual(yield* search(meera), said);
+    assert.deepStrictEqual(yield* search(rhea), { found: [], partial: true });
+    yield* copies("Shared.txt", company);
+    assert.deepStrictEqual(yield* search(meera), { found: [], partial: true });
   }));
