@@ -1134,6 +1134,7 @@ describe("WakeupRunner (recovery)", () => {
   it.effect("answers three people in their own direct chats with one agent at the same time", () =>
     Effect.gen(function* () {
       const holdOwner = yield* Deferred.make<void>();
+      const holdOthers = yield* Deferred.make<void>();
       const ownerRunning = yield* Deferred.make<void>();
       const teammateRunning = yield* Deferred.make<void>();
       const coOwnerRunning = yield* Deferred.make<void>();
@@ -1242,6 +1243,7 @@ describe("WakeupRunner (recovery)", () => {
           ],
         );
         assert.strictEqual(new Set(both.map(({ threadId }) => threadId)).size, 3);
+        yield* Deferred.succeed(holdOthers, undefined);
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const passUntil = (statuses: ReadonlyArray<string>) =>
           Effect.gen(function* () {
@@ -1349,7 +1351,7 @@ describe("WakeupRunner (recovery)", () => {
                   );
                 }),
               holdRunning: (_ordinal, threadId) =>
-                chatOf.get(threadId) === "direct" ? holdOwner : undefined,
+                chatOf.get(threadId) === "direct" ? holdOwner : holdOthers,
               onTurn: ({ threadId }) =>
                 Deferred.succeed(
                   chatOf.get(threadId) === "direct"
