@@ -71,12 +71,12 @@ const ownerSession = {
 const CODE = /^(?:[0-9A-HJKMNP-TV-Z]{4}-){6}[0-9A-HJKMNP-TV-Z]{4}$/;
 const REFUSED = { _tag: "refused" } as const;
 
-/** The host's people: the owner, Meera made a co-owner and Zoya a member, each signed in once. */
 /** What the bells say, but for who joined while a test was set up. */
 const signInsTold = Effect.map(allTold, (rows) =>
   rows.filter((row) => !row.includes(" joined · ")),
 );
 
+/** The host's people: the owner, Meera made a co-owner and Zoya a member, each signed in once. */
 const setup = Effect.gen(function* () {
   const people = yield* People.AvalonPeople;
   const identity = yield* AvalonIdentity;
