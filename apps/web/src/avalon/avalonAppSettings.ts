@@ -3,8 +3,15 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import type { AnyRouter, ParsedLocation } from "@tanstack/react-router";
 import type { AtomRegistry } from "effect/reactivity";
 
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { avalonGroupFormAtom } from "./avalonGroupForm";
+import { avalonLeadFormAtom } from "./avalonLeadForm";
 import { avalonListAt, avalonListShownAt, avalonReturnHref } from "./avalonListSwitch";
-import { avalonSettingsHref, avalonSettingsSectionIn } from "./avalonSettingsAddress";
+import {
+  avalonSettingsHref,
+  avalonSettingsSectionIn,
+  openAvalonSettings,
+} from "./avalonSettingsAddress";
 import { avalonHostAtom, avalonHostKeptTarget } from "./useAvalonHost";
 
 /** The subpages of Maintenance and About, which the app keeps as pages of its own. */
@@ -49,6 +56,25 @@ function avalonAppSettingsHref(
     at: hash.replace(/^#/, "") || undefined,
     find: accounts ? (search.get("instanceId") ?? undefined) : other,
   });
+}
+
+/**
+ * The desktop app's Settings command. Over Avalon it opens Avalon's Settings and says true; coding
+ * threads and servers without Avalon keep the app's own.
+ */
+export function openAvalonSettingsCommand(router: AnyRouter): boolean {
+  if (
+    avalonListShownAt(router.state.location.pathname) !== "avalon" ||
+    appAtomRegistry.get(avalonHostAtom)._tag === "none"
+  )
+    return false;
+  // Already open, it stays on its page; and it never closes a form being typed into.
+  const typing =
+    appAtomRegistry.get(avalonLeadFormAtom) !== null ||
+    appAtomRegistry.get(avalonGroupFormAtom) !== null;
+  if (!typing && avalonSettingsSectionIn(router.history.location.search) === null)
+    openAvalonSettings(router.history);
+  return true;
 }
 
 /**

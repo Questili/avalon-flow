@@ -1,6 +1,16 @@
 import "~/index.css";
 
-import { AtomRegistry } from "effect/reactivity";
+import { AVALON_OFFLINE_PAGE } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import {
+  AuthAvalonChatScope,
+  AuthOrchestrationReadScope,
+  type AuthSessionState,
+  EnvironmentId,
+} from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
+import * as Option from "effect/Option";
+import { AsyncResult, AtomRegistry } from "effect/reactivity";
+import { mSource } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { expectAvalonScreenAccessible } from "./avalonA11y.testkit";
@@ -78,9 +88,10 @@ vi.mock("./settings/AvalonRulesPage", () => ({
   AvalonRulesPage: () => <textarea aria-label="Standing rules" />,
 }));
 
-import { render } from "../../test/render";
+import { act, render } from "../../test/render";
 import { SidebarProvider } from "../components/ui/sidebar";
-import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
+import { appAtomRegistry, AppAtomRegistryProvider } from "../rpc/atomRegistry";
+import { environmentSession } from "../state/session";
 import { startAvalonListTracking } from "./avalonListSwitch";
 import { openAvalonSettings } from "./avalonSettingsAddress";
 import { avalonHostAtom } from "./useAvalonHost";
@@ -115,7 +126,29 @@ describe("Avalon's Settings while its host is offline", () => {
   });
 });
 
-const openSettings = async (address: string, width = 1280) => {
+const session = (scopes: NonNullable<AuthSessionState["scopes"]>) =>
+  AsyncResult.success<AuthSessionState>({
+    authenticated: true,
+    scopes,
+    auth: {
+      policy: "remote-reachable",
+      bootstrapMethods: [],
+      sessionMethods: [],
+      sessionCookieName: "test-session",
+    },
+  });
+const HOLDS_THE_APP = session([AuthOrchestrationReadScope]);
+const CHATS_ONLY = session([AuthAvalonChatScope]);
+type SessionRead = AsyncResult.AsyncResult<AuthSessionState, never>;
+
+/** What the host has said about this browser's session, as its read stands. */
+const sessionReads = (read: SessionRead) =>
+  appAtomRegistry
+    .ensureNode(environmentSession.sessionStateAtom(EnvironmentId.make("env-1")))
+    .setInitialValue(read as never);
+
+const openSettings = async (address: string, width = 1280, read: SessionRead = HOLDS_THE_APP) => {
+  sessionReads(read);
   await page.viewport(width, 900);
   return render(
     <AppAtomRegistryProvider>
@@ -349,6 +382,63 @@ describe("This computer in Avalon's Settings", () => {
     await vi.waitFor(() => expect(address(screen)).toBe("/avalon?settings=about&open=licenses"));
     await userEvent.click(page.getByRole("button", { name: "Back to About" }));
     await vi.waitFor(() => expect(address(screen)).toBe("/avalon?settings=about"));
+  });
+
+  it("waits for a remote session's own answer before showing any of it", async () => {
+    const waiting = AsyncResult.initial<AuthSessionState>(true);
+    const failedAfter = (last: SessionRead) =>
+      AsyncResult.failureWithPrevious(Cause.die("offline"), {
+        previous: Option.some(last),
+      }) as SessionRead;
+    const panel = () => document.querySelector("[data-avalon-panel]");
+    for (const section of ["providers", "access"]) {
+      await using _screen = await openSettings(`/avalon?settings=${section}`, 1280, waiting);
+      const menu = page.getByText("This computer", { exact: true });
+      await expect.element(page.getByText(mSource(AVALON_OFFLINE_PAGE.title))).toBeVisible();
+      expect(menu.elements()).toHaveLength(0);
+      expect(panel()).toBeNull();
+      // Nothing answered yet is no answer, however the read ended.
+      await act(() => sessionReads(AsyncResult.fail("offline") as never));
+      await expect.element(page.getByText(mSource(AVALON_OFFLINE_PAGE.title))).toBeVisible();
+      expect(panel()).toBeNull();
+
+      await act(() => sessionReads(HOLDS_THE_APP));
+      await expect.element(menu).toBeVisible();
+      await vi.waitFor(() => expect(panel()).not.toBeNull());
+      // Dropped after answering, the page stays as it was.
+      await act(() => sessionReads(failedAfter(HOLDS_THE_APP)));
+      await expect.element(menu).toBeVisible();
+      expect(panel()).not.toBeNull();
+
+      await act(() => sessionReads(CHATS_ONLY));
+      await expect.element(page.getByText(/You don't have access to/)).toBeVisible();
+      // And a teammate's stays closed, never opened by a dropped connection.
+      await act(() => sessionReads(failedAfter(CHATS_ONLY)));
+      await expect.element(page.getByText(/You don't have access to/)).toBeVisible();
+      expect(menu.elements()).toHaveLength(0);
+      expect(panel()).toBeNull();
+    }
+  });
+
+  it("opens its pages from an address that names no real account or computer", async () => {
+    for (const address of [
+      "settings=providers&find=foo/bar",
+      "settings=providers&find=%20&instanceId=foo/bar",
+      "settings=access&find=%20",
+      "settings=access&machine=%20",
+      "settings=maintenance&find=%20",
+      "settings=usage&find=%20",
+    ]) {
+      await using _screen = await openSettings(`/avalon?${address}`);
+      await vi.waitFor(() =>
+        expect(
+          document.querySelector(
+            "[data-avalon-panel] [data-settings-page-scroll], [data-avalon-panel] header",
+          ),
+          address,
+        ).not.toBeNull(),
+      );
+    }
   });
 
   it("tells a teammate and a co-owner who to ask, and lists none of it", async () => {

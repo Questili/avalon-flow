@@ -1,5 +1,7 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { createContext, use, useImperativeHandle, type ComponentProps } from "react";
 
 import * as RouteModal from "../components/AppRouteModal";
@@ -7,6 +9,11 @@ import { closeAvalonSettings } from "./avalonSettingsAddress";
 
 /** The computer an app page is about while Avalon's Settings draws it; null on the app's own pages. */
 export const AvalonPanelComputer = createContext<EnvironmentId | null>(null);
+
+const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
+
+/** The computer an address names, or null when what it holds is no id at all. */
+export const environmentIdIn = (raw: unknown) => Option.getOrNull(decodeEnvironmentId(raw));
 
 export const useAvalonPanelComputer = () => use(AvalonPanelComputer);
 

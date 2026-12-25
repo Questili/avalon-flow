@@ -1,3 +1,4 @@
+import { avalonAgentAvatar } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import {
   AuthProvidersManageScope,
   type AuthSessionState,
@@ -13,6 +14,7 @@ import {
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useLocation } from "@tanstack/react-router";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -73,6 +75,8 @@ import { avalonLeadFormAtom } from "./avalonLeadForm";
 import { appAtomRegistry, AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { AvalonAgentDetails } from "./AvalonAgentPage";
 import { AvalonLeadDialogHost } from "./AvalonLeadDialog";
+import { AvalonLeadSheet } from "./AvalonLeadSheet";
+import { openAvalonSettings } from "./avalonSettingsAddress";
 
 // Ambermill, invented: its Finance agent.
 const target = { environmentId: EnvironmentId.make("env-1"), orgId: AvalonOrgId.make("org-1") };
@@ -238,14 +242,28 @@ it("keeps the first agent draft through AI accounts when installed models are si
     screen.router!.history.back();
     await expect.element(name).toHaveValue("Accounts");
     await expect.element(charter).toHaveValue("Checks invoices.");
+    // Back in the form, it is a form like any other: nothing hides what is typed next.
+    await userEvent.type(name, " team");
+    await act(() => screen.router!.history.push("/avalon?settings=usage"));
+    await expect.element(name).toHaveValue("Accounts team");
+    await act(() => screen.router!.history.back());
+
+    // Opened over Settings › Agents, it waits past other pages and comes back on Agents.
+    await act(() => screen.router!.history.push("/avalon?settings=agents"));
+    await act(() => signedOut(environmentId));
+    await userEvent.click(page.getByRole("button", { name: "Sign in to an AI account" }));
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    await act(() => openAvalonSettings(screen.router!.history, "team"));
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    await act(() => openAvalonSettings(screen.router!.history, "agents"));
+    await expect.element(name).toHaveValue("Accounts team");
   } finally {
     appAtomRegistry.set(avalonLeadFormAtom, null);
   }
 });
 
-it("tells the owner to sign in when adding a later agent and every provider is signed out", async () => {
-  setup(null);
-  const environmentId = target.environmentId;
+/** An owner whose every AI account is signed out. */
+function signedOut(environmentId: EnvironmentId) {
   appAtomRegistry.ensureNode(environmentSession.sessionStateAtom(environmentId)).setInitialValue(
     AsyncResult.success<AuthSessionState>({
       authenticated: true,
@@ -274,6 +292,12 @@ it("tells the owner to sign in when adding a later agent and every provider is s
       slashCommands: [],
     },
   ]);
+}
+
+it("tells the owner to sign in when adding a later agent and every provider is signed out", async () => {
+  setup(null);
+  const environmentId = target.environmentId;
+  signedOut(environmentId);
   appAtomRegistry.set(avalonLeadFormAtom, { environmentId, orgId: target.orgId, lead: null });
   try {
     await using _screen = await render(
@@ -290,4 +314,40 @@ it("tells the owner to sign in when adding a later agent and every provider is s
   } finally {
     appAtomRegistry.set(avalonLeadFormAtom, null);
   }
+});
+
+function ChatWithAgent() {
+  const [open, setOpen] = useState(true);
+  return (
+    <AvalonLeadSheet
+      open={open}
+      onOpenChange={setOpen}
+      about={{ kind: "own", lead: finance }}
+      avatar={avalonAgentAvatar(finance.agentId)}
+      environmentId={target.environmentId}
+      chatId={finance.ownerChatId!}
+      muted={false}
+      pinned={null}
+      ownsChat={false}
+      activeAgents={2}
+    />
+  );
+}
+
+it("closes the agent's sheet over its chat when its model sends the owner to sign in", async () => {
+  setup(null);
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <ChatWithAgent />
+    </AppAtomRegistryProvider>,
+    { router: "/avalon/env-1/org-1/chat-finance" },
+  );
+  await expect.element(page.getByRole("dialog", { name: "Finance" })).toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: "Advanced" }));
+  await act(() => signedOut(target.environmentId));
+  await userEvent.click(page.getByRole("button", { name: "Sign in to an AI account" }));
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.router!.state.location.href).toBe(
+    "/avalon/env-1/org-1/chat-finance?settings=providers",
+  );
 });

@@ -1,16 +1,23 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { AvalonPermission } from "@t3tools/client-runtime/avalon/avalonAccess";
 import { AVALON_OTHER_PROVIDER_AGENTS } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
 import { avalonLimitsOn } from "@t3tools/client-runtime/avalon/avalonLimitsOff";
 import {
   avalonSettingsGroups,
   type AvalonSettingsGroup,
 } from "@t3tools/client-runtime/avalon/avalonNavigation";
-import { AuthAccessWriteScope, AuthOrchestrationReadScope } from "@t3tools/contracts";
+import { sessionDeniesScope } from "@t3tools/client-runtime/state/session";
+import {
+  AuthAccessWriteScope,
+  AuthOrchestrationReadScope,
+  type EnvironmentId,
+  sessionGrantsScope,
+} from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { usePrimaryEnvironmentId } from "../state/environments";
-import { useEnvironmentScope, useEnvironmentScopeDenied } from "../state/session";
+import { environmentSession, useEnvironmentScope } from "../state/session";
 import { isChatOnlySession } from "./avalonChatOnlySession";
 import { avalonClient } from "./avalonClient";
 import { hasDesktopWindowChrome } from "./avalonDesktopWindow";
@@ -20,9 +27,28 @@ import type { AvalonSettingsReach } from "./avalonSettingsSearch";
 import { avalonHostKeptTarget, useAvalonHost } from "./useAvalonHost";
 
 const notHereAtom = Atom.make(false).pipe(Atom.withLabel("avalon:settings:no-host"));
+const unknownAtom = Atom.make<AvalonPermission>("unknown").pipe(
+  Atom.withLabel("avalon:settings:no-host-permission"),
+);
 const notReadAtom = Atom.make(AsyncResult.initial<never, never>()).pipe(
   Atom.withLabel("avalon:settings:not-read"),
 );
+
+/**
+ * Whether this session holds the app on the computer, not Avalon's chats alone: "unknown" until the
+ * host has said, and its last answer while offline. A teammate's own browser learns it only here.
+ */
+const thisComputerPermissionAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get): AvalonPermission => {
+    const session = get(environmentSession.sessionStateAtom(environmentId));
+    if (sessionDeniesScope(session, AuthOrchestrationReadScope)) return "refused";
+    // A read that failed on the network keeps the answer before it, whichever that was.
+    const known = Option.getOrNull(AsyncResult.value(session));
+    if (known === null) return session._tag === "Failure" ? "failed" : "unknown";
+    return sessionGrantsScope(known, AuthOrchestrationReadScope) ? "granted" : "refused";
+  }).pipe(Atom.withLabel(`avalon:settings:this-computer:${environmentId}`)),
+);
+export const AVALON_THIS_COMPUTER_GRANT = { permissionStateAtom: thisComputerPermissionAtom };
 
 /**
  * What the host must grant to open each page not everyone holds. The menu lists a page and the page
@@ -36,6 +62,11 @@ export const AVALON_SETTINGS_PAGE_GRANT = {
   // The owner level's alone, which is what the menu asks for it.
   memory: avalonClient.memorySetVisibility,
   host: avalonClient.companyRead,
+  providers: AVALON_THIS_COMPUTER_GRANT,
+  access: AVALON_THIS_COMPUTER_GRANT,
+  maintenance: AVALON_THIS_COMPUTER_GRANT,
+  about: AVALON_THIS_COMPUTER_GRANT,
+  usage: AVALON_THIS_COMPUTER_GRANT,
 } as const;
 
 const held = <A>(result: AsyncResult.AsyncResult<A, unknown>) =>
@@ -60,15 +91,16 @@ export function useAvalonSettingsReach(): AvalonSettingsReach & {
   const rules = useAtomValue(grant.rules.permissionAtom(environmentId));
   const team = useAtomValue(grant.team.permissionAtom(environmentId));
   const chatOnly = isChatOnlySession();
-  // A browser with no server of its own learns that its session is a teammate's from the host.
-  const chatOnlyThere = useEnvironmentScopeDenied(environmentId, AuthOrchestrationReadScope);
+  const thisComputer = useAtomValue(
+    environmentId === null ? unknownAtom : thisComputerPermissionAtom(environmentId),
+  );
   const groups = avalonSettingsGroups({
     ownerLevel,
     company,
     agents,
     rules,
     team,
-    computer: !chatOnly && !chatOnlyThere,
+    computer: !chatOnly && thisComputer === "granted",
   });
 
   const zone = useAtomValue(avalonClient.timeZoneSet.permissionAtom(environmentId));

@@ -26,7 +26,7 @@ import {
   ProviderInstanceId,
 } from "@t3tools/contracts";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { useMessages } from "gt-react";
@@ -56,7 +56,7 @@ import { useAvalonFormDiscard } from "./AvalonFormDiscard";
 import { AvalonAgentModelPicker } from "./AvalonAgentModelPicker";
 import { useAvalonAgentModels } from "./useAvalonAgentModels";
 import { prefillAvalonDraft } from "./avalonDraft";
-import { avalonSettingsSectionIn, openAvalonAiAccounts } from "./avalonSettingsAddress";
+import { openAvalonAiAccounts } from "./avalonSettingsAddress";
 import { avalonLeadFormAtom, type AvalonLeadFormTarget } from "./avalonLeadForm";
 
 const closeLeadForm = () => appAtomRegistry.set(avalonLeadFormAtom, null);
@@ -64,10 +64,7 @@ const closeLeadForm = () => appAtomRegistry.set(avalonLeadFormAtom, null);
 /** The create-or-edit lead form, wherever it was opened from. Mounted once, on Avalon's page. */
 export function AvalonLeadDialogHost() {
   const target = useAtomValue(avalonLeadFormAtom);
-  const inSettings = useLocation({
-    select: (location) => avalonSettingsSectionIn(location.searchStr) !== null,
-  });
-  if (target === null || (target.signingIn === true && inSettings)) return null;
+  if (target === null || target.signingIn === true) return null;
   return (
     <AvalonLeadDialog
       key={`${target.environmentId}:${target.lead?.agentId ?? "new"}`}

@@ -42,6 +42,7 @@ import {
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import { avalonWindowFullscreen } from "../avalon/avalonDesktopWindow";
+import { openAvalonSettingsCommand } from "../avalon/avalonAppSettings";
 import { AvalonRecentThreadSwitcher } from "../avalon/AvalonRecentThreadSwitcher";
 import { avalonListShownAt } from "../avalon/avalonListSwitch";
 import { AvalonSidebar } from "../avalon/AvalonSidebar";
@@ -313,6 +314,7 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
     registerWorkspaceFocusCommands(router),
     registerPullRequestsEscapeCommand(router),
     registerMenuAction("open-settings", () => {
+      if (openAvalonSettingsCommand(router)) return;
       if (!/^\/settings(\/|$)/.test(router.state.location.pathname))
         void router.navigate({ to: "/settings" });
     }),

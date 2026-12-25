@@ -1,4 +1,3 @@
-import type { AvalonPermission } from "@t3tools/client-runtime/avalon/avalonAccess";
 import { AVALON_OFFLINE_PAGE } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonHostLink, type AvalonHost } from "@t3tools/client-runtime/avalon/avalonHost";
 import {
@@ -8,7 +7,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonNavigation";
 import { Navigate, useLocation, useRouter } from "@tanstack/react-router";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react";
 import { ArrowLeftIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -21,6 +20,7 @@ import {
 } from "../components/WorkspaceBreadcrumb";
 import { Button } from "../components/ui/button";
 import { cn } from "../lib/utils";
+import { isChatOnlySession } from "./avalonChatOnlySession";
 import { AvalonConnectServer } from "./AvalonConnectServer";
 import { AvalonSettingsNotifications } from "./settings/AvalonNotificationsPage";
 import { useAvalonProfiles } from "./avalonPictures";
@@ -37,7 +37,11 @@ import { AvalonGateView } from "./AvalonWorkParts";
 import { avalonHostKeptTarget, useAvalonGate, useAvalonHost } from "./useAvalonHost";
 import { useAvalonMe } from "./useAvalonMe";
 import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
-import { AVALON_SETTINGS_PAGE_GRANT, useAvalonSettingsReach } from "./useAvalonSettingsReach";
+import {
+  AVALON_SETTINGS_PAGE_GRANT,
+  AVALON_THIS_COMPUTER_GRANT,
+  useAvalonSettingsReach,
+} from "./useAvalonSettingsReach";
 import type { AvalonSettingsRow } from "./useAvalonSettingsRows";
 import { AvalonAgentsPage } from "./settings/AvalonAgentsPage";
 import { AvalonAppearancePage } from "./settings/AvalonAppearancePage";
@@ -278,11 +282,6 @@ function AvalonSettingsModal(props: {
   );
 }
 
-// This computer's pages have no grant of Avalon's: a session holds the app on it or only chats.
-const thisComputerRefusedAtom = Atom.make<AvalonPermission>("refused").pipe(
-  Atom.withLabel("avalon:settings:this-computer-refused"),
-);
-
 /** A page this person can't open, once the host has said so: who to ask, never another page. */
 function AvalonSettingsKept(props: {
   readonly page: AvalonSettingsPage;
@@ -291,13 +290,9 @@ function AvalonSettingsKept(props: {
   const { environmentId, orgId } = props.target;
   const gt = useGT();
   const m = useMessages();
-  const granted = Object.hasOwn(AVALON_SETTINGS_PAGE_GRANT, props.page)
-    ? AVALON_SETTINGS_PAGE_GRANT[props.page as keyof typeof AVALON_SETTINGS_PAGE_GRANT]
-    : null;
-  const gate = useAvalonGate(
-    granted === null ? thisComputerRefusedAtom : granted.permissionStateAtom(environmentId),
-    environmentId,
-  );
+  const grant = AVALON_SETTINGS_PAGE_GRANT[props.page as keyof typeof AVALON_SETTINGS_PAGE_GRANT];
+  const gate = useAvalonGate(grant.permissionStateAtom(environmentId), environmentId);
+  const computer = grant === AVALON_THIS_COMPUTER_GRANT;
   const me = useAvalonMe(environmentId, orgId);
   const ownerLevel = useAvalonOwnerLevel(environmentId);
   const people = Option.getOrNull(AsyncResult.value(useAvalonProfiles(environmentId, orgId)));
@@ -305,11 +300,11 @@ function AvalonSettingsKept(props: {
   const page = m(AVALON_SETTINGS_PAGE_TITLES[props.page]);
   // Whoever runs the company is short of nothing but what this device was signed in with.
   // This computer's pages come with the computer, which the owner has and a co-owner may not.
-  const runs = (granted !== null && ownerLevel) || (owner !== undefined && owner.personId === me);
+  const runs = (!computer && ownerLevel) || (owner !== undefined && owner.personId === me);
   return (
     <AvalonGateView
       // The menu has already left the page out, so a grant that says otherwise never opens it here.
-      gate={gate ?? "refused"}
+      gate={(computer && isChatOnlySession() ? null : gate) ?? "refused"}
       label={page}
       refused={
         runs

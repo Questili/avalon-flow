@@ -37,6 +37,8 @@ export function AvalonAgentModelPicker(props: {
   readonly lane?: AvalonWorkLane;
   readonly disabled?: boolean;
   readonly onChange: (selection: ModelSelection) => void;
+  /** Opens AI accounts in place of whatever holds the picker, which would stay open behind it. */
+  readonly onSignIn?: () => void;
 }) {
   const m = useMessages();
   const router = useRouter();
@@ -55,7 +57,7 @@ export function AvalonAgentModelPicker(props: {
               variant="outline"
               size="multiline"
               className="max-w-full self-start"
-              onClick={() => openAvalonAiAccounts(router.history)}
+              onClick={props.onSignIn ?? (() => openAvalonAiAccounts(router.history))}
             >
               {m(noModel.signIn)}
             </Button>

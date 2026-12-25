@@ -2,8 +2,10 @@ import {
   AVALON_SETTINGS_PAGE_TITLES,
   AVALON_SETTINGS_SUBPAGE_TITLES,
 } from "@t3tools/client-runtime/avalon/avalonNavigation";
-import { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
+import { type EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
 import { useLocation } from "@tanstack/react-router";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { T, useMessages, Var } from "gt-react";
 import { useState, type ReactNode } from "react";
 
@@ -19,7 +21,7 @@ import {
 import { cn } from "../../lib/utils";
 import { AVALON_DIAGNOSTICS_SUBPAGE, AVALON_LICENSES_SUBPAGE } from "../avalonAppSettings";
 import { AvalonLazy, avalonLazy } from "../AvalonLazy";
-import { AvalonPanelComputer } from "../AvalonPanelModal";
+import { AvalonPanelComputer, environmentIdIn } from "../AvalonPanelModal";
 import { avalonSettingsFindIn, useAvalonSettingsSubpage } from "../avalonSettingsAddress";
 import { AVALON_WEB_ONLY } from "../avalonWebOnly";
 import {
@@ -67,6 +69,8 @@ const OpenSourceLicensesPanel = avalonLazy(() =>
 const UsagePage = avalonLazy(() =>
   import("../../components/usage/UsagePage").then((module) => ({ default: module.UsagePage })),
 );
+
+const decodeInstanceId = Schema.decodeUnknownOption(ProviderInstanceId);
 
 const useFind = () =>
   useLocation({ select: (location) => avalonSettingsFindIn(location.searchStr) });
@@ -161,13 +165,13 @@ export function AvalonAiAccountsPanel({ environmentId }: AvalonSettingsTarget) {
 
 function AvalonAiAccounts() {
   const { environment, scope } = useSettingsScope();
-  const find = useFind();
+  const instanceId = Option.getOrUndefined(decodeInstanceId(useFind()));
   if (!environment) return null;
   if (AVALON_WEB_ONLY) return <AvalonProvidersPage environment={environment} />;
   return (
     <ProviderSettingsPanel
       environmentId={environment.environmentId}
-      {...(find === "" ? {} : { instanceId: ProviderInstanceId.make(find) })}
+      {...(instanceId === undefined ? {} : { instanceId })}
       projectIds={
         scope.kind === "project" || scope.kind === "checkout"
           ? scope.members
@@ -181,10 +185,8 @@ function AvalonAiAccounts() {
 }
 
 /** The computer the address names, or the company's own. */
-function useNamedComputer({ environmentId }: AvalonSettingsTarget) {
-  const find = useFind();
-  return find === "" ? environmentId : EnvironmentId.make(find);
-}
+const useNamedComputer = ({ environmentId }: AvalonSettingsTarget) =>
+  environmentIdIn(useFind()) ?? environmentId;
 
 /** Settings › Sharing & access. */
 export function AvalonAccessPanel(props: AvalonSettingsTarget) {

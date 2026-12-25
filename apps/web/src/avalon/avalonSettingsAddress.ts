@@ -4,7 +4,7 @@ import { type RouterHistory, useLocation, useRouter } from "@tanstack/react-rout
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { avalonGroupFormAtom } from "./avalonGroupForm";
-import { avalonLeadFormAtom } from "./avalonLeadForm";
+import { avalonLeadFormAtom, type AvalonLeadFormTarget } from "./avalonLeadForm";
 import { avalonPeoplePickAtom } from "./avalonPeoplePickerState";
 import { avalonListAt, avalonReturnHref } from "./avalonListSwitch";
 import {
@@ -120,7 +120,7 @@ export function openAvalonSettings(
 ): void {
   appAtomRegistry.set(avalonPeoplePickAtom, null);
   appAtomRegistry.set(avalonGroupFormAtom, null);
-  // An agent form that sent the person here to sign in waits until Settings closes.
+  // An agent form that sent the person to sign in waits for them to come back to it.
   if (appAtomRegistry.get(avalonLeadFormAtom)?.signingIn !== true)
     appAtomRegistry.set(avalonLeadFormAtom, null);
   const { open } = spot;
@@ -213,12 +213,31 @@ export function openAvalonSettingsInstead(
 }
 
 /**
+ * Keeps `form` out of sight while AI accounts is open, and shows it again once the person is back
+ * where it was opened: that section of Settings, or the page under Settings once it closes.
+ */
+function keepLeadFormWaiting(history: RouterHistory, form: AvalonLeadFormTarget) {
+  const from = avalonSettingsSectionIn(history.location.search);
+  appAtomRegistry.set(avalonLeadFormAtom, form);
+  let away = false;
+  const stop = history.subscribe(({ location }) => {
+    if (appAtomRegistry.get(avalonLeadFormAtom) !== form) return stop();
+    const section = avalonSettingsSectionIn(location.search);
+    // Closing a subpage on the way to AI accounts passes the section the form came from.
+    if (section === "providers") away = true;
+    if (!away || (section !== null && section !== from) || section === "providers") return;
+    stop();
+    appAtomRegistry.set(avalonLeadFormAtom, { ...form, signingIn: false });
+  });
+}
+
+/**
  * Settings on AI accounts, at one of them if named. The agent's page or agent form it was asked
  * from comes back once Settings closes.
  */
 export function openAvalonAiAccounts(history: RouterHistory, instanceId?: string) {
   const form = appAtomRegistry.get(avalonLeadFormAtom);
-  if (form !== null) appAtomRegistry.set(avalonLeadFormAtom, { ...form, signingIn: true });
+  if (form !== null) keepLeadFormWaiting(history, { ...form, signingIn: true });
   if (new URLSearchParams(history.location.search).has("agent"))
     return openAvalonSettingsInstead(history, "providers", "agent", instanceId);
   openAvalonSettings(history, "providers", { find: instanceId });

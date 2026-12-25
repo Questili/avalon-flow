@@ -12,7 +12,7 @@ export interface AvalonLeadFormTarget {
     readonly character: string;
     readonly writeForMe: boolean;
   };
-  /** It sent the person to AI accounts, and waits out of sight until Settings closes. */
+  /** It sent the person to AI accounts, and waits out of sight for them to come back. */
   readonly signingIn?: boolean;
 }
 
