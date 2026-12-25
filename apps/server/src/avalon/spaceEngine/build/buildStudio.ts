@@ -30,7 +30,13 @@ import type { Drawing } from "../service/lists.ts";
 import { drawList, drawPage, drawRows } from "../service/pageBuilder.ts";
 import { toldOf } from "../service/told.ts";
 import { SAMPLE_OWNER, SAMPLE_PEOPLE, sampleStory } from "../starters/samples.ts";
-import { readyMade, STARTER_WORDS, starterSources, type STARTERS } from "../starters/starters.ts";
+import {
+  asOffered,
+  readyMade,
+  STARTER_WORDS,
+  starterSources,
+  type STARTERS,
+} from "../starters/starters.ts";
 import type { Cmd, Source, SpaceStore, Who } from "../types.ts";
 import { readBody } from "./body.ts";
 import { noDraft, type Asker, type SpaceBuild } from "./build.ts";
@@ -357,7 +363,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     const archivedSpaces = new Set(keptAll.filter((k) => !k.live && !k.asleep).map((k) => k.space));
 
     const out: AvalonEngineStarter[] = [];
-    for (const source of cachedStarters.sources) {
+    for (const source of asOffered(cachedStarters.sources)) {
       const def = cachedStarters.defs.get(source.space);
       if (def === undefined) continue;
       // Only what comes with it that anyone will meet: the rest is nobody's business yet.
