@@ -242,7 +242,9 @@ DAY="$(date +%F)"
 NAME="avalon-$DAY"
 # A new server that hasn't been restored yet would put its empty company over the lost one's newest copy.
 if [ -n "$REMOTE" ]; then
-  THEIRS="$(away dump --tag avalon-nightly latest "/$NAME/userdata/environment-id" 2>/dev/null || true)"
+  # Named by its own day, which is rarely today.
+  NEWEST="$(away snapshots --tag avalon-nightly --json 2>/dev/null | grep -oE '/avalon-[0-9]{4}(-[0-9]{2}){2}"' | tail -n1 | tr -d '"' || true)"
+  THEIRS="$([ -z "$NEWEST" ] || away dump --tag avalon-nightly latest "$NEWEST/userdata/environment-id" 2>/dev/null || true)"
 else
   NEWEST="$(printf '%s\n' "$DEST"/avalon-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] | LC_ALL=C sort | tail -n1)"
   THEIRS="$(cat "$NEWEST/userdata/environment-id" 2>/dev/null || true)"

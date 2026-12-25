@@ -159,7 +159,8 @@ for last; do :; done
 echo "$*" | sed -E 's/[0-9]{4}-[0-9]{2}-[0-9]{2}/<day>/; s|[0-9]+/14|<n>/14|' >> "$HOME/sent"
 case "$1" in
   backup) [ -s "$last/userdata/statev2.sqlite" ] && [ ! -e "$HOME/down" ] ;;
-  dump) cat "$HOME/theirs" ;;
+  snapshots) echo '[{"paths":["/stage/.avalon-2020-01-01.a/avalon-2020-01-01"]},{"paths":["/stage/.avalon-2020-01-02.b/avalon-2020-01-02"]}]' ;;
+  dump) [ "$last" = /avalon-2020-01-02/userdata/environment-id ] && cat "$HOME/theirs" ;;
 esac
 SH
 chmod +x "$HOME/stubs/restic"
@@ -183,6 +184,7 @@ rm "$HOME/.t3/userdata/environment-id"; backup`);
         ".avalon-2020-01-01.left",
         '"ok":false <no password>',
         "status 0",
+        "snapshots --tag avalon-nightly --json",
         "dump --tag avalon-nightly latest /avalon-<day>/userdata/environment-id",
         "unlock",
         "backup --tag avalon-nightly avalon-<day>",
@@ -191,16 +193,19 @@ rm "$HOME/.t3/userdata/environment-id"; backup`);
         "lock",
         '"ok":true ""',
         "status 1",
+        "snapshots --tag avalon-nightly --json",
         "dump --tag avalon-nightly latest /avalon-<day>/userdata/environment-id",
         "unlock",
         "backup --tag avalon-nightly avalon-<day>",
         "lock",
         `"ok":false "couldn't send the copy to sftp:away:/repo."`,
         "status 1",
+        "snapshots --tag avalon-nightly --json",
         "dump --tag avalon-nightly latest /avalon-<day>/userdata/environment-id",
         "lock",
         `"ok":false "the newest copy at sftp:away:/repo is another company's (environment-id 22222222-2222-4222-8222-222222222222, this host's is 11111111-1111-4111-8111-111111111111). To bring that company back here, run restore.sh first. Otherwise give this host a folder of its own."`,
         "status 1",
+        "snapshots --tag avalon-nightly --json",
         "dump --tag avalon-nightly latest /avalon-<day>/userdata/environment-id",
         "unlock",
         "backup --tag avalon-refused avalon-<day>",
