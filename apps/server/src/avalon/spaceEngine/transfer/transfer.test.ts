@@ -892,11 +892,13 @@ describe("SpaceTransfer", () => {
       assert.isTrue(checked.ready, JSON.stringify([checked.problems, checked.asks]));
       assert.strictEqual(
         checked.fields.find((one) => one.name === "contacts.emails")?.label,
-        "Contact's emails",
+        "Contact person's emails",
       );
       // Nothing is made for the client whose cells are empty.
       assert.strictEqual(checked.willAdd, 3);
-      assert.deepStrictEqual(checked.beside, [{ kind: "contacts", label: "Contacts", count: 2 }]);
+      assert.deepStrictEqual(checked.beside, [
+        { kind: "contacts", label: "Contact people", count: 2 },
+      ]);
       const made = yield* importPaste("rhea", "clients", "clients", plain);
       assert.deepStrictEqual([made.added, made.beside?.[0]?.count], [3, 2]);
       const rhea = yield* store.who(orgId, { id: "rhea", owner: true });

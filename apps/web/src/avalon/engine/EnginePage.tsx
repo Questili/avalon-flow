@@ -58,6 +58,7 @@ import { EnginePlaceTabs, type EnginePlaceBar } from "./EnginePlace";
 import { EnginePinDialog } from "./EnginePin";
 import { EnginePrintDialog } from "./EnginePrint";
 import { EngineRecordFields } from "./EngineRecord";
+import { EngineTabRow } from "./EngineTabRow";
 import { useEngineActs } from "./useEngineActs";
 import { useAvalonPageTitle } from "../avalonPageTitle";
 
@@ -256,7 +257,13 @@ function EngineHeader(props: {
 }
 
 /** What a page and a record share: its look, its lists as narrowed, and everything done on it. */
-function useEngineScreen(page: AvalonEnginePageView, host: EngineHost, openId: string | null) {
+function useEngineScreen(
+  page: AvalonEnginePageView,
+  host: EngineHost,
+  openId: string | null,
+  /** Whether the Space's own row of tabs stands above it. */
+  tabbed: boolean,
+) {
   const m = useMessages();
   const locale = useLocale();
   const context: AvalonLookContext = { now: host.now, zone: host.zone, locale, m };
@@ -304,13 +311,19 @@ function useEngineScreen(page: AvalonEnginePageView, host: EngineHost, openId: s
   const buttons = (
     page.about === undefined ? [look.can.main, ...look.can.more] : [look.can.main]
   ).filter((one) => one !== null);
-  const glance = avalonPageGlance(look, avalonPageTabs(look));
+  const every = avalonPageTabs(look);
+  /** One of a record's lists, opened as all there is to the page. */
+  const [opened, setOpened] = useState<string | null>(null);
+  const alone = every.filter((one) =>
+    one._tag === "tabs" ? one.lists.some(({ id }) => id === opened) : one.id === opened,
+  );
+  const glance = alone.length > 0 ? new Map<string, number>() : avalonPageGlance(look, every);
   const list = (
     block: AvalonListLook,
     narrow: boolean,
     /** Where on the page it is: one of several lists there, or its own. */
     place: string,
-    beside?: Omit<EngineTabs, "current">,
+    beside?: Omit<EngineTabs, "current" | "quiet">,
   ) => (
     <host.ListRead
       key={block.id}
@@ -343,14 +356,15 @@ function useEngineScreen(page: AvalonEnginePageView, host: EngineHost, openId: s
           narrow={narrow}
           addShown={buttons.some((one) => one.id === "add" && one.kind === block.block.kind)}
           said={said}
-          tabs={beside === undefined ? undefined : { ...beside, current: block.id }}
+          tabs={beside === undefined ? undefined : { ...beside, current: block.id, quiet: tabbed }}
           landed={landed?.id}
           glance={glance.get(place)}
+          onShowAll={() => setOpened(block.id)}
         />
       )}
     </host.ListRead>
   );
-  const draw = (block: AvalonBlockLook | AvalonTabsLook, narrow: boolean) => {
+  const draw = (block: AvalonBlockLook | AvalonTabsLook, narrow: boolean): React.ReactNode => {
     switch (block._tag) {
       case "figures":
         return <EngineFigures key={block.id} look={block} />;
@@ -372,21 +386,40 @@ function useEngineScreen(page: AvalonEnginePageView, host: EngineHost, openId: s
         );
       case "list":
         return list(block, narrow, block.id);
-      case "tabs":
+      case "tabs": {
+        const chart = tabs.chart(block);
+        if (chart !== undefined)
+          return (
+            <div key={chart.id} className="flex min-w-0 flex-col gap-3">
+              <EngineTabRow
+                tabs={block}
+                current={chart.id}
+                quiet={tabbed}
+                onPick={(id) => tabs.pick(block.id, id)}
+              />
+              {draw(chart, narrow)}
+            </div>
+          );
         return list(tabs.shown(block), narrow, block.id, {
-          lists: block.lists.map((one) => ({
-            id: one.id,
-            label: one.label,
-            count: one.block.count,
-          })),
+          row: block,
           pick: (id, { search }) => {
             tabs.pick(block.id, id);
             setWords(search === undefined ? undefined : { list: id, start: { search } });
           },
         });
+      }
     }
   };
-  return { look, acts, draw, context, can: tabs.can };
+  return {
+    look,
+    acts,
+    draw,
+    context,
+    can: tabs.can,
+    places: alone.length > 0 ? alone : every,
+    /** Back to all of the record, while one of its lists is all there is. */
+    leave: alone.length > 0 ? () => setOpened(null) : null,
+  };
 }
 
 function ReadyPage(props: {
@@ -401,7 +434,12 @@ function ReadyPage(props: {
 }) {
   const { page, host } = props;
   const m = useMessages();
-  const { look, acts, draw, context, can } = useEngineScreen(page, host, props.openId);
+  const { look, acts, draw, context, can, places } = useEngineScreen(
+    page,
+    host,
+    props.openId,
+    props.place !== undefined && props.place.tabs.length > 0,
+  );
   const unused = avalonUnused(page, context);
   const adds = [can.main, ...can.more];
   const first = unused?.add ?? null;
@@ -479,9 +517,7 @@ function ReadyPage(props: {
             {props.notice}
             <PageNotes host={host} readAt={props.readAt} space={page.space} />
             {unused === null
-              ? avalonPageHolds(avalonPageTabs(look)).map((block) =>
-                  draw(block, props.pane !== null),
-                )
+              ? avalonPageHolds(places).map((block) => draw(block, props.pane !== null))
               : null}
             {unused === null ? null : (
               <AvalonWorkNotice
@@ -574,7 +610,7 @@ function EngineRecordPage(props: {
   const gt = useGT();
   const m = useMessages();
   const row = page.about?.row;
-  const { look, acts, draw } = useEngineScreen(page, host, null);
+  const { look, acts, draw, places, leave } = useEngineScreen(page, host, null, false);
   const { title } = look;
   const kindCard = page.space.kinds.find((one) => one.kind === row?.kind);
   const stages = kindCard?.stages ?? [];
@@ -697,8 +733,14 @@ function EngineRecordPage(props: {
           <AlertDescription>{page.about.unasked}</AlertDescription>
         </Alert>
       )}
-      {avalonPageTabs(look).map((block) => draw(block, true))}
-      {host.made === true || row === undefined ? null : (
+      {leave === null ? null : (
+        <Button size="sm" variant="ghost-muted" className="-ms-2 self-start" onClick={leave}>
+          <ArrowLeftIcon className="rtl:rotate-180" />
+          {gt`Back to ${title}`}
+        </Button>
+      )}
+      {places.map((block) => draw(block, true))}
+      {host.made === true || row === undefined || leave !== null ? null : (
         <EngineNotes host={host} record={row} space={page.space} />
       )}
       {acts.dialog}

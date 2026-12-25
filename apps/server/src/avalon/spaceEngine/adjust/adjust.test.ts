@@ -8,7 +8,8 @@ import { makeSpaceBuild, type Asker } from "../build/build.ts";
 import { memoryDrafts, sqlDrafts } from "../build/drafts.ts";
 import { compileSources } from "../company.ts";
 import { ENGINE_ID } from "../checker/engineId.ts";
-import { fullCheck } from "../checker/full.ts";
+import { checkOnce, fullCheck } from "../checker/full.ts";
+import { asTold } from "../checker/stories.ts";
 import { playExamples } from "../examples.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
 import { readBody } from "../build/body.ts";
@@ -745,11 +746,12 @@ screens:
 examples:
   - say: A paper is written, reviewed and approved.
     today: 2026-12-22
-    me: rhea
+    me: meera
+    people: { zoya: writer, meera: approver }
     steps:
-      - { add: papers, as: a, with: { name: Rivers, topic: east } }
+      - { add: papers, as: a, with: { name: Rivers, topic: east }, who: zoya }
       - { expect: { a.done: false, a.topic: east, a.open_to_all: "no" } }
-      - { move: a, by: submit }
+      - { move: a, by: submit, who: zoya }
       - { expect: { a.done: false } }
       - { move: a, by: approve }
       - { expect: { a.done: true, a.number: P-001 } }
@@ -1029,20 +1031,29 @@ it("every step and number Settings offers on what ships leaves all of it true", 
     else assert.deepStrictEqual(playExamples(next.c!), [], what);
     return next;
   };
+  /** What the check says before its long search, held to all it holds an agent's own change to. */
+  const refused = (space: string, body: string) => {
+    const after = sources.map((one) => (one.space === space ? { ...one, version: 2, body } : one));
+    const ask: CheckAsk = { sources: after, before: sources, depth: "full" };
+    return checkOnce(ask, { known: [], searches: false }).report?.problems;
+  };
   for (const { name: kind, space, stages, d } of Object.values(c.kinds)) {
     const now: Array<{ id?: string; label: string }> = stages.map((id) => ({ id, label: id }));
     if (now.length > 1)
       for (const at of [0, 1, now.length]) {
-        const { c: after } = tried(space, {
+        const { body, c: after } = tried(space, {
           kind,
           stages: now.toSpliced(at, 0, { label: "Paused" }),
         });
         if (after === undefined) continue;
+        if (at < 2) assert.isUndefined(refused(space, body), `${kind} at ${at}`);
         assert.isFalse(at < 2 && stageIsDone(after, after.kinds[kind]!, "paused"), kind);
         assert.isUndefined(pinnedInCompany(after, space).stages.get(`${kind}:paused`));
       }
-    for (const { id, value } of numbersOfKind(d, c.kinds[kind]!))
-      tried(space, { kind, numbers: [{ id, value: value + 1 }] });
+    for (const [at, { id, value }] of numbersOfKind(d, c.kinds[kind]!).entries()) {
+      const { body } = tried(space, { kind, numbers: [{ id, value: value + 1 }] });
+      if (at === 0) assert.isUndefined(refused(space, body), `${kind} ${id}`);
+    }
   }
 });
 
@@ -1078,6 +1089,8 @@ it("taking any open step out of the shipped Deals leaves its examples true", () 
         sources.map((one) => (one === deals ? { ...one, body: next.body } : one)),
       );
       assert.deepStrictEqual(playExamples(after.c!), [], `${from} to ${to}`);
+      const def = readBody("deals", next.body).def!;
+      assert.deepStrictEqual(asTold(after.c!, sources, def, "INR").broken, [], `${from} to ${to}`);
     }
   }
 });

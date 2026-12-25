@@ -219,6 +219,8 @@ type CheckOpts = {
   before?: Def | ReadonlyArray<Def>;
   /** Only what these parts take part in is tried. The rest is live as it is and was checked then. */
   touched?: Touched;
+  /** An owner changed it in Settings, where nobody can add the example that something asks for. */
+  byHand?: boolean;
   limits?: Partial<Limits>;
   faults?: Fault[];
   onStep?: (say: string) => void;
@@ -1097,15 +1099,16 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     const { from } = k.d.moves![move]!;
     return from.every((stage) => !reached.has(stage)) && from.some((stage) => was?.includes(stage));
   };
-  /** What nothing yet has shown at work, with the kinds it takes. */
-  const unseen = (): { of: string[]; at: string; why: string }[] => {
-    const out: { of: string[]; at: string; why: string }[] = [];
+  /** What nothing yet has shown at work, with the kinds it takes. `broken` when no example could show it. */
+  type Unseen = { of: string[]; at: string; why: string; broken?: true };
+  const unseen = (): Unseen[] => {
+    const out: Unseen[] = [];
     for (const k of Object.values(c.kinds)) {
       if (touched && !touched.places.has(`kinds.${k.name}`)) continue;
-      const add = (at: string, why: string) =>
-        out.push({ of: [k.name], at: `kinds.${k.name}${at}`, why });
+      const add = (at: string, why: string, broken?: true) =>
+        out.push({ of: [k.name], at: `kinds.${k.name}${at}`, why, ...(broken && { broken }) });
       if (!used.has(`${k.name}.add`)) {
-        add("", `No ${k.name} can ever be added.`);
+        add("", `No ${k.name} can ever be added.`, true);
         continue;
       }
       for (const m of Object.keys(k.d.moves ?? {}))
@@ -1119,6 +1122,7 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
           add(
             ".repeats",
             `\`when\` is so already on every new one, so nothing ever brings the next. Say what has to happen first, as in "stage = 'paid'", or let its day bring it: "${k.repeat.on} <= today".`,
+            true,
           );
         else if (!used.has(`${k.name}.repeats`))
           out.push({
@@ -1204,7 +1208,8 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
   t = performance.now();
   // 3. Parts nobody can use.
   out.exercised.dead += used.size;
-  for (const { at, why } of unseen()) report("dead", at, why, () => []);
+  for (const { at, why, broken } of unseen())
+    if (broken || !opts.byHand) report("dead", at, why, () => []);
   const slipsOf = (one: C) => [...roleGaps(one).problems, ...trapsIn(one).problems];
   const had = new Set((old ? slipsOf(old) : []).map((one) => one.why));
   for (const { at, why } of slipsOf(c)) if (!had.has(why)) report("dead", at, why, () => []);

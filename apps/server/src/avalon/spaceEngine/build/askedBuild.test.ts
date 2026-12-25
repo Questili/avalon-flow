@@ -28,6 +28,8 @@ it("an owner's yes covers the parts it named, and their names where things are l
   assert.isUndefined(
     beyondAsked(LIVE, withPhoto.replaceAll("show: [what]", "show: [what, photo]"), asked),
   );
+  const kept = "show: [what], hides: [photo], do";
+  assert.isUndefined(beyondAsked(LIVE, withPhoto.replace("show: [what], do", kept), asked));
   assert.isUndefined(beyondAsked(LIVE, `${withPhoto}examples: [{say: It has a photo.}]\n`, asked));
 
   for (const [more, place] of [

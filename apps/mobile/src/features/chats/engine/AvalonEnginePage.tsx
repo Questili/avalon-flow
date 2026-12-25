@@ -73,6 +73,7 @@ import { useHardwareBack } from "../../../lib/backHandler";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { NativeScrollView } from "../../../native/NativeScrollViewMarker";
 import { AppText as Text } from "../../../components/ui/AppText";
+import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { AppBar } from "../components/AvalonAppBar";
 import { AvalonSkeletonStatus, AvalonWorkRowSkeletons } from "../components/AvalonSkeletons";
 import { AvalonTabChips } from "../components/AvalonTabChips";
@@ -81,7 +82,7 @@ import { useAvalonBottomInset } from "../components/AvalonScrollView";
 import { avalonTabFoot, useAvalonTab } from "../components/AvalonTab";
 import { avalonHaptics } from "../avalonHaptics";
 import { EngineBars, EngineFigures, EngineHead, EngineRecord } from "./EngineBlocks";
-import { EngineListHead } from "./EngineListHead";
+import { EngineListHead, EngineTabRow } from "./EngineListHead";
 import { engineListMenu, engineListMenus, type EngineListAsk } from "./engineListMenu";
 import { EngineFilterSheet, EngineLinkFilterSheet, EngineViewSheet } from "./EngineListSheets";
 import {
@@ -194,11 +195,15 @@ function Page(
     readonly held: AvalonManyHeld;
   } | null>(null);
   const [changing, setChanging] = useState(false);
-  const [whole, setWhole] = useState<ReadonlySet<string>>(NO_LISTS_WHOLE);
+  const [opened, setOpened] = useState<string | null>(null);
   const [pinning, setPinning] = useState(false);
   const mayMany = useMayChangeMany(props.target.environmentId);
   const bottomInset = useAvalonBottomInset() + useContentBottomInset();
   const tab = useAvalonTab();
+  useHardwareBack(opened !== null, () => {
+    setOpened(null);
+    return true;
+  });
   useHardwareBack(holding !== null || acts.answer !== null || choosing !== null, () => {
     if (acts.answer !== null) {
       if (acts.busy === null) acts.clear();
@@ -271,7 +276,8 @@ function Page(
       searching: typed.trim() !== "",
       narrowed: (id) => Boolean(lists.get(id)?.query.filters?.length),
       // Choosing goes through the whole list.
-      whole: choosing === null ? whole : new Set([...whole, choosing.list]),
+      whole: choosing?.list,
+      only: opened ?? undefined,
     },
   );
 
@@ -511,6 +517,8 @@ function Page(
     return names;
   };
 
+  // A record's page is about that record: many at once are changed in the Space's own lists.
+  const many = !fixed && mayMany && about === null;
   const looks = items.flatMap((item) => {
     const state = item.kind === "head" ? lists.get(item.list.id) : undefined;
     if (item.kind !== "head" || state === undefined) return [];
@@ -527,11 +535,9 @@ function Page(
           currency: props.currency,
           onAsk: (one) => setAsking([list.id, one]),
           onSelect:
-            fixed || props.place === null || !mayMany
-              ? undefined
-              : () => choose(list.id, AVALON_MANY_NONE),
+            !many || props.place === null ? undefined : () => choose(list.id, AVALON_MANY_NONE),
           onFill:
-            fixed || props.onFill === undefined || !mayMany
+            !many || props.onFill === undefined
               ? undefined
               : (field) => props.onFill?.({ block: list.id, query: state.query }, field),
           now: new Date(now),
@@ -644,6 +650,10 @@ function Page(
           />
         );
       }
+      case "tabs":
+        return (
+          <EngineTabRow tabs={item.tabs} open={item.open} quiet={hasPlaceTabs} onTab={tabs.pick} />
+        );
       case "head": {
         const state = lists.get(item.list.id);
         if (state === undefined) return null;
@@ -651,11 +661,13 @@ function Page(
           <EngineListHead
             list={item.list}
             tabs={item.tabs}
+            tabbed={hasPlaceTabs}
             onTab={tabs.pick}
             state={state}
             chosen={menuOf.get(item.list.id)?.chosen ?? []}
             now={new Date(now)}
             zone={zone}
+            said={said}
             fixed={draft !== undefined}
           />
         );
@@ -787,33 +799,50 @@ function Page(
                   : {})}
               />
             )}
-            <ListSection>
-              <ListActionRow
-                tone="accent"
-                label={m(AVALON_SPACE_COPY.showMore)}
-                accessibilityLabel={gt`Show more ${{ list: item.list.label }}`}
-                loading={state.loading}
-                onPress={
-                  item.cut
-                    ? () => setWhole((held) => new Set([...held, item.list.id]))
-                    : state.failed === null
-                      ? (state.more ?? state.retry)
-                      : state.retry
-                }
-              />
-            </ListSection>
+            {item.cut ? (
+              <ListSection>
+                <ListActionRow
+                  tone="accent"
+                  label={m(AVALON_SPACE_COPY.showAll)}
+                  accessibilityLabel={gt`Show all ${{ list: item.list.label }}`}
+                  onPress={() => setOpened(item.list.id)}
+                />
+              </ListSection>
+            ) : state.failed !== null ? null : item === trailingFoot ? (
+              // The end of the list asks for more by itself.
+              <View className="items-center py-3">
+                <AppActivityIndicator accessibilityLabel={gt`Loading`} />
+              </View>
+            ) : (
+              <ListSection>
+                <ListActionRow
+                  tone="accent"
+                  label={m(AVALON_SPACE_COPY.showMore)}
+                  accessibilityLabel={gt`Show more ${{ list: item.list.label }}`}
+                  loading={state.loading}
+                  onPress={state.more ?? state.retry}
+                />
+              </ListSection>
+            )}
           </View>
         );
       }
     }
   };
   const last = items.at(-1);
+  const said = new Set(
+    look.blocks.flatMap((block) =>
+      block._tag === "figures" ? block.items.flatMap(({ text }) => text ?? []) : [],
+    ),
+  );
+  const foot = last?.kind === "add" ? items.at(-2) : last;
+  // On a board or a calendar what comes may be in a lane or a day out of sight, so the end stays near
+  // and would ask for every page there is: a tap does.
   const trailingFoot =
-    last?.kind === "foot"
-      ? last
-      : last?.kind === "add" && items.at(-2)?.kind === "foot"
-        ? items.at(-2)
-        : undefined;
+    foot?.kind === "foot" && foot.list.view !== "board" && foot.list.view !== "calendar"
+      ? foot
+      : undefined;
+  const hasPlaceTabs = about === null && props.bar !== null && props.bar.tabs.length > 0;
   const { answer } = acts;
   const asked = asking === null ? undefined : lists.get(asking[0]);
   const finds = asking?.[1].kind === "filter" ? engineFindsKind(asking[1].column) : null;
@@ -823,16 +852,24 @@ function Page(
         title={
           about === null
             ? (props.bar?.title ?? look.title)
-            : (page.space.kinds.find((one) => one.kind === about.row.kind)?.one ?? look.title)
+            : opened !== null
+              ? look.title
+              : (page.space.kinds.find((one) => one.kind === about.row.kind)?.one ?? look.title)
         }
         actions={actions}
         menus={menus}
-        {...(props.onBack === undefined ? {} : { onBack: props.onBack })}
+        // One of a record's lists opened alone leads back to all of it.
+        {...(opened !== null
+          ? { onBack: () => setOpened(null) }
+          : props.onBack === undefined
+            ? {}
+            : { onBack: props.onBack })}
         {...(searches ? { search: bar } : {})}
       />
       <ScreenContent surface="screen">
         <AvalonKeyboardRoom>
           <LegendList<EngineItem>
+            key={opened ?? "page"}
             renderScrollComponent={NativeScrollView}
             {...(props.pull ?? {})}
             className="flex-1"
@@ -849,7 +886,7 @@ function Page(
             extraData={{ page, busy: acts.busy, tabs: tabs.picked, locale, choosing }}
             estimatedItemSize={64}
             onEndReached={() => {
-              if (trailingFoot?.kind !== "foot" || trailingFoot.cut) return;
+              if (trailingFoot === undefined || trailingFoot.cut) return;
               const state = lists.get(trailingFoot.list.id);
               if (state !== undefined && !state.loading && state.failed === null) state.more?.();
             }}
@@ -881,7 +918,7 @@ function Page(
             }
             ListHeaderComponent={
               <View className="gap-3 px-4 pb-1">
-                {about === null && props.bar !== null && props.bar.tabs.length > 0 ? (
+                {hasPlaceTabs && props.bar !== null ? (
                   <AvalonTabChips label={props.bar.label} tabs={props.bar.tabs} />
                 ) : null}
                 {draft}
@@ -898,8 +935,10 @@ function Page(
             renderItem={({ item, index }) => (
               <View
                 className={
-                  index === 0 && item.kind === "head"
-                    ? "px-4 pb-2"
+                  index === 0 && (item.kind === "head" || item.kind === "tabs")
+                    ? hasPlaceTabs
+                      ? "px-4 pb-2 pt-3"
+                      : "px-4 pb-2"
                     : item.kind === "add" && item.first
                       ? "px-4 pt-4"
                       : SPACING[item.kind]
@@ -911,7 +950,10 @@ function Page(
               </View>
             )}
             ListFooterComponent={
-              about === null || draft !== undefined || props.place === null ? null : (
+              about === null ||
+              opened !== null ||
+              draft !== undefined ||
+              props.place === null ? null : (
                 <View className="gap-6 px-4 pt-6">
                   {props.onHistory === undefined ? null : (
                     <ListSection>
@@ -1025,7 +1067,6 @@ function Page(
 
 const NO_NAMES: ReadonlyMap<string, string> = new Map();
 const NOTHING_YET: ReadonlyArray<EngineItem> = [];
-const NO_LISTS_WHOLE: ReadonlySet<string> = new Set();
 
 /** A board runs edge to edge; a row touches the one above it; everything else keeps the page's margin. */
 const SPACING: Record<EngineItem["kind"], string> = {
@@ -1040,4 +1081,5 @@ const SPACING: Record<EngineItem["kind"], string> = {
   empty: "px-4",
   add: "px-4",
   foot: "px-4 pt-3",
+  tabs: "px-4 pb-2 pt-6",
 };

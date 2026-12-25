@@ -12,7 +12,8 @@ import {
   type AvalonCalendarPlaced,
   type AvalonCalendarRowView,
 } from "./avalonCalendar.ts";
-import { avalonMoneyText, avalonMonthLabel, avalonSuggestionText } from "./avalonLists.ts";
+import { avalonMonthLabel } from "./avalonDays.ts";
+import { avalonMoneyText, avalonSuggestionText } from "./avalonLists.ts";
 import {
   avalonWorkAllDay,
   avalonWorkClock,

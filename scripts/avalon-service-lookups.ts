@@ -3,6 +3,7 @@
  * Starts the shipped server on an empty home and fails when Avalon looked for a service that wasn't
  * there. `Effect.serviceOption` answers a missing service with nothing, so a feature built before
  * the service it needs is off for good, silently, and tests that hand the service in never see it.
+ * It sees only what is looked up in the first seconds, not what a later click or timer asks for.
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";

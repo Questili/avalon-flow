@@ -305,7 +305,6 @@ export function EngineFormField({
           <>
             <AvalonDayField
               label={label}
-              icon="calendar.badge.clock"
               {...(day === "" && field.need ? { detail: mark ?? gt`Choose` } : {})}
               day={day === "" ? null : day}
               zone={context.zone ?? null}

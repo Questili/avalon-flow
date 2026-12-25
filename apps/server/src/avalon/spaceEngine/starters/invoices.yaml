@@ -1116,14 +1116,13 @@ screens:
         list: invoices,
         where: "owing = 'yes'",
         show: [number, what, client, status, due_on, days_late, owed],
-        as: [rows, table, calendar],
+        as: [rows, calendar],
         on: due,
         sort: due_on,
         total: owed,
       }
     drafts:
       {
-        instead_of: open,
         words: Drafts,
         list: invoices,
         where: "stage = 'draft'",
@@ -1132,7 +1131,6 @@ screens:
       }
     paid:
       {
-        instead_of: open,
         words: Paid,
         list: invoices,
         where: "status = 'paid'",
@@ -1140,12 +1138,10 @@ screens:
         sort: -issued,
       }
     all: {
-        instead_of: open,
         words: All invoices,
         list: invoices,
         # No total: void and draft ones are in it, and what they come to was never billed.
         show: [number, what, client, status, issued, due_on, owed, total],
-        as: [rows, table],
       }
     quotes:
       {
@@ -1157,7 +1153,6 @@ screens:
       }
     accepted:
       {
-        instead_of: quotes,
         words: Ready to invoice,
         list: quotes,
         where: "left_to_invoice = 'yes'",
@@ -1165,7 +1160,6 @@ screens:
       }
     all_quotes:
       {
-        instead_of: quotes,
         words: All quotes,
         list: quotes,
         show: [number, what, client, stage, valid_until, total],
@@ -1183,7 +1177,6 @@ screens:
       }
     receipts:
       {
-        instead_of: advances,
         words: Receipts,
         list: receipts,
         show: [number, dated, stage, paid, in_advance],
@@ -1207,6 +1200,7 @@ screens:
             credited,
             what,
             client,
+            bill_to_email,
             project,
             quote,
             issued,
@@ -1507,6 +1501,7 @@ examples:
   - say: You take 9,000 off Kaveri's 59,000 invoice with a credit note. It owes 50,000. Voiding the credit note puts it back to 59,000. An issued credit note stays when the invoice itself is voided, and nothing is owed on that one whatever is credited.
     today: 2026-12-22
     me: rhea
+    people: { rhea: owner }
     steps:
       - { add: clients, as: kaveri, with: { name: Kaveri Foods } }
       - {
@@ -1564,6 +1559,7 @@ examples:
   - say: Kaveri sends a 15,000 advance on 17 December. Using it on an invoice lowers what it owes, but the money is counted once.
     today: 2027-01-10
     me: rhea
+    people: { rhea: owner }
     steps:
       - { add: clients, as: kaveri, with: { name: Kaveri Foods, terms_days: 15 } }
       - { add: clients, as: orbit, with: { name: Orbit Dental } }
@@ -1673,6 +1669,7 @@ examples:
   - say: Lumen accepts a 1,062,000 quote. It asks for an invoice until one is made. A second quote is past its last day, and once void it counts nowhere.
     today: 2026-12-22
     me: rhea
+    people: { rhea: owner }
     steps:
       - { add: clients, as: lumen, with: { name: Lumen Grove } }
       - { add: projects, as: app, with: { name: Booking app, client: lumen } }
@@ -1701,6 +1698,8 @@ examples:
       - { expect: { q.left_to_invoice: "yes", quotes_waiting: 0, q.done: true } }
       - { add: quotes, as: gone, with: { what: Extras, project: app, typed_total: 700 } }
       - { move: gone, by: void }
+      - { move: gone, by: restore }
+      - { move: gone, by: void }
       - { expect: { app.awaiting_answer: 0, app.quoted: 1062000 } }
       - {
           add: invoices,
@@ -1720,6 +1719,7 @@ examples:
   - say: You find a wrong amount on an issued invoice. Correcting it needs your tap, and it can't go below what was already paid.
     today: 2026-12-22
     me: rhea
+    people: { rhea: owner }
     steps:
       - {
           add: invoices,
@@ -1938,6 +1938,7 @@ examples:
   - say: You void a wrong receipt and make another. Only the one that stands counts, and money with a receipt can't be taken back until you void the receipt.
     today: 2026-12-22
     me: rhea
+    people: { rhea: owner }
     steps:
       - { add: clients, as: kaveri, with: { name: Kaveri Foods } }
       - { add: advances, as: adv, with: { client: kaveri, amount: 100, paid_on: 2026-12-10 } }
@@ -2222,6 +2223,7 @@ examples:
   - say: Turning an accepted quote into an invoice copies its lines and currency once, and refuses a second time.
     today: 2026-12-22
     me: rhea
+    people: { rhea: owner }
     steps:
       - { add: clients, as: nw, with: { name: Northwind Robotics } }
       - { add: quotes, as: q, with: { currency: USD, what: Robot UI, client: nw, tax_percent: 10 } }
@@ -3012,6 +3014,7 @@ examples:
   - say: After an invoice is sent you can still put right its tax, its due day, its name and its project. What it comes to stays the same.
     today: 2026-12-22
     me: rhea
+    people: { rhea: owner }
     steps:
       - { add: clients, as: lumen, with: { name: Lumen Grove } }
       - { add: projects, as: app, with: { name: Booking app, client: lumen } }
@@ -3275,4 +3278,49 @@ examples:
               a.is_one_rate: "no",
               a.first_tax_name: Consumption tax,
             },
+        }
+  - say: Meera leads the project, so she drafts its quote and its invoice. Rhea sends them. Dev keeps the books, and records what was paid.
+    today: 2026-12-22
+    me: rhea
+    people:
+      {
+        rhea: owner,
+        meera: [project_lead, projects/project_lead, clients/sales],
+        dev: [bookkeeper, clients/sales],
+      }
+    steps:
+      - { add: clients, as: orbit, with: { name: Orbit Dental } }
+      - { add: projects, as: site, with: { name: Website, client: orbit, people: [meera] } }
+      - {
+          add: quotes,
+          as: q,
+          with: { what: Website, client: orbit, project: site, typed_total: 900 },
+          who: meera,
+        }
+      - { edit: q, with: { typed_total: 1000 }, who: meera }
+      - { move: q, by: send, with: { dated: 2026-12-22, valid_until: 2027-01-22 } }
+      - { move: q, by: accept }
+      - { move: q, by: not_accepted }
+      - { move: q, by: accept }
+      - {
+          add: invoices,
+          as: inv,
+          with: { what: Website, client: orbit, project: site, typed_total: 900 },
+          who: meera,
+        }
+      - { edit: inv, with: { typed_total: 1000 }, who: meera }
+      - { move: inv, by: issue, with: { issued: 2026-12-22 } }
+      - {
+          add: payments,
+          as: p,
+          with:
+            { invoice: inv, how: money received, amount: 900, arrived: 900, paid_on: 2026-12-22 },
+          who: dev,
+        }
+      - { reverse: p, who: dev }
+      - {
+          add: payments,
+          with:
+            { invoice: inv, how: money received, amount: 1000, arrived: 1000, paid_on: 2026-12-22 },
+          who: dev,
         }

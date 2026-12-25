@@ -226,6 +226,11 @@ kinds:
     moves:
       return_it: {from: [out], to: back}
     done: "stage = 'back'"
+screens:
+  home:
+    do: {buttons: [add loans]}
+    out: {list: loans, where: "stage = 'out'", show: [item, borrower]}
+    back: {list: loans, where: "stage = 'back'", show: [item, borrower]}
 examples:
   - say: Borrow an item and return it
     today: 2026-12-22
@@ -769,7 +774,7 @@ it.effect(
           arguments: { space: "loans" },
         }),
       ).body as { result: string; next: string };
-      assert.strictEqual(checked.result, "passed");
+      assert.strictEqual(checked.result, "passed", JSON.stringify(checked));
       assert.include(checked.next, "tap");
 
       // Nothing went live yet: publishing stays in Avalon Flow.

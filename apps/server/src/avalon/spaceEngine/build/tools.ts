@@ -2,6 +2,7 @@ import {
   AvalonChatError,
   AvalonCurrency,
   type AvalonEngineCheckReport,
+  AvalonEngineHardLine,
   AvalonEngineProblemLine,
   AvalonOrgId,
   AvalonPersonId,
@@ -216,6 +217,7 @@ export const SpaceCheckResult = Schema.Struct({
   problems: Schema.optional(Schema.Array(AvalonEngineProblemLine)),
   notices: Schema.optional(Schema.Array(Schema.String)),
   unchecked: Schema.optional(Schema.Array(Schema.String)),
+  hard: Schema.optional(Schema.Array(AvalonEngineHardLine)),
   next: Schema.String,
 });
 
@@ -1004,7 +1006,7 @@ const enrichCheckProblem = (
     return {
       ...one,
       fits: [
-        'examples: [{say: "...", today: "2026-12-22", steps: [{add: kind, as: a, with: {...}}, {expect: {a.done: false}}]}]',
+        'examples: [{say: "...", today: "2026-12-22", me: ravi, people: {ravi: <role>}, steps: [{add: kind, as: a, with: {...}}, {expect: {a.done: false}}]}]',
       ],
     };
   if (one.place.endsWith("examples") && /refused by (\w+), the story says (\w+)/i.test(one.say))
@@ -1056,9 +1058,10 @@ const checked = ({
   problems,
   notices,
   unchecked,
+  hard = [],
 }: Pick<
   AvalonEngineCheckReport,
-  "result" | "problems" | "notices" | "unchecked"
+  "result" | "problems" | "notices" | "unchecked" | "hard"
 >): typeof SpaceCheckResult.Type => {
   const told = notices.filter((line) => !TELLS_NOTHING_TO_DO.test(line));
   const left = unchecked.filter((line) => !TELLS_NOTHING_TO_DO.test(line));
@@ -1067,9 +1070,14 @@ const checked = ({
     ...(problems.length ? { problems: problems.map(enrichCheckProblem) } : {}),
     ...(told.length ? { notices: told } : {}),
     ...(result === "unfinished" && left.length ? { unchecked: left } : {}),
+    ...(hard.length ? { hard } : {}),
     next:
       result === "passed"
-        ? "Run space_publish_ask next."
+        ? hard.length === 0
+          ? "Run space_publish_ask next."
+          : hard.every((one) => one.before)
+            ? "Run space_publish_ask next. What is under hard was so before this change: leave it unless they ask."
+            : `It works, but people will find what is under hard difficult. Fix each line that isn't what they asked for in one space_draft call and run space_check again. Once only those are left, run space_publish_ask.${hard.some((one) => one.before) ? " Leave lines with before: true. They were so already." : ""}`
         : result === "failed"
           ? "Fix every problem and add the suggested examples (check their expected answers) in one space_draft call, then run space_check again."
           : unchecked.some((one) => /ran out of time/i.test(one))

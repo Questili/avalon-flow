@@ -2714,11 +2714,15 @@ it.effect(
           },
         },
         {
-          name: "a search at a ref",
+          name: "a search at a ref, which GitHub can only make in the default branch",
           who: "zoya",
-          args: { repo: APP, search: "late", ref: "release/1" },
-          refused: refusal(READ_REFUSAL.searchRef),
-          unchecked: true,
+          args: { repo: APP, search: "lateAfter eta", ref: "release/1" },
+          answer: {
+            repo: APP,
+            ref: "the default branch",
+            matches: [{ path: "src/alerts/late.ts", fragments: [late.trimEnd()] }],
+            next: READ_NEXT.foundAt("release/1"),
+          },
         },
         {
           name: "words GitHub can't take as a search, told apart from a repo not indexed",

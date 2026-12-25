@@ -66,6 +66,11 @@ export const beyondAsked = (
     if (isNew && path !== "" && path !== "kinds" && !path.startsWith("kinds.")) return undefined;
     // A new link names the Space it goes to.
     if (path.startsWith("uses.") && was === undefined && same(now, {})) return undefined;
+    // Saying that a role isn't shown the new part gives nobody anything.
+    if (/^roles\..+\.hides$/.test(path) && Array.isArray(now))
+      return now.every((one) => names.has(one) || (Array.isArray(was) && was.includes(one)))
+        ? undefined
+        : path;
     // What a role may do is never widened here, only what it is shown of the new part.
     const joins = !path.startsWith("roles.") || path.endsWith(".show");
     if (joins && Array.isArray(was) && Array.isArray(now)) {

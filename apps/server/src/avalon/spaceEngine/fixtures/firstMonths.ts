@@ -86,12 +86,13 @@ examples:
   - say: Whoever moves in later is asked when it is sent again, and nobody is asked twice.
     today: 2026-12-02
     me: zoya
+    people: {ana: resident}
     steps:
       - {add: flats, as: a, with: {number: "1", owner: ana, dues: 100}}
       - {add: notices, as: n, with: {name: Lift, read_by: 2026-12-08}}
       - {add: receipts, as: r, with: {notice: n, flat: a}}
       - {expect: {r.done: false, n.not_read: 1}}
-      - {move: r, by: mark_read}
+      - {move: r, by: mark_read, who: ana}
       - {expect: {r.done: true, n.not_read: 0}}
       - {add: flats, as: b, with: {number: "2", owner: ben, dues: 0}}
       - {move: n, by: send}
@@ -156,26 +157,27 @@ examples:
   - say: November is closed. A raise, a late entry and a correction leave it as it was, until it is opened again.
     today: 2026-11-30
     me: zoya
+    people: {dev: books, rhea: team}
     steps:
       - {add: people, as: ana, with: {name: Ana, rate: 10}}
       - {add: people, as: ben, with: {name: Ben, rate: 20}}
-      - {add: months, as: nov, with: {name: November, starts: 2026-11-01, ends: 2026-11-30}}
-      - {add: hours, as: logo, with: {what: Logo, who: ana, spent: 3}}
-      - {add: hours, as: site, with: {what: Site, who: ana, spent: 1}}
-      - {edit: site, with: {who: ben}}
+      - {add: months, as: nov, with: {name: November, starts: 2026-11-01, ends: 2026-11-30}, who: dev}
+      - {add: hours, as: logo, with: {what: Logo, who: ana, spent: 3}, who: rhea}
+      - {add: hours, as: site, with: {what: Site, who: ana, spent: 1}, who: rhea}
+      - {edit: site, with: {who: ben}, who: rhea}
       - {expect: {nov.worked: 4, nov.worth: 50, nov.done: false, site.amount: 20}}
       - {day: 2026-12-03}
-      - {move: nov, by: close}
+      - {move: nov, by: close, who: dev}
       - {edit: ana, with: {rate: 15}}
       - {refuse: {add: hours, with: {what: Late, who: ana, day: 2026-11-01, spent: 1}}, because: closed}
       - {refuse: {edit: logo, with: {spent: 2}}, because: closed}
       - {refuse: {reverse: logo}, because: closed}
-      - {move: logo, by: bill}
-      - {add: hours, as: dec, with: {what: Call, who: ana, day: 2026-12-01, spent: 2}}
+      - {move: logo, by: bill, who: dev}
+      - {add: hours, as: dec, with: {what: Call, who: ana, day: 2026-12-01, spent: 2}, who: rhea}
       - {refuse: {edit: dec, with: {day: 2026-11-30}}, because: closed}
       - {expect: {nov.worked: 4, nov.worth: 50, nov.done: true, dec.amount: 30, logo.amount: 30}}
-      - {move: nov, by: reopen}
-      - {edit: logo, with: {spent: 2}}
+      - {move: nov, by: reopen, who: dev}
+      - {edit: logo, with: {spent: 2}, who: rhea}
       - {expect: {nov.worked: 3, nov.worth: 40}}
 `;
 /** What a stylist earned is kept at the share of that day. The desk finishes visits and never sees it. */
@@ -225,17 +227,18 @@ examples:
   - say: Ana's share goes up in December. What she earned in November stays.
     today: 2026-11-20
     me: zoya
+    people: {dev: desk}
     steps:
       - {add: stylists, as: ana, with: {name: Ana, person: ana, share: 40}}
-      - {add: visits, as: bea, with: {client: Bea, stylist: ana, starts: "2026-11-20T10:00", minutes: 30, price: 100}}
+      - {add: visits, as: bea, with: {client: Bea, stylist: ana, starts: "2026-11-20T10:00", minutes: 30, price: 100}, who: dev}
       - {refuse: {add: visits, with: {client: Cy, stylist: ana, starts: "2026-11-20T10:29", minutes: 30, price: 100}}, because: apart}
-      - {add: visits, as: cy, with: {client: Cy, stylist: ana, starts: "2026-11-20T10:30", minutes: 30, price: 100}}
+      - {add: visits, as: cy, with: {client: Cy, stylist: ana, starts: "2026-11-20T10:30", minutes: 30, price: 100}, who: dev}
       - {expect: {bea.done: false, earned: 0}}
-      - {move: bea, by: finish}
+      - {move: bea, by: finish, who: dev}
       - {day: 2026-12-01}
       - {edit: ana, with: {share: 50}}
-      - {add: visits, as: di, with: {client: Di, stylist: ana, starts: "2026-12-01T10:00", minutes: 30, price: 100}}
-      - {move: di, by: finish}
+      - {add: visits, as: di, with: {client: Di, stylist: ana, starts: "2026-12-01T10:00", minutes: 30, price: 100}, who: dev}
+      - {move: di, by: finish, who: dev}
       - {expect: {bea.earned: 40, di.earned: 50, bea.done: true, earned: 90, "earned in 2026-11": 40}}
 `;
 /** The cheapest supplier as a link, and a correction to a closed month that goes into the open one. */

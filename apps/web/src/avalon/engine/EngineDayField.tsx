@@ -1,7 +1,7 @@
 import { avalonWorkDayOf } from "@t3tools/client-runtime/avalon/avalonWork";
 import { formatAvalonWhen } from "@t3tools/contracts";
 import { useGT, useLocale } from "gt-react";
-import { CalendarIcon } from "lucide-react";
+import { ChevronDownIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
 import { Button } from "../../components/ui/button";
@@ -48,7 +48,6 @@ export function EngineDayField(props: {
           />
         }
       >
-        <CalendarIcon aria-hidden />
         <span className="min-w-0 flex-1 truncate text-start">
           {value === ""
             ? gt`Pick a day`
@@ -57,6 +56,7 @@ export function EngineDayField(props: {
                 locale,
               })}
         </span>
+        <ChevronDownIcon aria-hidden className="-me-1 size-3.5 shrink-0 opacity-70" />
       </PopoverTrigger>
       <PopoverPopup
         ref={popup}

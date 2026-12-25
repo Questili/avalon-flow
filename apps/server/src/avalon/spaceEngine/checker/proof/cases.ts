@@ -57,7 +57,11 @@ kinds:
     title: amount
     fields: { stay: { type: link, to: stays, need: true }, amount: { type: money, need: true } }
     same: [stay, amount]
-figures: { taken: "sum(payments.amount)" }`,
+figures: { taken: "sum(payments.amount)" }
+screens:
+  home:
+    stays: { list: stays, show: [dog, stage] }
+    payments: { list: payments, show: [stay, amount] }`,
     ],
     bounds: { most: { stays: 1, payments: 2 }, values: { "payments.amount": [100, 200] } },
     faults: [],
@@ -712,7 +716,8 @@ kinds:
     fields: { name: { type: text, need: true } }
     stages: { open: {}, over: {} }
     moves: { end: { from: [open], to: over } }
-    done: "stage = 'over'"`,
+    done: "stage = 'over'"
+screens: { home: { all: { list: classes, show: [name, stage] } } }`,
     ],
     spaces: [
       `
@@ -724,7 +729,8 @@ kinds:
     fields: { name: { type: text, need: true }, level: { type: choice, of: [first, next], need: true } }
     stages: { open: {}, over: {} }
     moves: { end: { from: [open], to: over } }
-    done: "stage = 'over'"`,
+    done: "stage = 'over'"
+screens: { home: { all: { list: classes, show: [name, stage] } } }`,
     ],
     bounds: { most: { classes: 1 } },
     faults: [],
@@ -786,7 +792,8 @@ kinds:
     fields: { state: { type: choice, of: [fine, torn], need: true } }
     stages: { out: { locks: true }, back: { locks: true } }
     moves: { give_back: { from: [out], to: back } }
-    done: "stage = 'back'"`,
+    done: "stage = 'back'"
+screens: { home: { all: { list: loans, show: [state, stage] } } }`,
     ],
     spaces: [
       `
@@ -799,7 +806,8 @@ kinds:
     only_if: { say: "We lend no torn books.", is: "state = 'fine'" }
     stages: { out: { locks: true }, back: { locks: true } }
     moves: { give_back: { from: [out], to: back } }
-    done: "stage = 'back' and state = 'fine'"`,
+    done: "stage = 'back' and state = 'fine'"
+screens: { home: { all: { list: loans, show: [state, stage] } } }`,
     ],
     bounds: { most: { loans: 1 } },
     faults: ["finish kinds.loans.stages.back", "finish kinds.loans.stages.out"],
@@ -954,7 +962,8 @@ kinds:
     fields: { what: { type: text, need: true } }
     stages: { new: {}, held: {}, sent: {} }
     moves: { hold: { from: [new], to: held }, release: { from: [held], to: sent }, send: { from: [new], to: sent } }
-    done: "stage = 'sent'"`,
+    done: "stage = 'sent'"
+screens: { home: { all: { list: orders, show: [what, stage] } } }`,
     ],
     spaces: [
       `
@@ -966,7 +975,8 @@ kinds:
     fields: { what: { type: text, need: true } }
     stages: { new: {}, held: {}, sent: {} }
     moves: { release: { from: [held], to: sent }, send: { from: [new], to: sent } }
-    done: "stage = 'sent'"`,
+    done: "stage = 'sent'"
+screens: { home: { all: { list: orders, show: [what, stage] } } }`,
     ],
     bounds: { most: { orders: 1 } },
     faults: [],

@@ -11,6 +11,8 @@ import { readCompany, type Read } from "./read.ts";
 import { inOrder, narrowed, search } from "./search.ts";
 import { touchedBy, type Touched } from "./touched.ts";
 import { unlockedMoney } from "./unlocked.ts";
+import { usable } from "./usable.ts";
+import type { Hard } from "./walk.ts";
 import { yaml } from "../yaml.ts";
 
 type Line = CheckReport["problems"][number];
@@ -95,6 +97,7 @@ export function checkOnce(
   const problems: Line[] = [];
   const notices: string[] = [];
   const unchecked: string[] = [];
+  let hard: ReadonlyArray<Hard> = [];
   let states = 0;
   let finished = true;
   const known = ask.depth === "full" ? ofThisSearch(opts.known) : [];
@@ -117,6 +120,7 @@ export function checkOnce(
           : []),
       ]),
     ],
+    ...(hard.length ? { hard: hard.slice(0, MOST_LINES) } : {}),
     states,
     ms: Math.round(performance.now() - started),
     engine: ENGINE_ID,
@@ -143,7 +147,7 @@ export function checkOnce(
   // Without a live version to stand on, everything is new and has to be shown.
   const byHand = ask.byHand === true && before.length > 0;
   const live = before.length ? readCompany(before, []) : undefined;
-  of = 8 + Object.keys(c.kinds).length + Object.keys(c.roles).length;
+  of = 9 + Object.keys(c.kinds).length + Object.keys(c.roles).length;
 
   step("Playing the examples");
   // One untrue live, in a Space this leaves as it is, says nothing about this.
@@ -178,6 +182,17 @@ export function checkOnce(
     add("examples", "There are no examples. Add at least one an owner can agree with.");
 
   for (const { at, say } of unlockedMoney(c, live?.c, ask.written)) add(at, say);
+  step("Opening it as each of its people");
+  const made = inOrder([...before, ...(ask.was ?? [])]);
+  const was = made.length === before.length ? live : readCompany(made, []);
+  const met = usable({ now, sources, was, made, byHand });
+  hard = met.hard;
+  for (const { at, say } of met.block) add(at, say);
+  if (met.block.length) {
+    stopped("The full search waits until people can use it.");
+    return { report: report() };
+  }
+
   if (before.length && !live)
     stopped(
       "The version that is live now can't be read by this engine, so the two were not compared.",
@@ -200,7 +215,7 @@ export function checkOnce(
         ? `${asLive.length} kinds of record haven't changed since they went live, so they were tried only together with what changed.`
         : `${asLive.join(", ").replaceAll("_", " ")}: unchanged since they went live, so they were tried only together with what changed.`,
     );
-  if (touched) of = 8 + touched.kinds.size + Object.keys(c.roles).length;
+  if (touched) of = 9 + touched.kinds.size + Object.keys(c.roles).length;
   const found =
     had === undefined
       ? search({

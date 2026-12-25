@@ -25,6 +25,7 @@ import {
   movesIn,
   setLabel,
   stringList,
+  takenIn,
 } from "./yamlParts.ts";
 
 export type PlannedStageMove = AvalonEngineAdjustStageMove & { readonly kind: string };
@@ -469,6 +470,9 @@ export function rewriteSpaceBody(input: {
                         const info = replacement ? moveInfo.get(replacement) : undefined;
                         if (replacement && info && (cur === undefined || info.from.includes(cur))) {
                           step.set("by", replacement);
+                          const { who } = takenIn(doc, ex, kindName, replacement, [step]);
+                          if (who === undefined) step.delete("who");
+                          else step.set("who", who);
                           goes(alias, targetStage);
                           rewritten.push(step);
                         }

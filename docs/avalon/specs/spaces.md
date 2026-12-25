@@ -27,7 +27,7 @@ client or a task is. If one ever has to, the design has failed.
 | Role            | What its holders see, are shown and may do. Nothing listed means nothing seen.                                                                                                             |
 | `holds`         | The Spaces kept inside this one, as tabs in one place.                                                                                                                                     |
 | Asleep          | Live and checked with the rest, but met by nobody until an owner wants it. It has no records.                                                                                              |
-| Example         | A short story with the answers the owner expects.                                                                                                                                          |
+| Example         | A short story with the answers the owner expects, and who takes each step.                                                                                                                 |
 
 ## Decisions, and why
 
@@ -80,6 +80,22 @@ an id alone shows that two tasks share a client.
 **The apps draw with their own components.** A definition can't choose a colour, a size or a layout.
 `spaceLook` turns a page into roles such as "main button" and "late", and each app maps those to the
 components it already has, so a Space looks like the rest of the app on iPhone, Android and web.
+
+**A page is laid out by the engine, and what it can't mend is refused.** A screen's lists are
+tabs in one row with its charts, and the open one is all there is below; only a record's own page keeps
+its parts apart. A long record or form folds. The less a definition says about layout, the less it can
+get wrong. `instead_of` and other views are still read where a live definition says them, and refused
+in a draft (`build/retired.ts`). `checker/ease.ts` then measures the pages as `spaceLook` draws them, so it judges what people get and not how the file
+is written, and no rule in it knows what a record is about.
+
+**A record past its first stage always says so.** Its page does, and so does its row in any list that
+can hold more than one stage, for whoever may read it. Only a word that can't be the same at another
+stage takes its place (`service/stageSaid.ts`): "Overdue" stands for issued, while "On track" would
+hide that a project is on hold. A list the engine makes itself, as a client's invoices, goes by the same
+rule, so one record reads alike wherever it is listed.
+
+**What waits on someone who may only look falls to the owners.** It goes by what their roles let them
+do at the record's stage (`waits/answers.ts`), so nobody has a badge they can't bring down.
 
 **An imported number is given at the step where the app would give one.** A company's old invoices keep
 their numbers. No command can carry a number: an import sends them beside its commands
@@ -278,6 +294,7 @@ check at a time, with time and memory caps, streaming progress as it goes.
 | Names, types, currencies      | Formulas that can't mean anything, or a new money figure with no example                                                                                                                                                                                                                                                                                          |
 | Examples                      | A definition that disagrees with what the owner said, or a Space with no examples                                                                                                                                                                                                                                                                                 |
 | Money left open               | A new kind whose amounts are added up while anyone who may edit one can still change them: not posted, with no stage, parent or closing. An example that edits each such amount shows it is meant (`checker/unlocked.ts`)                                                                                                                                         |
+| Pages people can use          | Two things that read the same, rows nobody can tell apart, a record no page leads to, no page at all, a red number that never goes down, or a first day with nothing to begin. On a live Space, only what the change makes worse                                                                                                                                  |
 | Against the live version      | Dropped kinds, stages or choices, changed field types, flipped `posted`, or live records that wouldn't fit when going back to an earlier version                                                                                                                                                                                                                  |
 | Exploring small worlds        | Records that can never reach `done` or only by rewriting the past, a total that changes with paging, a period that drops or double-counts a record, a posted sum that moves without an add or reversal, a posted duplicate accepted or refused instead of asked about, a wait naming nobody, a live record left stuck by a new version, or a part nothing can use |
 | Role proof and role checks    | Hidden records changing what a role sees, what the app fills in for it, or what a refusal tells it                                                                                                                                                                                                                                                                |
@@ -349,6 +366,37 @@ on the formulas:
   hidden records that hold up visible ones). Any unfollowed combinations or unexamined states make
   the check `unfinished`.
 
+### Whether people can do their job in it
+
+Every rule can hold in a Space nobody can work in. So before the long search, `checker/usable.ts` asks
+whether its people could use it. What it refuses is known in a moment.
+
+- **Its pages** (`checker/ease.ts`), as each role is drawn them on the first day, in use and full. A full
+  page is the examples told many times over, so rows are proven alike only within one telling. Where each
+  example adds just one, rows alike across two of them are told. A red number, on whichever Space's page,
+  is worked out again long after: one that has gone down by then, or shown for a day or a month, is right.
+  One that only a change to the finished records themselves would bring down is told.
+- **Its examples, held to what they say.** `people` says what each person in one holds and `who` takes a
+  step. `checker/stories.ts` replays the example and asks, before each such step, whether that person's
+  role allows it and whether a page they are drawn has a button for it. Each role that does anything
+  needs one example of its job. Without `who`, a step is an owner's, as every step once was: that is how
+  a Space could pass while nobody but an owner could finish anything in it.
+- **A new field has to be good for something** (`checker/unread.ts`). One that no page or print shows and
+  no formula or automation reads on that kind is refused. One that something reads, or that only a role isn't shown, is
+  told: `hides`, beside a role's `show`, says that leaving it out is meant.
+- **What is only likely to be wrong** (`checker/walk.ts`) is told to whoever builds it, as `hard` in the
+  report: a step only an owner has, an add nobody may correct, a wait on someone without the step that
+  ends it, a count of more than its reader can act on. Any of these may be meant, so none stops a Space,
+  and no owner is shown them. An example where an `owner` takes the step says that it is meant.
+
+Two things are never refused here, only told as `hard`:
+
+- **What was so already** in the live version, or in the version or ready-made Space it was made from. A
+  Space from before these rules still takes an urgent fix, even when a new example is the first to come
+  to an old gap.
+- **What an owner changes by hand in Settings.** They decide, and nobody is there to write the example or
+  the list this would ask for.
+
 ### What "passed" means
 
 A check (`checker/full.ts`) ends as `passed`, `failed` or `unfinished`. Limits count situations,
@@ -369,7 +417,11 @@ and memory caps are only hard stops against a hang or runaway memory, and trippi
   whole company to confirm or expand the cut; an unresolved suspect makes the check `unfinished`.
 - Every example passed, every reachable planted mistake was caught (including `done` tested at every
   stage), and SQL matched the in-memory reader on every checked state.
-- Every page the examples lead to could be drawn and sent, for an owner and for each role.
+- Every page the examples lead to could be drawn and sent, for an owner and for each role, as somebody in
+  the examples who has records there, and nothing on them is refused as too hard to use. No check can
+  tell that a word means nothing to its readers, that nobody knows an answer yet, or that a list can
+  never fill for one role.
+- Everyone an example names could take the steps it gives them, and each role that does anything has one.
 
 **`unfinished` is never `passed`, and cannot be published.** Everything left out is listed under
 `unchecked`. A quick check always returns `unfinished`. A new engine fingerprint (`ENGINE_ID`) makes
@@ -457,8 +509,10 @@ goes by, what is live, and the ready-made one now. `build/newer.ts` makes that a
   Where nothing was written down, it is the shipped text nearest to version 1, of those with all their
   kinds, steps, moves and fields still in it (`starters/before` holds the older ones). A wrong guess is
   safe because whatever differs from it counts as theirs: it keeps too much, or offers again what they
-  took out, and the card shows that. What they may have put back to an older shipped wording is replaced,
-  and the card names it. If none is all there, nothing is offered.
+  took out, and the card shows that. What they may have put back to an older shipped wording is replaced.
+  The card names it only when something else of theirs says they began with the later text, as a change
+  named that nobody made costs more trust than one missed: the card lists every change anyway. If no text
+  is all there, nothing is offered.
 - **What an owner changed is held whole where halves would mislead:** a role's rights on a kind, a test and
   its words, and a list there was none of before, since no list may mean everything. An example of theirs
   holds back what would make it untrue.

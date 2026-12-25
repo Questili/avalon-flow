@@ -206,7 +206,6 @@ screens:
       }
     all_statements:
       {
-        instead_of: waiting,
         words: All statements,
         list: statements,
         show: [account, starts, ends, closing, stage],
@@ -222,7 +221,6 @@ screens:
       }
     all_lines:
       {
-        instead_of: lines,
         words: All confirmed lines,
         list: bank_lines,
         where: "kept = 'yes'",
