@@ -1013,6 +1013,27 @@ export const mentionsMe = (node: Node | undefined) => {
 export const nameOf = (node: Node | undefined) =>
   node?.op === "field" || node?.op === "value" ? node.name : undefined;
 
+/** The record's own amount a rule holds to nothing: never one inside a sum or through a link. */
+export const heldToNothing = (
+  rule: Node | undefined,
+): ReadonlyArray<Node & { op: "field" | "value" }> => {
+  switch (rule?.op) {
+    case "and":
+    case "or":
+      return [...heldToNothing(rule.a), ...heldToNothing(rule.b)];
+    case "not":
+      return heldToNothing(rule.a);
+    case "cmp": {
+      const isNothing = (one: Node) => one.op === "lit" && one.v === 0;
+      const left = isNothing(rule.b) ? rule.a : isNothing(rule.a) ? rule.b : undefined;
+      if (left?.op !== "value" && left?.op !== "field") return [];
+      return left.ty.t === "money" && left.ty.cur !== "each" ? [left] : [];
+    }
+    default:
+      return [];
+  }
+};
+
 /** Reads other records, so it moves as they are added: a discount off a price never does. */
 const countsOthers = (c: C, kind: CKind, node: Node) =>
   allReads(c, node, kind.name).some((read) => read.steps.some((step) => "down" in step));
