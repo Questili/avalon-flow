@@ -34,6 +34,7 @@ import { CANT_POST } from "./LevelGate.ts";
 import * as AvalonLevels from "./AvalonLevels.ts";
 import { CHECK_IT, outsideStamp, renderSource } from "./OutsideContent.ts";
 import { turnThreadSql } from "./turnThread.ts";
+import { yesNo } from "../widgets/choiceCard.ts";
 
 /*
  * A turn private to one person (their own mailbox), or an owner-only turn after outside text, posts
@@ -115,7 +116,7 @@ export const holdPrivateShare = Effect.fn("AvalonPrivateShare.hold")(function* (
       question: cutText(`Send this to ${toName}?`, 200),
       whileOpen: cutText(from, 600),
       detail: text,
-      options: actions.map(({ label }) => ({ label })),
+      options: yesNo(actions),
       actions,
       untilAnswered: true,
       forChat: true,

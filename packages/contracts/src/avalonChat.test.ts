@@ -395,6 +395,13 @@ const samples = {
   AvalonChatSummary: [
     summary,
     { ...summary, lastMessage: null, working: true, activeWakeups: [activeWakeup] },
+    {
+      ...summary,
+      lastMessage: null,
+      working: true,
+      stalledSince: at,
+      activeWakeups: [activeWakeup],
+    },
     { ...summary, lastPreview: { gist: "Approve the venue deposit", brief: false } },
     {
       ...summary,

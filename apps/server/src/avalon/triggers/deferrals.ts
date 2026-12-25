@@ -628,7 +628,10 @@ export const makeDeferralStarter = Effect.gen(function* () {
   });
 });
 
-/** The asked card's words under its title: what a tap does, and why Avalon won't or can't start it. */
+/**
+ * The asked card's words under its title. `text`, for older apps, also names the taps; `note` is
+ * only why Avalon won't or can't start it, since the buttons say the rest.
+ */
 export function askCopy(input: {
   readonly dueAt: number;
   readonly now: number;
@@ -645,10 +648,9 @@ export function askCopy(input: {
       : input.startable
         ? ` I won't start it on my own: ${input.why.join("; ")}.`
         : ` I can't start it now: ${input.why.join("; ")}.`;
-  const note = taps + reason;
   return {
-    text: `Due at ${ownerTime(input.dueAt, input.now, input.clock)}. ${note}${lateNote(input.dueAt, input.now, input.clock)}`,
-    note,
+    text: `Due at ${ownerTime(input.dueAt, input.now, input.clock)}. ${taps}${reason}${lateNote(input.dueAt, input.now, input.clock)}`,
+    note: reason.trim(),
     ...(isLate(input.dueAt, input.now) ? { lateSince: iso(input.dueAt) } : {}),
   };
 }

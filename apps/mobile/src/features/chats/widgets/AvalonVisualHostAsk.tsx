@@ -1,3 +1,4 @@
+import { AVALON_CARD_BAR_COPY } from "@t3tools/client-runtime/avalon/avalonCardBar";
 import { AVALON_VISUAL_HOSTS } from "@t3tools/client-runtime/avalon/avalonConnections";
 import {
   AVALON_RETRY,
@@ -8,9 +9,10 @@ import { useAvalonHostAskArmed } from "@t3tools/client-runtime/avalon/react/aval
 import { avalonVisualHostUnicode } from "@t3tools/shared/avalonVisual";
 import { T, useGT, Var, useMessages } from "gt-react-native";
 import { type ComponentRef, useRef, useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
+import { Button } from "../../../components/ui/Button";
 import { MOBILE_MONO_FONT_FAMILIES } from "../../../lib/fontFamilies";
 import { avalonAllowTap } from "./avalonRefusal";
 
@@ -85,33 +87,23 @@ export function AvalonVisualHostAsk(props: {
           {problem.text}
         </Text>
       )}
-      <View className="flex-row flex-wrap items-center gap-x-4">
+      <View className="flex-row flex-wrap items-center gap-2">
         {tap === null ? null : (
-          <Pressable
-            accessibilityRole="button"
-            disabled={allowing || !settled}
+          <Button
+            size="compact"
+            label={tap === "allow" ? gt`Allow for every visual` : m(AVALON_RETRY)}
+            loading={allowing}
+            disabled={!settled}
             onPress={() => void allowHost()}
-            className={`min-h-11 justify-center active:opacity-70${settled ? "" : " opacity-50"}`}
-          >
-            <Text textRole="footnote" className="font-t3-medium text-primary-text">
-              {allowing
-                ? gt`Allowing…`
-                : tap === "allow"
-                  ? gt`Allow for every visual`
-                  : m(AVALON_RETRY)}
-            </Text>
-          </Pressable>
+          />
         )}
-        <Pressable
-          accessibilityRole="button"
+        <Button
+          size="compact"
+          tone="outline"
+          label={m(AVALON_CARD_BAR_COPY.no)}
           disabled={allowing}
           onPress={props.onDecline}
-          className="min-h-11 justify-center active:opacity-70"
-        >
-          <Text textRole="footnote" className="font-t3-medium text-foreground-secondary">
-            {gt`Not now`}
-          </Text>
-        </Pressable>
+        />
       </View>
     </View>
   );

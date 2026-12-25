@@ -26,7 +26,7 @@ const options = [
 ];
 
 describe("an open question on Home", () => {
-  it("says what the agent does on which day, and marks its default", () => {
+  it("says what the agent does on which day", () => {
     const now = new Date(2026, 10, 16, 11, 30).getTime();
     const view = avalonWaitingAskView(
       item({
@@ -39,7 +39,6 @@ describe("an open question on Home", () => {
       now,
     );
     expect(view?.line).toBe("Finance goes with “Draft it” on Wednesday unless you say otherwise.");
-    expect(view?.options.map((option) => option.isDefault)).toEqual([true, false]);
     expect(view?.target).toEqual({ widgetId: "widget-1", revision: 1 });
   });
 
@@ -56,7 +55,6 @@ describe("an open question on Home", () => {
       now,
     );
     expect(view?.line).toBe("Finance won't act on this without you.");
-    expect(view?.options.some((option) => option.isDefault)).toBe(false);
     expect(avalonWaitingAskView(item(undefined), now)).toBeNull();
   });
 

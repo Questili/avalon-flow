@@ -211,7 +211,7 @@ it("shows the warning before the one tap that allows the host", async () => {
   // The phone's translated words are the shared English web shows.
   expect(screen.host.textContent).toContain(AVALON_CARD_COPY.allowHostTitle);
   expect(screen.host.textContent).toContain(AVALON_CARD_COPY.allowHostDetail);
-  expect(screen.buttons()).toEqual([AVALON_CARD_COPY.visualAllowAll, "Not now"]);
+  expect(screen.buttons()).toEqual([AVALON_CARD_COPY.visualAllowAll, "No"]);
   expect(screen.asked).toEqual([]);
   await screen.settle();
   await screen.press(AVALON_CARD_COPY.visualAllowAll);
@@ -222,7 +222,7 @@ it("shows the warning before the one tap that allows the host", async () => {
 it("takes no tap in the first moment after the ask appears, and no tap is kept for later", async () => {
   await using screen = await card(async () => ({ ok: true }));
   expect(screen.disabled(AVALON_CARD_COPY.visualAllowAll)).toBe(true);
-  expect(screen.disabled("Not now")).toBe(false);
+  expect(screen.disabled("No")).toBe(false);
   await screen.press(AVALON_CARD_COPY.visualAllowAll);
   await screen.wait(AVALON_SETTLE_MS - 1);
   await screen.press(AVALON_CARD_COPY.visualAllowAll);
@@ -273,12 +273,12 @@ it("names a look-alike host the way it reads beside the address", async () => {
 
 it("declines at once without allowing anything", async () => {
   await using screen = await card(async () => ({ ok: true }));
-  await screen.press("Not now");
+  await screen.press("No");
   expect(screen.declined()).toBe(1);
   expect(screen.asked).toEqual([]);
 });
 
-it("after a refusal says why and offers only Not now, never Allow again", async () => {
+it("after a refusal says why and offers only No, never Allow again", async () => {
   await using screen = await card(async () => ({
     cause: new AvalonChatError({
       reason: "not_allowed",
@@ -288,8 +288,8 @@ it("after a refusal says why and offers only Not now, never Allow again", async 
   await screen.settle();
   await screen.press(AVALON_CARD_COPY.visualAllowAll);
   expect(screen.host.textContent).toContain("Only the owner can allow hosts.");
-  expect(screen.buttons()).toEqual(["Not now"]);
-  await screen.press("Not now");
+  expect(screen.buttons()).toEqual(["No"]);
+  await screen.press("No");
   expect(screen.declined()).toBe(1);
 });
 
@@ -297,7 +297,7 @@ it("after no answer offers Try again, which asks again in one tap with the warni
   await using screen = await card(async () => ({ cause: new Error("socket closed") }));
   await screen.settle();
   await screen.press(AVALON_CARD_COPY.visualAllowAll);
-  expect(screen.buttons()).toEqual(["Try again", "Not now"]);
+  expect(screen.buttons()).toEqual(["Try again", "No"]);
   expect(screen.host.textContent).toContain(AVALON_CARD_COPY.allowHostDetail);
   await screen.press("Try again");
   expect(screen.asked).toEqual(["tiles.example.com", "tiles.example.com"]);

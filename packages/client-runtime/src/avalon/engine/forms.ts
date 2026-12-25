@@ -151,6 +151,17 @@ export const avalonFormAmount = (
   doable.asks.find((field) => field.type._tag === "money" && !blank(draft[field.name]))?.name ??
   null;
 
+/**
+ * What an open form gains once the company's country is answered on it: its fields were read before
+ * there was a currency, so one nobody chose is the company's own.
+ */
+export const avalonFormSettled = (
+  doable: AvalonEngineDoable,
+  start: AvalonEngineDraft,
+  currency: string | undefined,
+): AvalonEngineDraft =>
+  doable.id === "add" && start.currency === "" && currency !== undefined ? { currency } : {};
+
 const pickedOn = (draft: AvalonEngineDraft, link: string) => {
   const held = draft[link];
   return typeof held === "object" ? (held[0]?.id ?? null) : null;

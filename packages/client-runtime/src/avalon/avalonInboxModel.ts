@@ -21,6 +21,9 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { mSource, msg, type M } from "gt-i18n";
+
+import { formatCompactRelativeElapsed } from "../relativeTime.ts";
 
 import {
   applyAvalonDraft,
@@ -421,8 +424,13 @@ export type AvalonThreadStatus = "needsYou" | "stalled" | "covered" | "quiet";
 
 /** A teammate's answer unanswered this long is stalled. */
 export const AVALON_WAITS_FOR_STALLED_MS = 24 * 60 * 60_000;
-/** An agent's run with nothing new in the chat this long is stalled. */
-export const AVALON_WORK_STALLED_MS = 30 * 60_000;
+/** The host marks a run quiet after two minutes; a long command is often that quiet, so lists wait. */
+const WORK_STALLED_MS = 10 * 60_000;
+
+/** Why a chat or waiting group is stalled: a run with no progress, or someone's unanswered ask. */
+export type AvalonStalledReason =
+  | { readonly kind: "work"; readonly sinceMs: number }
+  | { readonly kind: "waitsFor"; readonly who: string; readonly sinceMs: number };
 
 const STATUS_ORDER: Record<AvalonThreadStatus, number> = {
   needsYou: 0,
@@ -435,8 +443,67 @@ const STATUS_ORDER: Record<AvalonThreadStatus, number> = {
 const avalonThreadStatusOrder = (a: AvalonThreadStatus, b: AvalonThreadStatus) =>
   STATUS_ORDER[a] - STATUS_ORDER[b];
 
+/** The oldest unanswered ask in a `waitsFor` group that has sat at least `AVALON_WAITS_FOR_STALLED_MS`. */
+export function avalonWaitsForStalledReason(
+  group: AvalonWaitsForGroup,
+  now: number,
+): Extract<AvalonStalledReason, { readonly kind: "waitsFor" }> | null {
+  let oldest: number | null = null;
+  for (const item of group.items) {
+    if (item.resolvedAt !== null) continue;
+    const at = Date.parse(item.createdAt);
+    if (!Number.isNaN(at) && (oldest === null || at < oldest)) oldest = at;
+  }
+  return oldest !== null && now - oldest >= AVALON_WAITS_FOR_STALLED_MS
+    ? { kind: "waitsFor", who: group.name, sinceMs: oldest }
+    : null;
+}
+
+/**
+ * Why a chat is stalled, or null while moving, quiet, or waiting on the viewer. Never guesses a
+ * run is stalled without the host's `stalledSince`.
+ */
+export function avalonThreadStalledReason(input: {
+  readonly chat: Pick<AvalonChatSummary, "chatId" | "orgId" | "stalledSince">;
+  readonly waitingCount: number;
+  readonly working: boolean;
+  readonly waitsFor: ReadonlyArray<AvalonWaitsForGroup>;
+  readonly now: number;
+}): AvalonStalledReason | null {
+  if (input.waitingCount > 0) return null;
+  const { chat, now } = input;
+  let oldestAsk: { readonly who: string; readonly sinceMs: number } | null = null;
+  for (const group of input.waitsFor)
+    for (const item of group.items) {
+      if (item.chatId !== chat.chatId || item.orgId !== chat.orgId || item.resolvedAt !== null)
+        continue;
+      const at = Date.parse(item.createdAt);
+      if (!Number.isNaN(at) && (oldestAsk === null || at < oldestAsk.sinceMs))
+        oldestAsk = { who: group.name, sinceMs: at };
+    }
+  if (oldestAsk !== null && now - oldestAsk.sinceMs >= AVALON_WAITS_FOR_STALLED_MS)
+    return { kind: "waitsFor", ...oldestAsk };
+  if (input.working && chat.stalledSince !== undefined) {
+    const sinceMs = Date.parse(chat.stalledSince);
+    if (now - sinceMs >= WORK_STALLED_MS) return { kind: "work", sinceMs };
+  }
+  return null;
+}
+
+/** Short, plain reason a chat or waiting group is stalled, reusing compact elapsed formatting. */
+export function formatAvalonStalledReason(
+  reason: AvalonStalledReason,
+  nowMs: number,
+  resolve: M = mSource,
+): string {
+  const elapsed = formatCompactRelativeElapsed(Math.max(60_000, nowMs - reason.sinceMs), resolve);
+  return reason.kind === "work"
+    ? resolve(msg`No progress for ${{ elapsed }}`)
+    : resolve(msg`${{ who: reason.who }} hasn't answered for ${{ elapsed }}`);
+}
+
 export function avalonThreadStatus(input: {
-  readonly chat: Pick<AvalonChatSummary, "chatId" | "orgId" | "createdAt" | "lastMessageAt">;
+  readonly chat: Pick<AvalonChatSummary, "chatId" | "orgId" | "stalledSince">;
   /** The viewer's own waiting count here (`AvalonInboxRow.waitingCount`). */
   readonly waitingCount: number;
   /** An agent is on it now; pass the paused-aware value where the list has one. */
@@ -446,22 +513,16 @@ export function avalonThreadStatus(input: {
   readonly now: number;
 }): AvalonThreadStatus {
   if (input.waitingCount > 0) return "needsYou";
-  const { chat, now } = input;
-  let oldestAsk: number | null = null;
-  for (const group of input.waitsFor)
-    for (const item of group.items) {
-      if (item.chatId !== chat.chatId || item.orgId !== chat.orgId || item.resolvedAt !== null)
-        continue;
-      const at = Date.parse(item.createdAt);
-      if (!Number.isNaN(at) && (oldestAsk === null || at < oldestAsk)) oldestAsk = at;
-    }
-  if (oldestAsk === null && !input.working) return "quiet";
-  if (oldestAsk !== null && now - oldestAsk >= AVALON_WAITS_FOR_STALLED_MS) return "stalled";
-  if (input.working) {
-    const moved = Date.parse(chat.lastMessageAt ?? chat.createdAt);
-    if (!Number.isNaN(moved) && now - moved >= AVALON_WORK_STALLED_MS) return "stalled";
-  }
-  return "covered";
+  if (avalonThreadStalledReason(input) !== null) return "stalled";
+  const hasWaitsFor = input.waitsFor.some((group) =>
+    group.items.some(
+      (item) =>
+        item.chatId === input.chat.chatId &&
+        item.orgId === input.chat.orgId &&
+        item.resolvedAt === null,
+    ),
+  );
+  return hasWaitsFor || input.working ? "covered" : "quiet";
 }
 
 export const AVALON_THREAD_GROUP_COPY = {

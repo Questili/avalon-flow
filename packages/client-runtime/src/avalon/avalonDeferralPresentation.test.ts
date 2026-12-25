@@ -25,6 +25,8 @@ import {
   formatAvalonDeferralTime,
   avalonCardStatusAfter,
   avalonDeferralCardView,
+  AVALON_DEFERRAL_ACTIONS,
+  avalonDeferralBar,
   avalonDeferralCountdown,
   visibleAvalonCardStatus,
   type AvalonDeferralActionId,
@@ -88,14 +90,16 @@ describe("avalonDeferralCardView", () => {
     expect(view(deferral({ onDue: "remind", title: "Reminders cleanup" })).title).toBe(
       "Reminders cleanup",
     );
-    expect(confirmed.countdown).toEqual({ to: Date.parse(DUE), kind: "due" });
+    expect(confirmed.startsAt).toBeNull();
     expect(view(deferral({ onDue: "remind", text: "" })).lines).toEqual([
       "Set for Fri, Nov 13, 9:00 AM. I'll remind you then.",
     ]);
     expect(
-      view(deferral({ onDue: "remind", text: "", askedBy: { personId: "dev", name: "Dev" } }))
-        .lines,
-    ).toEqual(["Set for Fri, Nov 13, 9:00 AM. I'll remind this chat then.", "Asked by Dev."]);
+      view(deferral({ onDue: "remind", text: "", askedBy: { personId: "dev", name: "Dev" } })),
+    ).toMatchObject({
+      lines: ["Set for Fri, Nov 13, 9:00 AM. I'll remind this chat then."],
+      askedBy: "Asked by Dev.",
+    });
     expect(view(deferral({ text: "Waiting on the API review." })).lines).toEqual([
       "Set for Fri, Nov 13, 9:00 AM. I'll ask you to start it then.",
       "Waiting on the API review.",
@@ -105,7 +109,7 @@ describe("avalonDeferralCardView", () => {
     expect(closed.phase).toBe("closed");
     expect(closed.summary).toBe("Closed · Rate limiting");
     expect(closed.actions).toEqual([]);
-    expect(closed.countdown).toBeNull();
+    expect(closed.startsAt).toBeNull();
     expect(view(deferral({ phase: "heads_up" }, { closedAt: DUE })).actions).toEqual([]);
   });
 
@@ -147,7 +151,7 @@ describe("avalonDeferralCardView", () => {
       "heads_up names the start time, not the host's owner-zone text",
       { phase: "heads_up", text: "Starting Rate limiting at 9:00." },
       ["Starting at 9:00 AM."],
-      { to: Date.parse(DUE), kind: "start" },
+      Date.parse(DUE),
     ],
     [
       "heads_up in the grace window says it was due, and when it starts",
@@ -157,7 +161,7 @@ describe("avalonDeferralCardView", () => {
         text: "Starting Rate limiting at 9:30. This was due at 9:00 AM.",
       },
       ["This was due at 9:00 AM.", "Starting at 9:30 AM."],
-      { to: Date.parse(GRACE), kind: "start" },
+      Date.parse(GRACE),
     ],
     [
       "asked shows the host's text, which names what changed",
@@ -171,15 +175,15 @@ describe("avalonDeferralCardView", () => {
       null,
     ],
     [
-      "asked without text still asks",
+      "asked without text says when it was due",
       { phase: "asked", text: "" },
-      ["Due at Fri, Nov 13, 9:00 AM. Start it, move it to Monday, or cancel it?"],
+      ["Due at Fri, Nov 13, 9:00 AM."],
       null,
     ],
-  ])("%s", (_name, state, lines, countdown) => {
+  ])("%s", (_name, state, lines, startsAt) => {
     const card = view(deferral(state));
     expect(card.lines).toEqual(lines);
-    expect(card.countdown).toEqual(countdown);
+    expect(card.startsAt).toEqual(startsAt);
     expect(card.phase).toBe(state.phase);
   });
 
@@ -241,7 +245,7 @@ describe("avalonDeferralCardView", () => {
     expect(card.phase).toBe("closed");
     expect(card.summary).toBe(summary);
     expect(card.lines).toEqual([]);
-    expect(card.countdown).toBeNull();
+    expect(card.startsAt).toBeNull();
     expect(card.actions).toEqual([]);
     expect(card.accessibilityLabel).toBe(label);
   });
@@ -350,11 +354,11 @@ describe("avalonDeferralCardView", () => {
         viewer === null ? null : AvalonPersonId.make(viewer),
       )!;
     for (const card of [seenBy("meera"), seenBy(null)]) {
-      expect(card.lines).toContain("Asked by Rhea Kapoor.");
+      expect([...card.lines, card.askedBy]).toContain("Asked by Rhea Kapoor.");
       expect(card.accessibilityLabel).toContain("Asked by Rhea Kapoor.");
     }
     const own = seenBy("rhea");
-    expect(own.lines).not.toContain("Asked by Rhea Kapoor.");
+    expect([...own.lines, own.askedBy]).not.toContain("Asked by Rhea Kapoor.");
     expect(own.accessibilityLabel).not.toContain("Asked by");
   });
 
@@ -432,25 +436,35 @@ describe("avalonDeferralCountdown", () => {
   const due = Date.parse(DUE);
   const at = (minutesBefore: number) => due - minutesBefore * 60_000;
   it.each([
-    [24, "Due in 24 min"],
-    [0.5, "Due in 1 min"],
-    [59, "Due in 59 min"],
-    [60, "Due in 1 h"],
-    [65, "Due in 1 h 5 min"],
-    [24 * 60 - 1, "Due in 23 h 59 min"],
-    [24 * 60, "Due in 1 day"],
-    [3 * 24 * 60 + 30, "Due in 3 days"],
-    [0, "Due now"],
-    [-5, "Due now"],
-  ] as const)("%s min before due: %s", (minutesBefore, text) => {
+    [0.5, "Starting in 1 min"],
+    [59, "Starting in 59 min"],
+    [60, "Starting in 1 h"],
+    [65, "Starting in 1 h 5 min"],
+    [24 * 60, "Starting in 1 day"],
+    [3 * 24 * 60 + 30, "Starting in 3 days"],
+    [0, "Starting now"],
+    [-5, "Starting now"],
+  ] as const)("%s min before a heads-up start: %s", (minutesBefore, text) => {
     expect(avalonDeferralCountdown(due, at(minutesBefore))).toBe(text);
   });
+});
 
-  it.each([
-    [12, "Starting in 12 min"],
-    [0, "Starting now"],
-  ] as const)("%s min before a heads-up start: %s", (minutesBefore, text) => {
-    expect(avalonDeferralCountdown(due, at(minutesBefore), "start")).toBe(text);
+describe("avalonDeferralBar", () => {
+  const laid = (...ids: ReadonlyArray<AvalonDeferralActionId>) => {
+    const bar = avalonDeferralBar(ids.map((id) => AVALON_DEFERRAL_ACTIONS[id]));
+    return [bar.buttons.map((one) => `${one.id} ${one.tone}`), bar.rows.map((one) => one.id)];
+  };
+  it("keeps two taps in sight and the other times under …, with no … for one other tap", () => {
+    expect(laid("done", "snooze_10m", "snooze_1h", "snooze_tomorrow", "change")).toEqual([
+      ["done main", "snooze_1h plain"],
+      ["snooze_10m", "snooze_tomorrow", "change"],
+    ]);
+    expect(laid("start_now", "monday", "cancel")).toEqual([
+      ["start_now main", "cancel plain"],
+      ["monday"],
+    ]);
+    expect(laid("undo", "change", "remind")).toEqual([["undo plain"], ["change", "remind"]]);
+    expect(laid("monday", "cancel")).toEqual([["monday plain", "cancel plain"], []]);
   });
 });
 

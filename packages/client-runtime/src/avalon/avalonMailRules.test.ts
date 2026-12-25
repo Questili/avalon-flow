@@ -1497,8 +1497,8 @@ describe("avalonMailRuleCardView: a lead's proposal card in chat", () => {
     } = {},
   ) => avalonMailRuleCardView(widget, { nowMs: NOW, words: WORDS, ...options });
   const BUTTONS = [
-    { id: "turn_on", label: "Turn on" },
-    { id: "not_now", label: "Not now" },
+    { id: "turn_on", label: "Turn on", kind: "yes" },
+    { id: "not_now", label: "Not now", kind: "no" },
   ];
 
   it("names no cap on a card proposed while the host switched limits off, and the cap otherwise", () => {
@@ -1530,10 +1530,10 @@ describe("avalonMailRuleCardView: a lead's proposal card in chat", () => {
       ],
       whatLabel: "What the agent is asked to do",
       what: "File the bill under Juniper Cold Chain\nand tell me the amount.",
-      status: "Nothing runs until Turn on is tapped. The card is open until 28 Nov, 12:00.",
+      status: null,
       actions: BUTTONS,
       accessibilityLabel:
-        "Mail rule: From junipercold.example or Billing@Bücher.example (billing@xn--bcher-kva.example), subject has “invoice”, with a file. Mailbox: Accounts. Agent: Finance. Monthly limit: Runs at most 30 times a month. What the agent is asked to do: File the bill under Juniper Cold Chain and tell me the amount. Nothing runs until Turn on is tapped. The card is open until 28 Nov, 12:00.",
+        "Mail rule: From junipercold.example or Billing@Bücher.example (billing@xn--bcher-kva.example), subject has “invoice”, with a file. Mailbox: Accounts. Agent: Finance. Monthly limit: Runs at most 30 times a month. What the agent is asked to do: File the bill under Juniper Cold Chain and tell me the amount.",
     });
   });
 

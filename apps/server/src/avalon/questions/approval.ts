@@ -72,7 +72,7 @@ export const decodeStoredDraft = Schema.decodeOption(StoredDraftJson);
 /** A sent-up draft's card buttons, Avalon's own: its Approve is the one of kind yes. */
 export const DRAFT_OPTIONS = [
   { label: "Approve", kind: "yes" },
-  { label: "Changes first", kind: "no" },
+  { label: "Changes first", kind: "no", refusal: "own_words" },
 ] as const;
 /** The answer a sent-up draft's "no" stores. */
 export const CHANGES_FIRST = DRAFT_OPTIONS[1].label;

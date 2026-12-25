@@ -199,7 +199,7 @@ export function headerOverflowItems(
     destructive: action.destructive === true,
     onPress: action.onPress,
   });
-  return [
+  const rows: AppBarMenuItem[] = [
     ...(overflow.more?.items ?? []),
     ...overflow.folded.map((entry, index) =>
       entry.kind === "menu"
@@ -213,6 +213,16 @@ export function headerOverflowItems(
     ),
     ...overflow.forced.map((action, index) => row(action, `overflow:last:${index}`)),
   ];
+  return platform === "android" ? destructiveLast(rows) : rows;
+}
+
+/** Android draws a menu's sections as one run of rows, so a red row ending a section isn't last. */
+function destructiveLast(items: ReadonlyArray<AppBarMenuItem>): AppBarMenuItem[] {
+  const rows = items.flatMap((item): ReadonlyArray<AppBarMenuItem> =>
+    "items" in item && item.inline && !item.title ? destructiveLast(item.items) : [item],
+  );
+  const red = (item: AppBarMenuItem) => !("items" in item) && item.destructive === true;
+  return [...rows.filter((item) => !red(item)), ...rows.filter(red)];
 }
 
 /**

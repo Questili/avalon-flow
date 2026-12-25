@@ -17,7 +17,7 @@ import { ownerZone, startOfDay } from "../../work/recordRows.ts";
 import { billReader } from "../billReader.ts";
 import { orgOwner } from "../../work/toolNames.ts";
 import { checkHeld } from "./billSenderArrivals.ts";
-import { decisionLabel } from "./billSenders.ts";
+import { decisionLabel, decisionLine } from "./billSenders.ts";
 import { turnThreadSql } from "../../lead/turnThread.ts";
 
 const DAILY_CARDS = 3;
@@ -224,11 +224,15 @@ export const offer = Effect.fn("AvalonBillSenders.offerCards")(function* (
                   does: "answer" as const,
                 })),
               },
-              options: plans.map((plan) => ({ label: decisionLabel(plan.state), kind: undefined })),
+              options: [
+                { label: decisionLabel("approved"), kind: "yes" as const },
+                // It lasts, so No beside it only dismisses this card.
+                { label: decisionLabel("declined"), refusal: "lasting" as const },
+              ],
               plans: plans.map((plan) => ({
                 plan,
                 label: decisionLabel(plan.state),
-                line: `${decisionLabel(plan.state)} · ${address}`,
+                line: decisionLine(plan.state),
               })),
             };
           },

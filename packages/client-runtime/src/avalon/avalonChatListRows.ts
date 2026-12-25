@@ -21,8 +21,10 @@ import { avalonAttachmentSummary } from "./avalonAttachments.ts";
 import { avalonNoAgentNoticeOver } from "./avalonChatFeed.ts";
 import {
   avalonThreadGroups,
+  avalonThreadStalledReason,
   avalonThreadStatus,
   type AvalonInboxView,
+  type AvalonStalledReason,
   type AvalonThreadStatus,
 } from "./avalonInboxModel.ts";
 import {
@@ -200,21 +202,29 @@ export function avalonChatListGroups(
   now: number,
 ) {
   const waiting = new Map(inbox.rows.map((one) => [one.chat.chatId, one.waitingCount]));
-  const statuses = new Map(
-    rows.map((row): [AvalonChatListRow, AvalonThreadStatus] => [
-      row,
-      row.retired
-        ? "quiet"
-        : avalonThreadStatus({
-            chat: row.chat,
-            waitingCount: waiting.get(row.chat.chatId) ?? (row.needsYou ? 1 : 0),
-            working: row.working,
-            waitsFor: inbox.waitsFor,
-            now,
-          }),
-    ]),
-  );
-  return { ...avalonThreadGroups(rows, (row) => statuses.get(row)!), statuses };
+  const statuses = new Map<AvalonChatListRow, AvalonThreadStatus>();
+  const stalledReasons = new Map<AvalonChatListRow, AvalonStalledReason>();
+  for (const row of rows) {
+    if (row.retired) {
+      statuses.set(row, "quiet");
+      continue;
+    }
+    const input = {
+      chat: row.chat,
+      waitingCount: waiting.get(row.chat.chatId) ?? (row.needsYou ? 1 : 0),
+      working: row.working,
+      waitsFor: inbox.waitsFor,
+      now,
+    };
+    const reason = avalonThreadStalledReason(input);
+    if (reason !== null) {
+      statuses.set(row, "stalled");
+      stalledReasons.set(row, reason);
+    } else {
+      statuses.set(row, avalonThreadStatus(input));
+    }
+  }
+  return { ...avalonThreadGroups(rows, (row) => statuses.get(row)!), statuses, stalledReasons };
 }
 
 /** The list with no chat up still shows this many of the newest, so it never opens on a fold. */

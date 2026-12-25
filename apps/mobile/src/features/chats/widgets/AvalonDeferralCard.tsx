@@ -16,19 +16,18 @@ import { useAtomCommand } from "../../../state/use-atom-command";
 import { AvalonReceiptLine } from "../components/AvalonReceiptLine";
 import { avalonHaptics } from "../avalonHaptics";
 import { avalonClient } from "../state/avalonClient";
+import { AvalonCardBar } from "./AvalonCardBar";
 import {
   createAvalonCardActions,
   avalonActionFailureNotice,
   avalonDeferralActInput,
   avalonCardStatusAfter,
-  avalonDeferralActionRows,
+  avalonDeferralBar,
   avalonDeferralCountdown,
   avalonFoldedTitle,
   visibleAvalonCardStatus,
   type AvalonCardNotice,
   type AvalonCardStatus,
-  type AvalonCountdownKind,
-  type AvalonDeferralAction,
   type AvalonDeferralActionId,
   type AvalonDeferralCardView,
 } from "@t3tools/client-runtime/avalon/avalonDeferralPresentation";
@@ -156,8 +155,11 @@ export const AvalonDeferralCard = memo(function AvalonDeferralCard(props: {
           </Text>
         ))}
       </View>
-      {deferral.countdown === null ? null : (
-        <AvalonCountdownLine targetMs={deferral.countdown.to} kind={deferral.countdown.kind} />
+      {deferral.startsAt === null ? null : <AvalonCountdownLine startsAt={deferral.startsAt} />}
+      {deferral.askedBy === null || (canAct && deferral.actions.length > 0) ? null : (
+        <Text textRole="footnote" className="text-foreground-secondary">
+          {deferral.askedBy}
+        </Text>
       )}
       {status?.notice == null ? null : (
         <Text
@@ -174,62 +176,24 @@ export const AvalonDeferralCard = memo(function AvalonDeferralCard(props: {
           {AVALON_DEVICE_COPY.cantAct("phone", "answer")}
         </Text>
       ) : (
-        <AvalonDeferralActionGrid
-          actions={deferral.actions}
+        <AvalonCardBar
+          bar={avalonDeferralBar(deferral.actions)}
           pending={pending}
-          holding={status?.holding === true}
-          onPress={(id) => void press(id)}
+          disabled={status?.holding === true}
+          askedBy={deferral.askedBy}
+          onPress={(id) => void press(id as AvalonDeferralActionId)}
         />
       )}
     </View>
   );
 });
 
-/**
- * The card's taps, one to a row so none wraps: the first (Done on a reminder) as the main button,
- * the rest outlined, and a reminder's Change as a quiet tap last.
- */
-function AvalonDeferralActionGrid(props: {
-  readonly actions: ReadonlyArray<AvalonDeferralAction>;
-  readonly pending: AvalonDeferralActionId | null;
-  readonly holding: boolean;
-  readonly onPress: (id: AvalonDeferralActionId) => void;
-}) {
-  const rows = avalonDeferralActionRows(props.actions);
-  const button = (action: AvalonDeferralAction, tone: "primary" | "text") => (
-    <Button
-      key={action.id}
-      label={action.label}
-      accessibilityLabel={action.accessibilityLabel}
-      tone={tone}
-      size="compact"
-      fullWidth
-      loading={props.pending === action.id}
-      disabled={props.holding || (props.pending !== null && props.pending !== action.id)}
-      onPress={() => {
-        if (tone === "primary") avalonHaptics.confirm();
-        else avalonHaptics.selection();
-        props.onPress(action.id);
-      }}
-    />
-  );
-  return (
-    <View className="gap-2 pt-1">
-      {rows.grid.map((action, index) => button(action, index === 0 ? "primary" : "text"))}
-      {rows.quiet.map((action) => button(action, "text"))}
-    </View>
-  );
-}
-
 /** Subscribes to the shared minute tick only while a countdown shows; never repaints faster. */
-function AvalonCountdownLine(props: {
-  readonly targetMs: number;
-  readonly kind: AvalonCountdownKind;
-}) {
+function AvalonCountdownLine(props: { readonly startsAt: number }) {
   const nowMs = useNowMinuteMs();
   return (
     <Text textRole="footnote" className="font-t3-medium text-foreground-muted">
-      {avalonDeferralCountdown(props.targetMs, nowMs, props.kind)}
+      {avalonDeferralCountdown(props.startsAt, nowMs)}
     </Text>
   );
 }

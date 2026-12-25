@@ -292,6 +292,7 @@
     "apps/mobile/src/components/ui/AppBar.tsx",
     "apps/mobile/src/components/ui/AppBar.types.ts",
     "apps/mobile/src/components/ui/AppSymbol.android.tsx",
+    "apps/mobile/src/components/ui/Button.android.tsx",
     "apps/mobile/src/components/ui/Button.tsx",
     "apps/mobile/src/components/ui/Chip.tsx",
     "apps/mobile/src/components/ui/Dialog.android.tsx",

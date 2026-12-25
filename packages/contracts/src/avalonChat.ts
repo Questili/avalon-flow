@@ -619,8 +619,13 @@ export type AvalonReaction = typeof AvalonReaction.Type;
 export const AvalonChoiceOption = Schema.Struct({
   optionId: AvalonTrimmedText.check(Schema.isMaxLength(40)),
   label: AvalonTrimmedText.check(Schema.isMaxLength(80)),
-  // Marks the yes/no pair a 👍/👎 reaction can answer.
+  // Marks a yes/no question's two answers; clients say a plain no as "No".
   kind: Schema.optional(Schema.Literals(["yes", "no"])),
+  /**
+   * A refusal that is more than a plain no to this one question, so it always reads as written:
+   * the agent's own words, which are its answer, or one that lasts ("Not a billing sender").
+   */
+  refusal: Schema.optionalKey(Schema.Literals(["own_words", "lasting"])),
   /** Set by the server when a tap on this option runs a fixed action: what it does, in its words. */
   action: Schema.optionalKey(
     Schema.Struct({
@@ -1175,6 +1180,11 @@ export const AvalonChatSummary = Schema.Struct({
   unread: NonNegativeInt,
   /** An agent in the chat is on a live wake-up. Absent from servers without it. */
   working: Schema.optional(Schema.Boolean),
+  /**
+   * When a stalled agent run in the chat last gave a sign of life; absent while moving or from
+   * older hosts.
+   */
+  stalledSince: Schema.optional(IsoDateTime),
   /** Active wakes in this chat; absent when none are known or from older hosts. */
   activeWakeups: Schema.optional(Schema.Array(AvalonActiveWakeup)),
   /**

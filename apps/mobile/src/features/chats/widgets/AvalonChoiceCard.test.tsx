@@ -361,7 +361,24 @@ vi.mock("../../../components/ui/Chip", () => ({
   ),
 }));
 vi.mock("../../../components/ui/Dialog", () => ({ confirm: () => {} }));
-vi.mock("../../../components/ui/Menu", () => ({ Menu: ({ children }: Props) => children }));
+vi.mock("../../../components/ui/Menu", () => ({
+  Menu: ({ children, actions, onPressAction }: Props) => (
+    <>
+      {children}
+      {(actions as ReadonlyArray<{ readonly id: string; readonly title: string }>).map((row) => (
+        <div
+          key={row.id}
+          role="menuitem"
+          onClick={() =>
+            (onPressAction as (event: object) => void)({ nativeEvent: { event: row.id } })
+          }
+        >
+          {row.title}
+        </div>
+      ))}
+    </>
+  ),
+}));
 vi.mock("expo-haptics", () => ({ impactAsync: async () => {}, ImpactFeedbackStyle: {} }));
 vi.mock("expo-clipboard", () => ({ setStringAsync: async () => {} }));
 vi.mock("../../../lib/copyTextWithHaptic", () => ({ copyTextWithHaptic: () => {} }));
@@ -506,6 +523,7 @@ function setup() {
       if (found === undefined) throw new Error(`No button named ${name}`);
       return found;
     },
+    rows: () => [...container.querySelectorAll<HTMLElement>('[role="menuitem"]')],
     text: (text: string) =>
       [...container.querySelectorAll("span")].find((one) => one.textContent === text) ?? null,
     [Symbol.dispose]() {
@@ -931,14 +949,14 @@ it("a typed answer on its way spins only the box's Send, not Something else too"
   ]);
 });
 
-it("an edited mail morphs Confirm to Send with edits and keeps its fields above the button while it sends", async () => {
+it("a mail opens to read; edited, Send sends the edits, with its fields above the button", async () => {
   using screen = setup();
   const typed = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
   const mail = oneAsk(undefined, {
     question: "Send the invoice to Orbit Dental?",
     options: [
       { optionId: "send", label: "Send", kind: "yes" },
-      { optionId: "hold", label: "Not now" },
+      { optionId: "hold", label: "Not now", kind: "no" },
     ],
     send: {
       service: "Gmail",
@@ -957,6 +975,14 @@ it("an edited mail morphs Confirm to Send with edits and keeps its fields above 
   screen.render(<AvalonFeedReveal value={reveal}>{card(mail, "rhea", true)}</AvalonFeedReveal>);
   const field = (name: string) =>
     screen.container.querySelector<HTMLInputElement>(`input[aria-label="${name}"]`)!;
+  expect(field("To")).toBeNull();
+  expect(screen.buttons().map((one) => one.textContent)).toEqual([
+    "Read the whole email",
+    "Send",
+    "No",
+  ]);
+  expect(screen.rows().map((one) => one.textContent)).toEqual(["Edit"]);
+  act(() => screen.rows()[0]!.click());
   // Each field asks the feed to scroll it clear of the keyboard, so nobody types into a hidden box.
   for (const name of ["Mail message", "To"]) {
     act(() => field(name).focus());
@@ -978,7 +1004,7 @@ it("an edited mail morphs Confirm to Send with edits and keeps its fields above 
     // The mail on its way goes to the address typed, and the inline fields stay above Send with edits while it sends.
     expect(JSON.stringify(harness.posted)).toContain("billing@orbitdental.example");
     expect(before(field("To"), screen.button("Send with edits"))).toBe(true);
-    expect(before(screen.button("Send with edits"), screen.button("Discard edits"))).toBe(true);
+    expect(screen.rows().map((one) => one.textContent)).toContain("Discard edits");
   } finally {
     harness.hold = null;
     await act(async () => release());
@@ -1125,13 +1151,18 @@ it("a held call that ran says where its answer went, and warns when it went nowh
   expect(elsewhere?.dataset.class).toBe("text-foreground-muted");
 });
 
-it("Dismiss closes the card's own stack of buttons, after its last one", () => {
+it("a choice shows every answer as written, then Dismiss", () => {
   using screen = setup();
   const asked = oneAsk(somethingElse, { addressedTo: { kind: "person", personId: "rhea" } });
   screen.render(card({ ...asked, awaiting: ["rhea" as AvalonPersonId] }, "rhea"));
-  const dismiss = screen.button("Dismiss this question without choosing");
-  expect(screen.buttons().at(-1)).toBe(dismiss);
-  expect(dismiss.dataset.tone).toBe("text");
+  expect(screen.buttons().map((one) => one.textContent)).toEqual([
+    "Done, go ahead",
+    "Not yet, hold another day",
+    "Something else",
+    "Dismiss",
+  ]);
+  expect(screen.button("Dismiss").dataset.tone).toBe("text");
+  expect(screen.rows()).toEqual([]);
 });
 
 it("says whom a card is for, except to that one person in their direct chat", () => {
@@ -1280,7 +1311,7 @@ it("a stale tap that still reaches Avalon says so on the card once it closes", a
   expect(screen.text("Withdrawn by Dispatch.")).not.toBeNull();
 });
 
-it("an ended ask keeps what was asked and says who chose it; words keep the person's own", () => {
+it("an ended ask is one line that says who chose; words keep the person's own", () => {
   using screen = setup();
   const ended = (change: Record<string, unknown>) =>
     ({
@@ -1322,7 +1353,7 @@ it("an ended ask keeps what was asked and says who chose it; words keep the pers
       }),
     ),
   );
-  expect(screen.text("Correct the Juniper Cold Chain payment?")).not.toBeNull();
+  expect(screen.text("Correct the Juniper Cold Chain payment?")).toBeNull();
   expect(screen.text("You replied: “Leave it, the fee is theirs to cover.”")).not.toBeNull();
   expect(screen.text("Replied in words")).toBeNull();
 
@@ -1340,7 +1371,6 @@ it("an ended ask keeps what was asked and says who chose it; words keep the pers
     });
   screen.render(card(tappedBy("dismiss", { outcome: { title: "Answered", text: "Dismissed" } })));
   expect(screen.text("You dismissed this.")).not.toBeNull();
-  expect(screen.text("Correct the Juniper Cold Chain payment?")).not.toBeNull();
 
   screen.render(
     card(
@@ -1402,7 +1432,11 @@ it("a long answered line shows two lines until pressed, then the whole of it", (
       closedAt: "2026-11-30T09:00:00.000Z",
     } as AvalonWidget),
   );
-  expect(screen.text("You answered: “₹1,16,820”")!.dataset.lines).toBeUndefined();
+  expect(
+    [...screen.container.querySelectorAll<HTMLElement>("span")].some(
+      (one) => one.textContent === "You answered: “₹1,16,820”" && one.dataset.lines === undefined,
+    ),
+  ).toBe(true);
 });
 
 it("Zoya's tap on the line in the group opens the ask in a sheet; Arjun's line has no tap target", async () => {
@@ -1615,17 +1649,17 @@ it("an owner reading a teammate's email-approval card sees the email details wit
   expect(ownerText).toContain("Shipment ETA");
   expect(ownerText).toContain("Only Zoya Iyer can confirm this.");
   expect(screen.buttons().map((b) => b.textContent)).not.toContain("Send");
-  expect(screen.buttons().map((b) => b.textContent)).not.toContain("Don't send");
+  expect(screen.buttons().map((b) => b.textContent)).not.toContain("No");
   expect(screen.buttons().map((b) => b.textContent)).not.toContain("Edit");
 
-  // Zoya (whose mail it is) sees Send and Don't send without the owner-only notice.
+  // Zoya (whose mail it is) sees Send and No without the owner-only notice.
   screen.render(card(zoyaMail, "zoya", false));
   expect(screen.buttons().map((b) => b.textContent)).toContain("Send");
-  expect(screen.buttons().map((b) => b.textContent)).toContain("Don't send");
+  expect(screen.buttons().map((b) => b.textContent)).toContain("No");
   expect(screen.container.textContent).not.toContain("Only Zoya Iyer can confirm this.");
 });
 
-it("a mail card's Send is its main button beside Don't send without a separate legend", () => {
+it("a mail card's Send is its main button beside No", () => {
   using screen = setup();
   const mail = oneAsk(undefined, {
     question: "Send this email from Outlook?",
@@ -1658,6 +1692,6 @@ it("a mail card's Send is its main button beside Don't send without a separate l
   });
   screen.render(card(mail, "rhea", true));
   expect(screen.button("Send").dataset.tone).toBe("primary");
-  expect(screen.button("Don't send").dataset.tone).toBe("outline");
-  expect(before(screen.button("Send"), screen.button("Don't send"))).toBe(true);
+  expect(screen.button("No").dataset.tone).toBe("outline");
+  expect(before(screen.button("Send"), screen.button("No"))).toBe(true);
 });

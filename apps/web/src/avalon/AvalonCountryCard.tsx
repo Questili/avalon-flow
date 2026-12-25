@@ -94,19 +94,6 @@ export function AvalonCountryCard(props: {
               invalid={false}
               onChange={setTyped}
             />
-            {offer === null ? null : (
-              <div>
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="outline"
-                  disabled={pending !== null}
-                  onClick={() => save(avalonCountryCodeOf(offer.country))}
-                >
-                  {offer.label}
-                </Button>
-              </div>
-            )}
           </div>
           {problem === null ? null : (
             <p role="alert" className="text-xs font-medium text-destructive-foreground">
@@ -117,10 +104,10 @@ export function AvalonCountryCard(props: {
             <Button
               size="sm"
               aria-busy={pending === "country"}
-              disabled={code === null || pending !== null}
-              onClick={() => save(code)}
+              disabled={(code ?? offer) === null || pending !== null}
+              onClick={() => save(offer === null ? code : avalonCountryCodeOf(offer.country))}
             >
-              {AVALON_COUNTRY_ASK.save}
+              {offer?.label ?? AVALON_COUNTRY_ASK.save}
             </Button>
             <Button
               size="sm"

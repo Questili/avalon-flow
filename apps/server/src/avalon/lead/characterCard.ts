@@ -25,6 +25,7 @@ import {
 import * as Docs from "../docs/docs.ts";
 import { instructionsOf, writeInstructions } from "./agentInstructions.ts";
 import { CHECK_IT } from "./OutsideContent.ts";
+import { yesNo } from "../widgets/choiceCard.ts";
 
 /*
  * An agent's change to a character is written only by a holder's Apply, as their own.
@@ -150,7 +151,7 @@ export const askAgentCard = Effect.fn("AvalonAgentCard.ask")(function* (
           {
             ...cardInput,
             chatId,
-            options: actions.map(({ label }) => ({ label })),
+            options: yesNo(actions),
             actions,
             untilAnswered: true,
             forChat: true,
@@ -282,7 +283,7 @@ export const holdInstructionsCard = Effect.fn("AvalonCharacterCard.postInstructi
           detail: `${draft}\n\n${CHECK_IT}`,
           whileOpen: `Until you choose, ${name} follows your instructions as they are.`,
           draft,
-          options: actions.map(({ label }) => ({ label })),
+          options: yesNo(actions),
           actions,
           untilAnswered: true,
           forChat: true,

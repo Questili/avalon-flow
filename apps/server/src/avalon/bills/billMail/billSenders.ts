@@ -28,7 +28,11 @@ const changed = () =>
 
 type Decision = "approved" | "declined" | "removed";
 export const decisionLabel = (state: Exclude<Decision, "removed">) =>
-  state === "approved" ? "Approve" : "Not a billing sender";
+  state === "approved" ? "Read bills" : "Not a billing sender";
+export const decisionLine = (state: Exclude<Decision, "removed">) =>
+  state === "approved"
+    ? "Reads this address's bills from now on"
+    : "Never reads or asks about this address again";
 export const decisionOutcome = (
   state: Exclude<Decision, "removed">,
   address: string,

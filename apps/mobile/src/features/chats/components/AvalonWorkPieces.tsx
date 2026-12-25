@@ -437,6 +437,7 @@ export function AvalonWorkStaleNotice(props: {
 export function AvalonFoldRow(props: {
   readonly title: string;
   readonly summary: string | null;
+  readonly accessibilityLabel?: string;
   readonly onOpen?: () => void;
   readonly open?: boolean;
   readonly onOpenChange?: (open: boolean) => void;
@@ -450,7 +451,10 @@ export function AvalonFoldRow(props: {
     <>
       <RowPressable
         accessibilityRole="button"
-        accessibilityLabel={[props.title, props.summary].filter((part) => part !== null).join(". ")}
+        accessibilityLabel={
+          props.accessibilityLabel ??
+          [props.title, props.summary].filter((part) => part !== null).join(". ")
+        }
         {...(onOpen === undefined ? { accessibilityState: { expanded: open } } : {})}
         onPress={onOpen ?? (() => setOpen(!open))}
         className="bg-grouped-card"

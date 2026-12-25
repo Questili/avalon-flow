@@ -110,3 +110,44 @@ describe("an unsent draft in the chat list", () => {
     await expect.element(draftLine).not.toBeInTheDocument();
   });
 });
+
+describe("a stalled row in the chat list", () => {
+  it("shows why on one line instead of Working plus a bare Stalled badge, and keeps the screen-reader label", async () => {
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <ul>
+          <AvalonChatListItem
+            row={{ ...row(undefined), working: true }}
+            environmentId={env}
+            active={false}
+            status="stalled"
+            stalledReason="No progress for 35m"
+            onOpen={() => {}}
+          />
+          <AvalonChatListItem
+            row={{
+              ...row(undefined),
+              chat: { ...row(undefined).chat, chatId: AvalonChatId.make("z") },
+              working: false,
+            }}
+            environmentId={env}
+            active={false}
+            status="stalled"
+            stalledReason="Zoya hasn't answered for 2d"
+            onOpen={() => {}}
+          />
+        </ul>
+      </AppAtomRegistryProvider>,
+    );
+    const links = page.getByRole("link");
+    await expect.element(links.first()).toBeVisible();
+    const [runRow, askRow] = links.elements();
+    expect(runRow!.textContent).toContain("No progress for 35m");
+    expect(runRow!.textContent).not.toContain("Working");
+    expect(runRow!.textContent).not.toContain("Stalled");
+    expect(runRow!.getAttribute("aria-label")).toContain("Stalled: No progress for 35m.");
+    expect(askRow!.textContent).toContain("Zoya hasn't answered for 2d");
+    expect(askRow!.textContent).not.toContain("Stalled");
+    expect(askRow!.getAttribute("aria-label")).toContain("Stalled: Zoya hasn't answered for 2d.");
+  });
+});

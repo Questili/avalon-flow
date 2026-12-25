@@ -1,4 +1,4 @@
-import { Pressable, View } from "react-native";
+import { Platform, Pressable, View } from "react-native";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
@@ -23,7 +23,10 @@ export function AvalonWorkToggleRow(props: React.ComponentProps<typeof ListToggl
       }}
     >
       {stacked ? (
-        <View className={cn("gap-2 px-4 py-3", disabled && "opacity-45")}>
+        <View
+          collapsable={Platform.OS !== "android"}
+          className={cn("gap-2 px-4 py-3", disabled && "opacity-45")}
+        >
           <View className="flex-row items-start gap-3">
             {props.icon === undefined ? null : (
               <SymbolView name={props.icon} size={22} tintColorClassName="accent-icon" />

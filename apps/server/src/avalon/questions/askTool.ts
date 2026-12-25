@@ -440,13 +440,19 @@ export const askQuestion = Effect.fn("AvalonAskTool.ask")(function* (
       ? [
           {
             label: input.fill.every((field) => field.value !== undefined) ? "Use these" : "Answer",
+            kind: "yes" as const,
           },
-          { label: "Not now" },
+          { label: "Not now", kind: "no" as const },
         ]
       : wordsOnly
         ? [{ label: "Reply" }]
         : [
-            ...(input.answers ?? []).map(({ label, kind }) => ({ label, kind })),
+            // The words are the answer the agent reads ("Draft without them"), never just a No.
+            ...(input.answers ?? []).map(({ label, kind }) => ({
+              label,
+              kind,
+              ...(kind === "no" ? { refusal: "own_words" as const } : {}),
+            })),
             ...(input.other ? [{ label: "Something else" }] : []),
           ];
   const fillText = input.fill?.map(

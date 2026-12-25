@@ -320,7 +320,7 @@ it.effect("an agent takes back or puts right only its own message that no one ha
       }
       refused(
         yield* withdraw("finance", "m-confirm"),
-        "That message carries a Confirm card for money or mail, so nothing changed here. The card's own Cancel drops it, or Don't send on a mail.",
+        "That message carries a Confirm card for money or mail, so nothing changed here. The card's own No drops it.",
       );
       refused(
         yield* callAs("finance", "message_replace", { messageId: "m-confirm", body: "New" }),

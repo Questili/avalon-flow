@@ -8,10 +8,11 @@ import { AVALON_HOME } from "@t3tools/client-runtime/avalon/avalonHome";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import {
   AVALON_THREAD_GROUP_COPY,
-  AVALON_WAITS_FOR_STALLED_MS,
+  avalonWaitsForStalledReason,
   selectAvalonInboxView,
   type AvalonWaitsForGroup,
 } from "@t3tools/client-runtime/avalon/avalonInboxModel";
+import { toServerClock } from "@t3tools/client-runtime/clock";
 import { avalonAskedRecord } from "@t3tools/client-runtime/avalon/engine/waits";
 import {
   avalonDirectory,
@@ -43,7 +44,6 @@ import {
   AlertDialogPopup,
   AlertDialogTitle,
 } from "../components/ui/alert-dialog";
-import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import {
   Empty,
@@ -156,11 +156,9 @@ function useAvalonWaitingView(
   const offerDismiss = dismissAll.allowed && questions >= 2;
   const waitingTotal = waiting.length + spaceWaits.total;
 
+  const statusNowMs = toServerClock(environmentId, nowMs);
   const isGroupStalled = (group: AvalonWaitsForGroup) =>
-    group.items.some((item) => {
-      const createdAt = Date.parse(item.createdAt);
-      return !Number.isNaN(createdAt) && nowMs - createdAt >= AVALON_WAITS_FOR_STALLED_MS;
-    });
+    avalonWaitsForStalledReason(group, statusNowMs) !== null;
   const orderedWaitsFor = [...waitsFor].sort(
     (a, b) => Number(isGroupStalled(b)) - Number(isGroupStalled(a)),
   );
@@ -172,6 +170,7 @@ function useAvalonWaitingView(
     reread,
     home,
     nowMs,
+    statusNowMs,
     inPlace,
     setInPlace,
     dismissAll,
@@ -276,6 +275,7 @@ function AvalonWaitingContent(props: {
     reread,
     home,
     nowMs,
+    statusNowMs,
     setInPlace,
     dismissAll,
     directory,
@@ -449,11 +449,7 @@ function AvalonWaitingContent(props: {
                 title={AVALON_THREAD_GROUP_COPY.waitingOnOthers}
                 count={totalWaitsFor}
                 aside={
-                  anyStalled ? (
-                    <Badge size="sm" variant="warning">
-                      {AVALON_THREAD_GROUP_COPY.stalled}
-                    </Badge>
-                  ) : (
+                  anyStalled ? undefined : (
                     <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
                       <span aria-hidden className="size-1.5 rounded-full bg-muted-foreground/60" />
                       {AVALON_THREAD_GROUP_COPY.covered}
@@ -462,7 +458,12 @@ function AvalonWaitingContent(props: {
                 }
               />
               <div className={cn("rounded-xl p-1", SPACE_RAISED)}>
-                <AvalonWaitsForFolds groups={orderedWaitsFor} chats={chats} directory={directory} />
+                <AvalonWaitsForFolds
+                  groups={orderedWaitsFor}
+                  chats={chats}
+                  directory={directory}
+                  nowMs={statusNowMs}
+                />
               </div>
             </section>
           ) : null}

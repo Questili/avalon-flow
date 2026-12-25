@@ -1,9 +1,11 @@
 import { avalonImportTooBig } from "@t3tools/client-runtime/avalon/avalonImport";
-import type { AvalonEngineTransferSource } from "@t3tools/contracts";
+import type { AvalonEngineTransferSource, EnvironmentId } from "@t3tools/contracts";
 import { getMessages, msg } from "gt-react-native";
+import { Platform } from "react-native";
 
 import { removeDocumentPickerCacheFiles } from "../../../lib/composerImages";
 import { beginForegroundHandoff } from "../../../lib/foreground-handoff";
+import { avalonHostBack } from "../state/useAvalonHost";
 
 /** The kinds of file the host reads rows from. One without an ending is left for it to judge. */
 const READS = /(?:\.(?:csv|tsv|txt|pdf|xlsx?)|^[^.]+)$/iu;
@@ -15,7 +17,9 @@ export type EnginePickedFile =
   | { readonly _tag: "file"; readonly source: AvalonEngineTransferSource; readonly name: string };
 
 /** One file from the phone's own file picker, held in memory only; the picker's copy is removed. */
-export async function pickEngineImportFile(): Promise<EnginePickedFile> {
+export async function pickEngineImportFile(
+  environmentId: EnvironmentId,
+): Promise<EnginePickedFile> {
   const m = await getMessages();
   let uri: string | undefined;
   try {
@@ -35,6 +39,8 @@ export async function pickEngineImportFile(): Promise<EnginePickedFile> {
     const tooBig = avalonImportTooBig(asset.size ?? file.size ?? 0);
     if (tooBig !== null) return { _tag: "problem", say: tooBig };
     const data = await file.base64();
+    // Android's picker is another app, and its system cuts our connection while that is in front.
+    if (Platform.OS === "android") await avalonHostBack(environmentId);
     return { _tag: "file", name, source: { _tag: "file", name: name.slice(0, NAME_MAX), data } };
   } catch (cause) {
     console.warn("[avalon-import] could not read the picked file", cause);
