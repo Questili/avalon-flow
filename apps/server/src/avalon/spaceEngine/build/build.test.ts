@@ -3781,13 +3781,16 @@ it.effect("an agent brings in a register with one card, and one take-back remove
     assert.isFalse(dropped.json.ok, dropped.text);
     assert.lengthOf(dropped.json.problems, 1);
     assert.include(dropped.text, "Give it in payments.amount or credit_notes.amount");
+    // A column with nothing in it says no more than none.
+    const blank = yield* bring({ ...unpaid, columns: REGISTER.columns, same: REGISTER.same });
+    assert.deepStrictEqual(blank.json.problems, dropped.json.problems);
     assert.lengthOf(posted, cards);
     const none = yield* bring({ ...unpaid, leave: ["payments"] });
     assert.include(none.json.card, "Not brought in: any payments");
 
     const asked = yield* bring({
       skip: [6],
-      leave: ["Rep", "rep", "client"],
+      leave: ["Rep", "rep", "client", "payments"],
       note: "Row 6 is INV 042 again.",
     });
     assert.isTrue(asked.json.waiting, asked.text);

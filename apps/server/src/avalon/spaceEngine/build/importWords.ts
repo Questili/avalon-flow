@@ -8,7 +8,7 @@ import * as Effect from "effect/Effect";
 
 import { cutText } from "../../text.ts";
 import { fold } from "../../work/nameMatch.ts";
-import { inside, type C, type CKind, type Node, walk } from "../lang.ts";
+import { inside, type C, type CKind, type Node } from "../lang.ts";
 import { isOurs, patternOf } from "../serials.ts";
 import { amountMarks } from "../service/ownAmounts.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
@@ -94,24 +94,32 @@ const andMore = (names: ReadonlyArray<string>, most: number) =>
     ? listed(names)
     : `${names.slice(0, most).join(", ")} and ${names.length - most} more`;
 
-/** Amounts of other records that lower what one of these is still owed: "payments.amount" of an invoice. */
-export const lowersOwed = (kind: CKind) => {
+/** Money of other records that lowers what one of these is still owed: "payments.amount" of an invoice. */
+export const lowersOwed = (c: C, kind: CKind) => {
   const found = new Set<string>();
   const seen = new Set<string>();
-  const look = (node: Node, taken: boolean) =>
-    walk(node, (at) => {
-      if (at.op === "bin" && at.o === "-") look(at.b, true);
-      if (!taken) return;
-      if (at.op === "agg" && at.fn === "sum" && at.item?.op === "field")
-        found.add(inSide(at.kind, at.item.name));
-      if (at.op !== "value" || at.kind !== kind.name || seen.has(at.name)) return;
+  const look = (at: Node, taken: boolean): void => {
+    if (at.op === "bin" && at.o === "-") {
+      look(at.a, taken);
+      look(at.b, true);
+      return;
+    }
+    if (taken && at.op === "agg" && at.fn === "sum" && at.item?.op === "field") {
+      const { name } = at.item;
+      if (c.kinds[at.kind]?.fields[name]?.ty.t === "money") found.add(inSide(at.kind, name));
+    }
+    if (taken && at.op === "value" && at.kind === kind.name && !seen.has(at.name)) {
       seen.add(at.name);
       const value = kind.values[at.name];
       if (value !== undefined) look(value.node, true);
-    });
+    }
+    for (const one of inside(at)) look(one, taken);
+  };
   for (const { node } of Object.values(kind.values)) look(node, false);
-  return found;
+  return [...found];
 };
+/** The kind a name in `leave` stands for: "payments", or "payments.amount". */
+export const sideNamed = (name: string) => splitTarget(name.trim()).side ?? name.trim();
 
 export const importWords = Effect.fn("SpaceImport.words")(function* (
   asker: SpaceAsker,
@@ -123,7 +131,7 @@ export const importWords = Effect.fn("SpaceImport.words")(function* (
   leave: ReadonlyArray<string>,
   note: string | undefined,
 ) {
-  const { check, numbers } = plan;
+  const { check, commands, numbers } = plan;
   const marks = amountMarks();
   const home = asker.home ?? AVALON_NO_CURRENCY;
   const rows = (dry.would ?? []).filter((_, at) => dry.wrote[at]?.as !== undefined);
@@ -222,13 +230,13 @@ export const importWords = Effect.fn("SpaceImport.words")(function* (
   ]);
   for (const { header } of dropped) kept.delete(fold(header));
   // `leave` may name a whole kind that belongs to these: whoever taps should know none came.
-  const none = [...lowersOwed(c.kinds[check.kind]!)].flatMap((name) => {
-    const { side } = splitTarget(name);
-    return side !== undefined && leave.includes(side) ? [side] : [];
-  });
+  const added = new Set(commands.flatMap((one) => (one.do === "add" ? [one.kind] : [])));
+  const said = new Set(leave.map(sideNamed));
+  const sides = lowersOwed(c, c.kinds[check.kind]!).map(sideNamed);
+  const none = sides.filter((side) => said.has(side) && !added.has(side));
   if (none.length > 0)
     beside.push(`Not brought in: any ${listed(none.map((side) => manyOf(c.def, side)))}`);
-  for (const side of none) kept.add(fold(side));
+  for (const side of sides) kept.add(fold(side));
   const theirs = [
     ...dropped.flatMap(({ header, sample }) => (sample === "" ? [] : [header])),
     // `leave` may also name a field no row says, which is no column of theirs.
