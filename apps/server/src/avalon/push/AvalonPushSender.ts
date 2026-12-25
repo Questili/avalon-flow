@@ -172,6 +172,7 @@ type Push = {
   };
   /** A chat's topic: the newest message position the banner covers, which settles it once read. */
   readonly seq?: number;
+  readonly expectedVersion?: number;
   readonly data: AvalonPushData;
   readonly recipients: ReadonlyArray<Recipient>;
   /** A device the push is about, which needs no word of itself. */
@@ -653,16 +654,7 @@ const make = Effect.gen(function* () {
     return (held?.kind ?? messageId).startsWith(TAKEN_ID);
   });
 
-  /** Unread in the Chats list, from the same read, and in the bell above it. */
-  const badgeFor = Effect.fn("AvalonPushSender.badgeFor")(function* (
-    orgId: AvalonOrgId,
-    personId: AvalonPersonId,
-  ) {
-    const bell = yield* unreadBell(orgId, personId).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-    );
-    return (yield* chats.unreadTotal({ orgId, personId })) + bell.length;
-  });
+  const { badgeFor } = topics;
 
   // Run the final check inside the permit on every attempt, not during the backoff.
   const guardedSlot = <E>(
@@ -1272,7 +1264,7 @@ const make = Effect.gen(function* () {
       readonly reason: AvalonWhyCode | undefined;
       readonly title: string;
       readonly countTitle?: string | undefined;
-      readonly badge: number;
+      readonly snapshot: ReturnType<typeof topics.badgeSnapshot>;
       readonly subject: AvalonPushSubject | undefined;
       readonly landing: AvalonPushLanding | undefined;
       /** Their unread in the push's chat, for a chat topic's count. */
@@ -1318,6 +1310,7 @@ const make = Effect.gen(function* () {
       return yield* note("dropped", "no_longer_reads").pipe(Effect.as("dropped" as const));
     if (statusFor(device.platform) === "unconfigured")
       return yield* note("skipped", "not_configured").pipe(Effect.as("skipped" as const));
+    const { badge, badgeVersion } = yield* recipient.snapshot;
     // A build that matches by topic: the push replaces the last about the same thing, and says
     // how many are unread in a chat it stands for.
     const topical = device.withdraws;
@@ -1341,14 +1334,10 @@ const make = Effect.gen(function* () {
         quietNow = true;
         return false;
       }
-      if (delivery === "badge") return yield* badgeCurrent(device, recipient.badge);
+      if (delivery === "badge") return yield* badgeCurrent(device, badge);
       if (version === undefined) return !topical || recipient.version === undefined;
       const [row] = yield* topics.live(orgId, { personId: device.personId, topics: [push.topic] });
-      if (row === undefined || row.version !== version) return false;
-      return (
-        (push.chatId !== undefined && push.topic === chatTopic(push.chatId)) ||
-        (yield* topics.stands(orgId, row))
-      );
+      return row !== undefined && row.version === version && (yield* topics.stands(orgId, row));
     });
     const slot = guardedSlot(current, withPermit);
     const { landing: defaultLanding, ...baseData } = push.data;
@@ -1371,6 +1360,7 @@ const make = Effect.gen(function* () {
     const landing = delivery === "badge" ? undefined : (recap?.landing ?? ownLanding);
     const data = {
       ...baseData,
+      badgeVersion,
       ...(recipient.subject === undefined ? {} : { subject: recipient.subject }),
       ...(topical ? { topic: push.topic } : {}),
       ...(version === undefined ? {} : { version }),
@@ -1398,7 +1388,7 @@ const make = Effect.gen(function* () {
           body: encoded,
           categoryId: push.category,
           channelId: delivery === "quiet" ? "kin.quiet" : push.channel,
-          badge: String(recipient.badge),
+          badge: String(badge),
           ...(push.chatId === undefined
             ? {}
             : { threadIdentifier: `${STORED_ID.prefix}${orgId}:${push.chatId}` }),
@@ -1427,16 +1417,16 @@ const make = Effect.gen(function* () {
           return "dropped" as const;
         }
         yield* reportGateway(result);
-        return yield* fcmOutcome(orgId, device, result, recipient.badge);
+        return yield* fcmOutcome(orgId, device, result, badge);
       }
       let apnsData: AvalonPushData = landing === undefined ? data : { ...data, landing };
       const payload = (body: string) => ({
         aps:
           delivery === "badge"
-            ? { badge: recipient.badge }
+            ? { badge }
             : {
                 alert: { title, body },
-                badge: recipient.badge,
+                badge,
                 category: push.category,
                 // Passive: listed in Notification Center with no sound, banner or lit screen.
                 ...(delivery === "ring"
@@ -1476,7 +1466,7 @@ const make = Effect.gen(function* () {
       }
       yield* reportGateway(result);
       if (result.status === 200) {
-        shownBadge.set(device.token, recipient.badge);
+        shownBadge.set(device.token, badge);
         return "sent" as const;
       }
       const deviceId = avalonPushDeviceId(device.token);
@@ -1571,7 +1561,7 @@ const make = Effect.gen(function* () {
         reason: AvalonWhyCode | undefined;
         title: string;
         countTitle?: string | undefined;
-        badge: number;
+        snapshot: ReturnType<typeof topics.badgeSnapshot>;
         subject: AvalonPushSubject | undefined;
         landing: AvalonPushLanding | undefined;
         unread: number;
@@ -1594,14 +1584,14 @@ const make = Effect.gen(function* () {
         quietReCheck: recipient.quietReCheck,
         reason: recipient.reason,
         ...(yield* titlesFor(orgId, recipient.personId, push)),
-        badge: yield* badgeFor(orgId, recipient.personId),
+        snapshot: yield* Effect.cached(topics.badgeSnapshot(orgId, recipient.personId)),
         subject: recipient.subject,
         landing: recipient.landing,
         unread,
         firstUnread:
           counted === undefined || unread < 2
             ? undefined
-            : yield* topics.firstUnreadIn(orgId, recipient.personId, counted),
+            : yield* topics.unreadAnchor(orgId, recipient.personId, counted),
         // Taken only when a phone that matches by topic shows it. A unique topic has none.
         version: push.topic.startsWith("u:")
           ? undefined
@@ -1614,9 +1604,15 @@ const make = Effect.gen(function* () {
                   chatId: push.chatId,
                   messageId: push.source,
                   seq: push.seq,
+                  sourceRevision: push.data.revision,
+                  expectedVersion: push.expectedVersion,
                 })
                 .pipe(
-                  Effect.tap(() => Effect.sync(() => reserved.add(recipient.personId))),
+                  Effect.tap((version) =>
+                    Effect.sync(() => {
+                      if (version !== undefined) reserved.add(recipient.personId);
+                    }),
+                  ),
                   Effect.catch((error) =>
                     Effect.logWarning("Avalon couldn't note a push it sends.", {
                       error: error._tag,
@@ -1720,6 +1716,7 @@ const make = Effect.gen(function* () {
     device: AvalonPushDevice,
     withdraw: ReadonlyArray<AvalonPushWithdrawn>,
     badge: number,
+    badgeVersion: number | undefined,
   ) {
     // Taken: the gateway accepted it, or the phone is gone and shows nothing any more.
     let taken = true;
@@ -1750,7 +1747,7 @@ const make = Effect.gen(function* () {
               aps: { "content-available": 1 },
               body: {
                 ...withdrawalData(orgId, list),
-                ...(count === undefined ? {} : { badge: count }),
+                ...(count === undefined ? {} : { badge: count, badgeVersion }),
               },
             },
           },
@@ -1784,10 +1781,13 @@ const make = Effect.gen(function* () {
     const targets = (yield* devices.forPeople(orgId, [personId])).filter(
       (device) => device.withdraws && statusFor(device.platform) === "ready",
     );
-    const badge = targets.length === 0 ? 0 : yield* badgeFor(orgId, personId);
+    const { badge, badgeVersion } =
+      targets.length === 0
+        ? { badge: 0, badgeVersion: undefined }
+        : yield* topics.badgeSnapshot(orgId, personId);
     const taken = yield* Effect.forEach(
       targets,
-      (device) => sendWithdrawal(orgId, device, withdraw, badge),
+      (device) => sendWithdrawal(orgId, device, withdraw, badge, badgeVersion),
       { concurrency: SEND_CONCURRENCY },
     );
     // Marked only once every phone's gateway took it; else the recovery pass sends it again.
@@ -1860,8 +1860,8 @@ const make = Effect.gen(function* () {
       personId: AvalonPersonId,
       asked: ReadonlyArray<AvalonPushTopic>,
     ) {
-      const { remove, unknown } = yield* topics.settledOf(orgId, personId, asked);
-      return { remove, unknown, badge: yield* badgeFor(orgId, personId) };
+      const answer = yield* topics.settledOf(orgId, personId, asked);
+      return { ...answer, ...(yield* topics.badgeSnapshot(orgId, personId)) };
     },
     Effect.catch((error) =>
       Effect.logWarning("Avalon push reconcile failed.", { error: error._tag }).pipe(
@@ -2140,18 +2140,8 @@ const make = Effect.gen(function* () {
     );
     const total = { sent: 0, suppressed: 0, failed: 0 };
     for (const row of rows) {
-      const [newest] = yield* sql<{ message_id: AvalonMessageId }>`SELECT m.message_id
-        FROM avalon_messages m
-        JOIN avalon_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id
-        JOIN avalon_chat_members p ON p.org_id = m.org_id AND p.chat_id = m.chat_id
-          AND p.principal_kind = 'person' AND p.person_id = ${row.personId} AND p.left_at IS NULL
-        WHERE m.org_id = ${orgId} AND m.chat_id = ${chatId} AND m.status = 'posted'
-          AND m.silent = 0 AND m.kind = 'text' AND m.seq > c.cleared_seq
-          AND m.seq <= ${row.seq ?? Number.MAX_SAFE_INTEGER}
-          AND m.seq > COALESCE((SELECT r.last_read_seq FROM avalon_read_state r
-            WHERE r.org_id = m.org_id AND r.chat_id = m.chat_id AND r.member_id = p.member_id), 0)
-        ORDER BY m.seq DESC LIMIT 1`;
-      const push = newest === undefined ? undefined : yield* messagePush(orgId, newest.message_id);
+      const newest = yield* topics.unreadAnchor(orgId, row.personId, chatId, { through: row.seq });
+      const push = newest === undefined ? undefined : yield* messagePush(orgId, newest);
       const told = push?.recipients.find((one) => one.personId === row.personId);
       if (push === undefined || push.topic !== topic || told === undefined) {
         yield* enqueue(orgId, [row]);
@@ -2159,6 +2149,7 @@ const make = Effect.gen(function* () {
       }
       const outcome = yield* deliver(orgId, {
         ...push,
+        expectedVersion: row.version,
         desktop: false,
         recipients: [{ ...told, delivery: told.delivery === "badge" ? "badge" : "quiet" }],
       });

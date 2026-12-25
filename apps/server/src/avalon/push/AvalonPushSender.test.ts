@@ -11,6 +11,7 @@ import {
   AvalonWakeupId,
   AvalonPersonId,
   AvalonPushData,
+  AvalonPushReconcileResult,
   AvalonWidgetId,
   ProviderInstanceId,
   ThreadId,
@@ -62,8 +63,9 @@ import { deliverHeld } from "../triggers/heldDelivery.ts";
 import { didVisibleWork } from "../lead/AvalonEventQueue.ts";
 import * as AvalonWhy from "../agentReasons/AvalonWhy.ts";
 import * as Sender from "./AvalonPushSender.ts";
-import { avalonTopicCollapseId, prunePushSent } from "./AvalonPushTopics.ts";
+import { avalonTopicCollapseId, makeAvalonPushTopics, prunePushSent } from "./AvalonPushTopics.ts";
 
+const decodeReconcile = Schema.decodeSync(AvalonPushReconcileResult);
 const decodePushData = Schema.decodeUnknownSync(AvalonPushData);
 const NOW = Date.parse("2026-11-08T00:00:00Z");
 const T = "2026-11-07T00:00:00.000Z";
@@ -555,6 +557,7 @@ describe("AvalonPushSender", () => {
           chatId: "chat_team",
           widgetId,
           revision: 3,
+          badgeVersion: 4,
           // A tap opens the card itself, in its chat.
           subject: { _tag: "message", messageId: `msg_${widgetId.slice("w_msg_".length)}` },
           deepLink: "/kin/env_avalon/org_01/chats/chat_team",
@@ -1913,6 +1916,7 @@ describe("AvalonPushSender", () => {
           kin: 1,
           orgId,
           chatId: "chat_dm",
+          badgeVersion: 1,
           landing: { _tag: "chat", chatId: "chat_dm", messageId: quietMessage },
           deepLink: "/kin/env_avalon/org_01/chats/chat_dm",
         },
@@ -3580,6 +3584,7 @@ describe("AvalonPushSender to Android phones", () => {
           yield* notify(notification);
           const { iphone, ios, android } = pair(apns, fcm);
           assert.isDefined(ios?.aps.alert, channel);
+          assert.isNumber(decodePushData(ios?.body).badgeVersion);
           // One push, the same words, buttons, badge, landing and collapse on both phones.
           assert.deepStrictEqual(android, {
             token: androidPhone,
@@ -3843,6 +3848,239 @@ describe("AvalonPushSender withdrawals", () => {
     }),
   });
 
+  it.effect.each(["silent", "own", "pre-join", "settled"] as const)(
+    "a deleted push is not kept alive by a %s predecessor",
+    (predecessor) => {
+      const apns = makeApns();
+      return Effect.gen(function* () {
+        const { sql, sender, notify } = yield* seedTopical;
+        yield* pairChat(sql);
+        const chatId = "chat_pair";
+        const from = { personId: member, memberId: "m_priya_pair" };
+        const previous = yield* postMessage(
+          sql,
+          predecessor === "own"
+            ? { personId: owner, memberId: "m_owner_pair" }
+            : predecessor === "settled"
+              ? "system"
+              : from,
+          "posted",
+          { chatId, silent: predecessor === "silent" },
+        );
+        if (predecessor === "pre-join")
+          yield* sql`UPDATE avalon_chat_members SET joined_seq = 2 WHERE member_id = 'm_owner_pair'`;
+        if (predecessor === "settled")
+          yield* sql`INSERT INTO avalon_waiting (waiting_id, org_id, person_id, chat_id, message_id,
+            reason, created_at, resolved_at)
+            VALUES ('done', ${orgId}, ${owner}, ${chatId}, ${previous}, 'question', ${T}, ${T})`;
+        const messageId = yield* postMessage(sql, from, "posted", { chatId });
+        yield* notify({ _tag: "message", orgId, messageId });
+        yield* sql`UPDATE avalon_messages SET status = 'deleted' WHERE message_id = ${messageId}`;
+        const topic = "c:chat_pair" as AvalonPushTopic;
+        const answer = yield* sender.reconcile(orgId, owner, [topic]);
+        assert.strictEqual(answer.badge, 0);
+        assert.deepStrictEqual(answer.remove, [{ topic, version: 1 }]);
+        yield* sender.settle(orgId, { topics: [topic] });
+        yield* afterBatch(sender);
+        assert.deepStrictEqual(withdrawnFrom(apns), [...answer.remove]);
+        const silent = apns.sent.find((push) => push.background);
+        const data = decodePushData(payloadOf(silent!).body);
+        assert.isAbove(data.badgeVersion!, answer.badgeVersion!);
+        assert.isAbove(
+          (yield* sender.reconcile(orgId, owner, [])).badgeVersion!,
+          data.badgeVersion!,
+        );
+      }).pipe(Effect.provide(build(apns)));
+    },
+  );
+
+  it.effect.each([
+    [STORED_ID.noLead, "No agent is running."],
+    [STORED_ID.reminderFailed, 'Reminder "Check the samples" did not run.'],
+  ] as const)(
+    "a computer notice reaches a topical phone without adding to its badge: %s",
+    ([prefix, body]) => {
+      const apns = makeApns();
+      return Effect.gen(function* () {
+        const { sql, sender, notify } = yield* seedTopical;
+        const chatId = AvalonChatId.make("chat_dm");
+        const topic = "c:chat_dm" as AvalonPushTopic;
+        const messageId = yield* postMessage(sql, "system", "posted", {
+          chatId,
+          body,
+          kind: "system",
+          messageId: `${prefix}episode`,
+        });
+        yield* notify({ _tag: "message", orgId, messageId });
+        const phone = apns.sent.filter((push) => push.token === ownerPhone);
+        assert.deepStrictEqual(
+          alerts(phone).map((alert) => alert?.body),
+          [body],
+        );
+        const shown = yield* sender.reconcile(orgId, owner, [topic]);
+        assert.strictEqual(shown.badge, 0);
+        assert.isAbove(
+          shown.badgeVersion!,
+          decodePushData(payloadOf(phone[0]!).body).badgeVersion!,
+        );
+        assert.deepStrictEqual(shown.current, [{ topic, version: 1 }]);
+        const memberId = AvalonMemberId.make("m_owner_dm");
+        yield* sql`INSERT INTO avalon_read_state (org_id, chat_id, member_id, last_read_seq, updated_at)
+        SELECT ${orgId}, ${chatId}, ${memberId}, seq, ${T} FROM avalon_messages WHERE message_id = ${messageId}`;
+        yield* notify({ _tag: "read", orgId, chatId, memberId });
+        yield* afterBatch(sender);
+        assert.deepStrictEqual(withdrawnFrom(apns), [{ topic, version: 1 }]);
+
+        // Unrelated unread chat cannot keep a deleted computer notice alive.
+        yield* postMessage(sql, { agentMemberId: "m_fin_dm" }, "posted", { chatId });
+        const next = yield* postMessage(sql, "system", "posted", {
+          chatId,
+          body,
+          kind: "system",
+          messageId: `${prefix}next`,
+        });
+        yield* notify({ _tag: "message", orgId, messageId: next });
+        yield* sql`UPDATE avalon_messages SET status = 'deleted' WHERE message_id = ${next}`;
+        const deleted = yield* sender.reconcile(orgId, owner, [topic]);
+        assert.strictEqual(deleted.badge, 1);
+        assert.deepStrictEqual(deleted.remove, [{ topic, version: 2 }]);
+      }).pipe(Effect.provide(build(apns)));
+    },
+  );
+
+  it.effect("a late reservation cannot replace a newer chat position", () =>
+    Effect.gen(function* () {
+      yield* seedTopical;
+      const topics = yield* makeAvalonPushTopics;
+      const chatId = AvalonChatId.make("chat_team");
+      const topic = "c:chat_team" as AvalonPushTopic;
+      const reserve = (seq: number, expectedVersion?: number) =>
+        topics.reserve({
+          orgId,
+          personId: owner,
+          topic,
+          chatId,
+          seq,
+          expectedVersion,
+          messageId: AvalonMessageId.make(`m${seq}`),
+        });
+      assert.strictEqual(yield* reserve(12), 1);
+      const late = yield* reserve(11);
+      const live = () => topics.live(orgId, { topics: [topic] });
+      assert.deepStrictEqual(
+        (yield* live()).map((row) => [row.version, row.seq, row.messageId]),
+        [[1, 12, AvalonMessageId.make("m12")]],
+      );
+      assert.isUndefined(late);
+      const [old] = yield* live();
+      assert.strictEqual(yield* reserve(11, 1), 2);
+      assert.strictEqual(yield* reserve(13), 3);
+      assert.isUndefined(yield* reserve(10, 2));
+      assert.isFalse(yield* topics.withdraw(orgId, old!));
+      const [latest] = yield* live();
+      assert.strictEqual(latest?.seq, 13);
+      assert.isTrue(yield* topics.withdraw(orgId, latest!));
+      assert.isUndefined(yield* reserve(10, 3));
+      assert.deepStrictEqual(yield* live(), []);
+    }).pipe(Effect.provide(build(makeApns()))),
+  );
+
+  it.effect(
+    "a waiting card survives a redraw until a new push replaces it or the card closes",
+    () => {
+      const apns = makeApns();
+      return Effect.gen(function* () {
+        const { sql, notify, sender } = yield* seedTopical;
+        const widgetId = yield* postWidget(sql, "deferral", { phase: "confirmed" }, [owner]);
+        const topic = `w:${widgetId}` as AvalonPushTopic;
+        const answer = sender.reconcile(orgId, owner, [topic]);
+        yield* notify({ _tag: "widget", orgId, widgetId });
+        assert.deepStrictEqual((yield* answer).current, [{ topic, version: 1 }]);
+        yield* sql`UPDATE avalon_widgets SET revision = 4 WHERE widget_id = ${widgetId}`;
+        yield* sender.recover;
+        yield* afterBatch(sender);
+        assert.deepStrictEqual((yield* answer).current, [{ topic, version: 1 }]);
+        assert.deepStrictEqual(withdrawnFrom(apns), []);
+        yield* notify({ _tag: "widget", orgId, widgetId });
+        const live = yield* answer;
+        assert.deepStrictEqual(live.remove, []);
+        assert.deepStrictEqual(live.current, [{ topic, version: 2 }]);
+        const topics = yield* makeAvalonPushTopics;
+        const [latest] = yield* topics.live(orgId, { personId: owner, topics: [topic] });
+        assert.strictEqual(latest?.sourceRevision, 4);
+        assert.isUndefined(
+          yield* topics.reserve({
+            orgId,
+            personId: owner,
+            topic,
+            chatId: latest?.chatId ?? undefined,
+            messageId: latest?.messageId ?? undefined,
+            sourceRevision: 3,
+            expectedVersion: 2,
+          }),
+        );
+        assert.deepStrictEqual((yield* sender.reconcile(orgId, member, [topic])).current, []);
+        // An older host's row has no revision and remains live until the card settles.
+        yield* sql`UPDATE avalon_push_sent SET source_revision = NULL WHERE topic = ${topic}`;
+        yield* sql`UPDATE avalon_widgets SET revision = 5 WHERE widget_id = ${widgetId}`;
+        assert.deepStrictEqual((yield* answer).current, live.current);
+        yield* sql`UPDATE avalon_widgets SET closed_at = ${T} WHERE widget_id = ${widgetId}`;
+        assert.deepStrictEqual((yield* answer).remove, [{ topic, version: 2 }]);
+      }).pipe(Effect.provide(build(apns)));
+    },
+  );
+
+  it.effect("terminal decisions settle even if closing their widgets was interrupted", () =>
+    Effect.gen(function* () {
+      const { sql, notify, sender } = yield* seedTopical;
+      const card = () => postWidget(sql, "choice", { question: "Send?" }, [owner]);
+      const send = yield* card();
+      const replaced = yield* card();
+      const expired = yield* card();
+      const question = yield* card();
+      yield* sql`INSERT INTO avalon_connections (org_id, connection_id, label, kind, url_host, auth,
+        reach, state, created_at, updated_at)
+        VALUES (${orgId}, 'conn', 'Post', 'builtin', '', 'none', 'open', 'active', ${NOW}, ${NOW})`;
+      yield* sql`INSERT INTO avalon_connection_asks (org_id, ask_id, connection_id, tool_name,
+        pin_digest, payload_json, agent_id, wakeup_id, chat_id, widget_id, state, proposed_at)
+        VALUES (${orgId}, 'send', 'conn', 'send', 'p', '{}', 'lead_fin', 'wake', 'chat_team',
+          ${send}, 'open', ${NOW})`;
+      for (const [serial, widgetId] of [
+        [1, replaced],
+        [2, expired],
+      ] as const)
+        yield* sql`INSERT INTO avalon_asks (org_id, ask_id, serial, agent_id, asker_chat_id,
+          person_id, recipient, chat_id, widget_id, request_key, about_json, question, due_at,
+          expires_at, asked_at, agent_name, person_name, chat_name, buttons_json, protected)
+          VALUES (${orgId}, ${widgetId}, ${serial}, 'lead_fin', 'chat_team', ${owner}, 'person',
+            'chat_team', ${widgetId}, ${widgetId}, '[]', 'Send?', ${NOW}, ${NOW + 1000}, ${NOW},
+            'Finance', 'Rhea', 'Team', '[]', 0)`;
+      yield* sql`INSERT INTO avalon_questions (question_id, org_id, agent_id, person_id, chat_id, kind,
+          widget_id, question, safe, asked_at, due_at, act_at, state)
+        VALUES ('ask', ${orgId}, 'lead_fin', ${owner}, 'chat_team', 'choice', ${question},
+          'Send?', 0, ${NOW}, ${NOW + 5000}, ${NOW + 5000}, 'open')`;
+      for (const widgetId of [send, replaced, expired, question])
+        yield* notify({ _tag: "widget", orgId, widgetId });
+      const asked = ["q:ask", `w:${send}`, `w:${replaced}`, `w:${expired}`] as AvalonPushTopic[];
+      const check = sender.reconcile(orgId, owner, asked);
+      const all = asked.map((topic) => ({ topic, version: 1 }));
+      assert.deepStrictEqual((yield* check).current, all);
+      yield* sql`UPDATE avalon_connection_asks SET state = 'declined' WHERE ask_id = 'send'`;
+      yield* sql`UPDATE avalon_asks SET ending = 'replaced' WHERE widget_id = ${replaced}`;
+      yield* sql`UPDATE avalon_questions SET state = 'answered' WHERE question_id = 'ask'`;
+      assert.deepStrictEqual((yield* check).remove, all.slice(0, 3));
+      yield* TestClock.adjust("1 second");
+      assert.deepStrictEqual((yield* check).remove, all);
+    }).pipe(Effect.provide(build(makeApns()))),
+  );
+
+  it("accepts pre-version badge pushes and reconcile answers", () => {
+    const body = { kin: 1, orgId, deepLink: waiting, badge: 0 } as const;
+    assert.deepStrictEqual(decodePushData(body), body);
+    const answer = { remove: [], unknown: [], badge: 0 };
+    assert.deepStrictEqual(decodeReconcile(answer), answer);
+  });
+
   it.effect("a delayed withdrawal clears the old banner without resetting a newer badge", () => {
     const attempts: AvalonApnsPush[] = [];
     const apns = retryingApns((push) => {
@@ -3879,7 +4117,7 @@ describe("AvalonPushSender withdrawals", () => {
       };
       assert.deepStrictEqual(
         attempts.map((push) => payloadOf(push).body),
-        [{ ...clear, badge: 0 }, clear],
+        [{ ...clear, badge: 0, badgeVersion: 2 }, clear],
       );
     }).pipe(Effect.provide(build(apns)));
   });
@@ -4040,6 +4278,7 @@ describe("AvalonPushSender withdrawals", () => {
                 deepLink: waiting,
                 withdraw: [{ topic: "c:chat_pair", version: 2 }],
                 badge: 0,
+                badgeVersion: 3,
               },
             },
           ],
@@ -4470,12 +4709,41 @@ roles:
         );
       });
       const withdrawn = [{ topic: `b:${ring.ring}`, version: 1 }];
+      // One phone can ask about its Space waits, direct and group chats, task and ask together.
+      yield* pairChat(sql);
+      const direct = yield* postMessage(
+        sql,
+        { personId: owner, memberId: "m_owner_pair" },
+        "posted",
+        { chatId: "chat_pair" },
+      );
+      const group = yield* postMessage(sql, { personId: owner, memberId: "m_owner" }, "posted", {
+        mentions: ["m_priya"],
+      });
+      for (const messageId of [direct, group]) yield* notify({ _tag: "message", orgId, messageId });
+      const task = yield* postWidget(sql, "task", { status: "needs_decision" }, [member]);
+      const ask = yield* postWidget(sql, "choice", { question: "Ready?" }, [member]);
+      for (const widgetId of [task, ask]) yield* notify({ _tag: "widget", orgId, widgetId });
+      const other = ["c:chat_pair", "c:chat_team", `w:${task}`, `w:${ask}`].map((topic) => ({
+        topic,
+        version: 1,
+      }));
+      const all = [...withdrawn, ...other];
+      const reconcile = sender.reconcile(
+        orgId,
+        member,
+        all.map((row) => row.topic),
+      );
+      assert.deepStrictEqual((yield* reconcile).current, all);
       yield* act([{ do: "edit", id: jobs[0]!, with: { finished: "yes" } }]);
       // The second is still hers to do.
       assert.deepStrictEqual(yield* gone, []);
       // Not finished, but someone else's now.
       yield* act([{ do: "edit", id: jobs[1]!, with: { holder: owner } }]);
       assert.deepStrictEqual(yield* gone, withdrawn);
+      const answer = yield* reconcile;
+      assert.deepStrictEqual(answer.remove, withdrawn);
+      assert.deepStrictEqual(answer.current, other);
 
       const read = yield* ringBell([{ id: "note", title: "Backups", line: "Not backed up" }]);
       yield* notify(read);
@@ -4626,7 +4894,12 @@ roles:
       assert.deepStrictEqual(yield* sender.reconcile(orgId, owner, shown), {
         remove: [],
         unknown: ["c:chat_dm", "u:device-1"],
+        current: [
+          { topic: "c:chat_pair", version: 1 },
+          { topic: `w:${card}`, version: 1 },
+        ],
         badge: 2,
+        badgeVersion: 4,
       });
       // Someone else's phone asking about her topics learns nothing of them.
       assert.deepStrictEqual((yield* sender.reconcile(orgId, member, shown)).remove, []);
@@ -4640,7 +4913,9 @@ roles:
           { topic: `w:${card}`, version: 1 },
         ],
         unknown: ["c:chat_dm", "u:device-1"],
+        current: [],
         badge: 0,
+        badgeVersion: 5,
       });
       // Forgotten after a week: the store keeps no row to answer from, and says so.
       yield* prunePushSent(NOW + 8 * 24 * 60 * 60_000);
