@@ -1,6 +1,6 @@
 import { assert, it } from "@effect/vitest";
 
-import { caseState, limitChecks, sampleState } from "./margin.ts";
+import { caseState, limitChecks, pageLimitChecks, sampleState, sentencesIn } from "./margin.ts";
 
 const state = (limits: Parameters<typeof limitChecks>[0], text: string) =>
   sampleState(limitChecks(limits, text));
@@ -17,6 +17,7 @@ it.each([
   ["emoji", { emoji: 0 }, ["Paid.", "Paid ✅", "Paid ✅ 🎉"]],
   ["exclamations", { exclamations: 0 }, ["Paid.", "Paid!", "Paid! Now!"]],
   ["questions", { questions: 1 }, ["Send it?", "Send it? Today?", "Send it? Today? Now?"]],
+  ["sentences", { sentences: 1 }, ["Paid.", "Paid. Today.", "Paid. Today. Twice."]],
   ["bullets", { bullets: 0 }, ["One line.", "Plan:\n- send", "- send\n- wait"]],
   ["paragraphs", { paragraphs: 2 }, ["a\n\nb", "a\n\nb\n\nc", "a\n\nb\n  \nc\n\nd"]],
 ] as const)("grades %s one over as within margin and two over as a fail", (_, limits, texts) => {
@@ -24,6 +25,36 @@ it.each([
     texts.map((text) => state(limits, text)),
     ["pass", "margin", "fail"],
   );
+});
+
+it("gives words the same half-over margin as characters", () => {
+  const words = (count: number) => state({ words: 10 }, "word ".repeat(count));
+  assert.deepStrictEqual([10, 15, 16].map(words), ["pass", "margin", "fail"]);
+});
+
+it("counts sentences of prose, not decimals, abbreviations, headings, tables or figures", () => {
+  const text =
+    "## Money\n\nIt costs Rs. 4.50, e.g. for paper. ₹500 is left. Paid at 5 p.m. today!\n\n- One item\n\n| a | b |\n\n![Chart. One.](avalon-figure:f_1)";
+  assert.deepStrictEqual(sentencesIn(text), [
+    "It costs Rs. 4.50, e.g. for paper.",
+    "₹500 is left.",
+    "Paid at 5 p.m. today!",
+    "One item",
+  ]);
+});
+
+it("leaves page limits out of the reply's checks and bands them on the page", () => {
+  const page = { visibleWords: 100, sections: 2, maxOverlap: 0.7 };
+  assert.deepStrictEqual(limitChecks({ page }, "Any reply."), []);
+  const graded = (visibleWords: number, sections: number, overlap: number) =>
+    sampleState(pageLimitChecks(page, { visibleWords, sections, overlap }));
+  assert.strictEqual(graded(100, 2, 0.7), "pass");
+  assert.strictEqual(graded(150, 3, 0.8), "margin");
+  for (const over of [graded(151, 2, 0), graded(9, 4, 0), graded(9, 2, 0.81)])
+    assert.strictEqual(over, "fail");
+  assert.strictEqual(graded(0, 0, 0), "fail");
+  assert.strictEqual(sampleState(pageLimitChecks(page, undefined)), "fail");
+  assert.deepStrictEqual(pageLimitChecks(undefined, undefined), []);
 });
 
 it("fails a sample when any limit fails, even with another within margin", () => {

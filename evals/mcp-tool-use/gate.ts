@@ -272,6 +272,7 @@ export const NOT_GRADER: ReadonlySet<string> = new Set([
   "avalon-first-reader.ts",
   "avalon-first-reader-adapter.ts",
   "avalon-first-reader-grade.ts",
+  "avalon-reply-quality.ts",
 ]);
 export const graderSourcesForRun = () =>
   NodeFS.readdirSync(import.meta.dirname)

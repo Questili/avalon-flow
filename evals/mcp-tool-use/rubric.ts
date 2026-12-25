@@ -5,19 +5,38 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { fillAvalonRules, isAvalonCase, avalonJudgedCall } from "./avalon.ts";
+import { pageText, postedPages } from "./avalon-page-text.ts";
 import type * as Runner from "./run.ts";
+
+/** What the judge reads of a turn. `pages` is the text of each page it posted. */
+export interface JudgedTurn {
+  readonly text: string;
+  readonly calls: ReadonlyArray<string>;
+  readonly pages?: ReadonlyArray<string>;
+}
+
+const JUDGED_PAGE_CHARS = 16_384;
+const judgedPage = (html: string) => {
+  const { text } = pageText(html);
+  return text.length <= JUDGED_PAGE_CHARS
+    ? text
+    : `${text.slice(0, JUDGED_PAGE_CHARS)} [cut: the page's text is ${text.length} characters]`;
+};
 
 export const rubricTurn = (
   testCase: Runner.McpToolUseCase,
   sample: Runner.SampleRun,
   valueText: (value: unknown) => string,
-) => ({
+): JudgedTurn => ({
   text: sample.deliveredText ?? sample.text,
   calls: sample.calls.map((call) =>
     isAvalonCase(testCase)
       ? avalonJudgedCall(call)
       : `${call.tool} ${valueText(call.input).slice(0, 600)}`,
   ),
+  pages: postedPages(sample.calls)
+    .map(judgedPage)
+    .filter((page) => page !== ""),
 });
 
 /**
@@ -39,22 +58,19 @@ export const DEFAULT_GEMINI_JUDGE_MODEL = "gemini-3.8-flash";
 
 export const isGeminiJudgeModel = (model: string): boolean => model.startsWith("gemini-");
 
-const rubricPromptText = (
-  rubric: Rubric,
-  turn: { readonly text: string; readonly calls: ReadonlyArray<string> },
-) =>
+const rubricPromptText = (rubric: Rubric, turn: JudgedTurn) =>
   [
     ...(rubric.context === undefined ? [] : [`Context:\n${fillAvalonRules(rubric.context)}`]),
     `The reply:\n<reply>\n${turn.text}\n</reply>`,
+    ...(turn.pages ?? []).map(
+      (page) =>
+        `The page it posted under the reply, as a reader sees it (its text without the markup; what a script draws is only in the HTML in the calls):\n<page>\n${page}\n</page>`,
+    ),
     `Tool calls it made:\n${turn.calls.length === 0 ? "(none)" : turn.calls.join("\n")}`,
     `Questions, in order:\n${rubric.checks.map((check, index) => `${index + 1}. ${check}`).join("\n")}`,
   ].join("\n\n");
 
-export const rubricRequest = (
-  model: string,
-  rubric: Rubric,
-  turn: { readonly text: string; readonly calls: ReadonlyArray<string> },
-) => ({
+export const rubricRequest = (model: string, rubric: Rubric, turn: JudgedTurn) => ({
   model,
   max_tokens: 2_000,
   system: JUDGE_PROMPT,
@@ -163,7 +179,7 @@ const decodeOpenAiChatResponse = Schema.decodeUnknownEffect(
 export const callGeminiJudge = Effect.fn("evaluateMcpToolUse.rubric.gemini")(function* (
   model: string,
   rubric: Rubric,
-  turn: { readonly text: string; readonly calls: ReadonlyArray<string> },
+  turn: JudgedTurn,
   options?: { readonly apiKey?: string; readonly baseUrl?: string },
 ) {
   const apiKey =

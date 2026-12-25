@@ -33,7 +33,8 @@ import { avalonCaseProblems } from "./avalon-checks.ts";
 import { avalonSeatOf } from "./avalon-seat.ts";
 import * as SessionWire from "./avalon-session-wire.ts";
 import * as Avalon from "./avalon.ts";
-import * as Margin from "./margin.ts";
+import type * as Margin from "./margin.ts";
+import { gradeReply } from "./avalon-run.ts";
 import { callGeminiJudge, DEFAULT_GEMINI_JUDGE_MODEL, rubricChecks, rubricTurn } from "./rubric.ts";
 import {
   addUsage,
@@ -43,7 +44,6 @@ import {
   Capture,
   encodeJson,
   failedEarly,
-  gradeSample,
   inWorldCwd,
   makeSample,
   McpToolUseCase,
@@ -55,7 +55,6 @@ import {
   valueText,
   withBackgroundWait,
   withDevices,
-  worldFilePaths,
   type ApiMessage,
   type Base,
   type Block,
@@ -850,10 +849,7 @@ export const runGeminiSample = Effect.fn("avalonGemini.runSample")(function* (
     }
   }
 
-  const checks: Array<Margin.Check> = [
-    ...gradeSample(testCase.expect, run, pastedText(testCase), worldFilePaths(testCase)),
-    ...rubricResults,
-  ];
+  const checks = gradeReply(testCase, run, rubricResults);
   return {
     run,
     checks,
