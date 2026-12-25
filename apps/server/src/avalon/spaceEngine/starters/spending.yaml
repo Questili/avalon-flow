@@ -867,22 +867,15 @@ examples:
       - { expect: { fonts.a_month: 0, fonts.a_year: 0, subscriptions_a_month: 0 } }
       - { edit: fonts, with: { cycle: monthly } }
       - { expect: { fonts.a_month: 120, fonts.a_year: 1440 } }
-  - say: Meera adds 1,500 she paid herself, so the owners are asked to pay her back, as for the 600 nobody looks after. The 900 Rhea looks after waits on Rhea.
+  - say: Meera adds 1,500 she paid herself, so the owners are asked to pay her back, as for the 600 Rhea noted and left to Meera, and 200 of Rhea's own that nobody looks after. The 900 Rhea looks after waits on Rhea.
     today: 2026-12-22
     me: meera
+    people: { rhea: owner, meera: team }
     steps:
       - {
           add: expenses,
           as: hers,
-          with:
-            {
-              what: Figma,
-              amount: 1500,
-              funded_by: meera,
-              payback: owed,
-              looks_after: meera,
-              bought: 2026-12-20,
-            },
+          with: { what: Figma, amount: 1500, funded_by: meera, payback: owed, bought: 2026-12-20 },
         }
       - {
           add: expenses,
@@ -896,27 +889,44 @@ examples:
               looks_after: rhea,
               bought: 2026-12-20,
             },
+          who: rhea,
         }
       - {
           add: expenses,
-          as: nobodys,
+          as: left,
           with:
             {
               what: Domain,
               amount: 600,
               funded_by: meera,
               payback: owed,
+              looks_after: meera,
+              bought: 2026-12-20,
+            },
+          who: rhea,
+        }
+      - {
+          add: expenses,
+          as: nobodys,
+          with:
+            {
+              what: Stamps,
+              amount: 200,
+              funded_by: rhea,
+              payback: owed,
               looks_after: null,
               bought: 2026-12-20,
             },
+          who: rhea,
         }
       - {
           expect:
             {
               hers.own_claim: "yes",
               noted.own_claim: "no",
+              left.own_claim: "yes",
               nobodys.own_claim: "yes",
-              owed_to_partners: 3000,
+              owed_to_partners: 3200,
             },
         }
   - say: Dev keeps the books. He pays the paper bill, takes the payment back when it bounces, and pays it again.
