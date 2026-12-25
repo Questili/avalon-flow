@@ -186,7 +186,6 @@ import {
 import {
   AVALON_SCROLL_TO_END_LABEL,
   AVALON_KEEP_READER_PLACE,
-  avalonOpenRowLanded,
   avalonReadsEarlierAtTop,
   type AvalonChatRow,
 } from "@t3tools/client-runtime/avalon/avalonChatScreen";
@@ -742,10 +741,11 @@ function AvalonChatFeed(props: {
     transition,
     reading,
     viewerMemberId,
-    landed: landedRef,
-    markLanded,
-    openRowKey,
-    awaitingOpen,
+    arrived,
+    setArrived,
+    opening,
+    seekToEnd,
+    finishSeekToEnd,
     landMarked: marked,
     outbox,
   } = useAvalonChatFeedState({
@@ -854,20 +854,27 @@ function AvalonChatFeed(props: {
   });
   const opens = new Map(avalonChatWorkingItems(working).map((item) => [item.key, item.open]));
 
-  const rail = useAvalonChatRail(rows, listRef, () =>
-    transition({ type: "navigated", seq: reading.current.latestSeq }),
-  );
+  // Bumped by whatever takes the reader elsewhere: an opening scroll settles some frames later.
+  const landScroll = useRef(0);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an opening scroll that settles after the feed is gone moves nothing
+  useEffect(() => () => void (landScroll.current += 1), []);
+
+  const rail = useAvalonChatRail(rows, listRef, () => {
+    landScroll.current += 1;
+    transition({ type: "navigated", seq: reading.current.latestSeq });
+  });
 
   const openKind = openRow?.kind ?? null;
+  const openKey = openRow?.key ?? null;
   const openIndex = openRow?.index ?? -1;
   const openViewPosition = openRow?.viewPosition ?? 0;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the list, outside React, to the requested message or the "New" line on open
   useEffect(() => {
-    if (openKind === null || openRowKey === null || openIndex < 0) return;
-    if (avalonOpenRowLanded(openKind, openRowKey, landedRef.current)) return;
+    if (openKind === null || openKey === null || openIndex < 0) return;
+    if (openKind === "new-line" ? arrived !== null : arrived === openKey) return;
     // Leave the scroll position alone when the reader already moved away before the backlog arrived.
     if (openKind === "new-line" && !followsEnd && !openingLine.current) {
-      markLanded(openRowKey);
+      setArrived(openKey);
       return;
     }
     // Let go of the end first, so the list's pin to its end can't take the reader back down.
@@ -876,14 +883,15 @@ function AvalonChatFeed(props: {
       return transition({ type: "land", seq: reading.current.latestSeq });
     }
     openingLine.current = false;
-    markLanded(openRowKey);
+    setArrived(openKey);
     const list = listRef.current;
     if (list === null) return;
-    let active = true;
+    const token = (landScroll.current += 1);
     void list
       .scrollToIndex({ index: openIndex, animated: false, viewPosition: openViewPosition })
       .then(() => {
-        if (!active) return;
+        const { away, holding } = followRef.current;
+        if (token !== landScroll.current || away || holding) return;
         const scrollNode = list.getScrollableNode();
         const atEnd =
           scrollNode instanceof HTMLElement && scrollNode.clientHeight > 0
@@ -893,19 +901,40 @@ function AvalonChatFeed(props: {
           transition({ type: "end-check", isAtEnd: false });
           return;
         }
-        if (!followRef.current.away) transition({ type: "jump-to-end" });
+        transition({ type: "jump-to-end" });
       });
-    return () => {
-      active = false;
-    };
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- transition and markLanded read only refs and stable setters.
-  }, [openKind, openRowKey, openIndex, openViewPosition, followsEnd, listRef, landedRef]);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- transition and setArrived read only refs and stable setters.
+  }, [openKind, openKey, openIndex, openViewPosition, followsEnd, listRef, arrived]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- when paging back for a target ends with no row to land on, scroll to the end instead of stranding mid-history
+  useEffect(() => {
+    if (!seekToEnd) return;
+    const list = listRef.current;
+    if (list === null) {
+      finishSeekToEnd();
+      return;
+    }
+    const token = (landScroll.current += 1);
+    void list.scrollToEnd({ animated: false }).then(() => {
+      finishSeekToEnd();
+      const { holding } = followRef.current;
+      if (token !== landScroll.current || holding) return;
+      const scrollNode = list.getScrollableNode();
+      const atEnd =
+        scrollNode instanceof HTMLElement && scrollNode.clientHeight > 0
+          ? scrollNode.scrollHeight - scrollNode.scrollTop - scrollNode.clientHeight <= 2
+          : list.getState().isAtEnd;
+      if (atEnd) transition({ type: "jump-to-end" });
+      else transition({ type: "end-check", isAtEnd: false });
+    });
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- finishSeekToEnd and transition read only refs and stable setters.
+  }, [seekToEnd]);
 
   const checkEnd = () => {
     const isAtEnd = listRef.current?.getState().isAtEnd ?? true;
     // The list skips its own re-pin while its opening scroll runs, so a message landing then
     // would leave it short of the end; following, we pin it ourselves.
-    if (!reading.current.awaitingOpen && avalonRepinsEnd(followRef.current, isAtEnd))
+    if (!reading.current.opening && avalonRepinsEnd(followRef.current, isAtEnd))
       void listRef.current?.scrollToEnd({ animated: false });
     transition({ type: "end-check", isAtEnd });
     if (isAtEnd) transition({ type: "seen", seq: reading.current.latestSeq });
@@ -923,7 +952,10 @@ function AvalonChatFeed(props: {
         contentScrollsUp: () => state.scroll > 0,
         awayFromEnd: () => resolveTimelineIsAtEnd(state) === false,
       });
-      if (releases) transition({ type: "navigated", seq: reading.current.latestSeq });
+      if (releases) {
+        landScroll.current += 1;
+        transition({ type: "navigated", seq: reading.current.latestSeq });
+      }
     });
     const unlisten = list.getState().listen("isAtEnd", checkEnd);
     return () => {
@@ -937,6 +969,7 @@ function AvalonChatFeed(props: {
   const prefersReducedMotion =
     typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const jumpToEnd = () => {
+    landScroll.current += 1;
     transition({ type: "jump-to-end" });
     transition({ type: "seen", seq: feed.latestSeq });
     void listRef.current?.scrollToEnd({ animated: !prefersReducedMotion });
@@ -949,9 +982,11 @@ function AvalonChatFeed(props: {
       for (const one of [row.first, ...row.cards]) messageRows.set(one.message.messageId, one);
   }
   const jumpToMessage = (messageId: string, viewPosition: number) => {
+    landScroll.current += 1;
     const index = rows.findIndex(
       (row) =>
-        (row.type === "message" && row.message.messageId === messageId) ||
+        ((row.type === "message" || row.type === "relay" || row.type === "system") &&
+          row.message.messageId === messageId) ||
         (row.type === "cards" &&
           [row.first, ...row.cards].some((one) => one.message.messageId === messageId)),
     );
@@ -1318,9 +1353,9 @@ function AvalonChatFeed(props: {
           estimatedItemSize={72}
           recycleItems={false}
           alignItemsAtEnd
-          initialScrollAtEnd={!awaitingOpen}
+          initialScrollAtEnd={!opening}
           maintainScrollAtEnd={
-            followsEnd && !awaitingOpen
+            followsEnd && !opening
               ? { animated: false, on: { dataChange: true, itemLayout: true, layout: true } }
               : false
           }

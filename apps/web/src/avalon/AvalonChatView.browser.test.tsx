@@ -22,6 +22,14 @@ const host = vi.hoisted(() => ({
   // Optional gate that holds the next markRead call in flight until the test releases it.
   nextReadGate: null as Promise<void> | null,
   onReadFinished: null as (() => void) | null,
+  // Optional handler for readHistoryPage calls in read-gating seek tests.
+  readHistory: null as
+    | ((input: { readonly chatId: string; readonly beforeSeq: number }) => Promise<{
+        readonly ok: boolean;
+        readonly messages?: ReadonlyArray<unknown>;
+        readonly hasMore?: boolean;
+      }>)
+    | null,
   covered: false,
   // A chat a message arrives in while the main view covers it, and its unread count.
   arrive: null as
@@ -127,6 +135,7 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
   const real = await importOriginal();
   const { AsyncResult, Atom } = await import("effect/reactivity");
   const Cause = await import("effect/Cause");
+  const Exit = await import("effect/Exit");
   const { AvalonChatError: Refused } = await import("@t3tools/contracts");
   const { emptyAvalonChat } = await import("@t3tools/client-runtime/avalon/avalonInboxModel");
   const { makeAvalonFixtureMessages } =
@@ -325,6 +334,86 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
     synced({ ...emptyAvalonChat, readSeq: 19, messages: liveReadBase }),
   );
   chats.set("chat-read-live", liveReadChat);
+  // P1-1: chat containing an undrawn bookkeeping message (widget_action) plus readable messages.
+  chats.set(
+    "chat-read-undrawn",
+    Atom.make(
+      synced({
+        ...emptyAvalonChat,
+        readSeq: null,
+        messages: [
+          {
+            ...said("chat-read-undrawn", 1, false, ""),
+            messageId: "undrawn-note-1",
+            kind: "widget_action",
+            createdAt: new Date(Date.now() - 180_000).toISOString(),
+          },
+          {
+            ...said("chat-read-undrawn", 2, true, "Invented: check the undrawn note."),
+            createdAt: new Date(Date.now() - 120_000).toISOString(),
+          },
+          {
+            ...said("chat-read-undrawn", 3, false, "Invented undrawn reply 3: all good."),
+            createdAt: new Date(Date.now() - 60_000).toISOString(),
+          },
+        ],
+      }),
+    ),
+  );
+  // P1-2: tall chat whose stream starts at seq 101 so seeking an older target pages back.
+  const seekFailMessages = Array.from({ length: 30 }, (_, index) => {
+    const seq = 101 + index;
+    return {
+      ...said(
+        "chat-read-seek-fail",
+        seq,
+        seq === 101,
+        `Invented seek-fail update ${seq}: crate ${seq} logged.\nExtra details for crate ${seq}.`,
+      ),
+      createdAt: new Date(Date.now() - (131 - seq) * 60_000).toISOString(),
+    };
+  });
+  chats.set(
+    "chat-read-seek-fail",
+    Atom.make(synced({ ...emptyAvalonChat, readSeq: 100, messages: seekFailMessages })),
+  );
+  // P2-4: tall chat whose stream starts at seq 51 and whose older page does not contain the target.
+  const seekGoneMessages = Array.from({ length: 30 }, (_, index) => {
+    const seq = 51 + index;
+    return {
+      ...said(
+        "chat-read-seek-gone",
+        seq,
+        seq === 51,
+        `Invented seek-gone update ${seq}: shipment ${seq} staged.\nManifest notes for shipment ${seq}.`,
+      ),
+      createdAt: new Date(Date.now() - (81 - seq) * 60_000).toISOString(),
+    };
+  });
+  chats.set(
+    "chat-read-seek-gone",
+    Atom.make(synced({ ...emptyAvalonChat, readSeq: 50, messages: seekGoneMessages })),
+  );
+  // P2-3: tall chat opening on a New divider at seq 30, where seq 30 quotes older seq 2.
+  const quoteMessages = Array.from({ length: 30 }, (_, index) => {
+    const seq = index + 1;
+    return {
+      ...said(
+        "chat-read-quote",
+        seq,
+        seq === 1,
+        seq === 2
+          ? "Invented quoted origin: bring the tall ladder."
+          : `Invented quote update ${seq}: checklist item ${seq}.\nYard notes for item ${seq}.`,
+      ),
+      ...(seq === 30 ? { replyTo: "chat-read-quote-2" } : {}),
+      createdAt: new Date(Date.now() - (30 - seq) * 60_000).toISOString(),
+    };
+  });
+  chats.set(
+    "chat-read-quote",
+    Atom.make(synced({ ...emptyAvalonChat, readSeq: 29, messages: quoteMessages })),
+  );
   // A task's chat whose stream moves the task while its messages stay as they were.
   const liveTask = (state: string) => ({
     key: "W-12",
@@ -363,6 +452,10 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
         { ...group("chat-read-tall"), lastSeq: 30, unread: 29 },
         { ...group("chat-read-short"), lastSeq: 3, unread: 2 },
         { ...group("chat-read-live"), lastSeq: 20, unread: 1 },
+        { ...group("chat-read-undrawn"), lastSeq: 3, unread: 2 },
+        { ...group("chat-read-seek-fail"), lastSeq: 130, unread: 30 },
+        { ...group("chat-read-seek-gone"), lastSeq: 80, unread: 30 },
+        { ...group("chat-read-quote"), lastSeq: 30, unread: 1 },
         // Task chats, invented: one in progress and one whose task was dropped.
         ...(["doing", "dropped"] as const).map((state) => ({
           ...group(`task-${state}`),
@@ -464,6 +557,22 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
         host.leadsReads++;
         return leads;
       },
+      readHistoryPage: async (
+        _environmentId: unknown,
+        input: { readonly chatId: string; readonly beforeSeq: number },
+      ) => {
+        if (host.readHistory === null) {
+          return Exit.succeed({ messages: [], widgets: [], hasMore: false });
+        }
+        const pageResult = await host.readHistory(input);
+        return pageResult.ok
+          ? Exit.succeed({
+              messages: pageResult.messages ?? [],
+              widgets: [],
+              hasMore: pageResult.hasMore ?? false,
+            })
+          : Exit.fail(new Refused({ reason: "not_allowed", message: "history unavailable" }));
+      },
       markRead: {
         label: "test:markRead",
         permissionAtom: () => allowed,
@@ -529,6 +638,7 @@ function setup(refuse: string | null, stopFails = false) {
   host.reads = [];
   host.nextReadGate = null;
   host.onReadFinished = null;
+  host.readHistory = null;
   host.covered = false;
   host.resetReadLive?.(appAtomRegistry as never);
   host.paused = null;
@@ -1096,9 +1206,12 @@ describe("marking a chat read", () => {
   };
 
   const scrollToBottom = async (node: HTMLElement) => {
-    await act(() => {
-      node.scrollTop = node.scrollHeight;
-      node.dispatchEvent(new Event("scroll"));
+    await vi.waitFor(async () => {
+      await act(() => {
+        node.scrollTop = node.scrollHeight;
+        node.dispatchEvent(new Event("scroll"));
+      });
+      expect(distanceFromEnd(node)).toBeLessThanOrEqual(2);
     });
   };
 
@@ -1231,6 +1344,8 @@ describe("marking a chat read", () => {
       await finished.promise;
     });
     expect(host.reads).toEqual([{ seq: 20, covered: false }]);
+    await expect.element(page.getByRole("button", { name: "Scroll to end" })).toBeVisible();
+    await vi.waitFor(() => expect(distanceFromEnd(node)).toBeGreaterThan(100));
 
     await scrollToBottom(node);
     await vi.waitFor(() =>
@@ -1239,6 +1354,129 @@ describe("marking a chat read", () => {
         { seq: 21, covered: false },
       ]),
     );
+  });
+
+  it("does not wedge read marks or end-pinning when opened on an undrawn message", async () => {
+    setup(null);
+    await page.viewport(1024, 600);
+    await using _view = await openTall("chat-read-undrawn", "undrawn-note-1");
+    await expect.element(page.getByText("Invented undrawn reply 3: all good.")).toBeVisible();
+    await vi.waitFor(() => expect(host.reads).toEqual([{ seq: 3, covered: false }]));
+    expect(page.getByRole("button", { name: "Scroll to end" }).query()).toBeNull();
+  });
+
+  it("does not prematurely mark unread messages read when a seek history page fails at the top, and recovers cleanly", async () => {
+    setup(null);
+    await page.viewport(1024, 600);
+    const { makeAvalonFixtureMessages } =
+      await import("@t3tools/client-runtime/avalon/avalonChatFixtures");
+    const [template] = makeAvalonFixtureMessages(1);
+    let calls = 0;
+    host.readHistory = async () => {
+      calls += 1;
+      if (calls === 1) return { ok: false };
+      return {
+        ok: true,
+        hasMore: false,
+        messages: [
+          {
+            ...template,
+            messageId: "seek-fail-target",
+            chatId: "chat-read-seek-fail",
+            seq: 90,
+            body: "Invented older target 90: found after retry.",
+            replyTo: null,
+            createdAt: "2026-11-30T08:15:00.000Z",
+            author: {
+              _tag: "agent",
+              agentId: "agent-ada",
+              memberId: "m-ada",
+              ownerPersonId: "p-1",
+              threadId: "thread-ada",
+            },
+          },
+        ],
+      };
+    };
+
+    await using _view = await openTall("chat-read-seek-fail", "seek-fail-target");
+    await expect.element(page.getByText("Couldn't load earlier messages.")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Retry loading earlier" })).toBeVisible();
+    await vi.waitFor(() => expect(distanceFromEnd(scroller())).toBeGreaterThan(100));
+    expect(host.reads).toEqual([]);
+
+    // Retrying loads the older target and lands on it without marking newer messages read.
+    await userEvent.click(page.getByRole("button", { name: "Retry loading earlier" }));
+    await expect
+      .element(page.getByText("Invented older target 90: found after retry."))
+      .toBeVisible();
+    await vi.waitFor(() => expect(distanceFromEnd(scroller())).toBeGreaterThan(100));
+    expect(host.reads).toEqual([]);
+
+    // Scrolling to the bottom then marks read cleanly.
+    await scrollToBottom(scroller());
+    await vi.waitFor(() => expect(host.reads).toEqual([{ seq: 130, covered: false }]));
+  });
+
+  it("scrolls cleanly to the end without stranding mid-history when a paged seek target is gone", async () => {
+    setup(null);
+    await page.viewport(1024, 600);
+    const { makeAvalonFixtureMessages } =
+      await import("@t3tools/client-runtime/avalon/avalonChatFixtures");
+    const [template] = makeAvalonFixtureMessages(1);
+    host.readHistory = async () => ({
+      ok: true,
+      hasMore: false,
+      messages: Array.from({ length: 30 }, (_, index) => {
+        const seq = 21 + index;
+        return {
+          ...template,
+          messageId: `chat-read-seek-gone-${seq}`,
+          chatId: "chat-read-seek-gone",
+          seq,
+          body: `Invented older shipment ${seq}: archived manifest.\nHistory line for ${seq}.`,
+          replyTo: null,
+          createdAt: new Date(Date.parse("2026-11-30T08:00:00.000Z") + seq * 60_000).toISOString(),
+          author: {
+            _tag: "agent",
+            agentId: "agent-ada",
+            memberId: "m-ada",
+            ownerPersonId: "p-1",
+            threadId: "thread-ada",
+          },
+        };
+      }),
+    });
+
+    await using _view = await openTall("chat-read-seek-gone", "seek-gone-missing");
+    await expect
+      .element(page.getByText("Couldn't find that message. It may have been deleted."))
+      .toBeVisible();
+    await vi.waitFor(() => expect(distanceFromEnd(scroller())).toBeLessThanOrEqual(2));
+    await expect
+      .element(page.getByText(/Invented seek-gone update 80: shipment 80 staged\./))
+      .toBeVisible();
+    await vi.waitFor(() => expect(host.reads).toEqual([{ seq: 80, covered: false }]));
+  });
+
+  it("keeps the reader's place when clicking a quote during an opening scroll instead of snapping back to the bottom", async () => {
+    setup(null);
+    await page.viewport(1024, 600);
+    await using _view = await openTall("chat-read-quote");
+    const quoteButton = page.getByRole("button", {
+      name: /Replying to Ada: Invented quoted origin: bring the tall ladder\./,
+    });
+    await expect.element(quoteButton).toBeInTheDocument();
+    // Click directly during the opening scroll frames so a late opening scroll settlement
+    // cannot pull the feed back to the bottom.
+    await act(() => {
+      (quoteButton.element() as HTMLElement).click();
+    });
+    await expect
+      .element(page.getByText("Invented quoted origin: bring the tall ladder."))
+      .toBeVisible();
+    await vi.waitFor(() => expect(distanceFromEnd(scroller())).toBeGreaterThan(100));
+    await expect.element(page.getByRole("button", { name: "Scroll to end" })).toBeVisible();
   });
 });
 

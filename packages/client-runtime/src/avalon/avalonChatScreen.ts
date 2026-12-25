@@ -339,47 +339,6 @@ export type AvalonChatOpenRow = {
   readonly viewPosition: number;
 };
 
-/** Stable landing key for an opening row; distinguishes a fresh "New" line after uncovering. */
-export function avalonOpenRowKey(
-  openRow: AvalonChatOpenRow | null,
-  newLineMark: number | null,
-): string | null {
-  if (openRow === null) return null;
-  return openRow.kind === "new-line" ? `${openRow.key}:${newLineMark ?? 0}` : openRow.key;
-}
-
-/** Whether `landedKey` has already handled `openRow` for this chat session. */
-export function avalonOpenRowLanded(
-  openKind: AvalonChatOpenRow["kind"] | null,
-  openRowKey: string | null,
-  landedKey: string | null,
-): boolean {
-  if (openKind === null || openRowKey === null) return true;
-  if (openKind === "new-line") {
-    return (
-      landedKey !== null && (!landedKey.startsWith(`${NEW_LINE_KEY}:`) || landedKey === openRowKey)
-    );
-  }
-  return landedKey === openRowKey;
-}
-
-/**
- * True while the chat still intends to land on a requested message (including while paging back)
- * or an unread "New" divider; until that lands, the reader has not seen the end.
- */
-export function avalonAwaitingOpen(input: {
-  readonly landOn: string | null;
-  readonly landMissing: boolean;
-  readonly openRow: AvalonChatOpenRow | null;
-  readonly openRowKey: string | null;
-  readonly landedKey: string | null;
-}): boolean {
-  if (input.landOn !== null) {
-    return !input.landMissing && input.landedKey !== input.landOn;
-  }
-  return !avalonOpenRowLanded(input.openRow?.kind ?? null, input.openRowKey, input.landedKey);
-}
-
 /** The highest seq a chat row shows; 0 for rows that show none. */
 function avalonChatRowSeq(row: AvalonChatRow): number {
   switch (row.type) {

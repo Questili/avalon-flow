@@ -24,10 +24,9 @@ import {
 } from "../avalonChatFeed.ts";
 import {
   AVALON_LAND_MARK_MS,
-  avalonAwaitingOpen,
   avalonChatFeedFollow,
   avalonChatFeedRows,
-  avalonOpenRowKey,
+  avalonFeedOpening,
   avalonRecentCut,
   type AvalonRecentCut,
 } from "../avalonChatScreen.ts";
@@ -107,12 +106,16 @@ export function makeAvalonChatFeedStateHooks<R, ER>(
     const viewerMemberId = avalonViewerMemberId(input.members, input.viewer.personId);
 
     const [heldLine, setHeldLine] = useState<AvalonNewLineHold | null>(null);
+    const [arrived, setArrived] = useState<string | null>(null);
     const [wasCovered, setWasCovered] = useState(input.covered);
     if (input.covered !== wasCovered) {
       setWasCovered(input.covered);
       // Back from what covered it, what came meanwhile is new, as on opening the chat.
       const latest = avalonLatestReadableSeq(live.messages, live.presence);
-      if (!input.covered && heldLine !== null && latest > heldLine.upTo) setHeldLine(null);
+      if (!input.covered && heldLine !== null && latest > heldLine.upTo) {
+        setHeldLine(null);
+        if (arrived === "new-line") setArrived(null);
+      }
     }
     const newLine = avalonNextNewLineHold(
       heldLine,
@@ -190,6 +193,7 @@ export function makeAvalonChatFeedStateHooks<R, ER>(
     const loadEarlier = () => {
       if (!canLoadEarlier || earlierPage === null || loading) return;
       const request = ++lastRequest.current;
+      const seeking = input.landOn !== null && arrived !== input.landOn;
       // Starts from the paging that fits the stream, so pages dropped by a reset stay dropped.
       setPaging({
         ...paging,
@@ -200,6 +204,7 @@ export function makeAvalonChatFeedStateHooks<R, ER>(
       transition({ type: "page-start" });
       void avalonClient.readHistoryPage(input.environmentId, earlierPage).then((exit) => {
         if (lastRequest.current !== request) return;
+        const added = Exit.isSuccess(exit) && exit.value.messages.length > 0;
         setPaging((current) =>
           Exit.isSuccess(exit)
             ? {
@@ -212,7 +217,8 @@ export function makeAvalonChatFeedStateHooks<R, ER>(
         );
         transition({
           type: "page-settled",
-          added: Exit.isSuccess(exit) && exit.value.messages.length > 0,
+          // A failed seek leaves the list sitting at the top where Retry is shown, not at the end.
+          added: added || (seeking && Exit.isFailure(exit)),
         });
       });
     };
@@ -222,21 +228,29 @@ export function makeAvalonChatFeedStateHooks<R, ER>(
       transition({ type: "page-settled", added: true });
     };
 
-    // Reads back, a page at a time, to the message the chat was opened on.
-    const landed = useRef<string | null>(null);
-    const [landedKey, setLandedKey] = useState<string | null>(null);
-    const markLanded = (key: string) => {
-      landed.current = key;
-      setLandedKey(key);
+    const pageFailed = paging.error !== null;
+    const [wasLandPending, setWasLandPending] = useState(feed.landPending);
+    const [seekToEnd, setSeekToEnd] = useState(false);
+    if (feed.landPending !== wasLandPending) {
+      setWasLandPending(feed.landPending);
+      if (feed.landPending) {
+        if (seekToEnd) setSeekToEnd(false);
+      } else if (
+        wasLandPending &&
+        feed.openRow === null &&
+        !pageFailed &&
+        input.landOn !== null &&
+        arrived !== input.landOn
+      ) {
+        setSeekToEnd(true);
+      }
+    }
+    const finishSeekToEnd = () => {
+      setSeekToEnd(false);
+      if (input.landOn !== null) setArrived(input.landOn);
     };
-    const openRowKey = avalonOpenRowKey(feed.openRow, newLine?.mark ?? null);
-    const awaitingOpen = avalonAwaitingOpen({
-      landOn: input.landOn,
-      landMissing: feed.landMissing,
-      openRow: feed.openRow,
-      openRowKey,
-      landedKey,
-    });
+    const opening =
+      seekToEnd || avalonFeedOpening(feed, { landOn: input.landOn, landed: arrived, pageFailed });
 
     // Marks read what the reader has seen, one call in flight at a time.
     const markedSeq = useRef(0);
@@ -252,7 +266,7 @@ export function makeAvalonChatFeedStateHooks<R, ER>(
     }, []);
     const { connected, unread, markRead, canMarkRead } = input;
     const focused = input.visible && !input.covered;
-    const seesEnd = followsEnd && !awaitingOpen && focused && connected && caughtUp;
+    const seesEnd = followsEnd && !opening && focused && connected && caughtUp;
     const reading = useRef({
       markRead,
       seesEnd,
@@ -260,7 +274,7 @@ export function makeAvalonChatFeedStateHooks<R, ER>(
       unread,
       connected,
       focused,
-      awaitingOpen,
+      opening,
       canMarkRead,
     });
     // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the host what the reader has seen, one call in flight at a time
@@ -272,7 +286,7 @@ export function makeAvalonChatFeedStateHooks<R, ER>(
         unread,
         connected,
         focused,
-        awaitingOpen,
+        opening,
         canMarkRead,
       };
       if (avalonMarkReadRearms(reading.current, next)) attemptedSeq.current = markedSeq.current;
@@ -282,7 +296,7 @@ export function makeAvalonChatFeedStateHooks<R, ER>(
         if (!mounted.current || marking.current || current.markRead === null) return;
         if (
           !avalonFollowsEnd(followRef.current) ||
-          current.awaitingOpen ||
+          current.opening ||
           (current.canMarkRead !== undefined && !current.canMarkRead())
         ) {
           return;
@@ -302,17 +316,16 @@ export function makeAvalonChatFeedStateHooks<R, ER>(
         });
       };
       send();
-    }, [markRead, seesEnd, latestSeq, unread, connected, focused, awaitingOpen, canMarkRead]);
+    }, [markRead, seesEnd, latestSeq, unread, connected, focused, opening, canMarkRead]);
 
     const seekBefore = feed.landPage?.beforeSeq ?? null;
-    const pageFailed = paging.error !== null;
     const { landOn } = input;
     // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads back, a page at a time, to the message the chat was opened on; stops at the chat's start or a failed page
     useEffect(() => {
       if (seekBefore === null || pageFailed || loading || !canLoadEarlier) return;
-      if (landed.current === landOn) return;
+      if (arrived === landOn) return;
       loadEarlier();
-    }, [seekBefore, pageFailed, loading, canLoadEarlier, landOn]);
+    }, [seekBefore, pageFailed, loading, canLoadEarlier, landOn, arrived]);
 
     // The message a row opened, tinted a moment once it has loaded so the eye lands on it.
     const [markDone, setMarkDone] = useState<string | null>(null);
@@ -344,10 +357,11 @@ export function makeAvalonChatFeedStateHooks<R, ER>(
       /** `latestSeq` as the scroll listeners read it, current in the same frame. */
       reading,
       /** Set once the list has landed on `landOn` (or the New line), by the app's scroll. */
-      landed,
-      markLanded,
-      openRowKey,
-      awaitingOpen,
+      arrived,
+      setArrived,
+      opening,
+      seekToEnd,
+      finishSeekToEnd,
       seekBefore,
       /** The landed message is tinted until this matches `landOn`. */
       landMarked: marked,
