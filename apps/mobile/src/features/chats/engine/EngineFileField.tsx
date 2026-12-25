@@ -2,7 +2,6 @@ import {
   AVALON_ENGINE_FILES,
   avalonFilesAdded,
   avalonRecordFileLook,
-  type AvalonRecordFileLook,
 } from "@t3tools/client-runtime/avalon/engine/files";
 import type { AvalonCellPart } from "@t3tools/client-runtime/avalon/engine/lookTypes";
 import { avalonRetryText } from "@t3tools/client-runtime/avalon/avalonAnswers";
@@ -13,7 +12,6 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { type TextInputInstance, View } from "react-native";
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
-import type { AppSymbolName } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListRow } from "../../../components/ui/ListRow";
@@ -21,10 +19,9 @@ import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { SearchField } from "../../../components/ui/SearchField";
 import { useHardwareBack } from "../../../lib/backHandler";
 import { useDebouncedValue } from "../../../state/queries";
-import { AvalonFilePicture } from "../components/AvalonFilePicture";
 import type { AvalonCapture } from "../state/avalonFilesLocal";
 import { useAvalonCamera } from "../state/useAvalonCamera";
-import type { AvalonWorkTarget } from "../state/useAvalonWork";
+import { engineFileIcon } from "./EngineFileRow";
 import {
   beginPickerSearch,
   initialPickerSearch,
@@ -44,42 +41,6 @@ export type EngineFileUpload = (
   | { readonly ok: true; readonly files: ReadonlyArray<AvalonCellPart> }
   | { readonly ok: false; readonly problem: string }
 >;
-
-export const engineFileIcon = (look: Pick<AvalonRecordFileLook, "icon">): AppSymbolName =>
-  look.icon === "image" ? "photo" : look.icon === "file" ? "doc" : "doc.text";
-
-/** Past this a picture's bytes are read only once someone opens it. */
-const PICTURE_MAX_BYTES = 6 * 1024 * 1024;
-
-/** One file on a record; a tap opens it where Files would. */
-export function EngineFileRow(props: {
-  readonly target: AvalonWorkTarget | null;
-  readonly part: AvalonCellPart;
-  /** The field it is in. */
-  readonly label: string;
-  readonly onOpen: (id: string, name: string) => void;
-}) {
-  const { part, target } = props;
-  const m = useMessages();
-  const look = avalonRecordFileLook(part, m);
-  const { id } = part;
-  const words = {
-    label: part.text,
-    description: `${props.label} · ${look.line}`,
-    ...(target !== null &&
-    id !== null &&
-    look.opens &&
-    look.icon === "image" &&
-    (part.file?.bytes ?? 0) <= PICTURE_MAX_BYTES
-      ? { meta: <AvalonFilePicture target={target} id={id} /> }
-      : { icon: engineFileIcon(look) }),
-  };
-  return look.opens && id !== null ? (
-    <ListRow {...words} onPress={() => props.onOpen(id, part.text)} />
-  ) : (
-    <ListRowLayout {...words} />
-  );
-}
 
 /** A form's file field: what it holds, then a photo, a file from this phone, or one in Files. */
 export function EngineFileField(props: {

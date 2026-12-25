@@ -35,7 +35,7 @@ import {
   AvalonWorkTextField,
   useAvalonAskBeforeDiscard,
 } from "./components/AvalonWorkPieces";
-import { AvalonBillPicture } from "./AvalonBills";
+import { AvalonBillPicture } from "./components/AvalonBillPicture";
 import {
   avalonBillFixPictureOf,
   avalonBillFixStartOf,

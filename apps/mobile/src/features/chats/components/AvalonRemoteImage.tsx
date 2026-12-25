@@ -1,4 +1,9 @@
-import { AVALON_OUTSIDE_MEDIA_COPY } from "@t3tools/client-runtime/avalon/avalonOutsideMedia";
+import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import {
+  AVALON_OUTSIDE_MEDIA_COPY,
+  avalonOutsideMediaCanRetry,
+  type AvalonOutsideMediaProblem,
+} from "@t3tools/client-runtime/avalon/avalonOutsideMedia";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { type ReactNode, useContext, useState } from "react";
@@ -43,6 +48,45 @@ export function useAvalonRemoteImages(
   const open = props.onImagePress ?? props.onLinkPress;
   const show = (href: string, uri: string) =>
     setPreview({ kind: "image", uri, name: avalonOutsideAddress(href) });
+  const cancel = { text: gt`Cancel`, style: "cancel" } as const;
+  const browse = (href: string) => ({
+    text: gt({ context: "verb, opens an address" })`Open`,
+    onPress: () => void tryOpenWebLink(avalonOutsideAddress(href)),
+  });
+  const load = async (href: string): Promise<void> => {
+    const { uri, problem } = await inline(href, { tapped: true, again: true });
+    if (uri !== "") show(href, uri);
+    else refuse(href, problem ?? "unreachable", () => load(href));
+  };
+  /** Says why a tapped picture has no address to show, with the ways on that can help. */
+  const refuse = (href: string, problem: AvalonOutsideMediaProblem, retry: () => Promise<void>) =>
+    Dialog.alert(
+      m(AVALON_OUTSIDE_MEDIA_COPY.problem[problem]),
+      avalonOutsideAddress(href),
+      [
+        cancel,
+        ...(avalonOutsideMediaCanRetry(problem)
+          ? [{ text: m(AVALON_RETRY), onPress: () => void retry() }]
+          : []),
+        browse(href),
+      ],
+      { cancelable: true },
+    );
+  const press = async (href: string, again = false): Promise<void> => {
+    const own = await inline(href, { again });
+    if (own.uri !== "") return show(href, own.uri);
+    if (own.problem !== undefined) return refuse(href, own.problem, () => press(href, true));
+    Dialog.alert(
+      gt`Open this address?`,
+      avalonOutsideAddress(href),
+      [
+        cancel,
+        { text: m(AVALON_OUTSIDE_MEDIA_COPY.load.image), onPress: () => void load(href) },
+        browse(href),
+      ],
+      { cancelable: true },
+    );
+  };
   return {
     ...props,
     renderImage: (image: MarkdownImageRequest) =>
@@ -56,36 +100,15 @@ export function useAvalonRemoteImages(
         renderImage?.(image)
       ),
     resolveImageSource: (image: MarkdownImageRequest) =>
-      outside(image.href) ? inline(image.href) : (resolveImageSource?.(image) ?? null),
+      outside(image.href)
+        ? inline(image.href).then(({ uri }) => ({ uri }))
+        : (resolveImageSource?.(image) ?? null),
     // One that waits for a tap asks first: load it here through our server, or open its own
     // address, shown whole, in the browser.
     onImagePress:
       open === undefined
         ? undefined
-        : async (href: string) => {
-            if (!outside(href)) return open(href);
-            const own = (await inline(href)).uri;
-            if (own !== "") return show(href, own);
-            Dialog.alert(
-              gt`Open this address?`,
-              avalonOutsideAddress(href),
-              [
-                { text: gt`Cancel`, style: "cancel" },
-                {
-                  text: m(AVALON_OUTSIDE_MEDIA_COPY.load.image),
-                  onPress: () =>
-                    void inline(href, true).then(({ uri }) => {
-                      if (uri !== "") show(href, uri);
-                    }),
-                },
-                {
-                  text: gt({ context: "verb, opens an address" })`Open`,
-                  onPress: () => void tryOpenWebLink(avalonOutsideAddress(href)),
-                },
-              ],
-              { cancelable: true },
-            );
-          },
+        : (href: string) => (outside(href) ? void press(href) : open(href)),
     outsidePreview: <FilePreviewModal source={preview} onRequestClose={() => setPreview(null)} />,
   };
 }

@@ -8,22 +8,24 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import type { EnvironmentId, AvalonOrgId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 
+import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { ListRow } from "../../components/ui/ListRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { ListToggleRow } from "../../components/ui/ListToggleRow";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { AvalonLoadFailedRow } from "./components/AvalonLoadFailed";
 import { AvalonFoldSection } from "./components/AvalonWorkPieces";
 import { avalonClient } from "./state/avalonClient";
 
 /**
  * The owner's switch that seals visuals, and once sealed, the outside hosts they may still load
- * from: see it, add to it, take from it.
+ * from: see it, add to it, take from it. The list opens under the switch, which stays in reach.
  */
 export function AvalonVisualHosts(props: {
   readonly environmentId: EnvironmentId;
@@ -31,9 +33,13 @@ export function AvalonVisualHosts(props: {
 }) {
   const { environmentId, orgId } = props;
   const m = useMessages();
+  const gt = useGT();
   const hostsAtom = avalonClient.visualHosts({ environmentId, input: { orgId } });
-  const read = Option.getOrNull(AsyncResult.value(useAtomValue(hostsAtom)));
-  const hosts = read?.hosts ?? null;
+  const result = useAtomValue(hostsAtom);
+  const read = Option.getOrNull(AsyncResult.value(result));
+  const hosts = read?.sealed === true ? read.hosts : null;
+  // Not known yet is not "off": the switch shows only once the host has said which it is.
+  const unread = read === null && AsyncResult.isFailure(result) && !result.waiting;
   const reload = useAtomRefresh(hostsAtom);
   const allow = useAtomCommand(avalonClient.visualHostAllow, { reportFailure: false });
   const remove = useAtomCommand(avalonClient.visualHostRemove, { reportFailure: false });
@@ -41,10 +47,12 @@ export function AvalonVisualHosts(props: {
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [unfolded, setUnfolded] = useState(false);
   const [open, setOpen] = useState(false);
 
   const setSealed = async (sealed: boolean) => {
     if (busy) return;
+    if (!sealed) setOpen(false);
     setBusy(true);
     setProblem(null);
     const result = await seal({ environmentId, input: { orgId, sealed } });
@@ -78,104 +86,142 @@ export function AvalonVisualHosts(props: {
     if (draft.trim() !== "") void change(draft, true);
   };
 
-  if (!open || read?.sealed !== true)
-    return (
-      <View className="gap-2">
-        {problem === null ? null : <ErrorBanner message={problem} />}
-        <AvalonFoldSection
-          title={m(COPY.advanced)}
-          summary={read?.sealed === true ? COPY.count(read.hosts.length, m) : null}
-        >
-          <ListToggleRow
-            label={m(SEAL.title)}
-            labelWholeWords
-            {...(read === null ? {} : { description: m(read.sealed ? SEAL.sealed : SEAL.open) })}
-            disabled={read === null || busy}
-            value={read?.sealed ?? false}
-            onValueChange={(next) => void setSealed(next)}
-          />
-          {read?.sealed === true ? (
-            <ListRow
-              label={m(COPY.title)}
-              detail={COPY.count(read.hosts.length, m)}
-              onPress={() => setOpen(true)}
-            />
-          ) : null}
-        </AvalonFoldSection>
-      </View>
-    );
   return (
     <View className="gap-2">
       {problem === null ? null : <ErrorBanner message={problem} />}
-      <ListSection title={m(COPY.title)} footer={m(COPY.detail)}>
-        {hosts?.length === 0 ? (
-          <View className="border-b border-border-subtle px-4 py-3">
-            <Text textRole="body" className="text-foreground-muted">
-              {m(COPY.none)}
-            </Text>
-          </View>
-        ) : null}
-        {hosts === null
-          ? null
-          : hosts.map((host) => (
-              <View
-                key={host}
-                className="flex-row items-center gap-3 border-b border-border-subtle px-4 py-3"
-              >
-                <Text
-                  textRole="body"
-                  numberOfLines={1}
-                  className="min-w-0 flex-1 font-mono text-foreground"
-                >
-                  {host}
-                </Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`${m(COPY.remove)} ${host}`}
-                  hitSlop={12}
-                  disabled={busy}
-                  onPress={() => void change(host, false)}
-                >
-                  <Text textRole="body" className="font-t3-medium text-danger-foreground">
-                    {m(COPY.remove)}
-                  </Text>
-                </Pressable>
-              </View>
-            ))}
-        <View className="flex-row items-center gap-3 px-4 py-3">
-          <TextInput
-            accessibilityLabel={m(COPY.inputLabel)}
-            value={draft}
-            editable={!busy}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="url"
-            returnKeyType="done"
-            onChangeText={setDraft}
-            onSubmitEditing={add}
-            placeholder={COPY.placeholder}
-            placeholderTextColorClassName="accent-placeholder"
-            className="min-h-8 min-w-0 flex-1 font-sans text-base text-foreground"
+      <AvalonFoldSection
+        title={m(COPY.advanced)}
+        summary={
+          unread
+            ? gt`Couldn't load the chart settings`
+            : hosts === null
+              ? null
+              : COPY.count(hosts.length, m)
+        }
+        open={unfolded}
+        onOpenChange={(next) => {
+          setUnfolded(next);
+          // The list is drawn below the fold, so it closes with it.
+          if (!next) setOpen(false);
+        }}
+      >
+        {unread ? (
+          <AvalonLoadFailedRow
+            title={gt`Couldn't load the chart settings`}
+            cause={result}
+            onRetry={reload}
           />
-          <Pressable
-            accessibilityRole="button"
-            hitSlop={12}
-            disabled={busy || draft.trim() === ""}
-            onPress={add}
+        ) : read === null ? (
+          <View
+            accessible
+            accessibilityRole="progressbar"
+            accessibilityLabel={gt`Loading`}
+            className="min-h-14 items-center justify-center"
           >
-            <Text
-              textRole="body"
-              className={
-                busy || draft.trim() === ""
-                  ? "font-t3-medium text-foreground-muted"
-                  : "font-t3-medium text-primary"
-              }
+            <AppActivityIndicator />
+          </View>
+        ) : (
+          <ListToggleRow
+            label={m(SEAL.title)}
+            labelWholeWords
+            description={m(read.sealed ? SEAL.sealed : SEAL.open)}
+            disabled={busy}
+            value={read.sealed}
+            onValueChange={(next) => void setSealed(next)}
+          />
+        )}
+        {hosts === null || open ? null : (
+          <ListRow
+            label={m(COPY.title)}
+            detail={COPY.count(hosts.length, m)}
+            onPress={() => setOpen(true)}
+          />
+        )}
+      </AvalonFoldSection>
+      {hosts === null || !open ? null : (
+        <ListSection
+          title={m(COPY.title)}
+          footer={m(COPY.detail)}
+          trailing={
+            <Pressable
+              accessibilityRole="button"
+              hitSlop={12}
+              className="px-2 active:opacity-60"
+              onPress={() => setOpen(false)}
             >
-              {m(COPY.add)}
-            </Text>
-          </Pressable>
-        </View>
-      </ListSection>
+              <Text textRole="body" className="font-t3-medium text-primary-text">
+                {gt`Done`}
+              </Text>
+            </Pressable>
+          }
+        >
+          {hosts.length === 0 ? (
+            <View className="border-b border-border-subtle px-4 py-3">
+              <Text textRole="body" className="text-foreground-muted">
+                {m(COPY.none)}
+              </Text>
+            </View>
+          ) : null}
+          {hosts.map((host) => (
+            <View
+              key={host}
+              className="flex-row items-center gap-3 border-b border-border-subtle px-4 py-3"
+            >
+              <Text
+                textRole="body"
+                numberOfLines={1}
+                className="min-w-0 flex-1 font-mono text-foreground"
+              >
+                {host}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${m(COPY.remove)} ${host}`}
+                hitSlop={12}
+                disabled={busy}
+                onPress={() => void change(host, false)}
+              >
+                <Text textRole="body" className="font-t3-medium text-danger-foreground">
+                  {m(COPY.remove)}
+                </Text>
+              </Pressable>
+            </View>
+          ))}
+          <View className="flex-row items-center gap-3 px-4 py-3">
+            <TextInput
+              accessibilityLabel={m(COPY.inputLabel)}
+              value={draft}
+              editable={!busy}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              returnKeyType="done"
+              onChangeText={setDraft}
+              onSubmitEditing={add}
+              placeholder={COPY.placeholder}
+              placeholderTextColorClassName="accent-placeholder"
+              className="min-h-8 min-w-0 flex-1 font-sans text-base text-foreground"
+            />
+            <Pressable
+              accessibilityRole="button"
+              hitSlop={12}
+              disabled={busy || draft.trim() === ""}
+              onPress={add}
+            >
+              <Text
+                textRole="body"
+                className={
+                  busy || draft.trim() === ""
+                    ? "font-t3-medium text-foreground-muted"
+                    : "font-t3-medium text-primary"
+                }
+              >
+                {m(COPY.add)}
+              </Text>
+            </Pressable>
+          </View>
+        </ListSection>
+      )}
     </View>
   );
 }

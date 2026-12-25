@@ -10,9 +10,7 @@ import {
   AVALON_BILLS,
   avalonBillBatchItems,
   avalonBillBatchSentence,
-  avalonBillAsFile,
   avalonBillFixStart,
-  avalonBillIsPdf,
   avalonBillName,
   avalonBillReviewCounts,
   avalonBillRowViews,
@@ -25,13 +23,7 @@ import {
   type AvalonBillTone,
 } from "@t3tools/client-runtime/avalon/avalonBills";
 import { avalonWorkRefused } from "@t3tools/client-runtime/avalon/avalonWork";
-import {
-  EnvironmentId,
-  AVALON_NO_CURRENCY,
-  type AvalonAgentId,
-  type AvalonFileRef,
-} from "@t3tools/contracts";
-import { Image as ExpoImage } from "expo-image";
+import { EnvironmentId, AVALON_NO_CURRENCY, type AvalonAgentId } from "@t3tools/contracts";
 import { memo, useEffect, useRef, useState } from "react";
 import { Pressable, useWindowDimensions, View } from "react-native";
 
@@ -47,10 +39,8 @@ import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/Fi
 import { Notice } from "../../components/ui/Notice";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { useBarOverlap } from "../../components/ui/useBarInset";
-import { assetImageSource } from "../../lib/assetImageSource";
-import { cn } from "../../lib/cn";
 import { useNowMinuteMs } from "../../lib/clock";
-import { useAssetUrl } from "../../state/assets";
+import { AvalonBillPicture } from "./components/AvalonBillPicture";
 import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
 import { AvalonAddressSentence } from "./components/AvalonSenderAddress";
 import { avalonWholeWords } from "./components/avalonTextGrows";
@@ -527,85 +517,6 @@ const label = (view: AvalonBillRowView, action: AvalonBillAction) =>
     : action === "openExpense"
       ? AVALON_BILLS.open(view.expense?.key ?? "")
       : AVALON_BILLS.action[action];
-
-/**
- * A bill's file: a photo from the host's signed address, drawn small on a row or large enough to
- * read on its form, opening the original on a tap; a PDF as its tile, or its row on the form.
- */
-export function AvalonBillPicture(props: {
-  readonly file: Pick<AvalonFileRef, "attachmentId" | "name" | "mimeType">;
-  readonly picture: Pick<AvalonFileRef, "attachmentId" | "name" | "mimeType">;
-  readonly name: string;
-  readonly environmentId: EnvironmentId;
-  readonly large?: boolean;
-  readonly disabled?: boolean;
-  readonly onPreview: (source: FilePreviewSource) => void;
-}) {
-  const { file, picture, name, large, disabled } = props;
-  const pdf = avalonBillIsPdf(file);
-  const asFile = avalonBillAsFile(file);
-  const resource = {
-    _tag: "attachment" as const,
-    attachmentId: file.attachmentId,
-    fileName: file.name,
-    mimeType: pdf ? "application/pdf" : file.mimeType,
-  };
-  const shown = {
-    _tag: "attachment" as const,
-    attachmentId: picture.attachmentId,
-    fileName: picture.name,
-    mimeType: picture.mimeType,
-  };
-  const uri = useAssetUrl(props.environmentId, asFile ? null : shown);
-  const open = () =>
-    props.onPreview({
-      kind: pdf ? "pdf" : asFile ? "document" : "image",
-      name,
-      mimeType: resource.mimeType,
-      environmentId: props.environmentId,
-      resource,
-    });
-  if (large && asFile)
-    return (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`Open ${name}`}
-        disabled={disabled}
-        onPress={open}
-        className="min-h-11 flex-row items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 active:opacity-70"
-      >
-        <SymbolView name="doc.text" size={20} tintColorClassName="accent-icon-muted" />
-        <Text textRole="body" className="flex-1 text-foreground">
-          {name}
-        </Text>
-      </Pressable>
-    );
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`Open ${name}`}
-      disabled={disabled}
-      onPress={open}
-      className={cn(
-        "items-center justify-center overflow-hidden rounded-xl border border-border bg-subtle-strong active:opacity-70",
-        large ? "h-72 w-full" : "size-16",
-      )}
-    >
-      {asFile ? (
-        <SymbolView name="doc.text" size={22} tintColorClassName="accent-icon-muted" />
-      ) : uri === null ? null : (
-        <ExpoImage
-          source={assetImageSource(props.environmentId, shown, uri)}
-          style={large ? { width: "100%", height: "100%" } : { width: 64, height: 64 }}
-          contentFit={large ? "contain" : "cover"}
-          contentPosition="top"
-          recyclingKey={picture.attachmentId}
-          accessibilityIgnoresInvertColors
-        />
-      )}
-    </Pressable>
-  );
-}
 
 /** One bill: its file, what was read in fixed places, its state and its taps. */
 const BillRow = memo(function BillRow(props: {

@@ -32,7 +32,7 @@ import { AvalonStatusChip } from "../components/AvalonStatusChip";
 import { AvalonFigureTile } from "../components/AvalonFigureTile";
 import { AvalonChart } from "../widgets/AvalonChart";
 import type { AvalonWorkTarget } from "../state/useAvalonWork";
-import { EngineFileRow } from "./EngineFileField";
+import { EngineFileRow } from "./EngineFileRow";
 import { engineCharts, engineFieldOpenPlan } from "./enginePage";
 
 const ACROSS = 3;

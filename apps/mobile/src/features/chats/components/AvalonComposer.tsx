@@ -106,6 +106,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonWaiting";
 import type { AvalonWaitingControls } from "@t3tools/client-runtime/avalon/react/avalonWaitingHooks";
 import { avalonHookApp } from "../state/avalonHookApp";
+import { AvalonDictationSetupButton } from "./AvalonDictationSetupButton";
 import { AvalonComposerContextStrip } from "./AvalonComposerContextStrip";
 import type { ActiveTurnComposerAction } from "@t3tools/client-runtime/state/composer-dispatch";
 import { Chip } from "../../../components/ui/Chip";
@@ -936,6 +937,9 @@ export function AvalonComposer({
             onStop={voice.stop}
             onCancel={voice.cancel}
           />
+          {voice.isAvailable || voice.state.phase !== "idle" ? null : (
+            <AvalonDictationSetupButton size={controlSize} />
+          )}
           {showsDictation || stopTargets === null || props.stop === null ? null : (
             <AvalonComposerStop
               size={controlSize}

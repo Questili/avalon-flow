@@ -322,7 +322,9 @@ export function ComposerDictationButton(props: {
               ? gt`Open microphone settings`
               : props.rawAudio
                 ? gt`Raw audio`
-                : gt`Start dictation`
+                : phase === "error"
+                  ? gt`Retry dictation`
+                  : gt`Start dictation`
       }
       disabled={busy || (!recording && props.disabled)}
       icon={recording ? "stop.fill" : "mic"}

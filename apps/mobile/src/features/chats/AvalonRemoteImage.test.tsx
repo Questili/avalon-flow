@@ -51,9 +51,19 @@ vi.mock("react-native", () => {
     Modal: box,
     ScrollView: box,
     Image: box,
-    Pressable: ({ children, onPress, accessibilityLabel, accessibilityHint }: Props) => (
+    ActivityIndicator: () => <progress />,
+    Pressable: ({
+      children,
+      onPress,
+      disabled,
+      accessibilityLabel,
+      accessibilityHint,
+      accessibilityState,
+    }: Props) => (
       <button
         type="button"
+        disabled={disabled === true}
+        aria-busy={(accessibilityState as { readonly busy?: boolean } | undefined)?.busy === true}
         aria-label={accessibilityLabel as string}
         aria-description={accessibilityHint as string | undefined}
         onClick={onPress as () => void}
@@ -182,6 +192,7 @@ const { SelectableMarkdownText } = await import("../../native/SelectableMarkdown
 async function draw(element: ReactNode) {
   markdownRequests.length = 0;
   ownServer.asked.length = 0;
+  ownServer.kept.clear();
   const container = document.createElement("div");
   const root = createRoot(container);
   await act(async () => root.render(element));
@@ -429,6 +440,7 @@ describe("outside pictures on the phone load through our own server", () => {
     phone.browsed.length = 0;
     const opened: Array<string> = [];
     const address = "https://attacker.example/i.png?d=6";
+    ownServer.signed.set(address, { url: "/api/avalon/outside-media/held/media", load: "tap" });
     using screen = await draw(
       inMessage(
         <SelectableMarkdownText
@@ -438,7 +450,6 @@ describe("outside pictures on the phone load through our own server", () => {
         />,
       ),
     );
-    ownServer.signed.set(address, { url: "/api/avalon/outside-media/held/media", load: "tap" });
     await act(async () =>
       screen.container.querySelector<HTMLElement>(`[data-image-placeholder="${address}"]`)!.click(),
     );
@@ -532,5 +543,155 @@ describe("outside pictures on the phone load through our own server", () => {
     expect(screen.container.querySelector("audio")?.dataset.failed).toBe(
       "This audio could not be played.",
     );
+  });
+
+  const drawIn = (address: string, signed: string) =>
+    draw(
+      inMessage(
+        <SelectableMarkdownText markdown={`![clip](${address})`} textStyle={{} as never} />,
+        [{ address, url: signed, load: "auto", kind: "media" }],
+      ),
+    );
+  const labelled = (container: HTMLElement, label: string) =>
+    container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+
+  it.each([
+    ["picture", "https://cdn.example/slow.png", "/api/avalon/outside-media/slow-picture/media"],
+    ["audio", "https://cdn.example/slow.mp3", "/api/avalon/outside-media/slow-audio/media"],
+  ])(
+    "an outside %s that timed out can be tried again here, apart from opening it in the browser",
+    async (_kind, address, signed) => {
+      phone.status.set(signed, 504);
+      phone.browsed.length = 0;
+      try {
+        using screen = await drawIn(address, signed);
+        await act(async () => {});
+        await act(async () =>
+          screen.container
+            .querySelector<HTMLButtonElement>('[aria-description="Plays it through Avalon Flow"]')
+            ?.click(),
+        );
+        await act(async () => {});
+        expect(screen.container.textContent).toContain("The site took too long to answer.");
+        await act(async () => labelled(screen.container, "Open in browser")!.click());
+        expect(phone.browsed).toEqual([address]);
+        await act(async () => labelled(screen.container, "Try again: Image: clip")!.click());
+        await act(async () => {});
+        expect(screen.container.textContent).not.toContain("The site took too long to answer.");
+        expect(labelled(screen.container, "Open in browser")).toBeNull();
+        expect(phone.browsed).toEqual([address]);
+      } finally {
+        phone.status.delete(signed);
+      }
+    },
+  );
+
+  it("an address our server won't fetch offers no retry that can't help", async () => {
+    using screen = await draw(
+      inMessage(
+        <SelectableMarkdownText
+          markdown="![clip](http://cdn.example/plain.png)"
+          textStyle={{} as never}
+        />,
+      ),
+    );
+    expect(screen.container.textContent).toContain("only loads outside media from public https");
+    expect(screen.container.textContent).not.toContain("Try again");
+  });
+
+  it("outside audio is busy, not playable, while its address is checked", async () => {
+    const plain = globalThis.fetch;
+    let answer = () => {};
+    globalThis.fetch = () =>
+      new Promise((resolve) => {
+        answer = () => resolve(new Response(null, { status: 200 }));
+      });
+    try {
+      using screen = await drawIn(
+        "https://cdn.example/busy.mp3",
+        "/api/avalon/outside-media/busy/media",
+      );
+      const row = labelled(screen.container, "Image: clip")!;
+      expect(row.disabled).toBe(false);
+      await act(async () => row.click());
+      expect(row.disabled).toBe(true);
+      expect(row.getAttribute("aria-busy")).toBe("true");
+      expect(row.textContent).toContain("Loading…");
+      await act(async () => answer());
+      expect(row.disabled).toBe(false);
+      expect(screen.container.querySelector("audio")).not.toBeNull();
+    } finally {
+      globalThis.fetch = plain;
+    }
+  });
+
+  it("a picture inside a sentence our server can't send says why when tapped", async () => {
+    phone.alerts.length = 0;
+    phone.previews.length = 0;
+    const address = "https://attacker.example/i.png?d=9";
+    ownServer.signed.set(address, { url: "/api/avalon/outside-media/held/media", load: "tap" });
+    using screen = await draw(
+      inMessage(
+        <SelectableMarkdownText
+          markdown={`See ![chart](${address}) here.`}
+          textStyle={{} as never}
+          onImagePress={() => {}}
+        />,
+      ),
+    );
+    const tap = () =>
+      act(async () =>
+        screen.container
+          .querySelector<HTMLElement>(`[data-image-placeholder="${address}"]`)!
+          .click(),
+      );
+    const answer = (text: string) =>
+      act(async () => phone.alerts.at(-1)!.buttons.find((each) => each.text === text)!.onPress!());
+    await tap();
+    ownServer.signed.set(address, "unreachable");
+    await answer("Load picture");
+    expect(phone.alerts.at(-1)).toMatchObject({
+      title: "Avalon Flow couldn't load this address.",
+      message: address,
+    });
+    expect(phone.alerts.at(-1)!.buttons.map(({ text }) => text)).toEqual([
+      "Cancel",
+      "Try again",
+      "Open",
+    ]);
+    ownServer.signed.set(address, { url: "/api/avalon/outside-media/held/media", load: "tap" });
+    await answer("Try again");
+    expect(phone.previews.at(-1)).toBe(`${OWN}/api/avalon/outside-media/held/media`);
+    ownServer.signed.delete(address);
+  });
+
+  it("a picture inside a sentence that failed as it was drawn is asked for anew by Try again", async () => {
+    phone.alerts.length = 0;
+    phone.previews.length = 0;
+    const address = "https://attacker.example/i.png?d=10";
+    ownServer.signed.set(address, "unreachable");
+    using screen = await draw(
+      inMessage(
+        <SelectableMarkdownText
+          markdown={`See ![chart](${address}) here.`}
+          textStyle={{} as never}
+          onImagePress={() => {}}
+        />,
+      ),
+    );
+    expect(ownServer.asked).toHaveLength(1);
+    ownServer.signed.set(address, { url: "/api/avalon/outside-media/back/media", load: "auto" });
+    await act(async () =>
+      screen.container.querySelector<HTMLElement>(`[data-image-placeholder="${address}"]`)!.click(),
+    );
+    // The tap tells the kept failure without asking for it a second time.
+    expect(ownServer.asked).toHaveLength(1);
+    expect(phone.previews).toEqual([]);
+    await act(async () =>
+      phone.alerts.at(-1)!.buttons.find((each) => each.text === "Try again")!.onPress!(),
+    );
+    expect(ownServer.asked).toHaveLength(2);
+    expect(phone.previews.at(-1)).toBe(`${OWN}/api/avalon/outside-media/back/media`);
+    ownServer.signed.delete(address);
   });
 });

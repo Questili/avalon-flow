@@ -356,6 +356,7 @@
     "apps/mobile/src/features/threads/messageImageGallery.ts",
     "apps/mobile/src/features/threads/thread-work-log.tsx",
     "apps/mobile/src/features/usage/UsageRouteScreen.tsx",
+    "apps/mobile/src/features/voice-input/ComposerDictationControl.tsx",
     "apps/mobile/src/features/voice-input/VoiceInputProvider.tsx",
     "apps/mobile/src/features/voice-input/useVoiceInputController.ts",
     "apps/mobile/src/features/voice-input/voiceInputSession.ts",
