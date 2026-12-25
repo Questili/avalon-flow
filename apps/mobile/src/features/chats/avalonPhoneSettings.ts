@@ -28,6 +28,7 @@ const GROUP_ROW_ORDER: Readonly<
   company: ["company", "team", "mailbox", "spacesAndBar", "sections", "deals", "mailRules"],
   agents: ["agents", "aiAccounts", "scheduled", "rules", "memory"],
   system: ["host", "guides"],
+  computer: [],
 };
 
 /**
