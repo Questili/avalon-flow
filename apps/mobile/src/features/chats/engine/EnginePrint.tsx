@@ -1,3 +1,4 @@
+import { makeAvalonEnginePrintHooks } from "@t3tools/client-runtime/avalon/engine/printHooks";
 import { useAtomValue } from "@effect/atom-react";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { AVALON_ENGINE_FILES } from "@t3tools/client-runtime/avalon/engine/files";
@@ -36,9 +37,13 @@ import {
 } from "../../../lib/attachmentDownload";
 import { avalonClient } from "../state/avalonClient";
 import { avalonHookApp } from "../state/avalonHookApp";
+import { useAvalonOpenChat } from "../state/useAvalonOpenChat";
 import type { AvalonWorkTarget } from "../state/useAvalonWork";
 
 const printClient = makeAvalonEnginePrintClient(avalonHookApp.runtime);
+export const { useAvalonSendPage } = makeAvalonEnginePrintHooks(avalonHookApp, {
+  useAvalonOpenChat,
+});
 const SHEET_CONTENT = { paddingHorizontal: 16, paddingTop: 16, gap: 20 } as const;
 
 type ReadyFile = {

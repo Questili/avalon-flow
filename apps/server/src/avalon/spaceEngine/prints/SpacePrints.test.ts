@@ -1041,9 +1041,16 @@ describe("SpacePrints", () => {
       const repo = yield* AvalonChatRepository;
       const sql = yield* SqlClient.SqlClient;
 
+      /** Whether sending it is the next thing, for this person. */
+      const next = (who: typeof rhea) =>
+        prints.next([who], { orgId, space: "invoices", record: seeded.invoiceId });
+      assert.deepStrictEqual(yield* next(rhea), {}, "a draft goes to nobody");
       yield* act(rhea, [
         { do: "move", id: seeded.invoiceId, by: "issue", with: { issued: "2026-11-27" } },
       ]);
+      const { to } = yield* next(rhea);
+      assert.isDefined(to);
+      assert.deepStrictEqual(yield* next(zoya), {}, "only an owner sends");
 
       const sent = yield* prints.mail([rhea], {
         orgId,
@@ -1057,6 +1064,10 @@ describe("SpacePrints", () => {
 
       assert.strictEqual(sent.chatId, seeded.ownerChatId);
       assert.strictEqual(sent.fileName, "INV-26-27-001.pdf");
+      assert.deepStrictEqual(yield* next(rhea), { to: to!, chatId: sent.chatId });
+      yield* sql`UPDATE avalon_connection_asks SET state = 'sent'`;
+      assert.deepStrictEqual(yield* next(rhea), {}, "what went out isn't offered again");
+      yield* sql`UPDATE avalon_connection_asks SET state = 'open'`;
       assert.strictEqual(sent.service, "Gmail");
       assert.strictEqual(sent.from, "accounts@tidewater.example");
 

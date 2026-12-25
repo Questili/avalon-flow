@@ -473,7 +473,10 @@ const companyOf = (
   };
 };
 
-const mailToOf = ({ ctx, reads }: Printing): string | undefined => {
+/** Whom mail with a record's page goes to, as this person may read it: on it, on what it links to, else their contact. */
+export const mailToOf = (
+  ctx: Pick<PrintContext, "c" | "rights" | "row" | "linkedRows" | "contact">,
+): string | undefined => {
   const emails = (row: RawRow, may: (name: string) => boolean) =>
     Object.values(ctx.c.kinds[row.kind]!.fields).flatMap((field) => {
       if (field.d.as !== "email" || !may(field.name)) return [];
@@ -483,7 +486,7 @@ const mailToOf = ({ ctx, reads }: Printing): string | undefined => {
       );
     });
   return [
-    ...emails(ctx.row, reads),
+    ...emails(ctx.row, (name) => ctx.rights.reads(ctx.row.kind, name)),
     ...[...ctx.linkedRows.values(), ...(ctx.contact ? [ctx.contact] : [])].flatMap((one) =>
       emails(one, (name) => ctx.rights.reads(one.kind, name)),
     ),
@@ -527,7 +530,7 @@ export const buildPrintDocument = (
 
   const { label } = ctx.variant;
   const title = titleOf(ctx.c, ctx.row, ctx.lookup);
-  const to = mailToOf(page);
+  const to = mailToOf(ctx);
   return {
     data,
     lacks: ctx.company.name === null ? lacksOf(ctx.company, carries, data.pay) : undefined,

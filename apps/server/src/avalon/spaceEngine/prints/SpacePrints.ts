@@ -9,6 +9,7 @@ import {
   type AvalonEngineLooksInput,
   type AvalonEnginePrintInput,
   type AvalonEnginePrintMailInput,
+  type AvalonEnginePrintNext,
   type AvalonEnginePrintMailResult,
   type AvalonEnginePrintResult,
   type AvalonMailAddress,
@@ -66,7 +67,7 @@ import * as SpaceFiles from "../files/SpaceFiles.ts";
 import { factsOfProfile } from "../service/companyFacts.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { rightsOf } from "../service/rights.ts";
-import { mentioned, saysOfItself } from "../service/shapes.ts";
+import { finishes, mentioned, saysOfItself, standing } from "../service/shapes.ts";
 import { type SpaceAsker, SpaceEngine } from "../service/SpaceEngine.ts";
 import { numberFields } from "../serials.ts";
 import { settledAs } from "../settled.ts";
@@ -74,7 +75,7 @@ import { CurrentReadSession } from "../store/readSession.ts";
 import type { C } from "../lang.ts";
 import type { ListAnswer, Raw, RawRow, Who } from "../types.ts";
 import { guessedLists } from "./guess.ts";
-import { buildPrintDocument, saidLists, type PrintListRows } from "./layout.ts";
+import { buildPrintDocument, mailToOf, saidLists, type PrintListRows } from "./layout.ts";
 import { type PrintLook, styleOf } from "./look.ts";
 import { numberedAt } from "./numberedAt.ts";
 import { PRINT_TEMPLATE } from "./template.ts";
@@ -125,6 +126,8 @@ export class SpacePrints extends Context.Service<
       people: People,
       input: AvalonEnginePrintMailInput,
     ) => Answer<AvalonEnginePrintMailResult>;
+    /** Whether sending this record's page is the next thing, and to whom. Reads only; prints nothing. */
+    readonly next: (people: People, input: AvalonEnginePrintInput) => Answer<AvalonEnginePrintNext>;
     /** The same PDF `print` gives this person, stored to be filed. */
     readonly stored: (people: People, input: AvalonEnginePrintInput) => Answer<StoredPrint>;
     readonly lookPage: (people: People, input: AvalonEnginePrintInput) => Answer<LookPage>;
@@ -253,6 +256,25 @@ const make = Effect.gen(function* () {
       }
   });
 
+  /** The records this one links to that this person may open, and whom mail about them goes to. */
+  const addressedBy = Effect.fn("SpacePrints.addressedBy")(function* (
+    asker: SpaceAsker,
+    who: Who,
+    c: C,
+    row: RawRow,
+  ) {
+    const rights = rightsOf(c, who);
+    const linkedRows = new Map<string, RawRow>();
+    for (const field of Object.values(c.kinds[row.kind]!.fields)) {
+      if (field.ty.t !== "link" || !rights.reads(row.kind, field.name)) continue;
+      const targetId = row.cells[field.name];
+      if (typeof targetId !== "string" || linkedRows.has(targetId)) continue;
+      const target = yield* asker.store.record(asker.org, who, targetId);
+      if (target !== undefined) linkedRows.set(targetId, target);
+    }
+    return { linkedRows, contact: yield* contactAt(asker, who, c, [...linkedRows.values()]) };
+  });
+
   /** The document of one record as this person may read it, with the company as `CompanyAsOf` has it. */
   const documentNow = Effect.fn("SpacePrints.document")(function* (
     asker: SpaceAsker,
@@ -317,20 +339,8 @@ const make = Effect.gen(function* () {
       lists.push({ ...spec, rows, ...(totalValue === undefined ? {} : { totalValue }) });
     }
 
-    // Read openable linked records to show addressee contact details & prefill email when permitted.
-    const linkedRows = new Map<string, RawRow>();
-    for (const field of Object.values(kind.fields)) {
-      if (field.ty.t !== "link" || !rights.reads(kind.name, field.name)) continue;
-      const targetId = row.cells[field.name];
-      if (typeof targetId !== "string" || linkedRows.has(targetId)) continue;
-      const target = yield* asker.store.record(asker.org, who, targetId);
-      if (target !== undefined) {
-        linkedRows.set(targetId, target);
-        allRows.push(target);
-      }
-    }
-
-    const contact = yield* contactAt(asker, who, company.c, [...linkedRows.values()]);
+    const { linkedRows, contact } = yield* addressedBy(asker, who, company.c, row);
+    allRows.push(...linkedRows.values());
 
     const { records, people: personIds, files: held } = mentioned(company.c, allRows);
     const titles = yield* asker.store.titles(asker.org, who, [...records]);
@@ -630,6 +640,45 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const next: SpacePrints["Service"]["next"] = Effect.fn("SpacePrints.next")(
+    function* (people, input) {
+      const nothing: AvalonEnginePrintNext = {};
+      const asker = yield* engine.asker(people, input.orgId);
+      const { who } = asker;
+      if (!who.owner || Option.isNone(files) || Option.isNone(asks) || Option.isNone(chats))
+        return nothing;
+      if ((yield* activeMailConnections(input.orgId)).length === 0) return nothing;
+      const { c } = yield* asker.store.company(asker.org);
+      const row = yield* asker.store.record(asker.org, who, input.record);
+      const kind = row === undefined ? undefined : c.kinds[row.kind];
+      if (row === undefined || kind === undefined) return nothing;
+      const stage = row.stage ?? "";
+      // Right after its first step: later on, late, or with nothing left to do, it was given out already.
+      if (kind.stages.length > 0 && kind.stages.indexOf(stage) !== 1) return nothing;
+      const stands = standing(c, row, who.id, asker.now ?? asker.today);
+      if (stands.late || (stands.done && !finishes(c, kind, stage))) return nothing;
+      if (printOptionsOf(kind, rightsOf(c, who)).length === 0) return nothing;
+      // A page that can't say whom it is from is looked at first, where that is said.
+      if ((yield* companyName(input.orgId)) == null) return nothing;
+      const [mailed] = yield* sql<{ state: string; chatId: string }>`SELECT state,
+          chat_id AS "chatId" FROM avalon_connection_asks
+        WHERE org_id = ${input.orgId} AND entry_record_id = ${row.id}
+          AND tool_name = ${MAIL_TOOL.send} AND state IN ('open', 'sending', 'sent')
+        ORDER BY state = 'open', proposed_at DESC LIMIT 1`;
+      if (mailed !== undefined && mailed.state !== "open") return nothing;
+      const to = mailToOf({
+        c,
+        row,
+        rights: rightsOf(c, who),
+        ...(yield* addressedBy(asker, who, c, row)),
+      });
+      if (to === undefined) return nothing;
+      return { to, ...(mailed === undefined ? {} : { chatId: AvalonChatId.make(mailed.chatId) }) };
+    },
+    settled,
+    withEnv,
+  );
+
   const mail: SpacePrints["Service"]["mail"] = Effect.fn("SpacePrints.mail")(
     function* (people, input) {
       // Check owner access and basic mail inputs before rendering the PDF so non-owners cannot
@@ -639,14 +688,10 @@ const make = Effect.gen(function* () {
       if (Option.isNone(files) || Option.isNone(asks) || Option.isNone(chats))
         return yield* invalid("Email sending isn't set up on this host.");
 
-      const typed = input.to.map((one) => one.trim()).filter((one) => one !== "");
-      // A record's mistyped address leaves To for its card to ask, and never sends to only some.
-      const to = typed.every((addr) => EMAIL_RE.test(addr)) ? typed : [];
       const cc = (input.cc ?? []).map((one) => one.trim()).filter((one) => one !== "");
-      const subject = input.subject.trim();
       if (cc.some((addr) => !EMAIL_RE.test(addr)))
         return yield* invalid("One of the Cc email addresses isn't valid.");
-      if (subject === "") return yield* invalid("Add a subject line.");
+      if (input.subject?.trim() === "") return yield* invalid("Add a subject line.");
 
       const { asker, built, pdf, locale, zone, mailConnections, plain } = yield* renderFor(people, {
         orgId: input.orgId,
@@ -654,6 +699,12 @@ const make = Effect.gen(function* () {
         record: input.record,
         ...(input.variant === undefined ? {} : { variant: input.variant }),
       });
+      const typed = (input.to ?? (built.mail.to === undefined ? [] : [built.mail.to]))
+        .map((one) => one.trim())
+        .filter((one) => one !== "");
+      // A record's mistyped address leaves To for its card to ask, and never sends to only some.
+      const to = typed.every((addr) => EMAIL_RE.test(addr)) ? typed : [];
+      const subject = input.subject?.trim() ?? built.mail.subject;
       // Read again, since keeping the PDF on the record changed it: the card holds to this version.
       const row = yield* asker.store.record(asker.org, asker.who, input.record);
       if (row === undefined) return yield* notTheirs;
@@ -754,7 +805,7 @@ const make = Effect.gen(function* () {
         to,
         cc,
         subject,
-        body: input.body,
+        body: input.body ?? built.mail.body,
         threadId: null,
         inReplyTo: null,
         references: null,
@@ -830,7 +881,7 @@ const make = Effect.gen(function* () {
     withEnv,
   );
 
-  return SpacePrints.of({ print, stored, lookPage, preview, looks, setLook, mail });
+  return SpacePrints.of({ print, stored, lookPage, preview, looks, setLook, mail, next });
 });
 
 export const layer = Layer.effect(SpacePrints, make).pipe(Layer.provide(SpaceFiles.layer));

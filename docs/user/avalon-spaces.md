@@ -103,6 +103,9 @@ for that Space.
 - **Taking it off** a record leaves it in Files.
 - **Deleting it in Files** doesn't take it off a record. It is kept for as long as a record uses it.
 - **Printing** an invoice or a quote as an owner saves the PDF on the record.
+- **Sending** comes next once a record that prints is given out, such as an invoice you issued. **Send**
+  puts its PDF on an email to the client's contact, and nothing goes until you tap **Send** there. It
+  shows for owners, while a company mailbox is connected and the record names someone to write to.
 - **An invoice, credit note, receipt or quote that went out** always prints with your company's name,
   address, tax details and bank account as they were that day. Changing Company details, even to fix a
   typing mistake, changes only what you send after that. If one that went out has to say something else,

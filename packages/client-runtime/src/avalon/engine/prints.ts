@@ -9,10 +9,12 @@ import type { Atom } from "effect/reactivity";
 import { msg, mSource } from "gt-i18n";
 
 import type * as EnvironmentRegistry from "../../connection/registry.ts";
-import { createAvalonRpcCommand } from "../avalonAccess.ts";
+import { createAvalonQueryAtomFamily, createAvalonRpcCommand } from "../avalonAccess.ts";
+import { avalonGuardedRead } from "../avalonClient.ts";
 
 export const AVALON_PRINT_COPY = {
   print: msg("Print"),
+  send: msg({ context: "button, emails a record's page, such as an invoice" })`Send`,
   add: msg("Add"),
   lacks: (what: string) => msg`Not on this page yet: ${{ what }}.`,
   printNamed: (name: string) => msg`Print ${{ name }}`,
@@ -49,7 +51,20 @@ export const AVALON_LOOK_COPY = {
 export function makeAvalonEnginePrintClient<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
 ) {
+  const readNext = avalonGuardedRead(
+    createAvalonRpcCommand<R, ER, "avalon.engine.printNext", AvalonEnginePrintInput>(runtime, {
+      label: "avalon:engine:printNext:read",
+      tag: "avalon.engine.printNext",
+    }),
+  );
   return {
+    enginePrintNext: createAvalonQueryAtomFamily(runtime, {
+      label: "avalon:engine:printNext",
+      // `seq` only makes a changed record be asked about again.
+      execute: ({ seq: _, ...input }: AvalonEnginePrintInput & { readonly seq: number }) =>
+        readNext(input),
+      staleTimeMs: 2_000,
+    }),
     enginePrint: createAvalonRpcCommand<R, ER, "avalon.engine.print", AvalonEnginePrintInput>(
       runtime,
       {

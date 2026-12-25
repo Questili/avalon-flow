@@ -365,6 +365,10 @@ export const makeAvalonEngineHandlers = Effect.fn("makeAvalonEngineHandlers")(fu
       const { context, people } = yield* services;
       return yield* Context.get(context, SpacePrints).mail(people, input);
     }),
+    "avalon.engine.printNext": Effect.fn("SpaceEngine.rpc.printNext")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpacePrints).next(people, input);
+    }),
     "avalon.engine.looks": Effect.fn("SpaceEngine.rpc.looks")(function* (input) {
       const { context, people } = yield* services;
       return yield* Context.get(context, SpacePrints).looks(people, input);

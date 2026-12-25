@@ -33,7 +33,11 @@ import {
   avalonImportKinds,
   type AvalonExportList,
 } from "@t3tools/client-runtime/avalon/engine/transfer";
-import { avalonPrintLabel, avalonPrintsPlaced } from "@t3tools/client-runtime/avalon/engine/prints";
+import {
+  AVALON_PRINT_COPY,
+  avalonPrintLabel,
+  avalonPrintsPlaced,
+} from "@t3tools/client-runtime/avalon/engine/prints";
 import { AVALON_ENGINE_NOTES_COPY } from "@t3tools/client-runtime/avalon/engine/notes";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
@@ -102,6 +106,7 @@ import { useAvalonBottomInset } from "../components/AvalonScrollView";
 import { avalonTabFoot, useAvalonTab } from "../components/AvalonTab";
 import { avalonHaptics } from "../avalonHaptics";
 import { EngineBars, EngineFigures, EngineHead, EngineRecord } from "./EngineBlocks";
+import { useAvalonSendPage } from "./EnginePrint";
 import { EngineListHead, EngineTabRow } from "./EngineListHead";
 import { engineListMenu, engineListMenus, type EngineListAsk } from "./engineListMenu";
 import { EngineFilterSheet, EngineLinkFilterSheet, EngineViewSheet } from "./EngineListSheets";
@@ -556,7 +561,16 @@ function Page(
     about === null ? [] : stagesOf(about.row.kind),
     about?.stage,
   );
-  const printItems = placedPrints.menu.map(printAct);
+  const sending = useAvalonSendPage(props.target, {
+    space: page.space.space,
+    record: about?.row.id,
+    option: placedPrints.button,
+    seq: page.seq,
+  });
+  const [unsent, setUnsent] = useState<string | null>(null);
+  const problem = acts.problem ?? unsent;
+  // Sending holds the page too, so its own button gives way to that and waits in the menu.
+  const printItems = (sending === null ? placedPrints.menu : printOptions).map(printAct);
 
   const { onExport, place } = props;
   const exportItems: ReadonlyArray<AvalonBarChoice> =
@@ -735,7 +749,22 @@ function Page(
             title={about === null ? null : look.title}
             head={look.head}
             next={about === null || main === null || fixed ? null : headButton(main)}
-            print={placedPrints.button === null ? null : printAct(placedPrints.button)}
+            send={
+              sending === null
+                ? null
+                : {
+                    id: "send",
+                    label: m(AVALON_PRINT_COPY.send),
+                    loading: sending.busy,
+                    disabled: false,
+                    onPress: () => void sending.send().then(setUnsent),
+                  }
+            }
+            print={
+              placedPrints.button === null || sending !== null
+                ? null
+                : printAct(placedPrints.button)
+            }
           />
         );
       case "block": {
@@ -1115,13 +1144,21 @@ function Page(
             }
           />
         </AvalonKeyboardRoom>
-        {acts.problem === null ? null : (
+        {problem === null ? null : (
           <View
             pointerEvents="box-none"
             className="absolute inset-x-0 bottom-0 px-4"
             style={{ paddingBottom: bottomInset + (tab?.bottomClearance ?? 0) + 16 }}
           >
-            <Notice floating tone="danger" message={acts.problem} onDismiss={acts.clear} />
+            <Notice
+              floating
+              tone="danger"
+              message={problem}
+              onDismiss={() => {
+                setUnsent(null);
+                acts.clear();
+              }}
+            />
           </View>
         )}
         {choosing !== null && choosingIn !== undefined ? (
@@ -1133,7 +1170,7 @@ function Page(
             onChange={() => setChanging(true)}
             onClose={() => setChoosing(null)}
           />
-        ) : acts.problem === null ? (
+        ) : problem === null ? (
           props.over
         ) : null}
       </ScreenContent>

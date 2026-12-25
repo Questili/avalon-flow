@@ -10,6 +10,7 @@ import {
   avalonPrintMetaLine,
   makeAvalonEnginePrintClient,
 } from "@t3tools/client-runtime/avalon/engine/prints";
+import { makeAvalonEnginePrintHooks } from "@t3tools/client-runtime/avalon/engine/printHooks";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
 import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
@@ -36,6 +37,9 @@ import { useAvalonOpenChat } from "../useAvalonOpenChat";
 import type { AvalonWorkTarget } from "../useAvalonWork";
 
 const printClient = makeAvalonEnginePrintClient(avalonHookApp.runtime);
+export const { useAvalonSendPage } = makeAvalonEnginePrintHooks(avalonHookApp, {
+  useAvalonOpenChat,
+});
 
 type PrintState =
   | { readonly _tag: "loading" }

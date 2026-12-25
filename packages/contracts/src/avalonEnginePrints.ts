@@ -56,11 +56,12 @@ export const AvalonEnginePrintMailInput = Schema.Struct({
   space: Name,
   record: RecordId,
   variant: Schema.optional(Variant),
-  /** Empty when the record names nobody: the card asks for it before it sends. */
-  to: Schema.Array(AvalonTrimmedText).check(Schema.isMaxLength(20)),
+  /** Empty when the record names nobody: the card asks for it before it sends. Absent: whom it names. */
+  to: Schema.optional(Schema.Array(AvalonTrimmedText).check(Schema.isMaxLength(20))),
   cc: Schema.optional(Schema.Array(AvalonTrimmedText).check(Schema.isMaxLength(20))),
-  subject: AvalonTrimmedText.check(Schema.isMaxLength(300)),
-  body: Schema.String.check(Schema.isMaxLength(20_000)),
+  /** Absent: as the page itself is called. */
+  subject: Schema.optional(AvalonTrimmedText.check(Schema.isMaxLength(300))),
+  body: Schema.optional(Schema.String.check(Schema.isMaxLength(20_000))),
 });
 export type AvalonEnginePrintMailInput = typeof AvalonEnginePrintMailInput.Type;
 
@@ -72,6 +73,14 @@ export const AvalonEnginePrintMailResult = Schema.Struct({
   from: Schema.NullOr(Schema.String),
 });
 export type AvalonEnginePrintMailResult = typeof AvalonEnginePrintMailResult.Type;
+
+/** Whether sending its page is what comes next for a record: absent `to` when it isn't, or can't be done. */
+export const AvalonEnginePrintNext = Schema.Struct({
+  to: Schema.optional(Schema.String),
+  /** Its mail is on a card in this chat already, waiting to be sent. */
+  chatId: Schema.optional(AvalonChatId),
+});
+export type AvalonEnginePrintNext = typeof AvalonEnginePrintNext.Type;
 
 /** A Space's pages with a look of their own, by kind. `on` false: put away, to be brought back. */
 export const AvalonEngineLooks = Schema.Struct({
@@ -100,6 +109,11 @@ export const AvalonEnginePrintRpcs = [
     success: AvalonEnginePrintMailResult,
     error,
   }),
+  Rpc.make("avalon.engine.printNext", {
+    payload: AvalonEnginePrintInput,
+    success: AvalonEnginePrintNext,
+    error,
+  }),
   Rpc.make("avalon.engine.looks", {
     payload: AvalonEngineLooksInput,
     success: AvalonEngineLooks,
@@ -115,6 +129,7 @@ export const AvalonEnginePrintRpcs = [
 export const AVALON_ENGINE_PRINT_RPC_SCOPES = {
   "avalon.engine.print": AuthAvalonChatScope,
   "avalon.engine.printMail": AuthAvalonChatScope,
+  "avalon.engine.printNext": AuthAvalonChatScope,
   "avalon.engine.looks": AuthAvalonChatScope,
   "avalon.engine.setLook": AuthAvalonChatScope,
 } as const;
