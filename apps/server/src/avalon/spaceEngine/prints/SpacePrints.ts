@@ -21,6 +21,7 @@ import {
   AVALON_NO_CURRENCY,
   STORED_ID,
 } from "@t3tools/contracts";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -29,7 +30,6 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { ServerConfig } from "../../../config.ts";
@@ -632,7 +632,7 @@ const make = Effect.gen(function* () {
   });
 
   /** Making a card takes a while, and a second tap in that time has to find the first one's. */
-  const mailing = yield* Semaphore.make(1);
+  const mailing = yield* KeyedLock.make<string>();
 
   type Waiting = {
     readonly askId: string;
@@ -991,7 +991,8 @@ const make = Effect.gen(function* () {
         from: from?.address ?? conn.accountLabel,
       };
     },
-    mailing.withPermits(1),
+    (effect, _people, input) =>
+      mailing.withLock(JSON.stringify([input.orgId, input.record]), effect),
     settled,
     withEnv,
   );

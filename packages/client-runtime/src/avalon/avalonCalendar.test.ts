@@ -119,6 +119,7 @@ it.each([
   ["Friday and Saturday off", "2026-12-24", { daysOff: [5, 6] }, "2026-12-27"],
   ["only Sunday off", "2026-12-25", { daysOff: [0] }, "2026-12-28"],
   ["a day off in the middle too", "2026-12-25", { daysOff: [0, 3, 6] }, "2026-12-28"],
+  ["a midweek break is not a new week", "2026-12-28", { daysOff: [0, 3, 6] }, "2027-01-04"],
   ["never closed", "2026-12-25", { daysOff: [] }, "2026-12-28"],
 ])("starts the next week: %s", (_, today, closed, start) => {
   expect(avalonNextWeekStart(today, closed)).toBe(start);

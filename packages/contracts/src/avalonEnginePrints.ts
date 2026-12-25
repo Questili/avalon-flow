@@ -51,6 +51,7 @@ export const AvalonEnginePrintResult = Schema.Struct({
 });
 export type AvalonEnginePrintResult = typeof AvalonEnginePrintResult.Type;
 
+/** Mail fields initialize a new card. Reopening a waiting card keeps its edits, even a cleared address. */
 export const AvalonEnginePrintMailInput = Schema.Struct({
   orgId: AvalonOrgId,
   space: Name,

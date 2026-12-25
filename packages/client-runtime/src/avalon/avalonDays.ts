@@ -56,21 +56,34 @@ export interface AvalonClosedDays {
 const dayText = (at: Date) => at.toISOString().slice(0, 10);
 const dayAfter = (day: string, by: number) =>
   new Date(Date.parse(`${day}T00:00:00Z`) + by * AVALON_DAY_MS);
-/** The first day worked after the next days off: next Monday, or whichever day the company starts on. */
+/** The longest weekly break ends the week. Break ties in weekday order, Monday first. */
+function weekStart(off: ReadonlyArray<number>) {
+  let start = 1;
+  let longest = 0;
+  for (let day = 1; day <= 7; day += 1) {
+    if (off.includes(day % 7)) continue;
+    let days = 0;
+    while (off.includes((day + 6 - days) % 7)) days += 1;
+    if (days > longest) {
+      longest = days;
+      start = day % 7;
+    }
+  }
+  return start;
+}
+
+/** The first working day of next week, skipping holidays. */
 export function avalonNextWeekStart(
   today: string,
   { daysOff, holidays }: AvalonClosedDays,
 ): string {
   const off = daysOff ?? [0, 6];
   const closed = new Set(holidays);
-  const starts = (at: Date) =>
-    off.length === 0
-      ? at.getUTCDay() === 1
-      : !off.includes(at.getUTCDay()) && off.includes((at.getUTCDay() + 6) % 7);
+  const start = weekStart(off);
   let hasStarted = false;
   for (let by = 1; by <= 60; by += 1) {
     const at = dayAfter(today, by);
-    hasStarted ||= starts(at);
+    hasStarted ||= at.getUTCDay() === start;
     if (hasStarted && !off.includes(at.getUTCDay()) && !closed.has(dayText(at))) return dayText(at);
   }
   return dayText(dayAfter(today, 7));
