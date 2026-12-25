@@ -115,7 +115,7 @@ const SCHEDULED_PAGE_RULE =
   "Post your result first as one page with avalon_visual, previewed. Design it, don't list it: the two to four numbers that matter as large figures, a table for records, bars to compare amounts, what matters most first, each fact once; no greeting or date. Put each card left waiting on the reader and Avalon Flow's lines for the page on it, figures as given. Name records by title, not key; links on it don't open. A choice or a send stays a card, never a button in the page. Then avalon_send level now with one or two plain lines: the takeaway in words, no amounts or counts, no greeting, heading or list. If avalon_visual refuses, send the page as text.";
 /** In place of the page rule, for a morning Avalon found nothing in (`quietMorning`). */
 const QUIET_CHECK_IN_RULE =
-  "Avalon Flow found nothing to tell this morning, so make no page: avalon_send, level now, one short plain line that nothing needs them.";
+  "Avalon Flow found nothing to tell this morning, so make no page: avalon_send, level quiet, one short plain line that nothing needs them.";
 
 /** A triggered turn's header line when only avalon_send reaches anyone. */
 export const sendHeader = (input: {

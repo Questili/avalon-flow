@@ -1007,6 +1007,10 @@ it.effect("a visual in a teammate's chat goes only when everyone there may see i
       );
       // The result says where the person sees it, so the reply needs no marker of its own.
       assert.match(String(mine.value.next), /^Made\. The page shows under your reply/);
+      const wall = yield* visual("My week", "word ".repeat(400));
+      assert.isFalse(wall.ok);
+      assert.match(String(wall.value.message), /only a paragraph/);
+      assert.lengthOf(yield* sql`SELECT figure_id FROM avalon_turn_figures`, 1);
       const hidden = yield* visual("This month", "47200 billed");
       assert.isFalse(hidden.ok);
       assert.match(String(hidden.value.message), /not everyone in this chat may see/);

@@ -60,7 +60,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
-import { AVALON_VISUAL_CARD_TYPE } from "@t3tools/shared/avalonVisual";
+import { AVALON_VISUAL_CARD_TYPE, avalonVisualRepeats } from "@t3tools/shared/avalonVisual";
 import { ownerOf, postCard, updateCard } from "../chat/ownerCards.ts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 
@@ -321,6 +321,7 @@ export class AvalonReplySendError extends Schema.TaggedError<AvalonReplySendErro
       "not posted",
       "repeat",
       "page owed",
+      "page repeated",
       "github only",
     ]),
   },
@@ -404,7 +405,7 @@ type SkipInput = {
 export class AvalonReplySkipError extends Schema.TaggedError<AvalonReplySkipError>()(
   "AvalonReplySkipError",
   {
-    reason: Schema.Literals(["not running", "person waiting", "page owed"]),
+    reason: Schema.Literals(["not running", "person waiting", "page owed", "page repeated"]),
   },
 ) {
   override get message() {
@@ -412,7 +413,9 @@ export class AvalonReplySkipError extends Schema.TaggedError<AvalonReplySkipErro
       ? "Not ended: someone here is waiting on your answer; write it as plain text."
       : this.reason === "page owed"
         ? "Not ended: your scheduled post is waiting on its page. Call avalon_visual, then avalon_send, or avalon_send again to post the text as written."
-        : "Nothing was ended: this turn is no longer running.";
+        : this.reason === "page repeated"
+          ? "Not ended: your page is waiting for its line. Call avalon_send with the takeaway, or again with the same text to post it as written."
+          : "Nothing was ended: this turn is no longer running.";
   }
 }
 
@@ -480,6 +483,7 @@ type Segment = {
   outcome: Outcome | null;
 };
 type PageAsked = {
+  readonly reason: "page owed" | "page repeated";
   readonly text: string;
   readonly level: SendLevel;
   readonly through: number;
@@ -508,11 +512,13 @@ type Wake = {
     readonly files: SentFiles;
   };
   sentThrough: number | undefined;
-  // A schedule's text sent back once for its page (`send`): if none comes back, it posts as if
-  // sent then, with that moment's steer boundary, answered messages and earlier words.
+  // A schedule's text sent back once, for its page or for repeating it (`send`): if none comes
+  // back, it posts as if sent then, with that moment's steer boundary, answered messages and earlier words.
   pageAsked?: PageAsked;
   // `avalon_visual` refused or failed in this turn, so its text stands in for the page.
   pageFailed?: true;
+  // The sentences of the pages this turn made. A restart loses them, and only the check on them.
+  pageSentences?: ReadonlySet<string>;
   skipped?: {
     readonly note?: string;
     readonly lastSteer: number;
@@ -637,6 +643,8 @@ export class AvalonReplyBridge extends Context.Service<
     readonly skip: (input: SkipInput) => Effect.Effect<string, AvalonReplySkipError>;
     /** `avalon_visual` refused or failed in the turn on `threadId`: its text may stand in. */
     readonly pageFailed: (threadId: ThreadId) => Effect.Effect<void>;
+    /** `avalon_visual` made a page in the turn on `threadId`, saying these (`readAvalonVisualPage`). */
+    readonly pageMade: (threadId: ThreadId, sentences: ReadonlySet<string>) => Effect.Effect<void>;
     /**
      * A message was steered into the wake-up: re-reads its lane, which may now owe a reply.
      * `steer` names its number and events, so a reply after it marks them answered.
@@ -1219,7 +1227,11 @@ const make = Effect.gen(function* () {
         const waiting = yield* waitingOn(wake);
         const before = waiting.length > 0 ? 0 : yield* waitingBefore(wake);
         const page = needsYouSection(waiting, before, REPLY_PART_CHARS - MORNING_HEADROOM);
-        const result = yield* deliver(wake, `${STORED_ID.page}${wake.wakeupId}`, [page], -1);
+        // A morning with nothing to tell never rings, whoever writes its line.
+        const quiet = yield* quietMorning(wake).pipe(Effect.orElseSucceed(() => false));
+        const result = yield* deliver(wake, `${STORED_ID.page}${wake.wakeupId}`, [page], -1, {
+          silent: quiet ? true : undefined,
+        });
         if (result._tag !== "posted") {
           wake.withheld ??= result;
           return;
@@ -1962,8 +1974,9 @@ const make = Effect.gen(function* () {
                   postedAttachments: [] as ReadonlyArray<AvalonAttachment>,
                 };
               }
-              // A schedule's text with no page goes back to the agent once (`SEND_REFUSALS`); one
-              // with files is already made, and a quiet morning's line needs none.
+              // A schedule's text with no page, or one that says its page again, goes back to the
+              // agent once (`SEND_REFUSALS`); one with files is already made, and a quiet morning's
+              // line needs none.
               if (
                 wake.pageAsked === undefined &&
                 wake.pageFailed === undefined &&
@@ -1972,20 +1985,29 @@ const make = Effect.gen(function* () {
                 (yield* scheduledWake(wake.orgId, wake.wakeupId, wake.lane).pipe(
                   Effect.provideService(SqlClient.SqlClient, sql),
                   Effect.orElseSucceed(() => false),
-                )) &&
-                (yield* pendingPages(wake)).length === 0 &&
-                !(yield* postedPage(wake)) &&
-                !(yield* quietLine(wake, input.text))
+                ))
               ) {
-                wake.pageAsked = {
-                  text: input.text,
-                  level: requestedLevel,
-                  through: lastSteerOf(wake),
-                  ordinal: Math.max(-1, ...wake.heard.map((one) => one.ordinal)) + 1,
-                  said: yield* saidBodies(wake),
-                  parts: yield* replyParts(wake, yield* replyText(wake, body)),
-                };
-                return yield* new AvalonReplySendError({ reason: "page owed" });
+                const paged = (yield* pendingPages(wake)).length > 0 || (yield* postedPage(wake));
+                const back = paged
+                  ? wake.pageSentences !== undefined &&
+                    avalonVisualRepeats(input.text, wake.pageSentences)
+                    ? "page repeated"
+                    : undefined
+                  : (yield* quietLine(wake, input.text))
+                    ? undefined
+                    : "page owed";
+                if (back !== undefined) {
+                  wake.pageAsked = {
+                    reason: back,
+                    text: input.text,
+                    level: requestedLevel,
+                    through: lastSteerOf(wake),
+                    ordinal: Math.max(-1, ...wake.heard.map((one) => one.ordinal)) + 1,
+                    said: yield* saidBodies(wake),
+                    parts: yield* replyParts(wake, yield* replyText(wake, body)),
+                  };
+                  return yield* new AvalonReplySendError({ reason: back });
+                }
               }
               const through = kept?.through ?? lastSteerOf(wake);
               const delivered =
@@ -2549,7 +2571,7 @@ const make = Effect.gen(function* () {
           return yield* new AvalonReplySkipError({ reason: "person waiting" });
         // Its text, sent back for a page, still posts if the turn just ends (`complete`).
         if (wake.pageAsked !== undefined)
-          return yield* new AvalonReplySkipError({ reason: "page owed" });
+          return yield* new AvalonReplySkipError({ reason: wake.pageAsked.reason });
         wake.skipped = {
           ...(input.note === undefined ? {} : { note: input.note }),
           lastSteer: lastSteerOf(wake),
@@ -3714,6 +3736,14 @@ const make = Effect.gen(function* () {
         const wake = wakes.get(threadId);
         if (wake !== undefined) wake.pageFailed = true;
       }),
+    ),
+    pageMade: Effect.fn("AvalonReplyBridge.pageMade")(
+      (threadId: ThreadId, sentences: ReadonlySet<string>) =>
+        Effect.sync(() => {
+          const wake = wakes.get(threadId);
+          if (wake !== undefined)
+            wake.pageSentences = new Set([...(wake.pageSentences ?? []), ...sentences]);
+        }),
     ),
     update,
     skip,
