@@ -23,7 +23,7 @@ const toggleVariants = cva(
       },
       variant: {
         default: "border-transparent",
-        pill: "border-transparent rounded-full px-3 font-normal text-muted-foreground data-pressed:text-foreground",
+        pill: "border-transparent rounded-full px-3 font-normal text-muted-foreground data-pressed:text-foreground dark:data-pressed:bg-input",
         ghost:
           "border-transparent text-foreground shadow-none [:disabled,:active,[data-pressed]]:shadow-none before:shadow-none data-pressed:bg-(--contrast-accent) data-pressed:text-accent-foreground disabled:opacity-100 disabled:text-muted-foreground disabled:[&_svg]:opacity-100",
         outline:

@@ -37,7 +37,7 @@ kinds:
     done: "finished = 'yes'"
     waits: { on: holder, by: due }
 roles:
-  crew: { jobs: { see: "holder = me", show: [item, holder, due, finished] } }
+  crew: { jobs: { see: "holder = me", show: [item, holder, due, finished], do: [edit] } }
 `;
 
 /** A company with quiet hours from nine to eight, and what its bell rang, moved and took back. */

@@ -1,3 +1,5 @@
+// oxlint-disable effecttsgo/node-builtin-import -- a Space written as a file is read as one.
+import * as NodeFS from "node:fs";
 import * as NodeWorkerThreads from "node:worker_threads";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -179,6 +181,24 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
         linked.map((block) => (block._tag === "list" ? block.from : "")),
         ["Invoices", "Projects", "Tasks", "Deals"],
       );
+      // They say where one stands as that Space's own lists do: never "Open", and "Overdue" for an invoice.
+      const stands = linked.flatMap((block) =>
+        block._tag === "list" && ["invoices", "projects"].includes(block.kind)
+          ? [
+              [
+                block.kind,
+                block.facts?.late,
+                ...block.columns.flatMap(({ name, quiet }) =>
+                  name === "stage" || name === "status" ? [name, quiet] : [],
+                ),
+              ],
+            ]
+          : [],
+      );
+      assert.sameDeepMembers(stands, [
+        ["projects", "Late", "stage", "open"],
+        ["invoices", "Overdue", "status", undefined],
+      ]);
 
       const tags = ["Pune, west", "Retainer"];
       const quoted = yield* act("rhea", [
@@ -424,6 +444,32 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
           : [],
       );
       assert.deepEqual(shown, [{ _tag: "money", amounts: [amount("USD")] }]);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("puts every list of a page in one row, and no number on top that a tab says", () =>
+    Effect.gen(function* () {
+      const { app } = yield* seed;
+      yield* act("rhea", [
+        { do: "add", kind: "tasks", with: { what: "Invented", owner: "rhea", project: app } },
+      ]);
+      const row = Effect.fnUntraced(function* (space: string) {
+        const { blocks } = yield* page("rhea", space);
+        const lists = blocks.flatMap((block) => (block._tag === "list" ? [block] : []));
+        const [first, ...others] = lists;
+        for (const one of others) assert.strictEqual(one.insteadOf, first!.id);
+        return {
+          tabs: lists.map((one) => one.label),
+          figures: blocks.flatMap((block) =>
+            block._tag === "figures" ? block.items.map((one) => one.label) : [],
+          ),
+        };
+      });
+      assert.deepEqual(yield* row("tasks"), {
+        tabs: ["Mine", "Team", "Waiting on others", "Suggested", "Done lately", "Dropped"],
+        figures: ["Late"],
+      });
+      assert.include((yield* row("invoices")).tabs, "Credit notes");
     }).pipe(Effect.provide(layer)),
   );
 
@@ -904,6 +950,49 @@ it.effect("a record says when nobody can be asked for the answer it waits for", 
     yield* act("rhea", [{ do: "move", id: hers, by: "refuse", with: { answer: "Too busy" } }]);
     assert.isUndefined(yield* said("rhea", hers));
   }).pipe(Effect.provide(STORES.database)),
+);
+
+it.effect(
+  "a form starts with the one record there is to choose, for whoever can't add another",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* SpaceRecords.SpaceRecords;
+      yield* seed;
+      const { definition, sources: live } = yield* store.company(orgId);
+      const body = NodeFS.readFileSync(new URL("../fixtures/leave.yaml", import.meta.url), "utf8");
+      const done = yield* store.publish(orgId, {
+        sources: [...live, { space: "leave", version: 1, body }],
+        over: definition,
+        checkId: "leave",
+        by: "rhea",
+      });
+      assert.isTrue(done.ok, JSON.stringify(done));
+      for (const [person, role] of [
+        ["dev", "staff"],
+        ["nita", "manager"],
+      ] as const)
+        yield* store.setRoles(orgId, { space: "leave", person, roles: [role], by: "rhea" });
+      const starts = (person: string) =>
+        Effect.map(page(person, "leave"), (view) => {
+          const can = view.blocks.flatMap((one) => (one._tag === "buttons" ? one.can : []));
+          const form = can.find((one) => one.kind === "requests");
+          return form?.asks.find((one) => one.name === "allowance")?.start;
+        });
+      const allowance = (person: string) =>
+        Effect.map(
+          act("rhea", [{ do: "add", kind: "allowances", as: "days", with: { person } }]),
+          (made) => idOf(made, "days"),
+        );
+      assert.isUndefined(yield* starts("dev"));
+      const his = yield* allowance("dev");
+      const start = yield* starts("dev");
+      assert.deepInclude(start, { _tag: "links" });
+      assert.include(JSON.stringify(start), `"id":"${his}"`);
+      // A manager may add one, so another could be meant.
+      assert.isUndefined(yield* starts("nita"));
+      yield* allowance("rhea");
+      assert.include(JSON.stringify(yield* starts("dev")), `"id":"${his}"`);
+    }).pipe(Effect.provide(STORES.database)),
 );
 
 it.effect("says who got to a record first, only to someone who may know it", () =>

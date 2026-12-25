@@ -31,20 +31,6 @@ export const avalonActsBeside = (
   return moves.length <= 2 ? moves : [];
 };
 
-/**
- * Whether a record's main move is what its page asks for. One that jumps past other steps to the
- * last, such as cancelling what was approved, is there to be found and not urged.
- */
-export const avalonActLeads = (
-  act: AvalonEngineDoable,
-  stages: ReadonlyArray<string>,
-  stage: string | null | undefined,
-): boolean => {
-  const from = stages.indexOf(stage ?? "");
-  const to = stages.indexOf(act.to ?? "");
-  return from < 0 || to < stages.length - 1 || to - from <= 1;
-};
-
 type Adding = Pick<AvalonEngineDoable, "adds" | "label" | "to">;
 /** What a step that adds one for each of a list would add now: "95 fees". Null for any other. */
 const avalonActAdds = ({ adds }: Adding, m: M): string | null =>

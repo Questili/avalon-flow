@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect";
 
 import { starterSources, textsBefore } from "../starters/starters.ts";
 import type { ReadyNote, Source, SpaceNote, SpaceVersion } from "../types.ts";
-import { apartFrom, partsApart, read } from "./newerJoin.ts";
+import { apartFrom, at as partIn, partsApart, read, same } from "./newerJoin.ts";
 
 /** The ready-made text a version goes by, and whether some of a newer one was left out of it. */
 export type GoesBy = {
@@ -44,16 +44,23 @@ const beganAs = Effect.fnUntraced(function* (
   return text === undefined ? undefined : { text, isGuess: true };
 });
 /**
- * Places where a newer text that shipped says something else than this one. Where theirs is as here,
- * they may have begun with that one and put this back themselves.
+ * Places where this text and a newer one that shipped differ, when theirs may have begun with that one:
+ * it holds all of it, and says at least one of them its way. Where theirs is as here, they may have put
+ * this back themselves.
  */
-export const saidOtherwise = (
+export const mayHaveBegunAs = (
   space: string,
   text: string,
+  body: string,
 ): ReadonlyArray<ReadonlyArray<string>> => {
   const texts = textsBefore(space);
-  const tree = read(text);
-  return texts.slice(texts.indexOf(text) + 1, -1).flatMap((one) => partsApart(tree, read(one)));
+  const [older, theirs] = [read(text), read(body)];
+  return texts.slice(texts.indexOf(text) + 1, -1).flatMap((one) => {
+    if (apartFrom(one, theirs) === undefined) return [];
+    const newer = read(one);
+    const apart = partsApart(older, newer);
+    return apart.some((path) => same(partIn(theirs, path), partIn(newer, path))) ? apart : [];
+  });
 };
 
 /**

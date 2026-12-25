@@ -2,6 +2,7 @@ import { compileSources } from "../company.ts";
 import type { C, Def, Problem } from "../lang.ts";
 import type { Source } from "../types.ts";
 import { problem, readBody, treeOf, type ProblemLine, type ReadBody } from "./body.ts";
+import { newlyRetired } from "./retired.ts";
 
 /** A company with one Space drafted into it, and all that is wrong with that at once. */
 export type Whole = {
@@ -12,7 +13,12 @@ export type Whole = {
   readonly problems: ReadonlyArray<ProblemLine>;
 };
 
-type Written = { readonly space: string; readonly body: string };
+type Written = {
+  readonly space: string;
+  readonly body: string;
+  /** The version it goes back to, which may say what a new one can't. */
+  readonly back?: number | undefined;
+};
 
 const bodies = new WeakMap<Source, ReadBody>();
 /** Live Spaces are the same sources from one draft to the next, so each is read once. */
@@ -123,7 +129,9 @@ export function readWhole(
   };
   try {
     const { c, problems: found } = compileSources(sources);
-    const problems = firstCauses(found).map((one) => {
+    const retired =
+      draft.back === undefined ? newlyRetired(def, defsOf(live).get(draft.space)) : [];
+    const told = firstCauses(found).map((one) => {
       const { mine, place } = placed(one.place);
       return problem(
         place,
@@ -135,6 +143,7 @@ export function readWhole(
         one.fits.map(plain),
       );
     });
+    const problems = [...retired, ...told];
     return problems.length ? { sources, def, problems } : { sources, def, c, problems };
   } catch (error) {
     return {

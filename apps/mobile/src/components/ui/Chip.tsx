@@ -30,8 +30,11 @@ export function Chip(props: {
   readonly wrap?: boolean;
   /** Shows the whole label on its one line, for a row that scrolls sideways. */
   readonly whole?: boolean;
+  /** Plain words until it is the selected one, for a row under another row of chips. */
+  readonly quiet?: boolean;
 }) {
   const small = props.size === "small";
+  const filled = props.selected && !props.quiet;
   const layout = cn(
     "flex-row items-center gap-1.5 rounded-2xl px-3",
     small ? "py-1" : "min-h-8 py-1.5",
@@ -50,7 +53,8 @@ export function Chip(props: {
           "shrink",
           !small && !props.wrap && !props.whole && "max-w-[180px]",
           !small && "font-t3-medium",
-          props.selected ? "text-primary-foreground" : "text-foreground-muted",
+          filled ? "text-primary-foreground" : "text-foreground-muted",
+          props.quiet && props.selected && "text-foreground",
         )}
       >
         {props.label}
@@ -74,7 +78,8 @@ export function Chip(props: {
       <View
         className={cn(
           layout,
-          props.selected ? "bg-primary" : small ? "bg-grouped-card" : "bg-subtle",
+          filled ? "bg-primary" : small ? "bg-grouped-card" : "bg-subtle",
+          props.quiet && (props.selected ? "bg-foreground/12" : "bg-transparent"),
         )}
       >
         {content}

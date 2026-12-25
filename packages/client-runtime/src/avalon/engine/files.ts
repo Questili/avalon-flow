@@ -1,7 +1,8 @@
-import type { AvalonAttachment, AvalonEngineFile, AvalonFileItem } from "@t3tools/contracts";
+import type { AvalonAttachment, AvalonFileItem } from "@t3tools/contracts";
 import { mSource, msg, part, plural, type M } from "gt-i18n";
 
 import { AVALON_FILES, avalonFileLook, type AvalonFileIcon } from "../avalonFiles.ts";
+import { avalonFilePart } from "./cells.ts";
 import type { AvalonDraftValue, AvalonEngineDraft } from "./forms.ts";
 import type { AvalonCellPart } from "./lookTypes.ts";
 
@@ -32,12 +33,6 @@ export const AVALON_ENGINE_FILES = {
   notSaved: msg("Not saved on the record. Its place there may hold another file."),
   gone: msg("Not in Files any more"),
 } as const;
-
-export const avalonFilePart = (file: AvalonEngineFile): AvalonCellPart => ({
-  id: file.id,
-  text: file.name,
-  file,
-});
 
 /** A file just uploaded. Its id is the upload's until the record is saved. */
 export const avalonUploadPart = (upload: AvalonAttachment): AvalonCellPart => ({

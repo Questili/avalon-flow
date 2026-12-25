@@ -5,7 +5,7 @@ import {
   type AvalonEngineCommand,
   type AvalonEnginePageView,
 } from "@t3tools/contracts";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
@@ -202,6 +202,31 @@ describe("EnginePage", () => {
     await expect.poll(() => sent).toEqual([{ do: "move", id: "tasks:2", rev: 1, by: "start" }]);
     await expect.element(card).toHaveFocus();
   });
+
+  it.each(["rows", "board"] as const)(
+    "near the end of its %s asks for more only where they'd show",
+    async (view) => {
+      const onMore = vi.fn();
+      const sample = AVALON_ENGINE_SAMPLES.taskBoard;
+      const blocks = sample.blocks.map((one) =>
+        one._tag === "list" ? { ...one, count: 300, views: [view], by: "stage" } : one,
+      );
+      const ListRead: EngineHost["ListRead"] = (props) => (
+        <StillListRead {...props}>
+          {(read) => props.children({ ...read, more: onMore })}
+        </StillListRead>
+      );
+      await using screen = await render(
+        <Screen view={{ ...sample, blocks }} host={{ ListRead }} />,
+      );
+      // What a page brings to a lane out of sight leaves the end where it was, and would ask again.
+      const more = screen.getByRole("button", { name: "Show more" });
+      await expect.element(more).toBeInTheDocument();
+      more.element().scrollIntoView();
+      if (view === "board") await more.click();
+      await expect.poll(() => onMore.mock.calls.length).toBe(1);
+    },
+  );
 
   it("ticks a checklist step in place and closes an open record pane on Escape", async () => {
     const sent: AvalonEngineCommand[] = [];

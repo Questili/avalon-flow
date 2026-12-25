@@ -124,7 +124,6 @@ export const READ_REFUSAL = {
     `${path} is a link to ${target}, which Avalon Flow doesn't follow: read ${target} by its own path.`,
   tooLarge: (path: string) =>
     `GitHub's answer for ${path === "" ? "the repo's top" : path} is larger than Avalon Flow reads at once, so nothing was read: list a folder inside it, or read one file by its path.`,
-  searchRef: `Search only reads the default branch, so nothing was searched: search without a ref, or read files at that ref by their paths.`,
   badSearch: `GitHub couldn't take those words as a code search, so nothing was searched: try plain words from the code.`,
   malformed: `That repo, path, ref or search has characters GitHub can't take, so nothing was read: ask again in plain text.`,
   tooLong: `That repo, path, ref or search is longer than Avalon Flow sends GitHub, so nothing was read: ask with a shorter one.`,
@@ -149,6 +148,8 @@ export const READ_NEXT = {
       ? `Byte ${asked} fell inside a line, so this starts at byte ${from}, where the next line begins.`
       : `Byte ${asked} fell inside a character, so this starts at byte ${from}, where the next one begins.`,
   found: "Read a file a match is in for the whole of it.",
+  foundAt: (ref: string) =>
+    `GitHub searches only the default branch, so this is its code, not ${ref}'s: read a file by its path at ${ref} to see it there. What only ${ref} has isn't found by a search.`,
   untrusted: (repo: string) =>
     `GitHub's search answered with code from outside ${repo} too, which Avalon Flow left out, so this search can't be trusted: list folders and read files instead.`,
   none: (repo: string, words: string) =>
@@ -318,8 +319,6 @@ export const readRepo = Effect.fn("AvalonGitHubRepoRead.read")(function* (
   if (given.some(([value, most]) => value !== undefined && value.length > most))
     return yield* refuse(READ_REFUSAL.tooLong);
   const searching = input.search !== undefined && input.search.trim() !== "";
-  if (searching && input.ref !== undefined && input.ref.trim() !== "")
-    return yield* refuse(READ_REFUSAL.searchRef);
   const named = input.repo.trim();
   const issue = yield* boundIssue(lead);
   if (issue !== undefined && issue.repo.toLowerCase() !== named.toLowerCase())
@@ -493,6 +492,7 @@ export const readRepo = Effect.fn("AvalonGitHubRepoRead.read")(function* (
     );
 
   if (searching) {
+    const searchedFor = input.ref?.trim() || undefined;
     const words = (input.search ?? "").replace(/\s+/g, " ").trim();
     const answer = yield* get(
       `search/code?q=${encodeURIComponent(searchQuery(words, repo))}&per_page=${SEARCH_PAGE}`,
@@ -520,7 +520,9 @@ export const readRepo = Effect.fn("AvalonGitHubRepoRead.read")(function* (
             ? READ_NEXT.untrusted(repo)
             : matches.length === 0
               ? READ_NEXT.none(repo, words)
-              : READ_NEXT.found,
+              : searchedFor === undefined
+                ? READ_NEXT.found
+                : READ_NEXT.foundAt(searchedFor),
       },
       matches.flatMap((match) => match.fragments),
     );

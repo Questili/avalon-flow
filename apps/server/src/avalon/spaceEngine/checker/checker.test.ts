@@ -1,3 +1,6 @@
+// oxlint-disable effecttsgo/node-builtin-import -- the hurried Spaces are files beside this one.
+import * as NodeFS from "node:fs";
+
 import type { AvalonEngineCheckProgress } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
@@ -13,11 +16,13 @@ import * as FIRST_MONTHS from "../fixtures/firstMonths.ts";
 import { load, PLANTS } from "../plants.ts";
 import { starterSources } from "../starters/starters.ts";
 import { waysOut } from "./wayOut.ts";
-import type { CheckAsk } from "../types.ts";
+import type { CheckAsk, Source } from "../types.ts";
 import { yaml } from "../yaml.ts";
 import { changesBetween } from "./changes.ts";
-import { fullCheck } from "./full.ts";
+import { checkOnce, fullCheck } from "./full.ts";
 import { undrawn } from "./pages.ts";
+import { asTold } from "./stories.ts";
+import { unread } from "./unread.ts";
 import { CASES } from "./proof/cases.ts";
 import { spacesOf } from "./proof/compare.ts";
 import { CHECKER_LIMITS, checkSpaces, type CheckerLimits } from "./process.ts";
@@ -137,6 +142,157 @@ function isCaught(by: Catcher, good: Def, planted: Def, live: boolean): boolean 
     check(planted, { limits, ...before }).found.some((f) => f.law === by),
   );
 }
+
+/** Two Spaces that pass every rule, written in a hurry: people were stuck in both. */
+const inYaml = (name: string) => ({
+  space: name,
+  version: 1,
+  body: NodeFS.readFileSync(new URL(`../fixtures/${name}.yaml`, import.meta.url), "utf8"),
+});
+/** The same Space as written before its examples said who does what. */
+const untold = (source: Source): Source => ({
+  ...source,
+  body: source.body.replace(/^ +people: .*\n/gm, "").replaceAll(/,\s+who: \w+/g, ""),
+});
+const lines = (all: ReadonlyArray<{ readonly at: string; readonly say: string }> = []) =>
+  all.map(({ at, say }) => `${at} ${say}`);
+const inBody = (source: Source, from: string, to: string): Source => {
+  expect(source.body).toContain(from);
+  return { ...source, body: source.body.replace(from, to) };
+};
+const checked = (source: Source, before: ReadonlyArray<Source> = []) => {
+  const { result, problems, hard } = fullCheck({ sources: [source], before, depth: "full" });
+  return { result, hard: lines(hard), stops: problems.map(({ place, say }) => `${place} ${say}`) };
+};
+
+describe("what people would find hard", () => {
+  const repairs = inYaml("repairs");
+  const leave = inYaml("leave");
+  const FINISH = "do: [edit, start, wait_parts]";
+
+  it("stops a Space whose own example has someone take a step they can't", () => {
+    const { result, stops, hard } = checked(repairs);
+    expect(result).toBe("failed");
+    expect(stops).toEqual([
+      expect.stringMatching(
+        /^repairs: roles\.technician\.jobs .*zoya .*"finish" on jobs.*isn't in do/,
+      ),
+    ]);
+    expect(hard).toEqual([
+      expect.stringMatching(/kinds\.jobs\.moves .*"Finish".*front_desk or technician/),
+      expect.stringMatching(/kinds\.jobs\.waits At "In repair" or "Waiting parts", jobs wait on/),
+    ]);
+    const mended = checked(inBody(repairs, FINISH, "do: [edit, start, wait_parts, finish]"));
+    expect(mended).toEqual({ result: "passed", hard: [], stops: [] });
+  });
+
+  it("only tells the builder what may be meant", () => {
+    const { result, hard } = checked(leave);
+    expect(result).toBe("passed");
+    expect(hard).toEqual([
+      expect.stringMatching(/screens\.home "Add request" needs a record staff can't add/),
+      expect.stringMatching(/roles\.staff\.requests .*never correct one/),
+      expect.stringMatching(/roles\.manager\.requests .*never correct one/),
+      expect.stringMatching(/figures\.to_approve "To approve" also counts/),
+    ]);
+  });
+
+  it("wants an example of each job, and lets a live Space without them take a fix", () => {
+    const old = untold(repairs);
+    const missing = [
+      expect.stringMatching(/roles\.front_desk No example shows/),
+      expect.stringMatching(/roles\.technician No example shows/),
+    ];
+    expect(checked(old)).toMatchObject({ result: "failed", stops: missing });
+    const fix = inBody(old, FINISH, "do: [edit, start, wait_parts, finish]");
+    expect(checked(fix, [old])).toEqual({ result: "passed", stops: [], hard: missing });
+    expect(fullCheck({ sources: [fix], before: [old], depth: "full" }).hard).toEqual([
+      expect.objectContaining({ before: true }),
+      expect.objectContaining({ before: true }),
+    ]);
+    // What only this change breaks still stops it.
+    const mended = inBody(repairs, FINISH, "do: [edit, start, wait_parts, finish]");
+    expect(checked(repairs, [mended]).result).toBe("failed");
+    // Unless an owner made it so by hand: then it goes on to the search.
+    const ask: CheckAsk = { sources: [repairs], before: [mended], depth: "full", byHand: true };
+    expect(checkOnce(ask, { known: [], searches: false }).key).toBeDefined();
+    expect(checked(inBody(repairs, "name: Repairs", "name: Repair desk"), [repairs]).result).toBe(
+      "passed",
+    );
+  });
+});
+
+describe("a field a change adds", () => {
+  it("is refused where nobody finds it and nothing goes by it, and told where a role isn't shown it", () => {
+    // A newcomer had her agent add this to the ready-made Projects, and no screen showed it.
+    const sources = starterSources();
+    const shipped = sources.find((one) => one.space === "projects")!;
+    const told = (body: string) => {
+      const all = sources.map((one) => (one === shipped ? { ...one, body } : one));
+      const { c, problems } = compileSources(all);
+      expect(problems).toEqual([]);
+      const read = (text: string) => yaml(text) as unknown as Def;
+      const defs = all.map((one) => read(one.body));
+      const found = unread(c, read(body), read(shipped.body), defs);
+      return found.map((one) => [one.blocks, ...lines([one])]);
+    };
+    const field = "      target: { words: Target day, type: date }\n";
+    const more = `${field}      site_contact: { words: Site contact, type: text }\n`;
+    const added = inBody(shipped, field, more);
+    expect(told(shipped.body)).toEqual([]);
+    expect(told(added.body)).toEqual([
+      [
+        true,
+        expect.stringMatching(
+          /^screens\.project\.top\.record .*finds "Site contact".*Add site_contact here/,
+        ),
+      ],
+      [
+        false,
+        expect.stringMatching(
+          /^roles\.on_projects\.projects team, sales, .* can read projects but not "Site contact"\. Add site_contact to show here, or to hides/,
+        ),
+      ],
+    ]);
+    // That bills are added up by a field of this name says nothing of one here.
+    const agreed = inBody(shipped, field, `${field}      amount: { words: Agreed, type: money }\n`);
+    expect(told(agreed.body)[0]).toEqual([true, expect.stringMatching(/finds "Agreed"/)]);
+    // One a rule goes by has done its work unseen.
+    const rule = `    rules:\n      has_contact: { say: "Say who is there.", is: "not blank(site_contact) or blank(starts)" }\n`;
+    expect(told(inBody(added, "    rules:\n", rule).body)[0]).toEqual([
+      false,
+      expect.stringMatching(/finds "Site contact"/),
+    ]);
+    const found = inBody(
+      added,
+      "            audience,\n          ],\n        lead:",
+      "            audience,\n            site_contact,\n          ],\n        lead:",
+    );
+    const grant = "            campaign,\n            deal,\n          ],\n";
+    expect(
+      told(inBody(found, grant, grant.replace("deal,", "deal,\n            site_contact,")).body),
+    ).toEqual([]);
+    expect(told(inBody(found, grant, `${grant}        hides: [site_contact],\n`).body)).toEqual([]);
+  });
+
+  it("stops an update to a live Space, which may keep the gaps it had", () => {
+    const live = inBody(untold(inYaml("repairs")), "        hides: [quote, deposit],\n", "");
+    const next = inBody(live, "      quote:", "      shelf: { type: text }\n      quote:");
+    const { result, stops, hard } = checked(next, [live]);
+    expect(result).toBe("failed");
+    expect(stops).toEqual([expect.stringMatching(/screens\.job\.info\.record .*finds "Shelf"/)]);
+    expect(hard[0]).toMatch(/roles\.technician\.jobs technician can read jobs but not "Shelf"/);
+  });
+});
+
+it("everyone in a ready-made Space's own examples can do what they do there", () => {
+  const sources = starterSources();
+  const { c } = compileSources(sources);
+  for (const { space, body } of sources)
+    expect(lines(asTold(c, sources, yaml(body) as unknown as Def, "INR").broken), space).toEqual(
+      [],
+    );
+});
 
 describe("a planted mistake", () => {
   const all = Object.entries(PLANTS).flatMap(([name, plants]) =>
@@ -460,15 +616,12 @@ examples:
       "Only owners will see or fill in visits.pass, which passes adds: no role in shop shows it. Unless that is meant, draft shop again with pass in roles.desk.visits.show",
     ]);
     expect(said(["why", "stage", "pass"])).toEqual([]);
-    const report = fullCheck({
-      sources: [shop(["why", "stage", "pass"]), passes].map((def) => ({
-        space: def.space!,
-        version: 1,
-        body: JSON.stringify(def),
-      })),
-      before: [],
-      depth: "full",
-    });
+    const sources = [shop(["why", "stage", "pass"]), passes].map((def) => ({
+      space: def.space!,
+      version: 1,
+      body: JSON.stringify(def),
+    }));
+    const report = fullCheck({ sources, before: [], was: sources, depth: "full" });
     const used = report.problems.find((one) => one.place === "passes: kinds.passes.values.used");
     expect(used?.say).toContain("Paste under examples of passes (");
   });
@@ -579,6 +732,10 @@ examples:
     const report = fullCheck(askAbout("kennel", def, "full"));
     expect(report.problems.map((one) => one.place)).toContain("kennel: kinds.payments.rules.odd");
     expect(report.result).toBe("failed");
+    // An owner who changes a number in Settings has nowhere to add the example this asks for.
+    const asksFor = (byHand: boolean) =>
+      check(def, { limits: SMALL, byHand }).found.some((one) => one.at.endsWith("rules.odd"));
+    expect([asksFor(false), asksFor(true)]).toEqual([true, false]);
   });
 });
 
@@ -740,7 +897,8 @@ describe("the checker's own process", () => {
         ...one,
         body: one.body.replace(/^examples:[\s\S]*$/m, ""),
       }));
-      const items = yield* run({ sources, before: [], depth: "full" }, { timeoutMs: 20_000 });
+      const ask: CheckAsk = { sources, before: [], was: sources, depth: "full" };
+      const items = yield* run(ask, { timeoutMs: 20_000 });
       expect(last(items)).toMatchObject({
         result: "failed",
         unchecked: ["The check ran out of time and was stopped."],

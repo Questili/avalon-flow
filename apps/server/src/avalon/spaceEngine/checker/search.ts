@@ -78,6 +78,7 @@ export function search({
   const depth = DEPTH[how];
   const looked: Report = check(defs, {
     ...(touched ? { touched } : {}),
+    byHand,
     limits: depth.limits,
     ...(live ? { before: live.defs } : {}),
     onStep: step,

@@ -65,7 +65,7 @@ kinds:
           is: "if(passed = 'yes', 'late', if(late_tasks > 0 or stuck_tasks > 0 or overdue_invoices > 0 or client_quiet = 'yes', 'at risk', 'on track'))",
           late: [late],
         }
-      reason: "if(passed = 'yes', 'Past target day', if(late_tasks > 0, 'Late tasks', if(stuck_tasks > 0, 'Task waiting over a week', if(overdue_invoices > 0, 'Overdue invoice', if(client_quiet = 'yes', 'Client gone quiet', '')))))"
+      reason: "if(stage != 'open', '', if(passed = 'yes', 'Past target day', if(late_tasks > 0, 'Late tasks', if(stuck_tasks > 0, 'Task waiting over a week', if(overdue_invoices > 0, 'Overdue invoice', if(client_quiet = 'yes', 'Client gone quiet', ''))))))"
       give_notice_by: "renews - notice_days"
       brought_in: "count(clients where prospect = 'no')"
       brought_prospects: "count(clients where prospect = 'yes')"
@@ -269,13 +269,12 @@ screens:
         list: projects,
         where: "stage = 'open'",
         show: [name, client, lead, health, reason, target, open_tasks, late_tasks],
-        as: [rows, table, calendar],
+        as: [rows, calendar],
         on: target,
         sort: target,
       }
     campaigns:
       {
-        instead_of: all,
         words: Campaigns,
         list: projects,
         where: "stage = 'open' and campaign = 'yes'",
@@ -283,13 +282,7 @@ screens:
         sort: target,
       }
     past:
-      {
-        instead_of: all,
-        words: Past,
-        list: projects,
-        where: "stage != 'open'",
-        show: [name, client, lead, stage],
-      }
+      { words: Past, list: projects, where: "stage != 'open'", show: [name, client, lead, stage] }
   project:
     of: projects
     top:
@@ -307,6 +300,10 @@ screens:
             give_notice_by,
             billing,
             value,
+            hours,
+            hourly_rate,
+            hourly_cap,
+            agreed_total,
             quoted,
             awaiting_answer,
             billed,
@@ -315,6 +312,7 @@ screens:
             notes,
             note_for_tasks,
             repos,
+            audience,
           ],
         lead: [health, target],
       }
@@ -480,13 +478,21 @@ examples:
         }
       - { move: print, by: issue, with: { issued: 2026-11-01 } }
       - {
+          add: invoices,
+          as: tent,
+          with: { what: Stall, project: stall, typed_total: 100, due: 2026-12-01 },
+        }
+      - { move: tent, by: issue, with: { issued: 2026-11-01 } }
+      - {
           expect:
             {
               signs.overdue_invoices: 1,
               signs.health: at risk,
-              signs.reason: Overdue invoice,
+              signs.reason: "",
               leaflets.health: at risk,
-              at_risk: 0,
+              leaflets.reason: "",
+              stall.reason: Overdue invoice,
+              at_risk: 1,
             },
         }
   - say: A project has one task at each step. Three are still open and one is finished. The dropped one and the mistake don't count towards its milestone.
@@ -654,3 +660,26 @@ examples:
         }
       - { edit: web, with: { target: 2026-12-01 } }
       - { expect: { web.health: late, web.reason: Past target day } }
+  - say: Dev in sales starts a project. Zoya adds a milestone and finishes it, Arjun moves the target day, Ira keeps the notes, and Meera, who leads projects, closes it.
+    today: 2026-12-22
+    me: dev
+    people:
+      {
+        dev: sales,
+        zoya: team,
+        arjun: project_editor,
+        ira: project_money_editor,
+        meera: project_lead,
+      }
+    steps:
+      - {
+          add: projects,
+          as: site,
+          with: { name: Booking site, people: [zoya, arjun, ira, meera], target: 2027-01-20 },
+        }
+      - { add: milestones, as: draft, with: { name: First draft, project: site }, who: zoya }
+      - { edit: draft, with: { due: 2027-01-05 }, who: zoya }
+      - { edit: site, with: { target: 2027-01-29 }, who: arjun }
+      - { edit: site, with: { notes: Half is paid up front }, who: ira }
+      - { move: draft, by: finish, who: zoya }
+      - { move: site, by: finish, who: meera }

@@ -1405,10 +1405,6 @@ const repoReadAnswer = (input: {
   const ref = input.ref ?? "the default branch";
   const words = input.search?.replace(/\s+/g, " ").trim() ?? "";
   if (words !== "") {
-    if (input.ref !== null)
-      return {
-        $error: { _tag: "AvalonChatError", reason: "not_allowed", message: READ_REFUSAL.searchRef },
-      };
     // Each word literal, all of them in one file, as `readRepo` quotes them for GitHub.
     const needles = words.toLowerCase().split(" ");
     const matches = Object.entries(input.files)
@@ -1427,7 +1423,12 @@ const repoReadAnswer = (input: {
       repo: input.repo,
       ref: "the default branch",
       matches,
-      next: matches.length === 0 ? READ_NEXT.none(input.repo, words) : READ_NEXT.found,
+      next:
+        matches.length === 0
+          ? READ_NEXT.none(input.repo, words)
+          : input.ref === null
+            ? READ_NEXT.found
+            : READ_NEXT.foundAt(input.ref),
     };
   }
   const path = (input.path ?? "")

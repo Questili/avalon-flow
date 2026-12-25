@@ -3,6 +3,7 @@ import { useState } from "react";
 import { avalonListHolds, avalonPageTabs, avalonTabActs } from "./spaceLook.ts";
 import type {
   AvalonActionsLook,
+  AvalonBarsLook,
   AvalonListLook,
   AvalonPageLook,
   AvalonTabsLook,
@@ -39,9 +40,11 @@ export function avalonLandedList(
 }
 
 export interface AvalonPageTabsState {
-  /** The list picked in each place that several share, by the place. */
+  /** The list or chart picked in each place that several share, by the place. */
   readonly picked: Readonly<Record<string, string>>;
   readonly shown: (tabs: AvalonTabsLook) => AvalonListLook;
+  /** The chart open there instead, when the reader picked one. */
+  readonly chart: (tabs: AvalonTabsLook) => AvalonBarsLook | undefined;
   readonly pick: (place: string, list: string) => void;
   /** What the page can do, led by what the open tab adds. */
   readonly can: AvalonActionsLook;
@@ -91,6 +94,7 @@ export function useAvalonPageTabs(
   return {
     picked,
     shown: listOf,
+    chart: ({ id, charts }) => charts.find((one) => one.id === picked[id]),
     pick: (place, list) => setPicked((held) => ({ ...held, [place]: list })),
     can: first === undefined ? look.can : avalonTabActs(look.can, listOf(first)),
   };

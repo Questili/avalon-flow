@@ -611,7 +611,7 @@ kinds:
 roles:
   staff:
     boxes: { see: "private = 'no'", show: all }
-    checks: { see: "checker = me", show: [box, checker, due, stage] }
+    checks: { see: "checker = me", show: [box, checker, due, stage], do: [finish] }
 screens:
   home:
     open: { list: checks, where: "stage = 'open'", show: [box, checker, due] }

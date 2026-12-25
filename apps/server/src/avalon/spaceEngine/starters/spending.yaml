@@ -289,18 +289,16 @@ screens:
         list: expenses,
         where: "to_pay != 0",
         show: [what, vendor, category, late, due, to_pay],
-        as: [rows, table, calendar],
+        as: [rows, calendar],
         on: due,
         sort: pay_on,
         total: to_pay,
       }
     all: {
-        instead_of: to_pay,
         words: All expenses,
         list: expenses,
         # No total: void ones are in it.
         show: [what, vendor, category, status, bought, amount],
-        as: [rows, table],
         sort: -bought,
       }
     partners:
@@ -335,7 +333,6 @@ screens:
       }
     cancelled:
       {
-        instead_of: subscriptions,
         words: Cancelled,
         list: subscriptions,
         where: "stage = 'cancelled'",
@@ -359,6 +356,7 @@ screens:
             category,
             bought,
             paid_with,
+            paid_by,
             funded_by,
             payback,
             repeat_every,
@@ -476,6 +474,7 @@ examples:
   - say: You owe 94,000 for a laptop and 2,350 for paper, three days late. You pay 50,000 of the laptop, and 46,350 is left to pay.
     today: 2026-12-22
     me: rhea
+    people: { rhea: owner }
     steps:
       - {
           add: expenses,
@@ -673,6 +672,7 @@ examples:
   - say: Figma is 4,500 a month and Google Workspace 24,000 a year. That is 6,500 a month and 78,000 a year. Cancelling Figma leaves 2,000 a month.
     today: 2026-12-22
     me: rhea
+    people: { rhea: owner }
     steps:
       - {
           add: subscriptions,
@@ -861,3 +861,24 @@ examples:
       - { expect: { fonts.a_month: 0, fonts.a_year: 0, subscriptions_a_month: 0 } }
       - { edit: fonts, with: { cycle: monthly } }
       - { expect: { fonts.a_month: 120, fonts.a_year: 1440 } }
+  - say: Dev keeps the books. He pays the paper bill, takes the payment back when it bounces, and pays it again.
+    today: 2026-12-22
+    me: dev
+    people: { rhea: owner, dev: bookkeeper }
+    steps:
+      - {
+          add: expenses,
+          as: paper,
+          with: { what: Printer paper, amount: 2350, bought: 2026-12-19 },
+          who: rhea,
+        }
+      - {
+          add: money_out,
+          as: first,
+          with: { expense: paper, how: company paid, amount: 2350, paid_on: 2026-12-21 },
+        }
+      - { reverse: first }
+      - {
+          add: money_out,
+          with: { expense: paper, how: company paid, amount: 2350, paid_on: 2026-12-22 },
+        }

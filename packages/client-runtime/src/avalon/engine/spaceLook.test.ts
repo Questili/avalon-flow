@@ -1,3 +1,4 @@
+import type { AvalonEnginePageView } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { avalonLandedList } from "./tabHooks.ts";
@@ -6,6 +7,7 @@ import {
   avalonFigureLook,
   avalonUnused,
   avalonListLook,
+  avalonTabRow,
   spaceLook,
   type AvalonListLook,
   type AvalonLookContext,
@@ -46,7 +48,7 @@ describe("spaceLook", () => {
 
   it("says what an invoice is waiting for, and marks only the late day", () => {
     expect(lookAt("invoiceRecord").head).toMatchObject({
-      text: "₹24,000 of ₹59,000 left",
+      text: "Sent · ₹24,000 of ₹59,000 left",
       late: "7 days late",
     });
     const [late, , , draft] = listsOf("invoiceList")[0]!.rows;
@@ -434,7 +436,7 @@ describe("spaceLook", () => {
     expect(said([hours("budget", "Budget")])).toEqual(["40 hrs"]);
   });
 
-  it("heads a late record with what is late, never with Yes", () => {
+  it("heads a late record with its step and what is late, never with Yes", () => {
     const page = AVALON_ENGINE_SAMPLES.invoiceRecord;
     const head = (value: string) =>
       spaceLook(
@@ -465,9 +467,78 @@ describe("spaceLook", () => {
         },
         context,
       ).head;
-    expect(head("yes")).toMatchObject({ text: "Overdue", key: [] });
-    expect(head("no")?.text).not.toBe("no");
+    expect(head("yes")).toMatchObject({ text: "Sent", late: "7 days late", key: [] });
+    expect(head("no")?.text).toBe("Sent");
     expect(head("no")?.key).toEqual([]);
+  });
+
+  it("says a late record is late twice at most, and in the words its kind has for it", () => {
+    const page: AvalonEnginePageView = AVALON_ENGINE_SAMPLES.invoiceRecord;
+    const { row, facts: _, ...about } = page.about!;
+    const status = {
+      name: "status",
+      label: "Status",
+      type: {
+        _tag: "choice" as const,
+        of: ["sent", "overdue"].map((id) => ({ id, label: id === "sent" ? "Sent" : "Overdue" })),
+      },
+      worked: true,
+      editable: false,
+      late: ["overdue"],
+    };
+    const head = (lead: ReadonlyArray<string>, isDayShown = true) =>
+      spaceLook(
+        {
+          ...page,
+          about: {
+            ...about,
+            row: { ...row, late: true },
+            stageSaidBy: "status",
+            facts: { due: "due", late: "Overdue" },
+          },
+          blocks: page.blocks.flatMap((one) =>
+            one._tag === "record"
+              ? [
+                  {
+                    ...one,
+                    lead,
+                    columns: [
+                      status,
+                      ...one.columns.filter(({ name }) => isDayShown && name === "due"),
+                    ],
+                    row: { ...one.row, cells: { ...one.row.cells, status: "overdue" } },
+                  },
+                ]
+              : [],
+          ),
+        },
+        context,
+      ).head;
+    const both = head(["status", "due"]);
+    expect([both?.text, both?.key.map((one) => [one.name, one.tone]), both?.late]).toEqual([
+      "Overdue",
+      [["due", "late"]],
+      null,
+    ]);
+    expect(head(["status"], false)).toMatchObject({ text: "Overdue", late: "7 days late" });
+    const [list] = AVALON_ENGINE_SAMPLES.invoiceList.blocks.filter((one) => one._tag === "list");
+    const late = { ...list!.rows[0]!, late: true, done: false };
+    const columns = list!.columns.filter(({ name }) => name === "due");
+    const look = avalonListLook(
+      { ...list!, columns, rows: [late], count: 1, facts: { due: "due", late: "Overdue" } },
+      context,
+    );
+    expect(look.rows[0]!.late).toBe("Overdue");
+  });
+
+  it("leaves out a badge that only repeats what the page is headed", () => {
+    const page: AvalonEnginePageView = AVALON_ENGINE_SAMPLES.invoiceRecord;
+    const kinds = page.space.kinds.map((one) =>
+      one.kind === page.about!.row.kind ? { ...one, one: "sent" } : one,
+    );
+    const { facts: _, ...about } = page.about!;
+    const head = spaceLook({ ...page, about, space: { ...page.space, kinds } }, context).head;
+    expect(head?.text ?? null).toBeNull();
   });
 
   it("ends a row with the amount it has when the list's own amount is blank", () => {
@@ -565,4 +636,22 @@ describe("the tab a record just added shows in", () => {
     expect(land(all)).toBe("all");
     expect(land(list("back", 5, ["rentals:9"]))).toBe("back");
   });
+});
+
+it("keeps the tabs that fit a line, the open one always among them, and the rest under More", () => {
+  const lists = Array.from({ length: 9 }, (_, at) => ({
+    id: `t${at}`,
+    label: `T${at}`,
+    count: at,
+  }));
+  const row = (open: string, width: "wide" | "narrow", some = lists) => {
+    const { all, more, shown } = avalonTabRow({ lists: some as never, charts: [] }, open, width);
+    expect([...shown, ...more].map((one) => one.id).toSorted()).toEqual(all.map((one) => one.id));
+    return shown.map((one) => one.id).join(" ");
+  };
+  expect(row("t0", "wide")).toBe("t0 t1 t2 t3 t4 t5");
+  expect(row("t8", "wide")).toBe("t0 t1 t2 t3 t4 t8");
+  expect(row("t0", "narrow")).toBe("t0 t1 t2");
+  expect(row("t8", "narrow")).toBe("t0 t8");
+  expect(row("t0", "narrow", lists.slice(0, 4))).toBe("t0 t1 t2 t3");
 });

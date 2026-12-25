@@ -14,7 +14,7 @@ import type { Company, Source, SpaceStore, SpaceVersion } from "../types.ts";
 import { treeOf, type ProblemLine } from "./body.ts";
 import type { Asker, DraftState } from "./build.ts";
 import type { DraftStore, SpaceDraft } from "./drafts.ts";
-import { type GoesBy, goesByOf, saidOtherwise } from "./goesBy.ts";
+import { type GoesBy, goesByOf, mayHaveBegunAs } from "./goesBy.ts";
 import { type Joined, joinReady, type Part, type Told } from "./newerJoin.ts";
 import { defsOf, neededDrafts, readWhole } from "./whole.ts";
 import { fieldWord, listed, manyOf, moveWord, roleWord, stageWord } from "./words.ts";
@@ -391,7 +391,7 @@ export const makeSpaceNewer = (deps: NewerDeps) => {
       fit.left.flatMap(({ path, now }) => ((now === undefined) === goes ? [path] : []));
     const stays = namesOf(defs, [...joined.stays, ...left(true)]);
     const leaves = namesOf(defs, left(false)).filter((one) => !stays.includes(one));
-    const otherwise = goesBy.isGuess ? saidOtherwise(space, goesBy.text) : [];
+    const otherwise = goesBy.isGuess ? mayHaveBegunAs(space, goesBy.text, live.body) : [];
     const unsure = fit.taken.flatMap(({ path }) =>
       joined.isLeft(path) && otherwise.some((one) => same(one, path)) ? [path] : [],
     );

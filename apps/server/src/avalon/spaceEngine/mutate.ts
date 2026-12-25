@@ -307,6 +307,7 @@ const formatExampleYaml = (ex: Example): string =>
     `- say: ${yamlScalar(ex.say)}`,
     `  today: ${yamlScalar(ex.today)}`,
     ...(ex.me ? [`  me: ${yamlScalar(ex.me)}`] : []),
+    ...(ex.people ? [`  people: ${yamlFlow(ex.people)}`] : []),
     ...(ex.company ? [`  company: ${yamlFlow(ex.company)}`] : []),
     `  steps:`,
     ...ex.steps.map((step) => `    - ${yamlFlow(step)}`),

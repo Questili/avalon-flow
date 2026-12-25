@@ -38,12 +38,14 @@ screens:
   home:
     do: { buttons: [add requests] }
     open: { list: requests, where: "stage = 'asked'", show: [called, who, first_day], sort: first_day }
+    all: { list: requests, show: [called, who, first_day, stage], sort: -first_day }
 examples:
   - say: Zoya asks for Monday and Rhea approves it. Nobody approves their own.
     today: 2026-12-10
     me: rhea
+    people: { rhea: [approver, team], zoya: team }
     steps:
-      - { add: requests, as: trip, with: { called: Goa, who: zoya, first_day: 2026-12-14 } }
+      - { add: requests, as: trip, with: { called: Goa, who: zoya, first_day: 2026-12-14 }, who: zoya }
       - { expect: { trip.done: false } }
       - { move: trip, by: approve }
       - { expect: { trip.done: false } }

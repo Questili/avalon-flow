@@ -1,0 +1,275 @@
+# Short Spaces that are fine as they are, each like one that was refused once for nothing: known by a
+# person or a number, with a red number that starts over each day, or with an add only in a form.
+---
+space: team
+name: Team
+kinds:
+  staff:
+    title: who
+    words: { one: Person, many: People }
+    fields:
+      who: { type: person, need: true }
+      desk: { type: text }
+      phone: { type: text, as: phone }
+roles:
+  staff:
+    staff: { see: all, do: [add, edit] }
+screens:
+  home:
+    do: { buttons: [add staff] }
+    all: { list: staff, show: [who, desk, phone] }
+examples:
+  - say: Two people work here.
+    today: 2026-12-22
+    me: maya
+    people: { maya: staff }
+    steps:
+      - { add: staff, as: a, with: { who: ravi, desk: Front, phone: "9845012345" } }
+      - { add: staff, as: b, with: { who: zoya, desk: Lab, phone: "9845012346" } }
+---
+space: tables
+name: Tables
+kinds:
+  tables:
+    title: number
+    words: { one: Table, many: Tables }
+    fields:
+      number: { type: number, places: 0, need: true }
+      seats: { type: number, places: 0, need: true }
+roles:
+  waiter:
+    tables: { see: all, do: [add, edit] }
+screens:
+  home:
+    do: { buttons: [add tables] }
+    all: { list: tables, show: [number, seats] }
+examples:
+  - say: Two tables.
+    today: 2026-12-22
+    me: maya
+    people: { maya: waiter }
+    steps:
+      - { add: tables, as: a, with: { number: 1, seats: 4 } }
+      - { add: tables, as: b, with: { number: 2, seats: 6 } }
+---
+space: kudos
+name: Kudos
+kinds:
+  thanks:
+    title: to
+    words: { one: Thank you, many: Thanks, add: Thank someone }
+    fields:
+      to: { words: To, type: person, need: true }
+      why: { words: What for, type: text, need: true }
+      from: { words: From, type: person, need: true, start: "me" }
+      day: { words: Day, type: date, need: true, start: "today" }
+roles:
+  everyone:
+    thanks: { see: all, do: [add] }
+screens:
+  home:
+    do: { buttons: [add thanks] }
+    all: { list: thanks, show: [to, why, from], sort: -day }
+examples:
+  - say: Two thanks.
+    today: 2026-12-22
+    me: maya
+    people: { maya: everyone }
+    steps:
+      - { add: thanks, as: a, with: { to: ravi, why: Stayed late } }
+      - { add: thanks, as: b, with: { to: ravi, why: Fixed the door } }
+---
+space: queue
+name: Queue
+kinds:
+  tokens:
+    title: number
+    words: { one: Token, many: Tokens, add: Give a token }
+    fields:
+      number: { words: Token, type: serial, pattern: "T-{000}" }
+      counter: { words: Counter, type: choice, of: [fees, papers, other], need: true }
+      day: { words: Day, type: date, need: true, start: "today" }
+    stages: { waiting: {}, served: { locks: true }, missed: { words: Left, locks: true } }
+    moves:
+      serve: { words: Served, from: [waiting], to: served }
+      miss: { words: They left, from: [waiting], to: missed }
+    done: "stage != 'waiting'"
+figures:
+  waiting: { is: "count(tokens where stage = 'waiting')", words: Waiting }
+  left_today:
+    { is: "count(tokens where stage = 'missed' and day = today)", words: Left today, late: true }
+roles:
+  desk:
+    tokens: { see: all, do: [add, serve, miss] }
+screens:
+  home:
+    now: { figures: [waiting, left_today] }
+    do: { buttons: [add tokens] }
+    waiting: { words: Waiting, list: tokens, where: "stage = 'waiting'", show: [number, counter] }
+    done:
+      {
+        words: Today,
+        list: tokens,
+        where: "stage != 'waiting' and day = today",
+        show: [number, counter, stage],
+      }
+examples:
+  - say: One is served, one leaves.
+    today: 2026-12-22
+    me: maya
+    people: { maya: desk }
+    steps:
+      - { add: tokens, as: a, with: { counter: fees } }
+      - { add: tokens, as: b, with: { counter: papers } }
+      - { expect: { waiting: 2, left_today: 0, a.done: false } }
+      - { move: a, by: serve }
+      - { move: b, by: miss }
+      - { expect: { waiting: 0, left_today: 1, a.done: true, b.done: true } }
+---
+space: noshow
+name: Noshow
+kinds:
+  visits:
+    title: name
+    words: { one: Visit, many: Visits }
+    fields:
+      name: { type: text, need: true }
+      day: { type: date, need: true }
+    stages: { booked: {}, seen: { locks: true }, missed: { locks: true } }
+    moves:
+      see: { from: [booked], to: seen, words: Seen }
+      miss: { from: [booked], to: missed, words: Missed }
+    done: "stage in ('seen', 'missed')"
+figures:
+  missed: { is: "count(visits on day where stage = 'missed')", words: Missed, late: true }
+roles:
+  desk:
+    visits: { see: all, do: [add, edit, see, miss] }
+screens:
+  home:
+    now: { figures: [missed in this_month] }
+    do: { buttons: [add visits] }
+    booked: { list: visits, where: "stage = 'booked'", show: [name, day], sort: day }
+    past: { list: visits, where: "stage != 'booked'", show: [name, day, stage], sort: -day }
+examples:
+  - say: One was seen and one missed.
+    today: 2026-12-22
+    me: maya
+    people: { maya: desk }
+    steps:
+      - { add: visits, as: v, with: { name: Asha, day: 2026-12-22 } }
+      - { add: visits, as: w, with: { name: Ben, day: 2026-12-22 } }
+      - { expect: { v.done: false, missed: 0 } }
+      - { move: v, by: see }
+      - { expect: { missed: 0 } }
+      - { move: w, by: miss }
+      - {
+          expect:
+            {
+              v.done: true,
+              w.done: true,
+              missed: 1,
+              "missed in 2026-12": 1,
+              "missed in 2026-11": 0,
+            },
+        }
+---
+space: inline
+name: Inline
+kinds:
+  riders:
+    title: name
+    words: { one: Rider, many: Riders }
+    fields:
+      name: { type: text, need: true }
+  repairs:
+    title: bike
+    words: { one: Repair, many: Repairs }
+    fields:
+      bike: { type: text, need: true }
+      rider: { type: link, to: riders, need: true }
+roles:
+  desk:
+    riders: { see: all, do: [add, edit] }
+    repairs: { see: all, do: [add, edit] }
+screens:
+  home:
+    do: { buttons: [add repairs] }
+    all: { list: repairs, show: [bike, rider] }
+examples:
+  - say: Asha brings a bike.
+    today: 2026-12-22
+    me: maya
+    people: { maya: desk }
+    steps:
+      - { add: riders, as: a, with: { name: Asha } }
+      - { add: repairs, as: r, with: { bike: Red Hero, rider: a } }
+---
+space: links
+name: Useful links
+kinds:
+  links:
+    title: name
+    words: { one: Link, many: Links }
+    fields:
+      name: { words: Name, type: text, need: true }
+      url: { words: Address, type: text, as: web, need: true }
+screens:
+  home:
+    all: { list: links, show: [name, url], sort: name }
+examples:
+  - say: One link.
+    today: 2026-12-22
+    steps:
+      - { add: links, as: a, with: { name: Rail times, url: "https://example.com" } }
+---
+space: gym
+name: Gym
+kinds:
+  members:
+    title: name
+    words: { one: Member, many: Members }
+    fields:
+      name: { words: Name, type: text, need: true }
+      paid_until: { words: Paid until, type: date }
+    values:
+      lapsed:
+        {
+          words: Lapsed,
+          is: "if(blank(paid_until), 'yes', if(paid_until < today, 'yes', 'no'))",
+          late: true,
+        }
+  checkins:
+    title: [member, at]
+    words: { one: Check-in, many: Check-ins, add: Check in }
+    fields:
+      member: { words: Member, type: link, to: members, need: true }
+      at: { words: At, type: date, time: true, need: true, start: "now" }
+    posted: true
+    same: [member, at]
+roles:
+  desk:
+    members: { see: all, do: [add, edit] }
+    checkins: { see: all, do: [add, reverse] }
+screens:
+  home:
+    do: { buttons: [add checkins] }
+    today: { words: Today, list: checkins, where: "at >= today", show: [member, at], sort: -at }
+    members: { list: members, show: [name, paid_until, lapsed], sort: name }
+  member:
+    of: members
+    visits: { list: checkins, show: [at], sort: -at }
+examples:
+  - say: Asha comes twice; one check-in was a slip.
+    today: 2026-12-22T08:00
+    me: maya
+    people: { maya: desk }
+    steps:
+      - { add: members, as: m, with: { name: Asha, paid_until: 2026-12-22 } }
+      - { add: members, as: n, with: { name: Ben } }
+      - { add: members, as: o, with: { name: Cy, paid_until: 2026-12-21 } }
+      - { expect: { m.lapsed: "no", n.lapsed: "yes", o.lapsed: "yes" } }
+      - { add: checkins, as: a, with: { member: m, at: "2026-12-21T07:30" } }
+      - { add: checkins, as: b, with: { member: m, at: "2026-12-22T07:45" } }
+      - { add: checkins, as: c, with: { member: n, at: "2026-12-22T07:50" } }
+      - { reverse: c }

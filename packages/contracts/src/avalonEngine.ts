@@ -119,6 +119,8 @@ export const AvalonEngineColumn = Schema.Struct({
   late: Schema.optional(Schema.Union([Schema.Literal(true), Schema.Array(Schema.String)])),
   /** The date that ends the stay this one starts. It is in each row's `cells` even with no column. */
   until: Schema.optional(Name),
+  /** An answer that isn't worth saying on a row, such as the stage most of its records are at. */
+  quiet: Schema.optional(Name),
   applies: Applies,
 });
 export type AvalonEngineColumn = typeof AvalonEngineColumn.Type;
@@ -203,6 +205,8 @@ export const AvalonEngineFacts = Schema.Struct({
   level: Schema.optional(Schema.Struct({ left: Name, of: Name })),
   /** When it is waited for. */
   due: Schema.optional(Name),
+  /** What the definition calls a late one, "Overdue", for a list or a page that doesn't show what says so. */
+  late: Schema.optional(Words),
 });
 export type AvalonEngineFacts = typeof AvalonEngineFacts.Type;
 
@@ -268,7 +272,7 @@ export const AvalonEngineListBlock = Schema.TaggedStruct("list", {
   /** Set when the engine added this list because something links here. */
   from: Schema.optional(Words),
   /**
-   * The block this list is another way in to, such as Team beside Mine: tabs in one place with one
+   * The block whose place this list shares, such as Team beside Mine: tabs in one row with one
    * search, in the order they arrive. When that block isn't on the page, the first of these leads.
    */
   insteadOf: Schema.optional(BlockId),
@@ -343,6 +347,8 @@ export const AvalonEnginePageView = Schema.Struct({
     Schema.Struct({
       row: AvalonEngineRow,
       stage: Schema.optional(Name),
+      /** What the page leads with whose word already says that stage: "Overdue" of one issued. */
+      stageSaidBy: Schema.optional(Name),
       can: Schema.Array(AvalonEngineDoable),
       facts: Schema.optional(AvalonEngineFacts),
       prints: Schema.optional(Schema.Array(AvalonEnginePrintOption)),
@@ -499,12 +505,20 @@ export const AvalonEngineProblemLine = Schema.Struct({
   /** The shortest way to make it go wrong, one step a line. */
   steps: Schema.optional(Schema.Array(Schema.String)),
 });
+/** A place, and what is hard there. `before` when it was so before the change that is checked. */
+export const AvalonEngineHardLine = Schema.Struct({
+  at: Schema.String,
+  say: Schema.String,
+  before: Schema.optional(Schema.Literal(true)),
+});
 export const AvalonEngineCheckReport = Schema.Struct({
   /** "passed" only when every part finished. Out of time is "unfinished", never "passed". */
   result: Schema.Literals(["passed", "failed", "unfinished"]),
   problems: Schema.Array(AvalonEngineProblemLine),
   notices: Schema.Array(Schema.String),
   unchecked: Schema.Array(Schema.String),
+  /** What people would find hard in it, for whoever builds it. Nothing here stops it going live. */
+  hard: Schema.optional(Schema.Array(AvalonEngineHardLine)),
   states: NonNegativeInt,
   ms: NonNegativeInt,
   engine: Schema.String,

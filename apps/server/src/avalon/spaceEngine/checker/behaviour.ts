@@ -199,12 +199,12 @@ const plainKind = (kind: KindDef, numbers: Numbers | undefined) => {
     }),
   };
 };
-/** An example without what it is called. A number of the app's is left to say which one it is. */
+/** An example without what it is called or who holds which role in it, which no search asks. A number of the app's is left to say which one it is. */
 const plainExample = (
   example: NonNullable<Def["examples"]>[number],
   numbers: Numbers | undefined,
 ) => ({
-  ...without(example, "say"),
+  ...without(example, "say", "people"),
   steps: example.steps.map((step) =>
     isMap(step.expect)
       ? {
