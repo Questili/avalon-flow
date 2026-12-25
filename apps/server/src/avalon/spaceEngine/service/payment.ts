@@ -135,8 +135,11 @@ export const savedWithPayment = Effect.fn("SpaceEngine.savedWithPayment")(functi
     const again = yield* attempt([bill, { do: "reverse", id: "$" }]);
     return "ok" in again ? again : tried;
   }
-  const { amount = "", day = "" } = kind?.d.takes?.bills ?? {};
+  const { amount = "", day = "", payer } = kind?.d.takes?.bills ?? {};
   const would = tried.would?.find((row) => row.kind === one.kind);
+  const paidBy = payer === undefined ? undefined : (would?.cells[payer] ?? one.with[payer]);
+  if (paidBy != null && !(Array.isArray(paidBy) && paidBy.length === 0))
+    return no("A personal expense can't be marked as paid by the company.");
   const [minor, on, said] = [would?.cells[amount], would?.cells[day], one.with[amount]];
   const [ofBill, ofPayment] = [kind?.fields[amount]?.ty, c.kinds[by.kind]!.fields[by.amount]?.ty];
   const currency = isMoney(said)

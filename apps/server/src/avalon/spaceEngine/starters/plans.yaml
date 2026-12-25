@@ -68,7 +68,7 @@ kinds:
     title: what
     words: { one: Goal, many: Goals, add: New goal }
     currency: own
-    asks: [what, counts, target_money, target_number, starts, due, looks_after]
+    asks: [what, counts, target_number, target_money, starts, due]
     fields:
       what: { words: Goal, type: text, need: true }
       counts:
@@ -77,6 +77,7 @@ kinds:
           type: choice,
           of: [revenue received, projects done, tasks done, new clients, typed by hand],
           need: true,
+          start: "'typed by hand'",
         }
       target_money: { words: Target amount, type: money }
       target_number: { words: Target, type: number }
@@ -111,7 +112,7 @@ kinds:
     title: what
     words: { one: Date, many: Dates, add: Add a date }
     currency: own
-    asks: [what, sort, due, amount, form, period, looks_after]
+    asks: [what, due, looks_after]
     fields:
       what: { words: What, type: text, need: true }
       sort:
@@ -138,13 +139,13 @@ kinds:
         upcoming: { words: Not started },
         in_progress: { words: In progress },
         with_accountant: { words: With accountant },
-        filed: { words: Filed },
+        filed: { words: Done },
         not_applicable: { words: Not applicable },
       }
     moves:
       start: { words: Start, from: [upcoming], to: in_progress }
       hand_over: { words: Send to accountant, from: [upcoming, in_progress], to: with_accountant }
-      file: { words: Mark filed, from: [upcoming, in_progress, with_accountant], to: filed }
+      file: { words: Mark done, from: [upcoming, in_progress, with_accountant], to: filed }
       skip:
         {
           words: Not applicable,
@@ -252,7 +253,7 @@ screens:
       }
     past_dates:
       {
-        words: Filed,
+        words: Done,
         list: dates,
         where: "stage in ('filed', 'not_applicable')",
         show: [what, sort, due, stage, amount],

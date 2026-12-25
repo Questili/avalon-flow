@@ -104,9 +104,7 @@ describe("who can message whom", () => {
         <AvalonAgentReach lead={lead} environmentId={environmentId} section={AvalonAgentSection} />
       </AppAtomRegistryProvider>,
     );
-    await expect
-      .element(page.getByText("Everyone in the company can message Finance."))
-      .toBeVisible();
+    await expect.element(page.getByText("Everyone here can message Finance.")).toBeVisible();
     const canMessage = page.getByRole("list", { name: "Can message" });
     await expect.element(canMessage.getByText("Dev Malhotra")).toBeVisible();
 
@@ -135,9 +133,7 @@ describe("who can message whom", () => {
     await expect.element(canMessage.getByText("Dev Malhotra")).not.toBeInTheDocument();
     await expect
       .element(
-        page.getByText(
-          "Everyone in the company can message Finance, except the people under Restricted.",
-        ),
+        page.getByText("Everyone here can message Finance, except the people under Restricted."),
       )
       .toBeVisible();
 
@@ -147,9 +143,7 @@ describe("who can message whom", () => {
       .toHaveTextContent("Dev Malhotra and Finance can message each other again.");
     await expect.element(restricted).not.toBeInTheDocument();
     await expect.element(canMessage.getByText("Dev Malhotra")).toBeVisible();
-    await expect
-      .element(page.getByText("Everyone in the company can message Finance."))
-      .toBeVisible();
+    await expect.element(page.getByText("Everyone here can message Finance.")).toBeVisible();
     expect(host.sets).toEqual([{ restricted: true }, { restricted: false }]);
   });
 

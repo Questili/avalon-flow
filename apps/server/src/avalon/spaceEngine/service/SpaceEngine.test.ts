@@ -902,6 +902,7 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
         // A supplier's name typed as the vendor links the bill, for whoever can open that supplier.
         const croma = yield* act("rhea", [
           { do: "add", kind: "clients", as: "croma", with: { name: "Croma", type: "vendor" } },
+          { do: "add", kind: "clients", with: { name: "School", type: "other" } },
         ]);
         const lamp = {
           do: "add",
@@ -914,6 +915,16 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
           (yield* store.record(orgId, rhea, linked))?.cells.supplier,
           idOf(croma, "croma"),
         );
+        const unlinked = idOf(
+          yield* act("rhea", [
+            { ...lamp, with: { ...lamp.with, what: "Books", vendor: "School" } },
+          ]),
+          "lamp",
+        );
+        assert.include((yield* store.record(orgId, rhea, unlinked))?.cells, {
+          vendor: "School",
+          supplier: null,
+        });
         const owed = { bought: TODAY, funded_by: "nita", payback: "owed" };
         const hers = idOf(
           yield* act("nita", [{ ...lamp, with: { ...lamp.with, ...owed } }]),
@@ -1873,6 +1884,7 @@ it.effect("something said to be paid is saved with its payment, or not at all", 
       ],
       0,
     );
+    yield* refused([bill({ funded_by: "rhea", payback: "owed" })], 0);
     yield* refused([bill({ amount: 0 })], 0);
     yield* refused([bill({ supplier: "$v" })], 0);
     yield* refused([{ ...bill(), kind: "clients", with: { name: "Not a bill" } }], 0);

@@ -46,7 +46,10 @@ export const withLinks = Effect.fn("SpaceEngine.withLinks")(function* (
         filters: [{ name, is: [typed] }],
       });
       const [row] = found?.rows ?? [];
-      if (found?.count === 1 && row !== undefined) more = { [link]: row.id };
+      const type = to.fields.type?.ty;
+      const distinguishesVendors = type?.t === "choice" && type.of.includes("vendor");
+      if (found?.count === 1 && row && (!distinguishesVendors || row.cells.type === "vendor"))
+        more = { [link]: row.id };
     } else if (picked && !typed) {
       const called = (yield* store.record(org, who, picked))?.cells[name];
       if (typeof called === "string") more = { [from]: called };
