@@ -77,8 +77,10 @@ vi.mock("react-native", () => ({
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
-vi.mock("@legendapp/list/react-native", () => ({
-  LegendList: (props: Props) => {
+vi.mock("./components/avalonRowMotion", () => ({
+  avalonRowsMove: () => {},
+  AvalonRow: ({ children }: Props) => children,
+  AvalonRowList: (props: Props) => {
     const data = props.data as ReadonlyArray<unknown>;
     const keyExtractor = props.keyExtractor as (item: unknown) => string;
     const itemType = props.getItemType as ((item: unknown) => string) | undefined;

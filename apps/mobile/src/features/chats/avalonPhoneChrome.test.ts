@@ -80,7 +80,9 @@ describe("Avalon phone chrome", () => {
     const lists = sources
       .filter(
         ({ name, text }) =>
-          !own.has(name) && text.includes("<LegendList") && /paddingBottom: /.test(text),
+          !own.has(name) &&
+          /<(LegendList|AvalonRowList)\b/.test(text) &&
+          /paddingBottom: /.test(text),
       )
       .filter(({ text }) => !text.includes("useAvalonBottomInset()"))
       .map(({ name }) => name);
@@ -88,7 +90,7 @@ describe("Avalon phone chrome", () => {
     // A sheet draws to the screen's foot on Android too: its scroll adds the bar's inset.
     const sheets = sources
       .filter(({ text }) => /<(Fit)?Sheet\b/.test(text))
-      .filter(({ text }) => /<(ScrollView|ScreenScrollView|LegendList)\b/.test(text))
+      .filter(({ text }) => /<(ScrollView|ScreenScrollView|LegendList|AvalonRowList)\b/.test(text))
       .filter(({ text }) => !/use(Unadjusted|Avalon)BottomInset\(\)/.test(text))
       .map(({ name }) => name);
     expect(sheets).toEqual([]);

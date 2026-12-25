@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { AvalonWait } from "./AvalonWait";
 import {
   AVALON_CHECK_INS,
   AVALON_WEEKDAYS,
@@ -457,11 +458,15 @@ function ScheduledItem(
     );
   } else if (detail === null) {
     content = (
-      <div className="flex flex-col gap-2" role="status" aria-label={m(AVALON_SCHEDULED.title)}>
+      <AvalonWait
+        className="flex flex-col gap-2"
+        role="status"
+        aria-label={m(AVALON_SCHEDULED.title)}
+      >
         <Skeleton className="h-3.5 w-3/5" />
         <Skeleton className="h-3.5 w-2/5" />
         <Skeleton className="mt-4 h-16 w-full" />
-      </div>
+      </AvalonWait>
     );
   } else {
     content = (

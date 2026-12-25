@@ -1,4 +1,4 @@
-import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import type {
   EnvironmentId,
   AvalonEngineCommand,
@@ -17,6 +17,8 @@ import type {
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
+import * as Schedule from "effect/Schedule";
+import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { mSource, msg, part, plural } from "gt-i18n";
 import { useCallback, useState } from "react";
@@ -33,10 +35,16 @@ import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
 import { resubscribeWhenAvalonReturns, retryWhileAvalonUnavailable } from "../avalonStreams.ts";
 import { subscribeAvalonDynamic } from "../avalonSubscription.ts";
 import { avalonWorkReadState } from "../avalonWorkForms.ts";
-import { makeAvalonLiveHooks, type AvalonHookApp } from "../react/avalonHookApp.ts";
+import {
+  makeAvalonLiveHooks,
+  type AvalonHookApp,
+  useAvalonReread,
+} from "../react/avalonHookApp.ts";
+import { avalonIsOwn } from "./own.ts";
 
 /** Burst window on the client: consecutive visible events become one page refetch. */
 const GATHER = "150 millis";
+const GATHER_MOST = 512;
 const FRESH_MS = 5_000;
 
 interface LiveState {
@@ -54,7 +62,8 @@ type Read<A> = Atom.Atom<AsyncResult.AsyncResult<A, unknown>>;
 
 /**
  * Page-scoped live stream over `avalon.engine.live`: remembers the opaque `cursor` across reconnects,
- * coalesces bursts into one tick, and never polls.
+ * coalesces bursts into one tick, and never polls. News of a change made here isn't gathered: whoever
+ * made it is waiting to see it.
  */
 const liveStream = (ask: Omit<AvalonEngineLiveSubscribeInput, "after">) =>
   Stream.suspend(() => {
@@ -78,9 +87,19 @@ const liveStream = (ask: Omit<AvalonEngineLiveSubscribeInput, "after">) =>
       Stream.empty,
       Stream.empty,
     ).pipe(
-      Stream.groupedWithin(512, GATHER),
-      Stream.map((chunk): LiveState => {
-        const events = [...chunk] as ReadonlyArray<AvalonEngineLiveEvent>;
+      Stream.aggregateWithin(
+        Sink.reduceWhile(
+          (): Array<AvalonEngineLiveEvent> => [],
+          (events) => {
+            const last = events.at(-1);
+            const own = last?._tag === "changed" && avalonIsOwn(ask.orgId, last.records);
+            return !own && events.length < GATHER_MOST;
+          },
+          (events, event: AvalonEngineLiveEvent) => [...events, event],
+        ),
+        Schedule.spaced(GATHER),
+      ),
+      Stream.map((events): LiveState => {
         let cursor = state.cursor;
         let changed = false;
         let defined = false;
@@ -314,7 +333,7 @@ export function makeAvalonEngineLiveHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     const result = useAtomValue(scope.active ? atom : heldAtom(atom));
     return {
       ...avalonWorkReadState(result),
-      refresh: useAtomRefresh(atom),
+      refresh: useAvalonReread(atom),
     };
   }
 

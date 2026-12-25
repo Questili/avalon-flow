@@ -192,35 +192,39 @@ export function makeAvalonEngineTap(input: {
   };
 }
 
+const MAX_HELD_TAPS = 64;
+
 /**
- * Taps from one form or row. Pressing Save again on the same thing after no answer came is the same
- * tap, so a payment whose answer was lost can't be recorded twice.
+ * Taps from one form or page. Pressing Save again on the same thing after no answer came is the
+ * same tap, even if another row was tapped in between, so a lost answer can't be saved twice.
  */
 export function makeAvalonEngineTaps(
   input: Omit<Parameters<typeof makeAvalonEngineTap>[0], "commands" | "uploads" | "undoes">,
 ) {
-  let last: { readonly key: string; readonly tap: AvalonEngineTap } | null = null;
+  const held = new Map<string, AvalonEngineTap>();
   return (
     commands: ReadonlyArray<AvalonEngineCommand>,
     uploads?: ReadonlyArray<AvalonAttachment>,
     undoes?: number,
   ): AvalonEngineTap => {
     const key = JSON.stringify(commands);
-    if (last?.key === key) return last.tap;
+    const existing = held.get(key);
+    if (existing !== undefined) return existing;
+    if (held.size >= MAX_HELD_TAPS) {
+      const oldest = held.keys().next().value;
+      if (oldest !== undefined) held.delete(oldest);
+    }
     const tap = makeAvalonEngineTap({ ...input, commands, uploads, undoes });
-    const held = {
-      key,
-      tap: {
-        ...tap,
-        run: async () => {
-          const answer = await tap.run();
-          // The host answered, so pressing again means to do it again.
-          if (answer._tag !== "unsent" && last === held) last = null;
-          return answer;
-        },
+    const wrapped: AvalonEngineTap = {
+      ...tap,
+      run: async () => {
+        const answer = await tap.run();
+        // The host answered, so pressing again means to do it again.
+        if (answer._tag !== "unsent" && held.get(key) === wrapped) held.delete(key);
+        return answer;
       },
     };
-    last = held;
-    return held.tap;
+    held.set(key, wrapped);
+    return wrapped;
   };
 }

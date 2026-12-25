@@ -60,6 +60,7 @@ import { useAssetUrl } from "../../state/assets";
 import { AvalonAddressSentence } from "./components/AvalonSenderAddress";
 import { avalonWholeWords } from "./components/avalonTextGrows";
 import { targetOf } from "./components/AvalonFormShell";
+import { AvalonRow, AvalonRowList, avalonRowsMove } from "./components/avalonRowMotion";
 import { AvalonWorkFrame, AvalonWorkLoading } from "./components/AvalonWorkPieces";
 import { forgetAvalonSharedFile, useAvalonSharedFileHold } from "./state/avalonSharedFileCopy";
 import type { AvalonSharedFile } from "./state/avalonSharedFile";
@@ -390,8 +391,10 @@ function Review(props: AvalonWorkTarget & { readonly batchId: string }) {
   const openKey = (key: string) => navigation.navigate("AvalonRecordLanding", { ...base, key });
   const run = (view: AvalonBillRowView, action: AvalonBillAction) => {
     switch (action) {
-      case "addAnyway":
       case "dismiss":
+        avalonRowsMove({ leave: [view.key] });
+        return void actions.act(view, action);
+      case "addAnyway":
       case "readAgain":
         return void actions.act(view, action);
       case "openExpense":
@@ -441,9 +444,7 @@ function Review(props: AvalonWorkTarget & { readonly batchId: string }) {
   const unread = avalonBillsUnreadAgain(views);
   return (
     <Frame title={title} onBack={back} onRefresh={refresh}>
-      <LegendList<AvalonBillRowView>
-        renderScrollComponent={NativeScrollView}
-        className="flex-1"
+      <AvalonRowList<AvalonBillRowView>
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{ paddingBottom: 48 + bottomInset }}
         data={views}
@@ -490,15 +491,17 @@ function Review(props: AvalonWorkTarget & { readonly batchId: string }) {
           </View>
         }
         renderItem={({ item }) => (
-          <BillRow
-            view={item}
-            environmentId={environmentId}
-            canChange={actions.allowed}
-            busy={actions.busy !== null}
-            problem={actions.problem?.key === item.key ? actions.problem.text : null}
-            onAction={run}
-            onPreview={setPreview}
-          />
+          <AvalonRow id={item.key}>
+            <BillRow
+              view={item}
+              environmentId={environmentId}
+              canChange={actions.allowed}
+              busy={actions.busy !== null}
+              problem={actions.problem?.key === item.key ? actions.problem.text : null}
+              onAction={run}
+              onPreview={setPreview}
+            />
+          </AvalonRow>
         )}
       />
       <FilePreviewModal source={preview} onRequestClose={() => setPreview(null)} />

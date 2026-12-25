@@ -1,4 +1,4 @@
-import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import type {
   EnvironmentId,
   AvalonEngineAdjustPatch,
@@ -15,7 +15,11 @@ import { avalonListSend } from "../avalonLists.ts";
 import { runAvalonCommand } from "../avalonRunCommand.ts";
 import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
 import { avalonWorkReadState } from "../avalonWorkForms.ts";
-import { makeAvalonLiveHooks, type AvalonHookApp } from "../react/avalonHookApp.ts";
+import {
+  makeAvalonLiveHooks,
+  type AvalonHookApp,
+  useAvalonReread,
+} from "../react/avalonHookApp.ts";
 import { avalonGoBack, type AvalonShownAsk } from "./goBack.ts";
 import type { AvalonEngineHears } from "./live.ts";
 
@@ -72,7 +76,7 @@ export function makeAvalonEngineAdjustHooks<R, ER>(
     const atom: Read<AvalonEngineAdjustView> =
       viewer === null ? waiting : adjustAtom({ environmentId, input: { orgId, space, viewer } });
     const view = avalonWorkReadState(useAtomValue(atom));
-    const refresh = useAtomRefresh(atom);
+    const refresh = useAvalonReread(atom);
     const may = useAtomValue(applyCmd.permissionAtom(environmentId));
     const [busy, setBusy] = useState(false);
     const [problem, setProblem] = useState<string | null>(null);
