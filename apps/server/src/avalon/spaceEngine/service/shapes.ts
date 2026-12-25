@@ -13,6 +13,7 @@ import {
 import { allReads, cx, empty, run, type Rec } from "../engine.ts";
 import {
   ANY,
+  inside,
   walk,
   type C,
   type CKind,
@@ -26,9 +27,10 @@ import {
 } from "../lang.ts";
 import type { Raw, RawRow } from "../types.ts";
 import { restsOn } from "../world.ts";
+import { owedOption } from "./ownPaid.ts";
 import type { Rights } from "./rights.ts";
 import { standInOf } from "./titleFields.ts";
-import type { CompanyDetailName } from "../companyDetails.ts";
+import type { CompanyDetailName, CompanyDetails } from "../companyDetails.ts";
 import { kindWords, labelOf, optionLabel, partLabel } from "./words.ts";
 
 /** Names for the ids in a page: records this person can open, and people. */
@@ -337,6 +339,7 @@ type Asking = {
   /** The minute it is, when whoever asks knows it. */
   readonly now?: string | undefined;
   readonly company?: (name: CompanyDetailName) => Raw;
+  readonly details?: CompanyDetails | undefined;
   readonly lookup: Lookup;
 };
 /**
@@ -355,6 +358,51 @@ export const beginsAs = (
   const { x } = node;
   const value = x.op === "field" || x.op === "value" ? about?.cells?.[x.name] : undefined;
   return value === undefined || (node.ty.t === "money" && !(Number(value) > 0)) ? null : value;
+};
+type Via = Extract<Node, { op: "via" }>;
+/** The links a start is worked out through, or undefined when a form can't know all it reads. */
+const workedThrough = (rights: Rights, node: Node): ReadonlyArray<Via> | undefined => {
+  if (node.op === "via")
+    return node.x.op === "field" && rights.reads(node.to, node.x.name) ? [node] : undefined;
+  if (["field", "value", "agg", "this", "group", "fact", "stage", "currency"].includes(node.op))
+    return undefined;
+  const parts = inside(node).map((one) => workedThrough(rights, one));
+  return parts.every((one) => one !== undefined) ? parts.flat() : undefined;
+};
+const WORKED: ReadonlySet<T["t"]> = new Set(["num", "choice", "text", "date"]);
+/** The one link a start is worked out through beside the company's details, such as whose tax rate it is. */
+const workedBy = (rights: Rights, field: CKind["fields"][string]) => {
+  const node = begin(field);
+  const vias = node && WORKED.has(field.ty.t) ? workedThrough(rights, node) : undefined;
+  const links = new Set(vias?.map((one) => one.link));
+  return node && vias && links.size <= 1 ? { node, link: vias[0]?.link } : undefined;
+};
+/** What a start comes to as the form opens, so nobody is asked for what saving it would fill in. */
+const worksOutAs = (
+  { c, rights, me, today, now, details, lookup }: Asking,
+  field: CKind["fields"][string],
+  link: string | undefined,
+  about: (Pick<RawRow, "id" | "kind"> & Partial<Pick<RawRow, "cells">>) | undefined,
+): Raw => {
+  const worked = workedBy(rights, field);
+  if (worked === undefined || (details === undefined && asksCompany(worked.node))) return null;
+  // Opened on another record, whose own link says what this reads and the form doesn't.
+  if (about !== undefined && worked.link !== undefined && worked.link !== link) return null;
+  const state = {
+    ...empty(c, today),
+    ...(now && { now }),
+    home: lookup.home,
+    ...(details && { company: details }),
+  };
+  const held = about && {
+    ...plainRecord(about.id, about.kind, ""),
+    f: amountsIn(c.kinds[about.kind]!, about.cells ?? {}),
+  };
+  const by = held ? { ...state.by, [held.kind]: [held] } : state.by;
+  return run(cx(c, { ...state, by }, me), worked.node, {
+    ...plainRecord("", "", ""),
+    f: link !== undefined && held ? { [link]: held.id } : {},
+  });
 };
 const formField = (
   { c, lookup, rights }: Asking,
@@ -498,19 +546,36 @@ export const addDoable = (
   );
   if (link?.ty.t === "link" && about !== undefined && refusesNew(asking, kind, link.name, about))
     return;
+  // Someone who opens only what names them adds their own, and what they paid is owed to them.
+  const own = rights.ownOn(kindName);
+  const bills = kind.d.takes?.bills;
+  const owedBack = bills?.payer !== undefined && own.has(bills.payer) ? bills.payback : undefined;
+  const ownStart = ({ name, ty }: CKind["fields"][string]): Raw =>
+    ty.t === "person" && own.has(name)
+      ? asking.me
+      : ty.t === "choice" && name === owedBack
+        ? (owedOption(ty.of) ?? null)
+        : null;
+  const linked = new Map(
+    fields.map((field) => [field.name, toldBy(field)?.link ?? workedBy(rights, field)?.link]),
+  );
+  const sources = new Set(linked.values());
   const asks = fields.map((field) => {
     const here = field === link;
     // Others that start from what is picked are only filled in when somebody picks it.
-    const tells = fields.some((one) => toldBy(one)?.link === field.name);
+    const tells = sources.has(field.name);
     const only =
       field.ty.t === "link" && field.d.need && !tells ? asking.lookup.only?.get(field.ty.to) : null;
-    const via = toldBy(field)?.link;
+    const via = linked.get(field.name);
     const from = fields.find((one) => one.name === via && one.ty.t === "link")?.name;
     const begins = here
       ? field.ty.t === "links"
         ? [about!.id]
         : about!.id
-      : (beginsAs(asking, field, link?.name, about) ?? only ?? null);
+      : (beginsAs(asking, field, link?.name, about) ??
+        only ??
+        ownStart(field) ??
+        worksOutAs(asking, field, link?.name, about));
     const asked = {
       ...formField(
         asking,
@@ -533,7 +598,7 @@ export const addDoable = (
     return !here && (isTwice || first.waits(field)) ? { ...asked, more: true } : asked;
   });
   if (kind.cur === "@" && asks.some((field) => field.type._tag === "money")) {
-    // A company whose country isn't chosen has none to start from, so it is asked up front.
+    // Only a required amount guarantees the country question will supply a missing currency.
     const { home } = asking.lookup;
     const known = home === AVALON_NO_CURRENCY ? [] : [home];
     asks.push({
@@ -544,7 +609,8 @@ export const addDoable = (
         of: [...new Set([...known, ...OFFERED])].map((id) => ({ id, label: id })),
       },
       need: true,
-      ...(known.length === 0 ? {} : { start: home, more: true }),
+      ...(known.length === 0 ? {} : { start: home }),
+      more: known.length > 0 || asks.some((field) => field.type._tag === "money" && field.need),
     });
   }
   const label = kindWords(kindName, kind.d as never).add;

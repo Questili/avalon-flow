@@ -129,6 +129,8 @@ const VERSION_OPS: ReadonlySet<string> = new Set(["make", "write", "copy"]);
 const TRASH_MIN_RUNNING = Duration.toNanosUnsafe(Duration.days(1));
 /** Rows read at a time while passing over what a viewer can't see. */
 const PAGE = 200;
+/** Maximum number of separate terms in a file search. */
+const SEARCH_WORDS = 8;
 const TRASH_PAGE = 500;
 
 const notFound = new AvalonChatError({
@@ -1651,12 +1653,14 @@ export function build(
    * The first `want` items this viewer may see, in the page's order: hidden items are passed
    * over before counting, so what a teammate is shown never depends on what they can't see.
    */
-  const firstVisible = Effect.fn("AvalonFiles.firstVisible")(function* (
+  const firstVisible = Effect.fn("AvalonFiles.firstVisible")(function* <
+    A extends { readonly fileId: string },
+  >(
     orgId: AvalonOrgId,
     viewer: Viewer,
-    page: (offset: number) => Effect.Effect<ReadonlyArray<{ readonly fileId: string }>, SqlError>,
+    page: (offset: number) => Effect.Effect<ReadonlyArray<A>, SqlError>,
     want: number,
-    keep: (chain: ReadonlyArray<Row>) => boolean,
+    keep: (chain: ReadonlyArray<Row>, row: A) => boolean,
   ) {
     const out: Array<ReadonlyArray<Row>> = [];
     for (let offset = 0; out.length < want; offset += PAGE) {
@@ -1668,7 +1672,7 @@ export function build(
       );
       for (const row of rows) {
         const chain = shown.get(row.fileId);
-        if (chain !== undefined && keep(chain) && out.length < want) out.push(chain);
+        if (chain !== undefined && keep(chain, row) && out.length < want) out.push(chain);
       }
       if (rows.length < PAGE) break;
     }
@@ -1981,15 +1985,43 @@ export function build(
     yield* rootOf(orgId);
     const key = storedNameKey(query.trim());
     if (key.length === 0) return { hits: [] };
+    // Very long queries keep the old phrase match instead of silently dropping words.
+    const parts = [...new Set(key.split(/\s+/))];
+    const words = parts.length > SEARCH_WORDS ? [key] : parts;
+    const people = yield* sql<{ personId: string; name: string }>`SELECT person_id AS "personId",
+      display_name AS "name" FROM avalon_people WHERE org_id = ${orgId}`;
+    const names = people.map(({ personId, name }) => ({ personId, name: storedNameKey(name) }));
+    const inName = words.map((word) => sql`instr(f.name_key, ${word}) > 0`);
+    const senders = words.map((word) =>
+      names.filter(({ name }) => name.includes(word)).map(({ personId }) => personId),
+    );
+    const matches = senders.map((ids, at) => {
+      return ids.length === 0
+        ? inName[at]!
+        : sql`(${inName[at]!} OR source.actor_id IN (SELECT value FROM json_each(${JSON.stringify(ids)})))`;
+    });
+    // A rename or move changes the last editor, not the sender. Only use the original
+    // version when it would also appear in this viewer's activity.
+    const sender = senders.some((ids) => ids.length > 0);
     const chains = yield* firstVisible(
       orgId,
       viewer,
-      (offset) => sql<{ fileId: string }>`SELECT file_id AS "fileId" FROM avalon_files
-        WHERE org_id = ${orgId} AND parent_id IS NOT NULL AND trashed_at IS NULL
-          AND instr(name_key, ${key}) > 0
-        ORDER BY changed_at DESC, serial DESC LIMIT ${PAGE} OFFSET ${offset}`,
+      (offset) => sql<{ fileId: string; byName: number; readers: string | null }>`
+        SELECT f.file_id AS "fileId", ${sql.and(inName)} AS "byName",
+          ${sender ? sql`source.readers_json` : sql`NULL`} AS readers
+        FROM avalon_files f
+        ${
+          sender
+            ? sql`LEFT JOIN avalon_file_changes source ON source.seq = (
+          SELECT MIN(seq) FROM avalon_file_changes WHERE org_id = f.org_id AND file_id = f.file_id
+        ) AND source.op IN ('make', 'copy') AND source.actor_kind = 'person' AND source.coding_agent_key IS NULL`
+            : sql``
+        }
+        WHERE f.org_id = ${orgId} AND f.parent_id IS NOT NULL AND f.trashed_at IS NULL
+          AND ${sql.and(matches)}
+        ORDER BY instr(f.name_key, ${key}) > 0 DESC, f.changed_at DESC, f.serial DESC LIMIT ${PAGE} OFFSET ${offset}`,
       limit,
-      (chain) => !trashedIn(chain),
+      (chain, row) => !trashedIn(chain) && (row.byName === 1 || versionSeen(viewer, row.readers)),
     );
     const now = yield* Clock.currentTimeMillis;
     const item = yield* itemsFor(orgId, viewer, chains, now, actor);

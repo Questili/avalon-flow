@@ -55,6 +55,8 @@ export interface PrintContext {
   readonly variant: AvalonEnginePrintOption;
   readonly lists: ReadonlyArray<PrintListRows>;
   readonly linkedRows: ReadonlyMap<string, RawRow>;
+  /** What the one who gets its invoices has for an address, when nothing above says one. */
+  readonly contactAddress?: Raw | undefined;
   readonly lookup: Lookup;
   readonly company: {
     /** Null until anyone has said what it is called. */
@@ -471,20 +473,23 @@ const companyOf = (
   };
 };
 
+const addressesIn = (held: Raw | undefined): ReadonlyArray<string> =>
+  (Array.isArray(held) ? held : [held]).flatMap((one) =>
+    typeof one === "string" && one.trim().includes("@") ? [one.trim()] : [],
+  );
+
 const mailToOf = ({ ctx, reads }: Printing): string | undefined => {
   const emails = (row: RawRow, may: (name: string) => boolean) =>
     Object.values(ctx.c.kinds[row.kind]!.fields).flatMap((field) => {
       if (field.d.as !== "email" || !may(field.name)) return [];
-      const held = row.cells[field.name];
-      return (Array.isArray(held) ? held : [held]).flatMap((one) =>
-        typeof one === "string" && one.trim().includes("@") ? [one.trim()] : [],
-      );
+      return addressesIn(row.cells[field.name]);
     });
   return [
     ...emails(ctx.row, reads),
     ...[...ctx.linkedRows.values()].flatMap((one) =>
       emails(one, (name) => ctx.rights.reads(one.kind, name)),
     ),
+    ...addressesIn(ctx.contactAddress),
   ][0];
 };
 

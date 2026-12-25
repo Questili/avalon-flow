@@ -580,7 +580,7 @@ const fieldLine = (name: string, field: FieldDef) =>
 /** Pure, so the evals answer with it too. */
 export const mapOf = (
   company: Company,
-  rights: Omit<Rights, "mayWith" | "fills">,
+  rights: Pick<Rights, "opens" | "reads" | "may" | "figure">,
   only?: string,
 ) => {
   const { c } = company;

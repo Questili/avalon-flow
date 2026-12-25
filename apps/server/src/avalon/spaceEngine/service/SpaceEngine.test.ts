@@ -825,6 +825,42 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
           )).message,
           "You can't open this.",
         );
+
+        // Only a teammate limited to their own expenses starts as the payer.
+        yield* store.setRoles(orgId, {
+          space: "spending",
+          person: "nita",
+          roles: ["team"],
+          by: "rhea",
+        });
+        const paidBy = Effect.fnUntraced(function* (name: string) {
+          const { blocks } = yield* page(name, "spending");
+          const asks = blocks
+            .flatMap((block) => ("can" in block ? block.can : []))
+            .find((one) => one.id === "add" && one.kind === "expenses")?.asks;
+          return ["funded_by", "payback"].map((name) => {
+            const field = asks?.find((one) => one.name === name);
+            assert.isDefined(field, name);
+            return field.start;
+          });
+        });
+        assert.deepEqual(yield* paidBy("rhea"), [undefined, undefined]);
+        const payer = { _tag: "people" as const, who: [{ id: "nita", name: "Nita" }] };
+        assert.deepEqual(yield* paidBy("nita"), [payer, "owed"]);
+        const company = yield* store.company(orgId);
+        const spending = company.sources.find((one) => one.space === "spending")!;
+        const body = spending.body.replace("[owed, not reimbursable]", "[not reimbursable, owed]");
+        assert.notStrictEqual(body, spending.body);
+        const changed = yield* store.publish(orgId, {
+          sources: company.sources.map((one) =>
+            one === spending ? { ...one, version: one.version + 1, body } : one,
+          ),
+          over: company.definition,
+          checkId: "reordered",
+          by: "rhea",
+        });
+        assert.isTrue(changed.ok);
+        assert.deepEqual(yield* paidBy("nita"), [payer, "owed"]);
       }).pipe(Effect.provide(layer)),
   );
 });
