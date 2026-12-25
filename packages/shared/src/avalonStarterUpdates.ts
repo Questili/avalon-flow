@@ -81,6 +81,10 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
   ],
   spending: [
     [
+      "faf7fada0bdbf0cb",
+      msg("Once an expense is paid, take the payment back before changing who paid."),
+    ],
+    [
       "f2c0400eaba8718d",
       msg(
         "Repeating bills come back on their due date. Subscriptions roll forward to the next renewal.",

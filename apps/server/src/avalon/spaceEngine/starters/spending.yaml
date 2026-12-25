@@ -107,6 +107,12 @@ kinds:
         }
       partner_day: { say: "Say which day they paid.", is: "blank(funded_by) or not blank(bought)" }
       void_keeps_cash: { say: "Take the payment back first.", is: "stage != 'void' or paid = 0" }
+      # Else what the company paid counts again as what they did, or a repayment stands for nothing.
+      payer_keeps_payments:
+        {
+          say: "Take the payment back before changing who paid.",
+          is: "sum(money_out.amount where how != this.settled_by) = 0",
+        }
       repeat_needs_date:
         {
           say: "Set a due date before making it repeat.",
@@ -418,6 +424,30 @@ screens:
         sort: -paid_on,
       }
 examples:
+  - say: The company paid 120 for paint, so it can't turn into something Meera paid until that is taken back. Once she is paid back, it can't turn into the company's either. It counts once all along.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - {
+          add: expenses,
+          as: paint,
+          with: { what: Paint, amount: 120, category: office, bought: 2026-12-10 },
+        }
+      - { add: money_out, as: card, with: { expense: paint, amount: 120, paid_on: 2026-12-10 } }
+      - {
+          refuse: { edit: paint, with: { funded_by: meera, payback: owed } },
+          because: payer_keeps_payments,
+        }
+      - { expect: { paint.counted: 120 } }
+      - { reverse: card }
+      - { edit: paint, with: { funded_by: meera, payback: owed } }
+      - { expect: { paint.counted: 120, paint.owed_back: 120 } }
+      - { add: money_out, as: back, with: { expense: paint, amount: 120, paid_on: 2026-12-12 } }
+      - {
+          refuse: { edit: paint, with: { funded_by: null, payback: null } },
+          because: payer_keeps_payments,
+        }
+      - { expect: { paint.counted: 120, paint.owed_back: 0 } }
   - say: Meera pays 8,200 for a flight on 9 December. The company owes her that, but has spent nothing yet. Paying her back on 11 January counts as spending.
     today: 2027-01-12
     me: rhea
