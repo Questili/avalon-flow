@@ -24,7 +24,7 @@ import { readBody, type ProblemLine } from "./body.ts";
 import type { Asker, DraftState } from "./build.ts";
 import { goingBackIn, type DraftStore } from "./drafts.ts";
 import { grantsMark, leastOf, usualRole } from "./grants.ts";
-import { roleGlance } from "./roleGlance.ts";
+import { roleGlances } from "./roleGlance.ts";
 import { roleSays, roleText } from "./roleWords.ts";
 import { namedHolders, openedBy, peopleSay } from "./peopleWords.ts";
 import { heldNames, partsStay, placed } from "./place.ts";
@@ -197,6 +197,11 @@ export const makeSpaceGovern = (deps: Governing) => {
           c,
           fits.map((role) => ({ role, spaces: [keeper] })),
         );
+        const choice = leastFirst(c, keeper, on, fits);
+        const glances = roleGlances(
+          c,
+          choice.map((role) => ({ role, parts: [{ space: keeper, role }] })),
+        );
         return [
           {
             follow: manyOf(c.def, on),
@@ -207,11 +212,11 @@ export const makeSpaceGovern = (deps: Governing) => {
             name: keeps.name,
             version: kept.version,
             ...(usual === undefined ? {} : { usual }),
-            roles: leastFirst(c, keeper, on, fits).map((one) => ({
+            roles: choice.map((one, at) => ({
               role: one,
               name: roleWord(one),
               says: [...roleSays(c, keeper, one)],
-              glance: roleGlance(c, [{ space: keeper, role: one }]),
+              glance: glances[at]!,
             })),
             people,
             everyone: lacking(rolesOf(null)),
@@ -236,7 +241,14 @@ export const makeSpaceGovern = (deps: Governing) => {
       spaces.flatMap((one) => asked.filter((source) => source.space === one).flatMap(partOf)),
       (one) => one.role,
     );
-    const roles = [...parts].map(([role, some]): AvalonEngineRole => {
+    const glances = roleGlances(
+      c,
+      [...parts].map(([role, some]) => ({
+        role,
+        parts: some.map(({ part }) => ({ space: part.space, role })),
+      })),
+    );
+    const roles = [...parts].map(([role, some], at): AvalonEngineRole => {
       const all = some.map((one) => one.part);
       const mine = held.filter(
         (one) => one.role === role && all.some((part) => part.space === one.space),
@@ -252,10 +264,7 @@ export const makeSpaceGovern = (deps: Governing) => {
         role,
         name: roleWord(role),
         in: all,
-        glance: roleGlance(
-          c,
-          all.map((part) => ({ space: part.space, role })),
-        ),
+        glance: glances[at]!,
         ...(toAll === undefined ? {} : { everyone: givenOf(toAll) }),
         people: [...byPerson].flatMap(([person, found]) =>
           person === null ? [] : [{ ...named(person), ...givenOf(found) }],

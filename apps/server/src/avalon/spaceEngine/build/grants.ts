@@ -31,24 +31,25 @@ const settable = (c: C, kind: string, grant: CGrant) =>
       : [],
   );
 
+/** Whether every record one grant opens is opened by another too. */
+export const opensNoMore = (c: C, kind: string, one: CGrant, other: CGrant): boolean => {
+  if (other.see === undefined) return true;
+  if (one.see === undefined) return false;
+  if (print(one.see) === print(other.see)) return true;
+  const [narrow, wide] = [whichOf(c, kind, one.see), whichOf(c, kind, other.see)];
+  // A rule no sentence can say is never taken to be the narrower one.
+  return narrow !== undefined && wide !== undefined && covers(wide, narrow);
+};
 /** Whether one grant opens nothing, shows nothing and lets nothing be done that another doesn't. */
 const grantWithin = (c: C, kind: string, one: CGrant, other: CGrant) => {
   const shown = (grant: CGrant) =>
     new Set(namesOf(c, kind).filter((name) => !grant.show || grant.show.has(name)));
-  const opensNoMore = (): boolean => {
-    if (other.see === undefined) return true;
-    if (one.see === undefined) return false;
-    if (print(one.see) === print(other.see)) return true;
-    const [narrow, wide] = [whichOf(c, kind, one.see), whichOf(c, kind, other.see)];
-    // A rule no sentence can say is never taken to be the narrower one.
-    return narrow !== undefined && wide !== undefined && covers(wide, narrow);
-  };
   return (
     isWithin(one.do, other.do) &&
     isWithin(one.full, other.full) &&
     isWithin(shown(one), shown(other)) &&
     isWithin(settable(c, kind, one), settable(c, kind, other)) &&
-    opensNoMore()
+    opensNoMore(c, kind, one, other)
   );
 };
 const roleWithin = (c: C, one: RoleIn, other: RoleIn) => {

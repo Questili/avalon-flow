@@ -1,8 +1,20 @@
 import type { C, CGrant } from "../lang.ts";
-import { heldIn, withAlso } from "../roles.ts";
+import { heldIn, joined, withAlso } from "../roles.ts";
 import { allReads, givenBy, grantsBy, maySet, shows, topKind, totalsOf } from "../sight.ts";
+import { opensNoMore } from "./grants.ts";
 import { isYesNo, NAMES_THEM, whichOf } from "./ruleWords.ts";
-import { counted, either, fieldWord, listed, manyOf, typeOf, wordCount } from "./words.ts";
+import {
+  capital,
+  counted,
+  either,
+  fieldWord,
+  listed,
+  manyOf,
+  moveWord,
+  roleWord,
+  typeOf,
+  wordCount,
+} from "./words.ts";
 
 /** Kinds a line names before it counts the rest. */
 const NAMED = 4;
@@ -204,4 +216,114 @@ export const roleGlance = (c: C, parts: ReadonlyArray<Part>): string => {
     .filter((one) => one !== "")
     .map((one) => `${one.charAt(0).toUpperCase()}${one.slice(1)}.`)
     .join(" ");
+};
+
+type Fact = { readonly rank: number; readonly what: string; readonly end: "can't" | "than" };
+/**
+ * The most telling thing one role gives that another doesn't, as the words before and after the
+ * other's name. "More" is only said where the rules prove it: this is what an owner goes by.
+ */
+const beyond = (c: C, mine: ReadonlyArray<Part>, other: ReadonlyArray<Part>): Fact | undefined => {
+  const theirs = new Map(
+    other.flatMap((part) => givenIn(c, part)).map(({ kind, grants }) => [kind, grants]),
+  );
+  const facts = mine
+    .flatMap((part) => givenIn(c, part))
+    .flatMap(({ kind, grants }): ReadonlyArray<Fact> => {
+      const has = theirs.get(kind);
+      const many = manyOf(c.def, kind);
+      const isNew = (rank: number, what: string): Fact => ({ rank, what, end: "can't" });
+      if (has === undefined) return [isNew(0, `opens ${many}`)];
+      const how = (gives: (grant: CGrant) => boolean) => {
+        const [here, there] = [grants.filter(gives), has.filter(gives)];
+        if (here.length === 0) return undefined;
+        if (there.length === 0) return "new";
+        const [wide, narrow] = [joined(here), joined(there)];
+        return opensNoMore(c, kind, narrow, wide) && !opensNoMore(c, kind, wide, narrow)
+          ? "wider"
+          : undefined;
+      };
+      const { fields, values, d } = c.kinds[kind]!;
+      const say = (
+        rank: number,
+        verb: string,
+        names: ReadonlyArray<string>,
+        word: (name: string) => string,
+        gives: (grant: CGrant, name: string) => boolean,
+      ): ReadonlyArray<Fact> =>
+        (["new", "wider"] as const).flatMap((which) => {
+          const found = names.filter((name) => how((grant) => gives(grant, name)) === which);
+          if (found.length === 0) return [];
+          const what = `${verb} ${counted([...new Set(found.map(word))], NAMED, "more")} on`;
+          return which === "new"
+            ? [isNew(rank, `${what} ${many}`)]
+            : [{ rank, what: `${what} more ${many}`, end: "than" }];
+        });
+      const wider = (
+        rank: number,
+        verb: string,
+        gives: (grant: CGrant) => boolean,
+      ): ReadonlyArray<Fact> =>
+        how(gives) === "wider" ? [{ rank, what: `${verb} more ${many}`, end: "than" }] : [];
+      const word = (name: string) => fieldWord(c.def, kind, name);
+      const seen = [
+        ...Object.keys(fields),
+        ...Object.keys(values).filter((name) => !isYesNo(typeOf(c, kind, name))),
+      ];
+      const isMoney = (name: string) => typeOf(c, kind, name)?.t === "money";
+      const sees = (grant: CGrant, name: string) => shows(c, grant, kind, name);
+      const sets = (act: string) => (grant: CGrant, name: string) =>
+        grant.do.has(act) && maySet(c, grant, kind, name);
+      return [
+        ...wider(0, "opens", () => true),
+        ...say(1, "sees", seen.filter(isMoney), word, sees),
+        ...wider(2, "changes", (grant) => grant.do.has("edit")),
+        ...say(
+          3,
+          "chooses",
+          Object.keys(d.moves ?? {}),
+          (move) => `“${capital(moveWord(c.def, kind, move))}”`,
+          (grant, move) => grant.do.has(move),
+        ),
+        ...say(4, "changes", Object.keys(fields), word, sets("edit")),
+        ...say(5, "fills in", Object.keys(fields), word, sets("add")).filter(
+          (one) => one.end === "can't",
+        ),
+        ...say(
+          6,
+          "sees",
+          seen.filter((name) => !isMoney(name)),
+          word,
+          sees,
+        ),
+      ];
+    });
+  return facts.toSorted((a, b) => a.rank - b.rank)[0];
+};
+
+/**
+ * The line for each of some roles an owner chooses between. Two that read the same also say what
+ * sets one apart: "Also changes client on tasks, which Team can't."
+ */
+export const roleGlances = (
+  c: C,
+  roles: ReadonlyArray<{ readonly role: string; readonly parts: ReadonlyArray<Part> }>,
+): ReadonlyArray<string> => {
+  const lines = roles.map(({ parts }) => roleGlance(c, parts));
+  return roles.map(({ parts }, at) => {
+    const apart = roles.flatMap((twin, i) => {
+      const fact = i === at || lines[i] !== lines[at] ? undefined : beyond(c, parts, twin.parts);
+      return fact === undefined ? [] : [{ ...fact, name: roleWord(twin.role) }];
+    });
+    const said = [...Map.groupBy(apart, ({ what, end }) => `${what} ${end}`).values()].map(
+      (same) => {
+        const { what, end } = same[0]!;
+        const names = either(same.map((one) => one.name));
+        return end === "than"
+          ? ` Also ${what} than ${names}.`
+          : ` Also ${what}, which ${names} can't.`;
+      },
+    );
+    return `${lines[at]}${said.join("")}`;
+  });
 };

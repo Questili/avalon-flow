@@ -4,7 +4,7 @@ import * as NodeFS from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 
 import { access } from "./access.ts";
-import { roleGlance } from "./build/roleGlance.ts";
+import { roleGlance, roleGlances } from "./build/roleGlance.ts";
 import { leastOf, usualRole } from "./build/grants.ts";
 import { roleSays } from "./build/roleWords.ts";
 import { check, QUICK } from "./check.ts";
@@ -996,6 +996,49 @@ describe("a role that brings another", () => {
     expect(roles({ every: open!, own: own!, helped: helped! })).toBeUndefined();
     expect(roles({ one: own!, same: own! })).toBeUndefined();
     expect(roles({ every: open! })).toBe("every");
+  });
+  it("says what sets two roles apart that would read the same, and never claims more than is so", () => {
+    const lines = (some: Record<string, string>) => {
+      const written = Object.entries(some).map(
+        ([role, grants]) => `  ${role}:\n    jobs: ${grants}\n`,
+      );
+      const held = withHeldRoles(
+        company(`${DESK.slice(0, DESK.indexOf("roles:"))}roles:\n${written.join("")}`),
+      );
+      return roleGlances(
+        held,
+        Object.keys(some).map((role) => ({ role, parts: [{ space: "desk", role }] })),
+      ).map((line) => / Also .*/.exec(line)?.[0].trim());
+    };
+    const grant = (see: string, show: string, more = "") =>
+      `{ see: "${see}", show: [${show}], do: [edit]${more} }`;
+    const mine = "private = 'no' and (holder = me or helpers has me)";
+    expect(
+      lines({
+        plain: grant(mine, "name, due, size", ", fixed: [due]"),
+        planner: grant(mine, "name, due, size"),
+      }),
+    ).toEqual([undefined, "Also changes due on jobs, which Plain can't."]);
+    // The same records, once in one rule and once in two.
+    const halves = ["holder = me", "helpers has me"].map((who) =>
+      grant(`private = 'no' and ${who}`, "name, due"),
+    );
+    expect(lines({ one: grant(mine, "name, due"), two: `[${halves.join(", ")}]` })).toEqual([
+      undefined,
+      undefined,
+    ]);
+    const all = withHeldRoles(compileSources(starters.map(starter)).c);
+    const offered = Map.groupBy(Object.keys(all.roles), (role) => role.split("/")[0]!);
+    for (const space of starters) {
+      const roles = (offered.get(space) ?? [])
+        .filter((role) => role.includes("/") && !Object.values(all.also).flat().includes(role))
+        .map((held) => ({
+          role: held.slice(space.length + 1),
+          parts: [{ space, role: held.slice(space.length + 1) }],
+        }));
+      const said = roleGlances(all, roles);
+      expect(new Set(said).size, `${space}: ${said.join(" | ")}`).toBe(said.length);
+    }
   });
   it("says a long rule in few words, and the whole of it behind the line", () => {
     const all = withHeldRoles(compileSources(starters.map(starter)).c);
