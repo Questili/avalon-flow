@@ -85,6 +85,7 @@ import { OWNER_CHAT_THREAD_PREFIX } from "./sessionAudience.ts";
 import { AvalonCacheSessions } from "../host/cacheSessions.ts";
 import * as Memory from "../memory/Memory.ts";
 import * as SecretScan from "../memory/secretScan.ts";
+import * as RoutineModel from "../reader/routineAsk.ts";
 import * as MemoryConfig from "../memory/MemoryConfig.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
@@ -12759,6 +12760,7 @@ describe("WakeupRunner", () => {
               Layer.provide(NodeServices.layer),
             ),
             Layer.effect(MemoryConfig.MemoryConfig, Effect.die("invalid memory config")),
+            RoutineModel.layer,
             Layer.mock(VcsProcess.VcsProcess)({}),
             NodeServices.layer,
           ),
