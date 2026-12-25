@@ -160,6 +160,8 @@ export interface AvalonEnginePageProps {
   readonly pull?: { readonly refreshing: boolean; readonly onRefresh: () => void };
   /** Over the page: what is old, offline or being reconnected. */
   readonly notice?: ReactNode;
+  /** `notice` says the page is old or offline, so one list opened by itself says it too. */
+  readonly stale?: boolean;
   /** A draft's page holds made-up records: it can be looked round, and nothing in it is saved. */
   readonly draft?: ReactNode;
   /** Floats over the page: the way back from the last change. */
@@ -1050,8 +1052,8 @@ function Page(
                 {stacked && opened === null && props.bar !== null ? (
                   <AvalonTabChips label={props.bar.label} tabs={props.bar.tabs} />
                 ) : null}
-                {opened === null ? draft : null}
-                {props.notice}
+                {draft}
+                {opened === null || props.stale === true ? props.notice : null}
                 {page.about?.unasked === undefined ? null : <Notice message={page.about.unasked} />}
                 {page.space.paused ? (
                   <Notice

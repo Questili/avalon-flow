@@ -218,6 +218,7 @@ function LivePage({ target, params }: PageProps) {
         }
         over={<EngineDoneToast target={target} />}
         pull={pull}
+        stale={state.stale || link === "offline"}
         notice={
           state.stale || link === "offline" ? (
             <AvalonWorkStaleNotice environmentId={target.environmentId} onRetry={refresh} />

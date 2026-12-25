@@ -192,6 +192,7 @@ export function AvalonHomeSpaceTab(props: {
           )
         }
         pull={pull}
+        stale={state.stale || link === "offline"}
         notice={
           state.stale || link === "offline" ? (
             <AvalonWorkStaleNotice environmentId={target.environmentId} onRetry={refresh} />
