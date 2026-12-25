@@ -1,13 +1,5 @@
 import { AVALON_HOST_OFFLINE, AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_ONLY } from "../../../lib/avalonOnly";
-import {
-  AVALON_ONLY_NO_HOST,
-  AVALON_ONLY_UNAUTHORIZED,
-  AVALON_ONLY_UNREACHABLE,
-  AVALON_SIGNED_OUT,
-  AVALON_TEAMMATE_NO_HOST,
-  AVALON_TEAMMATE_UNREACHABLE,
-} from "../avalonOnlyCopy";
 import { useAtomValue } from "@effect/atom-react";
 import { AVALON_CHAT_COPY } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import { useAvalonSlowRefresh } from "@t3tools/client-runtime/avalon/react/useAvalonSlowRefresh";
@@ -57,9 +49,7 @@ import { avalonCachedOrgsAtom } from "../state/avalonClient";
 import { AsyncResult } from "effect/reactivity";
 import { useAvalonReconnect } from "../state/useAvalonReconnect";
 import { AvalonSkeletonStatus } from "./AvalonSkeletons";
-import { avalonAccessEndedCopy } from "@t3tools/client-runtime/avalon/avalonJoin";
-
-const ACCESS_ENDED = avalonAccessEndedCopy("phone");
+import { avalonSignedOutView, type AvalonSignedOutReason } from "./avalonSignedOutState";
 
 /** An Avalon chat or the chat list that can't open, in the words web uses too (`AVALON_DEAD_END`). */
 export function avalonDeadEnd(tag: keyof typeof AVALON_DEAD_END, m: M) {
@@ -73,6 +63,35 @@ export function avalonDeadEnd(tag: keyof typeof AVALON_DEAD_END, m: M) {
 
 export type AvalonReadyState = Extract<AvalonInboxScreenState, { readonly _tag: "ready" }>;
 
+export function AvalonSignedOutEmptyState(props: { readonly reason: AvalonSignedOutReason }) {
+  const navigation = useNavigation();
+  const m = useMessages();
+  const view = avalonSignedOutView(props.reason, m);
+  return (
+    <EmptyState
+      variant="plain"
+      title={view.title}
+      detail={view.detail}
+      action={
+        <View className="items-center gap-3">
+          <Button
+            tone="primary"
+            label={view.primaryLabel}
+            onPress={() => navigation.navigate(view.primaryRoute)}
+          />
+          {view.recoveryLabel !== null && view.recoveryRoute !== null ? (
+            <Button
+              tone="text"
+              label={view.recoveryLabel}
+              onPress={() => navigation.navigate(view.recoveryRoute!)}
+            />
+          ) : null}
+        </View>
+      }
+    />
+  );
+}
+
 /** The spec's state table for one Avalon screen. `loading` replaces the default spinner. */
 export function AvalonScreenState(props: {
   readonly state: AvalonInboxScreenState;
@@ -80,7 +99,6 @@ export function AvalonScreenState(props: {
   readonly loading?: ReactNode;
   readonly children: (ready: AvalonReadyState) => ReactNode;
 }) {
-  const navigation = useNavigation();
   // A teammate has no computer to pair or environments to open, so each dead end says what they can do.
   const teammate = useAvalonAppShell() === "chatOnly";
   const host = useAvalonHost();
@@ -90,15 +108,7 @@ export function AvalonScreenState(props: {
   // A teammate's ended access says so on Home; an owner's phone says it here, where it would
   // otherwise read as offline and offer a Reconnect that can't help.
   if (!teammate && avalonHostSignedOut(host, signedOut)) {
-    return (
-      <EmptyState
-        variant="plain"
-        title={m(AVALON_SIGNED_OUT.title)}
-        detail={m(AVALON_SIGNED_OUT.detail)}
-        actionLabel={m(AVALON_SIGNED_OUT.action)}
-        onAction={() => navigation.navigate("SettingsEnvironmentNew")}
-      />
-    );
+    return <AvalonSignedOutEmptyState reason={{ kind: "ownerSignedOut" }} />;
   }
   switch (state._tag) {
     case "loading":
@@ -107,40 +117,20 @@ export function AvalonScreenState(props: {
     case "offline":
       return <AvalonInboxOfflineState />;
     case "noHost":
-      return teammate ? (
-        <EmptyState
-          variant="plain"
-          {...(state.unreachable === true
-            ? { ...AVALON_TEAMMATE_UNREACHABLE, onAction: () => navigation.navigate("AvalonJoin") }
-            : AVALON_TEAMMATE_NO_HOST)}
-        />
-      ) : (
-        <EmptyState
-          variant="plain"
-          {...(AVALON_ONLY
-            ? {
-                ...(state.unreachable === true ? AVALON_ONLY_UNREACHABLE : AVALON_ONLY_NO_HOST),
-                onAction: () => navigation.navigate("SettingsEnvironmentNew"),
-              }
-            : {
-                ...avalonDeadEnd("noHost", m),
-                onAction: () => navigation.navigate("SettingsEnvironments"),
-              })}
+      return (
+        <AvalonSignedOutEmptyState
+          reason={{
+            kind: "noHost",
+            teammate,
+            avalonOnly: AVALON_ONLY,
+            unreachable: state.unreachable === true,
+          }}
         />
       );
     case "unauthorized":
-      return teammate ? (
-        <EmptyState
-          variant="plain"
-          title={m(ACCESS_ENDED.title)}
-          detail={m(ACCESS_ENDED.detail)}
-          actionLabel={m(ACCESS_ENDED.action)}
-          onAction={() => navigation.navigate("AvalonJoin")}
-        />
-      ) : (
-        <EmptyState
-          variant="plain"
-          {...(AVALON_ONLY ? AVALON_ONLY_UNAUTHORIZED : avalonDeadEnd("unauthorized", m))}
+      return (
+        <AvalonSignedOutEmptyState
+          reason={{ kind: "unauthorized", teammate, avalonOnly: AVALON_ONLY }}
         />
       );
     case "noIdentity":

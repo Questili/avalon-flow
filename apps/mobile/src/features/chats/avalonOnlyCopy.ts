@@ -2,7 +2,7 @@ import { msg } from "gt-react-native";
 
 export const CONNECT_TO_TEAM = msg("Enter pairing code");
 export const AVALON_JOIN_TEAM = msg("Join your team");
-export const AVALON_JOIN_FIELD = msg("Invite link, pairing link or code");
+export const AVALON_JOIN_FIELD = msg("Invite link, pairing link, or recovery code");
 /** A company runs on a computer, so a phone can only point there. */
 export const AVALON_START_COMPANY = msg(
   "Setting up Avalon Flow? Do it on a computer: app.avalonflow.app/download",
@@ -19,8 +19,9 @@ export const AVALON_ONLY_NO_HOST = {
 /** Workspaces are saved on this phone but none answers, as after signing out of the live one. */
 export const AVALON_ONLY_UNREACHABLE = {
   title: "Can't reach your Avalon Flow",
-  detail:
-    "None of the workspaces saved on this phone are answering. If you signed out, connect again with a pairing code.",
+  detail: msg(
+    "None of the workspaces saved on this phone are answering. If you signed out, connect again with a pairing link, pairing code, or recovery code.",
+  ),
   actionLabel: CONNECT_TO_TEAM,
 } as const;
 
@@ -46,7 +47,7 @@ export const AVALON_ONLY_UNPAIRED = {
 
 export const AVALON_ONLY_UNAUTHORIZED = {
   title: "This phone can't read your chats",
-  detail: "Sign in again with a fresh pairing code from your Avalon Flow workspace.",
+  detail: msg("Sign in again with a pairing link, pairing code, or recovery code."),
 } as const;
 
 /**
@@ -56,7 +57,7 @@ export const AVALON_ONLY_UNAUTHORIZED = {
 export const AVALON_SIGNED_OUT = {
   title: msg("This phone was signed out"),
   detail: msg(
-    "Sign in with a new pairing link from the computer that runs Avalon Flow. If it doesn't work, ask the owner to let this phone back in from Settings.",
+    "Sign in again with a new pairing link or a recovery code. If you signed this phone out on purpose, let it back in from Your devices on another signed-in device first.",
   ),
   action: msg("Sign in again"),
 } as const;
