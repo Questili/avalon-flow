@@ -1,6 +1,8 @@
+import { avalonCellReach } from "@t3tools/client-runtime/avalon/engine/cells";
 import { avalonBoardDrop } from "@t3tools/client-runtime/avalon/engine/lists";
 import type {
   AvalonActionsLook,
+  AvalonCellLook,
   AvalonListLook,
   AvalonPageLook,
   AvalonRowLook,
@@ -17,6 +19,7 @@ import {
   isAvalonCurrency,
   type AvalonChartSpec,
   type AvalonEngineBlockView,
+  type AvalonEngineCell,
   type AvalonEngineColumn,
   type AvalonEngineCommand,
   type AvalonEngineDoable,
@@ -538,3 +541,51 @@ export const engineFolded = (
   asks.length <= ALL_AT_ONCE || asks.some((field) => field.more === true)
     ? asks
     : asks.map((field) => (field.need ? field : { ...field, more: true }));
+
+/** Field names that the record's edit doable marks as required. */
+export const engineRecordRequiredFields = (
+  edit: Pick<AvalonEngineDoable, "asks"> | undefined,
+): ReadonlySet<string> =>
+  new Set((edit?.asks ?? []).filter((field) => field.need).map((field) => field.name));
+
+export type EngineOpenTarget =
+  | {
+      readonly _tag: "record";
+      readonly key: string;
+      readonly text: string;
+      readonly id: string;
+      readonly kind: string;
+    }
+  | { readonly _tag: "url"; readonly key: string; readonly text: string; readonly url: string };
+
+/** Openable targets on a populated record field (links, phones, emails, websites, addresses), plus whether an explicit edit action sits beside them. */
+export function engineFieldOpenPlan(input: {
+  readonly cell: AvalonCellLook;
+  readonly raw: AvalonEngineCell;
+  readonly canEdit: boolean;
+  readonly mapUrl: (query: string) => string;
+}): {
+  readonly opens: ReadonlyArray<EngineOpenTarget>;
+  readonly showEditAction: boolean;
+} {
+  const { cell, raw, canEdit, mapUrl } = input;
+  const { type } = cell.column;
+  const opens: Array<EngineOpenTarget> = [
+    ...cell.parts.flatMap((part): Array<EngineOpenTarget> => {
+      const { id } = part;
+      return type._tag === "link" && id !== null
+        ? [{ _tag: "record", key: id, text: part.text, id, kind: type.kind }]
+        : [];
+    }),
+    ...avalonCellReach(cell.role, raw, mapUrl).map(({ text, url }): EngineOpenTarget => ({
+      _tag: "url",
+      key: text,
+      text,
+      url,
+    })),
+  ];
+  return {
+    opens,
+    showEditAction: opens.length > 0 && canEdit && cell.column.editable,
+  };
+}

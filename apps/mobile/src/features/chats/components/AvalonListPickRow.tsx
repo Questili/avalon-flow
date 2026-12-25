@@ -5,16 +5,18 @@ import { View } from "react-native";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { Menu } from "./AvalonMenu";
-
-const PICK = "pick:";
-const NOTHING = "nothing";
+import {
+  avalonListPickActions,
+  avalonListPickSelection,
+  type AvalonListPickChoice,
+} from "./avalonListPick";
 
 /** A detail that is one of a few things, picked from a menu right on its row. */
 export function AvalonListPickRow(props: {
   readonly label: string;
   readonly shown: string | null;
   readonly current: string | null;
-  readonly choices: ReadonlyArray<{ readonly value: string; readonly label: string }>;
+  readonly choices: ReadonlyArray<AvalonListPickChoice>;
   readonly disabled: boolean;
   /** The detail's name first and its value at the end, as in a form. */
   readonly labelFirst?: boolean;
@@ -29,21 +31,15 @@ export function AvalonListPickRow(props: {
       title={props.label}
       accessibilityRole="button"
       accessibilityLabel={gt`${{ label: props.label }}: ${{ value: shown }}. Change`}
-      actions={[
-        ...props.choices.map((choice) => ({
-          id: `${PICK}${choice.value}`,
-          title: choice.label,
-          state: choice.value === props.current ? ("on" as const) : ("off" as const),
-        })),
-        ...(props.current === null || props.needs !== undefined
-          ? []
-          : [{ id: NOTHING, title: AVALON_LISTS.entry.none }]),
-      ]}
+      actions={avalonListPickActions(props)}
       onPressAction={({ nativeEvent: { event } }) => {
-        if (props.disabled) return;
-        if (event === NOTHING) return props.onPick(null);
-        const value = event.startsWith(PICK) ? event.slice(PICK.length) : null;
-        if (value !== null && value !== props.current) props.onPick(value);
+        const next = avalonListPickSelection({
+          event,
+          current: props.current,
+          needs: props.needs,
+          disabled: props.disabled,
+        });
+        if (next !== undefined) props.onPick(next);
       }}
     >
       <View pointerEvents="none">

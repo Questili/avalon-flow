@@ -1,3 +1,5 @@
+import { avalonCellLook } from "@t3tools/client-runtime/avalon/engine/cells";
+import { avalonMergeEditConflict } from "@t3tools/client-runtime/avalon/engine/forms";
 import {
   AVALON_ENGINE_SAMPLES,
   AVALON_ENGINE_SAMPLE_TODAY,
@@ -5,6 +7,7 @@ import {
 import { avalonPageTabs, spaceLook } from "@t3tools/client-runtime/avalon/engine/spaceLook";
 import { avalonShortList } from "@t3tools/client-runtime/avalon/engine/stack";
 import type {
+  AvalonAttachment,
   AvalonEngineColumn,
   AvalonEngineCommand,
   AvalonEngineDoable,
@@ -14,14 +17,33 @@ import type {
 } from "@t3tools/contracts";
 import type { AvalonEngineSavedView } from "@t3tools/contracts";
 import { mSource } from "gt-react-native";
-import { expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { ConfirmDialogRequest } from "../../../components/ui/Dialog.types";
+import { avalonListPickActions, avalonListPickSelection } from "../components/avalonListPick";
 import type { AvalonBarAct, AvalonBarChoice } from "../components/avalonMenus";
+import {
+  cancelEngineAdd,
+  createEngineLinkedAddController,
+  hasPendingEngineAdd,
+  pendingEngineAddCount,
+  settleEngineAdd,
+} from "./engineAdds";
 import { engineListMenu } from "./engineListMenu";
 import type { EngineListState } from "./EngineLists";
-import { engineCharts, enginePageItems } from "./enginePage";
-import { engineAsksOf } from "./enginePage";
+import {
+  engineAsksOf,
+  engineCharts,
+  engineFieldOpenPlan,
+  enginePageItems,
+  engineRecordRequiredFields,
+} from "./enginePage";
+import {
+  beginPickerSearch,
+  initialPickerSearch,
+  pickerSearchView,
+  settlePickerSearch,
+} from "./enginePickerSearch";
 import {
   engineClearSort,
   engineFilterChoices,
@@ -33,6 +55,7 @@ import {
   engineTabSearch,
 } from "./engineQuery";
 import { engineBack, engineFormBefore, engineStepSays, engineStepWay } from "./engineUndo";
+import { createEngineUploadTracker } from "./engineUploads";
 
 it("puts every record of every sample page on the phone once, under keys of its own", () => {
   for (const [name, page] of Object.entries(AVALON_ENGINE_SAMPLES)) {
@@ -864,4 +887,344 @@ it("keeps multi-list search in sync across rapid stacked edits, search changes, 
   expect(
     stackedItems.some((item) => item.kind === "empty" && item.list.id === "home.clients"),
   ).toBe(true);
+});
+
+describe("record conflict undo, nested linked adds, editable reach fields, picker search & uploads", () => {
+  it("uses authoritative server conflict values for Undo on retry and suppresses Undo for unverified fields", () => {
+    const edit: AvalonEngineDoable = {
+      id: "edit",
+      kind: "deals",
+      label: "Edit deal",
+      confirm: false,
+      asks: [
+        { name: "title", label: "Title", type: { _tag: "text" }, need: true, start: "A" },
+        { name: "notes", label: "Notes", type: { _tag: "text" }, need: false, start: "X" },
+        { name: "extra", label: "Extra", type: { _tag: "text" }, need: false, start: "D" },
+      ],
+    };
+    const row: AvalonEngineRow = {
+      id: "deals:1",
+      kind: "deals",
+      rev: 1,
+      title: "A",
+      cells: { title: "A", notes: "X", extra: "D" },
+      can: ["edit"],
+    };
+    const firstBefore = engineFormBefore({
+      doable: edit,
+      row,
+      label: "Changed",
+      stage: undefined,
+    })!;
+    // Attempt 1 edited overlapping `title` (colleague saved "B") and disjoint `notes` (still "X").
+    const over = avalonMergeEditConflict({
+      prev: null,
+      initialCells: firstBefore.row.cells,
+      commands: [{ do: "edit", id: "deals:1", rev: 1, with: { title: "C", notes: "Y" } }],
+      over: { rev: 2, by: "Rhea", cells: { title: "B" } },
+    });
+    const retryBefore = engineFormBefore({
+      doable: edit,
+      row,
+      over,
+      label: "Changed",
+      stage: undefined,
+    })!;
+    // Retrying with C and Y restores colleague's B and verified X, never stale A.
+    expect(
+      engineBack(
+        { do: "edit", id: "deals:1", rev: 2, with: { title: "C", notes: "Y" } },
+        retryBefore,
+        { _tag: "done", seq: 20, wrote: [{ id: "deals:1", kind: "deals", rev: 3 }] },
+      ),
+    ).toEqual([{ do: "edit", id: "deals:1", rev: 3, with: { title: "B", notes: "X" } }]);
+
+    // Adding an unverified field (`extra`) before retrying suppresses Undo so colleague edits aren't clobbered.
+    expect(
+      engineBack(
+        { do: "edit", id: "deals:1", rev: 2, with: { title: "C", extra: "F" } },
+        retryBefore,
+        { _tag: "done", seq: 21, wrote: [{ id: "deals:1", kind: "deals", rev: 3 }] },
+      ),
+    ).toBeNull();
+  });
+
+  it("locks concurrent nested linked adds, checks focus before pushing fallback, and cleans up on cancel/unmount", async () => {
+    const add = {
+      can: {
+        id: "add",
+        kind: "clients",
+        label: "New client",
+        confirm: false,
+        asks: [{ name: "name", label: "Name", type: { _tag: "text" as const }, need: true }],
+      },
+      title: "name",
+    };
+    const pending: Array<boolean> = [];
+    const pushed: Array<{ readonly token: string }> = [];
+    const picked: Array<string> = [];
+    let focused = true;
+    let mounted = true;
+    let resolveSend:
+      | ((
+          value:
+            | {
+                readonly _tag: "done";
+                readonly seq: number;
+                readonly wrote: ReadonlyArray<{
+                  readonly id: string;
+                  readonly kind: string;
+                  readonly rev: number;
+                }>;
+              }
+            | { readonly _tag: "unsent"; readonly say: string; readonly retry: boolean },
+        ) => void)
+      | null = null;
+    let sendCount = 0;
+
+    const controller = createEngineLinkedAddController({
+      owner: "form-1",
+      isBusy: () => false,
+      isMounted: () => mounted,
+      isFocused: () => focused,
+      onPendingChange: (next) => pending.push(next),
+      send: () => {
+        sendCount += 1;
+        return new Promise((resolve) => {
+          resolveSend = resolve;
+        });
+      },
+      pushForm: ({ token }) => pushed.push({ token }),
+      m: mSource,
+    });
+
+    // Start one-step add: locks immediately, blocking simultaneous second add.
+    const first = controller.run(add, "Acme", (part) => picked.push(part.id ?? ""));
+    expect(controller.isLocked()).toBe(true);
+    expect(pending).toEqual([true]);
+    await controller.run(add, "Second", (part) => picked.push(part.id ?? ""));
+    expect(sendCount).toBe(1);
+
+    // Delayed failure after user navigated away does NOT push a fallback form or leak callbacks.
+    focused = false;
+    resolveSend!({ _tag: "unsent", say: "Offline", retry: true });
+    await first;
+    expect(controller.isLocked()).toBe(false);
+    expect(pending).toEqual([true, false]);
+    expect(pushed).toEqual([]);
+    expect(pendingEngineAddCount()).toBe(0);
+
+    // Failure while focused pushes fallback form; cancelling cleans up the retained callback.
+    focused = true;
+    const second = controller.run(add, "Orbit", (part) => picked.push(part.id ?? ""));
+    resolveSend!({ _tag: "unsent", say: "Needs form", retry: false });
+    await second;
+    expect(pushed).toHaveLength(1);
+    const token = pushed[0]!.token;
+    expect(hasPendingEngineAdd(token)).toBe(true);
+    expect(controller.isLocked()).toBe(true);
+    expect(cancelEngineAdd(token)).toBe(true);
+    expect(hasPendingEngineAdd(token)).toBe(false);
+    expect(controller.isLocked()).toBe(false);
+
+    // Settling a pushed form delivers the record; unmounting disposes any remaining callbacks and ignores late resolves.
+    const third = controller.run(add, "Loom", (part) => picked.push(part.id ?? ""));
+    resolveSend!({ _tag: "unsent", say: "Needs form", retry: false });
+    await third;
+    expect(settleEngineAdd(pushed[1]!.token, { id: "clients:9", text: "Loom" })).toBe(true);
+    expect(picked).toEqual(["clients:9"]);
+
+    const fourth = controller.run(add, "Late", (part) => picked.push(part.id ?? ""));
+    mounted = false;
+    controller.dispose();
+    resolveSend!({
+      _tag: "done",
+      seq: 5,
+      wrote: [{ id: "clients:10", kind: "clients", rev: 1 }],
+    });
+    await fourth;
+    expect(picked).toEqual(["clients:9"]);
+    expect(pendingEngineAddCount()).toBe(0);
+  });
+
+  it("offers edit alongside open for populated reach/link fields and omits None on required inline choices", () => {
+    const context = {
+      now: Date.parse(`${AVALON_ENGINE_SAMPLE_TODAY}T06:00:00Z`),
+      locale: "en",
+      m: mSource,
+    };
+    const mapUrl = (q: string) => `https://maps.example/?q=${q}`;
+    const editableFields: ReadonlyArray<{
+      readonly column: AvalonEngineColumn;
+      readonly raw: AvalonEngineRow["cells"][string];
+    }> = [
+      {
+        column: {
+          name: "site",
+          label: "Website",
+          type: { _tag: "text", as: "web" },
+          worked: false,
+          editable: true,
+        },
+        raw: "acme.example",
+      },
+      {
+        column: {
+          name: "phone",
+          label: "Phone",
+          type: { _tag: "text", as: "phone" },
+          worked: false,
+          editable: true,
+        },
+        raw: "+1 555 0100",
+      },
+      {
+        column: {
+          name: "address",
+          label: "Address",
+          type: { _tag: "text", as: "address" },
+          worked: false,
+          editable: true,
+        },
+        raw: "123 Market St",
+      },
+      {
+        column: {
+          name: "client",
+          label: "Client",
+          type: { _tag: "link", kind: "clients", many: false },
+          worked: false,
+          editable: true,
+        },
+        raw: { _tag: "links", to: [{ id: "clients:1", title: "Acme" }] },
+      },
+    ];
+    for (const { column, raw } of editableFields) {
+      const cell = avalonCellLook(column, raw, context);
+      const editablePlan = engineFieldOpenPlan({ cell, raw, canEdit: true, mapUrl });
+      expect(editablePlan.opens.length, column.name).toBe(1);
+      expect(editablePlan.showEditAction, column.name).toBe(true);
+      const readOnlyPlan = engineFieldOpenPlan({ cell, raw, canEdit: false, mapUrl });
+      expect(readOnlyPlan.opens.length, column.name).toBe(1);
+      expect(readOnlyPlan.showEditAction, column.name).toBe(false);
+    }
+
+    const editDoable: AvalonEngineDoable = {
+      id: "edit",
+      kind: "tasks",
+      label: "Edit",
+      confirm: false,
+      asks: [
+        {
+          name: "priority",
+          label: "Priority",
+          need: true,
+          type: {
+            _tag: "choice",
+            of: [
+              { id: "high", label: "High" },
+              { id: "low", label: "Low" },
+            ],
+          },
+        },
+        {
+          name: "category",
+          label: "Category",
+          need: false,
+          type: { _tag: "choice", of: [{ id: "ops", label: "Ops" }] },
+        },
+      ],
+    };
+    const required = engineRecordRequiredFields(editDoable);
+    expect(required.has("priority")).toBe(true);
+    expect(required.has("category")).toBe(false);
+
+    const choices = [
+      { value: "high", label: "High" },
+      { value: "low", label: "Low" },
+    ];
+    const reqActions = avalonListPickActions({ choices, current: "high", needs: "Choose" });
+    expect(reqActions.map((one) => one.id)).toEqual(["pick:high", "pick:low"]);
+    expect(
+      avalonListPickSelection({
+        event: "nothing",
+        current: "high",
+        needs: "Choose",
+        disabled: false,
+      }),
+    ).toBeUndefined();
+
+    const optActions = avalonListPickActions({ choices, current: "high", needs: undefined });
+    expect(optActions.map((one) => one.id)).toEqual(["pick:high", "pick:low", "nothing"]);
+    expect(
+      avalonListPickSelection({
+        event: "nothing",
+        current: "high",
+        needs: undefined,
+        disabled: false,
+      }),
+    ).toBeNull();
+  });
+
+  it("hides stale picker matches during debounce/fetch and rejects superseded responses", () => {
+    let state = initialPickerSearch<ReadonlyArray<string>>();
+    state = beginPickerSearch("Al", 1);
+    state = settlePickerSearch(state, { query: "Al", generation: 1, data: ["Alice"] });
+    expect(pickerSearchView(state, "Al")).toEqual({ _tag: "ready", data: ["Alice"] });
+
+    // As soon as the user types "Bo" (before debounce fires), "Alice" is hidden behind reading.
+    expect(pickerSearchView(state, "Bo")).toEqual({ _tag: "reading" });
+
+    // New search starts at generation 2; late response from generation 1 or superseded retry is ignored.
+    state = beginPickerSearch("Bo", 2);
+    expect(pickerSearchView(state, "Bo")).toEqual({ _tag: "reading" });
+    state = settlePickerSearch(state, { query: "Al", generation: 1, data: ["Alice"] });
+    expect(pickerSearchView(state, "Bo")).toEqual({ _tag: "reading" });
+    state = settlePickerSearch(state, { query: "Bo", generation: 2, data: null });
+    expect(pickerSearchView(state, "Bo")).toEqual({ _tag: "failed" });
+
+    // Retry bumps generation to 3; a late failure from generation 2 cannot overwrite generation 3.
+    state = beginPickerSearch("Bo", 3);
+    state = settlePickerSearch(state, { query: "Bo", generation: 2, data: null });
+    expect(pickerSearchView(state, "Bo")).toEqual({ _tag: "reading" });
+    state = settlePickerSearch(state, { query: "Bo", generation: 3, data: ["Bob"] });
+    expect(pickerSearchView(state, "Bo")).toEqual({ _tag: "ready", data: ["Bob"] });
+  });
+
+  it("tracks upload ownership across remove/replace, partial claim on save, and late post-unmount disposal", () => {
+    const file = (id: string): AvalonAttachment => ({
+      type: "file",
+      id,
+      name: `${id}.pdf`,
+      mimeType: "application/pdf",
+      sizeBytes: 100,
+    });
+    const released: Array<ReadonlyArray<string>> = [];
+    const tracker = createEngineUploadTracker((items) => released.push(items.map((one) => one.id)));
+
+    const up1 = file("up-1");
+    const up2 = file("up-2");
+    const up3 = file("up-3");
+    const upLate = file("up-late");
+
+    // Upload up-1 and up-2; remove up-1 before save -> only up-1 is released immediately.
+    expect(tracker.track([up1, up2])).toEqual([up1, up2]);
+    tracker.releaseIds(["up-1"]);
+    expect(released).toEqual([["up-1"]]);
+    expect(tracker.pendingIds()).toEqual(["up-2"]);
+
+    // Upload up-3, save claiming ONLY up-2 (e.g. up-3 was replaced/unreferenced) -> up-3 is released, up-2 is filed.
+    tracker.track([up3]);
+    tracker.claim([up2], true);
+    expect(released).toEqual([["up-1"], ["up-3"]]);
+    expect(tracker.pendingIds()).toEqual([]);
+
+    // Unmount disposes tracker; any upload that resolves AFTER unmount is released immediately.
+    const up4 = file("up-4");
+    tracker.track([up4]);
+    tracker.dispose();
+    expect(released).toEqual([["up-1"], ["up-3"], ["up-4"]]);
+    expect(tracker.track([upLate])).toEqual([]);
+    expect(released).toEqual([["up-1"], ["up-3"], ["up-4"], ["up-late"]]);
+  });
 });

@@ -13,6 +13,7 @@ import type { AtomCommandResult } from "../../state/runtime.ts";
 import { avalonActDoes, makeAvalonEngineTaps } from "./act.ts";
 import { avalonActLeads } from "./spaceLook.ts";
 import {
+  avalonClearDateTime,
   avalonDraftValue,
   avalonFieldSent,
   avalonAmountCurrency,
@@ -20,6 +21,7 @@ import {
   avalonFormParts,
   avalonFormStart,
   avalonIsSwitch,
+  avalonMergeEditConflict,
   avalonFormTells,
   avalonFormTold,
   avalonPaidMyself,
@@ -687,5 +689,115 @@ describe("adding what a field points at", () => {
       false,
       false,
     ]);
+  });
+
+  it("clears the time portion from a date-time draft while preserving the date", () => {
+    expect(avalonClearDateTime("2026-12-23T14:30")).toBe("2026-12-23");
+    expect(avalonClearDateTime("2026-12-23")).toBe("2026-12-23");
+    expect(avalonClearDateTime("")).toBe("");
+    const due = { name: "due", type: { _tag: "date" as const, time: true }, need: true };
+    expect(avalonFieldSent(due, avalonClearDateTime("2026-12-23T14:30"))).toEqual({
+      ok: true,
+      value: "2026-12-23",
+    });
+  });
+
+  it("merges stale-edit conflict baselines for overlapping, disjoint, cleared, and unverified fields", () => {
+    const initial = { title: "A", note: "X", extra: "D" };
+    // Overlapping + disjoint fields in the same attempted edit: colleague changed `title` A -> B,
+    // left `note` untouched at X.
+    const first = avalonMergeEditConflict({
+      prev: null,
+      initialCells: initial,
+      commands: [{ do: "edit", id: "tasks:1", rev: 1, with: { title: "C", note: "Y" } }],
+      over: { rev: 2, by: "Rhea", cells: { title: "B" } },
+    });
+    expect(first.rev).toBe(2);
+    expect(first.cells).toEqual({ title: "B", note: "X" });
+    expect([...first.known].toSorted()).toEqual(["note", "title"]);
+
+    // Chained conflict: before retry succeeds, colleague changes `note` X -> X2 at rev 3.
+    const second = avalonMergeEditConflict({
+      prev: first,
+      initialCells: initial,
+      commands: [{ do: "edit", id: "tasks:1", rev: 2, with: { title: "C", note: "Y" } }],
+      over: { rev: 3, by: "Rhea", cells: { note: "X2" } },
+    });
+    expect(second.rev).toBe(3);
+    expect(second.cells).toEqual({ title: "B", note: "X2" });
+    expect([...second.known].toSorted()).toEqual(["note", "title"]);
+
+    // Undo restores authoritative rev-3 values (B, X2) when only verified fields are edited.
+    const fields = [
+      { name: "title", type: { _tag: "text" as const } },
+      { name: "note", type: { _tag: "text" as const } },
+      { name: "extra", type: { _tag: "text" as const } },
+    ];
+    const rowAtRev3 = {
+      id: "tasks:1",
+      kind: "tasks",
+      rev: 3,
+      title: "B",
+      cells: { ...initial, ...second.cells },
+      can: ["edit"],
+    };
+    expect(
+      avalonUndo({
+        command: { do: "edit", id: "tasks:1", rev: 3, with: { title: "C", note: "Y" } },
+        row: rowAtRev3,
+        rev: 4,
+        move: undefined,
+        known: second.known,
+        fields,
+      }),
+    ).toEqual([{ do: "edit", id: "tasks:1", rev: 4, with: { title: "B", note: "X2" } }]);
+
+    // Editing an unverified field (`extra`, never checked across rev 1 -> 3) suppresses Undo.
+    expect(
+      avalonUndo({
+        command: {
+          do: "edit",
+          id: "tasks:1",
+          rev: 3,
+          with: { title: "C", extra: "F" },
+        },
+        row: rowAtRev3,
+        rev: 4,
+        move: undefined,
+        known: second.known,
+        fields,
+      }),
+    ).toBeNull();
+
+    // Conflict with empty `over.cells` suppresses Undo completely.
+    const empty = avalonMergeEditConflict({
+      prev: null,
+      initialCells: initial,
+      commands: [{ do: "edit", id: "tasks:1", rev: 1, with: { title: "C" } }],
+      over: { rev: 2, by: "Rhea", cells: {} },
+    });
+    expect(empty.known.size).toBe(0);
+
+    // Explicit `null` in `row.cells` (e.g. colleague cleared a field) overrides stale `field.start`.
+    const editDoable: AvalonEngineDoable = {
+      id: "edit",
+      kind: "tasks",
+      label: "Edit",
+      confirm: false,
+      asks: [{ name: "note", label: "Note", type: { _tag: "text" }, need: false, start: "A" }],
+    };
+    const clearedRow = {
+      id: "tasks:1",
+      kind: "tasks",
+      rev: 2,
+      title: "T",
+      cells: { note: null },
+      can: ["edit"],
+    };
+    expect(avalonFormStart(editDoable, clearedRow)).toEqual({ note: "" });
+    expect(avalonFormCommand(editDoable, { note: "A" }, clearedRow)).toMatchObject({
+      ok: true,
+      command: { do: "edit", id: "tasks:1", rev: 2, with: { note: "A" } },
+    });
   });
 });
