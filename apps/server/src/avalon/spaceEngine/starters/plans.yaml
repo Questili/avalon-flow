@@ -230,6 +230,14 @@ roles:
         show: [what, sort, form, period, due, looks_after, notes, stage, late],
         do: [],
       }
+  # Runs the dates for the owners. Only an owner hides one.
+  dates_keeper:
+    dates:
+      {
+        see: "private = 'no'",
+        fixed: [private],
+        do: [add, edit, start, hand_over, file, skip, reopen],
+      }
   goals_keeper:
     goals:
       {
