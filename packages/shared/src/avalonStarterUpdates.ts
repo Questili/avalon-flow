@@ -2,6 +2,8 @@ import { msg } from "gt-i18n";
 
 type Update = readonly [revision: string, line: string | null];
 
+const MORE_CATEGORIES = msg("There are more categories, such as groceries, health and education.");
+
 /** Newest first. Prepend the definition's hash and what changed for people, or null for no visible change. */
 export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>>> = {
   bank: [
@@ -15,6 +17,7 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
   invoices: [["ad01c801dabc485a", null]],
   overview: [["c69c2147ed45d766", null]],
   plans: [
+    ["b413a14ce0880091", MORE_CATEGORIES],
     [
       "b2a0f0aff5ac5d88",
       msg("Adding a date asks only what, when and who. What was filed now says done."),
@@ -24,6 +27,7 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
   ],
   projects: [["71058b238bd628cb", null]],
   spending: [
+    ["333335b6fd37b643", MORE_CATEGORIES],
     [
       "8c82a4c425311b73",
       msg("Your team can add what they paid themselves, and you're asked to pay them back."),
