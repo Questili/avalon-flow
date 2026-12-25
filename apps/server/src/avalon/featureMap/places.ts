@@ -1266,7 +1266,7 @@ export const AVALON_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Under You, for the person the briefs are sent to (today the owner): the morning brief's days and time, and the afternoon check-in's and evening summary's time and on or off. These are the seeded check-ins, the same rows the chat moves and Scheduled lists. The morning brief comes on a quiet day too, always as a page; the evening summary only on a day with something to sum up. On Monday one page carries Avalon Flow's own figures, the first of the morning and weekly briefs.",
+    "note": "Under You, for the person the briefs are sent to (today the owner): the morning brief's days and time, and the afternoon check-in's and evening summary's time and on or off. These are the seeded check-ins, the same rows the chat moves and Scheduled lists. The morning brief comes on a quiet day too, as one line; the evening summary only on a day with something to sum up. On Monday one page carries Avalon Flow's own figures, the first of the morning and weekly briefs.",
     "form": true
   },
   {

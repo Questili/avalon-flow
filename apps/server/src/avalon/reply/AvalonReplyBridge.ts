@@ -11,6 +11,7 @@ import {
   AVALON_REPLY_FAILURE_KIND,
   AvalonAgentMessageBody,
   AvalonChatId,
+  AvalonEventId,
   AvalonChatError,
   RunId,
   AvalonEvent,
@@ -44,6 +45,7 @@ import {
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import { scheduledWake } from "../pulse/briefPage.ts";
+import { nothingElseToTell } from "../pulse/quietMorning.ts";
 import * as Duration from "effect/Duration";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -494,6 +496,7 @@ type Wake = {
   // A message steered into a notice wake-up makes it owe a reply in the same chat.
   lane: Lane;
   readonly startedByPerson: boolean;
+  readonly quietMorning?: boolean;
   readonly startingVoice: Lane["voice"];
   droppedReasons?: Set<"reply.quiet" | "reply.skipped">;
   readonly lock: Semaphore.Semaphore;
@@ -600,6 +603,8 @@ export class AvalonReplyBridge extends Context.Service<
       readonly attachments?: boolean;
       /** A quiet bills read Avalon queued: its files came by mail or earlier, not in this turn. */
       readonly bills?: boolean;
+      /** A morning check-in with nothing to tell. A turn resumed after a restart owes its page. */
+      readonly quietMorning?: boolean;
     }) => Effect.Effect<void>;
     /**
      * After the wake-up's run ends: posts what the live stream did not, then, when the lane
@@ -1097,10 +1102,31 @@ const make = Effect.gen(function* () {
       Effect.map((rows) => rows.map((row) => ({ id: row.id, title: row.title ?? "" }))),
       Effect.orElseSucceed(() => []),
     );
+  // A morning check-in the runner found nothing in, with nothing found since and no card left by the
+  // turn: its one line needs no page (`QUIET_CHECK_IN_RULE`).
+  const quietMorning = Effect.fn("AvalonReplyBridge.quietMorning")(function* (wake: Wake) {
+    if (wake.quietMorning !== true) return false;
+    const brief = yield* briefIn(wake, ["checkin-morning"]);
+    return (
+      brief !== undefined &&
+      (yield* waitingOn(wake)).length === 0 &&
+      (yield* nothingElseToTell({
+        orgId: wake.orgId,
+        eventId: AvalonEventId.make(brief.eventId),
+        chatId: wake.lane.chatId,
+        now: yield* Clock.currentTimeMillis,
+      }).pipe(Effect.provideService(SqlClient.SqlClient, sql)))
+    );
+  });
+  const quietLine = (wake: Wake, text: string) =>
+    text.trim().length > LINE_MAX || text.trim().includes("\n")
+      ? Effect.succeed(false)
+      : quietMorning(wake).pipe(Effect.orElseSucceed(() => false));
   const notePageMiss = Effect.fn("AvalonReplyBridge.notePageMiss")(
     function* (wake: Wake) {
       if (!(yield* scheduledWake(wake.orgId, wake.wakeupId, wake.lane))) return;
       if (!wake.replied || (yield* postedPage(wake))) return;
+      if (yield* quietMorning(wake)) return;
       yield* Effect.logWarning("Avalon scheduled turn posted no page", {
         orgId: wake.orgId,
         wakeupId: wake.wakeupId,
@@ -1937,7 +1963,7 @@ const make = Effect.gen(function* () {
                 };
               }
               // A schedule's text with no page goes back to the agent once (`SEND_REFUSALS`); one
-              // with files is already made.
+              // with files is already made, and a quiet morning's line needs none.
               if (
                 wake.pageAsked === undefined &&
                 wake.pageFailed === undefined &&
@@ -1948,7 +1974,8 @@ const make = Effect.gen(function* () {
                   Effect.orElseSucceed(() => false),
                 )) &&
                 (yield* pendingPages(wake)).length === 0 &&
-                !(yield* postedPage(wake))
+                !(yield* postedPage(wake)) &&
+                !(yield* quietLine(wake, input.text))
               ) {
                 wake.pageAsked = {
                   text: input.text,

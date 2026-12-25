@@ -220,8 +220,10 @@ import {
   OUTSIDE_NOT_LISTED_LINE,
   MAIL_DIGEST_LINE,
   MAIL_DIGEST_OWN_LINE,
+  MORNING_RULE,
   OUTSIDE_THREAD_LINE,
   PULSE_RULE,
+  QUIET_MORNING_RULE,
 } from "../../apps/server/src/avalon/pulse/prompt.ts";
 import { OWN_MESSAGE_REFUSALS } from "../../apps/server/src/avalon/chat/ownMessages.ts";
 import { WEEKLY_RULE } from "../../apps/server/src/avalon/pulse/weekly.ts";
@@ -1106,6 +1108,8 @@ const triggerHeader = (prompt: string, world?: McpToolUseCase["setup"]["world"])
         event.checkIn !== undefined ||
         (event._tag === "deferral.due" && event.subject?.type === "scheduled_task"),
     ),
+    // A case says the runner found the morning quiet by carrying the rule a quiet one gets.
+    quietMorning: prompt.includes("{{QUIET_MORNING_RULE}}"),
     mustSend: events.some(
       (event) =>
         (event._tag === "deferral.due" && event.subject?.type === "reminder") ||
@@ -1274,6 +1278,8 @@ export const fillAvalonRules = (prompt: string, world?: McpToolUseCase["setup"][
       ),
     )
     .replaceAll("{{WEEKLY_RULE}}", WEEKLY_RULE)
+    .replaceAll("{{MORNING_RULE}}", MORNING_RULE)
+    .replaceAll("{{QUIET_MORNING_RULE}}", QUIET_MORNING_RULE)
     .replaceAll("{{GROUP_RULES}}", avalonGroupRules)
     // The seat's rules as the prompt builder picks them, by the agent's domain.
     .replace(/\{\{SALES_RULES:([a-z-]+)\}\}/g, (_, domain: string) =>
