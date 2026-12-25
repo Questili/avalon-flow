@@ -213,6 +213,16 @@ export const makeSpaceHistory = () => {
     )) {
       if (!(isMove && name === about.kind) && !links.some((made) => made.kind === name)) continue;
       const added = new Map(some.map((item) => [item.id, item.rev]));
+      const sources =
+        repeats && name === about.kind
+          ? yield* sql<{
+              id: string;
+              repeat_of: string;
+            }>`SELECT id, repeat_of FROM avalon_engine_ids
+            WHERE org_id = ${one.org} AND repeat_of IS NOT NULL
+              AND ${sql.in("id", [...added.keys()])}`
+          : [];
+      const origin = new Map(sources.map((row) => [row.id, row.repeat_of]));
       const isAsAdded = (row: RawRow) => row.rev === added.get(row.id);
       const isMade = (row: RawRow) =>
         links.some(
@@ -220,10 +230,12 @@ export const makeSpaceHistory = () => {
         ) ||
         (name === about.kind &&
           repeats &&
-          // Changed since, only its day still tells that it is the next one.
-          (isAsAdded(row)
-            ? isNext({ f: row.cells as Rec["f"] })
-            : row.cells[kind.repeat!.on] === nextDay(kind, as)));
+          // Older hosts kept no source. For those, a change may have left only the day to go by.
+          (origin.has(row.id)
+            ? origin.get(row.id) === about.id
+            : isAsAdded(row)
+              ? isNext({ f: row.cells as Rec["f"] })
+              : row.cells[kind.repeat!.on] === nextDay(kind, as)));
       const open = yield* viewer.rows(name, { ids: [...added.keys()] });
       const isOpen = new Set(open.map(({ row }) => row.id));
       const shut = [...added.keys()].filter((id) => !isOpen.has(id));

@@ -738,7 +738,7 @@ export function likeness(c: C, s: State, sl: Slice, only?: Set<string>): string 
     const hasRepeat = Boolean(ck!.repeat?.every);
     for (const r of s.by[k]!) {
       if (only && !only.has(r.id)) continue;
-      out += `|${r.id}${r.stage}${hasPrev ? `^${r.prevStage ?? ""}` : ""}${hasRepeat ? `${r.repeated ? "R" : ""}${r.anchorDay ? `@${r.anchorDay}` : ""}` : ""}${r.undone ? "~" : ""}${r.cur}`;
+      out += `|${r.id}${r.stage}${hasPrev ? `^${r.prevStage ?? ""}` : ""}${hasRepeat ? `${r.repeated ? "R" : ""}${r.repeatOf ?? ""}${r.anchorDay ? `@${r.anchorDay}` : ""}` : ""}${r.undone ? "~" : ""}${r.cur}`;
       if (r.undone) continue;
       if (!ck!.d.posted)
         for (const f of blanks(ck!, r)) if (!live!.has(f.name)) out += `!${f.name}`;

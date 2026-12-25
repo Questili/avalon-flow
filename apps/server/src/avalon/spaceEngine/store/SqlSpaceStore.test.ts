@@ -25,6 +25,7 @@ import {
   type State,
 } from "../engine.ts";
 import { ANY, type C, type T } from "../lang.ts";
+import { makeMemoryStore } from "../service/memoryStore.ts";
 import type { Ahead, Cmd, Outcome, Raw, RawRow, Source, SpaceStore, Who } from "../types.ts";
 import { compileSources } from "../company.ts";
 import { makeSqlSpaceStore } from "./SqlSpaceStore.ts";
@@ -2219,6 +2220,22 @@ it.effect("finishing a task uses the next occurrence already entered by hand", (
       assert.lengthOf(wrote(done), 1);
     }
     assert.lengthOf((yield* store.list("org", owner, { kind: "tasks" }))!.rows, 2);
+    // Simulate an older host, which marked the source without storing its id on the successor.
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE avalon_engine_ids SET repeat_of = NULL WHERE org_id = 'org' AND id = 'tasks:2'`;
+    const again = wrote(
+      yield* act(store, "org", "lookalike", [
+        {
+          do: "add",
+          kind: "tasks",
+          as: "another",
+          with: { what: "Pay rent", due: "2027-01-31", repeat_every: "month" },
+        },
+        { do: "move", id: "$another", by: "finish" },
+      ]),
+    );
+    assert.lengthOf(again, 2);
+    assert.strictEqual((yield* store.record("org", owner, again[1]!.id))?.cells.due, "2027-02-28");
   }).pipe(Effect.provide(memory)),
 );
 
@@ -2309,5 +2326,115 @@ it.effect("an advance covers two invoices without spending the same balance twic
     assert.strictEqual((yield* balance())?.cells.unused, 0);
     wrote(yield* act(store, "org", "reverse", [{ do: "reverse", id: "payments:2" }]));
     assert.strictEqual((yield* balance())?.cells.unused, 80000);
+  }).pipe(Effect.provide(memory)),
+);
+
+it.effect.each(["memory", "sqlite"])(
+  "keeps lookalike monthly invoices, bills and tasks separate in %s",
+  (backend) =>
+    Effect.gen(function* () {
+      let today = "2027-01-01";
+      const sources = COMPANIES.work!;
+      const store =
+        backend === "memory"
+          ? makeMemoryStore({ sources, today: () => today })
+          : yield* makeSqlSpaceStore({ moment: () => Effect.succeed(`${today}T09:00`) });
+      if (backend === "sqlite") yield* published(store, "org", sources);
+      const every = { due: "2027-01-31", repeat_every: "month" };
+      const amounts = [100_000, 250_000];
+      wrote(
+        yield* act(store, "org", "start", [
+          { do: "add", kind: "clients", as: "client", with: { name: "Orbit" } },
+          ...amounts.flatMap((amount): Cmd[] => [
+            {
+              do: "add",
+              kind: "invoices",
+              with: { what: "Retainer", client: "$client", typed_total: amount, ...every },
+            },
+            { do: "add", kind: "expenses", with: { what: "Rent", amount, ...every } },
+            { do: "add", kind: "tasks", with: { what: "Pay rent", ...every } },
+          ]),
+        ]),
+      );
+      for (const n of [1, 2]) {
+        const commands: Cmd[] = [
+          { do: "move", id: `invoices:${n}`, by: "issue", with: { issued: today } },
+          { do: "move", id: `tasks:${n}`, by: "finish" },
+        ];
+        for (const request of [1, 2]) {
+          const done = yield* act(store, "org", `finish-${n}`, commands);
+          assert.include(done, { ok: true, repeat: request === 2 });
+        }
+        wrote(
+          yield* act(store, "org", `again-${n}`, [
+            { do: "move", id: `tasks:${n}`, by: "reopen" },
+            { do: "move", id: `tasks:${n}`, by: "finish" },
+          ]),
+        );
+      }
+      today = "2027-02-01";
+      const sweep = () =>
+        store.rounds("org", owner, {
+          ids: ["expenses:1", "expenses:2"],
+          via: "repeats",
+          since: NOW,
+        });
+      const first = yield* sweep();
+      assert.deepEqual(yield* sweep(), []);
+      const next = Effect.fnUntraced(function* (kind: string) {
+        const rows = (yield* store.list("org", owner, { kind }))!.rows;
+        return rows.filter((row) => row.cells.due === "2027-02-28");
+      });
+      assert.deepEqual((yield* next("invoices")).map((r) => r.cells.typed_total).sort(), amounts);
+      assert.deepEqual((yield* next("expenses")).map((r) => r.cells.amount).sort(), amounts);
+      assert.deepEqual(
+        (yield* next("tasks")).map((r) => r.cells.what),
+        ["Pay rent", "Pay rent"],
+      );
+      assert.lengthOf(first, 2);
+    }).pipe(Effect.provide(memory)),
+);
+
+it.effect("a manually entered draft covers one invoice with matching lines, never two", () =>
+  Effect.gen(function* () {
+    const store = yield* newStore;
+    yield* published(store, "org", COMPANIES.work!);
+    const bill = (as: string, due: string, rate: number): Cmd[] => [
+      {
+        do: "add",
+        kind: "invoices",
+        as,
+        with: {
+          what: "Retainer",
+          client: "$client",
+          bill_to_name: "Orbit",
+          repeat_every: "month",
+          due,
+        },
+      },
+      { do: "add", kind: "lines", with: { invoice: `$${as}`, what: "Support", rate } },
+    ];
+    wrote(
+      yield* act(store, "org", "open", [
+        { do: "add", kind: "clients", as: "client", with: { name: "Orbit" } },
+        ...bill("first", "2027-01-31", 100_000),
+        ...bill("second", "2027-01-31", 250_000),
+        ...bill("third", "2027-01-31", 250_000),
+        ...bill("manual", "2027-02-28", 250_000),
+      ]),
+    );
+    const issue = (id: string) =>
+      act(store, "org", id, [{ do: "move", id, by: "issue", with: { issued: "2027-01-01" } }]);
+    assert.lengthOf(wrote(yield* issue("invoices:1")), 3);
+    assert.lengthOf(wrote(yield* issue("invoices:2")), 1);
+    assert.lengthOf(wrote(yield* issue("invoices:3")), 3);
+    const rows = (yield* store.list("org", owner, { kind: "invoices" }))!.rows;
+    assert.deepEqual(
+      rows
+        .filter((r) => r.cells.due === "2027-02-28")
+        .map((r) => r.cells.total)
+        .sort(),
+      [100_000, 250_000, 250_000],
+    );
   }).pipe(Effect.provide(memory)),
 );

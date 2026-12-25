@@ -1130,7 +1130,9 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     if (!("ok" in answer)) return { id, rule: "no" in answer ? answer.rule : "same" };
     if (!answer.wrote.length) return [];
     yield* write(org, live, loader, state, answer, who, { via });
-    return answer.wrote.flatMap((rec) => (rec.id !== id || !rec.repeated ? [rec.id] : []));
+    return answer.wrote.flatMap((rec) =>
+      loader.recs.get(rec.id)?.rec.rev === rec.rev ? [] : [rec.id],
+    );
   });
   const rounds: SpaceStore["rounds"] = Effect.fn("SpaceStore.rounds")(function* (
     org,

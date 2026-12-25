@@ -184,7 +184,17 @@ kinds:
       one_match:
         {
           say: "Match a line to money in or money out, not both.",
-          is: "if(blank(income), blank(money_in) or blank(money_out), blank(money_in) and blank(money_out))",
+          is: "blank(money_in) or blank(money_out)",
+        }
+      income_or_payment:
+        {
+          say: "Match a line to income or a received payment, not both.",
+          is: "blank(income) or blank(money_in)",
+        }
+      income_or_expense:
+        {
+          say: "Match a line to income or an expense, not both.",
+          is: "blank(income) or blank(money_out)",
         }
 figures:
   in_the_bank: "sum(accounts.balance where type = 'account')"
@@ -779,6 +789,20 @@ examples:
           refuse:
             { add: explanations, with: { line: in_line, money_in: paid, money_out: rent_paid } },
           because: one_match,
+        }
+      - {
+          add: other_income,
+          as: gift,
+          with: { what: Gift, amount: 40000, received_on: 2026-12-08 },
+        }
+      - {
+          refuse: { add: explanations, with: { line: in_line, money_in: paid, income: gift } },
+          because: income_or_payment,
+        }
+      - {
+          refuse:
+            { add: explanations, with: { line: out_line, money_out: rent_paid, income: gift } },
+          because: income_or_expense,
         }
       - { add: explanations, with: { line: in_line, money_in: paid, sort: payment received } }
       - { add: explanations, with: { line: out_line, money_out: rent_paid, sort: expense } }

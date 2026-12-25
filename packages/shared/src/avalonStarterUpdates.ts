@@ -8,7 +8,7 @@ const MORE_CATEGORIES = msg("There are more categories, such as groceries, healt
 export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>>> = {
   bank: [
     [
-      "565ca74eebd242d3",
+      "73cbcb6dd86fad8f",
       msg("New accounts start today. Bookkeepers can match bank lines to income."),
     ],
     ["75bf576828a61791", null],

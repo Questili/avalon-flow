@@ -972,7 +972,7 @@ export const nextDay = (k: CKind, rec: Pick<Rec, "f" | "anchorDay">) => {
     ? nextRepeatDate(day, often, rec.anchorDay ?? dayOfMonth(day))
     : undefined;
 };
-/** Asks of a record whether it is the next of this one: on its day, and otherwise saying the same but for amounts. */
+/** Asks of a record whether it is the next of this one: on its day, with the same details and amounts. */
 export function nextTo(
   k: CKind,
   rec: Pick<Rec, "f" | "anchorDay">,
@@ -984,16 +984,56 @@ export function nextTo(
     other.f[k.repeat!.on] === next &&
     same.every((f) => !differs(other.f[f], rec.f[f]));
 }
-/** Whether somebody added the next of this one already. */
-const hasNext = (c: C, s: State, rec: Rec): boolean => {
-  const isNext = nextTo(c.kinds[rec.kind]!, rec);
-  return s.by[rec.kind]!.some((other) => !other.undone && other.cur === rec.cur && isNext(other));
+/** Match the parts that repeat, including quantities and prices. Their order and parent ids can differ. */
+const repeatParts = (c: C, s: State, rec: Rec): string[] =>
+  partsAgain(c, rec.kind).flatMap((part) => {
+    const link = part.part!.field;
+    const fields = nextLike(part).filter((name) => name !== link);
+    return holding(s.by[part.name]!, link, rec.id)
+      .filter((row) => !row.undone)
+      .map((row) =>
+        JSON.stringify([
+          part.name,
+          row.cur,
+          fields.map((name) => row.f[name]),
+          repeatParts(c, s, row),
+        ]),
+      )
+      .sort();
+  });
+
+/** One hand-entered occurrence can stand in for just one source, even across separate saves. */
+const enteredNext = (c: C, s: State, rec: Rec, day: string) => {
+  const k = c.kinds[rec.kind]!;
+  const isNext = nextTo(k, rec);
+  const records = s.by[rec.kind]!;
+  const on = k.repeat!.on;
+  const due = holding(records, on, day);
+  const matches = due.filter(
+    (row) => !row.undone && !row.repeatOf && row.cur === rec.cur && isNext(row),
+  );
+  if (!matches.length) return undefined;
+  const parts = repeatParts(c, s, rec);
+  const sameParts = (row: Rec) => !differs(parts, repeatParts(c, s, row));
+  const candidates = matches.filter(sameParts);
+  if (!candidates.length) return undefined;
+  // Older hosts marked the source but didn't name it on the next one. Reserve one match for each such source.
+  const claimed = new Set(due.map((row) => row.repeatOf));
+  const earlier = holding(records, on, rec.f[on] as string);
+  const reserved = earlier.filter(
+    (row) =>
+      row.repeated &&
+      !row.undone &&
+      !claimed.has(row.id) &&
+      row.cur === rec.cur &&
+      nextTo(k, row)(candidates[0]!) &&
+      sameParts(row),
+  ).length;
+  return candidates[reserved];
 };
 /** What the next one says just as this one does, whoever adds it. */
 export const nextLike = (k: CKind): string[] =>
-  Object.values(k.fields).flatMap((f) =>
-    ["text", "link", "person", "choice"].includes(f.ty.t) && isKept(k, f) ? [f.name] : [],
-  );
+  Object.values(k.fields).flatMap((f) => (f.ty.t !== "date" && isKept(k, f) ? [f.name] : []));
 
 /** Records decided in one stretch. */
 const TURN = 50;
@@ -1085,10 +1125,16 @@ export function* decideInTurns(
     if (!nextDate)
       return refusal(step, { no: "Use a positive repeat interval.", rule: "type", field: every! });
     const marked: Rec = { ...now, repeated: true };
-    if (hasNext(c, s, now)) {
-      s = put(s, marked, false);
-      const had = sent.get(now.id);
-      sent.set(now.id, had ? { ...had, rec: marked } : { step, fields: none, rec: marked });
+    const remember = (rec: Rec) => {
+      const had = sent.get(rec.id);
+      sent.set(rec.id, had ? { ...had, rec } : { step, fields: none, rec });
+    };
+    const entered = enteredNext(c, s, now, nextDate);
+    if (entered) {
+      const claimed = { ...entered, repeatOf: now.id };
+      s = put(put(s, marked, false), claimed, false);
+      remember(marked);
+      remember(claimed);
       return undefined;
     }
     const nextWith: Record<string, unknown> = { [on]: nextDate };
@@ -1114,7 +1160,7 @@ export function* decideInTurns(
       kind: string,
       given: Record<string, unknown>,
       kept: Record<string, Cell>,
-      more: Pick<Rec, "anchorDay"> = {},
+      more: Pick<Rec, "anchorDay" | "repeatOf"> = {},
     ) => {
       const cmd: Cmd = { do: "add", kind, with: given };
       const rd = draft(c, after, { ...who, owner: true }, cmd, made, kept);
@@ -1131,7 +1177,7 @@ export function* decideInTurns(
           ? { no: PLAIN, rule: "hidden" }
           : no,
       );
-    const spawned = add(k.name, nextWith, keptOf(marked), { anchorDay: anchor });
+    const spawned = add(k.name, nextWith, keptOf(marked), { anchorDay: anchor, repeatOf: now.id });
     if ("no" in spawned) return refusedBy(spawned);
     // Its parts come along as they were when they were still to do, and theirs.
     const along = [{ from: marked, to: spawned }];
@@ -1153,8 +1199,7 @@ export function* decideInTurns(
     if (isLast && run(cx(c, after, who.id), when!, spawned) === true) return undefined;
     s = after;
     if (as) names[as] = spawned.id;
-    const had = sent.get(marked.id);
-    sent.set(marked.id, had ? { ...had, rec: marked } : { step, fields: none, rec: marked });
+    remember(marked);
     for (const { rec, fields } of added) {
       made.add(rec.id);
       autoMade.add(rec.id);
@@ -1408,7 +1453,12 @@ export function* decideInTurns(
     const { rec } = one;
     if (!rec.repeated || rec.undone || made.has(rec.id)) continue;
     const isNext = nextTo(c.kinds[rec.kind]!, rec);
-    if (![...sent.values()].some(({ rec: o }) => o.undone && o.kind === rec.kind && isNext(o)))
+    if (
+      ![...sent.values()].some(
+        ({ rec: o }) =>
+          o.undone && o.kind === rec.kind && (o.repeatOf ? o.repeatOf === rec.id : isNext(o)),
+      )
+    )
       continue;
     const again: Rec = { ...rec, repeated: undefined };
     s = put(s, again, false);

@@ -664,10 +664,12 @@ export const makeMemoryStore = (options: {
           continue;
         }
         if (answer.wrote.length === 0) continue;
-        yield* write(room, answer, who, via);
         made.push(
-          ...answer.wrote.flatMap((rec) => (rec.id !== id || !rec.repeated ? [rec.id] : [])),
+          ...answer.wrote.flatMap((rec) =>
+            find(room.state, rec.id)?.rev === rec.rev ? [] : [rec.id],
+          ),
         );
+        yield* write(room, answer, who, via);
       }
       if (refused) return yield* new RepeatRefused({ ...refused, saved: made });
       return made;
