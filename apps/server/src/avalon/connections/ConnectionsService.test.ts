@@ -6361,16 +6361,42 @@ describe("a person's own key connection", () => {
           },
         });
         const sending = yield* connections.sendAsk(orgId, first).pipe(Effect.forkChild);
-        yield* Effect.promise(() => arrived.promise);
-        const removing = yield* connections
-          .remove(owner, ref)
-          .pipe(Effect.forkChild({ startImmediately: true }));
-        yield* Effect.yieldNow.pipe(Effect.repeat({ times: 100 }));
-        // The call is out: the removal waits for it rather than landing under it.
-        assert.isFalse(yield* removed, "removed while the call was out");
-        release.resolve();
-        yield* Fiber.join(sending);
-        yield* Fiber.join(removing);
+        let removing:
+          | Fiber.Fiber<
+              Effect.Success<ReturnType<typeof connections.remove>>,
+              Effect.Error<ReturnType<typeof connections.remove>>
+            >
+          | undefined;
+        yield* Effect.gen(function* () {
+          yield* Effect.promise(() => arrived.promise);
+          const removingRow = Promise.withResolvers<void>();
+          const tracer = Tracer.make({
+            span: (options) => {
+              if (options.name === "AvalonConnections.removeRow") removingRow.resolve();
+              return new Tracer.NativeSpan(options);
+            },
+          });
+          removing = yield* connections
+            .remove(owner, ref)
+            .pipe(Effect.withTracer(tracer), Effect.forkChild);
+          yield* Effect.promise(() => removingRow.promise);
+          // The call is out: the removal waits on the connection fence rather than landing under it.
+          assert.isFalse(yield* removed, "removed while the call was out");
+          release.resolve();
+          yield* Fiber.join(sending);
+          yield* Fiber.join(removing);
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => release.resolve()).pipe(
+              Effect.andThen(Fiber.join(sending).pipe(Effect.ignore)),
+              Effect.andThen(
+                Effect.suspend(() =>
+                  removing === undefined ? Effect.void : Fiber.join(removing).pipe(Effect.ignore),
+                ),
+              ),
+            ),
+          ),
+        );
         assert.isTrue(yield* removed);
         assert.strictEqual(yield* paid(), 1);
         // Once it is gone, a Confirm made before sends nothing.

@@ -8476,7 +8476,11 @@ const make = Effect.gen(function* () {
               );
         if (refused !== null)
           return yield* stop(
-            mailbox?.personId != null ? OWN_CONFIRM_ONLY : REFUSAL_WORDS.confirmSend,
+            refused === MONEY_CONFIRM
+              ? MONEY_CONFIRM
+              : mailbox?.personId != null
+                ? OWN_CONFIRM_ONLY
+                : REFUSAL_WORDS.confirmSend,
             false,
           );
         if (
@@ -8521,9 +8525,13 @@ const make = Effect.gen(function* () {
             `Avalon Flow couldn't read ${row.toolName}, so nothing was sent.`,
             false,
           );
-        yield* sql`UPDATE avalon_connection_asks SET dispatched_at = ${yield* Clock.currentTimeMillis}
+        const claimed = yield* sql<{ askId: string }>`UPDATE avalon_connection_asks
+          SET dispatched_at = ${yield* Clock.currentTimeMillis}
           WHERE org_id = ${orgId} AND ask_id = ${askId} AND state = 'sending'
-            AND dispatched_at IS NULL`;
+            AND dispatched_at IS NULL
+          RETURNING ask_id AS "askId"`;
+        if (claimed.length === 0)
+          return { _tag: "done" as const, outcome: { state: "sending" as const, reason: null } };
         return {
           _tag: "claimed" as const,
           row,
