@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { AVALON_ENGINE_FILES } from "@t3tools/client-runtime/avalon/engine/files";
 import {
@@ -29,6 +30,7 @@ import {
 } from "../../components/ui/dialog";
 import { Spinner } from "../../components/ui/spinner";
 import { AvalonCompanyDetailsDialog } from "../AvalonCompanyProfile";
+import { avalonClient } from "../avalonClient";
 import { avalonHookApp } from "../avalonHookApp";
 import { useAvalonOpenChat } from "../useAvalonOpenChat";
 import type { AvalonWorkTarget } from "../useAvalonWork";
@@ -108,6 +110,7 @@ function PrintDialogBody(props: {
   const [state, setState] = useState<PrintState>({ _tag: "loading" });
   const [mailing, setMailing] = useState(false);
   const [adding, setAdding] = useState(false);
+  const mayAdd = useAtomValue(avalonClient.companyProfileSet.permissionAtom(target.environmentId));
   const [mailError, setMailError] = useState<string | null>(null);
   const [shareNote, setShareNote] = useState<string | null>(null);
   const openChat = useAvalonOpenChat();
@@ -243,11 +246,13 @@ function PrintDialogBody(props: {
             {lacks === null ? null : (
               <Alert variant="warning">
                 <AlertDescription>{lacks}</AlertDescription>
-                <AlertAction>
-                  <Button size="xs" variant="outline" onClick={() => setAdding(true)}>
-                    {m(AVALON_PRINT_COPY.add)}
-                  </Button>
-                </AlertAction>
+                {mayAdd ? (
+                  <AlertAction>
+                    <Button size="xs" variant="outline" onClick={() => setAdding(true)}>
+                      {m(AVALON_PRINT_COPY.add)}
+                    </Button>
+                  </AlertAction>
+                ) : null}
               </Alert>
             )}
             {mailError === null ? null : (
