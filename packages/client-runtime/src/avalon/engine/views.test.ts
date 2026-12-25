@@ -1,6 +1,7 @@
 import type { AvalonEngineListBlock, AvalonEngineRow } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import { avalonAcceptedShows } from "./accepted.ts";
 import {
   avalonBoardDrop,
   avalonListCapabilities,
@@ -252,6 +253,21 @@ describe("lists & views helpers", () => {
     expect(avalonRangeRead("1,500", null)).toBe(1500);
     expect(avalonRangeRead("lots", null)).toBeUndefined();
     expect(avalonRangeText(15_000_000, "INR")).toBe("150000");
+  });
+});
+
+describe("the reader's own save", () => {
+  it("stands for a row until the page and every list have it", () => {
+    const row = { ...makeBlock(), rows: [{ id: "t1", rev: 3 } as AvalonEngineRow] };
+    const lists = [{ block: row, gone: new Set<string>() }];
+    const saved = { seq: 11, rev: 4 };
+    const shows = (seq: number, at = lists) =>
+      avalonAcceptedShows("t1", { on: true, saved }, seq, at);
+    expect(avalonAcceptedShows("t1", { on: true, saved: null }, 99, [])).toBe(false);
+    expect(shows(10, [])).toBe(false);
+    expect(shows(11)).toBe(false);
+    expect(shows(11, [{ block: row, gone: new Set(["t1"]) }])).toBe(true);
+    expect(shows(11, [])).toBe(true);
   });
 });
 
