@@ -79,7 +79,7 @@ const requireCurrentSchema = Effect.fn("avalon.chats.requireCurrentSchema")(func
     );
 });
 
-export const chooseOrg = Effect.fn("avalon.chats.chooseOrg")(function* (
+const chooseOrg = Effect.fn("avalon.chats.chooseOrg")(function* (
   requested: Option.Option<AvalonOrgId>,
 ) {
   const sql = yield* SqlClient.SqlClient;

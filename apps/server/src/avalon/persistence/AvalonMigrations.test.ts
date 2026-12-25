@@ -3384,10 +3384,7 @@ describe("Avalon migrations", () => {
   it.effect("K251 takes the lists that hold the bank's rows by the bank's name", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const { presetDefinition } = yield* Effect.promise(
-        () => import("../spaceEngine/movein/old/presets.testkit.ts"),
-      );
-      const preset = presetDefinition("expenses", "INR");
+      const preset = { name: "Expenses", fields: [{ key: "what", label: "What", type: "text" }] };
       const shapes: ReadonlyArray<
         readonly [
           string,

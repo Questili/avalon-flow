@@ -42,9 +42,6 @@ export const AvalonSpaceRegister = Schema.TemplateLiteral([
   AvalonListId,
 ]).check(Schema.isPattern(/^list:[a-z][a-z0-9_]{1,39}$/));
 export type AvalonSpaceRegister = typeof AvalonSpaceRegister.Type;
-const isSpaceRegister = Schema.is(AvalonSpaceRegister);
-export const avalonSpaceRegisterId = (list: string): string | null =>
-  isSpaceRegister(list) ? list.slice(5) : null;
 const AvalonSpaceBuiltin = Schema.Literals(AVALON_SPACE_LISTS);
 export const avalonSpaceIsBuiltin = Schema.is(AvalonSpaceBuiltin);
 export const AvalonSpaceList = Schema.Union([AvalonSpaceBuiltin, AvalonSpaceRegister]);

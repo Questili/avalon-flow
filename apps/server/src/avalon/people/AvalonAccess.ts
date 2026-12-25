@@ -112,8 +112,8 @@ export const ownerLevelAsked = Effect.fn("AvalonAccess.ownerLevelAsked")(functio
 
 /**
  * Whether no person started this turn: every event that woke it is a pulse Avalon queued by itself
- * (a fact, a head start, a follow-up draft), never a check-in the owner scheduled. Such a turn
- * prepares; the sinks below refuse what would commit money or post outside (`refuseAvalonOwn`).
+ * (a fact, a head start, a follow-up draft), never a check-in the owner scheduled. It posts no review
+ * (`postReview`); in a Space, what nobody asked for waits for a person's tap already.
  */
 export const avalonOwnTurn = Effect.fn("AvalonAccess.avalonOwnTurn")(
   function* (orgId: AvalonOrgId, agentId: string, wakeupId: string) {
@@ -128,30 +128,9 @@ export const avalonOwnTurn = Effect.fn("AvalonAccess.avalonOwnTurn")(
   Effect.mapError(toPersistenceSqlError("AvalonAccess.avalonOwnTurn")),
 );
 
-/** What a sink answers an agent in a turn no person started (`avalonOwnTurn`). */
-export const AVALON_OWN_REFUSAL = {
-  number:
-    "No person started this turn, so Avalon Flow issues and voids nothing in it: leave the entry ready and tell the owner it waits on them.",
-  payment:
-    "No person started this turn, so Avalon Flow records and takes back no payment in it: tell the owner what you found and leave the payment to them.",
-  review:
-    "No person started this turn, so Avalon Flow posts no review in it: send the review to the owner with avalon_send and leave posting it to them.",
-} as const;
-
-/** Refuses an agent's write in a turn no person started; anyone else's passes. */
-export const refuseAvalonOwn = Effect.fn("AvalonAccess.refuseAvalonOwn")(function* (
-  orgId: AvalonOrgId,
-  writer: {
-    readonly actor: { readonly _tag: string; readonly agentId?: string };
-    readonly wakeupId?: string | undefined;
-  },
-  message: string,
-) {
-  if (writer.actor._tag !== "agent" || writer.actor.agentId === undefined) return;
-  if (writer.wakeupId === undefined) return;
-  if (yield* avalonOwnTurn(orgId, writer.actor.agentId, writer.wakeupId))
-    return yield* new AvalonChatError({ reason: "not_allowed", message });
-});
+/** What an agent is told when it would post a review in such a turn. */
+export const OWN_TURN_REVIEW_REFUSAL =
+  "No person started this turn, so Avalon Flow posts no review in it: send the review to the owner with avalon_send and leave posting it to them.";
 
 /** The org's owner-level people. */
 export const ownerLevelPeople = Effect.fn("AvalonAccess.ownerLevelPeople")(function* (

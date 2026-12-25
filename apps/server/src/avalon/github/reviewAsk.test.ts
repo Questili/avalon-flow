@@ -107,7 +107,7 @@ import {
   PULL_REFUSAL,
 } from "./reviewAsk.ts";
 const { DIFF_CAP } = GitHubWatch;
-import { AVALON_OWN_REFUSAL } from "../people/AvalonAccess.ts";
+import { OWN_TURN_REVIEW_REFUSAL } from "../people/AvalonAccess.ts";
 
 /**
  * Ambermill (invented): Rhea owns it and the GitHub login Avalon watches with; Dev, Zoya and Meera
@@ -1634,7 +1634,7 @@ it.effect(
       yield* runReview(event.eventId);
       const refused = yield* post;
       assert.isFalse(refused.ok);
-      assert.strictEqual(refused.value.message, AVALON_OWN_REFUSAL.review);
+      assert.strictEqual(refused.value.message, OWN_TURN_REVIEW_REFUSAL);
       assert.lengthOf(github.world.reviews, 0);
       yield* end("completed");
 

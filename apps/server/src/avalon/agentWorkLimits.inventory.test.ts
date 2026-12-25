@@ -168,7 +168,6 @@ const exceptions: Readonly<Record<string, string>> = {
   "spaceEngine/brief/brief.ts": "WEEKLY_CAP",
   "spaceEngine/build/buildStudio.ts": "MAX_SANDBOXES MAX_PREV_BODIES ADD_TRIES",
   "spaceEngine/build/tools.ts": "FOUND_PER_KIND",
-  "spaceEngine/movein/backup.ts": "ALL_AT_ONCE",
   "spaceEngine/checker/process.ts": "CHECKER_LIMITS",
   "spaceEngine/history/service.ts": "DEFAULT_LIMIT MAX_LIMIT",
   "spaceEngine/live/stream.ts": "BURST_MAX MAX_RECORDS_NAMED CACHE_CAP",
@@ -177,11 +176,6 @@ const exceptions: Readonly<Record<string, string>> = {
   // How long one question of a page may take while a person waits: an agent's reads have no limit.
   "spaceEngine/store/readTurns.ts": "SCREEN_LIMIT",
   "spaceEngine/transfer/exportCsv.ts": "MAX_EXPORT_BYTES",
-  // The old code the one-time move into Spaces reads with; it goes with the move.
-  "spaceEngine/movein/old/AvalonRecords.ts": "MOVE_ROWS_CAP",
-  "spaceEngine/movein/old/deals.ts": "CONCERN_LABEL_MAX AVALON_DEAL_CONCERNS_CAP",
-  "spaceEngine/movein/old/moneyAnswers.ts": "REPEATS_PER_ENTRY",
-  "spaceEngine/movein/old/moneyViews.ts": "DATES_CAP SUGGESTED_CAP",
 };
 
 const wired = [

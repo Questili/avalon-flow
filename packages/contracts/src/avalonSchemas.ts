@@ -9,7 +9,7 @@ export const avalonEntityId = <Brand extends string>(
 export const AvalonRequestId = TrimmedNonEmptyString.check(Schema.isMaxLength(120));
 
 export const AvalonPageCursor = Schema.String.check(Schema.isMaxLength(200));
-export const AVALON_PAGE_CAP = 100;
+const AVALON_PAGE_CAP = 100;
 export const AvalonPageInputFields = {
   cursor: Schema.optional(AvalonPageCursor),
   limit: Schema.optional(

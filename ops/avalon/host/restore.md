@@ -60,7 +60,7 @@ What `restore.sh` checks before stopping services or touching live files:
 
 Exit codes:
 
-- `0`: restore succeeded and `health.sh` passed (`Restore succeeded. Health: OK.`).
+- `0`: restore succeeded and `health.sh` passed (`Restore succeeded. Health: OK.`), or services were left stopped: you gave `--no-start`, or the backup is from before the lists moved into Spaces. Then run the command it prints before you start anything.
 - `3`: restore succeeded, but `health.sh` reported remaining checks (`Restore succeeded. Health says: ...`) — expected on a brand-new host until the items below are re-supplied.
 - `1`: restore failed; the server is running again on the previous data unless the message says otherwise.
 - `2`: invalid arguments.

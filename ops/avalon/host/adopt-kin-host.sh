@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Moves a host set up while Avalon was named Kin onto today's names and its lists into Spaces, once, in
-# one stop. Run as root from the root-owned clone, checked out at the release the check passed:
+# one stop. Run as root from the root-owned clone, checked out at LAST_TO_MOVE in update.sh:
 #
 #   sudo /root/avalon-ops/ops/avalon/host/adopt-kin-host.sh --rehearse         builds the release and tries
 #                                                       the move on a copy, beside the running server

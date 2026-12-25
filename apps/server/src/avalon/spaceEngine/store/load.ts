@@ -61,7 +61,7 @@ const linksIn = (value: unknown): ReadonlyArray<string> =>
       : [];
 const kindOf = (id: string) => (id.includes(":") ? kindOfId(id) : "");
 
-export const columnsOf = (table: KindTable) =>
+const columnsOf = (table: KindTable) =>
   [...table.live.values()].map((column) => {
     const at = columnOf(column.field);
     const text =
@@ -70,7 +70,7 @@ export const columnsOf = (table: KindTable) =>
         : `t.${at}`;
     return `${text} AS ${at}`;
   });
-export const fieldsOf = (table: KindTable, row: Readonly<Record<string, unknown>>) => {
+const fieldsOf = (table: KindTable, row: Readonly<Record<string, unknown>>) => {
   const f: Record<string, Raw> = {};
   for (const [name, column] of table.live) {
     const value = row[columnOf(column.field)];

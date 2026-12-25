@@ -1,4 +1,4 @@
-import { isCalendarDay, type AvalonCurrencyRate, type AvalonOrgId } from "@t3tools/contracts";
+import { isCalendarDay } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -13,7 +13,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { EgressRefused } from "../connections/EgressGuard.ts";
 import { DAY_MS, HOUR_MS } from "../durations.ts";
-import { typedRates } from "./companyProfile.ts";
 import { fixedPointRate } from "./rateText.ts";
 import { iso } from "./recordRows.ts";
 
@@ -299,53 +298,6 @@ const crossRate = (perEurHome: string, perEurOther: string) => {
   const part = (micros % 1_000_000n).toString().padStart(6, "0").replace(/0+$/, "");
   return `${micros / 1_000_000n}${part === "" ? "" : `.${part}`}`;
 };
-
-/** A rate an estimate can use, and whose it is. */
-export type EffectiveRate = AvalonCurrencyRate & { readonly basis: "mine" | "reference" };
-
-/**
- * The rate for each currency an estimate dated `day` uses: the one a person typed, else, while the
- * company has reference rates on, the newest stored day up to `day` holding both currencies. For an
- * ended month, `monthEnded` (when it ended) keeps out any day fetched after, so it never changes.
- * `held` says the host holds a reference day for `home` that the estimate could have used.
- */
-export const effectiveRates = Effect.fn("ReferenceRates.effectiveRates")(function* (
-  orgId: AvalonOrgId,
-  home: string,
-  currencies: Iterable<string>,
-  day: string,
-  monthEnded?: number,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const company = yield* typedRates(orgId);
-  const before = (alias: string) =>
-    monthEnded === undefined ? sql`` : sql`AND ${sql(alias)}.fetched_at < ${monthEnded}`;
-  const held =
-    company.autoRates &&
-    (yield* sql`SELECT 1 FROM avalon_reference_rates h
-      WHERE h.source = ${SOURCE} AND h.currency = ${home} AND h.day <= ${day} ${before("h")}
-      LIMIT 1`).length > 0;
-  const rates: Array<EffectiveRate> = [];
-  for (const currency of new Set(currencies)) {
-    if (currency === home) continue;
-    const mine = company.rates.find((one) => one.currency === currency);
-    if (mine !== undefined) {
-      rates.push({ ...mine, basis: "mine" });
-      continue;
-    }
-    if (!held) continue;
-    const [row] = yield* sql<{ day: string; other: string; home: string }>`
-      SELECT o.day, o.per_eur AS other, h.per_eur AS home FROM avalon_reference_rates o
-      JOIN avalon_reference_rates h ON h.source = o.source AND h.day = o.day
-        AND h.currency = ${home} ${before("h")}
-      WHERE o.source = ${SOURCE} AND o.currency = ${currency} AND o.day <= ${day} ${before("o")}
-      ORDER BY o.day DESC LIMIT 1`;
-    const rate = row === undefined ? undefined : crossRate(row.home, row.other);
-    if (row !== undefined && rate !== undefined)
-      rates.push({ currency, rate, asOf: row.day, basis: "reference" });
-  }
-  return { rates, held };
-});
 
 /**
  * What a company's profile shows of the reference rates: the newest day's rate into `home` for

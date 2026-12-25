@@ -445,8 +445,6 @@ const MONEY_PATTERNS = [
   new RegExp(`\\b(?:(?:${NUMBER_WORDS})[\\s-]+(?:and[\\s-]+)?)+${MONEY_WORDS}`, "iu"),
   new RegExp(`${MONEY_BEFORE}\\s?(?:${NUMBER_WORDS})\\b`, "iu"),
 ];
-/** Text that states an amount of money, which a Work title never may (an entry's amount field does). */
-export const mentionsMoney = (text: string) => MONEY_PATTERNS.some((pattern) => pattern.test(text));
 const SENSITIVE_PATTERNS = [
   ...MONEY_PATTERNS,
   // Bank details: IBAN and IFSC shapes, a bank's code, an account number, or any long run of digits.

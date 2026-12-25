@@ -19,7 +19,7 @@ export const prefixEnd = (prefix: string) => {
  * Kept short keys for records brought over from older tables or pinned by callers (E17).
  * Created lazily outside migrations so this module owns its own storage.
  */
-export const ensureKeysTable = Effect.fn("SpaceSearch.ensureKeysTable")(function* () {
+const ensureKeysTable = Effect.fn("SpaceSearch.ensureKeysTable")(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`CREATE TABLE IF NOT EXISTS avalon_engine_keys (
     org_id TEXT NOT NULL REFERENCES avalon_engine_companies(org_id),

@@ -72,9 +72,6 @@
         "src/claude-history-worker.ts!",
         // The server reads these scripts as text and embeds them in the CLI bundle.
         "src/**/*.raw.{js,mjs,cjs}!",
-        // The one-time move out of the old company pages keeps its own copy of their readers whole,
-        // and goes in one piece once every company has moved.
-        "src/avalon/spaceEngine/movein/**/*.ts",
         // Run by hand when a starter Space changes; its answers are passes.json.
         "src/avalon/spaceEngine/starters/makePasses.ts",
         "scripts/cli.ts",

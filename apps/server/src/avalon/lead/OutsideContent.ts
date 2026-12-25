@@ -1133,13 +1133,6 @@ export const inheritOutside = Effect.fn("AvalonOutsideContent.inherit")(function
 });
 
 const followsKey = (wakeupId: string) => `follows:${wakeupId}`;
-/** Whether the turn started from an outside read it did not make itself (`inheritOutside`). */
-export const followsOutsideRead = Effect.fn("AvalonOutsideContent.followsOutsideRead")(function* (
-  orgId: AvalonOrgId,
-  wakeupId: string,
-) {
-  return (yield* storedStamp(orgId, followsKey(wakeupId))) !== undefined;
-});
 
 const PAGES_TURNS = 200;
 const URL_TOKEN = /(?:^|[\s([<>"'`“‘«*_~])(https?:\/\/[^\s<>'"`“”‘’»]+)/gi;
