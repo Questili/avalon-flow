@@ -88,7 +88,8 @@ export function avalonRefreshTriggers(
       const floor = floors.get(environmentId) ?? 0;
       const moved = avalonRefreshMoved(heard.get(key), held?.[topic], held?.boot, floor);
       if (moved !== undefined) heard.set(key, moved);
-      return moved?.moves ?? floor;
+      // Until the host says again, the floor waits: said now, its first revision would move nothing.
+      return moved?.moves ?? Option.getOrElse(get.self<number>(), () => 0);
     }).pipe(Atom.withLabel(`${AVALON_REFRESHES_LABEL}:${topic}:moves:${environmentId}`));
   });
   /** Sessions after the first on a host that can't resume; 0 on one that can. */

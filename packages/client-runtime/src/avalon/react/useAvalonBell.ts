@@ -12,20 +12,17 @@ import { avalonReread } from "./avalonHookApp.ts";
 const NOTHING_ASKED = Atom.make(null);
 const NOBODY: ReadonlySet<never> = new Set();
 
-interface AvalonFresh {
-  readonly looking: boolean;
-  readonly seqs: ReadonlySet<number>;
-}
-
-/** What to mark as new: all that was unread since they began to look. The same object if unmoved. */
+/**
+ * What stays marked as new once read: all that was unread while they look, and nothing once they
+ * don't, as what they saw may not be marked read yet. The same set if unmoved.
+ */
 export function avalonFreshNews(
-  held: AvalonFresh,
+  held: ReadonlySet<number>,
   looking: boolean,
   unread: ReadonlyArray<number>,
-): AvalonFresh {
-  const kept = held.looking && !looking ? NOBODY : held.seqs;
-  if (looking === held.looking && unread.every((seq) => kept.has(seq))) return held;
-  return { looking, seqs: new Set([...kept, ...unread]) };
+): ReadonlySet<number> {
+  if (!looking) return NOBODY;
+  return unread.every((seq) => held.has(seq)) ? held : new Set([...held, ...unread]);
 }
 
 /** How many this person hasn't read. */
@@ -65,7 +62,7 @@ export function useAvalonHome(
   },
 ) {
   const [pages, setPages] = useState(1);
-  const [held, setHeld] = useState<AvalonFresh>({ looking: input.looking, seqs: NOBODY });
+  const [held, setHeld] = useState<ReadonlySet<number>>(NOBODY);
   const [open, setOpen] = useState<ReadonlySet<string>>(NOBODY);
   const shown = useAtomValue(client.shown(target, pages));
   const retry = useAtomRefresh(
@@ -83,13 +80,13 @@ export function useAvalonHome(
     if (upTo !== null) markRead(upTo);
   }, [upTo]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a phone's tab stays mounted once left, so leaving it is only heard of here
-  useEffect(() => () => setHeld((last) => ({ ...last, seqs: NOBODY })), []);
+  useEffect(() => () => setHeld(NOBODY), []);
   const { asked, told } = avalonAskedNews(input.waits.asked, shown.items ?? []);
   return {
     ...avalonHomeParts(input.waits.items, open, told, input.waits.bySpace),
     asked,
     end: shown.end,
-    isFresh: (seq: number) => fresh.seqs.has(seq),
+    isFresh: (seq: number) => fresh.has(seq) || unread.includes(seq),
     /** Shows a fold's rows too. */
     unfold: (key: string) => setOpen(new Set([...open, key])),
     /** Reads the next page, or the one that failed again. */

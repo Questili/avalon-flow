@@ -163,12 +163,21 @@ describe("avalonRefreshTriggers", () => {
     expect(kept(target)).toEqual(["0:0", true]);
 
     await ends.end(target.environmentId, "sign_out");
-    expect(kept(target)).toEqual(["2:1", null]);
+    expect(kept(target)).toEqual(["2:0", null]);
     expect(kept(other)).toEqual(["0:0", true]);
-    // A read still on screen hears the next revision, though it is the first since the end.
-    heard({ memory: 2, boot: "a" });
-    expect(registry.get(memory)).not.toBe(before);
+    // A read still on screen hears the first revision since the end, not the wait for it.
     registry.set(revisions, AsyncResult.initial(true));
+    expect(registry.get(memory)).toBe(before);
+    heard({ memory: 2, boot: "a" });
+    expect(registry.get(memory)).toBe("0:1");
     watched();
+    // So does one shown again while the host has yet to answer.
+    await ends.end(target.environmentId, "sign_out");
+    registry.set(revisions, AsyncResult.initial(true));
+    const again = registry.mount(memory);
+    const waiting = registry.get(memory);
+    heard({ memory: 3, boot: "a" });
+    expect(registry.get(memory)).not.toBe(waiting);
+    again();
   });
 });

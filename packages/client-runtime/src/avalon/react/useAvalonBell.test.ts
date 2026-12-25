@@ -5,17 +5,18 @@ import { expect, it } from "vite-plus/test";
 import { avalonFreshNews, rereadAvalonHome } from "./useAvalonBell.ts";
 
 it("news stays new for the whole visit, and no longer on the next one", () => {
-  const came = avalonFreshNews({ looking: true, seqs: new Set() }, true, [1]);
+  const came = avalonFreshNews(new Set(), true, [1]);
   // Marked read on the host while they look.
   const read = avalonFreshNews(came, true, []);
-  expect([...read.seqs]).toEqual([1]);
-  expect(avalonFreshNews(read, true, [])).toBe(read);
+  expect([...read]).toEqual([1]);
 
-  const left = avalonFreshNews(read, false, []);
-  expect([...left.seqs]).toEqual([]);
-  // What comes while they are away is new when they are back.
-  const back = avalonFreshNews(avalonFreshNews(left, false, [2]), true, [2]);
-  expect([...back.seqs]).toEqual([2]);
+  // They leave before the host has marked 2 as read, which it then does while 3 comes.
+  const more = avalonFreshNews(read, true, [2]);
+  expect([...more]).toEqual([1, 2]);
+  const left = avalonFreshNews(more, false, [2]);
+  const away = avalonFreshNews(left, false, [3]);
+  expect(away).toBe(left);
+  expect([...avalonFreshNews(away, true, [3])]).toEqual([3]);
 });
 
 it("a pull on Home reads the Space waits and the bell again, each only where it can be read", async () => {

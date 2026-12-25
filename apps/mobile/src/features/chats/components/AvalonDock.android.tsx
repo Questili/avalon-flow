@@ -1,6 +1,6 @@
 import { useMessages } from "gt-react-native";
 import { useEffect, useState } from "react";
-import { Keyboard, View, useWindowDimensions } from "react-native";
+import { Keyboard, TextInput, View, useWindowDimensions } from "react-native";
 import { KeyboardEvents, useKeyboardState } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -28,7 +28,13 @@ export function AvalonDock<Tab extends string = AvalonPhoneDockTab>(props: Avalo
   const [keyboardSuspect, setKeyboardSuspect] = useState(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to app resumes and native keyboard reports
   useEffect(
-    () => followAvalonDockKeyboard(KeyboardEvents, subscribeAppActive, setKeyboardSuspect),
+    () =>
+      followAvalonDockKeyboard(
+        KeyboardEvents,
+        subscribeAppActive,
+        () => Boolean(TextInput.State.currentlyFocusedInput()),
+        setKeyboardSuspect,
+      ),
     [],
   );
   const { themeVariables: colors } = useAppearancePreferences();
