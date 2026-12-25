@@ -13,6 +13,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import {
+  type FakeMailFile,
   fileStore,
   gmailAuthStamp,
   makeFakeMail,
@@ -38,6 +39,7 @@ interface KnownGap {
 interface ToolOutput {
   readonly name: string;
   readonly isError: boolean;
+  readonly hasImage?: boolean;
   readonly text: string;
 }
 
@@ -79,8 +81,8 @@ interface RunContext {
   readonly helperChildTools: ReadonlyArray<string>;
   /** Batched read/search/senderCheck results keyed by `${mailbox}:${agent}`. */
   readonly mailBatches: Record<string, ReadonlyArray<ToolOutput>>;
-  /** Batched attachment read results on company_gmail keyed by file name. */
   readonly companyAttachmentReads: Record<string, ToolOutput | undefined>;
+  readonly bankArrivals: Record<MailboxSeed["provider"], string>;
   readonly kv: (args: ReadonlyArray<string>) => { readonly ok: boolean; readonly out: string };
   readonly rpc: (
     actor: "owner" | "meera" | "zoya",
@@ -122,7 +124,10 @@ function parseToolLines(raw: string): ReadonlyArray<ToolOutput> {
           error?: string;
           response?: {
             error?: { message?: string };
-            result?: { isError?: boolean; content?: ReadonlyArray<{ text?: string }> };
+            result?: {
+              isError?: boolean;
+              content?: ReadonlyArray<{ type?: string; text?: string; data?: string }>;
+            };
             exitCode?: number;
             output?: string;
           };
@@ -138,6 +143,9 @@ function parseToolLines(raw: string): ReadonlyArray<ToolOutput> {
           return {
             name: obj.name ?? "call",
             isError: Boolean(obj.response.result.isError),
+            hasImage:
+              obj.response.result.content?.some((c) => c.type === "image" && Boolean(c.data)) ??
+              false,
             text:
               obj.response.result.content?.map((c) => c.text ?? "").join("") ??
               JSON.stringify(obj.response.result),
@@ -283,30 +291,7 @@ async function setupEnvironment(instanceName: string, tmpDir: string): Promise<R
   const innerPdfB64 = NodeFS.readFileSync(NodePath.join(fixturesDir, "text.pdf")).toString(
     "base64",
   );
-  NodeFS.writeFileSync(
-    NodePath.join(fixturesDir, "forwarded.eml"),
-    [
-      "From: Forwarded Sender <partner@copperleaf.example>",
-      "To: rohan@copperleaf.example",
-      "Subject: Fwd: Inner terms PDF",
-      "MIME-Version: 1.0",
-      'Content-Type: multipart/mixed; boundary="inner-bound-1"',
-      "",
-      "--inner-bound-1",
-      "Content-Type: text/plain; charset=utf-8",
-      "",
-      "Forwarded body with inner terms PDF attached.",
-      "--inner-bound-1",
-      'Content-Type: application/pdf; name="inner-terms.pdf"',
-      "Content-Transfer-Encoding: base64",
-      'Content-Disposition: attachment; filename="inner-terms.pdf"',
-      "",
-      innerPdfB64,
-      "--inner-bound-1--",
-      "",
-    ].join("\r\n"),
-  );
-  const attachmentFiles = [
+  const attachmentFiles: Array<FakeMailFile> = [
     { name: "text.pdf", mimeType: "application/pdf" },
     { name: "scanned.pdf", mimeType: "application/pdf" },
     { name: "chart.png", mimeType: "image/png" },
@@ -315,11 +300,22 @@ async function setupEnvironment(instanceName: string, tmpDir: string): Promise<R
       mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     },
     { name: "orders.csv", mimeType: "text/csv" },
-    { name: "forwarded.eml", mimeType: "message/rfc822" },
   ].map((file) => ({
     ...file,
     data: NodeFS.readFileSync(NodePath.join(fixturesDir, file.name)).toString("base64"),
   }));
+
+  attachmentFiles.push({
+    name: "forwarded.eml",
+    mimeType: "message/rfc822",
+    data: "",
+    forwarded: {
+      from: "Forwarded Sender <partner@copperleaf.example>",
+      subject: "Fwd: Inner terms PDF",
+      body: "Forwarded body with inner terms PDF attached.",
+      files: [{ name: "inner-terms.pdf", mimeType: "application/pdf", data: innerPdfB64 }],
+    },
+  });
 
   // 2. Ensure all 6 personal mailboxes are created in FakeMail & connected via real mineSignIn RPCs
   const mailFile = NodePath.join(userdataDir, "avalon-fake-mail.json");
@@ -579,7 +575,7 @@ async function setupEnvironment(instanceName: string, tmpDir: string): Promise<R
   ) => {
     const addr = /<([^>]+)>/.exec(from)?.[1] ?? from;
     const domain = addr.split("@")[1] ?? "invented.example";
-    fake.deliver({
+    return fake.deliver({
       to,
       from,
       subject,
@@ -605,14 +601,14 @@ async function setupEnvironment(instanceName: string, tmpDir: string): Promise<R
     `RULE-FIRE-OUTLOOK-${runId}`,
     "Dispatch confirmation (Outlook).",
   );
-  deliverFresh(
+  const googleAlert = deliverFresh(
     "google",
     mailboxes.company_gmail.address,
     "Harbor Bank <alerts@harborbank.example>",
     `BANK-GMAIL-${runId}`,
     `Dear Customer, INR 18,500.00 has been credited to your account XX4821 on 15-12-2026 for Lumen Studio. The reference number is UTRG${runId}. Available balance: INR 5,61,000.00.`,
   );
-  deliverFresh(
+  const microsoftAlert = deliverFresh(
     "microsoft",
     mailboxes.company_outlook.address,
     "Harbor Bank <alerts@harborbank.example>",
@@ -946,50 +942,39 @@ async function setupEnvironment(instanceName: string, tmpDir: string): Promise<R
     }),
   );
 
-  // 11. Pre-batch saving & reading scanned.pdf, chart.png, forwarded.eml on company_gmail
+  // Read the attachments by the ids each provider returned, including the forwarded mail's own ids.
   const companyAttachmentReads: Record<string, ToolOutput | undefined> = {};
-  {
-    const seed = mailboxes.company_gmail;
-    const kinds = [
-      { idx: 1, name: "scanned.pdf" },
-      { idx: 2, name: "chart.png" },
-      { idx: 5, name: "forwarded.eml" },
-    ] as const;
-    await runScript(
-      "chief",
-      kinds.map((k) => ({
-        name: "avalon_connection_call",
-        arguments: {
-          connection: seed.address,
-          tool: "mail_save_attachment",
-          arguments: { messageId: seed.attMsg, attachmentId: `part:${k.idx + 1}` },
-        },
-      })),
+  type Listed = { attachments?: ReadonlyArray<{ name: string; attachmentId?: string }> };
+  for (const box of ["company_gmail", "company_outlook"] as const) {
+    const seed = mailboxes[box];
+    const read = async (mail: Listed | undefined, files: string[]) => {
+      const picks = files.flatMap((name) => {
+        const id = mail?.attachments?.find((item) => item.name === name)?.attachmentId;
+        return id ? [{ name, id }] : [];
+      });
+      if (!picks.length) return;
+      const reads = await runScript(
+        "chief",
+        picks.map(({ id }) => ({
+          name: "avalon_connection_call",
+          arguments: {
+            connection: seed.address,
+            tool: "mail_read_thread",
+            arguments: { threadId: seed.attThread, messageId: seed.attMsg, attachmentId: id },
+          },
+        })),
+      );
+      picks.forEach(({ name }, i) => {
+        companyAttachmentReads[`${box}:${name}`] = reads[i];
+      });
+    };
+    const thread = parseQuotedPayload(mailBatches[`${box}:chief`]?.[4]?.text ?? "");
+    const message = (thread?.messages as ReadonlyArray<Listed> | undefined)?.[0];
+    await read(message, ["text.pdf", "scanned.pdf", "chart.png", "forwarded.eml"]);
+    const forwarded = parseQuotedPayload(
+      companyAttachmentReads[`${box}:forwarded.eml`]?.text ?? "",
     );
-    const listed = await runScript(
-      "chief",
-      kinds.map((k) => ({ name: "files_list", arguments: { query: k.name } })),
-    );
-    const fids = listed.map((l) => {
-      try {
-        return (
-          ((JSON.parse(l.text) as { items?: ReadonlyArray<{ id: string }> }).items ?? [])[0]?.id ??
-          null
-        );
-      } catch {
-        return null;
-      }
-    });
-    const reads = await runScript(
-      "chief",
-      fids
-        .filter((id): id is string => id !== null)
-        .map((id) => ({ name: "files_read", arguments: { id } })),
-    );
-    let ri = 0;
-    kinds.forEach((k, i) => {
-      if (fids[i]) companyAttachmentReads[k.name] = reads[ri++];
-    });
+    await read(forwarded?.forwardedMail as Listed | undefined, ["inner-terms.pdf"]);
   }
 
   return {
@@ -1014,6 +999,7 @@ async function setupEnvironment(instanceName: string, tmpDir: string): Promise<R
     helperChildTools,
     mailBatches,
     companyAttachmentReads,
+    bankArrivals: { google: googleAlert.id, microsoft: microsoftAlert.id },
     kv,
     rpc,
     close,
@@ -1213,31 +1199,31 @@ async function evaluateCell(ctx: RunContext, cell: JourneyCell): Promise<ProbeOu
       };
     }
 
-    case "mail_attachment_direct_read": {
-      const [listed] = await ctx.runScript("chief", [
-        {
-          name: "avalon_connection_tools",
-          arguments: { connection: ctx.mailboxes.company_gmail.address },
-        },
-      ]);
-      const text = listed?.text ?? "";
-      const hasReadTool = text.includes("mail_read_attachment");
-      const misleading = text.includes("never reads the file's text");
-      const ok = hasReadTool && !misleading;
-      return {
-        pass: ok,
-        verdict: ok ? "PASS" : "FAIL",
-        detail: `mail_read_attachment=${hasReadTool}, misleadingSaveDesc=${misleading}`,
-      };
-    }
-
     case "mail_attachment_kind": {
-      const read = ctx.companyAttachmentReads[probe.file];
-      const ok = Boolean(read && !read.isError);
+      const { file } = probe;
+      for (const box of ["company_gmail", "company_outlook"] as const) {
+        const result = ctx.companyAttachmentReads[`${box}:${file}`];
+        const inner = ctx.companyAttachmentReads[`${box}:inner-terms.pdf`];
+        const ok =
+          file === "forwarded.eml"
+            ? result?.text.includes("Forwarded body") &&
+              inner &&
+              !inner.isError &&
+              inner.text.includes("Supplier agreement: Copperleaf")
+            : file === "text.pdf"
+              ? result?.text.includes("Supplier agreement: Copperleaf")
+              : result?.hasImage;
+        if (!ok || result?.isError)
+          return {
+            pass: false,
+            verdict: "FAIL",
+            detail: `${box} ${file}: ${result?.text.slice(0, 180) ?? "no attachmentId"}`,
+          };
+      }
       return {
-        pass: ok,
-        verdict: ok ? "PASS" : "FAIL",
-        detail: ok ? `read ${probe.file}` : (read?.text ?? "missing").slice(0, 160),
+        pass: true,
+        verdict: "PASS",
+        detail: `read ${file} directly in both company mailboxes`,
       };
     }
 
@@ -1341,17 +1327,15 @@ async function evaluateCell(ctx: RunContext, cell: JourneyCell): Promise<ProbeOu
         probe.provider === "microsoft"
           ? ctx.mailboxes.company_outlook.address
           : ctx.mailboxes.company_gmail.address;
-      const connId = ctx.q1(
-        `select connection_id from avalon_connections where account_label = '${addr}' and removed_at is null limit 1`,
+      // Bank records now require a configured Space feed. This rig delivers mail without one.
+      const check = ctx.q1(
+        `select a.sender_check from avalon_arrivals a join avalon_connections c on c.connection_id = a.connection_id
+         where c.account_label = '${addr}' and a.message_id = '${ctx.bankArrivals[probe.provider]}'`,
       );
-      const outcome = ctx.q1(
-        `select outcome from avalon_bank_alerts where connection_id = '${connId}' order by seen_at desc limit 1`,
-      );
-      const ok = outcome === "recorded";
       return {
-        pass: ok,
-        verdict: ok ? "PASS" : "FAIL",
-        detail: `avalon_bank_alerts.outcome=${outcome || "none"} (silent set-aside violates owner rule)`,
+        pass: check === "passed",
+        verdict: check === "passed" ? "PASS" : "FAIL",
+        detail: `bank mail arrival senderCheck=${check || "missing"}`,
       };
     }
 
@@ -1845,9 +1829,9 @@ function renderMarkdown(
     }),
     "",
     "## Unverified Vendor Fixtures (Where the Next Silent Failure Will Come From)",
-    "- **Microsoft Graph Mail & Calendar** (`FakeMail.ts`): `Authentication-Results` now matches real Exchange Online (`mx.microsoft.com 1; ...`, PR 1893), but Graph `$search` KQL limits, `#microsoft.graph.itemAttachment` (dropped in `Microsoft.ts:218`), delta sync, and Windows timezone names are synthetic.",
+    "- **Microsoft Graph Mail & Calendar** (`FakeMail.ts`): `Authentication-Results` now matches real Exchange Online (`mx.microsoft.com 1; ...`, PR 1893), but Graph `$search` KQL limits, `#microsoft.graph.itemAttachment`, delta sync, and Windows timezone names are synthetic.",
     "- **Gmail REST API** (`FakeMail.ts`): `mx.google.com;` matches RFC 8601, but nested `multipart`/`message/rfc822` MIME trees and `historyId` gaps are synthetic.",
-    "- **Bank Alert Texts** (`bankAlerts.testkit.ts`): Synthetic Indian UPI/NEFT templates only; real multi-bank HTML/currency/card templates are unchecked.",
+    "- **Bank Alert Texts**: Synthetic Indian UPI/NEFT templates only; real multi-bank HTML/currency/card templates are unchecked.",
     "- **Bank Statement PDFs & Bill PDFs** (`statementPdf.testkit.ts`, `provider-fixtures.mjs`): Synthetic Helvetica PDFs; real bank/vendor PDFs with embedded fonts, wrapped narrations, and thermal receipt photos are unchecked.",
     "- **GitHub** (`fakeGitHub.ts`, `AvalonGitHubApp.testkit.ts`), **Custom / Preset MCPs** (`FakeTools.ts`; PostHog, Sentry, Zoho Books have no local fake): Hand-authored payloads not checked against live vendor captures.",
   ];

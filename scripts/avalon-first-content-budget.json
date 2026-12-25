@@ -3,11 +3,11 @@
   "runsPerExecution": 5,
   "seed": "lifecycle",
   "throttle": false,
-  "marginNote": "Budgets are set to ~3.5-4x local unthrottled medians (with a 1,000 ms floor for FCP) to absorb shared GitHub ubuntu-24.04 runner CPU jitter while still catching genuine startup regressions. Re-calibrate against the first nightly CI run's medians once observed on GitHub runners.",
-  "ciScheduleNote": "Enforced nightly in .github/workflows/avalon.yml (first-content-budget, beside wire-scaled) rather than per-PR because wall-clock browser timings on shared runners are noisy and would cause flaky PR blocks.",
+  "marginNote": "Budgets are set to ~3.5-4x local unthrottled medians with a 1,000 ms floor for FCP.",
+  "ciScheduleNote": "Manual only. No CI job measures browser startup. Run node scripts/avalon-first-content-budget.ts --summary <summary.json> on a startup measurement. The nightly company-scale job checks server load and wire budgets.",
   "web": {
-    "enforcedInCi": true,
-    "ciJob": ".github/workflows/avalon.yml#first-content-budget",
+    "enforcedInCi": false,
+    "ciJob": null,
     "metrics": {
       "chats-cold.fcpMs": {
         "description": "Cold load First Contentful Paint on Chats (/avalon).",

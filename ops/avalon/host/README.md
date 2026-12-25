@@ -372,15 +372,17 @@ The server tries to notify the owner of a recorded failure after a manual reques
 
 **Verify the run.** Check `journalctl --user -u avalon-backup` and `~/.t3/userdata/avalon-backup-status.json`. Look for a new `ranAt` for this run, `ok: true` and a matching `lastGoodAt` (times are Unix milliseconds). If the record is missing or stale, treat the run as unverified. Check the destination and test a [restore](restore.md) before relying on it. The nightly script checks the stored files and memory blobs named by the SQLite snapshot against their hashes before replacing a backup. It doesn't verify every legacy attachment or test a restore.
 
-### Test the newest database backup
+### Test the newest nightly backup
 
-As `avalon`, run `~/t3code/ops/avalon/host/restore-drill.sh` while the server is running. It checks the newest SQLite snapshot by modification time across the nightly volume and update backups. The limit is two days; use `--max-days 7` to test an older file. Allow space for the copy plus 1 GiB in the host's temporary folder.
+As `avalon`, run `~/t3code/ops/avalon/host/restore-drill.sh` while the server is running. It checks the newest dated copy on the configured backup volume or the latest `avalon-nightly` snapshot on the other server. Local pre-update snapshots never count. The database must be at most two days old. Use `--max-days 7` to test an older copy.
 
-Integrity and foreign key checks run on a private copy, removed on exit. Its migration history must match the start of the live history, up to the running build's two migration heads. The totals compare ordinary tables, not individual records (`-` means absent). Each live count is a separate read-only SQLite query so it sees committed WAL data without holding a snapshot across the whole scan. Totals can change during the drill.
+Allow space in the host's temporary folder for a private database copy plus 1 GiB. For SFTP, allow additional space for the entire nightly backup. The drill removes its temporary files on exit.
 
-With a backup on another server, it fetches the newest database from there first, so allow space for two copies.
+The drill compares the backup with `files.txt` (including secrets and attachments), checks the host's `environment-id`, checks for `service.env` when the host has one, and verifies the hashes of every file and memory blob the snapshot references in `userdata/kin/blobs/`. The manifest records file sizes and the presence of `service.env`. It cannot verify that credentials still work.
 
-On failure, check the backup mount or the connection to the other server, and `journalctl --user -u avalon-backup`. Preserve a damaged or incompatible backup for diagnosis, make a fresh backup and rerun the drill. A pass on an update snapshot does not verify the nightly volume. For files, secrets and a full recovery, follow [restore.md](restore.md).
+Integrity and foreign key checks run on the private database copy. Its migration history must match the start of the live history, up to the running build's two migration heads. The totals compare ordinary tables (`-` means absent). Each live count is a separate read-only SQLite query so it sees committed WAL data without holding a snapshot across the whole scan. Totals can change during the drill.
+
+On failure, check the backup mount or the connection to the other server, and `journalctl --user -u avalon-backup`. Preserve a damaged or incompatible backup for diagnosis, make a fresh backup and rerun the drill. For a full recovery, follow [restore.md](restore.md).
 
 ### Continuous WAL replication (Litestream)
 

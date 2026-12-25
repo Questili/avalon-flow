@@ -108,24 +108,9 @@ away() { restic --repo "$REMOTE" --password-file "$PASSWORD_FILE" --quiet "$@" 9
 [ -d "$DEST" ] || die "destination $DEST does not exist."
 case "$DEST" in *"'"*) die "destination $DEST contains a single quote." ;; esac
 
-mount_target() { findmnt --noheadings --output TARGET --target "$1" 2>/dev/null; }
-# The backing device, without a btrfs [subvolume] suffix, so bind mounts and subvolumes match.
-mount_device() {
-  local source
-  source="$(findmnt --noheadings --output SOURCE --target "$1" 2>/dev/null)" || return 1
-  echo "${source%%\[*}"
-}
-
-if [ -z "$REMOTE" ]; then
-  # A destination on avalon's own disk, or an unmounted mountpoint on /, is not a backup.
-  DEST_MOUNT="$(mount_target "$DEST")" || die "can't find the filesystem holding $DEST."
-  DEST_DEVICE="$(mount_device "$DEST")" || die "can't find the device holding $DEST."
-  DATA_DEVICE="$(mount_device "$BASE")" || die "can't find the device holding $BASE."
-  if [ "$DEST_DEVICE" = "$DATA_DEVICE" ] || [ "$DEST_MOUNT" = / ]; then
-    die "$DEST is on $DEST_DEVICE ($DEST_MOUNT), the same disk as avalon's data or the root filesystem.
-Mount the backup volume there first."
-  fi
-fi
+# shellcheck source=ops/avalon/host/backup-layout.sh
+source "$(dirname "${BASH_SOURCE[0]}")/backup-layout.sh" || die "cannot load backup checks."
+if [ -z "$REMOTE" ]; then check_backup_volume "$DEST" "$BASE" die; fi
 
 # True when the filesystem holding $1 sits on a LUKS or dm-crypt device.
 on_encrypted_volume() {
@@ -168,12 +153,6 @@ files_whole() (
     printf '%s  %s/%s\n' "$hash" "$dir" "$hash" || exit 1
   done <<<"$refs" | sha256sum -c - >/dev/null 2>&1
 )
-
-# Every file of a copy with its size, as restore.sh lists them again to see that none is missing or cut
-# short. service.env by name alone: it may be edited in the copy. Keep the two in step.
-list_files() {
-  (cd "$1" && find userdata -type f -printf '%s %p\n' && { [ ! -f service.env ] || echo service.env; }) | LC_ALL=C sort
-}
 
 # refused_for <userdata> <database>: why restore.sh would refuse this copy, its files aside. Nothing when
 # it wouldn't. Keep the two in step.

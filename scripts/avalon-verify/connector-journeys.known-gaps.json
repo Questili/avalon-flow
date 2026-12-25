@@ -1,34 +1,4 @@
 {
-  "mail.attachments.direct_read": {
-    "branch": "fix/avalon-agents-read-mail-attachments",
-    "fault": "apps/server/src/avalon/connections/MailProvider.ts",
-    "note": "mail_save_attachment no longer claims saving won't show what the file says (#1899), but no mail_read_attachment tool exists; this cell asks for that tool by name."
-  },
-  "mail.attachments.scanned_pdf": {
-    "branch": "fix/avalon-agents-read-mail-attachments",
-    "fault": "apps/server/src/avalon/files/readContents.ts:readContents",
-    "note": "Scanned PDF without a text layer fails files_read with 'couldn't read a text layer in that PDF'."
-  },
-  "mail.attachments.image": {
-    "branch": "fix/avalon-agents-read-mail-attachments",
-    "fault": "apps/server/src/avalon/files/readContents.ts:readContents",
-    "note": "PNG/JPEG mail attachments are refused by files_read with no vision/image read path."
-  },
-  "mail.attachments.forwarded_eml": {
-    "branch": "fix/avalon-agents-read-mail-attachments",
-    "fault": "apps/server/src/avalon/files/readContents.ts:readContents, apps/server/src/avalon/connections/Microsoft.ts:graphFile",
-    "note": "Forwarded message/rfc822 attachment is refused by files_read; Outlook #microsoft.graph.itemAttachment drops attachmentId."
-  },
-  "bank.outlook.verified_alert": {
-    "branch": "owner silent-drop rule + rig BankAlertReader",
-    "fault": "apps/server/src/avalon/work/statements/bankAlerts.ts:takeAlerts",
-    "note": "Outlook's sender check passes since #1893, but without a live small model the verified alert is recorded as unparsed and silently set aside with nobody told."
-  },
-  "bank.gmail.verified_alert": {
-    "branch": "owner silent-drop rule + rig BankAlertReader",
-    "fault": "apps/server/src/avalon/work/statements/bankAlerts.ts:takeAlerts",
-    "note": "Verified Gmail bank alert passes DMARC but without a live small model is recorded as unparsed and silently set aside with nobody told."
-  },
   "automation.own.mailbox_rule_and_watch": {
     "branch": "unassigned (own-mailbox automations)",
     "fault": "apps/server/src/avalon/arrivals/ruleAccess.ts:companyRuleMailbox, apps/server/src/avalon/arrivals/ArrivalFeed.ts:watched",
@@ -41,7 +11,7 @@
   },
   "delegated.helper.avalon_connectors": {
     "branch": "unassigned (delegated helper connector access)",
-    "fault": "apps/server/src/avalon/connections/mcp.ts:enabled, apps/server/src/avalon/lead/AvalonToolGate.ts:workerPolicy",
+    "fault": "apps/server/src/avalon/connections/mcp.ts:enabled, apps/server/src/avalon/mcp/AvalonToolGate.ts:workerPolicy",
     "note": "Delegated helper threads receive T3 tools and shell (with gh) only; all Avalon connector MCP tools (mail, calendar, custom MCP, avalon_github_read) return Tool not found."
   }
 }

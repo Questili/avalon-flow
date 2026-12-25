@@ -27,7 +27,7 @@ export const FirstContentBudgetConfigSchema = Schema.Struct({
   ciScheduleNote: Schema.String,
   web: Schema.Struct({
     enforcedInCi: Schema.Boolean,
-    ciJob: Schema.String,
+    ciJob: Schema.NullOr(Schema.String),
     metrics: Schema.Record(Schema.String, MetricBudgetSchema),
   }),
   phone: Schema.Struct({

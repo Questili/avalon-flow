@@ -65,6 +65,24 @@ jobs:
       - name: Avalon bounded work
         run: node scripts/avalon-bounded-work.ts "${{ steps.base.outputs.ref }}"
 
+  eval-dry:
+    name: Avalon offline evals
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      # The runners import the server's real tools and client file-link grading.
+      - name: Setup Vite+
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/evals... --filter=t3... --filter=@t3tools/client-runtime...
+
+      - name: Validate Avalon eval cases without model calls
+        run: node scripts/avalon-eval.ts dry
+
   # Fast standalone selector so TLC model matrix jobs start in parallel with Avalon checks instead of
   # waiting for branch checks and workspace dependency installs.
   select-models:
