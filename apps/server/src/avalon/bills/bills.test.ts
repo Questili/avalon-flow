@@ -33,6 +33,7 @@ import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -66,6 +67,9 @@ import * as LeadBills from "./leadBills.ts";
 import { setProfile } from "../work/companyProfile.ts";
 import { billTurn } from "./billTurn.ts";
 import { homeCurrency } from "../work/companyProfile.ts";
+import * as AvalonFiles from "../files/AvalonFiles.ts";
+import * as BlobStore from "../storage/BlobStore.ts";
+import { filesNamed } from "../spaceEngine/store/held.ts";
 import * as SpaceRecords from "../spaceEngine/service/SpaceRecords.ts";
 import {
   orgId,
@@ -1261,6 +1265,73 @@ describe("bills in bulk", () => {
         [],
       );
     }).pipe(Effect.provide(layer)),
+  );
+
+  const withFiles = AvalonFiles.layer.pipe(
+    Layer.provide(BlobStore.hostLayer),
+    Layer.provideMerge(layer),
+  );
+
+  it.effect.each(["before Keep", "after Keep"])(
+    "files a mailed bill once when the sweep runs %s",
+    (order) =>
+      Effect.gen(function* () {
+        yield* seed;
+        const files = yield* AvalonFiles.AvalonFiles;
+        yield* files.syncDocs(orgId);
+        const batchId = yield* mailedInvoice;
+        const sql = yield* SqlClient.SqlClient;
+        const filed = sql<{ id: string; untrusted: number }>`SELECT file_id AS id, untrusted
+          FROM avalon_files WHERE org_id = ${orgId} AND kind = 'file'`;
+        if (order === "before Keep") assert.strictEqual(yield* files.syncDocs(orgId), 0);
+        const kept = yield* Bills.keepRead(as(rhea), { orgId, batchId, clientRequestId: "keep" });
+        assert.lengthOf(kept.kept, 1);
+        const first = yield* filed;
+        assert.lengthOf(first, 1);
+        assert.strictEqual(first[0]!.untrusted, 1);
+        for (let pass = 0; pass < 2; pass++) {
+          assert.strictEqual(yield* files.syncDocs(orgId), 0);
+          assert.deepStrictEqual(yield* filed, first);
+        }
+        const [held] = yield* sql<{ id: string }>`SELECT file_id AS id FROM avalon_engine_files
+          WHERE org_id = ${orgId} AND held = 1`;
+        const named = yield* filesNamed(orgId, [held!.id]);
+        assert.strictEqual(named.get(held!.id)?.id, first[0]!.id);
+      }).pipe(Effect.provide(withFiles)),
+  );
+
+  it.effect("reuses the Money file when a dismissed bill returns on a new attachment", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const files = yield* AvalonFiles.AvalonFiles;
+      const add = Effect.fnUntraced(function* (turn: number) {
+        const attachment = yield* upload("receipt.jpg", "same receipt");
+        const batch = yield* Bills.add(
+          as(rhea),
+          {
+            orgId,
+            attachments: [attachment],
+            clientRequestId: `add-${turn}`,
+          },
+          TEST_UPLOAD_OWNER,
+        );
+        const { wakeupId } = yield* claimTurn(turn);
+        yield* read({ bill: "B1", vendor: "Harbor", date: "2026-11-03", amount: "12" });
+        yield* endTurn(wakeupId);
+        assert.strictEqual(yield* files.syncDocs(orgId), 0);
+        return batch;
+      });
+      const first = yield* add(1);
+      const sql = yield* SqlClient.SqlClient;
+      const filed = sql`SELECT file_id FROM avalon_files WHERE org_id = ${orgId} AND kind = 'file'`;
+      const original = yield* filed;
+      assert.lengthOf(original, 1);
+      yield* Bills.dismiss(as(rhea), { orgId, sha256: first.added[0]!.sha256 });
+      const { batchId } = yield* add(2);
+      const kept = yield* Bills.keepRead(as(rhea), { orgId, batchId, clientRequestId: "keep" });
+      assert.lengthOf(kept.kept, 1);
+      assert.deepStrictEqual(yield* filed, original);
+    }).pipe(Effect.provide(withFiles)),
   );
 
   it.effect("a mailed invoice counts only as To pay after Keep", () =>
