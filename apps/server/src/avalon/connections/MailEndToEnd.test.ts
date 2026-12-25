@@ -7839,7 +7839,10 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
         assert.include(card.question, "Your look couldn't be drawn, so the PDF is the plain page.");
         assert.include(card.send!.attachments[0]!.label, "4,00,000");
         assert.lengthOf(fake.sent(), 0);
-        assert.deepStrictEqual(yield* tap(card.widgetId, owner), { state: "sent", reason: null });
+        assert.deepStrictEqual(yield* tap(card.widgetId, owner).pipe(Effect.provide(prints)), {
+          state: "sent",
+          reason: null,
+        });
         assert.deepInclude(fake.sent()[0], { attachments: [first!.name] });
         const [sent] = yield* (yield* SqlClient.SqlClient)<{ id: string }>`SELECT
             json_extract(payload_json, '$.attachments[0].attachmentId') AS id
@@ -7968,17 +7971,40 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
         isOutdated(yield* confirm("w-again"));
         assert.lengthOf(fake.sent(), 2);
 
-        // The agent's own mail with the invoice is held to the same page.
+        // The agent's own mail with the invoice is held to the same page, also on a card from before.
         yield* wake({ person: owner, says: "send it to billing@kaveri.example" });
-        yield* callTool(ACCOUNTS, "mail_send", {
-          to: ["billing@kaveri.example"],
-          subject: "Your invoice",
-          body: "Attached.",
-          attachments: [record],
-        }).pipe(Effect.provide(prints), Effect.provideService(SpaceBuildHost, build));
+        const agentMail = (subject: string) =>
+          callTool(ACCOUNTS, "mail_send", {
+            to: ["billing@kaveri.example"],
+            subject,
+            body: "Attached.",
+            attachments: [record],
+          }).pipe(
+            Effect.provide(prints),
+            Effect.provideService(SpaceBuildHost, build),
+            Effect.map(() => cards.at(-1)!.widgetId),
+          );
+        const agents = yield* agentMail("Your invoice");
         yield* pay(3000000);
-        isOutdated(yield* confirm(cards.at(-1)!.widgetId));
+        isOutdated(yield* confirm(agents));
+        for (const [subject, change] of [
+          ["Your invoice, edited", rename("Labels")],
+          ["Your invoice, paid in part", pay(1500000)],
+        ] as const) {
+          const before = yield* agentMail(subject);
+          yield* old;
+          const [bare] = yield* sql<{ keys: string }>`SELECT group_concat(e.key) AS keys
+            FROM avalon_connection_asks k, json_each(k.payload_json, '$.attachments[0]') e
+            WHERE k.widget_id = ${before}`;
+          assert.include(bare!.keys, "entryRev");
+          assert.notMatch(bare!.keys, /fileId|printed/);
+          yield* change;
+          isOutdated(yield* confirm(before));
+        }
         assert.lengthOf(fake.sent(), 2);
+        const unchanged = yield* agentMail("Your invoice, as it is");
+        yield* old;
+        assert.deepStrictEqual(yield* confirm(unchanged), { state: "sent", reason: null });
       }),
     ),
   );

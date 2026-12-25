@@ -807,6 +807,25 @@ export const subjectClosed = Effect.fn("AvalonSending.subjectClosed")(function* 
 });
 
 /**
+ * An attachment as its record's page holds it, or none for a file that is no record's page. One an
+ * agent attached before `printed` takes it from the doc it is a version of, or is held to its
+ * record's revision; a document made from a recipe goes as its card showed it.
+ */
+const asPrinted = Effect.fnUntraced(function* (orgId: AvalonOrgId, one: Attachment) {
+  if (one.entryRecordId === null) return [];
+  // A page sent from its record is a file in Files, also on a card from before `printed`.
+  if (one.printed !== undefined || one.fileId !== undefined) return [one];
+  const sql = yield* SqlClient.SqlClient;
+  const [doc] = yield* sql<{ origin: string | null }>`SELECT origin_key AS origin FROM avalon_docs
+    WHERE org_id = ${orgId} AND record_id = ${one.recordId}`;
+  if (!/^print(?:-for-[^:]+)?:/.test(doc?.origin ?? "")) return [];
+  const now = Option.getOrUndefined(yield* attachmentOf(orgId, one.key).pipe(Effect.option));
+  if (now?.printed !== undefined && now.version === one.version)
+    return [{ ...one, printed: now.printed }];
+  return one.entryRev === undefined ? [] : [one];
+});
+
+/**
  * Why a record's printed page may not go any more, or null: the page would say something else now,
  * as an invoice's does once a payment on it is recorded, though the invoice itself never changed.
  */
@@ -816,10 +835,9 @@ export const printedChanged = Effect.fn("AvalonSending.printedChanged")(function
   confirmer: string | null,
 ) {
   if (prepared._tag !== "email" || confirmer === null) return null;
-  // A record's page sent from the record is a file in Files, also on a card from before `printed`.
-  const pages = prepared.attachments.filter(
-    (one) => one.printed !== undefined || (one.fileId !== undefined && one.entryRecordId !== null),
-  );
+  const pages = (yield* Effect.forEach(prepared.attachments, (one) =>
+    asPrinted(orgId, one),
+  )).flat();
   if (pages.length === 0) return null;
   // Loaded here: printing a record draws its own send card with this module.
   const { printsHere } = yield* Effect.promise(() => import("../spaceEngine/prints/recordPdf.ts"));
