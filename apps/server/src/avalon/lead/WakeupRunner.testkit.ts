@@ -222,12 +222,11 @@ export const wake = Effect.fn("test.wake")(function* (id: string, chatId = "dire
   yield* (yield* AvalonEventQueue.AvalonEventQueue).enqueue(yield* ownerSays(id, chatId));
   const fiber = yield* run();
   // On a busy machine the runner can reach its first wait after `run` moved the clock past it, and
-  // nothing would move it again.
-  while (
-    Option.isNone(
-      yield* Fiber.await(fiber).pipe(Effect.timeoutOption("3 seconds"), TestClock.withLive),
-    )
-  ) {
+  // nothing would move it again. A few times only: a wake-up that is really lost still fails.
+  for (let nudges = 0; ; nudges += 1) {
+    const ended = Fiber.await(fiber).pipe(Effect.timeoutOption("3 seconds"), TestClock.withLive);
+    if (Option.isSome(yield* ended)) break;
+    if (nudges === 8) return yield* Effect.die(`The wake-up for ${id} never finished.`);
     yield* TestClock.adjust("1 second");
   }
   yield* Fiber.join(fiber);
