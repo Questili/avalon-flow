@@ -1,44 +1,80 @@
 import { EnvironmentId } from "@t3tools/contracts";
 import type { ComponentProps, ReactNode } from "react";
-import { act } from "react";
+import { act, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, it, vi } from "vite-plus/test";
+import { beforeEach, expect, it, vi } from "vite-plus/test";
+import type { AssetUrlState } from "../../../state/assets";
 import type { MessageImage } from "../../threads/ThreadFeed";
 import { AvalonAttachmentImage } from "./AvalonAttachmentImage";
+import { AvalonBillPicture } from "./AvalonBillPicture";
+
+type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 
 const original = "https://host.example/api/assets/one.signature/photo.png";
 const renewed = "https://host.example/api/assets/two.signature/photo.png";
-let uri = original;
-let image: ComponentProps<typeof MessageImage>;
+const signed = (url: string): AssetUrlState => ({ _tag: "Success", url, expiresAt: 0 });
+let asset: AssetUrlState = signed(original);
+/** What the host answers the next time it is asked for a fresh address. */
+let answer: AssetUrlState = signed(renewed);
+let image: Pick<ComponentProps<typeof MessageImage>, "source" | "onLoad" | "onError">;
 let forceTile = false;
+// The app's own state: whoever shows the picture draws again when its address changes.
+const shown = new Set<() => void>();
+const useAsset = () =>
+  useSyncExternalStore(
+    (changed) => {
+      shown.add(changed);
+      return () => shown.delete(changed);
+    },
+    () => asset,
+  );
 const refresh = vi.fn(async () => {
-  uri = renewed;
+  asset = answer;
+  for (const changed of shown) changed();
+  return answer._tag === "Success" ? answer.url : null;
 });
 
-vi.mock("react-native", () => ({ View: () => null }));
-vi.mock("../../../components/ui/AppActivityIndicator", () => ({
-  AppActivityIndicator: () => null,
+vi.mock("react-native", () => {
+  const box = ({ children }: Props) => <div>{children}</div>;
+  return {
+    Platform: { OS: "ios" },
+    View: box,
+    Text: ({ children }: Props) => <span>{children}</span>,
+    TextInput: () => null,
+    ActivityIndicator: () => <progress />,
+    Pressable: ({ children, onPress, disabled, accessibilityLabel }: Props) => (
+      <button
+        type="button"
+        aria-label={accessibilityLabel as string}
+        disabled={disabled === true}
+        onClick={onPress as () => void}
+      >
+        {children}
+      </button>
+    ),
+  };
+});
+vi.mock("expo-image", () => ({
+  Image: (props: typeof image) => {
+    image = props;
+    return <img alt="" />;
+  },
 }));
+vi.mock("../../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../../../components/ui/FilePreviewGallery", () => ({
-  useFilePreviewGallery: () => vi.fn(),
+  useFilePreviewGallery: () => (source: unknown) => source,
 }));
 vi.mock("../../../components/ui/NativePresentation", () => ({
   PresentationSource: ({ children }: { children: ReactNode }) => children,
 }));
-vi.mock("../../../lib/filePreviewGallery", () => ({
-  remoteAttachmentImageSource: () => ({
-    resource: { _tag: "attachment", attachmentId: "avalon-photo" },
-  }),
-  filePreviewSourceIdentifier: () => "avalon-photo",
-}));
 vi.mock("../../../state/assets", () => ({
-  useAssetUrl: () => uri,
+  useImageAssetUrlState: () => useAsset(),
   useRefreshAssetUrl: () => refresh,
 }));
 vi.mock("../../threads/ThreadFeed", () => ({
   MessageImage: (props: ComponentProps<typeof MessageImage>) => {
     image = props;
-    return null;
+    return <img alt="" />;
   },
 }));
 vi.mock("../state/avalonAttachmentTile", async (importOriginal) => {
@@ -53,57 +89,125 @@ vi.mock("../state/avalonAttachmentTile", async (importOriginal) => {
   };
 });
 
-function renderAttachment(tile = false) {
-  forceTile = tile;
-  uri = original;
+beforeEach(() => {
+  forceTile = false;
+  asset = signed(original);
+  answer = signed(renewed);
   refresh.mockClear();
-  const globals = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean | undefined };
-  const previous = globals.IS_REACT_ACT_ENVIRONMENT;
-  globals.IS_REACT_ACT_ENVIRONMENT = true;
-  const root = createRoot(document.createElement("div"));
-  const render = () =>
-    act(() =>
-      root.render(
-        <AvalonAttachmentImage
-          environmentId={EnvironmentId.make("device")}
-          attachmentId="avalon-photo"
-          name="photo.png"
-          mimeType="image/png"
-          className=""
-          onPressPreview={vi.fn()}
-        />,
-      ),
-    );
-  render();
+});
+
+async function draw(element: ReactNode) {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  await act(async () => root.render(element));
+  const button = (label: string) =>
+    container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
   return {
-    render,
-    [Symbol.dispose]() {
-      act(() => root.unmount());
-      globals.IS_REACT_ACT_ENVIRONMENT = previous;
-    },
+    container,
+    button,
+    press: (label: string) => act(async () => button(label)!.click()),
+    fail: () => act(async () => image.onError?.()),
+    [Symbol.asyncDispose]: () => act(async () => root.unmount()),
   };
 }
 
-it("refreshes an expired signed image when its tile and original both fail", () => {
-  using screen = renderAttachment(true);
+const opened = vi.fn();
+const environmentId = EnvironmentId.make("device");
+const attachment = () => (
+  <AvalonAttachmentImage
+    environmentId={environmentId}
+    attachmentId="avalon-photo"
+    name="photo.png"
+    mimeType="image/png"
+    className=""
+    onPressPreview={opened}
+  />
+);
+const receipt = { attachmentId: "bill", name: "receipt.jpg", mimeType: "image/jpeg" };
+const bill = (large: boolean) => (
+  <AvalonBillPicture
+    file={receipt}
+    picture={receipt}
+    name="receipt.jpg"
+    environmentId={environmentId}
+    large={large}
+    onPreview={opened}
+  />
+);
+
+it("refreshes an expired signed image when its tile and original both fail", async () => {
+  forceTile = true;
+  await using screen = await draw(attachment());
   expect(image.source).toMatchObject({ uri: original + "?avalonTile=256" });
-  act(() => image.onError?.());
+  await screen.fail();
   expect(image.source).toMatchObject({ uri: original });
   expect(refresh).not.toHaveBeenCalled();
-  act(() => image.onError?.());
+  await screen.fail();
   expect(refresh).toHaveBeenCalledTimes(1);
-  screen.render();
   expect(image.source).toMatchObject({ uri: renewed + "?avalonTile=256" });
-  act(() => image.onError?.());
-  act(() => image.onError?.());
+  await screen.fail();
+  await screen.fail();
   expect(refresh).toHaveBeenCalledTimes(1);
 });
 
-it("requests the signed original for a phone chat bubble", () => {
-  using screen = renderAttachment();
+it("requests the signed original for a phone chat bubble", async () => {
+  await using screen = await draw(attachment());
   expect(image.source).toMatchObject({ uri: original });
-  act(() => image.onError?.());
+  await screen.fail();
   expect(refresh).toHaveBeenCalledTimes(1);
-  screen.render();
   expect(image.source).toMatchObject({ uri: renewed });
+});
+
+const PLACES = [
+  ["a chat picture", "photo.png", attachment],
+  ["a bill's thumbnail", "receipt.jpg", () => bill(false)],
+  ["the Bill Fix picture", "receipt.jpg", () => bill(true)],
+] as const;
+
+it.each(PLACES)(
+  "%s the host won't sign says so, and Try again brings it",
+  async (_, name, view) => {
+    asset = { _tag: "Failure", reason: "failed" };
+    await using screen = await draw(view());
+    expect(screen.container.querySelector("img, progress")).toBeNull();
+    expect(screen.container.textContent).toContain(name);
+    await screen.press(`Try again: ${name}`);
+    expect(screen.button(`Try again: ${name}`)).toBeNull();
+    expect(image.source).toMatchObject({ uri: renewed });
+  },
+);
+
+it.each(PLACES)(
+  "%s that won't draw is asked for once more, then keeps its name, Try again and Open",
+  async (_, name, view) => {
+    opened.mockClear();
+    await using screen = await draw(view());
+    await screen.fail();
+    expect(image.source).toMatchObject({ uri: renewed });
+    await screen.fail();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(screen.container.querySelector("img, progress")).toBeNull();
+    expect(screen.container.textContent).toContain(name);
+    await screen.press(`Open ${name}`);
+    expect(opened).toHaveBeenCalledTimes(1);
+    // The same address again: it must load anew, not stay on the failure.
+    await screen.press(`Try again: ${name}`);
+    expect(screen.container.querySelector("img")).not.toBeNull();
+  },
+);
+
+it("only a picture still on its way shows a spinner", async () => {
+  asset = { _tag: "Loading" };
+  await using screen = await draw(attachment());
+  expect(screen.container.querySelector("progress")).not.toBeNull();
+  expect(screen.button("Try again: photo.png")).toBeNull();
+});
+
+it("a retry with no connection keeps the picture's place and offers another", async () => {
+  asset = { _tag: "Failure", reason: "disconnected" };
+  answer = asset;
+  await using screen = await draw(attachment());
+  await screen.press("Try again: photo.png");
+  expect(screen.container.textContent).toContain("Check your connection");
+  expect(screen.button("Try again: photo.png")!.disabled).toBe(false);
 });

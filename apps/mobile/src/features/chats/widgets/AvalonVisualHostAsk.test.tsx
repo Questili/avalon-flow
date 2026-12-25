@@ -12,6 +12,17 @@ const allowed = vi.hoisted(() => [] as string[]);
 const tapped = vi.hoisted(() => [] as string[]);
 // Where a measured row sits on screen, and whether the owner sealed visuals.
 const place = vi.hoisted(() => ({ top: 400, sealed: true, rule: 0 }));
+// How the host answers an ask for a visual's address, and what the connection offers meanwhile.
+const host = vi.hoisted(() => ({
+  offline: false,
+  mint: (async () => null) as () => Promise<string | null>,
+}));
+// The websites list: what the host answers, how often it was read, and each change of the switch.
+const list = vi.hoisted(() => ({
+  result: null as unknown,
+  reads: 0,
+  sealed: [] as boolean[],
+}));
 const SEAL = vi.hoisted(() => ({ seal: true }));
 const RULE = vi.hoisted(() => ({ rule: true }));
 vi.hoisted(() => {
@@ -45,14 +56,16 @@ vi.mock("react-native", async () => {
       </button>
     ),
     Modal: ({ children }: Props) => <div data-modal="">{children as ReactNode}</div>,
+    Text: ({ children }: Props) => <span>{children}</span>,
+    TextInput: () => <input />,
+    ActivityIndicator: () => <progress />,
+    AccessibilityInfo: { announceForAccessibility: () => {} },
+    StyleSheet: { hairlineWidth: 1 },
+    useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }),
     Platform: { OS: "ios" },
   };
 });
-vi.mock("../../../components/ui/AppText", () => ({
-  AppText: ({ children }: Props) => <span>{children}</span>,
-}));
 vi.mock("../../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
-vi.mock("../../../lib/fontFamilies", () => ({ MOBILE_MONO_FONT_FAMILIES: { system: "Menlo" } }));
 // What the phone's visual needs around it; the page itself is the WebView's props, driven below.
 vi.mock("react-native-webview", async () => {
   const { useState } = await import("react");
@@ -72,8 +85,25 @@ vi.mock("react-native-safe-area-context", () => ({
   SafeAreaProvider: ({ children }: Props) => <>{children}</>,
   SafeAreaView: ({ children }: Props) => <>{children}</>,
 }));
-vi.mock("../../../components/ui/AppActivityIndicator", () => ({
-  AppActivityIndicator: () => null,
+vi.mock("uniwind", () => ({ useResolveClassNames: () => ({}) }));
+vi.mock("../../../components/ui/ErrorBanner", () => ({
+  ErrorBanner: ({ message }: Props) => <p role="alert">{message as string}</p>,
+}));
+vi.mock("../../../components/ui/ThemedSwitch", () => ({
+  ThemedSwitch: ({ accessibilityLabel, value, onValueChange }: Props) => (
+    <button
+      type="button"
+      aria-label={accessibilityLabel as string}
+      onClick={() => (onValueChange as (next: boolean) => void)(value !== true)}
+    />
+  ),
+}));
+vi.mock("../../../components/ui/RowPressable", () => ({
+  RowPressable: ({ children, onPress, disabled }: Props) => (
+    <button type="button" disabled={disabled === true} onClick={onPress as () => void}>
+      {children}
+    </button>
+  ),
 }));
 vi.mock("../../../components/ui/Dialog", () => ({ alert: () => {}, confirm: () => {} }));
 vi.mock("../../../lib/attachmentDownload", () => ({
@@ -82,11 +112,11 @@ vi.mock("../../../lib/attachmentDownload", () => ({
 }));
 vi.mock("../../../lib/openExternalUrl", () => ({ tryOpenExternalUrl: async () => true }));
 vi.mock("../../../state/assets", () => ({
-  useAssetUrlState: (_environment: unknown, resource: { readonly attachmentId: string }) => ({
-    _tag: "Success",
-    url: `https://host.example/visual/${resource.attachmentId}`,
-  }),
-  useRefreshAssetUrl: () => async () => null,
+  useAssetUrlState: (_environment: unknown, resource: { readonly attachmentId: string }) =>
+    host.offline
+      ? { _tag: "Failure", reason: "disconnected" }
+      : { _tag: "Success", url: `https://host.example/visual/${resource.attachmentId}` },
+  refreshAssetUrl: () => host.mint(),
 }));
 vi.mock("../../../state/use-atom-command", async () => {
   const { AsyncResult } = await import("effect/reactivity");
@@ -96,8 +126,16 @@ vi.mock("../../../state/use-atom-command", async () => {
       async ({
         input,
       }: {
-        readonly input: { readonly host?: string; readonly attachmentId?: string };
+        readonly input: {
+          readonly host?: string;
+          readonly attachmentId?: string;
+          readonly sealed?: boolean;
+        };
       }) => {
+        if (input.sealed !== undefined) {
+          list.sealed.push(input.sealed);
+          return AsyncResult.success({});
+        }
         if (input.attachmentId !== undefined) {
           tapped.push(input.attachmentId);
           return AsyncResult.success({
@@ -114,7 +152,15 @@ vi.mock("../../../state/use-atom-command", async () => {
 vi.mock("../../threads/HtmlRenderWebView", () => ({
   useHtmlRenderTheme: () => ({ appearance: "light", variables: {} }),
 }));
-vi.mock("../components/AvalonWorkPieces", () => ({ AvalonWorkPrivateMark: () => null }));
+vi.mock("../components/AvalonWorkPieces", () => ({
+  AvalonWorkPrivateMark: () => null,
+  AvalonFoldSection: ({ summary, children }: Props) => (
+    <section>
+      {summary as string}
+      {children}
+    </section>
+  ),
+}));
 vi.mock("../state/avalonClient", () => ({
   avalonClient: {
     visualHostAllow: { permissionAtom: () => null },
@@ -130,14 +176,25 @@ vi.mock("@effect/atom-react", async (importOriginal) => {
       atom === RULE
         ? place.rule
         : atom === SEAL
-          ? AsyncResult.success({ orgId: "org-1", hosts: [], sealed: place.sealed })
+          ? (list.result ??
+            AsyncResult.success({ orgId: "org-1", hosts: [], sealed: place.sealed }))
           : true,
+    useAtomRefresh: () => () => {
+      list.reads += 1;
+    },
   };
 });
-vi.mock("./avalonVisualMessage", () => ({ fromVisualPage: () => true }));
 
-import { EnvironmentId, AvalonChatError, AvalonOrgId } from "@t3tools/contracts";
+import {
+  AssetAttachmentNotFoundError,
+  AvalonChatError,
+  AvalonOrgId,
+  EnvironmentId,
+} from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
+import { AsyncResult } from "effect/reactivity";
 
+import { AvalonVisualHosts } from "../AvalonVisualHosts";
 import { AvalonVisual } from "./AvalonVisual";
 import { AvalonVisualHostAsk } from "./AvalonVisualHostAsk";
 
@@ -198,6 +255,11 @@ beforeEach(() => {
   place.rule = 0;
   allowed.length = 0;
   tapped.length = 0;
+  host.offline = false;
+  host.mint = async () => null;
+  list.result = null;
+  list.reads = 0;
+  list.sealed.length = 0;
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -504,4 +566,133 @@ it("a tapped page served waiting again offers its tap again, never a stuck notic
   // The reload came back waiting: the notice is live again.
   await screen.post(1, { type: "waits" }, `${screen.uri(1)}?tap=viewer-own-tap`);
   expect(load().disabled).toBe(false);
+});
+
+/** The visual opened on the whole screen, as the person sees it over the chat. */
+async function fullScreen(attachmentId: string) {
+  const shown = [{ attachmentId, height: 200 }];
+  const screen = await stack(shown);
+  const inline = frames.get(screen.uri(0))!.mount;
+  await act(async () => button(screen.host, "Full screen")!.click());
+  const modal = () => screen.host.querySelector<HTMLElement>("[data-modal]");
+  return {
+    ...screen,
+    inline,
+    modal,
+    /** The frame in the chat, apart from the one over it. */
+    chatFrame: () =>
+      [...screen.host.querySelectorAll("[data-frame]")].find((each) => !modal()?.contains(each)),
+    // The last frame drawn is the one over the chat.
+    fails: (at = screen.uri(0)) => act(async () => (frames.get(at)!.onError as () => void)()),
+    press: (text: string) => act(async () => button(modal()!, text)!.click()),
+    again: () => screen.show(shown),
+  };
+}
+
+it("a full screen visual that can't load stays open with a way to try again, over a kept frame", async () => {
+  place.sealed = false;
+  await using screen = await fullScreen("full-fails");
+  const before = screen.chatFrame();
+  const fresh = "https://host.example/visual/fresh";
+  host.mint = async () => fresh;
+  await screen.fails();
+  // One new address by itself, then it is the person's to ask.
+  expect(screen.modal()!.querySelector("[data-frame]")?.getAttribute("data-frame")).toBe(fresh);
+  await screen.fails(fresh);
+  expect(screen.modal()!.textContent).toContain("Couldn't load this visual.");
+  expect(button(screen.modal()!, "Close")).toBeDefined();
+  await screen.press("Try again");
+  expect(screen.modal()!.querySelector("[data-frame]")).not.toBeNull();
+  expect(screen.chatFrame()).toBe(before);
+});
+
+it("a visual with no connection is not called gone, and comes back with the connection", async () => {
+  place.sealed = false;
+  await using screen = await fullScreen("full-offline");
+  host.offline = true;
+  await screen.again();
+  await screen.fails();
+  expect(screen.modal()!.textContent).toContain("Check your connection");
+  expect(screen.modal()!.textContent).not.toContain("no longer available");
+  await screen.press("Try again");
+  expect(screen.modal()!.textContent).toContain("Check your connection");
+  host.offline = false;
+  await screen.again();
+  expect(screen.modal()!.querySelector("[data-frame]")).not.toBeNull();
+});
+
+it("only the host's own answer calls a visual gone, and that offers no retry", async () => {
+  place.sealed = false;
+  await using screen = await fullScreen("full-gone");
+  host.mint = async () => {
+    throw new AssetAttachmentNotFoundError({
+      resource: { _tag: "attachment", attachmentId: "full-gone" },
+    });
+  };
+  await screen.fails();
+  expect(screen.modal()!.textContent).toContain("This visual is no longer available.");
+  expect(button(screen.modal()!, "Try again")).toBeUndefined();
+  await screen.press("Close");
+  expect(screen.modal()).toBeNull();
+});
+
+it("a sealed visual asks for its host on the full screen too, and allowing it keeps it open", async () => {
+  await using screen = await fullScreen("full-blocked");
+  // The newest frame at this address is the one over the chat.
+  await screen.post(0, { type: "blocked", host: "tiles.example.com" });
+  expect(screen.modal()!.textContent).toContain("tiles.example.com");
+  await screen.wait(AVALON_SETTLE_MS);
+  const modal = screen.modal();
+  const mount = frames.get(screen.uri(0))!.mount;
+  await screen.press(AVALON_CARD_COPY.visualAllowAll);
+  expect(allowed).toEqual(["tiles.example.com"]);
+  expect(screen.modal()).toBe(modal);
+  expect(frames.get(screen.uri(0))!.mount).not.toBe(mount);
+});
+
+async function hostsList() {
+  const at = document.createElement("div");
+  const root = createRoot(at);
+  const render = () =>
+    act(async () =>
+      root.render(
+        <AvalonVisualHosts
+          environmentId={EnvironmentId.make("env-1")}
+          orgId={AvalonOrgId.make("org-1")}
+        />,
+      ),
+    );
+  await render();
+  return {
+    at,
+    render,
+    press: (text: string) => act(async () => button(at, text)!.click()),
+    [Symbol.asyncDispose]: () => act(async () => root.unmount()),
+  };
+}
+
+it("the websites list opens under its switch and closes again", async () => {
+  await using screen = await hostsList();
+  await screen.press("Websites charts can load from");
+  expect(screen.at.querySelector("input")).not.toBeNull();
+  // The switch that made the list matter is still there to turn off.
+  expect(button(screen.at, "Seal charts")).toBeDefined();
+  await screen.press("Done");
+  expect(screen.at.querySelector("input")).toBeNull();
+  await screen.press("Websites charts can load from");
+  await screen.press("Seal charts");
+  expect(list.sealed).toEqual([false]);
+  expect(screen.at.querySelector("input")).toBeNull();
+});
+
+it("a switch whose state couldn't be read is an error to retry, never an off switch", async () => {
+  list.result = AsyncResult.failure(Cause.fail(new Error("socket closed")));
+  await using screen = await hostsList();
+  expect(button(screen.at, "Seal charts")).toBeUndefined();
+  expect(screen.at.textContent).toContain("Couldn't load the chart settings");
+  await screen.press("Couldn't load the chart settings");
+  expect(list.reads).toBe(1);
+  list.result = null;
+  await screen.render();
+  expect(button(screen.at, "Seal charts")).toBeDefined();
 });

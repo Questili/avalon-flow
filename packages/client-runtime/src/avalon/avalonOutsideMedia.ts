@@ -143,6 +143,13 @@ export function avalonOutsideMediaProblem(status: number | null): AvalonOutsideM
   }
 }
 
+/** Whether asking our server again could show it: the others are its answer about the address. */
+export const avalonOutsideMediaCanRetry = (problem: AvalonOutsideMediaProblem): boolean =>
+  problem === "unreachable" ||
+  problem === "timedOut" ||
+  problem === "gone" ||
+  problem === "unplayable";
+
 /** Plain reasons a person reads under the address. Large files are never refused; they stream. */
 export const AVALON_OUTSIDE_MEDIA_COPY = {
   problem: {

@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   AVALON_OUTSIDE_MEDIA_COPY,
   avalonOutsideMediaAsk,
+  avalonOutsideMediaCanRetry,
   avalonOutsideMediaPlan,
   avalonOutsideMediaProblem,
   type AvalonOutsideMediaPlan,
@@ -20,6 +21,7 @@ import { Modal, Pressable, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 
 import { MediaVideoPlayer } from "../../../components/MediaVideoPlayer";
+import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { FilePreviewModal, type FilePreviewSource } from "../../../components/ui/FilePreviewModal";
@@ -114,12 +116,18 @@ async function ownServerStatus(
   }
 }
 
-const NO_REQUEST = { uri: "" };
+/** An outside picture's own-server address; empty, which requests nothing, when there is none. */
+type AvalonOutsideInlineSource = {
+  readonly uri: string;
+  /** Why there is none; absent while it only waits for a tap or for its message to be sent. */
+  readonly problem?: AvalonOutsideMediaProblem;
+};
+const NO_REQUEST: AvalonOutsideInlineSource = { uri: "" };
 
 /**
  * The source for an outside picture inside a sentence, which the native view fetches itself: our
  * server's address when it may load now, or once tapped, else an empty source that requests
- * nothing.
+ * nothing, with the reason when that isn't only a wait.
  */
 export function useAvalonOutsideInlineSource(screen: EnvironmentId | null | undefined) {
   const scope = use(AvalonOutsideMediaPlaceContext);
@@ -127,20 +135,22 @@ export function useAvalonOutsideInlineSource(screen: EnvironmentId | null | unde
   const connection = usePreparedConnection(environmentId);
   const base = Option.isSome(connection) ? connection.value.httpBaseUrl : null;
   const ask = useAtomQueryRunner(avalonClient.outsideMediaUrl, { reportFailure: false });
-  return async (href: string, tapped = false) => {
+  return async (href: string, tapped = false): Promise<AvalonOutsideInlineSource> => {
     const plan = avalonOutsideMediaPlan(scope.place, href);
-    if (environmentId === null || base === null) return NO_REQUEST;
+    if (plan._tag === "refused") return { uri: "", problem: plan.problem };
+    if (environmentId === null || base === null) return { uri: "", problem: "unreachable" };
     const input = avalonOutsideMediaAsk(plan, tapped);
-    const relative =
-      plan._tag === "listed"
-        ? plan.url
-        : input === null
-          ? undefined
-          : await ask({ environmentId, input }).then((result) =>
-              result._tag === "Success" ? result.value.url : undefined,
-            );
+    if (plan._tag !== "listed" && input === null) return NO_REQUEST;
+    let relative = plan._tag === "listed" ? plan.url : undefined;
+    if (input !== null) {
+      const result = await ask({ environmentId, input });
+      if (result._tag === "Failure") return { uri: "", problem: refusalOf(result.cause) };
+      relative = result.value.url;
+      // Our server lists it as waiting for a tap; a tapped ask it signs nothing for has failed.
+      if (relative === undefined && !tapped) return NO_REQUEST;
+    }
     const uri = relative === undefined ? null : resolveAssetUrl(base, relative);
-    return uri === null ? NO_REQUEST : { uri };
+    return uri === null ? { uri: "", problem: "unreachable" } : { uri };
   };
 }
 
@@ -210,6 +220,7 @@ export function AvalonOutsideMediaView(props: {
   });
   const [renewed, setRenewed] = useState<string | null>(null);
   const [retried, setRetried] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const [tapped, setTapped] = useState(false);
   const [failed, setFailed] = useState<{
     readonly url: string;
@@ -227,8 +238,46 @@ export function AvalonOutsideMediaView(props: {
       : url !== null && failed !== null && failed.url === url
         ? failed.problem
         : null;
+  // What a fresh address is asked with, as the message or screen asks it.
+  const input = avalonOutsideMediaAsk(
+    plan._tag === "listed" && scope.place._tag === "message"
+      ? avalonOutsideMediaPlan({ ...scope.place, items: undefined }, props.address)
+      : plan,
+    tapped,
+  );
+  const askFresh = async (): Promise<string | null> => {
+    if (environmentId === null || base === null || input === null) return null;
+    const result = await ask({ environmentId, input });
+    const relative = result._tag === "Success" ? result.value.url : undefined;
+    const fresh = relative === undefined ? null : resolveAssetUrl(base, relative);
+    if (fresh !== null) setRenewed(fresh);
+    return fresh;
+  };
+  const retry = async () => {
+    setRetrying(true);
+    const fresh = await askFresh();
+    setRetrying(false);
+    // The reason stays under it while our server still has nothing to send.
+    if (fresh === null) return;
+    setFailed(null);
+    setRetried(false);
+  };
   if (problem !== null)
-    return <AvalonOutsideRefused address={props.address} label={props.label} problem={problem} />;
+    return (
+      <AvalonOutsideRefused
+        address={props.address}
+        label={props.label}
+        problem={problem}
+        retry={
+          avalonOutsideMediaCanRetry(problem) &&
+          environmentId !== null &&
+          base !== null &&
+          input !== null
+            ? { busy: retrying, onPress: () => void retry() }
+            : undefined
+        }
+      />
+    );
   if (source._tag === "waits")
     return (
       <AvalonOutsideWaits
@@ -238,22 +287,11 @@ export function AvalonOutsideMediaView(props: {
         onLoad={() => setTapped(true)}
       />
     );
-  // A signed address that expired is asked for again, once, as the message or screen asks it.
+  // A signed address that expired is asked for again by itself, once.
   const renew = async (): Promise<string | null> => {
-    if (retried || environmentId === null || base === null) return null;
-    const input = avalonOutsideMediaAsk(
-      plan._tag === "listed" && scope.place._tag === "message"
-        ? avalonOutsideMediaPlan({ ...scope.place, items: undefined }, props.address)
-        : plan,
-      tapped,
-    );
-    if (input === null) return null;
+    if (retried) return null;
     setRetried(true);
-    const result = await ask({ environmentId, input });
-    const relative = result._tag === "Success" ? result.value.url : undefined;
-    const fresh = relative === undefined ? null : resolveAssetUrl(base, relative);
-    if (fresh !== null) setRenewed(fresh);
-    return fresh;
+    return askFresh();
   };
   /** The address to play or open now: this one, or a fresh one when it expired. */
   const current = async (): Promise<string | null> => {
@@ -318,27 +356,42 @@ function AvalonOutsideAudio(props: {
   const { open } = props;
   const [playing, setPlaying] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const play =
-    open === null
-      ? undefined
-      : () =>
-          void open().then((url) => {
-            if (url !== null) setPlaying(url);
-          });
+  const [opening, setOpening] = useState(false);
+  const busy = open === null || opening;
+  const play = async () => {
+    if (open === null || opening) return;
+    setOpening(true);
+    const url = await open();
+    setOpening(false);
+    if (url !== null) setPlaying(url);
+  };
   return (
     <>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={props.label}
         accessibilityHint={gt`Plays it through Avalon Flow`}
-        onPress={play}
+        accessibilityState={{ busy, disabled: busy }}
+        disabled={busy}
+        onPress={() => void play()}
         className="flex-row items-center gap-3 self-stretch rounded-[10px] bg-md-code-bg px-3 py-2.5"
       >
-        <SymbolView name="play" size={16} tintColorClassName="accent-icon-subtle" />
+        <View className="size-4 items-center justify-center">
+          {busy ? (
+            <AppActivityIndicator size="small" />
+          ) : (
+            <SymbolView name="play" size={16} tintColorClassName="accent-icon-subtle" />
+          )}
+        </View>
         <View className="min-w-0 flex-1 gap-0.5">
           <Text textRole="footnote" className="text-foreground">
             {props.label}
           </Text>
+          {busy ? (
+            <Text textRole="caption" className="text-foreground-muted">
+              {gt`Loading…`}
+            </Text>
+          ) : null}
           <AvalonAddressText address={avalonOutsideAddress(props.address)} />
         </View>
       </Pressable>
@@ -375,7 +428,7 @@ function AvalonOutsideAudio(props: {
                   uri={playing}
                   onRetry={() => {
                     setAttempt((count) => count + 1);
-                    play?.();
+                    void play();
                   }}
                   failedText={gt`This audio could not be played.`}
                 />

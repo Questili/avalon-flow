@@ -24,6 +24,7 @@ vi.mock("react-native", () => {
     Platform: { OS: "ios", select: (choices: { ios?: unknown }) => choices.ios },
     View: box,
     Text: box,
+    ActivityIndicator: () => null,
     Pressable: ({ children, onPress, accessibilityLabel, accessibilityHint }: Props) => (
       <button
         type="button"

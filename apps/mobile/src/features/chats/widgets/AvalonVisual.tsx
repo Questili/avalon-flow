@@ -1,15 +1,19 @@
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { AVALON_VISUAL_HOSTS } from "@t3tools/client-runtime/avalon/avalonConnections";
 import { AVALON_CARD_COPY } from "@t3tools/client-runtime/avalon/avalonCardPresentation";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import {
+  AVALON_CHECK_CONNECTION,
+  AVALON_RETRY,
+} from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { useAvalonVisualMoved } from "@t3tools/client-runtime/avalon/react/avalonSettled";
 import { useAtomValue } from "@effect/atom-react";
-import type {
-  EnvironmentId,
-  AvalonOrgId,
-  AvalonVisualCardState,
-  AvalonVisualHosts,
+import {
+  AssetAttachmentNotFoundError,
+  type EnvironmentId,
+  type AvalonOrgId,
+  type AvalonVisualCardState,
+  type AvalonVisualHosts,
 } from "@t3tools/contracts";
 import {
   htmlRenderFileName,
@@ -27,6 +31,7 @@ import {
 } from "@t3tools/shared/avalonVisual";
 import { avalonVisualSaveBytes } from "@t3tools/shared/avalonVisualSvg";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { Atom, AsyncResult } from "effect/reactivity";
 import { createContext, memo, type ReactNode, use, useEffect, useRef, useState } from "react";
 import { Modal, Platform, Pressable, View } from "react-native";
@@ -36,13 +41,14 @@ import { WebView } from "react-native-webview";
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
+import { Button } from "../../../components/ui/Button";
 import * as Dialog from "../../../components/ui/Dialog";
 import {
   downloadAndShareAttachment,
   shareGeneratedAttachment,
 } from "../../../lib/attachmentDownload";
 import { tryOpenExternalUrl } from "../../../lib/openExternalUrl";
-import { useAssetUrlState, useRefreshAssetUrl } from "../../../state/assets";
+import { refreshAssetUrl, useAssetUrlState } from "../../../state/assets";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { useHtmlRenderTheme } from "../../threads/HtmlRenderWebView";
 import { AvalonWorkPrivateMark } from "../components/AvalonWorkPieces";
@@ -53,6 +59,7 @@ import { AvalonVisualOutsideWaits } from "./AvalonVisualOutsideWaits";
 
 // A link request counts only this soon after the reader touched the visual.
 const TOUCH_WINDOW_MS = 1500;
+const UNAVAILABLE_HEIGHT = 112;
 // Kept across remounts, so a card scrolled back into view does not jump or re-prompt.
 const measuredHeights = new Map<string, number>();
 const sessionVisualTaps = new Map<string, string>();
@@ -313,15 +320,134 @@ function AvalonVisualShare(props: { readonly uri: string; readonly title: string
   );
 }
 
-function AvalonVisualFullScreen(props: {
-  readonly uri: string;
-  /** What Share sends: the page's own address, never a viewer's tap. */
-  readonly shareUri: string;
-  readonly title: string;
-  readonly onClose: () => void;
-  readonly waiting?: ReactNode;
+/** Why a visual isn't on screen; only `gone` is the host's own answer that there is none. */
+type AvalonVisualProblem = "offline" | "failed" | "gone";
+
+type AvalonVisualMint = () => Promise<
+  { readonly url: string } | { readonly problem: AvalonVisualProblem }
+>;
+
+const isAttachmentGone = Schema.is(AssetAttachmentNotFoundError);
+
+/**
+ * How one WebView of a visual recovers: the first load that fails asks for a fresh address by
+ * itself, a second one waits for the person, and one that only lost the connection comes back
+ * with it.
+ */
+function useAvalonVisualRecovery(input: {
+  readonly mint: AvalonVisualMint;
+  /** The address the connection offers now; null while there is none. */
+  readonly offered: string | null;
+  readonly onAddress: (url: string) => void;
 }) {
-  const [canShare, setCanShare] = useState(false);
+  const { mint, offered, onAddress } = input;
+  const [problem, setProblem] = useState<AvalonVisualProblem | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const autoRetried = useRef(false);
+  if (problem === "offline" && offered !== null && !retrying) {
+    setProblem(null);
+    onAddress(offered);
+  }
+  const retry = async () => {
+    setRetrying(true);
+    const next = await mint();
+    setRetrying(false);
+    if ("problem" in next) {
+      setProblem(next.problem);
+      return;
+    }
+    setProblem(null);
+    onAddress(next.url);
+  };
+  return {
+    problem,
+    retrying,
+    retry,
+    onDrawn: () => {
+      autoRetried.current = false;
+    },
+    onLoadError: () => {
+      if (autoRetried.current) {
+        setProblem("failed");
+        return;
+      }
+      autoRetried.current = true;
+      void retry();
+    },
+  };
+}
+
+function AvalonVisualUnavailable(props: {
+  readonly problem: AvalonVisualProblem;
+  readonly retrying: boolean;
+  readonly onRetry: () => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  return (
+    <View className="flex-1 items-center justify-center gap-2 px-4">
+      <Text
+        textRole="footnote"
+        accessibilityLiveRegion="polite"
+        className="text-center text-foreground-muted"
+      >
+        {props.problem === "gone"
+          ? gt`This visual is no longer available.`
+          : props.problem === "offline"
+            ? m(AVALON_CHECK_CONNECTION)
+            : gt`Couldn't load this visual.`}
+      </Text>
+      {props.problem === "gone" ? null : (
+        <View className="items-center">
+          <Button
+            size="compact"
+            tone="outline"
+            label={m(AVALON_RETRY)}
+            loading={props.retrying}
+            onPress={props.onRetry}
+          />
+        </View>
+      )}
+    </View>
+  );
+}
+
+/**
+ * The visual on the whole screen, in a WebView of its own: it stays open through a failed load,
+ * and nothing it does to recover touches the frame in the chat.
+ */
+function AvalonVisualFullScreen(props: {
+  /** The address to open with. Later ones are signed again for the same page, so they wait. */
+  readonly uri: string;
+  readonly offered: string | null;
+  /** This viewer's own tap on a page that waited. */
+  readonly tap: string | null;
+  /** Changes when the page must load again: its rule moved, a host was allowed, or it was tapped. */
+  readonly generation: number;
+  readonly title: string;
+  readonly mint: AvalonVisualMint;
+  readonly onClose: () => void;
+  readonly onDrawn: () => void;
+  readonly onWaits: () => void;
+  readonly onBlockedHost: (host: string) => void;
+  readonly waiting: boolean;
+  /** What the page asks of the reader, under it. */
+  readonly asks: ReactNode;
+}) {
+  const gt = useGT();
+  const [uri, setUri] = useState(props.uri);
+  const [attempt, setAttempt] = useState(0);
+  const load = `${props.generation}:${attempt}`;
+  const [shareable, setShareable] = useState<string | null>(null);
+  const recovery = useAvalonVisualRecovery({
+    mint: props.mint,
+    offered: props.offered,
+    onAddress: (next) => {
+      setUri(next);
+      setAttempt((value) => value + 1);
+    },
+  });
+  const drawn = recovery.problem === null && !recovery.retrying;
   return (
     <Modal
       visible
@@ -341,25 +467,44 @@ function AvalonVisualFullScreen(props: {
               >
                 {props.title}
               </Text>
-              {canShare && props.waiting === undefined ? (
-                <AvalonVisualShare uri={props.shareUri} title={props.title} />
+              {drawn && shareable === load && !props.waiting ? (
+                <AvalonVisualShare uri={uri} title={props.title} />
               ) : null}
               <Pressable accessibilityRole="button" hitSlop={12} onPress={props.onClose}>
                 <Text textRole="body" className="font-t3-medium text-primary">
-                  Close
+                  {gt`Close`}
                 </Text>
               </Pressable>
             </View>
             <View className="flex-1 px-4 py-3">
-              <AvalonVisualWebView
-                uri={props.uri}
-                title={props.title}
-                onShareable={() => setCanShare(true)}
-                onLoadError={props.onClose}
-              />
+              {recovery.problem !== null ? (
+                <AvalonVisualUnavailable
+                  problem={recovery.problem}
+                  retrying={recovery.retrying}
+                  onRetry={() => void recovery.retry()}
+                />
+              ) : recovery.retrying ? (
+                <View className="flex-1 items-center justify-center">
+                  <AppActivityIndicator />
+                </View>
+              ) : (
+                <AvalonVisualWebView
+                  key={load}
+                  uri={avalonVisualTapUrl(uri, props.tap)}
+                  title={props.title}
+                  onHeight={() => {
+                    recovery.onDrawn();
+                    props.onDrawn();
+                  }}
+                  onShareable={() => setShareable(load)}
+                  onWaits={props.onWaits}
+                  onBlockedHost={props.onBlockedHost}
+                  onLoadError={recovery.onLoadError}
+                />
+              )}
             </View>
-            {props.waiting === undefined ? null : (
-              <View className="border-t border-border px-4 py-2.5">{props.waiting}</View>
+            {!drawn || props.asks === null ? null : (
+              <View className="border-t border-border px-4 py-2.5">{props.asks}</View>
             )}
           </SafeAreaView>
         </View>
@@ -379,7 +524,6 @@ export const AvalonVisual = memo(function AvalonVisual(props: {
     readonly heights?: ReadonlyArray<readonly [number, number]> | undefined;
   };
 }) {
-  const m = useMessages();
   const { attachmentId, title } = props.visual;
   const resource = {
     _tag: "attachment" as const,
@@ -389,15 +533,39 @@ export const AvalonVisual = memo(function AvalonVisual(props: {
     disposition: "inline" as const,
   };
   const asset = useAssetUrlState(props.environmentId, resource);
-  const refresh = useRefreshAssetUrl(props.environmentId, resource);
+  const offered = asset._tag === "Success" ? asset.url : null;
+  const mint: AvalonVisualMint = () =>
+    refreshAssetUrl(props.environmentId, resource).then(
+      (url) => (url === null ? { problem: "offline" } : { url }),
+      (cause: unknown) => ({ problem: isAttachmentGone(cause) ? "gone" : "failed" }),
+    );
   // Signed URLs are re-minted periodically; following them would reload the page.
   const [uri, setUri] = useState<string | null>(null);
   // This viewer's own tap on a page that waits; kept for this session so switching chats never re-prompts.
   const [tap, setTap] = useState<string | null>(() => sessionVisualTaps.get(attachmentId) ?? null);
   const shown = uri === null ? null : avalonVisualTapUrl(uri, tap);
-  if (uri === null && asset._tag === "Success") setUri(asset.url);
-  const [failed, setFailed] = useState<"once" | "gone" | null>(null);
+  if (uri === null && offered !== null) setUri(offered);
+  // `generation` loads the page again wherever it is drawn; `attempt` only this frame.
+  const [generation, setGeneration] = useState(0);
+  const reload = () => setGeneration((value) => value + 1);
   const [attempt, setAttempt] = useState(0);
+  const load = `${uri}:${generation}:${attempt}`;
+  const recovery = useAvalonVisualRecovery({
+    mint,
+    offered,
+    onAddress: (next) => {
+      setUri(next);
+      setAttempt((value) => value + 1);
+    },
+  });
+  // An address that never came is a failure too, before any page had the chance to load.
+  const problem =
+    recovery.problem ??
+    (uri !== null || asset._tag !== "Failure"
+      ? null
+      : asset.reason === "disconnected"
+        ? "offline"
+        : "failed");
   const [width, setWidth] = useState(0);
   const [contentHeight, setContentHeight] = useState(() => measuredHeights.get(attachmentId));
   const [expanded, setExpanded] = useState(false);
@@ -408,8 +576,8 @@ export const AvalonVisual = memo(function AvalonVisual(props: {
   // appears only if the page actually attempted a blocked external load.
   const [waits, setWaits] = useState(false);
   // Local charts may never request an outside host, so silence is not permission to share.
-  const [openAttempt, setOpenAttempt] = useState<number>();
-  const canShare = openAttempt === attempt && !waits;
+  const [shareable, setShareable] = useState<string | null>(null);
+  const canShare = shareable === load && !waits;
   const [opening, setOpening] = useState(false);
   const notice = (
     <AvalonVisualOutsideWaits
@@ -423,7 +591,7 @@ export const AvalonVisual = memo(function AvalonVisual(props: {
         setWaits(false);
         setOpening(true);
         // The same address now answers with the page's outside sources.
-        setAttempt((value) => value + 1);
+        reload();
       }}
     />
   );
@@ -438,7 +606,7 @@ export const AvalonVisual = memo(function AvalonVisual(props: {
   const [ruleSeen, setRuleSeen] = useState(ruleMoves);
   if (ruleMoves !== ruleSeen) {
     setRuleSeen(ruleMoves);
-    setAttempt((value) => value + 1);
+    reload();
   }
   const canAllow = useAtomValue(avalonClient.visualHostAllow.permissionAtom(props.environmentId));
   const allow = useAtomCommand(avalonClient.visualHostAllow, { reportFailure: false });
@@ -460,7 +628,7 @@ export const AvalonVisual = memo(function AvalonVisual(props: {
     setWasFrozen(frozen);
     if (!frozen) setContentHeight(measuredHeights.get(attachmentId));
   }
-  const height = htmlRenderFrameHeight(
+  const frameHeight = htmlRenderFrameHeight(
     {
       attachmentId,
       title,
@@ -470,31 +638,52 @@ export const AvalonVisual = memo(function AvalonVisual(props: {
     width,
     contentHeight,
   );
+  // A short chart's box still holds the reason and its button when there is no page to show.
+  const height = problem === null ? frameHeight : Math.max(frameHeight, UNAVAILABLE_HEIGHT);
   useAvalonVisualMoved(height);
-  const showing = uri !== null && failed === null;
+  const showing = uri !== null && problem === null && !recovery.retrying;
   // A frame off screen gives back its WebView; its box keeps the height, so nothing moves. It
   // comes back on the address minted since, as the one it first loaded may have expired.
   const inView = use(AvalonVisualInView);
-  if (!inView && asset._tag === "Success" && uri !== null && uri !== asset.url) setUri(asset.url);
-  const autoRetried = useRef(false);
-  const retry = async () => {
-    const next = await refresh().catch(() => null);
-    if (next === null) {
-      setFailed("gone");
-      return;
-    }
-    setFailed(null);
-    setUri(next);
-    setAttempt((value) => value + 1);
+  if (!inView && offered !== null && uri !== null && uri !== offered) setUri(offered);
+  // Both frames of a visual, in the chat and on the whole screen, answer to these.
+  const onWaits = () => {
+    // Served waiting (an external load was blocked under hosts=[] CSP): offer the tap.
+    setWaits(true);
+    setOpening(false);
   };
-  const handleLoadError = () => {
-    if (!autoRetried.current) {
-      autoRetried.current = true;
-      void retry();
-      return;
-    }
-    setFailed("once");
+  const onBlockedHost = (host: string) => {
+    // A waiting page asks for nothing: its own tap is what lets it load.
+    if (!declined && !waits) setBlocked((held) => held ?? host);
   };
+  const asks =
+    waits || opening ? (
+      notice
+    ) : asking && blocked !== null ? (
+      <AvalonVisualHostAsk
+        key={blocked}
+        host={blocked}
+        frameHeight={height}
+        allow={async (host) => {
+          const result = await allow({
+            environmentId: props.environmentId,
+            input: { orgId: props.orgId, host },
+          });
+          return AsyncResult.isSuccess(result)
+            ? { ok: true }
+            : { cause: AsyncResult.isFailure(result) ? squashAtomCommandFailure(result) : null };
+        }}
+        onAllowed={() => {
+          setBlocked(null);
+          // The same address now answers with the wider policy.
+          reload();
+        }}
+        onDecline={() => {
+          setBlocked(null);
+          setDeclined(true);
+        }}
+      />
+    ) : null;
   return (
     <View className="w-full gap-2 py-1">
       <View className="flex-row items-center gap-1">
@@ -522,85 +711,48 @@ export const AvalonVisual = memo(function AvalonVisual(props: {
         {showing && !inView ? null : showing ? (
           <View style={{ flex: 1 }}>
             <AvalonVisualWebView
-              key={`${uri}:${attempt}`}
+              key={load}
               uri={shown!}
               title={title}
               onHeight={(next) => {
-                autoRetried.current = false;
+                recovery.onDrawn();
                 measuredHeights.set(attachmentId, next);
                 if (!frozen) setContentHeight(next);
                 setOpening(false);
               }}
-              onShareable={() => setOpenAttempt(attempt)}
-              onWaits={() => {
-                // Served waiting (an external load was blocked under hosts=[] CSP): offer the tap.
-                setWaits(true);
-                setOpening(false);
-              }}
-              onBlockedHost={(host) => {
-                // A waiting page asks for nothing: the tap below is what lets it load.
-                if (!declined && !waits) setBlocked((held) => held ?? host);
-              }}
-              onLoadError={handleLoadError}
+              onShareable={() => setShareable(load)}
+              onWaits={onWaits}
+              onBlockedHost={onBlockedHost}
+              onLoadError={recovery.onLoadError}
             />
           </View>
-        ) : failed === "gone" ? (
-          <View className="flex-1 items-center justify-center">
-            <Text textRole="footnote" className="text-foreground-muted">
-              {AVALON_CARD_COPY.visualGone}
-            </Text>
-          </View>
-        ) : failed === "once" || asset._tag === "Failure" ? (
-          <View className="flex-1 items-center justify-center gap-2">
-            <Text textRole="footnote" className="text-foreground-muted">
-              {AVALON_CARD_COPY.visualFailed}
-            </Text>
-            <Pressable accessibilityRole="button" hitSlop={12} onPress={() => void retry()}>
-              <Text textRole="footnote" className="font-t3-medium text-primary">
-                {m(AVALON_RETRY)}
-              </Text>
-            </Pressable>
-          </View>
+        ) : problem !== null ? (
+          <AvalonVisualUnavailable
+            problem={problem}
+            retrying={recovery.retrying}
+            onRetry={() => void recovery.retry()}
+          />
         ) : (
           <View className="flex-1 items-center justify-center">
             <AppActivityIndicator />
           </View>
         )}
       </View>
-      {(waits || opening) && showing ? notice : null}
-      {asking && blocked !== null ? (
-        <AvalonVisualHostAsk
-          key={blocked}
-          host={blocked}
-          frameHeight={height}
-          allow={async (host) => {
-            const result = await allow({
-              environmentId: props.environmentId,
-              input: { orgId: props.orgId, host },
-            });
-            return AsyncResult.isSuccess(result)
-              ? { ok: true }
-              : { cause: AsyncResult.isFailure(result) ? squashAtomCommandFailure(result) : null };
-          }}
-          onAllowed={() => {
-            setBlocked(null);
-            // The same address now answers with the wider policy.
-            setAttempt((value) => value + 1);
-          }}
-          onDecline={() => {
-            setBlocked(null);
-            setDeclined(true);
-          }}
-        />
-      ) : null}
+      {showing ? asks : null}
       {expanded && uri !== null ? (
         <AvalonVisualFullScreen
-          key={attempt}
-          uri={shown!}
-          shareUri={uri}
+          uri={offered ?? uri}
+          offered={offered}
+          tap={tap}
+          generation={generation}
           title={title}
+          mint={mint}
           onClose={() => setExpanded(false)}
-          {...(waits ? { waiting: notice } : {})}
+          onDrawn={() => setOpening(false)}
+          onWaits={onWaits}
+          onBlockedHost={onBlockedHost}
+          waiting={waits || opening}
+          asks={asks}
         />
       ) : null}
     </View>
