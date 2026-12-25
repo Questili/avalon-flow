@@ -92,9 +92,9 @@ export function AvalonBriefsSetting(props: {
         environmentId={props.environmentId}
         state={value === null || read._tag === "refused" ? read : { _tag: "ready" }}
         words={{
-          what: gt`Couldn't load your briefs.`,
-          loading: gt`Loading your briefs…`,
-          refused: gt`You can't see your briefs here.`,
+          what: gt`Couldn't load your check-ins.`,
+          loading: gt`Loading your check-ins…`,
+          refused: gt`You can't see your check-ins here.`,
           help: null,
         }}
         onRetry={() => {
@@ -105,7 +105,7 @@ export function AvalonBriefsSetting(props: {
         className="gap-0"
       >
         {empty ? (
-          <p className="px-2 py-1.5 text-sm text-muted-foreground">{gt`You don't get any briefs.`}</p>
+          <p className="px-2 py-1.5 text-sm text-muted-foreground">{gt`You don't get any check-ins.`}</p>
         ) : null}
         {value?.briefs.map((brief) => (
           <AvalonSettingsRow

@@ -110,7 +110,7 @@ export function AvalonMyMailbox(
     setBusy(false);
     if (!AsyncResult.isSuccess(started)) {
       popup?.close();
-      setProblem(avalonFailureText(started, "start the sign-in", undefined, m));
+      setProblem(avalonFailureText(started, m(COPY.signInStartFailed), undefined, m));
       return;
     }
     if (popup !== null) popup.location.href = started.value.authorizationUrl;
@@ -127,7 +127,7 @@ export function AvalonMyMailbox(
     const done = await remove({ environmentId, input: { orgId, connectionId } });
     setBusy(false);
     if (!AsyncResult.isSuccess(done))
-      setProblem(avalonFailureText(done, "disconnect your mailbox", undefined, m));
+      setProblem(avalonFailureText(done, m(COPY.disconnectFailed), undefined, m));
     // A member's screen hears no "connections" refresh, so it reads its own list again.
     else reload();
   };
@@ -137,7 +137,7 @@ export function AvalonMyMailbox(
     const done = await move({ environmentId, input: { orgId, connectionId, to: "company" } });
     setBusy(false);
     if (!AsyncResult.isSuccess(done))
-      setProblem(avalonFailureText(done, m(COPY.moving), undefined, m));
+      setProblem(avalonFailureText(done, m(COPY.moveFailed), undefined, m));
   };
   return (
     <AvalonSettingsSection
@@ -294,7 +294,7 @@ export function AvalonMyMailbox(
             onFinish={async (response) => {
               const done = await finish({ environmentId, input: { orgId, response } });
               if (!AsyncResult.isSuccess(done))
-                return avalonFailureText(done, "finish the sign-in", undefined, m);
+                return avalonFailureText(done, m(COPY.signInFinishFailed), undefined, m);
               setWaiting(null);
               reload();
               return null;
@@ -327,11 +327,21 @@ export function AvalonPeopleMailboxes(
     ]),
   );
   const remove = useAtomCommand(avalonClient.connectionRemove, { reportFailure: false });
+  const [disconnecting, setDisconnecting] = useState<AvalonPersonMailbox | null>(null);
+  const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const me = useAvalonMe(environmentId, orgId);
   // The viewer's own are under Your mailboxes already.
   const teammates = props.mailboxes.filter((mailbox) => mailbox.personId !== me);
   if (teammates.length === 0) return null;
+  const disconnect = async (connectionId: AvalonConnectionId) => {
+    setBusy(true);
+    setProblem(null);
+    const done = await remove({ environmentId, input: { orgId, connectionId } });
+    setBusy(false);
+    if (!AsyncResult.isSuccess(done))
+      setProblem(avalonFailureText(done, m(COPY.disconnectFailed), undefined, m));
+  };
   return (
     <AvalonSettingsSection
       title={m(COPY.teammatesTitle)}
@@ -364,18 +374,8 @@ export function AvalonPeopleMailboxes(
               <Button
                 size="xs"
                 variant="ghost"
-                onClick={() =>
-                  void remove({
-                    environmentId,
-                    input: { orgId, connectionId: mailbox.connectionId },
-                  }).then((done) =>
-                    setProblem(
-                      AsyncResult.isSuccess(done)
-                        ? null
-                        : avalonFailureText(done, "disconnect it", undefined, m),
-                    ),
-                  )
-                }
+                disabled={busy}
+                onClick={() => setDisconnecting(mailbox)}
               >
                 {m(COPY.disconnect)}
               </Button>
@@ -383,6 +383,26 @@ export function AvalonPeopleMailboxes(
           />
         );
       })}
+      <AvalonConfirm
+        ask={
+          disconnecting === null
+            ? null
+            : {
+                title: COPY.disconnectTheirsTitle(
+                  disconnecting.account,
+                  names.get(disconnecting.personId) ?? null,
+                  m,
+                ),
+                detail: m(COPY.disconnectTheirsDetail),
+                action: m(COPY.disconnect),
+                destructive: true,
+              }
+        }
+        onConfirm={() => {
+          if (disconnecting !== null) void disconnect(disconnecting.connectionId);
+        }}
+        onClose={() => setDisconnecting(null)}
+      />
     </AvalonSettingsSection>
   );
 }

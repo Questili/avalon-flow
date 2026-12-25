@@ -7,6 +7,9 @@ const host = vi.hoisted(() => ({
   started: [] as Array<Record<string, unknown>>,
   finished: [] as Array<Record<string, unknown>>,
   removed: 0,
+  removedTheirs: [] as Array<string>,
+  // Every command gets no answer, as with the connection lost.
+  lost: false,
   // The real sign-in windows a test opened; null keeps the others on the paste path.
   popups: null as null | Array<Window | null>,
 }));
@@ -15,6 +18,7 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
   const { commandRun } = await import("../../test/commandRun");
   const real = await importOriginal();
   const { AsyncResult, Atom } = await import("effect/reactivity");
+  const Cause = await import("effect/Cause");
   const allowed = Atom.make(true);
   const mine = Atom.make(() =>
     AsyncResult.success({
@@ -35,14 +39,20 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
     label,
     permissionAtom: () => allowed,
     run: commandRun(async (_registry: never, { input }: { readonly input: I }) =>
-      AsyncResult.success(run(input)),
+      host.lost
+        ? AsyncResult.failure(Cause.fail(new Error("Connection lost")))
+        : AsyncResult.success(run(input)),
     ),
   });
+  const people = Atom.make(() =>
+    AsyncResult.success({ people: [{ personId: "zoya", displayName: "Zoya" }] }),
+  );
   return {
     ...real,
     avalonClient: {
       ...real.avalonClient,
       myMailbox: () => mine,
+      people: () => people,
       myMailboxSignInStart: command("test:start", (input: Record<string, unknown>) => {
         host.started.push(input);
         return {
@@ -64,6 +74,10 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
         host.mailbox = null;
         return null;
       }),
+      connectionRemove: command("test:removeTheirs", (input: { connectionId: string }) => {
+        host.removedTheirs.push(input.connectionId);
+        return null;
+      }),
     } as never,
   };
 });
@@ -83,13 +97,15 @@ vi.mock(import("./AvalonConnectionSignIn"), async (importOriginal) => {
 import "~/index.css";
 import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
-import { AvalonMyMailbox } from "./AvalonMyMailbox";
+import { AvalonMyMailbox, AvalonPeopleMailboxes } from "./AvalonMyMailbox";
 
 function setup(mailbox: (typeof host)["mailbox"]) {
   host.mailbox = mailbox;
   host.started = [];
   host.finished = [];
   host.removed = 0;
+  host.removedTheirs = [];
+  host.lost = false;
   host.popups = null;
 }
 
@@ -189,5 +205,73 @@ describe("Your mailbox", () => {
     expect(host.started).toEqual([
       { orgId: "org-1", service: "google", returnTo: "web", connectionId: "conn-mine" },
     ]);
+  });
+
+  it("says a whole sentence when the sign-in or the disconnect gets no answer", async () => {
+    setup({ account: "meera@ambermill.example", state: "needs_sign_in" });
+    host.lost = true;
+    await using _screen = await render(screen());
+    await userEvent.click(page.getByRole("button", { name: "Sign in again" }).last());
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent(
+        "Couldn't start the sign-in. Check your connection to the server and try again.",
+      );
+    await userEvent.click(page.getByRole("button", { name: "Disconnect" }));
+    await userEvent.click(
+      page.getByRole("alertdialog").getByRole("button", { name: "Disconnect" }),
+    );
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent(
+        "Couldn't disconnect this mailbox. Check your connection to the server and try again.",
+      );
+  });
+});
+
+describe("Teammates' mailboxes", () => {
+  it("asks before disconnecting, naming whose, and disconnects only on the yes", async () => {
+    setup(null);
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <AvalonPeopleMailboxes
+          environmentId={"env-1" as never}
+          orgId={"org-1" as never}
+          mailboxes={[
+            {
+              personId: "zoya" as never,
+              connectionId: "conn-zoya" as never,
+              account: "zoya@ambermill.example",
+              state: "active",
+            },
+          ]}
+        />
+      </AppAtomRegistryProvider>,
+    );
+    await userEvent.click(page.getByRole("button", { name: "Disconnect" }));
+    const confirm = page.getByRole("alertdialog");
+    await expect
+      .element(confirm.getByText("Disconnect Zoya's mailbox, zoya@ambermill.example?"))
+      .toBeVisible();
+    expect(host.removedTheirs).toEqual([]);
+    await userEvent.click(confirm.getByRole("button", { name: "Cancel" }));
+    await expect.element(confirm).not.toBeInTheDocument();
+    expect(host.removedTheirs).toEqual([]);
+
+    host.lost = true;
+    await userEvent.click(page.getByRole("button", { name: "Disconnect" }));
+    await userEvent.click(confirm.getByRole("button", { name: "Disconnect" }));
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent(
+        "Couldn't disconnect this mailbox. Check your connection to the server and try again.",
+      );
+
+    host.lost = false;
+    await expect.element(confirm).not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("button", { name: "Disconnect" }));
+    await userEvent.click(confirm.getByRole("button", { name: "Disconnect" }));
+    await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+    expect(host.removedTheirs).toEqual(["conn-zoya"]);
   });
 });

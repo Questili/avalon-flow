@@ -100,7 +100,7 @@ function MyMailbox(props: {
     });
     if (!AsyncResult.isSuccess(started)) {
       setBusy(false);
-      setProblem(avalonFailureText(started, "start the sign-in", undefined, m));
+      setProblem(avalonFailureText(started, m(COPY.signInStartFailed), undefined, m));
       return;
     }
     const response = await avalonSignInInApp(
@@ -112,7 +112,7 @@ function MyMailbox(props: {
     setBusy(false);
     if (done === null) return;
     if (!AsyncResult.isSuccess(done))
-      setProblem(avalonFailureText(done, "finish the sign-in", undefined, m));
+      setProblem(avalonFailureText(done, m(COPY.signInFinishFailed), undefined, m));
     // A member's screen hears no "connections" refresh, so it reads its own list again.
     else reload();
   };
@@ -122,7 +122,7 @@ function MyMailbox(props: {
     const done = await remove({ environmentId, input: { orgId, connectionId } });
     setBusy(false);
     if (!AsyncResult.isSuccess(done))
-      setProblem(avalonFailureText(done, "disconnect your mailbox", undefined, m));
+      setProblem(avalonFailureText(done, m(COPY.disconnectFailed), undefined, m));
     else reload();
   };
   const confirmDisconnect = (mailbox: AvalonOwnMailbox) => {
@@ -155,7 +155,7 @@ function MyMailbox(props: {
             }).then((done) => {
               setBusy(false);
               if (!AsyncResult.isSuccess(done))
-                setProblem(avalonFailureText(done, m(COPY.moving), undefined, m));
+                setProblem(avalonFailureText(done, m(COPY.moveFailed), undefined, m));
               else reload();
             });
           },

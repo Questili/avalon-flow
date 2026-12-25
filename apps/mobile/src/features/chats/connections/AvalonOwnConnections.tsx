@@ -76,14 +76,14 @@ export function AvalonOwnConnectionsSection(props: {
   const [problem, setProblem] = useState<string | null>(null);
   if (props.view.keyConnections === undefined) return null;
   const connections = props.view.keyConnections;
-  const run = async (sent: Sent, doing: string) => {
+  const run = async (sent: Sent, failed: string) => {
     setBusy(true);
     setProblem(null);
     const done = await sent;
     setBusy(false);
     // A teammate's screen hears no "connections" refresh, so it reads its list again.
     props.reload();
-    if (!AsyncResult.isSuccess(done)) setProblem(avalonFailureText(done, doing, undefined, m));
+    if (!AsyncResult.isSuccess(done)) setProblem(avalonFailureText(done, failed, undefined, m));
   };
   const confirmRemove = (connection: AvalonOwnKeyConnection) =>
     Dialog.alert(
@@ -97,7 +97,7 @@ export function AvalonOwnConnectionsSection(props: {
           onPress: () =>
             void run(
               remove({ environmentId, input: { orgId, connectionId: connection.connectionId } }),
-              "remove it",
+              m(COPY.removeFailed),
             ),
         },
       ],
@@ -173,9 +173,9 @@ export function AvalonTeammatesConnectionsSection(props: {
   ).personId;
   const teammates = props.connections.filter((connection) => connection.personId !== me);
   if (teammates.length === 0) return null;
-  const run = async (sent: Sent, doing: string) => {
+  const run = async (sent: Sent, failed: string) => {
     const done = await sent;
-    setProblem(AsyncResult.isSuccess(done) ? null : avalonFailureText(done, doing, undefined, m));
+    setProblem(AsyncResult.isSuccess(done) ? null : avalonFailureText(done, failed, undefined, m));
   };
   const choose = (connection: AvalonPersonKeyConnection) => {
     const ref = { orgId, connectionId: connection.connectionId };
@@ -187,7 +187,7 @@ export function AvalonTeammatesConnectionsSection(props: {
         {
           text: m(COPY.remove),
           style: "destructive" as const,
-          onPress: () => void run(remove({ environmentId, input: ref }), "remove it"),
+          onPress: () => void run(remove({ environmentId, input: ref }), m(COPY.removeFailed)),
         },
       ],
       { cancelable: true },
@@ -270,7 +270,7 @@ function AddOwn(props: { readonly target: AvalonConnectionsTarget }) {
     setBusy(false);
     reload();
     if (!AsyncResult.isSuccess(done))
-      return setProblem(avalonFailureText(done, "connect it", undefined, m));
+      return setProblem(avalonFailureText(done, m(COPY.addFailed), undefined, m));
     leave();
     navigation.goBack();
   };
@@ -426,7 +426,7 @@ function ReplaceOwnKey(props: {
     setBusy(false);
     reload();
     if (!AsyncResult.isSuccess(done))
-      return setProblem(avalonFailureText(done, "replace the key", undefined, m));
+      return setProblem(avalonFailureText(done, m(COPY.replaceKeyFailed), undefined, m));
     leave();
     navigation.goBack();
   };

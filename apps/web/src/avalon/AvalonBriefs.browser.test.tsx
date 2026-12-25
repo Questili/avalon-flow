@@ -160,7 +160,7 @@ describe("Settings → Briefs", () => {
     await expect
       .element(
         page.getByText(
-          "Couldn't load your briefs. Check your connection to the server and try again.",
+          "Couldn't load your check-ins. Check your connection to the server and try again.",
         ),
       )
       .toBeVisible();
@@ -176,7 +176,7 @@ describe("Settings → Briefs", () => {
   it("a refused read says so in the section instead of hiding it", async () => {
     setup([], "refused");
     await using _screen = await render(setting());
-    await expect.element(page.getByText("You can't see your briefs here.")).toBeVisible();
+    await expect.element(page.getByText("You can't see your check-ins here.")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
 
@@ -186,7 +186,7 @@ describe("Settings → Briefs", () => {
     await expect.element(page.getByRole("switch")).toBeVisible();
     host.fail = "revoked";
     host.show();
-    await expect.element(page.getByText("You can't see your briefs here.")).toBeVisible();
+    await expect.element(page.getByText("You can't see your check-ins here.")).toBeVisible();
     await expect.element(page.getByRole("switch")).not.toBeInTheDocument();
   });
 
