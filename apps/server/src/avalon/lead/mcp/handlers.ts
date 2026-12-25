@@ -39,8 +39,7 @@ import { laneFor } from "../../reply/replyLane.ts";
 import { proposeMailRule } from "../../arrivals/proposeMailRule.ts";
 import { AvalonChatService } from "../../chat/AvalonChatServiceKey.ts";
 import { chatPeople, prepareSendFiles } from "../../files/chatFiles.ts";
-import { htmlRefs } from "../../chat/htmlRefs.ts";
-import { plainRefs } from "../../chat/refNames.ts";
+import { pageFor } from "../../chat/htmlRefs.ts";
 import { AvalonServer } from "../../AvalonServer.ts";
 import { askQuestion, inAskTurn } from "../../questions/askTool.ts";
 import { AvalonHandoff } from "../Handoff.ts";
@@ -311,10 +310,10 @@ export const handlers = McpToolAccess.toLayer(AvalonLeadToolkit, {
           message: "Avalon Flow record not found.",
         });
       const people = yield* chatPeople(lead.orgId, lane.value.chatId);
-      const [title] = yield* plainRefs(lead.orgId, people, [input.title]);
+      const { names, ...written } = yield* pageFor(lead.orgId, people, input);
       const page = {
-        title: title!,
-        html: yield* htmlRefs(lead.orgId, people, input.html),
+        title: written.title,
+        html: written.html,
         ...(input.height === undefined ? {} : { height: input.height }),
       };
       const key = sha256Hex(stableStringify(page));
@@ -322,6 +321,7 @@ export const handlers = McpToolAccess.toLayer(AvalonLeadToolkit, {
         { ...lead, wakeupId },
         {
           ...page,
+          names,
           chatId: lane.value.chatId,
           clientMessageId: `${STORED_ID.visual}${wakeupId}:${key.slice(0, 32)}`,
           intent: lane.value.mode === "reply" ? "answer" : "evidence",

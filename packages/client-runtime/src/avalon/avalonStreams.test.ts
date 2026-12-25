@@ -299,9 +299,17 @@ describe("Avalon streams", () => {
             return yield* Queue.take(subscribed);
           });
 
-        expect(yield* Queue.take(subscribed)).toEqual({ chatId, acceptEvents });
+        expect(yield* Queue.take(subscribed)).toEqual({
+          chatId,
+          acceptEvents,
+          acceptFileLinks: true,
+        });
         for (const seconds of [1, 2, 4, 8, 16, 30]) {
-          expect(yield* resubscribesAfter(seconds)).toEqual({ chatId, acceptEvents });
+          expect(yield* resubscribesAfter(seconds)).toEqual({
+            chatId,
+            acceptEvents,
+            acceptFileLinks: true,
+          });
         }
         expect((yield* Queue.take(views)).value).toMatchObject({ contiguousSeq: 1, changeSeq: 4 });
         // Events flowed, so the next outage waits 1 s again.
@@ -310,6 +318,7 @@ describe("Avalon streams", () => {
           afterSeq: 1,
           afterChangeSeq: 4,
           acceptEvents,
+          acceptFileLinks: true,
         });
         expect((yield* Queue.take(views)).value).toMatchObject({ contiguousSeq: 2, changeSeq: 5 });
         expect((yield* Queue.take(views)).value.closed).toBe("limit");
@@ -339,12 +348,24 @@ describe("Avalon streams", () => {
         provide,
         Effect.forkChild,
       );
-      expect(yield* Queue.take(subscribed)).toEqual({ chatId, acceptEvents });
+      expect(yield* Queue.take(subscribed)).toEqual({
+        chatId,
+        acceptEvents,
+        acceptFileLinks: true,
+      });
       yield* TestClock.adjust(1000);
-      expect(yield* Queue.take(subscribed)).toEqual({ chatId, acceptEvents });
+      expect(yield* Queue.take(subscribed)).toEqual({
+        chatId,
+        acceptEvents,
+        acceptFileLinks: true,
+      });
       // Now in the 2 s wait; the host comes back on a new session without the clock moving.
       yield* SubscriptionRef.set(activeSession, Option.some(session(Stream.never)));
-      expect(yield* Queue.take(subscribed)).toEqual({ chatId, acceptEvents });
+      expect(yield* Queue.take(subscribed)).toEqual({
+        chatId,
+        acceptEvents,
+        acceptFileLinks: true,
+      });
       yield* TestClock.adjust(30_000);
       expect(yield* Queue.size(subscribed)).toBe(0);
       yield* Fiber.interrupt(fiber);
@@ -973,7 +994,11 @@ describe("Avalon streams", () => {
         provide,
         Effect.forkChild,
       );
-      expect(yield* Queue.take(subscribed)).toEqual({ chatId, acceptEvents });
+      expect(yield* Queue.take(subscribed)).toEqual({
+        chatId,
+        acceptEvents,
+        acceptFileLinks: true,
+      });
       expect((yield* Queue.take(chatViews)).value.contiguousSeq).toBe(1);
       expect((yield* Queue.take(chatViews)).value.closed).toBe("disabled");
 
@@ -1021,6 +1046,7 @@ describe("Avalon streams", () => {
         afterSeq: 1,
         afterChangeSeq: 3,
         acceptEvents,
+        acceptFileLinks: true,
       });
       expect(yield* Queue.take(chatViews)).toMatchObject({
         live: true,
@@ -1158,6 +1184,7 @@ describe("Avalon streams", () => {
         afterSeq: 2,
         afterChangeSeq: 7,
         acceptEvents,
+        acceptFileLinks: true,
       });
 
       // The backlog carries the offline edit itself; no history page is re-read for it.
@@ -1182,6 +1209,7 @@ describe("Avalon streams", () => {
         afterSeq: 3,
         afterChangeSeq: 11,
         acceptEvents,
+        acceptFileLinks: true,
       });
       expect(yield* Queue.size(historyReads)).toBe(0);
 
@@ -1297,7 +1325,7 @@ describe("Avalon streams", () => {
         since: at,
       } as const;
       const first = yield* watch;
-      expect(yield* Queue.take(subs)).toEqual({ chatId, acceptEvents });
+      expect(yield* Queue.take(subs)).toEqual({ chatId, acceptEvents, acceptFileLinks: true });
       yield* Queue.offer(events, {
         _tag: "backlog",
         messages: [message(1), ask],
@@ -1317,6 +1345,7 @@ describe("Avalon streams", () => {
         afterSeq: 1,
         afterChangeSeq: 5,
         acceptEvents,
+        acceptFileLinks: true,
       });
       yield* Queue.offer(events, {
         _tag: "backlog",

@@ -82,7 +82,9 @@ import * as Service from "./AvalonChatService.ts";
 import archiveTeamRoom from "../persistence/migrations/K317_ArchiveTeamRoom.ts";
 import { visibleChatsForPerson } from "./memberAccess.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
-import { addTask, publishStarters, writeAs } from "../spaceEngine/tasks.testkit.ts";
+import { addClients, addTask, publishStarters, writeAs } from "../spaceEngine/tasks.testkit.ts";
+import { pageFor } from "./htmlRefs.ts";
+import { quoting } from "./quoting.ts";
 import { withLinks } from "./messageLinks.ts";
 import * as VisualHosts from "./AvalonVisualHosts.ts";
 import * as VisualOutside from "./visualOutside.ts";
@@ -2065,6 +2067,166 @@ describe("AvalonChatService", () => {
           attachmentId: clean.attachmentId,
           waits: false,
         });
+      }).pipe(Effect.provide(attachmentLayer)),
+  );
+
+  it.effect(
+    "a page, a quoting line and a card's outcome keep a name from whoever can't open it, now or later",
+    () =>
+      Effect.gen(function* () {
+        const { service, repo, person, agent, chat } = yield* seed();
+        const sql = yield* SqlClient.SqlClient;
+        const { orgId } = person;
+        const { chatId } = chat;
+        const zoya = { ...person, personId: AvalonPersonId.make("zoya") };
+        const arjun = { ...person, personId: AvalonPersonId.make("arjun") };
+        const joins = Effect.fnUntraced(function* (who: typeof person) {
+          yield* sql`INSERT INTO avalon_people (org_id, person_id, handle, display_name, created_at, access)
+            VALUES (${orgId}, ${who.personId}, ${who.personId}, ${who.personId}, ${timestamp}, 'member')`;
+          const memberId = AvalonMemberId.make(`${who.personId}-here`);
+          yield* repo.addMember({
+            orgId,
+            chatId,
+            memberId,
+            principal: { _tag: "person", personId: who.personId },
+            role: "member",
+            joinedAt: timestamp,
+            leftAt: null,
+            mutedUntil: null,
+          });
+          // Let in to what was said before too.
+          yield* sql`UPDATE avalon_chat_members SET joined_seq = 0 WHERE member_id = ${memberId}`;
+        });
+        yield* joins(zoya);
+        yield* addClients(orgId, person.personId, ["Harbourline Hotels"], [zoya.personId]);
+
+        const people = [person.personId, zoya.personId];
+        const page = yield* pageFor(orgId, people, {
+          title: "clients:1 this week",
+          html: "<p>clients:1 paid</p>",
+        });
+        assert.deepInclude(page, {
+          title: "Harbourline Hotels this week",
+          html: "<p>Harbourline Hotels paid</p>",
+        });
+        const drawn = { ...page, chatId, intent: "answer" as const };
+        const card = yield* service.visual(agent, { ...drawn, clientMessageId: "page-card" });
+        const [turn] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
+          FROM avalon_wakeups WHERE org_id = ${orgId} AND status = 'running'`;
+        const inTurn = { ...agent, wakeupId: AvalonWakeupId.make(turn!.wakeupId) };
+        const figure = yield* service.visual(inTurn, { ...drawn, clientMessageId: "page-reply" });
+        yield* service.send(inTurn, {
+          chatId,
+          body: `Here it is.\n\n${"figure" in figure ? figure.figure : assert.fail("staged")}`,
+          clientMessageId: "reply",
+          placeReplyFigures: true,
+          intent: "answer",
+        });
+        const line = yield* quoting(
+          orgId,
+          chatId,
+          "Did clients:1 sign before clients:99?",
+          (words) => `Meera answered “${words}” in the chat with Lead.`,
+        );
+        const notice = {
+          orgId,
+          chatId,
+          messageId: AvalonMessageId.make("quoting-line"),
+          audience: "chat" as const,
+        };
+        yield* service.notice({ ...notice, ...line });
+
+        // A tap answered in a turn of its own, whose short reply closes the card.
+        const asked = yield* service.ask(inTurn, {
+          chatId,
+          clientMessageId: "ask",
+          question: "Send it?",
+          options: [{ label: "Yes" }, { label: "No" }],
+        });
+        const tapped = yield* service.act(person, {
+          widgetId: asked.widgetId,
+          revision: asked.revision,
+          actionId: "choose",
+          value: "option-1",
+          clientActionId: "tap",
+        });
+        yield* sql`CREATE TEMP TABLE tap_turn AS SELECT * FROM avalon_wakeups
+          WHERE wakeup_id = ${turn!.wakeupId}`;
+        yield* sql`UPDATE avalon_wakeups SET status = 'completed' WHERE wakeup_id = ${turn!.wakeupId}`;
+        yield* sql`UPDATE tap_turn SET wakeup_id = 'tap-turn'`;
+        yield* sql`INSERT INTO avalon_wakeups SELECT * FROM tap_turn`;
+        yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json,
+            received_at, queued_at, state, wakeup_id)
+          VALUES ('tap-event', ${orgId}, ${agentId}, 'widget.action', 'P1',
+            ${JSON.stringify({ chatId, messageId: tapped.messageId })}, 0, 0, 'claimed', 'tap-turn')`;
+        assert.isTrue(
+          yield* service.setChoiceOutcome(
+            { ...agent, wakeupId: AvalonWakeupId.make("tap-turn") },
+            { chatId, text: "Sent it to clients:1." },
+          ),
+        );
+
+        const seen = (who: typeof person) =>
+          Effect.map(service.history([who], { chatId, beforeSeq: 999, limit: 50 }), (read) => ({
+            all: JSON.stringify(read),
+            notice: read.messages.find((one) => one.messageId === notice.messageId)?.body,
+            outcome: (
+              read.widgets.find((one) => one.widgetId === asked.widgetId)?.state as
+                | { outcome?: { text: string } }
+                | undefined
+            )?.outcome?.text,
+            page: read.messages.flatMap((one) => one.embeds ?? []).map((one) => one._tag),
+          }));
+        const files = yield* sql<{ id: string }>`SELECT attachment_id AS id
+          FROM avalon_message_attachments WHERE org_id = ${orgId}`;
+        assert.lengthOf(files, 2);
+        const opens = (who: typeof person) =>
+          Effect.forEach(files, ({ id }) => service.attachmentReadable([who], id));
+        const named = {
+          notice:
+            "Meera answered “Did Harbourline Hotels sign before a record?” in the chat with Lead.",
+          outcome: "Sent it to Harbourline Hotels.",
+          page: ["visual" as const],
+        };
+        assert.deepInclude(yield* seen(zoya), named);
+        assert.deepStrictEqual(yield* opens(zoya), [true, true]);
+        assert.isTrue("widgetId" in card);
+
+        // Zoya loses the client, and Arjun, who never had it, joins.
+        yield* writeAs(orgId, person.personId, [
+          { do: "edit", id: "clients:1", with: { private: "yes" } },
+        ]);
+        yield* joins(arjun);
+        for (const who of [zoya, arjun]) {
+          const read = yield* seen(who);
+          assert.notMatch(read.all, /Harbourline|clients:/);
+          assert.deepInclude(read, {
+            notice: "Meera answered “Did a record sign before a record?” in the chat with Lead.",
+            outcome: "Sent it to a record.",
+            page: ["broken"],
+          });
+          assert.include(read.all, "This page names something you can't open.");
+          assert.deepStrictEqual(yield* opens(who), [false, false]);
+        }
+        assert.deepInclude(yield* seen(person), named);
+        // What every reader of the stored words gets, a push and a chat list among them.
+        assert.notMatch(
+          JSON.stringify(
+            yield* sql`SELECT body FROM avalon_messages
+            WHERE org_id = ${orgId} AND author_kind = 'agent'`,
+          ),
+          /Harbourline|clients:/,
+        );
+        assert.deepStrictEqual(yield* opens(person), [true, true]);
+        // The same line said again after that is still the same line.
+        const again = yield* quoting(
+          orgId,
+          chatId,
+          "Did clients:1 sign before clients:99?",
+          (words) => `Meera answered “${words}” in the chat with Lead.`,
+        );
+        assert.notStrictEqual(again.body, line.body);
+        yield* service.notice({ ...notice, ...again });
       }).pipe(Effect.provide(attachmentLayer)),
   );
 

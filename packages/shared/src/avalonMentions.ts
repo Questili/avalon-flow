@@ -57,9 +57,12 @@ const inAddress = (text: string, at: number, form: AvalonRefForm) => {
   const slashes = run.replace(LISTED, "").match(/[\\/]/g)?.length ?? 0;
   return slashes >= (form === "key" ? 1 : 2);
 };
+/** What is numbered by a letter with no record to it: `Vitamin D-3`, `Form W-9`, `Gate D-5`. */
+const NUMBERED = String.raw`(?:vitamin|form|gate|block|flat|unit|room|suite|apt|lot|plot|wing|tower|floor|bay|dock|aisle|row|seat|zone|section|grade|level|tier|class|model|type|series)s?\.?`;
+const NUMBERED_BEFORE = new RegExp(String.raw`(?<![\p{L}\p{N}])${NUMBERED}\s+$`, "iu");
 /** `Vitamin D-3` and `Form W-9`, by the words around them. */
 const inProse = (text: string, at: number, end: number) =>
-  /(?<![\p{L}\p{N}])(?:vitamins?|forms?)\s+$/iu.test(text.slice(Math.max(0, at - 20), at)) ||
+  NUMBERED_BEFORE.test(text.slice(Math.max(0, at - 20), at)) ||
   /^\s+forms?(?![\p{L}\p{N}])/iu.test(text.slice(end, end + 10));
 
 /**

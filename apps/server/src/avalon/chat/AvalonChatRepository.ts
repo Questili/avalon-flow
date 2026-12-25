@@ -157,6 +157,8 @@ type InsertMessage = Omit<AvalonMessage, "seq" | "authorRole" | "clientMessageId
   readonly pictureRefs?: ReadonlyArray<PictureDoc> | undefined;
   // Only Avalon itself (worker task cards, a failed send's mail again) posts outside a wake-up.
   readonly serverPosted?: true | "mail_rule";
+  /** What Avalon's own line quotes of an agent's words (`quoting`). */
+  readonly names?: ReadonlyArray<NamedKey> | undefined;
   /** Who wrote a notice's words (`OutsideMediaComposer`), when Avalon posts them for an agent. */
   readonly composedIn?: OutsideMediaComposer | undefined;
   /** Shown in the chat, but never pushed and never counted as unread or on the badge. */
@@ -314,9 +316,10 @@ type ReplyScope = ChatScope & {
   readonly wakeupId: AvalonWakeupId;
 };
 const figureToken = new RegExp(`!?\\[([^\\]\\n]*)\\]\\(${AVALON_FIGURE_SCHEME}([^\\s)]*)\\)`, "g");
-const figureBlock = (figure: typeof StoredFigure.Type) => {
+/** A page that names something is drawn untitled: a body reads the same to everyone it is kept for. */
+const figureBlock = (figure: typeof StoredFigure.Type, naming: ReadonlySet<string>) => {
   const info =
-    figure.embed._tag === "visual"
+    figure.embed._tag === "visual" && !naming.has(figure.embed.attachmentId)
       ? `avalon_visual ${figure.embed.title.replace(/[\s`]+/g, " ").trim()}`
       : figure.embed._tag === "chart"
         ? `avalon_chart ${figure.embed.chart.title.replace(/[\s`]+/g, " ").trim()}`
@@ -1596,6 +1599,15 @@ const make = Effect.gen(function* () {
         AND kind = 'picture'
       ORDER BY created_at, rowid`,
           );
+    const pageNames = yield* namesOf(
+      input.orgId,
+      figures.flatMap(({ embed }) => (embed._tag === "visual" ? [embed.attachmentId] : [])),
+    ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+    const naming = new Set(
+      [...pageNames].flatMap(([id, names]) =>
+        names.some((one) => one.hidden !== true) ? [id] : [],
+      ),
+    );
     const tail = input.body
       .slice(prior.length)
       .replace(/^([ ]{0,3}(?:`{3,}|~{3,})[ \t]*)(?:avalon|kin)_(?:chart|visual|ui)\b/gm, "$1text");
@@ -1623,7 +1635,7 @@ const make = Effect.gen(function* () {
       const stripped = line.replace(figureToken, (_token, title: string) => title);
       const token = [...line.trim().matchAll(figureToken)][0];
       const figure = token?.[0] === line.trim() ? candidates.get(token?.[2] ?? "") : undefined;
-      const block = figure === undefined ? "" : figureBlock(figure);
+      const block = figure === undefined ? "" : figureBlock(figure, naming);
       const next =
         figure !== undefined &&
         !placed.has(figure.id) &&
@@ -1633,7 +1645,7 @@ const make = Effect.gen(function* () {
     if (input.namedOnly !== true)
       for (const figure of figures)
         if (!placed.has(figure.id))
-          accept(`${body}${body === "" ? "" : "\n\n"}${figureBlock(figure)}`, figure);
+          accept(`${body}${body === "" ? "" : "\n\n"}${figureBlock(figure, naming)}`, figure);
     const ordered = avalonMessageBlocks(body).flatMap((block) => {
       const figure = placed.get(block.content);
       return figure === undefined ? [] : [figure];
@@ -3088,7 +3100,7 @@ const make = Effect.gen(function* () {
             const named =
               author._tag === "agent" && input.kind === "text"
                 ? yield* named_(input.orgId, input.chatId, placed.body)
-                : { body: placed.body, json: null };
+                : { body: placed.body, json: jsonOf(input.names ?? []) };
             const sourceWakeupId =
               author._tag === "system" && input.kind === "system"
                 ? (input.sourceWakeupId ?? null)
@@ -3512,6 +3524,13 @@ const make = Effect.gen(function* () {
           ...unplaced.map((row) => row.id),
         ]).pipe(Effect.provideService(SqlClient.SqlClient, sql));
         const keeps = (id: string, doc = 0) => doc === 1 || held.has(id);
+        // What a page names goes with the page; one kept elsewhere is judged by it still.
+        const drawn = [...attachments, ...unplaced.map((row) => ({ ...row, doc: 0 }))].flatMap(
+          (row) => (keeps(row.id, row.doc) ? [] : [row.id]),
+        );
+        if (drawn.length > 0)
+          yield* sql`DELETE FROM avalon_message_names
+            WHERE org_id = ${input.orgId} AND message_id IN ${idsIn(drawn)}`;
         const taskCards = yield* SqlSchema.findAll({
           Request: Schema.Unknown,
           Result: WidgetRow,

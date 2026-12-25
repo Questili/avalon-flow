@@ -2,7 +2,7 @@ import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
 import { avalonRefsIn } from "@t3tools/shared/avalonMentions";
 import * as Effect from "effect/Effect";
 
-import { readersOf, refsFor, writeRefs } from "./refNames.ts";
+import { namesOnCard, plainRefs, readersOf, refsFor, writeRefs } from "./refNames.ts";
 
 const ATTRIBUTES = String.raw`(?:"[^"]*(?:"|$)|'[^']*(?:'|$)|[^'">])*`;
 const END = String.raw`(?![a-z0-9-])`;
@@ -143,4 +143,28 @@ export const htmlRefs = Effect.fn("AvalonRefNames.htmlRefs")(function* (
     }
   }
   return body === words ? html : out + html.slice(read);
+});
+
+/** A page as it is stored: written for the people of its chat now, with what it names kept. */
+export const pageFor = Effect.fn("AvalonRefNames.pageFor")(function* (
+  orgId: AvalonOrgId,
+  people: ReadonlyArray<AvalonPersonId>,
+  page: { readonly title: string; readonly html: string },
+) {
+  const { words, code } = pageWords(page.html);
+  const tokens = [
+    ...avalonRefsIn(page.title),
+    ...avalonRefsIn(words).filter((one) => !code.has(one.at)),
+  ];
+  if (tokens.length === 0) return { ...page, names: [] };
+  const [title] = yield* plainRefs(orgId, people, [page.title]);
+  return {
+    title: title!,
+    html: yield* htmlRefs(orgId, people, page.html),
+    names: yield* namesOnCard(
+      orgId,
+      tokens,
+      yield* refsFor(orgId, yield* readersOf(orgId, people), tokens),
+    ),
+  };
 });

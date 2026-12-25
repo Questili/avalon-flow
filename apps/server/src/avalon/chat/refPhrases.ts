@@ -20,11 +20,12 @@ const isPlain = (word: string) => PLAIN.has(word.toLowerCase());
 /** Where the plain words a stretch starts with end. */
 const afterPlain = (body: string, { from, to }: Stretch) => {
   let at = from;
-  for (;;) {
+  while (at < to) {
     const word = /^\s*([\p{L}'’]+)[:,;]?(?:\s+|$)/u.exec(body.slice(at, to));
-    if (word === null || !isPlain(word[1]!)) return at;
+    if (word === null || !isPlain(word[1]!)) break;
     at += word[0].length;
   }
+  return at;
 };
 
 const LINE_LEAD = /^[ \t]*(?:(?:>|[-*+•]|\d+[.)]|#{1,6}|\[[ xX]\])[ \t]+)*/u;
@@ -88,7 +89,7 @@ const titleUnder = (body: string, end: number): Stretch | undefined => {
  * the plain ones it opens with: "Call Lumen Grove (…)" gives "Lumen Grove". A title can hold any
  * words, so the rest of the sentence goes with it. `floor` is where something was last written.
  */
-export const phraseBefore = (body: string, at: number, floor: number): Stretch | undefined => {
+const phraseBefore = (body: string, at: number, floor: number): Stretch | undefined => {
   const line = body.lastIndexOf("\n", at - 1) + 1;
   // Alone at the start of its line, it goes with the line over it only where that is its title.
   if (line > floor && body.slice(line, at).trim() === "") return titleOver(body, line, floor);

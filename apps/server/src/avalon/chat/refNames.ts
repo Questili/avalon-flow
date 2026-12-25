@@ -221,11 +221,12 @@ export const refsFor = Effect.fn("AvalonRefNames.refsFor")(function* (
 });
 
 /**
- * What Avalon wrote in place of an id: the name and the id it has now. Messages from before `at`
- * was kept hold those two alone. With it, `shown` (else `text`) stands at `at` in the stored body
- * where the agent wrote `said`; `hidden` where the words tell nothing of what it is. `card` is
- * something named on the message's card: `field` is the input it fills, `text` as the person sees it.
+ * What Avalon wrote in place of an id: the name and the id it has now. Kept in place, `shown` (else
+ * `text`) stands at `at` in the body where the agent wrote `said`; `hidden` where it tells nothing.
+ * `quote` is an agent's words in a line of Avalon's own.
  */
+// `card` is named on the message's card, or in the page an attachment's id stands for; `field` is
+// the input it fills or the words kept there, with `text` as the person sees them.
 const NamedKeys = Schema.Array(
   Schema.Struct({
     text: Schema.String,
@@ -236,6 +237,7 @@ const NamedKeys = Schema.Array(
     hidden: Schema.optionalKey(Schema.Literal(true)),
     card: Schema.optionalKey(Schema.Literal(true)),
     field: Schema.optionalKey(Schema.String),
+    quote: Schema.optionalKey(Schema.Literal(true)),
   }),
 );
 export type NamedKey = (typeof NamedKeys.Type)[number];
@@ -259,6 +261,12 @@ export const namesOf = Effect.fn("AvalonRefNames.namesOf")(function* (
     ]),
   );
 });
+
+/** The fields a card's closing words, and a question its message once asked, are kept under. */
+export const OUTCOME_FIELD = "outcome";
+export const LAPSED_FIELD = "lapsed";
+/** How much of an agent's words a line of Avalon's own quotes. */
+export const QUOTE_MAX = 300;
 
 const shownOf = (one: NamedKey) => one.shown ?? one.text;
 
@@ -639,13 +647,6 @@ export const cardForReaders = Effect.fn("AvalonRefNames.cardForReaders")(functio
       ? { value: capText(write(one.value), 200) }
       : {}),
   });
-  const names = [...new Map(tokens.map((one) => [one.token, one])).keys()].flatMap(
-    (token): ReadonlyArray<NamedKey> => {
-      const ref = refs.named.get(token);
-      if (ref !== undefined) return [{ text: ref.label, key: ref.key, card: true }];
-      return refs.nouns.has(token) ? [{ text: token, key: token, card: true, hidden: true }] : [];
-    },
-  );
   const ask = blocks?.ask.map(block);
   const fields = (blocks?.ask ?? []).flatMap((one, index): ReadonlyArray<NamedKey> => {
     const shown = ask![index]!;
@@ -679,8 +680,36 @@ export const cardForReaders = Effect.fn("AvalonRefNames.cardForReaders")(functio
             },
           }),
     },
-    names: [...(yield* withCurrentKeys(orgId, names)), ...fields],
+    names: [...(yield* namesOnCard(orgId, tokens, refs)), ...fields],
   };
+});
+
+/** What a card or page made of these ids names, to judge who may read it later. */
+export const namesOnCard = Effect.fn("AvalonRefNames.namesOnCard")(function* (
+  orgId: AvalonOrgId,
+  tokens: ReadonlyArray<Pick<AvalonRefToken, "token">>,
+  refs: Refs,
+) {
+  const names = [...new Set(tokens.map((one) => one.token))].flatMap(
+    (token): ReadonlyArray<NamedKey> => {
+      const ref = refs.named.get(token);
+      if (ref !== undefined) return [{ text: ref.label, key: ref.key, card: true }];
+      return refs.nouns.has(token) ? [{ text: token, key: token, card: true, hidden: true }] : [];
+    },
+  );
+  return yield* withCurrentKeys(orgId, names);
+});
+
+/** The same for words on a card that these people read. */
+export const namesIn = Effect.fn("AvalonRefNames.namesIn")(function* (
+  orgId: AvalonOrgId,
+  people: ReadonlyArray<AvalonPersonId>,
+  words: string,
+) {
+  const tokens = avalonRefsIn(words);
+  if (tokens.length === 0) return [];
+  const refs = yield* refsFor(orgId, yield* readersOf(orgId, people), tokens);
+  return yield* namesOnCard(orgId, tokens, refs);
 });
 
 /** Keeps what a posted card names, for who may still read it and what its fields send back. */
@@ -688,10 +717,12 @@ export const keepCardNames = Effect.fn("AvalonRefNames.keepCardNames")(function*
   orgId: AvalonOrgId,
   messageId: string,
   names: ReadonlyArray<NamedKey>,
+  /** Beside what the card already names, as its closing words are. */
+  more = false,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const held = ((yield* namesOf(orgId, [messageId])).get(messageId) ?? []).filter(
-    (one) => one.card !== true,
+    (one) => more || one.card !== true,
   );
   const now = [...held, ...names];
   if (now.length === 0)
@@ -717,7 +748,37 @@ export const fieldsAsked = Effect.fn("AvalonRefNames.fieldsAsked")(function* (
   );
 });
 
-/** Whether a card names something this person can't open now, closed to them or gone alike. */
+/**
+ * Of these cards and pages (by message or attachment id), those that name something one of these
+ * people can't open now, closed to them or gone alike.
+ */
+export const namesShut = Effect.fn("AvalonRefNames.namesShut")(function* (
+  orgId: AvalonOrgId,
+  people: ReadonlyArray<AvalonPersonId>,
+  ids: ReadonlyArray<string>,
+  except?: string,
+) {
+  const tokens = new Map(
+    [...(yield* namesOf(orgId, [...new Set(ids)]))].map(([id, names]) => [
+      id,
+      names.flatMap((one) =>
+        one.card === true && one.hidden !== true && one.field === undefined && one.key !== except
+          ? avalonRefsIn(one.key)
+          : [],
+      ),
+    ]),
+  );
+  const all = [...tokens.values()].flat();
+  if (all.length === 0) return new Set<string>();
+  const readers = yield* readersOf(orgId, people);
+  if (readers.viewer._tag === "ownerLevel") return new Set<string>();
+  const { nouns } = yield* refsFor(orgId, readers, all);
+  return new Set(
+    [...tokens].flatMap(([id, some]) => (some.some((one) => nouns.has(one.token)) ? [id] : [])),
+  );
+});
+
+/** Whether a posted card names something this person can't open now. */
 export const cardNamesShut = Effect.fn("AvalonRefNames.cardNamesShut")(function* (
   orgId: AvalonOrgId,
   personId: AvalonPersonId,
@@ -725,16 +786,9 @@ export const cardNamesShut = Effect.fn("AvalonRefNames.cardNamesShut")(function*
   except?: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const [card] = yield* sql<{ names: string }>`SELECT n.names_json AS names FROM avalon_widgets w
-    JOIN avalon_message_names n ON n.org_id = w.org_id AND n.message_id = w.message_id
-    WHERE w.org_id = ${orgId} AND w.widget_id = ${widgetId}`;
-  if (card === undefined) return false;
-  const names = Option.getOrElse(decodeNames(card.names), (): ReadonlyArray<NamedKey> => []);
-  const tokens = names.flatMap((one) =>
-    one.card === true && one.hidden !== true && one.field === undefined && one.key !== except
-      ? avalonRefsIn(one.key)
-      : [],
+  const [card] = yield* sql<{ messageId: string }>`SELECT message_id AS "messageId"
+    FROM avalon_widgets WHERE org_id = ${orgId} AND widget_id = ${widgetId}`;
+  return (
+    card !== undefined && (yield* namesShut(orgId, [personId], [card.messageId], except)).size > 0
   );
-  if (tokens.length === 0) return false;
-  return (yield* refsFor(orgId, yield* readersOf(orgId, [personId]), tokens)).nouns.size > 0;
 });

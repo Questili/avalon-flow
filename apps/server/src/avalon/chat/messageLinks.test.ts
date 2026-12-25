@@ -684,6 +684,7 @@ it.effect(
         plain,
         "Ford F-150 and an F-16, serial F-123456789.",
         "Vitamin D-3 and vitamins D-4; Form C-1, the C-1 form.",
+        "Gate D-5, Block D-12, flat D-3, Row C-1, Class C-1 and Unit D-4",
         "rec_schedule and rec_0123456789abcdef",
         "example.com/F-150, example.com/F-1000000003 and www.example.com/x/clients:1",
         "localhost:3000/clients:1, 10.0.0.1:80/clients:1, /srv/F-1000000003, ./a/D-4.md, docs/D-4",
