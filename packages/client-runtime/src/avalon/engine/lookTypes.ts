@@ -152,7 +152,7 @@ export interface AvalonListLook {
   readonly columns: ReadonlyArray<AvalonEngineColumn>;
   /** What its rows end with, though a row with nothing there ends with another amount it has. */
   readonly ends: AvalonEngineColumn | null;
-  /** Left out because every record has the same value; said once, above the list. */
+  /** Left out because every record has the same value; said once, above the list. A stage has no label. */
   readonly same: ReadonlyArray<AvalonCellLook>;
   readonly rows: ReadonlyArray<AvalonRowLook>;
   /** For a board, or grouped rows. Empty when the list has nothing to group by. */
@@ -215,7 +215,8 @@ export interface AvalonRecordLook {
   readonly folded: ReadonlyArray<AvalonCellLook>;
 }
 /**
- * Lists that are ways in to one place, such as Mine and Team: one shows at a time, under one search.
+ * A page's lists in one row, such as Mine, Team and Done: one shows at a time, under one search, and is
+ * all there is below. Its charts stand behind tabs of their own at the end.
  */
 export interface AvalonTabsLook {
   readonly _tag: "tabs";
@@ -223,6 +224,7 @@ export interface AvalonTabsLook {
   /** The list the page opens on. */
   readonly open: string;
   readonly lists: ReadonlyArray<AvalonListLook>;
+  readonly charts: ReadonlyArray<AvalonBarsLook>;
 }
 export type AvalonBlockLook =
   | AvalonFiguresLook

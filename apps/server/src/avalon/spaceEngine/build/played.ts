@@ -37,9 +37,44 @@ const givenOf = (
   );
 };
 
+/** The stories a Space is drawn with: its own, or the first of each Space whose records are all it shows. */
+export const storiesOf = (def: Def, defs: Iterable<Def>): NonNullable<Def["examples"]> =>
+  def.examples?.length
+    ? def.examples
+    : [...defs].flatMap((one) =>
+        Object.keys(def.uses ?? {}).some((kind) => one.kinds?.[kind] !== undefined)
+          ? (one.examples?.slice(0, 1) ?? [])
+          : [],
+      );
+
 /** A story's step, or the steps it saves at once. */
 export const stepsIn = (step: Record<string, unknown>): ReadonlyArray<Record<string, unknown>> =>
   Array.isArray(step.together) ? step.together.map(treeOf) : [step];
+
+/** Everyone the examples name, in the order they come up: who tells one, and whoever its records name. */
+export const peopleIn = (def: Def, c: C): ReadonlyArray<string> => {
+  const seen = new Set<string>();
+  const add = (raw: unknown) => {
+    const id = typeof raw === "string" ? raw.trim() : "";
+    if (id && !id.startsWith("$")) seen.add(id);
+  };
+  for (const example of def.examples ?? []) {
+    add(example.me);
+    for (const id of Object.keys(example.people ?? {})) add(id);
+    const kinds = new Map<string, string>();
+    for (const step of example.steps.flatMap(stepsIn)) {
+      const kind = String(
+        step.add ?? kinds.get(String(step.edit ?? step.move ?? step.reverse ?? "")) ?? "",
+      );
+      if (step.add !== undefined && typeof step.as === "string") kinds.set(step.as, kind);
+      for (const [name, value] of Object.entries(treeOf(step.with))) {
+        const type = c.kinds[kind]?.fields[name]?.ty.t;
+        if (type === "person" || type === "people") for (const one of [value].flat()) add(one);
+      }
+    }
+  }
+  return [...seen];
+};
 
 /** Fills a store with the records a definition's own examples make. What an example refuses is skipped. */
 export const playInto = Effect.fn("SpaceBuild.play")(function* (
@@ -54,7 +89,7 @@ export const playInto = Effect.fn("SpaceBuild.play")(function* (
     onDay?.(example.today);
     const ids = new Map<string, string>();
     const kinds = new Map<string, string>();
-    const who: Who = { id: example.me ?? "owner", owner: true, roles: [] };
+    const teller: Who = { id: example.me ?? "owner", owner: true, roles: [] };
     for (const [at, whole] of example.steps.entries()) {
       if (whole.day !== undefined) {
         onDay?.(String(whole.day));
@@ -79,6 +114,7 @@ export const playInto = Effect.fn("SpaceBuild.play")(function* (
       });
       if (!commands.length) continue;
       const known = new Set(ids.values());
+      const who = typeof whole.who === "string" ? { ...teller, id: whole.who } : teller;
       const done = yield* store.act(orgId, who, {
         requestId: `example-${story}-${at}`,
         via: "example",

@@ -5,7 +5,15 @@ import { listed, roleWord } from "../build/words.ts";
 import type { Def } from "../lang.ts";
 import { knownBy } from "../roles.ts";
 import { labelOf } from "../service/words.ts";
-import { asMap, flowList, grantsAt, movesIn, stringList, type MoveNode } from "./yamlParts.ts";
+import {
+  asMap,
+  flowList,
+  grantsAt,
+  movesIn,
+  stringList,
+  takenIn,
+  type MoveNode,
+} from "./yamlParts.ts";
 
 type Step = { readonly id: string; readonly label: string };
 
@@ -131,11 +139,14 @@ export function joinSteps(input: {
     if (start !== undefined && isSeq(stories))
       for (const story of stories.items) {
         const told = isMap(story) ? story.get("steps", true) : undefined;
-        if (!isSeq(told)) continue;
+        if (!isMap(story) || !isSeq(told)) continue;
         told.items = told.items.flatMap((item) => [
           item,
           ...addedHere(item, kind).map((name) =>
-            doc.createNode({ move: name, by: start }, { flow: true }),
+            doc.createNode(
+              { move: name, by: start, ...takenIn(doc, story, kind, start, [item]) },
+              { flow: true },
+            ),
           ),
         ]);
       }

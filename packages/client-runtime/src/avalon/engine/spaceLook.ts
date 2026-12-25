@@ -11,7 +11,7 @@ import {
 } from "@t3tools/contracts";
 import { mSource } from "gt-i18n";
 
-import { avalonMonthLabel } from "../avalonLists.ts";
+import { avalonMonthLabel } from "../avalonDays.ts";
 import {
   avalonAmountTexts,
   avalonEvenMoney,
@@ -23,7 +23,6 @@ import {
   avalonEngineTime,
   avalonEngineToday,
 } from "./cells.ts";
-import { avalonActLeads } from "./act.ts";
 import { AVALON_ENGINE_COPY as COPY } from "./copy.ts";
 import type {
   AvalonActionsLook,
@@ -242,7 +241,9 @@ function rowLead(plan: ListPlan, row: AvalonEngineRow): AvalonRowLead {
         : levelLead(row, block.facts.level, block.columns, context);
     case "stage":
       // Its lane is headed by the step already.
-      return plan.group === STAGE ? NO_LEAD : stageLead(row, leadColumn, context);
+      return plan.group === STAGE || cell === leadColumn?.quiet
+        ? NO_LEAD
+        : stageLead(row, leadColumn, context);
     case "file": {
       if (leadColumn === undefined) return NO_LEAD;
       const { parts } = avalonCellLook(leadColumn, cell, context);
@@ -427,7 +428,7 @@ function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
       : cell;
   });
   const word = markWord(cells, saysSo);
-  const late = isLate ? (word ?? m(COPY.late)) : null;
+  const late = isLate ? (word ?? block.facts?.late ?? m(COPY.late)) : null;
   const title = rowTitle(plan, row, cells);
   // A row whose own amount is blank, or works out to nothing, says another it does have.
   const says = (one: AvalonCellLook) => !saysNothing(one, row.cells[one.name]);
@@ -490,12 +491,15 @@ function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
   // Beside a warning, none left is what it is about.
   const isNoneLeft = (one: AvalonCellLook) =>
     late !== null && one.column.type._tag === "number" && row.cells[one.name] === 0;
-  // An open circle already says it hasn't moved from its first step.
-  const isUnmoved = (one: AvalonCellLook) =>
-    lead._tag === "tick" &&
-    one.name === STAGE &&
-    one.column.type._tag === "choice" &&
-    row.cells[STAGE] === one.column.type.of[0]?.id;
+  // An open circle already says it hasn't moved from its first step, as a ticked one says it is done.
+  const isStepSaid = (one: AvalonCellLook) =>
+    (one.column.quiet !== undefined && row.cells[one.name] === one.column.quiet) ||
+    (lead._tag === "tick" &&
+      one.name === STAGE &&
+      one.column.type._tag === "choice" &&
+      (row.cells[STAGE] === one.column.type.of[0]?.id ||
+        (one.column.quiet !== undefined &&
+          block.can.some((can) => can.id === block.facts?.tick && can.to === row.cells[STAGE]))));
   // A job known by its number and its name needs both before any other fact.
   const names = row.title.split(PARTED);
   const isNamePart = (one: AvalonCellLook) =>
@@ -516,7 +520,7 @@ function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
         one.name !== led &&
         one.name !== plan.group &&
         !isLateWord(one) &&
-        !isUnmoved(one) &&
+        !isStepSaid(one) &&
         SECOND[one.role] !== undefined,
     )
     .sort((a, b) => Number(isNamePart(b)) - Number(isNamePart(a)) || rank(a) - rank(b))
@@ -688,8 +692,13 @@ export function avalonListLook(
     ...rows.flatMap((row) => Object.values(row.cells)),
   ]);
   const { about } = options;
-  const lead = avalonListLead(block, options.view);
-  const leadColumn = leadColumnOf(block, lead);
+  const group = options.group ?? block.by;
+  const isQuiet = ({ name, quiet }: AvalonEngineColumn) =>
+    quiet !== undefined && name !== group && rows.every((row) => row.cells[name] === quiet);
+  // What no row has to say leaves the list as if it had no such column.
+  const said = { ...block, columns: block.columns.filter((one) => !isQuiet(one)) };
+  const lead = avalonListLead(said, options.view);
+  const leadColumn = leadColumnOf(said, lead);
   const written = titleColumnOf(block, context);
   const repeats =
     rows.length > 0 &&
@@ -697,9 +706,9 @@ export function avalonListLook(
       (written !== null &&
         written === leadColumn &&
         (lead === "entry" || lead === "time" || lead === "stage")));
-  const trailing = trailingOf(block);
+  const trailing = trailingOf(said);
   const titleColumn = repeats
-    ? (block.columns.find(
+    ? (said.columns.find(
         (one) =>
           one !== written &&
           one !== leadColumn &&
@@ -709,10 +718,9 @@ export function avalonListLook(
           rows.some((row) => avalonCellText(one.type, row.cells[one.name], context) !== null),
       ) ?? null)
     : written;
-  const group = options.group ?? block.by;
 
   const whole = rows.length === block.count;
-  const spare = block.columns.filter((one) => one !== titleColumn && !(repeats && one === written));
+  const spare = said.columns.filter((one) => one !== titleColumn && !(repeats && one === written));
   const shared = spare.flatMap(
     (column): Array<{ column: AvalonEngineColumn; say: AvalonCellLook | null }> => {
       const [first, ...rest] = rows;
@@ -728,7 +736,9 @@ export function avalonListLook(
       if (!alike) return [];
       if (look.tone === "quiet" || saysNothing(look, first.cells[column.name]))
         return [{ column, say: null }];
-      return rows.length < SAID_ONCE ? [] : [{ column, say: look }];
+      if (rows.length < SAID_ONCE) return [];
+      // A stage is said by its word alone, as at the head of a lane.
+      return [{ column, say: column.name === STAGE ? { ...look, label: "" } : look }];
     },
   );
   const columns = spare.filter((one) => !shared.some((other) => other.column === one));
@@ -881,6 +891,20 @@ function barsLook(
 }
 
 /**
+ * Whether a record's main move is what its page asks for. One that jumps past other steps to the
+ * last, such as cancelling what was approved, is there to be found and not urged.
+ */
+export const avalonActLeads = (
+  act: AvalonEngineDoable,
+  stages: ReadonlyArray<string>,
+  stage: string | null | undefined,
+): boolean => {
+  const from = stages.indexOf(stage ?? "");
+  const to = stages.indexOf(act.to ?? "");
+  return from < 0 || to < stages.length - 1 || to - from <= 1;
+};
+
+/**
  * One button stands out: a step on before a step back, never an edit or a way out. A done record
  * asks for nothing (a paid invoice), but to make the next record from it until the page lists one.
  */
@@ -937,6 +961,8 @@ export function avalonTabActs(
 
 /** Fewer lines than this aren't worth a tap to see. */
 const WORTH_FOLDING = 3;
+/** A record says this much of itself; the rest of a long one is a tap away. */
+const MOST_FIELDS = 15;
 
 type RecordBlock = Extract<AvalonEnginePageView["blocks"][number], { readonly _tag: "record" }>;
 
@@ -967,27 +993,64 @@ const isLateMark = (page: AvalonEnginePageView, cell: AvalonCellLook) =>
 const leads = (block: RecordBlock, cell: AvalonCellLook) =>
   cell.text !== null && block.lead?.includes(cell.name) === true;
 
+const stagesOf = (page: AvalonEnginePageView) =>
+  page.space.kinds.find((one) => one.kind === page.about?.row.kind)?.stages ?? [];
+
+/**
+ * What a page leads with, and which of it stands in its step's place: "Overdue" says more than the step
+ * it was worked out from. "On track" says nothing of one on hold, so past the first step only a word that
+ * says the step may, and the others step `aside`.
+ */
+function leadsOf(page: AvalonEnginePageView, context: AvalonLookContext) {
+  const own = page.blocks.filter((one) => one._tag === "record");
+  const columns = own.flatMap((one) => one.columns);
+  // What the page says of the record holds only its facts; its fields stand in its own block.
+  const row: AvalonEngineRow | undefined = page.about && {
+    ...page.about.row,
+    cells: Object.assign({}, ...own.map((one) => one.row.cells), page.about.row.cells),
+  };
+  const { isLate, saysSo } =
+    row === undefined ? { isLate: false, saysSo: new Set<string>() } : lateness(columns, row);
+  const key = own.flatMap((block) => {
+    const cells = cellsOf(page, block, context).filter((one) => leads(block, one));
+    return (block.lead ?? []).flatMap((name) => cells.find((one) => one.name === name) ?? []);
+  });
+  const marks = key.filter(
+    (one) => one.column.type._tag === "choice" && (saysSo.has(one.name) ? isLate : !isYesNo(one)),
+  );
+  const isMoved = stagesOf(page).findIndex(({ id }) => id === page.about?.stage) > 0;
+  const status = isMoved ? marks.find((one) => one.name === page.about?.stageSaidBy) : marks[0];
+  const aside = marks.filter(
+    (one, at) => isMoved && one !== status && (at === 0 || one.column.worked),
+  );
+  return { row, columns, isLate, saysSo, key, marks, isMoved, status, aside };
+}
+
 function recordLook(
   page: AvalonEnginePageView,
   block: RecordBlock,
   context: AvalonLookContext,
 ): AvalonRecordLook {
+  const { aside, row } = leadsOf(page, context);
   const cells = cellsOf(page, block, context).filter(
     (one) =>
       (one.text !== null || one.column.editable) &&
-      !leads(block, one) &&
+      // Once nothing is left to do, how it was going is over.
+      (!leads(block, one) || (row?.done !== true && aside.some(({ name }) => name === one.name))) &&
       !isLateMark(page, one) &&
       applies(block, one),
   );
   const quiet = cells.filter((one) => saysNothing(one, block.row.cells[one.name]));
   // What the Space works out for itself and comes to nothing is only looked for, never read.
   const folded = quiet.length < WORTH_FOLDING ? quiet.filter((one) => one.column.worked) : quiet;
+  const fields = cells.filter((one) => !folded.includes(one));
+  const most = fields.length - MOST_FIELDS < WORTH_FOLDING ? fields.length : MOST_FIELDS;
   return {
     _tag: "record",
     id: block.id,
     row: block.row,
-    fields: cells.filter((one) => !folded.includes(one)),
-    folded,
+    fields: fields.slice(0, most),
+    folded: [...fields.slice(most), ...folded],
   };
 }
 
@@ -995,32 +1058,18 @@ function headOf(page: AvalonEnginePageView, context: AvalonLookContext): AvalonP
   const { about } = page;
   if (about === undefined) return null;
   const { facts } = about;
-  const own = page.blocks.filter((one) => one._tag === "record");
-  const columns = own.flatMap((one) => one.columns);
-  // What the page says of the record holds only its facts; its fields stand in its own block.
-  const row: AvalonEngineRow = {
-    ...about.row,
-    cells: Object.assign({}, ...own.map((one) => one.row.cells), about.row.cells),
-  };
-  const { isLate, saysSo } = lateness(columns, row);
-  const stages = page.space.kinds.find((one) => one.kind === row.kind)?.stages ?? [];
-  const key = page.blocks.flatMap((block) => {
-    if (block._tag !== "record" || block.lead === undefined) return [];
-    const cells = cellsOf(page, block, context).filter((one) => leads(block, one));
-    return block.lead.flatMap((name) => cells.find((one) => one.name === name) ?? []);
-  });
-  // "Overdue" says more than the step it was worked out from, so it takes that step's place.
-  const status = key.find(
-    (one) => one.column.type._tag === "choice" && (saysSo.has(one.name) ? isLate : !isYesNo(one)),
-  );
+  const led = leadsOf(page, context);
+  const { aside, columns, isLate, isMoved, marks, row = about.row, saysSo, status } = led;
+  const stages = stagesOf(page);
+  const key = led.key.filter((one) => !aside.includes(one));
   const word = status && isYesNo(status) ? status.label : status?.text;
   const levelled =
-    facts?.level === undefined || key.length > 0
+    facts?.level === undefined || led.key.length > 0
       ? NO_LEAD
       : levelLead(row, facts.level, columns, context);
-  const stands =
-    levelled._tag !== "none" || about.stage === undefined || stages.length === 0
-      ? levelled
+  const step =
+    about.stage === undefined || stages.length === 0
+      ? NO_LEAD
       : stageLead(
           { ...row, cells: { ...row.cells, [STAGE]: about.stage } },
           {
@@ -1032,7 +1081,13 @@ function headOf(page: AvalonEnginePageView, context: AvalonLookContext): AvalonP
           },
           context,
         );
-  const lead: AvalonRowLead =
+  const stands =
+    levelled._tag !== "level"
+      ? step
+      : isMoved && step._tag === "stage"
+        ? { ...levelled, text: `${step.text}${PARTED}${levelled.text}` }
+        : levelled;
+  const stood: AvalonRowLead =
     word == null || stands._tag !== "stage"
       ? stands
       : {
@@ -1044,30 +1099,40 @@ function headOf(page: AvalonEnginePageView, context: AvalonLookContext): AvalonP
   const days =
     isLate && typeof due === "string" ? avalonDaysFrom(due, avalonEngineToday(context)) : 0;
   const m = resolver(context);
-  if (lead._tag === "none" && !isLate && key.length === 0) return null;
+  // "Client" under a client's own name, or on a page headed Client, says nothing.
+  const named = [page.screen.title, page.space.kinds.find((one) => one.kind === row.kind)?.one];
+  const isNamed =
+    stood._tag === "stage" &&
+    named.some((one) => one?.trim().toLocaleLowerCase() === stood.text.toLocaleLowerCase());
+  const lead = isNamed ? NO_LEAD : stood;
   const said = markWord(
     columns.map((one) => avalonCellLook(one, row.cells[one.name], context, "late")),
     saysSo,
   );
-  // The step's place or a number at the top already says it, in red.
+  // The step's place or a number at the top already says it, in red, and its day beside it says since when.
   const isSaid =
     (said !== undefined && lead._tag === "stage" && lead.text === said) ||
     key.some((one) => saysSo.has(one.name) && !isYesNo(one) && one !== status);
+  const isDayShown = columns.some((one) => one.name === facts?.due);
+  const big = key.filter(
+    (one) =>
+      (one !== status || stood._tag !== "stage") &&
+      // Beside a step, a yes that means late is said as late.
+      !(isYesNo(one) && marks.includes(one)) &&
+      !(isYesNo(one) && saysNothing(one, row.cells[one.name])),
+  );
+  if (lead._tag === "none" && !isLate && big.length === 0) return null;
   return {
     lead,
-    key: key.filter(
-      (one) =>
-        (one !== status || lead._tag !== "stage") &&
-        !(isYesNo(one) && saysNothing(one, row.cells[one.name])),
-    ),
+    key: big,
     text: lead._tag === "level" || lead._tag === "stage" ? lead.text : null,
     late: !isLate
       ? null
-      : days > 0
+      : days > 0 && !(isSaid && isDayShown)
         ? m(COPY.daysLate(days))
         : isSaid
           ? null
-          : (said ?? m(COPY.late)),
+          : (said ?? facts?.late ?? m(COPY.late)),
   };
 }
 
@@ -1138,22 +1203,64 @@ export function avalonUnused(
   };
 }
 
-/** Lists that are ways in to one place share it as tabs, where the first of them stood. */
+const isRecordPage = (look: AvalonPageLook) => look.blocks.some((one) => one._tag === "record");
+
+/**
+ * Every list of a page is a tab in one row, whatever it holds, so the open one is the only list there.
+ * A record's page keeps its parts apart, as its lines and its payments: only ways in to one place
+ * share a row there.
+ */
 export function avalonPageTabs(
   look: AvalonPageLook,
 ): ReadonlyArray<AvalonBlockLook | AvalonTabsLook> {
-  const placeOf = (block: AvalonBlockLook) =>
-    block._tag === "list" ? (block.block.insteadOf ?? block.id) : block.id;
+  const isRecord = isRecordPage(look);
   const lists = look.blocks.filter((one) => one._tag === "list");
+  const [first] = lists;
+  if (first === undefined) return look.blocks;
+  const charts = isRecord ? [] : look.blocks.filter((one) => one._tag === "bars");
+  const placeOf = (list: AvalonListLook) =>
+    isRecord ? (list.block.insteadOf ?? list.id) : first.id;
   return look.blocks.flatMap((block): ReadonlyArray<AvalonBlockLook | AvalonTabsLook> => {
+    if (block._tag === "bars" && !isRecord) return [];
     if (block._tag !== "list") return [block];
-    const id = placeOf(block);
-    const beside = lists.filter((one) => placeOf(one) === id);
-    if (beside.length < 2) return [block];
+    const beside = lists.filter((one) => placeOf(one) === placeOf(block));
     if (beside[0] !== block) return [];
-    const open = beside.find((one) => one.id === id) ?? block;
-    return [{ _tag: "tabs", id, open: open.id, lists: beside }];
+    if (beside.length + charts.length < 2) return [block];
+    const open = beside.find((one) => one.block.insteadOf === undefined) ?? block;
+    return [{ _tag: "tabs", id: open.id, open: open.id, lists: beside, charts }];
   });
+}
+
+/** Tabs that fit a line; past them the rest wait under More, but never the open one. */
+const TABS_IN_LINE = { wide: 6, narrow: 3 };
+/** One tab: its count is null for a chart, which holds no records. */
+export interface AvalonTabLook {
+  readonly id: string;
+  readonly label: string;
+  readonly count: number | null;
+}
+/** The tabs of a row in order, and those that wait under More where they have to fit a line. */
+export function avalonTabRow(
+  { lists, charts }: Pick<AvalonTabsLook, "lists" | "charts">,
+  open: string,
+  width: keyof typeof TABS_IN_LINE = "wide",
+): {
+  readonly all: ReadonlyArray<AvalonTabLook>;
+  readonly shown: ReadonlyArray<AvalonTabLook>;
+  readonly more: ReadonlyArray<AvalonTabLook>;
+} {
+  const all: ReadonlyArray<AvalonTabLook> = [
+    ...lists.map(({ id, label, count }) => ({ id, label, count })),
+    ...charts.map(({ id, label }) => ({ id, label, count: null })),
+  ];
+  // One more tab is no longer than the button that would stand for it.
+  const most = TABS_IN_LINE[width];
+  if (all.length <= most + 1) return { all, shown: all, more: [] };
+  const picked = all.slice(most).filter((one) => one.id === open);
+  // One from under More takes the last place; on a phone it needs the room of two to be read whole.
+  const kept = picked.length === 0 ? most : width === "wide" ? most - 1 : most - 2;
+  const shown = [...all.slice(0, kept), ...picked];
+  return { all, shown, more: all.filter((one) => !shown.includes(one)) };
 }
 
 /** One whose read was stopped may hold records, and says so instead of stepping aside. */
@@ -1173,26 +1280,25 @@ export function avalonPageHolds(
     : blocks;
 }
 
-/** How many rows each list starts with where several share a page: about a phone's screen of the first. */
-const GLANCE = { first: 8, next: 4 };
+/** Rows each list of a record's page starts with: its lines, its payments and its own fields share it. */
+const GLANCE = 4;
 
 /**
- * How many rows each place's list starts with, by the place. Empty when one list is the whole page:
- * that one simply scrolls.
+ * How many rows each place's list starts with, by the place. Only on a record's page: anywhere else
+ * the open list is the only one, and simply scrolls.
  */
 export function avalonPageGlance(
   look: AvalonPageLook,
   places: ReadonlyArray<AvalonBlockLook | AvalonTabsLook>,
 ): ReadonlyMap<string, number> {
-  const holding = places.filter(
-    (one) =>
-      (one._tag === "list" && avalonListHolds(one)) ||
-      (one._tag === "tabs" && one.lists.some(avalonListHolds)),
-  );
-  const record = look.blocks.some((one) => one._tag === "record");
-  if (holding.length < 2 && !record) return new Map();
+  if (!isRecordPage(look)) return new Map();
   return new Map(
-    holding.map((one, at) => [one.id, at === 0 && !record ? GLANCE.first : GLANCE.next]),
+    places.flatMap((one) =>
+      (one._tag === "list" && avalonListHolds(one)) ||
+      (one._tag === "tabs" && one.lists.some(avalonListHolds))
+        ? [[one.id, GLANCE] as const]
+        : [],
+    ),
   );
 }
 
@@ -1219,9 +1325,9 @@ export function spaceLook(page: AvalonEnginePageView, context: AvalonLookContext
         // A count of nothing says nothing beside one that counts something.
         const isNone = (one: AvalonEngineFigure) =>
           one.value === 0 && one.period === undefined && one.partly !== true;
-        const items = block.items.every(isNone)
-          ? block.items
-          : block.items.filter((one) => !isNone(one));
+        // Nor above a list that shows as much. Alone, they are all the page has to say.
+        const isAll = block.items.every(isNone) && !page.blocks.some((one) => one._tag === "list");
+        const items = isAll ? block.items : block.items.filter((one) => !isNone(one));
         return items.length === 0
           ? []
           : [

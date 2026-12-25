@@ -1,0 +1,801 @@
+# Bank: accounts, the statements read for them, what the bank mails, and what each line turned out to be.
+# Matches today's "Bank transactions" list and the balance of record.
+# Reading statements, matching lines and passwords stay in the app. Mail comes in by Manage, From mail.
+# An explanation points at the payment it matched, in or out. The language has no "link to any record" yet.
+space: bank
+name: Bank
+icon: bank
+uses:
+  payments: {}
+  money_out: {}
+kinds:
+  accounts:
+    title: name
+    words: { one: Account, many: Accounts, add: Add account }
+    currency: own
+    fields:
+      name: { words: Account, type: text, need: true }
+      bank: { words: Bank, type: text }
+      last_digits: { words: Last digits, type: text }
+      type: { words: Kind, type: choice, of: [account, card], need: true, start: "'account'" }
+      opening: { words: Opening balance, type: money, need: true, start: "0", signed: true }
+      opened_on: { words: Counted from, type: date, need: true }
+    unique:
+      {
+        fields: [bank, last_digits],
+        where: "not blank(last_digits)",
+        say: "This account is already here.",
+      }
+    values:
+      # The bank's own figure, from the newer of the two. Never worked out from what came in and went out.
+      # A file that is missing, sent out of order or sent twice doesn't move it.
+      balance: "if(by_mail = 'yes', last(bank_alerts.balance on came where only_balance = 'yes'), if(blank(last_confirmed), opening, last(statements.closing on ends where stage = 'confirmed')))"
+      as_of: { is: "if(by_mail = 'yes', last_mailed, last_confirmed)", words: Balance from }
+      waiting: "count(statements where stage = 'to_check')"
+      last_confirmed: "latest(statements.ends where stage = 'confirmed')"
+      last_mailed: "last(bank_alerts.at on came where only_balance = 'yes')"
+      # A statement closes at the end of its last day, so it goes before mail of that same day.
+      by_mail: "if(blank(last_mailed), 'no', if(blank(last_confirmed), 'yes', if(last_mailed > last_confirmed, 'yes', 'no')))"
+      stale: "if(blank(as_of), 'yes', if(days(as_of, today) > 7, 'yes', 'no'))"
+    prints: []
+  statements:
+    title: ends
+    words: { one: Statement, many: Statements, add: Add statement }
+    currency: account
+    asks: [account, starts, ends, opening, closing, file]
+    fields:
+      account: { words: Account, type: link, to: accounts, need: true }
+      starts: { words: From, type: date, need: true }
+      ends: { words: To, type: date, need: true }
+      opening: { words: Opening balance, type: money, need: true, signed: true }
+      closing: { words: Closing balance, type: money, need: true, signed: true }
+      file: { words: File, type: file }
+      looks_after: { words: Checked by, type: person, start: "me" }
+    stages:
+      {
+        to_check: { words: To check },
+        confirmed: { words: Confirmed, locks: true },
+        no_balance: { words: Kept with no balance },
+        undone: { words: Undone },
+      }
+    moves:
+      confirm: { words: Confirm, from: [to_check, undone], to: confirmed, tap: true }
+      keep: { words: Keep with no balance, from: [to_check, undone], to: no_balance, tap: true }
+      undo: { words: Undo, from: [to_check, confirmed, no_balance], to: undone, tap: true }
+    values:
+      moved: "sum(bank_lines.net)"
+      off_by: "closing - opening - moved"
+    rules:
+      adds_up:
+        {
+          say: "The lines don't come to the closing balance.",
+          is: "stage != 'confirmed' or off_by = 0",
+        }
+      right_way_round: { say: "A statement ends after it starts.", is: "ends >= starts" }
+    done: "stage != 'to_check'"
+    waits:
+      { on: "if(blank(looks_after), added_by, looks_after)", say: "Check and confirm statement" }
+  bank_lines:
+    posted: true
+    title: what
+    words: { one: Bank line, many: Bank lines, add: Add line }
+    currency: statement
+    asks: [statement, day, what, direction, amount]
+    fields:
+      statement: { words: Statement, type: link, to: statements, need: true }
+      day: { words: Day, type: date, need: true }
+      what: { words: Details, type: text, need: true }
+      direction: { words: In or out, type: choice, of: [in, out], need: true }
+      amount: { words: Amount, type: money, need: true }
+      balance: { words: Balance after, type: money, signed: true }
+      reference: { words: Reference, type: text }
+    same: [statement, day, direction, amount, reference, what]
+    values:
+      net: "if(direction = 'in', amount, 0 - amount)"
+      answers: "count(explanations)"
+      loose_answers: "count(explanations where blank(money_in) and blank(money_out))"
+      kept: "if(statement.stage = 'confirmed' or statement.stage = 'no_balance', 'yes', 'no')"
+      answer: "if(count(explanations where how = 'ignored') > 0, 'ignored', if(count(explanations) > 0, 'explained', 'unexplained'))"
+    rules:
+      more_than_nothing: { say: "A line is more than nothing.", is: "amount > 0" }
+      in_period:
+        {
+          say: "That day is outside the statement.",
+          is: "day >= statement.starts and day <= statement.ends",
+        }
+      still_open: { say: "Undo the statement first.", is: "statement.stage != 'confirmed'" }
+  # What the bank mailed. What moved counts once, on the statement's line. A payment's mail can hold
+  # words its payer wrote, so only a mail about nothing but the balance moves an account's.
+  bank_alerts:
+    posted: true
+    title: [account, at]
+    words: { one: Bank alert, many: Bank alerts, add: Add alert }
+    currency: account
+    asks: [account, at, direction, amount, balance]
+    fields:
+      account: { words: Account, type: link, to: accounts, need: true }
+      at: { words: Day and time, type: date, time: true, need: true }
+      direction: { words: In or out, type: choice, of: [in, out] }
+      amount: { words: Amount, type: money }
+      who: { words: Who to or from, type: text }
+      reference: { words: Reference, type: text }
+      balance: { words: Available balance, type: money, signed: true }
+      # Which mail is the newest: many print a day and no time.
+      came: { words: Received, type: date, time: true, need: true, start: now }
+    # The same balance again later in the day is news, so when it came tells two apart.
+    same: [account, at, direction, amount, reference, balance, came]
+    values:
+      only_balance: "if(not blank(balance) and blank(amount) and blank(direction) and blank(who) and blank(reference), 'yes', 'no')"
+      on_statement: "if(blank(account.last_confirmed), 'no', if(at <= account.last_confirmed, 'yes', 'no'))"
+    rules:
+      says_something:
+        {
+          say: "An alert gives an amount or a balance.",
+          is: "not blank(amount) or not blank(balance)",
+        }
+      says_which_way:
+        {
+          say: "Say whether the amount came in or went out.",
+          is: "blank(amount) or not blank(direction)",
+        }
+    # One read into a day ahead would hold the balance until then.
+    only_if: { say: "That day hasn't come yet.", is: "at <= today + 1" }
+  explanations:
+    posted: true
+    title: note
+    words: { one: Explanation, many: Explanations, add: Say what this is }
+    asks: [line, how, sort, money_in, money_out, note]
+    fields:
+      line: { words: Bank line, type: link, to: bank_lines, need: true }
+      how:
+        { words: Answer, type: choice, of: [explained, ignored], need: true, start: "'explained'" }
+      money_in: { words: Payment received, type: link, to: payments }
+      money_out: { words: Payment made, type: link, to: money_out }
+      sort:
+        {
+          words: What it was,
+          type: choice,
+          of: [payment received, expense, transfer, salary, tax, charges, interest, other],
+        }
+      note: { words: Note, type: text }
+      by: { words: Answered by, type: person, auto: true, start: "me" }
+    same:
+      {
+        fields: [line, money_in, money_out],
+        where: "not blank(money_in) or not blank(money_out)",
+        say: "This line is already matched to that payment.",
+      }
+    rules:
+      # One line may have paid several invoices, each its own answer. An answer with no payment stands alone.
+      answered_once:
+        {
+          say: "This line already has an answer. Take it back first.",
+          is: "line.loose_answers = 0 or line.answers = 1",
+        }
+      one_match:
+        {
+          say: "Match a line to money in or money out, not both.",
+          is: "blank(money_in) or blank(money_out)",
+        }
+figures:
+  in_the_bank: "sum(accounts.balance where type = 'account')"
+  on_cards: "sum(accounts.balance where type = 'card')"
+  lines_to_explain: "count(bank_lines where answer = 'unexplained' and kept = 'yes')"
+  statements_waiting: "count(statements where stage = 'to_check')"
+roles: {}
+screens:
+  home:
+    now: { figures: [in_the_bank, on_cards, statements_waiting, lines_to_explain] }
+    do: { buttons: [add accounts, add statements, read statements] }
+    accounts:
+      {
+        words: Accounts and cards,
+        list: accounts,
+        show: [name, bank, last_digits, balance, as_of, stale],
+      }
+    waiting:
+      {
+        words: Statements to check,
+        list: statements,
+        where: "stage = 'to_check'",
+        show: [account, starts, ends, closing, off_by],
+        sort: ends,
+      }
+    all_statements:
+      {
+        instead_of: waiting,
+        words: All statements,
+        list: statements,
+        show: [account, starts, ends, closing, stage],
+        sort: ends,
+      }
+    lines:
+      {
+        words: Unexplained lines,
+        list: bank_lines,
+        where: "answer = 'unexplained' and kept = 'yes'",
+        show: [day, what, direction, amount],
+        sort: -day,
+      }
+    all_lines:
+      {
+        instead_of: lines,
+        words: All confirmed lines,
+        list: bank_lines,
+        where: "kept = 'yes'",
+        show: [day, what, direction, amount, answer],
+        sort: -day,
+      }
+    alerts:
+      {
+        words: Mailed since the last statement,
+        list: bank_alerts,
+        where: "on_statement = 'no'",
+        show: [account, at, who, direction, amount, balance],
+        sort: -at,
+      }
+  statement:
+    of: statements
+    top:
+      {
+        record: [account, starts, ends, opening, closing, moved, off_by, looks_after, file],
+        lead: [closing, off_by],
+      }
+    do: { buttons: [confirm, undo, add bank_lines] }
+    lines:
+      {
+        words: Bank lines,
+        list: bank_lines,
+        show: [day, what, direction, amount, answer],
+        sort: -day,
+      }
+examples:
+  - say: December's statement opens at 50,000 and closes at 86,580. It counts only when you confirm it, and only if every line adds up.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - {
+          add: accounts,
+          as: hdfc,
+          with:
+            {
+              name: HDFC current,
+              bank: HDFC,
+              last_digits: "1234",
+              opening: 50000,
+              opened_on: 2026-12-01,
+            },
+        }
+      - {
+          refuse:
+            {
+              add: accounts,
+              with: { name: Same again, bank: HDFC, last_digits: "1234", opened_on: 2026-12-01 },
+            },
+          because: unique,
+        }
+      - {
+          add: statements,
+          as: dec,
+          with:
+            { account: hdfc, starts: 2026-12-01, ends: 2026-12-18, opening: 50000, closing: 86580 },
+        }
+      - {
+          refuse:
+            {
+              add: statements,
+              with: { account: hdfc, starts: 2026-12-18, ends: 2026-12-01, opening: 0, closing: 0 },
+            },
+          because: right_way_round,
+        }
+      - {
+          add: bank_lines,
+          as: l1,
+          with:
+            {
+              statement: dec,
+              day: 2026-12-08,
+              what: NEFT KAVERI FOODS,
+              direction: in,
+              amount: 40000,
+            },
+        }
+      - { expect: { in_the_bank: 50000, hdfc.waiting: 1, dec.off_by: -3420, lines_to_explain: 0 } }
+      - { refuse: { move: dec, by: confirm }, because: adds_up }
+      - {
+          add: bank_lines,
+          as: l2,
+          with:
+            {
+              statement: dec,
+              day: 2026-12-18,
+              what: ACH DR UNKNOWN TRADERS,
+              direction: out,
+              amount: 3420,
+            },
+        }
+      - {
+          refuse:
+            {
+              add: bank_lines,
+              with: { statement: dec, day: 2026-12-19, what: LATE, direction: out, amount: 1 },
+            },
+          because: in_period,
+        }
+      - {
+          refuse:
+            {
+              add: bank_lines,
+              with: { statement: dec, day: 2026-11-30, what: EARLY, direction: out, amount: 1 },
+            },
+          because: in_period,
+        }
+      - {
+          refuse:
+            {
+              add: bank_lines,
+              with: { statement: dec, day: 2026-12-17, what: NOTHING, direction: out, amount: 0 },
+            },
+          because: more_than_nothing,
+        }
+      - { move: dec, by: confirm }
+      - {
+          expect:
+            {
+              in_the_bank: 86580,
+              hdfc.balance: 86580,
+              lines_to_explain: 2,
+              statements_waiting: 0,
+              dec.done: true,
+            },
+        }
+      - { refuse: { reverse: l2 }, because: adds_up }
+      - { add: explanations, as: x1, with: { line: l1, sort: payment received } }
+      - { add: explanations, as: x2, with: { line: l2, how: ignored } }
+      - { refuse: { add: explanations, with: { line: l2, sort: expense } }, because: answered_once }
+      - { expect: { l1.answer: explained, l2.answer: ignored, lines_to_explain: 0 } }
+      - { move: dec, by: undo }
+      - { expect: { in_the_bank: 50000, statements_waiting: 0 } }
+  - say: A one-day card statement counts as money owed on the card, not money in the bank.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: accounts, as: card, with: { name: Company card, type: card, opened_on: 2026-12-10 } }
+      - { add: accounts, as: cash, with: { name: Current, opening: 100, opened_on: 2026-12-10 } }
+      - {
+          add: statements,
+          as: s,
+          with: { account: card, starts: 2026-12-10, ends: 2026-12-10, opening: 0, closing: -4500 },
+        }
+      - {
+          add: bank_lines,
+          as: l,
+          with: { statement: s, day: 2026-12-10, what: FIGMA, direction: out, amount: 4500 },
+        }
+      - { move: s, by: confirm }
+      - { expect: { on_cards: -4500, in_the_bank: 100 } }
+  - say: One statement is waiting, one is confirmed and one was undone. Only the first still needs you, and nothing can be added to a confirmed one.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: accounts, as: acc, with: { name: Current, opened_on: 2026-10-01 } }
+      - {
+          add: statements,
+          as: oct,
+          with: { account: acc, starts: 2026-10-01, ends: 2026-10-31, opening: 0, closing: 100 },
+        }
+      - {
+          add: bank_lines,
+          as: l1,
+          with: { statement: oct, day: 2026-10-05, what: SALARY BACK, direction: in, amount: 100 },
+        }
+      - {
+          add: statements,
+          as: nov,
+          with: { account: acc, starts: 2026-11-01, ends: 2026-11-30, opening: 100, closing: 140 },
+        }
+      - {
+          add: bank_lines,
+          as: l2,
+          with: { statement: nov, day: 2026-11-05, what: INTEREST, direction: in, amount: 40 },
+        }
+      - {
+          add: statements,
+          as: dec,
+          with: { account: acc, starts: 2026-12-01, ends: 2026-12-20, opening: 140, closing: 150 },
+        }
+      - {
+          add: bank_lines,
+          as: l3,
+          with: { statement: dec, day: 2026-12-05, what: INTEREST, direction: in, amount: 10 },
+        }
+      - { expect: { statements_waiting: 3, acc.waiting: 3, oct.done: false } }
+      - { move: oct, by: confirm }
+      - { move: nov, by: confirm }
+      - { move: nov, by: undo }
+      - {
+          expect:
+            {
+              statements_waiting: 1,
+              acc.waiting: 1,
+              oct.done: true,
+              nov.done: true,
+              dec.done: false,
+            },
+        }
+      - {
+          expect:
+            { l1.kept: "yes", l2.kept: "no", l3.kept: "no", lines_to_explain: 1, acc.balance: 100 },
+        }
+      - {
+          refuse:
+            {
+              add: bank_lines,
+              with: { statement: oct, day: 2026-10-06, what: LATE LINE, direction: in, amount: 1 },
+            },
+          because: still_open,
+        }
+  - say: You undo a confirmed statement to add a line you missed. It takes the line, and can't be confirmed again until the lines add up.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: accounts, as: acc, with: { name: Current, opened_on: 2026-12-01 } }
+      - {
+          add: statements,
+          as: dec,
+          with: { account: acc, starts: 2026-12-01, ends: 2026-12-20, opening: 100, closing: 100 },
+        }
+      - { move: dec, by: confirm }
+      - {
+          refuse:
+            {
+              add: bank_lines,
+              with: { statement: dec, day: 2026-12-05, what: FEE, direction: out, amount: 5 },
+            },
+          because: still_open,
+        }
+      - { move: dec, by: undo }
+      - {
+          add: bank_lines,
+          with: { statement: dec, day: 2026-12-05, what: FEE, direction: out, amount: 5 },
+        }
+      - { expect: { dec.off_by: 5 } }
+      - { refuse: { move: dec, by: confirm }, because: adds_up }
+  - say: November's file is missing and December's came first. The balance is what December closed at, and October's file, sent later, doesn't change it.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: accounts, as: acc, with: { name: Current, opening: 900, opened_on: 2026-10-01 } }
+      - {
+          add: statements,
+          as: dec,
+          with: { account: acc, starts: 2026-12-01, ends: 2026-12-20, opening: 700, closing: 750 },
+        }
+      - {
+          add: bank_lines,
+          with: { statement: dec, day: 2026-12-05, what: INTEREST, direction: in, amount: 50 },
+        }
+      - { move: dec, by: confirm }
+      - {
+          add: statements,
+          as: oct,
+          with: { account: acc, starts: 2026-10-01, ends: 2026-10-31, opening: 900, closing: 800 },
+        }
+      - {
+          add: bank_lines,
+          with: { statement: oct, day: 2026-10-05, what: FEE, direction: out, amount: 100 },
+        }
+      - { move: oct, by: confirm }
+      - { expect: { acc.balance: 750, in_the_bank: 750 } }
+  - say: You type two lines from a file with no closing balance and keep them. They wait for an answer, and the account's balance stays as it was.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: accounts, as: acc, with: { name: Current, opening: 500, opened_on: 2026-12-01 } }
+      - {
+          add: statements,
+          as: typed,
+          with: { account: acc, starts: 2026-12-01, ends: 2026-12-20, opening: 0, closing: 0 },
+        }
+      - {
+          add: bank_lines,
+          as: l1,
+          with: { statement: typed, day: 2026-12-05, what: INTEREST, direction: in, amount: 40 },
+        }
+      - {
+          add: bank_lines,
+          with: { statement: typed, day: 2026-12-09, what: FEE, direction: out, amount: 5 },
+        }
+      - { refuse: { move: typed, by: confirm }, because: adds_up }
+      - { move: typed, by: keep }
+      - { expect: { acc.balance: 500, l1.kept: "yes", lines_to_explain: 2, statements_waiting: 0 } }
+      - { expect: { typed.done: true, acc.waiting: 0 } }
+      - { add: explanations, with: { line: l1, sort: interest } }
+      - {
+          add: bank_lines,
+          with: { statement: typed, day: 2026-12-10, what: REFUND, direction: in, amount: 7 },
+        }
+      - { expect: { lines_to_explain: 2 } }
+      - { move: typed, by: undo }
+      - { expect: { l1.kept: "no", lines_to_explain: 0 } }
+  - say: An account is stale until a statement is confirmed, stays fresh for seven days after the newest confirmed statement ends, and turns stale on day eight. Unconfirmed and undone statements do not refresh it.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: accounts, as: acc, with: { name: Current, opened_on: 2026-11-01 } }
+      - { expect: { acc.last_confirmed: null, acc.stale: "yes" } }
+      - {
+          add: statements,
+          as: s1,
+          with: { account: acc, starts: 2026-12-01, ends: 2026-12-15, opening: 0, closing: 0 },
+        }
+      - {
+          add: statements,
+          as: s2,
+          with: { account: acc, starts: 2026-12-16, ends: 2026-12-21, opening: 0, closing: 0 },
+        }
+      - { expect: { acc.last_confirmed: null, acc.stale: "yes" } }
+      - { move: s1, by: confirm }
+      - { expect: { acc.last_confirmed: 2026-12-15, acc.stale: "no" } }
+      - { move: s2, by: confirm }
+      - { expect: { acc.last_confirmed: 2026-12-21, acc.stale: "no" } }
+      - { move: s2, by: undo }
+      - { expect: { acc.last_confirmed: 2026-12-15, acc.stale: "no" } }
+      - { day: 2026-12-23 }
+      - { expect: { acc.stale: "yes" } }
+  - say: The balance is the bank's own figure from whichever is newer, its last mail about nothing but the balance or the last confirmed statement. An earlier mail read late doesn't move it. The payment it mailed about counts once, as a line on the statement.
+    today: 2026-12-20
+    me: rhea
+    steps:
+      - {
+          add: accounts,
+          as: acc,
+          with: { name: Current, last_digits: "4821", opening: 900, opened_on: 2026-12-01 },
+        }
+      - {
+          add: bank_alerts,
+          as: paid,
+          with:
+            {
+              account: acc,
+              at: "2026-12-14T10:32",
+              direction: out,
+              amount: 450,
+              who: Orbit Stores,
+              reference: "300412345678",
+              balance: 450,
+              came: "2026-12-14T10:33",
+            },
+        }
+      - {
+          expect:
+            {
+              acc.balance: 900,
+              acc.last_mailed: null,
+              acc.by_mail: "no",
+              acc.stale: "yes",
+              paid.only_balance: "no",
+              paid.on_statement: "no",
+              in_the_bank: 900,
+              lines_to_explain: 0,
+            },
+        }
+      - {
+          add: bank_alerts,
+          as: evening,
+          with: { account: acc, at: "2026-12-14T21:00", balance: 450, came: "2026-12-14T21:01" },
+        }
+      - {
+          expect:
+            {
+              acc.balance: 450,
+              acc.last_mailed: "2026-12-14T21:00",
+              acc.as_of: "2026-12-14T21:00",
+              acc.by_mail: "yes",
+              acc.stale: "no",
+              evening.only_balance: "yes",
+              in_the_bank: 450,
+            },
+        }
+      - {
+          add: statements,
+          as: dec,
+          with: { account: acc, starts: 2026-12-01, ends: 2026-12-18, opening: 900, closing: 500 },
+        }
+      - {
+          add: bank_lines,
+          with: { statement: dec, day: 2026-12-14, what: ORBIT, direction: out, amount: 450 },
+        }
+      - {
+          add: bank_lines,
+          with: { statement: dec, day: 2026-12-16, what: INTEREST, direction: in, amount: 50 },
+        }
+      - { expect: { acc.balance: 450, acc.by_mail: "yes" } }
+      - { move: dec, by: confirm }
+      - {
+          expect:
+            {
+              acc.balance: 500,
+              acc.as_of: 2026-12-18,
+              acc.by_mail: "no",
+              paid.on_statement: "yes",
+              in_the_bank: 500,
+              lines_to_explain: 2,
+            },
+        }
+      - {
+          add: bank_alerts,
+          as: last_day,
+          with: { account: acc, at: "2026-12-18T15:00", balance: 480, came: "2026-12-18T15:01" },
+        }
+      - { expect: { acc.balance: 500, acc.by_mail: "no", last_day.on_statement: "yes" } }
+      - {
+          add: bank_alerts,
+          as: came,
+          with: { account: acc, at: "2026-12-19T09:10", direction: in, amount: 70 },
+        }
+      - { expect: { acc.balance: 500, acc.by_mail: "no", came.on_statement: "no" } }
+      - {
+          add: bank_alerts,
+          as: daily,
+          with: { account: acc, at: 2026-12-19, balance: 570, came: "2026-12-19T21:00" },
+        }
+      - {
+          add: bank_alerts,
+          with: { account: acc, at: "2026-12-19T08:00", balance: 560, came: "2026-12-19T08:01" },
+        }
+      - {
+          expect: { acc.balance: 570, acc.as_of: 2026-12-19, acc.by_mail: "yes", in_the_bank: 570 },
+        }
+      - { reverse: daily }
+      - { expect: { acc.balance: 560, acc.by_mail: "yes" } }
+      - { day: 2026-12-27 }
+      - { expect: { acc.stale: "yes" } }
+      - { add: bank_alerts, with: { account: acc, at: 2026-12-26, balance: 600 } }
+      - { expect: { acc.balance: 600, acc.stale: "no" } }
+  - say: A mail that tells of a payment keeps the balance it prints and moves nothing, even when it leaves the amount out. Its payer could have written that figure.
+    today: 2026-12-20
+    me: rhea
+    steps:
+      - { add: accounts, as: acc, with: { name: Current, opening: 900, opened_on: 2026-12-01 } }
+      - {
+          add: bank_alerts,
+          as: a,
+          with: { account: acc, at: 2026-12-19, direction: in, balance: 999999 },
+        }
+      - {
+          add: bank_alerts,
+          as: b,
+          with: { account: acc, at: 2026-12-19, who: Ravi K, balance: 999999 },
+        }
+      - {
+          add: bank_alerts,
+          as: c,
+          with: { account: acc, at: 2026-12-19, reference: LK55, balance: 999999 },
+        }
+      - {
+          add: bank_alerts,
+          as: d,
+          with: { account: acc, at: 2026-12-19, direction: in, amount: 1 },
+        }
+      - {
+          expect:
+            {
+              a.only_balance: "no",
+              b.only_balance: "no",
+              c.only_balance: "no",
+              d.only_balance: "no",
+              acc.balance: 900,
+              acc.by_mail: "no",
+            },
+        }
+  - say: An alert gives an amount or a balance, says which way the money went, and isn't from a day still to come.
+    today: 2026-12-20
+    me: rhea
+    steps:
+      - { add: accounts, as: acc, with: { name: Current, opened_on: 2026-12-01 } }
+      - {
+          refuse: { add: bank_alerts, with: { account: acc, at: 2026-12-19 } },
+          because: says_something,
+        }
+      - {
+          refuse: { add: bank_alerts, with: { account: acc, at: 2026-12-19, amount: 40 } },
+          because: says_which_way,
+        }
+      - {
+          refuse: { add: bank_alerts, with: { account: acc, at: 2026-12-22, balance: 40 } },
+          because: only_if,
+        }
+      - { add: bank_alerts, with: { account: acc, at: 2026-12-21, balance: -40 } }
+      - { expect: { acc.balance: -40 } }
+  - say: Kaveri's 40,000 on the statement is the payment you recorded. It can't be the rent you paid as well.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: kaveri, with: { name: Kaveri Foods } }
+      - { add: invoices, as: packs, with: { what: Packs, client: kaveri, typed_total: 40000 } }
+      - { move: packs, by: issue, with: { issued: 2026-12-01 } }
+      - {
+          add: payments,
+          as: paid,
+          with:
+            {
+              invoice: packs,
+              how: money received,
+              amount: 40000,
+              arrived: 40000,
+              paid_on: 2026-12-08,
+            },
+        }
+      - { add: expenses, as: rent, with: { what: Studio rent, amount: 25000, bought: 2026-12-05 } }
+      - {
+          add: money_out,
+          as: rent_paid,
+          with: { expense: rent, how: company paid, amount: 25000, paid_on: 2026-12-05 },
+        }
+      - { add: accounts, as: current, with: { name: Current, opened_on: 2026-12-01 } }
+      - {
+          add: statements,
+          as: dec,
+          with:
+            { account: current, starts: 2026-12-01, ends: 2026-12-18, opening: 0, closing: 15000 },
+        }
+      - {
+          add: bank_lines,
+          as: in_line,
+          with:
+            { statement: dec, day: 2026-12-08, what: KAVERI FOODS, direction: in, amount: 40000 },
+        }
+      - {
+          add: bank_lines,
+          as: out_line,
+          with:
+            { statement: dec, day: 2026-12-05, what: STUDIO RENT, direction: out, amount: 25000 },
+        }
+      - {
+          refuse:
+            { add: explanations, with: { line: in_line, money_in: paid, money_out: rent_paid } },
+          because: one_match,
+        }
+      - { add: explanations, with: { line: in_line, money_in: paid, sort: payment received } }
+      - { add: explanations, with: { line: out_line, money_out: rent_paid, sort: expense } }
+      - { expect: { in_line.answer: explained, out_line.answer: explained } }
+      - { expect: { in_line.loose_answers: 0, out_line.loose_answers: 0 } }
+  - say: One transfer of 900 paid two invoices, so the line is matched to both payments. It can't be called charges as well.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: kaveri, with: { name: Kaveri Foods } }
+      - { add: invoices, as: packs, with: { what: Packs, client: kaveri, typed_total: 400 } }
+      - { add: invoices, as: signs, with: { what: Signs, client: kaveri, typed_total: 500 } }
+      - { move: packs, by: issue, with: { issued: 2026-12-01 } }
+      - { move: signs, by: issue, with: { issued: 2026-12-01 } }
+      - {
+          add: payments,
+          as: p1,
+          with:
+            { invoice: packs, how: money received, amount: 400, arrived: 400, paid_on: 2026-12-08 },
+        }
+      - {
+          add: payments,
+          as: p2,
+          with:
+            { invoice: signs, how: money received, amount: 500, arrived: 500, paid_on: 2026-12-08 },
+        }
+      - { add: accounts, as: current, with: { name: Current, opened_on: 2026-12-01 } }
+      - {
+          add: statements,
+          as: dec,
+          with:
+            { account: current, starts: 2026-12-01, ends: 2026-12-18, opening: 0, closing: 900 },
+        }
+      - {
+          add: bank_lines,
+          as: l,
+          with: { statement: dec, day: 2026-12-08, what: KAVERI FOODS, direction: in, amount: 900 },
+        }
+      - { add: explanations, with: { line: l, money_in: p1 } }
+      - { add: explanations, with: { line: l, money_in: p2 } }
+      - { expect: { l.answers: 2, l.loose_answers: 0, l.answer: explained } }
+      - { refuse: { add: explanations, with: { line: l, sort: charges } }, because: answered_once }
+      - { expect: { l.answers: 2, l.loose_answers: 0 } }

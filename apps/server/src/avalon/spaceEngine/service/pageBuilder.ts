@@ -34,6 +34,7 @@ import {
   valueType,
   type Lookup,
 } from "./shapes.ts";
+import { stageSaidBy } from "./stageSaid.ts";
 import { figureLabel, kindCountLabel, labelOf, optionLabel, partLabel, readable } from "./words.ts";
 import { pickNone } from "./pickNone.ts";
 import {
@@ -56,6 +57,7 @@ import {
   shutsParts,
   readLookup,
   type PageInput,
+  onlyChoices,
   openPage,
   pickSpec,
   listSpec,
@@ -157,6 +159,12 @@ const readList = Effect.fnUntraced(function* (
   return listBlock(room, spec, about, { show, views, by, on, group, stopped }, answer);
 });
 
+/** All that has to be so, as one text however the parts are ordered. */
+const testsOf = (where: Node | undefined): string => {
+  const parts = (node: Node): ReadonlyArray<string> =>
+    node.op === "and" ? [...parts(node.a), ...parts(node.b)] : [JSON.stringify(node)];
+  return where === undefined ? "" : parts(where).toSorted().join(" ");
+};
 /** The kind a figure counts or adds up. */
 const countedIn = (room: Room, node: Node) => {
   const kinds: Array<string> = [];
@@ -272,6 +280,8 @@ const aboutView = (
   buttons: ReadonlyArray<string>,
   lookup: Lookup,
   adds: ReadonlyMap<string, number>,
+  /** What the page leads with. */
+  lead: ReadonlyArray<string>,
   locked: boolean,
 ) => {
   const { c, rights } = room;
@@ -309,9 +319,12 @@ const aboutView = (
     answering(c, about, room.who.id, room.now ?? `${room.today}T00:00`),
   );
   const prints = printOptionsOf(kind, rights);
+  const stage = rights.reads(about.kind, "stage") ? about.stage : null;
+  const saidBy = stage === null ? undefined : stageSaidBy(c, kind, stage, lead);
   return {
     row: rowView(room, about, factCells(facts), can, lookup),
-    ...(about.stage === null || !rights.reads(about.kind, "stage") ? {} : { stage: about.stage }),
+    ...(stage === null ? {} : { stage }),
+    ...(saidBy === undefined ? {} : { stageSaidBy: saidBy }),
     can,
     ...(Object.keys(facts).length === 0 ? {} : { facts }),
     ...(prints.length === 0 ? {} : { prints }),
@@ -355,6 +368,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
       uses.flatMap((one) => (one.kind === kind ? [one.where] : [])),
     );
   const blocks: Array<Drawn> = [];
+  let leading: ReadonlyArray<string> = [];
   let seen = false;
   const buttons = held.flatMap(({ block }) => block.buttons ?? []);
 
@@ -373,23 +387,44 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
     reads.set(spec, read);
     if (read !== undefined && (read.count > 0 || read.stopped)) filled.add(placeOf(spec));
   }
+  // Tabs stand where the first of them would, in the order they were written.
+  const rankOf = (spec: ListSpec) =>
+    waits(spec) ? RANK.waiting : spec.list && isPast(room.c, spec.list) ? RANK.past : RANK.list;
+  const ranks = new Map(
+    [...Map.groupBy([...specs, ...linked], placeOf)].map(([place, some]) => [
+      place,
+      Math.min(...some.map(rankOf)),
+    ]),
+  );
   for (const spec of [...specs, ...linked]) {
     const read = reads.has(spec) ? reads.get(spec) : yield* readList(room, spec, about);
     // A list the engine added says nothing while it is empty.
     if (read === undefined || (spec.auto === true && read.count === 0 && !read.stopped)) continue;
     // One that took too long may hold records, so the page isn't told as empty.
     seen ||= read.count > 0 || read.stopped;
-    const past = spec.list !== undefined && isPast(room.c, spec.list);
-    const rank = waits(spec) ? RANK.waiting : past ? RANK.past : RANK.list;
+    const rank = ranks.get(placeOf(spec))!;
     blocks.push({ rank, rows: read.rows, grouped: read.grouped, draw: read.draw });
   }
 
+  // A tab already says how many it holds.
+  const isTabCount = (space: string, asked: string, { value }: AvalonEngineFigure) => {
+    const { key, how } = figureRef(space, asked);
+    const node = how === undefined ? room.c.figures[key]?.node : undefined;
+    return specs.some(
+      (spec) =>
+        node?.op === "agg" &&
+        node.fn === "count" &&
+        node.kind === spec.kind &&
+        reads.get(spec)?.count === value &&
+        testsOf(node.where) === testsOf(spec.list?.where),
+    );
+  };
   for (const { id, name, block } of held) {
     if (block.figures === undefined) continue;
     const items: Array<AvalonEngineFigure> = [];
     for (const asked of block.figures) {
       const figure = yield* readFigure(room, outline.space, asked);
-      if (figure) items.push(figure);
+      if (figure && !isTabCount(outline.space, asked, figure)) items.push(figure);
     }
     // A total split by month or by a choice is always bars: as one number it would lose the split.
     // One that took too long has nothing to draw as bars, and says so as a figure.
@@ -468,6 +503,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
       (name) => name !== "stage" && name !== kind.title[0] && room.rights.reads(about.kind, name),
     );
     const lead = held.flatMap(({ block }) => block.lead ?? []).filter((one) => names.includes(one));
+    leading = lead;
     blocks.push({
       rank: RANK.record,
       rows: [about],
@@ -486,14 +522,20 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
     blocks.flatMap((block) => block.rows),
     blocks.map((block) => block.grouped),
   );
+  const { only, titles } = yield* onlyChoices(room, [
+    ...[...specs, ...linked].map((spec) => spec.kind),
+    ...buttons.flatMap((button) => (button.startsWith("add ") ? [button.slice(4)] : [])),
+  ]);
   // A new record's form names the record its page is about, which no row may point at yet.
-  const lookup =
-    about === undefined
-      ? found
-      : {
-          ...found,
-          titles: new Map([...found.titles, [about.id, titleOf(room.c, about, found)]]),
-        };
+  const lookup = {
+    ...found,
+    only,
+    titles: new Map([
+      ...found.titles,
+      ...titles,
+      ...(about === undefined ? [] : [[about.id, titleOf(room.c, about, found)] as const]),
+    ]),
+  };
   const shownKinds = [
     ...specs.map((spec) => spec.kind),
     ...buttons.filter((button) => button.startsWith("add ")).map((button) => button.slice(4)),
@@ -503,7 +545,10 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
   const holder =
     typeof parent === "string" ? yield* room.store.record(room.org, room.who, parent) : undefined;
   const locked = holder !== undefined && shutsParts(room.c, holder);
-  const spaceCard = cardOf(room, outline, outline.kinds.length === 0 ? shownKinds : [])!;
+  const spaceCard = cardOf(room, outline, [
+    ...(outline.kinds.length === 0 ? shownKinds : []),
+    ...(about === undefined ? [] : [about.kind]),
+  ])!;
   const page: AvalonEnginePageView = {
     space: spaceCard,
     screen: {
@@ -517,7 +562,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
     seq: room.company.seq ?? 0,
     ...(about === undefined
       ? {}
-      : { about: aboutView(room, about, buttons, lookup, adds ?? new Map(), locked) }),
+      : { about: aboutView(room, about, buttons, lookup, adds ?? new Map(), leading, locked) }),
     blocks: blocks.toSorted((a, b) => a.rank - b.rank).flatMap((block) => block.draw(lookup) ?? []),
     ...(about === undefined && !seen ? { unused: true } : {}),
   };

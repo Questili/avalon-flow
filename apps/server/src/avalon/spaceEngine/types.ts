@@ -202,6 +202,11 @@ export type CheckAsk = {
   readonly before: ReadonlyArray<Source>;
   /** All that is live, where that is more or other than `before`. */
   readonly live?: ReadonlyArray<Source>;
+  /**
+   * Of a Space `before` leaves out, what it was made from: the version that was live once, going back
+   * or out of the archive, or the ready-made one.
+   */
+  readonly was?: ReadonlyArray<Source>;
   readonly depth: "quick" | "full";
   /** An owner's own change in Settings: tried in full, but no example has to settle what it means. */
   readonly byHand?: boolean;

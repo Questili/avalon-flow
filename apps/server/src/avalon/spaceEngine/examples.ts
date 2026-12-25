@@ -64,6 +64,8 @@ type Step = {
   by?: string;
   with?: Given;
   notSameAs?: string[];
+  /** Whoever takes this step, when it isn't the one who tells the story. */
+  who?: string;
   /** The story goes on from this later day, or moment. */
   day?: string;
   /** Several steps saved as one request. */
@@ -112,7 +114,9 @@ function playOne(c: C, ex: Example, story: string, seen?: Seen): string[] {
   if (odd !== undefined) return [`story ${story}: ${odd}`];
   const home = homeOf(s);
   const ids: Record<string, string> = {};
-  const who: Who = { id: ex.me ?? "owner", owner: true, roles: [] };
+  const teller: Who = { id: ex.me ?? "owner", owner: true, roles: [] };
+  // What anyone may do here is asked of their role in `checker/stories.ts`, on the pages they are drawn.
+  let who = teller;
 
   const request = (steps: Step[]): Cmd[] => {
     const now = new Map<string, { kind: string; given: Given }>(); // Named earlier in this request.
@@ -237,6 +241,7 @@ function playOne(c: C, ex: Example, story: string, seen?: Seen): string[] {
   for (const [i, raw] of ex.steps.entries()) {
     const st = raw as Step;
     const at = `story ${story}, step ${i + 1}`;
+    who = st.who === undefined ? teller : { ...teller, id: st.who };
     try {
       if (st.day !== undefined) {
         const later = String(st.day);

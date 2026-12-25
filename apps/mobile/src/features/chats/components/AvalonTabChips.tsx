@@ -17,6 +17,8 @@ export interface AvalonTabChip {
 export function AvalonTabChips(props: {
   readonly label: string;
   readonly tabs: ReadonlyArray<AvalonTabChip>;
+  /** A row inside a page, below the page's own. */
+  readonly quiet?: boolean;
 }) {
   const row = useRef<ScrollViewInstance>(null);
   const sizes = useRef({ shown: 0, all: 0, chips: new Map<string, LayoutRectangle>() });
@@ -67,6 +69,7 @@ export function AvalonTabChips(props: {
               label={tab.label}
               selected={tab.selected}
               whole
+              quiet={props.quiet === true}
               {...(tab.onPress === undefined
                 ? {}
                 : {

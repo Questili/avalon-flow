@@ -40,18 +40,20 @@ figures:
 roles:
   team:
     items: {see: all}
-    loans: {see: "holder = me", do: [add, give_back]}
+    loans: {see: "holder = me", do: [add, edit, give_back]}
 screens:
   home:
     now: {figures: [late, lent_now]}
     do: {buttons: [add loans, add items]}
     out: {list: loans, where: "stage = 'out'", show: [what_for, item, holder, back_by], sort: back_by}
+    back: {list: loans, where: "stage = 'returned'", show: [what_for, item, holder, back_by], sort: -back_by}
 examples:
   - say: We own two cameras and Zoya has both. One is late, one is due today, and nobody can borrow a third.
     today: 2026-12-22
     me: zoya
+    people: {zoya: team, rhea: owner}
     steps:
-      - {add: items, as: camera, with: {name: Camera, owned: 2}}
+      - {add: items, as: camera, with: {name: Camera, owned: 2}, who: rhea}
       - {add: loans, as: shoot, with: {what_for: Spring shoot, item: camera, back_by: 2026-12-20}}
       - {add: loans, as: trip, with: {what_for: Day trip, item: camera, back_by: 2026-12-22}}
       - {expect: {camera.free: 0, shoot.late: "yes", trip.late: "no", shoot.done: false, late: 1, lent_now: 2}}
@@ -88,7 +90,7 @@ Fields (under kinds.<k>.fields)
   hidden_by: {type: person, who_set: private} # the app writes who last changed that field
 On the kind
   title: who # what people know one by; [product, branch] for two
-  asks: [name, client, due] # 3-6 fields shown first on the form
+  asks: [name, client, due] # 3-6 fields shown first on the form; need: true only on what is known when one is added
   tick: finish # to-dos only: the circle in a list. A move that asks nothing, or a ["yes", "no"] choice. Never one that cancels or closes
   values: {left: {is: "hours - used", unit: hrs}, late: {is: "if(due < today, 'yes', 'no')", words: Overdue, late: true}} # late: true shows in red on yes or above 0; late: [overdue] for some choices. Figures take the same
 
@@ -132,7 +134,7 @@ Stages, posted facts, rules and overlaps (under kinds.<k>)
   # takes_over: {main: "'no'"} inside unique lets the new one in and changes the old one in the same save
   apart: {by: [doctor], from: starts, to: ends, where: "stage != 'cancelled'", say: "Slot overlaps."}  # no two overlap for one doctor; each: [doctor, room] instead of by: for any one of them. A plain end day stays free, as at a hotel; when used up too: to: "last_day + 1". By length: to: "starts + minutes". Never write an overlap as a count() rule. Lent or rented for days ahead: stages booked, out, back, so a booking never counts as out
   done: "stage = 'paid'" # every stage must be able to reach done
-  waits: {on: holder, by: due, while: "stage = 'open'", say: "Return it"} # needs done; or a named map {pay: {...}, sign: {...}}. on: a person field; a role (everyone who holds it until one acts, or the owners when nobody can); or owners
+  waits: {on: holder, by: due, while: "stage = 'open'", say: "Return it"} # needs done, and a role whose move lets them answer; or a named map {pay: {...}, sign: {...}}. on: a person field; a role (everyone who holds it until one acts, or the owners when nobody can); or owners
   # Approval: waits: {on: approver, while: "stage = 'asked' and who != me", say: "Approve or refuse"} and only_if "who != me" on the move, so nobody approves their own
   repeats: {on: due, every: every, when: "owed = 0"} # makes the next one, once, when \`when\` comes true; "owed = 0 or due <= today" also brings it on its day. every: a choice of week, 2 weeks, month, quarter, year, or a number of days
   follows: client # or [client, project]; hidden from whoever can't open the linked one
@@ -145,20 +147,20 @@ Top-level
     paid: "sum(payments.amount on paid_on where stage = 'paid')" # "on <date>" BEFORE "where"; allows "in 2026-12" and "by month"
   roles: # for people; an agent reads and writes as whoever asked it. Unlisted kinds and fields are hidden; owners see and do all
     staff:
-      orders: {see: "holder = me", show: [name, stage, total], in_full: [stock_left], fixed: [total], do: [add, edit, send]} # see: all, show: all; in_full: a total over every record, also ones they can't open; fixed: shown, never set by this role
+      orders: {see: "holder = me", show: [name, stage, total], in_full: [stock_left], fixed: [total], do: [add, edit, send]} # see: all, show: all; in_full: a total over every record, also ones they can't open; fixed: shown, never set by this role; hides: [cost] beside show: kept from them on purpose. The check refuses a field a show leaves out unsaid
     crew: # a list gives more on some records
       orders: [{see: all, show: [name, stage]}, {see: "holder = me", show: all, do: [edit, send]}]
     boss: {also: [staff], orders: {see: all, do: []}} # holds staff too, which then can't be given alone: if someone needs just that, repeat its lines instead. One role per kind of person
     # Leave out part: true kinds; to hide child fields from a role, use follows: instead of part: true
   screens:
     home:
-      top: {figures: [paid in this_month, paid by month, paid by method]}
+      top: {figures: [paid in this_month, paid by month, paid by method]} # at most six
       do: {buttons: [add orders]} # include add <kind> for starting kinds
-      open: {list: orders, where: "stage = 'open'", show: [name, due], as: [rows, board, calendar], by: stage, on: due, sort: due, total: amount}
-      all: {instead_of: open, list: orders, show: [name, stage], sort: -placed_on} # tab beside open; a role must be shown all its where reads; "-" newest or largest first
+      open: {list: orders, where: "stage = 'open'", show: [name, due], as: [rows, board, calendar], by: stage, on: due, sort: due, total: amount} # as: only these three
+      all: {list: orders, show: [name, stage], sort: -placed_on} # a screen's lists are tabs in one row, the first one open and the only one shown: put what people open most first, and give every step a tab that holds it. A role must be shown all its where reads; "-" newest or largest first
     order:
       of: orders # a record's own screen
-      info: {record: [name, client, owed, status, due], lead: [owed, status]} # lead: up to 3, shown large
+      info: {record: [name, client, owed, status, due], lead: [owed, status]} # every field people fill in, or nobody finds it; lead: up to 3, shown large
       do: {buttons: [add payments, send]}
       lines: {list: order_lines, show: [item, qty, amount]}
   automations: # run as the owner who published
@@ -190,6 +192,8 @@ Examples (space_check fails any rule, value or stage no example settles, and ret
     {together: [{add: ...}, {add: ...}]}, {day: 2026-12-25},
     {expect: {a.val: 10, a.done: false, paid: 500, "paid in 2026-12": 500}},
     {refuse: {add: k, with: {...}}, because: rule_name} # or the stage of an unnamed always, only_if, unique, apart, closed, locked, needs, from, type
+  people: {ravi: technician, zoya: [sales, clients/sales], rhea: owner} # on an example: what each holds
+  who: ravi # on a step: who takes it, else me. Each role that does anything needs an example of its whole job, taken by someone with only that role; a step they can't take fails the check
   Cover: every value and figure (an "on" money figure both bare AND "in YYYY-MM"; several currencies as "47200 + 200 USD"),
     record.done at every stage, 1 refusal per rule, only_if, unique and apart, and just inside and outside each test.
 

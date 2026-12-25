@@ -14,8 +14,9 @@ import { mSource, type M } from "gt-i18n";
 
 import { avalonMoneyDraft } from "../avalonLists.ts";
 import type { AvalonEngineAnswer } from "./act.ts";
+import { avalonCellText, avalonFilePart } from "./cells.ts";
 import { AVALON_ENGINE_COPY as COPY } from "./copy.ts";
-import { avalonDraftUploads, avalonFilePart } from "./files.ts";
+import { avalonDraftUploads } from "./files.ts";
 import type {
   AvalonCellPart,
   AvalonLaneLook,
@@ -23,7 +24,6 @@ import type {
   AvalonLookContext,
   AvalonRowLook,
 } from "./lookTypes.ts";
-import { avalonCellText } from "./cells.ts";
 
 /**
  * What a person has put in a field: typed text for text, numbers, amounts, days ("2026-12-22"),
