@@ -30,7 +30,9 @@ export function AvalonSpacesTab({ target }: { readonly target: AvalonWorkTarget 
     <AvalonWorkFrame
       title={gt`Spaces`}
       pull={pull}
-      actions={[{ icon: "plus", accessibilityLabel: gt`New Space`, onPress: openNew }]}
+      actions={
+        mayStart ? [{ icon: "plus", accessibilityLabel: gt`New Space`, onPress: openNew }] : []
+      }
     >
       <AvalonSpacesLoaded dock={dock} onNew={mayStart ? openNew : null}>
         {dock.places.length === 0 ? null : (
