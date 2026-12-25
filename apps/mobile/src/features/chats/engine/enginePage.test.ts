@@ -25,7 +25,9 @@ import { engineAsksOf } from "./enginePage";
 import {
   engineClearSort,
   engineFilterChoices,
+  engineReturnSearch,
   engineSearchTargets,
+  engineSectionSearchChip,
   engineSorted,
   engineTabSearch,
 } from "./engineQuery";
@@ -800,6 +802,24 @@ it("keeps multi-list search in sync across rapid stacked edits, search changes, 
 
   // Opening one list targets only that list.
   expect(engineSearchTargets({ lists: withSaved, opened: "team", previous: "" })).toEqual(["team"]);
+
+  // Returning from an opened list syncs every unprotected stacked list back to the active bar search.
+  expect(
+    engineReturnSearch(
+      [
+        { id: "deals", query: { search: "acme" }, savedSearch: undefined },
+        { id: "clients", query: {}, savedSearch: undefined },
+        { id: "saved", query: { search: "urgent" }, savedSearch: "urgent" },
+      ],
+      "acme",
+    ),
+  ).toEqual([{ id: "clients", query: { search: "acme" } }]);
+
+  // Stacked section search chip surfaces whenever a section's active search differs from the bar.
+  expect(engineSectionSearchChip("urgent", "acme")).toBe("urgent");
+  expect(engineSectionSearchChip("urgent", "")).toBe("urgent");
+  expect(engineSectionSearchChip("acme", "acme")).toBeNull();
+  expect(engineSectionSearchChip(undefined, "acme")).toBeNull();
 
   // Stacked page with one healthy list and one stopped/failed list keeps BOTH lists so Retry renders.
   const sample = AVALON_ENGINE_SAMPLES.taskBoard;

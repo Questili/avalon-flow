@@ -712,9 +712,13 @@ describe("EngineList views", () => {
             | "fail-later"
             | "revalidate-drop"
             | "snapshot-gate"
-            | "conflict" = "initial";
+            | "conflict"
+            | "retype-after-own-save" = "initial";
           let releaseRevalidate: (() => void) | null = null;
           let revalidateGate: Promise<void> | null = null;
+          let releaseApply: (() => void) | null = null;
+          let applyGate: Promise<void> | null = null;
+          let keepCalls = 0;
           let manyCheckCalls = 0;
           let manyApplyCalls = 0;
           const appliedValues: Array<
@@ -748,7 +752,10 @@ describe("EngineList views", () => {
                   canShare: false,
                 };
               }),
-            "avalon.engine.views.keep": () => Effect.void,
+            "avalon.engine.views.keep": () => {
+              keepCalls += 1;
+              return Effect.void;
+            },
             "avalon.engine.views.query": (input: {
               readonly block?: string;
               readonly filters?: ReadonlyArray<{ readonly is?: ReadonlyArray<string | null> }>;
@@ -785,7 +792,15 @@ describe("EngineList views", () => {
                               cells: { ...newRow.cells, [textCol.name]: "colleague-edit" },
                             },
                           ]
-                        : [newRow];
+                        : columnPhase === "retype-after-own-save"
+                          ? [
+                              {
+                                ...newRow,
+                                rev: 5,
+                                cells: { ...newRow.cells, [textCol.name]: "typed-after-save" },
+                              },
+                            ]
+                          : [newRow];
                 return Effect.succeed({
                   block: makeBlock(rows),
                   views: ["rows"],
@@ -838,16 +853,18 @@ describe("EngineList views", () => {
               readonly change?: {
                 readonly values?: ReadonlyArray<{ readonly id: string; readonly value: unknown }>;
               };
-            }) => {
-              manyApplyCalls += 1;
-              const vals = input.change?.values ?? [];
-              appliedValues.push(vals);
-              return Effect.succeed({
-                batch: `batch-${manyApplyCalls}`,
-                changes: vals.length,
-                undo: true,
-              });
-            },
+            }) =>
+              Effect.promise(async () => {
+                if (applyGate !== null) await applyGate;
+                manyApplyCalls += 1;
+                const vals = input.change?.values ?? [];
+                appliedValues.push(vals);
+                return {
+                  batch: `batch-${manyApplyCalls}`,
+                  changes: vals.length,
+                  undo: true,
+                };
+              }),
           };
 
           const target = new PrimaryConnectionTarget({
@@ -1050,6 +1067,15 @@ describe("EngineList views", () => {
                 <button
                   type="button"
                   onClick={() => {
+                    const row = col.rows?.find((r) => r.id === "tasks:new");
+                    if (row) col.put(row, "retyped-while-saving");
+                  }}
+                >
+                  Retype New
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
                     const row = col.rows?.find((r) => r.id === "tasks:still");
                     if (row) col.put(row, "snapshot-still");
                   }}
@@ -1077,10 +1103,12 @@ describe("EngineList views", () => {
               </RegistryContext.Provider>,
             );
 
-            // 1. User filters Red BEFORE delayed metadata resolves; late metadata must NOT clobber Red.
+            // 1. User filters Red BEFORE delayed metadata resolves; late metadata must NOT clobber Red,
+            // and filter/search edits before metadata loads must NOT overwrite kept choice via views.keep.
             await screen.getByRole("button", { name: "Filter Red" }).click();
             await expect.element(screen.getByTestId("v-rows")).toHaveTextContent("tasks:red");
             await expect.element(screen.getByTestId("v-matched")).toHaveTextContent("true");
+            expect(keepCalls).toBe(0);
             releaseMeta?.();
             await expect.element(screen.getByTestId("v-saved")).toHaveTextContent("saved-stale");
             await expect
@@ -1215,9 +1243,26 @@ describe("EngineList views", () => {
             expect(manyApplyCalls).toBe(1);
 
             // Second Save explicitly confirms keeping the user's edit over colleague-edit.
+            // Retype the SAME box while many.apply is in flight; next Save must NOT flag our own save as a conflict.
+            applyGate = new Promise<void>((resolve) => {
+              releaseApply = resolve;
+            });
             await screen.getByRole("button", { name: "Save Column" }).click();
-            await expect.poll(() => manyApplyCalls).toBe(2);
+            await expect.element(screen.getByTestId("c-saving")).toHaveTextContent("true");
+            await screen.getByRole("button", { name: "Retype New" }).click();
+            releaseApply?.();
+            applyGate = null;
+            await expect.element(screen.getByTestId("c-saving")).toHaveTextContent("false");
+            expect(manyApplyCalls).toBe(2);
             expect(appliedValues[1]).toEqual([{ id: "tasks:new", value: "typed-after-save" }]);
+            await expect.element(screen.getByTestId("c-count")).toHaveTextContent("1");
+
+            // Host now reflects our own save ("typed-after-save"); saving "retyped-while-saving" succeeds with no conflict.
+            columnPhase = "retype-after-own-save";
+            await screen.getByRole("button", { name: "Save Column" }).click();
+            await expect.poll(() => manyApplyCalls).toBe(3);
+            expect(appliedValues[2]).toEqual([{ id: "tasks:new", value: "retyped-while-saving" }]);
+            await expect.element(screen.getByTestId("c-new-problem")).toHaveTextContent("ok");
           });
         }),
       ),

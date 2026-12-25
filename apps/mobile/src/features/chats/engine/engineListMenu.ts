@@ -32,6 +32,7 @@ import {
   engineFilterOf,
   engineFindsKind,
   engineGrouped,
+  engineSectionSearchChip,
   engineSorted,
   engineToggled,
   engineWithFilter,
@@ -576,16 +577,17 @@ export function engineListMenu(props: {
         ]),
   ];
   const { activeView } = state;
-  const listSearch = query.search?.trim() ?? "";
+  const barText = (props.barSearch ?? "").trim();
+  const listSearch = engineSectionSearchChip(query.search, barText);
   const searchChip: ReadonlyArray<EngineListChosen> =
-    listSearch !== "" && listSearch !== (props.barSearch ?? "").trim()
+    listSearch !== null
       ? [
           {
             id: "search",
             label: m(AVALON_ENGINE_PAGE_COPY.searchChip(listSearch)),
             off: () => {
               const { search: _search, ...rest } = query;
-              change(rest);
+              change(barText === "" ? rest : { ...rest, search: barText });
             },
           },
         ]

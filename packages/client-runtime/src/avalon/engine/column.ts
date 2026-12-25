@@ -177,6 +177,18 @@ export function avalonColumnRows(
   return [...kept, ...newest.filter((row) => !known.has(row.id))];
 }
 
+const sentAsDraft = (
+  value: typeof AvalonEngineSentField.Type,
+  fallback: AvalonDraftValue,
+): AvalonDraftValue => {
+  if (value === null) return "";
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean")
+    return avalonDraftValue(value);
+  if ("minor" in value && "currency" in value)
+    return avalonDraftValue({ _tag: "money", amounts: [value] });
+  return fallback;
+};
+
 const without = <V>(held: ReadonlyMap<string, V>, ids: Iterable<string>) => {
   const next = new Map(held);
   for (const id of ids) next.delete(id);
@@ -485,10 +497,22 @@ export function makeAvalonEngineColumnHooks<R, ER>(app: AvalonHookApp<R, ER>) {
         );
         const left = new Map([...wrong, ...stays]);
         setRefused(left);
-        // What was typed again while it was being saved is still to save.
-        const done = values.filter(
-          (one) => !stays.has(one.id) && latest.current.get(one.id) === snapshot.get(one.id),
-        );
+        // What was typed again while it was being saved stays dirty, with `over` advanced to our own save.
+        const nextDraft = new Map(latest.current);
+        const done: Array<(typeof values)[number]> = [];
+        for (const one of values) {
+          if (stays.has(one.id)) continue;
+          const sent = snapshot.get(one.id);
+          if (sent === undefined) continue;
+          const current = nextDraft.get(one.id);
+          const savedDraft = sentAsDraft(one.value, sent.value);
+          if (current === sent || current?.value === savedDraft) {
+            done.push(one);
+            nextDraft.delete(one.id);
+          } else if (current !== undefined) {
+            nextDraft.set(one.id, { ...current, over: savedDraft, seen: undefined });
+          }
+        }
         const revs = new Map(liveRows.map((row) => [row.id, row.rev]));
         setSettled(
           new Map(
@@ -498,12 +522,7 @@ export function makeAvalonEngineColumnHooks<R, ER>(app: AvalonHookApp<R, ER>) {
             ]),
           ),
         );
-        type(
-          without(
-            latest.current,
-            done.map((one) => one.id),
-          ),
-        );
+        type(nextDraft);
         if (answer.saved !== null) input.onSaved(answer.saved);
         if (latest.current.size === 0) input.onDone();
         return left;

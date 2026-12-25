@@ -114,6 +114,37 @@ export function engineTabSearch(
   return { ...list.query, search: barSearch };
 }
 
+/**
+ * Returns the list's search term when it differs from the page search bar, so stacked sections and
+ * list headers can surface an explicit removable search chip.
+ */
+export function engineSectionSearchChip(
+  listSearch: string | undefined,
+  barSearch: string,
+): string | null {
+  const term = listSearch?.trim() ?? "";
+  return term !== "" && term !== barSearch.trim() ? term : null;
+}
+
+/**
+ * Computes query updates needed when returning from an opened list to a multi-list page so every
+ * unprotected list matches the active page search bar.
+ */
+export function engineReturnSearch(
+  lists: ReadonlyArray<{
+    readonly id: string;
+    readonly query: AvalonViewQuery;
+    readonly savedSearch: string | undefined;
+  }>,
+  barSearch: string,
+): ReadonlyArray<{ readonly id: string; readonly query: AvalonViewQuery }> {
+  if (barSearch.trim() === "") return [];
+  return lists.flatMap((list) => {
+    const synced = engineTabSearch(list, barSearch);
+    return synced === null ? [] : [{ id: list.id, query: synced }];
+  });
+}
+
 /** The kind of record a column's filter finds by name on the host; null when no one kind says. */
 export const engineFindsKind = ({ type }: AvalonEngineColumn): string | null =>
   type._tag === "link" && type.kind !== "any" ? type.kind : null;

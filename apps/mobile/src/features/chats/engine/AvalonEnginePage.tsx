@@ -82,6 +82,7 @@ import {
   type AvalonBarMenu,
 } from "../components/avalonMenus";
 import { Button } from "../../../components/ui/Button";
+import { Chip } from "../../../components/ui/Chip";
 import * as Dialog from "../../../components/ui/Dialog";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
@@ -104,6 +105,7 @@ import { AvalonTabChips } from "../components/AvalonTabChips";
 import { AvalonKeyboardRoom } from "../components/AvalonKeyboardRoom";
 import { useAvalonBottomInset } from "../components/AvalonScrollView";
 import { avalonTabFoot, useAvalonTab } from "../components/AvalonTab";
+import { useAvalonTextGrows } from "../components/avalonTextGrows";
 import { avalonHaptics } from "../avalonHaptics";
 import { EngineBars, EngineFigures, EngineHead, EngineRecord } from "./EngineBlocks";
 import { useAvalonSendPage } from "./EnginePrint";
@@ -128,7 +130,13 @@ import {
   type EngineItem,
   type EngineMove,
 } from "./enginePage";
-import { engineFindsKind, engineSearchTargets, engineTabSearch } from "./engineQuery";
+import {
+  engineFindsKind,
+  engineReturnSearch,
+  engineSearchTargets,
+  engineSectionSearchChip,
+  engineTabSearch,
+} from "./engineQuery";
 import { engineStageOf, engineStepSays, engineStepWay, type EngineBefore } from "./engineUndo";
 import { useEngineActs, type EngineSend } from "./useEngineActs";
 import { useEngineKept } from "./useEngineKept";
@@ -242,11 +250,24 @@ function Page(
   const mayMany = useMayChangeMany(props.target.environmentId);
   const bottomInset = useAvalonBottomInset() + useContentBottomInset();
   const tab = useAvalonTab();
+  const grows = useAvalonTextGrows();
   const opened = props.page.blocks.some((block) => block.id === asksFor) ? asksFor : null;
   // Under the Space's own row of tabs, its lists stand under each other.
   const stacked = props.page.about === undefined && props.bar !== null && props.bar.tabs.length > 0;
-  useHardwareBack(opened !== null, () => {
+  const closeOpened = () => {
     setOpened(null);
+    const updates = engineReturnSearch(
+      [...lists.entries()].map(([id, state]) => ({
+        id,
+        query: state.query,
+        savedSearch: state.activeView?.spec.search,
+      })),
+      pageSearch,
+    );
+    for (const { id, query } of updates) lists.get(id)?.setQuery(query);
+  };
+  useHardwareBack(opened !== null, () => {
+    closeOpened();
     return true;
   });
   useHardwareBack(holding !== null || acts.answer !== null || choosing !== null, () => {
@@ -908,8 +929,12 @@ function Page(
       }
       case "section": {
         const { list } = item;
+        const state = lists.get(list.id);
         const total = list.total === null || said.has(list.total) ? null : list.total;
-        return (
+        const barText = searches ? typed : "";
+        const sectionSearch =
+          state === undefined ? null : engineSectionSearchChip(state.query.search, barText);
+        const heading = (
           <GroupHeading
             title={[list.label, list.from].filter(Boolean).join(" · ")}
             detail={[list.count === 0 ? null : String(list.count), total]
@@ -917,6 +942,29 @@ function Page(
               .join(" · ")}
             onPress={() => setOpened(list.id)}
           />
+        );
+        if (sectionSearch === null || state === undefined) return heading;
+        const chipLabel = m(AVALON_ENGINE_PAGE_COPY.searchChip(sectionSearch));
+        return (
+          <View className="gap-2">
+            {heading}
+            <View className="flex-row flex-wrap items-center gap-x-2">
+              <View className="min-h-11 justify-center">
+                <Chip
+                  selected
+                  label={chipLabel}
+                  accessibilityLabel={gt`Remove ${{ filter: chipLabel }}`}
+                  trailingIcon="xmark"
+                  wrap={grows}
+                  onPress={() => {
+                    const { search: _search, ...rest } = state.query;
+                    const trimmed = barText.trim();
+                    state.setQuery(trimmed === "" ? rest : { ...rest, search: trimmed });
+                  }}
+                />
+              </View>
+            </View>
+          </View>
         );
       }
       case "group":
@@ -1133,7 +1181,7 @@ function Page(
         // One list opened alone leads back to all of the page, by the iPhone's own Back too.
         guardBack={opened !== null}
         {...(opened !== null
-          ? { onBack: () => setOpened(null) }
+          ? { onBack: closeOpened }
           : props.onBack === undefined
             ? {}
             : { onBack: props.onBack })}

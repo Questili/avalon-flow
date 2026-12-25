@@ -647,12 +647,18 @@ export function makeAvalonEngineViewsHooks<R, ER>(app: AvalonHookApp<R, ER>) {
       setHeld(null);
       setFailure(null);
       const clean = avalonViewQuery(next);
-      persistChoice({
-        ...(activeViewId === null ? {} : { viewId: activeViewId }),
-        ...(pickedView === undefined ? {} : { view: currentView }),
-        ...(clean.group === undefined ? {} : { group: clean.group }),
-        ...(clean.sort === undefined ? {} : { sort: clean.sort }),
-      });
+      // Search and filter edits never change what is kept; avoid overwriting a not-yet-loaded view choice.
+      if (
+        clean.group !== query.group ||
+        JSON.stringify(clean.sort) !== JSON.stringify(query.sort)
+      ) {
+        persistChoice({
+          ...(activeViewId === null ? {} : { viewId: activeViewId }),
+          ...(pickedView === undefined ? {} : { view: currentView }),
+          ...(clean.group === undefined ? {} : { group: clean.group }),
+          ...(clean.sort === undefined ? {} : { sort: clean.sort }),
+        });
+      }
     };
 
     const setView = (next: AvalonEngineViewMode) => {
