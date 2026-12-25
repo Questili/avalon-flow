@@ -21,10 +21,11 @@ export interface ButtonProps {
   readonly size?: "default" | "compact";
 }
 
+// The grey fill is nearly the page's own colour, so an edge shows where the button is.
 const TONE_CLASS_NAMES = {
   contrast: ["bg-foreground", "text-screen"],
   primary: ["bg-primary", "text-primary-foreground"],
-  secondary: ["bg-secondary", "text-secondary-foreground"],
+  secondary: ["border border-secondary-border bg-secondary", "text-secondary-foreground"],
   outline: ["border border-secondary-border bg-transparent", "text-secondary-foreground"],
   danger: ["bg-danger", "text-danger-foreground"],
   text: ["bg-transparent", "text-primary-text"],
@@ -47,7 +48,7 @@ export function Button(props: ButtonProps) {
         props.size === "compact" ? "min-h-10 px-5" : "min-h-[44px] px-6 android:min-h-[48px]",
         props.fullWidth ? "w-full" : "self-start",
         disabled ? "bg-subtle-strong" : containerClassName,
-        props.disabled && "opacity-50",
+        disabled && props.tone !== "text" && "border border-secondary-border",
       )}
     >
       {props.loading ? (
@@ -67,6 +68,7 @@ export function Button(props: ButtonProps) {
         className={cn(
           "min-w-0 shrink text-center font-t3-medium",
           disabled ? "text-foreground-muted" : labelClassName,
+          props.disabled && "opacity-50",
         )}
       >
         {props.label}
