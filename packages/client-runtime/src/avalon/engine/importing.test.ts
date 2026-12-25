@@ -80,39 +80,57 @@ describe("avalonImportMergeAnswers", () => {
     joinRows: [],
   };
 
-  it("clears a failed skip when the row is later kept, joined, linked, or edited", () => {
-    const skipped = avalonImportMergeAnswers(empty, { skipRows: [2, 3] });
-
-    const kept = avalonImportMergeAnswers(skipped, { keepBoth: [3] });
-    expect(kept.skipRows).toEqual([2]);
-    expect(kept.keepBoth).toEqual([3]);
-
-    const joined = avalonImportMergeAnswers(skipped, { joinRows: [3] });
-    expect(joined.skipRows).toEqual([2]);
-    expect(joined.joinRows).toEqual([3]);
-
-    const linked = avalonImportMergeAnswers(skipped, { links: { "3": { owner: "person-1" } } });
-    expect(linked.skipRows).toEqual([2]);
-    expect(linked.links).toEqual({ "3": { owner: "person-1" } });
-
-    const edited = avalonImportMergeAnswers(skipped, { edits: { "3": { email: "a@b.test" } } });
-    expect(edited.skipRows).toEqual([2]);
-    expect(edited.edits).toEqual({ "3": { email: "a@b.test" } });
+  it("preserves checked joinRows when a joined row is also marked keepBoth", () => {
+    const checked: AvalonImportAnswers = {
+      ...empty,
+      joinRows: [2, 3],
+    };
+    const next = avalonImportMergeAnswers(checked, checked, { keepBoth: [3] });
+    expect(next.joinRows).toEqual([2, 3]);
+    expect(next.keepBoth).toEqual([3]);
   });
 
-  it("clears prior keepBoth, joinRows, edits, and links when a row is later skipped", () => {
-    const base: AvalonImportAnswers = {
-      edits: { "2": { email: "keep@b.test" }, "3": { email: "drop@b.test" } },
+  it("drops failed pending skipRows or joinRows for a row replaced by keepBoth, link, or edit while keeping untouched rows", () => {
+    const failedSkip = avalonImportMergeAnswers(empty, empty, { skipRows: [2, 3] });
+
+    const keptFromSkip = avalonImportMergeAnswers(empty, failedSkip, { keepBoth: [3] });
+    expect(keptFromSkip.skipRows).toEqual([2]);
+    expect(keptFromSkip.keepBoth).toEqual([3]);
+
+    const linkedFromSkip = avalonImportMergeAnswers(empty, failedSkip, {
       links: { "3": { owner: "person-1" } },
-      skipRows: [],
-      keepBoth: [2, 3],
-      joinRows: [3],
+    });
+    expect(linkedFromSkip.skipRows).toEqual([2]);
+    expect(linkedFromSkip.links).toEqual({ "3": { owner: "person-1" } });
+
+    const editedFromSkip = avalonImportMergeAnswers(empty, failedSkip, {
+      edits: { "3": { email: "a@b.test" } },
+    });
+    expect(editedFromSkip.skipRows).toEqual([2]);
+    expect(editedFromSkip.edits).toEqual({ "3": { email: "a@b.test" } });
+
+    const failedJoin = avalonImportMergeAnswers(empty, empty, { joinRows: [3] });
+    const keptFromJoin = avalonImportMergeAnswers(empty, failedJoin, { keepBoth: [3] });
+    expect(keptFromJoin.joinRows).toEqual([]);
+    expect(keptFromJoin.keepBoth).toEqual([3]);
+  });
+
+  it("keeps checked edits and links when skipping a row, while dropping failed pending edits for that row", () => {
+    const checked: AvalonImportAnswers = {
+      ...empty,
+      edits: { "3": { email: "checked@b.test" } },
+      links: { "3": { owner: "person-1" } },
     };
-    const next = avalonImportMergeAnswers(base, { skipRows: [3] });
-    expect(next.skipRows).toEqual([3]);
-    expect(next.keepBoth).toEqual([2]);
-    expect(next.joinRows).toEqual([]);
-    expect(next.edits).toEqual({ "2": { email: "keep@b.test" } });
-    expect(next.links).toEqual({});
+    const skippedChecked = avalonImportMergeAnswers(checked, checked, { skipRows: [3] });
+    expect(skippedChecked.skipRows).toEqual([3]);
+    expect(skippedChecked.edits).toEqual({ "3": { email: "checked@b.test" } });
+    expect(skippedChecked.links).toEqual({ "3": { owner: "person-1" } });
+
+    const failedEdit = avalonImportMergeAnswers(empty, empty, {
+      edits: { "3": { email: "failed@b.test" } },
+    });
+    const skippedFailed = avalonImportMergeAnswers(empty, failedEdit, { skipRows: [3] });
+    expect(skippedFailed.skipRows).toEqual([3]);
+    expect(skippedFailed.edits).toEqual({});
   });
 });

@@ -121,13 +121,34 @@ export const avalonImportWithCell = (
   ...Object.fromEntries(rows.map((row) => [row, { ...had[String(row)], [field]: value }])),
 });
 
-const omitRows = (rows: ReadonlyArray<number>, remove: ReadonlySet<number>) =>
-  remove.size === 0 ? rows : rows.filter((row) => !remove.has(row));
+const addedRows = (had: ReadonlyArray<number>, next: ReadonlyArray<number>) => {
+  const prev = new Set(had);
+  return next.filter((row) => !prev.has(row));
+};
 
-const omitPerRow = (had: PerRow, remove: ReadonlySet<number>): PerRow =>
-  remove.size === 0
-    ? had
-    : Object.fromEntries(Object.entries(had).filter(([row]) => !remove.has(Number(row))));
+const revertRows = (
+  checked: ReadonlyArray<number>,
+  pending: ReadonlyArray<number>,
+  touched: ReadonlySet<number>,
+) => {
+  if (touched.size === 0) return pending;
+  const checkedSet = new Set(checked);
+  const kept = pending.filter((row) => !touched.has(row) || checkedSet.has(row));
+  const restored = checked.filter((row) => touched.has(row) && !kept.includes(row));
+  return [...kept, ...restored];
+};
+
+const revertPerRow = (checked: PerRow, pending: PerRow, touched: ReadonlySet<number>): PerRow => {
+  if (touched.size === 0) return pending;
+  const next: Record<string, Readonly<Record<string, string>>> = {};
+  for (const [row, fields] of Object.entries(pending)) {
+    if (!touched.has(Number(row))) next[row] = fields;
+  }
+  for (const [row, fields] of Object.entries(checked)) {
+    if (touched.has(Number(row))) next[row] = fields;
+  }
+  return next;
+};
 
 const touchedPerRow = (had: PerRow, next: PerRow): ReadonlySet<number> => {
   const rows = new Set<number>();
@@ -144,45 +165,31 @@ const touchedPerRow = (had: PerRow, next: PerRow): ReadonlySet<number> => {
   return rows;
 };
 
-/** Merges a new row or mapping choice onto pending answers, clearing conflicting choices for touched rows. */
+/**
+ * Merges a new answer onto pending answers: preserves all server-checked answers and failed pending
+ * choices for untouched rows, while dropping failed pending choices for rows touched by this change.
+ */
 export function avalonImportMergeAnswers(
-  base: AvalonImportAnswers,
+  checked: AvalonImportAnswers,
+  pending: AvalonImportAnswers,
   change: Partial<AvalonImportAnswers>,
 ): AvalonImportAnswers {
-  let { edits, joinRows, keepBoth, links, skipRows } = { ...base, ...change };
-  if (change.skipRows !== undefined) {
-    const skipped = new Set(change.skipRows);
-    const addedSkips = new Set(change.skipRows.filter((row) => !base.skipRows.includes(row)));
-    keepBoth = omitRows(keepBoth, skipped);
-    joinRows = omitRows(joinRows, skipped);
-    edits = omitPerRow(edits, addedSkips);
-    links = omitPerRow(links, addedSkips);
-  }
-  if (change.keepBoth !== undefined) {
-    const kept = new Set(change.keepBoth);
-    skipRows = omitRows(skipRows, kept);
-    joinRows = omitRows(joinRows, kept);
-  }
-  if (change.joinRows !== undefined) {
-    const joined = new Set(change.joinRows);
-    skipRows = omitRows(skipRows, joined);
-    keepBoth = omitRows(keepBoth, joined);
-  }
-  if (change.links !== undefined) {
-    skipRows = omitRows(skipRows, touchedPerRow(base.links, change.links));
-  }
-  if (change.edits !== undefined) {
-    skipRows = omitRows(skipRows, touchedPerRow(base.edits, change.edits));
-  }
-  const mapping = change.mapping ?? base.mapping;
-  return {
-    ...(mapping === undefined ? {} : { mapping }),
-    edits,
-    links,
-    skipRows,
-    keepBoth,
-    joinRows,
+  const touched = new Set<number>([
+    ...(change.skipRows === undefined ? [] : addedRows(pending.skipRows, change.skipRows)),
+    ...(change.keepBoth === undefined ? [] : addedRows(pending.keepBoth, change.keepBoth)),
+    ...(change.joinRows === undefined ? [] : addedRows(pending.joinRows, change.joinRows)),
+    ...(change.links === undefined ? [] : touchedPerRow(pending.links, change.links)),
+    ...(change.edits === undefined ? [] : touchedPerRow(pending.edits, change.edits)),
+  ]);
+  const base: AvalonImportAnswers = {
+    ...(pending.mapping === undefined ? {} : { mapping: pending.mapping }),
+    edits: revertPerRow(checked.edits, pending.edits, touched),
+    links: revertPerRow(checked.links, pending.links, touched),
+    skipRows: revertRows(checked.skipRows, pending.skipRows, touched),
+    keepBoth: revertRows(checked.keepBoth, pending.keepBoth, touched),
+    joinRows: revertRows(checked.joinRows, pending.joinRows, touched),
   };
+  return { ...base, ...change };
 }
 /** Whether a problem goes away by leaving the cell empty: then the Space begins it, or it says nothing. */
 export const avalonImportCanBlank = (
@@ -622,11 +629,11 @@ export function useAvalonImport(input: {
     answer: async (change: Partial<AvalonImportAnswers>) => {
       if (reviewState === null) return false;
       return once("checking", () => {
-        const base =
+        const pending =
           pendingRecheckRef.current?._tag === "answers"
             ? pendingRecheckRef.current.answers
             : reviewState.answers;
-        const nextAnswers = avalonImportMergeAnswers(base, change);
+        const nextAnswers = avalonImportMergeAnswers(reviewState.answers, pending, change);
         const to =
           pendingRecheckRef.current?._tag === "answers"
             ? pendingRecheckRef.current.to
