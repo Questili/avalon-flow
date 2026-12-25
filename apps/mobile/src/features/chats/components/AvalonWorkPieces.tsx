@@ -12,7 +12,7 @@ import { AVALON_FORM_DISCARD } from "@t3tools/client-runtime/avalon/avalonWorkFo
 import { useNavigation } from "@react-navigation/native";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { type ComponentRef, createContext, use, useEffect, useRef, useState } from "react";
-import { Dimensions, Keyboard, Platform, Pressable, TextInput, View } from "react-native";
+import { Keyboard, Platform, Pressable, TextInput, View } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
@@ -28,6 +28,8 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { RowPressable } from "../../../components/ui/RowPressable";
 import { Notice } from "../../../components/ui/Notice";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
+import { avalonLiftAboveKeyboard } from "./avalonKeyboardLift";
+import { avalonNumbersKeyboard } from "./avalonKeyboardTypes";
 import { AvalonScrollView } from "./AvalonScrollView";
 import { useAvalonTab } from "./AvalonTab";
 import { useBarOverlap } from "../../../components/ui/useBarInset";
@@ -77,26 +79,6 @@ export function useAvalonAskBeforeDiscard(typed: boolean, onDiscard?: () => void
   return () => {
     left.current = true;
   };
-}
-
-/**
- * Scrolls `scroll` so `node` sits above the keyboard and `below` points more. React Native's lift
- * reads the field as if the scroll view began at the screen's top; a sheet's views measure from
- * the sheet, which ends at the screen's bottom, so its offset on screen is added.
- */
-export function avalonLiftAboveKeyboard(
-  scroll: ComponentRef<typeof AvalonScrollView> | null,
-  node: ComponentRef<typeof View>,
-  below: number,
-  sheet: boolean,
-) {
-  scroll?.measureInWindow((_x, top, _width, height) =>
-    scroll.scrollResponderScrollNativeHandleToKeyboard(
-      node,
-      below + 8 + (sheet ? Dimensions.get("screen").height - top - height : top),
-      true,
-    ),
-  );
 }
 
 /** A multi-line field's lift: UIKit keeps only the caret in view, so later lines sit under the keyboard. */
@@ -284,9 +266,6 @@ export function AvalonWorkFieldBox(props: {
   );
 }
 
-/** Android shows letters for the type only iOS knows; its own number keyboard has a minus and a comma. */
-const NUMBERS = Platform.OS === "android" ? "numeric" : "numbers-and-punctuation";
-
 /** One labelled field of a form, with what someone else changed it to while it was being typed. */
 export function AvalonWorkTextField(props: {
   readonly label: string;
@@ -362,7 +341,7 @@ export function AvalonWorkTextField(props: {
             : keyboard === "phone"
               ? "phone-pad"
               : keyboard === "numbers"
-                ? NUMBERS
+                ? avalonNumbersKeyboard(Platform.OS)
                 : keyboard === "decimal"
                   ? "decimal-pad"
                   : "default"

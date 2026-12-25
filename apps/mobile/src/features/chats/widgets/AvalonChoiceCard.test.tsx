@@ -16,6 +16,15 @@ const harness = vi.hoisted(() => ({
   /** Files picked for cards, by draft key, and where each upload stands, by upload key. */
   drafts: {} as Record<string, { readonly attachments: ReadonlyArray<unknown> }>,
   uploads: {} as Record<string, unknown>,
+  /** Hosts this phone knows, by environment; a card offers a file only where its host is known. */
+  hosts: new Map<string, unknown>(),
+  /** What the phone's file picker gives back. */
+  files: [] as Array<{ readonly id: string; readonly fileUri: string }>,
+  /** Picked copies thrown away again, by file. */
+  discarded: [] as Array<string>,
+  alerts: [] as Array<string>,
+  /** What uploading an answer's files comes back with; null fails it. */
+  prepared: null as unknown,
   /** Text set larger than the default on this phone. */
   grows: false,
   atoms: {
@@ -55,6 +64,7 @@ vi.mock("react-native", () => {
       accessibilityRole,
       accessibilityLabel,
       accessibilityHint,
+      accessible,
       ref,
       className,
     }: Props) => {
@@ -63,6 +73,7 @@ vi.mock("react-native", () => {
         <Tag
           ref={ref as Ref<HTMLDivElement>}
           data-class={className as string | undefined}
+          data-grouped={accessible === true ? "yes" : undefined}
           role={accessibilityRole as string | undefined}
           aria-label={accessibilityLabel as string | undefined}
           aria-description={accessibilityHint as string | undefined}
@@ -84,8 +95,12 @@ vi.mock("react-native", () => {
       harness.scroller = props as never;
       return box("div")(props);
     },
-    Pressable: ({ children, onPress, accessibilityRole }: Props) => (
-      <div role={accessibilityRole as string | undefined} onClick={onPress as () => void}>
+    Pressable: ({ children, onPress, accessibilityRole, accessibilityLabel }: Props) => (
+      <div
+        role={accessibilityRole as string | undefined}
+        aria-label={accessibilityLabel as string | undefined}
+        onClick={onPress as () => void}
+      >
         {children}
       </div>
     ),
@@ -283,29 +298,44 @@ vi.mock("../../../components/ui/AppActivityIndicator", () => ({
 vi.mock("../../../components/ComposerAttachmentStrip", () => ({
   ComposerAttachmentStrip: () => null,
 }));
-vi.mock("../../threads/ComposerAttachmentButton", () => ({ ComposerAttachmentButton: () => null }));
-vi.mock("../../../lib/attachmentUpload", () => ({ prepareTurnAttachments: () => null }));
+vi.mock("../../../lib/attachmentUpload", async () => {
+  const Effect = await import("effect/Effect");
+  return {
+    prepareTurnAttachments: () =>
+      harness.prepared === null ? Effect.fail("offline") : Effect.succeed(harness.prepared),
+  };
+});
+vi.mock("../../../lib/composerImages", () => ({
+  pickComposerFiles: async () => ({ files: harness.files, error: null }),
+  pickComposerMedia: async () => ({ attachments: harness.files, error: null }),
+  removePersistedComposerAttachmentFile: async (uri: string) => {
+    harness.discarded.push(uri);
+  },
+}));
+vi.mock("../../../state/preferences", () => ({ loadResizeImageAttachments: async () => false }));
+vi.mock("../state/useAvalonCamera", () => ({
+  useAvalonCamera: () => ({ camera: null, captureMedia: async () => null }),
+}));
 vi.mock("../../../state/composer-attachment-uploads", () => ({
   composerAttachmentUploadsAtom: harness.atoms.uploads,
   uploadComposerAttachmentShared: () => null,
 }));
-vi.mock("../../../state/entities", () => ({ useServerConfigs: () => new Map() }));
-vi.mock("../../../state/use-composer-attachment-actions", () => ({
-  useComposerAttachmentActions: () => ({}),
-}));
+vi.mock("../../../state/entities", () => ({ useServerConfigs: () => harness.hosts }));
 vi.mock("../../../state/use-composer-drafts", () => ({
   composerDraftsAtom: harness.atoms.drafts,
-  useComposerDraft: () => ({ attachments: [] }),
+  useComposerDraft: (key: string) => harness.drafts[key] ?? { attachments: [] },
+  replaceComposerDraftAttachments: (key: string, attachments: ReadonlyArray<unknown>) => {
+    harness.drafts = { ...harness.drafts, [key]: { attachments } };
+  },
   getComposerDraftSnapshot: (key: string) => harness.drafts[key] ?? { attachments: [] },
-  clearComposerDraftContent: () => {},
+  clearComposerDraftContent: (key: string) => {
+    harness.drafts = { ...harness.drafts, [key]: { attachments: [] } };
+  },
   removeComposerDraftAttachment: () => {},
   scheduleUnusedComposerAttachmentCleanup: () => {},
 }));
 vi.mock("../components/AvalonLoadFailed", () => ({ AvalonLoadFailed: () => null }));
 vi.mock("../components/AvalonAttachmentImage", () => ({ AvalonAttachmentImage: () => null }));
-vi.mock("../state/avalonAttachmentFailure", () => ({
-  avalonAttachmentFailure: () => ({ message: "" }),
-}));
 vi.mock("expo-image", () => ({ Image: () => null }));
 vi.mock("@react-navigation/native", () => ({
   useNavigation: () => ({ navigate: () => {}, addListener: () => () => {} }),
@@ -360,7 +390,10 @@ vi.mock("../../../components/ui/Chip", () => ({
     </button>
   ),
 }));
-vi.mock("../../../components/ui/Dialog", () => ({ confirm: () => {} }));
+vi.mock("../../../components/ui/Dialog", () => ({
+  confirm: () => {},
+  alert: (_title: string, message: string) => harness.alerts.push(message),
+}));
 vi.mock("../../../components/ui/Menu", () => ({
   Menu: ({ children, actions, onPressAction }: Props) => (
     <>
@@ -708,13 +741,21 @@ it("a fill ask's amount field opens the number pad and submits the typed value",
       { id: "not-now", label: "Not now", does: "answer" },
     ],
   };
-  screen.render(card(oneAsk(fill, { addressedTo: { kind: "person", personId: "rhea" } }), "rhea"));
+  const reveal = vi.fn();
+  screen.render(
+    <AvalonFeedReveal value={reveal}>
+      {card(oneAsk(fill, { addressedTo: { kind: "person", personId: "rhea" } }), "rhea")}
+    </AvalonFeedReveal>,
+  );
 
   const amount = screen.container.querySelector<HTMLInputElement>(
     'input[aria-label="Amount received"]',
   )!;
   expect(amount.dataset.keyboard).toBe("decimal-pad");
   expect(amount.value).toBe("1,18,000");
+  // Each field asks its own scroll view to bring it clear of the keyboard.
+  act(() => amount.focus());
+  expect(reveal).toHaveBeenLastCalledWith(amount.parentElement);
   const typed = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
   act(() => {
     typed.call(amount, "1,16,820");
@@ -837,6 +878,124 @@ it("where the answer goes, a file still uploading holds it whatever the card dre
     harness.drafts = {};
     harness.uploads = {};
   }
+});
+
+it("an ask's file field takes one file: another pick changes it, and two at once change nothing", async () => {
+  using screen = setup();
+  harness.hosts.set(ENV, {
+    environment: { capabilities: { fileAttachments: { maxUploadBytes: 1_000_000 } } },
+  });
+  harness.alerts.length = 0;
+  harness.discarded.length = 0;
+  const asked = oneAsk(proof, { addressedTo: { kind: "person", personId: "rhea" } });
+  const file = (id: string) => ({ ...picked(id), fileUri: `file:///${id}` });
+  let revision = 1;
+  const pick = async (...ids: ReadonlyArray<string>) => {
+    harness.files = ids.map(file);
+    const row = screen.rows().find((one) => one.textContent === "Choose File")!;
+    await act(async () => row.click());
+    revision += 1;
+    screen.render(card({ ...asked, revision } as never, "rhea"));
+  };
+  const held = () => harness.drafts[proofKey]?.attachments;
+  try {
+    screen.render(card(asked, "rhea"));
+    expect(screen.button("Add attachment, Approved cover proof").disabled).toBe(false);
+    await pick("cover");
+    expect(held()).toEqual([file("cover")]);
+    expect(screen.button("Change file, Approved cover proof").disabled).toBe(false);
+    await pick("back");
+    expect(held()).toEqual([file("back")]);
+    await pick("one", "two");
+    expect(held()).toEqual([file("back")]);
+    expect(harness.discarded).toEqual(["file:///one", "file:///two"]);
+    expect(harness.alerts).toEqual(["This question takes one file. Pick just one."]);
+  } finally {
+    harness.hosts.clear();
+    harness.drafts = {};
+  }
+});
+
+it("an answer that can't carry its files is refused with why, and keeps every one of them", async () => {
+  using screen = setup();
+  const asked = oneAsk(proof, { addressedTo: { kind: "person", personId: "rhea" } });
+  const show = (revision: number) => screen.render(card({ ...asked, revision } as never, "rhea"));
+  const refused = async (words: string) => {
+    const before = harness.drafts[proofKey]!.attachments;
+    await act(async () => screen.button("Use this proof").click());
+    expect(screen.container.textContent).toContain(words);
+    expect(harness.posted).toEqual([]);
+    expect(harness.drafts[proofKey]!.attachments).toBe(before);
+  };
+  try {
+    // Two files, as a card from an older build can hold: neither goes, and neither is dropped.
+    const uploaded = { status: "ready", attachments: [{ id: "up-1", type: "image" }] };
+    harness.prepared = uploaded;
+    harness.drafts = { [proofKey]: { attachments: [picked("cover"), picked("back")] } };
+    show(2);
+    await refused("An answer takes one file. Remove the others, then answer.");
+    // The upload fails.
+    harness.prepared = null;
+    harness.drafts = { [proofKey]: { attachments: [picked("cover")] } };
+    show(3);
+    await refused("still on this card");
+    // The upload ends with nothing to send.
+    harness.prepared = { status: "ready", attachments: [] };
+    show(4);
+    await refused("The file didn't finish uploading, so your answer wasn't sent.");
+    // Uploaded: it goes, and only then leaves the card.
+    harness.prepared = uploaded;
+    show(5);
+    await act(async () => screen.button("Use this proof").click());
+    expect(harness.posted).toMatchObject([{ value: { button: "use", attachmentId: "up-1" } }]);
+    expect(harness.drafts[proofKey]!.attachments).toEqual([]);
+  } finally {
+    harness.drafts = {};
+    harness.prepared = null;
+  }
+});
+
+it("a mail's file is a named preview button outside the card's group, or says it has no preview", () => {
+  using screen = setup();
+  const mail = oneAsk(undefined, {
+    question: "Send the invoice to Orbit Dental?",
+    options: [
+      { optionId: "send", label: "Send", kind: "yes" },
+      { optionId: "hold", label: "Not now", kind: "no" },
+    ],
+    send: {
+      service: "Gmail",
+      action: "email",
+      account: "rhea@ambermill.example",
+      from: "rhea@ambermill.example",
+      to: ["anita@orbitdental.example"],
+      cc: [],
+      subject: "Invoice",
+      body: "Attached.",
+      attachments: [{ name: "INV-004.pdf", label: null, bytes: 2048, sha256: "a1" }],
+      outcome: null,
+    },
+  });
+  const show = (papers: ReadonlyArray<unknown>) =>
+    screen.render(
+      <AvalonWidgetView
+        widget={mail}
+        environmentId={ENV}
+        viewerPersonId={"rhea" as AvalonPersonId}
+        onOpenLink={() => {}}
+        direct
+        papers={papers as never}
+      />,
+    );
+  const preview = () => screen.container.querySelector('[role="button"][aria-label^="Preview"]');
+  show([{ sha256: "a1", name: "INV-004.pdf", mimeType: "application/pdf" }]);
+  expect(preview()?.getAttribute("aria-label")).toBe("Preview INV-004.pdf, 2 KB");
+  // A grouped view is one stop for a screen reader, which would hide the button inside it.
+  expect(preview()?.closest("[data-grouped]")).toBeNull();
+  expect(screen.text("Preview unavailable")).toBeNull();
+  show([]);
+  expect(preview()).toBeNull();
+  expect(screen.text("Preview unavailable")).not.toBeNull();
 });
 
 it("a card this build can't read says to update, never a blank card or ask sheet", () => {

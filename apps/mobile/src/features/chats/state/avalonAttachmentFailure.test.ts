@@ -12,6 +12,9 @@ describe("avalonAttachmentFailure", () => {
     expect(
       avalonAttachmentFailure(new Error("Upload failed for 'a.pdf' (500)."), ["file", "image"]),
     ).toMatchObject({ title: "Couldn't send the files" });
+    expect(avalonAttachmentFailure(stalled, ["file"], "on this card").message).toContain(
+      "It's still on this card.",
+    );
     expect(avalonAttachmentFailure("timeout", ["image", "image"]).title).toBe(
       "Couldn't send the photos",
     );

@@ -10,6 +10,8 @@ const LOST_FILE = /^'.+' is no longer available\. Attach the image again\.$/;
 export function avalonAttachmentFailure(
   error: unknown,
   kinds: ReadonlyArray<string>,
+  /** Where the files wait for another try. */
+  where = "in the message box",
 ): { readonly title: string; readonly message: string } {
   const what = kinds.every((kind) => kind === "image")
     ? kinds.length === 1
@@ -22,6 +24,6 @@ export function avalonAttachmentFailure(
   const still = kinds.length === 1 ? "It's" : "They're";
   return {
     title: `Couldn't send ${what}`,
-    message: lost ?? `${AVALON_CHECK_CONNECTION} ${still} still in the message box.`,
+    message: lost ?? `${AVALON_CHECK_CONNECTION} ${still} still ${where}.`,
   };
 }

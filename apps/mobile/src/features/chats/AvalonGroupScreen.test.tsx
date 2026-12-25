@@ -108,8 +108,8 @@ vi.mock("../../state/use-atom-command", () => ({
 vi.mock("../../components/ui/AppBar", () => ({ AppBar: () => null }));
 vi.mock("../../components/ui/AppText", () => ({ AppText: box }));
 vi.mock("../../components/ui/Button", () => ({
-  Button: ({ accessibilityLabel, label: text, onPress }: Props) => (
-    <button type="button" onClick={onPress as () => void}>
+  Button: ({ accessibilityLabel, label: text, onPress, disabled }: Props) => (
+    <button type="button" disabled={disabled === true} onClick={onPress as () => void}>
       {String(accessibilityLabel ?? text)}
     </button>
   ),
@@ -313,46 +313,46 @@ describe("the phone's group details, deleting", () => {
   });
 });
 
-describe("the phone's group details, clearing", () => {
-  const open = async () => {
-    state.group = group(true);
-    state.personId = "ana";
-    state.ownerLevel = true;
-    const host = document.createElement("div");
-    const root = createRoot(host);
-    await act(async () =>
-      root.render(
-        <AvalonGroupScreen
-          route={
-            {
-              params: { environmentId: "env-1", orgId: "org-1", chatId: "chat-launch" },
-            } as never
-          }
-        />,
-      ),
-    );
-    const button = (text: string) =>
-      [...host.querySelectorAll("button")].find((each) => each.textContent === text);
-    return {
-      host,
-      button,
-      rerender: () =>
-        act(async () =>
-          root.render(
-            <AvalonGroupScreen
-              route={
-                {
-                  params: { environmentId: "env-1", orgId: "org-1", chatId: "chat-launch" },
-                } as never
-              }
-            />,
-          ),
+const open = async () => {
+  state.group = group(true);
+  state.personId = "ana";
+  state.ownerLevel = true;
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <AvalonGroupScreen
+        route={
+          {
+            params: { environmentId: "env-1", orgId: "org-1", chatId: "chat-launch" },
+          } as never
+        }
+      />,
+    ),
+  );
+  const button = (text: string) =>
+    [...host.querySelectorAll("button")].find((each) => each.textContent === text);
+  return {
+    host,
+    button,
+    rerender: () =>
+      act(async () =>
+        root.render(
+          <AvalonGroupScreen
+            route={
+              {
+                params: { environmentId: "env-1", orgId: "org-1", chatId: "chat-launch" },
+              } as never
+            }
+          />,
         ),
-      press: (text: string) => act(async () => button(text)!.click()),
-      [Symbol.asyncDispose]: () => act(async () => root.unmount()),
-    };
+      ),
+    press: (text: string) => act(async () => button(text)!.click()),
+    [Symbol.asyncDispose]: () => act(async () => root.unmount()),
   };
+};
 
+describe("the phone's group details, clearing", () => {
   it("keeps Delete group shut while it asks what Clear would keep, then opens Clear's warning", async () => {
     let answer: (value: unknown) => void = () => {};
     state.commands = {
@@ -429,6 +429,93 @@ describe("the phone's group details, clearing", () => {
     await act(async () => atoms.changed());
     expect(screen.host.textContent).not.toContain("Clear this chat?");
     expect(screen.button("Clear chat")?.disabled).toBe(false);
+  });
+});
+
+describe("the phone's group details, removing", () => {
+  const removals = () => {
+    const removed: Array<unknown> = [];
+    let answer: () => void = () => {};
+    state.perms = {};
+    state.commands = {
+      groupRemoveMember: (input) => {
+        removed.push(input);
+        return new Promise((resolve) => (answer = () => resolve(AsyncResult.success({}))));
+      },
+    };
+    return { removed, answer: () => act(async () => answer()) };
+  };
+
+  it("asks first, naming the person and the group, and removes once however often it is pressed", async () => {
+    const { removed, answer } = removals();
+    await using screen = await open();
+    await screen.press("Remove Tess Lin");
+    expect(removed).toEqual([]);
+    expect(screen.host.textContent).toContain("Remove Tess Lin from Launch?");
+    expect(screen.host.textContent).toContain(AVALON_GROUP_FORM.removeDetail("Tess Lin", false));
+    await screen.press("Cancel");
+    expect(screen.host.textContent).not.toContain("from Launch?");
+    expect(removed).toEqual([]);
+
+    await screen.press("Remove Growth");
+    expect(screen.host.textContent).toContain(AVALON_GROUP_FORM.removeDetail("Growth", true));
+    // Another person's Remove asks about them instead.
+    await screen.press("Remove Tess Lin");
+    expect(screen.host.textContent).not.toContain("Remove Growth from Launch?");
+    const confirm = screen.button("Remove Tess Lin")!;
+    await act(async () => {
+      confirm.click();
+      confirm.click();
+    });
+    expect(removed).toEqual([
+      { environmentId: "env-1", input: { chatId: "chat-launch", memberId: "m-tess" } },
+    ]);
+    expect(screen.button("Remove Growth")?.disabled).toBe(true);
+    await answer();
+    expect(screen.button("Remove Growth")?.disabled).toBe(false);
+  });
+
+  it("can't confirm while another change is on its way", async () => {
+    const { removed } = removals();
+    let previewed: (value: unknown) => void = () => {};
+    state.commands.clearPreview = () => new Promise((resolve) => (previewed = resolve));
+    await using screen = await open();
+    await screen.press("Remove Tess Lin");
+    await screen.press("Clear chat");
+    expect(screen.button("Remove Tess Lin")?.disabled).toBe(true);
+    await screen.press("Remove Tess Lin");
+    expect(removed).toEqual([]);
+    await act(async () => previewed(AsyncResult.success({ keptFiles: 0 })));
+  });
+
+  it.each([
+    {
+      when: "they left",
+      now: (of: AvalonChatMembersResult) => ({
+        ...of,
+        members: of.members.filter((member) => member.memberId !== "m-tess"),
+      }),
+    },
+    {
+      when: "the host now keeps them in",
+      now: (of: AvalonChatMembersResult) => ({ ...of, keptIn: ["m-tess"] }),
+    },
+    {
+      when: "the viewer no longer runs the group",
+      now: (of: AvalonChatMembersResult) => ({ ...of, canManage: false }),
+    },
+  ])("drops the question once $when, and it doesn't come back", async ({ now }) => {
+    const { removed } = removals();
+    await using screen = await open();
+    await screen.press("Remove Tess Lin");
+    expect(screen.host.textContent).toContain("Remove Tess Lin from Launch?");
+    state.group = now(group(true));
+    await act(async () => atoms.changed());
+    expect(screen.host.textContent).not.toContain("from Launch?");
+    state.group = group(true);
+    await act(async () => atoms.changed());
+    expect(screen.host.textContent).not.toContain("from Launch?");
+    expect(removed).toEqual([]);
   });
 });
 

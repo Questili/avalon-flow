@@ -37,7 +37,7 @@ import {
   AVALON_TASK_DISCUSS_COPY,
   avalonTaskChatAddsText,
 } from "@t3tools/client-runtime/avalon/avalonTaskDiscuss";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
@@ -57,21 +57,28 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { AvalonAvatar } from "./components/AvalonAvatar";
 import { AVALON_TASK_MARK_SIZE, AvalonTaskChatMark } from "./components/AvalonWorkStateSymbol";
 import { AvalonInlineConfirm } from "./components/AvalonInlineConfirm";
-import { avalonClearChatWords, avalonDeleteGroupDetail } from "./components/avalonClearChatWords";
+import {
+  avalonClearChatWords,
+  avalonDeleteGroupDetail,
+  avalonRemoveMemberWords,
+} from "./components/avalonClearChatWords";
 import { AvalonLoading } from "./components/AvalonScreenState";
 import { avalonClient } from "./state/avalonClient";
 import { useAvalonHostAt } from "./state/useAvalonHost";
 import { useAvalonIsOwnerLevel } from "./state/avalonChatOnly";
 import { AvalonWorkToggleRow } from "./components/AvalonWorkPieces";
 
-type AvalonGroupConfirm = {
-  readonly kind: "clear" | "delete";
-  readonly chatId: string;
-  readonly title: string;
-  readonly message: string;
-  readonly confirmText: string;
-  readonly onConfirm: () => void;
-};
+type AvalonGroupConfirm =
+  | {
+      readonly kind: "clear" | "delete";
+      readonly chatId: string;
+      readonly title: string;
+      readonly message: string;
+      readonly confirmText: string;
+      readonly onConfirm: () => void;
+    }
+  /** Its words are read from the member as they are now, under their own row. */
+  | { readonly kind: "remove"; readonly chatId: string; readonly memberId: string };
 
 export type AvalonGroupParams = {
   readonly environmentId: string;
@@ -230,6 +237,12 @@ function AvalonGroupDetails(props: {
   const [confirming, setConfirming] = useState<AvalonGroupConfirm | null>(null);
   const title = group.chat.title ?? "Group";
   const muted = mutedNow(group, personId);
+  // A second press can come before the busy screen draws.
+  const running = useRef(false);
+  const removable = (member: AvalonGroupMemberView) =>
+    canChange && member.kind !== "owner" && !member.you && !member.keptIn;
+  // The host keeps the task's holder in its chat.
+  const mayRemove = (member: AvalonGroupMemberView) => removable(member) && !member.holdsTask;
 
   /** Runs one change, then reads the group again; a refusal shows above the list. */
   const change = async <A, E>(
@@ -237,10 +250,12 @@ function AvalonGroupDetails(props: {
     doing: string,
     run: () => Promise<AsyncResult.AsyncResult<A, E>>,
   ) => {
-    if (busy !== null) return false;
+    if (busy !== null || running.current) return false;
+    running.current = true;
     setBusy(key);
     setProblem(null);
     const result = await run();
+    running.current = false;
     setBusy(null);
     if (AsyncResult.isSuccess(result)) {
       props.onChanged();
@@ -273,7 +288,7 @@ function AvalonGroupDetails(props: {
       },
     });
 
-  const askRemove = (member: AvalonGroupMemberView) =>
+  const remove = (member: AvalonGroupMemberView) =>
     void change(member.memberId, `remove ${member.name}`, () =>
       removeMember({ environmentId, input: { chatId, memberId: member.memberId } }),
     );
@@ -324,10 +339,15 @@ function AvalonGroupDetails(props: {
   const current =
     confirming !== null &&
     confirming.chatId === chatId &&
-    (confirming.kind === "delete" ? canChange && deletes : canClear)
+    (confirming.kind === "remove"
+      ? members.some((member) => member.memberId === confirming.memberId && mayRemove(member))
+      : confirming.kind === "delete"
+        ? canChange && deletes
+        : canClear)
       ? confirming
       : null;
   if (confirming !== null && current === null) setConfirming(null);
+  const pageConfirm = current === null || current.kind === "remove" ? null : current;
 
   const askDelete = () =>
     setConfirming({
@@ -407,9 +427,9 @@ function AvalonGroupDetails(props: {
       {problem === null ? null : <ErrorBanner message={problem} />}
       <ListSection title={resolve(AVALON_GROUP_FORM.readers)} footer={membersFooter}>
         {members.map((member, index) => {
-          const removable = canChange && member.kind !== "owner" && !member.you && !member.keptIn;
-          // The host keeps the task's holder in its chat; say why Remove isn't there.
-          const stays = removable && member.holdsTask;
+          // Say why Remove isn't there.
+          const stays = removable(member) && member.holdsTask;
+          const asking = current?.kind === "remove" && current.memberId === member.memberId;
           const removing = busy === member.memberId;
           const detail = choosesAnswerer && member.answers ? null : member.detail;
           const holderNote = stays ? resolve(AVALON_TASK_DISCUSS_COPY.holderStays) : null;
@@ -424,18 +444,38 @@ function AvalonGroupDetails(props: {
                 leading={<AvalonAvatar avatar={member.avatar} size="small" />}
                 detail={removing ? "Removing…" : undefined}
                 accessory={
-                  removable && !stays && !removing ? (
+                  mayRemove(member) && !removing && !asking ? (
                     <Button
                       label="Remove"
                       tone="text"
                       size="compact"
                       accessibilityLabel={`Remove ${member.name}`}
                       disabled={busy !== null}
-                      onPress={() => askRemove(member)}
+                      onPress={() =>
+                        setConfirming({ kind: "remove", chatId, memberId: member.memberId })
+                      }
                     />
                   ) : undefined
                 }
               />
+              {asking ? (
+                <View className="px-3 pb-3">
+                  <AvalonInlineConfirm
+                    {...avalonRemoveMemberWords(gt, {
+                      name: member.name,
+                      group: title,
+                      agent: member.kind === "lead",
+                      returns: !member.retired && group.invoiceReaders === undefined,
+                    })}
+                    disabled={busy !== null}
+                    onConfirm={() => {
+                      setConfirming(null);
+                      remove(member);
+                    }}
+                    onCancel={() => setConfirming(null)}
+                  />
+                </View>
+              ) : null}
             </View>
           );
         })}
@@ -517,17 +557,17 @@ function AvalonGroupDetails(props: {
           </Menu>
         </ListSection>
       ) : null}
-      {current !== null ? (
+      {pageConfirm !== null ? (
         <AvalonInlineConfirm
-          {...current}
+          {...pageConfirm}
           onConfirm={() => {
             setConfirming(null);
-            current.onConfirm();
+            pageConfirm.onConfirm();
           }}
           onCancel={() => setConfirming(null)}
         />
       ) : null}
-      {canChange && current === null && (!taskChat || canClear) ? (
+      {canChange && pageConfirm === null && (!taskChat || canClear) ? (
         <ListSection>
           {/* A task's chat keeps its task's name and goes with its task. */}
           {taskChat ? null : (
