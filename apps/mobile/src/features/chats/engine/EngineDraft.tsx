@@ -18,14 +18,12 @@ import { useState } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
-import { Button } from "../../../components/ui/Button";
 import * as Dialog from "../../../components/ui/Dialog";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
-import { AvalonWorkTextField } from "../components/AvalonWorkPieces";
+import { EngineChangeLines, EnginePublish } from "./EngineChangeCard";
 import { engineIcon } from "./engineIcon";
-import { EngineNeedRow } from "./EngineNeedRow";
 import { engineLocale } from "./enginePage";
 import { EngineRulesByChat } from "./EngineRulesByChat";
 import type { EngineAskChief } from "./useEngineBuild";
@@ -116,9 +114,18 @@ export function EngineDraft(props: EngineDraftProps) {
         <Notice tone="danger" message={props.problem} />
       )}
       {checking ? (
-        <Notice message={m(AVALON_READY_MADE_COPY.adding)} />
+        <Notice message={m(AVALON_ENGINE_CHANGE_COPY.checkingNew)} />
       ) : draft.card !== null ? (
-        <EnginePublish {...props} key={draft.card.checkId} card={draft.card} />
+        <EnginePublish
+          key={draft.card.checkId}
+          card={draft.card}
+          busy={props.busy}
+          online={props.online}
+          mayPublish={props.mayPublish}
+          problem={props.problem}
+          onConnect={props.onConnect}
+          onPublish={props.onPublish}
+        />
       ) : avalonDraftIsWrong(draft) ? (
         <EngineDraftWrong name={draft.name ?? draft.draftId} chief={chief} online={props.online} />
       ) : null}
@@ -175,20 +182,6 @@ export function EngineDraftWrong(props: {
   );
 }
 
-/** What people will notice, worst first: read as one text, so no line is a row of its own. */
-export function EngineChangeLines(props: { readonly lines: ReadonlyArray<string> }) {
-  if (props.lines.length === 0) return null;
-  return (
-    <View className="gap-1.5 px-4 py-3">
-      {props.lines.map((line) => (
-        <Text key={line} textRole="body" className="text-foreground">
-          {line}
-        </Text>
-      ))}
-    </View>
-  );
-}
-
 const CHANGES_SHOWN = 3;
 
 /** What the last save changed, in the host's words. */
@@ -210,71 +203,5 @@ function Changes(props: { readonly lines: ReadonlyArray<string> }) {
         />
       )}
     </ListSection>
-  );
-}
-
-const NOTE_MAX = 200;
-
-/** What an owner reads before the tap: who can open it, or what people will notice. */
-export function EnginePublish(
-  props: Pick<
-    EngineDraftProps,
-    "busy" | "mayPublish" | "online" | "problem" | "onConnect" | "onPublish"
-  > & { readonly card: AvalonEnginePublishCard },
-) {
-  const gt = useGT();
-  const m = useMessages();
-  const { busy, card, mayPublish, online, problem } = props;
-  const [why, setWhy] = useState("");
-  return (
-    <>
-      <ListSection
-        title={
-          card.backTo !== undefined
-            ? m(AVALON_ENGINE_PAGE_COPY.goBackToOf(card.backTo, card.name))
-            : card.isNew
-              ? gt`Publish ${{ name: card.name }}?`
-              : m(AVALON_ENGINE_CHANGE_COPY.title)
-        }
-      >
-        <EngineChangeLines lines={card.lines} />
-        {card.connects.map((need) => (
-          <EngineNeedRow key={need.need} need={need} onConnect={props.onConnect} />
-        ))}
-      </ListSection>
-      {card.itself.length === 0 ? null : (
-        <ListSection title={gt`What it does in your name`}>
-          <EngineChangeLines lines={card.itself} />
-        </ListSection>
-      )}
-      {card.isNew ? null : (
-        <ListSection>
-          <AvalonWorkTextField
-            label={gt`Why this change (optional)`}
-            value={why}
-            maxLength={NOTE_MAX}
-            wraps
-            disabled={busy || !mayPublish}
-            onChangeText={setWhy}
-          />
-        </ListSection>
-      )}
-      {problem === null ? null : <Notice tone="danger" message={problem} />}
-      <View className="gap-2">
-        <Button
-          fullWidth
-          tone="primary"
-          label={card.backTo === undefined ? gt`Publish` : gt`Go back`}
-          disabled={!online || !mayPublish}
-          loading={busy}
-          onPress={() => props.onPublish(card, why.trim() || undefined)}
-        />
-        {mayPublish ? null : (
-          <Text textRole="footnote" className="px-2 text-foreground-muted">
-            {gt`Use a phone where you signed in as an owner to publish.`}
-          </Text>
-        )}
-      </View>
-    </>
   );
 }

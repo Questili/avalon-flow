@@ -24,7 +24,7 @@ import type { DraftStore, SpaceDraft } from "./drafts.ts";
 import { type GoesBy, goesByOf, mayHaveBegunAs } from "./goesBy.ts";
 import { type Joined, joinReady, type Part, type Told } from "./newerJoin.ts";
 import { defsOf, neededDrafts, readWhole } from "./whole.ts";
-import { fieldWord, listed, manyOf, moveWord, roleWord, stageWord } from "./words.ts";
+import { fieldLabel, listed, manyOf, moveWord, roleWord, stageWord } from "./words.ts";
 
 /** On a draft: the ready-made text it goes by, and what its card says of bringing in a newer one. */
 export type DraftReady = GoesBy & {
@@ -57,9 +57,26 @@ export const readySays = (ready: DraftReady | undefined): ReadonlyArray<string> 
   ...(ready?.leaves?.length ? [`New, but doesn't fit what you have: ${some(ready.leaves)}.`] : []),
 ];
 
+/** What people are told is new in a ready-made Space since the text theirs goes by. */
+export const newsOf = (space: string, { text }: GoesBy) =>
+  avalonStarterNews(avalonStarterUpdates[space] ?? [], shortHash(text, 16));
+
 const same = (one: ReadonlyArray<string>, other: ReadonlyArray<string>) =>
   one.join("\0") === other.join("\0");
 const quote = (word: string) => `“${word}”`;
+/** Whether people meet it: a form or list shows it, or its author gave it words. */
+const isNamed = (defs: ReadonlyArray<Def>, kind: string, name: string) =>
+  defs.some(
+    (def) =>
+      def.kinds[kind]?.fields[name] !== undefined ||
+      treeOf(def.kinds[kind]?.values?.[name]).words !== undefined ||
+      Object.values(def.screens ?? {}).some((blocks) =>
+        Object.values(blocks ?? {}).some((block) => {
+          const { list, show } = treeOf(block);
+          return list === kind && Array.isArray(show) && show.includes(name);
+        }),
+      ),
+  );
 /** What people call the part at a place, in whichever text has it. */
 const nameOf = (defs: ReadonlyArray<Def>, path: ReadonlyArray<string>): string => {
   const [section = "", name = "", group = "", item = ""] = path;
@@ -73,7 +90,9 @@ const nameOf = (defs: ReadonlyArray<Def>, path: ReadonlyArray<string>): string =
     if (group === "fields" || group === "values")
       return section === "uses"
         ? `${item.replaceAll("_", " ")} on ${many}`
-        : `${fieldWord(def, name, item)} on ${many}`;
+        : isNamed(defs, name, item)
+          ? `${fieldLabel(def, name, item)} on ${many}`
+          : `how some details on ${many} are worked out`;
     if (group === "stages") return `${quote(stageWord(def, name, item))} on ${many}`;
     if (group === "moves") return `${quote(moveWord(def, name, item))} on ${many}`;
     if (group === "rules") return `a rule on ${many}`;
@@ -365,7 +384,7 @@ export const makeSpaceNewer = (deps: NewerDeps) => {
         (yield* fitOf(asker, company, space, found.joined)).fit.taken.length > 0
       ) {
         const updates = avalonStarterUpdates[space]!;
-        const lines = avalonStarterNews(updates, shortHash(found.goesBy.text, 16));
+        const lines = newsOf(space, found.goesBy);
         const revision = updates.find(([, line]) => line !== null)?.[0];
         result = {
           name: defsOf([found.ready]).get(space)?.name,

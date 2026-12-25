@@ -18,7 +18,7 @@ import { useAvalonOwnerLevel } from "../useAvalonOwnerLevel";
 import { useAvalonWorkDirectory, type AvalonWorkTarget } from "../useAvalonWork";
 import { EngineGonePage } from "./EngineGonePage";
 import { EngineAskPeople } from "./EngineAskPeople";
-import { EngineChange, useEngineChangeWaits } from "./EngineChange";
+import { EngineChange, useEngineChangeWaits, type EngineChangeProps } from "./EngineChange";
 import { EngineNewerOffer } from "./EngineNewerReady";
 import { useAvalonEngineNewer } from "./avalonEngineGovernHooks";
 import { EngineManageMenu } from "./EngineManage";
@@ -43,7 +43,7 @@ interface Opening {
   /** What just went live from here with nobody but owners in it. */
   readonly asks: ReadonlyArray<string>;
   readonly onAsked: () => void;
-  readonly onAsks: (asks: ReadonlyArray<string>) => void;
+  readonly onLive: EngineChangeProps["onLive"];
   /** The change that waits is open at this revision, 0 for whichever there is; null is put away. */
   readonly change: number | null;
   readonly onChange: (open: boolean) => void;
@@ -165,7 +165,8 @@ function ViewerPage(props: AvalonWorkTarget & Opening) {
             online={host.online}
             open={props.change}
             onOpen={props.onChange}
-            onAsks={props.onAsks}
+            me={names.me}
+            onLive={props.onLive}
           />
         ) : update.pending || (host.online && update.may && update.dismiss) ? (
           <EngineNewerOffer target={target} online={host.online} update={update} />

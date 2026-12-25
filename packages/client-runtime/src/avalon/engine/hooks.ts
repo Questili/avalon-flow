@@ -475,6 +475,8 @@ export function makeAvalonEngineHooks<R, ER>(app: AvalonHookApp<R, ER>) {
       draft,
       refresh,
       checking: listens && !failed && progress?._tag !== "finished",
+      /** How far that check says it is, from 0 to 1. */
+      checked: progress?._tag === "working" && progress.of > 0 ? progress.done / progress.of : 0,
       problem: failure,
       check: () => setAsked({ savedAt: view?.savedAt, ask: (asked?.ask ?? 0) + 1 }),
       /** Reads again which Spaces and drafts there are. */
