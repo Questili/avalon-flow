@@ -121,7 +121,8 @@ describe("New chat audiences", () => {
     expect(failed).not.toContain("Nobody else");
     const alone = AsyncResult.success({ leads: [] });
     expect(picker([], alone)).toMatch(/^(?!.*Add teammate).*Nobody else/);
-    mayInvite.mockReturnValueOnce(true);
+    mayInvite.mockReturnValue(true);
     expect(picker([], alone)).toMatch(/Nobody else.*Add teammate/);
+    mayInvite.mockReturnValue(false);
   });
 });
