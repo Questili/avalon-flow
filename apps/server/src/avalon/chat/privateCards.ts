@@ -13,7 +13,6 @@ import {
   AvalonPersonId,
   type AvalonWidget,
   type AvalonWidgetId,
-  STORED_ID,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -28,6 +27,7 @@ import { ownAmounts } from "../spaceEngine/service/ownAmounts.ts";
 import { unreadableBy } from "../work/teamView.ts";
 import { openToAll } from "../docs/homes.ts";
 import { actorCanSeeChat, readableMemberForPerson } from "./memberAccess.ts";
+import { LATER_TEAMMATE } from "./laterTeammate.ts";
 import { cardNamesShut } from "./refNames.ts";
 import { sensitiveDocs } from "./privateDocs.ts";
 import { chatShared, historyFloor, readableBy, readableFrom, taskViewerFloor } from "./sharing.ts";
@@ -143,9 +143,6 @@ const withoutRecordId = (text: string, id: string | undefined) =>
   id === undefined
     ? text
     : text.replace(new RegExp(`\\b${id.replace(/[^\w:]/g, "\\$&")}\\b`, "gi"), "");
-
-// A teammate with no access of their own: the strictest reader anyone later put on a task can be.
-const LATER_TEAMMATE = AvalonPersonId.make(`${STORED_ID.prefix}later-teammate`);
 
 type CardRead = {
   readonly orgId: AvalonOrgId;
@@ -458,6 +455,12 @@ export const canChatAudienceReadWidget = Effect.fn("AvalonPrivateCards.canChatAu
         return yield* ownerLevel(input.orgId, member.personId);
       }
       const plans = (yield* loadPlansByWidget(input.orgId, [input.widgetId])).get(input.widgetId);
+      // Theirs when it was put to them, and named what they could open then.
+      if (
+        !(yield* ownerLevel(input.orgId, member.personId)) &&
+        (yield* cardNamesShut(input.orgId, member.personId, input.widgetId))
+      )
+        return false;
       if (
         isSpaceCard(plans ?? []) &&
         !(yield* canPersonReadChoiceWidget(input.orgId, member.personId, input.widgetId))

@@ -19,7 +19,8 @@ import { registerRecordKey } from "../spaceEngine/search/keys.ts";
 import { systemWho } from "../spaceEngine/service/chatRefs.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { addClients, addTask, writeAs } from "../spaceEngine/tasks.testkit.ts";
-import { asWritten, carryNames, encodeNames, htmlRefs, plainRefs, writeRefs } from "./refNames.ts";
+import { asWritten, carryNames, encodeNames, plainRefs, writeRefs } from "./refNames.ts";
+import { htmlRefs } from "./htmlRefs.ts";
 import {
   avalonFileLinks,
   keysIn,
@@ -242,7 +243,7 @@ it.effect("links for each reader only what they may open; a hidden client leaves
         ["Set up the booking API", record("tasks:2")],
       ],
     );
-    assert.include(mate.body, "A record and a record can wait.");
+    assert.include(mate.body, "Lumen Grove and a record can wait.");
     // The private client is not named, numbered or hinted at anywhere in what she is sent.
     const sent = JSON.stringify(mate.links);
     for (const hidden of [
@@ -550,30 +551,68 @@ it.effect(
       assert.strictEqual(own.mate.body, "A record paid; a record is done.");
       assert.strictEqual(own.agent, own.mate.body);
 
-      // A hidden thing's own title goes with its id, however it is set beside it.
+      // The words beside an id she can't be told of go with it, by how they are written alone: the
+      // hidden client and one that never was read the same to the letter.
       for (const [written, read] of [
-        ["Lumen Grove (clients:1) paid.", "A record paid."],
+        ["Lumen Grove (ID) paid.", "A record paid."],
+        ["Lumen Grove [ID] paid.", "A record paid."],
+        ['Call "Lumen Grove" (ID).', "Call a record."],
+        ["**Lumen Grove** (ID) paid.", "A record paid."],
+        ["`Lumen Grove` (ID) paid.", "A record paid."],
+        ["[Lumen Grove](https://x.example) (ID) paid.", "A record paid."],
         [
-          "Call Lumen Grove (clients:1) today. lumen grove owes us.",
+          "Call Lumen Grove (ID) today. lumen grove owes us.",
           "Call a record today. A record owes us.",
         ],
-        ["Paid: clients:1, Lumen Grove, on Monday.", "Paid: a record, on Monday."],
-        ["The Lumen Grove clients:1 deal", "The record deal"],
-        ['Call "Lumen Grove" (clients:1).', "Call a record."],
-        ["**Lumen Grove** (clients:1) paid.", "A record paid."],
-        ["Read Salary plan (D-4).", "Read a doc."],
-        ["Sent Layoffs.pdf (F-1000000003).", "Sent a file."],
+        ["We met. The new lumen grove signs (ID) are late.", "We met. The record are late."],
+        ["Lumen Grove, Inc. of Pune (ID) paid.", "A record paid."],
+        [
+          "Lumen Grove (client ID, due Friday) paid.",
+          "A record (client a record, due Friday) paid.",
+        ],
+        ["- Lumen Grove (ID)\n- Rent is paid", "- A record\n- Rent is paid"],
+        ["Lumen Grove\n(ID)", "A record"],
+        ["Paid: ID, Lumen Grove, on Monday.", "Paid: a record, on Monday."],
+        ["The Lumen Grove ID deal", "The record deal"],
+        ["Lumen Grove: ID", "A record"],
+        ["Lumen Grove – ID", "A record"],
+        ["- ID: Lumen Grove", "- A record"],
+        ["- ID: pay lumen grove, March", "- A record"],
+        ["- new lumen grove signs – ID", "- A record"],
+        ["- ID Lumen grove signs", "- A record"],
+        ["ID (Lumen Grove) paid.", "A record paid."],
+        ["(ID) Lumen Grove paid.", "A record paid."],
+        ["ID – **Lumen Grove** paid.", "A record paid."],
+        ["| Lumen Grove | ID | 500 |", "| A record | a record | 500 |"],
+        ["| ID | Lumen Grove |", "| A record | a record |"],
+        // Words that say nothing of it stay, and so does everything past its sentence.
+        ["Call them (ID).", "Call them."],
+        [
+          "Rent is paid. Call ID today. Zoya knows.",
+          "Rent is paid. Call a record today. Zoya knows.",
+        ],
       ] as const) {
-        const one = yield* post(written);
-        assert.deepStrictEqual([one.stored, one.mate.body, one.agent], [read, read, read]);
-        assert.strictEqual(one.ownAgent, written);
+        const [there, absent] = [
+          written.replace("ID", "clients:1"),
+          written.replace("ID", "clients:999"),
+        ];
+        for (const body of [there, absent]) {
+          const one = yield* post(body);
+          assert.deepStrictEqual([one.stored, one.mate.body, one.agent], [read, read, read], body);
+        }
+        assert.strictEqual((yield* post(there)).ownAgent, there);
       }
-
-      // Bare words beside an id that is nothing are only words: this one case reads differently.
-      assert.strictEqual(
-        (yield* post("Lumen Grove (clients:99) paid.")).mate.body,
-        "Lumen Grove paid.",
-      );
+      for (const [id, none] of [
+        ["D-4", "D-99"],
+        ["F-1000000003", "F-1999999999"],
+      ] as const) {
+        const [there, absent] = [
+          yield* post(`Read Salary plan (${id}).`),
+          yield* post(`Read Salary plan (${none}).`),
+        ];
+        assert.strictEqual(there.mate.body, absent.mate.body);
+        assert.notInclude(there.mate.body, "Salary");
+      }
 
       // Seen by both when it was said, then closed to her: neither she nor a turn of hers reads it.
       const once = yield* post("Tidewater Foods (clients:2) paid; clients:2 is done.");
@@ -590,17 +629,29 @@ it.effect(
       yield* file("F-1000000005", 5, "Report.pdf", "F-1000000001", 0);
       yield* sql`UPDATE avalon_files SET kind = 'folder' WHERE file_id = 'F-1000000004'`;
       yield* file("F-1000000006", 6, "Report.pdf", "F-1000000004", 0);
-      const [first, second, two] = yield* withLinks(orgId, { _tag: "person", personId: mateId }, [
-        { ...message("See F-1000000005."), messageId: AvalonMessageId.make("r-1") },
-        { ...message("See F-1000000006."), messageId: AvalonMessageId.make("r-2") },
-        { ...message("F-1000000005, then F-1000000006."), messageId: AvalonMessageId.make("r-3") },
-      ]).pipe(Effect.provideService(avalonFileLinks, true));
+      const [first, second, two, three] = yield* withLinks(
+        orgId,
+        { _tag: "person", personId: mateId },
+        [
+          { ...message("See F-1000000005."), messageId: AvalonMessageId.make("r-1") },
+          { ...message("See F-1000000006."), messageId: AvalonMessageId.make("r-2") },
+          {
+            ...message("F-1000000005, then F-1000000006."),
+            messageId: AvalonMessageId.make("r-3"),
+          },
+          {
+            ...message("F-1000000005, F-1000000006 and F-1000000006."),
+            messageId: AvalonMessageId.make("r-4"),
+          },
+        ],
+      ).pipe(Effect.provideService(avalonFileLinks, true));
       assert.deepStrictEqual(
-        [first, second, two].map((one) => [one!.body, one!.links?.map(({ to }) => to)]),
+        [first, second, two, three].map((one) => [one!.body, one!.links?.map(({ to }) => to)]),
         [
           ["See Report.pdf.", [{ _tag: "file", id: "F-1000000005" }]],
           ["See Report.pdf.", [{ _tag: "file", id: "F-1000000006" }]],
           ["Report.pdf, then Report.pdf.", undefined],
+          ["Report.pdf, Report.pdf and Report.pdf.", undefined],
         ],
       );
       // A name kept before Avalon kept its place goes the same way.
@@ -647,17 +698,37 @@ it.effect(
             .replace(`Late: ${id} &amp; tasks:1`, `Late: a record &amp; ${label}`)
             .replace("</b> (tasks:1)", "</b>"),
         );
-      for (const [html, read] of [
-        ["<b>Lumen Grove</b> (clients:1) paid", "<b>A record</b> paid"],
-        ["<td>Lumen Grove</td><td>clients:1</td>", "<td>A record</td><td>A record</td>"],
-        ["<p>Call Lumen Grove (clients:1)</p>", "<p>Call a record</p>"],
-        ["<p>&quot;Lumen Grove&quot; (clients:1)</p>", "<p>&quot;a record&quot;</p>"],
+      // The words are read through the tags inside a line, and every tag stays.
+      for (const [written, read] of [
+        ["<p>Lumen <b>Grove</b> (ID) paid.</p>", "<p>A record<b></b> paid.</p>"],
+        ["<b>Lumen Grove</b> (ID) paid", "<b>A record</b> paid"],
         [
-          '<p title="Ford">Ford F-150, Vitamin D-3</p>',
-          '<p title="Ford">Ford F-150, Vitamin D-3</p>',
+          '<p>Call <a href="/x"><em>Lumen</em></a> <code>Grove</code>&nbsp;<small>(ID)</small> now</p>',
+          '<p>Call <a href="/x"><em>a record</em></a><code></code><small></small> now</p>',
+        ],
+        [
+          "<p>Lumen <!-- x --><i>Gr</i>ove<span> (</span>ID)</p>",
+          "<p>A record<!-- x --><i></i><span></span></p>",
+        ],
+        ["<p>&quot;Lumen Grove&quot; &#40;ID&#41;</p>", "<p>A record</p>"],
+        [
+          "<p>Rent is paid.</p><p>Call Lumen Grove (ID)</p>",
+          "<p>Rent is paid.</p><p>Call a record</p>",
+        ],
+        ["<tr><td>Lumen Grove</td><td>ID</td></tr>", "<tr><td>A record</td><td>a record</td></tr>"],
+        ["<h3>Lumen Grove</h3>\n<span>ID</span>", "<h3>A record</h3>\n<span>A record</span>"],
+        [
+          "<ul><li>Smith &amp; Co (ID)</li><li>Rent</li></ul>",
+          "<ul><li>A record</li><li>Rent</li></ul>",
         ],
       ] as const)
-        assert.strictEqual(yield* htmlRefs(orgId, [ownerId, mateId], html), read);
+        for (const id of ["clients:1", "clients:999"])
+          assert.strictEqual(
+            yield* htmlRefs(orgId, [ownerId, mateId], written.replace("ID", id)),
+            read,
+          );
+      const prose = '<p title="Ford">Ford F-150, Vitamin D-3 &amp; more</p>';
+      assert.strictEqual(yield* htmlRefs(orgId, [ownerId, mateId], prose), prose);
       // A card: plain words for the one it asks.
       for (const id of ["clients:1", "clients:99"])
         assert.deepStrictEqual(
@@ -666,6 +737,12 @@ it.effect(
         );
     }).pipe(Effect.provide(layer)),
 );
+
+it("words beside an id nobody may be told of go at any length", () => {
+  const nouns = new Map([["clients:1", "record" as const]]);
+  const long = `Met. ${"Lumen Grove ".repeat(5_000)}(clients:1) paid.`;
+  assert.strictEqual(writeRefs(long, { named: new Map(), nouns }).body, "Met. A record paid.");
+});
 
 it("names keep their place in a body that grew, and an agent reads what was written", () => {
   const refs = {

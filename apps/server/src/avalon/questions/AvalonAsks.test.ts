@@ -57,6 +57,7 @@ import * as DocumentText from "../../provider/DocumentText.ts";
 import * as AttachmentStore from "../chat/AvalonAttachmentStore.ts";
 import { type McpCapability, McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import { turnAsker, turnAudience } from "../lead/Audience.ts";
+import { turnWords } from "../chat/turnWords.ts";
 import { canChatAudienceReadWidget, canPersonReadChoiceWidget } from "../chat/privateCards.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { cardText } from "../tasksKey/cardText.ts";
@@ -439,6 +440,72 @@ it.effect("a card that named a client is closed to someone who can no longer ope
       { do: "edit", id: "clients:1", with: { private: "yes" } },
     ]);
     assert.isFalse(yield* reads);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a stored ask gives a turn back only the ids everyone behind it may open now", () =>
+  Effect.gen(function* () {
+    const { chat, sql, direct } = yield* seed();
+    yield* addClients(orgId, rhea.personId, ["Harbourline Hotels"], [zoya.personId]);
+    const lead = yield* askTurn("Ask Zoya", direct.chatId, rhea);
+    const ask = (question: string) => {
+      const input = {
+        to: "Zoya",
+        question,
+        fill: [
+          { label: "Client", value: "clients:1" },
+          { label: "Instead of", value: "clients:999" },
+        ],
+      };
+      return inAskTurn(lead, "avalon_ask", input, (turn, chatId) =>
+        askQuestion(turn, chatId, input),
+      );
+    };
+    const waits = yield* ask("Did clients:1 sign before clients:999?");
+    const answered = yield* ask("Which of clients:1 and clients:999 pays?");
+    const { widget, chatId } = yield* chat.readAsk([zoya], answered.askId);
+    yield* chat.act([zoya], {
+      ...tap(widget),
+      actionId: AVALON_ASK_SUBMIT_ACTION,
+      value: {
+        button: "option-1",
+        values: { "value-1": "Harbourline Hotels", "value-2": "A record" },
+      },
+    });
+    // Zoya's own turn with the agent, and what it is told of both.
+    const hers = yield* askTurn("Where are we?", chatId, zoya);
+    const told = Effect.gen(function* () {
+      const turn = { orgId, agentId, chatId, wakeupId: hers.wakeupId };
+      const lines = yield* openAskLines(turn);
+      const due = yield* askTurnText({ ...turn, askId: waits.askId, ending: "due" });
+      const done = yield* askTurnText({ ...turn, askId: answered.askId, ending: "answered" });
+      const words = yield* turnWords(turn, chatId, [
+        "Did clients:1 sign?",
+        "Did clients:999 sign?",
+      ]);
+      return { all: [...lines, due, done, ...words].join("\n"), words };
+    });
+    const open = yield* told;
+    assert.include(open.all, "Did clients:1 sign before a record?");
+    assert.include(open.all, "value-1: clients:1");
+    assert.include(open.all, "value-2: A record");
+    assert.notInclude(open.all, "clients:999");
+
+    yield* writeAs(orgId, rhea.personId, [
+      { do: "edit", id: "clients:1", with: { private: "yes" } },
+    ]);
+    const shut = yield* told;
+    assert.notMatch(shut.all, /clients:|Harbourline/);
+    assert.strictEqual(shut.words[0], shut.words[1]);
+    // The ask keeps its own words, and the owner's own turn still gets the id.
+    assert.lengthOf(
+      yield* sql`SELECT 1 FROM avalon_asks WHERE instr(question, 'clients:1') > 0`,
+      2,
+    );
+    assert.deepStrictEqual(
+      yield* turnWords({ orgId, agentId, wakeupId: lead.wakeupId }, direct.chatId, ["clients:1"]),
+      ["clients:1"],
+    );
   }).pipe(Effect.provide(layer)),
 );
 

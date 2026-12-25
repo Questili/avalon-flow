@@ -972,6 +972,7 @@ const make = Effect.gen(function* () {
             chatId: event.chatId,
             askId: subject.askId,
             ending: subject.ending,
+            wakeupId,
           })) === undefined
         );
       if (subject.type === "deferral") return yield* staleStart(orgId, subject.itemId);

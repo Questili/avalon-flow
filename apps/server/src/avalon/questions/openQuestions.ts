@@ -52,6 +52,7 @@ import { ownerZone } from "../work/recordRows.ts";
 import { readableBy } from "../chat/sharing.ts";
 import { unreadableBy } from "../work/teamView.ts";
 import { cardForReaders, keepCardNames, plainRefs } from "../chat/refNames.ts";
+import { type ToldTurn, turnWords } from "../chat/turnWords.ts";
 import { chatPeople } from "../files/chatFiles.ts";
 import { leadNamer } from "../work/toolNames.ts";
 import {
@@ -234,6 +235,22 @@ const aboutMoney = Effect.fn("AvalonQuestions.aboutMoney")(function* (
   return false;
 });
 
+/** This question as the turn told of it may read it, for the people behind that turn now. */
+const toldTo = <Q extends { readonly question: string }>(turn: ToldTurn, chatId: string, row: Q) =>
+  Effect.map(turnWords(turn, chatId, [row.question]), ([question]) => ({
+    ...row,
+    question: question!,
+  }));
+/** Of what a question is about, what that turn may be told. */
+const aboutTold = Effect.fn("AvalonQuestions.aboutTold")(function* (
+  turn: ToldTurn,
+  chatId: string,
+  about: ReadonlyArray<string>,
+) {
+  const told = yield* turnWords(turn, chatId, about);
+  return about.filter((name, index) => told[index] === name);
+});
+
 /** "Already asked by Finance on Monday: “…”. It waits for their answer." */
 const alreadyAsked = (open: QuestionRow, now: number, zone: string, outside?: string) =>
   `Already asked by ${open.agentName} ${dayWord(open.askedAt, now, zone)}: ${
@@ -331,7 +348,9 @@ export const planAsk = Effect.fn("AvalonQuestions.planAsk")(function* (input: {
         )
       ) {
         const outside = yield* openQuestionOutsideStamp(input.orgId, open);
-        return yield* refuse(alreadyAsked(open, input.now, clock.zone, outside));
+        return yield* refuse(
+          alreadyAsked(yield* toldTo(input, input.chatId, open), input.now, clock.zone, outside),
+        );
       }
     if (about.length > 0) {
       const text = yield* dismissedRepeat({ ...input, personId, intent, about }, clock.zone);
@@ -1774,7 +1793,7 @@ const lapse = Effect.fn("AvalonQuestions.lapse")(function* (
       messageId: row.messageId,
       personId: row.personId,
       agentId: row.agentId,
-      lapse: { question: row.question, at: iso(now) },
+      lapse: { question: yield* quotedIn(orgId, row.chatId, row.question), at: iso(now) },
     });
   return true;
 });
@@ -2126,9 +2145,11 @@ const personName = Effect.fn("AvalonQuestions.personName")(function* (
 export const undoneTurnText = Effect.fn("AvalonQuestions.undoneTurnText")(function* (
   orgId: AvalonOrgId,
   questionId: string,
+  turn: Omit<ToldTurn, "orgId"> = {},
 ) {
-  const row = yield* readQuestion(orgId, questionId);
-  if (row === undefined) return undefined;
+  const stored = yield* readQuestion(orgId, questionId);
+  if (stored === undefined) return undefined;
+  const row = yield* toldTo({ orgId, ...turn }, stored.forChatId ?? stored.chatId, stored);
   const who = yield* personName(orgId, row.personId);
   const now =
     row.state === "open"
@@ -2146,9 +2167,17 @@ export const undoneTurnText = Effect.fn("AvalonQuestions.undoneTurnText")(functi
 export const answeredTurnText = Effect.fn("AvalonQuestions.answeredTurnText")(function* (
   orgId: AvalonOrgId,
   questionId: string,
+  turn: Omit<ToldTurn, "orgId"> = {},
 ) {
-  const row = yield* readQuestion(orgId, questionId);
-  if (row === undefined || row.state !== "answered" || row.forChatId === null) return undefined;
+  const stored = yield* readQuestion(orgId, questionId);
+  if (stored === undefined || stored.state !== "answered" || stored.forChatId === null)
+    return undefined;
+  const told = { orgId, ...turn };
+  const row = {
+    ...(yield* toldTo(told, stored.forChatId, stored)),
+    forChatId: stored.forChatId,
+    about: yield* aboutTold(told, stored.forChatId, stored.about),
+  };
   const who = yield* personName(orgId, row.personId);
   const asker = yield* personOfChat(orgId, row.forChatId);
   const forWhom = asker === undefined ? "this chat" : yield* personName(orgId, asker);
@@ -2169,9 +2198,17 @@ export const answeredTurnText = Effect.fn("AvalonQuestions.answeredTurnText")(fu
 export const lapsedTurnText = Effect.fn("AvalonQuestions.lapsedTurnText")(function* (
   orgId: AvalonOrgId,
   questionId: string,
+  turn: Omit<ToldTurn, "orgId"> = {},
 ) {
-  const row = yield* readQuestion(orgId, questionId);
-  if (row === undefined || row.state !== "lapsed" || row.forChatId === null) return undefined;
+  const stored = yield* readQuestion(orgId, questionId);
+  if (stored === undefined || stored.state !== "lapsed" || stored.forChatId === null)
+    return undefined;
+  const told = { orgId, ...turn };
+  const row = {
+    ...(yield* toldTo(told, stored.forChatId, stored)),
+    forChatId: stored.forChatId,
+    about: yield* aboutTold(told, stored.forChatId, stored.about),
+  };
   const who = yield* personName(orgId, row.personId);
   const asker = yield* personOfChat(orgId, row.forChatId);
   const forWhom = asker === undefined ? "this chat" : yield* personName(orgId, asker);
@@ -2196,6 +2233,7 @@ export const recentDismissals = Effect.fn("AvalonQuestions.recentDismissals")(fu
   readonly chatId: string;
   readonly now: number;
   readonly ownerOnly: boolean;
+  readonly wakeupId?: string | undefined;
 }) {
   const sql = yield* SqlClient.SqlClient;
   const { orgId, agentId, chatId, now, ownerOnly } = input;
@@ -2241,7 +2279,10 @@ export const recentDismissals = Effect.fn("AvalonQuestions.recentDismissals")(fu
             })
           : yield* messageOutsideStamp(orgId, row.messageId);
     hidden.push({
-      question: outside === undefined ? row.question : hiddenQuestionText(outside),
+      question:
+        outside === undefined
+          ? (yield* toldTo(input, chatId, row)).question
+          : hiddenQuestionText(outside),
     });
   }
   return hidden;
@@ -2256,6 +2297,8 @@ export const openQuestionsSection = Effect.fn("AvalonQuestions.section")(functio
   readonly chatId: string;
   readonly ownerOnly: boolean;
   readonly now: number;
+  readonly agentId?: AvalonAgentId | undefined;
+  readonly wakeupId?: string | undefined;
 }) {
   const personId = yield* personOfChat(input.orgId, input.chatId);
   if (personId === undefined) return undefined;
@@ -2292,7 +2335,10 @@ export const openQuestionsSection = Effect.fn("AvalonQuestions.section")(functio
         ? ` (about ${row.about.join(", ")})`
         : "";
     const asker = row.forChatId === null ? "" : ` for ${forWhom.get(row.forChatId)}`;
-    const shown = outside === undefined ? `“${row.question}”` : hiddenQuestionText(outside);
+    const shown =
+      outside === undefined
+        ? `“${(yield* toldTo(input, input.chatId, row)).question}”`
+        : hiddenQuestionText(outside);
     lines.push(
       `- ${row.questionId}, ${row.agentName}${asker}, ${dayWord(row.askedAt, input.now, clock.zone).replace(/^on /, "")}: ${shown}${about}; ${tail}`,
     );
@@ -2320,6 +2366,7 @@ export const askedForSection = Effect.fn("AvalonQuestions.askedForSection")(func
   readonly agentId: AvalonAgentId;
   readonly chatId: string;
   readonly now: number;
+  readonly wakeupId?: string | undefined;
 }) {
   const sql = yield* SqlClient.SqlClient;
   const open = (yield* sql<Raw>`SELECT ${sql.literal(COLUMNS)} ${sql.literal(FROM)}
@@ -2331,7 +2378,10 @@ export const askedForSection = Effect.fn("AvalonQuestions.askedForSection")(func
   const lines: Array<string> = [];
   for (const row of open.toReversed()) {
     const outside = yield* openQuestionOutsideStamp(input.orgId, row);
-    const shown = outside === undefined ? `“${row.question}”` : hiddenQuestionText(outside);
+    const shown =
+      outside === undefined
+        ? `“${(yield* toldTo(input, input.chatId, row)).question}”`
+        : hiddenQuestionText(outside);
     lines.push(
       `- ${row.questionId}, to ${yield* personName(input.orgId, row.personId)}, ${dayWord(row.askedAt, input.now, zone).replace(/^on /, "")}: ${shown}; ${
         row.widgetId === null

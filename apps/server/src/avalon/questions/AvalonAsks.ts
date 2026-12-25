@@ -95,6 +95,7 @@ import {
 import { choiceCardState, type AskInput } from "../widgets/choiceCard.ts";
 import { unreadableBy } from "../work/teamView.ts";
 import { cardForReaders, fieldsAsked, keepCardNames } from "../chat/refNames.ts";
+import { type ToldTurn, turnWords } from "../chat/turnWords.ts";
 import { chatPeople } from "../files/chatFiles.ts";
 import { turnThreadFor } from "../lead/turnThread.ts";
 import { currentRecordId } from "../spaceEngine/service/chatRefs.ts";
@@ -2150,10 +2151,18 @@ export const inheritAskPrivacy = Effect.fn("AvalonAsks.inheritPrivacy")(function
   }
 });
 
+/** An ask as a turn may be told of it now: its stored question holds what the asking turn could name. */
+const askTold = (turn: ToldTurn, chatId: AvalonChatId, row: AskRow) =>
+  Effect.map(turnWords(turn, chatId, [row.question]), ([question]) => ({
+    ...row,
+    question: question!,
+  }));
+
 export const openAskLines = Effect.fn("AvalonAsks.openLines")(function* (input: {
   readonly orgId: AvalonOrgId;
   readonly agentId: AvalonAgentId;
   readonly chatId: AvalonChatId;
+  readonly wakeupId?: string | undefined;
 }) {
   const sql = yield* SqlClient.SqlClient;
   const target = yield* personOfChat(input.orgId, input.chatId);
@@ -2175,7 +2184,7 @@ export const openAskLines = Effect.fn("AvalonAsks.openLines")(function* (input: 
           ask: row,
         }));
       return readableHere
-        ? `${row.askId}: "${row.question}" is waiting on ${row.personName}; expires ${day(row.expiresAt)}.`
+        ? `${row.askId}: "${(yield* askTold(input, input.chatId, row)).question}" is waiting on ${row.personName}; expires ${day(row.expiresAt)}.`
         : `${row.askId}: asked ${row.personName} a question; the card is still open.`;
     }),
   );
@@ -2188,9 +2197,10 @@ export const openAskLines = Effect.fn("AvalonAsks.openLines")(function* (input: 
       AND chat_id <> ${input.chatId}
     ORDER BY asked_at DESC, serial DESC LIMIT 8`;
   const name = owners.length === 0 ? undefined : yield* personName(input.orgId, target);
+  const told = yield* Effect.forEach(owners, (row) => askTold(input, input.chatId, row));
   return [
     ...lines,
-    ...owners.map(
+    ...told.map(
       (row) =>
         `${row.askId}: "${row.question}" is waiting on ${name ?? row.personName}; expires ${day(row.expiresAt)}.`,
     ),
@@ -2205,6 +2215,7 @@ export const openAskLines = Effect.fn("AvalonAsks.openLines")(function* (input: 
 const plainAnswerSummary = Effect.fn("AvalonAsks.plainAnswerSummary")(function* (
   row: AskRow,
   answer: typeof StoredAnswer.Type,
+  turn: ToldTurn,
   chatId: AvalonChatId,
 ) {
   if (answer.dismissed === true) return undefined;
@@ -2220,7 +2231,9 @@ const plainAnswerSummary = Effect.fn("AvalonAsks.plainAnswerSummary")(function* 
       if ((yield* unreadableBy(row.orgId, reader.personId, text)) !== undefined) return false;
     return true;
   });
-  const button = answer.button.trim();
+  // Judged as it will be told, so a button for something hidden and for nothing end alike.
+  const [said] = yield* turnWords(turn, chatId, [answer.button]);
+  const button = said!.trim();
   if (button === "" || !(yield* readable(button))) return undefined;
   const words = answer.words?.trim();
   const shown = words !== undefined && words !== "" && (yield* readable(words)) ? words : undefined;
@@ -2240,10 +2253,12 @@ export const askTurn = Effect.fn("AvalonAsks.turn")(function* (input: {
   readonly askId: AvalonAskId;
   readonly chatId: AvalonChatId;
   readonly ending: Told | "due";
+  /** The turn told of it; without one, everyone in `chatId` reads it. */
+  readonly wakeupId?: string | undefined;
 }) {
   const sql = yield* SqlClient.SqlClient;
   const targetPerson = yield* personOfChat(input.orgId, input.chatId);
-  const [row] = yield* sql<AskRow>`SELECT ${sql.literal(columns)} FROM avalon_asks
+  const [stored] = yield* sql<AskRow>`SELECT ${sql.literal(columns)} FROM avalon_asks
     WHERE org_id = ${input.orgId} AND ask_id = ${input.askId} AND agent_id = ${input.agentId}
       AND ${sql.literal(tellsAgent)}
       AND (chat_id = ${input.chatId} OR asker_chat_id = ${input.chatId}
@@ -2259,7 +2274,8 @@ export const askTurn = Effect.fn("AvalonAsks.turn")(function* (input: {
         ON c.org_id = m.org_id AND c.chat_id = m.chat_id
         WHERE c.org_id = ${input.orgId} AND c.chat_id = ${input.chatId}
           AND c.archived_at IS NULL AND m.agent_id = ${input.agentId} AND m.left_at IS NULL)`;
-  if (row === undefined || (input.ending === "due" && row.ending !== null)) return undefined;
+  if (stored === undefined || (input.ending === "due" && stored.ending !== null)) return undefined;
+  const row = yield* askTold(input, input.chatId, stored);
   // An outcome in a chat whose audience may not read the card carries only a figure-free receipt.
   const directPerson = yield* personOfChat(row.orgId, row.chatId);
   const inEntitledDirect =
@@ -2292,7 +2308,7 @@ export const askTurn = Effect.fn("AvalonAsks.turn")(function* (input: {
     if (input.ending === "answered" && row.answer !== null) {
       const parsed = yield* decodeAnswer(row.answer).pipe(Effect.option);
       if (Option.isSome(parsed) && row.protected === 0) {
-        const summary = yield* plainAnswerSummary(row, parsed.value, input.chatId);
+        const summary = yield* plainAnswerSummary(row, parsed.value, input, input.chatId);
         if (summary !== undefined) return { text: `${row.askId}: ${summary}` };
       }
       const plain = Option.isSome(parsed) ? plainOutcomeWord(parsed.value.button) : undefined;
@@ -2342,6 +2358,13 @@ export const askTurn = Effect.fn("AvalonAsks.turn")(function* (input: {
   );
   const mail = yield* mailOutcome(row.orgId, row.widgetId);
   const settled = mail === undefined || mail.state === "sending" ? undefined : mail;
+  // The person's own words stay theirs; the button, the fields and what a tap did are the agent's.
+  const fields = Object.entries(answer.values ?? {});
+  const [button, outcome, ...values] = yield* turnWords(input, input.chatId, [
+    answer.button,
+    answer.outcome ?? "",
+    ...fields.map(([, value]) => value),
+  ]);
   return {
     // Only the send's state: its question, subject, body and the mailbox's reason stay in `text`.
     ...(settled === undefined
@@ -2355,12 +2378,12 @@ export const askTurn = Effect.fn("AvalonAsks.turn")(function* (input: {
         }),
     text: [
       raisedFrom,
-      `${answer.name} answered "${row.question}": ${answer.button}.`,
+      `${answer.name} answered "${row.question}": ${button}.`,
       answer.words,
-      ...Object.entries(answer.values ?? {}).map(([key, value]) => `${key}: ${value}`),
+      ...fields.map(([key], index) => `${key}: ${values[index]}`),
       answer.attachmentId === undefined ? undefined : `Attachment: ${answer.attachmentId}`,
       settled === undefined
-        ? answer.outcome
+        ? outcome
         : settled.edited && settled.state === "sent"
           ? `What went, as edited by ${answer.name}:\nSubject: ${settled.subject ?? ""}\nBody:\n${settled.body}`
           : settled.state === "failed"

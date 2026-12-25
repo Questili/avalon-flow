@@ -444,25 +444,25 @@ export const nameKeys = Effect.fn("AvalonMessageLinks.nameKeys")(function* (
 });
 
 /**
- * A message's words for these readers: what they may open as `known` writes it, what they may not
- * as `a record`, whichever it was written with first.
+ * A message's words for these readers: what they may open by its name, what they may not as
+ * `a record`, whichever it was written with first.
  */
 const wordsFor = (
   message: { readonly body: string },
   own: ReadonlyArray<NamedKey>,
-  known: Refs["named"],
   refs: Refs,
   owner: boolean,
+  /** For an agent, which reads what it may be told of by its id. */
+  keepsIds = false,
 ) => {
   // The owner keeps the name of a record since deleted, where the message has it.
   const kept = own.filter((one) => !(owner && one.hidden !== true && !refs.named.has(one.key)));
-  const now = writeRefs(asWritten(message.body, kept), { ...refs, named: known }, { owner });
+  const now = writeRefs(asWritten(message.body, kept), refs, { owner, keepsIds });
   const body = own
     .filter((one) => one.at === undefined && !owner && !refs.named.has(one.key))
     .reduce((out, one) => withoutTitle(out, one.text), now.body);
   return { body, names: now.names };
 };
-const NOTHING: Refs["named"] = new Map();
 const onMessage = (names: ReadonlyArray<NamedKey>) => names.filter((one) => one.card !== true);
 
 /**
@@ -473,7 +473,7 @@ const onMessage = (names: ReadonlyArray<NamedKey>) => names.filter((one) => one.
 export const agentsWords = Effect.fn("AvalonMessageLinks.agentsWords")(function* <
   M extends { readonly messageId: string; readonly body: string },
 >(orgId: AvalonOrgId, people: ReadonlyArray<AvalonPersonId> | null, messages: ReadonlyArray<M>) {
-  if (people === null || messages.length === 0) return messages;
+  if (people === null || people.length === 0 || messages.length === 0) return messages;
   const names = yield* namesOf(
     orgId,
     messages.map((message) => message.messageId),
@@ -492,7 +492,7 @@ export const agentsWords = Effect.fn("AvalonMessageLinks.agentsWords")(function*
   const owner = readers.viewer._tag === "ownerLevel";
   return messages.map((message) => ({
     ...message,
-    body: wordsFor(message, ownOf(message), NOTHING, refs, owner).body,
+    body: wordsFor(message, ownOf(message), refs, owner, true).body,
   }));
 });
 
@@ -610,17 +610,15 @@ export const withLinks = Effect.fn("AvalonMessageLinks.withLinks")(function* (
   // A name Avalon wrote for a key links where the key did, in the message it wrote it in. One name
   // for two things there links to neither: which is which would be a guess.
   const callsOf = (some: ReadonlyArray<NamedKey>) => {
-    const calls = new Map<string, { readonly key: string; readonly link: LinkName | null }>();
+    const calls = new Map<string, { readonly key: string; readonly link: LinkName }>();
+    const unclear = new Set<string>();
     for (const { text, key, hidden } of some) {
       const to = hidden === true ? undefined : sources.keys.get(key);
       if (to === undefined) continue;
-      const other = calls.get(text);
-      calls.set(text, {
-        key,
-        link: other !== undefined && other.key !== key ? null : { name: text, ...to },
-      });
+      if (calls.has(text) && calls.get(text)!.key !== key) unclear.add(text);
+      calls.set(text, { key, link: { name: text, ...to } });
     }
-    return new Map([...calls].map(([text, { link }]) => [text, link]));
+    return new Map([...calls].map(([text, { link }]) => [text, unclear.has(text) ? null : link]));
   };
   const bodies = new Map<AvalonMessage, string>();
   const calls = new Map<AvalonMessage, ReadonlyMap<string, LinkName | null>>();
@@ -631,7 +629,7 @@ export const withLinks = Effect.fn("AvalonMessageLinks.withLinks")(function* (
       calls.set(message, callsOf(own));
       continue;
     }
-    const { body, names: now } = wordsFor(message, own, sources.refs.named, sources.refs, owner);
+    const { body, names: now } = wordsFor(message, own, sources.refs, owner);
     bodies.set(message, body);
     calls.set(message, callsOf([...now, ...older]));
   }

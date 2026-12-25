@@ -839,7 +839,10 @@ export class AvalonLeadPrompt extends Context.Service<
               event.subject.undone === true
             ) {
               fromOwner = false;
-              const undone = yield* undoneTurnText(orgId, event.subject.questionId).pipe(
+              const undone = yield* undoneTurnText(orgId, event.subject.questionId, {
+                agentId,
+                wakeupId: input.wakeupId,
+              }).pipe(
                 Effect.provideService(SqlClient.SqlClient, sql),
                 Effect.catch((cause) =>
                   Effect.logWarning("Avalon open question unreadable", cause).pipe(
@@ -892,7 +895,10 @@ export class AvalonLeadPrompt extends Context.Service<
               event.subject.lapsed === true
             ) {
               fromOwner = false;
-              const lapsed = yield* lapsedTurnText(orgId, event.subject.questionId).pipe(
+              const lapsed = yield* lapsedTurnText(orgId, event.subject.questionId, {
+                agentId,
+                wakeupId: input.wakeupId,
+              }).pipe(
                 Effect.provideService(SqlClient.SqlClient, sql),
                 Effect.catch((cause) =>
                   Effect.logWarning("Avalon open question unreadable", cause).pipe(
@@ -919,7 +925,10 @@ export class AvalonLeadPrompt extends Context.Service<
               event.subject.answered === true
             ) {
               fromOwner = false;
-              const back = yield* answeredTurnText(orgId, event.subject.questionId).pipe(
+              const back = yield* answeredTurnText(orgId, event.subject.questionId, {
+                agentId,
+                wakeupId: input.wakeupId,
+              }).pipe(
                 Effect.provideService(SqlClient.SqlClient, sql),
                 Effect.catch((cause) =>
                   Effect.logWarning("Avalon open question unreadable", cause).pipe(
@@ -946,6 +955,7 @@ export class AvalonLeadPrompt extends Context.Service<
                 chatId: event.chatId,
                 askId: event.subject.askId,
                 ending: event.subject.ending,
+                wakeupId: input.wakeupId,
               }).pipe(
                 Effect.provideService(SqlClient.SqlClient, sql),
                 Effect.orElseSucceed(() => undefined),

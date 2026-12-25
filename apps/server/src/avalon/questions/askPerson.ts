@@ -25,6 +25,7 @@ import { oneLine as flat } from "../text.ts";
 import { storedClientId } from "../chat/AvalonChatRepository.ts";
 import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import { cardForReaders, keepCardNames } from "../chat/refNames.ts";
+import { turnWords } from "../chat/turnWords.ts";
 import type { AgentIdentity } from "../chat/AvalonIdentity.ts";
 import {
   aborted,
@@ -753,7 +754,9 @@ const ask = Effect.fn("AvalonQuestions.ask")(function* (
         return yield* refuse(
           canRead
             ? `${repeat.agentName} already asked ${target.name} that: ${
-                outside === undefined ? `“${repeat.question}”` : hiddenQuestionText(outside)
+                outside === undefined
+                  ? `“${(yield* turnWords(turn ?? { orgId }, here.chatId, [repeat.question]))[0]!}”`
+                  : hiddenQuestionText(outside)
               }. It waits on ${target.name}; don't ask it again.`
             : `${target.name} already has an open question on this; don't ask it again.`,
         );

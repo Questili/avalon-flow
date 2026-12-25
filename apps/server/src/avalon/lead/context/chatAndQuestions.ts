@@ -53,6 +53,8 @@ export const chatAndQuestionsProviders: ReadonlyArray<LeadContextProvider> = [
               chatId: ctx.input.lane.chatId,
               ownerOnly: ctx.ownerOnly,
               now: ctx.now,
+              agentId: ctx.agentId,
+              wakeupId: ctx.input.wakeupId,
             }).pipe(
               Effect.provideService(SqlClient.SqlClient, ctx.sql),
               Effect.catch(readFailed("Avalon open questions unavailable")),
@@ -66,6 +68,7 @@ export const chatAndQuestionsProviders: ReadonlyArray<LeadContextProvider> = [
               chatId: ctx.lane.chatId,
               now: ctx.now,
               ownerOnly: ctx.ownerOnly,
+              wakeupId: ctx.input.wakeupId,
             }).pipe(
               Effect.provideService(SqlClient.SqlClient, ctx.sql),
               Effect.orElseSucceed(() => []),
@@ -113,6 +116,7 @@ export const chatAndQuestionsProviders: ReadonlyArray<LeadContextProvider> = [
               agentId: ctx.agentId,
               chatId: ctx.input.lane.chatId,
               now: ctx.now,
+              wakeupId: ctx.input.wakeupId,
             }).pipe(
               Effect.provideService(SqlClient.SqlClient, ctx.sql),
               Effect.catch(readFailed("Avalon questions asked for this chat unavailable")),
@@ -125,6 +129,7 @@ export const chatAndQuestionsProviders: ReadonlyArray<LeadContextProvider> = [
                 orgId: ctx.orgId,
                 agentId: ctx.agentId,
                 chatId: ctx.input.lane!.chatId,
+                wakeupId: ctx.input.wakeupId,
               }),
             ).pipe(
               Effect.map((read) => read.flat()),

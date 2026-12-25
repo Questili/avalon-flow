@@ -4886,6 +4886,13 @@ it.effect("a question asked for someone that nobody answers lapses, and its chat
           [devChat, "dev"],
         ],
       );
+      // Dev lost that client since: his turn is told of the question, never of which client.
+      const meera = yield* Questions.lapsedTurnText(AvalonOrgId.make(orgId), toMeera.questionId, {
+        agentId: AvalonAgentId.make("chief"),
+        wakeupId: dev,
+      });
+      assert.include(meera!.text, "“Did a record sign the terms?”");
+      assert.notMatch(JSON.stringify(meera), /clients:|Harbourline/);
       const told = yield* Questions.lapsedTurnText(AvalonOrgId.make(orgId), toZoya.questionId);
       assert.match(
         told!.text,
