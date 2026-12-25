@@ -305,7 +305,7 @@ function useEngineScreen(
   const ahead = enginePageAhead(page, acts.ahead);
   const listKit = withEngineTick(kit, {
     saving: (row) => acts.busy === row.id || acts.ahead(row.row) !== null,
-    disabled: !host.online || !host.may || host.made === true || page.space.paused,
+    disabled: !acts.may,
     toggle: (row, column, on) => {
       const cells = { [column.name]: column.type._tag === "yesno" ? on : on ? "yes" : "no" };
       void acts.send([{ do: "edit", id: row.id, rev: row.row.rev, with: cells }], row.row, {

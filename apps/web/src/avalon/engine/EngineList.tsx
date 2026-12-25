@@ -128,7 +128,12 @@ export function EngineList(props: {
 
   const read = views.live ? views.block : state.block;
   const board = views.view === "board";
-  const lanedBy = board ? avalonBoardLane(read, views.query.group, views.boardBy) : undefined;
+  const { group: asked } = views.query;
+  const lanedBy = board
+    ? avalonBoardLane(read, asked, views.boardBy)
+    : asked === null || views.view === "calendar"
+      ? undefined
+      : (asked ?? read.by);
   const block = engineBlockAhead(read, lanedBy, acts.ahead);
   const ask = views.query;
   const narrowed = views.live ? views.narrowed : state.narrowed;
@@ -213,7 +218,7 @@ export function EngineList(props: {
         can={can}
         row={row.row}
         stages={stages}
-        disabled={blocked}
+        disabled={blocked || acts.ahead(row.row) !== null}
         onRun={(one) => void acts.run(one, row.row)}
       />
     );
@@ -249,11 +254,15 @@ export function EngineList(props: {
       const done = stages.find((one) => one.id === to)?.done === true;
       const ends = boardBy === "stage" && done !== (row.row.done === true);
       return acts.send([drop.command], row.row, {
-        ahead: { cells: { [boardBy]: cell }, ...(ends ? { done } : {}) },
+        ahead: {
+          cells: { [boardBy]: cell },
+          ...(boardBy === "stage" ? { stage: to } : {}),
+          ...(ends ? { done } : {}),
+        },
       });
     },
     slots: {
-      control: picking ? boxOf : (row) => engineRowTick(row, host, acts),
+      control: picking ? boxOf : (row) => engineRowTick(row, acts),
       end: picking ? () => null : menuOf,
       lane: foldedAfter,
       choosing: picking,
@@ -268,6 +277,7 @@ export function EngineList(props: {
     shape === "board" && boardBy !== undefined
       ? {
           ...baseDrawn,
+          kit: { ...baseDrawn.kit, mayChange: acts.may },
           groups: baseDrawn.groups.map((grp) => ({
             ...grp,
             rows: grp.rows.map((row) => {

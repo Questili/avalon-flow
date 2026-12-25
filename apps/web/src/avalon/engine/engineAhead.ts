@@ -1,4 +1,4 @@
-import { useAtom } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import type {
   AvalonEngineCell,
   AvalonEngineColumn,
@@ -7,8 +7,9 @@ import type {
   AvalonEngineRow,
 } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
+import { useContext } from "react";
 
-import type { AvalonWorkTarget } from "../useAvalonWork";
+import type { EngineHost } from "./engineHost";
 
 /** What a person just did to a record, shown from their tap until the page itself holds it. */
 export interface EngineAhead {
@@ -19,39 +20,79 @@ export interface EngineAhead {
   readonly cells?: Readonly<Record<string, AvalonEngineCell>>;
 }
 interface Held extends EngineAhead {
+  /** The tap that shows it. */
+  readonly tap: object;
   /** What the save left the record at. None while it is on its way. */
   readonly rev?: number;
+  /** What it was done over, which stands again if this one isn't saved. */
+  readonly under?: Held | undefined;
 }
+type AllHeld = ReadonlyMap<string, Held>;
 
-const heldAtom = Atom.make<ReadonlyMap<string, Held>>(new Map()).pipe(
-  Atom.keepAlive,
-  Atom.withLabel("avalon:engine-ahead"),
+/** Someone who leaves a page and comes straight back still sees what they did there. */
+const LINGERS = "10 seconds";
+/** Saved ones kept: more than anyone does before a page is read again. */
+const KEPT = 100;
+
+const heldAtom = Atom.family((_records: string) =>
+  Atom.make<AllHeld>(new Map()).pipe(
+    Atom.setIdleTTL(LINGERS),
+    Atom.withLabel("avalon:engine-ahead"),
+  ),
+);
+/** What is being saved to each record, and what this person's own saves left it at. */
+const savesAtom = Atom.family((_records: string) =>
+  Atom.make(() => ({
+    saving: new Map<string, Promise<unknown>>(),
+    own: new Map<string, number>(),
+  })).pipe(Atom.setIdleTTL(0), Atom.withLabel("avalon:engine-saves")),
 );
 
-/** Shared by a list, a board and an open record, so they all answer the same tap. */
-export function useEngineAhead({ environmentId, orgId }: AvalonWorkTarget) {
-  const [held, setHeld] = useAtom(heldAtom);
-  const keyOf = (id: string) => JSON.stringify([environmentId, orgId, id]);
+type Seen = Pick<AvalonEngineRow, "id" | "rev">;
+const aheadOf = (all: AllHeld, row: Seen): EngineAhead | null => {
+  const one = all.get(row.id);
+  return one === undefined || (one.rev !== undefined && row.rev >= one.rev) ? null : one;
+};
+
+const settled = (one: Held | undefined, tap: object, rev: number | undefined): Held | undefined => {
+  if (one === undefined) return undefined;
+  if (one.tap !== tap) return { ...one, under: settled(one.under, tap, rev) };
+  return rev === undefined ? one.under : { ...one, rev, under: undefined };
+};
+
+const withHeld = (all: AllHeld, id: string, one: Held | undefined): AllHeld => {
+  const next = new Map(all);
+  // Taken out first, so the oldest stand first.
+  next.delete(id);
+  if (one !== undefined) next.set(id, one);
+  for (const [other, { rev }] of next) {
+    if (next.size <= KEPT) break;
+    if (rev !== undefined) next.delete(other);
+  }
+  return next;
+};
+
+/** Shared by a list, a board and an open record of the same records, so they all answer the same tap. */
+export function useEngineAhead({ target, scope }: Pick<EngineHost, "target" | "scope">) {
+  const registry = useContext(RegistryContext);
+  const records = JSON.stringify([target.environmentId, target.orgId, scope]);
+  const atom = heldAtom(records);
+  const held = useAtomValue(atom);
   return {
+    saves: useAtomValue(savesAtom(records)),
     /** Null once the page has caught up, or when nothing is on its way. */
-    of: (row: Pick<AvalonEngineRow, "id" | "rev">): EngineAhead | null => {
-      const one = held.get(keyOf(row.id));
-      return one === undefined || (one.rev !== undefined && row.rev >= one.rev) ? null : one;
-    },
-    /** Shows it at once. What it returns is called with the saved revision, or none to take it back. */
+    of: (row: Seen) => aheadOf(held, row),
+    /** Whether something done to it is not on the page yet, as of now and not of the last render. */
+    waits: (row: Seen) => aheadOf(registry.get(atom), row) !== null,
+    /**
+     * Shows it at once. What it returns is called with the saved revision, or with none when the
+     * record was left as it was, which shows what stood before.
+     */
     begin: (id: string, ahead: EngineAhead) => {
-      const key = keyOf(id);
-      const mine: Held = { ...ahead };
-      setHeld((all) => new Map(all).set(key, mine));
+      const tap = {};
+      registry.update(atom, (all) => withHeld(all, id, { ...ahead, tap, under: all.get(id) }));
       return (rev: number | undefined) =>
-        setHeld((all) => {
-          // A later tap on the same record speaks for it now.
-          if (all.get(key) !== mine) return all;
-          const next = new Map(all);
-          if (rev === undefined) next.delete(key);
-          else next.set(key, { ...mine, rev });
-          return next;
-        });
+        registry.update(atom, (all) => withHeld(all, id, settled(all.get(id), tap, rev)));
     },
   };
 }

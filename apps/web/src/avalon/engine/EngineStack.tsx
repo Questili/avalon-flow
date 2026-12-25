@@ -66,7 +66,7 @@ export function EngineShortList(props: {
     opener: (row) => () => host.open(row.row),
     move: async () => false,
     slots: {
-      control: (row) => engineRowTick(row, host, acts),
+      control: (row) => engineRowTick(row, acts),
       end: () => null,
     },
   });

@@ -3,6 +3,7 @@ import {
   AvalonOrgId,
   type EnvironmentId,
   type AvalonEngineCommand,
+  type AvalonEngineDoable,
   type AvalonEnginePageView,
 } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -10,6 +11,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
+import { ToastProvider } from "../../components/ui/toast";
 import type { AvalonEngineAnswer } from "@t3tools/client-runtime/avalon/engine/act";
 import { StillListRead, type EngineHost } from "./engineHost";
 import { EnginePage, type EnginePageState } from "./EnginePage";
@@ -94,6 +96,54 @@ function typedRecord() {
     return new Promise((resolve) => (answer = resolve));
   };
   return { view, sent, act, answer: (said: AvalonEngineAnswer) => answer(said) };
+}
+
+const BACK: Readonly<Record<string, Pick<AvalonEngineDoable, "back">>> = {
+  start: { back: { open: "reopen" } },
+  reopen: { back: { doing: "start" } },
+};
+
+/** The task board, with saves answered and pages read again only when the test says so. */
+function slowBoard() {
+  const sample = AVALON_ENGINE_SAMPLES.taskBoard;
+  const sent: Array<{
+    readonly command: AvalonEngineCommand | undefined;
+    readonly answer: (said: AvalonEngineAnswer) => void;
+  }> = [];
+  const act: EngineHost["act"] = ([command]) =>
+    new Promise((answer) => void sent.push({ command, answer }));
+  return {
+    sent,
+    act,
+    saved: (id: string, rev: number): AvalonEngineAnswer => ({
+      _tag: "done",
+      seq: 418 + rev,
+      wrote: [{ id, kind: "tasks", rev }],
+    }),
+    /** The page once it holds this record in this stage. */
+    read: (id: string, stage: string, rev: number): AvalonEnginePageView => ({
+      ...sample,
+      seq: sample.seq + rev,
+      blocks: sample.blocks.map((block) =>
+        block._tag !== "list"
+          ? block
+          : {
+              ...block,
+              can: block.can.map((one) => ({ ...one, ...BACK[one.id] })),
+              rows: block.rows.map((row) =>
+                row.id === id
+                  ? {
+                      ...row,
+                      rev,
+                      cells: { ...row.cells, stage },
+                      can: ["edit", "finish", stage === "open" ? "start" : "reopen"],
+                    }
+                  : row,
+              ),
+            },
+      ),
+    }),
+  };
 }
 
 describe("EnginePage", () => {
@@ -248,6 +298,93 @@ describe("EnginePage", () => {
     await userEvent.keyboard("{Shift>}{ArrowRight}{/Shift}");
     await expect.poll(() => sent).toEqual([{ do: "move", id: "tasks:2", rev: 1, by: "start" }]);
     await expect.poll(() => document.activeElement === card()).toBe(true);
+  });
+
+  it("holds a card where it was put, and where Undo put it, until the page says so", async () => {
+    const { sent, act, saved, read } = slowBoard();
+    await page.viewport(1440, 900);
+    const shown = (view: AvalonEnginePageView) => (
+      <ToastProvider>
+        <Screen view={view} host={{ act, scope: "slow" }} />
+      </ToastProvider>
+    );
+    await using screen = await render(shown(read("tasks:2", "open", 1)));
+    const cardOf = (id: string) =>
+      screen.container.querySelector<HTMLElement>(`[data-avalon-row="${id}"]:not([inert] *)`);
+    const laneOf = (id: string) =>
+      cardOf(id)?.closest("section[aria-label]")?.getAttribute("aria-label");
+    const move = async (id: string, way: "Left" | "Right" = "Right") => {
+      cardOf(id)!.focus();
+      await userEvent.keyboard(`{Shift>}{Arrow${way}}{/Shift}`);
+    };
+    const van = "tasks:2";
+    const tick = screen.getByRole("button", { name: /: Book the van$/ });
+    const menu = screen.getByRole("button", { name: "More for Book the van" });
+
+    await move(van);
+    await expect.poll(() => laneOf(van)).toBe("In progress, 3");
+    // Nothing else is done to it meanwhile, though the move doesn't finish it.
+    await expect.element(tick).toHaveAttribute("aria-disabled", "true");
+    await expect.element(menu).toBeDisabled();
+    // Another card doesn't wait for it.
+    await move("tasks:4");
+    await expect.poll(() => laneOf("tasks:4")).toBe("In progress, 4");
+    expect(sent.map((one) => one.command?.do === "move" && one.command.id)).toEqual([
+      van,
+      "tasks:4",
+    ]);
+    sent[1]!.answer({ _tag: "refused", say: "Not yet.", step: 0, fix: [] });
+    await expect.poll(() => laneOf("tasks:4")).toBe("Not started, 1");
+    await userEvent.keyboard("{Escape}");
+
+    // Saved, and the page is still the one from before it.
+    sent[0]!.answer(saved(van, 2));
+    const undo = page.getByRole("button", { name: "Undo" });
+    await undo.click();
+    await expect.poll(() => laneOf(van)).toBe("Not started, 2");
+    await expect.poll(() => sent.length).toBe(3);
+    sent[2]!.answer({ _tag: "refused", say: "This changed.", step: 0, fix: [] });
+    await expect.poll(() => laneOf(van)).toBe("In progress, 3");
+
+    // The page has it, and is then slow to show what Undo did.
+    await screen.rerender(shown(read(van, "doing", 2)));
+    await expect.element(menu).toBeEnabled();
+    await move(van, "Left");
+    await expect.poll(() => sent.length).toBe(4);
+    sent[3]!.answer(saved(van, 3));
+    await screen.rerender(shown(read(van, "open", 3)));
+    await undo.click();
+    await expect.poll(() => laneOf(van)).toMatch(/^In progress/);
+    await expect.poll(() => sent.length).toBe(5);
+    sent[4]!.answer(saved(van, 4));
+    await expect.element(page.getByText("Put back")).toBeVisible();
+    expect(laneOf(van)).toMatch(/^In progress/);
+    await expect.element(menu).toBeDisabled();
+    await screen.rerender(shown(read(van, "doing", 4)));
+    await expect.element(menu).toBeEnabled();
+  });
+
+  it("shows what was just done only among the records it was done to, and to who may do it", async () => {
+    const { sent, act } = slowBoard();
+    const view = AVALON_ENGINE_SAMPLES.taskBoard;
+    await page.viewport(1440, 900);
+    await using screen = await render(<Screen view={view} host={{ act, scope: "draft" }} />);
+    const card = () =>
+      screen.container.querySelector<HTMLElement>('[data-avalon-row="tasks:2"]:not([inert] *)')!;
+    const lane = () => card().closest("section[aria-label]")?.getAttribute("aria-label");
+    const move = async () => {
+      card().focus();
+      await userEvent.keyboard("{Shift>}{ArrowRight}{/Shift}");
+    };
+    await move();
+    await expect.poll(lane).toBe("In progress, 3");
+    await screen.rerender(<Screen view={view} host={{ act, scope: "live" }} />);
+    await expect.poll(lane).toBe("Not started, 2");
+
+    await screen.rerender(<Screen view={view} host={{ act, scope: "live", may: false }} />);
+    await move();
+    expect(lane()).toBe("Not started, 2");
+    expect(sent).toHaveLength(1);
   });
 
   it.each(["rows", "board"] as const)(
