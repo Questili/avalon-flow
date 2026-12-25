@@ -1,6 +1,7 @@
 import { AVALON_BUSY } from "./avalonAnswers.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
+  AVALON_OWNER_NAME_UNSET,
   AvalonChatError,
   AvalonInviteId,
   AvalonOrgId,
@@ -446,6 +447,8 @@ describe("avalonInviteSharePayload", () => {
       workspaceName: null,
       inviterName: "Olu",
     });
+    const unnamed = { ...list, people: [person(owner, AVALON_OWNER_NAME_UNSET)] };
+    expect(avalonTeamShareContext(null, orgId, unnamed, owner).inviterName).toBeNull();
   });
 });
 

@@ -187,8 +187,8 @@ export function avalonMayEditProfile(input: {
 }
 
 /**
- * The viewer's own profile while they own the company and nobody has said their name, so everyone
- * reads "Owner" for them; else null. They are asked for it once, on web and phone.
+ * The viewer's own profile while they own the company, nobody has said their name and a teammate
+ * is there to read "Owner" for them; else null. They are asked for it once, on web and phone.
  */
 export function avalonOwnerToName(
   held: Pick<AvalonPeopleProfilesResult, "profiles" | "ownerPersonId"> | null,
@@ -196,7 +196,11 @@ export function avalonOwnerToName(
 ): AvalonPersonProfile | null {
   if (held === null || held.ownerPersonId !== viewerPersonId) return null;
   const mine = held.profiles.find((profile) => profile.personId === viewerPersonId);
-  return mine !== undefined &&
+  const read = held.profiles.some(
+    (profile) => profile.personId !== viewerPersonId && profile.removed !== true,
+  );
+  return read &&
+    mine !== undefined &&
     mine.displayName === AVALON_OWNER_NAME_UNSET &&
     avalonMayEditProfile({
       ...held,

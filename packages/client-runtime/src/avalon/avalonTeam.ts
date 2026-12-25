@@ -1,4 +1,5 @@
 import {
+  AVALON_OWNER_NAME_UNSET,
   AvalonChatError,
   type AvalonInviteId,
   type AvalonOrgId,
@@ -556,9 +557,10 @@ export function avalonTeamShareContext(
     viewerPersonId === null
       ? undefined
       : list?.people.find((person) => person.personId === viewerPersonId);
+  const inviter = me?.displayName ?? viewer?.displayName ?? null;
   return {
     workspaceName: org?.name ?? null,
-    inviterName: me?.displayName ?? viewer?.displayName ?? null,
+    inviterName: inviter === AVALON_OWNER_NAME_UNSET ? null : inviter,
   };
 }
 
