@@ -59,7 +59,7 @@ const hashJson = (value: unknown) => hash(JSON.stringify(value) ?? "undefined");
 export const runnerHash = () => hash(graderSourcesForRun().join("\0"));
 
 /** The runner this file's part list was checked against. */
-export const REVIEWED_RUNNER = "f7b9a267493382bd";
+export const REVIEWED_RUNNER = "b967769b142d6682";
 
 export const CaseSurface = Schema.Struct({
   /** The case as run.json hashes it, and its first request as run.json hashes it. */
@@ -164,6 +164,10 @@ const PLACE_SOURCES = sources([
   "apps/server/src/avalon/featureMap/placeTool.ts",
   "apps/server/src/avalon/featureMap/places.ts",
 ]);
+const IMPORT_SOURCES = sources([
+  "apps/server/src/avalon/spaceEngine/build/importTool.ts",
+  "apps/server/src/avalon/spaceEngine/build/importWords.ts",
+]);
 const TOOL_EXPOSURE_SOURCE = sources(["apps/server/src/mcp/McpToolExposure.ts"]);
 const QUOTED_MESSAGE = /BEGIN QUOTE: (?:owner|co-owner|member human|guest human) message/;
 
@@ -212,6 +216,9 @@ export const laterParts = (testCase: McpToolUseCase, tools: ReadonlySet<string>)
     );
   // avalon_place runs the matcher over the generated map, whether or not the case has mocks.
   if (tools.has("avalon_place")) later["avalon/featureMap/placeTool.ts"] = PLACE_SOURCES;
+  // A space_import mock can refuse the rows as Avalon does, which depends on the rows sent.
+  if (setup.mocks?.space_import !== undefined)
+    later["avalon/spaceEngine/build/importTool.ts"] = IMPORT_SOURCES;
   if (tools.has("tool_search")) later["mcp/McpToolExposure.ts"] = TOOL_EXPOSURE_SOURCE;
   if (tools.has("t3_theme_read")) later.THEME_GUIDE = hash(THEME_GUIDE);
   if (tools.has("t3_theme_read") || tools.has("t3_theme_set"))

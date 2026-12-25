@@ -72,6 +72,8 @@ import {
 } from "../../apps/server/src/avalon/spaceEngine/build/tools.ts";
 import { readWhole } from "../../apps/server/src/avalon/spaceEngine/build/whole.ts";
 import { compileSources } from "../../apps/server/src/avalon/spaceEngine/company.ts";
+import { NO_CARD_YET, unpaid } from "../../apps/server/src/avalon/spaceEngine/build/importTool.ts";
+import { lowersOwed } from "../../apps/server/src/avalon/spaceEngine/build/importWords.ts";
 import { rightsOf } from "../../apps/server/src/avalon/spaceEngine/service/rights.ts";
 import {
   readyMade,
@@ -1529,6 +1531,22 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
   },
   keyMaterial: () => MATERIAL,
   spaceGuide: () => ({ guide: GUIDE, example: GUIDE_EXAMPLE }),
+  // space_import's own refusal when typed-out rows drop what was paid, else the case's card.
+  spaceImport: ({
+    company,
+    kind: name,
+    card,
+    ...sent
+  }: {
+    company: CaseCompany;
+    kind: string;
+    card: unknown;
+  } & Record<"columns" | "rows" | "same" | "fix" | "leave", never>) => {
+    const { c } = spacesOf(company);
+    const kind = c.kinds[name];
+    const problems = kind === undefined ? [] : unpaid(lowersOwed(c, kind), sent);
+    return problems.length === 0 ? card : { ok: false, say: NO_CARD_YET, problems };
+  },
   // space_draft with the compiler's own problems for the body sent. A mock keeps nothing between
   // calls, so a later `set` or `clear` is taken as the fix. `ready` on a live one brings in what is new.
   spaceDraft: (input: {
