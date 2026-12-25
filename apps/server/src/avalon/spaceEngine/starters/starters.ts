@@ -40,8 +40,8 @@ export const BEFORE = [
 
 /** What each is for, in a line, for someone choosing one. */
 export const STARTER_WORDS: Readonly<Record<(typeof STARTERS)[number], string>> = {
-  clients: "Who you work for, the people there, and when you last spoke.",
-  projects: "The work for a client: its milestones, dates and budget.",
+  clients: "Who you work with, the people there, and when you last spoke.",
+  projects: "A piece of work or an event: its milestones, dates and budget.",
   tasks: "Who does what by when, and what waits on someone else.",
   deals: "Work you might win, what it's worth, and the next step.",
   invoices: "Quotes, invoices and payments, and what you are owed.",

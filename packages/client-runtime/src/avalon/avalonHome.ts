@@ -14,7 +14,7 @@ export const AVALON_HOME = {
   /** Over the ready-made Spaces, until the company has one. */
   start: msg("Choose your first Space"),
   startSays: msg(
-    "A Space keeps one part of your company in one place. You can change it and add more later.",
+    "A Space keeps one kind of thing in one place. You can change it and add more later.",
   ),
 };
 

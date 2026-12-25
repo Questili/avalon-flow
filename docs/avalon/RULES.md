@@ -36,6 +36,16 @@ For T3 file edits, new paths, dependency changes, screen evidence, and external 
 
 Run `node scripts/avalon-branch-checks.ts mine/main` to run the branch checks on their own. Besides the rules above, it refuses "T3 Avalon" anywhere a person reads it (`checkProductName`) and runs the branding scan (`node scripts/avalon-brand.ts --scan`). It prints every `People-change:` line the branch carries, so whoever merges reads them without opening the commits. Given a ref without Avalon Flow's files, such as `upstream/main` when plain `check:changed` picks it, they run against the closest Avalon Flow trunk (the fork's `main`) and say so. On GitHub, the Avalon Flow workflow (`.github/workflows/avalon.yml`) runs `avalon` (branch checks, bounded work, and the TLA+ models a change touches) on every pull request to `main` and every push to it, runs `host-setup` (verifying the agent fence setup) in full when a pull request or push touches host-fence paths (skipping heavy steps with `success` otherwise) as well as on the nightly schedule and manual `workflow_dispatch`, and runs `models-nightly` (every model's broken variants) and `wire-scaled` (wire budget at 20,000 entries) on the nightly schedule.
 
+## Save work, don't add it
+
+Hold every change to these; review decides them.
+
+1. Never ask for what the app holds or can read: company details, records, mail, files, the last answer, who is asking. A fact is given once, wherever first.
+2. Do it first, quietly, then show the result with one tap to keep it. Show results, never settings.
+3. One question at a time, with the likely answer in it. No is one tap, and lasts.
+4. When unsure, stay silent or leave it out. The app's doubts are never the person's warnings.
+5. A feature stays only if it takes fewer taps and words than doing it by hand.
+
 ## Judgment only
 
 No check covers these. Decide them in review:
