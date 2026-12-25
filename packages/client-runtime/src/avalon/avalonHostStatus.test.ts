@@ -74,10 +74,18 @@ describe("avalonHostStatusView", () => {
           }
         : row,
     );
-    expect(avalonComputerNeedsAttention(rows.filter((row) => row.state !== "failing"))).toBe(true);
+    expect(avalonComputerNeedsAttention(rows.filter((row) => row.state !== "failing"))).toBe(false);
     expect(
       avalonComputerNeedsAttention(rows.filter((row) => row.state !== "needs_attention")),
     ).toBe(true);
+    expect(avalonComputerNeedsAttention(replace({ ...fine("backup"), state: "failing" }))).toBe(
+      true,
+    );
+    expect(
+      avalonComputerNeedsAttention(
+        AREAS.map((area) => ({ ...fine(area), state: "needs_attention" as const })),
+      ),
+    ).toBe(false);
     const view = avalonHostStatusView(rows, NOW, can);
     expect(view.fine).toBeNull();
     expect(view.rows.map((row) => [row.area, row.stateLabel, row.control])).toEqual([
