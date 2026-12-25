@@ -1,6 +1,6 @@
 import type { AvalonGuideActionTarget } from "@t3tools/client-runtime/avalon/avalonGuides";
 
-/** Connections: the company's list for the owner level and the person's own mailbox otherwise. */
+/** Connections: the company's list for the owner level or a teammate handed connections, and the person's own mailbox otherwise. */
 export const avalonConnectionsRoute = (companyConnections: boolean) =>
   companyConnections ? ("AvalonConnections" as const) : ("AvalonMyMailbox" as const);
 

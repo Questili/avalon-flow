@@ -114,6 +114,7 @@ export function AvalonTeammateScreen({ route }: StaticScreenProps<AvalonTeammate
 function Frame(props: {
   readonly title: string;
   readonly onBack?: () => void;
+  readonly guardBack?: boolean;
   readonly onClose?: () => void;
   readonly children: React.ReactNode;
 }) {
@@ -122,6 +123,7 @@ function Frame(props: {
       <AppBar
         title={props.title}
         {...(props.onBack === undefined ? {} : { onBack: props.onBack })}
+        {...(props.guardBack === undefined ? {} : { guardBack: props.guardBack })}
         {...(props.onClose === undefined ? {} : { onClose: props.onClose })}
       />
       <ScreenContent surface="screen">
@@ -143,10 +145,11 @@ function AvalonTeammateBody(props: AvalonTeamTarget & { readonly rowKey: string 
   const m = useMessages();
   // Held here and nowhere else; closing the sheet drops it.
   const [made, setMade] = useState<AvalonMadeInvite | null>(null);
+  const [inviteSaved, setInviteSaved] = useState(false);
   const back = () => navigation.goBack();
   if (made !== null) {
     return (
-      <Frame title="Invite link" onBack={back}>
+      <Frame title="Invite link" onBack={back} guardBack={!inviteSaved}>
         <AvalonInviteLink
           key={made.inviteId}
           invite={made}
@@ -156,6 +159,7 @@ function AvalonTeammateBody(props: AvalonTeamTarget & { readonly rowKey: string 
           edits={team.edits}
           workspaceName={team.workspaceName}
           inviterName={team.inviterName}
+          onSaved={() => setInviteSaved(true)}
         />
       </Frame>
     );
@@ -192,7 +196,10 @@ function AvalonTeammateBody(props: AvalonTeamTarget & { readonly rowKey: string 
         actions={team.actions}
         viewer={team.viewer}
         problem={team.edits.problem}
-        onMade={setMade}
+        onMade={(invite) => {
+          setInviteSaved(false);
+          setMade(invite);
+        }}
         onClose={back}
       />
     </Frame>

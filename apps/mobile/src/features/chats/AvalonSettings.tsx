@@ -131,6 +131,7 @@ export function AvalonSettings(props: {
   const team = useAtomValue(avalonClient.inviteCreate.permissionAtom(environmentId));
   const agents = useAtomValue(avalonClient.leadCreate.permissionAtom(environmentId));
   const companyPages = useAtomValue(avalonClient.companyRead.permissionAtom(environmentId));
+  const managesConnections = useAtomValue(avalonClient.connectionAdd.permissionAtom(environmentId));
   const scheduled = useAtomValue(avalonScheduled.listRead.permissionAtom(environmentId));
   const here =
     host._tag === "host" && orgId !== null ? { environmentId: host.environmentId, orgId } : null;
@@ -240,7 +241,7 @@ export function AvalonSettings(props: {
             icon="cable.connector"
             label={m(AVALON_SETTINGS_PAGE_TITLES.connections)}
             onPress={() =>
-              navigation.navigate(avalonConnectionsRoute(ownerLevel), {
+              navigation.navigate(avalonConnectionsRoute(ownerLevel || managesConnections), {
                 environmentId: host.environmentId,
                 orgId,
               })

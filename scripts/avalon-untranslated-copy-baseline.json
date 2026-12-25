@@ -32,7 +32,7 @@
   "apps/mobile/src/features/chats/AvalonLeadFormScreen.tsx": 21,
   "apps/mobile/src/features/chats/AvalonLeadScreen.tsx": 13,
   "apps/mobile/src/features/chats/AvalonMemoryScreen.tsx": 11,
-  "apps/mobile/src/features/chats/avalonOnlyCopy.ts": 13,
+  "apps/mobile/src/features/chats/avalonOnlyCopy.ts": 11,
   "apps/mobile/src/features/chats/AvalonPeoplePickScreen.tsx": 1,
   "apps/mobile/src/features/chats/AvalonProfileScreen.tsx": 14,
   "apps/mobile/src/features/chats/AvalonReachSections.tsx": 2,

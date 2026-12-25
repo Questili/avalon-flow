@@ -1,6 +1,11 @@
+import * as NodeFS from "node:fs";
+import * as NodeURL from "node:url";
 import { describe, expect, it } from "vite-plus/test";
 
 import { avalonConnectionsRoute, avalonGuideTeamRoute } from "./avalonGuideRoutes";
+
+const read = (file: string) =>
+  NodeFS.readFileSync(NodeURL.fileURLToPath(new URL(file, import.meta.url)), "utf8");
 
 describe("avalonGuideTeamRoute", () => {
   it("opens the phone's own page for every company guide action, as the web does", () => {
@@ -9,10 +14,25 @@ describe("avalonGuideTeamRoute", () => {
     expect(avalonGuideTeamRoute("settings:notifications", true)).toBeNull();
   });
 
-  it("opens the company's connections for the owner level and the person's own mailbox otherwise", () => {
-    expect(avalonConnectionsRoute(true)).toBe("AvalonConnections");
-    expect(avalonConnectionsRoute(false)).toBe("AvalonMyMailbox");
-    expect(avalonGuideTeamRoute("settings:connections", true)).toBe("AvalonConnections");
-    expect(avalonGuideTeamRoute("settings:connections", false)).toBe("AvalonMyMailbox");
+  it("opens company connections for owners and teammates handed connectionAdd, and My Mailbox otherwise", () => {
+    for (const [ownerLevel, connectionAdd, route] of [
+      [true, false, "AvalonConnections"],
+      [false, true, "AvalonConnections"],
+      [true, true, "AvalonConnections"],
+      [false, false, "AvalonMyMailbox"],
+    ] as const) {
+      expect(avalonConnectionsRoute(ownerLevel || connectionAdd)).toBe(route);
+      expect(avalonGuideTeamRoute("settings:connections", ownerLevel || connectionAdd)).toBe(route);
+    }
+
+    // Both mobile entry points wire connectionAdd handover alongside ownerLevel.
+    const settingsSource = read("./AvalonSettings.tsx");
+    const guidesSource = read("./AvalonGuidesScreen.tsx");
+    expect(settingsSource).toMatch(/avalonClient\.connectionAdd\.permissionAtom/);
+    expect(settingsSource).toMatch(/avalonConnectionsRoute\(ownerLevel \|\| managesConnections\)/);
+    expect(guidesSource).toMatch(/avalonClient\.connectionAdd\.permissionAtom/);
+    expect(guidesSource).toMatch(
+      /avalonGuideTeamRoute\(actionTarget, ownerLevel \|\| managesConnections\)/,
+    );
   });
 });

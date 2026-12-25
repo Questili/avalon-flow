@@ -6,7 +6,6 @@ import {
   AVALON_TASKS_KEYS_COPY,
   avalonTasksKeyGuide,
   avalonTasksKeyLabelCheck,
-  avalonTasksKeyMade,
   avalonTasksKeyRemoveCopy,
   avalonTasksKeyRows,
   type AvalonTasksKeyRow,
@@ -44,6 +43,7 @@ import { useAtomCommand } from "../../../state/use-atom-command";
 import { avalonClient } from "../state/avalonClient";
 import { AvalonScrollView } from "./AvalonScrollView";
 import { useAvalonSheetTyping } from "./AvalonSheetTyping";
+import { avalonTasksKeySheetView } from "./avalonTasksKeysSheet";
 
 interface AvalonTasksKeysTarget {
   readonly environmentId: EnvironmentId;
@@ -263,10 +263,12 @@ function AvalonTasksKeyMakeSheet(props: {
   readonly onMade: () => void;
   readonly onClose: () => void;
 }) {
+  const gt = useGT();
   const m = useMessages();
   const typing = useAvalonSheetTyping();
   const issue = useAtomCommand(avalonClient.tasksKeyIssue, { reportFailure: false });
   const [made, setMade] = useState<AvalonTasksKeysIssueResult | null>(null);
+  const [copiedSecret, setCopiedSecret] = useState(false);
   const [label, setLabel] = useState("");
   const [reach, setReach] = useState<AvalonTasksKeyReach>("spaces");
   const [answerCards, setAnswerCards] = useState(false);
@@ -290,6 +292,7 @@ function AvalonTasksKeyMakeSheet(props: {
     setBusy(false);
     if (AsyncResult.isSuccess(outcome)) {
       setMade(outcome.value);
+      setCopiedSecret(false);
       props.onMade();
     } else {
       setProblem(
@@ -303,16 +306,25 @@ function AvalonTasksKeyMakeSheet(props: {
     }
   };
 
-  const panel =
-    made === null || props.httpBaseUrl === null
-      ? null
-      : avalonTasksKeyMade({
-          key: made.key,
-          secret: made.secret,
-          origin: made.origin,
-          httpBaseUrl: props.httpBaseUrl,
-          device: "phone",
-        });
+  const view = avalonTasksKeySheetView({
+    made,
+    httpBaseUrl: props.httpBaseUrl,
+    copiedSecret,
+    busy,
+  });
+
+  const closeMade = () => {
+    if (!view.confirmClose) return props.onClose();
+    Dialog.alert(
+      gt`Have you copied this key?`,
+      gt`Avalon Flow won't show this key again once you close this sheet.`,
+      [
+        { text: gt`Keep open`, style: "cancel" },
+        { text: gt`Close anyway`, style: "destructive", onPress: props.onClose },
+      ],
+      { cancelable: true },
+    );
+  };
 
   return (
     <Sheet
@@ -321,7 +333,7 @@ function AvalonTasksKeyMakeSheet(props: {
           ? AVALON_TASKS_KEYS_COPY.makeTitle
           : AVALON_TASKS_KEYS_COPY.madeTitle(made.key.label)
       }
-      dismissDisabled={busy}
+      dismissDisabled={view.dismissDisabled}
       onClose={props.onClose}
     >
       <AvalonScrollView
@@ -415,45 +427,61 @@ function AvalonTasksKeyMakeSheet(props: {
               onPress={() => void make()}
             />
           </>
-        ) : panel === null ? (
+        ) : view.panel === null ? (
           <>
-            <ErrorBanner message={AVALON_TASKS_KEYS_COPY.dropped} />
+            <Text textRole="body" className="font-t3-medium text-foreground">
+              {view.reachLabel}
+            </Text>
+            <Text textRole="footnote" className="text-foreground-muted">
+              {AVALON_TASKS_KEYS_COPY.once}
+            </Text>
+            <CopyBlock
+              label={AVALON_TASKS_KEYS_COPY.keyLabel}
+              value={view.secret ?? made.secret}
+              onCopied={() => setCopiedSecret(true)}
+            />
+            <Notice message={AVALON_TASKS_KEYS_COPY.addressUnknown} />
             <Button
-              tone="secondary"
+              tone="primary"
               fullWidth
               label={AVALON_TASKS_KEYS_COPY.done}
-              onPress={props.onClose}
+              onPress={closeMade}
             />
           </>
         ) : (
           <>
             <Text textRole="body" className="font-t3-medium text-foreground">
-              {panel.reach}
+              {view.panel.reach}
             </Text>
-            {panel.lines.map((line) => (
+            {view.panel.lines.map((line) => (
               <Text key={line} textRole="footnote" className="text-foreground-muted">
                 {line}
               </Text>
             ))}
-            <CopyBlock label={AVALON_TASKS_KEYS_COPY.keyLabel} value={panel.secret} />
-            <CopyBlock label={AVALON_TASKS_KEYS_COPY.addressLabel} value={panel.address} />
-            {panel.addressNote === null ? null : <Notice message={panel.addressNote} />}
+            <CopyBlock
+              label={AVALON_TASKS_KEYS_COPY.keyLabel}
+              value={view.panel.secret}
+              onCopied={() => setCopiedSecret(true)}
+            />
+            <CopyBlock label={AVALON_TASKS_KEYS_COPY.addressLabel} value={view.panel.address} />
+            {view.panel.addressNote === null ? null : <Notice message={view.panel.addressNote} />}
             <Text textRole="headline" className="pt-1 font-t3-semibold text-foreground">
               {AVALON_TASKS_KEYS_COPY.setupTitle}
             </Text>
-            {panel.setups.map((setup) => (
+            {view.panel.setups.map((setup) => (
               <CopyBlock
                 key={setup.agent}
                 label={setup.agent}
                 hint={setup.where}
                 value={setup.text}
+                onCopied={() => setCopiedSecret(true)}
               />
             ))}
             <Button
               tone="primary"
               fullWidth
               label={AVALON_TASKS_KEYS_COPY.done}
-              onPress={props.onClose}
+              onPress={closeMade}
             />
           </>
         )}
@@ -520,6 +548,7 @@ function CopyBlock(props: {
   readonly label: string;
   readonly hint?: string;
   readonly value: string;
+  readonly onCopied?: () => void;
 }) {
   const [copied, setCopied] = useState(false);
   return (
@@ -537,7 +566,10 @@ function CopyBlock(props: {
             accessibilityLabel={`${AVALON_TASKS_KEYS_COPY.copy} ${props.label}`}
             onPress={() => {
               void tryCopyTextWithHaptic(props.value, { target: props.label }).then((ok) => {
-                if (ok) setCopied(true);
+                if (ok) {
+                  setCopied(true);
+                  props.onCopied?.();
+                }
               });
             }}
           />
