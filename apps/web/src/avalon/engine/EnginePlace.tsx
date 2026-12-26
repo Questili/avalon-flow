@@ -87,7 +87,7 @@ export function EnginePlaceTabs(props: {
 }
 
 /** Moves a Space and says so, with the way back. */
-function usePlacing(target: AvalonWorkTarget) {
+function usePlacing(target: AvalonWorkTarget, space: string | undefined) {
   const gt = useGT();
   const { may, place } = useAvalonEnginePlace(target);
   const move = async (
@@ -101,6 +101,7 @@ function usePlacing(target: AvalonWorkTarget) {
     }
     const { was } = done.value;
     toastAvalonUndo({
+      space,
       title:
         into === null
           ? gt`${{ name: part.name }} has its own row now`
@@ -129,7 +130,7 @@ export function EnginePlaceItems(props: {
   const m = useMessages();
   const owner = useAvalonOwnerLevel(props.target.environmentId);
   const { spaces } = useAtomValue(avalonEngineShownAtom(props.target));
-  const { may, move } = usePlacing(props.target);
+  const { may, move } = usePlacing(props.target, props.row ? undefined : props.space);
   const card = spaces.find((one) => one.space === props.space);
   if (!owner || !may || card === undefined) return null;
   const places = avalonSpacePlaces(spaces);

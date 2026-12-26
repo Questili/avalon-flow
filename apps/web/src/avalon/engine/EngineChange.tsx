@@ -142,6 +142,8 @@ function EngineChangeCard(props: EngineChangeProps & { readonly made: number }) 
     props.onLive(done.asks ?? []);
     read.refreshShown();
     toastAvalonUndo({
+      place: { ...target, personId: props.me ?? undefined },
+      space: space.space,
       title: m(AVALON_ENGINE_CHANGE_COPY.updated(space.name)),
       timeout: AVALON_UNDO_MS,
       undone: m(AVALON_ENGINE_CHANGE_COPY.asItWas(space.name)),

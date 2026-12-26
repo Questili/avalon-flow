@@ -232,7 +232,10 @@ export function AvalonLivePage({
   const owner = useAvalonEngineOwner(target.environmentId);
   const changeWaits = useEngineChangeWaits(target, space) && owner;
   const { zone } = useAvalonWorkZone(target);
-  const { send, sendStep } = useAvalonEngineSend(target);
+  const { send, sendStep } = useAvalonEngineSend(
+    target,
+    state._tag === "ready" ? state.value.space.space : undefined,
+  );
   const done = useAtomValue(avalonEngineDoneAtom);
   const link = avalonHostLink(useAvalonHostAt(target.environmentId));
   const waited = useAvalonWaited(`${space}/${record ?? ""}`, state._tag === "ready");
@@ -327,7 +330,7 @@ export function AvalonLivePage({
         paid={paid}
         bar={bar}
         onPrint={setPrinting}
-        over={<EngineDoneToast target={target} />}
+        over={<EngineDoneToast target={target} space={page.space.space} />}
         waited={waited}
         early={words}
         pull={pull}

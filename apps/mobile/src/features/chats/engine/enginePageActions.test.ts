@@ -1,7 +1,17 @@
+import { AVALON_UNDO_MS } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
 import { AVALON_ENGINE_SAMPLES } from "@t3tools/client-runtime/avalon/engine/samples.testkit";
 import { AvalonOrgId, EnvironmentId } from "@t3tools/contracts";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 
+import { appAtomRegistry } from "../../../state/atom-registry";
+import { workspaceDockBottomClearance } from "../../layout/workspace/workspace-tabs-state";
+import { avalonOverlayBottom } from "../components/AvalonTab";
+import {
+  avalonEngineDoneAtom,
+  dismissAvalonEngineDone,
+  engineDoneHere,
+  sayAvalonEngineDone,
+} from "./engineDone";
 import { enginePageActions } from "./enginePageActions";
 
 const target = { environmentId: EnvironmentId.make("phone"), orgId: AvalonOrgId.make("team") };
@@ -80,3 +90,43 @@ it.each([true, false])(
     }
   },
 );
+
+it("clears the floating iOS dock once and leaves a gap on Android and standalone pages", () => {
+  const bottomClearance = workspaceDockBottomClearance({ bottomInset: 34, keyboardHeight: 0 });
+  expect(avalonOverlayBottom({ bottomClearance }, 34)).toBe(bottomClearance);
+  expect(avalonOverlayBottom({ bottomClearance: 0 }, 0)).toBe(12);
+  expect(avalonOverlayBottom(null, 34)).toBe(46);
+});
+
+it("keeps Tasks Undo off Projects and protects the next notice from a late swipe or Undo", async () => {
+  vi.useFakeTimers();
+  try {
+    const read = (space?: string) =>
+      engineDoneHere(appAtomRegistry.get(avalonEngineDoneAtom), target, space);
+    const tasks = { ...target, space: "tasks" };
+    const restore = Promise.withResolvers<string | null>();
+    sayAvalonEngineDone(tasks, "Tasks updated", () => restore.promise);
+    const first = read("tasks")!;
+    expect(read("projects")).toBeNull();
+    expect(read()).toBeNull();
+    const undo = first.back!();
+    sayAvalonEngineDone({ ...target, space: "projects" }, "Projects updated", null);
+    dismissAvalonEngineDone(first.at);
+    restore.resolve("Tasks restored");
+    await undo;
+    expect(read("projects")?.text).toBe("Projects updated");
+
+    vi.advanceTimersByTime(AVALON_UNDO_MS / 2);
+    expect(read("tasks")).toBeNull();
+    expect(read("projects")?.text).toBe("Projects updated");
+    vi.advanceTimersByTime(AVALON_UNDO_MS / 2);
+    expect(read("projects")).toBeNull();
+
+    sayAvalonEngineDone(target, "Added", null, added);
+    expect(read()?.added).toEqual(added);
+    expect(read("tasks")?.added).toEqual(added);
+    dismissAvalonEngineDone(read()!.at);
+  } finally {
+    vi.useRealTimers();
+  }
+});

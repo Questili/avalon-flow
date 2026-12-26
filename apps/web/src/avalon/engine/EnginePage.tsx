@@ -52,7 +52,7 @@ import {
   SearchIcon,
   XIcon,
 } from "lucide-react";
-import { useReducer, useState } from "react";
+import { useLayoutEffect, useReducer, useState } from "react";
 
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../../components/WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../../components/WorkspacePageHeader";
@@ -88,7 +88,7 @@ import { EngineStream, useEngineStream } from "./EngineStream";
 import { EngineTabRow } from "./EngineTabRow";
 import { useEngineActs } from "./useEngineActs";
 import { useAvalonPageTitle } from "../avalonPageTitle";
-import { toastAvalonDone } from "../avalonUndoToast";
+import { avalonUndoSpace, toastAvalonDone } from "../avalonUndoToast";
 
 export type EnginePageState =
   | { readonly _tag: "loading"; readonly id?: string | null }
@@ -130,6 +130,9 @@ export function EnginePage(props: {
       : null;
   const record = preview ?? props.record;
   const home = state._tag === "ready" ? state.page : null;
+  const space = props.host.made ? undefined : home?.space.space;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the toast manager and keyboard dispatcher outlive this page
+  useLayoutEffect(() => (space === undefined ? undefined : avalonUndoSpace(space)), [space]);
   const { now, zone } = props.host;
   // Offline age is relative to the device, not the company day frozen in the page.
   const readTime = (at: number | null) =>

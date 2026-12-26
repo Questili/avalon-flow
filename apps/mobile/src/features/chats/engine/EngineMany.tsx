@@ -63,19 +63,22 @@ export const { manyCalls, stepNow, useMayChangeMany } = makeAvalonEngineMany(ava
 const SHEET_CONTENT = { paddingHorizontal: 16, paddingTop: 16, gap: 20 } as const;
 
 /** Says what was saved, with the one Undo that takes all of it back. */
-export function useSaid(target: AvalonWorkTarget, after: () => void) {
+export function useSaid(target: AvalonWorkTarget, space: string, after: () => void) {
   const m = useMessages();
   return (text: string, saved: AvalonManySaved) => {
     const { undo } = saved;
     avalonHaptics.success();
     after();
-    const back = async () => {
-      if (undo === null) return;
-      const said = avalonManyUndoSaid(await undo(), m);
-      after();
-      sayAvalonEngineDone(target, said ?? m(AVALON_MANY_COPY.putBack), null);
-    };
-    sayAvalonEngineDone(target, text, undo === null ? null : () => void back());
+    sayAvalonEngineDone(
+      { ...target, space },
+      text,
+      undo &&
+        (async () => {
+          const said = avalonManyUndoSaid(await undo(), m);
+          after();
+          return said ?? m(AVALON_MANY_COPY.putBack);
+        }),
+    );
   };
 }
 
@@ -197,7 +200,7 @@ export function EngineManySheet(props: {
   const closed = useAvalonClosedDays(target);
   const { zone } = useAvalonWorkZone(target);
   const choices = useAvalonEngineChoices(target, props.space);
-  const say = useSaid(target, props.onChanged);
+  const say = useSaid(target, props.space, props.onChanged);
   const form = useAvalonManyForm({
     orgId,
     pick,

@@ -23,11 +23,7 @@ import { ListRow } from "../../../components/ui/ListRow";
 import { ListSection } from "../../../components/ui/ListSection";
 import { avalonHaptics } from "../avalonHaptics";
 import { avalonHookApp } from "../state/avalonHookApp";
-import {
-  dismissAvalonEngineDone,
-  sayAvalonEngineDone,
-  useAvalonEngineAct,
-} from "./useAvalonEngine";
+import { sayAvalonEngineDone, useAvalonEngineAct } from "./useAvalonEngine";
 
 const useAvalonWaitCalls = makeAvalonWaitCalls(avalonHookApp, { useAvalonEngineAct });
 export type EngineWaitForm = Extract<AvalonWaitPressed, { readonly _tag: "form" }> & {
@@ -66,13 +62,13 @@ export function EngineWaitsList(props: {
       return props.onForm({ ...came, currency: avalonRowCurrency(came.about) });
     if (came._tag === "failed") return refuse(came.say);
     const back = async () => {
-      dismissAvalonEngineDone();
       const left = await came.undo(m);
-      if (typeof left === "string") refuse(left);
-      else if (left !== null) sayAvalonEngineDone(target, left.detail, null);
+      if (typeof left !== "string") return left?.detail ?? null;
+      avalonHaptics.warning();
+      return left;
     };
     avalonHaptics.success();
-    sayAvalonEngineDone(target, came, () => void back());
+    sayAvalonEngineDone(target, came, back);
   };
   if (rows.length === 0 && props.batches.length === 0) return null;
   const now = new Date(props.nowMs);

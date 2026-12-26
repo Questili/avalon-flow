@@ -7,9 +7,11 @@ import { registerCommands } from "../shortcuts/dispatcher";
 /** What was last done has one place: the next one is said there, so nothing piles up or moves. */
 const NOTICE = "avalon-notice";
 interface Notice {
+  readonly space?: string | undefined;
   undo: (() => void) | null;
 }
 let notice: Notice | undefined;
+let visit: { readonly space: string } | undefined;
 
 /** A company, and who the person is in it: undefined until the host has answered. */
 export interface AvalonUndoPlace {
@@ -81,10 +83,25 @@ export const avalonUndoIn = (now: AvalonUndoPlace) => {
   shown = left ? now : { ...now, personId: now.personId ?? shown?.personId };
   if (!left) return;
   switches += 1;
+  invalidateNotice();
+};
+
+const invalidateNotice = () => {
   if (notice === undefined) return;
   notice.undo = null;
   notice = undefined;
   toastManager.close(NOTICE);
+};
+
+/** A retained toast and an in-flight Undo both belong to the visit that offered them. */
+export const avalonUndoSpace = (space: string) => {
+  const here = { space };
+  visit = here;
+  return () => {
+    if (visit !== here) return;
+    visit = undefined;
+    if (notice?.space === space) invalidateNotice();
+  };
 };
 
 /**
@@ -99,26 +116,30 @@ export const toastAvalonUndo = (input: {
   readonly undone: string;
   /** Where and as whom it was done, when a save may land after that has left the screen. */
   readonly place?: AvalonUndoPlace;
+  readonly space?: string | undefined;
 }) => {
-  const { undo, undone, place, ...what } = input;
-  const mine: Notice = { undo: null };
+  const { undo, undone, place, space, ...what } = input;
+  const here = visit;
+  if (space !== undefined && space !== here?.space) return;
+  const mine: Notice = { undo: null, space };
   if (undo === null || (place !== undefined && avalonIsElsewhere(place))) return say(mine, what);
   const at = switches;
   const run = () => {
-    if (mine.undo === null) return;
+    if (mine.undo === null || notice !== mine) return;
     mine.undo = null;
     // Pressed with the keyboard on it, it closes, which hands the keyboard back to the page.
     if (document.activeElement?.matches("[data-slot=toast-action]:focus-visible") === true)
       toastManager.close(NOTICE);
-    else if (notice === mine) say(mine, { ...what, action: { disabled: true } });
+    else say(mine, { ...what, action: { disabled: true } });
     void undo().then((how) => {
+      if (space !== undefined && visit !== here) return;
       const newer = notice !== undefined && notice !== mine;
       const detail = typeof how === "object" ? how?.detail : undefined;
       if (how === undefined || typeof how === "string") {
         if (!newer) toastManager.close(NOTICE);
         if (how !== undefined) toastAvalonDone("", how);
       } else if (at !== switches) return;
-      else if (!newer) say({ undo: null }, { title: undone, detail });
+      else if (!newer) say({ undo: null, space }, { title: undone, detail });
       // The notice is about a later change by now, and keeps its Undo.
       else if (detail !== undefined)
         toastManager.add({ type: "success", title: undone, description: detail });

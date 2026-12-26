@@ -13,11 +13,12 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { act as acting, render } from "../../../test/render";
+import { runMainWindowCommand } from "../../shortcuts/dispatcher";
 import { ToastProvider } from "../../components/ui/toast";
 import type { AvalonEngineAnswer } from "@t3tools/client-runtime/avalon/engine/act";
 import { StillListRead, type EngineHost } from "./engineHost";
 import { AvalonUndoCompany } from "../AvalonUndoCompany";
-import { avalonUndoIn } from "../avalonUndoToast";
+import { avalonUndoIn, toastAvalonUndo } from "../avalonUndoToast";
 import { EnginePage, type EnginePageState } from "./EnginePage";
 import { EngineQuickAddForm } from "./EngineQuickAddDialog";
 
@@ -635,6 +636,43 @@ describe("EnginePage", () => {
     await expect.element(menu).toBeDisabled();
     await screen.rerender(shown(read(van, "doing", 4)));
     await expect.element(menu).toBeEnabled();
+  });
+
+  it("retires a Tasks change and its keyboard Undo on Projects but keeps global Undo", async () => {
+    const { sent, act, saved, read } = slowBoard();
+    const tasks = read("tasks:2", "open", 1);
+    const projects = { ...tasks, space: { ...tasks.space, space: "projects", name: "Projects" } };
+    const show = (view: AvalonEnginePageView) => (
+      <ToastProvider>
+        <Screen view={view} host={{ act }} />
+      </ToastProvider>
+    );
+    await page.viewport(1440, 900);
+    await using screen = await render(show(tasks));
+    const undo = page.getByRole("button", { name: "Undo" });
+    const key = () =>
+      runMainWindowCommand(
+        "thread.undo",
+        new KeyboardEvent("keydown", { key: "z", ctrlKey: true }),
+      );
+    screen.container
+      .querySelector<HTMLElement>('[data-avalon-row="tasks:2"]:not([inert] *)')!
+      .focus();
+    await userEvent.keyboard("{Shift>}{ArrowRight}{/Shift}");
+    await expect.poll(() => sent.length).toBe(1);
+    sent[0]!.answer(saved("tasks:2", 2));
+    await expect.element(undo).toBeVisible();
+
+    await screen.rerender(show(projects));
+    expect(key()).toBe(false);
+    expect(sent).toHaveLength(1);
+    await expect.element(undo).not.toBeInTheDocument();
+
+    toastAvalonUndo({ title: "Added", timeout: 8000, undone: "Removed", undo: async () => null });
+    await expect.element(undo).toBeVisible();
+    await screen.rerender(show(tasks));
+    expect(key()).toBe(true);
+    await expect.element(page.getByText("Removed", { exact: true })).toBeVisible();
   });
 
   it("shows what was just done only among the records it was done to, and to who may do it", async () => {
