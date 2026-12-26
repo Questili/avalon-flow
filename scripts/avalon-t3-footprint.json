@@ -59,6 +59,7 @@
     "apps/mobile/modules/t3-native-controls/android/src/main/res/drawable/t3_docs.xml",
     "apps/mobile/modules/t3-native-controls/android/src/main/res/drawable/t3_money.xml",
     "apps/mobile/modules/t3-native-controls/android/src/main/res/drawable/t3_tasks.xml",
+    "evals/avalon-seats/**",
     "evals/mcp-tool-use/cases/avalon*",
     "evals/mcp-tool-use/cases/files/**",
     "evals/mcp-tool-use/cases/.gitattributes",
