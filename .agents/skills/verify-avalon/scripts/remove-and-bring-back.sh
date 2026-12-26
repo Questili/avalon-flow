@@ -23,6 +23,7 @@ bring_back_on_exit() {
     node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).secret??""))')" || true
   [[ -n "$secret" ]] || { echo "FAIL $SCRIPT: no link to bring Arjun back; later scripts will miss him" >&2; return 0; }
   kv as arjun web open "/avalon/invite#$secret" >/dev/null 2>&1 || true
+  kv as arjun web click --name "Join" >/dev/null 2>&1 || true
   for _ in $(seq 1 60); do is_in && break; sleep 1; done
   rm -f "$SESSION"
   role arjun tasks team true
@@ -62,7 +63,8 @@ already_left="$(left_chats)"
 events="$(q "select coalesce(max(rowid), 0) from avalon_events")"
 kv as meera web open "/avalon?settings=team" >/dev/null
 kv as meera web click --name "Arjun Rao" >/dev/null || fail "Settings → Team has no Arjun Rao to open"
-# The page's Remove access row ends in a Remove button; its confirm is Remove access.
+kv as meera web click --name "Sign-in and devices" >/dev/null || fail "Arjun's page has no Sign-in and devices"
+# Its Remove access row ends in a Remove button; its confirm is Remove access.
 kv as meera web click --name "Remove" >/dev/null ||
   fail "Remove access on Arjun's page can't be clicked on the web"
 kv as meera web wait "Remove Arjun" >/dev/null || fail "Remove access asked nothing"
@@ -105,7 +107,7 @@ expect_not_in "$opened" 'textbox "Message Arjun Rao"' "Zoya can still type to Ar
 dead="$(kv as zoya rpc avalon.messages.send "{\"chatId\":\"$pair\",\"clientMessageId\":\"dead-$RUN\",\"body\":\"Proof d$RUN\"}" 2>&1 || true)"
 expect_in "$dead" \
   "not_found" "the host took Zoya's message to Arjun after his access ended"
-kv as zoya web click --name "New chat" >/dev/null
+kv as zoya web click --name "New" >/dev/null
 kv as zoya web click --name "Message someone" >/dev/null
 kv as zoya web wait "Only you and they can read it." >/dev/null || fail "Zoya's Message someone didn't open"
 expect_not_in "$(kv as zoya web snapshot)" 'button "Message Arjun Rao"' "Zoya's Message someone offers Arjun after his access ended"
@@ -130,6 +132,7 @@ kv as meera web wait "Copy link" >/dev/null || fail "Bring back showed no link"
 secret="$(kv as meera web snapshot | grep -o 'invite#[A-Za-z0-9._~-]*' | head -1 | cut -d'#' -f2)"
 [[ -n "$secret" ]] || fail "the new link isn't on Meera’s screen"
 kv as arjun web open "/avalon/invite#$secret" >/dev/null
+kv as arjun web click --name "Join" >/dev/null || fail "the new link's page has no Join"
 for _ in $(seq 1 30); do
   [[ "$(q "select coalesce(removed_at, 'back') from avalon_people where person_id = '$ARJUN'")" == back ]] && break
   sleep 1
