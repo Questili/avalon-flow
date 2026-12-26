@@ -5,7 +5,6 @@ import {
   avalonSettingsAddressed,
   type AvalonSettingsPage,
 } from "@t3tools/client-runtime/avalon/avalonNavigation";
-import { AVALON_SETTINGS_COPY } from "@t3tools/client-runtime/avalon/avalonSettingsSpread";
 import { Navigate, useLocation, useRouter } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
@@ -153,6 +152,7 @@ function AvalonSettingsModal(props: {
   readonly section: string;
 }) {
   const { target } = props;
+  const gt = useGT();
   const m = useMessages();
   const router = useRouter();
   const reach = useAvalonSettingsReach();
@@ -239,7 +239,7 @@ function AvalonSettingsModal(props: {
               size="icon-sm"
               variant="ghost"
               data-avalon-settings-back
-              aria-label={`${AVALON_SETTINGS_COPY.back} to ${backTo}`}
+              aria-label={gt`Back to ${{ place: backTo }}`}
               onClick={() => router.history.back()}
             >
               <ArrowLeftIcon />

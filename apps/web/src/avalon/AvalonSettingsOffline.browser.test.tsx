@@ -64,12 +64,54 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
   );
   const allowed = A.make(true);
   const denied = A.make(false);
+  const granted = A.make("granted" as const);
   const refused = A.make("refused" as const);
+  const finance = {
+    orgId: "org-1",
+    agentId: "ambermill-finance",
+    name: "Finance",
+    domain: "finance",
+    charter: "Invoices and the bank.",
+    model: "invented-model",
+    ownerChatId: "chat-finance",
+    working: false,
+    tracking: [],
+  };
+  const leads = A.make(R.success({ leads: [finance] }));
+  const agentPage = A.make(
+    R.success({
+      profile: finance,
+      model: { instanceId: "invented", model: "invented-model" },
+      runsOn: { instanceId: "invented", model: "invented-model" },
+      modelNote: null,
+      character: null,
+      teamAgent: false,
+      usedThisMonth: { turns: 0, tokens: 0 },
+      quietHours: { from: "20:00", to: "08:00" },
+      connections: [],
+      playbooks: [],
+    }),
+  );
+  const defaults = A.make(R.success({ model: null }));
+  const memory = A.make(R.success({ items: [], teamMemoryEnabled: false }));
   return {
     ...real,
     avalonClient: {
       ...real.avalonClient,
       profiles: () => people as never,
+      leads: () => leads as never,
+      agentPage: () => agentPage as never,
+      agentDefaults: () => defaults as never,
+      memory: () => memory as never,
+      leadCreate: {
+        ...real.avalonClient.leadCreate,
+        permissionAtom: () => allowed,
+      },
+      memorySetVisibility: {
+        ...real.avalonClient.memorySetVisibility,
+        permissionAtom: () => allowed,
+        permissionStateAtom: () => granted,
+      },
       memorySaveRules: {
         ...real.avalonClient.memorySaveRules,
         permissionAtom: () => (shown.rules ? allowed : denied),
@@ -459,5 +501,24 @@ describe("This computer in Avalon's Settings", () => {
       expect(page.getByRole("button", { name: "Sharing & access" }).elements()).toHaveLength(0);
       expect(page.getByText("This computer").elements()).toHaveLength(0);
     }
+  });
+
+  it("shows a Back arrow to the agent when opening Memory from its Settings subpage", async () => {
+    await using screen = await openSettings("/avalon?settings=agents");
+    const agent = "/avalon?settings=agents&open=ambermill-finance";
+    await userEvent.click(page.getByRole("button", { name: "Open Finance" }));
+    await expect.element(page.getByText("Invoices and the bank.")).toBeVisible();
+    expect(address(screen)).toBe(agent);
+
+    // Second Memory button is the row on the agent's subpage; the first is the Settings menu item.
+    await userEvent.click(page.getByRole("button", { name: "Memory" }).nth(1));
+    await vi.waitFor(() => expect(address(screen)).toBe("/avalon?settings=memory&find=Finance"));
+    const back = page.getByRole("button", { name: "Back to Finance" });
+    await expect.element(back).toBeVisible();
+
+    await userEvent.click(back);
+    await vi.waitFor(() => expect(address(screen)).toBe(agent));
+    await expect.element(page.getByText("Invoices and the bank.")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Back to Agents" })).toBeVisible();
   });
 });
