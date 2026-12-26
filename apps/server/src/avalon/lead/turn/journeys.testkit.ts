@@ -40,6 +40,13 @@ import { McpInvocationContext } from "../../../mcp/McpInvocationContext.ts";
 import * as McpSessions from "../../../mcp/McpSessionRegistry.ts";
 import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
 import { liveThreadShell } from "../../../mcp/McpToolAccess.testkit.ts";
+import { toolkitRegistration } from "../../../mcp/McpHttpServer.ts";
+import * as PreviewAutomationBroker from "../../../mcp/PreviewAutomationBroker.ts";
+import * as HtmlHandlers from "../../../mcp/toolkits/html/handlers.ts";
+import { HtmlRenderToolkit } from "../../../mcp/toolkits/html/tools.ts";
+import * as PreviewHandlers from "../../../mcp/toolkits/preview/handlers.ts";
+import { PreviewStandardToolkit } from "../../../mcp/toolkits/preview/tools.ts";
+import * as HtmlRender from "../../../htmlRender/HtmlRender.ts";
 import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagementService.ts";
 import { OrchestratorMcpService } from "../../../mcp/OrchestratorMcpService.ts";
 import * as OrchestratorHandlers from "../../../mcp/toolkits/orchestrator/handlers.ts";
@@ -69,6 +76,7 @@ import { AvalonDocumentToolkit, handlers as documentHandlers } from "../../gendo
 import { setRepo } from "../../github/githubWatchStore.ts";
 import { AvalonGitHubApp } from "../../github/AvalonGitHubApp.ts";
 import * as GitHubWatch from "../../github/GitHubWatch.ts";
+import { headKey } from "../../github/boundReview.ts";
 import * as Avalon from "../../layer.ts";
 import { AvalonChatToolkit, handlers as chatHandlers } from "../../mcp/AvalonChatToolkit.ts";
 import * as AvalonMcp from "../../mcp/layer.ts";
@@ -82,7 +90,9 @@ import { AvalonBillToolkit } from "../../bills/mcp/billTools.ts";
 import { handlers as billHandlers } from "../../bills/mcp/billHandlers.ts";
 import { BILLS_THREAD_PREFIX } from "../billsOnly.ts";
 import * as Handoff from "../Handoff.ts";
+import type { SaveInput } from "../../triggers/avalonSchedules.ts";
 import { LeadMemory } from "../LeadMemory.ts";
+import { emptyLeadMemory } from "../leadMemory.testkit.ts";
 import { markOutside, snapshotSource } from "../OutsideContent.ts";
 import { isOutsideReview, REVIEW_THREAD_PREFIX } from "../outsideReview.ts";
 import { isOutsideTriage, TRIAGE_THREAD_PREFIX } from "../outsideTriage.ts";
@@ -108,7 +118,7 @@ export const mailbox = "rhea@tidewater.example";
 export const supplierPage = "https://freight.example/prices";
 export const pickup = "Pickup changes to Friday.";
 const at = "2026-11-27T12:00:00.000Z";
-const instanceId = ProviderInstanceId.make("journey-script");
+export const instanceId = ProviderInstanceId.make("journey-script");
 const host = Layer.effect(
   ServerConfig,
   Effect.map(ServerConfig, (config) => ({ ...config, devUrl: new URL("http://localhost:5173") })),
@@ -165,7 +175,8 @@ export const journeyLayerWith = (options: JourneyOptions = {}) => {
   const mail = options.mail ?? `google:${mailbox}`;
   return (options.github === undefined ? offlineCatalog : withGitHub(options.github)).pipe(
     Layer.provideMerge(Avalon.layer),
-    Layer.provideMerge(attachmentStore.pipe(Layer.provide(DocumentText.layer))),
+    Layer.provideMerge(attachmentStore),
+    Layer.provideMerge(DocumentText.layer),
     Layer.provideMerge(host),
     Layer.provide(
       ConfigProvider.layer(
@@ -243,6 +254,22 @@ const registrations = Layer.mergeAll(
   HelpersMcp.registration,
 );
 
+const shownPages = Layer.succeed(
+  HtmlRender.HtmlRender,
+  HtmlRender.HtmlRender.of({
+    prepare: (html) => Effect.succeed(html),
+    publish: ({ title, height }) => Effect.succeed({ attachmentId: "journey-page", title, height }),
+    preview: () => Effect.die("No journey renders a screenshot"),
+  }),
+);
+/** T3's own page and browser tools, with no browser connected. */
+const pageRegistrations = Layer.mergeAll(
+  toolkitRegistration(HtmlRenderToolkit, HtmlHandlers.layerRender).pipe(Layer.provide(shownPages)),
+  toolkitRegistration(PreviewStandardToolkit, PreviewHandlers.layerStandard).pipe(
+    Layer.provide(PreviewAutomationBroker.layer),
+  ),
+);
+
 /** The toolkits `lead/layer.ts` registers for a lead, with the kit's web page and tasks. */
 const companyRegistrations = Layer.mergeAll(
   registerToolkit(webTools, webHandlers),
@@ -266,6 +293,7 @@ const companyRegistrations = Layer.mergeAll(
   ),
   Connections.registration,
   HelpersMcp.registration,
+  pageRegistrations,
 );
 
 const githubRegistrations = selected(
@@ -528,6 +556,15 @@ export const company = Effect.fn("test.journeyCompany")(function* (options: Comp
         return { itemId };
       }).pipe(Effect.orDie),
   });
+  // Whether a schedule waits on a card is decided in the service, so a company that serves every
+  // tool runs the real one.
+  const scheduleSaves: SaveInput[] = [];
+  const leadMemory = emptyLeadMemory({
+    orgId,
+    root: NodePath.join(config.stateDir, "journey-memory"),
+    services,
+    saves: scheduleSaves,
+  });
   const http = yield* HttpRouter.toHttpEffect(
     AvalonMcp.endpoint(
       options.toolbox === "company"
@@ -546,7 +583,7 @@ export const company = Effect.fn("test.journeyCompany")(function* (options: Comp
         }),
       ),
       Layer.provide(build.layer),
-      Layer.provide(leadMemoryMock),
+      Layer.provide(options.toolbox === "company" ? leadMemory : leadMemoryMock),
       Layer.provide(Layer.succeedContext(services)),
     ),
   );
@@ -662,6 +699,32 @@ export const company = Effect.fn("test.journeyCompany")(function* (options: Comp
     );
     return steps;
   });
+  /** The MCP endpoint a task the lead handed out is given, and how Avalon's own answers its key. */
+  const taskEndpoint = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const { config } = yield* mcp.issue({
+      threadId,
+      providerInstanceId: instanceId,
+      subagent: true,
+    });
+    const context = yield* Effect.context<never>();
+    const handler = HttpEffect.toWebHandlerWith<
+      never,
+      HttpServerRequest.HttpServerRequest | Scope.Scope
+    >(context)(http);
+    const answer = yield* Effect.promise(() =>
+      handler(
+        new Request(new URL("/avalon/mcp", config.endpoint), {
+          method: "POST",
+          headers: {
+            authorization: config.authorizationHeader,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+        }),
+      ),
+    );
+    return { path: new URL(config.endpoint).pathname, avalonStatus: answer.status };
+  });
   /** The lead on the thread its wake-up runner would open for such a turn. */
   const confine = Effect.fnUntraced(function* <
     Lead extends Effect.Success<ReturnType<typeof agent>>,
@@ -762,11 +825,15 @@ export const company = Effect.fn("test.journeyCompany")(function* (options: Comp
     return connectionId;
   }, Effect.orDie);
   /** A person signs in to their own mailbox, and so their own calendar. */
-  const connectOwnMailbox = Effect.fnUntraced(function* (who: Person, address: string) {
-    mail.addAccount({ provider: "google", address, name: address.split("@")[0]! });
+  const connectOwnMailbox = Effect.fnUntraced(function* (
+    who: Person,
+    address: string,
+    service: "google" | "microsoft" = "google",
+  ) {
+    mail.addAccount({ provider: service, address, name: address.split("@")[0]! });
     const started = yield* connections.mineSignInStart([who], {
       orgId,
-      service: "google",
+      service,
       returnTo: "web",
       another: true,
     });
@@ -791,6 +858,7 @@ export const company = Effect.fn("test.journeyCompany")(function* (options: Comp
       yield* setRepo({ orgId, repo: full_name, watched: watched.includes(full_name) }, 0).pipe(
         Effect.provideContext(services),
       );
+    return watch;
   }, Effect.orDie);
   /** The owner installs Avalon's GitHub App on every repo, or takes it off. */
   const installGitHubApp = Effect.fnUntraced(function* (installed: boolean) {
@@ -815,6 +883,11 @@ export const company = Effect.fn("test.journeyCompany")(function* (options: Comp
           : yield* confine(lead, "shared");
     yield* sql`INSERT INTO avalon_github_handled (org_id, trigger_key, repo, number, agent_id, outcome, at)
       VALUES (${orgId}, ${trigger.key}, ${input.repo}, ${trigger.number}, ${lead.agentId}, 'woke', 0)`;
+    // A review's one post is claimed on its head's row.
+    if (trigger.pull?.headSha !== undefined)
+      yield* sql`INSERT INTO avalon_github_handled (org_id, trigger_key, repo, number, agent_id, outcome, at)
+        VALUES (${orgId}, ${headKey(input.repo, trigger.number, trigger.pull.headSha)}, ${input.repo},
+          ${trigger.number}, ${lead.agentId}, ${GitHubWatch.FIRST_REVIEW_HEAD}, 0)`;
     yield* startAgentWakeup({
       orgId,
       agentId: lead.agentId,
@@ -852,6 +925,7 @@ export const company = Effect.fn("test.journeyCompany")(function* (options: Comp
     agent,
     ask,
     play,
+    taskEndpoint,
     confine,
     join,
     handover,
@@ -869,6 +943,7 @@ export const company = Effect.fn("test.journeyCompany")(function* (options: Comp
     buildStatus: build.status,
     helperTasks: build.helpers,
     savedSchedules,
+    scheduleSaves,
     attachmentsDir: config.attachmentsDir,
   };
 });

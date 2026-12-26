@@ -30,7 +30,6 @@ import {
 } from "../../github/fakeGitHub.ts";
 import * as GitHubWatch from "../../github/GitHubWatch.ts";
 
-const VENDOR_FILE = /^avalon-fake-vendor-([a-z0-9-]+)\.json$/;
 const VENDOR_HOST = /^([a-z0-9-]+)\.vendor\.example$/;
 /** PostHog is the one key preset: its real address answers from the vendor named `posthog`. */
 const PRESET_HOSTS: Readonly<Record<string, string>> = { "mcp.posthog.com": "posthog" };
@@ -48,6 +47,8 @@ const vendorOf = (url: URL) =>
  */
 export const journeyVendors = (stateDir: string) => {
   const fakes = new Map<string, ReturnType<typeof makeFakeTools>>();
+  /** Vendors may serve a tool of the same name: the one just set up is the one being judged. */
+  const latest = new Set<string>();
   const path = (id: string) => NodePath.join(stateDir, `avalon-fake-vendor-${id}.json`);
   const fake = (id: string) => {
     const made = fakes.get(id) ?? makeFakeTools(path(id));
@@ -58,8 +59,11 @@ export const journeyVendors = (stateDir: string) => {
     NodeFS.existsSync(path(id))
       ? (JSON.parse(NodeFS.readFileSync(path(id), "utf8")) as FakeToolsState)
       : { tools: [] };
-  const update = (id: string, change: Partial<FakeToolsState>) =>
+  const update = (id: string, change: Partial<FakeToolsState>) => {
+    latest.delete(id);
+    latest.add(id);
     NodeFS.writeFileSync(path(id), JSON.stringify({ ...read(id), ...change }));
+  };
   return {
     update,
     /** Every call the vendor got: nothing else shows that a held or refused call never left. */
@@ -85,8 +89,8 @@ export const journeyVendors = (stateDir: string) => {
       decide: (request) =>
         Effect.suspend(() => {
           const asked = new Set(request.questions.map((question) => question.id.split(":")[0]));
-          const judged = NodeFS.readdirSync(stateDir)
-            .flatMap((file) => VENDOR_FILE.exec(file)?.[1] ?? [])
+          const judged = [...latest]
+            .toReversed()
             .find((id) => read(id).tools.some((tool) => asked.has(tool.name)));
           return judged === undefined
             ? Effect.fail(new DecisionModelError({ reason: "unavailable" }))
@@ -109,7 +113,7 @@ export const vendorDevFakes = (mail: string): AvalonDevFakesShape => ({
   ),
 });
 
-const OWNER_LOGIN = "rhea-gh";
+export const OWNER_LOGIN = "rhea-gh";
 const APP_ID = "9001";
 
 export interface JourneyGitHubOptions {

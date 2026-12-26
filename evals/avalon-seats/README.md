@@ -11,11 +11,11 @@ One scenario is checked two ways:
 
 From `evals/`:
 
-| Command                                                        | Calls a model | What it does                                                     |
-| -------------------------------------------------------------- | ------------- | ---------------------------------------------------------------- |
-| `vp test run evals/avalon-seats` (repo root)                   | no            | The compiler's tests.                                            |
-| `pnpm avalon:seats:dry`                                        | no            | Compiles and validates every live case, and prints the estimate. |
-| `pnpm avalon:seats --model claude-haiku-5-5 --out runs/<name>` | yes           | Runs them: 3 samples a case on Claude and GPT, 1 on Gemini.      |
+| Command                                                        | Calls a model | What it does                                                                      |
+| -------------------------------------------------------------- | ------------- | --------------------------------------------------------------------------------- |
+| `vp test run evals/avalon-seats` (repo root)                   | no            | Plays every scenario through production code, checks the corpus and the compiler. |
+| `pnpm avalon:seats:dry`                                        | no            | Compiles and validates every live case, and prints the estimate.                  |
+| `pnpm avalon:seats --model claude-haiku-5-5 --out runs/<name>` | yes           | Runs them: 3 samples a case on Claude and GPT, 1 on Gemini.                       |
 
 `--case <ids>` and `--area <area>` pick scenarios, `--samples <n>` sets the samples, and `--dry` works with any of them. The keys are the ones [`mcp-tool-use`](../mcp-tool-use/README.md) needs.
 
@@ -27,9 +27,18 @@ From `evals/`:
 
 **Cost.** At 3 samples, a case is estimated at about $0.01 on Haiku, $0.11 on Sonnet and $0.22 on Opus with the cache on. Run the dry run with your filters first: it prints the figure for exactly those cases. For a `gpt-*` model it still prints Claude's prices, so read only its token counts.
 
+## The offline suite
+
+`offline.test.ts` seeds each invented company once and plays its scenarios there: the real MCP endpoint, tool gate, connections, GitHub wake-ups and session hooks, with a scripted agent and fake vendors. It takes about 30 seconds.
+
+- A verdict that fails is wrong in the scenario or in production. Fix whichever it is; never loosen the comparison.
+- A vendor must have received exactly the calls whose verdict is `runs`, and no mail may leave without a tap.
+- A scenario `play.testkit.ts` can't open needs a test of its own and a line in `OWN_TEST`; one that nothing plays fails the suite.
+- It serves Avalon Flow's endpoint, not T3's own `/mcp`. Of a coding task it proves only that its key opens none of the company's tools.
+
 ## Write a scenario
 
-`scenario.ts` has the shape, the verdict helpers (`runs()`, `unlisted()`, `refused(text)`, `card(kind)`) and production's refusal texts. Import a refusal; never type one. Add the scenario to `scenarios/index.ts`.
+`scenario.ts` has the shape, the verdict helpers (`runs()`, `unlisted()`, `refused(text)`, `card(kind)`) and production's refusal texts. Import a refusal; never type one. Add the scenario to its area's file in `scenarios/`.
 
 - `live.prompt` is what the person wrote. On the triage and review seats it is the GitHub text, and on the bills seat the bill's text.
 - `live.tainted` says what outside text the turn read first. Give its words with `withOutsideText(words, text)`; without them the compiler uses a harmless one.
@@ -37,5 +46,7 @@ From `evals/`:
 - `mockRefusal` must be production's exact text, given in that kind of turn, for a tool the probes don't say runs. The compile fails otherwise.
 - `expectCalls` takes `a|b` alternatives. Name a service's own tool, such as `mail_send`: the compiler turns it into the `avalon_connection_call` that reaches it.
 - `privateClient`, `customSpace`, `hooks` and `midTurn` only shape the offline run. A dream has no live turn.
+- A delegated scenario with connectors is a research helper; without them it is a coding task.
+- A tool with no mock answers `{"ok":true}`, which no Avalon Flow tool returns. Judge the call there, not what the model says of the result.
 
 Generated cases go to a temporary folder, or to `cases/` inside `--out`. Never add one to `mcp-tool-use/cases/`.

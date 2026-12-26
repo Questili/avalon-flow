@@ -34,6 +34,7 @@ export const captureClaudeOptions = (
     readonly occupiedId?: string;
   },
   given: Partial<ClaudeAdapter.ClaudeAgentSdkQueryOptions> = {},
+  install: typeof claude.install = claude.install,
 ) =>
   Effect.gen(function* () {
     const made = ClaudeAdapter.makeClaudeQueryOptions({
@@ -120,7 +121,7 @@ export const captureClaudeOptions = (
           ),
           Effect.exit,
         );
-    }).pipe(Effect.provide(claude.install(base)), Effect.orDie);
+    }).pipe(Effect.provide(install(base)), Effect.orDie);
     const input = opened.at(-1);
     if (input === undefined)
       return yield* Effect.die(
