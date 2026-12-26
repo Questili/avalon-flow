@@ -1670,6 +1670,21 @@ it.effect.each(["bank", "spending"])(
       assert.deepEqual(yield* build.newer(meera, "overview", true), offered);
       assert.deepEqual(yield* build.newer(rhea, space), offered);
 
+      const first = yield* build.takeNewer(meera, { space });
+      if (first._tag !== "draft") throw new Error("another draft is there");
+      assert.isTrue(first.draft.starterUpdate);
+      assert.strictEqual(first.draft.starterRevision, tap.revision);
+      assert.isTrue(
+        (yield* build.draftCards(meera)).find((one) => one.draftId === space)?.starterUpdate,
+      );
+      const retire = { rev: first.draft.rev, savedAt: first.draft.savedAt! };
+      yield* Effect.flip(
+        build.dismissNewer(meera, { ...tap, retire: { ...retire, savedAt: retire.savedAt + 1 } }),
+      );
+      yield* build.dismissNewer(meera, { ...tap, retire });
+      assert.deepEqual(yield* build.newer(meera, "overview", true), {});
+      assert.deepEqual(yield* build.newer(meera, space), offered);
+      assert.isEmpty(yield* build.draftCards(meera));
       const taken = yield* build.takeNewer(rhea, { space });
       if (taken._tag !== "draft") throw new Error("another draft is there");
       assert.deepEqual(taken.draft.problems, []);
@@ -1731,13 +1746,19 @@ const HAD_MORE = patchBody(nowReady("spending"), {
     "\nexamples:\n  - {say: Untrue., today: 2026-12-22, steps: [{expect: {to_pay: 5}}]}\n",
   );
 
-it.effect(
-  "a step, or a field with something in it, stays when a newer ready-made one drops it",
-  () =>
+it.effect.each(["partial", "none"])(
+  "a field with records stays when a newer ready-made Space drops it (fit: %s)",
+  (fit) =>
     Effect.gen(function* () {
       const { build, store, act } = yield* setup(passCheck);
+      const body =
+        fit === "partial"
+          ? HAD_MORE
+          : patchBody(nowReady("spending"), {
+              set: { "kinds.expenses.fields.po": { words: "PO number", type: "text" } },
+            }).body;
       const sources = starterSources().map((one) =>
-        one.space === "spending" ? { ...one, body: HAD_MORE } : one,
+        one.space === "spending" ? { ...one, body } : one,
       );
       const ready = {
         did: "published" as const,
@@ -1757,6 +1778,13 @@ it.effect(
       ]);
       assert.strictEqual(added._tag, "done", JSON.stringify(added));
 
+      if (fit === "none") {
+        const error = yield* Effect.flip(build.takeNewer(rhea, { space: "spending" }));
+        assert.isTrue(error.updateConflict);
+        assert.deepEqual(error.conflicts, { stays: ["“PO number” on expenses"], leaves: [] });
+        assert.isEmpty(yield* build.draftCards(rhea));
+        return;
+      }
       const taken = yield* build.takeNewer(rhea, { space: "spending" });
       if (taken._tag !== "draft") throw new Error("another draft is there");
       const { fields, stages, moves, values } = treeOf(
@@ -1783,6 +1811,16 @@ it.effect(
         rev: taken.draft.rev,
       });
       assert.isEmpty(waiting.problems);
+      assert.isNotEmpty(taken.draft.conflicts?.stays);
+      assert.isUndefined(waiting.starterUpdate);
+      assert.isUndefined(waiting.conflicts);
+      yield* Effect.flip(
+        build.dismissNewer(rhea, {
+          space: "spending",
+          revision: taken.draft.starterRevision!,
+          retire: { rev: waiting.rev, savedAt: waiting.savedAt! },
+        }),
+      );
       assert.strictEqual((yield* build.takeNewer(rhea, { space: "spending" }))._tag, "waits");
       const refused = yield* Effect.flip(
         Tools.draftSpace(owner, { space: "spending", ready: true }),

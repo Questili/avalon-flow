@@ -193,7 +193,6 @@ function Harness(props: {
             problem={null}
             lastUndo={lastUndo}
             onClearUndo={() => setLastUndo(null)}
-            onReview={() => undefined}
             onUndo={async (version, backTo) => {
               await props.onUndo?.(version, backTo);
               setView((prev) => ({ ...prev, name: SAMPLE_VIEW.name, version: prev.version + 1 }));

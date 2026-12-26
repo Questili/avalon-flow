@@ -1,3 +1,4 @@
+import type { AvalonEngineReview } from "@t3tools/client-runtime/avalon/engine/governHooks";
 import type { AvalonClosedDays } from "@t3tools/client-runtime/avalon/avalonDays";
 import type { AvalonEngineAnswer } from "@t3tools/client-runtime/avalon/engine/act";
 import type { AvalonTaskAccessCalls } from "@t3tools/client-runtime/avalon/engine/taskAccess";
@@ -43,6 +44,8 @@ export interface EngineListRead {
 }
 /** What managing a Space needs to know about it. */
 export interface EngineManagePartProps {
+  readonly onLeaveManage?: () => void;
+  readonly reviews?: ReadonlyArray<AvalonEngineReview> | undefined;
   readonly target: AvalonWorkTarget;
   readonly space: AvalonEngineCard;
   readonly zone: string | undefined;
@@ -101,6 +104,7 @@ export interface EngineHost {
   /** Lets in whoever was just given a task and can't open it; a draft has none. */
   readonly letIn?: AvalonTaskAccessCalls;
   /** The Space's own menu; a draft has none. */
+  readonly reviews?: ReadonlyArray<AvalonEngineReview>;
   readonly Manage?: (
     props: EngineManagePartProps & {
       readonly exports: boolean;

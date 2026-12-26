@@ -6,6 +6,12 @@ import { Platform, Pressable, View } from "react-native";
 import { AppBar as NativeAppBar } from "../../../components/ui/AppBar";
 import type { AppBarAction } from "../../../components/ui/AppBar.types";
 import { AppText as Text } from "../../../components/ui/AppText";
+import { Toolbar } from "../../../components/ui/Toolbar";
+import { Menu } from "../../../components/ui/Menu";
+import {
+  menuActionsFromAppBarItems,
+  findAppBarMenuItem,
+} from "../../../components/ui/menuActionItems";
 import type { AvalonBarProps } from "./avalonMenus";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 
@@ -29,6 +35,41 @@ export function AppBar(props: AvalonBarProps) {
       ? { ...item, count: "", accessibilityLabel: m(AVALON_HOST_STATUS_COPY.settingsAttention) }
       : item,
   );
+  const marked = props.menus?.find((menu) => menu.marked);
+  if (marked) {
+    const menu = (
+      <Menu
+        accessible
+        accessibilityRole="button"
+        accessibilityLabel={marked.title}
+        actions={menuActionsFromAppBarItems(marked.items)}
+        onPressAction={({ nativeEvent }) => {
+          const item = findAppBarMenuItem(marked.items, nativeEvent.event);
+          if (item && !item.disabled) item.onPress();
+        }}
+      >
+        <View className="size-11 items-center justify-center android:size-12">
+          <SymbolView
+            name={marked.icon}
+            size={Platform.OS === "ios" ? 25 : 22}
+            tintColorClassName="accent-icon"
+          />
+          <View
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            className="absolute end-1.5 top-1.5 size-2 rounded-full bg-primary"
+          />
+        </View>
+      </Menu>
+    );
+    return (
+      <NativeAppBar
+        {...props}
+        menus={props.menus?.filter((item) => item !== marked) ?? []}
+        trailing={Platform.OS === "ios" ? <Toolbar.Custom>{menu}</Toolbar.Custom> : menu}
+      />
+    );
+  }
   const first = actions.findIndex((item) => item.count !== undefined);
   if (first < 0) return <NativeAppBar {...props} />;
   if (Platform.OS === "ios")

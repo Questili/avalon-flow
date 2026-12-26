@@ -85,6 +85,7 @@ export type AvalonBarChoice =
   | ((BarRow | BarMore) & { readonly icon?: never })
   | BarGroup<AvalonBarChoice>;
 export type AvalonBarMenu = Omit<AppBarMenu, "items"> & {
+  readonly marked?: boolean;
   readonly items: ReadonlyArray<AvalonBarAct> | ReadonlyArray<AvalonBarChoice>;
 };
 export type AvalonBarProps = Omit<AppBarProps, "menus"> & {

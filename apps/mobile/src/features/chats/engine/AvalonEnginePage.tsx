@@ -850,7 +850,14 @@ function Page(
       ? [{ title: gt`Add`, icon: "plus" as const, primary: true, items: addItems }]
       : []),
     ...(moreItems.length > 0
-      ? [{ title: gt`More`, icon: "ellipsis" as const, items: moreItems }]
+      ? [
+          {
+            title: gt`More`,
+            icon: "ellipsis" as const,
+            items: moreItems,
+            marked: props.manage?.some((item) => item.id === "review-update") === true,
+          },
+        ]
       : []),
   ];
   const bar = useEngineSearch(page.space.name, typed, search);

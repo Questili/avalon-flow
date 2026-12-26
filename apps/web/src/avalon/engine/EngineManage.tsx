@@ -1,3 +1,7 @@
+import {
+  AVALON_ENGINE_CHANGE_COPY as COPY,
+  avalonSpaceOrigin,
+} from "@t3tools/client-runtime/avalon/engine/changeCopy";
 import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { useAtomValue } from "@effect/atom-react";
@@ -71,12 +75,14 @@ export function EngineManageMenu(
   /** A Space that only gathers others keeps no records, so mail goes to one of those. */
   const gathers = shown.find((one) => one.space === space.space)?.kinds.length === 0;
   const managed = inside.find((one) => one.space === inner) ?? space;
-  const managing = { ...props, space: managed };
+
   const owner = useAvalonOwnerLevel(props.target.environmentId);
   const [moving, setMoving] = useState<EngineTransferSheet | null>(null);
   const openChange = useOpenEngineChange(props.target);
   const [part, setPart] = useState<Part>("people");
   const [open, setOpen] = useState(false);
+  const managing = { ...props, space: managed, onLeaveManage: () => setOpen(false) };
+  const reviews = owner ? (props.reviews ?? []) : [];
   const trigger = useRef<HTMLButtonElement>(null);
   const show = (next: Part) => {
     setInner(null);
@@ -105,7 +111,15 @@ export function EngineManageMenu(
               aria-label={owner ? gt`Manage ${space.name}` : gt`More for ${space.name}`}
               data-engine-manage
             >
-              <EllipsisIcon />
+              <span className="relative">
+                <EllipsisIcon className="size-4" />
+                {reviews.some((one) => one.update) ? (
+                  <span
+                    aria-hidden
+                    className="absolute -end-1 -top-1 size-1.5 rounded-full bg-primary"
+                  />
+                ) : null}
+              </span>
             </Button>
           }
         />
@@ -126,6 +140,15 @@ export function EngineManageMenu(
           {totals !== undefined && (owner || imports || props.exports) ? <MenuSeparator /> : null}
           {owner ? (
             <>
+              {reviews.map((one) => (
+                <MenuItem
+                  key={one.update ? "update" : "draft"}
+                  onClick={() => openChange(one.space, one.made)}
+                >
+                  <ACTION_ICONS.edit />
+                  {m(one.update ? COPY.reviewUpdate : COPY.reviewDraft)}
+                </MenuItem>
+              ))}
               <MenuItem onClick={() => show("people")}>
                 <UsersRoundIcon />
                 {names.people}
@@ -168,7 +191,14 @@ export function EngineManageMenu(
           <SheetPopup side="right" finalFocus={trigger} className="max-w-xl">
             <SheetHeader>
               <SheetTitle className="me-8 wrap-anywhere">{gt`Manage ${managed.name}`}</SheetTitle>
-              <SheetDescription>{m(AVALON_ENGINE_MANAGE_COPY.onlyOwnersSeeThis)}</SheetDescription>
+              <SheetDescription>
+                {[
+                  avalonSpaceOrigin(m, managed.readyMade),
+                  m(AVALON_ENGINE_MANAGE_COPY.onlyOwnersSeeThis),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </SheetDescription>
               {managed === space ? null : (
                 <Button
                   size="sm"

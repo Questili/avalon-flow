@@ -3,6 +3,9 @@ import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { useAvalonCheckOnArrival } from "@t3tools/client-runtime/avalon/engine/adjustForm";
 import {
   AVALON_ENGINE_CHANGE_COPY,
+  avalonCheckProblem,
+  avalonUpdateAsk,
+  avalonUpdateConflicts,
   avalonWentBackSays,
 } from "@t3tools/client-runtime/avalon/engine/changeCopy";
 import {
@@ -23,9 +26,12 @@ import { useAvalonWorkDirectory, type AvalonWorkTarget } from "../state/useAvalo
 import { retryAvalonAccess } from "../state/avalonClient";
 import { EngineChangeWaits, EnginePublish } from "./EngineChangeCard";
 import { engineChangeGap } from "./engineDraftWays";
-import { EngineChangeNotice } from "./govern/EngineGovernParts";
-import { useAvalonEngineRestore } from "./govern/useAvalonEngineGovern";
-import { sayAvalonEngineDone, useAvalonEngineDraft } from "./useAvalonEngine";
+import { Sheet } from "../../../components/ui/Sheet";
+import { SheetScrollView } from "../../../components/ui/SheetScrollView";
+import { sayAvalonEngineDone } from "./engineDone";
+import { EngineNewerOffer } from "./govern/EngineNewerReady";
+import { useAvalonEngineNewer, useAvalonEngineRestore } from "./govern/useAvalonEngineGovern";
+import { useAvalonEngineDraft } from "./useAvalonEngine";
 import {
   useAvalonEngineDraftStudio,
   useAvalonEngineDraftWatch,
@@ -37,20 +43,50 @@ interface EngineChangeProps {
   readonly target: AvalonWorkTarget;
   readonly space: Pick<AvalonEngineCard, "space" | "name">;
   readonly online: boolean;
-  /** Its card is open on the one saved then, 0 for whichever there is, null while it is put away. */
-  readonly open: number | null;
-  readonly onOpen: (open: boolean) => void;
+  /** An offer, the change Settings just saved, or 0 for the current draft. */
+  readonly open: number | "offer";
+  readonly onClose: () => void;
   /** Live, with Spaces nobody has been given yet. */
   readonly onLive: (asks: ReadonlyArray<string> | undefined) => void;
 }
 
-/** A change to a live Space that waits for its owner: one line above its records, then its card. */
 export function EngineChange(props: EngineChangeProps) {
-  if (props.open !== null) return <EngineChangeCard {...props} made={props.open} />;
-  return <EngineChangeNotice review={() => props.onOpen(true)} />;
+  const m = useMessages();
+  const [made, setMade] = useState(props.open);
+  const update = useAvalonEngineNewer(props.target, made === "offer" ? props.space.space : null);
+  const offer = made === "offer" && !update.starter;
+  const title = m(
+    offer
+      ? AVALON_ENGINE_CHANGE_COPY.offer(props.space.name)
+      : AVALON_ENGINE_CHANGE_COPY.changesIn(props.space.name),
+  );
+  const content = offer ? (
+    <EngineNewerOffer
+      target={props.target}
+      name={props.space.name}
+      online={props.online}
+      update={update}
+      onTaken={setMade}
+      onClose={props.onClose}
+    />
+  ) : (
+    <EngineChangeCard {...props} made={made === "offer" ? 0 : made} update={update} />
+  );
+  return (
+    <Sheet title={title} onClose={props.onClose} dismissDisabled={update.busy}>
+      <SheetScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 16, gap: 16 }}>
+        {content}
+      </SheetScrollView>
+    </Sheet>
+  );
 }
 
-function EngineChangeCard(props: EngineChangeProps & { readonly made: number }) {
+function EngineChangeCard(
+  props: EngineChangeProps & {
+    readonly made: number;
+    readonly update: ReturnType<typeof useAvalonEngineNewer>;
+  },
+) {
   const { target, space, online } = props;
   const m = useMessages();
   const navigation = useNavigation();
@@ -71,6 +107,7 @@ function EngineChangeCard(props: EngineChangeProps & { readonly made: number }) 
   const [refused, setRefused] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
   const check = () => {
+    props.update.clear();
     publish.clear();
     read.check();
   };
@@ -86,8 +123,7 @@ function EngineChangeCard(props: EngineChangeProps & { readonly made: number }) 
     const { say, retry } = engineChangeGap(m, read.draft);
     return (
       <EngineChangeWaits
-        name={space.name}
-        outs={{ by: null, onLater: () => props.onOpen(false), onDiscard: null }}
+        outs={{ by: null, onClose: props.onClose, onDiscard: null }}
         online={online}
         busy={retrying}
         say={say}
@@ -96,6 +132,7 @@ function EngineChangeCard(props: EngineChangeProps & { readonly made: number }) 
             ? {
                 label: m(AVALON_RETRY),
                 run: () => {
+                  props.update.clear();
                   setRetrying(true);
                   retryAvalonAccess(target.environmentId);
                   void read.refresh().finally(() => setRetrying(false));
@@ -106,13 +143,22 @@ function EngineChangeCard(props: EngineChangeProps & { readonly made: number }) 
       />
     );
   }
-  // Live by now: its line over the records goes with the next list of what waits.
-  if (view === null || view.over === null || view.live === true) return null;
+  if (view === null || view.over === null || view.live === true)
+    return (
+      <EngineChangeWaits
+        outs={{ by: null, onClose: props.onClose, onDiscard: null }}
+        online
+        busy={false}
+        say={m(AVALON_ENGINE_CHANGE_COPY.sameAsLive)}
+      />
+    );
 
   const { over, rev } = view;
-  const busy = publish.busy || read.discarding;
+  const starter = view.starterUpdate === true;
+  const conflicts = avalonUpdateConflicts(view);
+  const busy = publish.busy || read.discarding || props.update.busy;
   const said = studio._tag === "ready" ? studio.value : null;
-  const problem = publish.problem ?? read.problem;
+  const problem = props.update.problem ?? publish.problem ?? read.problem;
   const put = async (card: AvalonEnginePublishCard, why: string | undefined) => {
     const done = await publish.publish(card, why);
     if (!done.ok) {
@@ -145,25 +191,37 @@ function EngineChangeCard(props: EngineChangeProps & { readonly made: number }) 
       return Dialog.alert(why);
     }
     avalonHaptics.success();
-    props.onOpen(false);
+    props.onClose();
+  };
+  const keep = async () => {
+    if (await props.update.keep(view)) {
+      read.refreshShown();
+      props.onClose();
+    } else read.refresh();
   };
   const { savedBy = null } = said ?? {};
   const outs = {
     by:
-      savedBy === null || names.me == null || savedBy.id === names.me
+      starter || savedBy === null || names.me == null || savedBy.id === names.me
         ? null
         : m(AVALON_ENGINE_CHANGE_COPY.by(savedBy.name)),
-    onLater: () => props.onOpen(false),
-    onDiscard: read.mayDiscard
-      ? () =>
-          void Dialog.confirm({
-            title: m(AVALON_DRAFT_DISCARD.titleChanges),
-            message: m(AVALON_DRAFT_DISCARD.detail),
-            confirmText: m(AVALON_DRAFT_DISCARD.action),
-            destructive: true,
-            onConfirm: () => void discard(),
-          })
-      : null,
+    onClose: props.onClose,
+    starter,
+    askProblem: conflicts && chief ? chief.problem : null,
+    onAsk:
+      conflicts && chief ? () => chief.ask(avalonUpdateAsk(m, space.name, conflicts)) : undefined,
+    onKeep: starter && props.update.mayDismiss && read.mayDiscard ? () => void keep() : undefined,
+    onDiscard:
+      !starter && read.mayDiscard
+        ? () =>
+            void Dialog.confirm({
+              title: m(AVALON_DRAFT_DISCARD.titleChanges),
+              message: m(AVALON_DRAFT_DISCARD.detail),
+              confirmText: m(AVALON_ENGINE_CHANGE_COPY.discardDraft),
+              destructive: true,
+              onConfirm: () => void discard(),
+            })
+        : null,
   };
   if (view.card !== null && !read.checking) {
     const moved = refused !== null && refused !== view.card.checkId;
@@ -186,24 +244,28 @@ function EngineChangeCard(props: EngineChangeProps & { readonly made: number }) 
   const isChecking = read.checking || (problem === null && !isWrong);
   return (
     <EngineChangeWaits
-      name={space.name}
       outs={outs}
       online={online}
       busy={busy || (isWrong && chief?.busy === true)}
       {...(isChecking
         ? { say: m(AVALON_ENGINE_CHANGE_COPY.checking), checked: read.checked }
-        : isWrong
+        : starter
           ? {
-              say: m(AVALON_ENGINE_CHANGE_COPY.wrong),
-              act:
-                chief === null
-                  ? undefined
-                  : {
-                      label: m(AVALON_READY_MADE_COPY.send),
-                      run: () => chief.ask(avalonDraftFixAsk(m, space.name)),
-                    },
+              say: problem ?? avalonCheckProblem(m, view),
+              act: { label: m(AVALON_RETRY), run: check },
             }
-          : { say: problem ?? "", act: { label: m(AVALON_RETRY), run: check } })}
+          : isWrong
+            ? {
+                say: m(AVALON_ENGINE_CHANGE_COPY.wrong),
+                act:
+                  chief === null
+                    ? undefined
+                    : {
+                        label: m(AVALON_READY_MADE_COPY.send),
+                        run: () => chief.ask(avalonDraftFixAsk(m, space.name)),
+                      },
+              }
+            : { say: problem ?? "", act: { label: m(AVALON_RETRY), run: check } })}
     />
   );
 }

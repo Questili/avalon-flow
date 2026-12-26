@@ -61,6 +61,7 @@ import { eyes, fieldFor, type State } from "../engine.ts";
 import { withAlso, withHeldRoles } from "../roles.ts";
 import { iconOf } from "../service/icons.ts";
 import { ensureNotesSchema, insertNoteRow, markNoteRemoved } from "../notes/store.ts";
+import { drawSpaces } from "../service/pageBuilder.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
 import { spaceStore } from "../service/SpaceRecords.ts";
 import { starterSources } from "../starters/starters.ts";
@@ -421,6 +422,19 @@ const small = (lines: ReadonlyArray<string>) => {
     lines.join(" / "),
   );
 };
+it.effect("a custom Clients Space does not inherit the starter origin from its id", () =>
+  Effect.gen(function* () {
+    const cards = yield* drawSpaces({
+      store,
+      org: orgId,
+      who: { id: rhea, owner: true, roles: [] },
+      today: "2026-12-22",
+      people: () => Effect.succeed(new Map()),
+    });
+    assert.isFalse(cards.find((card) => card.space === "clients")?.readyMade);
+  }),
+);
+
 it.effect("an agent builds, fixes and uses a Space from the tools' answers alone", () =>
   Effect.gen(function* () {
     yield* seed;

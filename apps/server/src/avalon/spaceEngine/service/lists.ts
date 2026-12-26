@@ -11,6 +11,8 @@ import {
 import * as Effect from "effect/Effect";
 import type { SqlError } from "effect/sql/SqlError";
 import { ANY, type C, type CList, type T } from "../lang.ts";
+import { goesByOf } from "../build/goesBy.ts";
+import { isStarter } from "../starters/starters.ts";
 import { knows } from "../sight.ts";
 import type { Company, ListAnswer, Raw, RawRow, SpaceStore, Who } from "../types.ts";
 import { holdersOf, outlinesFor, type SpaceOutline } from "./compose.ts";
@@ -165,6 +167,21 @@ export const takesRows = ({ screens }: SpaceOutline, kind: string) =>
         return block?.list === kind || block?.buttons?.includes(`add ${kind}`) === true;
       }),
   );
+
+// Only cards returned to the client need lineage. A publish replaces the sources array.
+const origins = new WeakMap<Company["sources"], Map<string, boolean>>();
+export const withOrigin = Effect.fnUntraced(function* (room: Room, card: AvalonEngineCard) {
+  const { space, version } = card;
+  if (!isStarter(space)) return { ...card, readyMade: false };
+  const { sources } = room.company;
+  const known = origins.get(sources) ?? new Map<string, boolean>();
+  if (!known.has(space)) {
+    const versions = yield* room.store.versions(room.org, space);
+    known.set(space, (yield* goesByOf(space, versions, version)) !== undefined);
+    origins.set(sources, known);
+  }
+  return { ...card, readyMade: known.get(space) };
+});
 
 export const cardOf = (
   room: Room,

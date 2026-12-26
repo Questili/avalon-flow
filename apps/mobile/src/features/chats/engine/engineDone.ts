@@ -66,6 +66,7 @@ export const sayAvalonEngineDone = (
   const lifetime = place.space === undefined ? 2 * AVALON_UNDO_MS : AVALON_UNDO_MS;
   forget = avalonSchedule(() => dismissAvalonEngineDone(at), lifetime);
   registry.set(avalonEngineDoneAtom, { ...place, text, brief, back, at, added });
+  return at;
 };
 
 /** History can take back a change after its toast expires. Only a later notice here takes priority. */

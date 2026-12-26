@@ -154,7 +154,10 @@ export class SpaceBuilding extends Context.Service<
     ) => Answer<AvalonEngineNewer>;
     readonly dismissNewer: (
       asker: SpaceAsker,
-      input: OneSpace & { readonly revision: string },
+      input: OneSpace & {
+        readonly revision: string;
+        readonly retire?: { readonly rev: number; readonly savedAt: number } | undefined;
+      },
     ) => Answer<void>;
     readonly takeNewer: (
       asker: SpaceAsker,

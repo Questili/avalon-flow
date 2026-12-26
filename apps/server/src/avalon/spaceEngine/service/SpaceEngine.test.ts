@@ -1265,6 +1265,7 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
         // Opening a record from overview uses its home Space's record screen.
         const openedInv = yield* page("rhea", "overview", openInv);
         assert.strictEqual(openedInv.space.space, "invoices");
+        assert.isTrue(openedInv.space.readyMade);
         assert.strictEqual(openedInv.about?.row.id, openInv);
 
         // Next 30 days screen draws coming in, going out and renewing together.

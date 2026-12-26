@@ -53,6 +53,7 @@ import {
   homeOf,
   figureRef,
   cardOf,
+  withOrigin,
   blocksOf,
   listsFor,
   plainColumns,
@@ -624,7 +625,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
     ...(about === undefined ? [] : [about.kind]),
   ])!;
   const page: AvalonEnginePageView = {
-    space: spaceCard,
+    space: yield* withOrigin(room, spaceCard),
     screen: {
       id: screen,
       title:
@@ -682,7 +683,7 @@ export const drawList = Effect.fn("SpacePages.drawList")(function* (
 });
 export const drawSpaces = Effect.fn("SpacePages.drawSpaces")(function* (drawing: Drawing) {
   const room = yield* begin(drawing);
-  return room.outlines
+  const cards = room.outlines
     .filter((outline) => !room.holders.has(outline.space))
     .flatMap((outline) => {
       const card = cardOf(room, outline);
@@ -694,6 +695,7 @@ export const drawSpaces = Effect.fn("SpacePages.drawSpaces")(function* (drawing:
       const inside = parts.filter((part) => part.inside !== undefined);
       return card === undefined || saysNoMore(room, outline, parts) ? inside : [card, ...inside];
     });
+  return yield* Effect.forEach(cards, (card) => withOrigin(room, card));
 });
 
 /** A holder with no records of its own only repeats its part to someone who can open just that one. */

@@ -110,13 +110,14 @@ it("keeps Tasks Undo off Projects and protects the next notice from a late swipe
       engineDoneHere(appAtomRegistry.get(avalonEngineDoneAtom), target, space);
     const tasks = { ...target, space: "tasks" };
     const restore = Promise.withResolvers<string | null>();
-    sayAvalonEngineDone(tasks, "Tasks updated", () => restore.promise);
+    const at = sayAvalonEngineDone(tasks, "Tasks updated", () => restore.promise);
     const first = read("tasks")!;
+    expect(first.at).toBe(at);
     expect(read("projects")).toBeNull();
     expect(read()).toBeNull();
     const undo = first.back!();
     sayAvalonEngineDone({ ...target, space: "projects" }, "Projects updated", null);
-    dismissAvalonEngineDone(first.at);
+    dismissAvalonEngineDone(at);
     restore.resolve("Tasks restored");
     await undo;
     expect(read("projects")?.text).toBe("Projects updated");
