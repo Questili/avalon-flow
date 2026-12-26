@@ -16,9 +16,13 @@ import { agentFenceSwitchedOn } from "./switch.ts";
 /** The server's one AgentFence, shared by Avalon's services and the agent scope below. */
 export const fenceLayer = agentFenceLayer();
 
-/** OpenCode and ACP have no dedicated credential proxy. Never borrow a model vendor's sign-in. */
+/** A registry agent never borrows a first-party sign-in. */
 export const agentFenceProvider = (driver: string): AgentFenceProviderId =>
-  driver === "claudeAgent" ? "claude" : driver === "codex" ? "codex" : "none";
+  driver === "claudeAgent"
+    ? "claude"
+    : driver === "codex" || driver === "opencode" || driver === "antigravity"
+      ? driver
+      : "none";
 
 /**
  * The fence an Avalon session's provider process starts in (`AvalonSessionPlan.fence`), set by the

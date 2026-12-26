@@ -1,3 +1,4 @@
+import { accountCopy, useProviderAccount } from "@t3tools/client-runtime/avalon/providerAccount";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useMessages, T, useGT, Var } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
@@ -8,6 +9,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthProvidersManageScope,
+  avalonAgentDriverAllowed,
   isManagedDriverAllowed,
   PROVIDER_DISPLAY_NAMES,
   type ProviderAuthResponse,
@@ -99,22 +101,32 @@ function EnvironmentProviders({
   readonly environment: SettingsTarget;
   readonly providers: ReadonlyArray<ServerProvider>;
 }) {
-  const accounts = providers.filter(canManageProvider);
+  const only = environment.serverConfig.managedPolicy?.limits?.apiKeyOnly === true;
+  const accounts = providers.filter(
+    (provider) =>
+      canManageProvider(provider) || (only && avalonAgentDriverAllowed(provider.driver, true)),
+  );
   // Claude on an older server has no in-app sign-in; each account is its own instance on a signed-in config folder.
   const claudeAccounts = providers.filter(
-    (provider) => provider.driver === CLAUDE_DRIVER && !canManageProvider(provider),
+    (provider) => provider.driver === CLAUDE_DRIVER && !only && !canManageProvider(provider),
   );
   const canAddClaude =
-    !AVALON_ONLY && isManagedDriverAllowed(environment.serverConfig.managedPolicy, CLAUDE_DRIVER);
+    !only &&
+    !AVALON_ONLY &&
+    isManagedDriverAllowed(environment.serverConfig.managedPolicy, CLAUDE_DRIVER);
   return (
     <>
       {accounts.map((provider, index) => (
-        <ProviderAccount
-          key={provider.instanceId}
-          environment={environment}
-          provider={provider}
-          divider={index > 0}
-        />
+        <View key={provider.instanceId}>
+          {provider.setup?.apiKey || (only && avalonAgentDriverAllowed(provider.driver, true)) ? (
+            <KeyAccount environment={environment} provider={provider} />
+          ) : null}
+          {(!only || !avalonAgentDriverAllowed(provider.driver, true)) &&
+          (!provider.setup?.apiKey ||
+            (provider.enabled && provider.installed && provider.setup.canAuthenticate)) ? (
+            <ProviderAccount environment={environment} provider={provider} divider={index > 0} />
+          ) : null}
+        </View>
       ))}
       {accounts.length === 0 && claudeAccounts.length === 0 ? (
         <Text className="p-4 text-foreground-muted">
@@ -146,7 +158,9 @@ function managedProviders(
 
 function canManageProvider(provider: ServerProvider) {
   return Boolean(
-    provider.setup?.canAuthenticate || (provider.driver === "acpRegistry" && provider.installed),
+    provider.setup?.apiKey ||
+    provider.setup?.canAuthenticate ||
+    (provider.driver === "acpRegistry" && provider.installed),
   );
 }
 
@@ -606,5 +620,96 @@ function ProviderAccountSummary({
     >
       {content}
     </Pressable>
+  );
+}
+
+function KeyAccount({
+  environment,
+  provider,
+}: {
+  readonly environment: SettingsTarget;
+  readonly provider: ServerProvider;
+}) {
+  const m = useMessages();
+  const account = useProviderAccount(
+    serverEnvironment,
+    environment.environmentId,
+    provider,
+    environment.serverConfig.settings.providerInstances[provider.instanceId],
+  );
+  const name = provider.displayName ?? PROVIDER_DISPLAY_NAMES[provider.driver] ?? provider.driver;
+  const { run, busy, error, configured, ready, installing } = account;
+
+  return (
+    <View className="gap-2 px-4 py-3">
+      <Text className="text-base text-foreground">{name}</Text>
+      {!provider.enabled ? (
+        <ControlPill
+          label={m(accountCopy.enable)}
+          disabled={busy}
+          onPress={() => void run("enable")}
+        />
+      ) : !provider.installed ? (
+        provider.setup?.canInstall ? (
+          <ControlPill
+            label={m(installing ? accountCopy.installing : accountCopy.install)}
+            disabled={busy}
+            onPress={() => void run("install")}
+          />
+        ) : (
+          <Text className="text-foreground-muted">{m(accountCopy.unavailable)}</Text>
+        )
+      ) : (
+        <>
+          <TextInput
+            className="rounded-lg border border-border-subtle px-3 py-2 text-base text-foreground"
+            autoCorrect={false}
+            autoCapitalize="none"
+            autoComplete="off"
+            secureTextEntry
+            editable={!busy}
+            accessibilityLabel={m(accountCopy.key)}
+            placeholder={account.hasKey ? "••••••••" : m(accountCopy.key)}
+            value={account.key}
+            onChangeText={account.setKey}
+          />
+          <TextInput
+            className="rounded-lg border border-border-subtle px-3 py-2 text-base text-foreground"
+            autoCorrect={false}
+            autoCapitalize="none"
+            keyboardType="url"
+            editable={!busy}
+            accessibilityLabel={m(accountCopy.url)}
+            placeholder={m(accountCopy.url)}
+            value={account.url}
+            onChangeText={account.setEndpoint}
+          />
+          <View className="flex-row flex-wrap gap-2">
+            <ControlPill
+              label={m(accountCopy.save)}
+              disabled={!account.canSave}
+              onPress={() => void run("save")}
+            />
+            {account.hasKey ? (
+              <ControlPill
+                label={m(accountCopy.remove)}
+                disabled={busy}
+                onPress={() => void run("remove")}
+              />
+            ) : null}
+            {configured && !ready ? (
+              <ControlPill
+                label={m(accountCopy.connect)}
+                disabled={busy}
+                onPress={() => void run("connect")}
+              />
+            ) : null}
+          </View>
+        </>
+      )}
+      {error || account.installMessage ? (
+        <Text className="text-foreground-muted">{error ? m(error) : account.installMessage}</Text>
+      ) : null}
+    </View>
   );
 }

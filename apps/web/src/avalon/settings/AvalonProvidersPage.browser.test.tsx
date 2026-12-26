@@ -1,0 +1,174 @@
+import { RegistryProvider } from "@effect/atom-react";
+import { AsyncResult, Atom } from "effect/reactivity";
+import * as Effect from "effect/Effect";
+import { serverEnvironment } from "../../state/server";
+import { environmentSession } from "../../state/session";
+import { DEFAULT_SERVER_SETTINGS, type AuthSessionState } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ServerProvider,
+} from "@t3tools/contracts";
+import { expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
+import { render } from "../../../test/render";
+import type { EnvironmentPresentation } from "../../state/environments";
+import { AvalonProvidersPage } from "./AvalonProvidersPage";
+
+const providers = ["claudeAgent", "codex", "antigravity", "opencode"].map(
+  (driver): ServerProvider => ({
+    instanceId: ProviderInstanceId.make(driver),
+    driver: ProviderDriverKind.make(driver),
+    enabled: driver !== "antigravity",
+    installed: driver !== "opencode",
+    version: null,
+    status: "warning",
+    auth: { status: "unauthenticated" },
+    checkedAt: "2026-10-01T00:00:00.000Z",
+    models: [],
+    slashCommands: [],
+    skills: [],
+    // A cached snapshot from before the host policy changed can still offer sign-in.
+    setup: { canInstall: true, canAuthenticate: true, apiKey: "optional", fenced: true },
+  }),
+);
+const environmentId = EnvironmentId.make("remote");
+const environment = {
+  environmentId,
+  label: "Remote",
+  serverConfig: {
+    managedPolicy: { organization: "Test", lockedSettings: [], limits: { apiKeyOnly: true } },
+  },
+  connection: { phase: "connected" },
+} as unknown as EnvironmentPresentation;
+
+function setup(manage: boolean) {
+  const session: AuthSessionState = {
+    authenticated: true,
+    scopes: manage ? ["providers:manage"] : [],
+    auth: {
+      policy: "loopback-browser",
+      bootstrapMethods: [],
+      sessionMethods: [],
+      sessionCookieName: "test-session",
+    },
+  };
+  const spies = new DisposableStack();
+  spies.use(
+    vi
+      .spyOn(environmentSession, "sessionStateAtom")
+      .mockReturnValue(Atom.make(AsyncResult.success(session))),
+  );
+  spies.use(
+    vi.spyOn(serverEnvironment, "providersValueAtom").mockReturnValue(Atom.make(providers)),
+  );
+  spies.use(
+    vi
+      .spyOn(serverEnvironment, "providerInstallState")
+      .mockReturnValue(Atom.make(AsyncResult.initial())),
+  );
+  return spies;
+}
+
+function page() {
+  return (
+    <RegistryProvider
+      initialValues={[
+        Atom.initialValue(
+          serverEnvironment.configValueAtom(environmentId),
+          environment.serverConfig,
+        ),
+        Atom.initialValue(
+          serverEnvironment.settingsValueAtom(environmentId),
+          DEFAULT_SERVER_SETTINGS,
+        ),
+      ]}
+    >
+      <AvalonProvidersPage environment={environment} />
+    </RegistryProvider>
+  );
+}
+
+it("lets the owner install, enable and save a key without exposing subscription sign-in", async () => {
+  using _state = setup(true);
+  using install = vi.spyOn(serverEnvironment.startProviderInstall, "run").mockReturnValue(
+    Effect.succeed({
+      driver: ProviderDriverKind.make("opencode"),
+      operationId: "install",
+      phase: "downloading",
+      downloadedBytes: 0,
+      totalBytes: null,
+      version: null,
+      installedVersion: null,
+      canRemove: false,
+      message: null,
+    }),
+  );
+  using mutate = vi
+    .spyOn(serverEnvironment.mutateProviderInstance, "run")
+    .mockReturnValue(Effect.succeed(DEFAULT_SERVER_SETTINGS));
+  await using screen = await render(page());
+  await expect.element(screen.getByRole("button", { name: "Sign in" })).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Install" }).click();
+  expect(install).toHaveBeenCalledWith(expect.anything(), {
+    environmentId,
+    input: { instanceId: "opencode" },
+  });
+  await screen.getByRole("button", { name: "Turn on" }).click();
+  expect(mutate).toHaveBeenCalledWith(expect.anything(), {
+    environmentId,
+    input: {
+      patch: {},
+      providerInstanceMutation: {
+        operation: "upsert",
+        instanceId: ProviderInstanceId.make("antigravity"),
+        instance: { driver: ProviderDriverKind.make("antigravity"), enabled: true },
+      },
+    },
+  });
+  const url = screen.getByLabelText("Custom base URL (optional)").first();
+  const key = screen.getByLabelText("API key").first();
+  await expect.element(key).toHaveAttribute("type", "password");
+  await userEvent.fill(key, "fake-test-key");
+  await userEvent.fill(url, "http://example.test/v1");
+  const save = screen.getByRole("button", { name: "Save" }).first();
+  await expect.element(save).toBeDisabled();
+  await userEvent.fill(url, "https://gateway.example.test:8443");
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("Use an HTTPS URL with a public domain name on port 443.");
+  await expect.element(save).toBeDisabled();
+  await userEvent.fill(url, "https://example.test/v1");
+  await save.click();
+  await expect.element(key).toHaveValue("");
+  expect(mutate).toHaveBeenLastCalledWith(expect.anything(), {
+    environmentId,
+    input: {
+      patch: {},
+      providerInstanceMutation: {
+        operation: "upsert",
+        instanceId: "claudeAgent",
+        instance: {
+          driver: "claudeAgent",
+          environment: [
+            { name: "AVALON_PROVIDER_API_KEY", value: "fake-test-key", sensitive: true },
+            {
+              name: "AVALON_PROVIDER_BASE_URL",
+              value: "https://example.test/v1",
+              sensitive: false,
+            },
+          ],
+        },
+      },
+    },
+  });
+});
+
+it("keeps provider changes out of read-only sessions", async () => {
+  using _state = setup(false);
+  await using screen = await render(page());
+  await expect.element(screen.getByText("Not installed")).toBeInTheDocument();
+  await expect.element(screen.getByRole("button")).not.toBeInTheDocument();
+  await expect.element(screen.getByLabelText("API key")).not.toBeInTheDocument();
+});

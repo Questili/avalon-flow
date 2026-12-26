@@ -117,7 +117,9 @@ describe("Avalon agent scope", () => {
   it("names only the sign-in lists the runner knows", () => {
     assert.strictEqual(agentFenceProvider("claudeAgent"), "claude");
     assert.strictEqual(agentFenceProvider("codex"), "codex");
-    for (const driver of ["acpRegistry", "antigravity", "cursor", "opencode"])
+    assert.strictEqual(agentFenceProvider("antigravity"), "antigravity");
+    assert.strictEqual(agentFenceProvider("opencode"), "opencode");
+    for (const driver of ["acpRegistry", "cursor"])
       assert.strictEqual(agentFenceProvider(driver), "none");
   });
 
@@ -274,7 +276,7 @@ describe("Avalon provider hooks fence a delegated launch", () => {
         ),
         "connect",
       );
-      assert.deepStrictEqual(fenced, [{ thread, run: thread, provider: "none" }]);
+      assert.deepStrictEqual(fenced, [{ thread, run: thread, provider: "opencode" }]);
       const bypass = shape.connect(() => Effect.succeed(connection));
       assert.match((yield* bypass(input).pipe(Effect.flip)).detail, /agent fence is on/);
     }).pipe(Effect.provide(hooks(opencode.install(Layer.empty))), host),

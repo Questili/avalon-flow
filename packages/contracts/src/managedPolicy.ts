@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
+import { supportsAvalonApiKey } from "./avalonProviders.ts";
 import { CliArgsString, isNonBlank, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ProviderDriverKind, ProviderInstanceEnvironmentVariableName } from "./providerInstance.ts";
 import { isRuntimeModeAbove, RuntimeMode } from "./providerPolicy.ts";
@@ -68,11 +69,12 @@ export type ManagedPolicyClient = typeof ManagedPolicyClient.Type;
 
 /**
  * Restrictions that are not settings: users cannot opt out of them anywhere. For the boolean
- * capabilities, omitted means allowed and only `false` restricts.
+ * capabilities, omitted means allowed. The apiKeyOnly requirement is opt-in.
  */
 export const ManagedPolicyLimits = Schema.Struct({
   /** The broadest runtime mode any thread may be created in, switched to, or run turns in. */
   maxRuntimeMode: Schema.optionalKey(RuntimeMode),
+  apiKeyOnly: Schema.optionalKey(Schema.Boolean),
   /** Clients the server accepts. Without `remote`, nothing off this machine can pair. */
   clients: Schema.optionalKey(Schema.NonEmptyArray(ManagedPolicyClient)),
   /** `false` turns T3 Connect off and unlinks this machine. */
@@ -95,6 +97,7 @@ export type ManagedPolicyLimits = typeof ManagedPolicyLimits.Type;
 /** The limits clients see: what the server enforces, which can be broader than the file says. */
 export const ManagedPolicySummaryLimits = Schema.Struct({
   maxRuntimeMode: Schema.optionalKey(RuntimeMode),
+  apiKeyOnly: Schema.optionalKey(Schema.Boolean),
   clients: Schema.optionalKey(Schema.NonEmptyArray(ManagedPolicyClient)),
   /** `false` also when `clients` leaves out `remote`, since Connect is remote access. */
   connect: Schema.optionalKey(Schema.Boolean),
@@ -254,6 +257,7 @@ export function isManagedDriverAllowed(
   summary: ManagedPolicySummary | undefined,
   driver: ProviderDriverKind,
 ): boolean {
+  if (summary?.limits?.apiKeyOnly && !supportsAvalonApiKey(driver)) return false;
   const allowed = summary?.limits?.providers?.allowedDrivers;
   return allowed === undefined || allowed.includes(driver);
 }

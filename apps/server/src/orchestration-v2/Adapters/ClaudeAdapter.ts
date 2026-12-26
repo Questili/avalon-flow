@@ -119,6 +119,7 @@ import { AgentScope, createScopeStopper } from "@t3tools/shared/AgentScope";
 import * as LaunchedChild from "../../process/launchedChild.ts";
 import * as ProviderProcesses from "../../process/providerProcesses.ts";
 import * as SpawnWorker from "../../process/SpawnWorker.ts";
+import { providerThreadEnvironment } from "../../avalon/lead/turn/providers/apiKeys.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { applyClaudePromptEffortPrefix, SLASH_COMMAND_PATTERN } from "@t3tools/shared/model";
 import { quoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
@@ -3130,6 +3131,7 @@ export function makeClaudeQueryOptions(input: {
       ? { pathToClaudeCodeExecutable: input.settings.binaryPath }
       : {}),
     ...(environment === undefined ? {} : { env: environment }),
+    ...(environment?.AVALON_PROVIDER_KEY_MODE === "1" ? { settingSources: [] } : {}),
     ...(input.mcpServers === undefined ? {} : { mcpServers: input.mcpServers }),
     systemPrompt: {
       type: "preset" as const,
@@ -16292,10 +16294,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             promptSuggestions,
             ...(sdkSettings === undefined ? {} : { sdkSettings }),
             environment: claudeQueryEnvironment(
-              {
-                ...adapterOptions.environment,
-                ...ProviderAdapter.runtimePolicyEnvironment(turnInput.runtimePolicy),
-              },
+              providerThreadEnvironment(
+                adapterOptions.environment,
+                ProviderAdapter.runtimePolicyEnvironment(turnInput.runtimePolicy),
+              ),
               turnInput.appThread,
               turnInput.appThread.lineage.relationshipToParent === "subagent"
                 ? yield* resolveSubagentPromptCacheTtl(turnInput.runtimePolicy.cwd)

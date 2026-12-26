@@ -259,6 +259,7 @@ export function defaultAllowedExecutableRoots(
     roots.push(
       NodePath.join(toolsRoot, "mise", "installs"),
       NodePath.join(toolsRoot, "claude"),
+      NodePath.join(toolsRoot, "bin"),
       NodePath.join(toolsRoot, "avalon-tools"),
     );
   }
@@ -287,6 +288,7 @@ export function buildChildToolchainPath(
       // Ignore unreadable mise directory.
     }
   }
+  if (!localMode) parts.push(NodePath.join(agentRoot, "tools", "bin"));
   const claudeRoot = localMode
     ? NodePath.join(hostHome, ".local", "share", "claude")
     : NodePath.join(agentRoot, "tools", "claude");

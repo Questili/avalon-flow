@@ -34,7 +34,9 @@ function AiAccounts({ environment }: { readonly environment: EnvironmentPresenta
   const m = useMessages();
   const { environmentId } = environment;
   const { loaded, readOnly, shown } = useAvalonAiAccounts(environment);
-  const ready = shown.filter((one) => one.setup?.canAuthenticate && one.enabled && one.installed);
+  const ready = shown.filter(
+    (one) => (one.setup?.apiKey || one.setup?.canAuthenticate) && one.enabled && one.installed,
+  );
   const connected = useAvalonAgentModels(environmentId).offered.length > 0;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the provider's own page finishes the sign-in, so only the host's list says when to go on
   useEffect(() => {

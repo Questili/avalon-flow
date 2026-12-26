@@ -19,6 +19,7 @@ import type * as SqlClient from "effect/sql/SqlClient";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
+import { withProviderAccounts } from "../avalon/lead/turn/providers/apiKeys.ts";
 import * as ManagedProviders from "../policy/managedProviders.ts";
 import * as Settings from "../serverSettings.ts";
 import * as SecretResolver from "../secrets/SecretResolver.ts";
@@ -179,9 +180,10 @@ export const layer: Layer.Layer<
 > = Layer.unwrap(
   Effect.gen(function* () {
     const serverSettings = yield* Settings.ServerSettingsService;
-    yield* seedDevReplayInstance().pipe(
-      Effect.catchCause((cause) => Effect.logWarning("Dev replay agent unavailable", cause)),
-    );
+    if (!serverSettings.managedPolicy?.limits?.apiKeyOnly)
+      yield* seedDevReplayInstance().pipe(
+        Effect.catchCause((cause) => Effect.logWarning("Dev replay agent unavailable", cause)),
+      );
     // Subscribe before the seed read so saves during registry construction are queued.
     const settingsChanges = yield* serverSettings.subscribeChanges;
     const initialSettings: ServerSettings | undefined = yield* serverSettings.getSettings.pipe(
@@ -200,7 +202,10 @@ export const layer: Layer.Layer<
     // Instances of drivers the policy leaves out stay listed, as unavailable, so their threads
     // explain why instead of losing their provider.
     const layerMutable = ProviderInstanceRegistry.layer({
-      drivers: BUILT_IN_DRIVERS,
+      drivers: withProviderAccounts(
+        BUILT_IN_DRIVERS,
+        serverSettings.managedPolicy?.limits?.apiKeyOnly === true,
+      ),
       configMap: initialConfigMap,
       blockedReason: (driver) =>
         ManagedProviders.disallowedDriverReason(serverSettings.managedPolicy, driver),

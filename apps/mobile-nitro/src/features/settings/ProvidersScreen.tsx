@@ -1,3 +1,4 @@
+import { accountCopy, useProviderAccount } from "@t3tools/client-runtime/avalon/providerAccount";
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -8,6 +9,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthProvidersManageScope,
+  avalonAgentDriverAllowed,
   isManagedDriverAllowed,
   PROVIDER_DISPLAY_NAMES,
   type EnvironmentId,
@@ -66,7 +68,9 @@ export function ProvidersScreen() {
 
 function canManageProvider(provider: ServerProvider) {
   return Boolean(
-    provider.setup?.canAuthenticate || (provider.driver === "acpRegistry" && provider.installed),
+    provider.setup?.apiKey ||
+    provider.setup?.canAuthenticate ||
+    (provider.driver === "acpRegistry" && provider.installed),
   );
 }
 
@@ -76,15 +80,17 @@ function EnvironmentProviders(props: {
 }) {
   const m = useMessages();
   const canManage = useEnvironmentScope(props.target.environmentId, AuthProvidersManageScope);
-  const accounts = props.providers.filter(canManageProvider);
+  const only = props.target.serverConfig.managedPolicy?.limits?.apiKeyOnly === true;
+  const accounts = props.providers.filter(
+    (provider) =>
+      canManageProvider(provider) || (only && avalonAgentDriverAllowed(provider.driver, true)),
+  );
   // Claude on an older server has no in-app sign-in; each account is its own instance on a signed-in config folder.
   const claudeAccounts = props.providers.filter(
-    (provider) => provider.driver === CLAUDE_DRIVER && !canManageProvider(provider),
+    (provider) => provider.driver === CLAUDE_DRIVER && !only && !canManageProvider(provider),
   );
-  const canAddClaude = isManagedDriverAllowed(
-    props.target.serverConfig.managedPolicy,
-    CLAUDE_DRIVER,
-  );
+  const canAddClaude =
+    !only && isManagedDriverAllowed(props.target.serverConfig.managedPolicy, CLAUDE_DRIVER);
   if (!canManage) {
     return (
       <GroupedSection title={props.target.label}>
@@ -102,12 +108,20 @@ function EnvironmentProviders(props: {
   return (
     <GroupedSection title={props.target.label}>
       {accounts.map((provider) => (
-        <ProviderAccount
-          key={provider.instanceId}
-          environmentId={props.target.environmentId}
-          environmentLabel={props.target.label}
-          provider={provider}
-        />
+        <View key={provider.instanceId}>
+          {provider.setup?.apiKey || (only && avalonAgentDriverAllowed(provider.driver, true)) ? (
+            <KeyAccount environment={props.target} provider={provider} />
+          ) : null}
+          {(!only || !avalonAgentDriverAllowed(provider.driver, true)) &&
+          (!provider.setup?.apiKey ||
+            (provider.enabled && provider.installed && provider.setup.canAuthenticate)) ? (
+            <ProviderAccount
+              environmentId={props.target.environmentId}
+              environmentLabel={props.target.label}
+              provider={provider}
+            />
+          ) : null}
+        </View>
       ))}
       {accounts.length === 0 && claudeAccounts.length === 0 ? (
         <TextBlock
@@ -469,4 +483,93 @@ function ProviderAccountSummary(props: {
   );
   if (!props.email) return content;
   return <Pressable onPress={() => setRevealed((value) => !value)}>{content}</Pressable>;
+}
+
+function KeyAccount({
+  environment,
+  provider,
+}: {
+  readonly environment: SettingsTarget;
+  readonly provider: ServerProvider;
+}) {
+  const m = useMessages();
+  const account = useProviderAccount(
+    serverEnvironment,
+    environment.environmentId,
+    provider,
+    environment.serverConfig.settings.providerInstances[provider.instanceId],
+  );
+  const name = provider.displayName ?? PROVIDER_DISPLAY_NAMES[provider.driver] ?? provider.driver;
+  const { run, busy, error, configured, ready, installing } = account;
+
+  return (
+    <>
+      <TextBlock title={name} lines={[]} />
+      {!provider.enabled ? (
+        <ActionRow
+          icon="power"
+          title={m(accountCopy.enable)}
+          disabled={busy}
+          onPress={() => void run("enable")}
+        />
+      ) : !provider.installed ? (
+        provider.setup?.canInstall ? (
+          <ActionRow
+            icon="arrow.down.circle"
+            title={m(installing ? accountCopy.installing : accountCopy.install)}
+            disabled={busy}
+            onPress={() => void run("install")}
+          />
+        ) : (
+          <Note>{m(accountCopy.unavailable)}</Note>
+        )
+      ) : (
+        <>
+          <FieldRow
+            key={account.revision}
+            secret
+            stored={account.hasKey}
+            label={m(accountCopy.key)}
+            defaultValue=""
+            disabled={busy}
+            onChange={account.setKey}
+          />
+          <FieldRow
+            key={"url-" + account.revision}
+            verbatim
+            placeholder={m(accountCopy.url)}
+            defaultValue={account.url}
+            disabled={busy}
+            onChange={account.setEndpoint}
+          />
+          <ActionRow
+            icon="checkmark"
+            title={m(accountCopy.save)}
+            disabled={!account.canSave}
+            onPress={() => void run("save")}
+          />
+          {account.hasKey ? (
+            <ActionRow
+              icon="trash"
+              title={m(accountCopy.remove)}
+              destructive
+              disabled={busy}
+              onPress={() => void run("remove")}
+            />
+          ) : null}
+          {configured && !ready ? (
+            <ActionRow
+              icon="arrow.clockwise"
+              title={m(accountCopy.connect)}
+              disabled={busy}
+              onPress={() => void run("connect")}
+            />
+          ) : null}
+        </>
+      )}
+      {error || account.installMessage ? (
+        <Note>{error ? m(error) : (account.installMessage ?? "")}</Note>
+      ) : null}
+    </>
+  );
 }

@@ -18,9 +18,19 @@ type Runtime = AcpSessionRuntime.AcpSessionRuntime["Service"];
  */
 export const antigravitySeatProfile = (profileDirectory: string) => `${profileDirectory}-isolated`;
 
-/** The instance profile a seat profile belongs to; any other folder is its own. */
+// Keep the original profile for native Gemini API key accounts. The host-enforced key
+// mode has a separate profile so it cannot pick up a previous Google login.
+export const antigravityProfile = (directory: string, isolatedKey: boolean) =>
+  isolatedKey ? directory + "-api" : directory;
+
+export const antigravityProfiles = (directory: string) => [
+  directory,
+  antigravityProfile(directory, true),
+];
+
+/** Both kinds of company seat share the usage permission of their original instance. */
 export const antigravityOwnerProfile = (directory: string) =>
-  directory.endsWith("-isolated") ? directory.slice(0, -"-isolated".length) : directory;
+  directory.replace(/-isolated$/, "").replace(/-api$/, "");
 
 /**
  * Where a seat's agy launches. `prepareAntigravityProfile` links from `<userHome>/.gemini` only what
@@ -150,17 +160,15 @@ export const makeAntigravitySeatSessions = () => {
   };
 };
 
-/** A session's records are in the instance's profile or its seat's: session ids never repeat. */
-export const readAntigravityChildWorkOfSeatOrOwn = (
-  input: Parameters<typeof readAntigravityChildWork>[0],
-) =>
-  readAntigravityChildWork(input).pipe(
-    Effect.filterOrElse(
-      (found) => found.length > 0,
-      () =>
-        readAntigravityChildWork({
-          ...input,
-          profileDirectory: antigravitySeatProfile(input.profileDirectory),
-        }),
-    ),
-  );
+/** A historical session can predate the host changing its auth policy. */
+export const readAntigravityChildWorkOfSeatOrOwn = Effect.fn("Antigravity.readChildWork")(
+  function* (input: Parameters<typeof readAntigravityChildWork>[0]) {
+    for (const owner of antigravityProfiles(input.profileDirectory)) {
+      for (const profileDirectory of [owner, antigravitySeatProfile(owner)]) {
+        const found = yield* readAntigravityChildWork({ ...input, profileDirectory });
+        if (found.length > 0) return found;
+      }
+    }
+    return [];
+  },
+);

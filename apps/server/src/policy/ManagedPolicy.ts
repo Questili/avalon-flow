@@ -124,12 +124,13 @@ export const fromDocument = Effect.fn("ManagedPolicy.fromDocument")(function* (
   // A ceiling alone also shapes providers: their launch configuration becomes the administrator's.
   const providerLimits = document.limits?.providers;
   const providers =
-    providerLimits === undefined && maxRuntimeMode === undefined
+    providerLimits === undefined && maxRuntimeMode === undefined && !document.limits?.apiKeyOnly
       ? undefined
       : ManagedProviders.makeManagedProviders(
           providerLimits ?? {},
           maxRuntimeMode,
           yield* HostProcess.Platform,
+          document.limits?.apiKeyOnly,
         );
   if (providers?._tag === "Invalid") {
     return yield* new ManagedPolicyFileError({ path, reason: providers.reason });
@@ -171,6 +172,7 @@ function summarizeLimits(
   } = document.limits ?? {};
   const connect = ManagedLimits.allowsConnect({ document });
   return {
+    ...(document.limits?.apiKeyOnly ? { apiKeyOnly: true } : {}),
     ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
     ...(clients === undefined ? {} : { clients }),
     ...(connect ? {} : { connect: false }),

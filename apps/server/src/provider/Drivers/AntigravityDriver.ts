@@ -20,6 +20,7 @@ import {
 } from "@t3tools/provider-core/server/maintenanceResolver";
 import type { ProviderMaintenanceManagedAction } from "@t3tools/provider-core/server/maintenance";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import { providerThreadEnvironment } from "../../avalon/lead/turn/providers/apiKeys.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   NodeRuntimeUnavailableError,
@@ -278,7 +279,9 @@ const resolveAntigravityPathMaintenance = Effect.fn(
     Effect.andThen(
       input.fileSystem.access(input.path.dirname(realCommandPath), { writable: true }),
     ),
-    Effect.as(true),
+    // A privileged service can pass access(W_OK) on a deliberately read-only install.
+    Effect.andThen(input.fileSystem.stat(realCommandPath)),
+    Effect.map(({ mode }) => input.platform === "win32" || (mode & 0o222) !== 0),
     Effect.orElseSucceed(() => false),
   );
   if (!writable) {
@@ -430,7 +433,7 @@ export const AntigravityDriver: ProviderDriver<
     };
     const authConfigIssue = antigravityAuthConfigIssue(auth);
     const processEnvironment = yield* withVendorCliInstallPath(
-      yield* mergeProviderInstanceEnvironment(environment),
+      yield* mergeProviderInstanceEnvironment(environment, yield* HostProcess.Environment),
     );
     const hostPlatform = yield* HostProcess.Platform;
     const userHome = resolveAntigravityUserHome(
@@ -454,7 +457,10 @@ export const AntigravityDriver: ProviderDriver<
           }),
       ),
     );
-    const profileDirectory = directories.profile;
+    const profileDirectory = Seat.antigravityProfile(
+      directories.profile,
+      processEnvironment.AVALON_PROVIDER_KEY_MODE === "1",
+    );
     yield* Effect.addFinalizer(() => Seat.forgetAntigravitySignIn(profileDirectory));
     // Only a session reports whether agy offers Auto, so keep the last answer across restarts.
     const runtimeModesPath = path.join(profileDirectory, "t3-runtime-modes.json");
@@ -685,7 +691,8 @@ export const AntigravityDriver: ProviderDriver<
               : cause,
         ),
       );
-      if (seat) yield* Seat.shareAntigravitySignIn(profileDirectory);
+      if (seat && antigravityAuthUsesBrowser(auth.authMethod))
+        yield* Seat.shareAntigravitySignIn(profileDirectory);
       // Read after the profile is prepared: on Windows that copies the user's current mcp_config.json.
       const { readAntigravityProfileMcpNames } = yield* loadAcpSupport;
       const profileMcpNames = yield* readAntigravityProfileMcpNames(profile.geminiHome).pipe(
@@ -786,7 +793,7 @@ export const AntigravityDriver: ProviderDriver<
         runtimeInput.cwd,
         threadEnvironment === undefined
           ? processEnvironment
-          : { ...processEnvironment, ...threadEnvironment },
+          : providerThreadEnvironment(processEnvironment, threadEnvironment),
         isolatedProfile,
         profileMcpLogFile,
       );
@@ -1013,13 +1020,6 @@ export const AntigravityDriver: ProviderDriver<
     // Health checks must not open an ACP session; PATH agy only runs a cached --version / acp --help probe.
     const probe = Effect.gen(function* () {
       yield* modelCatalog.refreshInBackground;
-      if (authConfigIssue !== null) {
-        return yield* new ProviderSetupError({
-          instanceId,
-          operation: "configure",
-          detail: authConfigIssue,
-        });
-      }
       // Rate-limited and gated on the update-checks setting inside the installation. Runs before
       // resolution, so a managed runtime this release refuses is still offered its update.
       const managedState = yield* managedRuntimeState;
@@ -1046,6 +1046,13 @@ export const AntigravityDriver: ProviderDriver<
             }),
         ),
       );
+      if (authConfigIssue !== null) {
+        return yield* new ProviderSetupError({
+          instanceId,
+          operation: "configure",
+          detail: authConfigIssue,
+        });
+      }
       const pathMaintenance =
         executable.source === "path"
           ? yield* resolveAntigravityPathMaintenance({

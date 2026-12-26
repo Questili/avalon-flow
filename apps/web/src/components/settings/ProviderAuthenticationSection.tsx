@@ -1,3 +1,6 @@
+import { ProviderKeyForm } from "../../avalon/settings/ProviderKeyForm";
+import { useManagedPolicy } from "../../state/managedPolicy";
+import { avalonAgentDriverAllowed } from "@t3tools/contracts";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import {
@@ -33,7 +36,21 @@ import { readProviderAuthCallbackMode } from "./providerSignInRouting";
 
 const ProviderAuthTerminal = lazy(() => import("./ProviderAuthTerminal"));
 
-export function ProviderAuthenticationSection({
+export function ProviderAuthenticationSection(props: Parameters<typeof ProviderSignIn>[0]) {
+  const { provider } = props;
+  const policy = useManagedPolicy(props.environmentId);
+  const only = policy?.limits?.apiKeyOnly && avalonAgentDriverAllowed(provider.driver, true);
+  if (!provider.setup?.apiKey && !only) return <ProviderSignIn {...props} />;
+  if (!provider.enabled || !provider.installed) return null;
+  return (
+    <>
+      {!only && provider.setup?.canAuthenticate ? <ProviderSignIn {...props} /> : null}
+      <ProviderKeyForm {...props} />
+    </>
+  );
+}
+
+function ProviderSignIn({
   environmentId,
   environmentLabel,
   instanceId,

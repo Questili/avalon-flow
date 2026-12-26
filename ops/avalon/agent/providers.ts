@@ -7,6 +7,8 @@ import type { AgentProviderId } from "./protocol.ts";
 export const PROVIDER_HOSTS: Readonly<Record<AgentProviderId, ReadonlyArray<string>>> = {
   claude: ["api.anthropic.com", "claude.ai", "platform.claude.com"],
   codex: ["api.openai.com", "chatgpt.com", "auth.openai.com"],
+  antigravity: ["generativelanguage.googleapis.com"],
+  opencode: ["opencode.ai"],
   none: [],
 };
 
@@ -33,6 +35,20 @@ export const PROVIDER_SECRETS: ReadonlyArray<ProviderSecretFamily> = [
     defaultBaseUrl: "https://api.anthropic.com",
   },
   {
+    provider: "antigravity",
+    keys: { GEMINI_API_KEY: "x-goog-api-key" },
+    hosts: PROVIDER_HOSTS.antigravity,
+    baseUrlKey: "GOOGLE_GEMINI_BASE_URL",
+    defaultBaseUrl: "https://generativelanguage.googleapis.com",
+  },
+  {
+    provider: "opencode",
+    keys: { OPENCODE_API_KEY: "authorization" },
+    hosts: PROVIDER_HOSTS.opencode,
+    baseUrlKey: "OPENCODE_BASE_URL",
+    defaultBaseUrl: "https://opencode.ai/zen/v1",
+  },
+  {
     provider: "codex",
     keys: { OPENAI_API_KEY: "authorization", CODEX_API_KEY: "authorization" },
     hosts: PROVIDER_HOSTS.codex,
@@ -42,7 +58,13 @@ export const PROVIDER_SECRETS: ReadonlyArray<ProviderSecretFamily> = [
 ];
 
 export function isAgentProviderId(value: unknown): value is AgentProviderId {
-  return value === "claude" || value === "codex" || value === "none";
+  return (
+    value === "claude" ||
+    value === "codex" ||
+    value === "antigravity" ||
+    value === "opencode" ||
+    value === "none"
+  );
 }
 
 export function providerHosts(provider: AgentProviderId): ReadonlyArray<string> {

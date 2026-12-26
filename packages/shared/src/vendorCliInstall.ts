@@ -1,6 +1,6 @@
 /**
  * The vendors' own install scripts for the CLIs T3 Code can set up on first run. The server runs
- * these and the clients show them, so both read this one table. None needs Node or sudo.
+ * these and the clients show them, so both read this one table. OpenCode on Windows uses npm.
  */
 const VENDOR_CLI_INSTALL_COMMANDS = {
   claudeAgent: {
@@ -14,6 +14,11 @@ const VENDOR_CLI_INSTALL_COMMANDS = {
     posix: "curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh",
     windows: "$env:CODEX_NON_INTERACTIVE='1'; irm https://chatgpt.com/codex/install.ps1 | iex",
   },
+  opencode: {
+    binary: "opencode",
+    posix: "curl -fsSL https://opencode.ai/install | bash -s -- --no-modify-path",
+    windows: "npm install -g opencode-ai",
+  },
   antigravity: {
     binary: "agy",
     posix: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
@@ -25,6 +30,10 @@ export type VendorCliInstallDriver = keyof typeof VENDOR_CLI_INSTALL_COMMANDS;
 
 function isVendorCliInstallDriver(driver: string): driver is VendorCliInstallDriver {
   return Object.hasOwn(VENDOR_CLI_INSTALL_COMMANDS, driver);
+}
+
+export function vendorCliSupported(platform: NodeJS.Platform, arch: NodeJS.Architecture) {
+  return ["linux", "darwin", "win32"].includes(platform) && ["arm64", "x64"].includes(arch);
 }
 
 export function vendorCliInstallCommand(
@@ -58,6 +67,11 @@ function vendorCliInstallDirectory(
       ? Object.entries(input.env).findLast(([key]) => key.toUpperCase() === name)?.[1]
       : input.env[name]
     )?.trim() || undefined;
+  if (driver === "opencode") {
+    return windows
+      ? (read("APPDATA") ?? (read("USERPROFILE") ?? input.home) + "\\AppData\\Roaming") + "\\npm"
+      : (read("HOME") ?? input.home) + "/.opencode/bin";
+  }
   if (!windows) return `${read("HOME") ?? input.home}/.local/bin`;
   const profile = read("USERPROFILE") ?? input.home;
   const localAppData = read("LOCALAPPDATA") ?? `${profile}\\AppData\\Local`;
@@ -75,7 +89,14 @@ export function vendorCliInstallDirectories(input: {
   readonly platform: NodeJS.Platform;
   readonly home: string;
   readonly env: NodeJS.ProcessEnv;
+  readonly includeOpenCode?: boolean;
 }): ReadonlyArray<string> {
   const drivers = Object.keys(VENDOR_CLI_INSTALL_COMMANDS).filter(isVendorCliInstallDriver);
-  return [...new Set(drivers.map((driver) => vendorCliInstallDirectory(driver, input)))];
+  return [
+    ...new Set(
+      drivers
+        .filter((driver) => driver !== "opencode" || input.includeOpenCode)
+        .map((driver) => vendorCliInstallDirectory(driver, input)),
+    ),
+  ];
 }

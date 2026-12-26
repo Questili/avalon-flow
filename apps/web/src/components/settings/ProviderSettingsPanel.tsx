@@ -1394,7 +1394,11 @@ function ProviderInstanceRow({
         onReset: () => actions.writeProjectOverride(instanceId, undefined),
       }
     : undefined;
-  const codexSetupMode = driver === "codex" ? readCodexSetupMode(instance.config) : null;
+  const keysOnly = useManagedPolicy(environmentId)?.limits?.apiKeyOnly;
+  const codexSetupMode =
+    driver === "codex" && !keysOnly && liveProvider?.setup?.apiKey !== "configured"
+      ? readCodexSetupMode(instance.config)
+      : null;
   const recommendedVersion = liveProvider?.compatibilityAdvisory?.recommendedVersion;
   const canInstallRecommended =
     !readOnly &&
@@ -1482,7 +1486,8 @@ function ProviderInstanceRow({
         ) : mode === "editor" &&
           !readOnly &&
           liveProvider &&
-          (liveProvider.setup?.canAuthenticate ||
+          (liveProvider.setup?.apiKey ||
+            liveProvider.setup?.canAuthenticate ||
             (liveProvider.driver === "acpRegistry" && liveProvider.installed)) ? (
           <ProviderAuthenticationSection
             key={`${environmentId}:${instanceId}`}

@@ -915,11 +915,29 @@ fi
 # The rollback-compatible file loads as AVALON_HOST_POLICY on current servers. Root-owned so
 # avalon can't loosen it; the server warns at startup when it isn't installed.
 POLICY_FILE=/etc/t3code/policy.json
-if [ -f "$POLICY_FILE" ] && cmp -s "$SCRIPT_DIR/policy.json" "$POLICY_FILE"; then
+POLICY_SOURCE="$SCRIPT_DIR/policy.json"
+if [ "$DRY_RUN" -eq 0 ] && [ -f "$POLICY_FILE" ] && ! cmp -s "$POLICY_SOURCE" "$POLICY_FILE"; then
+  policy_node="$(find_root_node)" || refuse "Need a root-owned Node to preserve the installed policy."
+  template="$POLICY_SOURCE"
+  POLICY_SOURCE="$(mktemp /etc/t3code/.policy.XXXXXX)"
+  trap 'rm -f "$POLICY_SOURCE"' EXIT
+  "$policy_node" - "$template" "$POLICY_FILE" >"$POLICY_SOURCE" <<'NODE'
+const fs = require("node:fs");
+const policy = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+const installed = JSON.parse(fs.readFileSync(process.argv[3], "utf8"));
+const keysOnly = installed.limits?.apiKeyOnly;
+if (keysOnly !== undefined) {
+  if (typeof keysOnly !== "boolean") throw new Error("limits.apiKeyOnly must be a boolean.");
+  policy.limits.apiKeyOnly = keysOnly;
+}
+console.log(JSON.stringify(policy, null, 2));
+NODE
+fi
+if [ -f "$POLICY_FILE" ] && cmp -s "$POLICY_SOURCE" "$POLICY_FILE"; then
   say "$POLICY_FILE is current."
 else
   run install -d -m 0755 -o root -g root /etc/t3code
-  run install -m 0644 -o root -g root "$SCRIPT_DIR/policy.json" "$POLICY_FILE"
+  run install -m 0644 -o root -g root "$POLICY_SOURCE" "$POLICY_FILE"
   UNIT_CHANGED=1
 fi
 
@@ -1014,7 +1032,7 @@ else
   done
   printf '  – litestream WAL replication (optional): %s — see ops/avalon/host/README.md\n' "$litestream_note"
 fi
-check "T3 policy installed ($POLICY_FILE)" cmp -s "$SCRIPT_DIR/policy.json" "$POLICY_FILE"
+check "T3 policy installed ($POLICY_FILE)" cmp -s "$POLICY_SOURCE" "$POLICY_FILE"
 
 check_agent_user() {
   local uid shell groups home

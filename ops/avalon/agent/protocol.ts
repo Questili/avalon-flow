@@ -29,7 +29,7 @@ export interface InternetPolicy {
   readonly trusted: ReadonlyArray<string>;
 }
 
-export type AgentProviderId = "claude" | "codex" | "none";
+export type AgentProviderId = "claude" | "codex" | "opencode" | "antigravity" | "none";
 
 export interface SelftestRequestOptions {
   readonly forbiddenPort: number;

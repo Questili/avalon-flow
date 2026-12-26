@@ -45,6 +45,7 @@ LAST_TO_MOVE=4ab366132c94d6700038e6c1675e168ea997101e
 # What `avalon movein --apply` is given, when this update moves the lists too.
 MOVE=()
 AGENT_TOOLS_DIR="${AVALON_AGENT_TOOLS_DIR:-/var/lib/avalon-agent/tools}"
+FENCE_MARKER=/etc/avalon-agent/version
 AGENT_OPT_DIR="${AVALON_AGENT_OPT_DIR:-/opt/avalon-agent}"
 # Written by backup.sh after each nightly run.
 BACKUP_STATUS="$HOME/.t3/userdata/avalon-backup-status.json"
@@ -569,6 +570,16 @@ sync_agent_tools() {
     local src rel dst parent stage old stamp stamp_file tools="$HOME/.t3/avalon-tools"
     # Under its old name until adopt-kin-host.sh has run; the same files after it.
     [ -d "$tools" ] || tools="$HOME/.t3/kin-tools"
+    # Only the executables belong in the fence. Provider data directories also hold credentials.
+    local binary
+    for binary in "$HOME/.local/bin/codex" "$HOME/.local/bin/agy" "$HOME/.opencode/bin/opencode"; do
+      [ -f "$binary" ] && [ -x "$binary" ] || continue
+      dst="$AGENT_TOOLS_DIR/bin/${binary##*/}"
+      mkdir -p "$AGENT_TOOLS_DIR/bin" || return 1
+      cmp -s "$binary" "$dst" && continue
+      stage="$(mktemp "$AGENT_TOOLS_DIR/bin/.stage-XXXXXX")" || return 1
+      install -m 0750 "$binary" "$stage" && mv -f "$stage" "$dst" || return 1
+    done
     local cp_args=(-RP --preserve=mode,timestamps)
     cp --version >/dev/null 2>&1 || cp_args=(-RP)
     for pair in \
@@ -873,7 +884,8 @@ deploy() {
       drop_moves_kept "$BACKUP"
       say_way_back
     fi
-    if [ -n "$has_previous" ] && [ "$(fence_version "$previous/ops/avalon/host/fence-version")" != "$(fence_version "$build/ops/avalon/host/fence-version")" ]; then
+    if [ -n "$has_previous" ] && { [ -e "$FENCE_MARKER" ] || [ -d "$AGENT_OPT_DIR" ]; } &&
+      [ "$(fence_version "$previous/ops/avalon/host/fence-version")" != "$(fence_version "$build/ops/avalon/host/fence-version")" ]; then
       say "sandbox version changed. $sha is running; as root, update /root/avalon-ops to $sha and rerun /root/avalon-ops/ops/avalon/host/setup.sh."
       return 42
     fi
@@ -937,6 +949,10 @@ main() {
     *) say "run this as avalon, not $(id -un)."; exit 1 ;;
   esac
   if [ "${1:-}" = "--sync-tools" ]; then
+    if [ ! -d "$AGENT_TOOLS_DIR" ] || [ -L "$AGENT_TOOLS_DIR" ] || [ ! -w "$AGENT_TOOLS_DIR" ]; then
+      say "Cannot sync agent tools to $AGENT_TOOLS_DIR. Check the installed sandbox and its permissions."
+      exit 1
+    fi
     sync_agent_tools
     say "synced agent tools to $AGENT_TOOLS_DIR."
     exit 0

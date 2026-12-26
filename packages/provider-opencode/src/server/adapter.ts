@@ -1327,7 +1327,13 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           // An external server keeps the environment it was started with.
           environment: {
             ...options.environment,
-            ...ProviderAdapter.runtimePolicyEnvironment(input.runtimePolicy),
+            ...Object.fromEntries(
+              Object.entries(ProviderAdapter.runtimePolicyEnvironment(input.runtimePolicy)).filter(
+                ([name]) =>
+                  options.environment.AVALON_PROVIDER_KEY_MODE !== "1" ||
+                  !/^(?:OPENCODE_|XDG_|HOME$|USERPROFILE$)/i.test(name),
+              ),
+            ),
           },
         });
         const broken = brokenVersionDetail({

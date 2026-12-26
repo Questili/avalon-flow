@@ -11,10 +11,14 @@ export interface AgentFenceInternetPolicy {
 }
 
 /** The sign-in a fenced run may carry; the runner refuses any other (`ops/avalon/agent/providers.ts`). */
-export type AgentFenceProviderId = "claude" | "codex" | "none";
+export type AgentFenceProviderId = "claude" | "codex" | "opencode" | "antigravity" | "none";
 
 export const isAgentFenceProviderId = (value: unknown): value is AgentFenceProviderId =>
-  value === "claude" || value === "codex" || value === "none";
+  value === "claude" ||
+  value === "codex" ||
+  value === "antigravity" ||
+  value === "opencode" ||
+  value === "none";
 
 /** Sign-ins beyond the provider's own that a fenced run is given, through the host's proxy. */
 export interface AgentFenceCredentials {

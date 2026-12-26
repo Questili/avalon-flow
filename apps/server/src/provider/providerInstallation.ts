@@ -1,4 +1,5 @@
 import {
+  AVALON_PROVIDER_KEY,
   AntigravitySettings,
   ClaudeSettings,
   CodexSettings,
@@ -34,6 +35,7 @@ import {
 
 const ANTIGRAVITY = ProviderDriverKind.make("antigravity");
 const CODEX = ProviderDriverKind.make("codex");
+const OPENCODE = ProviderDriverKind.make("opencode");
 const CLAUDE = ProviderDriverKind.make("claudeAgent");
 const hasBinaryPath = Schema.is(Schema.Struct({ binaryPath: Schema.String }));
 const decodeCodexSettings = Schema.decodeUnknownEffect(CodexSettings);
@@ -201,7 +203,7 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
   ) {
     const instance = yield* instances.getInstance(instanceId);
     const driver = instance?.driverKind;
-    if (driver !== ANTIGRAVITY && driver !== CODEX && driver !== CLAUDE) {
+    if (driver !== ANTIGRAVITY && driver !== CODEX && driver !== CLAUDE && driver !== OPENCODE) {
       return yield* new ProviderSetupError({
         instanceId,
         operation,
@@ -225,8 +227,18 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
       });
     // The vendor scripts install into these folders, so their verify step must look there too.
     const env = yield* withVendorCliInstallPath(
-      yield* mergeProviderInstanceEnvironment(entry?.environment),
+      yield* mergeProviderInstanceEnvironment(
+        entry?.environment?.filter((variable) => !variable.sensitive),
+      ),
+      undefined,
+      driver === OPENCODE,
     );
+    if (driver === OPENCODE) {
+      const binary = hasBinaryPath(entry?.config) ? entry.config.binaryPath.trim() : "";
+      if (refuseCustomExecutable && binary && binary !== "opencode")
+        return yield* customExecutable();
+      return { driver, route: vendorRoute("opencode", env) };
+    }
     if (driver === CODEX) {
       const config = yield* decodeCodexSettings(entry?.config ?? {}).pipe(
         Effect.mapError(invalidConfig),
@@ -236,7 +248,9 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
         return yield* customExecutable();
       }
       // Managed setup keeps T3's private download; any other Codex uses OpenAI's script.
-      return config.setupMode === "managed"
+      return config.setupMode === "managed" &&
+        !settings.managedPolicy?.limits?.apiKeyOnly &&
+        !entry?.environment?.some(({ name }) => name === AVALON_PROVIDER_KEY)
         ? { driver, route: managedRoute(codexInstallation) }
         : { driver, route: vendorRoute("codex", env) };
     }
@@ -314,6 +328,7 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
   for (const [vendorDriver, driver] of [
     ["claudeAgent", CLAUDE],
     ["codex", CODEX],
+    ["opencode", OPENCODE],
   ] as const) {
     yield* vendorInstallation.changes(vendorDriver).pipe(
       succeededOnce,
