@@ -42,12 +42,11 @@ export function makeAvalonEngineGovernClient<R, ER>(
     readonly input: AvalonEngineOrgAsk;
   }) => engineDefinitions(target.environmentId, target.input.viewer, target.input.orgId);
 
-  const readPeople = avalonGuardedRead(
-    createAvalonRpcCommand(runtime, {
-      label: "avalon:engine:people:read",
-      tag: "avalon.engine.people",
-    }),
-  );
+  const enginePeopleNow = createAvalonRpcCommand(runtime, {
+    label: "avalon:engine:people:read",
+    tag: "avalon.engine.people",
+  });
+  const readPeople = avalonGuardedRead(enginePeopleNow);
   const readPersonSpaces = avalonGuardedRead(
     createAvalonRpcCommand(runtime, {
       label: "avalon:engine:personSpaces:read",
@@ -140,6 +139,8 @@ export function makeAvalonEngineGovernClient<R, ER>(
       staleTimeMs: FRESH_MS,
       refreshTrigger,
     }),
+    /** Read once, for a question asked at that moment. */
+    enginePeopleNow,
     enginePersonSpaces: createAvalonQueryAtomFamily(runtime, {
       label: "avalon:engine:personSpaces",
       execute: ({ orgId, person }: AvalonEngineOrgAsk & { readonly person: string }) =>

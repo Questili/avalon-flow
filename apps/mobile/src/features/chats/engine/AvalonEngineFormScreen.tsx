@@ -3,6 +3,7 @@ import { StackActions, useNavigation, type StaticScreenProps } from "@react-navi
 import { avalonAddUndo, avalonMadeBy } from "@t3tools/client-runtime/avalon/engine/forms";
 import type { AvalonCellPart } from "@t3tools/client-runtime/avalon/engine/lookTypes";
 import { avalonPickAdded, type AvalonPickAdd } from "@t3tools/client-runtime/avalon/engine/picks";
+import { useAvalonTaskAccess } from "@t3tools/client-runtime/avalon/engine/taskAccess";
 import type { AvalonEngineDoable, AvalonEngineRow } from "@t3tools/contracts";
 import { useLocale, useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
@@ -17,11 +18,17 @@ import {
   useAvalonCompanyCountry,
   useAvalonHomeCurrency,
 } from "../state/useAvalonMoney";
-import { useAvalonWorkZone, type AvalonWorkTarget } from "../state/useAvalonWork";
+import {
+  useAvalonWorkDirectory,
+  useAvalonWorkZone,
+  type AvalonWorkTarget,
+} from "../state/useAvalonWork";
 import { cancelEngineAdd, createEngineLinkedAddController, settleEngineAdd } from "./engineAdds";
 import { EngineForm } from "./EngineForm";
 import { engineLocale } from "./enginePage";
 import { avalonStepBecame } from "./engineUndo";
+import { EngineGiveAccess } from "./govern/EngineGiveAccess";
+import { useAvalonEngineOwner, useAvalonTaskAccessCalls } from "./govern/useAvalonEngineGovern";
 import {
   avalonEngineFileChoices,
   useAvalonEngineChoices,
@@ -86,6 +93,10 @@ function Form(props: { readonly target: AvalonWorkTarget; readonly params: Param
   const spaceOf = useAvalonEngineSpaceOf(target, params.space);
   const choices = useAvalonEngineChoices(target, params.space);
   const uploads = useAvalonEngineUploads(target);
+  const { names } = useAvalonWorkDirectory(target, true);
+  const owner = useAvalonEngineOwner(target.environmentId);
+  /** Asked over this form, which waits for the answer before it leaves. */
+  const access = useAvalonTaskAccess(useAvalonTaskAccessCalls(target, owner), names.me ?? null);
   const key = useId();
   const { into } = params;
   const give = (made: AvalonCellPart | null) => {
@@ -144,85 +155,99 @@ function Form(props: { readonly target: AvalonWorkTarget; readonly params: Param
     };
   }, [into?.key]);
   return (
-    <EngineForm
-      target={target}
-      doable={params.doable}
-      row={params.row}
-      says={params.says}
-      about={params.about}
-      stage={params.stage}
-      became={params.became}
-      currency={params.currency ?? home ?? null}
-      country={country}
-      closed={closed}
-      context={{ now, zone: zone ?? undefined, locale: engineLocale(locale), m }}
-      choices={choices}
-      files={avalonEngineFileChoices(target)}
-      uploadFile={uploads.upload}
-      onReleaseUploads={uploads.release}
-      adding={adding}
-      takeBack={takeBack}
-      send={async (commands, before, files, stays) => {
-        const [added, another] = commands;
-        if (params.doable.adds !== undefined && added?.do === "move")
-          return sendStep(added, avalonStepBecame(params.doable, before));
-        const said = await send(commands, before, files);
-        if (said._tag === "done") uploads.claimed(files ?? [], stays);
-        const by = avalonMadeBy(params.doable, said, params.stage);
-        made.current = by?.alone === true ? by : undefined;
-        if (into === undefined && added?.do === "add" && another === undefined) {
-          const row =
-            said._tag === "done" ? said.wrote.find((one) => one.kind === added.kind) : undefined;
-          if (params.doable.holds !== undefined) made.current = row;
-          else if (!stays && row !== undefined && said._tag === "done")
-            sayAdded({ id: row.id, kind: row.kind, seq: said.seq }, avalonAddUndo(added, said));
+    <>
+      <EngineForm
+        target={target}
+        doable={params.doable}
+        row={params.row}
+        says={params.says}
+        about={params.about}
+        stage={params.stage}
+        became={params.became}
+        currency={params.currency ?? home ?? null}
+        country={country}
+        closed={closed}
+        context={{ now, zone: zone ?? undefined, locale: engineLocale(locale), m }}
+        choices={choices}
+        files={avalonEngineFileChoices(target)}
+        uploadFile={uploads.upload}
+        onReleaseUploads={uploads.release}
+        adding={adding}
+        takeBack={takeBack}
+        send={async (commands, before, files, stays) => {
+          const [added, another] = commands;
+          if (params.doable.adds !== undefined && added?.do === "move")
+            return sendStep(added, avalonStepBecame(params.doable, before));
+          const said = await access.save(commands, () => send(commands, before, files));
+          if (said._tag === "done") uploads.claimed(files ?? [], stays);
+          const by = avalonMadeBy(params.doable, said, params.stage);
+          made.current = by?.alone === true ? by : undefined;
+          if (into === undefined && added?.do === "add" && another === undefined) {
+            const row =
+              said._tag === "done" ? said.wrote.find((one) => one.kind === added.kind) : undefined;
+            if (params.doable.holds !== undefined) made.current = row;
+            else if (!stays && row !== undefined && said._tag === "done")
+              sayAdded({ id: row.id, kind: row.kind, seq: said.seq }, avalonAddUndo(added, said));
+          }
+          if (said._tag === "done" && into !== undefined)
+            give(avalonPickAdded(into.add, said, commands, m));
+          return said;
+        }}
+        onAdd={async (add, words, picked) => {
+          await linkedAddRef.current?.run(add, words, picked);
+        }}
+        onChoose={
+          into === undefined
+            ? undefined
+            : (row) => {
+                give({ id: row.id, text: row.title });
+                saved.current = true;
+                leave();
+                navigation.goBack();
+              }
         }
-        if (said._tag === "done" && into !== undefined)
-          give(avalonPickAdded(into.add, said, commands, m));
-        return said;
-      }}
-      onAdd={async (add, words, picked) => {
-        await linkedAddRef.current?.run(add, words, picked);
-      }}
-      onChoose={
-        into === undefined
-          ? undefined
-          : (row) => {
-              give({ id: row.id, text: row.title });
-              saved.current = true;
-              leave();
-              navigation.goBack();
-            }
-      }
-      onTyped={setTyped}
-      onBusy={(next) => {
-        busyRef.current = next;
-        setBusy(next);
-      }}
-      onClose={() => navigation.goBack()}
-      onSaved={() => {
-        uploads.claimed([], true);
-        saved.current = true;
-        leave();
-        if (made.current === undefined) return navigation.goBack();
-        const { id, kind } = made.current;
-        navigation.dispatch(
-          StackActions.replace("AvalonEngineRecord", {
-            ...target,
-            space: spaceOf(kind),
-            record: id,
-          }),
-        );
-      }}
-      onOpen={(row) =>
-        navigation.dispatch(
-          StackActions.replace("AvalonEngineRecord", {
-            ...target,
-            space: spaceOf(row.kind),
-            record: row.id,
-          }),
-        )
-      }
-    />
+        onTyped={setTyped}
+        onBusy={(next) => {
+          busyRef.current = next;
+          setBusy(next);
+        }}
+        onClose={() => navigation.goBack()}
+        onSaved={() =>
+          access.leave(() => {
+            uploads.claimed([], true);
+            saved.current = true;
+            leave();
+            if (made.current === undefined) return navigation.goBack();
+            const { id, kind } = made.current;
+            navigation.dispatch(
+              StackActions.replace("AvalonEngineRecord", {
+                ...target,
+                space: spaceOf(kind),
+                record: id,
+              }),
+            );
+          })
+        }
+        onOpen={(row) =>
+          navigation.dispatch(
+            StackActions.replace("AvalonEngineRecord", {
+              ...target,
+              space: spaceOf(row.kind),
+              record: row.id,
+            }),
+          )
+        }
+      />
+      {access.offer === null ? null : (
+        <EngineGiveAccess
+          key={access.offer.person.id}
+          offer={access.offer}
+          busy={access.busy}
+          problem={access.problem}
+          give={access.give}
+          onClosed={access.close}
+        />
+      )}
+    </>
   );
 }

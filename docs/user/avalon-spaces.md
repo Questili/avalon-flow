@@ -309,6 +309,9 @@ least, nothing is chosen until you do. **Everyone** is the whole
 team, and whoever joins later. Agents and guests are never part of it. In a Space that holds others,
 a role given there is given in each of them that has it.
 
+When an owner gives a task to a teammate who can't open Tasks yet, the task is saved and they are asked
+there and then whether to let that person in. **Not now** changes nothing.
+
 Someone can run a ready-made Space without being an owner. In Spending, **Spending keeper** adds,
 changes and pays bills and subscriptions. In Plans, **Dates keeper** does the same for dates. Neither
 sees or makes a record **Owners only**.
