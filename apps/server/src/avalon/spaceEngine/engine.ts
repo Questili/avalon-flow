@@ -16,6 +16,7 @@ import {
   type Read,
   type Rule,
   type Step,
+  linksOf,
   takenAgain,
   takenBy,
   whoSet,
@@ -596,9 +597,9 @@ export const isKept = (k: CKind, f: Field): boolean =>
     f.start?.op === "me" ||
     (f.d.who_set !== undefined && isKept(k, k.fields[f.d.who_set]!)));
 
-/** A link copied directly from a linked record, which the person must be able to open. */
-export const linkSource = (f: Field) =>
-  f.ty.t === "link" && f.start?.op === "via" && f.start.x.op === "field" ? f.start.link : undefined;
+/** A start can read another start through a link, such as an invoice taking its terms from a project's client. */
+export const linkSources = (k: CKind, f: Field) =>
+  f.start ? linksOf(k, f.start).filter((link) => f.ty.t === "link" || k.fields[link]?.start) : [];
 
 /**
  * The write a command asks for, before any rule has looked at it. `made` holds what this request added so far, and
@@ -678,17 +679,20 @@ export function draft(
     if (parent && !who.owner && vals[parent] == null) return no(fillIn(k, parent), "needs", parent);
     const x = cx(c, s, who.id);
     // As in Loader.#started, resolve a link before copying from it, whichever field came first.
-    const later: Array<{ name: string; start: Node; link: string }> = [];
+    const later: Array<{ name: string; start: Node; links: string[] }> = [];
     for (const field of Object.values(k.fields)) {
       const { name, start } = field;
       if (!start) continue;
-      const link = linkSource(field);
-      if (link && k.fields[link]?.start && !(link in vals)) later.push({ name, start, link });
+      const links = linkSources(k, field).filter(
+        (link) => k.fields[link]?.start && !(link in vals),
+      );
+      if (links.length) later.push({ name, start, links });
       else if (!(name in now.f)) now.f[name] = run(x, start, now);
     }
-    for (const { name, start, link } of later) {
-      // An inferred link must pass the same sight check as one they sent.
-      if (fits(k, s, link, now.f[link] ?? null, may)) return no(NONE, "not found", link);
+    for (const { name, start, links } of later) {
+      // Supplied links were checked above. Leave an inaccessible default blank before
+      // computing anything from it, such as the client's terms or tax rate.
+      for (const link of links) if (fits(k, s, link, now.f[link] ?? null, may)) now.f[link] = null;
       if (!(name in now.f)) now.f[name] = run(x, start, now);
     }
     if (k.repeat?.every && typeof now.f[k.repeat.on] === "string")

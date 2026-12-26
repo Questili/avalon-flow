@@ -4,6 +4,8 @@ type Update = readonly [revision: string, line: string | null];
 
 const MORE_CATEGORIES = msg("There are more categories, such as groceries, health and education.");
 
+const FROM_DEAL = msg("You can start a quote or invoice from a deal.");
+
 /** Newest first. Prepend the definition's hash and what changed for people, or null for no visible change. */
 export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>>> = {
   bank: [
@@ -17,6 +19,7 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
     ["a893c65e5c739d83", null],
   ],
   clients: [
+    ["b92dad1326864a03", msg("You can start a task, deal, project or invoice from a client.")],
     [
       "188a5d40846c5ddd",
       msg(
@@ -25,8 +28,12 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
     ],
     ["09f7154a6b45dde5", null],
   ],
-  deals: [["24ff3d4483e3279d", null]],
+  deals: [
+    ["70d32b1f5271a5a5", FROM_DEAL],
+    ["24ff3d4483e3279d", null],
+  ],
   invoices: [
+    ["73a90a3cc2ca63eb", FROM_DEAL],
     [
       "2513e56689eb6006",
       msg(
@@ -48,6 +55,10 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
     ["c69c2147ed45d766", null],
   ],
   plans: [
+    [
+      "9a4e9114b6de378e",
+      msg("Owners see over-budget alerts in Waiting on you and the morning brief."),
+    ],
     [
       "a7f9a2f3f2ebfccf",
       msg("A budget starts again each month by itself, and can cover everything you spend."),
@@ -72,6 +83,10 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
     ["0dec51f66fa565fc", null],
   ],
   projects: [
+    [
+      "c847bbd33a7a9de2",
+      msg("Projects keep the deal’s client. You can start an invoice or expense from a project."),
+    ],
     ["834e9bfbfdbcc7b6", msg("You can add a task with just its milestone.")],
     [
       "3afef63e1eb78b03",
@@ -80,6 +95,7 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
     ["71058b238bd628cb", null],
   ],
   spending: [
+    ["3c5fd882ace0ba53", msg("Repayments keep the name of the person paid back.")],
     [
       "e309d6321106ff8a",
       msg("Once an expense is paid, take the payment back before changing who paid."),

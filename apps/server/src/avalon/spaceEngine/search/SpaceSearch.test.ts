@@ -335,6 +335,12 @@ describe("SpaceSearch", () => {
           _tag: "links",
           to: [{ id: ids.client, title: "Orbit Dental" }],
         });
+        const expense = ownerOnProject.options.find((o) => o.kind === "expenses")!.doable.asks;
+        assert.deepStrictEqual(
+          expense.find((f) => f.name === "project")?.start,
+          projectField?.start,
+        );
+        assert.isUndefined(expense.find((f) => f.name === "supplier")?.start);
         const milestone = yield* act("rhea", [
           {
             do: "add",

@@ -14,6 +14,7 @@ import { allReads, cx, empty, run, type Rec } from "../engine.ts";
 import {
   ANY,
   inside,
+  linksOf,
   walk,
   type C,
   type CKind,
@@ -327,10 +328,31 @@ const startsWith = (
   }
 };
 
-const begin = (field: CKind["fields"][string] | undefined) => field?.start ?? field?.suggest;
+const begin = (field: FormField | undefined, has?: (link: string, field?: string) => boolean) => {
+  const node = field?.start ?? field?.suggest;
+  // A milestone can supply the project before a task chooses between its project and deal.
+  if (
+    has &&
+    field?.ty.t === "link" &&
+    node?.op === "if" &&
+    node.c.op === "blank" &&
+    node.b.op === "via" &&
+    node.a.op === "via"
+  ) {
+    const test = node.c.a;
+    if (test.op === "field" && test.name === node.b.link)
+      return !has(node.b.link) && has(node.a.link) ? node.a : node.b;
+    if (test.op === "via" && test.link === node.b.link && test.x.op === "field")
+      return !has(test.link, test.x.name) && has(node.a.link) ? node.a : node.b;
+  }
+  return node;
+};
 /** The link, and what its record says, that a field starts as: an item and its price. */
-export const toldBy = (field: CKind["fields"][string] | undefined) => {
-  const node = begin(field);
+export const toldBy = (
+  field: FormField | undefined,
+  has?: (link: string, field?: string) => boolean,
+) => {
+  const node = begin(field, has);
   return node?.op === "via" && (node.x.op === "field" || node.x.op === "value")
     ? { link: node.link, name: node.x.name }
     : undefined;
@@ -363,7 +385,7 @@ export const beginsAs = (
   link: string | undefined,
   about: Partial<Pick<RawRow, "cells">> | undefined,
 ): Raw => {
-  const node = begin(field);
+  const node = begin(field, (name) => name === link);
   const said = startsWith(node, asking);
   if (said !== null || node?.op !== "via" || node.link !== link) return said;
   const { x } = node;
@@ -624,10 +646,11 @@ export const pointedAt = (
   });
 };
 /** Whether the form starts with the one record there is: only where it asks for it in sight. */
-const takesOnly = (kind: CKind, field: FormField) =>
+const takesOnly = (kind: CKind, field: FormField, about: About | undefined) =>
   field.ty.t === "link" &&
   field.ty.to !== ANY &&
-  begin(field) === undefined &&
+  (begin(field) === undefined ||
+    (about === undefined && field.start !== undefined && linksOf(kind, field.start).length > 0)) &&
   !askedFirst(kind).waits(field);
 /** The kinds of which one record alone would be what a form starts with. */
 export const onlyWanted = (
@@ -639,7 +662,7 @@ export const onlyWanted = (
   const fields = addFields(asking, kind);
   const here = hereIn(fields, about);
   return fields.flatMap((field) =>
-    field !== here && field.ty.t === "link" && takesOnly(kind, field) ? [field.ty.to] : [],
+    field !== here && field.ty.t === "link" && takesOnly(kind, field, about) ? [field.ty.to] : [],
   );
 };
 
@@ -671,7 +694,7 @@ const linksBegun = (
     });
   const sole = new Map<string, About>();
   for (const field of others) {
-    if (field.ty.t !== "link" || begun.has(field.name) || !takesOnly(kind, field)) continue;
+    if (field.ty.t !== "link" || begun.has(field.name) || !takesOnly(kind, field, about)) continue;
     // This record has one, and it isn't this person's to open: another would be wrong.
     if ((alikeOn(c, field, about) ?? null) !== null) continue;
     const row = lookup.starts?.only.get(field.ty.to);
@@ -811,8 +834,13 @@ export const addDoable = (
     return cell === null ? {} : { own: cell };
   };
   const begun = linksBegun(asking, kind, fields, about);
+  const has = (name: string, detail?: string) =>
+    detail === undefined ? begun.has(name) : (begun.get(name)?.cells?.[detail] ?? null) !== null;
   const linked = new Map<string, string | undefined>(
-    fields.map((field) => [field.name, toldBy(field)?.link ?? workedBy(rights, kind, field)?.link]),
+    fields.map((field) => [
+      field.name,
+      toldBy(field, has)?.link ?? workedBy(rights, kind, field)?.link,
+    ]),
   );
   const same = sameEachTime(asking, kind, fields, begun);
   const last =
@@ -858,7 +886,8 @@ export const addDoable = (
     };
     // Taken over from another record, so it is in sight and not under More.
     const isTaken =
-      (begun.has(field.name) && beginsAs(asking, field, link?.name, about) === null) ||
+      (begun.has(field.name) &&
+        (field.start?.op === "if" || beginsAs(asking, field, link?.name, about) === null)) ||
       (begins !== null && (same?.names.has(field.name) === true || terms.has(field.name)));
     // An amount in the company's own currency says the same again unless the record is in another.
     const isTwice =

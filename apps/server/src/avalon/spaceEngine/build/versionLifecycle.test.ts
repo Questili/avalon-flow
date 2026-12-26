@@ -2193,6 +2193,85 @@ it.effect.each(BEFORE)("a moved company that changed nothing in %s is told of no
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect(
+  "a budget already on the books stays active and keeps its chosen days after upgrading Plans",
+  () =>
+    Effect.gen(function* () {
+      const { seedLive, act, build, runCheck, store } = yield* setup(passCheck);
+      const space = "plans";
+      yield* seedLive(
+        starterSources().map((one) => (one.space === space ? { ...one, body: FIRST(space) } : one)),
+      );
+      const days = { month: "2026-12-01", month_ends: "2026-12-31" };
+      const old = yield* act("rhea", [
+        { do: "add", kind: "budgets", with: { ...days, category: "meals", limit: 100 } },
+      ]);
+      assert.strictEqual(old._tag, "done", JSON.stringify(old));
+      yield* build.takeNewer(rhea, { space });
+      yield* runCheck(space);
+      const { card } = yield* build.askToPublish(rhea, space);
+      yield* build.publish(rhea, { draftId: space, checkId: card.checkId });
+      const owner = { id: "rhea", owner: true, roles: [] };
+      const budget = yield* store.record(orgId, owner, "budgets:1");
+      assert.strictEqual(budget?.stage, "active");
+      assert.include(budget?.cells, { ...days, alerts: null, runs: "chosen days" });
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("Spending keeps old repayments without a payee and locks new ones to the recipient", () =>
+  Effect.gen(function* () {
+    const { seedLive, act, build, runCheck, store } = yield* setup(passCheck);
+    const space = "spending";
+    yield* seedLive(
+      starterSources().map((one) =>
+        one.space === space ? { ...one, body: bodyOf("before/spending.3") } : one,
+      ),
+    );
+    const old = yield* act("rhea", [
+      {
+        do: "add",
+        kind: "expenses",
+        as: "taxi",
+        with: {
+          what: "Taxi",
+          amount: 100,
+          funded_by: "rhea",
+          payback: "owed",
+          bought: "2026-12-19",
+        },
+      },
+      {
+        do: "add",
+        kind: "money_out",
+        with: {
+          expense: "$taxi",
+          how: "paid back",
+          amount: 40,
+          paid_on: "2026-12-22",
+        },
+      },
+    ]);
+    assert.strictEqual(old._tag, "done", JSON.stringify(old));
+    yield* build.takeNewer(rhea, { space });
+    yield* runCheck(space);
+    const { card } = yield* build.askToPublish(rhea, space);
+    yield* build.publish(rhea, { draftId: space, checkId: card.checkId });
+    const owner = { id: "rhea", owner: true, roles: [] };
+    assert.isNull((yield* store.record(orgId, owner, "money_out:1"))?.cells.payee);
+    const id = "expenses:1";
+    const paid = yield* act("rhea", [
+      { do: "edit", id, with: { notes: "Airport", category: "travel" } },
+      { do: "add", kind: "money_out", with: { expense: id, amount: 60, paid_on: "2026-12-22" } },
+    ]);
+    assert.strictEqual(paid._tag, "done", JSON.stringify(paid));
+    assert.strictEqual((yield* store.record(orgId, owner, "money_out:2"))?.cells.payee, "rhea");
+    assert.include(yield* act("rhea", [{ do: "edit", id, with: { funded_by: "meera" } }]), {
+      _tag: "refused",
+      say: "Take the payment back before changing who paid.",
+    });
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("what an owner put back to an older wording is named on the card", () =>
   Effect.gen(function* () {
     const { build, seedLive } = yield* setup(passCheck);

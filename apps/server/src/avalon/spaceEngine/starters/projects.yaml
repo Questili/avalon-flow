@@ -20,7 +20,7 @@ kinds:
     asks: [name, lead, target, client]
     fields:
       name: { words: Name, type: text, need: true }
-      client: { words: Client, type: link, to: clients }
+      client: { words: Client, type: link, to: clients, start: "deal.client" }
       lead: { words: Lead, type: person, agents: true, start: "me" }
       people: { words: People, type: person, many: true, agents: true }
       target: { words: Target day, type: date }
@@ -323,7 +323,7 @@ screens:
           ],
         lead: [health, target],
       }
-    do: { buttons: [add tasks, add milestones, finish, drop, reopen] }
+    do: { buttons: [add tasks, add milestones, add invoices, finish, drop, reopen] }
     milestones:
       {
         words: Milestones,
@@ -341,6 +341,16 @@ screens:
         sort: due,
       }
 examples:
+  - say: A project started from a deal keeps the client, including on tasks added by milestone.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: orbit, with: { name: Orbit Dental } }
+      - { add: deals, as: site, with: { name: Website, client: orbit } }
+      - { add: projects, as: build, with: { name: Website, deal: site } }
+      - { add: milestones, as: launch, with: { name: Launch, project: build } }
+      - { add: tasks, as: demo, with: { what: Give a demo, milestone: launch } }
+      - { expect: { build.client: orbit, demo.project: build, demo.client: orbit } }
   - say: The booking app has two tasks. One is late, so the project is at risk. You can't finish the project until both are done.
     today: 2026-12-22
     me: rhea

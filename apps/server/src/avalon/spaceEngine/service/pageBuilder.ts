@@ -54,9 +54,8 @@ import {
   figureRef,
   cardOf,
   blocksOf,
-  specOf,
+  listsFor,
   plainColumns,
-  linkedSpecs,
   paused,
   rowView,
   shutsParts,
@@ -297,13 +296,16 @@ const aboutView = (
   locked: boolean,
   /** Kinds that could point at it and that no list here shows, as there are none yet. */
   unlisted: ReadonlyArray<string>,
+  alreadyMade: ReadonlySet<string>,
 ) => {
   const { c, rights } = room;
   const kind = c.kinds[about.kind]!;
   const asking = { ...askingOf(room), lookup };
   const begins = buttons
     .filter((button) => button.startsWith("add "))
-    .flatMap((button) => addDoable(asking, button.slice(4), about) ?? []);
+    .map((button) => button.slice(4))
+    .filter((of) => !paused(room, of))
+    .flatMap((of) => addDoable(asking, of, about) ?? []);
   const own = recordDoables(asking, about.kind, {
     own: true,
     first: buttons,
@@ -323,9 +325,10 @@ const aboutView = (
   };
   const can = paused(room, about.kind)
     ? []
-    : [...begins, ...own.filter((one) => fits.includes(one.id))].toSorted(
-        (a, b) => place(a) - place(b),
-      );
+    : [
+        ...begins,
+        ...own.filter((one) => fits.includes(one.id) && !alreadyMade.has(one.id)),
+      ].toSorted((a, b) => place(a) - place(b));
   /**
    * Its list is left out while empty, and the way to add the first one mustn't go with it. Each is a
    * whole form on the wire and nearly everything can point at a project, so only what belongs here:
@@ -338,6 +341,16 @@ const aboutView = (
   };
   const belongs = (of: string, link: string) =>
     asks(of, link) ||
+    // An optional Space can add a total here, such as Spending adding a project's cost.
+    Object.values(kind.values).some(
+      ({ from, node }) =>
+        from === c.kinds[of]!.space &&
+        node.op === "agg" &&
+        node.fn === "sum" &&
+        !node.where &&
+        node.kind === of &&
+        node.link === link,
+    ) ||
     (home?.uses.includes(of) === true &&
       !Object.values(kind.fields).some(
         ({ name, ty }) => ty.t === "link" && ty.to === of && (about.cells[name] ?? null) !== null,
@@ -380,7 +393,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
   const opened = yield* openPage(room, input);
   if (opened === undefined) return;
   const { outline, screen, about, held } = opened;
-  const written = held.flatMap((one) => specOf(room, outline, one, about) ?? []);
+  const { buttons, written, linked } = listsFor(room, opened);
   const lead =
     written.find((spec) => mentionsMe(spec.list?.where)) ??
     written.find((spec) => room.c.kinds[spec.kind]!.waits.length > 0) ??
@@ -388,7 +401,6 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
   const specs = written.map((spec) =>
     spec === lead ? spec : { ...spec, size: Math.min(spec.size, NEXT_PAGE) },
   );
-  const linked = about === undefined ? [] : linkedSpecs(room, about, specs);
   const session = yield* CurrentReadSession;
   const uses = [
     ...[...specs, ...linked].flatMap((spec) =>
@@ -410,7 +422,6 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
   const blocks: Array<Drawn> = [];
   let leading: ReadonlyArray<string> = [];
   let seen = false;
-  const buttons = held.flatMap(({ block }) => block.buttons ?? []);
 
   const waits = (spec: ListSpec) =>
     room.c.kinds[spec.kind]!.waits.length > 0 &&
@@ -437,6 +448,8 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
     ]),
   );
   const listed = new Set<string>();
+  const alreadyMade = new Set<string>();
+  const makes = about ? Object.entries(room.c.kinds[about.kind]!.makes) : [];
   const several = new Set<string>();
   for (const spec of [...specs, ...linked]) {
     const read = reads.has(spec) ? reads.get(spec) : yield* readList(room, spec, about);
@@ -445,6 +458,11 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
     // One that took too long may hold records, so the page isn't told as empty.
     seen ||= read.count > 0 || read.stopped;
     listed.add(spec.kind);
+    // Once a conversion has a visible result, its list offers the next one instead.
+    if (read.count > 0 && spec.linked)
+      for (const [move, made] of makes)
+        if (made.once && !made.each && made.kind === spec.kind && made.link === spec.linked.field)
+          alreadyMade.add(move);
     if (read.count > 1) several.add(spec.kind);
     const rank = ranks.get(placeOf(spec))!;
     blocks.push({ rank, rows: read.rows, grouped: read.grouped, draw: read.draw });
@@ -628,6 +646,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
             leading,
             locked,
             [...new Set(linked.map((spec) => spec.kind))].filter((kind) => !listed.has(kind)),
+            alreadyMade,
           ),
         }),
     blocks: blocks.toSorted((a, b) => a.rank - b.rank).flatMap((block) => block.draw(lookup) ?? []),

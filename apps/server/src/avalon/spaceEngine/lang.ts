@@ -370,7 +370,7 @@ export const whoSet = (k: CKind, names: Iterable<string>): string[] => {
   return those.filter((f) => set.has(f.d.who_set!)).map((f) => f.name);
 };
 /** The links of its own record a formula goes through, also by the values it names. */
-const linksOf = (k: CKind, n: Node): string[] => {
+export const linksOf = (k: CKind, n: Node): string[] => {
   if (n.op === "via") return [n.link];
   if (n.op === "agg") return [n.from, n.to].flatMap((x) => (x ? linksOf(k, x) : []));
   if (n.op === "value") return linksOf(k, k.values[n.name]!.node);

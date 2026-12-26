@@ -191,6 +191,14 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
         linked.map((block) => (block._tag === "list" ? block.from : "")),
         ["Invoices", "Projects", "Tasks", "Deals"],
       );
+      const refreshed = yield* engine.list(as("rhea"), {
+        orgId,
+        space: "clients",
+        screen: whole.screen.id,
+        record: client,
+        block: "client.invoices",
+      });
+      assert.isFalse(refreshed.can.some((action) => action.id === "add"));
       // They say where one stands as that Space's own lists do: never "Open", and "Overdue" for an invoice.
       const stands = linked.flatMap((block) =>
         block._tag === "list" && ["invoices", "projects"].includes(block.kind)
@@ -229,6 +237,8 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
       const unsent = yield* page("rhea", "invoices", quote);
       assert.deepInclude(unsent.about?.row, { done: false });
       assert.isUndefined(unsent.about?.row.late);
+      assert.isTrue(unsent.about?.can.some((action) => action.id === "make_invoice"));
+      assert.isUndefined(addOn(unsent, "invoices"));
       yield* act("rhea", [
         {
           do: "move",
@@ -509,20 +519,115 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
       ]);
       const second = idOf(made, "second");
       const deal = yield* page("rhea", "deals", idOf(made, "deal"));
-      assert.strictEqual(startOn(deal, "projects", "client"), second);
-      assert.strictEqual(startOn(deal, "tasks", "client"), second);
+      for (const kind of ["projects", "tasks", "quotes", "invoices"]) {
+        assert.strictEqual(startOn(deal, kind, "client"), second, kind);
+        assert.strictEqual(startOn(deal, kind, "deal"), idOf(made, "deal"), kind);
+      }
+      const internal = idOf(
+        yield* act("rhea", [
+          {
+            do: "add",
+            kind: "projects",
+            as: "internal",
+            with: { name: "Internal", client: null, deal: idOf(made, "deal") },
+          },
+        ]),
+        "internal",
+      );
+      assert.strictEqual(
+        startOn(yield* page("rhea", "projects", internal), "invoices", "client"),
+        second,
+      );
       const asked = addOn(deal, "tasks")?.asks.find((one) => one.name === "client");
       assert.isUndefined(asked?.more, "what was taken over is in sight");
       const asha = yield* page("rhea", "clients", idOf(made, "asha"));
       assert.strictEqual(startOn(asha, "touches", "client"), second);
       const whole = yield* page("rhea", "projects", app);
-      assert.strictEqual(startOn(whole, "invoices", "client"), client);
+      for (const kind of ["tasks", "invoices"]) {
+        assert.strictEqual(startOn(whole, kind, "client"), client, kind);
+        assert.strictEqual(startOn(whole, kind, "project"), app, kind);
+      }
+      assert.strictEqual(startOn(whole, "expenses", "project"), app);
+      assert.isNull(startOn(whole, "expenses", "supplier"));
 
       // Dev leads the project and can't open its client.
       const his = yield* page("dev", "projects", app);
       assert.isDefined(addOn(his, "tasks"));
       noneHidden(his, [client]);
       assert.notStrictEqual(startOn(his, "tasks", "client"), second);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("a converted quote offers a follow-up invoice even after the first is void", () =>
+    Effect.gen(function* () {
+      const { client } = yield* seed;
+      const quote = idOf(
+        yield* act("rhea", [
+          {
+            do: "add",
+            kind: "quotes",
+            as: "q",
+            with: { what: "Refresh", client, typed_total: 100 },
+          },
+        ]),
+        "q",
+      );
+      const converted = yield* act("rhea", [{ do: "move", id: quote, by: "make_invoice" }]);
+      if (converted._tag !== "done") throw new Error(JSON.stringify(converted));
+      const first = converted.wrote.find((row) => row.kind === "invoices")!.id;
+      const following = yield* page("rhea", "invoices", quote);
+      assert.strictEqual(startOn(following, "invoices", "quote"), quote);
+      const voided = yield* act("rhea", [{ do: "move", id: first, by: "void" }]);
+      assert.strictEqual(voided._tag, "done");
+      const again = yield* page("rhea", "invoices", quote);
+      assert.isFalse(again.about?.can.some((action) => action.id === "make_invoice"));
+      assert.strictEqual(startOn(again, "invoices", "quote"), quote);
+      assert.strictEqual(startOn(again, "invoices", "client"), client);
+      const form = addOn(again, "invoices")!;
+      const replacement = avalonFormCommand(form, { ...avalonFormStart(form), what: "New design" });
+      if (!replacement.ok || !replacement.command) throw new Error(JSON.stringify(replacement));
+      assert.strictEqual((yield* act("rhea", [replacement.command]))._tag, "done");
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("a project lead can draft bills without taking terms from a hidden client", () =>
+    Effect.gen(function* () {
+      const { client, app } = yield* seed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      yield* store.setRoles(orgId, {
+        space: "invoices",
+        person: "dev",
+        roles: ["project_lead"],
+        by: "rhea",
+      });
+      const terms = yield* act("rhea", [
+        { do: "edit", id: client, with: { terms_days: 45, tax_percent: 17 } },
+      ]);
+      assert.strictEqual(terms._tag, "done");
+      for (const kind of ["invoices", "quotes"]) {
+        const fields = { what: "Design", project: app };
+        const form =
+          addOn(yield* page("dev", "projects", app), kind) ??
+          addOn(yield* page("dev", "invoices"), kind)!;
+        const sent = avalonFormCommand(form, {
+          ...avalonFormStart(form),
+          what: fields.what,
+          project: [{ id: app, text: "Booking app" }],
+        });
+        if (!sent.ok || !sent.command) throw new Error(JSON.stringify(sent));
+        const draft = yield* act("dev", [sent.command]);
+        if (draft._tag !== "done") throw new Error(JSON.stringify(draft));
+        const id = draft.wrote[0]!.id;
+        noneHidden(draft, [client]);
+        noneHidden(yield* page("dev", "invoices", id), [client]);
+        const row = yield* store.record(orgId, { id: "rhea", owner: true, roles: [] }, id);
+        assert.isNull(row?.cells.client);
+        assert.strictEqual(row?.cells.tax_percent, 0);
+        if (kind === "invoices") assert.isNull(row?.cells.days_to_pay);
+        const explicit = yield* act("dev", [{ do: "add", kind, with: { ...fields, client } }]);
+        assert.strictEqual(explicit._tag, "refused");
+        noneHidden(explicit, [client]);
+      }
     }).pipe(Effect.provide(layer)),
   );
 
@@ -781,8 +886,16 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
         const first = mine.about?.can[0]?.id;
         for (const kind of ["projects", "invoices", "tasks", "deals"]) {
           const offers = mine.about?.can.filter((one) => one.id === "add" && one.kind === kind);
-          const listed = mine.blocks.some((one) => one._tag === "list" && one.kind === kind);
-          assert.strictEqual((offers?.length ?? 0) + Number(listed), 1, kind);
+          assert.lengthOf(offers ?? [], 1, kind);
+          assert.isFalse(
+            mine.blocks.some(
+              (one) =>
+                one._tag === "list" &&
+                one.kind === kind &&
+                one.can.some((action) => action.id === "add"),
+            ),
+            kind,
+          );
           assert.strictEqual(startOn(mine, kind, "client"), fresh, kind);
         }
         // What the Space put first stays first, and the lists themselves stay away while empty.

@@ -52,6 +52,7 @@ kinds:
         }
       project: { words: Project, type: link, to: projects }
       limit: { words: Limit, type: money, need: true }
+      alerts: { words: Over-budget alerts, type: choice, of: ["on", "off"], start: "'on'" }
       # Days given say it runs once. Left blank, it starts afresh with each month. One made before
       # this was asked has days and no answer.
       period:
@@ -91,6 +92,17 @@ kinds:
           say: "There is already a budget for this.",
           is: "count(budgets where covers = this.covers and runs = this.runs and (project = this.project or (blank(project) and blank(this.project))) and currency = this.currency and (runs != 'chosen days' or month = this.month)) <= 1",
         }
+    stages: { active: { words: Active }, ended: { words: Ended } }
+    moves:
+      end: { words: End budget, from: [active], to: ended }
+      reopen: { words: Reopen, from: [ended], to: active }
+    done: "stage = 'ended' or counts_to < today"
+    waits:
+      {
+        on: owners,
+        while: "level = 'over' and (blank(alerts) or alerts != 'off')",
+        say: "Budget over limit",
+      }
   goals:
     title: what
     words: { one: Goal, many: Goals, add: New goal }
@@ -260,7 +272,7 @@ figures:
   going_out: "sum(expenses.to_pay where pay_on <= today + 30) + sum(expenses.owed_back) + sum(subscriptions.next_charge where renewing = 'yes') + sum(dates.still_due where due <= today + 30)"
   dates_ahead: "count(dates where stage not in ('filed', 'not_applicable') and due <= today + 30)"
   # One for days that are over needs nothing done about it.
-  budgets_over: "count(budgets where level = 'over' and counts_to >= today)"
+  budgets_over: "count(budgets where stage = 'active' and level = 'over' and counts_to >= today)"
   goals_behind: "count(goals where behind = 'yes')"
   stale_numbers: "count(numbers where stale = 'yes')"
 roles:
@@ -357,10 +369,10 @@ screens:
     of: budgets
     body:
       {
-        record: [category, project, period, month, month_ends, spent, limit, level],
+        record: [category, project, period, month, month_ends, spent, limit, level, alerts],
         lead: [spent, limit, level],
       }
-    do: { buttons: [edit] }
+    do: { buttons: [edit, end, reopen] }
   goal:
     of: goals
     body:
@@ -1151,6 +1163,30 @@ examples:
               budgets_over: 0,
             },
         }
+  - say: Lunch takes meals over budget. Tea then takes all spending over too. Taking the payments back clears each warning separately.
+    today: 2026-12-18
+    me: rhea
+    steps:
+      - { add: budgets, as: meals, with: { category: meals, limit: 90 } }
+      - { add: budgets, as: all, with: { limit: 100 } }
+      - { add: expenses, as: lunch, with: { what: Lunch, category: meals, amount: 100 } }
+      - { add: money_out, as: first, with: { expense: lunch, amount: 100, paid_on: 2026-12-18 } }
+      - { expect: { meals.level: over, all.level: nearly used, budgets_over: 1 } }
+      - { add: expenses, as: tea, with: { what: Tea, category: meals, amount: 10 } }
+      - { add: money_out, as: second, with: { expense: tea, amount: 10, paid_on: 2026-12-18 } }
+      - { expect: { meals.level: over, all.level: over, budgets_over: 2 } }
+      - { edit: meals, with: { alerts: "off" } }
+      - { expect: { meals.done: false, all.done: false, budgets_over: 2 } }
+      - { edit: meals, with: { alerts: null } }
+      - { expect: { meals.done: false } }
+      - { move: meals, by: end }
+      - { expect: { meals.done: true, budgets_over: 1 } }
+      - { move: meals, by: reopen }
+      - { expect: { meals.done: false, budgets_over: 2 } }
+      - { reverse: second }
+      - { expect: { meals.level: over, all.level: nearly used, budgets_over: 1 } }
+      - { reverse: first }
+      - { expect: { meals.level: ok, all.level: ok, budgets_over: 0 } }
   - say: The team day on 18 December has 5,000 for food. Spending exactly 5,000 uses it up. 100 more for tea is over, until the day has passed.
     today: 2026-12-18
     me: rhea
@@ -1179,9 +1215,9 @@ examples:
           add: money_out,
           with: { expense: tea, how: company paid, amount: 100, paid_on: 2026-12-18 },
         }
-      - { expect: { food.spent: 5100, food.level: over, budgets_over: 1 } }
+      - { expect: { food.spent: 5100, food.level: over, food.done: false, budgets_over: 1 } }
       - { day: 2026-12-19 }
-      - { expect: { food.spent: 5100, food.level: over, budgets_over: 0 } }
+      - { expect: { food.spent: 5100, food.level: over, food.done: true, budgets_over: 0 } }
   - say: You want 200,000 in the 20 days from 13 December. On day ten you should have 100,000, and under 80,000 is behind. Using an advance on an invoice adds nothing new, and money you give back comes off.
     today: 2026-12-22
     me: rhea

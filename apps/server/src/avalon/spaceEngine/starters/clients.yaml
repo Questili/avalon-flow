@@ -10,7 +10,13 @@ uses:
   projects: {}
   tasks:
     fields:
-      client: { words: Client, type: link, to: clients, start: "project.client" }
+      client:
+        {
+          words: Client,
+          type: link,
+          to: clients,
+          start: "if(blank(project), deal.client, project.client)",
+        }
 kinds:
   clients:
     title: name
@@ -294,7 +300,20 @@ screens:
           ],
         lead: [standing, last_contact],
       }
-    do: { buttons: [add touches, add contacts, close, reopen] }
+    do:
+      {
+        buttons:
+          [
+            add touches,
+            add contacts,
+            add tasks,
+            add deals,
+            add projects,
+            add invoices,
+            close,
+            reopen,
+          ],
+      }
     invoices:
       {
         words: Invoices,
@@ -312,6 +331,14 @@ screens:
     do: { buttons: [add touches, leave, reopen] }
     history: { words: Conversations, list: touches, show: [at, how, spoke, note, by], sort: -at }
 examples:
+  - say: A task started from a deal belongs to its client.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: orbit, with: { name: Orbit Dental } }
+      - { add: deals, as: site, with: { name: Website, client: orbit } }
+      - { add: tasks, as: demo, with: { what: Give a demo, deal: site } }
+      - { expect: { demo.client: orbit } }
   - say: You add Orbit Dental, log a call, and ask Zoya for a quote. Orbit can't be closed until that task is finished.
     today: 2026-12-22
     me: rhea

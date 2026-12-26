@@ -297,7 +297,7 @@ const withStage = (
   return quiet === undefined ? { show: list.show } : { show: [...list.show, "stage"], quiet };
 };
 
-export const specOf = (
+const specOf = (
   room: Room,
   outline: SpaceOutline,
   held: ReturnType<typeof blocksOf>[number],
@@ -364,7 +364,7 @@ export const plainColumns = (room: Room, kind: string, without?: string) => {
 };
 
 /** Every kind that links to this record, from any Space, unless the screen already lists it. */
-export const linkedSpecs = (
+const linkedSpecs = (
   room: Room,
   about: RawRow,
   written: ReadonlyArray<ListSpec>,
@@ -512,6 +512,21 @@ export const pickSpec = (room: Room, kind: string): ListSpec | undefined =>
         withAdd: true,
       };
 
+/** Record actions carry the whole form. A linked list needn't send it again, even on refresh. */
+export const listsFor = (
+  room: Room,
+  { outline, about, held }: NonNullable<Effect.Success<ReturnType<typeof openPage>>>,
+) => {
+  const buttons = held.flatMap(({ block }) => block.buttons ?? []);
+  const listedForm = (spec: ListSpec) =>
+    about && spec.linked && buttons.includes(`add ${spec.kind}`)
+      ? { ...spec, withAdd: false }
+      : spec;
+  const written = held.flatMap((one) => specOf(room, outline, one, about) ?? []).map(listedForm);
+  const linked = about === undefined ? [] : linkedSpecs(room, about, written).map(listedForm);
+  return { buttons, written, linked };
+};
+
 export const listSpec = Effect.fnUntraced(function* (
   room: Room,
   input: PageInput & { readonly screen: string; readonly block: string },
@@ -524,11 +539,9 @@ export const listSpec = Effect.fnUntraced(function* (
   }
   const opened = yield* openPage(room, input);
   if (opened === undefined) return;
-  const { outline, about, held } = opened;
-  const specs = held.flatMap((one) => specOf(room, outline, one, about) ?? []);
-  const all = about === undefined ? specs : [...specs, ...linkedSpecs(room, about, specs)];
-  const spec = all.find((one) => one.id === input.block);
-  return spec && { spec, about };
+  const { written, linked } = listsFor(room, opened);
+  const spec = [...written, ...linked].find((one) => one.id === input.block);
+  return spec && { spec, about: opened.about };
 });
 
 /** What the Space of this kind is called while it is paused. Only whoever knows of the kind is told. */
