@@ -1,5 +1,6 @@
 import { ProviderDriverKind, type ProviderInstallState } from "@t3tools/contracts";
 import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStreamText";
+import { makeFenceToolSync } from "../avalon/fence/syncTools.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   CommandResolutionCache,
@@ -144,6 +145,7 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
   const home = yield* HostProcess.HomeDirectory;
   const arch = yield* HostProcess.Architecture;
   const serviceScope = yield* Effect.scope;
+  const syncFenceTools = yield* makeFenceToolSync;
   const scriptCommand = options.scriptCommand ?? defaultScriptCommand;
   const gate = yield* Semaphore.make(1);
 
@@ -320,14 +322,26 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
           yield* update(patch);
         });
         const succeed = (executable: VendorCliExecutable) =>
-          settle({
-            phase: "succeeded",
-            source: "local",
-            executablePath: executable.executablePath,
-            installedVersion: executable.version,
-            version: executable.version,
-            message: null,
-          });
+          syncFenceTools.pipe(
+            Effect.flatMap((synced) =>
+              !synced
+                ? Effect.fail(
+                    failure(
+                      driver,
+                      "sync",
+                      "The CLI is installed, but the agent sandbox could not be updated. Run update.sh --sync-tools on the host or retry installation.",
+                    ),
+                  )
+                : settle({
+                    phase: "succeeded",
+                    source: "local",
+                    executablePath: executable.executablePath,
+                    installedVersion: executable.version,
+                    version: executable.version,
+                    message: null,
+                  }),
+            ),
+          );
         const next: ProviderInstallState = {
           ...idle(driver),
           operationId,

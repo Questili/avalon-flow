@@ -6,14 +6,17 @@ import {
   type ProviderInstanceId,
   validProviderBaseUrl,
 } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { agentFenceSwitchedOn } from "./fence/switch.ts";
 import * as Effect from "effect/Effect";
 
 // A stored key must never follow a changed endpoint on a redacted settings echo.
-export function validateProviderAccounts(
+export const validateProviderAccounts = Effect.fn("AvalonProviderAccount.validate")(function* (
   current: ServerSettings,
   next: ServerSettings,
   settingsPath: string,
 ) {
+  const fenced = agentFenceSwitchedOn(yield* HostProcess.Environment);
   for (const [id, instance] of Object.entries(next.providerInstances)) {
     const environment = instance.environment ?? [];
     const keys = environment.filter(({ name }) => name === AVALON_PROVIDER_KEY);
@@ -28,17 +31,14 @@ export function validateProviderAccounts(
       !key?.sensitive ||
       endpoints.length > 1 ||
       typeof url !== "string" ||
-      !validProviderBaseUrl(url) ||
+      (!validProviderBaseUrl(url, fenced) && !(key.valueRedacted && oldUrl === url)) ||
       (key.valueRedacted && (oldUrl !== url || instance.driver !== old?.driver))
     ) {
-      return Effect.fail(
-        new ServerSettingsError({
-          settingsPath,
-          operation: "write-secret",
-          providerInstanceId: id,
-        }),
-      );
+      return yield* new ServerSettingsError({
+        settingsPath,
+        operation: "write-secret",
+        providerInstanceId: id,
+      });
     }
   }
-  return Effect.void;
-}
+});

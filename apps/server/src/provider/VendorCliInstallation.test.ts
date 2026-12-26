@@ -26,14 +26,23 @@ const isTerminal = (state: ProviderInstallState) =>
 const claudeCli = `#!/bin/sh\nprintf '%s\\n' '2.1.400 (Claude Code)'\n`;
 
 /** A temp HOME and a fake vendor script; the service runs `sh <script>` in place of the vendor's. */
-const makeHarness = Effect.fn("VendorCliInstallation.test.makeHarness")(function* (script: string) {
+const makeHarness = Effect.fn("VendorCliInstallation.test.makeHarness")(function* (
+  script: string,
+  fenced = false,
+) {
   const fs = yield* FileSystem.FileSystem;
   const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vendor-install-" });
   const scriptPath = `${home}/install.sh`;
   yield* fs.writeFileString(scriptPath, script.replaceAll("$T3_TEST_HOME", home));
   const service = yield* VendorCliInstallation.make({
     scriptCommand: () => ({ command: "/bin/sh", args: [scriptPath] }),
-  }).pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+  }).pipe(
+    Effect.provideService(HostProcess.HomeDirectory, home),
+    Effect.provideService(
+      HostProcess.Environment,
+      fenced ? { AVALON_AGENT_FENCE: "on", AVALON_CHECKOUT: home + "/build" } : {},
+    ),
+  );
   // Only the tools the fixtures use, so a real CLI on this machine never answers the verify.
   const tools = `${home}/tools`;
   yield* fs.makeDirectory(tools);
@@ -86,6 +95,34 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("VendorCliInsta
       });
       assert.includeMembers(phases, ["downloading", "verifying", "succeeded"]);
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.live.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+    "waits for a fenced host to sync the verified CLI and retries a failed copy",
+    () =>
+      Effect.gen(function* () {
+        const { fs, home, service, env, finished } = yield* makeHarness("exit 1", true);
+        yield* fs.makeDirectory(home + "/.local/bin", { recursive: true });
+        yield* fs.writeFileString(home + "/.local/bin/claude", claudeCli, { mode: 0o755 });
+        const run = Effect.gen(function* () {
+          const start = yield* service.start({
+            driver: "claudeAgent",
+            env: { ...env, AVALON_CHECKOUT: "/unused", EXAMPLE_SECRET: "private" },
+          });
+          return yield* finished("claudeAgent", start.operationId);
+        });
+        const first = yield* run;
+        assert.equal(first.phase, "failed");
+        assert.include(first.message, "--sync-tools");
+        const tools = home + "/build/ops/avalon/host";
+        yield* fs.makeDirectory(tools, { recursive: true });
+        yield* fs.writeFileString(
+          tools + "/update.sh",
+          'test -z "$EXAMPLE_SECRET" && echo "$1" > "$HOME/synced"',
+        );
+        assert.equal((yield* run).phase, "succeeded");
+        assert.equal((yield* fs.readFileString(home + "/synced")).trim(), "--sync-tools");
+      }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
   it.live("never reruns the script while a usable CLI is on PATH", () =>

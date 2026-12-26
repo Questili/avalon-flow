@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  DEFAULT_SERVER_SETTINGS,
   AVALON_PROVIDER_KEY,
   AVALON_PROVIDER_URL,
   ProviderDriverKind,
@@ -20,9 +21,11 @@ import * as Stream from "effect/Stream";
 import * as ServerConfig from "../../../../config.ts";
 import * as ProjectionStore from "../../../../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../../../../persistence/Sqlite.ts";
+import * as ManagedPolicy from "../../../../policy/ManagedPolicy.ts";
+import { disallowedDriverReason } from "../../../../policy/managedProviders.ts";
 import * as ProviderAuthService from "../../../../provider/ProviderAuthService.ts";
 import * as ProviderInstanceRegistry from "../../../../provider/ProviderInstanceRegistry.ts";
-import { withProviderAccounts } from "./apiKeys.ts";
+import { openCodeKeyEnvironment, withProviderAccounts } from "./apiKeys.ts";
 
 const testLayer = Layer.mergeAll(
   SecretResolver.layer({ drivers: [], secretProviders: Effect.succeed({}) }),
@@ -44,6 +47,54 @@ const host = {
 };
 
 it.layer(testLayer)("provider account policy", (it) => {
+  it("keeps OpenCode's endpoint indirect so the fence can replace it before the CLI starts", () => {
+    const env = openCodeKeyEnvironment("fake-key", "");
+    assert.equal(env.OPENCODE_BASE_URL, "https://opencode.ai/zen/v1");
+    assert.equal(
+      JSON.parse(env.OPENCODE_CONFIG_CONTENT).provider.opencode.options.baseURL,
+      "{env:OPENCODE_BASE_URL}",
+    );
+    assert.notInclude(env.OPENCODE_CONFIG_CONTENT, "fake-key");
+  });
+
+  it.effect(
+    "key-only policy refuses adding a driver without an isolated profile and parks existing instances before launch",
+    () =>
+      Effect.gen(function* () {
+        const policy = yield* ManagedPolicy.fromDocument("/test/policy.json", {
+          organization: "Test",
+          schemaVersion: 1,
+          limits: { apiKeyOnly: true },
+        });
+        const drivers = ["cursor", "kiro", "pi", "fx", "muse", "acpRegistry"].map(
+          (name): ProviderDriver<unknown> => ({
+            driverKind: ProviderDriverKind.make(name),
+            metadata: { displayName: name },
+            configSchema: Schema.Unknown,
+            defaultConfig: () => ({}),
+            create: () => Effect.die("Blocked provider must not start"),
+          }),
+        );
+        const configMap = Object.fromEntries(
+          drivers.map(({ driverKind }) => [driverKind, { driver: driverKind, enabled: true }]),
+        );
+        const { registry } = yield* ProviderInstanceRegistry.makeProviderInstanceRegistry({
+          drivers: withProviderAccounts(drivers, true),
+          configMap,
+          blockedReason: (driver) => disallowedDriverReason(policy.summary, driver),
+        });
+        assert.isEmpty(yield* registry.listInstances);
+        assert.lengthOf(yield* registry.listUnavailable, drivers.length);
+        for (const { driverKind } of drivers) {
+          const next = {
+            ...DEFAULT_SERVER_SETTINGS,
+            providerInstances: { [driverKind]: { driver: driverKind, enabled: true } },
+          };
+          assert.equal(policy.providers.vetWrite(DEFAULT_SERVER_SETTINGS, next)._tag, "Disallowed");
+          assert.isUndefined(disallowedDriverReason(undefined, driverKind));
+        }
+      }),
+  );
   it.effect.each([
     ["claudeAgent", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"],
     ["codex", "OPENAI_API_KEY", "OPENAI_BASE_URL"],
@@ -70,6 +121,8 @@ it.layer(testLayer)("provider account policy", (it) => {
             if (kind === "antigravity") assert.equal(config.authMethod, "gemini-api-key");
             if (kind === "codex") {
               assert.equal(config.setupMode, "existing");
+              assert.isTrue(Object.hasOwn(env, "CLAUDE_CODE_OAUTH_TOKEN"));
+              assert.isUndefined(env.CLAUDE_CODE_OAUTH_TOKEN);
               assert.include(String(config.launchArgs), "OPENAI_API_KEY");
               assert.notInclude(String(config.launchArgs), "fake-key");
             }

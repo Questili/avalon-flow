@@ -9256,6 +9256,7 @@
   "e1f8ae97bacdd76d": [["from"], " to ", ["to"]],
   "627beb01a7519d23": ["Next: ", ["name"], ", ", ["day"], "."],
   "4fcbc40b1fa45afd": "URL base personalizada (opcional)",
+  "6e5b9c1c9f447031": "Use uma URL HTTPS com um nome de domínio público na porta 443.",
   "ddcc813fdf398bd9": "Insira uma URL HTTPS sem credenciais, parâmetros de consulta ou fragmentos.",
   "a2e43c9ef8d7cd4e": "Insira a chave de API novamente para alterar o endpoint.",
   "dbdc6724e0998dd7": "Remover chave de API",

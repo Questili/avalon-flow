@@ -9,7 +9,10 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
-import { antigravitySeatProfile } from "../../avalon/lead/turn/providers/antigravitySeatProfile.ts";
+import {
+  antigravitySeatProfile,
+  antigravityProfiles,
+} from "../../avalon/lead/turn/providers/antigravitySeatProfile.ts";
 import { resolveAntigravityInstanceDirectories } from "../antigravityAuthSupport.ts";
 import * as AntigravityUsage from "./AntigravityUsage.ts";
 
@@ -34,7 +37,7 @@ it.layer(
         ).pipe(Effect.map((directories) => directories.profile));
       const on = yield* profileOf("antigravity-on");
       const off = yield* profileOf("antigravity-off");
-      for (const profile of [on, off])
+      for (const profile of [on, off].flatMap(antigravityProfiles))
         for (const directory of [profile, antigravitySeatProfile(profile)])
           yield* fs.makeDirectory(path.join(directory, "antigravity-acp", "conversations"), {
             recursive: true,
@@ -56,8 +59,10 @@ it.layer(
       });
       const read = (profile: string) =>
         scanned.some((scan) => scan.dir.startsWith(`${profile}${path.sep}`));
-      expect([read(realOn), read(antigravitySeatProfile(realOn))]).toEqual([true, true]);
-      expect([read(realOff), read(antigravitySeatProfile(realOff))]).toEqual([false, false]);
+      for (const profile of antigravityProfiles(realOn))
+        expect([read(profile), read(antigravitySeatProfile(profile))]).toEqual([true, true]);
+      for (const profile of antigravityProfiles(realOff))
+        expect([read(profile), read(antigravitySeatProfile(profile))]).toEqual([false, false]);
     }),
   );
 });

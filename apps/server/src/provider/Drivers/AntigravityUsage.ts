@@ -22,7 +22,10 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import { resolveAntigravityInstanceDirectories } from "../antigravityAuthSupport.ts";
-import { antigravityOwnerProfile } from "../../avalon/lead/turn/providers/antigravitySeatProfile.ts";
+import {
+  antigravityOwnerProfile,
+  antigravityProfiles,
+} from "../../avalon/lead/turn/providers/antigravitySeatProfile.ts";
 import {
   ANTIGRAVITY_CACHE_FILE_NAME,
   antigravityRateModel,
@@ -224,7 +227,9 @@ const make = Effect.gen(function* () {
     const roots: Array<string> = [];
     for (const instance of instances) roots.push(...(yield* dataRoots(instance.environment)));
     for (const { instanceId } of instances) {
-      roots.push(path.join(yield* profileDirectory(instanceId), "antigravity-acp"));
+      for (const profile of antigravityProfiles(yield* profileDirectory(instanceId))) {
+        roots.push(path.join(profile, "antigravity-acp"));
+      }
     }
     const unreadProfiles = new Set<string>();
     for (const instanceId of unreadInstanceIds)

@@ -86,12 +86,14 @@ describe("avalon health.sh flags and bootstrap readiness", () => {
   it("ignores CLI login in key-only mode and accepts a ready provider without reading its key", () => {
     const { out } = runHealth(`
 SIGNED=0
-echo AVALON_API_KEY_ONLY=true >"$SERVICE_ENV"
-provider_account_ready || echo needs-key
+for value in TRUE yES On 1; do
+  echo AVALON_API_KEY_ONLY=$value >"$SERVICE_ENV"
+  provider_account_ready || echo needs-key
+done
 mkdir -p "$HOME/.t3/caches"
 echo '{"enabled":true,"installed":true,"setup":{"apiKey":"configured"},"status":"ready","auth":{"status":"authenticated"}}' >"$HOME/.t3/caches/personal.json"
 provider_account_ready && echo ready`);
-    expect(out).toEqual(["needs-key", "ready"]);
+    expect(out).toEqual(["needs-key", "needs-key", "needs-key", "needs-key", "ready"]);
   });
 
   it("parses --bootstrap and --json in either order and rejects unknown flags with exit 2", () => {

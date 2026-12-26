@@ -1,4 +1,6 @@
 import {
+  type AVALON_API_KEY_DRIVERS,
+  supportsAvalonApiKey,
   AVALON_PROVIDER_KEY,
   AVALON_PROVIDER_URL,
   ProviderSetupError,
@@ -23,14 +25,15 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
+import { agentFenceSwitchedOn } from "../../../fence/switch.ts";
 import * as ServerConfig from "../../../../config.ts";
 
-const native = new Map<string, readonly [string, string]>([
-  ["claudeAgent", ["ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"]],
-  ["codex", ["OPENAI_API_KEY", "OPENAI_BASE_URL"]],
-  ["antigravity", ["GEMINI_API_KEY", "GOOGLE_GEMINI_BASE_URL"]],
-  ["opencode", ["OPENCODE_API_KEY", "OPENCODE_BASE_URL"]],
-] as const);
+const native = {
+  claudeAgent: ["ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"],
+  codex: ["OPENAI_API_KEY", "OPENAI_BASE_URL"],
+  antigravity: ["GEMINI_API_KEY", "GOOGLE_GEMINI_BASE_URL"],
+  opencode: ["OPENCODE_API_KEY", "OPENCODE_BASE_URL"],
+} satisfies Record<(typeof AVALON_API_KEY_DRIVERS)[number], readonly [string, string]>;
 
 export const needsKey = "This host uses API keys only. Add an API key in AI accounts.";
 const filtered =
@@ -45,7 +48,7 @@ export function providerThreadEnvironment(base: NodeJS.ProcessEnv, thread: NodeJ
 export function openCodeKeyEnvironment(key: string, baseUrl: string) {
   return {
     OPENCODE_API_KEY: key,
-    ...(baseUrl ? { OPENCODE_BASE_URL: baseUrl } : {}),
+    OPENCODE_BASE_URL: baseUrl || "https://opencode.ai/zen/v1",
     OPENCODE_DISABLE_PROJECT_CONFIG: "1",
     OPENCODE_CONFIG_CONTENT: JSON.stringify({
       enabled_providers: ["opencode"],
@@ -53,7 +56,7 @@ export function openCodeKeyEnvironment(key: string, baseUrl: string) {
         opencode: {
           options: {
             apiKey: "{env:OPENCODE_API_KEY}",
-            ...(baseUrl ? { baseURL: "{env:OPENCODE_BASE_URL}" } : {}),
+            baseURL: "{env:OPENCODE_BASE_URL}",
           },
         },
       },
@@ -83,9 +86,8 @@ function keyLaunch(
   home: string,
   only: boolean,
 ) {
-  const names = native.get(driver);
-  if (!names) return;
-  const [keyName, urlName] = names;
+  if (!supportsAvalonApiKey(driver)) return;
+  const [keyName, urlName] = native[driver];
   const instance = Object.fromEntries(input.environment.map(({ name, value }) => [name, value]));
   const saved = instance[AVALON_PROVIDER_KEY]?.trim();
   if (!only && !saved) return;
@@ -96,9 +98,19 @@ function keyLaunch(
     typeof config.apiKey === "string"
       ? config.apiKey
       : undefined;
-  const key = (saved || nativeKey || (instance[keyName] ?? host[keyName]))?.trim() ?? "";
-  const url =
+  const endpoint =
     (saved ? instance[AVALON_PROVIDER_URL] : (instance[urlName] ?? host[urlName]))?.trim() ?? "";
+  const issue = !validProviderBaseUrl(endpoint)
+    ? "Use an HTTPS base URL without credentials, query or fragment."
+    : !validProviderBaseUrl(endpoint, agentFenceSwitchedOn(host))
+      ? "The agent fence requires an HTTPS URL with a public domain name on port 443."
+      : undefined;
+  // A host can enable the fence after a key was saved. Keep its editor available,
+  // but never send the key to the default endpoint in place of its original one.
+  const key = issue
+    ? ""
+    : ((saved || nativeKey || (instance[keyName] ?? host[keyName]))?.trim() ?? "");
+  const url = issue ? "" : endpoint;
   const base = { ...clean(host), ...clean(instance), AVALON_PROVIDER_KEY_MODE: "1" };
   const env = {
     ...base,
@@ -109,14 +121,14 @@ function keyLaunch(
     case "claudeAgent":
       return {
         key,
-        url,
+        issue,
         config: { ...config, homePath: home, launchArgs: "" },
         env: { ...env, CLAUDE_CONFIG_DIR: home, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" },
       };
     case "codex":
       return {
         key,
-        url,
+        issue,
         config: {
           ...config,
           setupMode: "existing",
@@ -124,12 +136,21 @@ function keyLaunch(
           shadowHomePath: "",
           launchArgs: codexArgs(url),
         },
-        env: { ...env, CODEX_HOME: home },
+        env: {
+          // Some CLI helpers overlay the parent environment. Explicit deletions survive that merge.
+          ...Object.fromEntries(
+            Object.keys(host)
+              .filter((name) => filtered.test(name))
+              .map((name) => [name, undefined]),
+          ),
+          ...env,
+          CODEX_HOME: home,
+        },
       };
     case "antigravity":
       return {
         key,
-        url,
+        issue,
         config: {
           ...config,
           authMethod: "gemini-api-key",
@@ -142,7 +163,7 @@ function keyLaunch(
     case "opencode":
       return {
         key,
-        url,
+        issue,
         config: { ...config, serverUrl: "", serverPassword: "" },
         env: {
           ...base,
@@ -193,6 +214,8 @@ function account(
   mode: NonNullable<NonNullable<ServerProvider["setup"]>["apiKey"]>,
   canInstall: boolean,
   only: boolean,
+  fenced: boolean,
+  refusal = needsKey,
 ): ProviderInstance {
   const { snapshot, snapshotForCwd, driverKind, instanceId } = instance;
   const keyMode = mode !== "optional";
@@ -209,6 +232,7 @@ function account(
     setup: {
       ...value.setup,
       apiKey: mode,
+      ...(fenced ? { fenced: true } : {}),
       canAuthenticate: !keyMode && !!instance.auth,
       canInstall: canInstall && (value.setup?.canInstall ?? driverKind === "opencode"),
     },
@@ -227,7 +251,7 @@ function account(
         }
       : {}),
     ...(denied(value) && value.enabled && value.installed
-      ? { status: "warning", message: needsKey, models: [], supportsTextGeneration: false }
+      ? { status: "warning", message: refusal, models: [], supportsTextGeneration: false }
       : {}),
   });
   const permitted = Effect.map(snapshot.getSnapshot, (value) => !denied(value));
@@ -236,7 +260,7 @@ function account(
     Effect.flatMap(permitted, (ok) =>
       ok
         ? run()
-        : Effect.fail(new TextGenerationError({ operation: "authenticate", detail: needsKey })),
+        : Effect.fail(new TextGenerationError({ operation: "authenticate", detail: refusal })),
     );
   return {
     ...instance,
@@ -254,7 +278,7 @@ function account(
                         driver: driverKind,
                         providerSessionId: input.providerSessionId,
                         requiresSignIn: true,
-                        cause: needsKey,
+                        cause: refusal,
                       }),
                     ),
               ),
@@ -297,7 +321,7 @@ export function withProviderAccounts<R>(
 ): readonly AnyProviderDriver<R | Path.Path | FileSystem.FileSystem | ServerConfig.ServerConfig>[] {
   return drivers.map((driver) => {
     const kind = driver.driverKind;
-    if (!native.has(kind)) return driver;
+    if (!supportsAvalonApiKey(kind)) return driver;
     return {
       ...driver,
       create: Effect.fn("AvalonProviderAccount.create")(function* (input: Input) {
@@ -313,6 +337,7 @@ export function withProviderAccounts<R>(
           undefined,
           kind === "opencode",
         );
+        const fenced = agentFenceSwitchedOn(host);
         const path = yield* Path.Path;
         const home = path.join(
           (yield* ServerConfig.ServerConfig).stateDir,
@@ -325,12 +350,10 @@ export function withProviderAccounts<R>(
           const instance = yield* driver
             .create(input)
             .pipe(Effect.provideService(HostProcess.Environment, host));
-          return account(instance, "optional", canInstall, only);
+          return account(instance, "optional", canInstall, only, fenced);
         }
         const failed = (detail: string) =>
           new ProviderDriverError({ driver: kind, instanceId: input.instanceId, detail });
-        if (!validProviderBaseUrl(launch.url))
-          return yield* failed("Use an HTTPS base URL without credentials, query or fragment.");
         yield* (yield* FileSystem.FileSystem)
           .makeDirectory(home, { recursive: true, mode: 0o700 })
           .pipe(Effect.mapError(() => failed("Could not prepare the private API key profile.")));
@@ -342,7 +365,14 @@ export function withProviderAccounts<R>(
             usageAccess: Effect.succeed(false),
           })
           .pipe(Effect.provideService(HostProcess.Environment, launch.env));
-        return account(instance, launch.key ? "configured" : "required", canInstall, only);
+        return account(
+          instance,
+          launch.key ? "configured" : "required",
+          canInstall,
+          only,
+          fenced,
+          launch.issue,
+        );
       }),
     };
   });

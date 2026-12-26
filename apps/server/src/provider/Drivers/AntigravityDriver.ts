@@ -457,8 +457,10 @@ export const AntigravityDriver: ProviderDriver<
           }),
       ),
     );
-    const profileDirectory =
-      auth.authMethod === "gemini-api-key" ? directories.profile + "-api" : directories.profile;
+    const profileDirectory = Seat.antigravityProfile(
+      directories.profile,
+      processEnvironment.AVALON_PROVIDER_KEY_MODE === "1",
+    );
     yield* Effect.addFinalizer(() => Seat.forgetAntigravitySignIn(profileDirectory));
     // Only a session reports whether agy offers Auto, so keep the last answer across restarts.
     const runtimeModesPath = path.join(profileDirectory, "t3-runtime-modes.json");

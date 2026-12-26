@@ -9949,6 +9949,7 @@
   "e1f8ae97bacdd76d": [["from"], " to ", ["to"]],
   "627beb01a7519d23": ["Next: ", ["name"], ", ", ["day"], "."],
   "4fcbc40b1fa45afd": "Niestandardowy bazowy adres URL (opcjonalnie)",
+  "6e5b9c1c9f447031": "Użyj adresu URL HTTPS z publiczną nazwą domeny i portem 443.",
   "ddcc813fdf398bd9": "Podaj adres URL HTTPS bez danych logowania, parametrów zapytania ani fragmentu.",
   "a2e43c9ef8d7cd4e": "Aby zmienić punkt końcowy, ponownie wpisz klucz API.",
   "dbdc6724e0998dd7": "Usuń klucz API",

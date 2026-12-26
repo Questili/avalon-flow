@@ -4,6 +4,8 @@ import {
   CodexSettings,
   defaultInstanceIdForDriver,
   disallowedProviderMessage,
+  isManagedDriverAllowed,
+  supportsAvalonApiKey,
   type ManagedProviderInstance,
   type ManagedProviderLimits,
   type ManagedPolicySummary,
@@ -141,8 +143,7 @@ export const disallowedDriverReason = (
   summary: ManagedPolicySummary | undefined,
   driver: ProviderDriverKind,
 ): string | undefined => {
-  const allowed = summary?.limits?.providers?.allowedDrivers;
-  return allowed === undefined || allowed.includes(driver)
+  return isManagedDriverAllowed(summary, driver)
     ? undefined
     : disallowedProviderMessage(summary?.organization, labelFor(driver));
 };
@@ -304,6 +305,7 @@ export function makeManagedProviders(
   limits: ManagedProviderLimits,
   maxRuntimeMode: RuntimeMode | undefined,
   platform: NodeJS.Platform,
+  apiKeyOnly = false,
 ):
   | { readonly _tag: "Valid"; readonly providers: ManagedProviders }
   | { readonly _tag: "Invalid"; readonly reason: string } {
@@ -373,7 +375,8 @@ export function makeManagedProviders(
 
   const allowed =
     limits.allowedDrivers === undefined ? undefined : new Set<string>(limits.allowedDrivers);
-  const isDriverAllowed = (driver: ProviderDriverKind) => allowed?.has(driver) ?? true;
+  const isDriverAllowed = (driver: ProviderDriverKind) =>
+    (!apiKeyOnly || supportsAvalonApiKey(driver)) && (allowed?.has(driver) ?? true);
   const allowedSelection = (
     settings: ServerSettings,
     selection: { readonly instanceId: ProviderInstanceId } | null | undefined,
@@ -551,8 +554,8 @@ export function makeManagedProviders(
           : instanceId === defaultInstanceIdForDriver(instance.driver);
       if (
         !isDriverAllowed(instance.driver) &&
-        resolveProviderInstanceEnabled(instance) &&
-        !wasEnabled
+        ((apiKeyOnly && stored?.driver !== instance.driver) ||
+          (resolveProviderInstanceEnabled(instance) && !wasEnabled))
       ) {
         return {
           _tag: "Disallowed",

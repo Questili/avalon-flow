@@ -8717,6 +8717,7 @@
   "d6a83a50104ff552": "Diese Änderung konnte nicht gespeichert werden. Prüfe deine Verbindung und versuche es erneut.",
   "e1a304bf7c2b8eb1": "API-Schlüssel",
   "4fcbc40b1fa45afd": "Eigene Basis-URL (optional)",
+  "6e5b9c1c9f447031": "Verwende eine HTTPS-URL mit einem öffentlichen Domainnamen und Port 443.",
   "ddcc813fdf398bd9": "Gib eine HTTPS-URL ohne Anmeldedaten, Abfrageparameter oder Fragment ein.",
   "a2e43c9ef8d7cd4e": "Gib den API-Schlüssel erneut ein, um den Endpunkt zu ändern.",
   "dbdc6724e0998dd7": "API-Schlüssel entfernen",

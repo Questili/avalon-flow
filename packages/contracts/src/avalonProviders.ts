@@ -143,18 +143,37 @@ export const avalonHeavyModel = (driver: string | undefined, model: string) => {
   return avalonProviderFacts(driver)?.heavyModels.some((word) => slug.includes(word)) ?? false;
 };
 
+// New drivers stay unavailable on key-only hosts until they have an isolated launch profile.
+export const AVALON_API_KEY_DRIVERS = ["claudeAgent", "codex", "antigravity", "opencode"] as const;
+export const supportsAvalonApiKey = (
+  driver: string,
+): driver is (typeof AVALON_API_KEY_DRIVERS)[number] =>
+  AVALON_API_KEY_DRIVERS.some((kind) => kind === driver);
+
 // Reserved instance variables use the host's existing redacted settings and secret store.
 // The adapter translates them to native credentials only for the chosen driver.
 export const AVALON_PROVIDER_KEY = "AVALON_PROVIDER_API_KEY";
 export const AVALON_PROVIDER_URL = "AVALON_PROVIDER_BASE_URL";
 
-export function validProviderBaseUrl(value: string): boolean {
+export function validProviderBaseUrl(value: string, fenced = false): boolean {
   if (!value) return true;
   if (value.length > 2048 || !/^https:\/\/[^/]/i.test(value) || /[\s\\?#]/.test(value))
     return false;
   try {
     const url = new URL(value);
-    return !url.username && !url.password && url.protocol === "https:";
+    if (url.username || url.password || url.protocol !== "https:") return false;
+    if (!fenced) return true;
+    // The standalone credential proxy accepts only DNS names with a public suffix on HTTPS port 443.
+    const host = url.hostname.replace(/\.$/, "");
+    const labels = host.split(".");
+    return (
+      !url.port &&
+      host.length <= 253 &&
+      labels.length > 1 &&
+      !host.endsWith(".localhost") &&
+      !/^\d+$/.test(labels.at(-1)!) &&
+      labels.every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label))
+    );
   } catch {
     return false;
   }

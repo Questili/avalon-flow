@@ -239,6 +239,18 @@ describe("ops/avalon/agent credential proxy", () => {
     }
   });
 
+  it("routes OpenCode's default Zen endpoint through the proxy with only a decoy in the child", () => {
+    const { childEnv, bindings } = planCredentials({
+      provider: "opencode",
+      github: false,
+      proxyPort: 27823,
+      env: { OPENCODE_API_KEY: REAL_KEY },
+    });
+    expect(childEnv.OPENCODE_BASE_URL).toBe("http://127.0.0.1:27823/p/opencode.ai/zen/v1");
+    expect(childEnv.OPENCODE_API_KEY).toBe(bindings[0]?.decoy);
+    expect(JSON.stringify(childEnv)).not.toContain(REAL_KEY);
+  });
+
   it("puts the real secret on the wire only to an allowed host", async () => {
     await withUpstream(
       (_seen, res) => {

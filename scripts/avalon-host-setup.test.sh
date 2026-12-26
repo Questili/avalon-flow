@@ -324,7 +324,12 @@ grep -q '^FENCE_VERSION=6$' /etc/avalon-agent/version || fail "/etc/avalon-agent
 grep -q '^FENCE_MCP_PORT=3773$' /etc/avalon-agent/version || fail "/etc/avalon-agent/version missing FENCE_MCP_PORT=3773"
 
 echo "== 5. Second real run (idempotency) =="
+# An operator's AI restriction must survive a refresh of the shipped policy.
+printf '%s\n' '{"schemaVersion":1,"organization":"Avalon Flow","limits":{"apiKeyOnly":true}}' >/etc/t3code/policy.json
 "$SRC_STAGE/host/setup.sh" --user "$AVALON_USER" --agent-user "$AGENT_USER" "${NODE_ARGS[@]}" >"$LOG_DIR/run2.log" 2>&1 || true
+assert_grep '"apiKeyOnly": true' /etc/t3code/policy.json "run 2: API key requirement preserved"
+assert_grep '"telemetry": false' /etc/t3code/policy.json "run 2: shipped limits refreshed"
+assert_grep "✓ T3 policy installed" "$LOG_DIR/run2.log" "run 2: customized policy is current"
 assert_grep "^Agent user $AGENT_USER exists\.$" "$LOG_DIR/run2.log" "run 2: agent user already exists"
 assert_grep "^Agent folders at /var/lib/avalon-agent are current\.$" "$LOG_DIR/run2.log" "run 2: agent folders current"
 assert_grep "^Sandbox packages \(bubblewrap, socat, ripgrep\) are installed\.$" "$LOG_DIR/run2.log" "run 2: sandbox packages current"

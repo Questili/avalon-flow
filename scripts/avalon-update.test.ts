@@ -725,12 +725,20 @@ publish`);
 
 describe("avalon update.sh", () => {
   it("signals a sandbox upgrade only after the switch succeeds", () => {
-    for (const [version, answers, status, current] of [
-      [5, 1, 0, "new"],
-      [6, 1, 42, "new"],
-      [6, 0, 1, "old"],
+    for (const [version, answers, status, current, fence] of [
+      [5, 1, 0, "new", "marker"],
+      [6, 1, 42, "new", "marker"],
+      [6, 1, 42, "new", "runner"],
+      [6, 1, 0, "new", "absent"],
+      [6, 0, 1, "old", "marker"],
     ] as const) {
       const { out, said } = onFakeHost(`
+FENCE_MARKER="$HOME/version"
+AGENT_OPT_DIR="$HOME/runner"
+case "${fence}" in
+  marker) touch "$FENCE_MARKER" ;;
+  runner) mkdir "$AGENT_OPT_DIR" ;;
+esac
 NEW="$(build new 149)"
 echo FENCE_VERSION=5 >"$OLD/ops/avalon/host/fence-version"
 echo FENCE_VERSION=${version} >"$NEW/ops/avalon/host/fence-version"
@@ -1696,7 +1704,9 @@ echo "current $(basename "$(readlink "$CURRENT")")"`);
     expect(failedSyncDeploy.said).toContain("update.sh --sync-tools");
 
     // 3. Explicit --sync-tools fails loudly when sync_agent_tools returns non-zero.
-    const failedExplicit = runScenario(`(main --sync-tools); echo "status $?"`);
+    const failedExplicit = runScenario(`AGENT_TOOLS_DIR="$HOME/tools"
+mkdir "$AGENT_TOOLS_DIR"
+(main --sync-tools); echo "status $?"`);
     expect(failedExplicit.out, failedExplicit.said).toEqual(["status 1"]);
   });
 

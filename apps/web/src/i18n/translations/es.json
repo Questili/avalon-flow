@@ -8481,6 +8481,7 @@
   "d6a83a50104ff552": "No se pudo guardar este cambio. Comprueba tu conexión y vuelve a intentarlo.",
   "e1a304bf7c2b8eb1": "Clave de API",
   "4fcbc40b1fa45afd": "URL base personalizada (opcional)",
+  "6e5b9c1c9f447031": "Usa una URL HTTPS con un nombre de dominio público y el puerto 443.",
   "ddcc813fdf398bd9": "Introduce una URL HTTPS sin credenciales, parámetros de consulta ni fragmentos.",
   "a2e43c9ef8d7cd4e": "Vuelve a introducir la clave de API para cambiar el punto de conexión.",
   "dbdc6724e0998dd7": "Eliminar clave de API",

@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
+import { supportsAvalonApiKey } from "./avalonProviders.ts";
 import { CliArgsString, isNonBlank, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ProviderDriverKind, ProviderInstanceEnvironmentVariableName } from "./providerInstance.ts";
 import { isRuntimeModeAbove, RuntimeMode } from "./providerPolicy.ts";
@@ -256,6 +257,7 @@ export function isManagedDriverAllowed(
   summary: ManagedPolicySummary | undefined,
   driver: ProviderDriverKind,
 ): boolean {
+  if (summary?.limits?.apiKeyOnly && !supportsAvalonApiKey(driver)) return false;
   const allowed = summary?.limits?.providers?.allowedDrivers;
   return allowed === undefined || allowed.includes(driver);
 }

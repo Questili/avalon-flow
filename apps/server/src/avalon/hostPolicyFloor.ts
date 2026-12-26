@@ -22,8 +22,16 @@ export const policyFloor = {
 
 export const loadPolicyFloor = Effect.gen(function* () {
   const { enabled } = yield* AvalonEnabled;
-  const keysOnly = yield* Config.Boolean("AVALON_API_KEY_ONLY").pipe(
-    Config.withDefault(false),
+  const keysOnly = yield* Config.String("AVALON_API_KEY_ONLY").pipe(
+    Config.withDefault("false"),
+    Effect.map((value) => value.trim().toLowerCase()),
+    Effect.flatMap((value) =>
+      ["1", "true", "yes", "on"].includes(value)
+        ? Effect.succeed(true)
+        : ["0", "false", "no", "off", ""].includes(value)
+          ? Effect.succeed(false)
+          : Effect.die("AVALON_API_KEY_ONLY must be a boolean."),
+    ),
     Effect.orDie,
   );
   if (!keysOnly) return enabled ? policyFloor.apply : undefined;

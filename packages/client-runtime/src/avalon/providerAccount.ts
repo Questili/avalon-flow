@@ -19,6 +19,7 @@ const noInstall = Atom.make(null);
 export const accountCopy = {
   key: msg("API key"),
   url: msg("Custom base URL (optional)"),
+  fenced: msg("Use an HTTPS URL with a public domain name on port 443."),
   invalid: msg("Enter an HTTPS URL without credentials, a query or a fragment."),
   replace: msg("Enter the API key again to change the endpoint."),
   remove: msg("Remove API key"),
@@ -57,11 +58,13 @@ function providerAccount(provider: ServerProvider, saved: ProviderInstanceConfig
           : {}),
       }),
     validate: (key: string, endpoint: string) =>
-      !validProviderBaseUrl(endpoint.trim())
-        ? accountCopy.invalid
-        : !key.trim() && baseUrl !== endpoint.trim()
-          ? accountCopy.replace
-          : null,
+      provider.setup?.fenced && !validProviderBaseUrl(endpoint.trim(), true)
+        ? accountCopy.fenced
+        : !validProviderBaseUrl(endpoint.trim())
+          ? accountCopy.invalid
+          : !key.trim() && baseUrl !== endpoint.trim()
+            ? accountCopy.replace
+            : null,
     save: (key: string, endpoint: string) =>
       mutation({
         ...instance,

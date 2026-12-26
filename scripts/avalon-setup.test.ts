@@ -38,6 +38,14 @@ describe("avalon setup.sh agent fence", () => {
     );
     expect(stdout).not.toContain("AVALON_API_KEY_ONLY");
     expect(preview("abcdef123456", "--api-key-only").stdout).toContain("AVALON_API_KEY_ONLY=true");
+    for (const value of ["TRUE", "yes", "On", "1"]) {
+      const result = NodeChildProcess.spawnSync(
+        "/bin/bash",
+        [NodePath.join(HOST_DIR, "install.sh"), "--dry-run", "abcdef123456"],
+        { encoding: "utf8", env: { PATH: "/no-tools", AVALON_API_KEY_ONLY: value } },
+      );
+      expect(result.stdout).toContain("AVALON_API_KEY_ONLY=true");
+    }
     expect(preview("--tip").status).toBe(2);
   });
 

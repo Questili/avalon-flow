@@ -30,7 +30,7 @@ const providers = ["claudeAgent", "codex", "antigravity", "opencode"].map(
     slashCommands: [],
     skills: [],
     // A cached snapshot from before the host policy changed can still offer sign-in.
-    setup: { canInstall: true, canAuthenticate: true, apiKey: "optional" },
+    setup: { canInstall: true, canAuthenticate: true, apiKey: "optional", fenced: true },
   }),
 );
 const environmentId = EnvironmentId.make("remote");
@@ -133,6 +133,11 @@ it("lets the owner install, enable and save a key without exposing subscription 
   await userEvent.fill(key, "fake-test-key");
   await userEvent.fill(url, "http://example.test/v1");
   const save = screen.getByRole("button", { name: "Save" }).first();
+  await expect.element(save).toBeDisabled();
+  await userEvent.fill(url, "https://gateway.example.test:8443");
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("Use an HTTPS URL with a public domain name on port 443.");
   await expect.element(save).toBeDisabled();
   await userEvent.fill(url, "https://example.test/v1");
   await save.click();

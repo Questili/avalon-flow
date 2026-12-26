@@ -9323,6 +9323,7 @@
   "e1f8ae97bacdd76d": [["from"], " to ", ["to"]],
   "627beb01a7519d23": ["Next: ", ["name"], ", ", ["day"], "."],
   "4fcbc40b1fa45afd": "URL de base personnalisée (facultatif)",
+  "6e5b9c1c9f447031": "Utilisez une URL HTTPS avec un nom de domaine public sur le port 443.",
   "ddcc813fdf398bd9": "Saisissez une URL HTTPS sans identifiants, paramètres de requête ni fragment.",
   "a2e43c9ef8d7cd4e": "Saisissez à nouveau la clé API pour changer de point de terminaison.",
   "dbdc6724e0998dd7": "Supprimer la clé API",

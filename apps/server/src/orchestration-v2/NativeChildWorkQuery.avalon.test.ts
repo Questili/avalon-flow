@@ -6,7 +6,10 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import * as ServerConfig from "../config.ts";
-import { antigravitySeatProfile } from "../avalon/lead/turn/providers/antigravitySeatProfile.ts";
+import {
+  antigravitySeatProfile,
+  antigravityProfile,
+} from "../avalon/lead/turn/providers/antigravitySeatProfile.ts";
 import { resolveAntigravityInstanceDirectories } from "../provider/antigravityAuthSupport.ts";
 import { describeAntigravitySubagentLaunches } from "../provider/acp/AntigravityChildWork.ts";
 import {
@@ -58,33 +61,35 @@ it.layer(
     ),
   ),
 )("NativeChildWorkQuery for a company seat", (it) => {
-  it.effect("reads a seat's subagent work from the seat's Antigravity profile", () =>
-    Effect.gen(function* () {
-      const { stateDir } = yield* ServerConfig.ServerConfig;
-      const { profile } = yield* resolveAntigravityInstanceDirectories(stateDir, instanceId);
-      yield* makeProfile({
-        profile: antigravitySeatProfile(profile),
-        steps: (logUri) => [
-          [
-            2,
-            127,
-            invokeStep({ callId: "x", launches: [LAUNCH], children: [{ id: CHILD, logUri }] }),
+  it.effect.each([true, false])(
+    "reads a seat's subagent work with isolated API profile %s",
+    (isolated) =>
+      Effect.gen(function* () {
+        const { stateDir } = yield* ServerConfig.ServerConfig;
+        const { profile } = yield* resolveAntigravityInstanceDirectories(stateDir, instanceId);
+        yield* makeProfile({
+          profile: antigravitySeatProfile(antigravityProfile(profile, isolated)),
+          steps: (logUri) => [
+            [
+              2,
+              127,
+              invokeStep({ callId: "x", launches: [LAUNCH], children: [{ id: CHILD, logUri }] }),
+            ],
           ],
-        ],
-      });
-      const query = yield* NativeChildWorkQuery.NativeChildWorkQuery.pipe(
-        Effect.provide(
-          NativeChildWorkQuery.layer.pipe(
-            Layer.provide(
-              Layer.mock(ThreadManagement.ThreadManagementService)({
-                getThreadRecords: () => Effect.succeed(records as never),
-              }),
+        });
+        const query = yield* NativeChildWorkQuery.NativeChildWorkQuery.pipe(
+          Effect.provide(
+            NativeChildWorkQuery.layer.pipe(
+              Layer.provide(
+                Layer.mock(ThreadManagement.ThreadManagementService)({
+                  getThreadRecords: () => Effect.succeed(records as never),
+                }),
+              ),
             ),
           ),
-        ),
-      );
-      const { children } = yield* query.getNativeChildWork({ threadId: childThreadId });
-      expect(children.map((child) => child.conversationId)).toEqual([CHILD]);
-    }),
+        );
+        const { children } = yield* query.getNativeChildWork({ threadId: childThreadId });
+        expect(children.map((child) => child.conversationId)).toEqual([CHILD]);
+      }),
   );
 });

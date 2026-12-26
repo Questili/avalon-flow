@@ -8533,6 +8533,7 @@
   "d6a83a50104ff552": "Impossible d’enregistrer cette modification. Vérifiez votre connexion et réessayez.",
   "e1a304bf7c2b8eb1": "Clé API",
   "4fcbc40b1fa45afd": "URL de base personnalisée (facultatif)",
+  "6e5b9c1c9f447031": "Utilisez une URL HTTPS avec un nom de domaine public sur le port 443.",
   "ddcc813fdf398bd9": "Saisissez une URL HTTPS sans identifiants, paramètres de requête ni fragment.",
   "a2e43c9ef8d7cd4e": "Saisissez à nouveau la clé API pour changer de point de terminaison.",
   "dbdc6724e0998dd7": "Supprimer la clé API",

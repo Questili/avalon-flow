@@ -3,7 +3,6 @@
 # shellcheck source=ops/avalon/host/update.sh
 source "$(dirname "${BASH_SOURCE[0]}")/update.sh" || exit 1
 PROC_DIR=/proc
-FENCE_MARKER=/etc/avalon-agent/version
 # avalon-backup.service is skipped while this file is missing, and nothing else fails.
 BACKUP_ENV="$HOME/.config/avalon/backup.env"
 
@@ -73,7 +72,8 @@ function json(path) {
   try { return JSON.parse(read(path)); } catch { return {}; }
 }
 const keysOnly = json("/etc/t3code/policy.json")?.limits?.apiKeyOnly === true ||
-  /^\s*(?:export\s+)?AVALON_API_KEY_ONLY\s*=\s*["']?true["']?\s*$/im.test(read(service));
+  /^(?:1|true|yes|on)$/i.test(process.env.AVALON_API_KEY_ONLY?.trim() ?? "") ||
+  /^\s*(?:export\s+)?AVALON_API_KEY_ONLY\s*=\s*["']?(?:1|true|yes|on)["']?\s*$/im.test(read(service));
 const ready = fs.existsSync(cache) && fs.readdirSync(cache).some(file => {
   if (!/^[a-z][\w-]*\.json$/i.test(file)) return false;
   const provider = json(cache + "/" + file);

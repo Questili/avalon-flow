@@ -8798,6 +8798,7 @@
   "e1f8ae97bacdd76d": [["from"], " to ", ["to"]],
   "627beb01a7519d23": ["Next: ", ["name"], ", ", ["day"], "."],
   "4fcbc40b1fa45afd": "Custom base URL (optional)",
+  "6e5b9c1c9f447031": "Use an HTTPS URL with a public domain name on port 443.",
   "ddcc813fdf398bd9": "Enter an HTTPS URL without credentials, a query or a fragment.",
   "a2e43c9ef8d7cd4e": "Enter the API key again to change the endpoint.",
   "dbdc6724e0998dd7": "Remove API key",

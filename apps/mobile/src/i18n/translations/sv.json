@@ -9056,6 +9056,7 @@
   "e1f8ae97bacdd76d": [["from"], " to ", ["to"]],
   "627beb01a7519d23": ["Next: ", ["name"], ", ", ["day"], "."],
   "4fcbc40b1fa45afd": "Anpassad bas-URL (valfritt)",
+  "6e5b9c1c9f447031": "Ange en HTTPS-URL med ett offentligt domännamn på port 443.",
   "ddcc813fdf398bd9": "Ange en HTTPS-URL utan inloggningsuppgifter, frågeparametrar eller fragment.",
   "a2e43c9ef8d7cd4e": "Ange API-nyckeln igen för att ändra slutpunkt.",
   "dbdc6724e0998dd7": "Ta bort API-nyckel",

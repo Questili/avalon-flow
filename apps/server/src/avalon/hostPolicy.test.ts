@@ -11,6 +11,7 @@ import {
   managedCapabilityDenial,
   ManagedPolicyDocument,
 } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -29,7 +30,11 @@ import * as HostPolicy from "./hostPolicy.ts";
 
 const decodePolicy = Schema.decodeUnknownEffect(ManagedPolicyDocument);
 
-const policyUnder = (enabled: boolean, document?: ManagedPolicyDocument, keysOnly = false) =>
+const policyUnder = (
+  enabled: boolean,
+  document?: ManagedPolicyDocument,
+  keysOnly: boolean | string = false,
+) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -43,7 +48,7 @@ const policyUnder = (enabled: boolean, document?: ManagedPolicyDocument, keysOnl
             ConfigProvider.layer(
               ConfigProvider.fromUnknown({
                 AVALON_ENABLED: enabled,
-                AVALON_API_KEY_ONLY: keysOnly,
+                AVALON_API_KEY_ONLY: String(keysOnly),
                 T3CODE_DEV_MANAGED_POLICY_PATH: file,
               }),
             ),
@@ -67,6 +72,9 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("Avalon's managed po
         (yield* policyUnder(true, { ...file, limits: { apiKeyOnly: false } }, true)).summary?.limits
           ?.apiKeyOnly,
       );
+      for (const value of ["TRUE", "Yes", "ON", "1"]) {
+        assert.isTrue((yield* policyUnder(false, undefined, value)).summary?.limits?.apiKeyOnly);
+      }
       assert.isUndefined((yield* policyUnder(false)).summary);
     }),
   );
@@ -100,7 +108,25 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("Avalon's managed po
         ]) {
           assert.equal((yield* write(url, "fake-key").pipe(Effect.flip)).operation, "write-secret");
         }
-        const saved = yield* write("https://gateway.example.test/v1", "fake-key");
+        for (const url of [
+          "https://gateway",
+          "https://10.0.0.5/v1",
+          "https://gateway.example.test:8443",
+          "https://[::1]",
+          "https://api.localhost",
+        ]) {
+          const refused = yield* write(url, "fake-key").pipe(
+            Effect.provideService(HostProcess.Environment, { AVALON_AGENT_FENCE: "on" }),
+            Effect.flip,
+          );
+          assert.equal(refused.operation, "write-secret");
+        }
+        yield* write("https://gateway.example.test:8443", "fake-key").pipe(
+          Effect.provideService(HostProcess.Environment, {}),
+        );
+        const saved = yield* write("https://gateway.example.test/v1", "fake-key").pipe(
+          Effect.provideService(HostProcess.Environment, { AVALON_AGENT_FENCE: "on" }),
+        );
         const publicSettings = ServerSettings.redactServerSettingsForClient(saved, {
           secretReferences: true,
         });

@@ -7,6 +7,13 @@ usage() {
 }
 dry=no
 keys_only="${AVALON_API_KEY_ONLY:-false}"
+shopt -s nocasematch
+case "$keys_only" in
+  1|true|yes|on) keys_only=true ;;
+  0|false|no|off) keys_only=false ;;
+  *) echo "AVALON_API_KEY_ONLY must be a boolean." >&2; exit 2 ;;
+esac
+shopt -u nocasematch
 # What Settings → Help & guides → Support & diagnostics shows; AVALON_SUPPORT_EMAIL in root's environment works too.
 support="${AVALON_SUPPORT_EMAIL:-support@avalonflow.com}"
 while [ "$#" -gt 1 ]; do
