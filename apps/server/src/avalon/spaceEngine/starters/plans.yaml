@@ -90,7 +90,7 @@ kinds:
       only_one:
         {
           say: "There is already a budget for this.",
-          is: "count(budgets where covers = this.covers and runs = this.runs and (project = this.project or (blank(project) and blank(this.project))) and currency = this.currency and (runs != 'chosen days' or month = this.month)) <= 1",
+          is: "count(budgets where stage = 'active' and covers = this.covers and runs = this.runs and (project = this.project or (blank(project) and blank(this.project))) and currency = this.currency and (runs != 'chosen days' or month = this.month)) <= 1",
         }
     stages: { active: { words: Active }, ended: { words: Ended } }
     moves:
@@ -1187,6 +1187,11 @@ examples:
       - { expect: { meals.level: over, all.level: nearly used, budgets_over: 1 } }
       - { reverse: first }
       - { expect: { meals.level: ok, all.level: ok, budgets_over: 0 } }
+      - { move: meals, by: end }
+      - { add: budgets, as: again, with: { category: meals, limit: 120 } }
+      - { refuse: { move: meals, by: reopen }, because: only_one }
+      - { move: again, by: end }
+      - { move: meals, by: reopen }
   - say: The team day on 18 December has 5,000 for food. Spending exactly 5,000 uses it up. 100 more for tea is over, until the day has passed.
     today: 2026-12-18
     me: rhea
