@@ -110,6 +110,7 @@ function EngineChangeCard(
   const [refused, setRefused] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
   const check = () => {
+    props.update.clear();
     publish.clear();
     read.check();
   };
@@ -134,6 +135,7 @@ function EngineChangeCard(
             ? {
                 label: m(AVALON_RETRY),
                 run: () => {
+                  props.update.clear();
                   setRetrying(true);
                   retryAvalonAccess(target.environmentId);
                   void read.refresh().finally(() => setRetrying(false));
@@ -144,7 +146,15 @@ function EngineChangeCard(
       />
     );
   }
-  if (view === null || view.over === null || view.live === true) return null;
+  if (view === null || view.over === null || view.live === true)
+    return (
+      <EngineChangeWaits
+        outs={{ by: null, onClose: props.onClose, onDiscard: null }}
+        online
+        busy={false}
+        say={m(AVALON_ENGINE_CHANGE_COPY.sameAsLive)}
+      />
+    );
 
   const { over, rev } = view;
   const starter = view.starterUpdate === true;
@@ -202,6 +212,7 @@ function EngineChangeCard(
         : m(AVALON_ENGINE_CHANGE_COPY.by(savedBy.name)),
     onClose: props.onClose,
     starter,
+    askProblem: conflicts && chief ? chief.problem : null,
     onAsk:
       conflicts && chief ? () => chief.ask(avalonUpdateAsk(m, space.name, conflicts)) : undefined,
     onKeep: starter && props.update.mayDismiss && read.mayDiscard ? () => void keep() : undefined,

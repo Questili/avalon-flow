@@ -1746,13 +1746,19 @@ const HAD_MORE = patchBody(nowReady("spending"), {
     "\nexamples:\n  - {say: Untrue., today: 2026-12-22, steps: [{expect: {to_pay: 5}}]}\n",
   );
 
-it.effect(
-  "a step, or a field with something in it, stays when a newer ready-made one drops it",
-  () =>
+it.effect.each(["partial", "none"])(
+  "a field with records stays when a newer ready-made Space drops it (fit: %s)",
+  (fit) =>
     Effect.gen(function* () {
       const { build, store, act } = yield* setup(passCheck);
+      const body =
+        fit === "partial"
+          ? HAD_MORE
+          : patchBody(nowReady("spending"), {
+              set: { "kinds.expenses.fields.po": { words: "PO number", type: "text" } },
+            }).body;
       const sources = starterSources().map((one) =>
-        one.space === "spending" ? { ...one, body: HAD_MORE } : one,
+        one.space === "spending" ? { ...one, body } : one,
       );
       const ready = {
         did: "published" as const,
@@ -1772,6 +1778,13 @@ it.effect(
       ]);
       assert.strictEqual(added._tag, "done", JSON.stringify(added));
 
+      if (fit === "none") {
+        const error = yield* Effect.flip(build.takeNewer(rhea, { space: "spending" }));
+        assert.isTrue(error.updateConflict);
+        assert.deepEqual(error.conflicts, { stays: ["“PO number” on expenses"], leaves: [] });
+        assert.isEmpty(yield* build.draftCards(rhea));
+        return;
+      }
       const taken = yield* build.takeNewer(rhea, { space: "spending" });
       if (taken._tag !== "draft") throw new Error("another draft is there");
       const { fields, stages, moves, values } = treeOf(

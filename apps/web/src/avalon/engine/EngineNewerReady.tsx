@@ -80,7 +80,7 @@ export function EngineNewerOffer(props: {
           <Button
             variant="outline"
             onClick={async () => {
-              const why = await chief(avalonUpdateAsk(m, props.name));
+              const why = await chief(avalonUpdateAsk(m, props.name, conflict));
               if (why) toastManager.add({ type: "error", title: why });
             }}
           >

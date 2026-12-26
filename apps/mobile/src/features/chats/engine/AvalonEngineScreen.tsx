@@ -262,15 +262,19 @@ export function AvalonLivePage({
   const card = state._tag === "ready" && record === undefined ? state.value.space : null;
   const update = useAvalonEngineNewer(
     target,
-    owner &&
-      focused &&
-      record === undefined &&
-      !asks?.length &&
-      state._tag === "ready" &&
-      !state.stale &&
-      link === "connected"
-      ? state.value
-      : null,
+    {
+      space,
+      page:
+        owner &&
+        focused &&
+        record === undefined &&
+        !asks?.length &&
+        state._tag === "ready" &&
+        !state.stale &&
+        link === "connected"
+          ? state.value
+          : null,
+    },
     change === undefined
       ? (one) => {
           const undo = () => {

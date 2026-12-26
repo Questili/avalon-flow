@@ -47,10 +47,15 @@ export type DraftReady = GoesBy & {
 const latestRevision = (space: string) =>
   avalonStarterUpdates[space]?.find(([, line]) => line !== null)?.[0];
 
-export const starterRevision = (draft: SpaceDraft) =>
-  draft.ready?.joined === true
-    ? (draft.ready.revision ?? shortHash(draft.ready.text, 16))
-    : undefined;
+// Older partial joins have no release identity. Retire the draft without hiding a newer offer.
+const UNVERSIONED = "unversioned";
+export const starterRevision = ({ ready, space }: SpaceDraft) => {
+  if (ready?.joined !== true) return undefined;
+  if (ready.revision) return ready.revision;
+  if (!ready.part && starterSources().some((one) => one.space === space && one.body === ready.text))
+    return latestRevision(space) ?? UNVERSIONED;
+  return UNVERSIONED;
+};
 
 const NAMED = 4;
 const some = (names: ReadonlyArray<string>) =>
@@ -470,6 +475,7 @@ export const makeSpaceNewer = (deps: NewerDeps) => {
     if (!deps.offers) return yield* invalid("This update is no longer available.");
     if (retire) {
       yield* deps.retire(asker, { space, revision, ...retire });
+      if (revision === UNVERSIONED) return;
     } else {
       const found = yield* newerFor(asker, yield* store.company(asker.orgId), space);
       if ((found?.offer ?? found?.applied)?.revision !== revision)
@@ -516,11 +522,20 @@ export const makeSpaceNewer = (deps: NewerDeps) => {
       );
     }
     const { fit, refused, ours } = yield* fitOf(asker, company, space, joined);
+    const news = defsOf([ready]).get(space)!;
+    const old = defsOf([{ ...live, body: goesBy.text }]).get(space);
+    const defs = [def, news, ...(old === undefined ? [] : [old])];
+    // What would have gone and can't is still there, like what both changed.
+    const left = (goes: boolean) =>
+      fit.left.flatMap(({ path, now }) => ((now === undefined) === goes ? [path] : []));
+    const stays = namesOf(defs, [...joined.stays, ...left(true)]);
+    const leaves = namesOf(defs, left(false)).filter((one) => !stays.includes(one));
     if (fit.taken.length === 0) {
       knownIn(company).set(space, undefined);
       return yield* new AvalonChatError({
         reason: "invalid_state",
         updateConflict: true,
+        conflicts: { stays, leaves },
         message: `What is new doesn't fit with what was changed in ${def.name}, so nothing was drafted.`,
       });
     }
@@ -533,14 +548,6 @@ export const makeSpaceNewer = (deps: NewerDeps) => {
     if (isOther && overDraft !== true) return WAITS;
     // What records don't allow is settled, while what doesn't fit yet is offered again.
     const later = fit.left.filter((part) => !refused.has(part));
-    const news = defsOf([ready]).get(space)!;
-    const old = defsOf([{ ...live, body: goesBy.text }]).get(space);
-    const defs = [def, news, ...(old === undefined ? [] : [old])];
-    // What would have gone and can't is still there, like what both changed.
-    const left = (goes: boolean) =>
-      fit.left.flatMap(({ path, now }) => ((now === undefined) === goes ? [path] : []));
-    const stays = namesOf(defs, [...joined.stays, ...left(true)]);
-    const leaves = namesOf(defs, left(false)).filter((one) => !stays.includes(one));
     const otherwise = goesBy.isGuess ? mayHaveBegunAs(space, goesBy.text, live.body) : [];
     const unsure = fit.taken.flatMap(({ path }) =>
       joined.isLeft(path) && otherwise.some((one) => same(one, path)) ? [path] : [],
@@ -562,7 +569,7 @@ export const makeSpaceNewer = (deps: NewerDeps) => {
         ...(leaves.length > 0 ? { leaves } : {}),
         ...(unsure.length > 0 ? { unsure: namesOf(defs, unsure) } : {}),
         joined: true,
-        revision: latestRevision(space) ?? shortHash(ready.body, 16),
+        revision: latestRevision(space) ?? UNVERSIONED,
       },
     });
     return { _tag: "draft" as const, state };

@@ -131,6 +131,7 @@ function EngineChangeCard(
   /** The card a tap was refused on. */
   const [refused, setRefused] = useState<string | null>(null);
   const check = () => {
+    props.update.clear();
     publish.clear();
     read.check();
   };
@@ -162,11 +163,29 @@ function EngineChangeCard(
                     : AVALON_READ_COPY.refused,
               )
         }
-        act={failed ? { label: m(AVALON_RETRY), run: read.refresh } : undefined}
+        act={
+          failed
+            ? {
+                label: m(AVALON_RETRY),
+                run: () => {
+                  props.update.clear();
+                  void read.refresh();
+                },
+              }
+            : undefined
+        }
       />
     );
   }
-  if (view === null || view.over === null || view.live === true) return null;
+  if (view === null || view.over === null || view.live === true)
+    return (
+      <EngineChangeWaits
+        outs={{ by: null, onClose: props.onClose, onDiscard: null }}
+        online
+        busy={false}
+        say={m(AVALON_ENGINE_CHANGE_COPY.sameAsLive)}
+      />
+    );
 
   const { over, rev } = view;
   const starter = view.starterUpdate === true;

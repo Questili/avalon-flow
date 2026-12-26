@@ -107,7 +107,11 @@ function ViewerPage(props: AvalonWorkTarget & Opening & { readonly viewer: strin
   const restore = useAvalonEngineRestore(target);
   const update = useAvalonEngineNewer(
     target,
-    owner && record === null && !props.asks.length && home._tag === "ready" ? home.value : null,
+    {
+      space,
+      page:
+        owner && record === null && !props.asks.length && home._tag === "ready" ? home.value : null,
+    },
     online && props.change === null
       ? (one) =>
           toastAvalonUndo({

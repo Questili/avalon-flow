@@ -92,7 +92,7 @@ function EngineChangeBar(props: {
     return (
       <div className="flex flex-wrap gap-2">
         {props.children}
-        {props.ready && outs.onKeep ? (
+        {!props.checking && outs.onKeep ? (
           <Button
             size="sm-multiline"
             variant="outline"
@@ -101,11 +101,12 @@ function EngineChangeBar(props: {
           >
             {m(COPY.keep)}
           </Button>
-        ) : (
+        ) : null}
+        {!props.ready || !outs.onKeep ? (
           <Button size="sm-multiline" variant="outline" onClick={outs.onClose}>
             {m(AVALON_SPACE_COPY.close)}
           </Button>
-        )}
+        ) : null}
         {!props.checking && outs.onAsk ? (
           <Button size="sm-multiline" variant="ghost" disabled={props.blocked} onClick={outs.onAsk}>
             {m(COPY.workOut)}

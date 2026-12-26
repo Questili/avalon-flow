@@ -29,6 +29,7 @@ export interface EngineChangeOuts {
   readonly onClose: () => void;
   readonly starter?: boolean;
   readonly onKeep?: (() => void) | undefined;
+  readonly askProblem?: string | null;
   readonly onAsk?: (() => void) | undefined;
   /** Null where this phone may not. */
   readonly onDiscard: (() => void) | null;
@@ -87,11 +88,13 @@ function EngineChangeBar(props: {
     return (
       <View className="gap-2">
         {props.children}
-        {props.ready && outs.onKeep ? (
+        {!props.checking && outs.onKeep ? (
           <Button tone="outline" label={m(COPY.keep)} disabled={blocked} onPress={outs.onKeep} />
-        ) : (
+        ) : null}
+        {!props.ready || !outs.onKeep ? (
           <Button tone="outline" label={m(AVALON_SPACE_COPY.close)} onPress={outs.onClose} />
-        )}
+        ) : null}
+        {outs.askProblem ? <Notice tone="danger" message={outs.askProblem} /> : null}
         {!props.checking && outs.onAsk ? (
           <Button tone="text" label={m(COPY.workOut)} disabled={blocked} onPress={outs.onAsk} />
         ) : null}

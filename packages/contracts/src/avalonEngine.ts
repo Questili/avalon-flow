@@ -3,7 +3,7 @@ import * as Schema from "effect/Schema";
 
 import { AuthAvalonChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { AvalonTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
-import { AvalonChatError, AvalonOrgId } from "./avalonChat.ts";
+import { AvalonChatError, AvalonOrgId, AvalonUpdateConflicts } from "./avalonChat.ts";
 import { AvalonEngineFile, AvalonEngineUploads } from "./avalonEngineFiles.ts";
 import { AvalonDay } from "./avalonMoney.ts";
 import { AVALON_ENGINE_NOTES_RPC_SCOPES, AvalonEngineNotesRpcs } from "./avalonEngineNotes.ts";
@@ -608,9 +608,7 @@ export type AvalonEnginePublishCard = typeof AvalonEnginePublishCard.Type;
 export const AvalonEngineDraftView = Schema.Struct({
   starterUpdate: Schema.optional(Schema.Boolean),
   starterRevision: Schema.optional(Words),
-  conflicts: Schema.optional(
-    Schema.Struct({ stays: Schema.Array(Words), leaves: Schema.Array(Words) }),
-  ),
+  conflicts: Schema.optional(AvalonUpdateConflicts),
   draftId: Schema.String,
   space: Name,
   body: Schema.String,

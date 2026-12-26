@@ -278,15 +278,16 @@ export function makeAvalonEngineGovernHooks<R, ER>(
   /** Page notices belong to a whole place. Versions and Settings read just their own Space. */
   function useAvalonEngineNewer(
     target: AvalonScreenTarget,
-    where: string | AvalonEnginePageView | null,
+    where: string | { readonly space: string; readonly page: AvalonEnginePageView | null } | null,
     onApplied?: (update: NonNullable<AvalonEngineNewer["applied"]>) => (() => void) | void,
   ) {
     const { environmentId, orgId } = target;
     const { viewer, active } = useAvalonLiveScope(target);
     const shown = useAtomValue(engine.avalonEngineShownAtom(target));
     const onPage = typeof where !== "string";
-    const here = onPage ? where?.space.space : where;
-    const space = typeof where === "string" ? where : (where?.space.inside?.space ?? here);
+    const here = onPage ? where?.space : where;
+    const card = onPage ? where?.page?.space : undefined;
+    const space = onPage ? (card?.inside?.space ?? card?.space) : where;
     const atom: Read<AvalonEngineNewer> =
       viewer === null || space === undefined || (onPage && (!active || shown.waiting))
         ? noOffer
@@ -302,7 +303,7 @@ export function makeAvalonEngineGovernHooks<R, ER>(
     const offer = answer?.offer;
     const change = offer?.space ?? space;
     const drafts = shown.drafts.filter((one) => one.changes);
-    const [conflict, setConflict] = useState(false);
+    const [conflict, setConflict] = useState<AvalonEngineDraftView["conflicts"]>();
     const current = drafts.find((one) => one.draftId === here);
     const inside =
       onPage && space !== undefined
@@ -333,7 +334,7 @@ export function makeAvalonEngineGovernHooks<R, ER>(
         close.current?.();
         close.current = undefined;
       },
-      [environmentId, orgId, viewer, here, active],
+      [environmentId, orgId, viewer, here],
     );
     const show = useEffectEvent((one: NonNullable<AvalonEngineNewer["applied"]>) => {
       close.current = onApplied?.(one) ?? undefined;
@@ -380,7 +381,7 @@ export function makeAvalonEngineGovernHooks<R, ER>(
       },
       take: async (overDraft = false) => {
         if (change === undefined) return null;
-        setConflict(false);
+        setConflict(undefined);
         const done = await run(async () => {
           const result = await runAvalonCommand(app.registry, client.engineTakeNewer, {
             environmentId,
@@ -388,7 +389,8 @@ export function makeAvalonEngineGovernHooks<R, ER>(
           });
           if (AsyncResult.isFailure(result)) {
             const error = squashAtomCommandFailure(result);
-            setConflict(isAvalonChatError(error) && error.updateConflict === true);
+            if (isAvalonChatError(error) && error.updateConflict === true)
+              setConflict(error.conflicts ?? { stays: [], leaves: [] });
           }
           return result;
         });

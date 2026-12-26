@@ -1715,6 +1715,11 @@ export const AvalonStillRunning = Schema.Struct({
 });
 export type AvalonStillRunning = typeof AvalonStillRunning.Type;
 
+export const AvalonUpdateConflicts = Schema.Struct({
+  stays: Schema.Array(AvalonTrimmedText),
+  leaves: Schema.Array(AvalonTrimmedText),
+});
+
 export class AvalonChatError extends Schema.TaggedError<AvalonChatError>()("AvalonChatError", {
   reason: Schema.Literals([
     "not_found",
@@ -1733,6 +1738,7 @@ export class AvalonChatError extends Schema.TaggedError<AvalonChatError>()("Aval
   ]),
   message: Schema.String,
   updateConflict: Schema.optional(Schema.Boolean),
+  conflicts: Schema.optional(AvalonUpdateConflicts),
   /** Visible namesakes on a client form, with a short distinguishing detail where available. */
   clientMatches: Schema.optionalKey(
     Schema.Array(Schema.Struct({ key: Schema.String, detail: Schema.String })),

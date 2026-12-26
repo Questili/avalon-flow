@@ -151,7 +151,8 @@ describe("EngineDraftFrame and DraftRoleBar", () => {
     expect(onPublish).toHaveBeenCalledWith(card, "Track rooms");
     expect(onDiscard).not.toHaveBeenCalled();
 
-    const starter = { by: null, starter: true, onClose, onDiscard: null, onKeep: () => {} };
+    const onKeep = vi.fn();
+    const starter = { by: null, starter: true, onClose, onDiscard: null, onKeep };
     await screen.rerender(
       <EngineChangeWaits
         outs={starter}
@@ -163,6 +164,20 @@ describe("EngineDraftFrame and DraftRoleBar", () => {
     );
     await expect.element(screen.getByRole("button", { name: "Close" })).toBeVisible();
     expect(screen.container.querySelectorAll("button")).toHaveLength(1);
+    await screen.rerender(
+      <EngineChangeWaits
+        outs={starter}
+        online
+        busy={false}
+        say="The check could not finish."
+        act={{ label: "Try again", run: () => {} }}
+      />,
+    );
+    await expect.element(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Close" })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "More" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Keep current version" }));
+    expect(onKeep).toHaveBeenCalledOnce();
     await screen.rerender(
       <EnginePublish
         card={card}

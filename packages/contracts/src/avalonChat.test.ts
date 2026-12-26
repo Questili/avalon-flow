@@ -10,6 +10,7 @@ import { AVALON_RPC_AGGREGATES, avalonRpcAccess } from "./avalonRpcs.ts";
 import { IsoDateTime, AvalonText, AvalonTrimmedText } from "./baseSchemas.ts";
 
 const at = "2026-11-07T00:00:00.000Z";
+const updateConflicts = { stays: ["PO number on expenses"], leaves: ["Budget limit"] };
 const person = {
   personId: "person-1",
   orgId: "org-1",
@@ -712,6 +713,7 @@ const samples = {
       ],
     },
   ],
+  AvalonUpdateConflicts: [updateConflicts],
   AvalonChatError: [
     "not_found",
     "not_allowed",
@@ -728,6 +730,13 @@ const samples = {
       reason,
       message: "Cannot do that",
     }))
+    .concat({
+      _tag: "AvalonChatError",
+      reason: "invalid_state",
+      message: "The update does not fit.",
+      updateConflict: true,
+      conflicts: updateConflicts,
+    })
     .concat({
       _tag: "AvalonChatError",
       reason: "conflict",

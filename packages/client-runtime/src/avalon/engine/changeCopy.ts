@@ -14,7 +14,6 @@ export const AVALON_ENGINE_CHANGE_COPY = {
   automatic: (name: string) => msg`${{ name }} updated`,
   waitsStopsSaving: msg("Review the pending change first."),
   review: msg({ context: "button, opens a change to a Space to read and publish it" })`Review`,
-  later: msg({ context: "button, puts away a change to a Space, which stays waiting" })`Later`,
   /** While the host tries it on what is there. */
   checking: msg("Checking your records…"),
   checkingNew: msg("Checking that it works."),

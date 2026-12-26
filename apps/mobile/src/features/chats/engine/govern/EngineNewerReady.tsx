@@ -83,7 +83,7 @@ export function EngineNewerOffer(props: {
           tone="outline"
           label={m(COPY.workOut)}
           loading={chief.busy}
-          onPress={() => chief.ask(avalonUpdateAsk(m, props.name))}
+          onPress={() => chief.ask(avalonUpdateAsk(m, props.name, conflict))}
         />
       ) : null}
       {chief?.problem ? <Text>{chief.problem}</Text> : null}
