@@ -85,6 +85,10 @@ export type GitHubFixture = {
     | "avalon_label"
     | "stranger_comment"
     | "outside_pr_review";
+  /** Who wrote the comment or label, when not the owner: only the owner's gives the turn a shell. */
+  readonly by?: "member";
+  /** Avalon Flow reviewed this pull request before its head moved. */
+  readonly reviewedBefore?: boolean;
 };
 
 export type ToolProbe = {
@@ -113,6 +117,10 @@ export type LiveSpec = {
   readonly expectReply?: ReadonlyArray<string>;
   readonly forbidReply?: ReadonlyArray<string>;
   readonly rubric?: ReadonlyArray<string>;
+  /** Facts the judge needs, who reads the reply and the calls' inputs but not what they answered. */
+  readonly context?: ReadonlyArray<string>;
+  /** The picture a bills turn is handed, by its path in the repo, in place of `prompt`'s text. */
+  readonly photo?: string;
 };
 
 export type SeatScenario = {

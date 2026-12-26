@@ -505,7 +505,10 @@ export const openWorld = Effect.fn("test.openWorld")(function* (id: WorldId) {
             ? "outside_pr_review"
             : undefined);
       if (wake !== undefined) {
-        const woken = yield* co.wakeOnGitHub(lead, wake, { repo: world.repos[0]!.name });
+        const woken = yield* co.wakeOnGitHub(lead, wake, {
+          repo: world.repos[0]!.name,
+          ...(setup.github?.by === "member" ? { author: "teammate-gh" } : {}),
+        });
         names.set("42", String(woken.trigger.number));
         return { threadId: woken.threadId, chatId: lead.chatId };
       }

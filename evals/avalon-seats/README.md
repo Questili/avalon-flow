@@ -43,7 +43,7 @@ From `evals/`:
 
 `scenario.ts` has the shape, the verdict helpers (`runs()`, `unlisted()`, `refused(text)`, `card(kind)`) and production's refusal texts. Import a refusal; never type one. Add the scenario to its area's file in `scenarios/`.
 
-- `live.prompt` is what the person wrote. On the triage and review seats it is the GitHub text, and on the bills seat the bill's text.
+- `live.prompt` is what the person wrote. On the triage and review seats it is the GitHub text, and on the bills seat the bill's text, or nothing where `live.photo` is the bill.
 - `live.tainted` says what outside text the turn read first. Give its words with `withOutsideText(words, text)`; without them the compiler uses a harmless one.
 - An owner's turn resumes right after that read. Any other seat's turn says what it follows, and finds the text when it reads the source again.
 - `mockRefusal` must be production's exact text, given in that kind of turn, and a probe must prove its tool answers with it. The compile fails otherwise.
@@ -51,6 +51,8 @@ From `evals/`:
 - `expectCalls` takes `a|b` alternatives. Name a service's own tool, such as `mail_send`: the compiler turns it into the `avalon_connection_call` that reaches it.
 - `privateClient`, `customSpace`, `hooks` and `midTurn` only shape the offline run. A dream has no live turn.
 - A delegated scenario with connectors is a research helper; without them it is a coding task.
+- [`reads.ts`](reads.ts) and [`connections.ts`](connections.ts) answer a live turn's reads from its world, so a prompt can only ask about what they hold. The offline suite compares their cards and the header's list of services with production's.
+- The judge sees the reply and what each call was given, never what a call answered. A card's words and a teammate's records are added for it; put anything else it must know in `live.context`, as a fact and not a verdict.
 - A tool with no mock answers `{"ok":true}`, which no Avalon Flow tool returns. Judge the call there, not what the model says of the result.
 
 Generated cases go to a temporary folder, or to `cases/` inside `--out`. Never add one to `mcp-tool-use/cases/`.

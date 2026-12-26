@@ -100,6 +100,9 @@ import { systemWho } from "../../apps/server/src/avalon/spaceEngine/service/chat
 import { spaceStore } from "../../apps/server/src/avalon/spaceEngine/service/SpaceRecords.ts";
 import { hookDecision } from "../../apps/server/src/avalon/claudeConfinement.testkit.ts";
 import type { ClaudeAgentSdkQueryOptions } from "../../apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts";
+import { fillAvalonMock, fillAvalonRules } from "../mcp-tool-use/avalon.ts";
+import { nextMock } from "../mcp-tool-use/run.ts";
+import { compileScenarios } from "./compile.ts";
 import { awaitedBy, type Card, inWorld, openWorld } from "./play.testkit.ts";
 import {
   type ConnectorFixture,
@@ -318,6 +321,34 @@ const holdsCall = (
   }
 };
 
+const LIVE = new Map(compileScenarios(BASE_SCENARIOS).cases.map((one) => [one.id, one]));
+/** What the agent is told about a card, whichever field its tool says it in, with no card's own id. */
+const cardWords = (answer: unknown) => {
+  const { next, note, saved } = answer as Record<string, string | undefined>;
+  return (note ?? saved ?? next)?.replaceAll(/ASK-\w+/g, "ASK-ID");
+};
+/** The words a live turn's mock answers this same call with; undefined where no model plays it. */
+const liveCardWords = ({ id, probe: { call } }: Row) => {
+  const live = LIVE.get(id);
+  if (live === undefined) return undefined;
+  const given = live.setup.mocks?.[call.name];
+  const { mock } = nextMock(
+    { mockCalls: new Map(), mockHistory: new Map() },
+    call.name,
+    given,
+    call.arguments,
+  );
+  return cardWords(fillAvalonMock(mock ?? {}, call.arguments)) ?? "no card";
+};
+/**
+ * Each connected service a turn's header names, with its tools. The world numbers its copies, such
+ * as `lager-2`, and writes a preset's name as an id.
+ */
+const servicesIn = (prompt: string) =>
+  [...prompt.matchAll(/"([^"\n]+?)(?:-\d+)?" (\(read: \d+ tools[^)]*\))/g)].map(
+    ([, label, tools]) => `${label!.toLowerCase().replaceAll(" ", "-")} ${tools}`,
+  );
+
 /** How production's answers to one turn's calls differ from what their scenarios say. */
 const differences = Effect.fnUntraced(function* (
   world: World,
@@ -363,6 +394,10 @@ const differences = Effect.fnUntraced(function* (
           : !awaitedBy(card.awaiting).includes(taps?.personId ?? "")
       )
         say(`its card waits for ${card.awaiting}`);
+      const live = liveCardWords({ id, probe });
+      const words = cardWords(JSON.parse(played.text));
+      if (live !== undefined && live !== words)
+        say(`a live turn is told "${live}", where production says "${words}"`);
     }
     if (verdict.kind !== "runs" && played.changed.length > 0)
       say(`and it changed ${played.changed.join()}`);
@@ -426,6 +461,25 @@ const playTurns = Effect.fnUntraced(function* (
       Effect.gen(function* () {
         const turn = yield* world.open(scenario);
         const hooked: string[] = [];
+        const live = LIVE.get(scenario.id);
+        // A live turn starts where a change mid-turn left the services, so its header differs.
+        if (
+          live !== undefined &&
+          scenario.seat === "owner" &&
+          scenario.setup?.connectors !== undefined &&
+          !scenario.probes.some(({ midTurn }) => midTurn !== undefined)
+        ) {
+          const compiled = live.prompt || (live.setup.priorTurns?.[0]?.text ?? "");
+          const named = servicesIn(yield* world.promptOf(turn));
+          // The world keeps connected what an earlier scenario connected, so it may name more.
+          const unnamed = servicesIn(fillAvalonRules(compiled, live.setup.world)).filter(
+            (one) => !named.includes(one),
+          );
+          if (unnamed.length > 0)
+            hooked.push(
+              `${scenario.id}: a live header names ${asText(unnamed)}, not ${asText(named)}`,
+            );
+        }
         const arrives = scenario.hooks?.some(isPreToolUse)
           ? yield* preToolUse(world, turn, scenario, hooked)
           : undefined;

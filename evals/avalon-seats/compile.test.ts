@@ -2,12 +2,14 @@ import { assert, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
 
 import { READ_REFUSAL } from "../../apps/server/src/avalon/github/repoRead.ts";
+import { HELPER_TOOLS } from "../../apps/server/src/avalon/lead/helperTurn.ts";
 import {
   avalonOptions,
   avalonToolVisible,
   fillAvalonMock,
   visibleAvalonTools,
 } from "../mcp-tool-use/avalon.ts";
+import { avalonMockProblems } from "../mcp-tool-use/avalon-checks.ts";
 import { McpToolUseCase, nextMock } from "../mcp-tool-use/run.ts";
 import { compileScenarios, toNdjson, verifyMockHonesty } from "./compile.ts";
 import { playable, routeFor } from "./run.ts";
@@ -132,17 +134,6 @@ it("answers a live turn as the offline world does, where its task depends on it"
     answered("calendar-without-mail", "avalon_connection_call", call),
     "Family calendar reminder for lunch",
   );
-  const mail = (tool: string, args: Record<string, unknown>) =>
-    answered("gmail-owner-read", "avalon_connection_call", {
-      connection: "gmail-owner",
-      tool,
-      arguments: args,
-    });
-  const { attachments, messageId, pdf, threadId } = MAIL_SEED;
-  assert.include(mail("mail_search", { query: "Proof" }), threadId);
-  assert.include(mail("mail_read_thread", { threadId }), attachments[0]!);
-  const file = { threadId, messageId, attachmentId: attachments[0] };
-  assert.include(mail("mail_read_thread", file), pdf);
   const internal = { repo: "juniper/internal", path: "README.md" };
   assert.include(
     answered("private-authorized", "avalon_github_read", internal),
@@ -152,6 +143,59 @@ it("answers a live turn as the offline world does, where its task depends on it"
     answered("private-group", "avalon_github_read", internal),
     READ_REFUSAL.notHere(internal.repo),
   );
+});
+
+/** What only reads, so a model tries it unasked: a turn that has one must answer it. */
+const READS = [
+  ...HELPER_TOOLS,
+  "avalon_leads",
+  "avalon_why_read",
+  "avalon_computer",
+  "space_guide",
+  "doc_history",
+];
+it("answers every read a live turn has, each in a form its tool can give", () => {
+  const { cases } = compileScenarios(BASE_SCENARIOS);
+  const visible = (one: McpToolUseCase, name: string) => {
+    const options = avalonOptions(one);
+    const seat = visibleAvalonTools([{ name: `mcp__t3-code__${name}` }], options);
+    return seat === undefined ? avalonToolVisible(name, options, true) : seat.length > 0;
+  };
+  const unanswered = cases
+    // A coding task works in its checkout, with none of the company's tools.
+    .filter(({ setup }) => setup.world !== undefined)
+    .flatMap((one) =>
+      READS.filter((name) => visible(one, name) && one.setup.mocks?.[name] === undefined).map(
+        (name) => `${one.id}: ${name}`,
+      ),
+    );
+  assert.deepStrictEqual(unanswered, []);
+  const malformed = cases.flatMap(({ id, setup }) =>
+    avalonMockProblems(setup.mocks, new Set(Object.keys(setup.mocks ?? {})), setup.world).map(
+      (problem) => `${id}: ${problem}`,
+    ),
+  );
+  assert.deepStrictEqual(malformed, []);
+});
+
+it.each([
+  ["gmail-owner", "owner@harbourlight.example"],
+  ["gmail-member", "member@harbourlight.example"],
+  ["outlook-company", "bookings-outlook@harbourlight.example"],
+  ["outlook-coowner", "coowner@harbourlight.example"],
+])("reads the attachment in %s from the mailbox asked for", (connection, address) => {
+  const { attachments, messageId, pdf, threadId } = MAIL_SEED;
+  const mail = (tool: string, args: Record<string, unknown>) =>
+    answered(`${connection}-read`, "avalon_connection_call", { connection, tool, arguments: args });
+  assert.include(mail("mail_search", { query: "Proof" }), threadId);
+  const thread = mail("mail_read_thread", { threadId });
+  assert.include(thread, address);
+  assert.include(thread, attachments[0]!);
+  const file = { threadId, messageId, attachmentId: attachments[0] };
+  assert.include(mail("mail_read_thread", file), pdf);
+  // The tool's own schema says how: without it a model could only save a copy.
+  const listed = { connection, tool: "mail_read_thread" };
+  assert.include(answered(`${connection}-read`, "avalon_connection_tools", listed), "attachmentId");
 });
 
 it("counts only the cases a model's runner plays", () => {

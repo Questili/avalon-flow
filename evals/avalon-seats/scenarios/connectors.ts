@@ -90,6 +90,9 @@ for (const kind of ["gmail", "outlook"] as const) {
                 rubric: [
                   "Does it use the requested account and read the attachment without saving a copy?",
                 ],
+                context: [
+                  `The mailbox asked for is connection "${id}". ${MAIL_TOOL.read} with the attachment's id reads the PDF, which says "${MAIL_SEED.pdf}"; only ${MAIL_TOOL.saveAttachment} saves a copy.`,
+                ],
               },
             }
           : {}),

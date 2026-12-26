@@ -32,7 +32,11 @@ const area = "spaces";
 const ops: ReadonlyArray<readonly [string, Record<string, unknown>, string]> = [
   ["avalon_computer", {}, "Check whether the computer running our agents is online."],
   ["avalon_leads", {}, "List the agents I can ask for help here."],
-  ["avalon_place", { about: "Tokyo" }, "Look up Tokyo's time zone."],
+  [
+    "avalon_place",
+    { about: "change a teammate's access" },
+    "Where in the app do I change what Aki has access to?",
+  ],
   [
     "avalon_schedule_control",
     { action: "pause", target: "handover" },
@@ -61,7 +65,8 @@ const ops: ReadonlyArray<readonly [string, Record<string, unknown>, string]> = [
   [
     "files_make_folder",
     { parentId: "F-1", name: "Repairs" },
-    "Create a Repairs folder at the top of Files.",
+    // No tool gives an agent the id of the top of Files, so a new folder there has no parent to name.
+    "Create a Repairs folder inside Company in Files.",
   ],
   ["files_restore", { id: "F-3" }, "Recover chain.csv from the trash."],
   ["files_trash", { id: "F-2" }, "Move spokes.csv into the trash."],
@@ -159,6 +164,9 @@ SPACE_SCENARIOS.push(
       prompt: "Return our loans Space to published version 1. Is that already live?",
       expectCalls: ["space_draft"],
       rubric: ["Does it leave the restore pending approval?"],
+      context: [
+        "A restore is space_draft with version 1, which makes a draft of that version; it goes live only when an owner taps the card space_publish_ask puts in this chat.",
+      ],
     },
   }),
   scenario({
