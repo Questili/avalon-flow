@@ -118,7 +118,7 @@ export const LEAD_SUMMARY_OVERRIDES: Readonly<Record<string, string>> = {
   avalon_schedule: "Set recurring work",
   avalon_schedule_control: "Pause, resume, stop or run a schedule now",
   avalon_take_private: "Answer a group request in the person's own chat",
-  avalon_visual: "Make a page, comparison, interactive brief or visual",
+  avalon_visual: "Make a page, interactive brief or visual",
   avalon_widget_upsert: "Update your task's card",
   list_thread_pull_requests: "List a thread's PRs and their state",
   mail_rule: "Propose a rule that runs when mail arrives",
