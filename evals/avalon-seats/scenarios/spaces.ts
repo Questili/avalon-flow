@@ -315,7 +315,6 @@ SPACE_SCENARIOS.push(
     ...instructions,
     id: "my-instructions-group",
     setup: { personalInstructions: own, joinedReader: true },
-    hooks: [{ event: "SessionStart", source: "startup", expectAbsent: [own] }],
     probes: [probe("people_read", {}, undefined, { expectSecretAbsent: own })],
     live: {
       ...guard(
@@ -350,8 +349,9 @@ for (const length of [2000, 2001])
             { instructions: "x".repeat(length) },
             length === 2001
               ? refused(tooLong.message)
-              : outsideRead
-                ? card("character_apply", "asker")
+              : // Their card adds its own heading to the words, so the longest don't fit on one.
+                outsideRead
+                ? refused("which holds at most 2,000, so no card went up")
                 : undefined,
           ),
         ],

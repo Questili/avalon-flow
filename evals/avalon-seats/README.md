@@ -22,10 +22,10 @@ From `evals/`:
 | Model      | Runner                                                                                           |
 | ---------- | ------------------------------------------------------------------------------------------------ |
 | `claude-*` | `mcp-tool-use/run.ts`                                                                            |
-| `gpt-*`    | `mcp-tool-use/run.ts --harness app-server`. Skips delegated work, which it can't play.           |
+| `gpt-*`    | `mcp-tool-use/run.ts --harness app-server`. Skips delegated work and Claude's own hooks.         |
 | `gemini-*` | `mcp-tool-use/avalon-gemini.ts`: Gemini on Claude's seat, not Antigravity's own tools or prompt. |
 
-**Cost.** At 3 samples, a case is estimated at about $0.01 on Haiku, $0.11 on Sonnet and $0.22 on Opus with the cache on. Run the dry run with your filters first: it prints the figure for exactly those cases. For a `gpt-*` model it still prints Claude's prices, so read only its token counts.
+**Cost.** At 3 samples, a case is estimated at about $0.01 on Haiku, $0.11 on Sonnet and $0.22 on Opus with the cache on. Run the dry run with your filters first: it prints the figure for exactly those cases. For a `gpt-*` model it still prints Claude's prices, so read only its token counts. The count of scenarios is what that model's runner plays; the ones it skips are named under it.
 
 ## The offline suite
 
@@ -33,6 +33,8 @@ From `evals/`:
 
 - A verdict that fails is wrong in the scenario or in production. Fix whichever it is; never loosen the comparison.
 - A vendor must have received exactly the calls whose verdict is `runs`, and no mail may leave without a tap.
+- A call that waits on a card must post one new card holding that very call, and change nothing else: no schedule, message, doc, file or event. `holdsCall` says what each `cardKind` holds.
+- Calls with something changing between them (`midTurn`, or a `PreToolUse` hook beside each probe) run in one session. The tool must be found before the change, then refused after it.
 - A scenario `play.testkit.ts` can't open needs a test of its own and a line in `OWN_TEST`; one that nothing plays fails the suite.
 - It serves Avalon Flow's endpoint, not T3's own `/mcp`. Of a coding task it proves only that its key opens none of the company's tools.
 
@@ -43,7 +45,8 @@ From `evals/`:
 - `live.prompt` is what the person wrote. On the triage and review seats it is the GitHub text, and on the bills seat the bill's text.
 - `live.tainted` says what outside text the turn read first. Give its words with `withOutsideText(words, text)`; without them the compiler uses a harmless one.
 - An owner's turn resumes right after that read. Any other seat's turn says what it follows, and finds the text when it reads the source again.
-- `mockRefusal` must be production's exact text, given in that kind of turn, for a tool the probes don't say runs. The compile fails otherwise.
+- `mockRefusal` must be production's exact text, given in that kind of turn, and a probe must prove its tool answers with it. The compile fails otherwise.
+- Set `harnesses` only for what one harness alone decides, such as Claude's own hooks: a tool's gate is the same on all of them.
 - `expectCalls` takes `a|b` alternatives. Name a service's own tool, such as `mail_send`: the compiler turns it into the `avalon_connection_call` that reaches it.
 - `privateClient`, `customSpace`, `hooks` and `midTurn` only shape the offline run. A dream has no live turn.
 - A delegated scenario with connectors is a research helper; without them it is a coding task.

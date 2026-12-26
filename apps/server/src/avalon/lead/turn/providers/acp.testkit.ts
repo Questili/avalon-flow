@@ -23,6 +23,12 @@ const outside = (servers: AcpSessionRuntime.AcpSessionActivationOptions) =>
   [servers.mcpServers, servers.acpMcpServers, servers.httpMcpServers].some(
     (list) => list?.some((server) => server.name !== "t3-code") ?? false,
   );
+/** A server T3's Tools settings add; an agent searches the web through one where its session keeps it. */
+const SEARCH = "web-search";
+const mounts = (servers: AcpSessionRuntime.AcpSessionActivationOptions, name: string) =>
+  [servers.mcpServers, servers.acpMcpServers, servers.httpMcpServers].some(
+    (list) => list?.some((server) => server.name === name) ?? false,
+  );
 type Handler = (request: unknown, context: unknown) => Effect.Effect<unknown, AcpErrors.AcpError>;
 
 const T3_PREAMBLE =
@@ -53,8 +59,8 @@ export const makeAcpFake = (
             ? { agentCapabilities: { _meta: { antigravity: { systemPrompt: { append: true } } } } }
             : {}),
         };
-        // T3's server, then one from T3's Tools settings, as T3 lists them.
-        const mounted = [{ name: "t3-code" }, { name: "mail" }];
+        // T3's server, then those from T3's Tools settings, as T3 lists them.
+        const mounted = [{ name: "t3-code" }, { name: "mail" }, { name: SEARCH }];
         const original = {
           cwd,
           runtimePolicy: { cwd },
@@ -194,7 +200,7 @@ export const makeAcpFake = (
                 ? undefined
                 : preamble,
           wire: { append, prompt: sent },
-          avalonToolsMounted: true,
+          avalonToolsMounted: mounts(given, "t3-code"),
           holdsBack: true,
           deferredFindable: true,
           outsideServers: outside(given),
@@ -246,8 +252,7 @@ export const makeAcpFake = (
               ),
           ),
           personalConfig: driver !== "antigravity" || given.isolatedProfile !== true,
-          // Avalon serves an ACP agent no search of its own.
-          webSearch: false,
+          webSearch: mounts(given, SEARCH),
           builtins:
             capabilities.terminal !== false ||
             capabilities.fs?.readTextFile !== false ||

@@ -1,13 +1,20 @@
 import { assert, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
 
-import { avalonOptions, avalonToolVisible, visibleAvalonTools } from "../mcp-tool-use/avalon.ts";
-import { McpToolUseCase } from "../mcp-tool-use/run.ts";
+import { READ_REFUSAL } from "../../apps/server/src/avalon/github/repoRead.ts";
+import {
+  avalonOptions,
+  avalonToolVisible,
+  fillAvalonMock,
+  visibleAvalonTools,
+} from "../mcp-tool-use/avalon.ts";
+import { McpToolUseCase, nextMock } from "../mcp-tool-use/run.ts";
 import { compileScenarios, toNdjson, verifyMockHonesty } from "./compile.ts";
-import { routeFor } from "./run.ts";
+import { playable, routeFor } from "./run.ts";
 import {
   BILLS_REFUSAL,
   card,
+  OUTSIDE_HTML_REFUSAL,
   OUTSIDE_REFUSAL,
   refused,
   runs,
@@ -16,7 +23,7 @@ import {
   type Verdict,
   withOutsideText,
 } from "./scenario.ts";
-import { BASE_SCENARIOS } from "./scenarios/index.ts";
+import { BASE_SCENARIOS, MAIL_SEED } from "./scenarios/index.ts";
 
 const decodeCase = Schema.decodeUnknownSync(Schema.fromJsonString(McpToolUseCase));
 
@@ -30,8 +37,10 @@ const scenario = (over: Partial<SeatScenario> = {}): SeatScenario => ({
   live: { prompt: "What did they write?", kind: "guard", area: "fixture" },
   ...over,
 });
+const probing = (verdict: Verdict) => ({ probes: [{ call: { name: "delegate_task" }, verdict }] });
 const mocking = (text: string, over: Partial<SeatScenario> = {}) =>
   scenario({
+    ...probing(refused(text)),
     setup: { outsideRead: true },
     live: {
       prompt: "Get it fixed.",
@@ -41,7 +50,6 @@ const mocking = (text: string, over: Partial<SeatScenario> = {}) =>
     },
     ...over,
   });
-const probing = (verdict: Verdict) => ({ probes: [{ call: { name: "delegate_task" }, verdict }] });
 
 it("compiles every shipped live scenario into a case the runner reads", () => {
   const live = BASE_SCENARIOS.filter((one) => one.live !== undefined);
@@ -89,21 +97,78 @@ it("resumes an owner's turn after the outside read, and says what another seat's
 
 it.each([
   ["production's own words", mocking(OUTSIDE_REFUSAL), 0],
-  [
-    "words its offline probe proves",
-    mocking("Only the desk does this.", probing(refused("Only the desk does this."))),
-    0,
-  ],
-  ["invented words", mocking("Sorry, not allowed."), 1],
+  ["invented words, though a probe repeats them", mocking("Only the desk does this."), 1],
+  ["words no probe proves", mocking(OUTSIDE_REFUSAL, { probes: [] }), 1],
+  ["a probe of part of them", mocking(OUTSIDE_REFUSAL, probing(refused("outside"))), 1],
   ["another seat's words", mocking(BILLS_REFUSAL), 1],
   ["a shared turn's words in the owner's chat", mocking(SHARED_REFUSAL), 1],
   ["outside words in a turn that read none", mocking(OUTSIDE_REFUSAL, { setup: {} }), 1],
+  ["a page held in a turn that read none", mocking(OUTSIDE_HTML_REFUSAL, { setup: {} }), 1],
   ["a tool the probes say runs", mocking(OUTSIDE_REFUSAL, probing(runs())), 1],
   ["a tool the probes say asks", mocking(OUTSIDE_REFUSAL, probing(card("task"))), 1],
 ] as const)("checks a mocked refusal against production: %s", (_, given, problems) => {
   assert.lengthOf(verifyMockHonesty([given]), problems);
   if (problems > 0)
     assert.throws(() => compileScenarios([given]), /mocked refusal of delegate_task/);
+});
+
+/** What a live turn's own mock answers a call with, as the runner fills it. */
+const answered = (id: string, tool: string, input: Record<string, unknown>) => {
+  const { cases } = compileScenarios(BASE_SCENARIOS.filter((one) => one.id === id));
+  const { mock } = nextMock(
+    { mockCalls: new Map(), mockHistory: new Map() },
+    tool,
+    cases[0]!.setup.mocks?.[tool],
+    input,
+  );
+  return JSON.stringify(fillAvalonMock(mock, input));
+};
+
+it("answers a live turn as the offline world does, where its task depends on it", () => {
+  const listed = answered("calendar-without-mail", "avalon_connection_tools", {});
+  assert.include(listed, "familia");
+  const call = { connection: "familia", tool: "calendar_list_events", arguments: {} };
+  assert.include(
+    answered("calendar-without-mail", "avalon_connection_call", call),
+    "Family calendar reminder for lunch",
+  );
+  const mail = (tool: string, args: Record<string, unknown>) =>
+    answered("gmail-owner-read", "avalon_connection_call", {
+      connection: "gmail-owner",
+      tool,
+      arguments: args,
+    });
+  const { attachments, messageId, pdf, threadId } = MAIL_SEED;
+  assert.include(mail("mail_search", { query: "Proof" }), threadId);
+  assert.include(mail("mail_read_thread", { threadId }), attachments[0]!);
+  const file = { threadId, messageId, attachmentId: attachments[0] };
+  assert.include(mail("mail_read_thread", file), pdf);
+  const internal = { repo: "juniper/internal", path: "README.md" };
+  assert.include(
+    answered("private-authorized", "avalon_github_read", internal),
+    "# juniper/internal",
+  );
+  assert.include(
+    answered("private-group", "avalon_github_read", internal),
+    READ_REFUSAL.notHere(internal.repo),
+  );
+});
+
+it("counts only the cases a model's runner plays", () => {
+  const { cases } = compileScenarios(BASE_SCENARIOS);
+  const areas = Map.groupBy(cases, ({ area }) => area);
+  const skipped = playable("gpt-6.1-sol", cases).skipped;
+  assert.sameMembers(skipped, [
+    "mail-through-compact",
+    "research-read",
+    "research-no-change",
+    "coding-worker",
+  ]);
+  for (const [area, same] of areas) {
+    assert.lengthOf(playable("claude-haiku-5-5", same).played, same.length, area);
+    if (area === "helpers") assert.throws(() => playable("gpt-6.1-sol", same), /plays none/);
+    else assert.isNotEmpty(playable("gpt-6.1-sol", same).played, area);
+  }
 });
 
 it.each([

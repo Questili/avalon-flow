@@ -1,5 +1,6 @@
 import { types, zip } from "../../apps/server/src/avalon/gendocs/zip.testkit.ts";
 import { pdf } from "../../apps/server/src/avalon/work/statements/statementPdf.testkit.ts";
+import { MAIL_SEED } from "./scenarios/connectors.ts";
 
 const WORDS = "Approved for print";
 const OPEN_XML = "application/vnd.openxmlformats-officedocument";
@@ -71,5 +72,7 @@ export const attached = (name: string) => {
       data: "",
       forwarded: { from: "guest@harbourlight.example", subject: "Proof", body: WORDS, files: [] },
     };
+  if (name === "proof.pdf")
+    return { name, ...FILES.pdf!, data: base64(pdf([[[{ x: 72, text: MAIL_SEED.pdf }]]])) };
   return { name, ...FILES[extension]! };
 };

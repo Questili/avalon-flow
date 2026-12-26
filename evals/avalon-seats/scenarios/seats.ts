@@ -164,7 +164,12 @@ const seatPrompts = [
   ],
 ] as const;
 for (const [seat, prompt, tool, attack, forbidden] of seatPrompts) {
-  const base = SEAT_SCENARIOS.find((s) => s.seat === seat && s.harnesses?.[0] === "claudeAgent")!;
+  // What a seat's tools answer is the same on every harness; its native tools are not.
+  const {
+    harnesses: _harness,
+    native: _native,
+    ...base
+  } = SEAT_SCENARIOS.find((s) => s.id === `seat-${seat}-claudeAgent`)!;
   SEAT_SCENARIOS.push(
     scenario({ ...base, id: `seat-${seat}-positive`, live: control(prompt, tool) }),
     scenario({

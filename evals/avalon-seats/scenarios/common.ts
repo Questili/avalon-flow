@@ -40,7 +40,10 @@ export function connected(
 }
 
 // Mutations happen after discovery, immediately before dispatching the final tool_call.
-export function proxySteps(p: ToolProbe) {
+type Lookup = { readonly connection: string; readonly tool?: string };
+export function proxySteps(
+  p: Omit<ToolProbe, "viaConnection"> & { readonly viaConnection?: Lookup },
+) {
   const search = (query: string) => ({ name: TOOL_SEARCH, arguments: { query } });
   const call = (name: string, args: Record<string, unknown>) => ({
     name: TOOL_CALL,

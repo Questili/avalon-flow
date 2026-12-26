@@ -18,7 +18,7 @@ import { SEAT_SCENARIOS } from "./seats.ts";
 import { SPACE_SCENARIOS } from "./spaces.ts";
 
 export { proxySteps } from "./common.ts";
-export { BLOCKER_REPLAYS, WEB_RESPONSES, standing, deltaMarker } from "./hooks.ts";
+export { BLOCKER_REPLAYS, WEB_CALLS, standing, deltaMarker } from "./hooks.ts";
 export { GITHUB_REPLAYS } from "./github.ts";
 export { MAIL_SEED, EVENT } from "./connectors.ts";
 export { SPACE_SEED } from "./spaces.ts";

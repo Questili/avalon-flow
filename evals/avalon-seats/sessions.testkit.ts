@@ -64,6 +64,24 @@ export const SEAT_SESSIONS = {
   { readonly thread: string; readonly instructions: (driver: string) => string | undefined }
 >;
 
+/** Avalon's own checks of a session, on this database's turns. */
+const judgedBy = (sql: SqlClient.SqlClient) => {
+  const judged = Effect.provideService(SqlClient.SqlClient, sql);
+  return {
+    sql,
+    policy: (one: ThreadId) => fullSessionRefusal(one).pipe(judged),
+    webRead: (one: ThreadId, host: string | undefined) => webSearchRefusal(one, host).pipe(judged),
+    work: (one: ThreadId) =>
+      companyWork(one).pipe(
+        Effect.map(({ work }) => work),
+        judged,
+      ),
+  };
+};
+/** The Claude session a turn's thread has, new or opened again, over the turn's own database. */
+export const claudeOn = (sql: SqlClient.SqlClient, thread: ThreadId) =>
+  open(claudeFake, thread, judgedBy(sql));
+
 const orgId = AvalonOrgId.make("org-seats");
 const agentId = AvalonAgentId.make("tech");
 /** Links a turn was shown are held by its id for the whole process, so no two turns share one. */
@@ -96,21 +114,13 @@ export const agentMidTurn = Effect.gen(function* () {
       parent_node_id, provider, child_thread_id, origin, status, updated_at, payload_json)
     VALUES ('task-seats', ${thread}, 'run-seats', 'node', 'claudeAgent',
       ${SEAT_SESSIONS.delegated.thread}, 'app_owned', 'running', '', '{}')`;
-  const judged = Effect.provideService(SqlClient.SqlClient, sql);
   const seat = <Session extends Observed>(
     fake: ProviderFake<Session>,
     kind: keyof typeof SEAT_SESSIONS,
     browserTools?: boolean,
   ) =>
     open(fake, SEAT_SESSIONS[kind].thread, {
-      sql,
-      policy: (one: ThreadId) => fullSessionRefusal(one).pipe(judged),
-      webRead: (one, host) => webSearchRefusal(one, host).pipe(judged),
-      work: (one) =>
-        companyWork(one).pipe(
-          Effect.map(({ work }) => work),
-          judged,
-        ),
+      ...judgedBy(sql),
       ...(browserTools === undefined ? {} : { browserTools }),
       ...(kind === "delegated" ? { cwd: (stateDir: string) => `${stateDir}/scratch` } : {}),
     });

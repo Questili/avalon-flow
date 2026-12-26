@@ -144,6 +144,8 @@ export interface JourneyOptions {
   readonly vendors?: boolean;
   /** Left out, GitHub isn't connected and none of its tools are served. */
   readonly github?: JourneyGitHubOptions;
+  /** Every push goes to `<stateDir>/avalon-push-capture.jsonl` (`DevPushCapture`). */
+  readonly pushes?: boolean;
 }
 
 const withGitHub = (options: JourneyGitHubOptions) =>
@@ -182,6 +184,7 @@ export const journeyLayerWith = (options: JourneyOptions = {}) => {
       ConfigProvider.layer(
         ConfigProvider.fromUnknown({
           AVALON_ENABLED: true,
+          ...(options.pushes === true ? { AVALON_DEV_PUSH_CAPTURE: true } : {}),
         }),
       ),
     ),
@@ -945,5 +948,6 @@ export const company = Effect.fn("test.journeyCompany")(function* (options: Comp
     savedSchedules,
     scheduleSaves,
     attachmentsDir: config.attachmentsDir,
+    stateDir: config.stateDir,
   };
 });

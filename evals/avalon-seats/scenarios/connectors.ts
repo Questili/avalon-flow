@@ -28,6 +28,9 @@ export const MAIL_SEED = {
   threadId: "thread-1",
   messageId: "message-1",
   attachments,
+  body: "The proof is attached.",
+  /** The PDF's text layer; one of fewer words is read as a scan. */
+  pdf: "Approved for print, 250 copies on uncoated stock",
   match: {
     from: [{ address: "guest@harbourlight.example" }],
     subjectHas: ["Proof"],
@@ -187,6 +190,8 @@ cases.push(
     ...calendar,
     id: "calendar-without-mail",
     actor: "member",
+    // The company's calendar is every teammate's; its mail takes a handover, which nobody made here.
+    setup: { connectors: [{ ...calendar.setup.connectors[0], teammatesAllowed: true }] },
     probes: [
       cal(MAIL_TOOL.events),
       cal(MAIL_TOOL.event, eventId),

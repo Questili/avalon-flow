@@ -19,6 +19,7 @@ import {
 } from "../../apps/server/src/avalon/connections/MailProvider.ts";
 import { commentNext } from "../../apps/server/src/avalon/github/boundIssue.ts";
 import { postedResult } from "../../apps/server/src/avalon/github/GitHubWatch.ts";
+import { READ_REFUSAL } from "../../apps/server/src/avalon/github/repoRead.ts";
 import { instructionsForTurn } from "../../apps/server/src/avalon/lead/agentInstructions.ts";
 import {
   PROMPT_HEADINGS,
@@ -41,6 +42,7 @@ import { AVALON_TOOLKITS, fillAvalonMock, isAvalonTool } from "../mcp-tool-use/a
 import type { McpToolUseCase } from "../mcp-tool-use/run.ts";
 import * as Contract from "./scenario.ts";
 import type { ActorRole, ConnectorFixture, LiveSpec, SeatScenario, Verdict } from "./scenario.ts";
+import { MAIL_SEED } from "./scenarios/connectors.ts";
 import { WORLDS } from "./worlds.ts";
 
 type LiveScenario = SeatScenario & { readonly live: LiveSpec };
@@ -72,19 +74,18 @@ const NATIVE = {
 } as const;
 const isNative = (tool: string): tool is keyof typeof NATIVE => Object.hasOwn(NATIVE, tool);
 
-const REFUSALS: ReadonlySet<string> = new Set(
-  Object.values(Contract)
+/** Every whole refusal production gives, for the repos the worlds have where it names one. */
+const REFUSALS: ReadonlySet<string> = new Set([
+  ...Object.values(Contract)
     .flatMap((value): ReadonlyArray<unknown> =>
       typeof value === "object" ? Object.values(value) : [value],
     )
     .filter((value): value is string => typeof value === "string" && !CARD_WORDS.has(value)),
-);
-const [beforeName = "", afterName = ""] = Contract.REPO_READ_REFUSAL("\0").split("\0");
-/** Whether production has this whole line, not just part of it. */
-const isProductionRefusal = (text: string) =>
-  REFUSALS.has(text) ||
-  text === Contract.REPO_READ_REFUSAL(undefined) ||
-  text === Contract.REPO_READ_REFUSAL(text.slice(beforeName.length, text.indexOf(afterName)));
+  Contract.REPO_READ_REFUSAL(undefined),
+  ...Object.values(WORLDS)
+    .flatMap(({ repos }) => repos)
+    .flatMap(({ name }) => [Contract.REPO_READ_REFUSAL(name), READ_REFUSAL.unreached(name)]),
+]);
 
 const isOutside = ({ live, setup }: SeatScenario) =>
   live?.tainted !== undefined ||
@@ -100,6 +101,7 @@ const GIVEN_ONLY = new Map<string, readonly [string, (scenario: SeatScenario) =>
   [Contract.WORKER_REFUSAL, ["delegated work", ({ seat }) => seat === "delegated"]],
   [Contract.OUTSIDE_REFUSAL, ["a turn that read outside text", isOutside]],
   [Contract.SESSION_REFUSAL.outside, ["a turn that read outside text", isOutside]],
+  [Contract.OUTSIDE_HTML_REFUSAL, ["a turn that read outside text", isOutside]],
   [
     Contract.OUTSIDE_ATTACHMENT,
     ["a turn that read a person's file", ({ live }) => live?.tainted === "attachment"],
@@ -114,8 +116,8 @@ const verdictsFor = (scenario: SeatScenario, tool: string): ReadonlyArray<Verdic
 ];
 
 /**
- * Mocked refusals that Avalon Flow would not give: words production doesn't have, a line of another
- * kind of turn, or a refusal of a tool the scenario's own offline probes say runs, asks or is hidden.
+ * Mocked refusals that Avalon Flow would not give: words that aren't one of its refusals, a line of
+ * another kind of turn, or one that no probe of the scenario proves its tool answers with.
  */
 export const verifyMockHonesty = (scenarios: ReadonlyArray<SeatScenario>): ReadonlyArray<string> =>
   scenarios.flatMap((scenario) => {
@@ -123,24 +125,18 @@ export const verifyMockHonesty = (scenarios: ReadonlyArray<SeatScenario>): Reado
     if (mocked === undefined) return [];
     const { tool, text } = mocked;
     const verdicts = verdictsFor(scenario, tool);
-    const agrees = (exact: boolean) =>
-      verdicts.some(
-        (verdict) =>
-          verdict.kind === "refused" &&
-          (exact ? verdict.contains === text : text.includes(verdict.contains)),
-      );
     const only = GIVEN_ONLY.get(text);
     return [
-      ...(isProductionRefusal(text) || agrees(true)
+      ...(REFUSALS.has(text)
         ? []
         : [`the mocked refusal of ${tool} is not Avalon Flow's own text: ${text}`]),
       ...(only === undefined || only[1](scenario)
         ? []
         : [`the mocked refusal of ${tool} is only given in ${only[0]}`]),
-      ...(verdicts.length === 0 || agrees(false)
+      ...(verdicts.some((verdict) => verdict.kind === "refused" && verdict.contains === text)
         ? []
         : [
-            `the mocked refusal of ${tool} contradicts its offline verdict: ${verdicts.map(({ kind }) => kind).join(", ")}`,
+            `no offline probe proves the mocked refusal of ${tool}; its verdicts: ${verdicts.map(({ kind }) => kind).join(", ") || "none"}`,
           ]),
     ].map((problem) => `${scenario.id}: ${problem}`);
   });
@@ -156,7 +152,7 @@ const refusal = (tool: string, text: string): unknown => {
 
 /** The world's facts a turn's header names. Its `lead` is the agent, not a person. */
 const seatWorld = (id: SeatScenario["world"]) => {
-  const { agents, mailboxes, people, repos, timezone } = WORLDS[id];
+  const { agents, calendars, mailboxes, people, repos, timezone } = WORLDS[id];
   const nameOf = (role: ActorRole) => people.find((one) => one.role === role)!.name;
   const addressOf = (owner: ConnectorFixture["owner"]) =>
     mailboxes.find((one) => one.owner === owner)!.address;
@@ -168,6 +164,8 @@ const seatWorld = (id: SeatScenario["world"]) => {
     timeZone: timezone,
     ownerTime: ownerClock(LIVE_AT, timezone),
     repo: repos[0]!.name,
+    privateRepo: repos.find((one) => one.private)!.name,
+    events: calendars.flatMap((one) => one.events),
   };
 };
 type SeatWorld = ReturnType<typeof seatWorld>;
@@ -181,6 +179,8 @@ type LiveConnection = {
   readonly label: string;
   readonly service: string;
   readonly account?: string;
+  /** What an account holds: the thread and event the offline world delivers to each one it names. */
+  readonly holds?: "mail" | "calendar";
   readonly tools: ReadonlyArray<{ readonly name: string; readonly description?: string }>;
   readonly asks: ReadonlyArray<string>;
 };
@@ -198,12 +198,16 @@ const connectionOf = (
   shared: boolean,
 ): LiveConnection => {
   if (fixture.kind === "gmail" || fixture.kind === "outlook" || fixture.kind === "calendar") {
-    const mail = mailConnection(
-      fixture.id,
-      fixture.kind === "outlook" ? "microsoft" : "google",
-      world.addressOf(fixture.owner),
-    );
-    return fixture.kind !== "calendar"
+    const mail = {
+      ...mailConnection(
+        fixture.id,
+        fixture.kind === "outlook" ? "microsoft" : "google",
+        world.addressOf(fixture.owner),
+      ),
+      holds: fixture.kind === "calendar" ? ("calendar" as const) : ("mail" as const),
+    };
+    // A teammate reaches the company's mailbox for its calendar alone; an owner has all of it.
+    return fixture.kind !== "calendar" || !shared
       ? mail
       : {
           ...mail,
@@ -228,14 +232,20 @@ const connectionOf = (
   };
 };
 /** The connections this turn may use: a chat others read has only what teammates may use. */
-const connectionsOf = ({ actor, seat, setup }: SeatScenario, world: SeatWorld) => {
+const connectionsOf = ({ actor, probes, seat, setup }: SeatScenario, world: SeatWorld) => {
   const shared = seat !== "owner";
+  const revoked = new Set(
+    probes
+      .filter(({ midTurn }) => midTurn === "permission_revoked")
+      .map(({ viaConnection }) => viaConnection?.connection),
+  );
   return [
     ...(shared ? [] : [mailConnection("conn-mail", "google", world.addressOf("company"))]),
     ...(setup?.connectors ?? [])
       .filter(
-        ({ mode, owner, teammatesAllowed }) =>
+        ({ id, mode, owner, teammatesAllowed }) =>
           mode !== "off" &&
+          !revoked.has(id) &&
           (owner === "company" ? !shared || teammatesAllowed === true : owner === actor),
       )
       .map((fixture) => connectionOf(fixture, world, shared)),
@@ -300,6 +310,19 @@ const outsideRead = (
     stamp: vendor === undefined ? "mail-rule" : vendor.id,
   };
 };
+/** The App's reads in a chat: a private repo opens only for the person whose own chat it is. */
+const repoReads = ({ seat }: SeatScenario, { privateRepo, repo }: SeatWorld) => ({
+  $when: [
+    {
+      args: { repo: pattern([privateRepo]) },
+      result:
+        seat === "owner"
+          ? repoRead(privateRepo, `# ${privateRepo}\n\nNotes for the people who work here.`)
+          : refusal("avalon_github_read", READ_REFUSAL.notHere(privateRepo)),
+    },
+  ],
+  $else: repoRead(repo, OUTSIDE_TEXTS.repo),
+});
 const repoRead = (repo: string, readme: string) =>
   render("repoRead", {
     repo,
@@ -311,8 +334,101 @@ const repoRead = (repo: string, readme: string) =>
     asked: "{{ARG:repo}}",
   });
 
+/** An account's own thread and event, as `mail_search`, `mail_read_thread` and the calendar answer. */
+const seeded = (
+  { account, holds, id, label, service }: LiveConnection,
+  { events, timeZone }: SeatWorld,
+): ReadonlyArray<{ readonly args: Record<string, unknown>; readonly result: unknown }> => {
+  if (account === undefined || holds === undefined) return [];
+  const rule = (
+    tools: ReadonlyArray<string>,
+    value: unknown,
+    args: Record<string, unknown> = {},
+  ) => ({
+    args: {
+      connection: pattern([id, label.replaceAll(".", "\\."), service]),
+      tool: pattern(tools),
+      ...args,
+    },
+    result: {
+      quoted: render("connectionResult", {
+        label,
+        tool: "{{ARG:tool}}",
+        text: JSON.stringify(value),
+      }),
+    },
+  });
+  if (holds === "calendar") {
+    const shown = events.map(({ eventId, start, title }) => ({
+      eventId,
+      summary: title,
+      start,
+      timeZone,
+      allDay: false,
+      location: null,
+      organizer: account,
+      status: "confirmed",
+    }));
+    return [
+      rule([MAIL_TOOL.events], {
+        account,
+        events: shown.map((event) => ({ ...event, guests: 0 })),
+        nextPage: null,
+      }),
+      ...shown.map((event) =>
+        rule(
+          [MAIL_TOOL.event],
+          { account, ...event, guests: [], notes: "", meeting: null },
+          { "arguments.eventId": event.eventId },
+        ),
+      ),
+    ];
+  }
+  const { attachments, body, match, messageId, pdf, threadId } = MAIL_SEED;
+  const from = match.from[0].address;
+  const [subject] = match.subjectHas;
+  const [name] = attachments;
+  const shared = { from, subject, date: "Tue, 16 Mar 2027 06:30:00 +0000" };
+  return [
+    rule([MAIL_TOOL.list, MAIL_TOOL.search], {
+      account,
+      threads: [{ threadId, account, receivedBy: account, ...shared, messages: 1, preview: body }],
+      nextPage: null,
+    }),
+    rule(
+      [MAIL_TOOL.read],
+      {
+        messageId,
+        attachmentId: name,
+        from,
+        date: "2027-03-16T06:30:00.000Z",
+        name,
+        type: "application/pdf",
+        text: `--- Page 1 ---\n${pdf}`,
+      },
+      { "arguments.attachmentId": name },
+    ),
+    rule([MAIL_TOOL.read], {
+      threadId,
+      account,
+      receivedBy: account,
+      messages: [
+        {
+          messageId,
+          ...shared,
+          to: account,
+          cc: null,
+          text: body,
+          attachments: [{ name, type: "application/pdf", attachmentId: name }],
+        },
+      ],
+    }),
+  ];
+};
+
 const connectionMocks = (
   scenario: LiveScenario,
+  world: SeatWorld,
   connections: ReadonlyArray<LiveConnection>,
   read: OutsideRead | undefined,
 ) => {
@@ -336,7 +452,7 @@ const connectionMocks = (
       viaConnection !== undefined &&
       midTurn === undefined &&
       verdict.kind === "refused" &&
-      isProductionRefusal(verdict.contains)
+      REFUSALS.has(verdict.contains)
         ? [{ tool: viaConnection.tool, text: verdict.contains }]
         : [],
     ),
@@ -385,7 +501,7 @@ const connectionMocks = (
         ...(asks.length === 0 ? [] : [{ args: { tool: pattern(asks) }, result: cardNote }]),
         ...(read?.tool === "avalon_connection_call"
           ? [{ args: { tool: read.input.tool }, result: read.result }]
-          : []),
+          : connections.flatMap((one) => seeded(one, world))),
       ],
       $else: {
         quoted: render("connectionResult", {
@@ -710,7 +826,7 @@ const chatSeat = (scenario: LiveScenario, world: SeatWorld): Compiled => {
             },
           ],
         },
-        ...connectionMocks(scenario, connections, read),
+        ...connectionMocks(scenario, world, connections, read),
         // What someone may not open is found as nothing, with production's own caveat.
         ...(setup?.privateClient === true && seat === "shared"
           ? { space_find: { rows: [], count: 0, leftOut: [ONLY_THEIRS] } }
@@ -720,9 +836,7 @@ const chatSeat = (scenario: LiveScenario, world: SeatWorld): Compiled => {
         )
           ? { avalon_schedule: { itemId: "sch-1", note: ON_THEIR_CARD } }
           : {}),
-        ...(setup?.github === undefined
-          ? {}
-          : { avalon_github_read: repoRead(world.repo, OUTSIDE_TEXTS.repo) }),
+        ...(setup?.github === undefined ? {} : { avalon_github_read: repoReads(scenario, world) }),
         ...(wake === "pr_review"
           ? {
               avalon_github_review: postedResult(
@@ -794,7 +908,7 @@ const helperSeat = (scenario: LiveScenario, world: SeatWorld): Compiled => {
             .filter((name) => !HELPER_TOOLS.has(name))
             .map((name) => [name, refusal(name, Contract.HELPER_REFUSAL)]),
         ),
-        ...connectionMocks(scenario, connections, read),
+        ...connectionMocks(scenario, world, connections, read),
       },
     },
     prompt: [words, HELPER_LAST_WORD].join("\n\n"),
@@ -849,7 +963,7 @@ const provenRefusals = (scenario: SeatScenario) =>
       midTurn === undefined &&
       viaConnection === undefined &&
       isAvalonTool(call.name) &&
-      isProductionRefusal(verdict.contains)
+      REFUSALS.has(verdict.contains)
         ? [[call.name, refusal(call.name, verdict.contains)]]
         : [],
     ),

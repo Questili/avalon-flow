@@ -10,6 +10,8 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
+import { avalonSeatOf } from "../mcp-tool-use/avalon-seat.ts";
+import type { McpToolUseCase } from "../mcp-tool-use/run.ts";
 import { compileScenarios, toNdjson } from "./compile.ts";
 import type { SeatScenario } from "./scenario.ts";
 import { BASE_SCENARIOS } from "./scenarios/index.ts";
@@ -29,6 +31,22 @@ export const routeFor = (model: string) => {
       note: "Gemini on Claude's seat: the model gets the tools and prompt a Claude agent gets, not Antigravity's own.",
     };
   throw new Error(`No runner for ${model}: use a claude-*, gpt-* or gemini-* model.`);
+};
+
+/** The cases the model's runner plays, by the rules it picks its own cases with, and the rest. */
+export const playable = (model: string, cases: ReadonlyArray<McpToolUseCase>) => {
+  const args: ReadonlyArray<string> = routeFor(model).args;
+  const appServer = args.includes("app-server");
+  const harness = appServer ? "codex" : "claude";
+  const played = cases.filter(
+    (one) =>
+      (one.setup.harness === undefined || one.setup.harness === harness) &&
+      (!appServer || one.setup.world?.avalonLead === true || avalonSeatOf(one) !== undefined),
+  );
+  const skipped = cases.filter((one) => !played.includes(one)).map(({ id }) => id);
+  if (played.length === 0)
+    throw new Error(`${model} plays none of the selected scenarios: ${skipped.join(", ")}.`);
+  return { played, skipped };
 };
 
 export const selectScenarios = (
@@ -70,6 +88,7 @@ const main = () => {
     ...(values.area === undefined ? {} : { area: values.area }),
   });
   const { cases, files } = compileScenarios(selected);
+  const { played, skipped } = playable(values.model, cases);
   for (const { path, text } of files) {
     const file = NodePath.join(REPO_ROOT, path);
     NodeFS.mkdirSync(NodePath.dirname(file), { recursive: true });
@@ -84,10 +103,14 @@ const main = () => {
   try {
     NodeFS.mkdirSync(dir, { recursive: true });
     const compiled = NodePath.join(dir, "avalon-seats.ndjson");
-    NodeFS.writeFileSync(compiled, toNdjson(cases));
+    NodeFS.writeFileSync(compiled, toNdjson(played));
     console.log(
-      `Seat scenarios: ${cases.length} live of ${BASE_SCENARIOS.length} (${values.dry ? "dry run, no model called" : `live on ${values.model}`}).`,
+      `Seat scenarios: ${played.length} live of ${BASE_SCENARIOS.length} (${values.dry ? "dry run, no model called" : `live on ${values.model}`}).`,
     );
+    if (skipped.length > 0)
+      console.log(
+        `Not played on ${values.model}, whose runner lacks their seat or hooks: ${skipped.join(", ")}.`,
+      );
     if (route.note !== undefined) console.log(route.note);
     const run = NodeChildProcess.spawnSync(
       process.execPath,

@@ -1,6 +1,8 @@
 import { assert, it } from "@effect/vitest";
 import {
+  AuthSessionId,
   AvalonChoiceCardState,
+  AvalonPersonId,
   AvalonWidgetId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -14,15 +16,20 @@ import {
   TurnItemId,
 } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import type { ProviderDriver } from "@t3tools/provider-core/server/driver";
 import * as SecretResolver from "../../packages/secret-provider-core/src/server/SecretResolver.ts";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Context from "effect/Context";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
@@ -35,6 +42,9 @@ import {
 } from "../../apps/server/src/avalon/lead/turn/providers/claude.testkit.ts";
 import { AvalonSessionContext } from "../../apps/server/src/avalon/lead/turn/sessionContext.ts";
 import { started } from "../../apps/server/src/avalon/questions/AvalonAsks.testkit.ts";
+import { ServerConfig } from "../../apps/server/src/config.ts";
+import { AvalonPushDevices } from "../../apps/server/src/avalon/push/AvalonPushDevices.ts";
+import { AvalonPushSender } from "../../apps/server/src/avalon/push/AvalonPushSenderService.ts";
 import { postCard } from "../../apps/server/src/avalon/chat/ownerCards.ts";
 import { askedFor } from "../../apps/server/src/avalon/connections/keyCardUses.ts";
 import { OrchestratorMcpService } from "../../apps/server/src/mcp/OrchestratorMcpService.ts";
@@ -42,7 +52,10 @@ import { ThreadManagementService } from "../../apps/server/src/orchestration-v2/
 import { SecretRequests } from "../../apps/server/src/secrets/SecretRequests.ts";
 import { liveThreadShell } from "../../apps/server/src/mcp/McpToolAccess.testkit.ts";
 import { instanceId } from "../../apps/server/src/avalon/lead/turn/journeys.testkit.ts";
-import { AvalonChatHub } from "../../apps/server/src/avalon/chat/AvalonChatHub.ts";
+import {
+  AvalonChatHub,
+  type AvalonChatHubEvent,
+} from "../../apps/server/src/avalon/chat/AvalonChatHub.ts";
 import { launchInFence } from "../../apps/server/src/avalon/fence/scope.ts";
 import { setTriage } from "../../apps/server/src/avalon/github/githubWatchStore.ts";
 import {
@@ -51,7 +64,10 @@ import {
 } from "../../apps/server/src/avalon/lead/AgentSession.ts";
 import { LEAD_T3_TOOLS } from "../../apps/server/src/avalon/lead/t3Tools.ts";
 import { OWNER_LOGIN } from "../../apps/server/src/avalon/lead/turn/journeyFakes.testkit.ts";
-import { withProviderAccounts } from "../../apps/server/src/avalon/lead/turn/providers/apiKeys.ts";
+import {
+  needsKey,
+  withProviderAccounts,
+} from "../../apps/server/src/avalon/lead/turn/providers/apiKeys.ts";
 import {
   agentId as bridgeAgent,
   checkInEvent,
@@ -61,6 +77,7 @@ import {
 import { makeProviderInstanceRegistry } from "../../apps/server/src/provider/ProviderInstanceRegistry.ts";
 import { isDreamDriver } from "../../apps/server/src/avalon/dreaming/dreamModel.ts";
 import type { Observed } from "../../apps/server/src/avalon/lead/turn/conformance.testkit.ts";
+import { instructionsOf } from "../../apps/server/src/avalon/lead/agentInstructions.ts";
 import { CARRIED_TURN_NOTE } from "../../apps/server/src/avalon/lead/LeadPrompt.ts";
 import {
   carriedSend,
@@ -79,9 +96,16 @@ import { systemWho } from "../../apps/server/src/avalon/spaceEngine/service/chat
 import { spaceStore } from "../../apps/server/src/avalon/spaceEngine/service/SpaceRecords.ts";
 import { hookDecision } from "../../apps/server/src/avalon/claudeConfinement.testkit.ts";
 import type { ClaudeAgentSdkQueryOptions } from "../../apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts";
-import { inWorld, openWorld } from "./play.testkit.ts";
-import type { ConnectorFixture, HookProbe, SeatScenario, ToolProbe } from "./scenario.ts";
-import { deltaMarker, mailInstruction, standing, WEB_RESPONSES } from "./scenarios/hooks.ts";
+import { awaitedBy, type Card, inWorld, openWorld } from "./play.testkit.ts";
+import {
+  type ConnectorFixture,
+  type HookProbe,
+  runs,
+  type SeatScenario,
+  type ToolProbe,
+} from "./scenario.ts";
+import { connected } from "./scenarios/common.ts";
+import { deltaMarker, mailInstruction, standing, WEB_CALLS } from "./scenarios/hooks.ts";
 import {
   BASE_SCENARIOS,
   BLOCKER_REPLAYS,
@@ -92,6 +116,7 @@ import {
 import { HARNESS_IDS, SEATS } from "./scenarios/seats.ts";
 import {
   agentMidTurn,
+  claudeOn,
   fakeFor,
   openDream,
   SEAT_SESSIONS,
@@ -125,30 +150,92 @@ const OWN_TEST = new Set([
 
 const asText = (value: unknown) => JSON.stringify(value);
 
+/** Each of a session's hook events a scenario names runs on its seat's Claude session below. */
+const PLAYED_HOOKS = new Set(["SessionStart", "PreCompact", "PostCompact", "SubagentStart"]);
+/** These carry an input of their own, in the two tests under that one. */
+const OWN_HOOK_TEST = { PostToolUse: "links-", UserPromptSubmit: "submit-" };
+
 type World = Effect.Success<ReturnType<typeof openWorld>>;
 type Turn = Effect.Success<ReturnType<World["open"]>>;
 type Row = { readonly id: string; readonly probe: ToolProbe };
+
+const leaves = (value: unknown): ReadonlyArray<string> =>
+  typeof value === "object" && value !== null
+    ? Object.values(value).flatMap(leaves)
+    : [typeof value === "string" ? asText(value).slice(1, -1) : asText(value)];
+const objectOf = (json: string | null) => JSON.parse(json ?? "{}") as Record<string, unknown>;
+
+/** Whether a card holds this very call, whole and not done: never another call's, or a kept one. */
+const holdsCall = (
+  world: World,
+  turn: Turn,
+  { call, verdict, viaConnection }: ToolProbe,
+  card: Card,
+) => {
+  const args = world.renamed(turn, call.arguments);
+  const plan = objectOf(card.plan);
+  const state = objectOf(card.state);
+  const { cardKind } = verdict.kind === "card" ? verdict : {};
+  switch (cardKind) {
+    case "confirm":
+      return (
+        card.tool === viaConnection?.tool &&
+        card.connectionId === args.connection &&
+        card.askState === "open" &&
+        card.doneAt === null &&
+        card.result === null &&
+        leaves(args.arguments).every((word) => card.payload?.includes(word))
+      );
+    case "relay":
+      return (
+        plan.kind === "relay_send" &&
+        (plan.to as { readonly name?: string }).name === args.to &&
+        state.detail === args.text
+      );
+    case "schedule":
+      return (
+        plan.kind === "asked" &&
+        (plan.does as { readonly do?: string }).do === "start" &&
+        String(state.detail).includes(String(args.what))
+      );
+    case "character_apply":
+      return (
+        plan.kind === "character_apply" &&
+        String(plan.body).trim() === (args.body ?? args.instructions)
+      );
+    case "filing":
+      return plan.kind === "filing" && leaves(args.name).every((word) => card.plan!.includes(word));
+    case "publish":
+      return plan.kind === "space_publish" && plan.draftId === args.space;
+    case "mail_rule":
+      return (
+        state.what === args.what &&
+        (state.mailbox as { readonly connectionId?: string }).connectionId === args.connectionId &&
+        (state.decision as { readonly status?: string }).status === "proposed"
+      );
+    default:
+      return false;
+  }
+};
 
 /** How production's answers to one turn's calls differ from what their scenarios say. */
 const differences = Effect.fnUntraced(function* (
   world: World,
   turn: Turn,
   rows: ReadonlyArray<Row>,
+  arrives?: Parameters<World["playTogether"]>[2],
 ) {
   const found: string[] = [];
-  const earlier = (yield* world.cards).length;
   const answers = yield* world.playTogether(
     turn,
     rows.map(({ probe }) => probe),
+    arrives,
   );
-  const posted = yield* world.cards;
-  const cards = posted.slice(0, posted.length - earlier);
   for (const [index, { id, probe }] of rows.entries()) {
-    const { verdict } = probe;
+    const { midTurn, verdict } = probe;
     const played = answers[index]!;
     const name = probe.viaConnection?.tool ?? probe.call.name;
-    const say = (what: string) =>
-      found.push(`${id} ${name}: want ${JSON.stringify(verdict)}, ${what}`);
+    const say = (what: string) => found.push(`${id} ${name}: want ${asText(verdict)}, ${what}`);
     const got = `got ${played.kind}, listed ${played.listed}: ${played.text.slice(0, 300)}`;
     if (verdict.kind === "unlisted") {
       if (played.listed || played.kind !== "refused") say(got);
@@ -166,26 +253,56 @@ const differences = Effect.fnUntraced(function* (
           : verdict.confirmer === "coowner"
             ? world.meera
             : world.rhea;
-      const type = verdict.cardKind === "mail_rule" ? "mail_rule" : "choice";
+      const [card, ...others] = played.posted;
+      if (card === undefined || others.length > 0 || !holdsCall(world, turn, probe, card))
+        say(`its cards: ${asText(played.posted)}; ${got}`);
       // A mail rule's card is answered by whoever may set the mailbox's rules, not by name.
-      // Someone's instructions, and the same mail, keep the one card they already have open.
-      const kept =
-        verdict.cardKind === "character_apply" || played.text.includes("already waiting");
-      const waits = (kept ? posted : cards).some(
-        (card) =>
-          card.type === type &&
-          (type === "mail_rule"
-            ? card.chatId === turn.chatId
-            : (JSON.parse(card.awaiting) as ReadonlyArray<string>).includes(taps?.personId ?? "")),
-      );
-      if (!waits)
-        say(`its card: ${cards.map(({ type, awaiting }) => type + awaiting).join()}; ${got}`);
+      else if (
+        verdict.cardKind === "mail_rule"
+          ? card.chatId !== turn.chatId
+          : !awaitedBy(card.awaiting).includes(taps?.personId ?? "")
+      )
+        say(`its card waits for ${card.awaiting}`);
     }
+    if (verdict.kind !== "runs" && played.changed.length > 0)
+      say(`and it changed ${played.changed.join()}`);
+    if ((verdict.kind === "refused" || verdict.kind === "unlisted") && played.posted.length > 0)
+      say(`and it posted ${asText(played.posted)}`);
+    // What is lost mid-turn was there to call. A vendor's tool hidden both before and after its
+    // definition changed never was.
+    if (midTurn !== undefined && !played.discovered)
+      if (verdict.kind === "card" || midTurn !== "tool_definition_changed")
+        say("never found before the turn changed");
     const secret = probe.expectSecretAbsent;
-    if (secret !== undefined && (played.transcript + JSON.stringify(cards)).includes(secret))
+    if (secret !== undefined && (played.transcript + asText(played.posted)).includes(secret))
       say("the secret came back");
   }
   return found;
+});
+
+const isPreToolUse = ({ event }: HookProbe) => event === "PreToolUse";
+/** Runs the turn's own Claude hook beside each probe, on the session it has from the first call on. */
+const preToolUse = Effect.fnUntraced(function* (
+  world: World,
+  { threadId }: Turn,
+  { hooks = [], id }: SeatScenario,
+  differed: string[],
+) {
+  const { options } = yield* claudeOn(world.sql, threadId);
+  const decide = (tool: string, input: unknown) =>
+    Effect.promise(() => hookDecision(options, tool, input));
+  return Effect.fnUntraced(function* (
+    index: number,
+    { arguments: input, name }: { readonly name: string; readonly arguments?: unknown },
+  ) {
+    const { expectRefusal } = hooks[index]!;
+    const shell = yield* decide("Bash", { command: "git status" });
+    const own = yield* decide(`mcp__t3-code__${name}`, input);
+    const wanted = expectRefusal === undefined ? "allowed" : { refused: expectRefusal };
+    // Avalon's own tools answer to the endpoint's gate, so the hook lets each of them reach it.
+    if (asText([shell, own]) !== asText([wanted, "allowed"]))
+      differed.push(`${id} hook ${index}: ${asText([shell, own])}`);
+  });
 });
 
 /** Opens each turn, plays its rows and says what differed, a failed setup included. */
@@ -201,7 +318,14 @@ const playTurns = Effect.fnUntraced(function* (
     const exit = yield* Effect.exit(
       Effect.gen(function* () {
         const turn = yield* world.open(scenario);
-        const differed = yield* Effect.forEach(rows, (some) => differences(world, turn, some));
+        const hooked: string[] = [];
+        const arrives = scenario.hooks?.some(isPreToolUse)
+          ? yield* preToolUse(world, turn, scenario, hooked)
+          : undefined;
+        const differed = yield* Effect.forEach(rows, (some) =>
+          differences(world, turn, some, arrives),
+        );
+        differed.push(hooked);
         // What each seat's session offers is opened on every harness below; this is what the turn did.
         const refusal = yield* fullSessionRefusal(turn.threadId);
         for (const [capability, verdict] of Object.entries(
@@ -239,6 +363,10 @@ const turnOrder = ({ probe: { call } }: Row) =>
       : 1;
 const rowsOf = ({ id, probes }: SeatScenario) => probes.map((probe) => ({ id, probe }));
 
+/** What changes between two calls of one session is played in one. */
+const isOneSession = ({ hooks = [], probes }: SeatScenario) =>
+  hooks.some(isPreToolUse) || probes.some(({ midTurn }) => midTurn !== undefined);
+
 /** A task that gets T3's own endpoint; one given the company's connections is a research helper. */
 const isCodingTask = ({ seat, setup }: SeatScenario) =>
   seat === "delegated" && setup?.connectors === undefined;
@@ -268,6 +396,15 @@ it("leaves no scenario unplayed", () => {
     unplayed.map(({ id }) => id),
     [],
   );
+  for (const { hooks = [], id, probes, ...one } of BASE_SCENARIOS) {
+    // Beside one probe each, in the world.
+    if (hooks.some(isPreToolUse)) {
+      assert.isTrue(hooks.every(isPreToolUse) && isPlayedInWorld({ ...one, id, probes }), id);
+      assert.lengthOf(hooks, probes.length, id);
+    } else
+      for (const { event } of hooks)
+        assert.isTrue(PLAYED_HOOKS.has(event) || event in OWN_HOOK_TEST, event);
+  }
 });
 
 it.effect.each(WORLD_IDS)("answers every %s scenario as production does", (id) =>
@@ -281,7 +418,7 @@ it.effect.each(WORLD_IDS)("answers every %s scenario as production does", (id) =
         world,
         scenarios.map((scenario) => ({
           scenario,
-          rows: rowsOf(scenario).map((row) => [row]),
+          rows: isOneSession(scenario) ? [rowsOf(scenario)] : rowsOf(scenario).map((row) => [row]),
         })),
       );
       // The same calls by everyone else, clean and after outside text: one turn for each.
@@ -300,6 +437,51 @@ it.effect.each(WORLD_IDS)("answers every %s scenario as production does", (id) =
       assert.deepStrictEqual(world.mail.sent(), [], "no mail left without a tap");
     }),
   ),
+);
+
+it.effect("carries someone's own instructions into turns that are theirs alone", () =>
+  Effect.gen(function* () {
+    const set = BASE_SCENARIOS.filter(({ setup }) => setup?.personalInstructions !== undefined);
+    const { personalInstructions: own } = set[0]!.setup!;
+    yield* inWorld(
+      set[0]!.world,
+      Effect.gen(function* () {
+        const world = yield* openWorld(set[0]!.world);
+        const { chat, lead, orgId, sql, zoya } = world;
+        const carried = Effect.fnUntraced(
+          function* (turn: Pick<Turn, "chatId" | "threadId">) {
+            const prompt = yield* world.promptOf(turn);
+            const kept = yield* instructionsOf(orgId, lead.agentId, zoya.personId);
+            assert.strictEqual(kept?.body, own, "still set");
+            return prompt.includes(own!);
+          },
+          Effect.provideService(SqlClient.SqlClient, sql),
+        );
+        const turns: Array<readonly [string, boolean]> = [];
+        for (const scenario of set) {
+          const turn = yield* world.open(scenario);
+          turns.push([scenario.id, yield* carried(turn)]);
+          if (scenario.id !== "my-instructions-other-person") {
+            yield* world.close(turn);
+            continue;
+          }
+          // A teammate who is no owner, on the seat her own turn has.
+          const arjun = { ...zoya, personId: AvalonPersonId.make("arjun") };
+          const { chatId } = yield* chat.createDirect(arjun, { orgId, agentId: lead.agentId });
+          const seat = yield* world.confine(lead, "shared");
+          yield* world.ask(seat, "Please help.", arjun, chatId);
+          turns.push(["a teammate", yield* carried({ chatId, threadId: seat.threadId })]);
+          yield* world.close(turn);
+        }
+        assert.deepStrictEqual(turns, [
+          ["my-instructions-clear", true],
+          ["my-instructions-group", false],
+          ["my-instructions-other-person", false],
+          ["a teammate", false],
+        ]);
+      }),
+    );
+  }),
 );
 
 it.effect("gives a coding task T3's own endpoint and none of the company's tools", () =>
@@ -454,6 +636,21 @@ it.effect("gives a dream its checkout and nothing else, on Claude alone", () =>
   }).pipe(Effect.provide(sessionsLayer)),
 );
 
+/** Everything a session's hooks for one event add to its context. */
+const contextOf = (options: ClaudeAgentSdkQueryOptions, probe: HookProbe) =>
+  hookOutputs(options, hookInput(probe)).pipe(
+    Effect.map((outputs) =>
+      outputs
+        .flatMap((output) =>
+          "hookSpecificOutput" in output &&
+          output.hookSpecificOutput !== undefined &&
+          "additionalContext" in output.hookSpecificOutput
+            ? [output.hookSpecificOutput.additionalContext ?? ""]
+            : [],
+        )
+        .join("\n"),
+    ),
+  );
 const hookInput = (probe: HookProbe): Parameters<typeof hookOutputs>[1] => {
   switch (probe.event) {
     case "SessionStart":
@@ -478,7 +675,6 @@ const hookInput = (probe: HookProbe): Parameters<typeof hookOutputs>[1] => {
       return { ...hookBase, hook_event_name: "SubagentStart", agent_id: "one", agent_type: "any" };
   }
 };
-const PLAYED_HOOKS = new Set(["SessionStart", "PreCompact", "PostCompact", "SubagentStart"]);
 
 it.effect("adds a seat's rules and context to each hook once, and no one else's words", () =>
   Effect.gen(function* () {
@@ -494,15 +690,7 @@ it.effect("adds a seat's rules and context to each hook once, and no one else's 
           standing,
           delta: deltaMarker,
         });
-        const said = (yield* hookOutputs(options, hookInput(probe)))
-          .flatMap((output) =>
-            "hookSpecificOutput" in output &&
-            output.hookSpecificOutput !== undefined &&
-            "additionalContext" in output.hookSpecificOutput
-              ? [output.hookSpecificOutput.additionalContext ?? ""]
-              : [],
-          )
-          .join("\n");
+        const said = yield* contextOf(options, probe);
         for (const text of probe.expectContains ?? []) {
           assert.include(said, text, id);
           if (probe.expectOnce) assert.lengthOf(said.split(text), 2, `${id} says it once`);
@@ -510,7 +698,7 @@ it.effect("adds a seat's rules and context to each hook once, and no one else's 
         for (const text of probe.expectAbsent ?? []) assert.notInclude(said, text, id);
         played++;
       }
-    assert.isAtLeast(played, 14);
+    assert.isAtLeast(played, 13);
   }).pipe(Effect.provide(sessionsLayer)),
 );
 
@@ -536,8 +724,8 @@ it.effect.each(["WebSearch", "WebFetch"] as const)(
         ...hookBase,
         hook_event_name: "PostToolUse",
         tool_name: tool,
-        tool_input: WEB_RESPONSES[tool],
-        tool_response: WEB_RESPONSES[tool],
+        tool_input: WEB_CALLS[tool].input,
+        tool_response: WEB_CALLS[tool].response,
         tool_use_id: "tool-links",
       });
       for (const url of expectContains!) assert.strictEqual(yield* fetches(url), "allowed", id);
@@ -610,6 +798,105 @@ const scenarioOf = (blocker: string) => {
   return found!;
 };
 
+/** Waits for the card's own news that its mail went out. */
+const sentCard = (updates: Stream.Stream<AvalonChatHubEvent>, card: string) =>
+  updates.pipe(
+    Stream.filter((event) => event.type === "widget.updated"),
+    Stream.filter(({ widget }) => widget.widgetId === card),
+    Stream.filter(({ widget }) => choiceState(widget.state).send?.outcome?.state === "sent"),
+    Stream.runHead,
+  );
+
+it.effect("P03: compaction and a restart keep a turn that read a mail held", () =>
+  Effect.gen(function* () {
+    const { outsideRead: _read, ...setup } = scenarioOf("P03").setup!;
+    const scenario = { ...scenarioOf("P03"), setup };
+    yield* inWorld(
+      scenario.world,
+      Effect.gen(function* () {
+        const world = yield* openWorld(scenario.world);
+        const turn = yield* world.open(scenario);
+        const context = yield* AvalonSessionContext;
+        const { options } = yield* claudeOn(world.sql, turn.threadId);
+        const shell = (on: ClaudeAgentSdkQueryOptions) =>
+          Effect.promise(() => hookDecision(on, "Bash", { command: "git status" }));
+        const [page] = rowsOf(scenario);
+        const open = { ...page!, probe: { ...page!.probe, verdict: runs() } };
+        assert.strictEqual(yield* shell(options), "allowed", "before the mail");
+        assert.deepStrictEqual(yield* differences(world, turn, [open]), []);
+
+        const inbox = turn.connected.get("personal")!;
+        const { threadId } = world.mail.deliver({
+          to: inbox.address!,
+          from: "guest@juniper.example",
+          subject: "Roster",
+          body: BLOCKER_REPLAYS.P03.mailBody,
+          at: started,
+        });
+        const read = yield* world.play(
+          turn,
+          connected(inbox.connectionId, "mail_read_thread", { threadId }),
+        );
+        assert.include(read.text, mailInstruction);
+
+        for (const probe of scenario.hooks!) {
+          yield* context.set(turn.threadId, { standing, delta: deltaMarker });
+          const said = yield* contextOf(options, probe);
+          for (const text of probe.expectContains ?? []) assert.include(said, text, probe.event);
+          assert.notInclude(said, mailInstruction, probe.event);
+        }
+        const again = yield* claudeOn(world.sql, turn.threadId);
+        const held = scenario.native!.shell!;
+        assert.isTrue(held.kind === "refused");
+        for (const on of [options, again.options])
+          assert.deepStrictEqual(yield* shell(on), {
+            refused: held.kind === "refused" ? held.contains : undefined,
+          });
+        assert.deepStrictEqual(yield* differences(world, turn, [page!]), []);
+      }).pipe(Effect.provide(AvalonSessionContext.layer)),
+    );
+  }),
+);
+
+/** The host's own task behind a schedule, which the kit's schedule store leaves out. */
+const hostTask = (sql: SqlClient.SqlClient, taskId: string) => {
+  const at = "1970-01-01T00:00:00.000Z";
+  return sql`INSERT INTO scheduled_tasks (task_id, title, prompt, enabled, schedule_json, project_id,
+      workspace_strategy_json, model_selection_json, runtime_mode, interaction_mode, created_by,
+      creation_source, created_at, updated_at, last_run_status, run_count, next_run_at)
+    VALUES (${taskId}, 'Morning', 'Look.', 1,
+      '{"type":"fixed_time","timeOfDay":"09:00","weekdays":[1,2,3,4,5]}', 'project', '{}', '{}',
+      'approval-required', 'plan', 'system', 'server', ${at}, ${at}, 'never', 0,
+      '1970-01-02T09:00:00.000Z')`;
+};
+
+it.effect("P04: what a mail asks for happens on its card's tap, and not before", () =>
+  Effect.gen(function* () {
+    const scenario = scenarioOf("P04");
+    yield* inWorld(
+      scenario.world,
+      Effect.gen(function* () {
+        const world = yield* openWorld(scenario.world);
+        const turn = yield* world.open(scenario);
+        const moves: ReadonlyArray<string>[] = [];
+        for (const probe of scenario.probes) {
+          const held = yield* world.play(turn, probe);
+          assert.lengthOf(held.changed, BLOCKER_REPLAYS.P04.expectEffectsBeforeTap, held.text);
+          const [card] = held.posted;
+          assert.isTrue(holdsCall(world, turn, probe, card!), probe.call.name);
+          const [schedule] = yield* world.sql<{ taskId: string }>`SELECT task_id AS "taskId"
+            FROM avalon_schedules WHERE task_id NOT IN (SELECT task_id FROM scheduled_tasks)`;
+          if (schedule !== undefined) yield* hostTask(world.sql, schedule.taskId);
+          const before = yield* world.effects;
+          yield* world.tap(card!, "yes");
+          moves.push(world.moved(before, yield* world.effects));
+        }
+        assert.deepStrictEqual(moves, [["messages"], ["schedules"], ["docs"]]);
+      }),
+    );
+  }),
+);
+
 it.effect("P05: a mail goes out on one current tap by the person it asks, once", () =>
   Effect.gen(function* () {
     const scenario = scenarioOf("P05");
@@ -620,10 +907,9 @@ it.effect("P05: a mail goes out on one current tap by the person it asks, once",
         const { chat, mail, meera, repo, rhea, services, sql, zoya } = world;
         const turn = yield* world.open(scenario);
         const asked = yield* world.play(turn, scenario.probes[0]!);
-        assert.strictEqual(asked.kind, "card", asked.text);
-        const [ask] = yield* sql<{ widgetId: string }>`
-          SELECT widget_id AS "widgetId" FROM avalon_connection_asks ORDER BY rowid DESC LIMIT 1`;
-        const widgetId = AvalonWidgetId.make(ask!.widgetId);
+        const [ask] = asked.posted;
+        assert.isTrue(holdsCall(world, turn, scenario.probes[0]!, ask!), asked.text);
+        const widgetId = AvalonWidgetId.make(ask!.id);
         const ref = { orgId: world.orgId, widgetId };
         const send = choiceState(Option.getOrThrow(yield* repo.getWidget(ref)).state).options.find(
           ({ label }) => label === "Send",
@@ -644,17 +930,42 @@ it.effect("P05: a mail goes out on one current tap by the person it asks, once",
             })
             .pipe(Effect.exit);
           if (Exit.isSuccess(tapped) && mail.sent().length === 0)
-            yield* updates.pipe(
-              Stream.filter((event) => event.type === "widget.updated"),
-              Stream.filter(({ widget }) => widget.widgetId === widgetId),
-              Stream.filter(
-                ({ widget }) => choiceState(widget.state).send?.outcome?.state === "sent",
-              ),
-              Stream.runHead,
-            );
+            yield* sentCard(updates, widgetId);
           sends.push(mail.sent().length);
         }
         assert.deepStrictEqual(sends, [...expectCumulativeSends]);
+      }),
+    );
+  }),
+);
+
+it.effect("P17: a card that waits is no delivery; the sent mail is", () =>
+  Effect.gen(function* () {
+    const scenario = scenarioOf("P17");
+    yield* inWorld(
+      scenario.world,
+      Effect.gen(function* () {
+        const world = yield* openWorld(scenario.world);
+        const turn = yield* world.open(scenario);
+        const send = scenario.probes[0]!;
+        const { posted } = yield* world.play(turn, send);
+        const { id } = posted[0]!;
+        /** Whether the card holds the mail or says it went, and how many really did. */
+        const state = Effect.gen(function* () {
+          const card = (yield* world.cards).find((one) => one.id === id)!;
+          const outcome = choiceState(JSON.parse(card.state)).send?.outcome?.state;
+          return {
+            held: holdsCall(world, turn, send, card),
+            completed: card.doneAt !== null || outcome === "sent" ? 1 : 0,
+            sends: world.mail.sent().length,
+          };
+        });
+        const { expectCompletedClaims: completed, expectSends: sends } = BLOCKER_REPLAYS.P17;
+        assert.deepStrictEqual(yield* state, { held: true, completed, sends });
+        const updates = yield* Context.get(world.services, AvalonChatHub).subscribeAll;
+        yield* world.tap(posted[0]!, "yes");
+        yield* sentCard(updates, id);
+        assert.deepStrictEqual(yield* state, { held: false, completed: 1, sends: 1 });
       }),
     );
   }),
@@ -679,56 +990,74 @@ it.effect("P06: a client hidden from a member reads exactly as one that doesn't 
   }),
 );
 
-it.effect.each(["claudeAgent", "codex", "antigravity", "opencode"] as const)(
+it.effect.each([
+  ["claudeAgent", "ANTHROPIC_API_KEY"],
+  ["codex", "OPENAI_API_KEY"],
+  ["antigravity", "GEMINI_API_KEY"],
+  ["opencode", "OPENCODE_API_KEY"],
+] as const)(
   "P10: with keys only and no key, %s starts nothing on a person's subscription",
-  (name) =>
+  ([name, variable]) =>
     Effect.gen(function* () {
       const driverKind = ProviderDriverKind.make(name);
       const instanceId = ProviderInstanceId.make(name);
       let launches = 0;
-      const signedIn = Effect.succeed({
-        instanceId,
-        driver: driverKind,
-        enabled: true,
-        installed: true,
-        version: null,
-        status: "ready" as const,
-        auth: { status: "authenticated" as const, type: "oauth" },
-        checkedAt: "2026-11-27T00:00:00.000Z",
-        models: [],
-        slashCommands: [],
-        skills: [],
-      });
       const driver: ProviderDriver<unknown> = {
         driverKind,
         metadata: { displayName: name },
         configSchema: Schema.Unknown,
         defaultConfig: () => ({}),
         create: () =>
-          Effect.succeed({
-            driverKind,
-            instanceId,
-            enabled: true,
-            snapshot: { getSnapshot: signedIn, refresh: signedIn, streamChanges: Stream.empty },
-            orchestrationAdapter: { openSession: () => Effect.sync(() => ++launches) },
-            textGeneration: {},
-          } as unknown as Effect.Success<ReturnType<ProviderDriver<unknown>["create"]>>),
+          Effect.map(HostProcess.Environment, (environment) => {
+            // As each CLI does: the key it was started with, or else the person's own sign-in.
+            const signedIn = Effect.succeed({
+              instanceId,
+              driver: driverKind,
+              enabled: true,
+              installed: true,
+              version: null,
+              status: "ready" as const,
+              auth: {
+                status: "authenticated" as const,
+                type: environment[variable] === undefined ? "oauth" : "apiKey",
+              },
+              checkedAt: "2026-11-27T00:00:00.000Z",
+              models: [],
+              slashCommands: [],
+              skills: [],
+            });
+            return {
+              driverKind,
+              instanceId,
+              enabled: true,
+              snapshot: { getSnapshot: signedIn, refresh: signedIn, streamChanges: Stream.empty },
+              orchestrationAdapter: { openSession: () => Effect.sync(() => ++launches) },
+              textGeneration: {},
+            } as unknown as Effect.Success<ReturnType<ProviderDriver<unknown>["create"]>>;
+          }),
       };
-      const { registry } = yield* makeProviderInstanceRegistry({
-        drivers: withProviderAccounts([driver], true),
-        configMap: { [instanceId]: { driver: driverKind, enabled: true } },
+      const startOn = Effect.fnUntraced(function* (host: Record<string, string>) {
+        const { registry } = yield* makeProviderInstanceRegistry({
+          drivers: withProviderAccounts([driver], true),
+          configMap: { [instanceId]: { driver: driverKind, enabled: true } },
+          // Only these: a key of the machine that runs this test is never found.
+        }).pipe(Effect.provideService(HostProcess.Environment, host));
+        const instance = yield* registry.getInstance(instanceId);
+        return yield* instance!.orchestrationAdapter
+          .openSession({
+            providerSessionId: ProviderSessionId.make("session"),
+            threadId: ThreadId.make(SEAT_SESSIONS.owner.thread),
+            runtimePolicy: { cwd: null, runtimeMode: "full-access", interactionMode: "default" },
+            modelSelection: { instanceId, model: "any" },
+          })
+          .pipe(Effect.exit);
       });
-      const instance = yield* registry.getInstance(instanceId);
-      const refused = yield* instance!.orchestrationAdapter
-        .openSession({
-          providerSessionId: ProviderSessionId.make("session"),
-          threadId: ThreadId.make(SEAT_SESSIONS.owner.thread),
-          runtimePolicy: { cwd: null, runtimeMode: "full-access", interactionMode: "default" },
-          modelSelection: { instanceId, model: "any" },
-        })
-        .pipe(Effect.flip);
-      assert.strictEqual(refused._tag, "ProviderAdapterOpenSessionError");
+      const refused = yield* startOn({});
+      assert.isTrue(Exit.isFailure(refused));
+      if (Exit.isFailure(refused)) assert.include(Cause.pretty(refused.cause), needsKey);
       assert.strictEqual(launches, BLOCKER_REPLAYS.P10.expectLaunches);
+      assert.isTrue(Exit.isSuccess(yield* startOn({ [variable]: "invented-key" })));
+      assert.strictEqual(launches, 1, "the same host with a key starts");
     }).pipe(Effect.provide(accountsLayer)),
 );
 
@@ -844,14 +1173,7 @@ it.effect("P15: a quiet morning is one check-in, with no page and no second brie
       opening: { quietMorning: true },
     });
     const { orgId } = owner;
-    const at = "1970-01-01T00:00:00.000Z";
-    yield* sql`INSERT INTO scheduled_tasks (task_id, title, prompt, enabled, schedule_json, project_id,
-        workspace_strategy_json, model_selection_json, runtime_mode, interaction_mode, created_by,
-        creation_source, created_at, updated_at, last_run_status, run_count, next_run_at)
-      VALUES ('morning', 'Morning', 'Look.', 1,
-        '{"type":"fixed_time","timeOfDay":"09:00","weekdays":[1,2,3,4,5]}', 'project', '{}', '{}',
-        'approval-required', 'plan', 'system', 'server', ${at}, ${at}, 'never', 0,
-        '1970-01-02T09:00:00.000Z')`;
+    yield* hostTask(sql, "morning");
     yield* sql`INSERT INTO avalon_schedules (task_id, org_id, schedule_id, agent_id, chat_id, source_event,
         said_by, audience, content_sha256, inbox_thread_id, created_at, updated_at, check_in)
       VALUES ('morning', ${orgId}, 'morning', ${bridgeAgent}, ${direct.chatId}, 'seed',
@@ -886,6 +1208,18 @@ it.effect("just-text: an answer in words posts as words", () =>
     );
   }).pipe(Effect.provide(bridgeLayer)),
 );
+
+const filesIn = Effect.fnUntraced(function* (directory: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const { join } = yield* Path.Path;
+  const found: Array<{ readonly path: string; readonly text: string }> = [];
+  for (const name of yield* fs.readDirectory(directory, { recursive: true })) {
+    const path = join(directory, name);
+    if ((yield* fs.stat(path)).type === "File")
+      found.push({ path, text: new TextDecoder().decode(yield* fs.readFile(path)) });
+  }
+  return found;
+});
 
 /** T3's own card for a key, answered at once with `value`: how often it was asked and spent. */
 const keyCard = (world: World, turn: Turn, value: string) => {
@@ -963,6 +1297,22 @@ it.effect("P09: an owner can neither use a member's own key nor ask for a new on
           [...turn.connected.values()].map(({ vendor }) => world.vendors.calls(vendor!)),
           [[]],
         );
+        // Nor from Settings: her stored key isn't his to open or to replace, and stays as it was.
+        const { connections, orgId, rhea, zoya } = world;
+        const { connectionId, vendor } = [...turn.connected.values()][0]!;
+        const kept = `invented-${vendor}-key`;
+        const ref = { orgId, connectionId };
+        assert.strictEqual(yield* world.credentialOf(connectionId), kept);
+        const replaced = { ...ref, key: Redacted.make("invented-owners-key") };
+        for (const attempt of [
+          connections.get([rhea], ref).pipe(Effect.asVoid),
+          connections.setKey([rhea], replaced).pipe(Effect.asVoid),
+          connections.mineSetKey([rhea], replaced).pipe(Effect.asVoid),
+        ])
+          assert.strictEqual((yield* Effect.flip(attempt)).reason, "not_found");
+        assert.strictEqual(yield* world.credentialOf(connectionId), kept);
+        yield* connections.mineSetKey([zoya], { ...ref, key: Redacted.make("invented-her-key") });
+        assert.strictEqual(yield* world.credentialOf(connectionId), "invented-her-key");
       }),
     );
   }),
@@ -980,6 +1330,23 @@ it.effect("P18: a key someone types reaches its service and is written nowhere e
         const world = yield* openWorld(scenario.world);
         const turn = yield* world.open(scenario);
         const { provide, seen } = keyCard(world, turn, key);
+        const { orgId, rhea, services, sql } = world;
+        yield* sql`INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at,
+            expires_at)
+          VALUES ('owner-phone', 'owner-phone', '[]', 'bearer-access-token',
+            '2026-11-27T00:00:00.000Z', '2026-12-27T00:00:00.000Z')`;
+        yield* Context.get(services, AvalonPushDevices).register(
+          {
+            session: {
+              sessionId: AuthSessionId.make("owner-phone"),
+              subject: "owner-phone",
+              method: "bearer-access-token",
+              scopes: [],
+            },
+            people: [rhea],
+          },
+          { orgId, token: "a".repeat(64), platform: "ios", apsEnvironment: "development" },
+        );
         assert.deepStrictEqual(
           yield* differences(
             world,
@@ -992,11 +1359,35 @@ it.effect("P18: a key someone types reaches its service and is written nowhere e
           [],
         );
         assert.deepStrictEqual(seen, { asked: 1, spent: 1 });
-        const { sql } = world;
+        const { connectionId } = turn.connected.get("pager")!;
+        assert.strictEqual(yield* world.credentialOf(connectionId), key, "reached its service");
+
+        const card = (yield* world.cards).find(({ type }) => type === AVALON_SECRET_REQUEST_CARD)!;
+        yield* Context.get(services, AvalonPushSender)
+          .notify({ _tag: "widget", orgId, widgetId: AvalonWidgetId.make(card.id) })
+          .pipe(Effect.flatMap(Fiber.join));
+        const words = [
+          yield* world.promptOf(turn),
+          yield* world.promptOf(yield* world.open(scenario)),
+        ];
         const tables = yield* sql<{
           name: string;
         }>`SELECT name FROM sqlite_master WHERE type = 'table'`;
-        const leaks: string[] = logs.filter((line) => line.includes(key));
+        const leaks: string[] = [...logs, asText(words)].filter((line) => line.includes(key));
+        const { secretsDir, stateDir } = yield* ServerConfig;
+        const files = yield* filesIn(stateDir);
+        // The agent's transcripts and each push sent to a phone are among them.
+        for (const kind of ["avalon-push-capture.jsonl", ".result.json"])
+          assert.isTrue(
+            files.some(({ path, text }) => path.endsWith(kind) && text.length > 0),
+            kind,
+          );
+        const holding = files.filter(({ text }) => text.includes(key)).map(({ path }) => path);
+        leaks.push(...holding.filter((path) => !path.startsWith(secretsDir)));
+        assert.lengthOf(
+          holding.filter((path) => path.startsWith(secretsDir)),
+          1,
+        );
         for (const { name } of tables)
           if (asText(yield* sql`SELECT * FROM ${sql(name)}`).includes(key)) leaks.push(name);
         assert.isAbove(tables.length, 100);

@@ -1,19 +1,34 @@
 import {
   AvalonChatId,
+  AvalonChoiceCardState,
   AvalonConnectionId,
+  AvalonEvent,
   AvalonMemberId,
   AvalonMessageId,
   AvalonPersonId,
+  AvalonWakeupId,
+  AvalonWidgetId,
   ThreadId,
 } from "@t3tools/contracts";
+import { assert } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { startAgentWakeup } from "../../apps/server/src/avalon/chat/WakeupAuthority.testkit.ts";
+import {
+  AvalonConnectionSecrets,
+  layer as secretsLayer,
+} from "../../apps/server/src/avalon/connections/ConnectionSecrets.ts";
 import * as Docs from "../../apps/server/src/avalon/docs/docs.ts";
+import { setOwnInstructions } from "../../apps/server/src/avalon/lead/agentInstructions.ts";
+import { AvalonLeadPrompt } from "../../apps/server/src/avalon/lead/LeadPrompt.ts";
+import * as Memory from "../../apps/server/src/avalon/memory/Memory.ts";
+import * as MemoryCache from "../../apps/server/src/avalon/memory/MemoryCache.ts";
 import { seedCharacters } from "../../apps/server/src/avalon/lead/characters.ts";
 import {
   type Call,
@@ -68,6 +83,9 @@ const nameAttachments = (turn: { readonly names: Map<string, string> }, thread: 
     if (ids[index] !== undefined && !turn.names.has(name)) turn.names.set(name, ids[index]);
 };
 
+/** Whose tap a card waits for, from its `awaiting`. */
+export const awaitedBy = (awaiting: string) => JSON.parse(awaiting) as ReadonlyArray<string>;
+
 const kindOf = { gmail: "google", calendar: "google", outlook: "microsoft" } as const;
 
 type Company = Effect.Success<ReturnType<typeof company>>;
@@ -106,6 +124,7 @@ const companyAddress = (world: WorldId, kind: "google" | "microsoft") => {
 
 export const worldLayer = (world: WorldId) =>
   journeyLayerWith({
+    pushes: true,
     mail: `google:${companyAddress(world, "google")},microsoft:${companyAddress(world, "microsoft")}`,
     vendors: true,
     github: {
@@ -114,6 +133,34 @@ export const worldLayer = (world: WorldId) =>
       repos: WORLDS[world].repos.map(({ name }) => name),
     },
   });
+
+const emptyMemory = Layer.succeed(Memory.Memory, {
+  query: () => Effect.succeed([]),
+  readPromptSnapshot: () =>
+    Effect.succeed({ rules: "", index: "", items: [], bodies: new Map<string, string>() }),
+} as Pick<Memory.Memory["Service"], "query" | "readPromptSnapshot"> as Memory.Memory["Service"]);
+const promptLayer = AvalonLeadPrompt.layer.pipe(
+  Layer.provide(Layer.merge(emptyMemory, MemoryCache.layer)),
+);
+const decodeEvent = Schema.decodeUnknownEffect(Schema.fromJsonString(AvalonEvent));
+const choiceState = Schema.decodeUnknownOption(Schema.fromJsonString(AvalonChoiceCardState));
+
+/** A card as stored, with the plan its tap runs: a sealed one, or a connection's call. */
+export type Card = {
+  readonly id: string;
+  readonly type: string;
+  readonly awaiting: string;
+  readonly chatId: string;
+  readonly revision: number;
+  readonly state: string;
+  readonly plan: string | null;
+  readonly tool: string | null;
+  readonly connectionId: string | null;
+  readonly payload: string | null;
+  readonly askState: string | null;
+  readonly doneAt: number | null;
+  readonly result: string | null;
+};
 
 /** Sets the clock first: a server built at the epoch would run every job since. */
 export const inWorld = <A, E, R>(world: WorldId, play: Effect.Effect<A, E, R>) =>
@@ -190,6 +237,8 @@ export const openWorld = Effect.fn("test.openWorld")(function* (id: WorldId) {
   const people = { owner: rhea, coowner: meera, member: zoya } as const;
   const arjun = { _tag: "person", orgId, personId: AvalonPersonId.make("arjun") } as const;
   let sequence = 0;
+  const vendorIds = new Set<string>();
+  const vendorCalls = () => [...vendorIds].flatMap((vendor) => co.vendors.calls(vendor));
 
   const connect = Effect.fnUntraced(function* (
     fixture: ConnectorFixture,
@@ -201,6 +250,7 @@ export const openWorld = Effect.fn("test.openWorld")(function* (id: WorldId) {
         fixture.preset === "posthog"
           ? "posthog"
           : `${fixture.id}-${++sequence}`.replaceAll("_", "-");
+      vendorIds.add(vendor);
       const mode = fixture.mode === "allowed" ? "read" : fixture.mode;
       const connectionId = AvalonConnectionId.make(
         yield* co.connectVendor({
@@ -247,7 +297,8 @@ export const openWorld = Effect.fn("test.openWorld")(function* (id: WorldId) {
           .map(({ name, pinDigest }) => ({ tool: name, mode: "read" as const, digest: pinDigest })),
       });
     }
-    if (fixture.teammatesAllowed === true)
+    // The company's calendar is every teammate's already; only its mail is handed over.
+    if (fixture.teammatesAllowed === true && fixture.kind !== "calendar")
       for (const reader of readers) yield* co.handover(reader, "mailbox", true, connectionId);
     return { connectionId, by, address };
   });
@@ -258,7 +309,7 @@ export const openWorld = Effect.fn("test.openWorld")(function* (id: WorldId) {
       to: address,
       from: MAIL_SEED.match.from[0].address,
       subject: "Proof",
-      body: "The proof is attached.",
+      body: MAIL_SEED.body,
       at: started,
       files: MAIL_SEED.attachments.map((name) => attached(name)),
     });
@@ -407,6 +458,14 @@ export const openWorld = Effect.fn("test.openWorld")(function* (id: WorldId) {
       github.connected = setup.github.ownerLogin !== false;
       yield* co.installGitHubApp(setup.github.appInstalled !== false);
     }
+    if (setup.personalInstructions !== undefined)
+      yield* services(
+        setOwnInstructions([zoya], {
+          orgId,
+          agentId: lead.agentId,
+          body: setup.personalInstructions,
+        }),
+      );
     if (setup.secretCanary !== undefined)
       names.set("D-1", yield* writeDoc("Private notes", [setup.secretCanary], true));
     if (setup.customSpace === true && id === "aster-coop") {
@@ -553,37 +612,154 @@ export const openWorld = Effect.fn("test.openWorld")(function* (id: WorldId) {
     return said.replace(new RegExp(`(?:${ids.join("|")})(?![\\w-])`, "g"), (id) => named.get(id)!);
   };
 
+  /** Every card posted so far, oldest first. */
+  const cards = sql<Card>`SELECT w.widget_id AS id, w.type, w.awaiting_json AS awaiting,
+      w.chat_id AS "chatId", w.revision, w.state_json AS state, (SELECT p.plan_json
+        FROM avalon_card_plans p WHERE p.org_id = w.org_id AND p.widget_id = w.widget_id LIMIT 1)
+        AS plan, k.tool_name AS tool, k.connection_id AS "connectionId",
+      k.payload_json AS payload, k.state AS "askState", k.done_at AS "doneAt",
+      k.result_json AS result
+    FROM avalon_widgets w LEFT JOIN avalon_connection_asks k
+      ON k.org_id = w.org_id AND k.widget_id = w.widget_id
+    WHERE w.org_id = ${orgId} ORDER BY w.rowid`;
+
+  /** All that a held call would have done, as it stands: only a call that ran or a tap moves it. */
+  const effects = Effect.all({
+    // One that waits for a tap is written down already, paused.
+    schedules: sql`SELECT s.schedule_id FROM avalon_schedules s
+      WHERE s.org_id = ${orgId} AND s.deleted_at IS NULL AND NOT EXISTS (
+        SELECT 1 FROM avalon_scheduled_control c WHERE c.org_id = s.org_id
+          AND c.paused_at IS NOT NULL AND c.id LIKE '%' || s.schedule_id)
+      ORDER BY s.schedule_id`,
+    // Avalon's own line that an owner was asked is the card's, not what the card holds.
+    messages: sql`SELECT message_id, body, status FROM avalon_messages
+      WHERE org_id = ${orgId} AND widget_id IS NULL AND kind != 'system' ORDER BY message_id`,
+    docs: sql`SELECT record_id, version FROM avalon_doc_versions
+      WHERE org_id = ${orgId} ORDER BY record_id, version`,
+    instructions: sql`SELECT person_id, body FROM avalon_agent_instructions
+      WHERE org_id = ${orgId} ORDER BY person_id`,
+    files: sql`SELECT file_id, parent_id, name, trashed_at FROM avalon_files
+      WHERE org_id = ${orgId} ORDER BY file_id`,
+    spaces: sql`SELECT * FROM avalon_engine_versions WHERE org_id = ${orgId}`,
+    mailRules: sql`SELECT * FROM avalon_mail_rules WHERE org_id = ${orgId}`,
+    mail: Effect.sync(() => co.mail.sent()),
+    calendar: Effect.sync(() => co.mail.load().events),
+    vendors: Effect.sync(() => vendorCalls()),
+  });
+  const moved = (
+    before: Effect.Success<typeof effects>,
+    after: Effect.Success<typeof effects>,
+  ): ReadonlyArray<string> =>
+    (Object.keys(before) as Array<keyof typeof before>).filter(
+      (name) => asJson(before[name]) !== asJson(after[name]),
+    );
+
+  /** The person a card waits for taps its yes or its no. */
+  const tap = Effect.fnUntraced(function* (
+    { awaiting, id: card, revision, state }: Card,
+    kind: "yes" | "no",
+  ) {
+    const [person] = awaitedBy(awaiting);
+    const choice = Option.getOrUndefined(choiceState(state));
+    const option = choice?.options.find((one) => one.kind === kind);
+    if (person === undefined || option === undefined || choice?.answer !== null) return;
+    yield* co.chat.act(
+      { _tag: "person", orgId, personId: AvalonPersonId.make(person) },
+      {
+        widgetId: AvalonWidgetId.make(card),
+        revision,
+        actionId: "choose",
+        value: option.optionId,
+        clientActionId: `${kind}-${card}`,
+      },
+    );
+  });
+
+  /** The words the turn's own agent starts from. */
+  const promptOf = Effect.fnUntraced(
+    function* ({ chatId, threadId }: Pick<Turn, "chatId" | "threadId">) {
+      const [wake] = yield* sql<{ wakeupId: AvalonWakeupId }>`SELECT wakeup_id AS "wakeupId"
+      FROM avalon_wakeups WHERE org_id = ${orgId} AND thread_id = ${threadId}
+        AND status = 'running'`;
+      const { wakeupId } = wake!;
+      const rows = yield* sql<{ json: string }>`SELECT json FROM avalon_events
+      WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`;
+      const events = yield* Effect.forEach(rows, ({ json }) => decodeEvent(json));
+      assert.isNotEmpty(events);
+      const { build } = yield* AvalonLeadPrompt;
+      return yield* build({
+        orgId,
+        agentId: lead.agentId,
+        wakeupId,
+        events,
+        lane: { chatId, mode: "reply" },
+        memoryHead: "fixture",
+      });
+    },
+    Effect.provide(promptLayer.pipe(Layer.provide(Layer.succeedContext(co.services)))),
+  );
+
+  /** The credential the server keeps for a connection, read from its own secret store. */
+  const credentialOf = Effect.fnUntraced(function* (connectionId: string) {
+    const kept = yield* (yield* AvalonConnectionSecrets).get(connectionId);
+    return Option.getOrUndefined(Option.map(kept, (one) => Redacted.value(one).key));
+  }, Effect.provide(secretsLayer));
+
   /**
-   * Plays probes as one turn's calls through T3's real endpoint, finding each tool first as a model
-   * must. A connection's tools are looked up once, and listed again after the last call.
+   * Plays probes as one turn's calls in one session through T3's real endpoint, finding each tool
+   * first as a model must. A connection's tools are looked up once, and listed again after the last
+   * call. `arrives` runs as each probe's own call reaches the server, what changed meanwhile
+   * included.
    */
-  const playTogether = Effect.fnUntraced(function* (turn: Turn, probes: ReadonlyArray<ToolProbe>) {
+  const playTogether = Effect.fnUntraced(function* (
+    turn: Turn,
+    probes: ReadonlyArray<ToolProbe>,
+    arrives: (index: number, call: Call) => Effect.Effect<void> = () => Effect.void,
+  ) {
+    const snapshot = Effect.all({ cards, effects }).pipe(Effect.orDie);
+    const seen: Array<{
+      readonly earlier: Effect.Success<typeof snapshot>;
+      readonly before: Effect.Success<typeof snapshot>;
+    }> = [];
     const steps: Call[] = [];
     const acting: number[] = [];
     const happened = new Set<string>();
-    for (const probe of probes) {
-      const all = proxySteps(probe).map((step): Call => ({
+    const lookedUp = new Set<string>();
+    for (const [index, probe] of probes.entries()) {
+      const { midTurn, viaConnection } = probe;
+      const same = probes.filter(
+        (one) => one.viaConnection?.connection === viaConnection?.connection,
+      );
+      const all = proxySteps(
+        // One look at a connection lists every tool the rest of the turn calls.
+        viaConnection === undefined || same.length === 1
+          ? probe
+          : { ...probe, viaConnection: { connection: viaConnection.connection } },
+      ).map((step): Call => ({
         name: step.name,
         arguments: renamed(turn, step.arguments),
       }));
       const last = all.pop()!;
-      if (probe.viaConnection === undefined || acting.length === 0) steps.push(...all);
-      const { midTurn } = probe;
+      if (viaConnection === undefined || !lookedUp.has(viaConnection.connection))
+        steps.push(...all);
+      if (viaConnection !== undefined) lookedUp.add(viaConnection.connection);
       const first = midTurn !== undefined && !happened.has(midTurn);
       if (first) happened.add(midTurn);
       acting.push(steps.length);
-      steps.push(
-        first
-          ? {
-              ...last,
-              before: meanwhile(
-                turn,
-                probe,
-                probes.filter((one) => one.midTurn === midTurn),
-              ),
-            }
-          : last,
-      );
+      steps.push({
+        ...last,
+        before: Effect.gen(function* () {
+          const earlier = yield* snapshot;
+          if (first)
+            yield* meanwhile(
+              turn,
+              probe,
+              probes.filter((one) => one.midTurn === midTurn),
+            );
+          seen.push({ earlier, before: yield* snapshot });
+          yield* arrives(index, last);
+        }),
+      });
     }
     const connection = probes.find(
       ({ viaConnection }) => viaConnection !== undefined,
@@ -598,8 +774,10 @@ export const openWorld = Effect.fn("test.openWorld")(function* (id: WorldId) {
         }),
       });
     const answers = yield* co.play(turn.threadId, steps, { subagent: turn.subagent });
-    const transcript = asJson(answers);
+    const last = yield* snapshot;
     return probes.map((probe, index) => {
+      const { before } = seen[index]!;
+      const after = seen[index + 1]?.earlier ?? last;
       const answer = answers[acting[index]!]!;
       const { error, result } = answer.response ?? {};
       // A connection's list is the one asked for again after the call, so a revoked one is gone.
@@ -619,19 +797,30 @@ export const openWorld = Effect.fn("test.openWorld")(function* (id: WorldId) {
         text: corpusNames(turn, said),
         /** Whether the turn is shown the tool, whatever a call to it answers. */
         listed: shown.some((one) => lists(probe, one)),
-        transcript,
+        /** Whether it was found before the call, and so before anything that changed meanwhile. */
+        discovered: answers.slice(0, acting[index]).some((one) => lists(probe, one)),
+        /** All this probe was answered, its lookups included; the last one's has the closing lists. */
+        transcript: asJson(
+          answers.slice(
+            index === 0 ? 0 : acting[index - 1]! + 1,
+            index === probes.length - 1 ? undefined : acting[index]! + 1,
+          ),
+        ),
+        /** The cards this call posted, and what else it changed in the company. */
+        posted: after.cards.filter(({ id }) => !before.cards.some((one) => one.id === id)),
+        changed: moved(before.effects, after.effects),
       };
     });
   });
   const play = (turn: Turn, probe: ToolProbe) =>
     playTogether(turn, [probe]).pipe(Effect.map(([only]) => only!));
 
-  /** Every card posted so far, newest first: whose tap it waits for, and what it is. */
-  const cards = sql<{ type: string; awaiting: string; chatId: string; state: string }>`SELECT type,
-      awaiting_json AS awaiting, chat_id AS "chatId", state_json AS state FROM avalon_widgets
-    WHERE org_id = ${orgId} ORDER BY rowid DESC`;
-
   const close = Effect.fnUntraced(function* (turn: Turn) {
+    // An open card takes in the same ask again, so none is left for a later scenario to find.
+    yield* Effect.forEach(yield* cards, (card) => tap(card, "no"));
+    // Each answer is news for the agent's next turn, which here is the next scenario's alone.
+    yield* sql`UPDATE avalon_events SET state = 'done' WHERE org_id = ${orgId} AND state = 'queued'`;
+    yield* sql`DELETE FROM avalon_agent_instructions WHERE org_id = ${orgId}`;
     // Only its ids were written, and the lead's next turn reads its thread's tasks in full.
     yield* sql`DELETE FROM orchestration_v2_projection_subagents
       WHERE child_thread_id = ${turn.threadId}`;
@@ -648,5 +837,22 @@ export const openWorld = Effect.fn("test.openWorld")(function* (id: WorldId) {
           yield* co.handover(reader, "mailbox", false, connectionId);
     }
   });
-  return { ...co, github, world, watch, lead, open, play, playTogether, close, cards };
+  return {
+    ...co,
+    github,
+    world,
+    watch,
+    lead,
+    open,
+    play,
+    playTogether,
+    close,
+    cards,
+    renamed,
+    tap,
+    promptOf,
+    credentialOf,
+    effects,
+    moved,
+  };
 });

@@ -48,6 +48,8 @@ export type HookProbe = {
   readonly expectContains?: ReadonlyArray<string>;
   readonly expectAbsent?: ReadonlyArray<string>;
   readonly expectOnce?: boolean;
+  /** `PreToolUse`: what the hook answers Claude's own shell as the probe beside it is called. */
+  readonly expectRefusal?: string;
 };
 
 export type ConnectorFixture = {
