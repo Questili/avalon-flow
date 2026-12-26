@@ -1,0 +1,121 @@
+#!/usr/bin/env node
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- the standalone eval CLI writes local files and spawns the runner.
+/**
+ * Compiles the seat scenarios' live parts and hands them to the MCP tool-use runner for the model:
+ * `node avalon-seats/run.ts [--dry] [--model <id>] [--case <ids>] [--area <area>] [--samples <n>] [--out <dir>]`
+ */
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeUtil from "node:util";
+
+import { compileScenarios, toNdjson } from "./compile.ts";
+import type { SeatScenario } from "./scenario.ts";
+import { SCENARIOS } from "./scenarios/index.ts";
+
+const REPO_ROOT = NodePath.join(import.meta.dirname, "../..");
+const RUNNERS = NodePath.join(REPO_ROOT, "evals/mcp-tool-use");
+const DEFAULT_MODEL = "claude-sonnet-5-5";
+
+/** The runner that plays Avalon Flow's seats on this model, and its flags. */
+export const routeFor = (model: string) => {
+  if (model.startsWith("claude-")) return { runner: "run.ts", args: [] };
+  if (model.startsWith("gpt-")) return { runner: "run.ts", args: ["--harness", "app-server"] };
+  if (model.startsWith("gemini-"))
+    return {
+      runner: "avalon-gemini.ts",
+      args: [],
+      note: "Gemini on Claude's seat: the model gets the tools and prompt a Claude agent gets, not Antigravity's own.",
+    };
+  throw new Error(`No runner for ${model}: use a claude-*, gpt-* or gemini-* model.`);
+};
+
+export const selectScenarios = (
+  scenarios: ReadonlyArray<SeatScenario>,
+  only: { readonly ids?: ReadonlyArray<string>; readonly area?: string },
+) => {
+  const live = scenarios.filter((one) => one.live !== undefined);
+  const missing = (only.ids ?? []).filter((id) => !live.some((one) => one.id === id));
+  if (missing.length > 0) throw new Error(`No live scenario ${missing.join(", ")}.`);
+  const selected = live.filter(
+    (one) =>
+      (only.ids === undefined || only.ids.includes(one.id)) &&
+      (only.area === undefined || one.area === only.area || one.live?.area === only.area),
+  );
+  if (selected.length === 0) throw new Error(`No live scenario in area ${only.area}.`);
+  return selected;
+};
+
+const main = () => {
+  const { values } = NodeUtil.parseArgs({
+    // pnpm passes a `--` between a script and its flags on.
+    args: process.argv.slice(2).filter((arg) => arg !== "--"),
+    options: {
+      dry: { type: "boolean", default: false },
+      model: { type: "string", default: DEFAULT_MODEL },
+      out: { type: "string" },
+      case: { type: "string", multiple: true },
+      area: { type: "string" },
+      samples: { type: "string" },
+    },
+  });
+  const route = routeFor(values.model);
+  // Every scenario compiles, whichever run: a broken one must not hide behind a filter.
+  compileScenarios(SCENARIOS);
+  const selected = selectScenarios(SCENARIOS, {
+    ...(values.case === undefined
+      ? {}
+      : { ids: values.case.flatMap((ids) => ids.split(",")).map((id) => id.trim()) }),
+    ...(values.area === undefined ? {} : { area: values.area }),
+  });
+  const { cases, files } = compileScenarios(selected);
+  for (const { path, text } of files) {
+    const file = NodePath.join(REPO_ROOT, path);
+    NodeFS.mkdirSync(NodePath.dirname(file), { recursive: true });
+    NodeFS.writeFileSync(file, text);
+  }
+
+  const out = values.out === undefined ? undefined : NodePath.resolve(values.out);
+  const dir =
+    out === undefined
+      ? NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "avalon-seats-"))
+      : NodePath.join(out, "cases");
+  try {
+    NodeFS.mkdirSync(dir, { recursive: true });
+    const compiled = NodePath.join(dir, "avalon-seats.ndjson");
+    NodeFS.writeFileSync(compiled, toNdjson(cases));
+    console.log(
+      `Seat scenarios: ${cases.length} live of ${SCENARIOS.length} (${values.dry ? "dry run, no model called" : `live on ${values.model}`}).`,
+    );
+    if (route.note !== undefined) console.log(route.note);
+    const run = NodeChildProcess.spawnSync(
+      process.execPath,
+      [
+        NodePath.join(RUNNERS, route.runner),
+        "--no-step-limit",
+        "--cases",
+        compiled,
+        "--model",
+        values.model,
+        ...route.args,
+        ...(values.samples === undefined ? [] : ["--samples", values.samples]),
+        ...(out === undefined ? [] : ["--out", out]),
+        ...(values.dry ? ["--estimate"] : []),
+      ],
+      { stdio: "inherit" },
+    );
+    return run.status ?? 1;
+  } finally {
+    if (out === undefined) NodeFS.rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+if (import.meta.main) {
+  try {
+    process.exitCode = main();
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error);
+    process.exitCode = 1;
+  }
+}

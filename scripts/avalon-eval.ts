@@ -2,7 +2,7 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- standalone eval launcher CLI discovers files and spawns eval runners.
 /**
  * Auto-discovering Avalon Flow (Avalon) eval launcher covering all `cases/avalon*.ndjson` files,
- * the 3 small-model suites, and the real-DB Day-in-the-Life suite.
+ * the 3 small-model suites, the real-DB Day-in-the-Life suite, and the seat scenarios' dry run.
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
@@ -40,6 +40,7 @@ const SMALL_MODEL_SUITES: ReadonlyArray<SmallModelSuite> = [
 ];
 
 const DAY_IN_THE_LIFE_SCRIPT = NodePath.join(MCP_EVAL_DIR, "avalon-day-in-the-life.ts");
+const SEATS_SCRIPT = NodePath.join(EVALS_DIR, "avalon-seats/run.ts");
 const GEMINI_RUNNER_SCRIPT = NodePath.join(MCP_EVAL_DIR, "avalon-gemini.ts");
 const DEFAULT_RUNNER_SCRIPT = NodePath.join(MCP_EVAL_DIR, "run.ts");
 const COMPARE_SCRIPT = NodePath.join(MCP_EVAL_DIR, "compare.ts");
@@ -166,8 +167,11 @@ const cmdDry = (extraArgs: ReadonlyArray<string>): number => {
   );
   if (dayCode !== 0) return dayCode;
 
+  const seatsCode = runNode([SEATS_SCRIPT, "--dry"], "Seat scenarios dry-run");
+  if (seatsCode !== 0) return seatsCode;
+
   console.log(
-    `\nAVALON EVAL DRY RUN PASS: ${totalNdjson} avalon*.ndjson cases (${caseFiles.length} files) + ${smallModelTotal} small-model cases (${SMALL_MODEL_SUITES.length} suites) + 7 Day-in-the-Life real-DB scenarios = ${totalNdjson + smallModelTotal + 7} total validated.`,
+    `\nAVALON EVAL DRY RUN PASS: ${totalNdjson} avalon*.ndjson cases (${caseFiles.length} files) + ${smallModelTotal} small-model cases (${SMALL_MODEL_SUITES.length} suites) + 7 Day-in-the-Life real-DB scenarios = ${totalNdjson + smallModelTotal + 7} total validated, and the seat scenarios.`,
   );
   return 0;
 };
@@ -241,7 +245,7 @@ const printUsage = () => {
       "Usage: node scripts/avalon-eval.ts <subcommand> [options]",
       "",
       "Subcommands:",
-      "  dry              Validate every avalon*.ndjson case (legacy + session + Gemini) + standalone + day-in-the-life dry runs",
+      "  dry              Validate every avalon*.ndjson case (legacy + session + Gemini) + standalone + day-in-the-life + seat dry runs",
       "  day-in-the-life  Run the 7-scenario real-DB multi-turn Day-in-the-Life suite (--dry-run | --live --model gemini-4-neon)",
       "  all              Run every auto-discovered avalon*.ndjson file (Gemini by default, or --model claude-*/gpt-*)",
       "  small-models     Run the standalone small-model suites (avalon-first-reader, avalon-mail-digest, avalon-mail-meaning)",
