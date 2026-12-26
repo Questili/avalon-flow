@@ -12,6 +12,7 @@ import { page } from "vite-plus/test/browser";
 import "~/index.css";
 import { render } from "../../../test/render";
 import { ToastProvider } from "../../components/ui/toast";
+import { useAvalonUndoSpace } from "../avalonUndoToast";
 import { StillListRead, type EngineHost } from "./engineHost";
 import { EnginePage } from "./EnginePage";
 import { EngineQuickAddForm } from "./EngineQuickAddDialog";
@@ -89,18 +90,21 @@ function setup(over: { readonly owner?: boolean; readonly people?: AvalonEngineP
   };
   return { sent, host, db };
 }
-const Page = (props: { readonly view: AvalonEnginePageView; readonly host: EngineHost }) => (
-  <ToastProvider>
-    <div className="flex h-dvh flex-col bg-background text-foreground">
-      <EnginePage
-        state={{ _tag: "ready", page: props.view, readAt: null }}
-        record={null}
-        host={props.host}
-        main={false}
-      />
-    </div>
-  </ToastProvider>
-);
+function Page(props: { readonly view: AvalonEnginePageView; readonly host: EngineHost }) {
+  useAvalonUndoSpace(props.view.space.space);
+  return (
+    <ToastProvider>
+      <div className="flex h-dvh flex-col bg-background text-foreground">
+        <EnginePage
+          state={{ _tag: "ready", page: props.view, readAt: null }}
+          record={null}
+          host={props.host}
+          main={false}
+        />
+      </div>
+    </ToastProvider>
+  );
+}
 
 const form = page.getByRole("dialog", { name: "New task" });
 const ask = page.getByRole("alertdialog", { name: "Let Zoya Khan open Tasks?" });

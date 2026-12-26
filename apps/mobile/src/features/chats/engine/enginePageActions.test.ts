@@ -1,7 +1,19 @@
+import { AVALON_UNDO_MS } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
 import { AVALON_ENGINE_SAMPLES } from "@t3tools/client-runtime/avalon/engine/samples.testkit";
 import { AvalonOrgId, EnvironmentId } from "@t3tools/contracts";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 
+import { appAtomRegistry } from "../../../state/atom-registry";
+import { workspaceDockBottomClearance } from "../../layout/workspace/workspace-tabs-state";
+import { avalonOverlayBottom } from "../components/AvalonTab";
+import {
+  avalonEngineDoneAtom,
+  dismissAvalonEngineDone,
+  engineDoneHere,
+  engineNoticeSpace,
+  sayAvalonEngineDone,
+  startEngineHistoryUndo,
+} from "./engineDone";
 import { enginePageActions } from "./enginePageActions";
 
 const target = { environmentId: EnvironmentId.make("phone"), orgId: AvalonOrgId.make("team") };
@@ -62,6 +74,9 @@ it.each([true, false])(
       ]);
       expect(actions.landed).toEqual({ ...added, at: 23 });
       expect(
+        enginePageActions({ ...input, done: { ...input.done, space: "tasks" } }).landed,
+      ).toBeNull();
+      expect(
         enginePageActions({ ...input, target: { ...target, orgId: AvalonOrgId.make("other") } })
           .landed,
       ).toBeNull();
@@ -80,3 +95,70 @@ it.each([true, false])(
     }
   },
 );
+
+it("clears the floating iOS dock once and leaves a gap on Android and standalone pages", () => {
+  const bottomClearance = workspaceDockBottomClearance({ bottomInset: 34, keyboardHeight: 0 });
+  expect(avalonOverlayBottom({ bottomClearance }, 34)).toBe(bottomClearance);
+  expect(avalonOverlayBottom({ bottomClearance: 0 }, 0)).toBe(12);
+  expect(avalonOverlayBottom(null, 34)).toBe(46);
+});
+
+it("keeps Tasks Undo off Projects and protects the next notice from a late swipe or Undo", async () => {
+  vi.useFakeTimers();
+  try {
+    const read = (space?: string) =>
+      engineDoneHere(appAtomRegistry.get(avalonEngineDoneAtom), target, space);
+    const tasks = { ...target, space: "tasks" };
+    const restore = Promise.withResolvers<string | null>();
+    sayAvalonEngineDone(tasks, "Tasks updated", () => restore.promise);
+    const first = read("tasks")!;
+    expect(read("projects")).toBeNull();
+    expect(read()).toBeNull();
+    const undo = first.back!();
+    sayAvalonEngineDone({ ...target, space: "projects" }, "Projects updated", null);
+    dismissAvalonEngineDone(first.at);
+    restore.resolve("Tasks restored");
+    await undo;
+    expect(read("projects")?.text).toBe("Projects updated");
+
+    vi.advanceTimersByTime(AVALON_UNDO_MS / 2);
+    expect(read("tasks")).toBeNull();
+    expect(read("projects")?.text).toBe("Projects updated");
+    vi.advanceTimersByTime(AVALON_UNDO_MS / 2);
+    expect(appAtomRegistry.get(avalonEngineDoneAtom)).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("returns form and record notices to their opening Space or Waiting", () => {
+  const read = (space?: string) =>
+    engineDoneHere(appAtomRegistry.get(avalonEngineDoneAtom), target, space);
+  const tasks = engineNoticeSpace("tasks");
+  sayAvalonEngineDone({ ...target, space: tasks }, "Added", async () => null, added);
+  expect(read("tasks")?.added).toEqual(added);
+  expect(read("projects")).toBeNull();
+  expect(read()).toBeNull();
+  sayAvalonEngineDone(target, "Added", async () => null, added);
+  expect(read()?.added).toEqual(added);
+  expect(read("tasks")?.added).toEqual(added);
+
+  const waiting = engineNoticeSpace("bills", null);
+  sayAvalonEngineDone({ ...target, space: waiting }, "Removed", null);
+  expect(read()?.text).toBe("Removed");
+  const money = { ...target, space: engineNoticeSpace("bills", "money") };
+  const finish = startEngineHistoryUndo(money);
+  dismissAvalonEngineDone(read()!.at);
+  finish("Taken back");
+  expect(read("money")?.text).toBe("Taken back");
+  expect(read(engineNoticeSpace("bills"))).toBeNull();
+
+  sayAvalonEngineDone({ ...target, space: "tasks" }, "Tasks updated", null);
+  startEngineHistoryUndo(money)("Removed");
+  expect(read("money")?.text).toBe("Removed");
+  const late = startEngineHistoryUndo(money);
+  sayAvalonEngineDone(money, "Saved", null);
+  late("Taken back");
+  expect(read("money")?.text).toBe("Saved");
+  dismissAvalonEngineDone(read("money")!.at);
+});

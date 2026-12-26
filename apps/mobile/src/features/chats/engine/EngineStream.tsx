@@ -42,11 +42,8 @@ import { useAvalonHostAt } from "../state/useAvalonHost";
 import type { AvalonWorkTarget } from "../state/useAvalonWork";
 import { engineNoteFile, EngineNoteRow } from "./EngineNotes";
 import { engineLocale } from "./enginePage";
-import {
-  dismissAvalonEngineDone,
-  sayAvalonEngineDone,
-  useAvalonEngineAct,
-} from "./useAvalonEngine";
+import { startEngineHistoryUndo } from "./engineDone";
+import { useAvalonEngineAct } from "./useAvalonEngine";
 
 const { useAvalonRecordStream } = makeAvalonRecordStreamHooks(avalonHookApp);
 
@@ -78,6 +75,7 @@ export function useEngineStream(
 export function EngineStream(props: {
   readonly target: AvalonWorkTarget;
   readonly space: AvalonEngineCard;
+  readonly noticeSpace: string | undefined;
   readonly now: number;
   readonly zone: string | null;
   readonly stream: ReturnType<typeof useEngineStream>;
@@ -105,6 +103,7 @@ export function EngineStream(props: {
       onConfirm: () => void notes.remove(note.noteId),
     });
   const takeBack = async (seq: number) => {
+    const finish = startEngineHistoryUndo({ ...target, space: props.noticeSpace });
     const { gone, outcome } = await undo.run(m, seq);
     if (outcome._tag !== "undone") {
       if (outcome._tag === "unsent") avalonHaptics.error();
@@ -112,11 +111,8 @@ export function EngineStream(props: {
       return;
     }
     avalonHaptics.success();
-    // The page may still offer the same way back, and it has now been taken.
-    dismissAvalonEngineDone();
-    if (!gone) return;
-    sayAvalonEngineDone(target, outcome.say, null);
-    props.onGone();
+    finish(gone ? outcome.say : null);
+    if (gone) props.onGone();
   };
   return (
     <View className="gap-4">

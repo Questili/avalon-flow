@@ -11,6 +11,12 @@ export const AvalonTabContext = createContext<{
 /** The room under a page's last row: past the floating dock, the same on every tab. */
 export const avalonTabFoot = (bottomClearance: number) => 32 + bottomClearance;
 
+/** A floating dock already includes the safe area and the gap above the bar. */
+export const avalonOverlayBottom = (
+  tab: { readonly bottomClearance: number } | null,
+  inset: number,
+) => (tab !== null && tab.bottomClearance > 0 ? tab.bottomClearance : inset + 12);
+
 export function useAvalonTab() {
   return use(AvalonTabContext);
 }

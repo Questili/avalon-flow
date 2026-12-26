@@ -1,4 +1,3 @@
-import { AVALON_UNDO_MS } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
 import type { AvalonAdded } from "@t3tools/client-runtime/avalon/engine/added";
 import { avalonUndoLeft } from "@t3tools/client-runtime/avalon/engine/copy";
 import { makeAvalonBarOrder } from "@t3tools/client-runtime/avalon/engine/barOrder";
@@ -15,7 +14,6 @@ import { createAvalonRpcCommand } from "@t3tools/client-runtime/avalon/avalonAcc
 import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
 import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
 import type { AvalonAttachment, AvalonEngineCommand, AvalonFileItem } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 
@@ -26,18 +24,17 @@ import {
   avalonFilesReleaseUploads,
   avalonFilesUploadDrafts,
 } from "../state/useAvalonFiles";
-import {
-  avalonSchedule,
-  useAvalonWorkDirectory,
-  type AvalonWorkTarget,
-} from "../state/useAvalonWork";
+import { useAvalonWorkDirectory, type AvalonWorkTarget } from "../state/useAvalonWork";
 import type { EngineFileChoices, EngineFileUpload } from "./EngineFileField";
 import type { EngineChoices } from "./EngineFormFields";
 import { avalonRowsMove } from "../components/avalonRowMotion";
+import { sayAvalonEngineDone } from "./engineDone";
 import { engineBack } from "./engineUndo";
 import { createEngineUploadTracker } from "./engineUploads";
 import { avalonHaptics } from "../avalonHaptics";
 import type { EngineSend } from "./useEngineActs";
+
+export { avalonEngineDoneAtom, sayAvalonEngineDone } from "./engineDone";
 
 const { avalonClient, avalonHostConnected, registry, runtime } = avalonHookApp;
 
@@ -199,58 +196,19 @@ export function useAvalonEngineUploads(target: AvalonWorkTarget) {
   };
 }
 
-/** The last change made here, for whichever page is in front once a form has closed. */
-export const avalonEngineDoneAtom = Atom.make<
-  | (AvalonWorkTarget & {
-      readonly text: string;
-      /** What was done, on one line. Why something couldn't be done is said whole. */
-      readonly brief: boolean;
-      /** Null when there is no way back, or once taking it back was refused; `text` then says why. */
-      readonly back: (() => void) | null;
-      readonly at: number;
-      /** The record it added, so its page turns to the list that holds it. */
-      readonly added?: Omit<AvalonLanded, "at"> | undefined;
-    })
-  | null
->(null).pipe(Atom.keepAlive);
-let forget = () => {};
-/** Says what was just done, `to` which record, and offers the way back when there is one. */
-export const sayAvalonEngineDone = (
-  target: AvalonWorkTarget,
-  said: string | { readonly did: string; readonly to: string },
-  back: (() => void) | null,
-  added?: Omit<AvalonLanded, "at">,
-) => {
-  const at = Math.max(Date.now(), (registry.get(avalonEngineDoneAtom)?.at ?? 0) + 1);
-  const text = typeof said === "string" ? said : `${said.did}: ${said.to}`;
-  const brief = back !== null || typeof said !== "string";
-  registry.set(avalonEngineDoneAtom, { ...target, text, brief, back, at, added });
-  forget();
-  // Its page may be gone before its own eight seconds start, and the next page would show it.
-  forget = avalonSchedule(() => {
-    if (registry.get(avalonEngineDoneAtom)?.at === at) dismissAvalonEngineDone();
-  }, 2 * AVALON_UNDO_MS);
-};
-export const dismissAvalonEngineDone = () => registry.set(avalonEngineDoneAtom, null);
-
 /** Sends what a person does, and keeps the way back for the page to offer. */
-export function useAvalonEngineSend(target: AvalonWorkTarget) {
+export function useAvalonEngineSend(target: AvalonWorkTarget, space: string | undefined) {
+  const place = { ...target, space };
   const gt = useGT();
   const m = useMessages();
   const { environmentId, orgId } = target;
   const { act } = useAvalonEngineAct(target);
   const undo = async (back: ReadonlyArray<AvalonEngineCommand>, undoes?: number) => {
-    // The records coming back say that it was taken back.
-    dismissAvalonEngineDone();
     avalonRowsMove({ arrive: back.flatMap((one) => (one.do === "add" ? [] : [one.id])) });
     const said = await act(back, undefined, undoes);
-    if (said._tag === "done") {
-      const left = avalonUndoLeft(said, m);
-      if (left !== null) sayAvalonEngineDone(target, left, null);
-      return;
-    }
+    if (said._tag === "done") return avalonUndoLeft(said, m);
     avalonHaptics.warning();
-    if (said._tag !== "same") sayAvalonEngineDone(target, said.say, null);
+    return said._tag === "same" ? null : said.say;
   };
   const send: EngineSend = async (commands, before, uploads) => {
     const said = await act(commands, uploads);
@@ -258,16 +216,16 @@ export function useAvalonEngineSend(target: AvalonWorkTarget) {
     if (said._tag !== "done" || before === undefined || command === undefined) return said;
     const back = engineBack(command, before, said);
     sayAvalonEngineDone(
-      target,
+      place,
       { did: command.do === "reverse" ? gt`Removed` : before.label, to: before.title },
-      back === null ? null : () => void undo(back, said.seq),
+      back === null ? null : () => undo(back, said.seq),
     );
     return said;
   };
   /** Says a record was added, with the way back, if any, while it is still just as it was added. */
   const sayAdded = (made: Omit<AvalonLanded, "at">, back: ReadonlyArray<AvalonEngineCommand>) => {
     avalonRowsMove({ arrive: [made.id] });
-    sayAvalonEngineDone(target, gt`Added`, back.length === 0 ? null : () => void undo(back), made);
+    sayAvalonEngineDone(place, gt`Added`, back.length === 0 ? null : () => undo(back), made);
   };
   const [takeStep] = useState(() =>
     makeAvalonStepSend({
@@ -280,15 +238,7 @@ export function useAvalonEngineSend(target: AvalonWorkTarget) {
   const sendStep = async (command: Parameters<typeof takeStep>[0], became?: string) => {
     const { answer, undo } = await takeStep(command);
     if (answer._tag === "done")
-      sayAvalonEngineDone(
-        target,
-        became ?? gt`Added`,
-        undo &&
-          (() =>
-            void undo(m).then((why) =>
-              why === null ? dismissAvalonEngineDone() : sayAvalonEngineDone(target, why, null),
-            )),
-      );
+      sayAvalonEngineDone(place, became ?? gt`Added`, undo && (() => undo(m)));
     return answer;
   };
   /** Takes back what a form that is still open added; the form says how that went. */

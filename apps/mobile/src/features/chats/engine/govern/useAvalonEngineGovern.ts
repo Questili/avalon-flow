@@ -12,12 +12,7 @@ import { AVALON_ACTION_ICONS, type AvalonBarAct } from "../../components/avalonM
 import { avalonOwnerLevelAtom } from "../../state/avalonChatOnly";
 import { avalonHookApp } from "../../state/avalonHookApp";
 import type { AvalonWorkTarget } from "../../state/useAvalonWork";
-import {
-  dismissAvalonEngineDone,
-  engineDefinitions,
-  avalonEngineShownAtom,
-  sayAvalonEngineDone,
-} from "../useAvalonEngine";
+import { sayAvalonEngineDone, engineDefinitions, avalonEngineShownAtom } from "../useAvalonEngine";
 import { governMenuEntries, type GovernMenuEntry } from "./governState";
 import { mayShowAgain } from "./mayShowAgain";
 
@@ -81,19 +76,20 @@ function useEnginePlaceItems(
   const { spaces } = useAtomValue(avalonEngineShownAtom(target));
   const card = spaces.find((one) => one.space === space);
   if (!may || card === undefined) return [];
-  const say = (text: string, back: (() => void) | null) => sayAvalonEngineDone(target, text, back);
+  const here = { ...target, space: card.space };
   const move = async (into: { readonly space: string; readonly name: string } | null) => {
     const done = await place(card.space, into?.space ?? null);
-    if (!done.ok) return say(done.problem, null);
+    if (!done.ok) return sayAvalonEngineDone(here, done.problem, null);
     const { was } = done.value;
-    say(
+    sayAvalonEngineDone(
+      here,
       into === null
         ? gt`${{ name: card.name }} has its own place now`
         : gt`${{ name: card.name }} is in ${{ place: into.name }} now`,
-      () =>
-        void place(card.space, was?.space ?? null, was?.at).then((back) =>
-          back.ok ? dismissAvalonEngineDone() : say(back.problem, null),
-        ),
+      async () => {
+        const back = await place(card.space, was?.space ?? null, was?.at);
+        return back.ok ? null : back.problem;
+      },
     );
   };
   const into = avalonPlacesFor(avalonSpacePlaces(spaces), card.space);

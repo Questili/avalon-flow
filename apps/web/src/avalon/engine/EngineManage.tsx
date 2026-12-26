@@ -225,7 +225,7 @@ export function EngineManageMenu(
                   <ManageInside inside={managed === space ? inside : []} onInside={setInner} />
                 </>
               ) : part === "versions" ? (
-                <EngineManageVersions {...managing} />
+                <EngineManageVersions {...managing} pageSpace={space.space} />
               ) : (
                 <EngineManageStatus {...managing} />
               )}

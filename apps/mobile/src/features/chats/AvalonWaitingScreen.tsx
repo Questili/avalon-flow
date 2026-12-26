@@ -539,6 +539,7 @@ function AvalonWaitingBody({
                   environmentId: ready.environmentId,
                   orgId,
                   space,
+                  from: null,
                   record,
                 });
               };
