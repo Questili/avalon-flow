@@ -41,6 +41,8 @@ export const ListInput = Schema.Struct({
   offset,
 });
 export const ListResult = Schema.Struct({
+  /** The folder listed, the top of Files included. A search or Trash lists none. */
+  folderId: Schema.optional(Schema.String),
   items: Schema.Array(
     Schema.Struct({
       id: Schema.String,
@@ -144,6 +146,7 @@ export const list = leadTool(
     const shown = items.slice(start, next);
     const labels = yield* renderLabels(shown);
     return {
+      ...(folder === undefined ? {} : { folderId: folder.id }),
       items: shown.map((item) => {
         const afterReading = labels.get(item.id);
         return {

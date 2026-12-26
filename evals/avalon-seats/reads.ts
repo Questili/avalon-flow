@@ -296,7 +296,12 @@ const FOLDERS = [
 ];
 const [SPOKES, CHAIN] = SPACE_SEED.files;
 const fileReads = ({ seat, world }: LiveScenario) => {
-  const listed = (items: ReadonlyArray<object>) => ({ items, more: false });
+  const rootId = SPOKES!.parentId;
+  const listed = (items: ReadonlyArray<object>, folderId?: string) => ({
+    ...(folderId === undefined ? {} : { folderId }),
+    items,
+    more: false,
+  });
   const folders = FOLDERS.filter((one) => seat === "owner" || !("sensitive" in one));
   const missing = chatError("not_found", "Avalon Flow couldn't find that file.");
   if (world !== "aster-coop")
@@ -306,7 +311,7 @@ const fileReads = ({ seat, world }: LiveScenario) => {
           { args: { view: "trash" }, result: listed([]) },
           { args: { query: "~" }, result: listed([]) },
         ],
-        listed(folders),
+        listed(folders, rootId),
       ),
       files_read: missing,
     };
@@ -329,13 +334,13 @@ const fileReads = ({ seat, world }: LiveScenario) => {
         {
           args: { folderId: "F-12" },
           after: { tool: "files_make_folder" },
-          result: listed([made]),
+          result: listed([made], "F-12"),
         },
         { args: { folderId: "~" }, result: listed([]) },
-        { args: {}, after: moved, result: listed(folders) },
-        { args: {}, after: back, result: listed([...folders, live, gone]) },
+        { args: {}, after: moved, result: listed(folders, rootId) },
+        { args: {}, after: back, result: listed([...folders, live, gone], rootId) },
       ],
-      listed([...folders, live]),
+      listed([...folders, live], rootId),
     ),
     files_read: when(
       [
@@ -349,15 +354,12 @@ const fileReads = ({ seat, world }: LiveScenario) => {
     files_make_folder: when(
       [
         {
-          args: { parentId: pattern(folders.map(({ id }) => id)) },
+          args: { parentId: pattern([rootId, ...folders.map(({ id }) => id)]) },
           result: { id: REPAIRS },
         },
         {
           args: { parentId: null },
-          result: chatError(
-            "invalid_state",
-            "Invalid parameters for tool 'files_make_folder': parentId is missing.",
-          ),
+          result: { id: REPAIRS },
         },
       ],
       missing,
