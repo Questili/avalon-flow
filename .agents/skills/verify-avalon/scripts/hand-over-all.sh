@@ -26,6 +26,7 @@ expect_in "$taken" '"changes":0' "Arjun could take the private task by its id"
 
 kv as owner web open "/avalon?settings=team" >/dev/null
 kv as owner web click --name "Zoya Sheikh" >/dev/null || fail "Settings has no Zoya Sheikh to open"
+kv as owner web click --name "Sign-in and devices" >/dev/null || fail "Zoya's page has no Sign-in and devices"
 kv as owner web wait "still looks after $hers records" >/dev/null || fail "Zoya's page doesn't say she looks after $hers records"
 kv as owner web click --name "Hand over" >/dev/null || fail "Zoya's page offers no Hand over"
 kv as owner web type --name "Who takes them?" "Arjun" >/dev/null

@@ -22,7 +22,7 @@ refused zoya "$use" "Not found." "Zoya could set an advance against an invoice"
 paid="$(acted owner "$use")"
 [[ "$(owed)" == $((before - 100000)) ]] || fail "after the advance $INVOICE owes $(owed), not $((before - 100000))"
 again="${use/\"minor\":100000/\"minor\":90000}"
-refused owner "$again" "That advance is already used." "the same advance paid twice"
+refused owner "$again" "That exceeds the remaining advance or uses another currency." "the same advance paid twice"
 [[ "$(owed)" == $((before - 100000)) ]] || fail "the refused second use still changed what $INVOICE owes"
 # On its page the owner sees where the money came from.
 kv as owner web open "engine/invoices?record=$INVOICE" >/dev/null

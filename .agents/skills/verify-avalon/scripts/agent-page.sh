@@ -14,8 +14,8 @@ kv as owner web open "/avalon?settings=agents" >/dev/null
 kv as owner web click --name "Open Finance" --role button >/dev/null || fail "Settings → Agents has no Finance to open"
 kv as owner web wait "Advanced" >/dev/null || fail "Finance's page didn't open from Settings → Agents"
 opened="$(kv as owner web snapshot)"
-expect_in "$opened" 'dialog "Finance"' "Settings → Agents → Finance opened something other than its page"
-expect_in "$(head -1 <<<"$opened")" "agent=$FIN" "Finance's page isn't at its own address"
+expect_in "$opened" 'button "Back to Agents"' "Settings → Agents → Finance opened something other than its page"
+expect_in "$(head -1 <<<"$opened")" "open=$FIN" "Finance's page isn't at its own address"
 
 # A new model applies on the next turn, with no restart.
 kv as owner rpc avalon.lead.update "{\"agentId\":\"$FIN\",\"model\":$(script_model script-b)}" >/dev/null ||

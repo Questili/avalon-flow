@@ -122,6 +122,10 @@ vi.mock("./avalonTextGrows", () => ({ useAvalonTextGrows: () => phone.grows }));
 import { AvalonAskSheet } from "./AvalonAskSheet";
 import { AvalonFeedReveal } from "./avalonFeedReveal";
 
+// `Platform.OS` is fixed per test run. Android's sheet rises over the keyboard and shows the field
+// itself, so it never listens for the keyboard or lifts.
+const isAndroid = process.env.T3_MOBILE_TEST_PLATFORM === "android";
+
 const OWN_CHAT = { chatId: "finance-rhea", direct: true };
 
 // An ask with plain options and no blocks: the older card shape.
@@ -283,7 +287,7 @@ it.each([
   expect(screen.html()).toContain(`data-direct="${seen}"`);
 });
 
-it("a field typed in lifts the sheet's own scroll view once the keyboard is up", async () => {
+it("a field typed in lifts the sheet's own scroll view once the keyboard is up, on iOS only", async () => {
   phone.result = AsyncResult.success({ kind: "card", ask: { widget: ask } });
   phone.grows = false;
   phone.lifted.length = 0;
@@ -294,8 +298,9 @@ it("a field typed in lifts the sheet's own scroll view once the keyboard is up",
   try {
     await act(async () => field.focus());
     expect(phone.lifted).toEqual([]);
+    expect(phone.keyboardShown.size).toBe(isAndroid ? 0 : 1);
     for (const shown of phone.keyboardShown) shown();
-    expect(phone.lifted).toEqual([[field, 8 + 844 - 56 - 600, true]]);
+    expect(phone.lifted).toEqual(isAndroid ? [] : [[field, 8 + 844 - 56 - 600, true]]);
     expect(phone.keyboardShown.size).toBe(0);
   } finally {
     screen.host.remove();
@@ -309,7 +314,7 @@ it("a sheet closed before the keyboard is up stops listening for it", async () =
     await using screen = await sheet();
     document.body.append(screen.host);
     await act(async () => screen.host.querySelector("input")!.focus());
-    expect(phone.keyboardShown.size).toBe(1);
+    expect(phone.keyboardShown.size).toBe(isAndroid ? 0 : 1);
     screen.host.remove();
   }
   expect(phone.keyboardShown.size).toBe(0);

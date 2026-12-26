@@ -66,9 +66,8 @@ export function AvalonDockBar<Tab extends string = AvalonPhoneDockTab>(props: {
             accessibilityRole="tab"
             accessibilityLabel={title}
             accessibilityState={{ selected }}
-            {...(badge === undefined
-              ? {}
-              : { accessibilityValue: { text: badge === "" ? gt`New` : badge } })}
+            // Android keeps reading out the last badge unless its text is emptied, not left out.
+            accessibilityValue={{ text: badge === undefined ? "" : badge === "" ? gt`New` : badge }}
             {...(colors.ripple === undefined
               ? {}
               : { android_ripple: { color: colors.ripple, borderless: true, radius: 32 } })}
