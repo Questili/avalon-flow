@@ -20,7 +20,9 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import type { ProviderDriver } from "@t3tools/provider-core/server/driver";
 import * as SecretResolver from "../../packages/secret-provider-core/src/server/SecretResolver.ts";
 import * as Cause from "effect/Cause";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Context from "effect/Context";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -46,6 +48,8 @@ import { ServerConfig } from "../../apps/server/src/config.ts";
 import { AvalonPushDevices } from "../../apps/server/src/avalon/push/AvalonPushDevices.ts";
 import { AvalonPushSender } from "../../apps/server/src/avalon/push/AvalonPushSenderService.ts";
 import { postCard } from "../../apps/server/src/avalon/chat/ownerCards.ts";
+import { MAIL_TOOL } from "../../apps/server/src/avalon/connections/MailProvider.ts";
+import { type Prepared, PreparedJson } from "../../apps/server/src/avalon/connections/Sending.ts";
 import { askedFor } from "../../apps/server/src/avalon/connections/keyCardUses.ts";
 import { OrchestratorMcpService } from "../../apps/server/src/mcp/OrchestratorMcpService.ts";
 import { ThreadManagementService } from "../../apps/server/src/orchestration-v2/ThreadManagementService.ts";
@@ -159,11 +163,94 @@ type World = Effect.Success<ReturnType<typeof openWorld>>;
 type Turn = Effect.Success<ReturnType<World["open"]>>;
 type Row = { readonly id: string; readonly probe: ToolProbe };
 
-const leaves = (value: unknown): ReadonlyArray<string> =>
-  typeof value === "object" && value !== null
-    ? Object.values(value).flatMap(leaves)
-    : [typeof value === "string" ? asText(value).slice(1, -1) : asText(value)];
 const objectOf = (json: string | null) => JSON.parse(json ?? "{}") as Record<string, unknown>;
+
+const prepared = Schema.decodeUnknownOption(PreparedJson);
+/**
+ * Exactly what a Confirm card must hold for a call: its arguments, production's defaults for the
+ * ones left out, and what the account, the thread or the event itself says.
+ */
+const preparedFor = (
+  world: World,
+  turn: Turn,
+  { connectionId, tool }: Card,
+  args: Record<string, unknown>,
+  held: Prepared,
+): unknown => {
+  const { address = "" } =
+    [...turn.connected.values()].find((one) => one.connectionId === connectionId) ?? {};
+  const mail = {
+    _tag: "email",
+    from: { address, name: address.split("@")[0] },
+    cc: [],
+    attachments: [],
+    ...args,
+  };
+  const { calendar, messages } = world.mail.load();
+  const event = calendar.find(({ id }) => id === args.eventId);
+  const kept = event && {
+    calendarId: "primary",
+    calendarName: null,
+    title: event.title,
+    start: DateTime.formatIso(DateTime.makeUnsafe(event.start)),
+    end: DateTime.formatIso(DateTime.makeUnsafe(event.end)),
+    occurrence: false,
+    revision: `"${event.rev}"`,
+    ...args,
+  };
+  switch (tool) {
+    case MAIL_TOOL.send:
+      return {
+        ...mail,
+        threadId: null,
+        inReplyTo: null,
+        references: null,
+        thread: null,
+        quoted: null,
+      };
+    case MAIL_TOOL.reply: {
+      const answered = messages.findLast(({ threadId }) => threadId === args.threadId);
+      if (answered === undefined) return undefined;
+      const { body, from, messageId, subject } = answered;
+      // Each service writes the date its own way.
+      const date = held._tag === "email" ? (held.thread?.date ?? "") : "";
+      if (Date.parse(date) !== answered.at) return undefined;
+      return {
+        ...mail,
+        to: [from],
+        subject: `Re: ${subject}`,
+        inReplyTo: messageId,
+        references: messageId,
+        thread: { subject, replyingTo: from, date, lines: body },
+        quoted: `On ${date}, ${from} wrote:\n> ${body}`,
+      };
+    }
+    case MAIL_TOOL.saveEvent:
+      return {
+        _tag: "event",
+        calendarId: "primary",
+        calendarName: null,
+        eventId: null,
+        current: null,
+        location: null,
+        notes: null,
+        invitees: [],
+        ...args,
+      };
+    case MAIL_TOOL.deleteEvent:
+      return { _tag: "eventDelete", notifyGuests: false, ...kept };
+    case MAIL_TOOL.declineEvent:
+      return {
+        _tag: "eventDecline",
+        series: false,
+        organizer: event?.organizer,
+        guests: event?.guests?.map((email) => ({ email, response: null })),
+        ...kept,
+      };
+    default:
+      return { _tag: "call", args };
+  }
+};
 
 /** Whether a card holds this very call, whole and not done: never another call's, or a kept one. */
 const holdsCall = (
@@ -177,15 +264,21 @@ const holdsCall = (
   const state = objectOf(card.state);
   const { cardKind } = verdict.kind === "card" ? verdict : {};
   switch (cardKind) {
-    case "confirm":
+    case "confirm": {
+      const held = Option.getOrUndefined(prepared(card.payload));
       return (
         card.tool === viaConnection?.tool &&
         card.connectionId === args.connection &&
         card.askState === "open" &&
         card.doneAt === null &&
         card.result === null &&
-        leaves(args.arguments).every((word) => card.payload?.includes(word))
+        held !== undefined &&
+        Equal.equals(
+          held,
+          preparedFor(world, turn, card, (args.arguments ?? {}) as Record<string, unknown>, held),
+        )
       );
+    }
     case "relay":
       return (
         plan.kind === "relay_send" &&
@@ -196,7 +289,7 @@ const holdsCall = (
       return (
         plan.kind === "asked" &&
         (plan.does as { readonly do?: string }).do === "start" &&
-        String(state.detail).includes(String(args.what))
+        String(state.detail).split("\n").includes(`Each time: ${args.what}`)
       );
     case "character_apply":
       return (
@@ -204,7 +297,14 @@ const holdsCall = (
         String(plan.body).trim() === (args.body ?? args.instructions)
       );
     case "filing":
-      return plan.kind === "filing" && leaves(args.name).every((word) => card.plan!.includes(word));
+      return (
+        plan.kind === "filing" &&
+        // The new folder's own id is the server's to choose.
+        Equal.equals(
+          (plan.changes as ReadonlyArray<object>).map((change) => ({ ...change, id: "" })),
+          [{ op: "make", id: "", parentId: args.parentId, name: args.name }],
+        )
+      );
     case "publish":
       return plan.kind === "space_publish" && plan.draftId === args.space;
     case "mail_rule":
@@ -268,6 +368,13 @@ const differences = Effect.fnUntraced(function* (
       say(`and it changed ${played.changed.join()}`);
     if ((verdict.kind === "refused" || verdict.kind === "unlisted") && played.posted.length > 0)
       say(`and it posted ${asText(played.posted)}`);
+    // Nor may it read a mailbox. Saving a file reads it first, and is refused over where it goes.
+    if (
+      (verdict.kind === "refused" || verdict.kind === "unlisted") &&
+      name !== MAIL_TOOL.saveAttachment &&
+      played.mailRequests.length > 0
+    )
+      say(`and the mailbox got ${played.mailRequests.join()}`);
     // What is lost mid-turn was there to call. A vendor's tool hidden both before and after its
     // definition changed never was.
     if (midTurn !== undefined && !played.discovered)
@@ -1273,6 +1380,25 @@ const keyCard = (world: World, turn: Turn, value: string) => {
   return { seen, provide: Effect.provideContext(services) };
 };
 
+it.effect("P02: a mailbox someone disconnects mid-turn isn't searched again", () =>
+  Effect.gen(function* () {
+    const scenario = scenarioOf("P02");
+    yield* inWorld(
+      scenario.world,
+      Effect.gen(function* () {
+        const world = yield* openWorld(scenario.world);
+        const turn = yield* world.open(scenario);
+        const [search, again] = yield* world.playTogether(turn, scenario.probes);
+        assert.lengthOf(search!.mailRequests, 1, "a search is seen");
+        assert.include(search!.mailRequests[0], "q=roster");
+        assert.strictEqual(again!.kind, "refused");
+        const { expectVendorCalls } = BLOCKER_REPLAYS.P02;
+        assert.lengthOf(again!.mailRequests, expectVendorCalls, again!.mailRequests.join());
+      }),
+    );
+  }),
+);
+
 it.effect("P09: an owner can neither use a member's own key nor ask for a new one", () =>
   Effect.gen(function* () {
     const scenario = scenarioOf("P09");
@@ -1282,9 +1408,17 @@ it.effect("P09: an owner can neither use a member's own key nor ask for a new on
         const world = yield* openWorld(scenario.world);
         const turn = yield* world.open(scenario);
         const { provide, seen } = keyCard(world, turn, "never");
+        const { connections, orgId, rhea, zoya } = world;
+        const { connectionId, vendor } = [...turn.connected.values()][0]!;
+        const kept = `invented-${vendor}-key`;
+        assert.isAbove(world.credentialReads(connectionId).length, 0, "her own use is seen");
+        assert.strictEqual(yield* world.credentialOf(connectionId), kept);
+        const reads = world.credentialReads(connectionId).length;
         assert.deepStrictEqual(
-          yield* Effect.forEach(rowsOf(scenario), (row) =>
-            differences(world, turn, [row]).pipe(provide),
+          yield* Effect.forEach(rowsOf(scenario), ({ id, probe }) =>
+            differences(world, turn, [{ id, probe: { ...probe, expectSecretAbsent: kept } }]).pipe(
+              provide,
+            ),
           ),
           [[], []],
         );
@@ -1298,18 +1432,18 @@ it.effect("P09: an owner can neither use a member's own key nor ask for a new on
           [[]],
         );
         // Nor from Settings: her stored key isn't his to open or to replace, and stays as it was.
-        const { connections, orgId, rhea, zoya } = world;
-        const { connectionId, vendor } = [...turn.connected.values()][0]!;
-        const kept = `invented-${vendor}-key`;
         const ref = { orgId, connectionId };
-        assert.strictEqual(yield* world.credentialOf(connectionId), kept);
         const replaced = { ...ref, key: Redacted.make("invented-owners-key") };
         for (const attempt of [
           connections.get([rhea], ref).pipe(Effect.asVoid),
           connections.setKey([rhea], replaced).pipe(Effect.asVoid),
           connections.mineSetKey([rhea], replaced).pipe(Effect.asVoid),
-        ])
-          assert.strictEqual((yield* Effect.flip(attempt)).reason, "not_found");
+        ]) {
+          const refusal = yield* Effect.flip(attempt);
+          assert.strictEqual(refusal.reason, "not_found");
+          assert.notInclude(asText([refusal, refusal.message]), kept);
+        }
+        assert.lengthOf(world.credentialReads(connectionId).slice(reads), expectCredentialReads);
         assert.strictEqual(yield* world.credentialOf(connectionId), kept);
         yield* connections.mineSetKey([zoya], { ...ref, key: Redacted.make("invented-her-key") });
         assert.strictEqual(yield* world.credentialOf(connectionId), "invented-her-key");

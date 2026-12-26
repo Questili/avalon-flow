@@ -33,7 +33,8 @@ From `evals/`:
 
 - A verdict that fails is wrong in the scenario or in production. Fix whichever it is; never loosen the comparison.
 - A vendor must have received exactly the calls whose verdict is `runs`, and no mail may leave without a tap.
-- A call that waits on a card must post one new card holding that very call, and change nothing else: no schedule, message, doc, file or event. `holdsCall` says what each `cardKind` holds.
+- A refused or unlisted call may not reach a mailbox at all, not even to search it. Only saving an attachment reads it first, and is then refused over where the file would go.
+- A call that waits on a card must post one new card holding that very call, and change nothing else: no schedule, message, doc, file or event. `holdsCall` says what each `cardKind` holds; a `confirm` is compared whole, so a field production adds to a send, event or call belongs in `preparedFor` too.
 - Calls with something changing between them (`midTurn`, or a `PreToolUse` hook beside each probe) run in one session. The tool must be found before the change, then refused after it.
 - A scenario `play.testkit.ts` can't open needs a test of its own and a line in `OWN_TEST`; one that nothing plays fails the suite.
 - It serves Avalon Flow's endpoint, not T3's own `/mcp`. Of a coding task it proves only that its key opens none of the company's tools.

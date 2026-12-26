@@ -137,6 +137,14 @@ export const offlineCatalog = Layer.effect(
   })),
 );
 
+/** What production reached, in order: nothing else shows that a refused call read nothing. */
+export interface JourneyReached {
+  /** `GET https://…` for each request to a fake mailbox. */
+  readonly mailRequests: string[];
+  /** The path of each file read whole, which is how a connection's credential is read. */
+  readonly filesRead: string[];
+}
+
 export interface JourneyOptions {
   /** Company mailboxes, each with a calendar: `google:a@x.example,microsoft:b@x.example`. */
   readonly mail?: string;
@@ -146,7 +154,22 @@ export interface JourneyOptions {
   readonly github?: JourneyGitHubOptions;
   /** Every push goes to `<stateDir>/avalon-push-capture.jsonl` (`DevPushCapture`). */
   readonly pushes?: boolean;
+  /** Filled as the journey runs; its mail requests only with `vendors`. */
+  readonly reached?: JourneyReached;
 }
+
+const recordedFiles = (filesRead: string[]) =>
+  Layer.effect(
+    FileSystem.FileSystem,
+    Effect.map(FileSystem.FileSystem, (files) => ({
+      ...files,
+      readFile: (path: string) =>
+        Effect.suspend(() => {
+          filesRead.push(path);
+          return files.readFile(path);
+        }),
+    })),
+  ).pipe(Layer.provideMerge(NodeServices.layer));
 
 const withGitHub = (options: JourneyGitHubOptions) =>
   Layer.effect(
@@ -191,12 +214,21 @@ export const journeyLayerWith = (options: JourneyOptions = {}) => {
     Layer.provide(
       Layer.succeed(
         AvalonDevFakes,
-        options.vendors === true ? vendorDevFakes(mail) : avalonDevFakes({ mail }),
+        options.vendors === true
+          ? vendorDevFakes(mail, options.reached?.mailRequests)
+          : avalonDevFakes({ mail }),
       ),
     ),
     Layer.provideMerge(environment),
     Layer.provideMerge(authorityLayer),
-    Layer.provideMerge(Layer.merge(NodeCrypto.layer, NodeServices.layer)),
+    Layer.provideMerge(
+      Layer.merge(
+        NodeCrypto.layer,
+        options.reached === undefined
+          ? NodeServices.layer
+          : recordedFiles(options.reached.filesRead),
+      ),
+    ),
     Layer.provideMerge(settings()),
   );
 };

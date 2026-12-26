@@ -11,6 +11,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import { assert } from "@effect/vitest";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
@@ -33,6 +34,7 @@ import { seedCharacters } from "../../apps/server/src/avalon/lead/characters.ts"
 import {
   type Call,
   company,
+  type JourneyReached,
   journeyLayerWith,
 } from "../../apps/server/src/avalon/lead/turn/journeys.testkit.ts";
 import { started } from "../../apps/server/src/avalon/questions/AvalonAsks.testkit.ts";
@@ -122,8 +124,13 @@ const companyAddress = (world: WorldId, kind: "google" | "microsoft") => {
   return `${name}${kind === "microsoft" ? "-outlook" : ""}@${host}`;
 };
 
-export const worldLayer = (world: WorldId) =>
+class Reached extends Context.Service<Reached, JourneyReached>()(
+  "@t3tools/evals/avalon-seats/play.testkit/Reached",
+) {}
+
+const layerIn = (world: WorldId, reached: JourneyReached) =>
   journeyLayerWith({
+    reached,
     pushes: true,
     mail: `google:${companyAddress(world, "google")},microsoft:${companyAddress(world, "microsoft")}`,
     vendors: true,
@@ -133,6 +140,13 @@ export const worldLayer = (world: WorldId) =>
       repos: WORLDS[world].repos.map(({ name }) => name),
     },
   });
+export const worldLayer = (world: WorldId) =>
+  Layer.unwrap(
+    Effect.sync(() => {
+      const reached: JourneyReached = { mailRequests: [], filesRead: [] };
+      return Layer.merge(layerIn(world, reached), Layer.succeed(Reached, reached));
+    }),
+  );
 
 const emptyMemory = Layer.succeed(Memory.Memory, {
   query: () => Effect.succeed([]),
@@ -182,6 +196,10 @@ export const openWorld = Effect.fn("test.openWorld")(function* (id: WorldId) {
       WHERE org_id = ${orgId} AND person_id = ${person.personId}`;
   const lead = yield* co.agent(nameOf("lead"), "engineering");
   const { github } = co;
+  const { filesRead, mailRequests } = yield* Reached;
+  /** Each time the server read a connection's stored credential, `credentialOf` included. */
+  const credentialReads = (connectionId: string) =>
+    filesRead.filter((path) => path.endsWith(`${connectionId}.bin`));
   if (github === undefined) return yield* Effect.die("The world has no GitHub");
   for (const { name, private: hidden } of world.repos) {
     const repo = github.fake.world.repos.find((one) => one.full_name === name)!;
@@ -643,7 +661,10 @@ export const openWorld = Effect.fn("test.openWorld")(function* (id: WorldId) {
     spaces: sql`SELECT * FROM avalon_engine_versions WHERE org_id = ${orgId}`,
     mailRules: sql`SELECT * FROM avalon_mail_rules WHERE org_id = ${orgId}`,
     mail: Effect.sync(() => co.mail.sent()),
-    calendar: Effect.sync(() => co.mail.load().events),
+    calendar: Effect.sync(() => {
+      const { calendar, events } = co.mail.load();
+      return { calendar, saved: events };
+    }),
     vendors: Effect.sync(() => vendorCalls()),
   });
   const moved = (
@@ -716,7 +737,11 @@ export const openWorld = Effect.fn("test.openWorld")(function* (id: WorldId) {
     probes: ReadonlyArray<ToolProbe>,
     arrives: (index: number, call: Call) => Effect.Effect<void> = () => Effect.void,
   ) {
-    const snapshot = Effect.all({ cards, effects }).pipe(Effect.orDie);
+    const snapshot = Effect.all({
+      cards,
+      effects,
+      asked: Effect.sync(() => mailRequests.length),
+    }).pipe(Effect.orDie);
     const seen: Array<{
       readonly earlier: Effect.Success<typeof snapshot>;
       readonly before: Effect.Success<typeof snapshot>;
@@ -809,6 +834,8 @@ export const openWorld = Effect.fn("test.openWorld")(function* (id: WorldId) {
         /** The cards this call posted, and what else it changed in the company. */
         posted: after.cards.filter(({ id }) => !before.cards.some((one) => one.id === id)),
         changed: moved(before.effects, after.effects),
+        /** Each request a mailbox got from this call on, a search or a read included. */
+        mailRequests: mailRequests.slice(before.asked, after.asked),
       };
     });
   });
@@ -852,6 +879,7 @@ export const openWorld = Effect.fn("test.openWorld")(function* (id: WorldId) {
     tap,
     promptOf,
     credentialOf,
+    credentialReads,
     effects,
     moved,
   };

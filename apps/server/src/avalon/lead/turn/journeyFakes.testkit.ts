@@ -100,15 +100,31 @@ export const journeyVendors = (stateDir: string) => {
   };
 };
 
+/** The fake mailboxes, each request to them (a search or a read too) written to `requests` first. */
+const recordedMail = (stateDir: string, requests: string[]) => {
+  const mail = makeFakeMail(fileStore(NodePath.join(stateDir, "avalon-fake-mail.json")));
+  return {
+    owns: mail.owns,
+    handle: (fallback: typeof globalThis.fetch) => {
+      const answer = mail.handle(fallback);
+      return Object.assign(
+        async (input: string | URL | Request, init?: RequestInit) => {
+          const request = new Request(input, init);
+          if (mail.owns(new URL(request.url))) requests.push(`${request.method} ${request.url}`);
+          return answer(request);
+        },
+        { preconnect() {} },
+      ) satisfies typeof globalThis.fetch;
+    },
+  };
+};
+
 /** The fake mailbox as `avalonDevFakes` makes it, with the vendors beside it. */
-export const vendorDevFakes = (mail: string): AvalonDevFakesShape => ({
+export const vendorDevFakes = (mail: string, mailRequests: string[] = []): AvalonDevFakesShape => ({
   ...avalonDevFakes({ mail }),
   egress: Layer.unwrap(
     Effect.map(ServerConfig, ({ stateDir }) =>
-      guardedWithFakes([
-        makeFakeMail(fileStore(NodePath.join(stateDir, "avalon-fake-mail.json"))),
-        journeyVendors(stateDir),
-      ]),
+      guardedWithFakes([recordedMail(stateDir, mailRequests), journeyVendors(stateDir)]),
     ),
   ),
 });
