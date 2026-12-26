@@ -63,17 +63,11 @@ describe("Avalon phone chrome", () => {
     expect(home + chats).not.toContain('navigate("AvalonBarPlaces"');
   });
 
-  it("puts global search above both empty and populated Chats without requiring a name filter", () => {
+  it("uses the native header search on Chats without an always-present search row", () => {
     const chats = sources.find(({ name }) => name === "AvalonChatsScreen.tsx")?.text ?? "";
-    const entry = chats.match(/const aboveChats = ([\s\S]*?)<\/>/)?.[1] ?? "";
-    expect(entry).toContain("{canSearch ? (");
-    expect(entry).toContain("<ListActionRow");
-    expect(entry).toContain("AVALON_SEARCH.mobilePlaceholder");
-    expect(entry).toContain('navigation.navigate("AvalonSearch"');
-    expect(chats).toMatch(/<AvalonScreenState[\s\S]*?\{aboveChats\}[\s\S]*?<\/AvalonScreenState>/);
-    expect(chats).toContain("aboveChats={aboveChats}");
-    expect(chats.slice(chats.indexOf("ListHeaderComponent="))).toContain("{props.aboveChats}");
     expect(chats).toContain("Search by chat name");
+    expect(chats).toContain('navigation.navigate("AvalonSearch"');
+    expect(chats).not.toContain("AVALON_SEARCH.mobilePlaceholder");
   });
 
   it("clears Android's gesture bar under every page's last row", () => {
