@@ -64,10 +64,11 @@ export function AvalonDockBar<Tab extends string = AvalonPhoneDockTab>(props: {
             key={tab}
             testID={`workspace-tab-${native}`}
             accessibilityRole="tab"
-            accessibilityLabel={title}
+            // In the label, not accessibilityValue: Android keeps reading out a value once it is dropped.
+            accessibilityLabel={
+              badge === undefined ? title : `${title}, ${badge === "" ? gt`New` : badge}`
+            }
             accessibilityState={{ selected }}
-            // Android keeps reading out the last badge unless its text is emptied, not left out.
-            accessibilityValue={{ text: badge === undefined ? "" : badge === "" ? gt`New` : badge }}
             {...(colors.ripple === undefined
               ? {}
               : { android_ripple: { color: colors.ripple, borderless: true, radius: 32 } })}
