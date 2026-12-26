@@ -26,10 +26,12 @@ import {
   AVALON_LAND_MARK_MS,
   avalonChatFeedFollow,
   avalonChatFeedRows,
+  avalonFeedOpening,
   avalonRecentCut,
   type AvalonRecentCut,
 } from "../avalonChatScreen.ts";
 import {
+  avalonFollowsEnd,
   initialAvalonFeedFollow,
   resolveAvalonFeedFollow,
   type AvalonFeedFollowEvent,
@@ -71,6 +73,8 @@ export interface AvalonChatFeedStateInput {
   readonly covered: boolean;
   /** The page or app is in front. */
   readonly visible: boolean;
+  /** Optional live check before firing or chaining a mark-read (e.g. `document.visibilityState === "visible"`). */
+  readonly canMarkRead?: () => boolean;
   /** A minute clock. */
   readonly nowMs: number;
   readonly formatTime: (iso: string) => string;
@@ -102,12 +106,16 @@ export function makeAvalonChatFeedStateHooks<R, ER>(
     const viewerMemberId = avalonViewerMemberId(input.members, input.viewer.personId);
 
     const [heldLine, setHeldLine] = useState<AvalonNewLineHold | null>(null);
+    const [arrived, setArrived] = useState<string | null>(null);
     const [wasCovered, setWasCovered] = useState(input.covered);
     if (input.covered !== wasCovered) {
       setWasCovered(input.covered);
       // Back from what covered it, what came meanwhile is new, as on opening the chat.
       const latest = avalonLatestReadableSeq(live.messages, live.presence);
-      if (!input.covered && heldLine !== null && latest > heldLine.upTo) setHeldLine(null);
+      if (!input.covered && heldLine !== null && latest > heldLine.upTo) {
+        setHeldLine(null);
+        if (arrived === "new-line") setArrived(null);
+      }
     }
     const newLine = avalonNextNewLineHold(
       heldLine,
@@ -185,6 +193,7 @@ export function makeAvalonChatFeedStateHooks<R, ER>(
     const loadEarlier = () => {
       if (!canLoadEarlier || earlierPage === null || loading) return;
       const request = ++lastRequest.current;
+      const seeking = input.landOn !== null && arrived !== input.landOn;
       // Starts from the paging that fits the stream, so pages dropped by a reset stay dropped.
       setPaging({
         ...paging,
@@ -195,6 +204,7 @@ export function makeAvalonChatFeedStateHooks<R, ER>(
       transition({ type: "page-start" });
       void avalonClient.readHistoryPage(input.environmentId, earlierPage).then((exit) => {
         if (lastRequest.current !== request) return;
+        const added = Exit.isSuccess(exit) && exit.value.messages.length > 0;
         setPaging((current) =>
           Exit.isSuccess(exit)
             ? {
@@ -207,7 +217,8 @@ export function makeAvalonChatFeedStateHooks<R, ER>(
         );
         transition({
           type: "page-settled",
-          added: Exit.isSuccess(exit) && exit.value.messages.length > 0,
+          // A failed seek leaves the list sitting at the top where Retry is shown, not at the end.
+          added: added || (seeking && Exit.isFailure(exit)),
         });
       });
     };
@@ -217,22 +228,79 @@ export function makeAvalonChatFeedStateHooks<R, ER>(
       transition({ type: "page-settled", added: true });
     };
 
+    const pageFailed = paging.error !== null;
+    const [wasLandPending, setWasLandPending] = useState(feed.landPending);
+    const [seekToEnd, setSeekToEnd] = useState(false);
+    if (feed.landPending !== wasLandPending) {
+      setWasLandPending(feed.landPending);
+      if (feed.landPending) {
+        if (seekToEnd) setSeekToEnd(false);
+      } else if (
+        wasLandPending &&
+        feed.openRow === null &&
+        !pageFailed &&
+        input.landOn !== null &&
+        arrived !== input.landOn
+      ) {
+        setSeekToEnd(true);
+      }
+    }
+    const finishSeekToEnd = () => {
+      setSeekToEnd(false);
+      if (input.landOn !== null) setArrived(input.landOn);
+    };
+    const opening =
+      seekToEnd || avalonFeedOpening(feed, { landOn: input.landOn, landed: arrived, pageFailed });
+
     // Marks read what the reader has seen, one call in flight at a time.
     const markedSeq = useRef(0);
     const attemptedSeq = useRef(0);
     const marking = useRef(false);
-    const { connected, unread, markRead } = input;
+    const mounted = useRef(true);
+    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stops an in-flight markRead from chaining another call after unmount
+    useEffect(() => {
+      mounted.current = true;
+      return () => {
+        mounted.current = false;
+      };
+    }, []);
+    const { connected, unread, markRead, canMarkRead } = input;
     const focused = input.visible && !input.covered;
-    const seesEnd = followsEnd && focused && connected && caughtUp;
-    const reading = useRef({ markRead, seesEnd, latestSeq, unread, connected, focused });
+    const seesEnd = followsEnd && !opening && focused && connected && caughtUp;
+    const reading = useRef({
+      markRead,
+      seesEnd,
+      latestSeq,
+      unread,
+      connected,
+      focused,
+      opening,
+      canMarkRead,
+    });
     // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the host what the reader has seen, one call in flight at a time
     useEffect(() => {
-      const next = { markRead, seesEnd, latestSeq, unread, connected, focused };
+      const next = {
+        markRead,
+        seesEnd,
+        latestSeq,
+        unread,
+        connected,
+        focused,
+        opening,
+        canMarkRead,
+      };
       if (avalonMarkReadRearms(reading.current, next)) attemptedSeq.current = markedSeq.current;
       reading.current = next;
       const send = () => {
         const current = reading.current;
-        if (marking.current || current.markRead === null) return;
+        if (!mounted.current || marking.current || current.markRead === null) return;
+        if (
+          !avalonFollowsEnd(followRef.current) ||
+          current.opening ||
+          (current.canMarkRead !== undefined && !current.canMarkRead())
+        ) {
+          return;
+        }
         const seq = avalonSeqToMarkRead({
           ...current,
           markedSeq: markedSeq.current,
@@ -248,19 +316,16 @@ export function makeAvalonChatFeedStateHooks<R, ER>(
         });
       };
       send();
-    }, [seesEnd, latestSeq, unread, connected, focused]);
+    }, [markRead, seesEnd, latestSeq, unread, connected, focused, opening, canMarkRead]);
 
-    // Reads back, a page at a time, to the message the chat was opened on.
-    const landed = useRef<string | null>(null);
     const seekBefore = feed.landPage?.beforeSeq ?? null;
-    const pageFailed = paging.error !== null;
     const { landOn } = input;
     // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads back, a page at a time, to the message the chat was opened on; stops at the chat's start or a failed page
     useEffect(() => {
       if (seekBefore === null || pageFailed || loading || !canLoadEarlier) return;
-      if (landed.current === landOn) return;
+      if (arrived === landOn) return;
       loadEarlier();
-    }, [seekBefore, pageFailed, loading, canLoadEarlier, landOn]);
+    }, [seekBefore, pageFailed, loading, canLoadEarlier, landOn, arrived]);
 
     // The message a row opened, tinted a moment once it has loaded so the eye lands on it.
     const [markDone, setMarkDone] = useState<string | null>(null);
@@ -292,7 +357,11 @@ export function makeAvalonChatFeedStateHooks<R, ER>(
       /** `latestSeq` as the scroll listeners read it, current in the same frame. */
       reading,
       /** Set once the list has landed on `landOn` (or the New line), by the app's scroll. */
-      landed,
+      arrived,
+      setArrived,
+      opening,
+      seekToEnd,
+      finishSeekToEnd,
       seekBefore,
       /** The landed message is tinted until this matches `landOn`. */
       landMarked: marked,

@@ -1373,11 +1373,14 @@ export function avalonSeqToMarkRead(input: {
 export const avalonUnreadToMark = (summary: { readonly unread: number } | undefined) =>
   summary === undefined ? null : summary.unread;
 
-/** Whether a refused mark may be retried: the reader came back online or back to the chat. */
+/** Whether a refused mark may be retried: the reader came back online, back to the chat, or back to its end. */
 export const avalonMarkReadRearms = (
-  was: { readonly connected: boolean; readonly focused: boolean },
-  now: { readonly connected: boolean; readonly focused: boolean },
-) => (now.connected && !was.connected) || (now.focused && !was.focused);
+  was: { readonly connected: boolean; readonly focused: boolean; readonly seesEnd?: boolean },
+  now: { readonly connected: boolean; readonly focused: boolean; readonly seesEnd?: boolean },
+) =>
+  (now.connected && !was.connected) ||
+  (now.focused && !was.focused) ||
+  (now.seesEnd === true && was.seesEnd === false);
 
 // Header
 

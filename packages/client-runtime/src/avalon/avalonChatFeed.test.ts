@@ -1612,6 +1612,18 @@ describe("avalonMarkReadRearms", () => {
     ["on reconnect", { connected: false, focused: true }, { connected: true, focused: true }, true],
     ["on refocus", { connected: true, focused: false }, { connected: true, focused: true }, true],
     [
+      "on returning to the end",
+      { connected: true, focused: true, seesEnd: false },
+      { connected: true, focused: true, seesEnd: true },
+      true,
+    ],
+    [
+      "not on leaving the end",
+      { connected: true, focused: true, seesEnd: true },
+      { connected: true, focused: true, seesEnd: false },
+      false,
+    ],
+    [
       "not on a disconnect",
       { connected: true, focused: true },
       { connected: false, focused: true },

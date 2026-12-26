@@ -34,6 +34,7 @@ import {
   avalonChatFeedView,
   avalonChatReads,
   avalonChatScreen,
+  avalonFeedOpening,
   avalonRecentCut,
   avalonRecentHidden,
   avalonRecentSince,
@@ -546,6 +547,81 @@ describe("avalonChatFeedView", () => {
       viewPosition: 0.3,
     });
     expect(feed({ newLine, landOn: "fixture-99" }).openRow).toBeNull();
+  });
+
+  it("holds avalonFeedOpening until an explicit target or New divider lands, and clears on undrawn, missing, or failed seeks", () => {
+    const newRow = { kind: "new-line" as const, key: "new-line", index: 1, viewPosition: 0.08 };
+    const landRow = { kind: "land" as const, key: "fixture-2", index: 1, viewPosition: 0.3 };
+
+    expect(
+      avalonFeedOpening(
+        { landPending: false, openRow: null },
+        { landOn: null, landed: null, pageFailed: false },
+      ),
+    ).toBe(false);
+
+    // Paging back for a target holds opening until loaded, failed, or missing.
+    expect(
+      avalonFeedOpening(
+        { landPending: true, openRow: null },
+        { landOn: "fixture-2", landed: null, pageFailed: false },
+      ),
+    ).toBe(true);
+    expect(
+      avalonFeedOpening(
+        { landPending: true, openRow: null },
+        { landOn: "fixture-2", landed: null, pageFailed: true },
+      ),
+    ).toBe(false);
+
+    // Undrawn target already in messages (landPending: false, openRow: null) does not hold opening.
+    const undrawn = {
+      ...messages[0]!,
+      messageId: "undrawn-action" as AvalonMessage["messageId"],
+      seq: 5,
+      kind: "widget_action" as const,
+    };
+    const undrawnView = feed({
+      live: { ...emptyAvalonChat, messages: [...messages, undrawn] },
+      landOn: "undrawn-action",
+    });
+    expect(undrawnView.landPending).toBe(false);
+    expect(undrawnView.openRow).toBeNull();
+    expect(
+      avalonFeedOpening(undrawnView, { landOn: "undrawn-action", landed: null, pageFailed: false }),
+    ).toBe(false);
+
+    // Loaded target and New divider hold opening until arrived; New never overrides an explicit target.
+    expect(
+      avalonFeedOpening(
+        { landPending: false, openRow: landRow },
+        { landOn: "fixture-2", landed: null, pageFailed: false },
+      ),
+    ).toBe(true);
+    expect(
+      avalonFeedOpening(
+        { landPending: false, openRow: landRow },
+        { landOn: "fixture-2", landed: "fixture-2", pageFailed: false },
+      ),
+    ).toBe(false);
+    expect(
+      avalonFeedOpening(
+        { landPending: false, openRow: newRow },
+        { landOn: null, landed: null, pageFailed: false },
+      ),
+    ).toBe(true);
+    expect(
+      avalonFeedOpening(
+        { landPending: false, openRow: newRow },
+        { landOn: null, landed: "new-line", pageFailed: false },
+      ),
+    ).toBe(false);
+    expect(
+      avalonFeedOpening(
+        { landPending: false, openRow: newRow },
+        { landOn: null, landed: "fixture-2", pageFailed: false },
+      ),
+    ).toBe(false);
   });
 
   it("follows the end until the reader scrolls away, then counts what they have not seen", () => {
