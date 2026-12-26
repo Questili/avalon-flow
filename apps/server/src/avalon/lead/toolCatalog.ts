@@ -40,7 +40,7 @@ export const avalonExposure = {
 } as const;
 
 export const TOOL_DISCOVERY_NOTE =
-  "For tools not loaded, call tool_search with the exact name or purpose, then tool_call with that name and arguments.";
+  "For tools not loaded, tool_search the exact name or purpose; once you have its result, tool_call that name with full arguments.";
 
 export const withCatalog = (instructions: string, index: string) =>
   index.length === 0
