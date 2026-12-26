@@ -1,11 +1,21 @@
-import type * as Effect from "effect/Effect";
-import type * as FileSystem from "effect/FileSystem";
-import type * as Path from "effect/Path";
-
 import type { ThreadId } from "@t3tools/contracts";
+import * as ConfigProvider from "effect/ConfigProvider";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import type * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import type * as Path from "effect/Path";
+import * as SqlClient from "effect/sql/SqlClient";
 
-import type { ServerConfig } from "../../../config.ts";
-import { type CompanyWork, workOfId } from "../sessionPolicy.ts";
+import * as ServerConfig from "../../../config.ts";
+import { AvalonServer, type Services as AvalonServices } from "../../AvalonServer.ts";
+import { avalonSecretVariables } from "../../claudeConfinement.testkit.ts";
+import { AvalonAgentSessionPolicy, type CompanyWork, workOfId } from "../sessionPolicy.ts";
+import { acpFake, antigravityFake } from "./providers/acp.testkit.ts";
+import { claudeFake } from "./providers/claude.testkit.ts";
+import { codexFake } from "./providers/codex.testkit.ts";
+import { openCodeFake } from "./providers/opencode.testkit.ts";
 
 /** `person`: the provider's own ask, shown to whoever watches the thread, as on any T3 thread. */
 export type Answer = "allowed" | "person" | { readonly refused: string | undefined };
@@ -65,9 +75,121 @@ export interface ProviderFake<Session extends Observed = Observed> {
     readonly model: string;
     /** The host's environment, Avalon's secrets included, as the provider would inherit it. */
     readonly environment: Readonly<Record<string, string>>;
-  }) => Effect.Effect<Session, never, ServerConfig | FileSystem.FileSystem | Path.Path>;
+    /** T3's browser tools are on, which is when Claude's subagents get a start hook. */
+    readonly browserTools?: boolean;
+  }) => Effect.Effect<
+    Session,
+    never,
+    ServerConfig.ServerConfig | FileSystem.FileSystem | Path.Path
+  >;
 }
 
 /** What `companyWork` answers for the fixture threads: by their ids, and one delegated task. */
 export const fixtureWork = (thread: ThreadId): CompanyWork =>
   thread === "task-from-lead" ? "task" : workOfId(thread);
+
+/** Every registered provider has a fake; a provider without one fails here, not in production. */
+export const FAKES: ReadonlyArray<ProviderFake> = [
+  claudeFake,
+  codexFake,
+  acpFake,
+  antigravityFake,
+  openCodeFake,
+];
+
+export const AGENT = "Tech lead";
+export const PINNED = "/avalon-home/avalon-tools/gh-pinned";
+export const host = {
+  PATH: "/usr/bin",
+  HOME: "/home/avalon",
+  KIRO_API_KEY: "kiro-sign-in",
+  ...Object.fromEntries(avalonSecretVariables.map((name) => [name, "secret"])),
+};
+
+/** Avalon's policy as `AgentSession` builds it, with the turn's state set by each case. */
+export const avalon = (
+  refusal: (thread: ThreadId) => string | undefined,
+  policy?: (thread: ThreadId) => Effect.Effect<string | undefined>,
+  onPlan?: () => void,
+  webRead?: (thread: ThreadId, host: string | undefined) => Effect.Effect<string | undefined>,
+  record?: AvalonAgentSessionPolicy["Service"]["recordRefusal"],
+  catalog?: string,
+  work?: AvalonAgentSessionPolicy["Service"]["work"],
+  sql?: SqlClient.SqlClient,
+) => {
+  const policies = Context.make(
+    AvalonAgentSessionPolicy,
+    AvalonAgentSessionPolicy.of({
+      ...(record === undefined ? {} : { recordRefusal: record }),
+      ...(catalog === undefined ? {} : { toolCatalog: () => Effect.succeed(catalog) }),
+      refusal: (thread) => policy?.(thread) ?? Effect.sync(() => refusal(thread)),
+      webSearch: webRead ?? ((thread) => Effect.sync(() => refusal(thread))),
+      work: (thread) =>
+        Effect.suspend(() => {
+          onPlan?.();
+          return work?.(thread) ?? Effect.succeed(fixtureWork(thread));
+        }),
+      toolDirectories: [PINNED],
+      agentName: () => Effect.succeed(AGENT),
+    }),
+  );
+  return Layer.succeed(AvalonServer, {
+    taskCardUpdater: Layer.empty,
+    services: Option.some(
+      (sql === undefined
+        ? policies
+        : Context.add(policies, SqlClient.SqlClient, sql)) as Context.Context<AvalonServices>,
+    ),
+    subscribeForViewer: Option.none(),
+  });
+};
+
+/** Opens a seat through the production planner and the provider's own descriptor. */
+export const open = <Session extends Observed>(
+  fake: ProviderFake<Session>,
+  thread: string,
+  options: {
+    readonly cwd?: (stateDir: string) => string;
+    readonly refusal?: (thread: ThreadId) => string | undefined;
+    /** Avalon's own check, run on a database, in place of `refusal`. */
+    readonly policy?: (thread: ThreadId) => Effect.Effect<string | undefined>;
+    readonly enabled?: boolean;
+    readonly model?: string;
+    readonly onPlan?: () => void;
+    readonly webRead?: Parameters<typeof avalon>[3];
+    readonly record?: Parameters<typeof avalon>[4];
+    readonly catalog?: string;
+    readonly work?: Parameters<typeof avalon>[6];
+    readonly sql?: SqlClient.SqlClient;
+    readonly browserTools?: boolean;
+  } = {},
+) =>
+  Effect.gen(function* () {
+    const { stateDir } = yield* ServerConfig.ServerConfig;
+    const cwd = options.cwd?.(stateDir) ?? `${stateDir}/kin/demo-a/memory-read`;
+    return yield* fake.open({
+      thread,
+      cwd,
+      model: options.model ?? fake.models[0] ?? "",
+      environment: host,
+      ...(options.browserTools === undefined ? {} : { browserTools: options.browserTools }),
+    });
+  }).pipe(
+    Effect.provide(
+      Layer.merge(
+        avalon(
+          options.refusal ?? (() => undefined),
+          options.policy,
+          options.onPlan,
+          options.webRead,
+          options.record,
+          options.catalog,
+          options.work,
+          options.sql,
+        ),
+        ConfigProvider.layer(
+          ConfigProvider.fromUnknown({ AVALON_ENABLED: options.enabled ?? true }),
+        ),
+      ),
+    ),
+  );
