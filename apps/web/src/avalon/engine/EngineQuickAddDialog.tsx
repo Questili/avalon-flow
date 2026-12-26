@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { avalonAdded } from "@t3tools/client-runtime/avalon/engine/added";
 import { avalonRowCurrency } from "@t3tools/client-runtime/avalon/engine/forms";
+import { useAvalonTaskAccess } from "@t3tools/client-runtime/avalon/engine/taskAccess";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
@@ -10,8 +11,11 @@ import { toastAvalonDone, toastAvalonUndo } from "../avalonUndoToast";
 import { useNowMinuteMs } from "../useAvalonClock";
 import { useAvalonHostAt } from "../useAvalonHost";
 import { useAvalonCompanyCountry, useAvalonHomeCurrency } from "../useAvalonCompany";
+import { useAvalonOwnerLevel } from "../useAvalonOwnerLevel";
 import { useAvalonWorkDirectory } from "../useAvalonWork";
+import { useAvalonTaskAccessCalls } from "./avalonEngineGovernHooks";
 import { ENGINE_UNDO_FOR, engineTakeBack, engineUndoPlace } from "./engineAddUndo";
+import { EngineGiveAccessDialog } from "./EngineGiveAccessDialog";
 import { LiveListRead, useAvalonEngineAct, type EngineHost } from "./engineHost";
 import { EngineFormDialog } from "./EngineFormDialog";
 import {
@@ -60,6 +64,7 @@ function EngineQuickAddDialog(props: { readonly request: AvalonEngineQuickAddReq
       return answer;
     },
     saves,
+    letIn: useAvalonTaskAccessCalls(target, useAvalonOwnerLevel(target.environmentId)),
     open: (row) => {
       closeAvalonEngineQuickAdd();
       if (row !== null) {
@@ -94,12 +99,16 @@ export function EngineQuickAddForm(props: {
   const m = useMessages();
   const currency = avalonRowCurrency(about) ?? host.currency;
   const place = engineUndoPlace(host);
+  const access = useAvalonTaskAccess(host.letIn, host.me);
+  const act: EngineHost["act"] = (commands, uploads, undoes) =>
+    access.save(commands, () => host.act(commands, uploads, undoes));
+  if (access.leaving) return <EngineGiveAccessDialog access={access} />;
 
   return (
     <EngineFormDialog
       can={can}
       row={undefined}
-      host={host}
+      host={{ ...host, act }}
       space={space}
       about={about}
       currency={currency}
@@ -120,7 +129,7 @@ export function EngineQuickAddForm(props: {
           place,
         });
       }}
-      onClose={props.onClose}
+      onClose={() => access.leave(props.onClose)}
     />
   );
 }

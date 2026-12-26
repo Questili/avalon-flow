@@ -1,5 +1,6 @@
 import type { AvalonClosedDays } from "@t3tools/client-runtime/avalon/avalonDays";
 import type { AvalonEngineAnswer } from "@t3tools/client-runtime/avalon/engine/act";
+import type { AvalonTaskAccessCalls } from "@t3tools/client-runtime/avalon/engine/taskAccess";
 import type { AvalonEngineListPlace } from "@t3tools/client-runtime/avalon/engine/hooks";
 import {
   AVALON_LIST_QUERY,
@@ -95,6 +96,8 @@ export interface EngineHost {
     /** The save they take back, by its `seq`. */
     undoes?: number,
   ) => Promise<AvalonEngineAnswer>;
+  /** Lets in whoever was just given a task and can't open it; a draft has none. */
+  readonly letIn?: AvalonTaskAccessCalls;
   /** The Space's own menu; a draft has none. */
   readonly Manage?: (
     props: EngineManagePartProps & {

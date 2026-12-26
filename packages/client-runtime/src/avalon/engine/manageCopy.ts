@@ -64,6 +64,12 @@ export const AVALON_ENGINE_MANAGE_COPY = {
   letThemDoMore: (name: string, space: string) => msg`Let ${{ name }} do more in ${{ space }}?`,
   letIn: msg({ context: "button, lets the picked person open a Space" })`Let in`,
   chooseRole: msg("Choose what they can do."),
+  /** An owner just gave a task to someone who can't open Tasks: over what the role gives. */
+  cantOpenTheirTask: (name: string, space: string, role: string) =>
+    msg`The task is saved, but ${{ name }} can't open ${{ space }} yet. ${{ role }} access lets them see and update their tasks.`,
+  giveAccess: msg({ context: "button, lets the picked people open a Space" })`Give access`,
+  notNow: msg({ context: "button, leaves this for later" })`Not now`,
+  canNowOpen: (name: string, space: string) => msg`${{ name }} can now open ${{ space }}`,
   as: msg({ context: "over the roles to choose from, for whoever is let in" })`As`,
   oneSpaceAtATime: msg("One Space at a time"),
   pauseDetail: msg(

@@ -24,7 +24,7 @@ import { EngineGonePage } from "./EngineGonePage";
 import { EngineAskPeople } from "./EngineAskPeople";
 import { EngineChange, useEngineChangeWaits, type EngineChangeProps } from "./EngineChange";
 import { EngineNewerOffer } from "./EngineNewerReady";
-import { useAvalonEngineNewer } from "./avalonEngineGovernHooks";
+import { useAvalonEngineNewer, useAvalonTaskAccessCalls } from "./avalonEngineGovernHooks";
 import { EngineManageMenu } from "./EngineManage";
 import { EngineWhatIPaid } from "./EngineWhatIPaid";
 import {
@@ -127,6 +127,7 @@ function ViewerPage(props: AvalonWorkTarget & Opening & { readonly viewer: strin
     },
     saved: () => setSaves((count) => count + 1),
     saves,
+    letIn: useAvalonTaskAccessCalls(target, owner),
     Manage: EngineManageMenu,
     WhatIPaid: EngineWhatIPaid,
     open: (row, how) => onOpen(row?.id ?? null, how),

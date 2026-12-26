@@ -37,6 +37,7 @@ import type { AvalonEngineHears } from "./live.ts";
 import { AVALON_ENGINE_MAIL_COPY } from "./mailCopy.ts";
 import type { AvalonOwnLinesHow } from "./ownStatement.ts";
 import { avalonRolesRead } from "./rolePeople.ts";
+import type { AvalonTaskAccessCalls } from "./taskAccess.ts";
 
 type Read<A> = Atom.Atom<AsyncResult.AsyncResult<A, unknown>>;
 const noOffer = Atom.make(AsyncResult.initial<AvalonEngineNewer, unknown>());
@@ -149,6 +150,38 @@ export function makeAvalonEngineGovernHooks<R, ER>(
     const people = avalonWorkReadState(useAtomValue(atom));
     const refresh = useAvalonReread(atom);
     return { people, refresh, ...useSettingRoles(target, refresh) };
+  }
+
+  /** What letting someone into Tasks reads and sends, for an owner who just gave them a task. */
+  function useAvalonTaskAccessCalls(
+    { environmentId, orgId }: AvalonScreenTarget,
+    owner: boolean,
+  ): AvalonTaskAccessCalls {
+    const may = useAtomValue(client.engineSetRoles.permissionAtom(environmentId));
+    const online = () => app.avalonHostConnected(environmentId);
+    return {
+      may: owner && may,
+      people: () =>
+        avalonListSend({
+          online,
+          send: () =>
+            runAvalonCommand(app.registry, client.enginePeopleNow, {
+              environmentId,
+              input: { orgId, space: "tasks" },
+            }),
+        }),
+      setRoles: async (read, [first, ...rest]) =>
+        first === undefined
+          ? { ok: true, value: null }
+          : avalonListSend({
+              online,
+              send: () =>
+                runAvalonCommand(app.registry, client.engineSetRoles, {
+                  environmentId,
+                  input: { orgId, read, changes: [first, ...rest] },
+                }),
+            }),
+    };
   }
 
   /**
@@ -601,6 +634,7 @@ export function makeAvalonEngineGovernHooks<R, ER>(
 
   return {
     useAvalonAskToOpen,
+    useAvalonTaskAccessCalls,
     useAvalonEnginePeople,
     useAvalonEnginePersonSpaces,
     useAvalonEngineRestore,

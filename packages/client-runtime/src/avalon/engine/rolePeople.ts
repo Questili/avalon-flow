@@ -1,4 +1,5 @@
 import type {
+  AvalonEngineCommand,
   AvalonEnginePeople,
   AvalonEngineRole,
   AvalonEngineRoleChange,
@@ -89,6 +90,49 @@ export const avalonRoleNeeds = (
       person === null ? need.everyone : need.people.includes(person),
     ),
   );
+/** Who a task was just given to, as it was added or as whose it is was changed; null for nobody. */
+export const avalonTaskAssignee = (commands: ReadonlyArray<AvalonEngineCommand>): string | null => {
+  for (const one of commands) {
+    const gives =
+      (one.do === "add" && one.kind === "tasks") ||
+      (one.do === "edit" && one.id.startsWith("tasks:"));
+    if (gives && typeof one.with.owner === "string") return one.with.owner;
+  }
+  return null;
+};
+
+/** Letting one teammate open a Space, ready for an owner to read and agree to. */
+export interface AvalonAccessOffer {
+  readonly person: AvalonEnginePeople["team"][number];
+  /** The Space, by name. */
+  readonly space: string;
+  readonly role: AvalonEngineRole;
+  /** What the role still wouldn't show them, because of another Space. */
+  readonly needs: ReadonlyArray<AvalonEngineRoleNeed>;
+  readonly read: ReturnType<typeof avalonRolesRead>;
+  readonly changes: ReadonlyArray<AvalonEngineRoleChange>;
+}
+/**
+ * The role a teammate who can't open this Space would ordinarily get. Null for anyone who isn't on
+ * the team or can open it already, and where no role is clearly the one to give.
+ */
+export const avalonAccessOffer = (
+  people: AvalonEnginePeople,
+  personId: string,
+): AvalonAccessOffer | null => {
+  const person = people.team.find((one) => one.id === personId);
+  if (person === undefined || avalonHasRole(people, personId)) return null;
+  const role = avalonRoleChosen(people, personId);
+  if (role === null) return null;
+  return {
+    person,
+    space: people.name,
+    role,
+    needs: avalonRoleNeeds(role, personId),
+    read: avalonRolesRead(people),
+    changes: avalonRoleChanges(role, personId, true),
+  };
+};
 export const avalonNeedSays = (need: AvalonEngineRoleNeed, name: string | null, m: M) => {
   const { follow, none, some = "", add } = need;
   if (none === undefined && some === "" && add !== undefined)

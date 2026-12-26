@@ -23,6 +23,7 @@ import { mayShowAgain } from "./mayShowAgain";
 
 export const {
   useAvalonAskToOpen,
+  useAvalonTaskAccessCalls,
   useAvalonEnginePeople,
   useAvalonEnginePersonSpaces,
   useAvalonEngineRestore,

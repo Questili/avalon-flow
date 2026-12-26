@@ -19,6 +19,7 @@ import {
   type AvalonStepUndo,
 } from "@t3tools/client-runtime/avalon/engine/many";
 import type { AvalonLanded } from "@t3tools/client-runtime/avalon/engine/tabHooks";
+import { useAvalonTaskAccess } from "@t3tools/client-runtime/avalon/engine/taskAccess";
 import type {
   AvalonAttachment,
   AvalonEngineCell,
@@ -39,6 +40,7 @@ import { closeAvalonUndo, toastAvalonDone, toastAvalonUndo } from "../avalonUndo
 import { ENGINE_UNDO_FOR, engineTakeBack, engineUndoPlace } from "./engineAddUndo";
 import { useEngineAhead, type EngineAhead } from "./engineAhead";
 import { EngineFormDialog, Refusal, type EngineFormBegun } from "./EngineFormDialog";
+import { EngineGiveAccessDialog } from "./EngineGiveAccessDialog";
 import type { EngineHost } from "./engineHost";
 import { manyCalls, stepNow } from "./engineManyCalls";
 
@@ -105,6 +107,7 @@ export function useEngineActs(input: {
   const [busy, setBusy] = useState<string | null>(null);
   const ahead = useEngineAhead(host);
   const place = engineUndoPlace(host);
+  const access = useAvalonTaskAccess(host.letIn, host.me);
 
   const { page } = input;
   const may = host.online && host.may && host.made !== true && !page.space.paused;
@@ -323,6 +326,7 @@ export function useEngineActs(input: {
     if (isShown === undefined) setBusy(null);
     ownSaved(commands, answer);
     saved(answer, commands, row, ran);
+    void access.saved(answer, commands);
     if (answer._tag === "refused" && !(typed !== undefined && askWhole(row, 1, { typed, answer })))
       setRefused({ title: row.title, answer: avalonRefusal(answer, undefined, m) });
     if (answer._tag === "unsent") toastAvalonDone("", answer.say);
@@ -381,6 +385,12 @@ export function useEngineActs(input: {
     ask({ can, row, says });
     return true;
   };
+  const formAct: EngineHost["act"] = async (commands, uploads, undoes) => {
+    const send = asking?.can.adds === undefined ? host.act : act;
+    const answer = await send(commands, uploads, undoes);
+    void access.saved(answer, commands);
+    return answer;
+  };
   const dialog = (
     <>
       {asking === null ? null : (
@@ -388,7 +398,7 @@ export function useEngineActs(input: {
           key={`${asking.can.id}:${asking.row?.id ?? ""}:${asking.begun === undefined ? "" : "whole"}`}
           can={asking.can}
           row={asking.row}
-          host={asking.can.adds === undefined ? host : { ...host, act }}
+          host={{ ...host, act: formAct }}
           idle={asking.row !== undefined && avalonActIdle(asking.can, stageOf(asking.row))}
           space={input.space}
           about={input.about}
@@ -402,6 +412,8 @@ export function useEngineActs(input: {
           onClose={() => setAsking(null)}
         />
       )}
+      {/* Asked once the form is gone: it may stay for another. */}
+      {asking === null ? <EngineGiveAccessDialog access={access} /> : null}
       {refused === null ? null : (
         <AvalonSettingsDialog title={refused.title} onClose={() => setRefused(null)}>
           <Refusal
