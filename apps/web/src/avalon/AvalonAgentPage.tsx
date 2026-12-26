@@ -163,7 +163,9 @@ export function AvalonAgentSettingsPage(props: {
             {...props.target}
             activeAgents={props.activeAgents}
             onClose={() => {}}
-            onOpenSettings={(section, find) => openAvalonSettingsOver(history, section, find)}
+            onOpenSettings={(section, find) =>
+              openAvalonSettingsOver(history, section, find, props.name)
+            }
           />
         </AvalonAgentLook>
       </AvalonSettingsPage>

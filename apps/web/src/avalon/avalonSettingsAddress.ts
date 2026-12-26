@@ -32,6 +32,8 @@ declare module "@tanstack/react-router" {
     avalonSettingsPushed?: boolean;
     /** How many entries, one per subpage or profile, Settings has opened over the one it was opened on. */
     avalonSettingsSteps?: number;
+    /** The subpage this section was opened over, for its header's Back arrow. */
+    avalonSettingsBackTo?: string | undefined;
   }
 }
 
@@ -140,15 +142,16 @@ export function openAvalonSettings(
       ...state,
       avalonSettingsPushed: true,
       avalonSettingsSteps: 0,
+      avalonSettingsBackTo: undefined,
     });
     return openSubpage();
   }
   // From one section to another keeps the one step back to the page underneath.
   pastAvalonSubpages(history, () => {
-    history.replace(
-      avalonSettingsHref(hereIn(history), section, onSection),
-      history.location.state,
-    );
+    history.replace(avalonSettingsHref(hereIn(history), section, onSection), {
+      ...history.location.state,
+      avalonSettingsBackTo: undefined,
+    });
     openSubpage();
   });
 }
@@ -161,6 +164,7 @@ function openAvalonSettingsSubpage(history: RouterHistory, open: string, at?: st
   history.push(avalonSettingsHref(hereIn(history), section, { open, at }), {
     ...history.location.state,
     avalonSettingsSteps: stepsIn(history) + 1,
+    avalonSettingsBackTo: undefined,
   });
 }
 
@@ -200,10 +204,12 @@ export function openAvalonSettingsOver(
   history: RouterHistory,
   section: string,
   find?: string,
+  backTo?: string,
 ): void {
   history.push(avalonSettingsHref(hereIn(history), section, { find }), {
     ...history.location.state,
     avalonSettingsSteps: stepsIn(history) + 1,
+    avalonSettingsBackTo: backTo,
   });
 }
 
@@ -223,7 +229,12 @@ export function openAvalonSettingsInstead(
   const rest = params.toString();
   history.push(
     avalonSettingsHref(`${pathname}${rest === "" ? "" : `?${rest}`}${hash}`, section, { find }),
-    { ...state, avalonSettingsPushed: true, avalonSettingsSteps: 0 },
+    {
+      ...state,
+      avalonSettingsPushed: true,
+      avalonSettingsSteps: 0,
+      avalonSettingsBackTo: undefined,
+    },
   );
 }
 

@@ -152,6 +152,7 @@ function AvalonSettingsModal(props: {
   readonly section: string;
 }) {
   const { target } = props;
+  const gt = useGT();
   const m = useMessages();
   const router = useRouter();
   const reach = useAvalonSettingsReach();
@@ -167,6 +168,9 @@ function AvalonSettingsModal(props: {
   const [visit, setVisit] = useState({ at, count: 0 });
   if (at !== visit.at) setVisit({ at, count: at === "" ? visit.count : visit.count + 1 });
   const { open } = useAvalonSettingsSubpage();
+  const backTo = useLocation({
+    select: (location) => location.state.avalonSettingsBackTo ?? null,
+  });
   // A list holds only its items, so what is open is added to the trail's own list.
   const [heading, setHeading] = useState<HTMLElement | null>(null);
   // A page found by name, until its own name is on screen to take focus.
@@ -230,6 +234,17 @@ function AvalonSettingsModal(props: {
           >
             <ArrowLeftIcon />
           </Button>
+          {backTo !== null && open === "" ? (
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              data-avalon-settings-back
+              aria-label={gt`Back to ${{ place: backTo }}`}
+              onClick={() => router.history.back()}
+            >
+              <ArrowLeftIcon />
+            </Button>
+          ) : null}
           <span ref={setBackSlot} className="contents" />
           <WorkspaceBreadcrumb ariaLabel={AVALON_SETTINGS_TITLE}>
             <WorkspaceBreadcrumbItem>

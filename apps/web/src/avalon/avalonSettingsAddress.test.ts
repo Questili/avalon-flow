@@ -9,6 +9,7 @@ import {
   avalonMovedSettingsSearch,
   openAvalonSettings,
   openAvalonSettingsInstead,
+  openAvalonSettingsOver,
 } from "./avalonSettingsAddress";
 
 describe("openAvalonSettingsInstead", () => {
@@ -105,6 +106,24 @@ describe("a subpage of Settings in the address", () => {
     openAvalonSettings(history, "connections", { open: "mail-rules" });
     openAvalonSettings(history, "connections");
     expect(here()).toBe("/avalon/chat?settings=connections");
+    history.back();
+    expect(here()).toBe("/avalon/chat");
+  });
+
+  it("remembers the subpage name when another section opens over it, and clears it on section switches", () => {
+    const { history, here } = at("/avalon/chat");
+    openAvalonSettings(history, "agents", { open: "chief" });
+    openAvalonSettingsOver(history, "memory", "Chief of staff", "Chief of staff");
+    expect(here()).toBe("/avalon/chat?settings=memory&find=Chief+of+staff");
+    expect(history.location.state.avalonSettingsBackTo).toBe("Chief of staff");
+    history.back();
+    expect(here()).toBe("/avalon/chat?settings=agents&open=chief");
+    expect(history.location.state.avalonSettingsBackTo).toBeUndefined();
+
+    openAvalonSettingsOver(history, "memory", "Chief of staff", "Chief of staff");
+    openAvalonSettings(history, "team");
+    expect(here()).toBe("/avalon/chat?settings=team");
+    expect(history.location.state.avalonSettingsBackTo).toBeUndefined();
     history.back();
     expect(here()).toBe("/avalon/chat");
   });
