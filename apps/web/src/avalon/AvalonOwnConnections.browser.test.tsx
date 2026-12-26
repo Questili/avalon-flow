@@ -104,8 +104,30 @@ import "~/index.css";
 import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { AvalonOwnConnections, AvalonTeammatesConnections } from "./AvalonOwnConnections";
+import { useAvalonSettingsSubpage } from "./avalonSettingsAddress";
+import { AvalonOwnSubpage } from "./settings/AvalonOwnSubpage";
 
 const target = { environmentId: "env-1" as never, orgId: "org-1" as never };
+
+/** The list, and one connection's own page at its address, as Connections draws them. */
+function Own() {
+  const subpage = useAvalonSettingsSubpage();
+  return (
+    <AvalonOwnSubpage
+      target={target}
+      id={subpage.open}
+      onBack={() => subpage.leave()}
+      otherwise={<AvalonOwnConnections {...target} onOpen={(id) => subpage.enter(id)} />}
+    />
+  );
+}
+const own = () =>
+  render(
+    <AppAtomRegistryProvider>
+      <Own />
+    </AppAtomRegistryProvider>,
+    { router: "/avalon?settings=connections" },
+  );
 const reset = () => {
   host.mine = [];
   host.added = [];
@@ -118,11 +140,7 @@ const reset = () => {
 describe("Your own connections", () => {
   it("adds one with a key, replaces its key and removes it", async () => {
     reset();
-    await using _screen = await render(
-      <AppAtomRegistryProvider>
-        <AvalonOwnConnections {...target} />
-      </AppAtomRegistryProvider>,
-    );
+    await using _screen = await own();
     await expect
       .element(page.getByText("Connect a service of your own", { exact: false }))
       .toBeVisible();
@@ -143,6 +161,9 @@ describe("Your own connections", () => {
     expect(document.body.textContent).not.toContain("phx_INVENTED_zoyas_key");
 
     expect(page.getByRole("switch").elements()).toHaveLength(0);
+    // The list only opens it: its key and Remove are on its own page.
+    expect(page.getByRole("button", { name: "Remove" }).elements()).toHaveLength(0);
+    await userEvent.click(page.getByRole("button", { name: /PostHog/ }));
 
     await userEvent.click(page.getByRole("button", { name: "Replace key" }));
     await userEvent.type(page.getByLabelText("Key"), "phx_INVENTED_new_key");
@@ -164,15 +185,12 @@ describe("Your own connections", () => {
     await expect.element(page.getByText("Remove PostHog?")).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Remove" }).last());
     expect(host.removed).toEqual(["conn-own"]);
+    await expect.element(page.getByRole("button", { name: "Add a connection" })).toBeVisible();
   });
 
   it("adds a server of one's own that needs no key, which has no key to replace", async () => {
     reset();
-    await using _screen = await render(
-      <AppAtomRegistryProvider>
-        <AvalonOwnConnections {...target} />
-      </AppAtomRegistryProvider>,
-    );
+    await using _screen = await own();
     await userEvent.click(page.getByRole("button", { name: "Add a connection" }));
     await userEvent.click(page.getByRole("combobox", { name: "Service" }));
     await userEvent.click(page.getByRole("option", { name: "Another service", exact: true }));
@@ -183,6 +201,8 @@ describe("Your own connections", () => {
     expect(host.added[0]).toMatchObject({ service: "custom", auth: "none" });
     expect(host.added[0]!["key"]).toBeUndefined();
     await expect.element(page.getByText("Notes (Zoya)")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: /Notes \(Zoya\)/ }));
+    await expect.element(page.getByRole("button", { name: "Remove" })).toBeVisible();
     expect(page.getByRole("button", { name: "Replace key" }).elements()).toHaveLength(0);
   });
 

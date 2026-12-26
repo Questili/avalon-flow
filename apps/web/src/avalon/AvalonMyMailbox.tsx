@@ -1,5 +1,6 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import {
+  AVALON_MAIL_COPY as MAIL,
   AVALON_MY_MAILBOX_COPY as COPY,
   avalonMyMailboxes,
   avalonMyMailboxLine,
@@ -34,6 +35,7 @@ import { useAvalonMe } from "./useAvalonMe";
 import {
   AvalonSettingsLoadFailed,
   AvalonSettingsLoading,
+  AvalonSettingsPage,
   AvalonSettingsRow,
   AvalonSettingsSection,
   AvalonSettingsStatus,
@@ -41,21 +43,16 @@ import {
 
 type Target = { readonly environmentId: EnvironmentId; readonly orgId: AvalonOrgId };
 
-/**
- * Settings › Connections › Your mailbox, for everyone: connect your own Google or Microsoft mail,
- * see which address is connected, sign in again, disconnect. Nobody else's is shown here.
- */
-export function AvalonMyMailbox(
-  props: Target & {
-    readonly title?: string;
-    /** What a first one is wanted for, where it is asked for. */
-    readonly purpose?: string;
-  },
-) {
-  const gt = useGT();
+interface Waiting {
+  readonly host: string;
+  readonly url: string;
+  readonly signInId: string;
+  readonly popup: Window | null;
+}
+
+/** The reader's own mailboxes and what they may do with one: sign in, give it away, disconnect. */
+function useOwnMailboxes({ environmentId, orgId }: Target) {
   const m = useMessages();
-  const title = props.title ?? m(COPY.title);
-  const { environmentId, orgId } = props;
   const atom = avalonClient.myMailbox({ environmentId, input: { orgId } });
   const result = useAtomValue(atom);
   const reload = useAtomRefresh(atom);
@@ -64,30 +61,10 @@ export function AvalonMyMailbox(
   const finish = useAtomCommand(avalonClient.myMailboxSignInFinish, { reportFailure: false });
   const remove = useAtomCommand(avalonClient.myMailboxRemove, { reportFailure: false });
   const move = useAtomCommand(avalonClient.mailboxMove, { reportFailure: false });
-  const canMove = useAtomValue(avalonClient.mailboxMove.permissionAtom(environmentId));
-  const viewer = useAtomValue(avalonAccessAtom(connectionAtomRuntime, environmentId));
-  const [moving, setMoving] = useState<AvalonOwnMailbox | null>(null);
-  const [disconnecting, setDisconnecting] = useState<AvalonOwnMailbox | null>(null);
-  const [waiting, setWaiting] = useState<{
-    host: string;
-    url: string;
-    signInId: string;
-    popup: Window | null;
-  } | null>(null);
+  const [waiting, setWaiting] = useState<Waiting | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  if (view === null)
-    return (
-      <AvalonSettingsSection title={title}>
-        {AsyncResult.isFailure(result) ? (
-          <AvalonSettingsLoadFailed onRetry={reload}>{m(COPY.loadFailed)}</AvalonSettingsLoadFailed>
-        ) : (
-          <AvalonSettingsLoading />
-        )}
-      </AvalonSettingsSection>
-    );
-  const line = avalonMyMailboxLine(view, m);
-  const all = avalonMyMailboxes(view);
+  const all = view === null ? [] : avalonMyMailboxes(view);
   /** A first mailbox, another beside those connected, or one of them again. */
   const signIn = async (service: AvalonConnectionPreset, again?: AvalonConnectionId) => {
     setBusy(true);
@@ -126,28 +103,134 @@ export function AvalonMyMailbox(
     setProblem(null);
     const done = await remove({ environmentId, input: { orgId, connectionId } });
     setBusy(false);
-    if (!AsyncResult.isSuccess(done))
+    if (!AsyncResult.isSuccess(done)) {
       setProblem(avalonFailureText(done, m(COPY.disconnectFailed), undefined, m));
+      return false;
+    }
     // A member's screen hears no "connections" refresh, so it reads its own list again.
-    else reload();
+    reload();
+    return true;
   };
   const giveToCompany = async (connectionId: AvalonConnectionId) => {
     setBusy(true);
     setProblem(null);
     const done = await move({ environmentId, input: { orgId, connectionId, to: "company" } });
     setBusy(false);
-    if (!AsyncResult.isSuccess(done))
-      setProblem(avalonFailureText(done, m(COPY.moveFailed), undefined, m));
+    if (AsyncResult.isSuccess(done)) return true;
+    setProblem(avalonFailureText(done, m(COPY.moveFailed), undefined, m));
+    return false;
   };
+  const signingIn =
+    waiting === null || view === null ? null : (
+      <div className="px-4 py-3">
+        <SignInWaiting
+          host={waiting.host}
+          authorizationUrl={waiting.url}
+          signInAddress={view.signInAddress}
+          signInId={waiting.signInId}
+          popup={waiting.popup}
+          onFinish={async (response) => {
+            const done = await finish({ environmentId, input: { orgId, response } });
+            if (!AsyncResult.isSuccess(done))
+              return avalonFailureText(done, m(COPY.signInFinishFailed), undefined, m);
+            setWaiting(null);
+            reload();
+            return null;
+          }}
+        />
+      </div>
+    );
+  return {
+    view,
+    all,
+    failed: AsyncResult.isFailure(result),
+    reload,
+    busy,
+    problem,
+    signIn,
+    /** The open sign-in, drawn at the end of the section it was started from. */
+    signingIn,
+    disconnect,
+    giveToCompany,
+  };
+}
+
+const lapsedMailbox = (mailbox: AvalonOwnMailbox) =>
+  mailbox.state === "needs_sign_in" || mailbox.needsSignInToSend === true;
+
+/** Asks before one of the reader's own mailboxes is disconnected. */
+function DisconnectOwn(props: {
+  readonly mailbox: AvalonOwnMailbox | null;
+  readonly onConfirm: (connectionId: AvalonConnectionId) => void;
+  readonly onClose: () => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const { mailbox } = props;
+  return (
+    <AvalonConfirm
+      ask={
+        mailbox === null
+          ? null
+          : {
+              title: gt`Disconnect ${{ account: mailbox.account ?? m(COPY.title) }}?`,
+              detail: gt`Avalon Flow will stop reading and sending mail with this mailbox until you connect it again.`,
+              action: m(COPY.disconnect),
+              destructive: true,
+            }
+      }
+      onConfirm={() => {
+        if (mailbox !== null) props.onConfirm(mailbox.connectionId);
+      }}
+      onClose={props.onClose}
+    />
+  );
+}
+
+/**
+ * Settings › Connections › Your mailbox, for everyone: connect your own Google or Microsoft mail,
+ * see which address is connected, sign in again. Nobody else's is shown here.
+ */
+export function AvalonMyMailbox(
+  props: Target & {
+    readonly title?: string;
+    /** What a first one is wanted for, where it is asked for. */
+    readonly purpose?: string;
+    /** Opens a mailbox's own page; without one, as beside a Space, its row disconnects it. */
+    readonly onOpen?: (connectionId: AvalonConnectionId) => void;
+  },
+) {
+  const m = useMessages();
+  const title = props.title ?? m(COPY.title);
+  const { environmentId, onOpen } = props;
+  const own = useOwnMailboxes(props);
+  const { view, all, busy, signIn } = own;
+  const viewer = useAtomValue(avalonAccessAtom(connectionAtomRuntime, environmentId));
+  const [disconnecting, setDisconnecting] = useState<AvalonOwnMailbox | null>(null);
+  if (view === null)
+    return (
+      <AvalonSettingsSection title={title}>
+        {own.failed ? (
+          <AvalonSettingsLoadFailed onRetry={own.reload}>
+            {m(COPY.loadFailed)}
+          </AvalonSettingsLoadFailed>
+        ) : (
+          <AvalonSettingsLoading />
+        )}
+      </AvalonSettingsSection>
+    );
+  const line = avalonMyMailboxLine(view, m);
   return (
     <AvalonSettingsSection
       title={title}
       description={
         all.length === 0
           ? (props.purpose ?? line.text)
-          : `${line.text} ${avalonOwnMailboxReads(viewer, all.length, m)}`
+          : onOpen === undefined
+            ? `${line.text} ${avalonOwnMailboxReads(viewer, all.length, m)}`
+            : line.text
       }
-      problem={problem}
+      problem={own.problem}
       action={
         all.length === 0 ? undefined : (
           <Menu>
@@ -201,44 +284,27 @@ export function AvalonMyMailbox(
             );
           })
         : all.map((mailbox) => {
-            const lapsed = mailbox.state === "needs_sign_in" || mailbox.needsSignInToSend === true;
             const brand = avalonConnectionBrandKind(mailbox.preset);
+            const address = mailbox.account ?? m(COPY.title);
+            const { preset } = mailbox;
             return (
               <AvalonSettingsRow
                 key={mailbox.connectionId}
                 stack
                 leading={brand === null ? undefined : <AvalonConnectionIcon service={brand} />}
-                title={mailbox.account ?? m(COPY.title)}
+                title={address}
                 detail={m(COPY.yours)}
-                status={
-                  lapsed ? (
-                    <AvalonSettingsStatus tone="attention">
-                      {m(COPY.signInAgain)}
-                    </AvalonSettingsStatus>
-                  ) : null
-                }
                 control={
-                  <div className="flex flex-wrap gap-1">
-                    {lapsed && mailbox.preset !== null ? (
-                      <Button
-                        size="xs"
-                        variant="outline"
-                        disabled={busy}
-                        onClick={() => void signIn(mailbox.preset!, mailbox.connectionId)}
-                      >
-                        {m(COPY.signInAgain)}
-                      </Button>
-                    ) : null}
-                    {canMove ? (
-                      <Button
-                        size="xs"
-                        variant="outline"
-                        disabled={busy}
-                        onClick={() => setMoving(mailbox)}
-                      >
-                        {m(COPY.makeCompanys)}
-                      </Button>
-                    ) : null}
+                  lapsedMailbox(mailbox) && preset !== null ? (
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => void signIn(preset, mailbox.connectionId)}
+                    >
+                      {m(COPY.signInAgain)}
+                    </Button>
+                  ) : onOpen === undefined ? (
                     <Button
                       size="xs"
                       variant="ghost"
@@ -247,62 +313,118 @@ export function AvalonMyMailbox(
                     >
                       {m(COPY.disconnect)}
                     </Button>
-                  </div>
+                  ) : null
                 }
+                {...(onOpen === undefined
+                  ? {}
+                  : {
+                      openLabel: `${m(MAIL.open)}: ${address}`,
+                      onOpen: () => onOpen(mailbox.connectionId),
+                    })}
               />
             );
           })}
+      <DisconnectOwn
+        mailbox={disconnecting}
+        onConfirm={(connectionId) => void own.disconnect(connectionId)}
+        onClose={() => setDisconnecting(null)}
+      />
+      {own.signingIn}
+    </AvalonSettingsSection>
+  );
+}
+
+/** One of the reader's own mailboxes: who reads it, then signing in again, giving it to the company, and Disconnect. */
+export function AvalonOwnMailboxPage(
+  props: Target & {
+    readonly mailbox: AvalonOwnMailbox;
+    /** It is no longer the reader's own: disconnected, or the company's now. */
+    readonly onGone: () => void;
+  },
+) {
+  const gt = useGT();
+  const m = useMessages();
+  const { environmentId, mailbox, onGone } = props;
+  const { connectionId, preset } = mailbox;
+  const own = useOwnMailboxes(props);
+  const canMove = useAtomValue(avalonClient.mailboxMove.permissionAtom(environmentId));
+  const viewer = useAtomValue(avalonAccessAtom(connectionAtomRuntime, environmentId));
+  const [asking, setAsking] = useState<"move" | "disconnect" | null>(null);
+  const settle = async (done: Promise<boolean>) => {
+    if (await done) onGone();
+  };
+  return (
+    <AvalonSettingsPage purpose={avalonOwnMailboxReads(viewer, 1, m)}>
+      <AvalonSettingsSection problem={own.problem}>
+        {lapsedMailbox(mailbox) && preset !== null ? (
+          <AvalonSettingsRow
+            title={m(MAIL.signInTitle)}
+            wrap
+            detail={m(MAIL.signInLapsed)}
+            control={
+              <Button
+                size="sm"
+                disabled={own.busy}
+                onClick={() => void own.signIn(preset, connectionId)}
+              >
+                {m(COPY.signInAgain)}
+              </Button>
+            }
+          />
+        ) : null}
+        {own.signingIn}
+        {canMove ? (
+          <AvalonSettingsRow
+            title={m(COPY.makeCompanys)}
+            wrap
+            detail={gt`The company's agents can read it, and an owner confirms what goes from it.`}
+            control={
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={own.busy}
+                onClick={() => setAsking("move")}
+              >
+                {m(COPY.makeCompanysAction)}
+              </Button>
+            }
+          />
+        ) : null}
+        <AvalonSettingsRow
+          title={gt`Disconnect this mailbox`}
+          wrap
+          detail={gt`Avalon Flow stops reading and sending mail with it.`}
+          control={
+            <Button
+              size="sm"
+              variant="destructive-outline"
+              disabled={own.busy}
+              onClick={() => setAsking("disconnect")}
+            >
+              {m(COPY.disconnect)}
+            </Button>
+          }
+        />
+      </AvalonSettingsSection>
       <AvalonConfirm
         ask={
-          moving === null
+          asking !== "move"
             ? null
             : {
-                title: COPY.makeCompanysTitle(moving.account ?? m(COPY.title), m),
+                title: COPY.makeCompanysTitle(mailbox.account ?? m(COPY.title), m),
                 detail: m(COPY.makeCompanysDetail),
                 action: m(COPY.makeCompanysAction),
               }
         }
-        onConfirm={() => {
-          if (moving !== null) void giveToCompany(moving.connectionId);
-        }}
-        onClose={() => setMoving(null)}
+        onConfirm={() => void settle(own.giveToCompany(connectionId))}
+        onClose={() => setAsking(null)}
       />
-      <AvalonConfirm
-        ask={
-          disconnecting === null
-            ? null
-            : {
-                title: gt`Disconnect ${{ account: disconnecting.account ?? m(COPY.title) }}?`,
-                detail: gt`Avalon Flow will stop reading and sending mail with this mailbox until you connect it again.`,
-                action: m(COPY.disconnect),
-                destructive: true,
-              }
-        }
-        onConfirm={() => {
-          if (disconnecting !== null) void disconnect(disconnecting.connectionId);
-        }}
-        onClose={() => setDisconnecting(null)}
+      <DisconnectOwn
+        mailbox={asking === "disconnect" ? mailbox : null}
+        onConfirm={() => void settle(own.disconnect(connectionId))}
+        onClose={() => setAsking(null)}
       />
-      {waiting === null ? null : (
-        <div className="px-4 py-3">
-          <SignInWaiting
-            host={waiting.host}
-            authorizationUrl={waiting.url}
-            signInAddress={view.signInAddress}
-            signInId={waiting.signInId}
-            popup={waiting.popup}
-            onFinish={async (response) => {
-              const done = await finish({ environmentId, input: { orgId, response } });
-              if (!AsyncResult.isSuccess(done))
-                return avalonFailureText(done, m(COPY.signInFinishFailed), undefined, m);
-              setWaiting(null);
-              reload();
-              return null;
-            }}
-          />
-        </div>
-      )}
-    </AvalonSettingsSection>
+    </AvalonSettingsPage>
   );
 }
 

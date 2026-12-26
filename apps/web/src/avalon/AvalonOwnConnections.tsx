@@ -2,7 +2,7 @@ import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import {
   AVALON_CONNECTIONS_COPY,
-  AVALON_MAIL_COPY,
+  AVALON_MAIL_COPY as MAIL,
   avalonConnectionAddCheck,
   avalonServiceChoices,
 } from "@t3tools/client-runtime/avalon/avalonConnections";
@@ -14,6 +14,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonOwnConnections";
 import {
   AvalonConnectionKey,
+  type AvalonConnectionId,
   type EnvironmentId,
   type AvalonOrgId,
   type AvalonOwnKeyConnection,
@@ -37,6 +38,7 @@ import {
   AvalonSettingsEmpty,
   AvalonSettingsLoadFailed,
   AvalonSettingsLoading,
+  AvalonSettingsPage,
   AvalonSettingsRow,
   AvalonSettingsSection,
 } from "./settings/AvalonSettingsLayout";
@@ -49,7 +51,12 @@ const makeKey = Schema.decodeSync(AvalonConnectionKey);
  * Settings → Connections › Your own connections, for everyone: a service connected as their own,
  * which only their agents use, in their own chat. Nobody else's is shown here.
  */
-export function AvalonOwnConnections(props: Target) {
+export function AvalonOwnConnections(
+  props: Target & {
+    /** Opens a connection's own page, which holds its key and Remove. */
+    readonly onOpen: (connectionId: AvalonConnectionId) => void;
+  },
+) {
   const m = useMessages();
   const { environmentId, orgId } = props;
   const atom = avalonClient.myMailbox({ environmentId, input: { orgId } });
@@ -57,13 +64,7 @@ export function AvalonOwnConnections(props: Target) {
   const reload = useAtomRefresh(atom);
   const view = Option.getOrNull(AsyncResult.value(result));
   const add = useAtomCommand(avalonClient.myConnectionAdd, { reportFailure: false });
-  const setKey = useAtomCommand(avalonClient.myConnectionSetKey, { reportFailure: false });
-  const remove = useAtomCommand(avalonClient.myMailboxRemove, { reportFailure: false });
   const [adding, setAdding] = useState(false);
-  const [rekeying, setRekeying] = useState<AvalonOwnKeyConnection | null>(null);
-  const [removing, setRemoving] = useState<AvalonOwnKeyConnection | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
   const title = m(COPY.title);
   if (view === null)
     return (
@@ -79,29 +80,12 @@ export function AvalonOwnConnections(props: Target) {
   if (view.keyConnections === undefined) return null;
   const connections = view.keyConnections;
   const services = avalonServiceChoices(view.keyServices ?? [], view.moreServices);
-  /** One change, then the list again: a teammate's screen hears no "connections" refresh. */
-  const change = async (
-    sent: Promise<AsyncResult.AsyncResult<unknown, unknown>>,
-    failed: string,
-  ) => {
-    setBusy(true);
-    setProblem(null);
-    const done = await sent;
-    setBusy(false);
-    reload();
-    if (AsyncResult.isSuccess(done)) return null;
-    const text = avalonFailureText(done, failed, undefined, m);
-    setProblem(text);
-    return text;
-  };
   return (
     <AvalonSettingsSection
       title={title}
-      description={connections.length === 0 ? undefined : m(COPY.reads)}
-      problem={problem}
       action={
         services.length === 0 ? undefined : (
-          <Button size="xs" variant="outline" disabled={busy} onClick={() => setAdding(true)}>
+          <Button size="xs" variant="outline" onClick={() => setAdding(true)}>
             <PlusIcon />
             {m(COPY.add)}
           </Button>
@@ -114,31 +98,10 @@ export function AvalonOwnConnections(props: Target) {
         connections.map((connection) => (
           <AvalonSettingsRow
             key={connection.connectionId}
-            stack
             title={connection.label}
             detail={avalonOwnConnectionDetail(connection, m)}
-            control={
-              <div className="flex flex-wrap items-center gap-2">
-                {connection.keyed ? (
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() => setRekeying(connection)}
-                  >
-                    {m(COPY.replaceKey)}
-                  </Button>
-                ) : null}
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={() => setRemoving(connection)}
-                >
-                  {m(COPY.remove)}
-                </Button>
-              </div>
-            }
+            openLabel={`${m(MAIL.open)}: ${connection.label}`}
+            onOpen={() => props.onOpen(connection.connectionId)}
           />
         ))
       )}
@@ -164,42 +127,105 @@ export function AvalonOwnConnections(props: Target) {
           onAdded={() => setAdding(false)}
         />
       ) : null}
-      {rekeying === null ? null : (
+    </AvalonSettingsSection>
+  );
+}
+
+/** One of the reader's own connections: who uses it, its key to replace, and Remove last. */
+export function AvalonOwnConnectionPage(
+  props: Target & {
+    readonly connection: AvalonOwnKeyConnection;
+    readonly onRemoved: () => void;
+  },
+) {
+  const m = useMessages();
+  const { environmentId, orgId, connection } = props;
+  const { connectionId } = connection;
+  const reload = useAtomRefresh(avalonClient.myMailbox({ environmentId, input: { orgId } }));
+  const setKey = useAtomCommand(avalonClient.myConnectionSetKey, { reportFailure: false });
+  const remove = useAtomCommand(avalonClient.myMailboxRemove, { reportFailure: false });
+  const [open, setOpen] = useState<"key" | "remove" | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  /** One change, then the list again: a teammate's screen hears no "connections" refresh. */
+  const change = async (
+    sent: Promise<AsyncResult.AsyncResult<unknown, unknown>>,
+    failed: string,
+  ) => {
+    setBusy(true);
+    setProblem(null);
+    const done = await sent;
+    setBusy(false);
+    reload();
+    if (AsyncResult.isSuccess(done)) return null;
+    const text = avalonFailureText(done, failed, undefined, m);
+    setProblem(text);
+    return text;
+  };
+  return (
+    <AvalonSettingsPage purpose={m(COPY.reads)}>
+      <AvalonSettingsSection problem={problem}>
+        {connection.keyed ? (
+          <AvalonSettingsRow
+            title={m(AVALON_CONNECTIONS_COPY.keyLabel)}
+            wrap
+            detail={m(MAIL.keyDetail)}
+            openLabel={m(COPY.replaceKey)}
+            onOpen={() => {
+              if (!busy) setOpen("key");
+            }}
+          />
+        ) : null}
+        <AvalonSettingsRow
+          title={m(MAIL.removeService)}
+          wrap
+          detail={m(MAIL.removeRowDetail)}
+          control={
+            <Button
+              size="sm"
+              variant="destructive-outline"
+              disabled={busy}
+              onClick={() => setOpen("remove")}
+            >
+              {m(COPY.remove)}
+            </Button>
+          }
+        />
+      </AvalonSettingsSection>
+      {open === "key" ? (
         <ReplaceKey
-          label={rekeying.label}
-          onClose={() => setRekeying(null)}
+          label={connection.label}
+          onClose={() => setOpen(null)}
           onSave={(key) =>
             change(
-              setKey({
-                environmentId,
-                input: { orgId, connectionId: rekeying.connectionId, key: makeKey(key) },
-              }),
+              setKey({ environmentId, input: { orgId, connectionId, key: makeKey(key) } }),
               m(COPY.replaceKeyFailed),
             )
           }
         />
-      )}
+      ) : null}
       <AvalonConfirm
         ask={
-          removing === null
+          open !== "remove"
             ? null
             : {
-                title: avalonOwnConnectionRemoveTitle(removing.label, m),
+                title: avalonOwnConnectionRemoveTitle(connection.label, m),
                 detail: m(COPY.removeDetail),
                 action: m(COPY.remove),
                 destructive: true,
               }
         }
-        onConfirm={() => {
-          if (removing !== null)
-            void change(
-              remove({ environmentId, input: { orgId, connectionId: removing.connectionId } }),
-              m(COPY.removeFailed),
-            );
-        }}
-        onClose={() => setRemoving(null)}
+        onConfirm={() =>
+          void change(
+            remove({ environmentId, input: { orgId, connectionId } }),
+            m(COPY.removeFailed),
+          ).then((failed) => {
+            if (failed === null) props.onRemoved();
+          })
+        }
+        onClose={() => setOpen(null)}
       />
-    </AvalonSettingsSection>
+    </AvalonSettingsPage>
   );
 }
 
@@ -219,7 +245,7 @@ function ReplaceKey(props: {
       description={AVALON_CONNECTIONS_COPY.replaceKeyDetail}
       submitLabel={m(COPY.replaceKey)}
       busy={busy}
-      notReady={key === "" ? AVALON_MAIL_COPY.keyNeeded : null}
+      notReady={key === "" ? MAIL.keyNeeded : null}
       problem={problem}
       typed={key !== ""}
       onSubmit={() => {

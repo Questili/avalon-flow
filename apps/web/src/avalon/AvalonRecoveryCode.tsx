@@ -12,7 +12,7 @@ import type { EnvironmentId, AvalonOrgId, AvalonRecoveryCodeMade } from "@t3tool
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { msg, useMessages } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { Alert, AlertDescription } from "../components/ui/alert";
@@ -56,6 +56,7 @@ export function AvalonRecoveryCode(props: Target) {
 }
 
 function AvalonRecoveryCodeSection(props: Target) {
+  const gt = useGT();
   const m = useMessages();
   const result = useAtomValue(codeAtom(props));
   const held = Option.getOrNull(AsyncResult.value(result));
@@ -114,36 +115,36 @@ function AvalonRecoveryCodeSection(props: Target) {
       {held === null ? null : (
         <AvalonSettingsRow
           wrap
+          stack
           title={m(AVALON_RECOVERY_COPY.title)}
           detail={
             code === null ? m(AVALON_RECOVERY_COPY.none) : avalonRecoveryCodeLine(code, now, m)
           }
           control={
-            <div className="flex flex-wrap justify-end gap-2">
-              {code === null ? null : (
-                <Button
-                  size="xs-multiline"
-                  className="max-w-full"
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={() => setAsked("remove")}
-                >
-                  {m(AVALON_RECOVERY_COPY.remove)}
-                </Button>
-              )}
-              <Button
-                size="xs-multiline"
-                className="max-w-full"
-                variant="outline"
-                disabled={busy}
-                aria-busy={busy}
-                onClick={() =>
-                  code !== null && code.usedAt === null ? setAsked("remake") : void run("make")
-                }
-              >
-                {m(code === null ? AVALON_RECOVERY_COPY.make : AVALON_RECOVERY_COPY.remake)}
-              </Button>
-            </div>
+            <Button
+              size="xs-multiline"
+              className="max-w-full"
+              variant="outline"
+              disabled={busy}
+              aria-busy={busy}
+              onClick={() =>
+                code !== null && code.usedAt === null ? setAsked("remake") : void run("make")
+              }
+            >
+              {m(code === null ? AVALON_RECOVERY_COPY.make : AVALON_RECOVERY_COPY.remake)}
+            </Button>
+          }
+        />
+      )}
+      {code === null ? null : (
+        <AvalonSettingsRow
+          wrap
+          title={gt`Remove this code`}
+          detail={m(AVALON_RECOVERY_COPY.removeDetail)}
+          control={
+            <Button size="xs" variant="ghost" disabled={busy} onClick={() => setAsked("remove")}>
+              {m(AVALON_RECOVERY_COPY.remove)}
+            </Button>
           }
         />
       )}

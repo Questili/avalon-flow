@@ -48,7 +48,7 @@ import { Link, useNavigate, useParams, useRouter, useSearch } from "@tanstack/re
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { BrainIcon, ChevronRightIcon, PencilIcon } from "lucide-react";
-import { useId, useState } from "react";
+import { useContext, useId, useState } from "react";
 
 import { AvalonMarkdown } from "./AvalonMarkdown";
 import { Alert, AlertDescription } from "../components/ui/alert";
@@ -73,9 +73,9 @@ import { AvalonAgentModelPicker } from "./AvalonAgentModelPicker";
 import { useAvalonAgentModels } from "./useAvalonAgentModels";
 import { AvalonAvatar } from "./AvalonAvatar";
 import { prefillAvalonDraft } from "./avalonDraft";
-import { openAvalonSettingsInstead } from "./avalonSettingsAddress";
+import { openAvalonSettingsInstead, openAvalonSettingsOver } from "./avalonSettingsAddress";
 import { avalonClient, refreshAvalonAgents } from "./avalonClient";
-import { AvalonAgentSection } from "./AvalonLeadAccess";
+import { AvalonAgentLook, AvalonAgentSection, AvalonAgentText } from "./AvalonLeadAccess";
 import { AvalonAgentInstructions } from "./AvalonAgentInstructions";
 import { AvalonAgentReach } from "./AvalonReach";
 import { avalonGroupFormAtom } from "./avalonGroupForm";
@@ -85,6 +85,13 @@ import { avalonChatRecordPlace } from "./avalonPlaces";
 import { AVALON_FILES_PATH } from "./avalonPlaceSearch";
 import type { AvalonAgentPageTarget } from "./avalonAgentPageLink";
 import { AvalonLoadFailed } from "./AvalonWorkParts";
+import {
+  AvalonSettingsLoading,
+  AvalonSettingsPage,
+  AvalonSettingsRow,
+  AvalonSettingsSection,
+} from "./settings/AvalonSettingsLayout";
+import { AvalonSettingsSubpage } from "./settings/AvalonSettingsSubpage";
 import { avalonHostKeptTarget, useAvalonHost, useAvalonWorkingAgents } from "./useAvalonHost";
 import { useAvalonWorkDirectory } from "./useAvalonWork";
 import { useNowMinuteMs } from "./useAvalonClock";
@@ -94,6 +101,11 @@ type AvalonAgentOpenSettings = (
   section: "connections" | "memory" | "providers" | "team",
   find?: string,
 ) => void;
+
+const agentSubtitle = (lead: AvalonLeadProfile, working: boolean) =>
+  [avalonAgentArea(lead), working ? "Working now" : null]
+    .filter((part) => part !== null)
+    .join(" · ") || null;
 
 /** Who the viewer is to an agent's page; the host decides again on every read and write. */
 function useAvalonAgentPageCan(environmentId: EnvironmentId) {
@@ -127,6 +139,38 @@ export function AvalonAgentPageHost() {
   return <AvalonAgentSheet key={`${environmentId}:${orgId}:${agent}`} target={target} />;
 }
 
+/**
+ * An agent's page within Settings › Agents. What it links to pushes over it, so Back returns here;
+ * nothing has to close first.
+ */
+export function AvalonAgentSettingsPage(props: {
+  readonly target: AvalonAgentPageTarget;
+  readonly name: string;
+  readonly activeAgents: number;
+  readonly onBack: () => void;
+}) {
+  const { history } = useRouter();
+  const m = useMessages();
+  return (
+    <AvalonSettingsSubpage
+      title={props.name}
+      backTo={m(AVALON_SETTINGS_PAGE_TITLES.agents)}
+      onBack={props.onBack}
+    >
+      <AvalonSettingsPage>
+        <AvalonAgentLook value="settings">
+          <AvalonAgentDetails
+            {...props.target}
+            activeAgents={props.activeAgents}
+            onClose={() => {}}
+            onOpenSettings={(section, find) => openAvalonSettingsOver(history, section, find)}
+          />
+        </AvalonAgentLook>
+      </AvalonSettingsPage>
+    </AvalonSettingsSubpage>
+  );
+}
+
 function AvalonAgentSheet(props: { readonly target: AvalonAgentPageTarget }) {
   const { environmentId, orgId, agentId } = props.target;
   const navigate = useNavigate();
@@ -141,12 +185,7 @@ function AvalonAgentSheet(props: { readonly target: AvalonAgentPageTarget }) {
   const own = leads?.leads.find((lead) => lead.agentId === agentId);
   const contact = leads?.contacts?.find((one) => one.agentId === agentId);
   const name = own?.name ?? contact?.name ?? "Agent";
-  const subtitle =
-    own === undefined
-      ? null
-      : [avalonAgentArea(own), working.has(agentId) ? "Working now" : null]
-          .filter((part) => part !== null)
-          .join(" · ") || null;
+  const subtitle = own === undefined ? null : agentSubtitle(own, working.has(agentId));
   return (
     <Sheet open onOpenChange={(open) => (open ? undefined : closePage())}>
       <SheetPopup side="right">
@@ -247,6 +286,7 @@ export function AvalonAgentDetails(props: {
   const result = useAtomValue(pageAtom);
   // What was last read stays up while a change is read again.
   const page = Option.getOrNull(AsyncResult.value(result));
+  const inSettings = useContext(AvalonAgentLook) === "settings";
   if (page === null)
     return AsyncResult.isFailure(result) ? (
       <AvalonLoadFailed
@@ -254,6 +294,10 @@ export function AvalonAgentDetails(props: {
         cause={result}
         onRetry={() => appAtomRegistry.refresh(pageAtom)}
       />
+    ) : inSettings ? (
+      <AvalonSettingsSection>
+        <AvalonSettingsLoading rows={3} />
+      </AvalonSettingsSection>
     ) : (
       <p className="text-sm text-muted-foreground">Loading…</p>
     );
@@ -301,6 +345,8 @@ function AgentPageBody(props: {
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const pauseId = useId();
+  const inSettings = useContext(AvalonAgentLook) === "settings";
+  const working = useAvalonWorkingAgents(environmentId, orgId);
 
   const setPaused = async (paused: boolean) => {
     setBusy(true);
@@ -320,6 +366,21 @@ function AgentPageBody(props: {
     props.onChanged();
   };
 
+  const editButton = (
+    <Button
+      size="xs"
+      variant="outline"
+      onClick={() => {
+        props.onClose();
+        appAtomRegistry.set(avalonPeoplePickAtom, null);
+        appAtomRegistry.set(avalonGroupFormAtom, null);
+        appAtomRegistry.set(avalonLeadFormAtom, { environmentId, orgId, lead });
+      }}
+    >
+      <PencilIcon />
+      Edit agent
+    </Button>
+  );
   const openChatWith = (line: string) => {
     prefillAvalonDraft(environmentId, orgId, lead.ownerChatId, line);
     props.onClose();
@@ -349,38 +410,41 @@ function AgentPageBody(props: {
           <AlertDescription>{AVALON_AGENT_PAGE.pausedLine(lead.name)}</AlertDescription>
         </Alert>
       )}
-      <div className="flex flex-col gap-3">
-        {props.top}
-        {canEdit || canOpenMemory ? (
-          <div className="flex flex-wrap gap-1">
-            {canEdit ? (
-              <Button
-                size="xs"
-                variant="outline"
-                onClick={() => {
-                  props.onClose();
-                  appAtomRegistry.set(avalonPeoplePickAtom, null);
-                  appAtomRegistry.set(avalonGroupFormAtom, null);
-                  appAtomRegistry.set(avalonLeadFormAtom, { environmentId, orgId, lead });
-                }}
-              >
-                <PencilIcon />
-                Edit agent
-              </Button>
-            ) : null}
-            {canOpenMemory ? (
-              <Button
-                size="xs"
-                variant="ghost"
-                onClick={() => props.onOpenSettings("memory", lead.name)}
-              >
-                <BrainIcon />
-                {AVALON_SETTINGS_PAGE_TITLES.memory}
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
+      {inSettings ? (
+        <AvalonSettingsSection>
+          <AvalonSettingsRow
+            leading={<AvalonAvatar avatar={avalonAgentAvatar(lead.agentId)} size="sm" />}
+            title={lead.name}
+            detail={agentSubtitle(lead, working.has(lead.agentId)) ?? undefined}
+            control={canEdit ? editButton : null}
+          />
+          {canOpenMemory ? (
+            <AvalonSettingsRow
+              title={m(AVALON_SETTINGS_PAGE_TITLES.memory)}
+              onOpen={() => props.onOpenSettings("memory", lead.name)}
+            />
+          ) : null}
+        </AvalonSettingsSection>
+      ) : (
+        <div className="flex flex-col gap-3">
+          {props.top}
+          {canEdit || canOpenMemory ? (
+            <div className="flex flex-wrap gap-1">
+              {canEdit ? editButton : null}
+              {canOpenMemory ? (
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => props.onOpenSettings("memory", lead.name)}
+                >
+                  <BrainIcon />
+                  {m(AVALON_SETTINGS_PAGE_TITLES.memory)}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      )}
       <AvalonAgentSection title="Responsible for">
         <p className="whitespace-pre-line text-sm text-foreground">
           {lead.charter.trim() === "" ? AVALON_AGENT_PAGE.charterNone : lead.charter}
@@ -461,8 +525,28 @@ function AgentPageBody(props: {
           {gt`Advanced`}
         </CollapsibleTrigger>
         <CollapsiblePanel>
-          <div className="flex flex-col gap-4 pt-3">
-            {canPause ? (
+          <div className={inSettings ? "flex flex-col gap-5 pt-3" : "flex flex-col gap-4 pt-3"}>
+            {inSettings ? (
+              <AvalonSettingsSection problem={problem}>
+                {canPause ? (
+                  <AvalonSettingsRow
+                    title={`${AVALON_AGENT_PAGE.pause} ${lead.name}`}
+                    control={
+                      <Switch
+                        aria-label={`${AVALON_AGENT_PAGE.pause} ${lead.name}`}
+                        checked={lead.paused !== undefined}
+                        disabled={busy}
+                        onCheckedChange={(checked) => void setPaused(checked)}
+                      />
+                    }
+                  />
+                ) : null}
+                <AvalonSettingsRow
+                  title={m(AVALON_SETTINGS_PAGE_TITLES.team)}
+                  onOpen={() => props.onOpenSettings("team")}
+                />
+              </AvalonSettingsSection>
+            ) : canPause ? (
               <div className="flex flex-col gap-2">
                 <div className="flex items-center justify-between gap-3">
                   <Label htmlFor={pauseId}>
@@ -505,11 +589,13 @@ function AgentPageBody(props: {
                 onChanged={props.onChanged}
               />
             )}
-            <div className="flex flex-wrap gap-1">
-              <Button size="xs" variant="ghost" onClick={() => props.onOpenSettings("team")}>
-                Team
-              </Button>
-            </div>
+            {inSettings ? null : (
+              <div className="flex flex-wrap gap-1">
+                <Button size="xs" variant="ghost" onClick={() => props.onOpenSettings("team")}>
+                  Team
+                </Button>
+              </div>
+            )}
             {page.teamAgent ? (
               <p className="text-xs text-muted-foreground">{AVALON_AGENT_PAGE.teamAgentDetail}</p>
             ) : null}
@@ -695,13 +781,13 @@ function AgentCharacter(props: {
       </form>
     );
   const shown = (text: string) => (
-    <div className="max-h-96 overflow-y-auto rounded-md border border-border px-3 py-2 text-sm">
+    <AvalonAgentText scroll>
       <AvalonMarkdown
         text={avalonDocMarkdown(text)}
         cwd={undefined}
         environmentId={environmentId}
       />
-    </div>
+    </AvalonAgentText>
   );
 
   return (
@@ -743,21 +829,23 @@ function AgentCharacter(props: {
         (editor ?? shown(character.body))
       ) : (
         <>
-          <details className="rounded-md border border-border px-3 py-2 text-sm">
-            <summary className="cursor-pointer select-none rounded-sm outline-none ring-ring focus-visible:ring-2 focus-visible:ring-inset">
-              <span className="font-medium">{AVALON_AGENT_PAGE.avalonPart}</span>
-              <span className="block text-xs text-muted-foreground">
-                {AVALON_AGENT_PAGE.avalonPartDetail}
-              </span>
-            </summary>
-            <div className="mt-2 max-h-96 overflow-y-auto">
-              <AvalonMarkdown
-                text={avalonDocMarkdown(parts.avalon)}
-                cwd={undefined}
-                environmentId={environmentId}
-              />
-            </div>
-          </details>
+          <AvalonAgentText>
+            <details>
+              <summary className="cursor-pointer select-none rounded-sm outline-none ring-ring focus-visible:ring-2 focus-visible:ring-inset">
+                <span className="font-medium">{AVALON_AGENT_PAGE.avalonPart}</span>
+                <span className="block text-xs text-muted-foreground">
+                  {AVALON_AGENT_PAGE.avalonPartDetail}
+                </span>
+              </summary>
+              <div className="mt-2 max-h-96 overflow-y-auto">
+                <AvalonMarkdown
+                  text={avalonDocMarkdown(parts.avalon)}
+                  cwd={undefined}
+                  environmentId={environmentId}
+                />
+              </div>
+            </details>
+          </AvalonAgentText>
           <div className="flex flex-col gap-1">
             <p className="text-sm font-medium">{AVALON_AGENT_PAGE.ownPart}</p>
             {editor === null ? null : (

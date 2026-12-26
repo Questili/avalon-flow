@@ -5,9 +5,16 @@ import {
   avalonFreeSpaceLine,
   avalonHostFailed,
   avalonHostPageView,
+  avalonHostTroubleCardView,
+  avalonHostWhen,
   avalonRetryLine,
+  type AvalonHostFailingView,
   type AvalonHostSpaceView,
 } from "@t3tools/client-runtime/avalon/avalonHostCare";
+import {
+  avalonHostStatusView,
+  type AvalonHostStatusControl,
+} from "@t3tools/client-runtime/avalon/avalonHostStatus";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, AvalonOrgId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -17,7 +24,11 @@ import { useState } from "react";
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { AvalonHostTroubleCard, type AvalonHostTapDone } from "../AvalonHostTroubleCard";
+import {
+  AvalonHostTroubleCard,
+  avalonTroubleMainAction,
+  type AvalonHostTapDone,
+} from "../AvalonHostTroubleCard";
 import { avalonClient, refreshAvalonHost } from "../avalonClient";
 import { useNowMinuteMs } from "../useAvalonClock";
 import {
@@ -95,6 +106,9 @@ function HostPage(props: { readonly environmentId: EnvironmentId; readonly orgId
   const backup = useHostTap(() => backUp(query), avalonBackUpLine, refresh);
   const again = useHostTap(() => retry(query), avalonRetryLine, refresh);
   const status = Option.getOrNull(AsyncResult.value(result));
+  const areas = Option.getOrNull(
+    AsyncResult.value(useAtomValue(avalonClient.hostStatusList(query))),
+  );
   const now = useNowMinuteMs();
   // A trouble card's tap result outlives the card: a fixed trouble leaves the list.
   const [troubleDone, setTroubleDone] = useState<AvalonHostTapDone>(null);
@@ -116,21 +130,37 @@ function HostPage(props: { readonly environmentId: EnvironmentId; readonly orgId
     );
 
   const view = avalonHostPageView(status, now);
+  const can = canAct
+    ? {
+        canFreeSpace: view.canFreeSpace,
+        canBackUp: view.backup?.canBackUp === true,
+        canRetry: view.canRetry,
+      }
+    : null;
+  const spaceShown = view.space !== null && view.space.level !== "ok";
+  // One problem, one button: a trouble's card has it first, then its Status row, then its section.
+  // The Space section always has its own, as it draws the problem itself.
+  const byCard = new Set<AvalonHostStatusControl>(canAct ? cardControls(view.failing, now) : []);
+  const offered = new Set(byCard).add("free_space");
+  if (view.failing.length > 0) offered.add("retry");
+  const byStatus = new Set(
+    avalonHostStatusView(areas ?? [], now, can, undefined, spaceShown).rows.flatMap((row) =>
+      row.control === null || offered.has(row.control) ? [] : [row.control],
+    ),
+  );
+  // An open trouble says what to do next, so the Agents section never adds its own Try again.
+  const inSection = (control: AvalonHostStatusControl) =>
+    !byCard.has(control) &&
+    !byStatus.has(control) &&
+    !(control === "retry" && view.failing.length > 0);
   return (
     <AvalonSettingsPage>
       <AvalonHostStatusPart
         {...props}
         notices={status.notices ?? []}
-        spaceShown={view.space !== null && view.space.level !== "ok"}
-        can={
-          !canAct
-            ? null
-            : {
-                canFreeSpace: view.canFreeSpace,
-                canBackUp: view.backup?.canBackUp === true,
-                canRetry: view.canRetry,
-              }
-        }
+        spaceShown={spaceShown}
+        offered={offered}
+        can={can}
         taps={{
           free_space: shared(free, AVALON_HOST_COPY.freeing),
           back_up: shared(backup, AVALON_HOST_COPY.backingUp),
@@ -166,7 +196,7 @@ function HostPage(props: { readonly environmentId: EnvironmentId; readonly orgId
         title={AVALON_HOST_COPY.space}
         searchId="avalon-host-space"
         action={
-          canAct && view.canFreeSpace ? (
+          can?.canFreeSpace && inSection("free_space") ? (
             <TapButton tap={free.tap} busyLabel={AVALON_HOST_COPY.freeing} onTap={free.go}>
               {AVALON_HOST_COPY.freeSpace}
             </TapButton>
@@ -186,17 +216,17 @@ function HostPage(props: { readonly environmentId: EnvironmentId; readonly orgId
           title={AVALON_HOST_COPY.backups}
           searchId="avalon-backups"
           action={
-            canAct && view.backup.canBackUp ? (
+            can?.canBackUp && inSection("back_up") ? (
               <TapButton tap={backup.tap} busyLabel={AVALON_HOST_COPY.backingUp} onTap={backup.go}>
                 {AVALON_HOST_COPY.backUp}
               </TapButton>
             ) : undefined
           }
-          problem={backup.tap.failed}
+          problem={inSection("back_up") ? backup.tap.failed : null}
         >
           <AvalonSettingsRow
             title={view.backup.title}
-            detail={backup.tap.done ?? view.backup.detail}
+            detail={(inSection("back_up") ? backup.tap.done : null) ?? view.backup.detail}
             wrap={!view.backup.canBackUp}
             status={
               view.backup.problem === null ? null : (
@@ -210,15 +240,18 @@ function HostPage(props: { readonly environmentId: EnvironmentId; readonly orgId
       <AvalonSettingsSection
         title={AVALON_HOST_COPY.agents}
         action={
-          canAct && view.canRetry ? (
+          can?.canRetry && inSection("retry") ? (
             <TapButton tap={again.tap} busyLabel={AVALON_HOST_COPY.retrying} onTap={again.go}>
               {AVALON_HOST_COPY.retry}
             </TapButton>
           ) : undefined
         }
-        problem={again.tap.failed}
+        problem={inSection("retry") ? again.tap.failed : null}
       >
-        <AvalonSettingsRow title={view.running} detail={again.tap.done ?? view.waiting} />
+        <AvalonSettingsRow
+          title={view.running}
+          detail={(inSection("retry") ? again.tap.done : null) ?? view.waiting}
+        />
       </AvalonSettingsSection>
 
       <AvalonPhoneAppsSection environmentId={props.environmentId} now={now} />
@@ -233,6 +266,19 @@ function HostPage(props: { readonly environmentId: EnvironmentId; readonly orgId
       </AvalonSettingsSection>
     </AvalonSettingsPage>
   );
+}
+
+/** The page's own controls that the trouble cards on it lead with. */
+function* cardControls(
+  failing: ReadonlyArray<AvalonHostFailingView>,
+  now: number,
+): Generator<AvalonHostStatusControl> {
+  for (const { widget } of failing) {
+    const view = avalonHostTroubleCardView(widget, avalonHostWhen(now));
+    const action = view === null ? undefined : avalonTroubleMainAction(view.actions)?.action;
+    if (action === "free_space" || action === "retry" || action === "back_up") yield action;
+    if (action === "open_connection") yield "open_connections";
+  }
 }
 
 function TapButton(props: {

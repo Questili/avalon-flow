@@ -37,7 +37,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
-import { CheckIcon, CopyIcon, MinusIcon, PlusIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, PlusIcon } from "lucide-react";
 import { useGT, useMessages } from "gt-react";
 import { useState, useSyncExternalStore } from "react";
 
@@ -294,14 +294,14 @@ function AvalonDeviceRows(
       }
       control={
         !props.readOnly && device.current !== true && avalonDeviceRemovable(device) ? (
-          <button
-            type="button"
-            className="inline-flex size-6 items-center justify-center rounded-full bg-destructive-fill text-white transition-colors hover:bg-destructive-fill/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          <Button
+            size="xs"
+            variant="ghost"
             aria-label={`${AVALON_DEVICES_COPY.remove} ${avalonDeviceLabel(device)}`}
             onClick={() => removal.ask(device)}
           >
-            <MinusIcon aria-hidden="true" className="size-3.5" />
-          </button>
+            {AVALON_DEVICES_COPY.remove}
+          </Button>
         ) : null
       }
     />

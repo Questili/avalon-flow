@@ -4,7 +4,7 @@ import {
   AVALON_STOP_RETRY,
   avalonStillRunningLine,
 } from "@t3tools/client-runtime/avalon/avalonStop";
-import { useLocale, useMessages } from "gt-react";
+import { useGT, useLocale, useMessages } from "gt-react";
 import { TriangleAlertIcon } from "lucide-react";
 import { useId, useState } from "react";
 
@@ -41,6 +41,7 @@ function StopSection(props: AvalonWorkTarget) {
   const searchableSetting = useSearchableSetting();
   const { row, canAct, refresh, stop, retry, resume } = useAvalonStop(props);
   const locale = useLocale();
+  const gt = useGT();
   const messages = useMessages();
   const [asking, setAsking] = useState(false);
   const [reason, setReason] = useState("");
@@ -67,41 +68,14 @@ function StopSection(props: AvalonWorkTarget) {
           <AvalonSettingsLoadFailed onRetry={refresh}>{row.detail}</AvalonSettingsLoadFailed>
         )
       ) : (
-        <AvalonSettingsRow
-          title={
-            left === null ? (
-              row._tag === "running" ? (
-                AVALON_STOP.title
-              ) : (
-                row.lines[0]
-              )
-            ) : (
-              <span role="status">{avalonStillRunningLine(left, locale, messages)}</span>
-            )
-          }
-          {...(left === null
-            ? {}
-            : {
-                leading: (
-                  <TriangleAlertIcon aria-hidden className="size-4 text-warning-foreground" />
-                ),
-              })}
-          wrap
-          {...(again === null ? {} : { stack: "wide" as const })}
-          detail={
-            lines.length === 0 && row.reason === null ? undefined : (
-              <>
-                {lines.map((line) => (
-                  <span key={line}>{line} </span>
-                ))}
-                {row.reason === null ? null : <span>{row.reason}</span>}
-              </>
-            )
-          }
-          control={
-            action === null ? null : (
-              <div className="flex shrink-0 flex-wrap gap-2">
-                {again === null ? null : (
+        <>
+          {left === null ? null : (
+            <AvalonSettingsRow
+              leading={<TriangleAlertIcon aria-hidden className="size-4 text-warning-foreground" />}
+              title={<span role="status">{avalonStillRunningLine(left, locale, messages)}</span>}
+              wrap
+              control={
+                again === null ? null : (
                   <Button
                     size="sm"
                     variant="destructive-outline"
@@ -110,7 +84,31 @@ function StopSection(props: AvalonWorkTarget) {
                   >
                     {messages(again.trying ? AVALON_STOP_RETRY.busy : AVALON_STOP_RETRY.label)}
                   </Button>
-                )}
+                )
+              }
+            />
+          )}
+          <AvalonSettingsRow
+            title={
+              left !== null
+                ? gt`Agents are paused`
+                : row._tag === "running"
+                  ? AVALON_STOP.title
+                  : row.lines[0]
+            }
+            wrap
+            detail={
+              lines.length === 0 && row.reason === null ? undefined : (
+                <>
+                  {lines.map((line) => (
+                    <span key={line}>{line} </span>
+                  ))}
+                  {row.reason === null ? null : <span>{row.reason}</span>}
+                </>
+              )
+            }
+            control={
+              action === null ? null : (
                 <Button
                   size="sm"
                   variant={action.kind === "stop" ? "destructive-outline" : "outline"}
@@ -123,10 +121,10 @@ function StopSection(props: AvalonWorkTarget) {
                 >
                   {action.label}
                 </Button>
-              </div>
-            )
-          }
-        />
+              )
+            }
+          />
+        </>
       )}
       <AlertDialog open={asking} onOpenChange={setAsking}>
         <AlertDialogPopup>

@@ -76,7 +76,8 @@ import { appAtomRegistry, AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { AvalonAgentDetails } from "./AvalonAgentPage";
 import { AvalonLeadDialogHost } from "./AvalonLeadDialog";
 import { AvalonLeadSheet } from "./AvalonLeadSheet";
-import { openAvalonSettings } from "./avalonSettingsAddress";
+import { closeAvalonSettings, openAvalonSettings } from "./avalonSettingsAddress";
+import { AvalonAgentsPage } from "./settings/AvalonAgentsPage";
 
 // Ambermill, invented: its Finance agent.
 const target = { environmentId: EnvironmentId.make("env-1"), orgId: AvalonOrgId.make("org-1") };
@@ -350,4 +351,64 @@ it("closes the agent's sheet over its chat when its model sends the owner to sig
   expect(screen.router!.state.location.href).toBe(
     "/avalon/env-1/org-1/chat-finance?settings=providers",
   );
+});
+
+describe("an agent from Settings › Agents", () => {
+  const AGENT = "?settings=agents&open=ambermill-finance";
+  const renderAgents = (router: string) =>
+    render(
+      <AppAtomRegistryProvider>
+        <AvalonAgentsPage {...target} />
+        <AvalonLeadDialogHost />
+      </AppAtomRegistryProvider>,
+      { router },
+    );
+
+  it("opens as a page of Settings a reload keeps, Back to Agents, Close to the page under it", async () => {
+    setup(null);
+    {
+      await using view = await renderAgents("/avalon?settings=agents");
+      const search = () => view.router!.state.location.searchStr;
+      await userEvent.click(page.getByRole("button", { name: "Open Finance" }));
+      await expect.element(page.getByText("Invoices and the bank.")).toBeVisible();
+      expect(search()).toBe(AGENT);
+      expect(page.getByRole("dialog").query()).toBeNull();
+      await userEvent.click(page.getByRole("button", { name: "Back to Agents" }));
+      await expect.element(page.getByRole("button", { name: "Open Finance" })).toBeVisible();
+      expect(search()).toBe("?settings=agents");
+    }
+    await using reloaded = await renderAgents(`/avalon${AGENT}`);
+    await expect.element(page.getByText("Invoices and the bank.")).toBeVisible();
+    closeAvalonSettings(reloaded.router!.history);
+    await vi.waitFor(() => expect(reloaded.router!.state.location.href).toBe("/avalon"));
+  });
+
+  it("sends its model's sign-in to AI accounts, and Back returns to the agent", async () => {
+    setup(null);
+    await using view = await renderAgents("/avalon?settings=agents");
+    const search = () => view.router!.state.location.searchStr;
+    await userEvent.click(page.getByRole("button", { name: "Open Finance" }));
+    await userEvent.click(page.getByRole("button", { name: "Advanced" }));
+    await act(() => signedOut(target.environmentId));
+    await userEvent.click(page.getByRole("button", { name: "Sign in to an AI account" }));
+    await vi.waitFor(() => expect(search()).toBe("?settings=providers"));
+    await act(() => view.router!.history.back());
+    await vi.waitFor(() => expect(search()).toBe(AGENT));
+
+    await userEvent.click(page.getByRole("button", { name: "Memory" }));
+    await vi.waitFor(() => expect(search()).toBe("?settings=memory&find=Finance"));
+    closeAvalonSettings(view.router!.history);
+    await vi.waitFor(() => expect(view.router!.state.location.href).toBe("/avalon"));
+  });
+
+  it("stays on the agent's page after its edit is saved", async () => {
+    setup(null);
+    await using view = await renderAgents(`/avalon${AGENT}`);
+    await editRemit("Invoices, the bank and payroll.");
+    await userEvent.click(page.getByRole("button", { name: "Save changes" }));
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    expect(host.updates).toHaveLength(1);
+    expect(view.router!.state.location.searchStr).toBe(AGENT);
+    await expect.element(page.getByRole("button", { name: "Edit agent" })).toBeVisible();
+  });
 });

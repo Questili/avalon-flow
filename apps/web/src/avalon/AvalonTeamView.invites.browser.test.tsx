@@ -230,10 +230,11 @@ describe("Settings → Team: adding and invites", () => {
     host.invites = { invites: [] };
     await page.getByRole("button", { name: "Open Arjun Rao" }).click();
 
+    await expect.element(page.getByRole("heading", { name: "Arjun Rao" })).toBeVisible();
+    await page.getByRole("button", { name: "Sign-in and devices" }).click();
     await expect
       .element(page.getByRole("button", { name: "Link for another device" }))
       .toBeVisible();
-    await expect.element(page.getByRole("heading", { name: "Arjun Rao" })).toBeVisible();
     expect(page.getByRole("button", { name: "Cancel invite" }).query()).toBeNull();
   });
 

@@ -56,6 +56,8 @@ export function AvalonHostStatusPart(props: {
   readonly orgId: AvalonOrgId;
   readonly notices?: ReadonlyArray<AvalonComputerNotice>;
   readonly can: AvalonHostStatusAbilities | null;
+  /** What a trouble's card on the page already offers, so its row here says it without a button. */
+  readonly offered?: ReadonlySet<AvalonHostStatusControl>;
   /** The page's own Space section already says the disk is low or full. */
   readonly spaceShown?: boolean;
   readonly taps: Readonly<Record<PageControl, AvalonHostPageTap>> | null;
@@ -101,6 +103,7 @@ export function AvalonHostStatusPart(props: {
   };
 
   const control = (row: AvalonHostStatusRowView) => {
+    if (row.control !== null && props.offered?.has(row.control)) return null;
     switch (row.control) {
       case null:
         return null;
@@ -228,9 +231,7 @@ export function AvalonHostStatusPart(props: {
                     >
                       {m(COPY.openAgents)}
                     </Button>
-                  ) : notice.active === undefined ? null : (
-                    control(notice.active)
-                  )}
+                  ) : null}
                 </div>
               </details>
             ))}

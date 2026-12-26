@@ -98,6 +98,7 @@ import "~/index.css";
 import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { AvalonMyMailbox, AvalonPeopleMailboxes } from "./AvalonMyMailbox";
+import { AvalonOwnSubpage } from "./settings/AvalonOwnSubpage";
 
 function setup(mailbox: (typeof host)["mailbox"]) {
   host.mailbox = mailbox;
@@ -210,7 +211,16 @@ describe("Your mailbox", () => {
   it("says a whole sentence when the sign-in or the disconnect gets no answer", async () => {
     setup({ account: "meera@ambermill.example", state: "needs_sign_in" });
     host.lost = true;
-    await using _screen = await render(screen());
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <AvalonOwnSubpage
+          target={{ environmentId: "env-1" as never, orgId: "org-1" as never }}
+          id="conn-mine"
+          onBack={() => {}}
+          otherwise={null}
+        />
+      </AppAtomRegistryProvider>,
+    );
     await userEvent.click(page.getByRole("button", { name: "Sign in again" }).last());
     await expect
       .element(page.getByRole("alert"))

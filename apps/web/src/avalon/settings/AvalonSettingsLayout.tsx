@@ -115,9 +115,9 @@ export function AvalonSettingsAnchor(props: {
 }
 
 /**
- * The one row. Main text says which thing it is; `detail` is one secondary line; `status` shows
- * only when something is not fine; `control` is at most one quiet control; `onOpen` makes the
- * whole row the target and adds the chevron.
+ * The one row, in one of four kinds: a value, a switch or choice, one action, or a way in (`onOpen`).
+ * `control` holds one control: a second action gets its own row, page or dialog. `status` shows only
+ * when something is not fine.
  */
 export function AvalonSettingsRow(props: {
   readonly title: ReactNode;
@@ -132,8 +132,8 @@ export function AvalonSettingsRow(props: {
   /** Lets a long main text wrap instead of cutting it: a sentence, not a name. */
   readonly wrap?: boolean;
   /**
-   * Several wide controls: they drop below the text when both don't fit, and the text breaks
-   * anywhere. `"wide"` keeps the text at least 20rem wide first, for a sentence-long detail.
+   * A wide control: it drops below the text when both don't fit, and the text breaks anywhere.
+   * `"wide"` keeps the text at least 20rem wide first, for a sentence-long detail.
    */
   readonly stack?: boolean | "wide";
   /** `useSearchableSetting(...).id`, so a settings search lands on this row. */
@@ -266,11 +266,12 @@ export function AvalonSettingsLoadFailed(props: {
  */
 export function AvalonSettingsShowAll(props: {
   readonly label: string;
+  readonly disabled?: boolean;
   readonly onShow: () => void;
 }) {
   return (
     <div className="flex min-h-10 items-center px-2 py-1">
-      <Button size="xs" variant="ghost" onClick={props.onShow}>
+      <Button size="xs" variant="ghost" disabled={props.disabled === true} onClick={props.onShow}>
         {props.label}
       </Button>
     </div>
