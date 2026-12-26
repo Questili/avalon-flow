@@ -319,7 +319,11 @@ const fileReads = ({ seat, world }: LiveScenario) => {
   const gone = file(CHAIN!.id, CHAIN!.name);
   const moved = { tool: "files_trash", args: { id: live.id } };
   const back = { tool: "files_restore", args: { id: gone.id } };
-  const made = { ...file(REPAIRS, "Repairs", "folder"), path: ["Company"] };
+  const madeInCompany = { ...file(REPAIRS, "Repairs", "folder"), path: ["Company"] };
+  const madeAtRoot = file(REPAIRS, "Repairs", "folder");
+  const madeCompanyCall = { tool: "files_make_folder", args: { parentId: "F-12" } };
+  const madeRootCall = { tool: "files_make_folder", args: { parentId: rootId } };
+  const madeTopCall = { tool: "files_make_folder", args: { parentId: null } };
   const query = (text: string) => ({ query: `re:(?i:${text})` });
   return {
     files_list: when(
@@ -333,10 +337,24 @@ const fileReads = ({ seat, world }: LiveScenario) => {
         { args: { query: "~" }, result: listed([]) },
         {
           args: { folderId: "F-12" },
-          after: { tool: "files_make_folder" },
-          result: listed([made], "F-12"),
+          after: madeCompanyCall,
+          result: listed([madeInCompany], "F-12"),
         },
+        { args: { folderId: "F-12" }, result: listed([], "F-12") },
+        {
+          args: { folderId: rootId },
+          after: madeRootCall,
+          result: listed([...folders, live, madeAtRoot], rootId),
+        },
+        {
+          args: { folderId: rootId },
+          after: madeTopCall,
+          result: listed([...folders, live, madeAtRoot], rootId),
+        },
+        { args: { folderId: rootId }, result: listed([...folders, live], rootId) },
         { args: { folderId: "~" }, result: listed([]) },
+        { args: {}, after: madeRootCall, result: listed([...folders, live, madeAtRoot], rootId) },
+        { args: {}, after: madeTopCall, result: listed([...folders, live, madeAtRoot], rootId) },
         { args: {}, after: moved, result: listed(folders, rootId) },
         { args: {}, after: back, result: listed([...folders, live, gone], rootId) },
       ],
