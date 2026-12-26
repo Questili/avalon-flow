@@ -71,6 +71,8 @@ export interface EngineListReadProps {
 
 /** Where a page reads and writes. A draft hands over one with made-up records. */
 export interface EngineHost {
+  /** In a draft, `me` is the sample role. Undo still belongs to the signed-in person. */
+  readonly undoPersonId?: string;
   readonly target: AvalonWorkTarget;
   readonly me: string;
   readonly people: ReadonlyArray<{ readonly id: string; readonly name: string }>;

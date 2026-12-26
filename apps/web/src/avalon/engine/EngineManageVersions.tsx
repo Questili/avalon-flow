@@ -21,7 +21,9 @@ import { intoView, ManageGap, ManageNotice } from "./engineManageParts";
 import { useAvalonEngineRestore, useAvalonEngineVersions } from "./avalonEngineGovernHooks";
 
 /** Every version of a Space, newest first, who put each live and when, and the way back to one. */
-export function EngineManageVersions(props: EngineManagePartProps) {
+export function EngineManageVersions(
+  props: EngineManagePartProps & { readonly pageSpace: string },
+) {
   const { target, space, online } = props;
   const gt = useGT();
   const m = useMessages();
@@ -53,6 +55,7 @@ export function EngineManageVersions(props: EngineManagePartProps) {
     refresh();
     if (done?._tag !== "live") return;
     toastAvalonUndo({
+      space: props.pageSpace,
       title: m(AVALON_ENGINE_CHANGE_COPY.wentBack(version)),
       detail: avalonWentBackSays(m, done.says),
       timeout: AVALON_UNDO_MS,

@@ -56,7 +56,7 @@ export function EngineColumn(props: {
   const gt = useGT();
   const m = useMessages();
   const list = useRef<HTMLUListElement>(null);
-  const say = useSaid(() => host.saved?.());
+  const say = useSaid(() => host.saved?.(), props.place.space);
   const filling = useAvalonColumn({
     target: host.target,
     draftKey: props.draftKey,

@@ -106,7 +106,7 @@ export function useEngineActs(input: {
   } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const ahead = useEngineAhead(host);
-  const place = engineUndoPlace(host);
+  const place = engineUndoPlace({ target: host.target, me: host.undoPersonId ?? host.me });
   const access = useAvalonTaskAccess(host.letIn, host.me);
 
   const { page } = input;
@@ -161,6 +161,7 @@ export function useEngineActs(input: {
       const undo = stepUndo.current;
       const stage = stageAt(ran.to);
       return toastAvalonUndo({
+        space: input.space,
         title: stage === undefined ? gt`Added` : `${stage}: ${row?.title}`,
         timeout: ENGINE_UNDO_FOR,
         place,
@@ -186,6 +187,7 @@ export function useEngineActs(input: {
       input.onLanded({ id: made.id, kind: made.kind, seq: answer.seq });
       if (ran?.holds !== undefined) return host.open(made);
       toastAvalonUndo({
+        space: input.space,
         title: gt`Added`,
         timeout: ENGINE_UNDO_FOR,
         place,
@@ -238,6 +240,7 @@ export function useEngineActs(input: {
     // The page shows what it holds now, so with no way back there is nothing to say.
     if (undo === null && stage === undefined) return;
     toastAvalonUndo({
+      space: input.space,
       title: stage === undefined ? gt`Saved` : `${stage}: ${row.title}`,
       timeout: ENGINE_UNDO_FOR,
       place,

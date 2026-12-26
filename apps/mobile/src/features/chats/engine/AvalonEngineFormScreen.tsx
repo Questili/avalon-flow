@@ -41,6 +41,7 @@ type Params = {
   readonly environmentId: string;
   readonly orgId: string;
   readonly space: string;
+  readonly from?: string | undefined;
   readonly doable: AvalonEngineDoable;
   readonly row: AvalonEngineRow | null;
   /** Said under what it asks. */
@@ -89,7 +90,7 @@ function Form(props: { readonly target: AvalonWorkTarget; readonly params: Param
   const closed = useAvalonClosedDays(target);
   const { zone } = useAvalonWorkZone(target);
   const now = avalonEngineNow(params.today, useNowMinuteMs(), zone ?? undefined);
-  const { send, sendStep, sayAdded, takeBack } = useAvalonEngineSend(target);
+  const { send, sendStep, sayAdded, takeBack } = useAvalonEngineSend(target, params.from);
   const spaceOf = useAvalonEngineSpaceOf(target, params.space);
   const choices = useAvalonEngineChoices(target, params.space);
   const uploads = useAvalonEngineUploads(target);
@@ -113,6 +114,7 @@ function Form(props: { readonly target: AvalonWorkTarget; readonly params: Param
         StackActions.push("AvalonEngineForm", {
           ...target,
           space: params.space,
+          from: params.from,
           doable: next.doable,
           row: null,
           today: params.today,
@@ -223,6 +225,7 @@ function Form(props: { readonly target: AvalonWorkTarget; readonly params: Param
               StackActions.replace("AvalonEngineRecord", {
                 ...target,
                 space: spaceOf(kind),
+                from: params.from ?? null,
                 record: id,
               }),
             );
@@ -233,6 +236,7 @@ function Form(props: { readonly target: AvalonWorkTarget; readonly params: Param
             StackActions.replace("AvalonEngineRecord", {
               ...target,
               space: spaceOf(row.kind),
+              from: params.from ?? null,
               record: row.id,
             }),
           )

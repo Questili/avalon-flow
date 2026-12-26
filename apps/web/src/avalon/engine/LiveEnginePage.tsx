@@ -10,12 +10,14 @@ import {
   avalonPlaceOf,
   avalonPlaceTabs,
   avalonSpacePlaces,
+  type AvalonSpacePlace,
 } from "@t3tools/client-runtime/avalon/engine/places";
 import type { AvalonChatOpensIn } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
 
 import { retryAvalonAccess } from "../avalonClient";
+import { toastAvalonUndo, useAvalonUndoSpace } from "../avalonUndoToast";
 import { avalonHookApp } from "../avalonHookApp";
 import { useNowMinuteMs } from "../useAvalonClock";
 import { useAvalonHostAt } from "../useAvalonHost";
@@ -29,7 +31,6 @@ import { useAvalonWorkDirectory, type AvalonWorkTarget } from "../useAvalonWork"
 import { EngineGonePage } from "./EngineGonePage";
 import { EngineAskPeople } from "./EngineAskPeople";
 import { EngineChange, type EngineChangeProps } from "./EngineChange";
-import { toastAvalonUndo } from "../avalonUndoToast";
 import {
   useAvalonEngineRestore,
   useAvalonEngineNewer,
@@ -69,25 +70,34 @@ interface Opening {
 /** A Space as its host has it. Another person signing in here starts it afresh. */
 export function LiveEnginePage(props: AvalonWorkTarget & Opening) {
   const { viewer } = useAvalonLiveViewer(avalonHookApp, props);
-  return (
-    <ViewerPage
-      key={JSON.stringify([props.environmentId, props.orgId, viewer, props.space, props.screen])}
-      {...props}
-      viewer={viewer}
-    />
-  );
-}
-
-function ViewerPage(props: AvalonWorkTarget & Opening & { readonly viewer: string | null }) {
-  const { environmentId, orgId, screen, record, onOpen } = props;
-  const target = { environmentId, orgId };
-  const { spaces } = useAtomValue(avalonEngineShownAtom(target));
+  const { spaces } = useAtomValue(avalonEngineShownAtom(props));
   const found = avalonPlaceOf(avalonSpacePlaces(spaces), props.space);
   // The holder's address, for someone who can open only a part of it, is that part.
   const space =
     found === undefined || found.spaces.some((one) => one.space === props.space)
       ? props.space
       : found.opens;
+  useAvalonUndoSpace(space);
+  return (
+    <ViewerPage
+      key={JSON.stringify([props.environmentId, props.orgId, viewer, space, props.screen])}
+      {...props}
+      space={space}
+      found={found}
+      viewer={viewer}
+    />
+  );
+}
+
+function ViewerPage(
+  props: AvalonWorkTarget &
+    Opening & {
+      readonly viewer: string | null;
+      readonly found: AvalonSpacePlace | undefined;
+    },
+) {
+  const { environmentId, orgId, screen, record, onOpen, space, found } = props;
+  const target = { environmentId, orgId };
   const tabs = found === undefined ? [] : avalonPlaceTabs(found, { space, screen });
   const ask = {
     space,
@@ -115,6 +125,8 @@ function ViewerPage(props: AvalonWorkTarget & Opening & { readonly viewer: strin
     online && props.change === null
       ? (one) =>
           toastAvalonUndo({
+            place: { ...target, personId: names.me ?? undefined },
+            space,
             title: m(COPY.automatic(one.name)),
             undone: m(COPY.asItWas(one.name)),
             timeout: AVALON_UNDO_MS,
