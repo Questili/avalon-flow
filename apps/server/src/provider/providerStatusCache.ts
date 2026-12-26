@@ -70,6 +70,7 @@ export const hydrateCachedProvider = (input: {
 
   if (
     !input.fallbackProvider.enabled ||
+    input.cachedProvider.setup?.apiKey !== input.fallbackProvider.setup?.apiKey ||
     input.cachedProvider.enabled !== input.fallbackProvider.enabled ||
     input.cachedProvider.auth.subscriptionSharing !==
       input.fallbackProvider.auth.subscriptionSharing

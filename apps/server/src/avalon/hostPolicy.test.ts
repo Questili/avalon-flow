@@ -3,6 +3,10 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   DEFAULT_SERVER_SETTINGS,
+  AVALON_PROVIDER_KEY,
+  AVALON_PROVIDER_URL,
+  ProviderInstanceId,
+  ProviderDriverKind,
   AVALON_HOST_POLICY,
   managedCapabilityDenial,
   ManagedPolicyDocument,
@@ -25,7 +29,7 @@ import * as HostPolicy from "./hostPolicy.ts";
 
 const decodePolicy = Schema.decodeUnknownEffect(ManagedPolicyDocument);
 
-const policyUnder = (enabled: boolean, document?: ManagedPolicyDocument) =>
+const policyUnder = (enabled: boolean, document?: ManagedPolicyDocument, keysOnly = false) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -39,6 +43,7 @@ const policyUnder = (enabled: boolean, document?: ManagedPolicyDocument) =>
             ConfigProvider.layer(
               ConfigProvider.fromUnknown({
                 AVALON_ENABLED: enabled,
+                AVALON_API_KEY_ONLY: keysOnly,
                 T3CODE_DEV_MANAGED_POLICY_PATH: file,
               }),
             ),
@@ -49,6 +54,91 @@ const policyUnder = (enabled: boolean, document?: ManagedPolicyDocument) =>
   });
 
 it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("Avalon's managed policy", (it) => {
+  it.effect("either source can require API keys, even without an installed policy", () =>
+    Effect.gen(function* () {
+      const file = {
+        schemaVersion: 1,
+        organization: "Example",
+        limits: { apiKeyOnly: true },
+      } as const;
+      assert.isTrue((yield* policyUnder(true, file)).summary?.limits?.apiKeyOnly);
+      assert.isTrue((yield* policyUnder(false, undefined, true)).summary?.limits?.apiKeyOnly);
+      assert.isTrue(
+        (yield* policyUnder(true, { ...file, limits: { apiKeyOnly: false } }, true)).summary?.limits
+          ?.apiKeyOnly,
+      );
+      assert.isUndefined((yield* policyUnder(false)).summary);
+    }),
+  );
+
+  it.effect(
+    "enables a provider, keeps its key out of settings and refuses to redirect a saved key",
+    () =>
+      Effect.gen(function* () {
+        const service = yield* ServerSettings.ServerSettingsService;
+        const fs = yield* FileSystem.FileSystem;
+        const config = yield* ServerConfig.ServerConfig;
+        const instanceId = ProviderInstanceId.make("personal");
+        const driver = ProviderDriverKind.make("opencode");
+        const write = (url: string, key: string, valueRedacted = false) =>
+          service.updateProviderInstance({
+            operation: "upsert",
+            instanceId,
+            instance: {
+              driver,
+              enabled: true,
+              environment: [
+                { name: AVALON_PROVIDER_KEY, value: key, sensitive: true, valueRedacted },
+                ...(url ? [{ name: AVALON_PROVIDER_URL, value: url, sensitive: false }] : []),
+              ],
+            },
+          });
+        for (const url of [
+          "http://example.test",
+          "https://me@example.test",
+          "https://example.test/?token=test",
+        ]) {
+          assert.equal((yield* write(url, "fake-key").pipe(Effect.flip)).operation, "write-secret");
+        }
+        const saved = yield* write("https://gateway.example.test/v1", "fake-key");
+        const publicSettings = ServerSettings.redactServerSettingsForClient(saved, {
+          secretReferences: true,
+        });
+        assert.isTrue(publicSettings.providerInstances[instanceId]?.enabled);
+        assert.notInclude(JSON.stringify(publicSettings), "fake-key");
+        assert.notInclude(yield* fs.readFileString(config.settingsPath), "fake-key");
+        assert.equal(
+          (yield* service.getSettings).providerInstances[instanceId]?.environment?.[0]?.value,
+          "fake-key",
+        );
+        assert.equal(
+          (yield* write("https://other.example.test", "", true).pipe(Effect.flip)).operation,
+          "write-secret",
+        );
+        assert.equal(
+          (yield* write("", "new-key")).providerInstances[instanceId]?.environment?.length,
+          1,
+        );
+        yield* service.updateProviderInstance({
+          operation: "upsert",
+          instanceId,
+          instance: { driver, environment: [] },
+        });
+        assert.notInclude(JSON.stringify(yield* service.getSettings), "new-key");
+      }).pipe(
+        Effect.provide(
+          ServerSettings.layer.pipe(
+            Layer.provide(ServerSecretStore.layer),
+            Layer.provide(ManagedPolicy.layerTest()),
+            Layer.provide(SqlitePersistence.layerMemory),
+            Layer.provideMerge(
+              ServerConfig.layerTest(process.cwd(), { prefix: "avalon-key-test-" }),
+            ),
+          ),
+        ),
+      ),
+  );
+
   it.effect(
     "locks persisted host features off and refuses to enable them with no policy file",
     () =>

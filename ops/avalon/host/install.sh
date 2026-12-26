@@ -2,15 +2,17 @@
 # Stage this file as /root/install.sh from the checked release. No login or pairing tokens here.
 set -euo pipefail
 usage() {
-  echo "Usage: install.sh [--dry-run] [--support-email <address>] <commit SHA>" >&2
+  echo "Usage: install.sh [--dry-run] [--api-key-only] [--support-email <address>] <commit SHA>" >&2
   exit 2
 }
 dry=no
+keys_only="${AVALON_API_KEY_ONLY:-false}"
 # What Settings → Help & guides → Support & diagnostics shows; AVALON_SUPPORT_EMAIL in root's environment works too.
 support="${AVALON_SUPPORT_EMAIL:-support@avalonflow.com}"
 while [ "$#" -gt 1 ]; do
   case "$1" in
     --dry-run) dry=yes ;;
+    --api-key-only) keys_only=true ;;
     --support-email) support="$2"; shift ;;
     *) usage ;;
   esac
@@ -95,7 +97,7 @@ fi
 echo "1. Root: setup.sh --prepare checks users, sandbox, linger, sleep, units and policy; installs missing parts."
 if [ "$dry" = no ]; then "$host/setup.sh" --prepare; fi
 
-echo "2. avalon: check mise, global engines.node, vp, claude and codex versions; install missing tools and refresh shims."
+echo "2. avalon: check mise, global engines.node, vp, claude, codex, opencode and agy versions; install missing tools and refresh shims."
 if [ "$dry" = no ]; then
   vp="$(sed -n 's/^  vite-plus: \([0-9.]*\)$/\1/p' "$root/pnpm-workspace.yaml")"
   [[ "$vp" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
@@ -118,11 +120,23 @@ if [ "$dry" = no ]; then
     ln -sfn "$VP_BIN_DIR/vp" "$HOME/.local/bin/vp"
     vp --version >/dev/null
     claude --version >/dev/null 2>&1 || curl -fsSL https://claude.ai/install.sh | bash
-    codex --version >/dev/null 2>&1 || npm install -g @openai/codex
+    codex --version >/dev/null 2>&1 || curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh
+    export PATH="$PATH:$HOME/.opencode/bin"
+    for binary in opencode agy; do
+      "$binary" --version >/dev/null 2>&1 && continue
+      if [ "$binary" = agy ]; then
+        curl -fsSL https://antigravity.google/cli/install.sh | bash || true
+      else
+        curl -fsSL https://opencode.ai/install | bash -s -- --no-modify-path || true
+      fi
+      "$binary" --version >/dev/null 2>&1 ||
+        echo "Warning: $binary unavailable on $(uname -sm). Try installing it later in AI accounts." >&2
+    done
     mise reshim
   ' bash "$node" "$vp"
 fi
 
+if [ "$keys_only" = true ]; then echo "   Set AVALON_API_KEY_ONLY=true in ~/.t3/service.env."; fi
 echo "3. avalon: clone main if ~/t3code is absent; copy .env.example only if .env is missing; add AVALON_SUPPORT_EMAIL=$support to ~/.t3/service.env only if it sets none; update.sh $commit checks avalon-current before building, testing and starting."
 if [ "$dry" = no ]; then
   # An AVALON_SUPPORT_EMAIL line already there, even an empty one, is the operator's and stays.
@@ -139,10 +153,14 @@ if [ "$dry" = no ]; then
       )
       echo "Added AVALON_SUPPORT_EMAIL=$3 to ~/.t3/service.env; a server already running shows it after its next restart."
     fi
+    if [ "$4" = true ]; then
+      sed -i -E "/^[[:space:]]*(export[[:space:]]+)?AVALON_API_KEY_ONLY[[:space:]]*=/d" "$env_file"
+      printf "\nAVALON_API_KEY_ONLY=true\n" >>"$env_file"
+    fi
     cd t3code
     [ -f .env ] || cp .env.example .env
     exec ops/avalon/host/update.sh "$2"
-  ' bash "$repo" "$sha" "$support"
+  ' bash "$repo" "$sha" "$support" "$keys_only"
 fi
 
 echo "4. Root: rerun setup.sh at the same commit; reconcile and verify tools, build, services, backups and sandbox."

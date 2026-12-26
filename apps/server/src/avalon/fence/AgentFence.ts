@@ -26,7 +26,7 @@ import * as ProcessRunner from "../../processRunner.ts";
 import { agentFenceSwitchedOn, agentFenceToggle } from "./switch.ts";
 import { SAFE_ID_PATTERN } from "../../../../../ops/avalon/agent/protocol.ts";
 
-export const EXPECTED_FENCE_VERSION = 5;
+export const EXPECTED_FENCE_VERSION = 6;
 const FENCE_VERSION_PATH = "/etc/avalon-agent/version";
 const FENCE_SOCKET_PATH = "/run/avalon-agent/runner.sock";
 const DEFAULT_AGENT_ROOT = "/var/lib/avalon-agent";
@@ -102,6 +102,20 @@ export const FENCED_ENV_ALLOWLIST = {
     "OPENAI_PROJECT",
     "CODEX_API_KEY",
     "CODEX_OSS_BASE_URL",
+  ],
+  antigravity: [
+    "GEMINI_API_KEY",
+    "GOOGLE_GEMINI_BASE_URL",
+    "AGY_ACP_FORCE_FILE_STORAGE",
+    "AGY_CLI_FORCE_FILE_TOKEN_STORAGE",
+  ],
+  opencode: [
+    "OPENCODE_API_KEY",
+    "OPENCODE_BASE_URL",
+    "OPENCODE_CONFIG_CONTENT",
+    "OPENCODE_DISABLE_PROJECT_CONFIG",
+    "OPENCODE_DISABLE_CLAUDE_CODE",
+    "OPENCODE_DISABLE_EXTERNAL_SKILLS",
   ],
   none: [],
   /** Only when the fence request asks for GitHub; the runner's proxy keeps it to GitHub's hosts. */
@@ -212,12 +226,7 @@ export function selectFencedEnv(
 ): Record<string, string> {
   const out: Record<string, string> = {};
   if (!env) return out;
-  const providerKeys: ReadonlyArray<string> =
-    provider === "claude"
-      ? FENCED_ENV_ALLOWLIST.claude
-      : provider === "codex"
-        ? FENCED_ENV_ALLOWLIST.codex
-        : FENCED_ENV_ALLOWLIST.none;
+  const providerKeys = FENCED_ENV_ALLOWLIST[provider];
   const allowed = new Set<string>([
     ...FENCED_ENV_ALLOWLIST.common,
     ...providerKeys,
@@ -243,6 +252,10 @@ function remapHostToolExecutable(
   ];
   if (hostHome) {
     const cleanHome = hostHome.endsWith("/") ? hostHome.slice(0, -1) : hostHome;
+    for (const binary of [".local/bin/codex", ".local/bin/agy", ".opencode/bin/opencode"]) {
+      if (command === cleanHome + "/" + binary)
+        return toolsRoot + "/bin/" + binary.split("/").at(-1);
+    }
     mappings.push(
       [`${cleanHome}/.local/share/mise/installs/`, `${toolsRoot}/mise/installs/`],
       [`${cleanHome}/.local/share/claude/`, `${toolsRoot}/claude/`],

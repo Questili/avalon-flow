@@ -308,6 +308,7 @@ export const ServerProvider = Schema.Struct({
   setup: Schema.optional(
     Schema.Struct({
       canAuthenticate: Schema.Boolean,
+      apiKey: Schema.optionalKey(Schema.Literals(["optional", "required", "configured"])),
       canInstall: Schema.Boolean,
       documentationUrl: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(2_048))),
     }),

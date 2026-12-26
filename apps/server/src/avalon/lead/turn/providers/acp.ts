@@ -497,7 +497,7 @@ const reachesNetwork = (key: string) =>
  * A driver not listed (a registry agent, whose keys can't be known) keeps the host's environment.
  */
 const harnessVariable = new Map<string, (key: string) => boolean>([
-  ["antigravity", () => false],
+  ["antigravity", (key) => key === "GOOGLE_GEMINI_BASE_URL"],
   ["kiro", (key) => key.startsWith("KIRO_") || reachesNetwork(key)],
   ["fx", (key) => key.startsWith("FX_") || reachesNetwork(key)],
 ]);

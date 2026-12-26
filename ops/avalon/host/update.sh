@@ -569,6 +569,16 @@ sync_agent_tools() {
     local src rel dst parent stage old stamp stamp_file tools="$HOME/.t3/avalon-tools"
     # Under its old name until adopt-kin-host.sh has run; the same files after it.
     [ -d "$tools" ] || tools="$HOME/.t3/kin-tools"
+    # Only the executables belong in the fence. Provider data directories also hold credentials.
+    local binary
+    for binary in "$HOME/.local/bin/codex" "$HOME/.local/bin/agy" "$HOME/.opencode/bin/opencode"; do
+      [ -f "$binary" ] && [ -x "$binary" ] || continue
+      dst="$AGENT_TOOLS_DIR/bin/${binary##*/}"
+      mkdir -p "$AGENT_TOOLS_DIR/bin" || return 1
+      cmp -s "$binary" "$dst" && continue
+      stage="$(mktemp "$AGENT_TOOLS_DIR/bin/.stage-XXXXXX")" || return 1
+      install -m 0750 "$binary" "$stage" && mv -f "$stage" "$dst" || return 1
+    done
     local cp_args=(-RP --preserve=mode,timestamps)
     cp --version >/dev/null 2>&1 || cp_args=(-RP)
     for pair in \

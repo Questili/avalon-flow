@@ -142,3 +142,20 @@ export const avalonHeavyModel = (driver: string | undefined, model: string) => {
   const slug = model.toLowerCase();
   return avalonProviderFacts(driver)?.heavyModels.some((word) => slug.includes(word)) ?? false;
 };
+
+// Reserved instance variables use the host's existing redacted settings and secret store.
+// The adapter translates them to native credentials only for the chosen driver.
+export const AVALON_PROVIDER_KEY = "AVALON_PROVIDER_API_KEY";
+export const AVALON_PROVIDER_URL = "AVALON_PROVIDER_BASE_URL";
+
+export function validProviderBaseUrl(value: string): boolean {
+  if (!value) return true;
+  if (value.length > 2048 || !/^https:\/\/[^/]/i.test(value) || /[\s\\?#]/.test(value))
+    return false;
+  try {
+    const url = new URL(value);
+    return !url.username && !url.password && url.protocol === "https:";
+  } catch {
+    return false;
+  }
+}

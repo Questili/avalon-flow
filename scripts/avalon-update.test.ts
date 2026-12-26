@@ -1575,12 +1575,17 @@ printf '#!/bin/sh\\nexit 0\\n' >"$HOME/.local/share/mise/installs/node/26.14.0/b
 chmod 0700 "$HOME/.local/share/mise/installs/node/26.14.0/bin/node"
 printf '#!/bin/sh\\nexit 0\\n' >"$HOME/.local/share/claude/versions/2.1.0"
 chmod 0700 "$HOME/.local/share/claude/versions/2.1.0"
+mkdir -p "$HOME/.local/bin" "$HOME/.opencode/bin"
+for binary in .local/bin/codex .local/bin/agy .opencode/bin/opencode; do
+  cp "$HOME/.local/share/claude/versions/2.1.0" "$HOME/$binary"
+done
 echo "typst" >"$HOME/.t3/avalon-tools/typst"
 ln -s /nonexistent/target "$HOME/.t3/avalon-tools/kept-link"
 echo "font" >"$HOME/.local/share/fonts/a.ttf"
 sync_agent_tools
 echo "sync-status $?"
 echo "node-exists $(test -x "$AGENT_TOOLS_DIR/mise/installs/node/26.14.0/bin/node" && echo yes || echo no)"
+for tool in codex agy opencode; do test -x "$AGENT_TOOLS_DIR/bin/$tool" && echo "$tool"; done
 echo "claude-exists $(test -x "$AGENT_TOOLS_DIR/claude/versions/2.1.0" && echo yes || echo no)"
 echo "tools-exists $(test -f "$AGENT_TOOLS_DIR/avalon-tools/typst" && echo yes || echo no)"
 echo "symlink-kept $(test -L "$AGENT_TOOLS_DIR/avalon-tools/kept-link" && echo yes || echo no)"
@@ -1612,6 +1617,9 @@ echo "missing-dir-status $?"`);
     expect(out, said).toEqual([
       "sync-status 0",
       "node-exists yes",
+      "codex",
+      "agy",
+      "opencode",
       "claude-exists yes",
       "tools-exists yes",
       "symlink-kept yes",

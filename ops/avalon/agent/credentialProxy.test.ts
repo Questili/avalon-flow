@@ -133,6 +133,8 @@ describe("ops/avalon/agent credential proxy", () => {
       ANTHROPIC_API_KEY: REAL_KEY,
       CLAUDE_CODE_OAUTH_TOKEN: "oauth-real",
       OPENAI_API_KEY: "openai-real",
+      OPENCODE_API_KEY: "zen-real",
+      GEMINI_API_KEY: "gemini-real",
       OPENAI_BASE_URL: "https://gateway.example.com/v1",
       GH_TOKEN: "gh-real",
       TZ: "UTC",
@@ -170,6 +172,16 @@ describe("ops/avalon/agent credential proxy", () => {
     expect([...codex.bindings[0]!.allowedHosts]).toEqual(["gateway.example.com"]);
     expect(codex.childEnv.ANTHROPIC_API_KEY).toBeUndefined();
     expect(codex.withheldKeys.has("ANTHROPIC_API_KEY")).toBe(true);
+
+    for (const [provider, key, header] of [
+      ["antigravity", "GEMINI_API_KEY", "x-goog-api-key"],
+      ["opencode", "OPENCODE_API_KEY", "authorization"],
+    ] as const) {
+      const account = planCredentials({ env, provider, github: false, proxyPort: 27823 });
+      expect(account.bindings.map((binding) => binding.envKey)).toEqual([key]);
+      expect(account.bindings[0]?.headerNames.has(header)).toBe(true);
+      expect(account.childEnv[key]).not.toBe(env[key]);
+    }
 
     const none = planCredentials({ env, provider: "none", github: false, proxyPort: 27823 });
     expect(none.bindings).toHaveLength(0);

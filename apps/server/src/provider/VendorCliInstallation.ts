@@ -9,6 +9,7 @@ import {
 import {
   type VendorCliInstallDriver,
   vendorCliBinary,
+  vendorCliSupported,
   vendorCliInstallCommand,
 } from "@t3tools/shared/vendorCliInstall";
 import * as Cause from "effect/Cause";
@@ -83,6 +84,7 @@ const DISPLAY_NAMES: Record<VendorCliInstallDriver, string> = {
   claudeAgent: "Claude Code",
   codex: "Codex",
   antigravity: "Antigravity",
+  opencode: "OpenCode",
 };
 const SCRIPT_TIMEOUT = "15 minutes";
 const VERSION_TIMEOUT = "30 seconds";
@@ -140,6 +142,7 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
   const random = yield* SecureRandom.SecureRandom;
   const platform = yield* HostProcess.Platform;
   const home = yield* HostProcess.HomeDirectory;
+  const arch = yield* HostProcess.Architecture;
   const serviceScope = yield* Effect.scope;
   const scriptCommand = options.scriptCommand ?? defaultScriptCommand;
   const gate = yield* Semaphore.make(1);
@@ -157,6 +160,7 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
   });
   const states = {
     claudeAgent: yield* SubscriptionRef.make(idle("claudeAgent")),
+    opencode: yield* SubscriptionRef.make(idle("opencode")),
     codex: yield* SubscriptionRef.make(idle("codex")),
     antigravity: yield* SubscriptionRef.make(idle("antigravity")),
   } satisfies Record<VendorCliInstallDriver, SubscriptionRef.SubscriptionRef<ProviderInstallState>>;
@@ -277,6 +281,13 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
 
   const start = Effect.fn("VendorCliInstallation.start")(function* (input: VendorCliInstallInput) {
     const { driver } = input;
+    if (!vendorCliSupported(platform, arch)) {
+      return yield* failure(
+        driver,
+        "install",
+        "Automatic installation is unavailable on this operating system or processor.",
+      );
+    }
     const state = states[driver];
     const name = DISPLAY_NAMES[driver];
     const verify = input.verify ?? probeBinary(driver, input.env);

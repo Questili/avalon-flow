@@ -55,6 +55,7 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { rpcInitialItems } from "./rpcInitialItems.ts";
 import { chatOnlyServerConfig, isChatOnly } from "./auth/chatOnlyConfig.ts";
+import { needsKey } from "./avalon/lead/turn/providers/apiKeys.ts";
 import { subscribeChatGptHandoff } from "./provider/CodexChatGptHandoff.ts";
 import {
   AcpRegistryOperationError,
@@ -4371,7 +4372,15 @@ export const layerWsRpc = (
           [WS_METHODS.chatGptReconnectProfile]: (input) => providerAuth.reconnectProfile(input),
           [WS_METHODS.chatGptImportProfile]: (input) => providerAuth.importProfile(input),
           [WS_METHODS.chatGptHandoffSubscribe]: (input) =>
-            subscribeChatGptHandoff(input, currentSessionId),
+            serverSettings.managedPolicy?.limits?.apiKeyOnly
+              ? Stream.fail(
+                  new ProviderSetupError({
+                    instanceId: input.instanceId,
+                    operation: "start",
+                    detail: needsKey,
+                  }),
+                )
+              : subscribeChatGptHandoff(input, currentSessionId),
           [WS_METHODS.providerAuthCancel]: (input) => providerAuth.cancel(input, currentSessionId),
           [WS_METHODS.providerAuthRemoveMethod]: (input) => providerAuth.removeMethod(input),
           [WS_METHODS.providerAuthLogout]: (input) => providerAuth.logout(input),

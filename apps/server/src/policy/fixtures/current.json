@@ -163,6 +163,7 @@
     "worktreesDirectory": { "value": "", "locked": true }
   },
   "limits": {
+    "apiKeyOnly": true,
     "maxRuntimeMode": "auto-accept-edits",
     "clients": ["desktop", "local-browser"],
     "connect": false,

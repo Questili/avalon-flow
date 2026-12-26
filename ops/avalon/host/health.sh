@@ -60,6 +60,36 @@ owner_paired() {
 # A database from before the move under a build that shows only Spaces, as after restoring one.
 lists_unseen() { shows_spaces "$CURRENT" && [ "$(lists)" = waiting ]; }
 
+# The host caches only public provider state. CLI login checks cannot see keys saved in Settings.
+provider_account_ready() {
+  local configured
+  configured="$(node - "$(dirname "$SERVICE_ENV")/caches" "$SERVICE_ENV" <<'NODE'
+const fs = require("node:fs");
+const [, , cache, service] = process.argv;
+function read(path) {
+  try { return fs.readFileSync(path, "utf8"); } catch { return ""; }
+}
+function json(path) {
+  try { return JSON.parse(read(path)); } catch { return {}; }
+}
+const keysOnly = json("/etc/t3code/policy.json")?.limits?.apiKeyOnly === true ||
+  /^\s*(?:export\s+)?AVALON_API_KEY_ONLY\s*=\s*["']?true["']?\s*$/im.test(read(service));
+const ready = fs.existsSync(cache) && fs.readdirSync(cache).some(file => {
+  if (!/^[a-z][\w-]*\.json$/i.test(file)) return false;
+  const provider = json(cache + "/" + file);
+  return provider?.enabled && provider.installed && provider.setup?.apiKey === "configured" &&
+    provider.status === "ready" && provider.auth?.status === "authenticated";
+});
+console.log(ready ? "ready" : keysOnly ? "needs-key" : "check-cli");
+NODE
+)" || return 1
+  [ "$configured" = ready ] && return 0
+  [ "$configured" = check-cli ] || return 1
+  timeout 10 codex login status >/dev/null 2>&1 ||
+    timeout 10 claude auth status --json 2>/dev/null |
+      node -e "process.exit(JSON.parse(require('fs').readFileSync(0)).loggedIn === true ? 0 : 1)" >/dev/null 2>&1
+}
+
 health_main() {
   set -uo pipefail
   local json=no separator='{' failed=0 url sha want got version good age newest file modified free
@@ -160,9 +190,7 @@ health_main() {
     free="$((free / 1048576)) MiB free"
     report disk false "$free; leave at least 1 GiB on the database volume" "$free"
   fi
-  if timeout 10 codex login status >/dev/null 2>&1 ||
-    timeout 10 claude auth status --json 2>/dev/null |
-      node -e "process.exit(JSON.parse(require('fs').readFileSync(0)).loggedIn === true ? 0 : 1)" >/dev/null 2>&1; then
+  if provider_account_ready; then
     signed_in=yes
     report account true "signed in"
   else

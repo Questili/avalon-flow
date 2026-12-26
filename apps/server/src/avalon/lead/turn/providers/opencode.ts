@@ -14,6 +14,7 @@ import { SESSION_REFUSAL } from "../../Audience.ts";
 import { normalizeWebAddress } from "../../OutsideContent.ts";
 import { AvalonSessions, type AvalonSessionPlan, OTHER_SERVER_REFUSAL } from "../session.ts";
 import { shellOutsideRead } from "../shellOutsideRead.ts";
+import { openCodeKeyEnvironment } from "./apiKeys.ts";
 import { type AvalonProvider, seatVariable } from "./provider.ts";
 
 const DRIVER = "opencode";
@@ -155,7 +156,12 @@ const install = <E, R>(base: Layer.Layer<never, E, R>) =>
                     HOME: home,
                     XDG_CONFIG_HOME: home,
                     ...(data ? { XDG_DATA_HOME: data } : {}),
-                    OPENCODE_CONFIG_CONTENT: "{}",
+                    ...(environment.AVALON_PROVIDER_KEY_MODE === "1" && environment.OPENCODE_API_KEY
+                      ? openCodeKeyEnvironment(
+                          environment.OPENCODE_API_KEY,
+                          environment.OPENCODE_BASE_URL ?? "",
+                        )
+                      : { OPENCODE_CONFIG_CONTENT: "{}" }),
                     OPENCODE_DISABLE_PROJECT_CONFIG: "1",
                     OPENCODE_DISABLE_CLAUDE_CODE: "1",
                     OPENCODE_DISABLE_EXTERNAL_SKILLS: "1",

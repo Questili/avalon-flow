@@ -1,4 +1,5 @@
 import { AVALON_HOST_POLICY, type ManagedPolicyDocument } from "@t3tools/contracts";
+import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import { AvalonEnabled } from "./AvalonEnabled.ts";
 
@@ -19,6 +20,20 @@ export const policyFloor = {
   logSource: "Avalon's built-in policy",
 };
 
-export const loadPolicyFloor = Effect.map(AvalonEnabled, ({ enabled }) =>
-  enabled ? policyFloor.apply : undefined,
-);
+export const loadPolicyFloor = Effect.gen(function* () {
+  const { enabled } = yield* AvalonEnabled;
+  const keysOnly = yield* Config.Boolean("AVALON_API_KEY_ONLY").pipe(
+    Config.withDefault(false),
+    Effect.orDie,
+  );
+  if (!keysOnly) return enabled ? policyFloor.apply : undefined;
+  return (installed: ManagedPolicyDocument | undefined): ManagedPolicyDocument => {
+    const base = enabled ? policyFloor.apply(installed) : installed;
+    return {
+      schemaVersion: 1,
+      organization: "Avalon Flow",
+      ...base,
+      limits: { ...base?.limits, apiKeyOnly: true },
+    };
+  };
+});

@@ -22,10 +22,10 @@ function runSetup(args: ReadonlyArray<string>) {
 
 describe("avalon setup.sh agent fence", () => {
   it("previews the root and avalon steps in order without accepting an unchecked release", () => {
-    const preview = (commit: string) =>
+    const preview = (commit: string, ...flags: string[]) =>
       NodeChildProcess.spawnSync(
         "/bin/bash",
-        [NodePath.join(HOST_DIR, "install.sh"), "--dry-run", commit],
+        [NodePath.join(HOST_DIR, "install.sh"), "--dry-run", ...flags, commit],
         {
           encoding: "utf8",
           env: { PATH: "/no-tools" },
@@ -34,8 +34,10 @@ describe("avalon setup.sh agent fence", () => {
     const { status, stdout, stderr } = preview("abcdef123456");
     expect(status, stderr).toBe(0);
     expect(stdout).toMatch(
-      /0\. .*\/root\/avalon-ops[\s\S]*1\. .*setup.sh[\s\S]*2\. .*mise.*vp.*claude.*codex[\s\S]*3\. .*t3code.*update.sh abcdef123456[\s\S]*4\. .*setup.sh[\s\S]*health.sh[\s\S]*bin.mjs auth pairing create/,
+      /0\. .*\/root\/avalon-ops[\s\S]*1\. .*setup.sh[\s\S]*2\. .*mise.*vp.*claude.*codex.*opencode.*agy[\s\S]*3\. .*t3code.*update.sh abcdef123456[\s\S]*4\. .*setup.sh[\s\S]*health.sh[\s\S]*bin.mjs auth pairing create/,
     );
+    expect(stdout).not.toContain("AVALON_API_KEY_ONLY");
+    expect(preview("abcdef123456", "--api-key-only").stdout).toContain("AVALON_API_KEY_ONLY=true");
     expect(preview("--tip").status).toBe(2);
   });
 
@@ -123,7 +125,7 @@ describe("avalon setup.sh agent fence", () => {
     expect(NodeFS.existsSync(NodePath.join(HOST_DIR, "avalon-agent-firewall.service"))).toBe(false);
 
     const version = NodeFS.readFileSync(NodePath.join(HOST_DIR, "fence-version"), "utf8").trim();
-    expect(version).toContain("FENCE_VERSION=5");
+    expect(version).toContain("FENCE_VERSION=6");
     expect(version).toContain("FENCE_MCP_PORT=@T3CODE_PORT@");
 
     const slice = NodeFS.readFileSync(NodePath.join(HOST_DIR, "avalon-agent.slice"), "utf8");

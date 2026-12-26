@@ -310,6 +310,7 @@ describe("provider installation routing", () => {
   it.effect.each([
     { kind: "claudeAgent", config: {}, expected: "vendor-start:claudeAgent" },
     { kind: "claudeAgent", config: { binaryPath: "claude" }, expected: "vendor-start:claudeAgent" },
+    { kind: "opencode", config: {}, expected: "vendor-start:opencode" },
     { kind: "codex", config: {}, expected: "vendor-start:codex" },
     { kind: "codex", config: { setupMode: "existing" }, expected: "vendor-start:codex" },
     { kind: "codex", config: { setupMode: "managed" }, expected: "codex-start" },
@@ -363,6 +364,7 @@ describe("provider installation routing", () => {
 
   it.effect.each([
     { kind: "claudeAgent", binaryPath: "/opt/claude/bin/claude" },
+    { kind: "opencode", binaryPath: "/opt/custom/opencode" },
     { kind: "codex", binaryPath: "~/bin/codex" },
   ])("refuses to install $kind over a custom executable", ({ kind, binaryPath }) =>
     Effect.gen(function* () {

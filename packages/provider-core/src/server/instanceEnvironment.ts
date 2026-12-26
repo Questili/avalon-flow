@@ -14,6 +14,7 @@ import { expandHomeVariable } from "./pathExpansion.ts";
 export const withVendorCliInstallPath = Effect.fnUntraced(function* (
   env: NodeJS.ProcessEnv,
   installEnv: NodeJS.ProcessEnv = env,
+  includeOpenCode = false,
 ) {
   const platform = yield* HostProcess.Platform;
   const windows = platform === "win32";
@@ -34,6 +35,7 @@ export const withVendorCliInstallPath = Effect.fnUntraced(function* (
     platform,
     home: yield* HostProcess.HomeDirectory,
     env: installEnv,
+    includeOpenCode,
   }).filter((directory) => !present.has(normalize(directory)));
   if (missing.length === 0) return env;
   return { ...env, [key]: [current, ...missing].join(delimiter) };

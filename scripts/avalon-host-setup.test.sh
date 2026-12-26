@@ -320,7 +320,7 @@ grep -q '^IOWeight=10$' /etc/systemd/system/avalon-agent.slice || fail "avalon-a
 if grep -q "/home/$AVALON_USER" /etc/systemd/system/avalon-agent@.service; then
   fail "avalon-agent@.service still references /home/$AVALON_USER (H1 violation)"
 fi
-grep -q '^FENCE_VERSION=5$' /etc/avalon-agent/version || fail "/etc/avalon-agent/version missing FENCE_VERSION=5"
+grep -q '^FENCE_VERSION=6$' /etc/avalon-agent/version || fail "/etc/avalon-agent/version missing FENCE_VERSION=6"
 grep -q '^FENCE_MCP_PORT=3773$' /etc/avalon-agent/version || fail "/etc/avalon-agent/version missing FENCE_MCP_PORT=3773"
 
 echo "== 5. Second real run (idempotency) =="

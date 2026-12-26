@@ -171,6 +171,7 @@ function summarizeLimits(
   } = document.limits ?? {};
   const connect = ManagedLimits.allowsConnect({ document });
   return {
+    ...(document.limits?.apiKeyOnly ? { apiKeyOnly: true } : {}),
     ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
     ...(clients === undefined ? {} : { clients }),
     ...(connect ? {} : { connect: false }),

@@ -2,10 +2,13 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   AVALON_PROVIDER_FACTS,
   avalonAgentDriverAllowed,
-  PROVIDER_DISPLAY_NAMES,
+  isManagedDriverAllowed,
+  type EnvironmentId,
   type ServerProvider,
 } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
+import { accountCopy, useProviderAccount } from "@t3tools/client-runtime/avalon/providerAccount";
+import { Button } from "../../components/ui/button";
 
 import { ProviderAuthenticationSection } from "../../components/settings/ProviderAuthenticationSection";
 import {
@@ -41,7 +44,11 @@ export function useAvalonAiAccounts(environment: EnvironmentPresentation) {
     loaded: loaded != null,
     readOnly: access.kind !== "editable",
     shown: AVALON_PROVIDER_FACTS.flatMap(({ driver }) =>
-      avalonAgentDriverAllowed(driver, settings.avalonNonClaudeAgents)
+      avalonAgentDriverAllowed(driver, settings.avalonNonClaudeAgents) &&
+      isManagedDriverAllowed(
+        environment.serverConfig?.managedPolicy,
+        driver as ServerProvider["driver"],
+      )
         ? (loaded ?? EMPTY_SERVER_PROVIDERS).filter((provider) => provider.driver === driver)
         : [],
     ),
@@ -49,7 +56,9 @@ export function useAvalonAiAccounts(environment: EnvironmentPresentation) {
 }
 
 export const avalonAiAccountName = (provider: ServerProvider) =>
-  provider.displayName ?? PROVIDER_DISPLAY_NAMES[provider.driver] ?? provider.driver;
+  provider.displayName ??
+  AVALON_PROVIDER_FACTS.find(({ driver }) => driver === provider.driver)?.label ??
+  provider.driver;
 
 /**
  * Settings → Providers in the Avalon web app: the AI accounts agents can run on, each signed in or
@@ -76,7 +85,15 @@ export function AvalonProvidersPage({
       {shown.map((provider) => {
         return (
           <SettingsSection key={provider.instanceId} title={avalonAiAccountName(provider)}>
-            {provider.setup?.canAuthenticate && provider.enabled && provider.installed ? (
+            {!provider.enabled || !provider.installed ? (
+              <ProviderAvailability
+                provider={provider}
+                environmentId={environmentId}
+                readOnly={readOnly}
+              />
+            ) : provider.setup?.apiKey ||
+              provider.setup?.canAuthenticate ||
+              environment.serverConfig?.managedPolicy?.limits?.apiKeyOnly ? (
               <ProviderAuthenticationSection
                 environmentId={environmentId}
                 environmentLabel={environment.label}
@@ -87,12 +104,64 @@ export function AvalonProvidersPage({
             ) : (
               <SettingsRow
                 title={gt`Account`}
-                description={gt`Not ready on ${{ environment: environment.label }} yet. Ask whoever runs it to set it up.`}
+                description={
+                  provider.message ??
+                  gt`Update this environment to manage ${{ name: avalonAiAccountName(provider) }}.`
+                }
               />
             )}
           </SettingsSection>
         );
       })}
     </SettingsPageContainer>
+  );
+}
+
+interface AvailabilityProps {
+  readonly environmentId: EnvironmentId;
+  readonly provider: ServerProvider;
+  readonly readOnly: boolean;
+}
+
+function ProviderAvailability({ environmentId, provider, readOnly }: AvailabilityProps) {
+  const m = useMessages();
+  const gt = useGT();
+  const settings = useEnvironmentSettings(environmentId);
+  const account = useProviderAccount(
+    serverEnvironment,
+    environmentId,
+    provider,
+    settings.providerInstances[provider.instanceId],
+  );
+  const install = provider.enabled;
+  const unavailable = install && !provider.setup?.canInstall;
+  const label = install
+    ? account.installing
+      ? accountCopy.installing
+      : accountCopy.install
+    : accountCopy.enable;
+  return (
+    <SettingsRow
+      title={install ? gt`Not installed` : gt`Off`}
+      description={
+        unavailable
+          ? m(accountCopy.unavailable)
+          : account.error
+            ? m(account.error)
+            : account.installMessage
+      }
+      control={
+        !readOnly && !unavailable ? (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={account.busy}
+            onClick={() => void account.run(install ? "install" : "enable")}
+          >
+            {m(label)}
+          </Button>
+        ) : undefined
+      }
+    />
   );
 }
