@@ -39,9 +39,18 @@ export type DraftReady = GoesBy & {
    * wrote it, so nobody is asked for sharper ones. Any edit makes it an ordinary draft.
    */
   readonly joined?: true;
+  readonly revision?: string;
   /** A direct Add is consent for this Space only, not an invitation to publish it from another draft. */
   readonly adding?: true;
 };
+
+const latestRevision = (space: string) =>
+  avalonStarterUpdates[space]?.find(([, line]) => line !== null)?.[0];
+
+export const starterRevision = (draft: SpaceDraft) =>
+  draft.ready?.joined === true
+    ? (draft.ready.revision ?? shortHash(draft.ready.text, 16))
+    : undefined;
 
 const NAMED = 4;
 const some = (names: ReadonlyArray<string>) =>
@@ -220,6 +229,15 @@ const invalid = (message: string) => new AvalonChatError({ reason: "invalid_stat
 const WAITS = { _tag: "waits" } as const;
 
 type NewerDeps = {
+  readonly retire: (
+    asker: Asker,
+    input: {
+      readonly space: string;
+      readonly rev: number;
+      readonly savedAt: number;
+      readonly revision: string;
+    },
+  ) => Effect.Effect<void, AvalonChatError | SqlError>;
   readonly offers: BuildDeps["offers"];
   readonly store: SpaceStore;
   readonly drafts: DraftStore;
@@ -385,9 +403,8 @@ export const makeSpaceNewer = (deps: NewerDeps) => {
         found?.joined &&
         (yield* fitOf(asker, company, space, found.joined)).fit.taken.length > 0
       ) {
-        const updates = avalonStarterUpdates[space]!;
         const lines = newsOf(space, found.goesBy);
-        const revision = updates.find(([, line]) => line !== null)?.[0];
+        const revision = latestRevision(space);
         result = {
           name: defsOf([found.ready]).get(space)?.name,
           ...(revision && lines.length ? { offer: { space, revision, lines } } : {}),
@@ -440,11 +457,24 @@ export const makeSpaceNewer = (deps: NewerDeps) => {
 
   const dismiss = Effect.fn("SpaceNewer.dismiss")(function* (
     asker: Asker,
-    { space, revision }: { readonly space: string; readonly revision: string },
+    {
+      space,
+      revision,
+      retire,
+    }: {
+      readonly space: string;
+      readonly revision: string;
+      readonly retire?: { readonly rev: number; readonly savedAt: number } | undefined;
+    },
   ) {
-    const found = yield* newerFor(asker, yield* store.company(asker.orgId), space);
-    if ((found?.offer ?? found?.applied)?.revision !== revision || !deps.offers)
-      return yield* invalid("This update is no longer available.");
+    if (!deps.offers) return yield* invalid("This update is no longer available.");
+    if (retire) {
+      yield* deps.retire(asker, { space, revision, ...retire });
+    } else {
+      const found = yield* newerFor(asker, yield* store.company(asker.orgId), space);
+      if ((found?.offer ?? found?.applied)?.revision !== revision)
+        return yield* invalid("This update is no longer available.");
+    }
     yield* deps.offers.close(asker.orgId, asker.personId, space, revision);
   });
 
@@ -488,9 +518,11 @@ export const makeSpaceNewer = (deps: NewerDeps) => {
     const { fit, refused, ours } = yield* fitOf(asker, company, space, joined);
     if (fit.taken.length === 0) {
       knownIn(company).set(space, undefined);
-      return yield* invalid(
-        `What is new doesn't fit with what was changed in ${def.name}, so nothing was drafted.`,
-      );
+      return yield* new AvalonChatError({
+        reason: "invalid_state",
+        updateConflict: true,
+        message: `What is new doesn't fit with what was changed in ${def.name}, so nothing was drafted.`,
+      });
     }
 
     const { body } = fit;
@@ -530,6 +562,7 @@ export const makeSpaceNewer = (deps: NewerDeps) => {
         ...(leaves.length > 0 ? { leaves } : {}),
         ...(unsure.length > 0 ? { unsure: namesOf(defs, unsure) } : {}),
         joined: true,
+        revision: latestRevision(space) ?? shortHash(ready.body, 16),
       },
     });
     return { _tag: "draft" as const, state };

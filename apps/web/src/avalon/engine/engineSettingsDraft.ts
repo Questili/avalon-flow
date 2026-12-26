@@ -5,7 +5,7 @@ import type { AvalonWorkTarget } from "../useAvalonWork";
 declare module "@tanstack/react-router" {
   interface HistoryState {
     /** The change waiting for this Space is open on it: when Settings just saved it, or 0. */
-    avalonEngineChange?: number | undefined;
+    avalonEngineChange?: "offer" | number | undefined;
     /** Spaces a tap just put live with nobody but owners in them: this page asks who should have them. */
     avalonEngineAsks?: ReadonlyArray<string> | undefined;
     /** What each open record under this one is called, outermost first. */
@@ -27,7 +27,7 @@ export function useOpenPublished({ environmentId, orgId }: AvalonWorkTarget) {
 /** Opens the change that waits for a live Space, on the Space itself. */
 export function useOpenEngineChange({ environmentId, orgId }: AvalonWorkTarget) {
   const navigate = useNavigate();
-  return (space: string, made = 0) =>
+  return (space: string, made: "offer" | number = 0) =>
     void navigate({
       to: "/avalon/$environmentId/$orgId/engine/$space",
       params: { environmentId, orgId, space },

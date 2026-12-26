@@ -1,4 +1,5 @@
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { avalonSpaceOrigin } from "@t3tools/client-runtime/avalon/engine/changeCopy";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { avalonPaidMyself } from "@t3tools/client-runtime/avalon/engine/forms";
 import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
@@ -218,6 +219,7 @@ function Manage({ target, params }: ManageProps) {
           target={target}
           online={online}
           name={shared.spaceName}
+          readyMade={card?.readyMade}
           paused={card?.paused}
           inside={inside}
           refresh={archiveState.refresh}
@@ -278,6 +280,7 @@ function Parts(props: {
   readonly target: AvalonWorkTarget;
   readonly name: string;
   readonly online: boolean;
+  readonly readyMade: boolean | undefined;
   readonly paused: boolean | undefined;
   readonly inside: ReadonlyArray<AvalonEngineCard>;
   readonly refresh: () => Promise<unknown>;
@@ -287,11 +290,12 @@ function Parts(props: {
   const { paused, inside, onPart } = props;
   const gt = useGT();
   const chief = useEngineAskChief(props.target);
+  const m = useMessages();
   return (
     <GovernPage title={gt`Manage ${{ name: props.name }}`} spaceName={null} refresh={props.refresh}>
       {() => (
         <>
-          <ListSection>
+          <ListSection title={avalonSpaceOrigin(m, props.readyMade)}>
             <ListRow
               icon="person.2"
               label={gt({ context: "tab, who can open a Space" })`People`}

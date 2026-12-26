@@ -1732,6 +1732,7 @@ export class AvalonChatError extends Schema.TaggedError<AvalonChatError>()("Aval
     "no_models",
   ]),
   message: Schema.String,
+  updateConflict: Schema.optional(Schema.Boolean),
   /** Visible namesakes on a client form, with a short distinguishing detail where available. */
   clientMatches: Schema.optionalKey(
     Schema.Array(Schema.Struct({ key: Schema.String, detail: Schema.String })),

@@ -1,3 +1,9 @@
+import {
+  AVALON_ENGINE_CHANGE_COPY as COPY,
+  avalonWentBackSays,
+} from "@t3tools/client-runtime/avalon/engine/changeCopy";
+import { AVALON_UNDO_MS } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
+import { useMessages } from "gt-react";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { useAvalonLiveViewer } from "@t3tools/client-runtime/avalon/react/avalonHookApp";
 import {
@@ -22,9 +28,13 @@ import { useAvalonOwnerLevel } from "../useAvalonOwnerLevel";
 import { useAvalonWorkDirectory, type AvalonWorkTarget } from "../useAvalonWork";
 import { EngineGonePage } from "./EngineGonePage";
 import { EngineAskPeople } from "./EngineAskPeople";
-import { EngineChange, useEngineChangeWaits, type EngineChangeProps } from "./EngineChange";
-import { EngineNewerOffer } from "./EngineNewerReady";
-import { useAvalonEngineNewer, useAvalonTaskAccessCalls } from "./avalonEngineGovernHooks";
+import { EngineChange, type EngineChangeProps } from "./EngineChange";
+import { toastAvalonUndo } from "../avalonUndoToast";
+import {
+  useAvalonEngineRestore,
+  useAvalonEngineNewer,
+  useAvalonTaskAccessCalls,
+} from "./avalonEngineGovernHooks";
 import { EngineManageMenu } from "./EngineManage";
 import { EngineWhatIPaid } from "./EngineWhatIPaid";
 import {
@@ -49,7 +59,7 @@ interface Opening {
   readonly onAsked: () => void;
   readonly onLive: EngineChangeProps["onLive"];
   /** The change that waits is open at this revision, 0 for whichever there is; null is put away. */
-  readonly change: number | null;
+  readonly change: number | "offer" | null;
   readonly onChange: (open: boolean) => void;
   /** The record the open one was opened from. */
   readonly under: string | undefined;
@@ -91,13 +101,28 @@ function ViewerPage(props: AvalonWorkTarget & Opening & { readonly viewer: strin
   const { names } = useAvalonWorkDirectory(target, true);
   const { may, act } = useAvalonEngineAct(target);
   const [saves, setSaves] = useState(0);
-  const changeWaits = useEngineChangeWaits(target, space);
   const owner = useAvalonOwnerLevel(environmentId);
+  const m = useMessages();
+  const online = avalonHostLink(useAvalonHostAt(environmentId)) === "connected";
+  const restore = useAvalonEngineRestore(target);
   const update = useAvalonEngineNewer(
     target,
-    owner && !changeWaits && record === null && !props.asks.length && home._tag === "ready"
-      ? home.value
-      : null,
+    owner && record === null && !props.asks.length && home._tag === "ready" ? home.value : null,
+    online && props.change === null
+      ? (one) =>
+          toastAvalonUndo({
+            title: m(COPY.automatic(one.name)),
+            undone: m(COPY.asItWas(one.name)),
+            timeout: AVALON_UNDO_MS,
+            undo: async () => {
+              const back = await restore(one.space, one.previous, one.version);
+              if (!back.ok) return back.problem;
+              return back.value._tag === "live"
+                ? { detail: avalonWentBackSays(m, back.value.says) }
+                : undefined;
+            },
+          })
+      : undefined,
   );
   const place =
     found === undefined
@@ -117,7 +142,8 @@ function ViewerPage(props: AvalonWorkTarget & Opening & { readonly viewer: strin
     currency: useAvalonHomeCurrency(target),
     country: useAvalonCompanyCountry(target),
     closed: useAvalonClosedDays(target),
-    online: avalonHostLink(useAvalonHostAt(environmentId)) === "connected",
+    online,
+    reviews: update.reviews,
     may,
     ListRead: LiveListRead,
     act: async (commands, uploads, undoes) => {
@@ -156,36 +182,37 @@ function ViewerPage(props: AvalonWorkTarget & Opening & { readonly viewer: strin
   if (home._tag === "gone" || home._tag === "refused")
     return <EngineGonePage host={host} space={space} main={props.opensIn === "main"} />;
   return (
-    <EnginePage
-      state={stateOf(home)}
-      prefetchRecord={home.prefetchRecord}
-      record={record === null ? null : stateOf(opened)}
-      host={host}
-      main={props.opensIn === "main"}
-      place={place}
-      notice={
-        props.asks.length > 0 ? (
-          <EngineAskPeople
-            target={target}
-            spaces={props.asks}
-            online={host.online}
-            onDone={props.onAsked}
-          />
-        ) : changeWaits && home._tag === "ready" ? (
-          <EngineChange
-            key={space}
-            target={target}
-            space={home.value.space}
-            online={host.online}
-            open={props.change}
-            onOpen={props.onChange}
-            me={names.me}
-            onLive={props.onLive}
-          />
-        ) : update.pending || (host.online && update.may && update.dismiss) ? (
-          <EngineNewerOffer target={target} online={host.online} update={update} />
-        ) : undefined
-      }
-    />
+    <>
+      <EnginePage
+        state={stateOf(home)}
+        prefetchRecord={home.prefetchRecord}
+        record={record === null ? null : stateOf(opened)}
+        host={host}
+        main={props.opensIn === "main"}
+        place={place}
+        notice={
+          props.asks.length > 0 ? (
+            <EngineAskPeople
+              target={target}
+              spaces={props.asks}
+              online={host.online}
+              onDone={props.onAsked}
+            />
+          ) : undefined
+        }
+      />
+      {owner && home._tag === "ready" && props.change !== null ? (
+        <EngineChange
+          key={space}
+          target={target}
+          space={home.value.space}
+          online={online}
+          open={props.change}
+          me={names.me}
+          onClose={() => props.onChange(false)}
+          onLive={props.onLive}
+        />
+      ) : null}
+    </>
   );
 }

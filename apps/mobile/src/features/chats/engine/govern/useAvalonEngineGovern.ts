@@ -3,7 +3,11 @@ import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { makeAvalonEngineAdjustHooks } from "@t3tools/client-runtime/avalon/engine/adjustHooks";
-import { makeAvalonEngineGovernHooks } from "@t3tools/client-runtime/avalon/engine/governHooks";
+import { AVALON_ENGINE_CHANGE_COPY as COPY } from "@t3tools/client-runtime/avalon/engine/changeCopy";
+import {
+  makeAvalonEngineGovernHooks,
+  type AvalonEngineReview,
+} from "@t3tools/client-runtime/avalon/engine/governHooks";
 import { avalonPlacesFor, avalonSpacePlaces } from "@t3tools/client-runtime/avalon/engine/places";
 import type { EnvironmentId, AvalonEngineCard } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
@@ -63,7 +67,7 @@ export const useEngineChangeWaits = (target: AvalonWorkTarget, space: string): b
 /** From settings, return to the Space. From a dock tab, keep Home underneath it for Back. */
 export function useOpenEngineChange(target: AvalonWorkTarget, onPage = false) {
   const navigation = useNavigation();
-  return (space: string, made = 0) => {
+  return (space: string, made: "offer" | number = 0) => {
     const params = { ...target, space, change: made };
     if (onPage) navigation.navigate("AvalonEngine", params);
     else navigation.dispatch(StackActions.popTo("AvalonEngine", params));
@@ -129,10 +133,13 @@ function useEnginePlaceItems(
 export function useEngineManageMenuItems(
   target: AvalonWorkTarget,
   space: Pick<AvalonEngineCard, "space" | "name"> | null,
+  reviews: ReadonlyArray<AvalonEngineReview>,
+  review: (one: AvalonEngineReview) => void,
 ): ReadonlyArray<AvalonBarAct> {
   const navigation = useNavigation();
   const gt = useGT();
   const owner = useAvalonEngineOwner(target.environmentId);
+  const m = useMessages();
   const entries = governMenuEntries(owner, space);
   const places = useEnginePlaceItems(target, space?.space);
   if (space === null) return [];
@@ -153,6 +160,12 @@ export function useEngineManageMenuItems(
     manage: gt`All settings`,
   };
   return [
+    ...reviews.map((one) => ({
+      id: one.update ? "review-update" : "review-draft",
+      title: m(one.update ? COPY.reviewUpdate : COPY.reviewDraft),
+      icon: AVALON_ACTION_ICONS.edit,
+      onPress: () => review(one),
+    })),
     {
       id: "govern",
       title: gt`Manage Space`,

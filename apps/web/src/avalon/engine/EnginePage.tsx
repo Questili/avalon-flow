@@ -599,6 +599,7 @@ function ReadyPage(props: {
         )}
         {host.Manage === undefined ? null : (
           <host.Manage
+            reviews={host.reviews}
             target={host.target}
             space={page.space}
             zone={host.zone}

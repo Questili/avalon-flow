@@ -1,3 +1,4 @@
+import { EngineNewerReady } from "./EngineNewerReady";
 import { AVALON_ENGINE_CHANGE_COPY } from "@t3tools/client-runtime/avalon/engine/changeCopy";
 import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import { useNavigation } from "@react-navigation/native";
@@ -175,19 +176,7 @@ function Settings(props: {
           action={{ label: gt`Undo`, onPress: () => void undo(saved), pending: blocked }}
         />
       )}
-      {view.draftWaits ? (
-        <Notice
-          icon="pencil"
-          message={[
-            m(AVALON_ENGINE_CHANGE_COPY.waits),
-            m(AVALON_ENGINE_CHANGE_COPY.waitsDetail),
-          ].join("\n")}
-          action={{
-            label: m(AVALON_ENGINE_CHANGE_COPY.review),
-            onPress: () => openChange(view.space),
-          }}
-        />
-      ) : null}
+      <EngineNewerReady target={props.target} space={view.space} online={online} />
       <ListSection title={m(AVALON_ENGINE_MANAGE_COPY.nameAndIcon)}>
         <AvalonWorkTextField
           label={gt`Space name`}

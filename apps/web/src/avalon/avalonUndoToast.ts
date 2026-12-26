@@ -126,4 +126,7 @@ export const toastAvalonUndo = (input: {
   };
   mine.undo = run;
   say(mine, { ...what, action: { onClick: run } });
+  return () => {
+    if (notice === mine) closeAvalonUndo();
+  };
 };

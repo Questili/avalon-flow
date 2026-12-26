@@ -1,3 +1,4 @@
+import { avalonSpaceOrigin } from "@t3tools/client-runtime/avalon/engine/changeCopy";
 import {
   avalonPlaceParts,
   type AvalonSpacePlace,
@@ -37,7 +38,12 @@ export function useAvalonPlaceDescription() {
   return (card: AvalonSpacePlace) => {
     if (card.paused) return { description: gt`Paused` };
     const parts = avalonPlaceParts(card, locale, m);
-    return parts === null ? {} : { description: parts };
+    const origin = avalonSpaceOrigin(
+      m,
+      card.spaces.find((one) => one.space === card.space)?.readyMade,
+    );
+    const description = [origin, parts].filter(Boolean).join(" · ");
+    return description ? { description } : {};
   };
 }
 

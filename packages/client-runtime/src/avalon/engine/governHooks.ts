@@ -2,6 +2,7 @@ import { mSource } from "gt-i18n";
 import { useAtomValue } from "@effect/atom-react";
 import type {
   AvalonEngineArchived,
+  AvalonEngineDraftView,
   AvalonEngineFeed,
   AvalonEngineFeedItemInput,
   AvalonEngineOwnLinesAddInput,
@@ -18,9 +19,10 @@ import type {
 } from "@t3tools/contracts";
 import * as Redacted from "effect/Redacted";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
-import type { AtomCommandResult } from "../../state/runtime.ts";
+import { isAvalonChatError } from "../avalonWork.ts";
+import { squashAtomCommandFailure, type AtomCommandResult } from "../../state/runtime.ts";
 import {
   makeAvalonLiveHooks,
   type AvalonHookApp,
@@ -38,6 +40,12 @@ import { AVALON_ENGINE_MAIL_COPY } from "./mailCopy.ts";
 import type { AvalonOwnLinesHow } from "./ownStatement.ts";
 import { avalonRolesRead } from "./rolePeople.ts";
 import type { AvalonTaskAccessCalls } from "./taskAccess.ts";
+
+export interface AvalonEngineReview {
+  readonly space: string;
+  readonly update: boolean;
+  readonly made: "offer" | number;
+}
 
 type Read<A> = Atom.Atom<AsyncResult.AsyncResult<A, unknown>>;
 const noOffer = Atom.make(AsyncResult.initial<AvalonEngineNewer, unknown>());
@@ -267,38 +275,20 @@ export function makeAvalonEngineGovernHooks<R, ER>(
     };
   }
 
-  /**
-   * Versions asks by id. Only a place's first page asks for an offer, and a waiting change in
-   * any of its parts takes priority. Review always opens the Space the offer belongs to.
-   */
+  /** Page notices belong to a whole place. Versions and Settings read just their own Space. */
   function useAvalonEngineNewer(
     target: AvalonScreenTarget,
     where: string | AvalonEnginePageView | null,
+    onApplied?: (update: NonNullable<AvalonEngineNewer["applied"]>) => (() => void) | void,
   ) {
     const { environmentId, orgId } = target;
     const { viewer, active } = useAvalonLiveScope(target);
     const shown = useAtomValue(engine.avalonEngineShownAtom(target));
     const onPage = typeof where !== "string";
-    const home =
-      onPage &&
-      active &&
-      where &&
-      !where.space.inside &&
-      !where.about &&
-      where.screen.id === where.space.screens[0]?.id
-        ? where.space.space
-        : undefined;
-    const pending =
-      home === undefined
-        ? undefined
-        : shown.spaces.find(
-            (card) =>
-              card.inside?.space === home &&
-              shown.drafts.some((one) => one.changes && one.draftId === card.space),
-          );
-    const space = onPage ? home : where;
+    const here = onPage ? where?.space.space : where;
+    const space = typeof where === "string" ? where : (where?.space.inside?.space ?? here);
     const atom: Read<AvalonEngineNewer> =
-      viewer === null || space === undefined || pending !== undefined || (onPage && shown.waiting)
+      viewer === null || space === undefined || (onPage && (!active || shown.waiting))
         ? noOffer
         : client.engineNewer({ environmentId, input: { orgId, space, viewer, onPage } });
     const read = avalonWorkReadState(useAtomValue(atom));
@@ -306,47 +296,103 @@ export function makeAvalonEngineGovernHooks<R, ER>(
     const { run, ...sending } = useSending(environmentId);
     const may = useAtomValue(client.engineTakeNewer.permissionAtom(environmentId));
     const mayDismiss = useAtomValue(client.engineDismissNewer.permissionAtom(environmentId));
+    const mayRestore = useAtomValue(client.engineRestore.permissionAtom(environmentId));
     const answer = read._tag === "ready" ? read.value : undefined;
     const applied = answer?.applied;
-    const offer = applied ?? answer?.offer;
-    const mayRestore = useAtomValue(client.engineRestore.permissionAtom(environmentId));
+    const offer = answer?.offer;
     const change = offer?.space ?? space;
+    const drafts = shown.drafts.filter((one) => one.changes);
+    const [conflict, setConflict] = useState(false);
+    const current = drafts.find((one) => one.draftId === here);
+    const inside =
+      onPage && space !== undefined
+        ? drafts.filter(
+            (one) =>
+              one.draftId === space ||
+              shown.spaces.some(
+                (part) => part.inside?.space === space && part.space === one.draftId,
+              ),
+          )
+        : [];
+    const starter = current?.starterUpdate ? current : inside.find((one) => one.starterUpdate);
+    const custom =
+      current && !current.starterUpdate ? current : inside.find((one) => !one.starterUpdate);
+    const update = starter?.draftId ?? (offer || (!onPage && answer?.name) ? change : undefined);
+    const dismiss = (id: string, revision: string, retire?: { rev: number; savedAt: number }) =>
+      run(() =>
+        runAvalonCommand(app.registry, client.engineDismissNewer, {
+          environmentId,
+          input: { orgId, space: id, revision, retire },
+        }),
+      );
+    const announced = useRef<string | null>(null);
+    const close = useRef<(() => void) | undefined>(undefined);
+    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- retire only this page's toast when the user leaves the Space
+    useEffect(
+      () => () => {
+        close.current?.();
+        close.current = undefined;
+      },
+      [environmentId, orgId, viewer, here, active],
+    );
+    const show = useEffectEvent((one: NonNullable<AvalonEngineNewer["applied"]>) => {
+      close.current = onApplied?.(one) ?? undefined;
+      void dismiss(one.space, one.revision).then(() => refresh());
+    });
+    const key =
+      applied && onApplied && mayRestore && mayDismiss
+        ? JSON.stringify([environmentId, orgId, viewer, applied.space, applied.revision])
+        : null;
+    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- acknowledge the host notice only after the visible page has offered Undo
+    useEffect(() => {
+      if (!key || !applied || announced.current === key) return;
+      announced.current = key;
+      show(applied);
+    }, [key, applied]);
     return {
-      name: applied?.name ?? answer?.name,
-      undo: applied
-        ? async () => {
-            await run(() => restore(target, applied.space, applied.previous, applied.version));
-            refresh();
-          }
-        : undefined,
-      space: change,
-      pending: pending?.space,
-      onPage,
-      lines: answer?.offer?.lines ?? [],
-      may: applied ? mayRestore : may,
+      conflict,
+      reviews: [
+        ...(update
+          ? [{ space: update, update: true, made: starter ? 0 : ("offer" as const) }]
+          : []),
+        ...(custom ? [{ space: custom.draftId, update: false, made: 0 }] : []),
+      ] satisfies AvalonEngineReview[],
+      starter: starter !== undefined,
+      lines: offer?.lines ?? [],
+      read,
+      refresh,
+      may,
+      mayDismiss,
       ...sending,
-      dismiss:
-        !offer || !mayDismiss
-          ? undefined
-          : async () => {
-              await run(() =>
-                runAvalonCommand(app.registry, client.engineDismissNewer, {
-                  environmentId,
-                  input: { orgId, space: offer.space, revision: offer.revision },
-                }),
-              );
-              refresh();
-            },
+      keep: async (draft: AvalonEngineDraftView) => {
+        if (
+          !draft.starterUpdate ||
+          !draft.starterRevision ||
+          draft.savedAt === undefined ||
+          !mayDismiss
+        )
+          return false;
+        const done = await dismiss(draft.space, draft.starterRevision, {
+          rev: draft.rev,
+          savedAt: draft.savedAt,
+        });
+        return done !== null;
+      },
       take: async (overDraft = false) => {
         if (change === undefined) return null;
-        const done = await run(() =>
-          runAvalonCommand(app.registry, client.engineTakeNewer, {
+        setConflict(false);
+        const done = await run(async () => {
+          const result = await runAvalonCommand(app.registry, client.engineTakeNewer, {
             environmentId,
             input: { orgId, space: change, ...(overDraft ? { overDraft } : {}) },
-          }),
-        );
-        if (done === null) refresh();
-        return done?._tag === "draft" ? done.draft.rev : (done?._tag ?? null);
+          });
+          if (AsyncResult.isFailure(result)) {
+            const error = squashAtomCommandFailure(result);
+            setConflict(isAvalonChatError(error) && error.updateConflict === true);
+          }
+          return result;
+        });
+        return done?._tag === "draft" ? (done.draft.savedAt ?? 0) : (done?._tag ?? null);
       },
     };
   }

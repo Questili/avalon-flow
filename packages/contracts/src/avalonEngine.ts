@@ -327,6 +327,7 @@ export const AvalonEngineBlockView = Schema.Union([
 export type AvalonEngineBlockView = typeof AvalonEngineBlockView.Type;
 
 export const AvalonEngineCard = Schema.Struct({
+  readyMade: Schema.optional(Schema.Boolean),
   space: Name,
   name: Words,
   version: NonNegativeInt,
@@ -605,6 +606,11 @@ export const AvalonEnginePublishCard = Schema.Struct({
 });
 export type AvalonEnginePublishCard = typeof AvalonEnginePublishCard.Type;
 export const AvalonEngineDraftView = Schema.Struct({
+  starterUpdate: Schema.optional(Schema.Boolean),
+  starterRevision: Schema.optional(Words),
+  conflicts: Schema.optional(
+    Schema.Struct({ stays: Schema.Array(Words), leaves: Schema.Array(Words) }),
+  ),
   draftId: Schema.String,
   space: Name,
   body: Schema.String,
@@ -631,6 +637,7 @@ export type AvalonEngineDraftView = typeof AvalonEngineDraftView.Type;
 
 /** A Space being built, for whoever may publish it. */
 export const AvalonEngineDraftCard = Schema.Struct({
+  starterUpdate: Schema.optional(Schema.Boolean),
   draftId: Schema.String,
   name: Words,
   icon: Schema.optional(AvalonEngineIcon),
@@ -998,7 +1005,11 @@ export const AvalonEngineRpcs = [
     error,
   }),
   Rpc.make("avalon.engine.dismissNewer", {
-    payload: Schema.Struct({ ...OneSpace.fields, revision: Words }),
+    payload: Schema.Struct({
+      ...OneSpace.fields,
+      revision: Words,
+      retire: Schema.optional(Schema.Struct({ rev: NonNegativeInt, savedAt: NonNegativeInt })),
+    }),
     success: Schema.Void,
     error,
   }),

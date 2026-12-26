@@ -11,6 +11,7 @@ import {
 import * as Effect from "effect/Effect";
 import type { SqlError } from "effect/sql/SqlError";
 import { ANY, type C, type CList, type T } from "../lang.ts";
+import { isStarter } from "../starters/starters.ts";
 import { knows } from "../sight.ts";
 import type { Company, ListAnswer, Raw, RawRow, SpaceStore, Who } from "../types.ts";
 import { holdersOf, outlinesFor, type SpaceOutline } from "./compose.ts";
@@ -182,6 +183,7 @@ export const cardOf = (
   const kinds = [...new Set([...own, ...extraKinds.filter((kind) => room.rights.opens(kind))])];
   return {
     space: outline.space,
+    readyMade: isStarter(outline.space),
     name: outline.name,
     version: outline.version,
     ...(outline.icon === undefined ? {} : { icon: outline.icon }),

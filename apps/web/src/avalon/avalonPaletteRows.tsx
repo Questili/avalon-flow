@@ -1,3 +1,4 @@
+import { avalonSpaceOrigin } from "@t3tools/client-runtime/avalon/engine/changeCopy";
 import { avalonSpacePlaces } from "@t3tools/client-runtime/avalon/engine/places";
 import { useAtomValue } from "@effect/atom-react";
 import { AVALON_READY_MADE_COPY } from "@t3tools/client-runtime/avalon/engine/readyMade";
@@ -127,12 +128,12 @@ export function useAvalonPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
 
   for (const space of ordered.visible) {
     const shortcut = shortcutFor(slot++);
+    const origin = avalonSpaceOrigin(
+      m,
+      space.spaces.find((one) => one.space === space.space)?.readyMade,
+    );
     const description =
-      space.paused && shortcut !== undefined
-        ? `${gt`Paused`} · ${shortcut}`
-        : space.paused
-          ? gt`Paused`
-          : shortcut;
+      [space.paused ? gt`Paused` : origin, shortcut].filter(Boolean).join(" · ") || undefined;
     items.push(
       row(
         `engine-${space.space}`,

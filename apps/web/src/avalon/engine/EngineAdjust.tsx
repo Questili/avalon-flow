@@ -1,3 +1,4 @@
+import { EngineNewerReady } from "./EngineNewerReady";
 import { AVALON_ENGINE_CHANGE_COPY } from "@t3tools/client-runtime/avalon/engine/changeCopy";
 import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import {
@@ -106,7 +107,7 @@ export function EngineAdjust(
         const done = await adjust.undo(version, backTo);
         if (done?._tag === "live") setLastUndo(null);
       }}
-      onReview={() => props.onReview(0)}
+      review={<EngineNewerReady {...props} />}
       onPreview={adjust.preview}
       onApply={async (version, patch) => {
         const done = await adjust.apply(version, patch);
@@ -135,7 +136,7 @@ export function EngineAdjustEditor(props: {
     readonly summary: ReadonlyArray<string>;
   } | null;
   readonly onClearUndo: () => void;
-  readonly onReview: () => void;
+  readonly review?: React.ReactNode;
   readonly onUndo: (version: number, backTo: number) => Promise<void>;
   readonly onPreview: (
     version: number,
@@ -162,18 +163,7 @@ export function EngineAdjustEditor(props: {
     <div className="flex flex-col gap-5" style={SPACE_VARS} data-engine-adjust>
       <ManageNotice online={online} may={may} problem={problem} />
 
-      {view.draftWaits ? (
-        <Alert variant="info" data-engine-adjust-waits>
-          <AlertTitle>{m(AVALON_ENGINE_CHANGE_COPY.waits)}</AlertTitle>
-          <AlertDescription>{m(AVALON_ENGINE_CHANGE_COPY.waitsDetail)}</AlertDescription>
-          <AlertAction>
-            <Button size="xs" variant="outline" onClick={props.onReview}>
-              {m(AVALON_ENGINE_CHANGE_COPY.review)}
-            </Button>
-          </AlertAction>
-        </Alert>
-      ) : null}
-
+      {props.review}
       {lastUndo !== null && lastUndo.version === view.version ? (
         <Alert ref={intoView} variant="success" data-engine-adjust-undo>
           <AlertTitle>{m(AVALON_ENGINE_MANAGE_COPY.updatedRightAway)}</AlertTitle>

@@ -50,7 +50,7 @@ import { patchBody, problem, readBody, treeOf, type BodyPatch, type ProblemLine 
 import type { makeJoinedChecks } from "./joinedChecks.ts";
 import { itselfBriefly, itselfSays, named, needsOf, whoOpens } from "./can.ts";
 import { goesByOf, type sqlOffers, withReady } from "./goesBy.ts";
-import { makeSpaceNewer, newsOf, readySays, type DraftReady } from "./newer.ts";
+import { makeSpaceNewer, newsOf, readySays, starterRevision, type DraftReady } from "./newer.ts";
 import { stoppedBy, type Watch } from "../triggers/lost.ts";
 import { type KeptView, lostViews } from "../views/lostViews.ts";
 import { cardLines, sideOf, type NeedsLook } from "./card.ts";
@@ -451,6 +451,12 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const { back } = draft;
     return {
       name: listed(namesOf(state)),
+      ...(draft.ready?.joined === true
+        ? { starterUpdate: true, starterRevision: starterRevision(draft) }
+        : {}),
+      ...(draft.ready?.stays?.length || draft.ready?.leaves?.length
+        ? { conflicts: { stays: draft.ready.stays ?? [], leaves: draft.ready.leaves ?? [] } }
+        : {}),
       ...iconIn(draft),
       ...(isLive(company, draft) ? { live: true } : {}),
       ...(deps.checks?.isRunning(checkKey(state)) ? { checking: true } : {}),
@@ -514,7 +520,12 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
   /** Throws the draft away, with what was only drafted for it. What is live stays as it is. */
   const discard: (
     asker: Asker,
-    input: { readonly space: string; readonly rev?: number | undefined },
+    input: {
+      readonly space: string;
+      readonly rev?: number | undefined;
+      readonly savedAt?: number;
+      readonly revision?: string;
+    },
   ) => Effect.Effect<void, AvalonChatError | SqlError> = Effect.fn("SpaceBuild.discard")(
     function* (asker, input) {
       yield* owners(asker);
@@ -522,6 +533,11 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       const company = yield* store.company(orgId);
       const was = yield* drafts.get(orgId, input.space);
       if (was === undefined || was.brought || isLive(company, was)) return yield* noDraft;
+      if (
+        input.revision !== undefined &&
+        (was.at !== input.savedAt || starterRevision(was) !== input.revision)
+      )
+        return yield* invalid("Someone else changed this draft. Read it again first.");
       if (input.rev === undefined ? !sameHand(asker, was) : input.rev !== was.rev)
         return yield* invalid("Someone else changed this draft. Read it again first.");
       // A check or a card was written down meanwhile, or somebody's own words, which stay.
@@ -1616,6 +1632,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
 
   const newer = makeSpaceNewer({
     offers: deps.offers,
+    retire: discard,
     store,
     drafts,
     save,
@@ -1670,6 +1687,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
               draftId: draft.space,
               name: nameOf(draft),
               ...iconIn(draft),
+              ...(draft.ready?.joined === true ? { starterUpdate: true } : {}),
               changes: awakeSources(company).some((one) => one.space === draft.space),
             }));
         }),

@@ -1,88 +1,103 @@
-import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
+import {
+  AVALON_ENGINE_CHANGE_COPY as COPY,
+  avalonUpdateAsk,
+  avalonOfferProblem,
+} from "@t3tools/client-runtime/avalon/engine/changeCopy";
+import { AVALON_ENGINE_MANAGE_COPY as MANAGE } from "@t3tools/client-runtime/avalon/engine/manageCopy";
+import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
+import { AVALON_RETRY, AVALON_READ_COPY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { useMessages } from "gt-react";
 import { useState } from "react";
-
 import { Button } from "../../components/ui/button";
 import { AvalonConfirm } from "../AvalonConfirm";
-import { SpaceHeading, SpaceSurface } from "../space/surfaces";
+import { useAvalonAskChief } from "../avalonNavSpaces";
+import { toastManager } from "../../components/ui/toast";
+import type { AvalonWorkTarget } from "../useAvalonWork";
 import { useAvalonEngineNewer } from "./avalonEngineGovernHooks";
 import type { EngineManagePartProps } from "./engineHost";
-import { ManageNotice } from "./engineManageParts";
-import { EngineChangeNotice } from "./EngineChange";
 import { useOpenEngineChange } from "./engineSettingsDraft";
 
-/** What this release's ready-made Space has that this one doesn't: one row, which opens it as the change that waits. */
-export function EngineNewerReady(
-  props: Pick<EngineManagePartProps, "target" | "space" | "online">,
-) {
-  const { target, space, online } = props;
-  const update = useAvalonEngineNewer(target, space.space);
-  return <EngineNewerOffer target={target} online={online} update={update} />;
+export function EngineNewerReady(props: EngineManagePartProps) {
+  const m = useMessages();
+  const { reviews } = useAvalonEngineNewer(props.target, props.space.space);
+  const open = useOpenEngineChange(props.target);
+  return reviews.map((one) => (
+    <Button
+      key={one.made}
+      size="sm"
+      variant="outline"
+      disabled={!props.online}
+      onClick={() => {
+        props.onLeaveManage?.();
+        open(one.space, one.made);
+      }}
+    >
+      {m(one.update ? COPY.reviewUpdate : COPY.reviewDraft)}
+    </Button>
+  ));
 }
 
-export function EngineNewerOffer(
-  props: Pick<EngineManagePartProps, "target" | "online"> & {
-    readonly update: ReturnType<typeof useAvalonEngineNewer>;
-  },
-) {
-  const { target, online, update } = props;
+export function EngineNewerOffer(props: {
+  readonly target: AvalonWorkTarget;
+  readonly name: string;
+  readonly online: boolean;
+  readonly update: ReturnType<typeof useAvalonEngineNewer>;
+  readonly onTaken: (made: number) => void;
+  readonly onClose: () => void;
+}) {
   const m = useMessages();
-  const { name, space, may, busy, problem, take, lines, dismiss, pending } = update;
-  const openChange = useOpenEngineChange(target);
+  const { read, may, busy, problem, conflict, lines, take, refresh } = props.update;
+  const loading = read._tag === "loading";
+  const failed = read._tag !== "ready" && !loading;
+  const reason = problem ?? avalonOfferProblem(m, read);
+  const retry = reason !== null;
+  const blocked = busy || !may || !props.online || loading;
+  const chief = useAvalonAskChief(props.target);
   const [asking, setAsking] = useState(false);
-  const review = async (overDraft: boolean) => {
+  const review = async (overDraft = false) => {
+    if (failed) return refresh();
     const done = await take(overDraft);
     if (done === "waits") setAsking(true);
-    else if (done !== null && space !== undefined) openChange(space, done);
+    else if (done !== null) props.onTaken(done);
   };
-  if (pending) return <EngineChangeNotice review={() => openChange(pending)} />;
-  if (name === undefined) return <ManageNotice online may problem={problem} />;
   return (
     <>
-      <ManageNotice online may problem={problem} />
-      {update.onPage ? (
-        <EngineChangeNotice
-          undo={!!update.undo}
-          message={
-            update.undo
-              ? m(AVALON_ENGINE_MANAGE_COPY.automatic(name))
-              : m(AVALON_ENGINE_MANAGE_COPY.newFor(name, lines.map((line) => m(line)).join(" ")))
-          }
-          busy={busy || !online || !may}
-          review={update.undo ?? (() => void review(false))}
-          dismiss={dismiss}
-        />
+      {loading ? <p role="status">{m(AVALON_READ_COPY.loading)}</p> : null}
+      {reason ? (
+        <p role="alert">{reason}</p>
       ) : (
-        <SpaceSurface className="flex items-center gap-3 px-4 py-3.5">
-          <div className="min-w-0 flex-1">
-            <SpaceHeading title={m(AVALON_ENGINE_MANAGE_COPY.newerReady(name))} />
-            {lines.map((line) => (
-              <p key={line} className="text-sm">
-                {m(line)}
-              </p>
-            ))}
-            <p className="text-xs text-muted-foreground">
-              {m(AVALON_ENGINE_MANAGE_COPY.newerDetail)}
-            </p>
-          </div>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={busy || !online || !may}
-            aria-busy={busy}
-            onClick={() => void review(false)}
-          >
-            {m(AVALON_ENGINE_MANAGE_COPY.newerReview)}
-          </Button>
-        </SpaceSurface>
+        lines.map((line) => (
+          <p key={line} className="text-sm">
+            {m(line)}
+          </p>
+        ))
       )}
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={blocked} aria-busy={busy} onClick={() => void review()}>
+          {m(retry ? AVALON_RETRY : COPY.reviewUpdate)}
+        </Button>
+        {conflict && chief ? (
+          <Button
+            variant="outline"
+            onClick={async () => {
+              const why = await chief(avalonUpdateAsk(m, props.name));
+              if (why) toastManager.add({ type: "error", title: why });
+            }}
+          >
+            {m(COPY.workOut)}
+          </Button>
+        ) : null}
+        <Button variant="outline" onClick={props.onClose}>
+          {m(retry ? AVALON_SPACE_COPY.close : MANAGE.notNow)}
+        </Button>
+      </div>
       <AvalonConfirm
         ask={
           asking
             ? {
-                title: m(AVALON_ENGINE_MANAGE_COPY.newerReplaceAsk),
-                detail: m(AVALON_ENGINE_MANAGE_COPY.newerReplaceDetail),
-                action: m(AVALON_ENGINE_MANAGE_COPY.newerReplace),
+                title: m(MANAGE.newerReplaceAsk),
+                detail: m(MANAGE.newerReplaceDetail),
+                action: m(MANAGE.newerReplace),
               }
             : null
         }

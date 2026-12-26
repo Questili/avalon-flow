@@ -3,7 +3,7 @@ import {
   avalonChangeCard,
   type AvalonChangeGroup,
 } from "@t3tools/client-runtime/avalon/engine/changeCard";
-import { AVALON_DRAFT_DISCARD } from "@t3tools/client-runtime/avalon/engine/drafts";
+import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import type { AvalonEnginePublishCard } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
@@ -26,7 +26,10 @@ import { EngineNeedRow } from "./EngineNeedRow";
 export interface EngineChangeOuts {
   /** Who made it, where that is someone else. */
   readonly by: string | null;
-  readonly onLater: () => void;
+  readonly onClose: () => void;
+  readonly starter?: boolean;
+  readonly onKeep?: (() => void) | undefined;
+  readonly onAsk?: (() => void) | undefined;
   /** Null where this phone may not. */
   readonly onDiscard: (() => void) | null;
 }
@@ -68,10 +71,11 @@ function ChangeHeading(props: { readonly title: string; readonly by: string | nu
   );
 }
 
-/** One act, Later, and the rest under "…", as every card that asks has them. */
 function EngineChangeBar(props: {
   readonly outs: EngineChangeOuts | null;
   readonly blocked: boolean;
+  readonly ready?: boolean;
+  readonly checking?: boolean;
   readonly onWhy?: (() => void) | undefined;
   /** The act. */
   readonly children?: ReactNode;
@@ -79,6 +83,20 @@ function EngineChangeBar(props: {
   const gt = useGT();
   const m = useMessages();
   const { outs, onWhy, blocked } = props;
+  if (outs && (outs.starter || props.checking))
+    return (
+      <View className="gap-2">
+        {props.children}
+        {props.ready && outs.onKeep ? (
+          <Button tone="outline" label={m(COPY.keep)} disabled={blocked} onPress={outs.onKeep} />
+        ) : (
+          <Button tone="outline" label={m(AVALON_SPACE_COPY.close)} onPress={outs.onClose} />
+        )}
+        {!props.checking && outs.onAsk ? (
+          <Button tone="text" label={m(COPY.workOut)} disabled={blocked} onPress={outs.onAsk} />
+        ) : null}
+      </View>
+    );
   const attributes = { disabled: blocked };
   const actions = [
     ...(onWhy === undefined
@@ -89,7 +107,7 @@ function EngineChangeBar(props: {
       : [
           {
             id: "discard",
-            title: m(AVALON_DRAFT_DISCARD.action),
+            title: m(COPY.discardDraft),
             image: AVALON_ACTION_ICONS.remove,
             attributes: { ...attributes, destructive: true },
           },
@@ -100,7 +118,12 @@ function EngineChangeBar(props: {
       {props.children}
       {outs === null ? null : (
         <>
-          <Button size="compact" tone="outline" label={m(COPY.later)} onPress={outs.onLater} />
+          <Button
+            size="compact"
+            tone="outline"
+            label={m(AVALON_SPACE_COPY.close)}
+            onPress={outs.onClose}
+          />
           {actions.length === 0 ? null : (
             <Menu
               accessible
@@ -129,7 +152,6 @@ function EngineChangeBar(props: {
 
 /** A change nobody can put live yet, under the same title and over the same ways out as its card. */
 export function EngineChangeWaits(props: {
-  readonly name: string;
   readonly outs: EngineChangeOuts;
   readonly online: boolean;
   readonly busy: boolean;
@@ -143,14 +165,17 @@ export function EngineChangeWaits(props: {
   const { act, checked, online } = props;
   return (
     <View className="gap-4">
-      <ChangeHeading title={m(COPY.changesIn(props.name))} by={props.outs.by} />
       <View className="gap-3 px-2">
         <Text accessibilityLiveRegion="polite" textRole="body" className="text-foreground-muted">
           {online ? props.say : m(AVALON_ENGINE_PAGE_COPY.needsAConnection)}
         </Text>
         {online && checked !== undefined ? <Progress value={checked} label={props.say} /> : null}
       </View>
-      <EngineChangeBar outs={props.outs} blocked={props.busy || !online}>
+      <EngineChangeBar
+        checking={checked !== undefined}
+        outs={props.outs}
+        blocked={props.busy || !online}
+      >
         {act === undefined ? null : (
           <Button
             size="compact"
@@ -192,7 +217,11 @@ export function EnginePublish(props: {
   const { title, act, groups, more } = avalonChangeCard(m, card);
   return (
     <View className="gap-4">
-      <ChangeHeading title={title} by={outs?.by} />
+      {outs === null ? (
+        <ChangeHeading title={title} by={null} />
+      ) : outs.by ? (
+        <Text textRole="footnote">{outs.by}</Text>
+      ) : null}
       {props.moved === true ? <Notice message={m(COPY.moved)} /> : null}
       <ChangeGroups groups={groups} />
       {card.connects.length === 0 ? null : (
@@ -234,12 +263,13 @@ export function EnginePublish(props: {
         </Text>
       )}
       <EngineChangeBar
+        ready
         outs={outs}
         blocked={busy || !online}
         onWhy={mayPublish && why === null ? () => setWhy("") : undefined}
       >
         <Button
-          size="compact"
+          size={outs?.starter ? "default" : "compact"}
           tone="primary"
           label={act}
           disabled={!online || !mayPublish}

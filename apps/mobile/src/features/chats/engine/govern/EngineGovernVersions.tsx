@@ -90,12 +90,7 @@ export function EngineGovernVersions(props: {
           }}
         />
       )}
-      <EngineNewerReady
-        target={props.target}
-        space={props.space}
-        online={online}
-        onProblem={props.onAnswer}
-      />
+      <EngineNewerReady target={props.target} space={props.space} online={online} />
       <EngineGovernLooks target={props.target} space={props.space} online={online} />
       {all.length === 0 ? (
         <ListSection>

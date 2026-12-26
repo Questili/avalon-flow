@@ -13,6 +13,7 @@ import { joinedNews } from "../../people/joined.ts";
 import { ENGINE_ID } from "../checker/engineId.ts";
 import { sqlPasses } from "../checker/keptPasses.ts";
 import { checkSpaces } from "../checker/process.ts";
+import { settledAs, NO_SPACES } from "../settled.ts";
 import { SpaceBuilding, type SpaceAsker } from "../service/SpaceEngine.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
 import { JOINED } from "../store/held.ts";
@@ -190,10 +191,14 @@ export const layer = Layer.effectContext(
         build.newer(askerOf(asker), input.space, input.onPage),
       ),
       dismissNewer: Effect.fn("SpaceBuilding.dismissNewer")(
-        (asker: SpaceAsker, input: Input<"dismissNewer">) =>
-          build
-            .dismissNewer(askerOf(asker), input)
-            .pipe(Effect.tap(() => goingBacks.tell(asker.orgId))),
+        (asker: SpaceAsker, input: Input<"dismissNewer">) => {
+          const dismiss = build.dismissNewer(askerOf(asker), input);
+          if (!input.retire) return dismiss.pipe(Effect.tap(() => goingBacks.tell(asker.orgId)));
+          return sql.withTransaction(dismiss).pipe(
+            settledAs("Keeping the current Space failed", NO_SPACES),
+            Effect.tap(() => studio.notify(asker.orgId, input.space)),
+          );
+        },
       ),
       takeNewer: Effect.fn("SpaceBuilding.takeNewer")(
         (asker: SpaceAsker, input: Input<"takeNewer">) => build.takeNewer(askerOf(asker), input),

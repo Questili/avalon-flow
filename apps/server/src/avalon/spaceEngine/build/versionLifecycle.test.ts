@@ -1670,6 +1670,21 @@ it.effect.each(["bank", "spending"])(
       assert.deepEqual(yield* build.newer(meera, "overview", true), offered);
       assert.deepEqual(yield* build.newer(rhea, space), offered);
 
+      const first = yield* build.takeNewer(meera, { space });
+      if (first._tag !== "draft") throw new Error("another draft is there");
+      assert.isTrue(first.draft.starterUpdate);
+      assert.strictEqual(first.draft.starterRevision, tap.revision);
+      assert.isTrue(
+        (yield* build.draftCards(meera)).find((one) => one.draftId === space)?.starterUpdate,
+      );
+      const retire = { rev: first.draft.rev, savedAt: first.draft.savedAt! };
+      yield* Effect.flip(
+        build.dismissNewer(meera, { ...tap, retire: { ...retire, savedAt: retire.savedAt + 1 } }),
+      );
+      yield* build.dismissNewer(meera, { ...tap, retire });
+      assert.deepEqual(yield* build.newer(meera, "overview", true), {});
+      assert.deepEqual(yield* build.newer(meera, space), offered);
+      assert.isEmpty(yield* build.draftCards(meera));
       const taken = yield* build.takeNewer(rhea, { space });
       if (taken._tag !== "draft") throw new Error("another draft is there");
       assert.deepEqual(taken.draft.problems, []);
@@ -1783,6 +1798,16 @@ it.effect(
         rev: taken.draft.rev,
       });
       assert.isEmpty(waiting.problems);
+      assert.isNotEmpty(taken.draft.conflicts?.stays);
+      assert.isUndefined(waiting.starterUpdate);
+      assert.isUndefined(waiting.conflicts);
+      yield* Effect.flip(
+        build.dismissNewer(rhea, {
+          space: "spending",
+          revision: taken.draft.starterRevision!,
+          retire: { rev: waiting.rev, savedAt: waiting.savedAt! },
+        }),
+      );
       assert.strictEqual((yield* build.takeNewer(rhea, { space: "spending" }))._tag, "waits");
       const refused = yield* Effect.flip(
         Tools.draftSpace(owner, { space: "spending", ready: true }),
