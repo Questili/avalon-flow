@@ -23,6 +23,7 @@ import { useAvalonHostAt } from "../state/useAvalonHost";
 import { useAvalonWorkZone, type AvalonWorkTarget } from "../state/useAvalonWork";
 import { EngineNewerOffer } from "./govern/EngineNewerReady";
 import { EngineChange } from "./EngineChange";
+import { engineNoticeSpace } from "./engineDone";
 import { EngineDoneToast } from "./EngineDoneToast";
 import { EngineExportSheet, useEngineMayExport } from "./EngineExport";
 import { EnginePrintSheet } from "./EnginePrint";
@@ -61,6 +62,8 @@ type Params = {
   readonly screen?: string | undefined;
   /** The record this page is about. */
   readonly record?: string;
+  /** The Space Back returns to, null for Waiting, omitted for direct links. */
+  readonly from?: string | null;
   /** A draft nobody has published: its page over made-up records. */
   readonly draft?: string;
   /** The role a draft's made-up record is seen as. */
@@ -232,10 +235,11 @@ export function AvalonLivePage({
   const owner = useAvalonEngineOwner(target.environmentId);
   const changeWaits = useEngineChangeWaits(target, space) && owner;
   const { zone } = useAvalonWorkZone(target);
-  const { send, sendStep } = useAvalonEngineSend(
-    target,
-    state._tag === "ready" ? state.value.space.space : undefined,
+  const noticeSpace = engineNoticeSpace(
+    state._tag === "ready" ? state.value.space.space : space,
+    params.from,
   );
+  const { send, sendStep } = useAvalonEngineSend(target, noticeSpace);
   const done = useAtomValue(avalonEngineDoneAtom);
   const link = avalonHostLink(useAvalonHostAt(target.environmentId));
   const waited = useAvalonWaited(`${space}/${record ?? ""}`, state._tag === "ready");
@@ -299,6 +303,7 @@ export function AvalonLivePage({
       StackActions.push("AvalonEngineRecord", {
         ...target,
         space: spaceOf(row.kind),
+        from: noticeSpace ?? null,
         record: row.id,
       }),
     );
@@ -306,6 +311,7 @@ export function AvalonLivePage({
     page,
     target,
     record,
+    from: params.from,
     done,
     send,
     sendStep,
@@ -325,12 +331,13 @@ export function AvalonLivePage({
         zone={zone}
         target={target}
         place={{ record }}
+        noticeSpace={noticeSpace}
         {...actions}
         manage={manage}
         paid={paid}
         bar={bar}
         onPrint={setPrinting}
-        over={<EngineDoneToast target={target} space={page.space.space} />}
+        over={<EngineDoneToast target={target} space={noticeSpace} />}
         waited={waited}
         early={words}
         pull={pull}
@@ -376,6 +383,7 @@ export function AvalonLivePage({
           navigation.navigate("AvalonEngineForm", {
             ...target,
             space: page.space.space,
+            from: noticeSpace,
             doable: formOf(page, doable, only),
             row,
             today: page.today,

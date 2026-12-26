@@ -197,7 +197,7 @@ export function useAvalonEngineUploads(target: AvalonWorkTarget) {
 }
 
 /** Sends what a person does, and keeps the way back for the page to offer. */
-export function useAvalonEngineSend(target: AvalonWorkTarget, space?: string) {
+export function useAvalonEngineSend(target: AvalonWorkTarget, space: string | undefined) {
   const place = { ...target, space };
   const gt = useGT();
   const m = useMessages();

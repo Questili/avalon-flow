@@ -21,7 +21,15 @@ export const avalonEngineDoneAtom = Atom.make<Done | null>(null).pipe(Atom.keepA
 let forget = () => {};
 let lastAt = 0;
 
-export const engineDoneHere = (done: Done | null, target: AvalonWorkTarget, space?: string) =>
+/** A record returns to its opener. Waiting has no Space, and direct links have no opener. */
+export const engineNoticeSpace = (space: string, from?: string | null) =>
+  from === null ? undefined : (from ?? space);
+
+export const engineDoneHere = <D extends Place>(
+  done: D | null,
+  target: AvalonWorkTarget,
+  space?: string,
+) =>
   done?.environmentId === target.environmentId &&
   done.orgId === target.orgId &&
   (done.space === undefined || done.space === space)
@@ -34,7 +42,7 @@ export const dismissAvalonEngineDone = (at: number) => {
   registry.set(avalonEngineDoneAtom, null);
 };
 
-/** A form or Waiting can hand its result to another page. A Space keeps its own Undo. */
+/** A form says what changed where it was opened, even if it wrote to a different Space. */
 export const sayAvalonEngineDone = (
   place: Place,
   said: string | { readonly did: string; readonly to: string },
@@ -58,4 +66,15 @@ export const sayAvalonEngineDone = (
   const lifetime = place.space === undefined ? 2 * AVALON_UNDO_MS : AVALON_UNDO_MS;
   forget = avalonSchedule(() => dismissAvalonEngineDone(at), lifetime);
   registry.set(avalonEngineDoneAtom, { ...place, text, brief, back, at, added });
+};
+
+/** History can take back a change after its toast expires. Only a later notice here takes priority. */
+export const startEngineHistoryUndo = (place: Place) => {
+  const started = lastAt;
+  return (removed: string | null) => {
+    const current = engineDoneHere(registry.get(avalonEngineDoneAtom), place, place.space);
+    if (current !== null && current.at > started) return;
+    if (removed !== null) sayAvalonEngineDone(place, removed, null);
+    else if (current !== null) dismissAvalonEngineDone(current.at);
+  };
 };

@@ -63,7 +63,7 @@ export const { manyCalls, stepNow, useMayChangeMany } = makeAvalonEngineMany(ava
 const SHEET_CONTENT = { paddingHorizontal: 16, paddingTop: 16, gap: 20 } as const;
 
 /** Says what was saved, with the one Undo that takes all of it back. */
-export function useSaid(target: AvalonWorkTarget, space: string, after: () => void) {
+export function useSaid(target: AvalonWorkTarget, space: string | undefined, after: () => void) {
   const m = useMessages();
   return (text: string, saved: AvalonManySaved) => {
     const { undo } = saved;
@@ -181,6 +181,7 @@ function ManySays(props: {
 
 /** One change to all the chosen records: which one, its value, and what it would do. */
 export function EngineManySheet(props: {
+  readonly noticeSpace: string | undefined;
   readonly target: AvalonWorkTarget;
   readonly space: string;
   readonly pick: AvalonEngineManyPick;
@@ -200,7 +201,7 @@ export function EngineManySheet(props: {
   const closed = useAvalonClosedDays(target);
   const { zone } = useAvalonWorkZone(target);
   const choices = useAvalonEngineChoices(target, props.space);
-  const say = useSaid(target, props.space, props.onChanged);
+  const say = useSaid(target, props.noticeSpace, props.onChanged);
   const form = useAvalonManyForm({
     orgId,
     pick,

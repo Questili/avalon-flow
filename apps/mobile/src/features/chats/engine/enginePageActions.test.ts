@@ -10,7 +10,9 @@ import {
   avalonEngineDoneAtom,
   dismissAvalonEngineDone,
   engineDoneHere,
+  engineNoticeSpace,
   sayAvalonEngineDone,
+  startEngineHistoryUndo,
 } from "./engineDone";
 import { enginePageActions } from "./enginePageActions";
 
@@ -72,6 +74,9 @@ it.each([true, false])(
       ]);
       expect(actions.landed).toEqual({ ...added, at: 23 });
       expect(
+        enginePageActions({ ...input, done: { ...input.done, space: "tasks" } }).landed,
+      ).toBeNull();
+      expect(
         enginePageActions({ ...input, target: { ...target, orgId: AvalonOrgId.make("other") } })
           .landed,
       ).toBeNull();
@@ -120,13 +125,40 @@ it("keeps Tasks Undo off Projects and protects the next notice from a late swipe
     expect(read("tasks")).toBeNull();
     expect(read("projects")?.text).toBe("Projects updated");
     vi.advanceTimersByTime(AVALON_UNDO_MS / 2);
-    expect(read("projects")).toBeNull();
-
-    sayAvalonEngineDone(target, "Added", null, added);
-    expect(read()?.added).toEqual(added);
-    expect(read("tasks")?.added).toEqual(added);
-    dismissAvalonEngineDone(read()!.at);
+    expect(appAtomRegistry.get(avalonEngineDoneAtom)).toBeNull();
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("returns form and record notices to their opening Space or Waiting", () => {
+  const read = (space?: string) =>
+    engineDoneHere(appAtomRegistry.get(avalonEngineDoneAtom), target, space);
+  const tasks = engineNoticeSpace("tasks");
+  sayAvalonEngineDone({ ...target, space: tasks }, "Added", async () => null, added);
+  expect(read("tasks")?.added).toEqual(added);
+  expect(read("projects")).toBeNull();
+  expect(read()).toBeNull();
+  sayAvalonEngineDone(target, "Added", async () => null, added);
+  expect(read()?.added).toEqual(added);
+  expect(read("tasks")?.added).toEqual(added);
+
+  const waiting = engineNoticeSpace("bills", null);
+  sayAvalonEngineDone({ ...target, space: waiting }, "Removed", null);
+  expect(read()?.text).toBe("Removed");
+  const money = { ...target, space: engineNoticeSpace("bills", "money") };
+  const finish = startEngineHistoryUndo(money);
+  dismissAvalonEngineDone(read()!.at);
+  finish("Taken back");
+  expect(read("money")?.text).toBe("Taken back");
+  expect(read(engineNoticeSpace("bills"))).toBeNull();
+
+  sayAvalonEngineDone({ ...target, space: "tasks" }, "Tasks updated", null);
+  startEngineHistoryUndo(money)("Removed");
+  expect(read("money")?.text).toBe("Removed");
+  const late = startEngineHistoryUndo(money);
+  sayAvalonEngineDone(money, "Saved", null);
+  late("Taken back");
+  expect(read("money")?.text).toBe("Saved");
+  dismissAvalonEngineDone(read("money")!.at);
 });

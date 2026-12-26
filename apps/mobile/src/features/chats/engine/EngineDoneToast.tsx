@@ -14,7 +14,7 @@ export function EngineDoneToast({
   space,
 }: {
   readonly target: AvalonWorkTarget;
-  readonly space?: string;
+  readonly space?: string | undefined;
 }) {
   const focused = useIsFocused();
   const bottom = avalonOverlayBottom(

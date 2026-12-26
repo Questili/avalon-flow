@@ -1,5 +1,5 @@
 import { AVALON_WORK_COPY } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
-import { createElement } from "react";
+import { createElement, useLayoutEffect } from "react";
 
 import { toastManager } from "../components/ui/toast";
 import { registerCommands } from "../shortcuts/dispatcher";
@@ -94,7 +94,8 @@ const invalidateNotice = () => {
 };
 
 /** A retained toast and an in-flight Undo both belong to the visit that offered them. */
-export const avalonUndoSpace = (space: string) => {
+const avalonUndoSpace = (space: string) => {
+  if (notice?.space !== undefined && notice.space !== space) invalidateNotice();
   const here = { space };
   visit = here;
   return () => {
@@ -103,6 +104,11 @@ export const avalonUndoSpace = (space: string) => {
     if (notice?.space === space) invalidateNotice();
   };
 };
+
+export function useAvalonUndoSpace(space: string) {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the toast manager and keyboard dispatcher outlive the Space route
+  useLayoutEffect(() => avalonUndoSpace(space), [space]);
+}
 
 /**
  * Says what was done, with Undo for `timeout` ms where there is a way back. Undo runs `undo`, and
@@ -132,13 +138,12 @@ export const toastAvalonUndo = (input: {
       toastManager.close(NOTICE);
     else say(mine, { ...what, action: { disabled: true } });
     void undo().then((how) => {
-      if (space !== undefined && visit !== here) return;
       const newer = notice !== undefined && notice !== mine;
       const detail = typeof how === "object" ? how?.detail : undefined;
       if (how === undefined || typeof how === "string") {
         if (!newer) toastManager.close(NOTICE);
         if (how !== undefined) toastAvalonDone("", how);
-      } else if (at !== switches) return;
+      } else if (at !== switches || (space !== undefined && visit !== here)) return;
       else if (!newer) say({ undo: null, space }, { title: undone, detail });
       // The notice is about a later change by now, and keeps its Undo.
       else if (detail !== undefined)

@@ -22,6 +22,7 @@ import { use, useState } from "react";
 import { toastManager } from "../../components/ui/toast";
 import { retryAvalonAccess } from "../avalonClient";
 import { openAvalonSettings } from "../avalonSettingsAddress";
+import { useAvalonUndoSpace } from "../avalonUndoToast";
 import { AvalonWorkNotice } from "../AvalonWorkParts";
 import { useNowMinuteMs } from "../useAvalonClock";
 import { useAvalonHostAt } from "../useAvalonHost";
@@ -63,7 +64,9 @@ export function LiveEngineDraft(
   const gt = useGT();
   const m = useMessages();
   const target = { environmentId, orgId };
-  const zone = useAvalonWorkDirectory(target, true).names.zone ?? undefined;
+  useAvalonUndoSpace(draftId);
+  const { names } = useAvalonWorkDirectory(target, true);
+  const zone = names.zone ?? undefined;
   const owner = useAvalonOwnerLevel(environmentId);
   const online = avalonHostLink(useAvalonHostAt(environmentId)) === "connected";
 
@@ -196,6 +199,7 @@ export function LiveEngineDraft(
     target,
     // A new draft, and one started again, makes its samples afresh under the same ids.
     scope: JSON.stringify([draftId, rev, resets]),
+    undoPersonId: names.me ?? "",
     me: roles.find((one) => one.id === role)?.samplePersonId ?? "",
     people: studio?.people ?? [],
     zone,

@@ -106,7 +106,7 @@ export function useEngineActs(input: {
   } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const ahead = useEngineAhead(host);
-  const place = engineUndoPlace(host);
+  const place = engineUndoPlace({ target: host.target, me: host.undoPersonId ?? host.me });
   const access = useAvalonTaskAccess(host.letIn, host.me);
 
   const { page } = input;

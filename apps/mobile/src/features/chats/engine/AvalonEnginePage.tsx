@@ -156,6 +156,7 @@ export interface AvalonEnginePageProps {
   readonly target: AvalonWorkTarget;
   /** Where its lists are narrowed and read on; null for a draft. */
   readonly place: EnginePlace | null;
+  readonly noticeSpace?: string | undefined;
   readonly send: EngineSend;
   readonly onOpen: (row: Pick<AvalonEngineRow, "id" | "kind">) => void;
   readonly onOpenFile: (id: string, name: string) => void;
@@ -1314,6 +1315,7 @@ function Page(
                 about === null || !live || opened !== null ? null : (
                   <View className="px-4 pt-6">
                     <EngineStream
+                      noticeSpace={props.noticeSpace}
                       target={props.target}
                       space={page.space}
                       now={now}
@@ -1406,6 +1408,7 @@ function Page(
       )}
       {!changing || choosingIn === undefined || !choosingIn.matched ? null : (
         <EngineManySheet
+          noticeSpace={props.noticeSpace}
           now={now}
           target={props.target}
           space={page.space.space}
