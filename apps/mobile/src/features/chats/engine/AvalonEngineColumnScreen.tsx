@@ -53,6 +53,7 @@ import {
 import { useAvalonWorkZone, type AvalonWorkTarget } from "../state/useAvalonWork";
 import { EngineDoneToast } from "./EngineDoneToast";
 import { EngineFormField } from "./EngineFormFields";
+import { engineNoticeSpace } from "./engineDone";
 import { useSaid } from "./EngineMany";
 import { engineLocale } from "./enginePage";
 import { EngineWaiting } from "./EngineWaiting";
@@ -66,6 +67,7 @@ type Params = {
   readonly space: string;
   readonly screen: string;
   readonly record?: string;
+  readonly from?: string | null;
   readonly block: string;
   readonly field: string;
   /** How its reader has the list narrowed and sorted. */
@@ -154,7 +156,8 @@ function Filling(props: {
   const { zone } = useAvalonWorkZone(target);
   const now = avalonEngineNow(props.today, useNowMinuteMs(), zone ?? undefined);
   const bottomInset = useAvalonBottomInset() + useContentBottomInset();
-  const say = useSaid(target, props.onRefresh);
+  const noticeSpace = engineNoticeSpace(space, params.from);
+  const say = useSaid(target, noticeSpace, props.onRefresh);
   const context: AvalonLookContext = {
     now,
     zone: zone ?? undefined,
@@ -385,7 +388,7 @@ function Filling(props: {
             />
           </AvalonKeyboardBar>
         ) : null}
-        <EngineDoneToast target={target} />
+        <EngineDoneToast target={target} space={noticeSpace} />
       </ScreenContent>
     </View>
   );

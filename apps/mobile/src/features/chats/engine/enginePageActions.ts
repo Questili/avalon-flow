@@ -2,6 +2,7 @@ import { avalonMadeBy } from "@t3tools/client-runtime/avalon/engine/forms";
 import type { AvalonLanded } from "@t3tools/client-runtime/avalon/engine/tabHooks";
 
 import type { AvalonEnginePageProps } from "./AvalonEnginePage";
+import { engineDoneHere, engineNoticeSpace } from "./engineDone";
 import { avalonStepBecame } from "./engineUndo";
 import type { EngineSend } from "./useEngineActs";
 import type { useAvalonEngineSend } from "./useAvalonEngine";
@@ -13,8 +14,13 @@ type Target = Page["target"];
 export function enginePageActions(
   input: Pick<Page, "page" | "target" | "onBack"> & {
     readonly record?: string | undefined;
+    readonly from?: string | null | undefined;
     readonly done:
-      | (Target & { readonly added?: Omit<AvalonLanded, "at"> | undefined; readonly at: number })
+      | (Target & {
+          readonly space?: string | undefined;
+          readonly added?: Omit<AvalonLanded, "at"> | undefined;
+          readonly at: number;
+        })
       | null;
     readonly send: EngineSend;
     readonly sendStep: ReturnType<typeof useAvalonEngineSend>["sendStep"];
@@ -27,8 +33,7 @@ export function enginePageActions(
   },
 ) {
   const { page, target, record, done, send, sendStep, open } = input;
-  const doneHere =
-    done?.environmentId === target.environmentId && done.orgId === target.orgId ? done : null;
+  const doneHere = engineDoneHere(done, target, engineNoticeSpace(page.space.space, input.from));
   /** A step that only makes a record opens it; any other leaves the reader where they are. */
   const sendHere: EngineSend = async (commands, before, uploads) => {
     const [command] = commands;
@@ -52,6 +57,7 @@ export function enginePageActions(
       space: page.space.space,
       screen: page.screen.id,
       ...(record === undefined ? {} : { record }),
+      ...(input.from === undefined ? {} : { from: input.from }),
     });
   return {
     send: sendHere,

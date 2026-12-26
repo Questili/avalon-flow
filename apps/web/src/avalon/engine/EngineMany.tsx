@@ -48,12 +48,13 @@ import { PeoplePicker } from "./EnginePicker";
 const UNDO_FOR = 15_000;
 
 /** Says what was saved, with the one Undo that takes all of it back. */
-export function useSaid(after: () => void) {
+export function useSaid(after: () => void, space?: string) {
   const m = useMessages();
   return (title: string, saved: AvalonManySaved) => {
     const { undo } = saved;
     after();
     toastAvalonUndo({
+      space,
       title,
       timeout: UNDO_FOR,
       undone: m(AVALON_MANY_COPY.putBack),
@@ -166,7 +167,7 @@ export function EngineManyDialog(props: {
   const { environmentId, orgId } = host.target;
   const m = useMessages();
   const id = useId();
-  const say = useSaid(() => host.saved?.());
+  const say = useSaid(() => host.saved?.(), props.space);
   const form = useAvalonManyForm({
     orgId,
     pick,

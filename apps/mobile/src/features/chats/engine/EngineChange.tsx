@@ -25,11 +25,7 @@ import { EngineChangeWaits, EnginePublish } from "./EngineChangeCard";
 import { engineChangeGap } from "./engineDraftWays";
 import { EngineChangeNotice } from "./govern/EngineGovernParts";
 import { useAvalonEngineRestore } from "./govern/useAvalonEngineGovern";
-import {
-  useAvalonEngineDraft,
-  dismissAvalonEngineDone,
-  sayAvalonEngineDone,
-} from "./useAvalonEngine";
+import { sayAvalonEngineDone, useAvalonEngineDraft } from "./useAvalonEngine";
 import {
   useAvalonEngineDraftStudio,
   useAvalonEngineDraftWatch,
@@ -117,7 +113,6 @@ function EngineChangeCard(props: EngineChangeProps & { readonly made: number }) 
   const busy = publish.busy || read.discarding;
   const said = studio._tag === "ready" ? studio.value : null;
   const problem = publish.problem ?? read.problem;
-  const say = (text: string, back: (() => void) | null) => sayAvalonEngineDone(target, text, back);
   const put = async (card: AvalonEnginePublishCard, why: string | undefined) => {
     const done = await publish.publish(card, why);
     if (!done.ok) {
@@ -127,18 +122,17 @@ function EngineChangeCard(props: EngineChangeProps & { readonly made: number }) 
     }
     avalonHaptics.success();
     const { version } = done;
-    say(
+    sayAvalonEngineDone(
+      { ...target, space: space.space },
       m(AVALON_ENGINE_CHANGE_COPY.updated(space.name)),
       version === undefined
         ? null
-        : () => {
-            dismissAvalonEngineDone();
-            void restore(space.space, over, version).then((back) => {
-              if (!back.ok) return say(back.problem, null);
-              if (back.value._tag === "asks") return;
-              const says = avalonWentBackSays(m, back.value.says);
-              say(`${m(AVALON_ENGINE_CHANGE_COPY.asItWas(space.name))}\n${says}`.trim(), null);
-            });
+        : async () => {
+            const back = await restore(space.space, over, version);
+            if (!back.ok) return back.problem;
+            if (back.value._tag === "asks") return null;
+            const says = avalonWentBackSays(m, back.value.says);
+            return `${m(AVALON_ENGINE_CHANGE_COPY.asItWas(space.name))}\n${says}`.trim();
           },
     );
     read.refreshShown();

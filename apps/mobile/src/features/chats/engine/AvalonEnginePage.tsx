@@ -104,7 +104,7 @@ import { AvalonSkeletonStatus, AvalonWorkRowSkeletons } from "../components/Aval
 import { AvalonTabChips } from "../components/AvalonTabChips";
 import { AvalonKeyboardRoom } from "../components/AvalonKeyboardRoom";
 import { useAvalonBottomInset } from "../components/AvalonScrollView";
-import { avalonTabFoot, useAvalonTab } from "../components/AvalonTab";
+import { avalonOverlayBottom, avalonTabFoot, useAvalonTab } from "../components/AvalonTab";
 import { useAvalonTextGrows } from "../components/avalonTextGrows";
 import { avalonHaptics } from "../avalonHaptics";
 import { EngineBars, EngineFigures, EngineHead, EngineRecord } from "./EngineBlocks";
@@ -156,6 +156,7 @@ export interface AvalonEnginePageProps {
   readonly target: AvalonWorkTarget;
   /** Where its lists are narrowed and read on; null for a draft. */
   readonly place: EnginePlace | null;
+  readonly noticeSpace?: string | undefined;
   readonly send: EngineSend;
   readonly onOpen: (row: Pick<AvalonEngineRow, "id" | "kind">) => void;
   readonly onOpenFile: (id: string, name: string) => void;
@@ -256,6 +257,7 @@ function Page(
   const mayMany = useMayChangeMany(props.target.environmentId);
   const bottomInset = useAvalonBottomInset() + useContentBottomInset();
   const tab = useAvalonTab();
+  const overlayBottom = avalonOverlayBottom(tab, bottomInset);
   const grows = useAvalonTextGrows();
   const opened = props.page.blocks.some((block) => block.id === asksFor) ? asksFor : null;
   /** The lists the bar searches, past any that a saved view narrows by words of its own. */
@@ -1313,6 +1315,7 @@ function Page(
                 about === null || !live || opened !== null ? null : (
                   <View className="px-4 pt-6">
                     <EngineStream
+                      noticeSpace={props.noticeSpace}
                       target={props.target}
                       space={page.space}
                       now={now}
@@ -1342,7 +1345,7 @@ function Page(
           <View
             pointerEvents="box-none"
             className="absolute inset-x-0 bottom-0 px-4"
-            style={{ paddingBottom: bottomInset + (tab?.bottomClearance ?? 0) + 16 }}
+            style={{ paddingBottom: overlayBottom }}
           >
             <Notice
               floating
@@ -1359,7 +1362,7 @@ function Page(
           <EngineManyBar
             chosen={chosen}
             total={choosingIn.block.count}
-            bottom={bottomInset + (tab?.bottomClearance ?? 0) + 12}
+            bottom={overlayBottom}
             disabled={!choosingIn.matched}
             onChoose={(what) => choose(choosing.list, what)}
             onChange={() => {
@@ -1405,6 +1408,7 @@ function Page(
       )}
       {!changing || choosingIn === undefined || !choosingIn.matched ? null : (
         <EngineManySheet
+          noticeSpace={props.noticeSpace}
           now={now}
           target={props.target}
           space={page.space.space}

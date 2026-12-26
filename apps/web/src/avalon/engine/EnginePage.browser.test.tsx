@@ -13,11 +13,12 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { act as acting, render } from "../../../test/render";
+import { runMainWindowCommand } from "../../shortcuts/dispatcher";
 import { ToastProvider } from "../../components/ui/toast";
 import type { AvalonEngineAnswer } from "@t3tools/client-runtime/avalon/engine/act";
 import { StillListRead, type EngineHost } from "./engineHost";
 import { AvalonUndoCompany } from "../AvalonUndoCompany";
-import { avalonUndoIn } from "../avalonUndoToast";
+import { avalonUndoIn, toastAvalonUndo, useAvalonUndoSpace } from "../avalonUndoToast";
 import { EnginePage, type EnginePageState } from "./EnginePage";
 import { EngineQuickAddForm } from "./EngineQuickAddDialog";
 
@@ -51,11 +52,14 @@ const ready = (view: AvalonEnginePageView): EnginePageState => ({
 function Screen(props: {
   readonly view: AvalonEnginePageView;
   readonly host?: Partial<EngineHost>;
+  readonly loading?: boolean;
 }) {
+  useAvalonUndoSpace(props.view.space.space);
   return (
     <div className="flex h-dvh flex-col bg-background text-foreground">
       <EnginePage
-        state={ready(props.view)}
+        key={props.view.screen.id}
+        state={props.loading ? { _tag: "loading" } : ready(props.view)}
         record={null}
         host={makeHost(props.host)}
         main={false}
@@ -635,6 +639,107 @@ describe("EnginePage", () => {
     await expect.element(menu).toBeDisabled();
     await screen.rerender(shown(read(van, "doing", 4)));
     await expect.element(menu).toBeEnabled();
+  });
+
+  it("retires a Tasks change and its keyboard Undo on Projects but keeps global Undo", async () => {
+    const { sent, act, saved, read } = slowBoard();
+    const tasks = read("tasks:2", "open", 1);
+    const projects = { ...tasks, space: { ...tasks.space, space: "projects", name: "Projects" } };
+    const show = (view: AvalonEnginePageView) => (
+      <ToastProvider>
+        <Screen view={view} host={{ act }} />
+      </ToastProvider>
+    );
+    await page.viewport(1440, 900);
+    await using screen = await render(show(tasks));
+    const undo = page.getByRole("button", { name: "Undo" });
+    const key = () =>
+      runMainWindowCommand(
+        "thread.undo",
+        new KeyboardEvent("keydown", { key: "z", ctrlKey: true }),
+      );
+    screen.container
+      .querySelector<HTMLElement>('[data-avalon-row="tasks:2"]:not([inert] *)')!
+      .focus();
+    await userEvent.keyboard("{Shift>}{ArrowRight}{/Shift}");
+    await expect.poll(() => sent.length).toBe(1);
+    sent[0]!.answer(saved("tasks:2", 2));
+    await expect.element(undo).toBeVisible();
+
+    await screen.rerender(show(projects));
+    expect(key()).toBe(false);
+    expect(sent).toHaveLength(1);
+    await expect.element(undo).not.toBeInTheDocument();
+
+    toastAvalonUndo({ title: "Added", timeout: 8000, undone: "Removed", undo: async () => null });
+    await expect.element(undo).toBeVisible();
+    await screen.rerender(show(tasks));
+    expect(key()).toBe(true);
+    await expect.element(page.getByText("Removed", { exact: true })).toBeVisible();
+  });
+
+  it("keeps Undo across screens in one Space and reports a refusal after leaving it", async () => {
+    const tasks = AVALON_ENGINE_SAMPLES.taskBoard;
+    const show = (view: AvalonEnginePageView) => (
+      <ToastProvider>
+        <Screen view={view} />
+      </ToastProvider>
+    );
+    await using screen = await render(show(tasks));
+    const restore = Promise.withResolvers<string>();
+    toastAvalonUndo({
+      space: tasks.space.space,
+      title: "Tasks updated",
+      timeout: 8000,
+      undone: "Tasks restored",
+      undo: () => restore.promise,
+    });
+    const undo = page.getByRole("button", { name: "Undo" });
+    await expect.element(undo).toBeVisible();
+    await screen.rerender(show({ ...tasks, screen: { ...tasks.screen, id: "other" } }));
+    expect(
+      runMainWindowCommand(
+        "thread.undo",
+        new KeyboardEvent("keydown", { key: "z", metaKey: true }),
+      ),
+    ).toBe(true);
+    await screen.rerender(show(AVALON_ENGINE_SAMPLES.emptySpace));
+    await expect.element(undo).not.toBeInTheDocument();
+    restore.resolve("Someone else changed this task.");
+    await expect.element(page.getByText("Someone else changed this task.")).toBeVisible();
+  });
+
+  it("keeps a draft's Undo through the sandbox reload after an act", async () => {
+    const view = AVALON_ENGINE_SAMPLES.emptySpace;
+    const sent: AvalonEngineCommand[] = [];
+    const { target, me } = makeHost();
+    avalonUndoIn({ ...target, personId: me });
+    const host = {
+      scope: JSON.stringify([view.space.space, 1, 0]),
+      me: "sample",
+      undoPersonId: me,
+      act: async (commands) => {
+        sent.push(...commands);
+        return { _tag: "done", seq: 420, wrote: [{ id: "items:7", kind: "items", rev: 1 }] };
+      },
+    } satisfies Partial<EngineHost>;
+    const show = (loading: boolean, saves: number) => (
+      <ToastProvider>
+        <Screen view={view} loading={loading} host={{ ...host, saves }} />
+      </ToastProvider>
+    );
+    await using screen = await render(show(false, 0));
+    await screen.getByRole("button", { name: "Add item" }).first().click();
+    const dialog = page.getByRole("dialog", { name: "Add item" });
+    await dialog.getByRole("textbox", { name: "Name" }).fill("Blue thread");
+    await dialog.getByRole("button", { name: "Add", exact: true }).click();
+    const undo = page.getByRole("button", { name: "Undo" });
+    await expect.element(undo).toBeVisible();
+    await screen.rerender(show(true, 1));
+    await screen.rerender(show(false, 1));
+    await undo.click();
+    await expect.element(page.getByText("Removed", { exact: true })).toBeVisible();
+    expect(sent.at(-1)).toEqual({ do: "reverse", id: "items:7" });
   });
 
   it("shows what was just done only among the records it was done to, and to who may do it", async () => {
