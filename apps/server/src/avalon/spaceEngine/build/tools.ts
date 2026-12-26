@@ -1277,7 +1277,7 @@ const showRows = Effect.fnUntraced(function* (
 });
 
 /** Without this, an answer from what one person may open is told as all there is. */
-const ONLY_THEIRS =
+export const ONLY_THEIRS =
   "Counts only what this person can open. There may be more they can't, so say it covers what they can see, never that there is nothing else.";
 
 const FOUND_PER_KIND = 5;

@@ -68,6 +68,8 @@ export type ConnectorFixture = {
     };
     readonly audience?: "owners" | "teammates";
     readonly modelDown?: boolean;
+    /** The vendor marks the tool read-only, without which a research helper never calls it. */
+    readonly readOnly?: boolean;
   }>;
 };
 

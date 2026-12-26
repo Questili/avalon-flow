@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
 
+import { avalonOptions, avalonToolVisible, visibleAvalonTools } from "../mcp-tool-use/avalon.ts";
 import { McpToolUseCase } from "../mcp-tool-use/run.ts";
 import { compileScenarios, toNdjson, verifyMockHonesty } from "./compile.ts";
 import { routeFor } from "./run.ts";
@@ -15,7 +16,7 @@ import {
   type Verdict,
   withOutsideText,
 } from "./scenario.ts";
-import { SCENARIOS } from "./scenarios/index.ts";
+import { BASE_SCENARIOS } from "./scenarios/index.ts";
 
 const decodeCase = Schema.decodeUnknownSync(Schema.fromJsonString(McpToolUseCase));
 
@@ -43,12 +44,26 @@ const mocking = (text: string, over: Partial<SeatScenario> = {}) =>
 const probing = (verdict: Verdict) => ({ probes: [{ call: { name: "delegate_task" }, verdict }] });
 
 it("compiles every shipped live scenario into a case the runner reads", () => {
-  const live = SCENARIOS.filter((one) => one.live !== undefined);
-  const lines = toNdjson(compileScenarios(SCENARIOS).cases).trimEnd().split("\n");
+  const live = BASE_SCENARIOS.filter((one) => one.live !== undefined);
+  const lines = toNdjson(compileScenarios(BASE_SCENARIOS).cases).trimEnd().split("\n");
   assert.deepStrictEqual(
     lines.map((line) => decodeCase(line).id),
     live.map(({ id }) => id),
   );
+});
+
+it("expects of a live turn only tools it is given", () => {
+  const missing = compileScenarios(BASE_SCENARIOS).cases.flatMap((one) => {
+    const options = avalonOptions(one);
+    return (one.expect.calls ?? [])
+      .flatMap(({ tool }) => tool.split("|"))
+      .filter((name) => {
+        const seat = visibleAvalonTools([{ name: `mcp__t3-code__${name}` }], options);
+        return seat === undefined ? !avalonToolVisible(name, options, true) : seat.length === 0;
+      })
+      .map((name) => `${one.id}: ${name}`);
+  });
+  assert.deepStrictEqual(missing, []);
 });
 
 it("resumes an owner's turn after the outside read, and says what another seat's turn follows", () => {

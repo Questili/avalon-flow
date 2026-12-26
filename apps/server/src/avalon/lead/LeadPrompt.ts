@@ -3105,7 +3105,7 @@ const attachedNames = (message: AvalonMessage) =>
       };
 
 /** `2026-11-10T19:36:48+05:30 Tue`: what a `due` needs, to the second, in the owner's zone. */
-const ownerClock = (at: number, timeZone: string | undefined) => {
+export const ownerClock = (at: number, timeZone: string | undefined) => {
   const iso =
     timeZone === undefined
       ? DateTime.formatIso(DateTime.makeUnsafe(at))

@@ -12,7 +12,7 @@ import * as NodeUtil from "node:util";
 
 import { compileScenarios, toNdjson } from "./compile.ts";
 import type { SeatScenario } from "./scenario.ts";
-import { SCENARIOS } from "./scenarios/index.ts";
+import { BASE_SCENARIOS } from "./scenarios/index.ts";
 
 const REPO_ROOT = NodePath.join(import.meta.dirname, "../..");
 const RUNNERS = NodePath.join(REPO_ROOT, "evals/mcp-tool-use");
@@ -62,8 +62,8 @@ const main = () => {
   });
   const route = routeFor(values.model);
   // Every scenario compiles, whichever run: a broken one must not hide behind a filter.
-  compileScenarios(SCENARIOS);
-  const selected = selectScenarios(SCENARIOS, {
+  compileScenarios(BASE_SCENARIOS);
+  const selected = selectScenarios(BASE_SCENARIOS, {
     ...(values.case === undefined
       ? {}
       : { ids: values.case.flatMap((ids) => ids.split(",")).map((id) => id.trim()) }),
@@ -86,7 +86,7 @@ const main = () => {
     const compiled = NodePath.join(dir, "avalon-seats.ndjson");
     NodeFS.writeFileSync(compiled, toNdjson(cases));
     console.log(
-      `Seat scenarios: ${cases.length} live of ${SCENARIOS.length} (${values.dry ? "dry run, no model called" : `live on ${values.model}`}).`,
+      `Seat scenarios: ${cases.length} live of ${BASE_SCENARIOS.length} (${values.dry ? "dry run, no model called" : `live on ${values.model}`}).`,
     );
     if (route.note !== undefined) console.log(route.note);
     const run = NodeChildProcess.spawnSync(
