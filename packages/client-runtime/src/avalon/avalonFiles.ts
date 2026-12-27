@@ -843,7 +843,7 @@ export function avalonFilesNameTaken(
 }
 
 /** What an upload under way says from its first moment: the file, or how many. */
-export function avalonFilesUploading(
+function avalonFilesUploading(
   files: ReadonlyArray<{ readonly name: string }>,
   resolve: M = mSource,
 ): string {
