@@ -118,6 +118,7 @@ import {
   type EngineListState,
   type EnginePlace,
 } from "./EngineLists";
+import { enginePracticeEnabled } from "./useEngineBuild";
 import { EngineManyBar, EngineManySheet, stepNow, useMayChangeMany } from "./EngineMany";
 import { EnginePinSheet } from "./EnginePin";
 import { EngineNoteBox, EngineTalkSheet } from "./EngineNotes";
@@ -326,7 +327,7 @@ function Page(
     if (kept.keeps) return;
     for (const state of states) state.hold();
   };
-  const fixed = draft !== undefined || page.space.paused;
+  const fixed = (draft !== undefined && !enginePracticeEnabled(props.send)) || page.space.paused;
   const context: AvalonLookContext = {
     now,
     zone: zone ?? undefined,
@@ -520,7 +521,7 @@ function Page(
   };
   const act = (doable: AvalonEngineDoable, row: AvalonEngineRow | null): void => {
     if (fixed) return;
-    if (avalonActLooks(doable) && row !== null) return void ask(doable, row);
+    if (draft === undefined && avalonActLooks(doable) && row !== null) return void ask(doable, row);
     const way = engineStepWay(doable);
     if (way === "form") return onForm(doable, row);
     const made = avalonFormCommand(doable, {}, row ?? undefined);
@@ -605,7 +606,7 @@ function Page(
           // A tick is told by what it says: "Booking page: Done".
           set(row.row, label, name, value, value === true || value === "yes" ? label : undefined),
     onHold: (list, row) => {
-      if (fixed) return;
+      if (fixed || draft !== undefined) return;
       avalonHaptics.longPress();
       setHolding([list, row]);
     },
@@ -740,7 +741,7 @@ function Page(
     props.place !== null &&
     page.blocks.some((block) => block._tag === "list");
   // A record's page is about that record: many at once are changed in the Space's own lists.
-  const many = !fixed && mayMany && about === null;
+  const many = draft === undefined && !fixed && mayMany && about === null;
   const looks = items.flatMap((item) => {
     const state = item.kind === "head" ? lists.get(item.list.id) : undefined;
     if (item.kind !== "head" || state === undefined) return [];

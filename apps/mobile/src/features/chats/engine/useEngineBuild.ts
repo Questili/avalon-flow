@@ -1,3 +1,10 @@
+import { createAvalonRpcCommand } from "@t3tools/client-runtime/avalon/avalonAccess";
+import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
+import { avalonPicked, avalonPickRead } from "@t3tools/client-runtime/avalon/engine/picks";
+import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
+import type { AvalonEngineDraftStudio } from "@t3tools/contracts";
+import type { EngineChoices } from "./EngineFormFields";
+import type { EngineSend } from "./useEngineActs";
 import { useAtomValue } from "@effect/atom-react";
 import { makeAvalonEngineBuildHooks } from "@t3tools/client-runtime/avalon/engine/buildClient";
 import { avalonSetUpChief } from "@t3tools/client-runtime/avalon/avalonSetUp";
@@ -17,6 +24,8 @@ import type { AvalonWorkTarget } from "../state/useAvalonWork";
 
 export const {
   useAvalonEngineDraftStudio,
+  useAvalonEngineDraftTryAct,
+  useAvalonEngineDraftTryReset,
   useAvalonEngineDraftTryPage,
   useAvalonEngineDraftWatch,
   useAvalonEnginePublish,
@@ -90,5 +99,59 @@ export function useEngineAskChief(target: AvalonWorkTarget): EngineAskChief | nu
         if (why !== null) avalonHaptics.error();
       });
     },
+  };
+}
+
+/** Only the draft host supplies this capability. Starter previews remain read-only. */
+export function enginePracticeEnabled(send: EngineSend) {
+  return "practice" in send && send.practice === true;
+}
+
+const tryList = createAvalonRpcCommand(avalonHookApp.runtime, {
+  label: "avalon:engine:draft:choice",
+  tag: "avalon.engine.build.tryList",
+});
+
+export function practiceChoices(
+  target: AvalonWorkTarget,
+  draftId: string,
+  space: string,
+  role: string | undefined,
+  people: AvalonEngineDraftStudio["people"],
+): EngineChoices {
+  const { environmentId, orgId } = target;
+  return async (field, text, near = []) => {
+    if (field.type._tag === "person")
+      return {
+        options: people
+          .filter((person) => person.name.toLocaleLowerCase().includes(text.toLocaleLowerCase()))
+          .map(({ id, name }) => ({ id, text: name })),
+      };
+    if (field.type._tag !== "link") return null;
+    const { kind } = field.type;
+    const found = await avalonPickRead(
+      (more) =>
+        avalonListSend({
+          online: () => avalonHookApp.avalonHostConnected(environmentId),
+          send: () =>
+            runAvalonCommand(avalonHookApp.registry, tryList, {
+              environmentId,
+              input: {
+                orgId,
+                draftId,
+                space,
+                ...(role === undefined ? {} : { role }),
+                screen: "home",
+                block: `pick.${kind}`,
+                ...(text === "" ? {} : { search: text }),
+                ...more,
+              },
+            }),
+        }),
+      near,
+    );
+    if (!found.ok) return null;
+    const { options, none } = avalonPicked(found.value);
+    return { options: options.map(({ name, ...one }) => ({ ...one, text: name })), none };
   };
 }

@@ -14,6 +14,7 @@ import {
   AVALON_MEMORY_SEARCH_PLACEHOLDER,
   AVALON_MEMORY_TITLE,
   createAvalonMemoryActions,
+  useAvalonMemoryReview,
   avalonMemoryCompactRows,
   AVALON_MEMORY_ENTRY_SUMMARY,
   avalonMemoryView,
@@ -159,7 +160,7 @@ export function AvalonMemoryScreen({ route }: StaticScreenProps<AvalonMemoryPara
   }
   return (
     <AvalonMemoryBody
-      key={route.params.find ?? ""}
+      key={JSON.stringify([environmentId, orgId, route.params.find])}
       environmentId={environmentId}
       orgId={orgId}
       {...(route.params.find === undefined ? {} : { find: route.params.find })}
@@ -221,8 +222,16 @@ function AvalonMemoryBody({
       refresh,
     }),
   );
+  const inspect = useAtomCommand(avalonClient.inspectMemory, { reportFailure: false });
   // What was last read stays up while it is read again.
   const list = Option.getOrNull(AsyncResult.value(result));
+  const review = useAvalonMemoryReview(
+    orgId,
+    list,
+    edits,
+    (input) => inspect({ environmentId, input }),
+    actions,
+  );
   const link = avalonHostLink(useAvalonHostAt(environmentId));
   const display = avalonReadDisplay({
     hasData: list !== null,
@@ -370,14 +379,32 @@ function AvalonMemoryBody({
             data={compactRows}
             keyExtractor={(row) => row.key}
             getItemType={(row) => row.type}
-            extraData={[opened, collapsedSections, expandedSections, expandedItems]}
+            extraData={[opened, collapsedSections, expandedSections, expandedItems, review]}
             estimatedItemSize={72}
             recycleItems
             ListHeaderComponent={
-              edits.problem === null && teamSwitch === null && staleNotice === null ? null : (
+              review.count === 0 &&
+              edits.problem === null &&
+              teamSwitch === null &&
+              staleNotice === null ? null : (
                 <View className="gap-3 px-4 pt-3">
                   {staleNotice}
                   {teamSwitch}
+                  {review.count > 0 ? (
+                    <>
+                      <Button
+                        label={gt`Let the team know (${{ count: review.count }})`}
+                        disabled={review.sharing}
+                        onPress={() => void review.share()}
+                      />
+                      <Button
+                        tone="text"
+                        disabled={review.sharing}
+                        label={gt`Clear selection`}
+                        onPress={review.clear}
+                      />
+                    </>
+                  ) : null}
                   {edits.problem === null ? null : <ErrorBanner message={edits.problem} />}
                 </View>
               )
@@ -412,6 +439,7 @@ function AvalonMemoryBody({
                   row={row}
                   list={list}
                   actions={actions}
+                  review={review.item(row.item.itemId)}
                   compact={view.total > 1}
                   expanded={expandedItems.has(row.item.itemId)}
                   onToggleExpand={() => toggleSet(setExpandedItems, row.item.itemId)}
@@ -539,6 +567,7 @@ function AvalonMemoryItem(props: {
   readonly row: Extract<AvalonMemoryRow, { readonly type: "item" }>;
   readonly list: AvalonMemoryListResult;
   readonly actions: AvalonMemoryActions;
+  readonly review: ReturnType<ReturnType<typeof useAvalonMemoryReview>["item"]>;
   readonly compact: boolean;
   readonly expanded: boolean;
   readonly onToggleExpand: () => void;
@@ -548,6 +577,8 @@ function AvalonMemoryItem(props: {
 }) {
   const m = useMessages();
   const { item } = props.row;
+  const { review } = props;
+  const gt = useGT();
   // What came from outside says so in one line, wherever it is read.
   const outside =
     item.afterReading === null ? null : (
@@ -560,7 +591,7 @@ function AvalonMemoryItem(props: {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={item.preview === null ? item.title : `${item.title}. ${item.preview}`}
-        accessibilityState={{ expanded: false }}
+        accessibilityState={{ expanded: false, selected: review.selected }}
         onPress={props.onToggleExpand}
         className="ml-5 flex-row items-center gap-2 border-t border-border-subtle py-2.5 pr-5 active:opacity-60"
       >
@@ -575,7 +606,7 @@ function AvalonMemoryItem(props: {
           )}
         </View>
         <SymbolView
-          name="chevron.right"
+          name={review.selected ? "checkmark.circle.fill" : "chevron.right"}
           size={14}
           tintColorClassName="accent-chevron"
           type="monochrome"
@@ -616,11 +647,26 @@ function AvalonMemoryItem(props: {
         ) : (
           titleHeader
         )}
-        {item.preview === null ? null : (
-          <Text textRole="footnote" className="text-foreground-muted">
-            {item.preview}
-          </Text>
-        )}
+        <Text textRole="footnote" className="text-foreground-muted" selectable>
+          {review.text ?? item.preview}
+        </Text>
+        {review.problem === undefined ? null : <ErrorBanner message={review.problem} />}
+        {review.text == null ? (
+          <Button
+            tone="text"
+            label={review.text === null ? gt`Retry full text` : gt`Read full text`}
+            loading={review.loading}
+            onPress={() => void review.read()}
+          />
+        ) : null}
+        {item.state === "only_owner" && (review.selected || review.text != null) ? (
+          <Button
+            tone={review.selected ? "secondary" : "text"}
+            disabled={item.busy}
+            label={review.selected ? gt`Remove from selection` : gt`Select for sharing`}
+            onPress={review.toggle}
+          />
+        ) : null}
         {outside}
         {item.from === null ? null : (
           <Text textRole="footnote" className="text-foreground-muted">
@@ -648,7 +694,7 @@ function AvalonMemoryItem(props: {
             size="compact"
             label={action.label}
             accessibilityLabel={action.accessibilityLabel}
-            disabled={item.busy}
+            disabled={item.busy || (action.to === "team" && review.text == null)}
             onPress={() => void props.actions.change(props.list, item.itemId, action.to)}
           />
         ))}

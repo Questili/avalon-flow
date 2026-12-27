@@ -121,6 +121,7 @@ export function AvalonAgentEffortRow(props: {
         state: option.id === chosen?.id ? ("on" as const) : ("off" as const),
       }))}
       onPressAction={({ nativeEvent }) =>
+        !props.disabled &&
         props.onPick({
           ...props.value,
           options: [
@@ -179,7 +180,7 @@ export function AvalonAgentModelRow(props: {
       }))}
       onPressAction={({ nativeEvent }) => {
         const picked = props.options.find((option) => option.key === nativeEvent.event);
-        if (picked !== undefined) props.onPick(picked.selection);
+        if (!props.disabled && picked !== undefined) props.onPick(picked.selection);
       }}
     >
       <Pressable

@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/global-date -- A chat's first view cuts at the reader's local midnight.
+import type { AvalonJumpWindow } from "./avalonChatJump.ts";
 import {
   avalonComputerNoticeId,
   type AvalonChatId,
@@ -6,6 +7,7 @@ import {
   type AvalonChatSummary,
   type AvalonLeadsListResult,
   type AvalonMessage,
+  AvalonMessageId,
   type AvalonWaitingItem,
 } from "@t3tools/contracts";
 
@@ -23,6 +25,7 @@ import { avalonFeedMessages } from "./avalonCardPresentation.ts";
 import {
   buildAvalonFeedRows,
   avalonEarlierPage,
+  AVALON_HISTORY_PAGE_SIZE,
   avalonUnseenCount,
   latestAvalonSeq,
   mergeAvalonFeed,
@@ -225,14 +228,11 @@ export const avalonReadsEarlierAtTop = (at: {
 /** Where a chat's writing area stands: a retired agent's Restore line, a read-only line, or open. */
 export type AvalonComposerState = "retired" | "read-only" | "open";
 
-/** How many earlier messages a chat reads looking for the one it was opened on. */
-const AVALON_LAND_SEARCH_MAX = 1_000;
-
 type AvalonChatFeedInput = {
   readonly chatId: AvalonChatId;
   readonly live: AvalonChatState;
   /** Pages read before the stream's window. */
-  readonly earlier: AvalonChatState;
+  readonly earlier: AvalonChatState & AvalonJumpWindow;
   /** No earlier page is left to read. */
   readonly exhausted: boolean;
   readonly outbox: ReadonlyArray<AvalonOutboxEntry>;
@@ -479,9 +479,12 @@ export function avalonChatFeedRows(input: AvalonChatFeedInput) {
             viewPosition: NEW_LINE_VIEW_POSITION,
           }
         : null;
-  const earlierPage = avalonEarlierPage(input.chatId, messages, input.exhausted, live.clearedSeq);
-  // Older than what has loaded: page back to it rather than open at the end. A deleted one is
-  // never found, so the search stops at the chat's start or after so many messages.
+  const jump = input.earlier.jump;
+  const ordinary = avalonEarlierPage(input.chatId, messages, input.exhausted, live.clearedSeq);
+  const seekFrom =
+    jump !== undefined && jump.beforeSeq > live.clearedSeq + 1
+      ? { chatId: input.chatId, beforeSeq: jump.beforeSeq, limit: AVALON_HISTORY_PAGE_SIZE }
+      : ordinary;
   const landUnheld =
     landOn !== null &&
     landIndex < 0 &&
@@ -489,7 +492,10 @@ export function avalonChatFeedRows(input: AvalonChatFeedInput) {
     !messages.some((message) => message.messageId === landOn);
   const seeksLand = landUnheld && input.caughtUp;
   const landPage =
-    seeksLand && input.earlier.messages.length < AVALON_LAND_SEARCH_MAX ? earlierPage : null;
+    seeksLand && seekFrom !== null && jump?.target !== landOn
+      ? { ...seekFrom, aroundMessageId: AvalonMessageId.make(landOn) }
+      : null;
+  const earlierPage = landPage ?? ordinary;
   const landMissing = seeksLand && landPage === null && !live.needsHistoryReload;
   const showIntro = avalonIntroVisible({
     // Nobody is there to greet in a retired agent's chat.

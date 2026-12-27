@@ -282,6 +282,27 @@ describe("SpaceMany", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("applies and undoes a whole patch, never just the fields a person may edit", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const [a] = yield* act("rhea", [job("a", { keeper: "dev", size: "small" })]);
+      const pick = some([a!.id]);
+      const patch: AvalonEngineManyChange = {
+        _tag: "set",
+        with: { size: "big", crane: "yes", price: 5 },
+      };
+      assert.strictEqual((yield* check("dev", pick, patch)).changes, 0);
+      const { applied } = yield* change("rhea", pick, patch);
+      assert.deepInclude((yield* rowsOf("jobs"))[0]!.cells, {
+        size: "big",
+        crane: "yes",
+        price: 5,
+      });
+      yield* undo("rhea", applied.batch);
+      assert.deepInclude((yield* rowsOf("jobs"))[0]!.cells, { size: "small", price: null });
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("fills in one field down a list, each with its own, in one save", () =>
     Effect.gen(function* () {
       yield* seed;

@@ -12,7 +12,12 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
 import type { ModelOption } from "../../lib/modelOptions";
-import { AvalonAgentEffortAdvice, useAvalonAgentModelOptions } from "./AvalonAgentModelRow";
+import {
+  AvalonAgentEffortAdvice,
+  AvalonAgentEffortRow,
+  AvalonAgentModelRow,
+  useAvalonAgentModelOptions,
+} from "./AvalonAgentModelRow";
 
 const { serverConfig } = vi.hoisted(() => ({
   serverConfig: { current: null as ServerConfig | null },
@@ -32,7 +37,24 @@ vi.mock("../../components/ui/AppText", () => ({
   AppText: ({ children }: Props) => <span>{children}</span>,
 }));
 vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
-vi.mock("../../components/ui/Menu", () => ({ Menu: ({ children }: Props) => <>{children}</> }));
+vi.mock("../../components/ui/Menu", () => ({
+  Menu: ({ children, actions, onPressAction }: Props) => (
+    <>
+      {children}
+      {(actions as { id: string }[]).map(({ id }) => (
+        <button
+          type="button"
+          key={id}
+          onClick={() =>
+            (onPressAction as (event: unknown) => void)({ nativeEvent: { event: id } })
+          }
+        >
+          {id}
+        </button>
+      ))}
+    </>
+  ),
+}));
 vi.mock("../../state/entities", () => ({
   useEnvironmentServerConfig: () => serverConfig.current,
 }));
@@ -114,4 +136,46 @@ it("lists only signed-in providers in the phone model picker", async () => {
   unmount = () => act(async () => root.unmount());
   expect(seen).toEqual(["claudeAgent"]);
   serverConfig.current = null;
+});
+
+it("changes the selected model and effort but ignores disabled menu events", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const selected = {
+    ...option("a", "one"),
+    capabilities: {
+      optionDescriptors: [
+        {
+          type: "select",
+          role: "reasoning",
+          id: "effort",
+          options: [{ id: "high", label: "High" }],
+        },
+      ],
+    },
+  } as unknown as ModelOption;
+  const other = option("b", "two");
+  const onPick = vi.fn();
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  unmount = () => act(async () => root.unmount());
+  for (const disabled of [true, false]) {
+    const props = { value: selected.selection, options: [selected, other], disabled, onPick };
+    await act(async () =>
+      root.render(
+        <>
+          <AvalonAgentModelRow label="Model" {...props} />
+          <AvalonAgentEffortRow label="Effort" {...props} />
+        </>,
+      ),
+    );
+    await act(async () => {
+      for (const button of container.querySelectorAll("button"))
+        if (["b:two", "high"].includes(button.textContent ?? "")) button.click();
+    });
+    if (disabled) expect(onPick).not.toHaveBeenCalled();
+  }
+  expect(onPick.mock.calls).toEqual([
+    [other.selection],
+    [{ ...selected.selection, options: [{ id: "effort", value: "high" }] }],
+  ]);
 });

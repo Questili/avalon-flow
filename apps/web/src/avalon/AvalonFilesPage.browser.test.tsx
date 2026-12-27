@@ -235,7 +235,7 @@ it("only confirms the Trash page the owner saw, even after a live refresh", asyn
   ]);
 });
 
-it("switches the whole page between list and grid without giving shortcuts a mutation menu", async () => {
+it("keeps Recent files actions when switching between list and grid", async () => {
   setup(() => ({ hits: [] }));
   state.recent = [
     file("F-3", "Plan.md"),
@@ -259,7 +259,9 @@ it("switches the whole page between list and grid without giving shortcuts a mut
   expect(layouts()).toEqual(["grid", "grid"]);
   await userEvent.click(recent.getByRole("button", { name: "Show more" }));
   await expect.element(recent.getByText("More.txt")).toBeVisible();
-  expect(recent.getByRole("button", { name: /More actions/ }).elements()).toHaveLength(0);
+  await userEvent.click(recent.getByRole("button", { name: "More actions for Brief.txt" }));
+  await expect.element(page.getByRole("menuitem", { name: "Rename" })).toBeVisible();
+  await userEvent.keyboard("{Escape}");
   await expect
     .element(browse.getByRole("button", { name: "More actions for Brief.txt" }))
     .toBeVisible();

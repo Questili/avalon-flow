@@ -15,6 +15,7 @@ import {
   type AvalonWidgetId,
   STORED_ID,
 } from "@t3tools/contracts";
+import { avalonJumpWindow } from "./avalonChatJump.ts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -493,12 +494,13 @@ describe("avalonChatFeedView", () => {
     expect(feed({ live: later, exhausted: false, landOn: "fixture-99" }).landPage).toEqual({
       chatId: AVALON_FIXTURE_CHAT_ID,
       beforeSeq: messages[0]!.seq + 50,
+      aroundMessageId: "fixture-99",
       limit: AVALON_HISTORY_PAGE_SIZE,
     });
     expect(feed({ live: later, exhausted: false, landOn: "fixture-3" }).landPage).toBeNull();
     expect(feed({ live: later, exhausted: true, landOn: "fixture-99" }).landPage).toBeNull();
     expect(feed({ live: later, exhausted: false }).landPage).toBeNull();
-    // A message that is gone: said once the chat's start is reached, or after a bounded search.
+    // A message that is gone: said once the chat's start is reached, never just because a page count was reached.
     const gone = { live: later, exhausted: false, landOn: "fixture-99" };
     expect(feed(gone).landMissing).toBe(false);
     expect(feed({ ...gone, exhausted: true }).landMissing).toBe(true);
@@ -512,14 +514,47 @@ describe("avalonChatFeedView", () => {
       messages: messages.map((m) => ({ ...m, seq: m.seq + 5_000 })),
     };
     const searched = feed({ ...gone, live: far, earlier: { ...emptyAvalonChat, messages: read } });
-    expect([searched.landPage, searched.landMissing]).toEqual([null, true]);
+    expect(searched.landPage?.aroundMessageId).toBe("fixture-99");
+    expect(searched.landMissing).toBe(false);
     expect(searched.earlierPage).not.toBeNull();
-    expect(feed({ ...gone, exhausted: true, landOn: "fixture-3" }).landMissing).toBe(false);
-    expect(feed({ ...gone, exhausted: true, caughtUp: false }).landMissing).toBe(false);
-    // Only the saved copy shows, as on a cold start from a push: a message it lacks is likelier
-    // newer than older, so the chat waits for the stream instead of reading back.
-    const saved = feed({ live: later, exhausted: false, landOn: "fixture-99", caughtUp: false });
-    expect([saved.landPage, saved.openRow]).toEqual([null, null]);
+    const jump = { target: searched.landPage!.aroundMessageId, beforeSeq: 4951 };
+    const jumped = [
+      { ...messages[0]!, seq: 25 },
+      { ...messages[1]!, seq: 50, messageId: jump.target },
+    ];
+    const live = { ...far, messages: far.messages.map((m, i) => ({ ...m, seq: 4951 + i })) };
+    const window = avalonJumpWindow(emptyAvalonChat, {
+      messages: jumped,
+      widgets: [],
+      hasMore: true,
+      jump,
+    });
+    const earlier = { ...emptyAvalonChat, ...window, messages: jumped };
+    const landed = feed({ ...gone, live, earlier });
+    expect(landed.landIndex).toBeGreaterThanOrEqual(0);
+    expect(landed.earlierPage?.beforeSeq).toBe(25);
+    expect(landed.landPage).toBeNull();
+    const first = { ...messages[2]!, seq: 1 };
+    const atStart = {
+      ...earlier,
+      ...avalonJumpWindow(earlier, { messages: [first], widgets: [], hasMore: false }),
+      messages: [first, ...jumped],
+    };
+    expect(feed({ ...gone, live, earlier: atStart, exhausted: true }).earlierPage).toBeNull();
+    expect(
+      feed({ ...gone, live, earlier: atStart, exhausted: true, landOn: "fixture-2500" }).landPage
+        ?.beforeSeq,
+    ).toBe(4951);
+    const missing = avalonJumpWindow(emptyAvalonChat, {
+      messages: [],
+      widgets: [],
+      hasMore: true,
+      jump,
+    });
+    const unavailable = feed({ ...gone, live, earlier: { ...emptyAvalonChat, ...missing } });
+    expect(unavailable.landMissing).toBe(true);
+    expect(unavailable.landPage).toBeNull();
+    expect(unavailable.earlierPage?.beforeSeq).toBe(4951);
   });
 
   it("draws the New line before the first unanswered row and opens on it unless a message was asked for", () => {

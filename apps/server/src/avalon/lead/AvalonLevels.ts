@@ -2,6 +2,7 @@ import {
   AvalonLevel,
   type AvalonAgentId,
   AvalonChatId,
+  type AvalonLevelsRestoreInput,
   type AvalonOrgId,
   type AvalonPersonId,
 } from "@t3tools/contracts";
@@ -15,6 +16,7 @@ import { toPersistenceDecodeError, toPersistenceSqlError } from "../../persisten
 import { ownerLevel, ownerLevelSql } from "../people/AvalonAccess.ts";
 import { holdsSql } from "../people/handoverRows.ts";
 import { CHAT_ANSWER_TAGS } from "./Audience.ts";
+import { iso } from "../dayText.ts";
 import { restrictedSql } from "./Reach.ts";
 
 const ORDER: ReadonlyArray<AvalonLevel> = ["L0", "L1", "L2", "L3"];
@@ -457,3 +459,25 @@ export const lower = Effect.fn("AvalonLevels.lower")(function* (input: {
     }),
   );
 });
+
+/** Removing the override lets effectiveLevel and originCap decide afresh on every turn. */
+export const restore = Effect.fn("AvalonLevels.restore")(function* (
+  input: AvalonLevelsRestoreInput,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const lead = yield* activeLead(input);
+  const { cap, ownerPlaced, teammateChat } = yield* chatCap(input);
+  if (
+    input.confirmed !== true ||
+    cap !== "L0" ||
+    chatBase(lead.level, ownerPlaced, teammateChat) === cap
+  )
+    return yield* new AvalonLevelRefused({ reason: "invalid_level" });
+  const [removed] = yield* query("AvalonLevels.restore")(sql<{
+    since: number;
+  }>`DELETE FROM avalon_chat_levels
+    WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId} AND chat_id = ${input.chatId}
+      AND level = 'L0' RETURNING level_since AS since`);
+  if (removed === undefined || iso(removed.since) !== input.levelSince)
+    return yield* new AvalonLevelRefused({ reason: "conflict" });
+}, inTransaction("AvalonLevels.restore"));

@@ -9,11 +9,23 @@ import {
   useAvalonDraftMoves,
 } from "@t3tools/client-runtime/avalon/engine/drafts";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
-import { useGT, useMessages } from "gt-react-native";
+import type { AvalonEngineRow } from "@t3tools/contracts";
+import { avalonEngineNow } from "@t3tools/client-runtime/avalon/engine/cells";
+import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
-import { View } from "react-native";
+import { Modal, View } from "react-native";
 
-import { AppText as Text } from "../../../components/ui/AppText";
+import { Button } from "../../../components/ui/Button";
+import { useNowMinuteMs } from "../../../lib/clock";
+import {
+  useAvalonHomeCurrency,
+  useAvalonClosedDays,
+  useAvalonCompanyCountry,
+} from "../state/useAvalonMoney";
+import { EngineForm } from "./EngineForm";
+import { engineOpenForm, type EnginePageForm } from "./enginePageActions";
+import { engineLocale } from "./enginePage";
+import type { EngineSend } from "./useEngineActs";
 import * as Dialog from "../../../components/ui/Dialog";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { Notice } from "../../../components/ui/Notice";
@@ -32,6 +44,9 @@ import { useAvalonEngineOwner } from "./govern/useAvalonEngineGovern";
 import { AvalonEnginePage } from "./AvalonEnginePage";
 import {
   useEngineAskChief,
+  useAvalonEngineDraftTryAct,
+  useAvalonEngineDraftTryReset,
+  practiceChoices,
   useAvalonEngineDraftStudio,
   useAvalonEngineDraftTryPage,
   useAvalonEngineDraftWatch,
@@ -83,6 +98,15 @@ export function AvalonEngineDraftPage(props: {
     ...(record === undefined ? { screen } : { record }),
     version,
   });
+  const activeRole = role === AVALON_DRAFT_OWNER ? undefined : role;
+  const trial = useAvalonEngineDraftTryAct(target, draftId, activeRole);
+  const reset = useAvalonEngineDraftTryReset(target, draftId);
+  const [form, setForm] = useState<(EnginePageForm & { rev: number }) | null>(null);
+  const now = useNowMinuteMs();
+  const locale = useLocale();
+  const home = useAvalonHomeCurrency(target);
+  const country = useAvalonCompanyCountry(target);
+  const closed = useAvalonClosedDays(target);
   const publish = useAvalonEnginePublish(target);
   const chief = useEngineAskChief(target);
   const again = () => {
@@ -91,6 +115,7 @@ export function AvalonEngineDraftPage(props: {
   const pull = useAvalonListPull(false, () => Promise.all([again(), page.refresh()]));
   useAvalonDraftMoves(pulse, (now, saved) => {
     if (saved) {
+      setForm(null);
       setVersion((count) => count + 1);
       setChanged(avalonDraftChanged(m, now));
     }
@@ -131,9 +156,50 @@ export function AvalonEngineDraftPage(props: {
     return <EngineWaiting state={draft} title={gt`New Space`} onRetry={held.refresh} />;
   const { value } = draft;
   const name = value.name ?? draftId;
+  const valid = value.problems.length === 0 && value.live !== true;
+  const practice = valid && trial.may && online && !reset.busy;
+  const refreshPractice = () => {
+    setForm(null);
+    setVersion((count) => count + 1);
+    void refreshStudio();
+  };
+  const send: EngineSend = async (commands) => {
+    if (!practice) return { _tag: "unsent", say: gt`Reconnect to try this draft.`, retry: true };
+    const result = await trial.act(commands);
+    if (result._tag === "done") refreshPractice();
+    return result;
+  };
+  const tools = valid ? (
+    <View className="gap-2">
+      <Notice icon="pencil" message={gt`Practice records: nothing goes live`} />
+      {studio === null ? null : (
+        <EngineTryAs
+          roles={studio.roles}
+          role={role}
+          onRole={(next) => {
+            setForm(null);
+            setRole(next);
+          }}
+        />
+      )}
+      <Button
+        label={gt`Reset practice records`}
+        tone="outline"
+        loading={reset.busy}
+        disabled={!practice || trial.busy}
+        onPress={() =>
+          void reset.reset().then((ok) => {
+            if (!ok) return Dialog.alert(gt`Couldn’t reset practice records.`);
+            refreshPractice();
+            if (record !== undefined) back();
+          })
+        }
+      />
+    </View>
+  ) : null;
   const about =
     record !== undefined ? (
-      <Notice icon="pencil" message={gt`Nobody is using this yet, and its records are made up.`} />
+      tools
     ) : (
       <View className="gap-5">
         <EngineDraft
@@ -178,14 +244,7 @@ export function AvalonEngineDraftPage(props: {
               : null
           }
         />
-        {value.live === true || value.problems.length > 0 || studio === null ? null : (
-          <>
-            <EngineTryAs roles={studio.roles} role={role} onRole={setRole} />
-            <Text textRole="footnote" className="px-2 text-foreground-muted">
-              {gt`The records below are made up. To try changing them, open this on a computer.`}
-            </Text>
-          </>
-        )}
+        {tools}
       </View>
     );
   if (page._tag !== "ready")
@@ -212,48 +271,93 @@ export function AvalonEngineDraftPage(props: {
         )}
       </AvalonWorkFrame>
     );
+  const open = (row: Pick<AvalonEngineRow, "id">) => {
+    setForm(null);
+    navigation.dispatch(
+      StackActions.push("AvalonEngineRecord", {
+        ...target,
+        space: draftId,
+        draft: draftId,
+        record: row.id,
+        role,
+      }),
+    );
+  };
   return (
-    <AvalonEnginePage
-      page={page.value}
-      zone={zone}
-      target={target}
-      place={null}
-      send={() =>
-        Promise.resolve({
-          _tag: "unsent",
-          say: gt`These records are made up, so nothing is saved.`,
-          retry: false,
-        })
-      }
-      bar={{
-        title: undefined,
-        label: gt`Pages in ${{ space: page.value.space.name }}`,
-        tabs:
-          page.value.space.screens.length < 2
-            ? []
-            : page.value.space.screens.map((one) => ({
-                id: one.id,
-                label: one.label,
-                selected: one.id === page.value.screen.id,
-                onPress: () => setScreen(one.id),
-              })),
-      }}
-      pull={pull}
-      draft={about}
-      onBack={back}
-      onOpen={(row) =>
-        navigation.dispatch(
-          StackActions.push("AvalonEngineRecord", {
-            ...target,
-            space: draftId,
-            draft: draftId,
-            record: row.id,
-            role,
-          }),
-        )
-      }
-      onOpenFile={nothing}
-      onForm={nothing}
-    />
+    <>
+      <AvalonEnginePage
+        page={page.value}
+        zone={zone}
+        target={target}
+        place={null}
+        send={Object.assign(send, { practice })}
+        bar={{
+          title: undefined,
+          label: gt`Pages in ${{ space: page.value.space.name }}`,
+          tabs:
+            page.value.space.screens.length < 2
+              ? []
+              : page.value.space.screens.map((one) => ({
+                  id: one.id,
+                  label: one.label,
+                  selected: one.id === page.value.screen.id,
+                  onPress: () => setScreen(one.id),
+                })),
+        }}
+        pull={pull}
+        draft={about}
+        onBack={back}
+        onOpen={open}
+        onOpenFile={nothing}
+        onForm={engineOpenForm(page.value, open, (next) => setForm({ ...next, rev: value.rev }))}
+      />
+      {form === null || form.rev !== rev || !valid ? null : (
+        <Modal
+          visible
+          presentationStyle="pageSheet"
+          onRequestClose={() => {
+            if (!trial.busy) setForm(null);
+          }}
+        >
+          <EngineForm
+            practice
+            target={target}
+            doable={form.doable}
+            row={form.row}
+            about={form.about}
+            stage={form.stage}
+            became={form.became}
+            currency={form.currency ?? home ?? null}
+            country={country}
+            closed={closed}
+            context={{
+              now: avalonEngineNow(form.today, now, zone ?? undefined),
+              zone: zone ?? undefined,
+              locale: engineLocale(locale),
+              m,
+            }}
+            choices={practiceChoices(
+              target,
+              draftId,
+              value.space,
+              activeRole,
+              studio?.people ?? [],
+            )}
+            files={async () => []}
+            uploadFile={async () => ({
+              ok: false,
+              problem: gt`Practice records don’t use real files.`,
+            })}
+            send={send}
+            takeBack={({ back }) => send(back)}
+            onTyped={nothing}
+            onClose={() => setForm(null)}
+            onSaved={() => setForm(null)}
+            onOpen={open}
+            onAdd={nothing}
+          />
+        </Modal>
+      )}
+    </>
   );
 }

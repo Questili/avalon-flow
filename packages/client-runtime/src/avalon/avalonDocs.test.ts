@@ -844,6 +844,46 @@ describe("createAvalonSearch", () => {
     }
   });
 
+  it("continues a message search exactly once per cursor and stops at exhaustion", async () => {
+    const first = {
+      chatId: AvalonChatId.make("launch"),
+      messageId: AvalonMessageId.make("first"),
+      at: version().at,
+      chat: "Launch",
+      author: "Sam",
+      excerpt: "launch",
+    };
+    const cursor = { id: first.messageId, at: first.at };
+    const requests: unknown[] = [];
+    let state = AVALON_SEARCH_INITIAL;
+    const search = createAvalonSearch({
+      schedule: (run) => {
+        run();
+        return () => {};
+      },
+      onChange: (next) => {
+        state = next;
+      },
+      read: async ({ messageCursor }) => {
+        requests.push(messageCursor);
+        return AsyncResult.success({
+          hits: [],
+          indexed: true,
+          asOf: first.at,
+          ...(messageCursor === undefined
+            ? { messages: [first], messageCursor: cursor }
+            : { messages: [{ ...first, messageId: AvalonMessageId.make("second") }] }),
+        });
+      },
+    });
+    search.setText("launch");
+    await Promise.resolve();
+    await search.moreMessages();
+    await search.moreMessages();
+    expect(requests).toEqual([undefined, cursor]);
+    expect(state.messages.map((hit) => hit.messageId)).toEqual(["first", "second"]);
+  });
+
   it("draws a found message as who said it, in which chat, and its plain excerpt", () => {
     const said = {
       chatId: AvalonChatId.make("chat-cos"),

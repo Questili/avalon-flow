@@ -3,9 +3,9 @@ import {
   AVALON_FILES_MAX_BYTES,
   avalonFilesUploadRefused,
 } from "@t3tools/client-runtime/avalon/avalonFiles";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts";
-import { getMessages, msg, type M } from "gt-react-native";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { getMessages, type M } from "gt-react-native";
 import type { ImagePickerAsset, ImagePickerResult } from "expo-image-picker";
 import { Platform } from "react-native";
 
@@ -19,6 +19,11 @@ import {
 import { beginForegroundHandoff } from "../../../lib/foreground-handoff";
 import { uuidv4 } from "../../../lib/uuid";
 import { avalonPickedPhotoName } from "./avalonPickedName";
+
+export function* avalonFilesBatches<T>(picks: ReadonlyArray<T>) {
+  for (let start = 0; start < picks.length; start += PROVIDER_SEND_TURN_MAX_ATTACHMENTS)
+    yield { start, drafts: picks.slice(start, start + PROVIDER_SEND_TURN_MAX_ATTACHMENTS) };
+}
 
 /** Takes a photo in the app's own camera; null when the person backed out. */
 export interface AvalonCapture {
@@ -57,15 +62,6 @@ export async function avalonFilesPick(
 
   const drafts: Array<DraftComposerFileAttachment> = [];
   try {
-    if (picked.length > PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
-      return {
-        drafts: [],
-        error: m(
-          msg`Nothing was uploaded. Choose up to ${{ max: PROVIDER_SEND_TURN_MAX_ATTACHMENTS }} files at a time.`,
-        ),
-      };
-    }
-
     const { File } = await import("expo-file-system");
     const files = picked.map((asset) => ({
       uri: asset.uri,
@@ -116,7 +112,7 @@ async function pickLibrary(m: M, many: boolean): Promise<ReadonlyArray<Picked>> 
   const result = await picker.launchImageLibraryAsync({
     mediaTypes: ["images", "videos"],
     allowsMultipleSelection: many,
-    selectionLimit: many ? PROVIDER_SEND_TURN_MAX_ATTACHMENTS : 1,
+    selectionLimit: many ? 0 : 1,
     base64: false,
     quality: 1,
     shouldDownloadFromNetwork: true,

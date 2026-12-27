@@ -592,6 +592,7 @@ export const AvalonSearchInput = Schema.Struct({
   deals: Schema.optional(Schema.Literal(true)),
   /** Chat messages too, in `messages`: a client that draws them asks, so an older one never gets them. */
   messages: Schema.optional(Schema.Literal(true)),
+  messageCursor: Schema.optional(Schema.Struct({ at: IsoDateTime, id: AvalonMessageId })),
   limit: Schema.optional(
     Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(50)),
   ),
@@ -638,6 +639,7 @@ export const AvalonSearchResult = Schema.Struct({
   memoryUnavailable: Schema.optional(Schema.Boolean),
   /** Asked for with `messages`: newest first, at most 20. */
   messages: Schema.optional(Schema.Array(AvalonSearchMessageHit)),
+  messageCursor: AvalonSearchInput.fields.messageCursor,
 });
 export type AvalonSearchResult = typeof AvalonSearchResult.Type;
 

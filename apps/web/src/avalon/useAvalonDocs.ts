@@ -58,7 +58,7 @@ export function useAvalonPaletteHits(target: AvalonWorkTarget | null, text: stri
           : createAvalonSearch({
               onChange: setState,
               schedule: avalonSchedule,
-              read: ({ text: asked, limit }) =>
+              read: ({ text: asked, limit, messageCursor }) =>
                 runAvalonCommand(appAtomRegistry, avalonClient.search, {
                   environmentId,
                   input: {
@@ -68,6 +68,7 @@ export function useAvalonPaletteHits(target: AvalonWorkTarget | null, text: stri
                     limit,
                     everything: true,
                     messages: true,
+                    ...(messageCursor === undefined ? {} : { messageCursor }),
                   },
                 }),
             }),
@@ -81,7 +82,14 @@ export function useAvalonPaletteHits(target: AvalonWorkTarget | null, text: stri
   }, [search, text]);
   const { hits, messages } =
     search === null || state.answered !== text.trim() ? AVALON_SEARCH_INITIAL : state;
-  return { hits: hits ?? [], messages };
+  return {
+    hits: hits ?? [],
+    messages,
+    moreMessages:
+      state.messageCursor !== undefined && !state.loading && state.answered === text.trim()
+        ? search?.moreMessages
+        : undefined,
+  };
 }
 
 /**

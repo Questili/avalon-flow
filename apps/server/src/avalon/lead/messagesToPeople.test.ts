@@ -2205,7 +2205,7 @@ it.effect("an agent sends a Files item only to people who can already open it", 
 );
 
 it.effect.each(["member", "owner"] as const)(
-  "avalon_relay repeats keep posted file names and refuse different files (%s turn)",
+  "avalon_relay deduplicates repeats and delivers corrections and additional files (%s turn)",
   (role) =>
     Effect.gen(function* () {
       storedCopies.length = 0;
@@ -2290,10 +2290,6 @@ it.effect.each(["member", "owner"] as const)(
           ),
         ),
       );
-      const alreadySentWithNotes =
-        "You already sent Zoya Sheikh a message this turn with Call notes.md. That earlier message was delivered; send a different message or file in a later turn. Nothing was passed on.";
-      const alreadySentPlain =
-        "You already sent Zoya Sheikh a message this turn. That earlier message was delivered; send a different message or file in a later turn. Nothing was passed on.";
       const relay = (turnWakeupId: string, text: string, fileIds?: ReadonlyArray<string>) =>
         call("avalon_relay", {
           to: "Zoya Sheikh",
@@ -2346,36 +2342,34 @@ it.effect.each(["member", "owner"] as const)(
         );
       }
 
-      // Different file, superset, and different text all explain that the turn already relayed.
+      // A different file, a superset and a correction all deliver once.
       for (const [body, extraFiles] of [
         [text, [rates.id]],
         [text, [notes.id, rates.id]],
         ["Different follow-up words.", [notes.id]],
-        ["Different follow-up words.", undefined],
       ] as const) {
-        const refused = yield* relay(wakeupId, body, extraFiles);
-        assert.isFalse(refused.ok, `expected refusal for ${body} ${JSON.stringify(extraFiles)}`);
-        assert.strictEqual(refused.value.message, alreadySentWithNotes);
+        const sent = yield* relay(wakeupId, body, extraFiles);
+        assert.isTrue(sent.ok, JSON.stringify(sent.value));
+        const again = yield* relay(wakeupId, body, extraFiles);
+        assert.deepStrictEqual(again.value, sent.value);
       }
-      assert.deepStrictEqual(yield* filesInZoyas, [["Call notes.md"]]);
-      assert.strictEqual(storedCopies.length, copiesAfterFirst);
+      assert.deepStrictEqual(yield* filesInZoyas, [
+        ["Call notes.md"],
+        ["Rates.md"],
+        ["Call notes.md", "Rates.md"],
+        ["Call notes.md"],
+      ]);
+      assert.strictEqual(storedCopies.length, copiesAfterFirst + 4);
 
-      // Plain-then-file in a fresh turn writes no receipt row on the plain send, refuses the added file, and copies nothing.
       const plainWakeup = yield* openTurn("Tell Zoya the meeting moved.", `plain-relay-${role}`);
       const plainFirst = yield* relay(plainWakeup, "The meeting moved to Friday.");
       assert.isTrue(plainFirst.ok, JSON.stringify(plainFirst.value));
       assert.isUndefined(plainFirst.value.files);
-      const plainReceipts = yield* sql<{ callKey: string }>`SELECT call_key AS "callKey"
-          FROM avalon_lead_tool_calls
-          WHERE org_id = ${orgId} AND wakeup_id = ${plainWakeup} AND call_key GLOB ${`${STORED_ID.relay}*`}`;
-      assert.deepStrictEqual(plainReceipts, []);
       const plainPlusFile = yield* relay(plainWakeup, "The meeting moved to Friday.", [notes.id]);
-      assert.isFalse(plainPlusFile.ok);
-      assert.strictEqual(plainPlusFile.value.message, alreadySentPlain);
+      assert.isTrue(plainPlusFile.ok, JSON.stringify(plainPlusFile.value));
       const plainDiffText = yield* relay(plainWakeup, "Actually Monday.");
-      assert.isFalse(plainDiffText.ok);
-      assert.strictEqual(plainDiffText.value.message, alreadySentPlain);
-      assert.strictEqual(storedCopies.length, copiesAfterFirst);
+      assert.isTrue(plainDiffText.ok, JSON.stringify(plainDiffText.value));
+      assert.strictEqual(storedCopies.length, copiesAfterFirst + 5);
 
       // Reordered same file set, subset, and pre-upgrade message without a receipt row all replay cleanly.
       const pairWakeup = yield* openTurn("Send Zoya both files.", `pair-relay-${role}`);
@@ -2415,6 +2409,11 @@ it.effect.each(["member", "owner"] as const)(
       assert.deepStrictEqual(missingReceiptPlain.value.files, ["Call notes.md", "Rates.md"]);
       assert.strictEqual(storedCopies.length, copiesAfterPair);
       assert.deepStrictEqual(yield* filesInZoyas, [
+        ["Call notes.md"],
+        ["Rates.md"],
+        ["Call notes.md", "Rates.md"],
+        ["Call notes.md"],
+        [],
         ["Call notes.md"],
         [],
         ["Call notes.md", "Rates.md"],

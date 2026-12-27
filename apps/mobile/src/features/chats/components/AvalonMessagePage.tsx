@@ -275,7 +275,7 @@ export function AvalonMessagePage(
           hitSlop={8}
           className="min-h-11 justify-center self-start active:opacity-60"
         >
-          <Text textRole="body" className="font-t3-medium text-primary">
+          <Text textRole="body" className="font-t3-medium text-primary-text">
             {toggle.action === "readMore" ? gt`Read more` : gt`Show less`}
           </Text>
         </Pressable>
@@ -335,7 +335,7 @@ function AvalonBriefCard(
           hitSlop={8}
           className="min-h-11 justify-center self-start active:opacity-60"
         >
-          <Text textRole="body" className="font-t3-medium text-primary">
+          <Text textRole="body" className="font-t3-medium text-primary-text">
             {folded ? gt`Read brief` : gt`Collapse`}
           </Text>
         </Pressable>

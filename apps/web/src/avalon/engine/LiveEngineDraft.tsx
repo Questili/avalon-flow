@@ -182,7 +182,6 @@ export function LiveEngineDraft(
       ? { _tag: "ready", page: page.value, readAt: null }
       : (stateOf(page) ?? { _tag: "loading" });
 
-  const changesLive = view !== null && view.over !== null;
   const pageState: EnginePageState =
     stateOf(draft) ??
     (roleRefused || (view !== null && view.problems.length > 0)
@@ -207,9 +206,7 @@ export function LiveEngineDraft(
     currency,
     country,
     online,
-    // What someone adds while trying never goes live. With no live Space to compare it with, an
-    // "Added" here reads as kept, so a new one is only looked at.
-    may: online && tryAct.may && changesLive,
+    may: online && tryAct.may && canPreview && view.live !== true,
     ListRead: DraftSandboxListRead,
     saves: sandboxVersion,
     act: async (commands) => {
@@ -286,24 +283,26 @@ export function LiveEngineDraft(
               ) : null}
 
               {showRoleBar ? (
-                <DraftRoleBar
-                  roles={roles}
-                  role={role}
-                  onRole={(next) => {
-                    setRole(next);
-                    props.onOpen(null);
-                  }}
-                  screens={screens}
-                  screen={screen ?? screens[0]?.id}
-                  onScreen={(next) => {
-                    setScreen(next);
-                    props.onOpen(null);
-                  }}
-                  dirty={dirtyLocal || studio?.sandboxDirty === true}
-                  resetting={tryReset.busy}
-                  onReset={() => void handleReset()}
-                  interactive={changesLive}
-                />
+                <>
+                  <p className="text-sm font-medium text-foreground">{gt`Practice records: nothing goes live`}</p>
+                  <DraftRoleBar
+                    roles={roles}
+                    role={role}
+                    onRole={(next) => {
+                      setRole(next);
+                      props.onOpen(null);
+                    }}
+                    screens={screens}
+                    screen={screen ?? screens[0]?.id}
+                    onScreen={(next) => {
+                      setScreen(next);
+                      props.onOpen(null);
+                    }}
+                    dirty={dirtyLocal || studio?.sandboxDirty === true}
+                    resetting={tryReset.busy}
+                    onReset={() => void handleReset()}
+                  />
+                </>
               ) : null}
 
               <span role="status" className="sr-only">

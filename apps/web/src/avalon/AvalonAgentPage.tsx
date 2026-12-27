@@ -1,3 +1,5 @@
+import { useAvalonChatCaps } from "@t3tools/client-runtime/avalon/react/avalonLevelHooks";
+import { avalonHookApp } from "./avalonHookApp";
 import { useGT, useMessages } from "gt-react";
 import { AvalonWait } from "./AvalonWait";
 import { useAtomValue } from "@effect/atom-react";
@@ -268,7 +270,7 @@ function AvalonAgentSheet(props: { readonly target: AvalonAgentPageTarget }) {
 /**
  * Everything owner-level people see and change about one agent, read from the host's page, in
  * three tiers: Pause, Edit and the viewer's mute on top; what it is for and their instructions;
- * then one Advanced fold for its model, character, check-ins, reach, playbooks and changes.
+ * then one Advanced fold for its character, check-ins, reach, playbooks and changes.
  */
 export function AvalonAgentDetails(props: {
   readonly environmentId: EnvironmentId;
@@ -346,6 +348,7 @@ function AgentPageBody(props: {
   const resume = useAtomCommand(avalonClient.leadResume, { reportFailure: false });
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const caps = useAvalonChatCaps(avalonHookApp, environmentId, lead, m);
   const pauseId = useId();
   const inSettings = useContext(AvalonAgentLook) === "settings";
   const working = useAvalonWorkingAgents(environmentId, orgId);
@@ -409,9 +412,27 @@ function AgentPageBody(props: {
         </AvalonAgentSection>
       ) : lead.paused === undefined ? null : (
         <Alert variant="info">
-          <AlertDescription>{AVALON_AGENT_PAGE.pausedLine(lead.name)}</AlertDescription>
+          <AlertDescription>
+            {AVALON_AGENT_PAGE.pausedLine(lead.name)}
+            {canPause ? (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => void setPaused(false)}
+              >
+                {AVALON_AGENT_PAGE.resume}
+              </Button>
+            ) : null}
+            {problem === null ? null : <span role="alert">{problem}</span>}
+          </AlertDescription>
         </Alert>
       )}
+      <AgentModels
+        {...props}
+        retired={retired}
+        onSignIn={() => props.onOpenSettings("providers")}
+      />
       {inSettings ? (
         <AvalonSettingsSection>
           <AvalonSettingsRow
@@ -568,11 +589,30 @@ function AgentPageBody(props: {
                 )}
               </div>
             ) : null}
-            <AgentModels
-              {...props}
-              retired={retired}
-              onSignIn={() => props.onOpenSettings("providers")}
-            />
+            {caps.rows.map((row) => (
+              <AvalonAgentSection key={row.chatId} title={row.title}>
+                {row.detail === null ? null : <p className="text-sm">{row.detail}</p>}
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={caps.busy}
+                    onClick={() => void row.act()}
+                  >
+                    {row.label}
+                  </Button>
+                  {row.confirming ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={caps.busy}
+                      onClick={caps.cancel}
+                    >{gt`Cancel`}</Button>
+                  ) : null}
+                </div>
+              </AvalonAgentSection>
+            ))}
+            {caps.failed ? <p role="alert">{AVALON_AGENT_PAGE.changeFailed}</p> : null}
             <AgentCharacter {...props} retired={retired} onRewrite={openChatWith} />
             {canShare ? (
               <AvalonAgentReach

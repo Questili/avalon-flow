@@ -83,9 +83,10 @@ const findable = (message: AvalonMessage) =>
  * chat's own read for this person, and matched and cut from what that returns, so a message or part
  * they would not be shown neither matches nor counts. Candidates are read on SQLite's readers.
  */
-export const searchMessages = Effect.fn("AvalonChatSearch.messages")(function* (
+const readMatches = Effect.fn("AvalonChatSearch.messages")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: AvalonSearchInput,
+  take: number,
 ) {
   const readers = people.filter((person) => person.orgId === input.orgId);
   const reader = readers[0];
@@ -107,8 +108,8 @@ export const searchMessages = Effect.fn("AvalonChatSearch.messages")(function* (
   ).pipe(NodeSqliteClient.readOnly);
   if (readable.size === 0) return [];
   const found: Array<{ readonly message: AvalonMessage; readonly chatId: AvalonChatId }> = [];
-  let after: { readonly at: string; readonly id: string } | null = null;
-  for (let batch = 0; batch < BATCHES && found.length < HITS; batch++) {
+  let after: { readonly at: string; readonly id: string } | null = input.messageCursor ?? null;
+  for (let batch = 0; batch < BATCHES && found.length < take; batch++) {
     const rows: ReadonlyArray<Candidate> =
       yield* sql<Candidate>`SELECT chat_id AS "chatId", message_id AS "messageId", seq, created_at AS at
           FROM avalon_messages
@@ -150,7 +151,7 @@ export const searchMessages = Effect.fn("AvalonChatSearch.messages")(function* (
       const message = shown.get(row.messageId);
       if (message !== undefined && findable(message) && holdsAll(message.body, words))
         found.push({ message, chatId: message.chatId });
-      if (found.length === HITS) break;
+      if (found.length === take) break;
     }
     if (rows.length < BATCH) break;
     const last = rows.at(-1)!;
@@ -196,3 +197,22 @@ export const searchMessages = Effect.fn("AvalonChatSearch.messages")(function* (
     };
   });
 }, workFailure);
+
+export const searchMessages = (people: ReadonlyArray<PersonIdentity>, input: AvalonSearchInput) =>
+  readMatches(people, input, HITS);
+
+// Only a further visible hit justifies offering another page. Never return an unredacted candidate as a cursor.
+export const searchMessagePage = Effect.fn("AvalonChatSearch.page")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  input: AvalonSearchInput,
+) {
+  const hits = yield* readMatches(people, input, HITS + 1);
+  const messages = hits.slice(0, HITS);
+  const last = messages.at(-1);
+  return {
+    messages,
+    ...(hits.length <= HITS || last === undefined
+      ? {}
+      : { messageCursor: { at: last.at, id: last.messageId } }),
+  };
+});

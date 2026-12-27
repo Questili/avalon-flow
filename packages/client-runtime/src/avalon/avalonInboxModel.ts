@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/global-date -- Pure view helpers format host ISO times for React render, outside an Effect runtime.
 import { avalonNow } from "./avalonNow.ts";
 import {
+  AvalonChatHistoryResult,
   AvalonChatSummary,
   AvalonChatTaskRef,
   AvalonMessage,
@@ -17,7 +18,6 @@ import {
   type AvalonChatListEvent,
   type AvalonInboxGroup,
   type AvalonChatStreamEvent,
-  type AvalonChatHistoryResult,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -36,6 +36,7 @@ import {
 } from "./avalonLive.ts";
 import { applyAvalonReaction, mergeAvalonReactions } from "./avalonReactions.ts";
 import { avalonBriefHead } from "./avalonMessagePage.ts";
+import { avalonJumpWindow } from "./avalonChatJump.ts";
 import { AVALON_TYPING_TTL_MS } from "./avalonSeenBy.ts";
 
 export const AVALON_CACHED_MESSAGE_LIMIT = 50;
@@ -605,6 +606,8 @@ export const AvalonChatState = Schema.Struct({
   clearUpdates: Schema.optional(Schema.Boolean),
   /** Live task reference when this chat is a task discussion chat. */
   task: Schema.optional(AvalonChatTaskRef),
+  /** Transient jump window cursor for direct target-message history loads; never cached. */
+  jump: AvalonChatHistoryResult.fields.jump,
 });
 export type AvalonChatState = typeof AvalonChatState.Type;
 
@@ -885,6 +888,7 @@ export function applyAvalonChatHistory(
 ): AvalonChatState {
   return {
     ...state,
+    ...avalonJumpWindow(state, page),
     messages: mergeMessages(state.messages, page.messages),
     widgets: mergeWidgets(state.widgets, page.widgets),
     reactions: mergeAvalonReactions(state.reactions, page.reactions ?? []),
@@ -917,5 +921,6 @@ export function trimAvalonChatForCache(state: AvalonChatState): AvalonChatState 
     memberChanges: 0,
     typing: undefined,
     seen: undefined,
+    jump: undefined,
   };
 }

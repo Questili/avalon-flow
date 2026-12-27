@@ -18,6 +18,7 @@ import { useEffect, useRef } from "react";
 import { Keyboard, type TextInputInstance, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
 import { ListRow } from "../../components/ui/ListRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { SearchField } from "../../components/ui/SearchField";
@@ -163,29 +164,39 @@ function AvalonSearch(
       )}
       {active ? <EngineSearchHits target={props} results={engine} place={place} /> : null}
       {words ? (
-        <AvalonSearchHits
-          place={place}
-          state={state}
-          scope={avalonViewerScope(props.me)}
-          shell={props.me.shell}
-          onRetry={search.retry}
-          onOpen={open}
-          // A message opens its chat at that message, as a notice's tap does.
-          onOpenMessage={(row) =>
-            openRecord("AvalonChat", {
-              environmentId: String(props.environmentId),
-              orgId: String(props.orgId),
-              chatId: String(row.chatId),
-              message: row.messageId,
-            })
-          }
-          quietWhenNone={
-            taskChats.length > 0 ||
-            !engine.ready ||
-            engine.hits.length > 0 ||
-            engine.adds.rows.length > 0
-          }
-        />
+        <>
+          <AvalonSearchHits
+            place={place}
+            state={state}
+            scope={avalonViewerScope(props.me)}
+            shell={props.me.shell}
+            onRetry={search.retry}
+            onOpen={open}
+            // A message opens its chat at that message, as a notice's tap does.
+            onOpenMessage={(row) =>
+              openRecord("AvalonChat", {
+                environmentId: String(props.environmentId),
+                orgId: String(props.orgId),
+                chatId: String(row.chatId),
+                message: row.messageId,
+              })
+            }
+            quietWhenNone={
+              taskChats.length > 0 ||
+              !engine.ready ||
+              engine.hits.length > 0 ||
+              engine.adds.rows.length > 0
+            }
+          />
+          {state.messageCursor === undefined ? null : (
+            <Button
+              tone="text"
+              label={gt`Show older messages`}
+              disabled={state.loading}
+              onPress={() => void search.moreMessages()}
+            />
+          )}
+        </>
       ) : null}
     </View>
   );

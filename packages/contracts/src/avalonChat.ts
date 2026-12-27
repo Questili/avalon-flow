@@ -1565,6 +1565,8 @@ export const AvalonChatSubscribeInput = Schema.Struct({
 });
 export type AvalonChatSubscribeInput = typeof AvalonChatSubscribeInput.Type;
 export const AvalonChatHistoryInput = Schema.Struct({
+  aroundSeq: Schema.optional(PositiveInt),
+  aroundMessageId: Schema.optional(AvalonMessageId),
   chatId: AvalonChatId,
   beforeSeq: PositiveInt,
   limit: PositiveInt.check(Schema.isLessThanOrEqualTo(100)),
@@ -1573,6 +1575,7 @@ export const AvalonChatHistoryInput = Schema.Struct({
 });
 export type AvalonChatHistoryInput = typeof AvalonChatHistoryInput.Type;
 export const AvalonChatHistoryResult = Schema.Struct({
+  jump: Schema.optional(Schema.Struct({ target: AvalonMessageId, beforeSeq: PositiveInt })),
   messages: Schema.Array(AvalonMessage),
   widgets: Schema.Array(AvalonWidget),
   hasMore: Schema.Boolean,

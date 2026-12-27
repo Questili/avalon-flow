@@ -277,6 +277,12 @@ export function makeAvalonClient<R, ER>(
   });
   const readTasksKeys = avalonGuardedRead(tasksKeysRead);
 
+  const readLevels = avalonGuardedRead(
+    createAvalonRpcCommand(runtime, {
+      label: "avalon:levels:read",
+      tag: "avalon.levels.get",
+    }),
+  );
   const memoryRead = createAvalonRpcCommand(runtime, {
     label: "avalon:memory:read",
     tag: "avalon.memory.list",
@@ -576,6 +582,17 @@ export function makeAvalonClient<R, ER>(
       concurrency: { mode: "singleFlight", key: ({ input }) => input.agentId },
     }),
     /** One agent's whole page, for owner-level people. */
+    levels: createAvalonQueryAtomFamily(runtime, {
+      label: "avalon:levels",
+      execute: readLevels,
+      staleTimeMs: 0,
+    }),
+    restoreChatPermissions: createAvalonRpcCommand(runtime, {
+      label: "avalon:levels:restore",
+      tag: "avalon.levels.raise",
+      concurrency: { mode: "singleFlight", key: ({ input }) => input.chatId },
+    }),
+    inspectMemory: memoryRead,
     agentPage: createAvalonQueryAtomFamily(runtime, {
       label: "avalon:agent-page",
       execute: Effect.fn("AvalonClient.agentPage")(function* (input: AvalonAgentPageInput) {

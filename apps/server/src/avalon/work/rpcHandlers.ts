@@ -22,7 +22,7 @@ import { AssetSigner } from "../../assets/AssetSigner.ts";
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import { AvalonIdentity, type PersonIdentity } from "../chat/AvalonIdentity.ts";
 import { AvalonGroups } from "../chat/AvalonGroups.ts";
-import { searchMessages } from "../chat/messageSearch.ts";
+import { searchMessagePage } from "../chat/messageSearch.ts";
 import { announceRefreshes, subscribeRefreshes } from "../chat/refreshes.ts";
 import { AvalonServer } from "../AvalonServer.ts";
 import * as ThreadLaunchService from "../../orchestration-v2/ThreadLaunchService.ts";
@@ -172,8 +172,8 @@ export const makeAvalonWorkHandlers = Effect.fn("makeAvalonWorkHandlers")(functi
         return yield* call((people) =>
           input.messages !== true
             ? Docs.search(people, input)
-            : Effect.all([Docs.search(people, input), searchMessages(people, input)]).pipe(
-                Effect.map(([found, messages]) => ({ ...found, messages })),
+            : Effect.all([Docs.search(people, input), searchMessagePage(people, input)]).pipe(
+                Effect.map(([found, page]) => ({ ...found, ...page })),
               ),
         );
       }),

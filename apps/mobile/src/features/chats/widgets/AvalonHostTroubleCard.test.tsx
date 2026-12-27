@@ -6,13 +6,20 @@ import { expect, it, vi } from "vite-plus/test";
 
 type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 
-const phone = vi.hoisted(() => ({ canAct: true, copied: [] as Array<string> }));
+const phone = vi.hoisted(() => ({
+  canAct: true,
+  managesProviders: true,
+  navigate: vi.fn(),
+  copied: [] as Array<string>,
+}));
 
 vi.mock("react-native", () => ({
   View: ({ children }: Props) => <div>{children}</div>,
 }));
 vi.mock("@effect/atom-react", () => ({ useAtomValue: () => phone.canAct }));
-vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ navigate: () => {} }) }));
+vi.mock("@react-navigation/native", () => ({
+  useNavigation: () => ({ navigate: phone.navigate }),
+}));
 vi.mock("expo-clipboard", () => ({
   setStringAsync: async (text: string) => {
     phone.copied.push(text);
@@ -26,8 +33,8 @@ vi.mock("../state/avalonClient", () => ({
   },
   refreshAvalonHost: () => {},
 }));
+vi.mock("../../../state/session", () => ({ useEnvironmentScope: () => phone.managesProviders }));
 vi.mock("../../../state/use-atom-command", () => ({ useAtomCommand: () => async () => ({}) }));
-vi.mock("../../../lib/clock", () => ({ useNowMinuteMs: () => 0 }));
 vi.mock("../../../components/ui/AppText", () => ({
   AppText: ({ children }: Props) => <p>{children}</p>,
 }));
@@ -102,4 +109,22 @@ it("offers Copy details to a reader who can't act on the host, and none without 
   using screen = card({ cause: "unreachable" });
   const labels = [...screen.container.querySelectorAll("button")].map((b) => b.textContent);
   expect(labels).toEqual(["Try again"]);
+});
+
+it("opens AI accounts for sign-in only when permitted", () => {
+  using screen = card({ cause: "signin" });
+  act(() => screen.container.querySelector("button")!.click());
+  expect(phone.navigate).toHaveBeenCalledWith("SettingsProviderAccounts");
+  expect(screen.container.textContent).not.toContain("on a computer");
+  phone.managesProviders = false;
+  using limited = card({ cause: "signin" });
+  expect(limited.container.textContent).toContain("on a computer");
+  expect(
+    [...limited.container.querySelectorAll("button")].map((button) => button.textContent),
+  ).toEqual(["Try again"]);
+  phone.managesProviders = true;
+  phone.canAct = false;
+  using denied = card({ cause: "signin" });
+  expect(denied.container.querySelector("button")).toBeNull();
+  phone.canAct = true;
 });

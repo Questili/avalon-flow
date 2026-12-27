@@ -1,6 +1,7 @@
 import { AVALON_FILES, type AvalonFilesOutcome } from "@t3tools/client-runtime/avalon/avalonFiles";
 import { avalonSessionEnds } from "@t3tools/client-runtime/avalon/avalonSessionEnd";
 import type { AvalonFileId, EnvironmentId } from "@t3tools/contracts";
+import { avalonFilesBatches } from "./avalonFilesLocal";
 import type { M } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 
@@ -90,15 +91,20 @@ export function useAvalonFilesUploads(
   const send = async (picked: Picked, signal: AbortSignal) => {
     setSending(true);
     setFailed(null);
-    const outcome = await sendPicked(environmentId, picked, file, m);
-    setSending(false);
-    // A page closed meanwhile has nowhere to offer Retry.
-    if (outcome === null || outcome._tag === "done" || signal.aborted) picked.letGo();
-    else {
-      kept.current = picked;
-      setFailed(outcome.text);
+    for (const { drafts, start } of avalonFilesBatches(picked.drafts)) {
+      if (signal.aborted) break;
+      const outcome = await sendPicked(environmentId, { ...picked, drafts }, file, m);
+      if (signal.aborted || outcome === null) break;
+      if (outcome._tag !== "done") {
+        kept.current = { ...picked, drafts: picked.drafts.slice(start) };
+        setFailed(outcome.text);
+        setSending(false);
+        return;
+      }
+      onDone(outcome);
     }
-    if (outcome?._tag === "done" && !signal.aborted) onDone(outcome);
+    picked.letGo();
+    setSending(false);
   };
 
   return {

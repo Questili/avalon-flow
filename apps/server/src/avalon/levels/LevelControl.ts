@@ -4,6 +4,7 @@ import {
   AvalonChatId,
   AvalonLevel,
   type AvalonLevelsGetInput,
+  type AvalonLevelsRestoreInput,
   type AvalonLevelsSetInput,
   type AvalonLevelsView,
   type AvalonOrgId,
@@ -29,6 +30,10 @@ export class AvalonLevelControl extends Context.Service<
     readonly view: (
       people: ReadonlyArray<PersonIdentity>,
       input: AvalonLevelsGetInput,
+    ) => Effect.Effect<AvalonLevelsView, AvalonChatError>;
+    readonly restore: (
+      people: ReadonlyArray<PersonIdentity>,
+      input: AvalonLevelsRestoreInput,
     ) => Effect.Effect<AvalonLevelsView, AvalonChatError>;
     readonly lower: (
       people: ReadonlyArray<PersonIdentity>,
@@ -73,26 +78,27 @@ const make = Effect.gen(function* () {
   const run = <A>(operation: string, effect: Effect.Effect<A, SqlError.SqlError>) =>
     effect.pipe(Effect.mapError(toPersistenceSqlError(operation)));
 
-  /** The caller is the lead's own owner, read from stored rows in the caller's org. */
-  const asOwner = Effect.fn("AvalonLevelControl.asOwner")(function* (
+  /** Refuse callers without agent access. Only the active lead owner can also restore a cap. */
+  const checkAccess = Effect.fn("AvalonLevelControl.checkAccess")(function* (
     people: ReadonlyArray<PersonIdentity>,
     lead: Lead,
   ) {
     const person = people.find((candidate) => candidate.orgId === lead.orgId);
     if (person === undefined) return yield* notFound;
     const rows = yield* run(
-      "AvalonLevelControl.asOwner",
-      sql`SELECT 1 FROM avalon_leads l
+      "AvalonLevelControl.checkAccess",
+      sql<{ owns: number }>`SELECT a.owner_person_id = p2.person_id AS owns FROM avalon_leads l
         JOIN avalon_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
         JOIN avalon_people p ON p.org_id = a.org_id AND p.person_id = a.owner_person_id
         JOIN avalon_people p2 ON p2.org_id = l.org_id AND p2.person_id = ${person.personId}
         WHERE l.org_id = ${lead.orgId} AND l.agent_id = ${lead.agentId}
-          AND a.role = 'lead' AND a.retired_at IS NULL
+          AND a.role = 'lead' AND a.retired_at IS NULL AND p2.removed_at IS NULL
           AND (a.owner_person_id = ${person.personId}
             OR ${sql.literal(holdsSql("l.org_id", "p2.person_id", "agents"))})
         ORDER BY l.agent_id`,
     );
-    if (rows.length === 0) return yield* notAllowed;
+    if (rows[0] === undefined) return yield* notAllowed;
+    return rows[0].owns === 1;
   });
 
   const leadRow = Effect.fn("AvalonLevelControl.leadRow")(function* (lead: Lead) {
@@ -106,7 +112,7 @@ const make = Effect.gen(function* () {
     return row;
   });
 
-  const view = Effect.fn("AvalonLevelControl.view")(function* (lead: Lead) {
+  const view = Effect.fn("AvalonLevelControl.view")(function* (lead: Lead, canRestore: boolean) {
     const row = yield* leadRow(lead);
     const level = yield* decodeLevel(row.level);
     const chats = yield* run(
@@ -142,20 +148,30 @@ const make = Effect.gen(function* () {
           ? []
           : [{ chatId: dmChatId, level: dmLevel, levelSince: iso(row.since) }]),
       ],
+      canRestore,
       pendingRaises: [],
     } satisfies AvalonLevelsView;
   });
 
   return AvalonLevelControl.of({
     view: Effect.fn("AvalonLevelControl.get")(function* (people, input) {
-      yield* asOwner(people, input);
-      return yield* view(input);
+      return yield* view(input, yield* checkAccess(people, input));
+    }, Effect.catch(toChatError)),
+
+    restore: Effect.fn("AvalonLevelControl.restore")(function* (people, input) {
+      return yield* sql.withTransaction(
+        Effect.gen(function* () {
+          if (!(yield* checkAccess(people, input))) return yield* notAllowed;
+          yield* withSql(AvalonLevels.restore(input));
+          return yield* view(input, true);
+        }),
+      );
     }, Effect.catch(toChatError)),
 
     lower: Effect.fn("AvalonLevelControl.lower")(function* (people, input) {
-      yield* asOwner(people, input);
+      const canRestore = yield* checkAccess(people, input);
       yield* withSql(AvalonLevels.lower(input));
-      return yield* view(input);
+      return yield* view(input, canRestore);
     }, Effect.catch(toChatError)),
   });
 });

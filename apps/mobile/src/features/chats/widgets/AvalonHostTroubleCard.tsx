@@ -10,7 +10,12 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonHostCare";
 import { avalonHostTroubleReceipt } from "@t3tools/client-runtime/avalon/avalonCardPresentation";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, AvalonTroubleAction, AvalonWidget } from "@t3tools/contracts";
+import {
+  AuthProvidersManageScope,
+  type EnvironmentId,
+  type AvalonTroubleAction,
+  type AvalonWidget,
+} from "@t3tools/contracts";
 import { useNavigation } from "@react-navigation/native";
 import * as Clipboard from "expo-clipboard";
 import { AsyncResult } from "effect/reactivity";
@@ -20,18 +25,18 @@ import { View } from "react-native";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { useNowMinuteMs } from "../../../lib/clock";
+import { useEnvironmentScope } from "../../../state/session";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { AvalonReceiptLine } from "../components/AvalonReceiptLine";
 import { avalonClient, refreshAvalonHost } from "../state/avalonClient";
 
-// The phone runs Avalon's fixed operations and opens the agent or the connection; AI accounts and
-// limits are set up on a computer, and the card says where.
 const ON_PHONE: ReadonlySet<AvalonTroubleAction> = new Set([
   "free_space",
   "retry",
   "back_up",
   "open_agent",
   "open_connection",
+  "sign_in",
 ]);
 
 /** One cause's notice in the owner's chat, on the phone: the same words and taps as on web. */
@@ -48,6 +53,8 @@ export const AvalonHostTroubleCard = memo(function AvalonHostTroubleCard(props: 
   const view = avalonHostTroubleCardView(widget, avalonHostWhen(now));
   const navigation = useNavigation();
   const canAct = useAtomValue(avalonClient.hostFreeSpace.permissionAtom(environmentId));
+  const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  const canSignIn = canAct && canManageProviders;
   const freeSpace = useAtomCommand(avalonClient.hostFreeSpace, { reportFailure: false });
   const backUp = useAtomCommand(avalonClient.hostBackUpNow, { reportFailure: false });
   const retry = useAtomCommand(avalonClient.hostRetry, { reportFailure: false });
@@ -89,6 +96,7 @@ export const AvalonHostTroubleCard = memo(function AvalonHostTroubleCard(props: 
         orgId: widget.orgId,
         agentId: view.agentId,
       });
+    else if (action === "sign_in" && canSignIn) navigation.navigate("SettingsProviderAccounts");
     else if (action === "open_connection") {
       const params = { environmentId, orgId: widget.orgId };
       // The list sits under the connection, so Back (or a removed one) leaves the person on it.
@@ -102,7 +110,11 @@ export const AvalonHostTroubleCard = memo(function AvalonHostTroubleCard(props: 
   };
   // The provider's own text is never on the phone's screen: Copy details carries it, for anyone.
   const actions = [
-    ...(canAct ? view.actions.filter((action) => ON_PHONE.has(action.action)) : []),
+    ...(canAct
+      ? view.actions.filter(
+          ({ action }) => ON_PHONE.has(action) && (action !== "sign_in" || canSignIn),
+        )
+      : []),
     ...(view.detail === null
       ? []
       : [{ action: "copy_details" as const, label: AVALON_HOST_COPY.copyDetails }]),
@@ -130,7 +142,7 @@ export const AvalonHostTroubleCard = memo(function AvalonHostTroubleCard(props: 
           {view.line}
         </Text>
       )}
-      {view.signInElsewhere === null ? null : (
+      {canSignIn || view.signInElsewhere === null ? null : (
         <Text textRole="footnote" className="text-foreground">
           {view.signInElsewhere}
         </Text>

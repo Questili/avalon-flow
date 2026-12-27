@@ -107,10 +107,11 @@ export function useAvalonPalette(input: {
     !input.isActionsOnly && input.query.trim() !== "",
   );
   const openAvalonAgentPage = useOpenAvalonAgentPage();
-  const { hits: avalonHits, messages: avalonMessages } = useAvalonPaletteHits(
-    avalonNewLead,
-    avalonPaletteQuery(input.query),
-  );
+  const {
+    hits: avalonHits,
+    messages: avalonMessages,
+    moreMessages,
+  } = useAvalonPaletteHits(avalonNewLead, avalonPaletteQuery(input.query));
   const avalonEnginePalette = useAvalonEnginePalette({
     target: avalonNewLead,
     pathname: input.pathname,
@@ -329,7 +330,22 @@ export function useAvalonPalette(input: {
       {
         value: "avalon-search-messages",
         label: m(AVALON_SEARCH_MESSAGES),
-        items: avalonMessageItems(inView),
+        items: [
+          ...avalonMessageItems(inView),
+          ...(inView || moreMessages === undefined
+            ? []
+            : [
+                {
+                  kind: "action" as const,
+                  value: "avalon-hit:more-messages",
+                  title: gt`Show older messages`,
+                  searchTerms: [input.query],
+                  keepOpen: true,
+                  icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
+                  run: moreMessages,
+                },
+              ]),
+        ],
       },
     ].filter((group) => group.items.length > 0);
 
