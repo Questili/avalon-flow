@@ -3588,6 +3588,95 @@ describe("bills in bulk", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect.each([
+    ["as read", {}, "Read by Avalon Flow from a photo Rhea added."],
+    [
+      "corrected",
+      { amount: "13.00" },
+      "Entered by Meera from a bill Avalon Flow couldn't read cleanly.",
+    ],
+  ] as const)("a clean bill kept alone says whose figures it holds: %s", ([, change, notes]) =>
+    Effect.gen(function* () {
+      const { first, batchId } = yield* billPair(true);
+      const sql = yield* SqlClient.SqlClient;
+      const stored = sql<{ json: string }>`SELECT read_json AS json FROM avalon_bill_reads
+        WHERE org_id = ${orgId} AND sha256 = ${first.sha256}`;
+      const before = yield* stored;
+      const kept = yield* keepEntered(first.sha256, { ...enteredBill, ...change });
+      if (!("expense" in kept)) assert.fail("Expected the clean bill to be kept.");
+      const store = yield* SpaceRecords.SpaceRecords;
+      const record = yield* store.record(orgId, yield* ownerWho, kept.expense);
+      assert.strictEqual(record?.cells.notes, notes);
+      assert.strictEqual((yield* expenseOf(batchId)).category, "meals");
+      if (!("amount" in change)) assert.deepStrictEqual(yield* stored, before);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect.each(["nothing", "a correction", "another read", "a dismissal", "a keep"] as const)(
+    "one tap keeps only the read its row showed, after %s since",
+    (since) =>
+      Effect.gen(function* () {
+        const { first, second } = yield* billPair(true);
+        assert.isUndefined(second.keepRevision);
+        const sql = yield* SqlClient.SqlClient;
+        const at = sql`org_id = ${orgId} AND sha256 = ${first.sha256}`;
+        if (since === "a correction")
+          yield* sql`UPDATE avalon_bill_reads SET
+            said_json = ${JSON.stringify({ values: { amount: "13.00" }, by: { amount: rhea } })} WHERE ${at}`;
+        if (since === "another read")
+          yield* sql`UPDATE avalon_bill_reads SET reads = reads + 1,
+            read_json = json_set(read_json, '$.vendor', 'Harbor Cafe Ltd') WHERE ${at}`;
+        if (since === "a dismissal")
+          yield* Bills.dismiss(as(rhea), { orgId, sha256: first.sha256 });
+        if (since === "a keep") yield* keepEntered(first.sha256);
+        const stored = sql`SELECT * FROM avalon_bill_reads WHERE ${at}`;
+        const before = yield* stored;
+        const tap = Bills.keepEntered(as(meera), {
+          orgId,
+          sha256: first.sha256,
+          clientRequestId: "tap",
+          entered: enteredBill,
+          expect: first.keepRevision,
+        });
+        if (since === "nothing") {
+          const kept = yield* tap;
+          assert.isTrue("expense" in kept);
+          // The answer was lost on its way: the same tap again is the same keep.
+          assert.deepStrictEqual(yield* tap, kept);
+          assert.lengthOf(yield* spaceExpenses(), 1);
+          return;
+        }
+        assert.include(yield* tap.pipe(Effect.flip), {
+          reason: "invalid_state",
+          message: "This bill changed since you saw it: look at it again.",
+        });
+        assert.deepStrictEqual(yield* stored, before);
+        assert.lengthOf(yield* spaceExpenses(), since === "a keep" ? 1 : 0);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("a category the Space no longer has is refused even on an unchanged read", () =>
+    Effect.gen(function* () {
+      const { first, batchId } = yield* billPair(true);
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE avalon_bill_reads SET read_json = json_set(read_json, '$.category', 'retired')
+        WHERE org_id = ${orgId} AND sha256 = ${first.sha256}`;
+      const entered = { ...enteredBill, category: "retired" };
+      const [row] = (yield* Bills.list(as(rhea), { orgId, batchId })).bills;
+      for (const expect of [undefined, row!.keepRevision]) {
+        const refused = yield* Bills.keepEntered(as(meera), {
+          orgId,
+          sha256: first.sha256,
+          clientRequestId: `stale-${expect}`,
+          entered,
+          expect,
+        }).pipe(Effect.flip);
+        assert.match(refused.message, /^Pick a category from Spending: /);
+      }
+      assert.lengthOf(yield* spaceExpenses(), 0);
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("corrected figures matching a kept expense still need Add anyway", () =>
     Effect.gen(function* () {
       const { second, batchId } = yield* billPair(true);
@@ -3617,7 +3706,13 @@ describe("bills in bulk", () => {
       assert.deepInclude(rows[1]!, {
         state: "duplicate",
         read: entered,
-        duplicateOf: { key: firstId, title: rows[0]!.expense!.title },
+        duplicateOf: {
+          key: firstId,
+          title: rows[0]!.expense!.title,
+          vendor: "Harbor Cafe",
+          date: "2026-11-20",
+          amount: { minor: 1200, currency: "EUR" },
+        },
       });
       assert.include(
         yield* Bills.keepEntered(as(meera), {

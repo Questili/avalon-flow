@@ -175,6 +175,78 @@ describe("useAvalonReconnect host keying", () => {
   });
 });
 
+describe("useAvalonHome with only the news on the page", () => {
+  it("lists news of a waiting record before it marks it read", async () => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    host = document.createElement("div");
+    const root = createRoot(host);
+    const registry = AtomRegistry.make();
+    const target = { environmentId: "env" as EnvironmentId, orgId: "org" as AvalonOrgId };
+    const told = (seq: number, key: string, unread: boolean) =>
+      ({
+        seq,
+        title: `Mention ${seq}`,
+        line: "Zoya named you",
+        said: "Zoya: can you look?",
+        kind: "mention",
+        at: "2026-12-20T09:00:00.000Z",
+        unread,
+        to: { _tag: "record", key },
+      }) as unknown as AvalonBellItem;
+    const shownAtom = Atom.make({
+      items: [told(1, "R-9", false)] as ReadonlyArray<AvalonBellItem>,
+      unread: 0,
+      end: "all" as const,
+      last: null,
+    });
+    const fakeBell = {
+      shown: () => shownAtom,
+      page: () => Atom.make(AsyncResult.initial()),
+    } as unknown as AvalonBellClient;
+    const wait = (recordId: string) =>
+      ({ recordId, space: "S-1", spaceName: "Jobs", title: recordId, asks: "Approve" }) as never;
+    // R-1 waits on a row of its own, and R-2 is what an open question is about.
+    const waits = { items: [wait("R-1")], bySpace: {}, asked: new Map([["w-1", wait("R-2")]]) };
+    const read: Array<number> = [];
+    let listed: ReadonlyArray<number> = [];
+    function Probe(props: { readonly newsAlone: boolean }) {
+      const home = useAvalonHome(fakeBell, target, {
+        waits: waits as never,
+        looking: true,
+        newsAlone: props.newsAlone,
+        read: async (upTo) => {
+          // Whatever is acknowledged was on the page by then.
+          expect(listed).toContain(upTo);
+          read.push(upTo);
+          return true;
+        },
+      });
+      listed = home.news.map((item) => item.seq);
+      return null;
+    }
+    const render = (newsAlone: boolean) =>
+      act(async () =>
+        root.render(
+          <RegistryContext.Provider value={registry}>
+            <Probe newsAlone={newsAlone} />
+          </RegistryContext.Provider>,
+        ),
+      );
+    await render(true);
+    const come = (items: ReadonlyArray<AvalonBellItem>) =>
+      act(async () =>
+        registry.set(shownAtom, { items, unread: items.length, end: "all" as const, last: null }),
+      );
+    await come([told(3, "R-2", true), told(2, "R-1", true), told(1, "R-9", false)]);
+    expect(listed).toEqual([3, 2, 1]);
+    expect(read).toEqual([3]);
+    // With the waiting rows drawn again, what they say is theirs and is not listed twice.
+    await render(false);
+    expect(listed).toEqual([1]);
+    await act(async () => root.unmount());
+  });
+});
+
 describe("useAvalonHome failed mark-read retry on blur/refocus and reconnect", () => {
   it("retries a failed mark-read on blur/refocus and stops once acknowledged", async () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

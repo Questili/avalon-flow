@@ -226,6 +226,90 @@ describe("uploading in Files", () => {
   });
 });
 
+describe("dropping files while an upload runs", () => {
+  const drop = (screen: Awaited<ReturnType<typeof page>>, name: string) => {
+    const data = new DataTransfer();
+    data.items.add(new File(["notes"], name, { type: "text/plain" }));
+    const list = screen.getByRole("region", { name: "Company" }).element();
+    const fire = (type: "dragover" | "drop") =>
+      list.dispatchEvent(
+        new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }),
+      );
+    return { over: () => fire("dragover"), drop: () => fire("drop") };
+  };
+
+  it("starts no second upload, and Retry still sends the first one's files", async () => {
+    state.items = [];
+    state.pending = [];
+    state.sent = [];
+    await using screen = await page();
+    await expect.element(screen.getByText("This folder is empty")).toBeVisible();
+    // Two drops before anything is drawn again, then one with the banner up.
+    const first = drop(screen, "first.txt");
+    first.over();
+    await vi.waitFor(() =>
+      expect(screen.container.querySelector(".ring-primary.ring-inset")).not.toBeNull(),
+    );
+    first.drop();
+    drop(screen, "second.txt").drop();
+    await expect.element(screen.getByText("Uploading first.txt…").first()).toBeInTheDocument();
+    const third = drop(screen, "third.txt");
+    // Still taken, or the browser would leave the page to open the file.
+    expect(third.over()).toBe(false);
+    third.drop();
+    await expect.element(screen.getByRole("searchbox")).toBeEnabled();
+    expect(state.sent).toEqual(["first.txt"]);
+    state.pending[0]!.reject(new Error("Upload rejected (503)"));
+    await expect
+      .element(screen.getByText("first.txt wasn't uploaded, so it isn't in this folder."))
+      .toBeVisible();
+    state.pending = [];
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await vi.waitFor(() => expect(state.sent).toEqual(["first.txt", "first.txt"]));
+    state.pending[0]!.resolve();
+    await expect.element(screen.getByText("Uploaded first.txt")).toBeVisible();
+  });
+});
+
+describe("a picture in the list", () => {
+  it("is read again once the file is replaced, its id and type unchanged", async () => {
+    const picture = (changedAt: string) =>
+      ({
+        id: "F-7",
+        kind: "file",
+        name: "Site.png",
+        parentId: "F-1",
+        audience: "team",
+        bytes: 1200,
+        mimeType: "image/png",
+        changedAt,
+        changedBy: { _tag: "person", personId: maya },
+      }) satisfies AvalonFileItem;
+    const paint = async (color: string) => {
+      const canvas = new OffscreenCanvas(4, 4);
+      const brush = canvas.getContext("2d")!;
+      brush.fillStyle = color;
+      brush.fillRect(0, 0, 4, 4);
+      return URL.createObjectURL(await canvas.convertToBlob());
+    };
+    const refresh = () => appAtomRegistry.refresh(avalonFiles.list({} as never));
+    state.items = [picture("2026-12-05T10:00:00.000Z")];
+    refresh();
+    state.downloads = 0;
+    state.link = await paint("red");
+    await using screen = await page();
+    const src = () => screen.container.querySelector<HTMLImageElement>("li img")?.src ?? null;
+    await vi.waitFor(() => expect(src()).not.toBeNull());
+    const was = src();
+    state.link = await paint("blue");
+    state.items = [picture("2026-12-05T11:00:00.000Z")];
+    refresh();
+    await vi.waitFor(() => expect([src() === null, src() === was]).toEqual([false, false]));
+    expect(state.downloads).toBe(2);
+    state.link = "https://host.invalid/bytes";
+  });
+});
+
 describe("a file this page can't show", () => {
   it("says so at once with one Download, without reading its bytes", async () => {
     state.items = [

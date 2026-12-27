@@ -33,6 +33,8 @@ export const AvalonBellItem = Schema.Struct({
   space: Schema.optional(Schema.String),
   /** What happened to its record, without when it is due: for the record's own row where it waits. */
   said: Schema.optional(Schema.String),
+  /** What sort of news it is, for its icon: "mention", "reminder", "done". Text, so a new one never fails an older app. */
+  kind: Schema.optional(Schema.String),
   /** What a tap opens. */
   to: Schema.optional(AvalonBellTarget),
 });

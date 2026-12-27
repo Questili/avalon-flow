@@ -1,43 +1,20 @@
+import { avalonFileTilePath } from "@t3tools/client-runtime/avalon/avalonFiles";
 import {
   AVALON_ENGINE_FILES,
   avalonRecordFileLook,
-  type AvalonRecordFileLook,
 } from "@t3tools/client-runtime/avalon/engine/files";
 import type { AvalonCellPart } from "@t3tools/client-runtime/avalon/engine/lookTypes";
 import { AvalonFileId } from "@t3tools/contracts";
-import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
 import { useMessages } from "gt-react";
-import { FileIcon, FileImageIcon, FileTextIcon, FolderIcon, XIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { XIcon } from "lucide-react";
+import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../../components/ui/dialog";
 import { cn } from "../../lib/utils";
-import { avalonFileDownloadUrl } from "../avalonFileDownload";
+import { AvalonFileMark } from "../AvalonFileMark";
 import { AvalonFileViewer } from "../AvalonFileViewer";
-import { avalonSafeBlob, avalonSafePreview } from "../avalonSafePreview";
-import { useAvalonFileItem } from "../useAvalonFiles";
 import { useAvalonWorkDirectory, type AvalonWorkTarget } from "../useAvalonWork";
-
-const ICON = {
-  folder: FolderIcon,
-  doc: FileTextIcon,
-  pdf: FileTextIcon,
-  image: FileImageIcon,
-  file: FileIcon,
-} as const;
-/** A larger picture shows its icon in the row: its bytes are read once someone opens it. */
-const THUMB_MAX_BYTES = 6 * 1024 * 1024;
-
-export function EngineFileIcon(props: { readonly icon: AvalonRecordFileLook["icon"] }) {
-  const Icon = ICON[props.icon];
-  return (
-    <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-foreground/[0.05] text-muted-foreground">
-      <Icon aria-hidden className="size-4" />
-    </span>
-  );
-}
 
 /** One file on a record: a picture or its kind, its name, what it is, and how to take it off. */
 export function EngineFileRow(props: {
@@ -55,21 +32,32 @@ export function EngineFileRow(props: {
   const [open, setOpen] = useState(false);
   const look = avalonRecordFileLook(part, m);
   const opens = look.opens && props.sample !== true;
-  const pictured =
-    look.icon === "image" &&
-    avalonSafePreview({ name: part.text, mimeType: part.file?.mimeType ?? "" }).mimeType !==
-      "image/svg+xml";
-  const face =
-    props.local !== undefined ? (
-      <Picture src={props.local} />
-    ) : pictured && opens && (part.file?.bytes ?? 0) <= THUMB_MAX_BYTES ? (
-      <Thumb target={target} part={part} />
-    ) : (
-      <EngineFileIcon icon={look.icon} />
-    );
+  const path =
+    opens && part.id !== null
+      ? avalonFileTilePath(target.orgId, {
+          id: part.id,
+          name: part.text,
+          ...(part.file?.mimeType === undefined ? {} : { mimeType: part.file.mimeType }),
+          ...(part.file?.bytes === undefined ? {} : { bytes: part.file.bytes }),
+        })
+      : null;
   const words = (
     <>
-      {face}
+      <AvalonFileMark
+        size="record"
+        icon={look.icon}
+        local={props.local}
+        tile={
+          path === null
+            ? null
+            : {
+                environmentId: target.environmentId,
+                path,
+                name: part.text,
+                mimeType: part.file?.mimeType,
+              }
+        }
+      />
       <span className="flex min-w-0 flex-1 flex-col">
         <span
           dir="auto"
@@ -159,45 +147,4 @@ function EngineFileDialog(props: {
       </DialogPopup>
     </Dialog>
   );
-}
-
-const Picture = (props: { readonly src: string }) => (
-  <img
-    src={props.src}
-    alt=""
-    decoding="async"
-    className="size-9 shrink-0 rounded-md border border-border/70 object-cover"
-  />
-);
-
-function Thumb(props: { readonly target: AvalonWorkTarget; readonly part: AvalonCellPart }) {
-  const { target, part } = props;
-  const { environmentId } = target;
-  const item = Option.getOrNull(
-    AsyncResult.value(useAvalonFileItem(target, AvalonFileId.make(part.id ?? ""))),
-  );
-  const [src, setSrc] = useState<string | null>(null);
-  const url = item?.open?.url ?? null;
-  const type = avalonSafePreview({ name: part.text, mimeType: part.file?.mimeType ?? "" }).mimeType;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the picture's bytes on this person's own session, since the host serves a file only as a download, and frees its URL
-  useEffect(() => {
-    if (url === null) return;
-    const stop = new AbortController();
-    let made: string | null = null;
-    void (async () => {
-      const link = await avalonFileDownloadUrl(environmentId, url);
-      if (link === null || stop.signal.aborted) return;
-      const answer = await fetch(link, { credentials: "include", signal: stop.signal });
-      if (!answer.ok) return;
-      const blob = await answer.blob();
-      if (stop.signal.aborted) return;
-      made = URL.createObjectURL(avalonSafeBlob(blob, type));
-      setSrc(made);
-    })().catch(() => undefined);
-    return () => {
-      stop.abort();
-      if (made !== null) URL.revokeObjectURL(made);
-    };
-  }, [environmentId, url, type]);
-  return src === null ? <EngineFileIcon icon="image" /> : <Picture src={src} />;
 }

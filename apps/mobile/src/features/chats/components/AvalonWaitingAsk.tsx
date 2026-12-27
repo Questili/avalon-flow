@@ -37,6 +37,7 @@ import { useRef, useState } from "react";
 import { View } from "react-native";
 
 import { connectionAtomRuntime } from "../../../connection/runtime";
+import { avalonWaitingKind } from "@t3tools/client-runtime/avalon/avalonHome";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { RowPressable } from "../../../components/ui/RowPressable";
@@ -47,6 +48,7 @@ import { avalonHaptics } from "../avalonHaptics";
 import { avalonClient } from "../state/avalonClient";
 import { AVALON_ASK_PHONE_COPY } from "../widgets/AvalonAskBlocks";
 import { AvalonCardBar } from "../widgets/AvalonCardBar";
+import { AvalonNoticeMark } from "./AvalonNoticeMark";
 import { AvalonAskSheet } from "./AvalonAskSheet";
 
 // A choice card follows no links; the sheet's card never asks to open one.
@@ -120,12 +122,7 @@ function AvalonWaitingOneAsk(props: AvalonWaitingAskProps & { readonly askId: Av
         }}
         className="flex-row items-center gap-3 bg-grouped-card px-4 py-3"
       >
-        <SymbolView
-          name="questionmark.bubble"
-          size={20}
-          tintColorClassName="accent-primary"
-          type="monochrome"
-        />
+        <AvalonNoticeMark kind={avalonWaitingKind(props.item)} />
         <View className="min-w-0 flex-1 gap-1">
           <View className="flex-row items-baseline gap-2">
             <Text
@@ -205,12 +202,7 @@ function AvalonWaitingQuestion(props: AvalonWaitingAskProps) {
   return (
     <View className="gap-2.5 bg-grouped-card px-4 py-3">
       <View className="flex-row items-center gap-3">
-        <SymbolView
-          name="questionmark.bubble"
-          size={20}
-          tintColorClassName="accent-primary"
-          type="monochrome"
-        />
+        <AvalonNoticeMark kind={avalonWaitingKind(props.item)} />
         <View className="min-w-0 flex-1 gap-1">
           <View className="flex-row items-baseline gap-2">
             <Text

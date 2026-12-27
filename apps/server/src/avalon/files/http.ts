@@ -1,5 +1,7 @@
 import {
   AuthAvalonChatScope,
+  AVALON_ATTACHMENT_TILE_EDGE,
+  AVALON_ATTACHMENT_TILE_QUERY,
   AVALON_FILES_ROUTE,
   AvalonOrgId,
   sessionGrantsScope,
@@ -18,6 +20,7 @@ import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
 import { AvalonServer } from "../AvalonServer.ts";
 import { AvalonFiles } from "./AvalonFiles.ts";
 import { openStored, type Stored } from "./stored.ts";
+import { fileTile } from "./tile.ts";
 
 const missing = () =>
   HttpServerResponse.empty({ status: 404, headers: { "cache-control": "no-store" } });
@@ -50,6 +53,16 @@ export const downloadFile = Effect.fn("AvalonFiles.http.download")(function* (
     headers: fileHeaders(file.name),
     contentLength: file.bytes,
   });
+});
+
+/** A picture's tile for a list row, under a download's own headers; missing when it has none. */
+export const downloadFileTile = Effect.fn("AvalonFiles.http.tile")(function* (
+  file: Stored & { readonly name: string },
+) {
+  const tile = yield* fileTile(file);
+  return tile === null
+    ? missing()
+    : HttpServerResponse.uint8Array(tile, { headers: fileHeaders(file.name) });
 });
 
 /**
@@ -115,7 +128,10 @@ export const layer = HttpRouter.add(
       );
     }).pipe(Effect.provideContext(services), Effect.option);
     if (Option.isNone(file) || file.value === undefined) return missing();
-    return yield* downloadFile(file.value);
+    const tile =
+      url.value.searchParams.get(AVALON_ATTACHMENT_TILE_QUERY) ===
+      String(AVALON_ATTACHMENT_TILE_EDGE);
+    return yield* tile ? downloadFileTile(file.value) : downloadFile(file.value);
   }).pipe(
     Effect.catchCause((cause) =>
       Effect.logWarning("Avalon Files download refused.", cause).pipe(Effect.as(missing())),

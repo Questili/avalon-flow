@@ -1,5 +1,6 @@
 import { AVALON_HOST_STATUS_COPY } from "@t3tools/client-runtime/avalon/avalonHostStatus";
 import {
+  AVALON_APPEARANCE_MODES,
   AVALON_SETTINGS_PAGE_TITLES,
   type AvalonSettingsGroup,
   type AvalonSettingsPage,
@@ -19,7 +20,9 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "../../components/ui/sidebar";
+import { useTheme } from "../../hooks/useTheme";
 import { avalonClient } from "../avalonClient";
+import { useAvalonMyDeviceCount } from "../useAvalonMyDeviceCount";
 import type { AvalonSettingsReach } from "../avalonSettingsSearch";
 import {
   AVALON_SETTINGS_PAGE_ICONS,
@@ -184,6 +187,14 @@ function Pages(props: {
 }) {
   const m = useMessages();
   const attention = useAvalonComputerAttention(avalonClient, props.target);
+  const { appearanceMode } = useTheme();
+  const devices = useAvalonMyDeviceCount(props.target);
+  const mode = AVALON_APPEARANCE_MODES.find((one) => one.mode === appearanceMode);
+  // What each page is set to now, where a word or a number says it.
+  const values: Partial<Record<AvalonSettingsPage, string>> = {
+    ...(mode === undefined ? {} : { appearance: m(mode.label) }),
+    ...(devices === null ? {} : { devices: String(devices) }),
+  };
   return (
     // The sidebar's muted text at 80% reads 3.2:1 on light; Settings' labels need 4.5:1.
     <div className="flex flex-col gap-4 [--contrast-sidebar-muted-foreground:color-mix(in_oklab,var(--contrast-sidebar-foreground)_75%,var(--sidebar))]">
@@ -202,6 +213,11 @@ function Pages(props: {
                 >
                   <Icon />
                   <span className="truncate">{m(AVALON_SETTINGS_PAGE_TITLES[page])}</span>
+                  {values[page] === undefined ? null : (
+                    <span className="ms-auto shrink-0 text-xs text-sidebar-muted-foreground tabular-nums">
+                      {values[page]}
+                    </span>
+                  )}
                   {attention && page === "host" ? (
                     <span className="size-2 shrink-0 rounded-full bg-destructive">
                       <span className="sr-only">{m(AVALON_HOST_STATUS_COPY.attention)}</span>

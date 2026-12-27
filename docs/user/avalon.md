@@ -29,7 +29,7 @@ the phone, and on Chats in a narrow window. It opens over whatever you're lookin
 where you were. What you see in each depends on your place in the team; see
 [Who sees and does what](#who-sees-and-does-what).
 
-On a phone, **Settings** puts **This phone** first when disconnected, and folds it under **Advanced** once connected. Settings groups rows into **Account**, **Team & agents** (for owners: Team, Agents, AI accounts and Memory), and **Workspace** (Spaces, Company details, Standing rules, Connections and Avalon Flow's computer), followed by **Help & guides** and **Advanced**.
+On a phone, **Settings** puts **This phone** first when disconnected. Once connected, it sits under **Account** with your profile and **Devices & sign-in**. Settings groups rows into **Account**, **Team & agents** (for owners: Team, Agents, AI accounts and Memory), and **Workspace** (Spaces, Company details, Standing rules, Connections and Avalon Flow's computer), followed by **Help & guides** and **Advanced**.
 
 On the web and desktop, every Settings page is one entry in the menu, and **Search settings** at the top
 finds any setting you can open and takes you to it:
@@ -82,8 +82,8 @@ the old one; your data stays.
 
 ### Your devices
 
-Once you're in, you add your other devices yourself. Open **Your devices** (on the web, **Settings →
-Devices & sign-in**; on the phone, **Settings → Advanced → This phone → Your devices**) and choose **Link a device**.
+Once you're in, you add your other devices yourself. Open **Your devices** (**Settings →
+Devices & sign-in**, on the web and on the phone) and choose **Link a device**.
 Avalon Flow shows a link and a QR code that work once, for 10 minutes; the host’s pairing link works once, for
 a few minutes. Scan the QR code with the new phone, then choose **Open in the app** or
 **Continue in the browser**; or open the link in the new browser. Each time a device is linked,
@@ -94,7 +94,7 @@ reaches you, check **Your devices** for any you didn't add.
 A linked device stays signed in while you use it; one left unused for 30 days signs out, and you
 link it again the same way. You can link as many devices as you like. Remove a device from the same list to
 sign out only that device, cancel any open one-time device links it made, and end any coding agent
-keys made on it, without signing out your other devices. Signing a device out from **Sharing & access** does the same. If you paired with the host, one of your own devices signed out this way can't link again until you let it back in: **Let back in** on it under **Your devices** in **Settings → Devices & sign-in** (on a phone, **Settings → Advanced → This phone → Your devices**). Then a new device link works as usual; a device still signed in to your T3 Connect account can also sign in again through it without one. Signing out on the device itself is different: it ends that device's sign-in, its alerts, and the sign-in and join links it made that nobody has used, and you can link it again with a new link at once, with nobody letting it back in. A device removed from another device stays out until it is let back in. On the web, **Sign out of this browser**, last in **Settings → Devices & sign-in**, signs that browser out, cancels the open links it made, and keeps your other devices signed in. It asks first, saying how many of your other devices stay signed in, or, on your last one, how you get back in: your recovery code, or a new sign-in link from the computer your Avalon Flow runs on. On a phone, **Sign out of** your team under **Settings → Advanced → This phone** signs the phone out on your
+keys made on it, without signing out your other devices. Signing a device out from **Sharing & access** does the same. If you paired with the host, one of your own devices signed out this way can't link again until you let it back in: **Let back in** on it under **Your devices** in **Settings → Devices & sign-in**. Then a new device link works as usual; a device still signed in to your T3 Connect account can also sign in again through it without one. Signing out on the device itself is different: it ends that device's sign-in, its alerts, and the sign-in and join links it made that nobody has used, and you can link it again with a new link at once, with nobody letting it back in. A device removed from another device stays out until it is let back in. On the web, **Sign out of this browser**, last in **Settings → Devices & sign-in**, signs that browser out, cancels the open links it made, and keeps your other devices signed in. It asks first, saying how many of your other devices stay signed in, or, on your last one, how you get back in: your recovery code, or a new sign-in link from the computer your Avalon Flow runs on. On a phone, **Sign out of** your team under **Settings → This phone** signs the phone out on your
 team's Avalon Flow, asks it to stop that team's notifications there, and forgets the team on every
 computer the phone holds for it. It asks first; for a paired device it says how many other devices stay
 signed in, or how you get back in: a teammate asks an owner for a new join link, and the person who set up the host
@@ -105,9 +105,8 @@ can remove any other device of yours. Owners can see and remove devices linked b
 
 ### If you lose your devices
 
-Owners can keep a recovery code. On the web or in the desktop app, open **Settings →
-Devices & sign-in** and choose **Make a recovery code**; on the phone it is under **Settings → Advanced → This phone → Your
-devices**. Copy it or save it somewhere safe that isn't the device you're on (on a phone, **Share**
+Owners can keep a recovery code. On the web, in the desktop app or on the phone, open **Settings →
+Devices & sign-in** and choose **Make a recovery code**. Copy it or save it somewhere safe that isn't the device you're on (on a phone, **Share**
 sends it to another app): you see it only once. Making a new one stops the old one working, and
 **Remove** deletes it.
 
@@ -460,7 +459,7 @@ records no money, and agents say so.
 Send photos or PDFs of bills to the agent that reads them (Finance, where the company has one), and
 ask it to add them. It reads each one in the background, and a card in your chat counts as it goes.
 Owners can open **Review** on that card. Whoever added the bills also finds them on
-**Home** until each one is settled. A bill read cleanly waits there for **Keep all**. One that
+**Home** until each one is settled. A bill read cleanly waits there for **Keep**, or **Keep all** for every one at once. One that
 looks like a bill already kept, that Avalon Flow couldn't read, or whose amount or date needs a
 check, waits for you: **Fix and keep** opens it with what was read filled in, and **Add anyway**
 keeps a look-alike. A field Avalon Flow couldn't read stays empty rather than guessed. A kept bill
@@ -476,6 +475,7 @@ receipts, for whoever has **Can see money papers**), **From mail** (owners), **U
 (briefs, specs, plans, notes, playbooks) sit beside uploads and the PDFs Avalon Flow makes. Open
 any of them and it opens in place, beside the folder on a wide window or over it on a narrow one;
 **Back** returns to the folder where you were. Names in chats and on records open the same way.
+On the phone, **+** in a folder also offers **Take a photo**, which saves the picture there.
 
 **Written docs.** Ask an agent to change a doc and it edits only the sections that change.
 When you open a doc, Avalon Flow shows what changed since your last visit. Open **History** to

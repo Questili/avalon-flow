@@ -168,6 +168,16 @@ const factsOnce = (lines: ReadonlyArray<string>) => {
 
 const WHEN_DUE = /(^| )(was |is )?due( \S+){1,3}( at .+)?$/i;
 
+/** What sort of news a row is, where its target alone doesn't say. */
+const kindOf = (row: Row, names: boolean) =>
+  names
+    ? "mention"
+    : row.wait !== null || row.about.startsWith("avalon-chase:")
+      ? "reminder"
+      : row.about.endsWith(":done")
+        ? "done"
+        : undefined;
+
 /** What decides which of these rows still say something to this person, and in what words. */
 const standing = Effect.fn("AvalonBell.standing")(function* (
   orgId: AvalonOrgId,
@@ -249,6 +259,7 @@ const shown = (
     const newer = out.get(key);
     const keeps = names && unread;
     const said = newer?.said ?? [];
+    const kind = keeps ? kindOf(row, names) : (newer?.kind ?? kindOf(row, names));
     if (newer !== undefined && !keeps && (newer.unread !== unread || said.length === 2)) continue;
     // Two words read alone; "INV-12" needs its Space beside it.
     const alone = record?.of === undefined && /\p{L}\s+\p{L}/u.test(record?.title ?? "");
@@ -264,6 +275,7 @@ const shown = (
         : row.wait === null
           ? [line, ...said.slice(-1)]
           : [...said, line],
+      ...(kind === undefined ? {} : { kind }),
       ...(target === undefined ? {} : { to: target }),
       urgent: row.urgent === 1 || newer?.urgent === true,
     });

@@ -18,6 +18,7 @@ import {
   avalonFileOwnersOnlySwitch,
   avalonFileMoreLabel,
   avalonFileRow,
+  avalonFileTilePath,
   avalonFilesBrowse,
   avalonFilesCrumbs,
   avalonFilesEmptyTrashDetail,
@@ -25,7 +26,6 @@ import {
   avalonFilesRefusal,
   avalonFilesTrail,
   avalonFilesWhere,
-  type AvalonFileIcon,
   type AvalonFilesOutcome,
 } from "@t3tools/client-runtime/avalon/avalonFiles";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -47,17 +47,19 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "./components/AvalonAppBar";
-import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { Menu } from "./components/AvalonMenu";
 import { Notice } from "../../components/ui/Notice";
+import { Progress } from "../../components/ui/Progress";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { useNowMinuteMs } from "../../lib/clock";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { AvalonFileMark } from "./components/AvalonFileMark";
 import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
 import { AvalonUndoToast } from "./components/AvalonUndoToast";
 import { askAvalonWider } from "./state/useAvalonDocOpening";
@@ -66,6 +68,7 @@ import { AvalonLoading } from "./components/AvalonScreenState";
 import { AvalonWorkRowSkeletons } from "./components/AvalonSkeletons";
 import { AvalonWorkLoading, AvalonWorkStaleNotice } from "./components/AvalonWorkPieces";
 import { avalonLines, useAvalonTextGrows, useAvalonTimeStacks } from "./components/avalonTextGrows";
+import type { AvalonCapture } from "./state/avalonFilesLocal";
 import { avalonFileMenuActions } from "./state/avalonFilesMenu";
 import { avalonFilesRouteBelow } from "./state/avalonFilesRoutes";
 import {
@@ -79,6 +82,7 @@ import {
   useAvalonFilesDisplay,
   useAvalonFilesSearch,
 } from "./state/useAvalonFiles";
+import { useAvalonCamera } from "./state/useAvalonCamera";
 import { useAvalonFilesUploads } from "./state/useAvalonFilesUploads";
 import { useAvalonHostAt } from "./state/useAvalonHost";
 import { useAvalonRetry } from "./state/useAvalonReconnect";
@@ -116,14 +120,6 @@ export type AvalonFilesParams = {
 const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
 const decodeOrgId = Schema.decodeUnknownOption(AvalonOrgId);
 const decodeFileId = Schema.decodeUnknownOption(AvalonFileId);
-
-const ICON: Record<AvalonFileIcon, AppSymbolName> = {
-  folder: "folder",
-  doc: "doc.text",
-  pdf: "doc.text",
-  image: "photo",
-  file: "doc",
-};
 
 const quiet = { reportFailure: false } as const;
 
@@ -230,7 +226,8 @@ export function AvalonFilesPage(
   const [sending, setSending] = useState<AvalonFileItem | null>(null);
   const uploads = useAvalonFilesUploads(props, changes.upload, report, m);
   const [opening, setOpening] = useState<string | null>(null);
-  const busy = opening ?? (uploads.sending ? m(AVALON_FILES.uploading) : null);
+  const { camera, captureMedia } = useAvalonCamera();
+  const busy = opening !== null || uploads.sending !== null;
   const scope = useRef(new AbortController());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- leaving the screen cancels its downloads
   useEffect(() => {
@@ -368,12 +365,14 @@ export function AvalonFilesPage(
     );
   };
 
-  const add = async (from: "file" | "photo") => {
-    if (folder === null || busy !== null) return;
+  const add = async (from: "file" | "photo" | AvalonCapture) => {
+    if (folder === null || busy) return;
     setProblem(null);
     const refused = await uploads.add(folder.id, from);
     if (refused !== null) setProblem(refused);
   };
+
+  const takePhoto = () => void add({ capture: captureMedia });
 
   const act = async (action: string, item: AvalonFileItem, path?: ReadonlyArray<string>) => {
     setProblem(null);
@@ -501,6 +500,8 @@ export function AvalonFilesPage(
     return (
       <AvalonFileRow
         key={key}
+        environmentId={environmentId}
+        orgId={orgId}
         grid={grid}
         item={item}
         openOnly={recent}
@@ -512,7 +513,7 @@ export function AvalonFilesPage(
         canChange={canChange}
         canLabel={canLabel}
         canPost={canPost}
-        busy={busy !== null}
+        busy={opening !== null}
         onAct={(action) =>
           item === "recent" ? push({ view: "recent" }) : void act(action, item, path)
         }
@@ -569,6 +570,12 @@ export function AvalonFilesPage(
             <View className="flex-row flex-wrap justify-center gap-2">
               <Button
                 tone="primary"
+                icon="camera"
+                label={m(AVALON_FILES.takePhoto)}
+                onPress={takePhoto}
+              />
+              <Button
+                tone="secondary"
                 label={m(AVALON_FILES.addFile)}
                 onPress={() => void add("file")}
               />
@@ -624,17 +631,24 @@ export function AvalonFilesPage(
                   primary: true,
                   items: [
                     {
+                      id: "camera",
+                      title: m(AVALON_FILES.takePhoto),
+                      icon: "camera",
+                      disabled: busy,
+                      onPress: takePhoto,
+                    },
+                    {
                       id: "file",
                       title: m(AVALON_FILES.addFile),
                       icon: "doc",
-                      disabled: busy !== null,
+                      disabled: busy,
                       onPress: () => void add("file"),
                     },
                     {
                       id: "photo",
                       title: m(AVALON_FILES.addPhoto),
                       icon: "photo",
-                      disabled: busy !== null,
+                      disabled: busy,
                       onPress: () => void add("photo"),
                     },
                     {
@@ -671,6 +685,35 @@ export function AvalonFilesPage(
             }))}
       />
       <ScreenContent surface="screen">
+        {uploads.sending === null ? null : (
+          <View className="gap-1.5 border-b border-border-subtle bg-subtle px-5 py-2.5">
+            <View className="flex-row items-center gap-2">
+              <SymbolView
+                name="arrow.up"
+                size={14}
+                tintColorClassName="accent-primary-text"
+                type="monochrome"
+              />
+              <Text
+                textRole="footnote"
+                numberOfLines={1}
+                ellipsizeMode="middle"
+                className="min-w-0 flex-1 font-t3-medium text-foreground"
+              >
+                {uploads.sending.text}
+              </Text>
+              {uploads.sending.count === null ? null : (
+                <Text textRole="footnote" className="text-foreground-muted">
+                  {uploads.sending.count}
+                </Text>
+              )}
+            </View>
+            <Progress
+              label={uploads.sending.text}
+              {...(uploads.sending.value === 0 ? {} : { value: uploads.sending.value })}
+            />
+          </View>
+        )}
         <AvalonRowList<(typeof rows)[number]>
           {...pull}
           contentInsetAdjustmentBehavior="automatic"
@@ -688,7 +731,7 @@ export function AvalonFilesPage(
             canChange,
             canLabel,
             canPost,
-            busy,
+            opening,
             now.getTime(),
             display.sort,
             display.view,
@@ -718,16 +761,16 @@ export function AvalonFilesPage(
                   />
                 </View>
               )}
-              {busy === null ? null : (
+              {opening === null ? null : (
                 <View
                   className="flex-row items-center gap-2 px-5"
                   accessible
                   accessibilityRole="progressbar"
-                  accessibilityLabel={busy}
+                  accessibilityLabel={opening}
                 >
                   <AppActivityIndicator />
                   <Text textRole="footnote" className="text-foreground-muted">
-                    {busy}
+                    {opening}
                   </Text>
                 </View>
               )}
@@ -773,6 +816,7 @@ export function AvalonFilesPage(
           }
         />
       </ScreenContent>
+      {camera}
       {sending === null ? null : (
         <Suspense fallback={null}>
           <AvalonFileSendSheet
@@ -858,28 +902,38 @@ function AvalonFilesDisplayControls({
 }
 
 /** One item: a tap opens it, ⋯ holds the rest; in Trash, Restore sits on the row. */
-function AvalonFileRow(props: {
-  readonly grid: boolean;
-  readonly showDate: boolean;
-  readonly openOnly: boolean;
-  readonly atRoot: boolean;
-  readonly item: AvalonFileItem | "recent";
-  readonly where: string | null;
-  readonly names: Parameters<typeof avalonFileRow>[1];
-  readonly now: Date;
-  readonly canChange: boolean;
-  readonly canLabel: boolean;
-  readonly canPost: boolean;
-  readonly busy: boolean;
-  readonly onAct: (action: string) => void;
-}) {
+function AvalonFileRow(
+  props: AvalonWorkTarget & {
+    readonly grid: boolean;
+    readonly showDate: boolean;
+    readonly openOnly: boolean;
+    readonly atRoot: boolean;
+    readonly item: AvalonFileItem | "recent";
+    readonly where: string | null;
+    readonly names: Parameters<typeof avalonFileRow>[1];
+    readonly now: Date;
+    readonly canChange: boolean;
+    readonly canLabel: boolean;
+    readonly canPost: boolean;
+    readonly busy: boolean;
+    readonly onAct: (action: string) => void;
+  },
+) {
   const m = useMessages();
   const grows = useAvalonTextGrows();
   const { item } = props;
   const row = item === "recent" ? null : avalonFileRow(item, props.names, props.now, m);
-  const icon = row?.icon ?? "folder";
   const name = row?.name ?? m(AVALON_FILES.recent);
   const inTrash = item !== "recent" && item.trashed !== undefined;
+  const mark = (
+    <AvalonFileMark
+      icon={row?.icon ?? "file"}
+      size={props.grid ? "tile" : "row"}
+      environmentId={props.environmentId}
+      tile={item === "recent" || inTrash ? null : avalonFileTilePath(props.orgId, item)}
+      {...(item === "recent" ? { symbol: "clock" as const } : {})}
+    />
+  );
   const restore =
     inTrash && props.canChange && !props.openOnly
       ? avalonFileActions(item).find((one) => one.action === "restore")
@@ -976,12 +1030,7 @@ function AvalonFileRow(props: {
   if (props.grid) {
     const tile = (
       <Pressable {...opener} className="grow items-center gap-1.5 px-2 py-3.5 active:opacity-60">
-        <SymbolView
-          name={item === "recent" ? "clock" : icon === "folder" ? "folder.fill" : ICON[icon]}
-          size={56}
-          tintColorClassName={icon === "folder" ? "accent-primary-text" : "accent-icon-muted"}
-          type="monochrome"
-        />
+        {mark}
         <Text
           textRole="footnote"
           numberOfLines={avalonLines(3, grows)}
@@ -1035,12 +1084,7 @@ function AvalonFileRow(props: {
   const nameLines = avalonLines(1, grows);
   const body = (
     <>
-      <SymbolView
-        name={item === "recent" ? "clock" : ICON[icon]}
-        size={20}
-        tintColorClassName={icon === "folder" ? "accent-icon" : "accent-icon-muted"}
-        type="monochrome"
-      />
+      {mark}
       <View className="min-w-0 flex-1 gap-0.5">
         <View className="flex-row flex-wrap items-center gap-x-2 gap-y-0.5">
           <Text

@@ -1,3 +1,4 @@
+import { avalonFileTilePath } from "@t3tools/client-runtime/avalon/avalonFiles";
 import {
   avalonRecordFileLook,
   type AvalonRecordFileLook,
@@ -8,6 +9,7 @@ import { useMessages } from "gt-react-native";
 import type { AppSymbolName } from "../../../components/ui/AppSymbol";
 import { ListRow } from "../../../components/ui/ListRow";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
+import { AVALON_FILE_LOOK } from "../components/AvalonFileMark";
 import {
   AvalonFilePicture,
   AvalonFilePictureFailed,
@@ -16,10 +18,7 @@ import {
 import type { AvalonWorkTarget } from "../state/useAvalonWork";
 
 export const engineFileIcon = (look: Pick<AvalonRecordFileLook, "icon">): AppSymbolName =>
-  look.icon === "image" ? "photo" : look.icon === "file" ? "doc" : "doc.text";
-
-/** Past this a picture's bytes are read only once someone opens it. */
-const PICTURE_MAX_BYTES = 6 * 1024 * 1024;
+  AVALON_FILE_LOOK[look.icon].icon;
 
 /** One file on a record; a tap opens it where Files would. */
 export function EngineFileRow(props: {
@@ -38,8 +37,12 @@ export function EngineFileRow(props: {
   if (!look.opens || id === null) return <ListRowLayout {...words} icon={icon} />;
   const onPress = () => props.onOpen(id, part.text);
   return target !== null &&
-    look.icon === "image" &&
-    (part.file?.bytes ?? 0) <= PICTURE_MAX_BYTES ? (
+    avalonFileTilePath(target.orgId, {
+      id,
+      name: part.text,
+      ...(part.file?.mimeType === undefined ? {} : { mimeType: part.file.mimeType }),
+      ...(part.file?.bytes === undefined ? {} : { bytes: part.file.bytes }),
+    }) !== null ? (
     <EnginePictureRow {...words} icon={icon} target={target} id={id} onPress={onPress} />
   ) : (
     <ListRow {...words} icon={icon} onPress={onPress} />

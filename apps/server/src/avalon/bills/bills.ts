@@ -152,6 +152,7 @@ const CHECK_IT = {
   ahead: "The date is after today: check it.",
   old: "The date is more than ten years back: check it.",
 } as const;
+const BILL_CHANGED = "This bill changed since you saw it: look at it again.";
 const CHECK_PAYMENT = "Choose whether this bill has been paid in Fix and keep.";
 const READ_CLEAN: ReadonlyMap<string, "amount" | "date"> = new Map([
   [CHECK_IT.farAbove, "amount"],
@@ -918,6 +919,12 @@ const keepableSummary = (rows: ReadonlyMap<string, Row>) => ({
     JSON.stringify([...rows].map(([bill, row]) => [bill, row.readJson, row.saidJson, row.reads])),
   ).slice(0, 24),
 });
+
+/** What one tap on this bill's row must still find; undefined when no one tap may keep it. */
+const keepRevisionOf = (row: Row) => {
+  const one = keepableRows([row]);
+  return one.size === 0 ? undefined : keepableSummary(one).revision;
+};
 
 const cardTotals = (
   rows: ReadonlyMap<string, Row>,
@@ -3584,6 +3591,17 @@ export const sweep = Effect.fn("AvalonBills.sweep")(function* () {
   return orphans.length;
 });
 
+/** What tells one expense from another: who was paid, when and how much. */
+const figuresView = (record: BillRecordBrief) => ({
+  ...(record.vendor !== null && record.vendor.trim() !== ""
+    ? { vendor: capText(record.vendor.trim(), 200) }
+    : {}),
+  ...(record.day === null ? {} : { date: record.day }),
+  ...(record.minor === null || record.currency === null
+    ? {}
+    : { amount: { minor: record.minor, currency: record.currency } }),
+});
+
 /** The kept Space record as it stands: what a kept or dropped bill shows in place of its read. */
 const expenseView = (record: BillRecordBrief) => ({
   key: record.key,
@@ -3594,13 +3612,7 @@ const expenseView = (record: BillRecordBrief) => ({
     : record.outstanding
       ? ("open" as const)
       : ("done" as const),
-  ...(record.vendor !== null && record.vendor.trim() !== ""
-    ? { vendor: capText(record.vendor.trim(), 200) }
-    : {}),
-  ...(record.day === null ? {} : { date: record.day }),
-  ...(record.minor === null || record.currency === null
-    ? {}
-    : { amount: { minor: record.minor, currency: record.currency } }),
+  ...figuresView(record),
   ...(record.tax === null ? {} : { tax: record.tax }),
   ...(record.category === null ? {} : { category: capText(record.category, 200) }),
 });
@@ -3616,6 +3628,7 @@ const rowView = Effect.fn("AvalonBills.rowView")(function* (
   const read = printedOf(row);
   const said = saidOf(row);
   const problem = needsPayment(row) ? CHECK_PAYMENT : row.problem;
+  const keepRevision = keepRevisionOf(row);
   const attachment = rowAttachment(row);
   const photo = photoNeedsPreparation(attachment)
     ? yield* billPhotoForModel(attachmentsDir, attachment, { cachedOnly: true })
@@ -3650,8 +3663,11 @@ const rowView = Effect.fn("AvalonBills.rowView")(function* (
     (row.problem === REFUSAL_WORDS.unsupportedPhoto || row.problem === LEGACY_UNSHOWN_PHOTO)
       ? { wrongKind: true }
       : {}),
+    ...(keepRevision === undefined ? {} : { keepRevision }),
     ...(record === undefined ? {} : { expense: expenseView(record) }),
-    ...(twin === undefined ? {} : { duplicateOf: { key: twin.key, title: twin.title } }),
+    ...(twin === undefined
+      ? {}
+      : { duplicateOf: { key: twin.key, title: twin.title, ...figuresView(twin) } }),
     ...(row.mailFrom === null || row.mailAt === null
       ? {}
       : {
@@ -4160,6 +4176,31 @@ export const addAnyway = Effect.fn("AvalonBills.addAnyway")(function* (
   );
 }, workFailure);
 
+/** A clean read kept with every figure as Avalon Flow read it: nothing on it is the person's. */
+const keptAsRead = (
+  row: Row,
+  home: string,
+  figures: Exclude<ReturnType<typeof enteredFigures>, string>,
+) => {
+  if (row.state !== "read" || needsPayment(row)) return false;
+  const eff = effectiveRead(row, home);
+  const same = (a: string | undefined, b: string | undefined) =>
+    (a?.trim().toLowerCase() ?? "") === (b?.trim().toLowerCase() ?? "");
+  return (
+    eff.enteredBy === undefined &&
+    eff.vendor?.trim().replace(/\s+/gu, " ") === figures.read.vendor &&
+    eff.date === figures.read.date &&
+    eff.money?.minor === figures.money.minor &&
+    eff.money.currency === figures.money.currency &&
+    (eff.tax?.minor ?? 0) === (figures.tax?.minor ?? 0) &&
+    same(eff.category, figures.read.category) &&
+    same(eff.number, figures.read.number) &&
+    (eff.paidBy !== undefined ||
+      figures.read.paymentStatus === undefined ||
+      figures.read.paymentStatus === printedOf(row).paymentStatus)
+  );
+};
+
 /** Keep the person's own figures, unless those figures need a duplicate decision first. */
 export const keepEntered = Effect.fn("AvalonBills.keepEntered")(function* (
   people: ReadonlyArray<PersonIdentity>,
@@ -4182,7 +4223,15 @@ export const keepEntered = Effect.fn("AvalonBills.keepEntered")(function* (
           figures.read.number,
           ...(figures.read.paymentStatus ? [figures.read.paymentStatus] : []),
         ];
-  const inputHash = sha256(yield* encodeStored(["keepEntered", hash, normalized]));
+  const { expect } = input;
+  const inputHash = sha256(
+    yield* encodeStored([
+      "keepEntered",
+      hash,
+      normalized,
+      ...(expect === undefined ? [] : [expect]),
+    ]),
+  );
   const sql = yield* SqlClient.SqlClient;
   const keep = {
     operation: "bills.keepEntered",
@@ -4197,6 +4246,13 @@ export const keepEntered = Effect.fn("AvalonBills.keepEntered")(function* (
       if (stored !== undefined) return yield* decodeEntered(stored);
       const row = yield* billRow(orgId, hash);
       if (row === undefined) return yield* notFound;
+      if (
+        expect !== undefined &&
+        (keepRevisionOf(row) !== expect ||
+          typeof figures === "string" ||
+          !keptAsRead(row, home, figures))
+      )
+        return yield* invalid(BILL_CHANGED);
       if (
         (row.state !== "unreadable" && row.state !== "read" && !needsPayment(row)) ||
         row.recordId !== null ||
@@ -4218,6 +4274,8 @@ export const keepEntered = Effect.fn("AvalonBills.keepEntered")(function* (
       if (read.date > today) return yield* invalid("The date is after today.");
       if (read.date < `${Number(today.slice(0, 4)) - 10}${today.slice(4)}`)
         return yield* invalid(CHECK_IT.old);
+      const asRead = keptAsRead(row, home, figures);
+      // Checked for an unchanged read too: a category the Space has since dropped is said, not lost.
       const category = yield* enteredCategory(target, read.category);
       const twin = yield* sameExpense(
         orgId,
@@ -4236,18 +4294,22 @@ export const keepEntered = Effect.fn("AvalonBills.keepEntered")(function* (
               requestId: `keepEntered:${personId}:${clientRequestId}`,
               via: "rpc:avalon.bills.keepEntered",
               different: [],
-              by: { name: yield* entryAuthorName(orgId, personId), category, tax },
+              ...(asRead
+                ? {}
+                : { by: { name: yield* entryAuthorName(orgId, personId), category, tax } }),
             });
       let result: AvalonBillsKeepEnteredResult;
       if ("like" in saved) {
-        const json = yield* encodeRead({ ...read, enteredBy: personId }).pipe(Effect.orDie);
+        const json = asRead
+          ? row.readJson
+          : yield* encodeRead({ ...read, enteredBy: personId }).pipe(Effect.orDie);
         yield* sql`UPDATE avalon_bill_reads SET state = 'duplicate', read_json = ${json},
             duplicate_of = ${saved.like}, problem = NULL, read_at = ${now}
           WHERE org_id = ${orgId} AND sha256 = ${hash}`;
         yield* offerDuplicate(orgId, hash);
         result = { duplicateOf: saved.like };
       } else {
-        const json = yield* encodeRead(read).pipe(Effect.orDie);
+        const json = asRead ? row.readJson : yield* encodeRead(read).pipe(Effect.orDie);
         yield* sql`UPDATE avalon_bill_reads SET state = 'read', record_id = ${saved.made},
             read_json = ${json}, problem = NULL
           WHERE org_id = ${orgId} AND sha256 = ${hash}`;

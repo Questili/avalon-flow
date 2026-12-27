@@ -21,9 +21,12 @@ import {
   AVALON_CHATS_EMPTY,
   AVALON_CHATS_PIN,
   AVALON_CHATS_UNREAD,
+  avalonChatRowSlot,
+  type AvalonChatRowSlot,
   avalonChatListRowMarksUnread,
   avalonChatListRowPinnable,
 } from "@t3tools/client-runtime/avalon/avalonChatListRows";
+import { AVALON_HOME } from "@t3tools/client-runtime/avalon/avalonHome";
 import {
   AVALON_THREAD_GROUP_COPY,
   avalonChatWaitingMessage,
@@ -103,7 +106,6 @@ import { useAvalonSignedOutHost } from "./avalonSignedOutHostState";
 import { avalonDeadEndCopy } from "./avalonTeammateMark";
 import { useAvalonInboxShown } from "./useAvalonSidebarAttention";
 import { useAvalonPausedAgents } from "./useAvalonStop";
-import { AVALON_PAUSED_CHAT } from "@t3tools/client-runtime/avalon/avalonPausedChat";
 import { avalonHostKeptTarget, useAvalonInbox } from "./useAvalonHost";
 import { useAvalonOpenAgentChat } from "./useAvalonOpenChat";
 import { AvalonTaskChatFace } from "./AvalonWorkStateIcon";
@@ -317,6 +319,9 @@ function AvalonFoldedChats(props: {
   const groups = avalonChatListGroups(props.rows, props.inbox, statusNowMs);
   const mainAgentId = leads?.teamAgentId ?? null;
   const sections = avalonChatListSections(fold, mainAgentId);
+  const upSections = (["mainDesk", "activeBreakouts", "teamChats"] as const).filter(
+    (name) => sections[name].length > 0,
+  );
   const [open, setOpen] = useLocalStorage(SETTLED_OPEN_KEY, false, Schema.Boolean);
   const [toggled, setToggled] = useState<boolean | null>(null);
   const m = useMessages();
@@ -349,13 +354,16 @@ function AvalonFoldedChats(props: {
   };
   return (
     <>
-      {(["mainDesk", "activeBreakouts", "teamChats"] as const).map((name) =>
-        sections[name].length === 0 ? null : (
-          <section key={name} aria-label={m(AVALON_CHATS_SECTIONS[name])}>
-            <ul className="flex flex-col gap-0.5">{sections[name].map(item)}</ul>
-          </section>
-        ),
-      )}
+      {upSections.map((name) => (
+        <section key={name} aria-label={m(AVALON_CHATS_SECTIONS[name])} className="not-first:mt-2">
+          {upSections.length > 1 ? (
+            <h2 className="px-2 pt-1.5 pb-1 text-xs font-medium text-sidebar-muted-foreground">
+              {m(AVALON_CHATS_SECTIONS[name])}
+            </h2>
+          ) : null}
+          <ul className="flex flex-col gap-0.5">{sections[name].map(item)}</ul>
+        </section>
+      ))}
       {sections.settled.length === 0 ? null : (
         <div className="mt-1 flex flex-col">
           <Button
@@ -598,7 +606,18 @@ function AvalonRetiredChatItem(props: {
   );
 }
 
-/** One chat: who, the last line, when, and whether it is unread, working or waiting on you. */
+const SLOT_TONE: Record<AvalonChatRowSlot["kind"], string> = {
+  undelivered: "text-warning-foreground",
+  retired: "text-sidebar-muted-foreground",
+  waiting: "text-sidebar-muted-foreground",
+  draft: "text-sidebar-muted-foreground",
+  paused: "text-sidebar-muted-foreground",
+  stalled: "text-warning-foreground",
+  working: "text-info-foreground",
+  preview: "text-sidebar-muted-foreground",
+};
+
+/** One chat: who, one line (`avalonChatRowSlot`), when, and whether it is unread or needs you. */
 export function AvalonChatListItem(props: {
   readonly row: AvalonChatListRow;
   /** Who "You" is in the company chat's line of who is there. */
@@ -646,6 +665,11 @@ export function AvalonChatListItem(props: {
     row,
     () => (time === null ? "" : `${time.words}, ${time.date}`),
     draft === null ? null : `${messages(AVALON_CHATS_DRAFT)}: ${draft}`,
+  );
+  const slot = avalonChatRowSlot(
+    row,
+    { waiting, draft, stalledReason: props.stalledReason },
+    messages,
   );
   const canPin = useAtomValue(avalonClient.pin.permissionAtom(props.environmentId));
   const runPin = useAtomCommand(avalonClient.pin, AVALON_CHATS_PIN.failed);
@@ -789,50 +813,41 @@ export function AvalonChatListItem(props: {
             )}
           </span>
           <span className="flex items-center gap-1.5">
-            {row.retired ? (
-              <span className="min-w-0 flex-1 truncate text-xs text-sidebar-muted-foreground">
-                {AVALON_RETIRED_LABEL}
-              </span>
-            ) : waiting !== null ? (
-              <span className="min-w-0 flex-1 truncate text-xs text-sidebar-muted-foreground">
-                {waiting}
-              </span>
-            ) : draft !== null ? (
-              <span className="min-w-0 flex-1 truncate text-xs text-sidebar-muted-foreground">
+            <span
+              className={cn(
+                "min-w-0 flex-1 truncate text-xs",
+                slot.kind === "preview" && unread
+                  ? "text-sidebar-foreground"
+                  : SLOT_TONE[slot.kind],
+              )}
+            >
+              {slot.kind === "draft" ? (
                 <span className="font-medium text-destructive-foreground">
                   {`${messages(AVALON_CHATS_DRAFT)}: `}
                 </span>
-                {draft}
-              </span>
-            ) : row.paused ? (
-              <span className="min-w-0 flex-1 truncate text-xs text-sidebar-muted-foreground">
-                {messages(AVALON_PAUSED_CHAT.label)}
-              </span>
-            ) : props.stalledReason ? (
-              <span className="min-w-0 flex-1 truncate text-xs text-warning-foreground">
-                {props.stalledReason}
-              </span>
-            ) : row.working ? (
-              <span className="min-w-0 flex-1 truncate text-xs text-info-foreground">Working…</span>
-            ) : (
-              <span
-                className={cn(
-                  "min-w-0 flex-1 truncate text-xs",
-                  unread ? "text-sidebar-foreground" : "text-sidebar-muted-foreground",
-                )}
-              >
-                {row.author === null ? null : `${row.author}: `}
-                {row.preview}
-              </span>
-            )}
+              ) : null}
+              {row.company && row.fresh && props.me !== undefined && slot.kind === "preview" ? (
+                <AvalonRoomLine
+                  environmentId={props.environmentId}
+                  chat={chat}
+                  me={props.me}
+                  otherwise={slot.text}
+                />
+              ) : (
+                slot.text
+              )}
+            </span>
             {view.muted ? (
               <BellOffIcon aria-hidden className="size-3 shrink-0 text-sidebar-muted-foreground" />
             ) : null}
-            {row.mark > 0 ? <Badge size="sm">{row.mark}</Badge> : null}
+            {row.needsYou ? (
+              <Badge size="sm" variant="warning">
+                {messages(AVALON_HOME.needsYou)}
+              </Badge>
+            ) : row.mark > 0 ? (
+              <Badge size="sm">{row.mark}</Badge>
+            ) : null}
           </span>
-          {row.company && props.me !== undefined ? (
-            <AvalonRoomLine environmentId={props.environmentId} chat={chat} me={props.me} />
-          ) : null}
         </span>
       </Link>
       {hasActions ? (
@@ -892,11 +907,13 @@ export function AvalonChatListItem(props: {
   );
 }
 
-/** Who is in the company chat, kept current by the members read its stream refreshes. */
+/** Who is in the company chat, said until somebody writes there and kept current by the members read its stream refreshes. */
 function AvalonRoomLine(props: {
   readonly environmentId: EnvironmentId;
   readonly chat: AvalonChatSummary;
   readonly me: ReadonlySet<string>;
+  /** Said until the members are known. */
+  readonly otherwise: string;
 }) {
   const result = useAtomValue(
     avalonClient.chatMembers({
@@ -905,10 +922,5 @@ function AvalonRoomLine(props: {
     }),
   );
   const members = Option.getOrNull(AsyncResult.value(result))?.members;
-  if (members === undefined) return null;
-  return (
-    <span className="truncate text-xs text-sidebar-muted-foreground">
-      {avalonRoomLine(members, props.me)}
-    </span>
-  );
+  return members === undefined ? props.otherwise : avalonRoomLine(members, props.me);
 }

@@ -1,5 +1,5 @@
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
-import { AVALON_HOME } from "@t3tools/client-runtime/avalon/avalonHome";
+import { AVALON_HOME, avalonNewsKind } from "@t3tools/client-runtime/avalon/avalonHome";
 import type { AvalonScreenTarget } from "@t3tools/client-runtime/avalon/avalonScreenReads";
 import type { useAvalonHome } from "@t3tools/client-runtime/avalon/react/useAvalonBell";
 import type { AvalonBellItem } from "@t3tools/contracts";
@@ -11,6 +11,7 @@ import { useRelativeTimeState } from "../hooks/useRelativeTimeState";
 import { cn } from "../lib/utils";
 import { openAvalonBellTarget } from "./avalonBellState";
 import { avalonChatRowWords } from "./avalonChatRowTime";
+import { AvalonNoticeMark } from "./AvalonNoticeMark";
 import {
   SPACE_HAIRLINE,
   SPACE_ROW_STATES,
@@ -80,6 +81,7 @@ function AvalonNewsRow(props: {
   const { to } = item;
   const body = (
     <>
+      <AvalonNoticeMark kind={avalonNewsKind(item)} />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span dir="auto" className="line-clamp-2 text-sm font-medium text-foreground wrap-anywhere">
           {item.title}

@@ -112,6 +112,11 @@ export function useAvalonHome(
   input: {
     readonly waits: Pick<AvalonOpenSpaceWaitsSummary, "items" | "bySpace" | "asked">;
     readonly looking: boolean;
+    /**
+     * Only the news is on the page, so all of it is listed there: none is left to a waiting row
+     * that isn't drawn, which would mark it read unseen.
+     */
+    readonly newsAlone?: boolean;
     /** Whether the target host is currently reachable; reconnecting retries failed mark-read. */
     readonly online?: boolean;
     readonly read: (upTo: number, target: AvalonScreenTarget) => boolean | Promise<boolean>;
@@ -219,8 +224,10 @@ export function useAvalonHome(
     [],
   );
   const { asked, told } = avalonAskedNews(input.waits.asked, shown.items ?? []);
+  const parts = avalonHomeParts(input.waits.items, open, told, input.waits.bySpace);
   return {
-    ...avalonHomeParts(input.waits.items, open, told, input.waits.bySpace),
+    waits: parts.waits,
+    news: input.newsAlone === true ? (shown.items ?? []) : parts.news,
     asked,
     end: shown.end,
     isFresh: (seq: number) => fresh.has(seq) || unread.includes(seq),

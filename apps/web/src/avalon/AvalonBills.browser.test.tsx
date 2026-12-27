@@ -1,4 +1,7 @@
+import { avalonBillRowView } from "@t3tools/client-runtime/avalon/avalonBills";
+import { makeAvalonBillsHooks } from "@t3tools/client-runtime/avalon/react/avalonBillsHooks";
 import {
+  AvalonChatError,
   EnvironmentId,
   AvalonOrgId,
   AvalonRecordKey,
@@ -6,6 +9,7 @@ import {
   type AvalonBillRow,
   STORED_ID,
 } from "@t3tools/contracts";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -216,6 +220,133 @@ describe("bills added in bulk", () => {
     await userEvent.click(screen.getByRole("button", { name: "Read the unread one again" }));
     expect(host.readUnreadAgain).toHaveBeenLastCalledWith([
       expect.objectContaining({ key: SHA(3) }),
+    ]);
+  });
+
+  it("keeps a clean bill in one tap, and sets a duplicate beside the expense it looks like", async () => {
+    const host = setup();
+    state.rows = [
+      bill(1, {
+        state: "read",
+        keepRevision: "a".repeat(24),
+        read: {
+          vendor: "Harbor Cafe",
+          date: "2026-11-20",
+          amount: "12",
+          currency: "EUR",
+          tax: "1.25",
+          category: "meals",
+          paymentStatus: "paid",
+        },
+      }),
+      bill(2, {
+        state: "duplicate",
+        read: { vendor: "Tidewater Freight", date: "2026-11-03", amount: "2350", currency: "INR" },
+        duplicateOf: {
+          key: AvalonRecordKey.make("EXP-2"),
+          title: "Tidewater Freight, Nov 2026",
+          vendor: "Tidewater Freight",
+          date: "2026-11-04",
+          amount: { minor: 235_000, currency: "INR" },
+        },
+      }),
+    ];
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <AvalonBillsPage {...target} batchId="b-1" onOpenRecord={() => {}} onOpenBatch={() => {}} />
+      </AppAtomRegistryProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Keep: Harbor Cafe, €12.00" }));
+    expect(host.act).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        key: SHA(1),
+        keep: { entered: expect.objectContaining({ amount: "12.00" }), expect: "a".repeat(24) },
+      }),
+      "keep",
+    );
+    await expect.element(screen.getByText("Possible duplicate")).toBeVisible();
+    await expect.element(screen.getByRole("columnheader", { name: "EXP-2" })).toBeVisible();
+    await expect.element(screen.getByRole("row", { name: /^Amount .*Same$/ })).toBeVisible();
+    await expect.element(screen.getByRole("row", { name: /^Date .*Different$/ })).toBeVisible();
+  });
+
+  it("a keep the host refuses as changed says so, reads the bills again and is asked anew", async () => {
+    const sent: Array<{ readonly clientRequestId: string; readonly expect?: string }> = [];
+    const refresh = vi.fn();
+    const none = Atom.make(true);
+    const { useAvalonBillActions } = makeAvalonBillsHooks(
+      {
+        avalonClient: {
+          billsKeepRead: { permissionAtom: () => none },
+          billsKeepEntered: "keepEntered",
+        },
+        useAtomCommand:
+          (command: unknown) =>
+          async ({ input }: { readonly input: (typeof sent)[number] }) => {
+            if (command !== "keepEntered") throw new Error("Only the keep is asked for.");
+            sent.push(input);
+            return sent.length < 3
+              ? AsyncResult.fail(
+                  new AvalonChatError({
+                    reason: "invalid_state",
+                    message: "This bill changed since you saw it: look at it again.",
+                  }),
+                )
+              : AsyncResult.success({ expense: "EXP-9" });
+          },
+        avalonHostConnected: () => true,
+        newId: () => `request-${sent.length}`,
+      } as unknown as Parameters<typeof makeAvalonBillsHooks>[0],
+      {} as never,
+    );
+    const seen = (keepRevision: string, amount: string) =>
+      avalonBillRowView(
+        bill(1, {
+          state: "read",
+          keepRevision,
+          read: {
+            vendor: "Harbor Cafe",
+            date: "2026-11-20",
+            amount,
+            currency: "EUR",
+            paymentStatus: "paid",
+          },
+        }),
+      );
+    function Taps(props: { readonly view: ReturnType<typeof seen> }) {
+      const actions = useAvalonBillActions(target, "b-1", refresh);
+      return (
+        <>
+          <button type="button" onClick={() => void actions.act(props.view, "keep")}>
+            Tap
+          </button>
+          <p role="status">{actions.problem?.text}</p>
+        </>
+      );
+    }
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <Taps view={seen("a".repeat(24), "12")} />
+      </AppAtomRegistryProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Tap" }));
+    await expect
+      .element(screen.getByText("This bill changed since you saw it: look at it again."))
+      .toBeVisible();
+    expect(refresh).toHaveBeenCalledOnce();
+    // The same row again is the same request; the bill as it is now is another.
+    await userEvent.click(screen.getByRole("button", { name: "Tap" }));
+    await screen.rerender(
+      <AppAtomRegistryProvider>
+        <Taps view={seen("b".repeat(24), "13")} />
+      </AppAtomRegistryProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Tap" }));
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(3));
+    expect(sent.map((one) => [one.clientRequestId, one.expect])).toEqual([
+      ["request-0", "a".repeat(24)],
+      ["request-0", "a".repeat(24)],
+      ["request-2", "b".repeat(24)],
     ]);
   });
 

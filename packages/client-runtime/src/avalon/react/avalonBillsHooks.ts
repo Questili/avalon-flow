@@ -48,7 +48,7 @@ const avalonBillBatchOf = (
   batchId: string,
 ): AvalonBillBatchSummary | null => batches.find((batch) => batch.batchId === batchId) ?? null;
 
-export type AvalonBillTap = "addAnyway" | "dismiss" | "readAgain";
+export type AvalonBillTap = "keep" | "addAnyway" | "dismiss" | "readAgain";
 
 /** Bills added in bulk on one app's client: the batches, one batch's bills and its taps. */
 export function makeAvalonBillsHooks<R, ER>(app: AvalonHookApp<R, ER>, uses: AvalonBillsUses) {
@@ -144,6 +144,7 @@ export function makeAvalonBillsHooks<R, ER>(app: AvalonHookApp<R, ER>, uses: Ava
     const { environmentId, orgId } = target;
     const allowed = useAtomValue(avalonClient.billsKeepRead.permissionAtom(environmentId));
     const addAnyway = useAtomCommand(avalonClient.billsAddAnyway, { reportFailure: false });
+    const keepEntered = useAtomCommand(avalonClient.billsKeepEntered, { reportFailure: false });
     const dismiss = useAtomCommand(avalonClient.billsDismiss, { reportFailure: false });
     const readAgain = useAtomCommand(avalonClient.billsReadAgain, { reportFailure: false });
     const keepRead = useAtomCommand(avalonClient.billsKeepRead, { reportFailure: false });
@@ -160,17 +161,32 @@ export function makeAvalonBillsHooks<R, ER>(app: AvalonHookApp<R, ER>, uses: Ava
     const [kept, setKept] = useState<ReturnType<typeof avalonBillsKeptAll> | null>(null);
     const online = () => avalonHostConnected(environmentId);
 
+    // A keep is one request for the read it was tapped on; the same bill read anew is another.
+    const requestKey = (view: AvalonBillRowView, tap: AvalonBillTap) =>
+      tap === "keep"
+        ? `keep:${view.row.sha256}:${view.keep?.expect ?? ""}`
+        : `${tap}:${view.row.sha256}`;
+
     const send = (
       view: AvalonBillRowView,
       tap: AvalonBillTap,
-    ): (() => Promise<AtomCommandResult<unknown, unknown>>) => {
+    ): (() => Promise<AtomCommandResult<unknown, unknown>>) | null => {
       const sha256 = view.row.sha256;
       switch (tap) {
+        case "keep": {
+          const { keep } = view;
+          if (keep === null) return null;
+          return () =>
+            keepEntered({
+              environmentId,
+              input: { orgId, sha256, clientRequestId: idFor(requestKey(view, tap)), ...keep },
+            });
+        }
         case "addAnyway":
           return () =>
             addAnyway({
               environmentId,
-              input: { orgId, sha256, clientRequestId: idFor(`addAnyway:${sha256}`) },
+              input: { orgId, sha256, clientRequestId: idFor(requestKey(view, tap)) },
             });
         case "dismiss":
           return () => dismiss({ environmentId, input: { orgId, sha256 } });
@@ -185,16 +201,19 @@ export function makeAvalonBillsHooks<R, ER>(app: AvalonHookApp<R, ER>, uses: Ava
       problem,
       kept,
       act: async (view: AvalonBillRowView, tap: AvalonBillTap) => {
-        if (busy !== null) return;
-        setBusy(view.key);
+        const request = send(view, tap);
+        if (busy !== null || request === null) return;
+        setBusy(`${tap}:${view.key}`);
         setProblem(null);
-        const outcome = await avalonListSend({ online, send: send(view, tap) });
+        const outcome = await avalonListSend({ online, send: request });
         setBusy(null);
         if (outcome.ok) {
-          ids.current.delete(`${tap}:${view.row.sha256}`);
+          ids.current.delete(requestKey(view, tap));
           refresh();
         } else {
           setProblem({ key: view.key, text: outcome.problem });
+          // Refused when the bill moved on under the row: what it is now is drawn beside why.
+          if (tap === "keep") refresh();
         }
       },
       /** Every bill reading again can change, asked for together, each as its own Read again. */

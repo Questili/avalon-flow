@@ -8,14 +8,16 @@ import { Menu } from "./AvalonMenu";
 import { AVALON_ACTION_ICONS } from "./avalonMenus";
 import { RowPressable } from "../../../components/ui/RowPressable";
 import { cn } from "../../../lib/cn";
-import { AVALON_RETIRED_LABEL } from "@t3tools/client-runtime/avalon/avalonAgentRetire";
 import {
   AVALON_CHATS_DRAFT,
   AVALON_CHATS_MUTE,
   AVALON_CHATS_PIN,
   AVALON_CHATS_UNREAD,
+  avalonChatRowSlot,
   type AvalonChatListRow,
+  type AvalonChatRowSlot,
 } from "@t3tools/client-runtime/avalon/avalonChatListRows";
+import { AVALON_HOME } from "@t3tools/client-runtime/avalon/avalonHome";
 import {
   AVALON_THREAD_GROUP_COPY,
   type AvalonThreadStatus,
@@ -23,6 +25,7 @@ import {
 import { AVALON_PAUSED_CHAT } from "@t3tools/client-runtime/avalon/avalonPausedChat";
 import { useMessages } from "gt-react-native";
 import { AvalonAvatar } from "./AvalonAvatar";
+import { AvalonBadge } from "./AvalonMarks";
 import { AvalonChatSwipe, type AvalonChatSwipeAction } from "./AvalonChatSwipe";
 import { AVALON_TASK_MARK_SIZE, AvalonTaskChatMark } from "./AvalonWorkStateSymbol";
 import { useAvalonTaskDiscussWords } from "./avalonTaskDiscussWords";
@@ -36,9 +39,20 @@ export interface AvalonChatRowMute {
 // The thread list row's insets (`THREAD_LIST_V2_ROW_CONTENT_CLASS_NAME`).
 const ROW_CLASS_NAME = "min-h-16 flex-row items-center gap-3 px-5 py-2.5";
 
+const SLOT_TONE: Record<AvalonChatRowSlot["kind"], string> = {
+  undelivered: "font-t3-medium text-warning-foreground",
+  retired: "text-foreground-muted",
+  waiting: "text-foreground-muted",
+  draft: "text-foreground-muted",
+  paused: "text-foreground-muted",
+  stalled: "font-t3-medium text-warning-foreground",
+  working: "font-t3-medium text-primary-text",
+  preview: "text-foreground-muted",
+};
+
 /**
- * One chat, as in any messenger: who, the last line, when, and on the right what wants a look.
- * While the lead works, the last line gives way to "Working…".
+ * One chat, as in any messenger: who, one line (`avalonChatRowSlot`), when, and on the right what
+ * wants a look: "Needs you" while an ask waits here, else how many are unread.
  */
 export function AvalonChatRow(props: {
   readonly row: AvalonChatListRow;
@@ -47,7 +61,7 @@ export function AvalonChatRow(props: {
   readonly accessibilityLabel: string;
   /** Unset in static previews. */
   readonly onPress?: () => void;
-  /** Who is in the company chat, under its last line. */
+  /** Who is in the company chat, said until somebody writes there. */
   readonly roomLine?: string | null;
   /** Pin or unpin from a long press; unset on the rows that are always on top. */
   readonly pin?: { readonly pinned: boolean; readonly onToggle: () => void };
@@ -72,6 +86,17 @@ export function AvalonChatRow(props: {
   const grows = useAvalonTextGrows();
   const taskWords = useAvalonTaskDiscussWords();
   const resolve = useMessages();
+  const slot = avalonChatRowSlot(
+    row,
+    {
+      undelivered: props.undelivered,
+      waiting: props.waiting,
+      draft: props.draft,
+      stalledReason: props.stalledReason,
+      room: props.roomLine,
+    },
+    resolve,
+  );
   const task = row.chat.task ?? null;
   const baseLabel =
     task === null
@@ -140,79 +165,21 @@ export function AvalonChatRow(props: {
           )}
         </View>
         <View className="flex-row items-center gap-2">
-          {props.undelivered != null ? (
-            <Text
-              textRole="footnote"
-              numberOfLines={avalonLines(1, grows)}
-              className={cn(
-                "min-w-0 flex-1 font-t3-medium",
-                props.undelivered.failed ? "text-danger-foreground" : "text-warning-foreground",
-              )}
-            >
-              {props.undelivered.text}
-            </Text>
-          ) : row.retired ? (
-            // A retired agent's chat is kept to read; its last line would look like a live one.
-            <Text
-              textRole="footnote"
-              numberOfLines={avalonLines(1, grows)}
-              className="min-w-0 flex-1 text-foreground-muted"
-            >
-              {AVALON_RETIRED_LABEL}
-            </Text>
-          ) : props.waiting != null ? (
-            <Text
-              textRole="footnote"
-              numberOfLines={avalonLines(1, grows)}
-              className="min-w-0 flex-1 text-foreground-muted"
-            >
-              {props.waiting}
-            </Text>
-          ) : props.draft != null ? (
-            <Text
-              textRole="footnote"
-              numberOfLines={avalonLines(1, grows)}
-              className="min-w-0 flex-1 text-foreground-muted"
-            >
+          <Text
+            textRole="footnote"
+            numberOfLines={slot.kind === "preview" ? 2 : avalonLines(1, grows)}
+            className={cn("min-w-0 flex-1", SLOT_TONE[slot.kind], {
+              "text-danger-foreground": slot.kind === "undelivered" && slot.failed,
+              "text-foreground": slot.kind === "preview" && unread,
+            })}
+          >
+            {slot.kind === "draft" ? (
               <Text textRole="footnote" className="font-t3-medium text-danger-foreground">
                 {`${resolve(AVALON_CHATS_DRAFT)}: `}
               </Text>
-              {props.draft}
-            </Text>
-          ) : row.paused ? (
-            <Text
-              textRole="footnote"
-              numberOfLines={avalonLines(1, grows)}
-              className="min-w-0 flex-1 text-foreground-muted"
-            >
-              {resolve(AVALON_PAUSED_CHAT.label)}
-            </Text>
-          ) : props.stalledReason ? (
-            <Text
-              textRole="footnote"
-              numberOfLines={avalonLines(1, grows)}
-              className="min-w-0 flex-1 font-t3-medium text-warning-foreground"
-            >
-              {props.stalledReason}
-            </Text>
-          ) : row.working ? (
-            <Text
-              textRole="footnote"
-              numberOfLines={avalonLines(1, grows)}
-              className="min-w-0 flex-1 font-t3-medium text-primary-text"
-            >
-              Working…
-            </Text>
-          ) : (
-            <Text
-              textRole="footnote"
-              numberOfLines={2}
-              className={cn("min-w-0 flex-1", unread ? "text-foreground" : "text-foreground-muted")}
-            >
-              {row.author === null ? null : `${row.author}: `}
-              {row.preview}
-            </Text>
-          )}
+            ) : null}
+            {slot.text}
+          </Text>
           {view.muted ? (
             <SymbolView
               name="bell.slash"
@@ -221,7 +188,9 @@ export function AvalonChatRow(props: {
               type="monochrome"
             />
           ) : null}
-          {row.mark > 0 ? (
+          {row.needsYou ? (
+            <AvalonBadge tone="warning" label={resolve(AVALON_HOME.needsYou)} />
+          ) : row.mark > 0 ? (
             <View className="min-w-5 items-center rounded-full bg-primary px-1.5 py-0.5">
               <Text textRole="caption" className="font-t3-bold text-primary-foreground">
                 {row.mark}
@@ -229,15 +198,6 @@ export function AvalonChatRow(props: {
             </View>
           ) : null}
         </View>
-        {props.roomLine ? (
-          <Text
-            textRole="caption"
-            numberOfLines={avalonLines(1, grows)}
-            className="text-foreground-muted"
-          >
-            {props.roomLine}
-          </Text>
-        ) : null}
       </View>
     </>
   );

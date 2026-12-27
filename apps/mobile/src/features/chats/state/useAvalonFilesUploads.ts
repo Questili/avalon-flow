@@ -1,7 +1,12 @@
-import { AVALON_FILES, type AvalonFilesOutcome } from "@t3tools/client-runtime/avalon/avalonFiles";
+import {
+  AVALON_FILES,
+  avalonFilesProgress,
+  type AvalonFilesOutcome,
+  type AvalonFilesProgress,
+} from "@t3tools/client-runtime/avalon/avalonFiles";
 import { avalonSessionEnds } from "@t3tools/client-runtime/avalon/avalonSessionEnd";
 import type { AvalonFileId, EnvironmentId } from "@t3tools/contracts";
-import { avalonFilesBatches } from "./avalonFilesLocal";
+import { avalonFilesBatches, type AvalonCapture } from "./avalonFilesLocal";
 import type { M } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 
@@ -31,9 +36,10 @@ async function sendPicked(
   { folderId, drafts }: Picked,
   file: File,
   m: M,
+  onSent: (sent: number) => void,
 ): Promise<AvalonFilesOutcome | null> {
   try {
-    const sent = await avalonFilesUploadDrafts(environmentId, drafts);
+    const sent = await avalonFilesUploadDrafts(environmentId, drafts, onSent);
     if (sent._tag === "failed") return { _tag: "refused", text: sent.text };
     const outcome = await file(folderId, sent.attachments, (names) =>
       avalonFilesAskAgain(names, m),
@@ -60,7 +66,7 @@ export function useAvalonFilesUploads(
   // From the pick until its answer, so a second tap in the same tick starts nothing.
   const running = useRef(false);
   const page = useRef(new AbortController());
-  const [sending, setSending] = useState(false);
+  const [sending, setSending] = useState<AvalonFilesProgress | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
 
   const letGo = () => {
@@ -89,30 +95,36 @@ export function useAvalonFilesUploads(
   }, [environmentId]);
 
   const send = async (picked: Picked, signal: AbortSignal) => {
-    setSending(true);
     setFailed(null);
     for (const { drafts, start } of avalonFilesBatches(picked.drafts)) {
       if (signal.aborted) break;
-      const outcome = await sendPicked(environmentId, { ...picked, drafts }, file, m);
+      setSending(avalonFilesProgress(picked.drafts, start, m));
+      const outcome = await sendPicked(environmentId, { ...picked, drafts }, file, m, (sent) => {
+        if (!signal.aborted) setSending(avalonFilesProgress(picked.drafts, start + sent, m));
+      });
       if (signal.aborted || outcome === null) break;
       if (outcome._tag !== "done") {
         kept.current = { ...picked, drafts: picked.drafts.slice(start) };
         setFailed(outcome.text);
-        setSending(false);
+        setSending(null);
         return;
       }
       onDone(outcome);
     }
     picked.letGo();
-    setSending(false);
+    setSending(null);
   };
 
   return {
+    /** How far the send under way is; null when nothing is being sent. */
     sending,
     /** Why the last pick isn't in the folder; Retry sends it again. */
     failed,
-    /** Picks files and files them in a folder; what to say when the pick itself went wrong. */
-    add: async (folderId: AvalonFileId, from: "file" | "photo"): Promise<string | null> => {
+    /** Picks files, or takes a photo, and files them in a folder; what to say when the pick itself went wrong. */
+    add: async (
+      folderId: AvalonFileId,
+      from: "file" | "photo" | AvalonCapture,
+    ): Promise<string | null> => {
       if (running.current) return null;
       running.current = true;
       // The page or the session can end while the system's picker is over it.

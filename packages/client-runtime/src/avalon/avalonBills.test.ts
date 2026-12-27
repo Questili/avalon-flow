@@ -167,6 +167,73 @@ describe("a bill on the review list", () => {
     expect(avalonBillRowView(row({ state: "read", problem: "old" })).problem).toBeNull();
   });
 
+  it("keeps in one tap only a clean read that needs nothing from a person", () => {
+    const read = {
+      vendor: "Harbor Cafe",
+      date: "2026-11-20",
+      amount: "1200.5",
+      currency: "EUR",
+      category: "meals",
+      paymentStatus: "paid",
+    } as const;
+    const keepRevision = "a".repeat(24);
+    const clean = { state: "read", expense: undefined, read, keepRevision } as const;
+    const view = avalonBillRowView(row(clean));
+    expect(view.actions).toEqual(["keep", "fix", "dismiss"]);
+    expect(view.keep).toEqual({ entered: { ...read, amount: "1200.50" }, expect: keepRevision });
+    const mail = { from: "bills@harbor.example", receivedAt: "2026-11-20T09:00:00.000Z" };
+    expect(avalonBillRowView(row({ ...clean, mail })).keep).not.toBeNull();
+    const held: ReadonlyArray<Partial<AvalonBillRow>> = [
+      // An older host, which can't tell a tap from figures typed in.
+      { keepRevision: undefined },
+      { mail: { ...mail, unconfirmed: true } },
+      { read: { ...read, date: undefined } },
+      { read: { ...read, currency: undefined } },
+      { read: { ...read, paymentStatus: "unknown" } },
+      { read: { ...read, tax: "9999" } },
+      { state: "unreadable", readClean: true, check: "amount" },
+    ];
+    for (const overrides of held) {
+      const left = avalonBillRowView(row({ ...clean, ...overrides }));
+      expect([left.keep, left.actions]).toEqual([null, ["fix", "dismiss"]]);
+    }
+  });
+
+  it("sets a duplicate beside what it looks like, and opens only a record there is", () => {
+    const duplicate = {
+      state: "duplicate",
+      expense: undefined,
+      read: { vendor: "HARBOR CAFE", date: "2026-11-20", amount: "12", currency: "EUR" },
+    } as const;
+    const other = {
+      title: "Harbor Cafe, Nov 2026",
+      vendor: "Harbor Cafe",
+      date: "2026-11-21",
+      amount: { minor: 1200, currency: "EUR" },
+    } as const;
+    const recorded = avalonBillRowView(
+      row({ ...duplicate, duplicateOf: { key: "EXP-2", ...other } }),
+    );
+    expect(recorded.compare?.key).toBe("EXP-2");
+    expect(recorded.compare?.rows.map((line) => [line.key, line.same])).toEqual([
+      ["vendor", true],
+      ["amount", true],
+      ["date", false],
+    ]);
+    const unkept = avalonBillRowView(
+      row({ ...duplicate, duplicateOf: { key: `bill:${SHA(2)}`, ...other } }),
+    );
+    expect([unkept.compare?.key, unkept.label, unkept.actions]).toEqual([
+      null,
+      "Looks like Harbor Cafe, Nov 2026",
+      ["addAnyway", "dismiss"],
+    ]);
+    const older = avalonBillRowView(
+      row({ ...duplicate, duplicateOf: { key: "EXP-2", title: "Harbor Cafe, Nov 2026" } }),
+    );
+    expect(older.compare).toBeNull();
+  });
+
   it("leaves every blank the reader left empty, and shows money in its own currency", () => {
     const view = avalonBillRowView(
       row({ read: { vendor: "Tidewater Freight", amount: "1250", currency: "USD" } }),

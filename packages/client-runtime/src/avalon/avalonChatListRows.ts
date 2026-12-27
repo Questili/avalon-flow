@@ -40,6 +40,7 @@ import {
   type AvalonDirectory,
 } from "./avalonScreenState.ts";
 import { AVALON_AGENTS_PAGE, avalonNoticesOnlyChat } from "./avalonLeadPresentation.ts";
+import { AVALON_PAUSED_CHAT } from "./avalonPausedChat.ts";
 import { AVALON_STOP, type AvalonPausedAgents } from "./avalonStop.ts";
 
 export interface AvalonChatListRow {
@@ -372,12 +373,14 @@ export function avalonChatListSections(
   return { mainDesk, activeBreakouts, teamChats, settled };
 }
 
-/** The chat list's sections, named for screen readers only. */
+/** The chat list's sections, headed once a list has more than one of them. */
 export const AVALON_CHATS_SECTIONS = {
   mainDesk: msg("Main desk"),
   activeBreakouts: msg("Active breakouts"),
   teamChats: msg("Team & chats"),
 } as const;
+
+const AVALON_CHATS_WORKING = msg("Working…");
 
 const rowActivityAt = (row: AvalonChatListRow) => row.chat.lastMessageAt ?? row.chat.createdAt;
 
@@ -545,6 +548,51 @@ export function avalonChatListRowLabel(
   ]
     .filter((part) => part !== null)
     .join(" ");
+}
+
+/** What a row's one line under its title says, and how it is drawn. */
+export type AvalonChatRowSlot =
+  | { readonly kind: "undelivered"; readonly text: string; readonly failed: boolean }
+  | {
+      readonly kind: "retired" | "waiting" | "draft" | "paused" | "stalled" | "working" | "preview";
+      readonly text: string;
+    };
+
+/**
+ * The one thing a row says under its title, the most pressing first. A chat that needs the viewer
+ * wears that as its pill, so its line stays the words that ask, never a second status.
+ */
+export function avalonChatRowSlot(
+  row: Pick<
+    AvalonChatListRow,
+    "retired" | "paused" | "working" | "needsYou" | "author" | "preview" | "fresh"
+  >,
+  here: {
+    /** Messages that failed or got stuck on their way from this device. */
+    readonly undelivered?: { readonly failed: boolean; readonly text: string } | null | undefined;
+    /** Messages this device keeps until the agent's reply. */
+    readonly waiting?: string | null | undefined;
+    readonly draft?: string | null | undefined;
+    readonly stalledReason?: string | null | undefined;
+    /** Who is in the company chat, said until somebody writes there. */
+    readonly room?: string | null | undefined;
+  },
+  resolve: M = mSource,
+): AvalonChatRowSlot {
+  if (here.undelivered != null) return { kind: "undelivered", ...here.undelivered };
+  if (row.retired) return { kind: "retired", text: AVALON_RETIRED_LABEL };
+  if (here.waiting != null) return { kind: "waiting", text: here.waiting };
+  if (here.draft != null) return { kind: "draft", text: here.draft };
+  if (row.paused) return { kind: "paused", text: resolve(AVALON_PAUSED_CHAT.label) };
+  if (!row.needsYou) {
+    if (here.stalledReason) return { kind: "stalled", text: here.stalledReason };
+    if (row.working) return { kind: "working", text: resolve(AVALON_CHATS_WORKING) };
+  }
+  if (row.fresh && here.room) return { kind: "preview", text: here.room };
+  return {
+    kind: "preview",
+    text: row.author === null ? row.preview : `${row.author}: ${row.preview}`,
+  };
 }
 
 /**

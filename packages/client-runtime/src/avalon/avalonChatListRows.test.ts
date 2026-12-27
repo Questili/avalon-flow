@@ -9,6 +9,7 @@ import {
   avalonChatListFold,
   avalonChatListMatches,
   avalonChatListRowLabel,
+  avalonChatRowSlot,
   avalonChatListRowMarksUnread,
   avalonChatListRowPinnable,
   avalonChatListRows,
@@ -923,5 +924,36 @@ describe("avalonChatListSections", () => {
     );
     expect(folded.fixed.size).toBe(0);
     expect(avalonChatListSections(folded, "old" as never).mainDesk).toEqual([]);
+  });
+});
+
+describe("avalonChatRowSlot", () => {
+  const row = {
+    retired: false,
+    paused: false,
+    working: true,
+    needsYou: false,
+    author: "Maya",
+    preview: "Can you sign this off?",
+    fresh: false,
+  };
+
+  it("says one thing, the most pressing first", () => {
+    const failed = { failed: true, text: "Not sent" };
+    const here = {
+      undelivered: failed,
+      draft: "Half a thought",
+      stalledReason: "Quiet for 2 days",
+    };
+    expect(avalonChatRowSlot(row, here)).toEqual({ kind: "undelivered", ...failed });
+    expect(avalonChatRowSlot(row, { ...here, undelivered: null }).kind).toBe("draft");
+    expect(avalonChatRowSlot(row, { stalledReason: here.stalledReason }).kind).toBe("stalled");
+    expect(avalonChatRowSlot(row, {}).kind).toBe("working");
+  });
+
+  it("keeps the asking words beside the Needs you pill, never a second status", () => {
+    expect(
+      avalonChatRowSlot({ ...row, needsYou: true }, { stalledReason: "Quiet for 2 days" }),
+    ).toEqual({ kind: "preview", text: "Maya: Can you sign this off?" });
   });
 });

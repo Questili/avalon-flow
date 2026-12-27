@@ -50,10 +50,11 @@ describe("Mobile Settings IA alignment (You / Company / Agents / System)", () =>
       hasProfile: true,
       hasAppearance: true,
       hasScheduled: true,
+      connected: true,
     });
 
     expect(groups.map((group) => [group.id, mSource(group.title), group.items])).toEqual([
-      ["you", "You", ["profile", "notifications", "appearance"]],
+      ["you", "You", ["profile", "devices", "thisPhone", "notifications", "appearance"]],
       ["company", "Company", ["company", "team", "mailbox", "spacesAndBar"]],
       ["agents", "Agents", ["agents", "aiAccounts", "scheduled", "rules", "memory"]],
       ["system", "System", ["host", "guides"]],
@@ -67,9 +68,10 @@ describe("Mobile Settings IA alignment (You / Company / Agents / System)", () =>
       hasProfile: true,
       hasAppearance: true,
       hasScheduled: false,
+      connected: true,
     });
     expect(member.map((group) => [group.id, group.items])).toEqual([
-      ["you", ["profile", "notifications", "appearance"]],
+      ["you", ["profile", "devices", "thisPhone", "notifications", "appearance"]],
       ["company", ["mailbox", "spacesAndBar"]],
       ["system", ["guides"]],
     ]);
@@ -80,6 +82,7 @@ describe("Mobile Settings IA alignment (You / Company / Agents / System)", () =>
       hasProfile: false,
       hasAppearance: true,
       hasScheduled: false,
+      connected: false,
     });
     expect(disconnected.map((group) => [group.id, group.items])).toEqual([
       ["you", ["notifications", "appearance"]],
@@ -100,9 +103,10 @@ describe("Mobile Settings IA alignment (You / Company / Agents / System)", () =>
       hasProfile: true,
       hasAppearance: false,
       hasScheduled: true,
+      connected: true,
     });
     expect(handed.map((group) => [group.id, group.items])).toEqual([
-      ["you", ["profile", "notifications"]],
+      ["you", ["profile", "devices", "thisPhone", "notifications"]],
       ["company", ["company", "team", "mailbox", "spacesAndBar"]],
       ["agents", ["agents", "scheduled", "rules"]],
       ["system", ["host", "guides"]],

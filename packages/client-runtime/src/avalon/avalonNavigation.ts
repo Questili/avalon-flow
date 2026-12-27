@@ -274,6 +274,13 @@ export function avalonPhoneSettingsSections(
   return avalonSections([...rows.you, ...rows.company], (row) => AVALON_PHONE_ROW_SECTION[row]);
 }
 
+/** Light, dark or the device's own, in the order and words every Appearance page and row uses. */
+export const AVALON_APPEARANCE_MODES = [
+  { mode: "system", label: msg("System") },
+  { mode: "light", label: msg("Light") },
+  { mode: "dark", label: msg("Dark") },
+] as const;
+
 /** Where the phone says what moved off it, written once so web and phone can both show it. */
 export const AVALON_SET_UP_ON_COMPUTER = {
   line: msg(

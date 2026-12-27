@@ -14,6 +14,8 @@ import {
   AVALON_FILES_ROUTE,
   AvalonOrgId,
 } from "@t3tools/contracts";
+import { createCanvas } from "@napi-rs/canvas";
+import { readImageDimensions } from "@t3tools/shared/imageDimensions";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -29,7 +31,13 @@ import { AvalonServer, type Services as AvalonServices } from "../AvalonServer.t
 import { aroundChildOpen, useDescriptorBackend } from "../openBeneath.ts";
 import { AvalonFiles } from "./AvalonFiles.ts";
 import { filesTest, itemOf, meera, orgId, owner, rhea, setup } from "./files.testkit.ts";
-import { downloadFile, fileForRequester, fileHeaders, layer as filesRoute } from "./http.ts";
+import {
+  downloadFile,
+  downloadFileTile,
+  fileForRequester,
+  fileHeaders,
+  layer as filesRoute,
+} from "./http.ts";
 
 const test = filesTest();
 
@@ -139,6 +147,74 @@ describe("Files bytes", () => {
         assert.strictEqual((yield* receive).status, 404);
       }
     }));
+  test("a picture's row tile is small, passive, and none for what can't be cut", () =>
+    Effect.gen(function* () {
+      const paper = createCanvas(900, 600);
+      const brush = paper.getContext("2d");
+      // Noise, so the original is far past the size sent as it is.
+      const noise = brush.createImageData(900, 600);
+      let seed = 1;
+      for (let at = 0; at < noise.data.length; at += 1)
+        noise.data[at] = (seed = (seed * 48_271) % 2_147_483_647) % 256;
+      brush.putImageData(noise, 0, 0);
+      const picture = new Uint8Array(paper.toBuffer("image/png"));
+      const { stateDir } = yield* setup;
+      const stored = (name: string, bytes: Uint8Array) => {
+        const path = NodePath.join(stateDir, name);
+        NodeFS.writeFileSync(path, bytes);
+        return { name, path, root: stateDir, bytes: bytes.byteLength };
+      };
+      const tileOf = (file: ReturnType<typeof stored>) =>
+        downloadFileTile(file).pipe(
+          Effect.map(HttpServerResponse.toWeb),
+          Effect.provide(Layer.mergeAll(NodeHttpPlatform.layer, NodeServices.layer)),
+        );
+      const tile = yield* tileOf(stored("Bill.png", picture));
+      assert.strictEqual(tile.status, 200);
+      assert.strictEqual(tile.headers.get("content-type"), "application/octet-stream");
+      assert.strictEqual(tile.headers.get("cache-control"), "private, no-store");
+      const drawn = new Uint8Array(yield* Effect.promise(() => tile.arrayBuffer()));
+      const size = readImageDimensions(drawn);
+      assert.strictEqual(Math.max(size?.width ?? 0, size?.height ?? 0), 256);
+      assert.isBelow(drawn.byteLength, picture.byteLength);
+      const refused = yield* tileOf(stored("Ledger.bin", new Uint8Array(300_000)));
+      assert.strictEqual(refused.status, 404);
+    }));
+  test("a small file is its own row tile only when it is a picture of a size a list can draw", () =>
+    Effect.gen(function* () {
+      const { stateDir } = yield* setup;
+      const drawn = (width: number, height: number) =>
+        new Uint8Array(createCanvas(width, height).toBuffer("image/png"));
+      const text = (words: string) => new TextEncoder().encode(words);
+      const tileOf = (name: string, bytes: Uint8Array) => {
+        assert.isAtMost(bytes.byteLength, 128 * 1024);
+        const path = NodePath.join(stateDir, name);
+        NodeFS.writeFileSync(path, bytes);
+        return downloadFileTile({ name, path, root: stateDir, bytes: bytes.byteLength }).pipe(
+          Effect.map(HttpServerResponse.toWeb),
+          Effect.provide(Layer.mergeAll(NodeHttpPlatform.layer, NodeServices.layer)),
+        );
+      };
+      const small = drawn(40, 30);
+      const own = yield* tileOf("Small.png", small);
+      assert.deepStrictEqual(new Uint8Array(yield* Effect.promise(() => own.arrayBuffer())), small);
+      // Few bytes, many pixels: cut down for the row, or left out past what is ever opened.
+      const wide = yield* tileOf("Wide.png", drawn(3000, 1000));
+      const cut = readImageDimensions(
+        new Uint8Array(yield* Effect.promise(() => wide.arrayBuffer())),
+      );
+      assert.strictEqual(cut?.width, 256);
+      const refused = {
+        "Huge.png": drawn(5000, 4000),
+        "Mark.svg": text('<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>'),
+        "Named.png": text('<svg xmlns="http://www.w3.org/2000/svg"/>'),
+        "Notes.png": text("not a picture"),
+        "Cut short.png": small.slice(0, 12),
+      };
+      for (const [name, bytes] of Object.entries(refused))
+        assert.strictEqual((yield* tileOf(name, bytes)).status, 404, name);
+    }));
+
   test("techlead 3: through the route, a download's descriptor closes however the request ends", () =>
     Effect.gen(function* () {
       const { files, roleOf, upload, stateDir, sql } = yield* setup;

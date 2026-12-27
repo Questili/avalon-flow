@@ -1,6 +1,7 @@
 import { AvalonBackToChat } from "./AvalonBackToChat";
 import { useGT, useMessages } from "gt-react";
 import {
+  AVALON_BILL_COMPARE,
   AVALON_BILLS,
   avalonBillBatchSentence,
   avalonBillFixStart,
@@ -10,13 +11,14 @@ import {
   avalonBillsCanKeepAll,
   avalonBillsUnreadAgain,
   type AvalonBillAction,
+  type AvalonBillCompare,
   type AvalonBillRowView,
   type AvalonBillTone,
 } from "@t3tools/client-runtime/avalon/avalonBills";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonWorkRefused } from "@t3tools/client-runtime/avalon/avalonWork";
 import { AVALON_NO_CURRENCY, type AvalonFileRef } from "@t3tools/contracts";
-import { ArrowLeftIcon, ChevronRightIcon, FileIcon } from "lucide-react";
+import { ArrowLeftIcon, ChevronRightIcon, EqualIcon, EqualNotIcon, FileIcon } from "lucide-react";
 import { memo, useState } from "react";
 
 import { useAssetUrls } from "../assets/assetUrls";
@@ -27,6 +29,7 @@ import {
   openExpandedImagePreview,
 } from "../components/chat/ExpandedImageDialog";
 import { AttachmentImage } from "../components/media/AttachmentImage";
+import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { toastManager } from "../components/ui/toast";
 import { cn } from "../lib/utils";
@@ -234,6 +237,7 @@ function AvalonBillBatchReview(
   const unread = avalonBillsUnreadAgain(views);
   const run = (view: AvalonBillRowView, action: AvalonBillAction) => {
     switch (action) {
+      case "keep":
       case "addAnyway":
       case "dismiss":
       case "readAgain":
@@ -293,7 +297,7 @@ function AvalonBillBatchReview(
         ) : null}
       </section>
       {views.length === 0 ? <AvalonWorkNotice {...AVALON_BILLS.allDismissed} /> : null}
-      <ul aria-label={AVALON_BILLS.scanned} className="flex flex-col divide-y divide-border">
+      <ul aria-label={AVALON_BILLS.scanned} className="flex flex-col gap-2">
         {views.map((view, index) => (
           <BillRow
             key={view.key}
@@ -303,6 +307,7 @@ function AvalonBillBatchReview(
             previewKey={previewKey}
             canChange={actions.allowed}
             busy={actions.busy !== null}
+            keeping={actions.busy === `keep:${view.key}`}
             problem={actions.problem?.key === view.key ? actions.problem.text : null}
             onAction={run}
           />
@@ -331,21 +336,22 @@ function AvalonBillBatchReview(
   );
 }
 
-const TONE: Record<AvalonBillTone, string> = {
-  muted: "text-muted-foreground",
-  active: "text-foreground",
-  attention: "text-warning-foreground",
-  done: "text-success-foreground",
-};
+const PILL = {
+  muted: "secondary",
+  active: "info",
+  attention: "warning",
+  done: "success",
+} as const satisfies Record<AvalonBillTone, string>;
 
 const CHANGES: ReadonlySet<AvalonBillAction> = new Set([
+  "keep",
   "addAnyway",
   "dismiss",
   "readAgain",
   "fix",
 ]);
 
-/** One bill: its file, what was read in fixed places, its state and its taps. */
+/** One bill as a card: its file, who was paid, how much, its state and its taps. */
 const BillRow = memo(function BillRow(props: {
   readonly view: AvalonBillRowView;
   /** The smaller copy the row draws; `original` is what opens. */
@@ -354,10 +360,12 @@ const BillRow = memo(function BillRow(props: {
   readonly previewKey: string;
   readonly canChange: boolean;
   readonly busy: boolean;
+  readonly keeping: boolean;
   readonly problem: string | null;
   readonly onAction: (view: AvalonBillRowView, action: AvalonBillAction) => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { view, src } = props;
   const labelFor = (action: AvalonBillAction) => {
     switch (action) {
@@ -367,6 +375,8 @@ const BillRow = memo(function BillRow(props: {
         })`Open original`;
       case "openExpense":
         return gt({ context: "verb, opens the expense for a scanned bill" })`Open expense`;
+      case "keep":
+        return m(AVALON_BILLS.action.keep);
       default:
         return AVALON_BILLS.action[action];
     }
@@ -376,77 +386,99 @@ const BillRow = memo(function BillRow(props: {
   const name = avalonBillName(view.row);
   const actions = view.actions.filter((action) => props.canChange || !CHANGES.has(action));
   const note = view.problem ?? view.skipped;
+  const duplicate = view.row.state === "duplicate";
   return (
-    <li aria-label={view.accessibilityLabel} className="flex gap-3 py-3">
-      {view.asFile ? (
-        <a
-          {...(opens === null ? {} : { href: opens, download: file.name })}
-          aria-label={`Download ${name}`}
-          aria-disabled={opens === null}
-          className={cn(
-            "flex size-16 shrink-0 flex-col items-center justify-center gap-1 border border-border/80 px-1 text-muted-foreground",
-            OPENS,
-          )}
-        >
-          <FileIcon aria-hidden className="size-5" />
-          <span className="w-full truncate text-center text-3xs">{name}</span>
-        </a>
-      ) : src === null ? (
-        <span className="block size-16 shrink-0 rounded-lg border border-border/80 bg-muted" />
-      ) : (
-        <button
-          type="button"
-          aria-label={`Open ${name}`}
-          onClick={() =>
-            openExpandedImagePreview(props.previewKey, {
-              images: [{ src: opens ?? src, name, mimeType: file.mimeType }],
-              index: 0,
-            })
-          }
-          className="block size-16 shrink-0 cursor-zoom-in overflow-hidden rounded-lg border border-border/80 outline-none ring-ring focus-visible:ring-2 focus-visible:ring-inset"
-        >
-          <AttachmentImage
-            name={file.name}
-            mimeType={view.picture.mimeType}
-            src={src}
-            alt={name}
-            loading="lazy"
-            decoding="async"
-            className="block size-full object-cover object-top"
-          />
-        </button>
-      )}
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <p className={cn("text-sm font-medium", TONE[view.tone])}>{view.label}</p>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
-          {view.fields.map((field) => (
-            <div key={field.key} className="contents">
-              <dt className="text-muted-foreground">{field.label}</dt>
-              <dd className="min-h-4 truncate text-foreground">{field.value}</dd>
-            </div>
-          ))}
-        </dl>
+    <li
+      aria-label={view.accessibilityLabel}
+      className="flex flex-col gap-2 rounded-xl border border-border/80 bg-card p-3"
+    >
+      <div className="flex gap-3">
+        {view.asFile ? (
+          <a
+            {...(opens === null ? {} : { href: opens, download: file.name })}
+            aria-label={`Download ${name}`}
+            aria-disabled={opens === null}
+            className={cn(
+              "flex size-16 shrink-0 flex-col items-center justify-center gap-1 border border-border/80 px-1 text-muted-foreground",
+              OPENS,
+            )}
+          >
+            <FileIcon aria-hidden className="size-5" />
+            <span className="w-full truncate text-center text-3xs">{name}</span>
+          </a>
+        ) : src === null ? (
+          <span className="block size-16 shrink-0 rounded-lg border border-border/80 bg-muted" />
+        ) : (
+          <button
+            type="button"
+            aria-label={`Open ${name}`}
+            onClick={() =>
+              openExpandedImagePreview(props.previewKey, {
+                images: [{ src: opens ?? src, name, mimeType: file.mimeType }],
+                index: 0,
+              })
+            }
+            className="block size-16 shrink-0 cursor-zoom-in overflow-hidden rounded-lg border border-border/80 outline-none ring-ring focus-visible:ring-2 focus-visible:ring-inset"
+          >
+            <AttachmentImage
+              name={file.name}
+              mimeType={view.picture.mimeType}
+              src={src}
+              alt={name}
+              loading="lazy"
+              decoding="async"
+              className="block size-full object-cover object-top"
+            />
+          </button>
+        )}
+        <div className="flex min-w-0 flex-1 items-start gap-3">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <p className="line-clamp-2 text-sm font-medium text-foreground">
+              {view.vendor ?? name}
+            </p>
+            <p className="text-xs text-muted-foreground">{view.details}</p>
+          </div>
+          <div className="flex shrink-0 flex-col items-end gap-1">
+            {view.amount === null ? null : (
+              <p className="text-base font-semibold text-foreground tabular-nums">{view.amount}</p>
+            )}
+            <Badge variant={PILL[view.tone]}>
+              {duplicate ? m(AVALON_BILL_COMPARE.possible) : view.label}
+            </Badge>
+          </div>
+        </div>
+      </div>
+      <div className="flex min-w-0 flex-col gap-1.5 sm:ps-19">
+        {duplicate ? <p className="text-xs text-foreground">{view.label}</p> : null}
+        {view.compare === null ? null : <Compare compare={view.compare} />}
         {view.currencyNote === null ? null : (
           <p className="text-xs text-muted-foreground">{view.currencyNote}</p>
         )}
         {view.mailLine === null ? null : (
           <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{view.mailLine}</p>
         )}
-        <p className="min-h-4 text-xs text-muted-foreground">{note}</p>
+        {note === null ? null : <p className="text-xs text-muted-foreground">{note}</p>}
         {props.problem === null ? null : (
           <p role="alert" className="text-xs text-destructive-foreground">
             {props.problem}
           </p>
         )}
-        <div className="flex min-h-7 flex-wrap items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1.5">
           {actions.map((action) => {
             const label = labelFor(action);
             return (
               <Button
                 key={action}
-                size="xs"
-                variant={action === "addAnyway" || action === "fix" ? "outline" : "ghost"}
+                size={action === "keep" ? "sm" : "xs"}
+                variant={
+                  action === "keep"
+                    ? "default"
+                    : action === "addAnyway" || action === "fix"
+                      ? "outline"
+                      : "ghost"
+                }
                 disabled={props.busy && CHANGES.has(action)}
+                aria-busy={action === "keep" && props.keeping}
                 aria-label={`${label}: ${view.name}`}
                 onClick={() => props.onAction(view, action)}
               >
@@ -459,3 +491,51 @@ const BillRow = memo(function BillRow(props: {
     </li>
   );
 });
+
+/** This bill beside the one it looks like: what differs is marked, not only coloured. */
+function Compare(props: { readonly compare: AvalonBillCompare }) {
+  const m = useMessages();
+  const { compare } = props;
+  return (
+    <table className="w-full table-fixed rounded-lg bg-muted/50 text-xs">
+      <thead>
+        <tr className="text-start text-muted-foreground">
+          <th scope="col" className="w-1/4 px-2 pt-1.5" />
+          <th scope="col" className="truncate px-2 pt-1.5 text-start font-medium">
+            {m(AVALON_BILL_COMPARE.thisBill)}
+          </th>
+          <th scope="col" className="truncate px-2 pt-1.5 text-start font-medium">
+            {compare.key ?? m(AVALON_BILL_COMPARE.anotherBill)}
+          </th>
+          <th scope="col" className="w-8 pt-1.5" />
+        </tr>
+      </thead>
+      <tbody>
+        {compare.rows.map((row) => {
+          const Mark = row.same ? EqualIcon : EqualNotIcon;
+          return (
+            <tr key={row.key} className={row.same ? "text-foreground" : "font-medium"}>
+              <th scope="row" className="px-2 py-1 text-start font-normal text-muted-foreground">
+                {row.label}
+              </th>
+              <td className="px-2 py-1 tabular-nums [overflow-wrap:anywhere]">{row.mine}</td>
+              <td className="px-2 py-1 tabular-nums [overflow-wrap:anywhere]">{row.other}</td>
+              <td className="pe-2">
+                <Mark
+                  role="img"
+                  aria-label={m(
+                    row.same ? AVALON_BILL_COMPARE.same : AVALON_BILL_COMPARE.different,
+                  )}
+                  className={cn(
+                    "size-3.5",
+                    row.same ? "text-muted-foreground" : "text-warning-foreground",
+                  )}
+                />
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}

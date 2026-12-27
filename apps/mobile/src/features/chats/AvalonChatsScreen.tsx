@@ -88,6 +88,7 @@ import {
   avalonChatsSettleAfterHours,
   avalonRoomLine,
   AVALON_CHATS_PIN,
+  AVALON_CHATS_SECTIONS,
   AVALON_CHATS_UNREAD,
   avalonChatListRowMarksUnread,
   avalonChatsSettledLine,
@@ -106,6 +107,7 @@ import {
   type AvalonDirectory,
   type AvalonInboxScreenState,
 } from "@t3tools/client-runtime/avalon/avalonScreenState";
+import { cn } from "../../lib/cn";
 import { useNowMinuteMs } from "../../lib/clock";
 import { avalonUndelivered } from "@t3tools/client-runtime/avalon/avalonOutbox";
 import { avalonClient } from "./state/avalonClient";
@@ -689,7 +691,10 @@ type AvalonChatsItem =
       readonly status?: AvalonThreadStatus;
       readonly stalledReason?: string;
     }
+  | { readonly type: "section"; readonly name: keyof typeof AVALON_CHATS_SECTIONS }
   | { readonly type: "settled"; readonly count: number };
+
+const UP_SECTIONS = ["mainDesk", "activeBreakouts", "teamChats"] as const;
 
 const NOBODY_KEPT: ReadonlySet<AvalonChatId> = new Set();
 
@@ -810,10 +815,14 @@ function AvalonChatsFoldedList(props: {
     };
   };
   // Search the same inbox rows, including collapsed conversations, not work records.
+  const upSections = UP_SECTIONS.filter((name) => sections[name].length > 0);
   const items: ReadonlyArray<AvalonChatsItem> = filter
     ? avalonChatListMatches(fold, filter.orgId, filter.words).map(chat)
     : [
-        ...[...sections.mainDesk, ...sections.activeBreakouts, ...sections.teamChats].map(chat),
+        ...upSections.flatMap((name): ReadonlyArray<AvalonChatsItem> => [
+          ...(upSections.length > 1 ? [{ type: "section" as const, name }] : []),
+          ...sections[name].map(chat),
+        ]),
         ...(sections.settled.length === 0
           ? []
           : [
@@ -853,11 +862,28 @@ function AvalonChatsFoldedList(props: {
             props.foot
           )
         }
-        keyExtractor={(item) => (item.type === "chat" ? item.row.chat.chatId : "settled")}
+        keyExtractor={(item) =>
+          item.type === "chat"
+            ? item.row.chat.chatId
+            : item.type === "section"
+              ? `section:${item.name}`
+              : "settled"
+        }
         getItemType={(item) => item.type}
         estimatedItemSize={64}
         recycleItems
         renderItem={({ item, index }) => {
+          if (item.type === "section")
+            return (
+              <View className={cn("px-5 pb-1", index === 0 ? "pt-2" : "pt-4")}>
+                <Text
+                  accessibilityRole="header"
+                  className="text-xs font-t3-semibold text-foreground-muted"
+                >
+                  {m(AVALON_CHATS_SECTIONS[item.name])}
+                </Text>
+              </View>
+            );
           if (item.type === "settled")
             return (
               <Pressable
