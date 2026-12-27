@@ -26,7 +26,6 @@ import {
   avalonConnectionDraft,
   avalonCompanyMail,
   avalonRuleMailboxes,
-  avalonCompanyMailLine,
   avalonConnectionStatus,
   avalonMailNeedingSignIn,
   avalonServiceLine,
@@ -698,12 +697,6 @@ describe("Connections, grouped", () => {
       { connectionId: "c1", name: "accounts@studio.example" },
     ]);
     expect(avalonCompanyMail(all).map((one) => one.connectionId)).toEqual(["c2", "c1", "c3"]);
-    expect(avalonCompanyMailLine(broken)).toEqual({
-      text: "Microsoft · needs sign-in",
-      problem: true,
-    });
-    expect(avalonCompanyMailLine(fine)).toEqual({ text: "Google", problem: false });
-    expect(avalonCompanyMailLine(paused)).toEqual({ text: "Google · paused", problem: false });
   });
 
   it("offers only the services not connected yet, mail left out, the custom server last", () => {

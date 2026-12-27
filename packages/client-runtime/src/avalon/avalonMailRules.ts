@@ -296,7 +296,7 @@ export function avalonMailRuleMailboxName(
 }
 
 /** The rule's lead from the reader's leads, else as the host names it: a teammate reads no leads. */
-const leadOf = (
+export const avalonMailRuleLeadOf = (
   leads: ReadonlyArray<AvalonMailRuleLead>,
   rule: Pick<AvalonMailRule, "agentId" | "lead">,
 ): AvalonMailRuleLead | null =>
@@ -362,7 +362,7 @@ export function avalonMailRuleState(
       needsLead: false,
     };
   }
-  const lead = leadOf(options.leads, rule);
+  const lead = avalonMailRuleLeadOf(options.leads, rule);
   const needsLead = rule.pausedWhy === "agent" || lead === null || isRetired(lead);
   const why = copy.pausedWhy;
   const detail =
@@ -381,7 +381,7 @@ export function avalonMailRuleState(
 const leadName = (
   leads: ReadonlyArray<AvalonMailRuleLead>,
   rule: Pick<AvalonMailRule, "agentId" | "lead">,
-) => leadOf(leads, rule)?.name ?? AVALON_MAIL_RULES.goneLead;
+) => avalonMailRuleLeadOf(leads, rule)?.name ?? AVALON_MAIL_RULES.goneLead;
 
 export interface AvalonMailRuleRowView {
   readonly ruleId: string;
@@ -437,12 +437,10 @@ export function avalonMailRuleRowView(
   };
 }
 
-/** Every company mailbox's rules as one list: what waits for you, what runs, what is paused. */
+/** Every company mailbox's rules as one list: what waits for you, then the rest, each with its switch. */
 export const AVALON_MAIL_RULE_LIST = {
   waiting: "Waiting for you",
-  on: "Turned on",
-  paused: "Paused",
-  hide: "Hide",
+  rules: "Rules",
   search: "Search rules",
   /** A search box only once the list is long enough to need one. */
   searchFrom: 10,
@@ -453,8 +451,8 @@ export const AVALON_MAIL_RULE_LIST = {
 } as const;
 
 /**
- * The list split three ways, keeping only rules with every typed word in what they match, what
- * they ask, their lead or their mailbox. A rule changed outside Avalon stays in its state's group.
+ * The list split in two, keeping only rules with every typed word in what they match, what they
+ * ask, their lead or their mailbox. A paused rule keeps its place, so its switch never moves it.
  */
 export function avalonMailRuleList(
   rules: ReadonlyArray<AvalonMailRule>,
@@ -465,8 +463,7 @@ export function avalonMailRuleList(
   },
 ): {
   readonly waiting: ReadonlyArray<AvalonMailRule>;
-  readonly on: ReadonlyArray<AvalonMailRule>;
-  readonly paused: ReadonlyArray<AvalonMailRule>;
+  readonly rules: ReadonlyArray<AvalonMailRule>;
   readonly shown: number;
 } {
   const words = options.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -484,8 +481,7 @@ export function avalonMailRuleList(
   });
   return {
     waiting: kept.filter((rule) => rule.state === "proposed"),
-    on: kept.filter((rule) => rule.state === "on"),
-    paused: kept.filter((rule) => rule.state === "paused"),
+    rules: kept.filter((rule) => rule.state === "on" || rule.state === "paused"),
     shown: kept.filter((rule) => rule.state !== "removed").length,
   };
 }
@@ -517,7 +513,7 @@ export function avalonMailRulePageView(
   const copy = AVALON_MAIL_RULES;
   const words = options.words ?? {};
   const match = rule.wordingChanged ? null : rule.match;
-  const lead = leadOf(options.leads, rule);
+  const lead = avalonMailRuleLeadOf(options.leads, rule);
   const facts = [
     { label: copy.facts.mailbox, value: options.mailbox },
     ...(match === null
@@ -654,6 +650,22 @@ export function avalonMailRuleActions(
       limitsOn && can.setLimit && canRun && (rule.state === "on" || rule.state === "paused"),
     update: can.update && sound && (rule.state === "on" || rule.state === "paused"),
   };
+}
+
+/** A rule's one switch on the list, or null where a tap couldn't turn it on or off. */
+export const avalonMailRuleSwitch = (
+  actions: Pick<AvalonMailRuleActions, "pause" | "resume">,
+): { readonly on: boolean } | null =>
+  actions.pause ? { on: true } : actions.resume ? { on: false } : null;
+
+/** Why a rule isn't running, on the list: only what a person didn't just do themselves. */
+export function avalonMailRuleRowNote(
+  rule: Pick<AvalonMailRule, "state" | "pausedWhy">,
+  state: AvalonMailRuleStateView,
+  actions: Pick<AvalonMailRuleActions, "update" | "remove">,
+): string | null {
+  if (state.tone === "error") return actions.update || actions.remove ? state.detail : null;
+  return rule.state === "paused" && rule.pausedWhy !== "person" ? state.detail : null;
 }
 
 export type AvalonMailRulesBlock =

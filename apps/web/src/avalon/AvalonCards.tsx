@@ -198,6 +198,7 @@ import { useAvalonOwnerLevelKnown } from "./useAvalonOwnerLevel";
 import { useAvalonBillCardKeep } from "./useAvalonBills";
 import { useOpenPublished } from "./engine/engineSettingsDraft";
 import { useNowMinuteMs } from "./useAvalonClock";
+import { useCopyToClipboard, writeTextToClipboard } from "../hooks/useCopyToClipboard";
 import { cn, randomUUID } from "../lib/utils";
 import { useAtomCommand } from "../state/use-atom-command";
 import { Button } from "../components/ui/button";
@@ -650,12 +651,10 @@ function AvalonDocCard(props: {
   const [sending, setSending] = useState(false);
   const [copying, setCopying] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const copy = (text: string) => {
-    void navigator.clipboard.writeText(text).then(
-      () => toastManager.add({ type: "success", title: AVALON_DOCS.textCopied }),
-      () => undefined,
-    );
-  };
+  const { copyToClipboard: copy } = useCopyToClipboard({
+    onCopy: () => toastManager.add({ type: "success", title: AVALON_DOCS.textCopied }),
+    onError: () => setProblem(AVALON_DOCS.copyFailed),
+  });
   // A long draft's card holds its opening: Copy text takes the whole of that version. The
   // clipboard gets a pending item within the press, as Safari copies only inside one.
   const copyDraft = (shown: AvalonDocCardDraftView) => {
@@ -682,7 +681,7 @@ function AvalonDocCard(props: {
     });
     const written =
       typeof ClipboardItem === "undefined"
-        ? text.then((whole) => navigator.clipboard.writeText(whole))
+        ? text.then((whole) => writeTextToClipboard(whole))
         : navigator.clipboard.write([
             new ClipboardItem({
               "text/plain": text.then((whole) => new Blob([whole], { type: "text/plain" })),

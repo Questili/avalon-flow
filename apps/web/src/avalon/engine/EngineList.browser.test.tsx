@@ -208,6 +208,26 @@ describe("EngineList views", () => {
     document.documentElement.classList.remove("dark");
   });
 
+  it("keeps a table's amounts and menus in reach where it has little room on a wide screen", async () => {
+    await page.viewport(1440, 900);
+    const shown = (width: number) => (
+      <div style={{ width }}>
+        <Screen view={AVALON_ENGINE_SAMPLES.taskBoard} />
+      </div>
+    );
+    await using screen = await render(shown(420));
+    await screen.getByRole("button", { name: /View:.*Board/ }).click();
+    await page.getByRole("menuitemradio", { name: "Table" }).click();
+    await expect.element(screen.getByRole("table")).toBeVisible();
+    const surface = screen.getByRole("table").element().parentElement!;
+    const cut = () => surface.scrollWidth - surface.clientWidth;
+    expect(cut()).toBe(0);
+    await screen.rerender(shown(760));
+    await expect
+      .poll(() => cut() <= 0 || getComputedStyle(surface).overflowX === "auto")
+      .toBe(true);
+  });
+
   it("puts a calendar's day in order of time, and says each time", async () => {
     const at = new Map([
       ["tasks:1", "2026-12-24T14:00"],

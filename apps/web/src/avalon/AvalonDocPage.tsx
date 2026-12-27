@@ -92,6 +92,7 @@ import { Skeleton } from "../components/ui/skeleton";
 import { Textarea } from "../components/ui/textarea";
 import { toastManager } from "../components/ui/toast";
 import { hasDesktopWindowChrome } from "./avalonDesktopWindow";
+import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { useRenderedAppearance } from "../hooks/useTheme";
 import {
   getRenderablePatch,
@@ -327,18 +328,20 @@ export function AvalonDocPage(
     props.onOpenRecord(to.key);
   };
 
-  const copyLink = (section: string | null) => {
-    void navigator.clipboard.writeText(props.linkTo(section)).then(
-      () => toastManager.add({ type: "success", title: AVALON_DOCS.copied }),
-      () => setProblem("Couldn't copy the link."),
-    );
-  };
-  const copyText = (markdown: string) => {
-    void navigator.clipboard.writeText(avalonDocCopyText(markdown)).then(
-      () => toastManager.add({ type: "success", title: AVALON_DOCS.textCopied }),
-      () => setProblem(AVALON_DOCS.copyFailed),
-    );
-  };
+  const { copyToClipboard } = useCopyToClipboard<{ readonly done: string; readonly not: string }>({
+    onCopy: ({ done }) => toastManager.add({ type: "success", title: done }),
+    onError: (_, { not }) => setProblem(not),
+  });
+  const copyLink = (section: string | null) =>
+    copyToClipboard(props.linkTo(section), {
+      done: AVALON_DOCS.copied,
+      not: "Couldn't copy the link.",
+    });
+  const copyText = (markdown: string) =>
+    copyToClipboard(avalonDocCopyText(markdown), {
+      done: AVALON_DOCS.textCopied,
+      not: AVALON_DOCS.copyFailed,
+    });
 
   const ownBack =
     inPane && comparing === undefined ? null : (

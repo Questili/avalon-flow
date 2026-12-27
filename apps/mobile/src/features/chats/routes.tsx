@@ -35,7 +35,9 @@ import {
 import { AvalonConnectionScreen } from "./connections/AvalonConnectionScreen";
 import { AvalonConnectionServiceScreen } from "./connections/AvalonConnectionServiceScreen";
 import { AvalonConnectionsScreen } from "./connections/AvalonConnectionsScreen";
-import { AvalonMailRuleScreen, AvalonMailRulesScreen } from "./connections/AvalonMailRules";
+import { AvalonMailRuleFormScreen } from "./connections/AvalonMailRuleForm";
+import { AvalonMailRuleScreen } from "./connections/AvalonMailRulePage";
+import { AvalonMailRulesScreen } from "./connections/AvalonMailRules";
 import { AvalonMyMailboxScreen } from "./connections/AvalonMyMailboxScreen";
 import {
   AvalonOwnConnectionAddScreen,
@@ -317,6 +319,10 @@ export const AVALON_SCREENS = {
     screen: AvalonMailRuleScreen,
     linking: "kin/:environmentId/:orgId/connections/:connectionId/rules/:ruleId",
     options: pageRoute({ title: "Mail rule" }),
+  }),
+  AvalonMailRuleForm: createNativeStackScreen({
+    screen: AvalonMailRuleFormScreen,
+    options: sheetRoute({ detent: "full", android: "fullScreen" }),
   }),
   // Full sheets, so the keyboard never covers the key being pasted.
   AvalonConnectionAdd: createNativeStackScreen({

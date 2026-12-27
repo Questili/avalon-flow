@@ -5,16 +5,10 @@ import {
   avalonFreeSpaceLine,
   avalonHostFailed,
   avalonHostPageView,
-  avalonHostTroubleCardView,
-  avalonHostWhen,
   avalonRetryLine,
-  type AvalonHostFailingView,
   type AvalonHostSpaceView,
 } from "@t3tools/client-runtime/avalon/avalonHostCare";
-import {
-  avalonHostStatusView,
-  type AvalonHostStatusControl,
-} from "@t3tools/client-runtime/avalon/avalonHostStatus";
+import { avalonHostButtons } from "@t3tools/client-runtime/avalon/avalonHostActions";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, AvalonOrgId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -24,11 +18,7 @@ import { useState } from "react";
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
 import { useAtomCommand } from "../../state/use-atom-command";
-import {
-  AvalonHostTroubleCard,
-  avalonTroubleMainAction,
-  type AvalonHostTapDone,
-} from "../AvalonHostTroubleCard";
+import { AvalonHostTroubleCard, type AvalonHostTapDone } from "../AvalonHostTroubleCard";
 import { avalonClient, refreshAvalonHost } from "../avalonClient";
 import { useNowMinuteMs } from "../useAvalonClock";
 import {
@@ -137,28 +127,19 @@ function HostPage(props: { readonly environmentId: EnvironmentId; readonly orgId
         canRetry: view.canRetry,
       }
     : null;
-  const spaceShown = view.space !== null && view.space.level !== "ok";
-  // One problem, one button: a trouble's card has it first, then its Status row, then its section.
-  // The Space section always has its own, as it draws the problem itself.
-  const byCard = new Set<AvalonHostStatusControl>(canAct ? cardControls(view.failing, now) : []);
-  const offered = new Set(byCard).add("free_space");
-  if (view.failing.length > 0) offered.add("retry");
-  const byStatus = new Set(
-    avalonHostStatusView(areas ?? [], now, can, undefined, spaceShown).rows.flatMap((row) =>
-      row.control === null || offered.has(row.control) ? [] : [row.control],
-    ),
-  );
-  // An open trouble says what to do next, so the Agents section never adds its own Try again.
-  const inSection = (control: AvalonHostStatusControl) =>
-    !byCard.has(control) &&
-    !byStatus.has(control) &&
-    !(control === "retry" && view.failing.length > 0);
+  const { offered, inSection } = avalonHostButtons({
+    view,
+    rows: areas ?? [],
+    now,
+    can,
+    cards: "first",
+  });
   return (
     <AvalonSettingsPage>
       <AvalonHostStatusPart
         {...props}
         notices={status.notices ?? []}
-        spaceShown={spaceShown}
+        space={view.space}
         offered={offered}
         can={can}
         taps={{
@@ -266,19 +247,6 @@ function HostPage(props: { readonly environmentId: EnvironmentId; readonly orgId
       </AvalonSettingsSection>
     </AvalonSettingsPage>
   );
-}
-
-/** The page's own controls that the trouble cards on it lead with. */
-function* cardControls(
-  failing: ReadonlyArray<AvalonHostFailingView>,
-  now: number,
-): Generator<AvalonHostStatusControl> {
-  for (const { widget } of failing) {
-    const view = avalonHostTroubleCardView(widget, avalonHostWhen(now));
-    const action = view === null ? undefined : avalonTroubleMainAction(view.actions)?.action;
-    if (action === "free_space" || action === "retry" || action === "back_up") yield action;
-    if (action === "open_connection") yield "open_connections";
-  }
 }
 
 function TapButton(props: {

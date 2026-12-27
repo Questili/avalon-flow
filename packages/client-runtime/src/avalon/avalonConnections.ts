@@ -1391,7 +1391,6 @@ export const AVALON_MY_MAILBOX_COPY = {
   loadFailed: msg("Couldn't load your mailbox"),
   teammatesTitle: msg("Teammates' mailboxes"),
   teammatesFooter: msg("You see each address, never the mail in it."),
-  teammateNeedsSignIn: msg("Needs signing in again"),
   /** Whose a connected mailbox is, said beside it. */
   companys: msg("Company account"),
   yours: msg("Yours"),
@@ -1505,7 +1504,6 @@ export const AVALON_CONNECTIONS_LIST = {
       )}`,
     ),
   fewerMail: msg("Show fewer"),
-  needsSignIn: msg("needs sign-in"),
   mailWork: msg("What agents do with company mail"),
   mailRulesDetail: msg("What agents do when certain mail arrives"),
   bankDetail: msg("Alerts become bank transactions"),
@@ -1555,23 +1553,6 @@ export const avalonRuleMailboxes = (connections: ReadonlyArray<AvalonConnection>
       ? [{ connectionId: one.connectionId, name: one.accountLabel ?? one.label }]
       : [],
   );
-
-/** A company mail account's line: its provider, then what is wrong, if anything. */
-export function avalonCompanyMailLine(
-  connection: AvalonConnection,
-  resolve: M = mSource,
-): {
-  readonly text: string;
-  readonly problem: boolean;
-} {
-  const provider = avalonConnectionProvider(connection);
-  const status = avalonConnectionStatus(connection, resolve);
-  if (connection.state === "needs_sign_in" && !connection.paused)
-    return { text: `${provider} · ${resolve(AVALON_CONNECTIONS_LIST.needsSignIn)}`, problem: true };
-  return status.tone === "ok"
-    ? { text: provider, problem: false }
-    : { text: `${provider} · ${status.label.toLowerCase()}`, problem: status.tone === "error" };
-}
 
 /**
  * Services the Add a service list offers: those not connected yet by name, and the custom

@@ -44,6 +44,8 @@ import {
   avalonMailRuleState,
   avalonMailRuleWhatShort,
   avalonMailRuleList,
+  avalonMailRuleRowNote,
+  avalonMailRuleSwitch,
 } from "./avalonMailRules.ts";
 
 const ORG = "org_01JDCX7M4T3F9QZ8N2RVK6WB5H" as AvalonOrgId;
@@ -1848,21 +1850,51 @@ describe("avalonMailRuleList: every mailbox's rules as one list", () => {
   const mailboxName = (id: string) =>
     id === "box_2" ? "press@studio.example" : "hello@studio.example";
 
-  it("puts what waits first, then what runs, then what is paused", () => {
+  it("puts what waits first, and keeps a paused rule in its place among the rest", () => {
     const list = avalonMailRuleList(rules, { query: "", leads: LEADS, mailboxName });
-    expect([ids(list.waiting), ids(list.on), ids(list.paused), list.shown]).toEqual([
+    expect([ids(list.waiting), ids(list.rules), list.shown]).toEqual([
       ["r3"],
-      ["r1", "r4"],
-      ["r2"],
+      ["r1", "r2", "r4"],
       4,
     ]);
   });
 
   it("keeps only rules with every typed word, in what they ask or their mailbox", () => {
     expect(
-      ids(avalonMailRuleList(rules, { query: "PRESS kit", leads: LEADS, mailboxName }).on),
+      ids(avalonMailRuleList(rules, { query: "PRESS kit", leads: LEADS, mailboxName }).rules),
     ).toEqual(["r1"]);
     const byMailbox = avalonMailRuleList(rules, { query: "press@", leads: LEADS, mailboxName });
-    expect([ids(byMailbox.on), byMailbox.shown]).toEqual([["r4"], 1]);
+    expect([ids(byMailbox.rules), byMailbox.shown]).toEqual([["r4"], 1]);
+  });
+});
+
+describe("a rule's row: one switch, and why it is off when nobody here switched it", () => {
+  const row = (overrides: Partial<AvalonMailRule>, may = true) => {
+    const rule = makeRule(overrides);
+    const actions = {
+      pause: may && rule.state === "on",
+      resume: may && rule.state === "paused",
+      update: may,
+      remove: may,
+    };
+    return [
+      avalonMailRuleSwitch(actions),
+      avalonMailRuleRowNote(rule, avalonMailRuleState(rule, { leads: LEADS }), actions),
+    ];
+  };
+
+  it("switches what may be paused or resumed, and nothing else", () => {
+    expect(row({})).toEqual([{ on: true }, null]);
+    expect(row({ state: "paused", pausedWhy: "person" })).toEqual([{ on: false }, null]);
+    expect(row({ state: "proposed" })).toEqual([null, null]);
+    expect(row({}, false)).toEqual([null, null]);
+  });
+
+  it("says why Avalon paused it, and what is wrong only to someone who can fix it", () => {
+    expect(row({ state: "paused", pausedWhy: "mailbox" })[1]).toBe(
+      "Paused because this mailbox was disconnected.",
+    );
+    expect(row({ wordingChanged: true })[1]).toMatch(/changed outside/);
+    expect(row({ wordingChanged: true }, false)[1]).toBeNull();
   });
 });

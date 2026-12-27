@@ -261,11 +261,16 @@ const teammates = (mailboxes: ReadonlyArray<typeof zoya>, orgId = "org-1") => (
   </AppAtomRegistryProvider>
 );
 
+const disconnectFrom = async (name: string) => {
+  await userEvent.click(page.getByRole("button", { name: `More for ${name}` }));
+  await userEvent.click(page.getByRole("menuitem", { name: "Disconnect" }));
+};
+
 describe("Teammates' mailboxes", () => {
   it("asks before disconnecting, naming whose, and disconnects only on the yes", async () => {
     setup(null);
     await using _screen = await render(teammates([zoya]));
-    await userEvent.click(page.getByRole("button", { name: "Disconnect" }));
+    await disconnectFrom("Zoya");
     const confirm = page.getByRole("alertdialog");
     await expect
       .element(confirm.getByText("Disconnect Zoya's mailbox, zoya@ambermill.example?"))
@@ -276,7 +281,7 @@ describe("Teammates' mailboxes", () => {
     expect(host.removedTheirs).toEqual([]);
 
     host.lost = true;
-    await userEvent.click(page.getByRole("button", { name: "Disconnect" }));
+    await disconnectFrom("Zoya");
     await userEvent.click(confirm.getByRole("button", { name: "Disconnect" }));
     await expect
       .element(page.getByRole("alert"))
@@ -286,7 +291,7 @@ describe("Teammates' mailboxes", () => {
 
     host.lost = false;
     await expect.element(confirm).not.toBeInTheDocument();
-    await userEvent.click(page.getByRole("button", { name: "Disconnect" }));
+    await disconnectFrom("Zoya");
     await userEvent.click(confirm.getByRole("button", { name: "Disconnect" }));
     await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
     expect(host.removedTheirs).toEqual(["conn-zoya"]);
@@ -297,7 +302,7 @@ describe("Teammates' mailboxes", () => {
     await using view = await render(teammates([zoya, arjun]));
     const confirm = page.getByRole("alertdialog");
     const ask = async () => {
-      await userEvent.click(page.getByRole("button", { name: "Disconnect" }).first());
+      await disconnectFrom("Zoya");
       await expect
         .element(confirm.getByText("Disconnect Zoya's mailbox", { exact: false }))
         .toBeVisible();
@@ -331,13 +336,13 @@ describe("Teammates' mailboxes", () => {
     setup(null);
     await using _screen = await render(teammates([zoya]));
     const yes = page.getByRole("alertdialog").getByRole("button", { name: "Disconnect" });
-    await userEvent.click(page.getByRole("button", { name: "Disconnect" }));
+    await disconnectFrom("Zoya");
     await userEvent.dblClick(yes);
     await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
     expect(host.removedTheirs).toEqual(["conn-zoya"]);
 
     // Both presses before the screen draws again.
-    await userEvent.click(page.getByRole("button", { name: "Disconnect" }));
+    await disconnectFrom("Zoya");
     const button = yes.element() as HTMLButtonElement;
     button.click();
     button.click();

@@ -54,6 +54,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonChatWorking";
 import { useAvalonSendHoldNow } from "@t3tools/client-runtime/avalon/react/avalonSendHold";
 import { avalonNowMs } from "@t3tools/client-runtime/avalon/avalonNow";
+import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
 import {
   avalonAgentAvatar,
   avalonChatPinned,
@@ -125,6 +126,7 @@ import { useSidebar } from "../components/ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../components/ui/tooltip";
 import { Spinner } from "../components/ui/spinner";
 import { hasDesktopWindowChrome } from "./avalonDesktopWindow";
+import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { cn } from "../lib/utils";
 import { AVALON_TOUCH_HIT } from "./avalonTouchHit";
 import { useAvalonChatCovered } from "./avalonChatCovered";
@@ -662,7 +664,7 @@ function AvalonChatStateView(props: {
 function AvalonGoneDraft(props: { readonly draftKey: string }) {
   const gt = useGT();
   const text = useAtomValue(avalonDraftAtom(props.draftKey));
-  const [copied, setCopied] = useState(false);
+  const { copyToClipboard, isCopied: copied } = useCopyToClipboard();
   if (text.trim() === "") return null;
   return (
     <EmptyContent>
@@ -672,11 +674,7 @@ function AvalonGoneDraft(props: { readonly draftKey: string }) {
           {text}
         </p>
         <div className="flex gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}
-          >
+          <Button size="sm" variant="outline" onClick={() => copyToClipboard(text)}>
             {copied ? gt`Copied` : gt({ context: "button: copy unsent text" })`Copy`}
           </Button>
           <Button size="sm" variant="ghost" onClick={() => clearAvalonDraft(props.draftKey)}>
@@ -720,6 +718,12 @@ function AvalonChatFeed(props: {
   const previewKey = avalonPreviewKey(draftKey);
   const gt = useGT();
   const lineWords = useMessages();
+  const takeBackFailed = () =>
+    toastManager.add({
+      type: "error",
+      title: lineWords(AVALON_SCREEN_COPY.takeBackFailed),
+      description: lineWords(AVALON_SCREEN_COPY.takeBackFailedDetail),
+    });
   // This person's last send here, from the box, an intro prompt or Retry: the composer's Stop waits on it.
   const [sentAt, setSentAt] = useState<number | null>(null);
   const members = session.group?.members ?? session.summary?.members ?? [];
@@ -1186,7 +1190,7 @@ function AvalonChatFeed(props: {
             replyQuote={quoteOf(item.entry.replyTo)}
             onEdit={() =>
               void avalonOutbox.discard(item.entry.clientMessageId).then((body) => {
-                if (body === null) return;
+                if (body === null) return void takeBackFailed();
                 avalonLocalPreviews.forget(item.entry.clientMessageId);
                 restoreDraft(draftKey, body);
                 composerRef.current?.focus();
@@ -1194,7 +1198,7 @@ function AvalonChatFeed(props: {
             }
             onDiscard={(canUndo) =>
               void avalonOutbox.discard(item.entry.clientMessageId).then((body) => {
-                if (body === null) return;
+                if (body === null) return void takeBackFailed();
                 avalonLocalPreviews.forget(item.entry.clientMessageId);
                 if (!canUndo) return;
                 const toast = toastManager.add({

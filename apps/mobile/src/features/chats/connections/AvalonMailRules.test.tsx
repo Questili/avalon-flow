@@ -191,7 +191,7 @@ vi.mock("../components/AvalonWorkPieces", () => ({
   AvalonWorkLoading: () => <p>Loading</p>,
 }));
 
-import { AvalonMailRuleScreen } from "./AvalonMailRules";
+import { AvalonMailRuleScreen } from "./AvalonMailRulePage";
 
 const RUN_NOW_ON = "Runs it once on the newest mail it matches, even past its monthly limit.";
 const RUN_NOW_OFF = "Runs it once on the newest mail it matches.";

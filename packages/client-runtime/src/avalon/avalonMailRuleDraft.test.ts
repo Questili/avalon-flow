@@ -2,6 +2,7 @@ import {
   AvalonChatError,
   type AvalonAgentId,
   type AvalonChatId,
+  type AvalonConnection,
   type AvalonMailRule,
   type AvalonMailRuleCreateInput,
   type AvalonMailRuleUpdateInput,
@@ -17,13 +18,12 @@ import {
   avalonMailRuleCreateSend,
   avalonMailRuleDraftCheck,
   avalonMailRuleDraftOf,
-  avalonMailRuleEditOffered,
   avalonMailRuleEmptyDraft,
+  avalonMailRuleMailboxOff,
   avalonMailRuleNewOffered,
   avalonMailRuleUpdateSend,
   type AvalonMailRuleDraft,
 } from "./avalonMailRuleDraft.ts";
-import { AVALON_MAIL_RULES } from "./avalonMailRules.ts";
 
 const orgId = "org_1" as AvalonOrgId;
 const filled = (overrides: Partial<AvalonMailRuleDraft> = {}): AvalonMailRuleDraft => ({
@@ -171,33 +171,21 @@ describe("avalonMailRuleCreateSend: the lead's chat, then the rule with the form
 });
 
 describe("avalonMailRuleNewOffered: where New rule shows", () => {
-  it("shows on a mailbox's page, and on every mailbox's list only with a mailbox that is on", () => {
-    expect(avalonMailRuleNewOffered({ connectionId: "conn_mail" })).toBe(true);
+  it("says why a mailbox's own page has none, by what turns it back on", () => {
+    const off = (state: AvalonConnection["state"], paused = false) =>
+      avalonMailRuleMailboxOff({ state, paused });
+    expect(off("active")).toBeNull();
+    expect(off("active", true)).toContain("Resume it");
+    expect(off("needs_sign_in", true)).toContain("Sign in again");
+    expect(off("error")).toContain("Reconnect it");
+  });
+
+  it("shows only with a mailbox that is on", () => {
     expect(
       avalonMailRuleNewOffered({ mailboxes: [{ connectionId: "conn_a", name: "a@ours.example" }] }),
     ).toBe(true);
     expect(avalonMailRuleNewOffered({ mailboxes: [] })).toBe(false);
     expect(avalonMailRuleNewOffered({})).toBe(false);
-  });
-
-  it("offers Edit where New rule shows, and on every mailbox's list only for a rule on a mailbox that is on", () => {
-    const rule = { connectionId: "conn_a" };
-    expect(avalonMailRuleEditOffered(rule, { connectionId: "conn_a" })).toBe(true);
-    expect(
-      avalonMailRuleEditOffered(rule, {
-        mailboxes: [{ connectionId: "conn_a", name: "a@ours.example" }],
-      }),
-    ).toBe(true);
-    expect(
-      avalonMailRuleEditOffered(rule, {
-        mailboxes: [{ connectionId: "conn_b", name: "b@ours.example" }],
-      }),
-    ).toBe(false);
-    expect(avalonMailRuleEditOffered(rule, { mailboxes: [] })).toBe(false);
-  });
-
-  it("the phone, which has no New rule, never names it in its empty list", () => {
-    expect(`${AVALON_MAIL_RULES.emptyTitle}. ${AVALON_MAIL_RULES.empty}`).not.toMatch(/New rule/i);
   });
 });
 

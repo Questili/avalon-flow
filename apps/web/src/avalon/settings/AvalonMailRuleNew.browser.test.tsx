@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 
+import { avalonMailRuleMailboxOff } from "@t3tools/client-runtime/avalon/avalonMailRuleDraft";
 import { render } from "../../../test/render";
 import { avalonDraftAtom, avalonDraftKey } from "../avalonDraft";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry";
@@ -119,9 +120,11 @@ function setup(leads: typeof host.leads = [{ agentId: "agent_finance", name: "Le
   host.reread();
 }
 
+const ON = [{ connectionId: "conn_mail", name: "accounts@example.org" }];
+
 const screen = () => (
   <AppAtomRegistryProvider>
-    <AvalonMailRuleNew {...target} connectionId="conn_mail" />
+    <AvalonMailRuleNew {...target} connectionId="conn_mail" mailboxes={ON} />
   </AppAtomRegistryProvider>
 );
 
@@ -144,7 +147,7 @@ describe("AvalonMailRuleNew: Settings' New rule", () => {
       avalonDraftKey(target.environmentId, target.orgId, "chat_direct"),
     );
     appAtomRegistry.set(draft, "Unfinished direct message");
-    await page.getByRole("button", { name: "Draft a mail rule" }).click();
+    await page.getByRole("button", { name: "Ask an agent for a rule" }).click();
     await page.getByRole("combobox", { name: "Agent" }).click();
     await page.getByRole("option", { name: "Ops" }).click();
     await userEvent.fill(page.getByLabelText("Your request"), "Propose a rule to flag invoices.");
@@ -178,7 +181,12 @@ describe("AvalonMailRuleNew: Settings' New rule", () => {
     await userEvent.fill(page.getByLabelText("From"), "billing@junipercold.example");
     await userEvent.fill(page.getByLabelText("Subject has"), "Invoice");
     await page.getByText("Only mail with a file").click();
+    await expect
+      .element(page.getByText("Newsletters and other automated mail"))
+      .not.toBeInTheDocument();
+    await page.getByRole("button", { name: "More filters" }).click();
     await page.getByText("Newsletters and other automated mail").click();
+    await expect.element(page.getByRole("button", { name: "More filters · 1 on" })).toBeVisible();
     await userEvent.fill(page.getByLabelText("What the agent does"), "File the bill.");
     await expect.element(page.getByLabelText("Monthly limit")).not.toBeInTheDocument();
     await page.getByRole("button", { name: "Turn on" }).click();
@@ -270,7 +278,12 @@ describe("AvalonMailRuleNew: Settings' New rule", () => {
     setup();
     const rules = () => (
       <AppAtomRegistryProvider>
-        <AvalonMailRulesBlock {...target} connectionId="conn_mail" onOpen={() => {}} />
+        <AvalonMailRulesBlock
+          {...target}
+          connectionId="conn_mail"
+          mailboxes={ON}
+          onOpen={() => {}}
+        />
       </AppAtomRegistryProvider>
     );
     {
@@ -288,6 +301,25 @@ describe("AvalonMailRuleNew: Settings' New rule", () => {
         ),
       )
       .toBeVisible();
+  });
+
+  it("a paused mailbox's own page offers no new rule, and says to resume it", async () => {
+    setup();
+    await using _view = await render(
+      <AppAtomRegistryProvider>
+        <AvalonMailRulesBlock
+          {...target}
+          connectionId="conn_mail"
+          mailboxes={[]}
+          mailboxOff={avalonMailRuleMailboxOff({ state: "active", paused: true })}
+          onOpen={() => {}}
+        />
+      </AppAtomRegistryProvider>,
+    );
+    await expect
+      .element(page.getByText("This mailbox is paused. Resume it to make a rule."))
+      .toBeVisible();
+    expect(page.getByRole("button", { name: /New rule|Ask an agent/ }).elements()).toEqual([]);
   });
 
   it("an empty list of every mailbox's rules with no mailbox on doesn't point to New rule", async () => {
@@ -387,34 +419,13 @@ describe("AvalonMailRuleEdit: a rule's Edit", () => {
     await expect.element(page.getByRole("dialog", { name: "Edit mail rule" })).toBeVisible();
   });
 
-  it("shows on a rule's row as New rule does: on every mailbox's list only while its mailbox is on", async () => {
+  it("names the agent it keeps", async () => {
     setup();
-    host.rules = [rule];
-    const rules = (mailboxes: ReadonlyArray<{ connectionId: string; name: string }>) => (
-      <AppAtomRegistryProvider>
-        <AvalonMailRulesBlock {...target} mailboxes={mailboxes} onOpen={() => {}} />
-      </AppAtomRegistryProvider>
-    );
-    {
-      await using _view = await render(
-        rules([{ connectionId: "conn_mail", name: "accounts@ours.example" }]),
-      );
-      await page.getByRole("button", { name: "Edit" }).click();
-      await expect.element(page.getByRole("dialog", { name: "Edit mail rule" })).toBeVisible();
-    }
-    {
-      await using _view = await render(rules([]));
-      await expect.element(page.getByText("Ledger: File the bill.")).toBeVisible();
-      await expect.element(page.getByRole("button", { name: "Edit" })).not.toBeInTheDocument();
-    }
-    host.allowed = false;
-    await using _view = await render(
-      <AppAtomRegistryProvider>
-        <AvalonMailRulesBlock {...target} connectionId="conn_mail" onOpen={() => {}} />
-      </AppAtomRegistryProvider>,
-    );
-    await expect.element(page.getByText("Ledger: File the bill.")).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+    await using _view = await render(edit());
+    await page.getByRole("button", { name: "Edit" }).click();
+    await expect
+      .element(page.getByRole("dialog", { name: "Edit mail rule" }).getByText("Ledger"))
+      .toBeVisible();
   });
 
   it("omits known_biller from the picker and marks an existing stored rule as unable to run", async () => {
@@ -425,9 +436,14 @@ describe("AvalonMailRuleEdit: a rule's Edit", () => {
       match: { from: [], subjectHas: [], withFile: null, classes: ["known_biller"] },
     } as unknown as AvalonMailRule;
     host.rules = [retiredRule];
-    await using _view = await render(
+    const view = await render(
       <AppAtomRegistryProvider>
-        <AvalonMailRulesBlock {...target} connectionId="conn_mail" onOpen={() => {}} />
+        <AvalonMailRulesBlock
+          {...target}
+          connectionId="conn_mail"
+          mailboxes={ON}
+          onOpen={() => {}}
+        />
       </AppAtomRegistryProvider>,
     );
     await expect.element(page.getByText("This rule can't run")).toBeVisible();
@@ -436,12 +452,20 @@ describe("AvalonMailRuleEdit: a rule's Edit", () => {
       .toBeVisible();
 
     await page.getByRole("button", { name: "New rule" }).click();
+    await page.getByRole("button", { name: "More filters" }).click();
     await expect.element(page.getByText("Mail from a known contact")).toBeVisible();
     await expect
       .element(page.getByText("Mail from a sender whose bill was filed before"))
       .not.toBeInTheDocument();
     await page.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(page.getByLabelText("From")).not.toBeInTheDocument();
+    await view.unmount();
 
+    await using _edit = await render(
+      <AppAtomRegistryProvider>
+        <AvalonMailRuleEdit {...target} rule={retiredRule} />
+      </AppAtomRegistryProvider>,
+    );
     await page.getByRole("button", { name: "Edit" }).click();
     await expect
       .element(page.getByText("Mail from a sender whose bill was filed before"))

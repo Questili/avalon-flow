@@ -6,22 +6,25 @@ import { avalonVersionsLikeLive } from "@t3tools/client-runtime/avalon/engine/go
 import { formatAvalonWhen, type AvalonEngineVersion } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
+import { View } from "react-native";
 
-import { ListActionRow } from "../../../../components/ui/ListActionRow";
+import { AppText as Text } from "../../../../components/ui/AppText";
+import { Button } from "../../../../components/ui/Button";
 import { ListRowLayout } from "../../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../../components/ui/ListSection";
 import { Notice } from "../../../../components/ui/Notice";
-import { AvalonStatusChip } from "../../components/AvalonStatusChip";
+import { AvalonTimelineRail } from "../../components/AvalonManageMarks";
+import { AvalonBadge } from "../../components/AvalonMarks";
 import { avalonHaptics } from "../../avalonHaptics";
 import type { AvalonWorkTarget } from "../../state/useAvalonWork";
 import { engineLocale } from "../enginePage";
 import { EngineGovernLooks } from "./EngineGovernLooks";
-import { GovernBullets, GovernGap, GovernNotice } from "./EngineGovernParts";
+import { GovernGap, GovernNotice } from "./EngineGovernParts";
 import { EngineNewerReady } from "./EngineNewerReady";
 import { governBlocked } from "./governState";
 import type { useAvalonEngineVersions } from "./useAvalonEngineGovern";
 
-const SAYS_SHOWN = 3;
+const SAYS_SHOWN = 2;
 
 /** Every version of a Space, newest first, who put each live and when, and the way back to one. */
 export function EngineGovernVersions(props: {
@@ -97,36 +100,43 @@ export function EngineGovernVersions(props: {
           <ListRowLayout label={gt`No versions yet.`} disabled />
         </ListSection>
       ) : (
-        all.map((one) => (
-          <VersionCard
-            key={one.version}
-            version={one}
-            likeLive={like.has(one.version)}
-            locale={locale}
-            blocked={blocked || live === undefined}
-            loading={going === one.version}
-            // Why the last try changed nothing, for an owner who left, or another one.
-            refused={
-              problem === null && !busy && versions.value.refused?.version === one.version
-                ? versions.value.refused.say
-                : null
-            }
-            onGoBack={() => {
-              if (live !== undefined)
-                void run(
-                  one.version,
-                  live.version,
-                  m(AVALON_ENGINE_CHANGE_COPY.wentBack(one.version)),
-                );
-            }}
-          />
-        ))
+        <ListSection>
+          {all.map((one, at) => (
+            <VersionStop
+              key={one.version}
+              first={at === 0}
+              last={at === all.length - 1}
+              version={one}
+              likeLive={like.has(one.version)}
+              locale={locale}
+              blocked={blocked || live === undefined}
+              loading={going === one.version}
+              // Why the last try changed nothing, for an owner who left, or another one.
+              refused={
+                problem === null && !busy && versions.value.refused?.version === one.version
+                  ? versions.value.refused.say
+                  : null
+              }
+              onGoBack={() => {
+                if (live !== undefined)
+                  void run(
+                    one.version,
+                    live.version,
+                    m(AVALON_ENGINE_CHANGE_COPY.wentBack(one.version)),
+                  );
+              }}
+            />
+          ))}
+        </ListSection>
       )}
     </>
   );
 }
 
-function VersionCard(props: {
+/** One stop on the line of versions, newest at the top, the live one filled in. */
+function VersionStop(props: {
+  readonly first: boolean;
+  readonly last: boolean;
   readonly version: AvalonEngineVersion;
   readonly likeLive: boolean;
   readonly locale: string;
@@ -146,46 +156,67 @@ function VersionCard(props: {
   const shownSays = expanded ? one.says : one.says.slice(0, SAYS_SHOWN);
 
   return (
-    <ListSection
-      title={gt`Version ${{ version: one.version }}`}
-      {...(one.live
-        ? {
-            trailing: (
-              <AvalonStatusChip
-                tone="success"
-                label={gt({ context: "badge, the version people use now" })`Live`}
+    <View className="flex-row gap-3 px-4">
+      <AvalonTimelineRail first={props.first} last={props.last} filled={one.live} />
+      <View className="min-w-0 flex-1 gap-1.5 py-3">
+        <View className="flex-row flex-wrap items-center gap-2">
+          <Text accessibilityRole="header" textRole="body" className="font-t3-medium">
+            {gt`Version ${{ version: one.version }}`}
+          </Text>
+          {one.live ? (
+            <AvalonBadge
+              tone="ok"
+              label={gt({ context: "badge, the version people use now" })`Live`}
+            />
+          ) : null}
+        </View>
+        <Text textRole="footnote" className="text-foreground-muted">
+          {`${one.by.name} · ${when}`}
+        </Text>
+        {one.backTo === undefined ? null : (
+          <Text textRole="footnote">{m(AVALON_ENGINE_CHANGE_COPY.wentBack(one.backTo))}</Text>
+        )}
+        {one.why === undefined ? null : <Text textRole="footnote">{one.why}</Text>}
+        {shownSays.map((line) => (
+          <Text key={line} textRole="footnote" className="text-foreground-muted">
+            {`• ${line}`}
+          </Text>
+        ))}
+        {props.refused === null ? null : (
+          <Text textRole="footnote" className="text-warning-foreground">
+            {props.refused}
+          </Text>
+        )}
+        {one.live || !props.likeLive ? null : (
+          <Text textRole="footnote" className="text-foreground-muted">
+            {m(AVALON_ENGINE_CHANGE_COPY.sameAsLive)}
+          </Text>
+        )}
+        {rest <= 0 && (one.live || props.likeLive) ? null : (
+          <View className="flex-row flex-wrap items-center gap-2 pt-1">
+            {one.live || props.likeLive ? null : (
+              <Button
+                size="compact"
+                tone="outline"
+                icon="arrow.uturn.backward"
+                label={m(AVALON_ENGINE_CHANGE_COPY.goOn)}
+                accessibilityLabel={m(AVALON_ENGINE_CHANGE_COPY.goBack(one.version))}
+                disabled={props.blocked}
+                loading={props.loading}
+                onPress={props.onGoBack}
               />
-            ),
-          }
-        : {})}
-    >
-      <ListRowLayout label={gt`Published by ${{ name: one.by.name }}`} description={when} />
-      {one.backTo === undefined ? null : (
-        <ListRowLayout label={m(AVALON_ENGINE_CHANGE_COPY.wentBack(one.backTo))} />
-      )}
-      {one.why === undefined ? null : <ListRowLayout label={one.why} />}
-      {shownSays.length === 0 ? null : <GovernBullets lines={shownSays} />}
-      {rest <= 0 ? null : (
-        <ListActionRow
-          tone="accent"
-          icon={expanded ? "chevron.up" : "chevron.down"}
-          label={expanded ? gt`Show less` : gt`Show ${{ count: rest }} more`}
-          onPress={() => setExpanded(!expanded)}
-        />
-      )}
-      {props.refused === null ? null : <ListRowLayout label={props.refused} />}
-      {one.live ? null : props.likeLive ? (
-        <ListRowLayout label={m(AVALON_ENGINE_CHANGE_COPY.sameAsLive)} disabled />
-      ) : (
-        <ListActionRow
-          tone="accent"
-          icon="arrow.uturn.backward"
-          label={m(AVALON_ENGINE_CHANGE_COPY.goBack(one.version))}
-          disabled={props.blocked}
-          loading={props.loading}
-          onPress={props.onGoBack}
-        />
-      )}
-    </ListSection>
+            )}
+            {rest <= 0 ? null : (
+              <Button
+                size="compact"
+                tone="text"
+                label={expanded ? gt`Show less` : gt`Show ${{ count: rest }} more`}
+                onPress={() => setExpanded(!expanded)}
+              />
+            )}
+          </View>
+        )}
+      </View>
+    </View>
   );
 }

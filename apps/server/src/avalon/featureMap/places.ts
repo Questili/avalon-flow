@@ -1302,7 +1302,8 @@ export const AVALON_PLACES = [
     "phone": [
       "SettingsAvalon",
       "AvalonMailRules",
-      "AvalonMailRule"
+      "AvalonMailRule",
+      "AvalonMailRuleForm"
     ],
     "roles": {
       "owner": "both",
@@ -1310,7 +1311,7 @@ export const AVALON_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "On the web, New rule is on a single company mailbox's page, not the combined Rules list. On the phone, request a rule from an agent. The lead proposes a card in the asker's direct chat; only that person's Turn on makes the rule. Runs post in that chat. Connections' Mail rules row says how many wait and opens every company mailbox's rules: waiting, turned on, and paused folded, searchable once long, with Edit on the web (keeping its lead, chat and runs), Pause, Resume, Remove, Preview, Run now, Change limit and its last 30 days, and rules removed in the last 30 days read-only. A mailbox's own page lists its rules too. A teammate sees none of it.",
+    "note": "New rule, on a company mailbox's page and on the list of every mailbox's rules, asks three things in order: When (which mail), Agent, Do. Ask an agent for a rule has the lead propose a card in the asker's direct chat instead; only that person's Turn on makes the rule. Runs post in that chat. Connections' Mail rules row says how many wait and opens every company mailbox's rules: waiting, then the rest with an on/off switch each, searchable once long. A rule's page has Edit (keeping its lead, chat and runs), Pause, Resume, Remove, Preview, Run now, Change limit and its last 30 days; rules removed in the last 30 days read-only. A mailbox's own page lists its rules too. A teammate sees none of it.",
     "form": false
   },
   {

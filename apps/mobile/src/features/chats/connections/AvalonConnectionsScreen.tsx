@@ -1,4 +1,12 @@
 import { AVALON_OFFLINE_PAGE } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { avalonFeedViewer } from "@t3tools/client-runtime/avalon/avalonChatFeed";
+import {
+  AVALON_CONNECTION_SEGMENTS,
+  AVALON_CONNECTION_SEGMENTS_COPY as SEGMENTS,
+  avalonBrokenSegments,
+  avalonConnectionDot,
+  type AvalonConnectionSegment,
+} from "@t3tools/client-runtime/avalon/avalonConnectionSegments";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
@@ -6,9 +14,7 @@ import {
   AVALON_CONNECTIONS_COPY as COPY,
   AVALON_CONNECTIONS_LIST as LIST,
   AVALON_MAIL_COPY as MAIL,
-  AVALON_MY_MAILBOX_COPY,
   avalonCompanyMail,
-  avalonCompanyMailLine,
   avalonMailNeedingSignIn,
   avalonConnectionProvider,
   avalonIsMailConnection,
@@ -18,6 +24,7 @@ import {
 import type { AvalonConnection } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
+import { useState } from "react";
 import { View } from "react-native";
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
@@ -32,6 +39,7 @@ import { AvalonScrollView } from "../components/AvalonScrollView";
 import { AvalonLoadFailed } from "../components/AvalonLoadFailed";
 import { AvalonWorkStaleNotice } from "../components/AvalonWorkPieces";
 import { avalonClient } from "../state/avalonClient";
+import { avalonOwnerLevelAtom } from "../state/avalonChatOnly";
 import { avalonReadDisplay } from "../state/avalonFormLatch";
 import { useAvalonHostAt } from "../state/useAvalonHost";
 import {
@@ -41,20 +49,37 @@ import {
   type AvalonConnectionsTarget,
 } from "./avalonConnectionTarget";
 import { AvalonVisualHosts } from "../AvalonVisualHosts";
-import { avalonConnectionBrandKind } from "@t3tools/client-runtime/avalon/avalonConnectionBrand";
-import { AvalonConnectionIcon } from "./AvalonConnectionIcon";
+import { AvalonSegmentedControl } from "../components/AvalonSegmentedControl";
+import { AvalonConnectionMark } from "./AvalonConnectionItem";
+import { AvalonMyConnections, AvalonMyMailboxPage } from "./AvalonMyMailboxScreen";
 import { AvalonOtherConnections } from "./AvalonConnectionServiceScreen";
 import { AvalonTeammatesConnectionsSection } from "./AvalonOwnConnections";
 import { useMessages } from "gt-react-native";
 
-/** Settings → Connections: the owner's connections; one opens as its record. */
+/** Settings → Connections: the company's, the reader's own and teammates', a segment each. */
 export function AvalonConnectionsScreen({ route }: StaticScreenProps<AvalonConnectionsParams>) {
   const m = useMessages();
   const target = decodeConnectionsTarget(route.params);
   return target === null ? (
     <AvalonConnectionsMissing title={m(COPY.title)} />
   ) : (
-    <ConnectionsList params={route.params} target={target} />
+    <Connections params={route.params} target={target} />
+  );
+}
+
+/** A link opens this route for anyone, so it asks again what Settings asks before it leads here. */
+function Connections(props: {
+  readonly params: AvalonConnectionsParams;
+  readonly target: AvalonConnectionsTarget;
+}) {
+  const { environmentId } = props.target;
+  // The owner level, or a teammate handed `connections`, as the host gates `avalon.connections.add`.
+  const manages = useAtomValue(avalonClient.connectionAdd.permissionAtom(environmentId));
+  const ownerLevel = useAtomValue(avalonOwnerLevelAtom(environmentId));
+  return manages || ownerLevel ? (
+    <ConnectionsList {...props} />
+  ) : (
+    <AvalonMyMailboxPage {...props} />
   );
 }
 
@@ -65,30 +90,22 @@ function ConnectionRow(props: {
   const m = useMessages();
   const { connection } = props;
   const status = avalonConnectionStatus(connection, m);
-  const brand = avalonConnectionBrandKind(connection.preset);
-  const useBrandIcon =
-    brand !== null && status.tone !== "error" && status.tone !== "attention" && !connection.paused;
   return (
     <ListRow
-      {...(useBrandIcon
-        ? { leading: <AvalonConnectionIcon service={brand} /> }
-        : {
-            icon:
-              status.tone === "error"
-                ? "exclamationmark.triangle"
-                : status.tone === "attention"
-                  ? "exclamationmark.circle"
-                  : connection.paused
-                    ? "pause"
-                    : "link",
-          })}
+      leading={
+        <AvalonConnectionMark
+          service={connection.preset}
+          label={connection.label}
+          dot={avalonConnectionDot(connection)}
+        />
+      }
       label={connection.accountLabel ?? connection.label}
       description={
         avalonIsMailConnection(connection)
-          ? avalonCompanyMailLine(connection, m).text
+          ? avalonConnectionProvider(connection)
           : [avalonConnectionProvider(connection), status.detail].join(" · ")
       }
-      detail={status.label}
+      {...(status.tone === "ok" ? {} : { detail: status.label })}
       onPress={props.onPress}
     />
   );
@@ -109,7 +126,8 @@ function ConnectionsList(props: {
   const result = useAtomValue(listAtom);
   const reload = useAtomRefresh(listAtom);
   const view = Option.getOrNull(AsyncResult.value(result));
-  const link = avalonHostLink(useAvalonHostAt(target.environmentId));
+  const host = useAvalonHostAt(target.environmentId);
+  const link = avalonHostLink(host);
   const display = avalonReadDisplay({
     hasData: view !== null,
     failed: AsyncResult.isFailure(result),
@@ -132,6 +150,32 @@ function ConnectionsList(props: {
       connectionId: connection.connectionId,
     });
 
+  const [segment, setSegment] = useState<AvalonConnectionSegment>("company");
+  const mine = Option.getOrNull(
+    AsyncResult.value(
+      useAtomValue(
+        avalonClient.myMailbox({
+          environmentId: target.environmentId,
+          input: { orgId: target.orgId },
+        }),
+      ),
+    ),
+  );
+  const me = avalonFeedViewer(
+    host._tag === "host" && host.probe._tag === "ready" ? host.probe.orgs : null,
+    target.orgId,
+  ).personId;
+  const broken = avalonBrokenSegments(view, mine, me);
+  const team =
+    view === null ? null : (
+      <AvalonTeammatesConnectionsSection
+        target={target}
+        mailboxes={view.mailboxes ?? []}
+        connections={view.theirs ?? []}
+        me={me}
+      />
+    );
+
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar title={m(COPY.title)} onBack={() => navigation.goBack()} />
@@ -141,35 +185,26 @@ function ConnectionsList(props: {
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
         >
-          {firstStopped === undefined ? null : (
-            <Notice
-              tone="danger"
-              message={
-                stopped.length === 1
-                  ? `${LIST.stopped(firstStopped.accountLabel ?? firstStopped.label, m)}. ${m(LIST.stoppedDetail)}`
-                  : `${LIST.stoppedSeveral(stopped.length, m)}. ${m(LIST.stoppedSeveralDetail)}`
-              }
-              {...(stopped.length === 1
+          <AvalonSegmentedControl
+            options={AVALON_CONNECTION_SEGMENTS.map((one) => {
+              const label = m(one.label);
+              return broken.has(one.segment)
                 ? {
-                    action: {
-                      label: m(COPY.signInAgain),
-                      onPress: () => openConnection(firstStopped),
-                    },
+                    value: one.segment,
+                    label: `${label} •`,
+                    accessibilityLabel: SEGMENTS.needsAttention(label, m),
                   }
-                : {})}
-            />
-          )}
-          <ListSection>
-            <ListRow
-              icon="envelope"
-              label={m(AVALON_MY_MAILBOX_COPY.title)}
-              onPress={() => navigation.navigate("AvalonMyMailbox", route.params)}
-            />
-          </ListSection>
+                : { value: one.segment, label };
+            })}
+            selected={segment}
+            onSelect={setSegment}
+          />
           {display.kind === "ready" && display.stale ? (
             <AvalonWorkStaleNotice environmentId={target.environmentId} onRetry={reload} />
           ) : null}
-          {view === null ? (
+          {segment === "mine" ? (
+            <AvalonMyConnections params={props.params} target={target} />
+          ) : view === null ? (
             display.kind === "failed" ? (
               <AvalonLoadFailed title={m(COPY.loadFailed)} cause={result} onRetry={reload} />
             ) : display.kind === "offline" ? (
@@ -181,6 +216,8 @@ function ConnectionsList(props: {
             ) : (
               <AppActivityIndicator />
             )
+          ) : segment === "team" ? (
+            team
           ) : view.connections.length === 0 ? (
             <>
               <EmptyState variant="plain" title={m(COPY.emptyTitle)} detail={m(COPY.emptyDetail)} />
@@ -190,6 +227,24 @@ function ConnectionsList(props: {
             </>
           ) : (
             <>
+              {firstStopped === undefined ? null : (
+                <Notice
+                  tone="danger"
+                  message={
+                    stopped.length === 1
+                      ? `${LIST.stopped(firstStopped.accountLabel ?? firstStopped.label, m)}. ${m(LIST.stoppedDetail)}`
+                      : `${LIST.stoppedSeveral(stopped.length, m)}. ${m(LIST.stoppedSeveralDetail)}`
+                  }
+                  {...(stopped.length === 1
+                    ? {
+                        action: {
+                          label: m(COPY.signInAgain),
+                          onPress: () => openConnection(firstStopped),
+                        },
+                      }
+                    : {})}
+                />
+              )}
               {[
                 { key: "mail", title: m(LIST.companyMail), list: mail },
                 { key: "other", title: m(MAIL.otherServices), list: others },
@@ -215,11 +270,12 @@ function ConnectionsList(props: {
               </ListSection>
             </>
           )}
-          {view?.theirs === undefined ? null : (
-            <AvalonTeammatesConnectionsSection target={target} connections={view.theirs} />
+          {segment !== "company" ? null : (
+            <>
+              <AvalonOtherConnections params={props.params} target={target} />
+              <AvalonVisualHosts environmentId={target.environmentId} orgId={target.orgId} />
+            </>
           )}
-          <AvalonOtherConnections params={props.params} target={target} />
-          <AvalonVisualHosts environmentId={target.environmentId} orgId={target.orgId} />
         </AvalonScrollView>
       </ScreenContent>
     </View>

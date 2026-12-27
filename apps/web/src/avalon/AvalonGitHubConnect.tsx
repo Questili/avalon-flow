@@ -1,7 +1,6 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import {
   createAvalonGitHubActions,
-  createAvalonGitHubRepoActions,
   createAvalonGitHubAppRepoActions,
   createAvalonGitHubAppSetupActions,
   createAvalonGitHubHookActions,
@@ -13,33 +12,35 @@ import {
   AVALON_GITHUB_COPY as COPY,
   AVALON_GITHUB_GUARD_COPY as GUARD,
   AVALON_GITHUB_INSTANT_COPY as INSTANT,
-  type AvalonGitHubGuardOutcome,
   AVALON_GITHUB_WATCH_COPY as WATCH,
   avalonGitHubAccountRepos,
   avalonGitHubAccountRows,
   avalonGitHubAccountsHint,
   avalonGitHubAgentsView,
   avalonGitHubGuardAction,
-  avalonGitHubGuardLine,
   avalonGitHubInstantRow,
   avalonGitHubRow,
   avalonGitHubRowDetail,
   avalonGitHubSheet,
-  avalonGitHubTriageAction,
-  avalonGitHubTriageLine,
   avalonGitHubWatchLine,
 } from "@t3tools/client-runtime/avalon/avalonGitHub";
+import {
+  AVALON_GITHUB_VIEW_COPY as VIEW,
+  avalonGitHubProtectAllAsk,
+  avalonGitHubSteps,
+} from "@t3tools/client-runtime/avalon/avalonGitHubView";
 import type { AvalonConnectionTone } from "@t3tools/client-runtime/avalon/avalonConnections";
 import type {
   EnvironmentId,
   AvalonGitHubAppCreateStart,
-  AvalonGitHubRepo,
   AvalonGitHubStatus,
   AvalonOrgId,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
-import { Fragment, type ReactNode, useId, useState } from "react";
+import { useMessages } from "gt-react";
+import { CircleCheckIcon, CircleDashedIcon, CircleXIcon, TriangleAlertIcon } from "lucide-react";
+import { type ReactNode, useId, useState } from "react";
 
 import { Alert, AlertAction, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
@@ -58,10 +59,14 @@ import { Switch } from "../components/ui/switch";
 import { useAtomCommand } from "../state/use-atom-command";
 import { AvalonConfirm } from "./AvalonConfirm";
 import { AvalonConnectionIcon } from "./AvalonConnectionIcon";
-import { makeAvalonGitHubHooks } from "@t3tools/client-runtime/avalon/react/avalonGitHubHooks";
-import { avalonHookApp } from "./avalonHookApp";
 import { avalonClient } from "./avalonClient";
-import { AvalonSettingsDialog } from "./settings/AvalonSettingsControls";
+import { AvalonGitHubConnectDialog, type AvalonGitHubCode } from "./AvalonGitHubConnectDialog";
+import {
+  AvalonGitHubGuardOutcomeNote,
+  AvalonGitHubRepoList,
+  AvalonGitHubTriggers,
+  useAvalonGitHubGuard,
+} from "./AvalonGitHubRepoList";
 import {
   AvalonSettingsEmpty,
   AvalonSettingsLoadFailed,
@@ -111,8 +116,6 @@ function DetailWithActions(props: { readonly detail: ReactNode; readonly actions
   );
 }
 
-type Actions = ReturnType<typeof createAvalonGitHubActions>;
-
 /**
  * Settings → Connections → GitHub, for the owner and co-owners only: one row, which opens
  * GitHub's own page (`onOpen`) once there is more to see than Connect.
@@ -146,7 +149,7 @@ export function AvalonGitHubReposPage(props: {
   const { account, ...target } = props;
   if (!useAvalonOwnerLevel(props.environmentId)) return null;
   return account === null ? (
-    <RepoList {...target} />
+    <AvalonGitHubRepoList {...target} />
   ) : (
     <AccountRepos {...target} account={account} />
   );
@@ -175,6 +178,7 @@ function GitHubSection(props: {
     refresh: reload,
   });
   const [sheet, setSheet] = useState(false);
+  const [code, setCode] = useState<AvalonGitHubCode>({ busy: false, problem: null });
   const [confirming, setConfirming] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const row = status === null ? null : avalonGitHubRow(status);
@@ -187,6 +191,15 @@ function GitHubSection(props: {
         : row.action === "waiting"
           ? COPY.enterCode
           : COPY.connect;
+
+  // The code is on its way before the dialog is drawn, so it opens on it.
+  const getCode = () => {
+    if (code.busy) return;
+    setCode({ busy: true, problem: null });
+    void actions
+      .getCode()
+      .then((outcome) => setCode({ busy: false, problem: outcome.ok ? null : outcome.problem }));
+  };
 
   const accountRow =
     status === null || row === null ? (
@@ -210,6 +223,7 @@ function GitHubSection(props: {
               onClick={() => {
                 setProblem(null);
                 setSheet(true);
+                if (status !== null && avalonGitHubSheet(status).step === "start") getCode();
               }}
             >
               {connectLabel}
@@ -226,6 +240,7 @@ function GitHubSection(props: {
     <>
       {props.page === true ? (
         <AvalonSettingsPage>
+          {status === null ? null : <Checklist status={status} />}
           <AvalonSettingsSection title={COPY.accountTitle} problem={problem}>
             {accountRow}
           </AvalonSettingsSection>
@@ -275,7 +290,13 @@ function GitHubSection(props: {
         </AvalonSettingsSection>
       )}
       {sheet ? (
-        <ConnectDialog status={status} actions={actions} onClose={() => setSheet(false)} />
+        <AvalonGitHubConnectDialog
+          status={status}
+          actions={actions}
+          code={code}
+          onGetCode={getCode}
+          onClose={() => setSheet(false)}
+        />
       ) : null}
       <AvalonConfirm
         ask={
@@ -297,6 +318,37 @@ function GitHubSection(props: {
         onClose={() => setConfirming(false)}
       />
     </>
+  );
+}
+
+const STEP_MARKS = {
+  done: { icon: CircleCheckIcon, tone: "text-success-foreground" },
+  attention: { icon: TriangleAlertIcon, tone: "text-warning-foreground" },
+  failed: { icon: CircleXIcon, tone: "text-destructive-foreground" },
+  off: { icon: CircleDashedIcon, tone: "text-muted-foreground" },
+} as const;
+
+/** What GitHub needs to work fully, and how far it is: Account, App, Installed, Instant events. */
+function Checklist(props: { readonly status: AvalonGitHubStatus }) {
+  const m = useMessages();
+  return (
+    <ul
+      aria-label={m(VIEW.checklist)}
+      className="grid grid-cols-[repeat(auto-fit,minmax(--spacing(32),1fr))] gap-2"
+    >
+      {avalonGitHubSteps(props.status, m).map((step) => {
+        const { icon: Icon, tone } = STEP_MARKS[step.state];
+        return (
+          <li key={step.key} className="flex min-w-0 items-start gap-2 rounded-lg bg-muted/50 p-3">
+            <Icon aria-hidden className={`mt-0.5 size-4 shrink-0 ${tone}`} />
+            <span className="flex min-w-0 flex-col">
+              <span className="text-sm font-medium text-foreground">{step.label}</span>
+              <span className="truncate text-xs text-muted-foreground">{step.word}</span>
+            </span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -341,51 +393,49 @@ function AgentIdentity(props: {
       {rows.length === 0 ? null : (
         <AvalonSettingsSection title={AGENTS.accountsTitle} description={hint ?? undefined}>
           {rows.map((row) => (
-            <Fragment key={row.key}>
-              <AvalonSettingsRow
-                title={<TitleWithStatus title={row.account} tone={row.tone} label={row.label} />}
-                wrap
-                stack="wide"
-                detail={
-                  row.checkAgain !== true || row.action === null ? (
-                    row.detail
-                  ) : (
-                    // The detail sends the owner there first; Check again is what they come back to.
-                    <>
-                      {row.detail}{" "}
-                      <a
-                        href={row.action.url}
-                        target="_blank"
-                        rel="noreferrer noopener"
-                        className="rounded-sm text-foreground underline underline-offset-2 outline-none ring-ring ring-inset focus-visible:ring-2"
-                      >
-                        {row.action.label}
-                      </a>
-                    </>
-                  )
-                }
-                control={
-                  row.checkAgain === true ? (
-                    <CheckAgain environmentId={props.environmentId} orgId={props.orgId} />
-                  ) : row.action === null ? null : (
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      render={<a href={row.action.url} target="_blank" rel="noreferrer noopener" />}
+            <AvalonSettingsRow
+              key={row.key}
+              title={<TitleWithStatus title={row.account} tone={row.tone} label={row.label} />}
+              wrap
+              stack="wide"
+              detail={
+                row.checkAgain !== true || row.action === null ? (
+                  row.detail
+                ) : (
+                  // The detail sends the owner there first; Check again is what they come back to.
+                  <>
+                    {row.detail}{" "}
+                    <a
+                      href={row.action.url}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      className="rounded-sm text-foreground underline underline-offset-2 outline-none ring-ring ring-inset focus-visible:ring-2"
                     >
                       {row.action.label}
-                    </Button>
-                  )
-                }
-              />
-              {row.pickable ? (
-                <AvalonSettingsRow
-                  title={PICK.choose(row.watched)}
-                  openLabel={`${row.account}: ${PICK.choose(row.watched)}`}
-                  onOpen={() => props.onOpenRepos(row.account)}
-                />
-              ) : null}
-            </Fragment>
+                    </a>
+                  </>
+                )
+              }
+              control={
+                row.checkAgain === true ? (
+                  <CheckAgain environmentId={props.environmentId} orgId={props.orgId} />
+                ) : row.action === null ? null : (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    render={<a href={row.action.url} target="_blank" rel="noreferrer noopener" />}
+                  >
+                    {row.action.label}
+                  </Button>
+                )
+              }
+              {...(row.pickable
+                ? {
+                    openLabel: `${row.account}: ${PICK.choose(row.watched)}`,
+                    onOpen: () => props.onOpenRepos(row.account),
+                  }
+                : {})}
+            />
           ))}
         </AvalonSettingsSection>
       )}
@@ -532,6 +582,7 @@ function AppSetUp(props: {
   readonly install: ReactNode;
 }) {
   const { environmentId, orgId, view } = props;
+  const m = useMessages();
   const reload = useAtomRefresh(avalonClient.github({ environmentId, input: { orgId } }));
   const create = useAtomCommand(avalonClient.githubAppCreate, { reportFailure: false });
   const disconnect = useAtomCommand(avalonClient.githubAppDisconnect, { reportFailure: false });
@@ -559,8 +610,13 @@ function AppSetUp(props: {
         stack="wide"
         detail={
           <>
-            {view.detail}
-            {view.setUpLine === null ? null : <span className="mt-1 block">{view.setUpLine}</span>}
+            {view.setUpLine === null ? null : <span className="block">{view.setUpLine}</span>}
+            <details>
+              <summary className="w-fit rounded-sm outline-none ring-ring ring-inset focus-visible:ring-2">
+                {m(VIEW.moreAbout)}
+              </summary>
+              <span className="mt-1 block">{view.detail}</span>
+            </details>
           </>
         }
         control={
@@ -868,6 +924,9 @@ function WatchedRepos(props: {
         openLabel={WATCH.showRepos(watch.repos)}
         onOpen={props.onOpen}
       />
+      <div className="px-4 py-3">
+        <AvalonGitHubTriggers />
+      </div>
       {watch.problem === null ? null : (
         <div className="px-4 py-3">
           <Alert variant="warning">
@@ -883,34 +942,10 @@ function WatchedRepos(props: {
           guard={guard}
         />
       ) : null}
-      <GuardOutcome outcome={guard.outcome} />
+      <AvalonGitHubGuardOutcomeNote outcome={guard.outcome} />
     </>
   );
 }
-
-/** The protection's answer: how many worked, then each repo that didn't and why. */
-function GuardOutcome(props: { readonly outcome: AvalonGitHubGuardOutcome | null }) {
-  const { outcome } = props;
-  if (outcome === null || (outcome.summary === null && outcome.problems.length === 0)) return null;
-  return (
-    <div className="px-4 py-3">
-      <Alert variant={outcome.problems.length === 0 ? "success" : "error"}>
-        <AlertDescription>
-          {outcome.summary === null ? null : <p>{outcome.summary}</p>}
-          {outcome.problems.length === 0 ? null : (
-            <ul className="flex flex-col gap-1">
-              {outcome.problems.map((problem) => (
-                <li key={problem}>{problem}</li>
-              ))}
-            </ul>
-          )}
-        </AlertDescription>
-      </Alert>
-    </div>
-  );
-}
-
-const { useAvalonGitHubGuard } = makeAvalonGitHubHooks(avalonHookApp);
 
 /** "N watched repos have main branches that aren't closed to Avalon's App", what protecting does, and Protect all. */
 function ProtectAll(props: {
@@ -920,6 +955,9 @@ function ProtectAll(props: {
   readonly guard: ReturnType<typeof useAvalonGitHubGuard>;
 }) {
   const { environmentId, orgId, guard } = props;
+  const m = useMessages();
+  // The repos as asked about: a list read again meanwhile never adds one nobody saw.
+  const [asking, setAsking] = useState<ReadonlyArray<string> | null>(null);
   const reposAtom = avalonClient.githubRepos({ environmentId, input: { orgId } });
   const repos = Option.getOrNull(AsyncResult.value(useAtomValue(reposAtom)))?.repos ?? null;
   const open = (repos ?? []).filter((repo) => avalonGitHubGuardAction(repo.guard) === "protect");
@@ -930,360 +968,30 @@ function ProtectAll(props: {
       stack="wide"
       detail={GUARD.truth}
       control={
-        <Button
-          size="xs"
-          variant="outline"
-          disabled={guard.busy || open.length === 0}
-          onClick={() =>
-            guard.run(
-              open.map((repo) => repo.repo),
-              true,
-              true,
-            )
-          }
-        >
-          {GUARD.protectAll}
-        </Button>
+        <>
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={guard.busy || open.length === 0}
+            onClick={() => setAsking(open.map((repo) => repo.repo))}
+          >
+            {GUARD.protectAll}
+          </Button>
+          <AvalonConfirm
+            ask={asking === null ? null : avalonGitHubProtectAllAsk(asking.length, m)}
+            onConfirm={() => {
+              if (asking !== null) guard.run(asking, true, true);
+            }}
+            onClose={() => setAsking(null)}
+          >
+            <ul className="flex flex-col gap-1 text-sm text-foreground">
+              {(asking ?? []).map((repo) => (
+                <li key={repo}>{repo}</li>
+              ))}
+            </ul>
+          </AvalonConfirm>
+        </>
       }
     />
-  );
-}
-
-/**
- * Every repo with its watch switch. A repo with more to change, its main branch or replies to new
- * issues, opens that in its own dialog.
- */
-function RepoList(props: { readonly environmentId: EnvironmentId; readonly orgId: AvalonOrgId }) {
-  const { environmentId, orgId } = props;
-  const [problem, onProblem] = useState<string | null>(null);
-  const [opened, setOpened] = useState<string | null>(null);
-  const reposAtom = avalonClient.githubRepos({ environmentId, input: { orgId } });
-  const result = useAtomValue(reposAtom);
-  const reload = useAtomRefresh(reposAtom);
-  const set = useAtomCommand(avalonClient.githubReposSet, { reportFailure: false });
-  const actions = createAvalonGitHubRepoActions({
-    orgId,
-    set: (input) => set({ environmentId, input }),
-    refresh: reload,
-  });
-  const canChange = useAtomValue(avalonClient.githubReposSet.permissionAtom(environmentId));
-  const repos = Option.getOrNull(AsyncResult.value(result))?.repos ?? null;
-  const settle = (outcome: Awaited<ReturnType<typeof actions.everything>>) =>
-    onProblem(outcome.ok ? null : outcome.problem);
-  if (repos === null)
-    return (
-      <AvalonSettingsPage purpose={WATCH.reposHint}>
-        <AvalonSettingsSection>
-          {AsyncResult.isFailure(result) ? (
-            <AvalonSettingsLoadFailed onRetry={reload}>{WATCH.loadFailed}</AvalonSettingsLoadFailed>
-          ) : (
-            <AvalonSettingsLoading rows={4} />
-          )}
-        </AvalonSettingsSection>
-      </AvalonSettingsPage>
-    );
-  const rows = repos.map((repo) => ({
-    repo,
-    guardAction: avalonGitHubGuardAction(repo.guard),
-    triageAction: avalonGitHubTriageAction(repo, canChange),
-  }));
-  const shown = rows.find((row) => row.repo.repo === opened) ?? null;
-  return (
-    <AvalonSettingsPage
-      purpose={WATCH.reposHint}
-      action={
-        repos.some((repo) => !repo.watched) ? (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              onProblem(null);
-              void actions.everything().then(settle);
-            }}
-          >
-            {WATCH.watchEverything}
-          </Button>
-        ) : undefined
-      }
-    >
-      <AvalonSettingsSection problem={problem}>
-        {repos.length === 0 ? <AvalonSettingsEmpty>{WATCH.noRepos}</AvalonSettingsEmpty> : null}
-        {rows.map(({ repo, guardAction, triageAction }) => {
-          const note = [
-            repo.agentsAs === undefined
-              ? null
-              : repo.agentsAs === "app"
-                ? WATCH.asApp
-                : WATCH.asYou,
-            repo.mentions ? WATCH.mentions : null,
-            avalonGitHubTriageLine(repo),
-            avalonGitHubGuardLine(repo),
-          ]
-            .filter(Boolean)
-            .join(". ");
-          return (
-            <AvalonSettingsRow
-              key={repo.repo}
-              title={repo.repo}
-              wrap
-              detail={note === "" ? undefined : note}
-              status={
-                repo.fork ? (
-                  <AvalonSettingsStatus tone="quiet">{WATCH.fork}</AvalonSettingsStatus>
-                ) : null
-              }
-              control={
-                <Switch
-                  checked={repo.watched}
-                  aria-label={`Watch ${repo.repo}`}
-                  onCheckedChange={(checked) => void actions.watch(repo, checked).then(settle)}
-                />
-              }
-              {...(guardAction === null && triageAction === null
-                ? {}
-                : {
-                    openLabel: `${COPY.open}: ${repo.repo}`,
-                    onOpen: () => setOpened(repo.repo),
-                  })}
-            />
-          );
-        })}
-      </AvalonSettingsSection>
-      {shown === null ? null : (
-        <RepoDialog
-          key={shown.repo.repo}
-          environmentId={environmentId}
-          orgId={orgId}
-          {...shown}
-          onTriage={(on) => actions.triage(shown.repo, on)}
-          onClose={() => setOpened(null)}
-        />
-      )}
-    </AvalonSettingsPage>
-  );
-}
-
-/** One repo's branch protection and new-issue replies; what fails here is said here only. */
-function RepoDialog(props: {
-  readonly environmentId: EnvironmentId;
-  readonly orgId: AvalonOrgId;
-  readonly repo: AvalonGitHubRepo;
-  readonly guardAction: ReturnType<typeof avalonGitHubGuardAction>;
-  readonly triageAction: ReturnType<typeof avalonGitHubTriageAction>;
-  readonly onTriage: (
-    on: boolean,
-  ) => ReturnType<ReturnType<typeof createAvalonGitHubRepoActions>["triage"]>;
-  readonly onClose: () => void;
-}) {
-  const { environmentId, orgId, repo, guardAction, triageAction } = props;
-  const guard = useAvalonGitHubGuard({ environmentId, orgId });
-  const [triageBusy, setTriageBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const runTriage = async (on: boolean) => {
-    if (triageBusy) return;
-    setProblem(null);
-    setTriageBusy(true);
-    const outcome = await props.onTriage(on);
-    setTriageBusy(false);
-    setProblem(outcome.ok ? null : outcome.problem);
-  };
-  return (
-    <AvalonSettingsDialog
-      title={repo.repo}
-      busy={guard.busy || triageBusy}
-      problem={problem}
-      onClose={props.onClose}
-    >
-      <AvalonSettingsSection>
-        {guardAction === null ? null : (
-          <AvalonSettingsRow
-            title={avalonGitHubGuardLine(repo) ?? GUARD.truth}
-            wrap
-            control={
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={guard.busy}
-                onClick={() => guard.run([repo.repo], guardAction === "protect")}
-              >
-                {guardAction === "protect" ? GUARD.protect : GUARD.remove}
-              </Button>
-            }
-          />
-        )}
-        {triageAction === null ? null : (
-          <AvalonSettingsRow
-            title={WATCH.startTriage}
-            wrap
-            control={
-              <Switch
-                checked={triageAction === "stop"}
-                disabled={triageBusy}
-                aria-label={WATCH.startTriage}
-                onCheckedChange={(on) => void runTriage(on)}
-              />
-            }
-          />
-        )}
-      </AvalonSettingsSection>
-      <GuardOutcome outcome={guard.outcome} />
-    </AvalonSettingsDialog>
-  );
-}
-
-function ConnectDialog(props: {
-  readonly status: AvalonGitHubStatus | null;
-  readonly actions: Actions;
-  readonly onClose: () => void;
-}) {
-  const { actions } = props;
-  const step = avalonGitHubSheet(props.status);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [withToken, setWithToken] = useState(false);
-  const [token, setToken] = useState("");
-  const [copied, setCopied] = useState(false);
-  const tokenId = useId();
-
-  const run = async (sent: () => ReturnType<Actions["getCode"]>) => {
-    if (busy) return;
-    setBusy(true);
-    setProblem(null);
-    const outcome = await sent();
-    setBusy(false);
-    if (!outcome.ok) setProblem(outcome.problem);
-    else setToken("");
-  };
-  const close = () => {
-    if (step.step === "code") void actions.cancel();
-    props.onClose();
-  };
-
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open && !busy) close();
-      }}
-    >
-      <DialogPopup className="max-w-lg">
-        <form
-          className="contents"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (step.step !== "start") return;
-            void run(withToken ? () => actions.connectWithToken(token) : actions.getCode);
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>{COPY.sheetTitle}</DialogTitle>
-            <DialogDescription>{COPY.intro}</DialogDescription>
-          </DialogHeader>
-          <DialogPanel>
-            <div className="flex flex-col gap-4">
-              {step.step === "code" ? (
-                <div className="flex flex-col items-center gap-3 py-2 text-center">
-                  <p className="text-sm text-muted-foreground">{COPY.enterCode}</p>
-                  <p
-                    className="font-mono text-3xl font-semibold tracking-widest text-foreground"
-                    aria-label={`Code ${step.code.split("").join(" ")}`}
-                  >
-                    {step.code}
-                  </p>
-                  <div className="flex flex-wrap justify-center gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() =>
-                        void navigator.clipboard.writeText(step.code).then(() => setCopied(true))
-                      }
-                    >
-                      {copied ? COPY.copied : COPY.copy}
-                    </Button>
-                    <Button
-                      type="button"
-                      onClick={() => window.open(step.url, "_blank", "noopener,noreferrer")}
-                    >
-                      {COPY.openGitHub}
-                    </Button>
-                  </div>
-                  <p className="text-xs text-muted-foreground">{COPY.codeHint}</p>
-                  <p className="text-sm text-muted-foreground" aria-live="polite">
-                    {COPY.waiting}
-                  </p>
-                </div>
-              ) : step.step === "done" ? (
-                <p className="text-sm text-foreground" aria-live="polite">
-                  {step.detail}
-                </p>
-              ) : withToken ? (
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor={tokenId}>{COPY.tokenLabel}</Label>
-                  <Input
-                    id={tokenId}
-                    type="password"
-                    value={token}
-                    placeholder={COPY.tokenPlaceholder}
-                    autoComplete="off"
-                    spellCheck={false}
-                    onChange={(event) => setToken(event.target.value)}
-                  />
-                  <p className="text-xs text-muted-foreground">{COPY.tokenHint}</p>
-                </div>
-              ) : null}
-              {step.step === "start" && step.failed !== null && problem === null ? (
-                <Alert variant="error">
-                  <AlertDescription>{step.failed}</AlertDescription>
-                </Alert>
-              ) : null}
-              {problem === null ? null : (
-                <Alert variant="error">
-                  <AlertDescription>{problem}</AlertDescription>
-                </Alert>
-              )}
-              {step.step === "start" ? (
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="ghost"
-                  className="self-start"
-                  disabled={busy}
-                  onClick={() => {
-                    setProblem(null);
-                    setWithToken(!withToken);
-                  }}
-                >
-                  {withToken ? COPY.codeInstead : COPY.tokenInstead}
-                </Button>
-              ) : null}
-            </div>
-          </DialogPanel>
-          <DialogFooter>
-            {step.step === "done" ? (
-              <Button type="button" onClick={props.onClose}>
-                {COPY.done}
-              </Button>
-            ) : (
-              <>
-                <Button type="button" variant="outline" disabled={busy} onClick={close}>
-                  {COPY.cancel}
-                </Button>
-                {step.step === "start" ? (
-                  <Button type="submit" disabled={busy} aria-busy={busy}>
-                    {busy
-                      ? withToken
-                        ? COPY.connecting
-                        : COPY.gettingCode
-                      : withToken
-                        ? COPY.tokenConnect
-                        : COPY.getCode}
-                  </Button>
-                ) : null}
-              </>
-            )}
-          </DialogFooter>
-        </form>
-      </DialogPopup>
-    </Dialog>
   );
 }

@@ -1,9 +1,14 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
-import { avalonFeedViewer } from "@t3tools/client-runtime/avalon/avalonChatFeed";
+import {
+  AVALON_CONNECTION_SEGMENTS_COPY,
+  avalonBrokenFirst,
+  avalonPersonalStatus,
+} from "@t3tools/client-runtime/avalon/avalonConnectionSegments";
 import {
   AVALON_CONNECTIONS_COPY,
+  AVALON_MY_MAILBOX_COPY as MAILBOX,
   avalonConnectionAddCheck,
   avalonConnectionDraft,
   avalonConnectionDraftTyped,
@@ -18,14 +23,17 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonOwnConnections";
 import {
   AvalonConnectionKey,
+  type AvalonConnectionId,
+  type AvalonConnectionsView,
   type AvalonMyMailbox,
   type AvalonOwnKeyConnection,
+  type AvalonPersonId,
   type AvalonPersonKeyConnection,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
-import { useGT, useMessages } from "gt-react-native";
+import { useMessages } from "gt-react-native";
 import { useState, type ReactNode } from "react";
 import { TextInput, View } from "react-native";
 
@@ -43,9 +51,10 @@ import { useAtomCommand } from "../../../state/use-atom-command";
 import { AvalonLoadFailed } from "../components/AvalonLoadFailed";
 import { AvalonScrollView } from "../components/AvalonScrollView";
 import { useAvalonAskBeforeDiscard } from "../components/AvalonWorkPieces";
+import { AVALON_ACTION_ICONS } from "../components/avalonMenus";
 import { avalonClient } from "../state/avalonClient";
+import { AvalonConnectionItem } from "./AvalonConnectionItem";
 import { AvalonServiceMark } from "./AvalonConnectionIcon";
-import { useAvalonHostAt } from "../state/useAvalonHost";
 import {
   decodeConnectionId,
   decodeConnectionsTarget,
@@ -59,8 +68,8 @@ const makeKey = Schema.decodeSync(AvalonConnectionKey);
 type Sent = Promise<AsyncResult.AsyncResult<unknown, unknown>>;
 
 /**
- * Your own connections, under Your mailboxes: each with Replace key (when it has one) and Remove,
- * and Add a connection. Only the person's own; a host from before them shows nothing.
+ * Your own connections, under your own mail: each with Replace key (when it has one) and Remove in
+ * its menu, and Add a connection. Only the person's own; a host from before them shows nothing.
  */
 export function AvalonOwnConnectionsSection(props: {
   readonly params: AvalonConnectionsParams;
@@ -106,37 +115,46 @@ export function AvalonOwnConnectionsSection(props: {
   return (
     <>
       {problem === null ? null : <ErrorBanner message={problem} />}
-      {connections.map((connection) => (
-        <ListSection
-          key={connection.connectionId}
-          title={connection.label}
-          footer={avalonOwnConnectionDetail(connection, m)}
-        >
-          {connection.keyed ? (
-            <ListActionRow
-              tone="accent"
-              label={m(COPY.replaceKey)}
-              loading={busy}
-              onPress={() =>
-                navigation.navigate("AvalonOwnConnectionKey", {
-                  ...props.params,
-                  connectionId: connection.connectionId,
-                })
-              }
-            />
-          ) : null}
-          <ListActionRow
-            tone="danger"
-            label={m(COPY.remove)}
-            loading={busy}
-            onPress={() => confirmRemove(connection)}
-          />
-        </ListSection>
-      ))}
       <ListSection
         title={m(COPY.title)}
         footer={connections.length === 0 ? m(COPY.none) : m(COPY.reads)}
       >
+        {avalonBrokenFirst(connections).map((connection, index) => (
+          <AvalonConnectionItem
+            key={connection.connectionId}
+            service={connection.preset}
+            label={connection.label}
+            description={avalonOwnConnectionDetail(connection, m)}
+            {...avalonPersonalStatus(connection, m)}
+            separated={index > 0}
+            actions={[
+              ...(connection.keyed
+                ? [
+                    {
+                      id: "key",
+                      title: m(COPY.replaceKey),
+                      image: AVALON_ACTION_ICONS.edit,
+                      attributes: { disabled: busy },
+                    },
+                  ]
+                : []),
+              {
+                id: "remove",
+                title: m(COPY.remove),
+                image: AVALON_ACTION_ICONS.remove,
+                attributes: { destructive: true, disabled: busy },
+              },
+            ]}
+            onAction={(action) =>
+              action === "key"
+                ? navigation.navigate("AvalonOwnConnectionKey", {
+                    ...props.params,
+                    connectionId: connection.connectionId,
+                  })
+                : confirmRemove(connection)
+            }
+          />
+        ))}
         <ListActionRow
           tone="accent"
           icon="plus"
@@ -149,12 +167,13 @@ export function AvalonOwnConnectionsSection(props: {
   );
 }
 
-/** The owner level's look at teammates' own connections: whose and which, and Remove. */
+/** Teammates' own mailboxes and connections: whose, which and how each is, and taking one away. */
 export function AvalonTeammatesConnectionsSection(props: {
   readonly target: AvalonConnectionsTarget;
+  readonly mailboxes: NonNullable<AvalonConnectionsView["mailboxes"]>;
   readonly connections: ReadonlyArray<AvalonPersonKeyConnection>;
+  readonly me: AvalonPersonId | null;
 }) {
-  const gt = useGT();
   const m = useMessages();
   const { environmentId, orgId } = props.target;
   const people = useAtomValue(avalonClient.people({ environmentId, input: { orgId } }));
@@ -166,55 +185,117 @@ export function AvalonTeammatesConnectionsSection(props: {
   );
   const remove = useAtomCommand(avalonClient.connectionRemove, { reportFailure: false });
   const [problem, setProblem] = useState<string | null>(null);
-  const host = useAvalonHostAt(environmentId);
-  const me = avalonFeedViewer(
-    host._tag === "host" && host.probe._tag === "ready" ? host.probe.orgs : null,
-    orgId,
-  ).personId;
-  const teammates = props.connections.filter((connection) => connection.personId !== me);
-  if (teammates.length === 0) return null;
-  const run = async (sent: Sent, failed: string) => {
-    const done = await sent;
-    setProblem(AsyncResult.isSuccess(done) ? null : avalonFailureText(done, failed, undefined, m));
-  };
-  const choose = (connection: AvalonPersonKeyConnection) => {
-    const ref = { orgId, connectionId: connection.connectionId };
+  const theirs = <A extends { readonly personId: AvalonPersonId }>(all: ReadonlyArray<A>) =>
+    all.filter((one) => one.personId !== props.me);
+  const mailboxes = avalonBrokenFirst(theirs(props.mailboxes));
+  const connections = avalonBrokenFirst(theirs(props.connections));
+  if (mailboxes.length + connections.length === 0)
+    return (
+      <Text textRole="body" className="px-4 py-6 text-center text-foreground-muted">
+        {m(AVALON_CONNECTION_SEGMENTS_COPY.teamEmpty)}
+      </Text>
+    );
+  const askRemove = (ask: {
+    readonly connectionId: AvalonConnectionId;
+    readonly title: string;
+    readonly detail: string;
+    readonly action: string;
+    readonly failed: string;
+  }) =>
     Dialog.alert(
-      avalonOwnConnectionRemoveTitle(connection.label, m),
-      m(COPY.theirsRemoveDetail),
+      ask.title,
+      ask.detail,
       [
         { text: m(COPY.cancel), style: "cancel" },
         {
-          text: m(COPY.remove),
+          text: ask.action,
           style: "destructive" as const,
-          onPress: () => void run(remove({ environmentId, input: ref }), m(COPY.removeFailed)),
+          onPress: () => {
+            setProblem(null);
+            void remove({ environmentId, input: { orgId, connectionId: ask.connectionId } }).then(
+              (done) =>
+                setProblem(
+                  AsyncResult.isSuccess(done)
+                    ? null
+                    : avalonFailureText(done, ask.failed, undefined, m),
+                ),
+            );
+          },
         },
       ],
       { cancelable: true },
     );
-  };
+  const taking = (title: string) => [
+    {
+      id: "remove",
+      title,
+      image: AVALON_ACTION_ICONS.remove,
+      attributes: { destructive: true },
+    },
+  ];
   return (
     <>
       {problem === null ? null : <ErrorBanner message={problem} />}
-      <ListSection title={m(COPY.teammatesTitle)} footer={m(COPY.teammatesDetail)}>
-        {teammates.map((connection, index) => (
-          <View
-            key={connection.connectionId}
-            className={index === 0 ? undefined : "border-t border-border-subtle"}
-          >
-            <ListActionRow
-              tone="danger"
-              label={gt`Remove ${{ name: connection.label }}`}
+      {mailboxes.length === 0 ? null : (
+        <ListSection title={m(MAILBOX.teammatesTitle)} footer={m(MAILBOX.teammatesFooter)}>
+          {mailboxes.map((mailbox, index) => {
+            const name = names.get(mailbox.personId) ?? null;
+            return (
+              <AvalonConnectionItem
+                key={mailbox.connectionId}
+                service={null}
+                label={name ?? mailbox.account ?? m(MAILBOX.title)}
+                {...(name === null || mailbox.account === null
+                  ? {}
+                  : { description: mailbox.account })}
+                {...avalonPersonalStatus(mailbox, m)}
+                separated={index > 0}
+                actions={taking(m(MAILBOX.disconnect))}
+                onAction={() =>
+                  askRemove({
+                    connectionId: mailbox.connectionId,
+                    title: MAILBOX.disconnectTheirsTitle(null, name, m),
+                    // iOS cuts an alert title after two lines, so the address goes in the message.
+                    detail: [mailbox.account, m(MAILBOX.disconnectTheirsDetail)]
+                      .filter((part) => part !== null)
+                      .join("\n\n"),
+                    action: m(MAILBOX.disconnect),
+                    failed: m(MAILBOX.disconnectFailed),
+                  })
+                }
+              />
+            );
+          })}
+        </ListSection>
+      )}
+      {connections.length === 0 ? null : (
+        <ListSection title={m(COPY.teammatesTitle)} footer={m(COPY.teammatesDetail)}>
+          {connections.map((connection, index) => (
+            <AvalonConnectionItem
+              key={connection.connectionId}
+              service={connection.preset}
+              label={connection.label}
               description={avalonTheirConnectionDetail(
                 connection,
                 names.get(connection.personId) ?? connection.personId,
                 m,
               )}
-              onPress={() => choose(connection)}
+              {...avalonPersonalStatus(connection, m)}
+              separated={index > 0}
+              actions={taking(m(COPY.remove))}
+              onAction={() =>
+                askRemove({
+                  connectionId: connection.connectionId,
+                  title: avalonOwnConnectionRemoveTitle(connection.label, m),
+                  detail: m(COPY.theirsRemoveDetail),
+                  action: m(COPY.remove),
+                  failed: m(COPY.removeFailed),
+                })
+              }
             />
-          </View>
-        ))}
-      </ListSection>
+          ))}
+        </ListSection>
+      )}
     </>
   );
 }

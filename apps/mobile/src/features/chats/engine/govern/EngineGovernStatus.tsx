@@ -9,6 +9,8 @@ import * as Dialog from "../../../../components/ui/Dialog";
 import { ListActionRow } from "../../../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../../components/ui/ListSection";
+import { ThemedSwitch } from "../../../../components/ui/ThemedSwitch";
+import { AvalonDot } from "../../components/AvalonMarks";
 import { AvalonSkeletonStatus, AvalonWorkRowSkeletons } from "../../components/AvalonSkeletons";
 import { avalonHaptics } from "../../avalonHaptics";
 import type { AvalonWorkTarget } from "../../state/useAvalonWork";
@@ -49,7 +51,7 @@ export function EngineGovernStatus(props: {
     locale,
     m,
   );
-  const [pending, setPending] = useState<"pause" | "archive" | null>(null);
+  const [pending, setPending] = useState<"archive" | null>(null);
 
   if (people._tag !== "ready")
     return <GovernGap target={target} state={people} online={online} onRetry={refresh} />;
@@ -60,9 +62,7 @@ export function EngineGovernStatus(props: {
 
   const runPause = async (nextPaused: boolean) => {
     if (busy) return;
-    setPending("pause");
     const done = await pause(space, nextPaused);
-    setPending(null);
     if (done !== null) {
       avalonHaptics.success();
       notesState.refresh();
@@ -119,18 +119,20 @@ export function EngineGovernStatus(props: {
       <GovernNotice online={online} may={may} problem={problem} onDismiss={clear} />
       <ListSection>
         <ListRowLayout
+          leading={<AvalonDot tone={paused ? "warning" : "ok"} />}
           label={
             paused ? m(AVALON_ENGINE_MANAGE_COPY.itIsPaused) : m(AVALON_ENGINE_MANAGE_COPY.itIsOn)
           }
           {...(paused ? { description: m(AVALON_ENGINE_MANAGE_COPY.pausedDetail) } : {})}
-        />
-        <ListActionRow
-          icon={paused ? "play" : "pause"}
-          tone="accent"
-          label={paused ? m(AVALON_ENGINE_MANAGE_COPY.turnItBackOn) : gt`Pause it`}
-          disabled={blocked}
-          loading={busy && pending === "pause"}
-          onPress={askPause}
+          accessory={
+            <ThemedSwitch
+              accessibilityLabel={paused ? m(AVALON_ENGINE_MANAGE_COPY.turnItBackOn) : gt`Pause it`}
+              disabled={blocked}
+              style={{ alignSelf: "center" }}
+              onValueChange={askPause}
+              value={!paused}
+            />
+          }
         />
       </ListSection>
       <ListSection title={gt({ context: "heading, putting a Space away" })`Archive`}>

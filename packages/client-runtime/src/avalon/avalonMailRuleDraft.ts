@@ -4,6 +4,7 @@ import {
   avalonMailRuleRetiredOnly,
   type AvalonAgentId,
   type AvalonChatId,
+  type AvalonConnection,
   type AvalonMailRule,
   type AvalonMailRuleCreateInput,
   type AvalonMailRuleMatch,
@@ -28,21 +29,26 @@ export interface AvalonMailRuleMailbox {
 }
 
 /**
- * Whether New rule is offered: on a mailbox's own page, or with a company mailbox that is on to
- * choose. The button and the empty list's sentence both ask this, so they agree.
+ * Whether New rule is offered: with a company mailbox that is on (`avalonRuleMailboxes`), a
+ * mailbox's own page included, since the host takes no rule on one that is off. The button and
+ * the empty list's sentence both ask this, so they agree.
  */
 export const avalonMailRuleNewOffered = (where: {
-  readonly connectionId?: string | undefined;
   readonly mailboxes?: ReadonlyArray<AvalonMailRuleMailbox> | undefined;
-}): boolean => where.connectionId !== undefined || (where.mailboxes ?? []).length > 0;
+}): boolean => (where.mailboxes ?? []).length > 0;
 
-/** Whether a rule's Edit is offered: as New rule, but its own mailbox must be one to choose. */
-export const avalonMailRuleEditOffered = (
-  rule: { readonly connectionId: string },
-  where: Parameters<typeof avalonMailRuleNewOffered>[0],
-): boolean =>
-  where.connectionId !== undefined ||
-  (where.mailboxes ?? []).some((one) => one.connectionId === rule.connectionId);
+/** On a mailbox's own page, why it takes no new rule and what to do; null while it does. */
+export const avalonMailRuleMailboxOff = (
+  mailbox: Pick<AvalonConnection, "state" | "paused">,
+  resolve: M = mSource,
+): string | null =>
+  mailbox.state === "needs_sign_in"
+    ? resolve(AVALON_MAIL_RULE_DRAFT.mailboxSignedOut)
+    : mailbox.state !== "active"
+      ? resolve(AVALON_MAIL_RULE_DRAFT.mailboxBroken)
+      : mailbox.paused
+        ? resolve(AVALON_MAIL_RULE_DRAFT.mailboxPaused)
+        : null;
 
 export type AvalonMailRuleKind = typeof AvalonMailRuleOfferedClass.Type;
 export const AVALON_MAIL_RULE_KINDS: ReadonlyArray<AvalonMailRuleKind> =
@@ -58,7 +64,7 @@ const MAX_WHAT = 2000;
 
 export const AVALON_MAIL_RULE_DRAFT = {
   newRule: msg("New rule"),
-  request: msg("Draft a mail rule"),
+  request: msg("Ask an agent for a rule"),
   requestHelp: msg(
     "The agent receives the mailbox name and your request in your direct chat. Your existing draft stays put. A proposal sends no mail and stays off until an owner confirms it.",
   ),
@@ -71,6 +77,9 @@ export const AVALON_MAIL_RULE_DRAFT = {
   connect: msg(
     "Connect or resume a company mailbox in Settings › Connections to draft a mail rule. Personal mailboxes can’t use rules.",
   ),
+  mailboxSignedOut: msg("This mailbox is signed out. Sign in again above to make a rule."),
+  mailboxBroken: msg("This mailbox isn't working now. Reconnect it above to make a rule."),
+  mailboxPaused: msg("This mailbox is paused. Resume it to make a rule."),
   cannotSend: msg("This device can’t send a request to an agent."),
   cancel: msg("Cancel"),
   /** An empty Rules list, to someone who has New rule beside it. */
@@ -80,9 +89,12 @@ export const AVALON_MAIL_RULE_DRAFT = {
     "No rules yet. A rule needs a company mailbox that's on; then ask an agent in chat for one.",
   ),
   title: msg("New mail rule"),
-  description: msg(
-    "When mail that fits these filters arrives, the agent does what you write here. Its runs post in your chat with that agent.",
-  ),
+  /** The form's three steps, in order. */
+  steps: {
+    when: msg({ context: "a mail rule's first step: which mail starts it" })`When`,
+    agent: msg("Agent"),
+    do: msg({ context: "a mail rule's last step: what the agent does" })`Do`,
+  },
   submit: msg("Turn on"),
   failed: msg("Couldn't turn this rule on."),
   edit: msg({ context: "verb, opens a mail rule's form" })`Edit`,
@@ -95,26 +107,29 @@ export const AVALON_MAIL_RULE_DRAFT = {
   editFailed: msg("Couldn't save this rule."),
   mailbox: msg("Mailbox"),
   mailboxChoose: msg("Choose a mailbox"),
+  mailboxesFailed: msg("Couldn't load your mailboxes."),
   lead: msg("Agent"),
   leadChoose: msg("Choose an agent"),
   leadHelp: msg("Its runs post in your chat with this agent."),
   noLeads: msg("There's no active agent to run it. Add or restore one first."),
   from: msg("From"),
-  fromHelp: msg("Sender addresses or domains, separated by commas. Leave it empty for any sender."),
+  fromHelp: msg("Addresses or domains, separated by commas. Empty means anyone."),
   fromPlaceholder: msg("billing@junipercold.example, junipercold.example"),
   subject: msg("Subject has"),
-  subjectHelp: msg(
-    "One phrase per line, up to five. Mail fits when its subject has any of them. Leave it empty for any subject.",
-  ),
+  subjectHelp: msg("Any of up to five phrases, one per line. Empty means any subject."),
   withFile: msg("Only mail with a file"),
+  /** Folds away the kinds of mail; the count says how many are ticked. */
+  moreFilters: msg("More filters"),
+  moreFiltersOn: (count: number) => msg`More filters · ${{ count }} on`,
   kinds: msg("Kinds of mail"),
-  kindsHelp: msg("Leave them all unticked for any kind of mail."),
+  kindsHelp: msg("None ticked means any kind."),
   /** Edit of a stored rule whose condition the host no longer runs. */
   retired: msg(
     "This rule's condition, mail from a sender whose bill was filed before, isn't supported anymore. Choose a sender, subject phrase, file or kind of mail to replace it.",
   ),
   what: msg("What the agent does"),
-  whatHelp: msg("Say what to do with each mail that fits, as you would ask in chat."),
+  whatHelp: msg("Say it as you would ask in chat."),
+  whatPlaceholder: msg("File the bill and tell me the amount."),
   kindNames: {
     reply_to_us: msg("Replies to mail we sent"),
     names_money: msg("Mail that names one of our invoices or quotes"),

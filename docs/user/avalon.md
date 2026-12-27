@@ -547,7 +547,7 @@ Your own mailbox (below) gets the same hourly summary in your own direct chat wi
 staff, for you alone: no one else, no group and no company summary sees it. Nothing is read from it
 while it's paused or signed out, or once you leave the company.
 
-Anyone can also connect their own mail under **Settings → Connections → Your mailboxes**, one
+Anyone can also connect their own mail under **Settings → Connections → Your own mail** (owners: on its **Mine** tab), one
 account or several (**Connect another mailbox**). Their calendars' events show beside your
 coming-up dates, to you alone. Any agent reads them, attachments included, when working for that
 person alone: when they ask in their own direct chat with it (or with another agent that passes the
@@ -557,7 +557,7 @@ them for the company; only you can have it read a sender for
 [what you paid yourself](./avalon-spaces.md#what-you-paid-yourself). Only they confirm what goes
 from them. An owner can move a company mailbox to their own account without signing in again.
 Open the account and choose **Make this my own mailbox**. To share your own mailbox instead,
-choose **Make this the company's mailbox** under **Your mailboxes**. From then on Avalon Flow watches it, or stops
+choose **Make this the company's mailbox** there. From then on Avalon Flow watches it, or stops
 watching it, for the company; notes, tasks and drafts it already made from that mail stay.
 Anything an agent would pass on from someone's own mailbox to anyone else (a teammate, a group, a
 shared chat) waits on one **Send** card in that person's own chat, showing the exact words and where
@@ -574,7 +574,7 @@ Outlook needs the `Mail.ReadWrite` permission alongside sending and calendar wri
 Avalon Flow can send mail with attachments through a draft. If an older sign-in lacks write
 permissions (or its sign-in has lapsed), Avalon Flow pauses mail sends and calendar changes and
 keeps the card open without sending until the account is signed in again under
-**Settings → Connections** (or **Settings → Connections → Your mailboxes** for a personal mailbox).
+**Settings → Connections** (or **Settings → Connections → Your own mail** for a personal mailbox).
 
 The card shows exactly what will be sent, from which account, to whom. One **Send** sends it
 once; **No** drops it. Only an owner can choose. To fix a mail's words yourself,
@@ -635,10 +635,10 @@ charts reload under the new rule.
 ### GitHub
 
 GitHub connects as your own login on the computer your team's Avalon Flow runs on, from the phone or the web: **Settings →
-Connections → GitHub → Connect**, then **Get a code**. Tap **Open GitHub**, enter the code, and tap
+Connections → GitHub → Connect**. It opens on a code: tap **Copy code and open GitHub**, paste it, and tap
 **Authorize** (grant your organizations if GitHub asks). Avalon Flow then shows who it is connected as and
 which organizations it reaches. Git and T3 Code on that computer act as you from then on. If you'd
-rather not use a code, paste a classic token with `repo`, `read:org` and `workflow` instead.
+rather not use a code, open **Other ways** and paste a classic token with `repo`, `read:org` and `workflow`.
 
 One account is connected at a time; to switch, **Disconnect** and connect again. Disconnect signs
 out the computer Avalon Flow runs on; to end it on GitHub too, revoke GitHub CLI under GitHub's Settings →
@@ -663,19 +663,18 @@ in a shell that can also read those tokens. To be sure the App changes no defaul
 the branches from Avalon Flow, as below.
 
 **Settings → Connections → GitHub** says how many watched repos have a default branch Avalon Flow's App
-isn't kept out of, and each repo in the watched list says whether its branch is unprotected (and
-whether the App is on that repo to change it), needs a review first, protected by Avalon Flow, protected by
-your own rules, not checked yet, or why Avalon Flow can't tell. A required review alone doesn't count as
-protection: once someone approves, the App can merge, so those repos still offer **Protect**. Your
+isn't kept out of, and each repo in the watched list has a shield: green when its branch is protected, amber when it isn't, grey when Avalon Flow
+can't tell. Hover over the shield, or tap it on the phone, for the details. A required review alone doesn't count as
+protection: once someone approves, the App can merge, so those shields stay amber. Your
 own rules count only when they restrict updates and their bypass list can't include the App (Avalon Flow
 can't tell whether a write or maintain role, or a team, covers an App, so those don't count).
 GitHub offers no protection on a private repo on its free plan, and only a repo's admins can see or
-set it. Protecting a repo the App isn't on yet covers the day you add it. **Protect** on a repo,
-or **Protect all**, adds one ruleset on GitHub with your login: only the repo's admins (and an
+set it. Protecting a repo the App isn't on yet covers the day you add it. Click a repo's amber shield, or
+**Protect all**, to add one ruleset on GitHub with your login: only the repo's admins (and an
 organization's owners) may update, delete or force-push the default branch. You keep merging your
 own pull requests and pushing as before; the App can't change the branch by any route, and no review
 is required, so you can't lock yourself out. Avalon Flow checks again with each repo refresh, every few
-hours. **Remove Avalon Flow's protection** deletes only the ruleset Avalon Flow made; protection you set up yourself
+hours. Click a green shield to remove Avalon Flow's protection: it deletes only the ruleset Avalon Flow made; protection you set up yourself
 is never Avalon Flow's to change. It guards against the App only: when an agent works as you, Avalon Flow's guard on
 its `gh` and `git` is what stands.
 
@@ -689,8 +688,8 @@ App set up on the computer Avalon Flow runs on instead is changed there; your ho
 watched repos, saying whether the App is on all its repositories, only some, or none. To cover
 everything, tap the row's button: it opens the exact GitHub page, where you choose **All
 repositories** and save; repos you make later are covered too, and the row updates within a minute.
-To keep the App to some repos instead, choose **Only select repositories** there; then **Choose
-repos** on the row lets you switch it on or off per repo, or add or remove all watched repos at
+To keep the App to some repos instead, choose **Only select repositories** there; then
+open the row (**Choose repos** on the phone) to switch it on or off per repo, or add or remove all watched repos at
 once, from Avalon Flow, with your GitHub login (GitHub asks for admin on each repo; if it refuses, Avalon Flow says
 why and links to the page). Each repo in the watched list says whether agents work there as the App
 or as you. Only an organization's owners can put the App on it; if you aren't one, GitHub sends
@@ -737,8 +736,8 @@ first comment. Both always apply on someone else's repo and on any thread with a
 
 Avalon Flow watches every repo yours or your organizations' unless you say "leave acme/site alone" in chat.
 **Settings → Connections → GitHub** shows how many repos it watches, when it last checked and how
-much it handled today; **Show repos** lists them with a switch each, and **Watch every repo** undoes
-the switches. Forks are watched too, for their own pull requests and issues. If a check fails, the
+much it handled today; **Show repos** lists them, one row each: the eye turns watching on or off, the speech bubble turns replies to new issues on
+or off, and **Watch every repo** turns them all back on. Forks are watched too, for their own pull requests and issues. If a check fails, the
 row says why and how to fix it.
 
 To try pull requests in a browser on Ubuntu 23.10 or later, run `t3 browser setup` once as root.

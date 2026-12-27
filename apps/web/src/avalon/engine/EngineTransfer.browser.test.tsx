@@ -511,7 +511,7 @@ describe("a Space's import and export", () => {
       </div>,
     );
 
-    await screen.getByRole("button", { name: "Show its mail" }).click();
+    await screen.getByRole("button", { name: /needs? a look/ }).click();
     await expect.element(screen.getByText("Already there: Blue crate")).toBeVisible();
     await screen.getByRole("button", { name: "Add it anyway" }).click();
     await expect.element(screen.getByText("Already there: Blue crate")).not.toBeInTheDocument();
@@ -658,7 +658,8 @@ describe("a Space's import and export", () => {
       .not.toBeInTheDocument();
     await screen.rerender(shown(true, [feed]));
 
-    await screen.getByRole("button", { name: "Show its mail" }).click();
+    await screen.getByRole("button", { name: /^More for/ }).click();
+    await page.getByRole("menuitem", { name: "Show its mail" }).click();
     await expect.element(screen.getByText("Did you pay Figma for the company?")).toBeVisible();
     await screen.getByRole("button", { name: "Yes, always" }).click();
     await expect.element(screen.getByRole("button", { name: "Take out" })).toBeVisible();

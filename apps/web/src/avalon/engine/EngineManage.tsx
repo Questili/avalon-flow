@@ -2,6 +2,12 @@ import {
   AVALON_ENGINE_CHANGE_COPY as COPY,
   avalonSpaceOrigin,
 } from "@t3tools/client-runtime/avalon/engine/changeCopy";
+import {
+  avalonManageAutomations,
+  avalonManageHeld,
+  avalonManagePeople,
+  avalonManageVersion,
+} from "@t3tools/client-runtime/avalon/engine/manageCounts";
 import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { useAtomValue } from "@effect/atom-react";
@@ -16,6 +22,7 @@ import {
 } from "lucide-react";
 import { useRef, useState } from "react";
 
+import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import {
   Menu,
@@ -37,6 +44,12 @@ import { ACTION_ICONS } from "../avalonActionIcons";
 import { useAvalonOwnerLevel } from "../useAvalonOwnerLevel";
 import { EngineAdjust } from "./EngineAdjust";
 import type { EngineManagePartProps, EngineTotalsChoice } from "./engineHost";
+import {
+  useAvalonEngineAutomations,
+  useAvalonEngineFeeds,
+  useAvalonEnginePeople,
+  useAvalonEngineVersions,
+} from "./avalonEngineGovernHooks";
 import { avalonEngineShownAtom } from "./avalonEngineHooks";
 import { EngineManageAutomations } from "./EngineManageAutomations";
 import { intoView, ManageInside } from "./engineManageParts";
@@ -223,6 +236,9 @@ export function EngineManageMenu(
                   {PARTS.map((one) => (
                     <Toggle key={one} ref={one === part ? intoView : undefined} value={one}>
                       {names[one]}
+                      {open ? (
+                        <TabCount part={one} target={props.target} space={managed.space} />
+                      ) : null}
                     </Toggle>
                   ))}
                 </ToggleGroup>
@@ -264,5 +280,61 @@ export function EngineManageMenu(
         </Sheet>
       ) : null}
     </>
+  );
+}
+
+/** Where a part stands, on its own tab. One that couldn't be read says nothing here. */
+function TabCount(props: {
+  readonly part: Part;
+  readonly target: EngineManagePartProps["target"];
+  readonly space: string;
+}) {
+  switch (props.part) {
+    case "people":
+      return <PeopleCount {...props} />;
+    case "automations":
+      return <AutomationsCount {...props} />;
+    case "mail":
+      return <MailCount {...props} />;
+    case "versions":
+      return <VersionCount {...props} />;
+    default:
+      return null;
+  }
+}
+
+type CountProps = Pick<React.ComponentProps<typeof TabCount>, "target" | "space">;
+
+function PeopleCount({ target, space }: CountProps) {
+  const { people } = useAvalonEnginePeople(target, space);
+  if (people._tag !== "ready") return null;
+  const who = avalonManagePeople(people.value);
+  return who.everyone ? null : <TabBadge count={who.people.length} />;
+}
+
+function AutomationsCount({ target, space }: CountProps) {
+  const { automations } = useAvalonEngineAutomations(target, space);
+  if (automations._tag !== "ready") return null;
+  const { on, stuck } = avalonManageAutomations(automations.value.triggers);
+  return <TabBadge count={on} waits={stuck} />;
+}
+
+function MailCount({ target, space }: CountProps) {
+  const { feeds } = useAvalonEngineFeeds(target, space);
+  if (feeds._tag !== "ready") return null;
+  return <TabBadge count={avalonManageHeld(feeds.value.feeds)} waits />;
+}
+
+function VersionCount({ target, space }: CountProps) {
+  const { versions } = useAvalonEngineVersions(target, space);
+  if (versions._tag !== "ready") return null;
+  return <TabBadge count={avalonManageVersion(versions.value.versions) ?? 0} />;
+}
+
+function TabBadge(props: { readonly count: number; readonly waits?: boolean }) {
+  return props.count === 0 ? null : (
+    <Badge size="sm" variant={props.waits === true ? "warning" : "secondary"}>
+      {props.count}
+    </Badge>
   );
 }

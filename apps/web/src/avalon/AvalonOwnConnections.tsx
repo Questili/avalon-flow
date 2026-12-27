@@ -7,6 +7,10 @@ import {
   avalonServiceChoices,
 } from "@t3tools/client-runtime/avalon/avalonConnections";
 import {
+  avalonBrokenFirst,
+  avalonPersonalStatus,
+} from "@t3tools/client-runtime/avalon/avalonConnectionSegments";
+import {
   AVALON_OWN_CONNECTIONS_COPY as COPY,
   avalonOwnConnectionDetail,
   avalonOwnConnectionRemoveTitle,
@@ -31,7 +35,9 @@ import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { useAtomCommand } from "../state/use-atom-command";
 import { AvalonConfirm } from "./AvalonConfirm";
+import { AvalonConnectionMark } from "./AvalonConnectionIcon";
 import { AddDialog } from "./AvalonConnections";
+import { AvalonTeammateMenu } from "./AvalonTeammateMenu";
 import { avalonClient } from "./avalonClient";
 import { useAvalonMe } from "./useAvalonMe";
 import {
@@ -41,6 +47,7 @@ import {
   AvalonSettingsPage,
   AvalonSettingsRow,
   AvalonSettingsSection,
+  AvalonSettingsStatus,
 } from "./settings/AvalonSettingsLayout";
 import { AvalonSettingsField, AvalonSettingsFormDialog } from "./settings/AvalonSettingsControls";
 
@@ -95,15 +102,32 @@ export function AvalonOwnConnections(
       {connections.length === 0 ? (
         <AvalonSettingsEmpty>{m(COPY.none)}</AvalonSettingsEmpty>
       ) : (
-        connections.map((connection) => (
-          <AvalonSettingsRow
-            key={connection.connectionId}
-            title={connection.label}
-            detail={avalonOwnConnectionDetail(connection, m)}
-            openLabel={`${m(MAIL.open)}: ${connection.label}`}
-            onOpen={() => props.onOpen(connection.connectionId)}
-          />
-        ))
+        avalonBrokenFirst(connections).map((connection) => {
+          const { dot, problem } = avalonPersonalStatus(connection, m);
+          return (
+            <AvalonSettingsRow
+              key={connection.connectionId}
+              leading={
+                <AvalonConnectionMark
+                  service={connection.preset}
+                  label={connection.label}
+                  dot={dot}
+                />
+              }
+              title={connection.label}
+              detail={avalonOwnConnectionDetail(connection, m)}
+              status={
+                problem === null ? null : (
+                  <AvalonSettingsStatus tone={dot === "danger" ? "error" : "attention"}>
+                    {problem}
+                  </AvalonSettingsStatus>
+                )
+              }
+              openLabel={`${m(MAIL.open)}: ${connection.label}`}
+              onOpen={() => props.onOpen(connection.connectionId)}
+            />
+          );
+        })
       )}
       {adding ? (
         <AddDialog
@@ -298,7 +322,9 @@ export function AvalonTeammatesConnections(
   const [problem, setProblem] = useState<string | null>(null);
   const me = useAvalonMe(environmentId, orgId);
   // The viewer's own are under Your own connections already.
-  const teammates = props.connections.filter((connection) => connection.personId !== me);
+  const teammates = avalonBrokenFirst(
+    props.connections.filter((connection) => connection.personId !== me),
+  );
   if (teammates.length === 0) return null;
   const run = async (sent: Promise<AsyncResult.AsyncResult<unknown, unknown>>, failed: string) => {
     setBusy(true);
@@ -312,28 +338,42 @@ export function AvalonTeammatesConnections(
       description={m(COPY.teammatesDetail)}
       problem={problem}
     >
-      {teammates.map((connection) => (
-        <AvalonSettingsRow
-          key={connection.connectionId}
-          stack
-          title={connection.label}
-          detail={avalonTheirConnectionDetail(
-            connection,
-            names.get(connection.personId) ?? connection.personId,
-            m,
-          )}
-          control={
-            <Button
-              size="xs"
-              variant="ghost"
-              disabled={busy}
-              onClick={() => setRemoving(connection)}
-            >
-              {m(COPY.remove)}
-            </Button>
-          }
-        />
-      ))}
+      {teammates.map((connection) => {
+        const { dot, problem: wrong } = avalonPersonalStatus(connection, m);
+        return (
+          <AvalonSettingsRow
+            key={connection.connectionId}
+            leading={
+              <AvalonConnectionMark
+                service={connection.preset}
+                label={connection.label}
+                dot={dot}
+              />
+            }
+            title={connection.label}
+            detail={avalonTheirConnectionDetail(
+              connection,
+              names.get(connection.personId) ?? connection.personId,
+              m,
+            )}
+            status={
+              wrong === null ? null : (
+                <AvalonSettingsStatus tone={dot === "danger" ? "error" : "attention"}>
+                  {wrong}
+                </AvalonSettingsStatus>
+              )
+            }
+            control={
+              <AvalonTeammateMenu
+                name={connection.label}
+                action={m(COPY.remove)}
+                disabled={busy}
+                onAction={() => setRemoving(connection)}
+              />
+            }
+          />
+        );
+      })}
       <AvalonConfirm
         ask={
           removing === null

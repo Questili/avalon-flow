@@ -22,6 +22,9 @@ const { state, box, ownerPermission, agentsPermission } = vi.hoisted(() => ({
 }));
 
 vi.mock("react-native", () => ({
+  AccessibilityInfo: {},
+  Platform: { OS: "ios", select: (choice: Record<string, unknown>) => choice.ios },
+  StyleSheet: { hairlineWidth: 1 },
   View: ({ children, accessibilityLabel }: Props) => (
     <div aria-label={accessibilityLabel as string | undefined}>{children}</div>
   ),
@@ -49,11 +52,7 @@ vi.mock("./state/useAvalonHost", () => ({
 vi.mock("../../lib/clock", () => ({ useNowMinuteMs: () => Date.parse("2026-12-06T10:00:00Z") }));
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => async () => null }));
 vi.mock("../../components/ui/AppText", () => ({ AppText: box }));
-vi.mock("../../components/ui/ListSection", () => ({
-  ListSection: ({ title, children }: Props) => (
-    <section aria-label={String(title)}>{children}</section>
-  ),
-}));
+vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../../components/ui/ListActionRow", () => ({
   ListActionRow: ({ label }: Props) => <button type="button">{String(label)}</button>,
 }));
@@ -93,8 +92,11 @@ const draw = (
     />,
   );
 };
+const everyLabel = (html: string) =>
+  [...html.matchAll(/<div aria-label="([^"]+)"/g)].map((match) => match[1]!);
 const labels = (html: string) =>
-  [...html.matchAll(/<div aria-label="([^"]+)"/g)].map((match) => match[1]!.split(". ")[0]);
+  everyLabel(html).flatMap((label) => (label.includes(". ") ? [label.split(". ")[0]] : []));
+const tiles = (html: string) => everyLabel(html).filter((label) => !label.includes(". "));
 const buttons = (html: string) =>
   [...html.matchAll(/<button type="button">([^<]*)<\/button>/g)].map((match) => match[1]);
 
@@ -103,6 +105,7 @@ describe("the phone's host Status", () => {
     const html = draw(AsyncResult.success(AREAS.map(fine)));
     expect(html).toMatch(/Everything is working\. Checked /);
     expect(labels(html)).toEqual([]);
+    expect(tiles(html)).toEqual(["Space, Fine", "Backups, Fine", "Agents, Fine"]);
   });
 
   it("puts what needs a person first, with the page's own taps and Mark as handled", () => {
@@ -121,6 +124,7 @@ describe("the phone's host Status", () => {
     });
     const html = draw(AsyncResult.success(rows));
     expect(labels(html)).toEqual(["Space", "Last restart"]);
+    expect(tiles(html)[0]).toBe("Space, Failing");
     expect(buttons(html)).toEqual(["Free up space now", "Mark as handled"]);
     expect(html).toContain("Mark this once you&#x27;ve dealt with the skipped work.");
     expect(buttons(draw(AsyncResult.success(rows), true, false))).toEqual(["Mark as handled"]);

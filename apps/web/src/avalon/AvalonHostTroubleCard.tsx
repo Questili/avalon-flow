@@ -41,7 +41,7 @@ export type AvalonHostTapDone = { readonly line: string; readonly failed: boolea
 type Done = AvalonHostTapDone;
 
 /** The one tap a trouble's card leads with; any other waits in its fold. Null when it has none. */
-export const avalonTroubleMainAction = (
+const avalonTroubleMainAction = (
   actions: ReadonlyArray<AvalonTroubleActionView>,
 ): AvalonTroubleActionView | null =>
   actions.find((action) => action.action !== "copy_details") ?? null;

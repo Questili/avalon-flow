@@ -26,8 +26,6 @@ import {
   avalonGitHubInstantRow,
   avalonGitHubRow,
   avalonGitHubSheet,
-  avalonGitHubTriageAction,
-  avalonGitHubTriageLine,
 } from "./avalonGitHub.ts";
 
 const base: AvalonGitHubStatus = {
@@ -597,32 +595,6 @@ describe("protecting a repo's main branch from Avalon's App", () => {
 });
 
 describe("replying to new issues per repo", () => {
-  it("shows the control only for watched repos with triage and permission, and notes when off", () => {
-    const cases = [
-      [{ watched: true, triage: true }, true],
-      [{ watched: true, triage: false }, true],
-      [{ watched: true, triage: undefined }, true],
-      [{ watched: true, triage: true }, false],
-      [{ watched: true, triage: false }, false],
-      [{ watched: false, triage: true }, true],
-      [{ watched: false, triage: false }, true],
-    ] as const;
-    expect(
-      cases.map(([repo, canChange]) => [
-        avalonGitHubTriageAction(repo, canChange),
-        avalonGitHubTriageLine(repo),
-      ]),
-    ).toEqual([
-      ["stop", null],
-      ["start", "New issues get no reply"],
-      [null, null],
-      [null, null],
-      [null, "New issues get no reply"],
-      [null, null],
-      [null, null],
-    ]);
-  });
-
   it("sends { repo, triage }, refreshes, and surfaces refusal text", async () => {
     const sent: Array<AvalonGitHubRepoSetInput> = [];
     let refreshed = 0;

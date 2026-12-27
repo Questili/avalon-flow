@@ -5,6 +5,7 @@ export const AVALON_ENGINE_MAIL_COPY = {
   onlyWhenTheSubjectHas: msg("Only when the subject has"),
   takesEveryMail: msg("Leave it empty to take every mail from this sender."),
   eachOneBecomes: msg("Each one becomes"),
+  hideItsMail: msg("Hide its mail"),
   showItsMail: msg("Show its mail"),
   whereEachFieldComesFrom: msg("Where each field comes from"),
   currencyWhenUnsaid: msg("Currency of amounts written without one"),

@@ -23,9 +23,11 @@ import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { AvalonFilePreviewHost } from "./AvalonFilePreview";
 import { AvalonMarkdown } from "./AvalonMarkdown";
+import { avalonOutbox } from "./avalonOutbox";
 import {
   AvalonDraftRow,
   AvalonMessageRow,
+  AvalonPendingRow,
   AvalonRelayRow,
   AvalonSystemRow,
 } from "./AvalonMessageRows";
@@ -38,6 +40,8 @@ const state = vi.hoisted(() => ({
   acted: [] as Array<AvalonWidgetsActInput>,
   /** How each tap is answered, in order: a refusal in the host's words, or none for done. */
   refusals: [] as Array<string>,
+  /** Asks the host doesn't answer for, by id. */
+  unread: new Set<string>(),
 }));
 
 vi.mock(import("~/state/use-atom-command"), async () => {
@@ -83,6 +87,7 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
           cards.get(key) ??
           Atom.make(() => {
             state.reads.push(id);
+            if (state.unread.has(id)) return AsyncResult.failure(Cause.fail(new Error("offline")));
             const ask = state.asks.get(id);
             return AsyncResult.success(
               ask === undefined ? { kind: "line" } : { kind: "card", ask },
@@ -492,6 +497,17 @@ describe("a private ask's line in a group chat", () => {
     expect(state.reads[0]).toBe("ask-9");
   });
 
+  it("a private ask that couldn't be read says so, and Retry brings its card", async () => {
+    state.asks.clear();
+    state.unread.add("ask-9");
+    await using screen = await render(rowFor(zoyaId));
+    await expect.element(screen.getByText(/Couldn't load this card/)).toBeVisible();
+    state.unread.clear();
+    state.asks.set("ask-9", { askId: "ask-9", chatId: "dispatch-zoya", widget: card });
+    await screen.getByRole("button", { name: "Try again" }).click();
+    await expect.element(screen.getByRole("button", { name: "I'll take it" })).toBeVisible();
+  });
+
   const withdrawn = {
     ...card,
     revision: 5,
@@ -792,5 +808,56 @@ describe("an agent's short reply is a bubble, its structured one a page", () => 
     await expect.element(page.getByRole("heading", { name: "Proofs" })).toBeVisible();
     expect(look()).toMatchObject({ filled: false, rounded: false });
     expect(look().share).toBeGreaterThan(0.95);
+  });
+});
+
+describe("the viewer's message that is not sent yet", () => {
+  const entry = {
+    clientMessageId: "waits-1",
+    chatId: "dispatch-zoya",
+    body: "Truck 4 is late",
+    createdAt: "2020-01-01T00:00:00.000Z",
+    state: "waiting",
+    error: null,
+    sent: null,
+  } as unknown as React.ComponentProps<typeof AvalonPendingRow>["entry"];
+  const rowFor = (over: object, acts: { onEdit: () => void; onDiscard: () => void }) => (
+    <AppAtomRegistryProvider>
+      <AvalonPendingRow
+        entry={{ ...entry, ...over }}
+        connected={false}
+        environmentId={EnvironmentId.make("env-1")}
+        orgId="juniper"
+        previewKey="waits"
+        continues={false}
+        {...acts}
+      />
+    </AppAtomRegistryProvider>
+  );
+
+  it("offers only Copy where the browser's tabs share no lock", async () => {
+    // Plain HTTP: the browser gives its tabs no lock.
+    const { exclusive } = avalonOutbox;
+    using undo = new DisposableStack();
+    undo.defer(() => void Object.assign(avalonOutbox, { exclusive }));
+    Object.assign(avalonOutbox, { exclusive: false });
+    const acts = { onEdit: vi.fn(), onDiscard: vi.fn() };
+    await using screen = await render(rowFor({}, acts));
+    await expect.element(screen.getByRole("button", { name: "Copy" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Edit" }).elements()).toEqual([]);
+    expect(screen.getByRole("button", { name: "Delete" }).elements()).toEqual([]);
+  });
+
+  it("can be edited or deleted offline, until a try that may have posted it", async () => {
+    const acts = { onEdit: vi.fn(), onDiscard: vi.fn() };
+    await using screen = await render(rowFor({}, acts));
+    await screen.getByRole("button", { name: "Edit" }).click();
+    await screen.getByRole("button", { name: "Delete" }).click();
+    expect(acts.onEdit).toHaveBeenCalledOnce();
+    expect(acts.onDiscard).toHaveBeenCalledWith(true);
+    await screen.rerender(rowFor({ attempted: true }, acts));
+    await expect.element(screen.getByRole("button", { name: "Copy" })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+    await expect.element(screen.getByRole("button", { name: "Delete" })).not.toBeInTheDocument();
   });
 });

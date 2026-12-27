@@ -53,11 +53,6 @@ const avalonOwnerToday = (now: Date, names: AvalonWorkNames) =>
 const avalonReaderToday = (now: Date, names: AvalonWorkNames) =>
   avalonOwnerToday(now, { ...names, zone: names.readerZone ?? names.zone });
 
-export const avalonShiftMonth = (month: string, by: number) => {
-  const at = new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1 + by, 1);
-  return avalonWorkDayOf(at).slice(0, 7);
-};
-
 export interface AvalonDateRowView {
   /** An entry with both a due date and its own date is on the list twice. */
   readonly id: string;

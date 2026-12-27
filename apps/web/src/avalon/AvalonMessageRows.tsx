@@ -39,6 +39,7 @@ import {
 import { avalonDocRefLabel } from "@t3tools/client-runtime/avalon/avalonDocs";
 import {
   AVALON_OUTBOX_STATUS,
+  avalonOutboxRetractable,
   avalonPendingStatus,
   type AvalonOutboxEntry,
 } from "@t3tools/client-runtime/avalon/avalonOutbox";
@@ -91,7 +92,11 @@ import { AVALON_FOLD_MESSAGE } from "@t3tools/client-runtime/avalon/avalonFold";
 import { AvalonOutsideMediaPlaceContext } from "./AvalonOutsideMedia";
 import { FoldedMessageHeader } from "../components/chat/TimelineUserMessageRow";
 import { Button } from "../components/ui/button";
-import { Menu, MenuCheckboxItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
+import { Popover, PopoverPopup, PopoverTrigger } from "../components/ui/popover";
+import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
+import { Skeleton } from "../components/ui/skeleton";
+import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
+import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { cn } from "../lib/utils";
 import { AvalonCard } from "./AvalonCards";
 import { AvalonCardGroup } from "./AvalonCardGroup";
@@ -103,6 +108,8 @@ import { AvalonInAppLink, AvalonLinkedMarkdown, AvalonMessagePage } from "./Aval
 import { AVALON_ENGINE_PATH, AVALON_FILES_PATH } from "./avalonPlaceSearch";
 import { avalonChatRecordPlace } from "./avalonPlaces";
 import { AvalonTurnReceipt } from "./AvalonTurnReceipt";
+import { AvalonWait } from "./AvalonWait";
+import { AvalonLoadFailed } from "./AvalonWorkParts";
 
 type MessageRow = Extract<AvalonFeedRow, { readonly type: "message" }>;
 type DraftRow = Extract<AvalonFeedRow, { readonly type: "draft" }>;
@@ -597,8 +604,27 @@ export function AvalonAskInPlaceCard(props: {
     input:
       props.ended === null ? { askId: props.askId } : { askId: props.askId, ended: props.ended },
   });
-  const card = Option.getOrNull(AsyncResult.value(useAtomValue(read)));
-  if (card?.kind !== "card") return null;
+  const gt = useGT();
+  const m = useMessages();
+  const result = useAtomValue(read);
+  const card = Option.getOrNull(AsyncResult.value(result));
+  if (card === null)
+    return AsyncResult.isFailure(result) ? (
+      <AvalonLoadFailed
+        what={m(AVALON_SCREEN_COPY.askCardFailed)}
+        cause={result}
+        onRetry={() => appAtomRegistry.refresh(read)}
+      />
+    ) : (
+      <AvalonWait role="status" aria-label={gt`Loading`}>
+        <Skeleton className="h-24 w-full" />
+      </AvalonWait>
+    );
+  if (card.kind !== "card")
+    // Once it ended, the line above already says how.
+    return props.ended === null ? (
+      <p className="px-1 text-xs text-muted-foreground">{m(AVALON_SCREEN_COPY.askNotYours)}</p>
+    ) : null;
   return (
     <AvalonCard
       widget={card.ask.widget}
@@ -716,10 +742,11 @@ function AvalonReactMenu(props: {
   readonly onReact: (emoji: AvalonReactionEmoji) => void;
 }) {
   const gt = useGT();
+  const [open, setOpen] = useState(false);
   return (
     <span className="opacity-0 group-hover/avalon-message:opacity-100 focus-within:opacity-100 has-data-popup-open:opacity-100 pointer-coarse:opacity-100">
-      <Menu>
-        <MenuTrigger
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger
           render={
             <Button
               size="icon-xs"
@@ -733,19 +760,36 @@ function AvalonReactMenu(props: {
           }
         >
           <SmilePlusIcon />
-        </MenuTrigger>
-        <MenuPopup align="start">
-          {AVALON_REACTION_EMOJI.map((emoji) => (
-            <MenuCheckboxItem
-              key={emoji}
-              checked={props.mine.has(emoji)}
-              onCheckedChange={() => props.onReact(emoji)}
-            >
-              {emoji} {AVALON_REACTION_NAMES[emoji]}
-            </MenuCheckboxItem>
-          ))}
-        </MenuPopup>
-      </Menu>
+        </PopoverTrigger>
+        <PopoverPopup side="top" align="start" padding="compact">
+          <ToggleGroup
+            multiple
+            variant="default"
+            aria-label={gt`React`}
+            value={[...props.mine]}
+            className="flex-wrap max-sm:max-w-59"
+          >
+            {AVALON_REACTION_EMOJI.map((emoji) => (
+              <SharedTooltipTrigger
+                key={emoji}
+                label={AVALON_REACTION_NAMES[emoji]}
+                render={
+                  <Toggle
+                    value={emoji}
+                    aria-label={AVALON_REACTION_NAMES[emoji]}
+                    onPressedChange={() => {
+                      setOpen(false);
+                      props.onReact(emoji);
+                    }}
+                  />
+                }
+              >
+                {emoji}
+              </SharedTooltipTrigger>
+            ))}
+          </ToggleGroup>
+        </PopoverPopup>
+      </Popover>
     </span>
   );
 }
@@ -1112,9 +1156,9 @@ export function AvalonPendingRow(props: {
   readonly previewKey: string;
   /** The row above is the viewer's own bubble. */
   readonly continues: boolean;
-  /** Puts the body back in the composer and drops the refused send. */
+  /** Puts the body back in the composer and drops the unsent message. */
   readonly onEdit: () => void;
-  /** `canUndo` when its words are all it had, so Undo can put them back. */
+  /** `canUndo` when its words are all it had, so Undo can put them back; else it asked first. */
   readonly onDiscard: (canUndo: boolean) => void;
   /** The message this send answers, quoted over it. */
   readonly replyQuote?: AvalonQuoted | null;
@@ -1124,7 +1168,7 @@ export function AvalonPendingRow(props: {
   const m = useMessages();
   const failed = entry.state === "failed";
   const [now, setNow] = useState(() => Date.now());
-  const [copied, setCopied] = useState(false);
+  const { copyToClipboard, isCopied: copied } = useCopyToClipboard();
   const pending = avalonPendingStatus(entry, props.connected, now, m);
   const status = pending.text;
   const stuck = pending.kind === "stuck";
@@ -1138,6 +1182,14 @@ export function AvalonPendingRow(props: {
   const hasBody = entry.body.trim().length > 0;
   const label = avalonSentences([`You: ${avalonPlainText(avalonMessageSummary(entry))}`, status]);
   const canUndo = hasBody && attachments.length === 0 && (entry.refs ?? []).length === 0;
+  // A "Sending…" one is on its way, and one that got no answer may already be posted.
+  const unposted =
+    (failed || stuck || pending.kind === "waiting") && avalonOutboxRetractable(entry);
+  // With no lock between tabs, another may be sending it or write it back: only Copy is safe.
+  const editable = unposted && avalonOutbox.exclusive;
+  // Edit restores only the words, so one that would lose more keeps Copy instead.
+  const canEdit = editable && hasBody && (failed || (canUndo && entry.replyTo === undefined));
+  const canCopy = hasBody && (stuck || (unposted && !editable));
   const [asking, setAsking] = useState(false);
   return (
     <div className={cn(ROW, rowSpacing(props.continues), "items-end")}>
@@ -1183,33 +1235,25 @@ export function AvalonPendingRow(props: {
         >
           {status}
         </span>
-        {stuck ? (
-          <>
-            {hasBody ? (
-              <Button
-                size="micro"
-                variant="ghost"
-                onClick={() =>
-                  void navigator.clipboard.writeText(entry.body).then(() => setCopied(true))
-                }
-              >
-                {m(copied ? AVALON_OUTBOX_STATUS.copied : AVALON_OUTBOX_STATUS.copy)}
-              </Button>
-            ) : null}
-            <Button
-              size="micro"
-              variant="ghost"
-              onClick={() => void avalonOutbox.deliver(props.environmentId)}
-            >
-              {m(AVALON_RETRY)}
-            </Button>
-          </>
+        {canCopy ? (
+          <Button size="micro" variant="ghost" onClick={() => copyToClipboard(entry.body)}>
+            {m(copied ? AVALON_OUTBOX_STATUS.copied : AVALON_OUTBOX_STATUS.copy)}
+          </Button>
         ) : null}
-        {failed ? (
+        {stuck ? (
+          <Button
+            size="micro"
+            variant="ghost"
+            onClick={() => void avalonOutbox.deliver(props.environmentId)}
+          >
+            {m(AVALON_RETRY)}
+          </Button>
+        ) : null}
+        {editable ? (
           <>
-            {hasBody ? (
+            {canEdit ? (
               <Button size="micro" variant="ghost" onClick={props.onEdit}>
-                Edit
+                {gt`Edit`}
               </Button>
             ) : null}
             <Button
@@ -1217,14 +1261,16 @@ export function AvalonPendingRow(props: {
               variant="ghost-destructive"
               onClick={() => (canUndo ? props.onDiscard(true) : setAsking(true))}
             >
-              Delete
+              {gt`Delete`}
             </Button>
             <AvalonConfirm
               ask={
                 asking
                   ? {
                       title: m(AVALON_SCREEN_COPY.deleteThisMessage),
-                      detail: m(AVALON_SCREEN_COPY.itWasNeverSent),
+                      detail: m(
+                        failed ? AVALON_SCREEN_COPY.itWasNeverSent : AVALON_SCREEN_COPY.notSentYet,
+                      ),
                       action: gt`Delete`,
                       destructive: true,
                     }

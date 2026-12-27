@@ -3,6 +3,10 @@ import {
   avalonChangeCard,
   type AvalonChangeGroup,
 } from "@t3tools/client-runtime/avalon/engine/changeCard";
+import {
+  avalonChangeCounts,
+  avalonChangeFold,
+} from "@t3tools/client-runtime/avalon/engine/changeCounts";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import type { AvalonEnginePublishCard } from "@t3tools/contracts";
@@ -17,6 +21,7 @@ import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
 import { Progress } from "../../../components/ui/Progress";
+import { AvalonBadge } from "../components/AvalonMarks";
 import { Menu } from "../components/AvalonMenu";
 import { AVALON_ACTION_ICONS } from "../components/avalonMenus";
 import { AvalonWorkTextField } from "../components/AvalonWorkPieces";
@@ -49,12 +54,63 @@ export function EngineChangeLines(props: { readonly lines: ReadonlyArray<string>
   );
 }
 
+const COUNT_LOOK = {
+  new: { icon: "plus", tone: "ok" },
+  changed: { icon: "pencil", tone: "neutral" },
+  access: { icon: "exclamationmark.triangle", tone: "warning" },
+  automatic: { icon: "bolt.circle", tone: "neutral" },
+} as const;
+
+/** How much of each sort the change holds, before any of its lines is read. */
+function ChangeCounts(props: { readonly card: AvalonEnginePublishCard }) {
+  const m = useMessages();
+  const counts = avalonChangeCounts(m, props.card);
+  if (counts.length === 0) return null;
+  return (
+    <View className="flex-row flex-wrap gap-2 px-2">
+      {counts.map(({ kind, label }) => (
+        <AvalonBadge key={kind} {...COUNT_LOOK[kind]} label={label} />
+      ))}
+    </View>
+  );
+}
+
 function ChangeGroups(props: { readonly groups: ReadonlyArray<AvalonChangeGroup> }) {
-  return props.groups.map(({ title, lines }) => (
-    <ListSection key={title} {...(title === null ? {} : { title })}>
-      <EngineChangeLines lines={lines} />
+  return props.groups.map((group) => <ChangeGroup key={group.title} group={group} />);
+}
+
+function ChangeGroup({ group }: { readonly group: AvalonChangeGroup }) {
+  const gt = useGT();
+  const m = useMessages();
+  const [open, setOpen] = useState(false);
+  const { access, first, rest } = avalonChangeFold(m, group);
+  return (
+    <ListSection
+      {...(group.title === null ? {} : { title: group.title })}
+      {...(access
+        ? {
+            titleIcon: (
+              <SymbolView
+                name="exclamationmark.triangle"
+                size={14}
+                tintColorClassName="accent-warning-foreground"
+                type="monochrome"
+              />
+            ),
+          }
+        : {})}
+    >
+      <EngineChangeLines lines={open ? group.lines : first} />
+      {rest === 0 ? null : (
+        <ListActionRow
+          tone="accent"
+          icon={open ? "chevron.up" : "chevron.down"}
+          label={open ? gt`Show less` : gt`Show ${{ count: rest }} more`}
+          onPress={() => setOpen(!open)}
+        />
+      )}
     </ListSection>
-  ));
+  );
 }
 
 function ChangeHeading(props: { readonly title: string; readonly by: string | null | undefined }) {
@@ -226,6 +282,7 @@ export function EnginePublish(props: {
         <Text textRole="footnote">{outs.by}</Text>
       ) : null}
       {props.moved === true ? <Notice message={m(COPY.moved)} /> : null}
+      <ChangeCounts card={card} />
       <ChangeGroups groups={groups} />
       {card.connects.length === 0 ? null : (
         <ListSection>

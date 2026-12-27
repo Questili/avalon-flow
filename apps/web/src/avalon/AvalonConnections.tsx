@@ -38,6 +38,7 @@ import type {
   AvalonConnectionsView,
   AvalonOrgId,
 } from "@t3tools/contracts";
+import { useLocation } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { PlusIcon } from "lucide-react";
@@ -56,9 +57,18 @@ import {
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
+import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
 import { useAtomCommand } from "../state/use-atom-command";
 import { avalonConnectionBrandKind } from "@t3tools/client-runtime/avalon/avalonConnectionBrand";
-import { AvalonConnectionIcon } from "./AvalonConnectionIcon";
+import {
+  AVALON_CONNECTION_SEGMENTS,
+  AVALON_CONNECTION_SEGMENTS_COPY as SEGMENTS,
+  avalonBrokenSegments,
+  avalonConnectionDot,
+  avalonConnectionSegmentAt,
+  type AvalonConnectionSegment,
+} from "@t3tools/client-runtime/avalon/avalonConnectionSegments";
+import { AvalonConnectionIcon, AvalonConnectionMark } from "./AvalonConnectionIcon";
 import { AvalonServiceCombobox } from "./AvalonServiceCombobox";
 import { AvalonConnectionPage } from "./AvalonConnectionPage";
 import { OwnerClientSetup, openSignInWindow, SignInWaiting } from "./AvalonConnectionSignIn";
@@ -78,7 +88,7 @@ import {
   avalonConnectionsSubpageAt,
   type AvalonConnectionsSubpage,
 } from "./avalonConnectionsSubpage";
-import { useAvalonSettingsSubpage } from "./avalonSettingsAddress";
+import { avalonSettingsAtIn, useAvalonSettingsSubpage } from "./avalonSettingsAddress";
 import { AvalonBillSendersSection } from "./settings/AvalonBillSendersSection";
 import {
   AvalonMailRulePage,
@@ -101,6 +111,7 @@ import {
 import { AvalonSettingsSubpage } from "./settings/AvalonSettingsSubpage";
 import { avalonHostKeptTarget, useAvalonHost, useAvalonHostAt } from "./useAvalonHost";
 import { useAvalonBillSenders } from "./useAvalonCompany";
+import { useAvalonMe } from "./useAvalonMe";
 import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
 
 type Target = { readonly environmentId: EnvironmentId; readonly orgId: AvalonOrgId };
@@ -110,9 +121,9 @@ const isMailService = (service: AvalonConnectionService) =>
   service.service === "google" || service.service === "microsoft";
 
 /**
- * Settings → Connections, one page for everyone: the company's mail, GitHub and other services for
- * whoever holds Connections, then the reader's own, then teammates' and charts. A row opens its own
- * page within it.
+ * Settings → Connections, one page for everyone. Whoever holds Connections picks between the
+ * company's (its mail, GitHub, other services and charts), their own and their teammates'; anyone
+ * else sees only their own. A row opens its own page within it.
  */
 export function AvalonConnectionsSettings() {
   const m = useMessages();
@@ -135,21 +146,18 @@ function Connections(props: Target) {
   return manages || ownerLevel ? <CompanyConnections {...props} /> : <OwnConnections {...props} />;
 }
 
-/** The page's one order. Without `company` it holds only the reader's own. */
-function ConnectionsPage(props: {
+/** The reader's own mailboxes, any rules on them, and their own connections. */
+function MineSections(props: {
   readonly target: Target;
   readonly onOpen: (subpage: AvalonConnectionsSubpage) => void;
-  readonly company?: ReactNode;
   /** The rules on the reader's own mailboxes, where the company's have no list of their own. */
   readonly ownRules?: ReactNode;
-  readonly after?: ReactNode;
 }) {
   const m = useMessages();
   const { target, onOpen } = props;
   const openMine = (id: AvalonConnectionId) => onOpen({ kind: "mine", id });
   return (
-    <AvalonSettingsPage purpose={<AvalonGuideLink context="connections" />}>
-      {props.company}
+    <>
       <AvalonSettingsAnchor searchId="avalon-own-mail">
         <AvalonMyMailbox {...target} title={m(LIST.ownMail)} onOpen={openMine} />
       </AvalonSettingsAnchor>
@@ -157,8 +165,53 @@ function ConnectionsPage(props: {
       <AvalonSettingsAnchor searchId="avalon-own-connections">
         <AvalonOwnConnections {...target} onOpen={openMine} />
       </AvalonSettingsAnchor>
-      {props.after}
-    </AvalonSettingsPage>
+    </>
+  );
+}
+
+/** The chosen segment. A search result picks the one its setting is in, then lets go of it. */
+function useConnectionSegment() {
+  const at = useLocation({ select: (location) => avalonSettingsAtIn(location.searchStr) });
+  const [seen, setSeen] = useState("");
+  const [segment, setSegment] = useState<AvalonConnectionSegment>("company");
+  if (at !== seen) {
+    setSeen(at);
+    const found = avalonConnectionSegmentAt(at);
+    if (found !== null) setSegment(found);
+  }
+  return [segment, setSegment] as const;
+}
+
+function SegmentPicker(props: {
+  readonly segment: AvalonConnectionSegment;
+  readonly broken: ReadonlySet<AvalonConnectionSegment>;
+  readonly onPick: (segment: AvalonConnectionSegment) => void;
+}) {
+  const m = useMessages();
+  return (
+    <ToggleGroup
+      variant="segmented"
+      aria-label={m(SEGMENTS.label)}
+      value={[props.segment]}
+      onValueChange={([next]) => {
+        const picked = AVALON_CONNECTION_SEGMENTS.find((one) => one.segment === next);
+        if (picked !== undefined) props.onPick(picked.segment);
+      }}
+    >
+      {AVALON_CONNECTION_SEGMENTS.map(({ segment, label }) => {
+        const broken = props.broken.has(segment);
+        return (
+          <Toggle
+            key={segment}
+            value={segment}
+            aria-label={broken ? SEGMENTS.needsAttention(m(label), m) : m(label)}
+          >
+            {m(label)}
+            {broken ? <span aria-hidden className="size-1.5 rounded-full bg-destructive" /> : null}
+          </Toggle>
+        );
+      })}
+    </ToggleGroup>
   );
 }
 
@@ -184,19 +237,21 @@ function OwnConnections(props: Target) {
       </AvalonSettingsSubpage>
     );
   const list = (
-    <ConnectionsPage
-      target={props}
-      onOpen={enter}
-      ownRules={
-        <AvalonMailRulesBlock
-          {...props}
-          mine
-          onOpen={(ruleId, removed, connectionId) =>
-            enter({ kind: "rule", id: connectionId, ruleId, removed, fromAll: false })
-          }
-        />
-      }
-    />
+    <AvalonSettingsPage purpose={<AvalonGuideLink context="connections" />}>
+      <MineSections
+        target={props}
+        onOpen={enter}
+        ownRules={
+          <AvalonMailRulesBlock
+            {...props}
+            mine
+            onOpen={(ruleId, removed, connectionId) =>
+              enter({ kind: "rule", id: connectionId, ruleId, removed, fromAll: false })
+            }
+          />
+        }
+      />
+    </AvalonSettingsPage>
   );
   return open?.kind === "mine" ? (
     <AvalonOwnSubpage target={props} id={open.id} onBack={back} otherwise={list} />
@@ -292,29 +347,38 @@ function ConnectionsBody(
       : null;
   const ownerLevel = useAvalonOwnerLevel(environmentId);
   const mailWork = useMailWork(props);
+  const [segment, setSegment] = useConnectionSegment();
+  const me = useAvalonMe(environmentId, orgId);
+  const mine = Option.getOrNull(
+    AsyncResult.value(useAtomValue(avalonClient.myMailbox({ environmentId, input: { orgId } }))),
+  );
   const back = () => subpage.leave();
-  if (opened !== null && open?.kind === "rule") {
-    const address = opened.accountLabel ?? opened.label;
+  // A disconnected mailbox keeps its paused rules, so a rule opens without its connection too.
+  if (open?.kind === "rule") {
+    const mailbox = opened === null ? undefined : (opened.accountLabel ?? opened.label);
+    const parent = open.fromAll ? RULES.allTitle : mailbox;
     const up = () =>
-      subpage.leave(
-        avalonConnectionsSubpageAddress(
-          open.fromAll ? { kind: "mailRules" } : { kind: "connection", id: opened.connectionId },
-        ),
-      );
+      open.fromAll
+        ? subpage.leave(avalonConnectionsSubpageAddress({ kind: "mailRules" }))
+        : opened === null
+          ? back()
+          : subpage.leave(
+              avalonConnectionsSubpageAddress({ kind: "connection", id: opened.connectionId }),
+            );
     return (
       <AvalonSettingsSubpage
         title={RULES.pageTitle}
-        within={open.fromAll ? RULES.allTitle : address}
-        backTo={open.fromAll ? RULES.allTitle : address}
+        {...(parent === undefined ? {} : { within: parent })}
+        backTo={parent ?? m(COPY.title)}
         onBack={up}
       >
         <AvalonMailRulePage
           environmentId={environmentId}
           orgId={orgId}
-          connectionId={opened.connectionId}
+          connectionId={open.id}
           ruleId={open.ruleId}
           removed={open.removed}
-          mailbox={address}
+          {...(mailbox === undefined ? {} : { mailbox })}
           onGone={up}
         />
       </AvalonSettingsSubpage>
@@ -404,11 +468,16 @@ function ConnectionsBody(
     );
 
   const openRow = (connection: AvalonConnection, title: string, detail: string | undefined) => {
-    const brand = avalonConnectionBrandKind(connection.preset);
     return (
       <AvalonSettingsRow
         key={connection.connectionId}
-        leading={brand === null ? undefined : <AvalonConnectionIcon service={brand} />}
+        leading={
+          <AvalonConnectionMark
+            service={connection.preset}
+            label={title}
+            dot={avalonConnectionDot(connection)}
+          />
+        }
         title={title}
         detail={detail}
         status={rowStatus(avalonConnectionStatus(connection, m))}
@@ -514,11 +583,16 @@ function ConnectionsBody(
               account.label === address || account.label === avalonConnectionProvider(account)
                 ? null
                 : account.label;
-            const brand = avalonConnectionBrandKind(account.preset);
             return (
               <AvalonSettingsRow
                 key={account.connectionId}
-                leading={brand === null ? undefined : <AvalonConnectionIcon service={brand} />}
+                leading={
+                  <AvalonConnectionMark
+                    service={account.preset}
+                    label={address}
+                    dot={avalonConnectionDot(account)}
+                  />
+                }
                 title={address}
                 detail={[label, avalonConnectionProvider(account)]
                   .filter((part) => part !== null)
@@ -577,19 +651,55 @@ function ConnectionsBody(
       )}
     </>
   );
-  const after = (
-    <>
-      <AvalonPeopleMailboxes
-        environmentId={environmentId}
-        orgId={orgId}
-        mailboxes={view?.mailboxes ?? []}
-      />
-      <AvalonTeammatesConnections
-        environmentId={environmentId}
-        orgId={orgId}
-        connections={view?.theirs ?? []}
-      />
-      <AvalonVisualHosts environmentId={environmentId} orgId={orgId} />
+  const mailboxes = view?.mailboxes ?? [];
+  const theirs = view?.theirs ?? [];
+  const teamEmpty = ![...mailboxes, ...theirs].some((one) => one.personId !== me);
+  const list = (
+    <AvalonSettingsPage
+      purpose={<AvalonGuideLink context="connections" />}
+      top={
+        <SegmentPicker
+          segment={segment}
+          broken={avalonBrokenSegments(view, mine, me)}
+          onPick={setSegment}
+        />
+      }
+    >
+      {segment === "company" ? (
+        <>
+          {company}
+          <AvalonVisualHosts environmentId={environmentId} orgId={orgId} />
+        </>
+      ) : segment === "mine" ? (
+        <MineSections target={{ environmentId, orgId }} onOpen={setOpen} />
+      ) : view === null ? (
+        <AvalonSettingsSection>
+          {props.failed ? (
+            <AvalonSettingsLoadFailed onRetry={reload}>
+              {m(COPY.loadFailed)}
+            </AvalonSettingsLoadFailed>
+          ) : (
+            <AvalonSettingsLoading rows={3} />
+          )}
+        </AvalonSettingsSection>
+      ) : teamEmpty ? (
+        <AvalonSettingsSection>
+          <AvalonSettingsEmpty>{m(SEGMENTS.teamEmpty)}</AvalonSettingsEmpty>
+        </AvalonSettingsSection>
+      ) : (
+        <>
+          <AvalonPeopleMailboxes
+            environmentId={environmentId}
+            orgId={orgId}
+            mailboxes={mailboxes}
+          />
+          <AvalonTeammatesConnections
+            environmentId={environmentId}
+            orgId={orgId}
+            connections={theirs}
+          />
+        </>
+      )}
       {adding !== null && view !== null ? (
         <AddDialog
           title={adding.title}
@@ -604,21 +714,16 @@ function ConnectionsBody(
           }}
         />
       ) : null}
-    </>
-  );
-  const list = (
-    <ConnectionsPage
-      target={{ environmentId, orgId }}
-      onOpen={setOpen}
-      company={company}
-      after={after}
-    />
+    </AvalonSettingsPage>
   );
   return open?.kind === "mine" ? (
     <AvalonOwnSubpage
       target={{ environmentId, orgId }}
       id={open.id}
-      onBack={back}
+      onBack={() => {
+        setSegment("mine");
+        back();
+      }}
       otherwise={list}
     />
   ) : (

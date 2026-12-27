@@ -28,6 +28,7 @@ import {
   avalonReviewReceiptTone,
   avalonScheduledTaskCardView,
 } from "./avalonCardPresentation.ts";
+import { avalonTaskSteps } from "./avalonTaskSteps.ts";
 import { AVALON_COUNTRY_ASK, avalonCountryCardView } from "./avalonCompanyProfile.ts";
 import { avalonDeferralCardView } from "./avalonDeferralPresentation.ts";
 import { avalonHostTroubleCardView } from "./avalonHostCare.ts";
@@ -2809,5 +2810,21 @@ describe("a settled card's receipt line", () => {
       status: "Fixed",
       summary: "Out of space",
     });
+  });
+});
+
+describe("a task's own count of its steps", () => {
+  it.each([
+    ["Read 3 of 5 invoices", { done: 3, of: 5 }],
+    ["0 of 4 checked", { done: 0, of: 4 }],
+    ["Reading the spec", null],
+    ["Sent 1 of 1", null],
+    ["Row 12 of 480", null],
+    ["Found 7 of 5", null],
+    ["Paid 1,200 of 2,400", null],
+    ["Up 5 of 10%", null],
+    [null, null],
+  ])("%s", (said, steps) => {
+    expect(avalonTaskSteps(said)).toEqual(steps);
   });
 });

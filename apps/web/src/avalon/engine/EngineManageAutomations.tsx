@@ -6,13 +6,17 @@ import {
 } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { useGT, useLocale, useMessages } from "gt-react";
+import { EllipsisIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
 import { Switch } from "../../components/ui/switch";
+import { cn } from "../../lib/utils";
+import { ACTION_ICONS } from "../avalonActionIcons";
 import { AvalonConfirm } from "../AvalonConfirm";
 import { openAvalonSettings } from "../avalonSettingsAddress";
-import { SpaceNote, SpaceSurface } from "../space/surfaces";
+import { SPACE_HAIRLINE, SpaceNote, SpaceSurface } from "../space/surfaces";
 import type { EngineManagePartProps } from "./engineHost";
 import { ManageGap, ManageNotice } from "./engineManageParts";
 import { NeedRow } from "./EngineNeeds";
@@ -36,26 +40,28 @@ export function EngineManageAutomations(props: EngineManagePartProps) {
       {all.length === 0 ? (
         <SpaceNote>{m(AVALON_ENGINE_MANAGE_COPY.noAutomations)}</SpaceNote>
       ) : (
-        <ul className="flex flex-col gap-3">
-          {all.map((one) => (
-            <li key={one.triggerId}>
-              <Automation
-                one={one}
-                blocked={blocked}
-                online={online}
-                onSwitch={(on) => {
-                  clear();
-                  void switchTo(one.triggerId, on);
-                }}
-                onRemove={() => {
-                  clear();
-                  setRemoving(one);
-                }}
-                runs={runs}
-              />
-            </li>
-          ))}
-        </ul>
+        <SpaceSurface>
+          <ul className={cn("flex flex-col divide-y", SPACE_HAIRLINE)}>
+            {all.map((one) => (
+              <li key={one.triggerId}>
+                <Automation
+                  one={one}
+                  blocked={blocked}
+                  online={online}
+                  onSwitch={(on) => {
+                    clear();
+                    void switchTo(one.triggerId, on);
+                  }}
+                  onRemove={() => {
+                    clear();
+                    setRemoving(one);
+                  }}
+                  runs={runs}
+                />
+              </li>
+            ))}
+          </ul>
+        </SpaceSurface>
       )}
       <AvalonConfirm
         ask={
@@ -97,15 +103,62 @@ function Automation(props: {
     one.lastRanAt === null
       ? m(AVALON_ENGINE_MANAGE_COPY.hasntRunYet)
       : gt`Last ran ${{ when: formatAvalonWhen(one.lastRanAt, "dateTime", { locale }) }}`;
+  const history = useRuns(one.triggerId, props.runs);
+  const runsShown = history.held !== null;
   return (
-    <SpaceSurface
-      className="flex flex-col gap-2 px-4 py-3.5"
+    <div
+      className="flex flex-col gap-2 px-4 py-3"
       data-engine-automation={one.part ?? one.triggerId}
     >
-      <div className="flex items-start gap-3">
-        <p className="min-w-0 flex-1 text-sm font-medium text-foreground wrap-anywhere">
-          {one.name}
-        </p>
+      <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <p className="text-sm font-medium text-foreground wrap-anywhere">{one.name}</p>
+          {said === undefined ? null : (
+            <p className="text-sm text-muted-foreground wrap-anywhere">{`“${said}”`}</p>
+          )}
+          <p
+            className={cn(
+              "text-xs wrap-anywhere",
+              on ? "text-muted-foreground" : "text-foreground",
+            )}
+          >
+            {on
+              ? `${gt`Acts as ${{ name: one.madeBy.name }}`} · ${ran}`
+              : (one.pausedWhy ?? gt`Switched off.`)}
+          </p>
+        </div>
+        {one.lastRanAt === null && one.part !== undefined ? null : (
+          <Menu>
+            <MenuTrigger
+              render={
+                <Button
+                  size="icon-sm"
+                  variant="ghost-muted"
+                  aria-label={gt`More for ${{ name: one.name }}`}
+                />
+              }
+            >
+              <EllipsisIcon aria-hidden />
+            </MenuTrigger>
+            <MenuPopup align="end">
+              {one.lastRanAt === null ? null : (
+                <MenuItem
+                  disabled={!runsShown && (history.busy || !props.online)}
+                  onClick={runsShown ? history.hide : () => void history.more()}
+                >
+                  <ACTION_ICONS.history aria-hidden />
+                  {runsShown ? gt`Hide what it has done` : gt`What it has done`}
+                </MenuItem>
+              )}
+              {one.part === undefined ? (
+                <MenuItem variant="destructive" disabled={blocked} onClick={props.onRemove}>
+                  <ACTION_ICONS.remove aria-hidden />
+                  {gt`Remove`}
+                </MenuItem>
+              ) : null}
+            </MenuPopup>
+          </Menu>
+        )}
         <Switch
           size="sm"
           checked={on}
@@ -114,9 +167,6 @@ function Automation(props: {
           onCheckedChange={props.onSwitch}
         />
       </div>
-      {said === undefined ? null : (
-        <p className="text-sm text-muted-foreground wrap-anywhere">{`“${said}”`}</p>
-      )}
       {missing.map((need) => (
         <NeedRow
           key={need.need}
@@ -124,38 +174,37 @@ function Automation(props: {
           onConnect={() => openAvalonSettings(router.history, "connections")}
         />
       ))}
-      {on ? null : (
-        <p className="text-sm text-foreground wrap-anywhere">
-          {one.pausedWhy ?? gt`Switched off.`}
-        </p>
-      )}
-      <p className="text-xs text-muted-foreground">
-        {on ? gt`Acts as ${{ name: one.madeBy.name }}. ${{ ran }}.` : gt`${{ ran }}.`}
-      </p>
-      {one.lastRanAt === null && one.part !== undefined ? null : (
-        <div className="flex flex-wrap items-start gap-1">
-          {one.lastRanAt === null ? null : (
-            <Runs triggerId={one.triggerId} online={props.online} read={props.runs} />
-          )}
-          {one.part === undefined ? (
-            <Button size="xs" variant="ghost" disabled={blocked} onClick={props.onRemove}>
-              {gt`Remove`}
+      {history.held === null ? null : (
+        <div className="flex flex-col items-start gap-2 border-t border-border/70 pt-2">
+          <ul className="flex w-full flex-col gap-2">
+            {history.held.runs.map((run) => (
+              <li key={`${run.at}:${run.fireKey}`} className="text-sm">
+                <p className="text-foreground wrap-anywhere">{run.summary}</p>
+                <p className="text-xs text-muted-foreground">
+                  {formatAvalonWhen(run.at, "dateTime", { locale })}
+                </p>
+              </li>
+            ))}
+          </ul>
+          {history.held.next === undefined ? null : (
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={history.busy || !props.online}
+              aria-busy={history.busy}
+              onClick={() => void history.more(history.held?.next)}
+            >
+              {gt`Show older`}
             </Button>
-          ) : null}
+          )}
         </div>
       )}
-    </SpaceSurface>
+    </div>
   );
 }
 
 /** What one automation has done, read when asked for. */
-function Runs(props: {
-  readonly triggerId: string;
-  readonly online: boolean;
-  readonly read: ReturnType<typeof useAvalonEngineAutomations>["runs"];
-}) {
-  const gt = useGT();
-  const locale = useLocale();
+function useRuns(triggerId: string, read: ReturnType<typeof useAvalonEngineAutomations>["runs"]) {
   const [held, setHeld] = useState<{
     readonly runs: ReadonlyArray<AvalonEngineTriggerRun>;
     readonly next: number | undefined;
@@ -163,7 +212,7 @@ function Runs(props: {
   const [busy, setBusy] = useState(false);
   const more = async (before?: number) => {
     setBusy(true);
-    const page = await props.read(props.triggerId, before);
+    const page = await read(triggerId, before);
     setBusy(false);
     if (page === null) return;
     setHeld((had) => ({
@@ -171,45 +220,5 @@ function Runs(props: {
       next: page.next,
     }));
   };
-  if (held === null)
-    return (
-      <Button
-        size="xs"
-        variant="ghost"
-        disabled={busy || !props.online}
-        aria-busy={busy}
-        aria-expanded={false}
-        onClick={() => void more()}
-      >
-        {gt`What it has done`}
-      </Button>
-    );
-  return (
-    <div className="flex w-full flex-col items-start gap-2">
-      <Button size="xs" variant="ghost" aria-expanded onClick={() => setHeld(null)}>
-        {gt`Hide what it has done`}
-      </Button>
-      <ul className="flex w-full flex-col gap-2 border-t border-border/70 pt-2">
-        {held.runs.map((run) => (
-          <li key={`${run.at}:${run.fireKey}`} className="text-sm">
-            <p className="text-foreground wrap-anywhere">{run.summary}</p>
-            <p className="text-xs text-muted-foreground">
-              {formatAvalonWhen(run.at, "dateTime", { locale })}
-            </p>
-          </li>
-        ))}
-      </ul>
-      {held.next === undefined ? null : (
-        <Button
-          size="xs"
-          variant="ghost"
-          disabled={busy || !props.online}
-          aria-busy={busy}
-          onClick={() => void more(held.next)}
-        >
-          {gt`Show older`}
-        </Button>
-      )}
-    </div>
-  );
+  return { held, busy, more, hide: () => setHeld(null) };
 }

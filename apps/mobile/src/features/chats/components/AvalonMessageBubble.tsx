@@ -632,6 +632,7 @@ function AvalonMessageBubbleRow(props: {
   ) => (
     <AvalonWidgetView
       widget={widget}
+      postedAt={message.createdAt}
       papers={papers}
       environmentId={props.environmentId}
       viewerPersonId={props.viewerPersonId}
@@ -1521,7 +1522,7 @@ export function AvalonPendingBubble(props: {
     if (edit !== null && refs.length === 0) return props.onDiscard(true);
     Dialog.confirm({
       title: m(AVALON_SCREEN_COPY.deleteThisMessage),
-      message: failed ? m(AVALON_SCREEN_COPY.itWasNeverSent) : gt`It hasn't been sent yet.`,
+      message: failed ? m(AVALON_SCREEN_COPY.itWasNeverSent) : m(AVALON_SCREEN_COPY.notSentYet),
       confirmText: gt`Delete`,
       destructive: true,
       onConfirm: () => props.onDiscard(false),
