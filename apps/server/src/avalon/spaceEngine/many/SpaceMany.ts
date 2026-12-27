@@ -184,12 +184,17 @@ const make = Effect.gen(function* () {
     const { c } = company;
     if ((change._tag === "give") !== (pick._tag === "person"))
       return yield* invalid("Choose the records in their list to change them this way.");
-    if (change._tag === "column") {
-      const typed = new Set(change.values.map((one) => one.id));
-      const asked = pick._tag === "some" ? new Set(pick.ids) : undefined;
-      if (typed.size !== change.values.length || asked?.symmetricDifference(typed).size !== 0)
-        return yield* invalid("Send one value for each of the records you chose.");
-    }
+    const column = new Map(
+      change._tag === "column" ? change.values.map((one) => [one.id, one.value] as const) : [],
+    );
+    if (
+      change._tag === "column" &&
+      (pick._tag !== "some" ||
+        column.size !== change.values.length ||
+        pick.ids.length !== column.size ||
+        new Set(pick.ids).symmetricDifference(column).size !== 0)
+    )
+      return yield* invalid("Send one value for each of the records you chose.");
     const { picked, from } = yield* chosen(asker, company, pick);
     const no = askable(c, change, picked);
     if (no !== undefined) return yield* invalid(no);
@@ -201,7 +206,15 @@ const make = Effect.gen(function* () {
         paused.set(kind, { no: `${name} is paused.`, rule: "paused", step: 0 });
     }
     const asked = picked.filter((one) => !paused.has(one.kind));
-    const units: ReadonlyArray<Unit> = asked.map((one) => unitFor(one, change, from));
+    const units: ReadonlyArray<Unit> = asked.map((one) =>
+      unitFor(
+        one,
+        change._tag === "column"
+          ? { _tag: "set", with: { [change.field]: column.get(one.id)! } }
+          : change,
+        from,
+      ),
+    );
     const sifted = yield* asker.store.sift(asker.org, asker.who, {
       units,
       ...(to === undefined ? {} : { reader: to.who }),

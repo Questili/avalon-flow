@@ -662,7 +662,16 @@ it.effect("an earlier version is live again at one tap, or stays away and says w
     assert.strictEqual((yield* Effect.flip(back(1, 2, by("dev", false)))).reason, "not_allowed");
 
     // Nothing recorded since stands in the way, and nobody is left with a draft that isn't one.
+    yield* store.pause(orgId, "orders", true, "rhea");
     const undone = yield* back(1, 2, by("meera"));
+    assert.isTrue((yield* store.company(orgId)).paused.has("orders"));
+    const pauses = yield* sql`SELECT by_id FROM avalon_engine_changes
+      WHERE org_id = ${orgId} AND op = 'pause'`;
+    assert.deepStrictEqual(
+      pauses.map((one) => one.by_id),
+      ["rhea"],
+    );
+    yield* store.pause(orgId, "orders", false, "rhea");
     assert.include(undone, { version: 3, was: 2 });
     assert.strictEqual((yield* live).body, UNTOLD);
     assert.deepEqual(yield* build.draftCards(rhea), []);

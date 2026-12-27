@@ -34,19 +34,13 @@ const handed = (held: Picked["held"], from: string, to: string) =>
 /** What one record is asked to do. */
 export const unitFor = (
   one: Picked,
-  change: AvalonEngineManyChange,
+  change: Exclude<AvalonEngineManyChange, { _tag: "column" }>,
   from: string | undefined,
 ): Unit => {
   const { id, rev } = one;
   switch (change._tag) {
     case "set":
       return [{ do: "edit", id, rev, with: change.with }];
-    case "column": {
-      const its = change.values.find((typed) => typed.id === id);
-      return its === undefined
-        ? []
-        : [{ do: "edit", id, rev, with: { [change.field]: its.value } }];
-    }
     case "move":
       return [
         {

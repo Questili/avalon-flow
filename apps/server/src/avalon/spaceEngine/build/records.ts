@@ -244,7 +244,21 @@ export const filterValuesOf = Effect.fn("SpaceRecords.filterValues")(function* (
   who: Who,
   ty: T | undefined,
   raw: ReadonlyArray<string | number | boolean>,
+  home: string,
 ) {
+  if (ty?.t === "money") {
+    if (ty.cur === "each") return yield* invalid("Filter by an amount in a single currency.");
+    const amounts: Raw[] = [];
+    for (const value of raw) {
+      const read = parseAgentAmount(value, home, true);
+      if ("error" in read) return yield* read.error;
+      const { currency, minor } = read.money;
+      if (ty.cur === "home" && currency !== home)
+        return yield* invalid(`This amount is in ${home}, not ${currency}.`);
+      amounts.push(ty.cur === "home" ? minor : { [currency]: minor });
+    }
+    return amounts;
+  }
   if (ty?.t !== "person" && ty?.t !== "people")
     return raw.map((one) => (one === "me" ? who.id : one));
   return yield* Effect.forEach(raw, (one) => personId(orgId, who, String(one), true));

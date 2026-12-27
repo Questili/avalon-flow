@@ -418,7 +418,7 @@ const make = Effect.gen(function* () {
       // What a read around this one looked up of the company is of today.
       Effect.provideService(CurrentReadSession, undefined),
     );
-  });
+  }, sql.withTransaction);
 
   /**
    * Saves an owner's PDF into the record's field that asks for this print. Anyone else's may lack
@@ -429,15 +429,18 @@ const make = Effect.gen(function* () {
     input: AvalonEnginePrintInput,
     { company, row, kind, variant, built }: Effect.Success<ReturnType<typeof documentFor>>,
     pdf: { readonly bytes: Uint8Array },
+    check: Effect.Effect<void, AvalonChatError>,
   ) {
     const field = Object.values(kind.fields).find((one) => one.d.print === variant.id);
-    if (field === undefined || !rightsOf(company.c, asker.who).mayWith(row, "edit")) return;
-    if (!asker.who.owner) return false;
+    if (field === undefined || !rightsOf(company.c, asker.who).mayWith(row, "edit"))
+      return yield* check;
+    if (!asker.who.owner) return yield* Effect.as(check, false as const);
     return yield* spaceFiles.keepPrint(asker, company, {
       id: row.id,
       field: field.name,
       name: built.fileName,
       bytes: pdf.bytes,
+      check,
     });
   });
 
@@ -522,9 +525,40 @@ const make = Effect.gen(function* () {
       });
     const pdf = rendered.files.find((one) => one.mimeType === "application/pdf");
     if (pdf === undefined) return yield* unavailable;
-    const saved = yield* keep(asker, input, sheet, pdf).pipe(
-      Effect.catchCause((cause) =>
-        Effect.as(Effect.logWarning("A print wasn't saved on its record", { cause }), false),
+    // Never hold a database transaction across the renderer. A part or the letterhead can
+    // change without bumping this record's revision.
+    const stale = invalid("This page changed while it was printing. Print it again.");
+    const saysHash = saysHashOf(sheet, plain !== undefined);
+    const check = Effect.fnUntraced(
+      function* (revision: number) {
+        const current = yield* engine.asker(people, input.orgId);
+        if (current.who.owner !== asker.who.owner) return yield* stale;
+        const now = yield* documentFor(
+          current,
+          current.who,
+          input,
+          plain === undefined ? undefined : null,
+        );
+        if (
+          now.row.rev !== revision ||
+          now.company.definition !== sheet.company.definition ||
+          saysHashOf(now, plain !== undefined) !== saysHash ||
+          stableStringify(now.built.mail) !== stableStringify(built.mail)
+        )
+          return yield* stale;
+      },
+      settled,
+      withEnv,
+    );
+    const unchanged = check(sheet.row.rev);
+    const kept = yield* keep(asker, input, sheet, pdf, unchanged).pipe(
+      Effect.catchIf(
+        (error) => error.reason === "unavailable",
+        (error) =>
+          Effect.andThen(
+            Effect.logWarning("A print wasn't saved on its record", { error }),
+            Effect.as(unchanged, false as const),
+          ),
       ),
     );
 
@@ -540,11 +574,13 @@ const make = Effect.gen(function* () {
       asker,
       variant: variant.id,
       built,
-      saysHash: saysHashOf(sheet, plain !== undefined),
+      saysHash,
+      entryRev: typeof kept === "number" ? kept : sheet.row.rev,
+      check,
       printed: { page: variant.id, says: heldTo(sheet, plain !== undefined) },
       plain,
       pdf,
-      saved,
+      saved: kept === undefined ? undefined : kept !== false,
       page: rendered.page,
       locale,
       zone,
@@ -844,16 +880,15 @@ const make = Effect.gen(function* () {
         record: input.record,
         ...(input.variant === undefined ? {} : { variant: input.variant }),
       });
-      const { asker, built, pdf, printed, locale, zone, mailConnections, plain } = yield* rendered;
+      const { asker, built, pdf, printed, entryRev, check, locale, zone, mailConnections, plain } =
+        yield* rendered;
       const typed = (input.to ?? (built.mail.to === undefined ? [] : [built.mail.to]))
         .map((one) => one.trim())
         .filter((one) => one !== "");
       // A record's mistyped address leaves To for its card to ask, and never sends to only some.
       const to = typed.every((addr) => EMAIL_RE.test(addr)) ? typed : [];
       const subject = input.subject?.trim() ?? built.mail.subject;
-      // Read again, since keeping the PDF on the record changed it: the card holds to this version.
-      const row = yield* asker.store.record(asker.org, asker.who, input.record);
-      if (row === undefined) return yield* notTheirs;
+      if (!asker.who.owner) return yield* ownersOnly;
 
       const chosen = mailConnections[0];
       if (chosen === undefined)
@@ -885,157 +920,151 @@ const make = Effect.gen(function* () {
         }));
       });
 
-      // Keep the printed PDF in an owners-only folder in Files so it never leaks to non-owners,
-      // and so ConnectionsService verifies its bytes and sha256 on Confirm.
-      const filesService = files.value;
-      const root = yield* filesService.own.rootOf(input.orgId);
-      const fileId = yield* Effect.acquireUseRelease(
-        fs.makeTempFile({ prefix: "avalon-space-print-", suffix: ".pdf" }),
-        (tempPath) =>
-          Effect.gen(function* () {
-            yield* fs.writeFile(tempPath, pdf.bytes);
-            return yield* filesService.own.lockedChange(
-              Effect.gen(function* () {
-                const folderId = yield* filesService.own.ensureFolder(
-                  input.orgId,
-                  "space_prints",
-                  "Prints",
-                  root.fileId,
-                  "owners",
-                );
-                const content = yield* filesService.own.keepStoreFile(input.orgId, tempPath);
-                const chain = yield* filesService.own.chainOf(input.orgId, folderId);
-                return yield* filesService.own.addFile(
-                  input.orgId,
-                  {
-                    _tag: "person",
-                    personId: AvalonPersonId.make(asker.person.personId),
-                    ownTap: true,
-                  },
-                  filesService.own.newBatch(),
-                  chain,
-                  built.fileName,
-                  content,
-                  { mimeType: "application/pdf", audience: "owners" },
-                );
-              }),
-            );
-          }),
-        (tempPath) => fs.remove(tempPath, { force: true }).pipe(Effect.ignore),
-      );
-
       const labelParts = [
         built.data.serial ? `${built.data.heading} ${built.data.serial}` : built.data.heading,
         (built.data.totals.findLast((one) => one.big) ?? built.data.totals.at(-1))?.value,
       ].filter((one): one is string => one !== undefined && one !== "");
 
-      const attachment: Attachment = {
-        key: fileId,
-        recordId: fileId,
-        version: 0,
-        attachmentId: "",
-        sha256: pdf.sha256,
-        name: built.fileName,
-        mimeType: "application/pdf",
-        bytes: pdf.bytes.length,
-        label: labelParts.length > 0 ? labelParts.join(" · ") : null,
-        entryRecordId: row.id,
-        entryRev: row.rev,
-        printed,
-        fileId,
-        ...(plain === undefined ? {} : { plain: true as const }),
-      };
+      const prepare = (fileId: string): Extract<Prepared, { _tag: "email" }> => {
+        const attachment: Attachment = {
+          key: fileId,
+          recordId: fileId,
+          version: 0,
+          attachmentId: "",
+          sha256: pdf.sha256,
+          name: built.fileName,
+          mimeType: "application/pdf",
+          bytes: pdf.bytes.length,
+          label: labelParts.length > 0 ? labelParts.join(" · ") : null,
+          entryRecordId: input.record,
+          entryRev,
+          printed,
+          fileId,
+          ...(plain === undefined ? {} : { plain: true as const }),
+        };
 
-      const prepared: Extract<Prepared, { _tag: "email" }> = {
-        _tag: "email",
-        from,
-        to,
-        cc,
-        subject,
-        body: input.body ?? built.mail.body,
-        threadId: null,
-        inReplyTo: null,
-        references: null,
-        attachments: [attachment],
+        return {
+          _tag: "email",
+          from,
+          to,
+          cc,
+          subject,
+          body: input.body ?? built.mail.body,
+          threadId: null,
+          inReplyTo: null,
+          references: null,
+          attachments: [attachment],
+        };
       };
-
-      const tooBig = oversize(provider as MailProvider, prepared);
+      // Files ids aren't part of the MIME payload. Check its size before storing anything.
+      const tooBig = oversize(provider as MailProvider, prepare(""));
       if (tooBig !== undefined) return yield* invalid(tooBig);
 
-      const card = sendCard({
-        clock: { zone, locale },
-        service: conn.label,
-        mail: provider,
-        account: conn.accountLabel,
-        tool: MAIL_TOOL.send,
-        prepared,
-        choices,
+      const filesService = files.value;
+      const root = yield* filesService.own.rootOf(input.orgId);
+      const tempPath = yield* fs.makeTempFileScoped({
+        prefix: "avalon-space-print-",
+        suffix: ".pdf",
       });
+      yield* fs.writeFile(tempPath, pdf.bytes);
+      // A send card and its owners-only PDF must both be saved or neither.
+      const posted = yield* Effect.gen(function* () {
+        yield* check(entryRev);
+        const folderId = yield* filesService.own.ensureFolder(
+          input.orgId,
+          "space_prints",
+          "Prints",
+          root.fileId,
+          "owners",
+        );
+        const content = yield* filesService.own.keepStoreFile(input.orgId, tempPath);
+        const chain = yield* filesService.own.chainOf(input.orgId, folderId);
+        const fileId = yield* filesService.own.addFile(
+          input.orgId,
+          {
+            _tag: "person",
+            personId: AvalonPersonId.make(asker.person.personId),
+            ownTap: true,
+          },
+          filesService.own.newBatch(),
+          chain,
+          built.fileName,
+          content,
+          { mimeType: "application/pdf", audience: "owners" },
+        );
 
-      const askId = `sp_${NodeCrypto.randomUUID().replaceAll("-", "").slice(0, 24)}`;
-      const payload = yield* encodePrepared(prepared);
-      const now = yield* Clock.currentTimeMillis;
-      const chatId = AvalonChatId.make(lead.ownerChatId);
-      const agentId = AvalonAgentId.make(lead.agentId);
+        const prepared = prepare(fileId);
+        const card = sendCard({
+          clock: { zone, locale },
+          service: conn.label,
+          mail: provider,
+          account: conn.accountLabel,
+          tool: MAIL_TOOL.send,
+          prepared,
+          choices,
+        });
 
-      const posted = yield* sql.withTransaction(
-        Effect.gen(function* () {
-          yield* sql`INSERT INTO avalon_connection_asks (org_id, ask_id, connection_id, tool_name,
+        const askId = `sp_${NodeCrypto.randomUUID().replaceAll("-", "").slice(0, 24)}`;
+        const payload = yield* encodePrepared(prepared);
+        const now = yield* Clock.currentTimeMillis;
+        const chatId = AvalonChatId.make(lead.ownerChatId);
+        const agentId = AvalonAgentId.make(lead.agentId);
+
+        yield* sql`INSERT INTO avalon_connection_asks (org_id, ask_id, connection_id, tool_name,
               pin_digest, payload_json, agent_id, wakeup_id, chat_id, entry_record_id, proposed_at,
               account, sign_in_gen, outside_from, teammate_held, shared_held, asked_by, mail_key)
             VALUES (${input.orgId}, ${askId}, ${conn.connectionId}, ${MAIL_TOOL.send},
-              ${conn.pinDigest}, ${payload}, ${lead.agentId}, ${`${MADE_BY_PRINT}:${variant}:${askId}`}, ${chatId}, ${row.id},
+              ${conn.pinDigest}, ${payload}, ${lead.agentId}, ${`${MADE_BY_PRINT}:${variant}:${askId}`}, ${chatId}, ${input.record},
               ${now}, ${conn.accountLabel}, ${conn.signInGen}, NULL, 0, 0, NULL,
               ${mailKey(prepared.subject)})`;
-          const plans = yield* sendPlans(input.orgId, askId, card.send);
-          const opened = yield* asks.value
-            .open({
-              source: "host",
-              orgId: input.orgId,
-              agentId,
-              askerChatId: chatId,
-              to: { level: "owner" },
-              about: [askId],
-              clientId: `${STORED_ID.connectionAsk}${askId}`,
-              render: () => ({
-                question: card.question,
-                detail: card.detail,
-                options: sendOptions(card.send),
-                plans,
-                extras: { send: card.send },
-              }),
-            })
-            .pipe(Effect.provideService(AvalonChatService, chats.value));
-          const [asked] = yield* sql<{ widgetId: AvalonWidgetId; chatId: AvalonChatId }>`SELECT
+        const plans = yield* sendPlans(input.orgId, askId, card.send);
+        const opened = yield* asks.value
+          .open({
+            source: "host",
+            orgId: input.orgId,
+            agentId,
+            askerChatId: chatId,
+            to: { level: "owner" },
+            about: [askId],
+            clientId: `${STORED_ID.connectionAsk}${askId}`,
+            render: () => ({
+              question: card.question,
+              detail: card.detail,
+              options: sendOptions(card.send),
+              plans,
+              extras: { send: card.send },
+            }),
+          })
+          .pipe(Effect.provideService(AvalonChatService, chats.value));
+        const [asked] = yield* sql<{ widgetId: AvalonWidgetId; chatId: AvalonChatId }>`SELECT
               widget_id AS "widgetId", chat_id AS "chatId"
             FROM avalon_asks WHERE org_id = ${input.orgId} AND ask_id = ${opened.askId}`;
-          if (asked === undefined) return yield* unavailable;
-          yield* sql`UPDATE avalon_connection_asks SET widget_id = ${asked.widgetId}
+        if (asked === undefined) return yield* unavailable;
+        yield* sql`UPDATE avalon_connection_asks SET widget_id = ${asked.widgetId}
             WHERE org_id = ${input.orgId} AND ask_id = ${askId} AND widget_id IS NULL`;
-          // Those that wait with an older PDF give way to it, so only one can be sent.
-          for (const old of waiting) {
-            const reason = "Replaced by a newer copy.";
-            yield* sql`UPDATE avalon_connection_asks SET state = 'stale', reason = ${reason},
+        // Those that wait with an older PDF give way to it, so only one can be sent.
+        for (const old of waiting) {
+          const reason = "Replaced by a newer copy.";
+          yield* sql`UPDATE avalon_connection_asks SET state = 'stale', reason = ${reason},
                 decided_at = ${now}
               WHERE org_id = ${input.orgId} AND ask_id = ${old.askId} AND state = 'open'`;
-            yield* Operations.syncAskOperations(
-              sql,
-              input.orgId,
-              [old.askId],
-              "refused",
-              reason,
-              now,
-            );
-            yield* chats.value.closeReplaced({
-              orgId: input.orgId,
-              widgetId: old.widgetId,
-              outcome: { title: "Replaced", text: "A newer copy of this mail is below." },
-              by: asked.widgetId,
-            });
-          }
-          return asked;
-        }),
-      );
+          yield* Operations.syncAskOperations(
+            sql,
+            input.orgId,
+            [old.askId],
+            "refused",
+            reason,
+            now,
+          );
+          yield* chats.value.closeReplaced({
+            orgId: input.orgId,
+            widgetId: old.widgetId,
+            outcome: { title: "Replaced", text: "A newer copy of this mail is below." },
+            by: asked.widgetId,
+          });
+        }
+        return asked;
+      }).pipe(sql.withTransaction, filesService.own.lockedChange);
 
       return {
         ...(yield* cardAt(caller, posted)),
@@ -1045,6 +1074,7 @@ const make = Effect.gen(function* () {
         from: from?.address ?? conn.accountLabel,
       };
     },
+    Effect.scoped,
     (effect, _people, input) =>
       mailing.withLock(JSON.stringify([input.orgId, input.record]), effect),
     settled,

@@ -334,7 +334,19 @@ describe("SpaceMany", () => {
       // Dev isn't shown a price, so filling one in is refused as it is for one record.
       yield* act("rhea", [{ do: "edit", id: a, with: { keeper: "dev" } }]);
       const one: AvalonEngineManyChange = { ...typed, values: [{ id: a, value: 5 }] };
-      assert.strictEqual((yield* check("dev", some([a]), one)).changes, 0);
+      const denied = yield* check("dev", some([a]), one);
+      assert.deepInclude(denied, { changes: 0, same: 0 });
+      assert.deepStrictEqual(
+        denied.stays[0]?.records.map((row) => row.id),
+        [a],
+      );
+      const repeated = yield* Effect.flip(check("rhea", some([a, a]), one));
+      assert.include(repeated.message, "each");
+      const unchanged = yield* check("rhea", some([a]), {
+        ...one,
+        values: [{ id: a, value: null }],
+      });
+      assert.deepInclude(unchanged, { count: 1, changes: 0, same: 1, stays: [] });
     }).pipe(Effect.provide(testLayer)),
   );
 

@@ -5,7 +5,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import { problem, type ProblemLine } from "../build/body.ts";
 import type { NeedsLook } from "../build/card.ts";
 import { fieldWord, listed, manyOf, oneOf } from "../build/words.ts";
-import type { CKind } from "../lang.ts";
+import type { CKind, Def } from "../lang.ts";
 import { labelOf } from "../service/words.ts";
 import type { Company, Moving, RawRow, Source, SpaceStore, Who } from "../types.ts";
 import {
@@ -27,12 +27,51 @@ export type AdjustPlan = {
   }>;
 };
 /** Nothing when no step or choice goes away. */
-export const planOf = (rewrite: RewriteResult): AdjustPlan | undefined => {
+export const planOf = (rewrite: AdjustPlan): AdjustPlan | undefined => {
   const { stageMoves, choiceMoves, removedStages, removedChoices } = rewrite;
   return removedStages.length + removedChoices.length === 0
     ? undefined
     : { stageMoves, choiceMoves, removedStages, removedChoices };
 };
+
+/** Keep only removals still described by the edited draft, including any destination. */
+export function remainingPlan(plan: AdjustPlan, def: Def | undefined): AdjustPlan | undefined {
+  // An unreadable intermediate edit can't publish. Reconcile once it parses again.
+  if (!def) return plan;
+  const stageGone = (kind: string, from: string, to?: string) => {
+    const stages = def.kinds[kind]?.stages;
+    return (
+      stages !== undefined &&
+      !Object.hasOwn(stages, from) &&
+      (to === undefined || Object.hasOwn(stages, to))
+    );
+  };
+  const choiceGone = (kind: string, field: string, from: string, to?: string | null) => {
+    const choice = def.kinds[kind]?.fields[field];
+    return (
+      choice?.type === "choice" &&
+      choice.of !== undefined &&
+      !choice.of.includes(from) &&
+      (to == null || choice.of.includes(to))
+    );
+  };
+  return planOf({
+    stageMoves: plan.stageMoves.filter(({ kind, from, to }) => stageGone(kind, from, to)),
+    choiceMoves: plan.choiceMoves.filter(({ kind, field, from, to }) =>
+      choiceGone(kind, field, from, to),
+    ),
+    removedStages: plan.removedStages.filter(({ kind, stage }) => {
+      const move = plan.stageMoves.find((one) => one.kind === kind && one.from === stage);
+      return stageGone(kind, stage, move?.to);
+    }),
+    removedChoices: plan.removedChoices.filter(({ kind, field, value }) => {
+      const move = plan.choiceMoves.find(
+        (one) => one.kind === kind && one.field === field && one.from === value,
+      );
+      return choiceGone(kind, field, value, move?.to);
+    }),
+  });
+}
 
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
