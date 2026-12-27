@@ -448,12 +448,21 @@ describe("WakeupRunner (recovery)", () => {
       yield* wake("tidewater-first");
       yield* harborviewChanged();
       yield* wake("tidewater-unread");
+      const context = yield* AvalonSessionContext;
+      const [first] = yield* carryRows;
+      // What a compaction in the middle of a carried turn sends the session again.
+      assert.strictEqual(context.forThread(first!.threadId)?.standing, "Tidewater standing");
       yield* wake("tidewater-next");
       assert.deepStrictEqual(yield* sessions(), [1, 1, 2]);
       const [, unread, next] = yield* carryRows;
       assert.strictEqual(unread?.missed, 1);
       assert.strictEqual(next?.reason, "missed");
-      assert.isUndefined((yield* AvalonSessionContext).forThread(next!.threadId)?.delta);
+      assert.isUndefined(context.forThread(next!.threadId)?.delta);
+      // A fresh turn's prompt already briefs it; a compaction later in that turn sends it again.
+      assert.deepStrictEqual(context.forThread(next!.threadId), {
+        standing: "Tidewater standing",
+        briefed: true,
+      });
     }).pipe(Effect.provide(carryHarness()), provideDeterministicTestRuntime),
   );
 

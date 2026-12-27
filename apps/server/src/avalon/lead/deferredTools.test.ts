@@ -1,8 +1,9 @@
 import { assert, expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
 import { Tool } from "effect/ai";
 
 import { advertisedJsonSchema } from "../../mcp/advertisedJsonSchema.ts";
-import { MAX_PROXY_SCHEMA_BYTES } from "../../mcp/McpToolExposure.ts";
+import { make, MAX_PROXY_SCHEMA_BYTES } from "../../mcp/McpToolExposure.ts";
 import { AvalonConnectionsToolkit } from "../connections/mcp.ts";
 import { AvalonPlaceToolkit } from "../featureMap/placeTool.ts";
 import { AvalonDocumentToolkit } from "../gendocs/mcp.ts";
@@ -169,6 +170,42 @@ it("an exact-name search can return each deferred tool in full within the proxy 
   });
   assert.deepEqual(oversize, [], "The first exact-name match must fit in one proxy response.");
 });
+
+// Asked in a person's words, the tool that does it comes first and whole; T3's own schedule_task,
+// which no Avalon turn can run, never stands in for it.
+it.effect.each([
+  ["remind me tomorrow", "avalon_defer"],
+  ["set a reminder for Friday", "avalon_defer"],
+  ["send an email", "avalon_connection_call"],
+  ["send mail", "avalon_connection_call"],
+  ["remember this fact", "memory_write"],
+  ["remind me every week", "avalon_schedule"],
+  ["recurring reminder", "avalon_schedule"],
+  ["cancel a reminder", "avalon_cancel"],
+  ["stop my recurring reminder", "avalon_cancel"],
+  ["pause a routine", "avalon_schedule_control"],
+] as const)("a plain-language search for %s finds %s with its schema", ([query, name]) =>
+  Effect.gen(function* () {
+    const exposure = make(
+      () =>
+        Effect.succeed(
+          avalonTools.map((tool) => ({
+            name: tool.name,
+            description: Tool.getDescription(tool) ?? "",
+            inputSchema: advertisedJsonSchema(tool, { avalon: true }),
+          })),
+        ),
+      () => Effect.void,
+      avalonExposure,
+    );
+    const found = yield* exposure.search("session", query);
+    const [first] = found;
+    assert.strictEqual(first?.name, name);
+    assert.isDefined(first?.inputSchema);
+    assert.include(first?.description, "tool_call");
+    assert.isAtMost(utf8(JSON.stringify({ tools: found })), MAX_PROXY_SCHEMA_BYTES);
+  }),
+);
 
 it("advertises every accepted chart key at every level", () => {
   const tool = AvalonLeadToolkit.tools.avalon_chart;

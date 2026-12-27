@@ -30,6 +30,7 @@ import {
   AvalonSessions,
 } from "../session.ts";
 import * as SessionContext from "../sessionContext.ts";
+import { LARGE_SLOT_CHARS } from "../../../storage/ScopedMarkdownMemory.ts";
 import { OWNER_FORK_THREAD_PREFIX } from "../../sessionAudience.ts";
 import { cachedOpeningPrompt } from "./claudeOpeningBlock.ts";
 import { shellOutsideRead } from "../shellOutsideRead.ts";
@@ -124,16 +125,32 @@ const nativeTools = (plan: AvalonSessionPlan) => {
   }
 };
 
-const instructionHookEntries = (text: string) => {
+const HOOK_ENTRY_CHARS = 4_000;
+/**
+ * Hooks are fixed when a session opens, but its briefing grows with later turns: enough for full
+ * rules and a full memory index, JSON-escaped, at the half entry each is sure to hold on average.
+ */
+const STANDING_HOOKS = Math.ceil((3 * LARGE_SLOT_CHARS) / (HOOK_ENTRY_CHARS / 2));
+
+/** `text` in hook-sized entries, cut between lines; a longer line is cut in a space, its quote mark kept. */
+const hookEntries = (text: string) => {
   const entries: string[] = [];
-  let start = 0;
-  while (text.length - start > 4_000) {
-    const end = text.lastIndexOf("\n", start + 4_000);
-    if (end <= start) break; // A single over-limit line fails the rendered hook budget test.
-    entries.push(text.slice(start, end));
-    start = end + 1;
+  let rest = text;
+  while (rest.length > HOOK_ENTRY_CHARS) {
+    const line = rest.lastIndexOf("\n", HOOK_ENTRY_CHARS);
+    if (line > 0) {
+      entries.push(rest.slice(0, line));
+      rest = rest.slice(line + 1);
+      continue;
+    }
+    const mark = /^\n?(> )?/u.exec(rest)?.[1] ?? "";
+    const space = rest.lastIndexOf(" ", HOOK_ENTRY_CHARS - 1);
+    const whole = /[\uD800-\uDBFF]/.test(rest.charAt(HOOK_ENTRY_CHARS - 1));
+    const end = space >= HOOK_ENTRY_CHARS / 2 ? space + 1 : HOOK_ENTRY_CHARS - (whole ? 1 : 0);
+    entries.push(rest.slice(0, end));
+    rest = `${mark}${rest.slice(end)}`;
   }
-  entries.push(text.slice(start));
+  entries.push(rest);
   return entries;
 };
 
@@ -151,8 +168,7 @@ const sessionContextHooks = (
     ...(hooks[event] ?? []),
     { onFailure: "continue", hooks: [...callbacks] },
   ];
-  const instructions =
-    leadingInstructions === undefined ? [] : instructionHookEntries(leadingInstructions);
+  const instructions = leadingInstructions === undefined ? [] : hookEntries(leadingInstructions);
   const contextOutput = (additionalContext: string) => ({
     hookSpecificOutput: { hookEventName: "SessionStart" as const, additionalContext },
   });
@@ -169,19 +185,22 @@ const sessionContextHooks = (
               ? contextOutput(entry)
               : {},
       ),
-      async (input) => {
+      ...Array.from({ length: STANDING_HOOKS }, (_, slot): HookCallback => async (input) => {
         if (
           input.hook_event_name !== "SessionStart" ||
           (input.source !== "startup" && input.source !== "compact")
         )
           return {};
-        const standing = prepared()?.standing;
-        return standing
-          ? contextOutput(
-              input.source === "compact" && instructions.length > 0 ? `\n${standing}` : standing,
-            )
-          : {};
-      },
+        const context = prepared();
+        if (!context?.standing || (input.source === "startup" && context.briefed)) return {};
+        const entries = hookEntries(
+          input.source === "compact" && instructions.length > 0
+            ? `\n${context.standing}`
+            : context.standing,
+        );
+        const entry = entries[slot];
+        return entry ? contextOutput(entry) : {};
+      }),
     ),
     UserPromptSubmit: append("UserPromptSubmit", async (input) => {
       if (input.hook_event_name !== "UserPromptSubmit") return {};

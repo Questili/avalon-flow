@@ -164,7 +164,7 @@ export const AvalonLeadToolkit = turnEventToolkit(
   Tool.make("avalon_take_private", {
     ...handoff,
     description:
-      "In a group, when a person's request needs what not everyone there may see (money, client terms, a sensitive task), or an owner's needs work you can't start there (code, a shell): their message goes to their direct chat with you (or agent) and is answered there. Then say in one line in the group that you're answering them directly.",
+      "In a group, when a request needs what not everyone there may see (money, terms, a sensitive task), or an owner's needs code or a shell: it goes to their direct chat with you (or agent), answered there. Then one line here: you're answering them directly; for a password, ask them to message you there without it, then request_secret.",
     parameters: Handoff.TakePrivateInput,
     success: Handoff.TakePrivateResult,
   }).annotate(McpSchema.EnabledWhen, enabled),
@@ -200,7 +200,7 @@ export const AvalonLeadToolkit = turnEventToolkit(
     ]),
   Tool.make(AVALON_VISUAL_TOOL_NAME, {
     ...chat,
-    description: `Make a page they ask for, interactive brief or visual. Sealed HTML; only known facts. For flows: no commas in numbers. Show sources at rest. Omit unchanged background in briefs. No fake actions. Use avalon_chart for standard charts. In chat: exact figure line and ONE takeaway sentence.\n${AVALON_VISUAL_PAGE_GUIDE}`,
+    description: `Make a page they ask for, interactive brief or visual. Sealed HTML; known facts. Flows: no commas in numbers. Facts and sources at rest in the markup, no tabs. Briefs: omit unchanged background. No fake actions. Charts: avalon_chart. In chat: figure line, then ONE point, one sentence.\n${AVALON_VISUAL_PAGE_GUIDE}`,
     parameters: VisualInput,
     success: VisualResult,
   }).annotate(McpSchema.EnabledWhen, enabled),

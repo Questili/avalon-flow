@@ -62,8 +62,11 @@ type CompactInput = {
   ) => Effect.Effect<Attempt>;
 };
 
-const dueTime = (now: number, last: number) =>
-  now - last >= COMPACT_AT_MS && warmSession(now - last);
+/** A session past the size limit starts over at its next turn, so its summary can't wait. */
+const dueTime = (now: number, candidate: Candidate, compactAtTokens: number) => {
+  const idle = now - candidate.lastRequestAt;
+  return warmSession(idle) && (idle >= COMPACT_AT_MS || candidate.contextTokens > compactAtTokens);
+};
 
 export const check = Effect.fn("AvalonSessionCompaction.check")(function* (input: CompactInput) {
   const env = yield* Effect.context<ServerSettingsService | SqlClient.SqlClient>();
@@ -86,7 +89,9 @@ export const check = Effect.fn("AvalonSessionCompaction.check")(function* (input
     JOIN avalon_leads l ON l.org_id = s.org_id AND l.agent_id = s.agent_id
     WHERE substr(s.thread_id, 1, ${OWNER_CHAT_THREAD_PREFIX.length}) = ${OWNER_CHAT_THREAD_PREFIX}
       AND s.compaction_started_at IS NULL AND p.seat = 'owner'  AND w.status = 'completed'
-      AND w.last_request_at > ${now - WARM_SESSION_MS} AND w.last_request_at <= ${now - COMPACT_AT_MS}
+      AND w.last_request_at > ${now - WARM_SESSION_MS}
+      AND (w.last_request_at <= ${now - COMPACT_AT_MS}
+        OR w.context_tokens > ${settings.avalonSessionCompactAtTokens})
       AND w.context_tokens > ${SMALL_CONVERSATION_TOKENS}
     ORDER BY w.last_request_at, s.thread_id`;
   for (const candidate of candidates) {
@@ -110,7 +115,7 @@ export const check = Effect.fn("AvalonSessionCompaction.check")(function* (input
           if (
             !settings.avalonSessionUpkeep ||
             !settings.avalonSessionCarry ||
-            !dueTime(time, candidate.lastRequestAt)
+            !dueTime(time, candidate, settings.avalonSessionCompactAtTokens)
           )
             return false;
           const [idle] =
@@ -174,7 +179,6 @@ export const check = Effect.fn("AvalonSessionCompaction.check")(function* (input
               now: time,
               wallNow: time,
               stopRevision: refresh?.stopRevision(orgId) ?? 0,
-              compactAtTokens: settings.avalonSessionCompactAtTokens,
               instructionsSha: sha256Hex(
                 leadThreadInstructions(threadId, driver, settings.avalonInstructionPlacement),
               ),
@@ -202,25 +206,7 @@ export const check = Effect.fn("AvalonSessionCompaction.check")(function* (input
             })
             .pipe(Effect.orElseSucceed(() => null));
           if (standing !== prior.standing) return false;
-          const wakes = facts.sessionWakeupIds.filter((id) => id !== wakeupId);
-          if (wakes.length === 0) return false;
-          const [worked] = yield* sql`
-          WITH items AS (
-            SELECT i.type, i.ordinal, i.payload_json, w.started_at, w.wakeup_id
-              FROM avalon_wakeups w JOIN orchestration_v2_projection_turn_items i
-                ON i.thread_id = w.thread_id AND i.run_id = w.run_id
-              WHERE w.org_id = ${orgId} AND w.wakeup_id IN ${sql.in(wakes)} AND w.kind = 'turn'
-                AND i.provider_turn_id IS NOT NULL
-          )
-          SELECT 1 FROM items i
-          WHERE i.type IN ('dynamic_tool', 'command_execution', 'file_change', 'web_search')
-            AND (json_extract(i.payload_json, '$.output') IS NOT NULL
-              OR json_extract(i.payload_json, '$.results') IS NOT NULL
-              OR json_extract(i.payload_json, '$.diffStr') IS NOT NULL)
-            AND NOT EXISTS (SELECT 1 FROM items c WHERE c.type = 'compaction'
-              AND (c.started_at,c.wakeup_id,c.ordinal) >= (i.started_at,i.wakeup_id,i.ordinal))
-          LIMIT 1`;
-          return worked !== undefined;
+          return facts.sessionWakeupIds.some((id) => id !== wakeupId);
         });
         if (!(yield* eligible())) return;
         const startedAt = yield* input.now;

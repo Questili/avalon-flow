@@ -1929,7 +1929,7 @@ const shared = {
 export const spaceMapTool = Tool.make("space_map", {
   ...shared,
   description:
-    "What this company keeps in its Spaces: kinds, fields, links and figures. Start here to find, change or build.",
+    "What this company's Spaces hold: kinds, fields, links and figures. Start here to find, edit or build. Not listed: unavailable here; don't invent it.",
   parameters: SpaceMapInput,
   success: SpaceMapResult,
 }).annotate(McpSchema.EnabledWhen, enabled);

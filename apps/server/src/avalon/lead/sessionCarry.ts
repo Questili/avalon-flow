@@ -92,6 +92,10 @@ export const SMALL_CONVERSATION_TOKENS = 5_000;
 export const warmSession = (gap: number | null) =>
   gap !== null && Number.isFinite(gap) && gap >= 0 && gap < WARM_SESSION_MS;
 
+/**
+ * Past the size limit or after a changed briefing, a ready summary goes with the fresh prompt, whose
+ * standing parts are current; every check about who may read the session still comes first.
+ */
 export function decideCarry(facts: CarryFacts) {
   const reason = !facts.enabled
     ? "off"
@@ -115,7 +119,8 @@ export function decideCarry(facts: CarryFacts) {
                       ? "foreign_run"
                       : facts.contextTokens != null &&
                           facts.compactAtTokens !== undefined &&
-                          facts.contextTokens > facts.compactAtTokens
+                          facts.contextTokens > facts.compactAtTokens &&
+                          !facts.summaryAvailable
                         ? "size"
                         : !facts.sameModel
                           ? "model"
@@ -129,7 +134,7 @@ export function decideCarry(facts: CarryFacts) {
                                   ? "members"
                                   : facts.paused
                                     ? "paused"
-                                    : facts.sameStanding === false
+                                    : facts.sameStanding === false && !facts.summaryAvailable
                                       ? "standing"
                                       : facts.missed
                                         ? "missed"

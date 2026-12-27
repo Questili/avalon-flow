@@ -94,7 +94,7 @@ export const AvalonFilesSaveToolkit = Toolkit.make(
     failure: Schema.Union([AvalonChatError, OrchestratorMcpFailure]),
     failureMode: "return",
     description:
-      "Save .txt, .md or plain PDF: in client or project Files with target {parentId, name}; on a task with target {task, name} (everyone who sees the task sees it); or on a Space's record with target {record, field, name} (a file field from space_map). To revise, target {id, revision} from files_read, or the same name: it saves a new version and keeps the earlier one. Pass the contents in text, not a path. This never sends or issues.",
+      "Save .txt, .md or plain PDF to a target: {parentId, name} in Files; {task, name} on a task (seen by all who see it); {record, field, name} on a Space's record (a file field from space_map); to revise, {id, revision} from files_read: yours gets a new version; a person's, even signed, stays unchanged beside a separate agent draft: say so. Contents in text, not a path. Never sends; mail with no card: refuse, say it's not sent.",
     parameters: SaveInput,
     success: SaveResult,
   }).annotate(McpSchema.EnabledWhen, enabled),

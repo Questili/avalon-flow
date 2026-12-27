@@ -1,4 +1,5 @@
 import { TOOL_CALL, TOOL_SEARCH } from "../../mcp/McpToolExposure.ts";
+import { plainSearchTerms } from "./toolSearchTerms.ts";
 
 // The tools shared and private chat seats use most, loaded in full so common turns need no lookup.
 export const AVALON_CORE = [
@@ -37,6 +38,7 @@ export const avalonExposure = {
   callHint: (name: string) =>
     `Call via tool_call {"name":${JSON.stringify(name)},"arguments":{}} (arguments as a JSON object, not a string).`,
   directTools: new Set<string>([...AVALON_CORE, TOOL_SEARCH, TOOL_CALL]),
+  searchTerms: plainSearchTerms,
 } as const;
 
 export const TOOL_DISCOVERY_NOTE =
