@@ -63,6 +63,7 @@ it.each([
   ["packages/contracts/src/avalonChat.ts", ["budgets", "wire"]],
   ["packages/contracts/src/avalonRpcs.ts", ["budgets", "wire", "rpc"]],
   ["evals/mcp-tool-use/cases/avalon-fixture.ndjson", ["pattern", "case"]],
+  ["evals/avalon-seats/scenarios/index.ts", ["seatCases"]],
   ["packages/shared/src/avalonVisual.ts", ["budgets"]],
   ["apps/web/src/components/sidebar/SidebarThreadRow.tsx", ["client", "web"]],
   [
@@ -90,10 +91,18 @@ it.each([
       "apps/server/src/avalon/wireBudget.test.ts",
       "apps/server/src/avalon/featureMap/featureMap.test.ts",
       "evals/mcp-tool-use/avalon-checks.test.ts",
+      "evals/avalon-seats/compile.test.ts",
+      "evals/avalon-seats/offline.test.ts",
+      "evals/avalon-seats/scenarios.test.ts",
     ],
     rpc: ["apps/server/src/avalon/rpcAccess.test.ts"],
     pattern: ["evals/mcp-tool-use/pattern.test.ts"],
     case: ["evals/mcp-tool-use/avalon-checks.test.ts"],
+    seatCases: [
+      "evals/avalon-seats/compile.test.ts",
+      "evals/avalon-seats/offline.test.ts",
+      "evals/avalon-seats/scenarios.test.ts",
+    ],
     leaver: ["apps/server/src/avalon/people/leaver.test.ts"],
     phone: [
       "apps/mobile/src/features/chats/contract/mcpAppWebView.avalon-contract.test.ts",
@@ -633,6 +642,9 @@ it.each([
       "apps/server/src/avalon/mcp/layer.test.ts",
       "apps/server/src/avalon/wireBudget.test.ts",
       "apps/server/src/avalon/featureMap/featureMap.test.ts",
+      "evals/avalon-seats/compile.test.ts",
+      "evals/avalon-seats/offline.test.ts",
+      "evals/avalon-seats/scenarios.test.ts",
       "evals/mcp-tool-use/avalon-checks.test.ts",
       // Whole-tree tests that read all of apps/server/src (avalon) rather than import it.
       "apps/server/src/avalon/agentWorkLimits.inventory.test.ts",

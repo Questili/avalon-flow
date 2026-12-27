@@ -28,20 +28,17 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import type * as AcpErrors from "effect-acp/errors";
 import type * as AcpSchema from "effect-acp/compat";
 import * as ConfigProvider from "effect/ConfigProvider";
-import * as Context from "effect/Context";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../../../config.ts";
 import * as ClaudeAdapter from "../../../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import { avalonSecretVariables } from "../../claudeConfinement.testkit.ts";
-import { AvalonServer, type Services as AvalonServices } from "../../AvalonServer.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import * as AvalonPersistence from "../../persistence/AvalonPersistence.ts";
 import {
@@ -56,19 +53,22 @@ import { APPLICATION_NOTES, instructionVersion, renderInstructions } from "../in
 import { inheritOutside } from "../OutsideContent.ts";
 import { AvalonAgentSessionPolicy } from "../sessionPolicy.ts";
 import {
+  AGENT,
   type Answer,
-  fixtureWork,
-  type Observed,
+  avalon,
+  FAKES,
+  host,
+  open,
+  PINNED,
   type ProviderFake,
 } from "./conformance.testkit.ts";
 import { avalonProviders } from "./providers.ts";
-import { acpFake, antigravityFake, makeAcpFake } from "./providers/acp.testkit.ts";
+import { antigravityFake, makeAcpFake } from "./providers/acp.testkit.ts";
 import { acp, antigravity, NO_ASK_FIRST_REFUSAL } from "./providers/acp.ts";
 import { PAGE_NOT_GIVEN, pageSpelling } from "../../sales/text.ts";
 import { claudeFake } from "./providers/claude.testkit.ts";
 import { claude } from "./providers/claude.ts";
 import { openCodeFake } from "./providers/opencode.testkit.ts";
-import { codexFake } from "./providers/codex.testkit.ts";
 import {
   BILLS_SEAT_INSTRUCTIONS,
   CONFINED_WEB_SEARCH,
@@ -78,122 +78,6 @@ import {
   AvalonSessions,
   leadThreadInstructions,
 } from "./session.ts";
-
-/** Every registered provider has a fake; a provider without one fails here, not in production. */
-const FAKES: ReadonlyArray<ProviderFake> = [
-  claudeFake,
-  codexFake,
-  acpFake,
-  antigravityFake,
-  openCodeFake,
-];
-
-const AGENT = "Tech lead";
-const PINNED = "/avalon-home/avalon-tools/gh-pinned";
-const host = {
-  PATH: "/usr/bin",
-  HOME: "/home/avalon",
-  KIRO_API_KEY: "kiro-sign-in",
-  ...Object.fromEntries(avalonSecretVariables.map((name) => [name, "secret"])),
-};
-
-/** Avalon's policy as `AgentSession` builds it, with the turn's state set by each case. */
-const avalon = (
-  refusal: (thread: ThreadId) => string | undefined,
-  policy?: (thread: ThreadId) => Effect.Effect<string | undefined>,
-  onPlan?: () => void,
-  webRead?: (thread: ThreadId, host: string | undefined) => Effect.Effect<string | undefined>,
-  record?: AvalonAgentSessionPolicy["Service"]["recordRefusal"],
-  catalog?: string,
-  work?: AvalonAgentSessionPolicy["Service"]["work"],
-  sql?: SqlClient.SqlClient,
-) =>
-  Layer.succeed(AvalonServer, {
-    taskCardUpdater: Layer.empty,
-    services: Option.some(
-      (sql === undefined
-        ? Context.make(
-            AvalonAgentSessionPolicy,
-            AvalonAgentSessionPolicy.of({
-              ...(record === undefined ? {} : { recordRefusal: record }),
-              ...(catalog === undefined ? {} : { toolCatalog: () => Effect.succeed(catalog) }),
-              refusal: (thread) => policy?.(thread) ?? Effect.sync(() => refusal(thread)),
-              webSearch: webRead ?? ((thread) => Effect.sync(() => refusal(thread))),
-              work: (thread) =>
-                Effect.suspend(() => {
-                  onPlan?.();
-                  return work?.(thread) ?? Effect.succeed(fixtureWork(thread));
-                }),
-              toolDirectories: [PINNED],
-              agentName: () => Effect.succeed(AGENT),
-            }),
-          )
-        : Context.make(
-            AvalonAgentSessionPolicy,
-            AvalonAgentSessionPolicy.of({
-              ...(record === undefined ? {} : { recordRefusal: record }),
-              ...(catalog === undefined ? {} : { toolCatalog: () => Effect.succeed(catalog) }),
-              refusal: (thread) => policy?.(thread) ?? Effect.sync(() => refusal(thread)),
-              webSearch: webRead ?? ((thread) => Effect.sync(() => refusal(thread))),
-              work: (thread) =>
-                Effect.suspend(() => {
-                  onPlan?.();
-                  return work?.(thread) ?? Effect.succeed(fixtureWork(thread));
-                }),
-              toolDirectories: [PINNED],
-              agentName: () => Effect.succeed(AGENT),
-            }),
-          ).pipe(Context.add(SqlClient.SqlClient, sql))) as Context.Context<AvalonServices>,
-    ),
-    subscribeForViewer: Option.none(),
-  });
-
-const open = <Session extends Observed>(
-  fake: ProviderFake<Session>,
-  thread: string,
-  options: {
-    readonly cwd?: (stateDir: string) => string;
-    readonly refusal?: (thread: ThreadId) => string | undefined;
-    /** Avalon's own check, run on a database, in place of `refusal`. */
-    readonly policy?: (thread: ThreadId) => Effect.Effect<string | undefined>;
-    readonly enabled?: boolean;
-    readonly model?: string;
-    readonly onPlan?: () => void;
-    readonly webRead?: Parameters<typeof avalon>[3];
-    readonly record?: Parameters<typeof avalon>[4];
-    readonly catalog?: string;
-    readonly work?: Parameters<typeof avalon>[6];
-    readonly sql?: SqlClient.SqlClient;
-  } = {},
-) =>
-  Effect.gen(function* () {
-    const { stateDir } = yield* ServerConfig.ServerConfig;
-    const cwd = options.cwd?.(stateDir) ?? `${stateDir}/kin/demo-a/memory-read`;
-    return yield* fake.open({
-      thread,
-      cwd,
-      model: options.model ?? fake.models[0] ?? "",
-      environment: host,
-    });
-  }).pipe(
-    Effect.provide(
-      Layer.merge(
-        avalon(
-          options.refusal ?? (() => undefined),
-          options.policy,
-          options.onPlan,
-          options.webRead,
-          options.record,
-          options.catalog,
-          options.work,
-          options.sql,
-        ),
-        ConfigProvider.layer(
-          ConfigProvider.fromUnknown({ AVALON_ENABLED: options.enabled ?? true }),
-        ),
-      ),
-    ),
-  );
 
 const expectSharedRefusal = Effect.fnUntraced(function* (
   fake: ProviderFake,

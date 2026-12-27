@@ -33,7 +33,12 @@ import {
   OWNER_SEAT_OFF,
 } from "./claude.ts";
 import { fixtureWork } from "../conformance.testkit.ts";
-import { captureLeadingBlock, captureClaudeOptions } from "./claude.testkit.ts";
+import {
+  captureClaudeOptions,
+  captureLeadingBlock,
+  hookBase,
+  hookOutputs,
+} from "./claude.testkit.ts";
 import {
   BILLS_SEAT_INSTRUCTIONS,
   avalonInstructions,
@@ -86,21 +91,6 @@ const optionsAt = (cwd: string, environment: NodeJS.ProcessEnv = { PATH: "/usr/b
     environment,
     mcpServers: { "t3-code": { type: "http", url: "http://127.0.0.1/avalon" } },
   });
-
-const hookBase = {
-  session_id: "native",
-  transcript_path: "/fake/transcript",
-  cwd: "/fake",
-};
-const hookOutputs = (options: ClaudeAdapter.ClaudeAgentSdkQueryOptions, input: HookInput) =>
-  Effect.suspend(() =>
-    Effect.forEach(
-      (options.hooks?.[input.hook_event_name] ?? []).flatMap(({ hooks }) => hooks),
-      (hook) =>
-        Effect.promise(() => hook(input, undefined, { signal: new AbortController().signal })),
-      { concurrency: "unbounded" },
-    ),
-  );
 
 const sessionStartContext = (outputs: ReadonlyArray<HookJSONOutput>) =>
   outputs.flatMap((output) =>

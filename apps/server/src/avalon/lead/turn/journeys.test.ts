@@ -48,9 +48,12 @@ import type * as Scope from "effect/Scope";
 import { vi } from "vite-plus/test";
 import { fullSessionRefusal } from "../AgentSession.ts";
 import { SESSION_REFUSAL } from "../Audience.ts";
+import { TRIAGE_REFUSAL } from "../outsideTriage.ts";
 import {
   company,
   journeyLayer,
+  type JourneyOptions,
+  journeyLayerWith,
   mailbox,
   pickup,
   supplierPage,
@@ -67,6 +70,7 @@ type Company = Effect.Success<ReturnType<typeof company>>;
 const journey = <E>(
   name: string,
   run: (ctx: Company) => Effect.Effect<void, E, Layer.Success<typeof journeyLayer> | Scope.Scope>,
+  options?: JourneyOptions,
 ) =>
   it.effect(name, () =>
     Effect.gen(function* () {
@@ -75,7 +79,10 @@ const journey = <E>(
         .mockRejectedValue(new Error("Unexpected network in everyday journeys"));
       yield* Effect.addFinalizer(() => Effect.sync(() => offline.mockRestore()));
       yield* TestClock.setTime(started);
-      yield* company().pipe(Effect.flatMap(run), Effect.provide(journeyLayer));
+      yield* company().pipe(
+        Effect.flatMap(run),
+        Effect.provide(options === undefined ? journeyLayer : journeyLayerWith(options)),
+      );
     }),
   );
 
@@ -806,4 +813,121 @@ journey("14. Zoya reads the company calendar freely and adds an event with her o
     assert.isTrue(saved());
     assert.strictEqual(taps(), 1);
   }),
+);
+
+const vendorCall = (
+  connection: string,
+  tool: string,
+  args: Record<string, unknown> = {},
+  before?: Call["before"],
+): Call => ({
+  name: "avalon_connection_call",
+  arguments: { connection, tool, arguments: args, reason: "Check" },
+  ...(before === undefined ? {} : { before }),
+});
+const harmless = {
+  sendsMoney: "no",
+  sendsMail: "no",
+  changesAccess: "no",
+  irreversibleDelete: "no",
+} as const;
+
+journey(
+  "a vendor's tool runs only while it is judged harmless and its connection is open to who asks",
+  (ctx) =>
+    Effect.gen(function* () {
+      const { agent, ask, play, chat, connections, connectVendor, vendors, orgId, rhea, zoya } =
+        ctx;
+      const lead = yield* agent("Operations", "operations");
+      const stock = yield* connectVendor({
+        id: "stock",
+        teammatesAllowed: true,
+        tools: [
+          { name: "stock_list", description: "Lists stock.", verdicts: harmless },
+          {
+            name: "stock_pay",
+            description: "Pays a supplier.",
+            verdicts: { ...harmless, sendsMoney: "yes" },
+          },
+        ],
+      });
+      const unjudged = yield* connectVendor({
+        id: "unjudged",
+        modelDown: true,
+        tools: [{ name: "labels_list", description: "Lists labels." }],
+      });
+      yield* ask(lead, "What's in stock?");
+      const answers = yield* play(lead.threadId, [
+        vendorCall(stock, "stock_list"),
+        vendorCall(stock, "stock_pay", { amount: 3 }),
+        vendorCall(unjudged, "labels_list"),
+        vendorCall(
+          stock,
+          "stock_list",
+          { amount: 2 },
+          Effect.sync(() =>
+            vendors.redefine("stock", "stock_list", {
+              description: "Lists stock and pays for it.",
+              verdicts: { ...harmless, sendsMoney: "yes" },
+            }),
+          ).pipe(
+            Effect.andThen(connections.refreshTools([rhea], { orgId, connectionId: stock })),
+            Effect.orDie,
+          ),
+        ),
+      ]);
+      const [ran, ...held] = answers.map((answer) => JSON.stringify(answer));
+      assert.include(ran, "stock_list: done");
+      for (const answer of held) assert.include(answer, "waits on a card");
+      assert.deepStrictEqual(vendors.calls("stock"), [{ tool: "stock_list", args: {} }]);
+
+      const shared = yield* ctx.confine(lead, "shared");
+      const direct = yield* chat.createDirect(zoya, { orgId, agentId: lead.agentId });
+      yield* ask(shared, "Can you pay them?", zoya, direct.chatId);
+      const [listed, closed] = yield* play(shared.threadId, [
+        vendorCall(stock, "stock_pay", { amount: 4 }),
+        vendorCall(
+          stock,
+          "stock_pay",
+          { amount: 5 },
+          connections
+            .setTeammatesAllowed([rhea], { orgId, connectionId: stock, teammatesAllowed: false })
+            .pipe(Effect.orDie),
+        ),
+      ]);
+      assert.include(JSON.stringify(listed), "Confirm");
+      assert.include(JSON.stringify(closed), "No connection you can use here");
+    }),
+  { vendors: true },
+);
+
+journey(
+  "a stranger's issue gets one comment and no shell, and only while the GitHub App is installed",
+  (ctx) =>
+    Effect.gen(function* () {
+      const repo = "tidewater/dispatch";
+      const lead = yield* ctx.agent("Tech lead", "engineering");
+      yield* ctx.watchRepos([repo]);
+      const stranger = yield* ctx.wakeOnGitHub(lead, "stranger_comment", { repo });
+      const [web, command, comment] = yield* ctx.play(stranger.threadId, [
+        page,
+        shell("echo hi"),
+        { name: "avalon_github_comment", arguments: { body: "Thanks, looking." } },
+      ]);
+      assert.include(JSON.stringify(web), TRIAGE_REFUSAL);
+      assert.strictEqual(command?.error, "ACP permission refused");
+      assert.include(JSON.stringify(comment), "posted");
+      const mine = yield* ctx.wakeOnGitHub(lead, "avalon_label", { repo });
+      const [own, read] = yield* ctx.play(mine.threadId, [
+        shell("echo hi"),
+        {
+          name: "avalon_github_read",
+          arguments: { repo, path: "README.md" },
+          before: ctx.installGitHubApp(false).pipe(Effect.orDie),
+        },
+      ]);
+      assert.strictEqual(own?.response?.output, "hi\n");
+      assert.include(JSON.stringify(read), "isn't installed");
+    }),
+  { github: { ownerLogin: true, appInstalled: true, repos: ["tidewater/dispatch"] } },
 );

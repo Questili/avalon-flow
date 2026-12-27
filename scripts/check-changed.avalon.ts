@@ -124,6 +124,16 @@ export const avalonTests = (files: ReadonlyArray<string>, code: RegExp, test: Re
   // It checks every Avalon case's mocks and headings against Avalon's tools and prompt, so either moves it.
   if (wire || files.some((file) => /^evals\/mcp-tool-use\/cases\/avalon[^/]*\.ndjson$/.test(file)))
     tests.push("evals/mcp-tool-use/avalon-checks.test.ts");
+  // Its scenarios quote production's refusals and are played through it, and its cases are the MCP eval's.
+  const runner = files.some(
+    (file) => /^evals\/mcp-tool-use\/[^/]+\.(ts|txt)$/.test(file) && !test.test(file),
+  );
+  if (wire || runner || files.some((file) => /^evals\/avalon-seats\/.*\.ts$/.test(file)))
+    tests.push(
+      "evals/avalon-seats/compile.test.ts",
+      "evals/avalon-seats/offline.test.ts",
+      "evals/avalon-seats/scenarios.test.ts",
+    );
   if (
     files.some((file) =>
       /^packages\/contracts\/src\/avalonRpcs\.ts$|^apps\/server\/src\/avalon\/(?:rpcHandlers\.ts|tasksKey\/mcp\.ts)$/.test(
@@ -133,8 +143,7 @@ export const avalonTests = (files: ReadonlyArray<string>, code: RegExp, test: Re
   )
     tests.push("apps/server/src/avalon/rpcAccess.test.ts");
   // It checks REVIEWED_RUNNER against the runner's files, so any of them moves it.
-  if (files.some((file) => /^evals\/mcp-tool-use\/[^/]+\.(ts|txt)$/.test(file) && !test.test(file)))
-    tests.push("evals/mcp-tool-use/changed/surface.test.ts");
+  if (runner) tests.push("evals/mcp-tool-use/changed/surface.test.ts");
   if (files.includes("apps/server/src/avalon/lead/instructions.ts"))
     tests.push(
       "apps/server/src/avalon/lead/LeadPrompt.test.ts",

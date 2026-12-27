@@ -60,7 +60,7 @@ export const COMMENT_REFUSAL = {
     `GitHub didn't say whether it took the comment on ${ref}, so Avalon Flow won't send it again. It may be on the issue.`,
 };
 // The outside seat is a quiet lane with no avalon_skip: its text already goes nowhere.
-const commentNext = (outside: boolean) =>
+export const commentNext = (outside: boolean) =>
   outside
     ? "Posted on the issue. Nothing you write now goes anywhere."
     : "Posted on the issue. Avalon Flow tells the owner itself when you set owner: end with avalon_skip.";

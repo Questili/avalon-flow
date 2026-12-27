@@ -1,4 +1,4 @@
-import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { HookInput, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { ProviderInstanceId, ProviderSessionId, ThreadId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -27,13 +27,14 @@ export const captureLeadingBlock = (
 };
 
 export const captureClaudeOptions = (
-  { thread, cwd, model, environment }: Parameters<ProviderFake["open"]>[0],
+  { thread, cwd, model, environment, browserTools }: Parameters<ProviderFake["open"]>[0],
   toolLookup = true,
   request?: {
     readonly message: SDKUserMessage;
     readonly occupiedId?: string;
   },
   given: Partial<ClaudeAdapter.ClaudeAgentSdkQueryOptions> = {},
+  install: typeof claude.install = claude.install,
 ) =>
   Effect.gen(function* () {
     const made = ClaudeAdapter.makeClaudeQueryOptions({
@@ -46,6 +47,7 @@ export const captureClaudeOptions = (
       cwd,
       attachmentsDir: "/attachments",
       environment,
+      ...(browserTools === undefined ? {} : { browserToolsAvailable: browserTools }),
       // T3's own server, and one from T3's Tools settings.
       mcpServers: {
         ...(toolLookup
@@ -119,7 +121,7 @@ export const captureClaudeOptions = (
           ),
           Effect.exit,
         );
-    }).pipe(Effect.provide(claude.install(base)), Effect.orDie);
+    }).pipe(Effect.provide(install(base)), Effect.orDie);
     const input = opened.at(-1);
     if (input === undefined)
       return yield* Effect.die(
@@ -134,6 +136,22 @@ export const captureClaudeOptions = (
       offered,
     };
   });
+
+export const hookBase = {
+  session_id: "native",
+  transcript_path: "/fake/transcript",
+  cwd: "/fake",
+};
+/** Runs every hook the session holds for the input's event, all at once as Claude Code does. */
+export const hookOutputs = (options: ClaudeAdapter.ClaudeAgentSdkQueryOptions, input: HookInput) =>
+  Effect.suspend(() =>
+    Effect.forEach(
+      (options.hooks?.[input.hook_event_name] ?? []).flatMap(({ hooks }) => hooks),
+      (hook) =>
+        Effect.promise(() => hook(input, undefined, { signal: new AbortController().signal })),
+      { concurrency: "unbounded" },
+    ),
+  );
 
 /**
  * What T3 makes of a Claude instance's launch arguments `--plugin-dir /tmp/user-plugin
@@ -171,7 +189,11 @@ const outside = (options: ClaudeAdapter.ClaudeAgentSdkQueryOptions) =>
 
 /** Claude's session is one options object; the fake records what Avalon hands the SDK. */
 export const claudeFake: ProviderFake<
-  Observed & { readonly hook: (tool: string) => Effect.Effect<Answer> }
+  Observed & {
+    readonly hook: (tool: string) => Effect.Effect<Answer>;
+    /** The options the SDK gets, for `hookOutputs` and `hookDecision`. */
+    readonly options: ClaudeAdapter.ClaudeAgentSdkQueryOptions;
+  }
 > = {
   driver: claude.driver,
   // The second predates tool_reference blocks: Claude Code lists every tool for it itself.
@@ -194,6 +216,7 @@ export const claudeFake: ProviderFake<
         options.mcpServers?.["t3-code"] !== undefined;
       const prompt = options.systemPrompt;
       return {
+        options,
         changed: options !== original,
         instructions:
           leadingCacheBlock?.text ??
