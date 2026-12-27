@@ -17,6 +17,10 @@
 # the owner when the last good backup is over 36 hours old.
 set -euo pipefail
 
+# The lock path comes from getent below, not the updater's HOME-based defaults.
+# shellcheck source=ops/avalon/host/update.sh
+HOME="${HOME:-}" source "$(dirname "${BASH_SOURCE[0]}")/update.sh"
+
 AVALON_USER=avalon
 # A host set up before the rename keeps its `kin` account.
 if [ "$(id -un)" = kin ]; then AVALON_USER=kin; fi
@@ -86,6 +90,10 @@ AVALON_HOME="$(getent passwd "$AVALON_USER" | cut -d: -f6)"
 [ -n "$AVALON_HOME" ] || die "no home directory for $AVALON_USER."
 BASE="$AVALON_HOME/.t3"
 USERDATA="$BASE/userdata"
+# Hold through publication and the EXIT status write: a restore swaps userdata and service.env
+# separately, and even the outcome of this run must not land in another company's userdata.
+acquire_state_lock "$BASE/.avalon-state.lock" ||
+  die "cannot lock $BASE/.avalon-state.lock; another backup, restore or update may be running."
 if [ -d "$USERDATA" ]; then STATUS="$USERDATA/avalon-backup-status.json"; fi
 DB="$USERDATA/statev2.sqlite"
 [ -f "$DB" ] || die "no database at $DB."
@@ -104,7 +112,7 @@ if [[ "$DEST" = sftp:* ]]; then
   flock -n 9 || die "a backup is already running."
   LEFT_FOR=-9999999
 fi
-away() { restic --repo "$REMOTE" --password-file "$PASSWORD_FILE" --quiet "$@" 9>&-; }
+away() { restic --repo "$REMOTE" --password-file "$PASSWORD_FILE" --quiet "$@" 8>&- 9>&-; }
 [ -d "$DEST" ] || die "destination $DEST does not exist."
 case "$DEST" in *"'"*) die "destination $DEST contains a single quote." ;; esac
 
@@ -283,6 +291,10 @@ files_whole "$STAGE/$NAME/userdata" statev2.sqlite ||
   die "A file or memory blob in the backup is missing or damaged. Check the live store and retry."
 if [ -f "$BASE/service.env" ]; then
   cp -p "$BASE/service.env" "$STAGE/$NAME/service.env"
+fi
+if [ "$(cat "$STAGE/$NAME/userdata/environment-id" 2>/dev/null || true)" != "$OURS" ] ||
+  [ "$(cat "$USERDATA/environment-id" 2>/dev/null || true)" != "$OURS" ]; then
+  die "environment-id changed while taking the backup. Nothing published; check the host and retry."
 fi
 list_files "$STAGE/$NAME" >"$STAGE/files.txt"
 mv "$STAGE/files.txt" "$STAGE/$NAME/files.txt"

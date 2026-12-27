@@ -11,6 +11,14 @@ const SCRIPT = NodePath.resolve(import.meta.dirname, "../ops/avalon/host/backup.
 // A fake host: getent and findmnt are stubs on PATH; the backup volume is $HOME/backup on
 // $BACKUP_DEVICE, and avalon's data is on /dev/data.
 const STUBS = {
+  ...(HostProcess.Platform.defaultValue() === "darwin"
+    ? {
+        flock: `#!/usr/bin/env python3
+import fcntl, sys
+fcntl.flock(int(sys.argv[-1]), fcntl.LOCK_EX | fcntl.LOCK_NB)
+`,
+      }
+    : {}),
   getent: `#!/bin/sh\necho "$(id -un):x:0:0::$FAKE_HOME:/bin/sh"\n`,
   findmnt: String.raw`#!/bin/sh
 for last; do :; done
@@ -45,6 +53,25 @@ function onFakeHost(program: string) {
 }
 
 describe("avalon backup.sh", () => {
+  it("refuses both destinations while a restore owns the state lock, before touching either", () => {
+    const { out, said } = onFakeHost(String.raw`
+mkdir -p "$HOME/.t3/userdata" "$HOME/backup" "$HOME/.config/avalon"
+touch "$HOME/.t3/userdata/statev2.sqlite"
+echo password >"$HOME/.config/avalon/backup-password"
+export BACKUP_DEVICE=/dev/backup
+printf '#!/bin/sh\ntouch "$HOME/contacted"\n' >"$HOME/stubs/restic"
+chmod +x "$HOME/stubs/restic"
+exec 7>>"$HOME/.t3/.avalon-state.lock"
+flock -n 7 || exit 1
+for dest in "$HOME/backup" sftp:away:/repo; do
+  bash "$SCRIPT" --dest "$dest" --user "$(id -un)" --i-know-dest-is-encrypted
+  echo "status $?"
+done
+[ ! -e "$HOME/contacted" ] && [ ! -e "$HOME/.t3/userdata/avalon-backup-status.json" ] && echo untouched`);
+    expect(out, said).toEqual(["status 1", "status 1", "untouched"]);
+    expect(said.match(/cannot lock/g)).toHaveLength(2);
+  });
+
   it("clears expired copies before copying, and keeps the newest good one when the copy fails", () => {
     const { out, said } = onFakeHost(String.raw`
 set -u
@@ -109,6 +136,17 @@ ls -A "$HOME/backup/avalon-$(date +%F)/userdata"
 good="$(sed -n 's/.*"lastGoodAt":\([0-9]*\).*/\1/p' "$STATUS")"
 sed 's/[0-9]\{13\}/<ms>/g; s/"bytes":[0-9]*/"bytes":<n>/' "$STATUS"
 [ -e "$HOME/backup/avalon-$(date +%F)/userdata/avalon-backup-status.json" ] || echo "not in the backup"
+echo 'PORT=1234' > "$HOME/.t3/service.env"
+cat > "$HOME/stubs/cp" <<'SH'
+#!/bin/bash
+/bin/cp "$@" || exit 1
+exec 7>>"$HOME/.t3/.avalon-state.lock"
+if flock -n 7; then echo unlocked >&2; fi
+echo 22222222-2222-4222-8222-222222222222 > "$(dirname "$3")/userdata/environment-id"
+SH
+chmod +x "$HOME/stubs/cp"
+backup
+rm "$HOME/stubs/cp"
 echo 22222222-2222-4222-8222-222222222222 > "$HOME/.t3/userdata/environment-id"
 backup
 cat "$HOME/backup/avalon-$(date +%F)/userdata/environment-id"
@@ -132,6 +170,7 @@ sed 's/[0-9]\{13\}/<ms>/g; s|"error":".*"|"error":<said>|' "$STATUS"`);
         '{"ranAt":<ms>,"ok":true,"lastGoodAt":<ms>,"bytes":<n>,"error":""}',
         "not in the backup",
         "status 1",
+        "status 1",
         "11111111-1111-4111-8111-111111111111",
         "status 1",
         "1",
@@ -140,6 +179,8 @@ sed 's/[0-9]\{13\}/<ms>/g; s|"error":".*"|"error":<said>|' "$STATUS"`);
         "status 1",
         '{"ranAt":<ms>,"ok":false,"lastGoodAt":null,"bytes":null,"error":<said>}',
       ]);
+      expect(said).toContain("environment-id changed while taking the backup");
+      expect(said).not.toContain("unlocked");
     },
   );
 

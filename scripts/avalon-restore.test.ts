@@ -279,6 +279,9 @@ set -e
       const { out, stdout, said, status } = onFakeHost(String.raw`
 rm -rf "$HOME/.t3/userdata" "$HOME/.t3/service.env"
 cp -a "$BACKUP_DIR_PATH" "$HOME/loader-backup"
+mkdir -p "$HOME/.config/avalon"
+echo '{}' >"$HOME/.config/avalon/fcm-service-account.json"
+echo KIN_FCM_SERVICE_ACCOUNT_FILE=/home/kin/.config/kin/fcm-service-account.json >>"$HOME/loader-backup/service.env"
 printf 'LD_PRELOAD=/tmp/invented.so\nNODE_OPTIONS=--inspect\nKIN_AGENT_FENCE=on\n' >>"$HOME/loader-backup/service.env"
 HEALTH_EXIT=1
 set +e
@@ -286,6 +289,8 @@ set +e
 echo "unhealthy_status=$?"
 set -e
 tail -n1 "$HOME/.t3/service.env"
+fcm="$(sed -n 's|^AVALON_FCM_SERVICE_ACCOUNT_FILE=/home/kin/||p' "$HOME/.t3/service.env")"
+[ -f "$HOME/$fcm" ] && echo "push_key=$fcm"
 
 # --no-service-env keeps existing service.env; --no-start skips starting and health check
 printf 'T3CODE_PORT=3773\nHOST_OWN_ENV=kept\n' >"$HOME/.t3/service.env"
@@ -303,6 +308,7 @@ echo "enables_after_nostart=$(grep -c ' enable ' "$HOME/calls" || true)"
       expect(out, said).toContain("unhealthy_status=3");
       // A backup from before the rename keeps the agents' sandbox on.
       expect(out, said).toContain("AVALON_AGENT_FENCE=on");
+      expect(out, said).toContain("push_key=.config/avalon/fcm-service-account.json");
       expect(stdout).toContain("Restore succeeded. Health says: FAIL backup:");
       expect(said).toMatch(/warning:.*service\.env.*LD_PRELOAD/);
       expect(said).toMatch(/warning:.*service\.env.*NODE_OPTIONS/);
@@ -391,6 +397,15 @@ echo "carried_status=$([ -e "$HOME/.t3/userdata/avalon-backup-status.json" ] && 
       const { out, stdout, said, status } = onFakeHost(String.raw`
 sqlite3 "$HOME/.t3/userdata/statev2.sqlite" "UPDATE avalon_records SET title = 'BEFORE_SWAP' WHERE record_id = 'rec-1';"
 
+# A swapped source must not bypass the company check made before copying.
+set +e
+(
+  cp() { command cp "$@"; echo "$ENV_ID_B" >"$3/environment-id"; }
+  restore_main "$BACKUP_DIR_PATH" --replace-existing
+)
+echo "changed_id_status=$?"
+set -e
+
 # 0. TERM while it copies, beside what a killed run left: nothing changes, it says so, and no copy stays.
 mkdir -p "$HOME/.t3/.restore-stage.killed/stage/userdata/secrets"
 set +e
@@ -442,6 +457,8 @@ echo "live_after_failed_swap=$(sqlite3 -readonly "$HOME/.t3/userdata/statev2.sql
 )
 `);
       expect(status, said).toBe(0);
+      expect(out, said).toContain("changed_id_status=1");
+      expect(said).toContain("environment-id changed while staging");
       expect(out, said).toContain("early_status=1");
       expect(said).toContain("stopped before any data was changed. Run the same command again.");
       expect(out, said).toContain("live_after_early=BEFORE_SWAP");
