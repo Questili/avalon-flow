@@ -383,3 +383,62 @@ it("serves pages exactly the fonts it fetches", () => {
     [...PINNED_FONT_FILES],
   );
 });
+
+it.effect(
+  "a hanging warm-up font fetch neither blocks ensure() nor causes a second full timeout on fonts()",
+  () => {
+    const fontsStarted = Deferred.makeUnsafe<void>();
+    let fontRequests = 0;
+    const http = HttpClient.make((request) =>
+      Effect.gen(function* () {
+        const file = new URL(request.url).pathname.split("/").at(-1)!;
+        const font = PINNED_FONT_FILES.indexOf(file);
+        if (font === -1)
+          return HttpClientResponse.fromWeb(request, new Response(new Uint8Array([0])));
+        fontRequests += 1;
+        yield* Deferred.succeed(fontsStarted, undefined);
+        return yield* Effect.never;
+      }),
+    );
+    return Effect.gen(function* () {
+      const toolchain = yield* AvalonToolchain;
+      const [directory] = toolDirectories((yield* ServerConfig).baseDir);
+      yield* Deferred.await(fontsStarted);
+      // ensure() uses its own lock and returns Typst immediately while fonts are hung.
+      assert.strictEqual(yield* toolchain.ensure(), `${directory}/typst`);
+      // Once warm-up's font fetch times out, fonts() immediately falls back without waiting again.
+      const waiting = yield* Effect.forkChild(toolchain.fonts(), { startImmediately: true });
+      yield* TestClock.adjust("25 seconds");
+      assert.isEmpty(yield* Fiber.join(waiting));
+      assert.strictEqual(fontRequests, 1);
+    }).pipe(Effect.provide(fakeDownloads(http, Effect.void)));
+  },
+);
+
+it.effect("times out a stalled Typst download instead of hanging forever", () => {
+  const started = Deferred.makeUnsafe<void>();
+  const http = HttpClient.make(() =>
+    Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
+  );
+  return Effect.gen(function* () {
+    const toolchain = yield* AvalonToolchain;
+    const ensuring = yield* Effect.forkChild(toolchain.ensure().pipe(Effect.flip), {
+      startImmediately: true,
+    });
+    yield* Deferred.await(started);
+    yield* TestClock.adjust("2 minutes");
+    const error = yield* Fiber.join(ensuring);
+    assert.strictEqual(error.reason, "unavailable");
+  }).pipe(
+    Effect.provide(
+      layer.pipe(
+        Layer.provideMerge(Layer.succeed(HttpClient.HttpClient, http)),
+        Layer.provideMerge(ProcessRunner.layer),
+        Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-typst-to-" })),
+        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        Layer.provideMerge(Layer.succeed(HostProcess.Platform, "linux")),
+        Layer.provideMerge(Layer.succeed(HostProcess.Architecture, "x64")),
+      ),
+    ),
+  );
+});

@@ -24,7 +24,12 @@ import {
   AvalonSessions,
   OTHER_SERVER_REFUSAL,
 } from "../session.ts";
-import { type AvalonUnfencedLaunch, launchInFence } from "../../../fence/scope.ts";
+import {
+  agentFenceProvider,
+  type AvalonUnfencedLaunch,
+  launchInFence,
+} from "../../../fence/scope.ts";
+import { agentFenceSwitchedOn } from "../../../fence/switch.ts";
 import { shellOutsideRead, webHost } from "../shellOutsideRead.ts";
 import { type AvalonProvider, seatVariable } from "./provider.ts";
 
@@ -144,6 +149,15 @@ const otherServerTool = (request: AcpSchema.RequestPermissionRequest) => {
   if (/^MCP Tool /.test(title) || "ServerName" in input)
     return !isT3ServerTool(`${String(input.ServerName)}/${String(input.ToolName)}`, "", "/");
   return /^Run mcp_/.test(title) && !isT3ServerTool(title.replace(/\?$/, ""), "Run mcp_", "_");
+};
+
+const isAntigravityT3ServerTool = (request: AcpSchema.RequestPermissionRequest) => {
+  const title = request.toolCall.title?.trim() ?? "";
+  const input = Predicate.isObject(request.toolCall.rawInput) ? request.toolCall.rawInput : {};
+  if (typeof input.CommandLine === "string") return false;
+  if (/^MCP Tool /.test(title) || "ServerName" in input)
+    return isT3ServerTool(`${String(input.ServerName)}/${String(input.ToolName)}`, "", "/");
+  return /^Run mcp_/.test(title) && isT3ServerTool(title.replace(/\?$/, ""), "Run mcp_", "_");
 };
 
 /** T3's orchestration block ahead of the user's text; Avalon's instructions take its place. */
@@ -417,18 +431,20 @@ const shaped = (
         const refused =
           antigravity && otherServerTool(request)
             ? Effect.succeed<string | undefined>(OTHER_SERVER_REFUSAL)
-            : pureFetchUrl !== undefined
-              ? plan
-                  .providerWebFetch(pureFetchUrl, { exactSpelling: true })
-                  .pipe(Effect.map((decision) => decision.refusal))
-              : check(() =>
-                  allow === undefined
-                    ? undefined
-                    : (shellRead ??
-                      (toolCall.kind === "fetch"
-                        ? { host: webHost(input?.url ?? input?.Url ?? input?.URL) }
-                        : undefined)),
-                );
+            : antigravity && isAntigravityT3ServerTool(request)
+              ? Effect.undefined
+              : pureFetchUrl !== undefined
+                ? plan
+                    .providerWebFetch(pureFetchUrl, { exactSpelling: true })
+                    .pipe(Effect.map((decision) => decision.refusal))
+                : check(() =>
+                    allow === undefined
+                      ? undefined
+                      : (shellRead ??
+                        (toolCall.kind === "fetch"
+                          ? { host: webHost(input?.url ?? input?.Url ?? input?.URL) }
+                          : undefined)),
+                  );
         return refused.pipe(
           Effect.tap((why) =>
             why === undefined ? Effect.void : recordDenial("session/request_permission", why),
@@ -536,15 +552,17 @@ const install = <E, R>(base: Layer.Layer<never, E, R>) =>
                       ),
                     );
             if (plan === undefined) return yield* make(input);
-            // Ask-first cannot mediate native tools this driver runs without asking.
-            if (
-              isAntigravity &&
-              (plan.seat === "confined" || (yield* plan.refusal) === SESSION_REFUSAL.shared)
-            ) {
+            const confined = plan.seat === "confined";
+            const confinedOrShared = confined || (yield* plan.refusal) === SESSION_REFUSAL.shared;
+            const fenced = agentFenceSwitchedOn(environment);
+            // Ask-first cannot mediate native tools this driver runs without asking: only an OS
+            // fence with no network isolates confined and shared seats.
+            if (isAntigravity && confinedOrShared && !fenced) {
               yield* plan.recordRefusal?.("session/new", SESSION_REFUSAL.shared) ?? Effect.void;
-              return yield* AcpErrors.AcpRequestError.invalidRequest(SESSION_REFUSAL.shared, {
-                method: "session/new",
-              });
+              return yield* AcpErrors.AcpRequestError.invalidRequest(
+                `${SESSION_REFUSAL.shared} Enable the agent fence to run confined or shared turns on this provider.`,
+                { method: "session/new" },
+              );
             }
             const unfenced = Effect.fn("AvalonAcp.unfenced")(function* (
               cause: AvalonUnfencedLaunch,
@@ -562,7 +580,16 @@ const install = <E, R>(base: Layer.Layer<never, E, R>) =>
                 isAntigravity,
                 (why) => plan.recordRefusal?.("session/new", why) ?? Effect.void,
               );
-            const confined = plan.seat === "confined";
+            const restrictClient = confined || (isAntigravity && confinedOrShared);
+            const launchFence =
+              isAntigravity && confinedOrShared
+                ? {
+                    thread: plan.thread,
+                    run: plan.thread,
+                    provider: agentFenceProvider("antigravity"),
+                    internet: { mode: "none" as const, trusted: [] },
+                  }
+                : plan.fence;
             const opened = make({
               ...seat,
               ...(isAntigravity && plan.instructions !== undefined
@@ -587,7 +614,7 @@ const install = <E, R>(base: Layer.Layer<never, E, R>) =>
                         : { AVALON_AGENT_NAME: plan.shell.agentName }),
                     }),
               },
-              clientCapabilities: confined
+              clientCapabilities: restrictClient
                 ? {
                     ...input.clientCapabilities,
                     fs: { readTextFile: false, writeTextFile: false },
@@ -599,7 +626,7 @@ const install = <E, R>(base: Layer.Layer<never, E, R>) =>
             // launch skips the agent scope) is stopped before it is refused.
             const launched = yield* Scope.fork(yield* Scope.Scope);
             const runtime = yield* launchInFence(
-              plan.fence,
+              launchFence,
               opened.pipe(Effect.provideService(Scope.Scope, launched)),
               () => Scope.close(launched, Exit.void),
             ).pipe(Effect.catchTags({ AvalonUnfencedLaunch: unfenced }));

@@ -139,12 +139,10 @@ export const makeMailAttachmentReader = Effect.gen(function* () {
       if (failed._tag === "scanned") {
         if (signIn) return { text: PICTURE_WITHHELD, pictures: [] };
         if (turn.pages <= 0 || turn.bytes <= 0) return yield* refused(NO_MORE_PICTURES);
-        const drawn = yield* Effect.promise(() =>
-          renderPdfPages(file.bytes, {
-            pages: Math.min(PAGES_PER_READ, turn.pages),
-            bytes: turn.bytes,
-          }).catch(() => undefined),
-        );
+        const drawn = yield* renderPdfPages(file.bytes, {
+          pages: Math.min(PAGES_PER_READ, turn.pages),
+          bytes: turn.bytes,
+        });
         if (drawn === undefined || drawn.images.length === 0)
           return yield* refused(
             "That PDF attachment is scanned pages with no text, and Avalon Flow couldn't draw them here. Ask the person for photos of the pages in this chat.",

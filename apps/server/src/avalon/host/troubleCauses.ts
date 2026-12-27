@@ -26,6 +26,41 @@ const STORAGE_FULL = /\bdatabase or disk is full\b/i;
 const SPACE_TEXT =
   /\bENOSPC\b|\bEDQUOT\b|no space left on device|disk quota exceeded|os error (?:28|122)\b/i;
 const OVERLOADED = /^api_error_(?:5\d\d)$/;
+const SIGNIN_CODES: ReadonlySet<string> = new Set([
+  "authentication_failed",
+  "api_error_401",
+  "unauthorized",
+  "unauthenticated",
+  "providerautherror",
+  "auth_required",
+]);
+const ACCESS_CODES: ReadonlySet<string> = new Set([
+  "api_error_403",
+  "forbidden",
+  "permission_denied",
+]);
+const TRANSIENT_CODES: ReadonlySet<string> = new Set([
+  "internal",
+  "unavailable",
+  "deadline_exceeded",
+  "overloaded",
+  "server_error",
+  "service_unavailable",
+  "bad_gateway",
+  "gateway_timeout",
+  "internalservererror",
+  "serveroverloaded",
+  "httpconnectionfailed",
+  "responsestreamdisconnected",
+  "responsestreamconnectionfailed",
+  "responsetoomanyfailedattempts",
+]);
+const HTTP_401_TEXT =
+  /(?:\b(?:http(?:\/\d(?:\.\d)?)?(?:\s+(?:status(?:\s+code)?|error))?|status(?:\s+code)?|status_code|http_status|response\s+status|api\s+error)\s*[:=]?\s*401\b|\b401\s+unauthorized\b|\b(?:invalid|incorrect)\s+api\s+key\b|\bauthentication[_ ]failed\b|\bauthentication\s+required\b|\bnot\s+authenticated\b|\bunauthenticated\b|\bre-authenticate\b)/i;
+const HTTP_403_TEXT =
+  /(?:\b(?:http(?:\/\d(?:\.\d)?)?(?:\s+(?:status(?:\s+code)?|error))?|status(?:\s+code)?|status_code|http_status|response\s+status|api\s+error)\s*[:=]?\s*403\b|\b403\s+forbidden\b|\bpermission_denied\b)/i;
+const HTTP_5XX_TEXT =
+  /(?:\b(?:http(?:\/\d(?:\.\d)?)?(?:\s+(?:status(?:\s+code)?|error))?|status(?:\s+code)?|status_code|http_status|response\s+status|api\s+error|server\s+error)\s*[:=]?\s*5\d\d\b|\b5(?:0[0234]|29)\s+(?:internal\s+server\s+error|bad\s+gateway|service\s+unavailable|gateway\s+timeout|overloaded)\b|\b(?:bad\s+gateway|service\s+unavailable|gateway\s+timeout|internal\s+server\s+error|temporarily\s+unavailable|server(?:\s+is)?\s+overloaded|overloaded_error)\b)/i;
 
 const PROVIDER_CLASSES: ReadonlySet<unknown> = new Set([
   "usage_limit",
@@ -46,8 +81,20 @@ const ofProvider = (failure: OrchestrationV2ProviderFailure): AvalonTroubleCause
   const setup = setupFailure(failure);
   if (setup !== null) return setup;
   if (failure.class === "usage_limit") return "usage_limit";
-  if (failure.class === "transport_error") return "unreachable";
-  if (failure.code !== null && OVERLOADED.test(failure.code)) return "unreachable";
+  if (failure.class === "validation_error") return undefined;
+  const code = failure.code?.trim().toLowerCase() ?? "";
+  if (SIGNIN_CODES.has(code) || /^401\b/.test(code) || HTTP_401_TEXT.test(failure.message))
+    return "signin";
+  if (ACCESS_CODES.has(code) || /^403\b/.test(code) || HTTP_403_TEXT.test(failure.message))
+    return "access";
+  if (
+    failure.class === "transport_error" ||
+    (failure.code !== null && OVERLOADED.test(failure.code)) ||
+    TRANSIENT_CODES.has(code) ||
+    /^5\d\d\b/.test(code) ||
+    HTTP_5XX_TEXT.test(failure.message)
+  )
+    return "unreachable";
   return undefined;
 };
 

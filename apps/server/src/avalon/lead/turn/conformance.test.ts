@@ -39,6 +39,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerConfig from "../../../config.ts";
 import * as ClaudeAdapter from "../../../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import { avalonSecretVariables } from "../../claudeConfinement.testkit.ts";
+import { AvalonSessionFence } from "../../fence/scope.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import * as AvalonPersistence from "../../persistence/AvalonPersistence.ts";
 import {
@@ -1093,6 +1094,170 @@ it.effect(
         6,
       );
     }).pipe(Effect.provide(layer("avalon-antigravity-servers-"))),
+);
+
+it.effect(
+  "antigravity: confined seats launch inside a no-internet fence when the agent fence is on, allowing T3 MCP tools and refusing native tools",
+  () =>
+    Effect.gen(function* () {
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const fenced: Array<{ thread: string; fence: unknown; fs: unknown; terminal: unknown }> = [];
+      for (const thread of [
+        `${STORED_ID.shared}tech`,
+        `${STORED_ID.shared}bills:tech`,
+        `${STORED_ID.shared}triage:tech`,
+      ]) {
+        const handlers = new Map<string, (req: unknown, ctx: unknown) => Effect.Effect<unknown>>();
+        const runtime = yield* Effect.gen(function* () {
+          const shape = yield* AcpSessionShaper;
+          const make = ((input: {
+            readonly clientCapabilities?: {
+              readonly fs?: unknown;
+              readonly terminal?: unknown;
+            };
+          }) =>
+            Effect.gen(function* () {
+              const slot = yield* AvalonSessionFence;
+              if (slot !== undefined) slot.claimed = true;
+              fenced.push({
+                thread,
+                fence: slot?.request,
+                fs: input.clientCapabilities?.fs,
+                terminal: input.clientCapabilities?.terminal,
+              });
+              return {
+                start: () => Effect.succeed({ sessionId: "s" }),
+                loadSession: () => Effect.succeed({}),
+                resumeSession: () => Effect.succeed({}),
+                forkSession: () => Effect.succeed({ sessionId: "s" }),
+                initialize: () => Effect.succeed({}),
+                prompt: () => Effect.succeed({ stopReason: "end_turn" }),
+                getModeState: Effect.succeed({
+                  currentModeId: "default",
+                  availableModes: [{ id: "default", name: "Ask" }],
+                }),
+                getConfigOptions: Effect.succeed([]),
+                setMode: () => Effect.succeed({}),
+                setConfigOption: () => Effect.succeed({ configOptions: [] }),
+                handleRequestPermission: (
+                  h: (req: unknown, ctx: unknown) => Effect.Effect<unknown>,
+                ) => Effect.sync(() => void handlers.set("permission", h)),
+                handleSessionUpdate: () => Effect.void,
+                handleReadTextFile: () => Effect.void,
+                handleWriteTextFile: () => Effect.void,
+                handleCreateTerminal: () => Effect.void,
+              };
+            })) as never;
+          return yield* shape(
+            make,
+            ProviderDriverKind.make("antigravity"),
+          )({
+            runtimePolicy: { cwd: `${stateDir}/kin/memory` },
+            clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, terminal: true },
+          } as never).pipe(Effect.provideService(AgentScopeThreadId, thread));
+        }).pipe(
+          Effect.provide(
+            antigravity.install(acp.install(Layer.empty)).pipe(
+              Layer.provide(avalon(() => undefined)),
+              Layer.provide(
+                ConfigProvider.layer(ConfigProvider.fromUnknown({ AVALON_ENABLED: true })),
+              ),
+              Layer.provide(
+                Layer.succeed(HostProcess.Environment, {
+                  ...host,
+                  AVALON_AGENT_FENCE: "on",
+                }),
+              ),
+            ),
+          ),
+          Effect.scoped,
+        );
+        yield* runtime.handleRequestPermission((() => Effect.succeed({})) as never);
+        const ask = (toolCall: object) =>
+          handlers.get("permission")!(
+            {
+              sessionId: "s",
+              options: [
+                { kind: "allow_once", name: "Allow", optionId: "allow" },
+                { kind: "reject_once", name: "Reject", optionId: "reject" },
+              ],
+              toolCall: { toolCallId: "t1", ...toolCall },
+            },
+            {},
+          );
+        assert.deepStrictEqual(
+          yield* ask({ title: "Run mcp_t3-code_bill_read?", rawInput: {} }),
+          { outcome: { outcome: "selected", optionId: "allow" } },
+          `${thread} allows T3 MCP tool`,
+        );
+        assert.deepStrictEqual(
+          yield* ask({
+            title: "MCP Tool tool_call",
+            rawInput: { ServerName: "t3-code", ToolName: "tool_call", Arguments: {} },
+          }),
+          { outcome: { outcome: "selected", optionId: "allow" } },
+          `${thread} allows proxied T3 MCP tool`,
+        );
+        assert.deepStrictEqual(
+          yield* ask({ title: "Run command", rawInput: { command: "ls" } }),
+          { outcome: { outcome: "selected", optionId: "reject" } },
+          `${thread} refuses native shell`,
+        );
+        assert.deepStrictEqual(
+          yield* ask({ title: "Run mcp_mail_send", rawInput: {} }),
+          { outcome: { outcome: "selected", optionId: "reject" } },
+          `${thread} refuses other MCP server`,
+        );
+      }
+      assert.deepStrictEqual(
+        fenced.map(({ thread, fence, fs, terminal }) => ({
+          thread,
+          provider: (fence as { provider?: string } | undefined)?.provider,
+          internet: (fence as { internet?: unknown } | undefined)?.internet,
+          fs,
+          terminal,
+        })),
+        [
+          {
+            thread: `${STORED_ID.shared}tech`,
+            provider: "antigravity",
+            internet: { mode: "none", trusted: [] },
+            fs: { readTextFile: false, writeTextFile: false },
+            terminal: false,
+          },
+          {
+            thread: `${STORED_ID.shared}bills:tech`,
+            provider: "antigravity",
+            internet: { mode: "none", trusted: [] },
+            fs: { readTextFile: false, writeTextFile: false },
+            terminal: false,
+          },
+          {
+            thread: `${STORED_ID.shared}triage:tech`,
+            provider: "antigravity",
+            internet: { mode: "none", trusted: [] },
+            fs: { readTextFile: false, writeTextFile: false },
+            terminal: false,
+          },
+        ],
+      );
+      // Owner seat after an outside read still allows T3 MCP tools while refusing native shell.
+      const owner = yield* open(makeAcpFake("antigravity"), `${STORED_ID.prefix}tech`, {
+        refusal: () => SESSION_REFUSAL.outside,
+      });
+      assert.deepStrictEqual(
+        yield* owner.permission({
+          toolCall: { toolCallId: "t2", title: "Run mcp_t3-code_avalon_chat_post?", rawInput: {} },
+        }),
+        { outcome: { outcome: "selected", optionId: "fixture-allow" } },
+      );
+      assert.deepStrictEqual(
+        yield* owner.permission({
+          toolCall: { toolCallId: "t3", title: "Run command", rawInput: { command: "echo hi" } },
+        }),
+        { outcome: { outcome: "selected", optionId: "fixture-reject" } },
+      );
+    }).pipe(Effect.provide(layer("avalon-antigravity-fenced-confined-"))),
 );
 
 it.effect(

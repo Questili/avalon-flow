@@ -559,6 +559,16 @@ const make = Effect.gen(function* () {
               WHERE org_id = ${input.orgId} AND paused = 0 RETURNING org_id`;
         if (changed.length > 0)
           yield* sql`DELETE FROM avalon_session_seen WHERE org_id = ${input.orgId}`;
+        // Mark live claimed events so an interrupted stop-all run that finishes after Resume
+        // requeues unanswered work instead of marking it done.
+        yield* sql`UPDATE avalon_events
+          SET json = json_set(json, '$._orgPaused', 1)
+          WHERE org_id = ${input.orgId} AND state = 'claimed'
+            AND json_extract(json, '$._personStopped') IS NOT 1
+            AND wakeup_id IN (
+              SELECT wakeup_id FROM avalon_wakeups
+              WHERE org_id = ${input.orgId} AND status = 'running'
+            )`;
         return { state: yield* state(input.orgId) };
       }),
     );

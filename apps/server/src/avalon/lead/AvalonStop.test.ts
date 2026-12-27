@@ -2867,4 +2867,147 @@ describe("AvalonStop", () => {
         }
       }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
   );
+
+  it.effect(
+    "an interrupted stop-all run finalizing after Resume requeues unanswered events instead of marking them done",
+    () =>
+      Effect.gen(function* () {
+        const entered = yield* Deferred.make<void>();
+        const holdInterrupt = yield* Deferred.make<void>();
+        yield* Effect.gen(function* () {
+          yield* seed;
+          const sql = yield* SqlClient.SqlClient;
+          const queue = yield* AvalonEventQueue.AvalonEventQueue;
+          const runner = yield* WakeupRunner.WakeupRunner;
+          const stop = yield* AvalonStop.AvalonStop;
+          yield* stop.attach(yield* AvalonStop.makeFanOut(Option.none()));
+
+          yield* queue.enqueue(event("after-resume-work"));
+          const wakeup = yield* runner.runOnce(orgId, agentId).pipe(Effect.forkChild);
+          yield* TestClock.adjust("20 seconds");
+          yield* Deferred.await(entered);
+
+          // Stop all agents: interrupt is sent, but held so the run hasn't settled yet.
+          yield* stop.pause(owner, { orgId });
+          // Owner clicks Resume BEFORE the interrupted run finishes finalizing.
+          yield* stop.resume(owner, { orgId });
+          // Now let the interrupted run wind down and finalize.
+          yield* letGo(holdInterrupt);
+          yield* Fiber.join(wakeup);
+
+          assert.deepStrictEqual(
+            yield* sql`SELECT state FROM avalon_events WHERE org_id = ${orgId} ORDER BY event_id`,
+            [{ state: "queued" }],
+          );
+          assert.deepStrictEqual(
+            yield* sql`SELECT status FROM avalon_wakeups WHERE org_id = ${orgId} ORDER BY wakeup_id`,
+            [{ status: "released" }],
+          );
+        }).pipe(
+          Effect.provide(harness({ entered, untilInterrupted: true, holdInterrupt })),
+          provideDeterministicTestRuntime,
+        );
+      }),
+  );
+
+  it.effect(
+    "after Stop-all and Resume, an interrupted wake-up settles replied events as done and requeues unanswered steered events unless it took a non-repeatable action",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const queue = yield* AvalonEventQueue.AvalonEventQueue;
+        const stop = yield* AvalonStop.AvalonStop;
+
+        const claimWithClock = (wakeupId: AvalonWakeupId) =>
+          Effect.gen(function* () {
+            const fiber = yield* Effect.scoped(
+              queue.claim({ orgId, agentId, wakeupId, model: "fixture" }),
+            ).pipe(Effect.forkChild);
+            yield* TestClock.adjust("20 seconds");
+            return yield* Fiber.join(fiber);
+          });
+
+        const ownerChat = AvalonChatId.make("owner-chat");
+        const ownerPerson = AvalonPersonId.make("owner");
+        const ownerMember = AvalonMemberId.make("owner-member");
+        const createdAt = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
+        yield* sql`INSERT OR IGNORE INTO avalon_chat_members
+          (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+          VALUES (${ownerMember}, ${orgId}, ${ownerChat}, 'person', ${ownerPerson}, 'owner', ${createdAt})`;
+        let seq = 10;
+        const humanMessage = (id: string) =>
+          Effect.gen(function* () {
+            const messageId = AvalonMessageId.make(`msg-${id}`);
+            seq += 1;
+            yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind,
+              author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
+              VALUES (${messageId}, ${orgId}, ${ownerChat}, ${seq}, 'human', ${ownerPerson},
+                ${ownerMember}, 'owner', 'text', ${id}, '[]', 'posted', ${createdAt})`;
+            return (yield* queue.enqueue({
+              ...event(id),
+              _tag: "chat.message",
+              provenance: { _tag: "human", personId: ownerPerson, memberId: ownerMember },
+              chatId: ownerChat,
+              messageId,
+            })).event.eventId;
+          });
+
+        // 1. Wake-up replied to msg-1, then msg-2 was steered in unanswered before Stop-all -> Resume.
+        const wake1 = AvalonWakeupId.make("wake-reply-and-steer");
+        const e1 = yield* humanMessage("replied-first");
+        const claim1 = yield* claimWithClock(wake1);
+        assert.deepStrictEqual(
+          claim1.map((row) => row.eventId),
+          [e1],
+        );
+        yield* sql`UPDATE avalon_wakeups SET run_id = 'run-1'
+          WHERE org_id = ${orgId} AND wakeup_id = ${wake1}`;
+        const replyAt = yield* Clock.currentTimeMillis;
+        yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind,
+          author_role, kind, body, mentions_json, status, created_at, posting_wakeup_id)
+          VALUES ('reply-1', ${orgId}, 'owner-chat', 99, 'system', 'owner', 'text', 'Done.', '[]',
+            'posted', ${DateTime.formatIso(DateTime.makeUnsafe(replyAt))}, ${wake1})`;
+        yield* sql`UPDATE avalon_events SET replied_at = ${replyAt}
+          WHERE org_id = ${orgId} AND event_id = ${e1}`;
+
+        const e2 = yield* humanMessage("steered-unanswered");
+        const steered = yield* queue.steer({ orgId, agentId, wakeupId: wake1 });
+        assert.deepStrictEqual(
+          steered.map((row) => row.eventId),
+          [e2],
+        );
+
+        yield* stop.pause(owner, { orgId });
+        yield* stop.resume(owner, { orgId });
+        yield* queue.finish({ orgId, wakeupId: wake1, status: "interrupted" });
+
+        assert.deepStrictEqual(
+          yield* sql`SELECT event_id, state FROM avalon_events WHERE org_id = ${orgId} ORDER BY event_id`,
+          [
+            { event_id: e1, state: "done" },
+            { event_id: e2, state: "queued" },
+          ],
+        );
+
+        // 2. If the wake-up executed a non-repeatable external action, Stop-all -> Resume does NOT requeue.
+        const wake2 = AvalonWakeupId.make("wake-acted-no-requeue");
+        const claim2 = yield* claimWithClock(wake2);
+        assert.deepStrictEqual(
+          claim2.map((row) => row.eventId),
+          [e2],
+        );
+        yield* sql`INSERT INTO avalon_operations (org_id, op_id, at, operation, mark, actor_kind, via, status)
+          VALUES (${orgId}, 'op-non-repeat', ${replyAt}, 'mcp:c/book', 'change', 'agent',
+            ${`turn:${wake2}`}, 'ok')`;
+        yield* stop.pause(owner, { orgId });
+        yield* stop.resume(owner, { orgId });
+        yield* queue.finish({ orgId, wakeupId: wake2, status: "interrupted" });
+
+        assert.deepStrictEqual(
+          yield* sql`SELECT state FROM avalon_events WHERE org_id = ${orgId} AND event_id = ${e2}`,
+          [{ state: "done" }],
+        );
+      }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
+  );
 });

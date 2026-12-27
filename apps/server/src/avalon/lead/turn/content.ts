@@ -12,6 +12,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Random from "effect/Random";
 import { SpeechService } from "../../../speech/SpeechService.ts";
 
 import {
@@ -181,8 +182,11 @@ export class AvalonTurnContent extends Context.Service<
         const file = resolveAttachmentPath({ attachmentsDir, attachment: image });
         if (file === null) return undefined;
         if (!(yield* fs.exists(file))) {
-          yield* fs.writeFile(`${file}.part`, jpeg);
-          yield* fs.rename(`${file}.part`, file);
+          const part = `${file}.${(yield* Random.nextInt).toString(36)}.${(yield* Random.nextInt).toString(36)}.part`;
+          yield* fs.writeFile(part, jpeg).pipe(
+            Effect.andThen(fs.rename(part, file)),
+            Effect.onError(() => fs.remove(part, { force: true }).pipe(Effect.ignore)),
+          );
         }
         return image;
       });
@@ -298,9 +302,7 @@ export class AvalonTurnContent extends Context.Service<
                   reason: "it couldn't be opened.",
                 })),
               );
-              const drawn = yield* Effect.promise(() =>
-                renderPdfPages(bytes, budget).catch(() => undefined),
-              );
+              const drawn = yield* renderPdfPages(bytes, budget);
               const total = drawn?.pageCount ?? 0;
               const kept = yield* Effect.forEach(drawn?.images ?? [], (jpeg, index) =>
                 keepPage(attachment, index + 1, total, jpeg).pipe(
@@ -419,7 +421,7 @@ export class AvalonTurnContent extends Context.Service<
             (input.billPhotos
               ? file.type === "image" || isProviderSendTurnSupportedImageMimeType(file.mimeType)
               : shownAsPicture(file));
-          if (image && bytes + file.sizeBytes > TURN_FILES.imageBytes) break;
+          if (image && bytes + file.sizeBytes > TURN_FILES.imageBytes) continue;
           if (image) bytes += file.sizeBytes;
           kept.push({ file: file ?? source, unavailable: file === undefined });
           // The copy's path is all a provider names; tools take the original's id and bytes.

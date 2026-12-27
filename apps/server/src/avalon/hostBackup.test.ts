@@ -716,9 +716,15 @@ const wakeupFailure = (errno: number, code: string) =>
     }),
   );
 const provider = (fields: {
-  class: "usage_limit" | "provider_error" | "transport_error" | "permission_error" | "unknown";
+  class:
+    | "usage_limit"
+    | "provider_error"
+    | "transport_error"
+    | "permission_error"
+    | "validation_error"
+    | "unknown";
   message: string;
-  code?: string;
+  code?: string | null;
   resetAt?: string;
 }) => ({ code: null, retryable: null, ...fields });
 
@@ -802,6 +808,119 @@ describe("troubleCause", () => {
         provider({ class: "provider_error", message: "Overloaded", code: "api_error_529" }),
         "unreachable",
       ],
+      // Non-Claude 401/403/5xx/529 failures across Codex, OpenCode, and Antigravity.
+      [
+        provider({ class: "provider_error", message: "Unauthorized", code: "unauthorized" }),
+        "signin",
+      ],
+      [
+        provider({
+          class: "provider_error",
+          message: "API key invalid",
+          code: "ProviderAuthError",
+        }),
+        "signin",
+      ],
+      [
+        provider({
+          class: "provider_error",
+          message: "The model provider failed the request (HTTP 401).",
+          code: "APIError",
+        }),
+        "signin",
+      ],
+      [
+        provider({
+          class: "provider_error",
+          message: "Request had invalid authentication credentials.",
+          code: "UNAUTHENTICATED",
+        }),
+        "signin",
+      ],
+      [
+        provider({ class: "provider_error", message: "Access denied", code: "forbidden" }),
+        "access",
+      ],
+      [
+        provider({
+          class: "provider_error",
+          message: "The model provider failed the request (HTTP 403).",
+          code: "APIError",
+        }),
+        "access",
+      ],
+      [
+        provider({
+          class: "provider_error",
+          message: "Caller does not have permission",
+          code: "PERMISSION_DENIED",
+        }),
+        "access",
+      ],
+      [
+        provider({
+          class: "provider_error",
+          message: "unexpected status 502 Bad Gateway",
+          code: "responseStreamDisconnected",
+        }),
+        "unreachable",
+      ],
+      [
+        provider({
+          class: "provider_error",
+          message: "The model provider failed the request (HTTP 503).",
+          code: "APIError",
+        }),
+        "unreachable",
+      ],
+      [
+        provider({
+          class: "provider_error",
+          message: "The model provider failed the request (HTTP 529).",
+          code: "APIError",
+        }),
+        "unreachable",
+      ],
+      [
+        provider({
+          class: "provider_error",
+          message: "The model provider failed the request (HTTP 530).",
+          code: "APIError",
+        }),
+        "unreachable",
+      ],
+      [
+        provider({
+          class: "provider_error",
+          message: "Upstream failure (HTTP status: 599).",
+          code: "APIError",
+        }),
+        "unreachable",
+      ],
+      [
+        provider({
+          class: "provider_error",
+          message: "Backend overloaded",
+          code: "502 Bad Gateway",
+        }),
+        "unreachable",
+      ],
+      [
+        provider({
+          class: "provider_error",
+          message: "The service is currently unavailable.",
+          code: "UNAVAILABLE",
+        }),
+        "unreachable",
+      ],
+      [
+        provider({
+          class: "provider_error",
+          message: "Internal error encountered.",
+          code: "INTERNAL",
+        }),
+        "unreachable",
+      ],
       [wakeupFailure(-61, "ECONNREFUSED"), "unreachable"],
       [wakeupFailure(-13, "EACCES"), "unknown"],
       // SQLite says so when its database, or the disk under it, is full.
@@ -809,6 +928,46 @@ describe("troubleCause", () => {
       [Cause.die(new Error("provider exited")), "unknown"],
       [
         provider({ class: "provider_error", message: "Something odd", code: "api_error_400" }),
+        "unknown",
+      ],
+      [
+        provider({
+          class: "validation_error",
+          message: "Validation error: 500 characters maximum",
+          code: null,
+        }),
+        "unknown",
+      ],
+      [
+        provider({
+          class: "provider_error",
+          message: "Validation error: 500 characters maximum",
+          code: null,
+        }),
+        "unknown",
+      ],
+      [
+        provider({
+          class: "unknown",
+          message: "Input error: 401 items exceeds limit",
+          code: null,
+        }),
+        "unknown",
+      ],
+      [
+        provider({
+          class: "unknown",
+          message: "Input error: 403 bytes maximum",
+          code: null,
+        }),
+        "unknown",
+      ],
+      [
+        provider({
+          class: "validation_error",
+          message: "HTTP 503 Service Unavailable",
+          code: null,
+        }),
         "unknown",
       ],
       [null, "unknown"],
