@@ -13,8 +13,8 @@ export const dismissedSystemLineSql = (sql: SqlClient.SqlClient) =>
   sql`(${dismissedArrivalSql(sql)} OR
     (author_kind = 'system' AND kind = 'system' AND status = 'dismissed' AND widget_id IS NULL))`;
 
-/** A message its agent took back: only the line that says so, never its words (`withdrawnSaid`). */
-const withdrawnLine = (message: AvalonMessage): AvalonMessage => {
+/** A deleted or withdrawn message: only its tombstone metadata, never its words or payloads. */
+const clearedLine = (message: AvalonMessage): AvalonMessage => {
   const {
     attachments: _attachments,
     refs: _refs,
@@ -22,6 +22,7 @@ const withdrawnLine = (message: AvalonMessage): AvalonMessage => {
     files: _files,
     links: _links,
     embeds: _embeds,
+    ui: _ui,
     turnChanges: _turnChanges,
     outsideMedia: _outsideMedia,
     ...rest
@@ -57,8 +58,8 @@ export function messageForViewer(
       sentBy: null,
     };
   }
-  if (message.withdrawn !== undefined) {
-    const { clientMessageId: _, ...line } = withdrawnLine(message);
+  if (message.withdrawn !== undefined || message.status === "deleted") {
+    const { clientMessageId: _, ...line } = clearedLine(message);
     return line;
   }
   if (

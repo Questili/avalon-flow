@@ -106,6 +106,16 @@ export type AvalonStopFanOut = {
   ) => Effect.Effect<"requested" | "held" | false, AvalonStopFanOutError>;
   /** Stops a wake-up aborted for its audience, dropping its draft; its runner requeues its events. */
   readonly abort?: (orgId: AvalonOrgId, wakeupId: AvalonWakeupId) => Effect.Effect<void>;
+  /** Notifies an already-acted running wake-up that its source human message was edited or deleted. */
+  readonly steerMessageChange?: (
+    orgId: AvalonOrgId,
+    wakeupId: AvalonWakeupId,
+    input: {
+      readonly chatId: AvalonChatId;
+      readonly messageId: AvalonMessageId;
+      readonly kind: "edited" | "deleted";
+    },
+  ) => Effect.Effect<void>;
 };
 type StopError = AvalonChatError | PersistenceSqlError;
 const notFound = new AvalonChatError({
@@ -168,6 +178,16 @@ export class AvalonStop extends Context.Service<
     readonly abortTurns: (
       orgId: AvalonOrgId,
       wakeupIds: ReadonlyArray<AvalonWakeupId>,
+    ) => Effect.Effect<void>;
+    /** Notifies running wake-ups that already acted that their source message was edited or deleted. */
+    readonly steerMessageChange: (
+      orgId: AvalonOrgId,
+      wakeupIds: ReadonlyArray<AvalonWakeupId>,
+      input: {
+        readonly chatId: AvalonChatId;
+        readonly messageId: AvalonMessageId;
+        readonly kind: "edited" | "deleted";
+      },
     ) => Effect.Effect<void>;
     /** Only after a committed, authorized Stop tap on a sealed quiet-run card. */
     readonly stopAsked: (
@@ -767,6 +787,26 @@ const make = Effect.gen(function* () {
         { discard: true },
       );
     }),
+    steerMessageChange: Effect.fn("AvalonStop.steerMessageChange")(
+      function* (orgId, wakeupIds, input) {
+        const steer = attached?.steerMessageChange;
+        if (steer === undefined) return;
+        yield* Effect.forEach(
+          wakeupIds,
+          (wakeupId) =>
+            steer(orgId, wakeupId, input).pipe(
+              Effect.catchCause((cause) =>
+                Effect.logWarning("Avalon could not steer a message-change wake-up", {
+                  orgId,
+                  wakeupId,
+                  cause,
+                }),
+              ),
+            ),
+          { discard: true },
+        );
+      },
+    ),
     stopAsked: Effect.fn("AvalonStop.stopAsked")(
       function* (orgId, wakeupId, personId) {
         const interrupt = attached?.interrupt;

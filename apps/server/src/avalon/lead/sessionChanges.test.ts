@@ -213,18 +213,21 @@ it.effect("counts edits and withdrawals by chat without selecting any message te
     yield* sql`INSERT INTO avalon_messages (org_id, chat_id, message_id, seq, author_kind, author_role,
         kind, body, mentions_json, status, created_at)
       VALUES (${orgId}, 'team', 'edit', 1, 'system', 'member', 'text', 'rate-secret', '[]', 'posted', '2026-11-25'),
-        (${orgId}, 'team', 'withdraw', 2, 'system', 'member', 'text', 'withdraw-secret', '[]', 'posted', '2026-11-25')`;
-    yield* sql`UPDATE avalon_chats SET last_seq = 2 WHERE org_id = ${orgId} AND chat_id = 'team'`;
+        (${orgId}, 'team', 'withdraw', 2, 'system', 'member', 'text', 'withdraw-secret', '[]', 'posted', '2026-11-25'),
+        (${orgId}, 'team', 'deleted', 3, 'system', 'member', 'text', 'deleted-secret', '[]', 'posted', '2026-11-25')`;
+    yield* sql`UPDATE avalon_chats SET last_seq = 3 WHERE org_id = ${orgId} AND chat_id = 'team'`;
     const before = yield* readCursor(orgId, chatId, null, agentId);
     yield* sql`UPDATE avalon_messages SET edited_at = '2026-11-26T14:05:00.000Z'
       WHERE message_id = 'edit'`;
     yield* sql`UPDATE avalon_messages SET withdrawn_json = '{"at":"2026-11-26T14:05:00.000Z"}'
       WHERE message_id = 'withdraw'`;
+    yield* sql`UPDATE avalon_messages SET status = 'deleted', body = '', deleted_at = '2026-11-26T14:06:00.000Z'
+      WHERE message_id = 'deleted'`;
     const to = yield* readCursor(orgId, chatId, null, agentId);
     expect(
       (yield* sessionChanges({ ...input, from: before, to }).pipe(Effect.provide(unchangedMemory)))
         .lines,
-    ).toEqual(["Team room: 2 messages edited or withdrawn"]);
+    ).toEqual(["Team room: 3 messages edited or withdrawn"]);
   }).pipe(Effect.provide(layer)),
 );
 

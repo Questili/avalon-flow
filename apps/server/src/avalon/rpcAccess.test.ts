@@ -209,6 +209,8 @@ const MEMBER = [
   "avalon.mailRules.pause",
   "avalon.mailRules.remove",
   "avalon.media.issueUrl",
+  "avalon.messages.delete",
+  "avalon.messages.edit",
   "avalon.messages.markRead",
   "avalon.messages.react",
   "avalon.messages.retry",

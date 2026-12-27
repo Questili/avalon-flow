@@ -129,7 +129,7 @@ export const captureChatCursor = Effect.fn("AvalonSessionChanges.captureChatCurs
   const sql = yield* SqlClient.SqlClient;
   const held = yield* sql<{ seq: number; changeSeq: number; edited: number }>`
     SELECT m.seq, m.change_seq AS "changeSeq",
-      (m.edited_at IS NOT NULL OR m.withdrawn_json IS NOT NULL) AS edited
+      (m.edited_at IS NOT NULL OR m.deleted_at IS NOT NULL OR m.withdrawn_json IS NOT NULL) AS edited
     FROM avalon_messages m
     WHERE m.org_id = ${turn.orgId} AND m.chat_id = ${cursor.chatId}
       AND (m.posting_wakeup_id = ${turn.wakeupId}
@@ -507,12 +507,12 @@ const chatChanges = Effect.fn("AvalonSessionChanges.chats")(function* (input: In
   }));
   const edited = yield* sql<{ title: string | null; at: string; count: number }>`
     WITH versions AS (${versions})
-    SELECT c.title, MAX(COALESCE(json_extract(m.withdrawn_json, '$.at'), m.edited_at, m.created_at)) AS at,
+    SELECT c.title, MAX(COALESCE(json_extract(m.withdrawn_json, '$.at'), m.deleted_at, m.edited_at, m.created_at)) AS at,
       COUNT(*) AS count
     FROM versions v JOIN avalon_chats c ON c.org_id = ${orgId} AND c.chat_id = v.id
     JOIN avalon_messages m USING (org_id, chat_id)
     WHERE m.change_seq > v.beforeChange AND m.change_seq <= v.afterChange
-      AND (m.edited_at IS NOT NULL OR m.withdrawn_json IS NOT NULL
+      AND (m.edited_at IS NOT NULL OR m.deleted_at IS NOT NULL OR m.withdrawn_json IS NOT NULL
         OR (m.seq <= v.beforeSeq AND m.message_id GLOB 'bills:*'))
     GROUP BY c.chat_id ORDER BY at DESC, c.chat_id LIMIT ${CHAT_CURSOR_LIMIT}`;
   for (const row of edited) {

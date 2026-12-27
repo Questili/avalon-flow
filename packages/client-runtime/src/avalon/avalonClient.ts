@@ -1208,6 +1208,16 @@ export function makeAvalonClient<R, ER>(
       tag: AVALON_CHAT_WS_METHODS.messagesSend,
       concurrency: { mode: "singleFlight", key: ({ input }) => input.clientMessageId },
     }),
+    editMessage: createAvalonRpcCommand(runtime, {
+      label: "avalon:edit-message",
+      tag: AVALON_CHAT_WS_METHODS.messagesEdit,
+      concurrency: { mode: "singleFlight", key: ({ input }) => input.messageId },
+    }),
+    deleteMessage: createAvalonRpcCommand(runtime, {
+      label: "avalon:delete-message",
+      tag: AVALON_CHAT_WS_METHODS.messagesDelete,
+      concurrency: { mode: "singleFlight", key: ({ input }) => input.messageId },
+    }),
     retryReply: createAvalonRpcCommand(runtime, {
       label: "avalon:retry-reply",
       tag: AVALON_CHAT_WS_METHODS.messagesRetry,

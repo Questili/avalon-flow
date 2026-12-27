@@ -521,6 +521,10 @@ function AvalonMessageBubbleRow(props: {
   readonly replyQuote?: AvalonQuoted | null;
   /** Fills the composer's reply with this message; a swipe left does it. Null where it can't. */
   readonly onReply?: (() => void) | null;
+  /** Opens editing for the viewer's own message; exposed as an accessibility action. */
+  readonly onEdit?: (() => void) | null;
+  /** Opens delete confirmation for the viewer's own message; exposed as an accessibility action. */
+  readonly onDelete?: (() => void) | null;
   /** A long brief was folded back: the feed brings its top into view. */
   readonly onJumpToStart?: () => void;
 }) {
@@ -531,7 +535,9 @@ function AvalonMessageBubbleRow(props: {
   const { message } = row;
   const deleted = message.status === "deleted";
   const suggested = message.status === "suggested";
-  const changed = avalonChangedMark(message, formatTime);
+  const rawChanged = avalonChangedMark(message, formatTime);
+  const changed =
+    rawChanged === null ? null : message.author._tag === "agent" ? rawChanged : gt`Edited`;
   const afterReading =
     deleted || message.afterReading === undefined
       ? null
@@ -586,6 +592,8 @@ function AvalonMessageBubbleRow(props: {
         }))),
     ...(hasBody ? [{ name: "copy", label: "Copy" }] : []),
     ...(props.onReply == null ? [] : [{ name: "reply", label: gt`Reply` }]),
+    ...(props.onEdit == null ? [] : [{ name: "edit", label: gt`Edit` }]),
+    ...(props.onDelete == null ? [] : [{ name: "delete", label: gt`Delete` }]),
   ];
   const actions = [
     ...inApp.map((link, index) => ({
@@ -598,6 +606,8 @@ function AvalonMessageBubbleRow(props: {
   const onAction = (name: string) => {
     if (name === "fold") return setWhole(!whole);
     if (name === "reply") return props.onReply?.();
+    if (name === "edit") return props.onEdit?.();
+    if (name === "delete") return props.onDelete?.();
     if (name === "copy") {
       copyTextWithHaptic(avalonMessageCopyText(message), { target: "avalon-message" });
       return;
@@ -786,7 +796,7 @@ function AvalonMessageBubbleRow(props: {
               row.own ? "text-user-bubble-foreground-muted" : "text-foreground-muted",
             )}
           >
-            Message deleted
+            {gt`Message deleted`}
           </Text>
         ) : null}
         {wideTable ? (

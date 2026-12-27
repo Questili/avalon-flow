@@ -35,6 +35,7 @@ import {
   type AvalonChatListEvent,
   type AvalonChatStreamEvent,
   AvalonActionId,
+  AvalonEventId,
   AvalonMessageId,
   AvalonMessagesSendInput,
   avalonApprovalWidgetId,
@@ -93,6 +94,7 @@ import { AVALON_VISUAL_OPEN } from "@t3tools/shared/avalonVisual";
 import * as Presence from "../reply/AvalonPresence.ts";
 import * as ChatWake from "../lead/ChatWake.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
+import * as AvalonStop from "../lead/AvalonStop.ts";
 import * as LevelGate from "../lead/LevelGate.ts";
 import * as Reach from "../lead/Reach.ts";
 import { setCompanyZone } from "../triggers/routines.ts";
@@ -5131,3 +5133,742 @@ it.effect(
       }
     }).pipe(Effect.provide(layer)),
 );
+
+describe("human message edit and delete", () => {
+  it.effect("enforces author-only edit/delete and refuses agent, system, and card messages", () =>
+    Effect.gen(function* () {
+      const { repo, service, person, agent, chat } = yield* seed();
+      const sql = yield* SqlClient.SqlClient;
+      const other = { ...person, personId: AvalonPersonId.make("teammate-2") };
+      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES (${other.personId}, ${person.orgId}, 'rhea', 'Rhea', ${timestamp}, 'member')`;
+      const groupId = decodeAvalonChatId("edit-delete-group");
+      yield* repo.createChat({
+        orgId: person.orgId,
+        chatId: groupId,
+        kind: "team_group",
+        title: "Ops",
+        teamId: null,
+        directKey: null,
+        createdAt: timestamp,
+        lastMessageAt: null,
+        archivedAt: null,
+      });
+      yield* repo.addMember({
+        orgId: person.orgId,
+        chatId: groupId,
+        memberId: decodeAvalonMemberId("ed-owner"),
+        principal: { _tag: "person", personId: person.personId },
+        role: "owner",
+        joinedAt: timestamp,
+        leftAt: null,
+        mutedUntil: null,
+      });
+      yield* repo.addMember({
+        orgId: person.orgId,
+        chatId: groupId,
+        memberId: decodeAvalonMemberId("ed-other"),
+        principal: { _tag: "person", personId: other.personId },
+        role: "member",
+        joinedAt: timestamp,
+        leftAt: null,
+        mutedUntil: null,
+      });
+      yield* repo.addMember({
+        orgId: person.orgId,
+        chatId: groupId,
+        memberId: decodeAvalonMemberId("ed-agent"),
+        principal: { _tag: "agent", agentId: agent.agentId },
+        role: "member",
+        joinedAt: timestamp,
+        leftAt: null,
+        mutedUntil: null,
+      });
+
+      const own = yield* service.send(person, {
+        chatId: groupId,
+        body: "Original text",
+        clientMessageId: "ed-own-1",
+      });
+      const agentMsg = yield* service.send(agent, {
+        chatId: chat.chatId,
+        body: "Agent reply",
+        intent: "answer",
+        clientMessageId: "ed-agent-1",
+      });
+      const card = yield* service.ask(agent, {
+        chatId: chat.chatId,
+        clientMessageId: "ed-card-1",
+        question: "Approve invoice?",
+        options: [
+          { label: "Approve", kind: "yes" },
+          { label: "Reject", kind: "no" },
+        ],
+      });
+
+      // Non-author cannot edit or delete someone else's message.
+      assert.include(
+        yield* service
+          .editMessage(other, {
+            chatId: groupId,
+            messageId: own.messageId,
+            body: "Hijacked",
+          })
+          .pipe(Effect.flip),
+        { reason: "not_allowed" },
+      );
+      assert.include(
+        yield* service
+          .deleteMessage(other, { chatId: groupId, messageId: own.messageId })
+          .pipe(Effect.flip),
+        { reason: "not_allowed" },
+      );
+
+      // Human cannot edit/delete an agent message or a card anchor message.
+      assert.include(
+        yield* service
+          .editMessage(person, {
+            chatId: chat.chatId,
+            messageId: agentMsg.messageId,
+            body: "Tampered",
+          })
+          .pipe(Effect.flip),
+        { reason: "not_allowed" },
+      );
+      assert.include(
+        yield* service
+          .deleteMessage(person, { chatId: chat.chatId, messageId: card.messageId })
+          .pipe(Effect.flip),
+        { reason: "not_allowed" },
+      );
+
+      // Author can edit, gets editedAt and incremented changeSeq.
+      const edited = yield* service.editMessage(person, {
+        chatId: groupId,
+        messageId: own.messageId,
+        body: "Updated text",
+      });
+      assert.strictEqual(edited.body, "Updated text");
+      assert.isString(edited.editedAt);
+      assert.isAbove(edited.changeSeq ?? 0, own.changeSeq ?? 0);
+
+      // Author can delete, gets tombstoned status + deletedAt + cleared body.
+      const deleted = yield* service.deleteMessage(person, {
+        chatId: groupId,
+        messageId: own.messageId,
+      });
+      assert.strictEqual(deleted.status, "deleted");
+      assert.strictEqual(deleted.body, "");
+      assert.isString(deleted.deletedAt);
+      assert.isAbove(deleted.changeSeq ?? 0, edited.changeSeq ?? 0);
+
+      // Deleting an already-deleted own message is idempotent; editing it is rejected.
+      const deletedAgain = yield* service.deleteMessage(person, {
+        chatId: groupId,
+        messageId: own.messageId,
+      });
+      assert.strictEqual(deletedAgain.status, "deleted");
+      assert.include(
+        yield* service
+          .editMessage(person, {
+            chatId: groupId,
+            messageId: own.messageId,
+            body: "Resurrected",
+          })
+          .pipe(Effect.flip),
+        { reason: "invalid_state" },
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "interrupts and requeues unacted in-flight runs on edit, and cancels queued/in-flight runs on delete",
+    () =>
+      Effect.gen(function* () {
+        const abortedWakeups: Array<AvalonWakeupId> = [];
+        const steeredWakeups: Array<{
+          readonly wakeupId: AvalonWakeupId;
+          readonly kind: "edited" | "deleted";
+        }> = [];
+        const queueLayer = Layer.provideMerge(AvalonEventQueue.layer, dependencies);
+        const stopLayer = Layer.provideMerge(AvalonStop.layer, queueLayer);
+        const fullLayer = Layer.provideMerge(Service.layer, stopLayer).pipe(
+          Layer.provideMerge(environment),
+        );
+
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const { service, person, agent, chat } = yield* seed(true);
+            const queue = yield* AvalonEventQueue.AvalonEventQueue;
+            const stop = yield* AvalonStop.AvalonStop;
+            const sql = yield* SqlClient.SqlClient;
+            // Close the seed helper's running wake-up and run so queue.claim can claim fresh wake-ups below.
+            yield* sql`UPDATE avalon_wakeups SET status = 'completed', ended_at = 0
+              WHERE org_id = ${person.orgId} AND status = 'running'`;
+            yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed'`;
+            yield* stop.attach({
+              pause: () => Effect.void,
+              resume: () => Effect.void,
+              abort: (_orgId, wakeupId) =>
+                Effect.sync(() => {
+                  abortedWakeups.push(wakeupId);
+                }),
+              steerMessageChange: (_orgId, wakeupId, input) =>
+                Effect.sync(() => {
+                  steeredWakeups.push({ wakeupId, kind: input.kind });
+                }),
+            });
+
+            const claimNow = (wakeupId: AvalonWakeupId) =>
+              Effect.gen(function* () {
+                yield* TestClock.adjust("5 seconds");
+                return yield* queue.claim({
+                  orgId: person.orgId,
+                  agentId,
+                  wakeupId,
+                  model: "test-model",
+                });
+              });
+
+            // 1. Queued delete cancels the queued event immediately.
+            const queuedMsg = yield* service.send(person, {
+              chatId: chat.chatId,
+              body: "Cancel me while queued",
+              clientMessageId: "ed-queued-1",
+            });
+            yield* queue.enqueue({
+              _tag: "chat.message",
+              orgId: person.orgId,
+              eventId: AvalonEventId.make("evt-queued-del"),
+              agentId,
+              receivedAt: DateTime.makeUnsafe(timestamp),
+              dedupeKey: `chat-message:${queuedMsg.messageId}:${agentId}`,
+              provenance: queuedMsg.author,
+              chatId: chat.chatId,
+              messageId: queuedMsg.messageId,
+            });
+            yield* service.deleteMessage(person, {
+              chatId: chat.chatId,
+              messageId: queuedMsg.messageId,
+            });
+            const [queuedRow] = yield* sql<{ state: string; deleted: number | null }>`
+              SELECT state, json_extract(json, '$._messageDeleted') AS deleted
+              FROM avalon_events WHERE event_id = 'evt-queued-del'`;
+            assert.strictEqual(queuedRow?.state, "expired");
+            assert.strictEqual(queuedRow?.deleted, 1);
+
+            // 2. Unacted in-flight edit aborts the running wake-up and requeues it on finish.
+            const inflightEditMsg = yield* service.send(person, {
+              chatId: chat.chatId,
+              body: "Draft prompt v1",
+              clientMessageId: "ed-inflight-edit",
+            });
+            const editEventId = AvalonEventId.make("evt-inflight-edit");
+            yield* queue.enqueue({
+              _tag: "chat.message",
+              orgId: person.orgId,
+              eventId: editEventId,
+              agentId,
+              receivedAt: DateTime.makeUnsafe(timestamp),
+              dedupeKey: `chat-message:${inflightEditMsg.messageId}:${agentId}`,
+              provenance: inflightEditMsg.author,
+              chatId: chat.chatId,
+              messageId: inflightEditMsg.messageId,
+            });
+            const wakeEdit = AvalonWakeupId.make("wake-inflight-edit");
+            const claimedEdit = yield* claimNow(wakeEdit);
+            assert.lengthOf(claimedEdit, 1);
+            yield* service.editMessage(person, {
+              chatId: chat.chatId,
+              messageId: inflightEditMsg.messageId,
+              body: "Draft prompt v2",
+            });
+            assert.deepStrictEqual(abortedWakeups, [wakeEdit]);
+            assert.deepStrictEqual(steeredWakeups, []);
+            yield* queue.finish({
+              orgId: person.orgId,
+              wakeupId: wakeEdit,
+              status: "interrupted",
+            });
+            const [requeuedRow] = yield* sql<{ state: string; wakeupId: string | null }>`
+              SELECT state, wakeup_id AS "wakeupId" FROM avalon_events WHERE event_id = ${editEventId}`;
+            assert.strictEqual(requeuedRow?.state, "queued");
+            assert.isNull(requeuedRow?.wakeupId);
+            // Drain that requeued event cleanly before the next scenario.
+            yield* sql`UPDATE avalon_events SET state = 'done' WHERE event_id = ${editEventId}`;
+
+            // 3. Unacted in-flight delete expires only the deleted message and requeues sibling message in batch.
+            const delMsg = yield* service.send(person, {
+              chatId: chat.chatId,
+              body: "Delete me mid-run",
+              clientMessageId: "ed-inflight-del",
+            });
+            const keepMsg = yield* service.send(person, {
+              chatId: chat.chatId,
+              body: "Keep me in batch",
+              clientMessageId: "ed-inflight-keep",
+            });
+            const delEventId = AvalonEventId.make("evt-inflight-del");
+            const keepEventId = AvalonEventId.make("evt-inflight-keep");
+            yield* queue.enqueue({
+              _tag: "chat.message",
+              orgId: person.orgId,
+              eventId: delEventId,
+              agentId,
+              receivedAt: DateTime.makeUnsafe(timestamp),
+              dedupeKey: `chat-message:${delMsg.messageId}:${agentId}`,
+              provenance: delMsg.author,
+              chatId: chat.chatId,
+              messageId: delMsg.messageId,
+            });
+            yield* queue.enqueue({
+              _tag: "chat.message",
+              orgId: person.orgId,
+              eventId: keepEventId,
+              agentId,
+              receivedAt: DateTime.makeUnsafe(timestamp),
+              dedupeKey: `chat-message:${keepMsg.messageId}:${agentId}`,
+              provenance: keepMsg.author,
+              chatId: chat.chatId,
+              messageId: keepMsg.messageId,
+            });
+            const wakeDel = AvalonWakeupId.make("wake-inflight-del");
+            const claimedDel = yield* claimNow(wakeDel);
+            assert.lengthOf(claimedDel, 2);
+            yield* service.deleteMessage(person, {
+              chatId: chat.chatId,
+              messageId: delMsg.messageId,
+            });
+            assert.deepStrictEqual(abortedWakeups, [wakeEdit, wakeDel]);
+            yield* queue.finish({
+              orgId: person.orgId,
+              wakeupId: wakeDel,
+              status: "interrupted",
+            });
+            const [delAfter] = yield* sql<{ state: string }>`
+              SELECT state FROM avalon_events WHERE event_id = ${delEventId}`;
+            const [keepAfter] = yield* sql<{ state: string }>`
+              SELECT state FROM avalon_events WHERE event_id = ${keepEventId}`;
+            assert.strictEqual(delAfter?.state, "expired");
+            assert.strictEqual(keepAfter?.state, "queued");
+            yield* sql`UPDATE avalon_events SET state = 'done' WHERE event_id = ${keepEventId}`;
+
+            // 4. After irreversible side effects / approval card ran: edit steers without aborting,
+            // delete tombstones without aborting or mutating the approval card.
+            const actedMsg = yield* service.send(person, {
+              chatId: chat.chatId,
+              body: "Send invoice to Acme",
+              clientMessageId: "ed-acted-1",
+            });
+            const actedEventId = AvalonEventId.make("evt-acted-1");
+            yield* queue.enqueue({
+              _tag: "chat.message",
+              orgId: person.orgId,
+              eventId: actedEventId,
+              agentId,
+              receivedAt: DateTime.makeUnsafe(timestamp),
+              dedupeKey: `chat-message:${actedMsg.messageId}:${agentId}`,
+              provenance: actedMsg.author,
+              chatId: chat.chatId,
+              messageId: actedMsg.messageId,
+            });
+            const wakeActed = AvalonWakeupId.make("wake-acted-1");
+            yield* claimNow(wakeActed);
+            yield* sql`UPDATE avalon_wakeups SET thread_id = ${threadId}
+              WHERE org_id = ${person.orgId} AND wakeup_id = ${wakeActed}`;
+            yield* startWakeupRun(state.threadId!, "worker");
+            // Simulate committed side effect (recorded tool call + approval card from this turn).
+            yield* sql`INSERT INTO avalon_lead_tool_calls (org_id, wakeup_id, call_key, request_hash)
+              VALUES (${person.orgId}, ${wakeActed}, 'send-1', 'hash-1')`;
+            const approvalCard = yield* service.ask(
+              { ...agent, wakeupId: wakeActed },
+              {
+                chatId: chat.chatId,
+                clientMessageId: "ed-acted-card",
+                question: "Confirm payment?",
+                options: [
+                  { label: "Confirm", kind: "yes" },
+                  { label: "Cancel", kind: "no" },
+                ],
+              },
+            );
+
+            const editedActed = yield* service.editMessage(person, {
+              chatId: chat.chatId,
+              messageId: actedMsg.messageId,
+              body: "Send invoice to Acme (updated amount)",
+            });
+            assert.isString(editedActed.editedAt);
+            // Must NOT abort the already-acted wake-up; must steer it instead.
+            assert.deepStrictEqual(abortedWakeups, [wakeEdit, wakeDel]);
+            assert.deepStrictEqual(steeredWakeups, [{ wakeupId: wakeActed, kind: "edited" }]);
+
+            const deletedActed = yield* service.deleteMessage(person, {
+              chatId: chat.chatId,
+              messageId: actedMsg.messageId,
+            });
+            assert.strictEqual(deletedActed.status, "deleted");
+            assert.strictEqual(deletedActed.body, "");
+            assert.isString(deletedActed.deletedAt);
+            assert.deepStrictEqual(abortedWakeups, [wakeEdit, wakeDel]);
+            assert.deepStrictEqual(steeredWakeups, [
+              { wakeupId: wakeActed, kind: "edited" },
+              { wakeupId: wakeActed, kind: "deleted" },
+            ]);
+            // Approval card must remain completely untouched.
+            const [cardAfter] = yield* sql<{ closedAt: string | null; revision: number }>`
+              SELECT closed_at AS "closedAt", revision FROM avalon_widgets
+              WHERE org_id = ${person.orgId} AND widget_id = ${approvalCard.widgetId}`;
+            assert.isNull(cardAfter?.closedAt);
+            assert.strictEqual(cardAfter?.revision, approvalCard.revision);
+          }),
+        ).pipe(Effect.provide(fullLayer));
+      }),
+  );
+
+  it.effect("propagates edits and deletions over live chat streams and changeSeq replay", () =>
+    Effect.gen(function* () {
+      const { service, person, chat } = yield* seed(true);
+      const sent = yield* service.send(person, {
+        chatId: chat.chatId,
+        body: "Before edit",
+        clientMessageId: "ed-stream-1",
+      });
+
+      // Live subscriber receives edit and delete events.
+      const pull = yield* Stream.toPull(service.subscribe(person, { chatId: chat.chatId }));
+      const [backlog] = yield* pull;
+      assert.strictEqual(backlog?._tag, "backlog");
+      if (backlog?._tag !== "backlog") return;
+      const initialChangeSeq = backlog.lastChangeSeq ?? 0;
+
+      const edited = yield* service.editMessage(person, {
+        chatId: chat.chatId,
+        messageId: sent.messageId,
+        body: "After edit",
+      });
+      const [liveEdit] = yield* pull;
+      assert.strictEqual(liveEdit?._tag, "message");
+      if (liveEdit?._tag === "message") {
+        assert.strictEqual(liveEdit.message.messageId, sent.messageId);
+        assert.strictEqual(liveEdit.message.body, "After edit");
+        assert.strictEqual(liveEdit.message.editedAt, edited.editedAt);
+      }
+
+      const deleted = yield* service.deleteMessage(person, {
+        chatId: chat.chatId,
+        messageId: sent.messageId,
+      });
+      const [liveDelete] = yield* pull;
+      assert.strictEqual(liveDelete?._tag, "message");
+      if (liveDelete?._tag === "message") {
+        assert.strictEqual(liveDelete.message.messageId, sent.messageId);
+        assert.strictEqual(liveDelete.message.status, "deleted");
+        assert.strictEqual(liveDelete.message.body, "");
+        assert.strictEqual(liveDelete.message.deletedAt, deleted.deletedAt);
+      }
+
+      // Reconnecting subscriber from initialChangeSeq receives the tombstoned message via replay.
+      const replayed = Option.getOrThrow(
+        yield* Stream.runHead(
+          service.subscribe(person, {
+            chatId: chat.chatId,
+            afterSeq: sent.seq,
+            afterChangeSeq: initialChangeSeq,
+          }),
+        ),
+      );
+      assert.strictEqual(replayed._tag, "backlog");
+      if (replayed._tag === "backlog") {
+        const found = replayed.messages.find((m) => m.messageId === sent.messageId);
+        assert.isDefined(found);
+        assert.strictEqual(found?.status, "deleted");
+        assert.strictEqual(found?.body, "");
+        assert.strictEqual(found?.deletedAt, deleted.deletedAt);
+      }
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("recomputes group mention answerers when a human message is edited", () =>
+    Effect.gen(function* () {
+      const abortedWakeups: Array<AvalonWakeupId> = [];
+      const queueLayer = Layer.provideMerge(AvalonEventQueue.layer, dependencies);
+      const stopLayer = Layer.provideMerge(AvalonStop.layer, queueLayer);
+      const fullLayer = Layer.provideMerge(Service.layer, stopLayer).pipe(
+        Layer.provideMerge(environment),
+      );
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { service, person, identity } = yield* seed(true);
+          const queue = yield* AvalonEventQueue.AvalonEventQueue;
+          const stop = yield* AvalonStop.AvalonStop;
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`UPDATE avalon_wakeups SET status = 'completed', ended_at = 0
+            WHERE org_id = ${person.orgId} AND status = 'running'`;
+          yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed'`;
+          yield* stop.attach({
+            pause: () => Effect.void,
+            resume: () => Effect.void,
+            abort: (_orgId, wakeupId) =>
+              Effect.sync(() => {
+                abortedWakeups.push(wakeupId);
+              }),
+          });
+
+          // Create two lead agents (Asha and Ravi) and a group chat with no default answerer.
+          const ashaId = AvalonAgentId.make("agent-asha");
+          const raviId = AvalonAgentId.make("agent-ravi");
+          const groupChatId = AvalonChatId.make("chat-mentions-edit");
+          for (const [id, name, chatId] of [
+            [ashaId, "Asha", "direct-asha"],
+            [raviId, "Ravi", "direct-ravi"],
+          ] as const) {
+            yield* sql`INSERT INTO avalon_agents (agent_id, org_id, owner_person_id, display_name, role, created_at)
+              VALUES (${id}, ${person.orgId}, ${person.personId}, ${name}, 'lead', ${timestamp})`;
+            yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+              VALUES (${chatId}, ${person.orgId}, 'direct', ${`${person.personId}:${id}`}, 0, ${timestamp})`;
+            yield* sql`INSERT INTO avalon_leads (agent_id, org_id, name, domain, level_since, models_json, worker_projects_json, owner_chat_id)
+              VALUES (${id}, ${person.orgId}, ${name}, 'ops', 0, '{}', '[]', ${chatId})`;
+          }
+          yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, title, default_answerer, last_seq, created_at)
+            VALUES (${groupChatId}, ${person.orgId}, 'team_group', 'Ops', 0, 0, ${timestamp})`;
+          yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
+            VALUES
+              ('m-owner-ops', ${person.orgId}, ${groupChatId}, 'person', ${person.personId}, NULL, 'owner', ${timestamp}),
+              ('m-asha-ops', ${person.orgId}, ${groupChatId}, 'agent', NULL, ${ashaId}, 'member', ${timestamp}),
+              ('m-ravi-ops', ${person.orgId}, ${groupChatId}, 'agent', NULL, ${raviId}, 'member', ${timestamp})`;
+
+          const eventsFor = (messageId: AvalonMessageId) =>
+            sql<{ agentId: string; state: string }>`
+              SELECT agent_id AS "agentId", state FROM avalon_events
+              WHERE org_id = ${person.orgId} AND tag = 'chat.message'
+                AND json_extract(json, '$.messageId') = ${messageId}
+              ORDER BY agent_id`;
+
+          // 1. No mention in a default_answerer=0 group queues nobody; editing to add @Asha wakes
+          // Asha and grants Asha the floor on the chat's existing open run (without closing a newer
+          // message's open run), so Asha can actually post her reply.
+          const msg = yield* service.send(person, {
+            chatId: groupChatId,
+            body: "check this",
+            clientMessageId: "ed-mention-1",
+          });
+          assert.deepStrictEqual(yield* eventsFor(msg.messageId), []);
+          const newerMsg = yield* service.send(person, {
+            chatId: groupChatId,
+            body: "separate follow-up",
+            clientMessageId: "ed-mention-newer",
+          });
+          const [openRunBefore] = yield* sql<{ runId: string; openedBy: string }>`
+            SELECT run_id AS "runId", opened_by AS "openedBy" FROM avalon_floor_runs
+            WHERE org_id = ${person.orgId} AND chat_id = ${groupChatId} AND state = 'open'
+            ORDER BY opened_at DESC, rowid DESC LIMIT 1`;
+          assert.strictEqual(openRunBefore?.openedBy, newerMsg.messageId);
+
+          yield* service.editMessage(person, {
+            chatId: groupChatId,
+            messageId: msg.messageId,
+            body: "@Asha check this",
+          });
+          assert.deepStrictEqual(yield* eventsFor(msg.messageId), [
+            { agentId: ashaId, state: "queued" },
+          ]);
+          const [openRunAfterAsha] = yield* sql<{ runId: string; state: string }>`
+            SELECT run_id AS "runId", state FROM avalon_floor_runs
+            WHERE org_id = ${person.orgId} AND run_id = ${openRunBefore!.runId}`;
+          assert.strictEqual(openRunAfterAsha?.state, "open");
+          // Asha claims the queued event, authorizes against the floor grant, and posts her reply.
+          yield* TestClock.adjust("5 seconds");
+          const wakeAsha = AvalonWakeupId.make("wake-asha-added");
+          const ashaThread = ThreadId.make("thread-asha-ops");
+          const claimedAsha = yield* queue.claim({
+            orgId: person.orgId,
+            agentId: ashaId,
+            wakeupId: wakeAsha,
+            model: "test-model",
+          });
+          assert.lengthOf(claimedAsha, 1);
+          yield* identity.registerAgentThread({
+            orgId: person.orgId,
+            agentId: ashaId,
+            threadId: ashaThread,
+          });
+          yield* sql`UPDATE avalon_wakeups SET thread_id = ${ashaThread}
+            WHERE org_id = ${person.orgId} AND wakeup_id = ${wakeAsha}`;
+          yield* sql`UPDATE avalon_leads SET thread_id = ${ashaThread}
+            WHERE org_id = ${person.orgId} AND agent_id = ${ashaId}`;
+          yield* startWakeupRun(ashaThread, "worker");
+          const ashaIdentity = {
+            _tag: "agent" as const,
+            orgId: person.orgId,
+            agentId: ashaId,
+            ownerPersonId: person.personId,
+            threadId: ashaThread,
+            wakeupId: wakeAsha,
+          };
+          const ashaReply = yield* service.send(ashaIdentity, {
+            chatId: groupChatId,
+            clientMessageId: "asha-reply-after-edit",
+            body: "Asha checking this now",
+            intent: "answer",
+          });
+          assert.strictEqual(ashaReply.body, "Asha checking this now");
+          yield* queue.finish({
+            orgId: person.orgId,
+            wakeupId: wakeAsha,
+            status: "completed",
+          });
+
+          // 2. Redirecting @Asha -> @Ravi while queued/done queues Ravi on a fresh message.
+          const redirectMsg = yield* service.send(person, {
+            chatId: groupChatId,
+            body: "@Asha handle this",
+            clientMessageId: "ed-mention-redirect",
+          });
+          assert.deepStrictEqual(yield* eventsFor(redirectMsg.messageId), [
+            { agentId: ashaId, state: "queued" },
+          ]);
+          yield* service.editMessage(person, {
+            chatId: groupChatId,
+            messageId: redirectMsg.messageId,
+            body: "@Ravi handle this",
+          });
+          assert.deepStrictEqual(yield* eventsFor(redirectMsg.messageId), [
+            { agentId: ashaId, state: "expired" },
+            { agentId: raviId, state: "queued" },
+          ]);
+
+          // 3. Redirecting @Ravi -> @Asha while Ravi's wake-up is unacted in-flight aborts Ravi
+          // without requeuing Ravi, and queues Asha again.
+          yield* TestClock.adjust("5 seconds");
+          const wakeRavi = AvalonWakeupId.make("wake-ravi-redirect");
+          const claimedRavi = yield* queue.claim({
+            orgId: person.orgId,
+            agentId: raviId,
+            wakeupId: wakeRavi,
+            model: "test-model",
+          });
+          assert.lengthOf(claimedRavi, 1);
+
+          yield* service.editMessage(person, {
+            chatId: groupChatId,
+            messageId: redirectMsg.messageId,
+            body: "@Asha handle this instead",
+          });
+          assert.deepStrictEqual(abortedWakeups, [wakeRavi]);
+          yield* queue.finish({
+            orgId: person.orgId,
+            wakeupId: wakeRavi,
+            status: "interrupted",
+          });
+          assert.deepStrictEqual(yield* eventsFor(redirectMsg.messageId), [
+            { agentId: ashaId, state: "queued" },
+            { agentId: raviId, state: "expired" },
+          ]);
+
+          // 4. Re-adding @Ravi after its running wake-up was aborted clears the expired event
+          // (even with wakeup_id set), queues Ravi again, grants Ravi the floor, and lets Ravi reply.
+          yield* service.editMessage(person, {
+            chatId: groupChatId,
+            messageId: redirectMsg.messageId,
+            body: "@Ravi back to you",
+          });
+          assert.deepStrictEqual(yield* eventsFor(redirectMsg.messageId), [
+            { agentId: ashaId, state: "expired" },
+            { agentId: raviId, state: "queued" },
+          ]);
+          yield* TestClock.adjust("5 seconds");
+          const wakeRavi2 = AvalonWakeupId.make("wake-ravi-readded");
+          const raviThread = ThreadId.make("thread-ravi-ops");
+          const claimedRavi2 = yield* queue.claim({
+            orgId: person.orgId,
+            agentId: raviId,
+            wakeupId: wakeRavi2,
+            model: "test-model",
+          });
+          assert.lengthOf(claimedRavi2, 1);
+          yield* identity.registerAgentThread({
+            orgId: person.orgId,
+            agentId: raviId,
+            threadId: raviThread,
+          });
+          yield* sql`UPDATE avalon_wakeups SET thread_id = ${raviThread}
+            WHERE org_id = ${person.orgId} AND wakeup_id = ${wakeRavi2}`;
+          yield* sql`UPDATE avalon_leads SET thread_id = ${raviThread}
+            WHERE org_id = ${person.orgId} AND agent_id = ${raviId}`;
+          yield* startWakeupRun(raviThread, "worker");
+          const raviIdentity = {
+            _tag: "agent" as const,
+            orgId: person.orgId,
+            agentId: raviId,
+            ownerPersonId: person.personId,
+            threadId: raviThread,
+            wakeupId: wakeRavi2,
+          };
+          const raviReply = yield* service.send(raviIdentity, {
+            chatId: groupChatId,
+            clientMessageId: "ravi-reply-after-readd",
+            body: "Ravi on it",
+            intent: "answer",
+          });
+          assert.strictEqual(raviReply.body, "Ravi on it");
+        }),
+      ).pipe(Effect.provide(fullLayer));
+    }),
+  );
+
+  it.effect(
+    "reopens an open text question and its waiting item when an unacted typed answer is deleted",
+    () =>
+      Effect.gen(function* () {
+        const { service, person, agent, chat } = yield* seed(true);
+        const sql = yield* SqlClient.SqlClient;
+        const asked = yield* service.send(agent, {
+          chatId: chat.chatId,
+          body: "When should we send the update?",
+          clientMessageId: "ed-q-ask",
+          intent: "question",
+        });
+        const askedAt = Date.parse(asked.createdAt) - 1_000;
+        yield* sql`INSERT INTO avalon_questions (question_id, org_id, agent_id, person_id, chat_id,
+            message_id, kind, question, safe, state, asked_at, due_at, act_at)
+          VALUES ('q-text-del', ${person.orgId}, ${agent.agentId}, ${person.personId},
+            ${chat.chatId}, ${asked.messageId}, 'text', 'When should we send the update?',
+            0, 'open', ${askedAt}, ${askedAt + 3_600_000}, ${askedAt + 3_600_000})`;
+        yield* sql`INSERT INTO avalon_waiting (waiting_id, org_id, person_id, chat_id, message_id,
+            widget_id, reason, created_at)
+          VALUES ('w-text-del', ${person.orgId}, ${person.personId}, ${chat.chatId},
+            ${asked.messageId}, NULL, 'question', ${asked.createdAt})`;
+
+        // Human answers the text question by typing.
+        const reply = yield* service.send(person, {
+          chatId: chat.chatId,
+          body: "Tuesday",
+          clientMessageId: "ed-q-reply",
+        });
+        const [qAnswered] = yield* sql<{ state: string; closedAt: number | null }>`
+          SELECT state, closed_at AS "closedAt" FROM avalon_questions WHERE question_id = 'q-text-del'`;
+        const [wAnswered] = yield* sql<{ resolvedAt: string | null; resolution: string | null }>`
+          SELECT resolved_at AS "resolvedAt", resolution FROM avalon_waiting WHERE waiting_id = 'w-text-del'`;
+        assert.strictEqual(qAnswered?.state, "answered");
+        assert.isNumber(qAnswered?.closedAt);
+        assert.isString(wAnswered?.resolvedAt);
+        assert.strictEqual(wAnswered?.resolution, "answered");
+
+        // Deleting the unacted reply reopens both the text question and its waiting item.
+        yield* service.deleteMessage(person, {
+          chatId: chat.chatId,
+          messageId: reply.messageId,
+        });
+        const [qReopened] = yield* sql<{ state: string; closedAt: number | null }>`
+          SELECT state, closed_at AS "closedAt" FROM avalon_questions WHERE question_id = 'q-text-del'`;
+        const [wReopened] = yield* sql<{ resolvedAt: string | null; resolution: string | null }>`
+          SELECT resolved_at AS "resolvedAt", resolution FROM avalon_waiting WHERE waiting_id = 'w-text-del'`;
+        assert.strictEqual(qReopened?.state, "open");
+        assert.isNull(qReopened?.closedAt);
+        assert.isNull(wReopened?.resolvedAt);
+        assert.isNull(wReopened?.resolution);
+      }).pipe(Effect.provide(layer)),
+  );
+});

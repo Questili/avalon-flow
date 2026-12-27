@@ -135,6 +135,14 @@ export class AvalonFloor extends Context.Service<
       chat: AvalonChat,
     ) => Effect.Effect<ReadonlyArray<AvalonAgentId>, PersistenceSqlError>;
     /**
+     * Grants one reply to each newly added agent on the chat's currently open floor run, opening
+     * a new run only if no open run exists (never closing a newer message's open run).
+     */
+    readonly grantForEdit: (input: {
+      readonly message: AvalonMessage;
+      readonly agentIds: ReadonlyArray<AvalonAgentId>;
+    }) => Effect.Effect<void, PersistenceSqlError>;
+    /**
      * Re-arms the agent's unused grant on the open run of each chat `messageIds` are in, so a
      * wake-up that starts after the TTL can still reply once. It never issues a grant.
      * `until` (when the wake-up ends if its run stays silent) replaces the default TTL from now.
@@ -258,6 +266,57 @@ const make = Effect.gen(function* () {
       return speakers;
     },
     Effect.mapError(toPersistenceSqlError("AvalonFloor.open")),
+  );
+
+  const grantForEdit = Effect.fn("AvalonFloor.grantForEdit")(
+    function* (input: {
+      readonly message: AvalonMessage;
+      readonly agentIds: ReadonlyArray<AvalonAgentId>;
+    }) {
+      const { message, agentIds } = input;
+      if (agentIds.length === 0 || message.author._tag !== "human" || message.status !== "posted")
+        return;
+      const now = yield* Clock.currentTimeMillis;
+      const latest = yield* sql`
+        SELECT run_id, agent_turns, last_speaker, state, opened_by, mention_queue, spoken
+        FROM avalon_floor_runs
+        WHERE org_id = ${message.orgId} AND chat_id = ${message.chatId}
+        ORDER BY opened_at DESC, rowid DESC LIMIT 1`;
+      const existing = latest[0] === undefined ? undefined : yield* decodeRun(latest[0]);
+      if (existing === undefined || existing.state !== "open") {
+        const runId = SecureRandom.uuidV4Unsafe();
+        yield* sql`INSERT INTO avalon_floor_runs (org_id, run_id, chat_id, opened_by, mention_queue, state, opened_at)
+          VALUES (${message.orgId}, ${runId}, ${message.chatId}, ${message.messageId}, ${yield* encodeAgents(agentIds)}, 'open', ${now})
+          ON CONFLICT DO NOTHING RETURNING run_id`;
+        for (const agentId of agentIds) yield* issue({ ...message, runId, agentId }, now);
+        return;
+      }
+      const nextQueue = [...new Set([...existing.mention_queue, ...agentIds])];
+      yield* sql`UPDATE avalon_floor_runs SET mention_queue = ${yield* encodeAgents(nextQueue)}
+        WHERE org_id = ${message.orgId} AND run_id = ${existing.run_id} AND state = 'open'`;
+      const expiresAt = now + FLOOR_GRANT_TTL_MS;
+      for (const agentId of agentIds) {
+        const renewed = yield* sql`UPDATE avalon_floor_grants
+          SET expires_at = MAX(expires_at, ${expiresAt})
+          WHERE org_id = ${message.orgId} AND run_id = ${existing.run_id}
+            AND agent_id = ${agentId} AND consumed_at IS NULL
+          RETURNING token`;
+        if (renewed.length > 0) continue;
+        yield* sql`INSERT INTO avalon_floor_grants (org_id, token, run_id, chat_id, agent_id, expires_at)
+          SELECT r.org_id, ${SecureRandom.uuidV4Unsafe()}, r.run_id, r.chat_id, a.agent_id, ${expiresAt}
+          FROM avalon_floor_runs r
+          JOIN avalon_chat_members m ON m.org_id = r.org_id AND m.chat_id = r.chat_id
+          JOIN avalon_agents a ON a.org_id = m.org_id AND a.agent_id = m.agent_id
+          WHERE r.org_id = ${message.orgId} AND r.chat_id = ${message.chatId}
+            AND r.run_id = ${existing.run_id} AND r.state = 'open'
+            AND a.agent_id = ${agentId} AND a.retired_at IS NULL AND m.left_at IS NULL
+            AND NOT EXISTS (SELECT 1 FROM avalon_floor_grants g WHERE g.org_id = r.org_id
+              AND g.run_id = r.run_id AND g.agent_id = a.agent_id AND g.consumed_at IS NULL)
+          ORDER BY m.member_id LIMIT 1
+          ON CONFLICT DO NOTHING RETURNING token`;
+      }
+    },
+    Effect.mapError(toPersistenceSqlError("AvalonFloor.grantForEdit")),
   );
 
   const renew = Effect.fn("AvalonFloor.renew")(
@@ -480,6 +539,7 @@ const make = Effect.gen(function* () {
   );
   return AvalonFloor.of({
     open,
+    grantForEdit,
     renew,
     authorize,
     noticeOnly,

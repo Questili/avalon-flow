@@ -37,6 +37,7 @@ import {
   initialAvalonPaging,
   AVALON_HISTORY_PAGE_SIZE,
   avalonActivePaging,
+  avalonCanModifyOwnMessage,
   avalonChatScreenState,
   avalonChatStatusLine,
   avalonDayLabel,
@@ -1980,5 +1981,60 @@ describe("avalonEmptyChat", () => {
       detail: "It reads every message here.",
     });
     expect(avalonEmptyChat({ ...chat, direct: false }).detail).toMatch(/^Everyone in this chat/);
+  });
+});
+
+describe("avalonCanModifyOwnMessage", () => {
+  const viewerId = AVALON_FIXTURE_OWNER;
+  const ownMessage = (): AvalonMessage => ({
+    orgId: "org-1" as AvalonMessage["orgId"],
+    chatId: AVALON_FIXTURE_CHAT_ID,
+    messageId: "msg-own-1" as AvalonMessage["messageId"],
+    seq: 1,
+    author: {
+      _tag: "human",
+      personId: viewerId,
+      memberId: AvalonMemberId.make("mem-owner"),
+    },
+    authorRole: "owner",
+    kind: "text",
+    body: "Hello team",
+    intent: null,
+    mentions: [],
+    replyTo: null,
+    widgetId: null,
+    floorRunId: null,
+    status: "posted",
+    sentBy: null,
+    createdAt: "2026-11-08T09:00:00.000Z",
+    editedAt: null,
+  });
+
+  it("allows only the viewer's own posted plain human message", () => {
+    const base = ownMessage();
+    expect(avalonCanModifyOwnMessage(base, viewerId)).toBe(true);
+    expect(avalonCanModifyOwnMessage(base, null)).toBe(false);
+    expect(avalonCanModifyOwnMessage(base, "someone-else" as AvalonPersonId)).toBe(false);
+    expect(avalonCanModifyOwnMessage({ ...base, status: "deleted" }, viewerId)).toBe(false);
+    expect(avalonCanModifyOwnMessage({ ...base, status: "suggested" }, viewerId)).toBe(false);
+    expect(avalonCanModifyOwnMessage({ ...base, kind: "system" }, viewerId)).toBe(false);
+    expect(
+      avalonCanModifyOwnMessage({ ...base, widgetId: AvalonWidgetId.make("w-1") }, viewerId),
+    ).toBe(false);
+    expect(
+      avalonCanModifyOwnMessage(
+        {
+          ...base,
+          author: {
+            _tag: "agent",
+            agentId: AVALON_FIXTURE_AGENT,
+            memberId: AvalonMemberId.make("mem-agent"),
+            ownerPersonId: viewerId,
+            threadId: "thread-1" as never,
+          },
+        },
+        viewerId,
+      ),
+    ).toBe(false);
   });
 });

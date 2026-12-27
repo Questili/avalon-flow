@@ -531,6 +531,7 @@ export const AvalonMessage = Schema.Struct({
   sentBy: Schema.NullOr(AvalonPersonId),
   createdAt: IsoDateTime,
   editedAt: Schema.NullOr(IsoDateTime),
+  deletedAt: Schema.optional(IsoDateTime),
   // Absent on a message no agent sent across.
   relay: Schema.optional(AvalonMessageRelay),
   // Absent on everything but a person's words Avalon passed on for them.
@@ -1621,6 +1622,17 @@ export const AvalonMessagesSendInput = Schema.Struct({
   ),
 );
 export type AvalonMessagesSendInput = typeof AvalonMessagesSendInput.Type;
+export const AvalonMessagesEditInput = Schema.Struct({
+  chatId: AvalonChatId,
+  messageId: AvalonMessageId,
+  body: AvalonText.check(Schema.isMaxLength(AVALON_MESSAGE_BODY_MAX_LENGTH), isNonBlankBody),
+});
+export type AvalonMessagesEditInput = typeof AvalonMessagesEditInput.Type;
+export const AvalonMessagesDeleteInput = Schema.Struct({
+  chatId: AvalonChatId,
+  messageId: AvalonMessageId,
+});
+export type AvalonMessagesDeleteInput = typeof AvalonMessagesDeleteInput.Type;
 export const AVALON_REPLY_FAILURE_KIND = STORED_ID.replyFailed;
 export const AVALON_REPLY_FAILURE_PREFIX = `${AVALON_REPLY_FAILURE_KIND}:subject:`;
 const AvalonMessagesRetryInput = Schema.Struct({
@@ -1836,6 +1848,8 @@ export const AVALON_CHAT_WS_METHODS = {
   chatUnpin: "avalon.chat.unpin",
   chatPinnedIn: "avalon.chat.pinnedIn",
   messagesSend: "avalon.messages.send",
+  messagesEdit: "avalon.messages.edit",
+  messagesDelete: "avalon.messages.delete",
   messagesRetry: "avalon.messages.retry",
   messagesMarkRead: "avalon.messages.markRead",
   asksGet: "avalon.asks.get",
@@ -1950,6 +1964,16 @@ export const AvalonChatRpcs = [
     success: AvalonMessage,
     error: Schema.Union([AvalonChatError, EnvironmentAuthorizationError]),
   }),
+  Rpc.make(AVALON_CHAT_WS_METHODS.messagesEdit, {
+    payload: AvalonMessagesEditInput,
+    success: AvalonMessage,
+    error: Schema.Union([AvalonChatError, EnvironmentAuthorizationError]),
+  }),
+  Rpc.make(AVALON_CHAT_WS_METHODS.messagesDelete, {
+    payload: AvalonMessagesDeleteInput,
+    success: AvalonMessage,
+    error: Schema.Union([AvalonChatError, EnvironmentAuthorizationError]),
+  }),
   Rpc.make(AVALON_CHAT_WS_METHODS.messagesRetry, {
     payload: AvalonMessagesRetryInput,
     success: Schema.Struct({}),
@@ -2013,6 +2037,8 @@ export const AVALON_CHAT_RPC_SCOPES = {
   [AVALON_CHAT_WS_METHODS.chatUnpin]: AuthAvalonChatScope,
   [AVALON_CHAT_WS_METHODS.chatPinnedIn]: AuthAvalonChatScope,
   [AVALON_CHAT_WS_METHODS.messagesSend]: AuthAvalonChatScope,
+  [AVALON_CHAT_WS_METHODS.messagesEdit]: AuthAvalonChatScope,
+  [AVALON_CHAT_WS_METHODS.messagesDelete]: AuthAvalonChatScope,
   [AVALON_CHAT_WS_METHODS.messagesRetry]: AuthAvalonChatScope,
   [AVALON_CHAT_WS_METHODS.messagesMarkRead]: AuthAvalonChatScope,
   [AVALON_CHAT_WS_METHODS.asksGet]: AuthAvalonChatScope,

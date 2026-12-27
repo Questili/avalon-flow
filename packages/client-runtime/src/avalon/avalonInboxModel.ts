@@ -683,7 +683,17 @@ function mergeMessages(
   for (const message of incoming) {
     // Inserting a changed message below the window would strand the seqs between it and the
     // window: "Load earlier" pages from the oldest held seq.
-    if (message.seq < floorSeq && !byId.has(message.messageId)) continue;
+    const held = byId.get(message.messageId);
+    if (message.seq < floorSeq && held === undefined) continue;
+    // Never overwrite a newer revision with an older replay or stale history page.
+    if (
+      held !== undefined &&
+      held.changeSeq !== undefined &&
+      message.changeSeq !== undefined &&
+      message.changeSeq < held.changeSeq
+    ) {
+      continue;
+    }
     // A later copy of the same message carries its newest status or edit.
     byId.set(message.messageId, message);
     changed = true;

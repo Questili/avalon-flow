@@ -8,12 +8,14 @@ import {
   Pressable,
   ScrollView,
   Text as SystemText,
+  TextInput,
   useWindowDimensions,
   View,
 } from "react-native";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
+import { Button } from "../../../components/ui/Button";
 import { IconButton } from "../../../components/ui/IconButton";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListSection } from "../../../components/ui/ListSection";
@@ -24,9 +26,14 @@ import {
   type NativeMarkdownTextStyle,
 } from "../../../native/SelectableMarkdownText";
 import {
+  AVALON_CHAT_COPY,
   avalonBodyMarkdown,
   avalonImageSource,
 } from "@t3tools/client-runtime/avalon/avalonChatFeed";
+import {
+  AVALON_COMPOSER_COPY,
+  AVALON_MESSAGE_MAX_LENGTH,
+} from "@t3tools/client-runtime/avalon/avalonOutbox";
 import {
   AVALON_PICKER_REACTIONS,
   AVALON_QUICK_REACTIONS,
@@ -36,6 +43,7 @@ import { AvalonPlainSheet } from "./AvalonPlainSheet";
 import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
 
 const PER_ROW = 6;
+const lengthFormat = new Intl.NumberFormat();
 // Six across: 52 pt where there is room, and at 320 pt still 44 with a gap between.
 const REACTION_CLASS_NAME =
   "aspect-square max-w-13 flex-1 items-center justify-center rounded-full active:opacity-70";
@@ -106,6 +114,10 @@ export function AvalonMessageSheet(props: {
   }>;
   /** Quotes this message in the composer; absent where the chat takes no replies. */
   readonly onReply?: (() => void) | null;
+  /** Opens the editor for the viewer's own message; absent when not editable. */
+  readonly onEdit?: (() => void) | null;
+  /** Opens delete confirmation for the viewer's own message; absent when not deletable. */
+  readonly onDelete?: (() => void) | null;
   readonly onClose: () => void;
 }) {
   const bottomInset = useUnadjustedBottomInset();
@@ -232,7 +244,7 @@ export function AvalonMessageSheet(props: {
               ))}
             </View>
           )}
-          {hasBody || props.onReply != null ? (
+          {hasBody || props.onReply != null || props.onEdit != null || props.onDelete != null ? (
             <ListSection>
               {props.onReply == null ? null : (
                 <ListActionRow
@@ -265,6 +277,40 @@ export function AvalonMessageSheet(props: {
                   </View>
                 </>
               ) : null}
+              {props.onEdit == null ? null : (
+                <View
+                  className={cn(
+                    (hasBody || props.onReply != null) && "border-t border-border-subtle",
+                  )}
+                >
+                  <ListActionRow
+                    icon="pencil"
+                    label={gt({ context: "verb, edits this message" })`Edit`}
+                    onPress={() => {
+                      onClose();
+                      props.onEdit?.();
+                    }}
+                  />
+                </View>
+              )}
+              {props.onDelete == null ? null : (
+                <View
+                  className={cn(
+                    (hasBody || props.onReply != null || props.onEdit != null) &&
+                      "border-t border-border-subtle",
+                  )}
+                >
+                  <ListActionRow
+                    icon="trash"
+                    tone="danger"
+                    label={gt({ context: "verb, deletes this message" })`Delete`}
+                    onPress={() => {
+                      onClose();
+                      props.onDelete?.();
+                    }}
+                  />
+                </View>
+              )}
             </ListSection>
           ) : null}
           {imports.length === 0 ? null : (
@@ -303,6 +349,83 @@ export function AvalonMessageSheet(props: {
           )}
         </ScrollView>
       )}
+    </AvalonPlainSheet>
+  );
+}
+
+/** Sheet for editing the viewer's own posted message without disturbing the chat composer draft. */
+export function AvalonEditMessageSheet(props: {
+  readonly initialBody: string;
+  readonly saving: boolean;
+  readonly error: string | null;
+  readonly onSave: (body: string) => void;
+  readonly onClose: () => void;
+}) {
+  const bottomInset = useUnadjustedBottomInset();
+  const gt = useGT();
+  const m = useMessages();
+  const [draft, setDraft] = useState(props.initialBody);
+  const tooLong = draft.length > AVALON_MESSAGE_MAX_LENGTH;
+  const error = tooLong
+    ? AVALON_COMPOSER_COPY.tooLong(
+        lengthFormat.format(draft.length),
+        lengthFormat.format(AVALON_MESSAGE_MAX_LENGTH),
+      )
+    : props.error;
+  const canSave =
+    !props.saving && !tooLong && draft.trim().length > 0 && draft !== props.initialBody;
+  return (
+    <AvalonPlainSheet
+      title={m(AVALON_CHAT_COPY.editMessage)}
+      dismissDisabled={props.saving}
+      onClose={props.onClose}
+    >
+      <View className="gap-3 px-4 pt-4" style={{ paddingBottom: 24 + bottomInset }}>
+        <View className="flex-row items-center justify-between gap-2">
+          <Text textRole="headline" className="font-t3-semibold text-foreground">
+            {m(AVALON_CHAT_COPY.editMessage)}
+          </Text>
+          <IconButton
+            icon="xmark"
+            accessibilityLabel={gt`Close`}
+            disabled={props.saving}
+            onPress={props.onClose}
+          />
+        </View>
+        <TextInput
+          multiline
+          autoFocus
+          editable={!props.saving}
+          value={draft}
+          onChangeText={setDraft}
+          accessibilityLabel={m(AVALON_CHAT_COPY.editMessage)}
+          placeholder={gt`Message`}
+          className="min-h-24 max-h-52 rounded-xl border border-border-subtle bg-grouped-card px-3.5 py-2.5 text-base text-foreground"
+          textAlignVertical="top"
+        />
+        {error === null ? null : (
+          <Text textRole="footnote" className="text-danger-foreground">
+            {error}
+          </Text>
+        )}
+        <View className="flex-row justify-end gap-2">
+          <Button
+            tone="secondary"
+            label={gt`Cancel`}
+            disabled={props.saving}
+            onPress={props.onClose}
+          />
+          <Button
+            tone="primary"
+            label={props.saving ? gt`Saving…` : gt`Save`}
+            loading={props.saving}
+            disabled={!canSave}
+            onPress={() => {
+              if (canSave) props.onSave(draft);
+            }}
+          />
+        </View>
+      </View>
     </AvalonPlainSheet>
   );
 }

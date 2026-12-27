@@ -1,3 +1,4 @@
+import { AVALON_MESSAGE_MAX_LENGTH } from "@t3tools/client-runtime/avalon/avalonOutbox";
 import { buildAvalonFeedRows } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import { AVALON_CARD_REREAD_COPY } from "@t3tools/client-runtime/avalon/avalonChoicePresentation";
 import { makeAvalonFixtureMessages } from "@t3tools/client-runtime/avalon/avalonChatFixtures";
@@ -859,5 +860,225 @@ describe("the viewer's message that is not sent yet", () => {
     await expect.element(screen.getByRole("button", { name: "Copy" })).toBeVisible();
     await expect.element(screen.getByRole("button", { name: "Edit" })).not.toBeInTheDocument();
     await expect.element(screen.getByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+  });
+});
+
+describe("own posted message edit and delete UI", () => {
+  const ownerId = AvalonPersonId.make("owner");
+  const makeOwnRow = (overrides: Partial<AvalonMessage> = {}) => {
+    const message: AvalonMessage = {
+      orgId: "juniper" as AvalonMessage["orgId"],
+      chatId: "chat-1" as AvalonMessage["chatId"],
+      messageId: AvalonMessageId.make("m-own-1"),
+      seq: 1,
+      author: {
+        _tag: "human",
+        personId: ownerId,
+        memberId: AvalonMemberId.make("mem-owner"),
+      },
+      authorRole: "owner",
+      kind: "text",
+      body: "Original note",
+      intent: null,
+      mentions: [],
+      replyTo: null,
+      widgetId: null,
+      floorRunId: null,
+      status: "posted",
+      sentBy: null,
+      createdAt: "2026-11-08T09:00:00.000Z",
+      editedAt: null,
+      ...overrides,
+    };
+    const rows = buildAvalonFeedRows([message], {
+      personId: ownerId,
+      agentNames: new Map(),
+    });
+    return rows.find((row) => row.type === "message")!;
+  };
+
+  it("offers Edit and Delete actions, inline edit Save/Cancel, Edited mark, and Message deleted tombstone", async () => {
+    const onEdit = vi.fn();
+    const onDelete = vi.fn();
+    const onSave = vi.fn();
+    const onCancel = vi.fn();
+
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <AvalonMessageRow
+          row={makeOwnRow()}
+          head={null}
+          direct
+          widget={undefined}
+          environmentId={EnvironmentId.make("env-1")}
+          orgId="juniper"
+          viewerPersonId={ownerId}
+          heldFor={null}
+          reactions={[]}
+          onReact={null}
+          onEdit={onEdit}
+          onDelete={onDelete}
+          previewKey="p-1"
+          connected
+        />
+      </AppAtomRegistryProvider>,
+    );
+
+    await screen.getByRole("button", { name: "Edit message" }).click();
+    await screen.getByRole("button", { name: "Delete message" }).click();
+    expect(onEdit).toHaveBeenCalledOnce();
+    expect(onDelete).toHaveBeenCalledOnce();
+
+    // Inline editor renders with Save/Cancel and submits edited text.
+    await screen.rerender(
+      <AppAtomRegistryProvider>
+        <AvalonMessageRow
+          row={makeOwnRow()}
+          head={null}
+          direct
+          widget={undefined}
+          environmentId={EnvironmentId.make("env-1")}
+          orgId="juniper"
+          viewerPersonId={ownerId}
+          heldFor={null}
+          reactions={[]}
+          onReact={null}
+          onEdit={onEdit}
+          onDelete={onDelete}
+          editing={{ saving: false, onSave, onCancel }}
+          previewKey="p-1"
+          connected
+        />
+      </AppAtomRegistryProvider>,
+    );
+
+    const textarea = screen.getByRole("textbox", { name: "Edit message" });
+    await expect.element(textarea).toHaveValue("Original note");
+    await userEvent.clear(textarea);
+    await userEvent.type(textarea, "Updated note");
+    await screen.getByRole("button", { name: "Save" }).click();
+    expect(onSave).toHaveBeenCalledWith("Updated note");
+
+    // Controlled draft preserves unsaved text across unmount/remount and validates max length.
+    const onDraftChange = vi.fn();
+    await screen.rerender(
+      <AppAtomRegistryProvider>
+        <AvalonMessageRow
+          row={makeOwnRow()}
+          head={null}
+          direct
+          widget={undefined}
+          environmentId={EnvironmentId.make("env-1")}
+          orgId="juniper"
+          viewerPersonId={ownerId}
+          heldFor={null}
+          reactions={[]}
+          onReact={null}
+          onEdit={onEdit}
+          onDelete={onDelete}
+          editing={{
+            draft: "Preserved unsaved draft",
+            onDraftChange,
+            saving: false,
+            onSave,
+            onCancel,
+          }}
+          previewKey="p-1"
+          connected
+        />
+      </AppAtomRegistryProvider>,
+    );
+    await expect
+      .element(screen.getByRole("textbox", { name: "Edit message" }))
+      .toHaveValue("Preserved unsaved draft");
+
+    await screen.rerender(
+      <AppAtomRegistryProvider>
+        <AvalonMessageRow
+          row={makeOwnRow()}
+          head={null}
+          direct
+          widget={undefined}
+          environmentId={EnvironmentId.make("env-1")}
+          orgId="juniper"
+          viewerPersonId={ownerId}
+          heldFor={null}
+          reactions={[]}
+          onReact={null}
+          onEdit={onEdit}
+          onDelete={onDelete}
+          editing={{
+            draft: "a".repeat(AVALON_MESSAGE_MAX_LENGTH + 1),
+            onDraftChange,
+            saving: false,
+            onSave,
+            onCancel,
+          }}
+          previewKey="p-1"
+          connected
+        />
+      </AppAtomRegistryProvider>,
+    );
+    await expect.element(screen.getByText(/Too long to send/)).toBeVisible();
+    const saveBtn = [...screen.container.querySelectorAll("button")].find(
+      (btn) => btn.textContent === "Save",
+    );
+    expect(saveBtn?.disabled).toBe(true);
+
+    // Edited message renders subtle "Edited" label.
+    await screen.rerender(
+      <AppAtomRegistryProvider>
+        <AvalonMessageRow
+          row={makeOwnRow({ body: "Updated note", editedAt: "2026-11-08T09:05:00.000Z" })}
+          head={null}
+          direct
+          widget={undefined}
+          environmentId={EnvironmentId.make("env-1")}
+          orgId="juniper"
+          viewerPersonId={ownerId}
+          heldFor={null}
+          reactions={[]}
+          onReact={null}
+          onEdit={onEdit}
+          onDelete={onDelete}
+          previewKey="p-1"
+          connected
+        />
+      </AppAtomRegistryProvider>,
+    );
+    await expect.element(screen.getByText("Edited")).toBeVisible();
+
+    // Deleted message renders tombstone and hides Edit/Delete buttons.
+    await screen.rerender(
+      <AppAtomRegistryProvider>
+        <AvalonMessageRow
+          row={makeOwnRow({
+            body: "",
+            status: "deleted",
+            deletedAt: "2026-11-08T09:10:00.000Z",
+          })}
+          head={null}
+          direct
+          widget={undefined}
+          environmentId={EnvironmentId.make("env-1")}
+          orgId="juniper"
+          viewerPersonId={ownerId}
+          heldFor={null}
+          reactions={[]}
+          onReact={null}
+          onEdit={onEdit}
+          onDelete={onDelete}
+          previewKey="p-1"
+          connected
+        />
+      </AppAtomRegistryProvider>,
+    );
+    await expect.element(screen.getByText("Message deleted")).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Edit message" }))
+      .not.toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("button", { name: "Delete message" }))
+      .not.toBeInTheDocument();
   });
 });

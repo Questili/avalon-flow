@@ -4,7 +4,11 @@ import { AvalonComposerNotice, AvalonMentionUnclear } from "./AvalonComposerNoti
 import { AvalonPausedLine } from "./AvalonPausedLine";
 import { AVALON_PAUSED_CHAT } from "@t3tools/client-runtime/avalon/avalonPausedChat";
 import { openAvalonProfile } from "./avalonProfileState";
-import { AVALON_HOST_OFFLINE, AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import {
+  AVALON_HOST_OFFLINE,
+  AVALON_RETRY,
+  avalonFailureText,
+} from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonOwnsDirectChat } from "@t3tools/client-runtime/avalon/avalonClearChat";
 import { useAtomValue } from "@effect/atom-react";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
@@ -14,6 +18,7 @@ import {
   navigationReleasesFollow,
 } from "../components/chat/timelineViewport";
 import {
+  avalonCanModifyOwnMessage,
   avalonChatGoneCopy,
   avalonFeedViewer,
   type AvalonChatScreenState,
@@ -158,7 +163,10 @@ import {
   AvalonAttachButton,
 } from "./AvalonComposerAttachments";
 import { AvalonRestoreAgent } from "./AvalonAgentRetire";
+import { AvalonConfirm } from "./AvalonConfirm";
 import { avalonClient } from "./avalonClient";
+import { useAtomCommand } from "../state/use-atom-command";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { avalonHookApp } from "./avalonHookApp";
 import { AvalonGroupSheet } from "./AvalonGroupSheet";
 import { avalonProfileRequestAtom } from "./avalonTeamForm";
@@ -1044,6 +1052,71 @@ function AvalonChatFeed(props: {
   };
 
   const canReply = feed.composer === "open";
+  const canEditMessage = useAtomValue(avalonClient.editMessage.permissionAtom(environmentId));
+  const canDeleteMessage = useAtomValue(avalonClient.deleteMessage.permissionAtom(environmentId));
+  const runEditMessage = useAtomCommand(avalonClient.editMessage, { reportFailure: false });
+  const runDeleteMessage = useAtomCommand(avalonClient.deleteMessage, { reportFailure: false });
+  const [editingMessageId, setEditingMessageId] = useState<AvalonMessageId | null>(null);
+  const [editDrafts, setEditDrafts] = useState<Readonly<Record<string, string>>>({});
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [deletingMessage, setDeletingMessage] = useState<AvalonMessage | null>(null);
+
+  const clearEditDraft = (messageId: AvalonMessageId) => {
+    setEditDrafts((current) => {
+      if (!(messageId in current)) return current;
+      const { [messageId]: _removed, ...rest } = current;
+      return rest;
+    });
+  };
+
+  const saveMessageEdit = (messageId: AvalonMessageId, body: string) => {
+    setSavingEdit(true);
+    void runEditMessage({ environmentId, input: { chatId: props.chatId, messageId, body } }).then(
+      (result) => {
+        setSavingEdit(false);
+        if (AsyncResult.isFailure(result)) {
+          toastManager.add({
+            type: "error",
+            title: avalonFailureText(
+              squashAtomCommandFailure(result),
+              AVALON_CHAT_COPY.editMessageFailed,
+              undefined,
+              lineWords,
+            ),
+          });
+          return;
+        }
+        clearEditDraft(messageId);
+        setEditingMessageId((current) => (current === messageId ? null : current));
+      },
+    );
+  };
+
+  const confirmDeleteMessage = () => {
+    const target = deletingMessage;
+    if (target === null) return;
+    setDeletingMessage(null);
+    void runDeleteMessage({
+      environmentId,
+      input: { chatId: props.chatId, messageId: target.messageId },
+    }).then((result) => {
+      if (AsyncResult.isFailure(result)) {
+        toastManager.add({
+          type: "error",
+          title: avalonFailureText(
+            squashAtomCommandFailure(result),
+            AVALON_CHAT_COPY.deleteMessageFailed,
+            undefined,
+            lineWords,
+          ),
+        });
+        return;
+      }
+      clearEditDraft(target.messageId);
+      setEditingMessageId((current) => (current === target.messageId ? null : current));
+    });
+  };
+
   const renderMessage = (
     item: Extract<AvalonFeedRow, { readonly type: "message" }>,
     group?: Extract<AvalonChatRow, { readonly type: "cards" }>,
@@ -1052,6 +1125,8 @@ function AvalonChatFeed(props: {
     const shown = display.get(item.key);
     const widget = message.widgetId === null ? undefined : widgets.get(message.widgetId);
     const reacting = reactions.forMessage(message, widget);
+    const ownModifiable =
+      canReply && connected && avalonCanModifyOwnMessage(message, props.viewer.personId);
     return (
       <AvalonMessageRow
         row={item}
@@ -1071,6 +1146,25 @@ function AvalonChatFeed(props: {
         onReply={
           canReply && message.status === "posted" && message.author._tag !== "system"
             ? () => composerHandle.current?.reply(avalonReplyTarget(message, authorOf(item)))
+            : null
+        }
+        onEdit={
+          ownModifiable && canEditMessage ? () => setEditingMessageId(message.messageId) : null
+        }
+        onDelete={ownModifiable && canDeleteMessage ? () => setDeletingMessage(message) : null}
+        editing={
+          editingMessageId === message.messageId
+            ? {
+                draft: editDrafts[message.messageId] ?? message.body,
+                onDraftChange: (next) =>
+                  setEditDrafts((current) => ({ ...current, [message.messageId]: next })),
+                saving: savingEdit,
+                onSave: (body) => saveMessageEdit(message.messageId, body),
+                onCancel: () => {
+                  clearEditDraft(message.messageId);
+                  setEditingMessageId(null);
+                },
+              }
             : null
         }
         onJumpToStart={() => jumpToMessage(message.messageId, 0)}
@@ -1533,6 +1627,20 @@ function AvalonChatFeed(props: {
         )}
       </div>
       <ExpandedImageDialogHost threadKey={previewKey} />
+      <AvalonConfirm
+        ask={
+          deletingMessage === null
+            ? null
+            : {
+                title: lineWords(AVALON_CHAT_COPY.deleteMessageTitle),
+                detail: lineWords(AVALON_CHAT_COPY.deleteMessageDetail),
+                action: gt`Delete`,
+                destructive: true,
+              }
+        }
+        onConfirm={confirmDeleteMessage}
+        onClose={() => setDeletingMessage(null)}
+      />
     </div>
   );
 }

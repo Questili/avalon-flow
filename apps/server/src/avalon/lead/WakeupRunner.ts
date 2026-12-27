@@ -283,6 +283,16 @@ export class WakeupRunner extends Context.Service<
     ) => Effect.Effect<void, AvalonWakeupError>;
     /** Stops a wake-up `abortChatTurns` marked: its line and draft go, then its run. */
     readonly abort: (orgId: AvalonOrgId, wakeupId: AvalonWakeupId) => Effect.Effect<void>;
+    /** Sends a role-quoted steer into a running wake-up whose source human message changed. */
+    readonly steerMessageChange: (
+      orgId: AvalonOrgId,
+      wakeupId: AvalonWakeupId,
+      input: {
+        readonly chatId: AvalonChatId;
+        readonly messageId: AvalonMessageId;
+        readonly kind: "edited" | "deleted";
+      },
+    ) => Effect.Effect<void>;
     readonly recover: Effect.Effect<void, AvalonWakeupError>;
     readonly start: Effect.Effect<void, never, Scope.Scope>;
   }
@@ -681,6 +691,14 @@ const make = Effect.gen(function* () {
   const runActivity = yield* PubSub.unbounded<string>();
   /** When the provider last worked on each waited-on wake-up's thread, by the event's own time. */
   const lastWork = new Map<string, number>();
+  type SteerMessageChangeInput = {
+    readonly chatId: AvalonChatId;
+    readonly messageId: AvalonMessageId;
+    readonly kind: "edited" | "deleted";
+  };
+  const steerHandlers = new Map<string, (input: SteerMessageChangeInput) => Effect.Effect<void>>();
+  const pendingSteersBeforeWait = new Map<string, Array<SteerMessageChangeInput>>();
+  const steerKey = (orgId: AvalonOrgId, wakeupId: AvalonWakeupId) => `${orgId}:${wakeupId}`;
   const refusalLoop = makeRefusalLoop();
   // The same interrupt as Stop: the wake-up ends `interrupted` and its events settle, not requeue.
   const breakRefusalLoop = Effect.fn("WakeupRunner.breakRefusalLoop")(
@@ -1680,6 +1698,7 @@ const make = Effect.gen(function* () {
         nextOrdinal: (steerHistory?.count ?? 0) + 1,
         framed: steerHistory?.framed === 1,
         lock: yield* Semaphore.make(1),
+        pendingChanges: [] as Array<SteerMessageChangeInput>,
       };
       const waitingSince = yield* Clock.currentTimeMillis;
       lastWork.set(threadId, waitingSince);
@@ -1709,6 +1728,108 @@ const make = Effect.gen(function* () {
             }),
           ),
         );
+      const steerGuardBlocked = Effect.fn("WakeupRunner.steerGuardBlocked")(function* () {
+        if (
+          (yield* isAborted(row)) ||
+          (yield* wasStopped(row)) ||
+          (yield* audienceChanged({ orgId, agentId, wakeupId }).pipe(provideSql))
+        )
+          return true;
+        if (
+          threadId.startsWith(OWNER_CHAT_THREAD_PREFIX) ||
+          threadId.startsWith(OWNER_FORK_THREAD_PREFIX)
+        ) {
+          const ok = yield* Effect.gen(function* () {
+            const [scope] = yield* sql<{ chatId: string }>`SELECT chat_id AS "chatId"
+              FROM avalon_agent_threads WHERE org_id = ${orgId} AND thread_id = ${threadId}
+                AND chat_id IS NOT NULL AND ended_at IS NULL`;
+            if (scope === undefined) return false;
+            const owner = yield* ownerSessionAudience(row, scope.chatId);
+            return owner !== undefined && (yield* ownerSessionWake(row, scope.chatId, owner));
+          }).pipe(provideSql);
+          if (!ok) return true;
+        }
+        return false;
+      });
+      const deliverMessageChange = Effect.fn("WakeupRunner.deliverMessageChange")(function* (
+        input: SteerMessageChangeInput,
+      ) {
+        if (!steering.open || (yield* Deferred.isDone(steering.turnEnded))) return false;
+        if (yield* steerGuardBlocked()) {
+          steering.open = false;
+          return false;
+        }
+        const first = !steering.framed;
+        const steerText = yield* prompt.steerMessageChange({
+          orgId,
+          agentId,
+          wakeupId,
+          chatId: input.chatId,
+          messageId: input.messageId,
+          kind: input.kind,
+          first,
+        });
+        if (steerText === null) return false;
+        const n = steering.nextOrdinal++;
+        const messageId = MessageId.make(AvalonIdentity.steerMessageId(wakeupId, n));
+        const deliver = Effect.gen(function* () {
+          yield* holdFloor();
+          if (yield* wasStopped(row)) return false;
+          return yield* threads
+            .sendToThread({
+              commandId: CommandId.make(`${STORED_ID.steer}${wakeupId}:${n}:steer`),
+              projectId,
+              threadId,
+              messageId,
+              text: steerText,
+              attachments: [],
+              mode: "steer",
+              createdBy: "system",
+              creationSource: "server",
+            })
+            .pipe(
+              Effect.as(true),
+              Effect.catchTags({
+                ThreadManagementNoSteerableRunError: () => Effect.succeed(false),
+              }),
+            );
+        });
+        const sent = yield* Effect.raceFirst(
+          deliver,
+          Deferred.await(steering.turnEnded).pipe(Effect.as(false)),
+        ).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("Avalon message-change steer failed", {
+              orgId,
+              wakeupId,
+              errorTag: error._tag,
+            }).pipe(Effect.as(false)),
+          ),
+        );
+        if (sent) steering.framed = true;
+        return sent;
+      });
+      const onMessageChange = Effect.fn("WakeupRunner.onMessageChange")(function* (
+        input: SteerMessageChangeInput,
+      ) {
+        if (
+          yield* helpersReading(orgId, wakeupId).pipe(
+            provideSql,
+            Effect.orElseSucceed(() => false),
+          )
+        ) {
+          steering.pendingChanges.push(input);
+          yield* queue.nudge(orgId);
+          return;
+        }
+        yield* steering.lock.withPermits(1)(
+          deliverMessageChange(input).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Avalon message-change steer failed", { orgId, wakeupId, cause }),
+            ),
+          ),
+        );
+      });
       const steer = Effect.fn("WakeupRunner.steer")(function* () {
         if (!steering.open || (yield* Deferred.isDone(steering.turnEnded))) return false;
         let events = yield* queue.steer({ orgId, agentId, wakeupId });
@@ -1852,13 +1973,31 @@ const make = Effect.gen(function* () {
           }
           const changed = yield* queue.changes(orgId);
           const progressed = yield* steering.lock.withPermits(1)(
-            steer().pipe(
-              Effect.catchCause((cause) =>
-                Effect.logWarning("Avalon steer failed", { orgId, wakeupId, cause }).pipe(
-                  Effect.as(false),
+            Effect.gen(function* () {
+              let moved = false;
+              while (steering.pendingChanges.length > 0) {
+                const change = steering.pendingChanges.shift();
+                if (change === undefined) break;
+                const sent = yield* deliverMessageChange(change).pipe(
+                  Effect.catchCause((cause) =>
+                    Effect.logWarning("Avalon queued message-change steer failed", {
+                      orgId,
+                      wakeupId,
+                      cause,
+                    }).pipe(Effect.as(false)),
+                  ),
+                );
+                if (sent) moved = true;
+              }
+              const steered = yield* steer().pipe(
+                Effect.catchCause((cause) =>
+                  Effect.logWarning("Avalon steer failed", { orgId, wakeupId, cause }).pipe(
+                    Effect.as(false),
+                  ),
                 ),
-              ),
-            ),
+              );
+              return moved || steered;
+            }),
           );
           if (progressed) continue;
           const gaveWay = yield* AvalonEventQueue.giveWay({ orgId, wakeupId }).pipe(
@@ -1934,6 +2073,23 @@ const make = Effect.gen(function* () {
       ) {
         let current = initial;
         yield* startSteeringTurn();
+        yield* Effect.acquireRelease(
+          Effect.sync(() => {
+            const key = steerKey(orgId, wakeupId);
+            const queued = pendingSteersBeforeWait.get(key);
+            if (queued !== undefined) {
+              steering.pendingChanges.push(...queued);
+              pendingSteersBeforeWait.delete(key);
+            }
+            steerHandlers.set(key, onMessageChange);
+          }),
+          () =>
+            Effect.sync(() => {
+              const key = steerKey(orgId, wakeupId);
+              steerHandlers.delete(key);
+              pendingSteersBeforeWait.delete(key);
+            }),
+        );
         yield* steerWhileWaiting.pipe(Effect.forkScoped);
         while (true) {
           // A later run of its own may follow one T3 ran with no wake-up, in the same session.
@@ -3902,6 +4058,7 @@ const make = Effect.gen(function* () {
       () =>
         Effect.sync(() => {
           active.delete(wakeupId);
+          pendingSteersBeforeWait.delete(steerKey(orgId, wakeupId));
         }),
     );
   });
@@ -4280,7 +4437,32 @@ const make = Effect.gen(function* () {
       );
     }).pipe(Effect.forever, Effect.forkScoped);
   }).pipe(Effect.catchCause((cause) => Effect.logError("Avalon runner unavailable", { cause })));
-  return WakeupRunner.of({ runOnce, abort, recover, start });
+  const steerMessageChange = Effect.fn("WakeupRunner.steerMessageChange")(
+    function* (orgId: AvalonOrgId, wakeupId: AvalonWakeupId, input: SteerMessageChangeInput) {
+      const key = steerKey(orgId, wakeupId);
+      const handler = steerHandlers.get(key);
+      if (handler !== undefined) {
+        yield* handler(input);
+        return;
+      }
+      if (activeOf(orgId).has(wakeupId)) {
+        const queued = pendingSteersBeforeWait.get(key) ?? [];
+        queued.push(input);
+        pendingSteersBeforeWait.set(key, queued);
+      }
+    },
+    (effect, orgId, wakeupId) =>
+      effect.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Avalon could not steer a message-change wake-up", {
+            orgId,
+            wakeupId,
+            cause,
+          }),
+        ),
+      ),
+  );
+  return WakeupRunner.of({ runOnce, abort, steerMessageChange, recover, start });
 });
 
 export const layer = Layer.effect(WakeupRunner, make).pipe(

@@ -1,6 +1,6 @@
 import { avalonImportFileName } from "@t3tools/client-runtime/avalon/engine/importFile";
 import { getMessages, msg, useGT, useLocale, useMessages } from "gt-react-native";
-import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { AVALON_RETRY, avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonReplyButtons } from "@t3tools/client-runtime/avalon/avalonReplyButtons";
 import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
 import type { AvalonCardGroupRow } from "@t3tools/client-runtime/avalon/avalonCardGroups";
@@ -130,7 +130,7 @@ import { AvalonOutsideMediaPlaceContext } from "./components/avalonOutsidePlace"
 import { askForAvalonNotifications } from "./notifications/installAvalonNotifications";
 import { avalonStackWithoutChat } from "./state/avalonChatStack";
 import { resetRootStack } from "../../lib/root-stack-reset";
-import { AvalonMessageSheet } from "./components/AvalonMessageSheet";
+import { AvalonEditMessageSheet, AvalonMessageSheet } from "./components/AvalonMessageSheet";
 import { useAvalonOpenTarget } from "./components/AvalonMessagePage";
 import { AvalonTurnReceiptSheet } from "./components/AvalonTurnReceiptSheet";
 import type { AvalonFace } from "./components/AvalonAgentFace";
@@ -160,6 +160,7 @@ import {
   type AvalonQuoted,
 } from "./components/AvalonMessageBubble";
 import {
+  avalonCanModifyOwnMessage,
   avalonChatGoneCopy,
   initialAvalonPaging,
   avalonActivePaging,
@@ -181,6 +182,7 @@ import {
   avalonEmptyChat,
 } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import { avalonAttachmentSummary } from "@t3tools/client-runtime/avalon/avalonAttachments";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { avalonMessageOutsideMedia } from "@t3tools/client-runtime/avalon/avalonOutsideMedia";
 import { avalonMessageCopyText } from "@t3tools/client-runtime/avalon/avalonMessagePage";
 import { useLocalDayStartMs } from "./state/useLocalDayStartMs";
@@ -1206,6 +1208,7 @@ function AvalonChatFeed(props: {
   readonly recordRef: AvalonChatRecordRef | null;
   readonly draftText: AvalonDraftText | null;
 }) {
+  const gt = useGT();
   const taskWords = useAvalonTaskDiscussWords();
   const hasTask = props.taskState !== null;
   // A dropped task's chat stays to read; the host refuses a new message in it.
@@ -1755,6 +1758,76 @@ function AvalonChatFeed(props: {
       : { author: target.author, line: target.line, onOpen };
   };
   const canReply = feed.composer === "open";
+  const canEditMessage = useAtomValue(avalonClient.editMessage.permissionAtom(props.environmentId));
+  const canDeleteMessage = useAtomValue(
+    avalonClient.deleteMessage.permissionAtom(props.environmentId),
+  );
+  const runEditMessage = useAtomCommand(avalonClient.editMessage, { reportFailure: false });
+  const runDeleteMessage = useAtomCommand(avalonClient.deleteMessage, { reportFailure: false });
+  const [editingMessage, setEditingMessage] = useState<AvalonMessage | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+
+  const openEditMessage = (message: AvalonMessage) => {
+    setEditError(null);
+    setEditingMessage(message);
+  };
+
+  const saveEditedMessage = (body: string) => {
+    const target = editingMessage;
+    if (target === null) return;
+    setSavingEdit(true);
+    setEditError(null);
+    void runEditMessage({
+      environmentId: props.environmentId,
+      input: { chatId: props.chatId, messageId: target.messageId, body },
+    }).then((result) => {
+      setSavingEdit(false);
+      if (AsyncResult.isFailure(result)) {
+        setEditError(
+          avalonFailureText(
+            squashAtomCommandFailure(result),
+            AVALON_CHAT_COPY.editMessageFailed,
+            undefined,
+            reactorWords,
+          ),
+        );
+        return;
+      }
+      setEditingMessage(null);
+    });
+  };
+
+  const askDeleteMessage = (message: AvalonMessage) => {
+    void Dialog.confirm({
+      title: reactorWords(AVALON_CHAT_COPY.deleteMessageTitle),
+      message: reactorWords(AVALON_CHAT_COPY.deleteMessageDetail),
+      confirmText: gt`Delete`,
+      destructive: true,
+      onConfirm: () => {
+        void runDeleteMessage({
+          environmentId: props.environmentId,
+          input: { chatId: props.chatId, messageId: message.messageId },
+        }).then((result) => {
+          if (AsyncResult.isFailure(result)) {
+            Dialog.alert(
+              gt`Couldn't delete message`,
+              avalonFailureText(
+                squashAtomCommandFailure(result),
+                AVALON_CHAT_COPY.deleteMessageFailed,
+                undefined,
+                reactorWords,
+              ),
+            );
+            return;
+          }
+          setEditingMessage((current) =>
+            current?.messageId === message.messageId ? null : current,
+          );
+        });
+      },
+    });
+  };
   const canImport = useEngineMayImport(props.environmentId);
 
   // What is working for this chat: only while the feed is live, as a stale turn may be over.
@@ -1880,9 +1953,12 @@ function AvalonChatFeed(props: {
     const time = formatHeadTime(message.createdAt);
     const head = feed.display.get(item.key)?.head ?? null;
     const replies = canReply && message.status === "posted" && message.author._tag !== "system";
+    const ownModifiable =
+      canReply && props.connected && avalonCanModifyOwnMessage(message, props.viewer.personId);
     const hasActions =
       message.status !== "deleted" &&
       (reacting.onReact !== null ||
+        (ownModifiable && (canEditMessage || canDeleteMessage)) ||
         message.body.trim().length > 0 ||
         ((message.attachments?.length ?? 0) > 0 &&
           (replies || (canImport && avalonImportable(message).length > 0))));
@@ -1910,6 +1986,8 @@ function AvalonChatFeed(props: {
               ? () => composerRef.current?.reply(avalonReplyTarget(message, authorOf(item)))
               : null
           }
+          onEdit={ownModifiable && canEditMessage ? () => openEditMessage(message) : null}
+          onDelete={ownModifiable && canDeleteMessage ? () => askDeleteMessage(message) : null}
           onJumpToStart={() => jumpToMessage(message.messageId, 0)}
           onOpenReceipt={() => setReceiptFor(message.messageId)}
           onLinkPress={onLinkPress}
@@ -2556,7 +2634,31 @@ function AvalonChatFeed(props: {
                 },
               }
             : {})}
+          {...(canReply &&
+          props.connected &&
+          canEditMessage &&
+          avalonCanModifyOwnMessage(actionsMessage, props.viewer.personId)
+            ? { onEdit: () => openEditMessage(actionsMessage) }
+            : {})}
+          {...(canReply &&
+          props.connected &&
+          canDeleteMessage &&
+          avalonCanModifyOwnMessage(actionsMessage, props.viewer.personId)
+            ? { onDelete: () => askDeleteMessage(actionsMessage) }
+            : {})}
           onClose={() => setActions((current) => ({ ...current, messageId: "" }))}
+        />
+      )}
+      {editingMessage === null ? null : (
+        <AvalonEditMessageSheet
+          key={editingMessage.messageId}
+          initialBody={editingMessage.body}
+          saving={savingEdit}
+          error={editError}
+          onSave={saveEditedMessage}
+          onClose={() => {
+            if (!savingEdit) setEditingMessage(null);
+          }}
         />
       )}
       {receiptMessage === null ? null : (
@@ -2599,6 +2701,8 @@ function AvalonFeedMessageActions(props: {
   readonly canImport: boolean;
   readonly markdownStyle: NativeMarkdownTextStyle;
   readonly onReply?: () => void;
+  readonly onEdit?: () => void;
+  readonly onDelete?: () => void;
   readonly onClose: () => void;
 }) {
   const { message } = props;
@@ -2617,6 +2721,8 @@ function AvalonFeedMessageActions(props: {
         mine={new Set(chips.flatMap((chip) => (chip.mine ? [chip.emoji] : [])))}
         onReact={onReact}
         {...(props.onReply === undefined ? {} : { onReply: props.onReply })}
+        {...(props.onEdit === undefined ? {} : { onEdit: props.onEdit })}
+        {...(props.onDelete === undefined ? {} : { onDelete: props.onDelete })}
         opens={avalonReplyButtons(message)}
         onOpen={openTarget}
         imports={

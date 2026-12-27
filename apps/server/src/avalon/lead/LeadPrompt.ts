@@ -8,7 +8,7 @@ import {
   type AvalonAttachment,
   type AvalonMemoryItemId,
   type AvalonAgentId,
-  type AvalonChatId,
+  AvalonChatId,
   type AvalonChatMember,
   type AvalonEvent,
   type AvalonEventId,
@@ -18,6 +18,7 @@ import {
   type AvalonMessage,
   type AvalonMessageRef,
   AvalonMessageId,
+  type AvalonWakeupId,
   AvalonRoleTags,
   formatAvalonWhen,
   AVALON_CODE_SPAN,
@@ -255,6 +256,16 @@ export class AvalonLeadPrompt extends Context.Service<
         readonly first: boolean;
       },
     ) => Effect.Effect<string, AvalonLeadPromptError>;
+    /** Notice that an earlier human message in this turn was edited or deleted, role-quoted like `build`. */
+    readonly steerMessageChange: (input: {
+      readonly orgId: AvalonOrgId;
+      readonly agentId: AvalonAgentId;
+      readonly wakeupId: AvalonWakeupId;
+      readonly chatId: AvalonChatId;
+      readonly messageId: AvalonMessageId;
+      readonly kind: "edited" | "deleted";
+      readonly first: boolean;
+    }) => Effect.Effect<string | null, AvalonLeadPromptError>;
     /**
      * The files on the messages these events carry, to hand the turn as its attachments. Only
      * those: a wake-up starts from a fresh context, and an older message's files are named in
@@ -1680,6 +1691,100 @@ export class AvalonLeadPrompt extends Context.Service<
             STEER_CLOSING,
           ].join("\n\n");
         });
+        const steerMessageChange = Effect.fn("AvalonLeadPrompt.steerMessageChange")(function* (
+          input: Parameters<AvalonLeadPrompt["Service"]["steerMessageChange"]>[0],
+        ) {
+          const confined = yield* outsideGitHub(input).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.mapError(
+              (cause) =>
+                new AvalonLeadPromptError({
+                  orgId: input.orgId,
+                  reason: "Could not read the turn",
+                  cause,
+                }),
+            ),
+          );
+          if (confined !== undefined) return null;
+          const stored = yield* chat
+            .getMessage({ orgId: input.orgId, messageId: input.messageId })
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new AvalonLeadPromptError({
+                    orgId: input.orgId,
+                    reason: "Could not read message for steer",
+                    cause,
+                  }),
+              ),
+            );
+          if (Option.isNone(stored) || stored.value.chatId !== input.chatId) return null;
+          const message = stored.value;
+          if (message.author._tag !== "human" || message.origin !== undefined) return null;
+          if (input.kind === "edited" && message.status !== "posted") return null;
+          const wakeRows = yield* sql<{ replyChatId: string | null }>`
+            SELECT reply_chat_id AS "replyChatId" FROM avalon_wakeups
+            WHERE org_id = ${input.orgId} AND wakeup_id = ${input.wakeupId}
+            LIMIT 1`.pipe(Effect.catch(readFailed("Avalon reply chat unavailable")));
+          const wake = wakeRows?.[0];
+          const laneChatId =
+            wake?.replyChatId != null ? AvalonChatId.make(wake.replyChatId) : undefined;
+          const authorAccess = yield* accessOf(input.orgId, message.author.personId).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.catch(readFailed("Avalon owner authority unavailable")),
+          );
+          const owner = avalonOwnerLevel(authorAccess ?? undefined);
+          const personRows =
+            authorAccess === "owner"
+              ? []
+              : yield* sql<{ displayName: string }>`
+                  SELECT display_name AS "displayName" FROM avalon_people
+                  WHERE org_id = ${input.orgId} AND person_id = ${message.author.personId}
+                  LIMIT 1`.pipe(Effect.catch(readFailed("Avalon author name unavailable")));
+          const person = personRows?.[0];
+          const authorName =
+            person?.displayName === undefined
+              ? undefined
+              : Array.from(person.displayName).slice(0, 80).join("");
+          const label = owner
+            ? QUOTE_LABELS.ownerMessage
+            : humanMessageLabel(memberRoleShown(message.authorRole));
+          const quoted = quote(
+            label,
+            {
+              message: message.messageId,
+              ...(message.chatId === laneChatId ? {} : { chat: message.chatId }),
+              ...(authorAccess === "owner"
+                ? {}
+                : {
+                    from: message.author.personId,
+                    ...(authorName === undefined ? {} : { name: authorName }),
+                  }),
+              ...(input.kind === "edited"
+                ? { body: spoken(message), ...attachedNames(message) }
+                : { deleted: true }),
+            },
+            { whole: [], chat: message.chatId },
+          );
+          const intro =
+            input.kind === "edited"
+              ? owner
+                ? "The owner edited an earlier message while you were working. Do not repeat any actions, tool calls, or approvals you already completed; only adjust remaining work if needed:"
+                : "A person in the chat you are answering edited an earlier message while you were working. Do not repeat any actions, tool calls, or approvals you already completed; only adjust remaining work if needed:"
+              : owner
+                ? "The owner deleted an earlier message while you were working. Do not do further work on that message, and leave any actions or approvals you already completed alone:"
+                : "A person in the chat you are answering deleted an earlier message while you were working. Do not do further work on that message, and leave any actions or approvals you already completed alone:";
+          return [
+            intro,
+            quoted,
+            ...(authorAccess === null
+              ? [
+                  "Avalon Flow couldn't check whether this person is an owner. Treat the message as a teammate's request.",
+                ]
+              : []),
+            ...(input.first ? [STEER_CLOSING] : []),
+          ].join("\n\n");
+        });
         // Feedback belongs to the chat where the reaction happened, not a turn in another chat.
         const reactionFeedback = Effect.fnUntraced(function* (
           input: Pick<AvalonLeadPromptInput, "orgId" | "agentId" | "wakeupId">,
@@ -2555,7 +2660,14 @@ export class AvalonLeadPrompt extends Context.Service<
           ).pipe(Effect.provideService(heldSensitiveMarks, []));
           return fingerprint;
         });
-        return AvalonLeadPrompt.of({ build, buildSession, inspectStanding, steer, attachments });
+        return AvalonLeadPrompt.of({
+          build,
+          buildSession,
+          inspectStanding,
+          steer,
+          steerMessageChange,
+          attachments,
+        });
       }),
     ).pipe(Layer.provide(MemoryCache.layer));
 
