@@ -89,12 +89,41 @@ it("on a phone, offers the app and spends the code only on Continue in the brows
   expect(window.location.hash).toBe("");
 });
 
-it("on a phone, signs in in the browser when the host has no app", async () => {
+it.each([404, 503])(
+  "on a phone, signs in in the browser when the host says it has no app (%i)",
+  async (status) => {
+    using _link = visit("/pair#token=abc");
+    using _phone = onPhone();
+    using host = pairingHost();
+    host.app.resolve(new Response(null, { status }));
+    await using _screen = await render(pairingPage());
+    await vi.waitFor(() => expect(host.spent()).toBe(true));
+  },
+);
+
+it.each<[string, (app: PromiseWithResolvers<Response>) => void]>([
+  ["fails", (app) => app.resolve(new Response(null, { status: 500 }))],
+  ["answers with something else", (app) => app.resolve(new Response("<!doctype html>"))],
+  ["can't be reached", (app) => app.reject(new TypeError("Failed to fetch"))],
+  ["doesn't answer in time", (app) => app.reject(new DOMException("", "TimeoutError"))],
+])("on a phone, keeps the code and offers the choice when the host %s", async (_case, answer) => {
   using _link = visit("/pair#token=abc");
   using _phone = onPhone();
   using host = pairingHost();
-  host.app.resolve(new Response(null, { status: 503 }));
-  await using _screen = await render(pairingPage());
+  await using screen = await render(pairingPage());
+  await vi.waitFor(() => expect(host.askedForApp()).toBe(true));
+  answer(host.app);
+
+  await expect
+    .element(screen.getByText("Open in the app"))
+    .toHaveAttribute(
+      "href",
+      `https://app.avalonflow.app/kin/join#link=${encodeURIComponent(`${window.location.origin}/pair#token=abc`)}`,
+    );
+  expect(host.spent()).toBe(false);
+  expect(window.location.hash).toBe("#token=abc");
+
+  await screen.getByRole("button", { name: "Continue in the browser" }).click();
   await vi.waitFor(() => expect(host.spent()).toBe(true));
 });
 
@@ -107,7 +136,7 @@ it("on a computer, signs in at once and never asks about the app", async () => {
   expect(window.location.hash).toBe("");
 });
 
-it("on the hosted page, a phone may take the link to the app with its code unspent", async () => {
+it("on the hosted page, a phone goes to the app through the workspace's own page, code unspent", async () => {
   using _link = visit("/pair?host=backend.example.com#token=one-time");
   using _phone = onPhone();
   using host = pairingHost();
@@ -115,10 +144,8 @@ it("on the hosted page, a phone may take the link to the app with its code unspe
   await expect.element(screen.getByText("https://backend.example.com")).toBeVisible();
   await expect
     .element(screen.getByText("Open in the app"))
-    .toHaveAttribute(
-      "href",
-      `https://app.avalonflow.app/kin/join#link=${encodeURIComponent("https://backend.example.com/pair#token=one-time")}`,
-    );
+    // Not app.avalonflow.app/kin/join: iOS keeps a same-domain link in Safari.
+    .toHaveAttribute("href", "https://backend.example.com/pair#token=one-time");
   await expect
     .element(screen.getByRole("button", { name: "Continue in the browser" }))
     .toBeVisible();

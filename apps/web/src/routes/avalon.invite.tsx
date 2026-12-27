@@ -161,7 +161,7 @@ async function startInvite(link: string): Promise<InviteStart> {
   const [standing, seen, app] = await Promise.all([
     browserStanding(),
     lookAtAvalonInvite(link, (url, init) => fetch(url, init)),
-    inviteApp(),
+    inviteApp().then((answer) => (answer._tag === "app" ? answer.app : null)),
   ]);
   return {
     // Someone already in is told that, whether or not the link still works.

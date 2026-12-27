@@ -8,6 +8,7 @@ import React, { startTransition, useEffect, useEffectEvent, useRef, useState } f
 import {
   AvalonPhonePairingActions,
   AvalonPhonePairingGate,
+  avalonHostedPhonePairLink,
   avalonPhonePairLink,
 } from "../../avalon/AvalonPhonePairingGate";
 import { connectPairing } from "../../connection/onboarding";
@@ -191,7 +192,7 @@ export function HostedPairingRouteSurface() {
   // Nothing is sent to the link's host until the user confirms.
   // The token stays in the URL until then: the root route picks this page from it.
   const tokenSubmittedRef = useRef(false);
-  const phoneLink = avalonPhonePairLink(origin, request?.token);
+  const phoneLink = avalonHostedPhonePairLink(origin, request?.token);
 
   const submitHostedPairingRequest = async () => {
     if (!request) {

@@ -20,6 +20,7 @@ import {
   avalonAppShell,
   avalonJoinArrived,
   avalonJoinPressed,
+  avalonPairingPressed,
   avalonBrowserJoinStanding,
   avalonChatOnlyEnvironments,
   avalonJoinFailureMessage,
@@ -75,6 +76,15 @@ describe("the phone's join form", () => {
     expect(avalonJoinArrived("https://x.example/pair#token=t", () => member).standing).toBe(member);
     expect(avalonJoinPressed(link, () => member)).toEqual({ _tag: "known", standing: member });
     expect(avalonJoinPressed("not a link", () => member)._tag).toBe("problem");
+
+    // A pairing link pasted, scanned or opened: a full session is never replaced unasked either.
+    const pairing = { link: "https://x.example/pair#token=t", address: "x.example" };
+    for (const held of [member, { _tag: "fullAccess", environmentId } as const])
+      expect(avalonPairingPressed(pairing, () => held)).toEqual({ _tag: "known", standing: held });
+    expect(avalonPairingPressed(pairing, () => ({ _tag: "new" }))).toEqual({
+      _tag: "redeem",
+      target: pairing,
+    });
   });
 });
 

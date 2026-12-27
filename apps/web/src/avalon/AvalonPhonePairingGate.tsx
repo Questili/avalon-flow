@@ -12,6 +12,9 @@ import { Button } from "../components/ui/button";
 import { StandalonePage, StandalonePageHeader } from "../components/ui/standalone-page";
 import { inviteApp } from "./avalonInviteApp";
 
+const pairLink = (origin: string, token: string) =>
+  `${origin}/pair#token=${encodeURIComponent(token)}`;
+
 /** Opens a pairing link in the phone app; null where it can only sign in here, as on a computer. */
 export function avalonPhonePairLink(
   origin: string | null,
@@ -19,8 +22,18 @@ export function avalonPhonePairLink(
   appScheme = "kin",
 ): string | null {
   if (!origin || !token || !avalonJoinOffersApp(navigator.userAgent)) return null;
-  return avalonPairOpenInAppLink(appScheme, `${origin}/pair#token=${encodeURIComponent(token)}`);
+  return avalonPairOpenInAppLink(appScheme, pairLink(origin, token));
 }
+
+/**
+ * The hosted page's way to the app: the workspace's own pairing page, which offers the app itself.
+ * iOS keeps a link to the same domain in Safari (Apple TN3155), so app.avalonflow.app can't open it.
+ */
+export const avalonHostedPhonePairLink = (
+  origin: string | null,
+  token: string | null | undefined,
+): string | null =>
+  origin && token && avalonPhonePairLink(origin, token) !== null ? pairLink(origin, token) : null;
 
 /** The two ways to use a pairing link on a phone. Neither has spent it yet. */
 export function AvalonPhonePairingActions(props: {
@@ -50,9 +63,12 @@ export function AvalonPhonePairingActions(props: {
   );
 }
 
+/** Offered when the host couldn't be asked, so its code is never spent unasked. */
+const UNKNOWN_APP: AvalonInviteAppResult = { appScheme: "kin" };
+
 /**
- * Holds a phone's one-time pairing code until the person chooses the app or this browser. A host
- * with no phone app goes straight on in the browser.
+ * Holds a phone's one-time pairing code until the person chooses the app or this browser. Only a
+ * host that says it has no phone app goes straight on in the browser.
  */
 export function AvalonPhonePairingGate(props: {
   readonly token: string;
@@ -66,10 +82,10 @@ export function AvalonPhonePairingGate(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the host for its phone app before the code may be spent
   useEffect(() => {
     let current = true;
-    void inviteApp().then((found) => {
+    void inviteApp().then((answer) => {
       if (!current) return;
-      if (found === null) onBrowser();
-      else setApp(found);
+      if (answer._tag === "none") onBrowser();
+      else setApp(answer._tag === "app" ? answer.app : UNKNOWN_APP);
     });
     return () => {
       current = false;

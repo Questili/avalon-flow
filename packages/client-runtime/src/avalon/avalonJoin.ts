@@ -135,19 +135,27 @@ export function avalonJoinArrived(
   return known({ link: read.url, address: new URL(read.url).host });
 }
 
-/** What pressing Join does: only a link for a host this phone isn't in yet is spent. */
+type AvalonJoinPress =
+  | { readonly _tag: "known"; readonly standing: AvalonJoinKnown }
+  | { readonly _tag: "redeem"; readonly target: AvalonJoinTarget };
+
+/** What pressing Sign in does with a pairing link: spent only for a host this phone isn't in yet. */
+export function avalonPairingPressed(
+  target: AvalonJoinTarget,
+  standingOf: AvalonJoinStandingOf,
+): AvalonJoinPress {
+  const found = standingOf(target);
+  return found._tag === "new" ? { _tag: "redeem", target } : { _tag: "known", standing: found };
+}
+
+/** The same for pressing Join on an invite, which may not be one. */
 export function avalonJoinPressed(
   text: string,
   standingOf: AvalonJoinStandingOf,
-):
-  | { readonly _tag: "problem"; readonly problem: string }
-  | { readonly _tag: "known"; readonly standing: AvalonJoinKnown }
-  | { readonly _tag: "redeem"; readonly target: AvalonJoinTarget } {
+): AvalonJoinPress | { readonly _tag: "problem"; readonly problem: string } {
   const read = inspectAvalonJoinLink(text);
   if (read._tag !== "Link") return { _tag: "problem", problem: avalonJoinReadProblem(read._tag) };
-  const target = { link: read.url, address: new URL(read.url).host };
-  const found = standingOf(target);
-  return found._tag === "new" ? { _tag: "redeem", target } : { _tag: "known", standing: found };
+  return avalonPairingPressed({ link: read.url, address: new URL(read.url).host }, standingOf);
 }
 
 export const AVALON_JOIN_UNREACHABLE =

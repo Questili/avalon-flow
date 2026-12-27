@@ -11,6 +11,7 @@ import {
   avalonJoinNeedsNewLink,
   avalonJoinPressed,
   avalonJoinTarget,
+  avalonPairingPressed,
   avalonPairingTarget,
   type AvalonJoinStanding,
   type AvalonJoinTarget,
@@ -99,7 +100,8 @@ function AvalonJoinForm(props: { readonly openedLink: string; readonly signingOu
   const focused = useIsFocused();
   const [scanning, setScanning] = useState(false);
   const target = avalonJoinTarget(text);
-  const pairing = avalonPairingTarget(text);
+  /** The pairing link being asked about: one opened, scanned or submitted, never one half typed. */
+  const [pairing, setPairing] = useState(() => avalonPairingTarget(props.openedLink));
   /** They asked for the field again, to put another link in it. */
   const [retyping, setRetyping] = useState(false);
 
@@ -161,6 +163,20 @@ function AvalonJoinForm(props: { readonly openedLink: string; readonly signingOu
     avalonHaptics.success();
     if (rootNavigationRef.canGoBack()) rootNavigationRef.dispatch(StackActions.popToTop());
   };
+  /** Names the host a pairing link signs in to, or where this phone already stands with it. */
+  const askPairing = (asked: AvalonJoinTarget) => {
+    const next = avalonPairingPressed(asked, readAvalonJoinStanding);
+    setProblem(null);
+    setPairing(asked);
+    setStanding(signingOut || next._tag === "redeem" ? null : next.standing);
+  };
+  // Read again at the press: this phone may have signed in there since the link was shown.
+  const pairPressed = (asked: AvalonJoinTarget) => {
+    if (joining || signingOut) return;
+    if (avalonPairingPressed(asked, readAvalonJoinStanding)._tag === "redeem")
+      void pair(asked.link);
+    else askPairing(asked);
+  };
   const submit = () => {
     if (joining || signingOut) return;
     const typed = avalonJoinTyped(text);
@@ -168,14 +184,14 @@ function AvalonJoinForm(props: { readonly openedLink: string; readonly signingOu
       case "invite":
         return joinInvite(typed.link);
       case "pairing":
-        return void pair(buildPairingUrl(typed.host, typed.code));
+        return askPairing(pairingTarget(typed.host, typed.code));
       case "recovery":
         return navigation.dispatch(StackActions.replace("AvalonRecover", { code: typed.code }));
       case "problem":
         return setProblem(typed.problem);
       case "code":
         if (address === null) return setAddress("");
-        if (address.trim() !== "") return void pair(buildPairingUrl(address, typed.code));
+        if (address.trim() !== "") return pairPressed(pairingTarget(address, typed.code));
     }
   };
 
@@ -200,10 +216,10 @@ function AvalonJoinForm(props: { readonly openedLink: string; readonly signingOu
     // One read per scan. Like an opened link it only fills the form; Join sends it.
     setScanning(false);
     setText(data);
-    const scanned = avalonJoinArrived(data, readAvalonJoinStanding);
     const typed = avalonJoinTyped(data);
+    if (typed._tag === "pairing") return askPairing(pairingTarget(typed.host, typed.code));
     setProblem(typed._tag === "problem" ? typed.problem : null);
-    if (!signingOut) setStanding(scanned.standing);
+    if (!signingOut) setStanding(avalonJoinArrived(data, readAvalonJoinStanding).standing);
   };
 
   return (
@@ -278,6 +294,7 @@ function AvalonJoinForm(props: { readonly openedLink: string; readonly signingOu
                     label={AVALON_JOIN_NEW_LINK}
                     onPress={() => {
                       setText("");
+                      setPairing(null);
                       setProblem(null);
                       setRetyping(true);
                       linkField.current?.focus();
@@ -297,7 +314,11 @@ function AvalonJoinForm(props: { readonly openedLink: string; readonly signingOu
                 <AvalonPairing
                   address={pairing.address}
                   busy={joining || signingOut}
-                  onSignIn={() => void pair(pairing.link)}
+                  onSignIn={() => pairPressed(pairing)}
+                  onCancel={() => {
+                    setPairing(null);
+                    setProblem(null);
+                  }}
                 />
               ) : (
                 <>
@@ -379,11 +400,17 @@ function AvalonJoinForm(props: { readonly openedLink: string; readonly signingOu
   );
 }
 
-/** A pairing link before it is spent: which Avalon Flow it signs this phone in to, and one button. */
+function pairingTarget(host: string, code: string): AvalonJoinTarget {
+  const link = buildPairingUrl(host, code);
+  return { link, address: URL.canParse(link) ? new URL(link).host : host };
+}
+
+/** A pairing link before it is spent: which Avalon Flow it signs this phone in to, and a way back. */
 function AvalonPairing(props: {
   readonly address: string;
   readonly busy: boolean;
   readonly onSignIn: () => void;
+  readonly onCancel: () => void;
 }) {
   const m = useMessages();
   const gt = useGT();
@@ -404,6 +431,13 @@ function AvalonPairing(props: {
         loading={props.busy}
         disabled={props.busy}
         onPress={props.onSignIn}
+      />
+      <Button
+        fullWidth
+        tone="text"
+        label={gt`Cancel`}
+        disabled={props.busy}
+        onPress={props.onCancel}
       />
     </View>
   );
