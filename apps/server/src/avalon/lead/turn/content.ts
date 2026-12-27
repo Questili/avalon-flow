@@ -6,6 +6,7 @@ import {
   type AvalonEvent,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
 } from "@t3tools/contracts";
+import { hasM4aHeader, makeVoiceDecoder } from "@t3tools/shared/m4a";
 import * as Context from "effect/Context";
 import { isPdf, mimeOf } from "../../files/declaredType.ts";
 import * as Effect from "effect/Effect";
@@ -13,6 +14,9 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Random from "effect/Random";
+import * as Schedule from "effect/Schedule";
+import * as Semaphore from "effect/Semaphore";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { SpeechService } from "../../../speech/SpeechService.ts";
 
 import {
@@ -67,31 +71,255 @@ const PLAIN_TEXT = new Set(["csv", "tsv", "txt", "md", "json", "log"]);
 const isPlainText = (attachment: ChatAttachment) =>
   mimeOf(attachment).startsWith("text/") || PLAIN_TEXT.has(extensionOf(attachment.name));
 const isAudio = (attachment: ChatAttachment) => mimeOf(attachment).startsWith("audio/");
+const isWavAttachment = (attachment: ChatAttachment) =>
+  ["audio/wav", "audio/x-wav", "audio/wave"].includes(mimeOf(attachment));
+const isM4aAttachment = (attachment: ChatAttachment) =>
+  ["audio/mp4", "audio/m4a", "audio/x-m4a"].includes(mimeOf(attachment)) ||
+  (isAudio(attachment) && extensionOf(attachment.name) === "m4a");
 
-// Both recorders use encodeSpeechWav: 16 kHz mono signed PCM16, with a fixed WAV header.
-// Compressed uploads must never reach the recognizer as raw samples.
-const VOICE_BYTES = 5 * 60 * 32_000 + 44;
-const voicePcm = (bytes: Uint8Array) => {
-  if (bytes.length <= 44 || bytes.length > VOICE_BYTES || bytes.length % 2) return;
-  const header = new DataView(bytes.buffer, bytes.byteOffset, 44);
+const SPEECH_RATE = 16_000;
+const VOICE_PCM_MAX_BYTES = 5 * 60 * SPEECH_RATE * 2;
+const VOICE_BYTES = 16 * 1024 * 1024;
+const MAX_WAV_CHUNKS = 128;
+const WAV_EXTENSIBLE_TAIL = Uint8Array.from([
+  0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71,
+]);
+
+const wavExtensibleKind = (bytes: Uint8Array, offset: number): "pcm" | "float" | undefined => {
+  const view = new DataView(bytes.buffer, bytes.byteOffset + offset, 16);
+  const subformat = view.getUint32(0, true);
+  if (subformat !== 1 && subformat !== 3) return undefined;
+  for (let i = 0; i < WAV_EXTENSIBLE_TAIL.length; i += 1) {
+    if (bytes[offset + 4 + i] !== WAV_EXTENSIBLE_TAIL[i]) return undefined;
+  }
+  return subformat === 1 ? "pcm" : "float";
+};
+
+const readWavSample = (
+  bytes: Uint8Array,
+  view: DataView,
+  offset: number,
+  kind: "pcm" | "float",
+  bitsPerSample: number,
+): number | undefined => {
+  if (kind === "float") {
+    const sample = view.getFloat32(offset, true);
+    return Number.isFinite(sample) ? Math.max(-1, Math.min(1, sample)) : undefined;
+  }
+  switch (bitsPerSample) {
+    case 8:
+      return (bytes[offset]! - 128) / 128;
+    case 16:
+      return view.getInt16(offset, true) / 32768;
+    case 24: {
+      const value = bytes[offset]! | (bytes[offset + 1]! << 8) | (bytes[offset + 2]! << 16);
+      const signed = value >= 0x80_0000 ? value - 0x100_0000 : value;
+      return signed / 8_388_608;
+    }
+    case 32:
+      return view.getInt32(offset, true) / 2_147_483_648;
+    default:
+      return undefined;
+  }
+};
+
+/**
+ * Decodes uncompressed RIFF/WAVE audio (any standard sample rate, channel count, chunk layout,
+ * or 8/16/24/32-bit PCM / 32-bit float) to 16 kHz mono signed PCM16 within the 5-minute cap.
+ * Compressed WAV codecs are refused so raw encoded bytes never reach the recognizer as samples.
+ */
+const voicePcm = (bytes: Uint8Array): Uint8Array | undefined => {
+  if (bytes.length < 44 || bytes.length > VOICE_BYTES) return undefined;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const tag = (at: number) => String.fromCharCode(...bytes.subarray(at, at + 4));
+  if (tag(0) !== "RIFF" || tag(8) !== "WAVE") return undefined;
+  const riffSize = view.getUint32(4, true);
+  if (riffSize < 4 || 8 + riffSize > bytes.length) return undefined;
+  const riffEnd = 8 + riffSize;
+
+  let fmt:
+    | {
+        readonly kind: "pcm" | "float";
+        readonly channels: number;
+        readonly sampleRate: number;
+        readonly blockAlign: number;
+        readonly bitsPerSample: number;
+      }
+    | undefined;
+  let data: { readonly start: number; readonly size: number } | undefined;
+
+  let offset = 12;
+  for (let chunks = 0; chunks < MAX_WAV_CHUNKS && offset + 8 <= riffEnd; chunks += 1) {
+    const id = tag(offset);
+    const size = view.getUint32(offset + 4, true);
+    const start = offset + 8;
+    const end = start + size;
+    if (end > riffEnd) return undefined;
+    if (id === "fmt " && fmt === undefined) {
+      if (size < 16) return undefined;
+      const formatTag = view.getUint16(start, true);
+      const channels = view.getUint16(start + 2, true);
+      const sampleRate = view.getUint32(start + 4, true);
+      const byteRate = view.getUint32(start + 8, true);
+      const blockAlign = view.getUint16(start + 12, true);
+      const bitsPerSample = view.getUint16(start + 14, true);
+      const kind =
+        formatTag === 1
+          ? "pcm"
+          : formatTag === 3
+            ? "float"
+            : formatTag === 0xfffe && size >= 40
+              ? wavExtensibleKind(bytes, start + 24)
+              : undefined;
+      if (kind === undefined) return undefined;
+      const validBits =
+        kind === "float"
+          ? bitsPerSample === 32
+          : bitsPerSample === 8 ||
+            bitsPerSample === 16 ||
+            bitsPerSample === 24 ||
+            bitsPerSample === 32;
+      if (!validBits || channels < 1 || channels > 8 || sampleRate < 4_000 || sampleRate > 192_000)
+        return undefined;
+      const expectedAlign = channels * (bitsPerSample / 8);
+      if (blockAlign !== expectedAlign || byteRate !== sampleRate * expectedAlign) return undefined;
+      fmt = { kind, channels, sampleRate, blockAlign, bitsPerSample };
+    } else if (id === "data" && data === undefined) {
+      data = { start, size };
+    }
+    offset = end + (size & 1);
+  }
   if (
-    tag(0) !== "RIFF" ||
-    header.getUint32(4, true) !== bytes.length - 8 ||
-    tag(8) !== "WAVE" ||
-    tag(12) !== "fmt " ||
-    header.getUint32(16, true) !== 16 ||
-    header.getUint16(20, true) !== 1 ||
-    header.getUint16(22, true) !== 1 ||
-    header.getUint32(24, true) !== 16_000 ||
-    header.getUint32(28, true) !== 32_000 ||
-    header.getUint16(32, true) !== 2 ||
-    header.getUint16(34, true) !== 16 ||
-    tag(36) !== "data" ||
-    header.getUint32(40, true) !== bytes.length - 44
+    fmt === undefined ||
+    data === undefined ||
+    data.size === 0 ||
+    data.size % fmt.blockAlign !== 0
   )
-    return;
-  return bytes.subarray(44);
+    return undefined;
+
+  if (
+    fmt.kind === "pcm" &&
+    fmt.channels === 1 &&
+    fmt.sampleRate === SPEECH_RATE &&
+    fmt.bitsPerSample === 16
+  ) {
+    return data.size <= VOICE_PCM_MAX_BYTES
+      ? bytes.subarray(data.start, data.start + data.size)
+      : undefined;
+  }
+
+  const inputFrames = data.size / fmt.blockAlign;
+  const outputFrames = Math.max(1, Math.round((inputFrames * SPEECH_RATE) / fmt.sampleRate));
+  if (outputFrames * 2 > VOICE_PCM_MAX_BYTES) return undefined;
+
+  const sampleBytes = fmt.bitsPerSample / 8;
+  const mono = new Float32Array(inputFrames);
+  for (let frame = 0; frame < inputFrames; frame += 1) {
+    const base = data.start + frame * fmt.blockAlign;
+    let sum = 0;
+    for (let ch = 0; ch < fmt.channels; ch += 1) {
+      const sample = readWavSample(
+        bytes,
+        view,
+        base + ch * sampleBytes,
+        fmt.kind,
+        fmt.bitsPerSample,
+      );
+      if (sample === undefined) return undefined;
+      sum += sample;
+    }
+    mono[frame] = sum / fmt.channels;
+  }
+
+  const out = new Uint8Array(outputFrames * 2);
+  const outView = new DataView(out.buffer);
+  const ratio = fmt.sampleRate / SPEECH_RATE;
+  for (let i = 0; i < outputFrames; i += 1) {
+    let value: number;
+    if (fmt.sampleRate === SPEECH_RATE) {
+      value = mono[i]!;
+    } else if (ratio > 1) {
+      // Fractional box integration anti-aliases downsampled mobile recordings (e.g. 44.1/48 kHz).
+      const left = i * ratio;
+      const right = Math.min(inputFrames, (i + 1) * ratio);
+      let acc = 0;
+      let weight = 0;
+      const first = Math.floor(left);
+      const last = Math.min(inputFrames - 1, Math.floor(right));
+      for (let j = first; j <= last; j += 1) {
+        const span = Math.min(right, j + 1) - Math.max(left, j);
+        if (span > 0) {
+          acc += mono[j]! * span;
+          weight += span;
+        }
+      }
+      value = weight > 0 ? acc / weight : mono[Math.min(inputFrames - 1, first)]!;
+    } else {
+      const pos = i * ratio;
+      const lo = Math.min(inputFrames - 1, Math.floor(pos));
+      const hi = Math.min(inputFrames - 1, lo + 1);
+      const frac = pos - lo;
+      value = mono[lo]! * (1 - frac) + mono[hi]! * frac;
+    }
+    const clamped = Math.max(-1, Math.min(1, value));
+    outView.setInt16(i * 2, Math.round(clamped < 0 ? clamped * 32768 : clamped * 32767), true);
+  }
+  return out;
+};
+
+const MAX_ISOBMFF_BOXES = 256;
+
+const readBoxHeader = (bytes: Uint8Array, view: DataView, offset: number, limit: number) => {
+  if (offset + 8 > limit) return undefined;
+  const rawSize = view.getUint32(offset, false);
+  const type = String.fromCharCode(...bytes.subarray(offset + 4, offset + 8));
+  if (rawSize === 0) return { type, headerSize: 8, end: limit };
+  if (rawSize === 1) {
+    if (offset + 16 > limit) return undefined;
+    const hi = view.getUint32(offset + 8, false);
+    const lo = view.getUint32(offset + 12, false);
+    const size = hi * 0x1_0000_0000 + lo;
+    if (size < 16 || offset + size > limit) return undefined;
+    return { type, headerSize: 16, end: offset + size };
+  }
+  if (rawSize < 8 || offset + rawSize > limit) return undefined;
+  return { type, headerSize: 8, end: offset + rawSize };
+};
+
+/**
+ * Verifies an ISOBMFF/M4A container holds at least one audio (`soun`) track and no video (`vide`)
+ * track before handing bytes to the bounded decoder.
+ */
+const isAudioOnlyM4a = (bytes: Uint8Array): boolean => {
+  if (!hasM4aHeader(bytes) || bytes.byteLength > VOICE_BYTES) return false;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let hasAudio = false;
+  let seenBoxes = 0;
+
+  const inspectRange = (start: number, end: number, depth: number): boolean => {
+    if (depth > 4) return true;
+    let offset = start;
+    while (offset < end && seenBoxes < MAX_ISOBMFF_BOXES) {
+      seenBoxes += 1;
+      const box = readBoxHeader(bytes, view, offset, end);
+      if (box === undefined) return false;
+      const bodyStart = offset + box.headerSize;
+      if (box.type === "hdlr") {
+        // FullBox: 4 bytes version+flags, 4 bytes pre_defined, 4 bytes handler_type.
+        if (bodyStart + 12 <= box.end) {
+          const handler = String.fromCharCode(...bytes.subarray(bodyStart + 8, bodyStart + 12));
+          if (handler === "vide") return false;
+          if (handler === "soun") hasAudio = true;
+        }
+      } else if (box.type === "moov" || box.type === "trak" || box.type === "mdia") {
+        if (!inspectRange(bodyStart, box.end, depth + 1)) return false;
+      }
+      offset = box.end;
+    }
+    return offset === end;
+  };
+
+  return inspectRange(0, bytes.byteLength, 0) && hasAudio;
 };
 
 type PdfRead = Awaited<ReturnType<typeof readPdfPages>>;
@@ -133,28 +361,57 @@ export class AvalonTurnContent extends Context.Service<
   }
 >()("t3/avalon/lead/turn/content/AvalonTurnContent") {
   static readonly make = Effect.fn("AvalonTurnContent.make")(
-    // Keep the recognizer boundary PCM-only: chat never initiates model setup or a download.
+    // Keep the recognizer boundary validated local PCM16: chat never initiates model setup,
+    // downloads, or unconsented third-party cloud uploads.
     function* (speech?: Pick<SpeechService["Service"], "transcribe">) {
       const { attachmentsDir } = yield* ServerConfig.ServerConfig;
       const fs = yield* FileSystem.FileSystem;
       const documents = yield* DocumentText.DocumentText;
+      const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner);
+      const decodeM4a = Option.isSome(spawner)
+        ? yield* makeVoiceDecoder.pipe(
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner.value),
+          )
+        : undefined;
+      const speechGate = Semaphore.makeUnsafe(1);
 
       const transcribe = Effect.fn("AvalonTurnContent.transcribe")(
         function* (file: string, attachment: ChatAttachment) {
           if (
             speech === undefined ||
-            attachment.sizeBytes > VOICE_BYTES ||
-            !["audio/wav", "audio/x-wav", "audio/wave"].includes(mimeOf(attachment))
+            attachment.sizeBytes <= 0 ||
+            attachment.sizeBytes > VOICE_BYTES
           )
             return;
+          const wav = isWavAttachment(attachment);
+          const m4a = !wav && isM4aAttachment(attachment);
+          if (!wav && !m4a) return;
           const stat = yield* fs.stat(file);
           if (stat.type !== "File" || stat.size !== BigInt(attachment.sizeBytes)) return;
-          const pcm = voicePcm(yield* fs.readFile(file));
+          const raw = yield* fs.readFile(file);
+          let pcm: Uint8Array | undefined;
+          if (wav) {
+            pcm = voicePcm(raw);
+          } else if (decodeM4a !== undefined && isAudioOnlyM4a(raw)) {
+            const decoded = yield* decodeM4a(raw, VOICE_PCM_MAX_BYTES);
+            if (
+              Option.isSome(decoded) &&
+              decoded.value.byteLength > 0 &&
+              decoded.value.byteLength <= VOICE_PCM_MAX_BYTES &&
+              decoded.value.byteLength % 2 === 0
+            ) {
+              pcm = decoded.value;
+            }
+          }
           if (!pcm) return;
-          return (yield* speech.transcribe(
-            pcm,
-            DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
-            "pcm16",
+          return (yield* speechGate.withPermit(
+            speech.transcribe(pcm, DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS, "pcm16").pipe(
+              Effect.retry({
+                schedule: Schedule.exponential("150 millis"),
+                times: 4,
+                while: (error) => error._tag === "SpeechBusyError",
+              }),
+            ),
           )).trim();
         },
         (effect) =>

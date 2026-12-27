@@ -4,7 +4,12 @@ import { assert, it } from "@effect/vitest";
 import { createCanvas } from "@napi-rs/canvas";
 import { providerMessageTextWithAttachmentPaths } from "@t3tools/provider-core/server/attachmentPrompt";
 import { encodeSpeechWav } from "@t3tools/shared/speech";
-import { SpeechBusyError } from "../../../speech/SpeechService.ts";
+import { findVoiceDecoder } from "@t3tools/shared/m4a";
+import {
+  SpeechBusyError,
+  SpeechInvalidAudioError,
+  SpeechModelNotFoundError,
+} from "../../../speech/SpeechService.ts";
 import { readImageDimensions } from "@t3tools/shared/imageDimensions";
 import {
   type ChatAttachment,
@@ -12,11 +17,14 @@ import {
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   STORED_ID,
 } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
+import * as TestClock from "effect/testing/TestClock";
 
 import { resolveAttachmentPath } from "../../../attachmentStore.ts";
 import * as ServerConfig from "../../../config.ts";
@@ -107,11 +115,33 @@ it.effect(
         [bad, new Uint8Array(wav.length)],
         [large, wav],
       ]);
-      const content = yield* AvalonTurnContent;
-      const prepared = yield* content.prepare({
-        text: "Listen",
-        attachments: [voice, busy, bad, large],
+      const busyAttempts = yield* Queue.unbounded<void>();
+      const content = yield* AvalonTurnContent.make({
+        transcribe: (input, _options, encoding) =>
+          input[0] === 9
+            ? Queue.offer(busyAttempts, undefined).pipe(
+                Effect.andThen(Effect.fail(new SpeechBusyError({ operation: "transcription" }))),
+              )
+            : Effect.succeed(
+                encoding === "pcm16" && input.join() === "0,1,2,3"
+                  ? "Check the order"
+                  : "wrong format",
+              ),
       });
+      const preparing = yield* content
+        .prepare({
+          text: "Listen",
+          attachments: [voice, busy, bad, large],
+        })
+        .pipe(Effect.forkChild);
+      // Advance virtual time after each failed attempt so persistent SpeechBusyError exhausts retries.
+      for (let retry = 0; retry < 4; retry += 1) {
+        yield* Queue.take(busyAttempts);
+        yield* Effect.yieldNow;
+        yield* TestClock.adjust("2 seconds");
+      }
+      yield* Queue.take(busyAttempts);
+      const prepared = yield* Fiber.join(preparing);
       assert.include(
         prepared.text,
         `[Transcribed voice audio from "Voice.wav"]\n${FILE_LINE}Check the order`,
@@ -127,26 +157,7 @@ it.effect(
         ],
         [...wav],
       );
-    }).pipe(
-      Effect.provide(
-        layer(
-          "avalon-voice-",
-          Layer.effect(
-            AvalonTurnContent,
-            AvalonTurnContent.make({
-              transcribe: (pcm, _options, encoding) =>
-                pcm[0] === 9
-                  ? Effect.fail(new SpeechBusyError({ operation: "transcription" }))
-                  : Effect.succeed(
-                      encoding === "pcm16" && pcm.join() === "0,1,2,3"
-                        ? "Check the order"
-                        : "wrong format",
-                    ),
-            }),
-          ),
-        ),
-      ),
-    ),
+    }).pipe(Effect.provide(layer("avalon-voice-"))),
 );
 
 it.effect("keeps a voice note available when speech is not configured", () =>
@@ -167,6 +178,319 @@ it.effect("keeps a voice note available when speech is not configured", () =>
     assert.include(prepared.text, 'file "Voice.wav" is saved at:');
     assert.include(prepared.text, 'no transcript of "Voice.wav"');
   }).pipe(Effect.provide(layer("avalon-no-speech-"))),
+);
+
+const buildWav = (options: {
+  readonly sampleRate: number;
+  readonly channels: number;
+  readonly bitsPerSample: number;
+  readonly formatTag?: number;
+  readonly samples: ReadonlyArray<number>;
+  readonly extraChunk?: boolean;
+}) => {
+  const formatTag = options.formatTag ?? 1;
+  const bytesPerSample = options.bitsPerSample / 8;
+  const blockAlign = options.channels * bytesPerSample;
+  const dataSize = options.samples.length * bytesPerSample;
+  const junk = options.extraChunk ? 12 : 0;
+  const buffer = new ArrayBuffer(44 + junk + dataSize);
+  const view = new DataView(buffer);
+  const bytes = new Uint8Array(buffer);
+  const writeTag = (at: number, tag: string) => {
+    for (let i = 0; i < 4; i += 1) bytes[at + i] = tag.charCodeAt(i);
+  };
+  writeTag(0, "RIFF");
+  view.setUint32(4, buffer.byteLength - 8, true);
+  writeTag(8, "WAVE");
+  let offset = 12;
+  if (options.extraChunk) {
+    writeTag(offset, "JUNK");
+    view.setUint32(offset + 4, 4, true);
+    offset += 12;
+  }
+  writeTag(offset, "fmt ");
+  view.setUint32(offset + 4, 16, true);
+  view.setUint16(offset + 8, formatTag, true);
+  view.setUint16(offset + 10, options.channels, true);
+  view.setUint32(offset + 12, options.sampleRate, true);
+  view.setUint32(offset + 16, options.sampleRate * blockAlign, true);
+  view.setUint16(offset + 20, blockAlign, true);
+  view.setUint16(offset + 22, options.bitsPerSample, true);
+  offset += 24;
+  writeTag(offset, "data");
+  view.setUint32(offset + 4, dataSize, true);
+  offset += 8;
+  for (const sample of options.samples) {
+    if (formatTag === 3) {
+      view.setFloat32(offset, sample, true);
+    } else if (options.bitsPerSample === 16) {
+      view.setInt16(offset, Math.round(sample * 32767), true);
+    } else if (options.bitsPerSample === 8) {
+      bytes[offset] = Math.max(0, Math.min(255, Math.round(sample * 128 + 128)));
+    }
+    offset += bytesPerSample;
+  }
+  return bytes;
+};
+
+it.effect("retries transient SpeechBusyError and serializes concurrent voice transcriptions", () =>
+  Effect.gen(function* () {
+    const wavA = encodeSpeechWav({ s16le: new Uint8Array([1, 0, 2, 0]) });
+    const wavB = encodeSpeechWav({ s16le: new Uint8Array([3, 0, 4, 0]) });
+    const voiceA = file(`${STORED_ID.attachmentDash}busy-a-wav`, "A.wav", "audio/wav", wavA.length);
+    const voiceB = file(`${STORED_ID.attachmentDash}busy-b-wav`, "B.wav", "audio/wav", wavB.length);
+    yield* stored([
+      [voiceA, wavA],
+      [voiceB, wavB],
+    ]);
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let attemptsA = 0;
+    const busyAttempts = yield* Queue.unbounded<void>();
+    const enteredA3 = yield* Deferred.make<void>();
+    const gateA = yield* Deferred.make<void>();
+    const content = yield* AvalonTurnContent.make({
+      transcribe: (pcm) =>
+        Effect.gen(function* () {
+          inFlight += 1;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+          if (pcm[0] === 1) {
+            attemptsA += 1;
+            if (attemptsA <= 2) {
+              yield* Queue.offer(busyAttempts, undefined);
+              return yield* new SpeechBusyError({ operation: "transcription" });
+            }
+            yield* Deferred.succeed(enteredA3, undefined);
+            yield* Deferred.await(gateA);
+            return "First voice note";
+          }
+          return "Second voice note";
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              inFlight -= 1;
+            }),
+          ),
+        ),
+    });
+    const first = yield* content
+      .prepare({ text: "One", attachments: [voiceA] })
+      .pipe(Effect.forkChild);
+    yield* Queue.take(busyAttempts);
+    const second = yield* content
+      .prepare({ text: "Two", attachments: [voiceB] })
+      .pipe(Effect.forkChild);
+    yield* Effect.yieldNow;
+    yield* TestClock.adjust("150 millis");
+    yield* Queue.take(busyAttempts);
+    yield* Effect.yieldNow;
+    yield* TestClock.adjust("300 millis");
+    yield* Deferred.await(enteredA3);
+    yield* Deferred.succeed(gateA, undefined);
+    const [preparedA, preparedB] = yield* Effect.all([Fiber.join(first), Fiber.join(second)]);
+    assert.strictEqual(attemptsA, 3);
+    assert.strictEqual(maxInFlight, 1);
+    assert.include(preparedA.text, `${FILE_LINE}First voice note`);
+    assert.include(preparedB.text, `${FILE_LINE}Second voice note`);
+  }).pipe(Effect.provide(layer("avalon-voice-busy-"))),
+);
+
+it.effect("does not retry non-busy speech errors and never leaks audio externally", () =>
+  Effect.gen(function* () {
+    const wavA = encodeSpeechWav({ s16le: new Uint8Array([5, 0, 6, 0]) });
+    const wavB = encodeSpeechWav({ s16le: new Uint8Array([7, 0, 8, 0]) });
+    const voiceA = file(
+      `${STORED_ID.attachmentDash}err-a-wav`,
+      "Missing.wav",
+      "audio/wav",
+      wavA.length,
+    );
+    const voiceB = file(
+      `${STORED_ID.attachmentDash}err-b-wav`,
+      "Invalid.wav",
+      "audio/wav",
+      wavB.length,
+    );
+    yield* stored([
+      [voiceA, wavA],
+      [voiceB, wavB],
+    ]);
+    let callsA = 0;
+    let callsB = 0;
+    const content = yield* AvalonTurnContent.make({
+      transcribe: (pcm) => {
+        if (pcm[0] === 5) {
+          callsA += 1;
+          return Effect.fail(new SpeechModelNotFoundError({ modelId: "parakeet" }));
+        }
+        callsB += 1;
+        return Effect.fail(
+          new SpeechInvalidAudioError({ byteLength: pcm.byteLength, message: "bad" }),
+        );
+      },
+    });
+    const prepared = yield* content.prepare({ text: "Hear", attachments: [voiceA, voiceB] });
+    assert.strictEqual(callsA, 1);
+    assert.strictEqual(callsB, 1);
+    assert.include(prepared.text, 'no transcript of "Missing.wav"');
+    assert.include(prepared.text, 'no transcript of "Invalid.wav"');
+  }).pipe(Effect.provide(layer("avalon-voice-nonbusy-"))),
+);
+
+// Real 0.2s 16 kHz mono AAC-in-M4A audio fixture (2,084 bytes).
+const REAL_M4A_AUDIO = Uint8Array.from(
+  Buffer.from(
+    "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",
+    "base64",
+  ),
+);
+
+// Real 0.1s H.264+AAC MP4 video container (3,203 bytes) that must be refused as audio/mp4.
+const REAL_MP4_VIDEO = Uint8Array.from(
+  Buffer.from(
+    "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",
+    "base64",
+  ),
+);
+
+it.effect(
+  "normalizes non-16kHz, stereo, extra-chunk, and float WAVs plus bounded M4A while rejecting video MP4, stub headers, and compressed/over-duration audio",
+  () =>
+    Effect.gen(function* () {
+      // 48 kHz stereo PCM16 (6 frames = 2 frames at 16 kHz => 4 PCM16 bytes)
+      const stereo48 = buildWav({
+        sampleRate: 48_000,
+        channels: 2,
+        bitsPerSample: 16,
+        samples: Array.from({ length: 12 }, () => 0.5),
+      });
+      // 44.1 kHz mono with leading JUNK chunk (441 frames = 160 frames at 16 kHz => 320 bytes)
+      const junk44 = buildWav({
+        sampleRate: 44_100,
+        channels: 1,
+        bitsPerSample: 16,
+        samples: Array.from({ length: 441 }, () => 0.25),
+        extraChunk: true,
+      });
+      // 8 kHz mono 32-bit float (8 frames = 16 frames at 16 kHz => 32 bytes)
+      const float8 = buildWav({
+        sampleRate: 8_000,
+        channels: 1,
+        bitsPerSample: 32,
+        formatTag: 3,
+        samples: Array.from({ length: 8 }, () => -0.5),
+      });
+      // Compressed WAV (ADPCM format tag 2) must still be refused.
+      const compressed = buildWav({
+        sampleRate: 16_000,
+        channels: 1,
+        bitsPerSample: 16,
+        formatTag: 2,
+        samples: [0.1, 0.2],
+      });
+      // 6 minutes of 4 kHz 8-bit mono (1.44 MB raw, >5 min decoded at 16 kHz) must be refused.
+      const overDuration = buildWav({
+        sampleRate: 4_000,
+        channels: 1,
+        bitsPerSample: 8,
+        samples: new Array<number>(6 * 60 * 4_000).fill(0),
+      });
+      // Fake 20-byte ftyp-only stub without a sound track must be refused.
+      const stubM4a = new Uint8Array([
+        0x00, 0x00, 0x00, 0x14, 0x66, 0x74, 0x79, 0x70, 0x4d, 0x34, 0x41, 0x20, 0x00, 0x00, 0x00,
+        0x00, 0x4d, 0x34, 0x41, 0x20,
+      ]);
+
+      const files = [
+        [
+          file(`${STORED_ID.attachmentDash}s48-wav`, "Stereo48.wav", "audio/wav", stereo48.length),
+          stereo48,
+        ],
+        [
+          file(`${STORED_ID.attachmentDash}j44-wav`, "Junk44.wav", "audio/wav", junk44.length),
+          junk44,
+        ],
+        [
+          file(`${STORED_ID.attachmentDash}f8-wav`, "Float8.wav", "audio/wav", float8.length),
+          float8,
+        ],
+        [
+          file(
+            `${STORED_ID.attachmentDash}cmp-wav`,
+            "Compressed.wav",
+            "audio/wav",
+            compressed.length,
+          ),
+          compressed,
+        ],
+        [
+          file(
+            `${STORED_ID.attachmentDash}long-wav`,
+            "SixMin.wav",
+            "audio/wav",
+            overDuration.length,
+          ),
+          overDuration,
+        ],
+        [
+          file(`${STORED_ID.attachmentDash}stub-m4a`, "Stub.m4a", "audio/mp4", stubM4a.length),
+          stubM4a,
+        ],
+        [
+          file(
+            `${STORED_ID.attachmentDash}vid-m4a`,
+            "Video.m4a",
+            "audio/mp4",
+            REAL_MP4_VIDEO.length,
+          ),
+          REAL_MP4_VIDEO,
+        ],
+        [
+          file(
+            `${STORED_ID.attachmentDash}note-m4a`,
+            "Note.m4a",
+            "audio/mp4",
+            REAL_M4A_AUDIO.length,
+          ),
+          REAL_M4A_AUDIO,
+        ],
+      ] as const;
+      yield* stored(files);
+
+      const seen: Array<{ bytes: number; encoding: string | undefined }> = [];
+      const content = yield* AvalonTurnContent.make({
+        transcribe: (pcm, _options, encoding) => {
+          seen.push({ bytes: pcm.byteLength, encoding });
+          return Effect.succeed(`${encoding}:${pcm.byteLength}`);
+        },
+      });
+      const prepared = yield* content.prepare({
+        text: "Formats",
+        attachments: files.map(([attachment]) => attachment),
+      });
+      assert.include(prepared.text, `${FILE_LINE}pcm16:4`);
+      assert.include(prepared.text, `${FILE_LINE}pcm16:320`);
+      assert.include(prepared.text, `${FILE_LINE}pcm16:32`);
+      assert.include(prepared.text, 'no transcript of "Compressed.wav"');
+      assert.include(prepared.text, 'no transcript of "SixMin.wav"');
+      assert.include(prepared.text, 'no transcript of "Stub.m4a"');
+      assert.include(prepared.text, 'no transcript of "Video.m4a"');
+      const hasFfmpeg = (yield* findVoiceDecoder) !== undefined;
+      if (hasFfmpeg) {
+        assert.lengthOf(seen, 4);
+        assert.strictEqual(seen[3]!.encoding, "pcm16");
+        assert.isAbove(seen[3]!.bytes, 0);
+        assert.strictEqual(seen[3]!.bytes % 2, 0);
+        assert.include(prepared.text, `${FILE_LINE}pcm16:${seen[3]!.bytes}`);
+      } else {
+        assert.lengthOf(seen, 3);
+      }
+      assert.deepStrictEqual(seen.slice(0, 3), [
+        { bytes: 4, encoding: "pcm16" },
+        { bytes: 320, encoding: "pcm16" },
+        { bytes: 32, encoding: "pcm16" },
+      ]);
+    }).pipe(Effect.provide(layer("avalon-voice-formats-"))),
 );
 
 const blueAtCentre = (jpeg: Uint8Array) =>
