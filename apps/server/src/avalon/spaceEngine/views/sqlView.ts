@@ -97,40 +97,29 @@ export function buildViewListSql(
       : undefined;
   if (fromKind !== undefined && !c.kinds[fromKind]) return undefined;
 
-  const needs = [
-    ...(def?.where && listed ? [{ node: def.where, lens: listed.lens }] : []),
-    ...[sort, group, total, ...filters.map((f) => f.col)].flatMap((col) =>
-      col ? [{ node: col.node, lens: col.lens }] : [],
-    ),
-  ];
+  const pushedFilters: Array<{ readonly filter: AvalonEngineViewFilter; readonly col: Col }> = [];
+  const restFilters: Array<{ readonly filter: AvalonEngineViewFilter; readonly col: Col }> = [];
+  for (const entry of filters) {
+    const col = entry.col!;
+    if (col.node.op === "field" && col.all && entry.filter.currency === undefined) {
+      pushedFilters.push({ filter: entry.filter, col });
+    } else {
+      restFilters.push({ filter: entry.filter, col });
+    }
+  }
 
-  const src = q.from(
-    kind,
-    (a) => [
-      q.live(kind, a, who.owner ? undefined : SHOWN, !ask.linked),
-      ...q.narrowed(kind, a, {
-        holds: def?.where && listed ? [{ node: def.where, lens: listed.lens }] : [],
-        many: !ask.linked,
-      }),
-      ask.linked &&
-        fromKind !== undefined &&
-        q.linksTo(
-          kind,
-          ask.linked.field,
-          a,
-          `(SELECT rid FROM avalon_engine_ids WHERE id = ${q.bind(ask.linked.to)} AND kind = ${q.bind(names.kind(fromKind))})`,
-        ),
-      linkCol && q.open(linkCol, { a, kind, ready: new Map() }),
-      ...q.searched(kind, a, ask.search, ask.people),
-    ],
-    needs,
-  );
-  const at = src.place;
-
-  const filterSql = (filter: AvalonEngineViewFilter, col: Col): string => {
+  const filterSql = (
+    filter: AvalonEngineViewFilter,
+    col: Col,
+    place: {
+      readonly a: string;
+      readonly kind: string;
+      readonly ready: ReadonlyMap<string, string>;
+    },
+  ): string => {
     const ty = col.node.ty;
-    const text = q.given(col, at);
-    const open = q.open(col, at);
+    const text = q.given(col, place);
+    const open = q.open(col, place);
     const isList = LISTS.has(ty.t);
     const blankExpr = isList
       ? `(${text} IS NULL OR ${text} = '[]')`
@@ -189,11 +178,12 @@ export function buildViewListSql(
     if (filter.from !== undefined || filter.before !== undefined) {
       if (ty.t !== "date") parts.push("0");
       else {
-        const day = `substr(${text}, 1, 10)`;
+        // Dates are stored as ISO YYYY-MM-DD or YYYY-MM-DDTHH:MM..., so direct bounds match day
+        // semantics while remaining index-seekable.
         parts.push(
           `${text} IS NOT NULL`,
-          filter.from !== undefined && `${day} >= ${q.bind(filter.from)}`,
-          filter.before !== undefined && `${day} < ${q.bind(filter.before)}`,
+          filter.from !== undefined && `${text} >= ${q.bind(filter.from.slice(0, 10))}`,
+          filter.before !== undefined && `${text} < ${q.bind(filter.before.slice(0, 10))}`,
         );
       }
     }
@@ -233,7 +223,7 @@ export function buildViewListSql(
           if (ty.cur === "home") {
             if (filter.currency !== ask.homeCurrency) parts.push("0");
           } else {
-            parts.push(`${q.currency(kind, at.a, ty.cur)} = ${q.bind(filter.currency)}`);
+            parts.push(`${q.currency(kind, place.a, ty.cur)} = ${q.bind(filter.currency)}`);
           }
         }
         parts.push(
@@ -247,21 +237,45 @@ export function buildViewListSql(
     return joined(parts);
   };
 
+  const needs = [
+    ...(def?.where && listed ? [{ node: def.where, lens: listed.lens }] : []),
+    ...[sort, group, total, ...restFilters.map((f) => f.col)].flatMap((col) =>
+      col ? [{ node: col.node, lens: col.lens }] : [],
+    ),
+  ];
+
+  const src = q.from(
+    kind,
+    (a) => {
+      const plain = { a, kind, ready: new Map<string, string>() };
+      return [
+        q.live(kind, a, who.owner ? undefined : SHOWN, !ask.linked),
+        ...q.narrowed(kind, a, {
+          holds: def?.where && listed ? [{ node: def.where, lens: listed.lens }] : [],
+          many: !ask.linked,
+        }),
+        ask.linked &&
+          fromKind !== undefined &&
+          q.linksTo(
+            kind,
+            ask.linked.field,
+            a,
+            `(SELECT rid FROM avalon_engine_ids WHERE id = ${q.bind(ask.linked.to)} AND kind = ${q.bind(names.kind(fromKind))})`,
+          ),
+        linkCol && q.open(linkCol, plain),
+        ...q.searched(kind, a, ask.search, ask.people),
+        ...pushedFilters.map((f) => filterSql(f.filter, f.col, plain)),
+      ];
+    },
+    needs,
+  );
+  const at = src.place;
+
   const conditions = joined([
     listed?.grants && q.through(listed.grants, kind, at.a),
     listed && def?.where && `COALESCE(${q.expr(def.where, at, { lens: listed.lens })}, 0)`,
-    ...filters.map((f) => filterSql(f.filter, f.col!)),
+    ...restFilters.map((f) => filterSql(f.filter, f.col, at)),
   ]);
-
-  const sortExpr = (): string => {
-    if (!sort) return "NULL";
-    const raw = q.given(sort, at);
-    if (sort.node.ty.t === "person") {
-      const org = q.bind(ask.org);
-      return `(CASE WHEN ${raw} IS NULL THEN NULL ELSE COALESCE((SELECT display_name FROM avalon_people WHERE org_id = ${org} AND person_id = ${raw} UNION ALL SELECT display_name FROM avalon_agents WHERE org_id = ${org} AND agent_id = ${raw} LIMIT 1), ${raw}) END)`;
-    }
-    return raw;
-  };
 
   const groupExpr = (): string => {
     if (!group) return "NULL";
@@ -272,20 +286,32 @@ export function buildViewListSql(
   const down = (ask.sort ?? def)?.down === true;
   const ty = total?.node.ty;
   const path = ty?.t === "money" ? ty.cur : "home";
-  const found = `${src.with}SELECT ${[
-    `${at.a}.rid AS rid`,
-    `${sortExpr()} AS s`,
+  const order = `ORDER BY s IS NULL, s ${down ? "DESC" : "ASC"}, rid`;
+
+  const pageSource = (() => {
+    if (sort?.node.ty.t === "person") {
+      const org = q.bind(ask.org);
+      const raw = q.given(sort, at);
+      const p = q.alias();
+      const sp = q.alias();
+      const sa = q.alias();
+      return `SELECT ${p}.rid AS rid, CASE WHEN ${p}.raw_s IS NULL THEN NULL ELSE COALESCE(${sp}.display_name, ${sa}.display_name, ${p}.raw_s) END AS s FROM (SELECT ${at.a}.rid AS rid, ${raw} AS raw_s ${src.from} AND ${conditions}) ${p} LEFT JOIN avalon_people ${sp} ON ${sp}.person_id = ${p}.raw_s AND ${sp}.org_id = ${org} LEFT JOIN avalon_agents ${sa} ON ${sa}.agent_id = ${p}.raw_s AND ${sa}.org_id = ${org}`;
+    }
+    return `SELECT ${at.a}.rid AS rid, ${sort ? q.given(sort, at) : "NULL"} AS s ${src.from} AND ${conditions}`;
+  })();
+
+  const sumsSelect = `SELECT ${[
     `${groupExpr()} AS g`,
     `${total ? q.given(total, at) : "0"} AS v`,
     `${path !== "home" && path !== "each" ? q.currency(kind, at.a, path) : "NULL"} AS k`,
     `${(total && q.open(total, at)) ?? "1"} AS o`,
   ].join(", ")} ${src.from} AND ${conditions}`;
 
-  const order = `ORDER BY s IS NULL, s ${down ? "DESC" : "ASC"}, rid`;
-  const page = `SELECT rid, s FROM matches WHERE ${q.after(after, down)} ${order} LIMIT ${q.bind(size + 1)}`;
+  const page = `SELECT rid, s FROM (${pageSource}) WHERE ${q.after(after, down)} ${order} LIMIT ${q.bind(size + 1)}`;
+  const withClauses = [...src.ctes, `matches AS NOT MATERIALIZED (${sumsSelect})`].join(", ");
   return {
     asked: q.done(
-      `WITH matches AS MATERIALIZED (${found}) SELECT row_number() OVER (${order}) AS place, rid, s, NULL AS g, NULL AS k, NULL AS n, NULL AS filled, NULL AS open, NULL AS v FROM (${page}) UNION ALL ${counted(path)}`,
+      `WITH ${withClauses} SELECT row_number() OVER (${order}) AS place, rid, s, NULL AS g, NULL AS k, NULL AS n, NULL AS filled, NULL AS open, NULL AS v FROM (${page}) UNION ALL ${counted(path)}`,
     ),
     group: group && groupName !== undefined ? { name: groupName, ty: group.node.ty } : undefined,
     total: total && { ty: total.node.ty },

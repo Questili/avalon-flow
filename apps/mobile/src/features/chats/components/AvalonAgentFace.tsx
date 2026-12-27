@@ -22,17 +22,8 @@ import {
 } from "@t3tools/client-runtime/avalon/react/avalonFaceHooks";
 import { blobatar } from "blobatar";
 import { happy, idle, sad, sleepy, smug, surprised, thinking, unsure } from "blobatar/expression";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
-import Animated, {
-  cancelAnimation,
-  Easing,
-  type SharedValue,
-  useAnimatedStyle,
-  useSharedValue,
-  withSequence,
-  withTiming,
-} from "react-native-reanimated";
-import { View } from "react-native";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { Animated, Easing, View } from "react-native";
 import { SvgXml } from "react-native-svg";
 
 import { useAppActive, useReduceMotionEnabled } from "../../../lib/appState";
@@ -59,8 +50,9 @@ export type AvalonFaceTone = { readonly tone?: number };
 const NO_MESSAGES: ReadonlyArray<AvalonMessage> = [];
 
 /**
- * Moving, its body and eyes are two still layers whose transforms Reanimated drives, one gesture
- * at a time. It moves only while the agent works; at rest, dozing, in the background, under Reduce
+ * Moving, its body and eyes are two still layers whose transforms React Native's native Animated
+ * driver runs, one gesture at a time — avoiding Reanimated ShadowTree commits beside streaming
+ * chat. It moves only while the agent works; at rest, dozing, in the background, under Reduce
  * Motion or off its screen it is its pose's still picture.
  */
 export function AvalonAgentFace(props: {
@@ -69,24 +61,29 @@ export function AvalonAgentFace(props: {
   readonly face: AvalonFace;
   readonly tone: AvalonFaceTone;
 }) {
+  const active = useAppActive();
+  const reduceMotion = useReduceMotionEnabled();
+  const awake = props.face.live && active;
+  const mayReact =
+    awake && !reduceMotion && props.face.state !== "failed" && props.face.state !== "waiting";
   const shown = useAvalonShownFace(
     props.face.state,
     props.face.landing?.turn ?? null,
     props.face.landing?.messages ?? NO_MESSAGES,
+    mayReact,
   );
   const resting = shown === "idle";
-  const active = useAppActive();
-  const reduceMotion = useReduceMotionEnabled();
-  const awake = props.face.live && active;
   // Motion only while it says something: a resting face gesturing every few seconds kept an idle
   // chat repainting about twenty times a second. At rest it is its pose's still picture.
   // A failed or waiting face lasts until someone acts, so it is still too.
   const settled = resting || shown === "failed" || shown === "waiting";
   const canMove = awake && !reduceMotion && !settled;
+  // Pass `canMove` so idle and Reduce Motion faces never arm a doze timer (they still render
+  // `"dozing"` immediately when `quietSince` is already past the threshold).
   const dozing = useAvalonFaceDozing(
     resting && props.face.live,
     props.face.quietSince ?? null,
-    awake,
+    canMove,
   );
   const pose: AvalonFacePose = resting && dozing ? "dozing" : shown;
   return (
@@ -150,7 +147,7 @@ function AvalonFitted(props: {
   );
 }
 
-const EASE: Record<AvalonFaceEase, ReturnType<typeof Easing.bezier>> = {
+const EASE: Record<AvalonFaceEase, (t: number) => number> = {
   linear: Easing.bezier(0, 0, 1, 1),
   in: Easing.bezier(0.5, 0, 0.75, 0),
   out: Easing.bezier(0.25, 1, 0.5, 1),
@@ -163,29 +160,39 @@ const CHANNELS = ["x", "y", "r", "sx", "sy"] as const;
 type Channel = (typeof CHANNELS)[number];
 const AT_REST: Record<Channel, number> = { x: 0, y: 0, r: 0, sx: 1, sy: 1 };
 
-/** One layer's transform as five shared values, so a gesture moves only what it names. */
-function useLayer() {
-  const x = useSharedValue(0);
-  const y = useSharedValue(0);
-  const r = useSharedValue(0);
-  const sx = useSharedValue(1);
-  const sy = useSharedValue(1);
-  return useMemo(() => ({ x, y, r, sx, sy }), [x, y, r, sx, sy]);
-}
-type Layer = ReturnType<typeof useLayer>;
+type NativeLayer = {
+  readonly x: Animated.Value;
+  readonly y: Animated.Value;
+  readonly r: Animated.Value;
+  readonly sx: Animated.Value;
+  readonly sy: Animated.Value;
+  readonly rotate: Animated.AnimatedInterpolation<string>;
+};
 
-/** A layer's transform about its centre, its steps in the frame's stage units. */
-function useLayerStyle(layer: Layer, frame: AvalonFaceFrame) {
-  const unit = frame.unit;
-  return useAnimatedStyle(() => ({
-    transform: [
-      { translateX: layer.x.get() * unit },
-      { translateY: layer.y.get() * unit },
-      { rotate: `${layer.r.get()}deg` },
-      { scaleX: layer.sx.get() },
-      { scaleY: layer.sy.get() },
-    ],
-  }));
+function makeNativeLayer(initial: AvalonFaceTransform, unit: number): NativeLayer {
+  const x = new Animated.Value((initial.x ?? 0) * unit);
+  const y = new Animated.Value((initial.y ?? 0) * unit);
+  const r = new Animated.Value(initial.r ?? 0);
+  const sx = new Animated.Value(initial.sx ?? 1);
+  const sy = new Animated.Value(initial.sy ?? 1);
+  const rotate = r.interpolate({
+    inputRange: [-360, 360],
+    outputRange: ["-360deg", "360deg"],
+  });
+  return { x, y, r, sx, sy, rotate };
+}
+
+function channelValue(
+  rest: AvalonFaceTransform,
+  gesture: AvalonFaceTransform | undefined,
+  channel: Channel,
+  unit: number,
+): number {
+  if (channel === "sx" || channel === "sy") {
+    return (rest[channel] ?? 1) * (gesture?.[channel] ?? 1);
+  }
+  const base = (rest[channel] ?? 0) + (gesture?.[channel] ?? 0);
+  return channel === "x" || channel === "y" ? base * unit : base;
 }
 
 function LiveFace(props: {
@@ -197,6 +204,7 @@ function LiveFace(props: {
   const { pose, frame } = props;
   const { tone } = props.tone;
   const size = frame.drawn;
+  const unit = frame.unit;
   const art = useMemo(
     () =>
       avalonFaceLayers(
@@ -208,96 +216,182 @@ function LiveFace(props: {
       ),
     [props.seed, size, pose, tone],
   );
-  const restBody = useLayer();
-  const restEyes = useLayer();
-  const body = useLayer();
-  const eyes = useLayer();
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- settles the layers into the new pose's resting tilt or slump; Reanimated lives outside React
-  useEffect(() => {
-    const rest = AVALON_FACE_REST[pose];
-    settle(restBody, rest.body);
-    settle(restEyes, rest.eyes);
-  }, [pose, restBody, restEyes]);
-
+  // Two native-driven layers (body + eyes) compose both resting pose and gestures without
+  // Reanimated SharedValues or ShadowTree commits.
+  const [layers] = useState(() => {
+    const initial = AVALON_FACE_REST[pose];
+    return {
+      body: makeNativeLayer(initial.body, unit),
+      eyes: makeNativeLayer(initial.eyes, unit),
+    };
+  });
   const [seed] = useState(() => avalonFaceSeed(props.seed));
-  const [motion] = useState(() =>
-    createAvalonFaceMotion(seed, (gesture) => playGesture(gesture, body, eyes)),
-  );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- gestures while mounted (mounted only while the face can move); its timer goes with it
-  useEffect(() => {
-    motion.update({ moving: true, pose });
-  }, [motion, pose]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stops the gesture timer and any gesture in flight when the face goes
-  useEffect(() => () => motion.dispose(), [motion]);
+  const targetRef = useRef({ pose, unit });
+  const motionRef = useRef<ReturnType<typeof createAvalonFaceMotion> | null>(null);
+  const entryChannelsRef = useRef<ReadonlySet<string> | undefined>(undefined);
 
-  const restBodyStyle = useLayerStyle(restBody, frame);
-  const bodyStyle = useLayerStyle(body, frame);
-  const restEyesStyle = useLayerStyle(restEyes, frame);
-  const eyesStyle = useLayerStyle(eyes, frame);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels any prior gesture before settling into the new pose so old-pose cancellation never clobbers the settle animation
+  useEffect(() => {
+    targetRef.current = { pose, unit };
+    motionRef.current ??= createAvalonFaceMotion(seed, (gesture) => {
+      const played = playGestureNative(
+        gesture,
+        targetRef.current.pose,
+        targetRef.current.unit,
+        layers.body,
+        layers.eyes,
+      );
+      entryChannelsRef.current = played.channels;
+      return played;
+    });
+    entryChannelsRef.current = undefined;
+    motionRef.current.update({ moving: true, pose });
+    const rest = AVALON_FACE_REST[pose];
+    const anim = settleNative(
+      layers.body,
+      rest.body,
+      unit,
+      layers.eyes,
+      rest.eyes,
+      entryChannelsRef.current,
+    );
+    anim?.start();
+    return () => anim?.stop();
+  }, [pose, unit, layers, seed]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stops the gesture timer and any gesture in flight when the face goes
+  useEffect(
+    () => () => {
+      motionRef.current?.dispose();
+      motionRef.current = null;
+    },
+    [],
+  );
+
+  const bodyTransform = useMemo(
+    () => ({
+      transform: [
+        { translateX: layers.body.x },
+        { translateY: layers.body.y },
+        { rotate: layers.body.rotate },
+        { scaleX: layers.body.sx },
+        { scaleY: layers.body.sy },
+      ],
+    }),
+    [layers],
+  );
+  const eyesTransform = useMemo(
+    () => ({
+      transform: [
+        { translateX: layers.eyes.x },
+        { translateY: layers.eyes.y },
+        { rotate: layers.eyes.rotate },
+        { scaleX: layers.eyes.sx },
+        { scaleY: layers.eyes.sy },
+      ],
+    }),
+    [layers],
+  );
   const fill = { position: "absolute", top: 0, left: 0, width: size, height: size } as const;
 
   return (
-    <Animated.View style={[{ width: size, height: size }, restBodyStyle]}>
-      <Animated.View style={[fill, bodyStyle]}>
-        <SvgXml xml={art.body} width={size} height={size} />
-        {art.eyes === null ? null : (
-          <Animated.View style={[fill, restEyesStyle]}>
-            <Animated.View style={[fill, eyesStyle]}>
-              <SvgXml xml={art.eyes} width={size} height={size} />
-            </Animated.View>
-          </Animated.View>
-        )}
-      </Animated.View>
+    <Animated.View style={[{ width: size, height: size }, bodyTransform]}>
+      <SvgXml xml={art.body} width={size} height={size} />
+      {art.eyes === null ? null : (
+        <Animated.View style={[fill, eyesTransform]}>
+          <SvgXml xml={art.eyes} width={size} height={size} />
+        </Animated.View>
+      )}
     </Animated.View>
   );
 }
 
-function settle(layer: Layer, to: AvalonFaceTransform) {
-  for (const channel of CHANNELS)
-    layer[channel].set(
-      withTiming(to[channel] ?? AT_REST[channel], { duration: 480, easing: SETTLE }),
-    );
+function settleNative(
+  body: NativeLayer,
+  bodyRest: AvalonFaceTransform,
+  unit: number,
+  eyes: NativeLayer,
+  eyesRest: AvalonFaceTransform,
+  skipChannels?: ReadonlySet<string>,
+) {
+  const animations: Array<Animated.CompositeAnimation> = [];
+  for (const [layerName, layer, to] of [
+    ["body", body, bodyRest],
+    ["eyes", eyes, eyesRest],
+  ] as const) {
+    for (const channel of CHANNELS) {
+      if (skipChannels?.has(`${layerName}.${channel}`)) continue;
+      animations.push(
+        Animated.timing(layer[channel], {
+          toValue: channelValue(to, undefined, channel, unit),
+          duration: 480,
+          easing: SETTLE,
+          useNativeDriver: true,
+        }),
+      );
+    }
+  }
+  return animations.length > 0 ? Animated.parallel(animations) : null;
 }
 
-/** One channel of a gesture as a sequence of timed segments, or null when it never moves. */
+/** One channel of a gesture as a native-driven sequence, or null when it never moves. */
 function sequenceOf(
   keys: ReadonlyArray<AvalonFaceKey>,
-  layer: "body" | "eyes",
+  layerName: "body" | "eyes",
+  layer: NativeLayer,
+  rest: AvalonFaceTransform,
   channel: Channel,
   ms: number,
+  unit: number,
 ) {
-  const values = keys.map((key) => key[layer]?.[channel] ?? AT_REST[channel]);
+  const values = keys.map((key) => key[layerName]?.[channel] ?? AT_REST[channel]);
   if (values.every((value) => value === AT_REST[channel])) return null;
   const steps = keys.slice(1).map((key, index) =>
-    withTiming(values[index + 1]!, {
+    Animated.timing(layer[channel], {
+      toValue: channelValue(rest, key[layerName], channel, unit),
       duration: (key.t - keys[index]!.t) * ms,
       easing: EASE[key.ease ?? "inOut"],
+      useNativeDriver: true,
     }),
   );
-  return withSequence(...steps);
+  return Animated.sequence(steps);
 }
 
-/** One gesture on the body and the eyes, transform only; a cancel lands on the resting pose. */
-function playGesture(name: AvalonFaceGestureName, body: Layer, eyes: Layer) {
+/** One gesture on the body and the eyes, native-driven transform only; cancel snaps to rest. */
+function playGestureNative(
+  name: AvalonFaceGestureName,
+  pose: AvalonFacePose,
+  unit: number,
+  body: NativeLayer,
+  eyes: NativeLayer,
+) {
   const { ms, keys } = AVALON_FACE_GESTURES[name];
-  const moved: SharedValue<number>[] = [];
-  for (const [layer, values] of [
-    ["body", body],
-    ["eyes", eyes],
-  ] as const)
+  const rest = AVALON_FACE_REST[pose];
+  const animations: Array<Animated.CompositeAnimation> = [];
+  const moved: Array<readonly [Animated.Value, number]> = [];
+  const channels = new Set<string>();
+  for (const [layerName, layer, layerRest] of [
+    ["body", body, rest.body],
+    ["eyes", eyes, rest.eyes],
+  ] as const) {
     for (const channel of CHANNELS) {
-      const sequence = sequenceOf(keys, layer, channel, ms);
+      const sequence = sequenceOf(keys, layerName, layer, layerRest, channel, ms, unit);
       if (sequence === null) continue;
-      values[channel].set(AT_REST[channel]);
-      values[channel].set(sequence);
-      moved.push(values[channel]);
+      const base = channelValue(layerRest, undefined, channel, unit);
+      layer[channel].setValue(base);
+      animations.push(sequence);
+      moved.push([layer[channel], base]);
+      channels.add(`${layerName}.${channel}`);
     }
+  }
+  const running = animations.length > 0 ? Animated.parallel(animations) : null;
+  running?.start();
   return {
+    channels,
     cancel: () => {
-      for (const value of moved) cancelAnimation(value);
-      for (const [values] of [[body], [eyes]] as const)
-        for (const channel of CHANNELS) values[channel].set(AT_REST[channel]);
+      running?.stop();
+      for (const [value, base] of moved) value.setValue(base);
     },
   };
 }

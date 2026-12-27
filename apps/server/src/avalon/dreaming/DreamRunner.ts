@@ -8,6 +8,7 @@ import {
   type AvalonTriggerFireId,
   type ThreadId,
 } from "@t3tools/contracts";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -891,7 +892,7 @@ const make = Effect.gen(function* () {
       options: { readonly full: boolean; readonly ownerDate?: string },
       source: "manual" | "scheduled" = "manual",
     ) {
-      const { timeZone } = yield* settings(orgId);
+      const { timeZone } = yield* NodeSqliteClient.readOnly(settings(orgId));
       const ownerDate =
         options.ownerDate ??
         DateTime.formatIsoDate(zoned(yield* Clock.currentTimeMillis, timeZone));
@@ -899,12 +900,27 @@ const make = Effect.gen(function* () {
       if (live.has(orgId)) return { _tag: "busy" } satisfies DreamOutcome;
       const slot = { dreamId, signal: Deferred.makeUnsafe<void>(), claimed: false, decided: false };
       live.set(orgId, slot);
-      return yield* Effect.gen(function* () {
-        const claimed = yield* claim(orgId, dreamId, ownerDate, options.full, source);
-        if (claimed === undefined) return { _tag: "busy" } satisfies DreamOutcome;
-        slot.claimed = true;
-        return yield* attempt(orgId, claimed, slot, ownerDate, options.full, timeZone);
-      }).pipe(
+      return yield* Effect.uninterruptibleMask((restore) =>
+        Effect.gen(function* () {
+          // Recover any stale `running` row left by a crash or interrupted claim before claiming,
+          // so manual or direct `run` calls never wedge permanently on `busy` waiting for `drain`.
+          yield* restore(recoverStale(orgId));
+          const claimed = yield* restore(claim(orgId, dreamId, ownerDate, options.full, source));
+          if (claimed === undefined) return { _tag: "busy" } satisfies DreamOutcome;
+          slot.claimed = true;
+          return yield* restore(
+            attempt(orgId, claimed, slot, ownerDate, options.full, timeZone),
+          ).pipe(
+            Effect.onInterrupt(() =>
+              settle(orgId, claimed.dreamId, claimed.branch, {
+                _tag: "cancelled",
+                dreamId: claimed.dreamId,
+                branch: claimed.branch,
+              }).pipe(Effect.ignore),
+            ),
+          );
+        }),
+      ).pipe(
         Effect.ensuring(
           Effect.sync(() => {
             if (live.get(orgId) === slot) live.delete(orgId);
@@ -916,11 +932,13 @@ const make = Effect.gen(function* () {
   );
 
   const recoverStale = Effect.fn("DreamRunner.recoverStale")(function* (orgId: AvalonOrgId) {
-    const rows = yield* sql<{
-      dreamId: string;
-      branch: string;
-    }>`SELECT dream_id AS "dreamId", branch FROM avalon_dream_runs
-      WHERE org_id = ${orgId} AND status = 'running' ORDER BY started_at, dream_id`;
+    const rows = yield* NodeSqliteClient.readOnly(
+      sql<{
+        dreamId: string;
+        branch: string;
+      }>`SELECT dream_id AS "dreamId", branch FROM avalon_dream_runs
+        WHERE org_id = ${orgId} AND status = 'running' ORDER BY started_at, dream_id`,
+    );
     const removeRecordedCheckout = Effect.fn("DreamRunner.removeRecordedCheckout")(
       function* (dreamId: string) {
         if (!/^dream_[0-9]{8}_[0-9a-hjkmnp-tv-z]{12}$/.test(dreamId)) return;
@@ -942,25 +960,29 @@ const make = Effect.gen(function* () {
       if (recovered.has(orgId)) yield* removeRecordedCheckout(row.dreamId);
     }
     if (recovered.has(orgId)) return;
-    const finished = yield* sql<{
-      dreamId: string;
-    }>`SELECT dream_id AS "dreamId" FROM avalon_dream_runs
-      WHERE org_id = ${orgId} AND status <> 'running' ORDER BY started_at, dream_id`;
+    const finished = yield* NodeSqliteClient.readOnly(
+      sql<{
+        dreamId: string;
+      }>`SELECT dream_id AS "dreamId" FROM avalon_dream_runs
+        WHERE org_id = ${orgId} AND status <> 'running' ORDER BY started_at, dream_id`,
+    );
     for (const row of finished) yield* removeRecordedCheckout(row.dreamId);
     recovered.add(orgId);
   });
 
   const ensureTriggers = Effect.fn("DreamRunner.ensureTriggers")(function* (orgId: AvalonOrgId) {
-    const config = yield* settings(orgId);
-    const now = yield* Clock.currentTimeMillis;
-    const active =
-      yield* sql`SELECT 1 FROM avalon_leads l JOIN avalon_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
-        WHERE l.org_id = ${orgId} AND a.retired_at IS NULL ORDER BY l.agent_id LIMIT 1`;
+    const active = yield* NodeSqliteClient.readOnly(
+      sql`SELECT 1 FROM avalon_leads l JOIN avalon_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
+        WHERE l.org_id = ${orgId} AND a.retired_at IS NULL ORDER BY l.agent_id LIMIT 1`,
+    );
     const enabled = active.length > 0 && Option.isSome(writer);
+    let config: Effect.Success<ReturnType<typeof settings>> | undefined;
+    const now = yield* Clock.currentTimeMillis;
     for (const routine of dreamRoutines) {
       const id = AvalonTriggerId.make(`routine:${routine}`);
       const existing = yield* store.get(orgId, id);
       if (existing !== undefined && existing.enabled === enabled) continue;
+      config ??= yield* NodeSqliteClient.readOnly(settings(orgId));
       const schedule =
         routine === "dream"
           ? { type: "fixed_time" as const, timeOfDay: config.dream }
@@ -987,9 +1009,10 @@ const make = Effect.gen(function* () {
   const drain = Effect.fn("DreamRunner.drain")(
     function* (orgId: AvalonOrgId) {
       yield* recoverStale(orgId);
-      const config = yield* settings(orgId);
-      const limited = yield* agentWorkLimits;
       const pending = yield* inbox.listPending(orgId, DREAM_DRAIN_LIMIT, dreamRoutines);
+      if (pending.length === 0) return;
+      const config = yield* NodeSqliteClient.readOnly(settings(orgId));
+      const limited = yield* agentWorkLimits;
       for (const fire of pending.toSorted(
         (a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt) || (a.fireId < b.fireId ? -1 : 1),
       )) {
@@ -1002,9 +1025,11 @@ const make = Effect.gen(function* () {
         }
         const { ownerDate, cutoff, full } = window;
         const now = yield* Clock.currentTimeMillis;
-        const [previous] = yield* sql<{ status: string; endedAt: number | null; branch: string }>`
-          SELECT status, ended_at AS "endedAt", branch FROM avalon_dream_runs
-          WHERE org_id = ${orgId} AND owner_date = ${ownerDate}`;
+        const [previous] = yield* NodeSqliteClient.readOnly(
+          sql<{ status: string; endedAt: number | null; branch: string }>`
+            SELECT status, ended_at AS "endedAt", branch FROM avalon_dream_runs
+            WHERE org_id = ${orgId} AND owner_date = ${ownerDate}`,
+        );
         // Landing commits before inbox consumption, so a restart can deliver a finished night.
         if (previous?.status === "succeeded") {
           yield* consume(fire.fireId);
@@ -1030,7 +1055,11 @@ const make = Effect.gen(function* () {
           now < previous.endedAt + DREAM_RETRY_AFTER_MS
         )
           continue;
-        if (yield* isOrgPaused(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql)))
+        if (
+          yield* NodeSqliteClient.readOnly(
+            isOrgPaused(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+          )
+        )
           continue;
         if (!DREAM_RUNS_ON_A_SPENT_BUDGET && !(yield* budget.admit(orgId, "P4")).allowed) continue;
         const outcome = yield* run(orgId, { full, ownerDate }, "scheduled");
@@ -1045,10 +1074,12 @@ const make = Effect.gen(function* () {
     yield* ticks.register(
       "avalon-dreams",
       Effect.gen(function* () {
-        // Scheduler maintenance scans organizations; all work below stays org-scoped.
-        const orgs = yield* sql<{
-          orgId: string;
-        }>`SELECT DISTINCT org_id AS "orgId" FROM avalon_leads ORDER BY org_id`;
+        // Scheduler maintenance scans organizations read-only first; writes happen only when work is due.
+        const orgs = yield* NodeSqliteClient.readOnly(
+          sql<{
+            orgId: string;
+          }>`SELECT DISTINCT org_id AS "orgId" FROM avalon_leads ORDER BY org_id`,
+        );
         for (const row of orgs) {
           const orgId = AvalonOrgId.make(row.orgId);
           yield* Effect.gen(function* () {

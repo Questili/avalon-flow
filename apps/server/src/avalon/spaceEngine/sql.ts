@@ -2361,16 +2361,41 @@ export class Query {
         : fields.flatMap(({ phone, gate }) =>
             phone === undefined ? [] : [`(${joined([ringsIn(phone, this.bind(digits)), gate])})`],
           );
+    const alwaysOpen: Array<number> = [];
+    const byGate = new Map<string, Array<number>>();
+    for (const { number, gate } of fields) {
+      if (gate === undefined) alwaysOpen.push(number);
+      else {
+        let nums = byGate.get(gate);
+        if (!nums) byGate.set(gate, (nums = []));
+        nums.push(number);
+      }
+    }
+    const allFieldNumbers = fields.map((f) => f.number);
     const written = (word: string) => {
-      const w = this.alias();
-      const open = fields.map(({ number, gate }) =>
-        gate === undefined
-          ? `${w}.field = ${this.bind(number)}`
-          : `(${w}.field = ${this.bind(number)} AND ${gate})`,
-      );
-      const correlated = fields.some((f) => f.gate !== undefined);
-      const hits = `SELECT ${w}.rid FROM avalon_engine_words f JOIN avalon_engine_words_of ${w} ON ${w}.word_id = f.rowid WHERE avalon_engine_words MATCH ${this.bind(`"${word}"*`)} AND ${w}.kind = ${this.bind(this.names.kind(kind))} AND (${open.join(" OR ")})`;
-      return correlated ? `EXISTS (${hits} AND ${w}.rid = ${a}.rid)` : `${a}.rid IN (${hits})`;
+      const boundWord = this.bind(`"${word}"*`);
+      const boundKind = this.bind(this.names.kind(kind));
+      const ftsIn = (nums: ReadonlyArray<number>) => {
+        const w = this.alias();
+        const filter =
+          nums.length === 1
+            ? `${w}.field = ${this.bind(nums[0]!)}`
+            : `${w}.field IN (${nums.map((n) => this.bind(n)).join(", ")})`;
+        return `${a}.rid IN (SELECT ${w}.rid FROM avalon_engine_words f JOIN avalon_engine_words_of ${w} ON ${w}.word_id = f.rowid WHERE avalon_engine_words MATCH ${boundWord} AND ${w}.kind = ${boundKind} AND ${filter})`;
+      };
+      if (byGate.size === 0) return ftsIn(alwaysOpen);
+      const only = [...byGate.entries()][0];
+      if (alwaysOpen.length === 0 && byGate.size === 1 && only !== undefined) {
+        const [gate, nums] = only;
+        return `(${ftsIn(nums)} AND COALESCE(${gate}, 0))`;
+      }
+      // Keep FTS5 uncorrelated so SQLite runs MATCH once per word/gate instead of once per row.
+      const branches: Array<string> = [];
+      if (alwaysOpen.length > 0) branches.push(ftsIn(alwaysOpen));
+      for (const [gate, nums] of byGate) {
+        branches.push(`(COALESCE(${gate}, 0) AND ${ftsIn(nums)})`);
+      }
+      return `(${ftsIn(allFieldNumbers)} AND (${branches.join(" OR ")}))`;
     };
     const worded = words.map((word) => {
       const ways = [

@@ -1471,3 +1471,60 @@ it.effect(
       }),
     ),
 );
+
+it.effect("commitWakeup rolls back memory slots atomically if recording outside labels fails", () =>
+  withWriterEnv(({ memory, writer, sql }) =>
+    Effect.gen(function* () {
+      const itemId = "clm-atomic-outside";
+      const path = `claims/${itemId}.md`;
+      const outsideSource = "mail:vendor@example.com";
+
+      // Abort any insert into avalon_memory_labels for this item to simulate a failure/crash
+      // between slot writes and outside-label persistence.
+      yield* sql.unsafe(`CREATE TEMP TRIGGER fail_outside_label_insert
+          BEFORE INSERT ON avalon_memory_labels
+          WHEN NEW.item_id = '${itemId}'
+          BEGIN
+            SELECT RAISE(ABORT, 'simulated outside label failure');
+          END`);
+
+      yield* writer.stage(orgA, "w-atomic-fail", {
+        path,
+        content: claimMd({ id: itemId, title: "Outside vendor quote" }),
+        sourceEventId: "ev-1",
+        outsideSource,
+      });
+
+      const exit = yield* Effect.exit(writer.commitWakeup(orgA, "w-atomic-fail", "completed"));
+      expect(exit._tag).toBe("Failure");
+
+      // Atomic rollback: the memory slot must NOT be persisted without its outside label.
+      const [slotRow] = yield* sql<{ path: string }>`SELECT path FROM avalon_memory_slots
+          WHERE org_id = ${orgA} AND path = ${path}`;
+      expect(slotRow).toBeUndefined();
+      const [labelRow] = yield* sql<{ outsideSource: string | null }>`
+          SELECT outside_source AS "outsideSource" FROM avalon_memory_labels
+          WHERE org_id = ${orgA} AND item_id = ${itemId}`;
+      expect(labelRow).toBeUndefined();
+      expect((yield* memory.query(orgA, {})).some((item) => item.id === itemId)).toBe(false);
+
+      // Once the trigger is removed, committing persists both the slot and the outside label.
+      yield* sql.unsafe(`DROP TRIGGER fail_outside_label_insert`);
+      yield* writer.stage(orgA, "w-atomic-ok", {
+        path,
+        content: claimMd({ id: itemId, title: "Outside vendor quote" }),
+        sourceEventId: "ev-1",
+        outsideSource,
+      });
+      yield* writer.commitWakeup(orgA, "w-atomic-ok", "completed");
+
+      const [savedSlot] = yield* sql<{ path: string }>`SELECT path FROM avalon_memory_slots
+          WHERE org_id = ${orgA} AND path = ${path}`;
+      expect(savedSlot?.path).toBe(path);
+      const [savedLabel] = yield* sql<{ outsideSource: string | null }>`
+          SELECT outside_source AS "outsideSource" FROM avalon_memory_labels
+          WHERE org_id = ${orgA} AND item_id = ${itemId}`;
+      expect(savedLabel?.outsideSource).toBe(outsideSource);
+    }),
+  ),
+);

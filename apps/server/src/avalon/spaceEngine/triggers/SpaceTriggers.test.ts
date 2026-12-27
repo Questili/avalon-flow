@@ -2193,4 +2193,66 @@ describe("SpaceTriggers", () => {
         assert.strictEqual(removed.state, "removed");
       }).pipe(Effect.provide(baseLayer)),
   );
+
+  it.effect(
+    "create deduplicates double-taps per maker/name/sourceEvent without colliding across owners or distinct requests",
+    () =>
+      Effect.gen(function* () {
+        yield* seedCompany();
+        const sql = yield* SqlClient.SqlClient;
+        const triggers = yield* SpaceTriggers.SpaceTriggers;
+        const coOwner = AvalonPersonId.make("mira");
+        const coOwnerChat = AvalonChatId.make("chat-mira-direct");
+        const at = `${DAY_1}T00:00:00.000Z`;
+        yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES (${coOwner}, ${orgId}, 'mira', 'Mira', ${at}, 'co_owner')`;
+        yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, direct_key, title, last_seq, created_at)
+          VALUES (${coOwnerChat}, ${orgId}, 'direct', ${directKey(coOwner, lead)}, 'Chief', 0, ${at})`;
+        yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+          VALUES ('m-mira-own', ${orgId}, ${coOwnerChat}, 'person', ${coOwner}, 'owner', ${at})`;
+        yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+          VALUES ('m-lead-mira', ${orgId}, ${coOwnerChat}, 'agent', ${lead}, 'member', ${at})`;
+
+        const spec = {
+          orgId,
+          space: "loans",
+          when: { _tag: "added" as const, kind: "loans" },
+          action: { _tag: "agent_turn" as const, agentId: lead, say: "Review the new loan." },
+          sourceEvent: "wake-double-tap",
+        };
+
+        // Sequential and concurrent double-taps from the same owner + sourceEvent deduplicate.
+        const [first, second] = yield* Effect.all(
+          [triggers.create(as(rhea), spec), triggers.create(as(rhea), spec)],
+          { concurrency: "unbounded" },
+        );
+        const third = yield* triggers.create(as(rhea), spec);
+        assert.strictEqual(second.triggerId, first.triggerId);
+        assert.strictEqual(third.triggerId, first.triggerId);
+        assert.strictEqual(first.madeBy.id, rhea);
+
+        // A second owner requesting the identical agent_turn gets their own trigger (routes to their direct chat).
+        const byCoOwner = yield* triggers.create(as(coOwner), spec);
+        assert.notStrictEqual(byCoOwner.triggerId, first.triggerId);
+        assert.strictEqual(byCoOwner.madeBy.id, coOwner);
+
+        // A distinct originating request (sourceEvent) from the same owner does not collide.
+        const distinctRequest = yield* triggers.create(as(rhea), {
+          ...spec,
+          sourceEvent: "wake-second-request",
+        });
+        assert.notStrictEqual(distinctRequest.triggerId, first.triggerId);
+
+        // A distinct name from the same owner does not collide.
+        const distinctName = yield* triggers.create(as(rhea), {
+          ...spec,
+          name: "Second review rule",
+        });
+        assert.notStrictEqual(distinctName.triggerId, first.triggerId);
+
+        const listed = yield* triggers.list(as(rhea), { orgId, space: "loans" });
+        const manual = listed.triggers.filter((one) => one.part === undefined);
+        assert.lengthOf(manual, 4);
+      }).pipe(Effect.provide(baseLayer)),
+  );
 });

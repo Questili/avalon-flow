@@ -244,6 +244,7 @@ import BillMailVerdicts from "./migrations/K330_BillMailVerdicts.ts";
 import FilesShaIndex from "./migrations/K331_FilesShaIndex.ts";
 import PushFreshness from "./migrations/K332_PushFreshness.ts";
 import RepeatSource from "./migrations/K333_RepeatSource.ts";
+import HotEngineIndexes from "./migrations/K334_HotEngineIndexes.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -591,6 +592,7 @@ const migrations = {
   "331_FilesShaIndex": FilesShaIndex,
   "332_PushFreshness": PushFreshness,
   "333_RepeatSource": RepeatSource,
+  "334_HotEngineIndexes": HotEngineIndexes,
 };
 export const avalonMigrationLoader = Migrator.fromRecord(migrations);
 

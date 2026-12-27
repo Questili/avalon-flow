@@ -4,12 +4,15 @@ import * as NodePath from "node:path";
 
 import { assert, describe } from "@effect/vitest";
 import { AvalonChatId, STORED_ID } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as TestClock from "effect/testing/TestClock";
 
 import { addRecord, openStudio } from "../access/studio.testkit.ts";
 import { createAttachmentId, resolveAttachmentPathById } from "../../attachmentStore.ts";
 import { OUTSIDE_REFUSAL } from "../lead/OutsideContent.ts";
+import { withBlobRefGuard } from "../storage/BlobRefs.ts";
 import { ASK_OWNER, type FilesActor } from "./AvalonFiles.ts";
 import { isBlobCopy } from "./stored.ts";
 import {
@@ -806,5 +809,42 @@ describe("AvalonFiles", () => {
       yield* sql`UPDATE avalon_docs SET state = 'open' WHERE record_id = 'd1'`;
       yield* files.syncDocs(orgId);
       assert.strictEqual(yield* textAt("Company/Go-live plan.md"), "# Go live");
+    }));
+
+  test("sweep does not stall concurrent uploads behind a 64-permit refGuard lock", () =>
+    Effect.gen(function* () {
+      const { files, roleOf, upload, textOf } = yield* setup;
+      const blobs = files.own.blobs;
+      const company = yield* roleOf("company");
+
+      // Plant an aged unreferenced blob so sweep actually executes the unlink-batch path.
+      const orphan = yield* blobs.put(new TextEncoder().encode("aged-orphan-blob"));
+      const orphanPath = yield* blobs.pathFor(orphan.sha256);
+      NodeFS.utimesSync(orphanPath, 0, 0);
+
+      const entered = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+
+      // Hold a long-running guarded upload open so any stop-the-world 64-permit sweep would stall.
+      const slowGuard = yield* withBlobRefGuard(
+        Effect.gen(function* () {
+          yield* Deferred.succeed(entered, undefined);
+          yield* Deferred.await(release);
+        }),
+      ).pipe(Effect.forkChild);
+      yield* Deferred.await(entered);
+
+      // Run sweep and a concurrent upload while the first guarded upload is still in flight.
+      const sweepFiber = yield* files.sweep(orgId).pipe(Effect.forkChild);
+      const concurrent = yield* upload(owner, company, "Concurrent.txt", "never stalled");
+      yield* Fiber.join(sweepFiber);
+
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(slowGuard);
+
+      assert.strictEqual(yield* textOf(concurrent.id), "never stalled");
+      // Once the slow upload finishes, the next quiet sweep reclaims the aged orphan blob.
+      yield* files.sweep(orgId);
+      assert.isFalse(yield* blobs.has(orphan.sha256));
     }));
 });
