@@ -25,7 +25,7 @@ const { values } = NodeUtil.parseArgs({
     baseline: { type: "string" },
     out: { type: "string" },
     cases: { type: "string", multiple: true },
-    model: { type: "string", default: "claude-sonnet-5-5" },
+    model: { type: "string", default: "claude-sonnet-5-6" },
     effort: { type: "string" },
     concurrency: { type: "string", default: "8" },
     "shell-model": { type: "string", default: "claude-haiku-5-5" },
@@ -42,6 +42,14 @@ if (baseline === undefined || out === undefined || caseFiles === undefined) {
   console.error(
     "Usage: pnpm avalon:changed --baseline <run folder> --out <dir> --model <id> [--tripwire 24] [--plan]",
   );
+  process.exit(2);
+}
+if (
+  ["checkpoint.json", "results.jsonl", "run.json"].some((name) =>
+    NodeFS.existsSync(NodePath.join(out, name)),
+  )
+) {
+  console.error("A run already exists here. Use a new --out directory.");
   process.exit(2);
 }
 const tripwire = Number(values.tripwire);

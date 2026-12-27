@@ -4,7 +4,7 @@ One card a person answers (`AvalonAsks`), what its button runs, and what the age
 
 **Rules.**
 
-- `OneRecord`: one request makes one ask record and one card, however often the agent's call is retried (found by its request key whatever the ask's state); a newer ask from the same agent about the same record closes the older one in the same transaction. _Harm:_ two cards for one question, or two live cards that each act on the same thing.
+- `OneRecord`: one request makes one ask record and one card, however often the agent's call is retried (found by its request key whatever the ask's state); a newer ask from the same agent about the same record closes the older one in the same transaction only when both are addressed to the same recipient. _Harm:_ two cards for one question, or two live cards that each act on the same thing.
 - `AtMostOneRun`: a catalogue entry runs at most once per ask, under every order of the person's two devices, another person's tap, expiry, withdrawal, replacement, a restart and the record changing. _Harm:_ a bill recorded or mail sent twice.
 - `ExactlyOneOutcome`: every ending but a dismissal is written once for the asker, in the ending's own transaction (for a confirmed mail, the transaction in which its send settles), and the asker's turn takes it exactly once, also across a restart; no other agent is told instead. A card Avalon asks for itself tells no agent. _Harm:_ an agent that never learns the answer, learns it twice, or the wrong agent acting on it.
 - `WhoMayAnswer`: a personal ask is answered only by its person, never removed, and a protected one only while that person decides it. An ask addressed to the owner level is answered by whoever is owner level, or, for the books, by a member holding that handover (never company mail), and the outcome records who. Both are read from the live role table at the tap; words and reactions decide nothing protected. Nobody who may not answer an ask reads its content, by id or through the asking chat's line. _Harm:_ a demoted or removed person, or a teammate in the group, moving money; a private question read by the group.
@@ -16,7 +16,7 @@ One card a person answers (`AvalonAsks`), what its button runs, and what the age
 - `DismissedStaysQuiet`: what a person dismissed, the same agent does not ask them again for seven days. _Harm:_ the card they closed coming straight back.
 - `AlwaysEnds`, `OutcomeArrives`, `PromisedDefaultHonoured` (liveness, weak fairness on the clock, the host starting again, the sweep, a send settling and the outbox): every open ask ends, at the latest by expiry seven days after its due day; every ending that has an agent to tell reaches it; a default promised by the old questions is still taken. _Harm:_ asks open forever, answers that never come back.
 
-**Bound.** Two asks, by Finance or by Avalon itself (the first to Meera, a co-owner, or to the owner level, from the team chat in quiet hours; the second to anyone, from their own chat), each plain, with a protected entry (a duplicate bill's Keep new, or a company mail's Confirm) or with an ordinary one (a Space change); or a legacy question with a promised default instead of the first. Two devices, three people, the clock to expiry, and one trouble: a restart, a role change (demoted, promoted, removed, or handed the books), a record edit, or the same bill arriving again. 532,882 states; all thirteen rules in 118 s, `--rules invariants` in 14 s. `--variants`: 36/36 caught in 80 s. `--bound wide` (two troubles, a second asker) was not run on this version.
+**Bound.** Two asks, by Finance or by Avalon itself (the first to Meera, a co-owner, or to the owner level, from the team chat in quiet hours; the second to anyone, from their own chat), each plain, with a protected entry (a duplicate bill's Keep new, or a company mail's Confirm) or with an ordinary one (a Space change); or a legacy question with a promised default instead of the first. Two devices, three people, the clock to expiry, and one trouble: a restart, a role change (demoted, promoted, removed, or handed the books), a record edit, or the same bill arriving again. 630,372 states; all thirteen rules in 158 s. `--variants`: 37/37 caught in 68 s. `--bound wide` (two troubles, a second asker) was not run on this version.
 
 **Model choices.**
 
@@ -49,5 +49,7 @@ One card a person answers (`AvalonAsks`), what its button runs, and what the age
 - `apps/server/src/avalon/connections/ConnectionsService.ts` (`sendAsk` and `interruptedSends`: a confirmed mail's settle and telling)
 
 A duplicate bill's Keep new is `answerDuplicate` in `bills/bills.ts`: read, but not listed, since most of that file is not about asks.
+
+Recipient scoping models the intended replacement rule; the server query at the commit below did not yet check the recipient.
 
 Confirmed on 2026-12-25 against `4e7143e3ba8` with the send fix of `fix/avalon-models-true-again`, by reading every covered file against every action.

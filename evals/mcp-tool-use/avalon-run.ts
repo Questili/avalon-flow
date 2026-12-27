@@ -99,7 +99,7 @@ export const dryRun = Effect.fnUntraced(function* (
       concurrency: flags.concurrency,
       shape: ASSUMED_SHAPE,
     };
-    const rows = (["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"] as const).map(
+    const rows = (["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"] as const).map(
       (model) => estimate(model, Runner.PRICES[model], sizes, options),
     );
     process.stdout.write(`${estimateTable(rows, ASSUMED_SHAPE)}\n`);

@@ -70,6 +70,7 @@ import {
 import * as Margin from "./margin.ts";
 import * as Gate from "./gate.ts";
 import * as AvalonRun from "./avalon-run.ts";
+import { CaseKind, runCheckpointed, type ResultRow } from "./avalon-checkpoint.ts";
 import { casePattern, matchesPattern, plainQuotes } from "./pattern.ts";
 import { AvalonSeat, avalonSeatOf } from "./avalon-seat.ts";
 import { rubricJudge, Rubric } from "./rubric.ts";
@@ -426,7 +427,7 @@ const McpToolUseWorld = Schema.StructWithRest(
 export const McpToolUseCase = Schema.Struct({
   id: Schema.String,
   area: Schema.String,
-  kind: Schema.Literals(["bad", "guard", "control"]),
+  kind: CaseKind,
   pattern: Schema.String,
   experience: Schema.String,
   rule: Schema.optional(Schema.String),
@@ -3722,24 +3723,6 @@ export const modelRequests = (row: {
   return Math.max(...calls.map((call) => call.step)) + 1 + (row.stopReason === "end_turn" ? 1 : 0);
 };
 
-type ResultRow = Pick<McpToolUseCase, "id" | "kind" | "pattern"> & {
-  readonly role: string;
-  readonly pass: boolean;
-  /** Passed, but some check only within margin. */
-  readonly withinMargin?: boolean;
-  /** `max_steps` when the step limit ended the turn. */
-  readonly stopReason?: string;
-  readonly modelCalls?: number;
-  readonly noopCalls?: number;
-  /** Set when the sample could not run to the end, even after retries. It is not graded. */
-  readonly error?: string;
-  readonly usage: Usage;
-  readonly shellUsage: Usage;
-  readonly latencyMs?: number;
-  /** Avalon tools the sample called that its case has no mock for. */
-  readonly unmocked?: ReadonlyArray<string>;
-};
-
 /** The share of samples that passed. Samples that errored are left out: NaN if all did. */
 const passRate = (
   rows: ReadonlyArray<{ readonly pass: boolean; readonly error?: string | undefined }>,
@@ -3882,6 +3865,7 @@ const Flags = Schema.Struct({
   "avalon-layout": Schema.Literals(SessionWire.AVALON_LAYOUTS),
   "avalon-placement": Schema.optional(Schema.Literals(SessionWire.AVALON_PLACEMENTS)),
   "dry-run": Schema.Boolean,
+  resume: Schema.Boolean,
   estimate: Schema.Boolean,
   "first-per-area": Schema.Boolean,
   "stop-on-regression": Schema.Boolean,
@@ -3909,7 +3893,7 @@ const string = { type: "string" } as const;
 const main = Effect.gen(function* () {
   const { values } = NodeUtil.parseArgs({
     options: {
-      model: { ...string, default: "claude-sonnet-5-5" },
+      model: { ...string, default: "claude-sonnet-5-6" },
       template: string,
       cases: { ...string, multiple: true },
       out: string,
@@ -3935,6 +3919,7 @@ const main = Effect.gen(function* () {
       "avalon-placement": string,
       help: { type: "boolean" },
       "dry-run": { type: "boolean", default: false },
+      resume: { type: "boolean", default: false },
       // Prices the selected cases from the requests a dry run builds, then exits. No model call.
       estimate: { type: "boolean", default: false },
       // Keeps the first case of each area: the smallest run that touches every group.
@@ -3949,7 +3934,8 @@ const main = Effect.gen(function* () {
   });
   if (values.help) {
     process.stdout.write(
-      "Usage: node mcp-tool-use/run.ts [--model <id>] [--cases <file>] [--out <dir>]\n" +
+      "Usage: node mcp-tool-use/run.ts [--model <id>] [--cases <file>] [--out <dir>] [--resume]\n" +
+        "  --resume  Continue the same interrupted run in --out without resampling completed rows.\n" +
         "  --avalon-placement <system|first_block>  Placement for Claude Avalon Flow conversations (default: first_block). " +
         "Works with both Avalon Flow layouts; non-Claude models are unchanged.\n",
     );
@@ -4199,7 +4185,6 @@ const main = Effect.gen(function* () {
     baselineDir === undefined ? flags.baseline : path.join(baselineDir, "results.jsonl");
   const previous =
     baselineResults === undefined ? [] : yield* readNdjson(baselineResults, decodeBaselineRow);
-  const baselineTallies = Gate.tallies(previous);
   const baseline = new Map(
     groups(previous, (row) => row.id)
       .map(([id, r]) => [id, passRate(r)] as const)
@@ -4325,60 +4310,12 @@ const main = Effect.gen(function* () {
           };
         },
       }),
-      Effect.tap((row) =>
-        Effect.log(
-          `${row.id}: ${"error" in row ? "ERROR" : Margin.STATE_LABEL[Margin.rowState(row)]}`,
-        ),
-      ),
     );
   });
-  // Without --samples or --top-up, a case whose 2 samples disagree gets a 3rd to settle it.
-  const runCase = Effect.fn("evaluateMcpToolUse.runCase")(function* (testCase: McpToolUseCase) {
-    const runMany = (count: number) =>
-      Effect.forEach(
-        Array.from({ length: count }, () => testCase),
-        runOne,
-        { concurrency: "unbounded" },
-      );
-    const first = yield* runMany(manifest.samples);
-    if (topUp !== undefined)
-      return Gate.needsTopUp(Gate.tally(first), baselineTallies.get(testCase.id))
-        ? [...first, ...(yield* runMany(topUp - first.length))]
-        : first;
-    const split = flags.samples === undefined && new Set(first.map((row) => row.pass)).size > 1;
-    return split ? [...first, yield* runOne(testCase)] : first;
-  });
-  // --stop-on-regression runs cases that passed in the baseline first and stops once more than
-  // --regression-budget of them fail, so a copy change that breaks passing cases fails fast.
-  // A budget lets a quirky model miss a case or two without ending the run.
-  const stopEarly = flags["stop-on-regression"];
-  const budget = flags["regression-budget"] ?? 0;
-  const ordered = stopEarly
-    ? selected.toSorted((a, b) => Number(passedBefore(b.id)) - Number(passedBefore(a.id)))
-    : selected;
-  const rows: Array<Effect.Success<ReturnType<typeof runOne>>> = [];
-  const regressions: Array<string> = [];
-  yield* Effect.forEach(
-    ordered,
-    (testCase) =>
-      runCase(testCase).pipe(
-        Effect.flatMap((caseRows) => {
-          rows.push(...caseRows);
-          // A case whose samples all errored has no rate, so it is no regression either.
-          // Moving from pass to pass within margin is no regression; failing is.
-          if (
-            !stopEarly ||
-            !passedBefore(testCase.id) ||
-            Margin.rowsState(caseRows, testCase.margin) !== "fail"
-          ) {
-            return Effect.void;
-          }
-          regressions.push(testCase.id);
-          return regressions.length > budget ? Effect.fail(testCase.id) : Effect.void;
-        }),
-      ),
-    { concurrency: flags.concurrency, discard: true },
-  ).pipe(Effect.ignore);
+  const { rows, regressions, budget } = yield* runCheckpointed(
+    { out, manifest, flags, selected, previous, passedBefore },
+    runOne,
+  );
   const samples =
     topUp !== undefined && topUp > manifest.samples
       ? `${manifest.samples} (topped up to ${topUp} when split)`
@@ -4408,9 +4345,6 @@ const main = Effect.gen(function* () {
     },
     flags.baseline === undefined ? undefined : baseline,
   );
-  yield* fs.makeDirectory(out, { recursive: true });
-  const lines = yield* Effect.forEach(rows, (row) => encodeJson(row));
-  yield* fs.writeFileString(path.join(out, "results.jsonl"), `${lines.join("\n")}\n`);
   yield* fs.writeFileString(path.join(out, "summary.md"), summary);
   yield* fs.writeFileString(path.join(out, "run.json"), `${yield* encodeJson(manifest)}\n`);
   yield* Effect.log(`Wrote ${rows.length} samples to ${out}.\n\n${summary}`);

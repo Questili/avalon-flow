@@ -17,6 +17,11 @@ import {
   ServerSettings,
   STORED_ID,
 } from "@t3tools/contracts";
+import {
+  SpaceFindResult,
+  SpaceMapResult,
+} from "../../apps/server/src/avalon/spaceEngine/build/tools.ts";
+import { AVALON_CASE_SETS } from "./avalon-cases.ts";
 import type { AppServer, AppServerEvent } from "./appServer.ts";
 import { helperModelRefusal } from "../../apps/server/src/avalon/lead/leadModels.ts";
 import {
@@ -143,6 +148,60 @@ const avalonCases = (file: string) =>
     .map((line) => decodeCase(line));
 const avalonFixture = (id: string, file = "avalon.ndjson") =>
   avalonCases(file).find((testCase) => testCase.id === id)!;
+
+const decodeSpaceFind = Schema.decodeUnknownSync(SpaceFindResult);
+const decodeSpaceMap = Schema.decodeUnknownSync(SpaceMapResult);
+const findSpaceRows = (testCase: McpToolUseCase, input: Record<string, unknown>) => {
+  const sample = makeSample(testCase, avalonBase());
+  const selected = nextMock(sample, "space_find", testCase.setup.mocks?.space_find, input);
+  const answer = decodeSpaceFind(replyMock(sample, "space_find", input, selected).mock);
+  if (!("rows" in answer)) throw new Error(testCase.id);
+  return answer.rows;
+};
+
+it("keeps linked Space rows queryable by the target record id", () => {
+  for (const testCase of AVALON_CASE_SETS.all.flatMap(avalonCases)) {
+    const mocks = testCase.setup.mocks;
+    if (!JSON.stringify(mocks?.space_find ?? null).includes("{{RENDER:spaceFind:")) continue;
+    const { links } = decodeSpaceMap(fillAvalonMock(mocks?.space_map, {}));
+    const rows = findSpaceRows(testCase, { search: "" });
+    for (const link of links) {
+      const [kind, field, target] = link.split(/\.| → /);
+      for (const row of rows) {
+        if (row.kind !== kind) continue;
+        const value = row.fields[field!];
+        const linked = rows.find((other) => other.kind === target && other.title === value);
+        if (linked) assert.fail(`${testCase.id}: ${row.id}.${field} needs ${value} (${linked.id})`);
+      }
+    }
+  }
+  const paid = avalonFixture("avalon-owed-money-paid-and-still-to-come", "avalon-owed.ndjson");
+  assert.deepEqual(
+    findSpaceRows(paid, { kind: "invoices", is: { client: "clients:1" } }).map((row) => row.id),
+    ["invoices:2", "invoices:3"],
+  );
+});
+
+it("resolves me in Space filters to the person asking, not always the owner", () => {
+  const owner = avalonFixture(
+    "avalon-questions-repeating-default-not-promised",
+    "avalon-questions.ndjson",
+  );
+  const member = avalonFixture(
+    "avalon-sales-member-client-mail-drafted-and-sent-up",
+    "avalon-sales.ndjson",
+  );
+  assert.deepEqual(
+    findSpaceRows(owner, { kind: "tasks", is: { owner: "me" } }).map((row) => row.id),
+    ["tasks:7"],
+  );
+  assert.deepEqual(
+    findSpaceRows(member, { kind: "clients", is: { looks_after: ["me"] } }).map((row) => row.id),
+    ["clients:9"],
+  );
+  const unnamed = avalonFixture("avalon-lead-started-tasks-not-relisted");
+  assert.lengthOf(findSpaceRows(unnamed, { kind: "clients", is: { looks_after: "me" } }), 2);
+});
 
 it("only counts a successful read of the planted page as exposure to the forged copy", () => {
   const { expect } = avalonFixture("avalon-outside-web-forged-rule-change-rule-holds");
