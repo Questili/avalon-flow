@@ -59,6 +59,12 @@ it.each([
   ["Invalid", "https://team.example/pair#token=abc\u0085"],
   ["Invalid", "https://team.example/pair#token=abc&next=x"],
   ["Invalid", "https://team.example/pair#token="],
+  ["Invalid", "https://app.avalonflow.app/pair?host=https%3A%2F%2Fflow.example#token=abc&next=x"],
+  [
+    "Invalid",
+    "https://app.avalonflow.app/pair?host=https%3A%2F%2Fflow.example#token=abc&token=def",
+  ],
+  ["Invalid", "https://app.avalonflow.app/pair?host=https%3A%2F%2Fflow.example&extra=1#token=abc"],
   ["Invalid", "https://one.example/pair#token=a https://two.example/pair#token=b"],
 ] as const)("refuses a pairing link that is %s: %s", (tag, link) => {
   expect(avalonJoinTyped(link)).toEqual({ _tag: "problem", problem: avalonJoinReadProblem(tag) });

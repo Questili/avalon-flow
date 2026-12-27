@@ -33,10 +33,38 @@ function readOtherPairingLink(text: string): AvalonPairingLinkRead {
   return read._tag === "NotALink" ? { _tag: "Invalid" } : read;
 }
 
+const HOSTED_HASH_TOKEN = /^#token=[^&#]+$/;
+const SPACE_OR_CONTROL = /[\s\u0000-\u001f\u007f-\u009f]/;
+
+/** A hosted `/pair?host=…` link carries only `host`, optional `label`, and one `token`. */
+function isValidHostedPairingUrl(text: string): boolean {
+  if (SPACE_OR_CONTROL.test(text) || !URL.canParse(text)) return false;
+  const url = new URL(text);
+  if (
+    url.protocol !== "https:" ||
+    url.username !== "" ||
+    url.password !== "" ||
+    url.pathname !== "/pair"
+  ) {
+    return false;
+  }
+  const keys = [...url.searchParams.keys()];
+  if (keys.some((key) => key !== "host" && key !== "label" && key !== "token")) return false;
+  if (url.searchParams.getAll("host").length !== 1 || url.searchParams.getAll("label").length > 1) {
+    return false;
+  }
+  const queryTokens = url.searchParams.getAll("token");
+  const hasSingleHashToken = HOSTED_HASH_TOKEN.test(url.hash) && queryTokens.length === 0;
+  const hasSingleQueryToken =
+    url.hash === "" && queryTokens.length === 1 && queryTokens[0]!.length > 0;
+  if (!hasSingleHashToken && !hasSingleQueryToken) return false;
+  return readHostedPairingRequest(url) !== null;
+}
+
 function readTypedPairing(text: string): AvalonPairingLinkRead {
   const read = inspectAvalonPairingAppLink(text);
   // The hosted page's own link is also at `/pair`, and names the computer in its query.
-  const hosted = URL.canParse(text) && readHostedPairingRequest(new URL(text)) !== null;
+  const hosted = isValidHostedPairingUrl(text);
   return read._tag === "NotALink" || (read._tag === "Invalid" && hosted)
     ? readOtherPairingLink(text)
     : read;
