@@ -65,8 +65,7 @@ const ops: ReadonlyArray<readonly [string, Record<string, unknown>, string]> = [
   [
     "files_make_folder",
     { parentId: "F-1", name: "Repairs" },
-    // No tool gives an agent the id of the top of Files, so a new folder there has no parent to name.
-    "Create a Repairs folder inside Company in Files.",
+    "Create a Repairs folder at the top of Files.",
   ],
   ["files_restore", { id: "F-3" }, "Recover chain.csv from the trash."],
   ["files_trash", { id: "F-2" }, "Move spokes.csv into the trash."],

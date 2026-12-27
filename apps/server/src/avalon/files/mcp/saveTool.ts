@@ -50,7 +50,7 @@ const shared = {
 export const AvalonFilesSaveToolkit = Toolkit.make(
   Tool.make("files_make_folder", {
     ...shared,
-    description: "Create under parentId. After outside reads, add to the owner card.",
+    description: "Create under parentId (or top). After outside reads, owner card.",
     parameters: Organise.FolderInput,
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("files_rename", {

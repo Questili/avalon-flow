@@ -29,7 +29,7 @@ import { REFUSAL_WORDS } from "../refusalWords.ts";
 const recipeName = TrimmedNonEmptyString.check(Schema.isPattern(/^[a-z][a-z0-9-]{1,39}$/));
 export const DocumentInput = Schema.Struct({
   record: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(120))).annotate({
-    description: "Record id, for its own PDF: alone, or with look.",
+    description: "Record id: alone, or with look.",
   }),
   print: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(80))).annotate({
     description: "Which page.",

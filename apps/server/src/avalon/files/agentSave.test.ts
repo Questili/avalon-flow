@@ -24,6 +24,7 @@ import * as Chat from "../chat/layer.ts";
 import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import { environment as chatEnvironment } from "../chat/TaskCard.testkit.ts";
 import { AvalonAsks } from "../questions/AvalonAsks.ts";
+import { plansOf } from "../widgets/cardPlans.ts";
 import { runFilingChoice } from "../work/cardAnswers.ts";
 import { chatPeople, refusedOverFiles, sendFiles } from "./chatFiles.ts";
 import { AvalonDocRenderer } from "../gendocs/render.ts";
@@ -1951,6 +1952,30 @@ test("after outside text, files_trash and files_restore join the Files Apply car
         "pending" in ownCard ? ownCard.pending : undefined,
         "Added to the Files card. Add the other requested steps now. Nothing changes until Apply.",
       );
+
+      // A folder with no parent named joins that card, planned at the top of Files.
+      const root = (yield* files.own.rootOf(orgId)).fileId;
+      const made = yield* Organise.makeFolder(scope, { name: "Repairs" });
+      assert.isTrue("pending" in made);
+      assert.strictEqual((yield* failure(files.get(orgId, owner, made))).reason, "not_found");
+      const [ownerCard, ...others] = yield* asks.waiting(person(rhea));
+      assert.isEmpty(others);
+      const card = (yield* chat.readAsk([person(rhea)], ownerCard!.askId!)).widget;
+      const plan = (yield* plansOf(orgId, card.widgetId)).get("option-1");
+      assert.deepStrictEqual(plan?.kind === "filing" ? plan.changes : undefined, [
+        { op: "trash", id: restoreLater },
+        { op: "make", parentId: root, name: "Repairs", id: made.id },
+      ]);
+      yield* chat.act([person(rhea)], {
+        ...tap,
+        widgetId: card.widgetId,
+        revision: card.revision,
+        clientActionId: "apply-top-folder",
+      });
+      assert.include((yield* files.get(orgId, owner, made)).item, {
+        name: "Repairs",
+        parentId: root,
+      });
     }).pipe(Effect.provide(Layer.merge(identity, Layer.succeed(AvalonFiles, files))));
   }).pipe(Effect.provide(Chat.layerWithWork.pipe(Layer.provideMerge(chatEnvironment)))));
 
@@ -1984,6 +2009,23 @@ test("a shared turn organises a file for its asker and brings it back with both 
     );
     yield* Effect.gen(function* () {
       const folder = yield* Organise.makeFolder(scope, { parentId, name: "Published" });
+      assert.strictEqual((yield* files.get(orgId, member, folder)).item.parentId, parentId);
+      const root = (yield* files.own.rootOf(orgId)).fileId;
+      const top = yield* Organise.makeFolder(scope, { name: "Repairs" });
+      assert.strictEqual((yield* files.get(orgId, member, top)).item.parentId, root);
+      const listed = yield* list(scope, {});
+      assert.strictEqual(listed.folderId, root);
+      assert.include(
+        listed.items.map((item) => item.id),
+        top.id,
+      );
+      assert.strictEqual((yield* list(scope, { folderId: folder.id })).folderId, folder.id);
+      assert.strictEqual(
+        (yield* failure(
+          Organise.makeFolder(scope, { parentId: yield* roleOf("money"), name: "Mine" }),
+        )).reason,
+        "not_found",
+      );
       yield* Organise.rename(scope, { id, name: "Release.txt" });
       yield* Organise.move(scope, { id, toId: folder.id });
       const moved = (yield* files.get(orgId, member, { id })).item;

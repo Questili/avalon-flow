@@ -22,7 +22,11 @@ import * as DocItems from "./docItems.ts";
 import { AvalonFiles } from "./AvalonFiles.ts";
 import { yesNo } from "../widgets/choiceCard.ts";
 
-export const FolderInput = Schema.Struct({ parentId: AvalonFileId, name: AvalonFileName });
+export const FolderInput = Schema.Struct({
+  /** Left out: the top of Files. */
+  parentId: Schema.optional(AvalonFileId),
+  name: AvalonFileName,
+});
 export const RenameInput = Schema.Struct({ id: AvalonFileId, name: AvalonFileName });
 export const MoveInput = Schema.Struct({ id: AvalonFileId, toId: AvalonFileId });
 export const ItemInput = Schema.Struct({ id: AvalonFileId });
@@ -118,6 +122,13 @@ const hold = Effect.fn("AvalonFiles.hold")(function* (
   };
 });
 
+const parentOf = Effect.fn("AvalonFiles.parentOf")(function* (
+  orgId: AvalonOrgId,
+  input: typeof FolderInput.Type,
+) {
+  return input.parentId ?? (yield* (yield* AvalonFiles).own.rootOf(orgId)).fileId;
+});
+
 const change = <
   I extends
     | typeof ItemInput.Type
@@ -139,10 +150,10 @@ const change = <
     Effect.fnUntraced(function* (lead, input: I) {
       const actor = yield* writeActor(lead, tool, input);
       if (yield* outsideRead(lead)) {
-        if ("parentId" in input)
+        if (!("id" in input))
           return yield* hold(lead, actor, {
             op: "make",
-            parentId: input.parentId,
+            parentId: yield* parentOf(lead.orgId, input),
             name: input.name,
             id: yield* (yield* AvalonFiles).newFolderId(lead.orgId),
           });
@@ -171,7 +182,8 @@ const change = <
 export const makeFolder = change(
   "files_make_folder",
   Effect.fnUntraced(function* (org, actor, input: typeof FolderInput.Type) {
-    return yield* (yield* AvalonFiles).makeFolder(org, actor, input.parentId, input.name);
+    const parentId = yield* parentOf(org, input);
+    return yield* (yield* AvalonFiles).makeFolder(org, actor, parentId, input.name);
   }),
 );
 export const rename = change("files_rename", (org, actor, input: typeof RenameInput.Type) =>
