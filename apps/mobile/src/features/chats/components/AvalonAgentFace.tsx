@@ -234,17 +234,19 @@ function LiveFace(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels any prior gesture before settling into the new pose so old-pose cancellation never clobbers the settle animation
   useEffect(() => {
     targetRef.current = { pose, unit };
-    motionRef.current ??= createAvalonFaceMotion(seed, (gesture) => {
-      const played = playGestureNative(
-        gesture,
-        targetRef.current.pose,
-        targetRef.current.unit,
-        layers.body,
-        layers.eyes,
-      );
-      entryChannelsRef.current = played.channels;
-      return played;
-    });
+    if (motionRef.current === null) {
+      motionRef.current = createAvalonFaceMotion(seed, (gesture) => {
+        const played = playGestureNative(
+          gesture,
+          targetRef.current.pose,
+          targetRef.current.unit,
+          layers.body,
+          layers.eyes,
+        );
+        entryChannelsRef.current = played.channels;
+        return played;
+      });
+    }
     entryChannelsRef.current = undefined;
     motionRef.current.update({ moving: true, pose });
     const rest = AVALON_FACE_REST[pose];
