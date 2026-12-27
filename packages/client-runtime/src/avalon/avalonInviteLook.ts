@@ -52,3 +52,6 @@ export const AVALON_INVITE_LOOK_COPY = {
   action: msg("Join"),
   details: msg("Details"),
 } as const;
+
+/** Over an opened pairing link, on the web and on the phone. */
+export const AVALON_PAIRING_TITLE = msg("Sign in to Avalon Flow");

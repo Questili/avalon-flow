@@ -85,9 +85,10 @@ the old one; your data stays.
 Once you're in, you add your other devices yourself. Open **Your devices** (on the web, **Settings →
 Devices & sign-in**; on the phone, **Settings → Advanced → This phone → Your devices**) and choose **Link a device**.
 Avalon Flow shows a link and a QR code that work once, for 10 minutes; the host’s pairing link works once, for
-a few minutes. Scan the QR code with the new phone, or open the link in the new
-browser. Each time a device is linked, Avalon Flow tells you on Home, and your phones with
-notifications on get an alert, when phone alerts are set up for your team's Avalon Flow. If no notice
+a few minutes. Scan the QR code with the new phone, then choose **Open in the app** or
+**Continue in the browser**; or open the link in the new browser. Each time a device is linked,
+Avalon Flow tells you on Home, and your phones with notifications on get an alert, when phone
+alerts are set up for your team's Avalon Flow. If no notice
 reaches you, check **Your devices** for any you didn't add.
 
 A linked device stays signed in while you use it; one left unused for 30 days signs out, and you

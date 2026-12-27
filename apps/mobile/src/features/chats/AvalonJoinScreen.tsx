@@ -11,6 +11,7 @@ import {
   avalonJoinNeedsNewLink,
   avalonJoinPressed,
   avalonJoinTarget,
+  avalonPairingTarget,
   type AvalonJoinStanding,
   type AvalonJoinTarget,
 } from "@t3tools/client-runtime/avalon/avalonJoin";
@@ -21,6 +22,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonDevice";
 import {
   AVALON_INVITE_LOOK_COPY,
+  AVALON_PAIRING_TITLE,
   lookAtAvalonInvite,
   type AvalonInviteSeen,
 } from "@t3tools/client-runtime/avalon/avalonInviteLook";
@@ -97,6 +99,7 @@ function AvalonJoinForm(props: { readonly openedLink: string; readonly signingOu
   const focused = useIsFocused();
   const [scanning, setScanning] = useState(false);
   const target = avalonJoinTarget(text);
+  const pairing = avalonPairingTarget(text);
   /** They asked for the field again, to put another link in it. */
   const [retyping, setRetyping] = useState(false);
 
@@ -127,14 +130,14 @@ function AvalonJoinForm(props: { readonly openedLink: string; readonly signingOu
   const standingCopy = avalonJoinStandingCopy("phone");
 
   // Spending a link for someone else signs out whoever is in, so it asks by name first.
-  const askSwitch = (joinTarget: AvalonJoinTarget, environmentId: Standing["environmentId"]) => {
+  const askSwitch = (environmentId: Standing["environmentId"], onSwitch: () => void) => {
     const copy = avalonJoinSwitchCopy(readAvalonSignedInAs(environmentId), "phone");
     Dialog.alert(
       m(copy.title),
       m(copy.detail),
       [
         { text: m(standingCopy.cancel), style: "cancel" },
-        { text: m(copy.action), style: "destructive", onPress: () => void redeem(joinTarget) },
+        { text: m(copy.action), style: "destructive", onPress: onSwitch },
       ],
       { cancelable: true },
     );
@@ -148,6 +151,7 @@ function AvalonJoinForm(props: { readonly openedLink: string; readonly signingOu
     else void redeem(pressed.target);
   };
   const pair = async (pairingUrl: string) => {
+    setStanding(null);
     setProblem(null);
     setJoining(true);
     const outcome = await pairEnvironment(pairingUrl);
@@ -205,7 +209,7 @@ function AvalonJoinForm(props: { readonly openedLink: string; readonly signingOu
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
-        title={target === null ? m(AVALON_JOIN_TEAM) : ""}
+        title={target === null && pairing === null ? m(AVALON_JOIN_TEAM) : ""}
         onBack={() => navigation.goBack()}
       />
       <ScreenContent surface="screen">
@@ -230,7 +234,7 @@ function AvalonJoinForm(props: { readonly openedLink: string; readonly signingOu
                   : m(standingCopy.fullAccessTitle)
               }
               detail={
-                standing._tag === "member"
+                standing._tag === "member" || pairing !== null
                   ? m(
                       avalonJoinSwitchCopy(readAvalonSignedInAs(standing.environmentId), "phone")
                         .already,
@@ -244,11 +248,19 @@ function AvalonJoinForm(props: { readonly openedLink: string; readonly signingOu
                     label={m(standingCopy.openChats)}
                     onPress={() => openChats(standing.environmentId)}
                   />
-                  {standing._tag === "member" && target !== null ? (
+                  {pairing !== null ? (
                     <Button
                       tone="text"
                       label={m(standingCopy.signInInstead)}
-                      onPress={() => askSwitch(target, standing.environmentId)}
+                      onPress={() =>
+                        askSwitch(standing.environmentId, () => void pair(pairing.link))
+                      }
+                    />
+                  ) : standing._tag === "member" && target !== null ? (
+                    <Button
+                      tone="text"
+                      label={m(standingCopy.signInInstead)}
+                      onPress={() => askSwitch(standing.environmentId, () => void redeem(target))}
                     />
                   ) : null}
                 </View>
@@ -280,6 +292,12 @@ function AvalonJoinForm(props: { readonly openedLink: string; readonly signingOu
                   busy={joining || signingOut}
                   onJoin={() => joinInvite(target.link)}
                   onSpent={() => setProblem(AVALON_JOIN_LINK_SPENT)}
+                />
+              ) : pairing !== null ? (
+                <AvalonPairing
+                  address={pairing.address}
+                  busy={joining || signingOut}
+                  onSignIn={() => void pair(pairing.link)}
                 />
               ) : (
                 <>
@@ -357,6 +375,36 @@ function AvalonJoinForm(props: { readonly openedLink: string; readonly signingOu
           )}
         </AvalonScrollView>
       </ScreenContent>
+    </View>
+  );
+}
+
+/** A pairing link before it is spent: which Avalon Flow it signs this phone in to, and one button. */
+function AvalonPairing(props: {
+  readonly address: string;
+  readonly busy: boolean;
+  readonly onSignIn: () => void;
+}) {
+  const m = useMessages();
+  const gt = useGT();
+  return (
+    <View className="gap-6 px-2 pt-6">
+      <View className="gap-1.5">
+        <Text textRole="title" accessibilityRole="header" className="font-t3-bold text-foreground">
+          {m(AVALON_PAIRING_TITLE)}
+        </Text>
+        <Text textRole="body" className="text-foreground-muted">
+          {gt`This link signs this phone in to ${{ address: props.address }}. Continue only if you trust it.`}
+        </Text>
+      </View>
+      <Button
+        fullWidth
+        tone="primary"
+        label={gt`Sign in`}
+        loading={props.busy}
+        disabled={props.busy}
+        onPress={props.onSignIn}
+      />
     </View>
   );
 }

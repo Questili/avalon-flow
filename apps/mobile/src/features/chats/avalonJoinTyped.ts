@@ -1,5 +1,5 @@
 import { avalonJoinReadProblem } from "@t3tools/client-runtime/avalon/avalonJoin";
-import { inspectAvalonJoinLink } from "@t3tools/shared/avalonJoinLink";
+import { inspectAvalonJoinLink, inspectAvalonPairingAppLink } from "@t3tools/shared/avalonJoinLink";
 
 import { parsePairingUrl } from "../connection/pairing";
 
@@ -18,6 +18,9 @@ const CODE = /^[0-9A-Z]{6,27}$/;
 
 /** One field takes them all, so the person never has to know which they were sent. */
 export function avalonJoinTyped(text: string): AvalonJoinTyped {
+  const pairing = inspectAvalonPairingAppLink(text.trim());
+  if (pairing._tag === "Link")
+    return { _tag: "pairing", host: pairing.origin, code: pairing.token };
   const read = inspectAvalonJoinLink(text);
   if (read._tag === "Link") return { _tag: "invite", link: read.url };
   if (read._tag !== "NotALink")

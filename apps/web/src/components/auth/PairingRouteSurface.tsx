@@ -5,6 +5,11 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, Var } from "gt-react";
 import React, { startTransition, useEffect, useEffectEvent, useRef, useState } from "react";
 
+import {
+  AvalonPhonePairingActions,
+  AvalonPhonePairingGate,
+  avalonPhonePairLink,
+} from "../../avalon/AvalonPhonePairingGate";
 import { connectPairing } from "../../connection/onboarding";
 import {
   peekPairingTokenFromUrl,
@@ -47,6 +52,9 @@ export function PairingRouteSurface({
   const [errorMessage, setErrorMessage] = useState(initialErrorMessage ?? "");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const autoSubmitAttemptedRef = useRef(false);
+  const [askPhone, setAskPhone] = useState(
+    () => avalonPhonePairLink(window.location.origin, autoPairToken) !== null,
+  );
 
   const submitCredential = async (nextCredential: string) => {
     setIsSubmitting(true);
@@ -80,14 +88,17 @@ export function PairingRouteSurface({
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- strips the pairing token from the URL and submits it once when the route carries one
   useEffect(() => {
-    if (!autoPairToken || autoSubmitAttemptedRef.current) {
+    if (!autoPairToken || askPhone || autoSubmitAttemptedRef.current) {
       return;
     }
 
     autoSubmitAttemptedRef.current = true;
     stripPairingTokenFromUrl();
     autoSubmit(autoPairToken);
-  }, [autoPairToken]);
+  }, [autoPairToken, askPhone]);
+
+  if (askPhone && autoPairToken)
+    return <AvalonPhonePairingGate token={autoPairToken} onBrowser={() => setAskPhone(false)} />;
 
   return (
     <StandalonePage>
@@ -180,6 +191,7 @@ export function HostedPairingRouteSurface() {
   // Nothing is sent to the link's host until the user confirms.
   // The token stays in the URL until then: the root route picks this page from it.
   const tokenSubmittedRef = useRef(false);
+  const phoneLink = avalonPhonePairLink(origin, request?.token);
 
   const submitHostedPairingRequest = async () => {
     if (!request) {
@@ -262,7 +274,12 @@ export function HostedPairingRouteSurface() {
       ) : null}
 
       <div className="mt-6 flex flex-wrap gap-2">
-        {status === "confirm" ? (
+        {status === "confirm" && phoneLink !== null ? (
+          <AvalonPhonePairingActions
+            href={phoneLink}
+            onBrowser={() => void submitHostedPairingRequest()}
+          />
+        ) : status === "confirm" ? (
           <>
             <Button size="sm" onClick={() => void submitHostedPairingRequest()}>
               <T>Connect workspace</T>

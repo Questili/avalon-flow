@@ -3,8 +3,10 @@ import { expect, it } from "vite-plus/test";
 import {
   buildAvalonJoinAppLink,
   inspectAvalonJoinLink,
+  inspectAvalonPairingAppLink,
   avalonJoinFragmentAsQuery,
   avalonJoinOpenInAppLink,
+  avalonPairOpenInAppLink,
   readAvalonJoinLink,
   resolveAvalonInviteTarget,
 } from "./avalonJoinLink.ts";
@@ -176,4 +178,77 @@ it.each([
   `https://user@app.avalonflow.app/kin/join#link=${encodeURIComponent("https://avalon.example.com/avalon/invite#s1")}`,
 ])("does not read %s as an invite", (opened) => {
   expect(inspectAvalonJoinLink(opened, { exact: true })._tag).not.toBe("Link");
+});
+
+it("carries a pairing link to the app in the fragment and reads the same link back", () => {
+  const link = "https://avalon.example.com/pair#token=AAAABBBB2222";
+  const read = {
+    _tag: "Link",
+    url: link,
+    origin: "https://avalon.example.com",
+    token: "AAAABBBB2222",
+  };
+  expect(inspectAvalonPairingAppLink(link)).toEqual(read);
+  const opened = avalonPairOpenInAppLink("kin", link)!;
+  expect(opened).toBe(`https://app.avalonflow.app/kin/join#link=${encodeURIComponent(link)}`);
+  expect(new URL(opened).search).toBe("");
+  expect(inspectAvalonPairingAppLink(opened)).toEqual(read);
+  expect(inspectAvalonJoinLink(opened, { exact: true })._tag).toBe("Invalid");
+  expect(avalonPairOpenInAppLink("t3code-dev", link)).toBe(
+    `t3code-dev://kin/join?link=${encodeURIComponent(link)}`,
+  );
+  expect(inspectAvalonPairingAppLink(avalonPairOpenInAppLink("t3code-dev", link)!)).toEqual(read);
+  // The sign-in link of a computer on the same network has no certificate.
+  const local = "http://192.168.1.20:3773/pair#token=abc";
+  expect(inspectAvalonPairingAppLink(avalonPairOpenInAppLink("kin", local)!)).toMatchObject({
+    _tag: "Link",
+    url: local,
+  });
+});
+
+it.each([
+  ["public http", "http://team.example/pair#token=t", "Insecure"],
+  ["public http by address", "http://203.0.113.7/pair#token=t", "Insecure"],
+  ["userinfo", "https://user@team.example/pair#token=t", "Invalid"],
+  ["empty userinfo", "https://@team.example/pair#token=t", "Invalid"],
+  ["a normalized path", "https://team.example/other/../pair#token=t", "Invalid"],
+  ["a path that normalizes elsewhere", "https://team.example/pair/../x#token=t", "Invalid"],
+  ["a deeper path", "https://team.example/pair/x#token=t", "Invalid"],
+  ["no token name", "https://team.example/pair#s1", "Invalid"],
+  ["an empty token", "https://team.example/pair#token=", "Invalid"],
+  ["no fragment", "https://team.example/pair", "Invalid"],
+  ["a second fragment field", "https://team.example/pair#token=t&next=x", "Invalid"],
+  ["an escaped token", "https://team.example/pair#token=%0a", "Invalid"],
+  ["a query", "https://team.example/pair?host=evil.example#token=t", "Invalid"],
+  ["a token in the query", "https://team.example/pair?token=t", "Invalid"],
+  ["a trailing newline", "https://team.example/pair#token=t\n", "Invalid"],
+  ["a control character", "https://team.example/pair#token=t\u0085", "Invalid"],
+  ["another scheme", "javascript:alert(1)//https://team.example/pair#token=t", "Invalid"],
+])("refuses a pairing link with %s, and one carried to the app", (_case, link, tag) => {
+  expect(inspectAvalonPairingAppLink(link)._tag).not.toBe("Link");
+  expect(
+    inspectAvalonPairingAppLink(
+      `https://app.avalonflow.app/kin/join#${new URLSearchParams({ link })}`,
+    )._tag,
+  ).toBe(tag);
+  expect(inspectAvalonPairingAppLink(buildAvalonJoinAppLink("t3code", link))._tag).toBe(tag);
+  expect(avalonPairOpenInAppLink("kin", link)).toBeNull();
+});
+
+it.each([
+  `https://app.avalonflow.app/kin/join?link=${encodeURIComponent("https://team.example/pair#token=t")}`,
+  `https://app.avalonflow.app/kin/join#link=${encodeURIComponent("https://team.example/pair#token=t")}&next=x`,
+  `https://app.avalonflow.app/kin/join?next=x#link=${encodeURIComponent("https://team.example/pair#token=t")}`,
+  `https://user@app.avalonflow.app/kin/join#link=${encodeURIComponent("https://team.example/pair#token=t")}`,
+  `https://evil.example/kin/join#link=${encodeURIComponent("https://team.example/pair#token=t")}`,
+  `http://app.avalonflow.app/kin/join#link=${encodeURIComponent("https://team.example/pair#token=t")}`,
+  `${buildAvalonJoinAppLink("t3code", "https://team.example/pair#token=t")}&next=x`,
+  buildAvalonJoinAppLink("other", "https://team.example/pair#token=t"),
+  buildAvalonJoinAppLink(
+    "t3code",
+    buildAvalonJoinAppLink("t3code", "https://team.example/pair#token=t"),
+  ),
+  "https://team.example/avalon/invite#org.invite.secret",
+])("does not read %s as a pairing link", (opened) => {
+  expect(inspectAvalonPairingAppLink(opened)._tag).not.toBe("Link");
 });
