@@ -95,6 +95,19 @@ export function changesBetween(was: C, now: C): Changes {
         at: `kinds.${kind}.posted`,
         say: `Records that could${before.d.posted ? "n't" : ""} be changed now could${after.d.posted ? "n't" : ""}. Make a new kind instead.`,
       });
+    if (before.d.posted) {
+      for (const [name, field] of Object.entries(after.fields)) {
+        const old = before.fields[name]?.d;
+        if (
+          !old?.need &&
+          (field.d.need || field.d.need_at?.some((stage) => !old?.need_at?.includes(stage)))
+        )
+          problems.push({
+            at: `kinds.${kind}.fields.${name}`,
+            say: "Already posted records cannot be edited to supply a new required field. Leave it optional.",
+          });
+      }
+    }
     for (const [stage, names] of Object.entries(before.kept)) {
       const kept = after.kept[stage] ?? [];
       const loose = names.filter((name) => after.values[name] && !kept.includes(name));

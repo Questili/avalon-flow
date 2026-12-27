@@ -21,7 +21,7 @@ import {
 } from "@t3tools/client-runtime/avalon/engine/many";
 import { avalonPickNear } from "@t3tools/client-runtime/avalon/engine/picks";
 import type { AvalonEngineManyCheck, AvalonEngineManyPick } from "@t3tools/contracts";
-import { useGT, useMessages } from "gt-react";
+import { useGT, useLocale, useMessages } from "gt-react";
 import { useId, useState } from "react";
 
 import { Button } from "../../components/ui/button";
@@ -168,13 +168,14 @@ export function EngineManyDialog(props: {
   const m = useMessages();
   const id = useId();
   const say = useSaid(() => host.saved?.(), props.space);
+  const locale = useLocale();
   const form = useAvalonManyForm({
     orgId,
     pick,
     online: host.online,
     calls: manyCalls(environmentId),
     newId: randomUUID,
-    context: { currency: host.currency, m },
+    context: { currency: host.currency, m, locale },
     onSaved: (saved) => {
       const said = form.way?.does === "remove" ? AVALON_MANY_COPY.removed : AVALON_MANY_COPY.saved;
       props.onSaved();

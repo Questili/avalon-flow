@@ -162,6 +162,39 @@ it.effect.each([
 );
 
 describe("Fix bills by talking", () => {
+  it.effect("keeps three identical parking receipts paid personally on three separate days", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const added = yield* Bills.add(
+        as(rhea),
+        {
+          orgId,
+          clientRequestId: "parking",
+          attachments: yield* Effect.forEach([1, 2, 3], (n) =>
+            upload(`parking-${n}.jpg`, String(n)),
+          ),
+        },
+        TEST_UPLOAD_OWNER,
+      );
+      const turn = yield* claimTurn(1);
+      for (const n of [1, 2, 3])
+        yield* read({ bill: `B${n}`, vendor: "Parking", date: `2026-11-${15 + n}`, amount: "50" });
+      yield* endTurn(turn.wakeupId);
+      const { sourceEventId } = yield* billAsk("Mark all as to be reimbursed to me.", rhea);
+      yield* LeadBills.set(readerScope, {
+        sourceEventId,
+        bills: ["P1", "P2", "P3"],
+        fields: { paidBy: "me" },
+      });
+      const result = yield* Bills.keepRead(as(rhea), {
+        orgId,
+        batchId: added.batchId,
+        clientRequestId: "keep-parking",
+      });
+      assert.lengthOf(result.kept, 3);
+      assert.deepStrictEqual(result.skipped, []);
+    }).pipe(Effect.provide(layer)),
+  );
   it.effect.each(["INR", "USD"] as const)(
     "records many %s bills as owed on the keep tap",
     (currency) =>
@@ -950,6 +983,25 @@ describe("Fix bills by talking", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("bill_set never turns a decimal comma in the person's message into hundreds", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const added = yield* addPage(yield* upload("receipt.jpg", "comma"));
+      const turn = yield* claimTurn(1);
+      yield* read({ bill: "B1", ...enteredBill, amount: "150" });
+      yield* endTurn(turn.wakeupId);
+      const { sourceEventId } = yield* billAsk("Photo 1 was 12,50 EUR.");
+      const put = (amount: string) =>
+        LeadBills.set(readerScope, { sourceEventId, bills: ["P1"], fields: { amount } });
+      assert.include(yield* put("1250").pipe(Effect.flip), {
+        message: "Use only values the person's own message gives.",
+      });
+      yield* put("12.50");
+      const [bill] = (yield* Bills.list(as(rhea), { orgId, batchId: added.batchId })).bills;
+      assert.strictEqual(bill?.said?.amount, "12.50");
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("keeps the figures typed in for a bill a person's words made unreadable", () =>
     Effect.gen(function* () {
       yield* seed;
@@ -1054,7 +1106,12 @@ describe("batched bill tools", () => {
         const { events, wakeupId } = yield* claimTurn(1);
         const event = events.find((entry) => entry._tag === "bills.read")!;
         assert.lengthOf(event.bills, 12);
-        const printed = { readable: true, vendor: "Tidewater Freight", date: "2026-11-03" };
+        const printed = {
+          readable: true,
+          paymentStatus: "paid",
+          vendor: "Tidewater Freight",
+          date: "2026-11-03",
+        };
         const valid = Array.from({ length: 8 }, (_, index) => ({
           bill: `B${index + 5}`,
           ...printed,
@@ -1157,6 +1214,7 @@ describe("batched bill tools", () => {
           bill: "B1",
           readable: true,
           amount: "24",
+          paymentStatus: "paid",
           vendor: "Harbor Cafe",
           date: "2026-11-03",
         }),
@@ -1171,6 +1229,51 @@ describe("batched bill tools", () => {
 });
 
 describe("bills in bulk", () => {
+  it.effect("a paid receipt from mail records a payment", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const batchId = yield* mailedIn("INR", "180", true, "paid");
+      yield* Bills.keepRead(as(rhea), { orgId, batchId, clientRequestId: "keep-paid-mail" });
+      assert.lengthOf(yield* spaceExpenses("money_out"), 1);
+      assert.strictEqual((yield* expenseOf(batchId)).state, "done");
+    }).pipe(Effect.provide(layer)),
+  );
+  it.effect(
+    "an unpaid upload creates no payment, a missing status waits, and signed refunds keep",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const added = yield* Bills.add(
+          as(rhea),
+          {
+            orgId,
+            attachments: [
+              yield* upload("supplier.png", "supplier"),
+              yield* upload("other.png", "other"),
+            ],
+            clientRequestId: "status",
+          },
+          TEST_UPLOAD_OWNER,
+        );
+        const { wakeupId } = yield* claimTurn(1);
+        yield* read({ bill: "B1", ...enteredBill, paymentStatus: "unpaid" });
+        yield* read({ bill: "B2", ...enteredBill, amount: "22", paymentStatus: "unknown" });
+        yield* endTurn(wakeupId);
+        const batchId = added.batchId;
+        const kept = yield* Bills.keepRead(as(rhea), {
+          orgId,
+          batchId,
+          clientRequestId: "keep-status",
+        });
+        assert.lengthOf(kept.kept, 1);
+        assert.lengthOf(yield* spaceExpenses("money_out"), 0);
+        const [invoice, credit] = (yield* Bills.list(as(rhea), { orgId, batchId })).bills;
+        assert.strictEqual(invoice?.expense?.state, "open");
+        assert.strictEqual(credit?.state, "unreadable");
+        yield* keepEntered(credit!.sha256, { ...enteredBill, amount: "-12.00", tax: "-1.25" });
+        assert.lengthOf(yield* spaceExpenses("money_out"), 1);
+      }).pipe(Effect.provide(layer)),
+  );
   it.effect("quotes the body of a mail bill, refuses cutting and keeps a failed read visible", () =>
     Effect.gen(function* () {
       yield* seed;
@@ -1523,6 +1626,81 @@ describe("bills in bulk", () => {
       }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("recognizes the same mailed invoice when a teammate has already claimed it", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const made = yield* store.act(orgId, yield* ownerWho, {
+        requestId: "zoya-claimed",
+        via: "test",
+        commands: [
+          {
+            do: "add",
+            kind: "expenses",
+            with: {
+              what: "Subscription",
+              vendor: "Inkspot Cloud",
+              bought: "2026-11-03",
+              amount: { minor: 118000, currency: "INR" },
+              funded_by: zoya,
+              payback: "owed",
+            },
+          },
+        ],
+      });
+      assert.isTrue("ok" in made);
+      const batchId = yield* mailedInvoice;
+      const [invoice] = (yield* Bills.list(as(rhea), { orgId, batchId })).bills;
+      assert.strictEqual(invoice?.state, "duplicate");
+      const saved = yield* Bills.keepRead(as(rhea), {
+        orgId,
+        batchId,
+        clientRequestId: "keep-mailed",
+      });
+      assert.deepStrictEqual(saved.kept, []);
+      assert.lengthOf(yield* spaceExpenses(), 1);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("a mailed invoice does not become a second liability after a personal statement", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const made = yield* store.act(orgId, yield* ownerWho, {
+        requestId: "personal-statement",
+        via: "test",
+        commands: [
+          {
+            do: "add",
+            kind: "expenses",
+            with: {
+              what: "Software",
+              vendor: "INKSPOT CLOUD",
+              bought: "2026-11-05",
+              amount: { minor: 118000, currency: "INR" },
+              funded_by: rhea,
+              payback: "owed",
+            },
+          },
+        ],
+      });
+      assert.isTrue("ok" in made);
+      const sql = yield* SqlClient.SqlClient;
+      const record = (yield* spaceExpenses())[0]!.id;
+      yield* sql`INSERT INTO avalon_engine_feeds (org_id, feed_id, space, address, plan_json, state,
+        created_by, created_at, updated_at, person_id)
+        VALUES (${orgId}, 'lines_test', 'own:spending', 'statement', '{}', 'proposed', ${rhea}, 1, 1, ${rhea})`;
+      yield* sql`INSERT INTO avalon_engine_feed_items (org_id, feed_id, item_id, connection_id,
+        message_ref, subject, received_at, state, record_id, next_at, done_at, done_by)
+        VALUES (${orgId}, 'lines_test', 'line', 'statement', 'statement', 'Software', 1,
+          'made', ${record}, 1, 1, ${rhea})`;
+      const batchId = yield* mailedInvoice;
+      const [invoice] = (yield* Bills.list(as(rhea), { orgId, batchId })).bills;
+      assert.strictEqual(invoice?.state, "duplicate");
+      assert.lengthOf(yield* spaceExpenses(), 1);
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("a photo of a mailed bill already paid on a later day is its duplicate", () =>
     Effect.gen(function* () {
       yield* seed;
@@ -1576,7 +1754,12 @@ describe("bills in bulk", () => {
         const batchId = yield* mailedIn("EUR", undefined, mode === "read");
         if (mode === "entered") {
           const [bill] = (yield* Bills.list(as(rhea), { orgId, batchId })).bills;
-          yield* keepEntered(bill!.sha256, { ...enteredBill, amount: "1180", tax: undefined });
+          yield* keepEntered(bill!.sha256, {
+            ...enteredBill,
+            paymentStatus: "unpaid",
+            amount: "1180",
+            tax: undefined,
+          });
         } else {
           yield* Bills.keepRead(as(rhea), {
             orgId,
@@ -1623,7 +1806,7 @@ describe("bills in bulk", () => {
           state: "read",
           problem: null,
           readJson:
-            '{"vendor":"Sample Cloud","date":"2026-11-03","amount":"1180.00","currency":"INR"}',
+            '{"vendor":"Sample Cloud","date":"2026-11-03","amount":"1180.00","currency":"INR","paymentStatus":"paid"}',
         }),
       );
       assert.strictEqual(
@@ -1871,6 +2054,7 @@ describe("bills in bulk", () => {
           ],
         );
         assert.deepStrictEqual(JSON.parse(rows[1]!.readJson!), {
+          paymentStatus: "paid",
           vendor: "Harbor Cafe",
           date: "2026-11-04",
           amount: "450",
@@ -2233,7 +2417,13 @@ describe("bills in bulk", () => {
       }
       assert.deepStrictEqual(
         JSON.parse((yield* billRows).find((row) => row.name === "eur.png")!.readJson!),
-        { vendor: "Inkspot Cloud", date: "2026-11-03", amount: "1200.50", currency: "EUR" },
+        {
+          vendor: "Inkspot Cloud",
+          date: "2026-11-03",
+          amount: "1200.50",
+          currency: "EUR",
+          paymentStatus: "paid",
+        },
       );
       assert.deepStrictEqual(
         yield* sql`SELECT b.state, b.problem
@@ -2357,7 +2547,7 @@ describe("bills in bulk", () => {
             event.bills.map((hash, index) => ({
               bill: `B${index + 1}`,
               readable: true,
-              read: readsByHash.get(hash)!,
+              read: { ...readsByHash.get(hash)!, paymentStatus: "paid" },
             })),
           );
           yield* endTurn(wakeupId);
@@ -2490,7 +2680,7 @@ describe("bills in bulk", () => {
         );
         const { bills } = yield* Bills.list(as(rhea), { orgId, batchId: added.batchId });
         assert.include(bills[1], { state: "unreadable", readClean: true });
-        assert.deepStrictEqual(bills[1]?.read, { ...printed, amount });
+        assert.deepStrictEqual(bills[1]?.read, { ...printed, amount, paymentStatus: "paid" });
         assert.isUndefined(bills[0]?.readClean);
         // The card and Review's batch line count it as the row shows it: read, with one check.
         assert.include((yield* card(added.batchId)).counts, { unreadable: 2, check: 1 });
@@ -2541,6 +2731,7 @@ describe("bills in bulk", () => {
       const [bill] = (yield* decodeBillList(result)).bills;
       assert.strictEqual(bill?.state, "read");
       assert.deepEqual(bill?.read, {
+        paymentStatus: "paid",
         vendor: "Harbor Cafe",
         date: "2026-11-03",
         amount: "1200",
@@ -3031,7 +3222,12 @@ describe("bills in bulk", () => {
       const { wakeupId } = yield* claimTurn(1);
       yield* endTurn(wakeupId);
       const [harbor, inkspot, tidewater] = added.added;
-      const oldRead = { vendor: "Harbor Cafe", date: "2026-11-03", amount: "450" };
+      const oldRead = {
+        paymentStatus: "paid" as const,
+        vendor: "Harbor Cafe",
+        date: "2026-11-03",
+        amount: "450",
+      };
       for (const [sha, read, problem] of [
         [harbor!.sha256, oldRead, "Couldn't read: currency. Finance: No currency printed."],
         [
@@ -3358,6 +3554,40 @@ describe("bills in bulk", () => {
       }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("lets a person confirm the payment status of legacy reads, including duplicates", () =>
+    Effect.gen(function* () {
+      const { first, second, batchId } = yield* billPair(true);
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE avalon_bill_reads SET read_json = json_remove(${JSON.stringify(enteredBill)}, '$.paymentStatus'),
+        state = CASE WHEN sha256 = ${first.sha256} THEN 'read' ELSE 'duplicate' END, problem = NULL
+        WHERE org_id = ${orgId}`;
+      const before = (yield* Bills.list(as(rhea), { orgId, batchId })).bills;
+      assert.deepStrictEqual(
+        before.map((bill) => bill.state),
+        ["unreadable", "unreadable"],
+      );
+      for (const bill of before) assert.include(bill.problem ?? "", "paid");
+      const result = yield* Bills.keepRead(as(rhea), { orgId, batchId, clientRequestId: "legacy" });
+      assert.lengthOf(result.skipped, 2);
+      assert.deepStrictEqual(result.kept, []);
+      const kept = yield* Bills.keepEntered(as(rhea), {
+        orgId,
+        sha256: first.sha256,
+        clientRequestId: "paid",
+        entered: enteredBill,
+      });
+      assert.isTrue("expense" in kept);
+      const duplicate = yield* keepEntered(second.sha256);
+      assert.isTrue("duplicateOf" in duplicate);
+      yield* Bills.addAnyway(as(rhea), {
+        orgId,
+        sha256: second.sha256,
+        clientRequestId: "separate",
+      });
+      assert.lengthOf(yield* spaceExpenses(), 2);
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("corrected figures matching a kept expense still need Add anyway", () =>
     Effect.gen(function* () {
       const { second, batchId } = yield* billPair(true);
@@ -3478,7 +3708,7 @@ describe("bills in bulk", () => {
       { category: "retired" },
       "Pick a category from Spending: travel, software, hardware, office, meals, contractors, rent, fees, taxes, salaries, groceries, utilities, insurance, health, education, clothing, events, other.",
     ],
-    [{ amount: "-12" }, "Enter the amount."],
+    [{ amount: "-12" }, "The tax isn't a valid amount."],
     [{ amount: "0" }, "Enter the amount."],
   ] as const)("refuses entered bill figures without writing: %j", ([change, message]) =>
     Effect.gen(function* () {

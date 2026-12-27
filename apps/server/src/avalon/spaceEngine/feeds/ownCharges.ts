@@ -268,6 +268,19 @@ const toldOf = Effect.fn("SpaceFeeds.toldOf")(function* (
       AND i.record_id IN ${sql.in(records)}`;
 });
 
+export const statementRecords = Effect.fn("SpaceFeeds.statementRecords")(function* (
+  orgId: AvalonOrgId,
+  person: string,
+  ids: readonly string[],
+) {
+  if (!ids.length) return new Set<string>();
+  return new Set(
+    (yield* toldOf(orgId, person, ids)).flatMap((row) =>
+      isStatementFeed(row.feedId) ? [row.record] : [],
+    ),
+  );
+});
+
 /** How far an amount may be from a last one, each currency by itself: rates and plans move a bit. */
 const NEAR_PERCENT = 15;
 const isNear = (now: Told, last: { readonly minor: number; readonly currency: string }) =>
@@ -367,6 +380,8 @@ const settlePair = Effect.fn("SpaceFeeds.settlePair")(function* (
   return true;
 });
 
+export const CHECK_WITH_OWNER =
+  "This charge may already be recorded. Add it only if it is a separate payment.";
 /** A receipt, the card and a bill of one charge come within so many days of each other. */
 const DAYS = 3;
 type Money = { readonly minor: number; readonly currency: string };
@@ -586,6 +601,7 @@ export const countedLines = Effect.fn("SpaceFeeds.countedLines")(function* (
   const [first, last] = [days[0], days.at(-1)];
   if (first === undefined || last === undefined)
     return {
+      held: new Map<number, readonly string[]>(),
       counted: new Map<number, string>(),
       maybe: new Map<number, string>(),
       out: new Set<number>(),
@@ -692,11 +708,16 @@ export const countedLines = Effect.fn("SpaceFeeds.countedLines")(function* (
       ),
     ),
   ]);
+  const held = new Map<number, readonly string[]>();
   const shown: Array<ReadonlyArray<Edge>> = [];
   const looseAt: Array<ReadonlyMap<string, "part" | "rate" | "late">> = [];
   const isShown = (line: Line, id: string) =>
     out.has(id) ? line.picked !== true || !isKnown(id) : open.has(id);
   for (const { at, edges, line, loose } of seen) {
+    const hidden = edges.flatMap(({ id, rank }) =>
+      rank < KIND && !open.has(id) && !out.has(id) ? [id] : [],
+    );
+    if (hidden.length) for (const each of at) held.set(each, hidden);
     const those = edges.filter(({ id }) => isShown(line, id));
     const rest = new Map([...loose].filter(([id]) => isShown(line, id)));
     for (const each of at) [shown[each], looseAt[each]] = [those, rest];
@@ -716,11 +737,7 @@ export const countedLines = Effect.fn("SpaceFeeds.countedLines")(function* (
   const spare = [...new Set(looseAt.flatMap((some) => [...some.keys()]))].filter(
     (id) => !taken.has(id),
   );
-  const posted = new Set(
-    (yield* toldOf(orgId, person, spare)).flatMap((row) =>
-      isStatementFeed(row.feedId) ? [row.record] : [],
-    ),
-  );
+  const posted = yield* statementRecords(orgId, person, spare);
   for (const [at, some] of looseAt.entries()) {
     if (of.has(at) || unsure.has(at)) continue;
     for (const [id, how] of some)
@@ -728,6 +745,7 @@ export const countedLines = Effect.fn("SpaceFeeds.countedLines")(function* (
   }
   const maybe = new Map([...unsure].filter(([, id]) => !out.has(id)));
   return {
+    held,
     counted: new Map([...of].filter(([at, id]) => !out.has(id) && !maybe.has(at))),
     maybe,
     out: new Set([...of, ...unsure].flatMap(([at, id]) => (out.has(id) ? [at] : []))),
@@ -793,6 +811,11 @@ export const sameCharge = Effect.fn("SpaceFeeds.sameCharge")(function* (
     }),
   );
   const open = yield* opens([...all.map((one) => one.id), ...loose.map((one) => one.recordId)]);
+  const hidden = all.flatMap((one) =>
+    one.isAlike && one.isSameMoney && one.apart <= POSTED && !open.has(one.id) ? [one.id] : [],
+  );
+  if (hidden.length)
+    return { held: hidden, twin: undefined, pair: undefined, like: [...hidden, ...open.keys()] };
   if (open.size === 0) return { twin: undefined, pair: undefined, like: [] };
   const made = new Map(
     (yield* toldOf(orgId, charge.person, [...open.keys()])).map((row) => [row.record, row]),

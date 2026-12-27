@@ -136,6 +136,59 @@ describe("what a person paid themselves, from their own mail", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect(
+    "requires an explicit confirmation for a private match, without exposing the record",
+    () =>
+      Effect.gen(function* () {
+        const { on, mail, later, item, choose, expenses } = yield* setUp;
+        const { feedId } = yield* on(zoya, RECEIPTS, "USD");
+        yield* writeAs(orgId, rhea.personId, [
+          {
+            do: "add",
+            kind: "expenses",
+            with: {
+              what: "Private destination",
+              currency: "USD",
+              vendor: "Figma",
+              bought: "2026-12-15",
+              amount: { minor: 1500, currency: "USD" },
+              private: "yes",
+            },
+          },
+        ]);
+        mail("box-zoya", RECEIPTS, "Figma receipt", RECEIPT, receipt);
+        yield* later();
+        const seen = yield* item(zoya, feedId, "Figma receipt");
+        assert.strictEqual(seen.state, "held");
+        assert.deepStrictEqual(seen.can, ["add", "skip"]);
+        assert.notInclude(JSON.stringify(seen), "Private destination");
+        assert.notInclude(JSON.stringify(seen), "expenses:");
+        assert.lengthOf(yield* expenses, 1);
+        // A second private match since the hold isn't covered by the first confirmation.
+        yield* writeAs(orgId, rhea.personId, [
+          {
+            do: "add",
+            kind: "expenses",
+            with: {
+              what: "Another destination",
+              currency: "USD",
+              vendor: "Figma",
+              bought: "2026-12-16",
+              amount: { minor: 1500, currency: "USD" },
+              private: "yes",
+            },
+          },
+        ]);
+        const again = yield* choose(zoya, feedId, "Figma receipt", "add");
+        assert.strictEqual(again.state, "held");
+        assert.deepStrictEqual(again.same, []);
+        assert.lengthOf(yield* expenses, 2);
+        const added = yield* choose(zoya, feedId, "Figma receipt", "add");
+        assert.strictEqual(added.state, "made", added.why ?? "");
+        assert.lengthOf(yield* expenses, 3);
+      }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("leaves out what isn't the company's, and asks no more than it must", () =>
     Effect.gen(function* () {
       const { on, mail, later, item, choose, expenses } = yield* setUp;

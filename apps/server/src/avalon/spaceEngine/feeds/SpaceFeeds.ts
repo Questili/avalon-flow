@@ -75,6 +75,7 @@ import {
 import { type FeedMail, type Found, mailAsTable, readField } from "./readMail.ts";
 import { amountCell, amountsPrinted, currencyNamed, isOtherCurrency } from "./amounts.ts";
 import {
+  CHECK_WITH_OWNER,
   forgetPairs,
   isStatementFeed,
   NOT_HERE,
@@ -1154,7 +1155,7 @@ const make = Effect.gen(function* () {
       const read = yield* weigh(asker, runs(company, dated, person), parts, meant, false);
       if (passed !== undefined) return says(fate, passed, read);
       const charge = isOwn ? chargeIn(company, read.commands) : undefined;
-      const { like } =
+      const matches =
         charge === undefined || person === null
           ? { like: [] }
           : yield* sameCharge(
@@ -1163,8 +1164,11 @@ const make = Effect.gen(function* () {
               { ...charge, person, feedId: "" },
               openTo(asker),
             );
+      if ("held" in matches) return says("held", CHECK_WITH_OWNER, read);
       const same =
-        read.commands.length === 0 ? read.same : [...like, ...(yield* alike(asker, read.commands))];
+        read.commands.length === 0
+          ? read.same
+          : [...matches.like, ...(yield* alike(asker, read.commands))];
       return {
         fate: read.problems.length > 0 ? "held" : same.length > 0 ? "same" : "made",
         read: { ...read, same },
@@ -1575,6 +1579,7 @@ const make = Effect.gen(function* () {
       says === "no" ? (["always"] as const) : shop === null ? [] : (["never"] as const);
     if (isOwn && state === "made") return ["undo", ...answers];
     if (why === TAKEN_OUT) return says === undefined ? [] : answers;
+    if (isOwn && why === CHECK_WITH_OWNER && state === "held") return ["add", "skip"];
     if (isOwn && sameJson !== "[]" && state !== "waiting")
       return state === "held" ? ["add", "skip"] : ["add"];
     if (shop !== null && state === "held") return ["always", "once", "never"];
@@ -1785,6 +1790,8 @@ const make = Effect.gen(function* () {
       { ...charge, person, feedId: feed.feedId },
       openTo(asker),
     );
+    if ("held" in found)
+      return { state: "held", why: CHECK_WITH_OWNER, same: found.like, shop, money: charge };
     if (found.twin !== undefined)
       return {
         state: "skipped",
@@ -1985,13 +1992,30 @@ const make = Effect.gen(function* () {
         if (charge !== undefined && person !== null) {
           // What they looked at may be old: this very payment can have been added by another mail since.
           const shown = Option.getOrElse(decodeSame(row.sameJson), (): ReadonlyArray<string> => []);
-          const { like } = yield* sameCharge(
+          const matches = yield* sameCharge(
             orgId,
             charge.target,
             { ...charge, person, feedId: feed.feedId },
             openTo(asker),
             false,
           );
+          if (
+            "held" in matches &&
+            (row.why !== CHECK_WITH_OWNER ||
+              matches.like.some((id) => !shown.includes(id)) ||
+              row.shop !== charge.shop ||
+              row.minor !== charge.minor ||
+              row.currency !== charge.currency ||
+              row.day !== charge.day)
+          )
+            return yield* finish({
+              same: matches.like,
+              state: "held",
+              why: CHECK_WITH_OWNER,
+              shop: charge.shop,
+              money: charge,
+            });
+          const { like } = matches;
           if (like.some((id) => !shown.includes(id)))
             return yield* finish({
               state: "held",
@@ -2210,7 +2234,12 @@ const make = Effect.gen(function* () {
         yield* leaveOut(orgId, asker.person.personId, row);
       } else if (input.do === "always" && isPast && row.shop !== null)
         yield* againFor(orgId, feed, row.shop);
-      else if (input.do === "skip" && feed.person !== null && same.length > 0)
+      else if (
+        input.do === "skip" &&
+        feed.person !== null &&
+        row.why !== CHECK_WITH_OWNER &&
+        same.length > 0
+      )
         yield* sayOne(orgId, feed, row, feed.person, same);
       else if (input.do === "skip")
         yield* end(

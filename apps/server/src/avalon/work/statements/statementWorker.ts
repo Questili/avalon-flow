@@ -26,10 +26,12 @@ export const runStatementWorker = async () => {
     return found !== undefined && /^[A-Z]{3}$/.test(found) ? found : undefined;
   };
   const home = code("home");
+  const decimal = given("decimal");
   const sheet = given("sheet");
   const [bytes, base] = [
     new Uint8Array(input.subarray(4 + length)),
     {
+      decimalMark: decimal === "." || decimal === "," ? decimal : undefined,
       precheck: !process.argv.includes("--no-precheck"),
       ...(home === undefined ? {} : { home }),
     },

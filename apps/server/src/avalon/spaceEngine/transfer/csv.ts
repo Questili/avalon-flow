@@ -7,6 +7,7 @@ import {
   type AvalonImportDateFormat,
 } from "@t3tools/contracts";
 
+import { timeIn } from "../../work/money.ts";
 import { shownNumber } from "../../work/statements/sheetCells.ts";
 import { parseDayCell, parseMoneyCell } from "./csvFile.ts";
 
@@ -15,7 +16,7 @@ const PLAIN_NUMBER = /^-?\d+(?:\.\d+)?$/;
 // Spreadsheets execute leading =, +, -, @, tab, or CR (even after leading spaces/controls).
 const FORMULA_LEAD = /^(?:[\t\r]|[\s\u0000-\u001f]*[=+\-@])/;
 const DATE_PREFIX =
-  /^(\d{1,4})[/.-](\d{1,2})[/.-](\d{1,4})(?:[ T](\d{1,2}):(\d{2})(?::\d{2})?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
+  /^(\d{1,4})[/.-](\d{1,2})[/.-](\d{1,4})(?:[ T](\d{1,2}):(\d{2})(?::([0-5]\d)(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
 
 export type CsvCellOut = { readonly text: string; readonly numeric?: boolean };
 
@@ -188,7 +189,9 @@ export const parseMoneyValue = (
   if (IN_WORDS.test(size)) {
     if (/\dcr$/i.test(size.replace(/[\s.]/g, "")))
       return { ok: false, say: '"Cr" can mean crore or credit. Write the whole amount.' };
-    const spoken = parseAvalonMoney(size.replace(SHARED_MARK, ""), effectiveCurrency);
+    const spoken = parseAvalonMoney(size.replace(SHARED_MARK, ""), effectiveCurrency, {
+      decimalMark: options.decimalMark,
+    });
     return "error" in spoken
       ? { ok: false, say: "This doesn't read as an amount." }
       : {
@@ -261,7 +264,11 @@ export const parseDateTimeCell = (
   format: AvalonImportDateFormat | undefined,
   allowTime: boolean,
   /** `year` is the one meant when none is written; `serial` takes a spreadsheet's bare day count. */
-  how: { readonly year?: string | undefined; readonly serial?: boolean } = {},
+  how: {
+    readonly year?: string | undefined;
+    readonly serial?: boolean;
+    readonly zone?: string;
+  } = {},
 ): string | undefined => {
   if (isTooLong(raw)) return undefined;
   const trimmed = raw.trim();
@@ -283,11 +290,16 @@ export const parseDateTimeCell = (
   const hourStr = match[4];
   const minStr = match[5];
   if (hourStr === undefined || minStr === undefined) return day;
-  if (!allowTime) return day;
   const hour = Number(hourStr);
   const minute = Number(minStr);
   if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return undefined;
-  return `${day}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+  const local = `${day}T${String(hour).padStart(2, "0")}:${minStr}`;
+  if (!match[7]) return allowTime ? local : day;
+  // Spreadsheet exports often encode a plain calendar day as midnight UTC.
+  if (!allowTime && /T00:00(?::00(?:\.0+)?)?(?:Z|[+-]00:?00)$/.test(trimmed)) return day;
+  if (!how.zone) return undefined;
+  const at = Date.parse(`${local}:${match[6] ?? "00"}${match[7]}`);
+  return Number.isFinite(at) ? timeIn(at, how.zone).slice(0, allowTime ? 16 : 10) : undefined;
 };
 
 export const detectDateFormats = (

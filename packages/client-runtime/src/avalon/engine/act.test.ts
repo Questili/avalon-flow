@@ -340,7 +340,9 @@ describe("a form", () => {
       ),
     };
     const typed = { ...avalonFormStart(early), amount: "500.525" };
-    expect(avalonFormCommand(early, typed, undefined, { currency: "KWD" })).toMatchObject({
+    expect(
+      avalonFormCommand(early, typed, undefined, { currency: "KWD", locale: "en-US" }),
+    ).toMatchObject({
       command: { with: { amount: { minor: 500_525, currency: "KWD" } } },
     });
   });
@@ -366,7 +368,9 @@ describe("a form", () => {
       "KWD",
       "USD",
     ]);
-    expect(avalonFormCommand(add, draft, undefined, { currency: "KWD" })).toMatchObject({
+    expect(
+      avalonFormCommand(add, draft, undefined, { currency: "KWD", locale: "en-US" }),
+    ).toMatchObject({
       command: {
         with: {
           amount: { minor: 10_000, currency: "USD" },

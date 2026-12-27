@@ -63,6 +63,7 @@ export type AvalonBillState = typeof AvalonBillState.Type;
 
 /** What the reading agent read off the bill, with the company's currency if none was printed. */
 export const AvalonBillRead = Schema.Struct({
+  paymentStatus: Schema.optional(Schema.Literals(["paid", "unpaid", "unknown"])),
   /** Who was paid. */
   vendor: Schema.optional(Label),
   date: Schema.optional(AvalonDay),
@@ -79,6 +80,10 @@ export const AvalonBillRead = Schema.Struct({
   number: Schema.optional(Label),
 });
 export type AvalonBillRead = typeof AvalonBillRead.Type;
+
+/** Tax is part of the signed total, including when a supplier gives money back. */
+export const avalonBillTaxFits = (amount: number, tax: number) =>
+  amount < 0 ? tax <= 0 && tax >= amount : tax >= 0 && tax <= amount;
 
 export const AvalonBillSaid = Schema.Struct({
   vendor: AvalonBillRead.fields.vendor,

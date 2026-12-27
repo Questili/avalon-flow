@@ -4,6 +4,7 @@ import {
   avalonBillCurrencies,
   avalonBillFixFirstNeed,
   avalonBillFixInput,
+  avalonLocalBillFix,
   avalonBillFixNeeds,
   avalonBillFixStillNeeded,
   type AvalonBillFixDraft,
@@ -14,7 +15,7 @@ import { avalonWorkDayOf, avalonWorkDueLabel } from "@t3tools/client-runtime/ava
 import { AVALON_NO_CURRENCY, AvalonBillSha256 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { useGT } from "gt-react-native";
+import { useGT, useLocale } from "gt-react-native";
 import { useRef, useState, type ComponentRef } from "react";
 import { View } from "react-native";
 
@@ -71,7 +72,10 @@ function BillFixForm(
   const navigation = useNavigation();
   const now = new Date(useNowMinuteMs());
   const home = useAvalonHomeCurrency(props) ?? AVALON_NO_CURRENCY;
-  const [opened] = useState(() => avalonBillFixStartOf(props.params, home));
+  const locale = useLocale();
+  const [opened] = useState(() =>
+    avalonLocalBillFix(avalonBillFixStartOf(props.params, home), locale),
+  );
   const [draft, setDraft] = useState<AvalonBillFixDraft>(opened);
   const [problem, setProblem] = useState<{
     readonly field: AvalonBillFixField;
@@ -99,7 +103,7 @@ function BillFixForm(
   const tops = useRef<Partial<Record<AvalonBillFixField, number>>>({});
   const bar = useBarOverlap();
   const save = async () => {
-    const checked = avalonBillFixInput(draft);
+    const checked = avalonBillFixInput(draft, locale);
     if (!checked.ok) {
       setProblem({ field: checked.field, text: checked.problem });
       // Drawn beside its field, which may sit above the screen at large text: brought into view.
@@ -204,7 +208,7 @@ function BillFixForm(
           label={field.amount}
           value={draft.amount}
           placeholder={gt`Such as 2,350`}
-          keyboard="numbers"
+          keyboard="plain"
           autoFocus={opensOn === "amount"}
           hint={needed("amount")}
           disabled={fix.busy}
@@ -231,11 +235,40 @@ function BillFixForm(
           </Menu>
         )}
       </ListSection>
+      {draft.paidPersonally ? null : (
+        <View {...at("paymentStatus")}>
+          <ListSection>
+            <Menu
+              title={field.paymentStatus}
+              accessibilityRole="button"
+              accessibilityLabel={`${field.paymentStatus}: ${copy.statuses[draft.paymentStatus ?? "unknown"]}`}
+              actions={(["paid", "unpaid"] as const).map((id) => ({
+                id,
+                title: copy.statuses[id],
+                state: id === draft.paymentStatus ? ("on" as const) : ("off" as const),
+              }))}
+              onPressAction={({ nativeEvent: { event } }) => {
+                if (!fix.busy && (event === "paid" || event === "unpaid"))
+                  set({ paymentStatus: event });
+              }}
+            >
+              <View pointerEvents="none">
+                <ListRowLayout
+                  label={copy.statuses[draft.paymentStatus ?? "unknown"]}
+                  detail={field.paymentStatus}
+                  disabled={fix.busy}
+                />
+              </View>
+            </Menu>
+          </ListSection>
+          {beside("paymentStatus")}
+        </View>
+      )}
       <View {...at("tax")}>
         <AvalonWorkTextField
           label={field.tax}
           value={draft.tax}
-          keyboard="numbers"
+          keyboard="plain"
           disabled={fix.busy}
           onChangeText={(tax) => set({ tax })}
         />

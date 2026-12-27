@@ -98,6 +98,10 @@ const ReadEntry = Schema.Struct({
   currencyMark: AvalonBillRead.fields.currencyMark.annotate({
     description: "The symbol or word as printed, when no code is.",
   }),
+  paymentStatus: AvalonBillRead.fields.paymentStatus.annotate({
+    description:
+      "Paid or refunded in full: paid. Balance due in full: unpaid. Otherwise unknown. Use only printed evidence.",
+  }),
   tax: Printed(60, "The tax as a plain number, as amount."),
   category: Printed(60, "One of Expenses' categories."),
   number: Printed(80, "The bill's own number."),

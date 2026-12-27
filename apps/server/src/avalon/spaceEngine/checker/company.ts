@@ -1,6 +1,15 @@
 // company.ts: any company at all, known only by what has been asked about it. A question the facts so far don't
 // answer is answered both ways, one after the other, so what holds every time holds in every company.
-import { inside, type C, type CKind, type Field, type Node, type T } from "../lang.ts";
+import {
+  BIGGEST,
+  largest,
+  inside,
+  type C,
+  type CKind,
+  type Field,
+  type Node,
+  type T,
+} from "../lang.ts";
 import { DATE_ZERO, feasible, negative, tight, times, plus, UNIT, type Lin } from "./linear.ts";
 import { allReads } from "../sight.ts";
 
@@ -613,6 +622,34 @@ export class Company {
         const b = a === null ? null : this.ev(n.b, o, v, env);
         if (a === null || b === null) return null;
         const is = isNum(a) && isNum(b) ? this.worked(n, a, b) : undefined;
+        if (is !== undefined && isNum(is) && (n.ty.t === "num" || n.ty.t === "money")) {
+          // The linear proof works over unbounded amounts. A real intermediate outside its
+          // fixed precision is blank, so that branch must also have a way to finish.
+          let low = is.lin.c;
+          let high = is.lin.c;
+          for (const [key, factor] of is.lin.t) {
+            const p = this.places.get(key) ?? 0;
+            // Counts are lengths of record arrays. Subtracting them from an unsigned
+            // quantity cannot overflow at its upper end, even for the largest quantity.
+            const counted = this.leaves.get(key)?.n.fn === "count";
+            const unsigned =
+              counted || this.lins.some((l) => l.t.size === 1 && !l.c && l.t.get(key) === UNIT);
+            const size =
+              n.o === "*" && this.products.has(key)
+                ? Infinity
+                : counted
+                  ? 0xffff_ffff
+                  : Math.min(BIGGEST, largest(p) / 10 ** p);
+            if (!unsigned || factor < 0) low -= Math.abs(factor) * size;
+            if (!unsigned || factor > 0) high += Math.abs(factor) * size;
+          }
+          const scale = places(n.ty);
+          if (
+            Math.max(high, -low) > (largest(scale) / 10 ** scale) * UNIT &&
+            this.truth(`overflow:${keyOf(is.lin)}:${scale}`)
+          )
+            return null;
+        }
         return is === undefined ? this.unknown(n, o, v, env) : is;
       }
       case "agg":

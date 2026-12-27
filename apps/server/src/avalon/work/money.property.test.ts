@@ -52,7 +52,7 @@ it.prop(
   "an amount Avalon writes reads back as the same amount in the same currency",
   [money, currency],
   ([amount, fallback]) => {
-    const read = parseAmount(formatMoney(amount), fallback);
+    const read = parseAmount(formatMoney(amount), fallback, false, { decimalMark: "." });
     assert.deepStrictEqual(read, { money: amount }, formatMoney(amount));
   },
 );

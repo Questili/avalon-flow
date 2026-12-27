@@ -110,7 +110,20 @@ function changes(n: Node): Array<{ now: Node; say: string }> {
 }
 const inside = (n: Node, path: Path, out: Array<{ path: Path; n: Node }>) => {
   out.push({ path, n });
-  for (const k of ["a", "b", "c", "x", "item", "on", "from", "to", "where", "by", "each"]) {
+  for (const k of [
+    "a",
+    "b",
+    "c",
+    "x",
+    "item",
+    "on",
+    "from",
+    "to",
+    "where",
+    "by",
+    "alsoBy",
+    "each",
+  ]) {
     const m = (n as Record<string, any>)[k];
     if (m && typeof m === "object" && "op" in m) inside(m, [...path, k], out);
   }

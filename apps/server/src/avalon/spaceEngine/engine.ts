@@ -17,6 +17,7 @@ import {
   type Rule,
   type Step,
   linksOf,
+  BIGGEST,
   takenAgain,
   takenBy,
   whoSet,
@@ -82,7 +83,7 @@ export type Taken = { ok: true; state: State; wrote: Rec[]; names: Record<string
  */
 export type Answer =
   | Taken
-  | { ask: string[]; step: number }
+  | { ask: string[]; step: number; earlierStep?: number }
   | (Refusal & { at?: string; besides?: Taken });
 
 type Watch = { check: Check; steps: Step[]; from: string };
@@ -322,7 +323,6 @@ const serials = (
   ];
 };
 
-const BIGGEST = 10 ** 15;
 /** What one field holds: about twenty pages of text, or this many of anything. */
 const LONGEST = 50_000;
 const MOST = 500;
@@ -813,7 +813,20 @@ export function draft(
     isBlank(now.f[name]) &&
     ((d.need && !(isShut && isBlank(was!.f[name]))) || d.need_at?.includes(now.stage));
   // One they can fill in comes first. One they aren't shown is never named.
-  const empties = Object.values(k.fields).filter(isEmpty);
+  const empties = cmd.do === "reverse" ? [] : Object.values(k.fields).filter(isEmpty);
+  if (cmd.do !== "reverse") {
+    for (const { name, ty } of Object.values(k.fields)) {
+      if (
+        (ty.t !== "num" && ty.t !== "money") ||
+        name in vals ||
+        !differs(was?.f[name], now.f[name])
+      )
+        continue;
+      const bad = fits(k, s, name, now.f[name] ?? null, may);
+      if (bad)
+        return isShown(e, made, kind, was, name) ? no(bad, "type", name) : no(PLAIN, "hidden");
+    }
+  }
   const known = empties.find((f) => isShown(e, made, kind, was, f.name));
   if (known) return no(fillIn(k, known.name), "needs", known.name);
   if (empties.length) return no(PLAIN, "hidden");
@@ -1286,16 +1299,25 @@ export function* decideInTurns(
         ? (told === undefined ? list : holding(list, told, now.f[told] as string)).filter(
             (r) =>
               !r.undone &&
-              !made.has(r.id) &&
-              (!see || see(r)) &&
+              (made.has(r.id) || !see || see(r)) &&
               (!k.same!.where || run(sx, k.same!.where, r) === true) &&
               k.same!.fields.every(
-                (f) => !differs(r.f[f], now.f[f]) && fieldFor(eye, r, f) !== undefined,
+                (f) =>
+                  !differs(r.f[f], now.f[f]) &&
+                  (made.has(r.id) || fieldFor(eye, r, f) !== undefined),
               ) &&
               !cmd.notSameAs?.includes(r.id),
           )
         : [];
-      if (like.length) return { ask: like.map((r) => r.id), step };
+      if (like.length) {
+        const earlier = like.find((r) => made.has(r.id));
+        const earlierStep = earlier && sent.get(earlier.id)?.step;
+        return {
+          ask: like.map((r) => r.id),
+          step,
+          ...(earlierStep === undefined ? {} : { earlierStep }),
+        };
+      }
     }
     const sBeforeStep = s;
     s = put(d.s1, now, !was);
@@ -1627,18 +1649,29 @@ export function* decideInTurns(
   }
   const x = cx(c, s, who.id);
   let hidden: (Refusal & { at?: string }) | undefined;
+  let postedFailure: typeof hidden;
   let looked = 0;
   for (const { step, rec: now } of sent.values()) {
     if (++looked % TURN === 0) yield;
     for (const { check, rec } of affected(c, state, s, find(state, now.id), now)) {
-      // A posted record is a fact: its rules gate adding and reversing its own kind, and nothing later can make it wrong.
-      if (c.kinds[check.kind]!.d.posted && check.kind !== now.kind) continue;
+      // Posted facts don't follow later edits, but reversing another posted fact can break a match.
+      if (
+        c.kinds[check.kind]!.d.posted &&
+        check.kind !== now.kind &&
+        !(now.undone && c.kinds[now.kind]!.d.posted)
+      )
+        continue;
       if (!check.bad(x, rec)) continue;
       const why = refusal(step, explain(c, s, who, check, rec, sent));
+      if (c.kinds[check.kind]!.d.posted && check.kind !== now.kind && why.rule !== "hidden") {
+        postedFailure ??= why;
+        continue;
+      }
       if (why.rule !== "hidden") return why;
       if (hidden === undefined || (hidden.no === PLAIN && check.tell)) hidden = why;
     }
   }
+  if (postedFailure) return postedFailure;
   if (hidden) return hidden;
   const answer: Taken = { ok: true, state: s, wrote: [...sent.values()].map((t) => t.rec), names };
   return shares.length > 0

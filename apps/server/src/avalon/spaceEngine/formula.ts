@@ -51,7 +51,10 @@ export function print(n: Node): string {
       const item = n.item ? `.${print(n.item)}` : "";
       const on = n.on ? ` on ${print(n.on)}` : "";
       const span = n.from && n.to ? ` from ${print(n.from)} to ${print(n.to)}` : "";
-      const grouped = n.by && n.each ? ` by ${print(n.by)} as ${print(n.each)}` : "";
+      const grouped =
+        n.by && n.each
+          ? ` by ${print(n.by)}${n.alsoBy ? `, ${print(n.alsoBy)}` : ""} as ${print(n.each)}`
+          : "";
       const isSize = n.item?.ty.t === "num" || n.item?.ty.t === "money";
       const fn = isSize && n.fn === "latest" ? "max" : isSize && n.fn === "earliest" ? "min" : n.fn;
       return `${fn}(${n.kind}${item}${on}${span}${n.where ? ` where ${print(n.where)}` : ""}${grouped})`;

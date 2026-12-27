@@ -49,6 +49,8 @@ export type FileOutcome =
       readonly _tag: "read";
       readonly statement: Statement;
       readonly format: StatementFormat;
+      readonly sheet?: string;
+      readonly sheets?: ReadonlyArray<string>;
       /** A PDF's pages, so a lead can read them when Avalon's table reading doesn't add up. */
       readonly pages?: ReadonlyArray<StatementPage> | undefined;
     }
@@ -169,8 +171,15 @@ const statementLines = async (
 };
 
 const TAB_ROWS = 40;
-const rowsOf = async (tab: Tab) =>
-  sheetRows((await tab.read()).map((line) => line.map((cell) => (cell.shown ?? cell.text).trim())));
+// Numeric spreadsheet cells are stored with a point, even in a workbook with comma-decimal text.
+const asPrinted = (cell: Cell, value: string, mark?: "." | ",") =>
+  mark === "," && cell.serial !== undefined ? value.replace(".", ",") : value;
+const rowsOf = async (tab: Tab, mark?: "." | ",") =>
+  sheetRows(
+    (await tab.read()).map((line) =>
+      line.map((cell) => asPrinted(cell, (cell.shown ?? cell.text).trim(), mark)),
+    ),
+  );
 /** The top of every sheet. One too large to read is left for whoever asks for it by name. */
 const tabTops = async (tabs: ReadonlyArray<Tab>) => {
   const tops: Array<{ name: string; rows: ReadonlyArray<ReadonlyArray<string>> }> = [];
@@ -189,12 +198,14 @@ export const readSheetFile = async (
   bytes: Uint8Array,
   password?: string,
   options: {
+    readonly decimalMark?: "." | "," | undefined;
     readonly precheck?: boolean;
     readonly home?: string;
     readonly sheet?: string;
   } = {},
 ): Promise<FileOutcome> => {
   const format = formatOf(bytes);
+  let statement: Extract<FileOutcome, { _tag: "read" }> | undefined;
   if (options.sheet === undefined) {
     const read = await readStatementFile(bytes, password, options);
     if (format === "pdf" || format === undefined || bytes.byteLength > STATEMENT_CAPS.bytes)
@@ -202,8 +213,10 @@ export const readSheetFile = async (
     if (
       read._tag === "read" &&
       (read.statement.check.status === "adds_up" || read.statement.bank !== null)
-    )
-      return read;
+    ) {
+      if (format !== "xlsx" && format !== "xls") return read;
+      statement = read;
+    }
   }
   try {
     const tabs =
@@ -221,11 +234,19 @@ export const readSheetFile = async (
               },
             ];
     if (!Array.isArray(tabs)) return tabs as Failure;
+    const tops = await tabTops(tabs as ReadonlyArray<Tab>);
+    const sheets = tops.filter((one) => one.rows.length && one.name !== "").map((one) => one.name);
+    if (statement) {
+      // Match the selection in statementLines, even when the first populated tab was a cover.
+      for (const tab of tabs as ReadonlyArray<Tab>)
+        if (readsAsTable(await tab.read())) return { ...statement, sheet: tab.name, sheets };
+      return { ...statement, sheet: tabs[0]!.name, sheets };
+    }
     const named = (tabs as ReadonlyArray<Tab>).filter(
       (tab) => options.sheet === undefined || tab.name === options.sheet,
     );
     for (const tab of named) {
-      const rows = await rowsOf(tab);
+      const rows = await rowsOf(tab, options.decimalMark);
       if (rows.length > STATEMENT_CAPS.rows)
         return tooLarge(`This sheet has more than ${STATEMENT_CAPS.rows} rows.`);
       if (rows.length > 1)
@@ -233,8 +254,8 @@ export const readSheetFile = async (
           _tag: "sheet",
           rows,
           sheet: tab.name === "" ? null : tab.name,
-          sheets: (tabs as ReadonlyArray<Tab>).map((one) => one.name).filter((name) => name !== ""),
-          tabs: options.sheet === undefined ? await tabTops(tabs as ReadonlyArray<Tab>) : [],
+          sheets,
+          tabs: options.sheet === undefined ? tops : [],
         };
     }
     return { _tag: "unreadable", reason: "This sheet has no rows." };
@@ -258,6 +279,7 @@ export const readStatementFile = async (
   password?: string,
   /** `home` is the company's home currency, which picks the region an unlabelled file reads in. */
   options: {
+    readonly decimalMark?: "." | "," | undefined;
     readonly precheck?: boolean;
     readonly home?: string;
     /** Whose own statement it is stands by, and is asked what it leaves open. */
@@ -288,7 +310,17 @@ export const readStatementFile = async (
   });
   if (!Array.isArray(read)) return read as Failure;
   const pageLines = format === "pdf" ? (read as ReadonlyArray<ReadonlyArray<Line>>) : undefined;
-  const lines = pageLines === undefined ? (read as ReadonlyArray<Line>) : pageLines.flat();
+  const raw = pageLines === undefined ? (read as ReadonlyArray<Line>) : pageLines.flat();
+  const lines =
+    options.decimalMark === "," && (format === "xlsx" || format === "xls")
+      ? raw.map((line) =>
+          line.map((cell) =>
+            cell.serial === undefined
+              ? cell
+              : { ...cell, text: asPrinted(cell, cell.text, options.decimalMark) },
+          ),
+        )
+      : raw;
   const pages = pageLines?.map(pageText);
   const whole = lines.map((line) => line.map((cell) => cell.text.trim()).join(" ")).join("\n");
   const { own } = options;
@@ -326,6 +358,7 @@ export const readStatementFile = async (
   const said = isOpen && own?.currency !== undefined ? { currency: own.currency } : found;
   const reading = {
     currency: said.currency,
+    decimalMark: options.decimalMark,
     dateOrder: statementRegion(head, home).dateOrder,
     ...(own === undefined ? {} : { asks: { dates: own.dates, way: own.way } }),
   };

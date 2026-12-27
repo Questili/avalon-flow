@@ -7,7 +7,7 @@ import type { PersonIdentity } from "../chat/AvalonIdentity.ts";
 import { addDays } from "../dayText.ts";
 import { AvalonDocFiling } from "../files/docFiling.ts";
 import type { C, CKind } from "../spaceEngine/lang.ts";
-import { everyRow, systemWho, whoFor } from "../spaceEngine/service/chatRefs.ts";
+import { everyRow, isRowDone, systemWho, whoFor } from "../spaceEngine/service/chatRefs.ts";
 import { outlinesFor } from "../spaceEngine/service/compose.ts";
 import { owedOption } from "../spaceEngine/service/ownPaid.ts";
 import { type Paying, payingOf } from "../spaceEngine/service/paying.ts";
@@ -17,7 +17,6 @@ import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import type { Cmd, Company, Outcome, RawRow, Shown, Who } from "../spaceEngine/types.ts";
 import { homeCurrency } from "../work/companyProfile.ts";
 import { timeIn } from "../work/money.ts";
-import { fold } from "../work/nameMatch.ts";
 import { ownerZone } from "../work/recordRows.ts";
 
 /**
@@ -60,6 +59,7 @@ export type BillRecordBrief = {
   readonly title: string;
   readonly stage: string | null;
   readonly voided: boolean;
+  readonly outstanding?: boolean;
   readonly minor: number | null;
   readonly currency: string | null;
   readonly day: string | null;
@@ -265,10 +265,15 @@ export const readSpaceRecords = Effect.fn("AvalonBills.readSpaceRecords")(functi
   const result = new Map<string, BillRecordBrief>();
   if (target === undefined || ids.length === 0) return result;
   const store = yield* spaceStore();
+  const kind = (yield* store.company(orgId)).c.kinds[target.kind];
   const unique = [...new Set(ids.filter((id) => !id.startsWith("bill:") && id.includes(":")))];
   for (const id of unique) {
     const row = yield* store.record(orgId, who, id);
-    if (row !== undefined) result.set(id, toBrief(row, target));
+    if (row === undefined) continue;
+    const brief = toBrief(row, target);
+    result.set(id, brief);
+    if (kind?.done && !brief.voided && !textCell(row, target.payerField) && !isRowDone(kind, row))
+      result.set(id, { ...brief, outstanding: true });
   }
   return result;
 });
@@ -333,33 +338,6 @@ export const largestInBillTarget = Effect.fn("AvalonBills.largestInBillTarget")(
     cursor = answer.next;
   } while (cursor !== undefined);
   return 0n;
-});
-
-export const sameInSpace = Effect.fn("AvalonBills.sameInSpace")(function* (
-  orgId: AvalonOrgId,
-  who: Who,
-  target: BillTarget,
-  vendor: string,
-  day: string,
-  money: { readonly minor: number; readonly currency: string },
-) {
-  const payee = fold(vendor);
-  if (payee === "") return [] as ReadonlyArray<BillRecordBrief>;
-  const rows = yield* everyRow(orgId, who, {
-    kind: target.kind,
-    filters: [
-      { name: target.amountField, is: [money.minor] },
-      { name: target.dayField, from: day, before: addDays(day, 1) },
-    ],
-  });
-  return rows
-    .map((row) => toBrief(row, target))
-    .filter(
-      (brief) =>
-        !brief.voided &&
-        brief.currency === money.currency &&
-        fold(brief.vendor ?? brief.title) === payee,
-    );
 });
 
 export type BillNear = BillRecordBrief & {
@@ -506,15 +484,17 @@ export const createBillRecord = Effect.fn("AvalonBills.createBillRecord")(functi
       : tried;
   });
   const payment = input.paid && (yield* paymentOf(orgId, who, target, input, wouldAdd));
+  if (input.paid && target.payment && !payment)
+    return yield* invalid(
+      "The payment could not be recorded. Check the bill and your access to payments.",
+    );
   const add = Effect.fnUntraced(function* (requestId: string, bill: Adding) {
     if (payment === undefined) return yield* act(requestId, [bill]);
     let both = yield* act(requestId, [bill, payment]);
     // The bill is new, so what pays it is too, whatever it looks like.
     if ("ask" in both && both.step === 1)
       both = yield* act(requestId, [bill, { ...payment, notSameAs: both.ask }]);
-    return "no" in both && both.rule === "role" && both.step === 1
-      ? yield* act(requestId, [bill])
-      : both;
+    return both;
   });
   let outcome = yield* add(input.requestId, command);
   if ("ask" in outcome && input.different === "all")

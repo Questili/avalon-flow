@@ -184,7 +184,17 @@ kinds:
       correct:
         { words: Correct the amount, from: [issued], to: issued, asks: [typed_total], tap: true }
       correct_tax:
-        { words: Correct the tax, from: [issued], to: issued, asks: [typed_tax], tap: true }
+        words: Correct the tax
+        from: [issued]
+        to: issued
+        asks: [typed_tax]
+        tap: true
+        only_if:
+          may_charge_tax:
+            {
+              say: "Only a company registered for tax can charge it.",
+              is: "tax = 0 or is_registered = 'yes'",
+            }
       change_due: { words: Change the due day, from: [issued], to: issued, asks: [due], tap: true }
       rename: { words: Rename, from: [issued], to: issued, asks: [what], tap: true }
       file_under:
@@ -199,7 +209,7 @@ kinds:
       # where it is supplied, so nobody can tell a client's place from an amount.
       tax_on_top: "tax_parts * sum(lines.amount where invoice.prices_include_tax = 'no' by part_rate as round(amount * part_rate / 100)) + sum(lines.amount where invoice.prices_include_tax = 'no' by second_at as round(amount * second_at / 100))"
       # Out of prices that have it in them, or out of a typed total, it is what the value before tax leaves.
-      tax_inside: "sum(lines.amount where invoice.prices_include_tax = 'yes' by full_at as amount - round(amount * 100 / (100 + full_at)))"
+      tax_inside: "sum(lines.amount where invoice.prices_include_tax = 'yes' by full_at, second_at as amount - round(amount * 100 / (100 + full_at)))"
       tax: "if(count(lines) > 0, tax_on_top + tax_inside, if(blank(typed_tax), tax_at_rate, typed_tax))"
       second_rate: { is: "if(blank(second_tax_percent), 0, second_tax_percent)", unit: "%" }
       full_rate: { is: "tax_percent + second_rate", unit: "%" }
@@ -207,7 +217,7 @@ kinds:
       tax_at_rate: "if(blank(typed_total), 0, typed_total - round(typed_total * 100 / (100 + full_rate)))"
       taxable: "total - tax"
       # A second tax stands beside the first. Where a sale inside a state is taxed in two equal halves, so do they.
-      second_tax: "if(count(lines) > 0, sum(lines.amount where invoice.prices_include_tax = 'no' by second_at as round(amount * second_at / 100)) + sum(lines.second_inside), if(full_rate = 0, 0, round(tax * second_rate / full_rate)))"
+      second_tax: "if(count(lines) > 0, sum(lines.amount where invoice.prices_include_tax = 'no' by second_at as round(amount * second_at / 100)) + sum(lines.amount where invoice.prices_include_tax = 'yes' by full_at, second_at as if(full_at = second_at, amount - round(amount * 100 / (100 + full_at)), round(amount * second_at / (100 + full_at)))), if(full_rate = 0, 0, round(tax * second_rate / full_rate)))"
       half_tax: "if(in_halves = 'yes', round((tax - second_tax) / 2), 0)"
       first_tax: "tax - half_tax - second_tax"
       # Without both places nobody knows which tax it is, also where they were filled in after it was issued.
@@ -389,12 +399,12 @@ kinds:
       before_tax: "if(invoice.prices_include_tax = 'yes', sum(lines.amount where currency = this.currency and invoice = this.invoice and taxed_at = this.taxed_at by full_at as round(amount * 100 / (100 + full_at))), at_rate)"
       # Said only where there are several rates: with one it is the value of the whole.
       rate_value: "if(count(lines where invoice = this.invoice and taxed_at != this.taxed_at) = 0, 0, before_tax)"
-      rate_tax: "if(invoice.prices_include_tax = 'yes', at_rate - before_tax - sum(lines.second_inside where currency = this.currency and invoice = this.invoice and taxed_at = this.taxed_at), invoice.tax_parts * round(at_rate * part_rate / 100))"
+      rate_tax: "if(invoice.prices_include_tax = 'yes', at_rate - before_tax - sum(lines.amount where currency = this.currency and invoice = this.invoice and taxed_at = this.taxed_at by full_at as if(this.taxed_at = 0, amount - round(amount * 100 / (100 + full_at)), round(amount * (full_at - this.taxed_at) / (100 + full_at)))), invoice.tax_parts * round(at_rate * part_rate / 100))"
       rate_half: "if(invoice.in_halves = 'yes', round(rate_tax / 2), 0)"
       rate_first: "rate_tax - rate_half"
       half_rate: { is: "taxed_at / 2", unit: "%" }
       first_rate: { is: "if(invoice.in_halves = 'yes', half_rate, taxed_at)", unit: "%" }
-      rate_second_tax: "if(invoice.prices_include_tax = 'yes', sum(lines.second_inside where currency = this.currency and invoice = this.invoice and second_at = this.second_at), round(sum(lines.amount where currency = this.currency and invoice = this.invoice and second_at = this.second_at) * second_at / 100))"
+      rate_second_tax: "if(invoice.prices_include_tax = 'yes', sum(lines.amount where currency = this.currency and invoice = this.invoice and second_at = this.second_at by full_at as if(full_at = this.second_at, amount - round(amount * 100 / (100 + full_at)), round(amount * this.second_at / (100 + full_at)))), round(sum(lines.amount where currency = this.currency and invoice = this.invoice and second_at = this.second_at) * second_at / 100))"
       first_tax_name: "invoice.first_tax_name"
       second_tax_name: "invoice.second_tax_name"
   payments:
@@ -470,6 +480,9 @@ kinds:
     asks: [invoice, amount, reason]
     fields:
       number: { words: Number, type: serial, pattern: "CN/{company_year}/{000}", at: issue }
+      issued_tax: { words: Tax at issue, type: money, auto: true }
+      issued_second: { words: Second tax at issue, type: money, auto: true }
+      issued_half: { words: State tax at issue, type: money, auto: true }
       invoice: { words: Invoice, type: link, to: invoices, need: true }
       amount: { words: Amount, type: money, need: true }
       reason: { words: Reason, type: text }
@@ -485,7 +498,13 @@ kinds:
         void: { words: Void, locks: true },
       }
     moves:
-      issue: { words: Issue, from: [draft], to: issued, asks: [issued], tap: true }
+      issue:
+        words: Issue
+        from: [draft]
+        to: issued
+        asks: [issued]
+        tap: true
+        sets: { issued_half: "half_tax", issued_second: "second_tax", issued_tax: "tax" }
       void: { words: Void, from: [draft, issued], to: void, tap: true }
     values:
       hidden: "if(private = 'yes', 'yes', invoice.hidden)"
@@ -501,19 +520,33 @@ kinds:
       one_second_rate: "invoice.one_second_rate"
       half_rate: "invoice.half_rate"
       first_rate: "invoice.first_rate"
-      # The amount has its tax in it: at the rate its invoice charged, or the same share of it where that
-      # had several. The share is out of 100,000 so it keeps enough decimals to come out to the last coin.
-      tax_share: "if(invoice.total = 0, 0, invoice.tax * 100000 / invoice.total)"
-      second_share: "if(invoice.tax = 0, 0, invoice.second_tax * 100000 / invoice.tax)"
-      tax: "if(one_rate + one_second_rate = 0, if(invoice.tax = 0, 0, round(amount * tax_share / 100000)), amount - round(amount * 100 / (100 + one_rate + one_second_rate)))"
+      original_tax: "invoice.tax"
+      original_second: "invoice.second_tax"
+      original_total: "invoice.total"
+      # The displayed shares are rounded. Allocate from the original amounts instead: a series of
+      # credits reverses exactly what one credit would, including the last coin of each component.
+      tax_share: "if(original_total = 0, 0, original_tax * 100000 / original_total)"
+      second_share: "if(original_tax = 0, 0, original_second * 100000 / original_tax)"
+      # Issued components never change. Allocate the next note from the still-active credits;
+      # after a void, even the last coin released by it belongs to a future note.
+      prior: "sum(credit_notes.amount where currency = this.currency and invoice = this.invoice and stage = 'issued' and not blank(issued_tax))"
+      tax_before: "sum(credit_notes.issued_tax where currency = this.currency and invoice = this.invoice and stage = 'issued' and not blank(issued_tax))"
+      tax: "if(not blank(issued_tax), issued_tax, if(original_total <= prior or left_tax <= 0, 0, round(amount * (left_tax / (original_total - prior)))))"
       taxable: "amount - tax"
-      second_tax: "round(tax * second_share / 100000)"
-      half_tax: "if(in_halves = 'yes', round((tax - second_tax) / 2), 0)"
+      second_before: "sum(credit_notes.issued_second where currency = this.currency and invoice = this.invoice and stage = 'issued' and not blank(issued_second))"
+      left_tax: "original_tax - tax_before"
+      second_tax: "if(not blank(issued_second), issued_second, if(left_tax <= 0, 0, round(tax * ((original_second - second_before) / left_tax))))"
+      half_before: "sum(credit_notes.issued_half where currency = this.currency and invoice = this.invoice and stage = 'issued' and not blank(issued_half))"
+      left_first: "left_tax - original_second + second_before"
+      half_tax: "if(not blank(issued_half), issued_half, if(in_halves = 'yes' and left_first > 0, round((tax - second_tax) * ((round((original_tax - original_second) / 2) - half_before) / left_first)), 0))"
       first_tax: "tax - half_tax - second_tax"
       first_tax_name: "invoice.first_tax_name"
       half_tax_name: "invoice.half_tax_name"
       second_tax_name: "invoice.second_tax_name"
     rules:
+      tax_at_issue:
+        say: Tax is allocated when you issue the credit note.
+        is: "stage != 'draft' or (blank(issued_tax) and blank(issued_second) and blank(issued_half))"
       more_than_nothing: { say: "A credit note is more than nothing.", is: "amount > 0" }
       issued_invoice:
         {
@@ -832,14 +865,14 @@ kinds:
       net: "sum(quote_lines.amount)"
       total: "if(count(quote_lines) = 0, if(blank(typed_total), 0, typed_total), net + tax_on_top)"
       tax_on_top: "if(rounds_in_halves = 'yes', 2 * sum(quote_lines.amount where quote.prices_include_tax = 'no' by taxed_at as round(amount * taxed_at / 200)), sum(quote_lines.amount where quote.prices_include_tax = 'no' by taxed_at as round(amount * taxed_at / 100))) + sum(quote_lines.amount where quote.prices_include_tax = 'no' by second_at as round(amount * second_at / 100))"
-      tax_inside: "sum(quote_lines.amount where quote.prices_include_tax = 'yes' by full_at as amount - round(amount * 100 / (100 + full_at)))"
+      tax_inside: "sum(quote_lines.amount where quote.prices_include_tax = 'yes' by full_at, second_at as amount - round(amount * 100 / (100 + full_at)))"
       tax: "if(count(quote_lines) > 0, tax_on_top + tax_inside, if(blank(typed_tax), tax_at_rate, typed_tax))"
       second_rate: { is: "if(blank(second_tax_percent), 0, second_tax_percent)", unit: "%" }
       full_rate: { is: "tax_percent + second_rate", unit: "%" }
       # What the rate alone takes out of a typed total. A typed tax that is the same has that rate.
       tax_at_rate: "if(blank(typed_total), 0, typed_total - round(typed_total * 100 / (100 + full_rate)))"
       taxable: "total - tax"
-      second_tax: "if(count(quote_lines) > 0, sum(quote_lines.amount where quote.prices_include_tax = 'no' by second_at as round(amount * second_at / 100)) + sum(quote_lines.second_inside), if(full_rate = 0, 0, round(tax * second_rate / full_rate)))"
+      second_tax: "if(count(quote_lines) > 0, sum(quote_lines.amount where quote.prices_include_tax = 'no' by second_at as round(amount * second_at / 100)) + sum(quote_lines.amount where quote.prices_include_tax = 'yes' by full_at, second_at as if(full_at = second_at, amount - round(amount * 100 / (100 + full_at)), round(amount * second_at / (100 + full_at)))), if(full_rate = 0, 0, round(tax * second_rate / full_rate)))"
       half_tax: "if(in_halves = 'yes', round((tax - second_tax) / 2), 0)"
       first_tax: "tax - half_tax - second_tax"
       first_tax_name: "if(in_halves = 'yes', company.central_tax_name, if(blank(company.state_tax_name) or blank(company.state) or blank(billed_place), company.tax_name, company.interstate_tax_name))"
@@ -947,12 +980,12 @@ kinds:
       before_tax: "if(quote.prices_include_tax = 'yes', sum(quote_lines.amount where currency = this.currency and quote = this.quote and taxed_at = this.taxed_at by full_at as round(amount * 100 / (100 + full_at))), at_rate)"
       # Said only where there are several rates: with one it is the value of the whole.
       rate_value: "if(count(quote_lines where quote = this.quote and taxed_at != this.taxed_at) = 0, 0, before_tax)"
-      rate_tax: "if(quote.prices_include_tax = 'yes', at_rate - before_tax - sum(quote_lines.second_inside where currency = this.currency and quote = this.quote and taxed_at = this.taxed_at), if(quote.rounds_in_halves = 'yes', 2 * round(at_rate * taxed_at / 200), round(at_rate * taxed_at / 100)))"
+      rate_tax: "if(quote.prices_include_tax = 'yes', at_rate - before_tax - sum(quote_lines.amount where currency = this.currency and quote = this.quote and taxed_at = this.taxed_at by full_at as if(this.taxed_at = 0, amount - round(amount * 100 / (100 + full_at)), round(amount * (full_at - this.taxed_at) / (100 + full_at)))), if(quote.rounds_in_halves = 'yes', 2 * round(at_rate * taxed_at / 200), round(at_rate * taxed_at / 100)))"
       rate_half: "if(quote.in_halves = 'yes', round(rate_tax / 2), 0)"
       rate_first: "rate_tax - rate_half"
       half_rate: { is: "taxed_at / 2", unit: "%" }
       first_rate: { is: "if(quote.in_halves = 'yes', half_rate, taxed_at)", unit: "%" }
-      rate_second_tax: "if(quote.prices_include_tax = 'yes', sum(quote_lines.second_inside where currency = this.currency and quote = this.quote and second_at = this.second_at), round(sum(quote_lines.amount where currency = this.currency and quote = this.quote and second_at = this.second_at) * second_at / 100))"
+      rate_second_tax: "if(quote.prices_include_tax = 'yes', sum(quote_lines.amount where currency = this.currency and quote = this.quote and second_at = this.second_at by full_at as if(full_at = this.second_at, amount - round(amount * 100 / (100 + full_at)), round(amount * this.second_at / (100 + full_at)))), round(sum(quote_lines.amount where currency = this.currency and quote = this.quote and second_at = this.second_at) * second_at / 100))"
       first_tax_name: "quote.first_tax_name"
       second_tax_name: "quote.second_tax_name"
 figures:
@@ -2617,6 +2650,10 @@ examples:
               back.half_rate: 0,
             },
         }
+      - { move: back, by: issue, with: { issued: 2026-12-22 } }
+      - { expect: { back.half_tax: 0.33, back.half_before: 0.33 } }
+      - { move: back, by: void }
+      - { expect: { back.half_tax: 0.33, back.half_before: 0 } }
       - {
           add: invoices,
           as: far,
@@ -2775,6 +2812,42 @@ examples:
       - { refuse: { move: a, by: issue, with: { issued: 2026-12-22 } }, because: may_charge_tax }
       - { edit: a, with: { tax_percent: 0 } }
       - { move: a, by: issue, with: { issued: 2026-12-22 } }
+      - { refuse: { move: a, by: correct_tax, with: { typed_tax: 100 } }, because: may_charge_tax }
+  - say: Split credits reverse the original tax once, and several tiny inclusive lines share one rounded tax.
+    today: 2026-12-22
+    me: rhea
+    company: { tax_registered: "yes" }
+    steps:
+      - { add: invoices, as: tiny, with: { what: Prints, typed_total: 0.02, typed_tax: 0.01 } }
+      - { move: tiny, by: issue, with: { issued: 2026-12-22 } }
+      - { add: credit_notes, as: one, with: { invoice: tiny, amount: 0.01 } }
+      - { refuse: { edit: one, with: { issued_tax: 0.01 } }, because: tax_at_issue }
+      - { refuse: { edit: one, with: { issued_second: 0.01 } }, because: tax_at_issue }
+      - { refuse: { edit: one, with: { issued_half: 0.01 } }, because: tax_at_issue }
+      - { move: one, by: issue, with: { issued: 2026-12-22 } }
+      - { add: credit_notes, as: two, with: { invoice: tiny, amount: 0.01 } }
+      - { move: two, by: issue, with: { issued: 2026-12-22 } }
+      - { expect: { one.tax: 0.01, two.tax: 0, tiny.owed: 0, tiny.is_one_rate: "no" } }
+      - { move: one, by: void }
+      - { expect: { one.tax: 0.01, two.tax: 0, two.taxable: 0.01 } }
+      - { add: credit_notes, as: replacement, with: { invoice: tiny, amount: 0.01 } }
+      - { move: replacement, by: issue, with: { issued: 2026-12-22 } }
+      - { expect: { replacement.tax: 0.01, two.tax: 0, tiny.owed: 0 } }
+      - {
+          add: invoices,
+          as: big,
+          with: { what: Equipment, typed_total: 12000000, typed_tax: 2000000 },
+        }
+      - { add: credit_notes, as: back, with: { invoice: big, amount: 12000000 } }
+      - { expect: { back.tax: 2000000, back.taxable: 10000000 } }
+      - {
+          add: invoices,
+          as: incl,
+          with: { what: Pins, prices_include_tax: "yes", tax_percent: 0, second_tax_percent: 10 },
+        }
+      - { add: lines, with: { invoice: incl, what: Pin, qty: 1, rate: 0.06 } }
+      - { add: lines, with: { invoice: incl, what: Pin, qty: 1, rate: 0.06 } }
+      - { expect: { incl.tax: 0.01, incl.second_tax: 0.01, incl.first_tax: 0 } }
   - say: In a country with one sales tax there is one tax line, called what that country calls it.
     today: 2026-12-22
     me: rhea
@@ -3181,6 +3254,7 @@ examples:
               a.first_rate: 5,
               a.second_tax_name: QST,
               signs.rate_second_tax: 9.98,
+              signs.second_inside: 0,
               signs.first_rate: 5,
               signs.second_tax_name: QST,
               signs.full_at: 14.975,
@@ -3206,7 +3280,20 @@ examples:
       - { move: a, by: issue, with: { issued: 2026-12-22 } }
       - { expect: { a.second_tax_name: QST, a.first_tax_name: GST/HST, a.document: Invoice } }
       - { add: credit_notes, as: back, with: { invoice: a, amount: 187.48 } }
-      - { expect: { back.tax: 17.48, back.second_tax: 9.98, back.first_tax: 7.5 } }
+      - {
+          expect:
+            {
+              back.tax: 17.48,
+              back.second_tax: 9.98,
+              back.first_tax: 7.5,
+              back.second_share: 57093.8215,
+              back.left_first: 7.5,
+            },
+        }
+      - { move: back, by: issue, with: { issued: 2026-12-22 } }
+      - { expect: { back.second_tax: 9.98, back.second_before: 9.98, back.left_first: 0 } }
+      - { move: back, by: void }
+      - { expect: { back.second_tax: 9.98, back.second_before: 0 } }
       - { add: invoices, as: typed, with: { what: Banner, typed_total: 1149.75 } }
       - { expect: { typed.tax: 149.75, typed.first_tax: 50, typed.second_tax: 99.75 } }
       - { edit: typed, with: { typed_tax: 149.75 } }
@@ -3278,6 +3365,7 @@ examples:
               q.full_rate: 14.975,
               q.first_rate: 5,
               cloth.rate_second_tax: 9.98,
+              cloth.second_inside: 0,
               cloth.second_tax_name: QST,
               cloth.first_rate: 5,
               cloth.full_at: 14.975,

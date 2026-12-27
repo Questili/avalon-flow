@@ -31,7 +31,8 @@ const weighsText = (n: Node) => {
   walk(n, (m) => {
     if (m.op === "cmp" || m.op === "has") found ||= isText(m.a) || isText(m.b);
     else if (m.op === "in" || m.op === "state_of" || m.op === "days_in") found ||= isText(m.a);
-    else if (m.op === "agg") found ||= isText(m.item) || isText(m.by) || isText(m.on);
+    else if (m.op === "agg")
+      found ||= isText(m.item) || isText(m.by) || isText(m.alsoBy) || isText(m.on);
   });
   return found;
 };

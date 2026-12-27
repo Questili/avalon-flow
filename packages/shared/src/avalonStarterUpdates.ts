@@ -10,6 +10,12 @@ const FROM_DEAL = msg("You can start a quote or invoice from a deal.");
 export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>>> = {
   bank: [
     [
+      "bdb8a9fd48951010",
+      msg(
+        "Statement lines must fall within the statement period. Remove a bank match before reversing a payment.",
+      ),
+    ],
+    [
       "73cbcb6dd86fad8f",
       msg("New accounts start today. Bookkeepers can match bank lines to income."),
     ],
@@ -33,6 +39,12 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
     ["24ff3d4483e3279d", null],
   ],
   invoices: [
+    [
+      "19b169cece117975",
+      msg(
+        "Credit notes now share the invoice tax down to the last coin. Voiding one leaves the others unchanged.",
+      ),
+    ],
     ["73a90a3cc2ca63eb", FROM_DEAL],
     [
       "2513e56689eb6006",

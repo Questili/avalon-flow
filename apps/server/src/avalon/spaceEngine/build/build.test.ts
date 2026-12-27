@@ -2583,6 +2583,26 @@ screens:
       });
       const zoyaMarginDenied = yield* tapped(zoya, marginCard, multiBuild).pipe(Effect.flip);
       assert.propertyVal(zoyaMarginDenied, "reason", "not_allowed");
+
+      const kwd = yield* callOn(multiBuild, "space_do", {
+        commands: [
+          {
+            do: "add",
+            kind: "quotes",
+            as: "q",
+            with: { name: "Design", currency: "KWD", margin: 12.345 },
+          },
+          {
+            do: "add",
+            kind: "quote_lines",
+            with: { quote: "$q", item: "Design", price: "12.500" },
+          },
+        ],
+      });
+      assert.isTrue(kwd.json.ok, kwd.text);
+      const quote = yield* multiStore.record(orgId, rheaMultiWho, kwd.json.saved[0].id);
+      assert.strictEqual(quote?.cells.margin, 12345);
+      assert.strictEqual(quote?.cells.total, 12500);
     }).pipe(Effect.provide(layer)),
 );
 

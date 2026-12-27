@@ -436,6 +436,13 @@ const make = Effect.gen(function* () {
               : toldOf(outcome.wrote),
           ...(stays ? { stayed: SOME_STAY } : {}),
         };
+      if ("ask" in outcome && outcome.earlierStep !== undefined)
+        return {
+          _tag: "refused",
+          step: outcome.step,
+          fix: [],
+          say: `This looks like item ${outcome.earlierStep + 1} in the same request. Remove the duplicate or add them separately.`,
+        };
       if ("ask" in outcome)
         return { _tag: "same", step: outcome.step, like: yield* drawRows(one, outcome.ask) };
       if (outcome.rule === "paused") {

@@ -270,7 +270,11 @@ describe("bills added in bulk", () => {
     expect(host.fix).not.toHaveBeenCalled();
     await userEvent.fill(dialog.getByLabelText(/^Date ?Needed$/), "2026-11-06");
     await userEvent.click(dialog.getByRole("button", { name: "Keep" }));
+    await userEvent.click(dialog.getByRole("combobox", { name: "Payment status" }));
+    await userEvent.click(page.getByRole("option", { name: "Unpaid" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Keep" }));
     expect(host.fix).toHaveBeenCalledWith(SHA(5), {
+      paymentStatus: "unpaid",
       vendor: "Harbor Cafe",
       date: "2026-11-06",
       amount: "1200.00",

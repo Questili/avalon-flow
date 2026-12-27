@@ -1259,6 +1259,29 @@ describe("SpaceTriggers", () => {
       assert.isFalse(removed.failed);
       assert.strictEqual(removed.json.trigger.state, "removed");
 
+      const triggers = yield* SpaceTriggers.SpaceTriggers;
+      for (const [threshold, minor] of [
+        [12.345, 12345],
+        ["12.500", 12500],
+      ] as const) {
+        const watch = yield* call({
+          do: "add",
+          when: {
+            on: "figure",
+            figure: "active_deposits",
+            side: "above",
+            threshold,
+            currency: "KWD",
+          },
+          action: { do: "tell_person", person: "me" },
+        });
+        assert.isFalse(watch.failed, watch.text);
+        const saved = (yield* triggers.list(as(rhea), { orgId })).triggers.find(
+          (one) => one.triggerId === watch.json.trigger.triggerId,
+        );
+        assert.include(saved?.when, { threshold: minor, currency: "KWD" });
+      }
+
       // Switch turn asker to teammate Zoya in Zoya's direct chat -> refused!
       yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
           author_member_id, author_role, kind, body, mentions_json, status, created_at)

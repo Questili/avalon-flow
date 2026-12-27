@@ -10,6 +10,7 @@ import { everyName } from "./asleep.ts";
 import { companyDetailValue, type CompanyDetails } from "./companyDetails.ts";
 import {
   fieldNode,
+  fusedProduct,
   inside,
   largest,
   placesOf,
@@ -104,7 +105,7 @@ export type Cx = {
   /** The enclosing record while an aggregate runs `where` or `on` on another kind. */
   outer?: Rec | undefined;
   /** The summed item and group key while `by ... as ...` runs once per group. */
-  group?: { item: Cell; by: Cell } | undefined;
+  group?: { item: Cell; by: Cell; alsoBy: Cell } | undefined;
   memo: Map<Rec, Cell[]>;
 };
 type Fn = (x: Cx, r: Rec) => Cell;
@@ -290,6 +291,29 @@ const isBag = (ty: T) => ty.t === "money" && ty.cur === "each";
 const isNumber = (ty: T) => ty.t === "money" || ty.t === "num";
 
 function build(n: Node): Fn {
+  const product = fusedProduct(n);
+  if (product) {
+    const { a, b, d, places, shift } = product;
+    const left = fn(a),
+      right = fn(b),
+      divisor = fn(d);
+    const up = 10n ** BigInt(Math.max(0, shift));
+    const down = 10n ** BigInt(Math.max(0, -shift));
+    return (x, r) => {
+      const l = left(x, r),
+        q = right(x, r),
+        u = divisor(x, r);
+      if (typeof l !== "number" || typeof q !== "number" || typeof u !== "number" || !u)
+        return null;
+      return back(
+        divide(
+          BigInt(whole(l, placesOf(a.ty))) * BigInt(whole(q, placesOf(b.ty))) * up,
+          BigInt(whole(u, placesOf(d.ty))) * down,
+        ),
+        places,
+      );
+    };
+  }
   switch (n.op) {
     case "lit": {
       const v = n.v;
@@ -657,29 +681,29 @@ function many(n: Extract<Node, { op: "agg" }>): Fn {
   const p = placesOf(item.ty);
   if (n.by && n.each) {
     const byFn = fn(n.by);
+    const alsoBy = n.alsoBy && fn(n.alsoBy);
     const eachFn = fn(n.each);
     const pEach = placesOf(n.ty);
     return (x, r) => {
       const sub = within(x, r);
-      const groups = new Map<Cell, number | bigint | null>();
+      const groups = new Map<Cell, Map<Cell, number | bigint | null>>();
       for (const c of counted(x, n, r)) {
         const g = byFn(sub, c);
+        const h = alsoBy ? alsoBy(sub, c) : null;
+        let part = groups.get(g);
+        if (!part) groups.set(g, (part = new Map()));
         const v = it(sub, c);
-        if (v === null) {
-          groups.set(g, null);
-          continue;
-        }
-        const had = groups.get(g);
-        if (had === null) continue;
-        groups.set(g, adding(had ?? 0, whole(v as number, p)));
+        const had = part.get(h);
+        part.set(h, v === null || had === null ? null : adding(had ?? 0, whole(v as number, p)));
       }
       let total: number | bigint = 0;
-      for (const [g, sumWhole] of groups) {
-        const itemVal = sumWhole === null ? null : back(sumWhole, p);
-        const ev = eachFn({ ...sub, group: { item: itemVal, by: g } }, r);
-        if (ev === null) return null;
-        total = adding(total, whole(ev as number, pEach));
-      }
+      for (const [by, part] of groups)
+        for (const [alsoBy, sumWhole] of part) {
+          const item = sumWhole === null ? null : back(sumWhole, p);
+          const ev = eachFn({ ...sub, group: { item, by, alsoBy } }, r);
+          if (ev === null) return null;
+          total = adding(total, whole(ev as number, pEach));
+        }
       return back(total, pEach);
     };
   }

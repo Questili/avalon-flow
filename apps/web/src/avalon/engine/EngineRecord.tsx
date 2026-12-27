@@ -9,13 +9,14 @@ import {
   avalonDetailsCopy,
   type AvalonRecordLook,
 } from "@t3tools/client-runtime/avalon/engine/spaceLook";
-import type {
-  AvalonEngineCell,
-  AvalonEngineDoable,
-  AvalonSpaceRow,
-  AvalonSpaceValue,
+import {
+  formatAvalonMoney,
+  type AvalonEngineCell,
+  type AvalonEngineDoable,
+  type AvalonSpaceRow,
+  type AvalonSpaceValue,
 } from "@t3tools/contracts";
-import { useGT, useMessages } from "gt-react";
+import { useGT, useLocale, useMessages } from "gt-react";
 import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import { useId, useState } from "react";
 
@@ -143,6 +144,7 @@ export function EngineRecordFields(props: {
   readonly acts: EngineActs;
 }) {
   const { look, host, acts } = props;
+  const locale = useLocale();
   const gt = useGT();
   const m = useMessages();
   const [all, setAll] = useState(false);
@@ -199,10 +201,9 @@ export function EngineRecordFields(props: {
             const [name, next] = Object.entries(values)[0] ?? [];
             const field = every.find((one) => one.name === name);
             if (field === undefined) return false;
-            const typed =
-              next !== null && typeof next === "object" && "minor" in next
-                ? avalonMoneyDraft(next, "")
-                : String(next ?? "");
+            const money =
+              next !== null && typeof next === "object" && "minor" in next ? next : undefined;
+            const typed = money ? avalonMoneyDraft(money, "") : String(next ?? "");
             const draft =
               field.column.type._tag === "person"
                 ? typed === ""
@@ -211,6 +212,7 @@ export function EngineRecordFields(props: {
                 : typed;
             const made = avalonCellCommand(look.row, field.column, draft, {
               currency: avalonRowCurrency(look.row) ?? host.currency,
+              ...(money ? { decimalMark: "." as const } : { locale }),
               m,
             });
             if (!made.ok) {
@@ -219,7 +221,13 @@ export function EngineRecordFields(props: {
             }
             return (
               made.command === null ||
-              acts.send([made.command], look.row, { typed: { [field.name]: draft } })
+              acts.send([made.command], look.row, {
+                typed: {
+                  [field.name]: money
+                    ? formatAvalonMoney(money.minor, money.currency, { locale })
+                    : draft,
+                },
+              })
             );
           },
         }}

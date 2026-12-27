@@ -5,8 +5,10 @@ import {
   formatAvalonMoney,
   formatAvalonWhen,
   avalonCurrency,
+  avalonBillTaxFits,
   avalonWhenFormat,
   parseAvalonMoney,
+  avalonLocalFigure,
   type AvalonBillBatchSummary,
   type AvalonBillRead,
   type AvalonBillRow,
@@ -73,6 +75,7 @@ export const AVALON_BILLS = {
     tax: "Tax",
     category: "Category",
     number: "Bill number",
+    paymentStatus: "Payment status",
   },
   action: {
     addAnyway: "Add anyway",
@@ -86,6 +89,7 @@ export const AVALON_BILLS = {
     hint: "What Avalon Flow read is filled in. Fill in what's missing, and it's kept.",
     currency: "Currency",
     needed: "Needed",
+    statuses: { paid: "Paid", unpaid: "Unpaid", unknown: "Choose payment status" },
     /** Each needed figure as the "Still needed" line names it. */
     need: { vendor: "who was paid", date: "date", amount: "amount" },
     keep: "Keep",
@@ -93,6 +97,7 @@ export const AVALON_BILLS = {
       vendor: "Enter who was paid.",
       date: "Enter the date.",
       amount: "Enter the amount.",
+      paymentStatus: "Choose paid or unpaid.",
       tax: "The tax isn't a valid amount.",
     },
   },
@@ -242,7 +247,7 @@ const TONE: Record<AvalonBillState, AvalonBillTone> = {
 function avalonBillAmountText(amount: string | undefined, currency: string | undefined) {
   if (amount === undefined || amount.trim() === "") return null;
   if (currency === undefined) return amount.trim();
-  const read = parseAvalonMoney(amount, currency);
+  const read = parseAvalonMoney(amount, currency, { decimalMark: "." });
   return "money" in read && read.money.currency === currency
     ? avalonMoneyText(read.money, true)
     : `${amount.trim()} ${currency}`;
@@ -285,6 +290,15 @@ function avalonBillFields(
       value: category === null ? null : categoryLabel(category),
     },
     { key: "number", label: AVALON_BILLS.field.number, value: blank(read.number) },
+    ...(read.paymentStatus && read.paymentStatus !== "unknown"
+      ? [
+          {
+            key: "paymentStatus" as const,
+            label: AVALON_BILLS.field.paymentStatus,
+            value: AVALON_BILLS.fix.statuses[read.paymentStatus],
+          },
+        ]
+      : []),
   ];
 }
 
@@ -314,21 +328,27 @@ function actionsOf(row: AvalonBillRow): ReadonlyArray<AvalonBillAction> {
 const DATE_ONLY = /^Couldn't read: date(?:\.|$)/;
 
 /** Not read cleanly, but only for its date: the host has no flag for it, only its sentence. */
+const effectiveBill = (row: Pick<AvalonBillRow, "read" | "said">): AvalonBillRead => ({
+  ...row.read,
+  ...row.said,
+  ...(row.said?.currency ? { currencyAssumed: undefined } : {}),
+  ...(row.said?.paidBy ? { paymentStatus: "paid" as const } : {}),
+});
+
 const avalonBillNeedsDate = (
-  row: Pick<AvalonBillRow, "state" | "readClean" | "wrongKind" | "problem" | "read">,
+  row: Pick<AvalonBillRow, "state" | "readClean" | "wrongKind" | "problem" | "read" | "said">,
 ) =>
   row.state === "unreadable" &&
   row.readClean !== true &&
   row.wrongKind !== true &&
   DATE_ONLY.test(row.problem ?? "") &&
-  blank(row.read.date) === null &&
-  blank(row.read.vendor) !== null &&
-  blank(row.read.amount) !== null &&
-  blank(row.read.currency) !== null;
+  blank(effectiveBill(row).date) === null &&
+  blank(effectiveBill(row).vendor) !== null &&
+  blank(effectiveBill(row).amount) !== null &&
+  blank(effectiveBill(row).currency) !== null;
 
 function avalonBillStateLabel(row: AvalonBillRow) {
-  if (row.state === "kept" && row.mail !== undefined && row.expense?.state === "open")
-    return AVALON_BILLS.state.keptToPay;
+  if (row.state === "kept" && row.expense?.state === "open") return AVALON_BILLS.state.keptToPay;
   if (avalonBillNeedsDate(row)) return AVALON_BILLS.state.needsDate;
   if (row.state === "duplicate")
     return AVALON_BILLS.state.duplicate(row.duplicateOf?.key ?? "", row.duplicateOf?.title ?? "");
@@ -385,10 +405,12 @@ export function avalonBillRowView(
     readonly position?: number;
   } = {},
 ): AvalonBillRowView {
+  if (row.said && row.state !== "kept" && row.state !== "dropped")
+    row = { ...row, read: effectiveBill(row) };
   const label = avalonBillStateLabel(row);
   const expenseFields = avalonBillExpenseFields(row, options.categoryLabel);
   const fields = expenseFields ?? avalonBillFields(row.read, options.categoryLabel);
-  const currency = blank(row.read.currency);
+  const currency = blank(effectiveBill(row).currency);
   const currencyNote =
     expenseFields === null && row.read.currencyAssumed === true && currency !== null
       ? AVALON_BILLS.currencyAssumed(currency)
@@ -695,6 +717,8 @@ export function avalonBillBatchCardView(widget: AvalonWidget): AvalonBillBatchCa
     needs,
     needsMore,
     notes,
+    said,
+    saidMore,
     keepable,
   } = card.value;
   return {
@@ -715,7 +739,12 @@ export function avalonBillBatchCardView(widget: AvalonWidget): AvalonBillBatchCa
               .join(" · "),
           ],
     ),
-    needs: [...(notes ?? []), ...(needs ?? []).map((one) => `${one.name}: ${one.reason}`)],
+    needs: [
+      ...(notes ?? []),
+      ...(said ?? []),
+      ...(saidMore ? [saidMore] : []),
+      ...(needs ?? []).map((one) => `${one.name}: ${one.reason}`),
+    ],
     needsMore:
       needsMore === undefined || needsMore === 0 ? null : AVALON_BILLS.card.more(needsMore),
     keepable:
@@ -818,6 +847,8 @@ export function avalonBillReaderState<
 // Fix and keep: a bill not read cleanly, finished by the person
 
 export interface AvalonBillFixDraft {
+  readonly paidPersonally?: true;
+  readonly paymentStatus?: AvalonBillRead["paymentStatus"];
   readonly vendor: string;
   /** `YYYY-MM-DD`, or empty. */
   readonly date: string;
@@ -832,19 +863,23 @@ export interface AvalonBillFixDraft {
 
 /** Every figure read in its place, a blank left empty; the currency read, else the company's. */
 export function avalonBillFixStart(
-  row: Pick<AvalonBillRow, "read">,
+  row: Pick<AvalonBillRow, "read" | "said">,
   home: string,
   categories: ReadonlyArray<string>,
 ): AvalonBillFixDraft {
-  const { read } = row;
+  const read = effectiveBill(row);
   return {
+    ...(row.said?.paidBy ? { paidPersonally: true as const } : {}),
+    ...(read.paymentStatus ? { paymentStatus: read.paymentStatus } : {}),
     vendor: blank(read.vendor) ?? "",
     date: blank(read.date) ?? "",
     amount: blank(read.amount) ?? "",
     currency: blank(read.currency) ?? home,
     tax: blank(read.tax) ?? "",
     category:
-      categories.find((one) => one.toLowerCase() === read.category?.trim().toLowerCase()) ?? "",
+      categories.find((one) => one.toLowerCase() === read.category?.trim().toLowerCase()) ??
+      row.said?.category ??
+      "",
     number: blank(read.number) ?? "",
   };
 }
@@ -869,21 +904,27 @@ export const avalonBillFixFirstNeed = (draft: AvalonBillFixDraft) =>
   avalonBillFixNeeds(draft)[0] ?? null;
 
 /** A field a refusal of the form is about, so it is shown beside that field. */
-export type AvalonBillFixField = (typeof NEEDED)[number] | "tax";
+export type AvalonBillFixField = (typeof NEEDED)[number] | "tax" | "paymentStatus";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** A figure as the host reads one off a bill: a plain number in its currency. */
-const plainFigure = (minor: number, currency: string) => {
-  const { decimals } = avalonCurrency(currency);
-  if (decimals === 0) return String(minor);
-  const whole = String(minor).padStart(decimals + 1, "0");
-  return `${whole.slice(0, -decimals)}.${whole.slice(-decimals)}`;
-};
+const plainFigure = (minor: number, currency: string) =>
+  formatAvalonMoney(minor, currency, { bare: true, cents: "always" });
+
+export const avalonLocalBillFix = (
+  draft: AvalonBillFixDraft,
+  locale?: string,
+): AvalonBillFixDraft => ({
+  ...draft,
+  amount: avalonLocalFigure(draft.amount, locale),
+  tax: avalonLocalFigure(draft.tax, locale),
+});
 
 /** The figures the host keeps the bill with, or the first one to fix. */
 export function avalonBillFixInput(
   draft: AvalonBillFixDraft,
+  locale?: string,
 ):
   | { readonly ok: true; readonly entered: AvalonBillRead }
   | { readonly ok: false; readonly field: AvalonBillFixField; readonly problem: string } {
@@ -896,16 +937,25 @@ export function avalonBillFixInput(
   const vendor = draft.vendor.replace(/\s+/gu, " ").trim().slice(0, 200);
   if (vendor === "") return refuse("vendor");
   if (!DAY.test(draft.date.trim())) return refuse("date");
-  const amount = parseAvalonMoney(draft.amount, draft.currency);
-  if (!("money" in amount) || amount.money.minor <= 0) return refuse("amount");
+  const amount = parseAvalonMoney(draft.amount, draft.currency, { locale });
+  if ("error" in amount && amount.ambiguous) return { ...refuse("amount"), problem: amount.error };
+  if (!("money" in amount) || amount.money.minor === 0) return refuse("amount");
   const { currency } = amount.money;
-  const tax = draft.tax.trim() === "" ? null : parseAvalonMoney(draft.tax, currency);
-  if (tax !== null && (!("money" in tax) || tax.money.currency !== currency || tax.money.minor < 0))
+  const tax = draft.tax.trim() === "" ? null : parseAvalonMoney(draft.tax, currency, { locale });
+  if (tax && "error" in tax && tax.ambiguous) return { ...refuse("tax"), problem: tax.error };
+  if (
+    tax !== null &&
+    (!("money" in tax) ||
+      tax.money.currency !== currency ||
+      !avalonBillTaxFits(amount.money.minor, tax.money.minor))
+  )
     return refuse("tax");
+  if (!draft.paymentStatus || draft.paymentStatus === "unknown") return refuse("paymentStatus");
   const number = blank(draft.number);
   return {
     ok: true,
     entered: {
+      paymentStatus: draft.paymentStatus,
       vendor,
       date: draft.date.trim(),
       amount: plainFigure(amount.money.minor, currency),

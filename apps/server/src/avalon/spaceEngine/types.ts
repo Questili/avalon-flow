@@ -83,7 +83,7 @@ export type Outcome =
       /** Only on a dry run that asks for `shown`: the number each field gives next, by "kind.field". */
       readonly next?: Readonly<Record<string, string>>;
     }
-  | { readonly ask: ReadonlyArray<string>; readonly step: number }
+  | { readonly ask: ReadonlyArray<string>; readonly step: number; readonly earlierStep?: number }
   | Refusal;
 
 /** A record as some request left it when it added it. */

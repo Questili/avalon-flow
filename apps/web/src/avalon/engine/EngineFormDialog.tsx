@@ -23,6 +23,7 @@ import {
   avalonFormSave,
   avalonFormSettled,
   avalonFormStart,
+  avalonLocalDraft,
   avalonRefusal,
   avalonSameChoices,
   type AvalonEngineDraft,
@@ -112,9 +113,13 @@ export function EngineFormDialog(props: {
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
-  const start = avalonFormStart(can, row);
+  const start = avalonFormStart(can, row, locale);
   const [typed, setTyped] = useState<AvalonEngineDraft>(begun?.typed ?? {});
-  const told = useAvalonEngineTold(host.target, can, { ...start, ...typed }, row);
+  const told = avalonLocalDraft(
+    can,
+    useAvalonEngineTold(host.target, can, { ...start, ...typed }, row),
+    locale,
+  );
   const country = useAvalonCountryFirst(host.target);
   const [asksCountry] = useState(country !== null);
   const settled =
@@ -155,7 +160,7 @@ export function EngineFormDialog(props: {
   /** Read and saved over: the record's count when someone else's save was shown here. */
   const [over, setOver] = useState<number | null>(null);
   const seen = row === undefined || over === null ? row : { ...row, rev: over };
-  const made = avalonFormCommand(can, draft, seen, { currency: props.currency, m });
+  const made = avalonFormCommand(can, draft, seen, { currency: props.currency, m, locale });
   const unseen = useAvalonEngineUnseen(host.target, can, draft, row?.id);
   const problems = tried && !made.ok ? made.problems : {};
   const shown = besideAmount(more ? [...parts.first, ...parts.later] : parts.first);

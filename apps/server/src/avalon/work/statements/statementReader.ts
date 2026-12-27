@@ -110,6 +110,8 @@ const {
 const Outcome = Schema.Union([
   Schema.TaggedStruct("read", {
     statement: StatementOut,
+    sheet: Schema.optionalKey(Short),
+    sheets: Schema.optionalKey(Schema.Array(Short).check(Schema.isMaxLength(500))),
     format: Schema.Literals(["csv", "xlsx", "xls", "html", "pdf"]),
     pages: Schema.optional(Pages),
   }),
@@ -194,6 +196,7 @@ export const runReader = Effect.fn("AvalonStatements.runReader")(
     sheet?: string,
     /** Only ever a statement: a person's own, with what they said of it. */
     own?: OwnSaid,
+    decimalMark?: "." | ",",
   ) {
     const executable = yield* HostProcess.ExecutablePath;
     const isExecutable = yield* HostProcess.IsExecutable;
@@ -210,6 +213,7 @@ export const runReader = Effect.fn("AvalonStatements.runReader")(
       "__avalon-statement",
       `--home=${home}`,
       ...(sheet === undefined ? [] : [`--sheet=${encodeURIComponent(sheet)}`]),
+      ...(decimalMark ? [`--decimal=${decimalMark}`] : []),
       ...(own === undefined ? [] : ["--own"]),
       ...(own?.dates === undefined ? [] : [`--dates=${own.dates}`]),
       ...(own?.currency === undefined ? [] : [`--currency=${own.currency}`]),
@@ -308,10 +312,13 @@ export const readIsolated = (
   password?: Redacted.Redacted<string>,
   limits: ReaderLimits = READER_LIMITS,
   sheet?: string,
+  decimalMark?: "." | ",",
 ) =>
-  Effect.map(runReader(bytes, home, password, limits, sheet), ({ outcome }) =>
-    // Nobody said it is their own, so nothing is asked of them.
-    outcome._tag === "asks" ? { _tag: "unreadable" as const, reason: DAMAGED } : outcome,
+  Effect.map(
+    runReader(bytes, home, password, limits, sheet, undefined, decimalMark),
+    ({ outcome }) =>
+      // Nobody said it is their own, so nothing is asked of them.
+      outcome._tag === "asks" ? { _tag: "unreadable" as const, reason: DAMAGED } : outcome,
   );
 
 /** Only ever a statement: a card's list that prints no totals is one too, and says it isn't checked. */

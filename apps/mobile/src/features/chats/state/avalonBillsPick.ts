@@ -65,6 +65,12 @@ export function avalonBillFixStartOf(
   const date = text(params.date);
   const currency = text(params.currency);
   return {
+    ...(String(params.paidPersonally) === "true" && params.paymentStatus === "paid"
+      ? { paidPersonally: true as const }
+      : {}),
+    ...(params.paymentStatus === "paid" || params.paymentStatus === "unpaid"
+      ? { paymentStatus: params.paymentStatus }
+      : {}),
     vendor: text(params.vendor),
     date: DAY.test(date) ? date : "",
     amount: text(params.amount),

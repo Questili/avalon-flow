@@ -179,7 +179,7 @@ function movedBy(h: Held, n: Node, kind: string, outer?: string): string | undef
       const rows = h.kinds[n.kind]!;
       const isPart = !!n.link && rows.part?.field === n.link;
       if (!isPart && !isShut(h, n, kind)) return whichRows(h, n);
-      for (const m of [n.item, n.on, n.where, n.by, n.each]) {
+      for (const m of [n.item, n.on, n.where, n.by, n.alsoBy, n.each]) {
         const found = go(m, n.kind, kind);
         if (found) return found;
       }

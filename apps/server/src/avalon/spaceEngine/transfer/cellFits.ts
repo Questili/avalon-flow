@@ -1,6 +1,7 @@
 import type { AvalonEngineTransferField } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
+import { ownerZone } from "../../work/recordRows.ts";
 import type { C } from "../lang.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { companyFacts } from "../service/companyFacts.ts";
@@ -16,6 +17,7 @@ export const cellFits = Effect.fn("SpaceTransfer.cellFits")(function* (
   home: string,
 ) {
   const { country } = yield* companyFacts(asker.org);
+  const zone = yield* ownerZone(asker.orgId);
   const team = yield* loadPeople(asker.orgId);
   const people = nameFinder(team, { left: Number.POSITIVE_INFINITY, missed: false });
   const fitsIn =
@@ -30,6 +32,7 @@ export const cellFits = Effect.fn("SpaceTransfer.cellFits")(function* (
               "say" in
               readCell(def, field, cell, {
                 header,
+                zone,
                 country,
                 people,
                 kept: undefined,
@@ -45,5 +48,5 @@ export const cellFits = Effect.fn("SpaceTransfer.cellFits")(function* (
         )
       );
     };
-  return { country, team, people, fitsIn };
+  return { country, zone, team, people, fitsIn };
 });

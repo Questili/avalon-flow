@@ -10,7 +10,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { personMiss, personNamed } from "../../people/personNamed.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
-import { parseAmount } from "../../work/money.ts";
+import { parseAgentAmount } from "../../work/money.ts";
 import { DECIMALS, kindOfId } from "../engine.ts";
 import { parseVia } from "../history/describe.ts";
 import type { C, T } from "../lang.ts";
@@ -416,7 +416,7 @@ export const commandsOf = Effect.fn("SpaceRecords.commands")(function* (
           return yield* invalid(
             `${at}${name} takes its currency from a record you can't open, so its amount can't be read.`,
           );
-        const read = parseAmount(String(value), unit, field.d.signed === true);
+        const read = parseAgentAmount(value, unit, field.d.signed === true);
         if ("error" in read) return yield* invalid(`${at}${read.error.message}`);
         if (read.money.currency !== unit) {
           const major = (read.money.minor / 10 ** (DECIMALS[read.money.currency] ?? 2)).toString();

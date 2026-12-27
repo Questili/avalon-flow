@@ -58,6 +58,7 @@ import * as Bills from "./bills.ts";
 import type { BillBox } from "./billCutterProtocol.ts";
 import * as LeadBills from "./leadBills.ts";
 import { newCompanyProfileJson } from "../work/companyProfile.ts";
+import { ensureFeedTables } from "../spaceEngine/feeds/schema.ts";
 import * as SpaceRecords from "../spaceEngine/service/SpaceRecords.ts";
 import { starterSources } from "../spaceEngine/starters/starters.ts";
 
@@ -90,6 +91,7 @@ const documents = Layer.succeed(
 );
 export const services = Layer.mergeAll(
   SpaceRecords.layer,
+  Layer.effectDiscard(ensureFeedTables()),
   identity,
   AvalonChatHub.layer,
   AvalonFloor.layer,
@@ -340,11 +342,12 @@ export const read = (
     const { bill, readable = true, cannotRead, ...printed } = input;
     return yield* Bills.answer(
       { orgId, agentId: finance, wakeupId: latest!.wakeupId },
-      { bill, readable, read: printed, cannotRead },
+      { bill, readable, read: { paymentStatus: "paid", ...printed }, cannotRead },
     );
   });
 
 export const enteredBill = {
+  paymentStatus: "paid" as const,
   vendor: "Harbor Cafe",
   date: "2026-11-20",
   amount: "12.00",
@@ -438,7 +441,12 @@ export const firstCut = Effect.gen(function* () {
   return { added, wakeupId, cut };
 });
 
-export const mailedIn = (currency: string | undefined, tax: string | undefined, readable = true) =>
+export const mailedIn = (
+  currency: string | undefined,
+  tax: string | undefined,
+  readable = true,
+  paymentStatus: AvalonBillRead["paymentStatus"] = "unpaid",
+) =>
   Effect.gen(function* () {
     const store = yield* AttachmentStore.AvalonAttachmentStore;
     const sql = yield* SqlClient.SqlClient;
@@ -468,6 +476,7 @@ export const mailedIn = (currency: string | undefined, tax: string | undefined, 
     yield* read({
       bill: "B1",
       readable,
+      paymentStatus,
       vendor: "Inkspot Cloud",
       date: "2026-11-03",
       amount: "1180",

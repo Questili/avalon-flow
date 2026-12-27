@@ -241,8 +241,13 @@ describe("reading a cell", () => {
           const value = ImportFile.parseMoneyCell(cell, { currency, decimalMark });
           assert.isDefined(value, cell);
           assert.deepStrictEqual(
-            parseAmount(value!.amount, value!.currency!),
+            parseAmount(value!.amount, value!.currency!, false, { decimalMark: "." }),
             { money: { minor, currency } },
+            cell,
+          );
+          assert.deepStrictEqual(
+            parseMoneyValue(cell, { fallbackCurrency: currency, decimalMark }),
+            { ok: true, minor, currency },
             cell,
           );
         }
@@ -302,4 +307,28 @@ describe("reading a cell", () => {
       undefined,
     ]);
   });
+});
+
+it("resolves three-digit fractions and timestamp offsets with the chosen settings", () => {
+  for (const currency of ["KWD", "BHD"]) {
+    for (const decimalMark of [".", ","] as const) {
+      const options = { fallbackCurrency: currency, decimalMark };
+      for (const mark of [".", ","])
+        assert.deepStrictEqual(parseMoneyValue("1" + mark + "234", options), {
+          ok: true,
+          currency,
+          minor: mark === decimalMark ? 1234 : 1234000,
+        });
+    }
+  }
+  const local = (time: string, clock = true) =>
+    parseDateTimeCell("2026-12-22T" + time, undefined, clock, { zone: "America/New_York" });
+  assert.strictEqual(local("00:00:00Z", false), "2026-12-22");
+  assert.strictEqual(local("00:00:00.000Z", false), "2026-12-22");
+  assert.strictEqual(local("00:00:00Z"), "2026-12-21T19:00");
+  assert.strictEqual(local("00:00:01Z", false), "2026-12-21");
+  assert.strictEqual(local("09:00Z"), "2026-12-22T04:00");
+  assert.strictEqual(local("09:00+05:30"), "2026-12-21T22:30");
+  assert.strictEqual(local("09:00-05:00"), "2026-12-22T09:00");
+  assert.strictEqual(local("09:00+05:30", false), "2026-12-21");
 });

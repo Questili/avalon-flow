@@ -12,7 +12,7 @@ import {
   type AvalonSpaceList,
   type AvalonSpaceRow,
 } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, useLocale } from "gt-react";
 import { ArrowUpRightIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -112,11 +112,12 @@ function FieldEditor(props: {
   readonly id: string;
 }) {
   const { kit, row, field } = props;
+  const locale = useLocale();
   const [busy, setBusy] = useState(false);
   // Only a pick is held back while nothing can be saved: turning a text field off would drop its words.
   const paused = busy || kit.mayChange === false;
   const current = row.values[field.name];
-  const value = avalonSpaceDraft(field, current, kit.view.zone);
+  const value = avalonSpaceDraft(field, current, kit.view.zone, locale);
   const save = async (next: string) => {
     const values = avalonSpaceEdit(
       field,
@@ -124,6 +125,7 @@ function FieldEditor(props: {
       current && typeof current === "object" && "currency" in current
         ? current.currency
         : kit.currency,
+      locale,
     );
     if (!values) {
       toastAvalonDone("", AVALON_LISTS.entry.amountPlaceholder);

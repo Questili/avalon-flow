@@ -1627,6 +1627,13 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
     done: Exclude<Outcome, { readonly ok: true }>,
   ) {
     if ("ask" in done) {
+      if (done.earlierStep !== undefined)
+        return {
+          ok: false as const,
+          command: done.step + 1,
+          say: `Nothing was saved. Command ${done.step + 1} looks like command ${done.earlierStep + 1} in this request. Remove the duplicate or, if both are intended, add them separately.`,
+          like: [],
+        };
       const like = yield* rows(done.ask);
       if (like.length < done.ask.length)
         return {

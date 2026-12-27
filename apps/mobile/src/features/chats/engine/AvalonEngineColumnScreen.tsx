@@ -174,7 +174,7 @@ function Filling(props: {
     query: params.query,
     seq: props.seq,
     online,
-    context: { currency, m },
+    context: { currency, m, locale },
     look: context,
     onSaved: (saved) => say(m(AVALON_MANY_COPY.saved(saved.changes)), saved),
     onDone: () => {

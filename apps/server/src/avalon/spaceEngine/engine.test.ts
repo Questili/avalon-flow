@@ -408,6 +408,7 @@ kinds:
       net: "sum(lines.amount)"
       tax_by_rate: "sum(lines.amount by tax_rate as round(amount * tax_rate / 100))"
       half_tax: "sum(lines.amount by tax_rate as round(amount * tax_rate / 200))"
+      parts: "sum(lines.amount by tax_rate, qty as round(amount * qty / 100))"
   lines:
     currency: invoice
     fields:
@@ -490,6 +491,11 @@ screens:
     expect(value(c2, s, inv, "net")).toBe(20005);
     expect(value(c2, s, inv, "tax_by_rate")).toBe(2300);
     expect(value(c2, s, inv, "half_tax")).toBe(1150);
+    putOne("lines", { invoice: inv, rate: 1000, qty: 2, tax_rate: 5 });
+    expect(value(c2, s, inv, "parts")).toBe(240);
+    expect(said(def.replace("by tax_rate, qty", "by tax_rate, tax_rate"))).toContain(
+      "different fields",
+    );
     const num = putOne("numbers", { name: "Followers" });
     putOne("readings", { number: num, at: "2026-12-10T10:00", value: 1200 });
     putOne("readings", { number: num, at: "2026-12-03T10:00", value: 900 });
@@ -3089,4 +3095,95 @@ kinds:
       expect(s.by.tasks!.filter((r) => !r.undone).map((r) => r.id)).toEqual(["tasks:1", "tasks:2"]);
     },
   );
+});
+
+it("loads a live Space with a legacy decimal formula, but rejects it for publication", () => {
+  const def: Def = {
+    space: "school",
+    name: "School",
+    kinds: {
+      classes: {
+        title: "name",
+        fields: {
+          name: { type: "text" },
+          sessions: { type: "number" },
+          weeks: { type: "number" },
+          weekly: { type: "number", places: 2, start: "sessions / weeks" },
+        },
+      },
+    },
+  };
+  expect(compile(def).problems[0]?.message).toContain("more decimals");
+  const { c, problems } = compile(def, true);
+  expect(problems).toEqual([]);
+  expect(c.unruled).not.toBe(true);
+  expect(
+    decide(c, empty(c, TODAY), owner, [add("classes", { name: "Piano", sessions: 3, weeks: 2 })]),
+  ).toMatchObject({ ok: true });
+  expect(
+    decide(c, empty(c, TODAY), owner, [add("classes", { name: "Violin", sessions: 1, weeks: 3 })]),
+  ).toMatchObject({ rule: "type", field: "weekly" });
+});
+
+it("asks about matching payments earlier in the batch; reversal never needs a later field", () => {
+  const source = `space: books
+name: Books
+kinds:
+  payments:
+    posted: true
+    title: what
+    fields:
+      what: { type: text, need: true }
+      amount: { type: money, need: true }
+    same: [what, amount]
+`;
+  const c = company(source);
+  const cmd = add("payments", { what: "Deposit", amount: 120 });
+  expect(decide(c, empty(c, TODAY), owner, [cmd, cmd])).toMatchObject({
+    ask: ["payments:1"],
+    step: 1,
+    earlierStep: 0,
+  });
+  const now = company(
+    source.replace("    same:", "      ref: {type: text, need: true}\n    same:"),
+  );
+  expect(decide(now, world(c, [cmd]), owner, [{ do: "reverse", id: "payments:1" }])).toMatchObject({
+    ok: true,
+  });
+  expect(
+    said(
+      source.replace(
+        "    same:",
+        '      qty: {type: number, places: 0, start: "1 / 2"}\n    same:',
+      ),
+    ),
+  ).toContain("more decimals");
+});
+
+it("rounds a share only once even when the numerator is larger than a SQLite integer", () => {
+  const c = company(`space: books
+name: Books
+kinds:
+  orders:
+    title: what
+    fields:
+      what: {type: text}
+      amount: {type: money, signed: true}
+      tax: {type: money}
+      total: {type: money}
+    values:
+      share: "round(amount * (tax / total))"
+      shown: "tax * 100000 / total"
+`);
+  const state = world(c, [
+    add("orders", {
+      what: "Big",
+      amount: 999999999999999,
+      tax: 100000000000000,
+      total: 300000000000000,
+    }),
+  ]);
+  expect(value(c, state, "orders:1", "share")).toBe(333333333333333);
+  expect(value(c, state, "orders:1", "shown")).toBe(33333.3333);
+  expect(parity(c, [state]).differ).toBeUndefined();
 });
