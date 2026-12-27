@@ -4,6 +4,7 @@ import { AVALON_RULES_COPY } from "@t3tools/client-runtime/avalon/avalonRules";
 import { createNativeStackScreen } from "@react-navigation/native-stack";
 import type { StaticScreenProps } from "@react-navigation/native";
 
+import { AVALON_ONLY } from "../../lib/avalonOnly";
 import { pageRoute, sheetRoute } from "../layout/route-options";
 import { AvalonEngineColumnScreen } from "./engine/AvalonEngineColumnScreen";
 import { AvalonEngineFormScreen } from "./engine/AvalonEngineFormScreen";
@@ -119,7 +120,7 @@ export const AVALON_SCREENS = {
   // A Settings page: the name puts it in the Settings tab, beside the list on wide layouts.
   SettingsAvalon: createNativeStackScreen({
     screen: AvalonSettingsScreen,
-    linking: "settings/kin",
+    linking: AVALON_ONLY ? { path: "settings/kin", alias: ["settings"] } : "settings/kin",
     options: pageRoute({ title: "Avalon Flow", itemStyle: "standard" }),
   }),
   AvalonThisPhone: createNativeStackScreen({
@@ -128,6 +129,7 @@ export const AVALON_SCREENS = {
   }),
   AvalonAppearance: createNativeStackScreen({
     screen: AvalonAppearanceScreen,
+    ...(AVALON_ONLY ? { linking: "settings/appearance" } : {}),
     options: pageRoute({ title: "Appearance" }),
   }),
   AvalonNotifications: createNativeStackScreen({

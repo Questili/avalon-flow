@@ -9,7 +9,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonAway";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, AvalonOrgId, AvalonPersonProfile } from "@t3tools/contracts";
+import type { AvalonOrgId, AvalonPersonProfile, EnvironmentId } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useState } from "react";
 import { useGT, useMessages } from "gt-react-native";
@@ -17,6 +17,7 @@ import { View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
+import { Chip } from "../../../components/ui/Chip";
 import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
 import { ErrorBanner } from "../../../components/ui/ErrorBanner";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
@@ -24,7 +25,9 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { Sheet } from "../../../components/ui/Sheet";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { avalonClient } from "../state/avalonClient";
+import { avalonAwayRangeShortcuts } from "./avalonDateHelpers";
 import { AvalonDayField } from "./AvalonDayField";
+import { useAvalonTextGrows } from "./avalonTextGrows";
 import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
 
 /** Compact inline Away row for grouping inside a shared card alongside Working hours. */
@@ -127,11 +130,26 @@ function AvalonAwaySheet(props: {
   readonly onSave: (leave: ReturnType<typeof avalonLeaveSaved>) => Promise<void>;
   readonly onClose: () => void;
 }) {
+  const gt = useGT();
+  const grows = useAvalonTextGrows();
   const bottomInset = useUnadjustedBottomInset();
   const { profile } = props;
-  const [draft, setDraft] = useState(() => avalonLeaveDraft(profile, new Date(), profile.timeZone));
-  const [problem, setProblem] = useState<string | null>(null);
   const [opened] = useState(() => new Date());
+  const [draft, setDraft] = useState(() => avalonLeaveDraft(profile, opened, profile.timeZone));
+  const [problem, setProblem] = useState<string | null>(null);
+  const workDays = profile.workHours?.days;
+  const daysOff =
+    workDays !== undefined && workDays.length > 0 && workDays.length < 7
+      ? [0, 1, 2, 3, 4, 5, 6].filter((day) => !workDays.includes(day))
+      : undefined;
+  const { today, shortcuts } = avalonAwayRangeShortcuts(opened, profile.timeZone ?? null, daysOff);
+  const shortcutLabels = {
+    today: gt`Today`,
+    restOfWeek: gt`Rest of week`,
+    oneWeek: gt`1 week`,
+    twoWeeks: gt`2 weeks`,
+  } as const;
+  const minLastDay = draft.first > today ? draft.first : today;
   const shown = problem ?? props.problem;
   const submit = () => {
     const wrong = avalonLeaveProblem(draft, new Date(), profile.timeZone);
@@ -149,6 +167,21 @@ function AvalonAwaySheet(props: {
         <Text textRole="footnote" className="text-foreground-muted">
           {props.mine ? AVALON_AWAY.mineHint : AVALON_AWAY.theirHint(profile.displayName)}
         </Text>
+        <View className="flex-row flex-wrap gap-2">
+          {shortcuts.map((shortcut) => (
+            <Chip
+              key={shortcut.id}
+              wrap={grows}
+              label={shortcutLabels[shortcut.id]}
+              selected={draft.first === shortcut.first && draft.last === shortcut.last}
+              disabled={props.busy}
+              onPress={() => {
+                setDraft({ first: shortcut.first, last: shortcut.last });
+                setProblem(null);
+              }}
+            />
+          ))}
+        </View>
         <ListSection>
           <AvalonDayField
             label={AVALON_AWAY.firstLabel}
@@ -157,7 +190,10 @@ function AvalonAwaySheet(props: {
             now={opened}
             none={null}
             disabled={props.busy}
-            onPick={(next) => setDraft(avalonLeaveFirst(draft, next ?? draft.first))}
+            onPick={(next) => {
+              setDraft(avalonLeaveFirst(draft, next ?? draft.first));
+              setProblem(null);
+            }}
           />
           <AvalonDayField
             label={AVALON_AWAY.lastLabel}
@@ -165,8 +201,12 @@ function AvalonAwaySheet(props: {
             zone={profile.timeZone ?? null}
             now={opened}
             none={null}
+            earliest={minLastDay}
             disabled={props.busy}
-            onPick={(next) => setDraft({ ...draft, last: next ?? draft.last })}
+            onPick={(next) => {
+              setDraft({ ...draft, last: next ?? draft.last });
+              setProblem(null);
+            }}
           />
         </ListSection>
         {shown === null ? null : <ErrorBanner message={shown} />}

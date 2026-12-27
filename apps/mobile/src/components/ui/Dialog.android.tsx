@@ -142,7 +142,7 @@ export function Host() {
           index === actions.length - 1 ? { ...action, text: action.text || m(msg("OK")) } : action,
         )}
         choiceList={presented.request.choiceList === true}
-        dismissable={presented.request.options?.cancelable ?? false}
+        dismissable={presented.request.options?.cancelable ?? true}
         onAlertAction={(action) => {
           if (dismiss(presented.id)) action.onPress?.();
         }}
@@ -192,7 +192,7 @@ function DialogPresentation(props: DialogPresentationProps) {
   const destructiveFill = themeColorWithContrast(colors["--color-danger-foreground"], "#ffffff");
   const renderAction = (action: AlertButton, index: number) => {
     const isDestructive = action.style === "destructive";
-    const isPrimary = isDestructive || index === actions.length - 1;
+    const isPrimary = action.style !== "cancel" && (isDestructive || index === actions.length - 1);
     const Component = isPrimary ? Button : OutlinedButton;
     return (
       <Component

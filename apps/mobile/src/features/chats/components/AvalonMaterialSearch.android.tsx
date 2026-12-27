@@ -123,8 +123,10 @@ export function Field({
                       accessibilityLabel={search.clearAccessibilityLabel ?? gt`Clear search`}
                       icon="xmark"
                       onPress={() => {
+                        change("");
                         onClear?.();
-                        close();
+                        void input.current?.setText("");
+                        void input.current?.focus();
                       }}
                     />
                   ) : null}

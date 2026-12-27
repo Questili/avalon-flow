@@ -4,7 +4,6 @@ import { avalonJoinFragmentAsQuery } from "@t3tools/shared/avalonJoinLink";
 import { createElement, type ComponentProps } from "react";
 import { Platform } from "react-native";
 import { startDevAutoConnect, withoutPairingTarget } from "../features/connection/devAutoConnect";
-import { restoreSettingsLinkState } from "../features/settings/settings-navigation";
 import { createWorkspaceStackNavigator as createPlatformStackNavigator } from "../features/layout/createWorkspaceStackNavigator";
 import { AdaptiveWorkspaceLayout as PlatformWorkspaceLayout } from "../features/layout/AdaptiveWorkspaceLayout";
 import { AppHomeScreen } from "../features/layout/workspace/AppHomeScreen";
@@ -29,7 +28,7 @@ export function avalonOnlyStateFromPath(...[path, options]: Parameters<typeof ge
     getStateFromPath(avalonJoinFragmentAsQuery(path), options),
     AVALON_ONLY_ROUTES,
   );
-  const settings = restoreSettingsLinkState(state, undefined);
+  const settings = avalonRoutes.avalonOnlySettingsLinkState(state);
   return startDevAutoConnect(withoutPairingTarget(settings));
 }
 
@@ -41,14 +40,19 @@ const AVALON_LINKED_ROUTES = new Set(
 export const avalonOnlyActionFromState = (
   state: Parameters<typeof avalonRoutes.isHomeLinkState>[0],
 ) => {
-  if (AVALON_ONLY_ROUTES !== null && avalonRoutes.isHomeLinkState(state))
-    return CommonActions.reset({
-      index: 0,
-      routes: [{ name: "Home", params: { avalonOpenChats: true } }],
-    });
+  const current = rootNavigationRef.isReady() ? rootNavigationRef.getRootState() : undefined;
+  if (AVALON_ONLY_ROUTES !== null) {
+    if (avalonRoutes.isHomeLinkState(state))
+      return CommonActions.reset({
+        index: 0,
+        routes: [{ name: "Home", params: { avalonOpenChats: true } }],
+      });
+    const settingsAction = avalonRoutes.avalonOnlySettingsLinkAction(state, current);
+    if (settingsAction !== undefined) return settingsAction;
+  }
   return avalonLinkLanding({
     link: state,
-    current: rootNavigationRef.isReady() ? rootNavigationRef.getRootState() : undefined,
+    current,
     avalonIsHome: readAvalonIsHome(),
     avalonRoutes: AVALON_LINKED_ROUTES,
   });

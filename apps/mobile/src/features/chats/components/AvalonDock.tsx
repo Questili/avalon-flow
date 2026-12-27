@@ -12,6 +12,10 @@ export interface AvalonDockProps<Tab extends string = AvalonPhoneDockTab> {
   readonly icons?: AvalonPhoneDockIcons;
   /** Display titles for Spaces, keyed by tab. */
   readonly titles?: Readonly<Record<string, string>>;
+  /** Android tablet leading NavigationRail presentation. */
+  readonly rail?: boolean;
+  /** Called while an Android tablet NavigationRail widens over content. */
+  readonly onOverlayChange?: (overlay: boolean) => void;
 }
 
 /** The Avalon home's dock; each platform draws the native bar its workspace uses. */

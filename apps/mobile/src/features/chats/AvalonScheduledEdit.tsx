@@ -4,15 +4,14 @@ import {
   avalonScheduledZoneNote,
   type AvalonScheduledDraft,
 } from "@t3tools/client-runtime/avalon/avalonScheduled";
-import { AVALON_WEEKDAYS } from "@t3tools/client-runtime/avalon/avalonCheckIns";
 import { useMessages } from "gt-react-native";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
-import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { Notice } from "../../components/ui/Notice";
+import { AvalonWeekdayStrip } from "./components/AvalonWeekdayStrip";
 import { AvalonWorkTextField } from "./components/AvalonWorkPieces";
 import { AvalonClockRow } from "./AvalonCheckIns";
 
@@ -53,21 +52,11 @@ export function AvalonScheduledEditView(props: {
         />
       </ListSection>
       <ListSection title={m(AVALON_SCHEDULED.editDays)}>
-        {AVALON_WEEKDAYS.map(({ day, short }) => (
-          <ListChoiceRow
-            key={day}
-            label={short}
-            selected={draft.days.includes(day)}
-            disabled={props.busy}
-            onPress={() =>
-              edit({
-                days: draft.days.includes(day)
-                  ? draft.days.filter((each) => each !== day)
-                  : [...draft.days, day],
-              })
-            }
-          />
-        ))}
+        <AvalonWeekdayStrip
+          days={draft.days}
+          disabled={props.busy}
+          onChange={(days) => edit({ days })}
+        />
       </ListSection>
       <ListSection>
         <AvalonWorkTextField

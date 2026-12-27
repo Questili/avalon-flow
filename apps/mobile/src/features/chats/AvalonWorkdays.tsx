@@ -1,5 +1,4 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { AVALON_WEEKDAYS } from "@t3tools/client-runtime/avalon/avalonCheckIns";
 import { AVALON_COMPANY } from "@t3tools/client-runtime/avalon/avalonCompanyProfile";
 import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
 import { avalonNow } from "@t3tools/client-runtime/avalon/avalonNow";
@@ -18,11 +17,11 @@ import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { ListActionRow } from "../../components/ui/ListActionRow";
-import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { TimeField } from "../../components/ui/TimeField";
 import { useAtomCommand } from "../../state/use-atom-command";
 
+import { AvalonWeekdayStrip } from "./components/AvalonWeekdayStrip";
 import { AvalonWorkTextField, useAvalonAskBeforeDiscard } from "./components/AvalonWorkPieces";
 import { FormMessage, FormShell, NO_LINK, targetOf } from "./components/AvalonFormShell";
 import { AvalonCompanyEditing } from "./AvalonCompanyForm";
@@ -123,12 +122,6 @@ function WorkdaysForm(
     setDraft({ ...draft, ...typed });
     setProblem(null);
   };
-  const toggle = (day: number) =>
-    change({
-      daysOff: draft.daysOff.includes(day)
-        ? draft.daysOff.filter((one) => one !== day)
-        : [...draft.daysOff, day].sort((a, b) => a - b),
-    });
   return (
     <FormShell
       title={m(AVALON_WORKDAYS.edit)}
@@ -140,18 +133,16 @@ function WorkdaysForm(
       onSave={() => void save()}
     >
       <ListSection title={m(AVALON_WORKDAYS.off)}>
-        {AVALON_WEEKDAYS.map(({ day, long }) => (
-          <ListChoiceRow
-            key={day}
-            label={long}
-            selected={draft.daysOff.includes(day)}
-            disabled={saving}
-            onPress={() => toggle(day)}
-          />
-        ))}
+        <AvalonWeekdayStrip
+          days={draft.daysOff}
+          presets="daysOff"
+          disabled={saving}
+          onChange={(daysOff) => change({ daysOff })}
+        />
       </ListSection>
       <ListSection title={m(AVALON_WORKDAYS.hours)}>
         <TimeField
+          icon="clock"
           label={m(AVALON_WORKDAYS.opens)}
           time={draft.from}
           shown={avalonClockText(draft.from, locale)}
@@ -160,6 +151,7 @@ function WorkdaysForm(
           onPick={(from) => change({ from })}
         />
         <TimeField
+          icon="clock"
           label={m(AVALON_WORKDAYS.closes)}
           time={draft.to}
           shown={avalonClockText(draft.to, locale)}

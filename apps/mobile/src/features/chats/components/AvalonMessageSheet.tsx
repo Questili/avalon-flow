@@ -126,7 +126,11 @@ export function AvalonMessageSheet(props: {
   const bodyHeight = Math.max(0, height * 0.7 - topHeight - SHEET_TOP_PADDING);
   const excerpt = hasBody ? avalonMessageExcerpt(props.body) : (props.files ?? "");
   return (
-    <AvalonPlainSheet title={gt`Message actions`} onClose={onClose}>
+    <AvalonPlainSheet
+      title={gt`Message actions`}
+      onClose={onClose}
+      onBack={selecting ? () => setSelecting(false) : undefined}
+    >
       <View
         className={cn("flex-row items-center gap-2 pt-4 pr-2", selecting ? "pl-2" : "pl-5")}
         onLayout={(event) => setTopHeight(Math.ceil(event.nativeEvent.layout.height))}

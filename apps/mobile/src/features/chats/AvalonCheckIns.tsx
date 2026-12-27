@@ -7,17 +7,16 @@ import { useNavigation, type StaticScreenProps } from "@react-navigation/native"
 import {
   AVALON_BRIEFS,
   AVALON_CHECK_INS,
-  AVALON_WEEKDAYS,
   avalonBriefProblem,
   avalonBriefSheetFields,
   avalonCheckInLine,
   avalonCheckInName,
   avalonCheckInsNameAgents,
   avalonCheckInPipeline,
-  avalonClockChoices,
   avalonCoveredLine,
   avalonCheckInTime,
 } from "@t3tools/client-runtime/avalon/avalonCheckIns";
+import { avalonClockText } from "@t3tools/client-runtime/avalon/avalonTimeZone";
 import { AVALON_SET_UP_ON_COMPUTER } from "@t3tools/client-runtime/avalon/avalonNavigation";
 import { AVALON_SCHEDULED } from "@t3tools/client-runtime/avalon/avalonScheduled";
 import { useAvalonPendingGuard } from "@t3tools/client-runtime/avalon/react/avalonPendingGuard";
@@ -30,13 +29,14 @@ import type {
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
-import { useMessages } from "gt-react-native";
+import { useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
 
 import * as Dialog from "../../components/ui/Dialog";
-import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { ListSection } from "../../components/ui/ListSection";
+import { TimeField } from "../../components/ui/TimeField";
 import { Menu } from "./components/AvalonMenu";
+import { AvalonWeekdayStrip } from "./components/AvalonWeekdayStrip";
 import { AVALON_ACTION_ICONS } from "./components/avalonMenus";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsRow } from "../settings/components/SettingsRow";
@@ -171,7 +171,7 @@ export type AvalonCheckInFormParams = {
   readonly fromScheduled?: boolean;
 };
 
-/** A brief's time from a list of half hours, never typed. */
+/** A brief or check-in time picked with the platform's native clock. */
 export function AvalonClockRow(props: {
   readonly label: string;
   readonly at: string;
@@ -179,28 +179,18 @@ export function AvalonClockRow(props: {
   readonly disabled: boolean;
   readonly onPick: (at: string) => void;
 }) {
+  const locale = useLocale();
   const m = useMessages();
-  const time = (at: string) => avalonCheckInTime(at, props.around, m);
   return (
-    <Menu
-      actions={avalonClockChoices(props.at).map((at) => ({
-        id: at,
-        title: time(at),
-        state: at === props.at ? ("on" as const) : ("off" as const),
-      }))}
-      onPressAction={({ nativeEvent }) => {
-        if (nativeEvent.event !== props.at) props.onPick(nativeEvent.event);
-      }}
-    >
-      <SettingsRow
-        labelWholeWords
-        icon="clock"
-        label={props.label}
-        value={time(props.at)}
-        valuePosition={props.around ? "below" : "trailing"}
-        disabled={props.disabled}
-      />
-    </Menu>
+    <TimeField
+      icon="clock"
+      label={props.label}
+      time={props.at || null}
+      shown={avalonCheckInTime(props.at, props.around, m, locale)}
+      is24Hour={avalonClockText("13:00", locale).includes("13")}
+      disabled={props.disabled}
+      onPick={props.onPick}
+    />
   );
 }
 
@@ -345,22 +335,11 @@ function CheckInForm(
         />
       </ListSection>
       <ListSection title={AVALON_CHECK_INS.days}>
-        {AVALON_WEEKDAYS.map(({ day, short }) => (
-          <ListChoiceRow
-            key={day}
-            label={short}
-            selected={draft.days.includes(day)}
-            disabled={saving}
-            onPress={() =>
-              setDraft({
-                ...draft,
-                days: draft.days.includes(day)
-                  ? draft.days.filter((each) => each !== day)
-                  : [...draft.days, day],
-              })
-            }
-          />
-        ))}
+        <AvalonWeekdayStrip
+          days={draft.days}
+          disabled={saving}
+          onChange={(days) => setDraft({ ...draft, days })}
+        />
       </ListSection>
       {fields.includes("pipeline") ? (
         <ListSection footer={AVALON_CHECK_INS.pipelineDetail}>

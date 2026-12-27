@@ -4,6 +4,7 @@ import {
   avalonCountryChoices,
   avalonCountryName,
 } from "@t3tools/client-runtime/avalon/avalonCompanyProfile";
+import { useGT } from "gt-react-native";
 import { type ComponentRef, use, useEffect, useRef, useState } from "react";
 import { View, type TextInputInstance } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
@@ -12,6 +13,7 @@ import { AppText as Text } from "../../../components/ui/AppText";
 import { ListChoiceRow } from "../../../components/ui/ListChoiceRow";
 import { ListRow } from "../../../components/ui/ListRow";
 import { SearchField } from "../../../components/ui/SearchField";
+import { useHardwareBack } from "../../../lib/backHandler";
 import { AvalonWorkAboveKeyboard } from "./AvalonWorkPieces";
 
 // About seven rows: the picker scrolls within the screen rather than lengthening it.
@@ -46,6 +48,10 @@ export function AvalonCodePicker(
   },
 ) {
   const [open, setOpen] = useState(props.startOpen === true);
+  useHardwareBack(open && !props.disabled, () => {
+    setOpen(false);
+    return true;
+  });
   return (
     <>
       <ListRow
@@ -138,6 +144,7 @@ export function AvalonCountryPicker(props: {
   readonly startOpen?: boolean;
   readonly onPick: (code: string) => void;
 }) {
+  const gt = useGT();
   const { value, onPick, ...rest } = props;
   return (
     <AvalonCodePicker
@@ -145,7 +152,7 @@ export function AvalonCountryPicker(props: {
       icon="globe"
       detail={value === null ? AVALON_COMPANY.countryPick : avalonCountryName(value)}
       find={AVALON_COMPANY.countrySearch}
-      clear="Clear search"
+      clear={gt`Clear search`}
       none={AVALON_COMPANY.countryNoMatch}
       choices={avalonCountryChoices}
       chosen={(choice) => choice.code === value}
