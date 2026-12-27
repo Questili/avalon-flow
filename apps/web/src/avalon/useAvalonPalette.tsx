@@ -10,6 +10,7 @@ import { AVALON_GUIDE_COPY } from "@t3tools/client-runtime/avalon/avalonGuides";
 import { AVALON_MEMORY_ENTRY_SUMMARY } from "@t3tools/client-runtime/avalon/avalonMemoryScreen";
 import { AvalonDocSectionId, AvalonRecordKey } from "@t3tools/contracts";
 import { useNavigate, useRouter } from "@tanstack/react-router";
+import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
 import { useGT, useMessages } from "gt-react";
 import {
   BookOpenIcon,
@@ -338,7 +339,7 @@ export function useAvalonPalette(input: {
                 {
                   kind: "action" as const,
                   value: "avalon-hit:more-messages",
-                  title: gt`Show older messages`,
+                  title: m(AVALON_SCREEN_COPY.showOlderMessages),
                   searchTerms: [input.query],
                   keepOpen: true,
                   icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,

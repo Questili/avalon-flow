@@ -30,6 +30,7 @@ import {
   MessageSquareIcon,
 } from "lucide-react";
 import { Link } from "@tanstack/react-router";
+import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
 import { useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
@@ -167,7 +168,9 @@ function AvalonMemoryBody({
               setChanged("items");
               void review.share();
             }}
-          >{gt`Let the team know (${{ count: review.count }})`}</Button>
+          >
+            {m(AVALON_SCREEN_COPY.letTeamKnowCount(review.count))}
+          </Button>
           <Button
             variant="ghost"
             disabled={review.sharing}
@@ -374,11 +377,9 @@ function AvalonMemoryItemDialog(
         </p>
       )}
       {review.text === null ? (
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => void review.read()}
-        >{gt`Retry full text`}</Button>
+        <Button type="button" variant="outline" onClick={() => void review.read()}>
+          {m(AVALON_SCREEN_COPY.retryFullText)}
+        </Button>
       ) : null}
       {item.state === "only_owner" && (review.selected || review.text != null) ? (
         <Button
@@ -389,7 +390,9 @@ function AvalonMemoryItemDialog(
             props.onClose();
           }}
         >
-          {review.selected ? gt`Remove from selection` : gt`Select for sharing`}
+          {review.selected
+            ? m(AVALON_SCREEN_COPY.removeFromSelection)
+            : m(AVALON_SCREEN_COPY.selectForSharing)}
         </Button>
       ) : null}
       {item.afterReading === null ? null : (

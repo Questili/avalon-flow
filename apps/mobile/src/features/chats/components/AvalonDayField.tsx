@@ -5,7 +5,8 @@ import {
   avalonWorkDueChoices,
   avalonWorkDueLabel,
 } from "@t3tools/client-runtime/avalon/avalonWork";
-import { useGT } from "gt-react-native";
+import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Platform, View } from "react-native";
 
@@ -53,6 +54,7 @@ export function AvalonDayField(props: {
   readonly onPick: (day: string | null) => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { day, now, zone } = props;
   const none = props.none === undefined ? AVALON_WORK_NEW_COPY.noDue : props.none;
   const disabled = props.disabled === true;
@@ -139,7 +141,7 @@ export function AvalonDayField(props: {
               <Button
                 tone="secondary"
                 icon="calendar"
-                label={gt`Pick a day`}
+                label={m(AVALON_SCREEN_COPY.pickADay)}
                 disabled={disabled}
                 fullWidth
                 onPress={() => setAndroidDialogOpen(true)}

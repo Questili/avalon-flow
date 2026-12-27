@@ -5,6 +5,7 @@ import { LegendList } from "@legendapp/list/react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { AVALON_FILES } from "@t3tools/client-runtime/avalon/avalonFiles";
+import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
 import { useGT, useMessages } from "gt-react-native";
 import {
   AVALON_MEMORY_EMPTY,
@@ -174,6 +175,7 @@ function AvalonMemoryBody({
   find,
 }: AvalonMemoryTarget & { readonly find?: string }) {
   const gt = useGT();
+  const m = useMessages();
   const bottomInset = useAvalonBottomInset();
   const navigation = useNavigation();
   const gate = useAvalonGate(
@@ -393,7 +395,7 @@ function AvalonMemoryBody({
                   {review.count > 0 ? (
                     <>
                       <Button
-                        label={gt`Let the team know (${{ count: review.count }})`}
+                        label={m(AVALON_SCREEN_COPY.letTeamKnowCount(review.count))}
                         disabled={review.sharing}
                         onPress={() => void review.share()}
                       />
@@ -654,7 +656,7 @@ function AvalonMemoryItem(props: {
         {review.text == null ? (
           <Button
             tone="text"
-            label={review.text === null ? gt`Retry full text` : gt`Read full text`}
+            label={review.text === null ? m(AVALON_SCREEN_COPY.retryFullText) : gt`Read full text`}
             loading={review.loading}
             onPress={() => void review.read()}
           />
@@ -663,7 +665,11 @@ function AvalonMemoryItem(props: {
           <Button
             tone={review.selected ? "secondary" : "text"}
             disabled={item.busy}
-            label={review.selected ? gt`Remove from selection` : gt`Select for sharing`}
+            label={
+              review.selected
+                ? m(AVALON_SCREEN_COPY.removeFromSelection)
+                : m(AVALON_SCREEN_COPY.selectForSharing)
+            }
             onPress={review.toggle}
           />
         ) : null}

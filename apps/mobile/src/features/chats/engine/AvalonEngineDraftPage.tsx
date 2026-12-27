@@ -11,6 +11,7 @@ import {
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import type { AvalonEngineRow } from "@t3tools/contracts";
 import { avalonEngineNow } from "@t3tools/client-runtime/avalon/engine/cells";
+import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
 import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Modal, View } from "react-native";
@@ -171,7 +172,7 @@ export function AvalonEngineDraftPage(props: {
   };
   const tools = valid ? (
     <View className="gap-2">
-      <Notice icon="pencil" message={gt`Practice records: nothing goes live`} />
+      <Notice icon="pencil" message={m(AVALON_SCREEN_COPY.practiceRecordsNotice)} />
       {studio === null ? null : (
         <EngineTryAs
           roles={studio.roles}

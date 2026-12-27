@@ -13,6 +13,7 @@ import {
 import { avalonViewerScope } from "@t3tools/client-runtime/avalon/avalonViewerScope";
 import type { AvalonAccessMeResult } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
+import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
 import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useRef } from "react";
 import { Keyboard, type TextInputInstance, View } from "react-native";
@@ -191,7 +192,7 @@ function AvalonSearch(
           {state.messageCursor === undefined ? null : (
             <Button
               tone="text"
-              label={gt`Show older messages`}
+              label={m(AVALON_SCREEN_COPY.showOlderMessages)}
               disabled={state.loading}
               onPress={() => void search.moreMessages()}
             />

@@ -16,6 +16,7 @@ import type {
   AvalonEnginePageView,
 } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
+import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
 import { useGT, useMessages } from "gt-react";
 import { use, useState } from "react";
 
@@ -284,7 +285,9 @@ export function LiveEngineDraft(
 
               {showRoleBar ? (
                 <>
-                  <p className="text-sm font-medium text-foreground">{gt`Practice records: nothing goes live`}</p>
+                  <p className="text-sm font-medium text-foreground">
+                    {m(AVALON_SCREEN_COPY.practiceRecordsNotice)}
+                  </p>
                   <DraftRoleBar
                     roles={roles}
                     role={role}

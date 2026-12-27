@@ -31,6 +31,7 @@ import type {
   AvalonEngineFormField,
   AvalonEngineRow,
 } from "@t3tools/contracts";
+import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
 import { useGT, useLocale, useMessages } from "gt-react-native";
 import { type ComponentRef, useEffect, useEffectEvent, useRef, useState } from "react";
 import { type ScrollViewInstance, View } from "react-native";
@@ -353,7 +354,7 @@ export function EngineForm(props: EngineFormProps) {
         />
       }
     >
-      {props.practice ? <Notice message={gt`Practice records: nothing goes live`} /> : null}
+      {props.practice ? <Notice message={m(AVALON_SCREEN_COPY.practiceRecordsNotice)} /> : null}
       {acts.problem === null ? null : (
         <Notice tone="danger" message={acts.problem} onDismiss={acts.clear} />
       )}
