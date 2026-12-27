@@ -1,5 +1,7 @@
 import {
   EnvironmentRegistry,
+  connectionRoutes,
+  routeHttpBaseUrl,
   type SupervisorConnectionState,
 } from "@t3tools/client-runtime/connection";
 import {
@@ -199,11 +201,25 @@ export const avalonHeldComputersAtom = Atom.make((get): ReadonlyArray<AvalonHeld
     const directory =
       live ?? AsyncResult.getOrElse(get(avalonCachedOrgsAtom(environmentId)), () => null);
     const me = directory?.me[0];
+    const origins = [
+      ...new Set(
+        connectionRoutes(presentation.entry).flatMap((route) => {
+          const httpBaseUrl = routeHttpBaseUrl(route);
+          if (httpBaseUrl === null) return [];
+          try {
+            return [new URL(httpBaseUrl).origin.toLowerCase()];
+          } catch {
+            return [];
+          }
+        }),
+      ),
+    ];
     return {
       environmentId,
       label: presentation.entry.target.label,
       identity: me === undefined ? null : { orgId: me.orgId, personId: me.personId },
       answering: live !== null && presentation.connection.phase === "connected",
+      origins,
       team: directory?.orgs.find((org) => org.orgId === me?.orgId)?.name ?? null,
       signedInAs: avalonJoinSignedInAs(directory?.me ?? null),
     };

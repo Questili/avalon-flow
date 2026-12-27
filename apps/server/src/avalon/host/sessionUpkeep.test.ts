@@ -1,4 +1,4 @@
-import type { SDKMessage, SDKResultSuccess } from "@anthropic-ai/claude-agent-sdk";
+import type { SDKMessage, SDKResultSuccess, SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
 import { assert, it, vi } from "@effect/vitest";
 import {
   DEFAULT_SERVER_SETTINGS,
@@ -11,8 +11,12 @@ import {
   ThreadId,
   STORED_ID,
 } from "@t3tools/contracts";
+import type { AgentFenceRequest } from "@t3tools/shared/AgentScope";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
@@ -20,6 +24,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import type { ClaudeAgentSdkQuerySession } from "../../orchestration-v2/Adapters/ClaudeAdapter.ts";
+import { makeFakeClaudeCli } from "../../orchestration-v2/Adapters/ClaudeAdapter.testkit.ts";
 import { Scheduler } from "../../scheduling/Scheduler.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
@@ -30,6 +35,7 @@ import * as Queue from "../lead/AvalonEventQueue.ts";
 import { KEEP_WARM_PROMPT, AvalonLeadPrompt } from "../lead/LeadPrompt.ts";
 import * as MemoryCache from "../memory/MemoryCache.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
+import { AgentFence, AgentFenceUnavailableError } from "../fence/AgentFence.ts";
 import * as CacheParts from "./cacheParts.ts";
 import { AvalonCacheSessions, recordCopyRequest } from "./cacheSessions.ts";
 import * as Compaction from "./sessionCompaction.ts";
@@ -1502,4 +1508,354 @@ it.effect.each(["today's wake on the parent", "a copy that sent its request"] as
         `${road}: the first ping comes while the parent's opening is still cached`,
       );
     }).pipe(Effect.provide(Layer.mergeAll(layer, AvalonCacheSessions.layer))),
+);
+
+it.effect(
+  "reuses session plan.fence for upkeep & compaction, preserves executableArgs order, and clears fence on success/error/interrupt",
+  () =>
+    Effect.gen(function* () {
+      const customSpawn = vi.fn();
+      const baseInput = {
+        block: {
+          type: "text" as const,
+          text: "Fixture instructions",
+          cache_control: { type: "ephemeral" as const, ttl: "1h" as const },
+        },
+        options: {
+          model,
+          sessionId: "orig-session",
+          tools: [],
+          permissionMode: "default" as const,
+          settingSources: [],
+          strictMcpConfig: true,
+          settings: {},
+          pathToClaudeCodeExecutable: "/usr/local/bin/claude",
+          cwd: "/var/lib/avalon-agent/work/t1",
+          env: { ANTHROPIC_API_KEY: "test-key" },
+          mcpServers: {
+            "t3-code": {
+              type: "http" as const,
+              url: "http://127.0.0.1:3773/avalon/mcp",
+              headers: {},
+            },
+          },
+          spawnClaudeCodeProcess: customSpawn as never,
+        },
+      };
+
+      const pingReq = Query.makePingRequest(baseInput, "ping-1");
+      assert.strictEqual(pingReq.options.spawnClaudeCodeProcess, customSpawn);
+      assert.isDefined(pingReq.options.hooks?.PreToolUse);
+      const compactReq = Query.makeCompactionRequest(baseInput, "native-1", () => {});
+      assert.strictEqual(compactReq.options.spawnClaudeCodeProcess, customSpawn);
+      assert.isDefined(compactReq.options.hooks?.PreToolUse);
+      assert.isDefined(compactReq.options.hooks?.PostCompact);
+
+      const cache = yield* AvalonCacheSessions;
+      const ownerFence: AgentFenceRequest = {
+        thread: threadId,
+        run: threadId,
+        provider: "claude",
+        internet: { mode: "full", trusted: [] },
+      };
+      const wrappedCalls: Array<{
+        command: string;
+        fence: AgentFenceRequest;
+      }> = [];
+      const clearedCalls: Array<{ thread: string; run?: string }> = [];
+      const makeSession = (overrides: {
+        readonly binary?: string | undefined;
+        readonly fence?: AgentFenceRequest | undefined;
+        readonly settings?: Record<string, unknown>;
+        readonly executableArgs?: Array<string>;
+        readonly spawnClaudeCodeProcess?: (
+          options: SpawnOptions,
+        ) => ReturnType<ReturnType<typeof makeFakeClaudeCli>["spawn"]>;
+      }) =>
+        ({
+          part,
+          scope: {
+            environmentId: EnvironmentId.make("tidewater"),
+            requestNamespace: "fixture",
+            issuedAt: 0,
+            client: undefined,
+            capabilities: new Set(),
+            thread: {
+              threadId,
+              providerSessionId: "fixture",
+              providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+            },
+          },
+          sha: "fixture-roster",
+          block: baseInput.block,
+          ...(overrides.fence === undefined ? {} : { fence: overrides.fence }),
+          modelsJson: "{}",
+          configHash: "cfg",
+          expiresAt: now + 60 * minute,
+          totals: {
+            sessionId: "native-1",
+            counts: { read: 1000, written: 100, input: 10, output: 5 },
+            cost: 0.01,
+          },
+          options: {
+            ...baseInput.options,
+            settings: overrides.settings ?? baseInput.options.settings,
+            executableArgs: overrides.executableArgs,
+            spawnClaudeCodeProcess: overrides.spawnClaudeCodeProcess,
+            pathToClaudeCodeExecutable:
+              "binary" in overrides
+                ? overrides.binary
+                : baseInput.options.pathToClaudeCodeExecutable,
+          },
+        }) as unknown as NonNullable<ReturnType<typeof cache.current>>;
+
+      const failingFence = Layer.succeed(AgentFence, {
+        status: Effect.succeed({
+          backend: "none" as const,
+          label: "off",
+          reason: "fence unavailable",
+        }),
+        probe: () => Effect.succeed({ ok: false, backend: "none" as const, lines: [] }),
+        wrap: (input) => {
+          wrappedCalls.push({ command: input.command, fence: input.fence });
+          return Effect.fail(
+            new AgentFenceUnavailableError({ backend: "none", reason: "fence unavailable" }),
+          );
+        },
+        oomKilled: () => Effect.succeed(false),
+        clear: (t, r) =>
+          Effect.sync(() => {
+            clearedCalls.push({ thread: t, ...(r === undefined ? {} : { run: r }) });
+          }),
+        decorateScope: (inner) => inner,
+      });
+
+      const wrapperArgs = [
+        "/opt/avalon-agent/runner.ts",
+        "--local",
+        "--request-file",
+        "/tmp/req.json",
+        "--oom-file",
+        "/tmp/oom",
+        "--",
+      ];
+      const workingFence = Layer.succeed(AgentFence, {
+        status: Effect.succeed({
+          backend: "local-sandbox" as const,
+          label: "local",
+        }),
+        probe: () => Effect.succeed({ ok: true, backend: "local-sandbox" as const, lines: [] }),
+        wrap: (input) => {
+          wrappedCalls.push({ command: input.command, fence: input.fence });
+          return Effect.succeed({
+            command: "/opt/avalon-agent/node",
+            args: wrapperArgs,
+          });
+        },
+        oomKilled: () => Effect.succeed(false),
+        clear: (t, r) =>
+          Effect.sync(() => {
+            clearedCalls.push({ thread: t, ...(r === undefined ? {} : { run: r }) });
+          }),
+        decorateScope: (inner) => inner,
+      });
+
+      // 1. Unfenced sessions (e.g. shared-chat / confined seats with auth in --settings) are NOT
+      //    fenced even when AVALON_AGENT_FENCE=on.
+      const unfencedCli = makeFakeClaudeCli(true, true);
+      const unfencedExit = yield* Query.send(
+        cache,
+        makeSession({
+          fence: undefined,
+          settings: { apiKeyHelper: "/bin/key", env: { ANTHROPIC_API_KEY: "secret" } },
+          spawnClaudeCodeProcess: unfencedCli.spawn,
+        }),
+        Effect.succeed(true),
+      ).pipe(
+        Effect.scoped,
+        Effect.provide(failingFence),
+        Effect.provideService(HostProcess.Environment, { AVALON_AGENT_FENCE: "on" }),
+        Effect.exit,
+      );
+      assert.isTrue(Exit.isFailure(unfencedExit));
+      assert.lengthOf(wrappedCalls, 0);
+      assert.lengthOf(unfencedCli.spawns, 1);
+
+      // 2. Fenced session with auth keys/apiKeyHelper in --settings fails closed without wrapping.
+      const leakySettingsRes = yield* Query.send(
+        cache,
+        makeSession({
+          fence: ownerFence,
+          settings: { env: { ANTHROPIC_API_KEY: "secret" } },
+          spawnClaudeCodeProcess: customSpawn as never,
+        }),
+        Effect.succeed(true),
+      ).pipe(Effect.scoped, Effect.provide(workingFence));
+      assert.deepEqual(leakySettingsRes, { status: "failed", usage: null });
+      assert.lengthOf(wrappedCalls, 0);
+
+      // 3. Script entry on a fenced session fails closed without calling wrap or spawning.
+      const scriptRes = yield* Query.send(
+        cache,
+        makeSession({
+          binary: "/opt/claude/cli.mjs",
+          fence: ownerFence,
+          spawnClaudeCodeProcess: customSpawn as never,
+        }),
+        Effect.succeed(true),
+      ).pipe(Effect.scoped, Effect.provide(failingFence));
+      assert.deepEqual(scriptRes, { status: "failed", usage: null });
+      assert.lengthOf(wrappedCalls, 0);
+
+      // 4. Custom spawnClaudeCodeProcess does NOT bypass AgentFence when session.fence is set;
+      //    reuses ownerFence (preserving internet: full, changing only run) and fails closed if
+      //    wrap fails.
+      const pingFailRes = yield* Query.send(
+        cache,
+        makeSession({
+          fence: ownerFence,
+          spawnClaudeCodeProcess: customSpawn as never,
+        }),
+        Effect.succeed(true),
+      ).pipe(Effect.scoped, Effect.provide(failingFence));
+      assert.deepEqual(pingFailRes, { status: "failed", usage: null });
+      assert.lengthOf(wrappedCalls, 1);
+      assert.equal(wrappedCalls[0]!.command, "/usr/local/bin/claude");
+      assert.deepEqual(wrappedCalls[0]!.fence.internet, { mode: "full", trusted: [] });
+      assert.equal(wrappedCalls[0]!.fence.thread, threadId);
+      assert.match(wrappedCalls[0]!.fence.run, /^upkeep-/);
+
+      const compactFailRes = yield* Query.send(
+        cache,
+        makeSession({
+          fence: ownerFence,
+          spawnClaudeCodeProcess: customSpawn as never,
+        }),
+        Effect.succeed(true),
+        { nativeSessionId: "native-1", receive: () => {} },
+      ).pipe(Effect.scoped, Effect.provide(failingFence));
+      assert.deepEqual(compactFailRes, { status: "failed", usage: null });
+      assert.lengthOf(wrappedCalls, 2);
+      assert.equal(wrappedCalls[1]!.fence.run, "compact-native-1");
+      assert.deepEqual(wrappedCalls[1]!.fence.internet, { mode: "full", trusted: [] });
+
+      // 5. Missing AgentFence service when session.fence is set fails closed.
+      const noFenceRes = yield* Query.send(
+        cache,
+        makeSession({ fence: ownerFence, spawnClaudeCodeProcess: customSpawn as never }),
+        Effect.succeed(true),
+      ).pipe(Effect.scoped);
+      assert.deepEqual(noFenceRes, { status: "failed", usage: null });
+      assert.lengthOf(clearedCalls, 0);
+
+      // 6. Fenced success path: wraps with ownerFence, prepends wrapper args before existing
+      //    executableArgs and SDK flags, completes ping, and calls fence.clear on scope exit.
+      const okCli = makeFakeClaudeCli(true, false);
+      const okSpawn: NonNullable<Parameters<typeof makeSession>[0]["spawnClaudeCodeProcess"]> = (
+        spawnOptions,
+      ) => {
+        const child = okCli.spawn(spawnOptions);
+        let pending = "";
+        child.stdin.on("data", (chunk: Buffer) => {
+          pending += chunk.toString("utf8");
+          for (let end = pending.indexOf("\n"); end >= 0; end = pending.indexOf("\n")) {
+            const frame = JSON.parse(pending.slice(0, end)) as {
+              type?: string;
+              session_id?: string;
+              request?: {
+                subtype?: string;
+                servers?: Record<string, { headers?: { Authorization?: string } }>;
+              };
+            };
+            pending = pending.slice(end + 1);
+            if (frame.type === "control_request" && frame.request?.subtype === "mcp_set_servers") {
+              const auth = frame.request.servers?.["t3-code"]?.headers?.Authorization;
+              const token = auth?.replace(/^Bearer /, "");
+              const lease = token === undefined ? undefined : cache.lookup(token);
+              if (lease !== undefined) Deferred.doneUnsafe(lease.ready, Exit.succeed(true));
+            } else if (frame.type === "user") {
+              const resultFrame: SDKResultSuccess = {
+                type: "result",
+                subtype: "success",
+                is_error: false,
+                total_cost_usd: usage.cost,
+                modelUsage: {
+                  [model]: {
+                    cacheReadInputTokens: usage.read,
+                    cacheCreationInputTokens: usage.written,
+                    inputTokens: usage.input,
+                    outputTokens: usage.output,
+                    webSearchRequests: 0,
+                    costUSD: usage.cost,
+                    contextWindow: 100_000,
+                    maxOutputTokens: 100_000,
+                  },
+                },
+                duration_ms: 1,
+                duration_api_ms: 1,
+                num_turns: 1,
+                result: "",
+                stop_reason: null,
+                usage: {} as SDKResultSuccess["usage"],
+                permission_denials: [],
+                uuid: "00000000-0000-4000-8000-000000000000",
+                session_id: frame.session_id ?? "ping-session",
+              };
+              child.stdout.push(`${JSON.stringify(resultFrame)}\n`);
+            }
+          }
+        });
+        return child;
+      };
+      const okRes = yield* Query.send(
+        cache,
+        makeSession({
+          fence: ownerFence,
+          settings: { env: { ENABLE_TOOL_SEARCH: "false" } },
+          executableArgs: ["--existing-exec-arg"],
+          spawnClaudeCodeProcess: okSpawn,
+        }),
+        Effect.succeed(true),
+      ).pipe(Effect.scoped, Effect.provide(workingFence));
+      assert.deepEqual(okRes, { status: "completed", usage });
+      assert.lengthOf(okCli.spawns, 1);
+      assert.equal(okCli.spawns[0]!.command, "/opt/avalon-agent/node");
+      assert.deepEqual(okCli.spawns[0]!.args.slice(0, wrapperArgs.length + 1), [
+        ...wrapperArgs,
+        "--existing-exec-arg",
+      ]);
+      assert.isAbove(okCli.spawns[0]!.args.length, wrapperArgs.length + 1);
+      assert.deepEqual(clearedCalls, [{ thread: threadId, run: wrappedCalls[2]!.fence.run }]);
+
+      // 7. Fenced error path: CLI exits during initialize -> fence.clear still runs.
+      const errCli = makeFakeClaudeCli(true, true);
+      const errExit = yield* Query.send(
+        cache,
+        makeSession({
+          fence: ownerFence,
+          spawnClaudeCodeProcess: errCli.spawn,
+        }),
+        Effect.succeed(true),
+      ).pipe(Effect.scoped, Effect.provide(workingFence), Effect.exit);
+      assert.isTrue(Exit.isFailure(errExit));
+      assert.deepEqual(clearedCalls.at(-1), { thread: threadId, run: wrappedCalls[3]!.fence.run });
+
+      // 8. Fenced interrupt path: fiber interrupted while waiting -> fence.clear still runs.
+      const hangCli = makeFakeClaudeCli(false, false);
+      const spawned = yield* Deferred.make<void>();
+      const hangingFiber = yield* Query.send(
+        cache,
+        makeSession({
+          fence: ownerFence,
+          spawnClaudeCodeProcess: (opts) => {
+            Deferred.doneUnsafe(spawned, Exit.void);
+            return hangCli.spawn(opts);
+          },
+        }),
+        Effect.succeed(true),
+      ).pipe(Effect.scoped, Effect.provide(workingFence), Effect.forkChild);
+      yield* Deferred.await(spawned);
+      yield* Fiber.interrupt(hangingFiber);
+      assert.deepEqual(clearedCalls.at(-1), { thread: threadId, run: wrappedCalls[4]!.fence.run });
+    }).pipe(Effect.provide(AvalonCacheSessions.layer)),
 );

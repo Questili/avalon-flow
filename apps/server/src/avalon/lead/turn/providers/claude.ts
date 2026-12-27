@@ -693,6 +693,7 @@ const install = <E, R>(base: Layer.Layer<ClaudeAdapter.ClaudeAgentSdkQueryRunner
               block,
               threadId: plan.thread,
               seat: plan.seat,
+              ...(plan.fence === undefined ? {} : { fence: plan.fence }),
             },
             current.value,
             query,

@@ -67,7 +67,10 @@ export function AvalonOwnerSessionGate(props: {
   const ended = environmentId !== null || endedHere;
   const { onEnded, signedIn = stillSignedIn } = props;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for another tab of this browser signing out, which clears the cookie this tab uses
-  useEffect(() => onAvalonSignOutElsewhere(() => setEndedHere(true)), []);
+  useEffect(() => {
+    if (primary === null) return;
+    return onAvalonSignOutElsewhere(() => setEndedHere(true));
+  }, [primary]);
   // A browser removed from another device only loses its socket: ask the host once per drop.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the host whether this browser is still signed in when its connection drops
   useEffect(() => {

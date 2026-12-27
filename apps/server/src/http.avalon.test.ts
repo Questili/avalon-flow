@@ -6,7 +6,11 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
+import * as References from "effect/References";
 import { HttpClient, HttpClientRequest, HttpRouter } from "effect/http";
+import { ATTACHMENT_UPLOAD_ROUTE_PREFIX } from "./assets/AttachmentUpload.ts";
+import * as DocumentText from "./provider/DocumentText.ts";
 import {
   AVALON_VISUAL_LIBRARIES,
   AVALON_VISUAL_OPEN,
@@ -499,5 +503,46 @@ describe("Avalon chat file URLs", () => {
       ])
         expect((yield* client.get(`/api/avalon/visual-lib/${path}`)).status).toBe(404);
     }).pipe(Effect.provide(NodeServices.layer)),
+  );
+  it.effect("never logs the signed capability token on the attachment upload route", () =>
+    Effect.gen(function* () {
+      const logged: Array<string> = [];
+      const captureLogger = Logger.make((options) => {
+        logged.push(
+          JSON.stringify({
+            message: options.message,
+            annotations: options.fiber.getRef(References.CurrentLogAnnotations),
+          }),
+        );
+      });
+      const signerLayer = AssetSigner.layer.pipe(
+        Layer.provideMerge(ServerSecretStore.layer),
+        Layer.provide(NodeCrypto.layer),
+      );
+      const services = yield* Layer.build(
+        HttpRouter.serve(ServerHttp.layerAttachmentUploadRoute, {
+          disableListenLog: true,
+        }).pipe(
+          Layer.provideMerge(signerLayer),
+          Layer.provideMerge(
+            ServerConfig.layerTest(process.cwd(), { prefix: "t3-avalon-upload-log-" }),
+          ),
+          Layer.provideMerge(
+            DocumentText.layer.pipe(
+              Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+            ),
+          ),
+          Layer.provideMerge(NodeHttpServer.layerTest),
+          Layer.provide(Logger.layer([captureLogger])),
+        ),
+      );
+      const client = Context.get(services, HttpClient.HttpClient);
+      const secretToken = "signed-upload-capability-secret-token";
+      const response = yield* client.execute(
+        HttpClientRequest.post(`${ATTACHMENT_UPLOAD_ROUTE_PREFIX}/${secretToken}`),
+      );
+      expect(response.status).toBe(404);
+      expect(logged.join("\n")).not.toContain(secretToken);
+    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 });

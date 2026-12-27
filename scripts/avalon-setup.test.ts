@@ -133,7 +133,7 @@ describe("avalon setup.sh agent fence", () => {
     expect(NodeFS.existsSync(NodePath.join(HOST_DIR, "avalon-agent-firewall.service"))).toBe(false);
 
     const version = NodeFS.readFileSync(NodePath.join(HOST_DIR, "fence-version"), "utf8").trim();
-    expect(version).toContain("FENCE_VERSION=6");
+    expect(version).toContain("FENCE_VERSION=7");
     expect(version).toContain("FENCE_MCP_PORT=@T3CODE_PORT@");
 
     const slice = NodeFS.readFileSync(NodePath.join(HOST_DIR, "avalon-agent.slice"), "utf8");

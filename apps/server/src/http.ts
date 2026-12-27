@@ -996,7 +996,8 @@ export const layerAttachmentUploadRoute = HttpRouter.add(
       : HttpServerResponse.text(stored.detail, { status: stored.status });
   }),
   SIGNED_URL_ROUTE_OPTIONS,
-);
+  // Its path is a signed capability, so the request log never records it.
+).pipe(Layer.provide(HttpRouter.disableLogger));
 
 const decodeBuildManifest = Schema.decodeUnknownEffect(
   Schema.fromJsonString(

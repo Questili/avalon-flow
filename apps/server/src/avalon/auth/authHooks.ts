@@ -6,7 +6,11 @@ import * as Option from "effect/Option";
 import type { HttpServerRequest } from "effect/http";
 import * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../../auth/SessionStore.ts";
-import { appendRefreshedBrowserCookie, filterBrowserCookies } from "./browserCookie.ts";
+import {
+  appendRefreshedBrowserCookie,
+  filterBrowserCookies,
+  isAvalonBrowserOriginAllowed,
+} from "./browserCookie.ts";
 import {
   isAvalonMemberSession,
   AVALON_MEMBER_RENEWAL_STEP,
@@ -14,11 +18,23 @@ import {
   SessionHooks,
 } from "./sessionHooks.ts";
 
-export const authHooks = Effect.gen(function* () {
+export const authHooks = Effect.fn("AvalonAuth.authHooks")(function* (
+  baseOriginAllowed?: (
+    request: HttpServerRequest.HttpServerRequest,
+    trustedOrigins: ReadonlySet<string>,
+  ) => boolean,
+) {
   const hooks = yield* SessionHooks;
   const sessions = yield* SessionStore.SessionStore;
   return {
     filterBrowserCookies,
+    allowOrigin: (
+      request: HttpServerRequest.HttpServerRequest,
+      trustedOrigins: ReadonlySet<string>,
+      options?: { readonly tailscaleServeEnabled?: boolean | undefined },
+    ) =>
+      (baseOriginAllowed === undefined || baseOriginAllowed(request, trustedOrigins)) &&
+      isAvalonBrowserOriginAllowed(request, trustedOrigins, options),
     renewMemberSession: <
       S extends {
         readonly sessionId: AuthSessionId;

@@ -687,6 +687,34 @@ function expandDenyAvoidingRunnerTmp(denyDir: string, runTmpDir: string | undefi
   return result;
 }
 
+/** Sensitive user credential and config paths denied in macOS `--local` Seatbelt sandboxes. */
+export const DARWIN_LOCAL_DENY_READ_PATHS: ReadonlyArray<ReadonlyArray<string>> = [
+  [".t3"],
+  [".kin"],
+  [".ssh"],
+  [".aws"],
+  [".gnupg"],
+  [".kube"],
+  [".docker"],
+  [".azure"],
+  [".terraform.d"],
+  [".git-credentials"],
+  [".netrc"],
+  [".npmrc"],
+  [".pypirc"],
+  [".vault-token"],
+  [".codex", "auth.json"],
+  [".gemini"],
+  [".config", "avalon"],
+  [".config", "gh"],
+  [".config", "gcloud"],
+  [".config", "opencode"],
+  [".local", "share", "opencode", "auth.json"],
+  ["Library", "Keychains"],
+  ["Library", "Application Support", "Google"],
+  ["Library", "Application Support", "Firefox", "Profiles"],
+];
+
 export function buildSandboxConfig(input: BuildSandboxConfigInput): SandboxRuntimeConfig {
   const isLinux = input.platform === "linux";
   const workRoot = NodePath.join(input.agentRoot, "work");
@@ -708,9 +736,9 @@ export function buildSandboxConfig(input: BuildSandboxConfigInput): SandboxRunti
       rawDenyRead.push(input.hostHome);
     }
   } else if (input.localMode && input.platform === "darwin" && input.hostHome) {
-    rawDenyRead.push(NodePath.join(input.hostHome, ".t3"));
-    rawDenyRead.push(NodePath.join(input.hostHome, ".ssh"));
-    rawDenyRead.push(NodePath.join(input.hostHome, ".config", "avalon"));
+    for (const rel of DARWIN_LOCAL_DENY_READ_PATHS) {
+      rawDenyRead.push(NodePath.join(input.hostHome, ...rel));
+    }
   }
 
   // Linux local mode keeps the runner's folder under homes/ and lets each run back into its own

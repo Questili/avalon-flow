@@ -18,6 +18,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 import * as Etag from "effect/http/Etag";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
@@ -554,4 +555,106 @@ it.live(
         WHERE session_id = ${cookieMember.sessionId}`;
       assert.equal(xRows[0]?.expires_at, DateTime.formatIso(xEarlier));
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layer, NodeCrypto.layer))),
+);
+
+it.effect(
+  "caps invite-accept body size with 413 and rate-limits unauthenticated attempts with 429",
+  () =>
+    Effect.gen(function* () {
+      const identity = yield* AvalonIdentity;
+      const auth = yield* EnvironmentAuth;
+      const context = yield* Effect.context<
+        | SqlClient.SqlClient
+        | AvalonIdentity
+        | SessionStore
+        | Repository.AvalonChatRepository
+        | Hub.AvalonChatHub
+      >();
+      const routeContext = yield* Layer.build(
+        Layer.mergeAll(
+          Layer.succeed(AvalonServer)({
+            taskCardUpdater: Layer.empty,
+            services: Option.some(context as unknown as Context.Context<Services>),
+            subscribeForViewer: Option.none(),
+          }),
+          Layer.succeedContext(context),
+        ),
+      );
+      const { handler, dispose } = HttpRouter.toWebHandler(
+        AvalonPeopleHttp.layer.pipe(
+          Layer.provide(Layer.succeed(EnvironmentAuth, auth)),
+          Layer.provide(HttpServer.layerServices),
+        ),
+        { disableLogger: true },
+      );
+      yield* Effect.addFinalizer(() => Effect.promise(dispose));
+
+      const oversized = JSON.stringify({
+        secret: `${identity.owner.orgId}.id.${"a".repeat(5000)}`,
+      });
+      for (const route of [
+        AVALON_INVITE_ACCEPT_ROUTE,
+        "/kin/invites/accept",
+        AVALON_INVITE_BROWSER_ACCEPT_ROUTE,
+      ] as const) {
+        const res = yield* Effect.promise(() =>
+          handler(
+            new Request(`http://avalon.example${route}`, {
+              method: "POST",
+              headers: {
+                host: "avalon.example",
+                origin: "http://avalon.example",
+                "content-type": "application/json",
+              },
+              body: oversized,
+            }),
+            routeContext,
+          ),
+        );
+        assert.equal(res.status, 413, route);
+      }
+
+      // 3 requests already counted in this window; remaining 17 succeed (returning 400 invalid invite),
+      // then the 21st returns 429 until the 60s window resets.
+      for (let i = 0; i < 17; i++) {
+        const res = yield* Effect.promise(() =>
+          handler(
+            new Request(`https://avalon.example${AVALON_INVITE_ACCEPT_ROUTE}`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ secret: `${identity.owner.orgId}.bad.secret` }),
+            }),
+            routeContext,
+          ),
+        );
+        assert.equal(res.status, 400);
+      }
+
+      const throttled = yield* Effect.promise(() =>
+        handler(
+          new Request(`https://avalon.example/kin/invites/accept`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ secret: `${identity.owner.orgId}.bad.secret` }),
+          }),
+          routeContext,
+        ),
+      );
+      assert.equal(throttled.status, 429);
+      assert.equal(throttled.headers.get("cache-control"), "no-store");
+      assert.isAtLeast(Number(throttled.headers.get("retry-after")), 1);
+
+      yield* TestClock.adjust("61 seconds");
+      const afterReset = yield* Effect.promise(() =>
+        handler(
+          new Request(`https://avalon.example${AVALON_INVITE_ACCEPT_ROUTE}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ secret: `${identity.owner.orgId}.bad.secret` }),
+          }),
+          routeContext,
+        ),
+      );
+      assert.equal(afterReset.status, 400);
+    }).pipe(Effect.provide(layer)),
 );

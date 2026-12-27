@@ -11,6 +11,7 @@ import {
   type AvalonInviteAppResult,
 } from "@t3tools/contracts";
 import * as ByteSize from "effect/ByteSize";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Config from "effect/Config";
 import * as DateTime from "effect/DateTime";
@@ -32,6 +33,11 @@ import * as People from "./AvalonPeople.ts";
 const decodeLook = Schema.decodeUnknownEffect(AvalonInviteLook);
 // An org id, an invite id and a digest; anything near this size is not one.
 const LOOK_BODY_BYTES = 1024;
+// Secret + optional label, deviceType and replace flag; rejects oversized unauthenticated payloads.
+const ACCEPT_BODY_BYTES = 4096;
+const ACCEPT_RATE_WINDOW_MS = 60_000;
+const ACCEPT_RATE_MAX_ATTEMPTS = 20;
+const ACCEPT_RATE_MAX_KEYS = 4_096;
 const isChatError = Schema.is(AvalonChatError);
 /**
  * 400 is the link's own refusal, which the apps read as used or expired. Whatever else went wrong
@@ -44,7 +50,74 @@ const refusedOrFailed = (error: unknown) =>
     }),
   );
 const badBody = () => HttpServerResponse.empty({ status: 400 });
+const tooLarge = () =>
+  HttpServerResponse.empty({ status: 413, headers: { "cache-control": "no-store" } });
+const tooMany = (retryAfterSeconds: number) =>
+  HttpServerResponse.empty({
+    status: 429,
+    headers: {
+      "cache-control": "no-store",
+      "retry-after": String(Math.max(1, retryAfterSeconds)),
+    },
+  });
 const decodeAccept = Schema.decodeUnknownEffect(AvalonInviteAcceptRequest);
+
+const isBodyLimitError = (error: unknown): boolean => {
+  if (!error || typeof error !== "object") return false;
+  const outer = "reason" in error ? error.reason : undefined;
+  if (outer === "BodyTooLarge") return true;
+  if (outer && typeof outer === "object" && "reason" in outer && outer.reason === "BodyTooLarge") {
+    return true;
+  }
+  return false;
+};
+
+const readBoundedAccept = Effect.fn("AvalonPeopleHttp.readBoundedAccept")(function* (
+  request: HttpServerRequest.HttpServerRequest,
+) {
+  if (Number(request.headers["content-length"] ?? "0") > ACCEPT_BODY_BYTES) {
+    return { _tag: "too_large" } as const;
+  }
+  const raw = yield* request.json.pipe(
+    Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(ACCEPT_BODY_BYTES)),
+    Effect.result,
+  );
+  if (raw._tag === "Failure") {
+    return isBodyLimitError(raw.failure)
+      ? ({ _tag: "too_large" } as const)
+      : ({ _tag: "bad_body" } as const);
+  }
+  const decoded = yield* decodeAccept(raw.success).pipe(Effect.option);
+  return Option.isSome(decoded)
+    ? ({ _tag: "ok", value: decoded.value } as const)
+    : ({ _tag: "bad_body" } as const);
+});
+
+const makeIpRateLimiter = () => {
+  const buckets = new Map<string, { count: number; resetAt: number }>();
+  const sweep = (now: number) => {
+    for (const [key, entry] of buckets) {
+      if (now >= entry.resetAt) buckets.delete(key);
+    }
+    if (buckets.size >= ACCEPT_RATE_MAX_KEYS) {
+      const oldest = buckets.keys().next().value;
+      if (oldest !== undefined) buckets.delete(oldest);
+    }
+  };
+  return (key: string, now: number): number | null => {
+    const existing = buckets.get(key);
+    if (existing !== undefined && now < existing.resetAt) {
+      if (existing.count >= ACCEPT_RATE_MAX_ATTEMPTS) {
+        return Math.ceil((existing.resetAt - now) / 1000);
+      }
+      existing.count += 1;
+      return null;
+    }
+    if (buckets.size >= ACCEPT_RATE_MAX_KEYS) sweep(now);
+    buckets.set(key, { count: 1, resetAt: now + ACCEPT_RATE_WINDOW_MS });
+    return null;
+  };
+};
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const router = yield* HttpRouter.HttpRouter;
@@ -94,20 +167,33 @@ export const layer = Layer.effectDiscard(
         });
       }).pipe(Effect.catch(refusedOrFailed)),
     );
+    const checkAcceptRate = makeIpRateLimiter();
+    const rateLimitAccept = Effect.fn("AvalonPeopleHttp.rateLimitAccept")(function* (
+      request: HttpServerRequest.HttpServerRequest,
+    ) {
+      const client = deriveAuthClientMetadata({ request });
+      const retryAfter = checkAcceptRate(
+        client.ipAddress ?? "unknown",
+        yield* Clock.currentTimeMillis,
+      );
+      return { client, retryAfter };
+    });
     const accept = Effect.gen(function* () {
       const avalon = yield* AvalonServer;
       if (Option.isNone(avalon.services)) return HttpServerResponse.empty({ status: 503 });
       const request = yield* HttpServerRequest.HttpServerRequest;
-      const input = yield* request.json.pipe(Effect.flatMap(decodeAccept), Effect.option);
-      if (Option.isNone(input)) return badBody();
+      const { client, retryAfter } = yield* rateLimitAccept(request);
+      if (retryAfter !== null) return tooMany(retryAfter);
+      const parsed = yield* readBoundedAccept(request);
+      if (parsed._tag === "too_large") return tooLarge();
+      if (parsed._tag === "bad_body") return badBody();
       const people = yield* People.make.pipe(Effect.provideContext(avalon.services.value));
-      const client = deriveAuthClientMetadata({ request });
       // Native phone networking uses OkHttp or CFNetwork, not a browser user agent.
       const deviceType =
         !client.userAgent || /(?:^okhttp\/|\bCFNetwork\/)/i.test(client.userAgent)
           ? "mobile"
           : client.deviceType;
-      const result = yield* people.accept({ ...input.value, deviceType });
+      const result = yield* people.accept({ ...parsed.value, deviceType });
       return yield* HttpServerResponse.json(result, { headers: { "cache-control": "no-store" } });
     }).pipe(Effect.catch(refusedOrFailed));
     // A phone app from before the rename asks at the old address and refuses to follow a redirect.
@@ -128,15 +214,18 @@ export const layer = Layer.effectDiscard(
           "application/json"
         )
           return HttpServerResponse.empty({ status: 415 });
+        const { client, retryAfter } = yield* rateLimitAccept(request);
+        if (retryAfter !== null) return tooMany(retryAfter);
         const avalon = yield* AvalonServer;
         if (Option.isNone(avalon.services)) return HttpServerResponse.empty({ status: 503 });
-        const input = yield* request.json.pipe(Effect.flatMap(decodeAccept), Effect.option);
-        if (Option.isNone(input)) return badBody();
+        const parsed = yield* readBoundedAccept(request);
+        if (parsed._tag === "too_large") return tooLarge();
+        if (parsed._tag === "bad_body") return badBody();
         const session = yield* auth.getSessionState(request).pipe(Effect.option);
         if (Option.isNone(session)) return HttpServerResponse.empty({ status: 500 });
         if (
           session.value.authenticated &&
-          (!sessionIsChatOnly(session.value) || input.value.replace !== true)
+          (!sessionIsChatOnly(session.value) || parsed.value.replace !== true)
         ) {
           return HttpServerResponse.empty({
             status: 409,
@@ -146,8 +235,8 @@ export const layer = Layer.effectDiscard(
         const secure = Option.exists(requestUrl(request), (url) => url.protocol === "https:");
         return yield* Effect.gen(function* () {
           // A browser says what it is through its user agent, not the request body.
-          const deviceType = deriveAuthClientMetadata({ request }).deviceType;
-          const result = yield* (yield* People.make).accept({ ...input.value, deviceType });
+          const deviceType = client.deviceType;
+          const result = yield* (yield* People.make).accept({ ...parsed.value, deviceType });
           return yield* HttpServerResponse.empty({
             status: 204,
             headers: { "cache-control": "no-store" },

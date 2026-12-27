@@ -1,3 +1,4 @@
+import { avalonIsLocalOnlyHost, STORED_ID } from "@t3tools/contracts";
 import { mSource, msg, type M } from "gt-i18n";
 import {
   avalonLeftEverything,
@@ -168,22 +169,61 @@ export interface AvalonHeldComputer<Id extends string = string> {
   readonly identity: { readonly orgId: string; readonly personId: string } | null;
   /** It answered this phone as Avalon just now. */
   readonly answering: boolean;
+  /** Verified HTTP(S) origins this pairing reaches; required before treating another pairing as the same host. */
+  readonly origins?: ReadonlyArray<string> | undefined;
 }
+
+const verifiedOriginsOf = (
+  origins: ReadonlyArray<string> | undefined,
+  requireHttps: boolean,
+): ReadonlySet<string> => {
+  const out = new Set<string>();
+  for (const raw of origins ?? []) {
+    try {
+      const parsed = new URL(raw);
+      const schemeOk = requireHttps
+        ? parsed.protocol === "https:"
+        : parsed.protocol === "http:" || parsed.protocol === "https:";
+      if (schemeOk && !avalonIsLocalOnlyHost(parsed.hostname)) {
+        out.add(parsed.origin.toLowerCase());
+      }
+    } catch {
+      // Ignore malformed origins.
+    }
+  }
+  return out;
+};
 
 /**
  * The held computers a newer pairing of the same Avalon replaced: one that is not answering while
- * another pairing, with the same computer name, company and person, answers. Being unreachable
- * alone never counts, so a computer that is only off for now stays.
+ * another pairing, with the same computer name, company, person, and a verified shared endpoint
+ * origin, answers. Default bootstrap org ids (`kin-default`) collide across unrelated hosts, so an
+ * offline host with a distinct or unverified endpoint is never auto-forgotten.
  */
 export function avalonReplacedComputers<Id extends string>(
   held: ReadonlyArray<AvalonHeldComputer<Id>>,
 ): ReadonlyArray<Id> {
-  const sameAvalon = (a: AvalonHeldComputer<Id>, b: AvalonHeldComputer<Id>) =>
-    a.label === b.label &&
-    a.identity !== null &&
-    b.identity !== null &&
-    a.identity.orgId === b.identity.orgId &&
-    a.identity.personId === b.identity.personId;
+  const sameAvalon = (a: AvalonHeldComputer<Id>, b: AvalonHeldComputer<Id>) => {
+    if (
+      a.label !== b.label ||
+      a.identity === null ||
+      b.identity === null ||
+      a.identity.orgId !== b.identity.orgId ||
+      a.identity.personId !== b.identity.personId
+    )
+      return false;
+    // Default bootstrap org/owner ids are shared by every fresh host, so require a matching HTTPS
+    // origin (not a reusable LAN IP or unverified relay) before concluding both point at one host.
+    const defaultIdentity =
+      a.identity.orgId === STORED_ID.defaultOrg || a.identity.personId === STORED_ID.defaultOwner;
+    const aOrigins = verifiedOriginsOf(a.origins, defaultIdentity);
+    if (aOrigins.size === 0) return false;
+    const bOrigins = verifiedOriginsOf(b.origins, defaultIdentity);
+    for (const origin of aOrigins) {
+      if (bOrigins.has(origin)) return true;
+    }
+    return false;
+  };
   return held
     .filter(
       (old) =>

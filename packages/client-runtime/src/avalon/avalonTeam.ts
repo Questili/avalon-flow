@@ -420,22 +420,28 @@ export function avalonPickablePeople<P extends { readonly personId: AvalonPerson
 /**
  * The removed person a new teammate's name matches, as the host matches it (name, or the handle
  * the name makes): who "Bring back" makes a new link for, instead of a second person.
+ * Matches only removed people (`list.removed` when supplied) and returns null if more than one
+ * removed namesake matches so the UI never silently brings back the wrong person.
  */
 export function avalonRemovedNamesake(
-  list: Pick<AvalonTeamList, "people" | "joined"> | null,
+  list: Pick<AvalonTeamList, "people" | "joined" | "removed"> | null,
   name: string,
 ): AvalonPeopleListResult["people"][number] | null {
+  if (list === null) return null;
   const wanted = name.trim().toLowerCase();
-  const handle = wanted.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-  const joined = new Set<string>(list?.joined ?? []);
-  return (
-    list?.people.find(
-      (person) =>
-        !joined.has(person.personId) &&
-        person.access !== "owner" &&
-        (person.displayName.trim().toLowerCase() === wanted || person.handle === handle),
-    ) ?? null
+  if (wanted === "") return null;
+  const handle = wanted.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "member";
+  const removedIds =
+    list.removed === undefined ? null : new Set<string>(list.removed.map((one) => one.personId));
+  const joined = new Set<string>(list.joined);
+  const matches = list.people.filter(
+    (person) =>
+      person.access !== "owner" &&
+      (removedIds !== null ? removedIds.has(person.personId) : !joined.has(person.personId)) &&
+      (person.displayName.trim().toLowerCase() === wanted ||
+        person.handle.toLowerCase() === handle),
   );
+  return matches.length === 1 ? (matches[0] ?? null) : null;
 }
 
 /** "@meera-2" when someone else in `people` has this person's name, so the two read apart. */
@@ -745,9 +751,9 @@ export function avalonTeammateActions(
               : "Lets them back in as the same person, with their chats.",
           },
     cancel: replaces ? avalonCancelInviteCopy(teammate) : null,
-    // Already removed, an unopened link is ended by cancelling it.
-    remove:
-      teammate.personId !== null && !teammate.removed && (teammate.state === "joined" || replaces),
+    // Already removed, an unopened link is ended by cancelling it; a signed-out person still
+    // holding team membership (`!teammate.removed`) can still be offboarded.
+    remove: teammate.personId !== null && !teammate.removed,
   };
 }
 

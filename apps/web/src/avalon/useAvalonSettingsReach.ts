@@ -16,13 +16,17 @@ import {
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
+import { isHostedStaticApp } from "../hostedPairing";
 import { usePrimaryEnvironmentId } from "../state/environments";
-import { environmentSession, useEnvironmentScope } from "../state/session";
-import { isChatOnlySession } from "./avalonChatOnlySession";
+import {
+  environmentSession,
+  useEnvironmentScope,
+  useEnvironmentSessionState,
+} from "../state/session";
 import { avalonClient } from "./avalonClient";
 import { hasDesktopWindowChrome } from "./avalonDesktopWindow";
 import { useAvalonProfiles } from "./avalonPictures";
-import { avalonOwnerLevelHereAtom } from "./avalonPlacesAtom";
+import { avalonOwnerLevelHereAtom, isEnvironmentChatOnly } from "./avalonPlacesAtom";
 import type { AvalonSettingsReach } from "./avalonSettingsSearch";
 import { avalonHostKeptTarget, useAvalonHost } from "./useAvalonHost";
 
@@ -90,7 +94,8 @@ export function useAvalonSettingsReach(): AvalonSettingsReach & {
   const agents = useAtomValue(grant.agents.permissionAtom(environmentId));
   const rules = useAtomValue(grant.rules.permissionAtom(environmentId));
   const team = useAtomValue(grant.team.permissionAtom(environmentId));
-  const chatOnly = isChatOnlySession();
+  const session = useEnvironmentSessionState(environmentId).data;
+  const chatOnly = isEnvironmentChatOnly(session);
   const thisComputer = useAtomValue(
     environmentId === null ? unknownAtom : thisComputerPermissionAtom(environmentId),
   );
@@ -118,7 +123,9 @@ export function useAvalonSettingsReach(): AvalonSettingsReach & {
   const recovery = useAtomValue(avalonClient.recoveryCodeMake.permissionAtom(environmentId));
   const checkIns = useAtomValue(avalonClient.briefSave.permissionAtom(environmentId));
   const managesAccess = useEnvironmentScope(environmentId, AuthAccessWriteScope);
-  const here = usePrimaryEnvironmentId() === environmentId && !hasDesktopWindowChrome;
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const canSignOutHere =
+    !hasDesktopWindowChrome && (primaryEnvironmentId === environmentId || isHostedStaticApp());
 
   // Some rows depend on what the host holds, not on a grant: offered only once it says they show.
   const query =
@@ -168,8 +175,8 @@ export function useAvalonSettingsReach(): AvalonSettingsReach & {
       "avalon-my-check-ins": briefs === null || briefs.briefs.length === 0,
       "avalon-github-username": !login && github?.account == null,
       "avalon-recovery": !recovery,
-      "avalon-sign-out": chatOnly || !here || !managesAccess,
-      "avalon-leave-team": !chatOnly || hasDesktopWindowChrome,
+      "avalon-sign-out": chatOnly || !canSignOutHere || !managesAccess,
+      "avalon-leave-team": !chatOnly || !canSignOutHere,
       "avalon-backups": computer === null || computer.backup === null,
     },
   };

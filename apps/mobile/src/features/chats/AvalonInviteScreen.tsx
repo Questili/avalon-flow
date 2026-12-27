@@ -112,16 +112,18 @@ function AvalonInviteForm(target: AvalonTeamTarget) {
     });
     setSaving(false);
     if (result.ok) return setMade(result.invite);
-    const removed = result.bringBack === true ? avalonRemovedNamesake(list, checked.name) : null;
+    if (result.bringBack !== true) return setProblem(result.problem);
+    const removed = avalonRemovedNamesake(list, checked.name);
     // The host's offer to bring back a removed person by this name, instead of a second one.
-    if (removed === null) return setProblem(result.problem);
     Dialog.alert(
       AVALON_TEAM_ADD_COPY.title,
       result.problem,
       [
         { text: "Cancel", style: "cancel" },
         { text: AVALON_TEAM_ADD_COPY.someoneElse, onPress: () => void save(null, true) },
-        { text: `Bring back ${removed.displayName}`, onPress: () => void save(removed) },
+        ...(removed === null
+          ? []
+          : [{ text: `Bring back ${removed.displayName}`, onPress: () => void save(removed) }]),
       ],
       { cancelable: true },
     );

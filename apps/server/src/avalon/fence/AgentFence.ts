@@ -26,7 +26,7 @@ import * as ProcessRunner from "../../processRunner.ts";
 import { agentFenceSwitchedOn, agentFenceToggle } from "./switch.ts";
 import { SAFE_ID_PATTERN } from "../../../../../ops/avalon/agent/protocol.ts";
 
-export const EXPECTED_FENCE_VERSION = 6;
+export const EXPECTED_FENCE_VERSION = 7;
 const FENCE_VERSION_PATH = "/etc/avalon-agent/version";
 const FENCE_SOCKET_PATH = "/run/avalon-agent/runner.sock";
 const DEFAULT_AGENT_ROOT = "/var/lib/avalon-agent";
