@@ -213,7 +213,7 @@ export function AvalonVisualHosts(props: {
                 className={
                   busy || draft.trim() === ""
                     ? "font-t3-medium text-foreground-muted"
-                    : "font-t3-medium text-primary"
+                    : "font-t3-medium text-primary-text"
                 }
               >
                 {m(COPY.add)}

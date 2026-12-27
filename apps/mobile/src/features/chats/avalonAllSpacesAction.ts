@@ -13,7 +13,6 @@ export type AvalonAllSpacesTabAction =
   | { readonly kind: "engine"; readonly target: AvalonWorkTarget; readonly space: string }
   | { readonly kind: "files"; readonly target: AvalonWorkTarget }
   | { readonly kind: "chats"; readonly target: AvalonWorkTarget }
-  | { readonly kind: "newSpace"; readonly target: AvalonWorkTarget }
   | { readonly kind: "stay" };
 
 /**
@@ -27,7 +26,6 @@ export function avalonAllSpacesTabAction(input: {
   readonly card: Pick<AvalonSpacePlace, "opens"> | undefined;
   readonly avalonIsHome: boolean;
   readonly homeScope: AvalonHomeTabScope | null;
-  readonly mayStart?: boolean;
 }): AvalonAllSpacesTabAction {
   if (input.avalonIsHome && isAvalonHomeTarget(input.homeScope, input.target)) {
     return { kind: "homeTab", scope: input.homeScope!, tab: input.tab };
@@ -44,9 +42,6 @@ export function avalonAllSpacesTabAction(input: {
   }
   if (input.tab === "chats") {
     return { kind: "chats", target: input.target };
-  }
-  if (input.tab === "start" && input.mayStart === true) {
-    return { kind: "newSpace", target: input.target };
   }
   return { kind: "stay" };
 }

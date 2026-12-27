@@ -1,7 +1,7 @@
 import { AppActivityIndicator } from "./AppActivityIndicator";
 import { Column, Text as NativeText, RNHostView } from "@expo/ui/jetpack-compose";
 import { useGT } from "gt-react-native";
-import { use, useState, type ReactNode } from "react";
+import { Fragment, use, useState, type ReactElement, type ReactNode } from "react";
 import { useWindowDimensions, View } from "react-native";
 
 import type { AppSymbolName } from "./AppSymbol";
@@ -34,6 +34,7 @@ export interface AndroidHeaderAction {
   readonly iconScale?: number;
   readonly overflowOnly?: boolean;
   readonly primary?: boolean;
+  readonly drawn?: ReactElement;
 }
 
 export function AndroidHeaderIconButton(props: {
@@ -177,7 +178,9 @@ export function AndroidScreenHeader(props: {
           buttons.length > 0 || fit.overflow !== null || props.trailing ? (
             <View collapsable={false} className="flex-row items-center">
               {buttons.map((entry) =>
-                entry.kind === "menu" ? (
+                entry.kind === "menu" && entry.item.drawn ? (
+                  <entry.item.drawn key={entry.item.title} {...entry.item} />
+                ) : entry.kind === "menu" ? (
                   <HeaderMenuButton
                     key={entry.item.title}
                     title={headerMenuHeading(entry.item)}
@@ -185,6 +188,8 @@ export function AndroidScreenHeader(props: {
                     icon={entry.item.icon}
                     items={entry.item.items}
                   />
+                ) : entry.item.drawn ? (
+                  <Fragment key={entry.item.accessibilityLabel}>{entry.item.drawn}</Fragment>
                 ) : entry.item.loading ? (
                   <View
                     key={entry.item.accessibilityLabel}
@@ -205,7 +210,13 @@ export function AndroidScreenHeader(props: {
                   />
                 ),
               )}
-              {fit.overflow === null ? null : (
+              {fit.overflow === null ? null : fit.overflow.drawn ? (
+                <fit.overflow.drawn
+                  title={fit.overflow.more?.title ?? gt`More actions`}
+                  icon="ellipsis"
+                  items={overflowItems}
+                />
+              ) : (
                 <HeaderMenuButton
                   title={fit.overflow.more?.status}
                   accessibilityLabel={fit.overflow.more?.title ?? gt`More actions`}

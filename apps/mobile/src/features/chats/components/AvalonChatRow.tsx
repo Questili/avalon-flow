@@ -199,7 +199,7 @@ export function AvalonChatRow(props: {
             <Text
               textRole="footnote"
               numberOfLines={avalonLines(1, grows)}
-              className="min-w-0 flex-1 font-t3-medium text-primary"
+              className="min-w-0 flex-1 font-t3-medium text-primary-text"
             >
               Working…
             </Text>

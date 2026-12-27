@@ -54,11 +54,14 @@ describe("Avalon phone chrome", () => {
     expect(folded).toEqual([]);
   });
 
-  it("keeps Settings and the bell on Chats' bar alone", () => {
+  it("gives every tab the bell and Settings, from the one bar that all of them draw", () => {
     const home = sources.find(({ name }) => name === "AvalonHomeScreen.tsx")?.text ?? "";
     expect(home).toContain("value={docked ? { bottomClearance, holdDraft } : null}");
-    expect(home).toContain("actions={[settings]}");
-    // All spaces lives in Settings only.
+    expect(home).toContain("actions: bell === null ? [settings] : [bell, settings]");
+    for (const tab of ["AvalonChatsScreen.tsx", "AvalonFilesScreen.tsx"])
+      expect(sources.find(({ name }) => name === tab)?.text).toContain('/AvalonAppBar"');
+    for (const tab of ["engine/AvalonEnginePage.tsx", "components/AvalonWorkPieces.tsx"])
+      expect(sources.find(({ name }) => name === tab)?.text).toContain('AvalonAppBar"');
     const chats = sources.find(({ name }) => name === "AvalonChatsScreen.tsx")?.text ?? "";
     expect(home + chats).not.toContain('navigate("AvalonBarPlaces"');
   });

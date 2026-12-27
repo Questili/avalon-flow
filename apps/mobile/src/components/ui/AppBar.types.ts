@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode, RefObject } from "react";
+import type { ComponentType, ReactElement, ReactNode, RefObject } from "react";
 import type { ColorValue, TextInputInstance } from "react-native";
 import type { AppSymbolName } from "./AppSymbol";
 
@@ -21,7 +21,7 @@ export interface AppBarAction {
   readonly primary?: boolean;
   /** iOS: false shares one glass capsule with neighbouring items. Defaults to true. */
   readonly separateBackground?: boolean;
-  /** iOS: drawn in the button's place, for one that carries a dot. */
+  /** Drawn in the button's place, for one that carries a dot. */
   readonly drawn?: ReactElement;
 }
 
@@ -54,6 +54,8 @@ export interface AppBarMenu {
   /** Always a bar button, as an add menu; an `ellipsis` menu is the bar's one overflow. */
   readonly primary?: boolean;
   readonly items: ReadonlyArray<AppBarMenuItem>;
+  /** Draws the button and its menu, with the rows the bar gives it, for one that carries a dot. */
+  readonly drawn?: ComponentType<Pick<AppBarMenu, "title" | "icon" | "items">>;
 }
 
 export interface AppBarConfirm {

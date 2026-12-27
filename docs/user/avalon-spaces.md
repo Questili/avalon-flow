@@ -58,7 +58,7 @@ as it is.
 ## Use a Space
 
 Live Spaces appear under **Spaces** (or **More spaces**) in the web sidebar and command palette, and
-under **All Spaces → More Spaces** on a phone (the grid at the top of Notifications, behind the bell on Chats).
+under **All Spaces → More Spaces** on a phone (under **⋯** at the top of any tab).
 
 Each Space shows up to three totals, then its lists and charts. **⋯** → **All totals** shows the rest,
 when there are more. In a Space with parts inside it, each list shows its first rows: open its name to
@@ -131,7 +131,8 @@ a phone).
 Until you choose, the bottom bar starts with the two Spaces that have the most waiting on you, then
 those that hold the most of your own open work. Your own choice always wins: pin up to three from
 **All Spaces** on a phone, or arrange the sidebar on the web. One of the three can be **Spaces**, a tab
-that lists them all.
+that lists them all. **Chats** and **Files** can come off the bar too; they stay under **⋯** at the top
+of every tab.
 
 ## Keep Spaces together
 

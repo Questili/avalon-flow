@@ -108,8 +108,8 @@ describe("the bar each person chose", () => {
       const app = phone.launch(Deferred.await(release));
       expect(yield* app.chosen(ana)).toBeNull();
       // All in one tick, with the first still being written.
-      app.act(ana, { kind: "toggle", pin: "engine:clinic" });
-      app.act(ana, { kind: "toggle", pin: "engine:stock" });
+      app.act(ana, { kind: "toggle", tab: "engine:clinic" });
+      app.act(ana, { kind: "toggle", tab: "engine:stock" });
       app.act(ana, { kind: "move", from: 3, to: 0 });
       const bar = ["engine:stock", "chats", "files", "engine:clinic"];
       expect(yield* app.chosen(ana)).toEqual(bar);
@@ -133,10 +133,10 @@ describe("the bar each person chose", () => {
       const phone = makePhone();
       const app = phone.launch();
       yield* app.chosen(ana);
-      app.act(ana, { kind: "toggle", pin: "engine:clinic" });
+      app.act(ana, { kind: "toggle", tab: "engine:clinic" });
       yield* app.prefs.forget(elsewhere).pipe(phone.cache);
       phone.disk.full = true;
-      app.act(ana, { kind: "toggle", pin: "engine:stock" });
+      app.act(ana, { kind: "toggle", tab: "engine:stock" });
       yield* app.until(app.prefs.failedAtom(ana));
       expect(yield* app.chosen(ana)).toEqual(["chats", "files", "engine:clinic"]);
       phone.disk.full = false;
@@ -169,7 +169,7 @@ describe("the bar each person chose", () => {
       const phone = makePhone();
       const before = phone.launch();
       yield* before.chosen(ana);
-      before.act(ana, { kind: "toggle", pin: "engine:clinic" });
+      before.act(ana, { kind: "toggle", tab: "engine:clinic" });
       yield* before.prefs.forget(elsewhere).pipe(phone.cache);
 
       const app = phone.launch();
@@ -177,9 +177,9 @@ describe("the bar each person chose", () => {
       expect(yield* app.chosen(ana)).toEqual(["chats", "files", "engine:clinic"]);
       yield* app.prefs.forget(environmentId).pipe(phone.cache);
       // Until it is read again the old bar is still at hand, and nothing may build on it.
-      expect(app.act(ana, { kind: "toggle", pin: "engine:stock" }).kind).toBe("noop");
+      expect(app.act(ana, { kind: "toggle", tab: "engine:stock" }).kind).toBe("noop");
       expect(yield* app.settled(ana)).toBeNull();
-      app.act(ana, { kind: "toggle", pin: "engine:stock" });
+      app.act(ana, { kind: "toggle", tab: "engine:stock" });
       yield* app.prefs.forget(elsewhere).pipe(phone.cache);
       expect(yield* phone.launch().chosen(ana)).toEqual(["chats", "files", "engine:stock"]);
     }),
@@ -195,13 +195,13 @@ describe("the bar each person chose", () => {
       );
       app.registry.mount(app.prefs.chosenAtom(ana));
       yield* app.chosen(ana);
-      app.act(ana, { kind: "toggle", pin: "engine:clinic" });
+      app.act(ana, { kind: "toggle", tab: "engine:clinic" });
       yield* Deferred.await(writing);
       const forgetting = yield* app.prefs
         .forget(environmentId)
         .pipe(phone.cache, Effect.forkChild({ startImmediately: true }));
       // Behind the forget, which waits for the first one's write.
-      app.act(ana, { kind: "toggle", pin: "engine:stock" });
+      app.act(ana, { kind: "toggle", tab: "engine:stock" });
       yield* Deferred.succeed(release, undefined);
       yield* Fiber.join(forgetting);
       yield* app.prefs.forget(elsewhere).pipe(phone.cache);
@@ -210,7 +210,7 @@ describe("the bar each person chose", () => {
 
       // Nor by going back to it when a later one can't be written.
       phone.disk.full = true;
-      app.act(ana, { kind: "toggle", pin: "engine:repairs" });
+      app.act(ana, { kind: "toggle", tab: "engine:repairs" });
       yield* app.until(app.prefs.failedAtom(ana));
       expect(yield* app.settled(ana)).toBeNull();
     }),

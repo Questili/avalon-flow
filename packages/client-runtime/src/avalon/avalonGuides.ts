@@ -80,7 +80,7 @@ export const AVALON_GUIDE_TOPICS: readonly AvalonGuideTopic[] = [
     actions: [
       { label: msg("Company details"), target: "settings:company", ownerOnly: true },
       { label: msg("Team"), target: "settings:team", ownerOnly: true },
-      { label: msg("Notifications"), target: "settings:notifications" },
+      { label: msg("Alerts & check-ins"), target: "settings:notifications" },
     ],
     prompts: [
       {

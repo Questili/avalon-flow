@@ -10,7 +10,8 @@ import {
   Text,
   TextButton,
 } from "@expo/ui/jetpack-compose";
-import { defaultMinSize, fillMaxWidth, size } from "@expo/ui/jetpack-compose/modifiers";
+import { defaultMinSize, fillMaxWidth, semantics, size } from "@expo/ui/jetpack-compose/modifiers";
+import { useGT } from "gt-react-native";
 import { View } from "react-native";
 
 import { useControlTheme } from "./useControlTheme";
@@ -19,6 +20,7 @@ import type { ButtonProps } from "./Button";
 import { useAndroidControlSizing } from "./useAndroidControlSizing";
 
 export function Button(props: ButtonProps) {
+  const gt = useGT();
   const { colors } = useControlTheme();
   const typography = useScaledTextRole("footnote");
   const { scale, mediumIconSize } = useAndroidControlSizing();
@@ -50,20 +52,16 @@ export function Button(props: ButtonProps) {
           : tone === "text"
             ? colors["--color-primary-text"]
             : colors["--color-secondary-foreground"];
+  // Compose's button is the one TalkBack reads: a labelled view around it made two of every button.
+  const spoken = [
+    props.accessibilityLabel ?? props.label,
+    props.loading && gt`Loading`,
+    props.accessibilityHint,
+  ]
+    .filter(Boolean)
+    .join(", ");
   return (
     <View
-      accessible
-      accessibilityRole="button"
-      accessibilityLabel={props.accessibilityLabel ?? props.label}
-      accessibilityHint={props.accessibilityHint}
-      accessibilityState={{
-        disabled: Boolean(props.disabled || props.loading),
-        busy: Boolean(props.loading),
-      }}
-      accessibilityActions={[{ name: "activate" }]}
-      onAccessibilityAction={() => {
-        if (!props.disabled && !props.loading) props.onPress();
-      }}
       style={[
         props.fullWidth ? { width: "100%" } : { alignSelf: "flex-start" },
         edged && {
@@ -73,10 +71,7 @@ export function Button(props: ButtonProps) {
         },
       ]}
     >
-      <View
-        importantForAccessibility="no-hide-descendants"
-        style={props.disabled ? { opacity: 0.5 } : undefined}
-      >
+      <View style={props.disabled ? { opacity: 0.5 } : undefined}>
         <NativeThemeHost
           matchContents={props.fullWidth ? { vertical: true } : true}
           ignoreSafeAreaKeyboardInsets
@@ -88,6 +83,7 @@ export function Button(props: ButtonProps) {
             modifiers={[
               defaultMinSize({ minHeight: 48 }),
               ...(props.fullWidth ? [fillMaxWidth()] : []),
+              ...(spoken === props.label ? [] : [semantics({ contentDescription: spoken })]),
             ]}
             colors={{
               containerColor,
@@ -108,7 +104,10 @@ export function Button(props: ButtonProps) {
               ) : props.icon ? (
                 <>
                   <RNHostView matchContents modifiers={[size(mediumIconSize, mediumIconSize)]}>
-                    <View style={{ width: mediumIconSize, height: mediumIconSize }}>
+                    <View
+                      importantForAccessibility="no-hide-descendants"
+                      style={{ width: mediumIconSize, height: mediumIconSize }}
+                    >
                       <SymbolView
                         name={props.icon}
                         size={mediumIconSize}

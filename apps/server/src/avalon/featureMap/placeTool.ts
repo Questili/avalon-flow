@@ -231,7 +231,7 @@ const restoring = (action?: string) =>
 function sayPlace(place: Place, action: string | undefined, words?: ReadonlyArray<string>) {
   if (place.id === "recovery-code" && words?.includes("password"))
     return "Avalon Flow has no passwords. You get back in with a linked device or a recovery code under Settings › Devices & sign-in (teammates without a linked device ask the owner or a co-owner for a new link).";
-  if (place.id === "home") return "On the phone, the bell on Chats.";
+  if (place.id === "home") return "On the phone, the bell at the top of any tab.";
   if (place.id === "bottom-bar")
     return `${placeWords(place.web)} › … beside the Space › Move up, Move down or Hide for me`;
   if (place.id === "agent-manage")
@@ -267,7 +267,7 @@ function phonePlace(place: Place, action: string | undefined) {
     return `On the phone: Settings › This phone › Your devices${opensForm(action) ? " › Link a device" : ""}.`;
   if (place.id === "bottom-bar") return "On the phone, open Settings › Spaces.";
   if (place.web[0] === "settings" && place.id !== "owner-linked-devices")
-    return "On the phone, Settings is the gear on Chats.";
+    return "On the phone, Settings is the gear at the top of any tab.";
 }
 
 export function findPlaces(

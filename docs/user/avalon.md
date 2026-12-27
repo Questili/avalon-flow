@@ -10,9 +10,9 @@ coding agent you set up then can't connect, add it again from Settings. On GitHu
 `avalon` label: `/kin` and the `kin` label no longer start work.
 
 A [Space](./avalon-spaces.md) holds what your company keeps track of, such as jobs, orders or bills.
-On your phone, tap **All Spaces** (the grid at the top of Notifications, behind the bell on Chats) to open any Space you can see, and
+On your phone, tap **All Spaces** (under **⋯** at the top of any tab, or hold the bottom bar) to open any Space you can see, and
 for owners those **Not live yet**. Pin up to three there to keep them in the bottom bar, after
-**Home**, **Chats** and **Files**. Until you choose, the bar has the two with the most waiting on you or the most of your own open work.
+**Chats** and **Files**, which you can take off too. Until you choose, the bar has the two with the most waiting on you or the most of your own open work.
 
 To search on your phone, pull down at the top of Chats and type. It finds conversations; tap
 **Search everywhere** under them to look in every Space, doc and chat you can open. In Files, open
@@ -24,8 +24,8 @@ On the web and desktop, **Home**, **Search** and **Files** sit at the top of the
 narrow window, the menu at the top left opens the sidebar. The **+** beside Spaces opens your chat
 with your Chief of staff, where you can ask for a new Space. Owners also see **Not live yet** for
 Spaces being built, and **Archived** for Spaces put away.
-**Settings** is the gear at the bottom left on the web and the desktop app, and the gear on Chats on
-the phone and in a narrow window. It opens over whatever you're looking at; close it to carry on
+**Settings** is the gear at the bottom left on the web and the desktop app, at the top of any tab on
+the phone, and on Chats in a narrow window. It opens over whatever you're looking at; close it to carry on
 where you were. What you see in each depends on your place in the team; see
 [Who sees and does what](#who-sees-and-does-what).
 

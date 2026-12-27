@@ -12,7 +12,7 @@ import {
 import { AVALON_PLACES } from "./places.ts";
 
 describe("avalon_place", () => {
-  const settingsGear = "On the phone, Settings is the gear on Chats.";
+  const settingsGear = "On the phone, Settings is the gear at the top of any tab.";
   const ownerOrCoOwner = "The owner or a co-owner does this.";
 
   it.each([
@@ -760,7 +760,7 @@ describe("avalon_place", () => {
         expect(findPlaces(about, role).matches, `${role}: ${about}`).toEqual([
           expect.objectContaining({
             id: "phone-notifications",
-            say: "Settings › Notifications",
+            say: "Settings › Alerts & check-ins",
             phone: settingsGear,
             reach: "yes",
           }),

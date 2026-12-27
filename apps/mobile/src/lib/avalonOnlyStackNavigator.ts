@@ -1,7 +1,7 @@
 import { CommonActions, getStateFromPath, type StaticConfig } from "@react-navigation/native";
 import type { NativeStackTypeBag } from "@react-navigation/native-stack";
 import { avalonJoinFragmentAsQuery } from "@t3tools/shared/avalonJoinLink";
-import type { ComponentProps } from "react";
+import { createElement, type ComponentProps } from "react";
 import { Platform } from "react-native";
 import { startDevAutoConnect, withoutPairingTarget } from "../features/connection/devAutoConnect";
 import { restoreSettingsLinkState } from "../features/settings/settings-navigation";
@@ -16,6 +16,7 @@ import { readAvalonIsHome } from "../features/chats/state/avalonHome";
 import { rootNavigationRef } from "./rootNavigation";
 import { CONNECT_TO_TEAM } from "../features/chats/avalonOnlyCopy";
 import { AVALON_ONLY } from "./avalonOnly";
+import { AvalonSheetGround } from "./avalonSheetCover";
 import * as avalonRoutes from "./avalonOnlyRoutes";
 
 const AVALON_ONLY_ROUTES = AVALON_ONLY
@@ -88,9 +89,18 @@ function withAvalon<Config extends StackConfig>(config: Config) {
  * Android's workspace shell draws the coding rail, sidebar and bottom bar around every page; in a
  * Avalon-only build the pages are a plain stack, without the coding command palette beside them.
  */
+function AndroidWorkspaceLayout(props: ComponentProps<typeof PlatformWorkspaceLayout>) {
+  return createElement(
+    AvalonSheetGround,
+    null,
+    !AVALON_ONLY
+      ? createElement(PlatformWorkspaceLayout, props)
+      : // RootStackLayout passes `[stack, overlay]`; index 0 is the stack.
+        Array.isArray(props.children)
+        ? props.children[0]
+        : props.children,
+  );
+}
+
 export const AdaptiveWorkspaceLayout =
-  AVALON_ONLY && Platform.OS === "android"
-    ? (props: ComponentProps<typeof PlatformWorkspaceLayout>) =>
-        // RootStackLayout passes `[stack, overlay]`; index 0 is the stack.
-        Array.isArray(props.children) ? props.children[0] : props.children
-    : PlatformWorkspaceLayout;
+  Platform.OS === "android" ? AndroidWorkspaceLayout : PlatformWorkspaceLayout;

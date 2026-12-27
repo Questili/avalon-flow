@@ -22,6 +22,7 @@ import {
   AccessibilityInfo,
   Animated,
   type GestureResponderEvent,
+  Platform,
   Pressable,
   StyleSheet,
   useWindowDimensions,
@@ -1055,7 +1056,7 @@ export function AvalonReplyFooter(props: {
 /** Tells a page's frames whether its row is on screen, so only those keep a WebView. */
 function AvalonFramesInView(props: { readonly children: ReactNode }) {
   const [inView, setInView] = useState(false);
-  const [frames] = useState(() => avalonFramesInView(setInView));
+  const [frames] = useState(() => avalonFramesInView(setInView, Platform.OS === "android"));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels the pending unload timer on unmount
   useEffect(() => frames.dispose, [frames]);
   useViewabilityAmount(frames.onToken);

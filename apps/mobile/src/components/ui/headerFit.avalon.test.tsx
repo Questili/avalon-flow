@@ -556,4 +556,44 @@ describe("badged Settings trailing and topic-named overflow menus", () => {
       "Refresh",
     ]);
   });
+
+  it("puts what doesn't fit into a marked menu, never a second one beside it", () => {
+    screen.width = 320;
+    screen.fontScale = 1;
+    const rows: Array<ReadonlyArray<string | undefined>> = [];
+    // "More" nests like a topic of its own in a language that says it otherwise.
+    for (const title of ["More", "Mehr"]) {
+      const marked: AppBarMenu = {
+        ...more,
+        title,
+        drawn: (props) => {
+          rows.push(props.items.map((item) => item.title));
+          return null;
+        },
+      };
+      drawn.length = 0;
+      renderToStaticMarkup(
+        <AndroidScreenHeader
+          title="Clients"
+          actions={[bring, share, addClient]}
+          menus={[marked]}
+        />,
+      );
+      expect(drawn.map((button) => button.icon)).not.toContain("ellipsis");
+      const ios = iosHeaderEntries({
+        search,
+        actions: [ask, addClient, settings],
+        menus: [marked],
+        room: 4,
+        moreTitle: "More actions",
+      });
+      expect(ios.flatMap(({ kind, item }) => (kind === "menu" ? [item.drawn] : []))).toEqual([
+        marked.drawn,
+      ]);
+    }
+    expect(rows).toEqual([
+      ["More item", "Export list"],
+      ["Export list", "Mehr"],
+    ]);
+  });
 });

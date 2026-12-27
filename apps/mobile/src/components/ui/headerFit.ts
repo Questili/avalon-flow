@@ -120,7 +120,7 @@ const isGenericMoreTitle = (title: string | undefined, moreTitle: string | undef
  */
 export function fitHeader<
   Action extends Pick<AppBarAction, "primary" | "overflowOnly">,
-  Menu extends Pick<AppBarMenu, "icon" | "primary"> & { readonly title?: string },
+  Menu extends Pick<AppBarMenu, "icon" | "primary" | "drawn"> & { readonly title?: string },
 >(input: {
   readonly search?: Action | undefined;
   readonly actions: ReadonlyArray<Action>;
@@ -160,8 +160,9 @@ export function fitHeader<
             more: undefined,
             folded: [...folded, { kind: "menu" as const, item: more }],
             forced,
+            drawn: more.drawn,
           }
-        : { more, folded, forced }
+        : { more, folded, forced, drawn: more?.drawn }
       : null,
   };
 }
@@ -252,6 +253,7 @@ export function iosHeaderEntries({
       : [
           {
             ...(fit.overflow.more ?? { title: input.moreTitle, icon: "ellipsis" }),
+            ...(fit.overflow.drawn === undefined ? {} : { drawn: fit.overflow.drawn }),
             items: headerOverflowItems(fit.overflow, "ios"),
           },
         ];

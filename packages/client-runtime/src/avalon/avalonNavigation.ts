@@ -1,6 +1,6 @@
 /**
  * Avalon's navigation, one model for web and phone: the phone's tabs, and what Settings (the
- * gear on Chats) holds for each person.
+ * gear on every tab) holds for each person.
  */
 
 import { msg, type Msg } from "gt-i18n";
@@ -63,7 +63,7 @@ export const AVALON_SETTINGS_SUBPAGE_TITLES = {
 export const AVALON_SETTINGS_PAGE_TITLES: Readonly<Record<AvalonSettingsPage, string>> = {
   profile: msg("Profile"),
   devices: msg("Devices & sign-in"),
-  notifications: msg("Notifications"),
+  notifications: msg("Alerts & check-ins"),
   appearance: msg("Appearance & chats"),
   company: msg("Company details"),
   team: msg("Team"),

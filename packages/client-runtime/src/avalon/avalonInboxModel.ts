@@ -269,7 +269,7 @@ const FOLD_ORDER: Record<AvalonInboxFold, number> = { needsYou: 0, working: 1, r
 export interface AvalonInboxRow {
   readonly chat: AvalonChatSummary;
   readonly waitingCount: number;
-  /** Its number in the list: what is unread, and never less than what is asked of the viewer there. */
+  /** Its number in the list: unread messages. What is asked of the viewer there is the bell's. */
   readonly mark: number;
   readonly fold: AvalonInboxFold;
 }
@@ -390,7 +390,7 @@ export function selectAvalonInboxView(state: AvalonInboxState): AvalonInboxView 
       const waitingCount = waitingByChat.get(chat.chatId) ?? 0;
       const fold = avalonInboxFold(chat, waitingCount);
       folds[fold] += 1;
-      return { chat, waitingCount, mark: Math.max(chat.unread, waitingCount), fold };
+      return { chat, waitingCount, mark: chat.unread, fold };
     })
     .sort((a, b) => {
       const fold = FOLD_ORDER[a.fold] - FOLD_ORDER[b.fold];

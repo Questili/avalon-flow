@@ -1,11 +1,9 @@
-import { AVALON_HOME } from "@t3tools/client-runtime/avalon/avalonHome";
 import { mSource, msg, type M } from "gt-react-native";
 
 import { avalonPhoneDockSymbol } from "../avalonBar";
 import type { AvalonPhoneDockIcons } from "../avalonPhoneDock";
 
 const PLACES = {
-  start: AVALON_HOME.title,
   chats: msg("Chats"),
   files: msg("Files"),
   spaces: msg("Spaces"),

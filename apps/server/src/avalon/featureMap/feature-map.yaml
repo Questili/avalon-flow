@@ -15,8 +15,8 @@
 #   sheet), `sheet:` or `dialog:` <title>, or inline `menu:`, `card:`,
 #   `section:`, `button:` <label>, which add no depth.
 # phone steps: `tab:<dock tab>` or a first screen, then AVALON_SCREENS names, plus the same inline steps.
-#   Settings paths start at `SettingsAvalon`: the dock is Chats, Files and up to three Spaces, with Home behind the bell on Chats, titled Notifications, and Settings is
-#   the gear on Chats, so it starts its own paths as a tab does (dock tab → list → record → sheet).
+#   Settings paths start at `SettingsAvalon`: the dock is Chats, Files and up to three Spaces, any of which can come off. Home is behind the bell on every tab, titled Notifications, and Settings is
+#   the gear beside it, so it starts its own paths as a tab does (dock tab → list → record → sheet).
 # roles: owner, co_owner, lead (a member an owner calls a lead), member; each `both`, `web`,
 #   `phone` or `none`. Leading is a label and grants nothing, so a lead's column is a member's. Inside
 #   a Space the person's role there decides. A role's reach follows what the host allows, not only
@@ -835,7 +835,7 @@ features:
       - packages/client-runtime/src/avalon/avalonDocs.test.ts
     walk: [web, phone]
 
-  # ── Settings (the gear at the bottom left on web, on Chats on the phone) ──────────────────
+  # ── Settings (the gear at the bottom left on web, on every tab on the phone) ──────────────────
   - id: avalon-settings
     name: Avalon Flow settings
     tab: settings
@@ -845,7 +845,7 @@ features:
     note: >-
       On web Settings is a modal over the open page (`?settings=<section>`), from the gear at the
       bottom left of the sidebar, or on Chats in a narrow window. Its menu is flat, one entry per page
-      and no tabs: You (Profile, Devices & sign-in, Notifications, Appearance & chats), Company
+      and no tabs: You (Profile, Devices & sign-in, Alerts & check-ins, Appearance & chats), Company
       (Company details, Team, Connections), Agents (Agents, Standing rules, Memory) and System (Avalon Flow's computer, Help &
       guides). A teammate sees You, Connections, Help & guides and the pages an owner handed them. The
       owner's own session also lists This computer: AI accounts, Sharing & access, Maintenance, About
@@ -1079,7 +1079,7 @@ features:
     name: Your briefs, when the morning brief, afternoon check-in and evening summary come
     synonyms: [Morning brief time, Evening summary time]
     tab: settings
-    web: [settings, section:Notifications, section:Your check-ins, dialog:Morning check-in]
+    web: [settings, "section:Alerts & check-ins", section:Your check-ins, dialog:Morning check-in]
     phone: [SettingsAvalon, AvalonScheduled, AvalonScheduledItem, AvalonBriefForm]
     form: true
     roles: { owner: both, co_owner: none, lead: none, member: none }
@@ -1719,7 +1719,7 @@ features:
       - Stop phone notifications at night
       - Phone buzzing late at night
     tab: settings
-    web: [settings, section:Notifications]
+    web: [settings, "section:Alerts & check-ins"]
     phone: [SettingsAvalon, AvalonNotifications]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     note: >-
@@ -1889,7 +1889,7 @@ unlisted:
   "web:team": Old address; opens the Settings modal on Team.
   "web:memory": Old address; opens the Settings modal on Memory.
   "web:settings/company": The app's old address; opens Avalon Flow's Settings → Company details.
-  "web:settings/check-ins": The app's old address; opens Your check-ins on Notifications.
+  "web:settings/check-ins": The app's old address; opens Your check-ins on Alerts & check-ins.
   "web:settings/providers": The app's own page for its coding threads; over Avalon Flow it opens Settings → AI accounts.
   "web:settings/avalon-connections": The app's old address; opens Avalon Flow's Settings → Connections.
   "web:settings/avalon-profile": Where app Settings search lands for working hours, away and GitHub username; opens Avalon Flow's Settings → Profile.

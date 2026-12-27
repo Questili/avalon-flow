@@ -1,7 +1,7 @@
 import { AVALON_CHAT_COPY } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import { GlassView } from "expo-glass-effect";
 import { useGT } from "gt-react-native";
-import { Pressable, View } from "react-native";
+import { Platform, Pressable, View } from "react-native";
 import { withUniwind } from "uniwind";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
@@ -9,7 +9,7 @@ import { AppText as Text } from "../../../components/ui/AppText";
 import { ControlPill } from "../../../components/ui/ControlPill";
 import { NATIVE_LIQUID_GLASS_SUPPORTED } from "../../../native/native-glass";
 
-const CONTROL_OVERLAY_OFFSET = 44 + 10 - 6;
+const CONTROL_OVERLAY_OFFSET = (Platform.OS === "android" ? 48 : 44) + 10 - 6;
 
 const UniwindGlassView = withUniwind(GlassView, {
   style: { fromClassName: "className" },
@@ -30,7 +30,7 @@ export function AvalonScrollToEndButton(props: {
   return (
     <View
       pointerEvents="box-none"
-      className="absolute left-0 right-0 z-20 items-center"
+      className="absolute inset-x-4 z-20 items-end"
       style={{ top: -CONTROL_OVERLAY_OFFSET }}
     >
       {NATIVE_LIQUID_GLASS_SUPPORTED ? (
@@ -69,7 +69,7 @@ export function AvalonScrollToEndButton(props: {
       ) : hasUnseen ? (
         <ControlPill
           variant="pill"
-          className="h-11 border border-border bg-glass-fallback shadow-md shadow-black/10"
+          className="h-11 android:h-12 border border-border bg-glass-fallback shadow-md shadow-black/10"
           icon={{ ios: "chevron.down", android: "keyboard_arrow_down" }}
           label={label}
           accessibilityLabel={accessibilityLabel}
@@ -78,7 +78,7 @@ export function AvalonScrollToEndButton(props: {
       ) : (
         <ControlPill
           accessibilityLabel={accessibilityLabel}
-          className="h-11 w-11 android:h-11 android:w-11 border border-border bg-glass-fallback shadow-md shadow-black/10"
+          className="h-11 w-11 android:h-12 android:w-12 border border-border bg-glass-fallback shadow-md shadow-black/10"
           icon={{ ios: "chevron.down", android: "keyboard_arrow_down" }}
           onPress={props.onScrollToEnd}
         />

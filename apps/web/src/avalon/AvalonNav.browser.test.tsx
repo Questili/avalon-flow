@@ -143,6 +143,7 @@ import {
 import { registerAvalonListCommands } from "./avalonListSwitch";
 import { avalonNewSpaceAtom } from "./avalonNavSpaces";
 import { AvalonNav } from "./AvalonNav";
+import { AvalonPhoneBell } from "./AvalonPhoneBell";
 import { AvalonShellPhoneBar } from "./AvalonShellPhoneBar";
 import { avalonHostAtom } from "./useAvalonHost";
 
@@ -179,7 +180,7 @@ const path = (suffix = "") =>
     : `/avalon/${target.environmentId}/${target.orgId}/${suffix}`;
 
 describe("AvalonNav and AvalonShellPhoneBar", () => {
-  it("shows Home, Search, Files, then engine Spaces with no legacy entries, and works in 390px sheet + shortcuts", async () => {
+  it("shows Home and Files, then engine Spaces with no legacy entries, and works in 390px sheet + shortcuts", async () => {
     setup(true);
     await using _viewport = keepViewport();
     await page.viewport(390, 844);
@@ -192,6 +193,7 @@ describe("AvalonNav and AvalonShellPhoneBar", () => {
             </Sidebar>
             <SidebarInset>
               <SidebarTrigger />
+              <AvalonPhoneBell />
               <AvalonShellPhoneBar />
             </SidebarInset>
           </SidebarProvider>
@@ -204,16 +206,32 @@ describe("AvalonNav and AvalonShellPhoneBar", () => {
     };
     const pathname = () => screen.router!.state.location.pathname;
 
-    // Narrow bottom bar shows Home, Chats, the 2 Spaces that wait most, and Files.
+    // Narrow bottom bar shows Chats, the 2 Spaces that wait most, and Files; Home is the bell.
     const dock = screen.getByRole("navigation", { name: "Avalon Flow navigation" });
     await expect.element(dock).toBeVisible();
     expect([...dock.element().querySelectorAll("a")].map((a) => a.dataset.avalonTab)).toEqual([
-      "home",
       "chats",
       "engine:packages",
       "engine:bookings",
       "files",
     ]);
+    // What needs this person is the bell's to count; Chats counts what is unread.
+    await expect
+      .element(screen.getByLabelText("Notifications, 2 waiting on you"))
+      .toHaveAttribute("href", path());
+    await expect.element(dock.getByRole("link", { name: "Chats, 2 unread" })).toBeVisible();
+    const current = () =>
+      dock.element().querySelector<HTMLElement>("[aria-current]")?.dataset.avalonTab ?? null;
+    for (const [at, tab] of [
+      ["files", "files"],
+      ["chats", "chats"],
+      ["bills", null],
+      ["scheduled", null],
+      ["engine/packages", "engine:packages"],
+    ] as const) {
+      await screen.router!.navigate({ to: path(at) });
+      await vi.waitFor(() => expect(current()).toBe(tab));
+    }
 
     await userEvent.click(screen.getByRole("button", { name: "Toggle Sidebar" }));
     const nav = page.getByRole("navigation", { name: "Avalon Flow" });

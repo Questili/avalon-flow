@@ -4,6 +4,7 @@ import { FormSheet } from "react-native-screens";
 import { useResolveClassNames } from "uniwind";
 
 import { RoutedFormSheetContext } from "../../../components/ui/RoutedFormSheetContext";
+import { useAvalonSheetCover } from "../../../lib/avalonSheetCover";
 
 export function AvalonPlainSheet(props: {
   readonly title: string;
@@ -12,6 +13,7 @@ export function AvalonPlainSheet(props: {
   readonly dismissDisabled?: boolean;
 }) {
   const containerStyle = useResolveClassNames("bg-header");
+  useAvalonSheetCover(true);
   return (
     <FormSheet
       isOpen

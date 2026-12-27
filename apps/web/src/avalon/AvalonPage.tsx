@@ -37,6 +37,7 @@ import {
   useAvalonTellChief,
 } from "./avalonNavSpaces";
 import { AvalonOwnerNameGate } from "./AvalonOwnerNameGate";
+import { AvalonPhoneBell } from "./AvalonPhoneBell";
 import { startAvalonOutbox } from "./avalonOutbox";
 import { AvalonLoadingLine } from "./AvalonPageLine";
 import { avalonPeoplePickAtom } from "./avalonPeoplePickerState";
@@ -349,6 +350,7 @@ export function AvalonChatsPage() {
           </WorkspaceBreadcrumbItem>
         </WorkspaceBreadcrumb>
         <div className="ms-auto flex items-center gap-1">
+          <AvalonPhoneBell />
           <AvalonSettingsButton />
           <AvalonNewLeadButton />
         </div>
