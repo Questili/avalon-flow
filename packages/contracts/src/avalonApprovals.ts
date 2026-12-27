@@ -168,8 +168,6 @@ export const AvalonApproverPublicJwk = Schema.Struct({
 export type AvalonApproverPublicJwk = typeof AvalonApproverPublicJwk.Type;
 
 const AVALON_GRANT_TYP = STORED_ID.grantType;
-export const AVALON_GRANT_MAX_LIFETIME_SECONDS = 900;
-export const AVALON_GRANT_MAX_CLOCK_SKEW_SECONDS = 300;
 
 export const AvalonGrantHeader = Schema.Struct({
   typ: Schema.Literal(AVALON_GRANT_TYP),
@@ -226,7 +224,6 @@ const grantFactsMatchKind = Schema.makeFilter(
   { expected: "grant fields that match its kind" },
 );
 
-// The iat/exp windows are checked by `verifyAvalonGrant` so they fail as `time_window`.
 export const AvalonGrantPayload =
   Schema.Struct(AvalonGrantPayloadFields).check(grantFactsMatchKind);
 export type AvalonGrantPayload = typeof AvalonGrantPayload.Type;

@@ -19,7 +19,6 @@ export * from "./avalonApprovals.ts";
 export * from "./avalonLevels.ts";
 export * from "./avalonMemory.ts";
 export * from "./avalonWork.ts";
-export * from "./avalonDeals.ts";
 export * from "./avalonImport.ts";
 export * from "./avalonDocs.ts";
 export * from "./avalonFiles.ts";
