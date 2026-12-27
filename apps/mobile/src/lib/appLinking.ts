@@ -1,5 +1,9 @@
 import type { NavigationState, PartialState } from "@react-navigation/native";
-import { inspectAvalonJoinLink, type AvalonJoinLinkRead } from "@t3tools/shared/avalonJoinLink";
+import {
+  inspectAvalonJoinLink,
+  inspectAvalonPairingAppLink,
+  type AvalonJoinLinkRead,
+} from "@t3tools/shared/avalonJoinLink";
 
 /**
  * The Expo dev client launches the app via
@@ -20,7 +24,9 @@ export function shouldHandleAppLink(
   ) {
     const read = inspectAvalonJoinLink(url, { exact: true });
     if (read._tag === "Link") return true;
-    onJoinRefused?.(read._tag);
+    const pairing = inspectAvalonPairingAppLink(url);
+    if (pairing._tag === "Link") return true;
+    onJoinRefused?.(pairing._tag === "Insecure" ? "Insecure" : read._tag);
     return false;
   }
   return (

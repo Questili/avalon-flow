@@ -90,7 +90,7 @@ The checks run in parallel as `avalon` with a 40-second limit per host (override
 
 Owner overrides such as `T3CODE_LAN=true` go in `~/.t3/service.env`, which the unit reads and the backup copies. The unit reads it before `avalon-server.env`, so it can't change `PATH`, the build or the Node version.
 
-On a phone, the invite page offers to open the join link in the app at `https://app.avalonflow.app/kin/join`, an address only Avalon Flow's store app can claim; the invite stays in the fragment. A fork whose app registers another scheme sets `AVALON_APP_SCHEME` (such as `kin-preview`) in `~/.t3/service.env` and restarts avalon-server; its invite page then opens that scheme instead.
+On a phone, the invite and pairing pages offer to open their link in the app at `https://app.avalonflow.app/kin/join`, an address only Avalon Flow's store app can claim; the link stays in the fragment, and is spent only once the person chooses the app's button or the browser. A fork whose app registers another scheme sets `AVALON_APP_SCHEME` (such as `kin-preview`) in `~/.t3/service.env` and restarts avalon-server; its invite and pairing pages then open that scheme instead.
 
 Team memory is the owner's switch in **Settings → Memory**, taking effect on the next reply. Until the owner sets it once, `AVALON_TEAM_MEMORY=on` in `~/.t3/service.env` is its starting value (unset or any other value is off): while it is off, a chat other people read gets no memory at all, and your own chats, the Memory page and its suggestions work as before.
 

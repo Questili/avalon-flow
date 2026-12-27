@@ -13,11 +13,7 @@ import {
   avalonJoinReadProblem,
   type AvalonBrowserJoinStanding,
 } from "@t3tools/client-runtime/avalon/avalonJoin";
-import {
-  AuthEnvironmentScopes,
-  AVALON_INVITE_APP_ROUTE,
-  AvalonInviteAppResult,
-} from "@t3tools/contracts";
+import { AuthEnvironmentScopes, type AvalonInviteAppResult } from "@t3tools/contracts";
 import {
   avalonJoinOpenInAppLink,
   inspectAvalonJoinLink,
@@ -42,6 +38,7 @@ import {
 import { Button } from "../components/ui/button";
 import { StandalonePage, StandalonePageHeader } from "../components/ui/standalone-page";
 import { acceptAvalonInvite, avalonInviteMayRetry } from "../avalon/avalonInviteAccept";
+import { inviteApp } from "../avalon/avalonInviteApp";
 import { AvalonLegalLinks } from "../avalon/AvalonLegalLinks";
 import { avalonInviteLocale } from "../avalon/avalonInviteLanguage";
 
@@ -92,18 +89,6 @@ async function checkStandingAndJoin(
   const standing = await browserStanding();
   if (standing !== "new") return standing;
   return joinHere(link, options);
-}
-
-const decodeAppResult = Schema.decodeUnknownOption(AvalonInviteAppResult);
-
-async function inviteApp(): Promise<AvalonInviteAppResult | null> {
-  try {
-    const response = await fetch(AVALON_INVITE_APP_ROUTE, { credentials: "same-origin" });
-    if (!response.ok) return null;
-    return Option.getOrNull(decodeAppResult(await response.json()));
-  } catch {
-    return null;
-  }
 }
 
 // The web's own copies of `AVALON_JOIN_UNREACHABLE` and `AVALON_JOIN_FAILED`: those are plain strings
@@ -176,7 +161,7 @@ async function startInvite(link: string): Promise<InviteStart> {
   const [standing, seen, app] = await Promise.all([
     browserStanding(),
     lookAtAvalonInvite(link, (url, init) => fetch(url, init)),
-    inviteApp(),
+    inviteApp().then((answer) => (answer._tag === "app" ? answer.app : null)),
   ]);
   return {
     // Someone already in is told that, whether or not the link still works.

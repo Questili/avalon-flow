@@ -118,11 +118,19 @@ describe("the hosted phone link page", () => {
   });
 
   /** Runs the page's script at `/kin/join#link=<link>`; what it shows and where its button goes. */
-  const openInvite = (link: string) => {
+  const openLink = (link: string) => {
     const script = /<script>([\s\S]*?)<\/script>/.exec(phonePage())?.[1] ?? "";
-    const elements: Record<string, { textContent: string; hidden: boolean; href: string }> = {};
-    for (const id of ["title", "detail", "invite", "host", "copy", "browser"])
-      elements[id] = { textContent: "", hidden: id === "invite", href: "#" };
+    const elements: Record<
+      string,
+      { textContent: string; hidden: boolean; href: string; setAttribute: () => void }
+    > = {};
+    for (const id of ["title", "detail", "invite", "host", "link", "copy", "browser"])
+      elements[id] = {
+        textContent: "",
+        hidden: id === "invite",
+        href: "#",
+        setAttribute: () => undefined,
+      };
     NodeVM.runInNewContext(script, {
       URL,
       URLSearchParams,
@@ -133,14 +141,16 @@ describe("the hosted phone link page", () => {
     });
     return {
       shown: !elements.invite!.hidden,
+      title: elements.title!.textContent,
       host: elements.host!.textContent,
       href: elements.browser!.href,
     };
   };
 
   it("names the invite's host above its button, and offers no button for anything else", () => {
-    expect(openInvite("https://team.example/avalon/invite#org.invite.secret")).toEqual({
+    expect(openLink("https://team.example/avalon/invite#org.invite.secret")).toEqual({
       shown: true,
+      title: "Open your invite",
       host: "This invite is for team.example",
       href: "https://team.example/avalon/invite#org.invite.secret",
     });
@@ -150,10 +160,32 @@ describe("the hosted phone link page", () => {
       "https://team.example/avalon/invite#s1\u0085",
       "https://user@team.example/avalon/invite#s1",
       "https://team.example/avalon/invite/../pair#s1",
-      "https://team.example/pair#token=t",
       "javascript:alert(1)//https://team.example/avalon/invite#s1",
     ])
-      expect(openInvite(link).shown, link).toBe(false);
+      expect(openLink(link).shown, link).toBe(false);
+  });
+
+  it("names a sign-in link's host above its button, and offers no button for a changed one", () => {
+    expect(openLink("https://team.example/pair#token=t")).toEqual({
+      shown: true,
+      title: "Open your sign-in link",
+      host: "This sign-in link is for team.example",
+      href: "https://team.example/pair#token=t",
+    });
+    for (const link of [
+      "http://team.example/pair#token=t",
+      "https://user@team.example/pair#token=t",
+      "https://team.example/pair#token=t\n",
+      "https://team.example/pair#token=t\u0085",
+      "https://team.example/x/../pair#token=t",
+      "https://team.example/pair/x#token=t",
+      "https://team.example/pair?next=x#token=t",
+      "https://team.example/pair#s1",
+      "https://team.example/pair#token=",
+      "https://team.example/pair#token=t&next=x",
+      "javascript:alert(1)//https://team.example/pair#token=t",
+    ])
+      expect(openLink(link).shown, link).toBe(false);
   });
 });
 

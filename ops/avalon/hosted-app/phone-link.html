@@ -74,7 +74,7 @@
     <script>
       // Where app.avalonflow.app/kin/join and /kin-oauth land when the phone app didn't take them:
       // it isn't installed, or it is a build from before these links. They never reach a server
-      // with their secret: an invite rides in the fragment, and a sign-in's code is useless
+      // with their secret: an invite or a pairing link rides in the fragment, and a sign-in's code is useless
       // without the verifier its Avalon Flow host holds.
       (function () {
         var show = function (title, detail) {
@@ -83,33 +83,45 @@
         };
         var link = new URLSearchParams(location.hash.slice(1)).get("link") || "";
         history.replaceState(null, "", location.pathname);
-        // Only a whole https invite page link, so the button never leads anywhere else.
-        var invite = null;
-        if (
-          /^https:\/\/[^/@?#\\%\s]+\/(?:avalon|kin)\/invite#[\w.-]+$/.test(link) &&
-          !/[\u0000-\u001f\u007f-\u009f]/.test(link)
-        ) {
+        // Only a whole https link of the shape and path given, so the button never leads anywhere else.
+        var read = function (shape, path) {
+          if (!shape.test(link) || /[\u0000-\u001f\u007f-\u009f]/.test(link)) return null;
           try {
             var parsed = new URL(link);
-            if (parsed.protocol === "https:" && /^\/(avalon|kin)\/invite$/.test(parsed.pathname))
-              invite = parsed;
+            return parsed.protocol === "https:" && path.test(parsed.pathname) ? parsed : null;
           } catch (error) {
-            invite = null;
+            return null;
           }
-        }
+        };
+        var invite = read(
+          /^https:\/\/[^/@?#\\%\s]+\/(?:avalon|kin)\/invite#[\w.-]+$/,
+          /^\/(avalon|kin)\/invite$/,
+        );
+        var pair = read(/^https:\/\/[^/@?#\\%\s]+\/pair#token=[\w.-]+$/, /^\/pair$/);
         if (/^\/kin-oauth\/?$/.test(location.pathname)) {
           show(
             "Finish in the Avalon Flow app",
             "This sign-in goes back to the Avalon Flow app on your phone. If the app didn't open, update it and start the sign-in again, or sign in from Avalon Flow on the web.",
           );
-        } else if (invite) {
-          show(
-            "Open your invite",
-            "Avalon Flow didn't open on this phone. If it's installed, update it, then paste the invite link in it. Or join in the browser.",
-          );
-          document.getElementById("host").textContent = "This invite is for " + invite.host;
+        } else if (invite || pair) {
+          if (invite) {
+            show(
+              "Open your invite",
+              "Avalon Flow didn't open on this phone. If it's installed, update it, then paste the invite link in it. Or join in the browser.",
+            );
+            document.getElementById("host").textContent = "This invite is for " + invite.host;
+          } else {
+            show(
+              "Open your sign-in link",
+              "Avalon Flow didn't open on this phone. If it's installed, update it, then paste the sign-in link in it. Or continue in the browser.",
+            );
+            document.getElementById("host").textContent = "This sign-in link is for " + pair.host;
+            document.getElementById("copy").textContent = "Copy sign-in link";
+            document.getElementById("browser").textContent = "Continue in the browser";
+            document.getElementById("link").setAttribute("aria-label", "Sign-in link");
+          }
           document.getElementById("invite").hidden = false;
-          document.getElementById("browser").href = invite.href;
+          document.getElementById("browser").href = (invite || pair).href;
           // Some in-app browsers have no clipboard or refuse it: then the link is shown, selected.
           var byHand = function () {
             var field = document.getElementById("link");

@@ -12,6 +12,7 @@ import { msg } from "gt-i18n";
 import type { ConnectionAttemptError } from "../connection/model.ts";
 import {
   inspectAvalonJoinLink,
+  inspectAvalonPairingAppLink,
   readAvalonJoinLink,
   type AvalonJoinLinkRead,
 } from "@t3tools/shared/avalonJoinLink";
@@ -28,8 +29,14 @@ export function avalonJoinTarget(text: string): AvalonJoinTarget | null {
   return link === null ? null : { link, address: new URL(link).host };
 }
 
+/** The same for a computer's own pairing link, which signs in whoever runs that computer. */
+export function avalonPairingTarget(text: string): AvalonJoinTarget | null {
+  const read = inspectAvalonPairingAppLink(text.trim());
+  return read._tag === "Link" ? { link: read.url, address: new URL(read.url).host } : null;
+}
+
 /**
- * Whether a browser opening a join link should offer the phone app before spending the link.
+ * Whether a browser opening a join or pairing link should offer the phone app before spending the link.
  * iPadOS reports itself as a Mac, so an iPad joins in the browser like a computer does.
  */
 export function avalonJoinOffersApp(userAgent: string): boolean {
@@ -117,25 +124,38 @@ export function avalonJoinArrived(
   standingOf: AvalonJoinStandingOf,
 ): { readonly problem: string | null; readonly standing: AvalonJoinKnown | null } {
   if (text.trim() === "") return { problem: null, standing: null };
+  const known = (target: AvalonJoinTarget) => {
+    const found = standingOf(target);
+    return { problem: null, standing: found._tag === "new" ? null : found };
+  };
+  const pairing = avalonPairingTarget(text);
+  if (pairing !== null) return known(pairing);
   const read = inspectAvalonJoinLink(text);
   if (read._tag !== "Link") return { problem: avalonJoinReadProblem(read._tag), standing: null };
-  const found = standingOf({ link: read.url, address: new URL(read.url).host });
-  return { problem: null, standing: found._tag === "new" ? null : found };
+  return known({ link: read.url, address: new URL(read.url).host });
 }
 
-/** What pressing Join does: only a link for a host this phone isn't in yet is spent. */
+type AvalonJoinPress =
+  | { readonly _tag: "known"; readonly standing: AvalonJoinKnown }
+  | { readonly _tag: "redeem"; readonly target: AvalonJoinTarget };
+
+/** What pressing Sign in does with a pairing link: spent only for a host this phone isn't in yet. */
+export function avalonPairingPressed(
+  target: AvalonJoinTarget,
+  standingOf: AvalonJoinStandingOf,
+): AvalonJoinPress {
+  const found = standingOf(target);
+  return found._tag === "new" ? { _tag: "redeem", target } : { _tag: "known", standing: found };
+}
+
+/** The same for pressing Join on an invite, which may not be one. */
 export function avalonJoinPressed(
   text: string,
   standingOf: AvalonJoinStandingOf,
-):
-  | { readonly _tag: "problem"; readonly problem: string }
-  | { readonly _tag: "known"; readonly standing: AvalonJoinKnown }
-  | { readonly _tag: "redeem"; readonly target: AvalonJoinTarget } {
+): AvalonJoinPress | { readonly _tag: "problem"; readonly problem: string } {
   const read = inspectAvalonJoinLink(text);
   if (read._tag !== "Link") return { _tag: "problem", problem: avalonJoinReadProblem(read._tag) };
-  const target = { link: read.url, address: new URL(read.url).host };
-  const found = standingOf(target);
-  return found._tag === "new" ? { _tag: "redeem", target } : { _tag: "known", standing: found };
+  return avalonPairingPressed({ link: read.url, address: new URL(read.url).host }, standingOf);
 }
 
 export const AVALON_JOIN_UNREACHABLE =
