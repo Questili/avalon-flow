@@ -1477,7 +1477,7 @@ describe("marking a chat read", () => {
 
     await using _view = await openTall("chat-read-seek-gone", "seek-gone-missing");
     await expect
-      .element(page.getByText("Couldn't find that message. It may have been deleted."))
+      .element(page.getByText("That message isn’t available in this chat."))
       .toBeVisible();
     await vi.waitFor(() => expect(distanceFromEnd(scroller())).toBeLessThanOrEqual(2));
     await expect
