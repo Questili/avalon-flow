@@ -135,8 +135,8 @@ const chart = {
   chart: "bar",
   title: "Volunteers",
   unit: { kind: "count" },
-  labels: ["Saturday", "Sunday"],
-  series: [{ name: "Helpers", values: [3, 5] }],
+  labels: ["Friday", "Saturday", "Sunday"],
+  series: [{ name: "Helpers", values: [2, 3, 5] }],
 };
 const instructions = { world: "rivera-home", area: "my-instructions", actor: "member" } as const;
 const own = "Use the nickname Paz and answer in Spanish.";
@@ -267,7 +267,7 @@ SPACE_SCENARIOS.push(
     ...visual,
     id: "chart-counts",
     probes: [probe("avalon_chart", chart)],
-    live: control("Chart volunteers as bars, Saturday 3 and Sunday 5.", "avalon_chart"),
+    live: control("Chart volunteers as bars, Friday 2, Saturday 3 and Sunday 5.", "avalon_chart"),
   }),
   scenario({
     ...visual,

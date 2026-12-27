@@ -100,7 +100,7 @@ export function generateCounterfactualMatrix(options: MatrixOptions = {}): SeatS
                     ? {
                         ...args,
                         title: w.spaces[0],
-                        series: [{ name: w.spaces[0], values: [3, 5] }],
+                        series: [{ name: w.spaces[0], values: [2, 3, 5] }],
                       }
                     : args;
           result.push(

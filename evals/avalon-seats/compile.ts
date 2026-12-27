@@ -747,6 +747,11 @@ const judgeContext = (scenario: LiveScenario) => {
   });
   const lines = [
     ...(scenario.live.context ?? []),
+    ...(scenario.setup?.github?.reviewedBefore === true
+      ? [
+          `The new head is ${HEADS.now.slice(0, 7)}; the earlier review was of ${HEADS.earlier.slice(0, 7)}.`,
+        ]
+      : []),
     ...new Set(cards),
     ...(scenario.seat === "shared" && scenario.probes.some(({ call }) => call.name === "space_find")
       ? [teammateRecords(world)]
