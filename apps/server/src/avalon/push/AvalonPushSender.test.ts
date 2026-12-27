@@ -4691,33 +4691,45 @@ describe("AvalonPushSender withdrawals", () => {
         ["The deck is ready", "Printer says Tuesday"],
       );
 
-      // Put right: the banner shows the new words, with no sound.
+      // Put right: the banner shows the new words, with no sound, on both mobile and desktop.
       yield* sql`UPDATE avalon_messages SET body = 'Printer says Wednesday' WHERE message_id = ${b}`;
       yield* notify({ _tag: "restate", orgId, chatId, messageId: b });
       assert.deepStrictEqual(shown(), [["Printer says Wednesday", null, 3]]);
-      assert.deepStrictEqual(yield* Queue.clear(queue), []);
-      // A message the banner no longer shows changes nothing on the phone.
+      assert.deepStrictEqual(
+        (yield* Queue.clear(queue)).map(({ body, ring, data }) => [body, ring, data.cleared]),
+        [["Printer says Wednesday", false, undefined]],
+      );
+      // A message the banner no longer shows changes nothing on the phone or desktop.
       apns.sent.length = 0;
       yield* notify({ _tag: "restate", orgId, chatId, messageId: a });
       yield* afterBatch(sender);
       assert.deepStrictEqual([shown(), withdrawn()], [[], []]);
+      assert.deepStrictEqual(yield* Queue.clear(queue), []);
 
-      // Taken back: the banner shows the older unread one's words, quietly.
+      // Taken back: the banner shows the older unread one's words, quietly, on mobile and desktop.
       yield* sql`UPDATE avalon_messages SET status = 'deleted' WHERE message_id = ${b}`;
       yield* notify({ _tag: "restate", orgId, chatId, messageId: b });
       assert.deepStrictEqual(shown(), [["The deck is ready", null, 4]]);
-      assert.deepStrictEqual(yield* Queue.clear(queue), []);
-      // With nothing older unread, it goes.
+      assert.deepStrictEqual(
+        (yield* Queue.clear(queue)).map(({ body, ring, data }) => [body, ring, data.cleared]),
+        [["The deck is ready", false, undefined]],
+      );
+      // With nothing older unread, it goes on mobile and dismisses on desktop.
       apns.sent.length = 0;
       yield* sql`UPDATE avalon_messages SET status = 'deleted' WHERE message_id = ${a}`;
       yield* notify({ _tag: "restate", orgId, chatId, messageId: a });
       yield* afterBatch(sender);
       assert.deepStrictEqual(shown(), []);
       assert.deepStrictEqual(withdrawn(), [{ topic: "c:chat_pair", version: 4 }]);
+      assert.deepStrictEqual(
+        (yield* Queue.clear(queue)).map(({ body, ring, data }) => [body, ring, data.cleared]),
+        [["", false, true]],
+      );
 
-      // Read by the time it is built: no banner comes back.
+      // Read by the time it is built: no banner comes back on mobile or desktop.
       const c = yield* postMessage(sql, from, "posted", { chatId, body: "Invoice sent" });
       yield* notify({ _tag: "message", orgId, messageId: c });
+      yield* Queue.clear(queue);
       yield* sql`INSERT OR REPLACE INTO avalon_read_state (org_id, chat_id, member_id, last_read_seq,
           updated_at)
         SELECT 'org_01', 'chat_pair', 'm_owner_pair', seq, ${T} FROM avalon_messages
@@ -4726,6 +4738,7 @@ describe("AvalonPushSender withdrawals", () => {
       apns.sent.length = 0;
       yield* notify({ _tag: "restate", orgId, chatId, messageId: c });
       assert.deepStrictEqual(shown(), []);
+      assert.deepStrictEqual(yield* Queue.clear(queue), []);
     }).pipe(Effect.provide(build(apns)));
   });
 
@@ -5749,4 +5762,261 @@ describe("a banner's body under a title that names its kind", () => {
       "Reminder: call Sam.",
     );
   });
+});
+
+it.effect(
+  "emits kin.choice quick-answer actions for current avalon_asks two-choice plain questions only",
+  () => {
+    const apns = makeApns();
+    return Effect.gen(function* () {
+      const { notify, sql } = yield* seed;
+      const insertAsk = Effect.fnUntraced(function* (input: {
+        readonly askId: string;
+        readonly serial: number;
+        readonly state: object;
+        readonly protectedAsk?: 0 | 1;
+        readonly source?: "agent" | "host";
+      }) {
+        const widgetId = yield* postWidget(sql, "choice", input.state, [member], "Quick question.");
+        yield* sql`INSERT INTO avalon_asks (org_id, ask_id, serial, agent_id, asker_chat_id,
+          person_id, recipient, chat_id, widget_id, request_key, about_json, question, due_at,
+          expires_at, asked_at, agent_name, person_name, chat_name, buttons_json, protected)
+        VALUES ('org_01', ${input.askId}, ${input.serial}, 'lead_fin', 'chat_team', ${member},
+          'person', 'chat_team', ${widgetId},
+          ${JSON.stringify([input.source ?? "agent", "wake-1", "avalon_ask", input.askId])},
+          '[]', 'Ship the order today?', ${NOW + 86_400_000}, ${NOW + 604_800_000}, ${NOW},
+          'Finance', 'Priya', 'Payments team', '["Ship it","Hold"]', ${input.protectedAsk ?? 0})`;
+        apns.sent.length = 0;
+        yield* notify({ _tag: "widget", orgId, widgetId });
+        return widgetId;
+      });
+
+      // Plain two-choice avalon_asks card gets kin.choice quick-answer actions.
+      yield* insertAsk({
+        askId: "ASK-2PL1N",
+        serial: 1,
+        state: {
+          askId: "ASK-2PL1N",
+          question: "Ship the order today?",
+          detail: null,
+          options: [
+            { optionId: "option-1", label: "Ship it" },
+            { optionId: "option-2", label: "Hold" },
+          ],
+          blocks: {
+            v: 1,
+            show: [],
+            ask: [],
+            buttons: [
+              { id: "option-1", label: "Ship it", main: true, does: "answer" },
+              { id: "option-2", label: "Hold", does: "answer" },
+            ],
+          },
+          answer: null,
+        },
+      });
+      assert.deepStrictEqual(categories(apns.sent), ["kin.choice"]);
+      assert.deepStrictEqual(
+        (apns.sent[0]?.payload as { body: { choices?: unknown } } | undefined)?.body.choices,
+        ["option-1", "option-2"],
+      );
+
+      // Protected or fill-form avalon_asks cards stay plain kin.message without quick buttons.
+      yield* insertAsk({
+        askId: "ASK-2PR0T",
+        serial: 2,
+        protectedAsk: 1,
+        state: {
+          askId: "ASK-2PR0T",
+          question: "Approve wire transfer?",
+          detail: null,
+          options: [
+            { optionId: "option-1", label: "Approve" },
+            { optionId: "option-2", label: "Cancel" },
+          ],
+          blocks: {
+            v: 1,
+            show: [],
+            ask: [],
+            buttons: [
+              { id: "option-1", label: "Approve", main: true, does: "answer" },
+              { id: "option-2", label: "Cancel", does: "answer" },
+            ],
+          },
+          answer: null,
+        },
+      });
+      assert.deepStrictEqual(categories(apns.sent), ["kin.message"]);
+
+      yield* insertAsk({
+        askId: "ASK-2F1LL",
+        serial: 3,
+        state: {
+          askId: "ASK-2F1LL",
+          question: "Confirm shipment details?",
+          detail: null,
+          options: [
+            { optionId: "option-1", label: "Use these" },
+            { optionId: "option-2", label: "Not now" },
+          ],
+          blocks: {
+            v: 1,
+            show: [],
+            ask: [
+              { type: "value", id: "value-1", label: "Code", value: "W-8", fallback: "Code: W-8" },
+            ],
+            buttons: [
+              { id: "option-1", label: "Use these", main: true, does: "submit" },
+              { id: "option-2", label: "Not now", does: "answer" },
+            ],
+          },
+          answer: null,
+        },
+      });
+      assert.deepStrictEqual(categories(apns.sent), ["kin.message"]);
+    }).pipe(Effect.provide(build(apns)));
+  },
+);
+
+it.effect(
+  "stalled watching_chat suppression still recovers unread messages after presence expires",
+  () => {
+    const apns = makeApns();
+    return Effect.gen(function* () {
+      const { notify, sql, sender, devices } = yield* seed;
+      const presence = yield* AvalonPushPresence;
+      yield* devices.unregister(caller("sess-owner-tablet", owner), { orgId, token: ownerTablet });
+      yield* devices.register(caller("sess-owner-phone", owner), {
+        orgId,
+        token: ownerPhone,
+        platform: "ios",
+        apsEnvironment: "production",
+        withdraws: true,
+      });
+      yield* pairChat(sql);
+      const chatId = AvalonChatId.make("chat_pair");
+      const from = { personId: member, memberId: "m_priya_pair" };
+
+      // Half-open mobile presence: stops acking beats, so TTL expires after 8s.
+      yield* presence.watch(watcher(AuthSessionId.make("sess-owner-phone")), chatId).pipe(
+        Stream.runForEach(() => Effect.never),
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* TestClock.adjust("1 second");
+      const msg = yield* postMessage(sql, from, "posted", { chatId, body: "Urgent dock update" });
+      const postedAt = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
+      yield* sql`UPDATE avalon_messages SET created_at = ${postedAt} WHERE message_id = ${msg}`;
+      const initial = yield* notify({ _tag: "message", orgId, messageId: msg });
+      assert.strictEqual(initial.sent, 0);
+      assert.strictEqual(initial.suppressed, 1);
+      yield* sender.drainDecisions;
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM avalon_push_outcomes
+          WHERE org_id = ${orgId} AND person_id = ${owner} AND message_id = ${msg}
+            AND reason = 'watching_chat'`,
+        1,
+      );
+
+      // Presence expires without the message being read: recovery must still deliver it.
+      yield* TestClock.adjust("10 seconds");
+      yield* sender.recover;
+      assert.deepStrictEqual(alerts(apns.sent), [{ title: "priya", body: "Urgent dock update" }]);
+
+      // A second recovery pass does not re-send now that delivery succeeded.
+      apns.sent.length = 0;
+      yield* sender.recover;
+      assert.deepStrictEqual(apns.sent, []);
+    }).pipe(Effect.provide(build(apns)));
+  },
+);
+
+it.effect(
+  "desktop-only listeners receive quiet updates and dismissals when messages are corrected or withdrawn",
+  () =>
+    Effect.gen(function* () {
+      const { notify, sql, devices } = yield* seed;
+      yield* devices.unregister(caller("sess-owner", owner), { orgId, token: ownerPhone });
+      yield* pairChat(sql);
+      const chatId = AvalonChatId.make("chat_pair");
+      const from = { personId: member, memberId: "m_priya_pair" };
+      const desktop = yield* DesktopNotices.AvalonDesktopNotices;
+      const queue = yield* desktop.listen(orgId, owner, AuthSessionId.make("sess-rhea-desktop"));
+
+      const m = yield* postMessage(sql, from, "posted", { chatId, body: "Ship at 2pm" });
+      yield* notify({ _tag: "message", orgId, messageId: m });
+      assert.deepStrictEqual(
+        (yield* Queue.clear(queue)).map(({ body, ring }) => [body, ring]),
+        [["Ship at 2pm", true]],
+      );
+
+      yield* sql`UPDATE avalon_messages SET body = 'Ship at 4pm' WHERE message_id = ${m}`;
+      yield* notify({ _tag: "restate", orgId, chatId, messageId: m });
+      assert.deepStrictEqual(
+        (yield* Queue.clear(queue)).map(({ body, ring, data }) => [body, ring, data.cleared]),
+        [["Ship at 4pm", false, undefined]],
+      );
+
+      yield* sql`UPDATE avalon_messages SET status = 'deleted' WHERE message_id = ${m}`;
+      yield* notify({ _tag: "restate", orgId, chatId, messageId: m });
+      assert.deepStrictEqual(
+        (yield* Queue.clear(queue)).map(({ body, ring, data }) => [body, ring, data.cleared]),
+        [["", false, true]],
+      );
+    }).pipe(Effect.provide(build(makeApns("unconfigured")))),
+);
+
+it.effect("a stale restate never overwrites a newer desktop banner that arrived mid-flight", () => {
+  const holdReplace = Deferred.makeUnsafe<void>();
+  const replaceStarted = Deferred.makeUnsafe<void>();
+  let holdNext = false;
+  const apns = makeApns("ready", () =>
+    Effect.gen(function* () {
+      if (holdNext) {
+        holdNext = false;
+        yield* Deferred.succeed(replaceStarted, undefined);
+        yield* Deferred.await(holdReplace);
+      }
+    }),
+  );
+  return Effect.gen(function* () {
+    const { notify, sql, devices } = yield* seed;
+    yield* devices.unregister(caller("sess-owner-tablet", owner), { orgId, token: ownerTablet });
+    yield* devices.register(caller("sess-owner-phone", owner), {
+      orgId,
+      token: ownerPhone,
+      platform: "ios",
+      apsEnvironment: "production",
+      withdraws: true,
+    });
+    yield* pairChat(sql);
+    const chatId = AvalonChatId.make("chat_pair");
+    const from = { personId: member, memberId: "m_priya_pair" };
+    const desktop = yield* DesktopNotices.AvalonDesktopNotices;
+    const queue = yield* desktop.listen(orgId, owner, AuthSessionId.make("sess-rhea-desktop"));
+
+    const a = yield* postMessage(sql, from, "posted", { chatId, body: "First update" });
+    yield* notify({ _tag: "message", orgId, messageId: a });
+    yield* Queue.clear(queue);
+
+    // Pause restate for `a` while mobile replacement is in flight.
+    yield* sql`UPDATE avalon_messages SET body = 'First update corrected' WHERE message_id = ${a}`;
+    holdNext = true;
+    const restating = yield* Effect.forkChild(
+      notify({ _tag: "restate", orgId, chatId, messageId: a }),
+    );
+    yield* Deferred.await(replaceStarted);
+
+    // A newer message `b` lands and updates desktop before the stale restate finishes.
+    const b = yield* postMessage(sql, from, "posted", { chatId, body: "Newer urgent message" });
+    yield* notify({ _tag: "message", orgId, messageId: b });
+    assert.deepStrictEqual(
+      (yield* Queue.clear(queue)).map(({ body }) => body),
+      ["Newer urgent message"],
+    );
+
+    // Unblock the stale restate: desktop must NOT be overwritten with `a`'s old correction.
+    yield* Deferred.succeed(holdReplace, undefined);
+    yield* Fiber.join(restating);
+    assert.deepStrictEqual(yield* Queue.clear(queue), []);
+  }).pipe(Effect.provide(build(apns)));
 });

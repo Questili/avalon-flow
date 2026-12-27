@@ -26,8 +26,12 @@ const LABEL_LINE = /^\s{0,3}([A-Za-z][A-Za-z ]{1,30}):\s*$/;
 const LIST_ITEM = /^\s{0,3}(?:[-*+]|\d+[.)])\s+\S/;
 const TABLE_RULE = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/;
 const QUOTE_LINE = /^\s{0,3}>/;
-const GREETING =
-  /^(?:good (?:morning|afternoon|evening)|morning|afternoon|evening|hi|hello|hey)\b[^\n]{0,60}$/i;
+const EXPLICIT_GREETING_LEAD =
+  /^(?:good[ \t]+(?:morning|afternoon|evening)|hi|hello|hey)(?![\p{L}\p{N}])/iu;
+const BARE_TIME_GREETING_LEAD = /^(?:morning|afternoon|evening)(?![\p{L}\p{N}])/iu;
+const GREETING_ADDRESSEE =
+  /^(?:(?:there|everyone|everybody|all|team|folks)(?![\p{L}\p{N}])|[\p{Lu}][\p{L}'’-]{0,24}(?:[ \t]+[\p{Lu}][\p{L}'’-]{0,24})?(?![\p{L}\p{N}]))/u;
+const GREETING_GROUP_WORD = /^(?:there|everyone|everybody|all|team|folks)(?![\p{L}\p{N}])/iu;
 
 // Both titles are read from the line's end by hand. As one pattern each (`\s+(.+?)\s*#*\s*$`),
 // a heading followed by a few thousand spaces took seconds, on the server and in every client.
@@ -55,26 +59,51 @@ function boldTitle(line: string): string | undefined {
 }
 
 /** The heading a line is, or null: `## Money`, a line that is all bold, or `Money:` for a known name. */
-function headingOf(line: string): string | null {
+function headingMatch(line: string): {
+  readonly title: string;
+  readonly kind: "atx" | "bold" | "label";
+} | null {
   const atx = atxTitle(line);
-  if (atx !== undefined) return atx.replace(/\*\*|__/g, "").trim() || null;
+  if (atx !== undefined) {
+    const title = atx.replace(/\*\*|__/g, "").trim();
+    return title === "" ? null : { title, kind: "atx" };
+  }
   const bold = boldTitle(line)?.trim();
-  if (bold !== undefined && bold.length <= 60 && !bold.includes("**")) return bold;
+  if (bold !== undefined && bold.length <= 60 && !bold.includes("**"))
+    return { title: bold, kind: "bold" };
   const label = LABEL_LINE.exec(line)?.[1]?.trim();
-  return label !== undefined && SECTION_NAMES.test(label) ? label : null;
+  return label !== undefined && SECTION_NAMES.test(label) ? { title: label, kind: "label" } : null;
+}
+
+function headingOf(line: string): string | null {
+  return headingMatch(line)?.title ?? null;
+}
+
+/** A standalone bold line is only a heading when body content follows it before the next heading. */
+function boldHasBody(rows: ReadonlyArray<string>, at: number): boolean {
+  for (let index = at + 1; index < rows.length; index += 1) {
+    const line = rows[index]!;
+    if (FENCE.test(line)) return true;
+    if (line.trim() === "") continue;
+    return headingMatch(line) === null;
+  }
+  return false;
 }
 
 /** The text split at its headings; text in a code block is never a heading. */
 export function avalonPageSections(body: string): ReadonlyArray<AvalonPageSection> {
+  const rows = body.split("\n");
   const sections: Array<{ title: string | null; lines: Array<string> }> = [
     { title: null, lines: [] },
   ];
   let fenced = false;
-  for (const line of body.split("\n")) {
+  for (const [index, line] of rows.entries()) {
     if (FENCE.test(line)) fenced = !fenced;
-    const title = fenced ? null : headingOf(line);
-    if (title === null) sections[sections.length - 1]!.lines.push(line);
-    else sections.push({ title, lines: [] });
+    const match = fenced ? null : headingMatch(line);
+    // A standalone bold line with no following body stays body text of its enclosing section.
+    const isHeading = match !== null && (match.kind !== "bold" || boldHasBody(rows, index));
+    if (!isHeading) sections[sections.length - 1]!.lines.push(line);
+    else sections.push({ title: match.title, lines: [] });
   }
   return (
     sections
@@ -90,19 +119,21 @@ export function avalonPageSections(body: string): ReadonlyArray<AvalonPageSectio
  */
 export function avalonPageShape(body: string): AvalonPageShape {
   if (scanAvalonMessageFences(body).found.length > 0) return "page";
+  const rows = body.split("\n");
   let fenced = false;
   let items = 0;
   let paragraphs = 0;
   let blank = true;
   let labels = 0;
-  for (const line of body.split("\n")) {
+  for (const [index, line] of rows.entries()) {
     if (FENCE.test(line)) fenced = !fenced;
     if (fenced) continue;
     if (TABLE_RULE.test(line)) return "page";
-    if (headingOf(line) !== null) {
+    const heading = headingMatch(line);
+    if (heading !== null) {
       // One "Today:" in a short reply is a label; a written heading, or two labels, make sections.
-      if (LABEL_LINE.test(line) && !ATX_OPEN.test(line)) labels += 1;
-      else return "page";
+      if (heading.kind === "label") labels += 1;
+      else if (heading.kind === "atx" || boldHasBody(rows, index)) return "page";
       if (labels >= 2) return "page";
     }
     if (LIST_ITEM.test(line)) items += 1;
@@ -152,13 +183,17 @@ export function avalonReplyBubbles(body: string): ReadonlyArray<string> {
  * "Today:" line is a label, as `avalonPageShape` reads it, not a section.
  */
 function avalonHasSections(body: string): boolean {
+  const rows = body.split("\n");
   let fenced = false;
   let labels = 0;
-  for (const line of body.split("\n")) {
+  for (const [index, line] of rows.entries()) {
     if (FENCE.test(line)) fenced = !fenced;
-    if (fenced || headingOf(line) === null) continue;
-    if (!LABEL_LINE.test(line) || ATX_OPEN.test(line)) return true;
-    labels += 1;
+    if (fenced) continue;
+    const heading = headingMatch(line);
+    if (heading === null) continue;
+    if (heading.kind === "atx" || (heading.kind === "bold" && boldHasBody(rows, index)))
+      return true;
+    if (heading.kind === "label") labels += 1;
     if (labels >= 2) return true;
   }
   return false;
@@ -187,8 +222,9 @@ export function avalonPageWithLines(
   let fenced = false;
   for (const [index, line] of rows.entries()) {
     if (FENCE.test(line)) fenced = !fenced;
-    const title = fenced ? null : headingOf(line);
-    if (title !== null) headings.push({ index, title });
+    const match = fenced ? null : headingMatch(line);
+    if (match !== null && (match.kind !== "bold" || boldHasBody(rows, index)))
+      headings.push({ index, title: match.title });
   }
   const endOf = (at: number) => {
     let end = headings[at + 1]?.index ?? rows.length;
@@ -296,16 +332,43 @@ export const avalonGreeting = (hour: number) =>
         ? "Good afternoon"
         : "Good evening";
 
+/**
+ * Strips a pure greeting from the start of a brief's opening line, leaving any following sentence
+ * intact. Substantive openers like "Morning shipment cancelled." are returned unchanged.
+ */
+export function avalonStripGreeting(line: string): string {
+  const trimmed = line.trim();
+  if (trimmed === "") return line;
+  const explicit = EXPLICIT_GREETING_LEAD.exec(trimmed);
+  const bare = explicit === null ? BARE_TIME_GREETING_LEAD.exec(trimmed) : null;
+  const lead = explicit ?? bare;
+  if (lead === null) return line;
+  let rest = trimmed.slice(lead[0].length);
+  const comma = /^,[ \t]*/.exec(rest);
+  const space = comma === null && explicit !== null ? /^[ \t]+/.exec(rest) : null;
+  const sep = comma ?? space;
+  if (sep !== null) {
+    const afterSep = rest.slice(sep[0].length);
+    const addressee = GREETING_GROUP_WORD.exec(afterSep) ?? GREETING_ADDRESSEE.exec(afterSep);
+    if (addressee !== null) rest = afterSep.slice(addressee[0].length);
+    else if (space !== null) return line;
+  }
+  if (/^[,!.]*$/.test(rest)) return "";
+  const afterSentence = /^[.!][ \t]+([\s\S]+)$/.exec(rest);
+  return afterSentence === null ? line : afterSentence[1]!.trim();
+}
+
 /** A brief's opening line when it is only a greeting, which the layout already says. */
-export const avalonIsGreeting = (line: string) => GREETING.test(line.trim());
+export const avalonIsGreeting = (line: string) =>
+  line.trim() !== "" && avalonStripGreeting(line) === "";
 
 const firstLine = (markdown: string) =>
   markdown
     .split("\n")
     .map((line) => line.trim().replace(/^(?:[-*+]|\d+[.)])\s+/, ""))
-    .find(
-      (line) => line !== "" && !avalonIsGreeting(line) && !FENCE.test(line) && !/^\|/.test(line),
-    );
+    .filter((line) => line !== "" && !FENCE.test(line) && !/^\|/.test(line))
+    .map((line) => avalonStripGreeting(line))
+    .find((line) => line !== "");
 
 /**
  * The one line a list or a push shows for a page: the first thing under "Needs you" when there is

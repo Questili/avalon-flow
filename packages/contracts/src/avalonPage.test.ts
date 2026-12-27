@@ -3,11 +3,14 @@ import { expect, it } from "@effect/vitest";
 import {
   AVALON_SPACES_SECTION,
   avalonAsPage,
+  avalonIsGreeting,
   avalonPageGist,
+  avalonPageSections,
   avalonPageShape,
   avalonPageWithLines,
   avalonPlainBody,
   avalonReplyBubbles,
+  avalonStripGreeting,
 } from "./avalonPage.ts";
 
 const figure = "```avalon_visual This week\nf_test000001\n```";
@@ -180,4 +183,47 @@ it("reads a heading with a very long run of spaces or marks at once", () => {
   expect(avalonPageShape(`# Money${wide}##${wide}\n\nAll quiet.`)).toBe("page");
   expect(avalonPageShape(`**Money**${wide}today\n\nAll quiet.`)).toBe("bubble");
   expect(avalonReplyBubbles(`**Money**${wide}:\n\nAll quiet.`)).toHaveLength(1);
+});
+
+it("keeps standalone bold lines as body text instead of discarding them as empty headings", () => {
+  const warning = "**Do not ship until paid.**";
+  expect(avalonPageShape(warning)).toBe("bubble");
+  expect(avalonPageSections(warning)).toEqual([{ title: null, markdown: warning }]);
+  expect(avalonPageGist(warning)).toBe(warning);
+
+  const trailing = "## Summary\nInvoice is overdue.\n\n**Do not ship until paid.**";
+  expect(avalonPageSections(trailing)).toEqual([
+    { title: "Summary", markdown: "Invoice is overdue.\n\n**Do not ship until paid.**" },
+  ]);
+
+  const boldOnlySection = "## Order A\nPaid.\n\n## Order B\n**Do not ship until paid.**";
+  expect(avalonPageSections(boldOnlySection)).toEqual([
+    { title: "Order A", markdown: "Paid." },
+    { title: "Order B", markdown: "**Do not ship until paid.**" },
+  ]);
+});
+
+it("strips only pure greetings and keeps substantive sentences starting with Morning", () => {
+  for (const pure of [
+    "Good morning!",
+    "Morning,",
+    "Morning!",
+    "Morning, Rhea!",
+    "Hi,",
+    "Hey team!",
+  ])
+    expect(avalonIsGreeting(pure)).toBe(true);
+  for (const substantive of [
+    "Morning shipment cancelled.",
+    "Afternoon delivery delayed.",
+    "Evening shift needs coverage.",
+    "Morning update: 3 invoices bounced.",
+  ]) {
+    expect(avalonIsGreeting(substantive)).toBe(false);
+    expect(avalonStripGreeting(substantive)).toBe(substantive);
+  }
+  expect(avalonStripGreeting("Good morning Rhea. A quiet day.")).toBe("A quiet day.");
+  expect(avalonPageGist("Morning shipment cancelled.\n\n## Today\n- Call Acme.")).toBe(
+    "Morning shipment cancelled.",
+  );
 });

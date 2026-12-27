@@ -269,6 +269,29 @@ describe("avalonPageView", () => {
     expect(view).toEqual({ lead: "INV-1 is still overdue.\nstill: the logo files.", sections: [] });
   });
 
+  it("never renders a standalone bold reply or empty-section page blank", () => {
+    expect(avalonPageView("**Do not ship until paid.**")).toEqual({
+      lead: "**Do not ship until paid.**",
+      sections: [],
+    });
+    expect(avalonPageView("## Empty heading")).toEqual({
+      lead: "## Empty heading",
+      sections: [],
+    });
+  });
+
+  it("preserves substantive brief openers starting with Morning", () => {
+    const body = "Morning shipment cancelled.\n\n## Today\n- Notify Acme.";
+    expect(avalonPageView(body, true)).toEqual({
+      lead: "Morning shipment cancelled.",
+      sections: [{ title: "Today", markdown: "- Notify Acme." }],
+    });
+    expect(avalonBriefFold(body, true)).toEqual({
+      preview: body,
+      hidden: 0,
+    });
+  });
+
   it("gives a list the first thing that needs the reader, after the greeting for a brief", () => {
     expect(avalonMessageGistMarkdown(said(BRIEF, { form: "brief" }))).toMatch(
       /^Good (morning|afternoon|evening) · INV-1 is 12 days overdue/,

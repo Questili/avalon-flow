@@ -35,6 +35,7 @@ import {
   AVALON_CODE_SPAN,
   avalonThreadLinksAsWords,
   avalonWhenParts,
+  decodeAvalonAskBlocks,
   STORED_ID,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -399,17 +400,30 @@ const avalonOpenQuestionWords = (state: unknown, asked: boolean) => {
 };
 
 /**
- * The two answers a notice shows as buttons, or none. Only an agent's open question (`asked`,
- * in `avalon_questions`, carrying no sent-up draft) with exactly two plain options: Avalon's own Confirm
- * cards (money, mail, a company change) are no open question, an option that runs an action or
- * sends needs the card, and a draft is approved where it is read (R12).
+ * Two quick-answer buttons for an agent's open plain question (legacy or `avalon_asks`) without
+ * protection, plans, fields, free-text inputs, send actions, or sent-up drafts (R12).
  */
 const avalonNoticeChoices = (state: unknown, asked: boolean) => {
   if (!asked) return undefined;
   const card = Option.getOrUndefined(decodeChoiceCard(state));
   if (card === undefined || card.answer !== null || card.replaced === true) return undefined;
-  if (card.askId !== undefined || card.send !== undefined || card.options.length !== 2)
+  if (
+    card.send !== undefined ||
+    card.draft !== undefined ||
+    card.draftDoc !== undefined ||
+    card.options.length !== 2
+  )
     return undefined;
+  if (card.blocks !== undefined) {
+    const blocks = decodeAvalonAskBlocks(card.blocks);
+    if (
+      blocks === null ||
+      blocks.wordsOnly === true ||
+      blocks.ask.length > 0 ||
+      blocks.buttons.some((button) => button.does !== "answer")
+    )
+      return undefined;
+  }
   const [first, second] = card.options;
   if (first === undefined || second === undefined) return undefined;
   if (first.action !== undefined || second.action !== undefined) return undefined;
@@ -1051,6 +1065,7 @@ const make = Effect.gen(function* () {
       silent: number;
       author_name: string | null;
       asked: number;
+      plain_asked: number;
       turn_id: string | null;
       check_in: string | null;
     }>`SELECT w.chat_id, w.type, w.revision, json_extract(w.state_json, '$.phase') AS phase,
@@ -1062,6 +1077,14 @@ const make = Effect.gen(function* () {
           AND q.draft_json IS NULL) OR EXISTS (
           SELECT 1 FROM avalon_asks a WHERE a.org_id = w.org_id AND a.widget_id = w.widget_id
             AND a.ending IS NULL)) AS asked,
+        ((EXISTS (SELECT 1 FROM avalon_questions q WHERE q.org_id = w.org_id AND q.state = 'open'
+          AND (q.widget_id = w.widget_id OR q.raise_widget_id = w.widget_id)
+          AND q.draft_json IS NULL) OR EXISTS (
+          SELECT 1 FROM avalon_asks a WHERE a.org_id = w.org_id AND a.widget_id = w.widget_id
+            AND a.ending IS NULL AND a.protected = 0
+            AND json_valid(a.request_key) AND json_extract(a.request_key, '$[0]') = 'agent'))
+          AND NOT EXISTS (SELECT 1 FROM avalon_card_plans p WHERE p.org_id = w.org_id
+            AND p.widget_id = w.widget_id)) AS plain_asked,
         COALESCE(
           (SELECT display_name FROM avalon_agents a
             WHERE a.org_id = m.org_id AND a.agent_id = m.author_agent_id),
@@ -1083,7 +1106,8 @@ const make = Effect.gen(function* () {
     const words =
       avalonOpenQuestionWords(state, row.type === "choice" && row.asked === 1) ??
       avalonCardWords(row.body, state);
-    const choices = row.type === "choice" ? avalonNoticeChoices(state, row.asked === 1) : undefined;
+    const choices =
+      row.type === "choice" ? avalonNoticeChoices(state, row.plain_asked === 1) : undefined;
     const kind =
       choices !== undefined
         ? ({
@@ -2111,6 +2135,7 @@ const make = Effect.gen(function* () {
     );
     const badge = yield* badgeFor(orgId, row.person_id);
     const cleared = (yield* chats.unreadCount({ orgId, chatId, memberId })) === 0;
+    if (cleared) yield* desktop.clearChat(orgId, row.person_id, chatId);
     const targets = (yield* devices.forPeople(orgId, [row.person_id])).filter(
       (device) => !device.withdraws,
     );
@@ -2357,7 +2382,7 @@ const make = Effect.gen(function* () {
   /**
    * Each person's banner for the chat that shows `messageId`: replaced, never rung, by their newest
    * message still unread among those it covers, with that message's own push; with none left, or
-   * none they would be told of, it goes in their batch.
+   * none they would be told of, it goes in their batch (and dismisses on desktop too).
    */
   const restate = Effect.fn("AvalonPushSender.restate")(function* (
     orgId: AvalonOrgId,
@@ -2365,22 +2390,79 @@ const make = Effect.gen(function* () {
     messageId: AvalonMessageId,
   ) {
     const topic = chatTopic(chatId);
-    const rows = (yield* topics.live(orgId, { topics: [topic] })).filter(
-      (row) => row.messageId === messageId,
+    const mobileRows = new Map(
+      (yield* topics.live(orgId, { topics: [topic] }))
+        .filter((row) => row.messageId === messageId)
+        .map((row) => [row.personId, row] as const),
+    );
+    const desktopRows = new Map(
+      (yield* desktop.shownInChat(orgId, chatId, messageId)).map(
+        (row) => [row.personId, row] as const,
+      ),
     );
     const total = { sent: 0, suppressed: 0, failed: 0 };
-    for (const row of rows) {
-      const newest = yield* topics.unreadAnchor(orgId, row.personId, chatId, { through: row.seq });
+    for (const personId of new Set([...mobileRows.keys(), ...desktopRows.keys()])) {
+      const mobileRow = mobileRows.get(personId);
+      const desktopRow = desktopRows.get(personId);
+      const through = mobileRow?.seq ?? desktopRow?.seq ?? null;
+      const newest = yield* topics.unreadAnchor(orgId, personId, chatId, { through });
       const push = newest === undefined ? undefined : yield* messagePush(orgId, newest);
-      const told = push?.recipients.find((one) => one.personId === row.personId);
+      const told = push?.recipients.find((one) => one.personId === personId);
       if (push === undefined || push.topic !== topic || told === undefined) {
-        yield* enqueue(orgId, [row]);
+        if (mobileRow !== undefined) yield* enqueue(orgId, [mobileRow]);
+        if (desktopRow !== undefined) {
+          const stillUnread =
+            desktopRow.seq === undefined ||
+            (yield* topics.unreadSince(orgId, personId, chatId, desktopRow.seq));
+          if (stillUnread)
+            yield* desktop.offer(
+              orgId,
+              {
+                body: "",
+                expectedMessageId: messageId,
+                data: {
+                  kin: 1,
+                  orgId,
+                  chatId,
+                  topic,
+                  cleared: true,
+                  deepLink: chatLink(orgId, chatId),
+                },
+              },
+              [{ personId, delivery: "quiet", title: "" }],
+            );
+          else yield* desktop.clearChat(orgId, personId, chatId, messageId);
+        }
         continue;
       }
-      const outcome = yield* replace(orgId, row, push);
-      total.sent += outcome.sent;
-      total.suppressed += outcome.suppressed;
-      total.failed += outcome.failed;
+      if (mobileRow !== undefined) {
+        const outcome = yield* replace(orgId, mobileRow, push);
+        total.sent += outcome.sent;
+        total.suppressed += outcome.suppressed;
+        total.failed += outcome.failed;
+      }
+      if (desktopRow !== undefined && told.delivery !== "badge") {
+        const { title } = yield* titlesFor(orgId, personId, push);
+        yield* desktop.offer(
+          orgId,
+          {
+            body: push.revisedBody ?? push.body,
+            source: push.source,
+            seq: push.seq,
+            expectedMessageId: messageId,
+            data: { ...push.data, topic },
+          },
+          [
+            {
+              personId,
+              delivery: "quiet",
+              title,
+              subject: told.subject,
+              landing: told.landing,
+            },
+          ],
+        );
+      }
     }
     return total;
   });

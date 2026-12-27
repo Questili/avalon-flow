@@ -39,6 +39,7 @@ import {
   toolNameLabel,
   toolNext,
   uniqueParagraphs,
+  withoutAsked,
 } from "./classify.ts";
 
 const call = (toolName: string) =>
@@ -177,6 +178,135 @@ it("leaves blank lines and repeated text inside fenced code intact", () => {
   expect(
     uniqueParagraphs(`Pickup is at noon.\n\n${code}\n\nPickup is  at noon.\n\nBring the labels.`),
   ).toBe(`Pickup is at noon.\n\n${code}\n\nBring the labels.`);
+});
+
+it("scopes paragraph deduplication within headings so later sections with matching bodies survive", () => {
+  const report = [
+    "## Group A",
+    "",
+    "No updates.",
+    "",
+    "No updates.",
+    "",
+    "## Group B",
+    "",
+    "No updates.",
+  ].join("\n");
+  expect(uniqueParagraphs(report)).toBe(
+    ["## Group A", "", "No updates.", "", "## Group B", "", "No updates."].join("\n"),
+  );
+
+  const nested = [
+    "## Group A",
+    "",
+    "### Status",
+    "",
+    "All clear.",
+    "",
+    "## Group B",
+    "",
+    "### Status",
+    "",
+    "All clear.",
+  ].join("\n");
+  expect(uniqueParagraphs(nested)).toBe(nested);
+
+  const nestedBold = [
+    "**Group A**",
+    "",
+    "**Status**",
+    "",
+    "No updates.",
+    "",
+    "**Group B**",
+    "",
+    "**Status**",
+    "",
+    "No updates.",
+  ].join("\n");
+  expect(uniqueParagraphs(nestedBold)).toBe(nestedBold);
+
+  const headingBeforeFence = [
+    "## Group A",
+    "",
+    "No updates.",
+    "",
+    "## Group B",
+    "```txt",
+    "log line",
+    "```",
+    "",
+    "No updates.",
+  ].join("\n");
+  expect(uniqueParagraphs(headingBeforeFence)).toBe(headingBeforeFence);
+});
+
+it("keeps negated warnings and changed figures or dates when stripping card-question restatements", () => {
+  const asked = ["Approve the $2,000 transfer to Acme?"];
+  // Pure restatement (including modal "May I" and normalized thousands commas) is still stripped.
+  expect(withoutAsked("Should I approve the $2,000 transfer to Acme?", asked)).toBe("");
+  expect(withoutAsked("May I approve the $2000 transfer to Acme?", asked)).toBe("");
+  // Negated warning MUST NOT be stripped, even when the question also contains negation.
+  expect(withoutAsked("Do not approve the $2,000 transfer to Acme.", asked)).toBe(
+    "Do not approve the $2,000 transfer to Acme.",
+  );
+  expect(withoutAsked("Don't approve the $2,000 transfer to Acme.", asked)).toBe(
+    "Don't approve the $2,000 transfer to Acme.",
+  );
+  expect(
+    withoutAsked("Do not approve the $2,000 transfer to Acme.", [
+      "Approve the $2,000 transfer to Acme without a receipt?",
+    ]),
+  ).toBe("Do not approve the $2,000 transfer to Acme.");
+  expect(
+    withoutAsked("Do not approve the $2,000 transfer to Acme.", [
+      "Approve the $2,000 transfer to Acme, not Beta?",
+    ]),
+  ).toBe("Do not approve the $2,000 transfer to Acme.");
+  // Changed amount, flipped sign, meridiem, or reversed figure/date order MUST NOT be stripped.
+  expect(withoutAsked("Approve the $8,000 transfer to Acme.", asked)).toBe(
+    "Approve the $8,000 transfer to Acme.",
+  );
+  expect(
+    withoutAsked("Apply a -15% adjustment to Acme.", ["Apply a 15% adjustment to Acme?"]),
+  ).toBe("Apply a -15% adjustment to Acme.");
+  expect(
+    withoutAsked("Move the call from Tuesday to Monday.", [
+      "Move the call from Monday to Tuesday?",
+    ]),
+  ).toBe("Move the call from Tuesday to Monday.");
+  expect(
+    withoutAsked("Move $8,000 from account 2 to $2,000.", [
+      "Move $2,000 from account 2 to $8,000?",
+    ]),
+  ).toBe("Move $8,000 from account 2 to $2,000.");
+  expect(
+    withoutAsked("Move the call with Acme to 3 AM.", ["Move the call with Acme to 3 PM?"]),
+  ).toBe("Move the call with Acme to 3 AM.");
+  expect(withoutAsked("Send EUR 500 to Acme?", ["Send USD 500 to Acme?"])).toBe(
+    "Send EUR 500 to Acme?",
+  );
+  // Declarative replies and shortened date sequences MUST NOT be dropped against a question card.
+  expect(
+    withoutAsked("Keep the meeting on Monday.", ["Move the meeting from Monday to Tuesday?"]),
+  ).toBe("Keep the meeting on Monday.");
+  // Changed date or relative modifier (including month "May") MUST NOT be stripped.
+  expect(
+    withoutAsked("Schedule the call with Acme for Wednesday.", [
+      "Schedule the call with Acme for Tuesday?",
+    ]),
+  ).toBe("Schedule the call with Acme for Wednesday.");
+  expect(
+    withoutAsked("Schedule the call with Acme for this Tuesday.", [
+      "Schedule the call with Acme for next Tuesday?",
+    ]),
+  ).toBe("Schedule the call with Acme for this Tuesday.");
+  expect(withoutAsked("Approve the transfer on May 15.", ["Approve the transfer on May 14?"])).toBe(
+    "Approve the transfer on May 15.",
+  );
+  expect(withoutAsked("Approve the transfer in May.", ["Approve the transfer in June?"])).toBe(
+    "Approve the transfer in May.",
+  );
 });
 
 it("treats only sign-in, account access and unknown model failures as ones no retry fixes", () => {

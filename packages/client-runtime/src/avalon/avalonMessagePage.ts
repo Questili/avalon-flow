@@ -2,12 +2,12 @@
 import {
   ComposerContextId,
   avalonGreeting,
-  avalonIsGreeting,
-  avalonPageGist,
   avalonIsBrief,
-  avalonPageSections,
   avalonMessageShape,
+  avalonPageGist,
+  avalonPageSections,
   avalonPlainBody,
+  avalonStripGreeting,
   AVALON_FIGURE_SCHEME,
   type AvalonChatPreview,
   type AvalonMessage,
@@ -187,15 +187,16 @@ export function avalonPageView(markdown: string, brief = false): AvalonPageView 
   const first = all[0]?.title === null ? all[0] : undefined;
   const lines = first?.markdown.split("\n") ?? [];
   // "Good morning Rhea. A quiet day." keeps "A quiet day."; the greeting is the heading's.
-  const opening = lines[0] ?? "";
-  if (brief && avalonIsGreeting(opening)) lines[0] = opening.replace(/^[^.!?]*[.!?]?\s*/, "");
+  if (brief && lines[0] !== undefined) lines[0] = avalonStripGreeting(lines[0]);
   const lead = lines.join("\n").trim();
-  return {
-    lead: lead === "" ? null : lead,
-    sections: all.filter(
-      (section): section is AvalonPageSection & { title: string } => section.title !== null,
-    ),
-  };
+  const sections = all.filter(
+    (section): section is AvalonPageSection & { title: string } => section.title !== null,
+  );
+  if (lead === "" && sections.length === 0) {
+    const fallback = markdown.trim();
+    return { lead: fallback === "" ? null : fallback, sections: [] };
+  }
+  return { lead: lead === "" ? null : lead, sections };
 }
 
 const briefDate = avalonWhenFormat("longDay");
@@ -310,8 +311,7 @@ export interface AvalonBriefFold {
  */
 export function avalonBriefFold(markdown: string, brief = true): AvalonBriefFold {
   const lines = markdown.split("\n");
-  if (brief && avalonIsGreeting(lines[0] ?? ""))
-    lines[0] = lines[0]!.replace(/^[^.!?]*[.!?]?\s*/, "");
+  if (brief && lines[0] !== undefined) lines[0] = avalonStripGreeting(lines[0]);
   const worded = lines.flatMap((text, index) => (text.trim() === "" ? [] : [index]));
   if (worded.length <= AVALON_BRIEF_PREVIEW_LINES)
     return { preview: lines.join("\n").trim(), hidden: 0 };
@@ -335,10 +335,11 @@ export function avalonStreamLayout(
   if (held !== null) return held;
   const opening = text.trimStart();
   if (opening === "") return null;
+  const firstLine = opening.split("\n", 1)[0]!;
   if (
     form === "brief" ||
     /^#{1,6}\s/u.test(opening) ||
-    avalonIsGreeting(opening.split("\n", 1)[0]!)
+    avalonStripGreeting(firstLine) !== firstLine
   )
     return "page";
   // One finished line decides; a first line still arriving waits.

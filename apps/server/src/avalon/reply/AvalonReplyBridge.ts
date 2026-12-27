@@ -16,6 +16,7 @@ import {
   RunId,
   AvalonEvent,
   avalonAsPage,
+  avalonIsBrief,
   avalonIsPage,
   AVALON_SPACES_SECTION,
   avalonPageWithLines,
@@ -28,6 +29,7 @@ import {
   formatAvalonWhen,
   type AvalonAgentId,
   AvalonAttachment,
+  AvalonMessageRelay,
   type AvalonMessage,
   type AvalonTroubleCause,
   type AvalonOrgId,
@@ -361,6 +363,7 @@ const decodeStoredEvent = Schema.decodeEffect(Schema.fromJsonString(AvalonEvent)
 const decodeStoredAttachments = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Array(AvalonAttachment)),
 );
+const decodeStoredRelay = Schema.decodeUnknownOption(Schema.fromJsonString(AvalonMessageRelay));
 
 const sendResultFor = (
   messageId: AvalonMessageId,
@@ -2587,15 +2590,46 @@ const make = Effect.gen(function* () {
   });
 
   const reacted = Effect.fn("AvalonReplyBridge.reacted")(function* (wake: Wake) {
-    const [row] = yield* sql`SELECT 1 FROM avalon_reactions r
+    const rows = yield* sql<{
+      authorKind: string;
+      kind: string;
+      widgetId: string | null;
+      attachments: string | null;
+      relay: string | null;
+      body: string;
+      form: string | null;
+      withdrawn: string | null;
+    }>`SELECT target.author_kind AS "authorKind", target.kind, target.widget_id AS "widgetId",
+        target.attachments_json AS attachments, target.relay_json AS relay,
+        target.body, target.form, target.withdrawn_json AS withdrawn
+      FROM avalon_reactions r
       JOIN avalon_chat_members m ON m.org_id = r.org_id AND m.chat_id = r.chat_id
         AND m.member_id = r.member_id AND m.principal_kind = 'agent' AND m.agent_id = ${wake.agentId}
       JOIN avalon_messages target ON target.org_id = r.org_id AND target.chat_id = r.chat_id
         AND target.message_id = r.message_id AND target.status = 'posted'
       WHERE r.org_id = ${wake.orgId} AND r.chat_id = ${wake.lane.chatId}
-        AND r.source_wakeup_id = ${wake.wakeupId} AND r.removed_at IS NULL
-      LIMIT 1`;
-    return row !== undefined;
+        AND r.source_wakeup_id = ${wake.wakeupId} AND r.removed_at IS NULL`;
+    // Neither web nor mobile renders reactions on system notice or relay rows (including
+    // agent-authored `sent_by` relays), so reacting there never satisfies a turn that owes a reply.
+    return rows.some((target) => {
+      if (target.withdrawn !== null) return false;
+      const system = target.kind === "system" || target.authorKind === "system";
+      if (!system) {
+        if (target.authorKind === "agent" && target.relay !== null) {
+          const relay = Option.getOrUndefined(decodeStoredRelay(target.relay));
+          if (
+            relay?.kind === "sent_by" &&
+            (relay.personId !== undefined || relay.personName !== undefined)
+          )
+            return false;
+        }
+        return true;
+      }
+      if (target.relay !== null) return false;
+      const hasAttachments =
+        target.attachments !== null && target.attachments !== "" && target.attachments !== "[]";
+      return target.widgetId !== null || hasAttachments || avalonIsBrief(target.body, target.form);
+    });
   });
 
   const answered = Effect.fn("AvalonReplyBridge.answered")(function* (wake: Wake) {

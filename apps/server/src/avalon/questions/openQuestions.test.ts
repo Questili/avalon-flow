@@ -5947,3 +5947,139 @@ it.effect("askPerson repeat refusal hides a stamped open question's wording", ()
     }).pipe(Effect.provide(layer)),
   ),
 );
+
+it.effect("an unrelated ordinary message does not silently close an open words-only question", () =>
+  Effect.andThen(
+    TestClock.setTime(IST_MON_1130),
+    Effect.gen(function* () {
+      const { sql, chats, owner, orgId, services, chatOf, wake } = yield* ambermill;
+      const chatId = chatOf("finance");
+      const identity = Context.get(services, AvalonIdentity);
+      const older = yield* chats.send(owner, {
+        chatId,
+        body: "Earlier note about hiring.",
+        clientMessageId: "earlier-note",
+      });
+      yield* TestClock.adjust("1 minute");
+      const wakeupId = yield* wake("finance");
+      const agent = yield* identity.resolveAgent(scopeOf("finance"));
+      const asked = yield* chats.send(agent, {
+        chatId,
+        body: "Is the Tidewater Freight invoice approved?",
+        intent: "evidence",
+        clientMessageId: "q-tidewater",
+      });
+      const questionId = yield* Questions.flagTextQuestion({
+        orgId,
+        chatId,
+        agentId: agent.agentId,
+        wakeupId,
+      });
+      assert.isDefined(questionId);
+
+      // Unrelated question, unrelated request, and reply to an older message keep it open.
+      yield* TestClock.adjust("1 minute");
+      yield* chats.send(owner, {
+        chatId,
+        body: "Can you check the Q4 budget?",
+        clientMessageId: "unrelated-q",
+      });
+      assert.strictEqual((yield* questionRow(sql, questionId!)).state, "open");
+
+      yield* TestClock.adjust("1 minute");
+      yield* chats.send(owner, {
+        chatId,
+        body: "Please send the Acme invoice.",
+        clientMessageId: "unrelated-shared-noun",
+      });
+      assert.strictEqual((yield* questionRow(sql, questionId!)).state, "open");
+
+      yield* TestClock.adjust("1 minute");
+      yield* chats.send(owner, {
+        chatId,
+        body: "Yesterday the truck arrived.",
+        clientMessageId: "unrelated-yesterday",
+      });
+      assert.strictEqual((yield* questionRow(sql, questionId!)).state, "open");
+
+      yield* TestClock.adjust("1 minute");
+      yield* chats.send(owner, {
+        chatId,
+        body: "Now check the Q4 budget.",
+        clientMessageId: "unrelated-now",
+      });
+      assert.strictEqual((yield* questionRow(sql, questionId!)).state, "open");
+
+      yield* TestClock.adjust("1 minute");
+      yield* chats.send(owner, {
+        chatId,
+        body: "Yes, thanks for that.",
+        replyTo: older.messageId,
+        clientMessageId: "reply-elsewhere",
+      });
+      assert.strictEqual((yield* questionRow(sql, questionId!)).state, "open");
+
+      // An explicit reply to the question message closes it.
+      yield* TestClock.adjust("1 minute");
+      yield* chats.send(owner, {
+        chatId,
+        body: "Go ahead with it.",
+        replyTo: asked.messageId,
+        clientMessageId: "reply-to-question",
+      });
+      assert.strictEqual((yield* questionRow(sql, questionId!)).state, "answered");
+
+      // Legitimate short answers (including 1-word choices like "Email." / "Send.") close open
+      // questions, while multi-word unrelated requests ("Please check payroll.", "Show me INV-123.",
+      // "Please cancel my flight.") never close them.
+      for (const [label, qBody, nonAnswer, replyBody] of [
+        ["date", "Can you give me a delivery date?", "Please check payroll.", "Tuesday"],
+        ["time", "When should I send it?", "Please check payroll.", "Morning"],
+        [
+          "time-unrelated-short",
+          "When should I send it?",
+          "The truck arrived.",
+          "Send it Tuesday.",
+        ],
+        ["time-unrelated-today", "When should I send it?", "The truck arrived today.", "Tomorrow."],
+        ["time-modal-may", "When should I send it?", "I may be late.", "On May 15."],
+        ["time-works", "When should I send it?", "The truck arrived today.", "Tuesday works."],
+        ["time-at-hour", "What time should I call?", "I may be late.", "At 3."],
+        ["code-request", "Is INV-123 approved?", "Show me INV-123.", "INV-123 is approved."],
+        ["cancel-other", "Is INV-123 approved?", "Please cancel my flight.", "Yes."],
+        ["choice-email", "Email or call?", "Please check payroll.", "Email."],
+        ["choice-send", "Draft or send?", "Please check payroll.", "Send."],
+      ] as const) {
+        yield* TestClock.adjust("1 minute");
+        const wId = yield* wake("finance");
+        yield* chats.send(agent, {
+          chatId,
+          body: qBody,
+          intent: "evidence",
+          clientMessageId: `q-${label}`,
+        });
+        const openId = yield* Questions.flagTextQuestion({
+          orgId,
+          chatId,
+          agentId: agent.agentId,
+          wakeupId: wId,
+        });
+        assert.isDefined(openId);
+        yield* TestClock.adjust("1 minute");
+        yield* chats.send(owner, {
+          chatId,
+          body: nonAnswer,
+          clientMessageId: `non-ans-${label}`,
+        });
+        assert.strictEqual((yield* questionRow(sql, openId!)).state, "open");
+        yield* TestClock.adjust("1 minute");
+        yield* chats.send(owner, {
+          chatId,
+          body: replyBody,
+          clientMessageId: `ans-${label}`,
+        });
+        assert.strictEqual((yield* questionRow(sql, openId!)).state, "answered");
+      }
+    }).pipe(Effect.provide(layer)),
+  ),
+);

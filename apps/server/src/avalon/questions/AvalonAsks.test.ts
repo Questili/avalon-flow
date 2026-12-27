@@ -5209,3 +5209,194 @@ it.effect("an agent takes back an access card its own turn put up, and no other 
     );
   }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "closing an ask from words prefers a newer matching correction over an older card reply and returns the stored answer",
+  () =>
+    Effect.gen(function* () {
+      const { chat, queue, direct } = yield* seed();
+      const firstTurn = yield* askTurn("Which day works?", direct.chatId, rhea);
+      const asked = yield* inAskTurn(
+        firstTurn,
+        "avalon_ask",
+        { question: "Which day works?", answers: [{ label: "Monday" }, { label: "Tuesday" }] },
+        (turn, chatId) =>
+          askQuestion(turn, chatId, {
+            question: "Which day works?",
+            answers: [{ label: "Monday" }, { label: "Tuesday" }],
+          }),
+      );
+      const cardMsgId = (yield* chat.readAsk([rhea], asked.askId)).widget.messageId;
+      yield* queue.finish({ orgId, wakeupId: firstTurn.wakeupId, status: "completed" });
+
+      // Rhea replies directly to the card with "Not Tuesday — Monday", then corrects to "Actually Tuesday".
+      yield* chat.send(rhea, {
+        chatId: direct.chatId,
+        body: "Not Tuesday — Monday",
+        replyTo: cardMsgId,
+        clientMessageId: "reply-monday",
+      });
+      const correctionTurn = yield* askTurn("Actually Tuesday", direct.chatId, rhea);
+      const closed = yield* inAskTurn(
+        correctionTurn,
+        "avalon_ask",
+        { close: asked.askId, answer: "Tuesday" },
+        (turn, chatId) => askQuestion(turn, chatId, { close: asked.askId, answer: "Tuesday" }),
+      );
+      const { widget } = yield* chat.readAsk([rhea], asked.askId);
+      assert.strictEqual(decode(widget.state).answerWords, "Actually Tuesday");
+      assert.include(closed.note, "Actually Tuesday");
+
+      // Word-boundary matching: "yes" must not match "Yesterday the truck arrived".
+      yield* queue.finish({ orgId, wakeupId: correctionTurn.wakeupId, status: "completed" });
+      const secondTurn = yield* askTurn("Confirm dispatch?", direct.chatId, rhea);
+      const confirm = yield* inAskTurn(
+        secondTurn,
+        "avalon_ask",
+        { question: "Confirm dispatch?", answers: [{ label: "Yes" }, { label: "No" }] },
+        (turn, chatId) =>
+          askQuestion(turn, chatId, {
+            question: "Confirm dispatch?",
+            answers: [{ label: "Yes" }, { label: "No" }],
+          }),
+      );
+      yield* queue.finish({ orgId, wakeupId: secondTurn.wakeupId, status: "completed" });
+      yield* chat.send(rhea, {
+        chatId: direct.chatId,
+        body: "Yes, go ahead.",
+        clientMessageId: "reply-yes",
+      });
+      const truckTurn = yield* askTurn("Yesterday the truck arrived.", direct.chatId, rhea);
+      const closedYes = yield* inAskTurn(
+        truckTurn,
+        "avalon_ask",
+        { close: confirm.askId, answer: "yes" },
+        (turn, chatId) => askQuestion(turn, chatId, { close: confirm.askId, answer: "yes" }),
+      );
+      assert.strictEqual(
+        decode((yield* chat.readAsk([rhea], confirm.askId)).widget.state).answerWords,
+        "Yes, go ahead.",
+      );
+      assert.include(closedYes.note, "Yes, go ahead.");
+
+      // Punctuated answers with commas, currency, or colons match whole messages over older replies.
+      yield* queue.finish({ orgId, wakeupId: truckTurn.wakeupId, status: "completed" });
+      for (const [label, q, firstReply, correction, supplied] of [
+        ["comma-phrase", "Ship the order?", "No", "Yes, go ahead.", "Yes, go ahead."],
+        [
+          "mixed-answer-question",
+          "Ship the second order?",
+          "No",
+          "Yes, go ahead. When will it ship?",
+          "Yes, go ahead.",
+        ],
+        ["currency", "Approve which amount?", "$2,000", "$8,000", "$8,000"],
+        ["clock-time", "What time works?", "11:30", "12:30", "12:30"],
+        ["decimal-prefix", "Which rate?", "$8.50", "$8", "$8"],
+        ["signed-percent", "Which adjustment?", "-15%", "15%", "15%"],
+      ] as const) {
+        const askTurnRun = yield* askTurn(q, direct.chatId, rhea);
+        const opened = yield* inAskTurn(
+          askTurnRun,
+          "avalon_ask",
+          { question: q, answers: [{ label: firstReply }, { label: supplied }] },
+          (turn, chatId) =>
+            askQuestion(turn, chatId, {
+              question: q,
+              answers: [{ label: firstReply }, { label: supplied }],
+            }),
+        );
+        const msgId = (yield* chat.readAsk([rhea], opened.askId)).widget.messageId;
+        yield* queue.finish({ orgId, wakeupId: askTurnRun.wakeupId, status: "completed" });
+        yield* chat.send(rhea, {
+          chatId: direct.chatId,
+          body: firstReply,
+          replyTo: msgId,
+          clientMessageId: `first-${label}`,
+        });
+        const fixTurn = yield* askTurn(correction, direct.chatId, rhea);
+        const closedFix = yield* inAskTurn(
+          fixTurn,
+          "avalon_ask",
+          { close: opened.askId, answer: supplied },
+          (turn, chatId) => askQuestion(turn, chatId, { close: opened.askId, answer: supplied }),
+        );
+        assert.strictEqual(
+          decode((yield* chat.readAsk([rhea], opened.askId)).widget.state).answerWords,
+          correction,
+        );
+        assert.include(closedFix.note, correction);
+        yield* queue.finish({ orgId, wakeupId: fixTurn.wakeupId, status: "completed" });
+      }
+
+      // Without a direct card reply, later possessive/cancelled mentions or questions mentioning
+      // the same word must not beat the earlier standalone "Tuesday" answer.
+      for (const [label, followUp] of [
+        ["possessive-cancelled", "Tuesday's order was cancelled."],
+        ["unrelated-question", "Did the truck arrive on Tuesday?"],
+      ] as const) {
+        const dayTurn = yield* askTurn(`Which day (${label})?`, direct.chatId, rhea);
+        const dayAsk = yield* inAskTurn(
+          dayTurn,
+          "avalon_ask",
+          {
+            question: `Which day (${label})?`,
+            answers: [{ label: "Monday" }, { label: "Tuesday" }],
+          },
+          (turn, chatId) =>
+            askQuestion(turn, chatId, {
+              question: `Which day (${label})?`,
+              answers: [{ label: "Monday" }, { label: "Tuesday" }],
+            }),
+        );
+        yield* queue.finish({ orgId, wakeupId: dayTurn.wakeupId, status: "completed" });
+        yield* chat.send(rhea, {
+          chatId: direct.chatId,
+          body: "Tuesday",
+          clientMessageId: `reply-tuesday-${label}`,
+        });
+        const laterTurn = yield* askTurn(followUp, direct.chatId, rhea);
+        const closedDay = yield* inAskTurn(
+          laterTurn,
+          "avalon_ask",
+          { close: dayAsk.askId, answer: "Tuesday" },
+          (turn, chatId) => askQuestion(turn, chatId, { close: dayAsk.askId, answer: "Tuesday" }),
+        );
+        assert.strictEqual(
+          decode((yield* chat.readAsk([rhea], dayAsk.askId)).widget.state).answerWords,
+          "Tuesday",
+        );
+        assert.include(closedDay.note, "Tuesday");
+        yield* queue.finish({ orgId, wakeupId: laterTurn.wakeupId, status: "completed" });
+      }
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "asking a second person about the same subject does not replace the first person's ask",
+  () =>
+    Effect.gen(function* () {
+      const { open, asks, sql } = yield* seed();
+      const forRhea = yield* open({
+        to: rhea.personId,
+        about: ["W-4"],
+        question: "Rhea, approve W-4?",
+      });
+      const forZoya = yield* open({
+        to: zoya.personId,
+        about: ["W-4"],
+        question: "Zoya, is W-4 packed?",
+      });
+      assert.isNull((yield* asks.read(forRhea.askId, [rhea])).widget.closedAt);
+      assert.isNull((yield* asks.read(forZoya.askId, [zoya])).widget.closedAt);
+      assert.deepStrictEqual(
+        yield* sql<{ askId: string; ending: string | null }>`SELECT ask_id AS "askId", ending
+        FROM avalon_asks WHERE org_id = ${orgId} AND ask_id IN (${forRhea.askId}, ${forZoya.askId})
+        ORDER BY serial`,
+        [
+          { askId: forRhea.askId, ending: null },
+          { askId: forZoya.askId, ending: null },
+        ],
+      );
+    }).pipe(Effect.provide(layer)),
+);

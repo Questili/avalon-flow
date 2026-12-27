@@ -1267,6 +1267,7 @@ const make = Effect.gen(function* () {
         ? Effect.succeed([])
         : sql<AskRow>`SELECT ${sql.literal(columns)}
       FROM avalon_asks WHERE org_id = ${orgId} AND agent_id = ${agentId} ${seen} ${sameMaker}
+        AND recipient = ${recipient} AND person_id = ${personId}
         AND ending IS NULL
         AND EXISTS (SELECT 1 FROM json_each(about_json) WHERE value IN ${sql.in(list)})
       ORDER BY serial`;

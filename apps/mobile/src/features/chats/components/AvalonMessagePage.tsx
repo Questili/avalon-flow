@@ -216,10 +216,13 @@ function AvalonPageBody(
   },
 ) {
   const { brief, shown, foldFrom, ...text } = props;
-  const view = avalonPageView(shown ?? props.body, brief);
+  const source = shown !== undefined && shown.trim() !== "" ? shown : props.body;
+  const view = avalonPageView(source, brief);
+  const lead =
+    view.lead ?? (view.sections.length === 0 && source.trim() !== "" ? source.trim() : null);
   return (
     <>
-      {view.lead === null ? null : <AvalonPageText {...text} markdown={view.lead} />}
+      {lead === null ? null : <AvalonPageText {...text} markdown={lead} />}
       {view.sections.map((section, index) => (
         <AvalonPageSection
           key={`${section.title}:${section.markdown.slice(0, 48)}`}

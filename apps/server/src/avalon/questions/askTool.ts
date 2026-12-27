@@ -321,6 +321,7 @@ const closeAsk = Effect.fn("AvalonAskTool.close")(function* (
   const row = matches[0]!;
   if (row.ending !== null)
     return yield* refuseAsk("That ask already ended; use an open id from Waiting.");
+  let recordedAnswer: string | undefined;
   if (answer === undefined) {
     if ((yield* service.withdraw({ ...lead, askId: row.askId })) !== 1) return yield* missingAsk();
   } else {
@@ -330,7 +331,7 @@ const closeAsk = Effect.fn("AvalonAskTool.close")(function* (
       return yield* denied(
         "Use their reply in this ask's own chat, or leave out answer to withdraw it.",
       );
-    yield* service.answer({
+    const answered = yield* service.answer({
       ...lead,
       askId: row.askId,
       personId: row.personId,
@@ -338,6 +339,7 @@ const closeAsk = Effect.fn("AvalonAskTool.close")(function* (
       button: "words",
       words: answer,
     });
+    if ("said" in answered && answered.said !== undefined) recordedAnswer = answered.said;
   }
   const inGroup = (yield* personOfChat(lead.orgId, row.chatId)) === undefined;
   return {
@@ -352,7 +354,13 @@ const closeAsk = Effect.fn("AvalonAskTool.close")(function* (
     note:
       answer === undefined
         ? "Withdrew " + row.askId + ": its card takes no more answers."
-        : "Closed " + row.askId + " with their words as the answer.",
+        : recordedAnswer !== undefined
+          ? "Closed " +
+            row.askId +
+            ' with their words as the answer: "' +
+            capText(recordedAnswer, 200) +
+            '".'
+          : "Closed " + row.askId + " with their words as the answer.",
   };
 });
 

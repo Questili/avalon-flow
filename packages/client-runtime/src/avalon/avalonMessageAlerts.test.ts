@@ -9,6 +9,7 @@ import {
   avalonDefaultNotificationMode,
   avalonDesktopNoticeDestination,
   avalonDesktopNoticeShows,
+  avalonDismissedAlertChat,
   avalonNoticeAction,
   avalonSettledAlertChats,
 } from "./avalonMessageAlerts.ts";
@@ -52,6 +53,28 @@ describe("avalonNoticeAction", () => {
         onScreenChatId: null,
       }),
     ).toEqual({ kind: "none" });
+    // Cleared withdrawal notices never pop an OS banner or toast, and silent restates update
+    // OS alerts when away without popping fresh in-app toasts while looking at Avalon.
+    expect(
+      avalonNoticeAction(
+        { ring: false, data: { chatId: "b", topic: "c:b", cleared: true } },
+        { looking: false, mode: "notifications-and-sound", onScreenChatId: null },
+      ),
+    ).toEqual({ kind: "none" });
+    expect(
+      avalonNoticeAction(
+        { ring: false, data: { chatId: "b", topic: "c:b" } },
+        { looking: true, mode: "notifications-and-sound", onScreenChatId: "a" },
+      ),
+    ).toEqual({ kind: "none" });
+    expect(
+      avalonNoticeAction(
+        { ring: false, data: { chatId: "b", topic: "c:b" } },
+        { looking: false, mode: "notifications-and-sound", onScreenChatId: "a" },
+      ),
+    ).toEqual({ kind: "system", banner: true, sound: false });
+    expect(avalonDismissedAlertChat({ data: { chatId: "b", cleared: true } as never })).toBe("b");
+    expect(avalonDismissedAlertChat({ data: { chatId: "b" } as never })).toBeNull();
     const desktopCases = {
       off: [null, null],
       notifications: [

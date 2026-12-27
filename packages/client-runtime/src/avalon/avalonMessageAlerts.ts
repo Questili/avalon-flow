@@ -74,7 +74,11 @@ export function avalonDesktopNoticeShows(
  */
 export function avalonNoticeAction(
   notice: Pick<AvalonDesktopNotice, "ring"> & {
-    readonly data: { readonly chatId?: string | undefined };
+    readonly data: {
+      readonly chatId?: string | undefined;
+      readonly cleared?: true | undefined;
+      readonly topic?: string | undefined;
+    };
   },
   where: {
     readonly looking: boolean;
@@ -85,9 +89,12 @@ export function avalonNoticeAction(
   | { readonly kind: "none" }
   | { readonly kind: "inApp" }
   | { readonly kind: "system"; readonly banner: boolean; readonly sound: boolean } {
-  if (where.mode === "off") return { kind: "none" };
+  if (where.mode === "off" || notice.data.cleared === true) return { kind: "none" };
   if (where.looking) {
-    if (where.onScreenChatId !== null && notice.data.chatId === where.onScreenChatId) {
+    if (
+      (!notice.ring && notice.data.topic !== undefined) ||
+      (where.onScreenChatId !== null && notice.data.chatId === where.onScreenChatId)
+    ) {
       return { kind: "none" };
     }
     return { kind: "inApp" };
@@ -95,6 +102,12 @@ export function avalonNoticeAction(
   const system = avalonDesktopNoticeShows(notice, { looking: false, mode: where.mode });
   return system === null ? { kind: "none" } : { kind: "system", ...system };
 }
+
+/** Chat id to dismiss a shown OS alert for when the server clears a withdrawn chat notice. */
+export const avalonDismissedAlertChat = (
+  notice: Pick<AvalonDesktopNotice, "data">,
+): string | null =>
+  notice.data.cleared === true && notice.data.chatId !== undefined ? notice.data.chatId : null;
 
 export const avalonDesktopNoticeDestination = ({ data }: AvalonDesktopNotice) => {
   if (data.landing?._tag === "bell") return data.landing;

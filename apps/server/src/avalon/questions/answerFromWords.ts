@@ -71,27 +71,115 @@ export const answerFromWords = Effect.fn("AvalonQuestions.answerFromWords")(func
     "messageId" in input.since
       ? sql`m.seq > ${input.since.seq}`
       : sql`m.created_at > ${input.since.askedAt}`;
-  const theirs = yield* sql<{ messageId: string; body: string; replyTo: string | null }>`SELECT
-      m.message_id AS "messageId", m.body, m.reply_to AS "replyTo" FROM avalon_messages m
+  const theirs = yield* sql<{
+    messageId: string;
+    body: string;
+    replyTo: string | null;
+    seq: number;
+  }>`SELECT
+      m.message_id AS "messageId", m.body, m.reply_to AS "replyTo", m.seq FROM avalon_messages m
     WHERE m.org_id = ${input.turn.orgId} AND m.chat_id = ${input.chatId}
       AND m.author_person_id = ${input.personId} AND ${sql.literal(ownTypingSql("m"))}
       AND ${after}
       AND m.seq > ${input.afterSeq ?? -1}
     ORDER BY CASE WHEN m.reply_to = ${card?.messageId ?? ""} THEN 0 ELSE 1 END, m.seq DESC
     LIMIT 20`;
+  const isDirect = (one: { readonly replyTo: string | null }) =>
+    card !== undefined && one.replyTo === card.messageId;
   const isElsewhere = (one: { readonly replyTo: string | null }) =>
     one.replyTo !== null && one.replyTo !== card?.messageId;
-  const [first] = theirs;
-  if (first === undefined || isElsewhere(first)) return undefined;
-  const plain = (words: string) =>
+  const normalizeMatchText = (words: string) =>
     words
       .toLowerCase()
+      .replaceAll("’", "'")
+      .replaceAll(/(?<=\d),(?=\d{3}(?!\d))/g, "")
+      .replaceAll(/\s+/g, " ")
+      .trim();
+  const plain = (words: string) =>
+    normalizeMatchText(words)
       .replaceAll(/[\s\p{P}]+/gu, " ")
       .trim();
-  const said = plain(input.said ?? "");
-  const picked =
-    first.replyTo !== null || said === ""
-      ? first
-      : (theirs.find((one) => !isElsewhere(one) && plain(one.body).includes(said)) ?? first);
+  const NEGATION_BEFORE =
+    /\b(?:not|no|never|without|cannot|(?:don|doesn|didn|won|can|wouldn|shouldn|couldn|isn|aren|wasn|weren)\s+t|instead\s+of|rather\s+than|skip|cancel|drop|rule\s+out|other\s+than|except|hold\s+off(?:\s+on)?)$/iu;
+  const NEGATION_AFTER =
+    /^(?:(?:\S+\s+)?(?:is|was)\s+(?:out|off|not|cancel(?:led|ed)|no\s+good)|isn\s+t|wasn\s+t|won\s+t|doesn\s+t|does\s+not|will\s+not|no\s+good)\b/iu;
+  const NEGATION_IN_SAID =
+    /\b(?:not|no|never|without|cannot|(?:don|doesn|didn|won|can|wouldn|shouldn|couldn|isn|aren|wasn|weren)\s+t)\b/iu;
+  const normalizeExact = (words: string) =>
+    normalizeMatchText(words)
+      .replace(/[.!?]+$/u, "")
+      .trim();
+  const saidIsQuestion = (input.said ?? "").trim().endsWith("?");
+  const saidRaw = normalizeExact(input.said ?? "");
+  const saidNegated = NEGATION_IN_SAID.test(plain(saidRaw));
+  const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const isQuestionOnly = (one: { readonly body: string }) => {
+    const sentences = one.body
+      .trim()
+      .split(/(?<=\.(?!\d)|[!?])\s+|\n+/u)
+      .map((part) => part.trim())
+      .filter((part) => part !== "");
+    return sentences.length > 0 && sentences.every((part) => part.endsWith("?"));
+  };
+  const isExactSaid = (one: { readonly body: string }) =>
+    saidRaw !== "" &&
+    (saidIsQuestion || !isQuestionOnly(one)) &&
+    normalizeExact(one.body) === saidRaw;
+  const saidPattern = (() => {
+    if (saidRaw === "") return null;
+    const startsDigit = /^\d/u.test(saidRaw);
+    const startsCurrency = /^\p{Sc}/u.test(saidRaw);
+    const endsDigit = /\d$/u.test(saidRaw);
+    const left = startsDigit
+      ? "(?<![\\p{L}\\p{N}+-])(?<!\\d[.:])"
+      : startsCurrency
+        ? "(?<![\\p{L}\\p{N}\\p{Sc}+-])"
+        : "(?<![\\p{L}\\p{N}])(?<!\\p{L}['’])";
+    const right = endsDigit ? "(?![\\p{L}\\p{N}%])(?![.:]\\d)" : "(?![\\p{L}\\p{N}])(?!['’]\\p{L})";
+    const body = saidRaw
+      .split(/,\s+|\s+/u)
+      .map(escapeRegex)
+      .join("(?:,\\s+|\\s+)");
+    return new RegExp(`${left}${body}${right}`, "gu");
+  })();
+  const CLAUSE_BREAK_BEFORE = /^.*(?:[.;!?\n—–]|,\s+|:\s+|\s+-\s+)/su;
+  const CLAUSE_BREAK_AFTER = /(?:[.;!?\n—–]|,\s+|:\s+|\s+-\s+).*$/su;
+  const SENTENCE_END = /\.(?!\d)|[!?]|\n/u;
+  const matchesSaid = (one: { readonly body: string }) => {
+    if (saidPattern === null) return false;
+    const haystack = normalizeMatchText(one.body);
+    if (haystack === "") return false;
+    saidPattern.lastIndex = 0;
+    for (const match of haystack.matchAll(saidPattern)) {
+      // Only skip matches whose own sentence ends in "?" so mixed "Yes, go ahead. When will it ship?" still matches.
+      const rest = haystack.slice(match.index + match[0].length);
+      if (!saidIsQuestion && SENTENCE_END.exec(rest)?.[0] === "?") continue;
+      if (saidNegated) return true;
+      const before = haystack.slice(0, match.index).replace(CLAUSE_BREAK_BEFORE, "");
+      const after = rest.replace(CLAUSE_BREAK_AFTER, "");
+      if (!NEGATION_BEFORE.test(plain(before)) && !NEGATION_AFTER.test(plain(after))) return true;
+    }
+    return false;
+  };
+  const direct = theirs.find(isDirect);
+  let picked: (typeof theirs)[number] | undefined;
+  if (direct !== undefined) {
+    // Two-pass scan: exact full-message match first, then bounded span match, preferring newer corrections.
+    const newer = theirs.filter((one) => !isElsewhere(one) && one.seq > direct.seq);
+    picked =
+      saidRaw === "" || isExactSaid(direct)
+        ? direct
+        : (newer.find(isExactSaid) ??
+          (matchesSaid(direct) ? direct : (newer.find(matchesSaid) ?? direct)));
+  } else {
+    const [newest] = theirs;
+    if (newest === undefined || isElsewhere(newest)) return undefined;
+    const eligible = theirs.filter((one) => !isElsewhere(one));
+    const fallback = eligible.find((one) => !isQuestionOnly(one)) ?? newest;
+    picked =
+      saidRaw === ""
+        ? fallback
+        : (eligible.find((one) => isExactSaid(one) || matchesSaid(one)) ?? fallback);
+  }
   return { messageId: picked.messageId, body: picked.body.trim() };
 });
