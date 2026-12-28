@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { AvalonChatId, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
+import { AvalonAgentId, AvalonChatId, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -7,7 +7,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
-import { deliverHeld } from "./heldDelivery.ts";
+import { DM_NEWS, deliverHeld } from "./heldDelivery.ts";
 import { cancelHeld, holdFor, holdLine, personHoldNow } from "./quietHold.ts";
 
 it.effect(
@@ -182,5 +182,70 @@ it.effect(
       // Next sweep posts cleanly.
       assert.strictEqual(yield* deliverHeld(orgId, chat), 1);
       assert.deepStrictEqual(posted, ["Recovered line"]);
+    }).pipe(Effect.provide(Layer.provideMerge(AvalonPersistence.layer, makeMigratedSqliteLayer()))),
+);
+
+it.effect(
+  "holds due agent-authored posts while all agents are stopped, preserves human DMs and system notices, and posts on Resume",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const orgId = AvalonOrgId.make("fixture-stop");
+      const personId = AvalonPersonId.make("member");
+      const chatId = AvalonChatId.make("fixture-chat");
+      const agentId = AvalonAgentId.make("lead");
+      const now = Date.parse("2026-11-17T08:00:00Z");
+      yield* TestClock.setTime(now);
+      yield* sql`INSERT INTO avalon_orgs VALUES (${orgId}, 'Fixture', '1970-01-01')`;
+      yield* sql`INSERT INTO avalon_people (org_id, person_id, handle, display_name, time_zone, created_at)
+        VALUES (${orgId}, ${personId}, 'member', 'Fixture member', 'UTC', '1970-01-01')`;
+      yield* sql`INSERT INTO avalon_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+        VALUES (${agentId}, ${orgId}, 'Chief', 'lead', ${personId}, '1970-01-01')`;
+      yield* sql`INSERT INTO avalon_chats (org_id, chat_id, kind, last_seq, created_at)
+        VALUES (${orgId}, ${chatId}, 'team_group', 0, '1970-01-01')`;
+      yield* sql`INSERT INTO avalon_org_state (org_id, paused, paused_at, paused_by)
+        VALUES (${orgId}, 1, ${now}, ${personId})`;
+      yield* sql`INSERT INTO avalon_held_posts (hold_id, org_id, chat_id, person_id, kind, body,
+          audience, agent_id, held_at, deliver_at, why_code)
+        VALUES
+          ('agent-post', ${orgId}, ${chatId}, ${personId}, 'k-agent', 'Agent morning note',
+            'chat', ${agentId}, ${now - 60_000}, ${now}, 'quiet_hours'),
+          ('system-notice', ${orgId}, ${chatId}, ${personId}, 'k-system', 'System line',
+            'chat', NULL, ${now - 60_000}, ${now}, NULL),
+          ('dm-banner', ${orgId}, ${chatId}, ${personId}, ${`${DM_NEWS}1`}, 'DM waiting',
+            'chat', NULL, ${now - 60_000}, ${now}, 'quiet_hours')`;
+
+      const posted: Array<string> = [];
+      const dmNotified: Array<ReadonlyArray<string>> = [];
+      const chat = {
+        notice: (input: { readonly body: string }) =>
+          Effect.sync(() => {
+            posted.push(input.body);
+          }),
+        dismissArrival: () => Effect.void,
+      } as unknown as Parameters<typeof deliverHeld>[1];
+      const push = {
+        notify: (input: { readonly _tag: string; readonly holdIds?: ReadonlyArray<string> }) =>
+          Effect.sync(() => {
+            if (input._tag === "dm" && input.holdIds !== undefined) dmNotified.push(input.holdIds);
+          }),
+      } as unknown as Parameters<typeof deliverHeld>[2];
+
+      assert.strictEqual(yield* deliverHeld(orgId, chat, push), 1);
+      assert.deepStrictEqual(posted, ["System line"]);
+      assert.deepStrictEqual(dmNotified, [["dm-banner"]]);
+      const [heldRow] = yield* sql<{
+        deliveredAt: number | null;
+      }>`SELECT delivered_at AS "deliveredAt"
+        FROM avalon_held_posts WHERE org_id = ${orgId} AND hold_id = 'agent-post'`;
+      assert.isNull(heldRow?.deliveredAt);
+      const dedupes = yield* sql`SELECT fire_id FROM avalon_trigger_fires
+        WHERE org_id = ${orgId} AND fire_id LIKE '%agent-post'`;
+      assert.lengthOf(dedupes, 0);
+
+      yield* sql`UPDATE avalon_org_state SET paused = 0, paused_at = NULL, paused_by = NULL
+        WHERE org_id = ${orgId}`;
+      assert.strictEqual(yield* deliverHeld(orgId, chat, push), 1);
+      assert.deepStrictEqual(posted, ["System line", "Agent morning note"]);
     }).pipe(Effect.provide(Layer.provideMerge(AvalonPersistence.layer, makeMigratedSqliteLayer()))),
 );

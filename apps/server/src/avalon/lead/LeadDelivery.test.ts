@@ -28,20 +28,23 @@ import * as TaskCard from "../widgets/taskCard.ts";
 import { AvalonEventQueue } from "./AvalonEventQueue.ts";
 import * as Delivery from "./LeadDelivery.ts";
 
-const layer = Delivery.layer.pipe(
-  Layer.provideMerge(
-    Chat.layer.pipe(
-      Layer.provide(Layer.mock(AvalonFloor)({})),
-      Layer.provide(TaskCard.layer),
-      Layer.provideMerge(Hub.layer),
-      Layer.provideMerge(Repository.layer),
+const makeLayer = (storage: "memory" | "file" = "memory") =>
+  Delivery.layer.pipe(
+    Layer.provideMerge(
+      Chat.layer.pipe(
+        Layer.provide(Layer.mock(AvalonFloor)({})),
+        Layer.provide(TaskCard.layer),
+        Layer.provideMerge(Hub.layer),
+        Layer.provideMerge(Repository.layer),
+      ),
     ),
-  ),
-  Layer.provide(Layer.mock(AvalonEventQueue)({})),
-  Layer.provide(Layer.mock(Scheduler)({ register: () => Effect.void })),
-  Layer.provideMerge(AvalonPersistence.layer),
-  Layer.provideMerge(makeMigratedSqliteLayer()),
-);
+    Layer.provide(Layer.mock(AvalonEventQueue)({})),
+    Layer.provide(Layer.mock(Scheduler)({ register: () => Effect.void })),
+    Layer.provideMerge(AvalonPersistence.layer),
+    Layer.provideMerge(makeMigratedSqliteLayer({ storage })),
+  );
+const layer = makeLayer("memory");
+const fileLayer = makeLayer("file");
 
 const deliveryCases = [
   "reminder",
@@ -367,4 +370,175 @@ it.effect.each(["reminder", "scheduled_task"] as const)(
           [{ status: "skipped" }],
         );
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "leaves reminder and routine deliveries pending regardless of event state while stopped, then settles in due-time order on Resume",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const delivery = yield* Delivery.AvalonLeadDelivery;
+      const orgId = AvalonOrgId.make("org-paused");
+      const agentId = AvalonAgentId.make("lead");
+      const chatId = AvalonChatId.make("chat");
+      const at = "1970-01-01T00:00:00.000Z";
+      yield* TestClock.setTime(120_000);
+      yield* sql`INSERT INTO avalon_orgs VALUES (${orgId}, 'Org', ${at})`;
+      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at)
+        VALUES ('owner', ${orgId}, 'owner', 'Owner', ${at})`;
+      yield* sql`INSERT INTO avalon_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+        VALUES (${agentId}, ${orgId}, 'Lead', 'lead', 'owner', ${at})`;
+      yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES (${chatId}, ${orgId}, 'direct', 'owner:lead', 0, ${at})`;
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
+        VALUES ('owner-member', ${orgId}, ${chatId}, 'person', 'owner', NULL, 'owner', ${at}),
+          ('lead-member', ${orgId}, ${chatId}, 'agent', NULL, ${agentId}, 'member', ${at})`;
+      yield* sql`INSERT INTO avalon_leads (org_id, agent_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+        VALUES (${orgId}, ${agentId}, 'Lead', 0, '{}', '[]', ${chatId})`;
+      yield* sql`INSERT INTO avalon_org_state (org_id, paused, paused_at, paused_by)
+        VALUES (${orgId}, 1, 0, 'owner')`;
+      yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state)
+        VALUES ('ev-b-late', ${orgId}, ${agentId}, 'deferral.due', 'P1', '{}', 0, 0, 'queued'),
+          ('ev-a-expired', ${orgId}, ${agentId}, 'deferral.due', 'P1', '{}', 0, 0, 'expired'),
+          ('ev-c-failed', ${orgId}, ${agentId}, 'pulse', 'P2', '{}', 0, 0, 'failed'),
+          ('ev-d-done', ${orgId}, ${agentId}, 'deferral.due', 'P1', '{}', 0, 0, 'done')`;
+      for (const [id, kind, body, deadlineAt] of [
+        ["ev-b-late", "reminder", "Third due", 50_000],
+        ["ev-a-expired", "reminder", "Second due", 30_000],
+        ["ev-c-failed", "routine", "First due", 10_000],
+        ["ev-d-done", "reminder", "Fourth due", 70_000],
+      ] as const)
+        yield* delivery.track({
+          orgId,
+          eventId: AvalonEventId.make(id),
+          kind,
+          agentId,
+          chatId,
+          widget: {
+            widgetId: AvalonWidgetId.make(`w-${id}`),
+            type: kind === "reminder" ? "avalon_reminder" : "avalon_routine",
+            state: { itemId: id, title: body, dueAt: at, status: "due" },
+          },
+          fallbackBody: body,
+          deadlineAt,
+        });
+
+      // While paused: queued, expired, failed, and done-without-reply all stay pending.
+      yield* delivery.settle(orgId);
+      assert.deepStrictEqual(
+        yield* sql`SELECT event_id AS id, status FROM avalon_lead_deliveries
+          WHERE org_id = ${orgId} ORDER BY event_id`,
+        [
+          { id: "ev-a-expired", status: "pending" },
+          { id: "ev-b-late", status: "pending" },
+          { id: "ev-c-failed", status: "pending" },
+          { id: "ev-d-done", status: "pending" },
+        ],
+      );
+      assert.lengthOf(
+        yield* sql`SELECT message_id FROM avalon_messages WHERE org_id = ${orgId}`,
+        0,
+      );
+
+      // Resume: settled in deadline_at order (First, Second, Third, Fourth).
+      yield* sql`UPDATE avalon_org_state SET paused = 0, paused_at = NULL, paused_by = NULL
+        WHERE org_id = ${orgId}`;
+      yield* delivery.settle(orgId);
+      const posted = yield* sql<{ body: string }>`SELECT body FROM avalon_messages
+        WHERE org_id = ${orgId} ORDER BY seq`;
+      assert.deepStrictEqual(
+        posted.map((row) => row.body),
+        ["First due", "Second due", "Third due", "Fourth due"],
+      );
+    }).pipe(Effect.provide(fileLayer)),
+);
+
+it.effect(
+  "stops settling remaining picked-up reminders when Stop lands mid-scan on file SQLite",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const delivery = yield* Delivery.AvalonLeadDelivery;
+      const orgId = AvalonOrgId.make("org-mid-stop");
+      const agentId = AvalonAgentId.make("lead");
+      const chatId = AvalonChatId.make("chat");
+      const at = "1970-01-01T00:00:00.000Z";
+      yield* TestClock.setTime(120_000);
+      yield* sql`INSERT INTO avalon_orgs VALUES (${orgId}, 'Org', ${at})`;
+      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at)
+        VALUES ('owner', ${orgId}, 'owner', 'Owner', ${at})`;
+      yield* sql`INSERT INTO avalon_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+        VALUES (${agentId}, ${orgId}, 'Lead', 'lead', 'owner', ${at})`;
+      yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES (${chatId}, ${orgId}, 'direct', 'owner:lead', 0, ${at})`;
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
+        VALUES ('owner-member', ${orgId}, ${chatId}, 'person', 'owner', NULL, 'owner', ${at}),
+          ('lead-member', ${orgId}, ${chatId}, 'agent', NULL, ${agentId}, 'member', ${at})`;
+      yield* sql`INSERT INTO avalon_leads (org_id, agent_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+        VALUES (${orgId}, ${agentId}, 'Lead', 0, '{}', '[]', ${chatId})`;
+      yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state)
+        VALUES ('ev-1', ${orgId}, ${agentId}, 'deferral.due', 'P1', '{}', 0, 0, 'queued'),
+          ('ev-2', ${orgId}, ${agentId}, 'deferral.due', 'P1', '{}', 0, 0, 'expired'),
+          ('ev-3', ${orgId}, ${agentId}, 'pulse', 'P2', '{}', 0, 0, 'failed'),
+          ('ev-4', ${orgId}, ${agentId}, 'deferral.due', 'P1', '{}', 0, 0, 'done')`;
+      for (const [id, kind, body, deadlineAt] of [
+        ["ev-1", "reminder", "First due", 10_000],
+        ["ev-2", "reminder", "Second due", 20_000],
+        ["ev-3", "routine", "Third due", 30_000],
+        ["ev-4", "reminder", "Fourth due", 40_000],
+      ] as const)
+        yield* delivery.track({
+          orgId,
+          eventId: AvalonEventId.make(id),
+          kind,
+          agentId,
+          chatId,
+          widget: {
+            widgetId: AvalonWidgetId.make(`w-${id}`),
+            type: kind === "reminder" ? "avalon_reminder" : "avalon_routine",
+            state: { itemId: id, title: body, dueAt: at, status: "due" },
+          },
+          fallbackBody: body,
+          deadlineAt,
+        });
+
+      // Pause the org as soon as the first fallback settles, mid-scan.
+      yield* sql`CREATE TRIGGER stop_after_first AFTER UPDATE OF status ON avalon_lead_deliveries
+        WHEN NEW.org_id = 'org-mid-stop' AND NEW.status = 'fallback'
+        BEGIN
+          INSERT INTO avalon_org_state (org_id, paused, paused_at, paused_by)
+          VALUES ('org-mid-stop', 1, 120000, 'owner')
+          ON CONFLICT (org_id) DO UPDATE SET paused = 1, paused_at = 120000, paused_by = 'owner';
+        END`;
+
+      yield* delivery.settle(orgId);
+      const postedWhilePaused = yield* sql<{ body: string }>`SELECT body FROM avalon_messages
+        WHERE org_id = ${orgId} ORDER BY seq`;
+      assert.deepStrictEqual(
+        postedWhilePaused.map((row) => row.body),
+        ["First due"],
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT event_id AS id, status FROM avalon_lead_deliveries
+          WHERE org_id = ${orgId} ORDER BY event_id`,
+        [
+          { id: "ev-1", status: "fallback" },
+          { id: "ev-2", status: "pending" },
+          { id: "ev-3", status: "pending" },
+          { id: "ev-4", status: "pending" },
+        ],
+      );
+
+      // Resume: the remaining three settle in deadline order.
+      yield* sql`DROP TRIGGER stop_after_first`;
+      yield* sql`UPDATE avalon_org_state SET paused = 0, paused_at = NULL, paused_by = NULL
+        WHERE org_id = ${orgId}`;
+      yield* delivery.settle(orgId);
+      const postedAfterResume = yield* sql<{ body: string }>`SELECT body FROM avalon_messages
+        WHERE org_id = ${orgId} ORDER BY seq`;
+      assert.deepStrictEqual(
+        postedAfterResume.map((row) => row.body),
+        ["First due", "Second due", "Third due", "Fourth due"],
+      );
+    }).pipe(Effect.provide(fileLayer)),
 );
