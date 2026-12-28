@@ -1,9 +1,5 @@
 import { useMessages } from "gt-react-native";
 import { AVALON_AGENT_PAGE } from "@t3tools/client-runtime/avalon/avalonAgentPage";
-import {
-  AVALON_RETRY,
-  AVALON_CHECK_CONNECTION,
-} from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
@@ -54,7 +50,7 @@ import { View } from "react-native";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "../../components/ui/AppBar";
 import { AppText as Text } from "../../components/ui/AppText";
-import { Button } from "../../components/ui/Button";
+import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ListActionRow } from "../../components/ui/ListActionRow";
@@ -134,7 +130,6 @@ function AvalonLeadBody(props: {
   readonly orgId: AvalonOrgId;
   readonly agentId: string;
 }) {
-  const m = useMessages();
   const navigation = useNavigation();
   const { environmentId, orgId, agentId } = props;
   // The owner's list keeps their retired agents, so one still has details and a way back.
@@ -317,17 +312,10 @@ function AvalonLeadBody(props: {
               <AppActivityIndicator />
             </View>
           ) : held === null ? (
-            <EmptyState
-              variant="plain"
+            <AvalonLoadFailed
               title={AVALON_AGENT_PAGE.loadFailed}
-              detail={m(AVALON_CHECK_CONNECTION)}
-              action={
-                <Button
-                  tone="secondary"
-                  label={m(AVALON_RETRY)}
-                  onPress={() => appAtomRegistry.refresh(atom)}
-                />
-              }
+              cause={result}
+              onRetry={() => appAtomRegistry.refresh(atom)}
             />
           ) : (
             <EmptyState
