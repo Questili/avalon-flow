@@ -126,7 +126,14 @@ kinds:
           start: "1",
         }
       # What its page said when it went out. The page itself always prints with the company as it was then:
-      # these are for a credit note made of it later.
+      # these are for a credit note made of it later, and for keeping a sent invoice unchanged when a client moves.
+      customer_pays_tax:
+        { words: Client pays tax when issued, type: choice, of: ["yes", "no"], auto: true }
+      issued_to_name: { words: Billed to when issued, type: text, auto: true, tell: true }
+      issued_to_address:
+        { words: Billing address when issued, type: text, long: true, auto: true, tell: true }
+      issued_to_tax_number: { words: Tax number when issued, type: text, auto: true, tell: true }
+      issued_to_place: { words: Place of supply when issued, type: text, auto: true, tell: true }
       headed: { words: Headed, type: text, auto: true }
       tax_called: { words: Tax charged as, type: text, auto: true }
       half_tax_called: { words: Second half charged as, type: text, auto: true }
@@ -149,17 +156,18 @@ kinds:
         asks: [issued]
         tap: true
         sets:
-          bill_to_name: billed_name
-          bill_to_address: billed_address
-          bill_to_tax_number: billed_tax_number
-          bill_to_place: billed_place
+          issued_to_name: billed_name
+          issued_to_address: billed_address
+          issued_to_tax_number: billed_tax_number
+          issued_to_place: billed_place
           registered: is_registered
           tax_parts: "if(splits_here = 'yes', 2, 1)"
-          headed: heading_now
           tax_called: tax_name_now
           half_tax_called: company.state_tax_name
           second_tax_called: company.second_tax_name
+          customer_pays_tax: pays_own_tax
           noted: note_now
+          headed: heading_now
         only_if:
           may_charge_tax:
             {
@@ -248,17 +256,17 @@ kinds:
         }
       overdue: "if(status = 'overdue', owed, 0)"
       days_late: "if(status = 'overdue', days(due_on, today), 0)"
-      same_state: "if(blank(bill_to_place) or blank(company.state), 'no', if(bill_to_place = company.state, 'yes', 'no'))"
+      same_state: "if(blank(company.state), 'no', if(blank(customer_pays_tax), if(stage = 'draft', if(not blank(billed_place) and billed_place = company.state, 'yes', 'no'), if(not blank(bill_to_place) and bill_to_place = company.state, 'yes', 'no')), if(not blank(issued_to_place) and issued_to_place = company.state, 'yes', 'no')))"
       splits_here: "if(blank(billed_place) or blank(company.state) or blank(company.state_tax_name), 'no', if(billed_place = company.state, 'yes', 'no'))"
       in_halves: "if(stage = 'draft', splits_here, if(tax_parts = 2, 'yes', 'no'))"
-      billed_place: "if(not blank(bill_to_place), bill_to_place, if(blank(state_of(bill_to_tax_number)), client.place, state_of(bill_to_tax_number)))"
+      billed_place: "if(blank(customer_pays_tax), if(not blank(bill_to_place), bill_to_place, if(blank(state_of(bill_to_tax_number)), client.place, state_of(bill_to_tax_number))), issued_to_place)"
       # Only where a sale within a state is taxed in two halves does it matter which country a place is in.
       abroad: "if(blank(billed_place) or blank(company.state_tax_name), 'no', if(blank(state_of(billed_place)), 'yes', 'no'))"
       is_registered: "if(not blank(registered), registered, if(blank(company.state_tax_name) or not blank(company.tax_number), company.tax_registered, 'no'))"
-      pays_own_tax: "if(blank(client.accounts_for_tax), 'no', client.accounts_for_tax)"
-      billed_name: "if(blank(bill_to_name), client.name, bill_to_name)"
-      billed_address: "if(blank(bill_to_address), client.address, bill_to_address)"
-      billed_tax_number: "if(not blank(bill_to_tax_number), bill_to_tax_number, if(blank(client.gstin), client.tax_number, client.gstin))"
+      pays_own_tax: "if(not blank(customer_pays_tax), customer_pays_tax, if(not blank(headed) and not blank(noted) and noted = company.customer_pays_note, 'yes', if(not blank(headed) and tax > 0, 'no', if(blank(client.accounts_for_tax), 'no', client.accounts_for_tax))))"
+      billed_name: "if(blank(customer_pays_tax), if(blank(bill_to_name), client.name, bill_to_name), issued_to_name)"
+      billed_address: "if(blank(customer_pays_tax), if(blank(bill_to_address), client.address, bill_to_address), issued_to_address)"
+      billed_tax_number: "if(blank(customer_pays_tax), if(not blank(bill_to_tax_number), bill_to_tax_number, if(blank(client.gstin), client.tax_number, client.gstin)), issued_to_tax_number)"
       billed_tax_label: "if(abroad = 'yes' or blank(company.tax_id_name), 'Tax number', company.tax_id_name)"
       heading_now: "if(is_registered = 'no', 'Invoice', if(tax = 0 and abroad = 'no' and pays_own_tax = 'no', company.untaxed_invoice_name, company.invoice_name))"
       document: "if(blank(headed), heading_now, headed)"
@@ -514,7 +522,7 @@ kinds:
       billed_tax_number: "invoice.billed_tax_number"
       billed_tax_label: "invoice.billed_tax_label"
       invoice_day: "invoice.issued"
-      place: "invoice.bill_to_place"
+      place: "if(blank(invoice.customer_pays_tax), invoice.bill_to_place, invoice.issued_to_place)"
       in_halves: "invoice.in_halves"
       one_rate: "invoice.one_rate"
       one_second_rate: "invoice.one_second_rate"
@@ -1029,6 +1037,10 @@ roles:
             bill_to_tax_number,
             bill_to_place,
             bill_to_email,
+            issued_to_name,
+            issued_to_address,
+            issued_to_tax_number,
+            issued_to_place,
             looks_after,
             file,
             typed_total,
@@ -2415,7 +2427,7 @@ examples:
           with:
             { invoice: inv, how: from advance, advance: ahead, amount: 30000, paid_on: 2026-12-15 },
         }
-      - { expect: { inv.owed: 70000, tax_withheld: 0, received: 30000 } }
+      - { expect: { inv.owed: 70000, tax_withheld: 0, received: 30000, ahead.times_used: 1 } }
       - { refuse: { add: receipts, with: { payment: used } }, because: real_money }
       - {
           add: payments,
@@ -2931,6 +2943,7 @@ examples:
               old.half_tax_name: UTGST,
               old.second_tax_name: Cess,
               old.tax_note: Charged in Karnataka,
+              old.pays_own_tax: "no",
               old.first_tax: 90,
             },
         }
@@ -3242,6 +3255,8 @@ examples:
       - { add: clients, as: abroad, with: { name: Harbour, tax_percent: 0, second_tax_percent: 0 } }
       - { add: invoices, as: a, with: { what: Shop signs } }
       - { add: lines, as: signs, with: { invoice: a, what: Signs, qty: 1, rate: 100 } }
+      - { add: invoices, as: other, with: { what: Other signs } }
+      - { add: lines, with: { invoice: other, what: Extra, qty: 1, rate: 200 } }
       - {
           expect:
             {
@@ -3602,3 +3617,179 @@ examples:
         }
       - { move: jan, by: issue, with: { issued: 2027-01-31 }, as: feb }
       - { expect: { feb.stage: draft, feb.due: 2027-02-28, feb.total: 100, feb.number: null } }
+  - say: A sent invoice keeps its billed details, blanks and reverse-charge status when a client changes, while the next repeating draft follows the client.
+    today: 2027-01-31
+    me: rhea
+    company:
+      {
+        country: IN,
+        state: Karnataka,
+        state_tax_name: SGST,
+        tax_name: GST,
+        tax_number: 29AAAAA1111A1Z5,
+        tax_registered: "yes",
+        tax_rate: 18,
+      }
+    steps:
+      - {
+          add: clients,
+          as: kaveri,
+          with:
+            {
+              name: Kaveri Foods,
+              address: Old Road,
+              gstin: 29BBBBB2222B1Z5,
+              place_of_supply: Karnataka,
+            },
+        }
+      - { add: clients, as: bare, with: { name: Bare Co } }
+      - {
+          add: clients,
+          as: rc,
+          with: { name: Freight Desk, accounts_for_tax: "yes", place_of_supply: Karnataka },
+        }
+      - { add: projects, as: proj, with: { name: Website, client: kaveri } }
+      - {
+          add: invoices,
+          as: jan,
+          with:
+            {
+              client: kaveri,
+              what: Retainer,
+              typed_total: 1180,
+              due: 2027-01-31,
+              repeat_every: month,
+            },
+        }
+      - { move: jan, by: issue, with: { issued: 2027-01-31 }, as: feb }
+      - {
+          add: invoices,
+          as: blank_inv,
+          with: { client: bare, what: Exempt, typed_total: 500, tax_percent: 0 },
+        }
+      - { move: blank_inv, by: issue, with: { issued: 2027-01-31 } }
+      - { add: credit_notes, as: blank_cn, with: { invoice: blank_inv, amount: 100 } }
+      - { move: blank_cn, by: issue, with: { issued: 2027-01-31 } }
+      - {
+          add: invoices,
+          as: walkin,
+          with: { what: Counter sale, typed_total: 200, tax_percent: 0 },
+        }
+      - { move: walkin, by: issue, with: { issued: 2027-01-31 } }
+      - { move: walkin, by: file_under, with: { project: proj } }
+      - {
+          add: invoices,
+          as: rc_inv,
+          with: { client: rc, what: Haulage, typed_total: 1000, tax_percent: 0 },
+        }
+      - { move: rc_inv, by: issue, with: { issued: 2027-01-31 } }
+      - {
+          edit: kaveri,
+          with:
+            {
+              name: Kaveri Kitchens,
+              address: New Street,
+              gstin: 27CCCCC3333C1Z5,
+              place_of_supply: Maharashtra,
+              accounts_for_tax: "yes",
+            },
+        }
+      - {
+          edit: bare,
+          with: { address: Later St, gstin: 27DDDDD4444D1Z5, place_of_supply: Maharashtra },
+        }
+      - { edit: rc, with: { accounts_for_tax: "no" } }
+      - {
+          expect:
+            {
+              jan.billed_name: Kaveri Foods,
+              jan.billed_address: Old Road,
+              jan.billed_tax_number: 29BBBBB2222B1Z5,
+              jan.billed_place: Karnataka,
+              jan.same_state: "yes",
+              jan.pays_own_tax: "no",
+              jan.reverse_charge: "No",
+              feb.billed_name: Kaveri Kitchens,
+              feb.billed_address: New Street,
+              feb.billed_tax_number: 27CCCCC3333C1Z5,
+              feb.billed_place: Maharashtra,
+              feb.same_state: "no",
+              feb.pays_own_tax: "yes",
+              blank_inv.billed_address: null,
+              blank_inv.billed_tax_number: null,
+              blank_inv.billed_place: null,
+              blank_inv.same_state: "no",
+              blank_cn.place: null,
+              walkin.billed_name: null,
+              walkin.billed_address: null,
+              rc_inv.pays_own_tax: "yes",
+              rc_inv.reverse_charge: "Yes",
+            },
+        }
+      - { add: credit_notes, as: cn, with: { invoice: jan, amount: 118 } }
+      - { edit: feb, with: { bill_to_place: Gujarat } }
+      - { add: credit_notes, as: draft_cn, with: { invoice: feb, amount: 100 } }
+      - {
+          add: invoices,
+          as: new_custom_rc,
+          with:
+            {
+              client: rc,
+              what: Custom note new,
+              typed_total: 1000,
+              tax_percent: 0,
+              customer_pays_tax: "yes",
+              headed: Tax invoice,
+              noted: Customer remits GST.,
+            },
+        }
+      - {
+          add: invoices,
+          as: old_stock_rc,
+          with:
+            {
+              client: rc,
+              what: Old stock RC,
+              typed_total: 1000,
+              tax_percent: 0,
+              headed: Tax invoice,
+              noted: "Reverse charge: the customer accounts for the tax.",
+            },
+        }
+      - {
+          add: invoices,
+          as: old_taxed,
+          with:
+            {
+              client: kaveri,
+              what: Old taxed,
+              typed_total: 1180,
+              tax_percent: 18,
+              headed: Tax invoice,
+              noted: "",
+            },
+        }
+      - {
+          add: invoices,
+          as: old_custom_rc,
+          with:
+            {
+              client: kaveri,
+              what: Old custom RC,
+              typed_total: 1000,
+              tax_percent: 0,
+              headed: Tax invoice,
+              noted: Customer remits GST.,
+            },
+        }
+      - {
+          expect:
+            {
+              cn.place: Karnataka,
+              draft_cn.place: Gujarat,
+              new_custom_rc.pays_own_tax: "yes",
+              old_stock_rc.pays_own_tax: "yes",
+              old_taxed.pays_own_tax: "no",
+              old_custom_rc.pays_own_tax: "yes",
+            },
+        }

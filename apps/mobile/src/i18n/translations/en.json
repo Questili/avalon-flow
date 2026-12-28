@@ -9754,5 +9754,6 @@
   "cb3ec659867f3230": ["More in ", ["space"]],
   "318bf9ff411ecb99": "All changes",
   "fb6e2a5626ec1b1f": "All totals",
-  "115d10c39ed0e5e3": "Payments in now lists and totals only money received."
+  "115d10c39ed0e5e3": "Payments in now lists and totals only money received.",
+  "ab2ed1fcef92a6a9": "Repeating invoices follow the client's current details while sent invoices keep what went out. Clear old details on any repeat draft already waiting."
 }

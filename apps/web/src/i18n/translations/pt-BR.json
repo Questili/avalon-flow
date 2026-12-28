@@ -15198,5 +15198,6 @@
   "17d481737724cbf0": "Rotinas agendadas",
   "2ba3fc9195c907cd": "Os check-ins enviam uma mensagem a você toda manhã ou toda semana sem você precisar pedir.",
   "89fbcaca4b63be36": "Configurar check-in da manhã",
-  "115d10c39ed0e5e3": "Pagamentos recebidos agora lista e soma apenas o dinheiro efetivamente recebido."
+  "115d10c39ed0e5e3": "Pagamentos recebidos agora lista e soma apenas o dinheiro efetivamente recebido.",
+  "ab2ed1fcef92a6a9": "Faturas recorrentes seguem os dados atuais do cliente enquanto as enviadas mantêm o que saiu. Limpe os dados antigos em qualquer rascunho recorrente já aguardando."
 }

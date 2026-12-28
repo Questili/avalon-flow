@@ -169,6 +169,27 @@ export const mentioned = (c: C, rows: ReadonlyArray<RawRow>) => {
   return { records, people, files };
 };
 
+const drawn = new WeakMap<C, ReadonlySet<string>>();
+
+/** Every word this Space's pages are drawn from, so a field no page names can be told apart. */
+const drawnWords = (c: C): ReadonlySet<string> => {
+  const known = drawn.get(c);
+  if (known) return known;
+  const words = new Set<string>();
+  const walk = (part: unknown): void => {
+    if (typeof part === "string") for (const word of part.match(/\w+/g) ?? []) words.add(word);
+    else if (Array.isArray(part)) part.forEach(walk);
+    else if (part !== null && typeof part === "object") Object.values(part).forEach(walk);
+  };
+  walk(c.def.screens);
+  drawn.set(c, words);
+  return words;
+};
+
+/** Whether an auto-filled field is explicitly shown on confirmation cards and in History. */
+export const shownAuto = (c: C, field: Pick<CKind["fields"][string], "name" | "d">): boolean =>
+  field.d.tell === true || drawnWords(c).has(field.name);
+
 /** Resolves `{ minor, currency }` parts for a money cell, using home currency for `currency: home` fields. */
 const moneyAmounts = (
   type: Extract<T, { t: "money" }>,

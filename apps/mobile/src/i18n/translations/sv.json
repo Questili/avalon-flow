@@ -10012,5 +10012,6 @@
   "cb3ec659867f3230": ["Mer i ", ["space"]],
   "318bf9ff411ecb99": "Alla ändringar",
   "fb6e2a5626ec1b1f": "Alla summor",
-  "115d10c39ed0e5e3": "Inbetalningar visar och summerar nu bara pengar som faktiskt har kommit in."
+  "115d10c39ed0e5e3": "Inbetalningar visar och summerar nu bara pengar som faktiskt har kommit in.",
+  "ab2ed1fcef92a6a9": "Återkommande fakturor följer kundens aktuella uppgifter medan skickade fakturor behåller det som skickades. Rensa gamla uppgifter i återkommande utkast som redan väntar."
 }

@@ -160,7 +160,12 @@ examples:
           with: { invoice: inv, how: tax withheld, amount: 100, paid_on: 2026-12-10 },
         }
       - { add: payments, with: { invoice: inv, how: refund, amount: 50, paid_on: 2026-12-12 } }
-      - { add: advances, with: { client: kaveri, amount: 300, paid_on: 2026-12-15 } }
+      - { add: advances, as: ahead, with: { client: kaveri, amount: 300, paid_on: 2026-12-15 } }
+      - {
+          add: payments,
+          with:
+            { invoice: inv, advance: ahead, how: from advance, amount: 50, paid_on: 2026-12-16 },
+        }
       - {
           add: other_income,
           as: gift,

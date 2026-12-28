@@ -17,6 +17,7 @@ import {
   formatMoneyValue,
   isLong,
   PRIVATE,
+  shownAuto,
   stageLabels,
   titleOf,
   typeIn,
@@ -269,23 +270,6 @@ const isLongDiff = (
   (from !== null && (from.length > 80 || from.includes("\n"))) ||
   (to !== null && (to.length > 80 || to.includes("\n")));
 
-const drawn = new WeakMap<C, ReadonlySet<string>>();
-
-/** Every word this Space's pages are drawn from, so a field no page names can be told apart. */
-const drawnWords = (c: C): ReadonlySet<string> => {
-  const known = drawn.get(c);
-  if (known) return known;
-  const words = new Set<string>();
-  const walk = (part: unknown): void => {
-    if (typeof part === "string") for (const word of part.match(/\w+/g) ?? []) words.add(word);
-    else if (Array.isArray(part)) part.forEach(walk);
-    else if (part !== null && typeof part === "object") Object.values(part).forEach(walk);
-  };
-  walk(c.def.screens);
-  drawn.set(c, words);
-  return words;
-};
-
 /**
  * Formats one logged change for a specific viewer. Returns undefined when the change only touched
  * fields this viewer can't see (so it is neither shown nor counted).
@@ -330,9 +314,10 @@ export const buildHistoryEntry = (input: {
     });
   }
   // What the app notes for itself and no page shows only confuses beside what a person did.
-  const told = all.filter(
-    (one) => !kind?.fields[one.field]?.d.auto || drawnWords(c).has(one.field),
-  );
+  const told = all.filter((one) => {
+    const field = kind?.fields[one.field];
+    return !field?.d.auto || shownAuto(c, field);
+  });
   const changes = told.length > 0 ? told : all;
 
   /** Its page and the line itself already say what was added, and to what. */

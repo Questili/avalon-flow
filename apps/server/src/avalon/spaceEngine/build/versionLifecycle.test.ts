@@ -26,6 +26,7 @@ import { parse as parseYaml, parseDocument, type YAMLSeq } from "yaml";
 import { ServerConfig } from "../../../config.ts";
 import * as AvalonPersistence from "../../persistence/AvalonPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
+import { setProfile } from "../../work/companyProfile.ts";
 import { ENGINE_ID } from "../checker/engineId.ts";
 import { compileSources } from "../company.ts";
 import { brokenStories } from "../examples.ts";
@@ -220,6 +221,14 @@ examples:
       - {add: visits, as: mill, with: {place: Mill, floor: 2}}
       - {expect: {mill.floor: 2}}
 `;
+
+const onDisk = SpaceEngine.layer.pipe(
+  Layer.provideMerge(SpaceRecords.layer),
+  Layer.provideMerge(AvalonPersistence.layer),
+  Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })),
+  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-space-version-" })),
+  Layer.provideMerge(NodeServices.layer),
+);
 
 const layer = SpaceEngine.layer.pipe(
   Layer.provideMerge(SpaceRecords.layer),
@@ -2328,4 +2337,236 @@ it.effect("what an owner put back to an older wording is named on the card", () 
     const { card } = yield* build.askToPublish(rhea, "spending");
     assert.include(card.lines.join(" "), "Replaces what may be your own change: “All expenses”.");
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "Invoices keeps old sent invoices and credit notes intact after upgrading, freezes blanks and reverse charge, and shows project leads issued details",
+  () =>
+    Effect.gen(function* () {
+      const { store, build, seedLive, runCheck, act } = yield* setup(passCheck);
+      const space = "invoices";
+      const owner = { id: "rhea", owner: true, roles: [] };
+      const lead = { id: "meera", owner: false, roles: ["project_lead"] };
+      const prior: Readonly<Record<string, string>> = {
+        bank: "before/bank.1",
+        invoices: "before/invoices.3",
+        overview: "before/overview.1",
+        plans: "before/plans.1",
+        spending: "before/spending.2",
+      };
+      yield* seedLive(
+        STARTERS.map((s) => ({
+          space: s,
+          version: 1,
+          body: bodyOf(prior[s] ?? s),
+        })),
+      );
+      yield* setProfile(
+        orgId,
+        { _tag: "person", personId: rhea.personId },
+        {
+          country: "IN",
+          gstin: "29AAAAA1111A1Z5",
+          placeOfSupply: "Karnataka",
+          homeCurrency: "INR",
+          tax: { name: "GST", rate: "18", pricesInclude: false },
+        },
+        undefined,
+      );
+      const before = yield* act("rhea", [
+        {
+          do: "add",
+          kind: "clients",
+          as: "c",
+          with: {
+            name: "Kaveri Foods",
+            address: "Old Road",
+            gstin: "29BBBBB2222B1Z5",
+            place_of_supply: "Karnataka",
+          },
+        },
+        { do: "add", kind: "clients", as: "bare", with: { name: "Bare Co" } },
+        {
+          do: "add",
+          kind: "clients",
+          as: "rc",
+          with: { name: "Freight Desk", accounts_for_tax: "yes", place_of_supply: "Karnataka" },
+        },
+        {
+          do: "add",
+          kind: "projects",
+          as: "proj",
+          with: { name: "Retainer work", client: "$c", lead: "meera", people: ["meera"] },
+        },
+        {
+          do: "add",
+          kind: "invoices",
+          as: "oldInv",
+          with: { what: "Old work", client: "$c", typed_total: 118_000, tax_percent: 18 },
+        },
+        { do: "move", id: "$oldInv", by: "issue", with: { issued: "2026-12-01" } },
+        {
+          do: "add",
+          kind: "invoices",
+          as: "oldBare",
+          with: { what: "Old exempt", client: "$bare", typed_total: 50_000, tax_percent: 0 },
+        },
+        { do: "move", id: "$oldBare", by: "issue", with: { issued: "2026-12-01" } },
+        {
+          do: "add",
+          kind: "credit_notes",
+          as: "oldCn",
+          with: { invoice: "$oldBare", amount: 10_000 },
+        },
+        { do: "move", id: "$oldCn", by: "issue", with: { issued: "2026-12-02" } },
+        {
+          do: "add",
+          kind: "invoices",
+          as: "oldRc",
+          with: { what: "Old freight", client: "$rc", typed_total: 100_000, tax_percent: 0 },
+        },
+        { do: "move", id: "$oldRc", by: "issue", with: { issued: "2026-12-01" } },
+      ]);
+      assert.strictEqual(before._tag, "done", JSON.stringify(before));
+      if (before._tag !== "done") return;
+      const idOf = (alias: string) => before.wrote.find((w) => w.as === alias)!.id;
+      const clientId = idOf("c");
+      const bareId = idOf("bare");
+      const rcId = idOf("rc");
+      const projId = idOf("proj");
+      const oldInvId = idOf("oldInv");
+      const oldCnId = idOf("oldCn");
+      const oldRcId = idOf("oldRc");
+
+      // Fill in Bare Co's place BEFORE upgrading: the old issued credit note had no place and must keep none.
+      assert.strictEqual(
+        (yield* act("rhea", [
+          {
+            do: "edit",
+            id: bareId,
+            with: { address: "Later St", gstin: "27DDDDD4444D1Z5", place_of_supply: "Maharashtra" },
+          },
+        ]))._tag,
+        "done",
+      );
+      assert.isNull((yield* store.record(orgId, owner, oldCnId))?.cells.place);
+
+      yield* build.takeNewer(rhea, { space });
+      yield* runCheck(space);
+      const { card } = yield* build.askToPublish(rhea, space);
+      yield* build.publish(rhea, { draftId: space, checkId: card.checkId });
+
+      // Old credit note keeps blank place after update; old reverse-charge invoice stays reverse charge if client changes.
+      assert.isNull((yield* store.record(orgId, owner, oldCnId))?.cells.place);
+      assert.strictEqual(
+        (yield* act("rhea", [{ do: "edit", id: rcId, with: { accounts_for_tax: "no" } }]))._tag,
+        "done",
+      );
+      assert.include((yield* store.record(orgId, owner, oldRcId))?.cells, {
+        pays_own_tax: "yes",
+        reverse_charge: "Yes",
+      });
+
+      // New repeating invoice + new invoice with blank address/tax number.
+      const added = yield* act("rhea", [
+        { do: "add", kind: "clients", as: "empty", with: { name: "Empty Co" } },
+        {
+          do: "add",
+          kind: "invoices",
+          as: "blankNew",
+          with: { what: "No details", client: "$empty", typed_total: 40_000, tax_percent: 0 },
+        },
+        { do: "move", id: "$blankNew", by: "issue", with: { issued: "2027-01-31" } },
+        {
+          do: "add",
+          kind: "invoices",
+          as: "jan",
+          with: {
+            what: "Retainer",
+            client: clientId,
+            project: projId,
+            typed_total: 118_000,
+            tax_percent: 18,
+            due: "2027-01-31",
+            repeat_every: "month",
+          },
+        },
+        { do: "move", id: "$jan", by: "issue", with: { issued: "2027-01-31" } },
+      ]);
+      assert.strictEqual(added._tag, "done", JSON.stringify(added));
+      if (added._tag !== "done") return;
+      const emptyId = added.wrote.find((w) => w.as === "empty")!.id;
+      const blankNewId = added.wrote.find((w) => w.as === "blankNew")!.id;
+      const janId = added.wrote.find((w) => w.as === "jan")!.id;
+      const febId = added.wrote.find(
+        (w) => w.kind === "invoices" && w.id !== janId && w.id !== blankNewId,
+      )!.id;
+
+      // Move Kaveri and turn on reverse charge; fill in Empty Co's details later.
+      assert.strictEqual(
+        (yield* act("rhea", [
+          {
+            do: "edit",
+            id: clientId,
+            with: {
+              name: "Kaveri Kitchens",
+              address: "New Street",
+              gstin: "27CCCCC3333C1Z5",
+              place_of_supply: "Maharashtra",
+              accounts_for_tax: "yes",
+            },
+          },
+          {
+            do: "edit",
+            id: emptyId,
+            with: { address: "Added Rd", gstin: "27EEEEE5555E1Z5", place_of_supply: "Maharashtra" },
+          },
+        ]))._tag,
+        "done",
+      );
+
+      // Old sent invoice, new sent invoice, and blank-details sent invoice all stay frozen.
+      const oldRow = yield* store.record(orgId, owner, oldInvId);
+      const janRow = yield* store.record(orgId, owner, janId);
+      const febRow = yield* store.record(orgId, owner, febId);
+      const blankNewRow = yield* store.record(orgId, owner, blankNewId);
+      assert.include(oldRow?.cells, {
+        billed_name: "Kaveri Foods",
+        billed_address: "Old Road",
+        billed_tax_number: "29BBBBB2222B1Z5",
+        billed_place: "Karnataka",
+      });
+      assert.include(janRow?.cells, {
+        billed_name: "Kaveri Foods",
+        billed_address: "Old Road",
+        billed_tax_number: "29BBBBB2222B1Z5",
+        billed_place: "Karnataka",
+        same_state: "yes",
+        in_halves: "yes",
+        pays_own_tax: "no",
+        reverse_charge: "No",
+      });
+      assert.isNull(blankNewRow?.cells.billed_address);
+      assert.isNull(blankNewRow?.cells.billed_tax_number);
+      assert.isNull(blankNewRow?.cells.billed_place);
+      // Next repeat draft follows Kaveri's current details.
+      assert.isNull(febRow?.cells.bill_to_address);
+      assert.include(febRow?.cells, {
+        billed_name: "Kaveri Kitchens",
+        billed_address: "New Street",
+        billed_tax_number: "27CCCCC3333C1Z5",
+        billed_place: "Maharashtra",
+        same_state: "no",
+        in_halves: "no",
+        pays_own_tax: "yes",
+      });
+      // Project lead sees the four frozen issued_to_* fields on the project's issued invoice.
+      const leadRow = yield* store.record(orgId, lead, janId);
+      assert.include(leadRow?.cells, {
+        issued_to_name: "Kaveri Foods",
+        issued_to_address: "Old Road",
+        issued_to_tax_number: "29BBBBB2222B1Z5",
+        issued_to_place: "Karnataka",
+      });
+    }).pipe(Effect.provide(onDisk)),
 );

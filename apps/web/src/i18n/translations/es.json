@@ -15247,5 +15247,6 @@
   "17d481737724cbf0": "Rutinas programadas",
   "2ba3fc9195c907cd": "Los check-ins te escriben cada mañana o cada semana sin que tengas que pedirlo.",
   "89fbcaca4b63be36": "Configurar un check-in matutino",
-  "115d10c39ed0e5e3": "Pagos recibidos ahora muestra y suma solo el dinero que entró."
+  "115d10c39ed0e5e3": "Pagos recibidos ahora muestra y suma solo el dinero que entró.",
+  "ab2ed1fcef92a6a9": "Las facturas recurrentes usan los datos actuales del cliente mientras las enviadas conservan lo que salió. Borra los datos antiguos en cualquier borrador recurrente que ya esté esperando."
 }

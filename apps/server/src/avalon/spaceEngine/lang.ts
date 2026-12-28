@@ -121,6 +121,8 @@ export type FieldDef = {
   need_at?: string[];
   /** Filled by its start, a move or the app. No form asks for it. */
   auto?: boolean;
+  /** Shown on confirmation cards and in History even though it is auto-filled. */
+  tell?: boolean;
   /** The field this person was the last to change. The app writes it, however that field changed. */
   who_set?: string;
   /** What an agent writes in this field waits for a person's tap. */

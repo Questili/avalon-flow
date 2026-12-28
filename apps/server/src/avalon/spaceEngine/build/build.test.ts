@@ -2834,6 +2834,74 @@ it.effect("an act card shows a home-currency field on a foreign record in home c
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect(
+  "issuing an invoice shows nonblank saved billing details on the card and hides the tax flag",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const store = makeMemoryStore({
+        sources: starterSources(),
+        today: () => "2026-12-22",
+        home: "INR",
+      });
+      const on = makeSpaceBuild({
+        store,
+        drafts: memoryDrafts(),
+        engine: ENGINE_ID,
+        people: () => Effect.succeed([]),
+        check: () => Stream.empty,
+      });
+      const made = yield* store.act(
+        orgId,
+        { id: rhea, owner: true, roles: [] },
+        {
+          requestId: "seed-issue-card",
+          via: "test",
+          commands: [
+            {
+              do: "add",
+              kind: "clients",
+              as: "c",
+              with: {
+                name: "Kaveri Foods",
+                address: "Old Road",
+                tax_number: "TX2345",
+              },
+            },
+            {
+              do: "add",
+              kind: "invoices",
+              as: "inv",
+              with: { what: "Retainer", client: "$c", typed_total: 100_000, tax_percent: 0 },
+            },
+          ],
+        },
+      );
+      if (!("ok" in made)) throw new Error(JSON.stringify(made));
+      const inv = made.wrote.find((w) => w.as === "inv")!.id;
+      const card = yield* prepareActCard({
+        orgId,
+        askerId: rhea,
+        owner: true,
+        draw: {
+          agentId: lead,
+          wakeupId: "wake",
+          ceiling: "owner",
+          people: [rhea],
+          askers: [rhea],
+        },
+        commands: [{ do: "move", id: inv, by: "issue", with: { issued: "2026-12-22" } }],
+      }).pipe(Effect.provideService(SpaceBuildHost, on));
+      const shown = JSON.stringify(card.show);
+      assert.include(shown, "Kaveri Foods");
+      assert.include(shown, "Old Road");
+      assert.include(shown, "TX2345");
+      assert.notInclude(shown, "Place of supply");
+      assert.notInclude(shown, "Client pays tax");
+      assert.notInclude(shown, "Headed");
+    }).pipe(Effect.provide(layer)),
+);
+
 it.effect("a tap on a move is called off when a part or a linked record changed underneath", () =>
   Effect.gen(function* () {
     yield* seed;
