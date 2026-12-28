@@ -53,6 +53,8 @@ export interface AvalonFormContext extends AvalonNumberFormat {
   /** The currency was chosen or stored, not guessed, so another one typed here is a mistake. */
   readonly sure?: boolean | undefined;
   readonly m?: M | undefined;
+  /** Explicit edits made in the form; an optional Add field cleared here sends null instead of letting `start` refill it. */
+  readonly typed?: AvalonEngineDraft | undefined;
 }
 
 /** None until the company's country is chosen, which a form may be open through. */
@@ -518,8 +520,14 @@ export function avalonFormCommand(
       context,
     );
     if (!read.ok) problems[field.name] = read.problem;
-    // A new record's blank field is left to the definition's own start.
-    else if (read.value !== null || doable.id !== "add") fields[field.name] = read.value;
+    // An untouched blank field on a new record is left to the definition's own start; one cleared
+    // in `typed` sends null so the host does not restore its default.
+    else if (
+      read.value !== null ||
+      doable.id !== "add" ||
+      (context.typed !== undefined && Object.hasOwn(context.typed, field.name))
+    )
+      fields[field.name] = read.value;
   }
   if (Object.keys(problems).length > 0) return { ok: false, problems };
   const uploads = avalonDraftUploads(draft, Object.keys(fields));

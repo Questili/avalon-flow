@@ -160,7 +160,7 @@ export function EngineFormDialog(props: {
   /** Read and saved over: the record's count when someone else's save was shown here. */
   const [over, setOver] = useState<number | null>(null);
   const seen = row === undefined || over === null ? row : { ...row, rev: over };
-  const made = avalonFormCommand(can, draft, seen, { currency: props.currency, m, locale });
+  const made = avalonFormCommand(can, draft, seen, { currency: props.currency, m, locale, typed });
   const unseen = useAvalonEngineUnseen(host.target, can, draft, row?.id);
   const problems = tried && !made.ok ? made.problems : {};
   const shown = besideAmount(more ? [...parts.first, ...parts.later] : parts.first);
