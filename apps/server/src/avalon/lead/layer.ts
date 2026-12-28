@@ -281,7 +281,11 @@ const runner = Layer.effectDiscard(
       const routines = Context.getOption(context, Routines.AvalonRoutines);
       // The watch starts from before the catch-up, so no run it stops can end unseen.
       yield* watchPausedRuns(stop);
-      yield* stop.attach({ ...(yield* AvalonStop.makeFanOut(routines)), abort: runner.abort });
+      yield* stop.attach({
+        ...(yield* AvalonStop.makeFanOut(routines)),
+        abort: runner.abort,
+        steerMessageChange: runner.steerMessageChange,
+      });
       if (Option.isSome(routines) && Option.isSome(ownerTimeZone))
         yield* ownerTimeZone.value.attach(routines.value);
       if (Option.isSome(native) && Option.isSome(scheduled))

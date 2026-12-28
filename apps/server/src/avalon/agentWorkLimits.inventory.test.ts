@@ -30,6 +30,8 @@ const exceptions: Readonly<Record<string, string>> = {
   "connections/Google.ts": "UPLOAD_MAX",
   // SERIES_INSTANCE_MAX_PAGES bounds vendor /instances pagination on infinite series (fails closed to Confirm).
   "connections/MailProvider.ts": "SERIES_INSTANCE_MAX_PAGES",
+  // Thread ids a page cursor carries so the next page skips them: the cursor's size, not agent work.
+  "connections/Microsoft.ts": "THREAD_CURSOR_SEEN_MAX",
   // A scanned PDF's pages drawn in one read; the turn's allowance is the chat upload one.
   "connections/mailAttachmentRead.ts": "PAGES_PER_READ",
   "connections/ghTool.ts": "MAX_DOWNLOAD_BYTES",
@@ -47,6 +49,8 @@ const exceptions: Readonly<Record<string, string>> = {
   "files/otherDocuments.ts": "CAPS",
   // How much one turn's sandbox copies out: a host disk and memory bound, not agent work.
   "files/sandboxEntries.ts": "SANDBOX_MAX_FILES SANDBOX_MAX_BYTES",
+  // Which pictures a list row's tile is made from or sent whole: host memory and list weight.
+  "files/tile.ts": "SOURCE_MAX_BYTES ORIGINAL_MAX_BYTES ORIGINAL_MAX_EDGE",
   "files/zipParts.ts": "ZIP_CAPS",
   "gendocs/brand.ts": "LOGO_CAPS",
   "gendocs/compute.ts": "COMPUTE_BUDGET",
@@ -104,6 +108,9 @@ const exceptions: Readonly<Record<string, string>> = {
   // The page-drawing child's output buffer, sized from the turn's picture allowance: host memory.
   "lead/turn/pdfPageImages.ts": "MAX_WORKER_STDOUT_BYTES",
   "lead/turn/shellOutsideRead.ts": "MAX_NESTED_SHELLS",
+  // One voice note's decoded audio, and the chunks and boxes read to find it: host memory and
+  // parser guards. The agent is told a longer note has no transcript.
+  "lead/turn/content.ts": "VOICE_PCM_MAX_BYTES MAX_WAV_CHUNKS MAX_ISOBMFF_BOXES",
   "mcp/AvalonToolGate.ts": "TASK_LIMIT_REFUSAL",
   // Server-survival bounds on outside media fetching and caching, a per-viewer queue (never a
   // refusal) and the disk budget; not agent work.
@@ -144,6 +151,8 @@ const exceptions: Readonly<Record<string, string>> = {
   // How many reasons one answer carries and how far back it reads: answer size, not work.
   "agentReasons/agentRead.ts": "WHY_READ_CAP WHY_SEARCH_CAP MAX_HOURS",
   "bills/billCutterProtocol.ts": "MAX_BILL_BOXES TILE_MAX_PIXELS",
+  // Header segments walked in one JPEG before it is read as damaged: a parser guard, not agent work.
+  "bills/billPhotoForModel.ts": "MAX_JPEG_HEADER_SEGMENTS",
   "bills/billMail/billCatchUp.ts": "CATCH_UP_MAIL_LIMIT MAX_SAVED_SEARCHES",
   "bills/billMail/billMailReads.ts": "MAX_DUE MAX_PDFS",
   "docs/docBody.ts": "DOC_BODY_MAX",

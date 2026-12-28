@@ -45,6 +45,8 @@ import {
   type AvalonMessageRefInput,
   AvalonMessagesReactInput,
   AvalonMessagesSendInput,
+  AvalonMessagesEditInput,
+  AvalonMessagesDeleteInput,
   type AvalonMessagesRetryInput,
   avalonApprovalWidgetId,
   type AvalonActionId,
@@ -58,7 +60,7 @@ import {
   AvalonAgentIntent,
   AvalonAgentMessageBody,
   type AvalonAuthor,
-  type AvalonAgentId,
+  AvalonAgentId,
   type ThreadId,
   type NodeId,
   type AvalonChat,
@@ -127,7 +129,11 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { validateState } from "../widgets/registry.ts";
 import * as DeferralCard from "../widgets/deferralCard.ts";
-import { AvalonEventQueue } from "../lead/AvalonEventQueue.ts";
+import {
+  AvalonEventQueue,
+  handleDeletedMessageWakeups,
+  handleEditedMessageWakeups,
+} from "../lead/AvalonEventQueue.ts";
 import { cardTapFailureId } from "../lead/cardTapDeliveries.ts";
 import * as ChartCard from "../widgets/chartCard.ts";
 import * as VisualCard from "../widgets/visualCard.ts";
@@ -135,7 +141,12 @@ import * as CardPlans from "../widgets/cardPlans.ts";
 import * as Asks from "../questions/AvalonAsks.ts";
 import * as ChoiceCard from "../widgets/choiceCard.ts";
 import { TapAhead } from "./tapAhead.ts";
-import { answerByReply, askedForCard, questionForCard } from "../questions/openQuestions.ts";
+import {
+  answerByReply,
+  askedForCard,
+  questionForCard,
+  reopenAnsweredByDeletedReply,
+} from "../questions/openQuestions.ts";
 import { asPersonWaits, type AvalonDeferralGithubReader } from "../triggers/deferralGithub.ts";
 import { undoDeferral } from "../triggers/AvalonTriggerService.ts";
 import { START_AGAIN_ACTIONS } from "../triggers/deferrals.ts";
@@ -173,6 +184,7 @@ import {
 import {
   attachOutsideMedia,
   decideComposedPage,
+  recordMessageOutsideMedia,
   type OutsideMediaComposer,
 } from "../media/messageMedia.ts";
 import { makeInboxResume } from "./inboxResume.ts";
@@ -198,7 +210,7 @@ import { keptFileId } from "./attachmentIds.ts";
 import { keptReaderChat } from "./keptFiles.ts";
 import { AvalonIdentity, type AgentIdentity, type PersonIdentity } from "./AvalonIdentity.ts";
 import { finishPersonJoin, onPersonJoined } from "../lead/ChatSharing.ts";
-import { queueForMessage, showQueuedLine } from "../lead/queueForMessage.ts";
+import { answerersForMessage, queueForMessage, showQueuedLine } from "../lead/queueForMessage.ts";
 import {
   actorCanSeeChat,
   personCanReadChat,
@@ -453,6 +465,14 @@ export type AvalonChatServiceShape = {
     input: AvalonMessagesRetryInput,
   ) => Effect.Effect<void, ServiceError>;
   readonly send: (identity: Caller, input: SendInput) => Effect.Effect<AvalonMessage, ServiceError>;
+  readonly editMessage: (
+    caller: PersonCaller,
+    input: AvalonMessagesEditInput,
+  ) => Effect.Effect<AvalonMessage, ServiceError>;
+  readonly deleteMessage: (
+    caller: PersonCaller,
+    input: AvalonMessagesDeleteInput,
+  ) => Effect.Effect<AvalonMessage, ServiceError>;
   readonly markLapsedQuestion: (
     input: Parameters<Repository.AvalonChatRepository["Service"]["markLapsedQuestion"]>[0],
   ) => Effect.Effect<void, ServiceError>;
@@ -828,6 +848,9 @@ const decodeMessageId = Schema.decodeEffect(AvalonMessageId);
 const decodeWidgetId = Schema.decodeEffect(AvalonWidgetId);
 const decodeWaitingId = Schema.decodeEffect(AvalonWaitingId);
 const decodeSend = Schema.decodeEffect(AvalonMessagesSendInput);
+const decodeEdit = Schema.decodeEffect(AvalonMessagesEditInput);
+const decodeDelete = Schema.decodeEffect(AvalonMessagesDeleteInput);
+const encodeMentions = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(AvalonMemberId)));
 const decodeAgentSend = Schema.decodeEffect(
   Schema.Struct({
     ...AvalonMessagesSendInput.fields,
@@ -4726,6 +4749,7 @@ const make = Effect.gen(function* () {
                   event.type === "draft.updated" ||
                   (event.type === "message.changed" &&
                     event.message.withdrawn === undefined &&
+                    event.message.status !== "deleted" &&
                     !isDismissedSystemLine(event.message) &&
                     event.message.editedAt === null)
                 )
@@ -5166,6 +5190,362 @@ const make = Effect.gen(function* () {
         ),
       );
       return yield* enrich(posted);
+    }),
+    editMessage: Effect.fn("AvalonChatService.editMessage")(function* (caller, input) {
+      const request = yield* decodeEdit(input).pipe(Effect.mapError(() => invalidState));
+      const { orgId, message, aborted, steer, cancelledAgents } = yield* transaction(
+        Effect.gen(function* () {
+          const identity = yield* personFor(caller, request);
+          const member = yield* memberFor(identity, request.chatId);
+          yield* canWrite(identity, member);
+          const existing = yield* repo.getMessage({
+            orgId: identity.orgId,
+            messageId: request.messageId,
+          });
+          if (Option.isNone(existing) || existing.value.chatId !== request.chatId)
+            return yield* notFound;
+          const target = existing.value;
+          if (
+            target.author._tag !== "human" ||
+            target.author.personId !== identity.personId ||
+            target.kind !== "text" ||
+            target.widgetId !== null ||
+            target.askRef !== undefined ||
+            target.relay !== undefined ||
+            target.origin !== undefined
+          ) {
+            return yield* new AvalonChatError({
+              reason: "not_allowed",
+              message: "You can only edit your own messages.",
+            });
+          }
+          if (target.status !== "posted") {
+            return yield* new AvalonChatError({
+              reason: "invalid_state",
+              message: "Deleted messages can't be edited.",
+            });
+          }
+          if (target.body === request.body) {
+            return {
+              orgId: identity.orgId,
+              message: target,
+              aborted: [],
+              steer: [],
+              cancelledAgents: [],
+            };
+          }
+          const chat = yield* requireRecord(repo.getChat(member));
+          const beforeAnswerers =
+            chat.kind !== "direct" && Option.isSome(queue)
+              ? yield* answerersForMessage(target).pipe(
+                  Effect.provideService(SqlClient.SqlClient, sql),
+                )
+              : null;
+          const mentions =
+            chat.kind !== "direct"
+              ? yield* mentionsInChat(
+                  sql,
+                  identity.orgId,
+                  request.chatId,
+                  request.body,
+                  member.memberId,
+                ).pipe(
+                  Effect.mapError((error) =>
+                    SqlError.isSqlError(error)
+                      ? toPersistenceSqlError("AvalonChatService.editMentions")(error)
+                      : error,
+                  ),
+                )
+              : [];
+          const editedAt = yield* now;
+          const mentionsJson = yield* encodeMentions(mentions).pipe(
+            Effect.mapError(() => invalidState),
+          );
+          yield* sql`UPDATE avalon_messages
+            SET body = ${request.body}, edited_at = ${editedAt},
+              mentions_json = ${mentionsJson}
+            WHERE org_id = ${identity.orgId} AND chat_id = ${request.chatId}
+              AND message_id = ${request.messageId} AND status = 'posted'`.pipe(
+            Effect.mapError(toPersistenceSqlError("AvalonChatService.editMessage")),
+          );
+          yield* recordMessageOutsideMedia({
+            orgId: identity.orgId,
+            messageId: request.messageId,
+            authorKind: "human",
+            authorAgentId: null,
+            postingWakeupId: null,
+            clientMessageId: target.clientMessageId ? `send:${target.clientMessageId}` : null,
+            body: request.body,
+            replace: true,
+          }).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.mapError(toPersistenceSqlError("AvalonChatService.editOutsideMedia")),
+          );
+          const updated = yield* requireRecord(
+            repo.getMessage({ orgId: identity.orgId, messageId: request.messageId }),
+          );
+          const afterAnswerers =
+            chat.kind !== "direct" && Option.isSome(queue)
+              ? yield* answerersForMessage(updated).pipe(
+                  Effect.provideService(SqlClient.SqlClient, sql),
+                )
+              : null;
+          const retainedAgentIds =
+            afterAnswerers === null
+              ? undefined
+              : new Set(afterAnswerers.targets.map((a) => AvalonAgentId.make(a.agentId)));
+          const wakeups = yield* handleEditedMessageWakeups({
+            orgId: identity.orgId,
+            chatId: request.chatId,
+            messageId: request.messageId,
+            retainedAgentIds,
+          }).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.mapError(toPersistenceSqlError("AvalonChatService.editWakeups")),
+          );
+          if (afterAnswerers !== null && Option.isSome(queue)) {
+            const beforeSet = new Set(
+              (beforeAnswerers?.targets ?? []).map((a) => AvalonAgentId.make(a.agentId)),
+            );
+            const addedAgents = afterAnswerers.targets
+              .map((a) => AvalonAgentId.make(a.agentId))
+              .filter((agentId) => !beforeSet.has(agentId));
+            if (addedAgents.length > 0) {
+              // If an agent was previously removed on an earlier edit (queued or aborted) and is
+              // now re-mentioned, clear its expired row so `queueForMessage` can enqueue it cleanly.
+              yield* sql`DELETE FROM avalon_events
+                WHERE org_id = ${identity.orgId} AND agent_id IN ${sql.in(addedAgents)}
+                  AND state = 'expired' AND tag = 'chat.message'
+                  AND json_extract(json, '$.chatId') = ${request.chatId}
+                  AND json_extract(json, '$.messageId') = ${request.messageId}
+                  AND json_extract(json, '$._messageEditedRemoved') = 1`.pipe(
+                Effect.mapError(toPersistenceSqlError("AvalonChatService.editRequeueRemoved")),
+              );
+              const queuedAgents = yield* queueForMessage(updated, {
+                dailyTurns,
+                catchingUp: false,
+              }).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+                Effect.provideService(Repository.AvalonChatRepository, repo),
+                Effect.provideService(Hub.AvalonChatHub, hub),
+                Effect.provideService(AvalonEventQueue, queue.value),
+                Effect.mapError((error) =>
+                  SqlError.isSqlError(error)
+                    ? toPersistenceSqlError("AvalonChatService.editQueueForMessage")(error)
+                    : error,
+                ),
+              );
+              if (queuedAgents.length > 0) {
+                yield* floor.grantForEdit({ message: updated, agentIds: queuedAgents });
+              }
+              if (queuedAgents.length > 0 && Option.isSome(presence)) {
+                yield* sql.afterCommit(
+                  Effect.forEach(
+                    queuedAgents,
+                    (agentId) =>
+                      showQueuedLine(presence, identity.orgId, updated.chatId, agentId).pipe(
+                        Effect.provideService(SqlClient.SqlClient, sql),
+                      ),
+                    { discard: true },
+                  ),
+                );
+              }
+            }
+          }
+          yield* sql.afterCommit(
+            hub.publish({ type: "message.changed", orgId: identity.orgId, message: updated }),
+          );
+          return {
+            orgId: identity.orgId,
+            message: updated,
+            aborted: wakeups.aborted,
+            steer: wakeups.steer,
+            cancelledAgents: wakeups.cancelledAgents,
+          };
+        }),
+      );
+      if (Option.isSome(presence) && cancelledAgents.length > 0) {
+        for (const agentId of cancelledAgents) {
+          yield* syncQueued(presence.value, orgId, agentId).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Avalon could not sync queued presence after message edit", {
+                orgId,
+                agentId,
+                cause,
+              }),
+            ),
+          );
+        }
+      }
+      if (Option.isSome(stop)) {
+        if (aborted.length > 0) yield* stop.value.abortTurns(orgId, aborted);
+        if (steer.length > 0)
+          yield* stop.value.steerMessageChange(orgId, steer, {
+            chatId: request.chatId,
+            messageId: request.messageId,
+            kind: "edited",
+          });
+      }
+      return yield* attachOutsideMedia(orgId, [message]).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.map(([enriched]) => enriched ?? message),
+        Effect.orElseSucceed(() => message),
+      );
+    }),
+    deleteMessage: Effect.fn("AvalonChatService.deleteMessage")(function* (caller, input) {
+      const request = yield* decodeDelete(input).pipe(Effect.mapError(() => invalidState));
+      const { orgId, message, aborted, steer, cancelledAgents } = yield* transaction(
+        Effect.gen(function* () {
+          const identity = yield* personFor(caller, request);
+          const member = yield* memberFor(identity, request.chatId);
+          yield* canWrite(identity, member);
+          const existing = yield* repo.getMessage({
+            orgId: identity.orgId,
+            messageId: request.messageId,
+          });
+          if (Option.isNone(existing) || existing.value.chatId !== request.chatId)
+            return yield* notFound;
+          const target = existing.value;
+          if (
+            target.author._tag !== "human" ||
+            target.author.personId !== identity.personId ||
+            target.kind !== "text" ||
+            target.widgetId !== null ||
+            target.askRef !== undefined ||
+            target.relay !== undefined ||
+            target.origin !== undefined
+          ) {
+            return yield* new AvalonChatError({
+              reason: "not_allowed",
+              message: "You can only delete your own messages.",
+            });
+          }
+          if (target.status === "deleted") {
+            return {
+              orgId: identity.orgId,
+              message: target,
+              aborted: [],
+              steer: [],
+              cancelledAgents: [],
+            };
+          }
+          if (target.status !== "posted") {
+            return yield* new AvalonChatError({
+              reason: "not_allowed",
+              message: "You can only delete your own posted messages.",
+            });
+          }
+          const deletedAt = yield* now;
+          yield* sql`UPDATE avalon_messages
+            SET status = 'deleted', body = '', deleted_at = ${deletedAt},
+              mentions_json = '[]', attachments_json = NULL, refs_json = NULL, file_refs_json = NULL
+            WHERE org_id = ${identity.orgId} AND chat_id = ${request.chatId}
+              AND message_id = ${request.messageId} AND status = 'posted'`.pipe(
+            Effect.mapError(toPersistenceSqlError("AvalonChatService.deleteMessage")),
+          );
+          const wakeups = yield* handleDeletedMessageWakeups({
+            orgId: identity.orgId,
+            chatId: request.chatId,
+            messageId: request.messageId,
+          }).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.mapError(toPersistenceSqlError("AvalonChatService.deleteWakeups")),
+          );
+          const [actedEvent] = yield* sql`SELECT 1 FROM avalon_events
+            WHERE org_id = ${identity.orgId} AND tag = 'chat.message'
+              AND json_extract(json, '$.chatId') = ${request.chatId}
+              AND json_extract(json, '$.messageId') = ${request.messageId}
+              AND (state = 'done' OR replied_at IS NOT NULL)
+            LIMIT 1`.pipe(
+            Effect.mapError(toPersistenceSqlError("AvalonChatService.deleteActedCheck")),
+          );
+          let reopenedWaiting: ReadonlyArray<{ waitingId: string }> = [];
+          if (wakeups.steer.length === 0 && actedEvent === undefined) {
+            const reopenedMessageIds = yield* reopenAnsweredByDeletedReply({
+              orgId: identity.orgId,
+              chatId: request.chatId,
+              personId: identity.personId,
+              messageId: request.messageId,
+              messageSeq: target.seq,
+              body: target.body,
+              replyTo: target.replyTo,
+              createdAtMs: Date.parse(target.createdAt),
+            }).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.mapError(
+                toPersistenceSqlError("AvalonChatService.reopenDeletedAnswerQuestion"),
+              ),
+            );
+            if (reopenedMessageIds.length > 0) {
+              reopenedWaiting = yield* sql<{ waitingId: string }>`
+                UPDATE avalon_waiting
+                SET resolved_at = NULL, resolution = NULL
+                WHERE org_id = ${identity.orgId} AND person_id = ${identity.personId}
+                  AND chat_id = ${request.chatId}
+                  AND message_id IN ${sql.in(reopenedMessageIds)}
+                  AND reason = 'question' AND widget_id IS NULL
+                  AND resolved_at IS NOT NULL AND resolution = 'answered'
+                RETURNING waiting_id AS "waitingId"`.pipe(
+                Effect.mapError(
+                  toPersistenceSqlError("AvalonChatService.reopenDeletedAnswerWaiting"),
+                ),
+              );
+            }
+          }
+          const updated = yield* requireRecord(
+            repo.getMessage({ orgId: identity.orgId, messageId: request.messageId }),
+          );
+          yield* sql.afterCommit(
+            hub.publish({ type: "message.changed", orgId: identity.orgId, message: updated }),
+          );
+          for (const { waitingId } of reopenedWaiting) {
+            const item = yield* repo
+              .getWaiting({ orgId: identity.orgId, waitingId: AvalonWaitingId.make(waitingId) })
+              .pipe(Effect.orElseSucceed(() => Option.none()));
+            if (Option.isSome(item)) {
+              yield* sql.afterCommit(
+                hub.publish({
+                  type: "waiting.updated",
+                  orgId: identity.orgId,
+                  item: item.value,
+                }),
+              );
+            }
+          }
+          return {
+            orgId: identity.orgId,
+            message: updated,
+            aborted: wakeups.aborted,
+            steer: wakeups.steer,
+            cancelledAgents: wakeups.cancelledAgents,
+          };
+        }),
+      );
+      if (Option.isSome(presence) && cancelledAgents.length > 0) {
+        for (const agentId of cancelledAgents) {
+          yield* syncQueued(presence.value, orgId, agentId).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Avalon could not sync queued presence after message delete", {
+                orgId,
+                agentId,
+                cause,
+              }),
+            ),
+          );
+        }
+      }
+      if (Option.isSome(stop)) {
+        if (aborted.length > 0) yield* stop.value.abortTurns(orgId, aborted);
+        if (steer.length > 0)
+          yield* stop.value.steerMessageChange(orgId, steer, {
+            chatId: request.chatId,
+            messageId: request.messageId,
+            kind: "deleted",
+          });
+      }
+      return message;
     }),
     read: Effect.fn("AvalonChatService.read")(function* (identity, input) {
       const request = yield* decodeRead(input).pipe(Effect.mapError(() => invalidState));

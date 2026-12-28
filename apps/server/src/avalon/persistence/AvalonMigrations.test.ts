@@ -694,6 +694,7 @@ describe("Avalon migrations", () => {
       yield* sql`DROP INDEX avalon_message_wakeup_cards`;
       yield* sql`DROP INDEX idx_avalon_record_changes_wakeup`;
       yield* sql`DROP INDEX idx_avalon_messages_posting_wakeup`;
+      yield* sql`ALTER TABLE avalon_messages DROP COLUMN deleted_at`;
       yield* sql`ALTER TABLE avalon_messages DROP COLUMN posting_wakeup_id`;
       yield* undoWhy;
       yield* sql`ALTER TABLE avalon_messages DROP COLUMN group_manager_json`;

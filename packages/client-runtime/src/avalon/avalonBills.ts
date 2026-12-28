@@ -21,6 +21,7 @@ import {
   type AvalonSignedMoney,
   type AvalonWidget,
 } from "@t3tools/contracts";
+import { msg } from "gt-i18n";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
@@ -66,7 +67,8 @@ export const AVALON_BILLS = {
     checkDate: "Check the date",
     /** Every other figure was read; the date was left blank. */
     needsDate: "Needs its date",
-    duplicate: (key: string, title: string) => `Looks like ${key} ${title}`.trim(),
+    duplicate: (key: string, title: string) =>
+      `Looks like ${isUnkeptBill(key) ? "" : `${key} `}${title}`.trim(),
   } as const,
   field: {
     vendor: "Who was paid",
@@ -78,6 +80,7 @@ export const AVALON_BILLS = {
     paymentStatus: "Payment status",
   },
   action: {
+    keep: msg({ context: "verb, records this scanned bill as an expense" })`Keep`,
     addAnyway: "Add anyway",
     dismiss: "Dismiss",
     readAgain: "Read again",
@@ -145,6 +148,15 @@ export const AVALON_BILLS = {
   senderUnconfirmed: "Sender not confirmed by the mail server.",
 } as const;
 
+/** A possible duplicate's pill, and the heads of the two bills set side by side. */
+export const AVALON_BILL_COMPARE = {
+  possible: msg("Possible duplicate"),
+  thisBill: msg("This bill"),
+  anotherBill: msg("Another bill"),
+  same: msg("Same"),
+  different: msg("Different"),
+} as const;
+
 const dayOfYear = avalonWhenFormat("dateYear", { zone: "UTC" });
 const dayInYear = avalonWhenFormat("date");
 const dayWithYear = avalonWhenFormat("dateYear");
@@ -189,6 +201,7 @@ export const avalonBillAsFile = (file: { readonly name: string; readonly mimeTyp
 // One bill on the review list
 
 export type AvalonBillAction =
+  | "keep"
   | "addAnyway"
   | "dismiss"
   | "openDuplicate"
@@ -203,6 +216,25 @@ export interface AvalonBillField {
   readonly label: string;
   /** Null for a blank the reader left: shown empty, never filled in. */
   readonly value: string | null;
+}
+
+/** A duplicate beside the expense it looks like, one figure a line. */
+export interface AvalonBillCompare {
+  /** The recorded expense's key; null for another bill not kept yet, which has none to show. */
+  readonly key: string | null;
+  readonly rows: ReadonlyArray<{
+    readonly key: "vendor" | "amount" | "date";
+    readonly label: string;
+    readonly mine: string | null;
+    readonly other: string | null;
+    readonly same: boolean;
+  }>;
+}
+
+/** What one tap sends: the figures its row shows, and the host's mark of the read they came from. */
+export interface AvalonBillKeepNow {
+  readonly entered: AvalonBillRead;
+  readonly expect: string;
 }
 
 export interface AvalonBillRowView {
@@ -220,6 +252,14 @@ export interface AvalonBillRowView {
   readonly label: string;
   readonly tone: AvalonBillTone;
   readonly fields: ReadonlyArray<AvalonBillField>;
+  readonly vendor: string | null;
+  readonly amount: string | null;
+  /** Every other figure read, on one line under who was paid. */
+  readonly details: string;
+  /** Null when a person must look at the figures first. */
+  readonly keep: AvalonBillKeepNow | null;
+  /** Null when it is no duplicate, or an older host sent none of the other's figures. */
+  readonly compare: AvalonBillCompare | null;
   /** "No currency printed: read as INR" beside figures read in a currency Avalon assumed. */
   readonly currencyNote: string | null;
   readonly problem: string | null;
@@ -302,13 +342,15 @@ function avalonBillFields(
   ];
 }
 
-function actionsOf(row: AvalonBillRow): ReadonlyArray<AvalonBillAction> {
+function actionsOf(
+  row: AvalonBillRow,
+  keep: AvalonBillKeepNow | null,
+): ReadonlyArray<AvalonBillAction> {
   switch (row.state) {
     case "read":
-      // Not kept yet: its figures are looked over, then kept. Keep all leaves some to this.
-      return ["fix", "dismiss"];
+      return keep === null ? ["fix", "dismiss"] : ["keep", "fix", "dismiss"];
     case "duplicate":
-      return row.duplicateOf === undefined
+      return row.duplicateOf === undefined || isUnkeptBill(row.duplicateOf.key)
         ? ["addAnyway", "dismiss"]
         : ["addAnyway", "dismiss", "openDuplicate"];
     case "unreadable":
@@ -322,6 +364,57 @@ function actionsOf(row: AvalonBillRow): ReadonlyArray<AvalonBillAction> {
     case "reading":
       return [];
   }
+}
+
+/** The host names a bill nobody kept yet by its file, not by a record there is to open. */
+const isUnkeptBill = (key: string) => key.startsWith("bill:");
+
+/**
+ * What one tap keeps: a clean read the host says one tap may keep, with every figure the form asks
+ * for. An older host can't tell a tap from figures typed in, so there it goes through the form.
+ */
+function avalonBillKeepNow(row: AvalonBillRow): AvalonBillKeepNow | null {
+  const expect = row.keepRevision;
+  if (row.state !== "read" || expect === undefined || row.mail?.unconfirmed === true) return null;
+  const read = effectiveBill(row);
+  if (blank(read.currency) === null) return null;
+  const category = blank(read.category);
+  // The host writes figures with a point, whatever the reader's own locale.
+  const checked = avalonBillFixInput(
+    avalonBillFixStart(row, "", category === null ? [] : [category]),
+    "en",
+  );
+  return checked.ok ? { entered: checked.entered, expect } : null;
+}
+
+const dayText = (day: string | null | undefined) =>
+  day === null || day === undefined ? null : dayOfYear.format(new Date(`${day}T00:00:00Z`));
+
+function avalonBillCompare(row: AvalonBillRow): AvalonBillCompare | null {
+  const other = row.duplicateOf;
+  if (row.state !== "duplicate" || other === undefined) return null;
+  if (other.vendor === undefined && other.date === undefined && other.amount === undefined)
+    return null;
+  const read = effectiveBill(row);
+  const line = (key: "vendor" | "amount" | "date", mine: string | null, theirs: string | null) => ({
+    key,
+    label: AVALON_BILLS.field[key],
+    mine,
+    other: theirs,
+    same: mine !== null && mine.toLowerCase() === theirs?.toLowerCase(),
+  });
+  return {
+    key: isUnkeptBill(other.key) ? null : other.key,
+    rows: [
+      line("vendor", blank(read.vendor), blank(other.vendor)),
+      line(
+        "amount",
+        avalonBillAmountText(read.amount, read.currency),
+        other.amount === undefined ? null : avalonMoneyText(other.amount, true),
+      ),
+      line("date", dayText(blank(read.date)), dayText(other.date)),
+    ],
+  };
 }
 
 // The host's own words for a bill whose date alone was left blank, alone or before the agent's.
@@ -427,6 +520,14 @@ export function avalonBillRowView(
           : (row.problem ?? null);
   const vendor = fields.find((field) => field.key === "vendor")?.value ?? null;
   const amount = fields.find((field) => field.key === "amount")?.value ?? null;
+  const details = fields
+    .flatMap((field) =>
+      field.value === null || field.key === "vendor" || field.key === "amount"
+        ? []
+        : [field.key === "tax" ? `${field.label} ${field.value}` : field.value],
+    )
+    .join(" · ");
+  const keep = avalonBillKeepNow(row);
   const read = fields.flatMap((field) =>
     field.value === null ? [] : [`${field.label} ${field.value}`],
   );
@@ -458,9 +559,14 @@ export function avalonBillRowView(
     label,
     tone: TONE[row.state],
     fields,
+    vendor,
+    amount,
+    details,
+    keep,
+    compare: avalonBillCompare(row),
     currencyNote,
     problem,
-    actions: actionsOf(row),
+    actions: actionsOf(row, keep),
     expense: row.expense === undefined ? null : { key: row.expense.key, rev: row.expense.rev },
     duplicateOf: row.duplicateOf?.key ?? null,
     skipped: options.skipped?.get(row.sha256) ?? null,

@@ -27,6 +27,7 @@ import {
   createAvalonOutbox,
   AVALON_MESSAGE_MAX_LENGTH,
   AVALON_OUTBOX_STUCK_MS,
+  avalonMessageEdit,
   avalonOutboxRetractable,
   avalonPendingStatus,
   avalonUndelivered,
@@ -1615,5 +1616,19 @@ describe("avalonOutbox: tabs that share the file, and tries it makes on its own"
     });
     await outbox.settleUnseen(ENV, CHAT, new Set(), new Date("2026-11-08T09:01:00.000Z"));
     expect(locked).toBe(0);
+  });
+});
+
+it("saves an edit only when its words changed and fit", () => {
+  const edit = (draft: string) => avalonMessageEdit("Lunch at 2:30?", draft);
+  for (const draft of ["", "  \n", "Lunch at 2:30?", " Lunch at 2:30? "]) {
+    expect(edit(draft)).toMatchObject({ savable: false, tooLong: null });
+  }
+  expect(edit(" Lunch at 3? ")).toEqual({ words: "Lunch at 3?", savable: true, tooLong: null });
+  const most = "a".repeat(AVALON_MESSAGE_MAX_LENGTH);
+  expect(edit(`${most} `)).toMatchObject({ savable: true, tooLong: null });
+  expect(edit(`${most}a`)).toMatchObject({
+    savable: false,
+    tooLong: "Too long to send: 1,000,001 of 1,000,000 characters.",
   });
 });

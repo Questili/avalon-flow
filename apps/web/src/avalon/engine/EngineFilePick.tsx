@@ -18,9 +18,9 @@ import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Popover, PopoverPopup, PopoverTrigger } from "../../components/ui/popover";
 import { Spinner } from "../../components/ui/spinner";
+import { AvalonFileMark } from "../AvalonFileMark";
 import { avalonFiles, useAvalonFilesSearch } from "../useAvalonFiles";
 import type { AvalonWorkTarget } from "../useAvalonWork";
-import { EngineFileIcon } from "./EngineFileRow";
 
 /** A file already in the company's Files: the recent ones, or any found by name. */
 export function EngineFilePick(props: {
@@ -125,7 +125,7 @@ function Choices(props: Parameters<typeof EngineFilePick>[0]) {
                   className="flex min-h-10 w-full items-center gap-2.5 rounded-md px-2 py-1 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
                   onClick={() => props.onPick(part)}
                 >
-                  <EngineFileIcon icon={look.icon} />
+                  <AvalonFileMark size="record" icon={look.icon} />
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span dir="auto" className="line-clamp-2 text-sm text-foreground wrap-anywhere">
                       {item.name}

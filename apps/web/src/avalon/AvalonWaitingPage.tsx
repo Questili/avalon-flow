@@ -4,7 +4,12 @@ import {
   AVALON_READ_COPY,
   AVALON_RETRY,
 } from "@t3tools/client-runtime/avalon/avalonAnswers";
-import { AVALON_HOME } from "@t3tools/client-runtime/avalon/avalonHome";
+import {
+  AVALON_HOME,
+  AVALON_HOME_FILTERS,
+  avalonWaitingKind,
+  type AvalonHomeFilter,
+} from "@t3tools/client-runtime/avalon/avalonHome";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import {
   AVALON_THREAD_GROUP_COPY,
@@ -58,6 +63,7 @@ import { Spinner } from "../components/ui/spinner";
 import { ACTION_ICONS } from "./avalonActionIcons";
 import { getDocumentActivity, subscribeDocumentActivity } from "../lib/documentActivity";
 import { cn } from "../lib/utils";
+import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
 import { avalonBell } from "./avalonBellState";
@@ -68,6 +74,7 @@ import { avalonLazy, AvalonLazy } from "./AvalonLazy";
 import { AvalonLoadingLine } from "./AvalonPageLine";
 import { AvalonPhoneBellBack } from "./AvalonPhoneBell";
 import { useAvalonSignedOutHost } from "./avalonSignedOutHostState";
+import { AvalonNoticeMark } from "./AvalonNoticeMark";
 import { AvalonStandInLine } from "./AvalonStandInLine";
 import { avalonDeadEndCopy } from "./avalonTeammateMark";
 import { AvalonWaitsForFolds } from "./AvalonWaitsFor";
@@ -130,10 +137,14 @@ function useAvalonWaitingView(
   const spaceWaits = useAvalonOpenSpaceWaits(props);
   const mayRead = useAtomValue(avalonBell.listRead.permissionAtom(environmentId));
   const readNews = useAtomCommand(avalonBell.read, { reportFailure: false });
+  const [filter, setFilter] = useState<AvalonHomeFilter>("all");
+  const looking = useSyncExternalStore(subscribeDocumentActivity, readLooking);
   const home = useAvalonHome(avalonBell, mayRead ? props : null, {
     waits: spaceWaits,
-    // A window left open on Home reads nothing: what is read rings no phone.
-    looking: useSyncExternalStore(subscribeDocumentActivity, readLooking),
+    // A window left open on Home, or news filtered out of it, reads nothing: what is read rings
+    // no phone.
+    looking: looking && filter !== "needsYou",
+    newsAlone: filter === "news",
     online: avalonHostLink(host) === "connected",
     read: async (upTo, target) => {
       const result = await readNews({
@@ -178,6 +189,8 @@ function useAvalonWaitingView(
     state,
     reread,
     home,
+    filter,
+    setFilter,
     nowMs,
     statusNowMs,
     inPlace: inPlaceId === null ? null : waiting.find((item) => item.waitingId === inPlaceId),
@@ -285,6 +298,8 @@ function AvalonWaitingContent(props: {
     state,
     reread,
     home,
+    filter,
+    setFilter,
     nowMs,
     statusNowMs,
     setInPlace,
@@ -302,6 +317,10 @@ function AvalonWaitingContent(props: {
   if (state._tag !== "ready") return null;
   const hasNews = home.news.length > 0 || home.end !== "all";
   const empty = waitingTotal === 0 && orderedWaitsFor.length === 0 && !hasNews;
+  const showsNeeds = filter !== "news" && waitingTotal > 0;
+  const showsOthers = filter === "all" && orderedWaitsFor.length > 0;
+  const showsNews = filter !== "needsYou" && hasNews;
+  const filteredOut = !showsNeeds && !showsOthers && !showsNews;
 
   return (
     <>
@@ -331,9 +350,39 @@ function AvalonWaitingContent(props: {
         </Empty>
       ) : (
         <>
-          {waitingTotal > 0 ? (
+          <ToggleGroup
+            variant="segmented"
+            aria-label={m(AVALON_HOME.filter)}
+            value={[filter]}
+            onValueChange={([next]) => {
+              const picked = AVALON_HOME_FILTERS.find((one) => one.id === next);
+              if (picked !== undefined) setFilter(picked.id);
+            }}
+          >
+            {AVALON_HOME_FILTERS.map(({ id, label }) => (
+              <Toggle key={id} value={id}>
+                {m(label)}
+                {id === "needsYou" && waitingTotal > 0 ? (
+                  <span className="text-xs tabular-nums">{waitingTotal}</span>
+                ) : null}
+              </Toggle>
+            ))}
+          </ToggleGroup>
+          {filteredOut ? (
+            <Empty size="compact">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <CircleCheckIcon />
+                </EmptyMedia>
+                <EmptyTitle>
+                  {m(filter === "news" ? AVALON_HOME.noNews : AVALON_HOME.empty)}
+                </EmptyTitle>
+              </EmptyHeader>
+            </Empty>
+          ) : null}
+          {showsNeeds ? (
             <section aria-label={m(AVALON_HOME.needsYou)} className="flex flex-col gap-2">
-              {hasNews || orderedWaitsFor.length > 0 ? (
+              {showsNews || showsOthers ? (
                 <SpaceHeading className="px-1" title={m(AVALON_HOME.needsYou)} />
               ) : null}
               {waiting.length > 0 ? (
@@ -347,20 +396,23 @@ function AvalonWaitingContent(props: {
                     const hasWaitingAsk =
                       row.asking === null && item.ask !== undefined && item.widgetId !== null;
                     const body = (
-                      <div className="flex min-w-0 flex-1 flex-col gap-1">
-                        <span className="line-clamp-3 text-sm font-medium text-foreground">
-                          {row.title}
-                        </span>
-                        <span className="text-xs text-muted-foreground">{row.about}</span>
-                        {row.excerpt === null ? null : (
-                          <span className="line-clamp-4 whitespace-pre-line text-sm text-foreground">
-                            {row.excerpt}
+                      <>
+                        <AvalonNoticeMark kind={avalonWaitingKind(item)} />
+                        <div className="flex min-w-0 flex-1 flex-col gap-1">
+                          <span className="line-clamp-3 text-sm font-medium text-foreground">
+                            {row.title}
                           </span>
-                        )}
-                        {row.asking === null ? null : (
-                          <span className="text-xs text-muted-foreground">{row.asking}</span>
-                        )}
-                      </div>
+                          <span className="text-xs text-muted-foreground">{row.about}</span>
+                          {row.excerpt === null ? null : (
+                            <span className="line-clamp-4 whitespace-pre-line text-sm text-foreground">
+                              {row.excerpt}
+                            </span>
+                          )}
+                          {row.asking === null ? null : (
+                            <span className="text-xs text-muted-foreground">{row.asking}</span>
+                          )}
+                        </div>
+                      </>
                     );
                     return (
                       <li
@@ -453,7 +505,7 @@ function AvalonWaitingContent(props: {
               />
             </section>
           ) : null}
-          {orderedWaitsFor.length > 0 ? (
+          {showsOthers ? (
             <section className="flex flex-col gap-2">
               <SpaceHeading
                 className="px-1"
@@ -478,11 +530,11 @@ function AvalonWaitingContent(props: {
               </div>
             </section>
           ) : null}
-          {hasNews ? (
+          {showsNews ? (
             <AvalonHomeNews
               target={{ environmentId, orgId: props.orgId }}
               home={home}
-              titled={waitingTotal > 0 || orderedWaitsFor.length > 0}
+              titled={showsNeeds || showsOthers}
             />
           ) : null}
         </>

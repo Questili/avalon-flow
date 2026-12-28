@@ -19,6 +19,7 @@ import {
   avalonFileActions,
   avalonFileOwnersOnlySwitch,
   avalonFileRow,
+  avalonFileTilePath,
   avalonFilesChangedText,
   avalonFilesCrumbs,
   avalonFilesEmptyTrashDetail,
@@ -575,5 +576,38 @@ describe("a file's kind", () => {
     expect(kind({ name: "Notes.md", mimeType: "application/octet-stream" })).toBe("Document");
     expect(kind({ name: "Notes", mimeType: "text/markdown" })).toBe("Document");
     expect(kind({ name: "Notes.txt", mimeType: "text/plain" })).toBe("File");
+  });
+
+  it("tells sheets, documents, sound and video apart by type, then by ending", () => {
+    const icon = (name: string, mimeType?: string) =>
+      avalonFileRow(item({ name, mimeType }), names, now).icon;
+    expect(icon("Rows.csv", "application/vnd.ms-excel")).toBe("sheet");
+    expect(icon("Rows.xlsx", "application/octet-stream")).toBe("sheet");
+    expect(icon("Terms.docx")).toBe("doc");
+    expect(icon("Call.m4a")).toBe("audio");
+    expect(icon("Call", "audio/mpeg")).toBe("audio");
+    expect(icon("Tour.mov")).toBe("video");
+    // A type that says something else wins over a name.
+    expect(icon("Page.png", "text/html")).toBe("file");
+  });
+
+  it("asks for a tile only of a picture a row may draw", () => {
+    const path = (patch: Partial<AvalonFileItem>) =>
+      avalonFileTilePath("org" as never, item({ mimeType: "image/png", bytes: 10, ...patch }));
+    expect(path({ name: "Bill.png" })).toMatch(
+      /^\/api\/avalon\/files\/org\/.+\?avalonTile=256&v=.+$/,
+    );
+    // Replaced in place, a file keeps its id, name and type: its tile's address still moves on.
+    const [was, is] = ["2026-12-05T10:00:00.000Z", "2026-12-05T10:00:01.000Z"];
+    expect(path({ name: "Bill.png", changedAt: was })).toBe(
+      path({ name: "Bill.png", changedAt: was }),
+    );
+    expect(path({ name: "Bill.png", changedAt: is })).not.toBe(
+      path({ name: "Bill.png", changedAt: was }),
+    );
+    expect(path({ name: "Bill.png", bytes: 20 * 1024 * 1024 })).toBeNull();
+    expect(path({ name: "Mark.svg", mimeType: "image/svg+xml" })).toBeNull();
+    expect(path({ name: "Mark.svg" })).toBeNull();
+    expect(path({ name: "Notes.txt", mimeType: "text/plain" })).toBeNull();
   });
 });

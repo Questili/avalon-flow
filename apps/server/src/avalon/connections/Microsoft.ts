@@ -544,8 +544,49 @@ const calendarBase = (calendarId: string | undefined) =>
 const pageOr = (pageToken: string | undefined, first: string) =>
   pageToken === undefined ? { url: first, first: true } : { url: pageToken, first: false };
 
+/** Reads paginated Graph collections, failing on repeated links or page-cap truncation. */
+const pagedValues = Effect.fn("AvalonMicrosoft.pagedValues")(function* (
+  context: Pick<MailContext, "http" | "token">,
+  firstUrl: string,
+  request: Request = {},
+  maxPages = 10,
+) {
+  const items: Array<unknown> = [];
+  let url: string | null = firstUrl;
+  const seen = new Set<string>([firstUrl]);
+  for (let page = 0; page < maxPages && url !== null; page += 1) {
+    const answer = yield* api(
+      context,
+      url,
+      page === 0 ? request : request.prefer === undefined ? {} : { prefer: request.prefer },
+    );
+    items.push(...list(field(answer, "value")));
+    const next = nextPage(answer);
+    if (next === null) return items;
+    if (seen.has(next))
+      return yield* failure("protocol", "Outlook repeated a page while reading mail.");
+    if (page === maxPages - 1)
+      return yield* failure(
+        "protocol",
+        "Outlook returned more pages than Avalon Flow could read in one request.",
+      );
+    seen.add(next);
+    url = next;
+  }
+  return items;
+});
+
+const messageAttachments = (
+  context: Pick<MailContext, "http" | "token">,
+  messageUrl: string,
+  select: string,
+) =>
+  pagedValues(context, `${messageUrl}/attachments`, {
+    params: { $select: select, $top: "50" },
+  }).pipe(Effect.map((value) => ({ value })));
+
 const conversation = (context: MailContext, threadId: string, files: boolean) =>
-  api(context, `${GRAPH}/messages`, {
+  pagedValues(context, `${GRAPH}/messages`, {
     params: {
       $filter: `conversationId eq ${odata(threadId)}`,
       $select: FULL,
@@ -553,23 +594,20 @@ const conversation = (context: MailContext, threadId: string, files: boolean) =>
     },
     prefer: 'outlook.body-content-type="html"',
   }).pipe(
-    Effect.flatMap((answer) =>
+    Effect.flatMap((items) =>
       Effect.forEach(
-        list(field(answer, "value")).toSorted((a, b) =>
+        items.toSorted((a, b) =>
           (text(field(a, "receivedDateTime")) ?? "").localeCompare(
             text(field(b, "receivedDateTime")) ?? "",
           ),
         ),
         (message) =>
           files && mayHaveFiles(message)
-            ? api(
+            ? messageAttachments(
                 context,
-                `${GRAPH}/messages/${encodeURIComponent(text(field(message, "id")) ?? "")}/attachments`,
-                { params: { $select: LISTED } },
-              ).pipe(
-                Effect.orElseSucceed(() => undefined),
-                Effect.map((found) => messageOf(message, found)),
-              )
+                `${GRAPH}/messages/${encodeURIComponent(text(field(message, "id")) ?? "")}`,
+                LISTED,
+              ).pipe(Effect.map((found) => messageOf(message, found)))
             : Effect.succeed(messageOf(message)),
         { concurrency: 4 },
       ),
@@ -584,9 +622,7 @@ const singleMessage: MailVendor["message"] = Effect.fn("AvalonMicrosoft.message"
       prefer: 'outlook.body-content-type="html"',
     });
     const files = mayHaveFiles(message)
-      ? yield* api(context, `${url}/attachments`, {
-          params: { $select: LISTED },
-        })
+      ? yield* messageAttachments(context, url, LISTED)
       : undefined;
     return { ...messageOf(message, files), automation: automationOf(message) };
   },
@@ -672,6 +708,8 @@ const calendarChanges = Effect.fn("AvalonMicrosoft.calendarChanges")(function* (
  * Inbox mail since `since`, oldest first, at most `ACTIVITY_MAIL` messages; a read that stops
  * there says until when it read everything.
  */
+const INBOX_SINCE_PAGES = 10;
+
 const inboxSince = Effect.fn("AvalonMicrosoft.inboxSince")(function* (
   context: MailContext,
   since: number,
@@ -685,13 +723,21 @@ const inboxSince = Effect.fn("AvalonMicrosoft.inboxSince")(function* (
     $top: "50",
   };
   let next: string | undefined;
-  do {
+  const seen = new Set<string>([url]);
+  for (let page = 0; page < INBOX_SINCE_PAGES; page += 1) {
     const answer = yield* api(context, url, { params });
     messages.push(...list(field(answer, "value")));
     next = text(field(answer, "@odata.nextLink"));
-    url = next ?? url;
+    if (next === undefined) break;
+    if (seen.has(next))
+      return yield* failure("protocol", "Outlook repeated a page while reading inbox mail.");
+    if (messages.length >= ACTIVITY_MAIL) break;
+    if (page === INBOX_SINCE_PAGES - 1)
+      return yield* failure("protocol", "Outlook sent too many pages while reading inbox mail.");
+    seen.add(next);
+    url = next;
     params = {};
-  } while (next !== undefined && messages.length < ACTIVITY_MAIL);
+  }
   const last = Date.parse(text(field(messages.at(-1), "receivedDateTime")) ?? "");
   return {
     threads: conversations(messages.toReversed(), Infinity, true),
@@ -808,9 +854,7 @@ const arrivalOf = Effect.fn("AvalonMicrosoft.arrival")(function* (
   if (!partHints(arrival)) return arrival;
   const billing = billingHint(arrival);
   if (!arrival.hasFile || billing === undefined || billing.billSubject) return arrival;
-  const attachments = yield* api(context, `${url}/attachments`, {
-    params: { $select: "name,contentType,isInline" },
-  });
+  const attachments = yield* messageAttachments(context, url, "name,contentType,isInline");
   const hasBillFile = list(field(attachments, "value")).some(
     (part) =>
       field(part, "@odata.type") === "#microsoft.graph.fileAttachment" &&
@@ -1336,6 +1380,26 @@ const saveEvent = Effect.fn("AvalonMicrosoft.saveEvent")(function* (
   return { messageId: null, threadId: null, eventId: text(field(saved, "id")) ?? event.eventId };
 });
 
+const THREAD_CURSOR_SEEN_MAX = 200;
+const THREAD_CONTINUATION_PAGES = 4;
+const ThreadCursor = Schema.fromJsonString(
+  Schema.Struct({
+    url: Schema.String,
+    seen: Schema.Array(Schema.String),
+  }),
+);
+const readThreadCursor = Schema.decodeOption(ThreadCursor);
+const writeThreadCursor = Schema.encodeSync(ThreadCursor);
+
+const decodeThreadPage = (pageToken: string | undefined, first: string) => {
+  if (pageToken === undefined)
+    return { url: first, first: true, seen: [] as ReadonlyArray<string> };
+  const decoded = Option.getOrUndefined(readThreadCursor(pageToken));
+  return decoded === undefined
+    ? { url: pageToken, first: false, seen: [] as ReadonlyArray<string> }
+    : { url: decoded.url, first: false, seen: decoded.seen.slice(-THREAD_CURSOR_SEEN_MAX) };
+};
+
 const microsoft: MailVendor = {
   preset: "microsoft",
   name: MICROSOFT.name,
@@ -1371,29 +1435,70 @@ const microsoft: MailVendor = {
   canSend,
   readsCalendar: microsoftReadsCalendar,
   suppressesCalendarNotices: false,
-  threads: (context, page) => {
-    const at = pageOr(
-      page.pageToken,
-      page.query === null ? `${GRAPH}/mailFolders/inbox/messages` : `${GRAPH}/messages`,
-    );
-    return api(context, at.url, {
-      params: at.first
-        ? {
-            $select: page.headersOnly ? "id,conversationId,from,receivedDateTime" : SUMMARY,
-            // Several messages can share a conversation, so a page reads more than it shows.
-            $top: String(Math.min(page.max * 3, 75)),
-            ...(page.query === null
-              ? { $orderby: "receivedDateTime desc" }
-              : { $search: `"${page.query.replace(/[\\"]/g, (char) => `\\${char}`)}"` }),
-          }
-        : {},
-    }).pipe(
-      Effect.map((answer) => ({
-        threads: conversations(list(field(answer, "value")), page.max),
+  threads: Effect.fn("AvalonMicrosoft.threads")(function* (context, page) {
+    const firstUrl =
+      page.query === null ? `${GRAPH}/mailFolders/inbox/messages` : `${GRAPH}/messages`;
+    const initial = page.headersOnly
+      ? { ...pageOr(page.pageToken, firstUrl), seen: [] as ReadonlyArray<string> }
+      : decodeThreadPage(page.pageToken, firstUrl);
+    const firstParams = {
+      $select: page.headersOnly ? "id,conversationId,from,receivedDateTime" : SUMMARY,
+      // Match Graph's page size to page.max so conversations are never sliced off before nextLink.
+      $top: String(Math.min(page.max, 75)),
+      ...(page.query === null
+        ? { $orderby: "receivedDateTime desc" }
+        : { $search: `"${page.query.replace(/[\\"]/g, (char) => `\\${char}`)}"` }),
+    };
+
+    if (page.headersOnly) {
+      const answer = yield* api(context, initial.url, {
+        params: initial.first ? firstParams : {},
+      });
+      return {
+        threads: conversations(list(field(answer, "value")), Infinity),
         nextPage: nextPage(answer),
-      })),
-    );
-  },
+      };
+    }
+
+    const priorSeen = new Set<string>(initial.seen);
+    const seenOrder = [...initial.seen];
+    const visitedUrls = new Set<string>([initial.url]);
+    let url = initial.url;
+    let first = initial.first;
+    let next: string | null = null;
+    let collected: Array<Array<MailMessage>> = [];
+
+    for (let step = 0; step < THREAD_CONTINUATION_PAGES; step += 1) {
+      const answer = yield* api(context, url, { params: first ? firstParams : {} });
+      first = false;
+      const unseenMessages = list(field(answer, "value")).filter((message) => {
+        const id = text(field(message, "conversationId"));
+        return id !== undefined && !priorSeen.has(id);
+      });
+      collected = conversations(unseenMessages, Infinity);
+      for (const thread of collected) {
+        const id = thread[0]?.threadId;
+        if (id && !priorSeen.has(id)) {
+          priorSeen.add(id);
+          seenOrder.push(id);
+        }
+      }
+      next = nextPage(answer);
+      if (next !== null && visitedUrls.has(next))
+        return yield* failure("protocol", "Outlook repeated a page while listing mail.");
+      if (collected.length > 0 || next === null) break;
+      visitedUrls.add(next);
+      url = next;
+    }
+
+    return {
+      threads: collected,
+      nextPage:
+        next === null
+          ? null
+          : writeThreadCursor({ url: next, seen: seenOrder.slice(-THREAD_CURSOR_SEEN_MAX) }),
+    };
+  }),
   attachment: attachmentOf,
   message: singleMessage,
   thread: conversation,

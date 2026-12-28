@@ -1074,6 +1074,7 @@ Tidewater Freight`
                   : Effect.succeed("Steered"),
               ),
             ),
+          steerMessageChange: (input) => Effect.succeed(`Message ${input.messageId} ${input.kind}`),
           attachments: () => Effect.succeed(options.attachments ?? []),
         });
       }),

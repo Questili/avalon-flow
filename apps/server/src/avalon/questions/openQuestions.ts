@@ -1210,6 +1210,68 @@ export const answerByReply = Effect.fn("AvalonQuestions.answerByReply")(function
     WHERE org_id = ${input.orgId} AND question_id IN ${sql.in(answered)} AND state = 'open'`;
 });
 
+/**
+ * When a person deletes an unacted message that closed an open words-only question via
+ * `answerByReply`, reopen that question unless another posted message by them still answers it.
+ * Returns the reopened questions' asking message ids so their waiting items reopen too.
+ */
+export const reopenAnsweredByDeletedReply = Effect.fn(
+  "AvalonQuestions.reopenAnsweredByDeletedReply",
+)(function* (input: {
+  readonly orgId: AvalonOrgId;
+  readonly chatId: string;
+  readonly personId: string;
+  readonly messageId: string;
+  readonly messageSeq: number;
+  readonly body: string;
+  readonly replyTo: string | null;
+  readonly createdAtMs: number;
+}) {
+  const sql = yield* SqlClient.SqlClient;
+  const closed = yield* sql<{
+    questionId: string;
+    messageId: string | null;
+    question: string;
+    questionSeq: number | null;
+  }>`SELECT q.question_id AS "questionId", q.message_id AS "messageId", q.question,
+      (SELECT m.seq FROM avalon_messages m WHERE m.org_id = q.org_id AND m.message_id = q.message_id) AS "questionSeq"
+    FROM avalon_questions q
+    WHERE q.org_id = ${input.orgId} AND q.chat_id = ${input.chatId} AND q.person_id = ${input.personId}
+      AND q.kind = 'text' AND q.state = 'answered' AND q.closed_at = ${input.createdAtMs}`;
+  if (closed.length === 0) return [] as ReadonlyArray<string>;
+  const matched = closed.filter(
+    (row) =>
+      (row.questionSeq === null || input.messageSeq > row.questionSeq) &&
+      messageAnswersTextQuestion(row, { body: input.body, replyTo: input.replyTo }),
+  );
+  if (matched.length === 0) return [] as ReadonlyArray<string>;
+  const earliestQuestionSeq = matched.every((row) => row.questionSeq !== null)
+    ? matched.reduce((min, row) => Math.min(min, row.questionSeq!), Number.POSITIVE_INFINITY)
+    : null;
+  const otherReplies = yield* sql<{ body: string; replyTo: string | null; seq: number }>`SELECT
+      m.body, m.reply_to AS "replyTo", m.seq FROM avalon_messages m
+    WHERE m.org_id = ${input.orgId} AND m.chat_id = ${input.chatId}
+      AND m.message_id <> ${input.messageId}
+      AND m.author_person_id = ${input.personId} AND ${sql.literal(ownTypingSql("m"))}
+      AND m.origin_json IS NULL
+      ${earliestQuestionSeq === null ? sql`` : sql`AND m.seq > ${earliestQuestionSeq}`}
+    ORDER BY m.seq ASC`;
+  const toReopen = matched.filter(
+    (row) =>
+      !otherReplies.some(
+        (reply) =>
+          (row.questionSeq === null || reply.seq > row.questionSeq) &&
+          messageAnswersTextQuestion(row, reply),
+      ),
+  );
+  if (toReopen.length === 0) return [] as ReadonlyArray<string>;
+  const questionIds = toReopen.map((row) => row.questionId);
+  yield* sql`UPDATE avalon_questions SET state = 'open', closed_at = NULL
+    WHERE org_id = ${input.orgId} AND question_id IN ${sql.in(questionIds)}
+      AND state = 'answered' AND closed_at = ${input.createdAtMs}`;
+  return toReopen.flatMap((row) => (row.messageId === null ? [] : [row.messageId]));
+});
+
 const cardIds = (row: QuestionRow) =>
   [row.raiseWidgetId ?? row.widgetId].filter((id): id is string => id !== null);
 

@@ -1,4 +1,4 @@
-import { useMessages } from "gt-react-native";
+import { useMessages, type M } from "gt-react-native";
 import { LegendList } from "@legendapp/list/react-native";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
@@ -7,6 +7,7 @@ import {
   avalonFailure,
 } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import {
+  AVALON_BILL_COMPARE,
   AVALON_BILLS,
   avalonBillBatchItems,
   avalonBillBatchSentence,
@@ -18,7 +19,7 @@ import {
   avalonBillsUnreadAgain,
   type AvalonBillAction,
   type AvalonBillBatchItem,
-  type AvalonBillField,
+  type AvalonBillCompare,
   type AvalonBillRowView,
   type AvalonBillTone,
 } from "@t3tools/client-runtime/avalon/avalonBills";
@@ -42,6 +43,7 @@ import { useBarOverlap } from "../../components/ui/useBarInset";
 import { useNowMinuteMs } from "../../lib/clock";
 import { AvalonBillPicture } from "./components/AvalonBillPicture";
 import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
+import { AvalonBadge } from "./components/AvalonMarks";
 import { AvalonAddressSentence } from "./components/AvalonSenderAddress";
 import { avalonWholeWords } from "./components/avalonTextGrows";
 import { targetOf } from "./components/AvalonFormShell";
@@ -378,6 +380,7 @@ function Review(props: AvalonWorkTarget & { readonly batchId: string }) {
       case "dismiss":
         avalonRowsMove({ leave: [view.key] });
         return void actions.act(view, action);
+      case "keep":
       case "addAnyway":
       case "readAgain":
         return void actions.act(view, action);
@@ -481,6 +484,7 @@ function Review(props: AvalonWorkTarget & { readonly batchId: string }) {
               environmentId={environmentId}
               canChange={actions.allowed}
               busy={actions.busy !== null}
+              keeping={actions.busy === `keep:${item.key}`}
               problem={actions.problem?.key === item.key ? actions.problem.text : null}
               onAction={run}
               onPreview={setPreview}
@@ -493,124 +497,211 @@ function Review(props: AvalonWorkTarget & { readonly batchId: string }) {
   );
 }
 
-const TONE: Record<AvalonBillTone, string> = {
-  muted: "text-foreground-muted",
-  active: "text-foreground",
-  attention: "text-warning-foreground",
-  // The phone's themes have no success colour; an unknown class draws black, unreadable in dark.
-  done: "text-foreground-secondary",
-};
-// From this text size a field's label goes above its value, so neither breaks mid-word.
+const PILL = {
+  muted: "neutral",
+  active: "neutral",
+  attention: "warning",
+  done: "ok",
+} as const satisfies Record<AvalonBillTone, string>;
+// From this text size what sits side by side stacks, so neither breaks mid-word.
 const LARGE_TEXT_SCALE = 1.5;
-const WHOLE_FIELDS: ReadonlySet<AvalonBillField["key"]> = new Set(["number", "amount"]);
 
 const CHANGES: ReadonlySet<AvalonBillAction> = new Set([
+  "keep",
   "addAnyway",
   "dismiss",
   "readAgain",
   "fix",
 ]);
 
-const label = (view: AvalonBillRowView, action: AvalonBillAction) =>
+const label = (view: AvalonBillRowView, action: AvalonBillAction, m: M) =>
   action === "openDuplicate"
     ? AVALON_BILLS.open(view.duplicateOf ?? "")
     : action === "openExpense"
       ? AVALON_BILLS.open(view.expense?.key ?? "")
-      : AVALON_BILLS.action[action];
+      : action === "keep"
+        ? m(AVALON_BILLS.action.keep)
+        : AVALON_BILLS.action[action];
 
-/** One bill: its file, what was read in fixed places, its state and its taps. */
+/** One bill as a card: its file, who was paid, how much, its state and its taps. */
 const BillRow = memo(function BillRow(props: {
   readonly view: AvalonBillRowView;
   readonly environmentId: EnvironmentId;
   readonly canChange: boolean;
   readonly busy: boolean;
+  readonly keeping: boolean;
   readonly problem: string | null;
   readonly onAction: (view: AvalonBillRowView, action: AvalonBillAction) => void;
   readonly onPreview: (source: FilePreviewSource) => void;
 }) {
+  const m = useMessages();
   const { view } = props;
   const taps = view.actions.filter((action) => props.canChange || !CHANGES.has(action));
+  const rest = taps.filter((action) => action !== "keep");
   const note = view.problem ?? view.skipped;
+  const duplicate = view.row.state === "duplicate";
   const stacked = useWindowDimensions().fontScale >= LARGE_TEXT_SCALE;
+  const name = avalonBillName(view.row);
   return (
-    <View accessible={false} className="flex-row gap-3 border-b border-border px-4 py-3">
-      <AvalonBillPicture
-        file={view.file}
-        picture={view.picture}
-        name={avalonBillName(view.row)}
-        environmentId={props.environmentId}
-        onPreview={props.onPreview}
-      />
-      <View className="flex-1 gap-1.5">
-        <Text
-          textRole="body"
-          accessibilityLabel={view.accessibilityLabel}
-          className={`font-t3-medium ${TONE[view.tone]}`}
-        >
+    <View
+      accessible={false}
+      className="mx-4 mb-3 gap-3 rounded-2xl border border-border bg-card p-3"
+    >
+      <View className="flex-row gap-3">
+        <AvalonBillPicture
+          file={view.file}
+          picture={view.picture}
+          name={name}
+          environmentId={props.environmentId}
+          onPreview={props.onPreview}
+        />
+        <View className={stacked ? "min-w-0 flex-1 gap-1" : "min-w-0 flex-1 flex-row gap-3"}>
+          <View className={stacked ? "gap-0.5" : "min-w-0 flex-1 gap-0.5"}>
+            <Text
+              textRole="body"
+              numberOfLines={2}
+              accessibilityLabel={view.accessibilityLabel}
+              className="font-t3-medium text-foreground"
+            >
+              {view.vendor ?? name}
+            </Text>
+            {view.details === "" ? null : (
+              <Text textRole="footnote" className="text-foreground-muted">
+                {view.details}
+              </Text>
+            )}
+          </View>
+          <View className={stacked ? "items-start gap-1" : "max-w-[50%] items-end gap-1"}>
+            {view.amount === null ? null : (
+              <Text
+                textRole="headline"
+                {...avalonWholeWords(view.amount, true)}
+                className="font-t3-bold text-foreground"
+              >
+                {view.amount}
+              </Text>
+            )}
+            <AvalonBadge
+              tone={PILL[view.tone]}
+              label={duplicate ? m(AVALON_BILL_COMPARE.possible) : view.label}
+            />
+          </View>
+        </View>
+      </View>
+      {duplicate ? (
+        <Text textRole="footnote" className="text-foreground">
           {view.label}
         </Text>
-        <View className="gap-0.5">
-          {view.fields.map((field) => (
-            <View key={field.key} className={stacked ? "min-h-4" : "min-h-4 flex-row gap-3"}>
-              <Text
-                textRole="footnote"
-                className={stacked ? "text-foreground-muted" : "w-28 text-foreground-muted"}
-              >
-                {field.label}
-              </Text>
-              <Text
-                textRole="footnote"
-                {...(!stacked
-                  ? { numberOfLines: 1 }
-                  : WHOLE_FIELDS.has(field.key)
-                    ? // A bill number or amount shrinks to fit rather than breaking mid-number.
-                      avalonWholeWords(field.value ?? "", true)
-                    : {})}
-                className={stacked ? "text-foreground" : "flex-1 text-foreground"}
-              >
-                {field.value ?? ""}
-              </Text>
-            </View>
-          ))}
-        </View>
-        {view.currencyNote === null ? null : (
-          <Text textRole="footnote" className="text-foreground-muted">
-            {view.currencyNote}
-          </Text>
-        )}
-        {view.mailLine === null ? null : (
-          <AvalonAddressSentence
-            text={view.mailLine}
-            textRole="footnote"
-            className="text-foreground-muted"
-          />
-        )}
-        <Text textRole="footnote" className="min-h-4 text-foreground-muted">
-          {note ?? ""}
+      ) : null}
+      {view.compare === null ? null : <Compare compare={view.compare} stacked={stacked} />}
+      {view.currencyNote === null ? null : (
+        <Text textRole="footnote" className="text-foreground-muted">
+          {view.currencyNote}
         </Text>
-        {props.problem === null ? null : (
-          <Text
-            textRole="footnote"
-            accessibilityLiveRegion="polite"
-            className="text-danger-foreground"
-          >
-            {props.problem}
-          </Text>
-        )}
-        <View className="min-h-10 flex-row flex-wrap gap-2">
-          {taps.map((action) => (
+      )}
+      {view.mailLine === null ? null : (
+        <AvalonAddressSentence
+          text={view.mailLine}
+          textRole="footnote"
+          className="text-foreground-muted"
+        />
+      )}
+      {note === null ? null : (
+        <Text textRole="footnote" className="text-foreground-muted">
+          {note}
+        </Text>
+      )}
+      {props.problem === null ? null : (
+        <Text
+          textRole="footnote"
+          accessibilityLiveRegion="polite"
+          className="text-danger-foreground"
+        >
+          {props.problem}
+        </Text>
+      )}
+      {taps.includes("keep") ? (
+        <Button
+          tone="primary"
+          fullWidth
+          icon="checkmark"
+          label={label(view, "keep", m)}
+          accessibilityLabel={`${label(view, "keep", m)}: ${view.name}`}
+          loading={props.keeping}
+          disabled={props.busy}
+          onPress={() => props.onAction(view, "keep")}
+        />
+      ) : null}
+      {rest.length === 0 ? null : (
+        <View className="flex-row flex-wrap gap-2">
+          {rest.map((action) => (
             <Button
               key={action}
-              size="compact"
-              tone={action === "addAnyway" || action === "fix" ? "secondary" : "text"}
-              label={label(view, action)}
-              accessibilityLabel={`${label(view, action)}: ${view.name}`}
+              tone={action === "addAnyway" || action === "fix" ? "outline" : "text"}
+              label={label(view, action, m)}
+              accessibilityLabel={`${label(view, action, m)}: ${view.name}`}
               disabled={props.busy && CHANGES.has(action)}
               onPress={() => props.onAction(view, action)}
             />
           ))}
         </View>
-      </View>
+      )}
     </View>
   );
 });
+
+/** This bill beside the one it looks like: what differs is marked, not only coloured. */
+function Compare(props: { readonly compare: AvalonBillCompare; readonly stacked: boolean }) {
+  const m = useMessages();
+  const { compare, stacked } = props;
+  const heads = [
+    m(AVALON_BILL_COMPARE.thisBill),
+    compare.key ?? m(AVALON_BILL_COMPARE.anotherBill),
+  ] as const;
+  return (
+    <View className="gap-2 rounded-xl bg-subtle-strong p-3">
+      {stacked ? null : (
+        <View accessible={false} className="flex-row gap-3 pr-7">
+          {heads.map((head, index) => (
+            <Text
+              key={index === 0 ? "mine" : "other"}
+              textRole="caption"
+              className="flex-1 font-t3-medium text-foreground-muted"
+            >
+              {head}
+            </Text>
+          ))}
+        </View>
+      )}
+      {compare.rows.map((row) => (
+        <View
+          key={row.key}
+          accessible
+          accessibilityLabel={`${row.label}, ${m(row.same ? AVALON_BILL_COMPARE.same : AVALON_BILL_COMPARE.different)}. ${heads[0]}: ${row.mine ?? ""}. ${heads[1]}: ${row.other ?? ""}`}
+          className="flex-row items-center gap-3"
+        >
+          <View className={stacked ? "flex-1 gap-1" : "flex-1 flex-row gap-3"}>
+            {[row.mine, row.other].map((value, index) => (
+              <Text
+                key={index === 0 ? "mine" : "other"}
+                textRole="footnote"
+                className={
+                  row.same
+                    ? `text-foreground ${stacked ? "" : "flex-1"}`
+                    : `font-t3-medium text-warning-foreground ${stacked ? "" : "flex-1"}`
+                }
+              >
+                {stacked ? `${heads[index]}: ${value ?? ""}` : (value ?? "")}
+              </Text>
+            ))}
+          </View>
+          <SymbolView
+            name={row.same ? "checkmark" : "exclamationmark.triangle"}
+            size={16}
+            tintColorClassName={row.same ? "accent-icon-muted" : "accent-warning-foreground"}
+          />
+        </View>
+      ))}
+    </View>
+  );
+}

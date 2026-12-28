@@ -9,11 +9,7 @@ import {
 import type { Canvas, Image } from "@napi-rs/canvas";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import {
-  IMAGE_ATTACHMENT_MAX_EDGE,
-  IMAGE_DIMENSIONS_HEADER_BYTES,
-  readImageDimensions,
-} from "@t3tools/shared/imageDimensions";
+import { IMAGE_ATTACHMENT_MAX_EDGE, readImageDimensions } from "@t3tools/shared/imageDimensions";
 import { BILL_PHOTO_MAX_PIXELS } from "@t3tools/shared/avalonBillPhotoSize";
 
 import { openPdfPageDocument, PDF_PAGE_IMAGES } from "../lead/turn/pdfPageImages.ts";
@@ -190,10 +186,74 @@ const makeTile = async (photo: Image): Promise<BillPageOutcome> => {
   }
 };
 
+// Returns 1..8 only when tag 0x0112 is explicitly present in an Exif APP1 segment.
+const exifApp1Orientation = (bytes: NodeBuffer.Buffer, start: number, end: number) => {
+  const tiff = start + 10;
+  if (end - tiff < 8) return undefined;
+  const littleEndian = bytes[tiff] === 0x49 && bytes[tiff + 1] === 0x49;
+  if (!littleEndian && !(bytes[tiff] === 0x4d && bytes[tiff + 1] === 0x4d)) return undefined;
+  const ifd = tiff + (littleEndian ? bytes.readUInt32LE(tiff + 4) : bytes.readUInt32BE(tiff + 4));
+  if (ifd + 2 > end) return undefined;
+  const entries = littleEndian ? bytes.readUInt16LE(ifd) : bytes.readUInt16BE(ifd);
+  for (let i = 0; i < entries; i += 1) {
+    const entry = ifd + 2 + i * 12;
+    if (entry + 12 > end) return undefined;
+    const tag = littleEndian ? bytes.readUInt16LE(entry) : bytes.readUInt16BE(entry);
+    if (tag === 0x0112) {
+      const value = littleEndian ? bytes.readUInt16LE(entry + 8) : bytes.readUInt16BE(entry + 8);
+      return value >= 1 && value <= 8 ? value : undefined;
+    }
+  }
+  return undefined;
+};
+
+// Skia reads only the first Exif APP1 segment; drop earlier orientation-less Exif APP1 segments
+// when a later Exif APP1 carries an explicit orientation so decode matches readImageDimensions.
+const normalizeLeadingExifForDecode = (bytes: NodeBuffer.Buffer): NodeBuffer.Buffer => {
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return bytes;
+  const drop: Array<readonly [number, number]> = [];
+  let offset = 2;
+  while (offset + 4 <= bytes.length) {
+    if (bytes[offset] !== 0xff) break;
+    const marker = bytes[offset + 1]!;
+    if (marker === 0xff) {
+      offset += 1;
+      continue;
+    }
+    if (marker === 0xd9 || marker === 0xda) break;
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+      offset += 2;
+      continue;
+    }
+    const length = bytes.readUInt16BE(offset + 2);
+    if (length < 2 || offset + 2 + length > bytes.length) break;
+    if (
+      marker === 0xe1 &&
+      length >= 8 &&
+      bytes.toString("ascii", offset + 4, offset + 8) === "Exif"
+    ) {
+      const orientation = exifApp1Orientation(bytes, offset, offset + 2 + length);
+      if (orientation !== undefined) {
+        if (orientation === 1 || drop.length === 0) return bytes;
+        const parts: Array<NodeBuffer.Buffer> = [];
+        let cursor = 0;
+        for (const [start, end] of drop) {
+          parts.push(bytes.subarray(cursor, start));
+          cursor = end;
+        }
+        parts.push(bytes.subarray(cursor));
+        return NodeBuffer.Buffer.concat(parts);
+      }
+      drop.push([offset, offset + 2 + length]);
+    }
+    offset += 2 + length;
+  }
+  return bytes;
+};
+
 const cutPhoto = async (bytes: NodeBuffer.Buffer, page: Extract<BillPage, { kind: "photo" }>) => {
-  const header = bytes.subarray(0, IMAGE_DIMENSIONS_HEADER_BYTES);
-  if (isHeic(header)) return refuseBillPage("heic");
-  const dimensions = readImageDimensions(header);
+  if (isHeic(bytes)) return refuseBillPage("heic");
+  const dimensions = readImageDimensions(bytes);
   if (dimensions === null) return refuseBillPage("damaged");
   const tile = page.preview === "tile";
   if (
@@ -206,7 +266,7 @@ const cutPhoto = async (bytes: NodeBuffer.Buffer, page: Extract<BillPage, { kind
   if (dimensions.width * dimensions.height > maxPixels) return refuseBillPage("photo_pixels");
 
   // Canvas applies JPEG EXIF during decode, so both outputs can sample the same bitmap directly.
-  const photo = await loadImage(bytes);
+  const photo = await loadImage(normalizeLeadingExifForDecode(bytes));
   if (photo.width * photo.height > maxPixels) return refuseBillPage("photo_pixels");
   return page.preview === "tile"
     ? makeTile(photo)

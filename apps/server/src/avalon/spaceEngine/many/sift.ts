@@ -27,7 +27,13 @@ const TURN = 50;
 const APART = 8;
 
 const holds = (rec: Rec | undefined) =>
-  JSON.stringify([rec?.stage, rec?.undone, Object.entries(rec?.f ?? {}).toSorted()]);
+  JSON.stringify([
+    rec?.stage,
+    rec?.undone,
+    Object.entries(rec?.f ?? {})
+      .filter(([, value]) => value != null)
+      .toSorted(),
+  ]);
 const idIn = (unit: Unit) => (unit[0] === undefined || unit[0].do === "add" ? "" : unit[0].id);
 const withoutRev = (unit: Unit): Unit =>
   unit.map((cmd) => {

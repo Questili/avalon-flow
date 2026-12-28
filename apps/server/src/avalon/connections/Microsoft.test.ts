@@ -474,4 +474,360 @@ describe("Microsoft mail", () => {
       assert.isFalse(microsoftMail.canSend("openid Mail.Read Mail.Send Calendars.ReadWrite"));
     }).pipe(Effect.provide(graph.layer));
   });
+
+  it.effect(
+    "paginates Outlook list without dropping conversations between pages and follows attachment/conversation nextLinks",
+    () => {
+      const fiveThreads = Array.from({ length: 5 }, (_, index) => ({
+        id: `msg-${index + 1}`,
+        conversationId: `conv-${index + 1}`,
+        subject: `Subject ${index + 1}`,
+        from: who(`sender${index + 1}@client.example`),
+        toRecipients: [who("owner@invented.example")],
+        receivedDateTime: `2026-11-15T1${4 - index}:00:00Z`,
+        isRead: false,
+        bodyPreview: `Preview ${index + 1}`,
+      }));
+      const pagedFetch: typeof globalThis.fetch = Object.assign(
+        async (input: string | URL | Request, init?: RequestInit) => {
+          const request = new Request(input, init);
+          const url = new URL(request.url);
+          const json = (body: unknown) =>
+            new Response(JSON.stringify(body), {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            });
+          const path = url.pathname.replace("/v1.0/me", "");
+          if (path === "/mailFolders/inbox/messages") {
+            const top = Number(url.searchParams.get("$top") ?? "10");
+            const skip = Number(url.searchParams.get("$skip") ?? "0");
+            const slice = fiveThreads.slice(skip, skip + top);
+            const nextSkip = skip + slice.length;
+            return json({
+              value: slice,
+              ...(nextSkip < fiveThreads.length
+                ? {
+                    "@odata.nextLink": `${ME}/mailFolders/inbox/messages?$top=${top}&$skip=${nextSkip}`,
+                  }
+                : {}),
+            });
+          }
+          if (
+            path === "/messages" &&
+            url.searchParams.get("$filter") === "conversationId eq 'c-paged'"
+          ) {
+            const page = url.searchParams.get("page") ?? "1";
+            if (page === "1")
+              return json({
+                value: [
+                  {
+                    ...messages[1],
+                    id: "mp-1",
+                    conversationId: "c-paged",
+                    hasAttachments: true,
+                    receivedDateTime: "2026-11-15T09:00:00Z",
+                  },
+                ],
+                "@odata.nextLink": `${ME}/messages?$filter=${encodeURIComponent("conversationId eq 'c-paged'")}&page=2`,
+              });
+            return json({
+              value: [
+                {
+                  ...messages[0],
+                  id: "mp-2",
+                  conversationId: "c-paged",
+                  hasAttachments: false,
+                  receivedDateTime: "2026-11-15T10:00:00Z",
+                },
+              ],
+            });
+          }
+          if (path === "/messages/mp-1/attachments") {
+            const page = url.searchParams.get("page") ?? "1";
+            if (page === "1")
+              return json({
+                value: [
+                  {
+                    "@odata.type": "#microsoft.graph.fileAttachment",
+                    id: "att-1",
+                    name: "logo.png",
+                    contentType: "image/png",
+                    size: 100,
+                    isInline: true,
+                  },
+                ],
+                "@odata.nextLink": `${ME}/messages/mp-1/attachments?page=2`,
+              });
+            return json({
+              value: [
+                {
+                  "@odata.type": "#microsoft.graph.fileAttachment",
+                  id: "att-2",
+                  name: "invoice.pdf",
+                  contentType: "application/pdf",
+                  size: 2048,
+                  isInline: false,
+                },
+              ],
+            });
+          }
+          if (path === "/messages/mp-1")
+            return json({
+              ...messages[1],
+              id: "mp-1",
+              conversationId: "c-paged",
+              subject: "Monthly statement",
+              hasAttachments: true,
+            });
+          return json({ value: [] });
+        },
+        { preconnect() {} },
+      );
+      const layer = FetchHttpClient.layer.pipe(
+        Layer.provide(Layer.succeed(FetchHttpClient.Fetch, pagedFetch)),
+      );
+      return Effect.gen(function* () {
+        const http = yield* HttpClient.HttpClient;
+        const collected: Array<string> = [];
+        let pageToken: string | undefined;
+        for (let pages = 0; pages < 5; pages += 1) {
+          const listed = resultJson(
+            yield* microsoftMail.call(
+              http,
+              TOKEN,
+              mailbox,
+              MAIL_TOOL.list,
+              { max: 2, ...(pageToken === undefined ? {} : { pageToken }) },
+              0,
+            ),
+          );
+          collected.push(...listed.threads.map((one: { threadId: string }) => one.threadId));
+          if (listed.nextPage === null) break;
+          pageToken = listed.nextPage;
+        }
+        assert.deepStrictEqual(collected, ["conv-1", "conv-2", "conv-3", "conv-4", "conv-5"]);
+
+        const thread = resultJson(
+          yield* microsoftMail.call(
+            http,
+            TOKEN,
+            mailbox,
+            MAIL_TOOL.read,
+            { threadId: "c-paged" },
+            0,
+          ),
+        );
+        assert.lengthOf(thread.messages, 2);
+        assert.deepStrictEqual(
+          thread.messages[0].attachments.map((one: { name: string }) => one.name),
+          ["logo.png", "invoice.pdf"],
+        );
+
+        const arrival = yield* microsoftMail.arrival(http, TOKEN, "mp-1");
+        assert.isTrue(arrival?.hasBillFile);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect(
+    "deduplicates repeated conversations across pages, refuses tampered cursors, and fails on pagination cycles or caps",
+    () => {
+      // [A, A, A, A, B] with max=2: page 1 sees [A,A] -> [A]; page 2 skips [A,A] via continuation -> [B].
+      const repeated = [
+        {
+          id: "r1",
+          conversationId: "conv-A",
+          subject: "Thread A",
+          receivedDateTime: "2026-11-15T14:00:00Z",
+        },
+        {
+          id: "r2",
+          conversationId: "conv-A",
+          subject: "Thread A",
+          receivedDateTime: "2026-11-15T13:00:00Z",
+        },
+        {
+          id: "r3",
+          conversationId: "conv-A",
+          subject: "Thread A",
+          receivedDateTime: "2026-11-15T12:00:00Z",
+        },
+        {
+          id: "r4",
+          conversationId: "conv-A",
+          subject: "Thread A",
+          receivedDateTime: "2026-11-15T11:00:00Z",
+        },
+        {
+          id: "r5",
+          conversationId: "conv-B",
+          subject: "Thread B",
+          receivedDateTime: "2026-11-15T10:00:00Z",
+        },
+      ].map((one) => ({
+        ...one,
+        from: who("ana@client.example"),
+        toRecipients: [who("owner@invented.example")],
+        isRead: false,
+        bodyPreview: one.subject,
+      }));
+      let inboxMode: "repeated" | "cycle" | "empty-runaway" = "repeated";
+      const customFetch: typeof globalThis.fetch = Object.assign(
+        async (input: string | URL | Request, init?: RequestInit) => {
+          const request = new Request(input, init);
+          const url = new URL(request.url);
+          const json = (body: unknown, status = 200) =>
+            new Response(JSON.stringify(body), {
+              status,
+              headers: { "content-type": "application/json" },
+            });
+          const path = url.pathname.replace("/v1.0/me", "");
+          if (path === "/calendarView/delta")
+            return json({ value: [], "@odata.deltaLink": `${ME}/calendarView/delta?done=1` });
+          if (path === "/mailFolders/inbox/messages") {
+            if (inboxMode === "cycle") {
+              const page = url.searchParams.get("page") ?? "1";
+              return json({
+                value: [repeated[0]],
+                "@odata.nextLink":
+                  page === "1"
+                    ? `${ME}/mailFolders/inbox/messages?page=2`
+                    : `${ME}/mailFolders/inbox/messages?page=2`,
+              });
+            }
+            if (inboxMode === "empty-runaway") {
+              const page = Number(url.searchParams.get("page") ?? "1");
+              return json({
+                value: [],
+                "@odata.nextLink": `${ME}/mailFolders/inbox/messages?page=${page + 1}`,
+              });
+            }
+            const top = Number(url.searchParams.get("$top") ?? "10");
+            const skip = Number(url.searchParams.get("$skip") ?? "0");
+            const slice = repeated.slice(skip, skip + top);
+            const nextSkip = skip + slice.length;
+            return json({
+              value: slice,
+              ...(nextSkip < repeated.length
+                ? {
+                    "@odata.nextLink": `${ME}/mailFolders/inbox/messages?$top=${top}&$skip=${nextSkip}`,
+                  }
+                : {}),
+            });
+          }
+          if (
+            path === "/messages" &&
+            url.searchParams.get("$filter") === "conversationId eq 'c-cycle'"
+          ) {
+            return json({
+              value: [{ ...messages[1], id: "mc-1", conversationId: "c-cycle" }],
+              "@odata.nextLink": `${ME}/messages?$filter=${encodeURIComponent("conversationId eq 'c-cycle'")}&loop=1`,
+            });
+          }
+          if (
+            path === "/messages" &&
+            url.searchParams.get("$filter") === "conversationId eq 'c-partial-att'"
+          ) {
+            return json({
+              value: [
+                {
+                  ...messages[1],
+                  id: "mp-att",
+                  conversationId: "c-partial-att",
+                  hasAttachments: true,
+                },
+              ],
+            });
+          }
+          if (path === "/messages/mp-att/attachments") {
+            const page = url.searchParams.get("page") ?? "1";
+            if (page === "1")
+              return json({
+                value: [
+                  {
+                    "@odata.type": "#microsoft.graph.fileAttachment",
+                    id: "att-keep",
+                    name: "kept-page-1.pdf",
+                    contentType: "application/pdf",
+                    size: 512,
+                    isInline: false,
+                  },
+                ],
+                "@odata.nextLink": `${ME}/messages/mp-att/attachments?page=2`,
+              });
+            return json({ error: { code: "ErrorInternalServerError" } }, 500);
+          }
+          return json({ value: [] });
+        },
+        { preconnect() {} },
+      );
+      const layer = FetchHttpClient.layer.pipe(
+        Layer.provide(Layer.succeed(FetchHttpClient.Fetch, customFetch)),
+      );
+      return Effect.gen(function* () {
+        const http = yield* HttpClient.HttpClient;
+        const page1 = resultJson(
+          yield* microsoftMail.call(http, TOKEN, mailbox, MAIL_TOOL.list, { max: 2 }, 0),
+        );
+        assert.deepStrictEqual(
+          page1.threads.map((one: { threadId: string }) => one.threadId),
+          ["conv-A"],
+        );
+        assert.isString(page1.nextPage);
+        const page2 = resultJson(
+          yield* microsoftMail.call(
+            http,
+            TOKEN,
+            mailbox,
+            MAIL_TOOL.list,
+            { max: 2, pageToken: page1.nextPage },
+            0,
+          ),
+        );
+        assert.deepStrictEqual(
+          page2.threads.map((one: { threadId: string }) => one.threadId),
+          ["conv-B"],
+        );
+        assert.isNull(page2.nextPage);
+
+        // Tampered JSON cursor pointing outside Graph is still rejected before sending the token.
+        const tampered = yield* microsoftMail
+          .call(
+            http,
+            TOKEN,
+            mailbox,
+            MAIL_TOOL.list,
+            { pageToken: JSON.stringify({ url: "https://evil.example/x", seen: [] }) },
+            0,
+          )
+          .pipe(Effect.flip);
+        assert.include(tampered.message, "page link");
+
+        // Conversation message cycle surfaces a protocol failure instead of silent truncation.
+        const cycleThread = yield* microsoftMail
+          .call(http, TOKEN, mailbox, MAIL_TOOL.read, { threadId: "c-cycle" }, 0)
+          .pipe(Effect.flip);
+        assert.include(cycleThread.message, "repeated a page");
+
+        // Later attachment page failure fails the read instead of silently returning truncated files.
+        const failedAttachments = yield* microsoftMail
+          .call(http, TOKEN, mailbox, MAIL_TOOL.read, { threadId: "c-partial-att" }, 0)
+          .pipe(Effect.flip);
+        assert.strictEqual(failedAttachments.status, 500);
+
+        // inboxSince fails (never advances cursor as complete) on repeated nextLink or runaway empty pages.
+        inboxMode = "cycle";
+        const cycleActivity = yield* microsoftMail
+          .activity(http, TOKEN, mailbox, 0, null, 1_000, null)
+          .pipe(Effect.flip);
+        assert.include(cycleActivity.message, "repeated a page");
+
+        inboxMode = "empty-runaway";
+        const runawayActivity = yield* microsoftMail
+          .activity(http, TOKEN, mailbox, 0, null, 1_000, null)
+          .pipe(Effect.flip);
+        assert.include(runawayActivity.message, "too many pages");
+      }).pipe(Effect.provide(layer));
+    },
+  );
 });

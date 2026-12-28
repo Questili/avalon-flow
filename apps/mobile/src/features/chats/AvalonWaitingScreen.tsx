@@ -10,7 +10,11 @@ import {
   avalonChatListRows,
 } from "@t3tools/client-runtime/avalon/avalonChatListRows";
 import { AVALON_GUIDE_COPY } from "@t3tools/client-runtime/avalon/avalonGuides";
-import { AVALON_HOME } from "@t3tools/client-runtime/avalon/avalonHome";
+import {
+  AVALON_HOME,
+  avalonWaitingKind,
+  type AvalonHomeFilter,
+} from "@t3tools/client-runtime/avalon/avalonHome";
 import {
   avalonHostLink,
   type AvalonHost,
@@ -75,8 +79,10 @@ import { useNowMinuteMs } from "../../lib/clock";
 import { cn } from "../../lib/cn";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { AvalonHomeFilters } from "./components/AvalonHomeFilters";
 import { AvalonHomeHeading, AvalonHomeNews } from "./components/AvalonHomeNews";
 import { NO_LINK } from "./components/AvalonFormShell";
+import { AvalonNoticeMark } from "./components/AvalonNoticeMark";
 import { AvalonScrollView } from "./components/AvalonScrollView";
 import { AvalonScreenState } from "./components/AvalonScreenState";
 import { AvalonWaitingAsk } from "./components/AvalonWaitingAsk";
@@ -230,12 +236,15 @@ function AvalonWaitingBody({
     teammate,
     signedOut,
   });
+  const [filter, setFilter] = useState<AvalonHomeFilter>("all");
   const onTop = useIsFocused();
   const appActive = useAppActive();
   const online = avalonHostLink(host) === "connected";
   const home = useAvalonHome(avalonBell, mayRead ? openTarget : null, {
     waits: spaceWaits,
-    looking: onTop && appActive && newsRendered,
+    // News filtered off the page was not seen, so it stays unread.
+    looking: onTop && appActive && newsRendered && filter !== "needsYou",
+    newsAlone: filter === "news",
     online,
     read: async (upTo, target) => {
       const result = await readNews({
@@ -405,7 +414,7 @@ function AvalonWaitingBody({
                 waitingOnOthersChats.some(({ status }) => status === "stalled") ||
                 orderedWaitsFor.some(isWaitsForStalled);
               const othersSection =
-                othersCount === 0 ? null : (
+                othersCount === 0 || filter !== "all" ? null : (
                   <View className="gap-3 pt-2">
                     <View accessibilityRole="header" className="flex-row items-center gap-2 px-1">
                       <Text
@@ -574,19 +583,28 @@ function AvalonWaitingBody({
                   />
                 );
               const newsSection =
-                openTarget === null || !hasNews ? null : (
+                openTarget === null || !hasNews || filter === "needsYou" ? null : (
                   <AvalonHomeNews
                     target={openTarget}
                     home={home}
-                    titled={waitingTotal > 0 || othersSection !== null}
+                    titled={filter === "all" && (waitingTotal > 0 || othersSection !== null)}
                   />
                 );
-              if (waitingTotal === 0) {
+              const filters =
+                waitingTotal === 0 && othersCount === 0 && !hasNews ? null : (
+                  <AvalonHomeFilters filter={filter} needs={waitingTotal} onPick={setFilter} />
+                );
+              if (waitingTotal === 0 || filter === "news") {
                 return (
                   <>
+                    {filters}
                     {dismissFeedback}
                     {othersSection === null && newsSection === null ? (
-                      <EmptyState variant="plain" title={m(AVALON_HOME.empty)} detail="" />
+                      <EmptyState
+                        variant="plain"
+                        title={m(filter === "news" ? AVALON_HOME.noNews : AVALON_HOME.empty)}
+                        detail=""
+                      />
                     ) : null}
                     {othersSection}
                     {newsSection}
@@ -634,6 +652,7 @@ function AvalonWaitingBody({
               });
               return (
                 <>
+                  {filters}
                   {dismissFeedback}
                   {othersSection === null && newsSection === null ? null : (
                     <AvalonHomeHeading title={m(AVALON_HOME.needsYou)} />
@@ -659,18 +678,9 @@ function AvalonWaitingBody({
                       );
                     }
                     const when = formatAvalonTime(new Date(row.createdAt));
-                    const iconName =
-                      row.asking !== null ? "questionmark.bubble" : "exclamationmark.circle";
                     const cardBody = (
                       <>
-                        <SymbolView
-                          name={iconName}
-                          size={20}
-                          tintColorClassName={
-                            row.asking !== null ? "accent-icon-muted" : "accent-warning-foreground"
-                          }
-                          type="monochrome"
-                        />
+                        <AvalonNoticeMark kind={avalonWaitingKind(item)} />
                         <View className="min-w-0 flex-1 gap-1">
                           <View className="flex-row items-baseline gap-2">
                             <Text

@@ -455,6 +455,9 @@ it.effect(
         commands: [{ do: "move", id: list!.rows[0]!.id, by: "to_negotiation" }],
       });
       assert.isTrue("ok" in moved);
+      const next = yield* build.patch(OWNER, { space: "pipeline", set: { name: "Next" } });
+      assert.isTrue(next.saved);
+      assert.isUndefined(next.draft.adjust, "the published migration must not run again");
     }),
 );
 
@@ -799,6 +802,74 @@ const WITHOUT_PROPOSAL = ["new", "in_talks", "deciding", "won", "lost"].map((id)
 }));
 
 it.effect(
+  "draft edits reconcile migration sources and destinations, including clear-to-blank",
+  () =>
+    Effect.gen(function* () {
+      const { build } = makeHarness();
+      const space = "pipeline";
+      const change = build.adjustApply(OWNER, {
+        space,
+        version: 1,
+        overDraft: true,
+        patch: {
+          kinds: [
+            {
+              kind: "deals",
+              stages: WITHOUT_PROPOSAL,
+              stageMoves: [{ from: "proposal", to: "deciding" }],
+              choices: [{ field: "category", options: ["design", "build"] }],
+              choiceMoves: [{ field: "category", from: "support", to: null }],
+            },
+          ],
+        },
+      });
+      yield* change;
+      const restored = yield* build.patch(OWNER, {
+        space,
+        set: { "kinds.deals.stages.proposal": {} },
+      });
+      assert.isTrue(restored.saved);
+      assert.deepStrictEqual(restored.draft.adjust, {
+        stageMoves: [],
+        removedStages: [],
+        choiceMoves: [{ kind: "deals", field: "category", from: "support", to: null }],
+        removedChoices: [{ kind: "deals", field: "category", value: "support" }],
+      });
+      const back = yield* build.save(OWNER, { space, body: PIPELINE });
+      assert.isUndefined(back.draft.adjust);
+      yield* change;
+      const lost = yield* build.patch(OWNER, {
+        space,
+        clear: ["kinds.deals.stages.deciding", "kinds.deals.fields.category"],
+      });
+      assert.isTrue(lost.saved);
+      assert.isUndefined(lost.draft.adjust);
+      yield* build.adjustApply(OWNER, {
+        space,
+        version: 1,
+        overDraft: true,
+        patch: {
+          kinds: [
+            {
+              kind: "deals",
+              choices: [{ field: "category", options: ["design", "build"] }],
+              choiceMoves: [{ field: "category", from: "support", to: "build" }],
+            },
+          ],
+        },
+      });
+      const renamed = yield* build.patch(OWNER, {
+        space,
+        set: {
+          "kinds.deals.fields.category.of": ["design", "construction"],
+        },
+      });
+      assert.isTrue(renamed.saved);
+      assert.isUndefined(renamed.draft.adjust);
+    }),
+);
+
+it.effect(
   "keeps every record where it was when the new version is refused at the last moment",
   () =>
     Effect.gen(function* () {
@@ -845,6 +916,13 @@ it.effect(
           ],
         },
       });
+      const patched = yield* build.patch(OWNER, { space: "pipeline", set: { name: "Sales" } });
+      assert.isTrue(patched.saved);
+      yield* build.save(OWNER, {
+        space: "pipeline",
+        body: patched.draft.body + "\n# Reviewed\n",
+        rev: patched.draft.rev,
+      });
       assert.strictEqual((yield* checked)?.result, "passed");
       // The rest of the live Space is still what the new one is compared with.
       const before = asks.at(-1)?.before?.find((one) => one.space === "pipeline");
@@ -870,6 +948,10 @@ it.effect(
         ["deciding", "deciding"],
       );
       assert.strictEqual((yield* store.company(ORG)).sources[0]?.version, 2);
+      yield* build.archive(OWNER, "pipeline");
+      const next = yield* build.patch(OWNER, { space: "pipeline", set: { name: "Next" } });
+      assert.isTrue(next.saved);
+      assert.isUndefined(next.draft.adjust, "the published migration must not run again");
     }).pipe(Effect.provide(makeMigratedSqliteLayer())),
 );
 

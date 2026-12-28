@@ -16,18 +16,30 @@ const answered = (error: unknown) =>
 
 /**
  * An upload that may be sent again, and the file its last attempt stopped on: a file that went
- * through the second time is never blamed for the one that didn't.
+ * through the second time is never blamed for the one that didn't. `onSent` hears how many files
+ * the attempt under way has sent, from none again when it starts over.
  */
 export function avalonUploadAttempts<Sent>(
-  attempt: (stopOn: (name: string) => void) => Promise<Sent>,
+  attempt: (stopOn: (name: string) => void, sentOne: () => void) => Promise<Sent>,
+  onSent: (sent: number) => void = () => {},
 ) {
   let stopped: string | null = null;
+  let tries = 0;
   return {
     send: () => {
+      const current = ++tries;
+      let sent = 0;
       stopped = null;
-      return attempt((name) => {
-        stopped ??= name;
-      });
+      onSent(0);
+      return attempt(
+        (name) => {
+          stopped ??= name;
+        },
+        () => {
+          // A file of an attempt given up on can still land after the next one started.
+          if (current === tries) onSent(++sent);
+        },
+      );
     },
     stoppedOn: () => stopped,
   };

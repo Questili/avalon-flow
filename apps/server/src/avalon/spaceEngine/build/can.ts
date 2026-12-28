@@ -78,6 +78,7 @@ export const whoOpens = (
     : `Only owners can open ${what}.`;
 };
 
+export const REVIEW_REST = "Look at it first for the rest.";
 const WAITS = "An agent changes or sends nothing without your tap.";
 const isRepeated = (kind: CKind | undefined) => kind?.repeat?.every !== undefined;
 const addsNext = (c: C, kind: CKind) =>
@@ -204,12 +205,16 @@ export const cardText = (
 ) => {
   const missing = connects.map((one) => one.label);
   const [first = ""] = itself;
+  const cut =
+    all.filter((line) => line !== WAITS).length > itself.length ||
+    itself.some((line) => !all.includes(line));
   return [
     ...brief,
     ...(itself.length > 1
       ? ["In your name, it:", ...itself.map((line) => `- ${line}`)]
       : itself.map(() => `In your name, it ${first.charAt(0).toLowerCase()}${first.slice(1)}`)),
     ...(all.includes(WAITS) ? [WAITS] : []),
+    ...(cut && !brief.includes(REVIEW_REST) ? [REVIEW_REST] : []),
     ...(missing.length ? [`Needs ${listed(missing)}, not connected yet.`] : []),
   ].join("\n");
 };

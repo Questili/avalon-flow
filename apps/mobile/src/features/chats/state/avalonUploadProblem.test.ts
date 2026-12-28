@@ -45,6 +45,24 @@ it.each([
   ).toBe(said);
 });
 
+it("counts each file as it is sent, from none again when the upload starts over", async () => {
+  const said: Array<number> = [];
+  const late: Array<() => void> = [];
+  const upload = avalonUploadAttempts(
+    async (_stopOn, sentOne) => {
+      sentOne();
+      sentOne();
+      late.push(sentOne);
+    },
+    (sent) => said.push(sent),
+  );
+  await upload.send();
+  await upload.send();
+  // A file of the attempt given up on lands late.
+  late[0]!();
+  expect(said).toEqual([0, 1, 2, 0, 1, 2]);
+});
+
 it("names the file the last attempt stopped on, not one that then went through", async () => {
   const stops = [["Brief.pdf", "Plan.pdf"], ["Plan.pdf"], []];
   const upload = avalonUploadAttempts(async (stopOn) => {

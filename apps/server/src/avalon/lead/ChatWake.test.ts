@@ -1379,4 +1379,25 @@ describe("ChatWake", () => {
       ),
     ),
   );
+
+  it.effect("does not queue a wake when a direct-chat message is deleted before wake runs", () =>
+    Effect.gen(function* () {
+      yield* seed("a");
+      const sql = yield* SqlClient.SqlClient;
+      const hub = yield* Hub.AvalonChatHub;
+      yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind,
+          author_person_id, author_member_id, author_role, kind, body, mentions_json, status,
+          created_at, deleted_at)
+        VALUES ('m-raced-del', 'a', 'chat-a', 1, 'human', 'owner-a', 'owner-member-a', 'owner',
+          'text', '', '[]', 'deleted', ${createdAt}, ${createdAt})`;
+      const { settle } = yield* start();
+      yield* hub.publish({
+        type: "message.posted",
+        orgId: AvalonOrgId.make("a"),
+        message: decodeMessage(message("a", "m-raced-del", { chat: "chat-a", seq: 1 })),
+      });
+      yield* settle;
+      assert.deepStrictEqual(yield* sql`SELECT event_id FROM avalon_events WHERE org_id = 'a'`, []);
+    }).pipe(Effect.provide(services)),
+  );
 });

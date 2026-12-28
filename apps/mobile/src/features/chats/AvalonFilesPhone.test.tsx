@@ -53,12 +53,16 @@ const { state } = vi.hoisted(() => ({
     undoingHeard: new Set<() => void>(),
     routes: [] as Array<{ readonly name: string; readonly params: Record<string, unknown> }>,
     picks: 0,
+    pickedFrom: [] as unknown[],
+    capture: async () => null,
     pickWait: undefined as Promise<void> | undefined,
     uploadWait: undefined as Promise<void> | undefined,
     reported: [] as Array<string>,
     drafts: [] as Array<{ readonly name: string }>,
     uploadSays: [] as Array<unknown>,
     uploaded: [] as Array<unknown>,
+    sentSoFar: (_sent: number) => {},
+    fetched: [] as Array<string>,
     fileSays: [] as Array<unknown>,
     filed: [] as Array<{ readonly to: string; readonly ids: ReadonlyArray<string> }>,
     letGo: 0,
@@ -197,14 +201,18 @@ vi.mock("./state/useAvalonFiles", async () => {
     avalonFilesUndoingAtom: { read: "undoing" },
     useAvalonFileClosed: () => (gone: Parameters<typeof avalonFileClosed>[0]) =>
       avalonFileClosed(gone, false),
-    avalonFilesFetchLocal: async () => state.local,
+    avalonFilesFetchLocal: async (_environmentId: string, path: string) => {
+      state.fetched.push(path);
+      return state.local;
+    },
     avalonFilesShare: async (input: { readonly file: { readonly name: string } }) => {
       state.shared.push(input.file.name);
       await state.shareWait;
       return state.shareSays;
     },
-    avalonFilesPick: async () => {
+    avalonFilesPick: async (from: unknown) => {
       state.picks += 1;
+      state.pickedFrom.push(from);
       await state.pickWait;
       return { drafts: state.drafts, error: null };
     },
@@ -218,8 +226,13 @@ vi.mock("./state/useAvalonFiles", async () => {
       state.reported.push(outcome.text);
       return null;
     },
-    avalonFilesUploadDrafts: async (_environmentId: string, drafts: unknown) => {
+    avalonFilesUploadDrafts: async (
+      _environmentId: string,
+      drafts: unknown,
+      onSent: (sent: number) => void,
+    ) => {
       state.uploaded.push(drafts);
+      state.sentSoFar = onSent;
       await state.uploadWait;
       return state.uploadSays.shift() ?? { _tag: "ready", attachments: [{ id: "up-1" }] };
     },
@@ -293,6 +306,12 @@ vi.mock("./state/useAvalonWork", () => ({
     },
   }),
 }));
+vi.mock("./state/useAvalonCamera", () => ({
+  useAvalonCamera: () => ({ camera: null, captureMedia: state.capture }),
+}));
+vi.mock("../../components/ui/Progress", () => ({
+  Progress: (props: Props) => <progress aria-label={String(props.label)} />,
+}));
 vi.mock("./state/useAvalonHost", () => ({ useAvalonHostAt: () => state.host }));
 // As the chat's Reconnect: off the host, a retry reconnects first, then reads.
 vi.mock("./state/useAvalonReconnect", () => ({
@@ -303,9 +322,6 @@ vi.mock("./state/useAvalonReconnect", () => ({
     },
     reconnecting: state.reconnecting,
   }),
-}));
-vi.mock("./state/avalonScheduled", () => ({
-  avalonScheduled: { listRead: { permissionAtom: () => ({ read: "scheduled" }) } },
 }));
 vi.mock("./engine/importCalls", () => ({ useEngineMayImport: () => false }));
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => async () => state.answer }));
@@ -646,6 +662,7 @@ afterEach(async () => {
   state.undoing = null;
   state.routes = [];
   state.picks = 0;
+  state.pickedFrom = [];
   state.pickWait = undefined;
   state.uploadWait = undefined;
   state.reported = [];
@@ -1047,6 +1064,74 @@ describe("adding a file on the phone", () => {
       { to: "F-1", ids: ["up-1"] },
     ]);
     expect([state.picks, state.letGo]).toEqual([1, 1]);
+  });
+
+  it("files a photo taken in the app's camera, offered first in an empty folder", async () => {
+    state.list = { folder: company, path: [], items: [] };
+    state.drafts = [{ name: "Photo 5 Dec.jpg" }];
+    const screen = await render(
+      <AvalonFilesPage {...target} folderId={"F-1" as never} trash={false} />,
+    );
+    await click(screen, "Take a photo");
+    expect(state.pickedFrom).toEqual([{ capture: state.capture }]);
+    expect(state.filed).toEqual([{ to: "F-1", ids: ["up-1"] }]);
+  });
+
+  it("says how far an upload is while the folder stays in use", async () => {
+    const sent = Promise.withResolvers<void>();
+    state.uploadWait = sent.promise;
+    const screen = await add();
+    expect(screen.querySelector("progress")?.getAttribute("aria-label")).toBe(
+      "Uploading Brief.pdf…",
+    );
+    await act(async () => sent.resolve());
+    expect(screen.querySelector("progress")).toBeNull();
+  });
+
+  it("counts each file as it lands, through a failure and its retry", async () => {
+    const first = Promise.withResolvers<void>();
+    state.uploadWait = first.promise;
+    state.uploadSays = [{ _tag: "failed", text: "Nothing was uploaded." }];
+    state.list = { folder: company, path: [], items: [] };
+    state.drafts = [{ name: "a.pdf" }, { name: "b.pdf" }, { name: "c.pdf" }, { name: "d.pdf" }];
+    const screen = await render(
+      <AvalonFilesPage {...target} folderId={"F-1" as never} trash={false} />,
+    );
+    await click(screen, "Add a file");
+    const land = (sent: number) => act(async () => state.sentSoFar(sent));
+    expect(screen.textContent).toContain("0 of 4 uploaded");
+    await land(1);
+    expect(screen.textContent).toContain("1 of 4 uploaded");
+    await land(3);
+    expect(screen.textContent).toContain("3 of 4 uploaded");
+    await act(async () => first.resolve());
+    expect(screen.textContent).not.toContain("of 4 uploaded");
+    expect(screen.querySelector("[role=alert]")?.textContent).toBe("Nothing was uploaded.");
+
+    const second = Promise.withResolvers<void>();
+    state.uploadWait = second.promise;
+    await click(screen, "Try again");
+    expect(screen.textContent).toContain("0 of 4 uploaded");
+    await land(2);
+    expect(screen.textContent).toContain("2 of 4 uploaded");
+    await act(async () => second.resolve());
+    expect(screen.textContent).not.toContain("of 4 uploaded");
+    expect(state.uploaded).toEqual([state.drafts, state.drafts]);
+  });
+
+  it("reads a picture's tile again once the file is replaced", async () => {
+    const picture = (changedAt: string) =>
+      item({ id: "F-7", name: "Site.png", mimeType: "image/png", bytes: 1200, changedAt });
+    const page = () => <AvalonFilesPage {...target} folderId={"F-1" as never} trash={false} />;
+    state.fetched = [];
+    state.list = { folder: company, path: [], items: [picture("2026-12-05T10:00:00.000Z")] };
+    await render(page());
+    await redraw(page());
+    expect(state.fetched).toHaveLength(1);
+    state.list = { folder: company, path: [], items: [picture("2026-12-05T11:00:00.000Z")] };
+    await redraw(<div key="away" />);
+    await redraw(page());
+    expect(new Set(state.fetched).size).toBe(2);
   });
 
   const leave = async () => unmount?.();

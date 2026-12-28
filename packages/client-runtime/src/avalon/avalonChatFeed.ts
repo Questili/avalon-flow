@@ -1248,6 +1248,24 @@ export function avalonWithdrawnLine(row: MessageRow): string | null {
 export const avalonChangedAfterReading = (sources: string) =>
   msg`Changed after reading: ${{ source: readShort(sources) }}`;
 
+/** Whether the viewer may edit or delete this message: their own posted plain human message only. */
+export function avalonCanModifyOwnMessage(
+  message: AvalonMessage,
+  viewerPersonId: AvalonPersonId | null,
+): boolean {
+  return (
+    viewerPersonId !== null &&
+    message.status === "posted" &&
+    message.kind === "text" &&
+    message.widgetId === null &&
+    message.askRef === undefined &&
+    message.relay === undefined &&
+    message.origin === undefined &&
+    message.author._tag === "human" &&
+    message.author.personId === viewerPersonId
+  );
+}
+
 /** The mark under a changed message: an agent puts the current version in place, a person edits. */
 export function avalonChangedMark(
   message: AvalonMessage,
@@ -1434,6 +1452,14 @@ export const AVALON_CHAT_COPY = {
     `${count} new ${count === 1 ? "message" : "messages"}. Scroll to the latest.`,
   suggestion: "Suggestion, not sent yet",
   openChatWith: (chatTitle: string) => `Open the chat with ${chatTitle}`,
+  editMessage: msg("Edit message"),
+  deleteMessage: msg("Delete message"),
+  deleteMessageTitle: msg("Delete message?"),
+  deleteMessageDetail: msg(
+    "This removes your message from the chat. Any replies or approvals that already ran stay as they are.",
+  ),
+  editMessageFailed: msg("Couldn't save your edit."),
+  deleteMessageFailed: msg("Couldn't delete that message."),
 } as const;
 
 /**

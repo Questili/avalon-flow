@@ -19,11 +19,13 @@ vi.mock("expo-haptics", () => ({ selectionAsync }));
 vi.mock("react-native", async () => {
   const { useEffect } = await import("react");
   return {
+    ActivityIndicator: () => null,
     Platform: { OS: process.env.T3_MOBILE_TEST_PLATFORM ?? "ios" },
-    Pressable: ({ children, onPress, accessibilityLabel }: Props) =>
+    Pressable: ({ children, onPress, accessibilityLabel, disabled }: Props) =>
       typeof onPress === "function" ? (
         <button
           type="button"
+          disabled={Boolean(disabled)}
           aria-label={accessibilityLabel as string}
           onClick={onPress as () => void}
         >
@@ -206,6 +208,40 @@ describe("a message's long-press sheet", () => {
     expect(selectionAsync).toHaveBeenCalledTimes(1);
     expect(reacted).toEqual(["👍"]);
     expect(closed).toBe(1);
+    await act(async () => root.unmount());
+  });
+
+  it("shows Edit and Delete for own messages and invokes callbacks on tap", async () => {
+    const onEdit = vi.fn();
+    const onDelete = vi.fn();
+    const onClose = vi.fn();
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    await act(async () =>
+      root.render(
+        <AvalonMessageSheet
+          body="My own message"
+          markdownStyle={{} as never}
+          mine={new Set()}
+          onReact={null}
+          opens={[]}
+          onOpen={() => {}}
+          onEdit={onEdit}
+          onDelete={onDelete}
+          onClose={onClose}
+        />,
+      ),
+    );
+    const findButton = (label: string) =>
+      [...host.querySelectorAll("button")].find((each) => each.textContent === label);
+    expect(findButton("Edit")).toBeDefined();
+    expect(findButton("Delete")).toBeDefined();
+    await act(async () => findButton("Edit")!.click());
+    expect(onEdit).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await act(async () => findButton("Delete")!.click());
+    expect(onDelete).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(2);
     await act(async () => root.unmount());
   });
 });

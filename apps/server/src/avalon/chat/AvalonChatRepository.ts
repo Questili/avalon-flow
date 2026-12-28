@@ -348,6 +348,7 @@ const {
   viaCodingAgent: _viaCodingAgent,
   ordinaryTurnAsk: _ordinaryTurnAsk,
   askRef: _askRef,
+  deletedAt: _deletedAt,
   ...messageRowFields
 } = AvalonMessage.fields;
 const encodeRelay = Schema.encodeEffect(Schema.fromJsonString(AvalonMessageRelay));
@@ -378,6 +379,7 @@ const MessageRowRaw = Schema.Struct({
   storedFileRefs: Schema.NullOr(Schema.fromJsonString(StoredFileRefs)),
   storedEmbeds: Schema.NullOr(Schema.fromJsonString(StoredEmbeds)),
   storedSourceWakeupId: Schema.NullOr(AvalonWakeupId),
+  storedDeletedAt: Schema.NullOr(IsoDateTime),
   author: Schema.fromJsonString(AvalonMessage.fields.author),
   mentions: Schema.fromJsonString(AvalonMessage.fields.mentions),
 });
@@ -415,11 +417,13 @@ const decodeMessageRow = ({
   storedGroupManager,
   storedEmbeds,
   storedSourceWakeupId,
+  storedDeletedAt,
   ...message
 }: typeof MessageRowRaw.Type): AvalonMessage => {
   const viaCodingAgent = viaCodingAgentOf(storedKeySource);
   return {
     ...message,
+    ...(storedDeletedAt === null ? {} : { deletedAt: storedDeletedAt }),
     ...(storedAskRef === null ? {} : { askRef: storedAskRef }),
     ...(storedSourceWakeupId === null ? {} : { sourceWakeupId: storedSourceWakeupId }),
     ...(storedWhen === null ? {} : { when: storedWhen }),
@@ -470,10 +474,12 @@ const MessageRow = MessageRowRaw.pipe(
         sourceWakeupId,
         ordinaryTurnAsk: _ask,
         askRef,
+        deletedAt,
         ...message
       }) => ({
         ...message,
         storedAskRef: askRef ?? null,
+        storedDeletedAt: deletedAt ?? null,
         storedWhen: when ?? null,
         storedSourceWakeupId: sourceWakeupId ?? null,
         storedWithdrawn: withdrawn === undefined ? null : { why: withdrawn.why, at: withdrawn.at },
@@ -531,7 +537,7 @@ export const latestOwnTextAtSql = (
 const messageColumnsWith = (
   body: string,
   embeds: string,
-) => `file_refs_json AS "storedFileRefs", ask_ref_json AS "storedAskRef", org_id AS "orgId", chat_id AS "chatId", message_id AS "messageId", seq AS "seq", change_seq AS "changeSeq", client_message_id AS "storedClientMessageId", author_role AS "authorRole", kind AS "kind", ${body}, attachments_json AS "storedAttachments", refs_json AS "storedRefs", ${embeds}, intent AS "intent", mentions_json AS "mentions", reply_to AS "replyTo", widget_id AS "widgetId", floor_run_id AS "floorRunId", status AS "status", sent_by AS "sentBy", created_at AS "createdAt", edited_at AS "editedAt", relay_json AS "storedRelay", origin_json AS "storedOrigin", when_json AS "storedWhen", withdrawn_json AS "storedWithdrawn", (SELECT o.outside_from FROM avalon_event_outside o WHERE o.org_id = avalon_messages.org_id AND o.event_id = 'message-after-reading:' || avalon_messages.message_id) AS "storedAfterReading", (SELECT o.outside_from FROM avalon_event_outside o WHERE o.org_id = avalon_messages.org_id AND o.event_id = 'key-message:' || avalon_messages.message_id) AS "storedKeySource", lapsed_question_json AS "storedLapsedQuestion", group_manager_json AS "storedGroupManager", CASE author_kind WHEN 'human' THEN json_object('_tag', 'human', 'personId', author_person_id, 'memberId', author_member_id)
+) => `file_refs_json AS "storedFileRefs", ask_ref_json AS "storedAskRef", org_id AS "orgId", chat_id AS "chatId", message_id AS "messageId", seq AS "seq", change_seq AS "changeSeq", client_message_id AS "storedClientMessageId", author_role AS "authorRole", kind AS "kind", ${body}, attachments_json AS "storedAttachments", refs_json AS "storedRefs", ${embeds}, intent AS "intent", mentions_json AS "mentions", reply_to AS "replyTo", widget_id AS "widgetId", floor_run_id AS "floorRunId", status AS "status", sent_by AS "sentBy", created_at AS "createdAt", edited_at AS "editedAt", deleted_at AS "storedDeletedAt", relay_json AS "storedRelay", origin_json AS "storedOrigin", when_json AS "storedWhen", withdrawn_json AS "storedWithdrawn", (SELECT o.outside_from FROM avalon_event_outside o WHERE o.org_id = avalon_messages.org_id AND o.event_id = 'message-after-reading:' || avalon_messages.message_id) AS "storedAfterReading", (SELECT o.outside_from FROM avalon_event_outside o WHERE o.org_id = avalon_messages.org_id AND o.event_id = 'key-message:' || avalon_messages.message_id) AS "storedKeySource", lapsed_question_json AS "storedLapsedQuestion", group_manager_json AS "storedGroupManager", CASE author_kind WHEN 'human' THEN json_object('_tag', 'human', 'personId', author_person_id, 'memberId', author_member_id)
  WHEN 'agent' THEN json_object('_tag', 'agent', 'agentId', author_agent_id, 'memberId', author_member_id,
  'ownerPersonId', author_owner_person_id, 'threadId', author_thread_id)
  ELSE json_object('_tag', author_kind) END AS author, source_wakeup_id AS "storedSourceWakeupId",

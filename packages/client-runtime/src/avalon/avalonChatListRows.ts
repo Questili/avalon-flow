@@ -1,10 +1,8 @@
 import {
   AVALON_CHATS_SETTLE_AFTER_DEFAULT_HOURS,
   AVALON_COMPANY_CHAT_TEAM_ID,
-  avalonInvoiceChatRecordId,
   avalonIsPeopleChat,
   avalonNoticeWords,
-  type AvalonAgentId,
   type AvalonChatId,
   type AvalonChatMembersResult,
   type AvalonChatsSettleAfterHours,
@@ -28,7 +26,6 @@ import {
   type AvalonThreadStatus,
 } from "./avalonInboxModel.ts";
 import {
-  avalonIsDirectChatWith,
   avalonMessageableAgents,
   avalonPeopleChatWith,
   type AvalonNewChatAgent,
@@ -40,6 +37,7 @@ import {
   type AvalonDirectory,
 } from "./avalonScreenState.ts";
 import { AVALON_AGENTS_PAGE, avalonNoticesOnlyChat } from "./avalonLeadPresentation.ts";
+import { AVALON_PAUSED_CHAT } from "./avalonPausedChat.ts";
 import { AVALON_STOP, type AvalonPausedAgents } from "./avalonStop.ts";
 
 export interface AvalonChatListRow {
@@ -231,11 +229,11 @@ export function avalonChatListGroups(
 export const AVALON_CHATS_UP_AT_LEAST = 3;
 
 export interface AvalonChatListFold {
-  /** The company chat, the chat with the main agent, pinned chats, then any that want a look. */
+  /** The company chat, pinned chats, then any that want a look. */
   readonly up: ReadonlyArray<AvalonChatListRow>;
   /** The rest, newest first, under one "Settled (N)" line. */
   readonly settled: ReadonlyArray<AvalonChatListRow>;
-  /** Always up, so never offered a pin: the company chat and the chat with the main agent. */
+  /** Always up, so never offered a pin: the company chat. No agent's chat is. */
   readonly fixed: ReadonlySet<AvalonChatId>;
 }
 
@@ -247,37 +245,14 @@ export const avalonChatsSettleAfterHours = (
 ): AvalonChatsSettleAfterHours =>
   profile?.chatsSettleAfterHours ?? AVALON_CHATS_SETTLE_AFTER_DEFAULT_HOURS;
 
-/** Whether a row is the viewer's direct chat with the company's main (Chief of staff) agent. */
-function avalonIsMainDeskChat(row: AvalonChatListRow, mainAgentId: AvalonAgentId | null): boolean {
-  return (
-    !row.company &&
-    !row.retired &&
-    mainAgentId !== null &&
-    avalonIsDirectChatWith(row.chat, mainAgentId)
-  );
-}
-
-/**
- * Whether a row is a record-linked Discuss breakout (task, invoice, or record thread).
- * Company chat and plain human directs/groups are never classified as breakouts.
- */
-function avalonIsBreakoutChat(row: AvalonChatListRow): boolean {
-  if (row.company) return false;
-  const { chat } = row;
-  return (
-    chat.task != null || chat.recordRef != null || avalonInvoiceChatRecordId(chat.teamId) !== null
-  );
-}
-
 /**
  * The few chats on top and the rest settled. `keptUp` holds a row where a finger may be; an open
  * task's chat stays up and a done one's settles at once, but `unsent` always stays up, so a failed
- * message is never folded away. The main agent is the host's `teamAgentId`, never matched by name.
+ * message is never folded away. Every agent's chat is an equal: none is up for whose it is.
  */
 export function avalonChatListFold(
   rows: ReadonlyArray<AvalonChatListRow>,
   options: {
-    readonly mainAgentId: AvalonAgentId | null;
     readonly keptUp?: ReadonlySet<AvalonChatId>;
     /** Chats holding a message this device hasn't sent (`avalonOutbox.unsentChatsAtom`). */
     readonly unsent?: ReadonlySet<string>;
@@ -287,13 +262,10 @@ export function avalonChatListFold(
     readonly settleAfterHours?: AvalonChatsSettleAfterHours;
   },
 ): AvalonChatListFold {
-  const { mainAgentId, now } = options;
+  const { now } = options;
   const settleWindowMs =
     (options.settleAfterHours ?? AVALON_CHATS_SETTLE_AFTER_DEFAULT_HOURS) * HOUR_MS;
-  const fixed = [
-    ...rows.filter((row) => row.company),
-    ...rows.filter((row) => avalonIsMainDeskChat(row, mainAgentId)),
-  ];
+  const fixed = rows.filter((row) => row.company);
   const fixedIds = new Set(fixed.map((row) => row.chat.chatId));
   const rest = rows.filter((row) => !fixedIds.has(row.chat.chatId));
   const pinned = rest
@@ -340,50 +312,13 @@ export function avalonChatListFold(
     : { up, settled, fixed: fixedIds };
 }
 
-export interface AvalonChatListSections {
-  /** Viewer's Chief of staff DM (main desk). */
-  readonly mainDesk: ReadonlyArray<AvalonChatListRow>;
-  /** Active record-linked Discuss chats (tasks, invoices, records). */
-  readonly activeBreakouts: ReadonlyArray<AvalonChatListRow>;
-  /** Remaining active directs, groups, and company chat. */
-  readonly teamChats: ReadonlyArray<AvalonChatListRow>;
-  /** Existing folded/settled chats. */
-  readonly settled: ReadonlyArray<AvalonChatListRow>;
-}
-
-/**
- * Splits a folded chat list into Main desk, Active breakouts, Team & chats, and Settled
- * while preserving fixed/pinned ordering and recency within each section.
- */
-export function avalonChatListSections(
-  fold: AvalonChatListFold,
-  mainAgentId: AvalonAgentId | null,
-): AvalonChatListSections {
-  const orderedUp = avalonChatListRowsByRecency(fold.up, fold.fixed);
-  const settled = avalonChatListRowsByRecency(fold.settled, fold.fixed);
-  const mainDesk: Array<AvalonChatListRow> = [];
-  const activeBreakouts: Array<AvalonChatListRow> = [];
-  const teamChats: Array<AvalonChatListRow> = [];
-  for (const row of orderedUp) {
-    if (avalonIsMainDeskChat(row, mainAgentId)) mainDesk.push(row);
-    else if (avalonIsBreakoutChat(row)) activeBreakouts.push(row);
-    else teamChats.push(row);
-  }
-  return { mainDesk, activeBreakouts, teamChats, settled };
-}
-
-/** The chat list's sections, named for screen readers only. */
-export const AVALON_CHATS_SECTIONS = {
-  mainDesk: msg("Main desk"),
-  activeBreakouts: msg("Active breakouts"),
-  teamChats: msg("Team & chats"),
-} as const;
+const AVALON_CHATS_WORKING = msg("Working…");
 
 const rowActivityAt = (row: AvalonChatListRow) => row.chat.lastMessageAt ?? row.chat.createdAt;
 
 /**
- * One unified list sorted by recency: fixed chats (company, main agent) and pinned chats stay
- * first in their order, and the rest follow newest activity first without "Needs you" sub-groups.
+ * One flat list sorted by recency: the company chat and pinned chats stay first in their order, and
+ * the rest (agents, people, groups, task and record chats alike) follow newest activity first.
  */
 export function avalonChatListRowsByRecency(
   rows: ReadonlyArray<AvalonChatListRow>,
@@ -545,6 +480,51 @@ export function avalonChatListRowLabel(
   ]
     .filter((part) => part !== null)
     .join(" ");
+}
+
+/** What a row's one line under its title says, and how it is drawn. */
+export type AvalonChatRowSlot =
+  | { readonly kind: "undelivered"; readonly text: string; readonly failed: boolean }
+  | {
+      readonly kind: "retired" | "waiting" | "draft" | "paused" | "stalled" | "working" | "preview";
+      readonly text: string;
+    };
+
+/**
+ * The one thing a row says under its title, the most pressing first. A chat that needs the viewer
+ * wears that as its pill, so its line stays the words that ask, never a second status.
+ */
+export function avalonChatRowSlot(
+  row: Pick<
+    AvalonChatListRow,
+    "retired" | "paused" | "working" | "needsYou" | "author" | "preview" | "fresh"
+  >,
+  here: {
+    /** Messages that failed or got stuck on their way from this device. */
+    readonly undelivered?: { readonly failed: boolean; readonly text: string } | null | undefined;
+    /** Messages this device keeps until the agent's reply. */
+    readonly waiting?: string | null | undefined;
+    readonly draft?: string | null | undefined;
+    readonly stalledReason?: string | null | undefined;
+    /** Who is in the company chat, said until somebody writes there. */
+    readonly room?: string | null | undefined;
+  },
+  resolve: M = mSource,
+): AvalonChatRowSlot {
+  if (here.undelivered != null) return { kind: "undelivered", ...here.undelivered };
+  if (row.retired) return { kind: "retired", text: AVALON_RETIRED_LABEL };
+  if (here.waiting != null) return { kind: "waiting", text: here.waiting };
+  if (here.draft != null) return { kind: "draft", text: here.draft };
+  if (row.paused) return { kind: "paused", text: resolve(AVALON_PAUSED_CHAT.label) };
+  if (!row.needsYou) {
+    if (here.stalledReason) return { kind: "stalled", text: here.stalledReason };
+    if (row.working) return { kind: "working", text: resolve(AVALON_CHATS_WORKING) };
+  }
+  if (row.fresh && here.room) return { kind: "preview", text: here.room };
+  return {
+    kind: "preview",
+    text: row.author === null ? row.preview : `${row.author}: ${row.preview}`,
+  };
 }
 
 /**

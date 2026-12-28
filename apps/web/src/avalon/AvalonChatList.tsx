@@ -8,10 +8,9 @@ import {
   avalonChatListGroups,
   avalonChatListRowLabel,
   avalonChatListRows,
-  avalonChatListSections,
+  avalonChatListRowsByRecency,
   avalonChatsKeptUp,
   avalonChatsSettleAfterHours,
-  AVALON_CHATS_SECTIONS,
   AVALON_CHATS_SETTLED,
   AVALON_CHATS_DRAFT,
   avalonChatsSettledLine,
@@ -21,9 +20,12 @@ import {
   AVALON_CHATS_EMPTY,
   AVALON_CHATS_PIN,
   AVALON_CHATS_UNREAD,
+  avalonChatRowSlot,
+  type AvalonChatRowSlot,
   avalonChatListRowMarksUnread,
   avalonChatListRowPinnable,
 } from "@t3tools/client-runtime/avalon/avalonChatListRows";
+import { AVALON_HOME } from "@t3tools/client-runtime/avalon/avalonHome";
 import {
   AVALON_THREAD_GROUP_COPY,
   avalonChatWaitingMessage,
@@ -93,7 +95,6 @@ import { avalonClient } from "./avalonClient";
 import { avalonDraftKey, useAvalonChatDraftLine } from "./avalonDraft";
 import { useAvalonProfiles } from "./avalonPictures";
 import { avalonNewLeadTarget } from "./AvalonNewLeadButton";
-import type { AvalonLeadFormTarget } from "./avalonLeadForm";
 import { useNowMinuteMs } from "./useAvalonClock";
 import { avalonWaiting } from "./avalonWaiting";
 import { avalonLazy, AvalonLazy } from "./AvalonLazy";
@@ -103,7 +104,6 @@ import { useAvalonSignedOutHost } from "./avalonSignedOutHostState";
 import { avalonDeadEndCopy } from "./avalonTeammateMark";
 import { useAvalonInboxShown } from "./useAvalonSidebarAttention";
 import { useAvalonPausedAgents } from "./useAvalonStop";
-import { AVALON_PAUSED_CHAT } from "@t3tools/client-runtime/avalon/avalonPausedChat";
 import { avalonHostKeptTarget, useAvalonInbox } from "./useAvalonHost";
 import { useAvalonOpenAgentChat } from "./useAvalonOpenChat";
 import { AvalonTaskChatFace } from "./AvalonWorkStateIcon";
@@ -229,7 +229,6 @@ export function AvalonChatList() {
           me={directory.me}
           environmentId={state.environmentId}
           orgId={keptTarget?.orgId ?? null}
-          target={mine}
           openChatId={openChatId}
           now={now}
           onOpen={closeSidebar}
@@ -262,8 +261,6 @@ export function AvalonChatList() {
 
 const SETTLED_OPEN_KEY = "avalon:chats:settled-open";
 const NOBODY_KEPT: ReadonlySet<AvalonChatId> = new Set();
-type LeadsResult = AsyncResult.AsyncResult<AvalonLeadsListResult, unknown>;
-const noLeadsAtom: Atom.Atom<LeadsResult> = Atom.make<LeadsResult>(AsyncResult.initial());
 
 /**
  * The chats on top, then "Settled (N)" over the rest, opened or closed as this browser last left
@@ -276,24 +273,10 @@ function AvalonFoldedChats(props: {
   readonly me: ReadonlySet<string>;
   readonly environmentId: EnvironmentId;
   readonly orgId: AvalonOrgId | null;
-  readonly target: AvalonLeadFormTarget | null;
   readonly openChatId: string | null;
   readonly now: Date;
   readonly onOpen: () => void;
 }) {
-  const { target } = props;
-  const leads = Option.getOrNull(
-    AsyncResult.value(
-      useAtomValue(
-        target === null
-          ? noLeadsAtom
-          : avalonClient.leads({
-              environmentId: target.environmentId,
-              input: { orgId: target.orgId },
-            }),
-      ),
-    ),
-  );
   const profilesResult = useAvalonProfiles(props.environmentId, props.orgId);
   const profiles =
     profilesResult === null ? null : Option.getOrNull(AsyncResult.value(profilesResult));
@@ -305,7 +288,6 @@ function AvalonFoldedChats(props: {
   const refold = entering || kept.settleAfterHours !== settleAfterHours;
   const nowMs = props.now.getTime();
   const fold = avalonChatListFold(props.rows, {
-    mainAgentId: leads?.teamAgentId ?? null,
     keptUp: refold ? NOBODY_KEPT : kept.ids,
     now: nowMs,
     settleAfterHours,
@@ -315,15 +297,15 @@ function AvalonFoldedChats(props: {
     setKept({ inView, settleAfterHours, ids: keptNext });
   const statusNowMs = toServerClock(props.environmentId, nowMs);
   const groups = avalonChatListGroups(props.rows, props.inbox, statusNowMs);
-  const mainAgentId = leads?.teamAgentId ?? null;
-  const sections = avalonChatListSections(fold, mainAgentId);
+  const up = avalonChatListRowsByRecency(fold.up, fold.fixed);
+  const settled = avalonChatListRowsByRecency(fold.settled, fold.fixed);
   const [open, setOpen] = useLocalStorage(SETTLED_OPEN_KEY, false, Schema.Boolean);
   const [toggled, setToggled] = useState<boolean | null>(null);
   const m = useMessages();
   const settledLineId = useId();
   // The open chat's row is in sight until the fold is closed by hand.
   const showSettled =
-    toggled ?? (open || sections.settled.some((row) => row.chat.chatId === props.openChatId));
+    toggled ?? (open || settled.some((row) => row.chat.chatId === props.openChatId));
   const item = (row: AvalonChatListRow) => {
     const status = groups.statuses.get(row);
     const stalled = groups.stalledReasons.get(row);
@@ -349,14 +331,8 @@ function AvalonFoldedChats(props: {
   };
   return (
     <>
-      {(["mainDesk", "activeBreakouts", "teamChats"] as const).map((name) =>
-        sections[name].length === 0 ? null : (
-          <section key={name} aria-label={m(AVALON_CHATS_SECTIONS[name])}>
-            <ul className="flex flex-col gap-0.5">{sections[name].map(item)}</ul>
-          </section>
-        ),
-      )}
-      {sections.settled.length === 0 ? null : (
+      {up.length === 0 ? null : <ul className="flex flex-col gap-0.5">{up.map(item)}</ul>}
+      {settled.length === 0 ? null : (
         <div className="mt-1 flex flex-col">
           <Button
             variant="ghost"
@@ -374,15 +350,13 @@ function AvalonFoldedChats(props: {
               {AVALON_CHATS_SETTLED}
             </span>
             <span className="text-xs font-normal text-sidebar-muted-foreground tabular-nums">
-              {sections.settled.length}
+              {settled.length}
             </span>
           </Button>
           <p id={settledLineId} className="sr-only">
             {m(avalonChatsSettledLine(settleAfterHours))}
           </p>
-          {showSettled ? (
-            <ul className="flex flex-col gap-0.5">{sections.settled.map(item)}</ul>
-          ) : null}
+          {showSettled ? <ul className="flex flex-col gap-0.5">{settled.map(item)}</ul> : null}
         </div>
       )}
     </>
@@ -598,7 +572,18 @@ function AvalonRetiredChatItem(props: {
   );
 }
 
-/** One chat: who, the last line, when, and whether it is unread, working or waiting on you. */
+const SLOT_TONE: Record<AvalonChatRowSlot["kind"], string> = {
+  undelivered: "text-warning-foreground",
+  retired: "text-sidebar-muted-foreground",
+  waiting: "text-sidebar-muted-foreground",
+  draft: "text-sidebar-muted-foreground",
+  paused: "text-sidebar-muted-foreground",
+  stalled: "text-warning-foreground",
+  working: "text-info-foreground",
+  preview: "text-sidebar-muted-foreground",
+};
+
+/** One chat: who, one line (`avalonChatRowSlot`), when, and whether it is unread or needs you. */
 export function AvalonChatListItem(props: {
   readonly row: AvalonChatListRow;
   /** Who "You" is in the company chat's line of who is there. */
@@ -646,6 +631,11 @@ export function AvalonChatListItem(props: {
     row,
     () => (time === null ? "" : `${time.words}, ${time.date}`),
     draft === null ? null : `${messages(AVALON_CHATS_DRAFT)}: ${draft}`,
+  );
+  const slot = avalonChatRowSlot(
+    row,
+    { waiting, draft, stalledReason: props.stalledReason },
+    messages,
   );
   const canPin = useAtomValue(avalonClient.pin.permissionAtom(props.environmentId));
   const runPin = useAtomCommand(avalonClient.pin, AVALON_CHATS_PIN.failed);
@@ -789,50 +779,41 @@ export function AvalonChatListItem(props: {
             )}
           </span>
           <span className="flex items-center gap-1.5">
-            {row.retired ? (
-              <span className="min-w-0 flex-1 truncate text-xs text-sidebar-muted-foreground">
-                {AVALON_RETIRED_LABEL}
-              </span>
-            ) : waiting !== null ? (
-              <span className="min-w-0 flex-1 truncate text-xs text-sidebar-muted-foreground">
-                {waiting}
-              </span>
-            ) : draft !== null ? (
-              <span className="min-w-0 flex-1 truncate text-xs text-sidebar-muted-foreground">
+            <span
+              className={cn(
+                "min-w-0 flex-1 truncate text-xs",
+                slot.kind === "preview" && unread
+                  ? "text-sidebar-foreground"
+                  : SLOT_TONE[slot.kind],
+              )}
+            >
+              {slot.kind === "draft" ? (
                 <span className="font-medium text-destructive-foreground">
                   {`${messages(AVALON_CHATS_DRAFT)}: `}
                 </span>
-                {draft}
-              </span>
-            ) : row.paused ? (
-              <span className="min-w-0 flex-1 truncate text-xs text-sidebar-muted-foreground">
-                {messages(AVALON_PAUSED_CHAT.label)}
-              </span>
-            ) : props.stalledReason ? (
-              <span className="min-w-0 flex-1 truncate text-xs text-warning-foreground">
-                {props.stalledReason}
-              </span>
-            ) : row.working ? (
-              <span className="min-w-0 flex-1 truncate text-xs text-info-foreground">Working…</span>
-            ) : (
-              <span
-                className={cn(
-                  "min-w-0 flex-1 truncate text-xs",
-                  unread ? "text-sidebar-foreground" : "text-sidebar-muted-foreground",
-                )}
-              >
-                {row.author === null ? null : `${row.author}: `}
-                {row.preview}
-              </span>
-            )}
+              ) : null}
+              {row.company && row.fresh && props.me !== undefined && slot.kind === "preview" ? (
+                <AvalonRoomLine
+                  environmentId={props.environmentId}
+                  chat={chat}
+                  me={props.me}
+                  otherwise={slot.text}
+                />
+              ) : (
+                slot.text
+              )}
+            </span>
             {view.muted ? (
               <BellOffIcon aria-hidden className="size-3 shrink-0 text-sidebar-muted-foreground" />
             ) : null}
-            {row.mark > 0 ? <Badge size="sm">{row.mark}</Badge> : null}
+            {row.needsYou ? (
+              <Badge size="sm" variant="warning">
+                {messages(AVALON_HOME.needsYou)}
+              </Badge>
+            ) : row.mark > 0 ? (
+              <Badge size="sm">{row.mark}</Badge>
+            ) : null}
           </span>
-          {row.company && props.me !== undefined ? (
-            <AvalonRoomLine environmentId={props.environmentId} chat={chat} me={props.me} />
-          ) : null}
         </span>
       </Link>
       {hasActions ? (
@@ -892,11 +873,13 @@ export function AvalonChatListItem(props: {
   );
 }
 
-/** Who is in the company chat, kept current by the members read its stream refreshes. */
+/** Who is in the company chat, said until somebody writes there and kept current by the members read its stream refreshes. */
 function AvalonRoomLine(props: {
   readonly environmentId: EnvironmentId;
   readonly chat: AvalonChatSummary;
   readonly me: ReadonlySet<string>;
+  /** Said until the members are known. */
+  readonly otherwise: string;
 }) {
   const result = useAtomValue(
     avalonClient.chatMembers({
@@ -905,10 +888,5 @@ function AvalonRoomLine(props: {
     }),
   );
   const members = Option.getOrNull(AsyncResult.value(result))?.members;
-  if (members === undefined) return null;
-  return (
-    <span className="truncate text-xs text-sidebar-muted-foreground">
-      {avalonRoomLine(members, props.me)}
-    </span>
-  );
+  return members === undefined ? props.otherwise : avalonRoomLine(members, props.me);
 }

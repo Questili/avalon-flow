@@ -86,7 +86,7 @@ export class SpaceFiles extends Context.Service<
     readonly agentAct: (ask: AgentAct) => Effect.Effect<Outcome, AvalonChatError>;
     /**
      * Keeps a record's PDF in the field that asks for it: one file for each record and field, with
-     * a new version each time it is printed. False when it isn't theirs to save, or the field holds
+     * a new version each time it is printed. Returns the resulting record revision, or false if the field holds
      * a file someone put there.
      */
     readonly keepPrint: (
@@ -97,8 +97,9 @@ export class SpaceFiles extends Context.Service<
         readonly field: string;
         readonly name: string;
         readonly bytes: Uint8Array;
+        readonly check: Effect.Effect<void, AvalonChatError>;
       },
-    ) => Effect.Effect<boolean, AvalonChatError>;
+    ) => Effect.Effect<number | false, AvalonChatError>;
   }
 >()("t3/avalon/spaceEngine/files/SpaceFiles") {}
 
@@ -288,6 +289,8 @@ const make = Effect.gen(function* () {
       const sourceKey = `${FROM_PRINT}${print.id}:${print.field}`;
       yield* own.rootOf(orgId);
       const saving = Effect.fnUntraced(function* (path: string) {
+        // Check inside the same transaction as the file replacement, after waiting for Files.
+        yield* print.check;
         const content = yield* own.keepStoreFile(orgId, path);
         const batch = own.newBatch();
         const row = yield* store.record(org, { ...who, owner: true }, print.id);
@@ -322,19 +325,23 @@ const make = Effect.gen(function* () {
           }
         }
         const { id, field } = print;
-        return yield* store.keepPrint(org, who, { via: "app", id, field, file });
+        if (!(yield* store.keepPrint(org, who, { via: "app", id, field, file }))) return false;
+        return (yield* store.record(org, who, id))?.rev ?? false;
       });
       return yield* Effect.flatMap(written(print.bytes), (path) =>
         own.lockedChange(
           sql.withTransaction(
-            Effect.flatMap(saving(path), (saved) =>
-              saved ? Effect.succeed(true) : new NotWritten({ answer: false }),
+            saving(path).pipe(
+              Effect.filterOrFail(
+                (saved) => saved !== false,
+                () => new NotWritten({ answer: false }),
+              ),
             ),
           ),
         ),
       ).pipe(
         Effect.scoped,
-        Effect.catchIf(isNotWritten, () => Effect.succeed(false)),
+        Effect.catchIf(isNotWritten, () => Effect.succeed(false as const)),
       );
     },
     settled,

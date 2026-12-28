@@ -17,7 +17,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useGT, useLocale } from "gt-react-native";
 import { useRef, useState, type ComponentRef } from "react";
-import { View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -45,6 +45,9 @@ import {
 import { useAvalonBillFix } from "./state/useAvalonBills";
 import { useAvalonHomeCurrency } from "./state/useAvalonMoney";
 import type { AvalonWorkTarget } from "./state/useAvalonWork";
+
+// From this width the bill sits beside its fields, so it stays in view while they are filled in.
+const BESIDE_MIN_WIDTH = 760;
 
 const decodeBill = Schema.decodeUnknownOption(AvalonBillSha256);
 
@@ -101,6 +104,7 @@ function BillFixForm(
   });
   const scroll = useRef<ComponentRef<typeof ScreenScrollView>>(null);
   const tops = useRef<Partial<Record<AvalonBillFixField, number>>>({});
+  const fields = useRef({ form: 0, column: 0 });
   const bar = useBarOverlap();
   const save = async () => {
     const checked = avalonBillFixInput(draft, locale);
@@ -108,7 +112,14 @@ function BillFixForm(
       setProblem({ field: checked.field, text: checked.problem });
       // Drawn beside its field, which may sit above the screen at large text: brought into view.
       return scroll.current?.scrollTo({
-        y: Math.max(0, (tops.current[checked.field] ?? 0) - bar - 8),
+        y: Math.max(
+          0,
+          fields.current.form +
+            fields.current.column +
+            (tops.current[checked.field] ?? 0) -
+            bar -
+            8,
+        ),
         animated: true,
       });
     }
@@ -125,6 +136,7 @@ function BillFixForm(
   const beside = (key: AvalonBillFixField) =>
     problem?.field === key ? <Notice message={problem.text} tone="danger" /> : null;
   const picture = avalonBillFixPictureOf(props.params);
+  const sideBySide = useWindowDimensions().width >= BESIDE_MIN_WIDTH && picture !== null;
   const stillNeeded = avalonBillFixStillNeeded(needList);
   const [preview, setPreview] = useState<FilePreviewSource | null>(null);
   // Only a refusal about no one field shows at the top, right under Keep in the bar.
@@ -157,137 +169,153 @@ function BillFixForm(
         {copy.hint}
       </Text>
       {shown === null ? null : <Notice message={shown} tone="danger" />}
-      {picture === null ? null : (
-        <AvalonBillPicture
-          {...picture}
-          name={props.params.receiptName}
-          environmentId={props.environmentId}
-          large
-          disabled={fix.busy}
-          onPreview={setPreview}
-        />
-      )}
-      {stillNeeded === null ? null : (
-        <Text textRole="footnote" className="px-2 text-warning-foreground">
-          {stillNeeded}
-        </Text>
-      )}
-      <View {...at("vendor")}>
-        <AvalonWorkTextField
-          label={field.vendor}
-          value={draft.vendor}
-          maxLength={200}
-          wraps
-          autoFocus={opensOn === "vendor"}
-          hint={needed("vendor")}
-          disabled={fix.busy}
-          onChangeText={(vendor) => set({ vendor })}
-        />
-        {beside("vendor")}
-      </View>
-      <View {...at("date")}>
-        <ListSection>
-          <AvalonDayField
-            label={field.date}
-            icon="clock"
-            day={draft.date === "" ? null : draft.date}
-            zone={null}
-            now={now}
-            none={null}
-            hint={needed("date") ?? null}
-            choices={days}
-            latest={days[0]!.day}
-            disabled={fix.busy}
-            onPick={(date) => set({ date: date ?? "" })}
-          />
-        </ListSection>
-        {beside("date")}
-      </View>
-      <View {...at("amount")}>
-        <AvalonWorkTextField
-          label={field.amount}
-          value={draft.amount}
-          placeholder={gt`Such as 2,350`}
-          keyboard="plain"
-          autoFocus={opensOn === "amount"}
-          hint={needed("amount")}
-          disabled={fix.busy}
-          onChangeText={(amount) => set({ amount })}
-        />
-        {beside("amount")}
-      </View>
-      <ListSection>
-        {fix.busy ? (
-          currency
-        ) : (
-          <Menu
-            title={copy.currency}
-            accessibilityRole="button"
-            accessibilityLabel={gt`Currency: ${avalonCurrencyName(draft.currency)}. Change`}
-            actions={avalonBillCurrencies(home, opened.currency).map((one) => ({
-              id: one,
-              title: avalonCurrencyName(one),
-              state: one === draft.currency ? ("on" as const) : ("off" as const),
-            }))}
-            onPressAction={({ nativeEvent }) => set({ currency: nativeEvent.event })}
-          >
-            {currency}
-          </Menu>
+      <View
+        className={sideBySide ? "flex-row gap-5" : "gap-5"}
+        onLayout={({ nativeEvent }) => {
+          fields.current.form = nativeEvent.layout.y;
+        }}
+      >
+        {picture === null ? null : (
+          <View className={sideBySide ? "w-72" : ""}>
+            <AvalonBillPicture
+              {...picture}
+              name={props.params.receiptName}
+              environmentId={props.environmentId}
+              large
+              disabled={fix.busy}
+              onPreview={setPreview}
+            />
+          </View>
         )}
-      </ListSection>
-      {draft.paidPersonally ? null : (
-        <View {...at("paymentStatus")}>
+        <View
+          className={sideBySide ? "min-w-0 flex-1 gap-5" : "gap-5"}
+          onLayout={({ nativeEvent }) => {
+            fields.current.column = nativeEvent.layout.y;
+          }}
+        >
+          {stillNeeded === null ? null : (
+            <Text textRole="footnote" className="px-2 text-warning-foreground">
+              {stillNeeded}
+            </Text>
+          )}
+          <View {...at("vendor")}>
+            <AvalonWorkTextField
+              label={field.vendor}
+              value={draft.vendor}
+              maxLength={200}
+              wraps
+              autoFocus={opensOn === "vendor"}
+              hint={needed("vendor")}
+              disabled={fix.busy}
+              onChangeText={(vendor) => set({ vendor })}
+            />
+            {beside("vendor")}
+          </View>
+          <View {...at("date")}>
+            <ListSection>
+              <AvalonDayField
+                label={field.date}
+                icon="clock"
+                day={draft.date === "" ? null : draft.date}
+                zone={null}
+                now={now}
+                none={null}
+                hint={needed("date") ?? null}
+                choices={days}
+                latest={days[0]!.day}
+                disabled={fix.busy}
+                onPick={(date) => set({ date: date ?? "" })}
+              />
+            </ListSection>
+            {beside("date")}
+          </View>
+          <View {...at("amount")}>
+            <AvalonWorkTextField
+              label={field.amount}
+              value={draft.amount}
+              placeholder={gt`Such as 2,350`}
+              keyboard="plain"
+              autoFocus={opensOn === "amount"}
+              hint={needed("amount")}
+              disabled={fix.busy}
+              onChangeText={(amount) => set({ amount })}
+            />
+            {beside("amount")}
+          </View>
           <ListSection>
-            <Menu
-              title={field.paymentStatus}
-              accessibilityRole="button"
-              accessibilityLabel={`${field.paymentStatus}: ${copy.statuses[draft.paymentStatus ?? "unknown"]}`}
-              actions={(["paid", "unpaid"] as const).map((id) => ({
-                id,
-                title: copy.statuses[id],
-                state: id === draft.paymentStatus ? ("on" as const) : ("off" as const),
-              }))}
-              onPressAction={({ nativeEvent: { event } }) => {
-                if (!fix.busy && (event === "paid" || event === "unpaid"))
-                  set({ paymentStatus: event });
-              }}
-            >
-              <View pointerEvents="none">
-                <ListRowLayout
-                  label={copy.statuses[draft.paymentStatus ?? "unknown"]}
-                  detail={field.paymentStatus}
-                  disabled={fix.busy}
-                />
-              </View>
-            </Menu>
+            {fix.busy ? (
+              currency
+            ) : (
+              <Menu
+                title={copy.currency}
+                accessibilityRole="button"
+                accessibilityLabel={gt`Currency: ${avalonCurrencyName(draft.currency)}. Change`}
+                actions={avalonBillCurrencies(home, opened.currency).map((one) => ({
+                  id: one,
+                  title: avalonCurrencyName(one),
+                  state: one === draft.currency ? ("on" as const) : ("off" as const),
+                }))}
+                onPressAction={({ nativeEvent }) => set({ currency: nativeEvent.event })}
+              >
+                {currency}
+              </Menu>
+            )}
           </ListSection>
-          {beside("paymentStatus")}
+          {draft.paidPersonally ? null : (
+            <View {...at("paymentStatus")}>
+              <ListSection>
+                <Menu
+                  title={field.paymentStatus}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${field.paymentStatus}: ${copy.statuses[draft.paymentStatus ?? "unknown"]}`}
+                  actions={(["paid", "unpaid"] as const).map((id) => ({
+                    id,
+                    title: copy.statuses[id],
+                    state: id === draft.paymentStatus ? ("on" as const) : ("off" as const),
+                  }))}
+                  onPressAction={({ nativeEvent: { event } }) => {
+                    if (!fix.busy && (event === "paid" || event === "unpaid"))
+                      set({ paymentStatus: event });
+                  }}
+                >
+                  <View pointerEvents="none">
+                    <ListRowLayout
+                      label={copy.statuses[draft.paymentStatus ?? "unknown"]}
+                      detail={field.paymentStatus}
+                      disabled={fix.busy}
+                    />
+                  </View>
+                </Menu>
+              </ListSection>
+              {beside("paymentStatus")}
+            </View>
+          )}
+          <View {...at("tax")}>
+            <AvalonWorkTextField
+              label={field.tax}
+              value={draft.tax}
+              keyboard="plain"
+              disabled={fix.busy}
+              onChangeText={(tax) => set({ tax })}
+            />
+            {beside("tax")}
+          </View>
+          <AvalonWorkTextField
+            label={field.category}
+            value={draft.category}
+            maxLength={200}
+            disabled={fix.busy}
+            onChangeText={(category) => set({ category })}
+          />
+          <AvalonWorkTextField
+            label={field.number}
+            value={draft.number}
+            maxLength={200}
+            disabled={fix.busy}
+            onChangeText={(number) => set({ number })}
+          />
         </View>
-      )}
-      <View {...at("tax")}>
-        <AvalonWorkTextField
-          label={field.tax}
-          value={draft.tax}
-          keyboard="plain"
-          disabled={fix.busy}
-          onChangeText={(tax) => set({ tax })}
-        />
-        {beside("tax")}
       </View>
-      <AvalonWorkTextField
-        label={field.category}
-        value={draft.category}
-        maxLength={200}
-        disabled={fix.busy}
-        onChangeText={(category) => set({ category })}
-      />
-      <AvalonWorkTextField
-        label={field.number}
-        value={draft.number}
-        maxLength={200}
-        disabled={fix.busy}
-        onChangeText={(number) => set({ number })}
-      />
       <FilePreviewModal source={preview} onRequestClose={() => setPreview(null)} />
     </AvalonWorkFrame>
   );

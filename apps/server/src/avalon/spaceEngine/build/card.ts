@@ -3,7 +3,7 @@ import type { AvalonEngineChangeSays } from "@t3tools/contracts";
 import { canLeaveAllOut, testsIn, type C, type Def } from "../lang.ts";
 import { heldIn } from "../roles.ts";
 import { labelOf, optionLabel } from "../service/words.ts";
-import { itselfSays } from "./can.ts";
+import { itselfSays, REVIEW_REST } from "./can.ts";
 import {
   actsWord,
   allOf,
@@ -39,7 +39,6 @@ const LINES = 5;
 const WORDS = 60;
 /** Who sees what, and what they don't, may take this much of it before it is said shorter. */
 const WHO = 90;
-const REST = "Look at it first for the rest.";
 /** Names of one sort a chat card holds before it counts the rest. */
 const NAMES = 6;
 /** Words of what an agent is asked that a chat card holds. */
@@ -833,7 +832,7 @@ function brief(
     cut ||= !fits || shortOf(line) !== line.say;
     return fits;
   });
-  return [...who, ...said.map(shortOf).filter((say) => say !== ""), ...(cut ? [REST] : [])];
+  return [...who, ...said.map(shortOf).filter((say) => say !== ""), ...(cut ? [REVIEW_REST] : [])];
 }
 /** Who sees or does more, from all of it to only their names. */
 const waysOf = (access: ReadonlyArray<Access>) => [

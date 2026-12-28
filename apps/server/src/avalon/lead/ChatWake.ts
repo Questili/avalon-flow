@@ -280,6 +280,13 @@ const make = Effect.gen(function* () {
           orgId: message.orgId,
           messageId: message.messageId,
         });
+      const [current] = yield* sql<{ status: string; deletedAt: string | null }>`
+        SELECT status, deleted_at AS "deletedAt" FROM avalon_messages
+        WHERE org_id = ${message.orgId} AND chat_id = ${message.chatId}
+          AND message_id = ${message.messageId}
+        LIMIT 1`.pipe(Effect.mapError(toPersistenceSqlError("AvalonChatWake.checkCurrent")));
+      if (current !== undefined && (current.status !== "posted" || current.deletedAt !== null))
+        return;
       const queuedAgents = yield* queueForMessage(message, {
         dailyTurns,
         actionId: Option.getOrUndefined(actionId),

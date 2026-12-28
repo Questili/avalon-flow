@@ -7,6 +7,9 @@
 import {
   AvalonFileId,
   avalonWhenFormat,
+  AVALON_ATTACHMENT_TILE_EDGE,
+  AVALON_ATTACHMENT_TILE_QUERY,
+  AVALON_FILES_ROUTE,
   AvalonRecordKey,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   type AvalonFileBy,
@@ -18,6 +21,7 @@ import {
   type AvalonFilesListResult,
   type AvalonFileStep,
   type AvalonFilesWider,
+  type AvalonOrgId,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -115,10 +119,14 @@ export const AVALON_FILES = {
   videoName: (when: string) => msg`Video ${{ when }}`,
   dropHere: msg("Drop to upload here"),
   uploading: msg("Uploading…"),
+  uploaded: (done: number, total: number) => msg`${{ done }} of ${{ total }} uploaded`,
   folder: msg("Folder"),
   doc: msg("Document"),
   pdf: msg("PDF"),
   image: msg("Image"),
+  sheet: msg("Spreadsheet"),
+  audio: msg("Audio"),
+  video: msg("Video"),
   file: msg("File"),
   name: msg("Name"),
   kind: msg("Kind"),
@@ -154,6 +162,7 @@ export const AVALON_FILES = {
   add: msg("Add"),
   addFile: msg("Add a file"),
   addPhoto: msg("Add photos or videos"),
+  takePhoto: msg("Take a photo"),
   share: msg("Share or save"),
   opening: msg("Opening…"),
   emptyFolderPhone: msg("Add a file or a photo, or make a folder."),
@@ -296,18 +305,41 @@ export const avalonFileMoreLabel = (name: string, resolve: M = mSource) =>
 /** The upload path's limit for one file; larger ones are refused before they leave the device. */
 export const AVALON_FILES_MAX_BYTES = PROVIDER_SEND_TURN_MAX_FILE_BYTES;
 
-export type AvalonFileIcon = "folder" | "doc" | "pdf" | "image" | "file";
+export type AvalonFileIcon =
+  | "folder"
+  | "doc"
+  | "pdf"
+  | "sheet"
+  | "image"
+  | "audio"
+  | "video"
+  | "file";
 
+const DOC_TYPE =
+  /^(?:text\/markdown|application\/(?:msword|rtf|vnd\.openxmlformats-officedocument\.wordprocessingml\.document|vnd\.oasis\.opendocument\.text))$/;
+const SHEET_TYPE =
+  /^(?:text\/(?:csv|tab-separated-values|comma-separated-values)|application\/(?:vnd\.ms-excel|vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet|vnd\.oasis\.opendocument\.spreadsheet))$/;
+
+/** A file's kind, by its type first and by its name's ending when the type says nothing. */
 function avalonFileIcon(
   item: Pick<AvalonFileItem, "kind" | "doc" | "mimeType" | "name">,
 ): AvalonFileIcon {
   if (item.kind === "folder") return "folder";
   if (item.doc !== undefined) return "doc";
-  const type = item.mimeType?.toLowerCase() ?? "";
-  if (type === "application/pdf" || /\.pdf$/i.test(item.name)) return "pdf";
+  const type = item.mimeType?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  const { name } = item;
+  if (type === "application/pdf" || /\.pdf$/i.test(name)) return "pdf";
+  // Some systems type a .csv as the program that opens it, so its ending is read too.
+  if (SHEET_TYPE.test(type) || /\.(?:csv|tsv|xlsx?|ods|numbers)$/i.test(name)) return "sheet";
   if (type.startsWith("image/")) return "image";
+  if (type.startsWith("audio/")) return "audio";
+  if (type.startsWith("video/")) return "video";
   // An uploaded Markdown file reads as the written docs beside it do.
-  if (type === "text/markdown" || /\.(md|markdown)$/i.test(item.name)) return "doc";
+  if (DOC_TYPE.test(type) || /\.(?:md|markdown|docx?|odt|rtf|pages)$/i.test(name)) return "doc";
+  if (type !== "" && type !== "application/octet-stream") return "file";
+  if (/\.(?:png|jpe?g|gif|webp|heic|heif|avif|bmp|tiff?)$/i.test(name)) return "image";
+  if (/\.(?:mp3|m4a|wav|aac|ogg|flac)$/i.test(name)) return "audio";
+  if (/\.(?:mp4|mov|webm|m4v)$/i.test(name)) return "video";
   return "file";
 }
 
@@ -315,9 +347,53 @@ const KIND_WORDS = {
   folder: AVALON_FILES.folder,
   doc: AVALON_FILES.doc,
   pdf: AVALON_FILES.pdf,
+  sheet: AVALON_FILES.sheet,
   image: AVALON_FILES.image,
+  audio: AVALON_FILES.audio,
+  video: AVALON_FILES.video,
   file: AVALON_FILES.file,
-} as const;
+} as const satisfies Record<AvalonFileIcon, unknown>;
+
+/** Past this a row keeps its icon: a host that makes no tiles sends the whole picture. */
+const TILE_SOURCE_MAX_BYTES = 6 * 1024 * 1024;
+
+/**
+ * Where a picture's small tile is read for its row, or null for a file whose row shows its icon.
+ * Never an SVG: it can hold scripts, so it is drawn only in the viewer. `v` tells one version's
+ * tile from the next, as a replaced file keeps its id; the host doesn't read it.
+ */
+export function avalonFileTilePath(
+  orgId: AvalonOrgId,
+  file: Pick<AvalonFileItem, "name" | "mimeType" | "bytes"> & {
+    readonly id: string;
+    readonly kind?: AvalonFileItem["kind"];
+    /** A record's own row has none: its size stands in. */
+    readonly changedAt?: string;
+  },
+): string | null {
+  const icon = avalonFileIcon({ kind: "file", ...file });
+  if (icon !== "image" || (file.bytes ?? 0) > TILE_SOURCE_MAX_BYTES) return null;
+  if (file.mimeType?.startsWith("image/svg") === true || /\.svgz?$/i.test(file.name)) return null;
+  return `${AVALON_FILES_ROUTE}/${encodeURIComponent(orgId)}/${encodeURIComponent(file.id)}?${AVALON_ATTACHMENT_TILE_QUERY}=${AVALON_ATTACHMENT_TILE_EDGE}&v=${encodeURIComponent(file.changedAt ?? file.bytes ?? 0)}`;
+}
+
+/** How far an upload is, for its banner: the words, the count once there are several, the bar. */
+export interface AvalonFilesProgress {
+  readonly text: string;
+  readonly count: string | null;
+  /** 0 to 1. */
+  readonly value: number;
+}
+export const avalonFilesProgress = (
+  files: ReadonlyArray<{ readonly name: string }>,
+  /** Files sent, a file part-way there counted by its part. */
+  sent: number,
+  resolve: M = mSource,
+): AvalonFilesProgress => ({
+  text: avalonFilesUploading(files, resolve),
+  count: files.length < 2 ? null : resolve(AVALON_FILES.uploaded(Math.floor(sent), files.length)),
+  value: files.length === 0 ? 0 : Math.min(1, sent / files.length),
+});
 
 /**
  * "12 KB", "3.4 MB": what a person reads, base 1024 as file managers show it. Nothing is counted
@@ -767,7 +843,7 @@ export function avalonFilesNameTaken(
 }
 
 /** What an upload under way says from its first moment: the file, or how many. */
-export function avalonFilesUploading(
+function avalonFilesUploading(
   files: ReadonlyArray<{ readonly name: string }>,
   resolve: M = mSource,
 ): string {

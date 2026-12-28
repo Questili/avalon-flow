@@ -117,9 +117,10 @@ const BatchCounts = Schema.Struct({
   already: NonNegativeInt,
 });
 
+const KeepRevision = Schema.String.check(Schema.isPattern(/^[0-9a-f]{24}$/));
 const Keepable = Schema.Struct({
   count: NonNegativeInt,
-  revision: Schema.String.check(Schema.isPattern(/^[0-9a-f]{24}$/)),
+  revision: KeepRevision,
 });
 
 /**
@@ -282,6 +283,11 @@ export const AvalonBillRow = Schema.Struct({
   wrongKind: Schema.optional(Schema.Boolean),
   /** With `readClean`: the figure the owner is to check. */
   check: Schema.optional(Schema.Literals(["amount", "date"])),
+  /**
+   * On a bill one tap may keep: its read and corrections as this row shows them, sent back as
+   * `expect`. Absent when a person must look first, and from an older host.
+   */
+  keepRevision: Schema.optional(KeepRevision),
   /** The suggested expense made for it, as it stands now. */
   expense: Schema.optional(
     Schema.Struct({
@@ -298,7 +304,16 @@ export const AvalonBillRow = Schema.Struct({
     }),
   ),
   /** The expense it looks like, for a duplicate. */
-  duplicateOf: Schema.optional(Schema.Struct({ key: AvalonBillRecordId, title: Schema.String })),
+  duplicateOf: Schema.optional(
+    Schema.Struct({
+      key: AvalonBillRecordId,
+      title: Schema.String,
+      /** Its own figures, to set beside this bill's; absent from an older host. */
+      vendor: Schema.optional(Label),
+      date: Schema.optional(AvalonDay),
+      amount: Schema.optional(AvalonSignedMoney),
+    }),
+  ),
   addedAt: IsoDateTime,
 });
 export type AvalonBillRow = typeof AvalonBillRow.Type;
@@ -348,6 +363,11 @@ export type AvalonBillsAddAnywayResult = typeof AvalonBillsAddAnywayResult.Type;
 export const AvalonBillsKeepEnteredInput = Schema.Struct({
   ...AvalonBillsAddAnywayInput.fields,
   entered: AvalonBillRead,
+  /**
+   * One tap on the figures a row showed, not figures a person typed: kept only while the bill
+   * still has this `keepRevision`, never over a newer correction.
+   */
+  expect: Schema.optional(KeepRevision),
 });
 export type AvalonBillsKeepEnteredInput = typeof AvalonBillsKeepEnteredInput.Type;
 export const AvalonBillsKeepEnteredResult = Schema.Union([

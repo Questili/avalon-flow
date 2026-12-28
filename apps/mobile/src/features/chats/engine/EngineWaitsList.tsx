@@ -21,6 +21,7 @@ import { SymbolView } from "../../../components/ui/AppSymbol";
 import { Button } from "../../../components/ui/Button";
 import { ListRow } from "../../../components/ui/ListRow";
 import { ListSection } from "../../../components/ui/ListSection";
+import { AvalonNoticeMark } from "../components/AvalonNoticeMark";
 import { avalonHaptics } from "../avalonHaptics";
 import { avalonHookApp } from "../state/avalonHookApp";
 import { sayAvalonEngineDone, useAvalonEngineAct } from "./useAvalonEngine";
@@ -116,16 +117,7 @@ export function EngineWaitsList(props: {
             onStep={(run) => void press(row.item, run)}
           >
             <ListRow
-              leading={
-                <SymbolView
-                  name={row.item.late ? "exclamationmark.circle" : "clock"}
-                  size={20}
-                  tintColorClassName={
-                    row.item.late ? "accent-danger-foreground" : "accent-icon-muted"
-                  }
-                  type="monochrome"
-                />
-              }
+              leading={<AvalonNoticeMark kind="reminder" late={row.item.late} />}
               label={row.item.title}
               description={avalonSpaceWaitDetail(row.item, now)}
               {...(row.item.amount === undefined
@@ -139,14 +131,7 @@ export function EngineWaitsList(props: {
       {props.batches.map((batch) => (
         <ListRow
           key={batch.batchId}
-          leading={
-            <SymbolView
-              name="doc.text"
-              size={20}
-              tintColorClassName="accent-icon-muted"
-              type="monochrome"
-            />
-          }
+          leading={<AvalonNoticeMark kind="bill" />}
           label={AVALON_BILLS.batchTitle(batch.addedAt, now)}
           description={AVALON_BILLS.toLookAt(batch.bills)}
           onPress={() => props.onOpenBatch(batch.batchId)}

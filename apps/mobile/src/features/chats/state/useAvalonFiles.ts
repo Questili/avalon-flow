@@ -114,25 +114,34 @@ export function avalonFilesHoldDrafts(drafts: ReadonlyArray<DraftComposerAttachm
 export async function avalonFilesUploadDrafts(
   environmentId: EnvironmentId,
   drafts: ReadonlyArray<DraftComposerAttachment>,
+  /** How many of them the host has. */
+  onSent?: (sent: number) => void,
 ): Promise<
   | { readonly _tag: "ready"; readonly attachments: ReadonlyArray<AvalonAttachment> }
   | { readonly _tag: "failed"; readonly text: string }
 > {
   // One at a time, so on a failure every earlier upload has settled and can be let go.
   const held: Array<string> = [];
-  const upload = avalonUploadAttempts((stopOn) =>
-    Effect.runPromise(
-      prepareTurnAttachments({
-        environmentId,
-        attachments: drafts,
-        supportsImageUploads: true,
-        uploadAttachment: (attachment) =>
-          uploadComposerAttachmentShared(environmentId, attachment).pipe(
-            Effect.tap((id) => Effect.sync(() => held.push(id))),
-            Effect.tapError(() => Effect.sync(() => stopOn(attachment.name))),
-          ),
-      }),
-    ),
+  const upload = avalonUploadAttempts(
+    (stopOn, sentOne) =>
+      Effect.runPromise(
+        prepareTurnAttachments({
+          environmentId,
+          attachments: drafts,
+          supportsImageUploads: true,
+          uploadAttachment: (attachment) =>
+            uploadComposerAttachmentShared(environmentId, attachment).pipe(
+              Effect.tap((id) =>
+                Effect.sync(() => {
+                  held.push(id);
+                  sentOne();
+                }),
+              ),
+              Effect.tapError(() => Effect.sync(() => stopOn(attachment.name))),
+            ),
+        }),
+      ),
+    onSent,
   );
   const prepared = await settlePromise(() => avalonSendPicked(environmentId, drafts, upload.send));
   await Promise.all(

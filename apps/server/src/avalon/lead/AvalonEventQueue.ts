@@ -541,6 +541,147 @@ export const giveWay = Effect.fn("AvalonEventQueue.giveWay")(function* (wake: Wa
   );
 });
 
+/**
+ * On human edit: expire/abort removed agents (`retainedAgentIds`), abort+requeue unacted
+ * retained wake-ups, and return already-acted running wake-ups to steer.
+ */
+export const handleEditedMessageWakeups = Effect.fn("AvalonEventQueue.handleEditedMessageWakeups")(
+  function* (input: {
+    readonly orgId: AvalonOrgId;
+    readonly chatId: AvalonChatId;
+    readonly messageId: AvalonMessageId;
+    readonly retainedAgentIds?: ReadonlySet<AvalonAgentId> | undefined;
+  }) {
+    const sql = yield* SqlClient.SqlClient;
+    const now = yield* Clock.currentTimeMillis;
+    const cancelledAgents = new Set<AvalonAgentId>();
+    if (input.retainedAgentIds !== undefined) {
+      const queued = yield* sql<{ eventId: string; agentId: AvalonAgentId }>`
+        SELECT event_id AS "eventId", agent_id AS "agentId"
+        FROM avalon_events
+        WHERE org_id = ${input.orgId} AND state = 'queued' AND tag = 'chat.message'
+          AND json_extract(json, '$.chatId') = ${input.chatId}
+          AND json_extract(json, '$.messageId') = ${input.messageId}`;
+      const removedEventIds = queued
+        .filter((row) => !input.retainedAgentIds!.has(row.agentId))
+        .map((row) => {
+          cancelledAgents.add(row.agentId);
+          return row.eventId;
+        });
+      if (removedEventIds.length > 0) {
+        yield* sql`UPDATE avalon_events
+          SET state = 'expired', json = json_set(json, '$._messageEditedRemoved', 1)
+          WHERE org_id = ${input.orgId} AND state = 'queued'
+            AND event_id IN ${sql.in(removedEventIds)}`;
+      }
+    }
+    const running = yield* sql<{ wakeupId: AvalonWakeupId; agentId: AvalonAgentId }>`
+      SELECT DISTINCT w.wakeup_id AS "wakeupId", w.agent_id AS "agentId"
+      FROM avalon_wakeups w
+      JOIN avalon_events e ON e.org_id = w.org_id AND e.wakeup_id = w.wakeup_id
+      WHERE w.org_id = ${input.orgId} AND w.status = 'running' AND w.settled_at IS NULL
+        AND e.state = 'claimed' AND e.replied_at IS NULL AND e.tag = 'chat.message'
+        AND json_extract(e.json, '$.chatId') = ${input.chatId}
+        AND json_extract(e.json, '$.messageId') = ${input.messageId}
+      ORDER BY w.started_at, w.wakeup_id`;
+    const aborted: Array<AvalonWakeupId> = [];
+    const steer: Array<AvalonWakeupId> = [];
+    for (const { wakeupId, agentId } of running) {
+      const wake = { orgId: input.orgId, wakeupId };
+      if (yield* didVisibleWork(wake)) {
+        steer.push(wakeupId);
+        continue;
+      }
+      const removed = input.retainedAgentIds !== undefined && !input.retainedAgentIds.has(agentId);
+      if (removed) {
+        yield* sql`UPDATE avalon_events
+          SET state = 'expired', json = json_set(json, '$._messageEditedRemoved', 1)
+          WHERE org_id = ${input.orgId} AND wakeup_id = ${wakeupId} AND state = 'claimed'
+            AND tag = 'chat.message'
+            AND json_extract(json, '$.chatId') = ${input.chatId}
+            AND json_extract(json, '$.messageId') = ${input.messageId}`;
+        cancelledAgents.add(agentId);
+      }
+      const marked = yield* sql`UPDATE avalon_wakeups
+        SET aborted_at = ${now}
+        WHERE org_id = ${input.orgId} AND wakeup_id = ${wakeupId}
+          AND status = 'running' AND aborted_at IS NULL AND settled_at IS NULL
+        RETURNING wakeup_id`;
+      if (marked.length > 0) {
+        if (!removed) {
+          yield* sql`UPDATE avalon_events
+            SET json = json_set(json, '$._messageEdited', 1)
+            WHERE org_id = ${input.orgId} AND wakeup_id = ${wakeupId} AND state = 'claimed'
+              AND tag = 'chat.message'
+              AND json_extract(json, '$.chatId') = ${input.chatId}
+              AND json_extract(json, '$.messageId') = ${input.messageId}`;
+        }
+        aborted.push(wakeupId);
+      }
+    }
+    return { aborted, steer, cancelledAgents: [...cancelledAgents] };
+  },
+);
+
+/**
+ * When a human deletes a message: cancel queued wake-up events for it, abort any running wake-up
+ * holding it that has not yet done visible work or committed side effects (leaving other messages
+ * in the same batch intact to requeue), and return already-acted running wake-ups to steer.
+ */
+export const handleDeletedMessageWakeups = Effect.fn(
+  "AvalonEventQueue.handleDeletedMessageWakeups",
+)(function* (input: {
+  readonly orgId: AvalonOrgId;
+  readonly chatId: AvalonChatId;
+  readonly messageId: AvalonMessageId;
+}) {
+  const sql = yield* SqlClient.SqlClient;
+  const now = yield* Clock.currentTimeMillis;
+  const expiredQueued = yield* sql<{ agentId: AvalonAgentId }>`
+    UPDATE avalon_events
+    SET state = 'expired', json = json_set(json, '$._messageDeleted', 1)
+    WHERE org_id = ${input.orgId} AND state = 'queued' AND tag = 'chat.message'
+      AND json_extract(json, '$.chatId') = ${input.chatId}
+      AND json_extract(json, '$.messageId') = ${input.messageId}
+    RETURNING agent_id AS "agentId"`;
+  const running = yield* sql<{ wakeupId: AvalonWakeupId }>`
+    SELECT DISTINCT w.wakeup_id AS "wakeupId"
+    FROM avalon_wakeups w
+    JOIN avalon_events e ON e.org_id = w.org_id AND e.wakeup_id = w.wakeup_id
+    WHERE w.org_id = ${input.orgId} AND w.status = 'running' AND w.settled_at IS NULL
+      AND e.state = 'claimed' AND e.replied_at IS NULL AND e.tag = 'chat.message'
+      AND json_extract(e.json, '$.chatId') = ${input.chatId}
+      AND json_extract(e.json, '$.messageId') = ${input.messageId}
+    ORDER BY w.started_at, w.wakeup_id`;
+  const aborted: Array<AvalonWakeupId> = [];
+  const steer: Array<AvalonWakeupId> = [];
+  for (const { wakeupId } of running) {
+    const wake = { orgId: input.orgId, wakeupId };
+    if (yield* didVisibleWork(wake)) {
+      steer.push(wakeupId);
+      continue;
+    }
+    yield* sql`UPDATE avalon_events
+      SET state = 'expired', json = json_set(json, '$._messageDeleted', 1)
+      WHERE org_id = ${input.orgId} AND wakeup_id = ${wakeupId} AND state = 'claimed'
+        AND tag = 'chat.message'
+        AND json_extract(json, '$.chatId') = ${input.chatId}
+        AND json_extract(json, '$.messageId') = ${input.messageId}`;
+    const marked = yield* sql`UPDATE avalon_wakeups
+      SET aborted_at = ${now}
+      WHERE org_id = ${input.orgId} AND wakeup_id = ${wakeupId}
+        AND status = 'running' AND aborted_at IS NULL AND settled_at IS NULL
+      RETURNING wakeup_id`;
+    if (marked.length > 0) aborted.push(wakeupId);
+  }
+  return {
+    aborted,
+    steer,
+    cancelledQueued: expiredQueued.length,
+    cancelledAgents: [...new Set(expiredQueued.map((row) => row.agentId))],
+  };
+});
+
 const personStopExists = (
   sql: SqlClient.SqlClient,
   wake: { readonly orgId: AvalonOrgId; readonly wakeupId: AvalonWakeupId },

@@ -106,6 +106,10 @@ export function AvalonMessageSheet(props: {
   }>;
   /** Quotes this message in the composer; absent where the chat takes no replies. */
   readonly onReply?: (() => void) | null;
+  /** Opens the editor for the viewer's own message; absent when not editable. */
+  readonly onEdit?: (() => void) | null;
+  /** Opens delete confirmation for the viewer's own message; absent when not deletable. */
+  readonly onDelete?: (() => void) | null;
   readonly onClose: () => void;
 }) {
   const bottomInset = useUnadjustedBottomInset();
@@ -232,7 +236,7 @@ export function AvalonMessageSheet(props: {
               ))}
             </View>
           )}
-          {hasBody || props.onReply != null ? (
+          {hasBody || props.onReply != null || props.onEdit != null || props.onDelete != null ? (
             <ListSection>
               {props.onReply == null ? null : (
                 <ListActionRow
@@ -265,6 +269,40 @@ export function AvalonMessageSheet(props: {
                   </View>
                 </>
               ) : null}
+              {props.onEdit == null ? null : (
+                <View
+                  className={cn(
+                    (hasBody || props.onReply != null) && "border-t border-border-subtle",
+                  )}
+                >
+                  <ListActionRow
+                    icon="pencil"
+                    label={gt({ context: "verb, edits this message" })`Edit`}
+                    onPress={() => {
+                      onClose();
+                      props.onEdit?.();
+                    }}
+                  />
+                </View>
+              )}
+              {props.onDelete == null ? null : (
+                <View
+                  className={cn(
+                    (hasBody || props.onReply != null || props.onEdit != null) &&
+                      "border-t border-border-subtle",
+                  )}
+                >
+                  <ListActionRow
+                    icon="trash"
+                    tone="danger"
+                    label={gt({ context: "verb, deletes this message" })`Delete`}
+                    onPress={() => {
+                      onClose();
+                      props.onDelete?.();
+                    }}
+                  />
+                </View>
+              )}
             </ListSection>
           ) : null}
           {imports.length === 0 ? null : (

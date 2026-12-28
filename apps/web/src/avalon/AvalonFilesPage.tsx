@@ -10,6 +10,7 @@ import {
   avalonFileClosed,
   avalonFileOwnersOnlySwitch,
   avalonFileRow,
+  avalonFileTilePath,
   avalonFilesBrowse,
   avalonFilesCrumbs,
   avalonFilesEmptyTrashDetail,
@@ -20,11 +21,10 @@ import {
   avalonFilesSorted,
   avalonFilesStemEnd,
   avalonFilesUploadRefused,
-  avalonFilesUploading,
+  avalonFilesProgress,
   avalonFilesWhere,
   avalonFilesAgainTitle,
   type AvalonFileAction,
-  type AvalonFileIcon,
   type AvalonFilesOutcome,
 } from "@t3tools/client-runtime/avalon/avalonFiles";
 import {
@@ -56,7 +56,6 @@ import {
   ChevronLeftIcon,
   MessageSquareIcon,
   FileIcon,
-  FileImageIcon,
   FileTextIcon,
   FilePlusIcon,
   FolderIcon,
@@ -115,7 +114,7 @@ import {
   WorkspaceBreadcrumbItem,
   WorkspaceBreadcrumbSeparator,
 } from "../components/WorkspaceBreadcrumb";
-import { releaseAttachmentUpload } from "../lib/attachmentUploadQueue";
+import { releaseAttachmentUpload, useAttachmentUploadStore } from "../lib/attachmentUploadQueue";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { ACTION_ICONS } from "./avalonActionIcons";
 import { cn } from "../lib/utils";
@@ -125,6 +124,7 @@ import { AvalonWiderDialog } from "./AvalonWiderDialog";
 import { avalonClient } from "./avalonClient";
 import { avalonKeepFocus, avalonTakeLostFocus } from "./avalonFocus";
 import { avalonImportFromFiles } from "./engine/importFile";
+import { AvalonFileMark } from "./AvalonFileMark";
 import { AvalonFileSendDialog } from "./AvalonFileSendDialog";
 import { AvalonLoadFailed, AvalonWorkNotice, AvalonWorkRowSkeletons } from "./AvalonWorkParts";
 import { AvalonSettingsFormDialog } from "./settings/AvalonSettingsControls";
@@ -153,14 +153,6 @@ type NotUploaded = { readonly files: ReadonlyArray<File>; readonly reason: strin
 const notUploadedAtom = Atom.family((_key: string) =>
   Atom.make<NotUploaded | null>(null).pipe(Atom.keepAlive),
 );
-
-const ICON: Record<AvalonFileIcon, typeof FileIcon> = {
-  folder: FolderIcon,
-  doc: FileTextIcon,
-  pdf: FileTextIcon,
-  image: FileImageIcon,
-  file: FileIcon,
-};
 
 /** What was opened from a list or its path goes with it: the keyboard then starts at the new list. */
 const keepFilesFocus = avalonKeepFocus((page) => page.querySelector("[data-avalon-files]"));
@@ -248,7 +240,12 @@ export function AvalonFilesPage(
   const place = trash ? "trash" : (props.folderId ?? "top");
 
   const [problem, setProblem] = useState<string | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, setBusy] = useState<{
+    readonly files: ReadonlyArray<File>;
+    /** Files already in the folder. */
+    readonly filed: number;
+    readonly ids: ReadonlySet<string>;
+  } | null>(null);
   const [making, setMaking] = useState(false);
   const [renaming, setRenaming] = useState<AvalonFileItem | null>(null);
   const [picking, setPicking] = useState<Picking | null>(null);
@@ -424,23 +421,35 @@ export function AvalonFilesPage(
     }
   }, [props.hidden, place, listed, props.selected]);
 
-  const upload = async (files: ReadonlyArray<File>) => {
-    if (folder === null || files.length === 0) return;
-    const at = folder.id;
+  // One upload at a time, however it starts: a second would take over the first's banner, and the
+  // files its Retry sends. Held from the drop itself, before `busy` is drawn.
+  const uploading = useRef(false);
+  const upload = (files: ReadonlyArray<File>) => {
+    if (folder === null || files.length === 0 || uploading.current) return;
     setProblem(null);
     const local = avalonFilesUploadRefused(files, m);
     if (local !== null) return setProblem(local);
+    uploading.current = true;
+    void sendFiles(folder.id, files).finally(() => {
+      uploading.current = false;
+      setBusy(null);
+    });
+  };
+  const sendFiles = async (at: AvalonFileId, files: ReadonlyArray<File>) => {
     setLost(at, null);
     const held = new Set<string>();
-    setBusy(avalonFilesUploading(files, m));
     for (let start = 0; start < files.length; start += PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
       const chunk = files.slice(start, start + PROVIDER_SEND_TURN_MAX_ATTACHMENTS);
+      const ids = new Set<string>();
       // The queue's own failure reads like a status code; the notice names the files instead.
-      const attachments = await Promise.all(
+      const attached = Promise.all(
         chunk.map((file) =>
-          uploadAvalonFile(environmentId, file, held, m(AVALON_FILES.uploadFailed)),
+          uploadAvalonFile(environmentId, file, ids, m(AVALON_FILES.uploadFailed)),
         ),
       ).catch(() => null);
+      for (const id of ids) held.add(id);
+      setBusy({ files, filed: start, ids });
+      const attachments = await attached;
       let left = false;
       const outcome =
         attachments === null
@@ -465,14 +474,13 @@ export function AvalonFilesPage(
       settle(outcome);
     }
     for (const id of held) releaseAttachmentUpload(id);
-    setBusy(null);
   };
 
   const dropOver = (event: DragEvent) => {
     if (!canAdd || searching || !event.dataTransfer.types.includes("Files")) return;
     event.preventDefault();
-    event.dataTransfer.dropEffect = "copy";
-    if (!over) setOver(true);
+    event.dataTransfer.dropEffect = busy === null ? "copy" : "none";
+    if (over !== (busy === null)) setOver(busy === null);
   };
 
   // The page's own header already says Files: the path shows once inside a folder or Trash.
@@ -633,7 +641,7 @@ export function AvalonFilesPage(
                     onChange={(event) => {
                       const chosen = [...(event.target.files ?? [])];
                       event.target.value = "";
-                      void upload(chosen);
+                      upload(chosen);
                     }}
                   />
                 </>
@@ -649,6 +657,8 @@ export function AvalonFilesPage(
   const fileRow = (item: AvalonFileItem, where: string | null = null, recent = false) => (
     <FileRow
       key={item.id}
+      environmentId={environmentId}
+      orgId={orgId}
       item={item}
       where={where}
       names={names}
@@ -719,7 +729,7 @@ export function AvalonFilesPage(
     body = (
       <div className="mx-auto flex w-full max-w-4xl justify-center p-6" role="status">
         <Spinner />
-        <span className="sr-only">{busy ?? m(AVALON_FILES.uploading)}</span>
+        <span className="sr-only">{m(AVALON_FILES.uploading)}</span>
       </div>
     );
   } else if (items.length === 0 && sellsStarter === null) {
@@ -835,7 +845,7 @@ export function AvalonFilesPage(
           if (!over) return;
           event.preventDefault();
           setOver(false);
-          void upload([...event.dataTransfer.files]);
+          upload([...event.dataTransfer.files]);
         }}
       >
         {trash || gone ? null : (
@@ -882,7 +892,7 @@ export function AvalonFilesPage(
                   size="sm"
                   variant="outline"
                   disabled={busy !== null}
-                  onClick={() => void upload(lost.files)}
+                  onClick={() => upload(lost.files)}
                 >
                   {m(AVALON_FILES.retry)}
                 </Button>
@@ -890,15 +900,7 @@ export function AvalonFilesPage(
             </Alert>
           </div>
         )}
-        {busy === null ? null : (
-          <p
-            role="status"
-            className="mx-auto flex w-full max-w-4xl items-center gap-2 px-6 pt-3 text-xs text-muted-foreground"
-          >
-            <Spinner className="size-3.5" />
-            {busy}
-          </p>
-        )}
+        {busy === null ? null : <UploadBanner {...busy} />}
         <div
           role="region"
           aria-label={
@@ -1017,6 +1019,51 @@ export function AvalonFilesPage(
         }}
         onClose={() => setEmptying(null)}
       />
+    </div>
+  );
+}
+
+/** How far an upload is, over the list, which stays in use under it. */
+function UploadBanner(props: {
+  readonly files: ReadonlyArray<File>;
+  readonly filed: number;
+  readonly ids: ReadonlySet<string>;
+}) {
+  const m = useMessages();
+  const sent = useAttachmentUploadStore(({ uploadsByImageId }) =>
+    [...props.ids].reduce((sum, id) => {
+      const upload = uploadsByImageId[id];
+      if (upload?.status === "uploading") return sum + upload.progress;
+      return upload?.status === "ready" ? sum + 1 : sum;
+    }, props.filed),
+  );
+  const progress = avalonFilesProgress(props.files, sent, m);
+  return (
+    <div className="sticky top-0 z-10 mx-auto w-full max-w-4xl px-4 pt-3">
+      <div className="flex flex-col gap-1.5 rounded-lg border border-border/70 bg-popover px-3 py-2 text-xs shadow-xs">
+        <div className="flex min-w-0 items-center gap-2">
+          <UploadIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+          <p role="status" className="min-w-0 flex-1 truncate font-medium text-foreground">
+            {progress.text}
+          </p>
+          {progress.count === null ? null : (
+            <span className="shrink-0 text-muted-foreground tabular-nums">{progress.count}</span>
+          )}
+        </div>
+        <div
+          role="progressbar"
+          aria-label={progress.text}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(progress.value * 100)}
+          className="h-1 overflow-hidden rounded-full bg-foreground/10 forced-colors:border"
+        >
+          <div
+            className="h-full rounded-full bg-primary transition-[width] duration-200 motion-reduce:transition-none forced-colors:bg-[Highlight]"
+            style={{ width: `${progress.value * 100}%` }}
+          />
+        </div>
+      </div>
     </div>
   );
 }
@@ -1155,7 +1202,7 @@ function FileList(props: {
           aria-hidden
           className="hidden gap-3 border-b border-border/60 px-2 pb-1.5 text-xs font-medium text-muted-foreground @xl:flex"
         >
-          <span className="ms-7 min-w-0 flex-1">{m(AVALON_FILES.name)}</span>
+          <span className="ms-11 min-w-0 flex-1">{m(AVALON_FILES.name)}</span>
           <span className="w-20 shrink-0">{m(AVALON_FILES.kind)}</span>
           <span className="w-16 shrink-0 text-end">{m(AVALON_FILES.size)}</span>
           <span className="w-44 shrink-0">{m(AVALON_FILES.changed)}</span>
@@ -1175,34 +1222,52 @@ function FileList(props: {
   );
 }
 
-function FileRow(props: {
-  readonly item: AvalonFileItem;
-  readonly grid: boolean;
-  readonly showDate: boolean;
-  /** In search results: the folder it is in. */
-  readonly where: string | null;
-  readonly names: Parameters<typeof avalonFileRow>[1];
-  readonly now: Date;
-  readonly canChange: boolean;
-  /** The owner level: the item's "Owners only" switch. */
-  readonly canLabel: boolean;
-  readonly onOwnersOnly: (on: boolean) => void;
-  /** Send to chat, for a file this person may post; null where it isn't offered. */
-  readonly onSend: (() => void) | null;
-  /** Its rows go to a Space; only a spreadsheet has any. */
-  readonly onImport: (() => void) | undefined;
-  readonly selected?: boolean;
-  readonly onAct: (action: AvalonFileAction, row?: HTMLButtonElement) => void;
-}) {
+function FileRow(
+  props: AvalonWorkTarget & {
+    readonly item: AvalonFileItem;
+    readonly grid: boolean;
+    readonly showDate: boolean;
+    /** In search results: the folder it is in. */
+    readonly where: string | null;
+    readonly names: Parameters<typeof avalonFileRow>[1];
+    readonly now: Date;
+    readonly canChange: boolean;
+    /** The owner level: the item's "Owners only" switch. */
+    readonly canLabel: boolean;
+    readonly onOwnersOnly: (on: boolean) => void;
+    /** Send to chat, for a file this person may post; null where it isn't offered. */
+    readonly onSend: (() => void) | null;
+    /** Its rows go to a Space; only a spreadsheet has any. */
+    readonly onImport: (() => void) | undefined;
+    readonly selected?: boolean;
+    readonly onAct: (action: AvalonFileAction, row?: HTMLButtonElement) => void;
+  },
+) {
   const m = useMessages();
   const { item, grid } = props;
   const row = avalonFileRow(item, props.names, props.now, m);
-  const Icon = ICON[row.icon];
+  const inTrash = item.trashed !== undefined;
+  const path = inTrash ? null : avalonFileTilePath(props.orgId, item);
+  const mark = (
+    <AvalonFileMark
+      size={grid ? "tile" : "row"}
+      icon={row.icon}
+      tile={
+        path === null
+          ? null
+          : {
+              environmentId: props.environmentId,
+              path,
+              name: item.name,
+              mimeType: item.mimeType,
+            }
+      }
+    />
+  );
   // Clicking the row opens it, so its menu holds only the changes.
   const actions = props.canChange
     ? avalonFileActions(item).filter((one) => one.action !== "open")
     : [];
-  const inTrash = item.trashed !== undefined;
   const label = (action: AvalonFileAction) => avalonFileActionLabel(action, item, "open", m);
   const offReason = actions.find((one) => one.off !== null)?.off ?? undefined;
   const trash = actions.find((one) => one.action === "trash");
@@ -1233,7 +1298,7 @@ function FileRow(props: {
     >
       {inTrash ? (
         <div className={cn(ROW, "hover:bg-transparent")}>
-          <RowName icon={<Icon />} row={row} where={props.where} meta={row.trashed ?? meta} />
+          <RowName mark={mark} row={row} where={props.where} meta={row.trashed ?? meta} />
         </div>
       ) : (
         <button
@@ -1259,7 +1324,7 @@ function FileRow(props: {
           <RowName
             grid={grid}
             showDate={props.showDate}
-            icon={<Icon strokeWidth={grid ? 1.5 : 2} />}
+            mark={mark}
             row={row}
             where={props.where}
             meta={[meta, row.changed].filter((one) => one !== "").join(" · ")}
@@ -1366,7 +1431,7 @@ function FileRow(props: {
 function RowName(props: {
   readonly grid?: boolean;
   readonly showDate?: boolean;
-  readonly icon: ReactNode;
+  readonly mark: ReactNode;
   readonly row: ReturnType<typeof avalonFileRow>;
   readonly where: string | null;
   readonly meta: string;
@@ -1375,19 +1440,7 @@ function RowName(props: {
   const { row, grid } = props;
   return (
     <>
-      <span
-        aria-hidden
-        className={cn(
-          "flex shrink-0 text-muted-foreground [&>svg]:size-full",
-          grid ? "size-11" : "size-4",
-          row.icon === "folder" &&
-            (grid ? "text-primary [&>svg]:fill-primary/15" : "text-foreground"),
-          grid && row.icon === "pdf" && "text-destructive",
-          grid && row.icon === "image" && "text-success",
-        )}
-      >
-        {props.icon}
-      </span>
+      {props.mark}
       <span className={cn("flex min-w-0 flex-1 flex-col gap-0.5", grid && "w-full")}>
         <span
           className={cn("flex min-w-0 items-center gap-1.5", grid && "flex-wrap justify-center")}

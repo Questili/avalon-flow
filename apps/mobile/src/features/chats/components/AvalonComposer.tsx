@@ -45,7 +45,6 @@ import { ComposerEditor, type ComposerEditorSelection } from "../../../component
 import { AppText as Text } from "../../../components/ui/AppText";
 import { useDeviceType } from "../../../native/native-layout-metrics";
 import { useSidebarWorkspaceTabs } from "../../layout/workspace/useSystemWorkspaceTabBar";
-import { useComposerTextRole } from "../../settings/appearance/useScaledTextRole";
 import type { ComposerSendPresentation } from "../../threads/composerSendPresentation";
 import { ComposerSurface } from "../../../components/ComposerSurface";
 import { SendActionButton } from "../../threads/ThreadComposer";
@@ -108,6 +107,8 @@ import type { AvalonWaitingControls } from "@t3tools/client-runtime/avalon/react
 import { avalonHookApp } from "../state/avalonHookApp";
 import { AvalonDictationSetupButton } from "./AvalonDictationSetupButton";
 import { AvalonComposerContextStrip } from "./AvalonComposerContextStrip";
+import { AvalonComposerEdit, type AvalonComposerEditing } from "./AvalonComposerEdit";
+import { useAvalonEditorSize } from "./useAvalonEditorSize";
 import type { ActiveTurnComposerAction } from "@t3tools/client-runtime/state/composer-dispatch";
 import { Chip } from "../../../components/ui/Chip";
 import { avalonDraftKey } from "../state/avalonDraftKey";
@@ -122,12 +123,6 @@ import { rememberDraftImage, sentImageHandoff } from "../../../lib/sentImageHand
 import { fitAvalonChatPhotos } from "../avalonChatPhotoFit";
 import { avalonPickPhotosAtom } from "@t3tools/client-runtime/avalon/avalonDraft";
 import { AVALON_CHAT_PHOTO_MAX_EDGE } from "@t3tools/client-runtime/avalon/avalonPhotoFit";
-
-// The native editor has no intrinsic height: it grows with its text from one line to four.
-// iOS reports at most four lines of content, so a taller cap would never turn scrolling on.
-const EDITOR_MIN_HEIGHT = 36;
-const EDITOR_MAX_LINES = 4;
-const EDITOR_INSET = 6;
 
 const lengthFormat = new Intl.NumberFormat();
 const NO_MENTIONS: ReadonlyArray<AvalonMentionTarget> = [];
@@ -188,6 +183,8 @@ export interface AvalonComposerHandle {
   ) => Promise<AvalonComposerEditResult>;
   /** Answers this message with the next send; the bar over the box shows it, with a way out. */
   readonly reply: (target: AvalonReplyTarget) => void;
+  /** Before the box edits a posted message: a dictation still recording ends in the draft. */
+  readonly settle: () => void;
 }
 
 /**
@@ -246,6 +243,8 @@ export function AvalonComposer({
   readonly waiting: AvalonWaitingControls | null;
   /** Moves a waiting message to `to` (0 goes next); null where the order can't change here. */
   readonly onMoveWaiting: ((id: string, to: number) => void) | null;
+  /** The posted message the box changes for now; the draft, reply and files here wait unseen. */
+  readonly editing?: AvalonComposerEditing | null;
 }) {
   const draftKey = avalonDraftKey(props.environmentId, props.orgId, props.chatId);
   const draft = useComposerDraft(draftKey);
@@ -254,16 +253,10 @@ export function AvalonComposer({
   const full = useAtomValue(avalonOutbox.fullAtom(props.environmentId));
   const pendingAtom = avalonPendingRefAtom(avalonPendingRefKey(props.environmentId, props.chatId));
   const pending = useAtomValue(pendingAtom);
-  const [contentHeight, setContentHeight] = useState(0);
-  const { lineHeight } = useComposerTextRole();
+  const editorSize = useAvalonEditorSize();
   // The thread composer's sizing: larger controls on iPad and with the sidebar's tab picker.
   const deviceType = useDeviceType();
   const largeControls = useSidebarWorkspaceTabs() === "picker" || deviceType === "pad";
-  const maxContentHeight = lineHeight * EDITOR_MAX_LINES;
-  const editorHeight = Math.max(
-    EDITOR_MIN_HEIGHT,
-    Math.ceil(Math.min(maxContentHeight, contentHeight)) + 2 * EDITOR_INSET,
-  );
   const [selection, setSelection] = useState<ComposerEditorSelection>({ start: 0, end: 0 });
   // What the last send took from the box, until the field shows it gone: Android's field drops a
   // value set while it holds newer keys, so its next change may still start with the sent words.
@@ -354,7 +347,22 @@ export function AvalonComposer({
     applyRestored(restored, plan === "conflict" ? "replace" : plan, snapshot.text);
     return "restored";
   };
+  const gt = useGT();
+  const messages = useMessages();
+  // T3's dictation: it writes into this chat's draft at the cursor, as in the thread composer.
+  const voice = useVoiceInputController({
+    ownerKey: draftKey,
+    label: props.recipient ?? gt`Avalon Flow chat`,
+    readDraftMessage: () => getComposerDraftSnapshot(draftKey).text,
+    selection,
+    keepsInterruptedRecording: true,
+    onChangeDraftMessage: (text) => setComposerDraftText(draftKey, text),
+    onChangeSelection: setSelection,
+  });
   useImperativeHandle(ref, () => ({
+    settle: () => {
+      if (voice.state.phase === "recording") voice.stop();
+    },
     reply: (target) => {
       shared.setReplyTo(target);
       editorRef.current?.focus();
@@ -402,18 +410,6 @@ export function AvalonComposer({
       return { _tag: "edited" };
     },
   }));
-  const gt = useGT();
-  const messages = useMessages();
-  // T3's dictation: it writes into this chat's draft at the cursor, as in the thread composer.
-  const voice = useVoiceInputController({
-    ownerKey: draftKey,
-    label: props.recipient ?? gt`Avalon Flow chat`,
-    readDraftMessage: () => getComposerDraftSnapshot(draftKey).text,
-    selection,
-    keepsInterruptedRecording: true,
-    onChangeDraftMessage: (text) => setComposerDraftText(draftKey, text),
-    onChangeSelection: setSelection,
-  });
   const voicePresentation = resolveVoiceComposerPresentation(voice.state, messages);
   const showsDictation = voice.blocksSubmission;
   const recordingTime =
@@ -737,6 +733,16 @@ export function AvalonComposer({
     await deliverAvalonOutbox();
   };
 
+  if (props.editing != null)
+    return (
+      <AvalonComposerEdit
+        key={props.editing.messageId}
+        editing={props.editing}
+        bottomInset={props.bottomInset}
+        editorRef={editorRef}
+        onFocusChange={props.onFocusChange}
+      />
+    );
   return (
     <View className="gap-1 px-3 pt-1.5" style={{ paddingBottom: props.bottomInset }}>
       {hint === null ? null : (
@@ -917,13 +923,7 @@ export function AvalonComposer({
                 }}
                 onFocus={() => props.onFocusChange?.(true)}
                 onBlur={() => props.onFocusChange?.(false)}
-                contentInsetVertical={EDITOR_INSET}
-                singleLineCentered={
-                  contentHeight <= Math.max(EDITOR_MIN_HEIGHT - 2 * EDITOR_INSET, lineHeight)
-                }
-                scrollEnabled={Platform.OS === "android" || contentHeight >= maxContentHeight}
-                onContentSizeChange={(size) => setContentHeight(size.height)}
-                style={{ height: editorHeight }}
+                {...editorSize}
               />
             </View>
           )}

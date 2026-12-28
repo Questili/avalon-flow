@@ -277,7 +277,7 @@ describe("Settings' menu", () => {
     expect(screen.router!.state.location.searchStr).toContain("settings=appearance");
     // The menu is back, on the page that was opened.
     await expect
-      .element(page.getByRole("button", { name: "Appearance & chats" }))
+      .element(page.getByRole("button", { name: /^Appearance & chats/ }))
       .toHaveAttribute("aria-current", "page");
 
     // Found again from the same page, it is marked again.

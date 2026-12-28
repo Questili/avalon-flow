@@ -41,15 +41,15 @@ import { dayIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
 import { beaten } from "../history/beaten.ts";
 import { admitted, leadTool, viewOf, type Lead } from "../../work/leadWork.ts";
-import { kindOfId } from "../engine.ts";
+import { grantsOf, kindOfId, maySet, topAggs } from "../engine.ts";
 import { throughKey } from "../keyRole.ts";
-import type { C, Def, FieldDef } from "../lang.ts";
+import type { C, CKind, Def, FieldDef } from "../lang.ts";
 import { awakeSources } from "../asleep.ts";
 import { near } from "../parse.ts";
 import { saysAmount } from "../service/companyFacts.ts";
 import { holdersOf, outlinesFor } from "../service/compose.ts";
 import { rightsOf, type Rights } from "../service/rights.ts";
-import { isWholeFigure, opensAll } from "../sight.ts";
+import { allReads, isWholeFigure, opensAll } from "../sight.ts";
 import { rightsTogether, storeTogether } from "../service/together.ts";
 import { toldOf } from "../service/told.ts";
 import { givenTo } from "../service/unseen.ts";
@@ -522,8 +522,8 @@ export const turnOf = Effect.fn("SpaceEngineTools.turn")(function* (
   lead: Lead,
   tool: string,
   input: unknown,
-  /** The answer goes by `others`. Without this, a chat others read is refused. */
-  reads = false,
+  /** The caller enforces the audience in `others`. All other tools require a private chat. */
+  handlesAudience = false,
 ) {
   yield* admitted(lead, tool, input);
   const build = yield* hostOf;
@@ -536,7 +536,7 @@ export const turnOf = Effect.fn("SpaceEngineTools.turn")(function* (
   if (personId === null)
     return yield* refuse("I read and change Spaces for one person at a time. Ask me yourself.");
   const people = ((yield* viewOf(lead))?.people ?? []).filter((one) => one !== personId);
-  if (people.length > 0 && !reads) return yield* refuse(ENGINE_SHARED_REFUSED);
+  if (people.length > 0 && !handlesAudience) return yield* refuse(ENGINE_SHARED_REFUSED);
   const others = yield* othersHere(build.store, orgId, people);
   const owner = yield* ownerLevel(orgId, personId);
   return {
@@ -1359,7 +1359,21 @@ export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
       ...(input.by === undefined ? {} : { by: input.by }),
     };
     const figures = Object.keys(c.figures).filter(rights.figure);
-    const answer = figures.includes(name) ? yield* store.figure(orgId, who, ask) : undefined;
+    const figure = figures.includes(name) ? c.figures[name] : undefined;
+    if (figure !== undefined) {
+      if (Object.keys(input.is ?? {}).length || input.search?.trim())
+        return yield* invalid(
+          "A figure has its own filters. To filter records, use kind instead of figure.",
+        );
+      if (input.by !== undefined || input.from !== undefined || input.before !== undefined) {
+        const totals = topAggs(figure.node);
+        if (!totals.length || totals.some((one) => !one.on))
+          return yield* invalid(
+            `"${input.figure}" can't be split or filtered by date. Ask for it without from, before or by.`,
+          );
+      }
+    }
+    const answer = figure === undefined ? undefined : yield* store.figure(orgId, who, ask);
     const open = figures.map((one) => one.replace("__", "."));
     if (answer === undefined)
       return yield* invalid(
@@ -1416,12 +1430,26 @@ export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
         return yield* showRows(turn, store, who, c, found.rows);
       }),
     )).flat();
-    const changes =
-      input.history === true ? ((yield* store.history(orgId, who, row.id)) ?? []) : undefined;
+    const before = input.history && !input.notes ? input.cursor : undefined;
+    if (before !== undefined && !/^[1-9]\d{0,14}$/.test(before))
+      return yield* invalid(
+        "Pass back next as cursor for older changes, or omit it for the latest.",
+      );
+    const changes = input.history
+      ? ((yield* store.history(orgId, who, row.id)) ?? []).filter(
+          (change) => before === undefined || change.rev < Number(before),
+        )
+      : undefined;
     if (changes !== undefined && wakeupId !== null)
       yield* markShown({ orgId, wakeupId }, store, who, [row.id], true);
-    if (changes !== undefined && changes.length > HISTORY_SHOWN)
-      leftOut.push(`${changes.length - HISTORY_SHOWN} older changes aren't here.`);
+    const next =
+      changes && changes.length > HISTORY_SHOWN
+        ? String(changes.at(-HISTORY_SHOWN)!.rev)
+        : undefined;
+    if (changes && next)
+      leftOut.push(
+        `${changes.length - HISTORY_SHOWN} older changes. Read them with space_find(${toJson({ id: row.id, history: true, cursor: next })}).`,
+      );
     const history =
       changes === undefined ? undefined : yield* formatHistory(store, orgId, who, c, row, changes);
     return {
@@ -1429,6 +1457,7 @@ export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
       count: 1,
       ...(partRows.length ? { parts: partRows } : {}),
       ...(history !== undefined ? { history } : {}),
+      ...(next === undefined || input.notes ? {} : { next }),
       ...(input.notes === true
         ? yield* notesForAgent(turn, row, older === undefined ? undefined : Number(older))
         : {}),
@@ -1487,7 +1516,13 @@ export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
   if (input.is !== undefined)
     for (const [name, value] of Object.entries(input.is)) {
       const ty = typeOf(name);
-      const values = yield* filterValuesOf(orgId, who, ty, Array.isArray(value) ? value : [value]);
+      const values = yield* filterValuesOf(
+        orgId,
+        who,
+        ty,
+        Array.isArray(value) ? value : [value],
+        asker.home,
+      );
       if (isLink(name)) {
         const ids = values.map(String);
         const open = yield* store.titles(orgId, who, ids);
@@ -1510,7 +1545,11 @@ export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
         ...(input.from === undefined ? {} : { from: input.from }),
         ...(input.before === undefined ? {} : { before: input.before }),
       });
-    else if (dateFields.length > 1)
+    else if (!dateFields.length)
+      return yield* invalid(
+        `${kind} has no date field you can filter by. Leave out from and before.`,
+      );
+    else
       return yield* invalid(
         `${kind} has several date fields (${dateFields.join(", ")}). Name one in sort to filter by from/before, e.g. space_find({"kind": "${kind}", "sort": "${dateFields[0]}", "from": "${input.from ?? "2026-12-01"}"}).`,
       );
@@ -1535,6 +1574,18 @@ export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
     ...partly,
   };
 });
+
+// Starts run as the writer, whose links and aggregate inputs may be private to the chat.
+const startsFromRecords = (c: C, kind: CKind, supplied: object) => {
+  const link = (name: string) => ["link", "links"].includes(kind.fields[name]?.ty.t ?? "");
+  return Object.values(kind.fields).some(
+    ({ name, start }) =>
+      start &&
+      !Object.hasOwn(supplied, name) &&
+      (link(name) ||
+        allReads(c, start, kind.name).some((read) => read.steps.length > 0 || link(read.name))),
+  );
+};
 
 /**
  * Runs the commands as this person, all or none. What needs a person's own tap is tried first,
@@ -1567,13 +1618,54 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
     readonly onSaved?: (ids: ReadonlyArray<string>) => Effect.Effect<void, E2, R2>;
   },
 ) {
-  const { build, orgId, asker, woken } = turn;
-  const { store } = build;
+  const { build, orgId, asker, woken, others = [] } = turn;
+  const store = storeTogether(build.store, others);
   const company = yield* store.company(orgId);
   const { c } = company;
   const who = yield* store.who(orgId, { id: asker.personId, owner: asker.owner });
   const reader = yield* readerOf(turn, who);
   const rights = rightsOf(c, reader);
+  if (others.length) {
+    const [one] = input.commands;
+    if (
+      woken ||
+      call.tapped ||
+      input.commands.length !== 1 ||
+      !one ||
+      (one.do !== "add" && one.do !== "edit") ||
+      (one.do === "add" && one.notSameAs)
+    )
+      return yield* refuse(ENGINE_SHARED_REFUSED);
+    const kind = one.do === "add" ? one.kind : kindOfId(one.id);
+    const held = Object.hasOwn(c.kinds, kind) ? c.kinds[kind] : undefined;
+    const names = Object.keys(one.with);
+    // A refusal itself can reveal private state. Only allow a direct change every reader
+    // could make, on any row, without following links or handling someone else's files.
+    if (
+      !held ||
+      held.part ||
+      held.d.posted ||
+      held.unique?.takesOver?.length ||
+      (one.do === "add" && startsFromRecords(c, held, one.with)) ||
+      !names.length ||
+      names.some(
+        (name) =>
+          !["text", "choice", "date", "num", "bool"].includes(held.fields[name]?.ty.t ?? ""),
+      ) ||
+      ![reader, ...others].every(
+        (person) =>
+          opensAll(c, person, kind) &&
+          (person.owner ||
+            grantsOf(c, person, kind).some(
+              (grant) =>
+                !grant.see &&
+                grant.do.has(one.do) &&
+                names.every((name) => maySet(c, grant, kind, name)),
+            )),
+      )
+    )
+      return yield* refuse(ENGINE_SHARED_REFUSED);
+  }
   const given = yield* filesGiven(
     orgId,
     call.lead,
@@ -1622,7 +1714,7 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
           return yield* invalid(`Command ${step + 1}: there is no record "${id}" you can open.`);
     }
   const requestId = call.requestId(commands);
-  const made = yield* madeBefore(store, orgId, reader, c, commands);
+  const made = others.length ? undefined : yield* madeBefore(store, orgId, reader, c, commands);
   const explainFailure = Effect.fnUntraced(function* (
     done: Exclude<Outcome, { readonly ok: true }>,
   ) {
@@ -1695,6 +1787,7 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
   });
 
   if (waits.length > 0 && call.tapped !== true) {
+    if (others.length) return yield* refuse(ENGINE_SHARED_REFUSED);
     const check = yield* store.act(orgId, who, {
       requestId,
       via: call.via,
@@ -1752,7 +1845,9 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
           ),
         );
   if ("ok" in done) {
-    const unseen = yield* unseenNote(store, orgId, reader, commands, done.wrote);
+    const unseen = others.length
+      ? undefined
+      : yield* unseenNote(store, orgId, reader, commands, done.wrote);
     const saved = yield* rows(done.wrote.map((one) => one.id));
     const kept =
       reader !== who && saved.length < done.wrote.length
@@ -1838,14 +1933,42 @@ const runFind = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceFind
   };
 });
 const runDo = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDoInput.Type) {
-  const turn = yield* turnOf(lead, "space_do", input);
+  const turn = yield* turnOf(lead, "space_do", input, true);
   const { orgId, asker } = turn;
   const { store } = turn.build;
-  return yield* doCommands(turn, input, {
-    requestId: (commands) => `agent-${shortHash(toJson([lead.wakeupId, commands]), 32)}`,
+  const call = {
+    requestId: (commands: ReadonlyArray<Cmd>) =>
+      `agent-${shortHash(toJson([lead.wakeupId, commands]), 32)}`,
     via: `turn:${lead.wakeupId}`,
     wordsOnly: true,
     lead,
+  };
+  if (turn.others?.length) {
+    const sql = yield* SqlClient.SqlClient;
+    // Recheck membership and grants under the write lock. No private failure details or
+    // approval cards go back to a group, even when the asker is an owner.
+    return yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const now = yield* turnOf(lead, "space_do", input, true);
+          if (
+            !now.others?.length ||
+            now.asker.personId !== asker.personId ||
+            (yield* approvedFor(lead))
+          )
+            return yield* refuse(ENGINE_SHARED_REFUSED);
+          const result = yield* doCommands(now, input, {
+            ...call,
+            onTap: () => refuse(ENGINE_SHARED_REFUSED),
+          });
+          if (!result.ok) return yield* refuse(ENGINE_SHARED_REFUSED);
+          return result;
+        }),
+      )
+      .pipe(Effect.mapError(() => refuse(ENGINE_SHARED_REFUSED)));
+  }
+  return yield* doCommands(turn, input, {
+    ...call,
     // The owner's Approve was the tap: the gate let through only its one record (`approvedDraft`).
     ...((yield* approvedFor(lead)) === undefined
       ? {}

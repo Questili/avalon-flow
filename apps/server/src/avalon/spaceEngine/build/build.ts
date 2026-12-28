@@ -23,7 +23,13 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import type { SqlError } from "effect/sql/SqlError";
 
-import { migrationNeedsLook, movingFor, onceMoved, type AdjustPlan } from "../adjust/migrate.ts";
+import {
+  migrationNeedsLook,
+  movingFor,
+  onceMoved,
+  remainingPlan,
+  type AdjustPlan,
+} from "../adjust/migrate.ts";
 import { isLooksOnly } from "../adjust/rewrite.ts";
 import { makeSpaceAdjust } from "../adjust/service.ts";
 import { awakeSources, asMet } from "../asleep.ts";
@@ -496,6 +502,17 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         return yield* invalid(
           `Someone else is working on this draft; it is at rev ${was.rev}. Read it first, then save with that rev.`,
         );
+      // Ordinary edits invalidate the Settings summary, not the instructions for moving records.
+      const editing = !input.typed && input.back === undefined && !input.ready && !input.brought;
+      const adjust =
+        input.adjust ??
+        (editing &&
+        was?.adjust &&
+        !(yield* store.kept(asker.orgId)).some(
+          (one) => one.space === was.space && one.body === was.body,
+        )
+          ? remainingPlan(was.adjust, readBody(input.space, input.body).def)
+          : undefined);
       const draft: SpaceDraft = {
         orgId: asker.orgId,
         space: input.space,
@@ -506,7 +523,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         at: yield* Clock.currentTimeMillis,
         keepBoth: [...new Set([...(was?.keepBoth ?? []), ...(input.keepBoth ?? [])])],
         ...(input.back === undefined ? {} : { back: input.back }),
-        ...(input.adjust === undefined ? {} : { adjust: input.adjust }),
+        ...(adjust === undefined ? {} : { adjust }),
         ...(input.typed === undefined ? {} : { typed: input.typed }),
         ...(input.brought === undefined ? {} : { brought: input.brought }),
         ...readyIn(input, was),

@@ -1,4 +1,4 @@
-import { AVALON_HOME } from "@t3tools/client-runtime/avalon/avalonHome";
+import { AVALON_HOME, avalonNewsKind } from "@t3tools/client-runtime/avalon/avalonHome";
 import type { useAvalonHome } from "@t3tools/client-runtime/avalon/react/useAvalonBell";
 import type { AvalonBellItem } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
@@ -12,6 +12,7 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { useAvalonRowTime } from "../state/useAvalonRowTime";
 import type { AvalonWorkTarget } from "../state/useAvalonWork";
 import { AvalonLoadFailed } from "./AvalonLoadFailed";
+import { AvalonNoticeMark } from "./AvalonNoticeMark";
 import { useAvalonOpenTarget } from "./AvalonMessageText";
 import { AvalonWorkLoading } from "./AvalonWorkPieces";
 
@@ -65,20 +66,13 @@ function AvalonNewsRow(props: {
   readonly onOpen: (to: NonNullable<AvalonBellItem["to"]>) => void;
 }) {
   const { item, fresh, onOpen } = props;
-  const gt = useGT();
   const { to } = item;
   const time = useAvalonRowTime(item.at);
   const row = {
     label: item.title,
     description: item.line,
     ...(time === null ? {} : { detail: time }),
-    leading: (
-      <View
-        accessible={fresh}
-        accessibilityLabel={fresh ? gt`Unread` : undefined}
-        className={fresh ? "size-2 rounded-full bg-primary" : "size-2"}
-      />
-    ),
+    leading: <AvalonNoticeMark kind={avalonNewsKind(item)} unread={fresh} />,
   };
   return to === undefined ? (
     <View accessible className="bg-grouped-card">

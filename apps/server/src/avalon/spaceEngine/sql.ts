@@ -2190,6 +2190,7 @@ export class Query {
     const passCheck = [
       ...pushedWhere,
       ...pushedFilters.map((f) => f.col!.node),
+      ...filters.flatMap((f) => currencyLink(kind, f.col!.node.ty)),
       ...(total ? currencyLink(kind, total.node.ty) : []),
     ];
     const src = this.from(
@@ -2318,6 +2319,19 @@ export class Query {
             : [],
     );
     const ways = filter.is.includes(null) ? [`${text} IS NULL`] : [];
+    const ty = col.node.ty;
+    if (ty.t === "money" && ty.cur.startsWith("@")) {
+      for (const want of filter.is) {
+        if (!want || typeof want !== "object" || Array.isArray(want)) continue;
+        for (const [code, minor] of Object.entries(want))
+          ways.push(
+            joined([
+              `${this.currency(at.kind, at.a, ty.cur)} = ${this.bind(code)}`,
+              `${text} = ${this.bind(whole(minor, placesOf(ty)))}`,
+            ]),
+          );
+      }
+    }
     if (plain.length > 0)
       ways.push(
         LISTS.has(col.node.ty.t)

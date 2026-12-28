@@ -15,7 +15,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { Activity, use, useEffect, useLayoutEffect, useState } from "react";
-import { Platform, View } from "react-native";
+import { Platform, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { AvalonBarAct } from "./components/avalonMenus";
@@ -27,11 +27,13 @@ import { ScreenContent } from "../../components/ui/ScreenContent";
 import { environmentCatalog } from "../../connection/catalog";
 import { useHardwareBack } from "../../lib/backHandler";
 import { AVALON_ONLY } from "../../lib/avalonOnly";
+import { deriveLayout } from "../../lib/layout";
 import { getMobileUniwindThemeName } from "../../lib/mobileThemeRuntime";
 import { NativeScrollEdgeEffectsContext } from "../../native/NativeScrollViewMarker";
 import { nativeHeaderScrollEdgeEffects } from "../../native/scrollEdgeEffects";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { ANDROID_WORKSPACE_RAIL_WIDTH } from "../layout/workspace/AndroidWorkspaceNavigation";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import {
   AppBar,
@@ -302,7 +304,13 @@ function AvalonHomeTabs(props: {
   }, [leave, props.known, pendingMatch, homeScope, held.pending, heldNow, navigation]);
   const docked = ended === null;
   const edges = use(NativeScrollEdgeEffectsContext);
-  const bottomClearance = docked ? avalonDockClearance(insets.bottom) : 0;
+  // The coding app's Android shell already stands a rail beside every page, and an Avalon-only
+  // build has no shell to ask, so the window itself says whether there is room for one.
+  const window = useWindowDimensions();
+  const rail =
+    docked && AVALON_ONLY && Platform.OS === "android" && deriveLayout(window).usesSplitView;
+  const [railOverlay, setRailOverlay] = useState(false);
+  const bottomClearance = !docked ? 0 : rail ? insets.bottom : avalonDockClearance(insets.bottom);
   const [hostOlderDismissed, setHostOlderDismissed] = useState(false);
   const { badges, needs } = useAvalonDockBadges(workTarget);
   const attention = useAvalonComputerAttention(avalonClient, ended === null ? workTarget : null);
@@ -422,6 +430,29 @@ function AvalonHomeTabs(props: {
     );
   };
 
+  const bodies = nextMounted.map((id) => (
+    <AvalonLiveActive key={`${id}:${nextThemes.fresh[id] ?? 0}`} active={id === tab}>
+      <Activity mode={id === tab ? "visible" : "hidden"}>
+        <View className="flex-1">{renderTab(id)}</View>
+      </Activity>
+    </AvalonLiveActive>
+  ));
+  const dock = (
+    <AvalonDock<AvalonPhoneDockTab>
+      {...(props.titles === undefined ? {} : { titles: props.titles })}
+      {...(props.icons === undefined ? {} : { icons: props.icons })}
+      tabs={props.tabs}
+      selectedTab={tab}
+      onSelect={select}
+      onHold={
+        workTarget === null ? undefined : () => navigation.navigate("AvalonAllSpaces", workTarget)
+      }
+      badges={badges}
+      rail={rail}
+      onOverlayChange={setRailOverlay}
+    />
+  );
+
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       {/* Home's route carries the coding workspace's brand title, and a tab's bar keeps what the
@@ -440,13 +471,14 @@ function AvalonHomeTabs(props: {
         >
           <AvalonTabContext value={docked ? { bottomClearance, holdDraft } : null}>
             <NativeScrollEdgeEffectsContext value={docked ? DOCKED_EDGES : edges}>
-              {nextMounted.map((id) => (
-                <AvalonLiveActive key={`${id}:${nextThemes.fresh[id] ?? 0}`} active={id === tab}>
-                  <Activity mode={id === tab ? "visible" : "hidden"}>
-                    <View className="flex-1">{renderTab(id)}</View>
-                  </Activity>
-                </AvalonLiveActive>
-              ))}
+              {Platform.OS === "android" ? (
+                <View className="flex-1 flex-row">
+                  <View style={{ width: rail ? ANDROID_WORKSPACE_RAIL_WIDTH : 0 }} />
+                  <View className="min-w-0 flex-1">{bodies}</View>
+                </View>
+              ) : (
+                bodies
+              )}
             </NativeScrollEdgeEffectsContext>
           </AvalonTabContext>
         </AvalonRootBar>
@@ -455,7 +487,10 @@ function AvalonHomeTabs(props: {
         <View
           pointerEvents="box-none"
           className="absolute inset-x-4"
-          style={{ bottom: (docked ? bottomClearance : insets.bottom) + 12 }}
+          style={{
+            bottom: (docked ? bottomClearance : insets.bottom) + 12,
+            ...(rail ? { left: ANDROID_WORKSPACE_RAIL_WIDTH + 16 } : {}),
+          }}
         >
           <Notice
             floating
@@ -465,20 +500,16 @@ function AvalonHomeTabs(props: {
           />
         </View>
       ) : null}
-      {!docked ? null : (
-        <AvalonDock<AvalonPhoneDockTab>
-          {...(props.titles === undefined ? {} : { titles: props.titles })}
-          {...(props.icons === undefined ? {} : { icons: props.icons })}
-          tabs={props.tabs}
-          selectedTab={tab}
-          onSelect={select}
-          onHold={
-            workTarget === null
-              ? undefined
-              : () => navigation.navigate("AvalonAllSpaces", workTarget)
-          }
-          badges={badges}
-        />
+      {!docked ? null : rail ? (
+        // Over the tabs, whose row keeps its room, so opening it out covers them and moves nothing.
+        <View
+          className="absolute inset-y-0 left-0 overflow-hidden"
+          style={railOverlay ? { right: 0 } : { width: ANDROID_WORKSPACE_RAIL_WIDTH }}
+        >
+          {dock}
+        </View>
+      ) : (
+        dock
       )}
     </View>
   );

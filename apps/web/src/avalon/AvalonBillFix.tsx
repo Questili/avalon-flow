@@ -68,6 +68,8 @@ function FormDialog(props: {
   readonly onClose: () => void;
   /** The field the form opens on, instead of its first control. */
   readonly initialFocus?: () => HTMLElement | null;
+  /** What the fields are filled in from: beside them where there is room, else above. */
+  readonly aside?: React.ReactNode;
   readonly children: React.ReactNode;
 }) {
   const [asking, setAsking] = useState(false);
@@ -86,7 +88,7 @@ function FormDialog(props: {
         }}
       >
         <DialogPopup
-          className="max-w-2xl"
+          className={props.aside === undefined ? "max-w-2xl" : "max-w-5xl"}
           {...(initialFocus === undefined ? {} : { initialFocus: () => initialFocus() ?? true })}
         >
           <form
@@ -103,7 +105,14 @@ function FormDialog(props: {
               )}
             </DialogHeader>
             <DialogPanel>
-              <div className="flex flex-col gap-4">{props.children}</div>
+              {props.aside === undefined ? (
+                <div className="flex flex-col gap-4">{props.children}</div>
+              ) : (
+                <div className="grid gap-4 lg:grid-cols-2 lg:items-start lg:gap-6">
+                  <div className="lg:sticky lg:top-0">{props.aside}</div>
+                  <div className="flex min-w-0 flex-col gap-4">{props.children}</div>
+                </div>
+              )}
             </DialogPanel>
             <DialogFooter>
               <Button type="button" variant="outline" disabled={props.busy} onClick={close}>
@@ -189,7 +198,7 @@ function CurrencyPick(props: {
 }
 
 /**
- * Fix and keep: a bill not read cleanly, its picture above every figure read filled in and each
+ * Fix and keep: a bill not read cleanly, its picture beside every figure read filled in and each
  * one still needed marked, kept as an expense with the person's figures on save.
  */
 export function AvalonBillFixDialog(
@@ -255,6 +264,7 @@ export function AvalonBillFixDialog(
   };
   const previewKey = `avalon-bill-fix:${props.view.key}`;
   const stillNeeded = avalonBillFixStillNeeded(needList);
+  const picture = <BillPicture {...props} previewKey={previewKey} />;
   return (
     <FormDialog
       title={copy.title}
@@ -265,9 +275,10 @@ export function AvalonBillFixDialog(
       saveLabel={copy.keep}
       onSave={() => void save()}
       onClose={props.onClose}
+      {...(props.view.asFile ? {} : { aside: picture })}
       {...(opensOn === null ? {} : { initialFocus: () => inputs.current[opensOn] ?? null })}
     >
-      <BillPicture {...props} previewKey={previewKey} />
+      {props.view.asFile ? picture : null}
       {stillNeeded === null ? null : (
         <p className="text-sm text-warning-foreground">{stillNeeded}</p>
       )}
@@ -380,7 +391,7 @@ export function AvalonBillFixDialog(
 }
 
 /**
- * The bill itself above its form, so a missing figure is read off it while typing: a photo large
+ * The bill itself with its form, so a missing figure is read off it while typing: a photo large
  * enough to read that opens the full picture on a tap, or a file's row that opens it.
  */
 function BillPicture(props: {
@@ -406,7 +417,7 @@ function BillPicture(props: {
       </a>
     );
   return src === null ? (
-    <span className="block h-72 w-full rounded-lg border border-border/80 bg-muted" />
+    <span className="block h-72 w-full rounded-lg border lg:h-[60vh] border-border/80 bg-muted" />
   ) : (
     <button
       type="button"
@@ -417,7 +428,7 @@ function BillPicture(props: {
           index: 0,
         })
       }
-      className="block h-72 w-full shrink-0 cursor-zoom-in overflow-hidden rounded-lg border border-border/80 bg-muted outline-none ring-ring focus-visible:ring-2 focus-visible:ring-inset"
+      className="block h-72 w-full shrink-0 cursor-zoom-in lg:h-[60vh] overflow-hidden rounded-lg border border-border/80 bg-muted outline-none ring-ring focus-visible:ring-2 focus-visible:ring-inset"
     >
       <AttachmentImage
         name={view.file.name}

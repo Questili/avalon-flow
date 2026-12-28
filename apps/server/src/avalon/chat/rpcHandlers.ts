@@ -497,6 +497,20 @@ export const makeAvalonChatHandlers = Effect.fn("makeAvalonChatHandlers")(functi
         Effect.mapError(mapError),
         Effect.catchDefect(defect),
       ),
+    "avalon.messages.edit": (input) =>
+      viewer.pipe(
+        Effect.flatMap(({ chat, people }) => withViewerMedia(chat.editMessage(people, input))),
+        Effect.tapError(logInfra),
+        Effect.mapError(mapError),
+        Effect.catchDefect(defect),
+      ),
+    "avalon.messages.delete": (input) =>
+      viewer.pipe(
+        Effect.flatMap(({ chat, people }) => chat.deleteMessage(people, input)),
+        Effect.tapError(logInfra),
+        Effect.mapError(mapError),
+        Effect.catchDefect(defect),
+      ),
     "avalon.messages.retry": (input) =>
       viewer.pipe(
         Effect.flatMap(({ chat, people }) => chat.retryReply(people, input)),

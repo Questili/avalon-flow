@@ -207,7 +207,7 @@ function AvalonSettingsModal(props: {
       <nav
         aria-label="Settings sections"
         className={cn(
-          "flex w-60 shrink-0 flex-col border-e bg-sidebar text-sidebar-foreground max-md:w-full max-md:border-e-0",
+          "flex w-64 shrink-0 flex-col border-e bg-sidebar text-sidebar-foreground max-md:w-full max-md:border-e-0",
           atIndex ? null : "max-md:hidden",
         )}
       >

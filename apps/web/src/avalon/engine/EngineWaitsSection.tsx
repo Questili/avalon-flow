@@ -23,6 +23,7 @@ import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
 import { avalonHoldPlace } from "../avalonFocus";
 import { avalonHookApp } from "../avalonHookApp";
+import { AvalonNoticeMark } from "../AvalonNoticeMark";
 import { AvalonPendingLabel } from "../AvalonPendingLabel";
 import { AVALON_BILLS_PATH } from "../avalonPlaceSearch";
 import { AVALON_TASK_LEAD_TONE } from "../AvalonTaskRowParts";
@@ -198,6 +199,7 @@ export function EngineWaits(
                     SPACE_ROW_STATES,
                   )}
                 >
+                  <AvalonNoticeMark kind="reminder" late={item.late} />
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="line-clamp-2 text-sm font-medium text-foreground wrap-anywhere">
                       {item.title}
@@ -249,6 +251,7 @@ export function EngineWaits(
                 search={{ batch: batch.batchId }}
                 className={cn("flex min-h-12 items-center gap-3 px-4 py-2", SPACE_ROW_STATES)}
               >
+                <AvalonNoticeMark kind="bill" />
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="line-clamp-2 text-sm font-medium text-foreground">
                     {AVALON_BILLS.batchTitle(batch.addedAt, now)}

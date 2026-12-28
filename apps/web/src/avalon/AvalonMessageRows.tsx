@@ -33,6 +33,7 @@ import {
 import { avalonDocRefLabel, avalonMessagePieces } from "@t3tools/client-runtime/avalon/avalonDocs";
 import {
   AVALON_OUTBOX_STATUS,
+  avalonMessageEdit,
   avalonOutboxRetractable,
   avalonPendingStatus,
   type AvalonOutboxEntry,
@@ -75,7 +76,15 @@ import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { avalonSettledRunLine } from "@t3tools/client-runtime/avalon/avalonChoicePresentation";
 import { useGT, useMessages } from "gt-react";
-import { ArrowRightIcon, FileTextIcon, ReplyIcon, SmilePlusIcon, TerminalIcon } from "lucide-react";
+import {
+  ArrowRightIcon,
+  FileTextIcon,
+  PencilIcon,
+  ReplyIcon,
+  SmilePlusIcon,
+  TerminalIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 
 import { AvalonMarkdown } from "./AvalonMarkdown";
@@ -88,6 +97,7 @@ import { Button } from "../components/ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../components/ui/popover";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { Skeleton } from "../components/ui/skeleton";
+import { Textarea } from "../components/ui/textarea";
 import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { cn } from "../lib/utils";
@@ -279,6 +289,18 @@ export function AvalonMessageRow(props: {
   readonly replyQuote?: AvalonQuoted | null;
   /** Puts this message in the composer's reply line; null where the viewer can't reply here. */
   readonly onReply?: (() => void) | null;
+  /** Starts inline editing for the viewer's own message; null when not editable. */
+  readonly onEdit?: (() => void) | null;
+  /** Starts delete confirmation for the viewer's own message; null when not deletable. */
+  readonly onDelete?: (() => void) | null;
+  /** Active inline edit session for this message row. */
+  readonly editing?: {
+    readonly draft?: string;
+    readonly onDraftChange?: (body: string) => void;
+    readonly saving: boolean;
+    readonly onSave: (body: string) => void;
+    readonly onCancel: () => void;
+  } | null;
 }) {
   const { row, onReact } = props;
   const gt = useGT();
@@ -299,7 +321,9 @@ export function AvalonMessageRow(props: {
         outsideMedia={avalonMessageOutsideMedia(message)}
       />
     );
-  const changed = avalonChangedMark(message, formatTime);
+  const rawChanged = avalonChangedMark(message, formatTime);
+  const changed =
+    rawChanged === null ? null : message.author._tag === "agent" ? rawChanged : gt`Edited`;
   const deleted = message.status === "deleted";
   const suggested = message.status === "suggested";
   const afterReading =
@@ -327,6 +351,9 @@ export function AvalonMessageRow(props: {
   const mine = new Set(props.reactions.flatMap((chip) => (chip.mine ? [chip.emoji] : [])));
   const canReact = onReact !== null && !deleted;
   const onReply = deleted || suggested ? null : (props.onReply ?? null);
+  const onEdit = deleted || suggested ? null : (props.onEdit ?? null);
+  const onDelete = deleted || suggested ? null : (props.onDelete ?? null);
+  const editing = deleted ? null : (props.editing ?? null);
   const pieces =
     hasBody && !update && author._tag !== "human" ? avalonMessagePieces(message.body, message) : [];
   const hasFigure = pieces.some((piece) => piece.type === "embed");
@@ -470,7 +497,19 @@ export function AvalonMessageRow(props: {
           <AvalonDocRefs refs={refs} environmentId={props.environmentId} orgId={props.orgId} />
         )}
         <div className={cn("flex w-full items-center gap-1", row.own && "flex-row-reverse")}>
-          {hasFigure ? (
+          {editing !== null ? (
+            <AvalonInlineMessageEditor
+              key={message.messageId}
+              initialBody={message.body}
+              {...(editing.draft === undefined ? {} : { draft: editing.draft })}
+              {...(editing.onDraftChange === undefined
+                ? {}
+                : { onDraftChange: editing.onDraftChange })}
+              saving={editing.saving}
+              onSave={editing.onSave}
+              onCancel={editing.onCancel}
+            />
+          ) : hasFigure ? (
             <div
               role="article"
               aria-label={label}
@@ -493,16 +532,22 @@ export function AvalonMessageRow(props: {
               {hasBody ? (
                 words(message.body)
               ) : deleted ? (
-                <p className="italic text-muted-foreground">Message deleted</p>
+                <p className="italic text-muted-foreground">{gt`Message deleted`}</p>
               ) : null}
               {notes}
             </div>
           ) : null}
-          {canReact && (hasBubble || !hasCard) ? (
+          {editing === null && canReact && (hasBubble || !hasCard) ? (
             <AvalonReactMenu about={about} mine={mine} onReact={onReact} />
           ) : null}
-          {onReply !== null && (hasBubble || !hasCard) ? (
+          {editing === null && onReply !== null && (hasBubble || !hasCard) ? (
             <AvalonReplyAction about={about} onReply={onReply} />
+          ) : null}
+          {editing === null && onEdit !== null && (hasBubble || !hasCard) ? (
+            <AvalonEditAction onEdit={onEdit} />
+          ) : null}
+          {editing === null && onDelete !== null && (hasBubble || !hasCard) ? (
+            <AvalonDeleteAction onDelete={onDelete} />
           ) : null}
         </div>
         {inPlace.kind === "card" && !deleted ? (
@@ -708,6 +753,97 @@ function AvalonReplyAction(props: { readonly about: AvalonAbout; readonly onRepl
         <ReplyIcon />
       </Button>
     </span>
+  );
+}
+
+function AvalonEditAction(props: { readonly onEdit: () => void }) {
+  const m = useMessages();
+  return (
+    <span className="opacity-0 group-hover/avalon-message:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
+      <Button
+        size="icon-xs"
+        variant="ghost-muted"
+        aria-label={m(AVALON_CHAT_COPY.editMessage)}
+        onClick={props.onEdit}
+      >
+        <PencilIcon />
+      </Button>
+    </span>
+  );
+}
+
+function AvalonDeleteAction(props: { readonly onDelete: () => void }) {
+  const m = useMessages();
+  return (
+    <span className="opacity-0 group-hover/avalon-message:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
+      <Button
+        size="icon-xs"
+        variant="ghost-muted"
+        aria-label={m(AVALON_CHAT_COPY.deleteMessage)}
+        onClick={props.onDelete}
+      >
+        <Trash2Icon />
+      </Button>
+    </span>
+  );
+}
+
+function AvalonInlineMessageEditor(props: {
+  readonly initialBody: string;
+  readonly draft?: string;
+  readonly onDraftChange?: (body: string) => void;
+  readonly saving: boolean;
+  readonly onSave: (body: string) => void;
+  readonly onCancel: () => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const [localDraft, setLocalDraft] = useState(props.initialBody);
+  const draft = props.draft ?? localDraft;
+  const setDraft = (next: string) => {
+    if (props.onDraftChange !== undefined) props.onDraftChange(next);
+    else setLocalDraft(next);
+  };
+  const edit = avalonMessageEdit(props.initialBody, draft);
+  const canSave = !props.saving && edit.savable;
+  const submit = () => {
+    if (!canSave) return;
+    props.onSave(edit.words);
+  };
+  return (
+    <div className="flex w-full max-w-[85%] flex-col gap-2 rounded-2xl border border-border bg-card p-2.5">
+      <Textarea
+        size="sm"
+        rows={2}
+        autoFocus
+        disabled={props.saving}
+        value={draft}
+        aria-label={m(AVALON_CHAT_COPY.editMessage)}
+        onChange={(event) => setDraft(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            props.onCancel();
+          } else if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            submit();
+          }
+        }}
+      />
+      {edit.tooLong === null ? null : (
+        <p role="alert" className="text-xs text-destructive">
+          {edit.tooLong}
+        </p>
+      )}
+      <div className="flex items-center justify-end gap-1.5">
+        <Button size="xs" variant="ghost" disabled={props.saving} onClick={props.onCancel}>
+          {gt`Cancel`}
+        </Button>
+        <Button size="xs" disabled={!canSave} onClick={submit}>
+          {props.saving ? gt`Saving…` : gt`Save`}
+        </Button>
+      </div>
+    </div>
   );
 }
 

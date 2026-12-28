@@ -9,11 +9,11 @@ import {
   avalonChatListFold,
   avalonChatListMatches,
   avalonChatListRowLabel,
+  avalonChatRowSlot,
   avalonChatListRowMarksUnread,
   avalonChatListRowPinnable,
   avalonChatListRows,
   avalonChatListRowsByRecency,
-  avalonChatListSections,
   avalonChatsKeptUp,
   avalonChatsSettleAfterHours,
   avalonRoomLine,
@@ -398,7 +398,6 @@ describe("avalonChatListFold", () => {
     options: Partial<Parameters<typeof avalonChatListFold>[1]> = {},
   ) => {
     const result = avalonChatListFold(list(rows), {
-      mainAgentId: "chief" as never,
       now: NOW,
       ...options,
     });
@@ -410,7 +409,7 @@ describe("avalonChatListFold", () => {
   it("never folds away a chat holding a message that hasn't gone out", () => {
     const rows = [company, chief, old("sales"), old("books")];
     const options = { settleAfterHours: 0, unsent: new Set(["sales"]) } as const;
-    expect(fold(rows, options)).toEqual({ up: ["company", "chief", "sales"], settled: ["books"] });
+    expect(fold(rows, options)).toEqual({ up: ["company", "sales"], settled: ["chief", "books"] });
   });
   it("only finds conversations in the current company, even behind a closed fold", () => {
     const other = row("other", said, { agentId: "old" });
@@ -421,7 +420,7 @@ describe("avalonChatListFold", () => {
       company,
       row("retired", said, { agentId: "old" }),
     ]);
-    const held = avalonChatListFold(chats, { mainAgentId: null, now: NOW });
+    const held = avalonChatListFold(chats, { now: NOW });
     expect(held.settled.map(({ chat }) => chat.chatId)).toContain("retired");
     expect(
       avalonChatListMatches(held, AvalonOrgId.make("org"), " FIN ").map(({ chat }) => chat.chatId),
@@ -429,26 +428,11 @@ describe("avalonChatListFold", () => {
   });
   it.each([
     {
-      name: "the company chat and the main agent's chat stay up; the rest settle",
+      name: "the company chat alone stays up; every agent's chat settles alike",
       rows: [old("sales"), company, chief, old("books")],
       settleAfterHours: 0,
-      up: ["company", "chief"],
-      settled: ["sales", "books"],
-    },
-    {
-      name: "without a company chat, the main agent's chat alone is up",
-      rows: [old("sales"), chief],
-      settleAfterHours: 0,
-      up: ["chief"],
-      settled: ["sales"],
-    },
-    {
-      name: "with no main agent, the company chat alone is up",
-      rows: [company, chief, old("sales")],
-      mainAgentId: null,
-      settleAfterHours: 0,
       up: ["company"],
-      settled: ["chief", "sales"],
+      settled: ["sales", "chief", "books"],
     },
     {
       name: "pinned chats come next, in the order they were pinned",
@@ -456,73 +440,75 @@ describe("avalonChatListFold", () => {
         row("later", said, { agentId: "a", ...pinned("2026-11-20T10:00:00.000Z") }),
         old("sales"),
         row("first", said, { agentId: "b", ...pinned("2026-11-19T10:00:00.000Z") }),
-        chief,
+        company,
       ],
       settleAfterHours: 0,
-      up: ["chief", "first", "later"],
+      up: ["company", "first", "later"],
       settled: ["sales"],
     },
     {
-      name: "a pin on the main agent's chat changes nothing",
-      rows: [row("chief", said, { agentId: "chief", ...pinned("2026-11-19T10:00:00.000Z") })],
+      name: "a pin keeps any agent's chat up",
+      rows: [
+        old("sales"),
+        row("chief", said, { agentId: "chief", ...pinned("2026-11-19T10:00:00.000Z") }),
+      ],
       settleAfterHours: 0,
       up: ["chief"],
-      settled: [],
+      settled: ["sales"],
     },
     {
       name: "an unread chat comes up after the pins",
-      rows: [chief, old("sales"), row("books", said, { agentId: "books", unread: 2 })],
+      rows: [company, old("sales"), row("books", said, { agentId: "books", unread: 2 })],
       settleAfterHours: 0,
-      up: ["chief", "books"],
+      up: ["company", "books"],
       settled: ["sales"],
     },
     {
       name: "a chat waiting on the viewer comes up",
-      rows: [chief, row("books", said, { agentId: "books", fold: "needsYou" }), old("sales")],
+      rows: [company, row("books", said, { agentId: "books", fold: "needsYou" }), old("sales")],
       settleAfterHours: 0,
-      up: ["chief", "books"],
+      up: ["company", "books"],
       settled: ["sales"],
     },
     {
       name: "a chat an agent is working in comes up",
-      rows: [chief, old("sales"), row("books", said, { agentId: "books", working: true })],
+      rows: [company, old("sales"), row("books", said, { agentId: "books", working: true })],
       settleAfterHours: 0,
-      up: ["chief", "books"],
+      up: ["company", "books"],
       settled: ["sales"],
     },
     {
       name: "a muted chat with unread words still comes up",
-      rows: [chief, row("books", said, { agentId: "books", unread: 1, mine: muted })],
+      rows: [company, row("books", said, { agentId: "books", unread: 1, mine: muted })],
       settleAfterHours: 0,
-      up: ["chief", "books"],
+      up: ["company", "books"],
       settled: [],
     },
     {
       name: "read again with nothing waiting, it settles",
-      rows: [chief, row("books", said, { agentId: "books", mine: muted })],
+      rows: [company, row("books", said, { agentId: "books", mine: muted })],
       settleAfterHours: 0,
-      up: ["chief"],
+      up: ["company"],
       settled: ["books"],
     },
     {
       name: "read again while the list is on screen, it stays up",
-      rows: [chief, old("books"), old("sales")],
+      rows: [company, old("books"), old("sales")],
       keptUp: new Set(["books"]),
       settleAfterHours: 0,
-      up: ["chief", "books"],
+      up: ["company", "books"],
       settled: ["sales"],
     },
     {
       name: "with nobody settled, there is no fold",
-      rows: [company, chief],
+      rows: [company],
       settleAfterHours: 0,
-      up: ["company", "chief"],
+      up: ["company"],
       settled: [],
     },
     {
       name: "a new teammate's one chat is up, not alone under the fold",
       rows: [old("welcome")],
-      mainAgentId: null,
       settleAfterHours: 0,
       up: ["welcome"],
       settled: [],
@@ -536,42 +522,42 @@ describe("avalonChatListFold", () => {
     },
     {
       name: "a read chat 1 hour old stays up with the 12-hour default, while 13 hours old settles",
-      rows: [chief, aged("recent", 1), aged("older", 13)],
-      up: ["chief", "recent"],
+      rows: [company, aged("recent", 1), aged("older", 13)],
+      up: ["company", "recent"],
       settled: ["older"],
     },
     {
       name: "with Right away (0), even a 1-hour-old read chat settles at once",
-      rows: [chief, aged("recent", 1)],
+      rows: [company, aged("recent", 1)],
       settleAfterHours: 0,
-      up: ["chief"],
+      up: ["company"],
       settled: ["recent"],
     },
     {
       name: "with 24 hours chosen, a 13-hour-old read chat stays up and a 25-hour-old one settles",
-      rows: [chief, aged("mid", 13), aged("stale", 25)],
+      rows: [company, aged("mid", 13), aged("stale", 25)],
       settleAfterHours: 24,
-      up: ["chief", "mid"],
+      up: ["company", "mid"],
       settled: ["stale"],
     },
     {
       name: "with 6 hours chosen, a 5-hour-old read chat stays up and a 7-hour-old one settles",
-      rows: [chief, aged("fresh", 5), aged("stale", 7)],
+      rows: [company, aged("fresh", 5), aged("stale", 7)],
       settleAfterHours: 6,
-      up: ["chief", "fresh"],
+      up: ["company", "fresh"],
       settled: ["stale"],
     },
     {
       name: "at the exact boundary a read chat settles, while 1 ms younger stays up",
-      rows: [chief, aged("just-in", 12, 1), aged("at-edge", 12)],
+      rows: [company, aged("just-in", 12, 1), aged("at-edge", 12)],
       settleAfterHours: 12,
-      up: ["chief", "just-in"],
+      up: ["company", "just-in"],
       settled: ["at-edge"],
     },
     {
       name: "pinned, unread, needs-you and working chats stay up at any age",
       rows: [
-        chief,
+        company,
         row("pin", said, {
           agentId: "pin",
           lastMessageAt: ago(240),
@@ -583,13 +569,13 @@ describe("avalonChatListFold", () => {
         aged("old-read", 240),
       ],
       settleAfterHours: 12,
-      up: ["chief", "pin", "unread", "needs", "work"],
+      up: ["company", "pin", "unread", "needs", "work"],
       settled: ["old-read"],
     },
     {
       name: "an empty chat with no messages settles under the 12-hour default",
-      rows: [chief, row("empty", null, { agentId: "empty" })],
-      up: ["chief"],
+      rows: [company, row("empty", null, { agentId: "empty" })],
+      up: ["company"],
       settled: ["empty"],
     },
     {
@@ -610,12 +596,9 @@ describe("avalonChatListFold", () => {
     expect(avalonChatsSettleAfterHours({ chatsSettleAfterHours: 24 })).toBe(24);
   });
 
-  it("names the two rows that are always up, so neither offers a pin", () => {
-    const result = avalonChatListFold(list([company, chief, old("sales")]), {
-      mainAgentId: "chief" as never,
-      now: NOW,
-    });
-    expect([...result.fixed]).toEqual(["company", "chief"]);
+  it("names the one row that is always up, so it offers no pin", () => {
+    const result = avalonChatListFold(list([company, chief, old("sales")]), { now: NOW });
+    expect([...result.fixed]).toEqual(["company"]);
   });
 
   it("only adds to who stays up while the list is on screen", () => {
@@ -634,12 +617,12 @@ describe("avalonChatListFold", () => {
       member({ _tag: "person", personId: "zoya" }),
     ];
     const rows = list([company, chief, group, old("sales-lead"), pair, old("old")]);
-    const { fixed } = avalonChatListFold(rows, { mainAgentId: "chief" as never, now: NOW });
+    const { fixed } = avalonChatListFold(rows, { now: NOW });
     expect(
       rows.map((item) => [item.chat.chatId, avalonChatListRowPinnable(item, fixed, directory.me)]),
     ).toEqual([
       ["company", false],
-      ["chief", false],
+      ["chief", true],
       ["group", true],
       ["sales-lead", true],
       ["pair", false],
@@ -673,7 +656,7 @@ describe("avalonChatListFold", () => {
       closedAt: closed,
     });
     const rows = [
-      chief,
+      company,
       row(
         "task-read-recent",
         { body: "Done", createdAt: recentAt },
@@ -749,7 +732,7 @@ describe("avalonChatListFold", () => {
     ];
     expect(fold(rows, { settleAfterHours: 12 })).toEqual({
       up: [
-        "chief",
+        "company",
         "task-read-pinned",
         "task-done-pinned",
         "task-read-recent",
@@ -800,16 +783,16 @@ describe("avalonChatListRowsByRecency", () => {
         retired: false,
         needsYou,
       }) as unknown as Parameters<typeof avalonChatListRowsByRecency>[0][number];
-    const fixed = new Set([AvalonChatId.make("chief")]);
+    const fixed = new Set([AvalonChatId.make("company")]);
     const rows = [
-      makeRow("chief", "2026-11-20T08:00:00.000Z"),
+      makeRow("company", "2026-11-20T08:00:00.000Z"),
       makeRow("pinned", "2026-11-20T07:00:00.000Z", "2026-11-20T07:05:00.000Z"),
       makeRow("older-waiting", "2026-11-20T09:00:00.000Z", null, true),
       makeRow("newest-plain", "2026-11-20T11:00:00.000Z", null, false),
       makeRow("middle-plain", "2026-11-20T10:00:00.000Z", null, false),
     ];
     expect(avalonChatListRowsByRecency(rows, fixed).map((one) => one.chat.chatId)).toEqual([
-      "chief",
+      "company",
       "pinned",
       "newest-plain",
       "middle-plain",
@@ -818,110 +801,33 @@ describe("avalonChatListRowsByRecency", () => {
   });
 });
 
-describe("avalonChatListSections", () => {
-  it("separates Main desk, Active breakouts, Team & chats, and Settled without reclassifying human chats or company chat", () => {
-    const now = Date.parse("2026-11-20T12:00:00.000Z");
-    const recent = "2026-11-20T11:00:00.000Z";
-    const old = "2026-11-18T08:00:00.000Z";
-    const chief = row("chief", { body: "Morning." }, { agentId: "chief", lastMessageAt: old });
-    const company = row(
-      "company",
-      { body: "Welcome." },
-      { kind: "team_group", teamId: "company", lastMessageAt: old },
-    );
-    const taskBreakout = row(
-      "task-1",
-      { body: "Working on it." },
-      {
-        kind: "team_group",
-        lastMessageAt: recent,
-        task: {
-          key: "W-1",
-          title: "Ship invoice flow",
-          state: "doing",
-          dueAt: null,
-          dueAllDay: false,
-          late: false,
-          closedAt: null,
-        },
-      },
-    );
-    const invoiceBreakout = row(
-      "inv-1",
-      { body: "Sent invoice." },
-      { kind: "team_group", teamId: "invoice:rec-42", lastMessageAt: recent },
-    );
-    const recordBreakoutBase = row(
-      "rec-1",
-      { body: "Checked deal." },
-      { kind: "team_group", lastMessageAt: recent },
-    );
-    const recordBreakout = {
-      ...recordBreakoutBase,
-      chat: {
-        ...recordBreakoutBase.chat,
-        recordRef: { recordId: "r-1", key: "D-4", title: "Acme renewal", kind: "entry" },
-      },
-    } as never;
-    const humanDmBase = row(
-      "dm-priya",
-      { body: "Hey!" },
-      { kind: "team_group", teamId: "people:dm-priya", lastMessageAt: recent },
-    );
-    const humanDm = {
-      ...humanDmBase,
-      chat: {
-        ...humanDmBase.chat,
-        members: [
-          member({ _tag: "person", personId: "owner" }),
-          member({ _tag: "person", personId: "priya" }),
-        ],
-      },
-    } as never;
-    const plainGroup = row(
-      "group-ops",
-      { body: "All set." },
-      { kind: "team_group", lastMessageAt: recent },
-    );
-    const settledOld = row("old-agent", { body: "Done." }, { agentId: "lead", lastMessageAt: old });
+describe("avalonChatRowSlot", () => {
+  const row = {
+    retired: false,
+    paused: false,
+    working: true,
+    needsYou: false,
+    author: "Maya",
+    preview: "Can you sign this off?",
+    fresh: false,
+  };
 
-    const listed = list([
-      chief,
-      company,
-      taskBreakout,
-      invoiceBreakout,
-      recordBreakout,
-      humanDm,
-      plainGroup,
-      settledOld,
-    ]);
-    const folded = avalonChatListFold(listed, {
-      mainAgentId: "chief" as never,
-      now,
-      settleAfterHours: 12,
-    });
-    const sections = avalonChatListSections(folded, "chief" as never);
-
-    expect(sections.mainDesk.map((one) => one.chat.chatId)).toEqual(["chief"]);
-    expect(sections.activeBreakouts.map((one) => one.chat.chatId).toSorted()).toEqual([
-      "inv-1",
-      "rec-1",
-      "task-1",
-    ]);
-    expect(sections.teamChats.map((one) => one.chat.chatId)).toEqual([
-      "company",
-      "dm-priya",
-      "group-ops",
-    ]);
-    expect(sections.settled.map((one) => one.chat.chatId)).toEqual(["old-agent"]);
+  it("says one thing, the most pressing first", () => {
+    const failed = { failed: true, text: "Not sent" };
+    const here = {
+      undelivered: failed,
+      draft: "Half a thought",
+      stalledReason: "Quiet for 2 days",
+    };
+    expect(avalonChatRowSlot(row, here)).toEqual({ kind: "undelivered", ...failed });
+    expect(avalonChatRowSlot(row, { ...here, undelivered: null }).kind).toBe("draft");
+    expect(avalonChatRowSlot(row, { stalledReason: here.stalledReason }).kind).toBe("stalled");
+    expect(avalonChatRowSlot(row, {}).kind).toBe("working");
   });
 
-  it("never puts a retired main agent's chat on the main desk", () => {
-    const folded = avalonChatListFold(
-      list([row("retired-chief", { body: "Bye." }, { agentId: "old" })]),
-      { mainAgentId: "old" as never, now: Date.parse("2026-01-01T00:00:00.000Z") },
-    );
-    expect(folded.fixed.size).toBe(0);
-    expect(avalonChatListSections(folded, "old" as never).mainDesk).toEqual([]);
+  it("keeps the asking words beside the Needs you pill, never a second status", () => {
+    expect(
+      avalonChatRowSlot({ ...row, needsYou: true }, { stalledReason: "Quiet for 2 days" }),
+    ).toEqual({ kind: "preview", text: "Maya: Can you sign this off?" });
   });
 });

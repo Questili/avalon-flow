@@ -981,3 +981,69 @@ describe("avalonThreadStatus", () => {
     });
   });
 });
+
+describe("applyAvalonChatEvent edit and delete sync", () => {
+  const baseMessage = (overrides: Partial<AvalonMessage> = {}): AvalonMessage => ({
+    orgId: "org" as AvalonMessage["orgId"],
+    chatId: "chat-1" as AvalonChatId,
+    messageId: "m-1" as AvalonMessage["messageId"],
+    seq: 1,
+    changeSeq: 1,
+    author: {
+      _tag: "human",
+      personId: "p-1" as never,
+      memberId: "mem-1" as never,
+    },
+    authorRole: "owner",
+    kind: "text",
+    body: "Original text",
+    intent: null,
+    mentions: [],
+    replyTo: null,
+    widgetId: null,
+    floorRunId: null,
+    status: "posted",
+    sentBy: null,
+    createdAt: at(0),
+    editedAt: null,
+    ...overrides,
+  });
+
+  it("updates body/editedAt on live edit, tombstones on live delete, and ignores stale changeSeq", () => {
+    let state = applyAvalonChatEvent(emptyAvalonChat, {
+      _tag: "backlog",
+      messages: [baseMessage()],
+      widgets: [],
+      lastSeq: 1,
+      lastChangeSeq: 1,
+    });
+    state = applyAvalonChatEvent(state, {
+      _tag: "message",
+      message: baseMessage({ body: "Edited text", editedAt: at(2), changeSeq: 2 }),
+    });
+    expect(state.messages[0]?.body).toBe("Edited text");
+    expect(state.messages[0]?.editedAt).toBe(at(2));
+
+    // Stale replay with lower changeSeq must not overwrite the newer edit.
+    const afterStale = applyAvalonChatEvent(state, {
+      _tag: "message",
+      message: baseMessage({ body: "Original text", editedAt: null, changeSeq: 1 }),
+    });
+    expect(afterStale.messages[0]?.body).toBe("Edited text");
+
+    // Live delete replaces body with empty string and sets deleted status + deletedAt.
+    const afterDelete = applyAvalonChatEvent(state, {
+      _tag: "message",
+      message: baseMessage({
+        body: "",
+        status: "deleted",
+        editedAt: at(2),
+        deletedAt: at(4),
+        changeSeq: 3,
+      }),
+    });
+    expect(afterDelete.messages[0]?.status).toBe("deleted");
+    expect(afterDelete.messages[0]?.body).toBe("");
+    expect(afterDelete.messages[0]?.deletedAt).toBe(at(4));
+  });
+});

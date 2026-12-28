@@ -1,5 +1,6 @@
 import { useAvalonComputerAttention } from "@t3tools/client-runtime/avalon/react/useAvalonComputerAttention";
 import { AVALON_HOST_STATUS_COPY } from "@t3tools/client-runtime/avalon/avalonHostStatus";
+import { avalonActiveDevices } from "@t3tools/client-runtime/avalon/avalonDevices";
 import { AVALON_THIS_PHONE_COPY } from "@t3tools/client-runtime/avalon/avalonDevice";
 import { useAtomValue } from "@effect/atom-react";
 import { CommonActions, useNavigation, useRoute } from "@react-navigation/native";
@@ -16,12 +17,14 @@ import {
 import { AVALON_SCHEDULED } from "@t3tools/client-runtime/avalon/avalonScheduled";
 import { useGT, useMessages } from "gt-react-native";
 import {
+  AVALON_APPEARANCE_MODES,
   AVALON_SET_UP_ON_COMPUTER,
   AVALON_SETTINGS_PAGE_TITLES,
   avalonPhoneSettingsRows,
   type AvalonPhoneSettingsRow,
 } from "@t3tools/client-runtime/avalon/avalonNavigation";
-import { Atom } from "effect/reactivity";
+import * as Option from "effect/Option";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { Fragment } from "react";
 import { View } from "react-native";
 
@@ -34,9 +37,11 @@ import { AvalonAvatar } from "./components/AvalonAvatar";
 import { AvalonPageFold } from "./components/AvalonPageFold";
 import { AvalonScrollView } from "./components/AvalonScrollView";
 import { AvalonLanguageRow } from "./components/AvalonLanguageRow";
+import { useNowMinuteMs } from "../../lib/clock";
 import { useEnvironments } from "../../state/environments";
 import { useEnvironmentServerConfig } from "../../state/entities";
 import { environmentSession } from "../../state/session";
+import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { SettingsRow } from "../settings/components/SettingsRow";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { useSettingsPageBack } from "../settings/useSettingsPageBack";
@@ -54,6 +59,7 @@ import { useAvalonProfiles } from "./state/useAvalonProfiles";
 import { useForgetReplacedComputers, useAvalonLeaving } from "./state/useAvalonReconnect";
 
 const noSessionAtom = Atom.make(null);
+const noDevicesAtom = Atom.make(AsyncResult.initial<never, never>());
 
 /**
  * Settings where Avalon is the whole app, in the four groups web uses. This phone holds the
@@ -150,6 +156,22 @@ export function AvalonSettings(props: {
       : null;
   const hostState = useAvalonConnectionLabel(hostComputer?.connection ?? null);
   useForgetReplacedComputers(!inCodingApp);
+  const { themeMode } = useAppearancePreferences();
+  const mode = AVALON_APPEARANCE_MODES.find((one) => one.mode === themeMode);
+  const devices = Option.getOrNull(
+    AsyncResult.value(
+      useAtomValue(
+        here === null || myPersonId === null
+          ? noDevicesAtom
+          : avalonClient.devices({
+              environmentId: here.environmentId,
+              input: { orgId: here.orgId, personId: myPersonId },
+            }),
+      ),
+    ),
+  );
+  const nowMs = useNowMinuteMs();
+  const deviceCount = devices === null ? null : avalonActiveDevices(devices.devices, nowMs).length;
 
   const phoneRow = (
     <SettingsRow
@@ -166,8 +188,6 @@ export function AvalonSettings(props: {
       onPress={() => navigation.navigate("AvalonThisPhone")}
     />
   );
-  // Off the host, how this phone connects is the first thing to see.
-  const phone = <SettingsSection>{phoneRow}</SettingsSection>;
   const disconnected = hostComputer?.connection.phase !== "connected";
   const row = (page: AvalonPhoneSettingsItem) => {
     switch (page) {
@@ -192,6 +212,21 @@ export function AvalonSettings(props: {
             }
           />
         );
+      case "devices":
+        return here === null || myPersonId === null ? null : (
+          <SettingsRow
+            key={page}
+            labelWholeWords
+            icon="laptopcomputer"
+            label={m(AVALON_SETTINGS_PAGE_TITLES.devices)}
+            {...(deviceCount === null
+              ? {}
+              : { value: String(deviceCount), valuePosition: "trailing" })}
+            onPress={() => navigation.navigate("AvalonDevices", { ...here, personId: myPersonId })}
+          />
+        );
+      case "thisPhone":
+        return <Fragment key={page}>{phoneRow}</Fragment>;
       case "notifications":
         return (
           <SettingsRow
@@ -261,6 +296,7 @@ export function AvalonSettings(props: {
                 labelWholeWords
                 icon="paintbrush"
                 label={gt`Appearance`}
+                {...(mode === undefined ? {} : { value: m(mode.label), valuePosition: "trailing" })}
                 onPress={() => navigation.navigate("AvalonAppearance")}
               />
             )}
@@ -297,8 +333,8 @@ export function AvalonSettings(props: {
     hasProfile: mine !== null,
     hasAppearance: !inCodingApp,
     hasScheduled: scheduled,
+    connected: !disconnected,
   });
-  const hasAdvanced = (here !== null && rows.company.includes("stop")) || !disconnected;
 
   const bar = {
     title: inCodingApp ? "Avalon Flow" : gt({ context: "page title, app settings" })`Settings`,
@@ -323,7 +359,8 @@ export function AvalonSettings(props: {
             gap: 14,
           }}
         >
-          {disconnected ? phone : null}
+          {/* Off the host, how this phone connects is the first thing to see. */}
+          {disconnected ? <SettingsSection>{phoneRow}</SettingsSection> : null}
           {groups.map((group) => (
             <Fragment key={group.id}>
               <SettingsSection title={m(group.title)}>{group.items.map(row)}</SettingsSection>
@@ -334,10 +371,9 @@ export function AvalonSettings(props: {
               ) : null}
             </Fragment>
           ))}
-          {hasAdvanced ? (
+          {here !== null && rows.company.includes("stop") ? (
             <AvalonPageFold title={gt`Advanced`} summary={null}>
-              {here !== null && rows.company.includes("stop") ? <AvalonStopRows {...here} /> : null}
-              {disconnected ? null : phone}
+              <AvalonStopRows {...here} />
             </AvalonPageFold>
           ) : null}
         </AvalonScrollView>

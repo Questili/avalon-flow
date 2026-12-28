@@ -9,7 +9,9 @@ import {
   type AvalonEngineCommand,
   ProviderInstanceId,
 } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -106,50 +108,51 @@ let unfit: string | undefined;
 type LookedSheet = { readonly look?: { readonly accent: string; readonly table: string } };
 const lastLook = () => (lastSheet!.data as LookedSheet).look;
 
-const mockRenderer = Layer.succeed(
-  AvalonDocRenderer,
-  AvalonDocRenderer.of({
-    render: () => Effect.succeed({ _tag: "failed", reason: "unused" }),
-    drawable: () => Effect.undefined,
-    store: () => Effect.succeed("unused"),
-    sheet: (input) => {
-      if (unfit !== undefined && (input.data as LookedSheet).look !== undefined)
-        return Effect.succeed({ _tag: "failed", reason: unfit });
-      lastSheet = {
-        template: input.template,
-        data: input.data as PrintDocumentData,
-        files: input.files,
-        day: input.day,
-      };
-      return Effect.succeed({
-        _tag: "made",
-        files: [
-          {
-            name: "sheet.pdf",
-            extension: "pdf",
-            mimeType: "application/pdf",
-            bytes: drawn,
-            sha256: sha256Hex(drawn),
-            pages: 1,
+const mockRenderer = (wait: Effect.Effect<void>) =>
+  Layer.succeed(
+    AvalonDocRenderer,
+    AvalonDocRenderer.of({
+      render: () => Effect.succeed({ _tag: "failed", reason: "unused" }),
+      drawable: () => Effect.undefined,
+      store: () => Effect.succeed("unused"),
+      sheet: (input) => {
+        if (unfit !== undefined && (input.data as LookedSheet).look !== undefined)
+          return Effect.succeed({ _tag: "failed", reason: unfit });
+        lastSheet = {
+          template: input.template,
+          data: input.data as PrintDocumentData,
+          files: input.files,
+          day: input.day,
+        };
+        return Effect.as(wait, {
+          _tag: "made" as const,
+          files: [
+            {
+              name: "sheet.pdf",
+              extension: "pdf",
+              mimeType: "application/pdf",
+              bytes: drawn,
+              sha256: sha256Hex(drawn),
+              pages: 1,
+            },
+          ],
+          page: {
+            name: "sheet-page-1.png",
+            extension: "png",
+            mimeType: "image/png",
+            bytes: FAKE_PNG,
+            sha256: sha256Hex(FAKE_PNG),
+            pages: null,
           },
-        ],
-        page: {
-          name: "sheet-page-1.png",
-          extension: "png",
-          mimeType: "image/png",
-          bytes: FAKE_PNG,
-          sha256: sha256Hex(FAKE_PNG),
-          pages: null,
-        },
-      });
-    },
-  }),
-);
+        });
+      },
+    }),
+  );
 
-const makeFullLayer = () => {
+const makeFullLayer = (wait = Effect.void) => {
   const config = ServerConfig.layerTest(process.cwd(), { prefix: "avalon-space-prints-" });
   const base = asksLayer.pipe(
-    Layer.provideMerge(mockRenderer),
+    Layer.provideMerge(mockRenderer(wait)),
     Layer.provideMerge(config),
     Layer.provideMerge(NodeServices.layer),
   );
@@ -1671,6 +1674,68 @@ describe("SpacePrints", () => {
       assert.deepStrictEqual(said(receipt.totals), ["Amount received: ₹30,040.96"]);
       assert.include(said(receipt.facts), "Towards: INV/26-27/001");
     }).pipe(Effect.provide(makeFullLayer())),
+  );
+
+  const mailedFiles = Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    return yield* sql`SELECT f.file_id FROM avalon_files f JOIN avalon_files folder
+      ON folder.org_id = f.org_id AND folder.file_id = f.parent_id
+      WHERE f.org_id = ${orgId} AND folder.role = 'space_prints'`;
+  });
+
+  it.effect("rolls back the owners' PDF when posting its send card fails", () =>
+    Effect.gen(function* () {
+      const { invoiceId } = yield* seedCompany();
+      const prints = yield* SpacePrints.SpacePrints;
+      const invoice = { orgId, space: "invoices", record: invoiceId };
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`CREATE TEMP TRIGGER refuse_send_card BEFORE INSERT ON avalon_asks
+        BEGIN SELECT RAISE(ABORT, 'card unavailable'); END`;
+      yield* Effect.flip(prints.mail([rhea], invoice));
+      assert.isEmpty(yield* mailedFiles);
+      assert.isEmpty(yield* sql`SELECT 1 FROM avalon_connection_asks WHERE org_id = ${orgId}`);
+      yield* sql`DROP TRIGGER refuse_send_card`;
+      yield* prints.mail([rhea], invoice);
+      assert.lengthOf(yield* mailedFiles, 1);
+    }).pipe(Effect.provide(makeFullLayer())),
+  );
+
+  it.effect.each(["record", "letterhead"])(
+    "does not file or offer an old invoice when its %s changes during rendering",
+    (changed) =>
+      Effect.gen(function* () {
+        const started = yield* Deferred.make<void>();
+        const resume = yield* Deferred.make<void>();
+        const wait = Effect.andThen(Deferred.succeed(started, undefined), Deferred.await(resume));
+        yield* Effect.gen(function* () {
+          const { invoiceId } = yield* seedCompany();
+          const prints = yield* SpacePrints.SpacePrints;
+          const invoice = { orgId, space: "invoices", record: invoiceId };
+          const mailing = yield* prints.mail([rhea], invoice).pipe(Effect.flip, Effect.forkChild);
+          yield* Deferred.await(started);
+          if (changed === "record")
+            yield* act(rhea, [{ do: "edit", id: invoiceId, with: { what: "New design" } }]);
+          else
+            yield* setProfile(
+              orgId,
+              { _tag: "person", personId: rhea.personId },
+              { legalName: "New company name" },
+              undefined,
+            );
+          yield* Deferred.succeed(resume, undefined);
+          assert.include((yield* Fiber.join(mailing)).message, "changed");
+          assert.isEmpty(yield* mailedFiles);
+          const sql = yield* SqlClient.SqlClient;
+          assert.deepStrictEqual(
+            yield* sql`SELECT 1 FROM avalon_connection_asks WHERE org_id = ${orgId}`,
+            [],
+          );
+          const store = yield* SpaceRecords.SpaceRecords;
+          const owner = yield* store.who(orgId, { id: rhea.personId, owner: true });
+          assert.isNull((yield* store.record(orgId, owner, invoiceId))?.cells.file);
+          assert.isString((yield* prints.mail([rhea], invoice)).widgetId);
+        }).pipe(Effect.provide(makeFullLayer(wait)));
+      }),
   );
 
   it.effect("prints what went out with the company as it was then, whatever it is now", () =>

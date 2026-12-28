@@ -175,9 +175,13 @@ const fitsFilter = (row: RawRow, filter: NonNullable<ListAsk["filters"]>[number]
   const value = row.cells[filter.name];
   if (value === undefined) return false;
   if ("is" in filter)
-    return filter.is.some((want) =>
-      Array.isArray(value) ? value.includes(want as string) : value === want,
-    );
+    return filter.is.some((want) => {
+      if (isBag(want)) {
+        const amounts = isBag(value) ? value : { [row.currency ?? ""]: value };
+        return Object.entries(want).some(([code, minor]) => amounts[code] === minor);
+      }
+      return Array.isArray(value) ? value.includes(want as string) : value === want;
+    });
   if (typeof value !== "string") return false;
   const day = value.slice(0, 10);
   return (
