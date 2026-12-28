@@ -176,7 +176,6 @@ const MEMBER = [
   "avalon.engine.views.save",
   "avalon.files.activity",
   "avalon.files.bringBack",
-  "avalon.files.chips",
   "avalon.files.copy",
   "avalon.files.get",
   "avalon.files.list",
@@ -459,7 +458,6 @@ it.layer(accessLayer)("AVALON_RPC_ACCESS", (it) => {
           "avalon.files.emptyTrash",
           "avalon.files.setAudience",
           "avalon.files.label",
-          "avalon.files.check",
         ] as const;
         const docsHandover = ["avalon.docs.label"] as const;
         const docsOwnerOnly = [
@@ -499,7 +497,7 @@ it.layer(accessLayer)("AVALON_RPC_ACCESS", (it) => {
         }
         yield* sql`DELETE FROM avalon_handovers WHERE person_id = 'meera'`;
         const filesMethods = methods.filter((method) => method.startsWith("avalon.files."));
-        assert.lengthOf(filesMethods, 20);
+        assert.lengthOf(filesMethods, 18);
         for (const method of filesMethods) {
           assert.strictEqual(Reflect.get(CLIENT_GUARDED_RPC_SCOPES, method), AuthAvalonChatScope);
           assert.strictEqual(

@@ -1906,8 +1906,6 @@ unlisted:
   "web:docs": An old Docs address; it redirects to Files with the doc open, not a screen.
   "phone:AvalonFileName": Files' New folder and Rename sheet on the phone, listed with "web:files".
   "phone:AvalonFileMove": Files' Move and Make a copy sheet on the phone, listed with "web:files".
-  "rpc:avalon.files.chips": Served on every host; the web and phone Files screens don't use it yet.
-  "rpc:avalon.files.check": Served on every host; the web and phone Files screens don't use it yet.
   "phone:AvalonWorkdaysForm": One holiday line's sheet on Company details' working days, listed with "company".
   "rpc:avalon.work.discuss": Served; opens a chat about a record. No screen starts one from a Space yet.
   "rpc:avalon.companySettings.get": Served; the budget warnings and the milestone choice. No screen shows them any more. Phone apps from before Spaces still call it.

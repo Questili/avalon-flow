@@ -17,7 +17,6 @@ import {
   type AvalonFilesChanged,
   type AvalonFilesChangeResult,
   type AvalonFilesListResult,
-  type AvalonFilesProblem,
   type AvalonFilesWhenWider,
   type AvalonOrgId,
   type AvalonPersonId,
@@ -4661,7 +4660,11 @@ export function build(
           rows.filter((row) => row.kind === "file" && row.sha256 !== null).map((row) => row.fileId),
         );
     const byId = new Map(rows.map((row) => [row.fileId, row]));
-    const problems: Array<AvalonFilesProblem> = [];
+    const problems: Array<{
+      readonly id: string;
+      readonly path: string;
+      readonly problem: "missing";
+    }> = [];
     for (const row of rows) {
       if (row.kind !== "file" || row.sha256 === null) continue;
       if (shown !== undefined && !shown.has(row.fileId)) continue;
