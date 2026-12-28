@@ -97,9 +97,9 @@ describe("a brief", () => {
     expect(avalonBriefLine({ ...page, on: false }, "en-GB")).toBe("Off · 08:00 · Weekdays");
     expect([avalonBriefTitle(morning), avalonBriefTitle(page)]).toEqual([
       "Morning check-in",
-      "Morning page",
+      "Morning message",
     ]);
-    // The owner's morning brief always comes; a teammate's own page can be off.
+    // The owner's morning check-in always comes; a teammate's own message can be off.
     const kinds: ReadonlyArray<Pick<AvalonBrief, "kind" | "page">> = [
       morning,
       { kind: "evening" },

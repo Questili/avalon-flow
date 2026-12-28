@@ -183,7 +183,6 @@ async function drawn(message: AvalonMessage) {
         reactions={[]}
         onReact={null}
         previewKey="outside"
-        firstName="Zoya"
         connected
       />
     </div>,

@@ -146,7 +146,7 @@ owner hears of it at their next check-in.
 **Settings → Notifications** sets how this device tells you about new messages. On the web and the
 desktop app it alerts you while Avalon Flow is open in a window you aren't looking at; on the phone it opens
 the phone's own notification settings. On Android those list Avalon Flow's kinds apart (Messages, Questions
-and decisions, Briefs, Devices and security, Quiet hours), so you can silence one and keep the rest.
+and decisions, Check-ins, Devices and security, Quiet hours), so you can silence one and keep the rest.
 
 **Home** has two parts. First what needs you: an agent's question, a record waiting for your step,
 an approval. You can answer there. Under it is what Avalon Flow told you: something given to you, a
@@ -209,11 +209,9 @@ Open an agent in Chats and write to it as you would to a colleague: "what's late
   When a member asks about money, it won't share figures they can't see. A message you ask it to
   pass on with a sum the teammate can't see comes back to you with that said: send it without the
   figure, or share it with them first.
-- **Long answers read like a page.** A short reply is a bubble. One with headings, a table or a
-  list of several things fills the chat's width, in sections you can fold; on the phone a long one
-  opens with **Read more**. A check-in arrives as a brief: a greeting, the date, then only the
-  sections that have something in them. Charts and figures appear right where they belong in the
-  answer. A question or **Confirm** card sits at the foot of the answer; after you tap, the
+- **Answers are chat messages.** Every reply is a bubble, a check-in's too; a very long one opens
+  with **Show more**. Charts and figures appear right where they belong in the answer, at the
+  chat's full width. A question or **Confirm** card sits under the answer; after you tap, the
   result shows on that same card.
 - **Names open what they name.** An agent, a teammate, a client, a project, a task or a document
   number such as INV-1 in a message is a link to it, when you may open it. Touch and hold one on
@@ -257,7 +255,7 @@ Open an agent in Chats and write to it as you would to a colleague: "what's late
   If a scheduled run is still waiting 30 minutes after its time, for example while the agent is
   paused, the chat says it is running late and why, and it still runs once it can. A repeating
   one never piles up: a time that comes round while the last run is still waiting joins that run.
-  Reminders, briefs and work held back by the daily limit don't run late; they lapse instead.
+  Reminders, check-ins and work held back by the daily limit don't run late; they lapse instead.
 - **It passes things on.** Ask one agent about another's area and it hands it over and tells you
   so. The request shows in the other agent's chat as **Sent by** the first, and the answer comes back
   to the agent you asked, in your chat with it. Ask it to tell a teammate something and it arrives
@@ -743,44 +741,44 @@ row says why and how to fix it.
 
 To try pull requests in a browser on Ubuntu 23.10 or later, run `t3 browser setup` once as root.
 
-## Check-ins and the weekly brief
+## Check-ins
 
 A check-in is an agent's regular round: it looks over what needs attention and tells you what
 moved. To start with, the Chief of staff sends you a **Morning check-in** around 9:30 every day.
 Three more are there to turn on: an **Afternoon check-in** around 15:30 on weekdays, an **Evening
 check-in** around 18:30 on weekdays (what got done, what moved, what carries to tomorrow), and the
-**Weekly brief** around 9:00 on Mondays. With the weekly brief on, Monday brings one page: whichever
-of the morning and weekly briefs comes first carries the week's figures, written by Avalon Flow from
-its records, and the other isn't sent. On the other mornings, the morning check-in's **Money** section carries a line from Avalon Flow for each overdue invoice and each quote
-with no answer for five days (a playbook can change that number): who, how much and for how long,
+**Weekly check-in** around 9:00 on Mondays. With the weekly check-in on, Monday brings one message:
+whichever of the morning and weekly check-ins comes first carries the week's figures, written by
+Avalon Flow from its records, and the other isn't sent. On the other mornings, the morning check-in
+carries a line from Avalon Flow for each overdue invoice and each quote with no answer for five days (a playbook can change that number): who, how much and for how long,
 three of each at most, until it is settled.
 
 Check-in times are loose: "around 9:30" means near then, not on the minute. When you give an agent
-a plain time it keeps to it; say "around" or "-ish" for a loose one. The morning brief comes on a
-quiet day too, as one line that arrives without an alert. The evening summary comes only on a day with something to sum up, and only that
+a plain time it keeps to it; say "around" or "-ish" for a loose one. The morning check-in comes on a
+quiet day too, as one line that arrives without an alert. The evening check-in comes only on a day with something to sum up, and only that
 day; another check-in with nothing to report stays quiet.
 
 Under **Your check-ins** in **Settings → Notifications**, choose which days the morning
 check-in comes and when, and turn the afternoon and evening check-ins on or off and set their times.
-Any brief that lands during your quiet hours still posts to chat with its alert silenced; an evening
-summary whose day is already over isn't sent.
+Any check-in that lands during your quiet hours still posts to chat with its alert silenced; an evening
+check-in whose day is already over isn't sent.
 
 A check-in's times are kept in its person's time zone: a teammate's own check-ins in theirs, and any other
 in the zone of its agent's owner, or the company's when none is set. A check-in that comes due more than
 12 hours late, or after its day is over on that clock, isn't sent. If you haven't read an agent's last
 check-in, its next one waits until you have, so nothing piles up, and what it would have said is told then.
 
-A teammate who looks after clients, and has no agent of their own, gets Avalon Flow's **Morning page**
-instead: on a working morning with something new about their clients, a "Good morning" page with
+A teammate who looks after clients, and has no agent of their own, gets Avalon Flow's **Morning message**
+instead: on a working morning with something new about their clients, a chat message with
 what needs them, their clients and what's coming up. Someone who may see Money also gets those
 Money lines on it, for what they may see, every morning until settled. It comes at the start of their working hours,
 or 08:00 on weekdays if they set none, with what is true at that minute; whatever stays open is also
-on **Home**. They change its time and days, or turn it off, under **Your check-ins** in **Settings → Notifications**. A change counts from the next time its time comes, so a page already sent today, or a
+on **Home**. They change its time and days, or turn it off, under **Your check-ins** in **Settings → Notifications**. A change counts from the next time its time comes, so a message already sent today, or a
 time already past, starts tomorrow.
 
 On your phone, open **Settings → Scheduled** and tap a check-in to change its time,
 pause it, resume it or run it now.
-Your personal morning page stays in Settings. It doesn’t change the team’s schedule.
+Your personal morning message stays in Settings. It doesn’t change the team’s schedule.
 
 On the computer, owners manage company check-ins under **Scheduled**: add one, or open one to
 change, pause, remove or run it now. Or say it in a chat: "check in at 11 instead". Teammates can also have their

@@ -1,8 +1,7 @@
 {
   "apps/mobile/src/features/chats/components/AvalonChatRow.tsx": 3,
   "apps/mobile/src/features/chats/components/AvalonInviteLink.tsx": 3,
-  "apps/mobile/src/features/chats/components/AvalonMessageBubble.tsx": 10,
-  "apps/mobile/src/features/chats/components/AvalonMessagePage.tsx": 3,
+  "apps/mobile/src/features/chats/components/AvalonMessageBubble.tsx": 9,
   "apps/mobile/src/features/chats/components/AvalonMonthGrid.tsx": 4,
   "apps/mobile/src/features/chats/components/AvalonPeoplePicker.tsx": 1,
   "apps/mobile/src/features/chats/components/AvalonPresenceLine.tsx": 2,

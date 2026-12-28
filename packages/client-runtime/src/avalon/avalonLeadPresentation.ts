@@ -487,7 +487,7 @@ export const AVALON_BACKGROUND_MODEL = {
   cantRunStatus: "Can't run now",
   title: "Choose the model for background checks",
   description:
-    "Reading bills, and marking work done once GitHub shows it finished, run on this model. Anything written for a person, check-ins and briefs always use each agent's own model.",
+    "Reading bills, and marking work done once GitHub shows it finished, run on this model. Anything written for a person, check-ins included, always uses each agent's own model.",
   choices: "Run background checks on",
   useDefault: (line: string) => `The default, ${line}`,
   another: "Another model",

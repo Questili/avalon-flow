@@ -145,7 +145,7 @@ kv device add web2 --web                               # another browser of the 
   turn's own credentials, so the gate, levels and posting rules all apply. `"$event"` in the JSON
   becomes the turn's triggering event id; `"$chat"` the chat the turn replies to; `sourceEventId` is added when the tool takes one.
 - A check-in's reply (Run now) is `<instance>/verify/checkin-reply.md` when that file exists; the
-  scripted agent posts it once and deletes it, to show a brief.
+  scripted agent posts it once and deletes it.
 - `clock set|advance|show` move the instance's now forward only (`DevClock.ts`: Avalon's clock and
   T3's scheduled tasks, on a dev server with `AVALON_DEV_CLOCK`); a due slot runs on the next tick.
   T3's orchestration, which Avalon's turns run through, keeps the real clock its worker reads, so a

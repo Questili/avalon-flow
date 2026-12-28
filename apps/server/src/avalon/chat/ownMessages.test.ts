@@ -585,7 +585,6 @@ it.effect("an agent changes only a plain message of its own that no one has read
       for (const [message, column, value] of [
         ["m-file", "attachments_json", '[{"id":"a-1"}]'],
         ["m-figure", "embeds_json", '[{"figure":"f-1"}]'],
-        ["m-page", "form", "brief"],
       ] as const) {
         yield* say("finance", message, "Here it is.");
         yield* sql`UPDATE avalon_messages SET ${sql.literal(column)} = ${value}
@@ -599,7 +598,6 @@ it.effect("an agent changes only a plain message of its own that no one has read
         "m-draft",
         "m-file",
         "m-figure",
-        "m-page",
       ]) {
         refused(
           yield* withdraw(message),
@@ -643,7 +641,7 @@ it.effect("an agent changes only a plain message of its own that no one has read
         }),
       ).pipe(Effect.provide(promptLayer));
       const listed = unreadSection(built)!;
-      for (const message of ["m-task", "m-draft", "m-file", "m-page", "m-relay"])
+      for (const message of ["m-task", "m-draft", "m-file", "m-relay"])
         assert.notInclude(listed, `- ${message},`, message);
       assert.include(listed, "- m-ask,");
 

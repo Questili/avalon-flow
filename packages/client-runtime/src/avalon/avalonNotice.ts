@@ -1,7 +1,7 @@
 import type { AvalonMessageLink } from "@t3tools/contracts";
 
 import { avalonNoteParts } from "./avalonChatFeed.ts";
-import { placeLinks } from "./avalonMessagePage.ts";
+import { placeLinks } from "./avalonMessageText.ts";
 
 type AvalonNoticePart = {
   readonly text: string;

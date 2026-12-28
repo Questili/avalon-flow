@@ -3,7 +3,6 @@ import { AvalonAttachmentImage } from "./AvalonAttachmentImage";
 import { AVALON_FOLD_MESSAGE, avalonFoldStart } from "@t3tools/client-runtime/avalon/avalonFold";
 import { AvalonFoldText } from "./AvalonFold";
 import {
-  avalonPageShape,
   AVALON_REACTION_EMOJI,
   type EnvironmentId,
   type AvalonAttachment,
@@ -107,11 +106,8 @@ import {
 import {
   avalonDraftMarkdown,
   avalonMessageCopyText,
-  avalonMessageLayout,
-  avalonPageHead,
-  avalonStreamLayout,
-  type AvalonMessageLayout,
-} from "@t3tools/client-runtime/avalon/avalonMessagePage";
+} from "@t3tools/client-runtime/avalon/avalonMessageText";
+import { avalonMessagePieces } from "@t3tools/client-runtime/avalon/avalonDocs";
 import { avalonNoticeParts } from "@t3tools/client-runtime/avalon/avalonNotice";
 import { AVALON_VISUAL_CARD_TYPE } from "@t3tools/shared/avalonVisual";
 import { AgentMessageFoldHeader, MessageAttachmentList } from "../../threads/ThreadFeed";
@@ -138,10 +134,10 @@ import { avalonLines, useAvalonTextGrows } from "./avalonTextGrows";
 import { AvalonDocRefs } from "./AvalonDocRefs";
 import {
   AvalonLinkedText,
-  AvalonMessagePage,
+  AvalonMessagePieces,
   useAvalonInlineImages,
   useAvalonOpenTarget,
-} from "./AvalonMessagePage";
+} from "./AvalonMessageText";
 
 type MessageRow = Extract<AvalonFeedRow, { readonly type: "message" }>;
 type SystemRow = Extract<AvalonFeedRow, { readonly type: "system" }>;
@@ -162,21 +158,10 @@ const OTHER_BUBBLE_CLASS_NAME = "rounded-[20px] bg-grouped-card px-4 py-2.5";
 const UPDATE_CLASS_NAME = "px-4 py-1";
 // Words passed between chats: always on the left, on a neutral bordered surface, never a bubble's fill.
 const RELAY_CLASS_NAME = "rounded-[20px] border border-separator bg-subtle";
-/** A card that is one of a reply's figures, drawn as wide as the reply's page. */
+/** A card that is one of a reply's figures. */
 const avalonFigureCard = (widget: AvalonWidget | undefined) =>
   widget?.type === "ui" || widget?.type === "chart" || widget?.type === AVALON_VISUAL_CARD_TYPE;
 
-// The layout a streamed reply settled on, by row key: the posted message takes the draft row's key,
-// so it keeps that layout and never snaps when the stream ends.
-const streamLayouts = new Map<string, AvalonMessageLayout>();
-const STREAM_LAYOUTS_KEPT = 200;
-function avalonHoldStreamLayout(key: string, layout: AvalonMessageLayout) {
-  streamLayouts.delete(key);
-  streamLayouts.set(key, layout);
-  const oldest = streamLayouts.keys().next();
-  if (streamLayouts.size > STREAM_LAYOUTS_KEPT && oldest.done !== true)
-    streamLayouts.delete(oldest.value);
-}
 // Tight inside one author's run, a clear step between authors.
 const rowSpacing = (continues: boolean) => (continues ? "pt-0.5" : "pt-3");
 
@@ -303,8 +288,6 @@ function AvalonReplySwipe(props: { readonly onReply: () => void; readonly childr
 }
 
 const NO_PLAYBACK = () => undefined;
-// A reply still being written has no links yet.
-const NO_TARGET = () => undefined;
 
 /** A message's files, drawn by the thread feed's own attachment views at a bubble's width. */
 export function AvalonAttachments(props: {
@@ -503,8 +486,6 @@ function AvalonMessageBubbleRow(props: {
   readonly onPressPreview: (source: FilePreviewSource) => void;
   /** Opens a teammate's profile from their name. */
   readonly onOpenPerson?: (personId: AvalonPersonId) => void;
-  /** The reader's first name, for a brief's greeting. */
-  readonly firstName?: string | null;
   /** Opens the sheet of what this reply's turn changed. */
   readonly onOpenReceipt: () => void;
   /** The cards this row leads, drawn as one (`avalonGroupCardRows`); `widget` is the first's. */
@@ -520,8 +501,6 @@ function AvalonMessageBubbleRow(props: {
   readonly replyQuote?: AvalonQuoted | null;
   /** Fills the composer's reply with this message; a swipe left does it. Null where it can't. */
   readonly onReply?: (() => void) | null;
-  /** A long brief was folded back: the feed brings its top into view. */
-  readonly onJumpToStart?: () => void;
 }) {
   const { row, onReact, onOpenActions } = props;
   const onOpenTarget = useAvalonOpenTarget(props.environmentId, row.message.orgId);
@@ -539,18 +518,17 @@ function AvalonMessageBubbleRow(props: {
   const hasBody = !deleted && message.body.trim().length > 0;
   const update = hasBody && !row.own && message.progress === true;
   const window = useWindowDimensions();
-  const layout =
-    row.own || !hasBody || update
-      ? "bubble"
-      : message.ui?.length
-        ? avalonMessageLayout(message)
-        : (streamLayouts.get(row.key) ?? avalonMessageLayout(message));
+  const pieces =
+    hasBody && !update && message.author._tag !== "human"
+      ? avalonMessagePieces(message.body, message)
+      : [];
+  const hasFigure = pieces.some((piece) => piece.type === "embed");
   // A wide table scrolls sideways; its bar shows only mid-swipe, so a line says so. The box is the
-  // bubble's share of the screen less its padding, or the page's width beside the screen margins.
+  // bubble's share of the screen less its padding.
   const wideTable =
     hasBody &&
     avalonTableWiderThan(message.body, {
-      width: layout === "bubble" ? window.width * 0.88 - 64 : window.width - 32,
+      width: window.width * 0.88 - 64,
       fontSize: 17 * window.fontScale,
     });
   // The bubble reads as one element, so its links are reachable as VoiceOver actions.
@@ -615,7 +593,6 @@ function AvalonMessageBubbleRow(props: {
     if (link !== undefined) props.onLinkPress(link.href);
   };
 
-  // A page's card is its foot, across the page's width.
   const longPress =
     onOpenActions === null
       ? {}
@@ -668,62 +645,83 @@ function AvalonMessageBubbleRow(props: {
         {...longPress}
       />
     );
-  const openPage = openAsk ?? onOpenActions;
-  const page =
-    hasBubble && layout !== "bubble" ? (
-      <View className="w-full gap-1">
-        {/* The page's own headings and text stay VoiceOver's; this stop before them holds what a
-            touch and hold offers. */}
-        <View
-          accessible
-          accessibilityRole={openPage === null ? "text" : "button"}
-          accessibilityLabel={avalonSentences([
-            viaCodingAgent ?? `${row.authorLabel}, ${row.authorKind}`,
-            formatTime(message.createdAt),
-            askStatus,
-          ])}
-          {...(openAsk === undefined ? {} : { accessibilityHint: AVALON_ASK_PHONE_COPY.openHint })}
-          accessibilityActions={[...actions, ...(openPage === null ? [] : [{ name: "activate" }])]}
-          onAccessibilityAction={({ nativeEvent }) =>
-            nativeEvent.actionName === "activate" ? openPage?.() : onAction(nativeEvent.actionName)
-          }
-          className="absolute inset-x-0 top-0 h-6"
-        />
-        <AvalonMessagePage
-          body={message.body}
-          links={message.links}
-          embeds={message.embeds}
-          ui={message.ui}
-          where={{ environmentId: props.environmentId, orgId: message.orgId }}
-          textStyle={props.markdownStyle}
-          onLinkPress={props.onLinkPress}
-          onOpenTarget={onOpenTarget}
-          head={avalonPageHead(message, props.firstName ?? null)}
-          foot={hasCard ? card : null}
-          onCollapse={props.onJumpToStart}
-          // As in a bubble: the long press opens the sheet, not the system's text menu too.
-          selectable={onOpenActions === null}
-        />
-        {wideTable ? (
-          <Text textRole="caption" className="text-foreground-muted">
-            Swipe the table sideways to see all of it
-          </Text>
-        ) : null}
-        {changed === null ? null : (
-          <Text textRole="caption" className="text-foreground-muted">
-            {changed}
-          </Text>
-        )}
-        {afterReading === null ? null : (
-          <Text textRole="caption" className="text-foreground-muted">
-            {afterReading}
-          </Text>
-        )}
-      </View>
-    ) : null;
+  const quiet = row.own ? "text-user-bubble-foreground-muted" : "text-foreground-muted";
+  const linkedText = (markdown: string) => (
+    <AvalonLinkedText
+      markdown={markdown}
+      links={message.links}
+      textStyle={
+        row.own ? props.ownMarkdownStyle : update ? props.updateMarkdownStyle : props.markdownStyle
+      }
+      // A long press opens the sheet, whose Select text offers selection instead.
+      selectable={onOpenActions === null}
+      onLinkPress={props.onLinkPress}
+      onOpenTarget={onOpenTarget}
+    />
+  );
+  const bubbled = (markdown: string) => (
+    <View className={cn(OTHER_WIDTH_CLASS_NAME, OTHER_BUBBLE_CLASS_NAME, "gap-1")}>
+      <AvalonFoldText text={markdown} fold={AVALON_FOLD_MESSAGE}>
+        {linkedText}
+      </AvalonFoldText>
+    </View>
+  );
+  const notes = (
+    <>
+      {wideTable ? (
+        <Text textRole="caption" className={quiet}>
+          Swipe the table sideways to see all of it
+        </Text>
+      ) : null}
+      {suggested || changed !== null ? (
+        <Text textRole="caption" className={quiet}>
+          {suggested ? AVALON_CHAT_COPY.suggestion : changed}
+        </Text>
+      ) : null}
+      {afterReading === null ? null : (
+        <Text textRole="caption" className={quiet}>
+          {afterReading}
+        </Text>
+      )}
+      {askStatus === null ? null : (
+        <Text textRole="caption" className="font-t3-medium text-foreground-muted">
+          {askStatus}
+        </Text>
+      )}
+    </>
+  );
+  const openFigured = openAsk ?? onOpenActions;
+  const figured = hasFigure ? (
+    <View className="w-full items-start gap-1">
+      {/* The words and figures stay VoiceOver's own; this stop before them holds what a touch and
+          hold offers. */}
+      <View
+        accessible
+        accessibilityRole={openFigured === null ? "text" : "button"}
+        accessibilityLabel={avalonSentences([
+          viaCodingAgent ?? `${row.authorLabel}, ${row.authorKind}`,
+          formatTime(message.createdAt),
+          askStatus,
+        ])}
+        {...(openAsk === undefined ? {} : { accessibilityHint: AVALON_ASK_PHONE_COPY.openHint })}
+        accessibilityActions={[...actions, ...(openFigured === null ? [] : [{ name: "activate" }])]}
+        onAccessibilityAction={({ nativeEvent }) =>
+          nativeEvent.actionName === "activate" ? openFigured?.() : onAction(nativeEvent.actionName)
+        }
+        className="absolute inset-x-0 top-0 h-6"
+      />
+      <AvalonMessagePieces
+        environmentId={props.environmentId}
+        orgId={message.orgId}
+        pieces={pieces}
+        words={bubbled}
+      />
+      {notes}
+    </View>
+  ) : null;
   const folds = hasBody && avalonFoldStart(message.body, AVALON_FOLD_MESSAGE) !== null;
   const bubble =
-    hasBubble && page === null ? (
+    hasBubble && figured === null ? (
       <View
         accessible
         accessibilityLabel={[
@@ -758,23 +756,7 @@ function AvalonMessageBubbleRow(props: {
             fold={AVALON_FOLD_MESSAGE}
             held={{ whole, onWhole: setWhole }}
           >
-            {(shown) => (
-              <AvalonLinkedText
-                markdown={shown}
-                links={message.links}
-                textStyle={
-                  row.own
-                    ? props.ownMarkdownStyle
-                    : update
-                      ? props.updateMarkdownStyle
-                      : props.markdownStyle
-                }
-                // A long press opens the sheet, whose Select text offers selection instead.
-                selectable={onOpenActions === null}
-                onLinkPress={props.onLinkPress}
-                onOpenTarget={onOpenTarget}
-              />
-            )}
+            {linkedText}
           </AvalonFoldText>
         ) : deleted ? (
           <Text
@@ -787,43 +769,15 @@ function AvalonMessageBubbleRow(props: {
             Message deleted
           </Text>
         ) : null}
-        {wideTable ? (
-          <Text
-            textRole="caption"
-            className={row.own ? "text-user-bubble-foreground-muted" : "text-foreground-muted"}
-          >
-            Swipe the table sideways to see all of it
-          </Text>
-        ) : null}
-        {suggested || changed !== null ? (
-          <Text
-            textRole="caption"
-            className={row.own ? "text-user-bubble-foreground-muted" : "text-foreground-muted"}
-          >
-            {suggested ? AVALON_CHAT_COPY.suggestion : changed}
-          </Text>
-        ) : null}
-        {afterReading === null ? null : (
-          <Text
-            textRole="caption"
-            className={row.own ? "text-user-bubble-foreground-muted" : "text-foreground-muted"}
-          >
-            {afterReading}
-          </Text>
-        )}
-        {askStatus === null ? null : (
-          <Text textRole="caption" className="font-t3-medium text-foreground-muted">
-            {askStatus}
-          </Text>
-        )}
+        {notes}
       </View>
     ) : null;
 
-  const pressablePage =
-    page === null ? null : onOpenActions === null && openAsk === undefined ? (
-      page
+  const pressableFigured =
+    figured === null ? null : onOpenActions === null && openAsk === undefined ? (
+      figured
     ) : (
-      // The page's own headings and text stay VoiceOver's, in order; this takes the presses.
+      // The words and figures inside stay VoiceOver's, in order; this takes the presses.
       <Pressable
         accessible={false}
         onPress={openAsk}
@@ -837,7 +791,7 @@ function AvalonMessageBubbleRow(props: {
         }
         className="w-full"
       >
-        {page}
+        {figured}
       </Pressable>
     );
   const framed = message.embeds?.some((embed) => embed._tag === "visual") === true;
@@ -858,12 +812,7 @@ function AvalonMessageBubbleRow(props: {
   const authorLine = row.showAuthor && props.direct === false && message.author._tag !== "system";
   const content = (
     <View
-      className={cn(
-        "gap-1 px-4",
-        // A page starts a new block even inside one author's run.
-        layout === "bubble" ? rowSpacing(row.continues) : "pt-5",
-        row.own ? "items-end" : "items-start",
-      )}
+      className={cn("gap-1 px-4", rowSpacing(row.continues), row.own ? "items-end" : "items-start")}
     >
       {time !== null && !authorLine ? (
         <Text
@@ -937,10 +886,10 @@ function AvalonMessageBubbleRow(props: {
           own={row.own}
         />
       )}
-      {page === null ? null : framed ? (
-        <AvalonFramesInView>{pressablePage}</AvalonFramesInView>
+      {figured === null ? null : framed ? (
+        <AvalonFramesInView>{pressableFigured}</AvalonFramesInView>
       ) : (
-        pressablePage
+        pressableFigured
       )}
       {bubble === null ? null : onOpenActions === null && openAsk === undefined ? (
         <View className={row.own ? OWN_WIDTH_CLASS_NAME : OTHER_WIDTH_CLASS_NAME}>{bubble}</View>
@@ -965,7 +914,7 @@ function AvalonMessageBubbleRow(props: {
           {bubble}
         </Pressable>
       )}
-      {hasCard && page === null ? <View className="w-full">{card}</View> : null}
+      {hasCard ? <View className="w-full">{card}</View> : null}
       {asking && askId !== undefined ? (
         <AvalonAskSheet
           askId={askId}
@@ -1052,7 +1001,7 @@ export function AvalonReplyFooter(props: {
   );
 }
 
-/** Tells a page's frames whether its row is on screen, so only those keep a WebView. */
+/** Tells a message's frames whether its row is on screen, so only those keep a WebView. */
 function AvalonFramesInView(props: { readonly children: ReactNode }) {
   const [inView, setInView] = useState(false);
   const [frames] = useState(() => avalonFramesInView(setInView));
@@ -1062,10 +1011,6 @@ function AvalonFramesInView(props: { readonly children: ReactNode }) {
   return <AvalonVisualInView value={inView}>{props.children}</AvalonVisualInView>;
 }
 
-/**
- * A reply still streaming, laid out exactly as its message will be: the list keeps this row's
- * key and slot when the message lands, so nothing moves or flashes.
- */
 /** A reply still being written: its outside pictures wait until the server has decided them. */
 export function AvalonDraftBubble(props: Parameters<typeof AvalonDraftBubbleBody>[0]) {
   return (
@@ -1100,20 +1045,11 @@ function AvalonDraftBubbleBody(props: {
   ) {
     setLastLive({ draftId: row.draft.draftId, text: liveText });
   }
-  const rawText =
+  const text = avalonDraftMarkdown(
     props.draftTextAtom === undefined
       ? row.draft.text
-      : (liveText ?? (lastLive?.draftId === row.draft.draftId ? lastLive.text : row.draft.text));
-  const text = avalonDraftMarkdown(rawText);
-  // Decided once and held, so a streaming reply never changes width or type mid-stream.
-  const [held, setHeld] = useState<AvalonMessageLayout | null>(null);
-  const layout = avalonStreamLayout(held ?? (text !== rawText ? "page" : null), rawText);
-  if (layout !== held) setHeld(layout);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the held layout to the message row that takes this row's key when the reply posts
-  useEffect(() => {
-    if (layout !== null) avalonHoldStreamLayout(row.key, layout);
-  }, [row.key, layout]);
-  const page = layout === "page";
+      : (liveText ?? (lastLive?.draftId === row.draft.draftId ? lastLive.text : row.draft.text)),
+  );
   return (
     <View className={cn("items-start gap-1 px-4", rowSpacing(row.continues))}>
       {row.showAuthor && props.direct === false ? (
@@ -1126,29 +1062,16 @@ function AvalonDraftBubbleBody(props: {
           avalonPlainText(text),
           "Still writing",
         ])}
-        className={page ? "w-full" : cn("gap-1", OTHER_WIDTH_CLASS_NAME, OTHER_BUBBLE_CLASS_NAME)}
+        className={cn("gap-1", OTHER_WIDTH_CLASS_NAME, OTHER_BUBBLE_CLASS_NAME)}
       >
-        {page ? (
-          <AvalonMessagePage
-            body={text}
-            links={undefined}
-            embeds={undefined}
-            where={null}
-            textStyle={props.markdownStyle}
-            onLinkPress={props.onLinkPress}
-            onOpenTarget={NO_TARGET}
-            head={null}
-          />
-        ) : (
-          <SelectableMarkdownText
-            markdown={avalonBodyMarkdown(text)}
-            textStyle={props.markdownStyle}
-            preserveSoftBreaks
-            onLinkPress={props.onLinkPress}
-            renderImage={renderImageAsText}
-            resolveImageSource={avalonImageSource}
-          />
-        )}
+        <SelectableMarkdownText
+          markdown={avalonBodyMarkdown(text)}
+          textStyle={props.markdownStyle}
+          preserveSoftBreaks
+          onLinkPress={props.onLinkPress}
+          renderImage={renderImageAsText}
+          resolveImageSource={avalonImageSource}
+        />
       </View>
     </View>
   );
@@ -1379,22 +1302,23 @@ function AvalonRelayBubbleBody(props: {
   const body = row.message.body;
   const sent = row.relay === "sent_by";
   const label = sent ? `Sent by ${row.agentLabel}` : `${row.agentLabel} replied`;
-  const words = sent ? (
-    <Text textRole="body" selectable className="text-foreground">
-      {text}
-    </Text>
-  ) : (
-    <SelectableMarkdownText
-      markdown={avalonBodyMarkdown(
-        avalonLinkHostsShown(body, avalonMessageOutsideMedia(row.message)),
-      )}
-      textStyle={props.markdownStyle}
-      preserveSoftBreaks
-      onLinkPress={props.onLinkPress}
-      renderImage={renderImage}
-      resolveImageSource={avalonImageSource}
-    />
-  );
+  const words = (markdown: string) =>
+    sent ? (
+      <Text textRole="body" selectable className="text-foreground">
+        {avalonPlainText(markdown)}
+      </Text>
+    ) : (
+      <SelectableMarkdownText
+        markdown={avalonBodyMarkdown(
+          avalonLinkHostsShown(markdown, avalonMessageOutsideMedia(row.message)),
+        )}
+        textStyle={props.markdownStyle}
+        preserveSoftBreaks
+        onLinkPress={props.onLinkPress}
+        renderImage={renderImage}
+        resolveImageSource={avalonImageSource}
+      />
+    );
   // Folded as the thread feed folds a message from another thread: all of it is in its own chat.
   if (row.summary !== null)
     return (
@@ -1417,16 +1341,37 @@ function AvalonRelayBubbleBody(props: {
               {row.afterReading}
             </Text>
           )}
-          {expanded ? <View className="gap-1 px-3.5 pb-2.5">{words}</View> : null}
+          {expanded ? <View className="gap-1 px-3.5 pb-2.5">{words(body)}</View> : null}
         </View>
         {files}
       </View>
     );
   // Held open: a reply holding a card, a figure, or a question to answer.
+  const pieces = avalonMessagePieces(body, row.message);
+  const hasFigure = pieces.some((piece) => piece.type === "embed");
+  const content = (
+    <AvalonMessagePieces
+      environmentId={props.environmentId}
+      orgId={row.message.orgId}
+      pieces={pieces}
+      words={words}
+    />
+  );
   return (
     <View className="items-start gap-1 px-4 pt-3">
-      <View className={cn(OTHER_WIDTH_CLASS_NAME, RELAY_CLASS_NAME, "gap-1 px-4 py-2.5")}>
-        <View accessible accessibilityLabel={`${label}, ${time}: ${text}`} className="gap-1">
+      <View
+        className={cn(
+          hasFigure ? "w-full" : OTHER_WIDTH_CLASS_NAME,
+          RELAY_CLASS_NAME,
+          "gap-1 px-4 py-2.5",
+        )}
+      >
+        {/* With a figure in it the parts read one by one, so the figure can be reached. */}
+        <View
+          accessible={!hasFigure}
+          accessibilityLabel={hasFigure ? undefined : `${label}, ${time}: ${text}`}
+          className="gap-1"
+        >
           <View className="flex-row items-center gap-1.5">
             <SymbolView
               name={sent ? "arrow.right" : "arrow.uturn.backward"}
@@ -1438,21 +1383,7 @@ function AvalonRelayBubbleBody(props: {
               {label} · {time}
             </Text>
           </View>
-          {avalonPageShape(body) === "page" ? (
-            // Its figures draw in place, as they do in the chat it came from.
-            <AvalonMessagePage
-              body={body}
-              links={undefined}
-              embeds={undefined}
-              where={null}
-              textStyle={props.markdownStyle}
-              onLinkPress={props.onLinkPress}
-              onOpenTarget={NO_TARGET}
-              head={null}
-            />
-          ) : (
-            words
-          )}
+          {hasFigure ? <AvalonFramesInView>{content}</AvalonFramesInView> : content}
         </View>
       </View>
       {files}

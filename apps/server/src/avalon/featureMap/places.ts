@@ -185,10 +185,9 @@ export const AVALON_PLACES = [
   },
   {
     "id": "chat-pages",
-    "name": "Long replies as pages, briefs, and names that open what they name",
+    "name": "Replies with figures in place, and names that open what they name",
     "web": [
-      "chat",
-      "section:Needs you"
+      "chat"
     ],
     "phone": [
       "tab:chats",
@@ -992,7 +991,7 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "On web Settings is a modal over the open page (`?settings=<section>`), from the gear at the bottom left of the sidebar, or on Chats in a narrow window. Its menu is flat, one entry per page and no tabs: You (Profile, Devices & sign-in, Notifications, Appearance & chats), Company (Company details, Team, Connections), Agents (Agents, Standing rules, Memory) and System (Avalon Flow's computer, Help & guides). A teammate sees You, Connections, Help & guides and the pages an owner handed them. The owner's own session also lists This computer: AI accounts, Sharing & access, Maintenance, About and Usage, each opening inside the same Settings (`?settings=providers`, `access`, `maintenance`, `about`, `usage`). Search settings, at the top of the menu, finds any setting the person can open and goes to it. A teammate, connection or mail rule opened inside a page has an address of its own (`&open=`): Back goes up one level and Close leaves Settings. A page someone can't open says so and names the person who runs the company. The phone keeps the day's rows (you, notifications, appearance, briefs, and for the owner level Team, Agents, Company details and Stop all agents) and one line naming what is set up on the computer.",
+    "note": "On web Settings is a modal over the open page (`?settings=<section>`), from the gear at the bottom left of the sidebar, or on Chats in a narrow window. Its menu is flat, one entry per page and no tabs: You (Profile, Devices & sign-in, Notifications, Appearance & chats), Company (Company details, Team, Connections), Agents (Agents, Standing rules, Memory) and System (Avalon Flow's computer, Help & guides). A teammate sees You, Connections, Help & guides and the pages an owner handed them. The owner's own session also lists This computer: AI accounts, Sharing & access, Maintenance, About and Usage, each opening inside the same Settings (`?settings=providers`, `access`, `maintenance`, `about`, `usage`). Search settings, at the top of the menu, finds any setting the person can open and goes to it. A teammate, connection or mail rule opened inside a page has an address of its own (`&open=`): Back goes up one level and Close leaves Settings. A page someone can't open says so and names the person who runs the company. The phone keeps the day's rows (you, notifications, appearance, check-ins, and for the owner level Team, Agents, Company details and Stop all agents) and one line naming what is set up on the computer.",
     "form": false
   },
   {
@@ -1239,12 +1238,12 @@ export const AVALON_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "On the web Scheduled has Add check-in, and an open check-in has Pause or Resume, Run now and Edit, which also removes it. On the phone open Scheduled from Settings, then a check-in for Run now, Change time and Pause or Resume. A separate personal morning page stays in Settings. Adding one, its words and Remove are on the computer. This includes the afternoon check-in. A check-in tells only what the owner hasn't been told; on the weekly brief's day the morning check-in is the brief; one in quiet hours someone set waits for their end.",
+    "note": "On the web Scheduled has Add check-in, and an open check-in has Pause or Resume, Run now and Edit, which also removes it. On the phone open Scheduled from Settings, then a check-in for Run now, Change time and Pause or Resume. A separate personal morning message stays in Settings. Adding one, its words and Remove are on the computer. This includes the afternoon check-in. A check-in tells only what the owner hasn't been told; on the weekly check-in's day the morning check-in carries the week's figures; one in quiet hours someone set waits for their end.",
     "form": true
   },
   {
     "id": "briefs",
-    "name": "Your briefs, when the morning brief, afternoon check-in and evening summary come",
+    "name": "Your check-ins, when the morning, afternoon and evening ones come",
     "synonyms": [
       "Morning brief time",
       "Evening summary time"
@@ -1267,7 +1266,7 @@ export const AVALON_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Under You, for the person the briefs are sent to (today the owner): the morning brief's days and time, and the afternoon check-in's and evening summary's time and on or off. These are the seeded check-ins, the same rows the chat moves and Scheduled lists. The morning brief comes on a quiet day too, as one line; the evening summary only on a day with something to sum up. On Monday one page carries Avalon Flow's own figures, the first of the morning and weekly briefs.",
+    "note": "Under You, for the person the check-ins are sent to (today the owner): the morning one's days and time, and the afternoon and evening ones' time and on or off. These are the seeded check-ins, the same rows the chat moves and Scheduled lists. The morning check-in comes on a quiet day too, as one line; the evening one only on a day with something to sum up. On Monday one message carries Avalon Flow's own figures, the first of the morning and weekly check-ins.",
     "form": true
   },
   {

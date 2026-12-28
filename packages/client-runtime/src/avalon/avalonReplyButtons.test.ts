@@ -49,7 +49,7 @@ const settings: AvalonMessageLink = { text: "Settings", to: { _tag: "settings" }
 
 const reply = (
   links: ReadonlyArray<AvalonMessageLink> | undefined,
-  extra: Partial<Pick<AvalonMessage, "author" | "kind" | "status" | "form">> = {},
+  extra: Partial<Pick<AvalonMessage, "author" | "kind" | "status">> = {},
 ) => ({
   author: agent,
   kind: "text" as const,
@@ -69,7 +69,6 @@ describe("the buttons under an agent's reply", () => {
     ["a system line", reply([task("W-7")], { author: { _tag: "system" }, kind: "system" }), []],
     ["a deleted reply", reply([task("W-7")], { status: "deleted" }), []],
     ["a suggested reply", reply([task("W-7")], { status: "suggested" }), []],
-    ["a brief", reply([task("W-7")], { form: "brief" }), []],
     ["only Settings", reply([settings]), []],
     ["the chat it is in", reply([chat("Finance", here)]), []],
     ["one task", reply([task("W-7")]), ["Open W-7"]],
