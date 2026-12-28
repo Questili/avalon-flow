@@ -1014,7 +1014,7 @@ describe("own posted message edit and delete UI", () => {
           onEdit={onEdit}
           onDelete={onDelete}
           editing={{
-            draft: "a".repeat(AVALON_MESSAGE_MAX_LENGTH + 1),
+            draft: `${"a".repeat(79)}\n`.repeat(Math.ceil((AVALON_MESSAGE_MAX_LENGTH + 1) / 80)),
             onDraftChange,
             saving: false,
             onSave,
