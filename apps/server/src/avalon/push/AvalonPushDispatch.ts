@@ -1,6 +1,7 @@
 import type {
   AvalonAgentId,
   AvalonChatId,
+  AvalonMessage,
   AvalonMessageId,
   AvalonOrgId,
   AvalonWakeupId,
@@ -167,6 +168,8 @@ const make = Effect.gen(function* () {
     posted.set(message.messageId, turn);
   });
 
+  const restate = ({ orgId, chatId, messageId }: AvalonMessage, added: ReadonlySet<string>) =>
+    sender.notify({ _tag: "restate", orgId, chatId, messageId, added });
   const events = yield* hub.subscribeAll;
   const handle = (event: AvalonChatHubEvent) =>
     event.type === "message.posted" && event.message.status === "posted"
@@ -198,7 +201,9 @@ const make = Effect.gen(function* () {
                       messageIds: [event.message.messageId],
                       topics: [chatTopic(event.message.chatId)],
                     })
-                  : Effect.void;
+                  : event.type === "message.changed" && event.added
+                    ? restate(event.message, event.added)
+                    : Effect.void;
   // One event that fails is logged and passed over: the follower ending would silence every
   // push until a restart.
   yield* Stream.runForEach(events, (event) =>

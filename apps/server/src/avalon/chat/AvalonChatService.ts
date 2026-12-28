@@ -5352,8 +5352,10 @@ const make = Effect.gen(function* () {
               }
             }
           }
+          const added = new Set(mentions.filter((id) => !target.mentions.includes(id)));
+          const { orgId } = identity;
           yield* sql.afterCommit(
-            hub.publish({ type: "message.changed", orgId: identity.orgId, message: updated }),
+            hub.publish({ type: "message.changed", orgId, message: updated, added }),
           );
           return {
             orgId: identity.orgId,
