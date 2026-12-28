@@ -122,6 +122,7 @@ const cardRecordIds = (card: ChoiceCard, plans: ReadonlyArray<CardPlan>) => {
   if (card.draftDoc !== undefined) ids.add(card.draftDoc.recordId);
   for (const plan of plans) {
     if ("recordId" in plan && typeof plan.recordId === "string") ids.add(plan.recordId);
+    if (plan.kind === "space_act") for (const row of plan.revs) if (row.target) ids.add(row.id);
   }
   return [...ids];
 };

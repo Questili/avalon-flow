@@ -75,7 +75,7 @@ screens:
 
 const layer = SpaceRecords.layer.pipe(
   Layer.provideMerge(AvalonPersistence.layer),
-  Layer.provideMerge(makeMigratedSqliteLayer()),
+  Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-own-amounts-" })),
   Layer.provideMerge(NodeServices.layer),
 );
@@ -270,8 +270,9 @@ it.effect("what a card may not show a person keeps it from them, however it got 
     yield* store.act(orgId, who, {
       requestId: "hide",
       via: "test",
-      commands: [{ do: "edit", id: job, with: { private: "yes" } }],
+      commands: [{ do: "edit", id: job, with: { private: "yes", what: "New name" } }],
     });
+    assert.isFalse(yield* read(shut));
     assert.isFalse(yield* read(deposit));
 
     // In a chat that isn't one person's own, and on a card from before, the old rule stands.
