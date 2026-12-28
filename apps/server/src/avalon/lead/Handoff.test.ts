@@ -41,7 +41,7 @@ import type { OrchestratorV2 } from "../../orchestration-v2/Orchestrator.ts";
 import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
 import { AvalonLeadToolkit } from "./mcp/tools.ts";
 import { AvalonChatRepository } from "../chat/AvalonChatRepository.ts";
-import { AvalonChatService } from "../chat/AvalonChatService.ts";
+import { AvalonChatService, waitingFor } from "../chat/AvalonChatService.ts";
 import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
 import { isAgentHandoff } from "../chat/sharing.ts";
 import * as ServerSettings from "../../serverSettings.ts";
@@ -65,7 +65,13 @@ import {
   stampReads,
 } from "./OutsideContent.ts";
 import { environment } from "../chat/TaskCard.testkit.ts";
-import { authorityLayer, startWakeupRun, stopEndedRuns } from "../chat/WakeupAuthority.testkit.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
+import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
+import {
+  authorityLayerWithDatabase,
+  startWakeupRun,
+  stopEndedRuns,
+} from "../chat/WakeupAuthority.testkit.ts";
 import { withoutBackgroundLoops } from "../backgroundLoops.ts";
 import * as Avalon from "../layer.ts";
 import { deferralOrigin } from "../triggers/deferralOrigin.ts";
@@ -215,7 +221,13 @@ const run = <A, E>(
         Layer.provide(ServerSettings.layerTest({ avalonNonClaudeAgents: true })),
         Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ AVALON_ENABLED: true }))),
         Layer.provideMerge(environment),
-        Layer.provideMerge(authorityLayer),
+        Layer.provideMerge(
+          authorityLayerWithDatabase(
+            AvalonPersistence.layer.pipe(
+              Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })),
+            ),
+          ),
+        ),
         Layer.provide(withoutBackgroundLoops),
       ),
     ),
@@ -4390,6 +4402,11 @@ it.effect("a turn private to the owner passes words on to anyone else only on hi
       const [forGroup] = (yield* ownerCard(ctx)).filter((one) =>
         one.state.question.startsWith("Send this to Company chat?"),
       );
+      const waiting = yield* waitingFor(
+        { _tag: "person", orgId, personId: AvalonPersonId.make("meera") },
+        { others: true },
+      ).pipe(Effect.provideContext(services));
+      assert.isFalse(waiting.some((row) => row.widgetId === forGroup!.widgetId));
       yield* tap(ctx, forGroup!.widgetId, forGroup!.state.options[0]!.optionId);
       assert.deepStrictEqual(yield* bodies(group), [words]);
       // Once he has left the group, his tap on another such card sends nothing there.

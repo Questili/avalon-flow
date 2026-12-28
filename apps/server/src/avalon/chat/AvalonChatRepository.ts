@@ -594,14 +594,7 @@ const waitingColumns = `${waitingBaseColumns},
  (SELECT CASE WHEN json_extract(g.state_json, '$.send.action') IN ('email', 'reply') THEN 'mail'
     WHEN EXISTS (SELECT 1 FROM avalon_questions q WHERE q.org_id = g.org_id AND q.draft_json IS NOT NULL
       AND (q.widget_id = g.widget_id OR q.raise_widget_id = g.widget_id)) THEN 'draft' END
-  FROM avalon_widgets g WHERE g.org_id = avalon_waiting.org_id AND g.widget_id = avalon_waiting.widget_id) AS "card",
- (SELECT json_object('detail', json_extract(g.state_json, '$.detail'),
-    'askedBy', json_extract(g.state_json, '$.askedBy'), 'whileOpen', json_extract(g.state_json, '$.whileOpen'))
-  FROM avalon_widgets g WHERE g.org_id = avalon_waiting.org_id AND g.widget_id = avalon_waiting.widget_id
-    AND json_extract(g.state_json, '$.send') IS NULL
-    -- A short access grant is shown in full beside its button on Home. Don't repeat it above.
-    AND NOT (json_extract(g.state_json, '$.blocks.buttons[0].does.action') IS 'space.open'
-      AND json_extract(g.state_json, '$.blocks.buttons[0].line') IS NOT NULL)) AS "about"`;
+  FROM avalon_widgets g WHERE g.org_id = avalon_waiting.org_id AND g.widget_id = avalon_waiting.widget_id) AS "card"`;
 /**
  * `waitingColumns` with what only a reader of the asking message may see: its words, and whom a
  * mail goes to and about what. An owner-level ask's mail opens for every owner-level person.
@@ -611,6 +604,18 @@ const waitingColumnsFor = (sql: SqlClient.SqlClient, viewer: Statement.Fragment)
     AND avalon_messages.message_id = avalon_waiting.message_id
     AND avalon_messages.status <> 'deleted' AND ${personReads(sql, viewer)}`;
   return sql`${sql.literal(waitingColumns)},
+ (SELECT json_object('detail', json_extract(g.state_json, '$.detail'),
+    'askedBy', json_extract(g.state_json, '$.askedBy'), 'whileOpen', json_extract(g.state_json, '$.whileOpen'))
+  FROM avalon_widgets g WHERE g.org_id = avalon_waiting.org_id AND g.widget_id = avalon_waiting.widget_id
+    AND json_extract(g.state_json, '$.send') IS NULL
+    AND (EXISTS (SELECT 1 FROM avalon_messages WHERE ${asking})
+      OR EXISTS (SELECT 1 FROM avalon_asks a WHERE a.org_id = g.org_id AND a.widget_id = g.widget_id
+        AND a.recipient = 'owner_level')
+      OR EXISTS (SELECT 1 FROM avalon_questions q WHERE q.org_id = g.org_id AND q.draft_json IS NOT NULL
+        AND (q.widget_id = g.widget_id OR q.raise_widget_id = g.widget_id)))
+    -- A short access grant is shown in full beside its button on Home. Don't repeat it above.
+    AND NOT (json_extract(g.state_json, '$.blocks.buttons[0].does.action') IS 'space.open'
+      AND json_extract(g.state_json, '$.blocks.buttons[0].line') IS NOT NULL)) AS "about",
  (SELECT substr(avalon_messages.body, 1, ${ASKED_BODY_CHARS}) FROM avalon_messages WHERE ${asking}) AS "asked",
  (SELECT json_object('to', json(json_extract(g.state_json, '$.send.to')),
     'subject', json_extract(g.state_json, '$.send.subject'))
@@ -1427,6 +1432,8 @@ const make = Effect.gen(function* () {
               WHERE k.org_id = a.org_id AND k.widget_id = a.widget_id AND c.teammates_allowed = 1
                 AND c.removed_at IS NULL AND t.removed_at IS NULL AND t.mode = 'ask'
                 AND json_extract(t.owner_marks_json, '$.audience') IS NOT 'owner_only'))))
+        AND NOT EXISTS (SELECT 1 FROM avalon_card_plans p WHERE p.org_id = avalon_waiting.org_id
+          AND p.widget_id = avalon_waiting.widget_id AND json_extract(p.plan_json, '$.kind') IN ('private_send', 'private_keep'))
         AND NOT EXISTS (SELECT 1 FROM avalon_asks a WHERE a.org_id = avalon_waiting.org_id
           AND a.widget_id = avalon_waiting.widget_id AND a.recipient = 'person')
         AND EXISTS (SELECT 1 FROM avalon_people o WHERE o.org_id = avalon_waiting.org_id
