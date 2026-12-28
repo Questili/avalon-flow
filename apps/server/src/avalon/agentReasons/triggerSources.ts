@@ -1,14 +1,6 @@
 import type { WhyWindow } from "./AvalonWhy.ts";
 
-export function triggerSources({
-  sql,
-  orgId,
-  chatId,
-  messageId,
-  wakeupId,
-  match,
-  source,
-}: WhyWindow) {
+export function triggerSources({ sql, orgId, chatId, match, source }: WhyWindow) {
   const trigger = sql`json_extract(CASE WHEN json_valid(i.payload_json) THEN i.payload_json END, '$.payload.subject.type')`;
   const item = sql`json_extract(CASE WHEN json_valid(i.payload_json) THEN i.payload_json END, '$.payload.subject.itemId')`;
   const outcome = sql`json_extract(CASE WHEN json_valid(i.outcome_json) THEN i.outcome_json END, '$.outcome')`;
@@ -74,7 +66,7 @@ export function triggerSources({
       AND t.trigger_id = substr(o.ref, 1, length(o.ref) - length(CAST(o.at AS TEXT)) - 1)
     LEFT JOIN avalon_scheduled_tasks l ON l.org_id = t.org_id
       AND l.item_id = json_extract(CASE WHEN json_valid(t.subject_json) THEN t.subject_json END, '$.itemId')`,
-    sql`AND o.org_id = ${orgId} ${match(sql`COALESCE(m.chat_id, n.chat_id, l.chat_id)`, chatId)} ${match(sql`m.message_id`, messageId)}`,
+    sql`AND o.org_id = ${orgId} ${match(sql`COALESCE(m.chat_id, n.chat_id, l.chat_id)`, chatId)}`,
   );
   const delivery = source(
     "delivery",
@@ -90,7 +82,7 @@ export function triggerSources({
     },
     sql`avalon_lead_deliveries d LEFT JOIN avalon_events e ON e.org_id = d.org_id AND e.event_id = d.event_id`,
     sql`AND d.org_id = ${orgId} AND d.status = 'fallback'
-    ${match(sql`d.chat_id`, chatId)} ${match(sql`COALESCE(e.why_wakeup_id, e.wakeup_id)`, wakeupId)}`,
+    ${match(sql`d.chat_id`, chatId)}`,
   );
   const mail = source(
     "mail_rule",
@@ -108,7 +100,7 @@ export function triggerSources({
     JOIN avalon_arrivals a ON a.org_id = r.org_id AND a.arrival_id = r.arrival_id
     JOIN avalon_connections c ON c.org_id = a.org_id AND c.connection_id = a.connection_id`,
     sql`AND r.org_id = ${orgId} AND r.outcome IN ('held', 'nothing') AND c.person_id IS NULL
-    ${match(sql`m.chat_id`, chatId)} ${match(sql`r.wakeup_id`, wakeupId)}`,
+    ${match(sql`m.chat_id`, chatId)}`,
   );
   const unstartedMail = source(
     "mail_rule",
@@ -126,7 +118,5 @@ export function triggerSources({
     sql`AND a.org_id = ${orgId} AND a.event_id IS NULL AND c.person_id IS NULL
     AND a.rule_state IN ('held_cap', 'held_unverified', 'held_paused') ${match(sql`m.chat_id`, chatId)}`,
   );
-  if (messageId !== undefined) return wakeupId === undefined ? [offline] : [];
-  if (wakeupId !== undefined) return [delivery, mail];
   return [fires, offline, delivery, mail, unstartedMail];
 }

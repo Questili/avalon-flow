@@ -1,7 +1,6 @@
 import { AvalonChatId, AvalonPersonId } from "@t3tools/contracts";
 import {
   AVALON_WHY_PAGE_SIZE,
-  AVALON_WHY_NO_TURN_CODES,
   AvalonWhyCode,
   AvalonWhyEntry,
   AvalonWhySubject,
@@ -95,11 +94,10 @@ interface Row {
 }
 
 function windowFor(sql: SqlClient.SqlClient, input: WhyFilter, now: number) {
-  const { orgId, chatId, messageId, wakeupId, before } = input;
+  const { orgId, chatId } = input;
   const match = (column: Fragment, value: string | undefined) =>
     value === undefined ? sql`` : sql`AND ${column} = ${value}`;
   const since = Math.max(0, now - WEEK_MS);
-  const through = Math.min(now, before?.at ?? now);
   const source = (
     kind: Kind,
     c: Columns,
@@ -108,10 +106,6 @@ function windowFor(sql: SqlClient.SqlClient, input: WhyFilter, now: number) {
     dateRange?: Fragment,
   ) => {
     const absent = sql`NULL`;
-    const beforeRow =
-      before === undefined
-        ? sql``
-        : sql`AND (${c.at}, ${kind}, ${c.id}) < (${before.at}, ${before.kind}, ${before.id})`;
     return sql`SELECT * FROM (
       SELECT ${kind} AS kind, ${c.id} AS id, ${c.at} AS at, ${c.code} AS code,
         ${c.subject ?? absent} AS subject,
@@ -126,20 +120,17 @@ function windowFor(sql: SqlClient.SqlClient, input: WhyFilter, now: number) {
       FROM ${from}
       WHERE ${
         dateRange === undefined
-          ? sql`${c.at} >= ${since} AND ${c.at} <= ${through}`
-          : sql`${dateRange} >= ${iso(since)} AND ${dateRange} <= ${iso(through)}`
-      } ${where} ${beforeRow}
+          ? sql`${c.at} >= ${since} AND ${c.at} <= ${now}`
+          : sql`${dateRange} >= ${iso(since)} AND ${dateRange} <= ${iso(now)}`
+      } ${where}
       ORDER BY at DESC, id DESC LIMIT ${AVALON_WHY_PAGE_SIZE + 1}
     )`;
   };
-  return { sql, input, orgId, chatId, messageId, wakeupId, now, since, match, source };
+  return { sql, input, orgId, chatId, now, since, match, source };
 }
 export type WhyWindow = ReturnType<typeof windowFor>;
 
-const turnSources = (
-  { sql, orgId, chatId, messageId, wakeupId, now, match, source }: WhyWindow,
-  heldOnly = false,
-) => {
+const turnSources = ({ sql, orgId, chatId, now, match, source }: WhyWindow, heldOnly = false) => {
   const eventChat = sql`json_extract(CASE WHEN json_valid(e.json) THEN e.json END, '$.chatId')`;
   const eventMessage = sql`json_extract(CASE WHEN json_valid(e.json) THEN e.json END, '$.messageId')`;
   const providerAttempts = sql`FROM orchestration_v2_projection_run_attempts a
@@ -182,17 +173,7 @@ const turnSources = (
     sql`avalon_wakeups w
       LEFT JOIN orchestration_v2_projection_runs r ON r.run_id = w.run_id AND r.thread_id = w.thread_id`,
     sql`AND w.org_id = ${orgId}
-      ${match(sql`w.wakeup_id`, wakeupId)}
       ${match(sql`w.why_chat_id`, chatId)}
-      ${
-        messageId === undefined
-          ? sql``
-          : sql`AND EXISTS (
-        SELECT 1 FROM json_each(CASE WHEN json_valid(w.event_ids) THEN w.event_ids END) j JOIN avalon_events e
-          ON e.org_id = w.org_id AND e.event_id = j.value
-        WHERE e.tag IN ('chat.message', 'widget.action') AND ${eventMessage} = ${messageId}
-          ${match(eventChat, chatId)})`
-      }
       AND (w.status <> 'completed' OR w.ending = 'skipped' OR w.quiet_since IS NOT NULL
         OR w.ended_at - COALESCE(w.launched_at, w.started_at) >= ${slowMs} OR ${retried})`,
   );
@@ -213,10 +194,6 @@ const turnSources = (
       startedAt: sql`COALESCE(w.launched_at, w.started_at)`,
       endedAt: sql`w.ended_at`,
       code: sql`CASE
-        WHEN ${wakeupId ?? null} IS NOT NULL AND w.wakeup_id IS NOT COALESCE(e.why_wakeup_id, e.wakeup_id)
-          THEN COALESCE(w.why_code, CASE w.status
-            WHEN 'timed_out' THEN 'timed_out' WHEN 'failed' THEN 'failed'
-            WHEN 'interrupted' THEN 'stopped' WHEN 'released' THEN 'waiting' ELSE 'no_reply' END)
         WHEN e.state = 'queued' AND o.paused = 1 THEN 'paused'
         WHEN e.state = 'queued' AND a.paused_at IS NOT NULL THEN 'agent_paused'
         WHEN e.state = 'queued' AND e.budget_deferred = 1 THEN 'budget'
@@ -244,29 +221,21 @@ const turnSources = (
       LEFT JOIN avalon_org_state o ON o.org_id = e.org_id
       LEFT JOIN avalon_agents a ON a.org_id = e.org_id AND a.agent_id = e.agent_id
       LEFT JOIN avalon_troubles t ON t.org_id = e.org_id AND t.trouble_id = e.held_by AND t.closed_at IS NULL
-      LEFT JOIN avalon_wakeups w ON w.org_id = e.org_id AND w.wakeup_id = COALESCE(${wakeupId ?? null}, e.why_wakeup_id, e.wakeup_id)
+      LEFT JOIN avalon_wakeups w ON w.org_id = e.org_id AND w.wakeup_id = COALESCE(e.why_wakeup_id, e.wakeup_id)
       LEFT JOIN orchestration_v2_projection_runs r ON r.run_id = w.run_id AND r.thread_id = w.thread_id
       LEFT JOIN avalon_messages m ON m.org_id = e.org_id AND m.message_id = ${eventMessage}
         AND m.chat_id = ${eventChat} AND m.author_kind = 'human'`,
     sql`AND e.org_id = ${orgId} AND e.replied_at IS NULL
       AND (e.state IN ('queued', 'claimed', 'failed', 'expired') OR e.tag IN ('chat.message', 'widget.action', 'chat.reaction'))
-      ${match(eventChat, chatId)} ${match(sql`m.message_id`, messageId)}
+      ${match(eventChat, chatId)}
       AND NOT EXISTS (SELECT 1 FROM avalon_messages a WHERE a.org_id = m.org_id AND a.chat_id = m.chat_id
         AND a.reply_to = m.message_id AND a.author_kind = 'agent' AND a.author_agent_id = e.agent_id
         AND a.status = 'posted')
-      ${heldOnly ? sql`AND e.state = 'queued' AND e.not_before > ${now}` : sql``}
-      ${
-        wakeupId === undefined
-          ? sql``
-          : sql`AND EXISTS (
-        SELECT 1 FROM avalon_wakeups h JOIN json_each(CASE WHEN json_valid(h.event_ids) THEN h.event_ids END) j
-        WHERE h.org_id = e.org_id AND h.wakeup_id = ${wakeupId} AND j.value = e.event_id)`
-      }`,
+      ${heldOnly ? sql`AND e.state = 'queued' AND e.not_before > ${now}` : sql``}`,
   );
   if (heldOnly) return [event];
-  if (wakeupId !== undefined) return [turn, event];
   // Across the company only refused messages: a refusal before admission leaves no event to show.
-  const companyWide = chatId === undefined && messageId === undefined;
+  const companyWide = chatId === undefined;
   const message = source(
     "message",
     {
@@ -281,7 +250,6 @@ const turnSources = (
     sql`AND m.org_id = ${orgId} ${match(sql`m.chat_id`, chatId)}
     AND m.author_kind = 'human' AND m.status = 'posted' AND (m.kind = 'text' OR m.why_no_turn IS NOT NULL)
     ${companyWide ? sql`AND m.why_no_turn IS NOT NULL` : sql``}
-    ${match(sql`m.message_id`, messageId)}
     AND EXISTS (SELECT 1 FROM avalon_chat_members c
       JOIN avalon_leads l ON l.org_id = c.org_id AND l.agent_id = c.agent_id
       WHERE c.org_id = m.org_id AND c.chat_id = m.chat_id AND c.left_at IS NULL)
@@ -310,10 +278,8 @@ const read = Effect.fnUntraced(function* (input: WhyFilter, section: WhySection 
         : section === "held"
           ? [...turnSources(window, true), ...heldSources(window)]
           : triggerSources(window);
-  if (sources.length === 0) return { entries: [], next: null };
   const rows = yield* sql<Row>`WITH entries AS (${sql.join(" UNION ALL ", false)(sources)}),
       page AS (SELECT * FROM entries
-        ${input.noTurn === true ? sql`WHERE kind = 'message' OR code IN ${sql.in(AVALON_WHY_NO_TURN_CODES)}` : sql``}
         ORDER BY at DESC, kind DESC, id DESC LIMIT ${AVALON_WHY_PAGE_SIZE + 1})
     SELECT page.*, a.display_name AS agentName, p.display_name AS personName,
       t.display_name AS targetAgentName

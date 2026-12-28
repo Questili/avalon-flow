@@ -3,16 +3,7 @@ import { AVALON_CHOICE_CARD_TTL_MS } from "@t3tools/contracts";
 import { iso } from "../dayText.ts";
 import type { WhyWindow } from "./AvalonWhy.ts";
 
-export function heldSources({
-  sql,
-  orgId,
-  chatId,
-  messageId,
-  wakeupId,
-  now,
-  match,
-  source,
-}: WhyWindow) {
+export function heldSources({ sql, orgId, chatId, now, match, source }: WhyWindow) {
   const pendingPerson = sql`CASE WHEN json_array_length(CASE WHEN json_valid(w.awaiting_json) THEN w.awaiting_json END) = 1 THEN
     (SELECT p.person_id FROM avalon_people p WHERE p.org_id = w.org_id AND p.removed_at IS NULL
       AND p.person_id = json_extract(CASE WHEN json_valid(w.awaiting_json) THEN w.awaiting_json END, '$[0]')) END`;
@@ -33,7 +24,7 @@ export function heldSources({
     },
     sql`avalon_held_posts h`,
     sql`AND h.org_id = ${orgId} AND h.delivered_at IS NULL
-    ${match(sql`h.chat_id`, chatId)} ${match(sql`h.why_wakeup_id`, wakeupId)}`,
+    ${match(sql`h.chat_id`, chatId)}`,
   );
   const connections = source(
     "connection_ask",
@@ -50,7 +41,7 @@ export function heldSources({
     sql`avalon_connection_asks a JOIN avalon_widgets w ON w.org_id = a.org_id AND w.widget_id = a.widget_id
     JOIN avalon_connections c ON c.org_id = a.org_id AND c.connection_id = a.connection_id`,
     sql`AND a.org_id = ${orgId} AND a.state = 'open' AND c.person_id IS NULL ${openChoice}
-    ${match(sql`w.chat_id`, chatId)} ${match(sql`w.message_id`, messageId)} ${match(sql`a.wakeup_id`, wakeupId)}`,
+    ${match(sql`w.chat_id`, chatId)}`,
   );
   const asks = source(
     "ask",
@@ -67,8 +58,7 @@ export function heldSources({
     sql`avalon_asks a JOIN avalon_widgets w ON w.org_id = a.org_id AND w.widget_id = a.widget_id
     JOIN avalon_messages m ON m.org_id = w.org_id AND m.message_id = w.message_id`,
     sql`AND a.org_id = ${orgId} AND a.ending IS NULL AND a.expires_at > ${now} ${awaiting}
-    ${chatId === undefined ? sql`` : sql`AND (w.chat_id = ${chatId} OR a.asker_chat_id = ${chatId})`}
-    ${match(sql`w.message_id`, messageId)} ${match(sql`m.source_wakeup_id`, wakeupId)}`,
+    ${chatId === undefined ? sql`` : sql`AND (w.chat_id = ${chatId} OR a.asker_chat_id = ${chatId})`}`,
   );
   const changes = source(
     "profile_change",
@@ -84,7 +74,7 @@ export function heldSources({
     },
     sql`avalon_profile_changes p JOIN avalon_widgets w ON w.org_id = p.org_id AND w.widget_id = p.widget_id`,
     sql`AND p.org_id = ${orgId} AND p.applied_at IS NULL AND p.declined_at IS NULL ${openChoice}
-    ${match(sql`w.chat_id`, chatId)} ${match(sql`w.message_id`, messageId)} ${match(sql`p.wakeup_id`, wakeupId)}`,
+    ${match(sql`w.chat_id`, chatId)}`,
   );
-  return [...(messageId === undefined ? [posts] : []), connections, asks, changes];
+  return [posts, connections, asks, changes];
 }
