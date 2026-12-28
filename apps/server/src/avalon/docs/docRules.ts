@@ -266,10 +266,3 @@ export const docFileGone = (sql: SqlClient.SqlClient) =>
     OR (NOT EXISTS (SELECT 1 FROM avalon_files s WHERE s.org_id = r.org_id AND s.record_id = r.record_id)
       AND EXISTS (SELECT 1 FROM avalon_file_changes fh WHERE fh.org_id = r.org_id
         AND fh.source_key = 'doc:' || r.record_id)))`;
-
-/** What a client's Docs list shows this person of doc `r`'s money. */
-export const docClientMoneySeen = (
-  sql: SqlClient.SqlClient,
-  personId: AvalonPersonId | Statement.Fragment,
-) =>
-  sql`((NOT ${docMoneyKind(sql)} OR ${docPlaceOn(sql, personId, "sees_money")}) OR ${docOwnMoneyDraft(sql, personId)})`;

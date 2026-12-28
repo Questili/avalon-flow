@@ -83,7 +83,7 @@ import { personClock } from "../questions/openQuestions.ts";
 import { personHoldNow } from "../triggers/quietHold.ts";
 import { newCompanyProfileJson, readProfile, setProfile } from "../work/companyProfile.ts";
 import * as TeamView from "../work/teamView.ts";
-import { list as docsList } from "../docs/ownerDocs.ts";
+import { search as docsSearch } from "../docs/ownerDocs.ts";
 import * as TasksKeys from "../tasksKey/TasksKeys.ts";
 import * as Handovers from "./AvalonHandovers.ts";
 import * as Operations from "../operations/Operations.ts";
@@ -2294,7 +2294,7 @@ it.effect(
           return {
             me: (yield* service.accessMe(session, { orgId })).refused,
             host: {
-              docs: yield* refusedBy(docsList(people, { orgId })),
+              docs: yield* refusedBy(docsSearch(people, { orgId, text: "a" })),
             },
           };
         });

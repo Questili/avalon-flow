@@ -1734,10 +1734,6 @@ it.effect(
         "not_allowed",
         "Only an owner or someone on the doc's project can delete this doc or bring it back. Nothing was changed.",
       ] as const;
-      const listed = (personId: AvalonPersonId, archived: boolean) =>
-        OwnerDocs.list(as(personId), { orgId, archived }).pipe(
-          Effect.map((page) => page.docs.map((doc) => doc.key)),
-        );
       // Dev reads the company's doc and may not delete it. Arjun and Dev are each on a
       // project: its docs are theirs to delete, as its lead's are.
       const kept = yield* newDoc(plan, {
@@ -1755,17 +1751,15 @@ it.effect(
         [ids.dev, siteDoc.key],
       ] as const)
         assert.isTrue((yield* OwnerDocs.get(as(personId), { orgId, key })).deletable, key);
-      // The owner deletes it: gone from Docs and its search, kept in Deleted with who and when.
+      // The owner deletes it: gone from search, kept archived with who and when.
       const before = yield* OwnerDocs.get([owner], { orgId, key: appDoc.key });
       assert.isTrue(before.deletable);
       const deleted = yield* remove(ownerId, appDoc.key);
       assert.isTrue(deleted.archived);
       assert.deepStrictEqual(deleted.deleted?.by, { _tag: "person", personId: ownerId });
-      assert.notInclude(yield* listed(ownerId, false), appDoc.key);
-      assert.include(yield* listed(ownerId, true), appDoc.key);
-      const [shelved] = (yield* OwnerDocs.list([owner], { orgId, archived: true })).docs;
-      assert.deepInclude(shelved!, {
+      assert.deepInclude(yield* OwnerDocs.get([owner], { orgId, key: appDoc.key }), {
         key: appDoc.key,
+        archived: true,
         deletable: true,
         deleted: deleted.deleted!,
       });
@@ -1779,7 +1773,7 @@ it.effect(
       // Its project's people see it there and may bring it back, its lead and Arjun alike; Zoya,
       // on another project, may not.
       for (const personId of [ids.dev, ids.arjun])
-        assert.include(yield* listed(personId, true), appDoc.key);
+        assert.isTrue((yield* OwnerDocs.get(as(personId), { orgId, key: appDoc.key })).archived);
       assert.strictEqual((yield* refusal(remove(ids.zoya, appDoc.key, false)))[0], "not_allowed");
       // Deleting it again changes nothing.
       const [rev] = yield* sql<{
@@ -1792,7 +1786,7 @@ it.effect(
       for (const field of ["title", "body", "project", "kind", "sensitive"] as const)
         assert.deepStrictEqual(back[field], before[field], field);
       assert.strictEqual(back.latest.version, before.latest.version);
-      assert.include(yield* listed(ownerId, false), appDoc.key);
+      assert.isFalse((yield* OwnerDocs.get([owner], { orgId, key: appDoc.key })).archived);
       // A co-owner deletes any doc; someone on the project deletes its doc.
       assert.isTrue((yield* remove(ids.meera, siteDoc.key)).archived);
       assert.isTrue((yield* remove(ids.dev, appDoc.key)).archived);
@@ -2078,13 +2072,8 @@ it.effect("a search for a doc's kind finds every doc of that kind, singular or p
       searchDocs(orgId, { text, limit: 10, viewer: "owner", scope: AVALON_OWNER_LEVEL }).pipe(
         Effect.map(({ hits }) => hits.map((hit) => hit.title).toSorted()),
       );
-    const listed = (text: string) =>
-      OwnerDocs.list([owner], { orgId, text }).pipe(
-        Effect.map(({ docs }) => docs.map((doc) => doc.title).toSorted()),
-      );
     for (const text of ["playbook", "Playbooks"]) {
       assert.deepStrictEqual(yield* searched(text), every);
-      assert.deepStrictEqual(yield* listed(text), every);
     }
     // The one that says "playbook" in its text ranks above those that are only of the kind.
     const [first] = (yield* searchDocs(orgId, {
@@ -2100,44 +2089,7 @@ it.effect("a search for a doc's kind finds every doc of that kind, singular or p
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("the Docs list filters by words in a title or the latest text, on the host", () =>
-  Effect.gen(function* () {
-    yield* seed;
-    const made = yield* newDoc();
-    yield* newDoc("Invented hiring notes for the spring.", { title: "Invented hiring plan" });
-    const titles = (text: string) =>
-      OwnerDocs.list([owner], { orgId, text, limit: 1 }).pipe(
-        Effect.map((page) => [page.docs.map((doc) => doc.title), page.total] as const),
-      );
-    // Both match and only one fits the page: the count is of every match, not of loaded rows.
-    assert.deepStrictEqual(yield* titles("INVENTED"), [["Invented launch plan"], 2]);
-    assert.deepStrictEqual(yield* titles("spring"), [["Invented hiring plan"], 1]);
-    assert.deepStrictEqual(yield* titles("  starter costs "), [["Invented launch plan"], 1]);
-    // Words only an older version had no longer find it.
-    yield* Docs.edit(
-      orgId,
-      agentWriter(lead),
-      {},
-      { key: made.row.key },
-      {
-        operations: [
-          {
-            op: "replace_section",
-            section: "pricing",
-            hash: section(plan, "pricing").hash,
-            text: "Nothing decided.",
-          },
-        ],
-        summary: "Cleared the price",
-        originKey: "clear-pricing",
-      },
-    );
-    assert.deepStrictEqual(yield* titles("starter costs"), [[], 0]);
-    assert.deepStrictEqual(yield* titles("100%_"), [[], 0]);
-  }).pipe(Effect.provide(layer)),
-);
-
-it.effect("the Docs shelf lists a saved mail attachment, not a made file", () =>
+it.effect("a saved mail attachment opens for owners and stays hidden from teammates", () =>
   Effect.gen(function* () {
     yield* seed;
     const sql = yield* SqlClient.SqlClient;
@@ -2178,39 +2130,20 @@ it.effect("the Docs shelf lists a saved mail attachment, not a made file", () =>
         },
       );
     const mail = yield* save("mail-attachment:fixture", "invented-mail.html", true);
-    const made = yield* save("made:fixture", "invented-report.pdf", false);
+    yield* save("made:fixture", "invented-report.pdf", false);
     const as = (personId: AvalonPersonId) => [{ ...owner, personId }];
-    const shelf = { orgId, archived: false, files: false } as const;
     const mailKey = mail.row.key;
     const found = yield* OwnerDocs.search([owner], { orgId, text: mailKey, kinds: ["docs"] });
     assert.deepStrictEqual(
       found.hits.map((hit) => hit.key),
       [mailKey],
     );
-    assert.strictEqual((yield* OwnerDocs.get([owner], { orgId, key: mailKey })).key, mailKey);
-
     for (const reader of [ownerId, partnerId]) {
-      const people = as(reader);
-      const current = yield* OwnerDocs.list(people, shelf);
-      assert.strictEqual(current.total, 1);
-      assert.deepStrictEqual(
-        current.docs.map((doc) => doc.key),
-        [mailKey],
-      );
-      assert.isTrue(current.docs[0]!.sensitive);
-      const unfiled = yield* OwnerDocs.list(people, { ...shelf, home: "unfiled", kind: "other" });
-      assert.deepStrictEqual(
-        unfiled.docs.map((doc) => doc.key),
-        [mailKey],
-      );
-      const files = yield* OwnerDocs.list(people, { ...shelf, files: true });
-      assert.deepStrictEqual(
-        files.docs.map((doc) => doc.key),
-        [made.row.key],
-      );
+      const read = yield* OwnerDocs.get(as(reader), { orgId, key: mailKey });
+      assert.strictEqual(read.key, mailKey);
+      assert.isTrue(read.sensitive);
     }
     const teammate = as(mateId);
-    assert.strictEqual((yield* OwnerDocs.list(teammate, shelf)).total, 0);
     assert.strictEqual(
       reasonOf(yield* Effect.flip(OwnerDocs.get(teammate, { orgId, key: mailKey }))),
       "not_found",
@@ -2270,72 +2203,57 @@ it.effect("a doc links to records of any Space, each shown only to those who may
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect(
-  "a doc has a kind and one home, filed by its agent or the owner, and the list filters by both",
-  () =>
-    Effect.gen(function* () {
-      yield* seed;
-      yield* openStudio(orgId, "team", "crew");
-      const client = yield* addRecord(orgId, "clients", { name: "Invented Acme" });
-      const playbook = yield* newDoc("How we chase invented invoices.", {
-        title: "Invented chasing playbook",
-        kind: "playbook",
-        company: true,
-      });
-      const loose = yield* newDoc("Loose invented notes.", { title: "Invented loose notes" });
-      yield* newDoc("An invented quarter.", { title: "Invented report", kind: "report" });
-      const listed = (input: Partial<Parameters<typeof OwnerDocs.list>[1]>) =>
-        OwnerDocs.list([owner], { orgId, ...input }).pipe(
-          Effect.map((page) => page.docs.map((doc) => [doc.title, doc.kind, doc.company ?? false])),
-        );
-      assert.deepStrictEqual(yield* listed({ home: "company" }), [
-        ["Invented chasing playbook", "playbook", true],
-      ]);
-      assert.deepStrictEqual(yield* listed({ kind: "other" }), [
-        ["Invented loose notes", "other", false],
-      ]);
-      assert.deepStrictEqual(
-        (yield* listed({ home: "unfiled" })).map(([title]) => title).toSorted(),
-        ["Invented loose notes", "Invented report"],
-      );
-      // Filed under a client (moved into its folder in Files) and given a kind by its agent: it
-      // leaves Unfiled and keeps no company mark.
-      yield* Docs.fileByHand(
-        orgId,
-        ownerId,
-        { key: loose.row.key },
-        {
-          _tag: "client",
-          partyId: client,
-        },
-      );
-      yield* Docs.move(orgId, agentWriter(lead), { key: loose.row.key }, { kind: "notes" });
-      const filed = yield* OwnerDocs.get([owner], { orgId, key: loose.row.key });
-      assert.deepStrictEqual(
-        [filed.kind, filed.party?.key, filed.company],
-        ["notes", client, undefined],
-      );
-      // The company home clears the client.
-      yield* Docs.fileByHand(orgId, ownerId, { key: loose.row.key }, { _tag: "company" });
-      const moved = yield* OwnerDocs.get([owner], { orgId, key: loose.row.key });
-      assert.deepStrictEqual([moved.party, moved.company], [undefined, true]);
-      // An agent's move to a client takes the company mark off the playbook.
-      yield* Docs.move(orgId, agentWriter(lead), { key: playbook.row.key }, { partyId: client });
-      assert.deepStrictEqual(
-        (yield* listed({ home: "company" })).map(([title]) => title),
-        ["Invented loose notes"],
-      );
-      // Only the owner files docs.
-      const refused = yield* Docs.fileByHand(
-        orgId,
-        mateId,
-        { key: loose.row.key },
-        {
-          _tag: "unfiled",
-        },
-      ).pipe(Effect.flip);
-      assert.notStrictEqual(reasonOf(refused), undefined);
-    }).pipe(Effect.provide(layer)),
+it.effect("a doc has a kind and one home, filed by its agent or the owner", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* openStudio(orgId, "team", "crew");
+    const client = yield* addRecord(orgId, "clients", { name: "Invented Acme" });
+    const playbook = yield* newDoc("How we chase invented invoices.", {
+      title: "Invented chasing playbook",
+      kind: "playbook",
+      company: true,
+    });
+    const loose = yield* newDoc("Loose invented notes.", { title: "Invented loose notes" });
+    const initialPlaybook = yield* OwnerDocs.get([owner], { orgId, key: playbook.row.key });
+    assert.deepStrictEqual([initialPlaybook.kind, initialPlaybook.company], ["playbook", true]);
+    const initialLoose = yield* OwnerDocs.get([owner], { orgId, key: loose.row.key });
+    assert.deepStrictEqual([initialLoose.kind, initialLoose.company], ["other", undefined]);
+    // Filed under a client (moved into its folder in Files) and given a kind by its agent: it
+    // leaves Unfiled and keeps no company mark.
+    yield* Docs.fileByHand(
+      orgId,
+      ownerId,
+      { key: loose.row.key },
+      {
+        _tag: "client",
+        partyId: client,
+      },
+    );
+    yield* Docs.move(orgId, agentWriter(lead), { key: loose.row.key }, { kind: "notes" });
+    const filed = yield* OwnerDocs.get([owner], { orgId, key: loose.row.key });
+    assert.deepStrictEqual(
+      [filed.kind, filed.party?.key, filed.company],
+      ["notes", client, undefined],
+    );
+    // The company home clears the client.
+    yield* Docs.fileByHand(orgId, ownerId, { key: loose.row.key }, { _tag: "company" });
+    const moved = yield* OwnerDocs.get([owner], { orgId, key: loose.row.key });
+    assert.deepStrictEqual([moved.party, moved.company], [undefined, true]);
+    // An agent's move to a client takes the company mark off the playbook.
+    yield* Docs.move(orgId, agentWriter(lead), { key: playbook.row.key }, { partyId: client });
+    const refiled = yield* OwnerDocs.get([owner], { orgId, key: playbook.row.key });
+    assert.deepStrictEqual([refiled.party?.key, refiled.company], [client, undefined]);
+    // Only the owner files docs.
+    const refused = yield* Docs.fileByHand(
+      orgId,
+      mateId,
+      { key: loose.row.key },
+      {
+        _tag: "unfiled",
+      },
+    ).pipe(Effect.flip);
+    assert.notStrictEqual(reasonOf(refused), undefined);
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect(
@@ -2785,13 +2703,8 @@ it.effect(
         mine!.key,
       );
       // Docs marks it by its origin, so the phone's Docs can leave it out; other docs are unmarked.
-      yield* newDoc();
-      const listed = (yield* OwnerDocs.list([owner], { orgId })).docs;
-      assert.deepStrictEqual(listed.map((doc) => [doc.title, doc.character === true]).toSorted(), [
-        ["Invented launch plan", false],
-        ["Lead lead's character", true],
-        ["Lead other's character", true],
-      ]);
+      const plain = yield* newDoc();
+      assert.isUndefined((yield* OwnerDocs.get([owner], { orgId, key: plain.row.key })).character);
       assert.isTrue((yield* OwnerDocs.get([owner], { orgId, key: mine!.key })).character);
       // The owner's own text from the host is a new version; the old one stays in its history.
       const own = "# Finance\n\nTo colleagues: Invented line.\n\nInvented voice.\n";
@@ -2855,21 +2768,17 @@ it.effect(
       yield* scopesNamed(orgId);
       assert.strictEqual(yield* seedPlaybooks(orgId, ownerId), PLAYBOOK_SEEDS.length);
       const mate = { _tag: "person" as const, orgId, personId: mateId };
-      const listed = (yield* OwnerDocs.list([mate], { orgId })).docs;
-      assert.lengthOf(listed, PLAYBOOK_SEEDS.length);
-      const chasing = listed.find((doc) => doc.title === "Chasing money")!;
-      const other = listed.find((doc) => doc.key !== chasing.key)!;
       const found = (text: string) =>
         OwnerDocs.search([mate], { orgId, text }).pipe(
           Effect.map(({ hits }) => hits.map((hit) => hit.key)),
         );
+      const seeded = (yield* OwnerDocs.search([mate], { orgId, text: "playbook" })).hits;
+      assert.lengthOf(seeded, PLAYBOOK_SEEDS.length);
+      const chasing = seeded.find((doc) => doc.title === "Chasing money")!;
+      const other = seeded.find((doc) => doc.key !== chasing.key)!;
       assert.include(yield* found("chasing"), chasing.key);
 
       yield* OwnerDocs.label([owner], { orgId, key: chasing.key, sensitive: true });
-      assert.notInclude(
-        (yield* OwnerDocs.list([mate], { orgId })).docs.map((doc) => doc.key),
-        chasing.key,
-      );
       assert.strictEqual(
         reasonOf(yield* Effect.flip(OwnerDocs.get([mate], { orgId, key: chasing.key }))),
         "not_found",
@@ -2898,9 +2807,7 @@ it.effect(
       yield* sql`UPDATE avalon_leads SET domain = 'chief-of-staff' WHERE agent_id = ${lead}`;
       yield* sql`UPDATE avalon_leads SET domain = 'sales' WHERE agent_id = ${other}`;
       const mate = { _tag: "person" as const, orgId, personId: mateId };
-      const pinned = () => OwnerDocs.list([owner], { orgId, whatWeSell: true });
       assert.isUndefined(yield* findOfferings(orgId));
-      assert.lengthOf((yield* pinned()).docs, 0);
 
       const start = OwnerDocs.startWhatWeSell([owner], { orgId });
       const [first, second] = yield* Effect.all([start, start], { concurrency: 2 });
@@ -2918,19 +2825,16 @@ it.effect(
         "Our first offering",
       ]);
       assert.strictEqual(first.whatWeSell, true);
-      assert.deepStrictEqual(
-        (yield* pinned()).docs.map((doc) => [doc.key, doc.whatWeSell]),
-        [[first.key, true]],
-      );
+      assert.strictEqual((yield* findOfferings(orgId))?.key, first.key);
       // Only the owner level starts it.
       assert.strictEqual(
         reasonOf(yield* Effect.flip(OwnerDocs.startWhatWeSell([mate], { orgId }))),
         "not_allowed",
       );
 
-      // Archived, it is no longer pinned; started again, the same doc comes back as it was left.
+      // Archived, it stays dropped until started again; then the same doc comes back as it was left.
       yield* Docs.move(orgId, agentWriter(other), { key: first.key }, { archived: true });
-      assert.lengthOf((yield* pinned()).docs, 0);
+      assert.strictEqual((yield* findOfferings(orgId))?.state, "dropped");
       const again = yield* OwnerDocs.startWhatWeSell([owner], { orgId });
       assert.strictEqual(again.key, first.key);
       assert.strictEqual(again.body, first.body);
@@ -2975,10 +2879,9 @@ it.effect(
       assert.isUndefined(made.sensitive);
       assert.notProperty(made, "note");
       assert.strictEqual((yield* findOfferings(orgId))?.key, made.key);
-      const pinned = () => OwnerDocs.list([owner], { orgId, whatWeSell: true });
-      assert.deepStrictEqual(
-        (yield* pinned()).docs.map((doc) => [doc.key, doc.whatWeSell]),
-        [[made.key, true]],
+      assert.strictEqual(
+        (yield* OwnerDocs.get([owner], { orgId, key: made.key })).whatWeSell,
+        true,
       );
       const index = yield* offeringsPromptIndex(orgId, AVALON_OWNER_LEVEL);
       assert.deepStrictEqual(index._tag === "index" ? index.index.sections : index._tag, [
@@ -3004,7 +2907,6 @@ it.effect(
       const back = yield* start(body);
       assert.deepInclude(back, { key: made.key, version: 1 });
       assert.notStrictEqual((yield* findOfferings(orgId))?.state, "dropped");
-      assert.lengthOf((yield* pinned()).docs, 1);
     }).pipe(Effect.provide(layer)),
 );
 
@@ -3395,9 +3297,6 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
     );
     const identifier = `#${first.key.toLowerCase().replace("-", " ")}`;
     expect
-      .soft((yield* OwnerDocs.list([mate], { orgId, text: identifier })).docs.map((doc) => doc.key))
-      .toEqual([first.key]);
-    expect
       .soft((yield* LeadDocs.searchTool(scopeOf(lead), { text: identifier })).hits[0]?.key)
       .toBe(first.key);
     // The page says who reads it: the owner is told it is hers too; she, that only she and owners.
@@ -3446,10 +3345,11 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
       WHERE org_id = ${orgId} AND key = ${first.key}`;
     assert.deepStrictEqual(kept, { category: "proposal", sensitive: 1, marked: null });
     // A coding agent's key acting as her never carries it.
-    const keyed = yield* OwnerDocs.list([mate], { orgId }, { keyed: true });
-    assert.notInclude(
-      keyed.docs.map((doc) => doc.key),
-      first.key,
+    assert.strictEqual(
+      reasonOf(
+        yield* Effect.flip(OwnerDocs.get([mate], { orgId, key: first.key }, { keyed: true })),
+      ),
+      "not_found",
     );
 
     // The owner's edit by hand ends her read.
@@ -3582,7 +3482,7 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
     const client = yield* addRecord(orgId, "clients", { name: "Invented listed client" });
     const project = yield* addRecord(orgId, "projects", { name: "Invented listed project" });
     const all = [quote.key, proposal.key, theirs.key, privated.key];
-    for (const name of ["docs", "client", "project", "search"] as const) {
+    for (const name of ["unfiled", "client", "project"] as const) {
       yield* sql`UPDATE avalon_docs SET
           party_id = ${name === "client" ? client : null},
           project_id = ${name === "project" ? project : null}
@@ -3592,18 +3492,11 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
         [mate, [quote.key, proposal.key]],
         [owner, all],
       ] as const) {
-        const keys =
-          name === "search"
-            ? (yield* OwnerDocs.search([who], {
-                orgId,
-                text: "invented listed scope",
-                everything: true,
-              })).hits.map((hit) => hit.key)
-            : (yield* OwnerDocs.list([who], {
-                orgId,
-                ...(name === "client" ? { party: client } : {}),
-                ...(name === "project" ? { project: project } : {}),
-              })).docs.map((doc) => doc.key);
+        const keys = (yield* OwnerDocs.search([who], {
+          orgId,
+          text: "invented listed scope",
+          everything: true,
+        })).hits.map((hit) => hit.key);
         assert.sameMembers(
           keys.filter((key) => all.includes(key)),
           [...wanted],
@@ -3719,18 +3612,11 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
       readersCan: ["owners", "team"],
       draftOf: { name: "Mate" },
     });
-    // Docs' list marks a teammate's draft as theirs to the owners, as its page does.
-    const listed = (who: typeof mate) =>
-      OwnerDocs.list([who], { orgId }).pipe(
-        Effect.map((read) => read.docs.find((doc) => doc.key === key)),
-      );
-    assert.deepInclude(yield* listed(rhea), { draftOf: { name: "Mate" } });
-    assert.notProperty(yield* listed(zoya), "draftOf");
+    assert.notProperty(yield* OwnerDocs.get([zoya], { orgId, key }), "draftOf");
     assert.deepInclude(yield* set(zoya, "owners"), {
       readers: "owners",
       readersCan: ["draft", "owners", "team"],
     });
-    assert.notProperty(yield* listed(rhea), "draftOf");
     // Owners means the owners and Zoya, in a project too: Arjun, on it, no longer reads it.
     assert.isFalse(yield* reads(arjun, key));
     assert.deepInclude(yield* Effect.flip(set(arjun, "team")), {
@@ -3831,10 +3717,7 @@ it.effect("a teammate with Docs reads What we sell, and their turn's agent can't
     yield* scopesNamed(orgId);
     const doc = yield* OwnerDocs.startWhatWeSell([owner], { orgId });
     const mate = { _tag: "person" as const, orgId, personId: mateId };
-    assert.deepStrictEqual(
-      (yield* OwnerDocs.list([mate], { orgId, whatWeSell: true })).docs.map((row) => row.key),
-      [doc.key],
-    );
+    assert.strictEqual((yield* OwnerDocs.get([mate], { orgId, key: doc.key })).whatWeSell, true);
     yield* turn("mate", "shared");
     assert.strictEqual((yield* LeadDocs.read(scopeOf(lead), { key: doc.key })).key, doc.key);
     const edited = yield* Effect.flip(

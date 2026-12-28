@@ -18,7 +18,6 @@ import {
 } from "./docRules.ts";
 
 export {
-  docClientMoneySeen,
   docFileClosed,
   docFileGone,
   docFilesKeptToOwners,
@@ -28,7 +27,6 @@ export {
   docMoneyDoc,
   docMoneyDocsOf,
   docOwnMoneyDraft,
-  docPictureOrigin,
   docPictureVersionSeen,
   docSensitiveNow,
   docsKeptByThemselves,

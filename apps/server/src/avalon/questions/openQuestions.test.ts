@@ -3292,10 +3292,6 @@ it.effect("a long draft goes up as its opening and is approved only at the versi
           Effect.map((page) => page.hits.map((hit) => hit.key)),
         );
       assert.include(yield* found("zoya"), priced.key);
-      assert.notInclude(
-        (yield* OwnerDocs.list(arjun, { orgId })).docs.map((doc) => doc.key),
-        priced.key,
-      );
       assert.notInclude(yield* found("arjun"), priced.key);
       // Without Docs, and in her chat, his read with her card's id takes the
       // card's own path, which reads as him: refused all the same.

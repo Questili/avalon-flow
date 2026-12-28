@@ -821,14 +821,6 @@ export const docSeq = Effect.fn("AvalonDocsStore.docSeq")(function* (
   return row?.seq ?? 0;
 });
 
-/** Latest change sequence across docs for `orgId`. */
-export const docsSeq = Effect.fn("AvalonDocsStore.docsSeq")(function* (orgId: AvalonOrgId) {
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ seq: number }>`SELECT COALESCE(MAX(seq), 0) AS seq
-    FROM avalon_doc_changes WHERE org_id = ${orgId}`;
-  return row?.seq ?? 0;
-});
-
 /** Who deleted each of these docs and when: the latest change in `avalon_doc_changes` to `dropped`. */
 export const docDeletedOf = Effect.fn("AvalonDocsStore.deletedOf")(function* (
   orgId: AvalonOrgId,
