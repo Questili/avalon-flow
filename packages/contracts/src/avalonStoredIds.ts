@@ -91,7 +91,6 @@ export const STORED_ID = {
   githubAppKeychain: "kin-github-app",
   githubHourly: "kin-github-hourly:",
   githubReplies: "kin-github-replies:",
-  grantType: "kin-grant+jws",
   groupOwner: "kin-group-owner:",
   handoff: "kin-handoff:",
   handoffBack: "kin-handoff-back:",

@@ -379,7 +379,6 @@ describe("AvalonChatRepository", () => {
           widget: "choice:money-ask",
           action: true,
         },
-        { id: "approval", clientId: null, widget: `${STORED_ID.approval}approval` },
         {
           id: "control",
           clientId: `${STORED_ID.quietRun}${wakeupId}:1`,
@@ -439,9 +438,7 @@ describe("AvalonChatRepository", () => {
           resolvedAt: null,
           resolution: null,
         } as const;
-        if (card.id === "approval")
-          assert.isTrue(yield* repo.addApprovalWaiting({ ...waiting, reason: "approval" }));
-        else assert.isTrue(yield* repo.addWaiting({ ...waiting, reason: "question" }));
+        assert.isTrue(yield* repo.addWaiting({ ...waiting, reason: "question" }));
       }
       const result = yield* repo.resume({ ...scope, afterSeq: 0 });
       const decoded = result.messages.map((row) => decodeMessage(encodeMessage(row)));
@@ -513,7 +510,6 @@ describe("AvalonChatRepository", () => {
         assert.deepStrictEqual(yield* repo.listChats({ orgId }), [chat]);
         assert.deepStrictEqual(yield* repo.listMembers(scope), [agentMember, owner]);
         assert.deepStrictEqual(yield* repo.listMembersByPerson({ orgId, personId }), [owner]);
-        assert.deepStrictEqual(yield* repo.listMembersByAgent({ orgId, agentId }), [agentMember]);
         assert.deepStrictEqual(Option.getOrThrow(yield* repo.getMember(scope)), owner);
         const indexSql = yield* SqlClient.SqlClient;
         for (const [principal, column] of [
@@ -1179,7 +1175,6 @@ describe("AvalonChatRepository", () => {
         repo.listAgents(hidden),
         repo.listMembers(hidden),
         repo.listMembersByPerson({ ...hidden, personId }),
-        repo.listMembersByAgent({ ...hidden, agentId }),
         repo.listOpenWaiting({ ...hidden, personId }),
         repo.messagesAfter({ ...hidden, afterSeq: 0, limit: 100 }),
       ])

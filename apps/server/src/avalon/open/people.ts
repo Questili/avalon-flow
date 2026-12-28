@@ -8,11 +8,9 @@ import {
   avalonOpenApply,
   avalonOpenDiff,
 } from "@t3tools/contracts";
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Queue from "effect/Queue";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
@@ -102,31 +100,13 @@ export const answersOwnersAsk = Effect.fnUntraced(function* (
   return rows.length > 0;
 });
 
-/** When the first approval waiting on this person after `at` lapses, the only row time alone ends. */
-const nextLapse = Effect.fn("AvalonOpenPeople.nextLapse")(function* (
-  orgId: AvalonOpenReadInput["orgId"],
-  personId: PersonIdentity["personId"],
-  at: number,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ at: number | null }>`SELECT MIN(pa.expires_at) AS at
-      FROM avalon_waiting w
-        JOIN avalon_widgets g ON g.org_id = w.org_id AND g.widget_id = w.widget_id
-        JOIN avalon_pending_actions pa ON pa.org_id = w.org_id
-          AND pa.action_id = json_extract(g.state_json, '$.actionId')
-      WHERE w.org_id = ${orgId} AND w.person_id = ${personId} AND w.resolved_at IS NULL
-        AND w.reason = 'approval' AND pa.state = 'awaiting_approval' AND pa.expires_at > ${at}`;
-  return row?.at ?? undefined;
-}, NodeSqliteClient.readOnly);
-
 /** Names a list by what a screen shows of it (not `asOf`). */
 const openHash = (read: AvalonOpenRead) => viewHash(JSON.stringify([read.counts, read.rows]));
 
 /**
  * `avalon.open.subscribe`: the list `read` gives this person, then what moved in it, built by that
- * same read each time a source may have moved: the pulse, Spaces, scanned bills, their waiting cards, the turn of
- * their day, and the moment an approval waiting on them lapses. Chat events only wake a build;
- * nothing of theirs is sent. Unchanged, nothing is.
+ * same read each time a source may have moved: the pulse, Spaces, scanned bills, their waiting cards,
+ * and the turn of their day. Chat events only wake a build; nothing of theirs is sent. Unchanged, nothing is.
  */
 export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: AvalonOpenSubscribeInput) =>
   Stream.unwrap(
@@ -147,7 +127,6 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: AvalonOp
       const member = viewer._tag !== "owner";
       const WAITING_MOVED = -2;
       const DAY_TURNED = -3;
-      const LAPSED = -4;
       const PEOPLE_MOVED = -5;
       const SPACE_MOVED = -6;
       const BILLS_MOVED = -7;
@@ -194,21 +173,6 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: AvalonOp
         ),
       );
       const turns = dayTurns(ownerZone(input.orgId)).pipe(Stream.map(() => DAY_TURNED));
-      // Each build sets the next lapse; a newer one replaces the timer waiting before it.
-      const lapses = yield* Queue.sliding<number | undefined>(1);
-      const lapsed = Stream.fromQueue(lapses).pipe(
-        Stream.switchMap((at) =>
-          at === undefined
-            ? Stream.empty
-            : Stream.fromEffect(
-                Effect.gen(function* () {
-                  const now = yield* Clock.currentTimeMillis;
-                  yield* Effect.sleep(Duration.millis(Math.max(0, at - now)));
-                  return LAPSED;
-                }),
-              ),
-        ),
-      );
       const spaces = (yield* spaceMoves(input.orgId)).pipe(Stream.map(() => SPACE_MOVED));
       const live = hashedLive({
         held,
@@ -222,8 +186,8 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: AvalonOp
       let started = false;
       let shownAt: number | undefined;
       return coalesced(
-        Stream.mergeAll([pulse, access, waiting, owners, turns, lapsed, spaces, bills], {
-          concurrency: 8,
+        Stream.mergeAll([pulse, access, waiting, owners, turns, spaces, bills], {
+          concurrency: 7,
         }),
         (asked) =>
           Effect.gen(function* () {
@@ -233,7 +197,6 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: AvalonOp
             const personalWake =
               asked.includes(WAITING_MOVED) ||
               asked.includes(DAY_TURNED) ||
-              asked.includes(LAPSED) ||
               asked.includes(BILLS_MOVED);
             const reuse =
               !member &&
@@ -262,12 +225,6 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: AvalonOp
             );
             started = true;
             shownAt = effectiveAt;
-            yield* Queue.offer(
-              lapses,
-              yield* nextLapse(input.orgId, person.personId, effectiveAt).pipe(
-                Effect.orElseSucceed(() => undefined),
-              ),
-            );
             return live.next(list);
           }),
         (asked) =>

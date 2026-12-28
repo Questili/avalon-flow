@@ -846,9 +846,6 @@ export class AvalonChatRepository extends Context.Service<
     readonly listMembersByPerson: (
       input: Scope & { readonly personId: AvalonPersonId },
     ) => Effect.Effect<ReadonlyArray<AvalonChatMember>, RepositoryError>;
-    readonly listMembersByAgent: (
-      input: Scope & { readonly agentId: AvalonAgentId },
-    ) => Effect.Effect<ReadonlyArray<AvalonChatMember>, RepositoryError>;
     readonly activeMember: (
       input: ChatScope & { readonly principal: AvalonChatMember["principal"] },
     ) => Effect.Effect<Option.Option<AvalonChatMember>, RepositoryError>;
@@ -927,9 +924,6 @@ export class AvalonChatRepository extends Context.Service<
     readonly leaveChat: (
       input: MemberScope & { readonly leftAt: IsoDateTime },
     ) => Effect.Effect<ReadonlyArray<AvalonWaitingItem>, RepositoryError>;
-    readonly addApprovalWaiting: (
-      input: AvalonWaitingItem & { readonly reason: "approval"; readonly widgetId: AvalonWidgetId },
-    ) => Effect.Effect<boolean, RepositoryError>;
     readonly addWaiting: (input: AvalonWaitingItem) => Effect.Effect<boolean, RepositoryError>;
     readonly registerAgentThread: (
       input: AvalonAgentThread & { readonly chatId?: string | undefined },
@@ -1623,7 +1617,7 @@ const make = Effect.gen(function* () {
     },
   );
   const addWaiting = Effect.fn("AvalonChatRepository.addWaiting")(
-    function* (input: AvalonWaitingItem, approval: boolean) {
+    function* (input: AvalonWaitingItem) {
       if (input.resolvedAt !== null || input.resolution !== null)
         return yield* new AvalonChatError({
           reason: "invalid_state",
@@ -1663,14 +1657,7 @@ const make = Effect.gen(function* () {
           }
           const approvalWidgets =
             yield* sql`SELECT widget_id FROM avalon_widgets WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId} AND type = 'approval' AND (widget_id = ${input.widgetId} OR message_id = ${input.messageId} OR message_id IN (SELECT message_id FROM avalon_widgets WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId} AND widget_id = ${input.widgetId})) ORDER BY widget_id`;
-          if (
-            approval
-              ? input.reason !== "approval" ||
-                input.widgetId === null ||
-                (yield* requireRecord(widgetOne({ orgId: input.orgId, widgetId: input.widgetId })))
-                  .type !== "approval"
-              : input.reason === "approval" || approvalWidgets.length > 0
-          )
+          if (input.reason === "approval" || approvalWidgets.length > 0)
             return yield* new AvalonChatError({
               reason: "not_allowed",
               message: "Chat operation not allowed.",
@@ -2128,17 +2115,6 @@ const make = Effect.gen(function* () {
       },
       Effect.mapError(toRepositoryError("AvalonChatRepository.listMembersByPerson")),
     ),
-    listMembersByAgent: Effect.fn("AvalonChatRepository.listMembersByAgent")(
-      function* (input) {
-        return yield* SqlSchema.findAll({
-          Request: Schema.Unknown,
-          Result: MemberRow,
-          execute: () =>
-            sql`SELECT ${sql.literal(memberColumns)} FROM avalon_chat_members WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId} ORDER BY joined_at, member_id`,
-        })(input).pipe(NodeSqliteClient.readOnly);
-      },
-      Effect.mapError(toRepositoryError("AvalonChatRepository.listMembersByAgent")),
-    ),
     activeMember: Effect.fn("AvalonChatRepository.activeMember")(
       function (input) {
         return SqlSchema.findOneOption({
@@ -2504,10 +2480,7 @@ const make = Effect.gen(function* () {
       },
       Effect.mapError(toRepositoryError("AvalonChatRepository.leaveChat")),
     ),
-    addWaiting: Effect.fn("AvalonChatRepository.addWaiting")((input) => addWaiting(input, false)),
-    addApprovalWaiting: Effect.fn("AvalonChatRepository.addApprovalWaiting")((input) =>
-      addWaiting(input, true),
-    ),
+    addWaiting,
     registerAgentThread: Effect.fn("AvalonChatRepository.registerAgentThread")(
       function* (input) {
         if (input.endedAt !== null)

@@ -34,11 +34,9 @@ import {
   AvalonMemberId,
   type AvalonChatListEvent,
   type AvalonChatStreamEvent,
-  AvalonActionId,
   AvalonEventId,
   AvalonMessageId,
   AvalonMessagesSendInput,
-  avalonApprovalWidgetId,
   AvalonOrgId,
   AvalonPersonId,
   type AvalonReactionEmoji,
@@ -3137,7 +3135,8 @@ describe("AvalonChatService", () => {
           resolution: null,
         } as const;
         assert.include(yield* Effect.flip(repo.addWaiting(approval)), { reason: "not_allowed" });
-        yield* repo.addApprovalWaiting(approval);
+        yield* sql`INSERT INTO avalon_waiting (waiting_id, org_id, person_id, chat_id, message_id, widget_id, reason, created_at)
+          VALUES (${approval.waitingId}, ${approval.orgId}, ${approval.personId}, ${approval.chatId}, ${approval.messageId}, ${approval.widgetId}, ${approval.reason}, ${approval.createdAt})`;
         const humanQuestion = yield* service.send(person, {
           chatId: chat.chatId,
           body: "Another question",
@@ -3297,29 +3296,6 @@ describe("AvalonChatService", () => {
         assert.deepStrictEqual(yield* marks, { seen: last.seq, answered: asked.seq });
         yield* service.react(person, { messageId: last.messageId, emoji: "❤️", on: true });
         assert.deepStrictEqual(yield* marks, { seen: last.seq, answered: last.seq });
-        // An approval card decided on their own tap answers up to its message, never back.
-        const approvalOn = (
-          actionId: AvalonActionId,
-          message: { readonly messageId: AvalonMessageId },
-        ) =>
-          repo.insertWidget({
-            ...card,
-            audience: "chat",
-            widgetId: AvalonWidgetId.make(avalonApprovalWidgetId(actionId)),
-            messageId: message.messageId,
-            type: "approval",
-          });
-        const early = AvalonActionId.make("act-early");
-        const late = AvalonActionId.make("act-late");
-        yield* approvalOn(early, first);
-        const asking = yield* say("Invented approval note");
-        yield* approvalOn(late, asking);
-        assert.strictEqual(yield* repo.unreadCount(member), 1);
-        yield* service.answeredApproval([person], late);
-        assert.deepStrictEqual(yield* marks, { seen: asking.seq, answered: asking.seq });
-        assert.strictEqual(yield* repo.unreadCount(member), 0);
-        yield* service.answeredApproval([person], early);
-        assert.deepStrictEqual(yield* marks, { seen: asking.seq, answered: asking.seq });
       }).pipe(Effect.provide(layer)),
   );
   it.effect("filters every hub event against current viewer membership at delivery", () =>

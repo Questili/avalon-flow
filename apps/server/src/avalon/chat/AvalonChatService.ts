@@ -48,8 +48,6 @@ import {
   AvalonMessagesEditInput,
   AvalonMessagesDeleteInput,
   type AvalonMessagesRetryInput,
-  avalonApprovalWidgetId,
-  type AvalonActionId,
   AvalonWidgetsActInput,
   AvalonChoiceCardState,
   type AvalonDocCardDraft,
@@ -640,14 +638,6 @@ export type AvalonChatServiceShape = {
     identity: PersonCaller,
     input: AvalonWidgetsActInput,
   ) => Effect.Effect<AvalonMessage, ServiceError>;
-  /**
-   * The person decided an approval card on their own tap (signed approve or reject): their read
-   * mark reaches the card's message, in a chat of theirs.
-   */
-  readonly answeredApproval: (
-    people: Viewers,
-    actionId: AvalonActionId,
-  ) => Effect.Effect<void, ServiceError>;
   /** Whether `act` would let this person tap the card at all: an active writing member who reads it. */
   readonly canTap: (
     identity: PersonIdentity,
@@ -6255,22 +6245,6 @@ const make = Effect.gen(function* () {
         );
       },
     ),
-    answeredApproval: Effect.fn("AvalonChatService.answeredApproval")(function* (people, actionId) {
-      const widgetId = AvalonWidgetId.make(avalonApprovalWidgetId(actionId));
-      for (const identity of people) {
-        const card = yield* repo.getWidget({ orgId: identity.orgId, widgetId });
-        if (Option.isNone(card) || card.value.type !== "approval") continue;
-        const member = (yield* repo.listMembers(card.value)).find(
-          (row) =>
-            row.leftAt === null &&
-            row.principal._tag === "person" &&
-            row.principal.personId === identity.personId,
-        );
-        if (member === undefined) return;
-        const message = yield* requireRecord(repo.getMessage(card.value));
-        return yield* markAnswered(member, message.seq);
-      }
-    }, transaction),
     canTap: Effect.fn("AvalonChatService.canTap")(function* (identity, input) {
       yield* tapTarget(identity, input.widgetId);
     }),

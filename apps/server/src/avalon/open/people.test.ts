@@ -285,40 +285,6 @@ it.effect("a person removed while she watches has her stream end not_found", () 
   ).pipe(Effect.provide(layer)),
 );
 
-it.effect("an approval waiting on her leaves her stream when it lapses, nothing else moving", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      yield* seed;
-      const sql = yield* SqlClient.SqlClient;
-      // Foreign keys are off while the card is seeded without its message and thread.
-      yield* sql`PRAGMA foreign_keys = OFF`;
-      yield* sql`INSERT INTO avalon_pending_actions (action_id, org_id, idempotency_key, kind,
-          target_json, resolved_json, target_digest, nonce, revision, reason,
-          requested_by_agent_id, requested_by_thread_id, provenance_json, required_approvers_json,
-          state, created_at, updated_at, expires_at)
-        VALUES ('act-1', ${orgId}, 'act-1', 'invented', '{}', '{}', 'd', 'n', 0, 'r', 'chief', 't',
-          '{}', '[]', 'awaiting_approval', ${NOW - DAY}, ${NOW - DAY}, ${NOW + HOUR / 2})`;
-      yield* sql`INSERT INTO avalon_widgets (widget_id, org_id, chat_id, message_id, widget_class,
-          type, revision, state_json, awaiting_json, updated_at)
-        VALUES ('g-1', ${orgId}, 'chat-meera', 'm-1', 'native', 'choice', 1,
-          ${JSON.stringify({ actionId: "act-1" })}, '[]', ${stamp})`;
-      yield* sql`INSERT INTO avalon_waiting (waiting_id, org_id, person_id, chat_id, widget_id,
-          reason, created_at)
-        VALUES ('wait-1', ${orgId}, ${meera}, 'chat-meera', 'g-1', 'approval', ${stamp})`;
-      yield* sql`PRAGMA foreign_keys = ON`;
-      const events = yield* follow(as(meera));
-      const first = yield* snapshotOf(events);
-      assert.include(
-        first.rows.map((row) => row.id),
-        "waiting:wait-1",
-      );
-      yield* TestClock.adjust(HOUR / 2);
-      const change = yield* changeOf(events);
-      assert.deepStrictEqual(change.removed, ["waiting:wait-1"]);
-    }),
-  ).pipe(Effect.provide(layer)),
-);
-
 it.effect("an owner's list the pulse moves shows its tick's facts, never an older tick's", () =>
   Effect.scoped(
     Effect.gen(function* () {

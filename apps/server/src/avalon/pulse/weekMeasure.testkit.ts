@@ -63,7 +63,7 @@ export const seedMeasuredWeek = Effect.gen(function* () {
   yield* sql`INSERT INTO avalon_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
     VALUES ('helper', ${orgId}, 'Helper', 0, '{}', '[]', ${ownerChat})`;
   const rows = [
-    { id: "approval", at: from, card: "approval" },
+    { id: "acted", at: from, card: "acted" },
     { id: "edited", at: from + hour, card: "edited" },
     { id: "dismissed", at: from + 2 * hour, card: "dismissed" },
     { id: "open", at: from + 3 * hour, card: "open" },
@@ -100,28 +100,12 @@ export const seedMeasuredWeek = Effect.gen(function* () {
         ${yield* encodeFixture({ _tag: tag, chatId: ownerChat, messageId: `ask-${id}`, askedIn })},
         ${at}, ${at}, 'done', ${id})`;
 
-    if (card === "approval") {
-      yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind, author_role,
-          kind, body, mentions_json, status, created_at)
-        VALUES (${messageId}, ${orgId}, ${ownerChat}, ${++seq}, 'system', 'member', 'system',
-          'Review the action.', '[]', 'posted', ${iso(at + 1)})`;
-      yield* sql`INSERT INTO avalon_pending_actions (action_id, org_id, idempotency_key, kind, target_json,
-          resolved_json, target_digest, nonce, revision, reason, requested_by_agent_id,
-          requested_by_thread_id, provenance_json, required_approvers_json, state, created_at,
-          updated_at, expires_at)
-        VALUES ('action', ${orgId}, 'action', 'test', '{}', '{}', 'digest', 'nonce', 0, 'Review it',
-          'chief', 'chief-thread', '{}', '[]', 'approved', ${at}, ${at + 2}, ${until})`;
-      yield* sql`INSERT INTO avalon_grants (grant_id, org_id, action_id, revision, jti, approver_human_id,
-          key_thumbprint, compact, iat_s, exp_s, accepted_at)
-        VALUES ('grant', ${orgId}, 'action', 0, 'jti', 'rhea', 'key', 'fixture', 0, 1, ${at + 2})`;
-    } else {
-      // An ordinary tool post has no source wake-up; every post by a turn names it as posting.
-      yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind, author_agent_id,
-          author_owner_person_id, author_thread_id, author_member_id, author_role, kind, body,
-          mentions_json, status, created_at, source_wakeup_id, posting_wakeup_id)
-        VALUES (${messageId}, ${orgId}, ${ownerChat}, ${++seq}, 'agent', ${agent}, 'rhea', ${thread},
-          ${member}, 'member', 'text', ${card === undefined ? "A new update." : ""}, '[]', 'posted', ${iso(postedAt)}, ${card === undefined || card === "edited" ? null : id}, ${id})`;
-    }
+    // An ordinary tool post has no source wake-up; every post by a turn names it as posting.
+    yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind, author_agent_id,
+        author_owner_person_id, author_thread_id, author_member_id, author_role, kind, body,
+        mentions_json, status, created_at, source_wakeup_id, posting_wakeup_id)
+      VALUES (${messageId}, ${orgId}, ${ownerChat}, ${++seq}, 'agent', ${agent}, 'rhea', ${thread},
+        ${member}, 'member', 'text', ${card === undefined ? "A new update." : ""}, '[]', 'posted', ${iso(postedAt)}, ${card === undefined || card === "edited" ? null : id}, ${id})`;
     if (card === undefined) continue;
     if (card === "edited")
       yield* sql`INSERT INTO avalon_connection_asks (org_id, ask_id, connection_id, tool_name,
@@ -129,38 +113,33 @@ export const seedMeasuredWeek = Effect.gen(function* () {
           decided_at)
         VALUES (${orgId}, 'edited-copy', 'mail', 'mail_send', 'pin', '{}', 'chief', ${id},
           ${ownerChat}, ${widgetId}, ${postedAt}, 'sent', ${settledAt})`;
-    const settled = card === "approval" || card === "edited" || card === "dismissed";
-    const state =
-      card === "approval"
-        ? { actionId: "action", state: "approved" }
-        : {
-            options:
-              card === "notice"
-                ? [{ optionId: "open" }]
-                : [
-                    { optionId: "yes", kind: "yes" },
-                    { optionId: "no", kind: "no" },
-                  ],
-            answer:
-              card === "edited"
-                ? { optionId: "yes", personId: "rhea", answeredAt: iso(settledAt) }
-                : null,
-            ...(card === "edited" ? { send: { edited: { personId: "rhea" } } } : {}),
-            ...(card === "dismissed"
-              ? { dismissed: { personId: "rhea", at: iso(settledAt) } }
-              : {}),
-          };
+    const settled = card === "acted" || card === "edited" || card === "dismissed";
+    const state = {
+      options:
+        card === "notice"
+          ? [{ optionId: "open" }]
+          : [
+              { optionId: "yes", kind: "yes" },
+              { optionId: "no", kind: "no" },
+            ],
+      answer:
+        card === "acted" || card === "edited"
+          ? { optionId: "yes", personId: "rhea", answeredAt: iso(settledAt) }
+          : null,
+      ...(card === "edited" ? { send: { edited: { personId: "rhea" } } } : {}),
+      ...(card === "dismissed" ? { dismissed: { personId: "rhea", at: iso(settledAt) } } : {}),
+    };
     yield* sql`INSERT INTO avalon_widgets (widget_id, org_id, chat_id, message_id, widget_class, type,
         revision, state_json, awaiting_json, closed_at, updated_at)
       VALUES (${widgetId}, ${orgId}, ${ownerChat}, ${messageId}, 'native',
-        ${card === "approval" ? "approval" : "choice"}, ${settled ? 2 : 1}, ${yield* encodeFixture(state)},
+        'choice', ${settled ? 2 : 1}, ${yield* encodeFixture(state)},
         ${settled || card === "notice" ? "[]" : '["rhea"]'}, ${settled ? iso(settledAt) : null},
         ${iso(settled ? settledAt : postedAt)})`;
     if (card !== "notice") {
       yield* sql`INSERT INTO avalon_waiting (waiting_id, org_id, person_id, chat_id, message_id, widget_id,
           reason, created_at, resolved_at, resolution)
         VALUES (${widgetId}, ${orgId}, 'rhea', ${ownerChat}, ${messageId}, ${widgetId},
-          ${card === "approval" ? "approval" : "question"}, ${iso(postedAt)},
+          'question', ${iso(postedAt)},
           ${settled ? iso(settledAt) : null}, ${card === "dismissed" ? "dismissed" : settled ? "acted" : null})`;
     }
     if (asked === true) yield* humanPost("follow-up", at + 3);
