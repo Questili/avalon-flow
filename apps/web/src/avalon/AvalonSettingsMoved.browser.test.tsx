@@ -41,7 +41,6 @@ const HOLDS: Readonly<Record<string, AvalonSettingsPage>> = {
   "avalon-agents": "agents",
   "avalon-agent-model": "agents",
   "avalon-talk-to": "agents",
-  "avalon-other-agents": "agents",
   "avalon-team": "team",
   "avalon-invite": "team",
   "avalon-brand": "company",

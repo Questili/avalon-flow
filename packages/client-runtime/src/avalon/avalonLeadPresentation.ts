@@ -11,8 +11,6 @@ import type {
 } from "@t3tools/contracts";
 import {
   DEFAULT_AVALON_BACKGROUND_MODEL_SELECTION,
-  isManagedSettingPath,
-  AVALON_PROVIDER_FACTS,
   avalonAgentDriverAllowed,
   avalonCantDo,
   avalonProviderFacts,
@@ -203,53 +201,6 @@ export const AVALON_CHIEF_OF_STAFF: AvalonLeadDraft = {
     "My front door for the whole company. Answers what it can, passes the rest to the right agent and tells me it has. Keeps track of what I've asked for and reminds me. Never spends money or sends anything outside the company on its own.",
   intro: "",
 };
-
-const switched = AVALON_PROVIDER_FACTS.filter((facts) => facts.behindSwitch && !facts.devOnly);
-
-/** The host's switch for the providers behind it, shown beside the model new agents start on. */
-export const AVALON_OTHER_PROVIDER_AGENTS = {
-  available: switched.length > 0,
-  /** Settings → Agents' row, last on the page. */
-  section: "Experiments",
-  row: `Let agents use ${switched.map((facts) => facts.label).join(" and ")}`,
-  /** In the order a person goes: those accounts show where they sign in only once this is on. */
-  rowDetail: (where: string) =>
-    `Turn this on, then sign in to ${switched.map((facts) => facts.label).join(" and ")} under ${where}.`,
-  /** Where each app signs AI accounts in. */
-  signInWeb: "Settings → AI accounts",
-  signInPhone: "AI accounts",
-  title: "Agents on other providers",
-  detail: `An experiment: agents may also run on ${switched.map((facts) => facts.label).join(" and ")} models. As on Claude, in your own chats they have a shell, files and the web, each step checked by Avalon Flow, and in chats others read only their own tools. Set the account up under Settings → AI accounts first.`,
-};
-
-/**
- * The state of the host's non-Claude agents switch for this session: null when the host config
- * isn't loaded or this session may not write settings (such as a member's chat-only session).
- */
-export function avalonOtherProviderAgentsSwitch(
-  config: {
-    readonly settings: { readonly avalonNonClaudeAgents: boolean };
-    readonly managedPolicy?:
-      | { readonly lockedSettings: ReadonlyArray<string>; readonly organization: string }
-      | null
-      | undefined;
-  } | null,
-  canWrite: boolean,
-): {
-  readonly checked: boolean;
-  readonly managed: boolean;
-  readonly organization: string | undefined;
-  readonly patch: (next: boolean) => { readonly avalonNonClaudeAgents: boolean };
-} | null {
-  if (config === null || !canWrite) return null;
-  const managed = isManagedSettingPath(config.managedPolicy ?? undefined, "avalonNonClaudeAgents");
-  return {
-    checked: config.settings.avalonNonClaudeAgents,
-    managed,
-    organization: managed ? config.managedPolicy?.organization : undefined,
-    patch: (next) => ({ avalonNonClaudeAgents: Boolean(next) }),
-  };
-}
 
 /** What an agent on this provider can't do, from the providers table; null when nothing. */
 export function avalonProviderLimitLine(driver: string | undefined): string | null {
