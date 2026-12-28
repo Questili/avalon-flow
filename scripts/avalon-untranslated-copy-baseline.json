@@ -83,7 +83,7 @@
   "apps/web/src/avalon/settings/AvalonAppearancePage.tsx": 2,
   "apps/web/src/avalon/useAvalonPalette.tsx": 4,
   "packages/client-runtime/src/avalon/avalonAgentPage.ts": 14,
-  "packages/client-runtime/src/avalon/avalonAgentRetire.ts": 17,
+  "packages/client-runtime/src/avalon/avalonAgentRetire.ts": 13,
   "packages/client-runtime/src/avalon/avalonAppCopy.ts": 6,
   "packages/client-runtime/src/avalon/avalonAskBlocks.ts": 2,
   "packages/client-runtime/src/avalon/avalonAttachments.ts": 1,

@@ -21,7 +21,6 @@ import {
   AvalonPersonId,
   avalonWhenFormat,
 } from "@t3tools/contracts";
-import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
@@ -34,12 +33,10 @@ export const AVALON_MEMORY_EMPTY = {
   detail: "What your agents learn while working with you shows up here.",
 };
 const AVALON_MEMORY_CHANGE_FAILED = "Couldn't change that.";
-const isAvalonChatError = Schema.is(AvalonChatError);
-/** Why a tap didn't go through; the host's own words only where it wrote them for the owner. */
 const problemOf = (cause: unknown) =>
-  isAvalonChatError(cause) && cause.reason === "not_found"
-    ? "Your agents no longer remember that, so nothing changed."
-    : avalonFailureText(cause, AVALON_MEMORY_CHANGE_FAILED);
+  avalonFailureText(cause, AVALON_MEMORY_CHANGE_FAILED, {
+    gone: "Your agents no longer remember that, so nothing changed.",
+  });
 /** Forgetting goes on one tap: Forgotten brings it back. */
 const AVALON_MEMORY_FORGET = {
   action: "Forget",
