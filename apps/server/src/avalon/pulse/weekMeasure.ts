@@ -7,9 +7,23 @@ import { turnAsks } from "../push/turnAsks.ts";
 import { CHANGES_FIRST } from "../questions/approval.ts";
 import { dayIn } from "../work/money.ts";
 import { ownerZone, startOfDay } from "../work/recordRows.ts";
-import { iso } from "../dayText.ts";
+import { addDays, iso } from "../dayText.ts";
 
 const encodeWakeupIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
+
+/** The seven local days ending before today, matching the weekly brief heading and `last_week` figures. */
+export const pastSevenDays = Effect.fn("AvalonWeekMeasure.pastSevenDays")(function* (
+  orgId: AvalonOrgId,
+  now: number,
+) {
+  const zone = yield* ownerZone(orgId);
+  const today = dayIn(now, zone);
+  return {
+    from: startOfDay(addDays(today, -7), zone),
+    until: startOfDay(today, zone),
+    zone,
+  };
+});
 
 export const lastCompleteWeek = Effect.fn("AvalonWeekMeasure.window")(function* (
   orgId: AvalonOrgId,
