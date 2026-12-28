@@ -312,6 +312,7 @@ function AvalonCompanyLanding(props: AvalonWorkTarget) {
     <div className="contents [&_[data-avalon-caught-up]]:hidden">
       <AvalonHomePage
         actions={narrowSettings}
+        starts={starts}
         above={
           starts ? (
             <div className="flex flex-col gap-4">

@@ -53,6 +53,7 @@ import {
   EmptyTitle,
 } from "../components/ui/empty";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
+import { useSidebar } from "../components/ui/sidebar";
 import { Spinner } from "../components/ui/spinner";
 import { ACTION_ICONS } from "./avalonActionIcons";
 import { getDocumentActivity, subscribeDocumentActivity } from "../lib/documentActivity";
@@ -65,6 +66,7 @@ import { hasDesktopWindowChrome } from "./avalonDesktopWindow";
 import { AvalonHomeNews } from "./AvalonHomeNews";
 import { avalonLazy, AvalonLazy } from "./AvalonLazy";
 import { AvalonLoadingLine } from "./AvalonPageLine";
+import { AvalonPhoneBellBack } from "./AvalonPhoneBell";
 import { useAvalonSignedOutHost } from "./avalonSignedOutHostState";
 import { AvalonStandInLine } from "./AvalonStandInLine";
 import { avalonDeadEndCopy } from "./avalonTeammateMark";
@@ -522,19 +524,28 @@ function AvalonHomeFrame({
   actions,
   sectionRef,
   children,
+  back,
+  starts = false,
 }: {
+  /** The company whose Chats a phone goes back to. */
+  readonly back?: AvalonWorkTarget;
   readonly actions?: React.ReactNode;
   readonly sectionRef?: React.RefObject<HTMLDivElement | null>;
   readonly children: React.ReactNode;
+  readonly starts?: boolean | undefined;
 }) {
   const m = useMessages();
-  useAvalonPageTitle(m(AVALON_HOME.title));
+  const { isMobile } = useSidebar();
+  // On a phone this page is what the bell opens, as in the app.
+  const title = m(isMobile && back !== undefined && !starts ? AVALON_HOME.bell : AVALON_HOME.title);
+  useAvalonPageTitle(title);
   return (
     <div className={cn("flex min-h-0 flex-1 flex-col", SPACE_CANVAS)} style={SPACE_VARS}>
       <WorkspacePageHeader electron={hasDesktopWindowChrome} className="border-b border-border/70">
-        <WorkspaceBreadcrumb ariaLabel={m(AVALON_HOME.title)}>
+        {isMobile && back !== undefined ? <AvalonPhoneBellBack {...back} /> : null}
+        <WorkspaceBreadcrumb ariaLabel={title}>
           <WorkspaceBreadcrumbItem current>
-            <h1 className="truncate">{m(AVALON_HOME.title)}</h1>
+            <h1 className="truncate">{title}</h1>
           </WorkspaceBreadcrumbItem>
         </WorkspaceBreadcrumb>
         <div className="ms-auto flex shrink-0 items-center gap-1">{actions}</div>
@@ -556,6 +567,8 @@ interface AvalonHomeProps {
   /** Drawn over what needs the person, such as a new company's first steps. */
   readonly above?: React.ReactNode;
   readonly actions?: React.ReactNode;
+  /** The company has no Space yet, so this is where it starts. */
+  readonly starts?: boolean;
 }
 
 /** Home: what needs this person, with its answers in place, then what is new. */
@@ -578,6 +591,8 @@ function AvalonCompanyHome(props: AvalonWorkTarget & AvalonHomeProps) {
     <>
       <AvalonHomeFrame
         sectionRef={sectionRef}
+        back={{ environmentId: props.environmentId, orgId: props.orgId }}
+        starts={props.starts}
         actions={
           <>
             {view.offerDismiss ? <AvalonWaitingDismissMenu onAsk={view.dismissAll.ask} /> : null}

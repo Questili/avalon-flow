@@ -112,6 +112,16 @@ export const shareable = ({ head, body }: Shown): SharedItem => ({
     : { from: { name: head.shared_from.name, chat_name: head.shared_from.chat_name } }),
   body,
 });
+/** A link that is a stored id, such as the card a decision was saved from, not words for a person. */
+const STORED_LINK = new RegExp(`^(?:card:|${STORED_ID.base}[\\w-]+:)`);
+/** The projection's words as a person reads them. Turns and the fingerprint keep every link. */
+export const readableOf = (item: Shown) => {
+  const { what = "", body, links } = shareable(item);
+  return [what, body, ...links.filter((link) => !STORED_LINK.test(link))]
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join("\n\n");
+};
 /** The projection's words as plain text, for the backstops that look for secrets and money. */
 export const contentOf = (item: Shown) => {
   const shared = shareable(item);
