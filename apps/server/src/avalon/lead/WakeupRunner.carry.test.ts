@@ -1455,4 +1455,136 @@ describe("WakeupRunner (carry)", () => {
       provideDeterministicTestRuntime,
     ),
   );
+
+  it.effect(
+    "clearing a direct chat or deleting a seen message starts fresh without old words or saved summary",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* seedCarry;
+        const repo = yield* AvalonChatRepository.AvalonChatRepository;
+        yield* wake("tidewater-first");
+        yield* sql`UPDATE avalon_messages SET body = 'SECRET-PRE-CLEAR-991' WHERE message_id = 'tidewater-first'`;
+        // An ordinary follow-up carries warm on the same provider session.
+        yield* wake("tidewater-warm");
+        assert.include((yield* carryRows).at(-1), { sent: "carried", reason: null });
+        assert.deepStrictEqual(yield* sessions(), [1, 1]);
+
+        // Deleting a message that arrived AFTER the saved place does not throw the warm session away.
+        yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind,
+            author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
+          VALUES ('after-saved', ${orgId}, 'direct',
+            (SELECT COALESCE(MAX(seq), 0) + 1 FROM avalon_messages WHERE chat_id = 'direct'),
+            'human', 'owner', 'direct-owner', 'owner', 'text', 'Never seen by agent', '[]', 'posted',
+            '2026-11-08T00:01:00.000Z')`;
+        yield* sql`UPDATE avalon_messages SET status = 'deleted', body = '',
+          deleted_at = '2026-11-08T00:01:01.000Z' WHERE message_id = 'after-saved'`;
+        yield* wake("tidewater-after-unseen-delete");
+        assert.include((yield* carryRows).at(-1), { sent: "carried", reason: null });
+        assert.deepStrictEqual(yield* sessions(), [1, 1, 1]);
+
+        // Clearing the chat without a saved summary forces a fresh session.
+        yield* repo.clearChat({
+          orgId,
+          chatId: AvalonChatId.make("direct"),
+          clearedAt: DateTime.formatIso(DateTime.makeUnsafe(900)) as never,
+          clearedAtMs: 900,
+        });
+        yield* wake("tidewater-post-clear-no-summary");
+        assert.include((yield* carryRows).at(-1), { sent: "fresh", reason: "chat" });
+        assert.deepStrictEqual(yield* sessions(), [1, 1, 1, 2]);
+        const postClearNoSummary = carriedSend(yield* carryProjection);
+        assert.isTrue(postClearNoSummary.run.freshContext);
+        assert.notInclude(postClearNoSummary.text ?? "", "SECRET-PRE-CLEAR-991");
+
+        // Clearing the chat WITH a saved summary forces a fresh session and drops the summary.
+        yield* sql`UPDATE avalon_session_seen SET summary = 'SECRET-SUMMARY-CLEAR-991', summary_at = 1`;
+        yield* repo.clearChat({
+          orgId,
+          chatId: AvalonChatId.make("direct"),
+          clearedAt: DateTime.formatIso(DateTime.makeUnsafe(1000)) as never,
+          clearedAtMs: 1000,
+        });
+        yield* wake("tidewater-post-clear");
+        const postClear = (yield* carryRows).at(-1);
+        assert.include(postClear, { sent: "fresh", reason: "chat" });
+        assert.deepStrictEqual(yield* sessions(), [1, 1, 1, 2, 3]);
+        const postClearSend = carriedSend(yield* carryProjection);
+        assert.isTrue(postClearSend.run.freshContext);
+        assert.notInclude(postClearSend.text ?? "", "SECRET-PRE-CLEAR-991");
+        assert.notInclude(postClearSend.text ?? "", "SECRET-SUMMARY-CLEAR-991");
+
+        // An ordinary next message after clear carries warm on the new session.
+        yield* wake("tidewater-post-clear-warm");
+        assert.include((yield* carryRows).at(-1), { sent: "carried", reason: null });
+        assert.deepStrictEqual(yield* sessions(), [1, 1, 1, 2, 3, 3]);
+
+        // Editing a seen message WITHOUT a saved summary keeps warm carry in owner direct chat.
+        yield* sql`UPDATE avalon_messages SET body = 'Edited direct note',
+          edited_at = '2026-11-08T00:02:00.000Z' WHERE message_id = 'tidewater-post-clear'`;
+        yield* wake("tidewater-after-edit-no-summary");
+        assert.include((yield* carryRows).at(-1), { sent: "carried", reason: null });
+        assert.deepStrictEqual(yield* sessions(), [1, 1, 1, 2, 3, 3, 3]);
+
+        // An internal system notice edit does not drop a saved summary.
+        yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind,
+            author_role, kind, body, mentions_json, status, created_at)
+          VALUES ('sys-notice', ${orgId}, 'direct',
+            (SELECT COALESCE(MAX(seq), 0) + 1 FROM avalon_messages WHERE chat_id = 'direct'),
+            'system', 'member', 'system', 'Working on it', '[]', 'posted',
+            '2026-11-08T00:02:10.000Z')`;
+        yield* wake("tidewater-before-sys-edit");
+        assert.include((yield* carryRows).at(-1), { sent: "carried", reason: null });
+        yield* sql`UPDATE avalon_session_seen SET summary = 'KEPT-SUMMARY-SYS-EDIT-990', summary_at = 2`;
+        yield* sql`UPDATE avalon_messages SET body = 'Done',
+          edited_at = '2026-11-08T00:02:20.000Z' WHERE message_id = 'sys-notice'`;
+        yield* wake("tidewater-after-sys-edit");
+        assert.include((yield* carryRows).at(-1), { sent: "fresh", reason: "summary" });
+        assert.include(carriedSend(yield* carryProjection).text ?? "", "KEPT-SUMMARY-SYS-EDIT-990");
+
+        // Editing a seen human message WITH a saved summary starts fresh without the stale summary.
+        yield* sql`UPDATE avalon_session_seen SET summary = 'SECRET-SUMMARY-EDIT-992', summary_at = 3`;
+        yield* sql`UPDATE avalon_messages SET body = 'Edited direct note again',
+          edited_at = '2026-11-08T00:03:00.000Z' WHERE message_id = 'tidewater-after-sys-edit'`;
+        yield* wake("tidewater-after-edit-with-summary");
+        assert.include((yield* carryRows).at(-1), { sent: "fresh", reason: "chat" });
+        const afterEditSend = carriedSend(yield* carryProjection);
+        assert.isTrue(afterEditSend.run.freshContext);
+        assert.notInclude(afterEditSend.text ?? "", "SECRET-SUMMARY-EDIT-992");
+
+        // Deleting a seen message without a saved summary starts fresh.
+        yield* wake("tidewater-before-delete");
+        assert.include((yield* carryRows).at(-1), { sent: "carried", reason: null });
+        const sessionBeforeDelete = (yield* sessions()).at(-1)!;
+        yield* sql`UPDATE avalon_messages SET status = 'deleted', body = '',
+          deleted_at = '2026-11-08T00:04:00.000Z' WHERE message_id = 'tidewater-after-edit-with-summary'`;
+        yield* wake("tidewater-after-delete-no-summary");
+        assert.include((yield* carryRows).at(-1), { sent: "fresh", reason: "chat" });
+        assert.strictEqual((yield* sessions()).at(-1), sessionBeforeDelete + 1);
+        assert.isTrue(carriedSend(yield* carryProjection).run.freshContext);
+
+        // Deleting a seen message WITH a saved summary starts fresh and omits the stale summary.
+        yield* wake("tidewater-before-delete-summary");
+        assert.include((yield* carryRows).at(-1), { sent: "carried", reason: null });
+        yield* sql`UPDATE avalon_session_seen SET summary = 'SECRET-SUMMARY-DELETE-993', summary_at = 4`;
+        yield* sql`UPDATE avalon_messages SET status = 'deleted', body = '',
+          deleted_at = '2026-11-08T00:05:00.000Z' WHERE message_id = 'tidewater-after-delete-no-summary'`;
+        yield* wake("tidewater-after-delete-with-summary");
+        assert.include((yield* carryRows).at(-1), { sent: "fresh", reason: "chat" });
+        const afterDeleteSend = carriedSend(yield* carryProjection);
+        assert.isTrue(afterDeleteSend.run.freshContext);
+        assert.notInclude(afterDeleteSend.text ?? "", "SECRET-SUMMARY-DELETE-993");
+      }).pipe(
+        Effect.provide(
+          AvalonChatRepository.layer.pipe(
+            Layer.provideMerge(
+              carryHarness({
+                recentChat: true,
+                beforeTurn: ({ threadId }) => readCarryHook(threadId).pipe(Effect.asVoid),
+              }),
+            ),
+          ),
+        ),
+        provideDeterministicTestRuntime,
+      ),
+  );
 });

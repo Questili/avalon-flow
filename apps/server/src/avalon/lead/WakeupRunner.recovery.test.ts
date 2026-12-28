@@ -105,13 +105,25 @@ import {
 } from "./WakeupRunner.suite.testkit.ts";
 
 describe("WakeupRunner (recovery)", () => {
-  it.effect.each(["standing", "edited", "other_chat", "marked (old rule)", "compacted"] as const)(
+  it.effect.each([
+    "standing",
+    "edited",
+    "deleted",
+    "other_chat",
+    "marked (old rule)",
+    "compacted",
+  ] as const)(
     "a confined transcript finishes when its safe briefing no longer proves it: %s",
     (reason) => {
       let current = "Invented team briefing";
       let mark: Effect.Effect<void> = Effect.void;
       return Effect.gen(function* () {
         const sql = yield* seedCarryRoom;
+        if (reason === "deleted")
+          yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind,
+              author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
+            VALUES ('room-earlier', ${orgId}, 'room', 1, 'human', 'zoya', 'room-zoya', 'member',
+              'text', 'SECRET-ROOM-DELETE-881', '[]', 'posted', '2026-11-08T00:00:00.000Z')`;
         yield* wake("tidewater-first", "room");
         if (reason === "marked (old rule)") {
           mark = Effect.gen(function* () {
@@ -128,6 +140,9 @@ describe("WakeupRunner (recovery)", () => {
         if (reason === "standing") current = "Different audience-safe briefing";
         if (reason === "edited")
           yield* sql`UPDATE avalon_messages SET edited_at = '2026-11-29', change_seq = 9 WHERE message_id = 'tidewater-first'`;
+        if (reason === "deleted")
+          yield* sql`UPDATE avalon_messages SET status = 'deleted', body = '', deleted_at = '2026-11-29'
+            WHERE message_id = 'room-earlier'`;
         if (reason === "other_chat")
           yield* sql`UPDATE avalon_events SET json = json_set(json, '$.origin.chatId', 'other-direct') WHERE event_id = 'tidewater-first'`;
         yield* wake("tidewater-second", "room");
@@ -136,9 +151,11 @@ describe("WakeupRunner (recovery)", () => {
           reason:
             reason === "edited" || reason === "compacted"
               ? "standing"
-              : reason === "marked (old rule)"
-                ? "marked"
-                : reason,
+              : reason === "deleted"
+                ? "chat"
+                : reason === "marked (old rule)"
+                  ? "marked"
+                  : reason,
         });
       }).pipe(
         Effect.provide(
