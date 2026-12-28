@@ -600,3 +600,11 @@ export function createAvalonRulesEditor(options: {
 }
 
 export type AvalonRulesEditor = ReturnType<typeof createAvalonRulesEditor>;
+
+/** A rule being written: an existing one by its line, or a new one, over the text and rules it started from. */
+export type AvalonRuleEditing = {
+  readonly line: number | "new";
+  readonly value: string;
+  readonly before: string;
+  readonly from: AvalonMemoryRules;
+};

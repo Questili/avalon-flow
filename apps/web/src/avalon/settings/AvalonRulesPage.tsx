@@ -11,6 +11,7 @@ import {
   avalonRuleRows,
   avalonRuleSearch,
   avalonRuleSet,
+  type AvalonRuleEditing,
   type AvalonRulesEditor,
   type AvalonRulesView,
 } from "@t3tools/client-runtime/avalon/avalonRules";
@@ -68,6 +69,7 @@ function AvalonRulesBody({ environmentId, orgId }: AvalonSettingsTarget) {
   const result = useAtomValue(rulesAtom);
   const saveRules = useAtomCommand(avalonClient.memorySaveRules, { reportFailure: false });
   const [edits, setEdits] = useState(AVALON_RULES_NO_EDITS);
+  const [editing, setEditing] = useState<AvalonRuleEditing | null>(null);
   const [editor] = useState(() =>
     createAvalonRulesEditor({
       orgId,
@@ -122,6 +124,7 @@ function AvalonRulesBody({ environmentId, orgId }: AvalonSettingsTarget) {
   }
 
   const save = async (confirmed = false) => {
+    setEditing(null);
     if ((await editor.save(read, edits, confirmed)) === "ask") setAsking(view.ask);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -138,13 +141,18 @@ function AvalonRulesBody({ environmentId, orgId }: AvalonSettingsTarget) {
         {view.changed === null ? null : (
           <AvalonRulesCurrent
             changed={view.changed}
-            onTakeCurrent={() => editor.takeCurrent(read)}
+            onTakeCurrent={() => {
+              setEditing(null);
+              editor.takeCurrent(read);
+            }}
           />
         )}
         <AvalonRulesEditorSection
           view={view}
           editor={editor}
           held={view.held}
+          editing={editing}
+          onEditing={setEditing}
           onSave={() => void save()}
         />
       </AvalonSettingsPage>
@@ -158,32 +166,26 @@ function AvalonRulesBody({ environmentId, orgId }: AvalonSettingsTarget) {
   );
 }
 
-/** A rule being written: an existing one by its line, or a new one, over the text it started from. */
-type AvalonRuleEditing = {
-  readonly line: number | "new";
-  readonly value: string;
-  readonly before: string;
-};
-
 /** The rules, one per row, what is known about them, and Save pinned at the foot. */
 function AvalonRulesEditorSection(props: {
   readonly view: AvalonRulesView;
   readonly editor: AvalonRulesEditor;
   readonly held: AvalonMemoryRules;
+  readonly editing: AvalonRuleEditing | null;
+  readonly onEditing: (next: AvalonRuleEditing | null) => void;
   readonly onSave: () => void;
 }) {
-  const { view, editor, held } = props;
+  const { view, editor, held, editing, onEditing: setEditing } = props;
   const statusId = useId();
-  const [editing, setEditing] = useState<AvalonRuleEditing | null>(null);
   const [query, setQuery] = useState("");
   const named = view.editorLabel !== AVALON_RULES_COPY.title;
   // While a rule is written, the list stands as it was, so emptying the field never drops its row.
-  const rows = editing === null ? view.rows : avalonRuleRows(editing.before, held.text);
+  const rows = editing === null ? view.rows : avalonRuleRows(editing.before, editing.from.text);
   const shown = view.searchable ? avalonRuleSearch(rows, query) : rows;
   const write = (next: AvalonRuleEditing) => {
     setEditing(next);
     editor.type(
-      held,
+      next.from,
       next.line === "new"
         ? avalonRuleAdd(next.before, next.value)
         : avalonRuleSet(next.before, next.line, next.value),
@@ -191,7 +193,7 @@ function AvalonRulesEditorSection(props: {
   };
   const discard = () => {
     if (editing === null) return;
-    editor.type(held, editing.before);
+    editor.type(editing.from, editing.before);
     setEditing(null);
   };
   const adding =
@@ -209,7 +211,7 @@ function AvalonRulesEditorSection(props: {
         <Button
           size="xs"
           variant="ghost"
-          onClick={() => setEditing({ line: "new", value: "", before: view.text })}
+          onClick={() => setEditing({ line: "new", value: "", before: view.text, from: held })}
         >
           <PlusIcon />
           {AVALON_RULES_COPY.add}
@@ -257,7 +259,7 @@ function AvalonRulesEditorSection(props: {
               onDone={() => setEditing(null)}
               onDiscard={discard}
               onRemove={() => {
-                editor.type(held, avalonRuleRemove(editing.before, row.line));
+                editor.type(editing.from, avalonRuleRemove(editing.before, row.line));
                 setEditing(null);
               }}
             />
@@ -273,7 +275,7 @@ function AvalonRulesEditorSection(props: {
                     variant="ghost"
                     aria-label={AVALON_RULES_COPY.edit(row.text)}
                     onClick={() =>
-                      setEditing({ line: row.line, value: row.text, before: view.text })
+                      setEditing({ line: row.line, value: row.text, before: view.text, from: held })
                     }
                   >
                     <PencilIcon />
@@ -315,7 +317,10 @@ function AvalonRulesEditorSection(props: {
                         size="icon-sm"
                         variant="ghost"
                         aria-label={AVALON_RULES_COPY.addExample(example)}
-                        onClick={() => editor.type(held, avalonRuleAdd(view.text, example))}
+                        onClick={() => {
+                          setEditing(null);
+                          editor.type(held, avalonRuleAdd(view.text, example));
+                        }}
                       >
                         <PlusIcon />
                       </Button>
@@ -338,10 +343,7 @@ function AvalonRulesEditorSection(props: {
             size="sm"
             disabled={view.saving}
             aria-describedby={statusId}
-            onClick={() => {
-              setEditing(null);
-              props.onSave();
-            }}
+            onClick={props.onSave}
           >
             {view.saving ? AVALON_RULES_COPY.saving : view.saveLabel}
           </Button>
