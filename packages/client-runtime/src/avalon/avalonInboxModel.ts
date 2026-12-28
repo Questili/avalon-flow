@@ -35,7 +35,6 @@ import {
   settleAvalonDrafts,
 } from "./avalonLive.ts";
 import { applyAvalonReaction, mergeAvalonReactions } from "./avalonReactions.ts";
-import { avalonBriefHead } from "./avalonMessagePage.ts";
 import { AVALON_TYPING_TTL_MS } from "./avalonSeenBy.ts";
 
 export const AVALON_CACHED_MESSAGE_LIMIT = 50;
@@ -110,14 +109,7 @@ function inboxGroupRows(group: AvalonInboxGroup) {
       const lastMessageAt = new Date(since + activity).toISOString();
       const faces = avalonInboxGroupFaces(group, index);
       const lastPreview = brief === undefined ? undefined : { gist: text, brief };
-      const lineText =
-        lastPreview === undefined
-          ? text
-          : avalonPreviewText(
-              lastPreview.brief
-                ? `${avalonBriefHead(lastMessageAt, null).greeting} · ${lastPreview.gist}`
-                : lastPreview.gist,
-            );
+      const lineText = lastPreview === undefined ? text : avalonPreviewText(lastPreview.gist);
       const lineAuthor =
         author === undefined || author === null
           ? { personId }

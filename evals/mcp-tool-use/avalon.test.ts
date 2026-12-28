@@ -1900,7 +1900,7 @@ it("grades a chat answer by the bubbles the chat would show, and a list only whe
   const fewItems = `Three things are broken:\n\n- the marketing site\n- staging logs\n- the error tracker\n\nThe nightly build times out too.`;
 
   assert.deepEqual(grade(plain, paragraphs), []);
-  assert.includeMembers(grade(plain, sections), ["replyShape bubble: page"]);
+  assert.includeMembers(grade(plain, sections), ["replyShape bubble: structured"]);
   // Three items stay a bubble in the chat, but are still a list nobody asked for.
   assert.deepEqual(
     grade(plain, fewItems).map((check) => check.split(" ")[0]),

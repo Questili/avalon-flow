@@ -58,7 +58,7 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
     ["4c5d9dcd84acfa83", msg("Once you end a budget, you can set a new one for the same thing.")],
     [
       "9a4e9114b6de378e",
-      msg("Owners see over-budget alerts in Waiting on you and the morning brief."),
+      msg("Owners see over-budget alerts in Waiting on you and the morning check-in."),
     ],
     [
       "a7f9a2f3f2ebfccf",
