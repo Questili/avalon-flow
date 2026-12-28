@@ -1,5 +1,6 @@
 import {
-  avalonCurrency,
+  avalonLocalFigure,
+  formatAvalonMoney,
   parseAvalonMoney,
   type AvalonEngineListBlock,
   type AvalonEngineRow,
@@ -163,25 +164,24 @@ function dayLanes(
 }
 
 /** What was typed as one end of a range: minor units when it is money, undefined when it is no number. */
-export function avalonRangeRead(text: string, currency: string | null): number | undefined {
+export function avalonRangeRead(text: string, currency: string | null, locale?: string) {
   const typed = text.trim();
   if (typed === "") return undefined;
   if (currency !== null) {
-    const parsed = parseAvalonMoney(typed, currency);
-    if (!("error" in parsed)) return parsed.money.minor;
+    const parsed = parseAvalonMoney(typed, currency, { locale });
+    return "money" in parsed && parsed.money.currency === currency ? parsed.money.minor : undefined;
   }
   const digits = typed.replace(/[\s,]/g, "");
   const plain = Number(digits);
-  if (digits === "" || !Number.isFinite(plain)) return undefined;
-  return currency === null ? plain : Math.round(plain * 10 ** avalonCurrency(currency).decimals);
+  return digits === "" || !Number.isFinite(plain) ? undefined : plain;
 }
 
 /** Something was typed that is no number: leaving that end out would show more than was asked for. */
-export const avalonRangeUnread = (text: string, currency: string | null): boolean =>
-  text.trim() !== "" && avalonRangeRead(text, currency) === undefined;
+export const avalonRangeUnread = (text: string, value: number | undefined): boolean =>
+  text.trim() !== "" && value === undefined;
 
 /** One end of a range as it is typed. */
-export const avalonRangeText = (value: number | undefined, currency: string | null): string =>
-  value === undefined
-    ? ""
-    : String(currency === null ? value : value / 10 ** avalonCurrency(currency).decimals);
+export const avalonRangeText = (value: number | undefined, unit: string | null, locale?: string) =>
+  value === undefined || unit === null
+    ? String(value ?? "")
+    : avalonLocalFigure(formatAvalonMoney(value, unit, { bare: true }), locale);

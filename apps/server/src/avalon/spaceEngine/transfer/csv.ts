@@ -1,6 +1,6 @@
 import {
   avalonCurrency,
-  avalonGroupDigits,
+  avalonFigure,
   parseAvalonMoney,
   type AvalonEngineCell,
   type AvalonEngineValueType,
@@ -9,7 +9,7 @@ import {
 
 import { timeIn } from "../../work/money.ts";
 import { shownNumber } from "../../work/statements/sheetCells.ts";
-import { parseDayCell, parseMoneyCell } from "./csvFile.ts";
+import { parseDayCell } from "./csvFile.ts";
 
 const BIGGEST = 10 ** 15;
 const PLAIN_NUMBER = /^-?\d+(?:\.\d+)?$/;
@@ -55,22 +55,7 @@ export const formatMinorExact = (minor: number, currency: string): string => {
   return `${sign}${major}.${frac}`;
 };
 
-/** Exact integer minor units from a normalized decimal string ("1250.5"). */
-const decimalToMinor = (amountText: string, currency: string): number | undefined => {
-  const trimmed = amountText.trim();
-  const match = /^(-)?(\d+)(?:\.(\d+))?$/.exec(trimmed);
-  if (match === null) return undefined;
-  const neg = match[1] === "-";
-  const whole = match[2]!;
-  const frac = (match[3] ?? "").replace(/(?<!0)0+$/, "");
-  const decimals = avalonCurrency(currency).decimals;
-  if (frac.length > decimals) return undefined;
-  const scaled = Number(whole + frac.padEnd(decimals, "0"));
-  if (!Number.isSafeInteger(scaled) || scaled > BIGGEST) return undefined;
-  return neg ? -scaled : scaled;
-};
-
-/** An amount's size and whether it is below zero, as "-500", "₹ -500", "500-" and "(500)" all say. */
+/** An amount's size and whether it is below zero, as "-500", "500-" and "(500)" all say. */
 const signOf = (raw: string) => {
   const text = raw.trim().replace(/^'\s*/, "").replaceAll("\u2212", "-");
   const inside = /^([^\d()-]*)\(([^()]*\d[^()]*)\)([^\d()]*)$/.exec(text);
@@ -79,18 +64,6 @@ const signOf = (raw: string) => {
   if (lead) return { negative: true, size: `${lead[1]}${lead[2]}`.trim() };
   const trail = /^([^-/]*\d)\s*-$/.exec(text);
   return trail ? { negative: true, size: trail[1]!.trim() } : { negative: false, size: text };
-};
-
-const groupedOk = (whole: string, separator: "." | ","): boolean => {
-  const digits = whole.replaceAll(separator, "");
-  if (!digits || digits.length > 15) return false;
-  if (whole === digits) return true;
-  if (digits.startsWith("0")) return false;
-  const asComma = whole.replaceAll(".", ",");
-  return (
-    asComma === avalonGroupDigits(digits, "western") ||
-    asComma === avalonGroupDigits(digits, "indian")
-  );
 };
 
 /** No amount, number or day is written this long, and the patterns below slow down with the square of it. */
@@ -106,120 +79,73 @@ export const parseNumberCell = (
 ): { readonly ok: true; readonly value: number } | { readonly ok: false; readonly say: string } => {
   if (isTooLong(raw)) return { ok: false, say: "This needs a number." };
   const { negative, size } = signOf(raw);
-  const body = size.replace(/[\s']/g, "").replace(/^\+/, "");
+  const body = size.replace(/^\+\s*/, "").trim();
   if (body === "") return { ok: false, say: "Fill this in." };
-  if (!/^\d[\d.,]*$/.test(body)) return { ok: false, say: "This needs a number." };
   if (negative && !options.signed) return { ok: false, say: "This can't be below zero." };
-
-  const decMark = options.decimalMark ?? ".";
-  const groupMark = decMark === "." ? "," : ".";
-  let normalized: string | undefined;
-
-  const hasDec = body.includes(decMark);
-  const hasGroup = body.includes(groupMark);
-
-  if (!hasDec && !hasGroup) {
-    normalized = body;
-  } else if (hasDec && hasGroup) {
-    const parts = body.split(decMark);
-    if (parts.length === 2 && groupedOk(parts[0]!, groupMark) && /^\d+$/.test(parts[1]!)) {
-      normalized = `${parts[0]!.replaceAll(groupMark, "")}.${parts[1]!}`;
-    }
-  } else if (hasDec) {
-    const parts = body.split(decMark);
-    if (parts.length === 2 && /^\d+$/.test(parts[0]!) && /^\d+$/.test(parts[1]!)) {
-      normalized = `${parts[0]!}.${parts[1]!}`;
-    }
-  } else if (groupedOk(body, groupMark)) {
-    normalized = body.replaceAll(groupMark, "");
-  } else if (options.decimalMark === undefined) {
-    // Allow unambiguous comma decimal like "12,5" when no decimalMark was forced.
-    const parts = body.split(",");
-    if (parts.length === 2 && /^\d+$/.test(parts[0]!) && /^\d{1,2}$/.test(parts[1]!)) {
-      normalized = `${parts[0]!}.${parts[1]!}`;
-    }
-  }
-
-  if (normalized === undefined) return { ok: false, say: "This needs a number." };
+  const figure = avalonFigure(
+    body,
+    options.decimalMark === undefined ? {} : { decimalMark: options.decimalMark },
+  );
+  if (figure === undefined || figure.whole.length > 15)
+    return { ok: false, say: "This needs a number." };
   const places = options.places ?? 0;
-  const fracPart = (normalized.split(".")[1] ?? "").replace(/(?<!0)0+$/, "");
+  const fracPart = figure.fraction.replace(/(?<!0)0+$/, "");
   if (fracPart.length > places) {
     return {
       ok: false,
       say: places > 0 ? `This takes up to ${places} decimal places.` : "This needs a whole number.",
     };
   }
-  const num = Number((negative ? "-" : "") + normalized);
+  const num = Number(
+    (negative ? "-" : "") + figure.whole + (figure.fraction ? `.${figure.fraction}` : ""),
+  );
   if (!Number.isFinite(num)) return { ok: false, say: "This needs a number." };
   if (Math.abs(num) > BIGGEST) return { ok: false, say: "This is too large." };
   return { ok: true, value: num };
 };
 
-const SIZES =
-  "(?:crores?|cr\\.?|lakhs?|lacs?|l|k|thousand|m|mn|mio|millions?|bn|mrd|billions?|万|億)";
-/** "1.5L", "2 lakh", "10k": a figure with its size said beside it. */
-const IN_WORDS = new RegExp(`\\d\\s*${SIZES}(?:\\s*(?:[a-z]{3}|rupees|/-|円|元))?$`, "i");
-/** A mark many currencies share, with no letters before it to say whose. */
-const SHARED_MARK = /(?<!\p{L})[$¥]/gu;
-/** Whether an amount leaves its currency to be taken from elsewhere: "500", "$ 40", "1.5L". */
-export const namesNoCurrency = (raw: string) =>
-  !isTooLong(raw) &&
-  /^[\d\s.,'+()/\u2212-]*$/.test(
-    raw.replace(SHARED_MARK, "").replace(new RegExp(`(?<=\\d\\s*)${SIZES}\\s*$`, "i"), ""),
-  );
-
 export const parseMoneyValue = (
   raw: string,
   options: {
     readonly currency?: string | undefined;
+    readonly columnCurrency?: string | undefined;
+    readonly bank?: boolean | undefined;
     readonly rowCurrency?: string | undefined;
     readonly fallbackCurrency: string;
     readonly decimalMark?: "." | "," | undefined;
     readonly signed?: boolean | undefined;
   },
 ):
-  | { readonly ok: true; readonly minor: number; readonly currency: string }
-  | { readonly ok: false; readonly say: string; readonly needsCurrency?: true } => {
-  if (isTooLong(raw)) return { ok: false, say: "This doesn't read as an amount." };
-  const { negative, size } = signOf(raw);
-  if (size === "") return { ok: false, say: "Fill this in." };
-  if (negative && /\d/.test(size) && !options.signed)
-    return { ok: false, say: "This can't be below zero." };
-  const effectiveCurrency = options.rowCurrency ?? options.currency ?? options.fallbackCurrency;
-  if (IN_WORDS.test(size)) {
-    if (/\dcr$/i.test(size.replace(/[\s.]/g, "")))
-      return { ok: false, say: '"Cr" can mean crore or credit. Write the whole amount.' };
-    const spoken = parseAvalonMoney(size.replace(SHARED_MARK, ""), effectiveCurrency, {
-      decimalMark: options.decimalMark,
-    });
-    return "error" in spoken
-      ? { ok: false, say: "This doesn't read as an amount." }
-      : {
-          ok: true,
-          minor: negative ? -spoken.money.minor : spoken.money.minor,
-          currency: spoken.money.currency,
-        };
-  }
-  const parsed = parseMoneyCell(size, {
-    ...(effectiveCurrency ? { currency: effectiveCurrency } : {}),
-    ...(options.decimalMark ? { decimalMark: options.decimalMark } : {}),
+  | {
+      readonly ok: true;
+      readonly minor: number;
+      readonly currency: string;
+      readonly inferredCurrency: boolean;
+    }
+  | {
+      readonly ok: false;
+      readonly say: string;
+      readonly ask?: "currency" | "decimal" | undefined;
+    } => {
+  const { columnCurrency, rowCurrency, currency, fallbackCurrency, decimalMark } = options;
+  if (columnCurrency && rowCurrency && columnCurrency !== rowCurrency)
+    return { ok: false, say: "This is kept in " + rowCurrency + "." };
+  const fixed = columnCurrency ?? rowCurrency;
+  const read = parseAvalonMoney(raw, currency ?? fallbackCurrency, {
+    fixed,
+    decimalMark,
+    source: options.bank ? "bank" : "file",
   });
-  if (parsed === undefined) return { ok: false, say: "This doesn't read as an amount." };
-  const currency = parsed.currency ?? effectiveCurrency;
-  if (!currency)
-    return { ok: false, say: "Choose a currency for this column.", needsCurrency: true };
-  const minor = decimalToMinor((negative ? "-" : "") + parsed.amount, currency);
-  if (minor === undefined) {
-    const decimals = avalonCurrency(currency).decimals;
+  if ("error" in read)
     return {
       ok: false,
-      say:
-        decimals === 0
-          ? `${currency} amounts must be whole numbers.`
-          : `This takes up to ${decimals} decimal places in ${currency}.`,
+      say: read.error,
+      ask: read.reason === "decimal" || read.reason === "currency" ? read.reason : undefined,
     };
-  }
-  return { ok: true, minor, currency };
+  if (read.money.minor < 0 && !options.signed)
+    return { ok: false, say: "This can't be below zero." };
+  if (Math.abs(read.money.minor) > BIGGEST) return { ok: false, say: "This is too large." };
+  return { ok: true, ...read.money, inferredCurrency: !fixed && read.reason === "inferred" };
 };
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];

@@ -72,8 +72,8 @@ import {
   makeQuietMailboxes,
   makeSenderSearch,
 } from "./collectMail.ts";
-import { type FeedMail, type Found, mailAsTable, readField } from "./readMail.ts";
-import { amountCell, amountsPrinted, currencyNamed, isOtherCurrency } from "./amounts.ts";
+import { type FeedMail, type Found, readField } from "./readMail.ts";
+import { amountIn, amountsPrinted } from "./amounts.ts";
 import {
   CHECK_WITH_OWNER,
   forgetPairs,
@@ -105,6 +105,7 @@ import {
   type MailMeaningReply,
   makeMailReader,
   meantFields,
+  placesOf,
   orderIn,
 } from "./readMeaning.ts";
 import {
@@ -475,6 +476,7 @@ const make = Effect.gen(function* () {
     const ask = meaningAsk(asker, company, plan, mail, isOwn);
     if (ask === undefined || reply?.kind !== "record") return NOTHING_MEANT;
     const meant = meantFields(ask, reply.fields, plan, {
+      bank: company.c.kinds[plan.kind]?.d.takes?.mail_read?.lone_amount !== undefined,
       home: yield* homeCurrency(asker.orgId),
       zone: yield* ownerZone(asker.orgId),
     });
@@ -499,9 +501,25 @@ const make = Effect.gen(function* () {
     const cells: Array<readonly [string, string]> = [];
     const missed = new Set<string>();
     if (chosen !== undefined) cells.push([chosen.field, chosen.id]);
+    const { c } = yield* asker.store.company(asker.org);
+    const all = transferFields(c, rightsOf(c, asker.who), plan.kind);
+    const lone = c.kinds[plan.kind]?.d.takes?.mail_read?.lone_amount;
     for (const { field, read } of plan.fields) {
       if (field === chosen?.field) continue;
-      const found = readField(mail, read);
+      let found = readField(mail, read);
+      if (
+        read._tag === "from" &&
+        "value" in found &&
+        all.some((one) => one.name === field && one.kind === "money")
+      ) {
+        const text = mail[read.part];
+        found = amountIn(
+          text,
+          placesOf(text, found.value, "amount"),
+          plan.currency ?? asker.home ?? "",
+          { source: field === lone ? "bank" : "file", decimalMark: plan.decimalMark },
+        );
+      }
       if ("say" in found) {
         missed.add(field);
         if (!lenient) problems.push({ field, say: found.say });
@@ -510,8 +528,6 @@ const make = Effect.gen(function* () {
       values[field] = value;
       cells.push([field, value]);
     }
-    const { c } = yield* asker.store.company(asker.org);
-    const all = transferFields(c, rightsOf(c, asker.who), plan.kind);
     const labels = new Map<string, string>(all.map((one) => [one.name, one.label]));
     const labelled = () =>
       problems.map((problem) =>
@@ -533,7 +549,6 @@ const make = Effect.gen(function* () {
       if (!lenient) problems.push({ field: name, say: found?.say ?? "The mail doesn't say it." });
     }
     // What the Space says counts alone only as the one amount there: a payer's remark can say anything.
-    const lone = c.kinds[plan.kind]?.d.takes?.mail_read?.lone_amount;
     const set = plan.fields.flatMap(({ field, read }) => (read._tag === "always" ? [field] : []));
     const isAlone = all.every(
       ({ name, need, hasStart }) =>
@@ -544,7 +559,7 @@ const make = Effect.gen(function* () {
       values[lone] &&
       isAlone &&
       !lenient &&
-      amountsPrinted(mail.text, mail.subject) > 1
+      amountsPrinted(mail.text, mail.subject, values[lone]) > 1
     ) {
       missed.add(lone);
       problems.push({
@@ -604,25 +619,19 @@ const make = Effect.gen(function* () {
         values[name] = mail.received;
         cells.push([name, mail.received]);
       }
-    const isAmount = (name: string) => all.some((one) => one.name === name && one.kind === "money");
-    // The plan's is for amounts that name none.
-    const currency =
-      (c.kinds[plan.kind]!.cur === "@"
-        ? cells.flatMap(([name, value]) => (isAmount(name) ? (currencyNamed(value) ?? []) : []))[0]
-        : undefined) ?? plan.currency;
     const { check, commands } = yield* planImport(asker, {
       orgId: asker.orgId,
       space: plan.space,
       kind: plan.kind,
       source: {
-        _tag: "paste",
-        text: mailAsTable(
-          cells.map(([name, value]) => [name, isAmount(name) ? amountCell(value) : value]),
-        ),
+        _tag: "rows",
+        bank: lone !== undefined,
+        headers: cells.map(([name]) => name),
+        rows: [cells.map(([, value]) => value)],
       },
       mapping: {
         columns: cells.map(([field]) => field),
-        ...(currency === undefined ? {} : { currency }),
+        ...(plan.currency === undefined ? {} : { currency: plan.currency }),
         ...(plan.decimalMark === undefined ? {} : { decimalMark: plan.decimalMark }),
         ...(plan.dateFormat === undefined ? {} : { dateFormat: plan.dateFormat }),
       },
@@ -661,18 +670,6 @@ const make = Effect.gen(function* () {
 
     const [add] = commands;
     if (add?.do === "add") {
-      for (const [name, value] of cells) {
-        const given = add.with[name];
-        const currency =
-          isAmount(name) && typeof given === "object" && given !== null && "currency" in given
-            ? String(given.currency)
-            : undefined;
-        if (currency !== undefined && isOtherCurrency(value, currency))
-          problems.push({
-            field: name,
-            say: `“${capText(value, 60)}” is in another currency than ${currency}.`,
-          });
-      }
       // The import takes a near name because a person looks at each row; here nobody does.
       for (const field of check.fields) {
         if (field.name === chosen?.field) continue;

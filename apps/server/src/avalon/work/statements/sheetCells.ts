@@ -53,9 +53,9 @@ export const shownNumber = (value: number, code: string, from1904: boolean) => {
  * A sheet's rows without its empty ones and its empty columns. Lines above the column names stay, so
  * whoever reads the table can say they were left out. In a narrow sheet a title fills one cell of two.
  */
-export const sheetRows = (lines: ReadonlyArray<ReadonlyArray<string>>) => {
+export const sheetRows = <T>(lines: ReadonlyArray<ReadonlyArray<T>>) => {
   const rows = lines.filter((line) => line.some((cell) => cell !== ""));
-  const filled = (row: ReadonlyArray<string>) => row.filter((cell) => cell !== "").length;
+  const filled = (row: ReadonlyArray<T>) => row.filter((cell) => cell !== "").length;
   const widest = rows.reduce((most, row) => Math.max(most, filled(row)), 0);
   const table = widest === 2 ? rows.slice(rows.findIndex((row) => filled(row) === 2)) : rows;
   const width = table.reduce((most, row) => Math.max(most, row.length), 0);

@@ -10,7 +10,7 @@ import {
   type AvalonEngineColumn,
   type AvalonEngineSavedView,
 } from "@t3tools/contracts";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
 
 import { Button } from "../../../components/ui/Button";
@@ -144,18 +144,19 @@ export function EngineFilterSheet(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
+  const locale = useLocale();
   const { column, now, state, zone } = props;
   const { name, label, type } = column;
   const held = engineFilterOf(state.query, name);
   const currency = type._tag === "money" ? (held?.currency ?? props.currency) : null;
   const [text, setText] = useState(held?.contains ?? "");
-  const [least, setLeast] = useState(() => avalonRangeText(held?.min, currency));
-  const [most, setMost] = useState(() => avalonRangeText(held?.max, currency));
+  const [least, setLeast] = useState(() => avalonRangeText(held?.min, currency, locale));
+  const [most, setMost] = useState(() => avalonRangeText(held?.max, currency, locale));
   const [from, setFrom] = useState(held?.from ?? null);
   const [to, setTo] = useState(held?.before === undefined ? null : engineDayAfter(held.before, -1));
-  const min = avalonRangeRead(least, currency);
-  const max = avalonRangeRead(most, currency);
-  const unread = avalonRangeUnread(least, currency) || avalonRangeUnread(most, currency);
+  const min = avalonRangeRead(least, currency, locale);
+  const max = avalonRangeRead(most, currency, locale);
+  const unread = avalonRangeUnread(least, min) || avalonRangeUnread(most, max);
   const crossed =
     (min !== undefined && max !== undefined && min > max) ||
     (from !== null && to !== null && from > to);

@@ -26,26 +26,23 @@ export const cellFits = Effect.fn("SpaceTransfer.cellFits")(function* (
       const def = c.kinds[kind]?.fields[field.name];
       return (
         def !== undefined &&
-        (["dmy", "mdy"] as const).some(
-          (dateFormat) =>
-            !(
-              "say" in
-              readCell(def, field, cell, {
-                header,
-                zone,
-                country,
-                people,
-                kept: undefined,
-                currency: undefined,
-                home,
-                decimalMark: undefined,
-                dateFormat,
-                year: asker.today.slice(0, 4),
-                // A bare count of days is one only where the column says so.
-                guessing: !/\b(?:date|day|on)\b/i.test(header),
-              })
-            ),
-        )
+        (["dmy", "mdy"] as const).some((dateFormat) => {
+          const read = readCell(def, field, cell, {
+            header,
+            zone,
+            country,
+            people,
+            kept: undefined,
+            currency: undefined,
+            home,
+            decimalMark: undefined,
+            dateFormat,
+            year: asker.today.slice(0, 4),
+            // A bare count of days is one only where the column says so.
+            guessing: !/\b(?:date|day|on)\b/i.test(header),
+          });
+          return !("say" in read) || read.ask !== undefined;
+        })
       );
     };
   return { country, zone, team, people, fitsIn };

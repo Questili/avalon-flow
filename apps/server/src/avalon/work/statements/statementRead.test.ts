@@ -1998,6 +1998,7 @@ describe("statement files", () => {
       _tag: "sheet",
       sheet: "Sheet1",
       sheets,
+      numberColumns: [[], [], [3]],
       rows: [
         // The title stays, for the import to say it was left out.
         ["Leave balances", "", "", "", "", ""],

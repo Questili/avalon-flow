@@ -56,7 +56,7 @@ export interface AvalonFormContext extends AvalonNumberFormat {
 }
 
 /** None until the company's country is chosen, which a form may be open through. */
-const currencyOf = (cell: AvalonEngineCell | undefined) => {
+export const currencyOf = (cell: AvalonEngineCell | undefined) => {
   if (cell === null || typeof cell !== "object" || cell._tag !== "money") return undefined;
   const currency = cell.amounts[0]?.currency;
   return currency === AVALON_NO_CURRENCY ? undefined : currency;
@@ -431,10 +431,9 @@ export function avalonFieldSent(
     return { ok: true, value: many ? ids : (ids[0] ?? null) };
   }
   const text = (value ?? "").trim();
-  const minus = /^[-−]/.test(text);
-  const size = text.replace(/^[-−]\s*/, "");
   switch (field.type._tag) {
     case "number": {
+      const size = text.replace(/^[-−]\s*/, "");
       // With three places both 1.234 and 1,234 could mean a thousand or a fraction.
       if (
         context.locale === undefined &&
@@ -449,8 +448,8 @@ export function avalonFieldSent(
     case "money": {
       const held = field.currency ?? currencyOf(field.start);
       const currency = held ?? context.currency;
-      const read = parseAvalonMoney(size, currency ?? "", context);
-      if ("error" in read && read.ambiguous) return { ok: false, problem: read.error };
+      const read = parseAvalonMoney(text, currency ?? "", context);
+      if ("error" in read && read.reason !== "invalid") return { ok: false, problem: read.error };
       if ("error" in read)
         return problem(currency === undefined ? COPY.noCurrency : COPY.badAmount);
       const { minor, currency: typed } = read.money;
@@ -458,8 +457,8 @@ export function avalonFieldSent(
       const sure = held !== undefined || context.sure === true;
       if (sure && currency !== undefined && typed !== currency)
         return { ok: false, problem: m(COPY.wrongCurrency(currency)) };
-      if (minus && !field.signed) return problem(COPY.notNegative);
-      return { ok: true, value: { minor: minus ? -minor : minor, currency: typed } };
+      if (minor < 0 && !field.signed) return problem(COPY.notNegative);
+      return { ok: true, value: { minor, currency: typed } };
     }
     case "date":
       // A day on its own is any time that day, also where a time may be given.
@@ -562,7 +561,10 @@ export function avalonFormCommand(
 /** One value changed where it stands, in a row or on a record. */
 export function avalonCellCommand(
   row: AvalonEngineRow,
-  column: AvalonEngineColumn,
+  column: AvalonEngineColumn & {
+    readonly currency?: string | undefined;
+    readonly signed?: boolean | undefined;
+  },
   value: AvalonDraftValue,
   context: AvalonFormContext = {},
 ): AvalonFormResult {

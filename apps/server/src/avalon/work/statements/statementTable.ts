@@ -3,9 +3,9 @@ import * as Schema from "effect/Schema";
 import {
   AVALON_CURRENCY_CODES,
   AVALON_MONEY_MARK,
-  AVALON_SPOKEN_CURRENCIES,
-  avalonMarkedCurrency,
+  avalonWrittenWith,
   avalonFigure,
+  avalonScaleMinor,
 } from "@t3tools/contracts";
 import { addDays } from "../../dayText.ts";
 import { currencyDigits, formatMoney, isCurrency } from "../money.ts";
@@ -322,10 +322,9 @@ export const parseAmount = (
   if (found?.groups === undefined) return undefined;
   const { pre, sign, num, post, mark } = found.groups;
   const [whole, fraction = ""] = num!.replace(/,/g, "").split(".");
-  if (fraction.length > digits && !/^0*$/.test(fraction.slice(digits))) return undefined;
-  const minor =
-    Number(whole) * 10 ** digits + Number(fraction.slice(0, digits).padEnd(digits, "0") || "0");
-  if (!Number.isSafeInteger(minor)) return undefined;
+  const scaled = avalonScaleMinor(whole!, fraction, digits);
+  if (!("minor" in scaled)) return undefined;
+  const { minor } = scaled;
   const marker = mark === undefined ? null : /^c/i.test(mark) ? "credit" : "debit";
   const positive = pre === "+" || sign === "+";
   const negative = pre === "-" || pre === "(" || sign === "-" || post === "-" || post === ")";
@@ -354,17 +353,10 @@ const isHeaderLine = (line: string) =>
   /narration|description|particular|detail/i.test(line) &&
   /withdrawal|debit|deposit|credit|amount/i.test(line);
 
-const UNAMBIGUOUS: ReadonlyArray<readonly [RegExp, string]> = [
-  // oxlint-disable-next-line t3code/avalon-one-format -- the rupee sign names the rupee, whatever the home.
-  [/₹/u, "INR"],
-  [/€/u, "EUR"],
-  [/£/u, "GBP"],
-  [/R\$/u, "BRL"],
-  [/₩/u, "KRW"],
-  [/₪/u, "ILS"],
-  [/₱/u, "PHP"],
-  [/₫/u, "VND"],
-];
+const UNAMBIGUOUS = new RegExp(
+  `R\\$|(?![$¥￥])${AVALON_MONEY_MARK}|(?<!\\p{L})(?:rupees?|zł|kč)(?!\\p{L})`,
+  "giu",
+);
 /** Symbols more than one currency prints: evidence of the family, never of one of them. */
 const AMBIGUOUS: ReadonlyArray<readonly [RegExp, ReadonlyArray<string>]> = [
   [/(?<![A-Z])\$/u, ["USD", "SGD", "AUD", "CAD", "HKD", "NZD"]],
@@ -414,15 +406,14 @@ export const currencyIn = (
       const code = match.slice(1).find((one) => one !== undefined)!;
       if (isCurrency(code)) found.add(code);
     }
-    for (const [symbol, code] of UNAMBIGUOUS) if (symbol.test(line)) found.add(code);
-    // "Rs", "$" and "¥" are left to the lists here: many countries write them.
-    for (const [mark, code] of AVALON_SPOKEN_CURRENCIES)
-      for (const [said] of line.matchAll(mark)) if (!/^(?:rs|[¥￥])/iu.test(said)) found.add(code);
-    for (const [symbol, codes] of AMBIGUOUS)
-      if (symbol.test(line))
-        families.push(
-          avalonMarkedCurrency(codes[0]!, "$", home) === home ? [...codes, home] : codes,
-        );
+    for (const [mark] of line.matchAll(UNAMBIGUOUS)) {
+      const code = avalonWrittenWith(mark)?.values().next().value;
+      if (code) found.add(code);
+    }
+    for (const [symbol, codes] of AMBIGUOUS) {
+      const mark = symbol.exec(line)?.[0];
+      if (mark) families.push(avalonWrittenWith(mark)?.has(home) ? [...codes, home] : codes);
+    }
   }
   const fitting = families.filter((codes) => ![...found].some((code) => codes.includes(code)));
   if (found.size === 1 && fitting.length === 0) {
@@ -568,8 +559,8 @@ export const holdsLines = (lines: ReadonlyArray<Line>) => {
 const markIn = (text: string) => {
   for (const [code] of text.toUpperCase().matchAll(/(?<!\p{L})[A-Z]{3}(?!\p{L})/gu))
     if (isCurrency(code)) return code;
-  const known = UNAMBIGUOUS.find(([symbol]) => symbol.test(text))?.[1];
-  return known ?? /[$¥]/u.exec(text)?.[0];
+  const mark = text.match(UNAMBIGUOUS)?.[0];
+  return (mark && avalonWrittenWith(mark)?.values().next().value) ?? /[$¥]/u.exec(text)?.[0];
 };
 const FAMILY: Readonly<Record<string, ReadonlySet<string>>> = {
   $: new Set(AMBIGUOUS[0]![1]),

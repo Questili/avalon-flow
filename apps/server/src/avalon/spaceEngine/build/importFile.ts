@@ -93,7 +93,12 @@ export const readImportFile = Effect.fn("SpaceImport.file")(function* (
   if (table._tag === "password")
     return yield* invalid("This file has a password. Ask for a copy without one.");
   return {
-    source: { _tag: "paste", text: table.csv, name } satisfies ImportInput["source"],
+    source: {
+      _tag: "paste",
+      text: table.csv,
+      numberColumns: "numberColumns" in table ? table.numberColumns : undefined,
+      name,
+    } satisfies ImportInput["source"],
     from,
     ...("sheet" in table && table.sheet ? { sheet: table.sheet } : {}),
     ...("currency" in table && table.currency ? { normalized: true } : {}),

@@ -173,89 +173,69 @@ export const formatAvalonMoney = (
     : `${sign}${info.symbol}${grouped.replaceAll(",", marks.group)}${fraction.replace(".", marks.decimal)}`;
 };
 
-const escape = (text: string) => text.replace(/[$()*+.?[\\\]^{|}]/g, "\\$&");
-// Every symbol a currency is written with, plus the ways people type the common ones, longest
-// first so "A$" is read before "$" and "US$" before both.
-const NAMED: ReadonlyArray<readonly [RegExp, string]> = [
-  ...Object.entries(ROWS).flatMap(([code, row]) =>
-    row.symbol === undefined ? [] : [[row.symbol, code] as const],
-  ),
-  ["US$", "USD"] as const,
-]
-  .sort(([a], [b]) => b.length - a.length)
-  .map(([symbol, code]) => [new RegExp(`(?<!\\p{L})${escape(symbol)}`, "gu"), code] as const);
-/** Words and marks people write for a currency beside its code and its symbol. */
-export const AVALON_SPOKEN_CURRENCIES: ReadonlyArray<readonly [RegExp, string]> = [
-  [/\brs\.?(?=\s|\d|$)|\brupees?\b/giu, "INR"],
-  [/￥|円/gu, "JPY"],
-  [/元/gu, "CNY"],
-  [/(?<!\p{L})zł(?!\p{L})/giu, "PLN"],
-  [/(?<!\p{L})kč(?!\p{L})/giu, "CZK"],
-  [/₺/gu, "TRY"],
-  [/₴/gu, "UAH"],
-  [/₦/gu, "NGN"],
-  [/฿/gu, "THB"],
-  [/د\.إ\.?/gu, "AED"],
-  [/ر\.س\.?/gu, "SAR"],
-  [/د\.ك\.?/gu, "KWD"],
-];
-/** Currencies written with one mark: it means the one the amount would be in anyway, where that is among them. */
-const SHARED: Readonly<Record<string, ReadonlySet<string>>> = {
-  USD: words(
-    "ARS AUD BBD BMD BND BSD BZD CAD CLP COP CUP DOP FJD GYD HKD JMD KYD LRD MXN NAD NZD SBD SGD SRD TTD TWD UYU XCD",
-  ),
-  GBP: words("EGP FKP GIP LBP SDG SHP SSP SYP"),
-  JPY: words("CNY"),
-  CNY: words("TWD HKD MOP"),
-  INR: words("LKR MUR NPR PKR SCR"),
+const currencyMarks = new Map<string, ReadonlySet<string>>();
+const family = (marks: string, codes: string) => {
+  const currencies = words(codes);
+  for (const mark of marks.split("|")) currencyMarks.set(mark.toLowerCase(), currencies);
 };
-/** Marks that name one currency and no other. */
-const PLAIN_MARK = /^(?:US\$|円|\p{L}+[$¥])$/u;
-/** The currency a mark or word says, where the amount would else be in `fallback`. */
-export const avalonMarkedCurrency = (code: string, said: string, fallback: string): string =>
-  !PLAIN_MARK.test(said.trim()) && SHARED[code]?.has(fallback) === true ? fallback : code;
-let marks: Map<string, Set<string>> | undefined;
-const plainMark = (mark: string) => {
-  const bare = mark.replace(/\.$/u, "");
-  return bare.length > 1 ? bare.toLowerCase() : bare;
+const dollars =
+  "USD AUD BBD BMD BND BSD BZD CAD FJD GYD HKD JMD KYD LRD NAD NZD SBD SGD SRD TTD TWD XCD";
+family("$", dollars + " ARS CLP COP CUP DOP MXN UYU");
+family("dollar|dollars", dollars);
+family("peso|pesos", "ARS CLP COP CUP DOP MXN PHP UYU");
+family("dinar|dinars", "BHD DZD IQD JOD KWD LYD RSD TND");
+family("£|pound|pounds", "GBP EGP FKP GIP LBP SDG SHP SSP SYP");
+family("¥|￥", "JPY CNY");
+family("元", "CNY TWD HKD MOP");
+family("₩", "KRW KPW");
+family("Re|Rs|₨|रु|rupee|rupees", "INR LKR MUR NPR PKR SCR");
+family("US$|US dollar|US dollars", "USD");
+family("Canadian dollar|Canadian dollars", "CAD");
+family("Australian dollar|Australian dollars", "AUD");
+family("euro|euros", "EUR");
+family("₽", "RUB");
+family("円|yen", "JPY");
+family("yuan", "CNY");
+family("dirham|dirhams", "AED MAD");
+family("riyal|riyals", "SAR QAR YER");
+family("Fr|franc|francs", "CHF XAF XOF XPF BIF DJF GNF KMF RWF");
+family("zł", "PLN");
+family("kč", "CZK");
+family("₺", "TRY");
+family("₴", "UAH");
+family("₦", "NGN");
+family("฿", "THB");
+family("د.إ", "AED");
+family("ر.س", "SAR");
+family("د.ك", "KWD");
+family("RMB", "CNY");
+family("RM", "MYR");
+family("Rp", "IDR");
+family("Tk", "BDT");
+family("kr", "SEK NOK DKK ISK");
+family("C$", "CAD NIO");
+
+for (const [code, { symbol }] of Object.entries(ROWS))
+  if (symbol && !currencyMarks.has(symbol.toLowerCase())) family(symbol, code);
+
+export const avalonWrittenWith = (word: string, home = "") => {
+  if (isAvalonCurrency(word)) return new Set([word]);
+  const mark = word.trim().replace(/\.$/u, "").replace(/\s+/gu, " ").toLowerCase();
+  const codes = currencyMarks.get(mark);
+  return /^(?:re|rm|rp|tk|fr)$/u.test(mark) && !codes?.has(home) ? undefined : codes;
 };
-/** Every currency written with a mark or called by a name, by locale data: "$" and "pounds" are many. */
-export const avalonWrittenWith = (mark: string): ReadonlySet<string> | undefined => {
-  if (marks === undefined) {
-    marks = new Map();
-    const add = (said: string, currency: string) =>
-      marks!.set(plainMark(said), (marks!.get(plainMark(said)) ?? new Set()).add(currency));
-    for (const currency of AVALON_CURRENCY_CODES)
-      for (const currencyDisplay of ["narrowSymbol", "name"] as const) {
-        const format = new Intl.NumberFormat("en", {
-          style: "currency",
-          currency,
-          currencyDisplay,
-        });
-        for (const count of [1, 2]) {
-          const said = format.formatToParts(count).find((one) => one.type === "currency")?.value;
-          if (said === undefined) continue;
-          add(said, currency);
-          if (currencyDisplay === "name") add(said.split(" ").at(-1)!, currency);
-        }
-      }
-  }
-  return marks.get(plainMark(mark));
-};
-const MULTIPLIERS: ReadonlyArray<readonly [RegExp, bigint]> = [
-  [/\b(?:crores?|cr)\b/giu, 10_000_000n],
-  [/\b(?:lakhs?|lacs?|lakh)\b/giu, 100_000n],
-  [/\b(?:billions?|bn|mrd)\b/giu, 1_000_000_000n],
-  [/\b(?:millions?|mn|mio)\b/giu, 1_000_000n],
-  [/[億亿]/gu, 100_000_000n],
-  [/[万萬]/gu, 10_000n],
-  [/\b(?:thousand|k)\b|(?<=\d)k\b/giu, 1_000n],
-];
-// Read in an amount only, never when spotting money in a title, where "5 m" or "10L" is a size.
-const SHORT_MULTIPLIERS: ReadonlyArray<readonly [RegExp, bigint]> = [
-  [/(?<=\d\s?)m\b/giu, 1_000_000n],
-  [/(?<=\d\s?)l\b/giu, 100_000n],
-];
+
+const scales = new Map<string, bigint>();
+for (const [factor, names] of [
+  [1_000n, "k thousand"],
+  [10_000n, "万 萬"],
+  [100_000n, "l lakh lakhs lac lacs लाख"],
+  [1_000_000n, "m million millions mn mio"],
+  [10_000_000n, "crore crores"],
+  [100_000_000n, "億 亿"],
+  [1_000_000_000n, "billion billions bn mrd"],
+] as const)
+  for (const word of names.split(" ")) scales.set(word, factor);
 // A rough figure is still the figure: "~90k", "about 9 lakh".
 const ROUGHLY = /^(?:~|≈|about|around|approx\.?|approximately|roughly|nearly|almost)\s*/iu;
 
@@ -270,20 +250,39 @@ export const avalonLocalFigure = (canonical: string, locale?: string) =>
     ? canonical.replace(".", marksOf(locale)!.decimal)
     : canonical;
 
+/** Exact integer minor units from unsigned whole/fraction digit strings and scale factor. */
+export const avalonScaleMinor = (
+  whole: string,
+  fraction: string,
+  decimals: number,
+  multiplier = 1n,
+): { readonly minor: number } | { readonly reason: "precision" | "overflow" } => {
+  if (!/^\d+$/u.test(whole) || (fraction !== "" && !/^\d+$/u.test(fraction)))
+    return { reason: "overflow" };
+  const scaled = BigInt(whole + fraction) * multiplier * 10n ** BigInt(decimals);
+  const divisor = 10n ** BigInt(fraction.length);
+  if (scaled % divisor !== 0n) return { reason: "precision" };
+  const minor = scaled / divisor;
+  if (minor > BigInt(Number.MAX_SAFE_INTEGER)) return { reason: "overflow" };
+  return { minor: Number(minor) };
+};
+
 /** One unsigned figure, preserving all digits until the caller applies its own precision. */
 export const avalonFigure = (number: string, format: AvalonNumberFormat = {}) => {
+  const normalized = number.replace(/[\p{Zs}_]/gu, " ").replace(/’/gu, "'");
   const marks = marksOf(format.locale);
   const read = (decimal: string, group: string) => {
-    const [whole, fraction, extra] = number.split(decimal, 3);
+    const [whole, fraction, extra] = normalized.split(decimal, 3);
     if (!whole || extra !== undefined || (fraction !== undefined && !/^\d{1,18}$/u.test(fraction)))
       return undefined;
-    const digits = whole.replaceAll(group, "");
+    const altGroup = whole.match(/[ ']/u)?.[0] ?? group;
+    const digits = whole.replaceAll(altGroup, "");
     if (!/^\d{1,18}$/u.test(digits)) return undefined;
     if (
       whole !== digits &&
       (digits.startsWith("0") ||
         !(["western", "indian"] as const).some(
-          (style) => avalonGroupDigits(digits, style).replaceAll(",", group) === whole,
+          (style) => avalonGroupDigits(digits, style).replaceAll(",", altGroup) === whole,
         ))
     )
       return undefined;
@@ -291,93 +290,195 @@ export const avalonFigure = (number: string, format: AvalonNumberFormat = {}) =>
   };
   if (format.decimalMark !== undefined)
     return read(format.decimalMark, format.decimalMark === "." ? "," : ".");
-  const local = marks && read(marks.decimal, marks.group);
+  const local = marks && read(marks.decimal, marks.group === "\u00a0" ? " " : marks.group);
   if (local) return local;
   // A pasted value can use the other convention if it has only one valid reading.
   const standard = read(".", ",");
   const comma = read(",", ".");
-  if (marks && standard && comma && number !== standard.whole) return undefined;
+  if (marks && standard && comma && standard.whole !== comma.whole) return undefined;
   return standard ?? comma;
 };
 
-/**
- * A spoken or written amount in minor units: "4.2 lakh", "₹1,23,456.78", "$12.5", "1.5 crore",
- * "12k", "9L", "1.2m", "~90k", "about 90k", "JPY 1500", "-20", "1.234,56 EUR". The currency is the one the text names, else
- * `fallback`; naming two, a grouping that reads no one way, more decimals than the currency has,
- * or a figure past a safe integer is refused with why. Below zero is the caller's to take or not.
- */
+export interface AvalonMoneyOptions extends AvalonNumberFormat {
+  readonly fixed?: string | undefined;
+  readonly source?: "file" | "tool" | "bank" | undefined;
+}
+type Reading =
+  | { reason: "printed" | "inferred"; money: AvalonMoney }
+  | { reason?: "invalid" | "decimal" | "currency"; error: string };
+
+export const AVALON_FIGURE = /(?:(?<![Rr][Ss])[.,])?\d(?:[\d.,٫٬'’_\p{Zs}]*\d)?/u;
+const PART =
+  /(?:US|Canadian|Australian)[\p{Zs}\t]+dollars?\.?|\p{L}{1,3}\p{Sc}|\p{Sc}|[元円万萬億亿]|\p{L}\.\p{L}\.?|[\p{L}\p{M}]+\.?|[+−–—-]|\([\p{L}]+\)/giu;
+const credit = /^(?:credit|cr)$/iu;
+const negative = /^(?:dr|debit|od|overdrawn|overdraft|negative|minus|[-−–—])$/iu;
+const plain = (word: string) => word.replace(/^\(|\)$|\.$/gu, "");
+
+const sign = /[+−–—-]/u;
+const gap = String.raw`[\p{Zs}\t]*`;
+const LEFT = new RegExp(`(${sign.source}|(?<![\\p{L}\\p{M}])(?:${PART.source}))${gap}$`, "iu");
+const RIGHT = new RegExp(`^${gap}([万萬億亿]|(?:${PART.source})(?![\\p{L}\\p{M}]))`, "iu");
+/** The same vocabulary, without interpreting the words or choosing a currency. */
+export function avalonAmountSpan(text: string, start: number, end: number, home?: string) {
+  for (const direction of [LEFT, RIGHT]) {
+    for (let n = 0; n < 16; n++) {
+      const left = direction === LEFT;
+      const near = left ? text.slice(Math.max(0, start - 64), start) : text.slice(end, end + 64);
+      const hit = direction.exec(near);
+      if (!hit) break;
+      const token = plain(hit[1]!);
+      if (!left && token === "+") break;
+      if (
+        !/^(?:[+−–—-]|cents?|paise|pence|mil|paisa)$/u.test(token) &&
+        !credit.test(token) &&
+        !negative.test(token) &&
+        !scales.has(token.toLowerCase()) &&
+        !moneyWord.test(token) &&
+        !/\p{Sc}/u.test(token) &&
+        !avalonWrittenWith(token, home)
+      )
+        break;
+      if (left) start -= hit[0].length;
+      else end += hit[0].length;
+    }
+  }
+  const before = /\(\p{Zs}*$/u.exec(text.slice(Math.max(0, start - 64), start));
+  end += /^\p{Zs}*\/-/u.exec(text.slice(end, end + 64))?.[0].length ?? 0;
+  const after = /^\p{Zs}*\)/u.exec(text.slice(end, end + 64));
+  if (before && after) return { start: start - before[0].length, end: end + after[0].length };
+  return { start, end };
+}
+
+/** One bounded amount. A fixed currency is a constraint, not a suggestion. */
 export const parseAvalonMoney = (
   text: string,
   fallback: string,
-  format: AvalonNumberFormat = {},
-): { readonly money: AvalonMoney } | { readonly error: string; readonly ambiguous?: true } => {
-  let rest = text.trim().replace(/\/-$/u, "").replace(ROUGHLY, "");
-  const named = new Set<string>();
-  for (const [pattern, code] of [...NAMED, ...AVALON_SPOKEN_CURRENCIES])
-    rest = rest.replace(pattern, (said) => {
-      named.add(avalonMarkedCurrency(code, said, fallback));
-      return " ";
-    });
-  rest = rest.replace(/\b[A-Za-z]{3}\b/gu, (word) => {
-    const code = word.toUpperCase();
-    if (!isAvalonCurrency(code)) return word;
-    named.add(code);
-    return " ";
-  });
-  let multiplier = 1n;
-  for (const [pattern, factor] of [...MULTIPLIERS, ...SHORT_MULTIPLIERS])
-    rest = rest.replace(pattern, () => {
-      multiplier *= factor;
-      return " ";
-    });
-  const signed = rest.replace(/[\s_]|(?<=\d)['’](?=\d{3}(?!\d))/gu, "");
-  const negative = /^[-\u2212]/u.test(signed);
-  const number = negative ? signed.slice(1) : signed;
+  format: AvalonMoneyOptions = {},
+): Reading => {
   const quoted = text.slice(0, 40);
-  if (named.size > 1) return { error: `${quoted} names two currencies. Give one amount.` };
-  const currency = named.values().next().value ?? fallback;
-  if (!isAvalonCurrency(currency))
-    return { error: `${currency.slice(0, 10)} is not a currency code such as USD.` };
+  const invalid: Reading = {
+    reason: "invalid",
+    error: quoted + " is not an amount. Give a number such as 4200, 4,200.50 or 12k.",
+  };
+  if (text.length > 200) return invalid;
+  const raw = text
+    .trim()
+    .replace(/(\d)\.$/u, "$1")
+    .replace(/\s+only$/iu, "")
+    .replace(/^'\s*/u, "")
+    .replace(ROUGHLY, "");
+  const bracket = /^([^\d()]*)\(([^()]*\d[^()]*)\)([^\d()]*)$/u.exec(raw);
+  const body = (bracket ? bracket[1]! + bracket[2]! + bracket[3]! : raw).replace(/\s*\/-\s*$/u, "");
+  const hit = AVALON_FIGURE.exec(body);
+  if (!hit) return invalid;
+  let minus = Boolean(bracket);
+  let signed = minus;
+  let multiplier = 1n;
+  let codes: string[] | undefined;
+  const unit = format.fixed ?? fallback;
+  let usual: string | undefined;
+  const conflict: Reading = {
+    error: format.fixed
+      ? "This is kept in " + format.fixed + "."
+      : quoted + " names two currencies. Give one amount.",
+  };
+  const before = body.slice(0, hit.index);
+  const after = body.slice(hit.index + hit[0].length);
+  if (/\d/u.test(after)) return { error: "Write the whole amount as one number." };
+  for (const [i, part] of [before, after].entries()) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    if (trimmed.replace(PART, "").trim()) return invalid;
+    for (const token of trimmed.match(PART) ?? []) {
+      const word = plain(token);
+      const factor = i === 1 && scales.get(word.toLowerCase());
+      if (factor) {
+        if (factor <= multiplier) return invalid;
+        multiplier *= factor;
+        continue;
+      }
+      if (/^cr$/iu.test(word) && format.source !== "bank")
+        return {
+          error: '"Cr" can mean crore or credit. Write "' + hit[0] + ' crore" or the full amount.',
+        };
+      if (word === "+" || negative.test(word) || credit.test(word)) {
+        if (signed) return { error: "Give one sign for the amount." };
+        signed = true;
+        minus = negative.test(word);
+        continue;
+      }
+      const candidates = avalonWrittenWith(word.toUpperCase(), unit);
+      if (!candidates) return invalid;
+      if (/^(?:[£元₩₨]|rs|रु)$/iu.test(word) || (!format.source && /^[$¥￥]$/u.test(word)))
+        usual = candidates.values().next().value;
+      codes = codes ? codes.filter((c) => candidates.has(c)) : [...candidates];
+      if (!codes.length || (format.fixed && !codes.includes(format.fixed))) return conflict;
+    }
+  }
+  const currency = !codes || codes.includes(unit) ? unit : codes.length === 1 ? codes[0] : usual;
+  if (!currency || !isAvalonCurrency(currency))
+    return { reason: "currency", error: "Give the currency code with the amount." };
   const { decimals, grouping } = avalonCurrency(currency);
+  const number = hit[0].replace(/^([.,])/u, "0$1");
+  const single = /^[1-9]\d{0,2}([.,])\d{3}$/u.exec(number)?.[1];
+  if (single && !format.decimalMark) {
+    const marks = marksOf(format.locale);
+    const fractionFits = decimals === 3 || multiplier !== 1n;
+    if (decimals === 3 && (marks?.decimal === "٫" || (format.source && single === "."))) {
+      format = { ...format, decimalMark: "." };
+    } else if (
+      marks
+        ? single !== marks.group && (single !== marks.decimal || !fractionFits)
+        : single === "." || fractionFits
+    ) {
+      const whole = Number(number.replace(single, "")) * Number(multiplier) * (minus ? -1 : 1);
+      const fraction = whole / 1000;
+      return {
+        reason: "decimal",
+        error:
+          fractionFits || whole % 10 ** (3 - decimals) === 0
+            ? `"${quoted}" can be read two ways. Type ${whole} or ${fraction}${String(fraction) === quoted ? "0" : ""}.`
+            : `"${quoted}" has too many decimal places. Did you mean ${whole}?`,
+      };
+    }
+  }
+  const found =
+    avalonFigure(number, format) ??
+    (format.decimalMark && /^\d+[.,]\d{1,2}$/u.test(number) ? avalonFigure(number) : undefined);
   if (
-    !format.locale &&
-    !format.decimalMark &&
-    /^[1-9]\d{0,2}[.,]\d{3}$/u.test(number) &&
-    (number.includes(".") || decimals === 3)
-  )
-    return {
-      ambiguous: true,
-      error: `${quoted} can be read two ways. Enter the amount without grouping or specify the decimal separator.`,
-    };
-  const found = avalonFigure(number, format);
-  if (
-    found === undefined ||
-    (decimals === 0 && found.fraction && number.includes(",") && !number.includes("."))
+    !found ||
+    (decimals === 0 &&
+      found.fraction &&
+      multiplier === 1n &&
+      number.includes(",") &&
+      !number.includes("."))
   ) {
     const digits = number.replace(/[,.]/gu, "");
-    if (/^\d{1,18}$/u.test(digits) && digits !== number)
-      return {
-        error: `${quoted} is not an amount. Write it as ${digits} or ${
-          decimals > 0 && digits.length > decimals
-            ? `${digits.slice(0, -decimals)}.${digits.slice(-decimals)}`
-            : avalonGroupDigits(digits, grouping)
-        }.`,
-      };
-    return { error: `${quoted} is not an amount. Give a number such as 4200, 4,200.50 or 12k.` };
-  }
-  const { fraction } = found;
-  const scaled = BigInt(found.whole + fraction) * multiplier * 10n ** BigInt(decimals);
-  const divisor = 10n ** BigInt(fraction.length);
-  if (scaled % divisor !== 0n)
+    if (!/^\d{1,18}$/u.test(digits) || digits === number) return invalid;
+    const example =
+      decimals > 0 && digits.length > decimals
+        ? digits.slice(0, -decimals) + "." + digits.slice(-decimals)
+        : avalonGroupDigits(digits, grouping);
     return {
-      error: `${quoted} has more decimals than ${currency} has; round it to ${decimals}.`,
+      reason: "invalid",
+      error: quoted + " is not an amount. Write it as " + digits + " or " + example + ".",
     };
-  const minor = scaled / divisor;
-  if (minor > BigInt(Number.MAX_SAFE_INTEGER))
-    return { error: `${quoted} is too large an amount.` };
-  return { money: { minor: Number(negative ? -minor : minor), currency } };
+  }
+  const scaled = avalonScaleMinor(found.whole, found.fraction, decimals, multiplier);
+  if ("reason" in scaled)
+    return {
+      error:
+        scaled.reason === "overflow"
+          ? quoted + " is too large an amount."
+          : decimals === 0
+            ? currency + " amounts must be whole numbers."
+            : "This takes up to " + decimals + " decimal places in " + currency + ".",
+    };
+  return {
+    reason: codes && (codes.length === 1 || usual) ? "printed" : "inferred",
+    money: { minor: minus && scaled.minor ? -scaled.minor : scaled.minor, currency },
+  };
 };
-
 /** RegExp source, for the "u" flag: a mark any currency is written with, before or after a figure. */
 export const AVALON_MONEY_MARK = String.raw`(?:\p{Sc}|円|元|د\.إ|ر\.س|د\.ك)`;
 /** RegExp source, for "iu": a word or code that says money. Codes that are also English words are out. */
@@ -387,6 +488,9 @@ export const AVALON_MONEY_WORD = `(?:${[
     (code) => !/^(?:ALL|AMD|ANG|BAM|BOB|COP|CUP|GEL|LAK|MAD|MOP|PEN|RON|SOS|TOP|TRY)$/.test(code),
   ),
 ].join("|")})`;
+
+// Keep even an unsupported currency word in a mail quote, so it cannot become local money.
+const moneyWord = new RegExp(`^${AVALON_MONEY_WORD}$`, "iu");
 
 const EDGES = /^[("'“‘[]+|[)"'”’\]:;,!?]+$|\.$/gu;
 /**
@@ -399,12 +503,14 @@ export const mentionsAvalonMoney = (text: string) => {
   const near = (word: string | undefined) =>
     word === undefined || (/^[a-z]{3}$/iu.test(word) && word !== word.toUpperCase()) ? "" : word;
   return words.some((word, index) => {
-    if (!/\d/u.test(word)) return false;
+    if (!/\d/u.test(word) || /^[a-z]\d/iu.test(word)) return false;
     const [before, after] = [near(words[index - 1]), near(words[index + 1])];
     return [`${before} ${word} ${after}`, `${before} ${word}`, `${word} ${after}`, word].some(
       (said) =>
-        "money" in parseAvalonMoney(said, "XXX") ||
-        (MULTIPLIERS.some(([pattern]) => said.search(pattern) >= 0) &&
+        "money" in parseAvalonMoney(said, "XXX", { decimalMark: "." }) ||
+        ([...said.matchAll(PART)].some(
+          ([part]) => !/^[ml]$/iu.test(part) && scales.has(part.toLowerCase()),
+        ) &&
           "money" in parseAvalonMoney(said, "USD")),
     );
   });

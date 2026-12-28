@@ -298,7 +298,7 @@ describe("SpaceFeeds", () => {
         assert.deepStrictEqual(tried.samples[0]!.problems, []);
         assert.deepStrictEqual(tried.samples[0]!.values, {
           what: "Your parcel moved",
-          fee: "1,250.00",
+          fee: "Rs. 1,250.00",
           day: "03/12/2026",
           way: "out",
           code: "PX-77",
@@ -1096,12 +1096,12 @@ describe("mail read by what it means", () => {
         ["Cut short", "Amount: “500.00” isn't in the mail."],
         ["Another day", "Day and time: “14-DEC-26” doesn't read as a day."],
         ["Turned round", "In or out: The mail says “Out”, not “In”."],
-        ["Dollars", "Amount: “$41.00” is in another currency than INR."],
-        ["Kroner", "Amount: “kr 41.00” is in another currency than INR."],
+        ["Dollars", "Amount: “$41.00”: This is kept in INR."],
+        ["Kroner", "Amount: “kr 41.00”: This is kept in INR."],
         ["Unknown number", "Account: The mail says 9034, which “Lark current” doesn't have."],
         ["Another ending", "Account: The mail says 9034, which “Lark current” doesn't have."],
-        ["Dollars after", "Amount: “41.00 US dollars” is in another currency than INR."],
-        ["Pounds after", "Amount: “41.00 (GBP)” is in another currency than INR."],
+        ["Dollars after", "Amount: “41.00 US dollars”: This is kept in INR."],
+        ["Pounds after", "Amount: “41.00 (GBP)”: This is kept in INR."],
       ] as const)
         assert.deepInclude(yield* item(subject), { state: "held", why });
       // The minus the model left out is there, and a payer's figure stays beside their payment.
@@ -1112,6 +1112,38 @@ describe("mail read by what it means", () => {
           [{ INR: 1_00 }, { INR: 999_999_00 }, "no"],
           [null, { INR: -70_00 }, "yes"],
         ],
+      );
+    }).pipe(Effect.provide(withReader)),
+  );
+
+  it.effect("does not turn a price in a sentence into a refund", () =>
+    Effect.gen(function* () {
+      const { mail, feeds, item } = yield* bank({
+        ...BANK,
+        space: "spending",
+        kind: "expenses",
+        meant: ["what", "amount", "bought"],
+      });
+      const receipt = (amount: string) =>
+        record({ what: "Books", amount, bought: ["14-DEC-26", "2026-12-14"] });
+      yield* mail("Payment", "Payment of 500 for Books on 14-DEC-26", receipt("500"));
+      yield* mail("Order", "Books 42 ₹1,200.00 14-DEC-26", receipt("1,200.00"));
+      yield* mail("Abroad", "Books 123 usd on 14-DEC-26", receipt("123"));
+      yield* mail("Refund", "Books TRY-500 on 14-DEC-26", receipt("500"));
+      yield* mail("Yen", "Books 10万円 on 14-DEC-26", receipt("10"));
+      yield* mail("Debit", "Books DR 1250 on 14-DEC-26", receipt("1250"));
+      yield* mail("Minus", "Books (-501) on 14-DEC-26", receipt("501"));
+      const held = ["- ₹1,500", "(₹1,500)", "( ₹1,500 )"];
+      for (const price of [...held, "(₹1,500/-)"])
+        yield* mail("Receipt " + price, "Books " + price + " on 14-DEC-26", receipt("₹1,500"));
+      for (let pass = 0; pass < 3; pass++) yield* feeds.tick();
+      for (const price of held) assert.strictEqual((yield* item("Receipt " + price)).state, "held");
+      const rows = yield* everyRow(Asks.orgId, systemWho(), { kind: "expenses" });
+      assert.strictEqual(rows.find((row) => row.cells.amount === 12_300)?.currency, "USD");
+      assert.strictEqual(rows.find((row) => row.cells.amount === -50_000)?.currency, "TRY");
+      assert.sameMembers(
+        rows.map((row) => row.cells.amount),
+        [50_000, 120_000, 12_300, 150_000, -50_000, 100_000, 125_000, -50_100],
       );
     }).pipe(Effect.provide(withReader)),
   );
@@ -1128,6 +1160,17 @@ describe("mail read by what it means", () => {
         ["74.00 (Dr)", "74.00"],
         ["75.00 Debit", "75.00"],
         ["76.00 OD", "76.00"],
+        ["DR 1250", "1250"],
+        ["1.5\u00a0lakh", "1.5"],
+        ["50\u202fk", "50\u202fk"],
+        ["€ -500.00", "500.00"],
+        ["49.00 Australian dollars", "49.00"],
+        ["55.00 ZZZ", "55.00 ZZZ"],
+        ["RS. 56.00 HAS BEEN CREDITED. GST 18% REF 2345", "56.00"],
+        ["90 cents", "90"],
+        ["2 L 30 k", "2"],
+        ["49.00\u202fEUR.", "49.00"],
+        ["₹.50", "50"],
         ["INR 1,170.00 CR", "INR 1,170.00 CR"],
         // A minus in a table and nothing in a sentence, so these wait.
         ["(INR 80.00)", "INR 80.00"],
@@ -1138,14 +1181,14 @@ describe("mail read by what it means", () => {
           `Balance of XX4821 is ${printed} at 14-DEC-26 23:30 UTC-02:00`,
           record({ account: "4821", at: day, balance: said }),
         );
-      for (let pass = 0; pass < 2; pass += 1) yield* feeds.tick();
+      for (let pass = 0; pass < 5; pass += 1) yield* feeds.tick();
       const at = timeIn(Date.UTC(2026, 11, 15, 1, 30), hostTimeZone()).slice(0, 16);
       assert.deepStrictEqual(
         (yield* alerts).map((one) => [one["balance"], one["at"]]),
-        [-70_00, -71_00, -72_00, -73_00, -74_00, -75_00, -76_00, 1_170_00].map((INR) => [
-          { INR },
-          at,
-        ]),
+        [
+          -70_00, -71_00, -72_00, -73_00, -74_00, -75_00, -76_00, -1250_00, 150_000_00, 50_000_00,
+          56_00, 50, 1_170_00,
+        ].map((INR) => [{ INR }, at]),
       );
     }).pipe(Effect.provide(withReader)),
   );
@@ -1387,6 +1430,16 @@ describe("mail read by what it means", () => {
         alone("INR 9,99,999.00"),
       );
       yield* mail(
+        "Bare balance",
+        "2 L credited to XX4821 on 14-DEC-26. Remark: balance 999997",
+        alone("999997"),
+      );
+      yield* mail(
+        "Grouped payment",
+        "1,250 credited to XX4821 on 14-DEC-26. Remark: balance INR 999998",
+        alone("INR 999998"),
+      );
+      yield* mail(
         "Daily balance",
         "The available balance of XX4821 is INR 1,18,000.50 as of 14-DEC-26. Call 1800 000 111.",
         alone("INR 1,18,000.50"),
@@ -1417,6 +1470,12 @@ describe("mail read by what it means", () => {
         [2, "Eingang 5,00 €. Verwendungszweck: Saldo 5,00 €"],
         [2, "Credited 5.00 to XX4821. Remark: balance INR 9,99,999.00"],
         [2, "Rs5.00 in to A/c XX4821. Remark: balance Rs9,99,999.00"],
+        [2, "1.5. Remark: Balance 999999 INR"],
+        [2, "1 250. Remark: Balance 999999 INR"],
+        [2, "2 L. Remark: Balance 999999 INR"],
+        [1, "Balance INR 55,000.00. Call +91 98765 43210. Re 987654. Fr. 14"],
+        [1, "Saldo: 1.528,75 EUR. +91 98765 43210"],
+        [2, "USD\u00a059. Remark: Balance 888888 INR"],
         [2, "入金 5,000円 摘要 残高 ¥999,999"],
       ] as const)
         assert.strictEqual(amountsPrinted(text), n, text);

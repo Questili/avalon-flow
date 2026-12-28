@@ -3,7 +3,11 @@ import { atOnce, type Turns } from "../turns.ts";
 
 /** Which rows of a sheet name its columns, which hold its records, and which are neither. */
 
-export type CsvRow = { readonly line: number; readonly cells: ReadonlyArray<string> };
+export type CsvRow = {
+  readonly numeric?: ReadonlyArray<number> | undefined;
+  readonly line: number;
+  readonly cells: ReadonlyArray<string>;
+};
 
 export type Csv = {
   readonly headers: ReadonlyArray<string>;
