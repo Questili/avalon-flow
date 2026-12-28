@@ -393,7 +393,7 @@ export type PdfText =
  * Total characters kept across pages for mail, chat and Files: fits a real 300-page document
  * (~2,150 chars/page) while keeping `guardMailText` under ~90 ms even on worst-case text.
  */
-export const PDF_TEXT_CHARS = 650_000;
+const PDF_TEXT_CHARS = 650_000;
 /** Runs only in the reader process: everyone else calls `readPdfText`. */
 export const readPdfPages = async (
   bytes: Uint8Array,
