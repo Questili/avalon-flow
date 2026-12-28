@@ -131,11 +131,7 @@ export class ScopedMemoryStore extends Context.Service<
         readonly expectedSha256?: string | null;
       },
     ) => Effect.Effect<MemoryWriteResult, StoreError>;
-    /**
-     * Writes multiple slots under one outer `withBlobRefGuard` followed by one `sql.withTransaction`,
-     * preserving the strict lock order (`withBlobRefGuard` -> `sql.withTransaction`) against
-     * `collectBlobGarbage`.
-     */
+    /** Keeps the whole batch under one blob guard and commits its rows together. */
     readonly writeBatch: <A = void, E = never>(
       items: ReadonlyArray<MemoryBatchWriteItem>,
       options: {

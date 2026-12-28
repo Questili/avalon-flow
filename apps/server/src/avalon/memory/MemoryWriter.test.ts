@@ -23,7 +23,7 @@ import * as AvalonChatRepository from "../chat/AvalonChatRepository.ts";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 import { leaverChatOwn } from "../people/leaver.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
-import { collectBlobGarbage } from "../storage/BlobRefs.ts";
+import { collectBlobGarbage, withBlobRefGuard } from "../storage/BlobRefs.ts";
 import * as BlobStore from "../storage/BlobStore.ts";
 import * as ScopedMarkdownMemory from "../storage/ScopedMarkdownMemory.ts";
 import * as ScopedMemoryStore from "../storage/ScopedMemoryStore.ts";
@@ -814,6 +814,11 @@ it.effect("multi-file writeFilesToScope racing collectBlobGarbage never deadlock
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.provideService(BlobStore.BlobStore, blobs),
       );
+      const orphan = yield* blobs.put(new TextEncoder().encode("busy batch"));
+      yield* withBlobRefGuard(gc);
+      expect(yield* blobs.has(orphan.sha256)).toBe(true);
+      yield* gc;
+      expect(yield* blobs.has(orphan.sha256)).toBe(false);
       const commits = Array.from({ length: 8 }, (_, round) =>
         Effect.gen(function* () {
           const wakeupId = `w-gc-${round}`;
