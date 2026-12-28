@@ -273,7 +273,7 @@ const toldOf = Effect.fn("SpaceFeeds.toldOf")(function* (
       AND i.record_id IN ${sql.in(records)}`;
 });
 
-export const statementRecords = Effect.fn("SpaceFeeds.statementRecords")(function* (
+const statementRecords = Effect.fn("SpaceFeeds.statementRecords")(function* (
   orgId: AvalonOrgId,
   person: string,
   ids: readonly string[],
@@ -284,6 +284,44 @@ export const statementRecords = Effect.fn("SpaceFeeds.statementRecords")(functio
       isStatementFeed(row.feedId) ? [row.record] : [],
     ),
   );
+});
+
+/** Posted personal-statement records in `near` that match a bill, sharing `likeness` and `isWorth`. */
+export const matchingStatementBills = Effect.fn("SpaceFeeds.matchingStatementBills")(function* (
+  orgId: AvalonOrgId,
+  near: ReadonlyArray<BillNear>,
+  vendor: string,
+  day: string,
+  money: Money,
+  paidBy?: string,
+) {
+  const [from, to] = [addDays(day, -DAYS), addDays(day, POSTED)];
+  const base = { title: vendor, vendor, ...money, payer: paidBy ?? null, days: [day] };
+  const candidates = near.flatMap((one) => {
+    const { payer: person, day: d, minor, currency } = one;
+    if (!person || minor === null || !currency || !d || d < from || d > to) return [];
+    const posted: Charge = { person, shop: one.vendor ?? one.title, day: d, minor, currency };
+    const like = likeness(posted, { recordId: one.recordId, ...base });
+    return like?.isAlike ? [{ one, posted, isSameMoney: like.isSameMoney }] : [];
+  });
+  const matched = new Set<string>();
+  if (!candidates.length) return matched;
+  const isWorth = makeWorth();
+  for (const [payer, rows] of Map.groupBy(candidates, (r) => r.one.payer!)) {
+    yield* syncOwnFeedItems(orgId, payer, day);
+    const postedIds = yield* statementRecords(
+      orgId,
+      payer,
+      rows.map((r) => r.one.recordId),
+    );
+    for (const { one, posted, isSameMoney } of rows)
+      if (
+        postedIds.has(one.recordId) &&
+        (isSameMoney || (yield* isWorth(posted, money, posted.day)) !== false)
+      )
+        matched.add(one.recordId);
+  }
+  return matched;
 });
 
 /** How far an amount may be from a last one, each currency by itself: rates and plans move a bit. */
@@ -507,6 +545,7 @@ export const syncOwnFeedItems = Effect.fn("SpaceFeeds.syncOwnFeedItems")(functio
 });
 /** A statement gives the day a charge was posted, some days after it was made. */
 const POSTED = 5;
+export const STATEMENT_WINDOW = { before: DAYS, after: POSTED } as const;
 /** And seldom as late as this, when only its person can tell that it is the one. */
 const LATE = 10;
 /** What a person picked from a statement is kept beside their senders, and read by nothing. */

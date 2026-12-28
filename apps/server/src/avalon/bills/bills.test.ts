@@ -80,6 +80,7 @@ import {
   at,
   NOW,
   as,
+  fileLayer,
   layer,
   upload,
   seed,
@@ -4182,5 +4183,449 @@ describe("bills in bulk", () => {
         { bill: "B1", result: "B1 saved as not read cleanly." },
       );
     }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "matches posted personal statement records in reverse across currency, posting window (-3..+5), vendor variant, and teammate payer while preserving Add anyway",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const store = yield* SpaceRecords.SpaceRecords;
+        // Seed ECB reference rates: 1 EUR = 1.08 USD, 1 EUR = 90 INR ($24 USD ≈ ₹2,000 INR).
+        yield* sql`INSERT INTO avalon_reference_rates (source, day, currency, per_eur, fetched_at)
+          VALUES ('ECB', '2026-11-12', 'EUR', '1', ${at}),
+                 ('ECB', '2026-11-12', 'USD', '1.08', ${at}),
+                 ('ECB', '2026-11-12', 'INR', '90', ${at})`;
+
+        // Create a posted personal statement expense paid by teammate zoya in INR (card currency),
+        // posted 2 days BEFORE the receipt date (2026-11-10 vs 2026-11-12) under "FIGMA* MONTHLY".
+        const stmtOutcome = yield* store.act(orgId, yield* ownerWho, {
+          requestId: "seed-stmt-zoya",
+          via: "own",
+          commands: [
+            {
+              do: "add",
+              kind: "expenses",
+              with: {
+                what: "FIGMA* MONTHLY",
+                vendor: "FIGMA* MONTHLY",
+                currency: "INR",
+                amount: { minor: 205_000, currency: "INR" },
+                bought: "2026-11-10",
+                funded_by: zoya,
+                payback: "owed",
+              },
+            },
+          ],
+        });
+        assert.isTrue("ok" in stmtOutcome);
+        const stmtRecordId = "ok" in stmtOutcome ? stmtOutcome.wrote[0]!.id : "";
+        yield* sql`INSERT INTO avalon_engine_feeds (org_id, feed_id, space, address, plan_json,
+            state, created_by, created_at, updated_at, person_id)
+          VALUES (${orgId}, 'lines_zoya', 'spending', 'statement', '{}', 'on', ${zoya}, 1, 1, ${zoya})`;
+        yield* sql`INSERT INTO avalon_engine_feed_items (org_id, feed_id, item_id, connection_id,
+            message_ref, subject, received_at, state, record_id, next_at, done_at, done_by,
+            shop, minor, currency, day)
+          VALUES (${orgId}, 'lines_zoya', 'line_1', 'statement', 'statement', 'FIGMA* MONTHLY',
+            1, 'made', ${stmtRecordId}, 1, 1, ${zoya}, 'FIGMA* MONTHLY', 205000, 'INR', '2026-11-10')`;
+
+        // Owner rhea uploads Figma, Inc. USD $24.00 receipt dated 2026-11-12 (no explicit paidBy).
+        const added = yield* Bills.add(
+          as(rhea),
+          {
+            orgId,
+            attachments: [yield* upload("figma-usd.png", "figma usd receipt")],
+            clientRequestId: "add-figma-usd",
+          },
+          TEST_UPLOAD_OWNER,
+        );
+        const { wakeupId } = yield* claimTurn(1);
+        const answered = yield* Bills.answer(
+          { orgId, agentId: finance, wakeupId },
+          {
+            bill: "B1",
+            readable: true,
+            read: {
+              vendor: "Figma, Inc.",
+              date: "2026-11-12",
+              amount: "24.00",
+              currency: "USD",
+              paymentStatus: "paid",
+            },
+          },
+        );
+        yield* endTurn(wakeupId);
+        assert.include(answered.result, "looks like an expense already recorded");
+        const listed = yield* Bills.list(as(rhea), { orgId, batchId: added.batchId });
+        assert.strictEqual(listed.bills[0]!.state, "duplicate");
+        assert.strictEqual(listed.bills[0]!.duplicateOf?.key, stmtRecordId);
+
+        // Add anyway still lets a genuine second payment through.
+        const forced = yield* Bills.addAnyway(as(rhea), {
+          orgId,
+          sha256: listed.bills[0]!.sha256,
+          clientRequestId: "add-anyway-figma-2",
+        });
+        assert.isDefined(forced.expense);
+        assert.lengthOf(yield* spaceExpenses(), 2);
+
+        // Clean bill read BEFORE statement is imported -> statement imported -> keepRead rechecks and flags duplicate!
+        const beforeStmt = yield* Bills.add(
+          as(rhea),
+          {
+            orgId,
+            attachments: [yield* upload("notion-usd.png", "notion usd receipt")],
+            clientRequestId: "add-notion-usd",
+          },
+          TEST_UPLOAD_OWNER,
+        );
+        const { wakeupId: w2 } = yield* claimTurn(2);
+        yield* Bills.answer(
+          { orgId, agentId: finance, wakeupId: w2 },
+          {
+            bill: "B1",
+            readable: true,
+            read: {
+              vendor: "Notion Labs, Inc.",
+              date: "2026-11-12",
+              amount: "24.00",
+              currency: "USD",
+              paymentStatus: "paid",
+            },
+          },
+        );
+        yield* endTurn(w2);
+        // Now zoya imports her statement line posted 3 days later (2026-11-15) in INR.
+        const stmt2 = yield* store.act(orgId, yield* ownerWho, {
+          requestId: "seed-stmt-zoya-2",
+          via: "own",
+          commands: [
+            {
+              do: "add",
+              kind: "expenses",
+              with: {
+                what: "NOTION* WORKSPACE",
+                vendor: "NOTION* WORKSPACE",
+                currency: "INR",
+                amount: { minor: 202_000, currency: "INR" },
+                bought: "2026-11-15",
+                funded_by: zoya,
+                payback: "owed",
+              },
+            },
+          ],
+        });
+        assert.isTrue("ok" in stmt2);
+        const stmt2Id = "ok" in stmt2 ? stmt2.wrote[0]!.id : "";
+        yield* sql`INSERT INTO avalon_engine_feed_items (org_id, feed_id, item_id, connection_id,
+            message_ref, subject, received_at, state, record_id, next_at, done_at, done_by,
+            shop, minor, currency, day)
+          VALUES (${orgId}, 'lines_zoya', 'line_2', 'statement', 'statement', 'NOTION* WORKSPACE',
+            2, 'made', ${stmt2Id}, 2, 2, ${zoya}, 'NOTION* WORKSPACE', 202000, 'INR', '2026-11-15')`;
+        const kept = yield* Bills.keepRead(as(rhea), {
+          orgId,
+          batchId: beforeStmt.batchId,
+          clientRequestId: "keep-notion-after-stmt",
+        });
+        assert.deepStrictEqual(kept.kept, []);
+        assert.lengthOf(kept.skipped, 1);
+        const notionListed = yield* Bills.list(as(rhea), { orgId, batchId: beforeStmt.batchId });
+        assert.strictEqual(notionListed.bills[0]!.state, "duplicate");
+        assert.strictEqual(notionListed.bills[0]!.duplicateOf?.key, stmt2Id);
+
+        // Explicit different payer (rhea) does NOT match zoya's statement record, while keepEntered still catches a matching statement.
+        const explicitPayer = yield* Bills.add(
+          as(rhea),
+          {
+            orgId,
+            attachments: [yield* upload("notion-rhea.png", "notion rhea receipt")],
+            clientRequestId: "add-notion-rhea",
+          },
+          TEST_UPLOAD_OWNER,
+        );
+        const { wakeupId: w3 } = yield* claimTurn(3);
+        const rheaBill = (yield* Bills.list(as(rhea), { orgId, batchId: explicitPayer.batchId }))
+          .bills[0]!;
+        yield* sql`UPDATE avalon_bill_reads SET said_json = ${JSON.stringify({
+          values: { paidBy: rhea },
+          by: { paidBy: rhea },
+        })} WHERE org_id = ${orgId} AND sha256 = ${rheaBill.sha256}`;
+        const rheaAnswered = yield* Bills.answer(
+          { orgId, agentId: finance, wakeupId: w3 },
+          {
+            bill: "B1",
+            readable: true,
+            read: {
+              vendor: "Notion Labs, Inc.",
+              date: "2026-11-12",
+              amount: "24.00",
+              currency: "USD",
+              paymentStatus: "paid",
+            },
+          },
+        );
+        yield* endTurn(w3);
+        assert.include(rheaAnswered.result, "saved; the owner keeps it.");
+
+        // Unreadable bill fixed via keepEntered is also checked against posted statements.
+        const manual = yield* Bills.add(
+          as(rhea),
+          {
+            orgId,
+            attachments: [yield* upload("notion-blur.png", "blurry notion")],
+            clientRequestId: "add-notion-blur",
+          },
+          TEST_UPLOAD_OWNER,
+        );
+        const { wakeupId: w4 } = yield* claimTurn(4);
+        yield* Bills.answer(
+          { orgId, agentId: finance, wakeupId: w4 },
+          { bill: "B1", readable: false, read: {}, cannotRead: "Blurred." },
+        );
+        yield* endTurn(w4);
+        const manualRow = (yield* Bills.list(as(rhea), { orgId, batchId: manual.batchId }))
+          .bills[0]!;
+        const entered = yield* Bills.keepEntered(as(rhea), {
+          orgId,
+          sha256: manualRow.sha256,
+          clientRequestId: "keep-entered-notion",
+          entered: {
+            vendor: "Notion Labs, Inc.",
+            date: "2026-11-12",
+            amount: "24.00",
+            currency: "USD",
+            paymentStatus: "paid",
+          },
+        });
+        assert.deepStrictEqual(entered, { duplicateOf: stmt2Id });
+
+        // Problem 11: explicit different payer does NOT match even on exact same vendor/date/amount.
+        const stmtExact = yield* store.act(orgId, yield* ownerWho, {
+          requestId: "seed-stmt-zoya-exact",
+          via: "own",
+          commands: [
+            {
+              do: "add",
+              kind: "expenses",
+              with: {
+                what: "Linear",
+                vendor: "Linear",
+                currency: "USD",
+                amount: { minor: 2400, currency: "USD" },
+                bought: "2026-11-12",
+                funded_by: zoya,
+                payback: "owed",
+              },
+            },
+          ],
+        });
+        assert.isTrue("ok" in stmtExact);
+        const stmtExactId = "ok" in stmtExact ? stmtExact.wrote[0]!.id : "";
+        yield* sql`INSERT INTO avalon_engine_feed_items (org_id, feed_id, item_id, connection_id,
+            message_ref, subject, received_at, state, record_id, next_at, done_at, done_by,
+            shop, minor, currency, day)
+          VALUES (${orgId}, 'lines_zoya', 'line_exact', 'statement', 'statement', 'Linear',
+            3, 'made', ${stmtExactId}, 3, 3, ${zoya}, 'Linear', 2400, 'USD', '2026-11-12')`;
+        const rheaExact = yield* Bills.add(
+          as(rhea),
+          {
+            orgId,
+            attachments: [yield* upload("linear-rhea-exact.png", "rhea exact linear")],
+            clientRequestId: "add-linear-rhea-exact",
+          },
+          TEST_UPLOAD_OWNER,
+        );
+        const { wakeupId: w5 } = yield* claimTurn(5);
+        const rheaExactBill = (yield* Bills.list(as(rhea), { orgId, batchId: rheaExact.batchId }))
+          .bills[0]!;
+        yield* sql`UPDATE avalon_bill_reads SET said_json = ${JSON.stringify({
+          values: { paidBy: rhea },
+          by: { paidBy: rhea },
+        })} WHERE org_id = ${orgId} AND sha256 = ${rheaExactBill.sha256}`;
+        const rheaExactAns = yield* Bills.answer(
+          { orgId, agentId: finance, wakeupId: w5 },
+          {
+            bill: "B1",
+            readable: true,
+            read: {
+              vendor: "Linear",
+              date: "2026-11-12",
+              amount: "24.00",
+              currency: "USD",
+              paymentStatus: "paid",
+            },
+          },
+        );
+        yield* endTurn(w5);
+        assert.include(rheaExactAns.result, "saved; the owner keeps it.");
+
+        // Problem 6: statement-only user voids, feed item shows Void., then restores -> bill 2 days off matches!
+        yield* sql`UPDATE avalon_engine_feed_items SET state = 'skipped', why = 'Void.'
+          WHERE org_id = ${orgId} AND feed_id = 'lines_zoya' AND item_id = 'line_exact'`;
+        const restoredBill = yield* Bills.add(
+          as(rhea),
+          {
+            orgId,
+            attachments: [yield* upload("linear-restored.png", "linear after restore")],
+            clientRequestId: "add-linear-restored",
+          },
+          TEST_UPLOAD_OWNER,
+        );
+        const { wakeupId: w6 } = yield* claimTurn(6);
+        const restoredAns = yield* Bills.answer(
+          { orgId, agentId: finance, wakeupId: w6 },
+          {
+            bill: "B1",
+            readable: true,
+            read: {
+              vendor: "Linear, Inc.",
+              date: "2026-11-10",
+              amount: "24.00",
+              currency: "USD",
+              paymentStatus: "paid",
+            },
+          },
+        );
+        yield* endTurn(w6);
+        assert.include(restoredAns.result, "looks like an expense already recorded");
+        assert.strictEqual(
+          (yield* Bills.list(as(rhea), { orgId, batchId: restoredBill.batchId })).bills[0]!
+            .duplicateOf?.key,
+          stmtExactId,
+        );
+
+        // Problem 10: posted statement day's rate (Dec 12: 92 INR/EUR, within 10% of ₹2,410 / $24) decides both ways,
+        // even when Dec 10's rate (90 INR/EUR) is >10% away!
+        yield* sql`INSERT OR REPLACE INTO avalon_reference_rates (source, day, currency, per_eur, fetched_at)
+          VALUES ('ECB', '2026-11-10', 'USD', '1', 1), ('ECB', '2026-11-10', 'INR', '90', 1),
+                 ('ECB', '2026-11-12', 'USD', '1', 1), ('ECB', '2026-11-12', 'INR', '92', 1)`;
+        const stmtFx = yield* store.act(orgId, yield* ownerWho, {
+          requestId: "seed-stmt-zoya-fx",
+          via: "own",
+          commands: [
+            {
+              do: "add",
+              kind: "expenses",
+              with: {
+                what: "VERCEL* PRO",
+                vendor: "VERCEL* PRO",
+                currency: "INR",
+                amount: { minor: 241_000, currency: "INR" },
+                bought: "2026-11-12",
+                funded_by: zoya,
+                payback: "owed",
+              },
+            },
+          ],
+        });
+        assert.isTrue("ok" in stmtFx);
+        const stmtFxId = "ok" in stmtFx ? stmtFx.wrote[0]!.id : "";
+        yield* sql`INSERT INTO avalon_engine_feed_items (org_id, feed_id, item_id, connection_id,
+            message_ref, subject, received_at, state, record_id, next_at, done_at, done_by,
+            shop, minor, currency, day)
+          VALUES (${orgId}, 'lines_zoya', 'line_fx', 'statement', 'statement', 'VERCEL* PRO',
+            4, 'made', ${stmtFxId}, 4, 4, ${zoya}, 'VERCEL* PRO', 241000, 'INR', '2026-11-12')`;
+        const fxBill = yield* Bills.add(
+          as(rhea),
+          {
+            orgId,
+            attachments: [yield* upload("vercel-fx.png", "vercel fx bill")],
+            clientRequestId: "add-vercel-fx",
+          },
+          TEST_UPLOAD_OWNER,
+        );
+        const { wakeupId: w7 } = yield* claimTurn(7);
+        const fxAns = yield* Bills.answer(
+          { orgId, agentId: finance, wakeupId: w7 },
+          {
+            bill: "B1",
+            readable: true,
+            read: {
+              vendor: "Vercel Inc.",
+              date: "2026-11-10",
+              amount: "24.00",
+              currency: "USD",
+              paymentStatus: "paid",
+            },
+          },
+        );
+        yield* endTurn(w7);
+        assert.include(fxAns.result, "looks like an expense already recorded");
+        assert.strictEqual(
+          (yield* Bills.list(as(rhea), { orgId, batchId: fxBill.batchId })).bills[0]!.duplicateOf
+            ?.key,
+          stmtFxId,
+        );
+
+        // Problem 6 (pass 4): an unpaid company bill (no payer yet) still flags a matching paid
+        // receipt with an explicit payer on the same vendor, date, and amount.
+        const unpaid25 = yield* Bills.add(
+          as(rhea),
+          {
+            orgId,
+            attachments: [yield* upload("unpaid-25.png", "unpaid 25")],
+            clientRequestId: "add-unpaid-25",
+          },
+          TEST_UPLOAD_OWNER,
+        );
+        const { wakeupId: w8 } = yield* claimTurn(8);
+        yield* Bills.answer(
+          { orgId, agentId: finance, wakeupId: w8 },
+          {
+            bill: "B1",
+            readable: true,
+            read: {
+              vendor: "Harbor Supply",
+              date: "2026-11-14",
+              amount: "25.00",
+              currency: "EUR",
+              paymentStatus: "unpaid",
+            },
+          },
+        );
+        yield* endTurn(w8);
+        const keptUnpaid25 = yield* Bills.keepRead(as(rhea), {
+          orgId,
+          batchId: unpaid25.batchId,
+          clientRequestId: "keep-unpaid-25",
+        });
+        assert.lengthOf(keptUnpaid25.kept, 1);
+        const paidByRhea25 = yield* Bills.add(
+          as(rhea),
+          {
+            orgId,
+            attachments: [yield* upload("paid-rhea-25.png", "paid rhea 25")],
+            clientRequestId: "add-paid-rhea-25",
+          },
+          TEST_UPLOAD_OWNER,
+        );
+        yield* sql`UPDATE avalon_bill_reads SET said_json = ${JSON.stringify({
+          values: { paidBy: rhea },
+          by: { paidBy: rhea },
+        })} WHERE org_id = ${orgId} AND batch_id = ${paidByRhea25.batchId}`;
+        const { wakeupId: w9 } = yield* claimTurn(9);
+        const ansPaid25 = yield* Bills.answer(
+          { orgId, agentId: finance, wakeupId: w9 },
+          {
+            bill: "B1",
+            readable: true,
+            read: {
+              vendor: "Harbor Supply",
+              date: "2026-11-14",
+              amount: "25.00",
+              currency: "EUR",
+              paymentStatus: "paid",
+            },
+          },
+        );
+        yield* endTurn(w9);
+        assert.include(ansPaid25.result, "looks like an expense already recorded");
+        assert.strictEqual(
+          (yield* Bills.list(as(rhea), { orgId, batchId: paidByRhea25.batchId })).bills[0]!
+            .duplicateOf?.key,
+          keptUnpaid25.kept[0]!,
+        );
+      }).pipe(Effect.provide(fileLayer)),
   );
 });

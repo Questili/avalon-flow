@@ -104,7 +104,7 @@ import { billReader } from "./billReader.ts";
 import { currencyDigits, dayIn, farAbove } from "../work/money.ts";
 import { fold } from "../work/nameMatch.ts";
 import { whoFor } from "../spaceEngine/service/chatRefs.ts";
-import { mayBeOneShop, statementRecords } from "../spaceEngine/feeds/ownCharges.ts";
+import { matchingStatementBills, STATEMENT_WINDOW } from "../spaceEngine/feeds/ownCharges.ts";
 import { addDays } from "../dayText.ts";
 import { TapHandover } from "../work/tapHandover.ts";
 import { payloadHashOf } from "../operations/ActionGateway.ts";
@@ -2792,16 +2792,7 @@ const settleRead = Effect.fn("AvalonBills.settleRead")(function* (
   // A record with this very file is this bill, not another like it.
   const matches = (yield* recordsWithBills(orgId, [row.sha256])).has(row.sha256)
     ? []
-    : yield* sameExpenses(
-        orgId,
-        who,
-        target,
-        row.sha256,
-        read.vendor,
-        read.date,
-        money,
-        _paidBy ?? row.addedBy,
-      );
+    : yield* sameExpenses(orgId, who, target, row.sha256, read.vendor, read.date, money, _paidBy);
   const authoritative = matches.find(
     (one) => row.mailUnconfirmed === 1 || one.confirmed || !one.billUnconfirmed,
   );
@@ -2859,7 +2850,7 @@ type DuplicateCandidate = {
   readonly billUnconfirmed: boolean;
 };
 
-/** A person's card statement can post several days after the purchase. */
+/** Exact match for ordinary bills; shared statement matcher in reverse for posted statement lines. */
 const sameInSpace = Effect.fn("AvalonBills.sameInSpace")(function* (
   orgId: AvalonOrgId,
   who: Who,
@@ -2867,30 +2858,20 @@ const sameInSpace = Effect.fn("AvalonBills.sameInSpace")(function* (
   vendor: string,
   day: string,
   money: { readonly minor: number; readonly currency: string },
-  payer: string,
+  paidBy: string | undefined,
 ) {
-  const last = addDays(day, 5);
-  const near = yield* billsNear(orgId, who, target, day, last);
-  const possible = near.filter(
-    (one) =>
-      one.minor === money.minor &&
-      one.currency === money.currency &&
-      one.payer === payer &&
-      one.day !== null &&
-      one.day >= day &&
-      one.day <= last,
+  const [from, to] = [addDays(day, -STATEMENT_WINDOW.before), addDays(day, STATEMENT_WINDOW.after)];
+  const near = (yield* billsNear(orgId, who, target, from, to)).filter(
+    (one) => paidBy === undefined || one.payer === null || one.payer === paidBy,
   );
-  const posted = yield* statementRecords(
-    orgId,
-    payer,
-    possible.map((one) => one.recordId),
-  );
+  const posted = yield* matchingStatementBills(orgId, near, vendor, day, money, paidBy);
   return near.filter(
     (one) =>
-      one.minor === money.minor &&
-      one.currency === money.currency &&
-      ((one.day === day && fold(one.vendor ?? one.title) === fold(vendor)) ||
-        (posted.has(one.recordId) && mayBeOneShop(vendor, one.vendor ?? one.title))),
+      (one.minor === money.minor &&
+        one.currency === money.currency &&
+        one.day === day &&
+        fold(one.vendor ?? one.title) === fold(vendor)) ||
+      posted.has(one.recordId),
   );
 });
 
@@ -2903,11 +2884,11 @@ const sameExpenses = Effect.fn("AvalonBills.sameExpenses")(function* (
   vendor: string,
   day: string,
   money: { readonly minor: number; readonly currency: string },
-  payer: string,
+  paidBy: string | undefined,
 ) {
   const payee = fold(vendor);
   if (payee === "") return [] as ReadonlyArray<DuplicateCandidate>;
-  const inSpace = yield* sameInSpace(orgId, who, target, vendor, day, money, payer);
+  const inSpace = yield* sameInSpace(orgId, who, target, vendor, day, money, paidBy);
   const candidates: Array<DuplicateCandidate> = inSpace.map((one) => ({
     recordId: one.recordId,
     confirmed: true,
@@ -2944,20 +2925,6 @@ const sameExpenses = Effect.fn("AvalonBills.sameExpenses")(function* (
   }
   return candidates;
 });
-
-const sameExpense = (
-  orgId: AvalonOrgId,
-  who: Who,
-  target: BillTarget,
-  hash: string,
-  vendor: string,
-  day: string,
-  money: { readonly minor: number; readonly currency: string },
-  payer: string,
-) =>
-  sameExpenses(orgId, who, target, hash, vendor, day, money, payer).pipe(
-    Effect.map((rows) => rows[0]?.recordId),
-  );
 
 const printedMoney = (value: string | undefined, currency: string | undefined) => {
   const plain = plainNumber(value, currency);
@@ -3919,7 +3886,7 @@ export const keepRead = Effect.fn("AvalonBills.keepRead")(
                 eff.vendor,
                 eff.date,
                 eff.money,
-                eff.paidBy ?? ready.addedBy,
+                eff.paidBy,
               )).find((one) => !different.includes(one.recordId));
               const saved =
                 twin !== undefined
@@ -4277,7 +4244,8 @@ export const keepEntered = Effect.fn("AvalonBills.keepEntered")(function* (
       const asRead = keptAsRead(row, home, figures);
       // Checked for an unchanged read too: a category the Space has since dropped is said, not lost.
       const category = yield* enteredCategory(target, read.category);
-      const twin = yield* sameExpense(
+      const different = yield* saidDifferent(orgId, hash);
+      const twin = (yield* sameExpenses(
         orgId,
         who,
         target,
@@ -4285,8 +4253,8 @@ export const keepEntered = Effect.fn("AvalonBills.keepEntered")(function* (
         read.vendor,
         read.date,
         money,
-        saidOf(row)?.values.paidBy ?? row.addedBy,
-      );
+        saidOf(row)?.values.paidBy,
+      )).find((one) => !different.includes(one.recordId))?.recordId;
       const saved =
         twin !== undefined
           ? { like: twin }
@@ -4466,7 +4434,7 @@ const duplicateReview = Effect.fn("AvalonBills.duplicateReview")(function* (
   const money = printedMoney(current.amount, current.currency);
   if (!money || !current.vendor || !current.date) return;
   const sender = old.vendor ?? old.title;
-  const matched = yield* sameExpense(
+  const matched = yield* sameExpenses(
     orgId,
     who,
     target,
@@ -4474,9 +4442,10 @@ const duplicateReview = Effect.fn("AvalonBills.duplicateReview")(function* (
     current.vendor,
     current.date,
     money,
-    saidOf(row)?.values.paidBy ?? row.addedBy,
+    saidOf(row)?.values.paidBy,
   );
-  if (matched !== old.recordId && matched !== row.duplicateOf) return;
+  if (!matched.some((one) => one.recordId === old.recordId || one.recordId === row.duplicateOf))
+    return;
   const figure = (minor: number, currency: string) =>
     `${currency} ${formatAvalonMoney(minor, currency, { bare: true, cents: "always" })}`;
   const parts = [
