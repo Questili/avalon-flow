@@ -294,20 +294,16 @@ const file = (sample: Sample | "dated opening", format: "csv" | "pdf", balance: 
 
 const resultOf = async (bytes: Uint8Array, description?: string) => {
   const outcome = await readStatementFile(bytes);
-  if (outcome._tag !== "read" && outcome._tag !== "pages") return [null, null, outcome._tag];
-  if (description && outcome._tag === "read") {
+  if (outcome._tag !== "read") return [null, null, outcome._tag];
+  if (description) {
     assert.deepStrictEqual(
       outcome.statement.rows.map((row) => row.description),
       [description, "Gas"],
     );
     assert.strictEqual(outcome.statement.rows[0]?.direction, "debit");
   }
-  const facts = outcome._tag === "read" ? outcome.statement : outcome.facts;
-  return [
-    facts.openingMinor,
-    facts.closingMinor,
-    outcome._tag === "read" ? outcome.statement.check.status : "pages",
-  ];
+  const facts = outcome.statement;
+  return [facts.openingMinor, facts.closingMinor, facts.check.status];
 };
 
 describe.each(["csv", "pdf"] as const)("%s statement balance labels", (format) => {
@@ -322,10 +318,11 @@ describe.each(["csv", "pdf"] as const)("%s statement balance labels", (format) =
           JSON.stringify(sample),
         );
       }
-      assert.deepStrictEqual(
-        await resultOf(file("dated opening", format, balance)),
-        format === "pdf" && balance ? [100_000, null, "pages"] : [null, null, "unreadable"],
-      );
+      assert.deepStrictEqual(await resultOf(file("dated opening", format, balance)), [
+        null,
+        null,
+        "unreadable",
+      ]);
     },
   );
 });

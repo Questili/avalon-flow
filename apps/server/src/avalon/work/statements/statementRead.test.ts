@@ -11,7 +11,13 @@ import * as Fiber from "effect/Fiber";
 import * as Redacted from "effect/Redacted";
 import { vi } from "vite-plus/test";
 
-import { type OwnSaid, readSheetFile, readStatementFile, TOO_LARGE } from "./statementFiles.ts";
+import {
+  type OwnSaid,
+  readPdfPages,
+  readSheetFile,
+  readStatementFile,
+  TOO_LARGE,
+} from "./statementFiles.ts";
 import { pdf, threePageStatement } from "./statementPdf.testkit.ts";
 import {
   READER_LIMITS,
@@ -674,12 +680,10 @@ describe("hostile statement files", () => {
 
 describe("statement files", () => {
   it("reads an HDFC account layout: columns from the header and wrapped narrations", async () => {
-    const { statement, format } = await read(fixture("statement-layout-a.pdf"));
-    assert.strictEqual(format, "pdf");
+    const { statement } = await read(fixture("statement-layout-a.pdf"));
     assert.strictEqual(statement.kind, "account");
     assert.strictEqual(statement.bank, "HDFC Bank");
     assert.strictEqual(statement.account, "4821");
-    assert.deepStrictEqual([statement.from, statement.to], ["2026-10-01", "2026-10-31"]);
     assert.deepStrictEqual(
       [statement.openingMinor, statement.closingMinor],
       [25_000_000, 33_500_499],
@@ -710,16 +714,21 @@ describe("statement files", () => {
   });
 
   it("keeps every page's text of a PDF whose header is on page 1 only, which the table reader stops short of", async () => {
-    const { statement, pages } = await read(threePageStatement().bytes);
+    const { bytes } = threePageStatement();
+    const { statement } = await read(bytes);
+    const text = await readPdfPages(bytes);
+    if (text._tag !== "text") return assert.fail(text._tag);
     // The table reader takes the footer on page 1 as the table's end: 12 of 26 rows, off.
     assert.lengthOf(statement.rows, 12);
     assert.strictEqual(statement.check.status, "off");
     assert.deepStrictEqual(
-      pages?.map((page) => page.dated),
+      text.pages.map(
+        (page) => page.split("\n").filter((line) => /^\s*\d\d\/\d\d\/\d\d/.test(line)).length,
+      ),
       [12, 12, 2],
     );
     // Columns stay apart in the text, and the narration carried over the page break leads page 2.
-    const second = pages![1]!.text.split("\n");
+    const second = text.pages[1]!.split("\n");
     const first = second.findIndex((line) => line.trimStart().startsWith("03/05/26"));
     assert.include(second[first - 3], "ATERERS-LAKESIDECATERERS1999");
     assert.match(second[first]!, /03\/05\/26 +41771200000043.+ {20,}36,000\.00 +298,198\.15$/);
@@ -740,7 +749,6 @@ describe("statement files", () => {
     const { statement } = await read(fixture("statement-layout-b.pdf"));
     assert.strictEqual(statement.kind, "card");
     assert.strictEqual(statement.account, "7710");
-    assert.deepStrictEqual([statement.from, statement.to], ["2026-09-16", "2026-10-15"]);
     assert.strictEqual(statement.rows.length, 6);
     assert.deepStrictEqual(
       statement.rows.map((row) => row.direction),
@@ -761,8 +769,7 @@ describe("statement files", () => {
   });
 
   it("reads an old binary XLS download", async () => {
-    const { statement, format } = await read(fixture("invented-account.xls"));
-    assert.strictEqual(format, "xls");
+    const { statement } = await read(fixture("invented-account.xls"));
     assert.strictEqual(statement.account, "4821");
     assert.deepStrictEqual(
       statement.rows.map((row) => [row.date, row.direction, row.amountMinor, row.balanceMinor]),
@@ -776,7 +783,7 @@ describe("statement files", () => {
   });
 
   it("reads an XLSX with a signed amount column and dates as day serials", async () => {
-    const { statement, format } = await read(
+    const { statement } = await read(
       xlsx([
         ["Invented Bank statement for account XXXX9034"],
         ["Txn Date", "Description", "Reference", "Amount", "Balance"],
@@ -784,7 +791,6 @@ describe("statement files", () => {
         [46298, "Cloud hosting", "", -1200.5, 13799.5],
       ]),
     );
-    assert.strictEqual(format, "xlsx");
     assert.strictEqual(statement.account, "9034");
     assert.deepStrictEqual(
       statement.rows.map((row) => [row.date, row.direction, row.amountMinor, row.reference]),
@@ -806,7 +812,6 @@ describe("statement files", () => {
         ].join("\r\n"),
       ),
     );
-    assert.strictEqual(csv.format, "csv");
     assert.deepStrictEqual(
       csv.statement.rows.map((row) => [row.description, row.direction, row.reference]),
       [
@@ -830,8 +835,8 @@ describe("statement files", () => {
     assert.deepInclude(columns.statement, {
       currency: "INR",
       account: "1234",
-      accountNumber: "501000981234",
     });
+    assert.notProperty(columns.statement, "accountNumber");
     assert.isUndefined(columns.statement.currencyChoice);
     const html = await read(
       text(
@@ -839,7 +844,6 @@ describe("statement files", () => {
           "<tr><td>02-Oct-2026</td><td>Rent &amp; maintenance</td><td>25,000.00</td><td></td><td>75,000.00</td></tr></table></body></html>",
       ),
     );
-    assert.strictEqual(html.format, "html");
     assert.deepStrictEqual(
       html.statement.rows.map((row) => [row.date, row.description, row.direction, row.amountMinor]),
       [["2026-10-02", "Rent & maintenance", "debit", 2_500_000]],

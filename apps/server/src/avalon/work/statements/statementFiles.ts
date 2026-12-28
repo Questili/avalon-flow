@@ -24,15 +24,12 @@ import {
   htmlLines,
   type Line,
   LINE_CAPS,
-  isDated,
   isTooLarge,
   lineText,
-  readFacts,
   readTable,
   type Direction,
   type Statement,
   type StatementAsk,
-  type StatementFacts,
   TooLarge,
 } from "./statementTable.ts";
 
@@ -42,23 +39,12 @@ import {
  * used for this one read and never kept, logged or returned here.
  */
 
-/** One PDF page's text laid out in its columns, and how many of its lines start with a date. */
-export type StatementPage = { readonly text: string; readonly dated: number };
 export type FileOutcome =
   | {
       readonly _tag: "read";
       readonly statement: Statement;
-      readonly format: StatementFormat;
       readonly sheet?: string;
       readonly sheets?: ReadonlyArray<string>;
-      /** A PDF's pages, so a lead can read them when Avalon's table reading doesn't add up. */
-      readonly pages?: ReadonlyArray<StatementPage> | undefined;
-    }
-  /** A PDF with text but no table Avalon could read: a lead reads its pages. */
-  | {
-      readonly _tag: "pages";
-      readonly pages: ReadonlyArray<StatementPage>;
-      readonly facts: StatementFacts;
     }
   /** A sheet that isn't a bank's, as its own rows with the column names first. Only when asked for. */
   | {
@@ -336,7 +322,6 @@ export const readStatementFile = async (
           ),
         )
       : raw;
-  const pages = pageLines?.map(pageText);
   const whole = lines.map((line) => line.map((cell) => cell.text.trim()).join(" ")).join("\n");
   const { own } = options;
   const header = findHeader(lines);
@@ -355,7 +340,7 @@ export const readStatementFile = async (
   const found =
     column !== null
       ? currencyIn(`Currency ${column}`, home)
-      : currencyIn(whole, home, undefined, {
+      : currencyIn(whole, home, {
           head,
           ...(heading === undefined ? {} : { heading }),
         });
@@ -384,9 +369,13 @@ export const readStatementFile = async (
       : parsed;
   if (table._tag === "asks") return table;
   if (table._tag === "no_table")
-    return pages === undefined || table.hold
-      ? { _tag: "unreadable", reason: table.reason }
-      : { _tag: "pages", pages, facts: readFacts(lines, reading) };
+    return {
+      _tag: "unreadable",
+      reason:
+        format === "pdf" && !table.hold
+          ? table.reason + " Download it from the bank as CSV or Excel."
+          : table.reason,
+    };
   if (table.statement.rows.length > STATEMENT_CAPS.rows)
     return {
       _tag: "unreadable",
@@ -395,8 +384,6 @@ export const readStatementFile = async (
   return {
     _tag: "read",
     statement: table.statement,
-    format,
-    ...(pages === undefined ? {} : { pages }),
   };
 };
 
@@ -420,7 +407,7 @@ export const readPdfPages = async (
   const pages: Array<string> = [];
   let total = 0;
   const read = await pdfLines(bytes, undefined, true, (lines, numPages) => {
-    const text = pageText(lines).text;
+    const text = pageText(lines);
     if (total + text.length <= maxChars) {
       pages.push(text);
       total += text.length;
@@ -458,8 +445,7 @@ export const readPdfPages = async (
 // Helvetica's average advance at a statement's usual 8 to 9 points, so columns line up as text.
 const POINTS_PER_CHARACTER = 4;
 /** A page as text: each line's cells at their columns, so a reader can tell the columns apart. */
-const pageText = (lines: ReadonlyArray<Line>): StatementPage => {
-  let dated = 0;
+const pageText = (lines: ReadonlyArray<Line>) => {
   const text = lines.map((line) => {
     let out = "";
     for (const cell of line) {
@@ -470,11 +456,9 @@ const pageText = (lines: ReadonlyArray<Line>): StatementPage => {
       );
       out += " ".repeat(Math.max(out === "" ? 0 : 1, column - out.length)) + cell.text;
     }
-    const first = line.find((cell) => cell.text !== "");
-    if (first !== undefined && isDated(first.text)) dated += 1;
     return out.trimEnd();
   });
-  return { text: text.join("\n"), dated };
+  return text.join("\n");
 };
 
 type Failure = Exclude<FileOutcome, { _tag: "read" }>;

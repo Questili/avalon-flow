@@ -61,26 +61,13 @@ export type Statement = {
   readonly bank: string | null;
   /** The account's or card's last four digits, when the statement states them. */
   readonly account: string | null;
-  /** The full number the file prints, only as the reader returns it; never kept (`accountId`). */
-  readonly accountNumber?: string | null;
-  /**
-   * The account's keyed identity from its full number and bank; null when the file doesn't print
-   * both. Absent on a statement first read before identities: its rows go by `account` alone.
-   */
-  readonly accountId?: string | null;
   readonly currency: string;
-  readonly from: string | null;
-  readonly to: string | null;
   readonly openingMinor: number | null;
   readonly closingMinor: number | null;
-  /** The step through file indices proved by running balances, independent of value dates. */
-  readonly balanceStep?: 1 | -1;
   readonly rows: ReadonlyArray<StatementRow>;
   readonly check: BalanceCheck;
   /** The file doesn't prove its currency: read in `currency`, the owner picks one of these. */
   readonly currencyChoice?: ReadonlyArray<string>;
-  /** How its numeric dates were read; absent on one read before this was kept, read day first. */
-  readonly dateOrder?: DateOrder;
   /** How many lines had an amount but no day that can be read; counted for a person's own only. */
   readonly left?: number;
 };
@@ -94,11 +81,6 @@ export type StatementAsk =
   | { readonly about: "dates"; readonly text: string; readonly orders: ReadonlyArray<DayOrder> }
   /** One of its lines, as printed: money paid, or money back. */
   | { readonly about: "way"; readonly text: string };
-export type StatementFacts = Omit<
-  Statement,
-  "rows" | "check" | "currency" | "currencyChoice" | "dateOrder" | "balanceStep" | "left"
->;
-
 const SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 /** Whether a sum of minor units is still a number Avalon keeps exactly. */
 const isExact = (value: bigint) => value <= SAFE && value >= -SAFE;
@@ -385,7 +367,6 @@ export type CurrencyRead =
 export const currencyIn = (
   text: string,
   home: string,
-  proposed?: string,
   places: { readonly head?: string; readonly heading?: string } = {},
 ): CurrencyRead => {
   const head = places.head ?? text;
@@ -433,11 +414,7 @@ export const currencyIn = (
       ),
     ),
   ];
-  const asked = proposed?.toUpperCase();
-  const suggested =
-    asked !== undefined && recordable(asked) && (candidates.includes(asked) || found.size === 0)
-      ? asked
-      : (candidates.find((code) => code === home) ?? candidates[0] ?? home);
+  const suggested = candidates.find((code) => code === home) ?? candidates[0] ?? home;
   const choose = [suggested, ...candidates, ...(found.size === 0 ? common : [])].filter(
     (code, at, all) =>
       all.indexOf(code) === at && currencyDigits(code) === currencyDigits(suggested),
@@ -630,13 +607,7 @@ export const columnFacts = (lines: ReadonlyArray<Line>) => {
     currencies: [...valuesOf(CURRENCY_COLUMN)]
       .map((value) => value.toUpperCase())
       .filter((value) => isCurrency(value)),
-    account:
-      number === null || digits.length < 4
-        ? null
-        : {
-            digits: digits.slice(-4),
-            number: /[Xx*•]/.test(number) || digits.length < 8 ? null : digits,
-          },
+    account: digits.length < 4 ? null : digits.slice(-4),
   };
 };
 const firstOfEach = <C extends { readonly role: Role }>(columns: ReadonlyArray<C>) =>
@@ -888,17 +859,7 @@ export const readFacts = (lines: ReadonlyArray<Line>, reading: StatementReading)
   const account = ACCOUNT.exec(text);
   const digits = (found: RegExpExecArray | null) =>
     found === null ? null : (/(\d{4})\D*$/.exec(found[1]!)?.[1] ?? null);
-  // Printed whole, unmasked: what tells two accounts with the same last four digits apart.
-  const whole = (found: RegExpExecArray | null) => {
-    const number = found === null || /[Xx*•]/.test(found[1]!) ? "" : found[1]!.replace(/\D/g, "");
-    return number.length >= 8 ? number : null;
-  };
-  const period = PERIOD.exec(text);
   const bank = bankIn(text)?.name ?? null;
-  const order =
-    period === null
-      ? reading.dateOrder
-      : (dateOrderSaid([period[1]!, period[2]!]) ?? reading.dateOrder);
   const isCard =
     /^[ \t]*credit card statement[ \t]*$/im.test(text) ||
     (card !== null &&
@@ -906,18 +867,10 @@ export const readFacts = (lines: ReadonlyArray<Line>, reading: StatementReading)
   const kind: Statement["kind"] = isCard ? "card" : "account";
   // The file's own Account column says which account it is, whatever its text matched.
   const column = isCard ? null : columnFacts(lines).account;
-  const printed = account !== null ? whole(account) : whole(card);
   return {
     kind,
     bank,
-    account: isCard ? digits(card) : (column?.digits ?? digits(account) ?? digits(card)),
-    accountNumber: isCard
-      ? whole(card)
-      : column === null
-        ? printed
-        : (column.number ?? (printed?.endsWith(column.digits) === true ? printed : null)),
-    from: period === null ? null : (parseDay(period[1]!, order) ?? null),
-    to: period === null ? null : (parseDay(period[2]!, order) ?? null),
+    account: isCard ? digits(card) : (column ?? digits(account) ?? digits(card)),
     ...statedBalances(lines, currencyDigits(currency), kind, reading.decimalMark),
   };
 };
@@ -1354,7 +1307,7 @@ const settleWay = (
 const statementOf = (
   drafts: ReadonlyArray<Draft>,
   facts: Omit<ReturnType<typeof readFacts>, "conflictingBalances">,
-  { currency, dateOrder }: Pick<StatementReading, "currency" | "dateOrder">,
+  { currency }: StatementReading,
   isRunning: boolean,
   isOwn: boolean,
 ): TableResult => {
@@ -1429,8 +1382,6 @@ const statementOf = (
     statement: {
       ...facts,
       currency,
-      ...(dateOrder === "ymd" ? {} : { dateOrder }),
-      ...(settled.lastStated !== null ? { balanceStep: settled.reversed ? -1 : 1 } : {}),
       rows,
       check,
     },
@@ -1443,7 +1394,7 @@ const movement = (kind: Statement["kind"], direction: Direction, minor: number) 
 type Movement = Pick<Draft, "date" | "balanceMinor" | "amountMinor" | "direction"> & {
   readonly signedAmount?: boolean;
 };
-type Balances = Pick<StatementFacts, "kind" | "openingMinor" | "closingMinor">;
+type Balances = Pick<Statement, "kind" | "openingMinor" | "closingMinor">;
 
 /** Only a complete column, constant within every day and in date order, can be daily.
  * A single repeated balance amid changing same-day balances is still a broken running chain. */

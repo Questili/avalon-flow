@@ -78,10 +78,6 @@ export const readStatementTable = Effect.fn("SpaceFeeds.statementTable")(functio
       return yield* invalid(
         "This file is a scan, so its rows can't be read. Download it from the bank as CSV or Excel.",
       );
-    case "pages":
-      return yield* invalid(
-        "No table of rows was found in this file. Download it from the bank as CSV or Excel.",
-      );
     case "sheet":
       return {
         _tag: "table",

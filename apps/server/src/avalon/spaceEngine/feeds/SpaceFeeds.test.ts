@@ -593,8 +593,6 @@ describe("SpaceFeeds", () => {
         bank: "Lark Bank",
         account: "1234",
         currency: "INR",
-        from: null,
-        to: null,
         openingMinor: null,
         closingMinor: null,
         rows: [row(0, 'Tea, "two" cups'), row(1, 'Tea, "two" cups'), row(2, "=REFUND", true)],
