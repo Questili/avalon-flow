@@ -301,7 +301,7 @@ export const makeDocument = Effect.fn("AvalonDocMaker.make")(function* (request:
           ${requester._tag === "agent" && requester.answered !== null ? "person" : null},
           ${requester._tag === "agent" ? (requester.answered?.personId ?? null) : null},
           ${now}, ${now}, ${stableStringify(given)}, ${request.title},
-          ${requester._tag === "owner" ? requester.personId : null}, ${fingerprint})
+          ${requester._tag === "owner" ? requester.personId : (requester.writer.askedBy ?? null)}, ${fingerprint})
         ON CONFLICT (org_id, worker_id) DO NOTHING RETURNING worker_id`;
       if (inserted.length === 0)
         return yield* invalid(`${NOTHING} This request is already being made; ask again.`);

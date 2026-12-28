@@ -1552,10 +1552,8 @@ const make = Effect.gen(function* () {
     return rows.length === 0 ? undefined : rows.some((row) => row.served === 1);
   });
   /**
-   * A doc version's file only where `docVersionsServed` lets it, and then still narrower: mail
-   * saved for one person is theirs alone, the owner's included; a made file is the asking
-   * person's or its agent's owner's, and the company's mail the owner level's. A file a doc's
-   * markdown shows, or the company's logo, is read by the org's owner.
+   * Made files follow their document. Mail still belongs to its recipient, or to owners for
+   * company mail. Embedded files and the company logo have a separate owner check.
    */
   const docFileReadable = (caller: PersonCaller, attachmentId: string) =>
     Effect.forEach("_tag" in caller ? [caller] : caller, (person) =>
@@ -1572,13 +1570,7 @@ const make = Effect.gen(function* () {
           return imported.privateTo === null
             ? yield* ownerLevel(person.orgId, person.personId)
             : imported.privateTo === person.personId;
-        const made = yield* sql`SELECT 1 FROM avalon_doc_versions v
-          JOIN avalon_doc_jobs j ON j.org_id = v.org_id AND j.worker_id = v.worker_id
-          LEFT JOIN avalon_agents a ON a.org_id = j.org_id AND a.agent_id = j.agent_id
-          WHERE v.org_id = ${person.orgId} AND v.file_attachment_id = ${attachmentId}
-            AND (a.owner_person_id = ${person.personId} OR j.asked_by_person_id = ${person.personId})
-          LIMIT 1`;
-        if (made.length > 0) return true;
+        if (served) return true;
         const shown = yield* sql`SELECT 1 FROM avalon_doc_files
           WHERE org_id = ${person.orgId} AND attachment_id = ${attachmentId}
           UNION ALL SELECT 1 FROM avalon_company_profile
