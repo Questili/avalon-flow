@@ -5,12 +5,10 @@
  */
 
 import {
-  AvalonFileId,
   avalonWhenFormat,
   AVALON_ATTACHMENT_TILE_EDGE,
   AVALON_ATTACHMENT_TILE_QUERY,
   AVALON_FILES_ROUTE,
-  AvalonRecordKey,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   type AvalonFileBy,
   type AvalonFileChange,
@@ -917,30 +915,6 @@ export function avalonFilesPickerProblem(
   if (!copy && moving.every((item) => item.parentId === target.id))
     return resolve(AVALON_FILES.pickerSame);
   return null;
-}
-
-/**
- * What the file viewer opens: a Files item by its id, or a written doc by its key, which every
- * older link (a chat chip, an invoice, a Docs bookmark) carries. A section scrolls the doc to it.
- */
-export type AvalonFileViewerTarget =
-  | { readonly _tag: "file"; readonly id: AvalonFileId }
-  | { readonly _tag: "doc"; readonly key: AvalonRecordKey; readonly section?: string };
-
-const isFileId = Schema.is(AvalonFileId);
-const isDocKey = Schema.is(AvalonRecordKey);
-
-/** The viewer's target from an address: `file`, else `doc` with its `section`; null for neither. */
-export function avalonFileViewerTarget(search: {
-  readonly file?: unknown;
-  readonly doc?: unknown;
-  readonly section?: unknown;
-}): AvalonFileViewerTarget | null {
-  if (isFileId(search.file)) return { _tag: "file", id: search.file };
-  if (!isDocKey(search.doc)) return null;
-  const section =
-    typeof search.section === "string" && search.section !== "" ? search.section : null;
-  return { _tag: "doc", key: search.doc, ...(section === null ? {} : { section }) };
 }
 
 export interface AvalonFileVersionView {

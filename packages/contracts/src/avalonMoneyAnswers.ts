@@ -2,17 +2,6 @@ import * as Schema from "effect/Schema";
 
 import { AvalonTrimmedText } from "./avalonChat.ts";
 import { AvalonSacCode } from "./avalonFinance.ts";
-import { AvalonDay, AvalonSignedMoney } from "./avalonMoney.ts";
-import { AvalonRecordKey } from "./avalonWork.ts";
-/** One entry behind a figure in a person's words: what it was, its day, and its amount. */
-export const AvalonFigureEntry = Schema.Struct({
-  key: AvalonRecordKey,
-  title: Schema.String,
-  day: AvalonDay,
-  /** Money out, and a refund a partner received, is negative. */
-  money: AvalonSignedMoney,
-});
-export type AvalonFigureEntry = typeof AvalonFigureEntry.Type;
 
 /** One line an invoice or quote bills: quantity times rate, under its SAC or HSN code. */
 export const AvalonDocumentLine = Schema.Struct({

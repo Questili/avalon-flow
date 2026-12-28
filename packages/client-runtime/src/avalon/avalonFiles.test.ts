@@ -14,7 +14,6 @@ import {
   AVALON_FILES_MAX_BYTES,
   avalonFileActionLabel,
   avalonFileAuthor,
-  avalonFileViewerTarget,
   avalonFileVersions,
   avalonFileActions,
   avalonFileOwnersOnlySwitch,
@@ -56,23 +55,6 @@ const item = (patch: Partial<AvalonFileItem>): AvalonFileItem => ({
   changedAt: new Date(2026, 11, 5, 14, 2).toISOString(),
   changedBy: { _tag: "person", personId: maya },
   ...patch,
-});
-
-describe("avalonFileViewerTarget", () => {
-  it("opens a file by id, else a doc by key with its section, as old Docs links carry", () => {
-    expect(avalonFileViewerTarget({ file: "F-12" })).toEqual({ _tag: "file", id: "F-12" });
-    expect(avalonFileViewerTarget({ doc: "D-4", section: "pricing" })).toEqual({
-      _tag: "doc",
-      key: "D-4",
-      section: "pricing",
-    });
-    expect(avalonFileViewerTarget({ doc: "D-4", section: "" })).toEqual({
-      _tag: "doc",
-      key: "D-4",
-    });
-    expect(avalonFileViewerTarget({ doc: "not a key" })).toBeNull();
-    expect(avalonFileViewerTarget({})).toBeNull();
-  });
 });
 
 describe("avalonFileVersions", () => {

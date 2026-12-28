@@ -1,8 +1,4 @@
-import {
-  type AvalonPersonId,
-  type AvalonWorkPrincipal,
-  type AvalonWorkListResult,
-} from "@t3tools/contracts";
+import { type AvalonPersonId, type AvalonWorkPrincipal } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
@@ -60,7 +56,10 @@ export const avalonPagedListInitial = <Row>(): AvalonPagedListState<Row> => ({
 });
 
 /** One page as a list's host answers with it. */
-export type AvalonPage<Row> = Pick<AvalonWorkListResult, "total" | "nextCursor" | "seq"> & {
+export type AvalonPage<Row> = {
+  readonly total: number;
+  readonly nextCursor: string | null;
+  readonly seq: number;
   readonly rows: ReadonlyArray<Row>;
 };
 

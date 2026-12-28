@@ -119,7 +119,6 @@
   "packages/client-runtime/src/avalon/avalonMailRules.ts": 20,
   "packages/client-runtime/src/avalon/avalonMemoryScreen.ts": 6,
   "packages/client-runtime/src/avalon/avalonMessageAlerts.ts": 4,
-  "packages/client-runtime/src/avalon/avalonMoney.ts": 6,
   "packages/client-runtime/src/avalon/avalonMoneyForms.ts": 2,
   "packages/client-runtime/src/avalon/avalonPeopleChat.ts": 2,
   "packages/client-runtime/src/avalon/avalonPins.ts": 5,

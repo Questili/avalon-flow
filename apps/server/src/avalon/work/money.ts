@@ -61,23 +61,6 @@ const formatMinor = (minor: bigint, currency: string) =>
 export const formatMoneyPlain = (money: AvalonMoney) =>
   formatAvalonMoney(money.minor, money.currency);
 
-/**
- * One exact total per currency, a refund taking its part off: the home currency first, then by
- * code. Refuses a total past a safe integer either side of zero.
- */
-export const addUp = (amounts: Iterable<AvalonMoney>, home: string): ReadonlyArray<AvalonMoney> => {
-  const sums = new Map<string, bigint>();
-  for (const amount of amounts)
-    sums.set(amount.currency, (sums.get(amount.currency) ?? 0n) + BigInt(amount.minor));
-  return [...sums]
-    .toSorted(([a], [b]) => (a === b ? 0 : a === home ? -1 : b === home ? 1 : a < b ? -1 : 1))
-    .map(([currency, minor]) => {
-      if (minor > BigInt(Number.MAX_SAFE_INTEGER) || minor < -BigInt(Number.MAX_SAFE_INTEGER))
-        throw new RangeError(`A ${currency} total is out of range`);
-      return { minor: Number(minor), currency };
-    });
-};
-
 /** The calendar day an instant falls on in `zone`. */
 export const dayIn = (ms: number, zone: string) =>
   DateTime.formatIsoDate(DateTime.makeZonedUnsafe(ms, { timeZone: zone }));

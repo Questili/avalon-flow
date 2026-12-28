@@ -21,11 +21,9 @@ import {
   AvalonListFieldKey,
   AvalonListId,
   AvalonMoney,
-  AvalonMoneyAbout,
-  AvalonMoneyTotals,
 } from "./avalonMoney.ts";
 import { TimeOfDay } from "./avalonTime.ts";
-import { AvalonGstin, AvalonRecord, AvalonRecordRef, AvalonRecordState } from "./avalonWork.ts";
+import { AvalonGstin, AvalonRecordState } from "./avalonWork.ts";
 
 /**
  * Lists as configuration and the money they hold: list definitions, the cross-list dates view,
@@ -258,120 +256,6 @@ export const AvalonListDefinition = Schema.Struct({
   open: NonNegativeInt,
 });
 export type AvalonListDefinition = typeof AvalonListDefinition.Type;
-
-/** One entry on a day: its due date or its own date. An entry with both is on the list twice. */
-export const AvalonDateRow = Schema.Struct({
-  record: AvalonRecord,
-  listName: Label,
-  /** What its list calls its state. */
-  stateLabel: Label,
-  kind: Schema.Literals(["due", "date"]),
-  /** What its list calls this date. */
-  label: Label,
-  /** The list's own date field this row is for; absent for the entry's due date and date. */
-  field: Schema.optional(Schema.String),
-  at: IsoDateTime,
-  allDay: Schema.Boolean,
-});
-export type AvalonDateRow = typeof AvalonDateRow.Type;
-
-const AvalonSpent = Schema.Struct({
-  total: AvalonMoneyTotals,
-  /** Most spent first; `null` is uncategorised. */
-  byCategory: Schema.Array(
-    Schema.Struct({ category: Schema.NullOr(Label), total: AvalonMoneyTotals }),
-  ),
-});
-
-/**
- * What the Money tab and the morning brief read, in the owner's time zone. Owed counts issued
- * invoices' balances; overdue those past due. Received is payments by the day paid; spent is
- * expenses by their date. Months run in the owner's zone; `financialYear` starts in the company's month.
- */
-export const AvalonMoneySummary = Schema.Struct({
-  asOf: IsoDateTime,
-  timeZone: Schema.String,
-  /** `2026-11` and `2026-10`. */
-  thisMonth: Schema.String,
-  lastMonth: Schema.String,
-  /** `FY2026-27`, or `FY2026` for a year that starts in January. */
-  financialYear: Schema.String,
-  /** The month the company's financial year starts in, 1 to 12; absent from older servers (April). */
-  financialYearStartMonth: Schema.optional(
-    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 12 })),
-  ),
-  owed: Schema.Struct({
-    total: AvalonMoneyTotals,
-    overdue: AvalonMoneyTotals,
-    invoices: NonNegativeInt,
-    overdueInvoices: NonNegativeInt,
-    /** Longest overdue first, then most owed; invoices without a client share one null group. */
-    byClient: Schema.Array(
-      Schema.Struct({
-        party: Schema.NullOr(AvalonRecordRef),
-        billTo: Schema.optional(Schema.String),
-        owed: AvalonMoneyTotals,
-        overdue: AvalonMoneyTotals,
-        invoices: NonNegativeInt,
-        /** Days since its oldest unpaid invoice fell due, when one has. */
-        oldestOverdueDays: Schema.NullOr(NonNegativeInt),
-      }),
-    ),
-    /** Owing clients past the first 20 a screen is sent, when there are more; absent otherwise. */
-    byClientMore: Schema.optional(NonNegativeInt),
-    /** The invoice owed when it is the only one, so Money can open it from its row. */
-    only: Schema.optional(AvalonRecordRef),
-  }),
-  toPay: Schema.optional(
-    Schema.Struct({
-      total: AvalonMoneyTotals,
-      dueSoon: AvalonMoneyTotals,
-      bills: NonNegativeInt,
-      dueSoonBills: NonNegativeInt,
-      lateBills: NonNegativeInt,
-    }),
-  ),
-  /** Money paid in: tax a client deducted at source settles an invoice but isn't counted here. */
-  received: Schema.Struct({ thisMonth: AvalonMoneyTotals, lastMonth: AvalonMoneyTotals }),
-  receivedThisFinancialYear: AvalonMoneyTotals,
-  /** TDS clients deducted from invoice payments, by the day paid; absent from older servers. */
-  tdsDeducted: Schema.optional(
-    Schema.Struct({ thisMonth: AvalonMoneyTotals, lastMonth: AvalonMoneyTotals }),
-  ),
-  tdsDeductedThisFinancialYear: Schema.optional(AvalonMoneyTotals),
-  spent: Schema.Struct({ thisMonth: AvalonSpent, lastMonth: AvalonSpent }),
-  spentThisFinancialYear: AvalonMoneyTotals,
-  /** Open entries due or dated in the next 30 days, soonest first, at most 50. */
-  upcoming: Schema.Array(AvalonDateRow),
-  upcomingTotal: NonNegativeInt,
-  /**
-   * Money an agent suggested that the owner or a co-owner hasn't confirmed, newest first, at most
-   * 20: counted in no figure here. Owner-level readers only; absent from older servers.
-   */
-  suggested: Schema.optional(
-    Schema.Array(Schema.Struct({ record: AvalonRecord, listName: Label })),
-  ),
-  /** Every such suggestion, counted by its list, most first: the rest open from here. */
-  suggestedLists: Schema.optional(
-    Schema.Array(Schema.Struct({ list: AvalonListId, listName: Label, count: NonNegativeInt })),
-  ),
-  /** The last 12 months, oldest first, this month last: money in and out, for a chart. */
-  series: Schema.Array(
-    Schema.Struct({ month: Schema.String, received: AvalonMoneyTotals, spent: AvalonMoneyTotals }),
-  ),
-  /** Beside each figure in more than one currency, its estimate; absent from older servers. */
-  about: Schema.optional(
-    Schema.Struct({
-      owed: Schema.optional(AvalonMoneyAbout),
-      overdue: Schema.optional(AvalonMoneyAbout),
-      receivedThisMonth: Schema.optional(AvalonMoneyAbout),
-      receivedLastMonth: Schema.optional(AvalonMoneyAbout),
-      spentThisMonth: Schema.optional(AvalonMoneyAbout),
-      spentLastMonth: Schema.optional(AvalonMoneyAbout),
-    }),
-  ),
-});
-export type AvalonMoneySummary = typeof AvalonMoneySummary.Type;
 
 const ProfileText = Schema.NullOr(AvalonTrimmedText.check(Schema.isMaxLength(500)));
 export const AvalonCompanyBank = Schema.Struct({

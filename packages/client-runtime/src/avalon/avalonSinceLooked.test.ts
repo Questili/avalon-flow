@@ -6,8 +6,6 @@ import {
   AvalonRecordKey,
   type AvalonDocDetail,
   type AvalonDocLatestSlim,
-  type AvalonProjectPage,
-  type AvalonWorkHistoryItem,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -16,8 +14,6 @@ import {
   avalonDocSinceLooked,
   avalonSinceWhen,
   mergePinnedDocSinceLooked,
-  mergePinnedProjectSinceLooked,
-  pinEntryLookedAt,
 } from "./avalonSinceLooked.ts";
 import type { AvalonWorkNames } from "./avalonWork.ts";
 const rheaId = AvalonPersonId.make("rhea");
@@ -89,24 +85,6 @@ function doc(overrides: Partial<AvalonDocDetail> = {}): AvalonDocDetail {
     links: [],
     ...overrides,
   } as unknown as AvalonDocDetail;
-}
-
-function projectItem(overrides: Partial<AvalonWorkHistoryItem> = {}): AvalonWorkHistoryItem {
-  return {
-    seq: 10,
-    at: "2026-11-26T10:00:00.000Z",
-    by: meera,
-    via: "owner",
-    kind: "updated",
-    fields: [{ field: "state", from: "open", to: "done" }],
-    record: {
-      recordId: AvalonRecordId.make("rec-w12"),
-      key: AvalonRecordKey.make("W-12"),
-      list: "work",
-      title: "Confirm cold-chain carrier",
-    },
-    ...overrides,
-  } as unknown as AvalonWorkHistoryItem;
 }
 
 describe("avalonSinceWhen", () => {
@@ -246,18 +224,6 @@ describe("avalonDocSinceLooked", () => {
 });
 
 describe("pinning across live re-reads", () => {
-  it("keeps the initial entry mark for the whole visit and resets for another record", () => {
-    const first = pinEntryLookedAt(null, AvalonRecordId.make("rec-1"), "2026-11-24T12:00:00.000Z");
-    const afterLook = pinEntryLookedAt(
-      first,
-      AvalonRecordId.make("rec-1"),
-      "2026-11-27T14:00:00.000Z",
-    );
-    expect(afterLook?.lookedAt).toBe("2026-11-24T12:00:00.000Z");
-    const other = pinEntryLookedAt(afterLook, AvalonRecordId.make("rec-2"), null);
-    expect(other?.lookedAt).toBeNull();
-  });
-
   it("keeps a doc summary when looked moves the mark, and merges live arrivals without losing `from`", () => {
     const initial: NonNullable<AvalonDocDetail["sinceLooked"]> = {
       total: 1,
@@ -350,54 +316,5 @@ describe("pinning across live re-reads", () => {
     const reread = mergePinnedDocSinceLooked(opened, doc, v5, undefined, v5);
     expect(reread?.sinceLooked).toEqual(seenBefore);
     expect(reread?.lookedAt).toBe(v3);
-
-    const project = AvalonRecordId.make("rec-p1");
-    const cachedPage = mergePinnedProjectSinceLooked(
-      null,
-      project,
-      v3,
-      { total: 1, items: [projectItem({ seq: 10 })] },
-      v5,
-    );
-    const freshPage = mergePinnedProjectSinceLooked(
-      cachedPage,
-      project,
-      v5,
-      { total: 1, items: [projectItem({ seq: 12 })] },
-      v5,
-    );
-    expect(freshPage?.sinceLooked?.items.map((i) => i.seq)).toEqual([12]);
-  });
-
-  it("keeps a project summary when looked moves the mark and merges live arrivals", () => {
-    const initial: NonNullable<AvalonProjectPage["sinceLooked"]> = {
-      total: 1,
-      items: [projectItem({ seq: 10 })],
-    };
-    const pinned = mergePinnedProjectSinceLooked(
-      null,
-      AvalonRecordId.make("rec-p1"),
-      "2026-11-24T12:00:00.000Z",
-      initial,
-    );
-    const afterMark = mergePinnedProjectSinceLooked(
-      pinned,
-      AvalonRecordId.make("rec-p1"),
-      "2026-11-27T14:00:00.000Z",
-      undefined,
-    );
-    expect(afterMark?.sinceLooked).toEqual(initial);
-    const live: NonNullable<AvalonProjectPage["sinceLooked"]> = {
-      total: 2,
-      items: [projectItem({ seq: 12 }), projectItem({ seq: 11 })],
-    };
-    const afterLive = mergePinnedProjectSinceLooked(
-      afterMark,
-      AvalonRecordId.make("rec-p1"),
-      "2026-11-27T14:00:00.000Z",
-      live,
-    );
-    expect(afterLive?.sinceLooked?.total).toBe(3);
-    expect(afterLive?.sinceLooked?.items.map((i) => i.seq)).toEqual([12, 11, 10]);
   });
 });

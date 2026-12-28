@@ -214,66 +214,6 @@ export function avalonPhoneSettingsRows(input: {
   };
 }
 
-// The phone's Settings in three groups; web lists its pages by `avalonSettingsGroups`.
-
-export type AvalonSettingsSection = "account" | "teamAgents" | "workspace";
-
-export const AVALON_SETTINGS_SECTIONS: ReadonlyArray<AvalonSettingsSection> = [
-  "account",
-  "teamAgents",
-  "workspace",
-];
-
-export const AVALON_SETTINGS_SECTION_TITLES: Readonly<Record<AvalonSettingsSection, string>> = {
-  account: msg("Account"),
-  teamAgents: msg("Team & Agents"),
-  workspace: msg("Workspace"),
-};
-
-const AVALON_PHONE_ROW_SECTION: Readonly<Record<AvalonPhoneSettingsRow, AvalonSettingsSection>> = {
-  profile: "account",
-  notifications: "account",
-  appearance: "account",
-  team: "teamAgents",
-  agents: "teamAgents",
-  aiAccounts: "teamAgents",
-  memory: "teamAgents",
-  company: "workspace",
-  rules: "workspace",
-  sections: "workspace",
-  deals: "workspace",
-  mailbox: "workspace",
-  mailRules: "workspace",
-  host: "workspace",
-  stop: "workspace",
-};
-
-export interface AvalonSettingsSectionEntry<Item> {
-  readonly id: AvalonSettingsSection;
-  readonly title: string;
-  /** Never empty: a group with nothing this person may open isn't listed. */
-  readonly items: ReadonlyArray<Item>;
-}
-
-function avalonSections<Item>(
-  items: ReadonlyArray<Item>,
-  sectionOf: (item: Item) => AvalonSettingsSection,
-): ReadonlyArray<AvalonSettingsSectionEntry<Item>> {
-  return AVALON_SETTINGS_SECTIONS.flatMap((id) => {
-    const held = items.filter((item) => sectionOf(item) === id);
-    return held.length === 0
-      ? []
-      : [{ id, title: AVALON_SETTINGS_SECTION_TITLES[id], items: held }];
-  });
-}
-
-/** The phone's Settings rows (`avalonPhoneSettingsRows`) in its three groups. */
-export function avalonPhoneSettingsSections(
-  rows: ReturnType<typeof avalonPhoneSettingsRows>,
-): ReadonlyArray<AvalonSettingsSectionEntry<AvalonPhoneSettingsRow>> {
-  return avalonSections([...rows.you, ...rows.company], (row) => AVALON_PHONE_ROW_SECTION[row]);
-}
-
 /** Light, dark or the device's own, in the order and words every Appearance page and row uses. */
 export const AVALON_APPEARANCE_MODES = [
   { mode: "system", label: msg("System") },
