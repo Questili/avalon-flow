@@ -474,7 +474,7 @@ describe("rows", () => {
     expect(row).toMatchObject({ type: "message", authorLabel: "Avalon Flow" });
   });
 
-  it("draws one agent's words in another's chat by who sent or answered them", () => {
+  it("draws one agent's words in another's chat by who sent them", () => {
     const system = { kind: "system" as const, author: { _tag: "system" as const } };
     const rows = messageRows(
       [
@@ -488,31 +488,9 @@ describe("rows", () => {
               "mail from lena@brightwell.example: New bank details; an attached file; a web search; a calendar",
           },
         }),
-        agentMessage(2, {
-          ...system,
-          body: "Kept the March run\nDone: Pristine runs (changed)",
-          relay: { kind: "reply_from", agentId: AVALON_FIXTURE_AGENT },
-        }),
-        agentMessage(3, {
-          ...system,
-          body: "## Cash\n\n- Runway is 14 months.\n- Dev's hire fits.\n\nNothing else moves.",
-          relay: { kind: "reply_from", agentId: AVALON_FIXTURE_AGENT },
-        }),
-        agentMessage(4, {
-          ...system,
-          body: "Runway is 14 months.\n\nShould I hold Dev's hire?",
-          relay: { kind: "reply_from", agentId: AVALON_FIXTURE_AGENT },
-        }),
-        agentMessage(5, {
-          ...system,
-          body: 'Spend by month.\n```avalon_chart\n{"type":"bar"}\n```',
-          relay: { kind: "reply_from", agentId: AVALON_FIXTURE_AGENT },
-        }),
       ],
       viewer,
     ).filter((row) => row.type === "relay");
-    // Both directions fold to their first line; a reply ending on a question or holding a figure
-    // stays open, so nothing to answer or look at hides behind the fold.
     expect(rows).toMatchObject([
       {
         relay: "sent_by",
@@ -521,14 +499,6 @@ describe("rows", () => {
         afterReading:
           "Sent after reading: mail from lena@brightwell.example: New bank details; an attached file and 2 more",
       },
-      {
-        relay: "reply_from",
-        agentLabel: "Tech lead",
-        summary: "Kept the March run.",
-      },
-      { relay: "reply_from", summary: "Cash." },
-      { relay: "reply_from", summary: null },
-      { relay: "reply_from", summary: null },
     ]);
     expect(rows.filter((row) => "afterReading" in row)).toHaveLength(1);
     // A person's words the agent passed on read as theirs, carried by the agent.
@@ -636,24 +606,12 @@ describe("rows", () => {
       "A teammate gave you Sample logo files, due Fri 20 Nov.",
       "A teammate gave you 2 tasks:\n• Sample a\n• Sample b",
     ]);
-    // The no-agent notice leads with its heading and offers the way to Agents.
-    const noAgent = {
-      ...notice(6, `${STORED_ID.noLead}o1:since:1`),
-      body: "No agent is running\n\nNobody is watching for you right now.",
-    };
-    expect(systemRows([noAgent])).toMatchObject([
-      {
-        title: "No agent is running",
-        text: "Nobody is watching for you right now.",
-        openAgents: true,
-      },
-    ]);
-    // Any other notice keeps its whole text and its buttons, however its first paragraph reads.
+    // Any notice keeps its whole text and its buttons, however its first paragraph reads.
     expect(
       systemRows([
         { ...notice(6, `${STORED_ID.levelLowered}e1`), body: "Posted the review\n\nTwo comments." },
       ]),
-    ).toMatchObject([{ title: null, text: "Posted the review\n\nTwo comments." }]);
+    ).toMatchObject([{ text: "Posted the review\n\nTwo comments." }]);
     const withheld = {
       ...notice(6, `${STORED_ID.noReply}w1`),
       body: "The lead's reply couldn't be posted: Avalon Flow couldn't post it for a reason it didn't expect, and logged why.",

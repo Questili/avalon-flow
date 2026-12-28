@@ -222,7 +222,6 @@ import { avalonHostKeptTarget, useAvalonHost, useAvalonHostAt } from "./useAvalo
 import { useAvalonAgentModels } from "./useAvalonAgentModels";
 import { AvalonConnectAi } from "./AvalonFirstAgent";
 import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
-import { openAvalonSettings } from "./avalonSettingsAddress";
 import { clearAvalonDraft, avalonDraftAtom, avalonDraftKey, restoreDraft } from "./avalonDraft";
 import { avalonWaiting } from "./avalonWaiting";
 import { avalonWaitingWatcher } from "./avalonWaitingWatcher";
@@ -1229,11 +1228,7 @@ function AvalonChatFeed(props: {
         return (
           <>
             <AvalonSystemRow
-              title={item.title}
               body={avalonSystemLineText(item, lineWords)}
-              onOpenAgents={
-                item.openAgents ? () => openAvalonSettings(router.history, "agents") : null
-              }
               retryDisabled={!connected || replyRetry.busy}
               onRetry={
                 retry === null || !replyRetry.allowed || readOnly !== null || retired !== null

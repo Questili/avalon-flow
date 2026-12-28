@@ -15,7 +15,6 @@ import {
   type AvalonMessage,
   type AvalonOrgsListResult,
   type AvalonPersonId,
-  type AvalonWaitingItem,
   type AvalonWidget,
   avalonIsMorningNote,
   avalonNoticeWords,
@@ -23,7 +22,6 @@ import {
   avalonPlainTables,
   AVALON_CODE_SPAN,
   avalonWhenFormat,
-  scanAvalonDocFences,
   STORED_ID,
 } from "@t3tools/contracts";
 import { AVALON_VISUAL_FILE_SCHEME } from "@t3tools/shared/avalonVisual";
@@ -256,26 +254,21 @@ export type AvalonFeedRow =
       readonly type: "system";
       readonly key: string;
       readonly message: AvalonMessage;
-      /** A notice's heading, when the host gave it one as its own first paragraph. */
-      readonly title: string | null;
       /** What the line reads; a no-reply notice drops its "send it again" ask. */
       readonly text: string;
-      /** The notice that no agent is running offers the way to Agents. */
-      readonly openAgents: boolean;
       /** The viewer's message to send again when the lead didn't answer it; null offers nothing. */
       readonly retry: AvalonMessagesRetryInput | null;
     }
   /**
-   * Words carried into this chat (`relay`): `sent_by` what one agent asked another, `reply_from`
-   * the answer. With `personLabel`, a person's
-   * words an agent passed on ("Sent by Rhea, via Chief of staff"), `text` their words alone.
-   * `summary` is the one line an agent's row folds to; null keeps the row open (`avalonRelaySummary`).
+   * Words carried into this chat (`relay`): `sent_by` what one agent asked another, or with
+   * `personLabel`, a person's words an agent passed on ("Sent by Rhea, via Chief of staff"),
+   * `text` their words alone. `summary` is the one line an agent's row folds to.
    */
   | {
       readonly type: "relay";
       readonly key: string;
       readonly message: AvalonMessage;
-      readonly relay: "sent_by" | "reply_from";
+      readonly relay: "sent_by";
       readonly agentLabel: string;
       readonly summary: string | null;
       readonly personLabel?: string;
@@ -312,27 +305,15 @@ const avalonRelayWords = (body: string) => {
   return quoted?.[1] ?? body;
 };
 
-/**
- * The first line an agent's relayed words fold to, as T3 folds a message from another thread:
- * the full reply already sits in the chat it came from. A reply holding a card, a chart or visual,
- * or ending on a question stays open (null), so nothing the owner may act on hides behind a tap.
- */
-function avalonRelaySummary(
-  message: Pick<AvalonMessage, "body" | "widgetId">,
-  kind: "sent_by" | "reply_from",
-): string | null {
+/** The first line an agent's relayed words fold to, as T3 folds a message from another thread. */
+function avalonRelaySummary(message: Pick<AvalonMessage, "body">): string {
   const lines: Array<string> = [];
   let fenced = false;
   for (const line of message.body.split(/\r?\n/)) {
     if (/^\s{0,3}(```|~~~)/.test(line)) fenced = !fenced;
     else if (!fenced && line.trim() !== "") lines.push(line);
   }
-  const summary = avalonPlainText(lines[0] ?? "");
-  if (kind === "sent_by") return summary;
-  const asks = /\?$/.test(avalonPlainText(lines.at(-1) ?? ""));
-  if (message.widgetId !== null || scanAvalonDocFences(message.body).found.length > 0 || asks)
-    return null;
-  return summary;
+  return avalonPlainText(lines[0] ?? "");
 }
 
 const READ_SHOWN = 2;
@@ -351,26 +332,6 @@ const avalonRelayAfterReading = (relay: NonNullable<AvalonMessage["relay"]>) =>
 
 const isSystem = (message: AvalonMessage) =>
   message.kind === "system" || message.author._tag === "system";
-
-// The no-agent notice leads with a heading paragraph ("No agent is running\n\nNobody is …").
-const NOTICE_HEADING = /^([^\n.:!?]{1,60})\n\n([\s\S]+)$/;
-const noticeHeading = (body: string) => {
-  const found = NOTICE_HEADING.exec(body);
-  return found === null ? { title: null, text: body } : { title: found[1]!, text: found[2]! };
-};
-// `hostBackup.ts` posts it while no agent is awake.
-const NO_AGENT_NOTICE = STORED_ID.noLead;
-/**
- * A no-agent notice the host has closed because an agent is awake again, so its present tense
- * is false. `waiting` is the viewer's open items from the inbox; null while unread keeps it.
- */
-export const avalonNoAgentNoticeOver = (
-  message: Pick<AvalonMessage, "messageId">,
-  waiting: ReadonlyArray<Pick<AvalonWaitingItem, "messageId">> | null,
-) =>
-  message.messageId.startsWith(NO_AGENT_NOTICE) &&
-  waiting !== null &&
-  !waiting.some((item) => item.messageId === message.messageId);
 
 // The host's notices for a reply that never came (AvalonReplyBridge); their ids carry the wake-up.
 const FAILED_NOTICES = [STORED_ID.noReply, `${STORED_ID.partway}:`, STORED_ID.failed];
@@ -788,14 +749,14 @@ export function buildAvalonFeedRows(
       previousAuthor = null;
       return;
     }
-    if (isSystem(message) && message.relay !== undefined) {
+    if (isSystem(message) && message.relay?.kind === "sent_by") {
       rows.push({
         type: "relay",
         key: message.messageId,
         message,
-        relay: message.relay.kind,
+        relay: "sent_by",
         agentLabel: viewer.agentNames.get(message.relay.agentId) ?? "Another agent",
-        summary: avalonRelaySummary(message, message.relay.kind),
+        summary: avalonRelaySummary(message),
         ...avalonRelayAfterReading(message.relay),
       });
       previousAuthor = null;
@@ -815,21 +776,14 @@ export function buildAvalonFeedRows(
         for (const index of retryingRows) superseded.add(index);
         retryingRows = hostRetrying(message) ? [rows.length] : [];
       }
-      const noAgent = message.messageId.startsWith(NO_AGENT_NOTICE);
       const retry = retryInput(message);
       rows.push({
         type: "system",
         key: message.messageId,
         message,
-        ...(noAgent
-          ? noticeHeading(message.body)
-          : {
-              title: null,
-              text: notice
-                ? noticeText(message.body, retry !== null)
-                : avalonNoticeWords(message.messageId, message.body),
-            }),
-        openAgents: noAgent,
+        text: notice
+          ? noticeText(message.body, retry !== null)
+          : avalonNoticeWords(message.messageId, message.body),
         retry,
       });
       previousAuthor = null;

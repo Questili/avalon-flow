@@ -1,4 +1,4 @@
-import { AvalonChatId, AvalonOrgId, STORED_ID } from "@t3tools/contracts";
+import { AvalonChatId, AvalonOrgId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -234,71 +234,20 @@ describe("avalonChatListRows", () => {
     expect(list([row("chat", lastMessage)])[0]).toMatchObject({ author, preview });
   });
 
-  it("previews the no-agent notice only while it still waits on the viewer", () => {
-    const messageId = `${STORED_ID.noLead}org:since:0`;
-    const notices = [
-      row("notices", {
-        messageId,
-        author: { _tag: "system" },
-        kind: "system",
-        body: "No agent is running\n\nNobody is watching for you right now.",
-      }),
-    ];
-    expect(list(notices, [{ messageId }] as never)[0]?.preview).toMatch(/^No agent is running/);
-    expect(list(notices)[0]?.preview).toBe("Agents are on.");
-  });
-
-  it("never says agents are working over a closed notice while a newer one is open", () => {
-    const notice = (chatId: string, messageId: string, orgId = "org") =>
-      row(chatId, {
-        messageId,
-        orgId,
-        author: { _tag: "system" },
-        kind: "system",
-        body: "No agent is running\n\nNobody is watching for you right now.",
-      });
-    const open = { orgId: "org", messageId: `${STORED_ID.noLead}org:since:2` };
-    const rows = list(
-      [notice("notices", `${STORED_ID.noLead}org:since:1`), notice("lead", open.messageId)],
-      [open] as never,
-    );
-    expect(rows.map((item) => item.preview)).toEqual([
-      expect.stringMatching(/^No agent is running/),
-      expect.stringMatching(/^No agent is running/),
-    ]);
-    const elsewhere = [{ orgId: "other", messageId: `${STORED_ID.noLead}other:since:2` }];
-    expect(
-      list([notice("notices", `${STORED_ID.noLead}org:since:1`)], elsewhere as never)[0]?.preview,
-    ).toBe("Agents are on.");
-    // Companies match by their ids, not by reading them out of a notice's id.
-    const colon = [{ orgId: "a:b", messageId: `${STORED_ID.noLead}a:b:since:2` }];
-    expect(
-      list([notice("notices", `${STORED_ID.noLead}a:since:1`, "a")], colon as never)[0]?.preview,
-    ).toBe("Agents are on.");
-  });
-
-  it("says Paused, and shows no agent working, while every agent is paused", () => {
-    const closed = row("notices", {
-      messageId: `${STORED_ID.noLead}org:since:1`,
-      author: { _tag: "system" },
-      kind: "system",
-      body: "No agent is running\n\nNobody is watching for you right now.",
-    });
+  it("shows no agent working while every agent is paused", () => {
     const chief = row("chief", { body: "On it." }, { agentId: "lead", working: true });
     const books = row("books", { body: "Done." }, { agentId: "books", working: true });
     const quiet = row("group", { body: "Soon." }, { kind: "team_group", working: true });
     const group = { ...quiet, chat: { ...quiet.chat, activeWakeups: [] } };
     const paused = (agents: ReadonlyArray<string>, every: boolean) =>
       avalonChatListRows(
-        { rows: [closed, chief, books, group], waiting: [] } as unknown as AvalonInboxView,
+        { rows: [chief, books, group], waiting: [] } as unknown as AvalonInboxView,
         directory,
         { agents: new Set(agents), every },
       );
     const all = paused(["lead", "books"], true);
-    expect(all.find((item) => item.chat.chatId === "notices")?.preview).toBe("Paused");
     expect(all.filter((item) => item.working)).toEqual([]);
     const some = paused(["lead"], false);
-    expect(some.find((item) => item.chat.chatId === "notices")?.preview).toBe("Agents are on.");
     expect(some.filter((item) => item.working).map((item) => item.chat.chatId)).toEqual([
       "books",
       "group",
@@ -309,12 +258,9 @@ describe("avalonChatListRows", () => {
     expect(pausedIds).not.toContain("books");
     expect(pausedIds).not.toContain("group");
     const elsewhere = avalonChatListRows(
-      { rows: [closed, chief, books, group], waiting: [] } as unknown as AvalonInboxView,
+      { rows: [chief, books, group], waiting: [] } as unknown as AvalonInboxView,
       directory,
       { orgId: "another-company", agents: new Set(["lead", "books"]), every: true },
-    );
-    expect(elsewhere.find((item) => item.chat.chatId === "notices")?.preview).toBe(
-      "Agents are on.",
     );
     expect(elsewhere.filter((item) => item.working)).toHaveLength(3);
   });

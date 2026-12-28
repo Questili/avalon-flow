@@ -653,7 +653,6 @@ describe("a line Avalon wrote that quotes someone's words beside its own address
       "https://example.invalid www.example.invalid $x$ \\(x\\) [a](https://example.invalid) <img src=x>";
     await using screen = await render(
       <AvalonSystemRow
-        title={null}
         body={`Reminder: “${avalonCodeSpan(quoted)}” See https://t3.codes.`}
         onRetry={null}
         retryDisabled={false}

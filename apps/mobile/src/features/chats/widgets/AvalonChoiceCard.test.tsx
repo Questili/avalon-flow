@@ -1638,9 +1638,7 @@ it("a withheld group card notice renders as a system line with its ended status 
         {
           type: "system",
           key: "withheld-1",
-          title: null,
           text: "Finance asked the owners a question.",
-          openAgents: false,
           retry: null,
           open: null,
           discussionId: null,
@@ -1665,7 +1663,6 @@ it("a withheld group card notice renders as a system line with its ended status 
       retryDisabled={false}
       onOpen={() => {}}
       onLinkPress={() => {}}
-      onOpenAgents={() => {}}
       askContext={{
         environmentId: ENV,
         viewerPersonId: "arjun" as AvalonPersonId,

@@ -13,7 +13,6 @@ import {
   AVALON_CHOICE_CARD_ACTION,
   AVALON_CHOICE_DISMISS_ACTION,
   AVALON_CHOICE_UNDISMISS_ACTION,
-  AVALON_CHOICE_UNDO_ACTION,
   AvalonChatError,
   type EnvironmentId,
   type AvalonConnectionSaveEdited,
@@ -100,8 +99,6 @@ export interface AvalonChoiceCardView {
   } | null;
   /** Who settled it, by name then; null from a host that doesn't say. */
   readonly decidedBy: NonNullable<AvalonChoiceCardState["decidedBy"]> | null;
-  /** What the answer did that its tapper or an owner can reverse, in the host's words. */
-  readonly undo: { readonly label: string; readonly line: string } | null;
   /** Who undid what a default Avalon took, by name then, and when; null on any other card. */
   readonly undone: {
     readonly personId: AvalonPersonId;
@@ -854,10 +851,6 @@ export function avalonChoiceCardView(
             unheld: card.outcome.unheld ?? [],
             refused: card.outcome.refused === true,
           },
-    undo:
-      card.answer === null || card.outcome?.undo === undefined || card.outcome.undone !== undefined
-        ? null
-        : { label: line(card.outcome.undo.label), line: line(card.outcome.undo.line) },
     undone:
       card.outcome?.undone === undefined
         ? null
@@ -1096,46 +1089,6 @@ export const avalonChoiceUndoneLine = (
     : `Undone by ${view.undone.personId === viewerPersonId ? "you" : view.undone.name}.`;
 
 /**
- * A settled card's Undo for this viewer: shown to a current owner or co-owner only (unknown kind
- * offers it; the host decides), held while a tap is on its way, with the host's refusal under it.
- */
-export function avalonChoiceUndoOffer(
-  view: Pick<AvalonChoiceCardView, "undo" | "answer">,
-  viewer: { readonly ownerLevel: boolean | undefined; readonly canAct: boolean },
-  tap: { readonly pending: string | null; readonly status: AvalonChoiceCardStatus },
-): {
-  readonly label: string;
-  readonly line: string;
-  readonly busy: boolean;
-  readonly disabled: boolean;
-  readonly notice: AvalonCardNotice | null;
-} | null {
-  const { undo, answer } = view;
-  if (undo === null || answer === null || !viewer.canAct) return null;
-  if (viewer.ownerLevel === false) return null;
-  const status = tap.status?.optionId === AVALON_CHOICE_UNDO_ACTION ? tap.status : null;
-  return {
-    ...undo,
-    busy: tap.pending === AVALON_CHOICE_UNDO_ACTION || status?.holding === true,
-    disabled: tap.pending !== null || status?.holding === true || status?.behind === true,
-    notice: status?.notice ?? null,
-  };
-}
-
-/** A settled card's Undo: no value, against the revision on screen. */
-export function avalonChoiceUndoInput(
-  view: Pick<AvalonChoiceCardView, "widgetId" | "revision">,
-  clientActionId: string,
-): AvalonWidgetsActInput {
-  return {
-    widgetId: view.widgetId,
-    revision: view.revision,
-    actionId: AVALON_CHOICE_UNDO_ACTION,
-    clientActionId,
-  };
-}
-
-/**
  * A card's spoken label. Where the group it labels hides its children from the screen reader
  * (the phone), `message` says a send card's words and the quote under them too.
  */
@@ -1184,8 +1137,7 @@ export function avalonChoiceDismissInput(
 const isDismissAction = (actionId: string) =>
   actionId === AVALON_CHOICE_DISMISS_ACTION || actionId === AVALON_CHOICE_UNDISMISS_ACTION;
 /** Taps whose refusal the host words for the person: why it is settled, not theirs, or changed. */
-const saysOwnRefusal = (actionId: string) =>
-  isDismissAction(actionId) || actionId === AVALON_CHOICE_UNDO_ACTION;
+const saysOwnRefusal = (actionId: string) => isDismissAction(actionId);
 
 /** `checkedSent`: the try the person's sent-mail tick is for (`avalonSendTicked`). */
 export function avalonChoiceActInput(
@@ -1698,8 +1650,7 @@ export function avalonReviewStatusSaid(
 export function avalonSettledTone(
   view: AvalonChoiceCardView,
 ): "done" | "declined" | "lapsed" | null {
-  if (view.undo !== null || view.outcome?.refused === true || view.send?.answer?.warn === true)
-    return null;
+  if (view.outcome?.refused === true || view.send?.answer?.warn === true) return null;
   // Closed or answered by the host: one that only ran out of time here is still its own.
   const tone = avalonReviewStatusLine(view, null, new Date(0))?.tone;
   return tone === "done" || tone === "declined" || tone === "lapsed" ? tone : null;
@@ -1839,14 +1790,10 @@ export function avalonChoiceCardActions(options: {
     if (taps.queue === null)
       taps.queue = createAvalonCardActions<AvalonChoiceCardView, string>({
         newId: options.newId,
-        // Undo is only on an answered card, where no option takes a tap: an open card's option
-        // of that id is sent as itself.
         toInput: (view, optionId, id) =>
           isDismissAction(optionId)
             ? avalonChoiceDismissInput(view, optionId === AVALON_CHOICE_UNDISMISS_ACTION, id)
-            : optionId === AVALON_CHOICE_UNDO_ACTION && view.answer !== null
-              ? avalonChoiceUndoInput(view, id)
-              : avalonChoiceActInput(view, optionId, id, avalonSendTicked(view, taps.ticked)),
+            : avalonChoiceActInput(view, optionId, id, avalonSendTicked(view, taps.ticked)),
         failureNotice: avalonChoiceFailureNotice,
         post: async (input) => {
           const result = await commands.post({ environmentId, input });
@@ -1867,10 +1814,7 @@ export function avalonChoiceCardActions(options: {
       return set.lastStatus({
         revision,
         optionId,
-        notice:
-          optionId === AVALON_CHOICE_UNDO_ACTION
-            ? outcome.notice
-            : { kind: "stale", text: AVALON_CARD_REREAD_COPY.settled },
+        notice: { kind: "stale", text: AVALON_CARD_REREAD_COPY.settled },
         holding: false,
         behind: true,
       });
@@ -1957,7 +1901,5 @@ export function avalonChoiceCardActions(options: {
   /** Dismiss posts nothing in the chat; its Undo opens the card again (`avalonChoiceDismissedLine`). */
   const dismiss = (undo = false) =>
     press(undo ? AVALON_CHOICE_UNDISMISS_ACTION : AVALON_CHOICE_DISMISS_ACTION);
-  /** A settled card's Undo (`avalonChoiceUndoOffer`). */
-  const undo = () => press(AVALON_CHOICE_UNDO_ACTION);
-  return { tick, press, pickFrom, sendEdit, saveEdit, discardEdit, dismiss, undo };
+  return { tick, press, pickFrom, sendEdit, saveEdit, discardEdit, dismiss };
 }

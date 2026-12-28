@@ -29,22 +29,16 @@ import {
 import { AppText as Text } from "../../../components/ui/AppText";
 import type { FilePreviewSource } from "../../../components/ui/FilePreviewModal";
 import { FilePreviewGallery } from "../../../components/ui/FilePreviewGallery";
-import { Button } from "../../../components/ui/Button";
 import { Chip } from "../../../components/ui/Chip";
 import * as Dialog from "../../../components/ui/Dialog";
 import { avalonHaptics } from "../avalonHaptics";
 
 import { cn } from "../../../lib/cn";
 import { copyTextWithHaptic, tryCopyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
+import { type NativeMarkdownTextStyle } from "../../../native/SelectableMarkdownText";
 import {
-  SelectableMarkdownText,
-  type NativeMarkdownTextStyle,
-} from "../../../native/SelectableMarkdownText";
-import {
-  avalonBodyMarkdown,
   avalonChangedAfterReading,
   avalonChangedMark,
-  avalonImageSource,
   avalonIsRawDiagnosticNoise,
   avalonFoldedWords,
   avalonMessageLabel,
@@ -55,10 +49,7 @@ import {
   type AvalonFeedRow,
   AVALON_CHAT_COPY,
 } from "@t3tools/client-runtime/avalon/avalonChatFeed";
-import {
-  avalonLinkHostsShown,
-  avalonMessageOutsideMedia,
-} from "@t3tools/client-runtime/avalon/avalonOutsideMedia";
+import { avalonMessageOutsideMedia } from "@t3tools/client-runtime/avalon/avalonOutsideMedia";
 import {
   AVALON_OUTBOX_STATUS,
   avalonOutboxRetractable,
@@ -125,12 +116,7 @@ import { AvalonReplySwipe } from "./AvalonReplySwipe";
 import { AvalonAvatar } from "./AvalonAvatar";
 import { avalonLines, useAvalonTextGrows } from "./avalonTextGrows";
 import { AvalonDocRefs } from "./AvalonDocRefs";
-import {
-  AvalonLinkedText,
-  AvalonMessagePieces,
-  useAvalonInlineImages,
-  useAvalonOpenTarget,
-} from "./AvalonMessageText";
+import { AvalonLinkedText, AvalonMessagePieces, useAvalonOpenTarget } from "./AvalonMessageText";
 
 type MessageRow = Extract<AvalonFeedRow, { readonly type: "message" }>;
 type SystemRow = Extract<AvalonFeedRow, { readonly type: "system" }>;
@@ -1008,8 +994,6 @@ export function AvalonSystemLine(props: {
   readonly onOpen: (to: AvalonMessageLinkTarget) => void;
   /** Opens a web address in the line, as one in an agent's message opens. */
   readonly onLinkPress: (href: string) => void;
-  /** Opens Agents, for the notice that no agent is running. */
-  readonly onOpenAgents: () => void;
   /** When this notice points to a private ask addressed to the viewer, lets them open its card. */
   readonly askContext?: {
     readonly environmentId: EnvironmentId;
@@ -1017,7 +1001,6 @@ export function AvalonSystemLine(props: {
     readonly direct: boolean | undefined;
   };
 }) {
-  const { title } = props.row;
   const resolve = useMessages();
   const [asking, setAsking] = useState(false);
   if (props.onRetry === null && avalonIsRawDiagnosticNoise(props.row.message.body)) return null;
@@ -1026,24 +1009,6 @@ export function AvalonSystemLine(props: {
       ? { kind: "line" as const }
       : avalonAskInPlace(props.row.message, { personId: props.askContext.viewerPersonId });
   const askId = inPlace.kind === "card" ? inPlace.askId : undefined;
-  if (title !== null)
-    return (
-      <View className="px-4 py-2">
-        <View className="items-start gap-3 rounded-[20px] border border-border bg-card-alt p-4">
-          <View className="gap-1">
-            <Text textRole="headline" className="font-t3-bold text-foreground">
-              {title}
-            </Text>
-            <Text textRole="body" className="text-foreground-muted">
-              {props.row.text}
-            </Text>
-          </View>
-          {props.row.openAgents ? (
-            <Button label="Open agents" size="compact" onPress={props.onOpenAgents} />
-          ) : null}
-        </View>
-      </View>
-    );
   const text = avalonSystemLineText(props.row, resolve);
   const { whole, parts } = avalonNoticeParts(text, props.row.message.links);
   const inline = whole !== null && askId === undefined;
@@ -1146,7 +1111,6 @@ function AvalonRelayBubbleBody(props: {
 }) {
   const { row } = props;
   const [expanded, setExpanded] = useState(false);
-  const renderImage = useAvalonInlineImages();
   const iconSubtleColor =
     StyleSheet.flatten(useResolveClassNames("text-icon-subtle"))?.color ?? "gray";
   const time = formatTime(row.message.createdAt);
@@ -1221,92 +1185,35 @@ function AvalonRelayBubbleBody(props: {
       </View>
     );
   }
-  const body = row.message.body;
-  const sent = row.relay === "sent_by";
-  const label = sent ? `Sent by ${row.agentLabel}` : `${row.agentLabel} replied`;
-  const words = (markdown: string) =>
-    sent ? (
-      <Text textRole="body" selectable className="text-foreground">
-        {avalonPlainText(markdown)}
-      </Text>
-    ) : (
-      <SelectableMarkdownText
-        markdown={avalonBodyMarkdown(
-          avalonLinkHostsShown(markdown, avalonMessageOutsideMedia(row.message)),
-        )}
-        textStyle={props.markdownStyle}
-        preserveSoftBreaks
-        onLinkPress={props.onLinkPress}
-        renderImage={renderImage}
-        resolveImageSource={avalonImageSource}
-      />
-    );
+  const label = `Sent by ${row.agentLabel}`;
   // Folded as the thread feed folds a message from another thread: all of it is in its own chat.
-  if (row.summary !== null)
-    return (
-      <View className="items-start gap-1 px-4 pt-3">
-        <View
-          className={cn(OTHER_WIDTH_CLASS_NAME, "min-w-0", RELAY_CLASS_NAME, expanded && "w-[85%]")}
-        >
-          <AgentMessageFoldHeader
-            environmentId={props.environmentId}
-            senderTitle={label}
-            summary={row.summary}
-            expanded={expanded}
-            onToggle={() => setExpanded((value) => !value)}
-            iconSubtleColor={iconSubtleColor}
-            // Plain-surface colors both ways: the label says which way the words went.
-            reply
-          />
-          {row.afterReading === undefined ? null : (
-            <Text textRole="footnote" className="px-3.5 pb-2 text-foreground-muted">
-              {row.afterReading}
-            </Text>
-          )}
-          {expanded ? <View className="gap-1 px-3.5 pb-2.5">{words(body)}</View> : null}
-        </View>
-        {files}
-      </View>
-    );
-  // Held open: a reply holding a card, a figure, or a question to answer.
-  const pieces = avalonMessagePieces(body, row.message);
-  const hasFigure = pieces.some((piece) => piece.type === "embed");
-  const content = (
-    <AvalonMessagePieces
-      environmentId={props.environmentId}
-      orgId={row.message.orgId}
-      pieces={pieces}
-      words={words}
-    />
-  );
   return (
     <View className="items-start gap-1 px-4 pt-3">
       <View
-        className={cn(
-          hasFigure ? "w-full" : OTHER_WIDTH_CLASS_NAME,
-          RELAY_CLASS_NAME,
-          "gap-1 px-4 py-2.5",
-        )}
+        className={cn(OTHER_WIDTH_CLASS_NAME, "min-w-0", RELAY_CLASS_NAME, expanded && "w-[85%]")}
       >
-        {/* With a figure in it the parts read one by one, so the figure can be reached. */}
-        <View
-          accessible={!hasFigure}
-          accessibilityLabel={hasFigure ? undefined : `${label}, ${time}: ${text}`}
-          className="gap-1"
-        >
-          <View className="flex-row items-center gap-1.5">
-            <SymbolView
-              name={sent ? "arrow.right" : "arrow.uturn.backward"}
-              size={12}
-              tintColorClassName="accent-icon-muted"
-              type="monochrome"
-            />
-            <Text textRole="caption" className="text-foreground-muted">
-              {label} · {time}
+        <AgentMessageFoldHeader
+          environmentId={props.environmentId}
+          senderTitle={label}
+          summary={row.summary ?? text}
+          expanded={expanded}
+          onToggle={() => setExpanded((value) => !value)}
+          iconSubtleColor={iconSubtleColor}
+          // Plain-surface colors both ways: the label says which way the words went.
+          reply
+        />
+        {row.afterReading === undefined ? null : (
+          <Text textRole="footnote" className="px-3.5 pb-2 text-foreground-muted">
+            {row.afterReading}
+          </Text>
+        )}
+        {expanded ? (
+          <View className="gap-1 px-3.5 pb-2.5">
+            <Text textRole="body" selectable className="text-foreground">
+              {text}
             </Text>
           </View>
-          {hasFigure ? <AvalonFramesInView>{content}</AvalonFramesInView> : content}
-        </View>
+        ) : null}
       </View>
       {files}
     </View>

@@ -75,7 +75,6 @@ import {
   avalonChoiceDecidedLine,
   avalonChoicePhase,
   avalonChoiceUndoneLine,
-  avalonChoiceUndoOffer,
   AVALON_CHOICE_DISMISS_COPY,
   avalonChoiceDismissedLine,
   avalonChoiceClosedLine,
@@ -873,7 +872,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
   const busy = switching || pending !== null || editBusy !== null;
   const undone = avalonChoiceUndoneLine(choice, props.viewerPersonId);
 
-  const { tick, press, pickFrom, sendEdit, saveEdit, discardEdit, dismiss, undo } =
+  const { tick, press, pickFrom, sendEdit, saveEdit, discardEdit, dismiss } =
     avalonChoiceCardActions({
       choice,
       environmentId,
@@ -1027,12 +1026,6 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
   const notice = noticeLine(status?.notice);
   // An open ask's status sits under its buttons; a settled one's after what became of it.
   const openAsk = blocks !== null && answered === null && phase !== "expired" && canAct;
-  const undoOffer = avalonChoiceUndoOffer(
-    choice,
-    { ownerLevel: props.ownerLevel, canAct },
-    { pending, status },
-  );
-
   const undoButton =
     dismissed?.undo && canAct ? (
       <Button
@@ -1044,17 +1037,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
         disabled={pending !== null}
         onPress={() => void dismiss(true)}
       />
-    ) : undoOffer === null ? null : (
-      <Button
-        label={undoOffer.label}
-        accessibilityHint={undoOffer.line}
-        tone="text"
-        size="compact"
-        loading={undoOffer.busy}
-        disabled={undoOffer.disabled}
-        onPress={() => void undo()}
-      />
-    );
+    ) : null;
 
   const ended =
     blocks !== null && phase !== "dismissed" && (answered !== null || phase === "expired")
@@ -1117,7 +1100,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
         ended={ended?.outcome ?? null}
         undone={undone ?? null}
         undo={undoButton}
-        notice={phase === "open" ? null : noticeLine(undoOffer?.notice ?? status?.notice)}
+        notice={phase === "open" ? null : noticeLine(status?.notice)}
       >
         <View className="w-full gap-3 rounded-[20px] bg-card-alt p-4">
           <View
@@ -1329,9 +1312,9 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
               {blocks.status}
             </Text>
           )}
-          {undone === null && undoOffer === null ? null : (
+          {undone === null ? null : (
             <Text textRole="footnote" className="text-foreground-muted">
-              {undone ?? undoOffer?.line}
+              {undone}
             </Text>
           )}
         </View>

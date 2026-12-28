@@ -42,7 +42,6 @@ import {
   avalonSendEditDirty,
   avalonChoicePhase,
   avalonChoiceUndoneLine,
-  avalonChoiceUndoOffer,
   AVALON_CHOICE_DISMISS_COPY,
   avalonChoiceDismissedLine,
   avalonChoiceClosedLine,
@@ -1115,7 +1114,7 @@ function AvalonChoiceCard(props: {
           avalonSendCheckPending(warnedView, ticked),
         );
   const busy = switching || pending !== null || editBusy !== null;
-  const { tick, press, pickFrom, sendEdit, saveEdit, discardEdit, dismiss, undo } =
+  const { tick, press, pickFrom, sendEdit, saveEdit, discardEdit, dismiss } =
     avalonChoiceCardActions({
       choice,
       environmentId,
@@ -1260,12 +1259,6 @@ function AvalonChoiceCard(props: {
     if (id === wordsOnTap?.button.id) return setWordsOpen(!wordsOpen);
     void tapAsk(blocks, button);
   };
-  const undoOffer = avalonChoiceUndoOffer(
-    choice,
-    { ownerLevel: props.ownerLevel, canAct },
-    { pending, status },
-  );
-
   const undoButton =
     dismissed?.undo && canAct ? (
       <Button
@@ -1278,19 +1271,7 @@ function AvalonChoiceCard(props: {
       >
         {AVALON_CHOICE_DISMISS_COPY.undo}
       </Button>
-    ) : undoOffer === null ? null : (
-      <Button
-        variant="ghost-muted"
-        size="xs"
-        aria-label={undoOffer.label}
-        title={undoOffer.line}
-        aria-busy={undoOffer.busy}
-        disabled={undoOffer.disabled}
-        onClick={() => void undo()}
-      >
-        {undoOffer.label}
-      </Button>
-    );
+    ) : null;
 
   const ended =
     blocks !== null && phase !== "dismissed" && (answered !== null || phase === "expired")
@@ -1320,9 +1301,7 @@ function AvalonChoiceCard(props: {
         ended={ended?.outcome ?? null}
         undone={undone ?? null}
         undo={undoButton}
-        notice={
-          phase === "open" ? null : <CardNotice notice={undoOffer?.notice ?? status?.notice} />
-        }
+        notice={phase === "open" ? null : <CardNotice notice={status?.notice} />}
       >
         <CardFrame
           borderless
@@ -1506,9 +1485,7 @@ function AvalonChoiceCard(props: {
           {blocks?.status == null || openAsk ? null : (
             <p className="text-xs text-muted-foreground">{blocks.status}</p>
           )}
-          {undone === null && undoOffer === null ? null : (
-            <p className="text-xs text-muted-foreground">{undone ?? undoOffer?.line}</p>
-          )}
+          {undone === null ? null : <p className="text-xs text-muted-foreground">{undone}</p>}
         </CardFrame>
       </AvalonReviewStatusLine>
     </>

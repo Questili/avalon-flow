@@ -2048,12 +2048,6 @@ function AvalonChatFeed(props: {
           <AvalonSystemLine
             row={item}
             onLinkPress={onLinkPress}
-            onOpenAgents={() =>
-              navigation.navigate("AvalonAgents", {
-                environmentId: props.environmentId,
-                orgId: props.orgId,
-              })
-            }
             askContext={{
               environmentId: props.environmentId,
               viewerPersonId: props.viewer.personId,

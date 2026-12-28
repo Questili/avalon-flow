@@ -1807,7 +1807,6 @@ describe("withheld group card system notice", () => {
     setup();
     await using screen = await render(
       <AvalonSystemRow
-        title={null}
         body="Finance asked the owners a question. · Answered"
         onRetry={null}
         retryDisabled={false}
