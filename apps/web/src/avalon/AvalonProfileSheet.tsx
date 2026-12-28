@@ -360,7 +360,7 @@ export function AvalonProfileBody(props: AvalonProfileTarget) {
           orgId={orgId}
           profile={profile}
           mine={mine}
-          mayEdit={mayEdit}
+          mayEdit={mayEdit && (mine || ownerLevel === true)}
         />
       )}
       {/* Your own keys are under Settings → Devices & sign-in. */}
