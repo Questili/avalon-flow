@@ -1505,7 +1505,10 @@ export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
         }`,
       );
     }
-  const typeOf = (name: string) => held.values[name]?.node.ty ?? held.fields[name]?.ty;
+  const typeOf = (name: string) =>
+    name === "stage" && held.stages.length > 0
+      ? ({ t: "choice", of: held.stages } as const)
+      : (held.values[name]?.node.ty ?? held.fields[name]?.ty);
   const isLink = (name: string) => ["link", "links"].includes(typeOf(name)?.t ?? "");
   // The order of linked ids would show which records share one this person can't open.
   if (sort !== undefined && isLink(sort))
@@ -1519,6 +1522,7 @@ export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
       const values = yield* filterValuesOf(
         orgId,
         who,
+        name,
         ty,
         Array.isArray(value) ? value : [value],
         asker.home,

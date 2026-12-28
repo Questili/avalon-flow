@@ -30,6 +30,7 @@ export type Unfit = {
   readonly value?: string;
   readonly fits?: ReadonlyArray<string>;
   readonly needsCurrency?: true;
+  readonly ask?: "decimal" | undefined;
 };
 export type CellRead = { readonly value: unknown } | Unfit;
 
@@ -121,7 +122,9 @@ export const readCell = (
         places: def.ty.t === "num" ? def.ty.places : 0,
         signed: def.d.signed,
       });
-      return read.ok ? { value: read.value } : { say: read.say };
+      return read.ok
+        ? { value: read.value }
+        : { say: read.say, ...(read.ask ? { ask: read.ask } : {}) };
     }
     case "money": {
       const read = parseMoneyValue(raw, {

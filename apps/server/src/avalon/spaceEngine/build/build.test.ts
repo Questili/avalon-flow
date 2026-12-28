@@ -2028,6 +2028,12 @@ roles:
       // 2. space_find with person name filter, parts on id read, and history.
       const byName = yield* callLocal("space_find", { kind: "accounts", is: { owner: "Zoya" } });
       assert.strictEqual(byName.json.count, 1, byName.text);
+      // Unknown stage, choice or wrong-type filter value is refused, never answered with count 0.
+      const badStage = yield* callLocal("space_find", { kind: "accounts", is: { stage: "Open" } });
+      assert.strictEqual(badStage.json.reason, "invalid_state", badStage.text);
+      assert.include(badStage.text, "active, closed", badStage.text);
+      const badNum = yield* callLocal("space_find", { kind: "payments", is: { amount: "nope" } });
+      assert.strictEqual(badNum.json.reason, "invalid_state", badNum.text);
       const full = yield* callLocal("space_find", { id: acc.id, history: true });
       assert.lengthOf(full.json.parts, 1, full.text);
       assert.strictEqual(full.json.parts[0].title, "Retainer");
@@ -4602,6 +4608,7 @@ kinds:
       invoice: {type: link, to: invoices, need: true}
       rate: {type: money}
       amount: {type: money}
+      tax_percent: {type: number, unit: "%", places: 3}
 figures:
   billed: "sum(lines.amount)"
 screens:
@@ -4624,10 +4631,10 @@ it.effect("an import adds up only what the Space does, and names only real guess
     assert.isTrue("ok" in made, JSON.stringify(made));
     const asked = yield* callOn(on, "space_import", {
       kind: "lines",
-      columns: ["what", "invoice", "rate", "amount"],
+      columns: ["what", "invoice", "rate", "amount", "tax_percent"],
       rows: [
-        ["Lights", "NL/26-27/041", 500, 1000],
-        ["Tripod", "NL/26-27/042 Kadam Wedding", 200, 200],
+        ["Lights", "NL/26-27/041", 500, 1000, 19.125],
+        ["Tripod", "NL/26-27/042 Kadam Wedding", 200, 200, 19.0],
       ],
     });
     assert.deepStrictEqual(

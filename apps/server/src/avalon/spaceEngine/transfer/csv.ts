@@ -103,13 +103,22 @@ export const parseNumberCell = (
     readonly places?: number | undefined;
     readonly signed?: boolean | undefined;
   } = {},
-): { readonly ok: true; readonly value: number } | { readonly ok: false; readonly say: string } => {
+):
+  | { readonly ok: true; readonly value: number }
+  | { readonly ok: false; readonly say: string; readonly ask?: "decimal" | undefined } => {
   if (isTooLong(raw)) return { ok: false, say: "This needs a number." };
   const { negative, size } = signOf(raw);
   const body = size.replace(/[\s']/g, "").replace(/^\+/, "");
   if (body === "") return { ok: false, say: "Fill this in." };
   if (!/^\d[\d.,]*$/.test(body)) return { ok: false, say: "This needs a number." };
   if (negative && !options.signed) return { ok: false, say: "This can't be below zero." };
+  if (options.decimalMark === undefined && (options.places ?? 0) >= 3 && /^\d+,\d{3}$/.test(body)) {
+    return {
+      ok: false,
+      say: "Choose which decimal mark this file uses.",
+      ask: "decimal",
+    };
+  }
 
   const decMark = options.decimalMark ?? ".";
   const groupMark = decMark === "." ? "," : ".";

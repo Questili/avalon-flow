@@ -757,8 +757,12 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       }
       const kept = typeof values.currency === "string" ? values.currency : home;
       const read = readCell(def, field, first.raw, { ...readHow(field), kept });
-      if ("say" in read) refuse(first.at, field.name, first.raw, read);
-      else values[bare] = read.value;
+      if ("say" in read) {
+        if (read.ask === "decimal") {
+          asksMark = true;
+          for (const at of naming) if (at.state === "ok") at.state = "ask";
+        } else refuse(first.at, field.name, first.raw, read);
+      } else values[bare] = read.value;
     }
 
   for (const of of holding)
@@ -812,6 +816,11 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
         kept: mine && typeof said === "string" ? said : kept,
       });
       if ("say" in read) {
+        if (read.ask === "decimal") {
+          asksMark = true;
+          if (at.state === "ok") at.state = "ask";
+          continue;
+        }
         refuse(at, field.name, raw, read);
         if ((field.kind === "money" || field.kind === "number") && /\d[.,]\d/.test(raw))
           asksMark = true;
