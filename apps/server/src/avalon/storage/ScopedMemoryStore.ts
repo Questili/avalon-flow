@@ -37,6 +37,14 @@ export interface MemorySlotRef {
   readonly path: string;
 }
 
+export interface MemorySlotSummary {
+  readonly scopeId: AvalonScopeId;
+  readonly path: string;
+  readonly sha256: string;
+  readonly bytes: number;
+  readonly updatedAt: number;
+}
+
 export interface MemorySlotVersion {
   readonly seq: number;
   readonly sha256: string;
@@ -78,6 +86,8 @@ type StoreError =
   | BlobStore.BlobStoreError
   | SqlError;
 
+/** Rows `list` returns at most. */
+const MEMORY_LIST_LIMIT = 500;
 /** The latest versions `history` returns. */
 const MEMORY_HISTORY_LIMIT = 200;
 /** Rows read at a time when a call has to go through many. */
@@ -98,6 +108,19 @@ export interface MemoryEraseResult {
 export class ScopedMemoryStore extends Context.Service<
   ScopedMemoryStore,
   {
+    /**
+     * Sets a slot's text. `expectedSha256` guards a read-modify-write: `null` means the slot must
+     * not exist yet, a hash means it must still hold that text.
+     */
+    readonly write: (
+      slot: MemorySlotRef,
+      input: {
+        readonly content: string;
+        readonly by: MemoryWriterKind;
+        readonly admitted: Admitted;
+        readonly expectedSha256?: string | null;
+      },
+    ) => Effect.Effect<MemoryWriteResult, StoreError>;
     /**
      * Writes multiple slots under one outer `withBlobRefGuard` followed by one `sql.withTransaction`,
      * preserving the strict lock order (`withBlobRefGuard` -> `sql.withTransaction`) against
@@ -131,6 +154,10 @@ export class ScopedMemoryStore extends Context.Service<
       sha256: string,
       admitted: Admitted,
     ) => Effect.Effect<string, StoreError>;
+    readonly list: (
+      orgId: AvalonOrgId,
+      admitted: Admitted,
+    ) => Effect.Effect<ReadonlyArray<MemorySlotSummary>, StoreError>;
     /** The slot's latest versions, oldest first. */
     readonly history: (
       slot: MemorySlotRef,
@@ -189,6 +216,7 @@ const make = Effect.gen(function* () {
 
   const admit = (scopeId: AvalonScopeId, admitted: Admitted) =>
     admitted.has(scopeId) ? Effect.void : Effect.fail(notFound);
+  const inAdmitted = (admitted: Admitted) => sql.in([...admitted]);
 
   const currentSha = Effect.fn("ScopedMemoryStore.currentSha")(function* (slot: MemorySlotRef) {
     const [row] = yield* sql<{ sha256: string }>`SELECT sha256 FROM avalon_memory_slots
@@ -256,6 +284,24 @@ const make = Effect.gen(function* () {
 
   // Each blob put and the row naming it run under one `withBlobRefGuard`, so a collection that
   // starts between them can't take the blob.
+  const write: ScopedMemoryStore["Service"]["write"] = Effect.fn("ScopedMemoryStore.write")(
+    function* (slot, input) {
+      yield* admit(slot.scopeId, input.admitted);
+      return yield* withBlobRefGuard(
+        Effect.gen(function* () {
+          const stored = yield* markdown.putMarkdown({
+            scopeId: slot.scopeId,
+            path: slot.path,
+            content: input.content,
+          });
+          return yield* sql.withTransaction(
+            commitInTx(slot, stored, input.by, input.expectedSha256),
+          );
+        }),
+      );
+    },
+  );
+
   const writeBatch: ScopedMemoryStore["Service"]["writeBatch"] = Effect.fn(
     "ScopedMemoryStore.writeBatch",
   )(function* <A = void, E = never>(
@@ -348,6 +394,16 @@ const make = Effect.gen(function* () {
     if (!(yield* holds(slot, sha256))) return yield* notFound;
     return yield* readBlob(sha256);
   });
+
+  const list: ScopedMemoryStore["Service"]["list"] = Effect.fn("ScopedMemoryStore.list")(
+    function* (orgId, admitted) {
+      if (admitted.size === 0) return [];
+      return yield* sql<MemorySlotSummary>`SELECT scope_id AS "scopeId", path, sha256, bytes,
+          updated_at AS "updatedAt" FROM avalon_memory_slots
+        WHERE org_id = ${orgId} AND scope_id IN ${inAdmitted(admitted)}
+        ORDER BY scope_id, path LIMIT ${MEMORY_LIST_LIMIT}`;
+    },
+  );
 
   const history: ScopedMemoryStore["Service"]["history"] = Effect.fn("ScopedMemoryStore.history")(
     function* (slot, admitted) {
@@ -506,9 +562,11 @@ const make = Effect.gen(function* () {
   });
 
   return ScopedMemoryStore.of({
+    write,
     writeBatch,
     read,
     readVersion,
+    list,
     history,
     versionShas,
     eraseTransform,

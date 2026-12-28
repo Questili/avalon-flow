@@ -740,7 +740,7 @@ export interface AvalonCardReceipt {
   readonly summary: string | null;
 }
 
-export const AVALON_CARD_RECEIPT_COPY = {
+const AVALON_CARD_RECEIPT_COPY = {
   turnedOn: msg({ context: "a mail rule a card proposed is now on" })`Turned on`,
   removed: msg({ context: "a mail rule that was on has been removed" })`Removed`,
   notTurnedOn: msg({ context: "a proposed mail rule someone said no to" })`Not turned on`,

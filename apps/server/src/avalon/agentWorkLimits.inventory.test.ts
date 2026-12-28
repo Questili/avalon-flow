@@ -163,8 +163,8 @@ const exceptions: Readonly<Record<string, string>> = {
   // Screen layout: one primary add and three more, not a cap on agent calls or changes.
   // Quiet waits before blob cleanup holds new uploads back: lock fairness, not agent work.
   "storage/BlobRefs.ts": "MAX_QUIET_RETRIES",
-  // Read sizes for one memory call: bounded history query, not agent work.
-  "storage/ScopedMemoryStore.ts": "MEMORY_HISTORY_LIMIT",
+  // Read sizes for one memory call: bounded queries, not agent work.
+  "storage/ScopedMemoryStore.ts": "MEMORY_LIST_LIMIT MEMORY_HISTORY_LIMIT",
   // ZIP32 byte offsets and central directory counts, not an agent allowance.
   "work/exportSize.ts": "MAX_BYTES MAX_ITEMS",
   "work/zipStream.ts": "LIMIT",

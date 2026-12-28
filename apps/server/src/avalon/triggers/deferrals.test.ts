@@ -68,7 +68,6 @@ import * as DeferralFlow from "./deferralFlow.ts";
 import * as Deferrals from "./deferrals.ts";
 import * as TriggerScheduler from "./AvalonTriggerScheduler.ts";
 import * as TriggerService from "./AvalonTriggerService.ts";
-import * as OwnerCheck from "./ownerCheck.ts";
 import * as Watchdogs from "./watchdogs.ts";
 import { scheduledTaskTriggerId } from "../widgets/scheduledTaskCard.ts";
 import { addLead, fixture, item, orgId, otherOrg, seed } from "./routines.testkit.ts";
@@ -915,22 +914,6 @@ it.effect("once only: the owner starts it, and a due fire or stale tap cannot st
     assert.lengthOf(yield* starts(), 1);
   }).pipe(Effect.provide(layerFor([askDeferral]))),
 );
-
-it.effect("the owner check leaves out a deferral a tap cancelled", () => {
-  const reviewed = makeDeferral("def-1", { on_due: "ask", review_by: "2026-11-01" });
-  return Effect.gen(function* () {
-    yield* setup();
-    yield* (yield* TriggerService.AvalonTriggerService).syncItem(reviewed);
-    yield* tick(dueAt);
-    const check = yield* OwnerCheck.OwnerCheck;
-    assert.deepStrictEqual(
-      (yield* check.select(orgId)).map((selection) => selection.itemId),
-      ["def-1"],
-    );
-    assert.equal(outcome(yield* tap("cancel")), "ok");
-    assert.deepStrictEqual(yield* check.select(orgId), []);
-  }).pipe(Effect.provide(layerFor([reviewed])));
-});
 
 it.effect("Monday twice moves once; Cancel then Start now starts nothing", () => {
   const items = [askDeferral, makeDeferral("def-2", { on_due: "ask" })];

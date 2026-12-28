@@ -330,7 +330,6 @@ it.effect(
         readRulesBook: () => Effect.succeed(book),
         saveRulesBook: (input, check) =>
           Effect.map(check, (changedBy) => ({ ...book, text: input.text, changedBy })),
-        undo: () => Effect.die("Unused"),
         relabel: () => Effect.die("Unused"),
         retire: () => Effect.die("Unused"),
         restore: () => Effect.die("Unused"),

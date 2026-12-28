@@ -1,4 +1,3 @@
-// oxlint-disable effecttsgo/global-date -- fixed invented dates.
 // Loaded first: the chat and trigger modules import each other.
 import "./chat/AvalonChatService.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -28,8 +27,6 @@ export const coOwnerId = AvalonPersonId.make("meera");
 export const memberId = AvalonPersonId.make("zoya");
 export const NOW = Date.parse("2026-11-12T06:00:00.000Z");
 export const created = "2026-01-01T00:00:00.000Z";
-export const day = (offset: number) =>
-  new Date(NOW + offset * 86_400_000).toISOString().slice(0, 10);
 export const ownerWriter = {
   actor: { _tag: "person" as const, personId: ownerId },
   via: "owner" as const,

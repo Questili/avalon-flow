@@ -97,7 +97,7 @@ export function AvalonCheckInEditor(
 }
 
 /** Add a check-in, or change one's name, words, time and days; its agent stays. */
-export function CheckInDialog(props: {
+function CheckInDialog(props: {
   readonly checkIn: AvalonCheckIn | null;
   readonly result: AvalonCheckInsResult;
   readonly onSave: (draft: AvalonCheckInDraft) => Promise<boolean>;

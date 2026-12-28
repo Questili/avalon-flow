@@ -23,7 +23,6 @@ import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
 import * as RefreshHub from "../chat/AvalonRefreshHub.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
 import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
-import * as Pulse from "../pulse/people.ts";
 import * as AvalonPulse from "../pulse/AvalonPulse.ts";
 import { addTask, writeAs } from "../spaceEngine/tasks.testkit.ts";
 import * as AvalonOpen from "./AvalonOpen.ts";
@@ -339,7 +338,6 @@ it.effect("a question about one record stands for it, so the two are one row", (
 it.effect("Later and Undo change only the reader's reminders and badge, not the record", () =>
   Effect.gen(function* () {
     yield* seed;
-    const as = (personId: AvalonPersonId) => [{ _tag: "person", orgId, personId }] as const;
     const record = "tasks:3";
     const about = (read: AvalonOpenRead) =>
       read.rows.filter((row) => JSON.stringify(row.item).includes(`${record}"`));
@@ -354,22 +352,38 @@ it.effect("Later and Undo change only the reader's reminders and badge, not the 
     assert.notDeepEqual(ownerBefore.rows.slice(0, hers.length), hers);
     const cut = yield* open(rhea, true, hers.length);
     assert.deepStrictEqual(cut, { ...ownerBefore, rows: hers });
-    const until = "2026-11-20";
-    const set = { orgId, action: "set", record, until } as const;
-    const held = yield* Pulse.aside(as(arjun), set);
-    assert.include(held.aside, { mine: true, liftable: true, byYou: true });
+    const aside = (
+      personId: AvalonPersonId,
+      ownerLevel: boolean,
+      action: "set" | "lift",
+      until: number | null = null,
+    ) =>
+      AvalonPulse.aside({
+        orgId,
+        at: NOW,
+        viewer: ownerLevel ? { _tag: "owner" } : { _tag: "people", people: [personId] },
+        by: { _tag: "person", personId },
+        recordKey: record,
+        action,
+        until,
+        note: null,
+        holding: { _tag: "may", forPersonId: personId, onWordOf: null },
+      });
+    const until = Date.UTC(2026, 10, 20);
+    const held = yield* aside(arjun, true, "set", until);
+    assert.include(held ?? {}, { mine: true, liftable: true, byYou: true });
     assert.lengthOf(about(yield* open(arjun, true)), 0);
     assert.deepStrictEqual(yield* open(rhea, true), ownerBefore);
     assert.deepStrictEqual(yield* open(meera), before);
 
-    yield* Pulse.aside(as(meera), set);
+    yield* aside(meera, false, "set", until);
     const mine = yield* open(meera);
     assert.lengthOf(about(mine), 0);
     assert.strictEqual(mine.counts.needsYou, before.counts.needsYou - 1);
     assert.strictEqual(mine.counts.spaceWaits, before.counts.spaceWaits! - 1);
     const service = yield* AvalonPulse.read({ orgId, at: NOW, viewer: { _tag: "owner" } });
     assert.isTrue(service.facts.some((one) => one.key === fact.fact.key));
-    yield* Pulse.aside(as(meera), { orgId, record, action: "lift" });
+    yield* aside(meera, false, "lift");
     assert.deepStrictEqual(yield* open(meera), before);
     // His ends on its day.
     const later = yield* AvalonOpen.compute({

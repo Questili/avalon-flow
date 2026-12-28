@@ -217,8 +217,6 @@ export function avalonMessageOutsideMedia(message: {
   };
 }
 
-export const AVALON_UNSENT_OUTSIDE_MEDIA: AvalonOutsideMediaPlace = { _tag: "unsent" };
-
 const CODE = /(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]*`)/;
 const INLINE_LINK = /(?<!!)\[([^\]\n]+)\]\(\s*<?([^)\s>]+)/g;
 const REFERENCE_LINK = /(?<!!)\[([^\]\n]+)\]\[([^\]\n]*)\]/g;

@@ -77,7 +77,7 @@ export const AVALON_BLOCK_NO_TURN_GATES = [
 export const AVALON_BLOCK_NOTE_RULES = [
   "memory.claim",
 ] as const satisfies ReadonlyArray<AvalonBlockRuleId>;
-export const AVALON_BLOCK_SECTION_IDS = ["clients", "deals", "money", "invoices", "docs"] as const;
+const AVALON_BLOCK_SECTION_IDS = ["clients", "deals", "money", "invoices", "docs"] as const;
 const sections = AVALON_BLOCK_SECTION_IDS.flatMap((id) => [`${id}.off`, `${id}.row`] as const);
 export const AVALON_BLOCK_DETAIL_CODES = {
   role: ["owner_level", "org_owner", "org_owner_co_owner"],
