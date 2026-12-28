@@ -39,6 +39,7 @@ export function EngineManageMail(
     readonly onRecord?: (record: string) => void;
     /** Adds one thing they paid by hand. */
     readonly onAddOne?: (() => void) | undefined;
+    readonly onTyped?: ((typed: boolean) => void) | undefined;
   },
 ) {
   const { feeds, refresh, ...acts } = useAvalonEngineFeeds(
@@ -67,6 +68,7 @@ export function EngineMailFeeds(
     readonly refresh: () => void;
     readonly onRecord?: ((record: string) => void) | undefined;
     readonly onAddOne?: (() => void) | undefined;
+    readonly onTyped?: ((typed: boolean) => void) | undefined;
   },
 ) {
   const { acts, online, space, refused, statement, mailbox = true } = props;
@@ -112,6 +114,7 @@ export function EngineMailFeeds(
         online={online}
         acts={acts}
         onDone={done}
+        onTyped={props.onTyped}
       />
     );
   const blocked = acts.busy || !online || !acts.may;

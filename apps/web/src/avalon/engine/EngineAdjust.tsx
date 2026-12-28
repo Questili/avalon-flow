@@ -45,7 +45,7 @@ import {
   RotateCcwIcon,
   XIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../../components/ui/alert";
 import { Badge } from "../../components/ui/badge";
@@ -78,6 +78,7 @@ export function EngineAdjust(
   props: EngineManagePartProps & {
     /** Opens the change that waits, at the revision just made or 0. */
     readonly onReview: (made: number) => void;
+    readonly onTyped?: ((typed: boolean) => void) | undefined;
   },
 ) {
   const { target, space, online } = props;
@@ -108,10 +109,12 @@ export function EngineAdjust(
         if (done?._tag === "live") setLastUndo(null);
       }}
       review={<EngineNewerReady {...props} />}
+      onTyped={props.onTyped}
       onPreview={adjust.preview}
       onApply={async (version, patch) => {
         const done = await adjust.apply(version, patch);
         if (done === null) return false;
+        props.onTyped?.(false);
         if (done._tag === "applied") {
           setLastUndo({ version: done.version, backTo: done.undoFrom, summary: done.summary });
           return true;
@@ -137,6 +140,7 @@ export function EngineAdjustEditor(props: {
   } | null;
   readonly onClearUndo: () => void;
   readonly review?: React.ReactNode;
+  readonly onTyped?: ((typed: boolean) => void) | undefined;
   readonly onUndo: (version: number, backTo: number) => Promise<void>;
   readonly onPreview: (
     version: number,
@@ -149,6 +153,13 @@ export function EngineAdjustEditor(props: {
   const m = useMessages();
   const form = useAvalonAdjustForm({ view, online, preview: onPreview });
   const { edits: draft, patch, preview, asking: previewing } = form;
+  const dirty = patch !== null;
+  const reportTyped = useEffectEvent((next: boolean) => props.onTyped?.(next));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- informs the enclosing sheet whether closing would lose unsaved Space settings
+  useEffect(() => {
+    reportTyped(dirty);
+    return () => reportTyped(false);
+  }, [dirty]);
 
   const blocked = busy || !online || !may;
 

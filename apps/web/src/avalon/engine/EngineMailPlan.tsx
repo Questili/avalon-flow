@@ -20,7 +20,7 @@ import type {
 } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { ArrowLeftIcon, PlusIcon, TriangleAlertIcon, XIcon } from "lucide-react";
-import { useId, useState } from "react";
+import { useEffect, useEffectEvent, useId, useState } from "react";
 
 import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
@@ -36,6 +36,7 @@ import { Spinner } from "../../components/ui/spinner";
 import { Switch } from "../../components/ui/switch";
 import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
 import { AvalonConfirm } from "../AvalonConfirm";
+import { useAvalonFormDiscard } from "../AvalonFormDiscard";
 import { SpaceHeading, SpaceNote, SpaceSurface } from "../space/surfaces";
 
 /**
@@ -49,12 +50,24 @@ export function EngineMailPlan(props: {
   readonly online: boolean;
   readonly acts: AvalonMailActs;
   readonly onDone: () => void;
+  readonly onTyped?: ((typed: boolean) => void) | undefined;
 }) {
   const { space, feed, acts } = props;
   const gt = useGT();
   const m = useMessages();
   const id = useId();
-  const mail = useAvalonMailPlan({ ...space, feed, acts, onDone: props.onDone });
+  const finish = () => {
+    props.onTyped?.(false);
+    props.onDone();
+  };
+  const mail = useAvalonMailPlan({ ...space, feed, acts, onDone: finish });
+  const reportTyped = useEffectEvent((next: boolean) => props.onTyped?.(next));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- informs the enclosing sheet whether closing would lose unsaved mail-plan edits
+  useEffect(() => {
+    reportTyped(mail.typed);
+    return () => reportTyped(false);
+  }, [mail.typed]);
+  const discard = useAvalonFormDiscard(mail.typed, finish);
   const { plan, address, subject, kind, reads, written, shown, current, fields, gone, ready } =
     mail;
   const [asking, setAsking] = useState(false);
@@ -64,7 +77,7 @@ export function EngineMailPlan(props: {
 
   return (
     <div className="flex flex-col gap-5" data-engine-mail-plan>
-      <Button size="sm" variant="ghost" className="self-start" onClick={props.onDone}>
+      <Button size="sm" variant="ghost" className="self-start" onClick={discard.close}>
         <ArrowLeftIcon />
         {gt`All senders`}
       </Button>
@@ -319,6 +332,7 @@ export function EngineMailPlan(props: {
         onConfirm={() => void mail.keep(true, month)}
         onClose={() => setAsking(false)}
       />
+      {discard.ask}
     </div>
   );
 }
