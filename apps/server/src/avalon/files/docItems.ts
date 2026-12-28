@@ -16,7 +16,14 @@ import { DOC_UNDOABLE } from "./core.ts";
 import { AvalonDocFiling, filedByCaller } from "./docFiling.ts";
 import { AvalonFiles } from "./AvalonFiles.ts";
 import { checkName } from "./names.ts";
-import { type FilesActor, filingRole, roleRecord, viewerOf, visible } from "./visibility.ts";
+import {
+  type FilesActor,
+  filingRole,
+  mayUndoRename,
+  roleRecord,
+  viewerOf,
+  visible,
+} from "./visibility.ts";
 
 /**
  * A doc in Files is changed through its doc: renamed as a new version, filed by where it goes,
@@ -405,14 +412,19 @@ export const undo = Effect.fn("AvalonFiles.docs.undo")(function* (
     fromParent: string | null;
     fromName: string | null;
     undoneIn: string | null;
+    actorId: string | null;
     doc: number;
     opened: number;
   }>`SELECT h.seq, h.file_id AS "fileId", h.op, h.from_parent AS "fromParent",
+      h.actor_id AS "actorId",
       h.from_name AS "fromName", h.undone_in AS "undoneIn",
       EXISTS (SELECT 1 FROM avalon_files f WHERE f.org_id = h.org_id AND f.file_id = h.file_id
         AND f.record_id IS NOT NULL) AS doc, h.doc_sight_json IS NOT NULL AS opened
     FROM avalon_file_changes h WHERE h.org_id = ${orgId} AND h.batch_id = ${batchId}
     ORDER BY h.seq`;
+  const viewer = yield* viewerOf(orgId, actor);
+  if (steps.some((one) => one.op === "rename" && !mayUndoRename(viewer, one.actorId)))
+    return yield* NOT_FOUND;
   if (steps.some((one) => one.opened === 1))
     return yield* files.closeOpenedDoc(orgId, actor, batchId, (personId, recordId, before) =>
       filedByCaller(Docs.closeByHand(orgId, personId, recordId, before)),

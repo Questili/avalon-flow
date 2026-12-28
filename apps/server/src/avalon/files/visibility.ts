@@ -145,6 +145,10 @@ export type Viewer =
     };
 const ALL: Viewer = { all: true };
 
+/** An old name is its maker's or the owner level's to put back: others may never have seen it. */
+export const mayUndoRename = (viewer: Viewer, makerId: string | null) =>
+  viewer.all || viewer.people.some((person) => person.personId === makerId);
+
 export const peopleOf = (actor: FilesActor): ReadonlyArray<AvalonPersonId> =>
   actor._tag === "person" || actor._tag === "key"
     ? [actor.personId]

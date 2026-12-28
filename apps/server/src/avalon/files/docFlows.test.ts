@@ -486,6 +486,31 @@ describe("A doc renamed, moved, deleted and brought back in Files", () => {
     }),
   );
 
+  flowTest("only its maker or an owner undoes a rename, of a doc or a plain folder", () =>
+    Effect.gen(function* () {
+      const { files } = yield* seedFlow;
+      yield* files.syncDocs(orgId);
+      const d4 = yield* itemOf("D-4");
+      const sql = yield* SqlClient.SqlClient;
+      const [home] = yield* sql<{ fileId: string }>`SELECT parent_id AS "fileId" FROM avalon_files
+        WHERE org_id = ${orgId} AND file_id = ${d4.fileId}`;
+      const made = yield* files.makeFolder(orgId, tap(people.member), home!.fileId, "Drafts");
+      if (made._tag !== "changed") return assert.fail("made a folder");
+      const nameOf = (id: string) =>
+        files.get(orgId, owner, { id }).pipe(Effect.map((f) => f.item.name));
+      for (const id of [d4.fileId, made.items[0]!.id]) {
+        const before = yield* nameOf(id);
+        const renamed = yield* DocItems.rename(orgId, tap(people.member), id, "Clean name.md");
+        if (renamed._tag !== "changed") return assert.fail("renamed");
+        const undo = (person: AvalonPersonId) => DocItems.undo(orgId, tap(person), renamed.batchId);
+        assert.strictEqual((yield* failure(undo(people.lead))).reason, "not_found");
+        assert.strictEqual(yield* nameOf(id), "Clean name.md");
+        yield* undo(people.member);
+        assert.strictEqual(yield* nameOf(id), before);
+      }
+    }),
+  );
+
   flowTest("renames a generated file doc in Files and Undo puts back its old name", () =>
     Effect.gen(function* () {
       const { files } = yield* seedFlow;
