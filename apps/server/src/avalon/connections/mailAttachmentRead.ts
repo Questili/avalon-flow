@@ -9,7 +9,7 @@ import { makeDocumentReader, readByteCap } from "../files/readContents.ts";
 import { PDF_PAGE_IMAGES, type PageBudget, renderPdfPages } from "../lead/turn/pdfPageImages.ts";
 import { cutText } from "../text.ts";
 import { cutBillPage } from "../bills/billCutter.ts";
-import { readPdfPages } from "../work/statements/statementFiles.ts";
+import { readPdfText } from "../work/statements/statementReader.ts";
 import type { MailAttachment, MailFile } from "./MailProvider.ts";
 import { guardMailText, looksLikeSignInMail, WITHHELD } from "./mailSecretGuard.ts";
 import { failure } from "./MailTools.ts";
@@ -123,20 +123,17 @@ export const makeMailAttachmentReader = Effect.gen(function* () {
       return images.map(jpeg);
     };
     if (kind._tag === "pdf") {
-      const read = yield* Effect.promise(() =>
-        readPdfPages(file.bytes).catch(() => ({ _tag: "unreadable" as const, reason: "" })),
-      );
-      if (Array.isArray(read))
+      const read = yield* readPdfText(file.bytes);
+      if (read._tag === "text")
         return {
-          text: cut("", read.map((page, i) => `--- Page ${i + 1} ---\n${page}`).join("\n\n")),
+          text: cut("", read.pages.map((page, i) => `--- Page ${i + 1} ---\n${page}`).join("\n\n")),
           pictures: [],
         };
-      const failed = read as Exclude<typeof read, ReadonlyArray<string>>;
-      if (failed._tag === "needs_password")
+      if (read._tag === "needs_password")
         return yield* refused(
           "That PDF attachment is password-protected, so Avalon Flow can't open it. Ask the sender for a copy without a password, or have the person type the figures here.",
         );
-      if (failed._tag === "scanned") {
+      if (read._tag === "scanned") {
         if (signIn) return { text: PICTURE_WITHHELD, pictures: [] };
         if (turn.pages <= 0 || turn.bytes <= 0) return yield* refused(NO_MORE_PICTURES);
         const drawn = yield* renderPdfPages(file.bytes, {
@@ -154,7 +151,7 @@ export const makeMailAttachmentReader = Effect.gen(function* () {
         };
       }
       return yield* refused(
-        `Avalon Flow couldn't open that PDF attachment${"reason" in failed && failed.reason ? ` (${failed.reason})` : ""}. Ask the sender for the file again.`,
+        `Avalon Flow couldn't open that PDF attachment${read.reason ? ` (${read.reason})` : ""}. Ask the sender for the file again.`,
       );
     }
     if (kind._tag === "picture") {

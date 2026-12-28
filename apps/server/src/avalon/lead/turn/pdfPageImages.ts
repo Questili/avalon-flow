@@ -10,7 +10,6 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 
 import { runCapped } from "../../runCapped.ts";
-import { inflatedTooFar } from "../../work/statements/pdfStreamLimits.ts";
 
 const requireExternal = NodeModule.createRequire(import.meta.url);
 
@@ -105,7 +104,6 @@ export const renderPdfPages = Effect.fn("AvalonTurnContent.renderPdfPages")(func
   budget: PageBudget,
   options?: RenderPdfPagesOptions,
 ) {
-  if (inflatedTooFar(bytes) !== undefined) return undefined;
   if (budget.pages <= 0 || budget.bytes <= 0) return undefined;
   const timeoutMs = options?.timeoutMs ?? PDF_PAGE_IMAGES.renderTimeoutMs;
   if (timeoutMs <= 0) return undefined;

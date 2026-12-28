@@ -13,7 +13,13 @@ import { vi } from "vite-plus/test";
 
 import { type OwnSaid, readSheetFile, readStatementFile, TOO_LARGE } from "./statementFiles.ts";
 import { pdf, threePageStatement } from "./statementPdf.testkit.ts";
-import { READER_LIMITS, readerEnv, readIsolated, runReader } from "./statementReader.ts";
+import {
+  READER_LIMITS,
+  readerEnv,
+  readIsolated,
+  readPdfText,
+  runReader,
+} from "./statementReader.ts";
 import { checkBalances, currencyIn, parseAmount, parseDay, readTable } from "./statementTable.ts";
 
 vi.mock("node:child_process", { spy: true });
@@ -425,6 +431,32 @@ describe("hostile statement files", () => {
       assert.strictEqual(outcome._tag, "unreadable");
       if (outcome._tag === "unreadable") assert.match(outcome.reason, reason);
     },
+  );
+
+  it.live("reads any PDF's text without letting a crafted one hold the server", () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(
+        yield* readPdfText(pdf([[[{ x: 0, text: "Retainer: 40 hours a month" }]]])),
+        {
+          _tag: "text",
+          pages: ["Retainer: 40 hours a month"],
+        },
+      );
+      assert.deepStrictEqual(yield* readPdfText(fixture("scanned.pdf")), {
+        _tag: "scanned",
+        pages: 1,
+      });
+      // Matching the object numbers in this once took four times longer for every two more bytes.
+      const numbers = text(`%PDF-1.7\n1${"%".repeat(5_000)}`);
+      assert.strictEqual((yield* readPdfText(numbers))._tag, "unreadable");
+      // A million drawing steps from a few kilobytes: stopped by the clock, not by the server.
+      const steps = NodeZlib.deflateSync(Buffer.from("BT /F1 8 Tf (a) Tj ET\n".repeat(1_000_000)));
+      const dense = pdf([[]], undefined, { dict: "/Filter /FlateDecode", data: steps });
+      assert.deepStrictEqual(yield* readPdfText(dense, { ...READER_LIMITS, timeoutMs: 1_000 }), {
+        _tag: "unreadable",
+        reason: "The PDF takes too long to read safely.",
+      });
+    }),
   );
 
   it.live("reads each of them as unreadable in its reader process, and reads on after", () =>

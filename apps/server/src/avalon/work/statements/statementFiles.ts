@@ -385,8 +385,12 @@ export const readStatementFile = async (
   };
 };
 
-/** Any PDF's text layer as laid-out pages, for an agent whose model can't take the file itself. */
-export const readPdfPages = async (bytes: Uint8Array): Promise<ReadonlyArray<string> | Failure> => {
+/** Any PDF's text layer as laid-out pages, or why there is none. */
+export type PdfText =
+  | { readonly _tag: "text"; readonly pages: ReadonlyArray<string> }
+  | Extract<FileOutcome, { _tag: "needs_password" | "scanned" | "unreadable" }>;
+/** Runs only in the reader process: everyone else calls `readPdfText`. */
+export const readPdfPages = async (bytes: Uint8Array): Promise<PdfText> => {
   if (bytes.byteLength > STATEMENT_CAPS.bytes)
     return { _tag: "unreadable", reason: "The PDF is larger than 25 MB." };
   if (!startsWith(bytes, PDF)) return { _tag: "unreadable", reason: "This isn't a PDF." };
@@ -394,8 +398,11 @@ export const readPdfPages = async (bytes: Uint8Array): Promise<ReadonlyArray<str
     if (isTooLarge(error)) return tooLarge(error.reason);
     throw error;
   });
-  if (!Array.isArray(read)) return read as Failure;
-  return (read as ReadonlyArray<ReadonlyArray<Line>>).map((lines) => pageText(lines).text);
+  if ("_tag" in read)
+    return read._tag === "needs_password" || read._tag === "scanned" || read._tag === "unreadable"
+      ? read
+      : { _tag: "unreadable", reason: "The PDF couldn't be opened; it may be damaged." };
+  return { _tag: "text", pages: read.map((lines) => pageText(lines).text) };
 };
 
 // Helvetica's average advance at a statement's usual 8 to 9 points, so columns line up as text.

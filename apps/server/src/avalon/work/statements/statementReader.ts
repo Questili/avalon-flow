@@ -15,10 +15,10 @@ import * as Semaphore from "effect/Semaphore";
 
 import { limitedCommand } from "../../gendocs/render.ts";
 import { runCapped } from "../../runCapped.ts";
-import { type FileOutcome, type OwnSaid, TOO_LARGE } from "./statementFiles.ts";
+import { type FileOutcome, type OwnSaid, type PdfText, TOO_LARGE } from "./statementFiles.ts";
 
 /**
- * Reads a statement file in a process of its own. Not a worker thread: the desktop server runs
+ * Reads a statement file, or any PDF's text, in a process of its own. Not a worker thread: the desktop server runs
  * from app.asar, which workers can't load from, and pdf.js decodes streams into buffers outside
  * the JS heap, which only a separate process bounds. The parent watches the reader's resident
  * memory itself on every platform; Linux adds a systemd scope or an address-space limit.
@@ -144,15 +144,26 @@ const Outcome = Schema.Union([
   Schema.TaggedStruct("unreadable", { reason: Reason }),
 ]);
 const decodeOutcome = Schema.decodeUnknownOption(Schema.fromJsonString(Outcome));
+/** Any PDF's text, page by page: `OUTPUT_BYTES` bounds it as a whole. */
+const PdfTextOut = Schema.Union([
+  Schema.TaggedStruct("text", {
+    pages: Schema.Array(Schema.String).check(Schema.isMaxLength(300)),
+  }),
+  Schema.TaggedStruct("needs_password", {}),
+  Schema.TaggedStruct("scanned", { pages: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
+  Schema.TaggedStruct("unreadable", { reason: Reason }),
+]);
+const decodePdfText = Schema.decodeUnknownOption(Schema.fromJsonString(PdfTextOut));
 
 const DAMAGED =
   "Avalon Flow couldn't read this file; it may be damaged. Send the bank's PDF, CSV or Excel download again.";
-const failed = (reason: string): FileOutcome => ({ _tag: "unreadable", reason });
+type Unreadable = Extract<FileOutcome, { _tag: "unreadable" }>;
+const failed = (reason: string): Unreadable => ({ _tag: "unreadable", reason });
 
 /** Why the parent stopped a reader, when it did. */
 export type Stopped = "memory" | "time" | "output";
-export type ReaderRun = {
-  readonly outcome: FileOutcome;
+type ReaderRun<Outcome> = {
+  readonly outcome: Outcome | Unreadable;
   readonly stopped: Stopped | undefined;
   /** The highest resident memory the parent sampled, in KiB; 0 where it can't sample. */
   readonly peakKib: number;
@@ -187,17 +198,17 @@ const entry = NodeURL.fileURLToPath(
 );
 
 /** One read in its own process, with why it was stopped and the most memory it was seen using. */
-export const runReader = Effect.fn("AvalonStatements.runReader")(
-  function* (
-    bytes: Uint8Array,
-    home: string,
-    password?: Redacted.Redacted<string>,
-    limits: ReaderLimits = READER_LIMITS,
-    sheet?: string,
-    /** Only ever a statement: a person's own, with what they said of it. */
-    own?: OwnSaid,
-    decimalMark?: "." | ",",
-  ) {
+const runProcess = Effect.fn("AvalonStatements.runProcess")(
+  function* <Outcome>(input: {
+    readonly bytes: Uint8Array;
+    readonly flags: ReadonlyArray<string>;
+    readonly password?: Redacted.Redacted<string> | undefined;
+    readonly limits: ReaderLimits;
+    readonly decode: (stdout: string) => Option.Option<Outcome>;
+    /** What it says when a read is stopped for time, for size, or gives nothing back. */
+    readonly words: { readonly slow: string; readonly large: string; readonly damaged: string };
+  }) {
+    const { bytes, password, limits, words } = input;
     const executable = yield* HostProcess.ExecutablePath;
     const isExecutable = yield* HostProcess.IsExecutable;
     const environment = yield* HostProcess.Environment;
@@ -208,18 +219,7 @@ export const runReader = Effect.fn("AvalonStatements.runReader")(
       (dir) => Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
     );
     const env = readerEnv(environment, temp, limits.heapMb);
-    const args = [
-      ...(isExecutable ? [] : [entry]),
-      "__avalon-statement",
-      `--home=${home}`,
-      ...(sheet === undefined ? [] : [`--sheet=${encodeURIComponent(sheet)}`]),
-      ...(decimalMark ? [`--decimal=${decimalMark}`] : []),
-      ...(own === undefined ? [] : ["--own"]),
-      ...(own?.dates === undefined ? [] : [`--dates=${own.dates}`]),
-      ...(own?.currency === undefined ? [] : [`--currency=${own.currency}`]),
-      ...(own?.way === undefined ? [] : [`--way=${own.way}`]),
-      ...(limits.precheck === false ? ["--no-precheck"] : []),
-    ];
+    const args = [...(isExecutable ? [] : [entry]), "__avalon-statement", ...input.flags];
     const scoped =
       platform === "win32"
         ? { command: executable, args, unit: undefined }
@@ -264,31 +264,29 @@ export const runReader = Effect.fn("AvalonStatements.runReader")(
     }).pipe(Effect.ensuring(scoped.unit === undefined ? Effect.void : scopes.stop(scoped.unit)));
     if (ended._tag === "timedOut")
       return {
-        outcome: failed(
-          `Avalon Flow stopped reading this file after ${Math.round(limits.timeoutMs / 1000)} seconds: it is too complex to read safely. Send a shorter period, or the bank's CSV or Excel download.`,
-        ),
+        outcome: failed(words.slow),
         stopped: "time",
         peakKib: 0,
-      } satisfies ReaderRun;
-    const run = (outcome: FileOutcome, stopped?: Stopped): ReaderRun => ({
+      } satisfies ReaderRun<Outcome>;
+    const run = (outcome: Outcome | Unreadable, stopped?: Stopped): ReaderRun<Outcome> => ({
       outcome,
       stopped,
       peakKib: ended.peakKib,
     });
     if (ended._tag === "tooLarge")
-      return run(failed(TOO_LARGE), ended.resource === "memory" ? "memory" : "output");
-    if (ended._tag !== "exited") return run(failed(DAMAGED));
+      return run(failed(words.large), ended.resource === "memory" ? "memory" : "output");
+    if (ended._tag !== "exited") return run(failed(words.damaged));
     // A kill nobody here sent is the kernel's: a scope's memory limit or the processor-time cap.
     if (
       OUT_OF_MEMORY.test(ended.stderr) ||
       ended.signal === "SIGKILL" ||
       ended.signal === "SIGXCPU"
     )
-      return run(failed(TOO_LARGE));
-    if (ended.code !== 0) return run(failed(DAMAGED));
+      return run(failed(words.large));
+    if (ended.code !== 0) return run(failed(words.damaged));
     return run(
       Option.match(
-        decodeOutcome(
+        input.decode(
           NodeBuffer.Buffer.from(
             ended.stdout.buffer,
             ended.stdout.byteOffset,
@@ -296,8 +294,8 @@ export const runReader = Effect.fn("AvalonStatements.runReader")(
           ).toString("utf8"),
         ),
         {
-          onNone: () => failed(DAMAGED),
-          onSome: (outcome): FileOutcome => outcome,
+          onNone: () => failed(words.damaged),
+          onSome: (outcome): Outcome | Unreadable => outcome,
         },
       ),
     );
@@ -305,6 +303,59 @@ export const runReader = Effect.fn("AvalonStatements.runReader")(
   Effect.scoped,
   readers.withPermits(1),
 );
+
+/** A statement or sheet, read in a process of its own. */
+export const runReader = (
+  bytes: Uint8Array,
+  home: string,
+  password?: Redacted.Redacted<string>,
+  limits: ReaderLimits = READER_LIMITS,
+  sheet?: string,
+  /** Only ever a statement: a person's own, with what they said of it. */
+  own?: OwnSaid,
+  decimalMark?: "." | ",",
+) =>
+  runProcess<FileOutcome>({
+    bytes,
+    password,
+    limits,
+    flags: [
+      `--home=${home}`,
+      ...(sheet === undefined ? [] : [`--sheet=${encodeURIComponent(sheet)}`]),
+      ...(decimalMark ? [`--decimal=${decimalMark}`] : []),
+      ...(own === undefined ? [] : ["--own"]),
+      ...(own?.dates === undefined ? [] : [`--dates=${own.dates}`]),
+      ...(own?.currency === undefined ? [] : [`--currency=${own.currency}`]),
+      ...(own?.way === undefined ? [] : [`--way=${own.way}`]),
+      ...(limits.precheck === false ? ["--no-precheck"] : []),
+    ],
+    decode: decodeOutcome,
+    words: {
+      slow: `Avalon Flow stopped reading this file after ${Math.round(limits.timeoutMs / 1000)} seconds: it is too complex to read safely. Send a shorter period, or the bank's CSV or Excel download.`,
+      large: TOO_LARGE,
+      damaged: DAMAGED,
+    },
+  });
+
+/**
+ * Any PDF's text layer as laid-out pages, for mail, chat and Files. A PDF is a stranger's file, so
+ * pdf.js never opens one in the server's own process.
+ */
+export const readPdfText = (bytes: Uint8Array, limits: ReaderLimits = READER_LIMITS) =>
+  Effect.map(
+    runProcess<PdfText>({
+      bytes,
+      limits,
+      flags: ["--pages"],
+      decode: decodePdfText,
+      words: {
+        slow: "The PDF takes too long to read safely.",
+        large: "The PDF is too large to read safely.",
+        damaged: "The PDF couldn't be opened; it may be damaged.",
+      },
+    }),
+    ({ outcome }) => outcome,
+  );
 
 export const readIsolated = (
   bytes: Uint8Array,

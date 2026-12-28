@@ -39,7 +39,7 @@ export const sniffImage = (bytes: Uint8Array): Sniffed | undefined => {
   if (mimeType === "image/png") return { mimeType, extension: "png" };
   if (mimeType === "image/jpeg") return { mimeType, extension: "jpg" };
   const head = new TextDecoder("utf-8", { fatal: false }).decode(bytes.subarray(0, 4096));
-  return /^(?:﻿)?\s*(?:<\?xml[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*)*<svg[\s>]/i.test(head)
+  return /^(?:﻿)?\s*(?:<\?xml[^>]*>\s*)?(?:<!--(?:(?!-->)[\s\S])*-->\s*)*<svg[\s>]/i.test(head)
     ? { mimeType: "image/svg+xml", extension: "svg" }
     : undefined;
 };

@@ -27,7 +27,7 @@ import {
 import * as ServerConfig from "../../../config.ts";
 import * as DocumentText from "../../../provider/DocumentText.ts";
 import { billPhotoForModel } from "../../bills/billPhotoForModel.ts";
-import { readPdfPages } from "../../work/statements/statementFiles.ts";
+import { readPdfText } from "../../work/statements/statementReader.ts";
 import { PDF_PAGE_IMAGES, type PageBudget, renderPdfPages } from "./pdfPageImages.ts";
 
 /** About 25k tokens across a turn's documents: a long contract, not a book. */
@@ -322,8 +322,6 @@ const isAudioOnlyM4a = (bytes: Uint8Array): boolean => {
   return inspectRange(0, bytes.byteLength, 0) && hasAudio;
 };
 
-type PdfRead = Awaited<ReturnType<typeof readPdfPages>>;
-
 const pagesNamed = (name: string, shown: number, total: number) =>
   shown === 1
     ? `[Page 1 of "${name}" is attached as an image, "${pageName(name, 1, total)}".]`
@@ -553,12 +551,7 @@ export class AvalonTurnContent extends Context.Service<
                 lines.push(`[Avalon Flow couldn't read the PDF "${name}".]`);
                 continue;
               }
-              const read: PdfRead = yield* Effect.promise(() =>
-                readPdfPages(bytes).catch(() => ({
-                  _tag: "unreadable" as const,
-                  reason: "it couldn't be opened.",
-                })),
-              );
+              const read = yield* readPdfText(bytes);
               const drawn = yield* renderPdfPages(bytes, budget);
               const total = drawn?.pageCount ?? 0;
               const kept = yield* Effect.forEach(drawn?.images ?? [], (jpeg, index) =>
@@ -571,13 +564,13 @@ export class AvalonTurnContent extends Context.Service<
                 (image) => image !== undefined,
               );
               pages.push(...images);
-              const hasText = !("_tag" in read);
+              const hasText = read._tag === "text";
               if (hasText)
                 lines.push(
                   quoted(
                     name,
-                    `Text of "${name}", ${read.length} pages`,
-                    read.map((text, index) => ({ mark: `--- Page ${index + 1} ---`, text })),
+                    `Text of "${name}", ${read.pages.length} pages`,
+                    read.pages.map((text, index) => ({ mark: `--- Page ${index + 1} ---`, text })),
                     true,
                   ),
                 );

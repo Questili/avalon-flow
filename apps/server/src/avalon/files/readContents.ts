@@ -7,7 +7,7 @@ import * as Path from "effect/Path";
 
 import * as DocumentText from "../../provider/DocumentText.ts";
 import { readContained } from "../containedFile.ts";
-import { readPdfPages } from "../work/statements/statementFiles.ts";
+import { readPdfText } from "../work/statements/statementReader.ts";
 import { otherDocumentText } from "./otherDocuments.ts";
 import type { Stored } from "./stored.ts";
 
@@ -62,20 +62,16 @@ const readFullBody = Effect.fn("AvalonFiles.readFullBody")(function* (file: Copy
   if (file.bytes > (pdf ? PDF_BYTES : TEXT_BYTES))
     return yield* invalid("That file is too large to read here.");
   const bytes = yield* load(file);
-  return pdf
-    ? yield* Effect.tryPromise({
-        try: async () => {
-          const pages = await readPdfPages(bytes);
-          if (!Array.isArray(pages) || !pages.some((page) => page.trim() !== ""))
-            throw new Error("No PDF text");
-          return pages.map((page, i) => `--- Page ${i + 1} ---\n${page}`).join("\n\n");
-        },
-        catch: () => invalid("Avalon Flow couldn't read a text layer in that PDF."),
-      })
-    : yield* Effect.try({
-        try: () => new TextDecoder("utf-8", { fatal: true }).decode(bytes),
-        catch: () => invalid("That file isn't UTF-8 text."),
-      });
+  if (pdf) {
+    const read = yield* readPdfText(bytes);
+    if (read._tag !== "text" || !read.pages.some((page) => page.trim() !== ""))
+      return yield* invalid("Avalon Flow couldn't read a text layer in that PDF.");
+    return read.pages.map((page, i) => `--- Page ${i + 1} ---\n${page}`).join("\n\n");
+  }
+  return yield* Effect.try({
+    try: () => new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+    catch: () => invalid("That file isn't UTF-8 text."),
+  });
 });
 
 export const isReadableFileMime = (mimeType: string | null) => {

@@ -1,6 +1,6 @@
 import * as NodeBuffer from "node:buffer";
 
-import { readSheetFile, readStatementFile } from "./statementFiles.ts";
+import { readPdfPages, readSheetFile, readStatementFile } from "./statementFiles.ts";
 
 /**
  * The reader process's side: stdin carries a 4-byte length, the password's UTF-8 bytes and then
@@ -36,18 +36,20 @@ export const runStatementWorker = async () => {
       ...(home === undefined ? {} : { home }),
     },
   ];
-  const outcome = process.argv.includes("--own")
-    ? await readStatementFile(bytes, password, {
-        ...base,
-        own: {
-          dates: (["dmy", "mdy", "ymd"] as const).find((order) => order === given("dates")),
-          currency: code("currency"),
-          way: (["debit", "credit"] as const).find((way) => way === given("way")),
-        },
-      })
-    : await readSheetFile(bytes, password, {
-        ...base,
-        ...(sheet === undefined ? {} : { sheet: decodeURIComponent(sheet) }),
-      });
+  const outcome = process.argv.includes("--pages")
+    ? await readPdfPages(bytes)
+    : process.argv.includes("--own")
+      ? await readStatementFile(bytes, password, {
+          ...base,
+          own: {
+            dates: (["dmy", "mdy", "ymd"] as const).find((order) => order === given("dates")),
+            currency: code("currency"),
+            way: (["debit", "credit"] as const).find((way) => way === given("way")),
+          },
+        })
+      : await readSheetFile(bytes, password, {
+          ...base,
+          ...(sheet === undefined ? {} : { sheet: decodeURIComponent(sheet) }),
+        });
   process.stdout.write(JSON.stringify(outcome));
 };
