@@ -44,8 +44,6 @@ const realTimer: SessionEvictorTimer = (run, ms) =>
 
 /** One stuck adapter (a disk that never answers) must not hold the rest of sign-out. */
 const SESSION_EVICT_ADAPTER_TIMEOUT_MS = 5_000;
-/** The longest delay `setTimeout` honours; anything above fires at once. */
-const MAX_TIMEOUT_MS = 2_147_483_647;
 
 /**
  * `removed > sign_out > session_lapsed`: a stronger end arriving while a weaker one runs gets its
@@ -66,13 +64,8 @@ export interface SessionEvictor<Owner extends string = AvalonOrgId> {
 }
 
 export function createSessionEvictor<Owner extends string = AvalonOrgId>(options?: {
-  readonly timeoutMs?: number;
   readonly timer?: SessionEvictorTimer;
 }): SessionEvictor<Owner> {
-  const timeoutMs = options?.timeoutMs ?? SESSION_EVICT_ADAPTER_TIMEOUT_MS;
-  if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > MAX_TIMEOUT_MS) {
-    throw new RangeError(`timeoutMs must be a whole number from 1 to ${MAX_TIMEOUT_MS}`);
-  }
   const timer = options?.timer ?? realTimer;
   const adapters = new Set<SessionCleanupAdapter<Owner>>();
   const running = new Map<
@@ -90,7 +83,10 @@ export function createSessionEvictor<Owner extends string = AvalonOrgId>(options
         cancel?.();
         resolve(outcome);
       };
-      cancel = timer(() => settle({ name: adapter.name, outcome: "timed_out" }), timeoutMs);
+      cancel = timer(
+        () => settle({ name: adapter.name, outcome: "timed_out" }),
+        SESSION_EVICT_ADAPTER_TIMEOUT_MS,
+      );
       if (settled) {
         cancel();
         return;

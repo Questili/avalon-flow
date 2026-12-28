@@ -529,22 +529,6 @@ export function avalonWaitingMove(
   return { ...state, items };
 }
 
-/** Changes a queued message's words in place, keeping its turn; blank words remove nothing. */
-export function avalonWaitingEdit(
-  state: AvalonWaitingState,
-  id: string,
-  body: string,
-): AvalonWaitingState {
-  const trimmed = body.trim();
-  const index = state.items.findIndex((item) => item.id === id);
-  const item = state.items[index];
-  if (item === undefined || item.elsewhere === true || trimmed === "" || item.body === trimmed)
-    return state;
-  const items = [...state.items];
-  items[index] = { ...item, body: trimmed };
-  return { ...state, items };
-}
-
 /** Live composer state checked before Edit or Undo writes into the message box. */
 export interface AvalonComposerDraftState {
   readonly text: string;
