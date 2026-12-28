@@ -1899,7 +1899,7 @@ function AvalonComposer(props: {
         refs,
         replyTo,
       });
-      if (kept) files.clear();
+      if (kept) files.clear(settled.taken);
       return kept;
     },
   });
