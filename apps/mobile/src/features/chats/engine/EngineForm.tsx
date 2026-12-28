@@ -284,6 +284,10 @@ export function EngineForm(props: EngineFormProps) {
   const lead = first[0]?.type._tag;
   const alone = doable.asks.length === 1;
   const markOf = avalonFormMark(open ? [...first, ...rest] : first, m);
+  const sharedNote =
+    row && avalonFormStart(doable, row, locale)["private"] === "yes" && draft["private"] === "no"
+      ? m(AVALON_ENGINE_COPY.sharedHistoryNote)
+      : null;
   const fields = (asks: ReadonlyArray<AvalonEngineFormField>, leads: boolean) =>
     asks.map((field, index) => (
       <EngineFormField
@@ -298,7 +302,11 @@ export function EngineForm(props: EngineFormProps) {
           : {})}
         value={draft[field.name] ?? ""}
         problem={problemOf(field.name)}
-        note={field.type._tag === "person" ? unseen(field.name, m) : null}
+        note={
+          field.type._tag === "person"
+            ? unseen(field.name, m)
+            : (field.name === "private" && sharedNote) || null
+        }
         mark={markOf(field)}
         // Until the country is chosen nobody knows what the amount is in.
         currency={

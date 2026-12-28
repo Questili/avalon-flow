@@ -351,11 +351,15 @@ const detailOf = Effect.fn("AvalonDocs.detail")(function* (
   const { version, withLooks } = options;
   const row = yield* Docs.docRow(orgId, ref, viewer);
   const latest = yield* Docs.versionOf(orgId, row.recordId);
+  if (latest === undefined) return yield* unavailable;
   const found =
     version === undefined ? latest : yield* Docs.versionOf(orgId, row.recordId, version);
-  const seen = yield* Docs.versionsSeen(orgId, viewer, row);
-  const shown = found !== undefined && seen(found.version) ? found : undefined;
-  if (latest === undefined) return yield* unavailable;
+  const shown =
+    found &&
+    (found.version === latest.version ||
+      (yield* Docs.versionsSeen(orgId, viewer, row))(found.version))
+      ? found
+      : undefined;
   if (shown === undefined)
     return yield* new AvalonChatError({
       reason: "not_found",
@@ -603,30 +607,19 @@ export const history = Effect.fn("AvalonDocs.history")(
     const sourceViewer: Docs.SourceViewer = { detailed: team === undefined, reader: personId };
     const before = input.cursor === undefined ? undefined : /^v:(\d{1,9})$/.exec(input.cursor)?.[1];
     if (input.cursor !== undefined && before === undefined) return yield* badCursor;
-    const row = yield* Docs.docRow(
-      input.orgId,
-      { key: input.key },
-      team === undefined ? AVALON_OWNER_LEVEL : viewerOfPeople([team]),
-    );
+    const viewer = team === undefined ? AVALON_OWNER_LEVEL : viewerOfPeople([team]);
+    const row = yield* Docs.docRow(input.orgId, { key: input.key }, viewer);
     const limit = input.limit ?? 50;
-    const rows = yield* Docs.history(input.orgId, row.recordId, {
+    const fetched = yield* Docs.history(input.orgId, row.recordId, viewer, {
       ...(before === undefined ? {} : { before: Number.parseInt(before, 10) }),
-      limit,
+      limit: limit + 1,
     });
-    const seen = yield* Docs.versionsSeen(
-      input.orgId,
-      team === undefined ? AVALON_OWNER_LEVEL : viewerOfPeople([team]),
-      row,
-    );
+    const hasMore = fetched.length > limit;
+    const rows = hasMore ? fetched.slice(0, limit) : fetched;
     const last = rows.at(-1);
     return {
-      versions: rows
-        .filter((one) => seen(one.version))
-        .map((one) => Docs.toVersionFor(one, sourceViewer)),
-      nextCursor:
-        rows.length === limit && last !== undefined && last.version > 1
-          ? `v:${last.version}`
-          : null,
+      versions: rows.map((one) => Docs.toVersionFor(one, sourceViewer)),
+      nextCursor: hasMore && last !== undefined ? `v:${last.version}` : null,
       seq: yield* docSeq(input.orgId, row.recordId),
     };
   },
@@ -639,9 +632,13 @@ export const diff = Effect.fn("AvalonDocs.diff")(
     const sourceViewer: Docs.SourceViewer = { detailed: team === undefined, reader: personId };
     const viewer = team === undefined ? AVALON_OWNER_LEVEL : viewerOfPeople([team]);
     const row = yield* Docs.docRow(input.orgId, { key: input.key }, viewer);
+    const latest = yield* Docs.versionOf(input.orgId, row.recordId);
+    if (latest === undefined) return yield* unavailable;
     const seen = yield* Docs.versionsSeen(input.orgId, viewer, row);
     const seenOf = (version: Effect.Success<ReturnType<typeof Docs.versionOf>>) =>
-      version !== undefined && seen(version.version) ? version : undefined;
+      version !== undefined && (version.version === latest.version || seen(version.version))
+        ? version
+        : undefined;
     const to = seenOf(yield* Docs.versionOf(input.orgId, row.recordId, input.to));
     if (to === undefined)
       return yield* new AvalonChatError({
@@ -690,8 +687,6 @@ export const restore = Effect.fn("AvalonDocs.restore")(function* (
         if (latest === undefined) return yield* unavailable;
         const refused = yield* Docs.handRefusal(input.orgId, person.personId, false, row, latest);
         if (refused !== undefined) return yield* refused;
-        const seen = yield* Docs.versionsSeen(input.orgId, view, row);
-        if (!seen(input.version)) return yield* Docs.docNotFound(input.key);
       }
       yield* Docs.restore(
         input.orgId,

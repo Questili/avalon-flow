@@ -268,7 +268,9 @@ export const avalonFilesWiderOutcome = (
 ): Extract<AvalonFilesOutcome, { readonly _tag: "wider" }> => ({
   _tag: "wider",
   canKeepNarrow: wider.canKeepNarrow !== false,
-  text: avalonFilesWiderText(wider.gains, resolve, wider.priced),
+  text: wider.historyKept
+    ? `${avalonFilesWiderText(wider.gains, resolve, wider.priced)} ${resolve(msg("Earlier versions stay private."))}`
+    : avalonFilesWiderText(wider.gains, resolve, wider.priced),
   gains: wider.gains,
   planId: wider.planId,
 });

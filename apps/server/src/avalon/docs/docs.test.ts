@@ -2799,7 +2799,9 @@ it.effect(
       assert.strictEqual((yield* setCharacter(orgId, lead, own)).outcome, "unchanged");
       const record = yield* Docs.docRow(orgId, { key: mine!.key }, AVALON_OWNER_LEVEL);
       assert.deepStrictEqual(
-        (yield* Docs.history(orgId, record.recordId, { limit: 5 })).map((one) => one.version),
+        (yield* Docs.history(orgId, record.recordId, AVALON_OWNER_LEVEL, { limit: 5 })).map(
+          (one) => one.version,
+        ),
         [2, 1],
       );
       assert.include((yield* characters(orgId))[0]!.body, "Invented voice.");
@@ -3877,8 +3879,8 @@ it.effect(
         sourceEventId: "ask-event",
         title: "Invented launch brief",
         body: "# Plan\n\nShip on Tuesday.\n\n## Budget\n\nKeep within ₹50,000.",
+        company: true,
       });
-      yield* updateDoc(orgId, personWriter(ownerId), made.key, { team: true });
       // Owner and co-owner see full detail; member sees kind only.
       const ownerDoc = yield* OwnerDocs.get([owner], { orgId, key: made.key });
       const coOwnerDoc = yield* OwnerDocs.get([coOwner], { orgId, key: made.key });
@@ -4537,4 +4539,369 @@ it.effect("a file on a doc's kept comment is held when its chat is cleared", () 
       ["kept-file"],
     );
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "sharing a private doc keeps owner-only versions hidden across details, lists, diffs, agent reads, re-sharing, and project/client inheritance",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const mate = { _tag: "person" as const, orgId, personId: mateId };
+      yield* sql`UPDATE avalon_people SET sees_docs = 1 WHERE org_id = ${orgId} AND person_id = ${mateId}`;
+      yield* scopesNamed(orgId);
+      const created = yield* Docs.create(
+        orgId,
+        personWriter(ownerId),
+        {},
+        {
+          title: "Layoff plan",
+          body: "# Plan\n\nSecret roster.",
+          owner: { _tag: "person", personId: ownerId },
+          summary: "Created Layoff plan",
+          company: true,
+          sensitive: true,
+          originKey: "priv-doc-v1",
+        },
+      );
+      const key = created.row.key;
+      const planSection = sectionsOf(created.version.body)[0]!;
+      const renamed = yield* Docs.edit(
+        orgId,
+        personWriter(ownerId),
+        {},
+        { key },
+        {
+          operations: [
+            { op: "retitle", title: "Team update" },
+            {
+              op: "replace_section",
+              section: planSection.id,
+              hash: planSection.hash,
+              text: "Public roadmap.",
+            },
+          ],
+          summary: "Renamed Layoff plan to Team update and scrubbed roster",
+          originKey: "priv-doc-v2",
+        },
+      );
+      assert.isFalse(Docs.isHeld(renamed));
+      // Clock rollback before sharing has no effect: owner_only was saved with each version.
+      yield* TestClock.adjust("-500 millis");
+      yield* updateDoc(orgId, personWriter(ownerId), key, { sensitive: false });
+
+      // Just after sharing v2: current content is readable, but no pre-share title/summary leaks.
+      const mateGet = yield* OwnerDocs.get([mate], { orgId, key });
+      assert.strictEqual(mateGet.title, "Team update");
+      assert.strictEqual(mateGet.version.summary, "");
+      assert.strictEqual(mateGet.latest.summary, "");
+      assert.strictEqual(mateGet.version.baseVersion, null);
+      assert.strictEqual(mateGet.version.restoredFrom, null);
+      assert.strictEqual(mateGet.version.hasPrevious, false);
+      assert.deepStrictEqual(mateGet.version.operations, []);
+      const mateList = yield* OwnerDocs.list([mate], { orgId });
+      const mateSlim = yield* OwnerDocs.list([mate], { orgId, acceptSlimLatest: true });
+      assert.strictEqual(mateList.docs.find((d) => d.key === key)?.latest.summary, "");
+      assert.strictEqual(mateSlim.docs.find((d) => d.key === key)?.latest.summary, "");
+      assert.deepStrictEqual((yield* OwnerDocs.history([mate], { orgId, key })).versions, []);
+      assert.strictEqual(
+        reasonOf(yield* Effect.flip(OwnerDocs.get([mate], { orgId, key, version: 1 }))),
+        "not_found",
+      );
+      assert.strictEqual(
+        reasonOf(yield* Effect.flip(OwnerDocs.diff([mate], { orgId, key, to: 2 }))),
+        "not_found",
+      );
+      assert.strictEqual(
+        reasonOf(
+          yield* Effect.flip(OwnerDocs.restore([mate], { orgId, key, version: 1, latest: 2 })),
+        ),
+        "not_allowed",
+      );
+
+      // Shared agent turn reading current v2 gets blank summary; after v3, reading v2 is refused.
+      yield* turn("mate", "shared");
+      const agentReadV2 = yield* LeadDocs.read(scopeOf(lead), { key });
+      assert.strictEqual(agentReadV2.updated.summary, "");
+
+      // First public edit (v3) has no visible "before"; second (v4) compares cleanly with v3.
+      yield* Docs.rewrite(
+        orgId,
+        personWriter(ownerId),
+        {},
+        { key },
+        {
+          body: "# Plan\n\nPublic roadmap v3.",
+          baseVersion: 2,
+          summary: "Added Q1 dates",
+          originKey: "priv-doc-v3",
+        },
+      );
+      yield* Docs.rewrite(
+        orgId,
+        personWriter(ownerId),
+        {},
+        { key },
+        {
+          body: "# Plan\n\nPublic roadmap v4.",
+          baseVersion: 3,
+          summary: "Added Q2 dates",
+          originKey: "priv-doc-v4",
+        },
+      );
+      const hist = yield* OwnerDocs.history([mate], { orgId, key });
+      assert.deepStrictEqual(
+        hist.versions.map((v) => [v.version, v.summary, v.baseVersion, v.hasPrevious]),
+        [
+          [4, "Added Q2 dates", 3, undefined],
+          [3, "Added Q1 dates", null, false],
+        ],
+      );
+      assert.strictEqual(
+        reasonOf(yield* Effect.flip(LeadDocs.read(scopeOf(lead), { key, version: 2 }))),
+        "invalid_state",
+      );
+      assert.strictEqual(
+        reasonOf(yield* Effect.flip(OwnerDocs.diff([mate], { orgId, key, to: 3 }))),
+        "not_found",
+      );
+      const diff34 = yield* OwnerDocs.diff([mate], { orgId, key, from: 3, to: 4 });
+      assert.strictEqual(diff34.from.hasPrevious, false);
+      assert.strictEqual(diff34.from.baseVersion, null);
+      assert.strictEqual(diff34.to.baseVersion, 3);
+
+      // Private -> shared -> private -> shared again: open v3 & v4 stay visible; private v5 stays hidden.
+      yield* updateDoc(orgId, personWriter(ownerId), key, { sensitive: true });
+      yield* Docs.rewrite(
+        orgId,
+        personWriter(ownerId),
+        {},
+        { key },
+        {
+          body: "# Plan\n\nPrivate interlude v5.",
+          baseVersion: 4,
+          summary: "Secret interlude",
+          originKey: "priv-doc-v5",
+        },
+      );
+      yield* updateDoc(orgId, personWriter(ownerId), key, { sensitive: false });
+      assert.deepStrictEqual(
+        (yield* OwnerDocs.history([mate], { orgId, key })).versions.map((v) => v.version),
+        [4, 3],
+      );
+      // Compare from a public version to a marked latest succeeds without leaking latest's summary.
+      const cmpLatest = yield* OwnerDocs.diff([mate], { orgId, key, from: 4, to: 5 });
+      assert.strictEqual(cmpLatest.to.summary, "");
+      assert.include(cmpLatest.patch, "Private interlude v5.");
+      assert.strictEqual((yield* OwnerDocs.get([mate], { orgId, key })).version.summary, "");
+      assert.deepStrictEqual(
+        (yield* OwnerDocs.history([owner], { orgId, key })).versions.map((v) => v.version),
+        [5, 4, 3, 2, 1],
+      );
+
+      // Doc filed only under a private project (party_id NULL), then opened and refiled.
+      yield* openStudio(orgId, "team", "crew");
+      const clientProj = yield* addRecord(orgId, "projects", { name: "Quiet Proj" });
+      yield* keepRecord(orgId, clientProj);
+      const openProj = yield* addRecord(orgId, "projects", {
+        name: "Open Proj",
+        lead: mateId,
+        crew: [mateId],
+      });
+      yield* scopesNamed(orgId);
+      const childDoc = yield* Docs.create(
+        orgId,
+        personWriter(ownerId),
+        {},
+        {
+          title: "Secret brief",
+          body: "# Brief\n\nClient secret.",
+          owner: { _tag: "person", personId: ownerId },
+          summary: "Created Secret brief",
+          projectId: clientProj,
+          originKey: "client-proj-doc-v1",
+        },
+      );
+      assert.strictEqual(childDoc.row.partyId, null);
+      // Open the project and refile the doc to another project: v1 stays hidden.
+      yield* keepRecord(orgId, clientProj, false);
+      yield* editRecord(orgId, clientProj, { crew: [mateId] });
+      yield* scopesNamed(orgId);
+      assert.strictEqual(
+        (yield* OwnerDocs.get([mate], { orgId, key: childDoc.row.key })).version.version,
+        1,
+      );
+      assert.deepStrictEqual(
+        (yield* OwnerDocs.history([mate], { orgId, key: childDoc.row.key })).versions,
+        [],
+      );
+      yield* updateDoc(orgId, personWriter(ownerId), childDoc.row.key, { projectId: openProj });
+      yield* scopesNamed(orgId);
+      assert.deepStrictEqual(
+        (yield* OwnerDocs.history([mate], { orgId, key: childDoc.row.key })).versions,
+        [],
+      );
+      // Teammate can open, edit, and restore visible versions of openProj docs, yet restoring
+      // hidden v1 fails with not_found both by hand and through Docs.restore (agent view).
+      yield* sql`INSERT INTO avalon_session_bindings (session_id, org_id, person_id, bound_at)
+        VALUES ('sess-mate-restore', ${orgId}, ${mateId}, 0)`;
+      const projDoc = yield* Docs.create(
+        orgId,
+        personWriter(ownerId),
+        {},
+        {
+          title: "Proj brief",
+          body: "# Brief\n\nSecret v1.",
+          owner: { _tag: "person", personId: ownerId },
+          summary: "Secret v1",
+          projectId: openProj,
+          sensitive: true,
+          originKey: "proj-restore-v1",
+        },
+      );
+      yield* updateDoc(orgId, personWriter(ownerId), projDoc.row.key, { sensitive: false });
+      yield* Docs.rewrite(
+        orgId,
+        personWriter(ownerId),
+        {},
+        { key: projDoc.row.key },
+        {
+          body: "# Brief\n\nPublic brief v2.",
+          baseVersion: 1,
+          summary: "Public v2",
+          originKey: "proj-restore-v2",
+        },
+      );
+      yield* Docs.rewrite(
+        orgId,
+        personWriter(ownerId),
+        {},
+        { key: projDoc.row.key },
+        {
+          body: "# Brief\n\nPublic brief v3.",
+          baseVersion: 2,
+          summary: "Public v3",
+          originKey: "proj-restore-v3",
+        },
+      );
+      assert.strictEqual(
+        (yield* OwnerDocs.get([mate], { orgId, key: projDoc.row.key })).version.version,
+        3,
+      );
+      const restoredVisible = yield* OwnerDocs.restore([mate], {
+        orgId,
+        key: projDoc.row.key,
+        version: 2,
+        latest: 3,
+      });
+      assert.strictEqual(restoredVisible.version.version, 4);
+      assert.strictEqual(
+        reasonOf(
+          yield* Effect.flip(
+            OwnerDocs.restore([mate], { orgId, key: projDoc.row.key, version: 1, latest: 4 }),
+          ),
+        ),
+        "not_found",
+      );
+      assert.strictEqual(
+        reasonOf(
+          yield* Effect.flip(
+            Docs.restore(
+              orgId,
+              {
+                actor: { _tag: "agent", agentId: AvalonAgentId.make("lead") },
+                via: "lead",
+                view: { people: [mateId], askers: [mateId] },
+              },
+              { audience: "shared" },
+              { key: projDoc.row.key },
+              { version: 1, latest: 4, originKey: "agent-restore-hidden" },
+            ),
+          ),
+        ),
+        "not_found",
+      );
+
+      // Teammate's own hand edits to a private doc stay visible in their History with baseVersion.
+      const ownPrivate = yield* Docs.create(
+        orgId,
+        personWriter(ownerId),
+        {},
+        {
+          title: "Mate private",
+          body: "# Notes\n\nOwner seed.",
+          owner: { _tag: "person", personId: mateId },
+          summary: "Owner seed",
+          projectId: openProj,
+          originKey: "mate-priv-v1",
+        },
+      );
+      yield* sql`UPDATE avalon_docs SET sensitive = 1, marked_by_person_id = ${mateId},
+          fields_json = json_object('draftFor', ${mateId})
+        WHERE org_id = ${orgId} AND key = ${ownPrivate.row.key}`;
+      const pSec1 = sectionsOf(ownPrivate.version.body)[0]!;
+      yield* OwnerDocs.editSection([mate], {
+        orgId,
+        key: ownPrivate.row.key,
+        section: pSec1.id,
+        hash: pSec1.hash,
+        text: "Mate edit 2",
+        clientRequestId: "mate-ed-2",
+      });
+      const afterEd2 = yield* OwnerDocs.get([mate], { orgId, key: ownPrivate.row.key });
+      const pSec2 = sectionsOf(afterEd2.body)[0]!;
+      yield* OwnerDocs.editSection([mate], {
+        orgId,
+        key: ownPrivate.row.key,
+        section: pSec2.id,
+        hash: pSec2.hash,
+        text: "Mate edit 3",
+        clientRequestId: "mate-ed-3",
+      });
+      const ownHist = yield* OwnerDocs.history([mate], { orgId, key: ownPrivate.row.key });
+      assert.deepStrictEqual(
+        ownHist.versions.map((v) => v.version),
+        [3, 2, 1],
+      );
+      assert.strictEqual(ownHist.versions[0]?.baseVersion, 2);
+      assert.isNotEmpty(ownHist.versions[0]?.summary ?? "");
+
+      // Never-private doc keeps its full history for a teammate who joins later.
+      const publicDoc = yield* Docs.create(
+        orgId,
+        personWriter(ownerId),
+        {},
+        {
+          title: "Handbook",
+          body: "# Guide\n\nV1.",
+          owner: { _tag: "person", personId: ownerId },
+          summary: "V1",
+          company: true,
+          originKey: "handbook-v1",
+        },
+      );
+      yield* Docs.rewrite(
+        orgId,
+        personWriter(ownerId),
+        {},
+        { key: publicDoc.row.key },
+        {
+          body: "# Guide\n\nV2.",
+          baseVersion: 1,
+          summary: "V2",
+          originKey: "handbook-v2",
+        },
+      );
+      const joinerId = AvalonPersonId.make("joiner");
+      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, access, sees_docs, created_at)
+        VALUES (${joinerId}, ${orgId}, 'joiner', 'Joiner', NULL, 1, ${at})`;
+      yield* scopesNamed(orgId);
+      assert.deepStrictEqual(
+        (yield* OwnerDocs.history([{ _tag: "person", orgId, personId: joinerId }], {
+          orgId,
+          key: publicDoc.row.key,
+        })).versions.map((v) => v.version),
+        [2, 1],
+      );
+    }).pipe(Effect.provide(layer)),
 );

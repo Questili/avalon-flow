@@ -20,11 +20,13 @@ import { markOutside, stampEvent } from "../../lead/OutsideContent.ts";
 import * as AvalonPersistence from "../../persistence/AvalonPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import { changeKey, outsideIn } from "../build/outside.ts";
+import { formatHistory } from "../build/records.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import { starterSources } from "../starters/starters.ts";
 import { peopleNames } from "../store/titles.ts";
 import { UNDO_WINDOW_MS } from "./describe.ts";
+import { overtaken } from "./overtaken.ts";
 
 const orgId = AvalonOrgId.make("org");
 const TODAY = "2026-12-22";
@@ -1117,5 +1119,239 @@ screens:
         assert.deepEqual(yield* marks(id), [], `${via} ${name}, marked before`);
       }
     }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "sharing a private record hides owner-only changes across renames, re-sharing, children, moves, unrelated links, and own private tasks",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const engine = yield* SpaceEngine.SpaceEngine;
+        const store = yield* SpaceRecords.SpaceRecords;
+        for (const person of ["dev", "nita"])
+          yield* store.setRoles(orgId, { space: "clients", person, roles: ["sales"], by: "rhea" });
+        yield* store.setRoles(orgId, {
+          space: "deals",
+          person: "dev",
+          roles: ["sales"],
+          by: "rhea",
+        });
+
+        // 1. Private -> rename in the same save that lifts private -> same-ms open edit -> re-private -> share again.
+        const made = yield* act("rhea", [
+          { do: "add", kind: "clients", as: "c", with: { name: "Secret Co", private: "yes" } },
+        ]);
+        const clientId = idOf(made, "c");
+        yield* act("rhea", [{ do: "edit", id: clientId, with: { notes: "Private note" } }]);
+        yield* act("rhea", [
+          {
+            do: "edit",
+            id: clientId,
+            with: { name: "Public Co", notes: "Shared note", private: "no" },
+          },
+        ]);
+        // Same millisecond edit right after sharing is visible immediately.
+        yield* act("rhea", [{ do: "edit", id: clientId, with: { notes: "Open 1" } }]);
+        yield* act("rhea", [{ do: "edit", id: clientId, with: { private: "yes" } }]);
+        yield* act("rhea", [{ do: "edit", id: clientId, with: { notes: "Private 2" } }]);
+        yield* act("rhea", [
+          { do: "edit", id: clientId, with: { notes: "Shared 2", private: "no" } },
+        ]);
+        yield* act("rhea", [{ do: "edit", id: clientId, with: { notes: "Open 2" } }]);
+
+        const devClient = yield* engine.history(as("dev"), { orgId, record: clientId, limit: 20 });
+        assert.deepStrictEqual(
+          devClient.entries.map((e) => e.changes[0]?.to),
+          ["Open 2", "Open 1"],
+        );
+        assert.notInclude(JSON.stringify(devClient), "Secret Co");
+        assert.notInclude(JSON.stringify(devClient), "Private note");
+        assert.notInclude(JSON.stringify(devClient), "Private 2");
+        assert.strictEqual(
+          (yield* engine.history(as("rhea"), { orgId, record: clientId, limit: 20 })).entries
+            .length,
+          8,
+        );
+
+        // 2. Child of a private project (milestone): pre-share hidden; moving out hides pre-move & move;
+        // moving again after sharing does NOT resurrect hidden history.
+        const setup = yield* act("rhea", [
+          {
+            do: "add",
+            kind: "projects",
+            as: "priv",
+            with: { name: "Secret Proj", private: "yes", lead: "dev" },
+          },
+          { do: "add", kind: "projects", as: "open", with: { name: "Open Proj", lead: "dev" } },
+          {
+            do: "add",
+            kind: "milestones",
+            as: "m1",
+            with: { name: "Hidden M1", project: "$priv" },
+          },
+          {
+            do: "add",
+            kind: "milestones",
+            as: "m2",
+            with: { name: "Moving M2", project: "$priv" },
+          },
+        ]);
+        const privProj = idOf(setup, "priv");
+        const openProj = idOf(setup, "open");
+        const m1 = idOf(setup, "m1");
+        const m2 = idOf(setup, "m2");
+        yield* act("rhea", [
+          { do: "edit", id: m1, with: { notes: "Secret M1 note" } },
+          { do: "edit", id: m2, with: { notes: "Secret M2 note" } },
+        ]);
+        // Move m2 out from under the still-private project into openProj, scrubbing its private note.
+        yield* act("rhea", [{ do: "edit", id: m2, with: { project: openProj, notes: "Ready" } }]);
+        yield* act("rhea", [{ do: "edit", id: m2, with: { notes: "After move" } }]);
+        const devM2 = yield* engine.history(as("dev"), { orgId, record: m2, limit: 20 });
+        assert.deepStrictEqual(
+          devM2.entries.map((e) => e.changes[0]?.to),
+          ["After move"],
+        );
+        assert.notInclude(JSON.stringify(devM2), "Secret Proj");
+        assert.notInclude(JSON.stringify(devM2), "Secret M2 note");
+
+        // Share privProj (scrubbing m1's private note first), edit m1 publicly, then move m1 to openProj:
+        // hidden history stays hidden.
+        yield* act("rhea", [{ do: "edit", id: m1, with: { notes: "Shared M1" } }]);
+        yield* act("rhea", [{ do: "edit", id: privProj, with: { private: "no" } }]);
+        yield* act("rhea", [{ do: "edit", id: m1, with: { notes: "Public M1" } }]);
+        yield* act("rhea", [{ do: "edit", id: m1, with: { project: openProj } }]);
+        const devM1 = yield* engine.history(as("dev"), { orgId, record: m1, limit: 20 });
+        assert.strictEqual(devM1.entries.length, 2);
+        assert.notInclude(JSON.stringify(devM1), "Secret M1 note");
+
+        // 3. Unrelated link: ordinary shared task linked to a private deal keeps its full history.
+        const dealSetup = yield* act("rhea", [
+          {
+            do: "add",
+            kind: "deals",
+            as: "d",
+            with: { name: "Dark deal", client: clientId, private: "yes" },
+          },
+          {
+            do: "add",
+            kind: "tasks",
+            as: "t",
+            with: { what: "Normal task", deal: "$d", shared: "yes" },
+          },
+        ]);
+        const dealId = idOf(dealSetup, "d");
+        const taskId = idOf(dealSetup, "t");
+        yield* act("rhea", [{ do: "edit", id: taskId, with: { notes: "Task edit" } }]);
+        yield* act("rhea", [{ do: "edit", id: dealId, with: { private: "no" } }]);
+        assert.strictEqual(
+          (yield* engine.history(as("dev"), { orgId, record: taskId, limit: 20 })).entries.length,
+          2,
+        );
+
+        // 4. Teammate's own private task: dev keeps their own edits, does not see rhea's edits while private.
+        const privTask = yield* act("rhea", [
+          {
+            do: "add",
+            kind: "tasks",
+            as: "pt",
+            with: { what: "Dev private", owner: "dev", project: openProj, private: "yes" },
+          },
+        ]);
+        const ptId = idOf(privTask, "pt");
+        yield* act("rhea", [{ do: "edit", id: ptId, with: { why: "Owner secret" } }]);
+        yield* act("dev", [{ do: "edit", id: ptId, with: { notes: "Dev own edit" } }]);
+        const devOwn = yield* engine.history(as("dev"), { orgId, record: ptId, limit: 20 });
+        assert.deepStrictEqual(
+          devOwn.entries.map((e) => e.changes[0]?.to),
+          ["Dev own edit"],
+        );
+        assert.notInclude(JSON.stringify(devOwn), "Owner secret");
+        // Owner's later edit on the private task blocks dev from undoing their older edit or auto-rebasing.
+        const devSeq = devOwn.undo!.seq;
+        yield* act("rhea", [{ do: "edit", id: ptId, with: { notes: "Owner replacement" } }]);
+        const afterOwner = yield* engine.history(as("dev"), { orgId, record: ptId, limit: 20 });
+        assert.isUndefined(afterOwner.undo);
+        const undoRefused = yield* engine.undo(as("dev"), {
+          orgId,
+          record: ptId,
+          seq: devSeq,
+          requestId: "undo-superseded-priv",
+        });
+        assert.include(undoRefused, { _tag: "refused", reason: "superseded" });
+        const devWho = yield* store.who(orgId, { id: "dev", owner: false });
+        const ownerWho = yield* store.who(orgId, { id: "rhea", owner: true });
+        assert.strictEqual(
+          (yield* store.record(orgId, ownerWho, ptId))?.cells.notes,
+          "Owner replacement",
+        );
+        assert.isUndefined(
+          yield* overtaken({
+            orgId,
+            store,
+            who: devWho,
+            edit: { do: "edit", id: ptId, with: { notes: "Stale" } },
+            rev: 3,
+          }),
+        );
+        // Agent store.history applies the same marked-or-author filter as the app.
+        const agentClient = (yield* store.history(orgId, devWho, clientId)) ?? [];
+        assert.strictEqual(agentClient.length, 2);
+        assert.notInclude(JSON.stringify(agentClient), "Secret Co");
+
+        // 5. Never-private record keeps full history for a new teammate.
+        const openTask = yield* act("rhea", [
+          { do: "add", kind: "tasks", as: "ot", with: { what: "Open work", shared: "yes" } },
+        ]);
+        const otId = idOf(openTask, "ot");
+        yield* act("rhea", [{ do: "edit", id: otId, with: { notes: "Update 1" } }]);
+        assert.strictEqual(
+          (yield* engine.history(as("nita"), { orgId, record: otId, limit: 20 })).entries.length,
+          2,
+        );
+
+        // 6. Unreadable file in history renders as Private for teammates and keeps its filename for owners.
+        const sql = yield* SqlClient.SqlClient;
+        yield* store.setRoles(orgId, {
+          space: "spending",
+          person: "dev",
+          roles: ["spending_keeper"],
+          by: "rhea",
+        });
+        yield* sql`INSERT INTO avalon_files (org_id, file_id, serial, kind, parent_id, name, name_key,
+            disk_name, disk_key, audience, owners_only, created_at, changed_at, changed_by_kind, chain_json)
+          VALUES (${orgId}, 'root-f', 1, 'folder', NULL, '', '', '', '', 'team', 0, ${BASE_MS}, ${BASE_MS}, 'system', '[]'),
+            (${orgId}, 'secret-f', 2, 'file', 'root-f', 'secret-offer.pdf', 'secret-offer.pdf',
+              'secret-offer.pdf', 'secret-offer.pdf', 'owners', 1, ${BASE_MS}, ${BASE_MS}, 'person', '["root-f"]')`;
+        const expMade = yield* act("rhea", [
+          {
+            do: "add",
+            kind: "expenses",
+            as: "ex",
+            with: { what: "Dinner", amount: 500, bought: TODAY, receipt: "secret-f" },
+          },
+        ]);
+        const exId = idOf(expMade, "ex");
+        yield* act("rhea", [{ do: "edit", id: exId, with: { receipt: null } }]);
+        const devExp = yield* engine.history(as("dev"), { orgId, record: exId, limit: 20 });
+        assert.notInclude(JSON.stringify(devExp), "secret-offer.pdf");
+        assert.include(JSON.stringify(devExp), "Private");
+        assert.include(
+          JSON.stringify(yield* engine.history(as("rhea"), { orgId, record: exId, limit: 20 })),
+          "secret-offer.pdf",
+        );
+        const exRow = (yield* store.record(orgId, devWho, exId))!;
+        const { c } = yield* store.company(orgId);
+        const agentEx = yield* formatHistory(
+          store,
+          orgId,
+          devWho,
+          c,
+          exRow,
+          (yield* store.history(orgId, devWho, exId)) ?? [],
+        );
+        assert.notInclude(JSON.stringify(agentEx), "secret-offer.pdf");
+        assert.notInclude(JSON.stringify(agentEx), "secret-f");
+      }).pipe(Effect.provide(layer)),
   );
 });

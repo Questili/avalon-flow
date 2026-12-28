@@ -1451,7 +1451,9 @@ export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
         `${changes.length - HISTORY_SHOWN} older changes. Read them with space_find(${toJson({ id: row.id, history: true, cursor: next })}).`,
       );
     const history =
-      changes === undefined ? undefined : yield* formatHistory(store, orgId, who, c, row, changes);
+      changes === undefined
+        ? undefined
+        : yield* formatHistory(store, orgId, who, c, row, changes, others);
     return {
       rows,
       count: 1,

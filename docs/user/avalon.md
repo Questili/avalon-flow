@@ -481,9 +481,11 @@ compare versions. Owners can restore an older version as a new one.
 Anyone on a project can restore versions they can see of text docs filed under it now.
 That excludes money docs, playbooks, **What we sell**, agent characters and docs saved as files.
 
-**Before sharing a written doc**, check its history. New readers can see earlier versions too,
-including text you removed. If the old wording is private, share a new doc instead. Pictures can
-have different readers for each version.
+**Sharing a private doc.** Versions saved from this update on while a doc (or the client or
+project it sits under) was kept to owners stay private to owners after it is shared. New readers
+see the current doc and future edits, without earlier versions or earlier titles. Versions written
+while a doc was open (or saved before this update) stay visible. Pictures can have different
+readers for each version.
 
 **Uploads.** Open **Versions** to see who saved each version. You must be able to open the file now.
 Unless you're an owner, you also have to be on the list of readers saved with that

@@ -148,6 +148,8 @@ export const AvalonDocVersion = Schema.Struct({
   file: Schema.optional(AvalonDocFile),
   /** Set when this version was saved in a turn that had read outside text; rendered for the viewer. */
   afterReading: Schema.optional(Schema.String),
+  /** False when the version before this one is hidden from the viewer. */
+  hasPrevious: Schema.optional(Schema.Boolean),
 });
 export type AvalonDocVersion = typeof AvalonDocVersion.Type;
 

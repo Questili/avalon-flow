@@ -430,14 +430,16 @@ export function AvalonDocPage(
             <Alert variant="success">
               <AlertDescription>{AVALON_DOCS.restored(doc.latest.version)}</AlertDescription>
               <AlertAction>
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => void run({ version: undo, latest: doc.latest.version }, true)}
-                >
-                  Undo
-                </Button>
+                {doc.latest.hasPrevious === false ? null : (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => void run({ version: undo, latest: doc.latest.version }, true)}
+                  >
+                    Undo
+                  </Button>
+                )}
                 <Button size="xs" variant="ghost" onClick={() => setUndo(null)}>
                   Dismiss
                 </Button>

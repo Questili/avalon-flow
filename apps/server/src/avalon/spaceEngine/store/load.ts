@@ -15,6 +15,7 @@ import {
   eachSteps,
   type Rec,
 } from "../engine.ts";
+import { throughKey } from "../keyRole.ts";
 import {
   ANY,
   type C,
@@ -330,8 +331,9 @@ export class Loader {
         now = yield* this.#up(now, at.part.field);
         at = this.c.kinds[at.part.to];
       }
-      if (!at || this.who.owner) continue;
-      for (const grant of grantsOf(this.c, this.who, at.name))
+      if (!at) continue;
+      const reader = this.who.owner ? throughKey(this.who.id) : this.who;
+      for (const grant of grantsOf(this.c, reader, at.name))
         yield* this.#formula(now, grant.see, at.name);
     }
   }

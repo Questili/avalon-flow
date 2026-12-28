@@ -265,6 +265,10 @@ export function EngineFormDialog(props: {
     // Its own form says what stood in the way.
     setAdding({ field, add, can: avalonPickAddForm(add, words) });
   };
+  const sharedNote =
+    row && start["private"] === "yes" && draft["private"] === "no"
+      ? m(AVALON_ENGINE_COPY.sharedHistoryNote)
+      : null;
   return (
     <AvalonSettingsFormDialog
       title={can.label}
@@ -366,7 +370,11 @@ export function EngineFormDialog(props: {
             field={field}
             draft={draft[field.name]}
             problem={refusal?.field === field.name ? refusal.say : (problems[field.name] ?? null)}
-            note={field.type._tag === "person" ? unseen(field.name, m) : null}
+            note={
+              field.type._tag === "person"
+                ? unseen(field.name, m)
+                : (field.name === "private" && sharedNote) || null
+            }
             mark={markOf(field)}
             // Until the country is chosen nobody knows what the amount is in.
             currency={

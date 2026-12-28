@@ -331,7 +331,7 @@ const seed = Effect.gen(function* () {
 const versionsOf = (key: string) =>
   Effect.gen(function* () {
     const doc = yield* Docs.docRow(orgId, { key }, AVALON_OWNER_LEVEL);
-    const history = yield* Docs.history(orgId, doc.recordId, { limit: 10 });
+    const history = yield* Docs.history(orgId, doc.recordId, AVALON_OWNER_LEVEL, { limit: 10 });
     return { doc, history };
   });
 const latestData = () => rendered.at(-1)!.data as Record<string, any>;
