@@ -20,7 +20,7 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { RowPressable } from "../../../components/ui/RowPressable";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { avalonClient } from "../state/avalonClient";
-import { useAvalonOpenTarget } from "./AvalonMessagePage";
+import { useAvalonOpenTarget } from "./AvalonMessageText";
 import { AvalonPlainSheet } from "./AvalonPlainSheet";
 import { useAvalonBottomInset } from "./AvalonScrollView";
 

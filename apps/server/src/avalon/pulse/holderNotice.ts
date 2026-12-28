@@ -56,8 +56,6 @@ export const noticeHolder = Effect.fn("AvalonPulse.noticeHolder")(function* (inp
   readonly agentId: AvalonAgentId;
   readonly body: string;
   readonly key: string;
-  /** Drawn as a page under the reader's greeting (`AvalonMessage.form`). */
-  readonly form?: "brief";
 }) {
   const { orgId, personId, body } = input;
   const chats = yield* Effect.serviceOption(AvalonChatService);
@@ -80,14 +78,7 @@ export const noticeHolder = Effect.fn("AvalonPulse.noticeHolder")(function* (inp
     return messageId;
   }
   const posted = yield* chats.value
-    .notice({
-      orgId,
-      chatId,
-      messageId,
-      audience: "chat",
-      body,
-      ...(input.form === undefined ? {} : { form: input.form }),
-    })
+    .notice({ orgId, chatId, messageId, audience: "chat", body })
     .pipe(
       Effect.as(true),
       Effect.catch((cause) =>

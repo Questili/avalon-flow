@@ -4,7 +4,6 @@ import { STORED_UPDATE_PREFIX } from "../reply/turnVoice.ts";
 import { McpInvocationContext, type McpThreadCaller } from "../../mcp/McpInvocationContext.ts";
 import { wakeupOfActiveRun } from "./wakeupRuns.ts";
 import {
-  AVALON_SPACES_SECTION,
   AVALON_MESSAGE_FIGURES_MAX,
   AVALON_MESSAGE_PAGES_MAX,
   AVALON_FIGURE_SCHEME,
@@ -41,12 +40,10 @@ import {
   AvalonChatError,
   AvalonChatHistoryInput,
   type AvalonChatHistoryResult,
-  avalonAsPage,
   ThreadId,
   IsoDateTime,
   NonNegativeInt,
   TrimmedNonEmptyString,
-  avalonPageWithLines,
   STORED_ID,
 } from "@t3tools/contracts";
 import { liveScopes } from "../access/liveScopes.ts";
@@ -342,7 +339,6 @@ const {
   links: _links,
   embeds: _embeds,
   ui: _ui,
-  form: _form,
   turnChanges: _turnChanges,
   withdrawn: _withdrawn,
   afterReading: _afterReading,
@@ -381,7 +377,6 @@ const MessageRowRaw = Schema.Struct({
   storedRefs: Schema.NullOr(Schema.fromJsonString(StoredRefs)),
   storedFileRefs: Schema.NullOr(Schema.fromJsonString(StoredFileRefs)),
   storedEmbeds: Schema.NullOr(Schema.fromJsonString(StoredEmbeds)),
-  storedForm: Schema.NullOr(Schema.Literal("brief")),
   storedSourceWakeupId: Schema.NullOr(AvalonWakeupId),
   author: Schema.fromJsonString(AvalonMessage.fields.author),
   mentions: Schema.fromJsonString(AvalonMessage.fields.mentions),
@@ -418,7 +413,6 @@ const decodeMessageRow = ({
   storedKeySource,
   storedLapsedQuestion,
   storedGroupManager,
-  storedForm,
   storedEmbeds,
   storedSourceWakeupId,
   ...message
@@ -437,7 +431,6 @@ const decodeMessageRow = ({
     ...(storedRelay === null ? {} : { relay: storedRelay }),
     ...(storedOrigin === null ? {} : { origin: storedOrigin }),
     ...embedsOnWire(storedEmbeds),
-    ...(storedForm === null ? {} : { form: storedForm }),
     ...(message.author._tag === "agent" &&
     storedSourceWakeupId !== null &&
     storedClientMessageId?.startsWith(STORED_UPDATE_PREFIX)
@@ -472,7 +465,6 @@ const MessageRow = MessageRowRaw.pipe(
         viaCodingAgent,
         lapsedQuestion,
         groupManager,
-        form,
         embeds,
         ui,
         sourceWakeupId,
@@ -496,7 +488,6 @@ const MessageRow = MessageRowRaw.pipe(
         storedOrigin: origin ?? null,
         storedEmbeds:
           embeds === undefined && ui === undefined ? null : [...(embeds ?? []), ...(ui ?? [])],
-        storedForm: form ?? null,
         storedAttachments: attachments ?? null,
         storedRefs: refs ?? null,
         storedFileRefs: fileRefs ?? null,
@@ -540,7 +531,7 @@ export const latestOwnTextAtSql = (
 const messageColumnsWith = (
   body: string,
   embeds: string,
-) => `file_refs_json AS "storedFileRefs", ask_ref_json AS "storedAskRef", org_id AS "orgId", chat_id AS "chatId", message_id AS "messageId", seq AS "seq", change_seq AS "changeSeq", client_message_id AS "storedClientMessageId", author_role AS "authorRole", kind AS "kind", ${body}, attachments_json AS "storedAttachments", refs_json AS "storedRefs", form AS "storedForm", ${embeds}, intent AS "intent", mentions_json AS "mentions", reply_to AS "replyTo", widget_id AS "widgetId", floor_run_id AS "floorRunId", status AS "status", sent_by AS "sentBy", created_at AS "createdAt", edited_at AS "editedAt", relay_json AS "storedRelay", origin_json AS "storedOrigin", when_json AS "storedWhen", withdrawn_json AS "storedWithdrawn", (SELECT o.outside_from FROM avalon_event_outside o WHERE o.org_id = avalon_messages.org_id AND o.event_id = 'message-after-reading:' || avalon_messages.message_id) AS "storedAfterReading", (SELECT o.outside_from FROM avalon_event_outside o WHERE o.org_id = avalon_messages.org_id AND o.event_id = 'key-message:' || avalon_messages.message_id) AS "storedKeySource", lapsed_question_json AS "storedLapsedQuestion", group_manager_json AS "storedGroupManager", CASE author_kind WHEN 'human' THEN json_object('_tag', 'human', 'personId', author_person_id, 'memberId', author_member_id)
+) => `file_refs_json AS "storedFileRefs", ask_ref_json AS "storedAskRef", org_id AS "orgId", chat_id AS "chatId", message_id AS "messageId", seq AS "seq", change_seq AS "changeSeq", client_message_id AS "storedClientMessageId", author_role AS "authorRole", kind AS "kind", ${body}, attachments_json AS "storedAttachments", refs_json AS "storedRefs", ${embeds}, intent AS "intent", mentions_json AS "mentions", reply_to AS "replyTo", widget_id AS "widgetId", floor_run_id AS "floorRunId", status AS "status", sent_by AS "sentBy", created_at AS "createdAt", edited_at AS "editedAt", relay_json AS "storedRelay", origin_json AS "storedOrigin", when_json AS "storedWhen", withdrawn_json AS "storedWithdrawn", (SELECT o.outside_from FROM avalon_event_outside o WHERE o.org_id = avalon_messages.org_id AND o.event_id = 'message-after-reading:' || avalon_messages.message_id) AS "storedAfterReading", (SELECT o.outside_from FROM avalon_event_outside o WHERE o.org_id = avalon_messages.org_id AND o.event_id = 'key-message:' || avalon_messages.message_id) AS "storedKeySource", lapsed_question_json AS "storedLapsedQuestion", group_manager_json AS "storedGroupManager", CASE author_kind WHEN 'human' THEN json_object('_tag', 'human', 'personId', author_person_id, 'memberId', author_member_id)
  WHEN 'agent' THEN json_object('_tag', 'agent', 'agentId', author_agent_id, 'memberId', author_member_id,
  'ownerPersonId', author_owner_person_id, 'threadId', author_thread_id)
  ELSE json_object('_tag', author_kind) END AS author, source_wakeup_id AS "storedSourceWakeupId",
@@ -992,8 +983,6 @@ export class AvalonChatRepository extends Context.Service<
         readonly wakeupId: AvalonWakeupId;
         readonly audience: WriteAudience;
         readonly body: string;
-        /** The body is the page as stored with these lines in `AVALON_SPACES_SECTION`. */
-        readonly lines?: ReadonlyArray<string>;
         /** Refused once anything but Avalon's own lines follows it in its chat. */
         readonly onlyIfLast?: true;
       },
@@ -1500,55 +1489,6 @@ const make = Effect.gen(function* () {
     },
     Effect.mapError(toRepositoryError("AvalonChatRepository.wakeupRunning")),
   );
-  // A check-in or routine's own turn reads as a brief. The morning and weekly brief's turn has one
-  // page ("page"): the first text it stores in its owner's chat; all else it stores is ordinary.
-  const briefForm = Effect.fn("AvalonChatRepository.briefForm")(function* (input: {
-    orgId: AvalonOrgId;
-    chatId: AvalonChatId;
-    messageId: AvalonMessageId;
-    wakeupId?: AvalonWakeupId | undefined;
-    audience: WriteAudience;
-    kind: AvalonMessage["kind"];
-    author: AvalonMessage["author"];
-  }) {
-    if (
-      input.author._tag !== "agent" ||
-      input.kind !== "text" ||
-      input.wakeupId === undefined ||
-      input.audience === "chat"
-    )
-      return null;
-    const [brief] = yield* sql<{ page: number; lane: number }>`SELECT
-        json_extract(e.json, '$.checkIn.scheduleId') IN ('checkin-morning', 'checkin-weekly') AS page,
-        EXISTS (SELECT 1 FROM avalon_leads l WHERE l.org_id = e.org_id AND l.agent_id = e.agent_id
-          AND l.owner_chat_id = ${input.chatId}) AS lane
-      FROM avalon_events e WHERE e.org_id = ${input.orgId} AND e.wakeup_id = ${input.wakeupId}
-        AND ((e.tag = 'pulse' AND json_extract(e.json, '$.checkIn') IS NOT NULL)
-          OR (e.tag = 'routine' AND json_extract(e.json, '$.routine') IN ('morning_brief', 'evening_summary')))
-        AND NOT EXISTS (SELECT 1 FROM avalon_events m WHERE m.org_id = e.org_id
-          AND m.wakeup_id = e.wakeup_id AND m.tag = 'chat.message')
-      ORDER BY e.event_id LIMIT 1`;
-    if (brief === undefined) return null;
-    if (brief.page !== 1) return "brief" as const;
-    if (brief.lane !== 1) return null;
-    const earlier = yield* sql`SELECT 1 FROM avalon_messages m
-      WHERE m.org_id = ${input.orgId} AND m.chat_id = ${input.chatId}
-        AND m.posting_wakeup_id = ${input.wakeupId}
-        AND m.kind = 'text' AND m.body <> '' AND m.status = 'posted'
-        AND m.message_id <> ${input.messageId}
-      LIMIT 1`;
-    if (earlier.length > 0) return null;
-    // Beside the turn's own page (`avalon_visual`) the text is its takeaway and keeps no heading.
-    const page = yield* sql`SELECT 1 FROM avalon_turn_figures WHERE org_id = ${input.orgId}
-      AND wakeup_id = ${input.wakeupId} AND chat_id = ${input.chatId} AND kind = 'visual'
-      AND message_id IS NULL LIMIT 1`;
-    return page.length > 0 ? ("brief" as const) : ("page" as const);
-  });
-  /** The stored form and body: the brief's page, or a card's empty message it joins, opens headed. */
-  const briefed = (form: "page" | "brief" | null, body: string, prior = "") => ({
-    form: form === "page" ? ("brief" as const) : form,
-    body: form === "page" && prior === "" ? avalonAsPage(body) : body,
-  });
   const replyCard = Effect.fn("AvalonChatRepository.replyCard")(
     function* (input: ReplyScope) {
       const cards = yield* sql<{ id: AvalonMessageId; eligible: number }>`SELECT m.message_id AS id,
@@ -2778,11 +2718,7 @@ const make = Effect.gen(function* () {
               message.author.threadId !== input.threadId ||
               message.status !== "posted" ||
               message.kind !== "text" ||
-              (input.lines !== undefined
-                ? message.form !== "brief" ||
-                  input.body !==
-                    avalonPageWithLines(message.body, AVALON_SPACES_SECTION, input.lines)
-                : !input.body.startsWith(message.body)) ||
+              !input.body.startsWith(message.body) ||
               (message.widgetId !== null &&
                 message.body === "" &&
                 (yield* replyCard(input)) !== input.messageId) ||
@@ -2810,39 +2746,14 @@ const make = Effect.gen(function* () {
               (yield* namesOf(input.orgId, [input.messageId]).pipe(
                 Effect.provideService(SqlClient.SqlClient, sql),
               )).get(input.messageId) ?? [];
-            if (input.lines !== undefined) {
-              yield* sql`UPDATE avalon_messages SET body = ${input.body}
-                WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId} AND message_id = ${input.messageId}`;
-              yield* keepNames(
-                input.orgId,
-                input.messageId,
-                jsonOf(carryNames(message.body, input.body, earlier)),
-              );
-              yield* recordMessageOutsideMedia({
-                orgId: input.orgId,
-                messageId: input.messageId,
-                authorKind: "agent",
-                authorAgentId: input.agentId,
-                postingWakeupId: input.wakeupId,
-                clientMessageId: null,
-                body: input.body,
-                replace: true,
-              }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-              return yield* requireRecord(messageOne(input));
-            }
-            const kept =
-              message.form === "brief" && message.body !== ""
-                ? message.form
-                : yield* briefForm({ ...input, kind: message.kind, author: message.author });
-            const shaped = briefed(kept, input.body, message.body);
-            const placed = yield* placeFigures({ ...input, body: shaped.body, previous: message });
+            const placed = yield* placeFigures({ ...input, previous: message });
             const named = yield* named_(
               input.orgId,
               input.chatId,
               placed.body,
               carryNames(message.body, placed.body, earlier),
             );
-            yield* sql`UPDATE avalon_messages SET body = ${named.body}, form = ${shaped.form},
+            yield* sql`UPDATE avalon_messages SET body = ${named.body},
               embeds_json = ${placed.embeds.length === 0 ? null : yield* encodeEmbeds(placed.embeds)}
               WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId} AND message_id = ${input.messageId}`;
             if (placed.pictures.length > 0) {
@@ -2940,9 +2851,7 @@ const make = Effect.gen(function* () {
                     message: "Avalon Flow message author identity conflict.",
                   });
                 if (
-                  // The brief's page is stored with the headings Avalon gave it (`briefed`).
-                  (existing.value.body !== input.body &&
-                    existing.value.body !== avalonAsPage(input.body)) ||
+                  existing.value.body !== input.body ||
                   existing.value.intent !== input.intent ||
                   existing.value.replyTo !== input.replyTo ||
                   existing.value.widgetId !== input.widgetId ||
@@ -3062,26 +2971,21 @@ const make = Effect.gen(function* () {
  WHERE chat_id = ${input.chatId} AND org_id = ${input.orgId} RETURNING last_seq`,
             })(input);
             const seq = (yield* requireRecord(Effect.succeed(allocated))).last_seq;
-            const { form, body } =
-              author._tag === "system" && input.form === "brief"
-                ? { form: "brief" as const, body: input.body }
-                : briefed(yield* briefForm(input), input.body);
             const placed =
               author._tag === "agent" &&
               input.kind === "text" &&
               input.wakeupId !== undefined &&
               input.placeReplyFigures !== undefined &&
-              body !== "" &&
+              input.body !== "" &&
               input.widgetId === null
                 ? yield* placeFigures({
                     ...input,
-                    body,
                     namedOnly: input.placeReplyFigures === "named",
                     agentId: author.agentId,
                     threadId: author.threadId,
                     wakeupId: input.wakeupId,
                   })
-                : { body, embeds: input.embeds ?? [], figures: [], pictures: [] };
+                : { body: input.body, embeds: input.embeds ?? [], figures: [], pictures: [] };
             // A picture rides on the reply as an image of its own, with its doc's chip.
             const drawn = author._tag === "agent" ? (input.pictureRefs ?? []) : [];
             const stored = [
@@ -3155,13 +3059,13 @@ const make = Effect.gen(function* () {
             const inserted =
               yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id, author_agent_id,
  author_owner_person_id, author_thread_id, author_member_id, author_role, kind, body, attachments_json, refs_json, intent, mentions_json, reply_to,
- widget_id, floor_run_id, status, sent_by, client_message_id, created_at, edited_at, silent, form, relay_json, origin_json, when_json, embeds_json, source_wakeup_id, posting_wakeup_id, ask_ref_json, file_refs_json)
+ widget_id, floor_run_id, status, sent_by, client_message_id, created_at, edited_at, silent, relay_json, origin_json, when_json, embeds_json, source_wakeup_id, posting_wakeup_id, ask_ref_json, file_refs_json)
  VALUES (${input.messageId}, ${input.orgId}, ${input.chatId}, ${seq}, ${author._tag},
  ${member?.principal._tag === "person" ? member.principal.personId : null}, ${member?.principal._tag === "agent" ? member.principal.agentId : null},
  ${agent?.ownerPersonId ?? null}, ${author._tag === "agent" ? author.threadId : null},
  ${memberId}, ${member?.role ?? "member"}, ${input.kind}, ${named.body}, ${attachmentsJson}, ${refs.length === 0 ? null : yield* encodeRefs(refs)}, ${input.intent}, ${mentions}, ${input.replyTo},
  ${input.widgetId}, ${input.floorRunId}, ${input.status}, ${input.sentBy}, ${clientId}, ${input.createdAt}, ${input.editedAt},
- ${input.silent === true ? 1 : 0}, ${form},
+ ${input.silent === true ? 1 : 0},
  ${input.relay === undefined ? null : yield* encodeRelay(input.relay)},
  ${input.origin === undefined ? null : yield* encodeOrigin(input.origin)},
  ${input.when === undefined ? null : yield* encodeWhen(input.when)},

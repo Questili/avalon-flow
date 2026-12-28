@@ -11,6 +11,7 @@ import {
   EnvironmentAuthorizationError,
   AvalonChatError,
   AvalonMemberId,
+  AvalonMessageId,
   AvalonWakeupId,
   AvalonWidgetId,
   avalonCodeSpan,
@@ -64,7 +65,7 @@ import {
   type AvalonFeedViewer,
   avalonBlocksOnOwnLines,
 } from "./avalonChatFeed.ts";
-import { avalonMessageCopyText } from "./avalonMessagePage.ts";
+import { avalonMessageCopyText } from "./avalonMessageText.ts";
 import { avalonChatFeedRows } from "./avalonChatScreen.ts";
 import type { AvalonHost } from "./avalonHost.ts";
 import {
@@ -72,7 +73,6 @@ import {
   avalonPresenceLine,
   avalonPresenceNeedsClock,
 } from "./avalonLive.ts";
-import { avalonMessageLayout, avalonPageHead, avalonPageView } from "./avalonMessagePage.ts";
 import { avalonReplyButtons } from "./avalonReplyButtons.ts";
 import { avalonSentences } from "./avalonScreenState.ts";
 import {
@@ -461,22 +461,17 @@ describe("rows", () => {
     ]);
   });
 
-  it("draws Avalon's morning page as a page under the greeting, never as a notice line", () => {
+  it("draws Avalon's own morning message as a message, never as a notice line", () => {
     const page = agentMessage(3, {
       kind: "system",
       author: { _tag: "system" },
-      form: "brief",
+      messageId: AvalonMessageId.make(`${STORED_ID.holderDash}morning-1`),
       createdAt: localIso(2, 8),
       body: "Clients:\n- Follow-ups today: 1.\n- Corran rollout for Corran Tiles has no next step.",
     });
     const rows = messageRows([agentMessage(1), page], viewer);
     const row = rows.find((one) => "message" in one && one.message.seq === 3);
     expect(row).toMatchObject({ type: "message", authorLabel: "Avalon Flow" });
-    expect(avalonMessageLayout(page)).toBe("page");
-    expect(avalonPageHead(page, "Zoya")?.greeting).toBe("Good morning, Zoya");
-    expect(avalonPageView(page.body, true).sections.map((section) => section.title)).toEqual([
-      "Clients",
-    ]);
   });
 
   it("draws one agent's words in another's chat by who sent or answered them", () => {

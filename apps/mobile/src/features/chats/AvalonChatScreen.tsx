@@ -131,7 +131,7 @@ import { askForAvalonNotifications } from "./notifications/installAvalonNotifica
 import { avalonStackWithoutChat } from "./state/avalonChatStack";
 import { resetRootStack } from "../../lib/root-stack-reset";
 import { AvalonMessageSheet } from "./components/AvalonMessageSheet";
-import { useAvalonOpenTarget } from "./components/AvalonMessagePage";
+import { useAvalonOpenTarget } from "./components/AvalonMessageText";
 import { AvalonTurnReceiptSheet } from "./components/AvalonTurnReceiptSheet";
 import type { AvalonFace } from "./components/AvalonAgentFace";
 import { AvalonChatTitle } from "./components/AvalonChatTitle";
@@ -182,7 +182,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import { avalonAttachmentSummary } from "@t3tools/client-runtime/avalon/avalonAttachments";
 import { avalonMessageOutsideMedia } from "@t3tools/client-runtime/avalon/avalonOutsideMedia";
-import { avalonMessageCopyText } from "@t3tools/client-runtime/avalon/avalonMessagePage";
+import { avalonMessageCopyText } from "@t3tools/client-runtime/avalon/avalonMessageText";
 import { useLocalDayStartMs } from "./state/useLocalDayStartMs";
 import { avalonClient, type AvalonSynced } from "./state/avalonClient";
 import { deliverAvalonOutbox, avalonOutbox } from "./state/avalonOutboxDelivery";
@@ -1718,7 +1718,7 @@ function AvalonChatFeed(props: {
     else if (row.type === "cards")
       for (const one of [row.first, ...row.cards]) messageRows.set(one.message.messageId, one);
   }
-  const jumpToMessage = (messageId: string, viewPosition: number) => {
+  const jumpToMessage = (messageId: string) => {
     landScroll.current += 1;
     const index = rows.findIndex(
       (row) =>
@@ -1734,10 +1734,10 @@ function AvalonChatFeed(props: {
       return navigation.setParams({ message: messageId });
     }
     leftEndByHand();
-    void listRef.current?.scrollToIndex({ index, animated: !reduceMotion, viewPosition });
+    void listRef.current?.scrollToIndex({ index, animated: !reduceMotion, viewPosition: 0.3 });
   };
   // A row keeps the handlers it was last drawn with, and a page landing above doesn't redraw it.
-  const jumpToQuoted = useEffectEvent((messageId: string) => jumpToMessage(messageId, 0.3));
+  const jumpToQuoted = useEffectEvent((messageId: string) => jumpToMessage(messageId));
   const authorOf = (row: MessageRow) => (row.own ? reactorWords(msg("You")) : row.authorLabel);
   const replyTargetOf = (
     messageId: AvalonMessageId | null | undefined,
@@ -1804,7 +1804,7 @@ function AvalonChatFeed(props: {
           orgId: props.orgId,
           chatId: open.chatId,
         });
-    return () => jumpToMessage(open.messageId, 0.3);
+    return () => jumpToMessage(open.messageId);
   };
   const { themeAppearance } = useAppearancePreferences();
   const showScrollToEnd = !followsEnd && rows.length > 0;
@@ -1910,14 +1910,12 @@ function AvalonChatFeed(props: {
               ? () => composerRef.current?.reply(avalonReplyTarget(message, authorOf(item)))
               : null
           }
-          onJumpToStart={() => jumpToMessage(message.messageId, 0)}
           onOpenReceipt={() => setReceiptFor(message.messageId)}
           onLinkPress={onLinkPress}
           widget={widget}
           papers={feed.papers.get(message.widgetId ?? "")}
           environmentId={props.environmentId}
           viewerPersonId={props.viewer.personId}
-          firstName={props.viewer.firstName ?? null}
           heldFor={avalonHeldCardAgent(message.author, props.viewer, props.retired?.name ?? null)}
           readOnly={readOnly !== null}
           agentNames={props.viewer.agentNames}

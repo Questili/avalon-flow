@@ -310,7 +310,7 @@ export const noDuplicateChatBubbles = always(
   () => (screen.current?.duplicateBubbles.length ?? 0) === 0,
 );
 const INLINE_CHAT_CONTROL =
-  /^(?:Show more|Show less|Show all|Show fewer|More details|Hide details|Read brief|Discard edits)\b/i;
+  /^(?:Show more|Show less|Show all|Show fewer|More details|Hide details|Discard edits)\b/i;
 export const noInlineCardCrash = always(() =>
   next(() => {
     const fp = clicked(lastAction.current);

@@ -29,7 +29,7 @@ import {
 } from "./avalonAnswers.ts";
 import type { AvalonSynced } from "./avalonStreams.ts";
 import { avalonHostLink, type AvalonHost, type AvalonRouteHost } from "./avalonHost.ts";
-import { avalonMessageGistMarkdown } from "./avalonMessagePage.ts";
+import { avalonMessageGistMarkdown } from "./avalonMessageText.ts";
 import { avalonTapText } from "./avalonTap.ts";
 import {
   avalonWaitingChat,

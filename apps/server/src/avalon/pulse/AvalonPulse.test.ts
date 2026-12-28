@@ -1,5 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
-import { AvalonAgentId, AvalonOrgId, AvalonPersonId, AvalonWakeupId } from "@t3tools/contracts";
+import {
+  AvalonAgentId,
+  AvalonOrgId,
+  AvalonPersonId,
+  AvalonWakeupId,
+  STORED_ID,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -805,7 +811,8 @@ describe("scheduler pass retries", () => {
           (SELECT COUNT(*) FROM avalon_pulse_facts) AS facts,
           (SELECT COUNT(*) FROM avalon_events WHERE tag = 'pulse') AS wakes,
           (SELECT COUNT(*) FROM avalon_pulse_told) AS told,
-          (SELECT COUNT(*) FROM avalon_messages WHERE form = 'brief') AS pages`;
+          (SELECT COUNT(*) FROM avalon_messages
+            WHERE message_id LIKE ${`${STORED_ID.holderDash}%`}) AS pages`;
         return row!;
       });
       yield* TestClock.setTime(at);
