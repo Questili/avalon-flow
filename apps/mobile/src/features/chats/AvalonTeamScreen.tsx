@@ -236,7 +236,7 @@ function AvalonTeamBody(target: AvalonTeamTarget) {
               {display.kind === "ready" && display.stale ? (
                 <AvalonWorkStaleNotice environmentId={environmentId} onRetry={team.refresh} />
               ) : null}
-              {team.edits.problem === null ? null : <ErrorBanner message={team.edits.problem} />}
+              {team.edits.problem === null ? null : <ErrorBanner message={m(team.edits.problem)} />}
               {grouped.invited.length === 0 ? null : (
                 <AvalonFoldSection
                   title={`${GROUPS.invited} · ${grouped.invited.length}`}

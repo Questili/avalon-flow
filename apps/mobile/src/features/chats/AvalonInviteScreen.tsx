@@ -17,6 +17,7 @@ import {
 import { EnvironmentId, AvalonOrgId, type AvalonPersonPlaceSwitches } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { useMessages } from "gt-react-native";
 import { useState, useRef, type ComponentRef } from "react";
 import { TextInput, View } from "react-native";
 
@@ -74,6 +75,7 @@ export function AvalonInviteScreen({ route }: StaticScreenProps<AvalonInvitePara
 }
 
 function AvalonInviteForm(target: AvalonTeamTarget) {
+  const m = useMessages();
   const nameField = useRef<ComponentRef<typeof TextInput>>(null);
   const navigation = useNavigation();
   const { allowed, gate, actions, list, edits, workspaceName, inviterName } = useAvalonTeam(target);
@@ -173,7 +175,7 @@ function AvalonInviteForm(target: AvalonTeamTarget) {
             />
           ) : (
             <>
-              {problem === null ? null : <ErrorBanner message={problem} />}
+              {problem === null ? null : <ErrorBanner message={m(problem)} />}
               <ListSection footer={AVALON_TEAM_ADD_COPY.detail}>
                 <AvalonWorkFieldBox label={AVALON_TEAM_ADD_COPY.nameLabel} input={nameField}>
                   <TextInput
