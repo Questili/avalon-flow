@@ -83,13 +83,13 @@ const sharedServices = Effect.fn("AvalonHandoverTool.sharedServices")(function* 
   orgId: AvalonOrgId,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  return yield* sql<{ id: string; label: string; reach: string }>`SELECT
-      connection_id AS id, label, reach FROM avalon_connections
+  return yield* sql<{ id: string; label: string; teammates: number }>`SELECT
+      connection_id AS id, label, teammates_allowed AS teammates FROM avalon_connections
     WHERE org_id = ${orgId} AND kind = 'remote' AND person_id IS NULL AND removed_at IS NULL
     ORDER BY label, connection_id`;
 });
-const reachLine = (one: { readonly label: string; readonly reach: string }) =>
-  `${one.label}: ${one.reach === "open" ? "every teammate" : "owners only"}`;
+const reachLine = (one: { readonly label: string; readonly teammates: number }) =>
+  `${one.label}: ${one.teammates !== 0 ? "every teammate" : "owners only"}`;
 
 const ALREADY = "It was already so: nothing changed and no card was posted. Say that in one line.";
 
@@ -111,11 +111,11 @@ const runService = Effect.fn("AvalonHandoverTool.service")(function* (
         ? "No service is connected."
         : `Name one service: ${services.map((one) => one.label).join(", ")}.`,
     );
-  const { id, label, reach } = found[0]!;
+  const { id, label, teammates } = found[0]!;
   const open = input.action === "give";
   const now = reachLine(found[0]!);
   if (input.action === "list") return { lines: [now] };
-  if ((reach === "open") === open) return { lines: [now], next: ALREADY };
+  if ((teammates !== 0) === open) return { lines: [now], next: ALREADY };
   if (input.person !== undefined || input.thing !== undefined)
     return yield* invalid(
       `A service is every teammate's or the owners' only, never one person's. Say so if they named someone, and send service alone.`,

@@ -505,10 +505,10 @@ const serviceReachEntry = define({
     ctx: TapCtx,
   ) {
     const { orgId, personId } = ctx.tap;
-    yield* (yield* connectionsNow).setReach([{ _tag: "person", orgId, personId }], {
+    yield* (yield* connectionsNow).setTeammatesAllowed([{ _tag: "person", orgId, personId }], {
       orgId,
       connectionId: AvalonConnectionId.make(plan.connectionId),
-      reach: plan.open ? "open" : "closed",
+      teammatesAllowed: plan.open,
     });
     return plan.open
       ? { title: "Done", text: `Teammates can use ${plan.service} now.` }
