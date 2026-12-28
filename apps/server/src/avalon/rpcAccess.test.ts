@@ -161,8 +161,6 @@ const MEMBER = [
   "avalon.engine.quickAdd",
   "avalon.engine.resolveKey",
   "avalon.engine.search",
-  "avalon.engine.sight",
-  "avalon.engine.sightChange",
   "avalon.engine.spaces",
   "avalon.engine.statementTable",
   "avalon.engine.transfer.apply",
