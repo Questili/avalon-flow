@@ -190,7 +190,7 @@ export class SpaceBuilding extends Context.Service<
     }>;
     readonly starterAdd: (
       asker: SpaceAsker,
-      input: OneSpace & { readonly revision: string },
+      input: OneSpace & { readonly revision?: string | undefined },
     ) => Answer<AvalonEngineStarterAdded>;
     readonly studio: (asker: SpaceAsker, input: Draft) => Answer<AvalonEngineDraftStudio>;
     readonly tryPage: (

@@ -831,8 +831,17 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     starters: (asker: Asker) => kept(starters(asker)),
     starterPage: (asker: Asker, input: Parameters<typeof starterPage>[1]) =>
       kept(starterPage(asker, input)),
-    starterAdd: (asker: Asker, input: Parameters<typeof starterAdd>[1]) =>
-      kept(starterAdd(asker, input)),
+    starterAdd: (
+      asker: Asker,
+      input: { readonly space: string; readonly revision?: string | undefined },
+    ) =>
+      kept(
+        input.revision === undefined
+          ? owners(asker).pipe(
+              Effect.andThen(invalid("Update Avalon Flow to add ready-made Spaces.")),
+            )
+          : starterAdd(asker, { space: input.space, revision: input.revision }),
+      ),
     studio: (asker: Asker, input: Parameters<typeof studio>[1]) => kept(studio(asker, input)),
     tryPage: (asker: Asker, input: Parameters<typeof tryPage>[1]) => kept(tryPage(asker, input)),
     tryList: (asker: Asker, input: Parameters<typeof tryList>[1]) => kept(tryList(asker, input)),

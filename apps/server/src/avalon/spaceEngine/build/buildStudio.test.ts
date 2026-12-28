@@ -1,9 +1,14 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { AvalonOrgId, type AvalonEngineCheckReport } from "@t3tools/contracts";
+import {
+  AvalonEngineBuildRpcs,
+  AvalonOrgId,
+  type AvalonEngineCheckReport,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Latch from "effect/Latch";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
@@ -366,6 +371,21 @@ it.effect("one tap puts an unchanged ready-made Space live, and never one somebo
       "invalid_state",
     );
     assert.notInclude(yield* live, "clients");
+  }),
+);
+
+it.effect("an older phone calling starterAdd without revision is told plainly to update", () =>
+  Effect.gen(function* () {
+    const decodeStarterAdd = Schema.decodeUnknownEffect(
+      AvalonEngineBuildRpcs.find((one) => one._tag === "avalon.engine.build.starterAdd")!
+        .payloadSchema,
+    );
+    const decoded = yield* decodeStarterAdd({ orgId, space: "clients" } as unknown);
+    const { studio, store } = makeStudio();
+    const refused = yield* studio.starterAdd(owner, decoded).pipe(Effect.flip);
+    assert.strictEqual(refused.reason, "invalid_state");
+    assert.strictEqual(refused.message, "Update Avalon Flow to add ready-made Spaces.");
+    assert.deepStrictEqual((yield* store.company(orgId)).sources, []);
   }),
 );
 

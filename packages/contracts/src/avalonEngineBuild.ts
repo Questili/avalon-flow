@@ -112,7 +112,7 @@ export const AvalonEngineBuildRpcs = [
   }),
   /** Checks and publishes one nobody has changed, by the tap of the owner who asks. */
   Rpc.make("avalon.engine.build.starterAdd", {
-    payload: Schema.Struct({ orgId: AvalonOrgId, space: Name, revision: Words }),
+    payload: Schema.Struct({ orgId: AvalonOrgId, space: Name, revision: Schema.optional(Words) }),
     success: AvalonEngineStarterAdded,
     error,
   }),
