@@ -1,13 +1,10 @@
 import {
-  AVALON_INVOICE_CHAT_TEAM_PREFIX,
   AVALON_DEFAULT_DEPTS,
   AVALON_SCOPE_COMPANY,
   AVALON_SCOPE_OWNERS,
-  AvalonChatError,
   AvalonPersonId,
   AvalonScopeId,
   AvalonScopeSummary,
-  type AvalonAgentId,
   type AvalonOrgId,
   avalonDeptScopeId,
   parseAvalonScopeId,
@@ -38,16 +35,6 @@ import { recordScopeId } from "./recordSight.ts";
 // scope, an empty one and a removed person all read as nothing. A record the app's rows are filed
 // under has a scope of whoever its Space lets open it (`recordSight.ts`).
 
-/** Who asks for a move between scopes. `ownTap` is the transport's word that a person tapped. */
-export type AvalonScopeActor =
-  | { readonly _tag: "person"; readonly personId: AvalonPersonId; readonly ownTap: boolean }
-  | {
-      readonly _tag: "agent";
-      readonly agentId: AvalonAgentId;
-      /** Everyone behind the agent's turn: it sees and may do only what all of them may. */
-      readonly people: ReadonlyArray<AvalonPersonId>;
-    };
-
 const ENTITY_KEYS = {
   avalon_chats: "chat_id",
   avalon_docs: "record_id",
@@ -55,48 +42,11 @@ const ENTITY_KEYS = {
 } as const;
 export type AvalonScopedTable = keyof typeof ENTITY_KEYS;
 
-export interface AvalonScopeTransfer {
-  readonly table: AvalonScopedTable;
-  readonly entityId: string;
-  readonly nextScopeId: AvalonScopeId;
-}
-
-export interface AvalonScopeTransferred {
-  readonly previousScopeId: AvalonScopeId;
-  readonly scopeId: AvalonScopeId;
-  /** Someone who could not see it before can now, or could as the people in the two change. */
-  readonly widened: boolean;
-}
-
 export interface AvalonScopeBackfilled {
   readonly docs: number;
   readonly files: number;
   readonly chats: number;
 }
-
-// One answer for a missing item, one with no scope and one the asker isn't in, and the same for
-// where it is to go: none is told apart.
-const notFound = new AvalonChatError({ reason: "not_found", message: "No such item." });
-const notToOnePerson = new AvalonChatError({
-  reason: "not_allowed",
-  message: "What others can see can't be made one person's alone.",
-});
-const agentWidening = new AvalonChatError({
-  reason: "not_allowed",
-  message: "Only a person can let more people see this, with their own tap in Avalon Flow.",
-});
-const tapNeeded = new AvalonChatError({
-  reason: "not_allowed",
-  message: "Letting more people see this takes your own tap in Avalon Flow.",
-});
-const chatFollowsFacts = new AvalonChatError({
-  reason: "not_allowed",
-  message: "A chat with one person stays theirs, and a task's discussion goes where its task does.",
-});
-const noAuthority = new AvalonChatError({
-  reason: "not_allowed",
-  message: "Only an owner or whoever runs this space can change who sees this.",
-});
 
 const decodeScope = Schema.decodeUnknownOption(AvalonScopeId);
 const decodePerson = Schema.decodeUnknownOption(AvalonPersonId);
@@ -110,20 +60,6 @@ const idsOf = (json: string | null) => {
   if (json === null) return undefined;
   const ids = decodeIds(json);
   return ids._tag === "Some" ? ids.value : undefined;
-};
-
-/**
- * Everyone in `to` is in `from` by how scopes are made, whoever is in them today: everyone is in
- * `company`, and the owner level is in every department and project. Any other move may let
- * someone new in, now or when people change, even while both hold the same people.
- */
-const staysWithin = (from: AvalonScopeId, to: AvalonScopeId) => {
-  if (from === to) return true;
-  const kind = parseAvalonScopeId(from)?.kind;
-  const next = parseAvalonScopeId(to)?.kind;
-  if (next === undefined || next === "private" || next === "company") return false;
-  if (kind === "company") return true;
-  return (kind === "dept" || kind === "project") && next === "owners";
 };
 
 /** What a person is in the scope of row `m`: the most a grant and Avalon's own reasons give them. */
@@ -162,11 +98,6 @@ export class AvalonScopes extends Context.Service<
       orgId: AvalonOrgId,
       personId: AvalonPersonId,
     ) => Effect.Effect<ReadonlySet<AvalonScopeId>, SqlError>;
-    /** The people in a scope now, whose access wasn't removed: everyone who reads its chat. */
-    readonly scopeReaders: (
-      orgId: AvalonOrgId,
-      scopeId: AvalonScopeId,
-    ) => Effect.Effect<ReadonlySet<AvalonPersonId>, SqlError>;
     /**
      * What a turn may read: the scopes every one of `people` is in, and in a chat only those
      * everyone who reads that chat is in too. Never wider than any one of them.
@@ -197,17 +128,6 @@ export class AvalonScopes extends Context.Service<
       },
       SqlError
     >;
-    /**
-     * Moves one chat, entry or file to another scope. Everyone asking must be in its scope now,
-     * run that scope or be at the owner level, and be in the scope it goes to. Nothing shared
-     * becomes one person's alone. A move that may let anyone new see it, today or by how the two
-     * scopes are made, also takes a person's own tap, never an agent.
-     */
-    readonly transferScope: (
-      orgId: AvalonOrgId,
-      actor: AvalonScopeActor,
-      transfer: AvalonScopeTransfer,
-    ) => Effect.Effect<AvalonScopeTransferred, AvalonChatError | SqlError>;
     /**
      * Names these docs' scopes inside the write that made or changed them: each is in the scope it
      * has by what it is now (shared, labelled, its project, its client).
@@ -866,87 +786,13 @@ export const scopesOver = (sql: SqlClient.SqlClient): AvalonScopes["Service"] =>
     (effect) => sql.withTransaction(effect),
   );
 
-  const transferScope = Effect.fn("AvalonScopes.transferScope")(
-    function* (orgId: AvalonOrgId, actor: AvalonScopeActor, transfer: AvalonScopeTransfer) {
-      const key = ENTITY_KEYS[transfer.table];
-      const [row] = yield* sql<{ scopeId: string | null }>`SELECT scope_id AS "scopeId"
-        FROM ${sql.literal(transfer.table)}
-        WHERE org_id = ${orgId} AND ${sql.literal(key)} = ${transfer.entityId}`;
-      const current = scopeOf(row?.scopeId);
-      const asking = [...new Set(actor._tag === "person" ? [actor.personId] : actor.people)];
-      if (current === undefined || asking.length === 0) return yield* notFound;
-      const has = yield* activeMembers(orgId, current);
-      if (!asking.every((person) => has.has(person))) return yield* notFound;
-      if (transfer.nextScopeId === current)
-        return { previousScopeId: current, scopeId: current, widened: false };
-
-      // Authority over where it is comes before anything about where it would go, so nobody
-      // without it learns which scopes exist. The owner level is read from the people
-      // themselves, not from rows a sync has yet to catch up.
-      const top = new Set(
-        (yield* sql<{ personId: string }>`SELECT p.person_id AS "personId" FROM avalon_people p
-          WHERE p.org_id = ${orgId} AND p.person_id IN ${sql.in(asking)}
-            AND p.removed_at IS NULL AND ${sql.literal(isOwnerLevelSql("p"))}
-          ORDER BY p.person_id`).map((row) => row.personId),
-      );
-      if (!asking.every((person) => has.get(person) === "admin" || top.has(person)))
-        return yield* noAuthority;
-      // One person's chat with an agent is theirs alone, and a task's discussion is read by
-      // whoever reads the task: neither is moved on its own.
-      if (transfer.table === "avalon_chats") {
-        const fixed = yield* sql<{
-          invoice: number;
-        }>`SELECT team_id GLOB ${AVALON_INVOICE_CHAT_TEAM_PREFIX + "*"} AS invoice
-          FROM avalon_chats WHERE org_id = ${orgId}
-          AND chat_id = ${transfer.entityId}
-          AND (kind = 'direct' OR kind = 'router' OR task_record_id IS NOT NULL
-            OR team_id GLOB ${AVALON_INVOICE_CHAT_TEAM_PREFIX + "*"}) LIMIT 1`;
-        if (fixed[0]?.invoice === 1)
-          return yield* new AvalonChatError({
-            reason: "not_allowed",
-            message:
-              "Invoice discussions are invite-only. Invite invoice readers from chat details.",
-          });
-        if (fixed.length > 0) return yield* chatFollowsFacts;
-      }
-      // Whoever's it would be: the others in its scope, the owners among them, would lose it.
-      if (parseAvalonScopeId(transfer.nextScopeId)?.kind === "private")
-        return yield* notToOnePerson;
-      // They move it only to where they are themselves: never out of their own sight, into a
-      // scope nobody is in, or one they can't see, which answers as one that doesn't exist.
-      const gets = yield* activeMembers(orgId, transfer.nextScopeId);
-      if (!asking.every((person) => gets.has(person))) return yield* notFound;
-
-      const widened =
-        !staysWithin(current, transfer.nextScopeId) ||
-        [...gets.keys()].some((person) => !has.has(person));
-      if (widened && actor._tag === "agent") return yield* agentWidening;
-      if (widened && !(actor._tag === "person" && actor.ownTap)) return yield* tapNeeded;
-      yield* sql`UPDATE ${sql.literal(transfer.table)} SET scope_id = ${transfer.nextScopeId}
-        WHERE org_id = ${orgId} AND ${sql.literal(key)} = ${transfer.entityId}`;
-      return { previousScopeId: current, scopeId: transfer.nextScopeId, widened };
-    },
-    (effect) => sql.withTransaction(effect),
-  );
-
-  const scopeReaders = Effect.fn("AvalonScopes.scopeReaders")(function* (
-    orgId: AvalonOrgId,
-    scopeId: AvalonScopeId,
-  ) {
-    return new Set(
-      [...(yield* activeMembers(orgId, scopeId)).keys()].map((id) => AvalonPersonId.make(id)),
-    );
-  });
-
   return {
     ensureOrgScopes,
     syncMemberships,
     backfillEntityScopes,
     scopesOfPerson,
-    scopeReaders,
     effectiveTurnScopes,
     turnReach,
-    transferScope,
     followDocFacts,
     followRecords,
     openWithRecord,

@@ -638,8 +638,6 @@ const AVALON_RPC_ACCESS = {
   "avalon.people.setPlaces": "owner_level",
   "avalon.handovers.give": "owner_level",
   "avalon.handovers.takeBack": "owner_level",
-  // Whoever runs the chat's scope: the owner level, or a person in their own (AvalonScopes checks which).
-  "avalon.scopes.transfer": "person",
   "avalon.access.me": "person",
   // Each person's own coding-agent keys; the service lets the owner level see and end others'.
   "avalon.tasksKeys.issue": "person",
@@ -770,7 +768,6 @@ export const AVALON_RPC_AGGREGATES = {
   "avalon.people.setGithubLogin": "avalon-people",
   "avalon.people.setAccess": "avalon-people",
   "avalon.people.setPlaces": "avalon-people",
-  "avalon.scopes.transfer": "avalon-people",
   "avalon.access.me": "avalon-people",
   "avalon.people.setOwnerName": "avalon-people",
   "avalon.handovers.give": "avalon-people",

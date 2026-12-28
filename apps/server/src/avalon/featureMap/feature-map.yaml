@@ -1880,7 +1880,6 @@ features:
     walk: [phone]
 
 unlisted:
-  "rpc:avalon.scopes.transfer": Served; moves a chat to another access scope. No screen offers it yet, and the server decides who may.
   "tool:avalon_why_read": Agents can look up recorded reasons in chat; there is no separate screen.
   "tool:avalon_place": Reads paths across this whole map, not one feature in it.
   "phone:AvalonCompanyChats": Landing for a retired approval notification; opens Chats for that company.

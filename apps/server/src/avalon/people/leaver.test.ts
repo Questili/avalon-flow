@@ -13,8 +13,6 @@ import {
   AvalonPersonId,
   AVALON_SCOPE_COMPANY,
   AVALON_SCOPE_OWNERS,
-  type AvalonScopeId,
-  avalonDeptScopeId,
   AvalonWidgetId,
   ProviderInstanceId,
   ThreadId,
@@ -424,32 +422,17 @@ it.effect(
             AND scope_id = ${AVALON_SCOPE_OWNERS} AND person_id = ${personId}`.pipe(
             Effect.map((rows) => rows.length > 0),
           );
-        /** Meera's own tap to open the kept doc to Finance, and back to the owners. */
-        const moves = (to: AvalonScopeId) =>
-          scopes
-            .transferScope(
-              orgId,
-              { _tag: "person", personId: meeraId, ownTap: true },
-              { table: "avalon_docs", entityId: kept.recordId, nextScopeId: to },
-            )
-            .pipe(Effect.result);
-
-        // A co-owner is in the owners' scope: she reads both and may move the kept one.
+        // A co-owner is in the owners' scope: she reads both.
         assert.isTrue(yield* inOwners(meeraId));
         assert.deepStrictEqual(yield* sees(meeraId), ids.toSorted());
-        assert.strictEqual((yield* moves(avalonDeptScopeId("finance")))._tag, "Success");
-        assert.strictEqual((yield* moves(AVALON_SCOPE_OWNERS))._tag, "Success");
 
         // Made a member, with no other call: out of the owners' scope, the kept doc gone from
-        // Files and Search, and nothing left for her to move.
+        // Files and Search.
         yield* ctx.people.setAccess(ownerSession, { orgId, personId: meeraId, access: "member" });
         assert.isFalse(yield* inOwners(meeraId));
         assert.deepStrictEqual(yield* sees(meeraId), [shared.recordId]);
         assert.notInclude(yield* finds(meeraId), kept.key);
         assert.include(yield* finds(meeraId), shared.key);
-        const refused = yield* moves(avalonDeptScopeId("finance"));
-        assert.strictEqual(refused._tag, "Failure");
-        if (refused._tag === "Failure") assert.include(refused.failure, { reason: "not_found" });
         assert.strictEqual(yield* scopeOf(kept.recordId), AVALON_SCOPE_OWNERS);
 
         // A co-owner again: back in, again with no other call.

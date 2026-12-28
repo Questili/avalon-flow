@@ -47,8 +47,6 @@ const exceptions: Readonly<Record<string, string>> = {
   "files/core.ts": "SAVE_MAX_BYTES",
   "files/names.ts": "MAX_DEPTH MAX_CHAIN",
   "files/otherDocuments.ts": "CAPS",
-  // How much one turn's sandbox copies out: a host disk and memory bound, not agent work.
-  "files/sandboxEntries.ts": "SANDBOX_MAX_FILES SANDBOX_MAX_BYTES",
   // Which pictures a list row's tile is made from or sent whole: host memory and list weight.
   "files/tile.ts": "SOURCE_MAX_BYTES ORIGINAL_MAX_BYTES ORIGINAL_MAX_EDGE",
   "files/zipParts.ts": "ZIP_CAPS",

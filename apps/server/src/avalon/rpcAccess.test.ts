@@ -244,8 +244,6 @@ const MEMBER = [
   "avalon.scheduled.pause",
   "avalon.scheduled.resume",
   "avalon.scheduled.runNow",
-  // Whoever runs a chat's scope moves it; the service refuses anyone else.
-  "avalon.scopes.transfer",
   "avalon.search",
   "avalon.tasksKeys.issue",
   "avalon.tasksKeys.list",
