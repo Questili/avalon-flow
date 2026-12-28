@@ -13,6 +13,7 @@ import { runAvalonMigrations } from "../persistence/AvalonMigrations.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { AvalonPushSender, type AvalonPushNotification } from "../push/AvalonPushSender.ts";
 import type { AvalonPushSettled } from "../push/AvalonPushTopics.ts";
+import { ensureNotesSchema } from "../spaceEngine/notes/store.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { readBell, tell, unreadBell, type News } from "./bell.ts";
 import * as AvalonBell from "./AvalonBell.ts";
@@ -257,6 +258,7 @@ describe("AvalonBell", () => {
     Effect.gen(function* () {
       yield* TestClock.setTime(MORNING);
       const { bell, say } = yield* company;
+      yield* ensureNotesSchema();
       const store = yield* spaceStore();
       yield* store.publish(orgId, {
         sources: [{ space: "jobs", version: 1, body: JOBS }],
@@ -323,14 +325,7 @@ describe("AvalonBell", () => {
         const second = yield* act("add-2", [
           { do: "add", kind: "jobs", with: { item: "Job 2", holder: zoya } },
         ]);
-        yield* sql`CREATE TABLE IF NOT EXISTS avalon_engine_record_notes (
-          org_id TEXT NOT NULL, note_id TEXT NOT NULL, record_id TEXT NOT NULL, seq INTEGER NOT NULL,
-          author_kind TEXT NOT NULL, author_id TEXT NOT NULL, body TEXT NOT NULL,
-          mentions_json TEXT NOT NULL DEFAULT '[]', files_json TEXT NOT NULL DEFAULT '[]',
-          request_hash TEXT NOT NULL, created_at INTEGER NOT NULL, removed_at INTEGER,
-          removed_by_kind TEXT, removed_by_id TEXT, coding_agent_key TEXT,
-          PRIMARY KEY (org_id, note_id)
-        ) STRICT`;
+        yield* ensureNotesSchema();
         yield* sql`INSERT INTO avalon_engine_record_notes
             (org_id, note_id, record_id, seq, author_kind, author_id, body, request_hash, created_at)
           VALUES (${orgId}, 'enote_live', ${first}, 1, 'person', ${rhea}, 'Check @zoya', 'h1', 1),

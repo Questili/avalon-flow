@@ -103,7 +103,12 @@ export const tell = Effect.fn("AvalonBell.tell")(function* (input: {
       ON CONFLICT (org_id, person_id, news_id) DO NOTHING RETURNING seq`;
     if (added !== undefined)
       yield* sql`UPDATE avalon_bell SET replaced = 1 WHERE org_id = ${orgId}
-        AND person_id = ${personId} AND about = ${about} AND replaced = 0 AND seq < ${added.seq}`;
+        AND person_id = ${personId} AND about = ${about} AND replaced = 0 AND seq < ${added.seq}
+        ${
+          one.id.startsWith(COMMENT_NEWS_PREFIX)
+            ? sql`AND (news_id NOT LIKE ${`${COMMENT_NEWS_PREFIX}%`} OR read_at IS NOT NULL)`
+            : sql``
+        }`;
   }
 });
 
@@ -231,14 +236,10 @@ const standing = Effect.fn("AvalonBell.standing")(function* (
   const noteIds = [...new Set(rows.flatMap((row) => commentNoteId(row) ?? []))];
   if (noteIds.length > 0) {
     const sql = yield* SqlClient.SqlClient;
-    const [table] = yield* sql`SELECT 1 FROM sqlite_master
-      WHERE type = 'table' AND name = 'avalon_engine_record_notes' LIMIT 1`;
-    if (table !== undefined) {
-      const removed = yield* sql<{ noteId: string }>`SELECT note_id AS "noteId"
-        FROM avalon_engine_record_notes
-        WHERE org_id = ${orgId} AND removed_at IS NOT NULL AND note_id IN ${sql.in(noteIds)}`;
-      for (const row of removed) removedNotes.add(row.noteId);
-    }
+    const removed = yield* sql<{ noteId: string }>`SELECT note_id AS "noteId"
+      FROM avalon_engine_record_notes
+      WHERE org_id = ${orgId} AND removed_at IS NOT NULL AND note_id IN ${sql.in(noteIds)}`;
+    for (const row of removed) removedNotes.add(row.noteId);
   }
   return { words, truly, waits, figures, removedNotes, today, locale };
 }, inOnePicture);
@@ -292,6 +293,7 @@ const shown = (
     const unread = row.unread === 1;
     const key = record === undefined ? `${row.seq}` : `${id}`;
     const newer = out.get(key);
+    if (names && newer?.kind === "mention") continue;
     const keeps = names && unread;
     const said = newer?.said ?? [];
     const kind = keeps ? kindOf(row, names) : (newer?.kind ?? kindOf(row, names));
