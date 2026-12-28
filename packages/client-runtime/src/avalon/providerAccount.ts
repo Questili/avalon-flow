@@ -7,7 +7,7 @@ import {
   type ServerProvider,
   validProviderBaseUrl,
 } from "@t3tools/contracts";
-import { msg } from "gt-i18n";
+import { type M, msg } from "gt-i18n";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useContext, useState } from "react";
@@ -22,7 +22,11 @@ export const accountCopy = {
   fenced: msg("Use an HTTPS URL with a public domain name on port 443."),
   invalid: msg("Enter an HTTPS URL without credentials, a query or a fragment."),
   replace: msg("Enter the API key again to change the endpoint."),
+  change: msg("Change API key"),
   remove: msg("Remove API key"),
+  removeAsk: msg("Remove API key?"),
+  removeSays: (environment: string) =>
+    msg`The saved key is permanently removed from ${{ environment }}, and running chats and threads that use it stop. To use it again, you'll need to paste it.`,
   needsKey: msg("Needs key"),
   ready: msg("Ready"),
   save: msg("Save"),
@@ -33,6 +37,14 @@ export const accountCopy = {
   connect: msg("Load models"),
   failed: msg("Could not update this provider."),
 };
+
+/** What to ask before a saved key is removed. */
+const removeAsk = (m: M, environment: string) => ({
+  title: m(accountCopy.removeAsk),
+  message: m(accountCopy.removeSays(environment)),
+  confirmTitle: m(accountCopy.remove),
+  destructive: true,
+});
 
 function providerAccount(provider: ServerProvider, saved: ProviderInstanceConfig | undefined) {
   const instance = saved ?? { driver: provider.driver };
@@ -160,6 +172,10 @@ export function useProviderAccount(
     setEndpoint,
     revision,
     run,
+    removeAsk,
+    removeIf: async (confirmed: Promise<boolean>) => {
+      if (await confirmed) await run("remove");
+    },
     ready,
     configured,
     hasKey: account.hasKey,

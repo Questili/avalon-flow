@@ -6,16 +6,19 @@ import { SettingsRow } from "../../components/settings/settingsLayout";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
+import { ensureLocalApi } from "../../localApi";
 import { serverEnvironment } from "../../state/server";
 
 export function ProviderKeyForm({
   provider,
   environmentId,
+  environmentLabel,
   title,
   readOnly,
 }: {
   readonly provider: ServerProvider;
   readonly environmentId: EnvironmentId;
+  readonly environmentLabel: string;
   readonly title?: string;
   readonly readOnly: boolean;
 }) {
@@ -84,10 +87,17 @@ export function ProviderKeyForm({
             {account.hasKey ? (
               <Button
                 type="button"
-                variant="ghost"
+                variant="destructive-outline"
                 size="sm"
                 disabled={busy}
-                onClick={() => void run("remove")}
+                onClick={() => {
+                  const { title, message } = account.removeAsk(m, environmentLabel);
+                  void account.removeIf(
+                    ensureLocalApi().dialogs.confirm(`${title}\n${message}`, {
+                      variant: "destructive",
+                    }),
+                  );
+                }}
               >
                 {m(accountCopy.remove)}
               </Button>

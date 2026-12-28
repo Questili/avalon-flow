@@ -1,6 +1,7 @@
 import { accountCopy, useProviderAccount } from "@t3tools/client-runtime/avalon/providerAccount";
 import { PROVIDER_DISPLAY_NAMES, type ServerProvider } from "@t3tools/contracts";
-import { useMessages } from "gt-react-native";
+import type { MenuAction } from "@react-native-menu/menu";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { useWindowDimensions, View } from "react-native";
 
@@ -8,8 +9,10 @@ import { ProviderIcon } from "../../../components/ProviderIcon";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
+import * as Dialog from "../../../components/ui/Dialog";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListInputRow } from "../../../components/ui/ListInputRow";
+import { Menu } from "../../../components/ui/Menu";
 import { cn } from "../../../lib/cn";
 import { serverEnvironment } from "../../../state/server";
 import type { SettingsTarget } from "../../settings/settings-environment-filter";
@@ -24,6 +27,7 @@ export function AvalonKeyAccount(props: {
   readonly underSignIn: boolean;
 }) {
   const { environment, provider } = props;
+  const gt = useGT();
   const m = useMessages();
   const account = useProviderAccount(
     serverEnvironment,
@@ -54,13 +58,38 @@ export function AvalonKeyAccount(props: {
     : !provider.installed
       ? provider.setup?.canInstall
         ? null
-        : accountCopy.unavailable
-      : ready
-        ? accountCopy.ready
-        : hasKey
-          ? null
-          : accountCopy.needsKey;
+        : m(accountCopy.unavailable)
+      : configured
+        ? ready
+          ? m(accountCopy.ready)
+          : (provider.message ?? null)
+        : provider.setup?.apiKey === "required" || !props.underSignIn
+          ? m(accountCopy.needsKey)
+          : null;
   const label = m(setUp?.label ?? accountCopy.key);
+  const edit = () => setOpenedAt(account.revision);
+  const cancel = () => {
+    account.setKey("");
+    account.setEndpoint(null);
+    setOpenedAt(null);
+  };
+  const remove = () => {
+    const ask = account.removeAsk(m, environment.label);
+    Dialog.alert(ask.title, ask.message, [
+      { text: gt`Cancel`, style: "cancel" },
+      { text: ask.confirmTitle, style: "destructive", onPress: () => void run("remove") },
+    ]);
+  };
+  const keyActions: MenuAction[] = [
+    { id: "change", title: m(accountCopy.change), image: "pencil" },
+    {
+      id: "remove",
+      title: m(accountCopy.remove),
+      image: "trash",
+      attributes: { destructive: true },
+    },
+  ];
+  const options = gt`${{ provider: name }} API key options`;
 
   return (
     <View className={props.divider ? "border-t border-border-subtle" : undefined}>
@@ -82,12 +111,27 @@ export function AvalonKeyAccount(props: {
             </Text>
             {status === null ? null : (
               <Text textRole="footnote" className="text-foreground-muted">
-                {m(status)}
+                {status}
               </Text>
             )}
           </View>
         </View>
-        {setUp !== null || runs ? (
+        {open ? null : setUp === null && runs && hasKey ? (
+          <Menu
+            accessible
+            accessibilityRole="button"
+            accessibilityLabel={options}
+            title={name}
+            actions={keyActions}
+            onPressAction={({ nativeEvent }) => {
+              if (busy) return;
+              if (nativeEvent.event === "change") edit();
+              else if (nativeEvent.event === "remove") remove();
+            }}
+          >
+            <AvalonAccountButton icon="ellipsis" accessibilityLabel={options} disabled={busy} />
+          </Menu>
+        ) : setUp !== null || runs ? (
           <AvalonAccountButton
             variant="pill"
             label={label}
@@ -95,7 +139,7 @@ export function AvalonKeyAccount(props: {
             disabled={busy}
             onPress={() => {
               if (setUp !== null) void run(setUp.act);
-              else setOpenedAt(open ? null : account.revision);
+              else edit();
             }}
           />
         ) : null}
@@ -118,21 +162,21 @@ export function AvalonKeyAccount(props: {
             keyboard="url"
             disabled={busy}
           />
-          <View className="flex-row flex-wrap gap-2 px-4 py-3">
+          <View className="flex-row flex-wrap justify-end gap-2 px-4 py-3">
             <Button
+              size="compact"
+              tone="outline"
+              label={gt`Cancel`}
+              disabled={busy}
+              onPress={cancel}
+            />
+            <Button
+              size="compact"
               tone="primary"
               label={m(accountCopy.save)}
               disabled={!account.canSave}
               onPress={() => void run("save")}
             />
-            {hasKey ? (
-              <Button
-                tone="outline"
-                label={m(accountCopy.remove)}
-                disabled={busy}
-                onPress={() => void run("remove")}
-              />
-            ) : null}
           </View>
         </>
       ) : null}
