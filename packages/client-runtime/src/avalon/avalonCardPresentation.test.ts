@@ -1935,10 +1935,8 @@ describe("choice cards", () => {
   });
 
   it("says a refused answer in the host's words when its figures changed", () => {
-    const refusal = (
-      reason: "conflict" | "widget_changed" | "not_allowed" | "unavailable",
-      message: string,
-    ) => avalonChoiceFailureNotice(new AvalonChatError({ reason, message }));
+    const refusal = (reason: AvalonChatError["reason"], message: string, actionId?: string) =>
+      avalonChoiceFailureNotice(new AvalonChatError({ reason, message }), actionId);
     expect(refusal("conflict", "The figures changed since this card was made.")).toEqual({
       kind: "error",
       text: "The figures changed since this card was made.",
@@ -1954,6 +1952,10 @@ describe("choice cards", () => {
       refusal("unavailable", "Avalon Flow couldn't read mail_send's definition.").text,
     ).not.toContain("mail_send");
     expect(refusal("widget_changed", "This receipt was already answered.").kind).toBe("stale");
+    expect(refusal("not_found", "Payroll is hidden.", "dismiss").text).not.toContain("Payroll");
+    expect(refusal("invalid_state", "Invalid chat input.").text).toBe("You can't do that here.");
+    const recover = "Start this item before running it now.";
+    expect(refusal("invalid_state", recover).text).toBe(recover);
     expect(refusal("not_allowed", "Chat operation not allowed.").text).not.toContain("Chat");
   });
 

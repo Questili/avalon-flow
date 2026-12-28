@@ -261,7 +261,7 @@ const notFound = new AvalonChatError({
 const invalid = (message: string) => new AvalonChatError({ reason: "invalid_state", message });
 const notAllowed = new AvalonChatError({
   reason: "not_allowed",
-  message: "This ask is not for you.",
+  message: "This question is not for you.",
 });
 const notSaid = new AvalonChatError({
   reason: "not_allowed",

@@ -609,7 +609,7 @@ describe("createAvalonCardActions", () => {
       status: "failed",
       notice: {
         kind: "error",
-        text: "Avalon Flow didn't take that answer. Tell your agent in the chat instead.",
+        text: "You can't do that here.",
       },
     });
     // A shared chat's own, tapped by someone who didn't ask: the host's words, as they are.
@@ -617,6 +617,12 @@ describe("createAvalonCardActions", () => {
     expect(await notAsker.act(view(deferral()), "undo")).toEqual({
       status: "failed",
       notice: { kind: "error", text: AVALON_ASKER_ONLY_REFUSAL },
+    });
+    const pause = "You can't lift this scheduled pause.";
+    const setter = setup(() => refused("not_allowed", pause));
+    expect(await setter.act(view(deferral()), "resume")).toMatchObject({
+      status: "failed",
+      notice: { kind: "error", text: pause },
     });
     const lost = setup(dropped);
     expect(await lost.act(view(deferral()), "remind")).toEqual({
@@ -674,14 +680,14 @@ describe("avalonCardStatusAfter", () => {
   it("says a paused agent's refusal in its own words", () => {
     const cause = new AvalonChatError({
       reason: "invalid_state",
-      message: avalonAgentPausedRefusal("Lead"),
+      message: avalonAgentPausedRefusal("Lead_2"),
     });
     expect(avalonActionFailureNotice(cause).text).toBe(
-      "Lead is paused. Resume it, then start this.",
+      "Lead_2 is paused. Resume it, then start this.",
     );
     expect(
       avalonActionFailureNotice(new AvalonChatError({ reason: "invalid_state", message: "Nope." }))
         .text,
-    ).toBe("This card can't take that answer any more.");
+    ).toBe("You can't do that here.");
   });
 });

@@ -1273,13 +1273,15 @@ export function avalonChoiceFailureNotice(
   actionId?: string,
 ): AvalonCardNotice {
   const said = cause.message.trim();
-  // A refused Dismiss or Undo says why in the host's words: settled since, or not theirs.
-  if (actionId !== undefined && saysOwnRefusal(actionId) && avalonPersonWords(said))
-    return { kind: cause.reason === "widget_changed" ? "stale" : "error", text: said };
-  if ((cause.reason === "conflict" || cause.reason === "widget_changed") && said !== "")
-    return { kind: cause.reason === "conflict" ? "error" : "stale", text: said };
-  // Avalon can't send it until the person acts, such as a mail account signing in again: said as is.
-  if (cause.reason === "unavailable" && avalonPersonWords(said))
+  if (cause.reason === "not_found" || !avalonPersonWords(said))
+    return avalonActionFailureNotice(cause);
+  if (cause.reason === "widget_changed") return { kind: "stale", text: said };
+  // Dismiss, Undo, changed figures and a mailbox needing sign-in carry their own next step.
+  if (
+    cause.reason === "conflict" ||
+    cause.reason === "unavailable" ||
+    (actionId !== undefined && saysOwnRefusal(actionId))
+  )
     return { kind: "error", text: said };
   return avalonActionFailureNotice(cause);
 }
