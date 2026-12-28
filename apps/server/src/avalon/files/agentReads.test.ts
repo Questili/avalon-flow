@@ -414,7 +414,7 @@ test("a shared turn reads paged Office files and ebooks from Files, not hidden, 
         ],
         [
           "book.opf",
-          '<package><manifest><item id="c" href="chapter.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c"/></spine></package>',
+          '<package><manifest><item id="c" href="chapter.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c"/><itemref idref="c"/></spine></package>',
         ],
         [
           "chapter.xhtml",
@@ -422,7 +422,7 @@ test("a shared turn reads paged Office files and ebooks from Files, not hidden, 
         ],
       ]),
     );
-    assert.include((yield* readInTurn(book)).text, "Loading bay");
+    assert.strictEqual((yield* readInTurn(book)).text, "Loading bay");
     const renamed = yield* store(
       "Renamed.docx",
       "text/plain",

@@ -80,10 +80,12 @@ const frameOf = (tag: string, attributes: string, parent?: Frame): Frame => {
 
 export const htmlToText = (html: string) => {
   const stack: Frame[] = [];
+  const open = new Map<string, number>();
   const output: string[] = [];
   // An unclosed comment runs to the end, as in a browser; rescanning from each would take minutes.
+  // The lookahead stops an unclosed hyphenated or colon tag name from backtracking on every prefix.
   const tokens =
-    /<!--[\s\S]*?(?:-->|$)|<![^>]*(?:>|$)|<(\/?)([a-z][\w:-]*)\b((?:[^"'<>]|"[^"]*"|'[^']*')*)>|[^<]+|</gi;
+    /<!--[\s\S]*?(?:-->|$)|<![^>]*(?:>|$)|<(\/?)([a-z][\w:-]*)(?![\w:-])((?:[^"'<>]|"[^"]*"|'[^']*')*)>|[^<]+|</gi;
   for (const match of html.matchAll(tokens)) {
     const parent = stack.at(-1);
     const tag = match[2]?.toLowerCase();
@@ -92,17 +94,24 @@ export const htmlToText = (html: string) => {
       continue;
     }
     if (match[1]) {
-      const index = stack.findLastIndex((frame) => frame.tag === tag);
-      if (index < 0) continue;
-      const frame = stack[index]!;
-      stack.length = index;
+      if ((open.get(tag) ?? 0) === 0) continue;
+      let frame: Frame;
+      do {
+        frame = stack.pop()!;
+        const count = (open.get(frame.tag) ?? 1) - 1;
+        if (count === 0) open.delete(frame.tag);
+        else open.set(frame.tag, count);
+      } while (frame.tag !== tag);
       if (frame.hidden) continue;
       if (frame.href && !frame.zeroFont) output.push(" (" + frame.href + ")");
       if (/^t[dh]$/.test(tag)) output.push(" ");
       if (/^(p|div|tr|li|h[1-6]|blockquote|table|section)$/.test(tag)) output.push("\n");
     } else {
       const frame = frameOf(tag, match[3]!, parent);
-      if (!VOID.has(tag)) stack.push(frame);
+      if (!VOID.has(tag)) {
+        stack.push(frame);
+        open.set(tag, (open.get(tag) ?? 0) + 1);
+      }
       if (frame.hidden || frame.zeroFont) continue;
       if (tag === "br" || tag === "hr") output.push("\n");
       if (tag === "li") output.push("- ");
