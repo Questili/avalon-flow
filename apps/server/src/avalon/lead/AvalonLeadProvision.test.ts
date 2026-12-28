@@ -44,6 +44,7 @@ import * as RefreshHub from "../chat/AvalonRefreshHub.ts";
 import * as ArrivalStore from "../arrivals/ArrivalStore.ts";
 import * as AvalonLevels from "./AvalonLevels.ts";
 import * as Provision from "./AvalonLeadProvision.ts";
+import { askAgentCard } from "./characterCard.ts";
 import { ownerLevelAgentPage, ownerLevelSetCharacter } from "./agentPage.ts";
 import { seedCharacters } from "./characters.ts";
 import { seedPlaybooks } from "../work/playbookSeeds.ts";
@@ -2039,6 +2040,145 @@ describe("AvalonLeadProvision", () => {
           domain: "chief",
         });
         assert.strictEqual(yield* Provision.teamAgent(orgId), specialist.agentId);
+      }).pipe(
+        Effect.provide(
+          levelGateLayer.pipe(
+            Layer.provideMerge(AvalonEventQueue.layer),
+            Layer.provideMerge(paired),
+          ),
+        ),
+      ),
+  );
+
+  it.effect(
+    "retiring an agent closes its sealed approval choices and model-change cards targeting it, even after restore",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const chat = yield* ChatService.AvalonChatService;
+        const repo = yield* Repository.AvalonChatRepository;
+        const { owner } = yield* AvalonIdentity;
+        const orgId = owner.orgId;
+        const finance = (yield* Provision.create({
+          ...input(owner, []),
+          name: "Finance",
+          domain: "finance",
+        })).lead;
+        const tech = (yield* Provision.create({
+          ...input(owner, []),
+          name: "Tech",
+          domain: "tech",
+        })).lead;
+        const threadOf = (id: string) => `${STORED_ID.host}${id}` as never;
+        for (const lead of [finance, tech]) {
+          yield* sql`INSERT INTO avalon_agent_threads (thread_id, org_id, agent_id, started_at)
+            VALUES (${threadOf(lead.agentId)}, ${orgId}, ${lead.agentId}, '2026-11-01T00:00:00.000Z')`;
+        }
+        yield* sql`UPDATE avalon_leads SET thread_id = ${STORED_ID.host} || agent_id WHERE org_id = ${orgId}`;
+        // 1. Sealed approval card issued by Finance (create another agent).
+        yield* askAgentCard(
+          {
+            orgId,
+            agentId: finance.agentId,
+            ownerPersonId: owner.personId,
+            threadId: threadOf(finance.agentId),
+          },
+          owner.personId,
+          {
+            clientMessageId: "test:retire:create",
+            question: "Create Legal?",
+            detail: "Finance wants to create Legal.",
+            whileOpen: "Nothing changes until you choose.",
+            plans: [
+              {
+                kind: "agent_create",
+                request: "w-1:create",
+                name: "Legal",
+                domain: "legal",
+                charter: "Legal",
+                create: true,
+              },
+              {
+                kind: "agent_create",
+                request: "w-1:create",
+                name: "Legal",
+                domain: "legal",
+                charter: "Legal",
+                create: false,
+              },
+            ],
+            actions: [
+              { label: "Create", line: "Legal is created" },
+              { label: "Not now", line: "No new agent" },
+            ],
+          },
+        );
+        // 2. Model-change card issued by Tech targeting Finance.
+        yield* askAgentCard(
+          {
+            orgId,
+            agentId: tech.agentId,
+            ownerPersonId: owner.personId,
+            threadId: threadOf(tech.agentId),
+          },
+          owner.personId,
+          {
+            clientMessageId: "test:retire:model",
+            question: "Run Finance on another model?",
+            detail: "Change model for Finance.",
+            whileOpen: "Nothing changes until you choose.",
+            plans: [
+              {
+                kind: "agent_create",
+                request: "w-2:model",
+                name: "Finance",
+                domain: "finance",
+                charter: "",
+                agentId: finance.agentId,
+                model: tech.model,
+                create: true,
+              },
+              {
+                kind: "agent_create",
+                request: "w-2:model",
+                name: "Finance",
+                domain: "finance",
+                charter: "",
+                agentId: finance.agentId,
+                model: tech.model,
+                create: false,
+              },
+            ],
+            actions: [
+              { label: "Change", line: "Model changed" },
+              { label: "Not now", line: "Stays as is" },
+            ],
+          },
+        );
+        const before = yield* repo.listOpenWaiting(owner);
+        assert.lengthOf(before, 2);
+
+        yield* Provision.retire({ by: owner, orgId, agentId: finance.agentId });
+
+        // Both sealed approval choices closed and removed from Waiting.
+        assert.lengthOf(yield* repo.listOpenWaiting(owner), 0);
+        const openWidgets = yield* sql`SELECT widget_id FROM avalon_widgets
+          WHERE org_id = ${orgId} AND closed_at IS NULL AND type = 'choice'`;
+        assert.lengthOf(openWidgets, 0);
+        // Stale taps fail even after restore.
+        yield* Provision.restore({ by: owner, orgId, agentId: finance.agentId });
+        for (const item of before) {
+          const result = yield* chat
+            .act(owner, {
+              widgetId: item.widgetId!,
+              revision: 1,
+              actionId: "choose",
+              value: "option-1",
+              clientActionId: `stale:${item.widgetId}`,
+            })
+            .pipe(Effect.flip);
+          assert.strictEqual(result._tag, "AvalonChatError");
+        }
       }).pipe(
         Effect.provide(
           levelGateLayer.pipe(

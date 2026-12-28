@@ -573,7 +573,7 @@ export const makeReminder = Effect.fn("AvalonHandler.makeReminder")(function* ()
       const [scheduled] = yield* scheduleRows(sql, orgId, { id: scheduledId("once", itemId) });
       const personal = yield* personalSetter(sql, orgId, itemId, "deferral", item?.source_event);
       if (
-        scheduled?.setupMissing ||
+        scheduled?.setupMissing === 1 ||
         (personal === undefined &&
           item?.trust === "member" &&
           item.for_chat !== true &&
@@ -738,7 +738,10 @@ export const makeReminder = Effect.fn("AvalonHandler.makeReminder")(function* ()
       return;
     }
     const [row] = yield* scheduleRows(sql, orgId, { id: scheduledId("once", itemId) });
-    if (row?.setupMissing || (row === undefined && snapshot.source?.sourceEvent !== undefined))
+    if (
+      row?.setupMissing === 1 ||
+      (row === undefined && snapshot.source?.sourceEvent !== undefined)
+    )
       return;
     yield* episodeNotice(
       orgId,

@@ -153,7 +153,7 @@ export const scheduledGate = Effect.fn("AvalonScheduled.gate")(function* (
     return control !== undefined && heldAfterOutside(control)
       ? { kind: "drop" as const }
       : { kind: "run" as const };
-  if (row.completed || row.setupMissing) return { kind: "drop" as const };
+  if (row.completed || row.setupMissing === 1) return { kind: "drop" as const };
   const manual = manualScheduledFire(fireId);
   if (row.pausedAt !== null && (!manual || row.pausedByOwner === 1 || heldAfterOutside(row))) {
     if (row.repeats || target.headsUp || manual) return { kind: "drop" as const };

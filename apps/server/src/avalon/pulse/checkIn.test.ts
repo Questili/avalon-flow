@@ -1624,6 +1624,10 @@ describe("pulse check-ins", () => {
     Effect.gen(function* () {
       yield* seed;
       yield* companyClock("UTC", '{"from":"22:00","to":"08:00"}');
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
+        VALUES ('m-owner-cos', ${orgId}, 'chat-cos', 'person', ${owner}, NULL, 'owner', ${stamp}),
+          ('m-agent-cos', ${orgId}, 'chat-cos', 'agent', NULL, ${chief}, 'member', ${stamp})`;
       const posted: Array<{ messageId: string; body: string }> = [];
       const chat = {
         dismissArrival: () => Effect.die("No arrival note"),
@@ -1632,7 +1636,6 @@ describe("pulse check-ins", () => {
             if (!posted.some((one) => one.messageId === input.messageId)) posted.push(input);
           }).pipe(Effect.as({} as never)),
       };
-      const sql = yield* SqlClient.SqlClient;
       const due = MONDAY + DAY + 8 * HOUR;
       yield* sql`INSERT INTO avalon_held_posts (hold_id, org_id, chat_id, person_id, kind, body,
           audience, held_at, deliver_at)
@@ -1664,6 +1667,9 @@ describe("pulse check-ins", () => {
         yield* seed;
         yield* TestClock.setTime(SLOT);
         const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
+          VALUES ('m-owner-cos', ${orgId}, 'chat-cos', 'person', ${owner}, NULL, 'owner', ${stamp}),
+            ('m-agent-cos', ${orgId}, 'chat-cos', 'agent', NULL, ${chief}, 'member', ${stamp})`;
         const words = "Invented tables expected Wednesday.";
         yield* sql`INSERT INTO avalon_held_posts (hold_id,org_id,chat_id,person_id,kind,body,audience,agent_id,held_at,deliver_at)
           VALUES ('left',${orgId},'chat-cos',${owner},${Left.leftKind("turn", "test")},${words},'chat',${chief},${SLOT - DAY},${SLOT})`;
@@ -1686,14 +1692,14 @@ describe("pulse check-ins", () => {
         // A relay to someone else is no telling in the check-in's own chat.
         const where = ending === "relayed elsewhere" ? `chat-${finance}` : "chat-cos";
         if (ending === "posted" || ending === "relayed elsewhere")
-          yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind,
+          yield* sql`INSERT OR IGNORE INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind,
               person_id, agent_id, role, joined_at)
             VALUES ('lead-cos', ${orgId}, ${where}, 'agent', NULL, ${chief}, 'member', ${SLOT})`.pipe(
             Effect.andThen(sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind,
               author_agent_id, author_owner_person_id, author_thread_id, author_member_id, author_role,
               kind, body, mentions_json, status, created_at, posting_wakeup_id)
             VALUES ('told', ${orgId}, ${where}, 9, 'agent', ${chief}, ${owner}, 'thread',
-              'lead-cos', 'member', 'text',
+              ${where === "chat-cos" ? "m-agent-cos" : "lead-cos"}, 'member', 'text',
               ${`Afternoon. ${words}`}, '[]', 'posted', ${DateTime.formatIso(DateTime.makeUnsafe(SLOT))},
               'w-left')`),
           );
@@ -1783,6 +1789,9 @@ describe("pulse check-ins", () => {
       yield* seed;
       yield* TestClock.setTime(SLOT);
       const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
+        VALUES ('m-owner-cos', ${orgId}, 'chat-cos', 'person', ${owner}, NULL, 'owner', ${stamp}),
+          ('m-agent-cos', ${orgId}, 'chat-cos', 'agent', NULL, ${chief}, 'member', ${stamp})`;
       yield* sql`INSERT INTO avalon_held_posts (hold_id,org_id,chat_id,person_id,kind,body,audience,agent_id,held_at,deliver_at)
         VALUES ('left',${orgId},'chat-cos',${owner},${Left.leftKind("turn", "test")},'Invented tables expected Wednesday.','chat',${chief},${SLOT - DAY},${SLOT})`;
       assert.strictEqual((yield* checkIn(SLOT))._tag, "queued");
@@ -1824,6 +1833,9 @@ describe("pulse check-ins", () => {
       yield* seed;
       yield* TestClock.setTime(SLOT);
       const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
+        VALUES ('m-owner-cos', ${orgId}, 'chat-cos', 'person', ${owner}, NULL, 'owner', ${stamp}),
+          ('m-agent-cos', ${orgId}, 'chat-cos', 'agent', NULL, ${chief}, 'member', ${stamp})`;
       const words = "Invented tables expected Wednesday.";
       yield* sql`INSERT INTO avalon_held_posts (hold_id,org_id,chat_id,person_id,kind,body,audience,agent_id,held_at,deliver_at)
           VALUES ('earlier',${orgId},'chat-cos',${owner},'memory','Earlier notice','owner',NULL,${SLOT - 2 * DAY},${SLOT}),

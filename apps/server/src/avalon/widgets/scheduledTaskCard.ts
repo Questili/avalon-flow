@@ -130,6 +130,8 @@ export const applyScheduledTaskTap = Effect.fn("AvalonScheduledTasks.applyTap")(
       return { state: resumedCard(card, next), closed: false };
     }
     if (action === "pause" && paused(listed)) return yield* invalid("It's already paused.");
+    if (action === "run_now" && listed.setupMissing === 2)
+      return yield* invalid("This item is on hold while its agent is retired.");
     if (
       action === "run_now" &&
       (listed.pausedByOwner === 1 || listed.ownerLeft === 1 || heldAfterOutside(listed))

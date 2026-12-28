@@ -24,6 +24,8 @@ it.effect(
       VALUES (${orgId}, ${personId}, 'member', 'Fixture member', 'UTC', '1970-01-01')`;
       yield* sql`INSERT INTO avalon_chats (org_id, chat_id, kind, last_seq, created_at)
         VALUES (${orgId}, ${chatId}, 'team_group', 0, '1970-01-01')`;
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('m-member', ${orgId}, ${chatId}, 'person', ${personId}, 'member', '1970-01-01')`;
       const input = { orgId, personId, chatId, body, audience: "chat" } as const;
       const hits = sql`SELECT rule, attempted, place, person_id FROM avalon_gate_hits ORDER BY rowid`;
       yield* TestClock.setTime(Date.parse("2026-11-16T12:00:00Z"));
@@ -87,6 +89,8 @@ it.effect(
       VALUES (${orgId}, ${personId}, 'member', 'Fixture member', 'UTC', '1970-01-01')`;
       yield* sql`INSERT INTO avalon_chats (org_id, chat_id, kind, last_seq, created_at)
         VALUES (${orgId}, ${chatId}, 'team_group', 0, '1970-01-01')`;
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('m-member', ${orgId}, ${chatId}, 'person', ${personId}, 'member', '1970-01-01')`;
       const now = Date.parse("2026-11-16T23:00:00Z");
       const nextWeek = Date.parse("2026-11-23T09:00:00Z");
       // Legacy quiet_hours, off_hours, and away rows with future deliver_at (held under the old rule).
@@ -139,6 +143,76 @@ it.effect(
 );
 
 it.effect(
+  "deliverHeld cancels held posts for removed people, archived chats, and removed group agents, and skips retired agents without failing",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const orgId = AvalonOrgId.make("departed-org");
+      const owner = AvalonPersonId.make("owner");
+      const removedPerson = AvalonPersonId.make("gone");
+      const groupChat = AvalonChatId.make("ops-room");
+      const deletedChat = AvalonChatId.make("temp-room");
+      const removedDirect = AvalonChatId.make("direct-gone");
+      const ownerDirect = AvalonChatId.make("direct-owner");
+      yield* sql`INSERT INTO avalon_orgs VALUES (${orgId}, 'Departed', '1970-01-01')`;
+      yield* sql`INSERT INTO avalon_people (org_id, person_id, handle, display_name, time_zone, created_at, removed_at)
+        VALUES
+          (${orgId}, ${owner}, 'owner', 'Owner', 'UTC', '1970-01-01', NULL),
+          (${orgId}, ${removedPerson}, 'gone', 'Gone', 'UTC', '1970-01-01', '2026-11-16T00:00:00Z')`;
+      yield* sql`INSERT INTO avalon_agents (agent_id, org_id, display_name, role, owner_person_id, created_at, retired_at)
+        VALUES
+          ('eng', ${orgId}, 'Eng', 'lead', ${owner}, '1970-01-01', NULL),
+          ('fin', ${orgId}, 'Fin', 'lead', ${owner}, '1970-01-01', '2026-11-16T00:00:00Z')`;
+      yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, direct_key, last_seq, created_at, archived_at)
+        VALUES
+          (${groupChat}, ${orgId}, 'team_group', NULL, 0, '1970-01-01', NULL),
+          (${deletedChat}, ${orgId}, 'team_group', NULL, 0, '1970-01-01', '2026-11-16T00:00:00Z'),
+          (${removedDirect}, ${orgId}, 'direct', 'gone:eng', 0, '1970-01-01', NULL),
+          (${ownerDirect}, ${orgId}, 'direct', 'owner:fin', 0, '1970-01-01', NULL)`;
+      yield* sql`INSERT INTO avalon_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+        VALUES
+          ('eng', ${orgId}, 'Eng', 0, '{}', '[]', ${ownerDirect}),
+          ('fin', ${orgId}, 'Fin', 0, '{}', '[]', ${ownerDirect})`;
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at, left_at)
+        VALUES
+          ('m-owner-ops', ${orgId}, ${groupChat}, 'person', ${owner}, NULL, 'owner', '1970-01-01', NULL),
+          ('m-eng-ops', ${orgId}, ${groupChat}, 'agent', NULL, 'eng', 'member', '1970-01-01', '2026-11-16T00:00:00Z'),
+          ('m-owner-temp', ${orgId}, ${deletedChat}, 'person', ${owner}, NULL, 'owner', '1970-01-01', NULL),
+          ('m-gone-dir', ${orgId}, ${removedDirect}, 'person', ${removedPerson}, NULL, 'member', '1970-01-01', NULL),
+          ('m-eng-gone', ${orgId}, ${removedDirect}, 'agent', NULL, 'eng', 'member', '1970-01-01', NULL),
+          ('m-owner-dir', ${orgId}, ${ownerDirect}, 'person', ${owner}, NULL, 'owner', '1970-01-01', NULL),
+          ('m-fin-dir', ${orgId}, ${ownerDirect}, 'agent', NULL, 'fin', 'member', '1970-01-01', NULL)`;
+      const now = Date.parse("2026-11-16T10:00:00Z");
+      yield* sql`INSERT INTO avalon_held_posts (hold_id, org_id, chat_id, person_id, kind, body, audience, agent_id, held_at, deliver_at)
+        VALUES
+          ('h-group-removed-agent', ${orgId}, ${groupChat}, ${owner}, 'k1', 'From removed Eng', 'chat', 'eng', ${now - 60_000}, ${now - 1000}),
+          ('h-deleted-group', ${orgId}, ${deletedChat}, ${owner}, 'k2', 'In deleted room', 'chat', 'eng', ${now - 50_000}, ${now - 1000}),
+          ('h-removed-person', ${orgId}, ${removedDirect}, ${removedPerson}, 'k3', 'To removed person', 'chat', 'eng', ${now - 40_000}, ${now - 1000}),
+          ('h-retired-agent', ${orgId}, ${ownerDirect}, ${owner}, 'k4', 'Promised check-in line', 'chat', 'fin', ${now - 30_000}, ${now - 1000})`;
+      yield* TestClock.setTime(now);
+      const posted: Array<string> = [];
+      const chat = {
+        notice: (input: { readonly body: string }) =>
+          Effect.sync(() => {
+            posted.push(input.body);
+            return undefined as never;
+          }),
+        dismissArrival: () => Effect.void,
+      };
+      assert.strictEqual(yield* deliverHeld(orgId, chat), 0);
+      assert.deepStrictEqual(posted, []);
+      // Three undeliverable destinations cancelled; retired agent's line stays available for check-in.
+      const remaining = yield* sql<{ holdId: string }>`SELECT hold_id AS "holdId"
+        FROM avalon_held_posts WHERE org_id = ${orgId} AND delivered_at IS NULL ORDER BY hold_id`;
+      assert.deepStrictEqual(remaining, [{ holdId: "h-retired-agent" }]);
+    }).pipe(
+      Effect.provide(
+        Layer.provideMerge(AvalonPersistence.layer, makeMigratedSqliteLayer({ storage: "file" })),
+      ),
+    ),
+);
+
+it.effect(
   "rolls back the dedupe claim if deliverHeld dies mid-delivery so the next sweep still posts",
   () =>
     Effect.gen(function* () {
@@ -151,6 +225,8 @@ it.effect(
         VALUES (${orgId}, ${personId}, 'member', 'Member', 'UTC', '1970-01-01')`;
       yield* sql`INSERT INTO avalon_chats (org_id, chat_id, kind, last_seq, created_at)
         VALUES (${orgId}, ${chatId}, 'team_group', 0, '1970-01-01')`;
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('m-member', ${orgId}, ${chatId}, 'person', ${personId}, 'member', '1970-01-01')`;
       const now = Date.parse("2026-11-16T23:00:00Z");
       yield* sql`INSERT INTO avalon_held_posts (hold_id, org_id, chat_id, person_id, kind, body,
           audience, held_at, deliver_at, why_code)

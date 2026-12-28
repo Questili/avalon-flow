@@ -219,6 +219,8 @@ export const act = Effect.fn("AvalonCheckIns.act")(function* (
             includeCheckIns: true,
           });
           if (!current) return yield* invalid("That check-in is no longer available.");
+          if (current.setupMissing === 2)
+            return yield* invalid("This check-in is on hold while its agent is retired.");
           if (paused(current))
             return yield* invalid(
               "This check-in is paused, so turn it on in Scheduled before running it.",
@@ -247,7 +249,10 @@ export const act = Effect.fn("AvalonCheckIns.act")(function* (
             reader: viewer.personId,
             includeCheckIns: true,
           });
-          if (current !== undefined && heldAfterOutside(current)) {
+          if (!current) return yield* invalid("That check-in is no longer available.");
+          if (current.setupMissing === 2)
+            return yield* invalid("This check-in is on hold while its agent is retired.");
+          if (heldAfterOutside(current)) {
             const access = yield* personAccess(sql, input.orgId, viewer.personId);
             if (
               access === undefined ||

@@ -73,6 +73,7 @@ import * as Scheduled from "./AvalonScheduled.ts";
 import { restartFollowUp } from "../triggers/startAgain.ts";
 import { viewerOfPeople } from "../work/teamView.ts";
 import { ALLOWANCE_WAIT, failurePause, markAdmission, recordRun, scheduledGate } from "./runs.ts";
+import * as Retirement from "../lead/Retirement.ts";
 import { activeCheckIns, PRIVATE_SCHEDULE_TITLE, scheduledId } from "./rows.ts";
 import { LOST_SETUP, privateDirectChat, recordPersonalSetup } from "./personal.ts";
 import { runAvalonMigrations } from "../persistence/AvalonMigrations.ts";
@@ -2248,4 +2249,140 @@ it.effect("a schedule set in a private turn shows its words only to its person",
     assert.strictEqual(own.item.title, "Chase the Lumen refund from my inbox");
     assert.include(own.words, "Lumen refund");
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "retiring an agent shows its held reminder, schedule, and check-in on hold and refuses resume, run now, and turn on",
+  () =>
+    Effect.gen(function* () {
+      const service = yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      const checkInId = AvalonMemoryItemId.make("checkin-custom");
+      yield* (yield* Native.AvalonSchedules).save({
+        orgId,
+        agentId: AvalonAgentId.make("lead-a"),
+        scheduleId: checkInId,
+        existing: false,
+        chatId: office,
+        sourceEvent: "set-event",
+        saidBy: owner.personId,
+        title: "Morning check",
+        prompt: "Check things",
+        every: hostTime(ownerTime),
+        ownerTime,
+        checkIn: true,
+        now: at,
+      });
+      const chat = yield* AvalonChatService;
+      const repo = yield* Repository.AvalonChatRepository;
+      yield* (yield* TriggerService.AvalonTriggerService).syncOrg(orgId, [reminder, repeat]);
+      const repeatCard = yield* standingCard(repeat.id);
+      const msg = yield* chat.notice({
+        orgId,
+        chatId: office,
+        messageId: AvalonMessageId.make("rem-card-msg"),
+        audience: "chat",
+        body: "Reminder",
+      });
+      yield* repo.insertWidget({
+        orgId,
+        chatId: office,
+        audience: "chat",
+        messageId: msg.message.messageId,
+        widgetId: AvalonWidgetId.make(`deferral:${orgId}:${reminder.id}`),
+        widgetClass: "native",
+        type: "deferral",
+        state: {},
+        source: null,
+        feed: null,
+        awaiting: [],
+        pinnedAt: null,
+        closedAt: null,
+        updatedAt: timestamp,
+      });
+      yield* sql`UPDATE avalon_agents SET retired_at = '2026-11-10T00:00:00.000Z'
+        WHERE org_id = ${orgId} AND agent_id = 'lead-a'`;
+      yield* Retirement.retire(
+        {
+          orgId,
+          agentId: AvalonAgentId.make("lead-a"),
+          retiredAt: "2026-11-10T00:00:00.000Z",
+          now: at,
+        },
+        {
+          dismissArrival: () => Effect.void,
+          closeReplaced: () => Effect.succeed(undefined as never),
+          notice: () => Effect.succeed(undefined as never),
+        },
+      );
+
+      // Held one-time reminder is paused without nextAt and refuses Run now, while Delete stays allowed.
+      const rem = (yield* service.get(member, key(reminderId))).item;
+      assert.isNull(rem.nextAt);
+      assert.isNotNull(rem.pause);
+      assert.include(rem.pause?.note ?? "", "retired");
+      assert.deepInclude(rem.can, { pause: false, resume: false, runNow: false, delete: true });
+      assert.strictEqual(
+        (yield* service.runNow(member, key(reminderId)).pipe(Effect.flip))._tag,
+        "AvalonChatError",
+      );
+
+      // Retired agent's native schedule shows retired hold and refuses Resume.
+      const nat = (yield* service.get(owner, key(nativeId))).item;
+      assert.isNull(nat.nextAt);
+      assert.include(nat.pause?.note ?? "", "retired");
+      assert.deepInclude(nat.can, { pause: false, resume: false, runNow: false, delete: true });
+      assert.strictEqual(
+        (yield* service.resume(owner, key(nativeId)).pipe(Effect.flip))._tag,
+        "AvalonChatError",
+      );
+
+      // Stale chat card Run now tap on a retired agent is refused and never stages a run.
+      assert.strictEqual(
+        (yield* chat
+          .act(owner, {
+            widgetId: repeatCard.widget.widgetId,
+            revision: repeatCard.widget.revision,
+            actionId: "run_now",
+            value: repeatCard.card.itemId,
+            clientActionId: "stale-retired-run-now",
+          })
+          .pipe(Effect.flip))._tag,
+        "AvalonChatError",
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT run_now_at AS "runNowAt" FROM avalon_scheduled_tasks
+          WHERE org_id = ${orgId} AND item_id = ${repeat.id}`,
+        [{ runNowAt: null }],
+      );
+
+      // Retired agent's check-in refuses turn_on and run_now.
+      assert.strictEqual(
+        (yield* CheckIns.act([owner], {
+          orgId,
+          scheduleId: checkInId,
+          action: "turn_on",
+        }).pipe(Effect.flip))._tag,
+        "AvalonChatError",
+      );
+      assert.strictEqual(
+        (yield* CheckIns.act([owner], {
+          orgId,
+          scheduleId: checkInId,
+          action: "run_now",
+        }).pipe(Effect.flip))._tag,
+        "AvalonChatError",
+      );
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          layer,
+          Layer.mock(AvalonIdentity)({
+            owner,
+            isAgentThread: () => false,
+            isLeadThread: () => false,
+          }),
+        ),
+      ),
+    ),
 );
