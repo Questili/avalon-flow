@@ -306,10 +306,10 @@ export const makeSpaceNewer = (deps: NewerDeps) => {
           const { def, c, problems } = readWhole(company.sources, draft, beside);
           if (def === undefined || c === undefined || problems.length > 0)
             return { troubles: problems, untrue: [] };
-          const own = ({ at, say }: { readonly at: string; readonly say: string }): Trouble => {
-            const [, kind = ""] = at.split(".");
-            return { place: def.kinds[kind] ? at : at.replace(/^kinds/, "uses"), say };
-          };
+          const own = ({ at, say }: { readonly at: string; readonly say: string }): Trouble => ({
+            place: placeIn(def, at),
+            say,
+          });
           const others = yield* broken(c, space);
           yield* Effect.yieldNow;
           return {
@@ -336,6 +336,12 @@ export const makeSpaceNewer = (deps: NewerDeps) => {
     fits.set(sources, known);
     return known;
   };
+  /** Maps a compiled `kinds.<k>…` location onto `uses.<k>…` when the Space only uses that kind. */
+  const placeIn = (def: { readonly kinds: Record<string, unknown> }, at: string) => {
+    const [, kind = ""] = at.split(".");
+    return def.kinds[kind] ? at : at.replace(/^kinds/, "uses");
+  };
+
   /** Parts the records there are don't allow: a field that goes with something in it, a rule they break. */
   const refusedBy = Effect.fn("SpaceNewer.refusedBy")(function* (
     asker: Asker,
@@ -346,6 +352,7 @@ export const makeSpaceNewer = (deps: NewerDeps) => {
   ) {
     const owner = { id: asker.personId, owner: true, roles: [] };
     const out = new Set<Part>();
+    if (taken.length === 0) return { refused: out, blocked: false };
     for (const part of taken) {
       const [section, kind = "", group, name = ""] = part.path;
       if (section !== "kinds" && section !== "uses") continue;
@@ -360,15 +367,17 @@ export const makeSpaceNewer = (deps: NewerDeps) => {
       if ((all?.count ?? 0) > (empty?.count ?? 0)) out.add(part);
     }
     const draft = { space, body };
-    const { sources } = readWhole(
+    const { def, sources } = readWhole(
       company.sources,
       draft,
       neededDrafts(company.sources, draft, ours),
     );
     const misfits = yield* store.misfits(asker.orgId, sources);
-    const at = taken.filter((part) => misfits.some(({ place }) => isAt(place, part.path)));
+    const at = taken.filter((part) =>
+      misfits.some(({ place }) => isAt(def ? placeIn(def, place) : place, part.path)),
+    );
     for (const part of at) out.add(part);
-    return out;
+    return { refused: out, blocked: misfits.length > 0 && out.size === 0 };
   });
 
   /** All of what is new that works with what they have, their records too. */
@@ -382,12 +391,13 @@ export const makeSpaceNewer = (deps: NewerDeps) => {
     const tried = yield* triedIn(space);
     let fit = yield* fitted(joined, tried);
     const refused = new Set<Part>();
-    let more = yield* refusedBy(asker, company, space, fit, ours);
-    while (more.size > 0) {
-      for (const part of more) refused.add(part);
+    let checked = yield* refusedBy(asker, company, space, fit, ours);
+    while (checked.refused.size > 0) {
+      for (const part of checked.refused) refused.add(part);
       fit = yield* fitted(joined, tried, refused);
-      more = yield* refusedBy(asker, company, space, fit, ours);
+      checked = yield* refusedBy(asker, company, space, fit, ours);
     }
+    if (checked.blocked) fit = { ...fit, taken: [], left: [...fit.left, ...fit.taken] };
     return { fit, refused, ours };
   });
   /** The same fit for Versions and the page, independent of which owner is looking. */

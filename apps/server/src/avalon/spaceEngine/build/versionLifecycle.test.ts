@@ -1836,6 +1836,77 @@ it.effect.each(["partial", "none"])(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect(
+  "starter update does not offer or draft an update when live records violate an owner rule via a changed value",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-12-22T12:00:00.000Z"));
+      const { seedLive, act, build } = yield* setup(passCheck);
+      // Real shipped Bank before/bank.2 -> bank.yaml changes last_mailed from last arrival to latest alert date.
+      const ownBank = patchBody(bodyOf("before/bank.2"), {
+        set: {
+          "kinds.accounts.fields.closed_on": { words: "Closed on", type: "date" },
+          "kinds.accounts.rules.closed": {
+            say: "Closing day can't be before the last balance alert.",
+            is: "blank(closed_on) or blank(last_mailed) or closed_on >= last_mailed",
+          },
+        },
+      }).body;
+      yield* seedLive(
+        starterSources().map((one) => (one.space === "bank" ? { ...one, body: ownBank } : one)),
+      );
+      // Oct 3 alert arrived first, Oct 1 alert arrived later -> old last_mailed is Oct 1, so Oct 2 closing passes;
+      // under shipped bank.yaml last_mailed becomes Oct 3, breaking the owner's closed rule.
+      const added = yield* act("rhea", [
+        {
+          do: "add",
+          kind: "accounts",
+          as: "acc",
+          with: { name: "Reserve", opened_on: "2026-09-01", closed_on: "2026-10-02" },
+        },
+        {
+          do: "add",
+          kind: "bank_alerts",
+          with: {
+            account: "$acc",
+            at: "2026-10-03T10:00",
+            balance: 500,
+            came: "2026-10-03T10:01",
+          },
+        },
+        {
+          do: "add",
+          kind: "bank_alerts",
+          with: {
+            account: "$acc",
+            at: "2026-10-01T10:00",
+            balance: 400,
+            came: "2026-10-04T10:01",
+          },
+        },
+      ]);
+      assert.strictEqual(added._tag, "done", JSON.stringify(added));
+
+      // Must neither offer the breaking update nor save a failing draft.
+      assert.isUndefined((yield* build.newer(rhea, "bank")).offer);
+      const err = yield* build.takeNewer(rhea, { space: "bank" }).pipe(Effect.flip);
+      assert.isTrue(err.updateConflict);
+      assert.deepStrictEqual(yield* build.draftCards(rhea), []);
+    }).pipe(
+      Effect.provide(
+        SpaceEngine.layer.pipe(
+          Layer.provideMerge(SpaceRecords.layer),
+          Layer.provideMerge(AvalonPersistence.layer),
+          Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })),
+          Layer.provideMerge(
+            ServerConfig.layerTest(process.cwd(), { prefix: "avalon-space-bank-" }),
+          ),
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      ),
+    ),
+);
+
 /** What a company's old lists had that no ready-made Space has a place for, as the move added it. */
 const TEXT = { type: "text" };
 const DAY = { type: "date" };
