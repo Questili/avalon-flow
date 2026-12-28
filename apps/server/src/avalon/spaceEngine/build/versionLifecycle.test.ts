@@ -2329,3 +2329,111 @@ it.effect("what an owner put back to an older wording is named on the card", () 
     assert.include(card.lines.join(" "), "Replaces what may be your own change: “All expenses”.");
   }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "starter update preserves an owner's custom starting stage and first choice, and cards name starting-stage changes",
+  () =>
+    Effect.gen(function* () {
+      const { seedLive, act, build, runCheck, store } = yield* setup(passCheck);
+      // Real shipped Plans update: before/plans.1 has stageless budgets; shipped plans.yaml adds Active/Ended.
+      const basePlans = bodyOf("before/plans.1");
+      const ownPlans = patchBody(basePlans, {
+        set: {
+          "kinds.budgets.stages": {
+            draft: { words: "Draft" },
+            ended: { words: "Ended" },
+          },
+          "kinds.budgets.moves": {
+            close: { words: "Close", from: ["draft"], to: "ended" },
+          },
+          "kinds.budgets.fields.category.of": ["supplies", "everything", "travel", "food"],
+        },
+      }).body;
+      // Pure stage reorder on before/deals.1 (in_talks before new) must not take the isPlain shortcut.
+      const dealsStages = treeOf(treeOf(treeOf(yaml(bodyOf("before/deals.1"))).kinds).deals).stages;
+      const reorderedDeals = patchBody(bodyOf("before/deals.1"), {
+        set: {
+          "kinds.deals.stages": {
+            in_talks: treeOf(dealsStages).in_talks,
+            new: treeOf(dealsStages).new,
+            proposal: treeOf(dealsStages).proposal,
+            deciding: treeOf(dealsStages).deciding,
+            won: treeOf(dealsStages).won,
+            lost: treeOf(dealsStages).lost,
+          },
+        },
+      }).body;
+      yield* seedLive(
+        starterSources().map((one) =>
+          one.space === "plans"
+            ? { ...one, body: ownPlans }
+            : one.space === "deals"
+              ? { ...one, body: reorderedDeals }
+              : one,
+        ),
+      );
+      const owner = { id: "rhea", owner: true, roles: [] };
+      const days = { month: "2026-12-01", month_ends: "2026-12-31" };
+      const beforeAdd = yield* act("rhea", [
+        { do: "add", kind: "budgets", with: { ...days, category: "supplies", limit: 1000 } },
+      ]);
+      assert.strictEqual(beforeAdd._tag, "done", JSON.stringify(beforeAdd));
+      assert.strictEqual((yield* store.record(orgId, owner, "budgets:1"))?.stage, "draft");
+
+      yield* build.takeNewer(rhea, { space: "plans" });
+      yield* runCheck("plans");
+      const { card } = yield* build.askToPublish(rhea, "plans");
+      yield* build.publish(rhea, { draftId: "plans", checkId: card.checkId });
+
+      // Owner's custom first stage "draft" and first choice "supplies" survive at position 0.
+      const afterAdd = yield* act("rhea", [
+        { do: "add", kind: "budgets", with: { ...days, category: "travel", limit: 2000 } },
+      ]);
+      assert.strictEqual(afterAdd._tag, "done", JSON.stringify(afterAdd));
+      assert.strictEqual((yield* store.record(orgId, owner, "budgets:2"))?.stage, "draft");
+      const livePlans = (yield* store.company(orgId)).sources.find((s) => s.space === "plans")!;
+      const catChoices = (
+        treeOf(treeOf(treeOf(treeOf(yaml(livePlans.body)).kinds).budgets).fields).category as {
+          of?: ReadonlyArray<string>;
+        }
+      ).of;
+      assert.strictEqual(catChoices?.[0], "supplies");
+
+      // Pure stage-order change on before/deals.1 keeps in_talks first on Take Update.
+      const dealsTaken = yield* build.takeNewer(rhea, { space: "deals" });
+      assert.strictEqual(dealsTaken._tag, "draft");
+      if (dealsTaken._tag === "draft") {
+        const stages = Object.keys(
+          treeOf(treeOf(treeOf(treeOf(yaml(dealsTaken.draft.body)).kinds).deals).stages),
+        );
+        assert.strictEqual(stages[0], "in_talks");
+      }
+
+      // When a draft actually changes the starting stage, the publish card says so explicitly.
+      const reordered = patchBody(livePlans.body, {
+        set: {
+          "kinds.budgets.stages": {
+            active: { words: "Active" },
+            draft: { words: "Draft" },
+            ended: { words: "Ended" },
+          },
+        },
+      }).body;
+      yield* build.draftSave(rhea, { space: "plans", body: reordered });
+      yield* runCheck("plans");
+      const reorderCard = yield* build.askToPublish(rhea, "plans");
+      assert.include(reorderCard.card.lines.join(" "), "New budgets now start at “active”.");
+    }).pipe(
+      Effect.provide(
+        SpaceEngine.layer.pipe(
+          Layer.provideMerge(SpaceRecords.layer),
+          Layer.provideMerge(AvalonPersistence.layer),
+          Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })),
+          Layer.provideMerge(
+            ServerConfig.layerTest(process.cwd(), { prefix: "avalon-space-stage-" }),
+          ),
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      ),
+    ),
+);
