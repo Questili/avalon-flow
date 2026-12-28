@@ -79,6 +79,7 @@ import { readAvalonHomeScope } from "./state/avalonHome";
 import {
   avalonHomeScope,
   avalonHomeTabAtom,
+  avalonHomeTabEffect,
   chooseAvalonHomeTab,
   requestAvalonHomeTab,
   selectAvalonHomeTab,
@@ -281,20 +282,26 @@ function AvalonHomeTabs(props: {
     getMobileUniwindThemeName(themeId, themeAppearance),
   );
   if (nextThemes !== themes) setThemes(nextThemes);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- promotes a one-shot tab request into this company/viewer's own slot once resolved
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reconciles pending link requests and clears off-dock selections once the dock is known; only a pending link to off-dock Chats or Files navigates
   useEffect(() => {
-    if (pendingMatch && homeScope !== null && held.pending !== null) {
-      setAvalonHomeTab(appAtomRegistry, homeScope, held.pending.tab);
+    if (homeScope === null) return;
+    const action = avalonHomeTabEffect({
+      known: props.known,
+      leave,
+      pendingMatch,
+      pendingTab: held.pending?.tab ?? null,
+      heldNow,
+    });
+    if (action.kind === "promote") {
+      setAvalonHomeTab(appAtomRegistry, homeScope, action.tab);
+    } else if (action.kind === "clear") {
+      setAvalonHomeTab(appAtomRegistry, homeScope, null);
+      if (action.open !== null) {
+        const { environmentId, orgId } = homeScope;
+        navigation.navigate(action.open, { environmentId, orgId });
+      }
     }
-  }, [pendingMatch, homeScope, held.pending]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drops a tab that is no longer on the dock from selection state; a link to Chats or Files still opens it, as a page
-  useEffect(() => {
-    if (!leave || homeScope === null) return;
-    setAvalonHomeTab(appAtomRegistry, homeScope, null);
-    const { environmentId, orgId } = homeScope;
-    if (heldNow === "chats") navigation.navigate("AvalonCompanyChats", { environmentId, orgId });
-    if (heldNow === "files") navigation.navigate("AvalonFiles", { environmentId, orgId });
-  }, [leave, homeScope, heldNow, navigation]);
+  }, [leave, props.known, pendingMatch, homeScope, held.pending, heldNow, navigation]);
   const docked = ended === null;
   const edges = use(NativeScrollEdgeEffectsContext);
   // The coding app's Android shell already stands a rail beside every page, and an Avalon-only

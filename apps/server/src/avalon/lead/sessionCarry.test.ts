@@ -133,6 +133,8 @@ effectIt.effect("a ready summary goes with a start over for size or a changed br
       ["model", { sameModel: false }],
       ["members", { sameMembers: false }],
       ["paused", { paused: true }],
+      // A confined session's standing check also holds the proof of who may read it.
+      ["standing", { ownerThread: false, confined: true }],
     ] satisfies ReadonlyArray<readonly [string, Partial<CarryFacts>]>)
       expect(decideCarry({ ...summarized, ...patch })).toEqual({ carry: false, reason });
   }),

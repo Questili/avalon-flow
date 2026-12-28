@@ -169,6 +169,17 @@ const sessionContextHooks = (
     { onFailure: "continue", hooks: [...callbacks] },
   ];
   const instructions = leadingInstructions === undefined ? [] : hookEntries(leadingInstructions);
+  // Every slot's callback asks for the same split at each start, so the last one is kept.
+  let split: { standing: string; afterRules: boolean; entries: string[] } | undefined;
+  const standingEntries = (standing: string, afterRules: boolean) => {
+    if (split?.standing !== standing || split.afterRules !== afterRules)
+      split = {
+        standing,
+        afterRules,
+        entries: hookEntries(afterRules ? `\n${standing}` : standing),
+      };
+    return split.entries;
+  };
   const contextOutput = (additionalContext: string) => ({
     hookSpecificOutput: { hookEventName: "SessionStart" as const, additionalContext },
   });
@@ -193,12 +204,10 @@ const sessionContextHooks = (
           return {};
         const context = prepared();
         if (!context?.standing || (input.source === "startup" && context.briefed)) return {};
-        const entries = hookEntries(
-          input.source === "compact" && instructions.length > 0
-            ? `\n${context.standing}`
-            : context.standing,
-        );
-        const entry = entries[slot];
+        const entry = standingEntries(
+          context.standing,
+          input.source === "compact" && instructions.length > 0,
+        )[slot];
         return entry ? contextOutput(entry) : {};
       }),
     ),

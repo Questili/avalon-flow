@@ -871,12 +871,13 @@ describe("EnginePage", () => {
   });
 
   it.each([
-    ["en", "KWD", "13.250", 13250, "1.5"],
-    ["en", "BHD", "250.000", 250000, "1.5"],
-    ["de", "KWD", "13,250", 13250, "1,5"],
+    ["en", "KWD", "13.250", 13250, "1.5", 1.5],
+    ["en", "BHD", "250.000", 250000, "1.5", 1.5],
+    ["de", "KWD", "13,250", 13250, "1,200", 1.2],
+    ["de", "KWD", "13,250", 13250, "1,234", 1.234],
   ] as const)(
-    "saves money and fractional quantities typed inline in %s (%s)",
-    async (locale, currency, price, minor, quantity) => {
+    "saves money and fractional quantities typed inline in %s (%s) -> %s",
+    async (locale, currency, price, minor, quantity, expectedQuantity) => {
       const { view, sent, act, answer } = typedRecord();
       const row = {
         ...view.about!.row,
@@ -927,7 +928,7 @@ describe("EnginePage", () => {
       answer({ _tag: "done", seq: 420, wrote: [{ id: row.id, kind: row.kind, rev: 2 }] });
       await qty.fill(quantity);
       await userEvent.keyboard("{Enter}");
-      await expect.poll(() => sent[1]).toMatchObject({ with: { quantity: 1.5 } });
+      await expect.poll(() => sent[1]).toMatchObject({ with: { quantity: expectedQuantity } });
       answer({ _tag: "done", seq: 421, wrote: [{ id: row.id, kind: row.kind, rev: 3 }] });
     },
   );
