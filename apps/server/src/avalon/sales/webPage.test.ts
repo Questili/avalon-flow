@@ -447,3 +447,18 @@ it.effect("reads https on its own port only, and never Avalon's own public addre
     assert.strictEqual((yield* read("https://corran.example:443/")).title, "Invented Corran");
   }).pipe(Effect.provide(site.layer));
 });
+
+it.effect("separates adjacent table cells and option elements without whitespace", () => {
+  const site = web({
+    "https://corran.example/plans": {
+      body: "<table><tr><th>Plan</th><th>Seats</th><th>Price</th></tr><tr><td>Team</td><td>5</td><td>99</td></tr><tr><td>Business<td>25<td>$450</table><select><option>One</option><option>Two</option></select>",
+    },
+  });
+  return Effect.gen(function* () {
+    const page = yield* read("https://corran.example/plans");
+    assert.include(page.text, "Plan Seats Price");
+    assert.include(page.text, "Team 5 99");
+    assert.include(page.text, "Business 25 $450");
+    assert.include(page.text, "One Two");
+  }).pipe(Effect.provide(site.layer));
+});
