@@ -60,4 +60,6 @@ export type BillCutterReply = { readonly outcome: BillPageOutcome; readonly peak
 
 export const MAX_BILL_BOXES = 24;
 export const BILL_CUTTER_TIMEOUT_MS = 60_000;
+/** Resident memory cap for the cutter child, as the PDF page drawer has. */
+export const BILL_CUTTER_RESIDENT_KIB = 1024 * 1024;
 export const BILL_CUTTER_OUTPUT_BYTES = 64 * 1024 * 1024;

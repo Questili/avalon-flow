@@ -8,6 +8,7 @@ import * as Semaphore from "effect/Semaphore";
 import { runCapped } from "../runCapped.ts";
 import {
   BILL_CUTTER_OUTPUT_BYTES,
+  BILL_CUTTER_RESIDENT_KIB,
   BILL_CUTTER_TIMEOUT_MS,
   MAX_BILL_BOXES,
   refuseBillPage,
@@ -45,6 +46,8 @@ export const cutBillPage = Effect.fn("AvalonBills.cutBillPage")(function* (
       SystemRoot: environment.SystemRoot,
       windir: environment.windir,
       ELECTRON_RUN_AS_NODE: "1",
+      // pdf.js loads a native canvas whose Tokio pool otherwise grows with the machine.
+      TOKIO_WORKER_THREADS: "2",
     },
     stdin: bytes,
     timeoutMs,
@@ -52,6 +55,7 @@ export const cutBillPage = Effect.fn("AvalonBills.cutBillPage")(function* (
     maxStdout:
       page.kind === "photo" && page.preview === "tile" ? 128 * 1024 : BILL_CUTTER_OUTPUT_BYTES,
     maxStderr: 0,
+    maxResidentKib: BILL_CUTTER_RESIDENT_KIB,
   });
   if (run._tag === "timedOut") return failed("time", run.signal);
   if (run._tag !== "exited" || run.code !== 0) return failed("damaged", run.signal);
