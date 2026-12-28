@@ -256,6 +256,13 @@ export const docOwnSeen = (sql: SqlClient.SqlClient, personId: AvalonPersonId) =
   sql`(COALESCE(${docOwnOpen(sql, personId)}, 0)
     AND (NOT ${docPictureOrigin(sql)} OR ${docPictureVersionSeen(sql, personId)}))`;
 
+/** Doc `r`'s file in Files was deleted for good from Trash (no Files row, prior doc history). */
+export const docFilePurged = (sql: SqlClient.SqlClient) =>
+  // oxlint-disable-next-line t3code/avalon-file-reads -- the canonical permanent-purge check for avalon_docs.
+  sql`(NOT EXISTS (SELECT 1 FROM avalon_files s WHERE s.org_id = r.org_id AND s.record_id = r.record_id)
+    AND EXISTS (SELECT 1 FROM avalon_file_changes fh WHERE fh.org_id = r.org_id
+      AND fh.source_key = 'doc:' || r.record_id))`;
+
 /** Doc `r`'s file in Files is in Trash, or was deleted for good from it. */
 export const docFileGone = (sql: SqlClient.SqlClient) =>
   // oxlint-disable-next-line t3code/avalon-file-reads -- the canonical doc-file trash check, mirrored from teamView.ts for avalon_docs.
@@ -263,9 +270,7 @@ export const docFileGone = (sql: SqlClient.SqlClient) =>
       AND (s.trashed_at IS NOT NULL OR EXISTS (SELECT 1 FROM avalon_files t
         WHERE t.org_id = s.org_id AND t.trashed_at IS NOT NULL
           AND t.file_id IN (SELECT value FROM json_each(s.chain_json)))))
-    OR (NOT EXISTS (SELECT 1 FROM avalon_files s WHERE s.org_id = r.org_id AND s.record_id = r.record_id)
-      AND EXISTS (SELECT 1 FROM avalon_file_changes fh WHERE fh.org_id = r.org_id
-        AND fh.source_key = 'doc:' || r.record_id)))`;
+    OR ${docFilePurged(sql)})`;
 
 /** What a client's Docs list shows this person of doc `r`'s money. */
 export const docClientMoneySeen = (

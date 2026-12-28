@@ -1579,8 +1579,10 @@ const make = Effect.gen(function* () {
             AND (a.owner_person_id = ${person.personId} OR j.asked_by_person_id = ${person.personId})
           LIMIT 1`;
         if (made.length > 0) return true;
-        const shown = yield* sql`SELECT 1 FROM avalon_doc_files
-          WHERE org_id = ${person.orgId} AND attachment_id = ${attachmentId}
+        const shown = yield* sql`SELECT 1 FROM avalon_doc_files f
+          JOIN avalon_docs r ON r.org_id = f.org_id AND r.record_id = f.record_id
+          WHERE f.org_id = ${person.orgId} AND f.attachment_id = ${attachmentId}
+            AND NOT ${avalonDocFileGone(sql)}
           UNION ALL SELECT 1 FROM avalon_company_profile
           WHERE org_id = ${person.orgId}
             AND json_extract(profile_json, '$.logo.attachmentId') = ${attachmentId}

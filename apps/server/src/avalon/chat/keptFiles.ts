@@ -5,6 +5,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { AVALON_ATTACHMENT_ID_PREFIX, keptFileId } from "./attachmentIds.ts";
 import { actorCanSeeChat } from "./memberAccess.ts";
 import { memberReads } from "./sharing.ts";
+import { docFilePurged } from "../docs/docRules.ts";
 import { filesHeldBySpaces } from "../spaceEngine/store/files.ts";
 
 /**
@@ -151,9 +152,10 @@ export const heldFiles = Effect.fn("AvalonKeptFiles.heldFiles")(function* (
   const wanted = sql.in([...new Set(ids)]);
   // oxlint-disable-next-line t3code/avalon-file-reads -- only whether a row still names the file, shown to no one.
   const rows = yield* sql<{ id: string }>`
-    SELECT attachment_id AS id FROM avalon_doc_files WHERE org_id = ${orgId} AND attachment_id IN ${wanted}
-    UNION SELECT file_attachment_id FROM avalon_doc_versions
-      WHERE org_id = ${orgId} AND file_attachment_id IN ${wanted}
+    SELECT r.attachment_id AS id FROM avalon_doc_files r
+      WHERE r.org_id = ${orgId} AND r.attachment_id IN ${wanted} AND NOT ${docFilePurged(sql)}
+    UNION SELECT r.file_attachment_id FROM avalon_doc_versions r
+      WHERE r.org_id = ${orgId} AND r.file_attachment_id IN ${wanted} AND NOT ${docFilePurged(sql)}
     UNION SELECT attachment_id FROM avalon_bill_reads WHERE org_id = ${orgId} AND attachment_id IN ${wanted}
     UNION SELECT attachment_id FROM avalon_bank_statements
       WHERE org_id = ${orgId} AND attachment_id IN ${wanted}

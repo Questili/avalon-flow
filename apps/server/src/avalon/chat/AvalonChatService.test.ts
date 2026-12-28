@@ -4124,6 +4124,66 @@ describe("AvalonChatService", () => {
     }).pipe(Effect.provide(presenceLayer)),
   );
   it.effect(
+    "an embedded doc image stops opening when its doc is trashed or purged, returns on restore, and frees on chat clear only after purge",
+    () =>
+      Effect.gen(function* () {
+        const { service, person, chat } = yield* seed();
+        const sql = yield* SqlClient.SqlClient;
+        const sent = yield* service.send(person, {
+          chatId: chat.chatId,
+          body: "Photo for doc",
+          clientMessageId: "doc-img-1",
+          attachments: [yield* uploadPhoto("chart.png")],
+          uploader: TEST_UPLOAD_OWNER,
+        });
+        const imgId = sent.attachments![0]!.id;
+        yield* sql`INSERT INTO avalon_docs (org_id, record_id, key, title, owner_kind, owner_id,
+            created_by_kind, origin_key, sensitive, created_at, updated_at)
+          VALUES (${person.orgId}, 'rec-img-1', 'D-IMG', 'Chart doc', 'person', ${person.personId},
+            'person', 'rec-img-1', 0, 0, 0)`;
+        yield* sql`INSERT INTO avalon_doc_files (org_id, record_id, attachment_id, mime_type, page_sha256, created_at)
+          VALUES (${person.orgId}, 'rec-img-1', ${imgId}, 'image/png', NULL, 0)`;
+        yield* sql`INSERT INTO avalon_files (org_id, file_id, serial, kind, parent_id, name, name_key,
+            disk_name, disk_key, record_id, source_key, created_at, changed_at, changed_by_kind,
+            changed_by_id, trashed_at, chain_json)
+          VALUES
+            (${person.orgId}, 'f-root', 1, 'folder', NULL, '', '', '', '', NULL, NULL, 0, 0, 'system', NULL, NULL, '[]'),
+            (${person.orgId}, 'f-doc', 2, 'file', 'f-root', 'chart.md', 'chart.md', 'chart.md', 'chart.md',
+              'rec-img-1', 'doc:rec-img-1', 0, 0, 'person', ${person.personId}, NULL, '["f-root"]')`;
+
+        // Delete the source chat message; the live doc still grants read access.
+        yield* service.deleteMessage(person, { chatId: chat.chatId, messageId: sent.messageId });
+        assert.isTrue(yield* service.attachmentReadable(person, imgId));
+
+        // Trash the doc: access is denied, but chat clear preview still keeps the file for Restore.
+        yield* sql`UPDATE avalon_files SET trashed_at = 100 WHERE org_id = ${person.orgId} AND file_id = 'f-doc'`;
+        assert.isFalse(yield* service.attachmentReadable(person, imgId));
+        assert.deepStrictEqual(
+          yield* service.clear(person, { chatId: chat.chatId, preview: true }),
+          { keptFiles: 1 },
+        );
+
+        // Restore the doc: access returns.
+        yield* sql`UPDATE avalon_files SET trashed_at = NULL WHERE org_id = ${person.orgId} AND file_id = 'f-doc'`;
+        assert.isTrue(yield* service.attachmentReadable(person, imgId));
+
+        // Permanently purge the doc: access is denied AND clearing the chat drops the file.
+        yield* sql`DELETE FROM avalon_files WHERE org_id = ${person.orgId} AND file_id = 'f-doc'`;
+        yield* sql`INSERT INTO avalon_file_changes (org_id, batch_id, file_id, source_key, op,
+            actor_kind, actor_id, at)
+          VALUES (${person.orgId}, 'b-purge', 'f-doc', 'doc:rec-img-1', 'purge', 'person', ${person.personId}, 200)`;
+        assert.isFalse(yield* service.attachmentReadable(person, imgId));
+        assert.deepStrictEqual(
+          yield* service.clear(person, { chatId: chat.chatId, preview: true }),
+          { keptFiles: 0 },
+        );
+        assert.deepStrictEqual(yield* service.clear(person, { chatId: chat.chatId }), {
+          keptFiles: 0,
+        });
+        assert.deepStrictEqual(yield* storedFiles, []);
+      }).pipe(Effect.provide(clearLayer)),
+  );
+  it.effect(
     "clears a chat for good: messages, cards, reactions and files go, but a doc's image stays and is counted; the chat, its members, memory and seq stay",
     () =>
       Effect.gen(function* () {
