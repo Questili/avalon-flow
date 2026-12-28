@@ -1986,8 +1986,9 @@ export function build(
     chatId: string,
     name: string,
     offset: number,
+    shared: boolean,
   ) {
-    const [sent] = yield* chatFiles(orgId, chatId, [name]);
+    const [sent] = yield* chatFiles(orgId, chatId, [name], shared);
     const [size] =
       sent === undefined
         ? []

@@ -14,6 +14,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { sentFileSource } from "../chat/sharing.ts";
 import {
   createDeterministicAttachmentId,
   resolveAttachmentPathById,
@@ -263,18 +264,17 @@ export const chatFiles = Effect.fn("AvalonBrand.chatFiles")(function* (
   orgId: AvalonOrgId,
   chatId: string | undefined,
   given: ReadonlyArray<string>,
+  shared: boolean,
 ) {
   if (chatId === undefined || given.length === 0) return [];
   const sql = yield* SqlClient.SqlClient;
   const files = yield* sql<ChatFile>`SELECT a.attachment_id AS "attachmentId",
-      (SELECT json_extract(j.value, '$.mimeType') FROM json_each(COALESCE(m.attachments_json, '[]')) j
+      (SELECT json_extract(j.value, '$.mimeType') FROM json_each(COALESCE(avalon_messages.attachments_json, '[]')) j
         WHERE json_extract(j.value, '$.id') = a.attachment_id) AS "mimeType",
-      (SELECT json_extract(j.value, '$.name') FROM json_each(COALESCE(m.attachments_json, '[]')) j
+      (SELECT json_extract(j.value, '$.name') FROM json_each(COALESCE(avalon_messages.attachments_json, '[]')) j
         WHERE json_extract(j.value, '$.id') = a.attachment_id) AS name
-    FROM avalon_message_attachments a
-    JOIN avalon_messages m ON m.org_id = a.org_id AND m.message_id = a.message_id
-    WHERE a.org_id = ${orgId} AND a.chat_id = ${chatId} AND m.status <> 'deleted'
-    GROUP BY a.attachment_id ORDER BY MAX(m.seq) DESC, a.attachment_id`;
+    ${sentFileSource(sql, orgId, chatId, shared)}
+    GROUP BY a.attachment_id ORDER BY MAX(avalon_messages.seq) DESC, a.attachment_id`;
   const named = files.map((file) => ({ ...file, id: file.attachmentId }));
   // The newest file a name fits: the owner may send "logo.png" twice.
   return given.flatMap((one) => {
@@ -310,8 +310,9 @@ export const takeLogo = Effect.fn("AvalonBrand.takeLogo")(function* (
   orgId: AvalonOrgId,
   chatId: string | undefined,
   attachmentId: string,
+  shared: boolean,
 ) {
-  const [file] = yield* chatFiles(orgId, chatId, [attachmentId]);
+  const [file] = yield* chatFiles(orgId, chatId, [attachmentId], shared);
   if (file === undefined) return yield* invalid(`${attachmentId} ${NOT_HERE} Nothing changed.`);
   return yield* keepLogo(orgId, file);
 });

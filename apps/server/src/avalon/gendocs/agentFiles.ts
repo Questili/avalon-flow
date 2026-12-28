@@ -11,7 +11,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { ServerConfig } from "../../config.ts";
-import { turnChat } from "../lead/Audience.ts";
+import { effectiveAudience, turnChat } from "../lead/Audience.ts";
 import { isOrgPaused } from "../lead/orgState.ts";
 import * as Memory from "../memory/Memory.ts";
 import * as Docs from "../docs/docs.ts";
@@ -404,7 +404,12 @@ export const writeRecipe = leadTool("AvalonAgentFiles.writeRecipe", (lead, input
     const outside = yield* outsideRead(lead);
     const start = Effect.fn("AvalonAgentFiles.startDraft")(function* () {
       const chat = yield* turnChat(lead);
-      const references = yield* checkReferences(lead.orgId, chat?.chatId, input.references ?? []);
+      const references = yield* checkReferences(
+        lead.orgId,
+        chat?.chatId,
+        input.references ?? [],
+        (yield* effectiveAudience(lead)) !== "owner_only",
+      );
       if (outside) {
         const sent = yield* filesSentHere(lead);
         if (references.length === 0 || references.some((one) => !sent.has(one.attachmentId)))

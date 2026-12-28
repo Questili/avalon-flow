@@ -213,8 +213,8 @@ export const setup = Effect.gen(function* () {
   };
 });
 
-export const makeFilesTestLayer = () =>
-  AvalonPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()));
+export const makeFilesTestLayer = (storage: "file" | "memory" = "memory") =>
+  AvalonPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer({ storage })));
 
 /** A fresh migrated database per test; call it at the top of a test file. */
 export const filesTest = (fresh = makeFilesTestLayer()) => {

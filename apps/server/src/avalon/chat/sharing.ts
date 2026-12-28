@@ -333,6 +333,18 @@ export const readableFrom = (
     WHERE card.org_id = ${orgId} AND card.widget_id = avalon_messages.widget_id
       AND anchor.seq < ${from})))`;
 
+/** A sent file is available to a shared turn only from the history everyone still reads. */
+export const sentFileSource = (
+  sql: SqlClient.SqlClient,
+  orgId: string,
+  chatId: string,
+  shared: boolean,
+) =>
+  sql`FROM avalon_message_attachments a
+    JOIN avalon_messages ON avalon_messages.org_id = a.org_id AND avalon_messages.message_id = a.message_id
+    WHERE a.org_id = ${orgId} AND a.chat_id = ${chatId} AND avalon_messages.status <> 'deleted'
+      ${shared ? sql`AND ${readableFrom(sql, orgId, sql`COALESCE(${historyFloor(sql, orgId, chatId)}, 0)`)}` : sql``}`;
+
 /** A row of `avalon_messages` (unaliased) this person reads now: in its chat, from their join on. */
 export const personReads = (sql: SqlClient.SqlClient, personId: string | Statement.Fragment) =>
   sql`EXISTS (SELECT 1 FROM avalon_chat_members seat WHERE seat.org_id = avalon_messages.org_id
