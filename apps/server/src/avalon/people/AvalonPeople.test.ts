@@ -91,7 +91,7 @@ import * as People from "./AvalonPeople.ts";
 import { MAILBOX_GONE } from "../connections/ConnectionsService.ts";
 import { authorizeRpc } from "../../auth/RpcAuthorization.ts";
 import { EnvironmentAuth, type AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
-import { makeMemberSessionTouch, SessionHooks } from "../auth/sessionHooks.ts";
+import { AVALON_HOST_SUBJECT, makeMemberSessionTouch, SessionHooks } from "../auth/sessionHooks.ts";
 import { recordLinkMaker } from "../auth/linkMakers.ts";
 import * as ProofKeySessions from "../auth/ProofKeySessions.ts";
 import * as PairingGrantStore from "../../auth/PairingGrantStore.ts";
@@ -2591,7 +2591,7 @@ it.effect("a linked device is told to its person and the owners, a first join on
 );
 
 it.effect(
-  "who manages people can't sign in as a teammate who is here, and owners hear of a link",
+  "links into an existing account are owners-only, and host and owner links tell the owners",
   () =>
     Effect.gen(function* () {
       const service = yield* People.AvalonPeople;
@@ -2611,26 +2611,69 @@ it.effect(
       VALUES (${orgId}, ${robin.person.personId}, 'people', '', ${owner.personId}, 0)`;
       const robinSession = yield* sessions.verify(robin.accessToken);
       const forQuill = { orgId, displayName: "Quill Maple", personId };
+      // Refused in every state: signed in, signed out, and removed.
       assert.strictEqual(
         (yield* service.createInvite(robinSession, forQuill).pipe(Effect.flip)).message,
-        "They're signed in, so they link their own devices from Your devices. An owner can also make them a link.",
+        "Ask an owner to make a sign-in link for a teammate.",
       );
-      // Signed out everywhere, they need a link; back in by an owner's, Robin's no longer opens.
       yield* sql`UPDATE auth_sessions SET revoked_at = ${at} WHERE session_id = ${quill.sessionId}`;
-      const held = yield* service.createInvite(robinSession, forQuill);
-      const before = (yield* allTold).length;
-      yield* sql`UPDATE auth_sessions SET revoked_at = NULL WHERE session_id = ${quill.sessionId}`;
       assert.strictEqual(
-        (yield* service.accept({ secret: held.secret }).pipe(Effect.result))._tag,
+        (yield* service.createInvite(robinSession, forQuill).pipe(Effect.flip)).message,
+        "Ask an owner to make a sign-in link for a teammate.",
+      );
+      yield* service.removeAccess(robinSession, { orgId, personId });
+      assert.strictEqual(
+        (yield* service.createInvite(robinSession, forQuill).pipe(Effect.flip)).message,
+        "Ask an owner to make a sign-in link for a teammate.",
+      );
+      // A link made while owner-level dies once its maker is demoted (even if they still manage
+      // people), and also dies if made by a non-owner before this rule or promoted to co-owner.
+      yield* service.setAccess(ownerSession, {
+        orgId,
+        personId: robin.person.personId,
+        access: "co_owner",
+      });
+      const fromRobin = yield* service.createInvite(robinSession, forQuill);
+      yield* service.setAccess(ownerSession, {
+        orgId,
+        personId: robin.person.personId,
+        access: "member",
+      });
+      // Re-insert the invite as if it predated the rule (setAccess revokes unspent invites on demotion).
+      yield* sql`UPDATE avalon_people_invites SET revoked_at = NULL WHERE invite_id = ${fromRobin.inviteId}`;
+      const before = (yield* allTold).length;
+      assert.strictEqual(
+        (yield* service.accept({ secret: fromRobin.secret }).pipe(Effect.result))._tag,
         "Failure",
       );
       assert.lengthOf(yield* allTold, before);
-      yield* sql`UPDATE auth_sessions SET revoked_at = ${at} WHERE session_id = ${quill.sessionId}`;
-      yield* service.accept({ secret: held.secret });
+
+      // A co-owner's link works and tells the other owners.
+      yield* service.setAccess(ownerSession, {
+        orgId,
+        personId: robin.person.personId,
+        access: "co_owner",
+      });
+      const coOwnerLink = yield* service.createInvite(robinSession, forQuill);
+      yield* service.accept({ secret: coOwnerLink.secret });
       assert.deepStrictEqual((yield* allTold).slice(before), [
         `${personId}: New device linked · If it wasn't you, remove it`,
         `${owner.personId}: New device linked · For Quill Maple, with a link Robin Ash made. If that's unexpected, remove it in Settings → Team.`,
       ]);
+
+      // A host command link (no maker session) works and tells every owner.
+      const beforeHost = (yield* allTold).length;
+      const hostSession = { ...ownerSession, subject: AVALON_HOST_SUBJECT };
+      const hostLink = yield* service.createInvite(hostSession, forQuill);
+      yield* service.accept({ secret: hostLink.secret });
+      assert.deepStrictEqual(
+        (yield* allTold).slice(beforeHost).toSorted(),
+        [
+          `${personId}: New device linked · If it wasn't you, remove it`,
+          `${owner.personId}: New device linked · For Quill Maple, with a link made on the host. If that's unexpected, remove it in Settings → Team.`,
+          `${robin.person.personId}: New device linked · For Quill Maple, with a link made on the host. If that's unexpected, remove it in Settings → Team.`,
+        ].toSorted(),
+      );
     }).pipe(Effect.provide(teamLayer)),
 );
 
@@ -5526,7 +5569,8 @@ it.effect(
       assert.isFalse(profiles.profiles.find((p) => p.personId === co.personId)?.canEdit);
       assert.isUndefined(profiles.profiles[0]?.load);
 
-      // Invite a teammate, list & revoke another invite, remove a teammate, and let them back.
+      // Invite a new teammate, resend & cancel another invite, and remove a teammate;
+      // links into an existing person's account stay with the owners.
       const zoyaInvite = yield* people.createInvite(ravi.session, { orgId, displayName: "Zoya" });
       assert.isTrue(
         (yield* people.listInvites(ravi.session, orgId)).invites.some(
@@ -5534,15 +5578,31 @@ it.effect(
         ),
       );
       const zoya = yield* people.accept({ secret: zoyaInvite.secret });
-      const cancelled = yield* people.createInvite(ravi.session, { orgId, displayName: "Dev" });
+      const devInvite = yield* people.createInvite(ravi.session, { orgId, displayName: "Dev" });
+      const resent = yield* people.createInvite(ravi.session, {
+        orgId,
+        displayName: "Dev",
+        newPerson: true,
+      });
+      assert.strictEqual(resent.inviteId, devInvite.inviteId);
       assert.isTrue(
-        (yield* people.revokeInvite(ravi.session, { orgId, inviteId: cancelled.inviteId })).revoked,
+        (yield* people.revokeInvite(ravi.session, { orgId, inviteId: resent.inviteId })).revoked,
       );
       assert.isTrue(
         (yield* people.removeAccess(ravi.session, { orgId, personId: zoya.person.personId }))
           .revoked,
       );
-      const backInvite = yield* people.createInvite(ravi.session, {
+      const backRefused = refusal(
+        yield* people
+          .createInvite(ravi.session, {
+            orgId,
+            displayName: "Zoya",
+            personId: zoya.person.personId,
+          })
+          .pipe(Effect.flip),
+      );
+      assert.strictEqual(backRefused.reason, "not_allowed");
+      const backInvite = yield* people.createInvite(ownerSession, {
         orgId,
         displayName: "Zoya",
         personId: zoya.person.personId,

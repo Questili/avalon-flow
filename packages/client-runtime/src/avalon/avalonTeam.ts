@@ -262,6 +262,9 @@ export function avalonTeamView(
   resolve: M = mSource,
 ): ReadonlyArray<AvalonTeammate> {
   const joined = new Set<string>(list.joined);
+  const viewerOwner = avalonOwnerLevel(
+    list.people.find((p) => p.personId === ownerPersonId)?.access ?? "owner",
+  );
   const soleOwner = list.people.filter((p) => avalonOwnerLevel(p.access)).length === 1;
   const invites = list.invites.filter((invite) => !edits.cancelled.has(invite.inviteId));
   const rows: Array<AvalonTeammate> = [];
@@ -341,7 +344,9 @@ export function avalonTeamView(
                     : `. A link for another device hasn't been opened; it works until ${until}.`
                 }`
               : invite === undefined
-                ? "No access. Make a new link to let them back in."
+                ? viewerOwner
+                  ? "No access. Make a new link to let them back in."
+                  : "No access. An owner can make a new link to let them back in."
                 : `Hasn't opened the new link. It works until ${until}.`
       }`,
     });
@@ -736,9 +741,9 @@ export function avalonTeammateActions(
     return { link: null, cancel: null, remove: false };
   const replaces = teammate.inviteId !== null;
   return {
-    // Whoever opens a link is signed in as them, so for someone who is here only an owner makes one.
+    // Whoever opens a link is signed in as them, so for an existing person only an owner makes one.
     link:
-      teammate.state === "joined" && !isOwner
+      teammate.personId !== null && !isOwner
         ? null
         : teammate.state === "joined"
           ? {

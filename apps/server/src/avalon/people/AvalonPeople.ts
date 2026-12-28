@@ -91,7 +91,7 @@ import { publicAddress } from "../publicAddress.ts";
 import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
 import { abortChatTurns } from "../lead/Audience.ts";
 import { closeUngranted } from "../lead/directClose.ts";
-import { signedIn, signedInPeople } from "./signedIn.ts";
+import { signedInPeople } from "./signedIn.ts";
 import { AvalonHostCare } from "../host/AvalonHostCare.ts";
 import {
   finishPersonJoin,
@@ -160,10 +160,9 @@ const askOwnerForOwner = new AvalonChatError({
   reason: "not_allowed",
   message: "Ask an owner to make changes to an owner.",
 });
-const askThemForDevice = new AvalonChatError({
+const askOwnerForLink = new AvalonChatError({
   reason: "not_allowed",
-  message:
-    "They're signed in, so they link their own devices from Your devices. An owner can also make them a link.",
+  message: "Ask an owner to make a sign-in link for a teammate.",
 });
 const askOwnerForSees = new AvalonChatError({
   reason: "not_allowed",
@@ -445,21 +444,6 @@ export const make = Effect.gen(function* () {
     )
       return yield* askOwnerForOwner;
   });
-  /**
-   * A link signs whoever opens it in as that person, so while they are signed in themselves only
-   * an owner makes one for them. Asked again as it is opened: they may be back by then.
-   */
-  const linkAllowed = Effect.fn("AvalonPeople.linkAllowed")(function* (
-    maker: AvalonPersonId,
-    orgId: AvalonOrgId,
-    personId: AvalonPersonId,
-  ) {
-    if (yield* level(orgId, maker)) return true;
-    return !(yield* signedIn(orgId, personId).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.mapError(toPersistenceSqlError("AvalonPeople.linkAllowed")),
-    ));
-  });
   /** Removed, whether a new link would bring them back as an owner: then it is an owner's call. */
   const keptOwner = Effect.fn("AvalonPeople.keptOwner")(function* (
     orgId: AvalonOrgId,
@@ -533,6 +517,7 @@ export const make = Effect.gen(function* () {
     orgId: AvalonOrgId,
     displayName: string,
     handle: string,
+    callerOwner: boolean,
   ) {
     const matches = yield* sql<{ displayName: string; removedAt: number }>`SELECT
         display_name AS "displayName", removed_at AS "removedAt" FROM avalon_people
@@ -547,7 +532,9 @@ export const make = Effect.gen(function* () {
     if (matches.length > 1) {
       return yield* new AvalonChatError({
         reason: "conflict",
-        message: `More than one removed teammate matches ${match.displayName}. Open their row in Team to make a new link for the right person, or choose someone else.`,
+        message: callerOwner
+          ? `More than one removed teammate matches ${match.displayName}. Open their row in Team to make a new link for the right person, or choose someone else.`
+          : `More than one removed teammate matches ${match.displayName}. Ask an owner to make a new link for the right person from Team, or choose someone else.`,
       });
     }
     const zone = yield* ownerZone(orgId).pipe(
@@ -558,7 +545,9 @@ export const make = Effect.gen(function* () {
     const day = formatAvalonWhen(match.removedAt, "date", { zone, locale });
     return yield* new AvalonChatError({
       reason: "conflict",
-      message: `Bring back ${match.displayName} (removed ${day})? They were on the team before: make a new link for them from their row in Team, and they get back their chats and what they looked after. Then give them their Spaces again.`,
+      message: callerOwner
+        ? `Bring back ${match.displayName} (removed ${day})? They were on the team before: make a new link for them from their row in Team, and they get back their chats and what they looked after. Then give them their Spaces again.`
+        : `${match.displayName} was on the team before (removed ${day}). Ask an owner to make a new link for them from their row in Team to bring them back, or choose someone else.`,
     });
   });
   const createInvite = Effect.fn("AvalonPeople.createInvite")(function* (
@@ -606,8 +595,7 @@ export const make = Effect.gen(function* () {
             });
           if (input.personId !== undefined) {
             yield* targetAllowed(caller, input.orgId, input.personId);
-            if (!(yield* linkAllowed(caller.personId, input.orgId, input.personId)))
-              return yield* askThemForDevice;
+            if (!callerOwner) return yield* askOwnerForLink;
           }
           if (input.personId) yield* person(input.orgId, input.personId);
           else if (input.newPerson === true) {
@@ -639,7 +627,7 @@ export const make = Effect.gen(function* () {
             }
             handle = yield* uniqueHandle(input.orgId, handle, now);
           } else {
-            yield* notRemoved(input.orgId, input.displayName, handle);
+            yield* notRemoved(input.orgId, input.displayName, handle, callerOwner);
             handle = yield* uniqueHandle(input.orgId, handle, now);
           }
           yield* sql`INSERT INTO avalon_people_invites (invite_id, org_id, person_id, display_name, handle, secret_hash, created_at, expires_at, sees_json, sees_by_person_id, made_by_session_id)
@@ -917,11 +905,11 @@ export const make = Effect.gen(function* () {
         return yield* missing;
       // A session bound to nobody is the owner's own.
       if (maker !== undefined) inviterId = maker.personId ?? identity.owner.personId;
-      if (
-        inviterId !== null &&
-        row.person_id !== null &&
-        !(yield* linkAllowed(inviterId, orgId, AvalonPersonId.make(row.person_id)))
-      )
+      // A link into an existing person's account only opens while its maker is owner level now.
+      const makerId =
+        inviterId ??
+        (row.sees_by_person_id === null ? null : AvalonPersonId.make(row.sees_by_person_id));
+      if (row.person_id !== null && (makerId === null || !(yield* level(orgId, makerId))))
         return yield* missing;
     }
     return { row, parent, inviterId };
@@ -1046,16 +1034,24 @@ export const make = Effect.gen(function* () {
               to: { _tag: "person", personId },
               loud: "silent",
             });
-          // A link someone else made for them signs in whoever opens it, the maker too.
-          if (row.person_id !== null && inviterId !== null)
+          // A link someone else, or the host, made for them signs in whoever opens it, the maker too.
+          const hostLink =
+            row.made_by_person_id === null &&
+            row.made_by_session_id === null &&
+            row.sees_by_person_id !== null;
+          if (row.person_id !== null && parent === null && (inviterId !== null || hostLink))
             yield* tellOwners({
               orgId: member.orgId,
               coOwners: true,
-              except: [inviterId, personId],
+              except: inviterId === null ? [personId] : [inviterId, personId],
               news: {
                 id: `device-linked-owner:${issued.sessionId}`,
                 title: "New device linked",
-                line: `For ${member.displayName}, with a link ${(yield* person(member.orgId, inviterId)).displayName} made. If that's unexpected, remove it in Settings → Team.`,
+                line: `For ${member.displayName}, with a link ${
+                  inviterId === null
+                    ? "made on the host"
+                    : `${(yield* person(member.orgId, inviterId)).displayName} made`
+                }. If that's unexpected, remove it in Settings → Team.`,
                 to: { _tag: "person", personId },
               },
             }).pipe(

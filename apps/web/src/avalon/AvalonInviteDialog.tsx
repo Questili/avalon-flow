@@ -175,7 +175,10 @@ function NameForm(props: {
     props.setBusy(false);
     if (made.ok) props.onMade(made.invite);
     else if (made.bringBack === true)
-      setOffer({ text: made.problem, person: avalonRemovedNamesake(props.list, checked.name) });
+      setOffer({
+        text: made.problem,
+        person: mayChooseSees ? avalonRemovedNamesake(props.list, checked.name) : null,
+      });
     else setProblem(made.problem);
   };
   const save = () => make(null);

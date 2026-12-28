@@ -113,7 +113,7 @@ function AvalonInviteForm(target: AvalonTeamTarget) {
     setSaving(false);
     if (result.ok) return setMade(result.invite);
     if (result.bringBack !== true) return setProblem(result.problem);
-    const removed = avalonRemovedNamesake(list, checked.name);
+    const removed = mayChooseSees ? avalonRemovedNamesake(list, checked.name) : null;
     // The host's offer to bring back a removed person by this name, instead of a second one.
     Dialog.alert(
       AVALON_TEAM_ADD_COPY.title,
