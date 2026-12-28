@@ -93,7 +93,6 @@ import {
   avalonAskWordsOnTap,
   avalonAskWidgetView,
   type AvalonAskButtonView,
-  type AvalonAskFilled,
   type AvalonAskView,
 } from "@t3tools/client-runtime/avalon/avalonAskBlocks";
 import {
@@ -1062,13 +1061,10 @@ function AvalonChoiceCard(props: {
   const heldKey = avalonSendEditHeldKey(environmentId, props.viewerPersonId, choice.widgetId);
   const { filled } = useAtomValue(avalonAskAnswerAtom(heldKey));
   const fill = (id: string, value: string) => fillAvalonAsk(appAtomRegistry, heldKey, id, value);
-  // Files stay with the row that shows their names, so none is sent unseen.
-  const [attached, setAttached] = useState<AvalonAskFilled>({});
   const wordsOnTap = blocks === null ? null : avalonAskWordsOnTap(blocks);
   const [wordsOpen, setWordsOpen] = useState(
     () => wordsOnTap !== null && (filled[wordsOnTap.input.id] ?? "").trim() !== "",
   );
-  const [uploading, setUploading] = useState<ReadonlySet<string>>(new Set());
   const nowMs = useNowMinuteMs();
   const canAct = useAtomValue(avalonClient.widgetAction.permissionAtom(environmentId));
   const post = useAtomCommand(avalonClient.widgetAction, { reportFailure: false });
@@ -1211,20 +1207,15 @@ function AvalonChoiceCard(props: {
     }
     if (pending !== null) return;
     const revision = choice.revision;
-    const send = avalonAskSend(
-      appAtomRegistry,
-      heldKey,
-      { ...filled, ...attached },
-      {
-        newId: randomUUID,
-        post: async (input) => {
-          const result = await post({ environmentId, input });
-          return AsyncResult.isFailure(result)
-            ? { ok: false, cause: squashAtomCommandFailure(result) }
-            : { ok: true };
-        },
+    const send = avalonAskSend(appAtomRegistry, heldKey, filled, {
+      newId: randomUUID,
+      post: async (input) => {
+        const result = await post({ environmentId, input });
+        return AsyncResult.isFailure(result)
+          ? { ok: false, cause: squashAtomCommandFailure(result) }
+          : { ok: true };
       },
-    );
+    });
     const { widgetId } = choice;
     const outcome = await send({ widgetId, revision, view, button }, button.id, () => {
       setPending(button.id);
@@ -1366,7 +1357,7 @@ function AvalonChoiceCard(props: {
             )}
             <p className="font-medium text-foreground">{question}</p>
             {blocks !== null ? (
-              <AvalonAskShows show={blocks.show} environmentId={environmentId} fold={cardFold} />
+              <AvalonAskShows show={blocks.show} fold={cardFold} />
             ) : choice.send !== null ? (
               <AvalonSendDetail
                 send={choice.send}
@@ -1457,28 +1448,11 @@ function AvalonChoiceCard(props: {
                     ask={blocks === null || wordsOnTap !== null ? [] : blocks.ask}
                     filled={filled}
                     disabled={pending !== null || blocks?.mayTap !== true}
-                    environmentId={environmentId}
                     onFill={fill}
                     onEnter={() => {
                       const [first] = bar.buttons;
                       if (first !== undefined) pressBar(first.id);
                     }}
-                    onAttach={(id, attachmentId) =>
-                      setAttached((current) => {
-                        const next = { ...current };
-                        if (attachmentId === undefined) delete next[id];
-                        else next[id] = attachmentId;
-                        return next;
-                      })
-                    }
-                    onUploading={(id, busy) =>
-                      setUploading((current) => {
-                        const next = new Set(current);
-                        if (busy) next.add(id);
-                        else next.delete(id);
-                        return next;
-                      })
-                    }
                   />
                   <AvalonCardBar
                     bar={bar}
@@ -1489,7 +1463,7 @@ function AvalonChoiceCard(props: {
                           ? null
                           : pending
                     }
-                    disabled={busy || uploading.size > 0}
+                    disabled={busy}
                     askedBy={choice.askedBy}
                     open={wordsOpen ? (wordsOnTap?.button.id ?? null) : null}
                     onPress={pressBar}

@@ -1058,11 +1058,8 @@ const make = Effect.gen(function* () {
     },
   ) {
     const { state, blocks } = yield* buildCard(card, where);
-    for (const attachmentId of [
-      ...blocks.show.flatMap((one) => ("attachmentId" in one ? [one.attachmentId] : [])),
-      ...(state.image === undefined ? [] : [state.image.attachmentId]),
-    ]) {
-      const attachment = yield* repo.attachmentChat(attachmentId);
+    if (state.image !== undefined) {
+      const attachment = yield* repo.attachmentChat(state.image.attachmentId);
       if (
         Option.isNone(attachment) ||
         attachment.value.orgId !== where.orgId ||
@@ -1837,20 +1834,9 @@ const make = Effect.gen(function* () {
       Object.keys(input.values ?? {}).some(
         (key) => !blocks.ask.some((one) => one.type === "value" && "id" in one && one.id === key),
       ) ||
-      (input.words !== undefined && !blocks.ask.some((one) => one.type === "words")) ||
-      (input.attachmentId !== undefined && !blocks.ask.some((one) => one.type === "attach"))
+      (input.words !== undefined && !blocks.ask.some((one) => one.type === "words"))
     )
       return yield* invalid("Those answers aren't on this card.");
-    if (input.attachmentId !== undefined) {
-      const attachment = yield* repo.attachmentChat(input.attachmentId);
-      if (
-        input.via !== "tap" ||
-        Option.isNone(attachment) ||
-        attachment.value.orgId !== row.orgId ||
-        attachment.value.chatId !== row.chatId
-      )
-        return yield* notFound;
-    }
     if (
       sealed !== undefined &&
       (input.via !== "tap" || sealed.plan === undefined || sealed.ran !== null)
@@ -1930,7 +1916,6 @@ const make = Effect.gen(function* () {
       ...(values === undefined
         ? {}
         : { values: yield* fieldsAsked(row.orgId, widget.messageId, values) }),
-      ...(input.attachmentId === undefined ? {} : { attachmentId: input.attachmentId }),
       ...(ran === undefined ? {} : { outcome: ran.text }),
     };
     const awaitSend =

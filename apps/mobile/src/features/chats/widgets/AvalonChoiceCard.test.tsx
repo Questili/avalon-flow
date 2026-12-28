@@ -476,9 +476,7 @@ import {
 } from "../components/AvalonMessageBubble";
 import { AvalonWidgetView } from "./AvalonWidgetView";
 import { avalonChoiceSettledSay } from "./AvalonChoiceCard";
-import { AvalonAskWordsBox, avalonAskFiles, uploadAvalonAskFiles } from "./AvalonAskBlocks";
-import { avalonDraftKey } from "../state/avalonDraftKey";
-import { composerAttachmentUploadKey } from "../../../lib/composerAttachmentUploadQueue";
+import { AvalonAskWordsBox } from "./AvalonAskBlocks";
 
 const ENV = "env-1" as EnvironmentId;
 const PAYMENT_LINE =
@@ -804,209 +802,38 @@ it("an ask keeps what was typed when its row scrolls away, until the answer is t
   expect(box()).toBeNull();
 });
 
-const proof = {
+const submitCard = {
   v: 1,
   show: [],
-  ask: [{ type: "attach", id: "proof", label: "Approved cover proof", fallback: "A file" }],
-  buttons: [{ id: "use", label: "Use this proof", does: "submit", main: true }],
+  ask: [{ type: "value", id: "note", label: "Note", value: "Ready", fallback: "A note" }],
+  buttons: [{ id: "use", label: "Use this", does: "submit", main: true }],
 };
-const proofKey = avalonDraftKey(ENV, "org-1", "ask-choice:a1-proof");
-const picked = (id: string) => ({ id, type: "image", name: `${id}.png` });
-
-it("an ask's file holds its answers only while it is really uploading", () => {
-  using screen = setup();
-  const asked = oneAsk(proof, { addressedTo: { kind: "person", personId: "rhea" } });
-  const show = (revision: number) => screen.render(card({ ...asked, revision } as never, "rhea"));
-  const said = (text: string) => screen.container.textContent?.includes(text) ?? false;
-  harness.drafts = { [proofKey]: { attachments: [picked("cover")] } };
-  try {
-    // At 0%: the answer waits, and says why.
-    harness.uploads = {
-      [composerAttachmentUploadKey(ENV, "cover")]: { status: "uploading", progress: 0 },
-    };
-    show(2);
-    expect(screen.button("Use this proof").disabled).toBe(true);
-    expect(said("Uploading the file. You can answer once it's done.")).toBe(true);
-    // Uploaded: nothing to wait for.
-    harness.uploads = { [composerAttachmentUploadKey(ENV, "cover")]: { status: "ready" } };
-    show(3);
-    expect(screen.button("Use this proof").disabled).toBe(false);
-    expect(said("Uploading the file")).toBe(false);
-    // Failed: says why; answering uploads it again.
-    harness.uploads = {
-      [composerAttachmentUploadKey(ENV, "cover")]: {
-        status: "failed",
-        reason: "The file is too big.",
-      },
-    };
-    show(4);
-    expect(screen.button("Use this proof").disabled).toBe(false);
-    expect(said("The file didn't upload: The file is too big. Answering tries it again.")).toBe(
-      true,
-    );
-    // Never queued ahead (a chat-only session can't upload early): not "uploading" for ever.
-    harness.uploads = {};
-    show(5);
-    expect(screen.button("Use this proof").disabled).toBe(false);
-    expect(said("Uploading the file")).toBe(false);
-  } finally {
-    harness.drafts = {};
-    harness.uploads = {};
-  }
-});
-
-it("with two files, one still uploading holds the answer even when the other is done", () => {
-  expect(
-    avalonAskFiles({
-      environmentId: ENV,
-      attachments: [picked("a"), picked("b")] as never,
-      states: {
-        [composerAttachmentUploadKey(ENV, "a")]: { status: "ready" },
-        [composerAttachmentUploadKey(ENV, "b")]: { status: "uploading", progress: 40 },
-      },
-    }),
-  ).toBe("uploading");
-});
-
-it("where the answer goes, a file still uploading holds it whatever the card drew", async () => {
-  harness.drafts = { [proofKey]: { attachments: [picked("cover")] } };
-  harness.uploads = {
-    [composerAttachmentUploadKey(ENV, "cover")]: { status: "uploading", progress: 10 },
-  };
-  try {
-    const sent = await uploadAvalonAskFiles({
-      ask: [{ kind: "attach", id: "proof", label: "Approved cover proof" }] as never,
-      environmentId: ENV,
-      orgId: "org-1" as never,
-      widgetId: "choice:a1" as never,
-    });
-    expect(sent).toEqual({ ok: false, text: "Uploading the file. You can answer once it's done." });
-  } finally {
-    harness.drafts = {};
-    harness.uploads = {};
-  }
-});
-
-it("an ask's file field takes one file: another pick changes it, and two at once change nothing", async () => {
-  using screen = setup();
-  harness.hosts.set(ENV, {
-    environment: { capabilities: { fileAttachments: { maxUploadBytes: 1_000_000 } } },
-  });
-  harness.alerts.length = 0;
-  harness.discarded.length = 0;
-  const asked = oneAsk(proof, { addressedTo: { kind: "person", personId: "rhea" } });
-  const file = (id: string) => ({ ...picked(id), fileUri: `file:///${id}` });
-  let revision = 1;
-  const pick = async (...ids: ReadonlyArray<string>) => {
-    harness.files = ids.map(file);
-    const row = screen.rows().find((one) => one.textContent === "Choose File")!;
-    await act(async () => row.click());
-    revision += 1;
-    screen.render(card({ ...asked, revision } as never, "rhea"));
-  };
-  const held = () => harness.drafts[proofKey]?.attachments;
-  try {
-    screen.render(card(asked, "rhea"));
-    expect(screen.button("Add attachment, Approved cover proof").disabled).toBe(false);
-    await pick("cover");
-    expect(held()).toEqual([file("cover")]);
-    expect(screen.button("Change file, Approved cover proof").disabled).toBe(false);
-    await pick("back");
-    expect(held()).toEqual([file("back")]);
-    await pick("one", "two");
-    expect(held()).toEqual([file("back")]);
-    expect(harness.discarded).toEqual(["file:///one", "file:///two"]);
-    expect(harness.alerts).toEqual(["This question takes one file. Pick just one."]);
-    // Two picked and one unreadable is still two: the one that could be read doesn't take over.
-    harness.unread = "'big.mov' is too large.";
-    await pick("small");
-    expect(held()).toEqual([file("back")]);
-    expect(harness.discarded.at(-1)).toBe("file:///small");
-    expect(harness.alerts.at(-1)).toBe("This question takes one file. Pick just one.");
-    // One picked and unreadable says what is wrong with it.
-    await pick();
-    expect(held()).toEqual([file("back")]);
-    expect(harness.alerts.at(-1)).toBe("'big.mov' is too large.");
-  } finally {
-    harness.unread = null;
-    harness.hosts.clear();
-    harness.drafts = {};
-  }
-});
-
-it("an answer that can't carry its files is refused with why, and keeps every one of them", async () => {
-  using screen = setup();
-  const asked = oneAsk(proof, { addressedTo: { kind: "person", personId: "rhea" } });
-  const show = (revision: number) => screen.render(card({ ...asked, revision } as never, "rhea"));
-  const refused = async (words: string) => {
-    const before = harness.drafts[proofKey]!.attachments;
-    await act(async () => screen.button("Use this proof").click());
-    expect(screen.container.textContent).toContain(words);
-    expect(harness.posted).toEqual([]);
-    expect(harness.drafts[proofKey]!.attachments).toBe(before);
-  };
-  try {
-    // Two files, as a card from an older build can hold: neither goes, and neither is dropped.
-    const uploaded = { status: "ready", attachments: [{ id: "up-1", type: "image" }] };
-    harness.prepared = uploaded;
-    harness.drafts = { [proofKey]: { attachments: [picked("cover"), picked("back")] } };
-    show(2);
-    await refused("An answer takes one file. Remove the others, then answer.");
-    // The upload fails.
-    harness.prepared = null;
-    harness.drafts = { [proofKey]: { attachments: [picked("cover")] } };
-    show(3);
-    await refused("still on this card");
-    // The upload ends with nothing to send.
-    harness.prepared = { status: "ready", attachments: [] };
-    show(4);
-    await refused("The file didn't finish uploading, so your answer wasn't sent.");
-    // Uploaded: it goes, and only then leaves the card.
-    harness.prepared = uploaded;
-    show(5);
-    await act(async () => screen.button("Use this proof").click());
-    expect(harness.posted).toMatchObject([{ value: { button: "use", attachmentId: "up-1" } }]);
-    expect(harness.drafts[proofKey]!.attachments).toEqual([]);
-  } finally {
-    harness.drafts = {};
-    harness.prepared = null;
-  }
-});
 
 it("two presses of an answer in one frame send it once, and it stays on its way until the host answers", async () => {
   using screen = setup();
-  const asked = oneAsk(proof, { addressedTo: { kind: "person", personId: "rhea" } });
-  const cover = composerAttachmentUploadKey(ENV, "cover");
-  harness.drafts = { [proofKey]: { attachments: [picked("cover")] } };
-  harness.uploads = { [cover]: { status: "failed", reason: "It timed out." } };
-  harness.prepared = { status: "ready", attachments: [{ id: "up-1", type: "image" }] };
+  const asked = oneAsk(submitCard, { addressedTo: { kind: "person", personId: "rhea" } });
   let release: () => void = () => {};
   harness.hold = new Promise((resolve) => (release = resolve));
   try {
     screen.render(card(asked, "rhea"));
-    const send = screen.button("Use this proof");
+    const send = screen.button("Use this");
     await act(async () => {
       send.click();
-      // The first press is uploading the failed file again by the time the second lands.
-      harness.uploads = { [cover]: { status: "uploading", progress: 0 } };
       send.click();
     });
     expect(harness.posted).toHaveLength(1);
-    expect(screen.button("Use this proof").dataset.loading).toBe("yes");
+    expect(screen.button("Use this").dataset.loading).toBe("yes");
     expect(screen.container.querySelector('[role="alert"]')).toBeNull();
   } finally {
     harness.hold = null;
     await act(async () => release());
-    harness.drafts = {};
-    harness.uploads = {};
-    harness.prepared = null;
   }
   expect(harness.posted).toHaveLength(1);
 });
 
 it("an ask shown twice and answered on both at once sends once, and neither copy is left waiting when it fails", async () => {
   using screen = setup();
-  const asked = oneAsk(proof, { addressedTo: { kind: "person", personId: "rhea" } });
+  const asked = oneAsk(submitCard, { addressedTo: { kind: "person", personId: "rhea" } });
   let release: () => void = () => {};
   harness.hold = new Promise((resolve) => (release = resolve));
   harness.refusals.push("Someone changed this.");
@@ -1016,7 +843,7 @@ it("an ask shown twice and answered on both at once sends once, and neither copy
       {card(asked, "rhea")}
     </>,
   );
-  const sends = () => screen.buttons().filter((one) => one.textContent === "Use this proof");
+  const sends = () => screen.buttons().filter((one) => one.textContent === "Use this");
   await act(async () => {
     for (const one of sends()) one.click();
   });

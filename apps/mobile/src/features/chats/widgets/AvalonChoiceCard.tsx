@@ -117,14 +117,10 @@ import {
 import { AvalonCardBar } from "./AvalonCardBar";
 import { AvalonCardField } from "./AvalonCardField";
 import {
-  clearAvalonAskFiles,
   AvalonAskFor,
   AvalonAskInputs,
   AvalonAskShows,
   AvalonAskWordsBox,
-  uploadAvalonAskFiles,
-  AVALON_ASK_FILE_UPLOADING,
-  useAvalonAskFiles,
 } from "./AvalonAskBlocks";
 
 // A mid grey: a white logo and a black one both stand out on it, in light and dark themes.
@@ -965,39 +961,17 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
       }
       if (pending !== null) return;
       const revision = choice.revision;
-      const where = {
-        ask: view.ask,
-        environmentId,
-        orgId: choice.orgId,
-        widgetId: choice.widgetId,
-      };
       setPending(button.id);
       setLastStatus(null);
-      const files = await uploadAvalonAskFiles(where);
-      if (!files.ok) {
-        setPending(null);
-        setLastStatus({
-          revision,
-          optionId: button.id,
-          notice: { kind: "error", text: files.text },
-          holding: false,
-        });
-        return;
-      }
-      const send = avalonAskSend(
-        appAtomRegistry,
-        heldKey,
-        { ...filled, ...files.filled },
-        {
-          newId: uuidv4,
-          post: async (input) => {
-            const result = await post({ environmentId, input });
-            return AsyncResult.isFailure(result)
-              ? { ok: false, cause: squashAtomCommandFailure(result) }
-              : { ok: true };
-          },
+      const send = avalonAskSend(appAtomRegistry, heldKey, filled, {
+        newId: uuidv4,
+        post: async (input) => {
+          const result = await post({ environmentId, input });
+          return AsyncResult.isFailure(result)
+            ? { ok: false, cause: squashAtomCommandFailure(result) }
+            : { ok: true };
         },
-      );
+      });
       const { widgetId } = choice;
       const outcome = await send({ widgetId, revision, view, button }, button.id);
       // Ignored, the answer is on its way from this ask's other copy (a chat and a sheet can both show
@@ -1016,7 +990,6 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
           : { revision, optionId: button.id, notice: null, holding: true },
       );
       if (outcome.status !== "failed") {
-        clearAvalonAskFiles(where);
         clearAvalonAsk(appAtomRegistry, heldKey);
       }
       props.onTapped?.();
@@ -1037,12 +1010,6 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
   const dismissed = avalonChoiceDismissedLine(choice, props.viewerPersonId);
 
   const dismissing = pending !== null && choice.options.every((option) => option.id !== pending);
-  const files = useAvalonAskFiles({
-    ask: blocks?.ask ?? [],
-    environmentId,
-    orgId: choice.orgId,
-    widgetId: choice.widgetId,
-  });
   const noticeLine = (said: AvalonCardNotice | null | undefined) =>
     said == null ? null : (
       <Text
@@ -1288,24 +1255,8 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
                       ask={wordsOnTap === null ? blocks.ask : []}
                       filled={filled}
                       disabled={pending !== null || !blocks.mayTap}
-                      environmentId={environmentId}
-                      orgId={choice.orgId}
-                      widgetId={choice.widgetId}
                       onFill={fill}
                     />
-                  )}
-                  {files === null ? null : (
-                    <Text
-                      textRole="footnote"
-                      accessibilityLiveRegion="polite"
-                      className={
-                        files === "uploading" ? "text-foreground-muted" : "text-danger-foreground"
-                      }
-                    >
-                      {files === "uploading"
-                        ? messages(AVALON_ASK_FILE_UPLOADING)
-                        : gt`The file didn't upload: ${{ reason: files.failed }} Answering tries it again.`}
-                    </Text>
                   )}
                   {!avalonAskSharedShown(props.direct, blocks?.mayTap === true) ? null : (
                     <Text textRole="footnote" className="text-foreground-muted">
@@ -1321,7 +1272,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
                           ? null
                           : pending
                     }
-                    disabled={busy || files === "uploading"}
+                    disabled={busy}
                     askedBy={choice.askedBy}
                     onPress={pressBar}
                   >
