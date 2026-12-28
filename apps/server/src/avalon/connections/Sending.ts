@@ -145,6 +145,7 @@ export const Prepared = Schema.Union([
           title: Schema.NullOr(Schema.String),
           start: Schema.NullOr(Schema.String),
           end: Schema.NullOr(Schema.String),
+          recurrence: Schema.optionalKey(Schema.Literals(["series", "occurrence"])),
         }),
       ),
     ),
@@ -1103,10 +1104,18 @@ const prepareOne = Effect.fn("AvalonSending.prepareOne")(function* (input: {
       eventId === null || token === null
         ? null
         : yield* input.provider.calendarEvent(input.http, token, mailbox, calendarId, eventId);
+    if (existing?.status === "cancelled")
+      return yield* refused(
+        "Avalon Flow couldn't check this event (it may be cancelled or gone), so nothing was changed. Check it in the calendar itself.",
+      );
+    const recurrence =
+      existing?.recurrence === "series" || existing?.recurrence === "occurrence"
+        ? { recurrence: existing.recurrence }
+        : undefined;
     const current =
       existing === null
         ? null
-        : { title: existing.summary, start: existing.start, end: existing.end };
+        : { title: existing.summary, start: existing.start, end: existing.end, ...recurrence };
     const existingHasOthers =
       existing !== null &&
       (existing.attendeesOmitted === true ||
@@ -1125,8 +1134,7 @@ const prepareOne = Effect.fn("AvalonSending.prepareOne")(function* (input: {
       return yield* refused(
         "Avalon Flow couldn't check this event's version, so its guests can't be changed here. Leave out invitees to keep them all.",
       );
-    const canGuardUpdate =
-      existing === null || (Boolean(existing.revision) && existing.status !== "cancelled");
+    const canGuardUpdate = existing === null || Boolean(existing.revision);
     const eventSolo =
       input.account !== null &&
       canGuardUpdate &&
@@ -1393,6 +1401,11 @@ const eventTarget = (prepared: Extract<Prepared, { _tag: "event" }>, clock: Text
               ? ""
               : `, ${whenOf({ start: current.start, end: current.end, timeZone: null }, clock)}`
           }`,
+          ...(current.recurrence === "occurrence"
+            ? ["Only this occurrence will be changed; the rest of the series stays."]
+            : current.recurrence === "series"
+              ? ["This will change every occurrence in the series."]
+              : []),
         ]),
   ].map((line) => capText(line, 400));
 };

@@ -10,10 +10,12 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../../config.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { googleMail } from "./Google.ts";
 import { AvalonGatewayError } from "./McpGateway.ts";
 import { microsoftMail } from "./Microsoft.ts";
@@ -23,7 +25,7 @@ import type {
   MailSeriesInstances,
   OutgoingMail,
 } from "./MailProvider.ts";
-import { type Email, mailSize, prepareMail, sendCard, sendMail } from "./Sending.ts";
+import { type Email, mailSize, PreparedJson, prepareMail, sendCard, sendMail } from "./Sending.ts";
 
 const callCard = (toolDescription: string) =>
   sendCard({
@@ -1046,6 +1048,144 @@ describe("solo calendar safety invariants (H1, H2, H3, SF3, SF4)", () => {
           ),
         );
       }),
+  );
+
+  it.effect(
+    "calendar changes state repeating-series or occurrence scope, refuse cancelled events, and keep older Confirm cards working",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const prepareOnFile = (
+          event: MailCalendarEvent,
+          args: Readonly<Record<string, unknown>>,
+          preset: "google" | "microsoft" = "google",
+        ) =>
+          prepareMail({
+            fillFor: [],
+            provider: makeStub(event, [], undefined, preset),
+            http: {} as HttpClient.HttpClient,
+            token: Effect.succeed("tok"),
+            orgId: ORG,
+            account: ACCOUNT,
+            sendAs: [{ address: ACCOUNT, name: null, isDefault: true }],
+            tool: "calendar_save_event",
+            args,
+          });
+        const cardOf = (prepared: Parameters<typeof sendCard>[0]["prepared"]) =>
+          sendCard({
+            prepared,
+            clock: { zone: "UTC", locale: "en-US" },
+            service: "Calendar",
+            account: ACCOUNT,
+            tool: "calendar_save_event",
+          });
+        const encode = Schema.encodeEffect(PreparedJson);
+        const decode = Schema.decodeUnknownEffect(PreparedJson);
+        const withGuest = {
+          ...baseEvent,
+          summary: "Weekly Standup",
+          guests: [{ email: "client@acme.example", name: null, response: "accepted" }],
+        };
+        const update = {
+          eventId: "ev-1",
+          title: "Weekly Standup",
+          start: "2026-12-20T10:30:00Z",
+          end: "2026-12-20T11:00:00Z",
+        };
+
+        // Whole repeating series: both detail and send.body state every occurrence changes.
+        const series = yield* prepareOnFile({ ...withGuest, recurrence: "series" }, update);
+        assert.isFalse(series.solo);
+        const seriesCard = cardOf(yield* decode(yield* encode(series.prepared)));
+        assert.include(seriesCard.detail, "This will change every occurrence in the series.");
+        assert.include(seriesCard.send.body, "This will change every occurrence in the series.");
+
+        // Single date of a repeating series: both detail and send.body state only this occurrence changes.
+        const occurrence = yield* prepareOnFile({ ...withGuest, recurrence: "occurrence" }, update);
+        assert.isFalse(occurrence.solo);
+        const occurrenceCard = cardOf(yield* decode(yield* encode(occurrence.prepared)));
+        assert.include(
+          occurrenceCard.detail,
+          "Only this occurrence will be changed; the rest of the series stays.",
+        );
+        assert.include(
+          occurrenceCard.send.body,
+          "Only this occurrence will be changed; the rest of the series stays.",
+        );
+
+        // Non-repeating single event: no repeating-scope line.
+        const single = yield* prepareOnFile({ ...withGuest, recurrence: "single" }, update);
+        const singleCard = cardOf(single.prepared);
+        assert.notInclude(singleCard.detail, "occurrence");
+        assert.notInclude(singleCard.send.body, "series");
+
+        // Already-cancelled event (with or without guests, Google or Microsoft): refused before any card.
+        for (const preset of ["google", "microsoft"] as const) {
+          for (const event of [
+            { ...baseEvent, status: "cancelled" },
+            { ...withGuest, status: "cancelled" },
+          ]) {
+            const rejected = yield* prepareOnFile(event, update, preset).pipe(Effect.flip);
+            assert.strictEqual(rejected.reason, "protocol");
+            assert.strictEqual(
+              rejected.message,
+              "Avalon Flow couldn't check this event (it may be cancelled or gone), so nothing was changed. Check it in the calendar itself.",
+            );
+          }
+        }
+
+        // Legacy Confirm card saved in SQLite before `current.recurrence` existed still decodes, renders, and sends.
+        const legacyJson = JSON.stringify({
+          _tag: "event",
+          calendarId: "primary",
+          calendarName: null,
+          eventId: "ev-old",
+          current: {
+            title: "Old Meeting",
+            start: "2026-12-20T10:00:00Z",
+            end: "2026-12-20T11:00:00Z",
+          },
+          title: "Old Meeting (moved)",
+          start: "2026-12-20T12:00:00Z",
+          end: "2026-12-20T13:00:00Z",
+          timeZone: null,
+          location: null,
+          notes: null,
+          invitees: [],
+          revision: '"r1"',
+        });
+        const [stored] = yield* sql<{ readonly payload: string }>`SELECT ${legacyJson} AS payload`;
+        const legacy = yield* decode(stored!.payload);
+        const legacyCard = cardOf(legacy);
+        assert.include(legacyCard.send.body, "Currently: Old Meeting");
+        assert.notInclude(legacyCard.send.body, "occurrence");
+        let patched = 0;
+        const http = HttpClient.make((request) => {
+          patched += 1;
+          return Effect.succeed(
+            HttpClientResponse.fromWeb(request, Response.json({ id: "ev-old" })),
+          );
+        });
+        if (legacy._tag !== "event") return assert.fail("Expected event");
+        yield* sendMail(
+          googleMail,
+          http,
+          "tok",
+          legacy,
+          { account: ACCOUNT, addresses: [ACCOUNT] },
+          (request) => request,
+        );
+        assert.strictEqual(patched, 1);
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            makeMigratedSqliteLayer({ storage: "file" }),
+            ServerConfig.layerTest(process.cwd(), { prefix: "avalon-event-scope-" }).pipe(
+              Layer.provideMerge(NodeServices.layer),
+            ),
+          ),
+        ),
+      ),
   );
 });
 
