@@ -326,8 +326,6 @@ vi.mock("../../state/atom-registry", () => ({
 vi.mock("../../lib/clock", () => ({
   useNowMinuteMs: () => Date.parse("2026-12-05T15:00:00.000Z"),
 }));
-vi.mock("../../lib/attachmentDownload", () => ({ nativeViewerErrorMessage: () => "" }));
-vi.mock("../../native/NativeScrollViewMarker", () => ({ NativeScrollView: () => null }));
 vi.mock("../../components/ui/AppBar", () => ({
   AppBar: (props: Props) => (
     <header
@@ -511,6 +509,7 @@ vi.mock("expo-image", async () => {
     },
   };
 });
+vi.mock("expo-crypto", () => ({ randomUUID: () => "uuid" }));
 vi.mock("./components/AvalonScrollView", () => ({
   AvalonScrollView: ({ children }: Props) => <div>{children}</div>,
   useAvalonBottomInset: () => 0,
