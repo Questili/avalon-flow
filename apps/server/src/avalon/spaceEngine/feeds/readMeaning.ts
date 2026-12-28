@@ -231,8 +231,9 @@ const monthsNamed = (word: string) => {
 /** "Z", "UTC", "GMT+1" or "+05:30" after a time, in minutes. Any other name for a zone says too little. */
 const offsetIn = (text: string) => {
   const [found, name, sign, hours = "0", minutes = "0"] =
-    /^\s*\(?(Z|UTC|GMT)?(?:\s?([+−-])(\d{1,2})(?::?(\d{2}))?)?(?![\p{L}\p{N}.,])/iu.exec(text) ??
-    [];
+    /^\s*\(?(Z|UTC|GMT)?(?:\s?([+−-])(\d{1,2})(?::?(\d{2}))?)?(?![\p{L}\p{N}]|[.,:]\d)/iu.exec(
+      text,
+    ) ?? [];
   if (!found || (name === undefined && (sign === undefined || hours.length < 2 || minutes === "0")))
     return undefined;
   return (sign === undefined || sign === "+" ? 1 : -1) * (Number(hours) * 60 + Number(minutes));
