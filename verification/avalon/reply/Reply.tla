@@ -15,9 +15,9 @@ CONSTANTS Broken, Msgs, PerChat,
              \* reply/turnVoice.ts startedBy reads no person's act among them
 
 VARIABLES
-  ev,        \* avalon_events.state per message: none, queued, claimed, done, failed, expired
+  ev,        \* avalon_events.state per message: none, queued, steering (claimed but unheard), claimed (heard), done, failed, expired
   tries,     \* avalon_events.attempts (`n`), and whether it runs alone from now on (`alone`,
-             \* `_retryAlone`: a batch that failed and showed nothing is split)
+             \* `_retryAlone`: a failed silent batch is split, and an unheard steer runs alone)
   wake,      \* "idle" or "running": one running wake-up per lead (K034_PerLeadWakeups)
   covered,   \* this wake-up's reply already covers the message (the bridge's slot)
   replies,   \* answers over all wake-ups: a group of bubbles or a reaction counts once
@@ -83,11 +83,23 @@ TrigMsg(m) == m \in Triggers /\ trig
 QuietMsg(m) == m \in Quiet /\ ~TrigMsg(m)
 \* Held text no group has posted yet: what the flush at the run's end owes the chat.
 Pending == {m \in Msgs : held[m] /\ ~covered[m]}
-(* AvalonReplyBridge.flushReplies drops the slot a send-voice wake-up started with (`startingVoice`):
-   its text is journalled "Not sent". The variant posts it, as plain text did before the switch.
-   A failed run gets no nudge, so what it had written posts (`failed`), unless it had skipped. *)
-Dropped(end) == {m \in Msgs : TrigMsg(m) /\ voice = "send" /\ Broken # "trigger-text-posts"
-                              /\ (end # "failed" \/ letGo[m])}
+(* AvalonReplyBridge.flushReplies drops the slot a send-voice wake-up started with (`startingVoice`),
+   and any slot covered by a genuine silent skip (`no completed answer to retain`, notice or
+   quietAllowed): its text is journalled "Not sent". The variant posts trigger text, as plain text
+   did before the switch. A failed run gets no nudge, so what it had written posts (`failed`),
+   unless it had skipped. *)
+\* The old global cutoff also silenced a different slot heard after a skip.
+LostAfterSkip(m) == Broken = "skip-loses-later" /\ voice = "send" /\ ~TrigMsg(m) /\ held[m] /\ ~letGo[m]
+                    /\ (\E k \in Claimed : letGo[k])
+\* A queued delivery doesn't make a notice into a request. The broken lane treats
+\* a private draft as a finished answer when a question is on its way to the agent.
+Dispatched == Claimed \cup {m \in Msgs : ev[m] = "steering"}
+ReplyLane == IF Broken = "pending-leaks-draft" THEN Dispatched ELSE Claimed
+OwesWords == \E m \in ReplyLane : ~TrigMsg(m) /\ ~QuietMsg(m)
+Dropped(end) == {m \in Msgs : ~(letGo[m] /\ OwesWords /\ ReplyLane # Claimed)
+                             /\ ((TrigMsg(m) /\ voice = "send" /\ Broken # "trigger-text-posts"
+                               /\ (end # "failed" \/ letGo[m]))
+                             \/ ((QuietMsg(m) \/ TrigMsg(m)) /\ letGo[m]) \/ LostAfterSkip(m))}
 UnpostedAt(end) == Pending \ Dropped(end)
 Unposted == UnpostedAt(ended)
 \* AvalonEventQueue RUN_ATTEMPTS, scaled from four: a retry, then the last.
@@ -124,7 +136,9 @@ lasting == <<joins, moves, heldBack, toOld, demoted>>
 
 (* An event's new states. A settled event (done, failed, expired) is never claimed again, so its
    attempt count is never read again: it is cleared, which merges states that differ only there. *)
-Ev(e) == ev' = e /\ tries' = [m \in Msgs |-> IF e[m] \in {"queued", "claimed"} THEN tries[m] ELSE Fresh]
+Returned(m) == IF ev[m] = "steering" THEN [tries[m] EXCEPT !.alone = TRUE] ELSE tries[m]
+Ev(e) == ev' = e /\ tries' = [m \in Msgs |-> IF e[m] = "queued" THEN Returned(m)
+                               ELSE IF e[m] \in {"steering", "claimed"} THEN tries[m] ELSE Fresh]
 
 (* chat/AvalonChatService.ts sendClaimed → floor.open; lead/ChatWake.ts enqueues the wake event. *)
 PersonSends(m) ==
@@ -169,17 +183,25 @@ Claim ==
                       joins, moves, heldBack, toOld, demoted, held, ended, stopping, sent, nudges, pageOwed,
                       stopped, stopPosted, partial, twoRings, early, trig, plain>>
 
-(* AvalonEventQueue.steer: a message sent mid-turn joins the running wake-up with its own slot,
-   until the run ends: in the run (steer), or as a run the wake-up adopts (queue), whose end is
-   the wake-up's end (WakeupRunner follows it before it reads the terminal status). A message
-   sent after a Stop waits for a fresh wake-up here. The code at 85cc2bbd3c does not wait:
-   `queue.steer` and `steering.open` still take it until the runner sees the interrupted run end.
-   The variant lets it in, either way (`steer-after-stop`). *)
+(* Claim is not delivery. A send, skip, interruption or restart may win while the runner
+   prepares the prompt. No slot covers this message until the thread actually hears it. *)
 Steer(m) ==
   /\ ReplyStep
-  /\ wake = "running" /\ ended = "no" /\ ev[m] = "queued"
+  /\ wake = "running" /\ ended = "no" /\ ev[m] = "queued" /\ ~TrigMsg(m)
   /\ \A k \in Claimed \cup {m} : ~tries[k].alone
-  \* WakeupRunner.steer releases what it took once the audience changed or the turn was aborted.
+  \* WakeupRunner.steer releases what it took once the audience changed, the turn was aborted,
+  \* or a terminal send/skip receipt committed before bridge registration.
+  /\ ~joined /\ ~sent /\ (\A k \in Claimed : ~letGo[k])
+  /\ ~Stopping \/ Broken = "steer-after-stop"
+  /\ ev' = [ev EXCEPT ![m] = "steering"]
+  /\ UNCHANGED <<tries, wake, covered, replies, answered, promise, notes, fails, thought, nudged, lost,
+                 worked, floor, presence, restarts, retries, redone, shown, asked, twice, diagnostic,
+                 audience, turn, marks>>
+
+Hear(m) ==
+  /\ ReplyStep
+  /\ wake = "running" /\ ended = "no" /\ ev[m] = "steering"
+  \* A delivery already dispatched may arrive after an answer or a skip.
   /\ ~joined
   /\ ~Stopping \/ Broken = "steer-after-stop"
   /\ ev' = [ev EXCEPT ![m] = "claimed"]
@@ -212,18 +234,17 @@ LeadWrites ==
    holds the message and writes the receipt (`avalon_lead_tool_calls`, its request hash and steer
    cutoff), so a Stop committed first refuses it and a retry or a resumed bridge returns the same
    message (`storedSend`). A slot steered in after it posts as its own. A second, different send
-   is refused, so is one after avalon_skip, and the gate withholds one after a join. The model sends
-   before any other visible work (text may be held before it), or after the nudge; after a tool
+   is refused. A skip closes only its own slots. The gate withholds a send after a join. The model sends
+   before visible work, with a steer in flight, or after the nudge; after a tool
    call it is the same step, as is the send after making the page a `PageOwed` asked for. The
    variant lets a send through after the Stop committed. *)
-Sendable == {m \in Msgs : ~covered[m] /\ (ev[m] = "claimed" \/
+Sendable == {m \in Msgs : ~letGo[m] /\ ~covered[m] /\ (ev[m] = "claimed" \/
                (Broken = "send-after-stop" /\ Stopping /\ stopped[m] /\ ev[m] = "done"))}
 LeadSends ==
   /\ ReplyStep
   /\ wake = "running" /\ ended = "no" /\ ~joined /\ ~sent
-  /\ ~worked \/ nudges > 0 \/ pageOwed # {}
+  /\ ~worked \/ nudges > 0 \/ pageOwed # {} \/ (\E m \in Msgs : ev[m] = "steering")
   /\ ~Stopping \/ Broken = "send-after-stop"
-  /\ \A m \in Claimed : ~letGo[m]
   /\ Sendable # {}
   /\ replies' = [m \in Msgs |-> IF m \in Sendable THEN replies[m] + 1 ELSE replies[m]]
   /\ answered' = [m \in Msgs |-> answered[m] \/ m \in Sendable]
@@ -367,19 +388,23 @@ StopTooLate ==
 
 (* lead/mcp/handlers.ts avalon_skip → AvalonReplyBridge.skip: the agent ends its turn with nothing to
    send, its note kept in its journal only. Accepted when every message the wake-up claimed may go
-   unanswered (`quietAllowed`) or already has held text (`hasReplyText`), which still posts at the
+   unanswered (`quietAllowed`) or already has held text (`replyBoundary`), which still posts at the
    end; then `answered` counts the skip and `complete` asks no rescue. Refused ("someone here is
    waiting on your answer") it changes nothing: the turn goes on, and its reply posts as usual. The
    variant accepts it, and counts it as the answer, for a message owed words. *)
-(* On a trigger's slot in a send-voice turn it is always accepted, text held or not: nothing
-   posts (`dropText`). After an accepted send it changes nothing. While a send sent back for its
-   page waits (`PageOwed`) it is refused ("page owed"); the variant accepts it, and the kept text
-   is dropped with it. *)
-LetsGo(m) == ~covered[m] /\ (~held[m] \/ (TrigMsg(m) /\ voice = "send"))
+(* On a quiet or trigger slot it is accepted and persisted as a silent skip receipt, dropping
+   held text before and after the call (`no completed answer to retain`). After an accepted send it
+   changes nothing. After a person's Stop it is refused. While a send sent back for its page waits
+   (`PageOwed`) it is refused ("page owed"); the variant accepts it, and the kept text is dropped
+   with it. *)
+LetsGo(m) == ~covered[m] /\ (~held[m] \/ QuietMsg(m) \/ TrigMsg(m))
 Skip ==
   /\ ReplyStep
-  /\ wake = "running" /\ ended = "no" /\ ~sent
+  /\ wake = "running" /\ ended = "no" /\ ~sent /\ ~Stopping
   /\ pageOwed = {} \/ Broken = "skip-drops-page"
+  \* Exercise the old cutoff specifically when a dispatch is already in flight.
+  /\ Broken # "pending-leaks-draft" \/ (OwesWords /\ ReplyLane # Claimed /\ (\E m \in Claimed : held[m]))
+  /\ Broken # "skip-loses-later" \/ (\E m \in Msgs : ev[m] = "steering")
   /\ \E m \in Claimed : LetsGo(m) /\ ~letGo[m]
   /\ \A m \in Claimed : QuietMsg(m) \/ TrigMsg(m) \/ held[m] \/ covered[m]
                          \/ Broken = "skip-silences"
@@ -459,7 +484,7 @@ Owed == {m \in Claimed : ~covered[m]}
    and says nothing more: its person was told when it failed (the variant tells them again). A
    trigger's event is no one's ask and stays. Here the join advances the floor; one that keeps it
    leaves the asks waiting and those of the turn it aborted for `finish`, as `MadeMember` does. *)
-Asked(m) == ev[m] = "queued" /\ ~TrigMsg(m)
+Asked(m) == ev[m] \in {"queued", "steering"} /\ ~TrigMsg(m)
 Told(exp) == [m \in Msgs |->
   IF (m \in exp /\ Broken # "join-expires-silently"
         /\ ~(Broken = "join-drops-running-ask" /\ ev[m] = "claimed"))
@@ -553,26 +578,30 @@ ReplyHeldBack ==
    (WakeupRunner.finishWakeup gets no outcome). The flag stays in each event's stored data.
    `aborted-requeues-replied` requeues a replied one too (the code before `cb67994eb4`); so does
    `requeue-after-work`, whose early requeue after a posted reply this step now also undoes. *)
+\* Only confirmed steers join Claimed. Work done for another request cannot close an unheard one.
+Return(m) == IF ev[m] = "steering" THEN "queued" ELSE ev[m]
 Requeued == [m \in Msgs |-> IF m \in Claimed
                             THEN IF answered[m]
                                     /\ Broken \notin {"aborted-requeues-replied", "requeue-after-work"}
                                  THEN "done" ELSE "queued"
-                            ELSE ev[m]]
+                            ELSE Return(m)]
 
-Ended == [m \in Msgs |-> IF m \in Claimed THEN "done" ELSE ev[m]]
+Ended == [m \in Msgs |-> IF m \in Claimed \/ (Broken = "finish-unheard" /\ ev[m] = "steering"
+                            /\ worked /\ ~sent /\ (\A k \in Claimed : ~answered[k] /\ ~shown[k])) THEN "done" ELSE Return(m)]
 
 (* A turn cut off before its end (an audience abort, a shutdown, a run found interrupted) goes back
    to the queue as `queue` says, unless it had already done something running it again would do
    twice (`actedAlready`: a change on a connected service, a saved record, a worker started). Then
    `finish` ends it as a failed run that showed something: answered messages are done, the others
    failed with "stopped partway". `worked` covers more than that (a card, a relay), so a turn that
-   worked may do either. The variant queues it again. *)
+   worked may do either. Without the final transcript we cannot tell which dispatches it heard;
+   fail those with the rest rather than risk doing the work twice. The variant queues it again. *)
 CutOff(queue) ==
   \/ /\ Ev(queue) /\ UNCHANGED fails
      /\ redone' = (redone \/ (Broken = "acted-runs-again" /\ worked))
-  \/ /\ worked /\ Claimed # {} /\ Broken # "acted-runs-again"
-     /\ Ev([m \in Msgs |-> IF m \in Claimed THEN IF answered[m] THEN "done" ELSE "failed" ELSE ev[m]])
-     /\ fails' = [m \in Msgs |-> IF m \in Claimed /\ ~answered[m] THEN fails[m] + 1 ELSE fails[m]]
+  \/ /\ worked /\ Dispatched # {} /\ Broken # "acted-runs-again"
+     /\ Ev([m \in Msgs |-> IF m \in Dispatched THEN IF answered[m] THEN "done" ELSE "failed" ELSE ev[m]])
+     /\ fails' = [m \in Msgs |-> IF m \in Dispatched /\ ~answered[m] THEN fails[m] + 1 ELSE fails[m]]
      /\ UNCHANGED redone
 
 \* The flush is done: every held slot posted, or was withheld for the join and handled.
@@ -584,7 +613,7 @@ Flushed == Unposted = {} \/ (joined /\ (noticed \/ aborted))
    a chart or file, which stands. One an accepted avalon_skip let go is owed nothing (`answered`
    reads the skip). Events done (AvalonEventQueue.finish). settleLine clears the line. The variant
    ends without asking. *)
-Due == {m \in Owed : ~letGo[m] /\ ~TrigMsg(m)}
+Due == {m \in Owed : ~letGo[m] /\ ~TrigMsg(m) /\ ~LostAfterSkip(m)}
 
 (* AvalonReplyBridge.complete, a send-voice turn that ended with text after its last tool, no send and
    no avalon_skip: one queued follow-up in the same thread (`rescue(…, "nudge")`, NUDGE_PROMPT), whose
@@ -667,11 +696,13 @@ RunFails ==
   /\ wake = "running" /\ ended = "failed" /\ Flushed
   /\ IF aborted
        THEN CutOff(Requeued) /\ UNCHANGED <<notes, restarts>>
+     ELSE IF Claimed # {} /\ (\A m \in Claimed : letGo[m])
+       THEN Ev(Ended) /\ UNCHANGED <<fails, notes, redone, restarts>>
      ELSE IF worked
        THEN LET mark(m) == answered[m] /\ Broken # "partway-after-reply"
                 stranded == {m \in Claimed : ~mark(m)}
             IN /\ Ev([m \in Msgs |-> IF m \in Claimed THEN IF mark(m) THEN "done" ELSE "failed"
-                                         ELSE ev[m]])
+                                         ELSE Return(m)])
                /\ Tell(stranded)
                /\ notes' = [m \in Msgs |-> IF stranded = {} /\ m \in Claimed /\ promise = "open"
                                            THEN notes[m] + 1 ELSE notes[m]]
@@ -679,17 +710,17 @@ RunFails ==
      \* Several messages failed together and nothing shows whose fault it was: no try is spent,
      \* and each runs alone from now on.
      ELSE IF \E a, b \in Claimed : a # b
-       THEN /\ ev' = [m \in Msgs |-> IF m \in Claimed THEN "queued" ELSE ev[m]]
+       THEN /\ ev' = [m \in Msgs |-> IF m \in Claimed THEN "queued" ELSE Return(m)]
             /\ tries' = [m \in Msgs |-> IF m \in Claimed THEN [tries[m] EXCEPT !.alone = TRUE]
-                                        ELSE tries[m]]
+                                        ELSE Returned(m)]
             /\ UNCHANGED <<fails, notes, redone, restarts>>
        ELSE LET last == {m \in Claimed : tries[m].n + 1 >= StartAttempts}
             IN /\ ev' = [m \in Msgs |-> IF m \in last THEN "failed"
-                                        ELSE IF m \in Claimed THEN "queued" ELSE ev[m]]
+                                        ELSE IF m \in Claimed THEN "queued" ELSE Return(m)]
                \* The try is counted; an event that failed for good is settled, as in `Ev`.
                /\ tries' = [m \in Msgs |-> IF m \in last THEN Fresh
                                            ELSE IF m \in Claimed THEN [tries[m] EXCEPT !.n = @ + 1]
-                                           ELSE tries[m]]
+                                           ELSE Returned(m)]
                /\ Tell(last)
                /\ UNCHANGED <<notes, redone>>
   /\ wake' = "idle"
@@ -741,18 +772,18 @@ Restart ==
   /\ restarts < 1 /\ (Wide \/ retries = 0) /\ wake = "running"
   /\ restarts' = restarts + 1
   /\ \/ /\ CutOff([m \in Msgs |-> IF m \in Claimed
-                                 THEN IF answered[m] /\ Broken # "requeue-replied" THEN "done"
+                                 THEN IF (answered[m] \/ letGo[m]) /\ Broken # "requeue-replied" THEN "done"
                                       ELSE "queued"
-                                 ELSE ev[m]])
+                                 ELSE Return(m)])
         /\ wake' = "idle" /\ presence' = "off"
         /\ TurnOver
      \/ /\ ended = "no" /\ ~aborted /\ ~Stopping
-        \* A provider run still has a record but recovery finds it interrupted. Already replied
-        \* messages are done, and a machine event may still finish without a reply.
+        \* A provider run still has a record but recovery finds it interrupted. Already replied or
+        \* silent-skipped messages are done, and a machine event may still finish without a reply.
         /\ CutOff([m \in Msgs |-> IF m \in Claimed
-                                THEN IF answered[m] \/ TrigMsg(m) \/ Broken = "restart-drops-message"
+                                THEN IF answered[m] \/ letGo[m] \/ TrigMsg(m) \/ Broken = "restart-drops-message"
                                      THEN "done" ELSE "queued"
-                                ELSE ev[m]])
+                                ELSE Return(m)])
         /\ wake' = "idle" /\ presence' = "off"
         /\ TurnOver
      \/ /\ ended # "no"
@@ -1014,7 +1045,7 @@ SessionOnlyToEntitled ==
 
 Init == ReplyInit /\ session \in {ReplyBranch, SessionInit}
 Next ==
-  \/ \E m \in Msgs : PersonSends(m) \/ TriggerFires(m) \/ Steer(m) \/ PersonRetries(m)
+  \/ \E m \in Msgs : PersonSends(m) \/ TriggerFires(m) \/ Steer(m) \/ Hear(m) \/ PersonRetries(m)
   \/ Claim \/ LeadWrites \/ LeadSends \/ LeadRepeats \/ LeadShows \/ LeadKeepsPromise \/ LeadThinks
   \/ PageOwed
   \/ LeadNudgesAsker \/ LeadWorks \/ TerminalDiagnostic
@@ -1032,6 +1063,7 @@ Spec == Init /\ [][Next]_vars /\ Fair
 
 ------------------------------------------------------------------------------------------------
 \* One reply group or one plain line per message: a group of bubbles counts once.
+SkippedDraftPrivate == \A m \in Msgs : held[m] /\ letGo[m] => replies[m] = 0
 NeverTwo == \A m \in Msgs : replies[m] + fails[m] <= 1
 \* The one exception to a single answer: a short line naming what the reply promised and a later
 \* failure left undone, at most once, and only after a reply.
