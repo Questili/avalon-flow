@@ -643,14 +643,22 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     }
   }
 
-  for (const { of, rows: naming, values } of newLinks.values()) {
+  for (const { of, rows: naming, values, name: called } of newLinks.values()) {
     if (!of.fields.some((one) => one.kind === "currency")) continue;
     const name = inSide(of.field, "currency");
-    const [at, raw = ""] =
-      naming.map((one) => [one, textOf(one, name).toUpperCase()] as const).find(([, one]) => one) ??
-      [];
-    if (at !== undefined && !isCurrency(raw)) refuse(at, name, raw, NO_CURRENCY);
-    else values.currency = raw || asked || home;
+    let first: { row: number; raw: string } | undefined;
+    for (const at of naming) {
+      const raw = textOf(at, name).toUpperCase();
+      if (!raw) continue;
+      if (!isCurrency(raw)) refuse(at, name, raw, NO_CURRENCY);
+      else if (!first) first = { row: at.row, raw };
+      else if (raw !== first.raw)
+        refuse(at, name, raw, {
+          say: `Row ${first.row} says "${first.raw}" for ${called}.`,
+          fits: [first.raw],
+        });
+    }
+    values.currency = first?.raw ?? asked ?? home;
   }
 
   // Which currency each amount is kept in, wherever the definition says it comes from.

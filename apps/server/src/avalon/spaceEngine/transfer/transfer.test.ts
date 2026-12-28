@@ -2060,4 +2060,26 @@ describe("SpaceTransfer", () => {
       );
     }).pipe(Effect.provide(testLayer)),
   );
+
+  it.effect("checks every row that gives the currency of a new linked record", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      for (const currency of ["EUR", "ZZZ", "usd"]) {
+        const rows = [
+          "Name\tDepot\tDepot currency\tFloat",
+          "A1\tTreasury\tUSD\t100",
+          `A2\tTreasury\t${currency}\t200`,
+        ].join("\n");
+        const checked = yield* checkPaste("rhea", "shelf", "bins", rows, {
+          mapping: { columns: ["name", "depot", "depot.currency", "float"], adds: ["depot"] },
+        });
+        assert.strictEqual(checked.ready, currency === "usd");
+        if (currency === "usd") continue;
+        assert.strictEqual(checked.problems.length, 1);
+        assert.deepInclude(checked.problems[0]!, { row: 2, value: currency });
+        if (currency === "EUR")
+          assert.strictEqual(checked.problems[0]!.say, 'Row 1 says "USD" for Treasury.');
+      }
+    }).pipe(Effect.provide(testLayer)),
+  );
 });
