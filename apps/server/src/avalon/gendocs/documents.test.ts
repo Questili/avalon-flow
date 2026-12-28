@@ -602,6 +602,16 @@ describe("files the agent makes", () => {
         [shotFile?.name, shotFile?.mimeType],
         ["phone-390-save-alert.png", "image/png"],
       );
+      yield* sql`UPDATE avalon_docs SET state = 'dropped' WHERE record_id = ${doc.recordId}`;
+      const remake = { ...note, sourceEventId: yield* turn(4, "Make the welcome note again.") };
+      const remade = yield* AgentFiles.fileDocument(scope, remake);
+      assert.notStrictEqual(remade.documents[0]!.key, doc.key);
+      assert.strictEqual(remade.documents[0]!.version, 1);
+      assert.deepStrictEqual(
+        (yield* AgentFiles.fileDocument(scope, remake)).documents,
+        remade.documents,
+      );
+      assert.lengthOf(yield* Docs.history(orgId, doc.recordId, { limit: 10 }), 1);
     }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 
