@@ -395,12 +395,12 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
     const giverOf = (fact: Fact) =>
       (fact._tag === "record" && fact.by !== undefined ? names.get(fact.by) : undefined) ??
       "Someone";
-    const behind = new Map<string, string>();
+    const behind = new Map<string, ReadonlyArray<string>>();
     for (const { personId, open } of told)
       for (const { fact } of open)
         if (fact._tag === "figure") {
-          const names = yield* behindFigure(deps.store, orgId, company, personId, fact.ask.name);
-          if (names !== undefined) behind.set(`${personId} ${fact.ask.name}`, names);
+          const ids = yield* behindFigure(deps.store, orgId, company, personId, fact.ask.name);
+          if (ids !== undefined) behind.set(`${personId} ${fact.ask.name}`, ids);
         }
     const zone = yield* ownerZone(orgId);
     const zones = new Map(
@@ -456,8 +456,11 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
               id: `${id}${fireKey}`,
               about: `${triggerId}:figure`,
               title: figureLabel(company.c, fact.ask.name),
+              records: behind.get(`${personId} ${fact.ask.name}`) ?? [],
               line: lineOf(
-                `${spaceName} · ${behind.get(`${personId} ${fact.ask.name}`) ?? figureSays(company, fact)}`,
+                behind.get(`${personId} ${fact.ask.name}`)?.length === fact.value && fact.value > 0
+                  ? spaceName
+                  : `${spaceName} · ${figureSays(company, fact)}`,
               ),
               figure: fact.ask,
               to: { _tag: "space", space: trigger.space },
