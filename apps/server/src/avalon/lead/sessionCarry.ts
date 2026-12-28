@@ -134,7 +134,8 @@ export function decideCarry(facts: CarryFacts) {
                                   ? "members"
                                   : facts.paused
                                     ? "paused"
-                                    : facts.sameStanding === false && !facts.summaryAvailable
+                                    : facts.sameStanding === false &&
+                                        (facts.confined || !facts.summaryAvailable)
                                       ? "standing"
                                       : facts.missed
                                         ? "missed"
