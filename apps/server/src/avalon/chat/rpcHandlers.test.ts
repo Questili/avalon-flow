@@ -2021,7 +2021,12 @@ it.effect("creates agents over RPC for owners and current Agents holders", () =>
     );
     assert.isUndefined((yield* client["avalon.lead.restore"](target)).retired);
     yield* sql`INSERT INTO avalon_handovers VALUES (${person.orgId}, ${memberId}, 'agents', '', ${person.personId}, 0)`;
-    const create = member["avalon.lead.create"]({ ...input, name: "Dispatch", domain: "dispatch" });
+    assert.deepStrictEqual((yield* member["avalon.agents.defaults"](org)).model, claude);
+    const create = member["avalon.lead.create"]({
+      ...noModel,
+      name: "Dispatch",
+      domain: "dispatch",
+    });
     const made = yield* create;
     assert.strictEqual(made.createdByPersonId, memberId);
     const mine = (yield* member["avalon.leads.list"](org)).leads.find(
@@ -2050,7 +2055,9 @@ it.effect("creates agents over RPC for owners and current Agents holders", () =>
       Effect.flip(member["avalon.lead.restore"](agent)),
     ])
       assert.strictEqual((yield* operation)._tag, "EnvironmentAuthorizationError");
-  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
+  }).pipe(
+    Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })))),
+  ),
 );
 
 it.effect(

@@ -17,6 +17,7 @@ import {
   avalonLeadSaveProblem,
   avalonLeadCreateModel,
   avalonLeadFormModel,
+  avalonLeadInheritedModel,
   AVALON_AGENTS_COPY,
 } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
 import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
@@ -49,7 +50,7 @@ import { Label } from "../components/ui/label";
 import { Spinner } from "../components/ui/spinner";
 import { Textarea } from "../components/ui/textarea";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { useEnvironmentScope } from "../state/session";
+import { environmentSession, useEnvironmentScope } from "../state/session";
 import { useAtomCommand } from "../state/use-atom-command";
 import { avalonClient, refreshAvalonAgents } from "./avalonClient";
 import { useAvalonFormDiscard } from "./AvalonFormDiscard";
@@ -86,23 +87,22 @@ function AvalonLeadDialog(props: { readonly target: AvalonLeadFormTarget }) {
   const [initial] = useState(() =>
     lead === null ? { name: "", area: "", charter: "", intro: "" } : avalonLeadDraftOf(lead),
   );
-  // The org's first agent picks the model; the host gives every later one the same.
   const leads = useAtomValue(avalonClient.leads({ environmentId, input: { orgId } }));
-  const firstAgent =
-    lead === null &&
-    AsyncResult.isSuccess(leads) &&
-    leads.value.leads.every((held) => held.retired !== undefined);
-  const loadingLeads = lead === null && AsyncResult.isInitial(leads);
+  const defaults = useAtomValue(avalonClient.agentDefaults({ environmentId, input: { orgId } }));
+  const companyDefault = Option.getOrNull(AsyncResult.value(defaults))?.model;
+  const loadingDefaults = lead === null && AsyncResult.isInitial(defaults);
   const { offered, withMediumEffort, checking } = useAvalonAgentModels(environmentId);
-  const companyDefault = Option.getOrNull(
-    AsyncResult.value(
-      useAtomValue(avalonClient.agentDefaults({ environmentId, input: { orgId } })),
-    ),
-  )?.model;
   const [pickedModel, setPickedModel] = useState<ModelSelection | null>(null);
   const preferred = pickedModel ?? companyDefault;
   const model = avalonLeadFormModel(offered, preferred, withMediumEffort);
-  const waiting = loadingLeads || (lead === null && model === null && checking);
+  const inherited = avalonLeadInheritedModel(
+    Option.getOrNull(
+      AsyncResult.value(useAtomValue(environmentSession.sessionStateAtom(environmentId))),
+    ),
+    companyDefault,
+  );
+  const missingModel = lead === null && model === null && inherited === null;
+  const waiting = loadingDefaults || (missingModel && checking);
   const noModel = avalonLeadNoModel(useEnvironmentScope(environmentId, AuthProvidersManageScope));
   const [character, setCharacter] = useState(draft?.character ?? "");
   const [writeForMe, setWriteForMe] = useState(draft?.writeForMe ?? false);
@@ -128,9 +128,9 @@ function AvalonLeadDialog(props: { readonly target: AvalonLeadFormTarget }) {
     closeLeadForm,
   );
   const areaInvalid = area.trim() !== "" && avalonDomainSlug(area) === null;
-  const canSave = checked.ok && !busy && !loadingLeads && !(lead === null && model === null);
+  const canSave = checked.ok && !busy && !loadingDefaults && !missingModel;
   const createModel = avalonLeadCreateModel({
-    firstAgent,
+    firstAgent: companyDefault == null,
     picked: pickedModel !== null,
     model,
     hostDefault: companyDefault,
@@ -234,7 +234,7 @@ function AvalonLeadDialog(props: { readonly target: AvalonLeadFormTarget }) {
             <div className="flex flex-col gap-3">
               {waiting ? (
                 <Spinner size="md" />
-              ) : lead === null && model === null ? (
+              ) : missingModel ? (
                 <Alert variant="info">
                   <AlertDescription>
                     {m(noModel.detail)}
@@ -307,7 +307,12 @@ function AvalonLeadDialog(props: { readonly target: AvalonLeadFormTarget }) {
                   </p>
                 ) : null}
               </div>
-              {lead === null && !loadingLeads && model !== null ? (
+              {lead === null && model === null && inherited !== null ? (
+                <div className="flex flex-col gap-1">
+                  <span className="text-sm font-medium">{AVALON_LEAD_MODELS.title}</span>
+                  <span className="text-sm text-muted-foreground wrap-anywhere">{inherited}</span>
+                </div>
+              ) : lead === null && !loadingDefaults && model !== null ? (
                 <fieldset className="flex flex-col gap-1.5">
                   <legend className="mb-1 text-sm font-medium">{AVALON_LEAD_MODELS.title}</legend>
                   <AvalonAgentModelPicker
