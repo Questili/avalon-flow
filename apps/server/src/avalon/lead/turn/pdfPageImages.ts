@@ -34,6 +34,8 @@ export const PDF_PAGE_IMAGES = {
   imagePixels: 40_000_000,
   /** Hard wall-clock cap per PDF so a pathological file cannot hang a turn or the server thread. */
   renderTimeoutMs: 30_000,
+  /** Resident memory cap for the page drawer child; 600 dpi A4 scans peak under 900 MB. */
+  residentMb: 1024,
 };
 
 const MAX_WORKER_STDOUT_BYTES = PDF_PAGE_IMAGES.bytesPerTurn + 2 * 1024 * 1024;
@@ -46,6 +48,7 @@ export type RenderedPages = {
 };
 export type RenderPdfPagesOptions = {
   readonly timeoutMs?: number;
+  readonly maxResidentKib?: number;
 };
 
 export type PdfPageWorkerOutcome =
@@ -121,12 +124,15 @@ export const renderPdfPages = Effect.fn("AvalonTurnContent.renderPdfPages")(func
       SystemRoot: environment.SystemRoot,
       windir: environment.windir,
       ELECTRON_RUN_AS_NODE: "1",
+      // pdf.js loads a native canvas whose Tokio pool otherwise grows with the machine.
+      TOKIO_WORKER_THREADS: "2",
     },
     stdin: bytes,
     timeoutMs,
     deadlineWinsUntilClose: true,
     maxStdout: MAX_WORKER_STDOUT_BYTES,
     maxStderr: 0,
+    maxResidentKib: options?.maxResidentKib ?? PDF_PAGE_IMAGES.residentMb * 1024,
   });
   if (run._tag !== "exited" || run.code !== 0) return undefined;
   const outcome = yield* Effect.try({
