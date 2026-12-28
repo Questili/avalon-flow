@@ -23,7 +23,7 @@ import {
   avalonEngineTime,
   avalonEngineToday,
 } from "./cells.ts";
-import { AVALON_ENGINE_COPY as COPY } from "./copy.ts";
+import { AVALON_ENGINE_COPY as COPY, avalonPeriodLabel } from "./copy.ts";
 import type {
   AvalonActionsLook,
   AvalonBarsLook,
@@ -827,13 +827,15 @@ export function avalonFigureLook(
   const text = avalonCellText(type, figure.value, context);
   const amounts = avalonAmountTexts(figure.value, context);
   // Split by month and drawn as one number, it is the sum of all of them.
-  const partly = figure.partly ? resolver(context)(COPY.someHidden) : null;
+  const m = resolver(context);
+  const period = avalonPeriodLabel(figure.period, m);
+  const partly = figure.partly ? m(COPY.someHidden) : null;
   return {
     name: figure.name,
     label: figure.label,
     text,
     each: amounts.length > 0 ? amounts : text === null ? [] : [text],
-    period: figure.period ?? null,
+    period,
     partly,
     from: figure.from ?? null,
     late: figure.late === true,
@@ -841,10 +843,10 @@ export function avalonFigureLook(
     spoken: [
       figure.from,
       figure.label,
-      figure.period,
-      text ?? resolver(context)(COPY.none),
+      period ?? undefined,
+      text ?? m(COPY.none),
       partly ?? undefined,
-      figure.late ? resolver(context)(COPY.late) : undefined,
+      figure.late ? m(COPY.late) : undefined,
     ]
       .filter((one) => one !== undefined)
       .join(", "),

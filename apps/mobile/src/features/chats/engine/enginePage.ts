@@ -421,14 +421,16 @@ const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 export function engineCharts(
   block: Extract<AvalonEngineBlockView, { readonly _tag: "bars" }>,
   labelOf: (key: string) => string,
+  periodOf?: (period: string) => string,
 ): ReadonlyArray<AvalonChartSpec> {
   return block.series.flatMap((figure): ReadonlyArray<AvalonChartSpec> => {
     const parts = figure.parts ?? [];
     if (parts.length === 0) return [];
     const months = parts.every((part) => MONTH.test(part.key));
+    const period = figure.period && periodOf ? periodOf(figure.period) : figure.period;
     const shared = {
       chart: "bar" as const,
-      caption: figure.period ?? null,
+      caption: period ?? null,
       labelType: months ? ("month" as const) : ("category" as const),
       labels: parts.map((part) => (months ? part.key : labelOf(part.key))),
       comparison: null,

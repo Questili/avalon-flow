@@ -7,6 +7,7 @@ import type {
   AvalonPageLook,
   AvalonRecordLook,
 } from "@t3tools/client-runtime/avalon/engine/lookTypes";
+import { avalonPeriodLabel } from "@t3tools/client-runtime/avalon/engine/copy";
 import { avalonDetailsCopy } from "@t3tools/client-runtime/avalon/engine/spaceLook";
 import {
   avalonChartProblem,
@@ -95,11 +96,16 @@ export function EngineBars(props: {
   readonly block: Extract<AvalonEngineBlockView, { readonly _tag: "bars" }>;
   readonly look: AvalonBarsLook;
 }) {
+  const m = useMessages();
   const { block, look } = props;
   const labels = new Map(
     look.series.flatMap((one) => one.bars.map((bar) => [bar.key, bar.label] as const)),
   );
-  const charts = engineCharts(block, (key) => labels.get(key) ?? key);
+  const charts = engineCharts(
+    block,
+    (key) => labels.get(key) ?? key,
+    (period) => avalonPeriodLabel(period, m) ?? period,
+  );
   const drawable = charts.every((chart) => avalonChartProblem(chart) === null);
   return (
     <ListSection title={block.label}>

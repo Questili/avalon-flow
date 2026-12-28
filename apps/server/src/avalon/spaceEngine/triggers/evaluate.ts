@@ -1,8 +1,8 @@
 import { formatAvalonMoney, type AvalonEngineTriggerPeriod } from "@t3tools/contracts";
 
 import { cutLine, oneLine } from "../../text.ts";
-import { addDate, nextMonth } from "../engine.ts";
 import type { C } from "../lang.ts";
+import { periodSpan } from "../periods.ts";
 import { kindWords, readable, stageLabel } from "../service/words.ts";
 import type { Raw } from "../types.ts";
 
@@ -10,25 +10,8 @@ import type { Raw } from "../types.ts";
 export const periodRange = (
   today: string,
   period: AvalonEngineTriggerPeriod | undefined,
-): { readonly from?: string; readonly before?: string } => {
-  if (period === undefined) return {};
-  switch (period) {
-    case "today":
-      return { from: today, before: addDate(today, 1, "days") ?? today };
-    case "this_month":
-      return { from: `${today.slice(0, 7)}-01`, before: `${nextMonth(today.slice(0, 7))}-01` };
-    case "last_month": {
-      const [year, month] = today.split("-").map(Number) as [number, number];
-      const last = month === 1 ? `${year - 1}-12` : `${year}-${String(month - 1).padStart(2, "0")}`;
-      return { from: `${last}-01`, before: `${today.slice(0, 7)}-01` };
-    }
-    case "this_year":
-      return {
-        from: `${today.slice(0, 4)}-01-01`,
-        before: `${Number(today.slice(0, 4)) + 1}-01-01`,
-      };
-  }
-};
+): { readonly from?: string; readonly before?: string } =>
+  period === undefined ? {} : (periodSpan(period, today) ?? {});
 
 /** Full compiled figure key ("space__figure") from either "space.figure" or "figure". */
 export const figureKeyOf = (space: string, figure: string) =>
