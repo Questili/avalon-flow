@@ -60,6 +60,7 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
     ["ad01c801dabc485a", null],
   ],
   overview: [
+    ["d85d167946b8a137", msg("Payments in now lists and totals only money received.")],
     [
       "44642cb7c9ffa967",
       msg("What you received now counts other income too, such as a gift, a grant or a salary."),

@@ -2490,3 +2490,66 @@ it.effect("something said to be paid is saved with its payment, or not at all", 
     assert.include(lamp?.cells, { supplier: idOf(both, "v"), paid: 0, to_pay: 90_000 });
   }).pipe(Effect.provide(STORES.database)),
 );
+
+it.effect("Money's Payments in only lists and totals money received", () =>
+  Effect.gen(function* () {
+    const { client } = yield* seed;
+    const engine = yield* SpaceEngine.SpaceEngine;
+    yield* act("rhea", [
+      {
+        do: "add",
+        kind: "advances",
+        as: "adv",
+        with: { client, amount: 20_000, paid_on: "2026-12-01" },
+      },
+      {
+        do: "add",
+        kind: "invoices",
+        as: "inv",
+        with: { what: "Menu", client, typed_total: 150_000, tax_percent: 0 },
+      },
+      { do: "move", id: "$inv", by: "issue", with: { issued: "2026-12-01" } },
+      {
+        do: "add",
+        kind: "payments",
+        with: { invoice: "$inv", how: "money received", amount: 100_000, paid_on: "2026-12-10" },
+      },
+      {
+        do: "add",
+        kind: "payments",
+        with: { invoice: "$inv", how: "tax withheld", amount: 10_000, paid_on: "2026-12-10" },
+      },
+      {
+        do: "add",
+        kind: "payments",
+        with: {
+          invoice: "$inv",
+          how: "from advance",
+          advance: "$adv",
+          amount: 20_000,
+          paid_on: "2026-12-11",
+        },
+      },
+      {
+        do: "add",
+        kind: "payments",
+        with: { invoice: "$inv", how: "refund", amount: 5_000, paid_on: "2026-12-12" },
+      },
+    ]);
+    const list = yield* engine.list(as("rhea"), {
+      orgId,
+      space: "overview",
+      screen: "home",
+      block: "home.recent_in",
+    });
+    assert.strictEqual(list.count, 1);
+    assert.deepEqual(list.total, {
+      _tag: "money",
+      amounts: [{ minor: 100_000, currency: "INR" }],
+    });
+    assert.deepEqual(
+      list.rows.map((row) => row.cells.how),
+      ["money received"],
+    );
+  }).pipe(Effect.provide(STORES.database)),
+);
