@@ -1722,6 +1722,22 @@ describe("statement files", () => {
         );
       }
     });
+    it("never checks a three-place statement at a thousand times its value", async () => {
+      const file = (start: string, end: string) =>
+        text(
+          `Currency: TND\nOpening Balance;${start}\nDate;Description;Credit;Balance\n2026-12-14;Elm;20,125;${end}`,
+        );
+      const unclear = await readStatementFile(file("100,000", "120,125"));
+      assert.strictEqual(unclear._tag, "unreadable");
+      for (const [start, end] of [
+        ["0,500", "20,625"],
+        ["1.200,000", "1.220,125"],
+      ] as const) {
+        const { statement } = await read(file(start, end));
+        assert.strictEqual(statement.rows[0]?.amountMinor, 20125);
+        assert.strictEqual(statement.check.status, "adds_up");
+      }
+    });
     it("names the selected statement and every other populated sheet, not empty tabs", async () => {
       const file = xlsxSheets([
         [["Cover"]],
@@ -1756,6 +1772,19 @@ describe("statement files", () => {
       };
     };
 
+    it("keeps trailing signs on balances and all groups of a foreign price", async () => {
+      const { statement } = await read(
+        eur(
+          "Opening Balance: (1 000,00)",
+          "Date;Description;Amount;Balance",
+          "2026-12-14;Oak USD 1.234,56 14/12/2026;200,00-;1 200,00-",
+          "Closing Balance: 1 200,00-",
+        ),
+      );
+      assert.deepStrictEqual([statement.openingMinor, statement.closingMinor], [-100000, -120000]);
+      assert.deepStrictEqual(statement.rows[0]?.foreign, { currency: "USD", amountMinor: 123456 });
+      assert.strictEqual(statement.check.status, "adds_up");
+    });
     it("reads a decimal comma as cents, balances included", async () => {
       assert.deepStrictEqual(await outcome(forward("100,00;88,00", "12,00")), {
         amounts: [1_200],

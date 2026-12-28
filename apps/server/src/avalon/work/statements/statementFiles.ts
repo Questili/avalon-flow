@@ -159,9 +159,6 @@ const statementLines = async (
 };
 
 const TAB_ROWS = 40;
-// Numeric spreadsheet cells are stored with a point, even in a workbook with comma-decimal text.
-const asPrinted = (cell: Cell, value: string, mark?: "." | ",") =>
-  mark === "," && cell.serial !== undefined ? value.replace(".", ",") : value;
 const rowsOf = async (tab: Tab) => {
   const table = sheetRows(
     (await tab.read()).map((line) =>
@@ -311,7 +308,7 @@ export const readStatementFile = async (
   });
   if (!Array.isArray(read)) return read as Failure;
   const pageLines = format === "pdf" ? (read as ReadonlyArray<ReadonlyArray<Line>>) : undefined;
-  const raw =
+  const lines =
     pageLines === undefined
       ? (read as ReadonlyArray<Line>)
       : pageLines.flatMap((page, i) => {
@@ -327,16 +324,6 @@ export const readStatementFile = async (
             ? page.slice(start)
             : page;
         });
-  const lines =
-    options.decimalMark === "," && (format === "xlsx" || format === "xls")
-      ? raw.map((line) =>
-          line.map((cell) =>
-            cell.serial === undefined
-              ? cell
-              : { ...cell, text: asPrinted(cell, cell.text, options.decimalMark) },
-          ),
-        )
-      : raw;
   const { own } = options;
   const header = findHeader(lines);
   const head = lines.slice(0, header?.at).map(lineText).join("\n");

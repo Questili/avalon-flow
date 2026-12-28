@@ -2,7 +2,9 @@ import * as Schema from "effect/Schema";
 
 import {
   AVALON_CURRENCY_CODES,
+  AVALON_FIGURE,
   AVALON_MONEY_MARK,
+  AVALON_MONEY_WORD,
   avalonWrittenWith,
   avalonFigure,
   avalonScaleMinor,
@@ -342,7 +344,7 @@ const AMBIGUOUS: ReadonlyArray<readonly [RegExp, ReadonlyArray<string>]> = [
 ];
 const LABELLED = /\bcurrency(?:\s+code)?\s*[:-]?\s*([A-Za-z]{3})\b/gi;
 const NAMED =
-  /\((?:in\s+)?([A-Z]{3})\)|\bin\s+([A-Z]{3})\b|\b([A-Z]{3})\s+[-(]?\d[\d,]*\.\d|\d\.\d+\)?\s+([A-Z]{3})\b/g;
+  /\((?:in\s+)?([A-Z]{3})\)|\bin\s+([A-Z]{3})\b|\b([A-Z]{3})\s+[-(]?\d|\d\)?\s+([A-Z]{3})\b/g;
 const SUMMARY = /opening|closing|balance|total|summary/i;
 export type CurrencyRead =
   | {
@@ -418,8 +420,41 @@ const PERIOD = new RegExp(
   String.raw`(?:from|period|statement\s+(?:for|of)?)\s*:?\s*${DATE_TEXT}\s*(?:to|-|–|till|until)\s*:?\s*${DATE_TEXT}`,
   "i",
 );
-const FOREIGN =
-  /\b(USD|EUR|GBP|SGD|AED|AUD|CAD|JPY|CHF|HKD|NZD|SEK|THB|MYR|CNY|ZAR|SAR|QAR)\s?([\d,]+(?:\.\d{1,2})?)\b|\b([\d,]+\.\d{2})\s?(USD|EUR|GBP|SGD|AED|AUD|CAD|JPY|CHF|HKD|NZD|SEK|THB|MYR|CNY|ZAR|SAR|QAR)\b/;
+const moneyWord = new RegExp(`^${AVALON_MONEY_WORD}$`, "u");
+const foreignCodes = [...AVALON_CURRENCY_CODES].filter((code) => moneyWord.test(code)).join("|");
+// Spaces in prose also separate dates, terminal numbers and neighbouring balances.
+const figuresIn = (amounts: ReadonlyArray<string>, lines: ReadonlyArray<Line>) => {
+  const group = /\b\d{1,3}\p{Zs}\d{3}\b/u;
+  const spaced =
+    amounts.some((text) => group.test(text)) ||
+    lines.filter((line) => SUMMARY.test(lineText(line)) && group.test(lineText(line))).length > 1;
+  const price = String.raw`(?:\d{1,3}(?:\p{Zs}\d{3})+(?:[.,]\d{1,3})${spaced ? "?" : ""}|\d(?:[\d.,٫٬'’_]*\d)?)`;
+  const foreign = new RegExp(
+    String.raw`\b(${foreignCodes})\s?(${price})\b|\b(${price})\s?(${foreignCodes})\b`,
+    "gu",
+  );
+  return { price, foreign };
+};
+const foreignIn = (description: string, billed: string, foreign: RegExp) => {
+  for (const [, before, after, prior, end] of description.matchAll(foreign)) {
+    const currency = (before ?? end)!;
+    if (currency === billed) continue;
+    const digits = currencyDigits(currency);
+    const token = (after ?? prior)!;
+    const figure = avalonFigure(token, {
+      decimalMark: digits === 0 && token.includes(".") ? "," : undefined,
+    });
+    // Keep familiar whole prices, but don't turn a new code such as "STN 1234" into a price.
+    const whole =
+      before &&
+      /^(USD|EUR|GBP|SGD|AED|AUD|CAD|JPY|CHF|HKD|NZD|SEK|THB|MYR|CNY|ZAR|SAR|QAR)$/.test(currency);
+    if (!figure || (digits && figure.fraction.length !== digits && !(whole && !figure.fraction)))
+      continue;
+    const amount = avalonScaleMinor(figure.whole, figure.fraction, digits);
+    if ("minor" in amount) return { currency, amountMinor: amount.minor };
+  }
+  return null;
+};
 
 export const lineText = (line: Line) => line.map((cell) => cell.text.trim()).join(" ");
 
@@ -688,6 +723,8 @@ const joined = (cells: ReadonlyArray<Cell> | undefined) =>
     .join(" ")
     .replace(/\s+/g, " ")
     .trim();
+const typed = (cell: Cell, tidy: (text: string) => string) =>
+  cell.serial === undefined ? tidy(cell.text) : cell.text;
 const firstAmount = (
   cells: ReadonlyArray<Cell> | undefined,
   digits: number,
@@ -695,7 +732,7 @@ const firstAmount = (
   tidy: (text: string) => string = (text) => text,
 ) => {
   for (const cell of cells ?? []) {
-    const amount = parseAmount(tidy(cell.text), digits, kind);
+    const amount = parseAmount(typed(cell, tidy), digits, kind);
     if (amount !== undefined) return amount;
   }
   return undefined;
@@ -715,6 +752,20 @@ const thousandsIn = (
 ) => {
   const drop = (text: string) => text.replace(/(?<=\d)\.(?=\d{3}(?!\d))/g, "");
   if (digits === 0) return { tidy: drop };
+  if (digits === 3) {
+    const tokens = [...texts, ...around].flatMap((text) =>
+      [...text.matchAll(new RegExp(AVALON_FIGURE, "gu"))].map((hit) => hit[0]),
+    );
+    // A comma before three places could multiply every amount by a thousand.
+    const open = tokens.find((token) => /,\d{3}$/.test(token));
+    if (open) {
+      const fits = (decimalMark: "." | ",") =>
+        tokens.every((token) => avalonFigure(token, { decimalMark }) !== undefined);
+      const point = fits(".");
+      if (point === fits(",")) return { unclear: open };
+      return { tidy: (text: string) => asPoint(text, point ? "." : ",") };
+    }
+  }
   const open = digits === 2 ? texts.find((text) => POINT_AND_THREE.test(text)) : undefined;
   if (open === undefined) return { tidy: (text: string) => text };
   const all = [...texts, ...around];
@@ -826,9 +877,12 @@ const orderFromHead = (head: string, days: ReadonlyArray<string>): DateOrder | u
   return fits.length === 1 ? fits[0] : undefined;
 };
 
-/** The facts around the table: the account, the bank, the period and the stated balances. */
-export const readFacts = (lines: ReadonlyArray<Line>, reading: StatementReading) => {
-  const { currency } = reading;
+/** The facts around the table: the account, the bank and the stated balances. */
+const readFacts = (
+  lines: ReadonlyArray<Line>,
+  { currency, price }: { currency: string; price: string },
+  tidy: (text: string) => string,
+) => {
   const text = lines.map(lineText).join("\n");
   const card = CARD.exec(text);
   const account = ACCOUNT.exec(text);
@@ -846,7 +900,7 @@ export const readFacts = (lines: ReadonlyArray<Line>, reading: StatementReading)
     kind,
     bank,
     account: isCard ? digits(card) : (column ?? digits(account) ?? digits(card)),
-    ...statedBalances(lines, currencyDigits(currency), kind, reading.decimalMark),
+    ...statedBalances(lines, currencyDigits(currency), kind, tidy, price),
   };
 };
 
@@ -874,12 +928,13 @@ const statedBalances = (
   lines: ReadonlyArray<Line>,
   digits: number,
   kind: Statement["kind"],
-  decimalMark?: "." | ",",
+  tidy: (text: string) => string,
+  price: string,
 ) => {
   const inline = (labels: string) =>
     new RegExp(
-      String.raw`(${labels})\s*(?::|-\s)?\s*(?:([a-z]{3})\s+)?([+-]?\s*(?:₹|rs\.?|inr|r\$|[$€£¥])?\s*[+-]?${digits === 0 ? String.raw`[\d,]+` : String.raw`(?:(?:\d{1,3}(?:\.\d{3})+${digits > 2 && decimalMark !== "," ? "" : String.raw`|\d+`}),\d{${digits}}(?!\d|[.,]\d)|[\d,]+\.\d{${digits}})`}\s*(?:cr|dr)?)`,
-      "gi",
+      String.raw`(${labels})\s*(?::|-\s)?\s*([+(\-−]?\s*(?:${MARK})?\s*[+\-−]?\s*${price}\s*[)\-−]?\s*(?:cr|dr)?)(?!\d|[.,]\d)`,
+      "giu",
     );
   const stated = inline(
     "opening balance|previous balance|closing balance|closing bal|total dues|total amount due",
@@ -897,8 +952,7 @@ const statedBalances = (
     const target = added ? fallback : balances;
     if (amount.conflictingSign || target[side] === undefined) target[side] = amount;
   };
-  // Page breaks repeat carry figures. Only use the new labels outside the transactions;
-  // the original labels can appear even on dated rows inside the table.
+  // A payment mentioning a previous balance is not a statement summary.
   const header = findHeader(lines);
   const transaction = (line: Line, at: number) => {
     if (header === undefined) return isDated(lineText(line).trimStart());
@@ -917,30 +971,30 @@ const statedBalances = (
   const last = lines.findLastIndex(transaction);
   for (const [at, line] of lines.entries()) {
     const text = lineText(line);
-    const outside = at < first || at > last;
-    for (const found of text.matchAll(stated)) {
-      // "Closing balance fee" in a transaction isn't a label followed by a currency code.
-      if (found[2]?.toLowerCase() === "fee" && transaction(line, at)) continue;
-      set(found[1]!, parseAmount(found[3]!, digits, kind, decimalMark), false);
-    }
-    if (outside) {
-      for (const found of text.matchAll(extra)) {
-        if (found[2] !== undefined && !isCurrency(found[2].toUpperCase())) continue;
-        set(found[1]!, parseAmount(found[3]!, digits, kind, decimalMark), true);
-      }
-    }
+    const summary = (token: string) => {
+      const cell = line.find((one) => one.text === token.trim());
+      return parseAmount(typed(cell ?? { text: token }, tidy), digits, kind);
+    };
+    if (first >= 0 && at >= first && at <= last) continue;
+    for (const found of text.matchAll(stated)) set(found[1]!, summary(found[2]!), false);
+    for (const found of text.matchAll(extra)) set(found[1]!, summary(found[2]!), true);
     const labels = line.flatMap((cell, index) => {
       const said = words(cell.text);
       if (OPENING.test(said) || CLOSING.test(said)) return [{ said, index, cell, added: false }];
-      const forward = outside && at + 1 !== first && FORWARD_LABEL.exec(cell.text.trim());
+      const forward = at + 1 !== first && FORWARD_LABEL.exec(cell.text.trim());
       return forward ? [{ said: forward[1]!, index, cell, added: true }] : [];
     });
-    if (labels.length === 0 || /\d[.,]\d{2}/.test(text) || findHeader([line]) !== undefined)
+    if (
+      labels.length === 0 ||
+      /\d[.,]\d/.test(text) ||
+      line.some((cell) => cell.serial !== undefined) ||
+      findHeader([line]) !== undefined
+    )
       continue;
     const next = lines[at + 1];
     if (next === undefined) continue;
     const figures = next.filter(
-      (cell) => parseAmount(cell.text, digits, kind, decimalMark) !== undefined,
+      (cell) => parseAmount(typed(cell, tidy), digits, kind) !== undefined,
     );
     for (const label of labels) {
       const figure =
@@ -952,7 +1006,7 @@ const statedBalances = (
                 Math.abs(centerOf(right) - centerOf(label.cell)),
             )[0];
       if (figure !== undefined)
-        set(label.said, parseAmount(figure.text, digits, kind, decimalMark), label.added);
+        set(label.said, parseAmount(typed(figure, tidy), digits, kind), label.added);
     }
   }
   // A carry or abbreviation can fill a missing balance, never displace a printed one.
@@ -995,14 +1049,6 @@ export const readTable = (lines: ReadonlyArray<Line>, given: StatementReading): 
     .map((cell) => cell.text);
   const order = orderIn(days, lines.slice(0, header.at).map(lineText).join("\n"), given);
   if (typeof order !== "string") return { _tag: "asks", ask: order };
-  const reading = { currency, dateOrder: order, decimalMark: given.decimalMark };
-  const read = readFacts(lines, reading);
-  if (read.conflictingBalances)
-    return refused(
-      "A balance sign disagrees with its debit or credit mark. Send an export with consistent balances.",
-    );
-  const isOwed = asks !== undefined && OWED.test(lines.map(lineText).join("\n"));
-  const facts = isOwed ? { ...read, kind: "card" as const } : read;
   const amounts = table.flatMap(({ cells, isHeading }) =>
     isHeading
       ? []
@@ -1013,9 +1059,12 @@ export const readTable = (lines: ReadonlyArray<Line>, given: StatementReading): 
   // A balance stands beside its label, or on the line under it.
   const around = lines
     .slice(0, header.at)
-    .map(lineText)
-    .filter((text, at, all) => isSum(text) || isSum(all[at - 1] ?? ""))
-    .map((text) => text.replace(HEAD_DATES, ""));
+    .filter((line, at, all) => isSum(lineText(line)) || (at > 0 && isSum(lineText(all[at - 1]!))))
+    .flatMap((line) =>
+      line.flatMap((cell) =>
+        cell.serial === undefined ? [cell.text.replace(HEAD_DATES, "")] : [],
+      ),
+    );
   const { decimalMark } = given;
   const thousands = decimalMark
     ? { tidy: (text: string) => asPoint(text, decimalMark) }
@@ -1024,6 +1073,14 @@ export const readTable = (lines: ReadonlyArray<Line>, given: StatementReading): 
     return refused(
       `“${thousands.unclear.trim().slice(0, 40)}” in it can be read two ways. Choose the bank's PDF or Excel file instead.`,
     );
+  const reading = { currency, ...figuresIn(amounts, lines) };
+  const read = readFacts(lines, reading, thousands.tidy);
+  if (read.conflictingBalances)
+    return refused(
+      "A balance sign disagrees with its debit or credit mark. Send an export with consistent balances.",
+    );
+  const isOwed = asks !== undefined && OWED.test(lines.map(lineText).join("\n"));
+  const facts = isOwed ? { ...read, kind: "card" as const } : read;
   const rowsOf = (carries: boolean) =>
     draftsIn(table, given, order, facts.kind, thousands.tidy, carries);
   const settle = (carries: boolean): TableResult => {
@@ -1121,6 +1178,7 @@ const draftsIn = (
       }
     }
     if (date === undefined) {
+      if (isSum(text)) continue;
       // The next line of the row above's narration.
       const last = drafts.at(-1);
       const more = joined(cells.get("description"));
@@ -1142,7 +1200,7 @@ const draftsIn = (
     if (
       [...NUMERIC_ROLES].some(
         (role) =>
-          (cells.get(role) ?? []).filter((cell) => parseAmount(tidy(cell.text), digits, kind))
+          (cells.get(role) ?? []).filter((cell) => parseAmount(typed(cell, tidy), digits, kind))
             .length > 1,
       )
     )
@@ -1172,7 +1230,7 @@ const draftsIn = (
           .get(role)
           ?.some(
             (cell) =>
-              /[1-9]/.test(cell.text) && parseAmount(tidy(cell.text), digits, kind) === undefined,
+              /[1-9]/.test(cell.text) && parseAmount(typed(cell, tidy), digits, kind) === undefined,
           ),
       );
       if (asks === undefined) continue;
@@ -1298,7 +1356,7 @@ const settleWay = (
 const statementOf = (
   drafts: ReadonlyArray<Draft>,
   facts: Omit<ReturnType<typeof readFacts>, "conflictingBalances">,
-  { currency }: StatementReading,
+  { currency, foreign }: { currency: string; foreign: RegExp },
   isRunning: boolean,
   isOwn: boolean,
 ): TableResult => {
@@ -1340,11 +1398,6 @@ const statementOf = (
     };
   }
   const printed = drafts.map((draft, index): StatementRow => {
-    const foreign = FOREIGN.exec(draft.description);
-    const foreignAmount =
-      foreign === null
-        ? undefined
-        : parseAmount(foreign[2] ?? foreign[3] ?? "", currencyDigits((foreign[1] ?? foreign[4])!));
     return {
       index,
       date: draft.date,
@@ -1353,10 +1406,7 @@ const statementOf = (
       amountMinor: draft.amountMinor,
       direction: settled.directions[index]!,
       balanceMinor: draft.balanceMinor,
-      foreign:
-        foreign === null || foreignAmount === undefined
-          ? null
-          : { currency: (foreign[1] ?? foreign[4])!, amountMinor: foreignAmount.minor },
+      foreign: foreignIn(draft.description, currency, foreign),
       ...(isOwn && draft.payee !== "" ? { payee: draft.payee.slice(0, 200) } : {}),
     };
   });
