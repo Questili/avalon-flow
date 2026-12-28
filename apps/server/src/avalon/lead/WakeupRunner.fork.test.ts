@@ -608,7 +608,10 @@ describe("WakeupRunner (fork)", () => {
         const lane = yield* TaskWake.taskChat(asked.thread.id);
         assert.strictEqual(lane?.chatId, "direct");
         const { run: notice, message } = yield* task.dispatch;
-        yield* (yield* TaskWake.make).enqueue(message);
+        const tasks = yield* TaskWake.make;
+        yield* tasks.scan;
+        assert.lengthOf(yield* sql`SELECT 1 FROM avalon_events WHERE tag = 'task.finished'`, 1);
+        yield* tasks.enqueue(message);
         yield* Fiber.join(yield* run());
         yield* Deferred.succeed(held, undefined);
         const last = (yield* carryRows).at(-1)!;
