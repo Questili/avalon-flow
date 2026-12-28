@@ -8,6 +8,7 @@ import {
   avalonWorkdaysDraftOf,
   avalonWorkdaysInput,
 } from "@t3tools/client-runtime/avalon/avalonWorkdays";
+import { rebaseAvalonDraft } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import type { AvalonCompanyProfile, AvalonOrgId } from "@t3tools/contracts";
 import { mSource } from "gt-react-native";
 import { describe, expect, it } from "vite-plus/test";
@@ -21,7 +22,6 @@ import {
   avalonNextLatest,
   avalonProfileEditReady,
   avalonReadDisplay,
-  avalonSaveBaselineWithRev,
 } from "./state/avalonFormLatch";
 
 const ORG_ID = "org_1" as AvalonOrgId;
@@ -169,8 +169,16 @@ describe("Form draft latch and conflict retry with live rev", () => {
     expect(latchedAfterConflict).toBe(latched);
     expect(latest?.value.rev).toBe(5);
 
-    const baseline = avalonSaveBaselineWithRev(latchedAfterConflict!.value, latest!.value);
-    const retry = avalonCompanyInput(ORG_ID, baseline, draft);
+    const moved = rebaseAvalonDraft(
+      avalonCompanyDraftOf(latchedAfterConflict!.value),
+      draft,
+      avalonCompanyDraftOf(latest!.value),
+    );
+    expect(moved.changed).toBe(true);
+    const rebasedDraft = moved.changed ? moved.draft : draft;
+    expect(rebasedDraft.address).toBe("456 Oak Ave");
+    expect(rebasedDraft.legalName).toBe("Acme Global LLC");
+    const retry = avalonCompanyInput(ORG_ID, latest!.value, rebasedDraft);
     expect(retry.ok).toBe(true);
     if (retry.ok) {
       expect(retry.input).toEqual({
@@ -212,8 +220,14 @@ describe("Form draft latch and conflict retry with live rev", () => {
     const latchedAfterConflict = avalonNextLatched(latched, key, refreshedProfile);
     latest = avalonNextLatest(latest, key, refreshedProfile);
 
-    const baseline = avalonSaveBaselineWithRev(latchedAfterConflict!.value, latest!.value);
-    const retry = avalonWorkdaysInput(ORG_ID, baseline, draft, mSource);
+    const moved = rebaseAvalonDraft(
+      avalonWorkdaysDraftOf(latchedAfterConflict!.value),
+      draft,
+      avalonWorkdaysDraftOf(latest!.value),
+    );
+    expect(moved.changed).toBe(true);
+    const rebasedDraft = moved.changed ? moved.draft : draft;
+    const retry = avalonWorkdaysInput(ORG_ID, latest!.value, rebasedDraft, mSource);
     expect(retry.ok).toBe(true);
     if (retry.ok) {
       expect(retry.input).toEqual({

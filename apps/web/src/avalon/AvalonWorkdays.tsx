@@ -8,7 +8,7 @@ import { AVALON_COMPANY } from "@t3tools/client-runtime/avalon/avalonCompanyProf
 import { AVALON_WEEKDAYS } from "@t3tools/client-runtime/avalon/avalonCheckIns";
 import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
 import { AVALON_SETTINGS_COPY } from "@t3tools/client-runtime/avalon/avalonSettingsSpread";
-import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
+import { avalonFormTyped, rebaseAvalonDraft } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import type { AvalonCompanyProfile } from "@t3tools/contracts";
 import { avalonNow } from "@t3tools/client-runtime/avalon/avalonNow";
 import { useLocale, useMessages } from "gt-react";
@@ -74,7 +74,7 @@ function WorkdaysDialog(props: Props & { readonly onClose: () => void }) {
   const m = useMessages();
   const { environmentId, orgId, profile } = props;
   const set = useAtomCommand(avalonClient.companyProfileSet, { reportFailure: false });
-  const [opened] = useState(() => avalonWorkdaysDraftOf(profile));
+  const [opened, setOpened] = useState(() => avalonWorkdaysDraftOf(profile));
   const [draft, setDraft] = useState(opened);
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -83,6 +83,13 @@ function WorkdaysDialog(props: Props & { readonly onClose: () => void }) {
     setProblem(null);
   };
   const save = async () => {
+    if (!avalonFormTyped(opened, draft)) return props.onClose();
+    const moved = rebaseAvalonDraft(opened, draft, avalonWorkdaysDraftOf(profile));
+    if (moved.changed) {
+      setOpened(moved.opened);
+      setDraft(moved.draft);
+      return setProblem(AVALON_COMPANY.changed);
+    }
     const checked = avalonWorkdaysInput(orgId, profile, draft, m);
     setProblem(checked.ok ? null : checked.problem);
     if (!checked.ok) return;

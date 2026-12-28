@@ -61,6 +61,18 @@ describe("avalonProfiles", () => {
     });
     expect(avalonProfileChanges(profile, { ...draft, displayName: " " }).ok).toBe(false);
     expect(avalonProfileChanges(profile, { ...draft, start: "9am" }).ok).toBe(false);
+    // Untouched tags and reordered saved workdays are never rewritten on an unrelated edit.
+    const raw = {
+      ...profile,
+      roleTags: ["product--lead"],
+      workHours: { days: [2, 1], start: "09:00", end: "18:00" },
+    };
+    const rawDraft = avalonProfileDraft(raw);
+    expect(rawDraft.days).toEqual([1, 2]);
+    expect(avalonProfileChanges(raw, { ...rawDraft, skills: "Review" })).toEqual({
+      ok: true,
+      changes: { skills: "Review" },
+    });
     // Quiet hours go only from their own form, and only when they change.
     const company = {
       companyQuiet: { from: "21:00", to: "08:00" },

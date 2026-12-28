@@ -138,6 +138,24 @@ describe("working days", () => {
       ok: true,
       input: { orgId: "org", rev: 4, openHours: { from: "08:30", to: "17:00" } },
     });
+    const parenProfile = {
+      ...(profile as object),
+      holidays: [
+        { day: "2026-05-25", name: "Memorial Day (Monday)" },
+        { day: "2026-07-03", name: "Independence Day (Observed)" },
+      ],
+    } as typeof profile;
+    expect(
+      avalonWorkdaysInput(
+        "org" as never,
+        parenProfile,
+        { ...avalonWorkdaysDraftOf(parenProfile), from: "08:30" },
+        mSource,
+      ),
+    ).toEqual({
+      ok: true,
+      input: { orgId: "org", rev: 4, openHours: { from: "08:30", to: "17:00" } },
+    });
     expect(input({ from: "18:00" })).toEqual({ ok: false, problem: AVALON_WORKDAYS.backwards });
     expect(input({ daysOff: [0, 1, 2, 3, 4, 5, 6] })).toEqual({
       ok: false,
@@ -369,8 +387,8 @@ describe("company details", () => {
     expect(avalonCompanyInput("org" as never, uk, { ...ukDraft, taxName: "" })).toMatchObject({
       input: { tax: { name: "VAT", rate: "20" } },
     });
-    // A company that never saved its details is offered this device's country, and only it.
-    const unsaved = { ...(uk as object), rev: 0 } as never;
+    // A company that never saved its details (with no country set) is offered this device's country, and only it.
+    const unsaved = { ...(uk as object), country: null, rev: 0 } as never;
     expect(avalonCompanyDraftOf(unsaved, "US").country).toBe("United States");
     expect(avalonCompanyDraftOf(uk, "US").country).toBe("United Kingdom");
     expect(
@@ -458,6 +476,25 @@ describe("company details", () => {
     expect(
       avalonCompanyCountrySuggestion(avalonCompanyDraftOf(unsaved, "IN"), "IN", false),
     ).toBeNull();
+    // A legacy rev-0 profile that already has a stored country never adopts the device region.
+    const legacy = { ...(unsaved as object), country: "IN" } as typeof profile;
+    const legacyDraft = avalonCompanyDraftOf(legacy, "US", false);
+    expect(legacyDraft.country).toBe("India");
+    expect(
+      avalonCompanyInput("org" as never, legacy, { ...legacyDraft, legalName: "Firm" }),
+    ).toEqual({
+      ok: true,
+      input: { orgId: "org", rev: 0, legalName: "Firm" },
+    });
+    // Fields hidden for the form's current country are dropped rather than sent or blocking Save.
+    const de = { ...(profile as object), country: "DE", rev: 5 } as typeof profile;
+    expect(
+      avalonCompanyInput("org" as never, de, {
+        ...avalonCompanyDraftOf(de),
+        bankCode: "02",
+        secondTaxName: "QST",
+      }),
+    ).toEqual({ ok: true, input: null });
   });
 
   it("reads on the phone as one screen: the country in words, the company's own tax", () => {

@@ -22,7 +22,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
 import { AVALON_SETTINGS_COPY } from "@t3tools/client-runtime/avalon/avalonSettingsSpread";
-import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
+import { avalonFormTyped, rebaseAvalonDraft } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { AvalonCompanyProfile } from "@t3tools/contracts";
@@ -254,10 +254,11 @@ function ProfileDialog(
   const set = useAtomCommand(avalonClient.companyProfileSet, { reportFailure: false });
   const waiting = useAvalonCountryNeeded(props);
   const region = avalonDeviceRegion();
-  const [opened] = useState<AvalonCompanyDraft>(() =>
+  const [opened, setOpened] = useState<AvalonCompanyDraft>(() => avalonCompanyDraftOf(profile));
+  const [draft, setDraft] = useState<AvalonCompanyDraft>(() =>
     avalonCompanyDraftOf(profile, region, waiting),
   );
-  const [draft, setDraft] = useState(opened);
+  const [dirtyFrom, setDirtyFrom] = useState(draft);
   const [problems, setProblems] = useState<Readonly<Partial<Record<AvalonCompanyFieldId, string>>>>(
     {},
   );
@@ -267,6 +268,16 @@ function ProfileDialog(
   const m = useMessages();
   const first = all ? null : avalonCompanyFirstFields(profile, draft, m);
   const save = async () => {
+    if (!avalonFormTyped(opened, draft)) return props.onClose();
+    const moved = rebaseAvalonDraft(opened, draft, avalonCompanyDraftOf(profile));
+    if (moved.changed) {
+      setOpened(moved.opened);
+      setDirtyFrom(moved.opened);
+      setDraft(moved.draft);
+      setAll(true);
+      setProblems({});
+      return setProblem(AVALON_COMPANY.changed);
+    }
     const checked = avalonCompanyInput(orgId, profile, draft);
     setProblem(null);
     if (!checked.ok) {
@@ -299,7 +310,7 @@ function ProfileDialog(
       submitLabel={AVALON_COMPANY_SETTINGS.save}
       busy={saving}
       problem={problem}
-      typed={avalonFormTyped(opened, draft)}
+      typed={avalonFormTyped(dirtyFrom, draft)}
       onSubmit={() => void save()}
       onClose={props.onClose}
     >

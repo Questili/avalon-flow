@@ -669,7 +669,7 @@ export const avalonCompanyDraftOf = (
       ]),
     ),
   ) as AvalonCompanyDraft;
-  return !waiting && profile.rev === 0 && region !== null
+  return !waiting && profile.rev === 0 && profile.country == null && region !== null
     ? { ...draft, country: avalonCountryName(region) }
     : draft;
 };
@@ -826,13 +826,9 @@ export function avalonCompanyInput(
   const bank: Record<string, string | null> = {};
   const money: Partial<Record<(typeof MONEY_FIELDS)[number], string | null>> = {};
   const country = avalonCountryCodeOf(draft.country) ?? countryOf(profile);
-  const shown = new Map(
-    avalonCompanySections(country).flatMap((section) =>
-      section.fields.map((field) => [field.id, field] as const),
-    ),
-  );
-  for (const plain of AVALON_COMPANY_SECTIONS.flatMap((section) => section.fields)) {
-    const field = shown.get(plain.id) ?? plain;
+  for (const field of avalonCompanyEditSections(profile, draft).flatMap(
+    (section) => section.fields,
+  )) {
     let value: string | null;
     if (field.id === "country") {
       const raw = draft.country.trim();

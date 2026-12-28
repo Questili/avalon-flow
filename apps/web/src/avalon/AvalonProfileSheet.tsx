@@ -13,12 +13,14 @@ import {
   avalonPersonSeed,
   avalonProfileChanges,
   avalonProfileDraft,
+  avalonProfileKeys,
   avalonProfileOffersMessage,
   avalonQuietLine,
   type AvalonProfileDraft,
   type AvalonProfileHolding,
 } from "@t3tools/client-runtime/avalon/avalonProfiles";
-import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
+import { AVALON_COMPANY } from "@t3tools/client-runtime/avalon/avalonCompanyProfile";
+import { avalonFormTyped, rebaseAvalonDraft } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import { avalonFeedViewer } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import { avalonZoneLabel } from "@t3tools/client-runtime/avalon/avalonTimeZone";
 import type {
@@ -521,7 +523,7 @@ function AvalonProfileForm(props: {
   const m = useMessages();
   const { environmentId, orgId, profile } = props;
   const update = useAtomCommand(avalonClient.profileUpdate, { reportFailure: false });
-  const [opened] = useState<AvalonProfileDraft>(() => avalonProfileDraft(profile));
+  const [opened, setOpened] = useState<AvalonProfileDraft>(() => avalonProfileDraft(profile));
   const [draft, setDraft] = useState(opened);
   const [busy, setBusy] = useState<"saving" | "picture" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -537,7 +539,18 @@ function AvalonProfileForm(props: {
   };
 
   const save = async () => {
-    const changes = avalonProfileChanges(profile, draft);
+    if (picture === undefined && !avalonFormTyped(opened, draft)) return props.onDone();
+    const live = avalonProfileDraft(profile);
+    const moved = rebaseAvalonDraft(opened, draft, live, avalonProfileKeys(props.mine));
+    if (moved.changed) {
+      setOpened(moved.opened);
+      setDraft(moved.draft);
+      return setProblem(AVALON_COMPANY.changed);
+    }
+    const changes = avalonProfileChanges(
+      profile,
+      props.mine ? draft : { ...draft, talkStyle: live.talkStyle },
+    );
     if (!changes.ok) return setProblem(changes.problem);
     const input = {
       orgId,

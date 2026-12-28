@@ -4,7 +4,7 @@ import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
-import { avalonWorkListView, avalonWorkReadState } from "./avalonWorkForms.ts";
+import { avalonWorkListView, avalonWorkReadState, rebaseAvalonDraft } from "./avalonWorkForms.ts";
 
 describe("avalonWorkReadState", () => {
   // A deal page or Deals tab read again after the Clients switch went off.
@@ -46,4 +46,37 @@ describe("avalonWorkListView", () => {
     (state, count, offline, view) =>
       expect(avalonWorkListView(state, { count, offline })).toEqual(view),
   );
+});
+
+describe("rebaseAvalonDraft", () => {
+  it("reports unchanged when watched live fields match opened", () => {
+    const opened = { name: "Acme", account: "1111", quiet: "22:00" };
+    const mine = { name: "Acme Ltd", account: "1111", quiet: "22:00" };
+    expect(rebaseAvalonDraft(opened, mine, opened)).toEqual({ changed: false });
+    expect(
+      rebaseAvalonDraft(opened, mine, { ...opened, quiet: "23:00" }, ["name", "account"]),
+    ).toEqual({ changed: false });
+  });
+
+  it("takes live values for untouched fields, keeps typed fields, and treats grouped keys as one value", () => {
+    const opened = { name: "Acme", days: [1, 2], start: "09:00", end: "18:00" };
+    const mine = { name: "Acme", days: [1, 2], start: "08:00", end: "18:00" };
+    const live = { name: "Acme Ltd", days: [], start: "09:00", end: "18:00" };
+    expect(rebaseAvalonDraft(opened, mine, live, ["name", ["days", "start", "end"]])).toEqual({
+      changed: true,
+      draft: { name: "Acme Ltd", days: [1, 2], start: "08:00", end: "18:00" },
+      opened: live,
+    });
+    // When nobody touched any key in the group, all three follow live.
+    expect(
+      rebaseAvalonDraft(opened, { ...opened, name: "Mine" }, live, [
+        "name",
+        ["days", "start", "end"],
+      ]),
+    ).toEqual({
+      changed: true,
+      draft: { name: "Mine", days: [], start: "09:00", end: "18:00" },
+      opened: live,
+    });
+  });
 });

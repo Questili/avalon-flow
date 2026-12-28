@@ -17,6 +17,7 @@ import * as Schema from "effect/Schema";
 import { mSource, msg, type M } from "gt-i18n";
 
 import { avalonFailure } from "./avalonAnswers.ts";
+import type { AvalonDraftGroup } from "./avalonWorkForms.ts";
 import {
   avalonClockSpan,
   avalonZoneLabel,
@@ -419,6 +420,13 @@ const deviceTimeZone = () => {
   }
 };
 
+export const avalonProfileKeys = (
+  mine: boolean,
+): ReadonlyArray<AvalonDraftGroup<AvalonProfileDraft>> =>
+  mine
+    ? ["displayName", "tags", "skills", "talkStyle", ["days", "start", "end"], "timeZone"]
+    : ["displayName", "tags", "skills", ["days", "start", "end"], "timeZone"];
+
 export function avalonProfileDraft(
   profile: AvalonPersonProfile,
   holding: AvalonProfileHolding = { isOwner: false },
@@ -433,7 +441,7 @@ export function avalonProfileDraft(
     tags: profile.roleTags.join(", "),
     skills: profile.skills,
     talkStyle: profile.talkStyle ?? "",
-    days: profile.workHours?.days ?? [],
+    days: [...(profile.workHours?.days ?? [])].sort((a, b) => a - b),
     start: profile.workHours?.start ?? "09:00",
     end: profile.workHours?.end ?? "18:00",
     timeZone: profile.timeZone ?? "",
@@ -465,6 +473,8 @@ export function avalonProfileChanges(
       };
     }
   | { readonly ok: false; readonly problem: string } {
+  const current = avalonProfileDraft(profile, holding);
+  const kept = <K extends keyof AvalonProfileDraft>(k: K) => draft[k] === current[k];
   const displayName = draft.displayName.trim();
   if (displayName === "") return { ok: false, problem: "Add a name." };
   if (displayName.length > AVALON_PROFILE_NAME_MAX)
@@ -488,25 +498,21 @@ export function avalonProfileChanges(
     currentQuiet === undefined ||
     same(quietHours, currentQuiet) ||
     (!avalonQuietIsOn(quietHours) && !avalonQuietIsOn(currentQuiet));
-  const roleTags = avalonParseRoleTags(draft.tags);
+  const roleTags = kept("tags") ? profile.roleTags : avalonParseRoleTags(draft.tags);
+  const sortedDays = [...new Set(draft.days)].sort((a, b) => a - b);
   const workHours: AvalonWorkHours | null =
-    draft.days.length === 0
-      ? null
-      : {
-          days: [...new Set(draft.days)].sort((a, b) => a - b),
-          start: draft.start,
-          end: draft.end,
-        };
+    sortedDays.length === 0 ? null : { days: sortedDays, start: draft.start, end: draft.end };
+  const hoursSame = same(sortedDays, current.days) && kept("start") && kept("end");
   const timeZone = draft.timeZone.trim() === "" ? null : draft.timeZone.trim();
   return {
     ok: true,
     changes: {
-      ...(displayName === profile.displayName ? {} : { displayName }),
+      ...(kept("displayName") || displayName === profile.displayName ? {} : { displayName }),
       ...(same(roleTags, profile.roleTags) ? {} : { roleTags }),
-      ...(skills === profile.skills ? {} : { skills }),
-      ...(talkStyle === (profile.talkStyle ?? "") ? {} : { talkStyle }),
-      ...(timeZone === profile.timeZone ? {} : { timeZone }),
-      ...(same(workHours, profile.workHours) ? {} : { workHours }),
+      ...(kept("skills") || skills === profile.skills ? {} : { skills }),
+      ...(kept("talkStyle") || talkStyle === (profile.talkStyle ?? "") ? {} : { talkStyle }),
+      ...(kept("timeZone") || timeZone === profile.timeZone ? {} : { timeZone }),
+      ...(hoursSame || same(workHours, profile.workHours) ? {} : { workHours }),
       ...(!mine || quietUnchanged ? {} : { quietHours }),
     },
   };

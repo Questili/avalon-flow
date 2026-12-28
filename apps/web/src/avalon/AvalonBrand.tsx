@@ -20,7 +20,7 @@ import {
 import { AVALON_COMPANY } from "@t3tools/client-runtime/avalon/avalonCompanyProfile";
 import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
 import { AVALON_SETTINGS_COPY } from "@t3tools/client-runtime/avalon/avalonSettingsSpread";
-import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
+import { avalonFormTyped, rebaseAvalonDraft } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 
 import {
   type EnvironmentId,
@@ -385,7 +385,7 @@ function BrandDialog(
 ) {
   const { environmentId, orgId, profile } = props;
   const set = useAtomCommand(avalonClient.companyProfileSet, { reportFailure: false });
-  const [opened] = useState<AvalonBrandDraft>(() => avalonBrandDraftOf(profile.brand));
+  const [opened, setOpened] = useState<AvalonBrandDraft>(() => avalonBrandDraftOf(profile.brand));
   const [draft, setDraft] = useState(opened);
   const [problems, setProblems] = useState<Partial<Record<AvalonBrandField, string>>>({});
   const [problem, setProblem] = useState<string | null>(null);
@@ -404,6 +404,14 @@ function BrandDialog(
     props.onClose();
   };
   const save = () => {
+    if (!avalonFormTyped(opened, draft)) return props.onClose();
+    const moved = rebaseAvalonDraft(opened, draft, avalonBrandDraftOf(profile.brand));
+    if (moved.changed) {
+      setOpened(moved.opened);
+      setDraft(moved.draft);
+      setProblems({});
+      return setProblem(AVALON_COMPANY.changed);
+    }
     const checked = avalonBrandInput(orgId, profile, draft);
     if (!checked.ok) return setProblems(checked.problems);
     setProblems({});

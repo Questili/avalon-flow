@@ -2,7 +2,7 @@ import { useNavigation, type StaticScreenProps } from "@react-navigation/native"
 import { AVALON_COMPANY } from "@t3tools/client-runtime/avalon/avalonCompanyProfile";
 import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
 import { avalonNow } from "@t3tools/client-runtime/avalon/avalonNow";
-import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
+import { avalonFormTyped, rebaseAvalonDraft } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import {
   AVALON_WORKDAYS,
   avalonClockText,
@@ -26,7 +26,6 @@ import { AvalonWorkTextField, useAvalonAskBeforeDiscard } from "./components/Ava
 import { FormMessage, FormShell, NO_LINK, targetOf } from "./components/AvalonFormShell";
 import { AvalonCompanyEditing } from "./AvalonCompanyForm";
 import { avalonClient } from "./state/avalonClient";
-import { avalonSaveBaselineWithRev } from "./state/avalonFormLatch";
 import { avalonHostConnected } from "./state/useAvalonHost";
 import type { AvalonWorkTarget } from "./state/useAvalonWork";
 
@@ -83,7 +82,7 @@ export function AvalonWorkdaysFormScreen({ route }: StaticScreenProps<AvalonWork
 function WorkdaysForm(
   props: AvalonWorkTarget & {
     readonly profile: AvalonCompanyProfile;
-    readonly latestRev: number;
+    readonly latestProfile: AvalonCompanyProfile;
     readonly refresh: () => void;
   },
 ) {
@@ -92,15 +91,24 @@ function WorkdaysForm(
   const navigation = useNavigation();
   const { environmentId, orgId, profile } = props;
   const set = useAtomCommand(avalonClient.companyProfileSet, { reportFailure: false });
-  const [opened] = useState(() => avalonWorkdaysDraftOf(profile));
+  const [opened, setOpened] = useState(() => avalonWorkdaysDraftOf(profile));
   const [draft, setDraft] = useState(opened);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const dirty = avalonFormTyped(opened, draft);
   const leave = useAvalonAskBeforeDiscard(dirty, undefined, saving);
   const save = async () => {
-    const baseline = avalonSaveBaselineWithRev(profile, { rev: props.latestRev });
-    const checked = avalonWorkdaysInput(orgId, baseline, draft, m);
+    if (!dirty) {
+      leave();
+      return navigation.goBack();
+    }
+    const moved = rebaseAvalonDraft(opened, draft, avalonWorkdaysDraftOf(props.latestProfile));
+    if (moved.changed) {
+      setOpened(moved.opened);
+      setDraft(moved.draft);
+      return setProblem(AVALON_COMPANY.changed);
+    }
+    const checked = avalonWorkdaysInput(orgId, props.latestProfile, draft, m);
     setProblem(checked.ok ? null : checked.problem);
     if (!checked.ok) return;
     const { input } = checked;

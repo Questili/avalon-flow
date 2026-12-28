@@ -2,6 +2,7 @@ import { AvalonOrgId, type AvalonCompanyBrand } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  avalonBrandDraftOf,
   avalonBrandInput,
   avalonContrastHint,
   avalonHexColor,
@@ -70,6 +71,20 @@ describe("brand", () => {
       ok: false,
       problems: { primaryColor: "Use a colour like #1F4E79." },
     });
+    // Untouched lowercase colour and multi-line footer are not normalized when only font changes.
+    const rawBrand = {
+      primaryColor: "#1f4e79",
+      secondaryColor: null,
+      font: null,
+      footer: "Line 1\nLine 2",
+    };
+    expect(
+      avalonBrandInput(
+        orgId,
+        { rev: 3, brand: rawBrand },
+        { ...avalonBrandDraftOf(rawBrand), font: "Mukta" },
+      ),
+    ).toEqual({ ok: true, input: { orgId, rev: 3, brand: { font: "Mukta" } } });
   });
 
   it.each([
