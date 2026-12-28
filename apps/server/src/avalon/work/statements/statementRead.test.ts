@@ -456,6 +456,58 @@ describe("hostile statement files", () => {
         _tag: "unreadable",
         reason: "The PDF takes too long to read safely.",
       });
+      // Many pages sharing one compressed text stream: capped in the child so the server never
+      // runs mail/chat checks over megabytes of text.
+      const denseLine = `(${"Revenue summary 123456. ".repeat(8)}) Tj T*\n`;
+      const densePage = NodeZlib.deflateSync(
+        Buffer.from(`BT /F1 8 Tf 10 780 Td 2 TL\n${denseLine.repeat(250)}ET\n`),
+      );
+      const sharedPages = (count: number) => {
+        const objs: Array<string | { readonly dict: string; readonly data: Uint8Array }> = [
+          "<< /Type /Catalog /Pages 2 0 R >>",
+          `<< /Type /Pages /Kids [${Array.from({ length: count }, (_, i) => `${5 + i} 0 R`).join(" ")}] /Count ${count} >>`,
+          "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+          { dict: "/Filter /FlateDecode", data: densePage },
+          ...Array.from(
+            { length: count },
+            () =>
+              "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 4 0 R >>",
+          ),
+        ];
+        const parts: Array<Buffer> = [Buffer.from("%PDF-1.4\n")];
+        const offsets = [0];
+        let at = parts[0]!.length;
+        for (const [i, obj] of objs.entries()) {
+          offsets.push(at);
+          if (typeof obj === "string") {
+            const chunk = Buffer.from(`${i + 1} 0 obj\n${obj}\nendobj\n`);
+            parts.push(chunk);
+            at += chunk.length;
+          } else {
+            const head = Buffer.from(
+              `${i + 1} 0 obj\n<< ${obj.dict} /Length ${obj.data.length} >>\nstream\n`,
+            );
+            const tail = Buffer.from("\nendstream\nendobj\n");
+            parts.push(head, Buffer.from(obj.data), tail);
+            at += head.length + obj.data.length + tail.length;
+          }
+        }
+        const xref = [
+          `xref\n0 ${objs.length + 1}\n0000000000 65535 f `,
+          ...offsets.slice(1).map((n) => `${String(n).padStart(10, "0")} 00000 n `),
+          `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${at}\n%%EOF\n`,
+        ].join("\n");
+        parts.push(Buffer.from(xref));
+        return new Uint8Array(Buffer.concat(parts));
+      };
+      const capped = yield* readPdfText(sharedPages(40));
+      if (capped._tag !== "text") return assert.fail(capped._tag);
+      assert.isBelow(capped.pages.length, 40);
+      assert.isAtMost(
+        capped.pages.reduce((sum, p) => sum + p.length, 0),
+        650_500,
+      );
+      assert.match(capped.pages.at(-1)!, /more pages were left out/);
     }),
   );
 

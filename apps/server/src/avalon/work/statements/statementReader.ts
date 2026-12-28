@@ -41,6 +41,8 @@ const CPU_SECONDS = 60;
 const ADDRESS_SPACE_KIB = 8 * 1024 * 1024;
 // 20,000 rows of 500-character narrations is under 16 MB of JSON; a PDF's page text about as much again.
 const OUTPUT_BYTES = 40 * 1024 * 1024;
+// `--pages` caps text at 650,000 chars: <= 2 MB in 3-byte UTF-8, <= 3.9 MB worst-case JSON escapes.
+const PDF_TEXT_OUTPUT_BYTES = 4 * 1024 * 1024;
 // V8's and C++'s words for an allocation that failed: the heap limit, or the address-space cap.
 const OUT_OF_MEMORY = /heap out of memory|process out of memory|Allocation failed|std::bad_alloc/i;
 
@@ -144,7 +146,7 @@ const Outcome = Schema.Union([
   Schema.TaggedStruct("unreadable", { reason: Reason }),
 ]);
 const decodeOutcome = Schema.decodeUnknownOption(Schema.fromJsonString(Outcome));
-/** Any PDF's text, page by page: `OUTPUT_BYTES` bounds it as a whole. */
+/** Any PDF's text, page by page: `PDF_TEXT_OUTPUT_BYTES` and `PDF_TEXT_CHARS` bound it as a whole. */
 const PdfTextOut = Schema.Union([
   Schema.TaggedStruct("text", {
     pages: Schema.Array(Schema.String).check(Schema.isMaxLength(300)),
@@ -204,6 +206,7 @@ const runProcess = Effect.fn("AvalonStatements.runProcess")(
     readonly flags: ReadonlyArray<string>;
     readonly password?: Redacted.Redacted<string> | undefined;
     readonly limits: ReaderLimits;
+    readonly maxStdout?: number;
     readonly decode: (stdout: string) => Option.Option<Outcome>;
     /** What it says when a read is stopped for time, for size, or gives nothing back. */
     readonly words: { readonly slow: string; readonly large: string; readonly damaged: string };
@@ -244,7 +247,7 @@ const runProcess = Effect.fn("AvalonStatements.runProcess")(
       cwd: temp,
       timeoutMs: limits.timeoutMs,
       deadlineWinsUntilClose: true,
-      maxStdout: OUTPUT_BYTES,
+      maxStdout: input.maxStdout ?? OUTPUT_BYTES,
       maxStderr: 16_384,
       maxResidentKib: limits.residentMb * 1024,
       stdin: {
@@ -346,6 +349,7 @@ export const readPdfText = (bytes: Uint8Array, limits: ReaderLimits = READER_LIM
     runProcess<PdfText>({
       bytes,
       limits,
+      maxStdout: PDF_TEXT_OUTPUT_BYTES,
       flags: ["--pages"],
       decode: decodePdfText,
       words: {
