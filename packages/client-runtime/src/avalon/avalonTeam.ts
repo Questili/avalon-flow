@@ -736,20 +736,23 @@ export function avalonTeammateActions(
     return { link: null, cancel: null, remove: false };
   const replaces = teammate.inviteId !== null;
   return {
+    // Whoever opens a link is signed in as them, so for someone who is here only an owner makes one.
     link:
-      teammate.state === "joined"
-        ? {
-            label: "Link for another device",
-            hint: replaces
-              ? "Makes a fresh link and stops the unopened one working."
-              : "For a new phone or browser. The devices they already use stay signed in.",
-          }
-        : {
-            label: "Make a new link",
-            hint: replaces
-              ? "Use this if the link was lost. The earlier link stops working."
-              : "Lets them back in as the same person, with their chats.",
-          },
+      teammate.state === "joined" && !isOwner
+        ? null
+        : teammate.state === "joined"
+          ? {
+              label: "Link for another device",
+              hint: replaces
+                ? "Makes a fresh link and stops the unopened one working."
+                : "For a new phone or browser. The devices they already use stay signed in.",
+            }
+          : {
+              label: "Make a new link",
+              hint: replaces
+                ? "Use this if the link was lost. The earlier link stops working."
+                : "Lets them back in as the same person, with their chats.",
+            },
     cancel: replaces ? avalonCancelInviteCopy(teammate) : null,
     // Already removed, an unopened link is ended by cancelling it; a signed-out person still
     // holding team membership (`!teammate.removed`) can still be offboarded.

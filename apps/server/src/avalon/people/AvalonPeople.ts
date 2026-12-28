@@ -62,7 +62,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
-import { tell, type News } from "../bell/bell.ts";
+import { tell, tellOwners, type News } from "../bell/bell.ts";
 import { EnvironmentAuth, type AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import { SessionStore } from "../../auth/SessionStore.ts";
 import {
@@ -91,7 +91,7 @@ import { publicAddress } from "../publicAddress.ts";
 import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
 import { abortChatTurns } from "../lead/Audience.ts";
 import { closeUngranted } from "../lead/directClose.ts";
-import { signedInPeople } from "./signedIn.ts";
+import { signedIn, signedInPeople } from "./signedIn.ts";
 import { AvalonHostCare } from "../host/AvalonHostCare.ts";
 import {
   finishPersonJoin,
@@ -159,6 +159,11 @@ const denied = new AvalonChatError({
 const askOwnerForOwner = new AvalonChatError({
   reason: "not_allowed",
   message: "Ask an owner to make changes to an owner.",
+});
+const askThemForDevice = new AvalonChatError({
+  reason: "not_allowed",
+  message:
+    "They're signed in, so they link their own devices from Your devices. An owner can also make them a link.",
 });
 const askOwnerForSees = new AvalonChatError({
   reason: "not_allowed",
@@ -440,6 +445,21 @@ export const make = Effect.gen(function* () {
     )
       return yield* askOwnerForOwner;
   });
+  /**
+   * A link signs whoever opens it in as that person, so while they are signed in themselves only
+   * an owner makes one for them. Asked again as it is opened: they may be back by then.
+   */
+  const linkAllowed = Effect.fn("AvalonPeople.linkAllowed")(function* (
+    maker: AvalonPersonId,
+    orgId: AvalonOrgId,
+    personId: AvalonPersonId,
+  ) {
+    if (yield* level(orgId, maker)) return true;
+    return !(yield* signedIn(orgId, personId).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.mapError(toPersistenceSqlError("AvalonPeople.linkAllowed")),
+    ));
+  });
   /** Removed, whether a new link would bring them back as an owner: then it is an owner's call. */
   const keptOwner = Effect.fn("AvalonPeople.keptOwner")(function* (
     orgId: AvalonOrgId,
@@ -584,8 +604,11 @@ export const make = Effect.gen(function* () {
               reason: "not_allowed",
               message: "Link your own devices from Your devices.",
             });
-          if (input.personId !== undefined)
+          if (input.personId !== undefined) {
             yield* targetAllowed(caller, input.orgId, input.personId);
+            if (!(yield* linkAllowed(caller.personId, input.orgId, input.personId)))
+              return yield* askThemForDevice;
+          }
           if (input.personId) yield* person(input.orgId, input.personId);
           else if (input.newPerson === true) {
             // A retry while the first link is unopened is the same new person, with a fresh secret.
@@ -894,6 +917,12 @@ export const make = Effect.gen(function* () {
         return yield* missing;
       // A session bound to nobody is the owner's own.
       if (maker !== undefined) inviterId = maker.personId ?? identity.owner.personId;
+      if (
+        inviterId !== null &&
+        row.person_id !== null &&
+        !(yield* linkAllowed(inviterId, orgId, AvalonPersonId.make(row.person_id)))
+      )
+        return yield* missing;
     }
     return { row, parent, inviterId };
   });
@@ -926,7 +955,7 @@ export const make = Effect.gen(function* () {
       .withTransaction(
         Effect.gen(function* () {
           const now = (yield* DateTime.now).epochMilliseconds;
-          const { row, parent } = yield* openInvite(inviteId, hash(secret), now);
+          const { row, parent, inviterId } = yield* openInvite(inviteId, hash(secret), now);
           const consumed = yield* sql`UPDATE avalon_people_invites SET consumed_at = ${now}
         WHERE org_id = ${orgId} AND invite_id = ${row.invite_id} AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > ${now} RETURNING invite_id`.pipe(
             Effect.mapError(toPersistenceSqlError("AvalonPeople.consume")),
@@ -998,7 +1027,9 @@ export const make = Effect.gen(function* () {
                 { orgId: member.orgId, agentId: teamAgent },
               );
           }
-          if (parent !== null) {
+          // A recovery code's own link names no maker: using the code already alerted its owner.
+          const made = parent ?? inviterId ?? row.sees_by_person_id;
+          if (row.person_id !== null && made !== null)
             // Someone else signing in as them rings through quiet hours, on their other devices.
             yield* tellDevice(member.orgId, personId, {
               id: `device-linked:${issued.sessionId}`,
@@ -1007,15 +1038,30 @@ export const make = Effect.gen(function* () {
               to: { _tag: "device", personId, deviceId: issued.sessionId },
               loud: "urgent",
             });
-            if (!isOwnerHimself(identity.owner, personId))
-              yield* tellDevice(member.orgId, identity.owner.personId, {
+          if (parent !== null && !isOwnerHimself(identity.owner, personId))
+            yield* tellDevice(member.orgId, identity.owner.personId, {
+              id: `device-linked-owner:${issued.sessionId}`,
+              title: "New device linked",
+              line: `By ${member.displayName}. If that's unexpected, remove their access in Settings → Team.`,
+              to: { _tag: "person", personId },
+              loud: "silent",
+            });
+          // A link someone else made for them signs in whoever opens it, the maker too.
+          if (row.person_id !== null && inviterId !== null)
+            yield* tellOwners({
+              orgId: member.orgId,
+              coOwners: true,
+              except: [inviterId, personId],
+              news: {
                 id: `device-linked-owner:${issued.sessionId}`,
                 title: "New device linked",
-                line: `By ${member.displayName}. If that's unexpected, remove their access in Settings → Team.`,
+                line: `For ${member.displayName}, with a link ${(yield* person(member.orgId, inviterId)).displayName} made. If that's unexpected, remove it in Settings → Team.`,
                 to: { _tag: "person", personId },
-                loud: "silent",
-              });
-          }
+              },
+            }).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.mapError(sqlError("AvalonPeople.tellLinked")),
+            );
           if (Option.isSome(groups)) yield* groups.value.joinCompany(member.orgId, personId);
           // Nobody is kept out because the owners couldn't be told.
           if (row.person_id === null)

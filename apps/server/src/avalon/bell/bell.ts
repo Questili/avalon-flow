@@ -124,6 +124,8 @@ export const tellOwners = Effect.fn("AvalonBell.tellOwners")(function* (input: {
   readonly orgId: AvalonOrgId;
   readonly news: News;
   readonly coOwners?: true;
+  /** Who among them isn't told: it is their own doing, or already told to them. */
+  readonly except?: ReadonlyArray<string>;
 }) {
   const { orgId, news } = input;
   const sql = yield* SqlClient.SqlClient;
@@ -131,7 +133,8 @@ export const tellOwners = Effect.fn("AvalonBell.tellOwners")(function* (input: {
     FROM avalon_people p WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
       AND ${sql.literal(accessSql("p"))} IN ('owner', ${input.coOwners ? "co_owner" : "owner"})
     ORDER BY p.person_id`;
-  for (const { personId } of people) yield* tell({ orgId, personId, news: [news] });
+  for (const { personId } of people)
+    if (!input.except?.includes(personId)) yield* tell({ orgId, personId, news: [news] });
 });
 
 type Row = {

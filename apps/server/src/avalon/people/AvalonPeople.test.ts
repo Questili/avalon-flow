@@ -2546,7 +2546,7 @@ const teamLayer = Layer.mergeAll(People.layer, Groups.layer).pipe(
   Layer.provideMerge(environment),
 );
 
-it.effect("a linked device is told to its person and the owner, a first join only as one", () =>
+it.effect("a linked device is told to its person and the owners, a first join only as one", () =>
   Effect.gen(function* () {
     const service = yield* People.AvalonPeople;
     const { owner } = yield* AvalonIdentity;
@@ -2573,7 +2573,7 @@ it.effect("a linked device is told to its person and the owner, a first join onl
       personId,
       deviceId: linked.sessionId,
     });
-    // A used link, and a new invite for someone who is here already, are not new devices of theirs.
+    // A used link links nothing.
     assert.strictEqual(
       (yield* service.accept({ secret: link.secret }).pipe(Effect.result))._tag,
       "Failure",
@@ -2584,8 +2584,54 @@ it.effect("a linked device is told to its person and the owner, a first join onl
       personId,
     });
     yield* service.accept({ secret: replacement.secret });
+    // The owner made this one, so only the person it signs in as is told.
+    told.push(`${personId}: New device linked · If it wasn't you, remove it`);
     assert.deepStrictEqual(yield* allTold, told);
   }).pipe(Effect.provide(teamLayer)),
+);
+
+it.effect(
+  "who manages people can't sign in as a teammate who is here, and owners hear of a link",
+  () =>
+    Effect.gen(function* () {
+      const service = yield* People.AvalonPeople;
+      const { owner } = yield* AvalonIdentity;
+      const sessions = yield* SessionStore;
+      const sql = yield* SqlClient.SqlClient;
+      const { orgId } = owner;
+      yield* pairSession(ownerSession.sessionId);
+      const join = Effect.fn("test.join")(function* (displayName: string) {
+        const link = yield* service.createInvite(ownerSession, { orgId, displayName });
+        return yield* service.accept({ secret: link.secret });
+      });
+      const quill = yield* join("Quill Maple");
+      const robin = yield* join("Robin Ash");
+      const { personId } = quill.person;
+      yield* sql`INSERT INTO avalon_handovers (org_id, person_id, thing, scope, given_by, given_at)
+      VALUES (${orgId}, ${robin.person.personId}, 'people', '', ${owner.personId}, 0)`;
+      const robinSession = yield* sessions.verify(robin.accessToken);
+      const forQuill = { orgId, displayName: "Quill Maple", personId };
+      assert.strictEqual(
+        (yield* service.createInvite(robinSession, forQuill).pipe(Effect.flip)).message,
+        "They're signed in, so they link their own devices from Your devices. An owner can also make them a link.",
+      );
+      // Signed out everywhere, they need a link; back in by an owner's, Robin's no longer opens.
+      yield* sql`UPDATE auth_sessions SET revoked_at = ${at} WHERE session_id = ${quill.sessionId}`;
+      const held = yield* service.createInvite(robinSession, forQuill);
+      const before = (yield* allTold).length;
+      yield* sql`UPDATE auth_sessions SET revoked_at = NULL WHERE session_id = ${quill.sessionId}`;
+      assert.strictEqual(
+        (yield* service.accept({ secret: held.secret }).pipe(Effect.result))._tag,
+        "Failure",
+      );
+      assert.lengthOf(yield* allTold, before);
+      yield* sql`UPDATE auth_sessions SET revoked_at = ${at} WHERE session_id = ${quill.sessionId}`;
+      yield* service.accept({ secret: held.secret });
+      assert.deepStrictEqual((yield* allTold).slice(before), [
+        `${personId}: New device linked · If it wasn't you, remove it`,
+        `${owner.personId}: New device linked · For Quill Maple, with a link Robin Ash made. If that's unexpected, remove it in Settings → Team.`,
+      ]);
+    }).pipe(Effect.provide(teamLayer)),
 );
 
 it.effect(
