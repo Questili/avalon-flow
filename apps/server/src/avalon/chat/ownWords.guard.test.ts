@@ -65,7 +65,6 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "avalon/push/turnAsks.ts": [1, 0, 0, SHOWN],
   "avalon/questions/approval.ts": [0, 1, 0, ROUTINE],
   "avalon/questions/askPerson.ts": [0, 1, 0, OWN_WORD],
-  "avalon/questions/openQuestions.ts": [1, 0, 0, SHOWN],
   "avalon/reply/AvalonPresence.ts": [0, 1, 0, SHOWN],
   "avalon/reply/AvalonReplyBridge.ts": [3, 0, 0, SHOWN],
   "avalon/reply/replyLane.ts": [0, 2, 0, OWN_WORD],
