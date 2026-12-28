@@ -1364,6 +1364,21 @@ it.effect("a rule already paused when a read starts leaves later mail to the pla
   ),
 );
 
+it.effect("after two days offline the next page still counts mail from the first day", () =>
+  setUp((fake) =>
+    Effect.gen(function* () {
+      const mailbox = yield* connect(fake, "google", ACCOUNTS);
+      yield* readMail(mailbox);
+      for (let n = 0; n < 101; n++) ruleMail(fake, ACCOUNTS, NOW + 3600000, n);
+      yield* TestClock.adjust("60 hours");
+      assert.lengthOf((yield* readMail(mailbox)).recorded, 100);
+      assert.lengthOf((yield* readMail(mailbox)).recorded, 1);
+      assert.lengthOf((yield* readMail(mailbox)).recorded, 0);
+      assert.lengthOf(yield* arrivalRows, 101);
+    }),
+  ),
+);
+
 it.effect("one read keeps 300 matches and emits 25 sender-and-date lines plus 275 more", () =>
   setUp((fake) =>
     Effect.gen(function* () {
