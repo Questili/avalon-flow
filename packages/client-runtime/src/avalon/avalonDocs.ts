@@ -33,6 +33,7 @@ import {
   type AvalonWidget,
   type AvalonWorkActor,
   type AvalonWorkPrincipal,
+  AVALON_MARKDOWN_LINK,
   avalonDraftOpeningOf,
   avalonSalesLead,
   avalonWhenFormat,
@@ -1260,7 +1261,7 @@ export function avalonSearchHitRecord<K extends string>(hit: {
 /** A snippet is a cut of the source: read as a line of prose, its markdown marks are noise. */
 const snippetText = (snippet: string) =>
   snippet
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(AVALON_MARKDOWN_LINK, "$1")
     .replace(/(^|\s)#{1,6}\s+/g, "$1")
     .replace(/(^|\s)(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/g, "$1· ")
     .replace(/(^|[\s|]):?-{2,}:?(?=$|[\s|])/g, "$1")

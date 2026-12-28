@@ -19,6 +19,7 @@ import {
   type AvalonWidget,
   avalonIsMorningNote,
   avalonNoticeWords,
+  AVALON_MARKDOWN_LINK,
   avalonThreadLinksAsWords,
   avalonPlainTables,
   AVALON_CODE_SPAN,
@@ -947,7 +948,6 @@ function avalonTimeDividerLabel(iso: string, now: Date = avalonNow()): string {
 
 // Accessibility
 
-const MARKDOWN_LINK = /!?\[([^\]]*)\]\(\s*<?([^)\s>]+)>?[^)]*\)/g;
 const BARE_URL = /<?(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])>?/g;
 
 /** Markdown read aloud: link text without its address, no markers, one sentence per line. */
@@ -957,7 +957,7 @@ export function avalonPlainText(markdown: string): string {
     .filter((line) => !/^\s*(```|~~~)/.test(line))
     .map((line) =>
       line
-        .replace(MARKDOWN_LINK, "$1")
+        .replace(AVALON_MARKDOWN_LINK, "$1")
         .replace(/^\s*(#{1,6}\s+|>\s?|[-*+]\s+(\[[ xX]\]\s+)?|\d+[.)]\s+)/, "")
         .replace(/\*\*|__|~~|[*`]/g, "")
         .trim(),
@@ -981,8 +981,9 @@ export function avalonMessageLinks(markdown: string): ReadonlyArray<AvalonMessag
     if (url !== null)
       links.push({ label: avalonLinkLabel(text.trim() || href, url), href: url.href });
   };
-  const rest = markdown.replace(MARKDOWN_LINK, (match, label: string, href: string) => {
-    if (!match.startsWith("!")) add(label, href);
+  const rest = markdown.replace(AVALON_MARKDOWN_LINK, (match, label: string, href: string) => {
+    if (!match.startsWith("!"))
+      add(label, href.trimStart().replace(/^</, "").split(/[\s>]/, 1)[0]!);
     return " ";
   });
   for (const match of rest.matchAll(BARE_URL)) add(match[1]!, match[1]!);
@@ -1037,8 +1038,8 @@ export function avalonNoteParts(
  */
 export const avalonImageSource = () => ({ uri: "" });
 
-const MARKDOWN_IMAGE = /!\[([^\]]*)\](?:\(([^)]*)\)|\[([^\]]*)\])?/g;
-const REFERENCE_DEFINITION = /^[ \t]{0,3}\[([^\]]+)\]:[ \t]*(?:<([^>\n]+)>|(\S+))/gm;
+const MARKDOWN_IMAGE = /!\[([^[\]]*)\](?:\(((?:[^()\n]|\([^()\n]*\))*)\)|\[([^[\]]*)\])?/g;
+const REFERENCE_DEFINITION = /^[ \t]{0,3}\[([^[\]]+)\]:[ \t]*(?:<([^>\n]+)>|(\S+))/gm;
 const referenceLabel = (label: string) => label.trim().replace(/\s+/g, " ").toLowerCase();
 
 /**
@@ -1065,7 +1066,7 @@ function replaceMarkdownImages(
     },
   );
 }
-const HTML_IMAGE = /<img\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
+const HTML_IMAGE = /<img\b(?:[^<>"']|"[^"<]*"|'[^'<]*')*>/gi;
 const imageAsText = (alt: string) => (alt.trim() ? `Image: ${alt.trim()}` : "Image");
 
 const OUTSIDE_SOURCE = /^\s*<?\s*(?:https?:|\/\/)/i;

@@ -1346,6 +1346,8 @@ describe("message labels", () => {
       { label: "https://t3.codes/docs", href: "https://t3.codes/docs" },
       { label: "https://a.b/c", href: "https://a.b/c" },
     ]);
+    const url = "https://en.wikipedia.org/wiki/Pune_(city)?f[a]=1";
+    expect(avalonMessageLinks(`[Pune](<${url}> "City")`)[0]?.href).toBe(url);
     expect(avalonMessageLinks("No links here.")).toEqual([]);
   });
 
