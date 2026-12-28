@@ -838,6 +838,10 @@ describe("statement files", () => {
     });
     assert.notProperty(columns.statement, "accountNumber");
     assert.isUndefined(columns.statement.currencyChoice);
+    const mixed = text(
+      "HSBC\nDate,Description,Debit,Currency\n2026-12-14,Oak,10,USD\n2026-12-15,Elm,20,EUR",
+    );
+    assert.strictEqual((await readSheetFile(mixed))._tag, "sheet");
     const html = await read(
       text(
         "<html><body><table><tr><th>Date</th><th>Particulars</th><th>Withdrawals</th><th>Deposits</th><th>Balance</th></tr>" +
@@ -1908,6 +1912,29 @@ describe("statement files", () => {
           }
         }),
     );
+
+    it("keeps the foreign figure in the narration and the sign on the balance", async () => {
+      const { statement } = await read(
+        pdf([
+          [
+            ["Currency: INR"],
+            ["Date", "Narration", "", "Withdrawal", "Deposit", "Balance"],
+            ["2026-12-14", "Oak", "USD 15.00", "1,250.00", "", "8,750.00", "Cr"],
+            ["2026-12-15", "Elm", "", "", "50,000.00", "58,750.00", "Cr"],
+            ["", "", "", "Try online banking"],
+          ].map((row) =>
+            row.map((text, i) => ({ text, x: [35, 100, 220, 330, 420, 500, 560][i]! })),
+          ),
+        ]),
+      );
+      assert.strictEqual(statement.currency, "INR");
+      assert.deepInclude(statement.rows[0]!, {
+        description: "Oak USD 15.00",
+        amountMinor: 125000,
+        direction: "debit",
+      });
+      assert.strictEqual(statement.check.status, "adds_up");
+    });
 
     it("keeps a PDF's number-shaped reference a reference, its amount in Debit or Credit", async () => {
       for (const [reference, placement, x, balance] of [

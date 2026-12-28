@@ -8,12 +8,11 @@ import { AVALON_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts";
 import { openZip } from "../../files/zipParts.ts";
 import { officeProblem } from "../../gendocs/officeCheck.ts";
 import { inflatedTooFar } from "./pdfStreamLimits.ts";
-import { DAYS_1904, formatCode, sheetRows, shownNumber } from "./sheetCells.ts";
+import { DAYS_1904, formatCode, sheetNumber, sheetRows, shownNumber } from "./sheetCells.ts";
 import { statementRegion } from "./statementRegion.ts";
 import {
   type Cell,
   cellBudget,
-  columnFacts,
   type DayOrder,
   currenciesOfRows,
   currencyIn,
@@ -24,6 +23,7 @@ import {
   htmlLines,
   type Line,
   LINE_CAPS,
+  isDated,
   isTooLarge,
   lineText,
   readTable,
@@ -311,7 +311,22 @@ export const readStatementFile = async (
   });
   if (!Array.isArray(read)) return read as Failure;
   const pageLines = format === "pdf" ? (read as ReadonlyArray<ReadonlyArray<Line>>) : undefined;
-  const raw = pageLines === undefined ? (read as ReadonlyArray<Line>) : pageLines.flat();
+  const raw =
+    pageLines === undefined
+      ? (read as ReadonlyArray<Line>)
+      : pageLines.flatMap((page, i) => {
+          // Letterheads before a repeated heading aren't continuations of the previous payment.
+          const start = i === 0 ? 0 : (findHeader(page)?.at ?? 0);
+          return start &&
+            !page
+              .slice(0, start)
+              .some(
+                (line) =>
+                  isDated(lineText(line).trimStart()) || /balance|\d[.,]\d/i.test(lineText(line)),
+              )
+            ? page.slice(start)
+            : page;
+        });
   const lines =
     options.decimalMark === "," && (format === "xlsx" || format === "xls")
       ? raw.map((line) =>
@@ -322,28 +337,21 @@ export const readStatementFile = async (
           ),
         )
       : raw;
-  const whole = lines.map((line) => line.map((cell) => cell.text.trim()).join(" ")).join("\n");
   const { own } = options;
   const header = findHeader(lines);
-  const [head, heading] =
-    header === undefined
-      ? [whole]
-      : [lines.slice(0, header.at).map(lineText).join("\n"), lineText(lines[header.at]!)];
-  const named = own === undefined ? [] : currenciesOfRows(lines);
+  const head = lines.slice(0, header?.at).map(lineText).join("\n");
+  const named = currenciesOfRows(lines, head);
   if (named.length > 1)
     return {
       _tag: "unreadable",
       reason: `Its lines are in more than one currency (${named.join(", ")}). Choose a file with one.`,
     };
   // A Currency column every row agrees on outranks the text.
-  const column = columnFacts(lines).currency ?? named[0] ?? null;
+  const column = named[0] ?? null;
   const found =
     column !== null
       ? currencyIn(`Currency ${column}`, home)
-      : currencyIn(whole, home, {
-          head,
-          ...(heading === undefined ? {} : { heading }),
-        });
+      : currencyIn(head, home, header && lineText(lines[header.at]!));
   if ("refused" in found) return { _tag: "unreadable", reason: found.refused };
   // Asked before an amount is read: how many decimals it has goes by the currency.
   const isOpen = found.isByName === true || found.choose !== undefined;
@@ -608,16 +616,26 @@ const xml = (on: {
   readonly close?: (name: string) => void;
 }) => {
   const parser = new SaxesParser({ xmlns: false });
-  parser.on("opentag", (tag) =>
+  let phonetic = false;
+  parser.on("opentag", (tag) => {
+    const name = tag.name.replace(/^\w+:/, "");
+    if (name === "rPh") phonetic = true;
     on.open?.(
-      tag.name.replace(/^\w+:/, ""),
+      name,
       Object.fromEntries(
         Object.entries(tag.attributes).map(([key, value]) => [key, String(value)]),
       ),
-    ),
-  );
-  parser.on("text", (value) => on.text?.(value));
-  parser.on("closetag", (tag) => on.close?.(tag.name.replace(/^\w+:/, "")));
+    );
+  });
+  // Both inline and shared strings may include a phonetic guide after the visible text.
+  parser.on("text", (value) => {
+    if (!phonetic) on.text?.(value);
+  });
+  parser.on("closetag", (tag) => {
+    const name = tag.name.replace(/^\w+:/, "");
+    if (name === "rPh") phonetic = false;
+    on.close?.(name);
+  });
   return parser;
 };
 
@@ -771,7 +789,7 @@ const openTabs = async (bytes: Uint8Array): Promise<ReadonlyArray<Tab>> => {
               cell.column,
               finite
                 ? {
-                    text: String(number),
+                    text: sheetNumber(number),
                     serial: from1904 ? number + DAYS_1904 : number,
                     shown: shownNumber(
                       number,
@@ -936,7 +954,7 @@ const xlsTabs = (bytes: Uint8Array): ReadonlyArray<Tab> | Failure => {
   const names: Array<string> = [];
   let from1904 = false;
   const number = (value: number, style: number) => ({
-    text: String(value),
+    text: sheetNumber(value),
     serial: from1904 ? value + DAYS_1904 : value,
     shown: shownNumber(value, formatCode(styles[style] ?? 0, codes), from1904),
   });

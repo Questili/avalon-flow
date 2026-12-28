@@ -26,20 +26,21 @@ export const formatCode = (id: number, own: ReadonlyMap<number, string>) =>
 /** How many days before a workbook of an old Mac begins to count than any other does. */
 export const DAYS_1904 = 1_462;
 
+// A sheet keeps fifteen digits: 1234.0999999999999 is 1234.1 typed.
+export const sheetNumber = (number: number) => String(Number(number.toPrecision(15)));
+
 export const shownNumber = (value: number, code: string, from1904: boolean) => {
   // Only the first part is for a number above nothing; words, colours and escapes aren't codes.
   const bare = code
     .split(";")[0]!
     .replace(/"[^"]*"|\[[^\]]*\]|\\.|_.|\*./g, "")
     .toLowerCase();
-  // A sheet keeps fifteen digits: 1234.0999999999999 is 1234.1 typed.
-  const tidy = (number: number) => String(Number(number.toPrecision(15)));
-  if (bare.includes("%")) return `${tidy(value * 100)}%`;
-  if (/^general$/.test(bare) || !/[dyhs]/.test(bare)) return tidy(value);
+  if (bare.includes("%")) return `${sheetNumber(value * 100)}%`;
+  if (/^general$/.test(bare) || !/[dyhs]/.test(bare)) return sheetNumber(value);
   const day = /[dy]/.test(bare);
   // 1900 counts a 29 February that never was, so its days are right from 1 March 1900.
   const serial = from1904 ? value + DAYS_1904 : value;
-  if (value < 0 || (day && serial < 61) || serial > 2_958_465) return tidy(value);
+  if (value < 0 || (day && serial < 61) || serial > 2_958_465) return sheetNumber(value);
   const at = DateTime.formatIso(
     DateTime.makeUnsafe(Math.round(serial * 86_400) * 1_000 - 25_569 * DAY_MS),
   );
