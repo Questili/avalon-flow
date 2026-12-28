@@ -991,6 +991,14 @@ it.effect("a routine set for a room of owner-level people runs in that room", ()
     const sql = yield* SqlClient.SqlClient;
     yield* TestClock.setTime(start);
     yield* nativeSetupInGroup("owner_only", true);
+    const days = [1, 2, 3, 4, 5];
+    yield* sql`UPDATE avalon_schedules SET owner_time_json = ${JSON.stringify({
+      at: "09:00",
+      days,
+      zone: "America/New_York",
+      host: { at: "09:00", days },
+    })} WHERE schedule_id = ${scheduleId}`;
+    yield* followOwnerZone(orgId, yield* AvalonSchedules.AvalonSchedules);
     // A co-owner joined, so the room was shared; the owner and she set it for the room.
     yield* sql`UPDATE avalon_chats SET shared_at = 1 WHERE chat_id = 'group-a'`;
     yield* runNow();
