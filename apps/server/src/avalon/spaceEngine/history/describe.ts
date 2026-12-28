@@ -13,7 +13,15 @@ import {
 import type { C, CKind, T } from "../lang.ts";
 import { WITH_NUMBER } from "../serials.ts";
 import { rightsOf } from "../service/rights.ts";
-import { isLong, PRIVATE, stageLabels, titleOf, typeIn, UNNAMED_FILE } from "../service/shapes.ts";
+import {
+  formatMoneyValue,
+  isLong,
+  PRIVATE,
+  stageLabels,
+  titleOf,
+  typeIn,
+  UNNAMED_FILE,
+} from "../service/shapes.ts";
 import { titleFields } from "../service/titleFields.ts";
 import { kindWords, labelOf, partLabel, optionLabel, readable } from "../service/words.ts";
 import type { Change, Cmd, Raw, RawRow, Who } from "../types.ts";
@@ -211,20 +219,8 @@ const formatTypedValue = (
         : String(value);
     case "bool":
       return value ? "Yes" : "No";
-    case "money": {
-      if (typeof value === "number")
-        return formatAvalonMoney(
-          value,
-          type.cur === "home" ? lookup.home : (currency ?? lookup.home),
-        );
-      if (typeof value === "object" && !Array.isArray(value)) {
-        const parts = Object.entries(value)
-          .filter(([, minor]) => minor !== 0)
-          .map(([code, minor]) => formatAvalonMoney(minor, code));
-        return parts.length > 0 ? parts.join(", ") : formatAvalonMoney(0, lookup.home);
-      }
-      return String(value);
-    }
+    case "money":
+      return formatMoneyValue(type, value, currency, lookup.home, ", ");
     case "num": {
       const formatted =
         typeof value === "number" && type.places !== undefined

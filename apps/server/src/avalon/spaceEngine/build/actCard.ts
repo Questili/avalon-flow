@@ -1,5 +1,4 @@
 import {
-  formatAvalonMoney,
   avalonDayName,
   type AvalonAskBlock,
   AvalonChatError,
@@ -30,14 +29,13 @@ import type { C, CKind } from "../lang.ts";
 import { governingSpaces, outlinesFor } from "../service/compose.ts";
 import { rightsOf } from "../service/rights.ts";
 import { amountMarks, type AmountMarks } from "../service/ownAmounts.ts";
-import { ownTitle, UNNAMED_FILE } from "../service/shapes.ts";
+import { formatMoneyValue, ownTitle, UNNAMED_FILE } from "../service/shapes.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
 import { toldOf } from "../service/told.ts";
 import { peopleNames } from "../store/titles.ts";
 import { labelOf as wordLabel, optionLabel, partLabel } from "../service/words.ts";
 import type { Cmd, Raw, RawRow, SpaceStore, Who } from "../types.ts";
 import { fromChat, resolveSpaceFiles } from "./agentFiles.ts";
-import { treeOf } from "./body.ts";
 import { SpaceBuildHost } from "./build.ts";
 import { currencyOf } from "./records.ts";
 import { addWord, capital, didWord, listed, manyOf, moveWord, oneOf, typeOf } from "./words.ts";
@@ -178,11 +176,7 @@ export const formatValue = (
   const each = (say: (id: string) => string) => idsIn(value).map(say).join(", ");
   switch (ty?.t) {
     case "money":
-      return typeof value === "number"
-        ? formatAvalonMoney(value, currency ?? home)
-        : Object.entries(treeOf(value))
-            .map(([code, minor]) => formatAvalonMoney(Number(minor), code))
-            .join(" + ");
+      return formatMoneyValue(ty, value, currency, home);
     case "num":
       return ty.unit ? `${String(value)} ${ty.unit}` : String(value);
     case "choice":

@@ -1,6 +1,7 @@
 import {
   AVALON_NO_CURRENCY,
   avalonDayName,
+  formatAvalonMoney,
   type AvalonEngineCell,
   type AvalonEngineColumn,
   type AvalonEngineDoable,
@@ -168,6 +169,39 @@ export const mentioned = (c: C, rows: ReadonlyArray<RawRow>) => {
   return { records, people, files };
 };
 
+/** Resolves `{ minor, currency }` parts for a money cell, using home currency for `currency: home` fields. */
+const moneyAmounts = (
+  type: Extract<T, { t: "money" }>,
+  value: Raw,
+  currency: string | null,
+  home: string,
+): ReadonlyArray<{ readonly minor: number; readonly currency: string }> => {
+  if (typeof value === "number")
+    return [{ minor: value, currency: type.cur === "home" ? home : (currency ?? home) }];
+  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+    const entries = Object.entries(value as Readonly<Record<string, number>>);
+    const shown = type.cur === "each" ? entries.filter(([, minor]) => minor !== 0) : entries;
+    return shown.map(([held, minor]) => ({ minor: Number(minor), currency: held }));
+  }
+  return [];
+};
+
+/** One shared way to show a money value in its own currency across cards, records, and History. */
+export const formatMoneyValue = (
+  type: Extract<T, { t: "money" }>,
+  value: Raw,
+  currency: string | null,
+  home: string,
+  join = " + ",
+): string => {
+  const parts = moneyAmounts(type, value, currency, home);
+  if (parts.length > 0)
+    return parts.map(({ minor, currency: code }) => formatAvalonMoney(minor, code)).join(join);
+  if (typeof value === "object" && value !== null && !Array.isArray(value))
+    return formatAvalonMoney(0, home);
+  return String(value);
+};
+
 export const cellOf = (
   type: T,
   value: Raw | undefined,
@@ -176,20 +210,8 @@ export const cellOf = (
 ): AvalonEngineCell => {
   if (value === null || value === undefined) return null;
   switch (type.t) {
-    case "money": {
-      const amounts =
-        typeof value === "number"
-          ? [
-              {
-                minor: value,
-                currency: type.cur === "home" ? lookup.home : (currency ?? lookup.home),
-              },
-            ]
-          : Object.entries(value as Readonly<Record<string, number>>)
-              .filter(([, minor]) => minor !== 0)
-              .map(([held, minor]) => ({ minor, currency: held }));
-      return { _tag: "money", amounts };
-    }
+    case "money":
+      return { _tag: "money", amounts: moneyAmounts(type, value, currency, lookup.home) };
     case "link":
     case "links":
       return {

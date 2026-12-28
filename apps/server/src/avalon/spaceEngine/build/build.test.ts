@@ -2776,6 +2776,64 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect("an act card shows a home-currency field on a foreign record in home currency", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const store = makeMemoryStore({
+      sources: starterSources(),
+      today: () => "2026-12-22",
+      home: "INR",
+    });
+    const on = makeSpaceBuild({
+      store,
+      drafts: memoryDrafts(),
+      engine: ENGINE_ID,
+      people: () => Effect.succeed([]),
+      check: () => Stream.empty,
+    });
+    const made = yield* store.act(
+      orgId,
+      { id: rhea, owner: true, roles: [] },
+      {
+        requestId: "seed-client",
+        via: "test",
+        commands: [{ do: "add", kind: "clients", as: "c", with: { name: "Kaveri Foods" } }],
+      },
+    );
+    if (!("ok" in made)) throw new Error(JSON.stringify(made));
+    const client = made.wrote.find((w) => w.as === "c")!.id;
+    const card = yield* prepareActCard({
+      orgId,
+      askerId: rhea,
+      owner: true,
+      draw: {
+        agentId: lead,
+        wakeupId: "wake",
+        ceiling: "owner",
+        people: [rhea],
+        askers: [rhea],
+      },
+      commands: [
+        {
+          do: "add",
+          kind: "advances",
+          with: {
+            currency: "USD",
+            client,
+            amount: 100_000,
+            arrived: 8_300_000,
+            paid_on: "2026-12-22",
+          },
+        },
+      ],
+    }).pipe(Effect.provideService(SpaceBuildHost, on));
+    const shown = JSON.stringify(card.show);
+    assert.include(shown, "$1,000");
+    assert.include(shown, "₹83,000");
+    assert.notInclude(shown, "$83,000");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("a tap on a move is called off when a part or a linked record changed underneath", () =>
   Effect.gen(function* () {
     yield* seed;
