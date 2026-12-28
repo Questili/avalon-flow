@@ -631,12 +631,29 @@ function mergeReads(
   let next: Record<string, number> | null = null;
   for (const mark of incoming) {
     const held = (next ?? current)[mark.memberId] ?? 0;
-    if (mark.seq > held) {
+    if (mark.seq !== held) {
       next ??= { ...current };
       next[mark.memberId] = mark.seq;
     }
   }
   return next ?? current;
+}
+
+// Mark unread can rewind the committed mark. Checkpoints omit these opening snapshots.
+function openingMarks(
+  state: AvalonChatState,
+  event: Extract<AvalonChatStreamEvent, { _tag: "backlog" | "reset" }>,
+) {
+  const seen = event.reads === undefined ? state.seen : mergeReads(NO_SEEN, event.reads);
+  const same =
+    Object.keys(seen ?? NO_SEEN).length === Object.keys(state.seen ?? NO_SEEN).length &&
+    mergeReads(state.seen ?? NO_SEEN, event.reads) === (state.seen ?? NO_SEEN);
+  return {
+    readSeq: event.readSeq ?? state.readSeq,
+    reads:
+      event.readSeq === undefined || Object.keys(state.reads).length === 0 ? state.reads : NO_SEEN,
+    seen: same ? state.seen : seen,
+  };
 }
 
 function omitKey(
@@ -742,14 +759,13 @@ export function applyAvalonChatEvent(
       // The host sends the chat's live reactions in full; a backlog without them keeps ours.
       const reactions = event.reactions ?? state.reactions;
       const clearedSeq = event.clearedSeq ?? state.clearedSeq;
-      const readSeq =
-        event.readSeq === undefined ? state.readSeq : Math.max(event.readSeq, state.readSeq ?? 0);
-      const seen = mergeReads(state.seen ?? NO_SEEN, event.reads);
+      const marks = openingMarks(state, event);
       const clearUpdates = event.clearUpdates ?? state.clearUpdates;
       if (
         state.typing === undefined &&
-        readSeq === state.readSeq &&
-        seen === (state.seen ?? NO_SEEN) &&
+        marks.readSeq === state.readSeq &&
+        marks.reads === state.reads &&
+        marks.seen === state.seen &&
         clearUpdates === state.clearUpdates &&
         clearedSeq === state.clearedSeq &&
         reactions === state.reactions &&
@@ -770,8 +786,7 @@ export function applyAvalonChatEvent(
         contiguousSeq,
         changeSeq,
         clearedSeq,
-        ...(seen === NO_SEEN ? {} : { seen }),
-        readSeq,
+        ...marks,
         reactions,
         clearUpdates,
         ...live,
@@ -782,6 +797,7 @@ export function applyAvalonChatEvent(
     case "reset":
       return {
         ...state,
+        ...openingMarks(state, event),
         typing: undefined,
         messages: [],
         widgets: [],
@@ -834,8 +850,7 @@ export function applyAvalonChatEvent(
         ? { ...state, memberChanges: state.memberChanges + 1 }
         : { ...state, left: true };
     case "read": {
-      const held = state.reads[event.memberId] ?? 0;
-      if (event.seq <= held) return state;
+      if (state.reads[event.memberId] === event.seq) return state;
       return { ...state, reads: { ...state.reads, [event.memberId]: event.seq } };
     }
     case "reads": {

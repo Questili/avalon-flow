@@ -4213,7 +4213,7 @@ const make = Effect.gen(function* () {
           const acceptsReads = accepted.has("reads");
           const acceptsTyping = accepted.has("typing");
           const initialReads: ReadonlyArray<AvalonChatReadMark> =
-            !acceptsReads || resumed.reset || identity._tag !== "person"
+            !acceptsReads || identity._tag !== "person"
               ? []
               : yield* sql<{ memberId: AvalonMemberId; seq: number }>`
                   SELECT r.member_id AS "memberId", r.last_read_seq AS seq
@@ -4230,9 +4230,17 @@ const make = Effect.gen(function* () {
             chatId: input.chatId,
             viewerMemberId: member.memberId,
           }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+          const readMarks = {
+            readSeq: Option.match(yield* repo.getReadState(member), {
+              onNone: () => 0,
+              onSome: (read) => read.lastReadSeq,
+            }),
+            ...(acceptsReads && identity._tag === "person" ? { reads: initialReads } : {}),
+          };
           const backlog: AvalonChatStreamEvent = resumed.reset
             ? {
                 _tag: "reset",
+                ...readMarks,
                 reactions,
                 lastSeq: resumed.lastSeq,
                 lastChangeSeq: resumed.lastChangeSeq,
@@ -4256,11 +4264,7 @@ const make = Effect.gen(function* () {
                   : {}),
                 accessStamp: resumed.accessStamp,
                 clearUpdates: yield* clearUpdates,
-                readSeq: Option.match(yield* repo.getReadState(member), {
-                  onNone: () => 0,
-                  onSome: (read) => read.lastReadSeq,
-                }),
-                ...(initialReads.length === 0 ? {} : { reads: initialReads }),
+                ...readMarks,
               };
           const messageChanges = new Map<string, number>();
           const revisions = new Map(
@@ -4336,8 +4340,7 @@ const make = Effect.gen(function* () {
             seq: number,
           ) {
             if (readBatches === undefined) return;
-            const prev = pendingReads.get(memberId) ?? 0;
-            if (seq > prev) pendingReads.set(memberId, seq);
+            pendingReads.set(memberId, seq);
             if (flushingReads) return;
             flushingReads = true;
             yield* Effect.sleep(READS_BATCH_MS).pipe(

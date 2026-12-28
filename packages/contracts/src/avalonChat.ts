@@ -1339,6 +1339,8 @@ export const AvalonChatStreamEvent = Schema.Union([
     clearUpdates: Schema.optional(Schema.Boolean),
   }),
   Schema.TaggedStruct("reset", {
+    readSeq: Schema.optional(NonNegativeInt),
+    reads: Schema.optional(Schema.Array(AvalonChatReadMark)),
     reactions: Schema.optional(Schema.Array(AvalonReaction)),
     lastSeq: NonNegativeInt,
     lastChangeSeq: Schema.optional(NonNegativeInt),

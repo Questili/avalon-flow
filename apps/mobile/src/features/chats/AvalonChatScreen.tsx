@@ -1235,7 +1235,6 @@ function AvalonChatFeed(props: {
   const lastScroll = useRef({ offset: 0, content: 0 });
   const endRoom = useRef(0);
   const endReleased = useRef<number | null>(null);
-  const markedSeq = useRef(0);
   const attemptedSeq = useRef(0);
   const marking = useRef(false);
   const focused = useIsFocused();
@@ -1505,7 +1504,7 @@ function AvalonChatFeed(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the host what the reader has seen, one call in flight at a time
   useEffect(() => {
     const next = { markRead, seesEnd, latestSeq, unread, connected, focused: onScreen };
-    if (avalonMarkReadRearms(reading.current, next)) attemptedSeq.current = markedSeq.current;
+    if (avalonMarkReadRearms(reading.current, next)) attemptedSeq.current = 0;
     reading.current = next;
     // Re-reads the latest inputs when a call settles, so a message that arrived meanwhile is marked.
     const send = () => {
@@ -1514,15 +1513,13 @@ function AvalonChatFeed(props: {
       if (current.markRead === null || marking.current || !isAppActive()) return;
       const seq = avalonSeqToMarkRead({
         ...current,
-        markedSeq: markedSeq.current,
         attemptedSeq: attemptedSeq.current,
       });
       if (seq === null) return;
       marking.current = true;
       attemptedSeq.current = seq;
-      void current.markRead(seq).then((marked) => {
+      void current.markRead(seq).then(() => {
         marking.current = false;
-        if (marked) markedSeq.current = Math.max(markedSeq.current, seq);
         send();
       });
     };
