@@ -18,7 +18,7 @@ To search on your phone, pull down at the top of Chats and type. It finds conver
 **Search everywhere** under them to look in every Space, doc and chat you can open. In Files, open
 **Recent files** for the latest updates across folders.
 
-On the web and desktop, **Home**, **Search** and **Files** sit at the top of the sidebar. Under
+On the web and desktop, **Notifications** (the bell), **Search** and **Files** sit at the top of the sidebar. Under
 **Spaces** come the Spaces you can open. Move one up or down, or hide it for yourself, from its
 **…** menu; the **…** beside **Spaces** puts your order back. **Scheduled** sits below them. In a
 narrow window, the menu at the top left opens the sidebar. The **+** beside Spaces opens your chat
@@ -87,7 +87,7 @@ Devices & sign-in**; on the phone, **Settings → Advanced → This phone → Yo
 Avalon Flow shows a link and a QR code that work once, for 10 minutes; the host’s pairing link works once, for
 a few minutes. Scan the QR code with the new phone, then choose **Open in the app** or
 **Continue in the browser**; or open the link in the new browser. Each time a device is linked,
-Avalon Flow tells you on Home, and your phones with notifications on get an alert, when phone
+Avalon Flow tells you in **Notifications**, and your phones with notifications on get an alert, when phone
 alerts are set up for your team's Avalon Flow. If no notice
 reaches you, check **Your devices** for any you didn't add.
 
@@ -148,10 +148,10 @@ desktop app it alerts you while Avalon Flow is open in a window you aren't looki
 the phone's own notification settings. On Android those list Avalon Flow's kinds apart (Messages, Questions
 and decisions, Briefs, Devices and security, Quiet hours), so you can silence one and keep the rest.
 
-**Home** has two parts. First what needs you: an agent's question, a record waiting for your step,
+**Notifications**, the bell, has two parts. First what needs you: an agent's question, a record waiting for your step,
 an approval. You can answer there. Under it is what Avalon Flow told you: something given to you, a
-new device. Tap a line to open what it is about. The number on Home counts what needs you; a dot
-means there is only news. Opening Home marks the news read, and what needs you stays until it is
+new device. Tap a line to open what it is about. The number on it counts what needs you; a dot
+means there is only news. Opening it marks the news read, and what needs you stays until it is
 done. Chats hold only what people and agents say, and the cards you act on.
 
 Opening a chat clears its unread dot and takes its notifications away. A **New** line marks where
@@ -167,7 +167,7 @@ Choose **New**, then **Add teammate**, and give their name. Avalon Flow makes a 
 doesn't send it for you and won't show it again. When your team's Avalon Flow has a public address,
 the link always uses it. Otherwise make the link from the address your team uses to reach Avalon
 Flow, not from `localhost`, or it won't open on anyone else's device. Choose **More** before making
-the link to set what they can see. Once they join, Home tells you: tap it to choose the Spaces they
+the link to set what they can see. Once they join, Notifications tells you: tap it to choose the Spaces they
 can open.
 
 Everyone joins as a **Teammate**. Under **Settings → Team**, open their name to choose
@@ -459,8 +459,8 @@ records no money, and agents say so.
 
 Send photos or PDFs of bills to the agent that reads them (Finance, where the company has one), and
 ask it to add them. It reads each one in the background, and a card in your chat counts as it goes.
-Owners can open **Review** on that card. Whoever added the bills also finds them on
-**Home** until each one is settled. A bill read cleanly waits there for **Keep all**. One that
+Owners can open **Review** on that card. Whoever added the bills also finds them in
+**Notifications** until each one is settled. A bill read cleanly waits there for **Keep all**. One that
 looks like a bill already kept, that Avalon Flow couldn't read, or whose amount or date needs a
 check, waits for you: **Fix and keep** opens it with what was read filled in, and **Add anyway**
 keeps a look-alike. A field Avalon Flow couldn't read stays empty rather than guessed. A kept bill
@@ -774,7 +774,7 @@ instead: on a working morning with something new about their clients, a "Good mo
 what needs them, their clients and what's coming up. Someone who may see Money also gets those
 Money lines on it, for what they may see, every morning until settled. It comes at the start of their working hours,
 or 08:00 on weekdays if they set none, with what is true at that minute; whatever stays open is also
-on **Home**. They change its time and days, or turn it off, under **Your check-ins** in **Settings → Notifications**. A change counts from the next time its time comes, so a page already sent today, or a
+in **Notifications**. They change its time and days, or turn it off, under **Your check-ins** in **Settings → Notifications**. A change counts from the next time its time comes, so a page already sent today, or a
 time already past, starts tomorrow.
 
 On your phone, open **Settings → Scheduled** and tap a check-in to change its time,

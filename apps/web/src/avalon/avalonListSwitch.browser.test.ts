@@ -313,7 +313,7 @@ describe("registerAvalonListCommands", () => {
     expect(events.every((event) => event.defaultPrevented)).toBe(true);
   });
 
-  it("routes ⌘1..⌘9 to Home, Files, and visible engine Spaces in personal order", () => {
+  it("routes ⌘1..⌘9 to Notifications, Files, and visible engine Spaces in personal order", () => {
     using sw = renderSwitch({
       spaces: [
         { id: "bookings", name: "Bookings" },

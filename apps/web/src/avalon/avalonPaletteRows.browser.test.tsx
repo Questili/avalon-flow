@@ -220,14 +220,14 @@ async function renderPalette(path = chatsPath) {
     { router: path },
   );
   openCommandPalette();
-  await expect.element(page.getByRole("option", { name: /^Home/ })).toBeVisible();
+  await expect.element(page.getByRole("option", { name: /^Notifications/ })).toBeVisible();
   return screen;
 }
 
 const onMac = () => vi.spyOn(Navigator.prototype, "platform", "get").mockReturnValue("MacIntel");
 
 describe("Avalon Flow's rows in the command palette", () => {
-  it("lists Home, Files, and live Spaces in personal order with zero legacy entries", async () => {
+  it("lists Notifications, Files, and live Spaces in personal order with zero legacy entries", async () => {
     setup(
       [makeSpace("bookings", "Bookings"), makeSpace("stock", "Stock", true)],
       [{ draftId: "draft-1", name: "Suppliers", changes: false }],

@@ -13,6 +13,7 @@ import { ListInputRow } from "../../../components/ui/ListInputRow";
 import { cn } from "../../../lib/cn";
 import { serverEnvironment } from "../../../state/server";
 import type { SettingsTarget } from "../../settings/settings-environment-filter";
+import { AvalonAccountButton } from "./AvalonAccountButton";
 
 /** A provider that runs on an API key: how it stands, one button, and its fields only when asked for. */
 export function AvalonKeyAccount(props: {
@@ -87,18 +88,16 @@ export function AvalonKeyAccount(props: {
           </View>
         </View>
         {setUp !== null || runs ? (
-          <View className="shrink-0">
-            <Button
-              tone="outline"
-              label={label}
-              accessibilityLabel={`${label}, ${name}`}
-              disabled={busy}
-              onPress={() => {
-                if (setUp !== null) void run(setUp.act);
-                else setOpenedAt(open ? null : account.revision);
-              }}
-            />
-          </View>
+          <AvalonAccountButton
+            variant="pill"
+            label={label}
+            accessibilityLabel={`${label}, ${name}`}
+            disabled={busy}
+            onPress={() => {
+              if (setUp !== null) void run(setUp.act);
+              else setOpenedAt(open ? null : account.revision);
+            }}
+          />
         ) : null}
       </View>
       {open ? (

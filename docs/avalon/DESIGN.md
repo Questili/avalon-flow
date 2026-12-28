@@ -161,7 +161,7 @@ A click posts a structured message, which the lead acts on under its permissions
 
 ## 8. Interface rules
 
-1. One chat list for people and agents. **Home** holds what needs you, then what is new.
+1. One chat list for people and agents. **Notifications**, behind the bell, holds what needs you, then what is new.
 2. Agents post only decisions, evidence and questions. Status lives in widgets that update in place.
 3. Agent-to-agent talk folds into one line.
 4. Every request for your input carries its buttons: in the chat, the notification and the lock screen.

@@ -203,7 +203,9 @@ function AvalonWaitingDismissMenu(props: {
   const gt = useGT();
   return (
     <Menu>
-      <MenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label={gt`Home actions`} />}>
+      <MenuTrigger
+        render={<Button size="icon-sm" variant="ghost" aria-label={gt`Notification actions`} />}
+      >
         <EllipsisIcon />
       </MenuTrigger>
       <MenuPopup align="end">
@@ -536,8 +538,7 @@ function AvalonHomeFrame({
 }) {
   const m = useMessages();
   const { isMobile } = useSidebar();
-  // On a phone this page is what the bell opens, as in the app.
-  const title = m(isMobile && back !== undefined && !starts ? AVALON_HOME.bell : AVALON_HOME.title);
+  const title = m(starts ? AVALON_HOME.start : AVALON_HOME.title);
   useAvalonPageTitle(title);
   return (
     <div className={cn("flex min-h-0 flex-1 flex-col", SPACE_CANVAS)} style={SPACE_VARS}>

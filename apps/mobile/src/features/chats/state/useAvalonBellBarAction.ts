@@ -24,7 +24,7 @@ export function useAvalonBellBarAction(
     workTarget: target,
     needs,
     news,
-    bellLabel: m(AVALON_HOME.bell),
+    bellLabel: m(AVALON_HOME.title),
     needYouLabel: (count) => gt`${{ count }} need you`,
     newUpdatesLabel: gt`new updates`,
     onOpen: (to) => navigation.navigate("AvalonWaiting", to),

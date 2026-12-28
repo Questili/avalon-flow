@@ -180,7 +180,7 @@ const path = (suffix = "") =>
     : `/avalon/${target.environmentId}/${target.orgId}/${suffix}`;
 
 describe("AvalonNav and AvalonShellPhoneBar", () => {
-  it("shows Home and Files, then engine Spaces with no legacy entries, and works in 390px sheet + shortcuts", async () => {
+  it("shows Notifications and Files, then engine Spaces with no legacy entries, and works in 390px sheet + shortcuts", async () => {
     setup(true);
     await using _viewport = keepViewport();
     await page.viewport(390, 844);
@@ -207,7 +207,7 @@ describe("AvalonNav and AvalonShellPhoneBar", () => {
     };
     const pathname = () => screen.router!.state.location.pathname;
 
-    // Narrow bottom bar shows Chats, the 2 Spaces that wait most, and Files; Home is the bell.
+    // Narrow bottom bar shows Chats, the 2 Spaces that wait most, and Files; Notifications is the bell.
     const dock = screen.getByRole("navigation", { name: "Avalon Flow navigation" });
     await expect.element(dock).toBeVisible();
     expect([...dock.element().querySelectorAll("a")].map((a) => a.dataset.avalonTab)).toEqual([
@@ -249,7 +249,7 @@ describe("AvalonNav and AvalonShellPhoneBar", () => {
       link.getAttribute("data-avalon-page"),
     );
     expect(topIds).toEqual(["home", "files"]);
-    // One page, one name: the phone's Home row says what the bell says.
+    // One page, one name: the row says what the bell says.
     await expect.element(nav.getByRole("link", { name: /^Notifications/ })).toBeVisible();
     await expect.element(nav.getByLabelText("2 waiting on you")).toBeVisible();
     expect(nav.element().textContent).not.toMatch(/Tasks|Money|Clients|Deals|Lists/);
@@ -260,7 +260,7 @@ describe("AvalonNav and AvalonShellPhoneBar", () => {
     await userEvent.click(pausedLink);
     await vi.waitFor(() => expect(pathname()).toBe(path("engine/inventory")));
 
-    // Shortcuts ⌘1..⌘5 reach Home, Files, and visible Spaces even with sheet closed.
+    // Shortcuts ⌘1..⌘5 reach Notifications, Files, and visible Spaces even with sheet closed.
     await userEvent.keyboard("{Meta>}{Control>}3{/Control}{/Meta}");
     await vi.waitFor(() => expect(pathname()).toBe(path("engine/bookings")));
     await userEvent.keyboard("{Meta>}{Control>}1{/Control}{/Meta}");
@@ -284,6 +284,10 @@ describe("AvalonNav and AvalonShellPhoneBar", () => {
       { router: path() },
     );
     const nav = screen.getByRole("navigation", { name: "Avalon Flow" });
+    // A wide window names the page as the phone does.
+    await expect
+      .element(nav.getByRole("link", { name: /^Notifications/ }))
+      .toHaveAttribute("href", path());
     const startButton = nav.getByRole("button", { name: "New Space" }).last();
     await expect.element(startButton).toBeVisible();
     await userEvent.click(startButton);
