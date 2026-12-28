@@ -23,7 +23,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { readBell } from "../../bell/bell.ts";
+import { readBell, unreadBell } from "../../bell/bell.ts";
 import { allTold } from "../../bell/bell.testkit.ts";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -350,6 +350,11 @@ describe("SpaceNotes", () => {
       assert.strictEqual(afterRemove.count, 1);
       assert.lengthOf(afterRemove.notes, 2);
       assert.isTrue(afterRemove.notes[0]!.removed);
+      // Removing the comment takes its mention out of the bell, unread count, and push unread list.
+      const afterBell = yield* readBell(orgId, AvalonPersonId.make("rhea"));
+      assert.deepEqual(afterBell.items, []);
+      assert.strictEqual(afterBell.unread, 0);
+      assert.deepEqual(yield* unreadBell(orgId, AvalonPersonId.make("rhea")), []);
     }).pipe(Effect.provide(layer));
   });
 
