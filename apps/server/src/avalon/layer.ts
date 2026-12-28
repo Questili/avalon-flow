@@ -101,8 +101,6 @@ import * as AvalonFiles from "./files/AvalonFiles.ts";
 import * as BlobStore from "./storage/BlobStore.ts";
 import * as AvalonWhy from "./agentReasons/AvalonWhy.ts";
 import * as Operations from "./operations/Operations.ts";
-import * as ActionGateway from "./operations/ActionGateway.ts";
-import * as OAuthVault from "./connections/OAuthVault.ts";
 import { fenceLayer } from "./fence/scope.ts";
 import * as ScopedMemoryStore from "./storage/ScopedMemoryStore.ts";
 import * as RoutineModel from "./reader/routineAsk.ts";
@@ -320,18 +318,6 @@ const enabled = Layer.effect(
       Layer.merge(fenceLayer),
       Layer.merge(ScopedMemoryStore.liveLayer),
       Layer.merge(Operations.layer),
-      // A person's sealed proposals, run only on their own Confirm.
-      Layer.merge(
-        ActionGateway.layer.pipe(
-          Layer.provide(Operations.layer),
-          Layer.provide(
-            OAuthVault.layer.pipe(
-              Layer.provide(ConnectionSecrets.layer),
-              Layer.provide(ServerSecretStore.layer),
-            ),
-          ),
-        ),
-      ),
       Layer.merge(AvalonFiles.layer.pipe(Layer.provideMerge(storage))),
       Layer.merge(AvalonScheduled.layer),
       Layer.merge(OwnerNotices.layer),
