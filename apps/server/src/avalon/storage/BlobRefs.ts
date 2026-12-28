@@ -159,14 +159,12 @@ export const collectBlobGarbage = Effect.fn("BlobRefs.collectGarbage")(function*
               acquired = yield* tryCloseGate;
             }
           } else {
-            let attempts = 0;
-            for (;;) {
+            for (let attempts = 0; attempts <= MAX_QUIET_RETRIES; attempts += 1) {
               if (yield* tryCloseGate) {
                 acquired = true;
                 break;
               }
-              attempts += 1;
-              if (attempts > MAX_QUIET_RETRIES) {
+              if (attempts === MAX_QUIET_RETRIES) {
                 unlinkingNow = true;
                 unlinkDone = Deferred.makeUnsafe<void>();
                 yield* restore(awaitGuardDrain).pipe(
@@ -174,10 +172,10 @@ export const collectBlobGarbage = Effect.fn("BlobRefs.collectGarbage")(function*
                 );
                 if (activeGuards === 0) {
                   acquired = true;
-                  break;
+                } else {
+                  releaseUnlinkGate();
                 }
-                releaseUnlinkGate();
-                continue;
+                break;
               }
               yield* restore(awaitGuardDrain);
             }
