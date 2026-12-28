@@ -57,6 +57,7 @@ import { homeCurrency, textLocale } from "../../work/companyProfile.ts";
 import { fold } from "../../work/nameMatch.ts";
 import { timeIn } from "../../work/money.ts";
 import { ownerZone, startOfDay } from "../../work/recordRows.ts";
+import { awakeSources } from "../asleep.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { rightsOf } from "../service/rights.ts";
 import { type SpaceAsker, SpaceEngine } from "../service/SpaceEngine.ts";
@@ -2084,6 +2085,7 @@ const make = Effect.gen(function* () {
       return undefined;
     }
     const company = yield* asker.store.company(asker.org);
+    if (!awakeSources(company).some((one) => one.space === feed.plan.space)) return undefined;
     const [problem] = problemsOf(asker, company, feed.plan, feed.person).problems;
     if (problem !== undefined) {
       yield* stop(orgId, feed, problem.say);
