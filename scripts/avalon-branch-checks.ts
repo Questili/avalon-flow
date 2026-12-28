@@ -18,19 +18,11 @@ import { git, gitLines } from "./check-changed.ts";
 export const SHIPPING_BRANCH = "main";
 export const MIGRATIONS = "apps/server/src/avalon/persistence/AvalonMigrations.ts";
 export const INSTRUCTIONS = "apps/server/src/avalon/lead/instructions.ts";
-// Where a base from before the rename from Kin keeps them; remove once no open branch is that old.
-const BEFORE_RENAME: Readonly<Record<string, string>> = {
-  [MIGRATIONS]: "apps/server/src/kin/persistence/KinMigrations.ts",
-  [INSTRUCTIONS]: "apps/server/src/kin/lead/instructions.ts",
-};
-const showAt = (root: string, rev: string, file: string) => {
-  const read = (name: string) => git(root, ["show", `${rev}:${name}`]);
-  const old = BEFORE_RENAME[file];
-  return (old === undefined ? read(file) : read(file).pipe(Effect.catch(() => read(old)))).pipe(
+const showAt = (root: string, rev: string, file: string) =>
+  git(root, ["show", `${rev}:${file}`]).pipe(
     Effect.map((out) => out.toString()),
     Effect.option,
   );
-};
 const SURVIVAL_SKIP = /(?:\.test\.|\.ndjson$|pnpm-lock|instructions\.ts$|AvalonMigrations\.ts$)/;
 const MIN_LINE = 25;
 const MIN_ALIVE = 10;

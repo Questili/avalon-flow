@@ -36,8 +36,6 @@ jobs:
           sparse-checkout: |
             /scripts/avalon-pr-reminders.mjs
             /scripts/avalon-footprint-ownership.ts
-            /scripts/kin-pr-reminders.mjs
-            /scripts/kin-footprint-ownership.ts
           sparse-checkout-cone-mode: false
       # `persist-credentials: false` fails here: its cleanup runs `git submodule foreach`,
       # which stops at the vendored gitlinks under .repos (no .gitmodules entry).
@@ -62,9 +60,6 @@ jobs:
           GIT_TERMINAL_PROMPT: "0"
         run: |
           checker=scripts/avalon-pr-reminders.mjs
-          # Until the rename from Kin is on the base branch, its checker has the old name. Once it is,
-          # this line and the two kin-* paths above can go.
-          [[ -f "$checker" ]] || checker=scripts/kin-pr-reminders.mjs
           if [[ ! -f "$checker" ]]; then
             echo "::error::PR reminders is not installed on the base branch yet. The rollout PR must be reviewed and merged before requiring this check."
             exit 1
