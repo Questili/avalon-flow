@@ -16,6 +16,7 @@ import {
   addressesIn,
   isPlainAddress,
   isPrimaryAccount,
+  savesGuests,
   type MailAgendaEvent,
   type MailArrival,
   type MailCalendarEvent,
@@ -671,8 +672,17 @@ const saveEvent = Effect.fn("AvalonGoogle.saveEvent")(function* (
     end: { dateTime: event.end, ...zone },
     ...(event.location === null ? {} : { location: event.location }),
     ...(event.notes === null ? {} : { description: event.notes }),
-    // Solo writes omit attendees so a concurrent guest addition can never be wiped.
-    ...(event.solo ? {} : { attendees: event.invitees.map((email) => ({ email })) }),
+    // Google takes a guest sent without their reply as not having answered.
+    ...(savesGuests(event)
+      ? {
+          attendees: event.invitees.map((email) => {
+            const response = event.guests?.before.find(
+              (guest) => guest.email.toLowerCase() === email.toLowerCase(),
+            )?.response;
+            return response == null ? { email } : { email, responseStatus: response };
+          }),
+        }
+      : {}),
   };
   const events = calendarOf(event.calendarId);
   const saved = yield* api(

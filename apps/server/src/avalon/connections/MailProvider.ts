@@ -182,6 +182,11 @@ export type MailEvent = {
   readonly location: string | null;
   readonly notes: string | null;
   readonly invitees: ReadonlyArray<string>;
+  /** A changed event's guests as they stood, and whether `invitees` replaces them. */
+  readonly guests?: {
+    readonly before: ReadonlyArray<{ readonly email: string; readonly response: string | null }>;
+    readonly replaced: boolean;
+  };
   readonly revision?: string | null;
   /** Solo write on the primary calendar: omits attendees, asks vendor not to notify, guards updates with If-Match. */
   readonly solo?: boolean;
@@ -708,6 +713,13 @@ export const hasOtherInvitees = (
   mailbox: Mailbox,
   addresses: ReadonlyArray<string | null>,
 ): boolean => addresses.some((address) => address === null || !isPrimaryAccount(mailbox, address));
+/**
+ * Whether a save sends its guest list, which replaces the vendor's whole. A solo write never does,
+ * so a guest added meanwhile can't be wiped, nor does a change that names nobody.
+ */
+export const savesGuests = (event: MailEvent) =>
+  !event.solo &&
+  (event.eventId === null || event.invitees.length > 0 || event.guests?.replaced === true);
 /** The account's own spelling of one of its addresses, or the account when none matched. */
 export const receivedAmong = (mailbox: Mailbox, recipients: ReadonlyArray<string>) => {
   const found = recipients.find((address) => ownAddress(mailbox, address));

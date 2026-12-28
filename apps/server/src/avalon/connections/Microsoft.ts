@@ -17,6 +17,7 @@ import {
   LEFT_DRAFT,
   MAYBE_DRAFT,
   UNSEEN_DRAFT,
+  savesGuests,
   type MailAgendaEvent,
   type MailArrival,
   type MailAuthResults,
@@ -1355,14 +1356,14 @@ const saveEvent = Effect.fn("AvalonMicrosoft.saveEvent")(function* (
     end: utc(times.end),
     ...(event.location === null ? {} : { location: { displayName: event.location } }),
     ...(event.notes === null ? {} : { body: { contentType: "text", content: event.notes } }),
-    ...(event.solo
-      ? {}
-      : {
+    ...(savesGuests(event)
+      ? {
           attendees: event.invitees.map((address) => ({
             emailAddress: { address },
             type: "required",
           })),
-        }),
+        }
+      : {}),
   };
   const saved = yield* api(
     { http, token },

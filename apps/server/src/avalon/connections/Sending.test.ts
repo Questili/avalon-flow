@@ -255,6 +255,105 @@ describe("solo calendar safety invariants (H1, H2, H3, SF3, SF4)", () => {
     ),
   );
 
+  it.effect.each(["google", "microsoft"] as const)(
+    "a %s event changed without naming its guests keeps them, and a new list says who it removes",
+    (preset) =>
+      Effect.gen(function* () {
+        const withGuests: MailCalendarEvent = {
+          ...baseEvent,
+          guests: [
+            { email: "ana@client.example", name: null, response: "accepted" },
+            { email: "ravi@client.example", name: null, response: "tentative" },
+          ],
+        };
+        const bodies: Array<{ readonly attendees?: ReadonlyArray<unknown> }> = [];
+        const http = HttpClient.make((request) =>
+          Effect.sync(() => {
+            const { body } = request;
+            if (body._tag !== "Uint8Array") return assert.fail("Expected a JSON body");
+            bodies.push(JSON.parse(new TextDecoder().decode(body.body)));
+            return HttpClientResponse.fromWeb(request, Response.json({ id: "e1" }));
+          }),
+        );
+        const change = Effect.fn("test.changeEvent")(function* (args: Record<string, unknown>) {
+          const { prepared } = yield* prep(
+            withGuests,
+            [],
+            "calendar_save_event",
+            {
+              eventId: "e1",
+              title: "Pipeline review",
+              start: "2026-12-20T12:00:00Z",
+              end: "2026-12-20T13:00:00Z",
+              ...args,
+            },
+            { preset },
+          );
+          if (prepared._tag !== "event") return assert.fail("Expected an event");
+          const card = sendCard({
+            prepared,
+            clock: { zone: "UTC", locale: "en-GB" },
+            service: "Calendar",
+            account: ACCOUNT,
+            tool: "calendar_save_event",
+          });
+          yield* sendMail(
+            preset === "google" ? googleMail : microsoftMail,
+            http,
+            "tok",
+            prepared,
+            { account: ACCOUNT, addresses: [ACCOUNT] },
+            (request) => request,
+          );
+          return { prepared, card, attendees: bodies.at(-1)!.attendees };
+        });
+
+        const kept = yield* change({});
+        assert.isUndefined(kept.attendees);
+        assert.deepStrictEqual(kept.card.send.to, ["ana@client.example", "ravi@client.example"]);
+        assert.match(kept.card.question, /and tell the guests\?$/);
+
+        const listed = yield* change({ invitees: ["ana@client.example", "li@client.example"] });
+        assert.deepStrictEqual(
+          listed.attendees,
+          preset === "google"
+            ? [
+                { email: "ana@client.example", responseStatus: "accepted" },
+                { email: "li@client.example" },
+              ]
+            : [
+                { emailAddress: { address: "ana@client.example" }, type: "required" },
+                { emailAddress: { address: "li@client.example" }, type: "required" },
+              ],
+        );
+        assert.match(listed.card.question, /, remove 1 guest and tell them\?$/);
+        assert.include(listed.card.send.body, "No longer invited: ravi@client.example");
+
+        const emptied = yield* change({ invitees: [] });
+        assert.deepStrictEqual(emptied.attendees, []);
+        assert.deepStrictEqual(emptied.card.send.to, []);
+        assert.match(emptied.card.question, /, remove 2 guests and tell them\?$/);
+
+        // A card drawn before this holds an empty list for a change that named nobody.
+        const { guests: _guests, ...older } = kept.prepared;
+        yield* sendMail(
+          preset === "google" ? googleMail : microsoftMail,
+          http,
+          "tok",
+          older,
+          { account: ACCOUNT, addresses: [ACCOUNT] },
+          (request) => request,
+        );
+        assert.isUndefined(bodies.at(-1)!.attendees);
+      }).pipe(
+        Effect.provide(
+          ServerConfig.layerTest(process.cwd(), { prefix: "avalon-event-guests-" }).pipe(
+            Layer.provideMerge(NodeServices.layer),
+          ),
+        ),
+      ),
+  );
+
   it.effect(
     "H1 (inverted P1): a send-as alias counts as another invitee and requires Confirm",
     () =>

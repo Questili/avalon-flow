@@ -6773,7 +6773,15 @@ const make = Effect.gen(function* () {
     const payload = encodePrepared(prepared);
     // How the event stood is on the card; which action this is rests on what the agent asked.
     const action =
-      prepared._tag === "event" ? encodePrepared({ ...prepared, current: null }) : payload;
+      prepared._tag === "event"
+        ? encodePrepared({
+            ...prepared,
+            current: null,
+            ...(prepared.guests === undefined
+              ? {}
+              : { guests: { before: [], replaced: prepared.guests.replaced } }),
+          })
+        : payload;
     const key = [turn.orgId, turn.agentId, turn.wakeupId, row.connectionId, tool.name, action];
     const idOf = (parts: ReadonlyArray<string>) => `ask_${shortHash(parts.join("\n"), 24)}`;
     // After outside text the same action is its own marked ask, and an open unmarked twin goes.

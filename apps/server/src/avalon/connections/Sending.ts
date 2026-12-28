@@ -154,6 +154,15 @@ export const Prepared = Schema.Union([
     location: Schema.NullOr(Schema.String),
     notes: Schema.NullOr(Schema.String),
     invitees: Schema.Array(Schema.String),
+    /** Missing on asks from before, and on an event with no other guest: its guests stay. */
+    guests: Schema.optionalKey(
+      Schema.Struct({
+        before: Schema.Array(
+          Schema.Struct({ email: Schema.String, response: Schema.NullOr(Schema.String) }),
+        ),
+        replaced: Schema.Boolean,
+      }),
+    ),
     /** Checked event revision for conditional solo updates (`If-Match`). */
     revision: Schema.optionalKey(Schema.NullOr(Schema.String)),
   }),
@@ -1067,7 +1076,8 @@ const prepareOne = Effect.fn("AvalonSending.prepareOne")(function* (input: {
     if (title === null || start === null || end === null)
       return yield* refused(`${MAIL_TOOL.saveEvent} needs title, start and end.`);
     const times = yield* calendarTimes({ start, end, timeZone: args.timeZone });
-    const invitees = strings(args.invitees);
+    const invitees = recipients(args.invitees);
+    const replaced = args.invitees != null;
     const bad = checkAddresses(invitees, "invitees");
     if (bad !== undefined) return yield* bad;
     const calendarId = optional(args, "calendarId") ?? "primary";
@@ -1090,6 +1100,10 @@ const prepareOne = Effect.fn("AvalonSending.prepareOne")(function* (input: {
           existing.guests.map((guest) => guest.email),
         ) ||
         otherOrganizerOf(mailbox, existing));
+    if (replaced && existing?.attendeesOmitted === true)
+      return yield* refused(
+        "The calendar doesn't show Avalon Flow everyone invited to this event, so its guests can't be changed here. Leave out invitees to keep them all.",
+      );
     const canGuardUpdate =
       existing === null || (Boolean(existing.revision) && existing.status !== "cancelled");
     const eventSolo =
@@ -1136,6 +1150,16 @@ const prepareOne = Effect.fn("AvalonSending.prepareOne")(function* (input: {
         location: optional(args, "location"),
         notes: optional(args, "notes"),
         invitees,
+        ...(existing !== null && existingHasOthers
+          ? {
+              guests: {
+                before: existing.guests.flatMap(({ email, response }) =>
+                  email === null ? [] : [{ email, response }],
+                ),
+                replaced,
+              },
+            }
+          : {}),
         ...(existing?.revision ? { revision: existing.revision } : {}),
       } satisfies Prepared,
       solo,
@@ -1516,9 +1540,19 @@ const cardOf = (
     const target = eventTarget(prepared, input.clock);
     const when = plainWhen(prepared, input.clock);
     const changing = prepared.current?.title ?? null;
+    const own = input.account?.toLowerCase();
+    const before = (prepared.guests?.before ?? []).flatMap(({ email }) =>
+      email.toLowerCase() === own ? [] : [email],
+    );
+    const replaced = prepared.guests?.replaced === true;
+    const listed = new Set(prepared.invitees.map((one) => one.toLowerCase()));
+    const gone = replaced ? before.filter((one) => !listed.has(one.toLowerCase())) : [];
+    const removes = gone.length === 0 ? [] : [`No longer invited: ${gone.join(", ")}`];
+    const change = `Change ${changing === null ? "this event" : `“${capText(changing, 80)}”`}`;
     const body = [
       ...target,
       when,
+      ...removes,
       ...(prepared.location === null ? [] : [`Where: ${prepared.location}`]),
       ...(prepared.notes === null ? [] : ["", prepared.notes]),
     ].join("\n");
@@ -1528,16 +1562,16 @@ const cardOf = (
           ? prepared.invitees.length === 0
             ? "Add this event?"
             : "Add this event and send the invitations?"
-          : changing === null
-            ? "Change this event and tell the guests?"
-            : `Change “${capText(changing, 80)}” and tell the guests?`,
-      detail: capText([...target, `Event: ${prepared.title}`, when].join("\n"), 2000),
+          : gone.length === 0
+            ? `${change} and tell the guests?`
+            : `${change}, remove ${gone.length} ${gone.length === 1 ? "guest" : "guests"} and tell them?`,
+      detail: capText([...target, `Event: ${prepared.title}`, when, ...removes].join("\n"), 2000),
       send: {
         service: input.mail?.calendarService ?? input.service,
         action: "event",
         from: input.account,
         account: input.account,
-        to: prepared.invitees,
+        to: replaced || prepared.invitees.length > 0 ? prepared.invitees : before,
         cc: [],
         subject: prepared.title,
         body,
