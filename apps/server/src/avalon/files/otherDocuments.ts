@@ -48,7 +48,7 @@ const openParts = (bytes: Uint8Array) => {
 const closeEmpty = (xml: string) =>
   xml
     .replaceAll(/<\?[^<>]*>/g, "")
-    .replace(/<([a-z][\w:.-]*)((?:[^"'<>]|"[^"]*"|'[^']*')*)\/>/gi, "<$1$2></$1>");
+    .replace(/<([a-z][\w:.-]*)(?![\w:.-])((?:[^"'<>]|"[^"]*"|'[^']*')*)\/>/gi, "<$1$2></$1>");
 
 // OpenDocument's names for what HTML already says; deleted text goes the way of hidden text.
 const ODF_TAGS: Record<string, string> = {
@@ -95,14 +95,25 @@ const chapters = async (parts: ReturnType<typeof openParts>) => {
   const files = new Map(
     tags(xml, "item").map((item) => [attribute(item, "id"), attribute(item, "href")] as const),
   );
-  const named = tags(xml, "itemref").flatMap((ref) => {
+  const byPath = new Map<string, Array<string>>();
+  const addPath = (key: string, name: string) => {
+    const list = byPath.get(key);
+    if (list === undefined) byPath.set(key, [name]);
+    else if (!list.includes(name)) list.push(name);
+  };
+  for (const name of parts.names) {
+    addPath(name, name);
+    addPath(encodeURI(name), name);
+  }
+  const base = `https://book.invalid/${book}`;
+  const seen = new Set<string>();
+  for (const ref of tags(xml, "itemref")) {
     const href = files.get(attribute(ref, "idref"));
-    const base = `https://book.invalid/${book}`;
-    if (href === undefined || !URL.canParse(href, base)) return [];
+    if (href === undefined || !URL.canParse(href, base)) continue;
     const path = new URL(href, base).pathname.slice(1);
-    return parts.names.filter((name) => encodeURI(name) === path || name === path);
-  });
-  return named.length > 0 ? named : all;
+    for (const name of byPath.get(path) ?? []) seen.add(name);
+  }
+  return seen.size > 0 ? [...seen] : all;
 };
 
 const bookText = async (bytes: Uint8Array) => {

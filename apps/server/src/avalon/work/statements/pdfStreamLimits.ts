@@ -157,10 +157,9 @@ export const inflatedTooFar = (bytes: Uint8Array): string | undefined => {
   );
   const tooFar = "The PDF holds far more data than a statement.";
   let total = 0;
-  for (const found of text.matchAll(
-    /\d+(?:[\0\t\n\f\r ]|%[^\r\n]*)+\d+(?:[\0\t\n\f\r ]|%[^\r\n]*)+obj/g,
-  )) {
-    const stream = streamAt(text, found.index + found[0].length);
+  // The keyword alone finds every object: matching the numbers before it can backtrack for minutes.
+  for (let at = text.indexOf("obj"); at !== -1; at = text.indexOf("obj", at + 3)) {
+    const stream = streamAt(text, at + 3);
     if (stream === undefined || stream.filters === undefined) continue;
     const end = text.indexOf("endstream", stream.start);
     if (end === -1) continue;

@@ -6647,6 +6647,47 @@ describe("a person's own key connection", () => {
           assert.strictEqual(refused.message, Connections.EVENT_CHANGED);
           assert.deepStrictEqual(writes, ["PATCH"]);
           assert.lengthOf(cards, 0);
+
+          // Confirmed guest-replacing edit: sends If-Match, and a 412 is never retried or marked
+          // uncertain, telling the card the event changed and to ask again.
+          const confirmWrites: Array<string | null> = [];
+          vendor.vendor.e1 = {
+            ...vendor.vendor.e1,
+            attendees: [{ email: "ana@client.example", responseStatus: "accepted" }],
+          };
+          vendor.vendor.gmail = (request) => {
+            if (request.method === "GET" || !/\/events\/e1$/.test(new URL(request.url).pathname))
+              return undefined;
+            confirmWrites.push(request.headers.get("if-match"));
+            return Promise.resolve(
+              new Response(
+                JSON.stringify({ error: { code: 412, message: "Precondition Failed" } }),
+                { status: 412, headers: { "content-type": "application/json" } },
+              ),
+            );
+          };
+          yield* connections.call(scope, {
+            connection: connectionId,
+            tool: "calendar_save_event",
+            arguments: {
+              eventId: "e1",
+              title: "Board prep (moved)",
+              start: "2026-11-20T11:00:00+05:30",
+              end: "2026-11-20T11:30:00+05:30",
+              invitees: ["ana@client.example", "li@client.example"],
+            },
+          });
+          assert.lengthOf(cards, 1);
+          const approved = yield* answer(cards[0]!.widgetId, ownerId, true);
+          const outcome = yield* connections.sendAsk(orgId, approved!.askId);
+          assert.deepStrictEqual(confirmWrites, ['"e1-rev-1"']);
+          assert.strictEqual(outcome.state, "failed");
+          assert.include(outcome.reason ?? "", "changed after the card was made");
+          assert.include(outcome.reason ?? "", "Ask for a new card");
+          const sql = yield* SqlClient.SqlClient;
+          const [stored] = yield* sql<{ result: string | null }>`SELECT result_json AS result
+            FROM avalon_connection_asks WHERE org_id = ${orgId} AND ask_id = ${approved!.askId}`;
+          assert.isNull(stored?.result);
         }),
       ),
   );

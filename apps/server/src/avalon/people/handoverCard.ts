@@ -102,11 +102,12 @@ export const serviceReachGone = Effect.fn("AvalonHandovers.serviceGone")(functio
   plan: ServiceReachPlan,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const [found] = yield* sql<{ reach: string }>`SELECT reach FROM avalon_connections
+  const [found] = yield* sql<{ teammates: number }>`SELECT teammates_allowed AS teammates
+    FROM avalon_connections
     WHERE org_id = ${orgId} AND connection_id = ${plan.connectionId} AND kind = 'remote'
       AND person_id IS NULL AND removed_at IS NULL`;
   if (found === undefined) return `${plan.service} was disconnected`;
-  if (found.reach === (plan.open ? "open" : "closed"))
+  if ((found.teammates !== 0) === plan.open)
     return plan.open
       ? `Teammates can use ${plan.service} already`
       : `${plan.service} is only the owners' already`;

@@ -85,6 +85,7 @@ const STATEMENT_CAPS = {
   bytes: 25 * 1024 * 1024,
   pages: 300,
   rows: 20_000,
+  columns: 500,
 };
 
 const tooLarge = (reason: string): Failure => ({ _tag: "unreadable", reason });
@@ -385,17 +386,59 @@ export const readStatementFile = async (
   };
 };
 
-/** Any PDF's text layer as laid-out pages, for an agent whose model can't take the file itself. */
-export const readPdfPages = async (bytes: Uint8Array): Promise<ReadonlyArray<string> | Failure> => {
+/** Any PDF's text layer as laid-out pages, or why there is none. */
+export type PdfText =
+  | { readonly _tag: "text"; readonly pages: ReadonlyArray<string> }
+  | Extract<FileOutcome, { _tag: "needs_password" | "scanned" | "unreadable" }>;
+/**
+ * Total characters kept across pages for mail, chat and Files: fits a real 300-page document
+ * (~2,150 chars/page) while keeping `guardMailText` under ~90 ms even on worst-case text.
+ */
+const PDF_TEXT_CHARS = 650_000;
+/** Runs only in the reader process: everyone else calls `readPdfText`. */
+export const readPdfPages = async (
+  bytes: Uint8Array,
+  maxChars: number = PDF_TEXT_CHARS,
+): Promise<PdfText> => {
   if (bytes.byteLength > STATEMENT_CAPS.bytes)
     return { _tag: "unreadable", reason: "The PDF is larger than 25 MB." };
   if (!startsWith(bytes, PDF)) return { _tag: "unreadable", reason: "This isn't a PDF." };
-  const read = await pdfLines(bytes, undefined, true).catch((error: unknown) => {
+  const pages: Array<string> = [];
+  let total = 0;
+  const read = await pdfLines(bytes, undefined, true, (lines, numPages) => {
+    const text = pageText(lines).text;
+    if (total + text.length <= maxChars) {
+      pages.push(text);
+      total += text.length;
+      return false;
+    }
+    const leftPages = numPages - pages.length;
+    if (pages.length === 0) {
+      let cutAt = Math.max(0, maxChars);
+      if (cutAt > 0 && cutAt < text.length) {
+        const last = text.charCodeAt(cutAt - 1);
+        if (last >= 0xd800 && last <= 0xdbff) cutAt -= 1;
+      }
+      const rest =
+        numPages > 1
+          ? `the rest of page 1 and ${numPages - 1} more ${numPages - 1 === 1 ? "page were" : "pages were"} left out`
+          : "the rest of this PDF was left out";
+      pages.push(`${text.slice(0, cutAt)}\n\n[Text limit reached: ${rest}.]`);
+    } else {
+      pages[pages.length - 1] = `${pages[pages.length - 1]}\n\n[Text limit reached: ${
+        leftPages === 1 ? "1 more page was" : `${leftPages} more pages were`
+      } left out.]`;
+    }
+    return true;
+  }).catch((error: unknown) => {
     if (isTooLarge(error)) return tooLarge(error.reason);
     throw error;
   });
-  if (!Array.isArray(read)) return read as Failure;
-  return (read as ReadonlyArray<ReadonlyArray<Line>>).map((lines) => pageText(lines).text);
+  if ("_tag" in read)
+    return read._tag === "needs_password" || read._tag === "scanned" || read._tag === "unreadable"
+      ? read
+      : { _tag: "unreadable", reason: "The PDF couldn't be opened; it may be damaged." };
+  return { _tag: "text", pages };
 };
 
 // Helvetica's average advance at a statement's usual 8 to 9 points, so columns line up as text.
@@ -407,7 +450,10 @@ const pageText = (lines: ReadonlyArray<Line>): StatementPage => {
     let out = "";
     for (const cell of line) {
       if (cell.text === "") continue;
-      const column = Math.round((cell.x ?? 0) / POINTS_PER_CHARACTER);
+      const column = Math.min(
+        STATEMENT_CAPS.columns,
+        Math.max(0, Math.round((cell.x ?? 0) / POINTS_PER_CHARACTER)),
+      );
       out += " ".repeat(Math.max(out === "" ? 0 : 1, column - out.length)) + cell.text;
     }
     const first = line.find((cell) => cell.text !== "");
@@ -448,6 +494,7 @@ const pdfLines = async (
   bytes: Uint8Array,
   password: string | undefined,
   precheck: boolean,
+  stopAfter?: (lines: ReadonlyArray<Line>, numPages: number) => boolean,
 ): Promise<ReadonlyArray<ReadonlyArray<Line>> | Failure> => {
   const bomb = precheck ? inflatedTooFar(bytes) : undefined;
   if (bomb !== undefined) return tooLarge(bomb);
@@ -502,8 +549,10 @@ const pdfLines = async (
         budget.cells(line.length);
         lines.push(line);
       }
-      pages.push(lines);
       page.cleanup();
+      if (stopAfter !== undefined) {
+        if (stopAfter(lines, document.numPages)) break;
+      } else pages.push(lines);
     }
     if (characters < 20) return { _tag: "scanned", pages: document.numPages };
     return pages;

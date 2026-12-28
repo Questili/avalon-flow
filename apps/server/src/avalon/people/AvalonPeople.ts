@@ -62,7 +62,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
-import { tell, type News } from "../bell/bell.ts";
+import { tell, tellOwners, type News } from "../bell/bell.ts";
 import { EnvironmentAuth, type AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import { SessionStore } from "../../auth/SessionStore.ts";
 import {
@@ -159,6 +159,10 @@ const denied = new AvalonChatError({
 const askOwnerForOwner = new AvalonChatError({
   reason: "not_allowed",
   message: "Ask an owner to make changes to an owner.",
+});
+const askOwnerForLink = new AvalonChatError({
+  reason: "not_allowed",
+  message: "Ask an owner to make a sign-in link for a teammate.",
 });
 const askOwnerForSees = new AvalonChatError({
   reason: "not_allowed",
@@ -513,6 +517,7 @@ export const make = Effect.gen(function* () {
     orgId: AvalonOrgId,
     displayName: string,
     handle: string,
+    callerOwner: boolean,
   ) {
     const matches = yield* sql<{ displayName: string; removedAt: number }>`SELECT
         display_name AS "displayName", removed_at AS "removedAt" FROM avalon_people
@@ -527,7 +532,9 @@ export const make = Effect.gen(function* () {
     if (matches.length > 1) {
       return yield* new AvalonChatError({
         reason: "conflict",
-        message: `More than one removed teammate matches ${match.displayName}. Open their row in Team to make a new link for the right person, or choose someone else.`,
+        message: callerOwner
+          ? `More than one removed teammate matches ${match.displayName}. Open their row in Team to make a new link for the right person, or choose someone else.`
+          : `More than one removed teammate matches ${match.displayName}. Ask an owner to make a new link for the right person from Team, or choose someone else.`,
       });
     }
     const zone = yield* ownerZone(orgId).pipe(
@@ -538,7 +545,9 @@ export const make = Effect.gen(function* () {
     const day = formatAvalonWhen(match.removedAt, "date", { zone, locale });
     return yield* new AvalonChatError({
       reason: "conflict",
-      message: `Bring back ${match.displayName} (removed ${day})? They were on the team before: make a new link for them from their row in Team, and they get back their chats and what they looked after. Then give them their Spaces again.`,
+      message: callerOwner
+        ? `Bring back ${match.displayName} (removed ${day})? They were on the team before: make a new link for them from their row in Team, and they get back their chats and what they looked after. Then give them their Spaces again.`
+        : `${match.displayName} was on the team before (removed ${day}). Ask an owner to make a new link for them from their row in Team to bring them back, or choose someone else.`,
     });
   });
   const createInvite = Effect.fn("AvalonPeople.createInvite")(function* (
@@ -584,8 +593,10 @@ export const make = Effect.gen(function* () {
               reason: "not_allowed",
               message: "Link your own devices from Your devices.",
             });
-          if (input.personId !== undefined)
+          if (input.personId !== undefined) {
             yield* targetAllowed(caller, input.orgId, input.personId);
+            if (!callerOwner) return yield* askOwnerForLink;
+          }
           if (input.personId) yield* person(input.orgId, input.personId);
           else if (input.newPerson === true) {
             // A retry while the first link is unopened is the same new person, with a fresh secret.
@@ -616,7 +627,7 @@ export const make = Effect.gen(function* () {
             }
             handle = yield* uniqueHandle(input.orgId, handle, now);
           } else {
-            yield* notRemoved(input.orgId, input.displayName, handle);
+            yield* notRemoved(input.orgId, input.displayName, handle, callerOwner);
             handle = yield* uniqueHandle(input.orgId, handle, now);
           }
           yield* sql`INSERT INTO avalon_people_invites (invite_id, org_id, person_id, display_name, handle, secret_hash, created_at, expires_at, sees_json, sees_by_person_id, made_by_session_id)
@@ -894,6 +905,12 @@ export const make = Effect.gen(function* () {
         return yield* missing;
       // A session bound to nobody is the owner's own.
       if (maker !== undefined) inviterId = maker.personId ?? identity.owner.personId;
+      // A link into an existing person's account only opens while its maker is owner level now.
+      const makerId =
+        inviterId ??
+        (row.sees_by_person_id === null ? null : AvalonPersonId.make(row.sees_by_person_id));
+      if (row.person_id !== null && (makerId === null || !(yield* level(orgId, makerId))))
+        return yield* missing;
     }
     return { row, parent, inviterId };
   });
@@ -926,7 +943,7 @@ export const make = Effect.gen(function* () {
       .withTransaction(
         Effect.gen(function* () {
           const now = (yield* DateTime.now).epochMilliseconds;
-          const { row, parent } = yield* openInvite(inviteId, hash(secret), now);
+          const { row, parent, inviterId } = yield* openInvite(inviteId, hash(secret), now);
           const consumed = yield* sql`UPDATE avalon_people_invites SET consumed_at = ${now}
         WHERE org_id = ${orgId} AND invite_id = ${row.invite_id} AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > ${now} RETURNING invite_id`.pipe(
             Effect.mapError(toPersistenceSqlError("AvalonPeople.consume")),
@@ -998,7 +1015,9 @@ export const make = Effect.gen(function* () {
                 { orgId: member.orgId, agentId: teamAgent },
               );
           }
-          if (parent !== null) {
+          // A recovery code's own link names no maker: using the code already alerted its owner.
+          const made = parent ?? inviterId ?? row.sees_by_person_id;
+          if (row.person_id !== null && made !== null)
             // Someone else signing in as them rings through quiet hours, on their other devices.
             yield* tellDevice(member.orgId, personId, {
               id: `device-linked:${issued.sessionId}`,
@@ -1007,15 +1026,38 @@ export const make = Effect.gen(function* () {
               to: { _tag: "device", personId, deviceId: issued.sessionId },
               loud: "urgent",
             });
-            if (!isOwnerHimself(identity.owner, personId))
-              yield* tellDevice(member.orgId, identity.owner.personId, {
+          if (parent !== null && !isOwnerHimself(identity.owner, personId))
+            yield* tellDevice(member.orgId, identity.owner.personId, {
+              id: `device-linked-owner:${issued.sessionId}`,
+              title: "New device linked",
+              line: `By ${member.displayName}. If that's unexpected, remove their access in Settings → Team.`,
+              to: { _tag: "person", personId },
+              loud: "silent",
+            });
+          // A link someone else, or the host, made for them signs in whoever opens it, the maker too.
+          const hostLink =
+            row.made_by_person_id === null &&
+            row.made_by_session_id === null &&
+            row.sees_by_person_id !== null;
+          if (row.person_id !== null && parent === null && (inviterId !== null || hostLink))
+            yield* tellOwners({
+              orgId: member.orgId,
+              coOwners: true,
+              except: inviterId === null ? [personId] : [inviterId, personId],
+              news: {
                 id: `device-linked-owner:${issued.sessionId}`,
                 title: "New device linked",
-                line: `By ${member.displayName}. If that's unexpected, remove their access in Settings → Team.`,
+                line: `For ${member.displayName}, with a link ${
+                  inviterId === null
+                    ? "made on the host"
+                    : `${(yield* person(member.orgId, inviterId)).displayName} made`
+                }. If that's unexpected, remove it in Settings → Team.`,
                 to: { _tag: "person", personId },
-                loud: "silent",
-              });
-          }
+              },
+            }).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.mapError(sqlError("AvalonPeople.tellLinked")),
+            );
           if (Option.isSome(groups)) yield* groups.value.joinCompany(member.orgId, personId);
           // Nobody is kept out because the owners couldn't be told.
           if (row.person_id === null)

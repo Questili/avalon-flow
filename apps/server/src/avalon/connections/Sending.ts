@@ -59,11 +59,12 @@ import { formatMoney, timeIn } from "../work/money.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { AvalonGatewayError } from "./McpGateway.ts";
 import { calendarTimes } from "./calendarTimes.ts";
-import { agendaZone } from "./MailTools.ts";
+import { agendaZone, answeredWith } from "./MailTools.ts";
 import {
   hasOtherInvitees,
   isPrimaryAccount,
   MAIL_TOOL,
+  savesGuests,
   type Mailbox,
   type MailCalendarEvent,
   type MailProvider,
@@ -154,7 +155,16 @@ export const Prepared = Schema.Union([
     location: Schema.NullOr(Schema.String),
     notes: Schema.NullOr(Schema.String),
     invitees: Schema.Array(Schema.String),
-    /** Checked event revision for conditional solo updates (`If-Match`). */
+    /** Missing on asks from before, and on an event with no other guest: its guests stay. */
+    guests: Schema.optionalKey(
+      Schema.Struct({
+        before: Schema.Array(
+          Schema.Struct({ email: Schema.String, response: Schema.NullOr(Schema.String) }),
+        ),
+        replaced: Schema.Boolean,
+      }),
+    ),
+    /** Checked event revision for conditional updates (`If-Match`). */
     revision: Schema.optionalKey(Schema.NullOr(Schema.String)),
   }),
   Schema.TaggedStruct("eventDelete", {
@@ -349,6 +359,21 @@ const strings = (value: unknown) =>
     : [];
 const recipients = (value: unknown) =>
   typeof value === "string" && value.trim() !== "" ? strings([value]) : strings(value);
+const parseInvitees = (value: unknown) => {
+  if (Array.isArray(value)) {
+    if (value.some((one) => typeof one !== "string"))
+      return Effect.fail(
+        refused("invitees must be a list of plain addresses such as ana@example.com."),
+      );
+    return Effect.succeed({
+      invitees: value.map((one) => one.trim()),
+      replaced: true,
+    });
+  }
+  if (typeof value === "string" && value.trim() !== "")
+    return Effect.succeed({ invitees: [value.trim()], replaced: true });
+  return Effect.succeed({ invitees: [] as ReadonlyArray<string>, replaced: false });
+};
 const optional = (args: Readonly<Record<string, unknown>>, name: string) => {
   const value = args[name];
   return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
@@ -1067,7 +1092,7 @@ const prepareOne = Effect.fn("AvalonSending.prepareOne")(function* (input: {
     if (title === null || start === null || end === null)
       return yield* refused(`${MAIL_TOOL.saveEvent} needs title, start and end.`);
     const times = yield* calendarTimes({ start, end, timeZone: args.timeZone });
-    const invitees = strings(args.invitees);
+    const { invitees, replaced } = yield* parseInvitees(args.invitees);
     const bad = checkAddresses(invitees, "invitees");
     if (bad !== undefined) return yield* bad;
     const calendarId = optional(args, "calendarId") ?? "primary";
@@ -1090,6 +1115,16 @@ const prepareOne = Effect.fn("AvalonSending.prepareOne")(function* (input: {
           existing.guests.map((guest) => guest.email),
         ) ||
         otherOrganizerOf(mailbox, existing));
+    const hasGuestWithoutEmail =
+      existing?.guests.some((guest) => guest.email === null || guest.email.trim() === "") === true;
+    if (replaced && (existing?.attendeesOmitted === true || hasGuestWithoutEmail))
+      return yield* refused(
+        "The calendar doesn't show Avalon Flow everyone invited to this event, so its guests can't be changed here. Leave out invitees to keep them all.",
+      );
+    if (replaced && existing !== null && !existing.revision)
+      return yield* refused(
+        "Avalon Flow couldn't check this event's version, so its guests can't be changed here. Leave out invitees to keep them all.",
+      );
     const canGuardUpdate =
       existing === null || (Boolean(existing.revision) && existing.status !== "cancelled");
     const eventSolo =
@@ -1136,6 +1171,16 @@ const prepareOne = Effect.fn("AvalonSending.prepareOne")(function* (input: {
         location: optional(args, "location"),
         notes: optional(args, "notes"),
         invitees,
+        ...(existing !== null && existingHasOthers
+          ? {
+              guests: {
+                before: existing.guests.flatMap(({ email, response }) =>
+                  email === null ? [] : [{ email, response }],
+                ),
+                replaced,
+              },
+            }
+          : {}),
         ...(existing?.revision ? { revision: existing.revision } : {}),
       } satisfies Prepared,
       solo,
@@ -1516,9 +1561,19 @@ const cardOf = (
     const target = eventTarget(prepared, input.clock);
     const when = plainWhen(prepared, input.clock);
     const changing = prepared.current?.title ?? null;
+    const own = input.account?.toLowerCase();
+    const before = (prepared.guests?.before ?? []).flatMap(({ email }) =>
+      email.toLowerCase() === own ? [] : [email],
+    );
+    const replaced = prepared.guests?.replaced === true;
+    const listed = new Set(prepared.invitees.map((one) => one.toLowerCase()));
+    const gone = replaced ? before.filter((one) => !listed.has(one.toLowerCase())) : [];
+    const removes = gone.length === 0 ? [] : [`No longer invited: ${gone.join(", ")}`];
+    const change = `Change ${changing === null ? "this event" : `“${capText(changing, 80)}”`}`;
     const body = [
       ...target,
       when,
+      ...removes,
       ...(prepared.location === null ? [] : [`Where: ${prepared.location}`]),
       ...(prepared.notes === null ? [] : ["", prepared.notes]),
     ].join("\n");
@@ -1528,16 +1583,16 @@ const cardOf = (
           ? prepared.invitees.length === 0
             ? "Add this event?"
             : "Add this event and send the invitations?"
-          : changing === null
-            ? "Change this event and tell the guests?"
-            : `Change “${capText(changing, 80)}” and tell the guests?`,
-      detail: capText([...target, `Event: ${prepared.title}`, when].join("\n"), 2000),
+          : gone.length === 0
+            ? `${change} and tell the guests?`
+            : `${change}, remove ${gone.length} ${gone.length === 1 ? "guest" : "guests"} and tell them?`,
+      detail: capText([...target, `Event: ${prepared.title}`, when, ...removes].join("\n"), 2000),
       send: {
         service: input.mail?.calendarService ?? input.service,
         action: "event",
         from: input.account,
         account: input.account,
-        to: prepared.invitees,
+        to: replaced || prepared.invitees.length > 0 ? prepared.invitees : before,
         cc: [],
         subject: prepared.title,
         body,
@@ -1740,7 +1795,23 @@ export const sendMail = Effect.fn("AvalonSending.sendMail")(function* (
   if (prepared._tag === "event") {
     // Older stored approvals may predate offset normalization. Check before hand-off.
     const times = yield* calendarTimes(prepared, "person");
-    return yield* handOff(provider.saveEvent(http, token, { ...prepared, ...times }));
+    const guarded = prepared.eventId !== null && savesGuests(prepared) && prepared.revision != null;
+    return yield* handOff(provider.saveEvent(http, token, { ...prepared, ...times })).pipe(
+      Effect.catchIf(
+        (error) =>
+          guarded &&
+          isGatewayError(error) &&
+          (answeredWith(error, 412) || answeredWith(error, 409)),
+        () =>
+          Effect.fail(
+            new AvalonChatError({
+              reason: "invalid_state",
+              message:
+                "This event changed after the card was made, so nothing was changed. Ask for a new card if it should still be updated.",
+            }),
+          ),
+      ),
+    );
   }
   if (prepared._tag === "eventDelete") {
     const event = yield* provider.calendarEvent(

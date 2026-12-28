@@ -258,16 +258,17 @@ const AVALON_CARD_FIXTURES = {
   }),
   "connections.reach": Effect.fn("test.serviceReach")(function* (env: Env) {
     yield* env.sql`INSERT INTO avalon_connections (org_id, connection_id, preset, label, kind,
-        url, url_host, auth, reach, state, created_at, updated_at)
+        url, url_host, auth, reach, teammates_allowed, state, created_at, updated_at)
       VALUES (${orgId}, 'conn-courier', 'posthog', 'Courier', 'remote', 'https://courier.example/mcp',
-        'courier.example', 'key', 'closed', 'active', 0, 0) ON CONFLICT DO NOTHING`;
-    yield* env.sql`UPDATE avalon_connections SET reach = 'closed' WHERE connection_id = 'conn-courier'`;
+        'courier.example', 'key', 'closed', 1, 'active', 0, 0) ON CONFLICT DO NOTHING`;
+    yield* env.sql`UPDATE avalon_connections SET teammates_allowed = 1
+      WHERE connection_id = 'conn-courier'`;
     const removed = (at: number | null) =>
       env.sql`UPDATE avalon_connections SET removed_at = ${at} WHERE connection_id = 'conn-courier'`;
     const input = {
       plan: {
         kind: "service_reach" as const,
-        open: true,
+        open: false,
         connectionId: "conn-courier",
         service: "Courier",
       },
@@ -276,7 +277,8 @@ const AVALON_CARD_FIXTURES = {
       ready: { input, ctx: hostCtx },
       change: removed(started),
       again: removed(null).pipe(Effect.as({ input, ctx: hostCtx })),
-      witness: env.sql`SELECT reach FROM avalon_connections WHERE connection_id = 'conn-courier'`,
+      witness: env.sql`SELECT teammates_allowed FROM avalon_connections
+        WHERE connection_id = 'conn-courier'`,
     };
   }),
   "relay.send": (env: Env) => {
@@ -348,8 +350,8 @@ const mailFixture = Effect.fn("test.mailFixture")(function* (env: Env, name: Act
 const connectionsStub = Layer.unwrap(
   Effect.map(SqlClient.SqlClient, (sql) =>
     Layer.mock(AvalonConnections)({
-      setReach: (_, input) =>
-        sql`UPDATE avalon_connections SET reach = ${input.reach}
+      setTeammatesAllowed: (_, input) =>
+        sql`UPDATE avalon_connections SET teammates_allowed = ${input.teammatesAllowed ? 1 : 0}
           WHERE connection_id = ${input.connectionId}`.pipe(
           Effect.orDie,
           Effect.as({} as AvalonConnectionDetail),

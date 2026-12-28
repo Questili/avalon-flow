@@ -268,11 +268,14 @@ describe("avalonTeamView", () => {
       link: "devices",
       remove: true,
     });
-    // A teammate handed `people` gets link/cancel/remove for teammates, never for owners.
+    // A teammate handed `people` removes teammates and resends/cancels new-person invites,
+    // never makes links for existing people or touches owners.
     expect(avalonTeammateActions(joined!, "member", true).remove).toBe(true);
-    expect(avalonTeammateActions(joined!, "member", true).link?.label).toBe(
-      "Link for another device",
-    );
+    expect(avalonTeammateActions(joined!, "member", true).link).toBeNull();
+    expect(avalonTeammateActions(noAccess!, "member", true).link).toBeNull();
+    expect(avalonTeammatePage(noAccess!, "member", true).link).toBeNull();
+    expect(avalonTeammateActions(invited!, "member", true).link?.label).toBe("Make a new link");
+    expect(avalonTeammateActions(invited!, "member", true).cancel?.label).toBe("Cancel invite");
     expect(avalonTeammateActions(coOwner, "member", true)).toEqual({
       link: null,
       cancel: null,
@@ -283,12 +286,12 @@ describe("avalonTeamView", () => {
       cancel: null,
       remove: false,
     });
-    // Their page: devices, the link and removal, but never the level or anything on an owner's.
+    // Their page: devices and removal, but never the level or anything on an owner's.
     expect(avalonTeammatePage(joined!, "member", true)).toEqual({
       canSee: true,
       canDo: false,
       folds: ["reach", "profile", "devices"],
-      link: "devices",
+      link: null,
       remove: true,
     });
     expect(avalonTeammatePage(coOwner, "member", true)).toMatchObject({

@@ -1275,7 +1275,7 @@ it.effect(
         yield* access(arjunId, "member");
         assert.isEmpty(yield* holding);
 
-        // A link from someone who couldn't give it when they made the link, though they could now.
+        // An older link, from someone who couldn't give it when they made the link, though they could now.
         yield* give;
         const handovers = yield* Handovers.make;
         yield* handovers.give(
@@ -1289,14 +1289,19 @@ it.effect(
           scopes: [AuthAvalonChatScope],
         };
         yield* pairSession(zoya.sessionId);
+        yield* sql`INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at, expires_at)
+          VALUES (${zoya.sessionId}, ${zoya.subject}, '[]', ${zoya.method}, '1970-01-01', '9999-01-01')`;
         yield* sql`INSERT INTO avalon_session_bindings (org_id, person_id, session_id, bound_at)
           VALUES (${orgId}, ${zoyaId}, ${zoya.sessionId}, 0)`;
         yield* remove;
-        const link = yield* people.createInvite(zoya, {
+        const link = yield* people.createInvite(ownerSession, {
           orgId,
           personId: arjunId,
           displayName: "Arjun",
         });
+        yield* sql`UPDATE avalon_people_invites
+          SET made_by_session_id = ${zoya.sessionId}, sees_by_person_id = NULL
+          WHERE org_id = ${orgId} AND invite_id = ${link.inviteId}`;
         yield* access(zoyaId, "co_owner");
         yield* people.accept({ secret: link.secret });
         assert.isEmpty(yield* holding);
