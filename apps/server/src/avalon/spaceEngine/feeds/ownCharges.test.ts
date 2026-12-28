@@ -21,7 +21,9 @@ import { mayBeOneShop, shopKey } from "./ownCharges.ts";
 import {
   boxes,
   CARD,
+  fileLayer,
   layer,
+  lines,
   paid,
   type Person,
   RECEIPTS,
@@ -897,6 +899,524 @@ describe("whose mail it is", () => {
       ])
         assert.deepStrictEqual(yield* sql`SELECT * FROM ${sql(table)}`, []);
     }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "derives taken-out and void states from linked records on record-page Undo, Void, Restore, retries, statements, and second-channel mail",
+    () =>
+      Effect.gen(function* () {
+        const { feeds, on, mail: sendMail, later, itemsOf, item, choose, expenses } = yield* setUp;
+        const engine = yield* SpaceEngine.SpaceEngine;
+        const receipts = (yield* on(rhea, RECEIPTS, "USD")).feedId;
+        const card = (yield* on(rhea, CARD, "USD")).feedId;
+        const place = { orgId, space: "spending" };
+        const ownList = () => feeds.list([rhea], { ...place, own: true });
+
+        // 1. Statement line added, then undone on the record page (not Take out).
+        const stmtReq = {
+          ...place,
+          requestId: "stmt-undo-1",
+          currency: "USD",
+          lines: [{ day: "2026-12-15", shop: "Figma", minor: 2400 }],
+          rest: [],
+          known: [],
+        };
+        assert.deepStrictEqual(yield* feeds.ownLinesAdd([rhea], stmtReq), {
+          _tag: "added",
+          count: 1,
+        });
+        const [stmtExp] = yield* expenses;
+        assert.isDefined(stmtExp);
+        const undoneStmt = yield* engine.undo([rhea], {
+          orgId,
+          requestId: "undo-stmt-1",
+          record: stmtExp!.id,
+        });
+        assert.strictEqual(undoneStmt._tag, "undone");
+        // Counts, items, retries, and Never all reflect the undone record.
+        const stmtFeed = (yield* ownList()).statement!;
+        assert.strictEqual(stmtFeed.made, 0);
+        const [stmtItem] = yield* itemsOf(rhea, stmtFeed.feedId);
+        assert.include(stmtItem!, { state: "skipped", why: "You took it out.", record: null });
+        assert.deepStrictEqual(stmtItem!.can, ["never"]);
+        const retryStmt = yield* feeds.ownLinesAdd([rhea], stmtReq);
+        assert.strictEqual(retryStmt._tag, "problem");
+        // Statement re-read marks it out.
+        lines.says = () => ["Figma"];
+        const csv = Buffer.from(
+          "Date,Description,Debit,Credit\n2026-12-15,FIGMA* 88213,24.00,\n",
+        ).toString("base64");
+        const reread = yield* feeds.ownLines([rhea], {
+          ...place,
+          data: csv,
+          currency: "USD",
+        });
+        assert.strictEqual(reread._tag, "lines");
+        if (reread._tag === "lines") assert.strictEqual(reread.lines[0]?.out, true);
+        // Receipt mail arriving after record-page Undo does NOT resurrect it.
+        sendMail("box-rhea", RECEIPTS, "Figma first", "Figma. Amount paid $24.00", {
+          vendor: "Figma",
+          amount: "$24.00",
+          WAY: paid("Amount paid"),
+        });
+        yield* later();
+        assert.include(yield* item(rhea, receipts, "Figma first"), {
+          state: "held",
+          why: "It looks like one you took out. Add it again?",
+        });
+        assert.lengthOf(yield* expenses, 0);
+        // Never on the already-undone statement item works without trying to reverse again.
+        const nevered = yield* feeds.item([rhea], {
+          orgId,
+          feedId: stmtFeed.feedId,
+          itemId: stmtItem!.itemId,
+          do: "never",
+        });
+        assert.deepStrictEqual(nevered.can, ["always"]);
+
+        // 2. Personal mail with Yes, always -> record-page Undo -> second channel held + held lookalike woken.
+        sendMail("box-rhea", RECEIPTS, "Notion 1", "Notion. Amount paid $10.00", {
+          vendor: "Notion",
+          amount: "$10.00",
+          WAY: paid("Amount paid"),
+        });
+        yield* later();
+        yield* choose(rhea, receipts, "Notion 1", "always");
+        yield* later(10);
+        sendMail("box-rhea", RECEIPTS, "Notion 2", "Notion. Amount paid $44.00", {
+          vendor: "Notion",
+          amount: "$44.00",
+          WAY: paid("Amount paid"),
+        });
+        // Held lookalike referencing notionExp is re-evaluated on the next pass after record-page Undo.
+        sendMail("box-rhea", CARD, "Notion part", "NOTION 4401. USD 20.00 charged.", {
+          vendor: "Notion",
+          amount: "USD 20.00",
+          WAY: paid("charged"),
+        });
+        yield* later();
+        const notionExp = (yield* expenses).find((one) => one.amount === 4400)!;
+        assert.include(yield* item(rhea, card, "Notion part"), { state: "held" });
+        const undoneMail = yield* engine.undo([rhea], {
+          orgId,
+          requestId: "undo-notion-2",
+          record: notionExp.id,
+        });
+        assert.strictEqual(undoneMail._tag, "undone");
+        const notionItem = yield* item(rhea, receipts, "Notion 2");
+        assert.include(notionItem, { state: "skipped", why: "You took it out.", record: null });
+        assert.deepStrictEqual(notionItem.can, ["never"]);
+        // Statement upload after mail -> record-page Undo marks it out too.
+        lines.says = () => ["Notion"];
+        const notionCsv = Buffer.from(
+          `Date,Description,Debit,Credit\n${String(notionExp.bought)},NOTION 4401,44.00,\n`,
+        ).toString("base64");
+        const notionStmt = yield* feeds.ownLines([rhea], {
+          ...place,
+          data: notionCsv,
+          currency: "USD",
+        });
+        assert.strictEqual(notionStmt._tag, "lines");
+        if (notionStmt._tag === "lines") assert.strictEqual(notionStmt.lines[0]?.out, true);
+        // Card alert for the exact undone charge is held as taken out, and the held $20 lookalike wakes and adds.
+        sendMail("box-rhea", CARD, "Notion alert", "NOTION 4401. USD 44.00 charged.", {
+          vendor: "Notion",
+          amount: "USD 44.00",
+          WAY: paid("charged"),
+        });
+        yield* later();
+        assert.include(yield* item(rhea, card, "Notion alert"), {
+          state: "held",
+          why: "It looks like one you took out. Add it again?",
+        });
+        assert.strictEqual((yield* item(rhea, card, "Notion part")).state, "made");
+        assert.lengthOf(
+          (yield* expenses).filter((one) => one.amount === 4400),
+          0,
+        );
+
+        // 3. Personal mail with Yes, always -> Void -> shown as void, not counted/out, card alert asks, restore brings it back.
+        sendMail("box-rhea", RECEIPTS, "Linear 1", "Linear. Amount paid $12.00", {
+          vendor: "Linear",
+          amount: "$12.00",
+          WAY: paid("Amount paid"),
+        });
+        yield* later();
+        yield* choose(rhea, receipts, "Linear 1", "always");
+        yield* later(10);
+        sendMail("box-rhea", RECEIPTS, "Linear 2", "Linear. Amount paid $32.00", {
+          vendor: "Linear",
+          amount: "$32.00",
+          WAY: paid("Amount paid"),
+        });
+        yield* later();
+        const linearExp = (yield* expenses).find((one) => one.amount === 3200)!;
+        const voided = yield* engine.act([rhea], {
+          orgId,
+          requestId: "void-linear-2",
+          commands: [{ do: "move", id: linearExp.id, by: "void" }],
+        });
+        assert.strictEqual(voided._tag, "done");
+        const linearItem = yield* item(rhea, receipts, "Linear 2");
+        assert.include(linearItem, { state: "skipped", why: "Void.", record: linearExp.id });
+        assert.deepStrictEqual(linearItem.can, ["never"]);
+        // Statement upload does NOT mark a voided charge as counted or out.
+        lines.says = () => ["Linear"];
+        const linearCsv = Buffer.from(
+          `Date,Description,Debit,Credit\n${String(linearExp.bought)},LINEAR,32.00,\n`,
+        ).toString("base64");
+        const linearStmt = yield* feeds.ownLines([rhea], {
+          ...place,
+          data: linearCsv,
+          currency: "USD",
+        });
+        assert.strictEqual(linearStmt._tag, "lines");
+        if (linearStmt._tag === "lines") {
+          assert.isUndefined(linearStmt.lines[0]?.counted);
+          assert.isUndefined(linearStmt.lines[0]?.out);
+        }
+        // Card alert for the exact voided charge asks instead of auto-adding.
+        sendMail("box-rhea", CARD, "Linear alert", "LINEAR. USD 32.00 charged.", {
+          vendor: "Linear",
+          amount: "USD 32.00",
+          WAY: paid("charged"),
+        });
+        yield* later();
+        assert.include(yield* item(rhea, card, "Linear alert"), {
+          state: "held",
+          why: "It looks like one that was voided. Add it again?",
+        });
+        // A deliberate replacement on a voided charge goes through when confirmed.
+        yield* choose(rhea, card, "Linear alert", "once");
+        assert.lengthOf(
+          (yield* expenses).filter((one) => one.amount === 3200 && one.status !== "void"),
+          1,
+        );
+        // Restoring the voided expense brings the feed item back to made naturally.
+        const restored = yield* engine.act([rhea], {
+          orgId,
+          requestId: "restore-linear-2",
+          commands: [{ do: "move", id: linearExp.id, by: "restore" }],
+        });
+        assert.strictEqual(restored._tag, "done");
+        assert.include(yield* item(rhea, receipts, "Linear 2"), {
+          state: "made",
+          why: null,
+          record: linearExp.id,
+        });
+
+        // 4. By hand -> Undo -> mail: undoing a hand-entered expense lets the incoming mail record it cleanly.
+        const handAdded = yield* engine.act([rhea], {
+          orgId,
+          requestId: "hand-vercel-1",
+          commands: [
+            {
+              do: "add",
+              kind: "expenses",
+              with: {
+                what: "Vercel",
+                vendor: "Vercel",
+                currency: "USD",
+                amount: { minor: 2000, currency: "USD" },
+                bought: String(linearExp.bought),
+              },
+            },
+          ],
+        });
+        assert.strictEqual(handAdded._tag, "done");
+        if (handAdded._tag === "done") {
+          const undoneHand = yield* engine.undo([rhea], {
+            orgId,
+            requestId: "undo-hand-vercel-1",
+            record: handAdded.wrote[0]!.id,
+          });
+          assert.strictEqual(undoneHand._tag, "undone");
+        }
+        sendMail("box-rhea", RECEIPTS, "Vercel 1", "Vercel. Amount paid $20.00", {
+          vendor: "Vercel",
+          amount: "$20.00",
+          WAY: paid("Amount paid"),
+        });
+        yield* later();
+        assert.include(yield* item(rhea, receipts, "Vercel 1"), { state: "held" });
+        assert.notInclude((yield* item(rhea, receipts, "Vercel 1")).why ?? "", "took out");
+        yield* choose(rhea, receipts, "Vercel 1", "once");
+        assert.lengthOf(
+          (yield* expenses).filter((one) => one.vendor === "Vercel"),
+          1,
+        );
+      }).pipe(Effect.provide(fileLayer)),
+  );
+
+  it.effect(
+    "handles in-flight Undo/Void, same-sender resend, auto-skipped twin wake, Add-it-again actions, archived Space, and taken-out restore",
+    () =>
+      Effect.gen(function* () {
+        const {
+          feeds,
+          on,
+          mail: sendMail,
+          later,
+          item,
+          choose,
+          expenses,
+          sql,
+          store,
+        } = yield* setUp;
+        const engine = yield* SpaceEngine.SpaceEngine;
+        const receipts = (yield* on(rhea, RECEIPTS, "USD")).feedId;
+        const place = { orgId, space: "spending" };
+        // Approve Figma on receipts first.
+        sendMail("box-rhea", RECEIPTS, "Figma seed", "Figma. Amount paid $5.00 on 2026-12-01", {
+          vendor: "Figma",
+          amount: "$5.00",
+          bought: "2026-12-01",
+          WAY: paid("Amount paid"),
+        });
+        yield* later();
+        yield* choose(rhea, receipts, "Figma seed", "always");
+        yield* later(10);
+
+        const tickLater = Effect.gen(function* () {
+          yield* TestClock.adjust("11 minutes");
+          yield* feeds.tick();
+        });
+        // Problem 4 (Undo during read) + Problem 8 (can = [once, skip], no shop):
+        yield* TestClock.adjust("11 minutes");
+        assert.deepStrictEqual(
+          yield* feeds.ownLinesAdd([rhea], {
+            ...place,
+            currency: "USD",
+            requestId: "stmt-inflight-undo",
+            known: [],
+            lines: [{ day: "2026-12-25", shop: "Figma", minor: 2400 }],
+            rest: [],
+          }),
+          { _tag: "added", count: 1 },
+        );
+        const stmtExp1 = (yield* expenses).find((one) => one.amount === 2400)!;
+        sendMail("box-rhea", RECEIPTS, "Figma inflight undo", "Figma. Amount paid $24.00", {
+          vendor: "Figma",
+          amount: "$24.00",
+          WAY: paid("Amount paid"),
+        });
+        let inflightUndoTag = "";
+        world.whileReading = Effect.gen(function* () {
+          world.whileReading = Effect.void;
+          const u = yield* engine.undo([rhea], {
+            orgId,
+            requestId: "undo-during-read",
+            record: stmtExp1.id,
+          });
+          inflightUndoTag = u._tag;
+        }).pipe(Effect.orDie);
+        yield* feeds.tick();
+        assert.strictEqual(inflightUndoTag, "undone");
+        const heldUndo = yield* item(rhea, receipts, "Figma inflight undo");
+        assert.strictEqual(heldUndo.state, "held");
+        assert.strictEqual(heldUndo.why, "It looks like one you took out. Add it again?");
+        assert.deepStrictEqual(heldUndo.can, ["once", "skip"]);
+        assert.isUndefined(heldUndo.shop);
+        assert.lengthOf(
+          (yield* expenses).filter((one) => one.amount === 2400),
+          0,
+        );
+        // Tapping skip skips ONLY this mail (does not mark Figma as "never").
+        const skippedOne = yield* feeds.item([rhea], {
+          orgId,
+          feedId: receipts,
+          itemId: heldUndo.itemId,
+          do: "skip",
+        });
+        assert.strictEqual(skippedOne.state, "skipped");
+
+        // Problem 4 (Void during read):
+        assert.deepStrictEqual(
+          yield* feeds.ownLinesAdd([rhea], {
+            ...place,
+            currency: "USD",
+            requestId: "stmt-inflight-void",
+            known: [],
+            lines: [{ day: "2026-12-25", shop: "Figma", minor: 2800 }],
+            rest: [],
+          }),
+          { _tag: "added", count: 1 },
+        );
+        const stmtExp2 = (yield* expenses).find(
+          (one) => one.amount === 2800 && one.status !== "void",
+        )!;
+        sendMail("box-rhea", RECEIPTS, "Figma inflight void", "Figma. Amount paid $28.00", {
+          vendor: "Figma",
+          amount: "$28.00",
+          WAY: paid("Amount paid"),
+        });
+        world.whileReading = Effect.gen(function* () {
+          world.whileReading = Effect.void;
+          yield* engine.act([rhea], {
+            orgId,
+            requestId: "void-during-read",
+            commands: [{ do: "move", id: stmtExp2.id, by: "void" }],
+          });
+        }).pipe(Effect.orDie);
+        yield* tickLater;
+        const heldVoid = yield* item(rhea, receipts, "Figma inflight void");
+        assert.strictEqual(heldVoid.state, "held");
+        assert.strictEqual(heldVoid.why, "It looks like one that was voided. Add it again?");
+        assert.deepStrictEqual(heldVoid.can, ["once", "skip"]);
+        assert.isUndefined(heldVoid.shop);
+        assert.lengthOf(
+          (yield* expenses).filter((one) => one.amount === 2800 && one.status !== "void"),
+          0,
+        );
+
+        // Problem 5: resent receipt from the SAME approved sender after Undo asks instead of auto-adding.
+        sendMail("box-rhea", RECEIPTS, "Figma resend 1", "Figma. Amount paid $19.00", {
+          vendor: "Figma",
+          amount: "$19.00",
+          WAY: paid("Amount paid"),
+        });
+        yield* tickLater;
+        const resendExp = (yield* expenses).find((one) => one.amount === 1900)!;
+        yield* engine.undo([rhea], {
+          orgId,
+          requestId: "undo-resend-1",
+          record: resendExp.id,
+        });
+        sendMail("box-rhea", RECEIPTS, "Figma resend 2", "Figma. Amount paid $19.00", {
+          vendor: "Figma",
+          amount: "$19.00",
+          WAY: paid("Amount paid"),
+        });
+        yield* tickLater;
+        const heldResend = yield* item(rhea, receipts, "Figma resend 2");
+        assert.strictEqual(heldResend.state, "held");
+        assert.strictEqual(heldResend.why, "It looks like one you took out. Add it again?");
+        assert.deepStrictEqual(heldResend.can, ["once", "skip"]);
+
+        // Problem 7 (second half): auto-skipped twin wakes back when its target statement is undone.
+        yield* TestClock.adjust("11 minutes");
+        assert.deepStrictEqual(
+          yield* feeds.ownLinesAdd([rhea], {
+            ...place,
+            currency: "USD",
+            requestId: "stmt-twin-33",
+            known: [],
+            lines: [{ day: "2026-12-25", shop: "Figma", minor: 3300 }],
+            rest: [],
+          }),
+          { _tag: "added", count: 1 },
+        );
+        const stmtExp33 = (yield* expenses).find((one) => one.amount === 3300)!;
+        sendMail("box-rhea", RECEIPTS, "Figma twin 33", "Figma. Amount paid $33.00", {
+          vendor: "Figma",
+          amount: "$33.00",
+          WAY: paid("Amount paid"),
+        });
+        yield* feeds.tick();
+        assert.include(yield* item(rhea, receipts, "Figma twin 33"), {
+          state: "skipped",
+          why: "Another mail told of the same payment, and it is recorded.",
+        });
+        const undone33 = yield* engine.undo([rhea], {
+          orgId,
+          requestId: "undo-twin-33",
+          record: stmtExp33.id,
+        });
+        assert.strictEqual(undone33._tag, "undone");
+        // Opening What I paid wakes the auto-skipped twin to waiting (no false "recorded" claim).
+        assert.strictEqual((yield* item(rhea, receipts, "Figma twin 33")).state, "waiting");
+        yield* tickLater;
+        assert.include(yield* item(rhea, receipts, "Figma twin 33"), {
+          state: "held",
+          why: "It looks like one you took out. Add it again?",
+        });
+
+        // (a) Taking out a charge from What I paid, putting it back, and taking it out a second time
+        // must actually reverse the restored record instead of replaying the first removal's requestId.
+        const back = yield* store.putBack(
+          orgId,
+          { id: rhea.personId, owner: true, roles: [] },
+          { via: "test", records: [{ id: resendExp.id, rev: 2 }] },
+        );
+        assert.isFalse("no" in back);
+        const restoredItem = yield* item(rhea, receipts, "Figma resend 1");
+        assert.include(restoredItem, { state: "made", why: null, record: resendExp.id });
+        // First take-out from What I paid (records rev 3 -> 4).
+        yield* feeds.item([rhea], {
+          orgId,
+          feedId: receipts,
+          itemId: restoredItem.itemId,
+          do: "undo",
+        });
+        assert.include(yield* item(rhea, receipts, "Figma resend 1"), {
+          state: "skipped",
+          why: "You took it out.",
+          record: null,
+        });
+        // Put back again (rev 4 -> 5), then take out a SECOND time from What I paid!
+        const back2 = yield* store.putBack(
+          orgId,
+          { id: rhea.personId, owner: true, roles: [] },
+          { via: "test", records: [{ id: resendExp.id, rev: 4 }] },
+        );
+        assert.isFalse("no" in back2);
+        assert.include(yield* item(rhea, receipts, "Figma resend 1"), {
+          state: "made",
+          why: null,
+          record: resendExp.id,
+        });
+        yield* feeds.item([rhea], {
+          orgId,
+          feedId: receipts,
+          itemId: restoredItem.itemId,
+          do: "undo",
+        });
+        assert.include(yield* item(rhea, receipts, "Figma resend 1"), {
+          state: "skipped",
+          why: "You took it out.",
+          record: null,
+        });
+        assert.isUndefined((yield* expenses).find((one) => one.id === resendExp.id));
+
+        // (b) Archiving the Space (retiring `expenses` while its table remains in catalog) leaves a
+        // voided statement item as skipped / Void., not flipped back to made.
+        assert.deepStrictEqual(
+          yield* feeds.ownLinesAdd([rhea], {
+            ...place,
+            currency: "USD",
+            requestId: "stmt-archive-19",
+            known: [],
+            lines: [{ day: "2026-12-25", shop: "Loom", minor: 1900 }],
+            rest: [],
+          }),
+          { _tag: "added", count: 1 },
+        );
+        const loomExp = (yield* expenses).find((one) => one.amount === 1900)!;
+        yield* engine.act([rhea], {
+          orgId,
+          requestId: "void-loom-19",
+          commands: [{ do: "move", id: loomExp.id, by: "void" }],
+        });
+        const [stmtRow] = yield* sql<{ feedId: string; itemId: string }>`SELECT feed_id AS "feedId",
+            item_id AS "itemId"
+          FROM avalon_engine_feed_items WHERE org_id = ${orgId} AND record_id = ${loomExp.id}`;
+        const loomItem = () =>
+          Effect.map(feeds.items([rhea], { orgId, feedId: stmtRow!.feedId }), (page) =>
+            page.items.find((one) => one.itemId === stmtRow!.itemId),
+          );
+        assert.include(yield* loomItem(), { state: "skipped", why: "Void." });
+        const company = yield* store.company(orgId);
+        const archived = yield* store.publish(orgId, {
+          sources: company.sources.filter((s) =>
+            ["clients", "deals", "invoices", "projects", "tasks"].includes(s.space),
+          ),
+          over: company.definition,
+          checkId: "archive-spending",
+          by: rhea.personId,
+        });
+        assert.isTrue(archived.ok, JSON.stringify(archived));
+        assert.include(yield* loomItem(), { state: "skipped", why: "Void." });
+      }).pipe(Effect.provide(fileLayer)),
   );
 });
 

@@ -92,10 +92,12 @@ import {
   shopKey,
   shopSaid,
   shopsSaid,
+  syncOwnFeedItems,
   TAKEN_OUT,
   tookOut,
   OWN_ROAD,
   OWN_STAMP,
+  VOIDED,
   withPayer,
 } from "./ownCharges.ts";
 import { makeOwnStatement } from "./ownStatement.ts";
@@ -164,6 +166,11 @@ const MAIL_WAITS =
   "No AI model can read its mail right now. The mail waits, and is read once one works.";
 const noModel = ({ person }: Pick<Feed, "person">) =>
   person === null ? `${MAIL_WAITS} Check Settings, Providers.` : MAIL_WAITS;
+const ASK_AGAIN = {
+  out: "It looks like one you took out. Add it again?",
+  void: "It looks like one that was voided. Add it again?",
+} as const;
+const isAskAgain = (why: string | null) => why === ASK_AGAIN.out || why === ASK_AGAIN.void;
 const UNSURE = "The reader couldn't tell what this mail says.";
 type Meant = ReadonlyMap<string, Found>;
 const NOTHING_MEANT: Meant = new Map();
@@ -922,6 +929,7 @@ const make = Effect.gen(function* () {
         ? engine.asker(people, input.orgId)
         : owner(people, input.orgId);
       const person = input.own === true ? asker.person.personId : null;
+      if (person !== null) yield* syncOwnFeedItems(input.orgId, person);
       const feeds = yield* Effect.forEach(
         yield* load(input.orgId, { space: input.space, person }),
         (feed) => wire(input.orgId, feed),
@@ -1578,7 +1586,8 @@ const make = Effect.gen(function* () {
     const answers =
       says === "no" ? (["always"] as const) : shop === null ? [] : (["never"] as const);
     if (isOwn && state === "made") return ["undo", ...answers];
-    if (why === TAKEN_OUT) return says === undefined ? [] : answers;
+    if (why === TAKEN_OUT || why === VOIDED) return answers;
+    if (state === "held" && isAskAgain(why)) return ["once", "skip"];
     if (isOwn && why === CHECK_WITH_OWNER && state === "held") return ["add", "skip"];
     if (isOwn && sameJson !== "[]" && state !== "waiting")
       return state === "held" ? ["add", "skip"] : ["add"];
@@ -1615,14 +1624,16 @@ const make = Effect.gen(function* () {
       receivedAt: row.receivedAt,
       state: row.state,
       why: row.why,
-      record: row.recordId,
+      record: row.why === TAKEN_OUT ? null : row.recordId,
       // A teammate may not open what a charge of theirs looks like; what is said of it names nothing.
       same: same.flatMap((id) => {
         const title = titles.get(id) ?? (isOwn ? undefined : "A record");
         return title === undefined ? [] : [{ id, title }];
       }),
       can: canDo(row, isOwn, isFull, row.shop === null ? undefined : says.get(shopKey(row.shop))),
-      ...(row.shop === null || row.state !== "held" || same.length > 0 ? {} : { shop: row.shop }),
+      ...(row.shop === null || row.state !== "held" || same.length > 0 || isAskAgain(row.why)
+        ? {}
+        : { shop: row.shop }),
       ...paidOf(feed, row),
     } satisfies AvalonEngineFeedItem;
   });
@@ -1640,6 +1651,7 @@ const make = Effect.gen(function* () {
   const items = Effect.fn("SpaceFeeds.items")(
     function* (people: People, input: AvalonEngineFeedItemsInput) {
       const { asker, feed } = yield* mine(people, input.orgId, input.feedId);
+      if (feed.person !== null) yield* syncOwnFeedItems(input.orgId, feed.person);
       const from =
         input.before === undefined
           ? undefined
@@ -1771,11 +1783,12 @@ const make = Effect.gen(function* () {
     asker: SpaceAsker,
     company: Company,
     feed: Feed,
-    person: AvalonPersonId,
+    itemId: string,
     commands: ReadonlyArray<Cmd>,
     said: "once" | "always" | undefined,
   ): Effect.fn.Return<End | undefined, SqlError.SqlError, SqlClient.SqlClient> {
     const { orgId } = asker;
+    const person = feed.person!;
     const charge = chargeIn(company, commands);
     if (charge === undefined) return { state: "held", why: UNSURE };
     const { shop, target } = charge;
@@ -1816,8 +1829,11 @@ const make = Effect.gen(function* () {
         shop,
         money: charge,
       };
-    if (said === undefined && (yield* tookOut(orgId, { ...charge, person, feedId: feed.feedId })))
-      return { state: "held", why: "It looks like one you took out. Add it again?", shop };
+    const prior =
+      said === undefined
+        ? yield* tookOut(orgId, { ...charge, person, feedId: feed.feedId, itemId })
+        : undefined;
+    if (prior) return { state: "held", why: ASK_AGAIN[prior], shop };
     if (says === undefined) {
       const money = formatAvalonMoney(charge.minor, charge.currency);
       const year = formatAvalonWhen(yield* Clock.currentTimeMillis, "year", { zone: "UTC" });
@@ -1985,7 +2001,7 @@ const make = Effect.gen(function* () {
         if (!(yield* stands(orgId, feed, row))) return;
         // Looked at here and not before: another mail of the same charge may just have made it.
         if (isOwn && anyway === null) {
-          const stopped = yield* ownStop(asker, company, feed, person, weighed.commands, said);
+          const stopped = yield* ownStop(asker, company, feed, row.itemId, weighed.commands, said);
           if (stopped !== undefined) return yield* finish(stopped);
         }
         const charge = isOwn && anyway !== null ? chargeIn(company, weighed.commands) : undefined;
@@ -2164,26 +2180,16 @@ const make = Effect.gen(function* () {
     const { recordId } = row;
     yield* sql.withTransaction(
       Effect.gen(function* () {
+        const rec = yield* asker.store.record(asker.org, asker.who, recordId);
+        if (rec === undefined) return yield* notFound;
         const outcome = yield* asker.store.act(asker.org, asker.who, {
-          requestId: `feed-out:${feed.feedId}:${row.itemId}`,
+          requestId: `feed-out:${feed.feedId}:${row.itemId}:${rec.rev}`,
           via: OWN_ROAD,
           commands: [{ do: "reverse", id: recordId }],
         });
         if ("no" in outcome) return yield* invalid(outcome.no);
         if ("ask" in outcome) return yield* unavailable;
-        yield* end(
-          asker.orgId,
-          feed,
-          row,
-          { state: "skipped", why: TAKEN_OUT, shop: row.shop ?? undefined, money: row },
-          asker.person.personId,
-        );
-        // What waited because it looked like that record looks like none now.
-        yield* sql`UPDATE avalon_engine_feed_items SET state = 'waiting', why = NULL,
-            same_json = '[]', next_at = ${yield* Clock.currentTimeMillis}
-          WHERE org_id = ${asker.orgId} AND state = 'held' AND feed_id IN (SELECT feed_id
-              FROM avalon_engine_feeds WHERE org_id = ${asker.orgId} AND person_id = ${feed.person})
-            AND EXISTS (SELECT 1 FROM json_each(same_json) WHERE value = ${recordId})`;
+        if (feed.person !== null) yield* syncOwnFeedItems(asker.orgId, feed.person);
       }),
     );
   });
@@ -2214,6 +2220,7 @@ const make = Effect.gen(function* () {
   const item = Effect.fn("SpaceFeeds.item")(
     function* (people: People, input: AvalonEngineFeedItemInput) {
       const { asker, feed } = yield* mine(people, input.orgId, input.feedId);
+      if (feed.person !== null) yield* syncOwnFeedItems(input.orgId, feed.person);
       const row = yield* itemRow(input.orgId, feed.feedId, input.itemId);
       const { orgId } = input;
       const says = yield* answersOf(orgId, feed);
@@ -2225,8 +2232,8 @@ const make = Effect.gen(function* () {
             ? "This mail already has its record."
             : (row.why ?? "This can't be done with this mail now."),
         );
-      // Only the answer changes for one that was added or taken out: it isn't read again.
-      const isPast = row.state === "made" || row.why === TAKEN_OUT;
+      // Only the answer changes for one that was added, taken out or voided: it isn't read again.
+      const isPast = row.state === "made" || row.why === TAKEN_OUT || row.why === VOIDED;
       const same = Option.getOrElse(decodeSame(row.sameJson), () => []);
       if (input.do === "undo") yield* takeOut(asker, feed, row);
       else if (input.do === "never") {
@@ -2510,6 +2517,8 @@ const make = Effect.gen(function* () {
           ],
           { concurrency: 2, discard: true },
         );
+        for (const person of new Set(live.flatMap((feed) => (feed.person ? [feed.person] : []))))
+          yield* syncOwnFeedItems(orgId, person);
         for (const feed of live) yield* settle(feed, pass(orgId, feed, now));
       });
       yield* Effect.forEach(orgs, ({ orgId }) => company(AvalonOrgId.make(orgId)), {

@@ -5,6 +5,7 @@ import type {
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import {
@@ -19,15 +20,19 @@ import { outsideSource } from "../../lead/OutsideContent.ts";
 import { currencyDigits } from "../../work/money.ts";
 import { fold } from "../../work/nameMatch.ts";
 import { perEuroOn } from "../../work/referenceRates.ts";
+import { kindOfId } from "../engine.ts";
 import { systemWho } from "../service/chatRefs.ts";
 import { paidThemselves } from "../service/ownPaid.ts";
 import { rightsOf } from "../service/rights.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
+import { spaceStore } from "../service/SpaceRecords.ts";
 import { kindWords } from "../service/words.ts";
+import { readCatalog, tableOf } from "../store/catalog.ts";
 import type { Company, Who } from "../types.ts";
 import { parseDayCell } from "../transfer/csvFile.ts";
 import type { FeedMail, Found } from "./readMail.ts";
 import { DAY_ORDER, figuresIn, type MeantField } from "./readMeaning.ts";
+import { decodeSame, encodeSame } from "./schema.ts";
 
 /**
  * What a person paid themselves, read from their own mailbox. Which kind takes it, and which of its
@@ -443,6 +448,63 @@ const isLoose = (charge: Charge, one: Near): "part" | "rate" | undefined => {
 
 /** Why an item is no longer added: its person took its record back. */
 export const TAKEN_OUT = "You took it out.";
+export const VOIDED = "Void.";
+type SyncRow = Record<"feedId" | "itemId" | "state" | "sameJson", string> &
+  Record<"why" | "recordId", string | null>;
+/** Brings a person's personal feed items in line with their linked records (gone, void, or back). */
+export const syncOwnFeedItems = Effect.fn("SpaceFeeds.syncOwnFeedItems")(function* (
+  orgId: AvalonOrgId,
+  person: string,
+  aroundDay?: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<SyncRow>`SELECT i.feed_id AS "feedId", i.item_id AS "itemId", i.state,
+      i.why, i.record_id AS "recordId", i.same_json AS "sameJson"
+    FROM avalon_engine_feed_items i JOIN avalon_engine_feeds f USING (org_id, feed_id)
+    WHERE i.org_id = ${orgId} AND f.person_id = ${person}
+      ${aroundDay ? sql`AND (i.day IS NULL OR i.day BETWEEN ${addDays(aroundDay, -DAYS)} AND ${addDays(aroundDay, POSTED)})` : sql``}
+      AND ((i.record_id IS NOT NULL AND (i.state = 'made' OR (i.state = 'skipped' AND i.why IN (${VOIDED}, ${TAKEN_OUT}))))
+        OR ((i.state = 'held' OR (i.state = 'skipped' AND i.done_by IS NULL)) AND i.same_json <> '[]'))`;
+  if (!rows.length) return;
+  const sameOf = (s: string) => (s === "[]" ? [] : Option.getOrElse(decodeSame(s), () => []));
+  const ids = [
+    ...new Set(rows.flatMap((r) => [...(r.recordId ? [r.recordId] : []), ...sameOf(r.sameJson)])),
+  ];
+  const company = yield* (yield* spaceStore()).company(orgId);
+  const catalog = yield* readCatalog(orgId);
+  const states = new Map<string, "live" | "void" | "gone">();
+  for (const [kind, some] of Map.groupBy(ids, kindOfId)) {
+    const table = catalog.get(kind);
+    const def = company.c.kinds[kind]?.d;
+    if (!table || !def) continue;
+    for (const id of some) states.set(id, "gone");
+    const voidStage = def.moves?.[def.takes?.bills?.void_move ?? ""]?.to;
+    const found = yield* sql.unsafe<{ id: string; gone_at: string | null; stage: string | null }>(
+      `SELECT i.id, t.gone_at, t.stage FROM avalon_engine_ids i
+        LEFT JOIN ${tableOf(table.kind)} t ON t.rid = i.rid
+        WHERE i.org_id = ? AND i.id IN (SELECT value FROM json_each(?))`,
+      [orgId, encodeSame(some)],
+    );
+    for (const r of found)
+      states.set(r.id, r.gone_at ? "gone" : voidStage && r.stage === voidStage ? "void" : "live");
+  }
+  const now = yield* Clock.currentTimeMillis;
+  for (const r of rows) {
+    const at = sql`org_id = ${orgId} AND feed_id = ${r.feedId} AND item_id = ${r.itemId} AND state = ${r.state}`;
+    const same = sameOf(r.sameJson);
+    if (same.length && !r.recordId) {
+      if (same.every((id) => states.get(id) === "gone" || states.get(id) === "void"))
+        yield* sql`UPDATE avalon_engine_feed_items SET state = 'waiting', why = NULL, same_json = '[]', next_at = ${now} WHERE ${at}`;
+      continue;
+    }
+    const st = r.recordId ? states.get(r.recordId) : undefined;
+    if (!st) continue;
+    const [state, why] =
+      st === "live" ? ["made", null] : ["skipped", st === "void" ? VOIDED : TAKEN_OUT];
+    if (state !== r.state || why !== r.why)
+      yield* sql`UPDATE avalon_engine_feed_items SET state = ${state}, why = ${why}, done_at = ${now} WHERE ${at}`;
+  }
+});
 /** A statement gives the day a charge was posted, some days after it was made. */
 const POSTED = 5;
 /** And seldom as late as this, when only its person can tell that it is the one. */
@@ -760,22 +822,28 @@ export const countedLines = Effect.fn("SpaceFeeds.countedLines")(function* (
  */
 export const tookOut = Effect.fn("SpaceFeeds.tookOut")(function* (
   orgId: AvalonOrgId,
-  charge: Charge & { readonly feedId: string },
+  charge: Charge & { readonly feedId: string; readonly itemId: string },
 ) {
-  const { person, shop, day, minor, currency, feedId } = charge;
+  const { person, shop, day, minor, currency, feedId, itemId } = charge;
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<Money & { shop: string }>`SELECT i.shop, i.minor, i.currency
+  const rows = yield* sql<Money & { shop: string; why: string }>`SELECT i.shop, i.minor,
+      i.currency, i.why
     FROM avalon_engine_feed_items i JOIN avalon_engine_feeds f USING (org_id, feed_id)
-    WHERE i.org_id = ${orgId} AND f.person_id = ${person} AND i.feed_id <> ${feedId}
-      AND i.state = 'skipped' AND i.why = ${TAKEN_OUT} AND i.shop IS NOT NULL
+    WHERE i.org_id = ${orgId} AND f.person_id = ${person}
+      AND NOT (i.feed_id = ${feedId} AND i.item_id = ${itemId})
+      AND i.state = 'skipped' AND i.why IN (${TAKEN_OUT}, ${VOIDED}) AND i.shop IS NOT NULL
       AND ((i.minor = ${minor} AND i.currency = ${currency}) OR i.currency <> ${currency})
       AND i.day BETWEEN ${addDays(day, -DAYS)} AND ${addDays(day, POSTED)}`;
   const isWorth = makeWorth();
+  let voided = false;
   for (const row of rows) {
     if (!isOneShop(shop, row.shop) || Math.sign(row.minor) !== Math.sign(minor)) continue;
-    if (row.currency === currency || (yield* isWorth(charge, row, day)) !== false) return true;
+    const same = row.currency === currency;
+    const worth = same ? row.minor === minor : yield* isWorth(charge, row, day);
+    if (row.why === TAKEN_OUT && (same || worth !== false)) return "out" as const;
+    if (row.why === VOIDED && worth === true) voided = true;
   }
-  return false;
+  return voided ? ("void" as const) : undefined;
 });
 
 /**
@@ -792,6 +860,7 @@ export const sameCharge = Effect.fn("SpaceFeeds.sameCharge")(function* (
   /** Off while somebody looks for themselves: nothing is settled for them. */
   settles = true,
 ) {
+  yield* syncOwnFeedItems(orgId, charge.person, charge.day);
   const sql = yield* SqlClient.SqlClient;
   const from = addDays(charge.day, -DAYS);
   const isWorth = makeWorth();

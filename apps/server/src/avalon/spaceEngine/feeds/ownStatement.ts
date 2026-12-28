@@ -41,6 +41,7 @@ import {
   ownTargetIn,
   shopsSaid,
   shopKey,
+  syncOwnFeedItems,
 } from "./ownCharges.ts";
 import {
   callsFor,
@@ -241,6 +242,7 @@ export const makeOwnStatement = (deps: {
       };
     });
     const person = asker.person.personId;
+    yield* syncOwnFeedItems(orgId, person);
     const { held, counted, facts, maybe, out, near } = yield* countedLines(
       orgId,
       target,
@@ -320,6 +322,7 @@ export const makeOwnStatement = (deps: {
     // is looked at in here: another device can be adding the same lines.
     return yield* sql.withTransaction(
       Effect.gen(function* () {
+        yield* syncOwnFeedItems(orgId, person);
         // The answer was lost and the same is asked again.
         const had = yield* sql<{ state: string }>`SELECT state FROM avalon_engine_feed_items
           WHERE org_id = ${orgId} AND feed_id = ${feedId}

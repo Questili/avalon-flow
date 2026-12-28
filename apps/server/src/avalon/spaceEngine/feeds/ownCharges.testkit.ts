@@ -18,6 +18,12 @@ import { ServerSettingsService } from "../../../serverSettings.ts";
 import { TextGeneration } from "../../../textGeneration/TextGeneration.ts";
 import { AvalonConnections } from "../../connections/ConnectionsService.ts";
 import type { MailMessage } from "../../connections/MailProvider.ts";
+import * as AvalonPersistence from "../../persistence/AvalonPersistence.ts";
+import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
+import * as Chat from "../../chat/layer.ts";
+import { environment } from "../../chat/TaskCard.testkit.ts";
+import { withFixtureClock } from "../../fixtureClock.testkit.ts";
+import * as SpaceRecords from "../service/SpaceRecords.ts";
 import * as Asks from "../../questions/AvalonAsks.testkit.ts";
 import { everyRow, systemWho } from "../service/chatRefs.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
@@ -137,21 +143,38 @@ const reader = Layer.succeed(TextGeneration, {
     return Effect.as(world.whileReading, says.get(mail.subject) ?? { kind: "other" });
   },
 } as unknown as TextGeneration["Service"]);
-export const layer = SpaceFeeds.layer.pipe(
-  Layer.provideMerge(SpaceViews.layer),
-  Layer.provideMerge(SpaceEngine.layer),
-  Layer.provideMerge(mailboxes),
-  Layer.provideMerge(Asks.layer),
-  Layer.provide(RoutineModel.attachModels.pipe(Layer.provideMerge(RoutineModel.layer))),
-  Layer.provide(
-    Layer.succeed(ProviderRegistry, {
-      getProviders: Effect.succeed([]),
-    } as unknown as ProviderRegistry["Service"]),
-  ),
-  Layer.provideMerge(reader),
-  Layer.provideMerge(ServerSettingsService.layerTest()),
-  Layer.provideMerge(NodeServices.layer),
-);
+const makeFeedsLayer = (storage?: "memory" | "file") => {
+  const base =
+    storage === "file"
+      ? SpaceRecords.layer.pipe(
+          Layer.provideMerge(Chat.layerWithWork),
+          Layer.provideMerge(
+            AvalonPersistence.layer.pipe(
+              Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })),
+            ),
+          ),
+          Layer.provideMerge(environment),
+          withFixtureClock(Asks.started),
+        )
+      : Asks.layer;
+  return SpaceFeeds.layer.pipe(
+    Layer.provideMerge(SpaceViews.layer),
+    Layer.provideMerge(SpaceEngine.layer),
+    Layer.provideMerge(mailboxes),
+    Layer.provideMerge(base),
+    Layer.provide(RoutineModel.attachModels.pipe(Layer.provideMerge(RoutineModel.layer))),
+    Layer.provide(
+      Layer.succeed(ProviderRegistry, {
+        getProviders: Effect.succeed([]),
+      } as unknown as ProviderRegistry["Service"]),
+    ),
+    Layer.provideMerge(reader),
+    Layer.provideMerge(ServerSettingsService.layerTest()),
+    Layer.provideMerge(NodeServices.layer),
+  );
+};
+export const layer = makeFeedsLayer();
+export const fileLayer = makeFeedsLayer("file");
 
 type Printed = string | readonly [printed: string, means: string];
 const reply = (fields: Readonly<Record<string, Printed>>): MailMeaningReply => ({
