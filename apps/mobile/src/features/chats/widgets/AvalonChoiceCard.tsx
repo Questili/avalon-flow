@@ -1054,7 +1054,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
           said.kind === "stale" ? "text-warning-foreground" : "text-danger-foreground",
         )}
       >
-        {said.text}
+        {messages(said.text)}
       </Text>
     );
   const notice = noticeLine(status?.notice);

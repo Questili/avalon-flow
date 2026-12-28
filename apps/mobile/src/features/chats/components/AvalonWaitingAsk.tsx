@@ -258,6 +258,7 @@ function AvalonWaitingAnswers(
     readonly onTapped?: () => void;
   },
 ) {
+  const m = useMessages();
   const { environmentId } = props;
   const canAct = useAtomValue(avalonClient.widgetAction.permissionAtom(environmentId));
   const post = useAtomCommand(avalonClient.widgetAction, { reportFailure: false });
@@ -311,7 +312,7 @@ function AvalonWaitingAnswers(
       ) : null}
       {problem === null || rereading ? null : (
         <Text accessibilityRole="alert" textRole="footnote" className="text-danger-foreground">
-          {problem}
+          {m(problem)}
         </Text>
       )}
     </>

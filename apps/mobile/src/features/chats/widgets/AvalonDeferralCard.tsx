@@ -4,6 +4,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
+import { useMessages } from "gt-react-native";
 import { memo, useRef, useState } from "react";
 import { View } from "react-native";
 
@@ -43,6 +44,7 @@ export const AvalonDeferralCard = memo(function AvalonDeferralCard(props: {
   readonly deferral: AvalonDeferralCardView;
   readonly environmentId: EnvironmentId;
 }) {
+  const m = useMessages();
   const { deferral, environmentId } = props;
   const canAct = useAtomValue(avalonClient.widgetAction.permissionAtom(environmentId));
   const post = useAtomCommand(avalonClient.widgetAction, { reportFailure: false });
@@ -117,7 +119,7 @@ export const AvalonDeferralCard = memo(function AvalonDeferralCard(props: {
               textRole="footnote"
               className={cn("font-t3-medium", NOTICE_CLASSES[status.notice.kind])}
             >
-              {status.notice.text}
+              {m(status.notice.text)}
             </Text>
           )
         }
@@ -168,7 +170,7 @@ export const AvalonDeferralCard = memo(function AvalonDeferralCard(props: {
           textRole="footnote"
           className={cn("font-t3-medium", NOTICE_CLASSES[status.notice.kind])}
         >
-          {status.notice.text}
+          {m(status.notice.text)}
         </Text>
       )}
       {deferral.actions.length === 0 ? null : !canAct ? (
