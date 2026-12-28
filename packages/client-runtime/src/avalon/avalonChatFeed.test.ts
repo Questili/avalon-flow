@@ -1441,6 +1441,8 @@ describe("message images", () => {
         " ",
       ),
     ).toBe("| Signed | Dec 27, 2023 |\n| Met | Dec 27, 2023, 3:46 PM |");
+    const rule = "-".repeat(80);
+    expect(avalonDatesAsRead(`2026-12-28 ${rule}`, "en-US")).toBe(`Dec 28, 2026 ${rule}`);
     const kept =
       "`2023-12-27` report-2023-12-27.pdf 2023-12-27.csv [2023-12-27](https://a.example/2023-12-27) INV-2023-12-27 2023-13-45 2023-12-27T15:46Z";
     expect(avalonDatesAsRead(kept, "en-US")).toBe(kept);
