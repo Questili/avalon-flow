@@ -51,8 +51,11 @@ export function AvalonComposerEdit(props: {
   const save = async () => {
     if (editing.saving || flushing.current) return;
     flushing.current = true;
-    await editorRef.current?.flushPendingInput();
-    flushing.current = false;
+    try {
+      await editorRef.current?.flushPendingInput();
+    } finally {
+      flushing.current = false;
+    }
     const { words, savable } = avalonMessageEdit(editing.body, latest.current);
     if (savable) editing.onSave(words);
   };
