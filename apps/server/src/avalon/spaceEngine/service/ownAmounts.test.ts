@@ -17,7 +17,7 @@ import {
   canPersonReadChoiceWidget,
   cardHiddenFrom,
   cardsForViewer,
-  hiddenSpaceCards,
+  hiddenChoiceCards,
 } from "../../chat/privateCards.ts";
 import * as AvalonPersistence from "../../persistence/AvalonPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
@@ -184,7 +184,7 @@ const read = Effect.fnUntraced(function* ({ card, widgetId }: Posted, personId =
   const seen = [
     page.widgets.length === 1,
     yield* canPersonReadChoiceWidget(orgId, personId, widgetId),
-    (yield* hiddenSpaceCards(orgId, personId, [widgetId])).size === 0,
+    (yield* hiddenChoiceCards(orgId, personId, [widgetId])).size === 0,
     yield* canChatAudienceReadWidget({ orgId, chatId, widgetId }),
   ];
   assert.lengthOf(new Set(seen), 1, `the readers disagree: ${seen.join()}`);

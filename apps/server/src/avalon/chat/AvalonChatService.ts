@@ -163,7 +163,7 @@ import { chatsShownTo, type StoredChat } from "./recordChat.ts";
 import { holds } from "../people/handoverRows.ts";
 import {
   cardsForViewer,
-  hiddenSpaceCards,
+  hiddenChoiceCards,
   OPEN_CARD_HANDOVERS,
   sendTapRefused,
 } from "./privateCards.ts";
@@ -1037,9 +1037,9 @@ function earliestStalledSince(lines: ReadonlyArray<AvalonPresenceLine>): IsoDate
   return earliest?.iso;
 }
 
-/** A Space card is off a person's list while its chat hides it; one that can't be judged is too. */
+/** A card is off a person's list while its chat hides it; one that can't be judged is too. */
 const hiddenCards = (identity: PersonIdentity, widgetIds: ReadonlyArray<AvalonWidgetId>) =>
-  hiddenSpaceCards(identity.orgId, identity.personId, widgetIds).pipe(
+  hiddenChoiceCards(identity.orgId, identity.personId, widgetIds).pipe(
     Effect.orElseSucceed(() => new Set(widgetIds)),
   );
 
@@ -1069,9 +1069,10 @@ export const waitingFor = Effect.fn("AvalonChatService.waitingFor")(function* (
     Effect.provideService(SqlClient.SqlClient, sqlOpt.value),
     Effect.orElseSucceed(() => new Set<AvalonChatId>()),
   );
+  // Someone else's row is here by its own rule, for a holder who may not be in its chat.
   const hidden = yield* hiddenCards(
     identity,
-    combined.flatMap((item) => (item.widgetId === null ? [] : [item.widgetId])),
+    waiting.flatMap((item) => (item.widgetId === null ? [] : [item.widgetId])),
   ).pipe(Effect.provideService(SqlClient.SqlClient, sqlOpt.value));
   return combined.filter(
     (item) => visible.has(item.chatId) && (item.widgetId === null || !hidden.has(item.widgetId)),
@@ -4764,15 +4765,20 @@ const make = Effect.gen(function* () {
                     ).pipe(Effect.provideService(SqlClient.SqlClient, sql)))
                   )
                     return yield* notFound;
-                  if (
-                    item.resolvedAt === null &&
+                  const isHidden =
                     item.widgetId !== null &&
                     (yield* hiddenCards(viewer, [item.widgetId]).pipe(
                       Effect.provideService(SqlClient.SqlClient, sql),
-                    )).size > 0
-                  )
-                    return yield* notFound;
-                  return { _tag: "waiting" as const, item, cursor: null };
+                    )).size > 0;
+                  if (isHidden && item.resolvedAt === null) return yield* notFound;
+                  return {
+                    _tag: "waiting" as const,
+                    item:
+                      isHidden && item.resolvedAt !== null
+                        ? waitingGone(item, item.resolvedAt, item.resolution)
+                        : item,
+                    cursor: null,
+                  };
                 }
                 // The viewer was taken out, or the group ended: the row leaves their list.
                 if (event.type === "member.removed") {
