@@ -36,7 +36,7 @@ import { makeReminder } from "./kinds/reminder.ts";
 import { updateScheduleCard } from "../scheduled/cardState.ts";
 import { iso } from "../dayText.ts";
 import { clearDroppedTaskTap, makeTask } from "./kinds/task.ts";
-import { scheduledId } from "../scheduled/wait.ts";
+import { releaseCapRetries, scheduledId } from "../scheduled/wait.ts";
 import { GIVE_UP_MS } from "./stale.ts";
 
 export class AvalonHandlerError extends Schema.TaggedError<AvalonHandlerError>()(
@@ -336,10 +336,7 @@ const make = Effect.gen(function* () {
     orgId: AvalonOrgId,
   ) {
     if (yield* agentWorkLimits) return;
-    yield* sql`UPDATE avalon_trigger_inbox AS i SET retry_at = NULL
-      WHERE i.org_id = ${orgId} AND i.consumed_at IS NULL AND i.retry_at IS NOT NULL
-        AND EXISTS (SELECT 1 FROM avalon_scheduled_control c WHERE c.org_id = i.org_id
-          AND c.waiting_fire = i.fire_id AND c.waiting_until = i.retry_at AND c.paused_at IS NULL)`;
+    yield* releaseCapRetries(sql, orgId);
   });
   const decodePending = (
     orgId: AvalonOrgId,

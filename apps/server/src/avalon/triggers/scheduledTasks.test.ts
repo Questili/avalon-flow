@@ -61,6 +61,7 @@ import { dayIn } from "../work/money.ts";
 import { withFixtureClock } from "../fixtureClock.testkit.ts";
 import { addLead, fixture, item, orgId, seed } from "./routines.testkit.ts";
 import * as ScheduledTasks from "./scheduledTasks.ts";
+import { newCompanyProfileJson } from "../work/companyProfile.ts";
 import * as AvalonSchedules from "./avalonSchedules.ts";
 import { nativeScheduler } from "./avalonSchedules.testkit.ts";
 import * as ThreadLaunchService from "../../orchestration-v2/ThreadLaunchService.ts";
@@ -2410,6 +2411,54 @@ it.effect("startup and reseeding leave an existing company's enabled check-ins u
     );
   }).pipe(Effect.provide(Layer.merge(layer, identity)));
 });
+
+it.effect(
+  "untouched seeded check-ins follow country and later working-day changes immediately",
+  () => {
+    const projects = new Set<string>();
+    const { layer, avalonTicks } = harness(projects);
+    return Effect.gen(function* () {
+      yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      const tick = avalonTicks.get("avalon-scheduled-tasks")!;
+      yield* sql`UPDATE avalon_leads SET models_json = ${MODELS}, domain = 'chief-of-staff'
+        WHERE org_id = ${orgId} AND agent_id = 'lead-a'`;
+      // Seed defaults on Monday 2026-11-09 16:08Z (19:08 Asia/Kuwait) before country is set.
+      yield* sql`UPDATE avalon_trigger_settings SET time_zone = 'Asia/Kuwait' WHERE org_id = ${orgId}`;
+      const mondayEvening = Date.parse("2026-11-09T16:08:00Z");
+      yield* TestClock.setTime(mondayEvening);
+      yield* tick;
+      // Set country to Kuwait (Sun-Thu, daysOff [5,6]) and advance 5 minutes (same day).
+      const baseProfile = yield* newCompanyProfileJson;
+      yield* sql`INSERT INTO avalon_company_profile (org_id, profile_json, rev, updated_at, updated_by_kind, updated_by_id)
+        VALUES (${orgId}, json_set(${baseProfile}, '$.country', 'KW'), 1, ${mondayEvening}, 'person', ${owner.personId})
+        ON CONFLICT (org_id) DO UPDATE SET profile_json = excluded.profile_json,
+          rev = rev + 1, updated_at = excluded.updated_at`;
+      yield* TestClock.setTime(mondayEvening + 5 * MINUTE_MS);
+      yield* tick;
+      const afterKw = (yield* CheckIns.list([owner], orgId)).checkIns;
+      assert.deepStrictEqual(afterKw.find((one) => one.scheduleId === "checkin-weekly")?.days, [0]);
+      assert.deepStrictEqual(
+        afterKw.find((one) => one.scheduleId === "checkin-afternoon")?.days,
+        [0, 1, 2, 3, 4],
+      );
+      // Change working days again to daysOff=[5] (Sat-Thu): untouched defaults still follow.
+      yield* sql`UPDATE avalon_company_profile SET profile_json = json_set(${baseProfile}, '$.country', 'KW', '$.daysOff', json('[5]')),
+        rev = rev + 1 WHERE org_id = ${orgId}`;
+      yield* TestClock.setTime(mondayEvening + 10 * MINUTE_MS);
+      yield* tick;
+      const afterFri = (yield* CheckIns.list([owner], orgId)).checkIns;
+      assert.deepStrictEqual(
+        afterFri.find((one) => one.scheduleId === "checkin-weekly")?.days,
+        [6],
+      );
+      assert.deepStrictEqual(
+        afterFri.find((one) => one.scheduleId === "checkin-afternoon")?.days,
+        [0, 1, 2, 3, 4, 6],
+      );
+    }).pipe(Effect.provide(Layer.merge(layer, identity)));
+  },
+);
 
 it.effect(
   "briefs are their receiver's own: Settings and the chat move one schedule, and days and off reach it",

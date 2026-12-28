@@ -1118,15 +1118,27 @@ const make = Effect.gen(function* () {
     Effect.uninterruptible,
   );
 
+  const movedAccount = (event: string) => {
+    const e = sql.literal(event);
+    return sql`${e}.held_by IS NOT NULL AND ${e}.budget_deferred = 0 AND EXISTS (
+      SELECT 1 FROM avalon_trouble_agents ta
+      JOIN avalon_troubles t ON t.org_id = ta.org_id AND t.trouble_id = ta.trouble_id AND t.cause <> 'space'
+      JOIN avalon_leads l ON l.org_id = ta.org_id AND l.agent_id = ta.agent_id
+      WHERE ta.org_id = ${e}.org_id AND ta.trouble_id = ${e}.held_by AND ta.agent_id = ${e}.agent_id
+        AND ta.instance_id IS NOT NULL
+        AND COALESCE(json_extract(l.models_json, '$.instanceId'), json_extract(l.models_json, '$.provider')) <> ta.instance_id
+    )`;
+  };
+
   // `not_before` also moves for quiet hours and retries. The original conversation cap does not.
   const dueEvents = (
     input: Pick<ClaimInput, "orgId" | "agentId">,
     now: number,
     { limited, includeRelease }: { readonly limited: boolean; readonly includeRelease: boolean },
   ) => {
-    const original = limited
-      ? sql`COALESCE(e.not_before, e.queued_at)`
-      : sql`CASE WHEN e.budget_deferred = 1 THEN e.queued_at ELSE COALESCE(e.not_before, e.queued_at) END`;
+    const original = sql`CASE WHEN ${movedAccount("e")} THEN e.queued_at
+      WHEN ${limited ? 1 : 0} = 0 AND e.budget_deferred = 1 THEN e.queued_at
+      ELSE COALESCE(e.not_before, e.queued_at) END`;
     const until = sql`json_extract(e.json, '$._checkInPause.until')`;
     const dayEnd = sql`COALESCE(json_extract(e.json, '$._checkInPause.dayEndsAt'), ${Number.MAX_SAFE_INTEGER})`;
     const quietAt = (since: string | Statement.Fragment) => {
@@ -1471,6 +1483,7 @@ const make = Effect.gen(function* () {
                       event_id: string;
                     }>`
                 UPDATE avalon_events SET state = 'claimed', why_wakeup_id = ${input.wakeupId}, wakeup_id = ${input.wakeupId}, budget_deferred = 0,
+                  held_by = CASE WHEN ${movedAccount("avalon_events")} THEN NULL ELSE held_by END,
                   json = json_remove(json, '$._noRoom')
                 WHERE org_id = ${input.orgId} AND state = 'queued'
                   AND event_id IN ${sql.in(chosen.map((row) => row.event_id))}

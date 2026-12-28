@@ -11,6 +11,7 @@ import {
   type AvalonChatId,
   AvalonOrgId,
   AvalonPersonId,
+  AvalonWakeupId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -1322,6 +1323,114 @@ describe("AvalonLeadProvision", () => {
         "Avalon Flow's nightly memory update starts again tonight on claude-sonnet-4-6, the model Chief of staff uses.",
       ]);
     }).pipe(Effect.provide(paired)),
+  );
+  it.effect(
+    "switching a troubled agent to another account bypasses its old provider hold once, preserves the new account's retry delay, and refreshes the failing instance on repeat failure",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const care = yield* HostCare.AvalonHostCare;
+        const queue = yield* AvalonEventQueue.AvalonEventQueue;
+        const { owner } = yield* AvalonIdentity;
+        const orgId = owner.orgId;
+        const lead = (yield* Provision.create({
+          ...input(owner, []),
+          name: "Finance",
+          domain: "finance",
+          model: { instanceId: ProviderInstanceId.make("work"), model: "claude-sonnet-4-6" },
+        })).lead;
+        const now = yield* Clock.currentTimeMillis;
+        const later = now + 15 * 60_000;
+        const eventId = AvalonEventId.make("ev-held-1");
+        const eventJson = JSON.stringify({
+          _tag: "chat.message",
+          eventId,
+          orgId,
+          agentId: lead.agentId,
+          receivedAt: "1970-01-01T00:00:00.000Z",
+          dedupeKey: null,
+          provenance: { _tag: "human", personId: owner.personId, memberId: "m-owner" },
+          chatId: lead.ownerChatId,
+          messageId: "msg-held-1",
+        });
+        yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json,
+            received_at, queued_at, state, not_before, budget_deferred)
+          VALUES (${eventId}, ${orgId}, ${lead.agentId}, 'chat.message', 'P0', ${eventJson},
+            ${now}, ${now}, 'queued', ${later}, 0)`;
+        yield* care.failed({
+          orgId,
+          agentId: lead.agentId,
+          cause: "model",
+          eventIds: [eventId],
+        });
+        // Held behind backoff on instance "work": not ready now.
+        assert.deepStrictEqual(yield* queue.readyLeads(orgId), [
+          { agentId: lead.agentId, readyAt: later },
+        ]);
+
+        // Switch agent to working account -> queued hold is immediately ready at read time.
+        yield* Provision.update({
+          editor: owner,
+          orgId,
+          agentId: lead.agentId,
+          fields: {
+            model: { instanceId: ProviderInstanceId.make("mine"), model: "gpt-5.4" },
+          },
+        });
+        const readyAfterSwitch = yield* queue.readyLeads(orgId);
+        assert.lengthOf(readyAfterSwitch, 1);
+        assert.strictEqual(readyAfterSwitch[0]!.agentId, lead.agentId);
+        assert.isAtMost(readyAfterSwitch[0]!.readyAt, now + 1_000);
+
+        // Claiming consumes the old account hold so a quick retry on the new account keeps its own backoff.
+        yield* TestClock.adjust("1 second");
+        const afterClaimClock = yield* Clock.currentTimeMillis;
+        const wakeupId = AvalonWakeupId.make("w-mine-1");
+        const claimed = yield* queue.claim({
+          orgId,
+          agentId: lead.agentId,
+          wakeupId,
+          model: "gpt-5.4",
+        });
+        assert.deepStrictEqual(
+          claimed.map((e) => e.eventId),
+          [eventId],
+        );
+        const failed = yield* queue.finish({ orgId, wakeupId, status: "failed" });
+        assert.isAbove(failed.retryInMs, 0);
+        assert.deepStrictEqual(yield* queue.readyLeads(orgId), [
+          { agentId: lead.agentId, readyAt: afterClaimClock + failed.retryInMs },
+        ]);
+
+        // Repeat same-cause failure refreshes instance_id to the new selection ("mine").
+        yield* sql`UPDATE avalon_events SET not_before = ${later} WHERE org_id = ${orgId} AND event_id = ${eventId}`;
+        yield* care.failed({
+          orgId,
+          agentId: lead.agentId,
+          cause: "model",
+          eventIds: [eventId],
+        });
+        const [afterRepeat] = yield* sql<{ instanceId: string | null }>`
+          SELECT instance_id AS "instanceId" FROM avalon_trouble_agents
+          WHERE org_id = ${orgId} AND agent_id = ${lead.agentId}`;
+        assert.strictEqual(afterRepeat?.instanceId, "mine");
+        assert.deepStrictEqual(yield* queue.readyLeads(orgId), [
+          { agentId: lead.agentId, readyAt: later },
+        ]);
+      }).pipe(
+        Effect.provide(
+          HostCare.layer.pipe(
+            Layer.provideMerge(levelGateLayer),
+            Layer.provideMerge(AvalonEventQueue.layer),
+            Layer.provideMerge(paired),
+            Layer.provide(
+              ServerConfig.layerTest(process.cwd(), { prefix: "avalon-model-switch-" }),
+            ),
+            Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
+            Layer.provide(NodeServices.layer),
+          ),
+        ),
+      ),
   );
   it.effect(
     "changes an agent's model and the company default, pauses and resumes it, and refuses a teammate",

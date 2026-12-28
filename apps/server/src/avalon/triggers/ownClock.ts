@@ -169,7 +169,11 @@ const isCatchable = (clock: OwnClock, ranAt: string | null, now: number) => {
  */
 export const movedTo = (
   kept: OwnClock | undefined,
-  task: { readonly nextRunAt: string | null; readonly lastRunAt?: string | null },
+  task: {
+    readonly nextRunAt: string | null;
+    readonly lastRunAt?: string | null;
+    readonly enabled?: number;
+  },
   own: MemoryItemEvery & { readonly zone: string },
   host: string,
   now: number,
@@ -177,6 +181,7 @@ export const movedTo = (
   checkIn = false,
 ) => {
   if (
+    task.enabled !== 0 &&
     kept?.zone === own.zone &&
     kept.own.at === own.at &&
     ((task.nextRunAt !== null && isOwed(kept, Date.parse(task.nextRunAt), now)) ||

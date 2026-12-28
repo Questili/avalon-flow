@@ -2,6 +2,7 @@ import { AvalonLeadRoutine, AvalonOrgId, AvalonTriggerSettings } from "@t3tools/
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { isSqlError } from "effect/sql/SqlError";
@@ -11,6 +12,8 @@ import * as AvalonTriggerStore from "./AvalonTriggerStore.ts";
 import { reholdEveryoneAfter } from "./quietHold.ts";
 import { AVALON_NO_QUIET_HOURS } from "./quietHours.ts";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
+import { AvalonEventQueue } from "../lead/AvalonEventQueue.ts";
+import { releaseCapRetries } from "../scheduled/wait.ts";
 import { ownerZone } from "../work/recordRows.ts";
 
 /**
@@ -122,6 +125,12 @@ const clockWriter = (
             if (before !== settings.timeZone) {
               yield* refresh.touch(settings.orgId, "pulse");
               yield* refresh.touch(settings.orgId, "moneyStatements");
+              const queue = yield* Effect.serviceOption(AvalonEventQueue);
+              if (Option.isSome(queue)) yield* queue.value.reconsiderBudget(settings.orgId);
+              else
+                yield* sql`UPDATE avalon_events SET not_before = NULL, budget_deferred = 0
+                  WHERE org_id = ${settings.orgId} AND state = 'queued' AND budget_deferred = 1`;
+              yield* releaseCapRetries(sql, settings.orgId);
             }
             yield* recompute(settings);
           }),

@@ -33,7 +33,7 @@ import { ownerOnly, viewerOf } from "../work/ownerWork.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { coveredToday } from "./checkIn.ts";
 import { BRIEF_SLUGS, inOwnerTime, onHostClock } from "./checkInSeeds.ts";
-import { morningJson, morningOf, pageReaders } from "./personMorning.ts";
+import { decodeStoredMorning, morningJson, morningOf, pageReaders } from "./personMorning.ts";
 
 /**
  * Check-ins as Settings shows them, in the owner's time. Run now, off, on and remove are taps
@@ -286,6 +286,7 @@ const pageOf = Effect.fn("AvalonBriefs.page")(function* (orgId: AvalonOrgId, per
   const { at, days, on } = morningOf(reader.hours, reader.morning, yield* workingDays(orgId));
   return {
     zone: validZone(reader.zone) ?? (yield* ownerZone(orgId)),
+    morning: reader.morning,
     brief: { kind: "morning" as const, at, days: [...days], around: false, on, page: true },
   };
 });
@@ -388,9 +389,17 @@ export const saveBrief = Effect.fn("AvalonBriefs.save")(function* (
   const days = taken("days") ? input.days.toSorted((a, b) => a - b) : brief.days;
   const on = taken("on") ? input.on : brief.on;
   if (!("row" in brief)) {
-    if (at !== brief.at || days.join() !== brief.days.join() || on !== brief.on)
-      yield* sql`UPDATE avalon_people SET morning_json = ${morningJson({ at, days, on, since: now })}
+    const prior = decodeStoredMorning(page?.morning ?? null);
+    const nextAt = taken("at") ? at : prior?.at;
+    const nextDays = taken("days") ? days : prior?.days;
+    if (at !== brief.at || days.join() !== brief.days.join() || on !== brief.on) {
+      const overrides = {
+        ...(nextAt === undefined ? {} : { at: nextAt }),
+        ...(nextDays === undefined ? {} : { days: nextDays }),
+      };
+      yield* sql`UPDATE avalon_people SET morning_json = ${morningJson({ ...overrides, on, since: now })}
         WHERE org_id = ${input.orgId} AND person_id = ${person.personId}`;
+    }
     return yield* shown(input.orgId, person.personId);
   }
   const { row, task } = brief;
