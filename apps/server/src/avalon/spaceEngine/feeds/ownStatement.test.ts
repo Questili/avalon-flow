@@ -675,10 +675,15 @@ describe("a person's own statement", () => {
         "123-456-789 NUAGE",
         "NUAGE DE89 3704 0044 0532 0130 00",
         "NEFT-INVB0001234-NUAGE billing@nuage.example 4029357733",
+        "WIRE NUAGE billing@north-star.example",
+        "NUAGE 7-eleven@north-star.भारत",
+        "UPI-RAJ-raj@okbank-OKBK0001234-4029357733-NUAGE.COM",
       ];
       const sent = yield* linesRequest(texts.map((text) => ({ text, way: "out" as const }))).data;
       assert.isFalse(
-        /\p{Nd}|@|\p{Sc}|EUR|INR|руб|DEC|déc|gru|дек/iu.test(sent.replace(/"n":\d+/g, "")),
+        /\p{Nd}|@|\p{Sc}|EUR|INR|руб|DEC|déc|gru|дек|star|भारत/iu.test(
+          sent.replace(/"n":\d+/g, ""),
+        ),
         sent,
       );
       assert.lengthOf(sent.match(/NUAGE/g) ?? [], texts.length);

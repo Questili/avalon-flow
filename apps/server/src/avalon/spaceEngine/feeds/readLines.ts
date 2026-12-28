@@ -86,8 +86,12 @@ const hangsOn = (word: string) => {
 const DIGIT = /\p{Nd}/u;
 const OF_CHINESE_OR_KOREAN =
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
-/** A hyphen parts words, but not a name's own number from it: "7-Eleven". */
-const WORD = /\p{Nd}{1,2}-\p{L}{3,}(?![\p{L}\p{Nd}-])|[^\s/|,;()<>[\]"*#-]+/gu;
+/**
+ * A hyphen parts words, but not a name's own number from it, "7-Eleven", nor an email's domain. What
+ * a bank puts after "raj@okbank-" has a digit in it before any dot, so a shop after that stays.
+ */
+const WORD =
+  /[^\s@/|,;()<>[\]"*#-]+@[^\s@/|,;()<>[\]"*#-]+(?:-[\p{L}\p{M}]+)+\.[\p{L}\p{M}.]+|\p{Nd}{1,2}-\p{L}{3,}(?![\p{L}\p{Nd}@-])|[^\s/|,;()<>[\]"*#-]+/gu;
 /** A number and what counts by it, where nothing parts words: "12月5日", "500円". */
 const COUNTED =
   /\p{Nd}[\p{Nd}.,:/-]*(?:円|圆|元|원|年|年度|月|日|월|일|년|時|时|分|시|분|号|回)?/gu;
