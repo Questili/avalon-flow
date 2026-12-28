@@ -1912,6 +1912,5 @@ unlisted:
   "rpc:avalon.work.discuss": Served; opens a chat about a record. No screen starts one from a Space yet.
   "rpc:avalon.companySettings.get": Served; the budget warnings and the milestone choice. No screen shows them any more. Phone apps from before Spaces still call it.
   "rpc:avalon.companySettings.set": Served; as avalon.companySettings.get. No screen changes them any more. Phone apps from before Spaces still call it.
-  "rpc:avalon.connections.mineCalendar": Served; a person's own calendar. No screen draws it since the Dates page went. Phone apps from before Spaces still call it.
   "rpc:avalon.pulse.handle": Served; marks a pulse fact handled or undoes handling. Used by verification scripts (told-once-quiet-hours.sh).
   "phone:AvalonRecordLanding": Landing for a link or notification that names a record alone; finds the Space it is in and opens it there.

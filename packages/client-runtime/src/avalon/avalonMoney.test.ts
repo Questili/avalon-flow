@@ -17,7 +17,6 @@ import {
   avalonCountryCardRegion,
   avalonCountryName,
 } from "./avalonCompanyProfile.ts";
-import { avalonDatesMonth, avalonMonthWeekdays, avalonWeekStartsOn } from "./avalonDates.ts";
 import {
   AVALON_WORKDAYS,
   avalonHolidaysRead,
@@ -37,39 +36,6 @@ describe("the Money summary", () => {
     expect(avalonMoneyAgent(leads)?.name).toBe("Ledger");
     expect(avalonMoneyAgent(leads.slice(0, 2))?.name).toBe("Chief of staff");
   });
-});
-
-describe("dates", () => {
-  it.each([
-    ["en-GB", "Mon", [26, 27, 28, 29, 30, 31, 1], 6, 3],
-    ["en-US", "Sun", [1, 2, 3, 4, 5, 6, 7], 5, 4],
-  ] as const)(
-    "lays a month out in whole weeks from %s's first day",
-    (locale, head, first, count, at) => {
-      const names = { people: new Map(), agents: new Map(), me: null, zone: "Asia/Kolkata" };
-      const { weeks } = avalonDatesMonth(
-        "2026-11",
-        [],
-        names,
-        // oxlint-disable-next-line effecttsgo/global-date -- fixed calendar input, independent of the test clock.
-        new Date("2026-11-12T06:00:00.000Z"),
-        undefined,
-        avalonWeekStartsOn(locale),
-      );
-      expect(weeks).toHaveLength(count);
-      expect(avalonMonthWeekdays(weeks)[0]).toBe(head);
-      expect(weeks[0]!.map((cell) => cell.number)).toEqual(first);
-      // Thursday 12 November sits under Thursday either way.
-      expect(weeks.flat().findIndex((cell) => cell.day === "2026-11-12") % 7).toBe(at);
-      expect(avalonMonthWeekdays(weeks)[at]).toBe("Thu");
-      expect(
-        weeks
-          .flat()
-          .filter((cell) => cell.today)
-          .map((cell) => cell.day),
-      ).toEqual(["2026-11-12"]);
-    },
-  );
 });
 
 describe("working days", () => {

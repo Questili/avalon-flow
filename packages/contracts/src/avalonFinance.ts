@@ -274,8 +274,6 @@ export const AvalonDateRow = Schema.Struct({
   allDay: Schema.Boolean,
 });
 export type AvalonDateRow = typeof AvalonDateRow.Type;
-/** Only a due day can be late; an entry's own day, such as an invoice's issue day, never is. */
-export const avalonDateRowLate = (row: AvalonDateRow) => row.kind === "due" && row.record.late;
 
 const AvalonSpent = Schema.Struct({
   total: AvalonMoneyTotals,

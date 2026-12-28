@@ -704,7 +704,6 @@ const AVALON_RPC_ACCESS = {
   "avalon.connections.saveEdited": "owner_level",
   // A person's own mailbox: theirs alone to connect, see and disconnect (`AvalonConnections.mine`).
   "avalon.connections.mine": "person",
-  "avalon.connections.mineCalendar": "person",
   "avalon.connections.mineSignInStart": "person",
   "avalon.connections.mineSignInFinish": "person",
   "avalon.connections.mineRemove": "person",
@@ -1037,7 +1036,6 @@ export const AVALON_RPC_AGGREGATES = {
   "avalon.connections.sendEdited": "avalon-connections",
   "avalon.connections.saveEdited": "avalon-connections",
   "avalon.connections.mine": "avalon-connections",
-  "avalon.connections.mineCalendar": "avalon-connections",
   "avalon.connections.mineSignInStart": "avalon-connections",
   "avalon.connections.mineSignInFinish": "avalon-connections",
   "avalon.connections.mineRemove": "avalon-connections",

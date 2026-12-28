@@ -42,7 +42,6 @@ import { layerAvalonAuthTest, pairSession } from "./auth/ProofKeySessions.testki
 import { AvalonIdentity, AvalonIdentityConfig } from "./chat/AvalonIdentity.ts";
 import * as Repository from "./chat/AvalonChatRepository.ts";
 import type { Services } from "./AvalonServer.ts";
-import { AVALON_READ_RPCS } from "./readRpcs.ts";
 import { admits, forPerson, servedWsRpcGroup } from "./rpcHandlers.ts";
 import { countryFirstMessage } from "./work/companyProfile.ts";
 
@@ -109,7 +108,6 @@ const MEMBER = [
   // row and no one else's (`MailEndToEnd.test.ts` pins that the owner level can't reach it).
   "avalon.connections.mine",
   "avalon.connections.mineAdd",
-  "avalon.connections.mineCalendar",
   "avalon.connections.mineRemove",
   "avalon.connections.mineSetKey",
   "avalon.connections.mineSignInFinish",
@@ -385,10 +383,6 @@ it.layer(accessLayer)("AVALON_RPC_ACCESS", (it) => {
           [],
         );
         assert.deepStrictEqual(table.member, MEMBER);
-        assert.isFalse(
-          AVALON_READ_RPCS.has("avalon.connections.mineCalendar"),
-          "Calendar token rotation needs the existing writer transaction.",
-        );
         for (const method of [] as const) {
           assert.strictEqual(avalonRpcAccess(method), "owner_level");
           assert.strictEqual(CLIENT_GUARDED_RPC_SCOPES[method], AuthAvalonChatScope);
