@@ -792,7 +792,8 @@ export function applyAvalonChatEvent(
         presence: event.presence ?? state.presence,
         // A cleared chat keeps nothing that hung on its messages; a draft's later deltas no
         // longer line up, so its reply shows when it lands.
-        ...(event.cleared === true ? { reactions: [], drafts: [] } : {}),
+        reactions: event.reactions ?? (event.cleared === true ? [] : state.reactions),
+        ...(event.cleared === true ? { drafts: [] } : {}),
       };
     case "message": {
       const messages = mergeMessages(state.messages, [event.message], streamFloor(state));

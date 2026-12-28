@@ -1339,6 +1339,7 @@ export const AvalonChatStreamEvent = Schema.Union([
     clearUpdates: Schema.optional(Schema.Boolean),
   }),
   Schema.TaggedStruct("reset", {
+    reactions: Schema.optional(Schema.Array(AvalonReaction)),
     lastSeq: NonNegativeInt,
     lastChangeSeq: Schema.optional(NonNegativeInt),
     // The first event can be a reset instead of a backlog; history needs the same running lines.

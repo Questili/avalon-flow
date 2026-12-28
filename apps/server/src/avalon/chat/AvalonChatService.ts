@@ -4225,9 +4225,15 @@ const make = Effect.gen(function* () {
                   ORDER BY r.member_id`.pipe(
                   Effect.mapError(toPersistenceSqlError("AvalonChatService.subscribeReads")),
                 );
+          const reactions = yield* Reactions.liveReactions({
+            orgId: identity.orgId,
+            chatId: input.chatId,
+            viewerMemberId: member.memberId,
+          }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
           const backlog: AvalonChatStreamEvent = resumed.reset
             ? {
                 _tag: "reset",
+                reactions,
                 lastSeq: resumed.lastSeq,
                 lastChangeSeq: resumed.lastChangeSeq,
                 presence: Option.match(presence, {
@@ -4244,12 +4250,7 @@ const make = Effect.gen(function* () {
                 ...clearedAt(resumed.clearedSeq),
                 messages: resumed.messages,
                 widgets: resumed.widgets,
-                // The chat's live reactions in full, so a resumed client drops withdrawn ones.
-                reactions: yield* Reactions.liveReactions({
-                  orgId: identity.orgId,
-                  chatId: input.chatId,
-                  viewerMemberId: member.memberId,
-                }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+                reactions,
                 ...(Option.isSome(presence)
                   ? yield* presence.value.snapshot(identity.orgId, input.chatId)
                   : {}),

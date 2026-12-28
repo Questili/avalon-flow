@@ -677,6 +677,11 @@ describe("avalon chat feed", () => {
       count: 1,
       mine: false,
     });
+    const reset = { _tag: "reset", lastSeq: 204 } as const;
+    expect(
+      applyAvalonChatEvent(emptyAvalonChat, { ...reset, reactions: state.reactions }).reactions,
+    ).toEqual(state.reactions);
+    expect(applyAvalonChatEvent(state, { ...reset, reactions: [] }).reactions).toEqual([]);
     // A backlog without reactions (an older host, or a checkpoint) keeps the held set.
     expect(applyAvalonChatEvent(state, backlog([message(2)], 2)).reactions).toBe(state.reactions);
     expect(applyAvalonChatEvent(state, { ...backlog([], 2), reactions: [] }).reactions).toEqual([]);

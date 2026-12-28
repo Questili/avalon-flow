@@ -2620,6 +2620,35 @@ describe("AvalonChatService", () => {
     }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
   );
 
+  it.effect("a long chat opens with the reactions on earlier pages, including withdrawals", () =>
+    Effect.gen(function* () {
+      const { service, person, chat } = yield* seed();
+      const first = yield* service.send(person, {
+        chatId: chat.chatId,
+        body: "Plan",
+        clientMessageId: "first",
+      });
+      const react = (on: boolean) =>
+        service.react(person, { messageId: first.messageId, emoji: "👍", on });
+      const reaction = yield* react(true);
+      for (let n = 0; n < 201; n++)
+        yield* service.notice({
+          audience: "chat",
+          orgId: person.orgId,
+          chatId: chat.chatId,
+          messageId: AvalonMessageId.make(`note-${n}`),
+          body: `Note ${n}`,
+        });
+      const open = (afterSeq: number) =>
+        Stream.runHead(service.subscribe(person, { chatId: chat.chatId, afterSeq })).pipe(
+          Effect.map(Option.getOrThrow),
+        );
+      assert.deepInclude(yield* open(0), { _tag: "reset", reactions: [reaction] });
+      yield* react(false);
+      assert.deepInclude(yield* open(first.seq), { _tag: "reset", reactions: [] });
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("feedback on questions and replies starts no reaction turn", () =>
     Effect.gen(function* () {
       const { repo, service, person, agent, chat } = yield* seed(false, {
