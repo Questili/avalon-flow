@@ -10213,5 +10213,5 @@
   "318bf9ff411ecb99": "Todas as alterações",
   "fb6e2a5626ec1b1f": "Todos os totais",
   "115d10c39ed0e5e3": "Pagamentos recebidos agora lista e soma apenas o dinheiro efetivamente recebido.",
-  "ab2ed1fcef92a6a9": "Faturas recorrentes seguem os dados atuais do cliente enquanto as enviadas mantêm o que saiu. Limpe os dados antigos em qualquer rascunho recorrente já aguardando."
+  "ff18518782438bce": "Faturas enviadas não permitem mais editar valor ou imposto; anule e emita novamente ou emita uma nota de crédito. Faturas recorrentes seguem os dados atuais do cliente; limpe os dados antigos em qualquer rascunho recorrente já aguardando."
 }

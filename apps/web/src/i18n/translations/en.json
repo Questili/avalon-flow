@@ -14706,5 +14706,5 @@
   "2ba3fc9195c907cd": "Check-ins message you each morning or week without you having to ask.",
   "89fbcaca4b63be36": "Set up a morning check-in",
   "115d10c39ed0e5e3": "Payments in now lists and totals only money received.",
-  "ab2ed1fcef92a6a9": "Repeating invoices follow the client's current details while sent invoices keep what went out. Clear old details on any repeat draft already waiting."
+  "ff18518782438bce": "Sent invoices no longer allow amount or tax edits; void and reissue or give a credit note instead. Repeating invoices follow the client's current details; clear old details on any repeat draft already waiting."
 }

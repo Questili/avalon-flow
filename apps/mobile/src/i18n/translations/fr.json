@@ -10280,5 +10280,5 @@
   "318bf9ff411ecb99": "Toutes les modifications",
   "fb6e2a5626ec1b1f": "Tous les totaux",
   "115d10c39ed0e5e3": "Paiements reçus liste et totalise désormais uniquement l’argent réellement encaissé.",
-  "ab2ed1fcef92a6a9": "Les factures récurrentes suivent les coordonnées actuelles du client tandis que celles envoyées conservent ce qui est parti. Effacez les anciennes coordonnées sur tout brouillon récurrent déjà en attente."
+  "ff18518782438bce": "Les factures envoyées ne permettent plus de modifier le montant ni la taxe ; annulez et réémettez la facture ou créez un avoir. Les factures récurrentes suivent les coordonnées actuelles du client ; effacez les anciennes coordonnées sur tout brouillon récurrent déjà en attente."
 }

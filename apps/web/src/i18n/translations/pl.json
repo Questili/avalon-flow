@@ -16067,5 +16067,5 @@
   "2ba3fc9195c907cd": "Check-iny piszą do ciebie co rano lub co tydzień bez konieczności proszenia o to.",
   "89fbcaca4b63be36": "Skonfiguruj poranny check-in",
   "115d10c39ed0e5e3": "Wpłaty pokazują i sumują teraz wyłącznie faktycznie otrzymane pieniądze.",
-  "ab2ed1fcef92a6a9": "Faktury cykliczne korzystają z aktualnych danych klienta, a wysłane zachowują to, co zostało wysłane. Usuń stare dane z oczekujących już wersji roboczych."
+  "ff18518782438bce": "Wysłanych faktur nie można już edytować pod kątem kwoty ani podatku; zamiast tego anuluj i wystaw ponownie albo wystaw fakturę korygującą. Faktury cykliczne korzystają z aktualnych danych klienta; usuń stare dane z oczekujących już wersji roboczych."
 }

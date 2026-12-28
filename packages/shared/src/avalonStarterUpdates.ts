@@ -40,9 +40,9 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
   ],
   invoices: [
     [
-      "1e8c73652d83a088",
+      "352a9c21a562f849",
       msg(
-        "Repeating invoices follow the client's current details while sent invoices keep what went out. Clear old details on any repeat draft already waiting.",
+        "Sent invoices no longer allow amount or tax edits; void and reissue or give a credit note instead. Repeating invoices follow the client's current details; clear old details on any repeat draft already waiting.",
       ),
     ],
     [

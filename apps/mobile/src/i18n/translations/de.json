@@ -10438,5 +10438,5 @@
   "318bf9ff411ecb99": "Alle Änderungen",
   "fb6e2a5626ec1b1f": "Alle Summen",
   "115d10c39ed0e5e3": "Eingehende Zahlungen listet und summiert jetzt nur tatsächlich eingegangenes Geld.",
-  "ab2ed1fcef92a6a9": "Wiederkehrende Rechnungen verwenden die aktuellen Kundendaten, während versendete Rechnungen behalten, was rausging. Alte Angaben in bereits wartenden Entwürfen bitte entfernen."
+  "ff18518782438bce": "Bei versendeten Rechnungen lassen sich Betrag und Steuer nicht mehr bearbeiten; stattdessen stornieren und neu ausstellen oder eine Gutschrift erstellen. Wiederkehrende Rechnungen nutzen die aktuellen Kundendaten; alte Angaben in bereits wartenden Entwürfen bitte entfernen."
 }

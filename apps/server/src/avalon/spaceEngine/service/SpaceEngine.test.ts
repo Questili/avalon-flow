@@ -2553,3 +2553,69 @@ it.effect("Money's Payments in only lists and totals money received", () =>
     );
   }).pipe(Effect.provide(STORES.database)),
 );
+
+it.effect(
+  "sent invoices drop amount and tax edits while offering void and telling when payments block it",
+  () =>
+    Effect.gen(function* () {
+      const { client } = yield* seed;
+      const engine = yield* SpaceEngine.SpaceEngine;
+      const made = yield* act("rhea", [
+        {
+          do: "add",
+          kind: "invoices",
+          as: "unpaid",
+          with: { what: "Unpaid work", client, typed_total: 100_000, tax_percent: 0 },
+        },
+        { do: "move", id: "$unpaid", by: "issue", with: { issued: TODAY } },
+        {
+          do: "add",
+          kind: "invoices",
+          as: "paid",
+          with: { what: "Paid work", client, typed_total: 100_000, tax_percent: 0 },
+        },
+        { do: "move", id: "$paid", by: "issue", with: { issued: TODAY } },
+        {
+          do: "add",
+          kind: "payments",
+          with: { invoice: "$paid", how: "money received", amount: 40_000, paid_on: TODAY },
+        },
+      ]);
+      assert.strictEqual(made._tag, "done", JSON.stringify(made));
+      if (made._tag !== "done") return;
+      const unpaidId = made.wrote.find((w) => w.as === "unpaid")!.id;
+      const paidId = made.wrote.find((w) => w.as === "paid")!.id;
+
+      const offeredOn = (record: string) =>
+        engine
+          .page(as("rhea"), { orgId, space: "invoices", record })
+          .pipe(Effect.map((page) => page.about?.can.map((one) => one.id) ?? []));
+
+      const unpaidCan = yield* offeredOn(unpaidId);
+      assert.notInclude(unpaidCan, "correct");
+      assert.notInclude(unpaidCan, "correct_tax");
+      assert.include(unpaidCan, "void");
+
+      assert.strictEqual(
+        (yield* act("rhea", [
+          { do: "move", id: unpaidId, by: "correct", with: { typed_total: 90_000 } },
+        ]))._tag,
+        "refused",
+      );
+      assert.strictEqual(
+        (yield* act("rhea", [
+          { do: "move", id: unpaidId, by: "correct_tax", with: { typed_tax: 10_000 } },
+        ]))._tag,
+        "refused",
+      );
+      assert.strictEqual(
+        (yield* act("rhea", [{ do: "move", id: unpaidId, by: "void" }]))._tag,
+        "done",
+      );
+
+      assert.include(yield* act("rhea", [{ do: "move", id: paidId, by: "void" }]), {
+        _tag: "refused",
+        say: "Take the payments back or give the money back first.",
+      });
+    }).pipe(Effect.provide(onDisk)),
+);

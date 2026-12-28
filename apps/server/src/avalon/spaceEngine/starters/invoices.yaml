@@ -189,20 +189,6 @@ kinds:
               say: "Say where the client is under Place of supply, so the right tax is charged.",
               is: "if(tax > 0 and blank(billed_place) and not blank(company.state_tax_name), 'unknown', 'known') = 'known'",
             }
-      correct:
-        { words: Correct the amount, from: [issued], to: issued, asks: [typed_total], tap: true }
-      correct_tax:
-        words: Correct the tax
-        from: [issued]
-        to: issued
-        asks: [typed_tax]
-        tap: true
-        only_if:
-          may_charge_tax:
-            {
-              say: "Only a company registered for tax can charge it.",
-              is: "tax = 0 or is_registered = 'yes'",
-            }
       change_due: { words: Change the due day, from: [issued], to: issued, asks: [due], tap: true }
       rename: { words: Rename, from: [issued], to: issued, asks: [what], tap: true }
       file_under:
@@ -1315,7 +1301,7 @@ screens:
           ],
         lead: [owed, status, due_on],
       }
-    do: { buttons: [issue, add payments, add credit_notes, print invoice, correct, void, restore] }
+    do: { buttons: [issue, add payments, add credit_notes, print invoice, void, restore] }
     lines:
       { words: Line items, list: lines, show: [what, code, qty, unit, rate, amount], total: amount }
     paid:
@@ -1848,7 +1834,7 @@ examples:
       - { expect: { old.expired: "yes", old.total: 5000, app.awaiting_answer: 5000 } }
       - { move: old, by: void }
       - { expect: { app.awaiting_answer: 0, app.quoted: 1062000 } }
-  - say: You find a wrong amount on an issued invoice. Correcting it needs your tap, and it can't go below what was already paid.
+  - say: A sent invoice is locked. A credit note takes an amount off, a payment can't go past what is owed, and an empty draft can't be issued.
     today: 2026-12-22
     me: rhea
     people: { rhea: owner }
@@ -1877,8 +1863,16 @@ examples:
       - { add: receipts, as: r, with: { payment: p } }
       - { expect: { r.paid: 30000, inv.status: part paid } }
       - { refuse: { edit: inv, with: { typed_total: 70000 } }, because: locked }
-      - { refuse: { move: inv, by: correct, with: { typed_total: 29999 } }, because: not_overpaid }
-      - { move: inv, by: correct, with: { typed_total: 70000 } }
+      - {
+          refuse:
+            {
+              add: payments,
+              with: { invoice: inv, how: money received, amount: 45001, paid_on: 2026-10-18 },
+            },
+          because: not_overpaid,
+        }
+      - { add: credit_notes, as: cn, with: { invoice: inv, amount: 5000 } }
+      - { move: cn, by: issue, with: { issued: 2026-10-18 } }
       - { expect: { inv.owed: 40000 } }
       - {
           add: payments,
@@ -2824,7 +2818,6 @@ examples:
       - { refuse: { move: a, by: issue, with: { issued: 2026-12-22 } }, because: may_charge_tax }
       - { edit: a, with: { tax_percent: 0 } }
       - { move: a, by: issue, with: { issued: 2026-12-22 } }
-      - { refuse: { move: a, by: correct_tax, with: { typed_tax: 100 } }, because: may_charge_tax }
   - say: Split credits reverse the original tax once, and several tiny inclusive lines share one rounded tax.
     today: 2026-12-22
     me: rhea
@@ -3184,7 +3177,7 @@ examples:
               jam.rate_tax: 40,
             },
         }
-  - say: After an invoice is sent you can still put right its tax, its due day, its name and its project. What it comes to stays the same.
+  - say: After an invoice is sent you can still change its due day, its name and its project. Its total and tax stay as issued.
     today: 2026-12-22
     me: rhea
     people: { rhea: owner }
@@ -3194,10 +3187,9 @@ examples:
       - {
           add: invoices,
           as: inv,
-          with: { what: App, client: lumen, typed_total: 1180, typed_tax: 100, due: 2026-12-30 },
+          with: { what: App, client: lumen, typed_total: 1180, typed_tax: 180, due: 2026-12-30 },
         }
       - { move: inv, by: issue, with: { issued: 2026-12-22 } }
-      - { move: inv, by: correct_tax, with: { typed_tax: 180 } }
       - { move: inv, by: change_due, with: { due: 2027-01-10 } }
       - { move: inv, by: rename, with: { what: Booking app } }
       - { move: inv, by: file_under, with: { project: app } }
