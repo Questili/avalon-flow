@@ -352,7 +352,6 @@ it.effect("quiet run cards keep going or let only an asker or owner stop that wa
       const memory = Context.get(avalon.services, AvalonMemoryChanges);
       const decisions: Array<string> = [];
       yield* memory.attachWriter({
-        undo: () => Effect.die("unused"),
         relabel: () => Effect.die("unused"),
         retire: () => Effect.die("unused"),
         restore: () => Effect.die("unused"),

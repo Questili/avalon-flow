@@ -518,12 +518,6 @@ it.effect("in a task's turn, asking Rhea leaves Meera's separate ask open", () =
       title: "Plan the Juniper move",
       ownerId: agentId,
     });
-    // The turn touched its own task, as a task's turn does.
-    yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json,
-        received_at, queued_at, state, wakeup_id)
-      VALUES ('probe-changed', ${orgId}, ${agentId}, 'record.changed', 'P2',
-        ${JSON.stringify({ recordId: task, reason: "updated" })},
-        ${started}, ${started}, 'claimed', ${lead.wakeupId})`;
     const call = (input: Parameters<typeof askQuestion>[2]) =>
       inAskTurn(lead, "avalon_ask", input, (turn, chatId) => askQuestion(turn, chatId, input));
     const toMeera = yield* call({
@@ -532,9 +526,9 @@ it.effect("in a task's turn, asking Rhea leaves Meera's separate ask open", () =
       answers: [{ label: "Monday" }, { label: "Tuesday" }],
     });
     const toRhea = yield* call({
-      to: "Rhea",
       question: "Is the cold room free on Monday?",
       answers: [{ label: "Yes" }, { label: "No" }],
+      about: [task],
     });
     // The turn's reply still posts as its own message rather than joining the card.
     assert.isNull(yield* repo.replyCard({ ...lead, chatId: direct.chatId }));
@@ -1578,11 +1572,6 @@ const taskTurn = Effect.fn("test.taskTurn")(function* (id: string) {
   const { chat, sql, direct } = yield* seed();
   const lead = yield* askTurn(id, direct.chatId, rhea);
   const task = yield* addTask(orgId, rhea.personId, { title: id, ownerId: agentId });
-  yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json,
-      received_at, queued_at, state, wakeup_id)
-    VALUES (${id + "-changed"}, ${orgId}, ${agentId}, 'record.changed', 'P2',
-      ${JSON.stringify({ recordId: task, reason: "updated" })},
-      ${started}, ${started}, 'claimed', ${lead.wakeupId})`;
   const call = (input: Parameters<typeof askQuestion>[2]) =>
     inAskTurn(lead, "avalon_ask", input, (turn, chatId) => askQuestion(turn, chatId, input));
   return { chat, sql, lead, task, call };
@@ -1607,7 +1596,11 @@ it.effect("a confined task turn can still ask its own person", () =>
       about: [task],
     });
     yield* markOutside(lead, "connection:mail");
-    const result = yield* call({ question: "Can we load today?", answers }).pipe(Effect.result);
+    const result = yield* call({
+      question: "Can we load today?",
+      answers,
+      about: [task],
+    }).pipe(Effect.result);
     assert.strictEqual(
       result._tag,
       "Success",
@@ -1617,7 +1610,11 @@ it.effect("a confined task turn can still ask its own person", () =>
     // Confined, it learns nothing of asks in chats it can't read: Meera's open one about the task
     // neither refuses nor is replaced by its written link, and the dismissal elsewhere gives no date.
     const written = yield* call({ question: "Can we load tomorrow?", answers, about: [task] });
-    const van = yield* call({ question: "Is the van booked yet?", answers, about: ["VAN-2"] });
+    const van = yield* call({
+      question: "Is the van booked yet?",
+      answers,
+      about: [task, "VAN-2"],
+    });
     assert.isNull((yield* chat.readAsk([meera], meeras.askId)).widget.closedAt);
     // Each of Rhea's replaced the one before it here, as the task's key is on all three.
     for (const [old, next] of [
@@ -2877,94 +2874,6 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect(
-  "the host ends its own ask by id in its own words, waking no agent; an agent's ask it cannot end",
-  () =>
-    Effect.gen(function* () {
-      const { asks, open, direct, sql } = yield* seed();
-      const told = sql<{ key: string }>`SELECT dedupe_key AS key FROM avalon_events
-        WHERE org_id = ${orgId} AND dedupe_key LIKE 'ask:%' ORDER BY rowid`;
-      const avalon = yield* avalonCard(asks, { clientId: "avalon-close" });
-      const telling = yield* asks.open({
-        source: "host",
-        orgId,
-        agentId,
-        to: zoya.personId,
-        about: ["P-31"],
-        clientId: "avalon-told-close",
-        tellOnAnswer: agentId,
-        render: () => ({
-          question: "Is P-31 still on track?",
-          options: [{ label: "Yes" }, { label: "No" }],
-        }),
-      });
-      // A host card an agent asked for is that agent's ask: its lines list it, so the host can't end it.
-      const forAgent = yield* asks.open({
-        source: "host",
-        orgId,
-        agentId,
-        askerChatId: direct.chatId,
-        to: zoya.personId,
-        about: [],
-        clientId: "host-close",
-        render: () => ({
-          question: "Does the Juniper truck still leave Monday?",
-          options: [{ label: "Yes" }, { label: "No" }],
-        }),
-      });
-      assert.isTrue(
-        (yield* openAskLines({ orgId, agentId, chatId: direct.chatId })).some((line) =>
-          line.startsWith(`${forAgent.askId}:`),
-        ),
-      );
-      assert.propertyVal(
-        yield* Effect.flip(asks.close({ orgId, askId: forAgent.askId, text: "Settled." })),
-        "reason",
-        "not_allowed",
-      );
-      assert.isNull((yield* asks.read(forAgent.askId, [zoya])).widget.closedAt);
-      for (const { askId } of [avalon, telling]) {
-        yield* asks.close({ orgId, askId, text: "Juniper rebooked by phone." });
-        const card = decode((yield* asks.read(askId, [zoya])).widget.state);
-        assert.deepStrictEqual(card.outcome, {
-          title: "Closed",
-          text: "Juniper rebooked by phone.",
-        });
-        assert.propertyVal(
-          yield* Effect.flip(asks.close({ orgId, askId, text: "Again." })),
-          "reason",
-          "widget_changed",
-        );
-      }
-      assert.deepStrictEqual(yield* told, []);
-      // An agent's ask is not the host's to end.
-      const agents = yield* open({ clientId: "agents-own" });
-      assert.propertyVal(
-        yield* Effect.flip(asks.close({ orgId, askId: agents.askId, text: "Closed." })),
-        "reason",
-        "not_allowed",
-      );
-      assert.isNull((yield* asks.read(agents.askId, [zoya])).widget.closedAt);
-      // Its line is the host's own, as long as it needs; an empty one is refused.
-      const another = yield* avalonCard(asks, { clientId: "avalon-long", about: ["P-30"] });
-      assert.propertyVal(
-        yield* Effect.flip(asks.close({ orgId, askId: another.askId, text: "" })),
-        "reason",
-        "invalid_state",
-      );
-      const why =
-        `Juniper rebooked by phone. ${"The invented depot moved the pickup again. ".repeat(8)}`.trim();
-      yield* asks.close({ orgId, askId: another.askId, text: why });
-      assert.deepStrictEqual(
-        decode((yield* asks.read(another.askId, [zoya])).widget.state).outcome,
-        {
-          title: "Closed",
-          text: why,
-        },
-      );
-    }).pipe(Effect.provide(layer)),
-);
-
 it.effect("a host-made ask may state its own expiry, however far ahead; an agent's may not", () =>
   Effect.gen(function* () {
     const { asks, open, sql } = yield* seed();
@@ -3006,77 +2915,6 @@ it.effect("a host-made ask may state its own expiry, however far ahead; an agent
     );
     assert.lengthOf(yield* sql`SELECT 1 FROM avalon_asks`, 3);
   }).pipe(Effect.provide(layer)),
-);
-
-it.effect(
-  "a card Avalon asks may tell one agent of an answer, in its home chat only, and of nothing else",
-  () =>
-    Effect.gen(function* () {
-      const { asks, chat, open, direct, sql } = yield* seed();
-      const told = sql<{ key: string; chatId: string | null }>`SELECT dedupe_key AS key,
-          json_extract(json, '$.chatId') AS "chatId" FROM avalon_events
-        WHERE org_id = ${orgId} AND dedupe_key LIKE 'ask:%' ORDER BY rowid`;
-      const telling = (about: string, clientId: string, more: object = {}) =>
-        asks.open({
-          source: "host",
-          orgId,
-          agentId,
-          to: zoya.personId,
-          about: [about],
-          clientId,
-          tellOnAnswer: agentId,
-          ...more,
-          render: () => ({
-            question: `Is ${about} still on track?`,
-            options: [{ label: "Yes" }, { label: "No" }],
-          }),
-        });
-      const answered = yield* telling("P-40", "answered");
-      const mooted = yield* telling("P-41", "mooted");
-      const lapsed = yield* telling("P-42", "lapsed");
-      const closed = yield* telling("P-43", "closed");
-      const { chatId: home, widget } = yield* asks.read(answered.askId, [zoya]);
-      const [times] = yield* sql<{ due: number; expires: number }>`SELECT due_at AS due,
-          expires_at AS expires FROM avalon_asks WHERE ask_id = ${lapsed.askId}`;
-      // Due, a moot, an expiry and the host's own close tell nobody.
-      yield* asks.due(orgId, times!.due);
-      yield* asks.moot({ orgId, reason: { kind: "record", key: "P-41", state: "done" } });
-      yield* asks.close({ orgId, askId: closed.askId, text: "Settled by phone." });
-      yield* asks.expire(orgId, times!.expires - 1);
-      assert.deepStrictEqual(yield* told, []);
-      // Her answer wakes Finance once, in her chat with it, with what an answer carries.
-      yield* chat.act(zoya, tap(widget));
-      assert.deepStrictEqual(yield* told, [
-        { key: `ask:${answered.askId}:answered`, chatId: home },
-      ]);
-      assert.strictEqual(
-        yield* askTurnText({
-          orgId,
-          agentId,
-          askId: answered.askId,
-          chatId: home,
-          ending: "answered",
-        }),
-        `Zoya answered "Is P-40 still on track?": Yes.`,
-      );
-      yield* asks.expire(orgId, times!.expires);
-      assert.lengthOf(yield* told, 1);
-      // Still Avalon's own: not in the agent's lines, and not found by its tools.
-      assert.deepStrictEqual(yield* openAskLines({ orgId, agentId, chatId: home }), []);
-      // Only the agent whose chat holds it, only on a card no agent asked, only from the host.
-      for (const more of [{ tellOnAnswer: "another-agent" }, { askerChatId: direct.chatId }])
-        assert.propertyVal(
-          yield* Effect.flip(telling("P-44", `refused-${JSON.stringify(more)}`, more)),
-          "reason",
-          "invalid_state",
-        );
-      assert.propertyVal(
-        yield* Effect.flip(open({ clientId: "agent-tells", tellOnAnswer: agentId } as never)),
-        "reason",
-        "invalid_state",
-      );
-      void mooted;
-    }).pipe(Effect.provide(layer)),
 );
 
 it.effect(

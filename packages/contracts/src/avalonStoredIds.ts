@@ -210,7 +210,6 @@ export const STORED_ID = {
   taskNews: "kin-task-news:",
   tasks: "kin-tasks:",
   teamAgent: "kin-team-agent:",
-  toldSource: "kin-told",
   toolLapsed: "kin-tool-lapsed:",
   triage: "kin-triage:",
   trouble: "kin-trouble:",

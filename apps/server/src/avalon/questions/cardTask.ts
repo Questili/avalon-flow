@@ -4,8 +4,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import {
   isRowDone,
-  primaryHolder,
-  recordParticipantIds,
   resolveRecordForViewer,
   systemWho,
   whoFor,
@@ -15,36 +13,6 @@ import type { CKind } from "../spaceEngine/lang.ts";
 import type { RawRow } from "../spaceEngine/types.ts";
 
 type Turn = { readonly orgId: AvalonOrgId; readonly agentId: string; readonly wakeupId: string };
-
-/**
- * The Space record this agent holds that its turn's record events are about, when they are about
- * one: a card asked there is about it too. Woken by several, a card's own `about` says which.
- */
-export const turnTaskKeys = Effect.fn("AvalonCardTask.turnTaskKeys")(function* (turn: Turn) {
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ recordId: string }>`SELECT DISTINCT
-      json_extract(e.json, '$.recordId') AS "recordId"
-    FROM avalon_events e
-    WHERE e.org_id = ${turn.orgId} AND e.agent_id = ${turn.agentId} AND e.wakeup_id = ${turn.wakeupId}
-      AND e.tag = 'record.changed' AND json_extract(e.json, '$.reason') <> 'withdrawn'
-      AND json_extract(e.json, '$.recordId') IS NOT NULL
-    ORDER BY 1`;
-  if (rows.length === 0) return [];
-  const store = yield* spaceStore();
-  const company = yield* store.company(turn.orgId);
-  const owner = systemWho();
-  const held: Array<string> = [];
-  for (const { recordId } of rows) {
-    const rec = yield* resolveRecordForViewer(turn.orgId, owner, recordId, company);
-    if (rec === undefined) continue;
-    const holder = primaryHolder(rec.cKind, rec.row);
-    const participants = recordParticipantIds(rec.cKind, rec.row);
-    if (holder === turn.agentId || participants.includes(turn.agentId)) {
-      held.push(rec.id);
-    }
-  }
-  return held.length === 1 ? [held[0]!] : [];
-});
 
 /** Picks a move from `row.stage` that leaves the record unfinished according to `cKind.done`. */
 const reopenMoveFor = (cKind: CKind, row: RawRow): string | undefined => {

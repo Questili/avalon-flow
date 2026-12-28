@@ -41,7 +41,7 @@ import { cardNamed, cardRef } from "../spaceEngine/build/ownCards.ts";
 import { unreadableBy } from "../work/teamView.ts";
 import { DRAFT_OPTIONS } from "./approval.ts";
 import { askDraft } from "./askPerson.ts";
-import { reopenAsked, turnTaskKeys } from "./cardTask.ts";
+import { reopenAsked } from "./cardTask.ts";
 import { AvalonAsks, type Recipient } from "./AvalonAsks.ts";
 import { closeQuestion, personClock, personOfChat, readQuestion } from "./openQuestions.ts";
 import { namedDue } from "./rules.ts";
@@ -440,7 +440,6 @@ export const askQuestion = Effect.fn("AvalonAskTool.ask")(function* (
   const request = askRequest(lead, chatId, target, "avalon_ask", sent);
   const previous = yield* asks.retry(request);
   if (previous !== undefined) return askReceipt(previous);
-  const taskKeys = target === asker && target === direct ? yield* turnTaskKeys(lead) : [];
   const about = input.about ?? [];
   const wordsOnly = input.fill === undefined && (input.answers?.length ?? 0) === 0;
   const options =
@@ -565,7 +564,6 @@ export const askQuestion = Effect.fn("AvalonAskTool.ask")(function* (
     options,
     detail,
     about,
-    taskKeys,
     blocks,
     ...(sealed === undefined
       ? {}
@@ -576,7 +574,6 @@ export const askQuestion = Effect.fn("AvalonAskTool.ask")(function* (
         }),
     ...(dueAt === undefined ? {} : { dueAt }),
   });
-  if (!opened.retry)
-    yield* reopenAsked({ ...lead, personId: target, about: [...new Set([...about, ...taskKeys])] });
+  if (!opened.retry) yield* reopenAsked({ ...lead, personId: target, about });
   return askReceipt(opened, files.length);
 });

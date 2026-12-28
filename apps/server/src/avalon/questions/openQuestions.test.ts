@@ -461,7 +461,6 @@ it.effect("a question is raised once at its day, then waits for its answer", () 
       const decisions: Array<AvalonDecision> = [];
       const saved = yield* Deferred.make<void>();
       yield* Context.get(services, AvalonMemoryChanges).attachWriter({
-        undo: () => Effect.die("unused"),
         relabel: () => Effect.die("unused"),
         retire: () => Effect.die("unused"),
         restore: () => Effect.die("unused"),
@@ -588,7 +587,6 @@ it.effect("the owner's plain answer on an avalon_ask card is a decision; a dismi
       const { chats, owner, orgId, services, chatOf, wake } = yield* ambermill;
       const saved = yield* Queue.unbounded<AvalonDecision>();
       yield* Context.get(services, AvalonMemoryChanges).attachWriter({
-        undo: () => Effect.die("unused"),
         relabel: () => Effect.die("unused"),
         retire: () => Effect.die("unused"),
         restore: () => Effect.die("unused"),
