@@ -13,8 +13,6 @@ import {
   type AvalonOpenEvent,
   type AvalonOpenRead,
   avalonOpenApply,
-  type AvalonPulseEvent,
-  avalonPulseApply,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -37,7 +35,6 @@ import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
 import { AvalonLevelGate } from "../lead/LevelGate.ts";
 import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
 import * as AvalonPulse from "../pulse/AvalonPulse.ts";
-import * as Pulse from "../pulse/people.ts";
 import { addJob, editJob, publishJobs } from "../spaceEngine/waits/jobs.testkit.ts";
 import * as Open from "./people.ts";
 
@@ -381,20 +378,13 @@ it.effect("one edit is sensed once for every screen, and a role taken away takes
       const screens = yield* Effect.forEach([rhea, meera], (who) =>
         Effect.gen(function* () {
           const open = yield* Queue.unbounded<AvalonOpenEvent>();
-          const pulse = yield* Queue.unbounded<AvalonPulseEvent>();
           yield* Open.subscribe(as(who), input).pipe(
             Stream.runForEach((event) => Queue.offer(open, event)),
             Effect.forkScoped,
           );
-          yield* Pulse.subscribe(as(who), { ...input, includeHandled: true }).pipe(
-            Stream.runForEach((event) => Queue.offer(pulse, event)),
-            Effect.forkScoped,
-          );
           const list = yield* Queue.take(open);
-          const page = yield* Queue.take(pulse);
-          if (list._tag !== "snapshot" || page._tag !== "snapshot")
-            return yield* Effect.die(new Error("No first page."));
-          return { open, pulse, list: list.read, page: page.read };
+          if (list._tag !== "snapshot") return yield* Effect.die(new Error("No first page."));
+          return { open, list: list.read };
         }),
       );
       const shown = Effect.forEach(screens, (screen) =>
@@ -403,13 +393,9 @@ it.effect("one edit is sensed once for every screen, and a role taken away takes
             const event = yield* Queue.take(screen.open);
             if (event._tag === "changed") screen.list = avalonOpenApply(screen.list, event);
           }
-          while ((yield* Queue.size(screen.pulse)) > 0) {
-            const event = yield* Queue.take(screen.pulse);
-            if (event._tag === "changed") screen.page = avalonPulseApply(screen.page, event);
-          }
-          return [JSON.stringify(screen.list), JSON.stringify(screen.page)];
+          return JSON.stringify(screen.list);
         }),
-      ).pipe(Effect.map((all) => all.flat()));
+      );
       yield* settle;
       for (const text of yield* shown) assert.include(text, "Paint the hall");
 
@@ -430,9 +416,9 @@ it.effect("one edit is sensed once for every screen, and a role taken away takes
         by: rhea,
       });
       yield* settle;
-      const [ownList, ownPage, herList, herPage] = yield* shown;
-      for (const text of [ownList, ownPage]) assert.include(text, "Paint the hall blue");
-      for (const text of [herList, herPage]) assert.notInclude(text, "Paint the hall");
+      const [ownList, herList] = yield* shown;
+      assert.include(ownList, "Paint the hall blue");
+      assert.notInclude(herList, "Paint the hall");
     }),
   ).pipe(Effect.provide(layer)),
 );

@@ -134,10 +134,8 @@ const seed = Effect.gen(function* () {
 type Payload<Tag extends AvalonReadRpc> = Rpc.Payload<Extract<AvalonRpc, { readonly _tag: Tag }>>;
 /** One case per routed method: what a screen asks, and whether a teammate may ask it too. */
 const cases = (
-  orgId: Payload<"avalon.pulse.read">["orgId"],
+  orgId: Payload<"avalon.people.list">["orgId"],
 ): { readonly [Tag in AvalonReadRpc]: { payload: Payload<Tag>; member: boolean } } => ({
-  "avalon.pulse.read": { payload: { orgId, includeHandled: true, limit: 8 }, member: true },
-  "avalon.pulse.subscribe": { payload: { orgId, includeHandled: true, limit: 8 }, member: true },
   "avalon.people.list": { payload: { orgId }, member: true },
   "avalon.access.me": { payload: { orgId }, member: true },
   "avalon.refreshes.subscribe": { payload: { orgId }, member: true },

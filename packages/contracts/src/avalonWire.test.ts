@@ -9,7 +9,6 @@ import {
   type AvalonOpenRead,
   type AvalonOpenRow,
 } from "./avalonOpen.ts";
-import type { AvalonPulseFact } from "./avalonPulse.ts";
 import {
   AvalonContact,
   AvalonPartyRow,
@@ -17,7 +16,6 @@ import {
   AvalonRecordChange,
   AvalonRecordComment,
 } from "./avalonWork.ts";
-import { avalonPulsePage } from "./avalonWire.ts";
 
 describe("a campaign and tags on the wire", () => {
   const decode = (schema: Schema.Codec<unknown, unknown>, input: unknown) =>
@@ -123,41 +121,6 @@ describe("a coding agent's mark on the wire", () => {
     });
     expect(decodeChange(change).codingAgent).toBe("Invented laptop");
     expect(decodeComment(comment).codingAgent).toBe("Invented laptop");
-  });
-});
-
-describe("avalonPulsePage", () => {
-  const fact = (key: string, family: string, sense: string, handled = false) =>
-    ({
-      key,
-      family,
-      sense,
-      subject: { kind: "record", key: key.toUpperCase(), title: key },
-      handled: handled ? { by: { _tag: "person", personId: "owner" } } : null,
-    }) as unknown as AvalonPulseFact;
-
-  it("pages open facts urgent first and money last, keeps every handled one, and counts the rest", () => {
-    const facts = [
-      fact("m1", "money", "invoice_overdue"),
-      fact("t1", "work", "task_waiting"),
-      fact("t2", "work", "task_late"),
-      fact("h1", "work", "task_late", true),
-      fact("t3", "work", "task_waiting"),
-    ];
-    const page = avalonPulsePage(facts, 2);
-    expect(page.facts.map((one) => one.key)).toEqual(["t2", "t1", "h1"]);
-    expect(page.outline).toEqual({
-      open: 4,
-      money: 1,
-      moneyUrgent: true,
-      records: ["M1", "T1", "T2", "H1", "T3"],
-      invoiceOverdue: false,
-    });
-    // "N more not listed" is not a thing to answer: always on the page, never counted.
-    const more = fact("sense_overflow:task_late", "work", "sense_overflow");
-    const withMore = avalonPulsePage([...facts, more], 2);
-    expect(withMore.facts.map((one) => one.key)).toEqual(["t2", "t1", more.key, "h1"]);
-    expect(withMore.outline).toMatchObject({ open: 4, money: 1 });
   });
 });
 

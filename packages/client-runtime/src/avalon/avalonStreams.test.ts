@@ -27,8 +27,6 @@ import {
   type AvalonChatsSubscribeInput,
   type AvalonChatSummary,
   type AvalonMessage,
-  type AvalonPulseEvent,
-  type AvalonPulseSubscribeInput,
   type AvalonWaitingItem,
   STORED_ID,
 } from "@t3tools/contracts";
@@ -162,16 +160,12 @@ function fakeSession(streams: {
   readonly inbox:
     | Stream.Stream<AvalonChatListEvent, AvalonChatError>
     | ((input: AvalonChatsSubscribeInput) => Stream.Stream<AvalonChatListEvent, AvalonChatError>);
-  readonly pulse?: (
-    input: AvalonPulseSubscribeInput,
-  ) => Stream.Stream<AvalonPulseEvent, AvalonChatError>;
 }): RpcSession {
   return {
     client: {
       [AVALON_CHAT_WS_METHODS.chatSubscribe]: streams.chat,
       [AVALON_CHAT_WS_METHODS.chatsSubscribe]:
         typeof streams.inbox === "function" ? streams.inbox : () => streams.inbox,
-      "avalon.pulse.subscribe": streams.pulse ?? (() => Stream.never),
     },
     initialConfig: Effect.never,
     subscribeServerConfig: () => Stream.never,

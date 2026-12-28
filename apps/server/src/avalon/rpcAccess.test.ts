@@ -225,11 +225,7 @@ const MEMBER = [
   "avalon.people.revokeDevice",
   "avalon.people.setGithubLogin",
   "avalon.people.updateProfile",
-  // Set aside: the service makes a member's hold their own, seen and lifted by them alone.
-  "avalon.pulse.aside",
   "avalon.pulse.handle",
-  "avalon.pulse.read",
-  "avalon.pulse.subscribe",
   // Only their own topics: `AvalonPushTopics.settledOf` reads the caller's rows and no one else's.
   "avalon.push.desktopNotices",
   "avalon.push.reconcile",

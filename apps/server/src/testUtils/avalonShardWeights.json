@@ -319,7 +319,6 @@
   "src/avalon/pulse/checkIn.test.ts": 9.64,
   "src/avalon/pulse/facts.property.test.ts": 11.18,
   "src/avalon/pulse/nowState.test.ts": 3.61,
-  "src/avalon/pulse/people.test.ts": 9.29,
   "src/avalon/pulse/personMorning.test.ts": 5.18,
   "src/avalon/pulse/senses/capped.test.ts": 4.01,
   "src/avalon/pulse/told.test.ts": 4.81,

@@ -8,8 +8,7 @@ import {
   AvalonPulseActor,
   AvalonPulseAside,
   AvalonPulseHandled,
-  AvalonPulseOutline,
-  AvalonPulseScreenRead as CurrentPulse,
+  AvalonPulseRead as CurrentPulse,
   AvalonPulseThresholdSource,
   AvalonPulseWake,
 } from "./avalonPulse.ts";
@@ -99,13 +98,8 @@ const AvalonPulseRead = Schema.Struct({
   setAside: Schema.optional(Schema.Array(AvalonPulseAside)),
 });
 
-const AvalonPulseScreenRead = Schema.Struct({
-  ...AvalonPulseRead.fields,
-  outline: Schema.optional(AvalonPulseOutline),
-  tasksNeedsYou: Schema.optional(NonNegativeInt),
-});
 const decodeCurrentPulse = Schema.decodeUnknownSync(CurrentPulse);
-const decodePreviousPulse = Schema.decodeUnknownSync(AvalonPulseScreenRead);
+const decodePreviousPulse = Schema.decodeUnknownSync(AvalonPulseRead);
 
 const asOf = "2026-11-22T00:00:00.000Z";
 

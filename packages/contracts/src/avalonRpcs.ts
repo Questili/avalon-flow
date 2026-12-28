@@ -259,7 +259,6 @@ export const AvalonChatAndBudgetRpcs = [
 export type AvalonSubscriptionRpcTag =
   | (typeof AVALON_CHAT_WS_METHODS)["chatsSubscribe" | "chatSubscribe"]
   | "avalon.refreshes.subscribe"
-  | "avalon.pulse.subscribe"
   | "avalon.engine.live"
   | "avalon.engine.check"
   | "avalon.engine.build.watch"
@@ -644,11 +643,7 @@ const AVALON_RPC_ACCESS = {
   "avalon.tasksKeys.list": "person",
   "avalon.tasksKeys.revoke": "person",
   "avalon.refreshes.subscribe": "person",
-  // Needs attention and goals: the service shows a member only what they may see.
-  "avalon.pulse.read": "person",
-  "avalon.pulse.subscribe": "person",
   "avalon.pulse.handle": "person",
-  "avalon.pulse.aside": "person",
   "avalon.open.subscribe": "person",
   "avalon.billSenders.list": "owner_level",
   "avalon.billSenders.approve": "owner_level",
@@ -781,10 +776,7 @@ export const AVALON_RPC_AGGREGATES = {
 
   "avalon.refreshes.subscribe": "avalon-refreshes",
   "avalon.refreshes.announce": "avalon-refreshes",
-  "avalon.pulse.read": "avalon-pulse",
-  "avalon.pulse.subscribe": "avalon-pulse",
   "avalon.pulse.handle": "avalon-pulse",
-  "avalon.pulse.aside": "avalon-pulse",
   "avalon.open.subscribe": "avalon-pulse",
   "avalon.billSenders.list": "avalon-work",
   "avalon.billSenders.approve": "avalon-work",
