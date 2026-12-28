@@ -1,4 +1,5 @@
 import { canResume, heldAfterOutside, paused, resumeSchedule } from "../scheduled/controls.ts";
+import { personalSetter } from "../scheduled/personal.ts";
 import {
   personAccess,
   PRIVATE_SCHEDULE_TITLE,
@@ -166,6 +167,10 @@ export const save = Effect.fn("AvalonCheckIns.save")(function* (
       return yield* invalid("That check-in is gone. Reopen Settings to see the current list.");
     if (existing.agentId !== input.agentId)
       return yield* invalid("A check-in keeps its agent. Add a new one for a different agent.");
+    if (
+      yield* personalSetter(sql, input.orgId, existing.scheduleId, "schedule", existing.sourceEvent)
+    )
+      return yield* invalid("This one is someone's own. They can change it in Scheduled.");
   }
   const lead = (yield* leadsOf(sql, input.orgId)).find((row) => row.agentId === input.agentId);
   if (lead === undefined) return yield* invalid("That agent isn't working here any more.");
