@@ -14,7 +14,7 @@
   "apps/mobile/src/features/chats/AvalonAgentSections.tsx": 2,
   "apps/mobile/src/features/chats/AvalonBills.tsx": 4,
   "apps/mobile/src/features/chats/AvalonChatsCatalog.tsx": 21,
-  "apps/mobile/src/features/chats/AvalonChatScreen.tsx": 13,
+  "apps/mobile/src/features/chats/AvalonChatScreen.tsx": 12,
   "apps/mobile/src/features/chats/AvalonCheckIns.tsx": 1,
   "apps/mobile/src/features/chats/AvalonDevicesScreen.tsx": 10,
   "apps/mobile/src/features/chats/AvalonDocScreen.tsx": 10,

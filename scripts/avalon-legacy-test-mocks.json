@@ -121,7 +121,6 @@
     "branding/avalonLocalPhoneCrash.test.ts"
   ],
   "3": [
-    "apps/mobile/src/features/chats/components/AvalonJoinedBanner.test.tsx",
     "apps/mobile/src/features/chats/components/AvalonLanguageRow.test.tsx",
     "apps/mobile/src/features/chats/components/AvalonScrollView.test.tsx",
     "apps/mobile/src/lib/avalonJoinRefusals.test.ts",

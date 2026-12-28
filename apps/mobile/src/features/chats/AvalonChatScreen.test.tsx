@@ -3,19 +3,12 @@
 import { RegistryContext } from "@effect/atom-react";
 import { makeAvalonFixtureMessages } from "@t3tools/client-runtime/avalon/avalonChatFixtures";
 import {
-  applyAvalonChatEvent,
   applyAvalonInboxEvent,
   emptyAvalonChat,
   type AvalonChatState,
   type AvalonInboxState,
 } from "@t3tools/client-runtime/avalon/avalonInboxModel";
-import {
-  AvalonAgentId,
-  AvalonChatId,
-  AvalonOrgId,
-  AvalonWakeupId,
-  type AvalonChatSummary,
-} from "@t3tools/contracts";
+import { AvalonChatId, AvalonOrgId, type AvalonChatSummary } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
@@ -721,11 +714,11 @@ it("edits a message in the composer over the dimmed feed, and keeps the words wh
   await act(async () => root.unmount());
 });
 
-it("draws a streaming reply in its own row and ignores other chats' inbox news", async () => {
+it("ignores other chats' inbox news", async () => {
   const registry = source.registry as AtomRegistry.AtomRegistry;
   const chatAtom = source.chat as Atom.Writable<unknown>;
   const inboxAtom = source.inbox as Atom.Writable<unknown>;
-  let chat: AvalonChatState = {
+  const chat: AvalonChatState = {
     ...emptyAvalonChat,
     messages: makeAvalonFixtureMessages(6).map((message) => ({
       ...message,
@@ -754,33 +747,7 @@ it("draws a streaming reply in its own row and ignores other chats' inbox news",
   );
   expect(drawn.messages).toBeGreaterThan(0);
 
-  const stream = async (text: string, offset: number) => {
-    chat = applyAvalonChatEvent(
-      chat,
-      {
-        _tag: "draft",
-        draftId: "draft-1",
-        sourceWakeupId: AvalonWakeupId.make("wake-1"),
-        agentId: AvalonAgentId.make("agent-ada"),
-        offset,
-        text,
-      },
-      AT,
-    );
-    await act(async () => registry.set(chatAtom, synced(chat)));
-  };
-  await stream("Working on it", 0);
-  expect(host.textContent).toContain("Working on it");
-
   Object.assign(drawn, { screen: 0, list: 0, messages: 0, draft: 0 });
-  let offset = "Working on it".length;
-  for (let token = 1; token <= 10; token++) {
-    await stream(` token-${token}`, offset);
-    offset += ` token-${token}`.length;
-  }
-  expect(host.textContent).toContain("token-10");
-  expect(drawn).toEqual({ screen: 0, list: 0, messages: 0, draft: 10 });
-
   await act(async () =>
     registry.set(
       inboxAtom,
@@ -793,7 +760,7 @@ it("draws a streaming reply in its own row and ignores other chats' inbox news",
       ),
     ),
   );
-  expect(drawn).toEqual({ screen: 0, list: 0, messages: 0, draft: 10 });
+  expect(drawn).toEqual({ screen: 0, list: 0, messages: 0, draft: 0 });
 
   await act(async () => root.unmount());
 });

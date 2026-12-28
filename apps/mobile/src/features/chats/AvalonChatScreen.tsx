@@ -175,7 +175,6 @@ import {
   avalonOwnReadSeq,
   avalonRowSeq,
   avalonSeqToMarkRead,
-  latestAvalonSeq,
   type AvalonChatScreenState,
   type AvalonFeedRow,
   type AvalonFeedViewer,
@@ -201,10 +200,7 @@ import {
   type AvalonFeedFollowEvent,
 } from "@t3tools/client-runtime/avalon/avalonFeedFollow";
 import {
-  applyAvalonChatEvent,
   applyAvalonChatHistory,
-  emptyAvalonChat,
-  AVALON_CACHED_MESSAGE_LIMIT,
   type AvalonChatState,
 } from "@t3tools/client-runtime/avalon/avalonInboxModel";
 import { avalonInboxWorkingChats } from "@t3tools/client-runtime/avalon/avalonChatQuiet";
@@ -297,17 +293,7 @@ type AvalonChatParams = {
   readonly message?: string;
 };
 
-type AvalonFixtures = typeof import("@t3tools/client-runtime/avalon/avalonChatFixtures");
-
 export function AvalonChatScreen({ route }: StaticScreenProps<AvalonChatParams>) {
-  // `AVALON_FIXTURE_CHAT_ID`; required inside the `__DEV__` branch so release builds drop it.
-  if (__DEV__ && route.params.chatId === "dev-fixture") {
-    return (
-      <AvalonFixtureChat
-        fixtures={require("@t3tools/client-runtime/avalon/avalonChatFixtures") as AvalonFixtures}
-      />
-    );
-  }
   const environmentId = decodeEnvironmentId(route.params.environmentId);
   if (Option.isNone(environmentId)) {
     return (
@@ -559,77 +545,6 @@ function AvalonLiveChat(props: {
         }
       />
     </>
-  );
-}
-
-let fixtureMessages: ReadonlyArray<AvalonMessage> | null = null;
-const readFixtureMessages = (fixtures: AvalonFixtures) =>
-  (fixtureMessages ??= fixtures.makeAvalonFixtureMessages(500));
-
-/**
- * Dev only: 500 local messages, the latest 50 live, older ones paged in by "Load earlier". On
- * open, a scripted lead turn streams in: presence, a draft reply, its message, then a stall.
- */
-function AvalonFixtureChat({ fixtures }: { readonly fixtures: AvalonFixtures }) {
-  const getFixtureMessages = () => readFixtureMessages(fixtures);
-  const [value, setValue] = useState<AvalonChatState>(() => ({
-    ...emptyAvalonChat,
-    messages: getFixtureMessages().slice(-AVALON_CACHED_MESSAGE_LIMIT),
-  }));
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- plays the fixture's scripted stream on timers, as a host would
-  useEffect(() => {
-    const script = fixtures.avalonFixtureReplyScript(
-      latestAvalonSeq(getFixtureMessages()),
-      Date.now(),
-    );
-    const cancels = script.map(({ atMs, event }) =>
-      scheduleAvalonBounded({ delayMs: atMs, maxRuns: 1 }, () => {
-        setValue((current) => applyAvalonChatEvent(current, event));
-      }),
-    );
-    return () => cancels.forEach((cancel) => cancel());
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- plays once per open.
-  }, []);
-  const chat: AvalonSynced<AvalonChatState> = { value, live: true, savedAt: null };
-  return (
-    <AvalonChatPage
-      orgId="dev"
-      chatId={fixtures.AVALON_FIXTURE_CHAT_ID}
-      title="Tech lead"
-      avatar={avalonAgentAvatar(fixtures.AVALON_FIXTURE_AGENT)}
-      agentName="Tech lead"
-      unread={null}
-      markRead={null}
-      state={{
-        _tag: "ready",
-        environmentId: "dev-fixture" as EnvironmentId,
-        connected: true,
-        offline: false,
-        chat,
-        error: null,
-      }}
-      viewer={{
-        personId: fixtures.AVALON_FIXTURE_OWNER,
-        agentNames: new Map([[fixtures.AVALON_FIXTURE_AGENT, "Tech lead"]]),
-      }}
-      onRetry={() => {}}
-      mayStop={() => true}
-      stopLead={() => {
-        setValue((current) =>
-          applyAvalonChatEvent(current, {
-            _tag: "presence",
-            agentId: fixtures.AVALON_FIXTURE_AGENT,
-            presence: null,
-          }),
-        );
-        return Promise.resolve(true);
-      }}
-      readHistory={(input) =>
-        Promise.resolve(
-          Exit.succeed(fixtures.readAvalonFixtureHistory(getFixtureMessages(), input)),
-        )
-      }
-    />
   );
 }
 
