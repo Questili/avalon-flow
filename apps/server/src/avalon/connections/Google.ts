@@ -692,7 +692,7 @@ const saveEvent = Effect.fn("AvalonGoogle.saveEvent")(function* (
     {
       method: event.eventId === null ? "POST" : "PATCH",
       json: body,
-      ...(event.solo && event.eventId !== null && event.revision != null
+      ...((event.solo || savesGuests(event)) && event.eventId !== null && event.revision != null
         ? { revision: event.revision }
         : {}),
     },

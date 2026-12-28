@@ -266,12 +266,18 @@ describe("solo calendar safety invariants (H1, H2, H3, SF3, SF4)", () => {
             { email: "ravi@client.example", name: null, response: "tentative" },
           ],
         };
-        const bodies: Array<{ readonly attendees?: ReadonlyArray<unknown> }> = [];
+        const bodies: Array<{
+          readonly attendees?: ReadonlyArray<unknown>;
+          readonly ifMatch: string | null;
+        }> = [];
         const http = HttpClient.make((request) =>
           Effect.sync(() => {
             const { body } = request;
             if (body._tag !== "Uint8Array") return assert.fail("Expected a JSON body");
-            bodies.push(JSON.parse(new TextDecoder().decode(body.body)));
+            bodies.push({
+              ...JSON.parse(new TextDecoder().decode(body.body)),
+              ifMatch: request.headers["if-match"] ?? null,
+            });
             return HttpClientResponse.fromWeb(request, Response.json({ id: "e1" }));
           }),
         );
@@ -305,15 +311,46 @@ describe("solo calendar safety invariants (H1, H2, H3, SF3, SF4)", () => {
             { account: ACCOUNT, addresses: [ACCOUNT] },
             (request) => request,
           );
-          return { prepared, card, attendees: bodies.at(-1)!.attendees };
+          return {
+            prepared,
+            card,
+            attendees: bodies.at(-1)!.attendees,
+            ifMatch: bodies.at(-1)!.ifMatch,
+          };
         });
 
-        const kept = yield* change({});
-        assert.isUndefined(kept.attendees);
-        assert.deepStrictEqual(kept.card.send.to, ["ana@client.example", "ravi@client.example"]);
-        assert.match(kept.card.question, /and tell the guests\?$/);
+        // Omitted, blank string, or non-list object keeps the guests (never wipes them).
+        for (const keepArgs of [{}, { invitees: "" }, { invitees: "  " }, { invitees: {} }]) {
+          const kept = yield* change(keepArgs);
+          assert.isUndefined(kept.attendees);
+          assert.isNull(kept.ifMatch);
+          assert.deepStrictEqual(kept.card.send.to, ["ana@client.example", "ravi@client.example"]);
+          assert.match(kept.card.question, /and tell the guests\?$/);
+        }
+
+        // A non-blank string replaces the list; an array with non-strings is refused.
+        const single = yield* change({ invitees: "ana@client.example" });
+        assert.strictEqual(single.ifMatch, '"r1"');
+        assert.match(single.card.question, /, remove 1 guest and tell them\?$/);
+        for (const bad of [[123], ["ana@client.example", null], [{}]]) {
+          const err = yield* prep(
+            withGuests,
+            [],
+            "calendar_save_event",
+            {
+              eventId: "e1",
+              title: "Pipeline review",
+              start: "2026-12-20T12:00:00Z",
+              end: "2026-12-20T13:00:00Z",
+              invitees: bad,
+            },
+            { preset },
+          ).pipe(Effect.flip);
+          assert.strictEqual(err.reason, "protocol");
+        }
 
         const listed = yield* change({ invitees: ["ana@client.example", "li@client.example"] });
+        assert.strictEqual(listed.ifMatch, '"r1"');
         assert.deepStrictEqual(
           listed.attendees,
           preset === "google"
@@ -330,11 +367,50 @@ describe("solo calendar safety invariants (H1, H2, H3, SF3, SF4)", () => {
         assert.include(listed.card.send.body, "No longer invited: ravi@client.example");
 
         const emptied = yield* change({ invitees: [] });
+        assert.strictEqual(emptied.ifMatch, '"r1"');
         assert.deepStrictEqual(emptied.attendees, []);
         assert.deepStrictEqual(emptied.card.send.to, []);
         assert.match(emptied.card.question, /, remove 2 guests and tell them\?$/);
 
+        // A guest with no email address makes replacing the list impossible to describe.
+        const namelessGuest: MailCalendarEvent = {
+          ...withGuests,
+          guests: [
+            { email: "ana@client.example", name: null, response: "accepted" },
+            { email: null, name: "Board Room", response: null },
+          ],
+        };
+        const noEmailRefused = yield* prep(
+          namelessGuest,
+          [],
+          "calendar_save_event",
+          {
+            eventId: "e1",
+            title: "Pipeline review",
+            start: "2026-12-20T12:00:00Z",
+            end: "2026-12-20T13:00:00Z",
+            invitees: ["ana@client.example"],
+          },
+          { preset },
+        ).pipe(Effect.flip);
+        assert.include(noEmailRefused.message, "Leave out invitees to keep them all.");
+        // Leaving out invitees still works when a guest has no email.
+        const keptNameless = yield* prep(
+          namelessGuest,
+          [],
+          "calendar_save_event",
+          {
+            eventId: "e1",
+            title: "Pipeline review",
+            start: "2026-12-20T12:00:00Z",
+            end: "2026-12-20T13:00:00Z",
+          },
+          { preset },
+        );
+        assert.strictEqual(keptNameless.prepared._tag, "event");
+
         // A card drawn before this holds an empty list for a change that named nobody.
+        const kept = yield* change({});
         const { guests: _guests, ...older } = kept.prepared;
         yield* sendMail(
           preset === "google" ? googleMail : microsoftMail,
@@ -345,6 +421,7 @@ describe("solo calendar safety invariants (H1, H2, H3, SF3, SF4)", () => {
           (request) => request,
         );
         assert.isUndefined(bodies.at(-1)!.attendees);
+        assert.isNull(bodies.at(-1)!.ifMatch);
       }).pipe(
         Effect.provide(
           ServerConfig.layerTest(process.cwd(), { prefix: "avalon-event-guests-" }).pipe(

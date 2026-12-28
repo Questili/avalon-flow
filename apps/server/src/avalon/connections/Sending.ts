@@ -59,11 +59,12 @@ import { formatMoney, timeIn } from "../work/money.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { AvalonGatewayError } from "./McpGateway.ts";
 import { calendarTimes } from "./calendarTimes.ts";
-import { agendaZone } from "./MailTools.ts";
+import { agendaZone, answeredWith } from "./MailTools.ts";
 import {
   hasOtherInvitees,
   isPrimaryAccount,
   MAIL_TOOL,
+  savesGuests,
   type Mailbox,
   type MailCalendarEvent,
   type MailProvider,
@@ -163,7 +164,7 @@ export const Prepared = Schema.Union([
         replaced: Schema.Boolean,
       }),
     ),
-    /** Checked event revision for conditional solo updates (`If-Match`). */
+    /** Checked event revision for conditional updates (`If-Match`). */
     revision: Schema.optionalKey(Schema.NullOr(Schema.String)),
   }),
   Schema.TaggedStruct("eventDelete", {
@@ -358,6 +359,21 @@ const strings = (value: unknown) =>
     : [];
 const recipients = (value: unknown) =>
   typeof value === "string" && value.trim() !== "" ? strings([value]) : strings(value);
+const parseInvitees = (value: unknown) => {
+  if (Array.isArray(value)) {
+    if (value.some((one) => typeof one !== "string"))
+      return Effect.fail(
+        refused("invitees must be a list of plain addresses such as ana@example.com."),
+      );
+    return Effect.succeed({
+      invitees: value.map((one) => one.trim()),
+      replaced: true,
+    });
+  }
+  if (typeof value === "string" && value.trim() !== "")
+    return Effect.succeed({ invitees: [value.trim()], replaced: true });
+  return Effect.succeed({ invitees: [] as ReadonlyArray<string>, replaced: false });
+};
 const optional = (args: Readonly<Record<string, unknown>>, name: string) => {
   const value = args[name];
   return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
@@ -1076,8 +1092,7 @@ const prepareOne = Effect.fn("AvalonSending.prepareOne")(function* (input: {
     if (title === null || start === null || end === null)
       return yield* refused(`${MAIL_TOOL.saveEvent} needs title, start and end.`);
     const times = yield* calendarTimes({ start, end, timeZone: args.timeZone });
-    const invitees = recipients(args.invitees);
-    const replaced = args.invitees != null;
+    const { invitees, replaced } = yield* parseInvitees(args.invitees);
     const bad = checkAddresses(invitees, "invitees");
     if (bad !== undefined) return yield* bad;
     const calendarId = optional(args, "calendarId") ?? "primary";
@@ -1100,9 +1115,15 @@ const prepareOne = Effect.fn("AvalonSending.prepareOne")(function* (input: {
           existing.guests.map((guest) => guest.email),
         ) ||
         otherOrganizerOf(mailbox, existing));
-    if (replaced && existing?.attendeesOmitted === true)
+    const hasGuestWithoutEmail =
+      existing?.guests.some((guest) => guest.email === null || guest.email.trim() === "") === true;
+    if (replaced && (existing?.attendeesOmitted === true || hasGuestWithoutEmail))
       return yield* refused(
         "The calendar doesn't show Avalon Flow everyone invited to this event, so its guests can't be changed here. Leave out invitees to keep them all.",
+      );
+    if (replaced && existing !== null && !existing.revision)
+      return yield* refused(
+        "Avalon Flow couldn't check this event's version, so its guests can't be changed here. Leave out invitees to keep them all.",
       );
     const canGuardUpdate =
       existing === null || (Boolean(existing.revision) && existing.status !== "cancelled");
@@ -1774,7 +1795,23 @@ export const sendMail = Effect.fn("AvalonSending.sendMail")(function* (
   if (prepared._tag === "event") {
     // Older stored approvals may predate offset normalization. Check before hand-off.
     const times = yield* calendarTimes(prepared, "person");
-    return yield* handOff(provider.saveEvent(http, token, { ...prepared, ...times }));
+    const guarded = prepared.eventId !== null && savesGuests(prepared) && prepared.revision != null;
+    return yield* handOff(provider.saveEvent(http, token, { ...prepared, ...times })).pipe(
+      Effect.catchIf(
+        (error) =>
+          guarded &&
+          isGatewayError(error) &&
+          (answeredWith(error, 412) || answeredWith(error, 409)),
+        () =>
+          Effect.fail(
+            new AvalonChatError({
+              reason: "invalid_state",
+              message:
+                "This event changed after the card was made, so nothing was changed. Ask for a new card if it should still be updated.",
+            }),
+          ),
+      ),
+    );
   }
   if (prepared._tag === "eventDelete") {
     const event = yield* provider.calendarEvent(
