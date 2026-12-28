@@ -22,12 +22,6 @@ interface SmallModelSuite {
 
 const SMALL_MODEL_SUITES: ReadonlyArray<SmallModelSuite> = [
   {
-    id: "avalon-first-reader",
-    script: NodePath.join(MCP_EVAL_DIR, "avalon-first-reader.ts"),
-    casesFile: NodePath.join(MCP_EVAL_DIR, "avalon-first-reader-cases.ndjson"),
-    liveFlag: "--live",
-  },
-  {
     id: "avalon-mail-digest",
     script: NodePath.join(MCP_EVAL_DIR, "avalon-mail-digest.ts"),
     casesFile: NodePath.join(MCP_EVAL_DIR, "avalon-mail-digest-cases.ndjson"),
@@ -248,7 +242,7 @@ const printUsage = () => {
       "  dry              Validate every avalon*.ndjson case (legacy + session + Gemini) + standalone + day-in-the-life + seat dry runs",
       "  day-in-the-life  Run the 7-scenario real-DB multi-turn Day-in-the-Life suite (--dry-run | --live --model gemini-4-neon)",
       "  all              Run every auto-discovered avalon*.ndjson file (Gemini by default, or --model claude-*/gpt-*)",
-      "  small-models     Run the standalone small-model suites (avalon-first-reader, avalon-mail-digest, avalon-mail-meaning)",
+      "  small-models     Run the standalone small-model suites (avalon-mail-digest, avalon-mail-meaning)",
       "  compare          Compare baseline and candidate eval run folders (delegates to evals/mcp-tool-use/compare.ts)",
     ].join("\n"),
   );
