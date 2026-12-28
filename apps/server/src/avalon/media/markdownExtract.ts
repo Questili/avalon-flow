@@ -86,44 +86,26 @@ const decodeHtmlEntities = (raw: string): string =>
     : raw;
 
 const stripTrailingPunct = (raw: string): string => {
-  let value = raw;
-  for (let step = 0; step < raw.length; step += 1) {
-    const trimmed = value.replace(/[.,;:!?'"`”’»>*]+$/, "");
-    if (trimmed !== value) {
-      value = trimmed;
-      continue;
-    }
-    let changed = false;
-    for (const [close, open] of [
-      [")", "("],
-      ["]", "["],
-      ["}", "{"],
-    ] as const) {
-      if (value.endsWith(close)) {
-        let opens = 0;
-        let closes = 0;
-        for (let i = 0; i < value.length; i += 1) {
-          if (value[i] === open) opens += 1;
-          else if (value[i] === close) closes += 1;
-        }
-        if (closes > opens) {
-          value = value.slice(0, -1);
-          changed = true;
-          break;
-        }
-      }
-    }
-    if (!changed) return value;
+  const extra: Record<string, number> = { ")": 0, "]": 0, "}": 0 };
+  const pairs = { "(": ")", "[": "]", "{": "}" };
+  for (const ch of raw) {
+    if (ch === "(" || ch === "[" || ch === "{") extra[pairs[ch]]! -= 1;
+    else if (ch in extra) extra[ch]! += 1;
   }
-  return value;
+  let end = raw.length;
+  while (end > 0) {
+    const ch = raw[end - 1]!;
+    if (extra[ch]! > 0) extra[ch]! -= 1;
+    else if (!/[.,;:!?'"*`”’»>]/.test(ch)) break;
+    end -= 1;
+  }
+  return raw.slice(0, end);
 };
 
-/** Parses a CommonMark link/image destination starting at `start` (right after `(`). */
-const readInlineDestination = (
-  text: string,
-  start: number,
-): { readonly destination: string; readonly end: number } | null => {
-  let i = start;
+/** Parses a CommonMark link/image destination just after `(`. */
+const readInlineDestination = (text: string): string | null => {
+  let i = 0;
+  if (!/^\s*(?:<\s*)?(?:https?:|\/\/)/i.test(text)) return null;
   while (i < text.length && (text[i] === " " || text[i] === "\t" || text[i] === "\n")) i += 1;
   if (i >= text.length) return null;
   if (text[i] === "<") {
@@ -135,7 +117,7 @@ const readInlineDestination = (
       if (text[end] === "\n") return null;
       end += 1;
     }
-    return end < text.length && text[end] === ")" ? { destination: dest, end: end + 1 } : null;
+    return text[end] === ")" ? dest : null;
   }
   const destStart = i;
   let depth = 0;
@@ -151,7 +133,7 @@ const readInlineDestination = (
       continue;
     }
     if (ch === ")") {
-      if (depth === 0) return { destination: text.slice(destStart, i).trim(), end: i + 1 };
+      if (depth === 0) return text.slice(destStart, i).trim();
       depth -= 1;
       i += 1;
       continue;
@@ -160,16 +142,16 @@ const readInlineDestination = (
       const dest = text.slice(destStart, i).trim();
       let end = i;
       while (end < text.length && text[end] !== ")") end += 1;
-      return end < text.length && text[end] === ")" ? { destination: dest, end: end + 1 } : null;
+      return text[end] === ")" ? dest : null;
     }
     i += 1;
   }
   return null;
 };
 
-const REF_DEF_LINE = /^[ \t]{0,3}\[([^\]]+)\]:[ \t]*(?:<([^>\n]+)>|([^\s]+))/gm;
+const REF_DEF_LINE = /^[ \t]{0,3}\[([^[\]]{1,999})\]:[ \t]*(?:<([^>\n]+)>|([^\s]+))/gm;
 // A quoted attribute may hold `>`; `data-src` is not `src`.
-const HTML_TAG = /<(img|video|audio|source|a)\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
+const HTML_TAG = /<(img|video|audio|source|a)\b((?:[^<>"']|"[^"<]*"|'[^'<]*')*)>/gi;
 const HTML_ATTR =
   /(?<![\w-])(src|srcset|poster|href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi;
 const ANGLE_AUTOLINK = /<(https?:\/\/[^\s<>]+)>/gi;
@@ -223,38 +205,35 @@ export function extractMessageOutsideMedia(body: string): ExtractedMessageMedia 
   }
 
   // Scan markdown images `![...](...)` / `![...][ref]` and links `[...](...)` / `[...][ref]`.
+  const brackets: Array<number> = [];
   for (let i = 0; i < text.length; i += 1) {
-    if (text[i] === "\\" && i + 1 < text.length) {
+    if (text[i] === "\\") {
       i += 1;
       continue;
     }
-    const isImage = text[i] === "!" && text[i + 1] === "[";
-    const isLink = !isImage && text[i] === "[";
-    if (!isImage && !isLink) continue;
-    const bracketStart = isImage ? i + 1 : i;
-    let depth = 1;
-    let j = bracketStart + 1;
-    while (j < text.length && depth > 0) {
-      if (text[j] === "\\" && j + 1 < text.length) {
-        j += 2;
-        continue;
-      }
-      if (text[j] === "[") depth += 1;
-      else if (text[j] === "]") depth -= 1;
-      j += 1;
-    }
-    if (depth !== 0) continue;
-    const label = text.slice(bracketStart + 1, j - 1);
+    if (text[i] === "!" && text[i + 1] === "[") {
+      brackets.push(i);
+      i += 1;
+    } else if (text[i] === "[") brackets.push(i);
+    if (text[i] !== "]") continue;
+    const open = brackets.pop();
+    if (open === undefined) continue;
+    const isImage = text[open] === "!";
+    const start = open + (isImage ? 2 : 1);
+    if (i - start > 999) continue;
+    const label = text.slice(start, i);
+    const j = i + 1;
     if (text[j] === "(") {
-      const parsed = readInlineDestination(text, j + 1);
+      const parsed = readInlineDestination(text.slice(j + 1, j + 1 + 4096));
       if (parsed !== null) {
-        if (isImage) addMedia(parsed.destination);
-        else addLink(parsed.destination);
+        if (isImage) addMedia(parsed);
+        else addLink(parsed);
       }
     } else if (text[j] === "[") {
-      const closeRef = text.indexOf("]", j + 1);
+      const reference = text.slice(j + 1, j + 1001);
+      const closeRef = reference.indexOf("]");
       if (closeRef >= 0) {
-        const refKey = (text.slice(j + 1, closeRef).trim() || label.trim()).toLowerCase();
+        const refKey = (reference.slice(0, closeRef).trim() || label.trim()).toLowerCase();
         const dest = refDefs.get(refKey);
         if (dest !== undefined) {
           if (isImage) addMedia(dest);
