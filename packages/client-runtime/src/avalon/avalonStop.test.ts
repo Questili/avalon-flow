@@ -132,9 +132,13 @@ describe("the company stop switch", () => {
     expect(avalonStopReason("x".repeat(300)).reason).toHaveLength(200);
   });
 
-  it("explains that messages wait until resume rather than expiring after a day", () => {
+  it("explains what waits, what may finish, and what carries on while stopped", () => {
     expect(AVALON_STOP.ask.detail).not.toContain("Messages wait up to a day");
-    expect(AVALON_STOP.ask.detail).toContain("Messages and reminders wait until you resume");
+    expect(AVALON_STOP.ask.detail).toContain(
+      "nothing an agent prepared can be sent until you resume",
+    );
+    expect(AVALON_STOP.ask.detail).toContain("Something already being sent may still go out.");
+    expect(AVALON_STOP.ask.detail).toContain("Your team's own messages and reminders carry on.");
   });
 
   it("tells everyone in a chat that agents are stopped, and owners where to resume", () => {

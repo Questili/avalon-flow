@@ -321,6 +321,16 @@ describe("AvalonStop", () => {
             yield* sql`SELECT state FROM avalon_events WHERE org_id = ${orgId} ORDER BY event_id`,
             [{ state: "queued" }, { state: "queued" }],
           );
+
+          // Resume still recognizes and updates a pause notice saved with the previous wording.
+          yield* sql`UPDATE avalon_messages
+            SET body = 'Avalon Flow is paused. Nothing runs until you resume.'
+            WHERE org_id = ${orgId} AND author_kind = 'system'`;
+          yield* stop.resume(owner, { orgId });
+          assert.deepStrictEqual(
+            yield* sql`SELECT body FROM avalon_messages WHERE org_id = ${orgId} ORDER BY seq`,
+            [{ body: "Avalon Flow resumed." }],
+          );
         }).pipe(Effect.provide(harness({ entered, untilInterrupted: true })));
       }).pipe(provideDeterministicTestRuntime),
   );

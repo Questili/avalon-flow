@@ -67,7 +67,9 @@ import { iso } from "../dayText.ts";
 export const PAUSE_POLL_INTERVAL_MS = 5_000;
 /** Resume expires old automation, not work a person started. */
 const PAUSE_EXPIRY_MS = 24 * 60 * 60 * 1_000;
-export const PAUSED_NOTICE = "Avalon Flow is paused. Nothing runs until you resume.";
+const OLD_PAUSED_NOTICE = "Avalon Flow is paused. Nothing runs until you resume.";
+export const PAUSED_NOTICE =
+  "All agents are stopped. Something already being sent may still go out.";
 /** The pause line while work recovered after a restart couldn't be stopped. */
 export const STOP_INCOMPLETE_NOTICE =
   "Avalon Flow is paused, but some work that was running when it restarted could not be stopped. Resume and stop Avalon Flow again to stop it.";
@@ -676,7 +678,7 @@ const make = Effect.gen(function* () {
           ) THEN ${[body, ...names].join("\n")} ELSE ${body} END, edited_at = ${iso(now)}
           WHERE org_id = ${input.orgId} AND author_kind = 'system' AND status = 'posted'
             AND message_id = ${`${STORED_ID.pause}${cleared.pausedAt}:`} || chat_id
-            AND body IN ${sql.in([PAUSED_NOTICE, STOP_INCOMPLETE_NOTICE])}
+            AND body IN ${sql.in([PAUSED_NOTICE, OLD_PAUSED_NOTICE, STOP_INCOMPLETE_NOTICE])}
           RETURNING message_id AS "messageId"`;
         for (const { messageId } of changed) {
           const message = yield* chat.getMessage({ orgId: input.orgId, messageId });
