@@ -85,6 +85,7 @@ const STATEMENT_CAPS = {
   bytes: 25 * 1024 * 1024,
   pages: 300,
   rows: 20_000,
+  columns: 500,
 };
 
 const tooLarge = (reason: string): Failure => ({ _tag: "unreadable", reason });
@@ -442,7 +443,6 @@ export const readPdfPages = async (
 
 // Helvetica's average advance at a statement's usual 8 to 9 points, so columns line up as text.
 const POINTS_PER_CHARACTER = 4;
-const MAX_TEXT_COLUMN = 500;
 /** A page as text: each line's cells at their columns, so a reader can tell the columns apart. */
 const pageText = (lines: ReadonlyArray<Line>): StatementPage => {
   let dated = 0;
@@ -451,7 +451,7 @@ const pageText = (lines: ReadonlyArray<Line>): StatementPage => {
     for (const cell of line) {
       if (cell.text === "") continue;
       const column = Math.min(
-        MAX_TEXT_COLUMN,
+        STATEMENT_CAPS.columns,
         Math.max(0, Math.round((cell.x ?? 0) / POINTS_PER_CHARACTER)),
       );
       out += " ".repeat(Math.max(out === "" ? 0 : 1, column - out.length)) + cell.text;
