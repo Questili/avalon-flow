@@ -31,7 +31,6 @@ import {
   renderSample,
   type SampleLogo,
   sampleLogo,
-  verifySample,
 } from "./recipeLabels.ts";
 import {
   checkReferences,
@@ -45,12 +44,7 @@ import {
 import { AvalonDocRenderer } from "./render.ts";
 import type { AllowedRoot } from "../containedFile.ts";
 import { type Taken, takeFile } from "./returnPath.ts";
-import {
-  type CheckedRecipe,
-  jobWorktree,
-  AvalonWorkspace,
-  type VerifyChange,
-} from "./workspace.ts";
+import { type CheckedRecipe, jobWorktree, AvalonWorkspace } from "./workspace.ts";
 
 /**
  * `avalon_document` without a recipe to run: a file the agent made in its own session, filed as a
@@ -512,20 +506,12 @@ export const writeRecipe = leadTool("AvalonAgentFiles.writeRecipe", (lead, input
       });
     }
 
-    let accepted: CheckedRecipe | undefined;
-    const verify: VerifyChange = Effect.fn("AvalonAgentFiles.verify")(function* (change) {
-      const reason =
-        (yield* holds(change).pipe(Effect.provideService(SqlClient.SqlClient, sql))) ??
-        (yield* verifySample(renderer, lead.orgId, logo)(change));
-      if (reason === undefined) accepted = change;
-      return reason;
-    });
     yield* recordBaseline(lead.orgId);
     const change = yield* workspace.applyRecipeChange(lead.orgId, {
       workerId: jobId,
       recipe: name,
       agentId: lead.agentId,
-      verify,
+      tree: preview.commit,
     });
     if (change._tag === "unchanged")
       return answer({
@@ -541,18 +527,15 @@ export const writeRecipe = leadTool("AvalonAgentFiles.writeRecipe", (lead, input
       WHERE org_id = ${lead.orgId} AND worker_id = ${jobId}`;
     yield* workspace.discard(lead.orgId, jobId);
     // The owner sees the new look: the sample as Avalon renders it, PDF and first page.
-    const sample =
-      accepted === undefined
-        ? undefined
-        : yield* renderSample(
-            renderer,
-            lead.orgId,
-            logo,
-            { ...accepted, commit: change.revision },
-            true,
-          );
+    const sample = yield* renderSample(
+      renderer,
+      lead.orgId,
+      logo,
+      { ...preview, commit: change.revision },
+      true,
+    );
     const files =
-      sample === undefined || typeof sample === "string"
+      typeof sample === "string"
         ? []
         : sample.page === undefined
           ? sample.files
@@ -562,7 +545,7 @@ export const writeRecipe = leadTool("AvalonAgentFiles.writeRecipe", (lead, input
       jobId,
       docOrigin: (file) => `recipe-sample:${name}:${file.extension}`,
       title: (file) =>
-        `${accepted?.recipe.title ?? name} sample${file.extension === "png" ? " · page 1" : ""}`,
+        `${preview.recipe.title} sample${file.extension === "png" ? " · page 1" : ""}`,
       summary: `The ${name} recipe's sample, with invented data, as Avalon Flow renders it now`,
       sensitive,
     });
