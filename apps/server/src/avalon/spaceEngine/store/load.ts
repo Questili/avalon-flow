@@ -752,7 +752,12 @@ export class Loader {
         for (const [n, check] of all.entries()) if (check.kind === k.name) judge(n, ids);
       for (const name of [...changed, ...whoSet(k, changed)])
         for (const { check, steps, from } of when.get(`${k.name}.${name}`) ?? []) {
-          if (c.kinds[check.kind]!.d.posted && check.kind !== k.name) continue;
+          if (
+            c.kinds[check.kind]!.d.posted &&
+            check.kind !== k.name &&
+            !(cmd.do === "reverse" && k.d.posted)
+          )
+            continue;
           yield* this.#rest(ids.size);
           judge(all.indexOf(check), yield* this.#back(ids, steps, from));
         }
