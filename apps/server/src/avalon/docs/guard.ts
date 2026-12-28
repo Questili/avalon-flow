@@ -1,5 +1,6 @@
 import {
   AvalonChatError,
+  STORED_ID,
   type AvalonAgentId,
   type AvalonOrgId,
   type AvalonPersonId,
@@ -77,16 +78,27 @@ export const docGuard = Effect.fn("AvalonDocs.guard")(function* (
           draft: number;
           projectId: string | null;
           marked: number;
+          category: string | null;
+          originKey: string;
         }>`SELECT
           (r.owner_kind = 'person' AND r.owner_id = ${personId}) AS holds,
           COALESCE(json_extract(r.fields_json, '$.draftFor') = ${personId}, 0)
             AND json_extract(r.fields_json, '$.home') IS NOT 'company' AS draft,
           CASE WHEN r.sensitive = 0 THEN r.project_id END AS "projectId",
-          COALESCE(r.marked_by_person_id = ${personId}, 0) AS marked
+          COALESCE(r.marked_by_person_id = ${personId}, 0) AS marked,
+          r.category,
+          r.origin_key AS "originKey"
         FROM avalon_docs r WHERE r.org_id = ${orgId} AND r.record_id = ${row.recordId}
           AND ${docOpen(sql, personId)}`;
   if (row !== undefined && seen === undefined)
     return yield* new AvalonChatError({ reason: "not_found", message: `No doc ${row.key}.` });
+  if (
+    (changes &&
+      seen !== undefined &&
+      (seen.category === "playbook" || seen.originKey === STORED_ID.offerings)) ||
+    ((changes || row === undefined) && COMPANY_DOC_KINDS.includes(input.category))
+  )
+    return yield* TEAM_REFUSED;
   const held = yield* recordsHeld(orgId, personId, [seen?.projectId, projectIdOf(input)]);
   const isOn = seen?.projectId != null && held.has(seen.projectId);
   const given = (field: keyof DocWrite["input"]) => input[field] !== undefined;
