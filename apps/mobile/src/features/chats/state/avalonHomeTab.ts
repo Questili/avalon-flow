@@ -135,6 +135,38 @@ export function chooseAvalonHomeTab(
   requestAvalonHomeTab(registry, input.tab, input.hostEnvironmentId);
 }
 
+/**
+ * Reconciles a pending tab request or off-dock selection once the company's dock is known.
+ * Only an explicit pending request for off-dock Chats or Files navigates to its standalone screen;
+ * unpinning the active tab or cold-opening a stale saved tab just clears the selection.
+ */
+export function avalonHomeTabEffect(input: {
+  readonly known: boolean;
+  readonly leave: boolean;
+  readonly pendingMatch: boolean;
+  readonly pendingTab: AvalonPhoneDockTab | null;
+  readonly heldNow: AvalonPhoneDockTab | null;
+}):
+  | { readonly kind: "none" }
+  | { readonly kind: "promote"; readonly tab: AvalonPhoneDockTab }
+  | { readonly kind: "clear"; readonly open: "AvalonCompanyChats" | "AvalonFiles" | null } {
+  if (!input.known) return { kind: "none" };
+  if (input.leave) {
+    const open = !input.pendingMatch
+      ? null
+      : input.heldNow === "chats"
+        ? "AvalonCompanyChats"
+        : input.heldNow === "files"
+          ? "AvalonFiles"
+          : null;
+    return { kind: "clear", open };
+  }
+  if (input.pendingMatch && input.pendingTab !== null) {
+    return { kind: "promote", tab: input.pendingTab };
+  }
+  return { kind: "none" };
+}
+
 function normalizeOrigin(raw: string): string | null {
   try {
     return new URL(raw).origin;
