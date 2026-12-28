@@ -25,6 +25,7 @@ import * as SpaceRecords from "../service/SpaceRecords.ts";
 import { starterSources } from "../starters/starters.ts";
 import { escapeCsvCell } from "./csv.ts";
 import { exportTransfer } from "./exportCsv.ts";
+import { readStatementTable } from "../feeds/statementTable.ts";
 import { bestTab } from "./fit.ts";
 import { IMPORT_CHANGED, readyImport, saveImport } from "./importSave.ts";
 import { nameFinder } from "./matching.ts";
@@ -141,17 +142,20 @@ const SHELF = {
 };
 const sources = [...starterSources(), SHELF];
 
-const database = AvalonPersistence.layer.pipe(
-  Layer.provideMerge(makeMigratedSqliteLayer()),
-  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-space-transfer-" })),
-  Layer.provideMerge(NodeServices.layer),
-);
+const database = (storage: "file" | "memory") =>
+  AvalonPersistence.layer.pipe(
+    Layer.provideMerge(makeMigratedSqliteLayer({ storage })),
+    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-space-transfer-" })),
+    Layer.provideMerge(NodeServices.layer),
+  );
 const engineLayer = SpaceEngine.layer.pipe(Layer.provideMerge(SpaceRecords.layer));
-const testLayer = Layer.merge(SpaceTransfer.layer, SpaceSearch.layer).pipe(
-  Layer.provideMerge(SpaceViews.layer),
-  Layer.provideMerge(engineLayer),
-  Layer.provideMerge(database),
-);
+const withDatabase = (storage: "file" | "memory") =>
+  Layer.merge(SpaceTransfer.layer, SpaceSearch.layer).pipe(
+    Layer.provideMerge(SpaceViews.layer),
+    Layer.provideMerge(engineLayer),
+    Layer.provideMerge(database(storage)),
+  );
+const testLayer = withDatabase("memory");
 
 const as = (name: string) => [
   { _tag: "person" as const, orgId, personId: AvalonPersonId.make(name) },
@@ -1477,6 +1481,106 @@ describe("SpaceTransfer", () => {
         [1234, 12500],
       );
     }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a bank CSV reaches the same checked lines through fit, upload and apply", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const transfer = yield* SpaceTransfer.SpaceTransfer;
+      const made = yield* act("rhea", [
+        {
+          do: "add",
+          kind: "accounts",
+          as: "bank",
+          with: { name: "Lake", opened_on: "2026-12-01" },
+        },
+        {
+          do: "add",
+          kind: "statements",
+          as: "dec",
+          with: {
+            account: "$bank",
+            starts: "2026-12-01",
+            ends: "2026-12-20",
+            opening: { minor: 10000, currency: "INR" },
+            closing: { minor: 11000, currency: "INR" },
+          },
+        },
+      ]);
+      const id = made.wrote.find((one) => one.as === "dec")!.id;
+      const source = {
+        _tag: "file" as const,
+        name: "lake.csv",
+        data: Buffer.from(
+          "Currency: INR\nDate,Description,Debit,Credit,Balance\n2026-12-01,Balance brought forward,,100.00,100.00\n2026-12-14,Oak,10.00,,90.00\n2026-12-15,Elm,,20.00,110.00",
+        ).toString("base64"),
+      };
+      const input = { orgId, space: "bank", kind: "bank_lines", source };
+      const check = yield* transfer.check(as("rhea"), input);
+      assert.strictEqual(check.rows, 2);
+      const fit = yield* transfer.fit(as("rhea"), { orgId, name: source.name, data: source.data });
+      assert.strictEqual(fit.best[0]?.kind, input.kind);
+      const again = {
+        ...input,
+        source: { _tag: "upload" as const, name: source.name, upload: check.upload! },
+        mapping: { ...check.mapping, same: { statement: id } },
+      };
+      const ready = yield* transfer.check(as("rhea"), again);
+      assert.isTrue(ready.ready, JSON.stringify(ready));
+      const result = yield* transfer.apply(as("rhea"), {
+        ...again,
+        mapping: ready.mapping,
+        requestId: nextReq(),
+        fingerprint: ready.fingerprint,
+      });
+      assert.strictEqual(result.added, 2);
+      yield* act("rhea", [{ do: "move", id, by: "confirm" }]);
+    }).pipe(Effect.provide(withDatabase("file"))),
+  );
+  it.effect("a normalized statement keeps its three decimal places after a comma override", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const bytes = Buffer.from(
+        "Currency: KWD\nOpening Balance: 100.000\nDate,Description,Debit,Credit,Balance\n2026-12-14,Oak,20.125,,79.875\n2026-12-15,Elm,5.125,,74.750",
+      );
+      const table = yield* readStatementTable(
+        bytes,
+        "INR",
+        undefined,
+        undefined,
+        () => Effect.undefined,
+      );
+      if (table._tag !== "table") return assert.fail(table._tag);
+      const source = {
+        _tag: "paste" as const,
+        text: table.csv,
+        numberColumns: "numberColumns" in table ? table.numberColumns : undefined,
+      };
+      const input = { orgId, space: "spending", kind: "expenses", source };
+      const transfer = yield* SpaceTransfer.SpaceTransfer;
+      const first = yield* transfer.check(as("rhea"), input);
+      assert.isUndefined(first.asks.decimalMark);
+      const mapping = {
+        ...first.mapping,
+        columns: first.mapping.columns.map((column) => (column === "notes" ? "what" : column)),
+        decimalMark: "," as const,
+      };
+      const checked = yield* transfer.check(as("rhea"), { ...input, mapping });
+      assert.isTrue(checked.ready, JSON.stringify(checked));
+      yield* transfer.apply(as("rhea"), {
+        ...input,
+        mapping,
+        requestId: nextReq(),
+        fingerprint: checked.fingerprint,
+      });
+      const store = yield* SpaceRecords.SpaceRecords;
+      const who = yield* store.who(orgId, { id: "rhea", owner: true });
+      const rows = (yield* store.list(orgId, who, { kind: "expenses" }))!.rows;
+      assert.sameMembers(
+        rows.map((row) => row.cells.amount),
+        [20125, 5125],
+      );
+    }).pipe(Effect.provide(withDatabase("file"))),
   );
 
   it.effect("a plain word such as Amount finds the one field that could hold it", () =>
