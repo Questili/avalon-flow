@@ -1,4 +1,11 @@
-import type { OrchestrationV2DomainEvent, ProjectId, RunId, ThreadId } from "@t3tools/contracts";
+import {
+  CommandId,
+  STORED_ID,
+  type OrchestrationV2DomainEvent,
+  type ProjectId,
+  type RunId,
+  type ThreadId,
+} from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -7,6 +14,8 @@ import type * as ThreadManagementService from "../../orchestration-v2/ThreadMana
 
 /** Times a silence observation window, not a chat run. */
 export const RUN_SILENCE_MS = 900_000;
+/** Hard silence ceiling so a stalled provider turn never holds chat locks or background slots forever. */
+export const MAX_SILENCE_MS = 2 * 3_600_000;
 
 const PROVIDER_EVENTS: ReadonlySet<OrchestrationV2DomainEvent["type"]> = new Set([
   "turn-item.updated",
@@ -53,6 +62,69 @@ export const waitWhileActive = Effect.fn("AvalonRunSilence.waitWhileActive")(fun
 });
 
 const QUIET_ASKS_MS = [900_000, 3_600_000] as const;
+const STOP_SETTLE_TIMEOUT_MS = 10_000;
+const STOP_RETRY_MS = 60_000;
+const MAX_STOP_ATTEMPTS = 3;
+
+const requestStopRun = (
+  threads: ThreadManagementService.ThreadManagementService["Service"],
+  input: { readonly projectId: ProjectId; readonly threadId: ThreadId; readonly runId: RunId },
+) =>
+  typeof threads.forceStopThread === "function"
+    ? threads.forceStopThread({ threadId: input.threadId, runId: input.runId }).pipe(
+        Effect.as(true),
+        Effect.catchCause(() => Effect.succeed(false)),
+      )
+    : typeof threads.interruptThread === "function"
+      ? threads
+          .interruptThread({
+            projectId: input.projectId,
+            threadId: input.threadId,
+            runId: input.runId,
+            commandId: CommandId.make(`${STORED_ID.base}silence:${input.runId}`),
+            reason: "Turn stayed silent past its limit.",
+          })
+          .pipe(
+            Effect.as(true),
+            Effect.catchCause(() => Effect.succeed(false)),
+          )
+      : Effect.succeed(false);
+
+const stopAndVerifySettled = Effect.fn("AvalonRunSilence.stopAndVerifySettled")(function* (
+  threads: ThreadManagementService.ThreadManagementService["Service"],
+  input: { readonly projectId: ProjectId; readonly threadId: ThreadId; readonly runId: RunId },
+  initialRunId: RunId,
+) {
+  let targetRunId = initialRunId;
+  for (let attempt = 0; attempt < MAX_STOP_ATTEMPTS; attempt++) {
+    const requested = yield* requestStopRun(threads, { ...input, runId: targetRunId });
+    const settled = yield* threads.waitForThread({
+      ...input,
+      timeoutMs: requested ? STOP_SETTLE_TIMEOUT_MS : 0,
+    });
+    if (!settled.timedOut) return settled;
+    const activeRunId = settled.run?.id;
+    if (activeRunId !== undefined && activeRunId !== targetRunId) {
+      targetRunId = activeRunId;
+      continue;
+    }
+    if (!requested) return undefined;
+  }
+  return undefined;
+});
+
+type WaitResult = Effect.Success<
+  ReturnType<ThreadManagementService.ThreadManagementService["Service"]["waitForThread"]>
+>;
+
+const normalizeStoppedSilence = (settled: WaitResult): WaitResult =>
+  settled.run?.status === "completed"
+    ? settled
+    : {
+        ...settled,
+        timedOut: true,
+        run: settled.run === null ? null : { ...settled.run, status: "failed" as const },
+      };
 
 export const waitAsking = Effect.fn("AvalonRunSilence.waitAsking")(function* <
   E,
@@ -66,29 +138,39 @@ export const waitAsking = Effect.fn("AvalonRunSilence.waitAsking")(function* <
   eachWindow: (quietSince: number | null) => Effect.Effect<void, E, R>,
   onQuiet: (ask: 1 | 2, since: number) => Effect.Effect<void, QuietError, QuietServices>,
   alreadyAsked = 0,
+  maxSilenceMs: number | null = MAX_SILENCE_MS,
 ) {
   let asked = alreadyAsked;
+  let stopping = false;
   while (true) {
     const threshold = QUIET_ASKS_MS[asked];
     const since = lastActivity();
     const quietAt = since + (threshold ?? QUIET_ASKS_MS[0]);
-    const stillQuiet = threshold === undefined && (yield* Clock.currentTimeMillis) >= quietAt;
+    const deadline = maxSilenceMs === null ? Infinity : since + maxSilenceMs;
+    const nowBefore = yield* Clock.currentTimeMillis;
+    const stillQuiet = threshold === undefined && nowBefore >= quietAt;
     yield* eachWindow(stillQuiet ? since : null);
+    const wakeAt = Math.min(stillQuiet ? Infinity : quietAt, deadline);
+    const timeoutMs = stopping
+      ? Math.min(RUN_SILENCE_MS, STOP_RETRY_MS)
+      : Math.max(0, Math.min(RUN_SILENCE_MS, wakeAt - (yield* Clock.currentTimeMillis)));
     const result = yield* threads.waitForThread({
       ...input,
-      timeoutMs: Math.max(
-        0,
-        Math.min(
-          RUN_SILENCE_MS,
-          (stillQuiet ? Infinity : quietAt) - (yield* Clock.currentTimeMillis),
-        ),
-      ),
+      timeoutMs,
     });
-    if (!result.timedOut) return result;
+    if (!result.timedOut) return stopping ? normalizeStoppedSilence(result) : result;
     const latest = lastActivity();
-    if (threshold !== undefined && (yield* Clock.currentTimeMillis) - latest >= threshold) {
+    const now = yield* Clock.currentTimeMillis;
+    if (threshold !== undefined && now - latest >= threshold) {
       yield* onQuiet(asked === 0 ? 1 : 2, latest);
       asked++;
+    }
+    if (maxSilenceMs !== null && now - latest >= maxSilenceMs) {
+      const settled = yield* stopAndVerifySettled(threads, input, result.run?.id ?? input.runId);
+      if (settled !== undefined) return normalizeStoppedSilence(settled);
+      stopping = true;
+    } else {
+      stopping = false;
     }
   }
 });

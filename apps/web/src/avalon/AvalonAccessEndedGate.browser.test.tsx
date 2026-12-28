@@ -39,10 +39,13 @@ vi.mock("./avalonClient", async () => {
   fixture.inbox = inbox;
   return { avalonClient: { inbox: () => inbox } };
 });
+const primaryState = vi.hoisted(() => ({ atom: undefined as unknown }));
 vi.mock("../state/primaryEnvironment", async () => {
   const { Atom } = await import("effect/reactivity");
   const { EnvironmentId } = await import("@t3tools/contracts");
-  return { primaryEnvironmentIdAtom: Atom.make(EnvironmentId.make("invented-host")) };
+  const atom = Atom.make<EnvironmentId | null>(EnvironmentId.make("invented-host"));
+  primaryState.atom = atom;
+  return { primaryEnvironmentIdAtom: atom };
 });
 vi.mock("./useAvalonHost", () => ({
   avalonCachedOrgs: (environmentId: EnvironmentId) =>
@@ -207,6 +210,32 @@ it("closes the owner's company in this tab once another tab of the browser signs
   expect(document.body.textContent).not.toContain("Harbourline");
   await vi.waitFor(() => expect(ended).toHaveBeenCalledTimes(1));
   expect(events).toEqual(["invented-host:sign_out", "left"]);
+});
+
+it("ignores primary sign-out storage events when no primary environment exists (hosted web)", async () => {
+  const primaryAtom = primaryState.atom as Atom.Writable<EnvironmentId | null>;
+  const previous = appAtomRegistry.get(primaryAtom);
+  appAtomRegistry.set(primaryAtom, null);
+  const ended = vi.fn();
+  try {
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <AvalonOwnerSessionGate onEnded={ended}>
+          <main>Hosted workspace stays mounted</main>
+        </AvalonOwnerSessionGate>
+      </AppAtomRegistryProvider>,
+    );
+    await expect.element(screen.getByText(/Hosted workspace stays mounted/)).toBeVisible();
+    await act(() =>
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: "t3code:avalon:signed-out-at", newValue: "1" }),
+      ),
+    );
+    await expect.element(screen.getByText(/Hosted workspace stays mounted/)).toBeVisible();
+    expect(ended).not.toHaveBeenCalled();
+  } finally {
+    appAtomRegistry.set(primaryAtom, previous);
+  }
 });
 
 it("asks the host when the owner's connection drops, and closes the company only if it says signed out", async () => {

@@ -53,7 +53,6 @@ import { leftOpen } from "../pulse/leftForCheckIn.ts";
 import { AvalonLevelGate } from "../lead/LevelGate.ts";
 import { cutLabel, RESCUE_PROMPT } from "./classify.ts";
 import { AvalonPresence } from "./AvalonPresence.ts";
-import * as ReplyBridge from "./AvalonReplyBridge.ts";
 import { laneFor } from "./replyLane.ts";
 import { markPrivate } from "../connections/privateTurn.ts";
 import { AvalonHostCare } from "../host/AvalonHostCare.ts";
@@ -1012,13 +1011,6 @@ it.effect.each([
           ? ["Ada finished this and sent no word on it."]
           : [],
     );
-    if (row.input === "check-in") {
-      assert.deepStrictEqual(
-        yield* sql`SELECT form FROM avalon_messages
-        WHERE org_id = ${orgId} AND source_wakeup_id = ${wakeupId} AND author_kind = 'agent' ORDER BY seq`,
-        [{ form: "brief" }],
-      );
-    }
     assert.lengthOf(fake.prompts, ["none", "failed", "skipped"].includes(row.ending) ? 0 : 1);
     if (owed) assert.match(fake.prompts[0]!, /is waiting on this.*avalon_send\.$/);
     else if (row.input === "final draft")
@@ -1093,7 +1085,7 @@ it.effect.each([
   "its page's own words",
   "its page's own words twice",
 ] as const)(
-  "a check-in told to post its page: text alone goes back once, then stands in with headings and Health counts it (%s)",
+  "a check-in told to post its page: text alone goes back once, then posts as written and Health counts it (%s)",
   (go) =>
     Effect.gen(function* () {
       const { bridge, orgId, wakeupId, complete, sql, posted, chatId, fake } = yield* setupSend({
@@ -1101,7 +1093,6 @@ it.effect.each([
         event: checkInEvent("checkin-afternoon"),
       });
       const text = "Clients: Orbit Dental went quiet.\n\nWork: two reviews wait.";
-      const headed = "## Clients\nOrbit Dental went quiet.\n\n## Work\ntwo reviews wait.";
       // As `AvalonChatService.visual` stages a turn's page for the reply it goes under.
       const page = sql`INSERT INTO avalon_turn_figures (org_id, figure_id, wakeup_id, agent_id, chat_id,
           kind, embed_json, client_message_id, attachment_id, created_at)
@@ -1177,7 +1168,7 @@ it.effect.each([
             ? `${pageLine}\n\n${text}`
             : go === "its page on the second go"
               ? `${pageLine}\n\n${takeaway}`
-              : headed,
+              : text,
         ],
       );
       assert.lengthOf(fake.prompts, 0);
@@ -1241,10 +1232,9 @@ it.effect.each([
     }
     yield* sent;
     yield* complete;
-    // Drawn under the app's own greeting, as every morning check-in is.
     assert.deepStrictEqual(
       (yield* posted).map((post) => post.body),
-      [`## Today\n\n${line}`],
+      [line],
     );
     assert.deepStrictEqual(
       yield* sql`SELECT silent FROM avalon_messages WHERE org_id = ${orgId}
@@ -1307,7 +1297,7 @@ it.effect.each(["nothing more", "an answer"] as const)(
       assert.deepStrictEqual(
         (yield* posted).map((post) => post.body),
         [
-          "## Clients\nOrbit Dental went quiet.\n\n## Work\ntwo reviews wait.",
+          "Clients: Orbit Dental went quiet.\n\nWork: two reviews wait.",
           ...(after === "an answer" ? [answer] : []),
         ],
       );
@@ -1922,9 +1912,9 @@ it.effect("a morning send makes the page, tells only named facts, and leaves tex
     fake.items = [text("final", 2, "## Coming up\n\nA call at 11:00.", runId)];
     yield* complete;
     assert.deepStrictEqual(
-      yield* sql`SELECT body, form, source_wakeup_id AS wakeup FROM avalon_messages
+      yield* sql`SELECT body, source_wakeup_id AS wakeup FROM avalon_messages
         WHERE chat_id = ${chatId} AND author_kind = 'agent' ORDER BY seq`,
-      [{ body: "## Needs you\n\nLoading slot is overdue.", form: "brief", wakeup: wakeupId }],
+      [{ body: "## Needs you\n\nLoading slot is overdue.", wakeup: wakeupId }],
     );
     assert.isTrue("sent" in sent);
     assert.deepStrictEqual(
@@ -2534,8 +2524,4 @@ describe("T3's secret request in a company chat", () => {
       assert.deepStrictEqual(removedSecrets, ["secret-1"]);
     }).pipe(Effect.provide(layer)),
   );
-});
-
-it("the quiet line names no time of day, since the brief's greeting follows the reader's clock", () => {
-  assert.notMatch(ReplyBridge.QUIET_PAGE, /morning|evening|afternoon|tonight/i);
 });

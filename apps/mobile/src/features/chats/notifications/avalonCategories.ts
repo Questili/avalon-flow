@@ -66,8 +66,8 @@ export const AVALON_ANDROID_CHANNELS = {
     description: msg("Questions and decisions waiting on you"),
   },
   "kin.briefs": {
-    name: msg("Briefs"),
-    description: msg("Morning briefs, check-ins and summaries"),
+    name: msg("Check-ins"),
+    description: msg("Morning, evening and weekly check-ins"),
   },
   "kin.account": { name: msg("Devices and security"), description: msg("A new device") },
   "kin.quiet": {

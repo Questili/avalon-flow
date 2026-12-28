@@ -132,6 +132,11 @@ describe("the company stop switch", () => {
     expect(avalonStopReason("x".repeat(300)).reason).toHaveLength(200);
   });
 
+  it("explains that messages wait until resume rather than expiring after a day", () => {
+    expect(AVALON_STOP.ask.detail).not.toContain("Messages wait up to a day");
+    expect(AVALON_STOP.ask.detail).toContain("Messages and reminders wait until you resume");
+  });
+
   it("tells everyone in a chat that agents are stopped, and owners where to resume", () => {
     expect(avalonStopChatLine(running, true)).toBeNull();
     expect(avalonStopChatLine(null, false)).toBeNull();

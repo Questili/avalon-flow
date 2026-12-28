@@ -153,6 +153,14 @@ describe("avalonTeamView", () => {
     });
     // An unopened link is still a way in, so it can be taken away.
     expect(avalonTeammateActions(noAccess!)).toMatchObject({ remove: true });
+    // A teammate who signed out of all devices (no unopened link, not yet removed) can still be offboarded.
+    const [, , signedOut] = avalonTeamView(
+      { ...list, invites: [], removed: [] },
+      AVALON_TEAM_NO_EDITS,
+      owner,
+    );
+    expect(signedOut).toMatchObject({ state: "no_access", removed: false, inviteId: null });
+    expect(avalonTeammateActions(signedOut!)).toMatchObject({ cancel: null, remove: true });
     // Already removed, the link out is ended by cancelling it, never by removing them again.
     const [, , , removed] = avalonTeamView(
       { ...list, removed: [{ personId: tomas, access: "member" }] },
@@ -785,8 +793,35 @@ describe("createAvalonTeamActions", () => {
     // Tomas has no access; Mira, who has joined, and the owner are never a namesake to bring back.
     expect(avalonRemovedNamesake(list, " tomas ")?.personId).toBe(tomas);
     expect(avalonRemovedNamesake(list, "Mira")).toBeNull();
-    // Someone else named Tomas joins: both rows and the picker line read apart by handle.
+    // When `removed` is provided, only actually removed people match — never a signed-out namesake.
     const other = AvalonPersonId.make("tomas-2");
+    expect(
+      avalonRemovedNamesake(
+        {
+          ...list,
+          people: [...list.people, { ...person(other, "Tomas"), handle: "tomas-2" }],
+          joined: [mira],
+          removed: [{ personId: other, access: "member" }],
+        },
+        "Tomas",
+      )?.personId,
+    ).toBe(other);
+    // When two removed people share a name, return null so the UI never brings back the wrong one.
+    expect(
+      avalonRemovedNamesake(
+        {
+          ...list,
+          people: [...list.people, { ...person(other, "Tomas"), handle: "tomas-2" }],
+          joined: [mira],
+          removed: [
+            { personId: tomas, access: "member" },
+            { personId: other, access: "member" },
+          ],
+        },
+        "Tomas",
+      ),
+    ).toBeNull();
+    // Someone else named Tomas joins: both rows and the picker line read apart by handle.
     const both = {
       ...list,
       people: [...list.people, person(other, "Tomas")],

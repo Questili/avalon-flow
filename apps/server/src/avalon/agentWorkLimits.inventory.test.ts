@@ -93,11 +93,16 @@ const exceptions: Readonly<Record<string, string>> = {
   "lead/refusalLoop.ts": "AVALON_MAX_CONSECUTIVE_REFUSALS",
   "lead/routeCard.ts": "LABEL_MAX",
   "lead/routines.ts": "ROUTINE_MAX_LINES LINE_MAX TEXT_MAX",
+  // A stalled provider turn's silence ceiling and the tries to stop it: they free the chat's lock
+  // and background slot. A run that keeps reporting is never cut.
+  "lead/runSilence.ts": "MAX_SILENCE_MS MAX_STOP_ATTEMPTS",
   "lead/seat.ts": "PEOPLE_CAP LISTED_CAP",
   "lead/sessionCarry.ts": "FORK_MAX_CONTEXT_TOKENS FINGERPRINT_ROWS_LIMIT SESSION_HISTORY_LIMIT",
   "lead/sessionChanges.ts": "CHANGE_ROWS_LIMIT CHAT_CURSOR_LIMIT",
   "lead/startedSection.ts": "TASKS_CAP HANDOFFS_CAP",
   "lead/toolCatalog.ts": "SUMMARY_MAX_CHARS",
+  // The page-drawing child's output buffer, sized from the turn's picture allowance: host memory.
+  "lead/turn/pdfPageImages.ts": "MAX_WORKER_STDOUT_BYTES",
   "lead/turn/shellOutsideRead.ts": "MAX_NESTED_SHELLS",
   "mcp/AvalonToolGate.ts": "TASK_LIMIT_REFUSAL",
   // Server-survival bounds on outside media fetching and caching, a per-viewer queue (never a
@@ -110,6 +115,8 @@ const exceptions: Readonly<Record<string, string>> = {
   "memory/MemoryChanges.ts": "PREVIEW_MAX",
   "memory/decisions.ts": "TITLE_MAX",
   "open/AvalonOpen.ts": "ROW_CAP",
+  // The unauthenticated invite accept: tries per address and the addresses remembered, not agent work.
+  "people/http.ts": "ACCEPT_RATE_MAX_ATTEMPTS ACCEPT_RATE_MAX_KEYS",
   "people/leaver.ts": "LABEL_MAX",
   "persistence/migrations/K210_PartnerReimbursements.ts": "MAX_FIELDS",
   "pulse/AvalonPulse.ts": "READ_CAP",

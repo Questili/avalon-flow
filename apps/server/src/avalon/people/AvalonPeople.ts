@@ -514,15 +514,22 @@ export const make = Effect.gen(function* () {
     displayName: string,
     handle: string,
   ) {
-    const [match] = yield* sql<{ displayName: string; removedAt: number }>`SELECT
+    const matches = yield* sql<{ displayName: string; removedAt: number }>`SELECT
         display_name AS "displayName", removed_at AS "removedAt" FROM avalon_people
       WHERE org_id = ${orgId} AND removed_at IS NOT NULL
         AND (lower(trim(display_name)) = ${displayName.trim().toLowerCase()}
           OR lower(handle) = ${handle.toLowerCase()})
-      ORDER BY removed_at DESC, person_id LIMIT 1`.pipe(
+      ORDER BY removed_at DESC, person_id LIMIT 2`.pipe(
       Effect.mapError(toPersistenceSqlError("AvalonPeople.notRemoved")),
     );
+    const match = matches[0];
     if (match === undefined) return;
+    if (matches.length > 1) {
+      return yield* new AvalonChatError({
+        reason: "conflict",
+        message: `More than one removed teammate matches ${match.displayName}. Open their row in Team to make a new link for the right person, or choose someone else.`,
+      });
+    }
     const zone = yield* ownerZone(orgId).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.mapError(toPersistenceSqlError("AvalonPeople.notRemoved")),

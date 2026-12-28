@@ -15,7 +15,7 @@ import {
   AvalonSessions,
   type AvalonShell,
 } from "../session.ts";
-import { shellOutsideRead, webHost } from "../shellOutsideRead.ts";
+import { pureCurlFetchUrl, shellOutsideRead, webHost } from "../shellOutsideRead.ts";
 import { AvalonUnfencedLaunch } from "../../../fence/scope.ts";
 import type { AvalonProvider } from "./provider.ts";
 
@@ -338,31 +338,46 @@ type Answers = {
 const avalonApprovals = (
   client: Client,
   planFor: (nativeThreadId: string) => AvalonSessionPlan | undefined,
+  onApprovedFetch?: (nativeThreadId: string, itemId: string) => void,
 ): Answers => {
   const admit = (
     nativeThreadId: string,
     attempted: string,
     command?: string | ReadonlyArray<string> | null,
+    itemId?: string,
   ) => {
     const plan = planFor(nativeThreadId);
     if (plan === undefined) return Effect.undefined;
-    return plan.refusal.pipe(
-      Effect.flatMap((reason) => {
-        if (reason !== undefined) return Effect.succeed(reason);
-        const read = shellOutsideRead(command);
-        return read === undefined ? Effect.undefined : plan.webRead(read.host);
-      }),
+    const pureFetchUrl = pureCurlFetchUrl(command);
+    const decision =
+      pureFetchUrl !== undefined
+        ? plan.providerWebFetch(pureFetchUrl, { exactSpelling: true }).pipe(
+            Effect.tap((outcome) =>
+              outcome.refusal === undefined && itemId !== undefined
+                ? Effect.sync(() => onApprovedFetch?.(nativeThreadId, itemId))
+                : Effect.void,
+            ),
+            Effect.map((outcome) => outcome.refusal),
+          )
+        : plan.refusal.pipe(
+            Effect.flatMap((reason) => {
+              if (reason !== undefined) return Effect.succeed(reason);
+              const read = shellOutsideRead(command);
+              return read === undefined ? Effect.undefined : plan.webRead(read.host);
+            }),
+          );
+    return decision.pipe(
       Effect.tap((why) =>
         why === undefined ? Effect.void : (plan.recordRefusal?.(attempted, why) ?? Effect.void),
       ),
     );
   };
   const decided = (
-    asked: { readonly threadId: string; readonly turnId: string },
+    asked: { readonly threadId: string; readonly turnId: string; readonly itemId?: string },
     attempted: string,
     command?: string | null,
   ) =>
-    admit(asked.threadId, attempted, command).pipe(
+    admit(asked.threadId, attempted, command, asked.itemId).pipe(
       Effect.tap((why) => (why === undefined ? Effect.void : told(asked, why))),
     );
   const told = (asked: { readonly threadId: string; readonly turnId: string }, why: string) =>
@@ -468,6 +483,8 @@ const install = <E, R>(base: Layer.Layer<CodexAdapter.CodexAppServerClientFactor
           });
           const seats = new Map<string, AvalonSessionPlan>();
           const starting = new Map<ThreadId, AvalonSessionPlan>();
+          const approvedFetches = new Set<string>();
+          const fetchKey = (threadId: string, itemId: string) => `${threadId}\0${itemId}`;
           yield* client.handleServerNotification("thread/started", ({ thread }) =>
             Effect.sync(() => {
               const parent = thread.parentThreadId ? seats.get(thread.parentThreadId) : undefined;
@@ -484,6 +501,13 @@ const install = <E, R>(base: Layer.Layer<CodexAdapter.CodexAppServerClientFactor
                 method === "item/completed" &&
                 (item.status === "completed" || item.status === "failed")
               ) {
+                const approvedFetch = approvedFetches.delete(fetchKey(threadId, item.id));
+                if (approvedFetch && item.status === "completed") {
+                  const output = item.aggregatedOutput;
+                  return typeof output === "string" && output !== ""
+                    ? plan.recordWebLinks({ texts: [output] })
+                    : Effect.void;
+                }
                 const read = shellOutsideRead(item.command);
                 return read === undefined
                   ? Effect.void
@@ -491,11 +515,15 @@ const install = <E, R>(base: Layer.Layer<CodexAdapter.CodexAppServerClientFactor
               }
               if (item.type !== "webSearch") return Effect.void;
               const action = item.action;
-              const host =
+              const pageUrl =
                 action?.type === "openPage" || action?.type === "findInPage"
-                  ? webHost(action.url)
+                  ? action.url
                   : undefined;
-              return plan.webRead(host).pipe(Effect.asVoid);
+              const host = webHost(pageUrl);
+              const mark = plan.webRead(host).pipe(Effect.asVoid);
+              return method === "item/completed" && typeof pageUrl === "string"
+                ? mark.pipe(Effect.andThen(plan.recordWebLinks({ urls: [pageUrl] })))
+                : mark;
             });
           const t3Thread = (params: Params) => {
             const settings = params.config as Readonly<Record<string, unknown>> | null | undefined;
@@ -545,7 +573,11 @@ const install = <E, R>(base: Layer.Layer<CodexAdapter.CodexAppServerClientFactor
           });
           const asked = answering(
             client,
-            avalonApprovals(client, (native) => seats.get(native)),
+            avalonApprovals(
+              client,
+              (native) => seats.get(native),
+              (native, itemId) => void approvedFetches.add(fetchKey(native, itemId)),
+            ),
             (native) => seats.has(native),
           );
           return rewriting(

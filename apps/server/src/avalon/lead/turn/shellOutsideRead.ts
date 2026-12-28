@@ -518,3 +518,121 @@ export function shellOutsideRead(
     ? scanShell(command, MAX_NESTED_SHELLS)
     : readFrom(command, MAX_NESTED_SHELLS);
 }
+
+const PURE_CURL_LONG_FLAGS = new Set([
+  "--silent",
+  "--show-error",
+  "--fail",
+  "--fail-with-body",
+  "--compressed",
+  "--head",
+  "--include",
+  "--globoff",
+  "--no-progress-meter",
+  "--no-buffer",
+  "--ipv4",
+  "--ipv6",
+]);
+const PURE_CURL_SHORT_FLAGS = "sSfIigN46";
+const PURE_CURL_NUMERIC_FLAGS = new Set(["--max-time", "--connect-timeout", "--max-filesize"]);
+const POSITIVE_NUMBER = /^\d+(?:\.\d+)?$/;
+
+const hasDynamicShellSyntax = (rawWord: string) => {
+  if (rawWord === "*") return true;
+  if (singleQuotedShellScript(rawWord) !== undefined) return false;
+  return doubleQuotedShellSubstitutions(rawWord).next().done === false || /[$`*?[\]]/.test(rawWord);
+};
+
+function parsePureCurlWords(words: ReadonlyArray<string>, nested: number): string | undefined {
+  const first = words[0];
+  if (first === undefined) return undefined;
+  const program = executable(first);
+  const args = words.slice(1);
+  if (nested > 0 && isShellCommand(program)) {
+    const flag = args.findIndex(isShellCommandFlag);
+    if (flag !== 0) return undefined;
+    const scriptIndex = args[flag + 1] === "--" ? flag + 2 : flag + 1;
+    if (scriptIndex !== args.length - 1) return undefined;
+    const script = args[scriptIndex];
+    return script === undefined ? undefined : parsePureCurlScript(script, nested - 1);
+  }
+  if (program !== "curl") return undefined;
+  let options = true;
+  let url: string | undefined;
+  const takeUrl = (candidate: string | undefined): boolean => {
+    if (candidate === undefined || url !== undefined) return false;
+    if (!/^https?:\/\//i.test(candidate)) return false;
+    const { host, local } = fetchTarget(candidate);
+    if (local || host === undefined) return false;
+    url = candidate;
+    return true;
+  };
+  for (let i = 0; i < args.length; i++) {
+    const word = args[i]!;
+    if (!options || !word.startsWith("-")) {
+      if (!takeUrl(word)) return undefined;
+      continue;
+    }
+    if (word === "--") {
+      options = false;
+      continue;
+    }
+    if (word.startsWith("--")) {
+      const equals = word.indexOf("=");
+      const flag = equals < 0 ? word : word.slice(0, equals);
+      if (PURE_CURL_LONG_FLAGS.has(flag)) {
+        if (equals >= 0) return undefined;
+        continue;
+      }
+      if (flag === "--url") {
+        const value = equals < 0 ? args[++i] : word.slice(equals + 1);
+        if (!takeUrl(value)) return undefined;
+        continue;
+      }
+      if (PURE_CURL_NUMERIC_FLAGS.has(flag)) {
+        const value = equals < 0 ? args[++i] : word.slice(equals + 1);
+        if (value === undefined || !POSITIVE_NUMBER.test(value)) return undefined;
+        continue;
+      }
+      return undefined;
+    }
+    if (word === "-") return undefined;
+    for (let j = 1; j < word.length; j++) {
+      const flag = word[j]!;
+      if (flag === "m") {
+        const value = word.slice(j + 1) || args[++i];
+        if (value === undefined || !POSITIVE_NUMBER.test(value)) return undefined;
+        break;
+      }
+      if (!PURE_CURL_SHORT_FLAGS.includes(flag)) return undefined;
+    }
+  }
+  return url;
+}
+
+function parsePureCurlScript(command: string, nested: number): string | undefined {
+  const words: Array<string> = [];
+  for (const [raw] of shellCommandWords(command)) {
+    if (raw === "\\\n") continue;
+    if (isShellCommandBreak(raw) || /^\d*(?:>>?|<)/.test(raw)) return undefined;
+    if (words.length === 0 && /^[a-z_][a-z0-9_]*=/i.test(raw)) return undefined;
+    const single = singleQuotedShellScript(raw);
+    if (single === undefined && hasDynamicShellSyntax(raw)) return undefined;
+    words.push(single ?? unquoteShellWord(raw));
+  }
+  return parsePureCurlWords(words, nested);
+}
+
+/**
+ * Classifies a shell command as a pure read-only `curl` fetch of one public HTTP(S) URL by strict
+ * allow-list: single simple command (or single `sh -c`/`bash -lc` wrapper), read-only GET/HEAD
+ * flags only, no headers/body/upload/output/cookies/redirects/pipes/env/substitutions.
+ */
+export function pureCurlFetchUrl(
+  command: string | ReadonlyArray<string> | null | undefined,
+): string | undefined {
+  if (command == null) return undefined;
+  return typeof command === "string"
+    ? parsePureCurlScript(command, 1)
+    : parsePureCurlWords(command, 1);
+}

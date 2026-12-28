@@ -2984,3 +2984,31 @@ it.effect.each([false, true])(
       ]);
     }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
 );
+
+it.effect("pausing an agent prevents new messages from steering into its running turn", () =>
+  Effect.gen(function* () {
+    yield* seed();
+    const queue = yield* AvalonEventQueue.AvalonEventQueue;
+    const sql = yield* SqlClient.SqlClient;
+    yield* stored("first-ask", "chat-lead-a");
+    yield* queue.enqueue(yield* event("first-ask", "chat.message"));
+    yield* TestClock.adjust("2 seconds");
+    const active = input("paused-steer");
+    yield* Effect.scoped(queue.claim(active));
+    yield* sql`UPDATE avalon_wakeups SET run_id = 'run-paused' WHERE wakeup_id = 'paused-steer'`;
+
+    // Pause the agent while its turn is still running, then enqueue a new message from the owner.
+    yield* sql`UPDATE avalon_agents SET paused_at = 1000 WHERE org_id = 'a' AND agent_id = 'lead-a'`;
+    yield* stored("while-paused", "chat-lead-a");
+    yield* queue.enqueue(yield* event("while-paused", "chat.message"));
+    assert.deepStrictEqual(yield* queue.steer(active), []);
+
+    // Once resumed (paused_at cleared), the queued message can steer into the running turn.
+    yield* sql`UPDATE avalon_agents SET paused_at = NULL WHERE org_id = 'a' AND agent_id = 'lead-a'`;
+    const steered = yield* queue.steer(active);
+    assert.deepStrictEqual(
+      steered.map((entry) => entry.eventId),
+      ["while-paused"],
+    );
+  }).pipe(Effect.provide(layer)),
+);

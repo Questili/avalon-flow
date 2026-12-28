@@ -13,6 +13,7 @@ import {
   STORED_ID,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -21,6 +22,7 @@ import { resolveAttachmentPath } from "../../../attachmentStore.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as DocumentText from "../../../provider/DocumentText.ts";
 import * as AvalonAttachmentStore from "../../chat/AvalonAttachmentStore.ts";
+import { billPhotoPreviewPath } from "../../bills/billPhotoForModel.ts";
 import { pdf } from "../../work/statements/statementPdf.testkit.ts";
 import { APPLICATION_NOTES } from "../instructions.ts";
 import { changeNoteLine } from "../LeadPrompt.ts";
@@ -31,7 +33,7 @@ import {
   pageImageId,
   TURN_TEXT_CHARS,
 } from "./content.ts";
-import { PDF_PAGE_IMAGES } from "./pdfPageImages.ts";
+import { PDF_PAGE_IMAGES, renderPdfPages } from "./pdfPageImages.ts";
 
 const decodeEvent = Schema.decodeUnknownSync(AvalonEvent);
 const file = (id: string, name: string, mimeType: string, sizeBytes = 1): ChatAttachment => ({
@@ -762,3 +764,84 @@ it("a bills turn queued before photos were prepared up front still prepares its 
     [true, "legacy", "legacy", false],
   );
 });
+
+it.effect(
+  "skips an oversized image without dropping older PDFs or smaller attachments in the same turn",
+  () =>
+    Effect.gen(function* () {
+      const olderPdf = file(
+        `${STORED_ID.attachmentDash}older-contract-pdf`,
+        "OlderContract.pdf",
+        "application/pdf",
+      );
+      const smallPng = yield* Effect.promise(() => createCanvas(20, 20).encode("png"));
+      const smallPhoto: ChatAttachment = {
+        type: "image",
+        id: `${STORED_ID.attachmentDash}small-photo`,
+        name: "Small.png",
+        mimeType: "image/png",
+        sizeBytes: smallPng.byteLength,
+      };
+      const hugePhoto: ChatAttachment = {
+        type: "image",
+        id: `${STORED_ID.attachmentDash}huge-photo`,
+        name: "Huge.jpg",
+        mimeType: "image/jpeg",
+        sizeBytes: PDF_PAGE_IMAGES.bytesPerTurn + 1024,
+      };
+      const dir = yield* stored([
+        [olderPdf, pdf([[[{ x: 72, text: "Annual lease terms: 40 hours a month" }]]])],
+        [smallPhoto, smallPng],
+        [hugePhoto, smallPng],
+      ]);
+      // Pre-populate an oversized cached chat preview so billPhotoForModel returns a >20 MiB image.
+      const fs = yield* FileSystem.FileSystem;
+      const hugePreview = billPhotoPreviewPath(dir, hugePhoto.id, "chat")!;
+      yield* fs.writeFile(hugePreview, new Uint8Array(PDF_PAGE_IMAGES.bytesPerTurn + 1024));
+      const prepared = yield* (yield* AvalonTurnContent).prepare({
+        text: "Review these",
+        attachments: [olderPdf, smallPhoto, hugePhoto],
+      });
+      assert.include(prepared.text, "Annual lease terms");
+      assert.include(prepared.text, "1 of the attached files isn't shown");
+      assert.isTrue(
+        prepared.attachments.some((a) => a.name.startsWith("OlderContract.pdf, page 1")),
+      );
+      assert.isTrue(prepared.attachments.some((a) => a.name === "Small.png"));
+      assert.isFalse(prepared.attachments.some((a) => a.name === "Huge.jpg"));
+    }).pipe(Effect.provide(layer("avalon-turn-content-oversized-"))),
+);
+
+it.effect(
+  "renders PDF page images concurrently without temp-file races and respects renderPdfPages timeout",
+  () =>
+    Effect.gen(function* () {
+      const doc = file(`${STORED_ID.attachmentDash}race-pdf`, "Race.pdf", "application/pdf");
+      const pdfBytes = scanned();
+      yield* stored([[doc, pdfBytes]]);
+      const content = yield* AvalonTurnContent;
+      const results = yield* Effect.all(
+        [
+          content.prepare({ text: "Turn 1", attachments: [doc] }),
+          content.prepare({ text: "Turn 2", attachments: [doc] }),
+          content.prepare({ text: "Turn 3", attachments: [doc] }),
+        ],
+        { concurrency: "unbounded" },
+      );
+      for (const result of results) {
+        assert.lengthOf(result.attachments, 1);
+        assert.strictEqual(result.attachments[0]?.id, pageImageId(doc.id, 1));
+      }
+      // A zero/expired timeout terminates the worker process and leaves the budget intact.
+      const budget = { pages: 5, bytes: 1024 * 1024 };
+      const timedOut = yield* renderPdfPages(pdfBytes, budget, { timeoutMs: 1 });
+      assert.isUndefined(timedOut);
+      assert.deepStrictEqual(budget, { pages: 5, bytes: 1024 * 1024 });
+
+      // Interrupting a turn cleanly terminates the worker process without consuming budget.
+      const interruptedBudget = { pages: 5, bytes: 1024 * 1024 };
+      const fiber = yield* renderPdfPages(pdfBytes, interruptedBudget).pipe(Effect.forkChild);
+      yield* Fiber.interrupt(fiber);
+      assert.deepStrictEqual(interruptedBudget, { pages: 5, bytes: 1024 * 1024 });
+    }).pipe(Effect.provide(layer("avalon-turn-content-pdf-race-"))),
+);

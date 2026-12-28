@@ -45,7 +45,7 @@ VARIABLES
   where,
   act,         \* the catalogue button it carries: "none", "prot" (which bill to keep), "mail" (a company
                \* mail out), "ord" (an ordinary Space change), "old" (a legacy plan)
-  about,       \* the record it is about (replacement is per asker and about)
+  about,       \* the record it is about (replacement is per asker, recipient and about)
   shown,       \* the record revision prepare sealed onto the card
   old,         \* only in tap-old-revision: a device still shows the card as it was before a revision
   key,         \* the request it was made for (a retry of that request is the same ask)
@@ -114,10 +114,11 @@ Tells(b) == asker[b] # Own \/ Broken = "own-card-wakes"
 
 (* AvalonAsks.open, in the asking tool's own transaction: the record, its card in the person's own
    chat (and a contentless line by reference in the asking chat), its sealed plan, its ring, and
-   the replacement of the asker's open ask about the same record. *)
+   the replacement of the asker's open ask to the same recipient about the same record. *)
 Open(a, k, ag, p, w, x, ab, q) ==
   LET same == {b \in Slots : b # a /\ st[b] = "open" /\ version[b] = "v1"
-                              /\ asker[b] = ag /\ about[b] = ab}
+                              /\ asker[b] = ag /\ about[b] = ab
+                              /\ (person[b] = p \/ Broken = "replace-across-people")}
       gone == IF Broken = "replace-two-steps" THEN {} ELSE same
       later == IF Broken = "replace-two-steps" THEN {<<"rp", b>> : b \in same} ELSE {}
   IN
@@ -567,12 +568,16 @@ Bounded == \A a \in Slots : runs[a] <= 2 /\ ends[a] <= 2 /\ told[a] <= 2 /\ ring
 ------------------------------------------------------------------------------------------------
 \* Rules, in the owner's words in view.ts.
 
-\* One record per request, and never two open asks from one asker about one record.
+\* One record per request, and never two open asks from one asker to one recipient about one record.
 OneRecord ==
   /\ \A a, b \in Slots : (a # b /\ st[a] # "none" /\ st[b] # "none") => key[a] # key[b]
   /\ \A a, b \in Slots :
        (a # b /\ st[a] = "open" /\ st[b] = "open" /\ version[a] = "v1" /\ version[b] = "v1")
-         => ~(asker[a] = asker[b] /\ about[a] = about[b])
+         => ~(asker[a] = asker[b] /\ person[a] = person[b] /\ about[a] = about[b])
+  \* Check the replacement before Forget erases either card's recipient and subject.
+  /\ \A a \in Slots : st[a] = "replaced" /\ ~obDone[a] =>
+       \E b \in Slots : b > a /\ st[b] # "none"
+                       /\ (obDone[b] \/ (asker[a] = asker[b] /\ person[a] = person[b] /\ about[a] = about[b]))
 
 AtMostOneRun == \A a \in Slots : runs[a] <= 1
 

@@ -1,3 +1,4 @@
+import { STORED_ID } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import { mSource } from "gt-i18n";
 
@@ -16,6 +17,7 @@ import {
 } from "./avalonDevice.ts";
 
 const rhea = { orgId: "org-ambermill", personId: "person-rhea" };
+const defaultBootstrap = { orgId: STORED_ID.defaultOrg, personId: STORED_ID.defaultOwner };
 const held = (
   environmentId: string,
   overrides: Partial<AvalonHeldComputer> = {},
@@ -24,18 +26,19 @@ const held = (
   label: "Rhea's laptop",
   identity: rhea,
   answering: false,
+  origins: ["https://rhea-laptop.tail1234.ts.net"],
   ...overrides,
 });
 
 describe("avalonReplacedComputers", () => {
-  it("forgets an old pairing only while a newer one of the same Avalon answers", () => {
+  it("forgets an old pairing only while a newer one of the same verified Avalon host answers", () => {
     const cases: ReadonlyArray<{
       readonly name: string;
       readonly held: ReadonlyArray<AvalonHeldComputer>;
       readonly replaced: ReadonlyArray<string>;
     }> = [
       {
-        name: "two old copies beside the one answering",
+        name: "two old copies beside the one answering on the same verified origin",
         held: [held("old-1"), held("live", { answering: true }), held("old-2")],
         replaced: ["old-1", "old-2"],
       },
@@ -74,6 +77,84 @@ describe("avalonReplacedComputers", () => {
       {
         name: "an old one that never said who it is",
         held: [held("old", { identity: null }), held("live", { answering: true })],
+        replaced: [],
+      },
+      {
+        name: "two hosts sharing kin-default and identical computer labels on distinct URLs",
+        held: [
+          held("offline-host", {
+            label: "MacBook Pro",
+            identity: defaultBootstrap,
+            origins: ["https://home-mac.tail1234.ts.net"],
+          }),
+          held("online-host", {
+            label: "MacBook Pro",
+            identity: defaultBootstrap,
+            answering: true,
+            origins: ["https://work-mac.tail1234.ts.net"],
+          }),
+        ],
+        replaced: [],
+      },
+      {
+        name: "two hosts sharing kin-default and identical computer labels with unverified origins",
+        held: [
+          held("offline-relay", {
+            label: "MacBook Pro",
+            identity: defaultBootstrap,
+            origins: [],
+          }),
+          held("online-relay", {
+            label: "MacBook Pro",
+            identity: defaultBootstrap,
+            answering: true,
+            origins: [],
+          }),
+        ],
+        replaced: [],
+      },
+      {
+        name: "two hosts sharing kin-default and identical computer labels on plain HTTP LAN IPs",
+        held: [
+          held("home-lan", {
+            label: "MacBook Pro",
+            identity: defaultBootstrap,
+            origins: ["http://192.168.1.20:3773"],
+          }),
+          held("office-lan", {
+            label: "MacBook Pro",
+            identity: defaultBootstrap,
+            answering: true,
+            origins: ["http://192.168.1.20:3773"],
+          }),
+        ],
+        replaced: [],
+      },
+      {
+        name: "re-paired kin-default host answering at the same verified HTTPS origin",
+        held: [
+          held("old-pairing", {
+            label: "MacBook Pro",
+            identity: defaultBootstrap,
+            origins: ["https://studio.tail1234.ts.net"],
+          }),
+          held("new-pairing", {
+            label: "MacBook Pro",
+            identity: defaultBootstrap,
+            answering: true,
+            origins: ["https://studio.tail1234.ts.net"],
+          }),
+        ],
+        replaced: ["old-pairing"],
+      },
+      {
+        name: "custom org on distinct URLs or missing origins is never auto-forgotten",
+        held: [
+          held("other-url", { origins: ["https://second-host.tail1234.ts.net"] }),
+          held("no-origin", { origins: undefined }),
+          held("loopback", { origins: ["http://127.0.0.1:3773"] }),
+          held("live", { answering: true }),
+        ],
         replaced: [],
       },
     ];

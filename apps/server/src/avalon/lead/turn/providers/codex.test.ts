@@ -24,6 +24,8 @@ import * as CodexAdapter from "../../../../orchestration-v2/Adapters/CodexAdapte
 import { fixtureWork } from "../conformance.testkit.ts";
 import * as Codex from "./codex.ts";
 import { avalonInstructions } from "../session.ts";
+import { PAGE_NOT_GIVEN } from "../../../sales/text.ts";
+import { markOutside } from "../../OutsideContent.ts";
 import { ownerOnlyWakeup, wakeupRun } from "../../Audience.testkit.ts";
 import { SESSION_REFUSAL } from "../../Audience.ts";
 import { AvalonAgentSessionPolicy } from "../../sessionPolicy.ts";
@@ -809,6 +811,197 @@ it.effect(
         ServerConfig.layerTest(process.cwd(), { prefix: "avalon-codex-fork-" }).pipe(
           Layer.provideMerge(NodeServices.layer),
         ),
+      ),
+    ),
+);
+
+it.effect(
+  "Codex multi-step web browsing allows follow-up pure curl to links returned earlier in the turn while refusing unseen URLs, non-pure curl, and curl after non-web outside reads",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const orgId = AvalonOrgId.make("org-codex-browse");
+      const agentId = AvalonAgentId.make("tech");
+      yield* ownerOnlyWakeup({ orgId, agentId, wakeupId: "wake-browse" });
+      yield* sql`UPDATE avalon_wakeups SET status = 'running', thread_id = ${`${STORED_ID.prefix}tech`},
+        audience = 'owner_only', run_id = 'run-browse' WHERE wakeup_id = 'wake-browse'`;
+      yield* wakeupRun({
+        threadId: `${STORED_ID.prefix}tech`,
+        runId: "run-browse",
+        ordinal: 1,
+        wakeupId: "wake-browse",
+        status: "running",
+      });
+
+      const sent: Array<Sent> = [];
+      const answers = new Map<string, (payload: unknown) => Effect.Effect<unknown>>();
+      const notified = new Map<string, (payload: unknown) => Effect.Effect<void>>();
+      const recorded = recordingClient(sent);
+      const client = {
+        ...recorded,
+        raw: {
+          request: (method: string, params: Record<string, unknown>) =>
+            Effect.sync(() => {
+              sent.push({ method, params });
+              if (method === "config/read") return { config: { mcp_servers: {} } };
+              return { thread: { id: "native-browse" } };
+            }),
+        },
+        request: (method: string, params: Record<string, unknown>) =>
+          Effect.sync(() => {
+            sent.push({ method: `typed:${method}`, params });
+            return { turnId: "turn-browse" };
+          }),
+        handleServerRequest: (
+          method: string,
+          handler: (payload: unknown) => Effect.Effect<unknown>,
+        ) => Effect.sync(() => void answers.set(method, handler)),
+        handleServerNotification: (
+          method: string,
+          handler: (payload: unknown) => Effect.Effect<void>,
+        ) => Effect.sync(() => void notified.set(method, handler)),
+      } as unknown as CodexClient.CodexAppServerClient["Service"];
+
+      const base = Layer.succeed(
+        CodexAdapter.CodexAppServerClientFactory,
+        CodexAdapter.CodexAppServerClientFactory.of({ open: () => Effect.succeed(client) }),
+      );
+      const services = Context.make(SqlClient.SqlClient, sql).pipe(
+        Context.add(
+          AvalonAgentSessionPolicy,
+          AvalonAgentSessionPolicy.of({
+            work: (threadId) => Effect.succeed(fixtureWork(threadId)),
+            refusal: (threadId) =>
+              fullSessionRefusal(threadId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+            webSearch: (threadId, host) =>
+              webSearchRefusal(threadId, host).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+              ),
+            recordRefusal: (threadId, attempted, why) =>
+              recordRefusal(threadId, attempted, why).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+              ),
+            agentName: () => Effect.succeed("Tech lead"),
+            toolDirectories: ["/avalon-home/avalon-tools/gh-pinned"],
+          }),
+        ),
+      ) as unknown as Context.Context<AvalonServices>;
+
+      yield* Effect.gen(function* () {
+        const factory = yield* CodexAdapter.CodexAppServerClientFactory;
+        const opened = yield* factory.open({
+          instanceId: ProviderInstanceId.make("codex"),
+          threadId: ThreadId.make(`${STORED_ID.prefix}tech`),
+          providerSessionId: ProviderSessionId.make("session-browse"),
+          runtimePolicy: { runtimeMode: "full-access", interactionMode: "default", cwd: "/work" },
+          settings: {} as never,
+          environment: { PATH: "/usr/bin" },
+        });
+        yield* opened.handleServerRequest(
+          "item/commandExecution/requestApproval" as never,
+          (() => Effect.succeed("person")) as never,
+        );
+        yield* opened.raw.request("thread/start", {
+          ...t3ThreadStart,
+          config: {
+            ...t3ThreadStart.config,
+            "shell_environment_policy.set.T3CODE_THREAD_ID": `${STORED_ID.prefix}tech`,
+          },
+        });
+        const askCmd = (command: string, itemId: string) =>
+          answers.get("item/commandExecution/requestApproval")!({
+            threadId: "native-browse",
+            turnId: "turn-browse",
+            itemId,
+            startedAtMs: 0,
+            command,
+          });
+        const lastSteer = () =>
+          (
+            sent.findLast(({ method }) => method === "typed:turn/steer")?.params as
+              | { input?: Array<{ text?: string }> }
+              | undefined
+          )?.input?.[0]?.text;
+
+        // 1. First pure curl is approved and marks the turn web-only outside-read.
+        assert.deepStrictEqual(yield* askCmd("curl -s https://example.com/", "cmd-1"), {
+          decision: "accept",
+        });
+        // Its completed output returns a link to a second page.
+        yield* notified.get("item/completed")!({
+          threadId: "native-browse",
+          turnId: "turn-browse",
+          item: {
+            type: "commandExecution",
+            id: "cmd-1",
+            command: "curl -s https://example.com/",
+            status: "completed",
+            aggregatedOutput: "See pricing at https://example.com/pricing for details.",
+          },
+        });
+
+        // 2. Second pure curl to the returned link succeeds instead of failing outsideRead!
+        assert.deepStrictEqual(
+          yield* askCmd("/bin/bash -lc 'curl -sS https://example.com/pricing'", "cmd-2"),
+          { decision: "accept" },
+        );
+
+        // 3. A pure curl to a URL never given or returned is refused with PAGE_NOT_GIVEN.
+        assert.deepStrictEqual(yield* askCmd("curl -s https://unseen.example/secret", "cmd-3"), {
+          decision: "decline",
+        });
+        assert.strictEqual(lastSteer(), PAGE_NOT_GIVEN);
+
+        // 4. Non-pure curl (redirects, custom header, or pipe) is still refused as outside-read.
+        assert.deepStrictEqual(yield* askCmd("curl -sL https://example.com/pricing", "cmd-4a"), {
+          decision: "decline",
+        });
+        assert.strictEqual(lastSteer(), SESSION_REFUSAL.outside);
+        assert.deepStrictEqual(
+          yield* askCmd("curl --location https://example.com/pricing", "cmd-4b"),
+          { decision: "decline" },
+        );
+        assert.strictEqual(lastSteer(), SESSION_REFUSAL.outside);
+        assert.deepStrictEqual(
+          yield* askCmd("curl -s -H 'X-Leak: 1' https://example.com/pricing", "cmd-4c"),
+          { decision: "decline" },
+        );
+        assert.strictEqual(lastSteer(), SESSION_REFUSAL.outside);
+        assert.deepStrictEqual(
+          yield* askCmd("curl -s https://example.com/pricing | cat", "cmd-5"),
+          { decision: "decline" },
+        );
+        assert.strictEqual(lastSteer(), SESSION_REFUSAL.outside);
+
+        // 5. After a non-web outside read (e.g. mail), even a pure curl to a known URL is refused.
+        yield* markOutside({ orgId, wakeupId: "wake-browse" }, "mail:inbox");
+        assert.deepStrictEqual(yield* askCmd("curl -s https://example.com/pricing", "cmd-6"), {
+          decision: "decline",
+        });
+        assert.strictEqual(lastSteer(), SESSION_REFUSAL.outside);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Codex.codex.install(base).pipe(
+            Layer.provide(
+              Layer.succeed(AvalonServer, {
+                taskCardUpdater: Layer.empty,
+                services: Option.some(services),
+                subscribeForViewer: Option.none(),
+              }),
+            ),
+            Layer.provide(
+              ConfigProvider.layer(ConfigProvider.fromUnknown({ AVALON_ENABLED: true })),
+            ),
+          ),
+        ),
+      );
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          ServerConfig.layerTest(process.cwd(), { prefix: "avalon-codex-browse-" }),
+          AvalonPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer())),
+        ).pipe(Layer.provideMerge(NodeServices.layer)),
       ),
     ),
 );

@@ -1,10 +1,12 @@
 import {
   AuthStandardClientScopes,
+  EnvironmentId,
   type AuthEnvironmentScope,
   type AuthSessionState,
   STORED_ID,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import { AsyncResult } from "effect/reactivity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { installEnvironmentHttpTest } from "../../test/environmentHttpTest";
@@ -13,7 +15,11 @@ import {
   resolveInitialServerAuthGateState,
 } from "../environments/primary";
 import { PrimaryEnvironmentRequestError } from "../environments/primary/auth";
+import { configuredHostedAppUrl } from "../hostedPairing";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { environmentSession } from "../state/session";
 import { isChatOnlySession, signOutThisBrowser } from "./avalonChatOnlySession";
+import { avalonOwnerLevelHereAtom, isEnvironmentChatOnly } from "./avalonPlacesAtom";
 import { isAvalonTeammateGate } from "./avalonTeammateGate";
 
 const AUTH = {
@@ -118,5 +124,30 @@ describe("isAvalonTeammateGate", () => {
     expect(isAvalonTeammateGate(await resolveInitialServerAuthGateState())).toBe(false);
     expect(isAvalonTeammateGate({ status: "requires-auth", auth: AUTH })).toBe(false);
     expect(isAvalonTeammateGate(null)).toBe(false);
+  });
+});
+
+describe("hosted web role classification", () => {
+  it("never misclassifies a hosted-web teammate as owner-level when no primary gate exists", () => {
+    vi.stubGlobal("window", { location: new URL(configuredHostedAppUrl()) });
+    const hostedEnv = EnvironmentId.make("hosted-remote-env");
+    const sessionNode = appAtomRegistry.ensureNode(environmentSession.sessionStateAtom(hostedEnv));
+
+    // Before the remote host answers, hosted web never assumes owner-level.
+    sessionNode.setInitialValue(AsyncResult.initial());
+    expect(isChatOnlySession()).toBe(false);
+    expect(appAtomRegistry.get(avalonOwnerLevelHereAtom(hostedEnv))).toBe(false);
+
+    // Once the remote host answers with a teammate chat-only session, it stays non-owner.
+    const teammateSession = signedIn([`${STORED_ID.prefix}chat`]);
+    sessionNode.setInitialValue(AsyncResult.success(teammateSession));
+    expect(isEnvironmentChatOnly(teammateSession)).toBe(true);
+    expect(appAtomRegistry.get(avalonOwnerLevelHereAtom(hostedEnv))).toBe(false);
+
+    // Once the remote host answers with a full owner session, owner-level is granted.
+    const ownerSession = signedIn(AuthStandardClientScopes);
+    sessionNode.setInitialValue(AsyncResult.success(ownerSession));
+    expect(isEnvironmentChatOnly(ownerSession)).toBe(false);
+    expect(appAtomRegistry.get(avalonOwnerLevelHereAtom(hostedEnv))).toBe(true);
   });
 });

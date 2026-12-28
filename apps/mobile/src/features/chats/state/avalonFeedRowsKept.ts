@@ -19,7 +19,6 @@ const sameEntries = <K, V>(
 const sameViewer = (a: AvalonFeedViewer, b: AvalonFeedViewer) =>
   a === b ||
   (a.personId === b.personId &&
-    a.firstName === b.firstName &&
     sameEntries(a.agentNames, b.agentNames) &&
     sameEntries(a.retiredAgents, b.retiredAgents) &&
     sameEntries(a.memberNames, b.memberNames));

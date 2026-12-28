@@ -14,6 +14,7 @@ import * as Schema from "effect/Schema";
 import { FetchHttpClient, HttpClient } from "effect/http";
 
 import type { ClaudeAgentSdkQueryOptions } from "../../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
+import { AgentFence } from "../fence/AgentFence.ts";
 import type { AvalonCacheSessions, LeadingBlock } from "./cacheSessions.ts";
 import {
   COMPACT_INSTRUCTIONS,
@@ -43,6 +44,16 @@ export type Ping =
   | { readonly status: "completed" | "failed"; readonly usage: PingUsage | null }
   | { readonly status: "skipped" };
 
+const CLAUDE_SCRIPT_ENTRY = /\.(?:[cm]?js|tsx?)$/i;
+
+const settingsHasAuth = (settings: Options["settings"]): boolean => {
+  if (typeof settings !== "object" || settings === null) return false;
+  if ("apiKeyHelper" in settings && settings.apiKeyHelper !== undefined) return true;
+  const env = settings.env;
+  if (typeof env !== "object" || env === null) return false;
+  return Object.keys(env).some((key) => key !== "ENABLE_TOOL_SEARCH");
+};
+
 const denyTool: HookCallback = async () => ({
   hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny" },
 });
@@ -62,7 +73,6 @@ export const makePingRequest = (
     hooks: _hooks,
     abortController: _abort,
     stderr: _stderr,
-    spawnClaudeCodeProcess: _spawn,
     ...options
   } = input.options;
   return {
@@ -227,10 +237,53 @@ export const send = Effect.fn("AvalonSessionUpkeep.send")(function* (
   if (url.pathname !== "/avalon/mcp" || !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname))
     return { status: "skipped" } as const;
   const lease = yield* cache.lease(session);
+  const pingSessionId = NodeCrypto.randomUUID();
   const request =
     compact === undefined
-      ? makePingRequest(session, NodeCrypto.randomUUID())
+      ? makePingRequest(session, pingSessionId)
       : makeCompactionRequest(session, compact.nativeSessionId, compact.receive);
+  let queryOptions: Options = request.options;
+  if (session.fence !== undefined) {
+    const fence = Option.getOrUndefined(yield* Effect.serviceOption(AgentFence));
+    const binary = queryOptions.pathToClaudeCodeExecutable;
+    if (
+      fence === undefined ||
+      binary === undefined ||
+      CLAUDE_SCRIPT_ENTRY.test(binary) ||
+      settingsHasAuth(queryOptions.settings)
+    ) {
+      yield* Effect.logWarning(
+        "Avalon skipped upkeep query: session requires agent fence but launch options cannot be fenced",
+      );
+      return { status: "failed", usage: null } as const;
+    }
+    const runId =
+      compact === undefined ? `upkeep-${pingSessionId}` : `compact-${compact.nativeSessionId}`;
+    const fenceRequest = { ...session.fence, run: runId };
+    const wrapped = yield* fence
+      .wrap({
+        command: binary,
+        args: [],
+        cwd: queryOptions.cwd ?? ".",
+        env: queryOptions.env,
+        fence: fenceRequest,
+      })
+      .pipe(
+        Effect.tapError((cause) =>
+          Effect.logWarning("Avalon could not wrap upkeep query in agent fence", {
+            reason: cause.reason,
+          }),
+        ),
+        Effect.option,
+      );
+    if (Option.isNone(wrapped)) return { status: "failed", usage: null } as const;
+    yield* Effect.addFinalizer(() => fence.clear(fenceRequest.thread, runId));
+    queryOptions = {
+      ...queryOptions,
+      pathToClaudeCodeExecutable: wrapped.value.command,
+      executableArgs: [...wrapped.value.args, ...(queryOptions.executableArgs ?? [])],
+    };
+  }
   const answer = Promise.withResolvers<SDKUserMessage | undefined>();
   async function* prompt() {
     const message = await answer.promise;
@@ -256,7 +309,7 @@ export const send = Effect.fn("AvalonSessionUpkeep.send")(function* (
   yield* Effect.addFinalizer(() => closeMcp);
   const runtime = yield* Effect.acquireRelease(
     Effect.try({
-      try: () => query({ prompt: prompt(), options: request.options }),
+      try: () => query({ prompt: prompt(), options: queryOptions }),
       catch: () => "query",
     }),
     (runtime) =>

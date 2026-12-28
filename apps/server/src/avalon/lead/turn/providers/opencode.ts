@@ -1,4 +1,4 @@
-import type { PermissionRequest, PermissionRuleset } from "@opencode-ai/sdk/v2";
+import type { PermissionRequest, PermissionRuleset, ToolPart } from "@opencode-ai/sdk/v2";
 import { OpenCodeRuntimeError } from "@t3tools/provider-opencode/server/OpenCodeRuntime";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -6,6 +6,7 @@ import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Predicate from "effect/Predicate";
 import * as Scope from "effect/Scope";
 
 import { OpenCodeSessionShaper } from "../../../../../../../packages/provider-opencode/src/server/adapter.ts";
@@ -92,6 +93,80 @@ export const refusal = Effect.fn("AvalonOpenCode.refusal")(
     ),
 );
 
+const WEB_LINK_TOOLS: ReadonlySet<string> = new Set(["websearch", "webfetch"]);
+const IGNORED_META_KEYS: ReadonlySet<string> = new Set(["query", "prompt", "command"]);
+
+const collectMetadataStrings = (
+  value: unknown,
+  out: Array<string>,
+  budget: { remaining: number },
+  depth = 0,
+): void => {
+  if (budget.remaining <= 0 || depth > 8 || value === null || value === undefined) return;
+  if (typeof value === "string") {
+    if (value !== "") {
+      out.push(value);
+      budget.remaining -= 1;
+    }
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (budget.remaining <= 0) return;
+      collectMetadataStrings(item, out, budget, depth + 1);
+    }
+    return;
+  }
+  if (Predicate.isObject(value)) {
+    for (const [key, item] of Object.entries(value)) {
+      if (budget.remaining <= 0) return;
+      if (IGNORED_META_KEYS.has(key)) continue;
+      collectMetadataStrings(item, out, budget, depth + 1);
+    }
+  }
+};
+
+export interface OpenCodeWebLinkTracker {
+  readonly approve: (request: PermissionRequest) => void;
+  readonly observe: (plan: AvalonSessionPlan, part: ToolPart) => Effect.Effect<void>;
+}
+
+/** Tracks approved `websearch` / `webfetch` calls and records links from their outputs. */
+export const makeOpenCodeWebLinkTracker = (): OpenCodeWebLinkTracker => {
+  const approvedCallIds = new Set<string>();
+  const recordedCallIds = new Set<string>();
+  let approvedUnidentified = 0;
+  return {
+    approve: (request) => {
+      if (!WEB_LINK_TOOLS.has(request.permission)) return;
+      const callId = request.tool?.callID;
+      if (typeof callId === "string" && callId !== "") approvedCallIds.add(callId);
+      else approvedUnidentified += 1;
+    },
+    observe: Effect.fn("AvalonOpenCode.observeWebLinks")(function* (plan, part) {
+      if (!WEB_LINK_TOOLS.has(part.tool) || part.state.status !== "completed") return;
+      if (recordedCallIds.has(part.callID)) return;
+      const approved = approvedCallIds.delete(part.callID);
+      if (!approved) {
+        if (approvedUnidentified <= 0) return;
+        approvedUnidentified -= 1;
+      }
+      recordedCallIds.add(part.callID);
+      const urls: Array<string> = [];
+      const texts: Array<string> = [];
+      if (typeof part.state.output === "string" && part.state.output !== "")
+        texts.push(part.state.output);
+      if (Predicate.isObject(part.state.metadata))
+        collectMetadataStrings(part.state.metadata, texts, { remaining: 512 });
+      if (part.tool === "webfetch" && typeof part.state.input.url === "string") {
+        const normalized = normalizeWebAddress(part.state.input.url.trim());
+        if (normalized !== undefined) urls.push(normalized);
+      }
+      if (urls.length > 0 || texts.length > 0) yield* plan.recordWebLinks({ urls, texts });
+    }),
+  };
+};
+
 // The driver selects its protocol lazily. Never hand back a shared runtime that skipped this seam.
 export const openCodeSeat = Context.Reference<{ shaped: boolean } | undefined>(
   "t3/avalon/openCodeSeat",
@@ -113,18 +188,22 @@ const install = <E, R>(base: Layer.Layer<never, E, R>) =>
           if (plan === undefined) return yield* before(threadId, environment);
           const seat = yield* openCodeSeat;
           if (seat) seat.shaped = true;
+          const webLinks = makeOpenCodeWebLinkTracker();
           return {
             permission: rules(plan),
             system: plan.instructions?.text,
             includeUserServers: false,
             answer: (request) =>
               refusal(plan, request).pipe(
-                Effect.map((message) =>
-                  message === undefined
-                    ? { requestID: request.id, reply: "once" as const }
-                    : { requestID: request.id, reply: "reject" as const, message },
-                ),
+                Effect.map((message) => {
+                  if (message === undefined) {
+                    webLinks.approve(request);
+                    return { requestID: request.id, reply: "once" as const };
+                  }
+                  return { requestID: request.id, reply: "reject" as const, message };
+                }),
               ),
+            observe: (part) => webLinks.observe(plan, part),
             connect: (connect) =>
               Effect.fn("AvalonOpenCode.connect")(function* (input) {
                 const failed = (detail: string, cause?: unknown) =>

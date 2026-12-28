@@ -15,6 +15,7 @@ import { FrameReader, encodeFrame, type RunRequest } from "./protocol.ts";
 import {
   assertCleanRunnerEnv,
   buildSandboxConfig,
+  DARWIN_LOCAL_DENY_READ_PATHS,
   defaultAllowedExecutableRoots,
   probeBwrapDisableUserns,
   readPinnedSrtVersion,
@@ -266,6 +267,49 @@ describe("ops/avalon/agent runner unit guards and protocol", () => {
     expect(cfg.network.allowAllUnixSockets).toBe(true);
     expect(cfg.enableWeakerNestedSandbox).toBe(false);
     expect(cfg.allowNestedUserNamespaces).toBe(false);
+
+    const macCfg = buildSandboxConfig({
+      platform: "darwin",
+      localMode: true,
+      agentRoot: "/Users/alice/.t3/agent-fence",
+      hostHome: "/Users/alice",
+      workDir: "/Users/alice/.t3/agent-fence/work/thread-1",
+      homeDir: "/Users/alice/.t3/agent-fence/homes/run-1",
+      inThreadDir: undefined,
+      mcpPort: 3773,
+      internet: { mode: "none", trusted: [] },
+      provider: "claude",
+      runTmpDir: "/tmp/avalon-runner/r-mac",
+    });
+    for (const rel of DARWIN_LOCAL_DENY_READ_PATHS) {
+      expect(macCfg.filesystem.denyRead).toContain(NodePath.join("/Users/alice", ...rel));
+    }
+    expect(macCfg.filesystem.denyRead).toContain("/Users/alice/.aws");
+    expect(macCfg.filesystem.denyRead).toContain("/Users/alice/.gnupg");
+    expect(macCfg.filesystem.denyRead).toContain("/Users/alice/.kube");
+    expect(macCfg.filesystem.denyRead).toContain("/Users/alice/.git-credentials");
+    expect(macCfg.filesystem.denyRead).toContain("/Users/alice/.netrc");
+    expect(macCfg.filesystem.denyRead).toContain("/Users/alice/.npmrc");
+    expect(macCfg.filesystem.denyRead).toContain("/Users/alice/.pypirc");
+    expect(macCfg.filesystem.denyRead).toContain("/Users/alice/.docker");
+    expect(macCfg.filesystem.denyRead).toContain("/Users/alice/.config/gh");
+    expect(macCfg.filesystem.denyRead).toContain("/Users/alice/.config/gcloud");
+    expect(macCfg.filesystem.denyRead).toContain("/Users/alice/.config/opencode");
+    expect(macCfg.filesystem.denyRead).toContain("/Users/alice/.local/share/opencode/auth.json");
+    expect(macCfg.filesystem.denyRead).toContain("/Users/alice/.codex/auth.json");
+    expect(macCfg.filesystem.denyRead).not.toContain("/Users/alice/.codex");
+    expect(macCfg.filesystem.denyRead).toContain("/Users/alice/.gemini");
+    expect(macCfg.filesystem.denyRead).toContain("/Users/alice/Library/Keychains");
+    expect(macCfg.filesystem.denyRead).toContain("/Users/alice/Library/Application Support/Google");
+    expect(macCfg.filesystem.denyRead).toContain(
+      "/Users/alice/Library/Application Support/Firefox/Profiles",
+    );
+    expect(macCfg.filesystem.allowRead).toContain("/Users/alice/.t3/agent-fence/work/thread-1");
+    expect(macCfg.filesystem.allowRead).toContain("/Users/alice/.t3/agent-fence/homes/run-1");
+    expect(macCfg.filesystem.allowWrite).toEqual([
+      "/Users/alice/.t3/agent-fence/work/thread-1",
+      "/Users/alice/.t3/agent-fence/homes/run-1",
+    ]);
   });
 
   it("round-trips length-prefixed JSON frames and rejects oversized frames", () => {

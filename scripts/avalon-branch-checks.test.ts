@@ -422,13 +422,13 @@ export const { useAvalonDeals } = makeAvalonDealsHooks(avalonHookApp);
       { name: "pictures", approved: "Pebbles.", files: ["apps/web/src/avalon/AvalonAvatar.tsx"] },
       { name: "name", approved: "Avalon.", added: "T3 Avalon", under: ["apps/web/src/avalon/"] },
       {
-        name: "brief-form",
-        approved: "The brief.",
-        declarations: { "packages/contracts/src/avalonPage.ts": ["avalonIsBrief"] },
+        name: "gist",
+        approved: "One line.",
+        declarations: { "packages/contracts/src/avalonPage.ts": ["avalonPageGist"] },
       },
     ];
     const page = (rule: string) =>
-      `export const avalonIsBrief = (body: string) =>\n  ${rule};\n\nexport const avalonOther = 1;\n`;
+      `export const avalonPageGist = (body: string) =>\n  ${rule};\n\nexport const avalonOther = 1;\n`;
     const check = (input: {
       readonly files: ReadonlyArray<string>;
       readonly message?: string;
@@ -481,7 +481,7 @@ export const { useAvalonDeals } = makeAvalonDealsHooks(avalonHookApp);
     const avalonPage = "packages/contracts/src/avalonPage.ts";
     assert.include(
       check({ files: [avalonPage], after: page("body.length > 0") })[0],
-      "avalonIsBrief in packages/contracts/src/avalonPage.ts",
+      "avalonPageGist in packages/contracts/src/avalonPage.ts",
     );
     assert.deepStrictEqual(
       check({
@@ -497,7 +497,7 @@ export const { useAvalonDeals } = makeAvalonDealsHooks(avalonHookApp);
     const guards = decodeGuards(NodeFS.readFileSync(NodePath.join(root, APPROVED_GUARDS), "utf8"));
     assert.deepStrictEqual(
       guards.map(({ name }) => name),
-      ["pictures", "name", "brief-form"],
+      ["pictures", "name"],
     );
     for (const guard of guards) {
       for (const file of guard.files ?? [])

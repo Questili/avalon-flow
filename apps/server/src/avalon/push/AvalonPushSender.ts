@@ -25,16 +25,15 @@ import {
   AvalonChoiceCardState,
   AvalonMessageId,
   AvalonMessageRelay,
-  avalonGreeting,
-  avalonIsBrief,
+  avalonIsMorningNote,
+  avalonIsStructured,
   avalonIsPeopleChat,
   avalonPageGist,
-  avalonPageShape,
   avalonNoticeWords,
   avalonPlainBody,
   AVALON_CODE_SPAN,
   avalonThreadLinksAsWords,
-  avalonWhenParts,
+  decodeAvalonAskBlocks,
   STORED_ID,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -59,7 +58,6 @@ import { chatRecordId, personCanReadChat } from "../chat/memberAccess.ts";
 import { canPersonReadChoiceWidget } from "../chat/privateCards.ts";
 import { chatRefsFor, recordChatName } from "../chat/recordChat.ts";
 import { visibleToPeople } from "../chat/sharing.ts";
-import { MemoryCache } from "../memory/MemoryCache.ts";
 import { DM_NEWS, HELD_ID } from "../triggers/heldDelivery.ts";
 import { personHoldNow } from "../triggers/quietHold.ts";
 import { canHearRecord } from "../work/recordSight.ts";
@@ -287,7 +285,7 @@ const avalonPushBody = (text: string, options: { readonly quotedSpans?: boolean 
 /** What a card asks, in its own words: its message, else its question or title. */
 const avalonCardWords = (body: string, state: unknown) => {
   const said = avalonPushBody(
-    avalonPageShape(body) === "page" ? avalonPageGist(body) : avalonPlainBody(body),
+    avalonIsStructured(body) ? avalonPageGist(body) : avalonPlainBody(body),
   );
   if (said !== "") return said;
   const field = (key: string) =>
@@ -333,29 +331,28 @@ export const avalonBodyAfterKind = (
 
 /**
  * The check-in of the turn that wrote message `m`, by the turn it records, so a banner sent after
- * that turn ended still names it and Avalon's own card beside it never does.
+ * that turn ended still names it and Avalon's own card beside it never does. A turn someone also
+ * wrote to answers them instead.
  */
 const CHECK_IN_OF_MESSAGE = `(SELECT json_extract(e.json, '$.checkIn.scheduleId') FROM avalon_events e
   WHERE e.org_id = m.org_id AND e.tag = 'pulse'
     AND json_extract(e.json, '$.checkIn.scheduleId') IS NOT NULL
     AND e.wakeup_id = COALESCE(m.posting_wakeup_id, m.source_wakeup_id)
+    AND NOT EXISTS (SELECT 1 FROM avalon_events a WHERE a.org_id = e.org_id
+      AND a.wakeup_id = e.wakeup_id AND a.tag = 'chat.message')
   ORDER BY e.event_id LIMIT 1)`;
 
-/** What a brief is called on its banner: its check-in's name, else its hour's. */
-const avalonBriefKind = (checkIn: string | null, greeting: string) =>
+/** What a check-in's message is called on its banner; undefined for any other message. */
+const avalonCheckInKind = (messageId: AvalonMessageId, checkIn: string | null) =>
   checkIn === "checkin-weekly"
-    ? "Weekly brief"
-    : checkIn === "checkin-morning"
+    ? "Weekly check-in"
+    : checkIn === "checkin-morning" || (checkIn === null && avalonIsMorningNote(messageId))
       ? "Morning check-in"
       : checkIn === "checkin-evening"
         ? "Evening check-in"
         : checkIn !== null
           ? "Check-in"
-          : greeting === "Good morning"
-            ? "Morning check-in"
-            : greeting === "Good afternoon"
-              ? "Check-in"
-              : "Evening check-in";
+          : undefined;
 
 /** What a card is called on its banner: what it asks of the reader. */
 const avalonCardKind = (
@@ -399,17 +396,30 @@ const avalonOpenQuestionWords = (state: unknown, asked: boolean) => {
 };
 
 /**
- * The two answers a notice shows as buttons, or none. Only an agent's open question (`asked`,
- * in `avalon_questions`, carrying no sent-up draft) with exactly two plain options: Avalon's own Confirm
- * cards (money, mail, a company change) are no open question, an option that runs an action or
- * sends needs the card, and a draft is approved where it is read (R12).
+ * Two quick-answer buttons for an agent's open plain question (legacy or `avalon_asks`) without
+ * protection, plans, fields, free-text inputs, send actions, or sent-up drafts (R12).
  */
 const avalonNoticeChoices = (state: unknown, asked: boolean) => {
   if (!asked) return undefined;
   const card = Option.getOrUndefined(decodeChoiceCard(state));
   if (card === undefined || card.answer !== null || card.replaced === true) return undefined;
-  if (card.askId !== undefined || card.send !== undefined || card.options.length !== 2)
+  if (
+    card.send !== undefined ||
+    card.draft !== undefined ||
+    card.draftDoc !== undefined ||
+    card.options.length !== 2
+  )
     return undefined;
+  if (card.blocks !== undefined) {
+    const blocks = decodeAvalonAskBlocks(card.blocks);
+    if (
+      blocks === null ||
+      blocks.wordsOnly === true ||
+      blocks.ask.length > 0 ||
+      blocks.buttons.some((button) => button.does !== "answer")
+    )
+      return undefined;
+  }
   const [first, second] = card.options;
   if (first === undefined || second === undefined) return undefined;
   if (first.action !== undefined || second.action !== undefined) return undefined;
@@ -511,7 +521,6 @@ const make = Effect.gen(function* () {
   const devices = yield* AvalonPushDevices;
   const presence = yield* AvalonPushPresence;
   const desktop = yield* AvalonDesktopNotices;
-  const cache = yield* MemoryCache;
   const chats = yield* AvalonChatRepository;
   const topics = yield* makeAvalonPushTopics;
   const environmentId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
@@ -643,12 +652,6 @@ const make = Effect.gen(function* () {
   const turnOf = (orgId: AvalonOrgId, wakeupId: string) =>
     turnAsks(orgId, wakeupId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
 
-  /** The hour of the owner's day, for a brief's greeting: check-ins are his. */
-  const ownerHour = Effect.fn("AvalonPushSender.ownerHour")(function* (orgId: AvalonOrgId) {
-    const zone = yield* cache.ownerTimeZone(orgId);
-    return avalonWhenParts(yield* Clock.currentTimeMillis, zone).hour;
-  });
-
   /**
    * What Avalon's own notice `messageId` opens: its card. Any other line opens the chat at itself,
    * where each record it names is a tap away.
@@ -726,7 +729,6 @@ const make = Effect.gen(function* () {
       author_member_id: string | null;
       author_name: string | null;
       body: string;
-      form: string | null;
       mentions_json: string;
       reply_author: AvalonPersonId | null;
       reply_at: string | null;
@@ -743,7 +745,7 @@ const make = Effect.gen(function* () {
       client_message_id: string | null;
     }>`
       SELECT m.chat_id, m.seq, m.author_kind, m.author_person_id, m.author_member_id, m.body,
-        m.form, m.mentions_json, m.relay_json, m.client_message_id,
+        m.mentions_json, m.relay_json, m.client_message_id,
         COALESCE(
           (SELECT display_name FROM avalon_agents a
             WHERE a.org_id = m.org_id AND a.agent_id = m.author_agent_id),
@@ -797,16 +799,13 @@ const make = Effect.gen(function* () {
     // its own (a chart, a doc) is seen in the chat and rings nobody.
     if (row === undefined || row.awaits_card === 1) return undefined;
     const relay = Option.getOrUndefined(decodeRelay(row.relay_json ?? undefined));
-    const brief = relay?.personId === undefined && avalonIsBrief(row.body, row.form);
-    const greeting = brief ? avalonGreeting(yield* ownerHour(orgId)) : undefined;
+    const checkIn = relay === undefined ? avalonCheckInKind(messageId, row.check_in) : undefined;
     const body = avalonPushBody(
       relay?.personId !== undefined
         ? avalonRelayWords(row.body)
-        : greeting !== undefined
-          ? `${greeting} · ${avalonPageGist(row.body)}`
-          : avalonPageShape(row.body) === "page"
-            ? avalonPageGist(row.body)
-            : avalonPlainBody(avalonNoticeWords(messageId, row.body)),
+        : avalonIsStructured(row.body)
+          ? avalonPageGist(row.body)
+          : avalonPlainBody(avalonNoticeWords(messageId, row.body)),
       { quotedSpans: row.author_kind === "system" },
     );
     const decided =
@@ -863,8 +862,8 @@ const make = Effect.gen(function* () {
     const kind = (answers: boolean) =>
       fromPerson
         ? undefined
-        : greeting !== undefined
-          ? avalonBriefKind(row.check_in, greeting)
+        : checkIn !== undefined
+          ? checkIn
           : decided
             ? "Decided for you"
             : row.timed === "reminder" || row.card_type === "reminder"
@@ -941,7 +940,7 @@ const make = Effect.gen(function* () {
               ? ("off_hours" as const)
               : ("away" as const)
             : undefined;
-      // A brief opens at itself; a reply whose turn left a card waiting on them, at the card.
+      // A check-in opens at itself; a reply whose turn left a card waiting on them, at the card.
       // Task chat messages always land in the task chat at the message itself.
       const card = turnCards.find((one) => one.awaiting.includes(recipient.personId));
       const target:
@@ -951,7 +950,7 @@ const make = Effect.gen(function* () {
           }
         | undefined = chat.taskChat
         ? undefined
-        : row.is_card === 1 || brief
+        : row.is_card === 1 || checkIn !== undefined
           ? { subject: { _tag: "message", messageId } as const }
           : card !== undefined
             ? { subject: { _tag: "message", messageId: card.messageId } as const }
@@ -974,7 +973,7 @@ const make = Effect.gen(function* () {
           !recipient.mentioned &&
           mode !== "urgent" &&
           !ownerTimed &&
-          !brief &&
+          checkIn === undefined &&
           !decided &&
           row.author_kind !== "system" &&
           card === undefined &&
@@ -1006,7 +1005,7 @@ const make = Effect.gen(function* () {
     const topic = trouble !== undefined ? troubleTopic(trouble.cause) : chatTopic(row.chat_id);
     const push: Push = {
       category: "kin.message",
-      channel: brief ? "kin.briefs" : "kin.messages",
+      channel: checkIn !== undefined ? "kin.briefs" : "kin.messages",
       ...titled(chat, (name) => ({
         title: avalonBannerTitle({ ...chat, name }, author, kind(answersAnyone)),
         ...(topic === chatTopic(row.chat_id)
@@ -1046,22 +1045,29 @@ const make = Effect.gen(function* () {
       seq: number;
       message_id: AvalonMessageId;
       body: string;
-      form: string | null;
       client_message_id: string | null;
       silent: number;
       author_name: string | null;
       asked: number;
+      plain_asked: number;
       turn_id: string | null;
-      check_in: string | null;
     }>`SELECT w.chat_id, w.type, w.revision, json_extract(w.state_json, '$.phase') AS phase,
-        w.state_json, w.awaiting_json, m.seq, m.message_id, m.body, m.form, m.client_message_id,
-        m.silent, ${sql.literal(CHECK_IN_OF_MESSAGE)} AS check_in,
+        w.state_json, w.awaiting_json, m.seq, m.message_id, m.body, m.client_message_id,
+        m.silent,
         ${postingTurn(sql)} AS turn_id,
         (EXISTS (SELECT 1 FROM avalon_questions q WHERE q.org_id = w.org_id AND q.state = 'open'
           AND (q.widget_id = w.widget_id OR q.raise_widget_id = w.widget_id)
           AND q.draft_json IS NULL) OR EXISTS (
           SELECT 1 FROM avalon_asks a WHERE a.org_id = w.org_id AND a.widget_id = w.widget_id
             AND a.ending IS NULL)) AS asked,
+        ((EXISTS (SELECT 1 FROM avalon_questions q WHERE q.org_id = w.org_id AND q.state = 'open'
+          AND (q.widget_id = w.widget_id OR q.raise_widget_id = w.widget_id)
+          AND q.draft_json IS NULL) OR EXISTS (
+          SELECT 1 FROM avalon_asks a WHERE a.org_id = w.org_id AND a.widget_id = w.widget_id
+            AND a.ending IS NULL AND a.protected = 0
+            AND json_valid(a.request_key) AND json_extract(a.request_key, '$[0]') = 'agent'))
+          AND NOT EXISTS (SELECT 1 FROM avalon_card_plans p WHERE p.org_id = w.org_id
+            AND p.widget_id = w.widget_id)) AS plain_asked,
         COALESCE(
           (SELECT display_name FROM avalon_agents a
             WHERE a.org_id = m.org_id AND a.agent_id = m.author_agent_id),
@@ -1074,22 +1080,19 @@ const make = Effect.gen(function* () {
     if (row === undefined) return undefined;
     if (row.type === "approval") return undefined;
     const state = Option.getOrNull(decodeState(row.state_json));
-    // A brief that carries a card opens as the brief does on its own: under its greeting.
-    const greeting = avalonIsBrief(row.body, row.form)
-      ? avalonGreeting(yield* ownerHour(orgId))
-      : undefined;
     const choice =
       row.type === "choice" ? Option.getOrUndefined(decodeChoiceCard(state)) : undefined;
     const words =
       avalonOpenQuestionWords(state, row.type === "choice" && row.asked === 1) ??
       avalonCardWords(row.body, state);
-    const choices = row.type === "choice" ? avalonNoticeChoices(state, row.asked === 1) : undefined;
+    const choices =
+      row.type === "choice" ? avalonNoticeChoices(state, row.plain_asked === 1) : undefined;
     const kind =
       choices !== undefined
         ? ({
             category: "kin.choice",
             body: [
-              `${greeting === undefined ? "" : `${greeting} · `}${avalonPushBody(choices.question)}`,
+              avalonPushBody(choices.question),
               ...choices.options.map(
                 (option, index) => `${index + 1} · ${option.label.replace(/\s+/g, " ")}`,
               ),
@@ -1098,10 +1101,7 @@ const make = Effect.gen(function* () {
         : row.type !== "deferral"
           ? ({
               category: "kin.message",
-              body:
-                greeting !== undefined && words !== undefined
-                  ? `${greeting} · ${words}`
-                  : (words ?? "A card is waiting on you"),
+              body: words ?? "A card is waiting on you",
             } as const)
           : row.phase === "confirmed" || row.phase === null
             ? ({ category: "kin.deferral.confirmed", body: "A deferral needs a look" } as const)
@@ -1191,8 +1191,7 @@ const make = Effect.gen(function* () {
               },
       );
     }
-    const cardKind =
-      greeting !== undefined ? avalonBriefKind(row.check_in, greeting) : avalonCardKind(row, state);
+    const cardKind = avalonCardKind(row, state);
     // A question asked again on a new card replaces the old card's notification.
     const [question] = yield* sql<{ questionId: string }>`SELECT question_id AS "questionId"
       FROM avalon_questions WHERE org_id = ${orgId} AND state = 'open'
@@ -1200,7 +1199,7 @@ const make = Effect.gen(function* () {
       ORDER BY asked_at DESC, question_id LIMIT 1`;
     return {
       ...kind,
-      channel: greeting !== undefined ? "kin.briefs" : avalonCardChannel(cardKind),
+      channel: avalonCardChannel(cardKind),
       ...titled(chat, (name) => ({
         title: avalonBannerTitle({ ...chat, name }, row.author_name, cardKind),
       })),
@@ -2111,6 +2110,7 @@ const make = Effect.gen(function* () {
     );
     const badge = yield* badgeFor(orgId, row.person_id);
     const cleared = (yield* chats.unreadCount({ orgId, chatId, memberId })) === 0;
+    if (cleared) yield* desktop.clearChat(orgId, row.person_id, chatId);
     const targets = (yield* devices.forPeople(orgId, [row.person_id])).filter(
       (device) => !device.withdraws,
     );
@@ -2357,7 +2357,7 @@ const make = Effect.gen(function* () {
   /**
    * Each person's banner for the chat that shows `messageId`: replaced, never rung, by their newest
    * message still unread among those it covers, with that message's own push; with none left, or
-   * none they would be told of, it goes in their batch.
+   * none they would be told of, it goes in their batch (and dismisses on desktop too).
    */
   const restate = Effect.fn("AvalonPushSender.restate")(function* (
     orgId: AvalonOrgId,
@@ -2365,22 +2365,79 @@ const make = Effect.gen(function* () {
     messageId: AvalonMessageId,
   ) {
     const topic = chatTopic(chatId);
-    const rows = (yield* topics.live(orgId, { topics: [topic] })).filter(
-      (row) => row.messageId === messageId,
+    const mobileRows = new Map(
+      (yield* topics.live(orgId, { topics: [topic] }))
+        .filter((row) => row.messageId === messageId)
+        .map((row) => [row.personId, row] as const),
+    );
+    const desktopRows = new Map(
+      (yield* desktop.shownInChat(orgId, chatId, messageId)).map(
+        (row) => [row.personId, row] as const,
+      ),
     );
     const total = { sent: 0, suppressed: 0, failed: 0 };
-    for (const row of rows) {
-      const newest = yield* topics.unreadAnchor(orgId, row.personId, chatId, { through: row.seq });
+    for (const personId of new Set([...mobileRows.keys(), ...desktopRows.keys()])) {
+      const mobileRow = mobileRows.get(personId);
+      const desktopRow = desktopRows.get(personId);
+      const through = mobileRow?.seq ?? desktopRow?.seq ?? null;
+      const newest = yield* topics.unreadAnchor(orgId, personId, chatId, { through });
       const push = newest === undefined ? undefined : yield* messagePush(orgId, newest);
-      const told = push?.recipients.find((one) => one.personId === row.personId);
+      const told = push?.recipients.find((one) => one.personId === personId);
       if (push === undefined || push.topic !== topic || told === undefined) {
-        yield* enqueue(orgId, [row]);
+        if (mobileRow !== undefined) yield* enqueue(orgId, [mobileRow]);
+        if (desktopRow !== undefined) {
+          const stillUnread =
+            desktopRow.seq === undefined ||
+            (yield* topics.unreadSince(orgId, personId, chatId, desktopRow.seq));
+          if (stillUnread)
+            yield* desktop.offer(
+              orgId,
+              {
+                body: "",
+                expectedMessageId: messageId,
+                data: {
+                  kin: 1,
+                  orgId,
+                  chatId,
+                  topic,
+                  cleared: true,
+                  deepLink: chatLink(orgId, chatId),
+                },
+              },
+              [{ personId, delivery: "quiet", title: "" }],
+            );
+          else yield* desktop.clearChat(orgId, personId, chatId, messageId);
+        }
         continue;
       }
-      const outcome = yield* replace(orgId, row, push);
-      total.sent += outcome.sent;
-      total.suppressed += outcome.suppressed;
-      total.failed += outcome.failed;
+      if (mobileRow !== undefined) {
+        const outcome = yield* replace(orgId, mobileRow, push);
+        total.sent += outcome.sent;
+        total.suppressed += outcome.suppressed;
+        total.failed += outcome.failed;
+      }
+      if (desktopRow !== undefined && told.delivery !== "badge") {
+        const { title } = yield* titlesFor(orgId, personId, push);
+        yield* desktop.offer(
+          orgId,
+          {
+            body: push.revisedBody ?? push.body,
+            source: push.source,
+            seq: push.seq,
+            expectedMessageId: messageId,
+            data: { ...push.data, topic },
+          },
+          [
+            {
+              personId,
+              delivery: "quiet",
+              title,
+              subject: told.subject,
+              landing: told.landing,
+            },
+          ],
+        );
+      }
     }
     return total;
   });

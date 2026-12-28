@@ -1,6 +1,7 @@
 import { useAtomSet } from "@effect/atom-react";
 import {
   AVALON_MESSAGE_ALERTS,
+  avalonDismissedAlertChat,
   avalonNoticeAction,
 } from "@t3tools/client-runtime/avalon/avalonMessageAlerts";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
@@ -15,7 +16,12 @@ import { useAvalonOpenNotice } from "./useAvalonOpenNotice";
 import { avalonClient } from "./avalonClient";
 import { hasDesktopWindowChrome, revealAvalonDesktopWindow } from "./avalonDesktopWindow";
 import { avalonMessageHeardAtom, lookingAtAvalon } from "./AvalonNotifications";
-import { keepAvalonAlert, keepAvalonBellAlert, avalonAlertTag } from "./avalonSystemAlerts";
+import {
+  avalonAlertTag,
+  closeAvalonAlert,
+  keepAvalonAlert,
+  keepAvalonBellAlert,
+} from "./avalonSystemAlerts";
 import { useAvalonHost, useAvalonHostAt } from "./useAvalonHost";
 
 export function AvalonDesktopAlerts() {
@@ -81,6 +87,11 @@ function show(
   openNotice: ReturnType<typeof useAvalonOpenNotice>,
   setHeard: (heard: boolean) => void,
 ): void {
+  const dismissedChatId = avalonDismissedAlertChat(notice);
+  if (dismissedChatId !== null) {
+    closeAvalonAlert(environmentId, dismissedChatId);
+    return;
+  }
   const action = avalonNoticeAction(notice, { looking: lookingAtAvalon(), mode, onScreenChatId });
   if (action.kind === "none") return;
   setHeard(true);

@@ -61,6 +61,7 @@ import { CODING_T3_TOOLS, LEAD_T3_TOOLS } from "../../apps/server/src/avalon/lea
 import { leftNote } from "../../apps/server/src/avalon/lead/Handoff.ts";
 import { dayIn } from "../../apps/server/src/avalon/work/money.ts";
 import { formatWaitLine } from "../../apps/server/src/avalon/spaceEngine/brief/brief.ts";
+import type { ShownRow } from "../../apps/server/src/avalon/spaceEngine/build/records.ts";
 import { definitionRead } from "../../apps/server/src/avalon/spaceEngine/build/body.ts";
 import { GUIDE, GUIDE_EXAMPLE } from "../../apps/server/src/avalon/spaceEngine/build/guide.ts";
 import {
@@ -122,7 +123,7 @@ import {
   DEFAULT_SERVER_SETTINGS,
   avalonReplyBubbles,
   AvalonDocCardDraft,
-  avalonPageShape,
+  avalonIsStructured,
 } from "@t3tools/contracts";
 import { AvalonLeadToolkit } from "../../apps/server/src/avalon/lead/mcp/tools.ts";
 import { OWNER_SEAT_NATIVE_TOOLS } from "../../apps/server/src/avalon/lead/turn/providers/claude.ts";
@@ -1509,7 +1510,45 @@ const newerAnswer = (space: string) => {
   return { ...answer, next: newerNext({ text: "", stays }, answer.next) };
 };
 
-const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
+const spaceAsker = ({ prompt, setup }: McpToolUseCase) => {
+  const turn = prompt || setup.priorTurns?.findLast((one) => one.role === "user")?.text;
+  return (
+    /^You are talking with (?:the owner, )?"([^"\n]+)"/m.exec(turn ?? "")?.[1] ??
+    setup.world?.avalonAsker
+  );
+};
+
+// Only fixture rows already visible to this seat. Figure answers are separate $when branches.
+const spaceFind = (records: ReadonlyArray<ShownRow>, args: Readonly<Record<string, unknown>>) => {
+  const search = typeof args.search === "string" ? args.search.trim().toLowerCase() : "";
+  const filters = isRecord(args.is) ? Object.entries(args.is) : [];
+  const rows = records.filter((row) => {
+    if (args.id !== undefined) return row.id === args.id;
+    if (args.kind !== undefined && row.kind !== args.kind) return false;
+    if (
+      search &&
+      ![row.title, ...Object.values(row.fields)].some((text) => text.toLowerCase().includes(search))
+    )
+      return false;
+    return filters.every(([name, wanted]) => {
+      const value = name === "stage" ? row.stage : row.fields[name];
+      return [wanted]
+        .flat()
+        .some((one) =>
+          one === "me"
+            ? value !== undefined && value === args.asker
+            : value === String(one) || value?.endsWith(`(${one})`),
+        );
+    });
+  });
+  return { rows, count: rows.length };
+};
+
+const MOCK_RENDERERS: Record<
+  string,
+  (input: never, args: Readonly<Record<string, unknown>>) => unknown
+> = {
+  spaceFind,
   // space_map for an owner, and for an owner's own coding agent with `key`.
   spaceMap: (input: {
     company: CaseCompany;
@@ -1892,7 +1931,7 @@ export const fillAvalonMock = (
         /"\{\{ARG:([\w.]+)\}\}"/g,
         (_, path: string) => JSON.stringify(argAt(args, path) ?? null),
       );
-      return render(JSON.parse(filled) as never);
+      return render(JSON.parse(filled) as never, args);
     }
     return fillAvalonRules(
       value.replace(/\{\{ARG:([\w.]+)\}\}/g, (_, key: string) => {
@@ -2051,8 +2090,7 @@ const updateMock = (
   if (/^Your reply goes to chat "[^"\n]*", (?:a group|the group )/m.test(prompt))
     return { $error: UPDATE_REFUSALS["not direct"] };
   if (ending !== undefined) return { $error: UPDATE_REFUSALS["already sent"] };
-  if (text.length > 600 || avalonPageShape(text) !== "bubble")
-    return { $error: UPDATE_REFUSALS["too long"] };
+  if (text.length > 600 || avalonIsStructured(text)) return { $error: UPDATE_REFUSALS["too long"] };
   if (
     shownUpdates(sample.testCase, sample.calls).some(
       (call) => isRecord(call.input) && normalized(String(call.input.text)) === normalized(text),
@@ -2395,7 +2433,11 @@ export const replyMock = (
   const filled = isAvalonCase(sample.testCase)
     ? fillAvalonMock(
         fallback,
-        selected.prior === undefined ? input : { ...input, prior: selected.prior },
+        {
+          ...input,
+          ...(selected.prior === undefined ? {} : { prior: selected.prior }),
+          ...(name === "space_find" ? { asker: spaceAsker(sample.testCase) } : {}),
+        },
         sample.testCase.setup.world,
       )
     : fallback;
@@ -2606,9 +2648,10 @@ export const checkDelivery = (expected: boolean | undefined, run: SampleRun, che
 
 /**
  * `expect.replyShape`: how the chat lays out the visible reply. "bubble" is a reply the chat's
- * own `avalonReplyBubbles` splits into several, or a short one `avalonPageShape` reads as a bubble.
+ * own `avalonReplyBubbles` splits into several, or a short one `avalonIsStructured` reads as plain
+ * sentences; "structured" is one with a heading, a table, a figure or a long list.
  */
-export const ReplyShape = Schema.Literals(["bubble", "page"]);
+export const ReplyShape = Schema.Literals(["bubble", "structured"]);
 
 export const checkReplyShape = (
   expected: typeof ReplyShape.Type | undefined,
@@ -2617,7 +2660,8 @@ export const checkReplyShape = (
 ) => {
   if (expected === undefined) return;
   const text = visible.trim();
-  const shape = avalonReplyBubbles(text).length > 1 ? "bubble" : avalonPageShape(text);
+  const shape =
+    avalonReplyBubbles(text).length === 1 && avalonIsStructured(text) ? "structured" : "bubble";
   checks.push({ check: `replyShape ${expected}: ${shape}`, pass: shape === expected });
 };
 

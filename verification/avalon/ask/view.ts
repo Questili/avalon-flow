@@ -12,7 +12,7 @@ export const guide =
 
 export const rules: Record<string, string> = {
   OneRecord:
-    "One request makes one ask and one card, however often the agent retries it; a newer ask about the same thing from the same agent closes the older one in the same step.",
+    "One request makes one ask and one card, however often the agent retries it; a newer ask from that agent about the same thing closes the older one in the same step only for the same recipient.",
   AtMostOneRun:
     "A protected action runs at most once per ask, whatever the order of taps from two devices, another person's tap, expiry, withdrawal, replacement, a restart or the record changing.",
   ExactlyOneOutcome:
@@ -49,6 +49,11 @@ export const variants = [
     name: "dedupe-in-memory",
     breaks: "OneRecord",
     what: "the retry key is kept in memory, which a restart loses",
+  },
+  {
+    name: "replace-across-people",
+    breaks: "OneRecord",
+    what: "asking a second person about the same record closes the first person's card",
   },
   {
     name: "replace-two-steps",

@@ -45,7 +45,15 @@ Avalon Flow's agent cases live in `mcp-tool-use/cases/avalon*.ndjson`. `mcp-tool
 | `pnpm avalon:surface --run <baseline> [--out <file>]`                                               | no            | On the baseline's own commit: hashes what each case can receive into `surface.json`, and refuses unless it rebuilds the run's first requests.                                     |
 | `pnpm avalon:changed --model <id> --baseline <dir> --out <dir> [--plan]`                            | yes           | Reruns only the cases whose input changed since the baseline, plus a 24-case tripwire of the rest. `--plan` only prints the selection.                                            |
 | `pnpm avalon:subset --model gpt-6.1-sol --harness app-server --effort medium --out runs/avalon-sol` | yes           | An Avalon Flow case set on a GPT model as Avalon Flow runs it on Codex, on the provider `CODEX_HOME`'s config selects (a sign-in or a gateway).                                   |
-| `pnpm avalon:baseline:all`                                                                          | yes           | The same on Opus, Sonnet and Haiku, into `runs/avalon-baseline-<model>`.                                                                                                          |
+| `pnpm avalon:baseline:all`                                                                          | yes           | The same on Opus 5.6, Sonnet 5.6 and Haiku 5.5, into `runs/avalon-baseline-<model>`.                                                                                              |
+
+**Resume an interrupted run.** The MCP runner appends and syncs each finished sample to `results.jsonl`. Start on a clean Git commit: dirty or unknown commits cannot be resumed. Repeat the original command with the same checkout, cases, model, sampling flags, baseline and output folder, adding `--resume`. For example:
+
+```sh
+pnpm avalon:baseline --model claude-opus-5-6 --out runs/avalon-baseline-claude-opus-5-6 --resume
+```
+
+Resume a model from `avalon:baseline:all` individually this way. Use a fresh folder for each remaining model. Keep `checkpoint.json` beside the results and run only one writer per folder. The runner checks the inputs, keeps every graded pass and failure, and runs missing samples and top-ups. It retries API errors, saving the previous attempts in `errors-*.jsonl` outside the new summary’s cost estimate. An in-flight call may need to be repeated. Wait for `summary.md` and `run.json` before comparing. A fresh run refuses to overwrite results. The seat runner defaults to Sonnet 5.6.
 
 `summary.md` gives the pass rate per case and per pattern, and counts cases and samples as pass, pass within margin, and fail. Every `avalon:*` script passes `--no-step-limit`, so a sample ends only when the model ends its turn: in real use nothing stops an Avalon Flow agent after a set number of steps, so a cut-off sample would count a turn Avalon Flow never cuts as a failure. Instead the summary gives the mean, p90 and largest model calls per sample and the five cases that took most, and the log names a sample at every 40 model calls. The `mcp-tool-use` README covers the case format.
 

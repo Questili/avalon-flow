@@ -1444,7 +1444,9 @@ const make = Effect.gen(function* () {
               AND w.wakeup_id = ${input.wakeupId} AND w.status = 'running' AND w.run_id IS NOT NULL
               AND w.aborted_at IS NULL AND NOT ${personStopExists(sql, input)}
               AND EXISTS (SELECT 1 FROM avalon_agents a WHERE a.org_id = w.org_id
-                AND a.agent_id = w.agent_id AND a.retired_at IS NULL)
+                AND a.agent_id = w.agent_id AND a.retired_at IS NULL AND a.paused_at IS NULL)
+              AND NOT EXISTS (SELECT 1 FROM avalon_org_state s WHERE s.org_id = w.org_id
+                AND s.paused = 1)
               AND NOT EXISTS (SELECT 1 FROM avalon_events e WHERE e.org_id = w.org_id
                 AND e.wakeup_id = w.wakeup_id AND (${sql.literal(CHECK_IN_PAGE)} OR ${retryAlone}))
           ), lane AS (
@@ -1526,7 +1528,9 @@ const make = Effect.gen(function* () {
           UPDATE avalon_events SET attempts = attempts + ${attempts},
             state = CASE WHEN replied_at IS NOT NULL THEN 'done'
               WHEN ${exhausted} THEN 'failed' ELSE 'queued' END,
-            json = CASE WHEN ${readRetry} THEN json_set(json, '$._readRetried', 1) ELSE json END,
+            json = CASE WHEN ${readRetry}
+              THEN json_set(json_remove(json, '$._orgPaused'), '$._readRetried', 1)
+              ELSE json_remove(json, '$._orgPaused') END,
             wakeup_id = CASE WHEN replied_at IS NULL THEN NULL ELSE wakeup_id END,
             not_before = ${notBefore}, budget_deferred = ${input.budgetDeferred === true ? 1 : 0}
           WHERE org_id = ${input.orgId} AND wakeup_id = ${input.wakeupId} AND state = 'claimed'
@@ -1594,7 +1598,6 @@ const make = Effect.gen(function* () {
           // Read before the row closes; every subquery stays inside this wake-up's org.
           const visible =
             input.status !== "completed" &&
-            input.status !== "interrupted" &&
             (acted ||
               (yield* didVisibleWork(input).pipe(Effect.provideService(SqlClient.SqlClient, sql))));
           const skipped = input.status === "completed" && input.ending === "skipped";
@@ -1626,14 +1629,29 @@ const make = Effect.gen(function* () {
               RETURNING event_id, state`;
             yield* settle(recovered.filter((event) => event.state === "done"));
           }
-          // A reaction answers only the original batch. Unanswered steers wait for a fresh turn.
+          // A reaction answers only the original batch. Unanswered steers wait for a fresh turn,
+          // and unanswered events from an org-paused run finalizing after Resume return to the queue
+          // instead of being dropped as done (unless the turn took a non-repeatable action).
           if (input.status === "completed" || input.status === "interrupted") {
-            const waiting = sql`${input.status === "completed" && closed.ending === "reacted"} AND replied_at IS NULL`;
+            const requeueOrgPaused = input.status === "interrupted" && !acted;
+            const waiting = sql`(${input.status === "completed" && closed.ending === "reacted"} AND replied_at IS NULL)
+              OR (${requeueOrgPaused ? 1 : 0} = 1 AND replied_at IS NULL
+                AND json_extract(json, '$._orgPaused') IS 1
+                AND json_extract(json, '$._personStopped') IS NOT 1)`;
             const ended = yield* sql<{ event_id: string; state: string }>`UPDATE avalon_events
               SET state = CASE WHEN ${waiting} THEN 'queued' ELSE 'done' END,
-                wakeup_id = CASE WHEN ${waiting} THEN NULL ELSE wakeup_id END
+                wakeup_id = CASE WHEN ${waiting} THEN NULL ELSE wakeup_id END,
+                not_before = CASE WHEN ${waiting} AND ${requeueOrgPaused ? 1 : 0} = 1 THEN ${now} ELSE not_before END,
+                json = json_remove(json, '$._orgPaused')
               WHERE org_id = ${input.orgId} AND wakeup_id = ${input.wakeupId} AND state = 'claimed'
               RETURNING event_id, state`;
+            if (
+              requeueOrgPaused &&
+              ended.length > 0 &&
+              ended.every((row) => row.state === "queued")
+            )
+              yield* sql`UPDATE avalon_wakeups SET status = 'released'
+                WHERE org_id = ${input.orgId} AND wakeup_id = ${input.wakeupId} AND status = 'interrupted'`;
             yield* settle(ended.filter((row) => row.state === "done"));
             return none;
           }

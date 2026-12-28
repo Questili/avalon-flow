@@ -112,21 +112,111 @@ const comparable = (text: string) =>
     .toLowerCase()
     .replace(/[?.]+$/u, "")
     .trimEnd();
+const CURRENCY_CODE =
+  "(?:usd|eur|gbp|cad|aud|inr|jpy|chf|sgd|hkd|nzd|sek|nok|dkk|mxn|brl|zar|aed|sar|cny|rmb|krw)";
+const CURRENCY_PREFIX_SIGN = new RegExp(String.raw`^(${CURRENCY_CODE})([+-])`, "iu");
+const normalizeNumberToken = (raw: string) =>
+  raw
+    .toLowerCase()
+    .replace(/\s+/g, "")
+    .replace(/^(\p{Sc})([+-])/u, "$2$1")
+    .replace(CURRENCY_PREFIX_SIGN, "$2$1")
+    .replace(/(?<=\d),(?=\d{3}(?!\d))/g, "")
+    .replace(/(?<=\d)([ap])\.?m\.?$/u, "$1m");
+
 // Words that carry a sentence's meaning: three letters or more, or any with a digit.
+// Keep commas inside numbers ("$2,000" == "$2000") so "$8,000" and "$2,000" do not share "000".
 const meaningful = (text: string) =>
   new Set(
     normalized(text)
       .toLowerCase()
-      .split(/[\s,;:!?()"“”]+/u)
+      .split(/[\s;:!?()"“”]+|,(?!\d)/u)
       .map((word) => word.replace(/^[.'’]+|[.'’]+$/gu, ""))
+      .map((word) => (/\d/.test(word) ? normalizeNumberToken(word) : word))
       .filter((word) => word.length >= 3 || /\d/.test(word)),
   );
-/** Most of what the sentence says, the question already says: a restatement, not news. */
-const restates = (sentence: string, earlier: ReadonlySet<string>) => {
-  const words = [...meaningful(sentence)];
-  return (
-    words.length >= 3 && words.filter((word) => earlier.has(word)).length / words.length >= 0.6
+// Never fuzzily drop sentences (or match against cards) carrying negation or prohibition words;
+// only an exact `wanted.has(comparable(sentence))` match may drop them.
+const NEGATION_OR_WARNING =
+  /\b(?:no|not|never|none|neither|nor|nothing|nobody|nowhere|without|cannot|(?:can|don|doesn|didn|won|wouldn|shouldn|couldn|isn|aren|wasn|weren|hasn|haven|hadn|mustn|needn|ain)['’]t|hold|stop|wait|avoid|cancel|reject|deny|block|skip|refuse|decline|pause|halt)\b/iu;
+const FIGURE_UNIT = `(?:a\\.?m\\.?|p\\.?m\\.?|${CURRENCY_CODE}|hrs?|hours?|mins?|minutes?|secs?|seconds?|days?|wks?|weeks?|mos?|months?|yrs?|years?|oz|lbs?|kg|mg|ml|km|cm|mm|ft|mi|gb|mb|tb|kb|px)(?![a-z0-9])`;
+const FIGURE_PREFIX = `(?:${CURRENCY_CODE}[ \\t]*[+-]?|[+-](?:(?:\\p{Sc}|${CURRENCY_CODE})[ \\t]*)?|\\p{Sc}[ \\t]*[+-]?)`;
+const FIGURE_TOKEN = new RegExp(
+  String.raw`(?<![a-z0-9])(?:${FIGURE_PREFIX})?(?=[a-z0-9.,:/-]*\d)[a-z0-9]+(?:[.,:/-][a-z0-9]+)*(?:%|[ \t]*${FIGURE_UNIT})?`,
+  "giu",
+);
+const figuresOf = (text: string): ReadonlyArray<string> => {
+  const out: Array<string> = [];
+  for (const match of normalized(text).matchAll(FIGURE_TOKEN)) {
+    const token = normalizeNumberToken(match[0]);
+    if (/\d/.test(token)) out.push(token);
+  }
+  return out;
+};
+const RELATIVE_MOD =
+  "(?:this|next|last|previous|following|every|each|early|late|mid|before|after|until|till|by)";
+const CALENDAR_WORD =
+  "(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun|january|february|march|april|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|today|tomorrow|yesterday|tonight|morning|afternoon|evening|night|noon|midnight|week|month|year|quarter|q[1-4])";
+// Preserve relative date/time modifiers ("next tuesday" != "this tuesday"), meridiem ("3 am" != "3 pm"),
+// and month-context "may" (never modal "May I...").
+const TEMPORAL_MATCH = new RegExp(
+  [
+    String.raw`\b(${RELATIVE_MOD})[ \t]+(${CALENDAR_WORD}|may|\d{1,2}(?::\d{2})?[ \t]*(?:a\.?m\.?|p\.?m\.?))(?![a-z0-9])`,
+    String.raw`\b(${CALENDAR_WORD})\b`,
+    String.raw`\b(?:in|on|from|to|of|for|during)[ \t]+(may)\b`,
+    String.raw`\b(may)(?=[ \t]+\d{1,4}(?:st|nd|rd|th)?\b)`,
+    String.raw`\b\d{1,2}(?:st|nd|rd|th)?[ \t]+(?:of[ \t]+)?(may)\b`,
+    String.raw`\b(a\.?m\.?|p\.?m\.?)(?![a-z0-9])`,
+  ].join("|"),
+  "giu",
+);
+const normalizeTemporal = (raw: string) =>
+  normalized(raw)
+    .toLowerCase()
+    .replace(/(?<=\d)[ \t]+([ap]\.?m\.?)$/u, "$1")
+    .replace(/\b([ap])\.?m\.?$/u, "$1m")
+    .replace(/(?<=\d)([ap])\.?m\.?$/u, "$1m");
+const temporalsOf = (text: string): ReadonlyArray<string> =>
+  Array.from(normalized(text).matchAll(TEMPORAL_MATCH), (match) =>
+    match[1] !== undefined && match[2] !== undefined
+      ? `${match[1].toLowerCase()} ${normalizeTemporal(match[2])}`
+      : normalizeTemporal(match[3] ?? match[4] ?? match[5] ?? match[6] ?? match[7] ?? match[0]),
   );
+const sameSequence = (a: ReadonlyArray<string>, b: ReadonlyArray<string>) =>
+  a.length === b.length && a.every((value, index) => value === b[index]);
+
+type QuestionFingerprint = {
+  readonly words: ReadonlySet<string>;
+  readonly isQuestion: boolean;
+  readonly hasNegationOrWarning: boolean;
+  readonly figures: ReadonlyArray<string>;
+  readonly temporals: ReadonlyArray<string>;
+};
+const questionFingerprint = (text: string): QuestionFingerprint => {
+  const clean = normalized(text);
+  return {
+    words: meaningful(clean),
+    isQuestion: clean.endsWith("?"),
+    hasNegationOrWarning: NEGATION_OR_WARNING.test(clean),
+    figures: figuresOf(clean),
+    temporals: temporalsOf(clean),
+  };
+};
+/**
+ * Most of what the sentence says, the question already says: a restatement, not news.
+ * Any negation/warning, any changed figure/currency/sign/temporal sequence, or a declarative
+ * statement introducing new content words against a question is news, never a restatement.
+ */
+const restates = (sentence: string, earlier: QuestionFingerprint) => {
+  const clean = normalized(sentence);
+  if (earlier.hasNegationOrWarning || NEGATION_OR_WARNING.test(clean)) return false;
+  if (!sameSequence(figuresOf(clean), earlier.figures)) return false;
+  if (!sameSequence(temporalsOf(clean), earlier.temporals)) return false;
+  const words = [...meaningful(clean)];
+  if (words.length < 3) return false;
+  if (earlier.isQuestion && !clean.endsWith("?"))
+    return words.every((word) => earlier.words.has(word));
+  return words.filter((word) => earlier.words.has(word)).length / words.length >= 0.6;
 };
 // Odd entries are the separators, kept so a shortened text reads as it was written.
 const SENTENCE_BREAK = /((?<=[.?!])[ \t]+|\n+)/;
@@ -140,27 +230,72 @@ export const repeats = (text: string, said: string) => {
   const repeated = length(parts.filter((part) => earlier.has(comparable(part))));
   return parts.length > 0 && repeated >= 0.8 * length(parts);
 };
+const ATX_HEADING = /^ {0,3}(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/;
+const BOLD_HEADING = /^ {0,3}(\*\*|__)([^\n*_]+?)\1:?[ \t]*$/;
+const FENCE_LINE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+const headingKeyOf = (line: string): string | null => {
+  const atx = ATX_HEADING.exec(line);
+  if (atx !== null) return `${atx[1]!.length}:${normalized(atx[2]!).toLowerCase()}`;
+  const bold = BOLD_HEADING.exec(line);
+  if (bold !== null && bold[2]!.trim().length <= 60)
+    return `bold:${normalized(bold[2]!).toLowerCase()}`;
+  return null;
+};
+
 export function uniqueParagraphs(text: string): string {
-  const seen = new Set<string>();
+  let currentHeading: string | null = null;
+  let seen = new Set<string>();
+  const enterHeading = (heading: string) => {
+    if (heading === currentHeading) return;
+    currentHeading = heading;
+    seen = new Set<string>();
+  };
   const parts = text.split(/(\r?\n(?:[ \t]*\r?\n)+)/);
   const kept: Array<string> = [];
   let fence: string | undefined;
   for (let index = 0; index < parts.length; index += 2) {
     const part = parts[index]!;
-    // Blank lines inside code fences do not separate prose paragraphs.
+    // Blank lines inside code fences do not separate prose paragraphs, while non-fenced headings
+    // directly preceding a fence still advance the active section.
     let code = fence !== undefined;
-    for (const [, marker, tail] of part.matchAll(/^ {0,3}(`{3,}|~{3,})(.*)$/gm)) {
-      if (fence === undefined) {
-        if (marker![0] === "`" && tail!.includes("`")) continue;
-        fence = marker;
-      } else if (marker![0] === fence[0] && marker!.length >= fence.length && tail!.trim() === "") {
-        fence = undefined;
+    const headings: Array<{ readonly first: boolean; readonly key: string }> = [];
+    let firstNonEmpty = true;
+    for (const line of part.split(/\r?\n/)) {
+      const markerMatch = FENCE_LINE.exec(line);
+      if (markerMatch !== null) {
+        const marker = markerMatch[1]!;
+        const tail = markerMatch[2]!;
+        if (fence === undefined) {
+          if (!(marker[0] === "`" && tail.includes("`"))) {
+            fence = marker;
+            code = true;
+          }
+        } else if (marker[0] === fence[0] && marker.length >= fence.length && tail.trim() === "") {
+          fence = undefined;
+          code = true;
+        }
+        firstNonEmpty = false;
+        continue;
       }
-      code = true;
+      if (fence !== undefined) {
+        code = true;
+        continue;
+      }
+      if (line.trim() === "") continue;
+      const heading = headingKeyOf(line);
+      if (heading !== null) headings.push({ first: firstNonEmpty, key: heading });
+      firstNonEmpty = false;
     }
-    const key = normalized(part);
-    if (!code && (key === "" || seen.has(key))) continue;
-    if (!code) seen.add(key);
+    if (code) {
+      for (const heading of headings) enterHeading(heading.key);
+    } else {
+      const key = normalized(part);
+      if (key === "") continue;
+      if (headings[0]?.first) enterHeading(headings[0].key);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      for (const heading of headings) if (!heading.first) enterHeading(heading.key);
+    }
     if (kept.length > 0) kept.push(parts[index - 1]!);
     kept.push(part);
   }
@@ -171,7 +306,7 @@ export function uniqueParagraphs(text: string): string {
 export const withoutAsked = (text: string, questions: ReadonlyArray<string>) => {
   const wanted = new Set(questions.map(comparable).filter((one) => one !== ""));
   if (wanted.size === 0) return text;
-  const earlier = questions.map(meaningful);
+  const earlier = questions.map(questionFingerprint);
   const parts = text.split(SENTENCE_BREAK);
   const kept: Array<string> = [];
   let dropped = false;
@@ -181,7 +316,7 @@ export const withoutAsked = (text: string, questions: ReadonlyArray<string>) => 
     const sentence = parts[index]!;
     const before = parts[index - 1] ?? "";
     if (before.split("\n").length >= gap.split("\n").length) gap = before;
-    if (wanted.has(comparable(sentence)) || earlier.some((words) => restates(sentence, words)))
+    if (wanted.has(comparable(sentence)) || earlier.some((fp) => restates(sentence, fp)))
       dropped = true;
     else if (sentence.trim() !== "") {
       kept.push(`${kept.length === 0 ? "" : gap}${sentence}`);

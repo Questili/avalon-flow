@@ -12,4 +12,9 @@ export const avalonWorkerCommands: ReadonlyMap<string, RunWorker> = new Map<stri
     "__avalon-space-check",
     () => import("../spaceEngine/checker/worker.ts").then((m) => m.runCheckWorker()),
   ],
+  [
+    "__avalon-pdf-pages",
+    (input) =>
+      import("../lead/turn/pdfPageImagesWorker.ts").then((m) => m.runPdfPageImagesWorker(input)),
+  ],
 ]);

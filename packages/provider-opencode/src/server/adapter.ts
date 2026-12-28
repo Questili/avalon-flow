@@ -1265,6 +1265,7 @@ interface OpenCodeSessionShape {
   readonly answer: (
     request: PermissionRequest,
   ) => Effect.Effect<{ requestID: string; reply: "once" | "reject"; message?: string }>;
+  readonly observe?: (part: ToolPart) => Effect.Effect<void>;
 }
 export const OpenCodeSessionShaper = Context.Reference<
   (
@@ -3295,6 +3296,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
               yield* emitTextPart(state, turn, part);
               return;
             case "tool":
+              if (shape?.observe) yield* shape.observe(part);
               yield* settleRetry(state, turn);
               yield* emitToolPart(state, turn, part);
               return;

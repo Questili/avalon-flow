@@ -1017,17 +1017,197 @@ const notSentBack = new AvalonChatError({
   message: "Avalon Flow couldn't send that answer back just now, so nothing changed. Try again.",
 });
 
-/** The person wrote in a chat where an agent's text question waits: that is its answer. */
+const POLITE_TAIL = String.raw`(?:(?:,\s*|\s+)(?:please|thanks?|thank\s+you|thx|cheers))?[.!]*$`;
+const DIRECT_TEXT_ANSWER = new RegExp(
+  String.raw`^(?:(?:please(?:,\s*|\s+))?(?:yes|yeah|yep|yup|no|nope|nah|sure|ok|okay|alright|done|finished|approved|confirmed|agreed|correct|right|true|false|neither|both|either|none|never|definitely|absolutely|probably|maybe|of\s+course|not\s+(?:yet|really|sure|now)|go\s+ahead(?:\s+with\s+it)?|proceed|do(?:\s+it)?|don['’]t|do\s+not|skip(?:\s+it)?|hold(?:\s+(?:it|off))?|leave\s+it|cancel(?:\s+it)?|sounds\s+good|looks\s+good|all\s+good|the\s+(?:first|second|third|other)(?:\s+one)?|option\s+\d+|(?:first|second|third)\s+one)|(?:yes|yeah|yep|yup|no|nope|nah|sure|ok|okay)(?:,\s*|\s+)(?:go\s+ahead(?:\s+with\s+it)?|proceed|do\s+it|don['’]t|do\s+not|skip(?:\s+it)?|hold(?:\s+(?:it|off))?|cancel(?:\s+it)?|sounds\s+good|looks\s+good|all\s+good))${POLITE_TAIL}|^(?:yes|yeah|yep|yup|no|nope|nah|sure|ok|okay|alright|correct|agreed|approved|confirmed|definitely|absolutely|of\s+course),\s+`,
+  "iu",
+);
+const TIME_QUESTION =
+  /\b(?:when|what\s+time|what\s+day|what\s+date|which\s+(?:day|date|month|week)|time\s+of\s+day|delivery\s+date|date|deadline|eta)\b/iu;
+// Match "may" only in month context (standalone, with a day, or after a temporal preposition),
+// never modal "I may be late.", and recognize "at 3" / "around 10" as clock times.
+const TEMPORAL_VALUE_SOURCE = [
+  String.raw`\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)\b`,
+  String.raw`\b(?:january|february|march|april|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)(?:\s+\d{1,2}(?:st|nd|rd|th)?)?\b`,
+  String.raw`^may[.!]*$`,
+  String.raw`\b(?:(?:in|on|by|before|after|until|till|around|from|for|next|this)\s+)?may\s+\d{1,2}(?:st|nd|rd|th)?\b`,
+  String.raw`\b\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?may\b`,
+  String.raw`\b(?:in|on|by|before|after|until|till|around|from|for|next|this)\s+may\b`,
+  String.raw`\b(?:today|tomorrow|tonight|morning|afternoon|evening|noon|midnight|later|soon|asap|eod)\b`,
+  String.raw`\bend\s+of\s+(?:(?:the\s+)?(?:day|week|month|quarter|year))\b`,
+  String.raw`\b(?:this|next)\s+(?:week|month|year|quarter|morning|afternoon|evening|hour|day)\b`,
+  String.raw`\b(?:in\s+)?\d+\s*(?:min(?:ute)?s?|hrs?|hours?|days?|weeks?|months?)\b`,
+  String.raw`\b(?:at|around|by|before|after|until|till|from)\s+(?:[1-9]|1\d|2[0-4])(?::[0-5]\d)?(?:\s*(?:a\.?m\.?|p\.?m\.?))?(?![\p{L}\p{N}])`,
+  String.raw`\b\d{1,2}(?::[0-5]\d)?\s*(?:a\.?m\.?|p\.?m\.?)(?![\p{L}\p{N}])`,
+  String.raw`\b\d{1,2}:[0-5]\d\b`,
+  String.raw`\b\d{4}-\d{1,2}-\d{1,2}\b`,
+  String.raw`\b\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b`,
+  String.raw`\b(?:right\s+)?now[.!]*$`,
+].join("|");
+const TEMPORAL_VALUE = new RegExp(TEMPORAL_VALUE_SOURCE, "iu");
+const TEMPORAL_VALUE_GLOBAL = new RegExp(TEMPORAL_VALUE_SOURCE, "giu");
+const TEMPORAL_FILLER = new Set([
+  "at",
+  "on",
+  "by",
+  "before",
+  "after",
+  "around",
+  "about",
+  "until",
+  "till",
+  "from",
+  "to",
+  "for",
+  "in",
+  "of",
+  "the",
+  "this",
+  "next",
+  "early",
+  "late",
+  "mid",
+  "sometime",
+  "anytime",
+  "please",
+  "thanks",
+  "thank",
+  "you",
+  "thx",
+  "maybe",
+  "probably",
+  "ideally",
+  "preferably",
+  "just",
+  "right",
+  "only",
+  "or",
+  "and",
+  "between",
+]);
+const TEMPORAL_CONFIRM_PHRASE =
+  /\b(?:works(?:\s+for\s+me)?|is\s+(?:fine|good|ok|okay|best|great|better)|sounds\s+good|looks\s+good|suits\s+me)\b/gu;
+const isPureTemporalReply = (trimmed: string) => {
+  if (!TEMPORAL_VALUE.test(trimmed)) return false;
+  const leftover = trimmed
+    .replace(TEMPORAL_VALUE_GLOBAL, " ")
+    .toLowerCase()
+    .replaceAll(/[\s\p{P}]+/gu, " ")
+    .replace(TEMPORAL_CONFIRM_PHRASE, " ")
+    .replaceAll(/\s+/g, " ")
+    .trim();
+  if (leftover === "") return true;
+  return leftover.split(" ").every((word) => TEMPORAL_FILLER.has(word));
+};
+const OTHER_OPEN_VALUE_QUESTION =
+  /\b(?:which(?!\s+(?:day|date|month|week)\b)|what(?!\s+(?:time|day|date)\b)|who|where|whose|how\s+(?:much|many|long|soon|often)|or|amount|budget|number|address|email|name|code)\b/iu;
+const LEADING_REQUEST_VERB =
+  /^(?:(?:please|kindly)\s+)?(check|send|draft|open|show|tell|find|look|make|book|schedule|add|delete|remove|list|review|fix|help|remind|update|create|pull|fetch|get|grab|give|share|email|mail|call|ping|ask|message|write|prepare|run|start|set\s+up)\s+\S/iu;
+// Multi-word requests/commands only (verb + following object/words), never standalone 1-word answers ("Email.", "Send.").
+const NEW_REQUEST_OPENER =
+  /^(?:(?:(?:please|kindly)\s+|(?:can|could|would)\s+you(?:\s+please)?\s+)?(?:check|send|draft|open|show|tell|find|look|make|book|schedule|add|delete|remove|list|review|fix|help|remind|update|create|pull|fetch|get|grab|give|share|email|mail|call|ping|ask|message|write|prepare|run|start|set\s+up)|(?:please|kindly|can\s+you|could\s+you|would\s+you|also|btw|by\s+the\s+way))\s+\S/iu;
+const COURTESY_OR_GREETING =
+  /^(?:thanks?|thank\s+you|thx|cheers|hi|hello|hey|morning|afternoon|evening|good\s+(?:morning|afternoon|evening)|later|bye)(?![\p{L}\p{N}])/iu;
+const CODE_TOKEN = /\b[a-z]{1,6}-\d{1,6}\b/giu;
+
+const questionTokens = (text: string) => {
+  const codes = new Set(Array.from(text.matchAll(CODE_TOKEN), (match) => match[0].toLowerCase()));
+  const withoutCodes = text.replace(CODE_TOKEN, " ");
+  const words = new Set(
+    normaliseIntent(withoutCodes)
+      .split(" ")
+      .filter((token) => token.length >= 3 || (/\d/.test(token) && token.length >= 2)),
+  );
+  return { codes, words };
+};
+
+/**
+ * Whether a person's message actually answers an open words-only question: an explicit reply to
+ * that question always does, an explicit reply elsewhere never does, and an unthreaded message
+ * must be a direct/time answer or share strong topic relevance rather than an unrelated request.
+ */
+function messageAnswersTextQuestion(
+  question: { readonly messageId: string | null; readonly question: string },
+  message: { readonly body: string; readonly replyTo: string | null },
+): boolean {
+  if (message.replyTo !== null)
+    return question.messageId !== null && message.replyTo === question.messageId;
+  const trimmed = message.body.trim();
+  if (trimmed === "" || trimmed.endsWith("?")) return false;
+  if (DIRECT_TEXT_ANSWER.test(trimmed)) return true;
+  const words = trimmed.split(/\s+/);
+  const asked = questionTokens(question.question);
+  const replied = questionTokens(trimmed);
+  const isTimeQuestion = TIME_QUESTION.test(question.question);
+  if (isTimeQuestion && TEMPORAL_VALUE.test(trimmed)) {
+    if (isPureTemporalReply(trimmed)) return true;
+    if (words.length <= 6) {
+      if (NEW_REQUEST_OPENER.test(trimmed)) {
+        // Allow short temporal replies that echo the question's own action verb ("Send it Tuesday.").
+        const verb = LEADING_REQUEST_VERB.exec(trimmed)?.[1]?.toLowerCase();
+        if (verb !== undefined && asked.words.has(verb)) return true;
+      } else if ([...replied.words].some((token) => asked.words.has(token))) {
+        return true;
+      }
+    }
+  }
+  if (NEW_REQUEST_OPENER.test(trimmed)) return false;
+  for (const code of replied.codes) if (asked.codes.has(code)) return true;
+  const sharedWords = [...replied.words].filter((token) => asked.words.has(token));
+  if (sharedWords.length >= 2) return true;
+  if (sharedWords.length === 1 && asked.words.size === 1) return true;
+  return (
+    !isTimeQuestion &&
+    OTHER_OPEN_VALUE_QUESTION.test(question.question) &&
+    words.length <= 4 &&
+    !COURTESY_OR_GREETING.test(trimmed)
+  );
+}
+
+/**
+ * The person wrote in a chat where an agent's text question waits: close only the open text
+ * questions that their message actually replies to or matches.
+ */
 export const answerByReply = Effect.fn("AvalonQuestions.answerByReply")(function* (input: {
   readonly orgId: AvalonOrgId;
   readonly chatId: string;
   readonly personId: string;
   readonly now: number;
+  readonly body?: string;
+  readonly replyTo?: string | null;
 }) {
   const sql = yield* SqlClient.SqlClient;
+  const open = yield* sql<{
+    questionId: string;
+    messageId: string | null;
+    question: string;
+    questionSeq: number | null;
+  }>`SELECT q.question_id AS "questionId", q.message_id AS "messageId", q.question,
+      (SELECT m.seq FROM avalon_messages m WHERE m.org_id = q.org_id AND m.message_id = q.message_id) AS "questionSeq"
+    FROM avalon_questions q
+    WHERE q.org_id = ${input.orgId} AND q.chat_id = ${input.chatId} AND q.person_id = ${input.personId}
+      AND q.kind = 'text' AND q.state = 'open' AND q.asked_at < ${input.now}`;
+  if (open.length === 0) return;
+  const latest =
+    input.body !== undefined
+      ? { body: input.body, replyTo: input.replyTo ?? null, seq: Number.MAX_SAFE_INTEGER }
+      : (yield* sql<{ body: string; replyTo: string | null; seq: number }>`SELECT
+          m.body, m.reply_to AS "replyTo", m.seq FROM avalon_messages m
+        WHERE m.org_id = ${input.orgId} AND m.chat_id = ${input.chatId}
+          AND m.author_person_id = ${input.personId} AND ${sql.literal(ownTypingSql("m"))}
+          AND m.origin_json IS NULL
+        ORDER BY m.seq DESC LIMIT 1`)[0];
+  if (latest === undefined) return;
+  const answered = open
+    .filter(
+      (row) =>
+        (row.questionSeq === null || latest.seq > row.questionSeq) &&
+        messageAnswersTextQuestion(row, latest),
+    )
+    .map((row) => row.questionId);
+  if (answered.length === 0) return;
   yield* sql`UPDATE avalon_questions SET state = 'answered', closed_at = ${input.now}
-    WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId} AND person_id = ${input.personId}
-      AND kind = 'text' AND state = 'open' AND asked_at < ${input.now}`;
+    WHERE org_id = ${input.orgId} AND question_id IN ${sql.in(answered)} AND state = 'open'`;
 });
 
 const cardIds = (row: QuestionRow) =>
@@ -2471,13 +2651,19 @@ export const flagTextQuestion = Effect.fn("AvalonQuestions.flagText")(function* 
       if (last === undefined || said.some((row) => row.card === 1)) return undefined;
       const question = endingQuestion(last.body);
       if (question === undefined) return undefined;
-      const [reply] = yield* sql`SELECT 1 FROM avalon_messages m
+      const replies = yield* sql<{ body: string; replyTo: string | null }>`SELECT m.body,
+          m.reply_to AS "replyTo" FROM avalon_messages m
         JOIN avalon_chat_members member ON member.org_id = m.org_id AND member.chat_id = m.chat_id
           AND member.person_id = m.author_person_id AND member.left_at IS NULL
         WHERE m.org_id = ${wake.orgId} AND m.chat_id = ${wake.chatId} AND m.seq > ${last.seq}
-          AND m.author_kind = 'human' AND m.status = 'posted' AND m.origin_json IS NULL
-        ORDER BY m.seq LIMIT 1`;
-      if (reply !== undefined) return undefined;
+          AND ${sql.literal(ownTypingSql("m"))} AND m.origin_json IS NULL
+        ORDER BY m.seq LIMIT 20`;
+      if (
+        replies.some((reply) =>
+          messageAnswersTextQuestion({ messageId: last.messageId, question }, reply),
+        )
+      )
+        return undefined;
       return yield* recordTextQuestion({
         orgId: wake.orgId,
         agentId: wake.agentId,

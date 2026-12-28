@@ -7,6 +7,7 @@ import type {
   ServerSettings,
   ThreadId,
 } from "@t3tools/contracts";
+import type { AgentFenceRequest } from "@t3tools/shared/AgentScope";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -56,6 +57,7 @@ interface Prepared {
   readonly block: LeadingBlock | undefined;
   readonly seat: CachePart["seat"];
   readonly threadId: ThreadId;
+  readonly fence?: AgentFenceRequest | undefined;
   readonly authHash: string;
   readonly configHash: string;
   expiresAt: number;
@@ -78,6 +80,7 @@ interface WarmSession extends ObservedList {
   readonly part: CachePart;
   readonly options: ClaudeAgentSdkQueryOptions;
   readonly block: LeadingBlock;
+  readonly fence?: AgentFenceRequest | undefined;
   readonly modelsJson: string;
   readonly configHash: string;
   readonly expiresAt: number;
@@ -263,6 +266,7 @@ const make = () => {
                 : undefined,
             options: entry.options,
             block: entry.block,
+            ...(entry.fence === undefined ? {} : { fence: entry.fence }),
             configHash: entry.configHash,
             expiresAt: row.lastRequestAt + CACHE_LIFETIME_MS,
           });
@@ -299,6 +303,7 @@ const make = () => {
         sha: roster.sha,
         options: entry.options,
         block: entry.block,
+        ...(entry.fence === undefined ? {} : { fence: entry.fence }),
         modelsJson: lead.modelsJson,
         configHash: entry.configHash,
         ...(entry.totals === undefined ? {} : { totals: entry.totals }),
@@ -360,6 +365,7 @@ const make = () => {
         sessions.set(key, {
           options: launch.options,
           block: launch.block,
+          ...(launch.fence === undefined ? {} : { fence: launch.fence }),
           configHash: launch.configHash,
           scope: parent.scope,
           sha: own?.sha ?? parent.sha,

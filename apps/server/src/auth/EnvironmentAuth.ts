@@ -882,7 +882,7 @@ function isBrowserOriginAllowed(
 
 /** @public */
 export const make = Effect.gen(function* () {
-  const avalonHooks = yield* authHooks;
+  const avalonHooks = yield* authHooks(isBrowserOriginAllowed);
   const policy = yield* EnvironmentAuthPolicy.EnvironmentAuthPolicy;
   const bootstrapCredentials = yield* PairingGrantStore.PairingGrantStore;
   const sessions = yield* SessionStore.SessionStore;
@@ -955,7 +955,7 @@ export const make = Effect.gen(function* () {
     }
     if (
       isBrowserCookieCredential(credential.source) &&
-      !isBrowserOriginAllowed(request, trustedBrowserOrigins)
+      !avalonHooks.allowOrigin(request, trustedBrowserOrigins, config)
     ) {
       return Effect.fail(
         new ServerAuthInvalidCredentialError({
@@ -1878,7 +1878,7 @@ export const make = Effect.gen(function* () {
       return Effect.succeed(descriptor);
     }),
     isBrowserOriginAllowed: Effect.fnUntraced(function* (request) {
-      return yield* Effect.succeed(isBrowserOriginAllowed(request, trustedBrowserOrigins));
+      return yield* Effect.succeed(avalonHooks.allowOrigin(request, trustedBrowserOrigins, config));
     }),
     getSessionState,
     createBrowserSession,

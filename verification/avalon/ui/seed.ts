@@ -97,7 +97,7 @@ interface SeededAgent {
 }
 
 /**
- * Seeds chats, a collapsible morning brief, pending Send/Question cards (for AvalonApprovalDock
+ * Seeds chats, a long morning check-in, pending Send/Question cards (for AvalonApprovalDock
  * and Needs you), an owner-private chat canary, and a local-CSP inline HTML visual directly into
  * SQLite + attachments without queueing any model wake-up.
  */
@@ -156,11 +156,11 @@ function seedChatFixtures(input: {
     // Spread timestamps slightly in the past so message ordering and relative dates stay deterministic.
     const isoAt = (offsetMinutes: number) =>
       new Date(baseMs + offsetMinutes * 60_000).toISOString();
-    // Morning local time for the brief greeting ("Good morning, Rhea").
-    const briefDate = new Date(baseMs);
-    briefDate.setHours(8, 30, 0, 0);
-    if (briefDate.getTime() > baseMs) briefDate.setDate(briefDate.getDate() - 1);
-    const briefIso = briefDate.toISOString();
+    // The check-in came this morning, or yesterday's when it is still early.
+    const checkInDate = new Date(baseMs);
+    checkInDate.setHours(8, 30, 0, 0);
+    if (checkInDate.getTime() > baseMs) checkInDate.setDate(checkInDate.getDate() - 1);
+    const checkInIso = checkInDate.toISOString();
 
     const insertThread = db.prepare(
       `INSERT OR IGNORE INTO avalon_agent_threads (thread_id, org_id, agent_id, started_at, ended_at)
@@ -171,8 +171,8 @@ function seedChatFixtures(input: {
          message_id, org_id, chat_id, seq, author_kind, author_person_id, author_agent_id,
          author_owner_person_id, author_thread_id, author_member_id, author_role, kind, body,
          mentions_json, reply_to, widget_id, floor_run_id, status, sent_by, client_message_id,
-         created_at, edited_at, silent, form, embeds_json
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'text', ?, '[]', NULL, ?, NULL, 'posted', NULL, ?, ?, NULL, 0, ?, ?)`,
+         created_at, edited_at, silent, embeds_json
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'text', ?, '[]', NULL, ?, NULL, 'posted', NULL, ?, ?, NULL, 0, ?)`,
     );
     const updateChatCursor = db.prepare(
       `UPDATE avalon_chats SET last_seq = ?, last_message_at = ? WHERE org_id = ? AND chat_id = ?`,
@@ -221,7 +221,6 @@ function seedChatFixtures(input: {
       readonly body: string;
       readonly createdAt: string;
       readonly widgetId?: string | null;
-      readonly form?: "brief" | null;
       readonly embeds?: ReadonlyArray<unknown> | null;
     }) => {
       const seq = nextSeq(params.chatId) + 1;
@@ -242,7 +241,6 @@ function seedChatFixtures(input: {
         params.widgetId ?? null,
         `seed-${params.messageId}`,
         params.createdAt,
-        params.form ?? null,
         params.embeds ? JSON.stringify(params.embeds) : null,
       );
       updateChatCursor.run(seq, params.createdAt, org, params.chatId);
@@ -275,7 +273,6 @@ function seedChatFixtures(input: {
         `seed-${params.messageId}`,
         params.createdAt,
         null,
-        null,
       );
       updateChatCursor.run(seq, params.createdAt, org, params.chatId);
       return seq;
@@ -283,18 +280,16 @@ function seedChatFixtures(input: {
 
     db.exec("BEGIN IMMEDIATE");
     try {
-      insertThread.run(chiefThreadId, org, chief.agentId, briefIso);
-      insertThread.run(financeThreadId, org, finance.agentId, briefIso);
+      insertThread.run(chiefThreadId, org, chief.agentId, checkInIso);
+      insertThread.run(financeThreadId, org, finance.agentId, checkInIso);
 
       // Seal visuals to hosts=[] so inline HTML renders strictly under local CSP.
       insertVisualSeal.run(org, ownerPersonId, baseMs);
       insertVisualOutside.run(org, VISUAL_ATTACHMENT_ID);
 
       // 1. Owner direct chat with Chief of staff:
-      //    a) Collapsible morning Brief card (7 worded lines -> 4-line preview + "Read brief"/"Collapse").
-      const briefBody = [
-        "Good morning, Rhea.",
-        "",
+      //    a) A morning check-in with headings, an ordinary message.
+      const checkInBody = [
         "## Today",
         "Booking flow screens and the appointments API are both on track for Lumen Grove Clinics.",
         "Dev Iyer and Zoya Sheikh are aligning on the clinic booking screens before Thursday.",
@@ -308,10 +303,9 @@ function seedChatFixtures(input: {
         chatId: chief.ownerChatId,
         agentId: chief.agentId,
         threadId: chiefThreadId,
-        messageId: "uifuzz-msg-brief",
-        body: briefBody,
-        createdAt: briefIso,
-        form: "brief",
+        messageId: "uifuzz-msg-check-in",
+        body: checkInBody,
+        createdAt: checkInIso,
       });
 
       //    b) Owner-private canary note (must NEVER leak to lead or members).

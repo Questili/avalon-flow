@@ -192,8 +192,10 @@ const toolsRoot = (baseDir: string) => `${baseDir}/avalon-tools`;
 export const toolDirectories = (baseDir: string) => [
   `${toolsRoot(baseDir)}/typst-${TYPST_VERSION}`,
 ];
+/** Typst's release download gives up after this so a stalled fetch never hangs a turn. */
+const TYPST_FETCH_TIMEOUT = "1 minute";
 /** A font fetch gives up after this, and a failed one isn't tried again for the pause. */
-const FONT_FETCH_TIMEOUT = "1 minute";
+const FONT_FETCH_TIMEOUT = "20 seconds";
 const FONT_RETRY_PAUSE_MS = 10 * 60_000;
 /** One for a whole script is up to 17 MB. */
 const SCRIPT_FONT_FETCH_TIMEOUT = "10 minutes";
@@ -234,7 +236,8 @@ export const layer = Layer.effect(
     const http = (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk);
     const runner = yield* ProcessRunner;
     const digest = yield* Digest.Digest;
-    const lock = yield* Semaphore.make(1);
+    const typstLock = yield* Semaphore.make(1);
+    const fontLock = yield* Semaphore.make(1);
     const [directory] = toolDirectories(baseDir);
     const binary = `${directory!}/typst`;
 
@@ -275,25 +278,28 @@ export const layer = Layer.effect(
       if (yield* installed(release.sha256)) return binary;
       yield* Effect.logInfo("Avalon is fetching Typst for documents", { version: TYPST_VERSION });
       const url = `https://github.com/typst/typst/releases/download/v${TYPST_VERSION}/typst-${release.target}.tar.xz`;
-      const response = yield* http.get(url);
-      // Counted as it arrives: a length header is the sender's word, not a limit.
-      const chunks: Array<Uint8Array> = [];
-      let received = 0;
-      const tooLarge = unavailable("Typst's download was larger than expected.");
-      yield* response.stream.pipe(
-        Stream.runForEach((chunk) => {
-          received += chunk.length;
-          if (received > MAX_DOWNLOAD_BYTES) return Effect.fail(tooLarge);
-          chunks.push(chunk);
-          return Effect.void;
-        }),
-      );
-      const bytes = new Uint8Array(received);
-      let at = 0;
-      for (const chunk of chunks) {
-        bytes.set(chunk, at);
-        at += chunk.length;
-      }
+      const bytes = yield* Effect.gen(function* () {
+        const response = yield* http.get(url);
+        // Counted as it arrives: a length header is the sender's word, not a limit.
+        const chunks: Array<Uint8Array> = [];
+        let received = 0;
+        const tooLarge = unavailable("Typst's download was larger than expected.");
+        yield* response.stream.pipe(
+          Stream.runForEach((chunk) => {
+            received += chunk.length;
+            if (received > MAX_DOWNLOAD_BYTES) return Effect.fail(tooLarge);
+            chunks.push(chunk);
+            return Effect.void;
+          }),
+        );
+        const combined = new Uint8Array(received);
+        let at = 0;
+        for (const chunk of chunks) {
+          combined.set(chunk, at);
+          at += chunk.length;
+        }
+        return combined;
+      }).pipe(Effect.timeout(TYPST_FETCH_TIMEOUT));
       const sum = yield* sha256(bytes);
       if (sum !== release.sha256)
         return yield* unavailable(
@@ -372,7 +378,7 @@ export const layer = Layer.effect(
       return binary;
     });
 
-    const installTypst = typst().pipe(lock.withPermits(1));
+    const installTypst = typst().pipe(typstLock.withPermits(1));
     const ensure: AvalonToolchain["Service"]["ensure"] = Effect.fn("AvalonToolchain.ensure")(
       () => installTypst,
       Effect.catchIf(
@@ -425,9 +431,24 @@ export const layer = Layer.effect(
         return yield* unavailable(`${font.path} didn't match its pinned checksum`);
       yield* fs.makeDirectory(folder, { recursive: true });
       const scratch = `${target}.tmp`;
-      yield* fs.writeFile(scratch, bytes);
-      yield* fs.rename(scratch, target);
+      yield* fs.writeFile(scratch, bytes).pipe(
+        Effect.andThen(fs.rename(scratch, target)),
+        Effect.onError(() => fs.remove(scratch, { force: true }).pipe(Effect.ignore)),
+      );
     });
+    const recentFontFailure = Effect.gen(function* () {
+      const last = yield* Ref.get(failedAt);
+      return last !== undefined && (yield* Clock.currentTimeMillis) - last < FONT_RETRY_PAUSE_MS;
+    });
+    const isTimeoutCause = (cause: Cause.Cause<unknown>) =>
+      cause.reasons.some(
+        (reason) =>
+          Cause.isFailReason(reason) &&
+          typeof reason.error === "object" &&
+          reason.error !== null &&
+          "_tag" in reason.error &&
+          reason.error._tag === "TimeoutError",
+      );
     /** Avalon's own fonts; one that won't fetch leaves Typst's own. */
     const fetchFonts = Effect.fn("AvalonToolchain.fetchFonts")(
       function* () {
@@ -435,7 +456,7 @@ export const layer = Layer.effect(
         return fontsDir;
       },
       Effect.timeout(FONT_FETCH_TIMEOUT),
-      lock.withPermits(1),
+      fontLock.withPermits(1),
     );
     const scriptLock = yield* Semaphore.make(1);
     /** By itself, so a page waiting for a large font keeps no other from being made. */
@@ -462,17 +483,22 @@ export const layer = Layer.effect(
       );
     };
     const ownFonts = Effect.fn("AvalonToolchain.ownFonts")(function* () {
-      const last = yield* Ref.get(failedAt);
-      if (last !== undefined && (yield* Clock.currentTimeMillis) - last < FONT_RETRY_PAUSE_MS)
-        return undefined;
-      return yield* fetchFonts().pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("Avalon couldn't fetch its fonts; recipes get Typst's own", {
-            cause,
-          }).pipe(
-            Effect.andThen(Clock.currentTimeMillis),
-            Effect.flatMap((now) => Ref.set(failedAt, now)),
-            Effect.as(undefined),
+      if (yield* recentFontFailure) return undefined;
+      return yield* fontLock.withPermits(1)(
+        Effect.gen(function* () {
+          if (yield* recentFontFailure) return undefined;
+          for (const font of FONT_FILES) yield* fetchFont(font, fontsDir);
+          return fontsDir;
+        }).pipe(
+          Effect.timeout(FONT_FETCH_TIMEOUT),
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Avalon couldn't fetch its fonts; recipes get Typst's own", {
+              cause,
+            }).pipe(
+              Effect.andThen(Clock.currentTimeMillis),
+              Effect.flatMap((now) => Ref.set(failedAt, now)),
+              Effect.as(undefined),
+            ),
           ),
         ),
       );
@@ -493,11 +519,19 @@ export const layer = Layer.effect(
           TYPST_RELEASES[`${yield* HostProcess.Platform}-${yield* HostProcess.Architecture}`];
         return release !== undefined && (yield* installed(release.sha256)) ? binary : undefined;
       },
-      lock.withPermits(1),
+      typstLock.withPermits(1),
     );
     if ((yield* ServerActivation) !== undefined) {
       yield* installTypst.pipe(
-        Effect.andThen(fetchFonts()),
+        Effect.andThen(
+          fetchFonts().pipe(
+            Effect.tapCause((cause) =>
+              isTimeoutCause(cause)
+                ? Clock.currentTimeMillis.pipe(Effect.flatMap((now) => Ref.set(failedAt, now)))
+                : Effect.void,
+            ),
+          ),
+        ),
         Effect.catchCauseIf(
           (cause) => !Cause.hasInterruptsOnly(cause),
           (cause) =>

@@ -219,6 +219,248 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           ),
         ),
     );
+
+    it.effect(
+      "enforces matching scheme and refuses spoofed X-Forwarded-Host/Proto in isBrowserOriginAllowed",
+      () =>
+        Effect.gen(function* () {
+          const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+          const req = (
+            headers: Record<string, string>,
+            options?: { readonly url?: string; readonly peer?: string },
+          ) =>
+            ({
+              url: options?.url ?? "http://192.168.1.50:3773/api/avalon/invites/browser-accept",
+              headers: { host: "192.168.1.50:3773", ...headers },
+              ...(options?.peer === undefined ? {} : { source: { remoteAddress: options.peer } }),
+            }) as never;
+
+          // Matching scheme on direct host is allowed; explicit scheme mismatch is refused.
+          expect(
+            yield* serverAuth.isBrowserOriginAllowed(req({ origin: "http://192.168.1.50:3773" })),
+          ).toBe(true);
+          expect(
+            yield* serverAuth.isBrowserOriginAllowed(
+              req(
+                { origin: "http://192.168.1.50:3773" },
+                { url: "https://192.168.1.50:3773/api/avalon/invites/browser-accept" },
+              ),
+            ),
+          ).toBe(false);
+          expect(
+            yield* serverAuth.isBrowserOriginAllowed(
+              req(
+                { origin: "https://192.168.1.50:3773" },
+                { url: "https://192.168.1.50:3773/api/avalon/invites/browser-accept" },
+              ),
+            ),
+          ).toBe(true);
+          expect(
+            yield* serverAuth.isBrowserOriginAllowed(
+              req({
+                origin: "https://192.168.1.50:3773",
+                "x-forwarded-proto": "http",
+              }),
+            ),
+          ).toBe(false);
+          expect(
+            yield* serverAuth.isBrowserOriginAllowed(
+              req({
+                origin: "https://192.168.1.50:3773",
+                "x-forwarded-proto": "ws",
+              }),
+            ),
+          ).toBe(false);
+          expect(
+            yield* serverAuth.isBrowserOriginAllowed(req({ origin: "ftp://192.168.1.50:3773" })),
+          ).toBe(false);
+
+          // Docker / non-loopback TLS proxy forwarding direct Host (including Traefik wss and
+          // omitted X-Forwarded-Proto) does not lock out WebSocket upgrades, while still refusing
+          // explicit http:/https: mismatches.
+          expect(
+            yield* serverAuth.isBrowserOriginAllowed(
+              req(
+                {
+                  host: "avalon.example",
+                  origin: "https://avalon.example",
+                  "x-forwarded-proto": "https",
+                },
+                { peer: "172.17.0.2" },
+              ),
+            ),
+          ).toBe(true);
+          expect(
+            yield* serverAuth.isBrowserOriginAllowed(
+              req(
+                {
+                  host: "avalon.example",
+                  origin: "https://avalon.example",
+                  "x-forwarded-proto": "wss",
+                },
+                { peer: "172.17.0.2" },
+              ),
+            ),
+          ).toBe(true);
+          expect(
+            yield* serverAuth.isBrowserOriginAllowed(
+              req(
+                {
+                  host: "avalon.example",
+                  origin: "http://avalon.example",
+                  "x-forwarded-proto": "wss",
+                },
+                { peer: "172.17.0.2" },
+              ),
+            ),
+          ).toBe(false);
+          expect(
+            yield* serverAuth.isBrowserOriginAllowed(
+              req(
+                {
+                  host: "avalon.example",
+                  origin: "https://avalon.example",
+                },
+                { peer: "172.17.0.2" },
+              ),
+            ),
+          ).toBe(true);
+          expect(
+            yield* serverAuth.isBrowserOriginAllowed(
+              req(
+                {
+                  host: "avalon.example",
+                  origin: "https://avalon.example",
+                },
+                { peer: "127.0.0.1" },
+              ),
+            ),
+          ).toBe(true);
+          // Direct tailnet peer over plain HTTP at its .ts.net name is allowed when no
+          // X-Forwarded-Proto contradicts it, while Tailscale Serve (X-Forwarded-Proto: https)
+          // still refuses http: origins.
+          expect(
+            yield* serverAuth.isBrowserOriginAllowed(
+              req(
+                {
+                  host: "box.tail1234.ts.net:3773",
+                  origin: "http://box.tail1234.ts.net:3773",
+                },
+                { peer: "100.101.1.2" },
+              ),
+            ),
+          ).toBe(true);
+          expect(
+            yield* serverAuth.isBrowserOriginAllowed(
+              req(
+                {
+                  host: "box.tail1234.ts.net",
+                  origin: "http://box.tail1234.ts.net",
+                  "x-forwarded-proto": "https",
+                },
+                { peer: "127.0.0.1" },
+              ),
+            ),
+          ).toBe(false);
+
+          // Direct remote or non-loopback peers cannot spoof X-Forwarded-Host.
+          expect(
+            yield* serverAuth.isBrowserOriginAllowed(
+              req(
+                {
+                  origin: "https://evil.example",
+                  "x-forwarded-host": "evil.example",
+                  "x-forwarded-proto": "https",
+                },
+                { peer: "203.0.113.5" },
+              ),
+            ),
+          ).toBe(false);
+          expect(
+            yield* serverAuth.isBrowserOriginAllowed(
+              req(
+                {
+                  origin: "https://avalon.example",
+                  "x-forwarded-host": "avalon.example",
+                  "x-forwarded-proto": "wss",
+                },
+                { peer: "172.17.0.2" },
+              ),
+            ),
+          ).toBe(false);
+          // Unconfigured forwarded host without a loopback peer or proto is refused.
+          expect(
+            yield* serverAuth.isBrowserOriginAllowed(
+              req({
+                origin: "https://evil.example",
+                "x-forwarded-host": "evil.example",
+              }),
+            ),
+          ).toBe(false);
+
+          // Loopback proxy (e.g., Caddy / nginx / Traefik / Tailscale Serve) with matching scheme
+          // (including ws/wss) is allowed; scheme mismatch through the proxy is still refused.
+          expect(
+            yield* serverAuth.isBrowserOriginAllowed(
+              req(
+                {
+                  origin: "https://avalon.example",
+                  "x-forwarded-host": "avalon.example",
+                  "x-forwarded-proto": "https",
+                },
+                { peer: "127.0.0.1" },
+              ),
+            ),
+          ).toBe(true);
+          expect(
+            yield* serverAuth.isBrowserOriginAllowed(
+              req(
+                {
+                  origin: "https://avalon.example",
+                  "x-forwarded-host": "avalon.example",
+                  "x-forwarded-proto": "wss",
+                },
+                { peer: "127.0.0.1" },
+              ),
+            ),
+          ).toBe(true);
+          expect(
+            yield* serverAuth.isBrowserOriginAllowed(
+              req(
+                {
+                  origin: "http://avalon.example",
+                  "x-forwarded-host": "avalon.example",
+                  "x-forwarded-proto": "wss",
+                },
+                { peer: "127.0.0.1" },
+              ),
+            ),
+          ).toBe(false);
+          expect(
+            yield* serverAuth.isBrowserOriginAllowed(
+              req({
+                origin: "http://box.tail1234.ts.net",
+                "x-forwarded-host": "box.tail1234.ts.net",
+              }),
+            ),
+          ).toBe(false);
+          expect(
+            yield* serverAuth.isBrowserOriginAllowed(
+              req({
+                origin: "https://box.tail1234.ts.net",
+                "x-forwarded-host": "box.tail1234.ts.net",
+              }),
+            ),
+          ).toBe(true);
+        }).pipe(
+          Effect.provide(
+            layerEnvironmentAuth({
+              mode: "web",
+              host: "192.168.1.50",
+            }),
+          ),
+        ),
+    );
   },
 );
 

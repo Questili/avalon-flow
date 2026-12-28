@@ -18,7 +18,7 @@ import { BASE_SCENARIOS } from "./scenarios/index.ts";
 
 const REPO_ROOT = NodePath.join(import.meta.dirname, "../..");
 const RUNNERS = NodePath.join(REPO_ROOT, "evals/mcp-tool-use");
-const DEFAULT_MODEL = "claude-sonnet-5-5";
+const DEFAULT_MODEL = "claude-sonnet-5-6";
 
 /** The runner that plays Avalon Flow's seats on this model, and its flags. */
 export const routeFor = (model: string) => {

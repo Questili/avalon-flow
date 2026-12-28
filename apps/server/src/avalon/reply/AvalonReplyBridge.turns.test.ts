@@ -1939,13 +1939,11 @@ it.effect.each(["source", "another message"] as const)(
       const reactedTo =
         target === "source"
           ? message!
-          : (yield* chats.notice({
-              orgId: owner.orgId,
+          : yield* chats.send(owner, {
               chatId,
-              audience: "chat",
-              messageId: AvalonMessageId.make("shipment-update"),
               body: "The delivery arrived.",
-            })).message;
+              clientMessageId: "shipment-update",
+            });
       const before = yield* posted;
       const reaction = yield* Context.get(services, AvalonLevelGate).react(lead, {
         chatId,
@@ -1965,6 +1963,52 @@ it.effect.each(["source", "another message"] as const)(
         })).reactions ?? [],
         reaction,
       );
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a reaction to an invisible system notice or sent_by relay row does not satisfy the turn",
+  () =>
+    Effect.gen(function* () {
+      const { identity, services, chats, owner, wakeupId, chatId, complete, fake, sql } =
+        yield* setup({ ask: "Did the shipment arrive?" });
+      const lead = Option.getOrThrow(
+        yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId }),
+      );
+      const notice = (yield* chats.notice({
+        orgId: owner.orgId,
+        chatId,
+        audience: "chat",
+        messageId: AvalonMessageId.make("system-shipment-notice"),
+        body: "Shipment notice.",
+      })).message;
+      const relayed = yield* chats.send(lead, {
+        chatId,
+        body: 'Rhea asked Finance:\n"Check the shipment."',
+        intent: "evidence",
+        clientMessageId: "relay-sent-by",
+      });
+      yield* sql`UPDATE avalon_messages SET posting_wakeup_id = NULL, relay_json = ${JSON.stringify(
+        {
+          kind: "sent_by",
+          agentId,
+          personId: owner.personId,
+          personName: "Rhea",
+        },
+      )} WHERE org_id = ${owner.orgId} AND message_id = ${relayed.messageId}`;
+      yield* Context.get(services, AvalonLevelGate).react(lead, {
+        chatId,
+        messageId: notice.messageId,
+        emoji: "👍",
+      });
+      yield* Context.get(services, AvalonLevelGate).react(lead, {
+        chatId,
+        messageId: relayed.messageId,
+        emoji: "👍",
+      });
+      yield* complete;
+      assert.strictEqual(fake.rescues, 1);
+      assert.notStrictEqual(yield* endingOf(sql, wakeupId), "reacted");
     }).pipe(Effect.provide(layer)),
 );
 

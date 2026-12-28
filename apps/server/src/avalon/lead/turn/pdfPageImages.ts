@@ -1,12 +1,23 @@
-// oxlint-disable effecttsgo/node-builtin-import -- pdf.js loads its fonts and decoders from files beside its package.
+// oxlint-disable effecttsgo/node-builtin-import -- pdf.js loads its fonts and decoders from files beside its package, and rendering runs in a capped worker process.
 // oxlint-disable-next-line typescript/triple-slash-reference -- pdf.js ships no types for its worker module.
 /// <reference path="../../work/statements/pdfjsWorker.d.ts" />
 import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
+import * as NodeV8 from "node:v8";
 
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Effect from "effect/Effect";
+
+import { runCapped } from "../../runCapped.ts";
 import { inflatedTooFar } from "../../work/statements/pdfStreamLimits.ts";
 
 const requireExternal = NodeModule.createRequire(import.meta.url);
+
+// In a bundle import.meta.url is a chunk beside bin.mjs; development and tests use the source.
+const entry = NodeURL.fileURLToPath(
+  new URL(import.meta.url.endsWith(".ts") ? "../../../bin.ts" : "./bin.mjs", import.meta.url),
+);
 
 /**
  * What an Avalon turn takes of its PDFs as page images, on every provider. A page is ~1-2k tokens;
@@ -22,7 +33,11 @@ export const PDF_PAGE_IMAGES = {
   bytesPerTurn: 20 * 1024 * 1024,
   /** One decoded picture inside a page; a 600 dpi A4 scan is ~35M. */
   imagePixels: 40_000_000,
+  /** Hard wall-clock cap per PDF so a pathological file cannot hang a turn or the server thread. */
+  renderTimeoutMs: 30_000,
 };
+
+const MAX_WORKER_STDOUT_BYTES = PDF_PAGE_IMAGES.bytesPerTurn + 2 * 1024 * 1024;
 
 export type PageBudget = { pages: number; bytes: number };
 export type RenderedPages = {
@@ -30,6 +45,19 @@ export type RenderedPages = {
   /** The first pages as JPEGs, as many as the budget held. */
   readonly images: ReadonlyArray<Uint8Array>;
 };
+export type RenderPdfPagesOptions = {
+  readonly timeoutMs?: number;
+};
+
+export type PdfPageWorkerOutcome =
+  | {
+      readonly ok: true;
+      readonly pageCount: number;
+      readonly images: ReadonlyArray<Uint8Array>;
+      readonly remainingPages: number;
+      readonly remainingBytes: number;
+    }
+  | { readonly ok: false };
 
 /** pdf.js's own font and decoder files; without them a PDF with unembedded fonts draws no text. */
 const assetUrls = () => {
@@ -69,50 +97,49 @@ export const openPdfPageDocument = async (bytes: Uint8Array) => {
 };
 
 /**
- * A PDF's first pages as JPEGs, within `budget`, which it spends. Undefined when the PDF can't be
- * drawn here (damaged, password-protected, too large, or no canvas for this platform): the turn
- * keeps its text layer.
+ * A PDF's first pages as JPEGs within `budget`, which it spends. Runs in a capped worker process
+ * with timeout and fiber-interruption cleanup; returns undefined when the PDF can't be drawn.
  */
-export const renderPdfPages = async (
+export const renderPdfPages = Effect.fn("AvalonTurnContent.renderPdfPages")(function* (
   bytes: Uint8Array,
   budget: PageBudget,
-): Promise<RenderedPages | undefined> => {
+  options?: RenderPdfPagesOptions,
+) {
   if (inflatedTooFar(bytes) !== undefined) return undefined;
-  let canvas: typeof import("@napi-rs/canvas");
-  try {
-    canvas = requireExternal("@napi-rs/canvas");
-  } catch {
-    return undefined;
-  }
-  const task = await openPdfPageDocument(bytes);
-  try {
-    const document = await task.promise;
-    const images: Array<Uint8Array> = [];
-    for (let number = 1; number <= document.numPages && budget.pages > 0; number += 1) {
-      const page = await document.getPage(number);
-      const natural = page.getViewport({ scale: 1 });
-      const viewport = page.getViewport({
-        scale: PDF_PAGE_IMAGES.longEdge / Math.max(natural.width, natural.height),
-      });
-      const sheet = canvas.createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
-      const context = sheet.getContext("2d");
-      // A JPEG has no transparency: an unpainted page would come out black.
-      context.fillStyle = "#ffffff";
-      context.fillRect(0, 0, sheet.width, sheet.height);
-      // pdf.js types its canvas as the DOM's; in Node it draws on this one (its NodeCanvasFactory).
-      const target = { canvas: sheet, canvasContext: context, viewport };
-      await page.render(target as unknown as Parameters<typeof page.render>[0]).promise;
-      page.cleanup();
-      const jpeg = await sheet.encode("jpeg", PDF_PAGE_IMAGES.jpegQuality);
-      if (jpeg.byteLength > budget.bytes) break;
-      budget.pages -= 1;
-      budget.bytes -= jpeg.byteLength;
-      images.push(jpeg);
-    }
-    return { pageCount: document.numPages, images };
-  } catch {
-    return undefined;
-  } finally {
-    await task.destroy();
-  }
-};
+  if (budget.pages <= 0 || budget.bytes <= 0) return undefined;
+  const timeoutMs = options?.timeoutMs ?? PDF_PAGE_IMAGES.renderTimeoutMs;
+  if (timeoutMs <= 0) return undefined;
+  const executable = yield* HostProcess.ExecutablePath;
+  const isExecutable = yield* HostProcess.IsExecutable;
+  const environment = yield* HostProcess.Environment;
+  // oxlint-disable-next-line effecttsgo/global-json-in-effect -- The worker argument only contains numeric page and byte limits.
+  const request = JSON.stringify({ pages: budget.pages, bytes: budget.bytes });
+  const args = [...(isExecutable ? [] : [entry]), "__avalon-pdf-pages", request];
+  const run = yield* runCapped({
+    command: executable,
+    args,
+    env: {
+      PATH: environment.PATH,
+      SystemRoot: environment.SystemRoot,
+      windir: environment.windir,
+      ELECTRON_RUN_AS_NODE: "1",
+    },
+    stdin: bytes,
+    timeoutMs,
+    deadlineWinsUntilClose: true,
+    maxStdout: MAX_WORKER_STDOUT_BYTES,
+    maxStderr: 0,
+  });
+  if (run._tag !== "exited" || run.code !== 0) return undefined;
+  const outcome = yield* Effect.try({
+    try: () => NodeV8.deserialize(run.stdout) as PdfPageWorkerOutcome,
+    catch: () => ({ ok: false }) as const,
+  }).pipe(Effect.catch(Effect.succeed));
+  if (!outcome || !outcome.ok) return undefined;
+  budget.pages = outcome.remainingPages;
+  budget.bytes = outcome.remainingBytes;
+  return {
+    pageCount: outcome.pageCount,
+    images: outcome.images.map((image) => new Uint8Array(image)),
+  } satisfies RenderedPages;
+});

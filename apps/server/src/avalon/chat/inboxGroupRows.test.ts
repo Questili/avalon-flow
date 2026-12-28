@@ -30,7 +30,6 @@ const makeDirectChat = (
     readonly agentId?: string;
     readonly author?: "agent" | "human";
     readonly body?: string;
-    readonly form?: "brief";
   } = {},
 ): AvalonChatSummary => {
   const agentId = options.agentId ?? "agent-1";
@@ -89,7 +88,6 @@ const makeDirectChat = (
       authorRole: author === "agent" ? "member" : "owner",
       kind: "text",
       body: options.body ?? longBrief,
-      ...(options.form === undefined ? {} : { form: options.form }),
       intent: "answer",
       mentions: [],
       replyTo: null,
@@ -106,7 +104,7 @@ const makeDirectChat = (
 
 const makeAgentGroupChat = (
   index: number,
-  options: { readonly body?: string; readonly form?: "brief" } = {},
+  options: { readonly body?: string } = {},
 ): AvalonChatSummary =>
   decodeSummary({
     orgId,
@@ -153,7 +151,6 @@ const makeAgentGroupChat = (
       authorRole: "member",
       kind: "text",
       body: options.body ?? longBrief,
-      ...(options.form === undefined ? {} : { form: options.form }),
       intent: "answer",
       mentions: [],
       replyTo: null,
@@ -183,7 +180,7 @@ describe("compactInboxSnapshot extended compaction", () => {
   });
 
   it("compacts direct chats, agent-authored groups, and lastPreview rows while sharing headers", () => {
-    const directPreview = previewRow(makeDirectChat(0, { form: "brief" }), () => false);
+    const directPreview = previewRow(makeDirectChat(0), () => false);
     const directHuman = makeDirectChat(1, { author: "human", body: "Sounds **good**" });
     const groupPreview = previewRow(makeAgentGroupChat(0), () => false);
     const groupBubble = makeAgentGroupChat(1, { body: "On it now." });
@@ -231,7 +228,7 @@ describe("compactInboxSnapshot extended compaction", () => {
       "Approve the venue deposit",
       0,
       AvalonMemberId.make("member-a-0"),
-      true,
+      false,
     ]);
     expect(directGroup?.rows[1]).toEqual([
       AvalonChatId.make("direct-1"),

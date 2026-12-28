@@ -5812,3 +5812,57 @@ it.effect(
       assert.isUndefined((yield* people.list(ravi.session, orgId)).places);
     }).pipe(Effect.provide(Service.layer.pipe(Layer.provideMerge(layer)))),
 );
+
+it.effect(
+  "offboards a signed-out teammate cleanly and flags ambiguous removed namesakes instead of naming only one",
+  () =>
+    Effect.gen(function* () {
+      const service = yield* People.AvalonPeople;
+      const identity = yield* AvalonIdentity;
+      const sessions = yield* SessionStore;
+      yield* pairSession(ownerSession.sessionId);
+      const { orgId } = identity.owner;
+
+      const join = Effect.fn("test.join")(function* (displayName: string, newPerson?: true) {
+        const invite = yield* service.createInvite(ownerSession, {
+          orgId,
+          displayName,
+          ...(newPerson === true ? { newPerson: true } : {}),
+        });
+        const accepted = yield* service.accept({ secret: invite.secret });
+        return accepted;
+      });
+
+      // Signed-out teammate: session revoked voluntarily, not yet removed -> removeAccess offboards them.
+      const priya = yield* join("Priya");
+      yield* sessions.revoke(priya.sessionId);
+      const beforeList = yield* service.list(ownerSession, orgId);
+      assert.notInclude(beforeList.joined, priya.person.personId);
+      assert.isFalse(
+        (beforeList.removed ?? []).some((one) => one.personId === priya.person.personId),
+      );
+      assert.deepStrictEqual(
+        yield* service.removeAccess(ownerSession, { orgId, personId: priya.person.personId }),
+        { revoked: true },
+      );
+      const afterList = yield* service.list(ownerSession, orgId);
+      assert.isTrue(
+        (afterList.removed ?? []).some((one) => one.personId === priya.person.personId),
+      );
+
+      // Two removed teammates sharing the same display name -> conflict warns there is more than one.
+      const firstSam = yield* join("Sam");
+      const secondSam = yield* join("Sam", true);
+      yield* service.removeAccess(ownerSession, { orgId, personId: firstSam.person.personId });
+      yield* TestClock.adjust("1 minute");
+      yield* service.removeAccess(ownerSession, { orgId, personId: secondSam.person.personId });
+      const conflict = yield* service
+        .createInvite(ownerSession, { orgId, displayName: "Sam" })
+        .pipe(Effect.flip);
+      assert.equal(conflict._tag, "AvalonChatError");
+      if (conflict._tag === "AvalonChatError") {
+        assert.equal(conflict.reason, "conflict");
+        assert.include(conflict.message, "More than one removed teammate matches Sam");
+      }
+    }).pipe(Effect.provide(Service.layer.pipe(Layer.provideMerge(layer)))),
+);

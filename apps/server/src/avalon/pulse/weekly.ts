@@ -84,7 +84,7 @@ const measureLines = Effect.fn("AvalonWeekly.measureLines")(function* (
 export const WEEK_FIGURES_TITLE = "The week, from Avalon Flow's Spaces";
 
 /**
- * The week's figures written into the weekly brief's page from live Spaces: every Space's brief
+ * The week's figures added to the weekly check-in's message from live Spaces: every Space's brief
  * figures (for owners only), waiting/overdue items, coming up next week, and how Avalon Flow did.
  * Quiet (`""`) when there is nothing to say.
  */
@@ -117,7 +117,7 @@ export const weeklyFigures = Effect.fn("AvalonWeekly.figures")(function* (input:
   ].filter((lines) => lines.length > 0);
 
   if (blocks.length === 0) return "";
-  return [`## ${WEEK_FIGURES_TITLE}`, brief.week, ...blocks.map((lines) => lines.join("\n"))].join(
+  return [`${WEEK_FIGURES_TITLE}, ${brief.week}`, ...blocks.map((lines) => lines.join("\n"))].join(
     "\n\n",
   );
 });

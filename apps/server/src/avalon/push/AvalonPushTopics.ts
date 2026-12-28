@@ -453,7 +453,7 @@ export const makeAvalonPushTopics = Effect.gen(function* () {
               AND b.at > ${at}), ${Number.MAX_SAFE_INTEGER})`;
     const [outcome] = yield* sql`SELECT 1 FROM avalon_push_outcomes
       WHERE org_id = ${orgId} AND person_id = ${personId} AND ${matches}
-        AND (outcome IN ('sent','quiet','badge') OR reason IN ('covered_by_message','watching_chat','no_device'))
+        AND (outcome IN ('sent','quiet','badge') OR reason IN ('covered_by_message','no_device'))
       LIMIT 1`;
     return outcome !== undefined;
   });

@@ -4,6 +4,7 @@ import {
   AVALON_OWNER_DEVICE_COPY,
   avalonOwnerSignOutCopy,
 } from "@t3tools/client-runtime/avalon/avalonDevices";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
@@ -11,16 +12,21 @@ import { msg, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
+import { environmentCatalog } from "../../connection/catalog";
+import { isHostedStaticApp } from "../../hostedPairing";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { usePrimaryEnvironmentId } from "../../state/environments";
-import { isChatOnlySession, signOutThisBrowser } from "../avalonChatOnlySession";
+import { useEnvironmentSessionState } from "../../state/session";
+import { signOutThisBrowser } from "../avalonChatOnlySession";
 import { avalonClient } from "../avalonClient";
 import { AvalonConfirm } from "../AvalonConfirm";
 import { hasDesktopWindowChrome } from "../avalonDesktopWindow";
 import { AvalonMyDevices, AvalonOwnerSignOut } from "../AvalonDevices";
 import { useAvalonProfiles } from "../avalonPictures";
+import { isEnvironmentChatOnly } from "../avalonPlacesAtom";
 import { AvalonRecoveryCode } from "../AvalonRecoveryCode";
 import { endAvalonSession } from "../avalonSessionEnd";
+import { avalonSignOutHere } from "../avalonSignOutHere";
 import { announceAvalonSignOut } from "../avalonSignedOutHere";
 import { AvalonTasksKeysSection } from "../AvalonTasksKeys";
 import { rememberAvalonTeammate } from "../avalonTeammateMark";
@@ -46,8 +52,11 @@ export function AvalonDevicesPage(props: AvalonSettingsTarget) {
   // Whose devices are the computer's own pairings: the owner's link and Remove work differently.
   const result = useAvalonProfiles(environmentId, orgId);
   const people = Option.getOrNull(AsyncResult.value(result));
-  // "This browser" is the session this page was served with; the desktop app owns sign-out in its menu.
-  const here = usePrimaryEnvironmentId() === environmentId && !hasDesktopWindowChrome;
+  // "This browser" is the primary session or a hosted web connection; desktop owns sign-out in its menu.
+  const primary = usePrimaryEnvironmentId() === environmentId;
+  const canSignOut = !hasDesktopWindowChrome && (primary || isHostedStaticApp());
+  const session = useEnvironmentSessionState(environmentId).data;
+  const chatOnlyHere = isEnvironmentChatOnly(session);
   return (
     <AvalonSettingsPage>
       {me === null || people === null ? (
@@ -77,13 +86,13 @@ export function AvalonDevicesPage(props: AvalonSettingsTarget) {
         </>
       )}
       {/* A teammate's browser is a chat-only session; the desktop app signs out via its own menu. */}
-      {!hasDesktopWindowChrome && isChatOnlySession() ? (
-        <AvalonTeammateSignOut environmentId={environmentId} personId={me} />
-      ) : me !== null && here ? (
+      {canSignOut && chatOnlyHere ? (
+        <AvalonTeammateSignOut environmentId={environmentId} personId={me} primary={primary} />
+      ) : canSignOut && me !== null ? (
         <AvalonOwnerSignOut
           {...props}
           personId={me}
-          onSignOut={() => leaveThisBrowser(environmentId, me)}
+          onSignOut={() => leaveThisBrowser(environmentId, me, primary)}
         />
       ) : null}
     </AvalonSettingsPage>
@@ -97,6 +106,7 @@ export function AvalonDevicesPage(props: AvalonSettingsTarget) {
 function AvalonTeammateSignOut(props: {
   readonly environmentId: EnvironmentId;
   readonly personId: string | null;
+  readonly primary: boolean;
 }) {
   const m = useMessages();
   const copy = avalonOwnerSignOutCopy("browser", m);
@@ -108,9 +118,9 @@ function AvalonTeammateSignOut(props: {
     setFailed(false);
     // Noted before the host is asked: it drops this browser's connection as it answers, and what
     // shows then would tell someone who just left that they were removed.
-    rememberAvalonTeammate("left");
-    if (await leaveThisBrowser(props.environmentId, props.personId)) return;
-    rememberAvalonTeammate(true);
+    if (props.primary) rememberAvalonTeammate("left");
+    if (await leaveThisBrowser(props.environmentId, props.personId, props.primary)) return;
+    if (props.primary) rememberAvalonTeammate(true);
     setBusy(false);
     setFailed(true);
   };
@@ -154,24 +164,46 @@ function AvalonTeammateSignOut(props: {
 }
 
 /**
- * Ends this browser's own session on the host and opens the pairing page. False when the host
- * didn't sign it out, so nothing changed.
+ * Ends this browser's own session on the host. On a host-served primary session, opens `/pair`;
+ * on the hosted web app, revokes on that connected host and removes it from the catalog.
+ * False when the host didn't sign it out, so nothing changed.
  */
 async function leaveThisBrowser(
   environmentId: EnvironmentId,
   personId: string | null,
+  primary: boolean,
 ): Promise<boolean> {
+  const signOutRemote = async () => {
+    const result = await runAtomCommand(
+      appAtomRegistry,
+      avalonSignOutHere,
+      { environmentId, input: null },
+      { reportFailure: false, reportDefect: false },
+    );
+    if (!AsyncResult.isSuccess(result)) throw new Error("Sign-out failed.");
+  };
   try {
     // Nothing waiting sends on the way out, and this person's waiting messages go with the team.
-    await avalonWaitingWatcher.leave(environmentId, personId, signOutThisBrowser);
+    await avalonWaitingWatcher.leave(
+      environmentId,
+      personId,
+      primary ? signOutThisBrowser : signOutRemote,
+    );
   } catch {
     return false;
   }
-  announceAvalonSignOut();
+  if (primary) announceAvalonSignOut();
   // Signed out: nothing of this session stays in the browser for whoever uses it next.
   await endAvalonSession(environmentId, "sign_out");
-  // Replaced, so Back never returns to the signed-out company.
-  window.location.replace("/pair");
+  if (primary) {
+    // Replaced, so Back never returns to the signed-out company.
+    window.location.replace("/pair");
+  } else {
+    await runAtomCommand(appAtomRegistry, environmentCatalog.remove, environmentId, {
+      reportFailure: false,
+      reportDefect: false,
+    });
+  }
   return true;
 }
 

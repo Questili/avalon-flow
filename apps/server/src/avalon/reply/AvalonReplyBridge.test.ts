@@ -19,7 +19,6 @@ import {
   RunId,
   ThreadId,
   AvalonMemoryItemId,
-  avalonIsBrief,
   type AvalonEvent,
   type OrchestrationV2TurnItem,
   STORED_ID,
@@ -1117,7 +1116,7 @@ it.effect.each<{
     name: "plain prose that says something needs the reader",
     scheduleId: "checkin-morning",
     written: ["The loading slot needs your approval.", "Nothing else today."],
-    stored: [`## Today\n\nThe loading slot needs your approval.\n\nNothing else today.`],
+    stored: ["The loading slot needs your approval.\n\nNothing else today."],
   },
   {
     name: "headed",
@@ -1126,30 +1125,24 @@ it.effect.each<{
     stored: ["## Needs you\nOne card waits.\n\nNothing else today."],
   },
   {
-    name: "a bare label",
-    scheduleId: "checkin-morning",
-    written: ["Today:\nNothing needs you."],
-    stored: ["## Today\nNothing needs you."],
-  },
-  {
     name: "a skipped morning",
     scheduleId: "checkin-morning",
     written: [],
     skip: true,
-    stored: [ReplyBridge.QUIET_PAGE],
+    stored: [ReplyBridge.QUIET_LINE],
   },
   {
     name: "a quiet morning, silence",
     scheduleId: "checkin-morning",
     written: [],
-    stored: [ReplyBridge.QUIET_PAGE],
+    stored: [ReplyBridge.QUIET_LINE],
   },
   {
     name: "a quiet morning while an earlier card still waits",
     scheduleId: "checkin-morning",
     askedBefore: "Which country is the company in?",
     written: [],
-    stored: ["## Needs you\n\nNothing new; 1 card from before still waits on you."],
+    stored: ["Nothing new; 1 card from before still waits on you."],
   },
   {
     name: "a page posted with a tool, then a different reply",
@@ -1163,37 +1156,28 @@ it.effect.each<{
     scheduleId: "checkin-morning",
     posted: "Drafting the reminders now.",
     written: ["## Needs you\nTwo reminders wait on your Confirm."],
-    stored: [
-      `## Today\n\nDrafting the reminders now.`,
-      "## Needs you\nTwo reminders wait on your Confirm.",
-    ],
+    stored: ["Drafting the reminders now.", "## Needs you\nTwo reminders wait on your Confirm."],
   },
   {
     name: "prose posted with a tool, then the same words again",
     scheduleId: "checkin-morning",
     posted: "One client has gone quiet.",
     written: ["One client has gone quiet."],
-    stored: [`## Today\n\nOne client has gone quiet.`],
+    stored: ["One client has gone quiet."],
   },
   {
-    name: "sections but no Needs you, and a card raised",
+    name: "headings, and a card raised",
     scheduleId: "checkin-morning",
     asks: "Orbit Dental's retainer renews on 29 Nov. Where should it go?",
     written: ["## Clients\n- Orbit Dental has had no contact.\n\n## Coming up\n- M-1 on 5 Dec."],
     stored: ["## Clients\n- Orbit Dental has had no contact.\n\n## Coming up\n- M-1 on 5 Dec."],
   },
   {
-    name: "sections but no Needs you, and no card",
-    scheduleId: "checkin-morning",
-    written: ["## Clients\n- Orbit Dental has had no contact.\n\n## Coming up\n- M-1 on 5 Dec."],
-    stored: [`## Clients\n- Orbit Dental has had no contact.\n\n## Coming up\n- M-1 on 5 Dec.`],
-  },
-  {
     name: "a card raised and nothing written",
     scheduleId: "checkin-morning",
     asks: "Orbit Dental's retainer renews on 29 Nov. Where should it go?",
     written: [],
-    stored: ["## Needs you\n\n- Orbit Dental's retainer renews on 29 Nov. Where should it go?"],
+    stored: ["Waiting on you:\n- Orbit Dental's retainer renews on 29 Nov. Where should it go?"],
   },
   {
     name: "its own Needs you and a card raised",
@@ -1214,18 +1198,18 @@ it.effect.each<{
     stored: [],
   },
   {
-    name: "its own section for Spaces, and something overdue",
+    name: "its own words on Spaces, and something overdue",
     scheduleId: "checkin-morning",
     overdue: true,
     written: [
       "## Needs you\n- One card waits.\n\n## From your Spaces\n- Nothing new came in.\n\n## Coming up\n- M-1 on 5 Dec.",
     ],
     stored: [
-      "## Needs you\n- One card waits.\n\n## From your Spaces\n- Nothing new came in.\n- Tripod (Camera Kit), 14 days overdue.\n\n## Coming up\n- M-1 on 5 Dec.",
+      "## Needs you\n- One card waits.\n\n## From your Spaces\n- Nothing new came in.\n\n## Coming up\n- M-1 on 5 Dec.\n\nFrom your Spaces:\n- Tripod (Camera Kit), 14 days overdue.",
     ],
   },
   {
-    name: "its own section for Spaces names what is overdue",
+    name: "its own words name what is overdue",
     scheduleId: "checkin-morning",
     overdue: true,
     written: ["## Needs you\n- One card waits.\n\n## From your Spaces\n- The tripod is still out."],
@@ -1237,7 +1221,7 @@ it.effect.each<{
     overdue: true,
     written: [],
     stored: [
-      `${ReplyBridge.QUIET_PAGE}\n\n## From your Spaces\n\n- Tripod (Camera Kit), 14 days overdue.`,
+      `${ReplyBridge.QUIET_LINE}\n\nFrom your Spaces:\n- Tripod (Camera Kit), 14 days overdue.`,
     ],
   },
   // The turn was given Avalon's lines for its page (`pulse.page-lines`): nothing follows the page.
@@ -1277,7 +1261,7 @@ it.effect.each<{
     name: "an afternoon check-in with a label on each topic",
     scheduleId: "checkin-afternoon",
     written: ["Money: Orbit owes €1,200.\n\nWork: Two reviews wait."],
-    stored: ["## Money\nOrbit owes €1,200.\n\n## Work\nTwo reviews wait."],
+    stored: ["Money: Orbit owes €1,200.\n\nWork: Two reviews wait."],
   },
   {
     name: "a skipped afternoon",
@@ -1291,18 +1275,7 @@ it.effect.each<{
     scheduleId: "checkin-evening",
     written: ["Nothing moved today."],
     day: "1970-01-01",
-    stored: ["## Today\n\nNothing moved today."],
-  },
-  {
-    name: "the evening summary written with bare labels",
-    scheduleId: "checkin-evening",
-    written: [
-      "Today\nNothing was finished today.\n\nSlipped\nThe reminder about Orbit no longer applies.\n\nTomorrow\nNothing is due.",
-    ],
-    day: "1970-01-01",
-    stored: [
-      "## Today\nNothing was finished today.\n\n## Slipped\nThe reminder about Orbit no longer applies.\n\n## Tomorrow\nNothing is due.",
-    ],
+    stored: ["Nothing moved today."],
   },
   {
     name: "the evening summary, its day over by the time it would post",
@@ -1311,114 +1284,108 @@ it.effect.each<{
     day: "1969-12-31",
     stored: [],
   },
-])("the morning brief's turn ends as one page whatever it wrote ($name)", (row) =>
-  Effect.gen(function* () {
-    const {
-      fake,
-      runId,
-      complete,
-      sql,
-      chatId,
-      bridge,
-      owner,
-      wakeupId,
-      projectId,
-      identity,
-      chats,
-    } = yield* setup({
-      event: checkInEvent(row.scheduleId, {
-        ...(row.day === undefined ? {} : { day: row.day }),
-        ...(row.failed === undefined ? {} : { factKeys: ["invoice:INV-7:overdue"] }),
-      }),
-    });
-    yield* sql`INSERT INTO avalon_trigger_settings VALUES (${owner.orgId}, 'UTC', '08:30', '18:30',
-      '03:00', 0, 1, '09:00', '[]')`;
-    if (row.overdue === true) yield* lateInASpace(owner, ["Tripod"]);
-    if (row.posted !== undefined) {
-      const lead = Option.getOrThrow(
-        yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId }),
-      );
-      const post = chats.send(lead, {
+])(
+  "a seeded check-in posts its turn's words as written, and a morning never ends in silence ($name)",
+  (row) =>
+    Effect.gen(function* () {
+      const {
+        fake,
+        runId,
+        complete,
+        sql,
         chatId,
-        body: row.posted,
-        clientMessageId: "posted-now",
-        intent: "evidence",
+        bridge,
+        owner,
+        wakeupId,
+        projectId,
+        identity,
+        chats,
+      } = yield* setup({
+        event: checkInEvent(row.scheduleId, {
+          ...(row.day === undefined ? {} : { day: row.day }),
+          ...(row.failed === undefined ? {} : { factKeys: ["invoice:INV-7:overdue"] }),
+        }),
       });
-      const first = yield* post;
-      // A retry of it, word for word, is the same message, under the heading it was given.
-      assert.strictEqual((yield* post).messageId, first.messageId);
-    }
-    if (row.askedBefore !== undefined) {
-      const earlier = yield* chats.ask(
-        Option.getOrThrow(yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId })),
-        {
+      yield* sql`INSERT INTO avalon_trigger_settings VALUES (${owner.orgId}, 'UTC', '08:30', '18:30',
+      '03:00', 0, 1, '09:00', '[]')`;
+      if (row.overdue === true) yield* lateInASpace(owner, ["Tripod"]);
+      if (row.posted !== undefined) {
+        const lead = Option.getOrThrow(
+          yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId }),
+        );
+        const post = chats.send(lead, {
           chatId,
-          clientMessageId: "earlier-card",
-          question: row.askedBefore,
-          options: [
-            { label: "India", kind: "yes" },
-            { label: "Somewhere else", kind: "no" },
-          ],
-        },
-      );
-      yield* sql`UPDATE avalon_messages SET created_at = '1969-12-31T00:00:00.000Z',
+          body: row.posted,
+          clientMessageId: "posted-now",
+          intent: "evidence",
+        });
+        const first = yield* post;
+        // A retry of it, word for word, is the same message.
+        assert.strictEqual((yield* post).messageId, first.messageId);
+      }
+      if (row.askedBefore !== undefined) {
+        const earlier = yield* chats.ask(
+          Option.getOrThrow(yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId })),
+          {
+            chatId,
+            clientMessageId: "earlier-card",
+            question: row.askedBefore,
+            options: [
+              { label: "India", kind: "yes" },
+              { label: "Somewhere else", kind: "no" },
+            ],
+          },
+        );
+        yield* sql`UPDATE avalon_messages SET created_at = '1969-12-31T00:00:00.000Z',
           posting_wakeup_id = 'an-earlier-wake'
         WHERE message_id = (SELECT message_id FROM avalon_widgets WHERE widget_id = ${earlier.widgetId})`;
-    }
-    if (row.asks !== undefined)
-      yield* chats.ask(
-        Option.getOrThrow(yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId })),
-        {
-          chatId,
-          clientMessageId: "orbit-renewal",
-          question: row.asks,
-          options: [
-            { label: "Renew", kind: "yes" },
-            { label: "Let it lapse", kind: "no" },
-          ],
-        },
-      );
-    if (row.page === true) {
-      const lead = Option.getOrThrow(
-        yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId }),
-      );
-      // As `AvalonChatService.visual` stages a turn's page for the reply it goes under.
-      yield* sql`INSERT INTO avalon_turn_figures (org_id, figure_id, wakeup_id, agent_id, chat_id,
+      }
+      if (row.asks !== undefined)
+        yield* chats.ask(
+          Option.getOrThrow(yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId })),
+          {
+            chatId,
+            clientMessageId: "orbit-renewal",
+            question: row.asks,
+            options: [
+              { label: "Renew", kind: "yes" },
+              { label: "Let it lapse", kind: "no" },
+            ],
+          },
+        );
+      if (row.page === true) {
+        const lead = Option.getOrThrow(
+          yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId }),
+        );
+        // As `AvalonChatService.visual` stages a turn's page for the reply it goes under.
+        yield* sql`INSERT INTO avalon_turn_figures (org_id, figure_id, wakeup_id, agent_id, chat_id,
           kind, embed_json, client_message_id, attachment_id, created_at)
         VALUES (${owner.orgId}, 'f_testpage01', ${wakeupId}, ${lead.agentId}, ${chatId}, 'visual',
           ${JSON.stringify({ _tag: "visual", title: "Tuesday morning", attachmentId: "avalon-page-1", height: 360 })},
           ${`${STORED_ID.visual}page`}, 'avalon-page-1', 0)`;
-    }
-    fake.items = row.written.map((body, index) => text(`t${index}`, index + 1, body, runId));
-    if (row.skip === true) yield* bridge.skip({ orgId: owner.orgId, wakeupId });
-    yield* row.failed === undefined
-      ? complete
-      : bridge.complete({
-          orgId: owner.orgId,
-          wakeupId,
-          projectId,
-          rootRunId: runId,
-          rescue: false,
-        });
-    if (row.skip === true || row.name === "a quiet morning, silence")
-      assert.strictEqual(yield* endingOf(sql, wakeupId), row.skip === true ? "skipped" : "none");
-    // A card's own message has no words.
-    const rows = yield* sql<{ body: string; form: string | null }>`SELECT body, form
+      }
+      fake.items = row.written.map((body, index) => text(`t${index}`, index + 1, body, runId));
+      if (row.skip === true) yield* bridge.skip({ orgId: owner.orgId, wakeupId });
+      yield* row.failed === undefined
+        ? complete
+        : bridge.complete({
+            orgId: owner.orgId,
+            wakeupId,
+            projectId,
+            rootRunId: runId,
+            rescue: false,
+          });
+      if (row.skip === true || row.name === "a quiet morning, silence")
+        assert.strictEqual(yield* endingOf(sql, wakeupId), row.skip === true ? "skipped" : "none");
+      // A card's own message has no words.
+      const rows = yield* sql<{ body: string }>`SELECT body
       FROM avalon_messages WHERE chat_id = ${chatId} AND author_kind = 'agent' AND body <> ''
       ORDER BY seq`;
-    assert.deepStrictEqual(
-      rows.map((one) => one.body),
-      row.stored,
-    );
-    // Plain text reaches the chat here (no send-only voice), so no turn was told to post a page.
-    // As the clients draw it: the first a page under the greeting, never a bubble; all after it
-    // ordinary messages under it. Beside its own page, the takeaway is no page of its own.
-    if (row.scheduleId === "checkin-morning" && row.page !== true)
       assert.deepStrictEqual(
-        rows.map((one) => avalonIsBrief(one.body, one.form)),
-        rows.map((_, index) => index === 0),
+        rows.map((one) => one.body),
+        row.stored,
       );
-  }).pipe(Effect.provide(layer)),
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("a teammate's check-in under a company brief's id never carries the week's figures", () =>
@@ -1453,11 +1420,9 @@ it.effect("a teammate's check-in under a company brief's id never carries the we
       WHERE author_kind = 'agent' ORDER BY seq`;
     assert.isAbove(bodies.length, 0);
     for (const { body } of bodies) assert.notInclude(body, WEEK_FIGURES_TITLE);
-    // Its labels become headings, as any schedule's text that stands in for its page; but it is
-    // never put under the company's "Today".
     assert.deepStrictEqual(
       bodies.map(({ body }) => body),
-      ["## Tasks\ntwo of yours are late.\n\n## Work\none review waits."],
+      ["Tasks: two of yours are late.\n\nWork: one review waits."],
     );
   }).pipe(Effect.provide(layer)),
 );
@@ -1475,13 +1440,13 @@ it.effect.each([
     scheduleId: "checkin-weekly",
     written: [],
     skip: true,
-    words: ReplyBridge.QUIET_PAGE,
+    words: ReplyBridge.QUIET_LINE,
   },
   {
     name: "the morning brief on its day, silence",
     scheduleId: "checkin-morning",
     written: [],
-    words: ReplyBridge.QUIET_PAGE,
+    words: ReplyBridge.QUIET_LINE,
   },
   {
     name: "a page with no room left",
@@ -1489,7 +1454,7 @@ it.effect.each([
     written: [`## Needs you\n${LONG}`],
     words: `## Needs you\n${LONG}`.trim(),
   },
-])("the week's figures are Avalon's own section of that page, whatever it wrote ($name)", (row) =>
+])("the week's figures end that message in Avalon's own lines, whatever it wrote ($name)", (row) =>
   Effect.gen(function* () {
     const { fake, runId, complete, sql, chatId, owner, bridge, wakeupId } = yield* setup({
       event: checkInEvent(
@@ -1507,9 +1472,9 @@ it.effect.each([
     fake.items = row.written.map((body, index) => text(`t${index}`, index + 1, body, runId));
     if (row.skip === true) yield* bridge.skip({ orgId: owner.orgId, wakeupId });
     yield* complete;
-    const rows = yield* sql<{ body: string; form: string | null }>`SELECT body, form
+    const rows = yield* sql<{ body: string }>`SELECT body
       FROM avalon_messages WHERE chat_id = ${chatId} AND author_kind = 'agent' ORDER BY seq`;
-    const figures = `## ${WEEK_FIGURES_TITLE}`;
+    const figures = WEEK_FIGURES_TITLE;
     // Joined when it fits, else following as its own message: never cut.
     const bodies = rows.map((one) => one.body);
     const [page, after] =
@@ -1526,11 +1491,6 @@ it.effect.each([
     else assert.notInclude(after, "How Avalon Flow did:");
     assert.lengthOf(bodies.join("\n").split(WEEK_FIGURES_TITLE), 2);
     assert.lengthOf(bodies, row.words.length > 15_000 ? 2 : 1);
-    // One page: figures that follow it are ordinary messages, with no greeting of their own.
-    assert.deepStrictEqual(
-      rows.map((one) => avalonIsBrief(one.body, one.form)),
-      rows.map((_, index) => index === 0),
-    );
   }).pipe(Effect.provide(layer)),
 );
 

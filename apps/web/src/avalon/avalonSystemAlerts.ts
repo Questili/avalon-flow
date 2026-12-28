@@ -24,6 +24,15 @@ export function keepAvalonAlert(environmentId: string, chatId: string, alert: No
   });
 }
 
+/** Dismisses a single chat's shown OS alert (e.g. after its last unread message is withdrawn). */
+export function closeAvalonAlert(environmentId: string, chatId: string): void {
+  const key = keyOf(environmentId, chatId);
+  const existing = shown.get(key);
+  if (existing === undefined) return;
+  existing.alert.close();
+  shown.delete(key);
+}
+
 /** Takes down this host's alerts of chats read on any device, as the phone's are withdrawn. */
 export function closeSettledAvalonAlerts(
   environmentId: string,

@@ -1,51 +1,58 @@
 import { STORED_ID } from "./avalonStoredIds.ts";
 import { expect, it } from "@effect/vitest";
 import {
-  AVALON_SPACES_SECTION,
-  avalonAsPage,
+  avalonIsStructured,
   avalonPageGist,
-  avalonPageShape,
-  avalonPageWithLines,
   avalonPlainBody,
   avalonReplyBubbles,
+  avalonShowsGist,
 } from "./avalonPage.ts";
 
 const figure = "```avalon_visual This week\nf_test000001\n```";
 
-it("treats a figure as a page and uses its title when there is no takeaway", () => {
-  expect(avalonPageShape(figure)).toBe("page");
-  expect(avalonPageGist(figure)).toBe("This week");
-  expect(avalonPageGist(`Two tasks are late.\n\n${figure}`)).toBe("Two tasks are late.");
+it.each([
+  ["plain sentences", "Sent the quote to Anita. She usually answers by noon.", false],
+  ["a label over three items", "Today:\n- a\n- b\n- c", false],
+  ["a heading in code", "```md\n## not a heading\n```", false],
+  ["a heading", "## Plan\nShip on Friday.", true],
+  ["a table", "| Client | Owed |\n| --- | --- |\n| Orbit | €1,200 |", true],
+  ["four items", "- a\n- b\n- c\n- d", true],
+  ["a figure", figure, true],
+])("reads whether %s is structured", (_, body, structured) => {
+  expect(avalonIsStructured(body)).toBe(structured);
+});
+
+it("a list shows an agent's structured message by one line, a person's words as written", () => {
+  const body = "## Plan\nShip on Friday.";
+  const message = { author: { _tag: "agent" }, status: "posted", body };
+  expect(avalonShowsGist(message)).toBe(true);
+  expect(avalonShowsGist({ ...message, author: { _tag: "human" } })).toBe(false);
+  expect(avalonShowsGist({ ...message, status: "deleted" })).toBe(false);
+  expect(avalonShowsGist({ ...message, body: "Two tasks are late.", embeds: [{}] })).toBe(true);
+});
+
+it.each([
+  [
+    "the first line under a heading",
+    "## Plan\nShip on Friday.\n\n## Risks\nNone.",
+    "Ship on Friday.",
+  ],
+  ["a list item without its marker", "## Today\n- Call Acme.", "Call Acme."],
+  [
+    "an opening line over its headings",
+    "Shipment cancelled.\n\n## Today\n- Call Acme.",
+    "Shipment cancelled.",
+  ],
+  ["words, not the figure beside them", `Two tasks are late.\n\n${figure}`, "Two tasks are late."],
+  ["a figure's title when it stands alone", figure, "This week"],
+  ["a heading with nothing under it", "## Empty heading", "Empty heading"],
+])("gives a list %s", (_, body, gist) => {
+  expect(avalonPageGist(body)).toBe(gist);
 });
 
 it("removes top-level figures but leaves an example inside a longer fence", () => {
   const example = `\`\`\`\`md\n${figure}\n\`\`\`\``;
   expect(avalonPlainBody(`${figure}\n\n${example}`)).toBe(example);
-});
-
-it.each([
-  [
-    "into its own section, however it is headed",
-    "## Needs you\n- A card waits.\n\n## Figures\n- Nothing new.\n\n## Coming up\n- A call.",
-    "## Needs you\n- A card waits.\n\n## Figures\n- Nothing new.\n- Avalon Flow's line.\n\n## Coming up\n- A call.",
-  ],
-  [
-    "as a section after Needs you when it has none",
-    "## Needs you\n- A card waits.\n\n## Clients\n- Quiet.",
-    "## Needs you\n- A card waits.\n\n## From your Spaces\n\n- Avalon Flow's line.\n\n## Clients\n- Quiet.",
-  ],
-  [
-    "first when it has neither, after its greeting",
-    "Good morning, Rhea.\n\n## Clients\n- Quiet.",
-    "Good morning, Rhea.\n\n## From your Spaces\n\n- Avalon Flow's line.\n\n## Clients\n- Quiet.",
-  ],
-  [
-    "never into a heading inside a code block",
-    "## Needs you\n- A card waits.\n\n```md\n## From your Spaces\n```",
-    "## Needs you\n- A card waits.\n\n```md\n## From your Spaces\n```\n\n## From your Spaces\n\n- Avalon Flow's line.",
-  ],
-])("puts Avalon's own lines in a page %s", (_, page, placed) => {
-  expect(avalonPageWithLines(page, AVALON_SPACES_SECTION, ["Avalon Flow's line."])).toBe(placed);
 });
 
 it.each([
@@ -73,7 +80,7 @@ it("splits twelve plain paragraphs into twelve bubbles", () => {
 
 it.each([
   ["a heading", "## Work"],
-  ["a label", "Today:"],
+  ["a bold line", "**Work**"],
   ["a list item", "- An item"],
   ["a table", "| Work | State |\n| --- | --- |\n| Call | Done |"],
   ["a fence", "```txt\nFirst line.\n\nLast line.\n```"],
@@ -106,78 +113,9 @@ it("keeps indentation on the opening line of a reply", () => {
   expect(avalonReplyBubbles(body)).toEqual([body]);
 });
 
-const EVENING = (opening: string) =>
-  `${opening}Nothing was finished today.\n\nSlipped\nThe reminder about Orbit's invoices no longer applies.\n\nTomorrow\nNothing is due.`;
-
-it.each<{
-  readonly name: string;
-  readonly body: string;
-  readonly page: string;
-  readonly underToday?: false;
-}>([
-  {
-    name: "the evening summary's bare labels, opening with Today",
-    body: EVENING("Today\n"),
-    page: "## Today\nNothing was finished today.\n\n## Slipped\nThe reminder about Orbit's invoices no longer applies.\n\n## Tomorrow\nNothing is due.",
-  },
-  {
-    name: "the evening summary's bare labels after an opening line",
-    body: EVENING("Done today:\n"),
-    page: "## Done today\nNothing was finished today.\n\n## Slipped\nThe reminder about Orbit's invoices no longer applies.\n\n## Tomorrow\nNothing is due.",
-  },
-  {
-    name: "a check-in's inline labels",
-    body: "Money: Orbit owes €1,200.\n\nWork: Two reviews wait.",
-    page: "## Money\nOrbit owes €1,200.\n\n## Work\nTwo reviews wait.",
-    underToday: false,
-  },
-  {
-    name: "a page already headed",
-    body: "## Done\nThe invoice went out.\n\nStill open\nThe call.",
-    page: "## Done\nThe invoice went out.\n\nStill open\nThe call.",
-  },
-  {
-    name: "one line, a seeded brief",
-    body: "Nothing moved today.",
-    page: "## Today\n\nNothing moved today.",
-  },
-  {
-    name: "one line, any other check-in",
-    body: "Nothing needs you.",
-    page: "Nothing needs you.",
-    underToday: false,
-  },
-  {
-    name: "one label, any other check-in",
-    body: "Slipped\nThe reminder no longer applies.",
-    page: "Slipped\nThe reminder no longer applies.",
-    underToday: false,
-  },
-  {
-    name: "one inline label",
-    body: "Note: nothing moved today.",
-    page: "## Today\n\nNote: nothing moved today.",
-  },
-  {
-    name: "a short sentence, a list item, a fenced line, a greeting and a lone short line",
-    body: "Two things moved.\nThe rest waits.\n\n- Done\nThe invoice.\n\n```\nStill open\nthe build\n```\n\nGood evening\nHere is the day.\n\nTomorrow\n\nNothing is due.",
-    page: "## Today\n\nTwo things moved.\nThe rest waits.\n\n- Done\nThe invoice.\n\n```\nStill open\nthe build\n```\n\nGood evening\nHere is the day.\n\nTomorrow\n\nNothing is due.",
-  },
-  {
-    name: "a mail quote",
-    body: "Mira wrote:\n> Can you send the invoice?\n\nOn Mon, 14 Dec at 10:02, Mira <mira@orbit.example> wrote:\n> Thanks.",
-    page: "Mira wrote:\n> Can you send the invoice?\n\nOn Mon, 14 Dec at 10:02, Mira <mira@orbit.example> wrote:\n> Thanks.",
-    underToday: false,
-  },
-])("stores a check-in as a page: $name", ({ body, page, underToday }) => {
-  expect(avalonAsPage(body, underToday)).toBe(page);
-  expect(avalonAsPage(page, underToday)).toBe(page);
-});
-
 it("reads a heading with a very long run of spaces or marks at once", () => {
   const wide = " ".repeat(200_000);
-  expect(avalonPageShape(`# Money${wide}today\n\nAll quiet.`)).toBe("page");
-  expect(avalonPageShape(`# Money${wide}##${wide}\n\nAll quiet.`)).toBe("page");
-  expect(avalonPageShape(`**Money**${wide}today\n\nAll quiet.`)).toBe("bubble");
+  expect(avalonIsStructured(`# Money${wide}today\n\nAll quiet.`)).toBe(true);
+  expect(avalonIsStructured(`# Money${wide}##${wide}\n\nAll quiet.`)).toBe(true);
   expect(avalonReplyBubbles(`**Money**${wide}:\n\nAll quiet.`)).toHaveLength(1);
 });
