@@ -46,8 +46,6 @@ type Filing<T extends FileCmd> = {
   readonly company: Company;
   readonly commands: ReadonlyArray<T>;
   readonly files: ReadonlyArray<NewFile>;
-  /** Inside a card's tap, whose transaction must not wait for Files. */
-  readonly tapped: boolean;
 };
 
 /** What an agent does for one person: in its own turn, or by that person's tap on its card. */
@@ -59,7 +57,6 @@ export type AgentAct = {
   readonly files: ReadonlyArray<NewFile>;
   readonly requestId: string;
   readonly via: string;
-  readonly tapped: boolean;
 };
 
 /** Undoes the filing of files whose write was refused, and carries that answer out. */
@@ -82,6 +79,8 @@ export class SpaceFiles extends Context.Service<
       input: AvalonEngineActInput,
       uploader: PendingUploadOwner | undefined,
     ) => Effect.Effect<AvalonEngineActResult, AvalonChatError>;
+    /** Sets Files up after a restart. An act inside a transaction can't, so call this before one. */
+    readonly warm: (orgId: AvalonOrgId) => Effect.Effect<void, AvalonChatError>;
     /** An agent's act, whose new files keep the mark of what its turn read outside the company. */
     readonly agentAct: (ask: AgentAct) => Effect.Effect<Outcome, AvalonChatError>;
     /**
@@ -193,8 +192,7 @@ const make = Effect.gen(function* () {
         }),
       );
     });
-    return yield* own.rootOf(orgId).pipe(
-      Effect.andThen((ask.tapped ? own.lockedNow : own.lockedChange)(filing)),
+    return yield* own.lockedChange(orgId, filing).pipe(
       Effect.scoped,
       Effect.catchIf(isNotWritten, (undone) => Effect.succeed(undone.answer as never)),
       settled,
@@ -246,7 +244,6 @@ const make = Effect.gen(function* () {
         company,
         commands,
         files: fresh,
-        tapped: false,
       },
       (filed, made) => engine.act(people, { ...sent, commands: filed }, "rpc", made),
       (given) => given._tag === "done",
@@ -268,7 +265,6 @@ const make = Effect.gen(function* () {
           company: yield* records.company(orgId),
           commands: ask.commands,
           files: ask.files,
-          tapped: ask.tapped,
         },
         (commands, newFiles) => records.act(orgId, who, { requestId, via, commands, newFiles }),
         (done) => "ok" in done,
@@ -287,7 +283,6 @@ const make = Effect.gen(function* () {
         ownTap: true,
       };
       const sourceKey = `${FROM_PRINT}${print.id}:${print.field}`;
-      yield* own.rootOf(orgId);
       const saving = Effect.fnUntraced(function* (path: string) {
         // Check inside the same transaction as the file replacement, after waiting for Files.
         yield* print.check;
@@ -330,6 +325,7 @@ const make = Effect.gen(function* () {
       });
       return yield* Effect.flatMap(written(print.bytes), (path) =>
         own.lockedChange(
+          orgId,
           sql.withTransaction(
             saving(path).pipe(
               Effect.filterOrFail(
@@ -347,7 +343,12 @@ const make = Effect.gen(function* () {
     settled,
   );
 
-  return SpaceFiles.of({ act, agentAct, keepPrint });
+  return SpaceFiles.of({
+    act,
+    warm: Effect.fn("SpaceFiles.warm")((orgId) => files.ensureTree(orgId), settled),
+    agentAct,
+    keepPrint,
+  });
 });
 
 export const layer = Layer.effect(SpaceFiles, make);

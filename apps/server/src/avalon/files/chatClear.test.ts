@@ -61,6 +61,7 @@ describe("the one-time chat clear on a company with Files", () => {
       NodeFS.writeFileSync(staged, "The second poster.");
       const batch = files.own.newBatch();
       yield* files.own.lockedChange(
+        orgId,
         files.own.replaceBytes(
           orgId,
           owner,

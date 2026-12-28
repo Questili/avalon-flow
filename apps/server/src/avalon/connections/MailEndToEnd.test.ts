@@ -11007,6 +11007,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
           const parent = yield* files.own.chainOf(org, company.id);
           const content = yield* files.own.keepStoreFile(org, yield* source(data));
           return yield* files.own.lockedChange(
+            org,
             files.own.addFile(org, system, files.own.newBatch(), parent, name, content, {
               mimeType: "application/pdf",
             }),
@@ -11017,6 +11018,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
           const chain = yield* files.own.chainOf(orgId, id);
           const content = yield* files.own.keepStoreFile(orgId, yield* source(data));
           yield* files.own.lockedChange(
+            orgId,
             files.own.replaceBytes(orgId, system, files.own.newBatch(), chain, content),
           );
         });

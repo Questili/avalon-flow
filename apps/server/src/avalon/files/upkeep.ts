@@ -227,9 +227,9 @@ export const withUpkeep = (core: FilesCore) => {
     /** A refile someone just made in Docs: follow it at once, never wider. */
     follow = by !== undefined,
   ) {
-    yield* rootOf(orgId);
     // The doc is read inside the change that files it, so a newer write is never undone.
     return yield* lockedChange(
+      orgId,
       Effect.gen(function* () {
         const [doc] = yield* docOf(orgId, recordId);
         if (doc === undefined || doc.originKey.startsWith(CHARACTER_ORIGIN)) return true;
@@ -480,6 +480,7 @@ export const withUpkeep = (core: FilesCore) => {
         }
         const name = checkName(bill.name);
         const filed = yield* lockedChange(
+          orgId,
           Effect.gen(function* () {
             const parent = yield* chainOf(
               orgId,

@@ -61,7 +61,6 @@ export const attachMade = Effect.fn("SpaceAgentFiles.attachMade")(function* <E, 
     files: [{ key, name, mimeType: made.mimeType, from: { bytes } }],
     requestId: `agent-${key}`,
     via: `turn:${lead.wakeupId}`,
-    tapped: false,
   });
   if (!("ok" in done))
     return yield* invalid(`Nothing was saved. ${"no" in done ? done.no : "Try again."}`);

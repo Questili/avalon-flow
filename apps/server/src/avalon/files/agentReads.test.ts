@@ -183,6 +183,7 @@ test("reads bounded text and PDF pages, never bytes of a restricted or trashed f
     );
     const parent = yield* files.own.chainOf(orgId, folderId);
     const id = yield* files.own.lockedChange(
+      orgId,
       files.own.addFile(
         orgId,
         system,
@@ -371,6 +372,7 @@ test("a shared turn reads paged Office files and ebooks from Files, not hidden, 
       const source = NodePath.join(stateDir, name);
       yield* Effect.promise(() => NodeFS.promises.writeFile(source, data));
       return yield* files.own.lockedChange(
+        orgId,
         files.own.addFile(
           orgId,
           system,

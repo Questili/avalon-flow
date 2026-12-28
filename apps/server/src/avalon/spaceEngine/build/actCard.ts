@@ -1059,7 +1059,6 @@ export const runActPlan = Effect.fn("SpaceActCard.run")(function* (
           who,
           turn: { agentId, wakeupId },
           files: fromChat(plan.files),
-          tapped: true,
         });
   if ("ok" in outcome) {
     const count = toldOf(outcome.wrote).length;

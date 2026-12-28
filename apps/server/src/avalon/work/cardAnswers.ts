@@ -58,6 +58,10 @@ export const choiceAhead = Effect.fn("AvalonCardAnswers.ahead")(function* (
   input: Parameters<ChoiceAheadHandler>[0],
 ) {
   const plan = (yield* planFor(input))?.plan;
+  if (plan?.kind === "space_act" && plan.files?.length) {
+    const files = yield* Effect.serviceOption(AvalonFiles);
+    if (Option.isSome(files)) yield* files.value.ensureTree(input.orgId);
+  }
   return plan?.kind === "space_import" ? yield* importAhead(input, plan) : undefined;
 });
 
