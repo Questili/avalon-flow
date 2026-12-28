@@ -242,53 +242,6 @@ function leftChats(environmentId: EnvironmentId): PubSub.PubSub<AvalonChatId> {
   return pubsub;
 }
 
-// Local flips on this device reach every open chat on that host before its next backlog.
-const clearUpdatesByEnvironment = new Map<EnvironmentId, PubSub.PubSub<boolean>>();
-function clearUpdatesOf(environmentId: EnvironmentId): PubSub.PubSub<boolean> {
-  let pubsub = clearUpdatesByEnvironment.get(environmentId);
-  if (pubsub === undefined) {
-    pubsub = Effect.runSync(PubSub.unbounded<boolean>());
-    clearUpdatesByEnvironment.set(environmentId, pubsub);
-  }
-  clearUpdatesTabs();
-  return pubsub;
-}
-
-// Other tabs of this browser hear a saved flip too; the phone has no BroadcastChannel.
-let clearUpdatesChannel: BroadcastChannel | undefined;
-function clearUpdatesTabs(): BroadcastChannel | undefined {
-  if (clearUpdatesChannel !== undefined || typeof BroadcastChannel === "undefined") {
-    return clearUpdatesChannel;
-  }
-  clearUpdatesChannel = new BroadcastChannel("avalon-clear-updates");
-  (clearUpdatesChannel as { unref?: () => void }).unref?.();
-  clearUpdatesChannel.addEventListener("message", (event: MessageEvent) => {
-    const { environmentId, clearUpdates } = (event.data ?? {}) as Record<string, unknown>;
-    const pubsub = clearUpdatesByEnvironment.get(environmentId as EnvironmentId);
-    if (pubsub !== undefined && typeof clearUpdates === "boolean") {
-      Effect.runSync(PubSub.publish(pubsub, clearUpdates));
-    }
-  });
-  return clearUpdatesChannel;
-}
-
-/**
- * Runs an `avalonClearUpdatesAfterReply` save and, only on success, applies the new value to every
- * chat open on this device for that host.
- */
-export async function applyAvalonClearUpdatesSave(
-  environmentId: EnvironmentId,
-  clearUpdates: boolean,
-  save: () => Promise<boolean>,
-): Promise<boolean> {
-  const saved = await save();
-  if (saved) {
-    Effect.runSync(PubSub.publish(clearUpdatesOf(environmentId), clearUpdates));
-    clearUpdatesTabs()?.postMessage({ environmentId, clearUpdates });
-  }
-  return saved;
-}
-
 const currentEnvironmentId = EnvironmentSupervisor.EnvironmentSupervisor.pipe(
   Effect.map((supervisor) => supervisor.target.environmentId),
 );
@@ -585,7 +538,6 @@ export function makeAvalonChatStream<E, R>(
         let shownAt = Option.match(cached, { onNone: () => null, onSome: (c) => c.savedAt });
         let savedMessages = Option.exists(cached, (c) => c.chat.messages.length > 0);
         let accessStamp = Option.getOrUndefined(cached)?.accessStamp;
-        const clearUpdatesSub = yield* PubSub.subscribe(clearUpdatesOf(environmentId));
         const saver = yield* throttledSave(
           (value: { chat: AvalonChatState; savedAt: string; accessStamp?: string }) =>
             Effect.suspend(() =>
@@ -649,17 +601,6 @@ export function makeAvalonChatStream<E, R>(
           state = next;
           live = true;
           return [{ value: next, live: true, savedAt }];
-        };
-        const onClearUpdates = (
-          clearUpdates: boolean,
-        ): ReadonlyArray<AvalonSynced<AvalonChatState>> => {
-          if (gone || scope.isGone() || (state.clearUpdates ?? false) === clearUpdates) return [];
-          const next = { ...state, clearUpdates };
-          const savedAt = nowIso();
-          shownAt = savedAt;
-          save(next, savedAt);
-          state = next;
-          return [{ value: next, live, savedAt }];
         };
 
         const rereadLatest = (applied: Effect.Effect<void> = Effect.void) =>
@@ -742,10 +683,6 @@ export function makeAvalonChatStream<E, R>(
                     Stream.mapEffect(() => rereadLatest()),
                   ),
               // The chat's own subscription decides when this stream ends.
-              { haltStrategy: "left" },
-            ),
-            Stream.merge(
-              Stream.fromSubscription(clearUpdatesSub).pipe(Stream.map(onClearUpdates)),
               { haltStrategy: "left" },
             ),
             Stream.flattenIterable,
