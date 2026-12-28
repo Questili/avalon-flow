@@ -1925,6 +1925,8 @@ const REPO_READ_TOOLS: ReadonlySet<string> = new Set([
   // Only to the chat the turn answers (`SharedTools` inTurnChat).
   "avalon_chat_post",
   "avalon_ask",
+  "avalon_send",
+  "avalon_skip",
   // An emoji on a message there; no text.
   "avalon_react",
   // Numbers the agent writes, drawn in the turn's own chat.
