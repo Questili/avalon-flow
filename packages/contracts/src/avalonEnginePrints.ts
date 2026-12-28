@@ -40,7 +40,6 @@ export const AvalonEnginePrintResult = Schema.Struct({
   pages: Schema.NullOr(NonNegativeInt),
   sha256: Schema.String,
   pdfBase64: Schema.String,
-  previewBase64: Schema.optional(Schema.String),
   /** Whether the record's own field for this print now holds it. Absent when it has none to fill. */
   saved: Schema.optional(Schema.Boolean),
   /** Its own look couldn't be drawn, so this is the plain page. */

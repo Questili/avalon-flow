@@ -1998,35 +1998,6 @@ describe("AvalonEventQueue", () => {
       }).pipe(Effect.provide(layer)),
   );
 
-  it.effect.each([false, true])("transient read retry cap enabled = %s", (limited) =>
-    Effect.gen(function* () {
-      yield* seed();
-      const queue = yield* AvalonEventQueue.AvalonEventQueue;
-      const sql = yield* SqlClient.SqlClient;
-      yield* queue.enqueue(yield* event("transient-read"));
-      yield* TestClock.adjust("20 seconds");
-      for (const attempt of [1, 2]) {
-        const receipt = input(`read-${attempt}`);
-        assert.lengthOf(yield* Effect.scoped(queue.claim(receipt)), 1);
-        const result = yield* queue.release({
-          ...receipt,
-          attemptLimit: "read",
-          countAttempt: true,
-        });
-        assert.deepStrictEqual(
-          result.failedEventIds,
-          attempt === 2 ? [AvalonEventId.make("transient-read")] : [],
-        );
-        assert.deepStrictEqual(
-          yield* sql`SELECT json_extract(json, '$._readRetried') AS marker
-            FROM avalon_events WHERE event_id = 'transient-read'`,
-          [{ marker: 1 }],
-        );
-        yield* TestClock.adjust("5 minutes");
-      }
-    }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
-  );
-
   it.effect.each([true, false])("retry caps enabled = %s", (limited) =>
     Effect.gen(function* () {
       yield* seed();

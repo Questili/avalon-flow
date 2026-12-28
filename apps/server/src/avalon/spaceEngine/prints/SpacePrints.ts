@@ -581,7 +581,6 @@ const make = Effect.gen(function* () {
       plain,
       pdf,
       saved: kept === undefined ? undefined : kept !== false,
-      page: rendered.page,
       locale,
       zone,
       mailConnections,
@@ -591,7 +590,7 @@ const make = Effect.gen(function* () {
 
   const print: SpacePrints["Service"]["print"] = Effect.fn("SpacePrints.print")(
     function* (people, input) {
-      const { asker, built, pdf, saved, page, canSend, plain } = yield* renderFor(people, input);
+      const { asker, built, pdf, saved, canSend, plain } = yield* renderFor(people, input);
       return {
         name: built.fileName,
         title: built.data.heading,
@@ -600,9 +599,6 @@ const make = Effect.gen(function* () {
         pages: pdf.pages,
         sha256: pdf.sha256,
         pdfBase64: Buffer.from(pdf.bytes).toString("base64"),
-        ...(page === undefined
-          ? {}
-          : { previewBase64: Buffer.from(page.bytes).toString("base64") }),
         ...(saved === undefined ? {} : { saved }),
         ...(plain === undefined ? {} : { plain: true as const }),
         mail: { ...built.mail, canSend },
