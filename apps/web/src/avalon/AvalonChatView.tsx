@@ -1064,8 +1064,9 @@ function AvalonChatFeed(props: {
   const clearEditDraft = (messageId: AvalonMessageId) => {
     setEditDrafts((current) => {
       if (!(messageId in current)) return current;
-      const { [messageId]: _removed, ...rest } = current;
-      return rest;
+      const next = { ...current };
+      delete next[messageId];
+      return next;
     });
   };
 

@@ -19,7 +19,8 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "avalon/arrivals/proposeMailRule.ts": [0, 2, 0, OWN_WORD],
   "avalon/blocks/AvalonBlocks.ts": [0, 4, 0, SHOWN],
   "avalon/chat/AvalonChatRepository.ts": [2, 0, 0, SHOWN],
-  "avalon/chat/AvalonChatService.ts": [6, 0, 0, SHOWN],
+  // Two of these refuse an edit or a delete of a message its caller did not write.
+  "avalon/chat/AvalonChatService.ts": [8, 0, 0, SHOWN],
   "avalon/chat/AvalonGroups.ts": [1, 0, 0, SHOWN],
   "avalon/chat/inboxGroupRows.ts": [1, 0, 0, SHOWN],
   // Which messages can carry the names an agent wrote, so its links show; a person's have none.
@@ -33,7 +34,8 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "avalon/connections/privateTurn.ts": [0, 2, 0, OWN_WORD],
   "avalon/dreaming/material.ts": [1, 0, 0, SHOWN],
   // Reply routing compares attributed people (including key sends) only to silence the default agent.
-  "avalon/floor/AvalonFloor.ts": [3, 1, 0, WAKES],
+  // An edit that newly names an agent grants it one reply, only for a message a person posted.
+  "avalon/floor/AvalonFloor.ts": [4, 1, 0, WAKES],
   "avalon/host/runningSpend.ts": [0, 2, 0, SHOWN],
   "avalon/lead/Audience.ts": [1, 4, 0, AUDIENCE],
   "avalon/lead/ChatSharing.ts": [2, 2, 0, AUDIENCE],
@@ -47,7 +49,8 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "avalon/lead/LeadAccess.ts": [0, 1, 0, SHOWN],
   // Grades key-sent words "external", below a copy's "member": both are not typed.
   "avalon/lead/LeadMemory.ts": [0, 0, 1, OWN_WORD],
-  "avalon/lead/LeadPrompt.ts": [8, 3, 0, SHOWN],
+  // A running turn is told a person edited or deleted their message, quoted as it first was.
+  "avalon/lead/LeadPrompt.ts": [9, 3, 0, SHOWN],
   "avalon/lead/OwnerNotices.restart.ts": [0, 2, 0, ROUTINE],
   "avalon/lead/OutsideContent.ts": [0, 1, 0, OWN_WORD],
   "avalon/lead/Retirement.ts": [1, 0, 0, SHOWN],

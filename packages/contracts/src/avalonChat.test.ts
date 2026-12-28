@@ -595,6 +595,10 @@ const samples = {
     { messages: [withOutside, message], widgets: [], hasMore: false },
   ],
   AvalonMessagesSendInput: [send, { ...send, replyTo: "message-1" }],
+  AvalonMessagesEditInput: [
+    { chatId: "chat-1", messageId: "message-1", body: "Ship it on Friday instead." },
+  ],
+  AvalonMessagesDeleteInput: [{ chatId: "chat-1", messageId: "message-1" }],
   AvalonMessagesMarkReadInput: [{ chatId: "chat-1", seq: 1 }],
   AvalonMessagesMarkReadResult: [{}],
   AvalonWidgetsActInput: [
