@@ -6,11 +6,7 @@ import {
   AvalonChatId,
   AvalonOrgId,
 } from "@t3tools/contracts";
-import {
-  AVALON_BLOCK_DETAILS,
-  AVALON_BLOCK_RULES,
-  avalonBlockRule,
-} from "../../../../../packages/client-runtime/src/avalon/avalonBlockRules.ts";
+import { AVALON_BLOCK_RULES } from "../../../../../packages/client-runtime/src/avalon/avalonBlockRules.ts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -82,6 +78,7 @@ it.effect(
   () =>
     withTables(
       Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
         const blocks = yield* AvalonBlocks.AvalonBlocks;
         const orgId = AvalonOrgId.make("fixture");
         for (const _ of [1, 2, 3])
@@ -91,10 +88,10 @@ it.effect(
             attempted: "memory_write",
             place: "shared",
           });
-        assert.lengthOf(
-          (yield* blocks.recent(orgId, { days: 7, limit: 50, rule: "memory.claim" })).rows,
-          3,
-        );
+        const [claimCount] = yield* sql<{ count: number }>`
+          SELECT COUNT(*) AS count FROM avalon_gate_hits
+          WHERE org_id = ${orgId} AND rule = 'memory.claim'`;
+        assert.strictEqual(claimCount?.count, 3);
         assert.deepStrictEqual(yield* blocks.top(orgId, 7), [
           { rule: "session.outside", attempted: "shell", place: "shared", detail: null, count: 2 },
           {
@@ -117,83 +114,10 @@ it.effect(
     ).pipe(Effect.provide(layer)),
 );
 
-it.effect(
-  "pages a company's recent blocks newest first, with names, filters and a chat's turns",
-  () =>
-    withTables(
-      Effect.gen(function* () {
-        const blocks = yield* AvalonBlocks.AvalonBlocks;
-        const orgId = AvalonOrgId.make("fixture");
-        const all = yield* blocks.recent(orgId, { days: 7, limit: 50 });
-        assert.deepStrictEqual(
-          all.rows.map((one) => one.wakeupId),
-          [null, "w-3", "w-2", "w-1", "w-1"],
-        );
-        assert.include(all.rows[1], {
-          agentName: "Growth",
-          personName: "Zoya",
-          at: NOW - 3_600_000,
-        });
-        assert.isNull(all.next);
-
-        const seen: Array<string | null> = [];
-        let before: { at: number; seq: number } | undefined;
-        for (;;) {
-          const page = yield* blocks.recent(orgId, { days: 7, limit: 2, before });
-          seen.push(...page.rows.map((one) => one.wakeupId));
-          if (page.next === null) break;
-          before = page.next;
-        }
-        assert.deepStrictEqual(seen, [null, "w-3", "w-2", "w-1", "w-1"]);
-
-        const chat = yield* blocks.recent(orgId, { days: 7, limit: 50, chatId: "chat-a" });
-        assert.deepStrictEqual(
-          chat.rows.map((one) => one.wakeupId),
-          ["w-2", "w-1", "w-1"],
-        );
-        const one = yield* blocks.recent(orgId, {
-          days: 7,
-          limit: 50,
-          rule: "tool.shared",
-          wakeupId: "w-3",
-        });
-        assert.deepStrictEqual(
-          one.rows.map((row) => row.wakeupId),
-          ["w-3"],
-        );
-        const other = yield* blocks.recent(AvalonOrgId.make("other"), { days: 7, limit: 50 });
-        assert.deepStrictEqual(
-          other.rows.map((row) => [row.agentName, row.place]),
-          [["Other", "member"]],
-        );
-      }),
-    ).pipe(Effect.provide(layer)),
-);
-
-it.effect("keeps a budget block in its chat after the queue releases the turn's events", () =>
-  withTables(
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const blocks = yield* AvalonBlocks.AvalonBlocks;
-      const orgId = AvalonOrgId.make("fixture");
-      yield* sql`INSERT INTO avalon_gate_hits (at, rule, attempted, place, org_id, agent_id, person_id, wakeup_id) VALUES (${NOW}, 'cap.daily', 'turn', 'owner', 'fixture',
-        'growth', NULL, 'w-4')`;
-      const inChat = (chatId: string) => blocks.recent(orgId, { days: 7, limit: 50, chatId });
-      assert.include(
-        (yield* inChat("chat-a")).rows.map((row) => row.wakeupId),
-        "w-4",
-      );
-      assert.notInclude(
-        (yield* inChat("chat-b")).rows.map((row) => row.wakeupId),
-        "w-4",
-      );
-    }),
-  ).pipe(Effect.provide(layer)),
-);
-
 it.effect("stores scoped direct chat and release time, and distinguishes the detail buckets", () =>
   withTables(
     Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
       const blocks = yield* AvalonBlocks.AvalonBlocks;
       const orgId = AvalonOrgId.make("fixture");
       const chatId = AvalonChatId.make("chat-a");
@@ -226,33 +150,22 @@ it.effect("stores scoped direct chat and release time, and distinguishes the det
         releaseAt: NOW + DAY,
         wakeupId: "w-3",
       });
-      const inChat = (id: AvalonChatId) => blocks.recent(orgId, { days: 7, limit: 50, chatId: id });
-      const recent = yield* inChat(chatId);
-      assert.deepStrictEqual(
-        recent.rows.slice(0, 3).map((row) => ({
-          chatId: row.chatId,
-          detail: row.detail,
-          releaseAt: row.releaseAt,
-          wakeupId: row.wakeupId,
-        })),
-        [
-          { chatId, detail: "check_in_notice", releaseAt: NOW + DAY, wakeupId: "w-3" },
-          { chatId, detail: "org_owner_co_owner", releaseAt: null, wakeupId: null },
-          { chatId, detail: "owner_level", releaseAt: null, wakeupId: null },
-        ],
-      );
-      assert.deepStrictEqual(
-        (yield* inChat(AvalonChatId.make("chat-b"))).rows.map((row) => row.rule),
-        ["tool.shared"],
-      );
-      assert.isEmpty((yield* inChat(AvalonChatId.make("private-chat"))).rows);
-      const selected = yield* blocks.recent(orgId, {
-        rule: "role",
-        detail: "org_owner_co_owner",
-        days: 7,
-        limit: 50,
-      });
-      assert.strictEqual(selected.rows.length, 1);
+      const stored = yield* sql<{
+        chatId: string | null;
+        detail: string | null;
+        releaseAt: number | null;
+        wakeupId: string | null;
+      }>`SELECT chat_id AS "chatId", detail, release_at AS "releaseAt", wakeup_id AS "wakeupId"
+        FROM avalon_gate_hits WHERE org_id = ${orgId} AND chat_id = ${chatId}
+        ORDER BY rowid DESC`;
+      assert.deepStrictEqual(stored, [
+        { chatId, detail: "check_in_notice", releaseAt: NOW + DAY, wakeupId: "w-3" },
+        { chatId, detail: "org_owner_co_owner", releaseAt: null, wakeupId: null },
+        { chatId, detail: "owner_level", releaseAt: null, wakeupId: null },
+      ]);
+      const privateStored = yield* sql`SELECT 1 FROM avalon_gate_hits
+        WHERE org_id = ${orgId} AND chat_id = 'private-chat'`;
+      assert.isEmpty(privateStored);
       const groups = yield* blocks.top(orgId, 7);
       assert.deepStrictEqual(
         groups
@@ -269,19 +182,14 @@ it.effect("stores scoped direct chat and release time, and distinguishes the det
 
 it("has words for every rule the ledger accepts", () => {
   assert.sameMembers(Object.keys(AVALON_BLOCK_RULES), [...AVALON_BLOCK_RULE_IDS]);
-  for (const [rule, codes] of Object.entries(AVALON_BLOCK_DETAIL_CODES)) {
-    assert.sameMembers(
-      Object.keys(AVALON_BLOCK_DETAILS[rule as keyof typeof AVALON_BLOCK_DETAILS]),
-      [...codes],
-    );
+  for (const [, codes] of Object.entries(AVALON_BLOCK_DETAIL_CODES)) {
     for (const code of codes) {
       assert.isAtMost(code.length, 48);
-      assert.notStrictEqual(avalonBlockRule(rule, code).name, rule);
     }
   }
   for (const rule of AVALON_BLOCK_RULE_IDS) {
-    assert.notStrictEqual(avalonBlockRule(rule).name, rule);
-    assert.isNotEmpty(avalonBlockRule(rule).stops);
+    assert.notStrictEqual(AVALON_BLOCK_RULES[rule].name, rule);
+    assert.isNotEmpty(AVALON_BLOCK_RULES[rule].stops);
   }
 });
 
