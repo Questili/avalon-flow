@@ -70,7 +70,7 @@ export type Statement = {
   readonly check: BalanceCheck;
   /** The file doesn't prove its currency: read in `currency`, the owner picks one of these. */
   readonly currencyChoice?: ReadonlyArray<string>;
-  /** How many lines had an amount but no day that can be read; counted for a person's own only. */
+  /** How many possible payments had no readable day or amount. */
   readonly left?: number;
 };
 /** Also with a year of two digits before the month and the day, which a person can say of their own. */
@@ -702,7 +702,13 @@ const placeCells = (line: Line, header: Header, digits: number): Map<Role, Array
     }
     const words = whole ? byLeft.filter((one) => !NUMERIC_ROLES.has(one.role)) : byLeft;
     const column = words.findLast((one) => one.x! <= cell.x! + 4) ?? words[0] ?? byLeft[0]!;
-    put(column.role, cell);
+    // A centred Narration heading can start well to the right of its text.
+    const between =
+      column.role === "date" &&
+      column.right !== undefined &&
+      cell.x > column.right &&
+      byLeft[byLeft.indexOf(column) + 1]?.role === "description";
+    put(between ? "description" : column.role, cell);
   }
   return placed;
 };
@@ -785,7 +791,7 @@ const isSum = (text: string) => TOTAL_LINE.test(text.trim()) || CARRIED.test(tex
 const GIVEN_BACK =
   /\b(refund(ed)?|returns?|returned|reversal|cashback|gutschrift|erstattung|remboursement|reembolso|devolucion|estorno|rimborso|terugbetaling)\b|\u8FD4\u91D1|\u8FD4\u54C1/;
 /** What a card's own statement says of itself and an account's never does. */
-const OWED = /\b(?:amount due|total dues?|minimum (?:amount )?due|payment due|credit limit)\b/i;
+const OWED = /\b(?:total (?:amount )?dues?|minimum (?:amount |payment )?due|credit limit)\b/i;
 
 const END_OF_TABLE =
   /statement summary|^\s*\*+\s*end of statement|opening balance.*closing bal|closing balance includes/i;
@@ -810,7 +816,7 @@ type Draft = {
 export interface StatementReading {
   readonly decimalMark?: "." | "," | undefined;
   readonly currency: string;
-  readonly dateOrder: DayOrder;
+  readonly dateOrder: DateOrder;
   /**
    * The person whose statement it is stands by: what the file doesn't prove is asked, and no line is
    * left out without a word. `dates` and `way` are what they said of it so far.
@@ -828,10 +834,6 @@ const CLOSED = new RegExp(
 );
 /** A statement covers no longer than this before the day it was closed. */
 const COVERS_DAYS = 100;
-/**
- * The order what stands above the table proves for the days in it: a date there that reads one way,
- * or the printed period or closing date, which only one reading of the days falls into.
- */
 /**
  * The orders days with a year of two digits can be in. The year is the part that stays when the
  * others move; with nothing to tell by, a year first that would be long ago is left out.
@@ -880,19 +882,18 @@ const orderFromHead = (head: string, days: ReadonlyArray<string>): DateOrder | u
 /** The facts around the table: the account, the bank and the stated balances. */
 const readFacts = (
   lines: ReadonlyArray<Line>,
-  { currency, price }: { currency: string; price: string },
+  { currency, price, head: text }: { currency: string; price: string; head: string },
   tidy: (text: string) => string,
 ) => {
-  const text = lines.map(lineText).join("\n");
   const card = CARD.exec(text);
   const account = ACCOUNT.exec(text);
   const digits = (found: RegExpExecArray | null) =>
     found === null ? null : (/(\d{4})\D*$/.exec(found[1]!)?.[1] ?? null);
   const bank = bankIn(text)?.name ?? null;
   const isCard =
-    /^[ \t]*credit card statement[ \t]*$/im.test(text) ||
-    (card !== null &&
-      /credit card|card statement|total (amount )?dues?|minimum (amount )?due/i.test(text));
+    /\bcard\s+(?:statement|ending(?: in)?\s*[:*-]*\s*\d{4})\b|カード\s*利用明細/i.test(text) ||
+    (card !== null && /\bcredit card\b/i.test(text)) ||
+    OWED.test(text);
   const kind: Statement["kind"] = isCard ? "card" : "account";
   // The file's own Account column says which account it is, whatever its text matched.
   const column = isCard ? null : accountOf(lines);
@@ -1047,8 +1048,10 @@ export const readTable = (lines: ReadonlyArray<Line>, given: StatementReading): 
     .flatMap(({ cells, isHeading }) => (isHeading ? [] : (cells.get("date")?.slice(0, 1) ?? [])))
     .filter((cell) => cell.serial === undefined)
     .map((cell) => cell.text);
-  const order = orderIn(days, lines.slice(0, header.at).map(lineText).join("\n"), given);
-  if (typeof order !== "string") return { _tag: "asks", ask: order };
+  const head = lines.slice(0, header.at).map(lineText).join("\n");
+  const dates = orderIn(days, head, given);
+  if (typeof dates !== "string" && "about" in dates) return { _tag: "asks", ask: dates };
+  const order = typeof dates === "string" ? dates : dates.order;
   const amounts = table.flatMap(({ cells, isHeading }) =>
     isHeading
       ? []
@@ -1073,14 +1076,12 @@ export const readTable = (lines: ReadonlyArray<Line>, given: StatementReading): 
     return refused(
       `“${thousands.unclear.trim().slice(0, 40)}” in it can be read two ways. Choose the bank's PDF or Excel file instead.`,
     );
-  const reading = { currency, ...figuresIn(amounts, lines) };
-  const read = readFacts(lines, reading, thousands.tidy);
-  if (read.conflictingBalances)
+  const reading = { currency, head, ...figuresIn(amounts, lines) };
+  const facts = readFacts(lines, reading, thousands.tidy);
+  if (facts.conflictingBalances)
     return refused(
       "A balance sign disagrees with its debit or credit mark. Send an export with consistent balances.",
     );
-  const isOwed = asks !== undefined && OWED.test(lines.map(lineText).join("\n"));
-  const facts = isOwed ? { ...read, kind: "card" as const } : read;
   const rowsOf = (carries: boolean) =>
     draftsIn(table, given, order, facts.kind, thousands.tidy, carries);
   const settle = (carries: boolean): TableResult => {
@@ -1088,15 +1089,61 @@ export const readTable = (lines: ReadonlyArray<Line>, given: StatementReading): 
     if ("reason" in found) return refused(found.reason);
     if (found.drafts.length === 0)
       return refused("Avalon Flow found the table's columns but no transactions in it.");
+    const { drafts } = found;
+    const reversed = drafts[0]!.date > drafts.at(-1)!.date;
+    const balances = { ...facts };
+    for (const side of ["openingMinor", "closingMinor"] as const) {
+      const opening = side === "openingMinor";
+      const last = opening === reversed;
+      const row = drafts[last ? drafts.length - 1 : 0]!;
+      const label = opening
+        ? /^(?:opening balance|(?:balance )?(?:brought forward|b\/f))\.?$/i
+        : /^(?:closing balance|(?:balance )?(?:carried forward|c\/f))\.?$/i;
+      if (
+        !label.test(row.description) ||
+        row.balanceMinor === null ||
+        Math.abs(row.balanceMinor) !== row.amountMinor
+      )
+        continue;
+      if (
+        (balances[side] !== null && balances[side] !== row.balanceMinor) ||
+        (row.direction !== null &&
+          movement(facts.kind, row.direction, row.amountMinor) !== BigInt(row.balanceMinor))
+      )
+        return refused(`The balances disagree on ${row.date}. Check that line of the statement.`);
+      balances[side] = row.balanceMinor;
+      if (last) drafts.pop();
+      else drafts.shift();
+      if (!drafts.length) return refused("This statement has a balance but no payments.");
+    }
     const isRunning = /\brunning\s+bal(?:ance)?\b/i.test(lineText(lines[header.at]!));
-    const settled = settleWay(found.drafts, asks, facts, (drafts, kind) =>
-      statementOf(drafts, { ...facts, kind }, reading, isRunning, asks !== undefined),
+    const marked =
+      facts.kind === "card" &&
+      table.some(
+        ({ cells, isRow }) => isRow && /\d\s*(?:cr|dr)\.?$/i.test(joined(cells.get("balance"))),
+      );
+    const settled = settleWay(drafts, asks, balances, marked, (rows, kind) =>
+      statementOf(rows, balances, kind, reading, isRunning, asks !== undefined),
     );
-    return settled._tag !== "read" || found.left === 0
-      ? settled
-      : { ...settled, statement: { ...settled.statement, left: found.left } };
+    const { left } = found;
+    if (settled._tag !== "read" || left === 0) return settled;
+    const { statement } = settled;
+    const check: BalanceCheck =
+      statement.check.status === "off"
+        ? statement.check
+        : {
+            status: "unchecked",
+            line: `Possible payments left unread: ${left}. Check the dates and amounts before importing.`,
+          };
+    return { _tag: "read", statement: { ...statement, left, check } };
   };
-  if (asks === undefined) return settle(false);
+  if (asks === undefined) {
+    const result = settle(false);
+    if (result._tag !== "read" || typeof dates === "string") return result;
+    const { statement } = result;
+    const line = `${statement.check.line} Check the dates: read ${dates.example} as ${parseDay(dates.example, order)}.`;
+    return { _tag: "read", statement: { ...statement, check: { ...statement.check, line } } };
+  }
   const carried = settle(true);
   // On a page, a line without a day can be the detail of the one above: only the totals tell.
   const isPage = header.columns.some((column) => column.x !== undefined);
@@ -1110,12 +1157,27 @@ const orderIn = (
   days: ReadonlyArray<string>,
   head: string,
   { asks, dateOrder }: StatementReading,
-): DayOrder | StatementAsk => {
+): DayOrder | StatementAsk | { order: DateOrder; example: string } => {
   if (asks?.dates !== undefined) return asks.dates;
   const numeric = days.filter((text) => /^\d{1,2}[/.-]\d{1,2}[/.-]\d/.test(text.trim()));
   const dotted = numeric.length > 0 && numeric.every((text) => /^\d+\.\d+\./.test(text.trim()));
-  if (asks === undefined)
-    return dateOrderSaid(days) ?? orderFromHead(head, days) ?? (dotted ? "dmy" : dateOrder);
+  const issuer = head
+    .split("\n")
+    .filter((line, at) => at === 0 || /\b(bank|statement)\b/i.test(line));
+  const bank = regionNamedIn(issuer.join("\n"))?.dateOrder;
+  if (asks === undefined) {
+    const proved = dateOrderSaid(days) ?? orderFromHead(head, days) ?? bank;
+    if (proved !== undefined) return proved;
+    const order = dotted ? "dmy" : dateOrder;
+    for (const text of numeric) {
+      const example = /^\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b/.exec(text.trim())?.[0];
+      if (!example) continue;
+      const first = parseDay(example, "dmy");
+      const second = parseDay(example, "mdy");
+      if (first && second && first !== second) return { order, example };
+    }
+    return order;
+  }
   const isShort = numeric.length > 0 && numeric.every((text) => SHORT_DAY.test(text.trim()));
   const said = isShort ? undefined : dateOrderSaid(numeric);
   const orders =
@@ -1124,7 +1186,7 @@ const orderIn = (
     new Set(orders.flatMap((order) => parseDay(text, order) ?? [])).size > 1;
   const open = numeric.find(reads);
   if (open === undefined) return orders[0] ?? dateOrder;
-  const proved = orders.includes("ymd") ? undefined : orderFromHead(head, numeric);
+  const proved = orders.includes("ymd") ? undefined : (orderFromHead(head, numeric) ?? bank);
   return (
     proved ??
     (dotted && orders.includes("dmy")
@@ -1146,12 +1208,26 @@ const draftsIn = (
 ) => {
   const digits = currencyDigits(currency);
   const drafts: Array<Draft> = [];
+  // A card's lone spending column can contain signed reversals as well as purchases.
+  const signedSpend =
+    kind === "card" &&
+    table.some(
+      ({ cells, isRow }) => isRow && firstAmount(cells.get("debit"), digits, kind, tidy)?.negative,
+    );
   let ended = false;
   let left = 0;
-  for (const { cells, header, isHeading, line } of table) {
+  for (const { cells, header, isHeading, isRow, line } of table) {
     const text = lineText(line);
     if (text.trim() === "" || /^page\s+\d+(\s+of\s+\d+)?$/i.test(text.trim())) continue;
-    if (END_OF_TABLE.test(text.trim()) || TOTAL_LINE.test(text.trim())) {
+    if (
+      !isRow &&
+      (TOTAL_LINE.test(text.trim()) ||
+        /^(?:minimum (?:amount |payment )?due|(?:credit|cash(?: advance)?|overdraft) limit)\b/i.test(
+          text.trim(),
+        ))
+    )
+      continue;
+    if (END_OF_TABLE.test(text.trim()) && !isDated(text.trimStart())) {
       ended = drafts.length > 0;
       continue;
     }
@@ -1167,7 +1243,7 @@ const draftsIn = (
       cells.get(role)?.some((cell) => /[1-9]/.test(cell.text)),
     );
     let date = dateCell === undefined ? undefined : parseDay(dateCell.text, order, dateCell.serial);
-    if (date === undefined && asks !== undefined && hasMoney && !isSum(text)) {
+    if (date === undefined && hasMoney && !ended && !isSum(text)) {
       const isBlank =
         dateCell === undefined &&
         (dateColumn?.x !== undefined || line[dateColumn?.index ?? 0]?.unsaved !== true);
@@ -1185,7 +1261,13 @@ const draftsIn = (
       const money = [...cells.entries()].some(
         ([role, found]) => NUMERIC_ROLES.has(role) && found.length > 0,
       );
-      if (last !== undefined && !ended && more !== "" && !money && last.description.length < 2_000)
+      if (
+        last !== undefined &&
+        (!ended || cells.size === 1) &&
+        more !== "" &&
+        !money &&
+        last.description.length < 2_000
+      )
         last.description = `${last.description} ${more}`.trim();
       if (last !== undefined && !ended && last.reference === null) {
         const reference = joined(cells.get("reference"));
@@ -1193,10 +1275,7 @@ const draftsIn = (
       }
       continue;
     }
-    if (ended) {
-      if (hasMoney) left += 1;
-      continue;
-    }
+    ended = false;
     if (
       [...NUMERIC_ROLES].some(
         (role) =>
@@ -1233,12 +1312,12 @@ const draftsIn = (
               /[1-9]/.test(cell.text) && parseAmount(typed(cell, tidy), digits, kind) === undefined,
           ),
       );
-      if (asks === undefined) continue;
-      if (isUnread)
+      if (isUnread && asks !== undefined)
         return {
           reason: `An amount on ${date} can't be read as ${currency}, so no lines are shown.`,
         };
       if (
+        isUnread ||
         header.columns.some(
           ({ index, role, x }) => AMOUNT_ROLES.has(role) && x === undefined && line[index]?.unsaved,
         )
@@ -1246,8 +1325,10 @@ const draftsIn = (
         left += 1;
       continue;
     }
-    const column = out ? "debit" : incoming ? "credit" : null;
-    const printed = cells.get(column ?? "amount")?.[0]?.text.trim() ?? "";
+    const printed =
+      cells.get(out ? "debit" : incoming ? "credit" : "amount")?.[0]?.text.trim() ?? "";
+    const spending = out && signedSpend && !header.columns.some((one) => one.role === "credit");
+    const column = out && !spending ? "debit" : incoming ? "credit" : null;
     const directionOf = (value: ParsedAmount) =>
       value.marker ?? (value.negative ? (kind === "card" ? "credit" : "debit") : null);
     const direction = column ?? marked ?? directionOf(chosen);
@@ -1291,19 +1372,43 @@ const NOT_BOUGHT =
   /payment|received|thank|refund|reversal|cashback|credit|interest|zahlung|gutschrift|erstattung|paiement|rembours|virement|\bpago|abono|reembolso|devoluci|pagamento|estorno|betaling|入金|返金|返品/i;
 const otherWay = (way: Direction): Direction => (way === "debit" ? "credit" : "debit");
 /**
- * Which way the amounts of one column went, for a person's own statement: by the marks others in it
+ * Which way the amounts of one column went: by the marks others in it
  * carry, by the balances they come to, or by what the person says of one of them. A sign alone
  * proves nothing: banks print what was paid with a minus, without one, and with a plus.
  */
 const settleWay = (
   drafts: ReadonlyArray<Draft>,
   asks: StatementReading["asks"],
-  facts: Pick<Statement, "kind" | "openingMinor" | "closingMinor">,
+  facts: Balances,
+  marked: boolean,
   finish: (drafts: ReadonlyArray<Draft>, kind: Statement["kind"]) => TableResult,
 ): TableResult => {
   const loose = drafts.filter((draft) => draft.loose !== null);
-  if (asks === undefined || loose.length === 0) return finish(drafts, facts.kind);
-  const by = (plus: Direction, kind = facts.kind) =>
+  const card = facts.kind === "card";
+  if (!card && (!asks || !loose.length)) return finish(drafts, facts.kind);
+  const balances = [
+    facts.openingMinor,
+    facts.closingMinor,
+    ...drafts.map((row) => row.balanceMinor),
+  ];
+  const negative = balances.some((value) => value !== null && value < 0);
+  const positive = balances.some((value) => value !== null && value > 0);
+  // Debt printed with a minus moves like a bank account. Cr/Dr already names the side.
+  const basis = card && !marked && negative ? "account" : facts.kind;
+  const unclearCard = card && !marked && negative === positive;
+  const signed = loose.some((row) => row.signedAmount || row.printed.includes("+"));
+  const addsUp = (one: TableResult) =>
+    one._tag === "read" && one.statement.check.status === "adds_up";
+  const opposite = basis === "card" ? "account" : "card";
+  if (!loose.length) {
+    const result = finish(drafts, basis);
+    if (marked || addsUp(result)) return result;
+    // When a column states the direction, its movement can disprove a summary label.
+    const other = finish(drafts, opposite);
+    return addsUp(other) ? other : result;
+  }
+  if (!asks && !signed && !unclearCard) return finish(drafts, basis);
+  const by = (plus: Direction, kind = basis) =>
     finish(
       drafts.map((draft) =>
         draft.loose === null
@@ -1316,17 +1421,15 @@ const settleWay = (
       ),
       kind,
     );
-  const addsUp = (one: TableResult) =>
-    one._tag === "read" && one.statement.check.status === "adds_up";
   // One bought, of the sign most of those have: "did you pay this" of a card paid off asks the reverse.
   const bought = loose.filter((draft) => !NOT_BOUGHT.test(`${draft.payee} ${draft.description}`));
   const shown = bought.length > 0 ? bought : loose;
   const sign = shown.filter((draft) => draft.loose === 1).length * 2 >= shown.length ? 1 : -1;
   const sample = shown.find((draft) => draft.loose === sign)!;
-  if (asks.way !== undefined) {
+  if (asks?.way !== undefined) {
     const plus = sign === 1 ? asks.way : otherWay(asks.way);
     const own = by(plus);
-    const other = by(plus, facts.kind === "card" ? "account" : "card");
+    const other = by(plus, opposite);
     return addsUp(own) || !addsUp(other) ? own : other;
   }
   const marks = new Set(drafts.flatMap((draft) => (draft.loose === null ? [draft.direction] : [])));
@@ -1335,10 +1438,28 @@ const settleWay = (
     return by(otherWay(mark));
   const hasRunning = drafts.some((draft) => draft.balanceMinor !== null);
   const hasTotals = facts.openingMinor !== null && facts.closingMinor !== null;
-  if (hasRunning || (hasTotals && facts.kind === "card")) {
+  if (!unclearCard && (hasRunning || (hasTotals && facts.kind === "card"))) {
     const [paid, back] = [by("debit"), by("credit")];
     if (addsUp(paid) !== addsUp(back)) return addsUp(paid) ? paid : back;
-    if (!addsUp(paid)) return facts.kind === "card" ? paid : back;
+    if (!addsUp(paid)) {
+      const inferred = finish(drafts, basis);
+      if (addsUp(inferred)) return inferred;
+      if (
+        ![paid, back].every(
+          (result) => result._tag === "read" && result.statement.check.status === "unchecked",
+        )
+      )
+        return basis === "card" ? paid : back;
+    }
+  }
+  if (asks === undefined) {
+    const result = signed ? by(basis === "card" ? "debit" : "credit") : finish(drafts, basis);
+    if (result._tag !== "read" || result.statement.check.status === "off") return result;
+    const check = {
+      status: "unchecked",
+      line: "The balances don't show which amounts are purchases. Check the payment directions.",
+    } as const;
+    return { _tag: "read", statement: { ...result.statement, check } };
   }
   return {
     _tag: "asks",
@@ -1356,12 +1477,14 @@ const settleWay = (
 const statementOf = (
   drafts: ReadonlyArray<Draft>,
   facts: Omit<ReturnType<typeof readFacts>, "conflictingBalances">,
+  kind: Statement["kind"],
   { currency, foreign }: { currency: string; foreign: RegExp },
   isRunning: boolean,
   isOwn: boolean,
 ): TableResult => {
   const step = isRunning ? undefined : dailyStep(drafts);
-  const settled = step === undefined ? settleOrder(drafts, facts) : settleDays(drafts, facts, step);
+  const basis = { ...facts, kind };
+  const settled = step === undefined ? settleOrder(drafts, basis) : settleDays(drafts, basis, step);
   if (settled.problem !== undefined) {
     if (settled.problem === "ambiguous") {
       const missing =
@@ -1412,7 +1535,7 @@ const statementOf = (
   });
   const rows = step === undefined ? printed : dayEndRows(printed, step);
   const check = checkBalances(
-    facts.kind,
+    kind,
     settled.reversed ? rows.toReversed() : rows,
     facts.openingMinor,
     facts.closingMinor,

@@ -318,11 +318,10 @@ describe.each(["csv", "pdf"] as const)("%s statement balance labels", (format) =
           JSON.stringify(sample),
         );
       }
-      assert.deepStrictEqual(await resultOf(file("dated opening", format, balance)), [
-        null,
-        null,
-        "unreadable",
-      ]);
+      assert.deepStrictEqual(
+        await resultOf(file("dated opening", format, balance)),
+        balance ? [100_000, null, "adds_up"] : [null, null, "unreadable"],
+      );
     },
   );
 });

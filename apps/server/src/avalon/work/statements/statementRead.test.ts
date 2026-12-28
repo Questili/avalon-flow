@@ -713,14 +713,16 @@ describe("statement files", () => {
     );
   });
 
-  it("keeps every page's text of a PDF whose header is on page 1 only, which the table reader stops short of", async () => {
-    const { bytes } = threePageStatement();
+  it("reads through page footers without losing the next page’s rows or wrapped narration", async () => {
+    const { bytes, pages } = threePageStatement();
     const { statement } = await read(bytes);
+    assert.deepStrictEqual(
+      statement.rows.map(({ description }) => description),
+      pages.flatMap((page) => page.rows.map((row) => row.description)),
+    );
+    assert.strictEqual(statement.check.status, "adds_up");
     const text = await readPdfPages(bytes);
     if (text._tag !== "text") return assert.fail(text._tag);
-    // The table reader takes the footer on page 1 as the table's end: 12 of 26 rows, off.
-    assert.lengthOf(statement.rows, 12);
-    assert.strictEqual(statement.check.status, "off");
     assert.deepStrictEqual(
       text.pages.map(
         (page) => page.split("\n").filter((line) => /^\s*\d\d\/\d\d\/\d\d/.test(line)).length,
@@ -1021,6 +1023,12 @@ describe("statement files", () => {
       euros,
       /can be read two ways/,
     ],
+    [
+      "a final balance alone cannot turn a purchase into a refund",
+      "Date,Description,Amount,Balance\n2026-12-01,NOTELY,50.00,950.00",
+      euros,
+      "asks NOTELY, 50.00",
+    ],
     // No line goes missing without a word.
     [
       "a day printed once, and lines with none",
@@ -1079,6 +1087,34 @@ describe("statement files", () => {
     assert.lengthOf(theirs.statement.rows, 1);
     assert.strictEqual(theirs.statement.left, 1);
   });
+  it("reads on past a subtotal but never vouches for a partial import", async () => {
+    const { statement } = await read(
+      text(
+        DEBIT_CREDIT +
+          "2026-12-14,Oak,15.00,\nTotal for card 1234\n2026-12-15,Elm,,20.00\n,Missing date,10.00,\n2026-12-15,Unreadable,12x,",
+      ),
+    );
+    assert.deepStrictEqual(
+      statement.rows.map((row) => row.description),
+      ["Oak", "Elm"],
+    );
+    assert.strictEqual(statement.left, 2);
+    assert.strictEqual(statement.check.status, "unchecked");
+  });
+
+  it("shows which day it chose for an ambiguous dotted date, but trusts dates that prove the order", async () => {
+    const company = (date: string) =>
+      readStatementFile(text(`${DEBIT_CREDIT}${date},Lake,5.00,`), undefined, { home: "USD" });
+    const guessed = await company("03.04.2026");
+    if (guessed._tag !== "read") return assert.fail(guessed._tag);
+    assert.strictEqual(guessed.statement.rows[0]!.date, "2026-04-03");
+    assert.include(guessed.statement.check.line, "03.04.2026 as 2026-04-03");
+    const known = await company("03.14.2026");
+    if (known._tag !== "read") return assert.fail(known._tag);
+    assert.strictEqual(known.statement.rows[0]!.date, "2026-03-14");
+    assert.notInclude(known.statement.check.line, "03.14.2026");
+  });
+
   it("a bank that was paid says nothing of the company statement's own country", async () => {
     const paid = await readStatementFile(
       text(`${DEBIT_CREDIT}03/04/2026,TRANSFER TO CHASE,20.00,`),
@@ -1454,6 +1490,38 @@ describe("statement files", () => {
     );
     const coherent = await read(text(signed + "+800.00 Cr"));
     assert.strictEqual(coherent.statement.check.status, "adds_up");
+  });
+
+  it("checks the sign of a paid-off card across all balances and holds a mixed convention for review", async () => {
+    const file = text(
+      [
+        "Chase Card Statement",
+        "Currency: USD",
+        "Opening Balance: 0.00",
+        "Date,Description,Amount,Balance",
+        "03/08/2026,Payment,250.00,0.00",
+        "03/04/2026,Oak,-250.00,-250.00",
+        ",Minimum Amount Due,25.00,",
+      ].join("\n"),
+    );
+    const { statement } = await read(file);
+    assert.strictEqual(statement.kind, "card");
+    assert.strictEqual(statement.check.status, "adds_up");
+    assert.notInclude(statement.check.line, "Check the dates");
+    assert.deepStrictEqual(
+      statement.rows.map((row) => [row.date, row.direction]),
+      [
+        ["2026-03-08", "credit"],
+        ["2026-03-04", "debit"],
+      ],
+    );
+    const mixed = text(
+      "Currency: USD\nCredit Card Statement\nOpening Balance: 50.00\nDate,Description,Amount,Balance\n2026-12-14,Oak,-250.00,-200.00",
+    );
+    assert.strictEqual((await read(mixed)).statement.check.status, "unchecked");
+    const own = await readStatementFile(mixed, undefined, { own: {} });
+    if (own._tag !== "asks") return assert.fail(own._tag);
+    assert.strictEqual(own.ask.about, "way");
   });
 
   it("uses the card's debt convention for both signs, not the account convention", async () => {

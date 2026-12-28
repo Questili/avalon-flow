@@ -84,7 +84,12 @@ describe("a person's own statement", () => {
         ["2026-12-05", "PAYMENT RECEIVED THANK YOU", -5000],
         ["2026-12-09", "CLOUDLOFT REFUND", -250],
       ]);
-      const read = linesIn(yield* feeds.ownLines([zoya], { ...place, data }));
+      // The payment takes this card from debt to a credit balance.
+      assert.deepStrictEqual(yield* feeds.ownLines([zoya], { ...place, data }), {
+        _tag: "way",
+        text: "FIGMA* 88213 SAN FRANCISCO, 1268.50",
+      });
+      const read = linesIn(yield* feeds.ownLines([zoya], { ...place, data, way: "paid" }));
       // Paying off the card is no payment to anyone, which is said of it, and no model is asked.
       assert.deepStrictEqual(
         read.lines.map(({ shop, minor, own }) => [shop, minor, own]),
