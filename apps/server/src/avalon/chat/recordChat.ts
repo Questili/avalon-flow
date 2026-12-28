@@ -9,7 +9,6 @@ import {
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { kindOfId } from "../spaceEngine/engine.ts";
@@ -22,7 +21,7 @@ import { openViewer } from "../spaceEngine/store/viewer.ts";
 import type { RawRow } from "../spaceEngine/types.ts";
 import { cutLine } from "../text.ts";
 import { timeIn } from "../work/money.ts";
-import { ownerZone } from "../work/recordRows.ts";
+import { fieldDateAt, ownerZone } from "../work/recordRows.ts";
 import { chatRecordId, discussionRecordId } from "./memberAccess.ts";
 
 /**
@@ -93,8 +92,7 @@ export const chatRefsFor = Effect.fn("AvalonRecordChat.refs")(function* (
     const { done = false, late = false } = standing(c, row, viewer.who.id, now);
     const waitBy = kind.waits[0]?.by;
     const by = waitBy === undefined ? undefined : row.cells[waitBy];
-    const due = typeof by === "string" && by.trim() !== "" ? by.trim() : null;
-    const dueAllDay = due !== null && due.length <= 10;
+    const due = typeof by === "string" && by.trim() !== "" ? fieldDateAt(by.trim(), zone) : null;
     const holderId = primaryHolder(kind, row);
     const holderName = holderId === null ? undefined : names.get(holderId);
     refs.set(id, {
@@ -107,16 +105,8 @@ export const chatRefsFor = Effect.fn("AvalonRecordChat.refs")(function* (
           ? stage
           : "open",
       stage: stage === null ? null : stageLabel(kind, stage),
-      dueAt:
-        due === null
-          ? null
-          : dueAllDay
-            ? `${due}T00:00:00.000Z`
-            : Option.match(DateTime.makeZoned(due, { timeZone: zone, adjustForTimeZone: true }), {
-                onNone: () => null,
-                onSome: DateTime.formatIso,
-              }),
-      dueAllDay,
+      dueAt: due === null ? null : DateTime.formatIso(DateTime.makeUnsafe(due.at)),
+      dueAllDay: due?.allDay ?? false,
       late,
       closedAt: null,
       ...(holderId === null || holderName === undefined

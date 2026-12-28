@@ -136,21 +136,29 @@ function rowItems(
   }));
 }
 
-/** Records by day and then by time, with the line for now and the stretches nobody is booked in. */
+/** Records under the day lanes already worked out in runtime, with the line for now and free gaps. */
 function agendaItems(list: AvalonListLook, words: EngineWords, now: string): EngineItem[] {
   const { on, lasts } = list.block;
   const type = list.block.columns.find((one) => one.name === on)?.type;
   const isTimed = type?._tag === "date" && type.time === true;
   const at = (row: AvalonRowLook) => cellText(row.row, on);
-  const dated = list.rows
-    .filter((row) => at(row) !== null)
-    .sort((a, b) => at(a)!.localeCompare(at(b)!));
-  const undated = list.rows.filter((row) => at(row) === null);
   const today = now.slice(0, DAY);
   const nowMinute = minutesOf(now) ?? 0;
   const items: EngineItem[] = [];
-  for (const day of new Set(dated.map((row) => at(row)!.slice(0, DAY)))) {
-    const rows = dated.filter((row) => at(row)!.startsWith(day));
+  for (const lane of list.lanes) {
+    if (lane.rows.length === 0) continue;
+    const day = lane.value;
+    if (day === null) {
+      items.push({
+        kind: "group",
+        id: `${list.id}/undated`,
+        list,
+        label: words.undated,
+        detail: String(lane.count),
+      });
+      items.push(...rowItems(list, lane.rows, "undated"));
+      continue;
+    }
     items.push({
       kind: "group",
       id: `${list.id}/${day}`,
@@ -158,13 +166,14 @@ function agendaItems(list: AvalonListLook, words: EngineWords, now: string): Eng
       label: [words.day(day), isTimed ? words.zone?.(day) : undefined]
         .filter((part) => part !== undefined)
         .join(", "),
-      detail: String(rows.length),
+      detail: String(lane.count),
     });
     const marks = new Map<number, EngineItem>();
     let ends: number | null = null;
     let nowPlaced = day !== today;
-    rows.forEach((row, index) => {
-      const starts = minutesOf(at(row)!);
+    lane.rows.forEach((row, index) => {
+      const time = at(row);
+      const starts = time !== null && time.startsWith(day) ? minutesOf(time) : null;
       if (starts === null) return;
       if (!nowPlaced && starts > nowMinute) {
         nowPlaced = true;
@@ -174,12 +183,12 @@ function agendaItems(list: AvalonListLook, words: EngineWords, now: string): Eng
         marks.set(index, {
           kind: "free",
           id: `${list.id}/${day}/free/${index}`,
-          until: at(row)!,
+          until: time!,
         });
       const minutes = cellNumber(row.row, lasts);
       ends = minutes === null ? null : Math.max(ends ?? 0, starts + minutes);
     });
-    rows.forEach((row, index) => {
+    lane.rows.forEach((row, index) => {
       const mark = marks.get(index);
       if (mark !== undefined) items.push(mark);
       items.push({
@@ -188,19 +197,9 @@ function agendaItems(list: AvalonListLook, words: EngineWords, now: string): Eng
         list,
         row,
         first: index === 0 || mark !== undefined,
-        last: index === rows.length - 1 || marks.has(index + 1),
+        last: index === lane.rows.length - 1 || marks.has(index + 1),
       });
     });
-  }
-  if (undated.length > 0) {
-    items.push({
-      kind: "group",
-      id: `${list.id}/undated`,
-      list,
-      label: words.undated,
-      detail: String(undated.length),
-    });
-    items.push(...rowItems(list, undated, "undated"));
   }
   return items;
 }
