@@ -6358,7 +6358,7 @@ const make = Effect.gen(function* () {
     if (ask === undefined || mail === undefined) return false;
     const later = yield* sql<{ payload: string; entry: string | null }>`SELECT
         payload_json AS payload, entry_record_id AS entry FROM avalon_connection_asks
-      WHERE org_id = ${orgId} AND rowid > ${ask.at}
+      WHERE org_id = ${orgId} AND rowid > ${ask.at} AND widget_id IS NOT NULL
         AND ${maybeSameMail({ entry: ask.entry, mail }, yield* mailboxOfAsk(orgId, askId))}`;
     return later.some((one) => sameMailAsks(ask, one));
   });

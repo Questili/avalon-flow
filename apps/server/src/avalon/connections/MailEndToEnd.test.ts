@@ -12346,6 +12346,12 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
           // Two reminders, both standing.
           assert.deepStrictEqual([yield* stateOf(first), yield* stateOf(second)], ["open", "open"]);
 
+          // A redraw refused after reading outside text never put up a replacement.
+          yield* nextWake;
+          yield* callTool(ACCOUNTS, "mail_search", { query: "from:ravi@lumen.example" });
+          yield* callTool(ACCOUNTS, "mail_send", reminder("Invoice 12 is due on Friday."));
+          assert.strictEqual(yield* stateOf(first), "open");
+
           // The first is confirmed; another reminder with that subject is drawn while it leaves,
           // and the mailbox refuses it: it comes back, with no word of a newer card.
           const leaving = yield* confirm(first);
