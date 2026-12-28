@@ -1,4 +1,5 @@
 import { expect, it } from "vite-plus/test";
+import { avalonSpaceDraft, avalonSpaceEdit } from "../avalonSpaceFields.ts";
 import {
   avalonCellCommand,
   avalonUndo,
@@ -81,4 +82,13 @@ it("restores exact three-place money and localizes only the draft shown for colu
   expect(avalonUndo({ row, command, rev: 2, fields: [field], move: undefined })).toEqual([
     { ...command, rev: 2, with: { amount: money.amounts[0] } },
   ]);
+});
+
+it("parses locale-formatted record number fields in avalonSpaceEdit", () => {
+  const numberField = { name: "qty", label: "Quantity", kind: "number" as const, writes: true };
+  expect(avalonSpaceDraft(numberField, 1.2, undefined, "de-DE")).toBe("1,2");
+  expect(avalonSpaceEdit(numberField, "1,200", undefined, "de-DE")).toEqual({ qty: 1.2 });
+  expect(avalonSpaceEdit(numberField, "1,234", undefined, "de-DE")).toEqual({ qty: 1.234 });
+  expect(avalonSpaceEdit(numberField, "1.200", undefined, "de-DE")).toEqual({ qty: 1200 });
+  expect(avalonSpaceEdit(numberField, "not-a-number", undefined, "de-DE")).toBeNull();
 });
