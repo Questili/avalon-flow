@@ -1787,6 +1787,46 @@ describe("AvalonConnections", () => {
             { q: "fourteen" },
             { q: "fifteen" },
           ]);
+
+          // Company-wide Stop blocks Confirm on a service card (Decline still works) and cuts off
+          // an already-confirmed service call before leaving with the "ask again" message.
+          const beforeStopCalls = fake.requests.length;
+          yield* search(posthog, { q: "paused-open" });
+          const openWidget = card("paused-open");
+          yield* search(posthog, { q: "paused-decline" });
+          const declineWidget = card("paused-decline");
+          yield* sql`INSERT INTO avalon_org_state (org_id, paused, paused_at, paused_by)
+            VALUES (${orgId}, 1, 1000, ${ownerId})
+            ON CONFLICT (org_id) DO UPDATE SET paused = 1, paused_at = 1000, paused_by = ${ownerId}`;
+          const refusedOpen = yield* answer(openWidget, ownerId, true).pipe(Effect.flip);
+          assert.strictEqual(refusedOpen.reason, "unavailable");
+          assert.include(refusedOpen.message.toLowerCase(), "agents are stopped");
+          const declinedPaused = yield* answer(declineWidget, ownerId, false);
+          assert.strictEqual(declinedPaused?._tag, "declined");
+          yield* sql`UPDATE avalon_org_state SET paused = 0, paused_at = NULL, paused_by = NULL
+            WHERE org_id = ${orgId}`;
+          const confirmedSvc = yield* answer(openWidget, ownerId, true);
+          if (confirmedSvc?._tag !== "send") return assert.fail("expected sending");
+          const readingSvc = yield* Deferred.make<void>();
+          const resumeSvc = yield* Deferred.make<void>();
+          hooks.beforeKeyRead = Deferred.succeed(readingSvc, undefined).pipe(
+            Effect.andThen(Deferred.await(resumeSvc)),
+          );
+          const svcFiber = yield* connections
+            .sendAsk(orgId, confirmedSvc.askId)
+            .pipe(Effect.forkChild);
+          yield* Deferred.await(readingSvc);
+          yield* sql`UPDATE avalon_org_state SET paused = 1, paused_at = 1004, paused_by = ${ownerId}
+            WHERE org_id = ${orgId}`;
+          yield* Deferred.succeed(resumeSvc, undefined);
+          const svcOutcome = yield* Fiber.join(svcFiber);
+          hooks.beforeKeyRead = undefined;
+          assert.deepStrictEqual(svcOutcome, {
+            state: "failed",
+            reason:
+              "All agents were stopped, so this wasn't done. Ask the agent for it again after you resume.",
+          });
+          assert.strictEqual(fake.requests.length, beforeStopCalls);
         }),
       ),
   );

@@ -16101,4 +16101,192 @@ describe("concurrent dispatch, stale authority and crash recovery", () => {
         }),
       ),
   );
+
+  it.effect(
+    "blocks Confirm, Send with edits, and pre-departure sends while all agents are stopped, while allowing Decline and Resume",
+    () =>
+      setUp((fake, cards, gates) =>
+        Effect.gen(function* () {
+          const connections = yield* AvalonConnections;
+          const sql = yield* SqlClient.SqlClient;
+          yield* connect(fake, "google", ACCOUNTS);
+          yield* nextWake;
+
+          // Open mail and calendar cards while agents are on.
+          yield* callTool(ACCOUNTS, "mail_send", {
+            to: ["ravi@lumen.example"],
+            subject: "Stop check mail",
+            body: "Draft body.",
+          });
+          const mailCard = cards.at(-1)!;
+          yield* stored(mailCard);
+
+          yield* callTool(ACCOUNTS, "calendar_save_event", {
+            title: "Stop check meeting",
+            start: "2026-06-01T10:00:00Z",
+            end: "2026-06-01T10:30:00Z",
+            guests: ["ravi@lumen.example"],
+          });
+          const calCard = cards.at(-1)!;
+          yield* stored(calCard);
+
+          yield* callTool(ACCOUNTS, "mail_send", {
+            to: ["ravi@lumen.example"],
+            subject: "Decline while stopped",
+            body: "Will decline.",
+          });
+          const declineCard = cards.at(-1)!;
+          yield* stored(declineCard);
+
+          const pauseOrg = sql`INSERT INTO avalon_org_state (org_id, paused, paused_at, paused_by)
+            VALUES (${orgId}, 1, ${NOW}, ${owner})
+            ON CONFLICT (org_id) DO UPDATE SET paused = 1, paused_at = ${NOW}, paused_by = ${owner}`;
+          const resumeOrg = sql`UPDATE avalon_org_state
+            SET paused = 0, paused_at = NULL, paused_by = NULL WHERE org_id = ${orgId}`;
+
+          // 1. Org paused: Confirm on mail and calendar cards and Send with edits all refuse
+          // without mutating cards; Decline still works.
+          yield* pauseOrg;
+
+          const confirmMail = yield* tap(mailCard.widgetId, owner).pipe(Effect.flip);
+          assert.strictEqual(confirmMail.reason, "unavailable");
+          assert.include(confirmMail.message.toLowerCase(), "agents are stopped");
+
+          const confirmCal = yield* tap(calCard.widgetId, owner).pipe(Effect.flip);
+          assert.strictEqual(confirmCal.reason, "unavailable");
+          assert.include(confirmCal.message.toLowerCase(), "agents are stopped");
+
+          const editedErr = yield* sendEdited(cards, mailCard, owner, {
+            to: ["ravi@lumen.example"],
+            body: "Edited while stopped.",
+          }).pipe(Effect.flip);
+          assert.strictEqual(editedErr.reason, "unavailable");
+          assert.include(editedErr.message.toLowerCase(), "agents are stopped");
+
+          const statesWhilePaused = yield* sql<{ widgetId: string; state: string }>`SELECT
+              widget_id AS "widgetId", state FROM avalon_connection_asks
+            WHERE org_id = ${orgId} AND widget_id IN (${mailCard.widgetId}, ${calCard.widgetId})
+            ORDER BY rowid`;
+          assert.deepStrictEqual(statesWhilePaused, [
+            { widgetId: mailCard.widgetId, state: "open" },
+            { widgetId: calCard.widgetId, state: "open" },
+          ]);
+          assert.lengthOf(fake.sent(), 0);
+
+          const declined = yield* tap(declineCard.widgetId, owner, false);
+          assert.isTrue(
+            declined !== undefined && "_tag" in declined && declined._tag === "declined",
+          );
+          assert.lengthOf(fake.sent(), 0);
+
+          // 2. Confirmed calendar card caught between tap and send: tells user to ask again after Resume.
+          yield* resumeOrg;
+          const confirmedCal = yield* sql.withTransaction(
+            connections.answerAsk({
+              orgId,
+              widgetId: calCard.widgetId,
+              personId: owner,
+              confirmed: true,
+              via: "tap",
+              now: NOW + 500,
+            }),
+          );
+          if (confirmedCal?._tag !== "send") return assert.fail("expected send");
+          yield* pauseOrg;
+          const calDone = yield* connections.sendAsk(orgId, confirmedCal.askId);
+          assert.deepStrictEqual(calDone, {
+            state: "failed",
+            reason:
+              "All agents were stopped, so this wasn't done. Ask the agent for it again after you resume.",
+          });
+
+          // 3. Confirmed mail caught before leaving: settles unsent with a retryable card.
+          yield* resumeOrg;
+          const confirmedMail = yield* sql.withTransaction(
+            connections.answerAsk({
+              orgId,
+              widgetId: mailCard.widgetId,
+              personId: owner,
+              confirmed: true,
+              via: "tap",
+              now: NOW + 1_000,
+            }),
+          );
+          if (confirmedMail?._tag !== "send") return assert.fail("expected send");
+          yield* pauseOrg;
+          const preLeavingDone = yield* connections.sendAsk(orgId, confirmedMail.askId);
+          assert.strictEqual(preLeavingDone.state, "failed");
+          assert.include((preLeavingDone.reason ?? "").toLowerCase(), "agents are stopped");
+          assert.isDefined(preLeavingDone.fresh);
+          const [preRow] = yield* sql<{
+            state: string;
+            result: string | null;
+            owes: number;
+          }>`SELECT state, result_json AS result, owes_card AS owes
+            FROM avalon_connection_asks WHERE org_id = ${orgId} AND ask_id = ${confirmedMail.askId}`;
+          assert.deepStrictEqual(preRow, { state: "failed", result: null, owes: 1 });
+          assert.lengthOf(fake.sent(), 0);
+
+          // 4. Forced OAuth retry: try 1 gets 401, then Stop lands before try 2's leaving check.
+          yield* resumeOrg;
+          const retryFresh = yield* connections.freshAsk(orgId, preLeavingDone.fresh!, NOW + 2_000);
+          if (retryFresh === undefined) return assert.fail("expected freshAsk for retry");
+          yield* retryFresh.bind("w-stop-retry");
+          yield* stored({ ...mailCard, widgetId: "w-stop-retry", send: retryFresh.card.send });
+          const confirmedRetry = yield* sql.withTransaction(
+            connections.answerAsk({
+              orgId,
+              widgetId: "w-stop-retry",
+              personId: owner,
+              confirmed: true,
+              via: "tap",
+              now: NOW + 2_100,
+            }),
+          );
+          if (confirmedRetry?._tag !== "send") return assert.fail("expected send");
+          let sendAttempts = 0;
+          gates.mailRequest = (url, method) => {
+            if (method !== "POST" || !url.pathname.endsWith("/messages/send")) return;
+            sendAttempts += 1;
+            if (sendAttempts === 1) return new Response("unauthorized", { status: 401 });
+          };
+          const retryPaused = yield* Deferred.make<void>();
+          const releaseRetry = yield* Deferred.make<void>();
+          let retryReads = 0;
+          gates.readSignIn = Effect.suspend(() => {
+            retryReads += 1;
+            // 1 = signInLapsed in claim, 2 = tokenOf try 1, 3 = tokenOf forced retry try 2.
+            if (retryReads === 3)
+              return Deferred.succeed(retryPaused, undefined).pipe(
+                Effect.andThen(Deferred.await(releaseRetry)),
+              );
+            return Effect.void;
+          });
+          const retryFiber = yield* Effect.forkChild(
+            connections.sendAsk(orgId, confirmedRetry.askId),
+          );
+          yield* Deferred.await(retryPaused);
+          yield* pauseOrg;
+          yield* Deferred.succeed(releaseRetry, undefined);
+          const retryDone = yield* Fiber.join(retryFiber);
+          delete gates.mailRequest;
+          delete gates.readSignIn;
+          assert.strictEqual(retryDone.state, "failed");
+          assert.include((retryDone.reason ?? "").toLowerCase(), "agents are stopped");
+          assert.isDefined(retryDone.fresh);
+          assert.strictEqual(sendAttempts, 1, "second try must never leave once paused");
+          assert.lengthOf(fake.sent(), 0);
+
+          // 5. Resume lets Confirm go through and send the retryable card.
+          yield* resumeOrg;
+          const afterResume = yield* connections.freshAsk(orgId, retryDone.fresh!, NOW + 3_000);
+          if (afterResume === undefined) return assert.fail("expected freshAsk after resume");
+          yield* afterResume.bind("w-stop-resume");
+          yield* stored({ ...mailCard, widgetId: "w-stop-resume", send: afterResume.card.send });
+          const sentAfterResume = yield* tap("w-stop-resume", owner);
+          assert.deepStrictEqual(sentAfterResume, { state: "sent", reason: null });
+          assert.lengthOf(fake.sent(), 1);
+        }),
+      ),
+  );
 });
