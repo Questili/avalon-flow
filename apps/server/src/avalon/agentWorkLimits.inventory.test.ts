@@ -83,7 +83,6 @@ const exceptions: Readonly<Record<string, string>> = {
   "lead/RoutineContent.ts": "GITHUB_BUDGET OUTCOMES_CAP",
   "lead/characters.ts": "LINE_CAP",
   "lead/dayRecord.ts": "LIST_CAP",
-  "lead/declinedSection.ts": "DECLINED_CAP",
   // An added agent's catch-up: a fixed prompt-size ceiling and its shape.
   "lead/groupDigest.ts": "GROUP_DIGEST_MAX_BYTES LINE_CHAR_MAX RECENT_SAMPLE_MAX",
   // The helper count is in avalon_helpers' schema and description; findings are a fixed reply size.
@@ -93,7 +92,6 @@ const exceptions: Readonly<Record<string, string>> = {
   "lead/queueForMessage.ts": "LIMIT_ID LIMIT_NOTICE",
   // Runaway-turn safety breaker stopping consecutive refused tool calls, not a discretionary work cap.
   "lead/refusalLoop.ts": "AVALON_MAX_CONSECUTIVE_REFUSALS",
-  "lead/routeCard.ts": "LABEL_MAX",
   "lead/routines.ts": "ROUTINE_MAX_LINES LINE_MAX TEXT_MAX",
   // A stalled provider turn's silence ceiling and the tries to stop it: they free the chat's lock
   // and background slot. A run that keeps reporting is never cut.

@@ -1583,7 +1583,6 @@ describe("AvalonLeadProvision", () => {
         const priyaId = AvalonPersonId.make("priya");
         const priya = { _tag: "person", orgId: finance.orgId, personId: priyaId } as const;
         const on = { editor: owner, orgId: finance.orgId, agentId: finance.agentId };
-        const her = { ...on, personId: priyaId };
         const member = (chatId: AvalonChatId) =>
           repo
             .listMembers({ orgId: finance.orgId, chatId })
@@ -1670,7 +1669,7 @@ describe("AvalonLeadProvision", () => {
         );
         // Letting her when nothing restricts her, or her asking again, gives the same chat.
         const before = yield* counts;
-        yield* Provision.allow(her);
+        yield* setReach(priyaId, false);
         assert.strictEqual((yield* chats.createDirect(priya, finance)).chatId, contact.chatId);
         assert.deepStrictEqual(yield* counts, before);
         // Any other lead is hers to message too.
@@ -1692,25 +1691,9 @@ describe("AvalonLeadProvision", () => {
         // Only the owner, and only for a live lead of theirs and a person of the org.
         const teammate = { _tag: "person", personId: priyaId } as const;
         for (const editor of [teammate, session(AuthStandardClientScopes.slice(1))]) {
-          assert.strictEqual(
-            yield* refusal(Provision.allow({ ...her, editor, personId: sam })),
-            "not_owner",
-          );
           assert.strictEqual(yield* refusal(setReach(priyaId, true, editor)), "not_owner");
         }
-        for (const target of [
-          { ...her, agentId: AvalonAgentId.make("lead-nowhere") },
-          { ...her, orgId: AvalonOrgId.make("org-b") },
-          { ...her, personId: AvalonPersonId.make("nobody") },
-          { ...her, personId: finance.ownerPersonId },
-        ])
-          assert.strictEqual(yield* refusal(Provision.allow(target)), "not_found");
-        // A lead someone else owns is not the owner's to share.
         yield* sql`UPDATE avalon_agents SET owner_person_id = 'sam' WHERE agent_id = ${tech.agentId}`;
-        assert.strictEqual(
-          yield* refusal(Provision.allow({ ...her, agentId: tech.agentId })),
-          "not_found",
-        );
 
         // Restricted before she wrote anything: the chat leaves her list, both ways.
         yield* setReach(priyaId, true);
@@ -1722,7 +1705,7 @@ describe("AvalonLeadProvision", () => {
           reason: "not_allowed",
         });
         // Lifted: the same chat, hers to write in.
-        yield* Provision.allow(her);
+        yield* setReach(priyaId, false);
         assert.strictEqual(
           (yield* Provision.contacts(priya)).find((one) => one.agentId === finance.agentId)?.chatId,
           contact.chatId,
@@ -1755,7 +1738,7 @@ describe("AvalonLeadProvision", () => {
         assert.isTrue(
           (yield* Provision.contacts(priya)).every((one) => one.agentId !== finance.agentId),
         );
-        yield* Provision.allow(her);
+        yield* setReach(priyaId, false);
         assert.include(yield* member(contact.chatId), { role: "member", leftAt: null });
         yield* say("three");
 

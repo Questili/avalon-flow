@@ -35,26 +35,6 @@ export function heldSources({
     sql`AND h.org_id = ${orgId} AND h.delivered_at IS NULL
     ${match(sql`h.chat_id`, chatId)} ${match(sql`h.why_wakeup_id`, wakeupId)}`,
   );
-  const routes = source(
-    "handoff",
-    {
-      id: sql`h.message_id`,
-      at: sql`h.created_at`,
-      chatId: sql`w.chat_id`,
-      messageId: sql`m.message_id`,
-      agentId: sql`h.from_agent_id`,
-      targetAgentId: sql`h.to_agent_id`,
-      personId: pendingPerson,
-      code: sql`'route_approval'`,
-      wakeupId: sql`anchor.source_wakeup_id`,
-    },
-    sql`avalon_handoffs h JOIN avalon_widgets w ON w.org_id = h.org_id AND w.widget_id = h.route_widget_id
-    JOIN avalon_messages m ON m.org_id = h.org_id AND m.message_id = h.message_id
-    JOIN avalon_messages anchor ON anchor.org_id = w.org_id AND anchor.message_id = w.message_id`,
-    sql`AND h.org_id = ${orgId} AND h.route_state IN ('pending', 'waited') ${openChoice}
-    ${chatId === undefined ? sql`` : sql`AND (w.chat_id = ${chatId} OR m.chat_id = ${chatId})`}
-    ${match(sql`m.message_id`, messageId)} ${match(sql`anchor.source_wakeup_id`, wakeupId)}`,
-  );
   const connections = source(
     "connection_ask",
     {
@@ -106,5 +86,5 @@ export function heldSources({
     sql`AND p.org_id = ${orgId} AND p.applied_at IS NULL AND p.declined_at IS NULL ${openChoice}
     ${match(sql`w.chat_id`, chatId)} ${match(sql`w.message_id`, messageId)} ${match(sql`p.wakeup_id`, wakeupId)}`,
   );
-  return [...(messageId === undefined ? [posts] : []), routes, connections, asks, changes];
+  return [...(messageId === undefined ? [posts] : []), connections, asks, changes];
 }

@@ -39,7 +39,7 @@ const IN_CHATS: Readonly<Record<string, readonly [lines: number, what: string]>>
   "lead/privateNoticeChat.ts": [1, "the writer behind `postPrivateNotice`"],
   "lead/queueForMessage.ts": [2, "why a message here got no reply"],
   "lead/relayCard.ts": [2, "an agent's message to someone"],
-  "lead/routeCard.ts": [3, "a message passed to another chat, and its card"],
+  "lead/routeCard.ts": [2, "a message passed to another chat"],
   "pulse/holderNotice.ts": [2, "the morning page"],
   "pulse/personMorning.ts": [1, "the morning page"],
   "push/personPost.ts": [1, "when a message sent here reaches its person"],

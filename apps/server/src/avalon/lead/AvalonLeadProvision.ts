@@ -992,70 +992,11 @@ export const setAgentDefaults = Effect.fn("AvalonLeadProvision.setAgentDefaults"
   return { orgId, model, chosen: true };
 });
 
-/** The caller when owner-level or handed `people`, and the live lead being shared. */
-const ownedLead = Effect.fn("AvalonLeadProvision.ownedLead")(function* (input: {
-  readonly editor: LeadCreator;
-  readonly orgId: AvalonOrgId;
-  readonly agentId: AvalonAgentId;
-}) {
-  const person = yield* creatorFor(input.editor);
-  if (
-    !(yield* holds(person.orgId, person.personId, "people").pipe(Effect.orElseSucceed(() => false)))
-  )
-    return yield* refuse("not_owner", "Only an owner can change who may message this agent.");
-  const missing = refuse("not_found", `Org ${input.orgId} has no agent ${input.agentId}.`);
-  if (person.orgId !== input.orgId) return yield* missing;
-  const [lead] = yield* leadsIn(person.orgId, { liveOnly: true, agentId: input.agentId });
-  const { owner } = yield* AvalonIdentity;
-  if (lead === undefined || lead.ownerPersonId !== owner.personId) return yield* missing;
-  return { person, lead };
-});
-
 /** A refused restriction or lift, as the agent page's error: owners and co-owners conflict. */
 const limitRefused = (change: Reach.LimitChange) =>
   change._tag === "refused"
     ? refuse(change.reason === "not_found" ? "not_found" : "conflict", change.message)
     : Effect.void;
-
-/**
- * The owner lifts a restriction on a person and one of their leads (`Reach`). That person has
- * their own direct chat with it, which the owner is not in; letting them back reopens it.
- */
-export const allow = Effect.fn("AvalonLeadProvision.allow")(function* (
-  input: Parameters<typeof ownedLead>[0] & { readonly personId: AvalonPersonId },
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const chats = yield* ChatService.AvalonChatService;
-  return yield* transaction(
-    sql,
-    "AvalonLeadProvision.allow",
-    Effect.gen(function* () {
-      const { person, lead } = yield* ownedLead(input);
-      // The owner already talks to it; everyone else must be a person of this org.
-      const known = yield* sql`SELECT 1 FROM avalon_people
-        WHERE org_id = ${lead.orgId} AND person_id = ${input.personId} LIMIT 1`.pipe(
-        Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.allow")),
-      );
-      if (known.length === 0 || ownsAgent(lead, input.personId))
-        return yield* refuse("not_found", `Org ${lead.orgId} has no such person to allow.`);
-      const change = yield* Reach.setLimit({
-        orgId: lead.orgId,
-        by: person.personId,
-        a: Reach.person(input.personId),
-        b: Reach.agent(lead.agentId),
-        restricted: false,
-      }).pipe(Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.allow")));
-      yield* limitRefused(change);
-      if (change._tag === "changed") yield* leadsChanged(lead.orgId);
-      // Someone removed has the row lifted and no chat opened.
-      if (yield* liveAgain(lead.orgId, Reach.person(input.personId), Reach.agent(lead.agentId)))
-        yield* chats.createDirect(
-          { _tag: "person", orgId: lead.orgId, personId: input.personId },
-          { orgId: lead.orgId, agentId: lead.agentId },
-        );
-    }),
-  );
-});
 
 /** Both sides of a lifted pair are live and may message each other again. */
 const liveAgain = (orgId: AvalonOrgId, a: Reach.AvalonParty, b: Reach.AvalonParty) =>

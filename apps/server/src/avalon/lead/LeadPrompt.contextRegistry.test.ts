@@ -164,12 +164,10 @@ it.effect(
       expect(ownerAdmitted).toContain("memory.index");
       expect(ownerAdmitted).toContain("work.open");
       expect(ownerAdmitted).not.toContain("memory.team-can-know");
-      expect(ownerAdmitted).not.toContain("chat.declined");
       expect(ownerAdmitted).not.toContain("confined.events");
 
       // Shared turns strictly omit every owner-only provider.
       expect(sharedAdmitted).toContain("memory.team-can-know");
-      expect(sharedAdmitted).toContain("chat.declined");
       expect(sharedAdmitted).not.toContain("memory.standing-rules");
       expect(sharedAdmitted).not.toContain("memory.index");
       expect(sharedAdmitted).not.toContain("work.open");
