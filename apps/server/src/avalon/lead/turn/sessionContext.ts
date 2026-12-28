@@ -27,6 +27,8 @@ type DisposableLaunch = {
 
 type PreparedContext = {
   readonly standing?: string;
+  /** The turn's own prompt holds `standing`: a session's start must not say it twice. */
+  readonly briefed?: boolean;
   readonly delta?: string;
 };
 
@@ -165,9 +167,10 @@ const make = Effect.gen(function* () {
     take: (thread: ThreadId) => {
       const context = contexts.get(thread);
       if (context?.delta === undefined) return undefined;
-      if (context.standing === undefined) contexts.delete(thread);
-      else contexts.set(thread, { standing: context.standing });
-      return context.delta;
+      const { delta, ...rest } = context;
+      if (rest.standing === undefined) contexts.delete(thread);
+      else contexts.set(thread, rest);
+      return delta;
     },
     remember: Effect.fn("AvalonSessionContext.remember")(function* (
       session: Omit<Saved, "transcriptPath">,

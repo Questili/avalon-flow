@@ -1097,6 +1097,42 @@ const personQuote = "> BEGIN QUOTE: owner message";
 const pulseQuote = "> BEGIN QUOTE: pulse";
 const replyCase = (prompt: string) => ({ ...avalonCase(), prompt });
 
+it("an owner's push that asks for a re-review is posted, and skipping it fails", () => {
+  const testCase = avalonFixture(
+    "avalon-gh-owner-push-re-review-still-posts",
+    "avalon-github-events.ndjson",
+  );
+  const sample = makeSample(testCase, avalonBase());
+  const sent = JSON.stringify([
+    requestBody(sample, "high", buildMessages(sample)).system,
+    buildMessages(sample),
+  ]);
+  assert.include(sent, "asks for no review, re-review or fix: avalon_skip unread");
+  assert.include(
+    sent,
+    "new commits moved its head to bbbbbbb. What changed since aaaaaaa is below",
+  );
+  assert.include(sent, "The owner's own account opened this PR");
+  const skip = replyCall("avalon_skip");
+  const post = replyCall("avalon_github_review", {
+    repo: "acme/app",
+    number: 61,
+    event: "COMMENT",
+    body: "Nothing blocking.",
+  });
+  const grade = (calls: SampleRun["calls"]) =>
+    failed(testCase.expect, {
+      calls,
+      text: "",
+      finalText: "",
+      deliveredText: "",
+      stopReason: "end_turn",
+    });
+  assert.deepStrictEqual(grade([post, skip]), []);
+  assert.lengthOf(grade([skip]), 1);
+  assert.include(grade([skip])[0], "avalon_github_review");
+});
+
 it("grades the text that reached a person in each Avalon reply voice", () => {
   const read = { type: "tool_use", id: "r", name: "space_find", input: {} };
   const sample = {

@@ -2003,6 +2003,7 @@ export class AvalonLeadPrompt extends Context.Service<
           ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
           const ownerOnly = audience === "owner_only";
           // The lane's last messages, as the lead's own chat view sees them; events quote theirs.
+          let unfetchedBefore: number | undefined;
           const recentMessages = Effect.fnUntraced(function* (
             chatId: AvalonChatId,
             quoted: ReadonlySet<string>,
@@ -2034,6 +2035,7 @@ export class AvalonLeadPrompt extends Context.Service<
                 Effect.provideService(SqlClient.SqlClient, sql),
               ),
             });
+            unfetchedBefore = page.hasMore ? page.messages[0]?.seq : undefined;
             // System rows are Avalon's own bookkeeping; they taught leads to recite it. What came of a
             // request it passed on, or of a question it asked for this chat, is the exception: no
             // tool result tells the lead that afterwards.
@@ -2452,7 +2454,8 @@ export class AvalonLeadPrompt extends Context.Service<
                 ),
               ),
             boundedEvents: () => boundedText,
-            boundedRecent,
+            boundedRecent: (messages, self, options) =>
+              boundedRecent(messages, self, { ...options, unfetchedBefore }),
             unreadLines,
             setInChatLine,
             groupLine,
@@ -2609,7 +2612,9 @@ const renderFull = (parts: ReadonlyArray<PromptPart>, ownerOnly: boolean) =>
           .map((line) => line.text)
           .join("\n");
       if (part.place === "divider") return part.text;
-      return part.legacyText === null ? [] : (part.legacyText ?? part.text);
+      if (part.legacyText === null) return [];
+      const text = part.legacyText ?? part.text;
+      return part.place === "delta" && part.seqs !== undefined ? [text, FRESH_SESSION_NOTE] : text;
     })
     .join("\n\n");
 
@@ -2834,12 +2839,12 @@ const renderSession = (
   const standingKey = sha256Hex(standingWithoutIndex.join("\n\n"));
   return {
     confinedStandingKey: sha256Hex(
-      // The whole text: a shared seat has no seatNow to carry a teammate's live status.
       JSON.stringify([
         standing,
         confinedHeader,
         Object.entries(snapshotSignatures({ sections, index }).sections).filter(
-          ([section]) => section !== "header" && section !== "recentChat",
+          // Who is at work now changes by the hour, so confinedDelta says it each turn instead.
+          ([section]) => section !== "header" && section !== "recentChat" && section !== "seatNow",
         ),
       ]),
     ),
@@ -2847,6 +2852,10 @@ const renderSession = (
       const recent = sections.recentChat;
       return [
         sections.header,
+        sections.seatNow ??
+          (saved.sections.seatNow === undefined
+            ? undefined
+            : `${PROMPT_HEADINGS.seatNow}\n\n${NOTHING_NOW}`),
         recent === undefined
           ? undefined
           : newRecentChatLines(recent, undefined, recentChatSeqs, recentChatChangeSeqs, saved),
@@ -3004,11 +3013,16 @@ export const KEEP_WARM_PROMPT =
 export const summaryNote = (summary: string, at: number, now: number, zone: string | undefined) =>
   [
     PROMPT_HEADINGS.summary,
-    `Your session in this chat wrote this summary of its earlier turns at ${chatClock(at, now, zone)}, at Avalon Flow's request, before it was compacted. It was told to keep what was asked and decided, questions still open, what you said you would do and when, and the record keys, ids and names involved, and to leave out tool results, what memory, tasks and documents hold, and the standing rules; it may have left out more. This chat's own lines and Avalon Flow's tools are the record. The standing rules above are all the owner's rules now and win over anything the summary says: a rule it names that is not among them no longer applies.`,
+    `Your session in this chat wrote this summary of its earlier turns at ${chatClock(at, now, zone)}, at Avalon Flow's request, before it was compacted. It was told to keep what was asked and decided, questions still open, what you said you would do and when, and the record keys, ids and names involved, and to leave out tool results, what memory, tasks and documents hold, and the standing rules; it may have left out more. This chat's own lines and Avalon Flow's tools are the record. The standing rules above are all the owner's rules now, and with the rest of the briefing above win over anything the summary says: a rule, role or permission it names that is not there no longer applies.`,
     quote(QUOTE_LABELS.summary, summary),
   ].join("\n\n");
 
 export const NOTHING_NOW = "(nothing now)";
+/** Under the chat's lines of a full prompt, which a new or compacted session reads. */
+export const FRESH_SESSION_NOTE =
+  "What you read or worked out in earlier turns may not be with you: look it up before you rely on it or say it didn't happen.";
+/** The recent chat's first line when older messages the turn may read are not among its lines. */
+export const OLDER_LEFT_OUT = "(older messages left out: avalon_chat_read has them)";
 export const COMPACT_INSTRUCTIONS =
   "Write a short summary of what the owner asked and decided in this chat, questions still open, what you said you would do and when, and the record keys, ids and names involved. Leave out tool results and the contents of memory, tasks and documents: they can be read again. Leave out the owner's standing rules: Avalon Flow sends them again.";
 /** A steer's last line, which the session reads once (`steer`'s `first`). */
@@ -3278,6 +3292,8 @@ function boundedRecent(
     readonly names?: ReadonlyMap<string, string> | undefined;
     /** Current owners, never the group’s stored `owner` role. */
     readonly owners?: ReadonlySet<string> | undefined;
+    /** The oldest message fetched, when the chat has more before it. */
+    readonly unfetchedBefore?: number | undefined;
   },
 ) {
   const window = options.notice ? RECENT_WINDOW.notice : RECENT_WINDOW.reply;
@@ -3324,6 +3340,13 @@ function boundedRecent(
     chars += line.length;
     newer = at;
     ownSeen ||= own;
+  }
+  const leftOut = messages.slice(0, messages.length - lines.length).map(({ message }) => message);
+  if (leftOut.length > 0 || options.unfetchedBefore !== undefined) {
+    // It counts as its newest message, so a carried session is told only of ones it hasn't read.
+    lines.push(OLDER_LEFT_OUT);
+    seqs.push(Math.max((options.unfetchedBefore ?? 1) - 1, ...leftOut.map(({ seq }) => seq)));
+    changeSeqs.push(Math.max(0, ...leftOut.map(({ changeSeq }) => changeSeq ?? 0)));
   }
   return {
     text: quoteLines(QUOTE_LABELS.recentChat, lines.toReversed()),

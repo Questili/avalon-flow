@@ -67,6 +67,8 @@ describe("WakeupRunner (fork)", () => {
     "other chat",
     "failed",
     "chat only",
+    "past the size limit",
+    "in use under the limit",
     "confined room",
     "marked under the old rule",
     "standing changed while idle",
@@ -85,6 +87,12 @@ describe("WakeupRunner (fork)", () => {
     return Effect.gen(function* () {
       const room = scenario === "confined room";
       const group = scenario.startsWith("owner group");
+      const summarized =
+        scenario === "worked" ||
+        scenario === "chat only" ||
+        scenario === "past the size limit" ||
+        scenario === "owner group" ||
+        scenario === "owner group agent added";
       const sql = room ? yield* seedCarryRoom : yield* seedCarry;
       if (group)
         yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, title, last_seq, created_at)
@@ -98,13 +106,13 @@ describe("WakeupRunner (fork)", () => {
         ${selection.model}, ${last!.lastRequestAt}, ${last!.lastRequestAt})`;
       yield* sql`UPDATE avalon_wakeups SET cache_measurement = '{"read":30000,"written":3000}'
         WHERE wakeup_id = ${first!.wakeupId}`;
-      yield* sql`UPDATE avalon_wakeups SET context_tokens = 46_000, cache_part = ${fingerprint}
+      yield* sql`UPDATE avalon_wakeups SET cache_part = ${fingerprint},
+        context_tokens = ${scenario === "past the size limit" ? 160_000 : 46_000}
         WHERE wakeup_id = ${last!.wakeupId}`;
       if (scenario === "standing changed while idle") standingPart = "Owner permission is gone.";
       if (scenario === "marked under the old rule")
         yield* markOutside({ orgId, wakeupId: first!.wakeupId }, "file");
-      if (scenario === "worked" || group)
-        yield* sensitiveShown({ orgId, wakeupId: first!.wakeupId });
+      if (summarized) yield* sensitiveShown({ orgId, wakeupId: first!.wakeupId });
       if (scenario === "org paused")
         yield* sql`INSERT INTO avalon_org_state (org_id,paused,paused_at,paused_by)
           VALUES (${orgId},1,1,'owner')`;
@@ -123,7 +131,13 @@ describe("WakeupRunner (fork)", () => {
       if (scenario === "provider without a warm cache")
         yield* sql`UPDATE avalon_leads SET models_json = ${JSON.stringify(blockedBackgroundSelection)}
           WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
-      yield* TestClock.adjust(scenario === "too cold" ? "56 minutes" : "52 minutes");
+      yield* TestClock.adjust(
+        scenario === "too cold"
+          ? "56 minutes"
+          : scenario === "past the size limit" || scenario === "in use under the limit"
+            ? "2 minutes"
+            : "52 minutes",
+      );
       let requests = 0;
       const runCompaction = SessionCompaction.check({
         now: Clock.currentTimeMillis,
@@ -153,13 +167,7 @@ describe("WakeupRunner (fork)", () => {
       yield* runCompaction;
       const ledger = yield* sql`SELECT kind, thread_id, run_id, event_ids FROM avalon_wakeups
         WHERE json_extract(carry_json, '$.action') = 'compaction'`;
-      if (
-        scenario !== "worked" &&
-        scenario !== "other chat" &&
-        scenario !== "failed" &&
-        scenario !== "owner group" &&
-        scenario !== "owner group agent added"
-      ) {
+      if (!summarized && scenario !== "other chat" && scenario !== "failed") {
         assert.strictEqual(requests, 0);
         assert.deepStrictEqual(ledger, []);
         return;
@@ -190,6 +198,8 @@ describe("WakeupRunner (fork)", () => {
         return;
       }
       rules = newRule;
+      // Past the limit, and with a briefing changed since, the next turn still gets the summary.
+      if (scenario === "past the size limit") standingPart = "Owner permission is gone.";
       yield* wake("tidewater-restarted", chat);
       const next = (yield* carryRows).findLast((one) => one.reason === "summary");
       assert.isDefined(next, JSON.stringify(yield* carryRows));
@@ -695,7 +705,7 @@ describe("WakeupRunner (fork)", () => {
           JSON.stringify(yield* sessions.previous(cleanKey)),
           "SENTINEL-JUNIPER-7731",
         );
-        assert.isUndefined(sessions.forThread(clean!.threadId));
+        assert.isUndefined(sessions.forThread(clean!.threadId)?.delta);
         assert.isFalse(yield* outsideRead({ orgId, wakeupId: next.wakeupId }));
       }).pipe(
         Effect.provide(

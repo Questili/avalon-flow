@@ -118,6 +118,28 @@ effectIt.effect("size wins over model and accepts the inclusive limit", () =>
   }),
 );
 
+effectIt.effect("a ready summary goes with a start over for size or a changed briefing alone", () =>
+  Effect.sync(() => {
+    const summarized = {
+      ...clean,
+      contextTokens: 150_001,
+      compactAtTokens: 150_000,
+      sameStanding: false,
+      summaryAvailable: true,
+    };
+    expect(decideCarry(summarized)).toEqual({ carry: false, reason: "summary" });
+    for (const [reason, patch] of [
+      ["own_mailbox", { endsCarry: "own_mailbox" }],
+      ["model", { sameModel: false }],
+      ["members", { sameMembers: false }],
+      ["paused", { paused: true }],
+      // A confined session's standing check also holds the proof of who may read it.
+      ["standing", { ownerThread: false, confined: true }],
+    ] satisfies ReadonlyArray<readonly [string, Partial<CarryFacts>]>)
+      expect(decideCarry({ ...summarized, ...patch })).toEqual({ carry: false, reason });
+  }),
+);
+
 effectIt.effect("refills the session after compaction", () =>
   Effect.sync(() => {
     const compacted = { ...clean, compactedSince: true };

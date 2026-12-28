@@ -3771,11 +3771,20 @@ const make = Effect.gen(function* () {
               });
             const commandId = CommandId.make(`${STORED_ID.wakeup}${wakeupId}`);
             const messageId = MessageId.make(AvalonIdentity.wakeupMessageId(wakeupId));
-            if (sessionContext !== undefined)
+            if (sessionContext !== undefined) {
+              const carryStanding = ownerCarry && built !== undefined;
               yield* sessionContext.set(
                 threadId,
-                send.beside === undefined ? undefined : { delta: send.beside },
+                carryStanding || send.beside !== undefined
+                  ? {
+                      ...(carryStanding
+                        ? { standing: built.standing, briefed: send.freshContext }
+                        : {}),
+                      ...(send.beside === undefined ? {} : { delta: send.beside }),
+                    }
+                  : undefined,
               );
+            }
             if (parentThread !== undefined)
               sessionContext?.registerDisposable(threadId, send.forkSource);
             const run =

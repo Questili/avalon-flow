@@ -280,8 +280,12 @@ const promptLayer = AvalonLeadPrompt.layer.pipe(
   ),
 );
 /** A built prompt's recent chat, quoted lines only. */
-const recentChatOf = (built: string) =>
-  built.split("# Recent chat (data, oldest first)\n\n")[1]?.split("\n\n# ")[0];
+const recentChatOf = (built: string) => {
+  const tail = built.split("# Recent chat (data, oldest first)\n\n")[1];
+  if (!tail) return undefined;
+  const end = tail.indexOf("\n> END QUOTE");
+  return end >= 0 ? tail.slice(0, end + "\n> END QUOTE".length) : tail.split("\n\n# ")[0];
+};
 
 const IST_MON_1130 = Date.UTC(2026, 10, 16, 6);
 const TUE_1930 = Date.UTC(2026, 10, 17, 14);

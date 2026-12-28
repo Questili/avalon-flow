@@ -71,4 +71,4 @@ A provider session remembers earlier prompts, tool results and the agent's own w
 
 **Where the code decides.** `lead/sessionCarry.ts` (`carryFacts`, `decideCarry`), `lead/sessionAudience.ts` (`sessionAudience`, `ownerSessionAudience`, `ownerSessionWake`, `singleChatWake`), and `lead/WakeupRunner.ts`, which checks the audience again right before it sends. An outside turn may run on a copy of the chat's own session (`owner-fork`); the copy is admitted by the same decision, and what it says never returns to the original, so it is a carry here.
 
-**Not modelled.** More reasons to start fresh (model, instructions, size, a missed change, a foreign run, `endsCarry`); provider ids, clocks and token counts; whether a fresh prompt or a provider's own compaction is built correctly. Outside text being marked as such is assumed.
+**Not modelled.** More reasons to start fresh (model, instructions, a changed standing briefing, size, a missed change, a foreign run, `endsCarry`); provider ids, clocks and token counts; whether a fresh prompt or a provider's own compaction is built correctly. Outside text being marked as such is assumed.

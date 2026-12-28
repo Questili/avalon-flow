@@ -92,6 +92,7 @@ export interface ExposureProfile {
   readonly directTools: ReadonlySet<string>;
   readonly searchDescription?: string;
   readonly callHint?: (name: string) => string;
+  readonly searchTerms?: (terms: ReadonlyArray<string>) => ReadonlyArray<string>;
 }
 
 export const make = (
@@ -118,11 +119,13 @@ export const make = (
         .split(/[^a-z0-9_]+/u)
         .filter(Boolean);
       if (
+        profile?.searchTerms === undefined &&
         mode === "deferred-proxy" &&
         terms.some((term) => term === "remind" || term === "reminder" || term === "reminders")
       ) {
         terms.push("schedule_task");
       }
+      const scored = profile?.searchTerms?.(terms) ?? terms;
       const found = (yield* tools())
         .filter(
           (tool) =>
@@ -130,7 +133,7 @@ export const make = (
             tool.name !== TOOL_CALL &&
             (tool.isEnabled === undefined || tool.isEnabled()),
         )
-        .map((tool) => ({ tool, score: score(tool, terms) }))
+        .map((tool) => ({ tool, score: score(tool, scored) }))
         .filter((match) => match.score > 0)
         .sort((a, b) => b.score - a.score)
         .slice(0, MAX_RESULTS)
@@ -138,16 +141,18 @@ export const make = (
       if (mode === "deferred-proxy") {
         const results: Array<ListedTool> = [];
         for (const tool of found) {
+          const hint = profile?.callHint ? `${profile.callHint(tool.name)} ` : "";
+          const description = `${hint}${tool.description}`;
           const withSchema: ListedTool = {
             name: tool.name,
-            description: tool.description,
+            description,
             inputSchema: tool.inputSchema,
           };
           if (utf8Bytes({ tools: [...results, withSchema] }) <= MAX_PROXY_SCHEMA_BYTES) {
             results.push(withSchema);
             continue;
           }
-          const compact: ListedTool = { name: tool.name, description: tool.description };
+          const compact: ListedTool = { name: tool.name, description };
           if (utf8Bytes({ tools: [...results, compact] }) <= MAX_PROXY_SCHEMA_BYTES) {
             results.push(compact);
             continue;
@@ -155,17 +160,12 @@ export const make = (
           if (results.length === 0) {
             results.push({
               name: tool.name,
-              description: `${tool.description.slice(0, 200)} (Truncated: exceeds response budget.)`,
+              description: `${hint}${tool.description.slice(0, 200)} (Truncated: exceeds response budget.)`,
             });
           }
           break;
         }
-        return profile?.callHint
-          ? results.map((tool) => ({
-              ...tool,
-              description: `${profile.callHint!(tool.name)} ${tool.description}`,
-            }))
-          : results;
+        return results;
       }
       if (found.length > 0) {
         load(

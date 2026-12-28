@@ -45,6 +45,7 @@ import {
   REVIEW_SEAT_INSTRUCTIONS,
 } from "../session.ts";
 import { AvalonSessionContext } from "../sessionContext.ts";
+import { LARGE_SLOT_CHARS } from "../../../storage/ScopedMarkdownMemory.ts";
 import { approvedWakeup, ownerOnlyWakeup, wakeupRun } from "../../Audience.testkit.ts";
 import {
   companyWork,
@@ -105,6 +106,10 @@ const withPreparedContext = <A, E>(
   check: (options: ClaudeAdapter.ClaudeAgentSdkQueryOptions) => Effect.Effect<A, E>,
   withContext = true,
   seat: "owner" | "confined" = "owner",
+  prepared: { standing: string; briefed?: boolean; delta?: string } = {
+    standing: "prepared standing",
+    delta: "prepared delta",
+  },
 ) =>
   Effect.gen(function* () {
     const { stateDir } = yield* ServerConfig.ServerConfig;
@@ -149,10 +154,7 @@ const withPreparedContext = <A, E>(
         .pipe(Effect.exit);
       yield* open;
       if (Option.isSome(context)) {
-        yield* context.value.set(threadId, {
-          standing: "prepared standing",
-          delta: "prepared delta",
-        });
+        yield* context.value.set(threadId, prepared);
         yield* context.value.set(ThreadId.make(`${STORED_ID.prefix}other`), {
           standing: "other",
           delta: "other",
@@ -700,6 +702,60 @@ it.effect.each(["owner", "confined"] as const)(
       seat,
     ),
 );
+
+it.effect("a compaction sends a long briefing back whole, though a fresh start skips it", () => {
+  const rule = `> "${"Invoices go out on Friday. ".repeat(400)}"`;
+  const memory = Array.from({ length: 200 }, (_, n) => `- memory item ${n}: a client fact`);
+  const standing = ["# Standing rules", rule, "# Memory", ...memory].join("\n");
+  return withPreparedContext(
+    (options) =>
+      Effect.gen(function* () {
+        const { text } = avalonInstructions("owner", "claudeAgent");
+        const start = (source: "startup" | "compact") =>
+          hookOutputs(options, { ...hookBase, hook_event_name: "SessionStart", source }).pipe(
+            Effect.map(sessionStartContext),
+          );
+        assert.deepStrictEqual(yield* start("startup"), []);
+        const entries = yield* start("compact");
+        assert.isTrue(entries.every((entry) => entry.length <= 4_000));
+        const sent = entries.join("\n");
+        assert.isTrue(sent.startsWith(`${text}\n\n`));
+        // The rule's one long line is cut, and every piece of it stays inside the quote.
+        assert.notMatch(sent, /^Invoices/mu);
+        assert.strictEqual(
+          sent.slice(text.length + 2).replaceAll(/(?<=\. )\n> (?=Invoices)/gu, ""),
+          standing,
+        );
+      }),
+    true,
+    "owner",
+    { standing, briefed: true },
+  );
+});
+
+it.effect("rules at their size limit go back in bounded entries, with none left out", () => {
+  const line = "r".repeat(2_020);
+  const standing = Array.from({ length: Math.floor(LARGE_SLOT_CHARS / 2_021) }, () => line);
+  return withPreparedContext(
+    (options) =>
+      Effect.gen(function* () {
+        const { text } = avalonInstructions("owner", "claudeAgent");
+        const entries = sessionStartContext(
+          yield* hookOutputs(options, {
+            ...hookBase,
+            hook_event_name: "SessionStart",
+            source: "compact",
+          }),
+        );
+        assert.isAbove(entries.length, standing.length);
+        assert.isTrue(entries.every((entry) => entry.length <= 4_000));
+        assert.strictEqual(entries.join("\n"), `${text}\n\n${standing.join("\n")}`);
+      }),
+    true,
+    "owner",
+    { standing: standing.join("\n"), briefed: true },
+  );
+});
 
 it.effect("the prompt hook returns prepared text without reading the database", () =>
   withPreparedContext((options) =>
