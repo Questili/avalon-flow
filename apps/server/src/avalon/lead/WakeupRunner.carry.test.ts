@@ -45,6 +45,8 @@ import * as DevClock from "../DevClock.ts";
 import * as WakeupRunner from "./WakeupRunner.ts";
 import { AvalonSessionContext, AvalonSessionFileProbe } from "./turn/sessionContext.ts";
 import { type StoredRecipe } from "../gendocs/workspace.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
+import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
 import { WARM_SESSION_MS } from "./sessionCarry.ts";
 import * as RefusedModels from "./refusedModels.ts";
 import { type ProviderAdapterTurnInput } from "@t3tools/provider-core/server/ProviderAdapter";
@@ -1586,5 +1588,94 @@ describe("WakeupRunner (carry)", () => {
         ),
         provideDeterministicTestRuntime,
       ),
+  );
+
+  it.effect(
+    "deleting an unsteered message created by the prior turn's end starts fresh, while one sent after keeps warm carry",
+    () => {
+      const fileDb = AvalonPersistence.layer.pipe(
+        Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })),
+      );
+      let injectOnTurn2: Effect.Effect<void> = Effect.void;
+      return Effect.gen(function* () {
+        const sql = yield* seedCarry;
+        const insertDirect = (id: string, body: string, atMs: number) =>
+          sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind,
+              author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
+            VALUES (${id}, ${orgId}, 'direct',
+              (SELECT COALESCE(MAX(seq), 0) + 1 FROM avalon_messages WHERE chat_id = 'direct'),
+              'human', 'owner', 'direct-owner', 'owner', 'text', ${body}, '[]', 'posted',
+              ${DateTime.formatIso(DateTime.makeUnsafe(atMs))})`;
+        const deleteDirect = (id: string, atMs: number) =>
+          sql`UPDATE avalon_messages SET status = 'deleted', body = '',
+            deleted_at = ${DateTime.formatIso(DateTime.makeUnsafe(atMs))} WHERE message_id = ${id}`;
+
+        yield* wake("turn-1");
+
+        // An unsteered message arrives during turn-2 (after readCursor, before ended_at) without
+        // becoming a steer event, then is deleted before turn-3.
+        injectOnTurn2 = Effect.gen(function* () {
+          const atMs = yield* Clock.currentTimeMillis;
+          yield* insertDirect("unsteered-during-turn", "AFTER-CURSOR-SECRET", atMs);
+        }).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.orDie);
+        yield* wake("turn-2");
+        assert.include((yield* carryRows).at(-1), { sent: "carried", reason: null });
+        injectOnTurn2 = Effect.void;
+        yield* deleteDirect("unsteered-during-turn", (yield* Clock.currentTimeMillis) + 5);
+        yield* wake("turn-3");
+        assert.include((yield* carryRows).at(-1), { sent: "fresh", reason: "chat" });
+
+        // Same-millisecond boundary: created at the exact ended_at of turn-3 -> treated as seen.
+        const [turn3End] = yield* sql<{ endedAt: number }>`
+          SELECT ended_at AS "endedAt" FROM avalon_wakeups WHERE wakeup_id = ${(yield* carryRows).at(-1)!.wakeupId}`;
+        yield* insertDirect("same-ms", "SAME-MS-SECRET", turn3End!.endedAt);
+        yield* deleteDirect("same-ms", turn3End!.endedAt + 5);
+        yield* wake("turn-4");
+        assert.include((yield* carryRows).at(-1), { sent: "fresh", reason: "chat" });
+
+        // Strictly after ended_at (+1 ms): never seen by turn-4 -> carries warm.
+        const [turn4End] = yield* sql<{ endedAt: number }>`
+          SELECT ended_at AS "endedAt" FROM avalon_wakeups WHERE wakeup_id = ${(yield* carryRows).at(-1)!.wakeupId}`;
+        yield* insertDirect("after-end", "AFTER-END-MSG", turn4End!.endedAt + 1);
+        yield* deleteDirect("after-end", turn4End!.endedAt + 2);
+        yield* wake("turn-5");
+        assert.include((yield* carryRows).at(-1), { sent: "carried", reason: null });
+
+        // Clock moved back (ended_at < started_at): conservative -> starts fresh.
+        const [turn5] = yield* sql<{
+          wakeupId: AvalonWakeupId;
+          startedAt: number;
+          endedAt: number;
+        }>`
+          SELECT wakeup_id AS "wakeupId", started_at AS "startedAt", ended_at AS "endedAt"
+          FROM avalon_wakeups WHERE wakeup_id = ${(yield* carryRows).at(-1)!.wakeupId}`;
+        yield* sql`UPDATE avalon_wakeups SET ended_at = ${turn5!.startedAt - 1}
+          WHERE wakeup_id = ${turn5!.wakeupId}`;
+        yield* insertDirect("clock-back", "CLOCK-BACK-MSG", turn5!.endedAt + 50);
+        yield* deleteDirect("clock-back", turn5!.endedAt + 51);
+        yield* wake("turn-6");
+        assert.include((yield* carryRows).at(-1), { sent: "fresh", reason: "chat" });
+
+        // Missing ended_at (crash): conservative -> starts fresh.
+        const [turn6] = yield* sql<{ wakeupId: AvalonWakeupId; endedAt: number }>`
+          SELECT wakeup_id AS "wakeupId", ended_at AS "endedAt"
+          FROM avalon_wakeups WHERE wakeup_id = ${(yield* carryRows).at(-1)!.wakeupId}`;
+        yield* sql`UPDATE avalon_wakeups SET ended_at = NULL WHERE wakeup_id = ${turn6!.wakeupId}`;
+        yield* insertDirect("no-end-time", "NO-END-MSG", turn6!.endedAt + 50);
+        yield* deleteDirect("no-end-time", turn6!.endedAt + 51);
+        yield* wake("turn-7");
+        assert.include((yield* carryRows).at(-1), { sent: "fresh", reason: "chat" });
+      }).pipe(
+        Effect.provide(
+          carryHarness({
+            database: fileDb,
+            recentChat: true,
+            beforeTurn: ({ threadId }) =>
+              injectOnTurn2.pipe(Effect.andThen(readCarryHook(threadId).pipe(Effect.asVoid))),
+          }),
+        ),
+        provideDeterministicTestRuntime,
+      );
+    },
   );
 });
