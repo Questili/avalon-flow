@@ -917,6 +917,7 @@ const answerRefusal = (value: unknown) => {
     : invalidState;
 };
 const invalid = (message: string) => new AvalonChatError({ reason: "invalid_state", message });
+const inactiveTask = invalid("This task is no longer active.");
 const relayPerson = (message: AvalonMessage) =>
   message.relay?.kind === "sent_by" ? message.relay.personId : undefined;
 
@@ -5733,8 +5734,7 @@ const make = Effect.gen(function* () {
       )
         return yield* notAllowed;
       const { widget } = yield* tapTarget(identity, input.widgetId);
-      if (widget.type !== "task" || widget.widgetClass !== "native" || widget.closedAt !== null)
-        return yield* invalidState;
+      if (widget.type !== "task" || widget.widgetClass !== "native") return yield* invalidState;
       const state = yield* TaskCard.decodeTaskCardEffect(widget.state).pipe(
         Effect.mapError(() => invalidState),
       );
@@ -5746,22 +5746,21 @@ const make = Effect.gen(function* () {
         widget.widgetId !== (yield* taskCardWidgetId({ chatId: widget.chatId, threadId }))
       )
         return yield* notAllowed;
+      if (widget.closedAt !== null || !avalonTaskCardActive(state.status))
+        return yield* inactiveTask;
       const threads = yield* ThreadManagementService;
       const shell = yield* threads
         .getThreadShell(threadId)
         .pipe(Effect.mapError(() => invalidState));
-      if (
-        !avalonTaskCardActive(state.status) ||
-        shell === null ||
-        !avalonTaskCardActive(TaskCard.statusFor(shell))
-      )
-        return yield* invalidState;
+      if (shell === null) return yield* notFound;
+      if (!avalonTaskCardActive(TaskCard.statusFor(shell))) return yield* inactiveTask;
       const projectId = shell.projectId;
       const id = SecureRandom.uuidV4Unsafe();
       const commandId = CommandId.make(`${STORED_ID.task}${id}`);
       if ("text" in input) {
         // Bind the steer to this run even while its provider starts. Never start a new turn.
-        if (shell.activeRunId === null) return yield* invalidState;
+        if (shell.activeRunId === null)
+          return yield* invalid("You can only steer a task while it's running.");
         yield* threads
           .dispatch({
             type: "message.dispatch",

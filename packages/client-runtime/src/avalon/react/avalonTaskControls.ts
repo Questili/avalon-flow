@@ -4,6 +4,8 @@ import type { AtomRegistry } from "effect/reactivity";
 import { msg, type M } from "gt-i18n";
 import { useRef, useState } from "react";
 
+import { isAtomCommandOutcomeUnknown } from "../../state/runtime.ts";
+import { avalonFailure } from "../avalonAnswers.ts";
 import type { AvalonClient } from "../avalonClient.ts";
 import { runAvalonCommand } from "../avalonRunCommand.ts";
 
@@ -43,12 +45,18 @@ export function useAvalonTaskControls(
               environmentId,
               input: { widgetId, text },
             });
-      if (result._tag !== "Success") {
+      if (isAtomCommandOutcomeUnknown(result)) {
         setNotice(
           mode === "cancel"
             ? resolve(msg("Couldn't confirm cancellation. Check the task before trying again."))
             : resolve(msg("Couldn't confirm delivery. Check the task before sending again.")),
         );
+        return;
+      }
+      if (result._tag === "Failure") {
+        const failure = avalonFailure(result, resolve(msg("Couldn't change that.")), {}, resolve);
+        if (!failure.retry) setMode(null);
+        setNotice(failure.text);
         return;
       }
       setMode(null);
