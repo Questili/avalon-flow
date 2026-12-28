@@ -213,7 +213,7 @@ figures:
   statements_waiting: "count(statements where stage = 'to_check')"
 roles:
   bookkeeper:
-    accounts: { see: all, do: [] }
+    accounts: { see: all, do: [], in_full: [balance, as_of, stale] }
     statements: { see: all, do: [] }
     bank_lines: { see: all, do: [] }
     explanations: { see: all, do: [add, reverse] }
