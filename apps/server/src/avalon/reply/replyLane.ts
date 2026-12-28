@@ -9,6 +9,7 @@ import {
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import { steerMessagePrefix } from "../chat/AvalonIdentity.ts";
 import { typedSql } from "../chat/keySent.ts";
 import { owedNotice } from "../floor/AvalonFloor.ts";
 import { CHAT_ANSWER_TAGS } from "../lead/Audience.ts";
@@ -39,13 +40,22 @@ export type Lane = {
   readonly bills?: true;
 };
 
+// A claim reserves delivery. Only a completed user item makes the turn owe a reply.
+export const forReply = (sql: SqlClient.SqlClient, id: AvalonWakeupId, heard?: Iterable<number>) =>
+  heard
+    ? sql`COALESCE(json_extract(json, '$._reply.steer'), -1) IN ${sql.in([-1, ...heard])}`
+    : sql`(json_extract(json, '$._reply.steer') IS NULL OR EXISTS (
+        SELECT 1 FROM orchestration_v2_projection_turn_items t JOIN avalon_wakeups w ON w.thread_id = t.thread_id
+        WHERE w.wakeup_id = ${id} AND t.type = 'user_message' AND t.status = 'completed'
+          AND json_extract(t.payload_json, '$.messageId') = ${steerMessagePrefix(id)} || CAST(json_extract(json, '$._reply.steer') AS INTEGER)))`;
+
 /** The same turn-level reply/notice split, for a live reply or a recorded wake-up. */
-const turnAsked = (sql: SqlClient.SqlClient, row: "e" | "w") =>
+const turnAsked = (sql: SqlClient.SqlClient, row: "e" | "w", id: AvalonWakeupId) =>
   sql`EXISTS (SELECT 1 FROM avalon_events h
     WHERE h.org_id = ${sql.literal(`${row}.org_id`)}
       AND h.agent_id = ${sql.literal(`${row}.agent_id`)}
       AND h.wakeup_id = ${sql.literal(`${row}.wakeup_id`)}
-      AND h.tag IN ${sql.in(PERSON_TAGS)})`;
+      AND ${forReply(sql, id)} AND h.tag IN ${sql.in(PERSON_TAGS)})`;
 
 export const stopStarter = Effect.fn("AvalonReplyBridge.stopStarter")(function* (
   orgId: AvalonOrgId,
@@ -89,9 +99,10 @@ export const laneFor = Effect.fn("AvalonReplyBridge.lane")(
     // A worker's report answers where its work was asked for, as a notice: it owes no reply.
     const [first] = yield* sql<{ chatId: string; asked: number }>`
       SELECT json_extract(json, '$.chatId') AS "chatId",
-        ${turnAsked(sql, "e")} AS asked
+        ${turnAsked(sql, "e", input.wakeupId)} AS asked
       FROM avalon_events e
       WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId} AND wakeup_id = ${input.wakeupId}
+        AND ${forReply(sql, input.wakeupId)}
         AND tag IN ${sql.in(CHAT_ANSWER_TAGS)} AND json_extract(json, '$.chatId') IS NOT NULL
       ORDER BY priority, received_at, event_id LIMIT 1`;
     const chatId = first?.chatId ?? lead?.ownerChatId;
@@ -106,6 +117,7 @@ export const laneFor = Effect.fn("AvalonReplyBridge.lane")(
     const tags = sendOnly
       ? (yield* sql<{ tag: AvalonEvent["_tag"] }>`SELECT tag FROM avalon_events
           WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId}
+            AND ${forReply(sql, input.wakeupId)}
             AND wakeup_id = ${input.wakeupId} ORDER BY event_id`).map(({ tag }) => tag)
       : [];
     const voice = voiceFor({ tags, sendOnly });
