@@ -6,7 +6,7 @@ import type {
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { mailRulesMoved, refundRuleWakes } from "./ruleRunStore.ts";
+import { mailRulesMoved, refundRuleWakes, settleRuleWakes } from "./ruleRunStore.ts";
 
 export const pendingRuleMail = (
   sql: SqlClient.SqlClient,
@@ -28,6 +28,33 @@ export const holdRuleMail = Effect.fn("AvalonMailRules.holdMail")(function* (
     rule_held_at = ${at} WHERE ${pendingRuleMail(sql, orgId, ruleIds)}`;
 });
 
+export const holdUnstartedRuleEvents = Effect.fn("AvalonMailRules.holdUnstartedEvents")(function* (
+  orgId: AvalonOrgId,
+  eventIds: ReadonlyArray<string>,
+  reason: AvalonMailRuleHoldReason,
+  at: number,
+) {
+  if (eventIds.length === 0) return;
+  const sql = yield* SqlClient.SqlClient;
+  const unstarted = yield* sql<{ eventId: string }>`SELECT DISTINCT r.event_id AS "eventId"
+    FROM avalon_mail_rule_runs r
+    WHERE r.org_id = ${orgId} AND r.event_id IN ${sql.in(eventIds)} AND r.settled_at IS NULL
+      AND (r.wakeup_id IS NULL OR EXISTS (
+        SELECT 1 FROM avalon_wakeups w
+        WHERE w.org_id = r.org_id AND w.wakeup_id = r.wakeup_id
+          AND w.status = 'released' AND w.run_id IS NULL AND w.launched_at IS NULL
+      ))`;
+  if (unstarted.length === 0) return;
+  const ids = unstarted.map(({ eventId }) => eventId);
+  yield* refundRuleWakes(orgId, ids);
+  yield* sql`UPDATE avalon_mail_rule_runs SET outcome = 'held', hold_reason = ${reason},
+    settled_at = ${at} WHERE org_id = ${orgId} AND event_id IN ${sql.in(ids)} AND settled_at IS NULL`;
+  yield* sql`UPDATE avalon_arrivals SET rule_state = 'held_paused', rule_hold_reason = ${reason},
+    rule_held_at = ${at} WHERE org_id = ${orgId} AND event_id IN ${sql.in(ids)}
+      AND rule_state IN ('woke', 'batched')`;
+  yield* mailRulesMoved(orgId);
+});
+
 export const stopQueuedRuleMail = Effect.fn("AvalonMailRules.stopQueuedMail")(function* (
   orgId: AvalonOrgId,
   ruleIds: ReadonlyArray<string>,
@@ -43,13 +70,9 @@ export const stopQueuedRuleMail = Effect.fn("AvalonMailRules.stopQueuedMail")(fu
       SELECT event_id FROM avalon_mail_rule_runs WHERE org_id = ${orgId}
         AND rule_id IN ${sql.in(ruleIds)} AND settled_at IS NULL
     ) RETURNING event_id AS "eventId"`;
-  if (events.length === 0) return;
   const ids = events.map(({ eventId }) => eventId);
-  yield* refundRuleWakes(orgId, ids);
-  yield* sql`UPDATE avalon_mail_rule_runs SET outcome = 'held', hold_reason = ${reason},
-    settled_at = ${at} WHERE org_id = ${orgId} AND event_id IN ${sql.in(ids)} AND settled_at IS NULL`;
-  yield* sql`UPDATE avalon_arrivals SET rule_state = 'held_paused', rule_hold_reason = ${reason},
-    rule_held_at = ${at} WHERE org_id = ${orgId} AND event_id IN ${sql.in(ids)}`;
+  yield* holdUnstartedRuleEvents(orgId, ids, reason, at);
+  yield* settleRuleWakes(orgId, ids);
 });
 
 export const pauseMailRulesFor = Effect.fn("AvalonMailRules.pauseFor")(function* (

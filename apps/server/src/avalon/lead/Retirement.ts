@@ -11,7 +11,10 @@ import {
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
+import { AvalonChatRepository } from "../chat/AvalonChatRepository.ts";
 import type { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
+import { settleEndedEvents } from "./AvalonEventQueue.ts";
 import { closeRetiredTroubles } from "../host/AvalonHostCare.ts";
 import {
   closeHeldQuestions,
@@ -172,6 +175,15 @@ export const retire = Effect.fn("AvalonRetirement.retire")(function* (
     chat,
   );
   yield* pauseMailRulesFor(orgId, { kind: "agent", id: agentId }, now);
+  yield* settleEndedEvents(
+    {
+      repo: yield* Effect.serviceOption(AvalonChatRepository),
+      hub: yield* Effect.serviceOption(AvalonChatHub),
+    },
+    orgId,
+    ids,
+    "destination_unavailable",
+  );
   yield* sql`UPDATE avalon_github_repo_prefs SET agent_id = NULL, updated_at = ${now}
     WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
   yield* closeRetiredTroubles(orgId, agentId, now);
