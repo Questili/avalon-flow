@@ -196,6 +196,7 @@ export function LiveEngineDraft(
   const screens = tryHome._tag === "ready" ? tryHome.value.space.screens : [];
 
   const host: EngineHost = {
+    visit: draftId,
     target,
     // A new draft, and one started again, makes its samples afresh under the same ids.
     scope: JSON.stringify([draftId, rev, resets]),

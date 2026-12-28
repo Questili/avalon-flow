@@ -71,6 +71,8 @@ export interface EngineListReadProps {
 
 /** Where a page reads and writes. A draft hands over one with made-up records. */
 export interface EngineHost {
+  /** The Space or draft registered with useAvalonUndoSpace, when a record belongs to another Space. */
+  readonly visit?: string;
   /** In a draft, `me` is the sample role. Undo still belongs to the signed-in person. */
   readonly undoPersonId?: string;
   readonly target: AvalonWorkTarget;

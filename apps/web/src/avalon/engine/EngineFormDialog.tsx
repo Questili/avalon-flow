@@ -115,9 +115,11 @@ export function EngineFormDialog(props: {
   const locale = useLocale();
   const start = avalonFormStart(can, row, locale);
   const [typed, setTyped] = useState<AvalonEngineDraft>(begun?.typed ?? {});
+  // Practice ids can collide with live records, so never resolve them against live Space reads.
+  const liveCan = host.saved === undefined ? { ...can, asks: [] } : can;
   const told = avalonLocalDraft(
     can,
-    useAvalonEngineTold(host.target, can, { ...start, ...typed }, row),
+    useAvalonEngineTold(host.target, liveCan, { ...start, ...typed }, row),
     locale,
   );
   const country = useAvalonCountryFirst(host.target);
@@ -161,7 +163,7 @@ export function EngineFormDialog(props: {
   const [over, setOver] = useState<number | null>(null);
   const seen = row === undefined || over === null ? row : { ...row, rev: over };
   const made = avalonFormCommand(can, draft, seen, { currency: props.currency, m, locale });
-  const unseen = useAvalonEngineUnseen(host.target, can, draft, row?.id);
+  const unseen = useAvalonEngineUnseen(host.target, liveCan, draft, row?.id);
   const problems = tried && !made.ok ? made.problems : {};
   const shown = besideAmount(more ? [...parts.first, ...parts.later] : parts.first);
   const markOf = avalonFormMark(shown, m);

@@ -110,6 +110,8 @@ export function useEngineActs(input: {
   const access = useAvalonTaskAccess(host.letIn, host.me);
 
   const { page } = input;
+  const isLive = host.saved !== undefined;
+  const visit = host.visit ?? input.space;
   const may = host.online && host.may && host.made !== true && !page.space.paused;
   const stageOf = (row: AvalonEngineRow) => {
     const stood =
@@ -126,7 +128,7 @@ export function useEngineActs(input: {
   /** Sends what a person does. A step that adds many keeps the one way back for all of them. */
   const act: EngineHost["act"] = async (commands, uploads) => {
     const [command] = commands;
-    if (command?.do !== "move" || !host.online) return host.act(commands, uploads);
+    if (!isLive || command?.do !== "move" || !host.online) return host.act(commands, uploads);
     const { answer, undo } = await takeStep(command);
     stepUndo.current = undo;
     if (answer._tag === "done") host.saved?.();
@@ -147,6 +149,7 @@ export function useEngineActs(input: {
     commands: ReadonlyArray<AvalonEngineCommand>,
     row: AvalonEngineRow | undefined,
     ran?: AvalonEngineDoable,
+    toastSpace: string = visit,
   ) => {
     const [command, another] = commands;
     if (answer._tag !== "done") return;
@@ -158,10 +161,10 @@ export function useEngineActs(input: {
         : page.space.kinds.find((one) => one.kind === row.kind)?.stages.find((one) => one.id === to)
             ?.label;
     if (ran?.adds !== undefined) {
-      const undo = stepUndo.current;
+      const undo = isLive ? stepUndo.current : null;
       const stage = stageAt(ran.to);
       return toastAvalonUndo({
-        space: input.space,
+        space: toastSpace,
         title: stage === undefined ? gt`Added` : `${stage}: ${row?.title}`,
         timeout: ENGINE_UNDO_FOR,
         place,
@@ -187,7 +190,7 @@ export function useEngineActs(input: {
       input.onLanded({ id: made.id, kind: made.kind, seq: answer.seq });
       if (ran?.holds !== undefined) return host.open(made);
       toastAvalonUndo({
-        space: input.space,
+        space: toastSpace,
         title: gt`Added`,
         timeout: ENGINE_UNDO_FOR,
         place,
@@ -240,7 +243,7 @@ export function useEngineActs(input: {
     // The page shows what it holds now, so with no way back there is nothing to say.
     if (undo === null && stage === undefined) return;
     toastAvalonUndo({
-      space: input.space,
+      space: toastSpace,
       title: stage === undefined ? gt`Saved` : `${stage}: ${row.title}`,
       timeout: ENGINE_UNDO_FOR,
       place,
@@ -325,10 +328,11 @@ export function useEngineActs(input: {
     if (isShown === undefined) setBusy(row.id);
     // It may change place before it is saved, as a card does, and takes the keyboard along.
     else refocus();
+    const toastSpace = visit;
     const answer = await (ran?.adds === undefined ? host.act : act)(commands, uploads);
     if (isShown === undefined) setBusy(null);
     ownSaved(commands, answer);
-    saved(answer, commands, row, ran);
+    saved(answer, commands, row, ran, toastSpace);
     void access.saved(answer, commands);
     if (answer._tag === "refused" && !(typed !== undefined && askWhole(row, 1, { typed, answer })))
       setRefused({ title: row.title, answer: avalonRefusal(answer, undefined, m) });
@@ -358,7 +362,7 @@ export function useEngineActs(input: {
     row: AvalonEngineRow | undefined,
     says?: string,
   ): Promise<boolean> => {
-    if (avalonActLooks(can) && row !== undefined) {
+    if (isLive && avalonActLooks(can) && row !== undefined) {
       setBusy(row.id);
       const now = await stepNow(
         environmentId,
@@ -411,7 +415,7 @@ export function useEngineActs(input: {
             asking.can.id === "edit" && askWhole(asking.row, asking.can.asks.length, begun)
           }
           currency={avalonRowCurrency(asking.row ?? input.about) ?? host.currency}
-          onDone={(answer, commands) => saved(answer, commands, asking.row, asking.can)}
+          onDone={(answer, commands) => saved(answer, commands, asking.row, asking.can, visit)}
           onClose={() => setAsking(null)}
         />
       )}
