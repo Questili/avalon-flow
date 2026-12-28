@@ -59,6 +59,7 @@ const NAMED_AT_MOST = 3;
 const ABOVE_FIELD = 12;
 
 export interface EngineFormProps {
+  /** Tries a draft's made-up records, in a sheet of the draft's page rather than its own route. */
   readonly practice?: boolean;
   readonly target: AvalonWorkTarget;
   /** What is being done, with every field it asks for. */
@@ -215,8 +216,9 @@ export function EngineForm(props: EngineFormProps) {
     stage: props.stage,
   });
   const scroll = useRef<ScrollViewInstance>(null);
-  /** The sheet's bar lies over the top of the form. */
-  const overlap = useBarOverlap();
+  /** A routed sheet's bar lies over the top of the form; practice draws its bar above it. */
+  const barOverlap = useBarOverlap();
+  const overlap = props.practice ? 0 : barOverlap;
   const content = useRef<ComponentRef<typeof View>>(null);
   const boxes = useRef(new Map<string, ComponentRef<typeof View>>());
   /** What to bring into view: a field to put right, or the top, where an answer is drawn. */
@@ -339,7 +341,8 @@ export function EngineForm(props: EngineFormProps) {
       header={
         <SheetHeader
           title={avalonActLabel(doable, m)}
-          dismissDisabled={locked}
+          // The route here is the draft's page: its header and swipe back aren't this form's to set.
+          {...(props.practice ? { presentation: "inline" } : { dismissDisabled: locked })}
           onCancel={props.onClose}
           {...(answer?._tag === "same"
             ? {}
