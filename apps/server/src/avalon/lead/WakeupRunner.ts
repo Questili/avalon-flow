@@ -1663,6 +1663,42 @@ const make = Effect.gen(function* () {
       }),
     );
   });
+  const finishStaged = Effect.fn("WakeupRunner.finishStaged")(function* (
+    row: typeof RunningRow.Type,
+    interrupted: boolean,
+  ) {
+    // An interrupted wake-up lands what it staged: the agent may already have said it saved it,
+    // and its events may be done. Otherwise, staged changes are dropped.
+    if (Option.isSome(writer)) {
+      const memory = writer.value;
+      const landed =
+        interrupted &&
+        !(yield* wasStopped(row)) &&
+        !(yield* paused(row.orgId)) &&
+        !(yield* isAborted(row)) &&
+        (!(yield* sharedTurn(row)) ||
+          (yield* recordedAudience(row).pipe(provideSql)) === "shared") &&
+        (yield* memory.staged(row.orgId, row.wakeupId).pipe(Effect.orElseSucceed(() => false)))
+          ? yield* memory.commitWakeup(row.orgId, row.wakeupId, "completed").pipe(
+              Effect.tap((saved) => recordMemory(row, saved)),
+              Effect.as(true),
+              Effect.catchCause((cause) =>
+                Effect.logError("Avalon couldn't land a stopped wake-up's memory", {
+                  orgId: row.orgId,
+                  agentId: row.agentId,
+                  wakeupId: row.wakeupId,
+                  cause,
+                }).pipe(
+                  // The agent may have said it saved this; the chat it answered hears it didn't.
+                  Effect.andThen(postMemoryNotice(row, "lost", STOPPED_MEMORY_LOST)),
+                  Effect.as(false),
+                ),
+              ),
+            )
+          : false;
+      if (!landed) yield* memory.discard(row.orgId, row.wakeupId).pipe(Effect.ignore);
+    }
+  });
   const wait = Effect.fn("WakeupRunner.wait")(
     function* (
       row: typeof RunningRow.Type,
@@ -2239,6 +2275,12 @@ const make = Effect.gen(function* () {
           .pipe(Effect.orElseSucceed(() => false)));
       if (Option.isSome(writer) && (abandoned || (shared && !keeps)))
         yield* writer.value.discard(row.orgId, row.wakeupId);
+      else if (
+        !personStopped &&
+        !stopped &&
+        (result.run?.status === "interrupted" || result.run?.status === "cancelled")
+      )
+        yield* finishStaged(row, true);
       else if (Option.isSome(writer)) {
         const saved = yield* writer.value.commitWakeup(
           row.orgId,
@@ -2284,11 +2326,6 @@ const make = Effect.gen(function* () {
     },
     (effect, row) =>
       effect.pipe(
-        Effect.onExit((exit) =>
-          Exit.isFailure(exit) && Option.isSome(writer)
-            ? writer.value.discard(row.orgId, row.wakeupId).pipe(Effect.ignore)
-            : Effect.void,
-        ),
         Effect.ensuring(endQuietWait(row)),
         Effect.ensuring(endReply(row)),
         Effect.ensuring(
@@ -2325,32 +2362,7 @@ const make = Effect.gen(function* () {
       failure: unknown = null,
       snapshot?: PendingSnapshot,
     ) {
-      // An interrupted wake-up lands what it staged: the agent may already have said it saved it,
-      // and its events may be done. Otherwise, staged changes are dropped.
-      if (Option.isSome(writer)) {
-        const memory = writer.value;
-        const landed =
-          interrupted &&
-          (yield* memory.staged(row.orgId, row.wakeupId).pipe(Effect.orElseSucceed(() => false)))
-            ? yield* memory.commitWakeup(row.orgId, row.wakeupId, "completed").pipe(
-                Effect.tap((saved) => recordMemory(row, saved)),
-                Effect.as(true),
-                Effect.catchCause((cause) =>
-                  Effect.logError("Avalon couldn't land a stopped wake-up's memory", {
-                    orgId: row.orgId,
-                    agentId: row.agentId,
-                    wakeupId: row.wakeupId,
-                    cause,
-                  }).pipe(
-                    // The agent may have said it saved this; the chat it answered hears it didn't.
-                    Effect.andThen(postMemoryNotice(row, "lost", STOPPED_MEMORY_LOST)),
-                    Effect.as(false),
-                  ),
-                ),
-              )
-            : false;
-        if (!landed) yield* memory.discard(row.orgId, row.wakeupId).pipe(Effect.ignore);
-      }
+      yield* finishStaged(row, interrupted !== false);
       yield* endReply(row);
       const [running] =
         yield* sql`SELECT 1 FROM avalon_wakeups WHERE org_id = ${row.orgId} AND wakeup_id = ${row.wakeupId} AND status = 'running'`;
