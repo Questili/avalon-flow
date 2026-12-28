@@ -163,8 +163,10 @@ class T3WorkspaceNavigationView(
 
   /** Titles for tabs this bar doesn't name itself, such as a company list shown as a section. */
   var titles by mutableStateOf(mapOf<String, String>())
+
   /** A small count on a tab, or "" for a dot; absent tabs show none. */
   var badges by mutableStateOf(emptyMap<String, String>())
+
   /** Symbol names for titled tabs the bar has no icon of its own for, such as a Space. */
   var symbols by mutableStateOf(emptyMap<String, String>())
   var badgeColor by mutableStateOf(0)
@@ -228,33 +230,23 @@ class T3WorkspaceNavigationView(
                 windowInsets = WindowInsets(0),
               ) {
                 tabs.forEach { tab ->
-                  val label = tabTitle(tab)
-                  val description = avalonTabSemantics(label, badges[tab], badgeNewLabel)
                   NavigationBarItem(
                     selected = selectedTab == tab,
                     onClick = { onTabSelected(mapOf("tab" to tab)) },
-                    icon = {
-                      AvalonTabIcon(
-                        tab = tab,
-                        badges = badges,
-                        symbols = symbols,
-                        badgeColor = badgeColor,
-                        badgeContentColor = badgeContentColor,
-                        fallback = { tabIconPainter(tab) },
-                      )
-                    },
+                    icon = { avalonTabIcon(tab) { tabIconPainter(tab) } },
                     label = {
                       Text(
-                        label,
-                        modifier = Modifier.clearAndSetSemantics {
-                          contentDescription = description
-                        },
+                        tabTitle(tab),
                         autoSize = TextAutoSize.StepBased(
                           minFontSize = 9.sp,
                           maxFontSize = (12 * textScale).sp,
                         ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clearAndSetSemantics {
+                          contentDescription =
+                            avalonTabSemantics(tabTitle(tab), badges[tab], badgeNewLabel)
+                        },
                       )
                     },
                     colors = NavigationBarItemDefaults.colors(
@@ -301,22 +293,14 @@ class T3WorkspaceNavigationView(
                 onClick = { onTabSelected(mapOf("tab" to tab)) },
               )
               .semantics {
-                contentDescription = avalonTabSemantics(expandedTabTitle(tab), badges[tab], badgeNewLabel)
+                contentDescription =
+                  avalonTabSemantics(expandedTabTitle(tab), badges[tab], badgeNewLabel)
               }
               .padding(4.dp)
               .background(if (selected) Color(indicatorColor) else Color.Transparent, CircleShape),
             contentAlignment = Alignment.Center,
           ) {
-            AvalonTabIcon(
-              tab = tab,
-              badges = badges,
-              symbols = symbols,
-              badgeColor = badgeColor,
-              badgeContentColor = badgeContentColor,
-              fallback = { tabIconPainter(tab) },
-              tint = tint,
-              modifier = Modifier.size((24 * textScale).dp),
-            )
+            avalonTabIcon(tab, tint, Modifier.size((24 * textScale).dp)) { tabIconPainter(tab) }
           }
         }
       }
@@ -467,15 +451,7 @@ class T3WorkspaceNavigationView(
         Modifier.fillMaxHeight().padding(start = (ITEM_HEIGHT - ICON_SIZE) / 2).clipToBounds(),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        AvalonTabIcon(
-          tab = tab,
-          badges = badges,
-          symbols = symbols,
-          badgeColor = badgeColor,
-          badgeContentColor = badgeContentColor,
-          fallback = { tabIconPainter(tab) },
-          tint = tint,
-        )
+        avalonTabIcon(tab, tint) { tabIconPainter(tab) }
         Text(
           title,
           Modifier.padding(start = 12.dp).alpha(labelAlpha(fraction)).clearAndSetSemantics {},

@@ -226,6 +226,7 @@ export function EngineManageMenu(
               <div className="-mx-6 mt-2 overflow-x-auto px-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 <ToggleGroup
                   variant="segmented"
+                  size="sm"
                   aria-label={gt`What to manage`}
                   value={[part]}
                   onValueChange={(values) => {
@@ -333,7 +334,7 @@ function VersionCount({ target, space }: CountProps) {
 
 function TabBadge(props: { readonly count: number; readonly waits?: boolean }) {
   return props.count === 0 ? null : (
-    <Badge size="sm" variant={props.waits === true ? "warning" : "secondary"}>
+    <Badge size="sm" variant={props.waits === true ? "warning" : "secondary"} className="-ms-1">
       {props.count}
     </Badge>
   );

@@ -60,7 +60,7 @@ import {
   authorise,
   contentOf,
   looksLikeSecret,
-  shareable,
+  readableOf,
   fingerprint,
   hold,
   setTeamMemory,
@@ -612,8 +612,7 @@ const make = Effect.gen(function* () {
         if (fingerprint(item) !== inspect.version) return yield* changed;
         if (looksLikeSecret(contentOf(item)))
           return yield* refused("invalid_state", "This item may contain a secret.");
-        const { what, body, links } = shareable(item);
-        fullText = [what, body, ...links].filter(Boolean).join("\n\n");
+        fullText = readableOf(item);
       }
       const labels = yield* storedLabels(input.orgId).pipe(NodeSqliteClient.readOnly, provideSql);
       const provenance = yield* provenanceOf(input.orgId, person.personId, items).pipe(

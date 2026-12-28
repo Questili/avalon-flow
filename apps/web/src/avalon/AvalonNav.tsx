@@ -12,6 +12,7 @@ import type { AvalonScreenTarget as AvalonWorkTarget } from "@t3tools/client-run
 import { Link, useLocation } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import {
+  BellIcon,
   CalendarClockIcon,
   ChevronDownIcon,
   ChevronRightIcon,
@@ -101,8 +102,8 @@ function AvalonNavList(props: AvalonWorkTarget) {
 
   const homeRow: AvalonNavRow = {
     id: "home",
-    icon: HouseIcon,
-    name: m(AVALON_HOME.title),
+    icon: isMobile ? BellIcon : HouseIcon,
+    name: m(isMobile ? AVALON_HOME.bell : AVALON_HOME.title),
     active: isHome,
     link: (
       <Link

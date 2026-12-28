@@ -1898,9 +1898,7 @@ unlisted:
   "web:?card": The draft card a doc was opened from, so its reader reads that version without opening Files; not a screen.
   "web:?section": Scrolls the open doc to a section; not a screen.
   "web:?from": The base version of the compare view (`?changes`); not a screen.
-  "rpc:avalon.levels.get": Served; no client shows levels yet.
-  "rpc:avalon.levels.lower": Served; no client changes levels yet.
-  "rpc:avalon.levels.raise": Retired; answers no-longer-available until the minimum phone app is raised past the first build without approvals.
+  "rpc:avalon.levels.lower": Served; no client lowers a level yet.
   "rpc:kin.orgs.list": Old name an app from before the rename asks; it is told to update.
   "rpc:kin.app.requirement": Old name an app from before the rename asks; it is told to update.
   "rpc:avalon.docs.clearRecipeLabel": Served; no client clears a recipe's label yet.

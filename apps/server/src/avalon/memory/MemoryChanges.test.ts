@@ -549,12 +549,24 @@ it.effect("only the owner sees what the leads remember and chooses who may know 
     const inspectId = AvalonMemoryItemId.make("legacy");
     const previous = items;
     const long = "Line one. ".repeat(30) + "The last sentence.";
-    items = items.map((item) => (item.head.id === inspectId ? { ...item, body: long } : item));
+    const links = [
+      "card:choice:kin-server-post:3b9f3cf5-5027-4c05-a72b-da046c76b1db",
+      `${STORED_ID.chatLink}studio`,
+      "https://example.com/kin-lamps",
+      "kin-lamps/site#4",
+    ];
+    items = items.map((item) =>
+      item.head.id === inspectId ? { head: { ...item.head, links }, body: `${long}\n` } : item,
+    );
     const inspect = { itemId: inspectId, version: words(inspectId) };
     assert.isUndefined(listed.find((item) => item.itemId === inspectId)?.fullText);
     const detail = yield* memory.list([owner], { orgId, inspect });
     assert.lengthOf(detail.items, 1);
-    assert.include(detail.items[0]!.fullText, long);
+    // Links a person can read stay; the stored id of the card a decision came from is left out.
+    assert.strictEqual(
+      detail.items[0]!.fullText,
+      ["Invented summary.", long, "https://example.com/kin-lamps", "kin-lamps/site#4"].join("\n\n"),
+    );
     assert.include(yield* memory.list(member, { orgId, inspect }).pipe(Effect.flip), {
       reason: "not_allowed",
     });

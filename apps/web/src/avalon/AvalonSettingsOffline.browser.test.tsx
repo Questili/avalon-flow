@@ -46,11 +46,14 @@ vi.mock(import("./useAvalonHost"), async (importOriginal) => {
   return { ...(await importOriginal()), useAvalonHost: useHost, useAvalonHostAt: useHost };
 });
 
-vi.mock("./avalonPlacesAtom", async () => {
+vi.mock(import("./avalonPlacesAtom"), async (importOriginal) => {
   const { Atom: A } = await import("effect/reactivity");
   const runsIt = A.make(true);
   const doesNot = A.make(false);
-  return { avalonOwnerLevelHereAtom: () => (shown.owner ? runsIt : doesNot) };
+  return {
+    ...(await importOriginal()),
+    avalonOwnerLevelHereAtom: (() => (shown.owner ? runsIt : doesNot)) as never,
+  };
 });
 
 vi.mock(import("./avalonClient"), async (importOriginal) => {

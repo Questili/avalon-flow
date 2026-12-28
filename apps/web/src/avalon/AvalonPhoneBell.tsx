@@ -1,14 +1,42 @@
 import { AVALON_HOME } from "@t3tools/client-runtime/avalon/avalonHome";
 import type { AvalonScreenTarget } from "@t3tools/client-runtime/avalon/avalonScreenReads";
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation, useRouter } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
-import { BellIcon } from "lucide-react";
+import { ArrowLeftIcon, BellIcon } from "lucide-react";
 
 import { Button } from "../components/ui/button";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { AVALON_TOUCH_HIT } from "./avalonTouchHit";
 import { useAvalonHomeMark } from "./useAvalonHomeMark";
 import { avalonHostKeptTarget, useAvalonHost } from "./useAvalonHost";
+
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    /** Opened with the bell, so the page before it in this tab is the one to go back to. */
+    avalonFromBell?: true;
+  }
+}
+
+/** The bell page's way back: to the page the bell was on, else to Chats. */
+export function AvalonPhoneBellBack(target: AvalonScreenTarget) {
+  const gt = useGT();
+  const router = useRouter();
+  const fromBell = useLocation({ select: ({ state }) => state.avalonFromBell === true });
+  const label = fromBell ? gt`Back` : gt`Back to chats`;
+  return (
+    <Button
+      size="icon-sm"
+      variant="ghost"
+      aria-label={label}
+      className="[-webkit-app-region:no-drag]"
+      {...(fromBell
+        ? { onClick: () => router.history.back() }
+        : { render: <Link to="/avalon/$environmentId/$orgId/chats" params={target} /> })}
+    >
+      <ArrowLeftIcon className="rtl:rotate-180" />
+    </Button>
+  );
+}
 
 /** The way to what needs this person, in a page's header where no sidebar shows Home. */
 export function AvalonPhoneBell() {
@@ -29,7 +57,9 @@ function Bell(target: AvalonScreenTarget) {
       variant="ghost"
       aria-label={says === null ? name : `${name}, ${says}`}
       className={`${AVALON_TOUCH_HIT} [-webkit-app-region:no-drag]`}
-      render={<Link to="/avalon/$environmentId/$orgId" params={target} />}
+      render={
+        <Link to="/avalon/$environmentId/$orgId" params={target} state={{ avalonFromBell: true }} />
+      }
     >
       <span className="relative inline-flex">
         <BellIcon />

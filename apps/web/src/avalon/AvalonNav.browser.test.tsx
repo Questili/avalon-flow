@@ -143,7 +143,7 @@ import {
 import { registerAvalonListCommands } from "./avalonListSwitch";
 import { avalonNewSpaceAtom } from "./avalonNavSpaces";
 import { AvalonNav } from "./AvalonNav";
-import { AvalonPhoneBell } from "./AvalonPhoneBell";
+import { AvalonPhoneBell, AvalonPhoneBellBack } from "./AvalonPhoneBell";
 import { AvalonShellPhoneBar } from "./AvalonShellPhoneBar";
 import { avalonHostAtom } from "./useAvalonHost";
 
@@ -194,6 +194,7 @@ describe("AvalonNav and AvalonShellPhoneBar", () => {
             <SidebarInset>
               <SidebarTrigger />
               <AvalonPhoneBell />
+              <AvalonPhoneBellBack {...target} />
               <AvalonShellPhoneBar />
             </SidebarInset>
           </SidebarProvider>
@@ -220,6 +221,14 @@ describe("AvalonNav and AvalonShellPhoneBar", () => {
       .element(screen.getByLabelText("Notifications, 2 waiting on you"))
       .toHaveAttribute("href", path());
     await expect.element(dock.getByRole("link", { name: "Chats, 2 unread" })).toBeVisible();
+    // The bell's page goes back to where the bell was; reached any other way, to Chats.
+    await expect
+      .element(screen.getByRole("link", { name: "Back to chats" }))
+      .toHaveAttribute("href", path("chats"));
+    await userEvent.click(screen.getByLabelText("Notifications, 2 waiting on you"));
+    await vi.waitFor(() => expect(pathname()).toBe(path()));
+    await userEvent.click(screen.getByRole("button", { name: "Back", exact: true }));
+    await vi.waitFor(() => expect(pathname()).toBe(path("files")));
     const current = () =>
       dock.element().querySelector<HTMLElement>("[aria-current]")?.dataset.avalonTab ?? null;
     for (const [at, tab] of [
@@ -240,6 +249,8 @@ describe("AvalonNav and AvalonShellPhoneBar", () => {
       link.getAttribute("data-avalon-page"),
     );
     expect(topIds).toEqual(["home", "files"]);
+    // One page, one name: the phone's Home row says what the bell says.
+    await expect.element(nav.getByRole("link", { name: /^Notifications/ })).toBeVisible();
     await expect.element(nav.getByLabelText("2 waiting on you")).toBeVisible();
     expect(nav.element().textContent).not.toMatch(/Tasks|Money|Clients|Deals|Lists/);
 

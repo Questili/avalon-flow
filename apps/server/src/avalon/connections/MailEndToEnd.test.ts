@@ -4991,6 +4991,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
                 bill: "B1",
                 readable: true,
                 read: {
+                  paymentStatus: "unpaid",
                   vendor: "Inkspot Cloud",
                   date: "2026-11-16",
                   amount: "10.00",
@@ -5385,7 +5386,13 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
               {
                 bill: "B1",
                 readable: true,
-                read: { vendor: "Inkspot Cloud", date: since, currency: "USD", amount: "10.00" },
+                read: {
+                  paymentStatus: "unpaid",
+                  vendor: "Inkspot Cloud",
+                  date: since,
+                  currency: "USD",
+                  amount: "10.00",
+                },
               },
             );
             yield* Bills.turnEnded(orgId, wakeupId);
@@ -6293,7 +6300,13 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
           {
             bill: "B1",
             readable: true,
-            read: { vendor: "Inkspot Cloud", date: since, amount: "10.00", currency: "USD" },
+            read: {
+              paymentStatus: "unpaid",
+              vendor: "Inkspot Cloud",
+              date: since,
+              amount: "10.00",
+              currency: "USD",
+            },
           },
         );
         yield* Bills.turnEnded(orgId, wakeupId);
@@ -6702,6 +6715,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
                 bill: "B1",
                 readable: true,
                 read: {
+                  paymentStatus: "unpaid",
                   vendor: index === 0 ? "Inkspot Cloud" : "Inkspot Hardware",
                   date: "2026-11-16",
                   amount: index === 0 ? "10.00" : "25.00",
@@ -6800,6 +6814,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
               bill: "B1",
               readable: true,
               read: {
+                paymentStatus: "unpaid",
                 vendor: "Inkspot Cloud",
                 date: "2026-11-16",
                 amount: "49.00",
@@ -6838,6 +6853,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
               bill: "B1",
               readable: true,
               read: {
+                paymentStatus: "unpaid",
                 vendor: "Inkspot Cloud",
                 date: "2026-11-16",
                 amount: "49.00",

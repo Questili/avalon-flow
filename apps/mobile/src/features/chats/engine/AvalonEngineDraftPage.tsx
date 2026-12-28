@@ -14,7 +14,7 @@ import { avalonEngineNow } from "@t3tools/client-runtime/avalon/engine/cells";
 import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
 import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
-import { Modal, View } from "react-native";
+import { View } from "react-native";
 
 import { Button } from "../../../components/ui/Button";
 import { useNowMinuteMs } from "../../../lib/clock";
@@ -24,6 +24,7 @@ import {
   useAvalonCompanyCountry,
 } from "../state/useAvalonMoney";
 import { EngineForm } from "./EngineForm";
+import { EnginePracticeSheet } from "./EnginePracticeSheet";
 import { engineOpenForm, type EnginePageForm } from "./enginePageActions";
 import { engineLocale } from "./enginePage";
 import type { EngineSend } from "./useEngineActs";
@@ -284,6 +285,9 @@ export function AvalonEngineDraftPage(props: {
       }),
     );
   };
+  const closeForm = () => {
+    if (!trial.busy) setForm(null);
+  };
   return (
     <>
       <AvalonEnginePage
@@ -313,13 +317,7 @@ export function AvalonEngineDraftPage(props: {
         onForm={engineOpenForm(page.value, open, (next) => setForm({ ...next, rev: value.rev }))}
       />
       {form === null || form.rev !== rev || !valid ? null : (
-        <Modal
-          visible
-          presentationStyle="pageSheet"
-          onRequestClose={() => {
-            if (!trial.busy) setForm(null);
-          }}
-        >
+        <EnginePracticeSheet busy={trial.busy} onClose={closeForm}>
           <EngineForm
             practice
             target={target}
@@ -352,12 +350,12 @@ export function AvalonEngineDraftPage(props: {
             send={send}
             takeBack={({ back }) => send(back)}
             onTyped={nothing}
-            onClose={() => setForm(null)}
+            onClose={closeForm}
             onSaved={() => setForm(null)}
             onOpen={open}
             onAdd={nothing}
           />
-        </Modal>
+        </EnginePracticeSheet>
       )}
     </>
   );

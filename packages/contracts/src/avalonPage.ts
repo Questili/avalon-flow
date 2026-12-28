@@ -354,8 +354,12 @@ export function avalonStripGreeting(line: string): string {
     else if (space !== null) return line;
   }
   if (/^[,!.]*$/.test(rest)) return "";
-  const afterSentence = /^[.!][ \t]+([\s\S]+)$/.exec(rest);
-  return afterSentence === null ? line : afterSentence[1]!.trim();
+  if (rest[0] !== "." && rest[0] !== "!") return line;
+  let afterPunct = 1;
+  while (rest[afterPunct] === " " || rest[afterPunct] === "\t") afterPunct++;
+  if (afterPunct === 1) return line;
+  const afterSentence = rest.slice(afterPunct).trim();
+  return afterSentence === "" ? line : afterSentence;
 }
 
 /** A brief's opening line when it is only a greeting, which the layout already says. */
