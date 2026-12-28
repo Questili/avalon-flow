@@ -212,7 +212,7 @@ export function EngineRecordFields(props: {
                 : typed;
             const made = avalonCellCommand(look.row, field.column, draft, {
               currency: avalonRowCurrency(look.row) ?? host.currency,
-              ...(money ? { decimalMark: "." as const } : { locale }),
+              ...(money || typeof next === "number" ? { decimalMark: "." as const } : { locale }),
               m,
             });
             if (!made.ok) {

@@ -10,6 +10,7 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { avalonLocalDay } from "./avalonWorkClients.ts";
+import { avalonReadNumber } from "./engine/forms.ts";
 
 export const avalonSpaceClearable = (list: AvalonSpaceList, name: string) =>
   name.startsWith("xSpace") ||
@@ -56,6 +57,10 @@ export function avalonSpaceEdit(
   if (field.kind === "money") {
     const money = avalonSpaceMoney(text, currency, locale);
     return money && { [field.name]: money };
+  }
+  if (field.kind === "number") {
+    const number = avalonReadNumber(text, locale);
+    return number === null ? null : { [field.name]: number };
   }
   if (field.kind === "date" && !isCalendarDay(text)) return null;
   return { [field.name]: text };
