@@ -18,7 +18,7 @@ To search on your phone, pull down at the top of Chats and type. It finds conver
 **Search everywhere** under them to look in every Space, doc and chat you can open. In Files, open
 **Recent files** for the latest updates across folders.
 
-On the web and desktop, **Home**, **Search** and **Files** sit at the top of the sidebar. Under
+On the web and desktop, **Notifications** (the bell), **Search** and **Files** sit at the top of the sidebar. Under
 **Spaces** come the Spaces you can open. Move one up or down, or hide it for yourself, from its
 **…** menu; the **…** beside **Spaces** puts your order back. **Scheduled** sits below them. In a
 narrow window, the menu at the top left opens the sidebar. The **+** beside Spaces opens your chat
@@ -87,7 +87,7 @@ Devices & sign-in**, on the web and on the phone) and choose **Link a device**.
 Avalon Flow shows a link and a QR code that work once, for 10 minutes; the host’s pairing link works once, for
 a few minutes. Scan the QR code with the new phone, then choose **Open in the app** or
 **Continue in the browser**; or open the link in the new browser. Each time a device is linked,
-Avalon Flow tells you on Home, and your phones with notifications on get an alert, when phone
+Avalon Flow tells you in **Notifications**, and your phones with notifications on get an alert, when phone
 alerts are set up for your team's Avalon Flow. If no notice
 reaches you, check **Your devices** for any you didn't add.
 
@@ -145,12 +145,12 @@ owner hears of it at their next check-in.
 **Settings → Notifications** sets how this device tells you about new messages. On the web and the
 desktop app it alerts you while Avalon Flow is open in a window you aren't looking at; on the phone it opens
 the phone's own notification settings. On Android those list Avalon Flow's kinds apart (Messages, Questions
-and decisions, Briefs, Devices and security, Quiet hours), so you can silence one and keep the rest.
+and decisions, Check-ins, Devices and security, Quiet hours), so you can silence one and keep the rest.
 
-**Home** has two parts. First what needs you: an agent's question, a record waiting for your step,
+**Notifications**, the bell, has two parts. First what needs you: an agent's question, a record waiting for your step,
 an approval. You can answer there. Under it is what Avalon Flow told you: something given to you, a
-new device. Tap a line to open what it is about. The number on Home counts what needs you; a dot
-means there is only news. Opening Home marks the news read, and what needs you stays until it is
+new device. Tap a line to open what it is about. The number on it counts what needs you; a dot
+means there is only news. Opening it marks the news read, and what needs you stays until it is
 done. Chats hold only what people and agents say, and the cards you act on.
 
 Opening a chat clears its unread dot and takes its notifications away. A **New** line marks where
@@ -166,7 +166,7 @@ Choose **New**, then **Add teammate**, and give their name. Avalon Flow makes a 
 doesn't send it for you and won't show it again. When your team's Avalon Flow has a public address,
 the link always uses it. Otherwise make the link from the address your team uses to reach Avalon
 Flow, not from `localhost`, or it won't open on anyone else's device. Choose **More** before making
-the link to set what they can see. Once they join, Home tells you: tap it to choose the Spaces they
+the link to set what they can see. Once they join, Notifications tells you: tap it to choose the Spaces they
 can open.
 
 Everyone joins as a **Teammate**. Under **Settings → Team**, open their name to choose
@@ -208,11 +208,9 @@ Open an agent in Chats and write to it as you would to a colleague: "what's late
   When a member asks about money, it won't share figures they can't see. A message you ask it to
   pass on with a sum the teammate can't see comes back to you with that said: send it without the
   figure, or share it with them first.
-- **Long answers read like a page.** A short reply is a bubble. One with headings, a table or a
-  list of several things fills the chat's width, in sections you can fold; on the phone a long one
-  opens with **Read more**. A check-in arrives as a brief: a greeting, the date, then only the
-  sections that have something in them. Charts and figures appear right where they belong in the
-  answer. A question or **Confirm** card sits at the foot of the answer; after you tap, the
+- **Answers are chat messages.** Every reply is a bubble, a check-in's too; a very long one opens
+  with **Show more**. Charts and figures appear right where they belong in the answer, at the
+  chat's full width. A question or **Confirm** card sits under the answer; after you tap, the
   result shows on that same card.
 - **Names open what they name.** An agent, a teammate, a client, a project, a task or a document
   number such as INV-1 in a message is a link to it, when you may open it. Touch and hold one on
@@ -256,7 +254,7 @@ Open an agent in Chats and write to it as you would to a colleague: "what's late
   If a scheduled run is still waiting 30 minutes after its time, for example while the agent is
   paused, the chat says it is running late and why, and it still runs once it can. A repeating
   one never piles up: a time that comes round while the last run is still waiting joins that run.
-  Reminders, briefs and work held back by the daily limit don't run late; they lapse instead.
+  Reminders, check-ins and work held back by the daily limit don't run late; they lapse instead.
 - **It passes things on.** Ask one agent about another's area and it hands it over and tells you
   so. The request shows in the other agent's chat as **Sent by** the first, and the answer comes back
   to the agent you asked, in your chat with it. Ask it to tell a teammate something and it arrives
@@ -458,8 +456,8 @@ records no money, and agents say so.
 
 Send photos or PDFs of bills to the agent that reads them (Finance, where the company has one), and
 ask it to add them. It reads each one in the background, and a card in your chat counts as it goes.
-Owners can open **Review** on that card. Whoever added the bills also finds them on
-**Home** until each one is settled. A bill read cleanly waits there for **Keep**, or **Keep all** for every one at once. One that
+Owners can open **Review** on that card. Whoever added the bills also finds them in
+**Notifications** until each one is settled. A bill read cleanly waits there for **Keep**, or **Keep all** for every one at once. One that
 looks like a bill already kept, that Avalon Flow couldn't read, or whose amount or date needs a
 check, waits for you: **Fix and keep** opens it with what was read filled in, and **Add anyway**
 keeps a look-alike. A field Avalon Flow couldn't read stays empty rather than guessed. A kept bill
@@ -742,44 +740,44 @@ row says why and how to fix it.
 
 To try pull requests in a browser on Ubuntu 23.10 or later, run `t3 browser setup` once as root.
 
-## Check-ins and the weekly brief
+## Check-ins
 
 A check-in is an agent's regular round: it looks over what needs attention and tells you what
 moved. To start with, the Chief of staff sends you a **Morning check-in** around 9:30 every day.
 Three more are there to turn on: an **Afternoon check-in** around 15:30 on weekdays, an **Evening
 check-in** around 18:30 on weekdays (what got done, what moved, what carries to tomorrow), and the
-**Weekly brief** around 9:00 on Mondays. With the weekly brief on, Monday brings one page: whichever
-of the morning and weekly briefs comes first carries the week's figures, written by Avalon Flow from
-its records, and the other isn't sent. On the other mornings, the morning check-in's **Money** section carries a line from Avalon Flow for each overdue invoice and each quote
-with no answer for five days (a playbook can change that number): who, how much and for how long,
+**Weekly check-in** around 9:00 on Mondays. With the weekly check-in on, Monday brings one message:
+whichever of the morning and weekly check-ins comes first carries the week's figures, written by
+Avalon Flow from its records, and the other isn't sent. On the other mornings, the morning check-in
+carries a line from Avalon Flow for each overdue invoice and each quote with no answer for five days (a playbook can change that number): who, how much and for how long,
 three of each at most, until it is settled.
 
 Check-in times are loose: "around 9:30" means near then, not on the minute. When you give an agent
-a plain time it keeps to it; say "around" or "-ish" for a loose one. The morning brief comes on a
-quiet day too, as one line that arrives without an alert. The evening summary comes only on a day with something to sum up, and only that
+a plain time it keeps to it; say "around" or "-ish" for a loose one. The morning check-in comes on a
+quiet day too, as one line that arrives without an alert. The evening check-in comes only on a day with something to sum up, and only that
 day; another check-in with nothing to report stays quiet.
 
 Under **Your check-ins** in **Settings → Notifications**, choose which days the morning
 check-in comes and when, and turn the afternoon and evening check-ins on or off and set their times.
-Any brief that lands during your quiet hours still posts to chat with its alert silenced; an evening
-summary whose day is already over isn't sent.
+Any check-in that lands during your quiet hours still posts to chat with its alert silenced; an evening
+check-in whose day is already over isn't sent.
 
 A check-in's times are kept in its person's time zone: a teammate's own check-ins in theirs, and any other
 in the zone of its agent's owner, or the company's when none is set. A check-in that comes due more than
 12 hours late, or after its day is over on that clock, isn't sent. If you haven't read an agent's last
 check-in, its next one waits until you have, so nothing piles up, and what it would have said is told then.
 
-A teammate who looks after clients, and has no agent of their own, gets Avalon Flow's **Morning page**
-instead: on a working morning with something new about their clients, a "Good morning" page with
+A teammate who looks after clients, and has no agent of their own, gets Avalon Flow's **Morning message**
+instead: on a working morning with something new about their clients, a chat message with
 what needs them, their clients and what's coming up. Someone who may see Money also gets those
 Money lines on it, for what they may see, every morning until settled. It comes at the start of their working hours,
 or 08:00 on weekdays if they set none, with what is true at that minute; whatever stays open is also
-on **Home**. They change its time and days, or turn it off, under **Your check-ins** in **Settings → Notifications**. A change counts from the next time its time comes, so a page already sent today, or a
+in **Notifications**. They change its time and days, or turn it off, under **Your check-ins** in **Settings → Notifications**. A change counts from the next time its time comes, so a message already sent today, or a
 time already past, starts tomorrow.
 
 On your phone, open **Settings → Scheduled** and tap a check-in to change its time,
 pause it, resume it or run it now.
-Your personal morning page stays in Settings. It doesn’t change the team’s schedule.
+Your personal morning message stays in Settings. It doesn’t change the team’s schedule.
 
 On the computer, owners manage company check-ins under **Scheduled**: add one, or open one to
 change, pause, remove or run it now. Or say it in a chat: "check in at 11 instead". Teammates can also have their

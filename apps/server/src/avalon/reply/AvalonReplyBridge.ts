@@ -15,12 +15,8 @@ import {
   AvalonChatError,
   RunId,
   AvalonEvent,
-  avalonAsPage,
-  avalonIsBrief,
-  avalonIsPage,
-  AVALON_SPACES_SECTION,
-  avalonPageWithLines,
-  avalonPageShape,
+  avalonIsMorningNote,
+  avalonIsStructured,
   avalonReplyBubbles,
   AVALON_FIGURE_SCHEME,
   AvalonMessageId,
@@ -179,29 +175,27 @@ const REPLY_PART_CHARS = 16_000;
 export const figuresUnshownLine = (count: number) =>
   `${count === 1 ? "1 figure" : `${count} figures`} made for the reply above couldn't be shown.`;
 const MORNING_HEADROOM = 200;
-/** The morning page Avalon posts when the turn wrote none: its one quiet line, under Needs you. */
-export const QUIET_PAGE = "## Needs you\n\nNothing new needs you.";
-const NEEDS_YOU_HEADING = "## Needs you\n";
-/** The seeded briefs, which always read as a page; any other check-in may stay a line. */
-const SEEDED_BRIEFS = new Set(["checkin-evening", "checkin-morning", "checkin-weekly"]);
+/** The morning message Avalon posts when the turn wrote none and nothing waits. */
+export const QUIET_LINE = "Nothing new needs you.";
+const WAITS_LEAD_IN = "Waiting on you:";
 const LINE_MAX = 200;
 /** The quiet line, unless cards from earlier turns still wait: then it counts them. */
-const quietPage = (before: number) =>
+const quietWords = (before: number) =>
   before === 0
-    ? QUIET_PAGE
-    : `${NEEDS_YOU_HEADING}\nNothing new; ${before === 1 ? "1 card" : `${before} cards`} from before still ${before === 1 ? "waits" : "wait"} on you.`;
-/** The page's Needs you: one item per card the turn left waiting on them, within `room`. */
-const needsYouSection = (lines: ReadonlyArray<string>, before: number, room: number) => {
-  if (lines.length === 0) return quietPage(before);
-  let section = NEEDS_YOU_HEADING;
+    ? QUIET_LINE
+    : `Nothing new; ${before === 1 ? "1 card" : `${before} cards`} from before still ${before === 1 ? "waits" : "wait"} on you.`;
+/** One item per card the turn left waiting on them, within `room`. */
+const waitingWords = (lines: ReadonlyArray<string>, before: number, room: number) => {
+  if (lines.length === 0) return quietWords(before);
+  let words = WAITS_LEAD_IN;
   for (const [index, text] of lines.entries()) {
     const line = cutText(text, LINE_MAX, { trimEnd: true });
-    const next = `${section}\n- ${line}`;
-    if (next.length <= room) section = next;
-    else if (index === 0) section = next.slice(0, Math.max(room, NEEDS_YOU_HEADING.length + 4));
+    const next = `${words}\n- ${line}`;
+    if (next.length <= room) words = next;
+    else if (index === 0) words = next.slice(0, Math.max(room, WAITS_LEAD_IN.length + 5));
     else break;
   }
-  return section;
+  return words;
 };
 /** Split at section starts or lines where possible, retaining all text between them. */
 // Which wake-ups owe words: a message, card tap or reaction asked in its chat (`reply`); an entry
@@ -898,9 +892,7 @@ const make = Effect.gen(function* () {
     },
     Effect.orElseSucceed(() => new Set<string>()),
   );
-  // A brief may have gained its headings when stored (`avalonAsPage`).
-  const alreadySaid = (said: ReadonlySet<string>, body: string) =>
-    said.has(normalized(body)) || said.has(normalized(avalonAsPage(body)));
+  const alreadySaid = (said: ReadonlySet<string>, body: string) => said.has(normalized(body));
 
   // The questions on cards this turn posted in the lane: the card asks it, so the reply needn't.
   const asked = Effect.fn("AvalonReplyBridge.asked")(function* (wake: Wake) {
@@ -985,17 +977,14 @@ const make = Effect.gen(function* () {
     store(
       wake,
       slot,
-      { body: slot.body === "" || text === "" ? slot.body + text : `${slot.body}\n\n${text}` },
+      slot.body === "" || text === "" ? slot.body + text : `${slot.body}\n\n${text}`,
       ordinal,
     );
 
   const store = Effect.fn("AvalonReplyBridge.store")(function* (
     wake: Wake,
     slot: Slot,
-    input: {
-      readonly body: string;
-      readonly lines?: ReadonlyArray<string>;
-    },
+    body: string,
     ordinal: number,
   ) {
     const author = yield* agent(wake);
@@ -1006,7 +995,7 @@ const make = Effect.gen(function* () {
         {
           chatId: wake.lane.chatId,
           messageId: slot.messageId,
-          ...input,
+          body,
           ...(slot.earlier === true ? { onlyIfLast: true as const } : {}),
         },
         (message) => repliedBy(wake, ordinal)([message]),
@@ -1037,8 +1026,7 @@ const make = Effect.gen(function* () {
     return rows.length > 0;
   });
   // The seeded brief this wake-up runs alone (`pulse/checkInSeeds.ts`), not a turn someone asked.
-  // With no ids, any of the company's check-ins.
-  const briefIn = (wake: Wake, scheduleIds?: ReadonlyArray<string>) =>
+  const briefIn = (wake: Wake, scheduleIds: ReadonlyArray<string>) =>
     sql<{
       eventId: string;
       scheduleId: string;
@@ -1050,7 +1038,7 @@ const make = Effect.gen(function* () {
       FROM avalon_events e WHERE e.org_id = ${wake.orgId}
       AND e.wakeup_id = ${wake.wakeupId} AND e.tag = 'pulse'
       AND json_extract(e.json, '$.checkIn') IS NOT NULL
-      ${scheduleIds === undefined ? sql`` : sql`AND json_extract(e.json, '$.checkIn.scheduleId') IN ${sql.in(scheduleIds)}`}
+      AND json_extract(e.json, '$.checkIn.scheduleId') IN ${sql.in(scheduleIds)}
       -- The company's briefs only: never a check-in a teammate set up, whatever its id.
       AND (json_extract(e.json, '$.origin.personId') IS NULL
         OR ${sql.literal(ownerLevelSql("e.org_id", "json_extract(e.json, '$.origin.personId')"))})
@@ -1067,27 +1055,14 @@ const make = Effect.gen(function* () {
   // Where a page shows in a message. No title here: `placeFigures` takes it from the stored page,
   // and a `]` in one would break the line.
   const pageLine = (page: { readonly id: string }) => `![](${AVALON_FIGURE_SCHEME}${page.id})`;
-  // A schedule's text reads as a page however it was written: label lines become headings, and
-  // the seeded briefs fall back to one heading (`avalonAsPage`). The morning page's is
-  // `AvalonChatRepository.briefForm`'s.
-  const underMorningHeading = Effect.fn("AvalonReplyBridge.underMorningHeading")(function* (
-    wake: Wake,
-    text: string,
-  ) {
-    if (wake.replied || avalonIsPage(text)) return text;
-    const scheduled = scheduledTurn(wake);
-    // Beside its page the text is the takeaway, never a heading over the page. A schedule's page
-    // leads its one message, the takeaway its caption and the push's line (`avalonPageGist`).
+  // A schedule's page leads its one message, the text beside it its caption and the push's line
+  // (`avalonPageGist`).
+  const withPages = Effect.fn("AvalonReplyBridge.withPages")(function* (wake: Wake, text: string) {
+    if (wake.replied || text.includes(AVALON_FIGURE_SCHEME)) return text;
     const pages = yield* pendingPages(wake);
-    if (pages.length > 0)
-      return !text.includes(AVALON_FIGURE_SCHEME) && (yield* scheduled)
-        ? [...pages.map(pageLine), text].join("\n\n")
-        : text;
-    const brief = yield* briefIn(wake);
-    if (brief !== undefined) return avalonAsPage(text, SEEDED_BRIEFS.has(brief.scheduleId));
-    // Any other schedule's turn (a teammate's own check-in, a scheduled run) that sent text in
-    // place of its page: its labels become headings, and a single thing stays as written.
-    return (yield* scheduled) ? avalonAsPage(text, false) : text;
+    return pages.length > 0 && (yield* scheduledTurn(wake))
+      ? [...pages.map(pageLine), text].join("\n\n")
+      : text;
   });
   // A page (`avalon_visual`) this turn made in its chat.
   const postedPage = (wake: Wake) =>
@@ -1146,13 +1121,13 @@ const make = Effect.gen(function* () {
     Effect.provideService(SqlClient.SqlClient, sql),
     Effect.catchCause((cause) => Effect.logWarning("Avalon page miss not noted", { cause })),
   );
-  // The turn's page: the first text it stored in its chat, by tool or reply (`briefForm`).
-  const pageOf = Effect.fn("AvalonReplyBridge.pageOf")(function* (wake: Wake) {
+  // The check-in's message: the first text its turn stored in its chat, by tool or reply.
+  const checkInMessage = Effect.fn("AvalonReplyBridge.checkInMessage")(function* (wake: Wake) {
     const [row] = yield* sql<{ messageId: AvalonMessageId; body: string }>`SELECT
         message_id AS "messageId", body FROM avalon_messages
       WHERE org_id = ${wake.orgId} AND chat_id = ${wake.lane.chatId} AND author_kind = 'agent'
         AND posting_wakeup_id = ${wake.wakeupId} AND kind = 'text' AND body <> ''
-        AND form = 'brief' AND status = 'posted'
+        AND status = 'posted'
       ORDER BY seq LIMIT 1`;
     return wake.lastReply?.messageId === row?.messageId ? wake.lastReply : row;
   });
@@ -1187,10 +1162,10 @@ const make = Effect.gen(function* () {
           AND chat_id = ${wake.lane.chatId} AND person_id IS NOT NULL AND left_at IS NULL)`;
     return row?.count ?? 0;
   });
-  // The morning page is Avalon's, whatever a finished turn wrote (`pulse/checkIn.ts`): a turn that drew
-  // its own page was given Avalon's lines for it (`pulse.page-lines`), so nothing follows that page.
-  // Otherwise Avalon posts its quiet line when the turn wrote nothing, and its Money lines or the
-  // week's figures go on the text page, or follow it when it has no room. A failed turn posts nothing.
+  // What a finished morning or weekly check-in still owes: a turn that drew its own page was given
+  // Avalon's lines for it (`pulse.page-lines`), so nothing follows that page. Otherwise Avalon posts
+  // its quiet line when the turn wrote nothing, and its Space lines or the week's figures end the
+  // message, or follow it when it has no room. A failed turn posts nothing.
   const settlePage = Effect.fn("AvalonReplyBridge.settlePage")(
     function* (wake: Wake, finished: boolean) {
       if (!finished || wake.withheld !== null) return;
@@ -1216,20 +1191,20 @@ const make = Effect.gen(function* () {
       }
       const brief = yield* briefIn(wake, ["checkin-morning", "checkin-weekly"]);
       if (brief === undefined) return;
-      // Avalon's page carries what the company's Spaces say: only for a turn only the owner level reads.
+      // Avalon's lines carry what the company's Spaces say: only for a turn only the owner level reads.
       if (
         (yield* effectiveAudience(wake).pipe(Effect.provideService(SqlClient.SqlClient, sql))) !==
         "owner_only"
       )
         return;
-      let slot = yield* pageOf(wake);
+      let slot = yield* checkInMessage(wake);
       if (slot === undefined) {
         const waiting = yield* waitingOn(wake);
         const before = waiting.length > 0 ? 0 : yield* waitingBefore(wake);
-        const page = needsYouSection(waiting, before, REPLY_PART_CHARS - MORNING_HEADROOM);
+        const words = waitingWords(waiting, before, REPLY_PART_CHARS - MORNING_HEADROOM);
         // A morning with nothing to tell never rings, whoever writes its line.
         const quiet = yield* quietMorning(wake).pipe(Effect.orElseSucceed(() => false));
-        const result = yield* deliver(wake, `${STORED_ID.page}${wake.wakeupId}`, [page], -1, {
+        const result = yield* deliver(wake, `${STORED_ID.page}${wake.wakeupId}`, [words], -1, {
           silent: quiet ? true : undefined,
         });
         if (result._tag !== "posted") {
@@ -1241,7 +1216,7 @@ const make = Effect.gen(function* () {
         wake.answered = true;
         wake.replied = true;
       }
-      // Each morning but the figures' day, which lists them, Avalon Flow's Space brief lines go on the page.
+      // Each morning but the figures' day, which lists them, Avalon Flow's Space lines end the message.
       if (brief.figures !== 1) {
         const lines = yield* briefLinesForChat({
           orgId: wake.orgId,
@@ -1250,17 +1225,16 @@ const make = Effect.gen(function* () {
           said: slot.body,
         }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
         if (lines.length === 0) return;
-        const page = avalonPageWithLines(slot.body, AVALON_SPACES_SECTION, lines);
-        if (page.length <= REPLY_PART_CHARS) {
-          const result = yield* store(wake, slot, { body: page, lines }, -1);
+        const words = ["From your Spaces:", ...lines.map((line) => `- ${line}`)].join("\n");
+        if (slot.body.length + 2 + words.length <= REPLY_PART_CHARS) {
+          const result = yield* appendTo(wake, slot, words, -1);
           if (result._tag === "posted") return;
           if (result.reason !== "not_found") {
             wake.withheld = { ...result, auxiliary: true };
             return;
           }
         }
-        const section = avalonPageWithLines("", AVALON_SPACES_SECTION, lines);
-        const result = yield* deliver(wake, `avalon-spaces:${wake.wakeupId}`, [section], -1);
+        const result = yield* deliver(wake, `avalon-spaces:${wake.wakeupId}`, [words], -1);
         if (result._tag === "withheld") wake.withheld = { ...result, auxiliary: true };
         return;
       }
@@ -1344,7 +1318,7 @@ const make = Effect.gen(function* () {
     wake: Wake,
     text: string,
   ) {
-    const body = yield* underMorningHeading(wake, text);
+    const body = yield* withPages(wake, text);
     const bubbles = (yield* wholeReply(wake)) ? [body] : avalonReplyBubbles(body);
     return bubbles.flatMap((bubble) => fitParts(bubble, REPLY_PART_CHARS));
   });
@@ -1554,7 +1528,7 @@ const make = Effect.gen(function* () {
             wake.lane.mode === "reply" &&
             body.length <= 600 &&
             !body.includes(AVALON_FIGURE_SCHEME) &&
-            avalonPageShape(body) === "bubble" &&
+            !avalonIsStructured(body) &&
             !(yield* hasFigures(wake)) &&
             (yield* gate
               .setChoiceOutcome(
@@ -1809,7 +1783,7 @@ const make = Effect.gen(function* () {
               return yield* new AvalonReplyUpdateError({ reason: "not direct" });
             if (wake.sendReceipt !== undefined || wake.sentThrough !== undefined || wake.replied)
               return yield* new AvalonReplyUpdateError({ reason: "already sent" });
-            if (input.text.length > 600 || avalonPageShape(input.text) !== "bubble")
+            if (input.text.length > 600 || avalonIsStructured(input.text))
               return yield* new AvalonReplyUpdateError({ reason: "too long" });
             if (wake.updates.includes(words))
               return yield* new AvalonReplyUpdateError({ reason: "same" });
@@ -2593,12 +2567,11 @@ const make = Effect.gen(function* () {
       widgetId: string | null;
       attachments: string | null;
       relay: string | null;
-      body: string;
-      form: string | null;
+      messageId: AvalonMessageId;
       withdrawn: string | null;
     }>`SELECT target.author_kind AS "authorKind", target.kind, target.widget_id AS "widgetId",
         target.attachments_json AS attachments, target.relay_json AS relay,
-        target.body, target.form, target.withdrawn_json AS withdrawn
+        target.message_id AS "messageId", target.withdrawn_json AS withdrawn
       FROM avalon_reactions r
       JOIN avalon_chat_members m ON m.org_id = r.org_id AND m.chat_id = r.chat_id
         AND m.member_id = r.member_id AND m.principal_kind = 'agent' AND m.agent_id = ${wake.agentId}
@@ -2625,7 +2598,7 @@ const make = Effect.gen(function* () {
       if (target.relay !== null) return false;
       const hasAttachments =
         target.attachments !== null && target.attachments !== "" && target.attachments !== "[]";
-      return target.widgetId !== null || hasAttachments || avalonIsBrief(target.body, target.form);
+      return target.widgetId !== null || hasAttachments || avalonIsMorningNote(target.messageId);
     });
   });
 

@@ -278,7 +278,6 @@ export const morningPages = Effect.fn("AvalonPulse.morningPages")(function* (inp
         comingUp: activeComing.map((one) => one.line),
       }),
       key: shortHash(`${orgId}\0${personId}\0morning\0${day}`, 32),
-      form: "brief",
     });
     if (messageId === undefined) continue;
     yield* sql`INSERT INTO avalon_pulse_told (org_id, person_id, fact_key, event_id, sig, told_at)

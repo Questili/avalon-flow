@@ -17,7 +17,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { Option } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react";
-import { CalendarClockIcon, FolderIcon, HouseIcon, type LucideIcon, PlusIcon } from "lucide-react";
+import { BellIcon, CalendarClockIcon, FolderIcon, type LucideIcon, PlusIcon } from "lucide-react";
 
 import { type CommandPaletteActionItem, ITEM_ICON_CLASS } from "../components/CommandPalette.logic";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -40,7 +40,7 @@ const noLeadsAtom: ReturnType<typeof avalonClient.leads> = Atom.make(AsyncResult
 const MAX_DIGIT_SHORTCUT = 9;
 
 /**
- * Built-in places (Home, Files), then the company's live Spaces in the person's
+ * Built-in places (Notifications, Files), then the company's live Spaces in the person's
  * order (with shortcuts matching ⌘1..⌘9), drafts for owners, and Scheduled.
  */
 export function useAvalonPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
@@ -84,7 +84,7 @@ export function useAvalonPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
     row(
       "home",
       m(AVALON_HOME.title),
-      HouseIcon,
+      BellIcon,
       [
         "go",
         "open",

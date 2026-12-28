@@ -49,7 +49,7 @@ function Bell(target: AvalonScreenTarget) {
   const gt = useGT();
   const m = useMessages();
   const { count, news } = useAvalonHomeMark(target);
-  const name = m(AVALON_HOME.bell);
+  const name = m(AVALON_HOME.title);
   const says = count !== null ? gt`${{ count }} waiting on you` : news ? gt`New` : null;
   return (
     <Button

@@ -316,12 +316,9 @@ function AvalonCompanyLanding(props: AvalonWorkTarget) {
         above={
           starts ? (
             <div className="flex flex-col gap-4">
-              <div className="flex flex-col gap-1 px-1">
-                <h2 className="text-lg font-semibold text-foreground">{m(AVALON_HOME.start)}</h2>
-                <p className="text-pretty text-sm text-muted-foreground">
-                  {m(AVALON_HOME.startSays)}
-                </p>
-              </div>
+              <p className="px-1 text-pretty text-sm text-muted-foreground">
+                {m(AVALON_HOME.startSays)}
+              </p>
               {readyMade}
             </div>
           ) : none ? (

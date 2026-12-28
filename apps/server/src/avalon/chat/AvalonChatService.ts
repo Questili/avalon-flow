@@ -412,8 +412,6 @@ export type AvalonChatServiceShape = {
     readonly silent?: true;
     /** The time `body` names, which each reader's client puts on their own clock. */
     readonly when?: AvalonMessageWhen;
-    /** A page Avalon wrote under the reader's greeting, such as a teammate's morning page. */
-    readonly form?: "brief";
   }) => Effect.Effect<
     { readonly message: AvalonMessage; readonly waiting: AvalonWaitingItem | null },
     ServiceError
@@ -485,7 +483,6 @@ export type AvalonChatServiceShape = {
       readonly chatId: AvalonChatId;
       readonly messageId: AvalonMessageId;
       readonly body: string;
-      readonly lines?: ReadonlyArray<string>;
       /** An earlier turn's message: joined only while nothing but Avalon's lines came after it. */
       readonly onlyIfLast?: true;
     },
@@ -3913,7 +3910,6 @@ const make = Effect.gen(function* () {
         ...(input.composedIn === undefined ? {} : { composedIn: input.composedIn }),
         ...(input.silent === undefined ? {} : { silent: input.silent }),
         ...(input.when === undefined ? {} : { when: input.when }),
-        ...(input.form === undefined ? {} : { form: input.form }),
         intent: null,
         mentions: [],
         replyTo: null,

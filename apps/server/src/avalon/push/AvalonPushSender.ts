@@ -25,16 +25,14 @@ import {
   AvalonChoiceCardState,
   AvalonMessageId,
   AvalonMessageRelay,
-  avalonGreeting,
-  avalonIsBrief,
+  avalonIsMorningNote,
+  avalonIsStructured,
   avalonIsPeopleChat,
   avalonPageGist,
-  avalonPageShape,
   avalonNoticeWords,
   avalonPlainBody,
   AVALON_CODE_SPAN,
   avalonThreadLinksAsWords,
-  avalonWhenParts,
   decodeAvalonAskBlocks,
   STORED_ID,
 } from "@t3tools/contracts";
@@ -60,7 +58,6 @@ import { chatRecordId, personCanReadChat } from "../chat/memberAccess.ts";
 import { canPersonReadChoiceWidget } from "../chat/privateCards.ts";
 import { chatRefsFor, recordChatName } from "../chat/recordChat.ts";
 import { visibleToPeople } from "../chat/sharing.ts";
-import { MemoryCache } from "../memory/MemoryCache.ts";
 import { DM_NEWS, HELD_ID } from "../triggers/heldDelivery.ts";
 import { personHoldNow } from "../triggers/quietHold.ts";
 import { canHearRecord } from "../work/recordSight.ts";
@@ -288,7 +285,7 @@ const avalonPushBody = (text: string, options: { readonly quotedSpans?: boolean 
 /** What a card asks, in its own words: its message, else its question or title. */
 const avalonCardWords = (body: string, state: unknown) => {
   const said = avalonPushBody(
-    avalonPageShape(body) === "page" ? avalonPageGist(body) : avalonPlainBody(body),
+    avalonIsStructured(body) ? avalonPageGist(body) : avalonPlainBody(body),
   );
   if (said !== "") return said;
   const field = (key: string) =>
@@ -334,29 +331,28 @@ export const avalonBodyAfterKind = (
 
 /**
  * The check-in of the turn that wrote message `m`, by the turn it records, so a banner sent after
- * that turn ended still names it and Avalon's own card beside it never does.
+ * that turn ended still names it and Avalon's own card beside it never does. A turn someone also
+ * wrote to answers them instead.
  */
 const CHECK_IN_OF_MESSAGE = `(SELECT json_extract(e.json, '$.checkIn.scheduleId') FROM avalon_events e
   WHERE e.org_id = m.org_id AND e.tag = 'pulse'
     AND json_extract(e.json, '$.checkIn.scheduleId') IS NOT NULL
     AND e.wakeup_id = COALESCE(m.posting_wakeup_id, m.source_wakeup_id)
+    AND NOT EXISTS (SELECT 1 FROM avalon_events a WHERE a.org_id = e.org_id
+      AND a.wakeup_id = e.wakeup_id AND a.tag = 'chat.message')
   ORDER BY e.event_id LIMIT 1)`;
 
-/** What a brief is called on its banner: its check-in's name, else its hour's. */
-const avalonBriefKind = (checkIn: string | null, greeting: string) =>
+/** What a check-in's message is called on its banner; undefined for any other message. */
+const avalonCheckInKind = (messageId: AvalonMessageId, checkIn: string | null) =>
   checkIn === "checkin-weekly"
-    ? "Weekly brief"
-    : checkIn === "checkin-morning"
+    ? "Weekly check-in"
+    : checkIn === "checkin-morning" || (checkIn === null && avalonIsMorningNote(messageId))
       ? "Morning check-in"
       : checkIn === "checkin-evening"
         ? "Evening check-in"
         : checkIn !== null
           ? "Check-in"
-          : greeting === "Good morning"
-            ? "Morning check-in"
-            : greeting === "Good afternoon"
-              ? "Check-in"
-              : "Evening check-in";
+          : undefined;
 
 /** What a card is called on its banner: what it asks of the reader. */
 const avalonCardKind = (
@@ -525,7 +521,6 @@ const make = Effect.gen(function* () {
   const devices = yield* AvalonPushDevices;
   const presence = yield* AvalonPushPresence;
   const desktop = yield* AvalonDesktopNotices;
-  const cache = yield* MemoryCache;
   const chats = yield* AvalonChatRepository;
   const topics = yield* makeAvalonPushTopics;
   const environmentId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
@@ -657,12 +652,6 @@ const make = Effect.gen(function* () {
   const turnOf = (orgId: AvalonOrgId, wakeupId: string) =>
     turnAsks(orgId, wakeupId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
 
-  /** The hour of the owner's day, for a brief's greeting: check-ins are his. */
-  const ownerHour = Effect.fn("AvalonPushSender.ownerHour")(function* (orgId: AvalonOrgId) {
-    const zone = yield* cache.ownerTimeZone(orgId);
-    return avalonWhenParts(yield* Clock.currentTimeMillis, zone).hour;
-  });
-
   /**
    * What Avalon's own notice `messageId` opens: its card. Any other line opens the chat at itself,
    * where each record it names is a tap away.
@@ -740,7 +729,6 @@ const make = Effect.gen(function* () {
       author_member_id: string | null;
       author_name: string | null;
       body: string;
-      form: string | null;
       mentions_json: string;
       reply_author: AvalonPersonId | null;
       reply_at: string | null;
@@ -757,7 +745,7 @@ const make = Effect.gen(function* () {
       client_message_id: string | null;
     }>`
       SELECT m.chat_id, m.seq, m.author_kind, m.author_person_id, m.author_member_id, m.body,
-        m.form, m.mentions_json, m.relay_json, m.client_message_id,
+        m.mentions_json, m.relay_json, m.client_message_id,
         COALESCE(
           (SELECT display_name FROM avalon_agents a
             WHERE a.org_id = m.org_id AND a.agent_id = m.author_agent_id),
@@ -811,16 +799,13 @@ const make = Effect.gen(function* () {
     // its own (a chart, a doc) is seen in the chat and rings nobody.
     if (row === undefined || row.awaits_card === 1) return undefined;
     const relay = Option.getOrUndefined(decodeRelay(row.relay_json ?? undefined));
-    const brief = relay?.personId === undefined && avalonIsBrief(row.body, row.form);
-    const greeting = brief ? avalonGreeting(yield* ownerHour(orgId)) : undefined;
+    const checkIn = relay === undefined ? avalonCheckInKind(messageId, row.check_in) : undefined;
     const body = avalonPushBody(
       relay?.personId !== undefined
         ? avalonRelayWords(row.body)
-        : greeting !== undefined
-          ? `${greeting} · ${avalonPageGist(row.body)}`
-          : avalonPageShape(row.body) === "page"
-            ? avalonPageGist(row.body)
-            : avalonPlainBody(avalonNoticeWords(messageId, row.body)),
+        : avalonIsStructured(row.body)
+          ? avalonPageGist(row.body)
+          : avalonPlainBody(avalonNoticeWords(messageId, row.body)),
       { quotedSpans: row.author_kind === "system" },
     );
     const decided =
@@ -877,8 +862,8 @@ const make = Effect.gen(function* () {
     const kind = (answers: boolean) =>
       fromPerson
         ? undefined
-        : greeting !== undefined
-          ? avalonBriefKind(row.check_in, greeting)
+        : checkIn !== undefined
+          ? checkIn
           : decided
             ? "Decided for you"
             : row.timed === "reminder" || row.card_type === "reminder"
@@ -955,7 +940,7 @@ const make = Effect.gen(function* () {
               ? ("off_hours" as const)
               : ("away" as const)
             : undefined;
-      // A brief opens at itself; a reply whose turn left a card waiting on them, at the card.
+      // A check-in opens at itself; a reply whose turn left a card waiting on them, at the card.
       // Task chat messages always land in the task chat at the message itself.
       const card = turnCards.find((one) => one.awaiting.includes(recipient.personId));
       const target:
@@ -965,7 +950,7 @@ const make = Effect.gen(function* () {
           }
         | undefined = chat.taskChat
         ? undefined
-        : row.is_card === 1 || brief
+        : row.is_card === 1 || checkIn !== undefined
           ? { subject: { _tag: "message", messageId } as const }
           : card !== undefined
             ? { subject: { _tag: "message", messageId: card.messageId } as const }
@@ -988,7 +973,7 @@ const make = Effect.gen(function* () {
           !recipient.mentioned &&
           mode !== "urgent" &&
           !ownerTimed &&
-          !brief &&
+          checkIn === undefined &&
           !decided &&
           row.author_kind !== "system" &&
           card === undefined &&
@@ -1020,7 +1005,7 @@ const make = Effect.gen(function* () {
     const topic = trouble !== undefined ? troubleTopic(trouble.cause) : chatTopic(row.chat_id);
     const push: Push = {
       category: "kin.message",
-      channel: brief ? "kin.briefs" : "kin.messages",
+      channel: checkIn !== undefined ? "kin.briefs" : "kin.messages",
       ...titled(chat, (name) => ({
         title: avalonBannerTitle({ ...chat, name }, author, kind(answersAnyone)),
         ...(topic === chatTopic(row.chat_id)
@@ -1060,17 +1045,15 @@ const make = Effect.gen(function* () {
       seq: number;
       message_id: AvalonMessageId;
       body: string;
-      form: string | null;
       client_message_id: string | null;
       silent: number;
       author_name: string | null;
       asked: number;
       plain_asked: number;
       turn_id: string | null;
-      check_in: string | null;
     }>`SELECT w.chat_id, w.type, w.revision, json_extract(w.state_json, '$.phase') AS phase,
-        w.state_json, w.awaiting_json, m.seq, m.message_id, m.body, m.form, m.client_message_id,
-        m.silent, ${sql.literal(CHECK_IN_OF_MESSAGE)} AS check_in,
+        w.state_json, w.awaiting_json, m.seq, m.message_id, m.body, m.client_message_id,
+        m.silent,
         ${postingTurn(sql)} AS turn_id,
         (EXISTS (SELECT 1 FROM avalon_questions q WHERE q.org_id = w.org_id AND q.state = 'open'
           AND (q.widget_id = w.widget_id OR q.raise_widget_id = w.widget_id)
@@ -1097,10 +1080,6 @@ const make = Effect.gen(function* () {
     if (row === undefined) return undefined;
     if (row.type === "approval") return undefined;
     const state = Option.getOrNull(decodeState(row.state_json));
-    // A brief that carries a card opens as the brief does on its own: under its greeting.
-    const greeting = avalonIsBrief(row.body, row.form)
-      ? avalonGreeting(yield* ownerHour(orgId))
-      : undefined;
     const choice =
       row.type === "choice" ? Option.getOrUndefined(decodeChoiceCard(state)) : undefined;
     const words =
@@ -1113,7 +1092,7 @@ const make = Effect.gen(function* () {
         ? ({
             category: "kin.choice",
             body: [
-              `${greeting === undefined ? "" : `${greeting} · `}${avalonPushBody(choices.question)}`,
+              avalonPushBody(choices.question),
               ...choices.options.map(
                 (option, index) => `${index + 1} · ${option.label.replace(/\s+/g, " ")}`,
               ),
@@ -1122,10 +1101,7 @@ const make = Effect.gen(function* () {
         : row.type !== "deferral"
           ? ({
               category: "kin.message",
-              body:
-                greeting !== undefined && words !== undefined
-                  ? `${greeting} · ${words}`
-                  : (words ?? "A card is waiting on you"),
+              body: words ?? "A card is waiting on you",
             } as const)
           : row.phase === "confirmed" || row.phase === null
             ? ({ category: "kin.deferral.confirmed", body: "A deferral needs a look" } as const)
@@ -1215,8 +1191,7 @@ const make = Effect.gen(function* () {
               },
       );
     }
-    const cardKind =
-      greeting !== undefined ? avalonBriefKind(row.check_in, greeting) : avalonCardKind(row, state);
+    const cardKind = avalonCardKind(row, state);
     // A question asked again on a new card replaces the old card's notification.
     const [question] = yield* sql<{ questionId: string }>`SELECT question_id AS "questionId"
       FROM avalon_questions WHERE org_id = ${orgId} AND state = 'open'
@@ -1224,7 +1199,7 @@ const make = Effect.gen(function* () {
       ORDER BY asked_at DESC, question_id LIMIT 1`;
     return {
       ...kind,
-      channel: greeting !== undefined ? "kin.briefs" : avalonCardChannel(cardKind),
+      channel: avalonCardChannel(cardKind),
       ...titled(chat, (name) => ({
         title: avalonBannerTitle({ ...chat, name }, row.author_name, cardKind),
       })),

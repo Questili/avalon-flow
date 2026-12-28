@@ -499,8 +499,6 @@ export const AvalonMessage = Schema.Struct({
   ),
   // An agent's interactive figures (`avalon_ui`), by reference only; absent on everything else.
   ui: Schema.optional(Schema.Array(AvalonUiRef).check(Schema.isMaxLength(AVALON_MESSAGE_UI_MAX))),
-  // An agent's check-in or weekly brief, drawn as one; absent on everything else.
-  form: Schema.optional(Schema.Literal("brief")),
   // An agent's progress update during a turn whose reply still comes; absent on everything else.
   progress: Schema.optional(Schema.Literal(true)),
   // A plain avalon_ask card in its own turn's chat, not a confirmation.
@@ -1148,17 +1146,20 @@ export const AvalonWaitingItem = Schema.Struct({
   ),
 });
 export type AvalonWaitingItem = typeof AvalonWaitingItem.Type;
+/** A person's own morning message, written by the host itself (`personMorning.ts`): drawn as a message, not a notice. */
+export const avalonIsMorningNote = (messageId: string) =>
+  messageId.startsWith(STORED_ID.holderDash);
 /** The host's notices of a task or project that came to someone or changed (`assignNotices.ts`). */
 export const avalonIsMoveNotice = (messageId: string) =>
   messageId.startsWith(STORED_ID.assignDash) || messageId.startsWith(STORED_ID.taskMoveDash);
 /** Such a notice as people read it: each entry by its name. Its key stays in the body to open it by. */
 export const avalonNoticeWords = (messageId: string, body: string) =>
   avalonIsMoveNotice(messageId) ? body.replace(/^(.*?)\b[A-Z]{1,4}-\d{1,6} (?=\S)/gm, "$1") : body;
-/** A page's line for a chat row, sent with `acceptPreview` instead of the page's whole body. */
+/** A structured message's line for a chat row, sent with `acceptPreview` instead of its whole body. */
 export const AvalonChatPreview = Schema.Struct({
   /** `avalonPageGist` of the whole body. */
   gist: AvalonText,
-  /** The page is a brief, whose line reads after its greeting. */
+  /** Always false and read by nobody: installed apps refuse a preview without it. */
   brief: Schema.Boolean,
 });
 export type AvalonChatPreview = typeof AvalonChatPreview.Type;
@@ -1177,7 +1178,7 @@ export const AvalonChatSummary = Schema.Struct({
   /** A lightweight inbox row carries the rendered line in place of a history message. */
   lastLine: Schema.optional(AvalonInboxLine),
   /**
-   * With `acceptPreview`, when `lastMessage` is a page: its line, and that message then comes with
+   * With `acceptPreview`, when `lastMessage` is structured: its line, and that message then comes with
    * the gist (or a short prefix) as its body, without embeds or turn changes. Absent otherwise.
    */
   lastPreview: Schema.optional(AvalonChatPreview),
@@ -1249,7 +1250,7 @@ export const AvalonInboxGroup = Schema.Struct({
       AvalonText, // 7 the line shown in the list; with slot 10, lastPreview.gist as written
       Schema.optionalKey(Schema.NullOr(AvalonInboxGroupAuthor)), // 8 last author, see above
       Schema.optionalKey(Schema.NullOr(AvalonMemberId)), // 9 direct chats: the agent's memberId
-      Schema.optionalKey(Schema.Boolean), // 10 lastPreview.brief; present iff the row has lastPreview
+      Schema.optionalKey(Schema.Boolean), // 10 false; present iff the row has lastPreview
     ]),
   ),
   /** The members drawn in these rows' pictures, each once. Absent from older hosts. */

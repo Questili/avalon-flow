@@ -13,7 +13,7 @@ import { useAvalonRowTime } from "../state/useAvalonRowTime";
 import type { AvalonWorkTarget } from "../state/useAvalonWork";
 import { AvalonLoadFailed } from "./AvalonLoadFailed";
 import { AvalonNoticeMark } from "./AvalonNoticeMark";
-import { useAvalonOpenTarget } from "./AvalonMessagePage";
+import { useAvalonOpenTarget } from "./AvalonMessageText";
 import { AvalonWorkLoading } from "./AvalonWorkPieces";
 
 /** The name of one of Home's parts, drawn when it has more than one. */

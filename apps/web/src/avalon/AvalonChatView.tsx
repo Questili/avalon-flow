@@ -993,7 +993,7 @@ function AvalonChatFeed(props: {
     else if (row.type === "cards")
       for (const one of [row.first, ...row.cards]) messageRows.set(one.message.messageId, one);
   }
-  const jumpToMessage = (messageId: string, viewPosition: number) => {
+  const jumpToMessage = (messageId: string) => {
     landScroll.current += 1;
     const index = rows.findIndex(
       (row) =>
@@ -1004,7 +1004,11 @@ function AvalonChatFeed(props: {
     );
     if (index < 0) return;
     transition({ type: "navigated", seq: reading.current.latestSeq });
-    void listRef.current?.scrollToIndex({ index, animated: !prefersReducedMotion, viewPosition });
+    void listRef.current?.scrollToIndex({
+      index,
+      animated: !prefersReducedMotion,
+      viewPosition: 0.3,
+    });
   };
   const authorOf = (row: MessageRow) => (row.own ? gt`You` : row.authorLabel);
   const quoteOf = (messageId: AvalonMessageId | null | undefined): AvalonQuoted | null => {
@@ -1016,13 +1020,13 @@ function AvalonChatFeed(props: {
     return {
       author: target.author,
       line: target.line,
-      onOpen: () => jumpToMessage(messageId, 0.3),
+      onOpen: () => jumpToMessage(messageId),
     };
   };
   const openStep = (step: AvalonWorkTrailStep) => {
     const open = opens.get(step.key) ?? null;
     if (open === null || open.kind === "end") return null;
-    if (open.kind === "message") return () => jumpToMessage(open.messageId, 0.3);
+    if (open.kind === "message") return () => jumpToMessage(open.messageId);
     return () =>
       void router.navigate({
         to: "/avalon/$environmentId/$orgId/$chatId",
@@ -1137,7 +1141,6 @@ function AvalonChatFeed(props: {
         papers={feed.papers.get(message.widgetId ?? "")}
         environmentId={environmentId}
         viewerPersonId={props.viewer.personId}
-        firstName={props.viewer.firstName ?? null}
         heldFor={avalonHeldCardAgent(message.author, props.viewer, retired?.name ?? null)}
         readOnly={readOnly !== null}
         orgId={props.orgId}
@@ -1168,7 +1171,6 @@ function AvalonChatFeed(props: {
               }
             : null
         }
-        onJumpToStart={() => jumpToMessage(message.messageId, 0)}
         previewKey={previewKey}
         connected={connected}
         mentionNames={session.mentionNames}

@@ -123,7 +123,7 @@ export function AvalonWaitingScreen({ route }: StaticScreenProps<AvalonWaitingPa
   if (parsed.kind === "invalid") {
     return (
       <View collapsable={false} className="flex-1 bg-screen">
-        <AppBar title={m(AVALON_HOME.bell)} onBack={() => navigation.goBack()} />
+        <AppBar title={m(AVALON_HOME.title)} onBack={() => navigation.goBack()} />
         <ScreenContent surface="screen">
           <View className="flex-1 px-4 pt-4">{NO_LINK}</View>
         </ScreenContent>
@@ -373,7 +373,7 @@ function AvalonWaitingBody({
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
-        title={m(AVALON_HOME.bell)}
+        title={m(AVALON_HOME.title)}
         onBack={() => navigation.goBack()}
         {...(actions.length === 0 ? {} : { actions })}
         {...(headerMenus.length === 0 ? {} : { menus: headerMenus })}

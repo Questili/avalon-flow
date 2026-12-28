@@ -25,8 +25,8 @@ Devices & sign-in**, on the phone under **Settings → This phone**.
 ## 2. Sign in an AI account
 
 Your agents need an AI account before they can work; [Spaces](./avalon-spaces.md) don't. A new company's
-Home asks what you need to keep track of and lists the ready-made ones: **Add** puts one to use at once. Choose **Connect AI account** when you
-want your agents: on the web it stays at the top of Home until there is one, and what needs you shows
+first page asks what you need to keep track of and lists the ready-made ones: **Add** puts one to use at once. Choose **Connect AI account** when you
+want your agents: on the web it stays at the top of **Notifications** until there is one, and what needs you shows
 under it. You can also go there yourself under **Settings → AI accounts**.
 
 - **Claude:** choose **Sign in** and open the sign-in page. Sign in at Claude. It shows a one-time code.
@@ -65,7 +65,7 @@ link for you. Send it yourself; it works once, for a week, and stops working if 
 device you made it on. They open it in a browser, tap **Join your team** in the phone app, or paste it
 into the desktop app.
 
-When they join, Home tells you. A new teammate opens no Space until you choose one, so tap the notice
+When they join, **Notifications** tells you. A new teammate opens no Space until you choose one, so tap the notice
 and give them theirs under **Spaces**.
 
 | Who    | Sees                                                                                                                                                           |

@@ -220,9 +220,9 @@ vi.mock("./AvalonAskSheet", () => ({ AvalonAskSheet: nothing }));
 vi.mock("./AvalonAttachmentImage", () => ({ AvalonAttachmentImage: nothing }));
 vi.mock("./AvalonAvatar", () => ({ AvalonAvatar: nothing }));
 vi.mock("./AvalonDocRefs", () => ({ AvalonDocRefs: () => <p>doc link</p> }));
-vi.mock("./AvalonMessagePage", () => ({
+vi.mock("./AvalonMessageText", () => ({
   AvalonLinkedText: nothing,
-  AvalonMessagePage: () => <article />,
+  AvalonMessagePieces: () => <article />,
   useAvalonInlineImages: () => nothing,
   useAvalonOpenTarget: () => () => {},
 }));
@@ -604,8 +604,11 @@ describe("a long message read by VoiceOver", () => {
     return { did, run, container, names: () => spoken.actions?.map((one) => one.name) ?? [] };
   };
 
-  it("offers a page-style reply's actions from one element before its text", async () => {
-    const { did, run, names } = await draw(false, `# Site notes\n\n## North\n\n${notes}`);
+  it("offers a reply with a figure's actions from one element before its words", async () => {
+    const { did, run, names } = await draw(
+      false,
+      `${notes}\n\n\`\`\`avalon_chart\nf_test000001\n\`\`\``,
+    );
     expect(spoken.label).toMatch(/^Tech lead, agent\. \d/);
     expect(names()).toEqual(expect.arrayContaining(["react-👍", "copy", "activate"]));
     await run("react-👍");
@@ -824,8 +827,8 @@ describe("a swipe that answers a message, on the phone", () => {
 });
 
 // The owner wants agents' replies in bubbles; a redesign has dropped them before.
-describe("an agent's short reply is a bubble, its structured one a page, on the phone", () => {
-  const PAGE = "# Launch plan\n\nTwo things moved.\n\n## Proofs\n\nReady.";
+describe("an agent's reply is a bubble on the phone, short or with headings", () => {
+  const HEADED = "# Launch plan\n\nTwo things moved.\n\n## Proofs\n\nReady.";
   const agent = {
     _tag: "agent",
     agentId: "lead",
@@ -892,7 +895,6 @@ describe("an agent's short reply is a bubble, its structured one a page, on the 
     const seen = {
       // The bubble with whatever caps its width: itself while streaming, its wrapper once posted.
       bubble: fill === null ? null : `${fill.parentElement?.className} ${fill.className}`,
-      page: container.querySelector("article")?.parentElement?.className ?? null,
       named: container.textContent?.includes("Tech lead"),
     };
     await act(async () => root.unmount());
@@ -908,16 +910,13 @@ describe("an agent's short reply is a bubble, its structured one a page, on the 
     ["a group, still streaming", { direct: false, streaming: true }],
   ])("in %s", async (_where, how) => {
     const short = await draw("The proofs are ready.", how);
-    expect(short.page).toBeNull();
     expect(short.bubble).toContain("rounded-[20px]");
     expect(short.bubble).toContain("max-w-[88%]");
     expect(short.bubble?.split(" ")).not.toContain("w-full");
     // A direct chat still names nobody over a reply.
     expect(short.named).toBe(!how.direct);
 
-    const page = await draw(PAGE, how);
-    expect(page.bubble).toBeNull();
-    expect(page.page?.split(" ")).toContain("w-full");
+    expect((await draw(HEADED, how)).bubble).toBe(short.bubble);
   });
 
   it("is the bubble a person's message has", async () => {

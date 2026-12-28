@@ -40,20 +40,16 @@ const idOf = (to: AvalonMessageLinkTarget) => {
 /**
  * The buttons under an agent's reply: up to three of the links the host worked out for this
  * reader, records before chats before people, each target once, in the order the reply names them.
- * None under a person's message, a system line, a brief, or a link back to the chat it is in.
+ * None under a person's message, a system line, or a link back to the chat it is in.
  */
 export function avalonReplyButtons(
-  message: Pick<
-    AvalonMessage,
-    "author" | "kind" | "status" | "links" | "chatId" | "form" | "progress"
-  >,
+  message: Pick<AvalonMessage, "author" | "kind" | "status" | "links" | "chatId" | "progress">,
 ): ReadonlyArray<AvalonReplyButton> {
   if (
     message.progress === true ||
     message.author._tag !== "agent" ||
     message.kind !== "text" ||
-    message.status !== "posted" ||
-    message.form === "brief"
+    message.status !== "posted"
   )
     return [];
   const seen = new Set<string>();
