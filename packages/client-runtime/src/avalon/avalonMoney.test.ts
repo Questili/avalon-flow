@@ -533,4 +533,98 @@ describe("company details", () => {
     expect(tax).toEqual(["Country: New Zealand", "Tax charged: Invented levy at 15%"]);
     expect(JSON.stringify(glance(nz))).not.toMatch(/GST|IFSC/);
   });
+  it("preserves hyphens in unrestricted tax numbers and accepts single decimal-comma tax rates", () => {
+    const at = (country: string, extra: Record<string, unknown> = {}) =>
+      ({
+        ...(profile as object),
+        country,
+        taxNumber: null,
+        tax: null,
+        secondTax: null,
+        ...extra,
+      }) as never;
+
+    // BR CNPJ and US EIN keep official hyphens (and unrelated edits do not rewrite them).
+    const br = at("BR");
+    expect(
+      avalonCompanyInput("org" as never, br, {
+        ...avalonCompanyDraftOf(br),
+        taxNumber: "12.345.678/0001-95 ",
+        taxName: "ISS",
+        taxRate: "2,5",
+      }),
+    ).toEqual({
+      ok: true,
+      input: {
+        orgId: "org",
+        rev: 4,
+        taxNumber: "12.345.678/0001-95",
+        tax: { name: "ISS", rate: "2.5", pricesInclude: null },
+      },
+    });
+    const brSaved = at("BR", { taxNumber: "12.345.678/0001-95" });
+    expect(
+      avalonCompanyInput("org" as never, brSaved, {
+        ...avalonCompanyDraftOf(brSaved),
+        legalName: "Studio Ltda",
+      }),
+    ).toEqual({ ok: true, input: { orgId: "org", rev: 4, legalName: "Studio Ltda" } });
+
+    const us = at("US");
+    expect(
+      avalonCompanyInput("org" as never, us, {
+        ...avalonCompanyDraftOf(us),
+        taxNumber: "12-3456789",
+      }),
+    ).toEqual({ ok: true, input: { orgId: "org", rev: 4, taxNumber: "12-3456789" } });
+
+    // Strict primary patterns (DE, JP) and bank codes still normalize compactly.
+    const de = at("DE");
+    expect(
+      avalonCompanyInput("org" as never, de, {
+        ...avalonCompanyDraftOf(de),
+        taxNumber: "de 123-456-789",
+        taxName: "VAT",
+        taxRate: "19,5",
+      }),
+    ).toEqual({
+      ok: true,
+      input: {
+        orgId: "org",
+        rev: 4,
+        taxNumber: "DE123456789",
+        tax: { name: "VAT", rate: "19.5", pricesInclude: null },
+      },
+    });
+
+    // CA second tax keeps hyphens in secondTaxNumber and accepts comma decimals in secondTaxRate.
+    const ca = at("CA");
+    expect(
+      avalonCompanyInput("org" as never, ca, {
+        ...avalonCompanyDraftOf(ca),
+        secondTaxName: "QST",
+        secondTaxRate: "9,975",
+        secondTaxNumber: "99-123",
+      }),
+    ).toEqual({
+      ok: true,
+      input: {
+        orgId: "org",
+        rev: 4,
+        secondTax: { name: "QST", rate: "9.975", number: "99-123" },
+      },
+    });
+
+    // Mixed or repeated decimal separators are rejected.
+    for (const bad of ["1,2.3", "1.2,3", "1,2,3"]) {
+      expect(
+        avalonCompanyInput("org" as never, de, {
+          ...avalonCompanyDraftOf(de),
+          taxName: "VAT",
+          taxRate: bad,
+        }).ok,
+        bad,
+      ).toBe(false);
+    }
+  });
 });
