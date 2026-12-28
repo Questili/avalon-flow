@@ -1,7 +1,6 @@
 import { sha256Hex } from "../shortHash.ts";
 import { capText } from "../text.ts";
 // oxlint-disable effecttsgo/node-builtin-import -- path helpers beside descriptor-backed reads in containedFile.ts.
-import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
@@ -10,13 +9,8 @@ import * as Effect from "effect/Effect";
 import { withArticle } from "../article.ts";
 import {
   type AllowedRoot,
-  type AnchoredDirectory,
   type ContainedFileRefusalCode,
-  isAnchoredDirectoryStillThere,
-  openAnchoredDirectory,
-  openChildDirectory,
   readContained,
-  readFromAnchoredDirectory,
 } from "../containedFile.ts";
 import { hasPdfSignature } from "./fileSignatures.ts";
 import { officeProblem } from "./officeCheck.ts";
@@ -33,18 +27,8 @@ import { svgProblem } from "./svgCheck.ts";
  * pack is a handful of sheets. Past these, a job is almost surely wrong, and a phone pays for it.
  */
 const RETURN_CAPS = {
-  files: 20,
   fileBytes: 100 * 1024 * 1024,
-  totalBytes: 200 * 1024 * 1024,
 } as const;
-
-export type ReturnCaps = {
-  readonly files: number;
-  readonly fileBytes: number;
-  readonly totalBytes: number;
-};
-
-const OUT_DIR = "out";
 
 const MIME_TYPES = {
   pdf: "application/pdf",
@@ -80,24 +64,9 @@ export type Refused = {
   /** For the agent only: how to make it so Avalon takes it back. */
   readonly retry?: string;
 };
-export type Returned = {
-  readonly taken: ReadonlyArray<Taken>;
-  readonly refused: ReadonlyArray<Refused>;
-};
 
 const plainName = /^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,99}$/;
-// A page reaches chat only as the agent's own avalon_visual, under that turn's rules.
-const HTML_REFUSAL =
-  "an HTML page doesn't come back as a file: make a PDF or a PNG of it, or send the page itself with avalon_visual";
 const megabytes = (bytes: number) => `${Math.round(bytes / (1024 * 1024))} MB`;
-
-/** `out/<name>` or a bare `<name>`; anything with another directory, `..` or a leading `/` is not. */
-const outputName = (ref: string): string | undefined => {
-  const trimmed = ref.trim();
-  const name = trimmed.startsWith(`${OUT_DIR}/`) ? trimmed.slice(OUT_DIR.length + 1) : trimmed;
-  if (!plainName.test(name) || name.includes("..")) return undefined;
-  return name;
-};
 
 const utf8 = (bytes: Uint8Array): string | undefined => {
   if (bytes.includes(0)) return undefined;
@@ -254,148 +223,6 @@ const refusalReason = (
       return "Avalon Flow couldn't read it";
   }
 };
-
-type Read = { readonly bytes: Uint8Array } | { readonly refused: string };
-
-/** One named file, through a descriptor opened without following a link, on out/'s own device. */
-const readOne = async (anchor: AnchoredDirectory, name: string, budget: number): Promise<Read> => {
-  const result = await readFromAnchoredDirectory(anchor, name, { maxBytes: budget });
-  return result._tag === "ok"
-    ? { bytes: result.bytes }
-    : { refused: refusalReason(result.code, budget, "it isn't in out/") };
-};
-
-const NOT_PLAIN = { refused: "out/ isn't a plain folder" } as const;
-
-/**
- * The worktree's own `out/`, opened once as a directory without following a link. Its children
- * are opened relative to its descriptor (`openBeneath.ts`), so a later swap of the path can't
- * redirect them; without a descriptor backend they go by path, and `isAnchoredDirectoryStillThere`
- * catches a swap that outlasts the read.
- */
-const anchorOut = (worktree: string): Promise<AnchoredDirectory | { readonly refused: string }> =>
-  (async () => {
-    const worktreeDir = await openAnchoredDirectory(worktree);
-    if ("_tag" in worktreeDir) {
-      return worktreeDir.code === "symlink"
-        ? { refused: "the worktree isn't a plain folder" }
-        : { refused: "Avalon Flow couldn't read the worktree" };
-    }
-    try {
-      const realWorktree = await NodeFS.promises.realpath(worktree);
-      const realInfo = await NodeFS.promises.lstat(realWorktree, { bigint: true });
-      if (
-        !realInfo.isDirectory() ||
-        realInfo.isSymbolicLink() ||
-        realInfo.dev !== worktreeDir.dev ||
-        realInfo.ino !== worktreeDir.ino
-      ) {
-        return { refused: "the worktree changed while Avalon Flow read it" };
-      }
-      const opened = await openChildDirectory({ ...worktreeDir, path: realWorktree }, OUT_DIR);
-      if ("_tag" in opened)
-        return opened.code === "not_found"
-          ? { refused: "the worktree has no out/ folder" }
-          : NOT_PLAIN;
-      if (!worktreeDir.anchoredByFd && !(await isAnchoredDirectoryStillThere(worktreeDir))) {
-        await opened.handle.close().catch(() => {});
-        return { refused: "the worktree changed while Avalon Flow read it" };
-      }
-      return opened;
-    } finally {
-      await worktreeDir.handle.close().catch(() => {});
-    }
-  })().catch(() => ({ refused: "Avalon Flow couldn't read the worktree" }));
-
-/**
- * Takes the files the report named, and nothing else. Returns each one taken with its bytes and
- * hash, and each one refused with a reason in plain words for the agent and the owner.
- */
-export const takeOutputs = Effect.fn("AvalonGenDocs.takeOutputs")(function* (input: {
-  readonly worktree: string;
-  readonly named: ReadonlyArray<string>;
-  readonly caps?: ReturnCaps;
-}) {
-  const caps = input.caps ?? RETURN_CAPS;
-  const refused: Array<Refused> = [];
-  const taken: Array<Taken> = [];
-  const seen = new Set<string>();
-  const wanted: Array<{
-    readonly ref: string;
-    readonly name: string;
-    readonly extension: Extension;
-  }> = [];
-  for (const ref of input.named) {
-    const shown = capText(ref.trim(), 120);
-    const name = outputName(ref);
-    if (name === undefined) {
-      refused.push({ name: shown, reason: "it isn't a plain file name in out/" });
-      continue;
-    }
-    if (seen.has(name.toLowerCase())) continue;
-    seen.add(name.toLowerCase());
-    const extension = NodePath.extname(name).slice(1).toLowerCase();
-    if (extension === "html" || extension === "htm") {
-      refused.push({ name, reason: HTML_REFUSAL });
-      continue;
-    }
-    if (!isExtension(extension)) {
-      refused.push({
-        name,
-        reason: `.${extension || "(none)"} isn't a file type Avalon Flow takes back`,
-      });
-      continue;
-    }
-    if (wanted.length >= caps.files) {
-      refused.push({ name, reason: `a job returns at most ${caps.files} files` });
-      continue;
-    }
-    wanted.push({ ref, name, extension });
-  }
-  if (wanted.length === 0) return { taken, refused } satisfies Returned;
-  const anchor = yield* Effect.promise(() => anchorOut(input.worktree));
-  if ("refused" in anchor) {
-    for (const one of wanted) refused.push({ name: one.name, reason: anchor.refused });
-    return { taken, refused } satisfies Returned;
-  }
-  yield* Effect.addFinalizer(() => Effect.promise(() => anchor.handle.close()).pipe(Effect.ignore));
-  let total = 0;
-  for (const one of wanted) {
-    const budget = Math.min(caps.fileBytes, caps.totalBytes - total);
-    const read = yield* Effect.promise(() => readOne(anchor, one.name, budget));
-    if ("refused" in read) {
-      refused.push({
-        name: one.name,
-        reason:
-          budget < caps.fileBytes && read.refused.startsWith("it's over")
-            ? `the job's files together are over the ${megabytes(caps.totalBytes)} cap`
-            : read.refused,
-      });
-      continue;
-    }
-    const mismatch = yield* Effect.promise(() => typeMismatch(one.extension, read.bytes));
-    if (mismatch !== undefined) {
-      const retry = RETRY_HINTS[one.extension];
-      refused.push({ name: one.name, reason: mismatch, ...(retry === undefined ? {} : { retry }) });
-      continue;
-    }
-    total += read.bytes.byteLength;
-    taken.push({
-      name: one.name,
-      extension: one.extension,
-      mimeType: MIME_TYPES[one.extension],
-      bytes: read.bytes,
-      sha256: sha256Hex(read.bytes),
-      pages: one.extension === "pdf" ? pdfPages(read.bytes) : null,
-    });
-  }
-  if (!(yield* Effect.promise(() => isAnchoredDirectoryStillThere(anchor)))) {
-    for (const one of taken)
-      refused.push({ name: one.name, reason: "out/ changed while Avalon Flow read it" });
-    return { taken: [], refused } satisfies Returned;
-  }
-  return { taken, refused } satisfies Returned;
-}, Effect.scoped);
 
 export type TakeFileOptions = {
   readonly allowedRoots: ReadonlyArray<AllowedRoot>;
