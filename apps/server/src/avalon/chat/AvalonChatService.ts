@@ -4451,10 +4451,6 @@ const make = Effect.gen(function* () {
                         typing: event.typing,
                       })
                     : Option.none();
-                case "draft.updated":
-                  return event.chatId === input.chatId
-                    ? Option.some<AvalonChatStreamEvent>({ _tag: "draft", ...event.draft })
-                    : Option.none();
                 case "reaction.updated":
                   return event.chatId === input.chatId
                     ? Option.some<AvalonChatStreamEvent>({
@@ -4746,7 +4742,6 @@ const make = Effect.gen(function* () {
                 // sends a row only when it differs).
                 if (
                   event.type === "reaction.updated" ||
-                  event.type === "draft.updated" ||
                   (event.type === "message.changed" &&
                     event.message.withdrawn === undefined &&
                     event.message.status !== "deleted" &&

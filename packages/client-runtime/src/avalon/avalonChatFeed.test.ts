@@ -54,7 +54,6 @@ import {
   avalonMessageLinks,
   avalonNoteParts,
   avalonMarkReadRearms,
-  avalonRowSeq,
   avalonSeqToMarkRead,
   avalonNewLineSeq,
   avalonNextNewLineHold,
@@ -767,21 +766,12 @@ describe("rows", () => {
   });
 });
 
-describe("streaming replies", () => {
+describe("reply ordering", () => {
   const reply = (seq: number, draftId: string, body: string) =>
     agentMessage(seq, { floorRunId: "r", clientMessageId: `reply:${draftId}`, body });
-  // The fixture's clock, not a local one, so no time zone puts a gap before the message.
-  const draft = (seq: number, draftId: string, text: string) => ({
-    draftId,
-    agentId: AVALON_FIXTURE_AGENT,
-    text,
-    startedAt: agentMessage(seq).createdAt,
-  });
   const streamingAt = new Date(Date.parse(agentMessage(3).createdAt) + 60_000);
   const shape = (rows: ReadonlyArray<AvalonFeedRow>) =>
-    rows.map((row) =>
-      row.type === "message" || row.type === "draft" ? [row.key, row.showAuthor] : row.type,
-    );
+    rows.map((row) => (row.type === "message" ? [row.key, row.showAuthor] : row.type));
 
   it("shows one agent's messages from a run as grouped bubbles, not a fold", () => {
     const rows = messageRows(
@@ -816,22 +806,12 @@ describe("streaming replies", () => {
       sourceWakeupId: AvalonWakeupId.make("later-turn"),
     };
     const prior = ownMessage(1);
-    const delta = {
-      _tag: "draft" as const,
-      draftId: "tidewater",
-      agentId: AVALON_FIXTURE_AGENT,
-      offset: 0,
-      text: text.body,
-      sourceWakeupId,
-    };
-    const live = applyAvalonChatEvent(feed([prior, question, doc]), delta, text.createdAt);
-    const order = (rows: ReadonlyArray<AvalonMessage>, drafts = emptyAvalonChat.drafts) =>
-      shape(messageRows(rows, viewer, streamingAt, drafts)).map((row) =>
+    const order = (rows: ReadonlyArray<AvalonMessage>) =>
+      shape(messageRows(rows, viewer, streamingAt)).map((row) =>
         typeof row === "string" ? row : row[0],
       );
     expect([
-      order(live.messages),
-      order(live.messages, live.drafts),
+      order([prior, question, doc]),
       order([prior, question, doc, text, next, otherTurn]),
       order([
         prior,
@@ -858,7 +838,6 @@ describe("streaming replies", () => {
       ]),
     ]).toEqual([
       ["fixture-1", "m2", "m3"],
-      ["fixture-1", "reply:tidewater", "m2", "m3"],
       ["fixture-1", "reply:tidewater", "m2", "m3", "m5", "m6"],
       ["fixture-1", "reply:tidewater", "m2", "m5"],
       ["fixture-1", "m2", "m6", "reply:tidewater"],
@@ -1031,22 +1010,6 @@ describe("streaming replies", () => {
       message: changed,
     });
   });
-
-  it("keeps a draft's key and author line when its message lands, so the bubble stays put", () => {
-    const before = [ownMessage(1), reply(2, "a", "First.")];
-    const streaming = messageRows(before, viewer, streamingAt, [draft(3, "b", "Sec")]);
-    const landed = messageRows([...before, reply(3, "b", "Second.")], viewer);
-    expect(shape(streaming)).toEqual(shape(landed));
-    expect(streaming[2]).toMatchObject({ type: "draft", authorLabel: "Tech lead" });
-    expect(avalonRowSeq(streaming[2]!)).toBe(0);
-    // The first reply of a turn carries the author line while streaming and after.
-    expect(shape(messageRows([ownMessage(1)], viewer, streamingAt, [draft(2, "a", "Fi")]))).toEqual(
-      [
-        ["fixture-1", false],
-        ["reply:a", true],
-      ],
-    );
-  });
 });
 
 describe("progress updates", () => {
@@ -1069,7 +1032,7 @@ describe("progress updates", () => {
   const first = update(2, "Reading the bank feed and November's invoices first.");
   const second = update(4, "Found 3 mismatches; checking which are timing.");
   const keys = (messages: ReadonlyArray<AvalonMessage>, clearUpdates: boolean) =>
-    messageRows(messages, viewer, undefined, [], clearUpdates).map((row) => row.key);
+    messageRows(messages, viewer, undefined, clearUpdates).map((row) => row.key);
 
   // Viewers get the keys stripped (`messageForViewer`), so both shapes must draw alike.
   it.each([

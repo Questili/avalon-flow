@@ -493,7 +493,6 @@ it.effect("a teammate joining while the lead writes sees none of its text", () =
       ask: "Plan the launch",
     });
     const hub = Context.get(services, AvalonChatHub);
-    const presence = Context.get(services, AvalonPresence);
     const mate = {
       _tag: "person",
       orgId: owner.orgId,
@@ -529,7 +528,6 @@ it.effect("a teammate joining while the lead writes sees none of its text", () =
     const plan = `Invented private plan: ${"step after step, ".repeat(10)}`;
     yield* Queue.offer(fake.live, streaming(plan));
     yield* Fiber.join(writing);
-    assert.deepStrictEqual((yield* presence.snapshot(owner.orgId, chatId)).drafts, []);
     const groups = Context.get(services, AvalonGroups);
     yield* groups.addMember([owner], {
       chatId,
@@ -545,13 +543,11 @@ it.effect("a teammate joining while the lead writes sees none of its text", () =
       itemEvent({ ...tool("t", 2, "mcp__avalon__avalon_defer", runId), status: "running" }),
     );
     yield* Fiber.join(labelled);
-    assert.deepStrictEqual((yield* presence.snapshot(owner.orgId, chatId)).drafts, []);
     fake.items = [text("a", 1, plan, runId)];
     yield* complete;
     yield* chats.send(owner, { chatId, body: "Sentinel", clientMessageId: "sentinel" });
-    assert.isFalse((yield* Fiber.join(everything)).some((event) => event.type === "draft.updated"));
+    yield* Fiber.join(everything);
     const received = yield* Fiber.join(toMate);
-    assert.isFalse(received.some((event) => event.type === "draft.updated"));
     assert.isFalse(
       received.some(
         (event) => event.type === "message.posted" && event.message.author._tag === "agent",
@@ -808,7 +804,6 @@ it.effect(
         clientMessageId: "sentinel",
       });
       const received = yield* Fiber.join(toPat);
-      assert.isFalse(received.some((event) => event.type === "draft.updated"));
       assert.isFalse(
         received.some(
           (event) => event.type === "message.posted" && event.message.author._tag === "agent",

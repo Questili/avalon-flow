@@ -3,11 +3,9 @@ import {
   type AvalonChartCardState,
   type AvalonMessage,
   type AvalonMessageLink,
-  STORED_ID,
 } from "@t3tools/contracts";
 
 import {
-  avalonDraftMarkdown,
   avalonLinkedMarkdown,
   avalonLinkTitle,
   avalonLinkOf,
@@ -91,14 +89,6 @@ describe("a message's figures", () => {
     expect(avalonMessageGistMarkdown(said(FIGURED, { embeds: FIGURES }))).toBe(
       "Two tasks are late and INV-1 is 12 days overdue.",
     );
-  });
-
-  it("shows a figure still being written as its title", () => {
-    expect(
-      avalonDraftMarkdown(
-        `Late.\n\n![This week](${STORED_ID.figure}f_aaaaaaaaaa)\n![x](https://a.example/x.png)`,
-      ),
-    ).toBe("Late.\n\n*Figure: This week*\n![x](https://a.example/x.png)");
   });
 });
 

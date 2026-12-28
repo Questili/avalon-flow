@@ -42,12 +42,7 @@ import {
   type AvalonChatState,
 } from "./avalonInboxModel.ts";
 import { avalonLinkLabel, avalonSafeWebUrl } from "./avalonLinks.ts";
-import {
-  avalonAskTurnKey,
-  avalonPostedReplyWakeup,
-  avalonReplyKey,
-  type AvalonHeldDraft,
-} from "./avalonLive.ts";
+import { avalonAskTurnKey, avalonPostedReplyWakeup } from "./avalonLive.ts";
 import { avalonEvenTables } from "./avalonEvenTables.ts";
 import { avalonDatesAsRead } from "./avalonReadDates.ts";
 import { avalonSentences } from "./avalonScreenState.ts";
@@ -256,15 +251,6 @@ export type AvalonFeedRow =
       readonly type: "footer";
       readonly key: string;
       readonly message: AvalonMessage;
-    }
-  /** A reply still streaming. Its key is its durable message's, so the bubble stays in place. */
-  | {
-      readonly type: "draft";
-      readonly key: string;
-      readonly draft: AvalonHeldDraft;
-      readonly authorLabel: string;
-      readonly showAuthor: boolean;
-      readonly continues: boolean;
     }
   | {
       readonly type: "system";
@@ -494,17 +480,9 @@ const isAgentHandoff = (message: AvalonMessage) =>
   message.relay?.personId === undefined &&
   handoffPrefixes.some((prefix) => message.messageId.startsWith(prefix));
 
-type FeedEntry = AvalonMessage | AvalonHeldDraft;
-
-function sameCardTurn(card: AvalonMessage, entry: FeedEntry) {
+function sameCardTurn(card: AvalonMessage, entry: AvalonMessage) {
   if (entry.sourceWakeupId === undefined || entry.sourceWakeupId !== card.sourceWakeupId)
     return false;
-  if ("draftId" in entry)
-    return (
-      card.author._tag === "agent" &&
-      card.author.agentId === entry.agentId &&
-      card.floorRunId === null
-    );
   return (
     entry.kind === "text" &&
     entry.status === "posted" &&
@@ -514,7 +492,6 @@ function sameCardTurn(card: AvalonMessage, entry: FeedEntry) {
     entry.author.threadId === card.author.threadId &&
     entry.orgId === card.orgId &&
     entry.chatId === card.chatId &&
-    // A card Avalon posts for the turn spends no floor run, as while its reply is still a draft.
     (entry.floorRunId === card.floorRunId || card.floorRunId === null) &&
     entry.relay === undefined
   );
@@ -533,20 +510,14 @@ function isStandaloneCard(message: AvalonMessage) {
 }
 
 // Move only card-only rows, and never across another turn. Keep each card in its original order.
-function replyBeforeCards(
-  messages: ReadonlyArray<AvalonMessage>,
-  drafts: ReadonlyArray<AvalonHeldDraft>,
-) {
-  const entries: ReadonlyArray<FeedEntry> =
-    drafts.length === 0 ? messages : [...messages, ...drafts];
-  const ordered: FeedEntry[] = [];
+function replyBeforeCards(messages: ReadonlyArray<AvalonMessage>) {
+  const ordered: AvalonMessage[] = [];
   let cards: AvalonMessage[] = [];
-  for (const entry of entries) {
-    const draft = "draftId" in entry;
-    const card = !draft && isStandaloneCard(entry);
+  for (const entry of messages) {
+    const card = isStandaloneCard(entry);
     if (
       cards.length > 0 &&
-      (!sameCardTurn(cards[0]!, entry) || (!draft && !card && entry.body.trim() === ""))
+      (!sameCardTurn(cards[0]!, entry) || (!card && entry.body.trim() === ""))
     ) {
       ordered.push(...cards);
       cards = [];
@@ -559,16 +530,15 @@ function replyBeforeCards(
 }
 
 // An unrelated row can break the ordinary grouping; only these asks still belong below their words.
-function placeDeferredAsks(entries: ReadonlyArray<FeedEntry>): ReadonlyArray<FeedEntry> {
+function placeDeferredAsks(entries: ReadonlyArray<AvalonMessage>): ReadonlyArray<AvalonMessage> {
   const asks: Array<{ entry: AvalonMessage; index: number }> = [];
   for (const [index, entry] of entries.entries()) {
-    if (!("draftId" in entry) && entry.ordinaryTurnAsk === true && isStandaloneCard(entry))
-      asks.push({ entry, index });
+    if (entry.ordinaryTurnAsk === true && isStandaloneCard(entry)) asks.push({ entry, index });
   }
   if (asks.length === 0) return entries;
   const lastReply = new Map<string, number>();
   for (const [index, entry] of entries.entries()) {
-    if ("draftId" in entry || avalonPostedReplyWakeup(entry) === undefined) continue;
+    if (avalonPostedReplyWakeup(entry) === undefined) continue;
     const turn = avalonAskTurnKey(entry);
     if (turn !== null) lastReply.set(turn, index);
   }
@@ -736,12 +706,11 @@ function repliedTurns(messages: ReadonlyArray<AvalonMessage>) {
   return turns;
 }
 
-/** A chat's rows: messages, held drafts, notices and time dividers, in reading order. */
+/** A chat's rows: messages, notices and time dividers, in reading order. */
 export function buildAvalonFeedRows(
   messages: ReadonlyArray<AvalonMessage>,
   viewer: AvalonFeedViewer,
   now: Date = avalonNow(),
-  drafts: ReadonlyArray<AvalonHeldDraft> = [],
   /** The host's `clearUpdates`: a turn's progress updates go once its reply is posted. */
   clearUpdates = false,
 ): ReadonlyArray<AvalonFeedRow> {
@@ -772,7 +741,7 @@ export function buildAvalonFeedRows(
         message.kind !== "widget_action",
     )
     .map((message) => avalonMessageOnMyClock(message));
-  const ordered = replyBeforeCards(visible, drafts);
+  const ordered = replyBeforeCards(visible);
   const rows: AvalonFeedRow[] = [];
   let previousAuthor: string | null = null;
   let previousDay: string | null = null;
@@ -881,35 +850,7 @@ export function buildAvalonFeedRows(
     previousAuthor = author;
   };
 
-  const pushDraft = (draft: AvalonHeldDraft) => {
-    const day = avalonLocalDayKey(draft.startedAt);
-    const gap = gapBefore(previousAt, draft.startedAt);
-    previousAt = draft.startedAt;
-    if (day !== previousDay || gap) {
-      rows.push({
-        type: "day",
-        key: day === previousDay ? `time:${avalonReplyKey(draft.draftId)}` : `day:${day}`,
-        label: avalonTimeDividerLabel(draft.startedAt, now),
-      });
-      previousDay = day;
-      previousAuthor = null;
-    }
-    const author = `agent:${draft.agentId}`;
-    rows.push({
-      type: "draft",
-      key: avalonReplyKey(draft.draftId),
-      draft,
-      authorLabel: viewer.agentNames.get(draft.agentId) ?? "Agent",
-      showAuthor: previousAuthor !== author,
-      continues: previousAuthor === author,
-    });
-    previousAuthor = author;
-  };
-
-  for (const entry of ordered) {
-    if ("draftId" in entry) pushDraft(entry);
-    else pushMessage(entry);
-  }
+  for (const entry of ordered) pushMessage(entry);
   return placeReplyFooters(
     superseded.size === 0 ? rows : rows.filter((_, index) => !superseded.has(index)),
   );
@@ -1285,7 +1226,6 @@ export function avalonRowSeq(row: AvalonFeedRow): number {
     case "relay":
       return row.message.seq;
     case "day":
-    case "draft":
     case "footer":
       return 0;
   }

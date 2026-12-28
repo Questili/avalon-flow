@@ -147,12 +147,19 @@ it.effect("reads a screen's membership once for the events waiting, never for ot
       },
     });
     const chatOnly = yield* hub.subscribeForViewer(viewer, chatId);
-    const draft = (offset: number): Hub.AvalonChatHubEvent => ({
-      type: "draft.updated",
+    const presence = (n: number): Hub.AvalonChatHubEvent => ({
+      type: "presence.updated",
       orgId,
       chatId,
-      draft: { draftId: "draft", agentId: AvalonAgentId.make("lead"), offset, text: "Half" },
-      wakeupId: AvalonWakeupId.make("wake"),
+      agentId: AvalonAgentId.make("lead"),
+      presence: {
+        agentId: AvalonAgentId.make("lead"),
+        wakeupId: AvalonWakeupId.make("wake"),
+        state: "working",
+        label: `Step ${n}`,
+        startedAt: "1970-01-01T00:00:00.000Z",
+        since: "1970-01-01T00:00:00.000Z",
+      },
     });
     for (let offset = 0; offset < 50; offset += 1) {
       yield* hub.publish({
@@ -162,17 +169,17 @@ it.effect("reads a screen's membership once for the events waiting, never for ot
         memberId,
         seq: offset,
       });
-      yield* hub.publish(draft(offset));
+      yield* hub.publish(presence(offset));
     }
     const heard = yield* Stream.runCollect(chatOnly.pipe(Stream.take(50))).pipe(
       Effect.withTracer(tracer),
     );
     assert.deepStrictEqual(
       heard,
-      Array.from({ length: 50 }, (_, offset) => draft(offset)),
+      Array.from({ length: 50 }, (_, offset) => presence(offset)),
     );
-    // The membership and the wake-up's abort, each once for the waiting batch.
-    assert.strictEqual(statements, 2);
+    // The membership check runs once for the waiting batch.
+    assert.strictEqual(statements, 1);
   }).pipe(Effect.provide(layer)),
 );
 

@@ -26,7 +26,6 @@ import { AvalonFilePreviewHost } from "./AvalonFilePreview";
 import { AvalonMarkdown } from "./AvalonMarkdown";
 import { avalonOutbox } from "./avalonOutbox";
 import {
-  AvalonDraftRow,
   AvalonMessageRow,
   AvalonPendingRow,
   AvalonRelayRow,
@@ -732,7 +731,7 @@ describe("an agent's reply is a bubble, short or with headings", () => {
     threadId: ThreadId.make("thread-lead"),
   } as const;
   const names = new Map([[agent.agentId, "Tech lead"]]);
-  const drawn = (direct: boolean, body: string, streaming = false) => {
+  const drawn = (direct: boolean, body: string) => {
     const message: AvalonMessage = {
       ...makeAvalonFixtureMessages(1)[0]!,
       messageId: AvalonMessageId.make("avalon-lead-look"),
@@ -747,36 +746,18 @@ describe("an agent's reply is a bubble, short or with headings", () => {
     if (row?.type !== "message") throw new Error("no message row");
     const where = { direct, environmentId: EnvironmentId.make("env-1"), orgId: "ambermill" };
     return render(
-      streaming ? (
-        <AvalonDraftRow
-          {...where}
-          row={{
-            type: "draft",
-            key: "draft-look",
-            draft: {
-              draftId: "draft-look",
-              agentId: agent.agentId,
-              text: body,
-            } as never,
-            continues: false,
-            showAuthor: true,
-            authorLabel: "Tech lead",
-          }}
-        />
-      ) : (
-        <AvalonMessageRow
-          {...where}
-          row={row}
-          head={null}
-          widget={undefined}
-          viewerPersonId={zoya}
-          heldFor={null}
-          reactions={[]}
-          onReact={null}
-          previewKey="look"
-          connected
-        />
-      ),
+      <AvalonMessageRow
+        {...where}
+        row={row}
+        head={null}
+        widget={undefined}
+        viewerPersonId={zoya}
+        heldFor={null}
+        reactions={[]}
+        onReact={null}
+        previewKey="look"
+        connected
+      />,
     );
   };
   const look = () => {
@@ -797,28 +778,21 @@ describe("an agent's reply is a bubble, short or with headings", () => {
   const HEADED = "# Launch plan\n\nTwo things moved.\n\n## Proofs\n\nReady.\n\n## Print\n\nFriday.";
 
   it.each([
-    ["a direct chat", true, false],
-    ["a group", false, false],
-    ["a direct chat, still streaming", true, true],
-    ["a group, still streaming", false, true],
-  ] as const)("in %s", async (_where, direct, streaming) => {
+    ["a direct chat", true],
+    ["a group", false],
+  ] as const)("in %s", async (_where, direct) => {
     {
-      await using _short = await drawn(direct, SHORT, streaming);
+      await using _short = await drawn(direct, SHORT);
       await expect.element(page.getByText(SHORT)).toBeVisible();
       expect(look()).toMatchObject({ filled: true, rounded: true });
       expect(look().share).toBeLessThan(0.7);
-      // A direct chat still names nobody over a reply.
-      if (streaming)
-        expect(page.getByText("Tech lead", { exact: true }).elements()).toHaveLength(
-          direct ? 0 : 1,
-        );
     }
     {
-      await using _wraps = await drawn(direct, WRAPS, streaming);
+      await using _wraps = await drawn(direct, WRAPS);
       await expect.element(page.getByRole("article")).toBeVisible();
       expect(look().share).toBeLessThanOrEqual(0.86);
     }
-    await using _headed = await drawn(direct, HEADED, streaming);
+    await using _headed = await drawn(direct, HEADED);
     await expect.element(page.getByRole("heading", { name: "Proofs" })).toBeVisible();
     expect(look()).toMatchObject({ filled: true, rounded: true });
     expect(look().share).toBeLessThanOrEqual(0.86);

@@ -4129,7 +4129,6 @@ describe("AvalonChatService", () => {
       Effect.gen(function* () {
         const { repo, service, person, agent, chat } = yield* seed();
         const sql = yield* SqlClient.SqlClient;
-        const presence = yield* Presence.AvalonPresence;
         const [turn] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
           FROM avalon_wakeups WHERE org_id = ${person.orgId} AND status = 'running'`;
         const photo = yield* service.send(person, {
@@ -4182,14 +4181,6 @@ describe("AvalonChatService", () => {
         yield* sql`INSERT INTO avalon_memory_heads (org_id, branch, head) VALUES (${person.orgId}, 'main', 'head')`;
         yield* sql`INSERT INTO avalon_scheduled_tasks (org_id, item_id, chat_id, state, paused, recorded_at, updated_at)
           VALUES (${person.orgId}, 'weekly-digest', ${chat.chatId}, 'active', 0, ${timestamp}, 0)`;
-        // The lead is mid-reply to the owner's first message, its draft already on screen.
-        yield* presence.draft(person.orgId, chat.chatId, {
-          draftId: "draft",
-          agentId,
-          wakeupId: AvalonWakeupId.make(turn!.wakeupId),
-          text: "Half a reply",
-        });
-        assert.lengthOf((yield* presence.snapshot(person.orgId, chat.chatId)).drafts, 1);
         const before = yield* avalonRowCounts;
         const held = yield* repo.getChat(chat);
         assert.isTrue(Option.isSome(held));
@@ -4298,7 +4289,6 @@ describe("AvalonChatService", () => {
             WHERE w.org_id = ${person.orgId} AND w.wakeup_id = ${turn!.wakeupId}`,
           [{ aborted: 1, state: "expired" }],
         );
-        assert.deepStrictEqual((yield* presence.snapshot(person.orgId, chat.chatId)).drafts, []);
         // Seqs keep counting, and a worker still running gets its card back when it next reports.
         const next = yield* service.send(person, {
           chatId: chat.chatId,

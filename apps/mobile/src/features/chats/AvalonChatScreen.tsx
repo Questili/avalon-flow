@@ -153,7 +153,6 @@ import { AvalonDocHandoff } from "./components/AvalonDocHandoff";
 import { AvalonPresenceLines, useAvalonPresenceNow } from "./components/AvalonPresenceLine";
 import {
   AvalonDayLine,
-  AvalonDraftBubble,
   AvalonMessageBubble,
   AvalonEditedMessage,
   AvalonReplyFooter,
@@ -553,7 +552,6 @@ function AvalonLiveChat(props: {
           (group ? (session.group?.canStopAgents ?? ownerLevel) : ownerLevel)
         }
         workingChats={workingChats}
-        draftText={quiet.draftText}
         readHistory={
           state._tag === "ready" && state.connected
             ? (input) => avalonClient.readHistoryPage(state.environmentId, input)
@@ -640,7 +638,6 @@ type ReadHistory = (
 ) => Promise<Exit.Exit<AvalonChatHistoryResult, unknown>>;
 
 type MarkRead = (seq: number) => Promise<boolean>;
-type AvalonDraftText = (draftId: string) => Atom.Atom<string | null>;
 /** True once stopped, false when it failed, or the host's refusal. */
 type StopLead = (wakeupId: string, again: boolean) => Promise<boolean | AvalonStopRefused>;
 /** A group's Stop all: its agents, and those still waiting to answer, in one call. */
@@ -834,8 +831,6 @@ function AvalonChatPage(props: {
   readonly workingChats?: ReadonlyArray<string>;
   /** A task chat's task, from the inbox until the chat's own stream says more. */
   readonly task?: AvalonChatTaskRef | null;
-  /** One streaming draft's live text, read by its own row; unset where the chat carries it. */
-  readonly draftText?: AvalonDraftText;
 }) {
   const navigation = useNavigation();
   const lead = props.lead ?? null;
@@ -935,7 +930,6 @@ function AvalonChatPage(props: {
             workingChats={props.workingChats ?? NO_CHATS}
             taskState={props.task?.state ?? null}
             recordRef={props.recordRef ?? null}
-            draftText={props.draftText ?? null}
           />
         ) : (
           <AvalonChatStateView
@@ -1210,7 +1204,6 @@ function AvalonChatFeed(props: {
   /** A task chat's task state; its pin reads the rest itself, so its changes skip the list. */
   readonly taskState: AvalonRecordState | null;
   readonly recordRef: AvalonChatRecordRef | null;
-  readonly draftText: AvalonDraftText | null;
 }) {
   const gt = useGT();
   const taskWords = useAvalonTaskDiscussWords();
@@ -2187,16 +2180,6 @@ function AvalonChatFeed(props: {
       }
       case "day":
         return <AvalonDayLine row={item} />;
-      case "draft":
-        return (
-          <AvalonDraftBubble
-            row={item}
-            markdownStyle={markdownStyle}
-            onLinkPress={onLinkPress}
-            direct={props.direct}
-            draftTextAtom={props.draftText?.(item.draft.draftId)}
-          />
-        );
     }
   };
 
@@ -2442,10 +2425,9 @@ function AvalonChatFeed(props: {
         onLayout={(event) => setListHeight(event.nativeEvent.layout.height)}
         data={rows}
         keyExtractor={(row) => row.key}
-        // A draft recycles into the agent bubble its message will take.
         // A recycled WebView would load another row's page, so frames get a type of their own.
         getItemType={(row) => {
-          if (row.type !== "message") return row.type === "draft" ? "other" : row.type;
+          if (row.type !== "message") return row.type;
           if (row.own) return "own";
           const { embeds, ui, widgetId } = row.message;
           if (embeds?.some((embed) => embed._tag === "visual")) return "page-visual";

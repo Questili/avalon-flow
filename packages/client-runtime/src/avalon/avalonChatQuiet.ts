@@ -8,7 +8,6 @@ import * as Option from "effect/Option";
 import { Atom, AsyncResult } from "effect/reactivity";
 
 import type { AvalonChatState, AvalonInboxState } from "./avalonInboxModel.ts";
-import type { AvalonHeldDraft } from "./avalonLive.ts";
 import type { AvalonSynced } from "./avalonStreams.ts";
 
 type ChatResult = AsyncResult.AsyncResult<AvalonSynced<AvalonChatState>, unknown> | null;
@@ -31,38 +30,12 @@ export interface AvalonChatInboxSlice {
 // feed depends on them, so these keys never wake the message list.
 const PEER_KEYS: ReadonlySet<string> = new Set(["typing", "seen"]);
 
-/** Same active drafts in the same order and metadata; streaming `text` deltas stay out of the feed. */
-function sameDraftStructure(
-  a: ReadonlyArray<AvalonHeldDraft>,
-  b: ReadonlyArray<AvalonHeldDraft>,
-): boolean {
-  if (a === b) return true;
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    const x = a[i]!;
-    const y = b[i]!;
-    if (
-      x !== y &&
-      (x.draftId !== y.draftId ||
-        x.sourceWakeupId !== y.sourceWakeupId ||
-        x.agentId !== y.agentId ||
-        x.startedAt !== y.startedAt)
-    )
-      return false;
-  }
-  return true;
-}
-
-/** The same chat state apart from who is typing, who has read, and streaming draft text. */
+/** The same chat state apart from who is typing and who has read. */
 function avalonChatSameApartFromPeers(a: AvalonChatState, b: AvalonChatState): boolean {
   if (a === b) return true;
   const record = (state: AvalonChatState) => state as unknown as Readonly<Record<string, unknown>>;
   for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
     if (PEER_KEYS.has(key)) continue;
-    if (key === "drafts") {
-      if (!sameDraftStructure(a.drafts, b.drafts)) return false;
-      continue;
-    }
     if (record(a)[key] !== record(b)[key]) return false;
   }
   return true;
@@ -88,13 +61,6 @@ const peersOf = (result: ChatResult): AvalonChatPeers | null =>
 
 const samePeers = (a: AvalonChatPeers | null, b: AvalonChatPeers | null) =>
   a === b || (a !== null && b !== null && a.typing === b.typing && a.seen === b.seen);
-
-const draftTextOf = (result: ChatResult, draftId: string): string | null =>
-  result === null
-    ? null
-    : (Option.getOrNull(AsyncResult.value(result))?.value.drafts.find(
-        (draft) => draft.draftId === draftId,
-      )?.text ?? null);
 
 const sameTask = (a: AvalonChatTaskRef | undefined, b: AvalonChatTaskRef | undefined): boolean =>
   a === b ||
@@ -122,16 +88,12 @@ export const avalonChatTask = Atom.family((source: Atom.Atom<ChatResult>) =>
 );
 
 /**
- * A chat atom split in three: `feed` ignores typing, reads, and streaming draft text so the
- * message list never redraws for them; `peers` tracks typing and reads; `draftText` tracks one
- * draft's live text so only that draft bubble updates on each token delta.
+ * A chat atom split in two: `feed` ignores typing and reads so the
+ * message list never redraws for them; `peers` tracks typing and reads.
  */
 export const avalonChatQuiet = Atom.family((source: Atom.Atom<ChatResult>) => ({
   feed: Atom.make((get) => get(source)).pipe(Atom.withEquality(avalonChatFeedSame)),
   peers: Atom.make((get) => peersOf(get(source))).pipe(Atom.withEquality(samePeers)),
-  draftText: Atom.family((draftId: string) =>
-    Atom.make((get) => draftTextOf(get(source), draftId)),
-  ),
 }));
 
 const EMPTY_INBOX_SLICE: AvalonChatInboxSlice = {

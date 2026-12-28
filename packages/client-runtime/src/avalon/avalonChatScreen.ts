@@ -353,7 +353,6 @@ function avalonChatRowSeq(row: AvalonChatRow): number {
         ...row.cards.map((card) => card.message.seq),
       );
     case "day":
-    case "draft":
     case "footer":
     case "pending":
       return 0;
@@ -419,7 +418,6 @@ export function avalonChatFeedRows(input: AvalonChatFeedInput) {
     ),
     input.viewer,
     input.dayStart,
-    live.drafts,
     live.clearUpdates,
   );
   const display = avalonFeedDisplay({

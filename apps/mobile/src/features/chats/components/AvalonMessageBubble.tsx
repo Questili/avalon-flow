@@ -16,7 +16,6 @@ import {
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
-import { Atom } from "effect/reactivity";
 import {
   AccessibilityInfo,
   Platform,
@@ -39,7 +38,6 @@ import { cn } from "../../../lib/cn";
 import { copyTextWithHaptic, tryCopyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import {
   SelectableMarkdownText,
-  type MarkdownImageRenderer,
   type NativeMarkdownTextStyle,
 } from "../../../native/SelectableMarkdownText";
 import {
@@ -47,7 +45,6 @@ import {
   avalonChangedAfterReading,
   avalonChangedMark,
   avalonImageSource,
-  avalonImageText,
   avalonIsRawDiagnosticNoise,
   avalonFoldedWords,
   avalonMessageLabel,
@@ -59,7 +56,6 @@ import {
   AVALON_CHAT_COPY,
 } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import {
-  AVALON_UNSENT_OUTSIDE_MEDIA,
   avalonLinkHostsShown,
   avalonMessageOutsideMedia,
 } from "@t3tools/client-runtime/avalon/avalonOutsideMedia";
@@ -82,7 +78,6 @@ import {
   type AvalonReactionChip,
 } from "@t3tools/client-runtime/avalon/avalonReactions";
 import {
-  avalonAgentAvatar,
   avalonSentences,
   type AvalonAvatarView,
   avalonTableWiderThan,
@@ -103,10 +98,7 @@ import {
   avalonAskInPlace,
   avalonAskRefStatus,
 } from "@t3tools/client-runtime/avalon/avalonAskBlocks";
-import {
-  avalonDraftMarkdown,
-  avalonMessageCopyText,
-} from "@t3tools/client-runtime/avalon/avalonMessageText";
+import { avalonMessageCopyText } from "@t3tools/client-runtime/avalon/avalonMessageText";
 import { avalonMessagePieces } from "@t3tools/client-runtime/avalon/avalonDocs";
 import { avalonNoticeParts } from "@t3tools/client-runtime/avalon/avalonNotice";
 import { AVALON_VISUAL_CARD_TYPE } from "@t3tools/shared/avalonVisual";
@@ -143,7 +135,6 @@ import {
 type MessageRow = Extract<AvalonFeedRow, { readonly type: "message" }>;
 type SystemRow = Extract<AvalonFeedRow, { readonly type: "system" }>;
 type DayRow = Extract<AvalonFeedRow, { readonly type: "day" }>;
-type DraftRow = Extract<AvalonFeedRow, { readonly type: "draft" }>;
 type RelayRow = Extract<AvalonFeedRow, { readonly type: "relay" }>;
 
 const timeFormat = avalonWhenFormat("time");
@@ -165,12 +156,6 @@ const avalonFigureCard = (widget: AvalonWidget | undefined) =>
 
 // Tight inside one author's run, a clear step between authors.
 const rowSpacing = (continues: boolean) => (continues ? "pt-0.5" : "pt-3");
-
-const renderImageAsText: MarkdownImageRenderer = (image) => (
-  <Text textRole="body" className="italic text-foreground-muted">
-    {avalonImageText(image)}
-  </Text>
-);
 
 /** The message a reply answers, quoted above it; tapping it brings that message into view. */
 export interface AvalonQuoted {
@@ -1012,72 +997,6 @@ function AvalonFramesInView(props: { readonly children: ReactNode }) {
   useEffect(() => frames.dispose, [frames]);
   useViewabilityAmount(frames.onToken);
   return <AvalonVisualInView value={inView}>{props.children}</AvalonVisualInView>;
-}
-
-/** A reply still being written: its outside pictures wait until the server has decided them. */
-export function AvalonDraftBubble(props: Parameters<typeof AvalonDraftBubbleBody>[0]) {
-  return (
-    <AvalonOutsideMediaPlaceContext
-      value={{ place: AVALON_UNSENT_OUTSIDE_MEDIA, environmentId: null }}
-    >
-      <AvalonDraftBubbleBody {...props} />
-    </AvalonOutsideMediaPlaceContext>
-  );
-}
-
-const noDraftTextAtom = Atom.make<string | null>(null);
-
-function AvalonDraftBubbleBody(props: {
-  readonly row: DraftRow;
-  readonly markdownStyle: NativeMarkdownTextStyle;
-  readonly onLinkPress: (href: string) => void;
-  readonly direct: boolean | undefined;
-  /** The draft's live text, so each token draws this row alone; the row's own text without it. */
-  readonly draftTextAtom?: Atom.Atom<string | null>;
-}) {
-  const { row } = props;
-  const liveText = useAtomValue(props.draftTextAtom ?? noDraftTextAtom);
-  const [lastLive, setLastLive] = useState<{
-    readonly draftId: string;
-    readonly text: string;
-  } | null>(null);
-  if (
-    props.draftTextAtom !== undefined &&
-    liveText !== null &&
-    (lastLive?.draftId !== row.draft.draftId || lastLive.text !== liveText)
-  ) {
-    setLastLive({ draftId: row.draft.draftId, text: liveText });
-  }
-  const text = avalonDraftMarkdown(
-    props.draftTextAtom === undefined
-      ? row.draft.text
-      : (liveText ?? (lastLive?.draftId === row.draft.draftId ? lastLive.text : row.draft.text)),
-  );
-  return (
-    <View className={cn("items-start gap-1 px-4", rowSpacing(row.continues))}>
-      {row.showAuthor && props.direct === false ? (
-        <AvalonAuthorLine label={row.authorLabel} avatar={avalonAgentAvatar(row.draft.agentId)} />
-      ) : null}
-      <View
-        accessible
-        accessibilityLabel={avalonSentences([
-          `${row.authorLabel}, agent`,
-          avalonPlainText(text),
-          "Still writing",
-        ])}
-        className={cn("gap-1", OTHER_WIDTH_CLASS_NAME, OTHER_BUBBLE_CLASS_NAME)}
-      >
-        <SelectableMarkdownText
-          markdown={avalonBodyMarkdown(text)}
-          textStyle={props.markdownStyle}
-          preserveSoftBreaks
-          onLinkPress={props.onLinkPress}
-          renderImage={renderImageAsText}
-          resolveImageSource={avalonImageSource}
-        />
-      </View>
-    </View>
-  );
 }
 
 /** A line from Avalon itself, such as a reply that failed. */

@@ -96,7 +96,7 @@
   "packages/client-runtime/src/avalon/avalonCardPresentation.ts": 14,
   "packages/client-runtime/src/avalon/avalonChart.ts": 1,
   "packages/client-runtime/src/avalon/avalonChartLayout.ts": 1,
-  "packages/client-runtime/src/avalon/avalonChatFeed.ts": 22,
+  "packages/client-runtime/src/avalon/avalonChatFeed.ts": 21,
   "packages/client-runtime/src/avalon/avalonChatListRows.ts": 6,
   "packages/client-runtime/src/avalon/avalonChatScreen.ts": 1,
   "packages/client-runtime/src/avalon/avalonChatWorking.ts": 3,

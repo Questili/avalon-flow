@@ -23,10 +23,8 @@ import {
   avalonAskInPlace,
   avalonAskRefStatus,
 } from "@t3tools/client-runtime/avalon/avalonAskBlocks";
-import { avalonDraftMarkdown } from "@t3tools/client-runtime/avalon/avalonMessageText";
 import { avalonNoticeParts } from "@t3tools/client-runtime/avalon/avalonNotice";
 import {
-  AVALON_UNSENT_OUTSIDE_MEDIA,
   avalonMessageOutsideMedia,
   type AvalonOutsideMediaPlace,
 } from "@t3tools/client-runtime/avalon/avalonOutsideMedia";
@@ -50,7 +48,6 @@ import {
   type AvalonMentionName,
 } from "@t3tools/client-runtime/avalon/avalonMentions";
 import {
-  avalonAgentAvatar,
   avalonSentences,
   type AvalonAvatarView,
 } from "@t3tools/client-runtime/avalon/avalonScreenState";
@@ -73,7 +70,7 @@ import {
 import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult } from "effect/reactivity";
 import { avalonSettledRunLine } from "@t3tools/client-runtime/avalon/avalonChoicePresentation";
 import { useGT, useMessages } from "gt-react";
 import {
@@ -115,7 +112,6 @@ import { AvalonWait } from "./AvalonWait";
 import { AvalonLoadFailed } from "./AvalonWorkParts";
 
 type MessageRow = Extract<AvalonFeedRow, { readonly type: "message" }>;
-type DraftRow = Extract<AvalonFeedRow, { readonly type: "draft" }>;
 type RelayRow = Extract<AvalonFeedRow, { readonly type: "relay" }>;
 
 const timeFormat = avalonWhenFormat("time");
@@ -902,42 +898,6 @@ function AvalonReactMenu(props: {
         </PopoverPopup>
       </Popover>
     </span>
-  );
-}
-
-const noDraftTextAtom: Atom.Atom<string | null> = Atom.make<string | null>(null);
-
-/** A reply still streaming, in the bubble its message will take. */
-export function AvalonDraftRow(props: {
-  readonly row: DraftRow;
-  readonly environmentId: EnvironmentId;
-  readonly orgId: string;
-  /** A direct chat has one lead, so its reply needs no name. */
-  readonly direct: boolean | undefined;
-  /** Live streaming text for this draft; falls back to `row.draft.text` when omitted. */
-  readonly draftTextAtom?: Atom.Atom<string | null>;
-}) {
-  const { row } = props;
-  const liveText = useAtomValue(props.draftTextAtom ?? noDraftTextAtom);
-  const text = avalonDraftMarkdown(liveText ?? row.draft.text);
-  const label = avalonSentences([
-    `${row.authorLabel}, agent`,
-    avalonPlainText(text),
-    "Still writing",
-  ]);
-  return (
-    <AvalonOutsideMediaPlaceContext
-      value={{ place: AVALON_UNSENT_OUTSIDE_MEDIA, environmentId: props.environmentId }}
-    >
-      <div className={cn(ROW, rowSpacing(row.continues), "items-start")}>
-        {row.showAuthor && props.direct === false ? (
-          <HeadLine label={row.authorLabel} avatar={avalonAgentAvatar(row.draft.agentId)} />
-        ) : null}
-        <div role="article" aria-label={label} className={OTHER_BUBBLE}>
-          <AvalonBody markdown={text} environmentId={props.environmentId} />
-        </div>
-      </div>
-    </AvalonOutsideMediaPlaceContext>
   );
 }
 
