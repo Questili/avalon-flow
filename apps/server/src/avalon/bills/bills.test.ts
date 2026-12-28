@@ -4628,4 +4628,297 @@ describe("bills in bulk", () => {
         );
       }).pipe(Effect.provide(fileLayer)),
   );
+
+  it.effect(
+    "flags same-number bills across different dates when an unpaid side exists, keeps paid monthly repeats separate, and picks the closest open bill when a number is reused",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const addAndRead = Effect.fnUntraced(function* (
+          turn: number,
+          name: string,
+          read: AvalonBillRead,
+        ) {
+          const added = yield* Bills.add(
+            as(rhea),
+            {
+              orgId,
+              attachments: [yield* upload(name, `${name}-${turn}`)],
+              clientRequestId: `add-${name}-${turn}`,
+            },
+            TEST_UPLOAD_OWNER,
+          );
+          const { wakeupId } = yield* claimTurn(turn);
+          const answered = yield* Bills.answer(
+            { orgId, agentId: finance, wakeupId },
+            { bill: "B1", readable: true, read },
+          );
+          yield* endTurn(wakeupId);
+          return { batchId: added.batchId, answered };
+        });
+
+        // 1. Unpaid invoice SUP-2026-001 (Nov 10) kept, then paid receipt SUP-2026-001 (Nov 18) arrives.
+        const inv = yield* addAndRead(1, "sup-inv.png", {
+          vendor: "Supplier Inc",
+          date: "2026-11-10",
+          amount: "200.00",
+          currency: "EUR",
+          number: "SUP-2026-001",
+          paymentStatus: "unpaid",
+        });
+        assert.include(inv.answered.result, "saved; the owner keeps it.");
+        const keptInv = yield* Bills.keepRead(as(rhea), {
+          orgId,
+          batchId: inv.batchId,
+          clientRequestId: "keep-sup-inv",
+        });
+        assert.lengthOf(keptInv.kept, 1);
+        const invRecordId = keptInv.kept[0]!;
+
+        const rcpt = yield* addAndRead(2, "sup-rcpt.png", {
+          vendor: "Supplier Inc",
+          date: "2026-11-18",
+          amount: "200.00",
+          currency: "EUR",
+          number: "SUP-2026-001",
+          paymentStatus: "paid",
+        });
+        assert.include(rcpt.answered.result, "looks like an expense already recorded");
+        const rcptListed = yield* Bills.list(as(rhea), { orgId, batchId: rcpt.batchId });
+        assert.strictEqual(rcptListed.bills[0]!.state, "duplicate");
+        assert.strictEqual(rcptListed.bills[0]!.duplicateOf?.key, invRecordId);
+
+        // Reminder (unpaid) with same bill number also matches.
+        const reminder = yield* addAndRead(3, "sup-rem.png", {
+          vendor: "Supplier Inc",
+          date: "2026-11-19",
+          amount: "200.00",
+          currency: "EUR",
+          number: "SUP-2026-001",
+          paymentStatus: "unpaid",
+        });
+        assert.include(reminder.answered.result, "looks like an expense already recorded");
+
+        // 2. Paid monthly repeats reusing placeholder number "1" do NOT false-trigger.
+        const jan = yield* addAndRead(4, "monthly-1.png", {
+          vendor: "Studio Host",
+          date: "2026-09-05",
+          amount: "200.00",
+          currency: "EUR",
+          number: "1",
+          paymentStatus: "paid",
+        });
+        assert.include(jan.answered.result, "saved; the owner keeps it.");
+        yield* Bills.keepRead(as(rhea), {
+          orgId,
+          batchId: jan.batchId,
+          clientRequestId: "keep-monthly-1",
+        });
+        const feb = yield* addAndRead(5, "monthly-2.png", {
+          vendor: "Studio Host",
+          date: "2026-10-05",
+          amount: "200.00",
+          currency: "EUR",
+          number: "1",
+          paymentStatus: "paid",
+        });
+        assert.include(feb.answered.result, "saved; the owner keeps it.");
+        const keptFeb = yield* Bills.keepRead(as(rhea), {
+          orgId,
+          batchId: feb.batchId,
+          clientRequestId: "keep-monthly-2",
+        });
+        assert.lengthOf(keptFeb.kept, 1);
+
+        // 3. Reused number across TWO open (unpaid) bills -> incoming receipt picks the closest open bill by date.
+        const open1 = yield* addAndRead(6, "open-1.png", {
+          vendor: "Courier Co",
+          date: "2026-10-05",
+          amount: "150.00",
+          currency: "EUR",
+          number: "1",
+          paymentStatus: "unpaid",
+        });
+        const keptOpen1 = yield* Bills.keepRead(as(rhea), {
+          orgId,
+          batchId: open1.batchId,
+          clientRequestId: "keep-open-1",
+        });
+        assert.lengthOf(keptOpen1.kept, 1);
+        const open2 = yield* addAndRead(7, "open-2.png", {
+          vendor: "Courier Co",
+          date: "2026-11-05",
+          amount: "150.00",
+          currency: "EUR",
+          number: "1",
+          paymentStatus: "unpaid",
+        });
+        // Add anyway keeps the second open bill with the reused number "1".
+        const open2Row = (yield* Bills.list(as(rhea), { orgId, batchId: open2.batchId })).bills[0]!;
+        assert.strictEqual(open2Row.state, "duplicate");
+        const addedOpen2 = yield* Bills.addAnyway(as(rhea), {
+          orgId,
+          sha256: open2Row.sha256,
+          clientRequestId: "keep-open-2-anyway",
+        });
+        const openRcpt = yield* addAndRead(8, "open-rcpt.png", {
+          vendor: "Courier Co",
+          date: "2026-11-12",
+          amount: "150.00",
+          currency: "EUR",
+          number: "1",
+          paymentStatus: "paid",
+        });
+        assert.include(openRcpt.answered.result, "looks like an expense already recorded");
+        const openRcptListed = yield* Bills.list(as(rhea), { orgId, batchId: openRcpt.batchId });
+        assert.strictEqual(openRcptListed.bills[0]!.duplicateOf?.key, addedOpen2.expense);
+
+        // 4. Problem 12: an unpaid bill with the same number outranks an unrelated paid bill on the same day.
+        const inv3 = yield* addAndRead(9, "inv-3.png", {
+          vendor: "Delta Supply",
+          date: "2026-11-09",
+          amount: "200.00",
+          currency: "EUR",
+          number: "3",
+          paymentStatus: "unpaid",
+        });
+        const keptInv3 = yield* Bills.keepRead(as(rhea), {
+          orgId,
+          batchId: inv3.batchId,
+          clientRequestId: "keep-inv-3",
+        });
+        const inv3Id = keptInv3.kept[0]!;
+        const paid4 = yield* addAndRead(10, "paid-4.png", {
+          vendor: "Delta Supply",
+          date: "2026-11-12",
+          amount: "200.00",
+          currency: "EUR",
+          number: "4",
+          paymentStatus: "paid",
+        });
+        const keptPaid4 = yield* Bills.keepRead(as(rhea), {
+          orgId,
+          batchId: paid4.batchId,
+          clientRequestId: "keep-paid-4",
+        });
+        assert.lengthOf(keptPaid4.kept, 1);
+        const rcpt3 = yield* addAndRead(11, "rcpt-3.png", {
+          vendor: "Delta Supply",
+          date: "2026-11-12",
+          amount: "200.00",
+          currency: "EUR",
+          number: "3",
+          paymentStatus: "paid",
+        });
+        assert.include(rcpt3.answered.result, "looks like an expense already recorded");
+        const rcpt3Listed = (yield* Bills.list(as(rhea), { orgId, batchId: rcpt3.batchId }))
+          .bills[0]!;
+        assert.strictEqual(rcpt3Listed.duplicateOf?.key, inv3Id);
+
+        // 5. Problem 7 (pass 4): pre-upgrade duplicate card signature (without the new Paid / To pay
+        // row) still validates in duplicateStillWaits.
+        const sql = yield* SqlClient.SqlClient;
+        const [rcpt3Row] = yield* sql<{
+          sha256: string;
+          readJson: string | null;
+          saidJson: string | null;
+          eventId: string | null;
+          reads: number;
+          name: string;
+        }>`SELECT sha256, read_json AS "readJson", said_json AS "saidJson",
+            event_id AS "eventId", reads, name
+          FROM avalon_bill_reads WHERE org_id = ${orgId} AND batch_id = ${rcpt3.batchId}`;
+        const legacyParts = [
+          ["Recorded", "New bill"],
+          ["3", "3"],
+          ["2026-11-09", "2026-11-12"],
+          ["EUR 200.00", "EUR 200.00"],
+          ["Delta Supply", "Delta Supply"],
+        ];
+        const legacySignature = NodeCrypto.createHash("sha256")
+          .update(
+            JSON.stringify([
+              rcpt3Row!.sha256,
+              rcpt3Row!.readJson,
+              rcpt3Row!.saidJson,
+              rcpt3Row!.eventId,
+              rcpt3Row!.reads,
+              inv3Id,
+              1,
+              legacyParts,
+            ]),
+          )
+          .digest("hex");
+        assert.isTrue(
+          yield* Bills.duplicateStillWaits(orgId, {
+            kind: "bill_duplicate",
+            hash: rcpt3Row!.sha256,
+            keep: "existing",
+            signature: legacySignature,
+          }),
+        );
+
+        // 6. False-alarm cap (pass 4): same-number rule applies only within 90 days (paid Jan 2025
+        // rent #1 does not trigger on unpaid Nov 2026 rent #1; 90 days apart matches, 91 does not).
+        const oldRent = yield* addAndRead(12, "rent-jan-2025.png", {
+          vendor: "Park Landlord",
+          date: "2025-01-05",
+          amount: "25.00",
+          currency: "EUR",
+          number: "1",
+          paymentStatus: "paid",
+        });
+        assert.lengthOf(
+          (yield* Bills.keepRead(as(rhea), {
+            orgId,
+            batchId: oldRent.batchId,
+            clientRequestId: "keep-old-rent",
+          })).kept,
+          1,
+        );
+        const newRent = yield* addAndRead(13, "rent-nov-2026.png", {
+          vendor: "Park Landlord",
+          date: "2026-11-05",
+          amount: "25.00",
+          currency: "EUR",
+          number: "1",
+          paymentStatus: "unpaid",
+        });
+        assert.include(newRent.answered.result, "saved; the owner keeps it.");
+        const inv90 = yield* addAndRead(14, "inv-90.png", {
+          vendor: "Boundary Vendor",
+          date: "2026-08-01",
+          amount: "90.00",
+          currency: "EUR",
+          number: "B-90",
+          paymentStatus: "unpaid",
+        });
+        assert.lengthOf(
+          (yield* Bills.keepRead(as(rhea), {
+            orgId,
+            batchId: inv90.batchId,
+            clientRequestId: "keep-inv-90",
+          })).kept,
+          1,
+        );
+        const rcpt91 = yield* addAndRead(15, "rcpt-91.png", {
+          vendor: "Boundary Vendor",
+          date: "2026-10-31",
+          amount: "90.00",
+          currency: "EUR",
+          number: "B-90",
+          paymentStatus: "paid",
+        });
+        assert.include(rcpt91.answered.result, "saved; the owner keeps it.");
+        const rcpt90 = yield* addAndRead(16, "rcpt-90.png", {
+          vendor: "Boundary Vendor",
+          date: "2026-10-30",
+          amount: "90.00",
+          currency: "EUR",
+          number: "B-90",
+          paymentStatus: "paid",
+        });
+        assert.include(rcpt90.answered.result, "looks like an expense already recorded");
+      }).pipe(Effect.provide(fileLayer)),
+  );
 });

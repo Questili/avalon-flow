@@ -839,10 +839,15 @@ const effectiveRead = (row: Row, home: string) => {
     taxText: merged.tax,
     category: merged.category,
     number: merged.number,
+    paymentStatus: merged.paymentStatus,
     paidBy: said.paidBy,
     enteredBy: printed.enteredBy,
   };
 };
+
+const billNumberKey = (v?: string) => v?.trim().toLowerCase() || undefined;
+const isUnpaidRead = (s?: AvalonBillRead["paymentStatus"], by?: string) =>
+  by === undefined && s === "unpaid";
 
 /** What the person sees a bill as: its Space record's state once kept, else the read's state. */
 const shownState = (row: Row, record: BillRecordBrief | undefined): AvalonBillState => {
@@ -2792,7 +2797,17 @@ const settleRead = Effect.fn("AvalonBills.settleRead")(function* (
   // A record with this very file is this bill, not another like it.
   const matches = (yield* recordsWithBills(orgId, [row.sha256])).has(row.sha256)
     ? []
-    : yield* sameExpenses(orgId, who, target, row.sha256, read.vendor, read.date, money, _paidBy);
+    : yield* sameExpenses(
+        orgId,
+        who,
+        target,
+        row.sha256,
+        read.vendor,
+        read.date,
+        money,
+        _paidBy,
+        read,
+      );
   const authoritative = matches.find(
     (one) => row.mailUnconfirmed === 1 || one.confirmed || !one.billUnconfirmed,
   );
@@ -2875,7 +2890,7 @@ const sameInSpace = Effect.fn("AvalonBills.sameInSpace")(function* (
   );
 });
 
-/** Space records and unkept bill reads matching payee, day, amount and currency. */
+/** Space records and bill reads matching payee, amount, and either day/statement or bill number. */
 const sameExpenses = Effect.fn("AvalonBills.sameExpenses")(function* (
   orgId: AvalonOrgId,
   who: Who,
@@ -2885,45 +2900,72 @@ const sameExpenses = Effect.fn("AvalonBills.sameExpenses")(function* (
   day: string,
   money: { readonly minor: number; readonly currency: string },
   paidBy: string | undefined,
+  extra?: Pick<AvalonBillRead, "number" | "paymentStatus">,
 ) {
   const payee = fold(vendor);
   if (payee === "") return [] as ReadonlyArray<DuplicateCandidate>;
   const inSpace = yield* sameInSpace(orgId, who, target, vendor, day, money, paidBy);
-  const candidates: Array<DuplicateCandidate> = inSpace.map((one) => ({
+  const candidates = inSpace.map((one) => ({
     recordId: one.recordId,
     confirmed: true,
     title: one.title,
-    billSha256: null,
+    billSha256: null as string | null,
     billUnconfirmed: false,
+    rank: 1,
+    gap: 0,
   }));
+  const byId = new Map(candidates.map((c) => [c.recordId, c]));
+  const numberKey = billNumberKey(extra?.number);
+  const incomingUnpaid = isUnpaidRead(extra?.paymentStatus, paidBy);
   const sql = yield* SqlClient.SqlClient;
-  const unkept = yield* sql<Row>`SELECT ${sql.literal(COLUMNS)} FROM avalon_bill_reads b
-    WHERE b.org_id = ${orgId} AND b.state = 'read' AND b.record_id IS NULL
-      AND b.dismissed_at IS NULL AND ${sql.literal(NOT_CUT)} AND b.sha256 <> ${hash}
-      AND (${who.owner ? 1 : 0} = 1 OR b.added_by_person_id = ${who.id})
+  const rows = yield* sql<Row>`SELECT ${sql.literal(COLUMNS)} FROM avalon_bill_reads b
+    WHERE b.org_id = ${orgId} AND b.dismissed_at IS NULL AND ${sql.literal(NOT_CUT)} AND b.sha256 <> ${hash}
+      AND ((b.state = 'read' AND b.record_id IS NULL
+          AND (${who.owner ? 1 : 0} = 1 OR b.added_by_person_id = ${who.id}))
+        OR (${numberKey ? 1 : 0} = 1 AND b.record_id IS NOT NULL
+          AND LOWER(TRIM(COALESCE(
+            CASE WHEN json_extract(b.read_json, '$.enteredBy') IS NULL
+              THEN json_extract(b.said_json, '$.values.number') END,
+            json_extract(b.read_json, '$.number'), ''))) = ${numberKey ?? ""}))
     ORDER BY b.added_at, b.sha256`;
-  if (unkept.length > 0) {
+  if (rows.length > 0) {
     const home = yield* homeCurrency(orgId);
-    for (const other of unkept) {
+    const ids = rows.flatMap((one) => (one.recordId ? [one.recordId] : []));
+    const keptMap = yield* readSpaceRecords(orgId, who, target, ids);
+    for (const other of rows) {
       const eff = effectiveRead(other, home);
-      if (
-        eff.money?.minor === money.minor &&
-        eff.money.currency === money.currency &&
-        eff.date === day &&
-        eff.vendor !== undefined &&
-        fold(eff.vendor) === payee
-      ) {
-        candidates.push({
-          recordId: `bill:${other.sha256}`,
-          confirmed: false,
-          title: titleOf(eff.vendor, eff.date),
-          billSha256: other.sha256,
-          billUnconfirmed: other.mailUnconfirmed === 1,
+      const kept = other.recordId ? keptMap.get(other.recordId) : undefined;
+      if (other.recordId && (!kept || kept.voided)) continue;
+      const otherVendor = kept ? (kept.vendor ?? kept.title) : eff.vendor;
+      if ((kept?.minor ?? eff.money?.minor) !== money.minor) continue;
+      if ((kept?.currency ?? eff.money?.currency) !== money.currency) continue;
+      if (!otherVendor || fold(otherVendor) !== payee) continue;
+      const otherUnpaid = kept ? !!kept.outstanding : isUnpaidRead(eff.paymentStatus, eff.paidBy);
+      const d = kept?.day ?? eff.date;
+      const gap = d ? Math.abs(Date.parse(d) - Date.parse(day)) : Infinity;
+      const sameDay = !other.recordId && eff.date === day;
+      const sameNumber =
+        !!numberKey &&
+        billNumberKey(eff.number) === numberKey &&
+        (incomingUnpaid || otherUnpaid) &&
+        gap <= 90 * DAY_MS;
+      if (!sameDay && !sameNumber) continue;
+      const recordId = kept?.recordId ?? `bill:${other.sha256}`;
+      const rank = sameNumber && otherUnpaid ? 0 : sameDay ? 1 : 2;
+      const prev = byId.get(recordId);
+      if (!prev || rank < prev.rank || (rank === prev.rank && gap < prev.gap))
+        byId.set(recordId, {
+          recordId,
+          confirmed: kept !== undefined,
+          title: kept?.title ?? (eff.date ? titleOf(otherVendor, eff.date) : other.name),
+          billSha256: kept ? null : other.sha256,
+          billUnconfirmed: kept ? false : other.mailUnconfirmed === 1,
+          rank,
+          gap,
         });
-      }
     }
   }
-  return candidates;
+  return [...byId.values()].toSorted((a, b) => a.rank - b.rank || a.gap - b.gap);
 });
 
 const printedMoney = (value: string | undefined, currency: string | undefined) => {
@@ -3879,15 +3921,17 @@ export const keepRead = Effect.fn("AvalonBills.keepRead")(
               }
               // Someone may have recorded it by hand since it was read.
               const different = yield* saidDifferent(input.orgId, ready.sha256);
-              const twin = (yield* sameInSpace(
+              const twin = (yield* sameExpenses(
                 input.orgId,
                 who,
                 target,
+                ready.sha256,
                 eff.vendor,
                 eff.date,
                 eff.money,
                 eff.paidBy,
-              )).find((one) => !different.includes(one.recordId));
+                eff,
+              )).find((one) => one.confirmed && !different.includes(one.recordId));
               const saved =
                 twin !== undefined
                   ? { like: twin.recordId }
@@ -4254,6 +4298,7 @@ export const keepEntered = Effect.fn("AvalonBills.keepEntered")(function* (
         read.date,
         money,
         saidOf(row)?.values.paidBy,
+        read,
       )).find((one) => !different.includes(one.recordId))?.recordId;
       const saved =
         twin !== undefined
@@ -4434,6 +4479,7 @@ const duplicateReview = Effect.fn("AvalonBills.duplicateReview")(function* (
   const money = printedMoney(current.amount, current.currency);
   if (!money || !current.vendor || !current.date) return;
   const sender = old.vendor ?? old.title;
+  const paidBy = saidOf(row)?.values.paidBy;
   const matched = yield* sameExpenses(
     orgId,
     who,
@@ -4442,10 +4488,19 @@ const duplicateReview = Effect.fn("AvalonBills.duplicateReview")(function* (
     current.vendor,
     current.date,
     money,
-    saidOf(row)?.values.paidBy,
+    paidBy,
+    current,
   );
   if (!matched.some((one) => one.recordId === old.recordId || one.recordId === row.duplicateOf))
     return;
+  const oldPaid = isUnkeptBill
+    ? Boolean(prior && saidOf(prior)?.values.paidBy) || original?.paymentStatus === "paid"
+    : old.outstanding !== true;
+  const newPaid = paidBy !== undefined || current.paymentStatus === "paid";
+  const advice =
+    newPaid && !oldPaid
+      ? "Looks like the receipt for this unpaid bill. Keep the bill and mark it paid."
+      : undefined;
   const figure = (minor: number, currency: string) =>
     `${currency} ${formatAvalonMoney(minor, currency, { bare: true, cents: "always" })}`;
   const parts = [
@@ -4468,6 +4523,7 @@ const duplicateReview = Effect.fn("AvalonBills.duplicateReview")(function* (
     ]),
   );
   const locked = isUnkeptBill ? false : !(yield* canVoidBillRecord(orgId, who, target, old));
+  const paidRow = [oldPaid ? "Paid" : "To pay", newPaid ? "Paid" : "To pay"] as const;
   return {
     row,
     old,
@@ -4475,9 +4531,10 @@ const duplicateReview = Effect.fn("AvalonBills.duplicateReview")(function* (
     isUnkeptBill,
     target,
     signature,
-    parts,
+    parts: [...parts.slice(0, 4), paidRow, parts[4]] as const,
     vendor: current.vendor,
     locked,
+    advice,
   };
 });
 
@@ -4505,7 +4562,7 @@ const offerDuplicate = Effect.fn("AvalonBills.offerDuplicate")(function* (
   if (Option.isNone(chat)) return;
   const comparison = yield* duplicateReview(orgId, hash);
   if (!comparison) return;
-  const { row, signature, parts, vendor, locked, isUnkeptBill } = comparison;
+  const { row, signature, parts, vendor, locked, isUnkeptBill, advice } = comparison;
   const options: DuplicateBillPlan["keep"][] = ["existing", "both"];
   if (!locked) options.push("new");
   const choices = options.map((keep) => {
@@ -4521,7 +4578,8 @@ const offerDuplicate = Effect.fn("AvalonBills.offerDuplicate")(function* (
   });
   const question = `${capText(oneLine(vendor), 160)}: which bill should we keep?`;
   const note = "The recorded bill can't be voided right now, so it stays.";
-  const detail = parts.map(([label, value]) => `${label} · ${value}`).join("\n");
+  const notes = [...(advice ? [advice] : []), ...(locked ? [note] : [])];
+  const detail = [...parts.map(([label, value]) => `${label} · ${value}`), ...notes].join("\n");
   const show = parts.every(
     ([label, value]) => label.length + value.length <= 46 && label.trim() !== "",
   )
@@ -4546,12 +4604,12 @@ const offerDuplicate = Effect.fn("AvalonBills.offerDuplicate")(function* (
     clientId: `bill-review:${signature}`,
     render: () => ({
       question,
-      detail: locked ? `${detail}\n${note}` : detail,
+      detail,
       options: choices.map(({ label }) => ({ label, kind: undefined })),
       plans: choices,
       blocks: {
         v: 1,
-        show: locked ? [...show, { type: "text" as const, text: note, fallback: note }] : show,
+        show: [...show, ...notes.map((text) => ({ type: "text" as const, text, fallback: text }))],
         ask: [],
         buttons: choices.map(({ label }, i) => ({
           id: `option-${i + 1}`,
