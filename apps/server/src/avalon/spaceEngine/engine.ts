@@ -760,7 +760,9 @@ export function draft(
         if (now.f[f] == null || (!who.owner && isUnknown(f))) return no(fillIn(k, f), "needs", f);
       [s1, now] = serials(k, s1, now, cmd.by, had);
     }
-    if (
+    if (cmd.anchorDay !== undefined) {
+      now = { ...now, anchorDay: cmd.anchorDay ?? undefined };
+    } else if (
       k.repeat?.every &&
       (k.repeat.on in vals ||
         (cmd.do === "move" &&

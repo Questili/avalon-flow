@@ -643,6 +643,7 @@ export const planUndo = (input: {
       });
   }
 
+  const anchor = latest.wasAnchorDay !== undefined ? { anchorDay: latest.wasAnchorDay } : {};
   if (latest.op === "edit") {
     if (kind.d.posted)
       return none("posted", `A posted ${oneLower} can't be edited.`, {
@@ -665,7 +666,7 @@ export const planUndo = (input: {
       });
     return {
       ok: true,
-      commands: [{ do: "edit", id: row.id, rev: row.rev, with: restore }],
+      commands: [{ do: "edit", id: row.id, rev: row.rev, with: restore, ...anchor }],
       say: "Undid last change.",
       seq: latest.seq,
       until,
@@ -744,6 +745,7 @@ export const planUndo = (input: {
     restore[name] = latest.was[name] ?? null;
   }
 
+  const hasRestore = Object.keys(restore).length > 0;
   const commands: Array<Cmd> = [
     {
       do: "move",
@@ -751,10 +753,9 @@ export const planUndo = (input: {
       rev: row.rev,
       by: backMoveId,
       ...(Object.keys(moveWith).length > 0 ? { with: moveWith } : {}),
+      ...(hasRestore ? {} : anchor),
     },
-    ...(Object.keys(restore).length > 0
-      ? [{ do: "edit" as const, id: row.id, with: restore }]
-      : []),
+    ...(hasRestore ? [{ do: "edit" as const, id: row.id, with: restore, ...anchor }] : []),
   ];
 
   return {

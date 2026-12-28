@@ -3,7 +3,7 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import { ANY } from "../lang.ts";
 import type { Query } from "../sql.ts";
-import { readLogged } from "../store/logged.ts";
+import { readLoggedPair } from "../store/logged.ts";
 import type { Held, Viewer } from "../store/viewer.ts";
 import type { Change, RawRow } from "../types.ts";
 
@@ -154,14 +154,8 @@ export const seenChanges = Effect.fn("SpaceHistory.seenChanges")(function* (
     const row = held.get(rid);
     if (row === undefined) return [];
     const table = kindOf.get(kind)!;
-    const readable = (text: string) => readLogged(table, viewer.who, row.cells, text);
-    return [
-      {
-        row,
-        own: rid === about.rid,
-        change: { ...change, id: row.id, was: readable(was), became: readable(became) },
-      },
-    ];
+    const pair = readLoggedPair(table, viewer.who, row.cells, was, became);
+    return [{ row, own: rid === about.rid, change: { ...change, id: row.id, ...pair } }];
   });
   return { items, left: rows[0]?.left ?? 0 };
 });
