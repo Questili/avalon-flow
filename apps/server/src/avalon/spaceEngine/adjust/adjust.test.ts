@@ -1021,42 +1021,56 @@ it("changes one language's words, keeps what a story expects, and leaves fixed c
   assert.include(fixed.problems[0]?.say, "yes/no option");
 });
 
-it("every step and number Settings offers on what ships leaves all of it true", () => {
-  const sources = starterSources();
-  const { c } = compileSources(sources);
-  const tried = (space: string, patch: AvalonEngineAdjustKindPatch) => {
-    const { body } = sources.find((one) => one.space === space)!;
-    const next = rewriteSpaceBody({ sources, companyC: c, space, body, patch: { kinds: [patch] } });
-    const what = `${space} ${JSON.stringify(patch)}`;
-    if (next.problems.length > 0) assert.include(next.problems[0]!.say, "is an end or locks", what);
-    else assert.deepStrictEqual(playExamples(next.c!), [], what);
-    return next;
-  };
-  /** What the check says before its long search, held to all it holds an agent's own change to. */
-  const refused = (space: string, body: string) => {
-    const after = sources.map((one) => (one.space === space ? { ...one, version: 2, body } : one));
-    const ask: CheckAsk = { sources: after, before: sources, depth: "full" };
-    return checkOnce(ask, { known: [], searches: false }).report?.problems;
-  };
-  for (const { name: kind, space, stages, d } of Object.values(c.kinds)) {
+const shippedSources = starterSources();
+const shippedCompany = compileSources(shippedSources).c;
+
+it.each(Object.keys(shippedCompany.kinds))(
+  "every step and number Settings offers on shipped %s leaves all of it true",
+  (kind) => {
+    const sources = shippedSources;
+    const c = shippedCompany;
+    const { space, stages, d } = c.kinds[kind]!;
+    const tried = (patch: AvalonEngineAdjustKindPatch) => {
+      const { body } = sources.find((one) => one.space === space)!;
+      const next = rewriteSpaceBody({
+        sources,
+        companyC: c,
+        space,
+        body,
+        patch: { kinds: [patch] },
+      });
+      const what = `${space} ${JSON.stringify(patch)}`;
+      if (next.problems.length > 0)
+        assert.include(next.problems[0]!.say, "is an end or locks", what);
+      else assert.deepStrictEqual(playExamples(next.c!), [], what);
+      return next;
+    };
+    /** What the check says before its long search, held to all it holds an agent's own change to. */
+    const refused = (body: string) => {
+      const after = sources.map((one) =>
+        one.space === space ? { ...one, version: 2, body } : one,
+      );
+      const ask: CheckAsk = { sources: after, before: sources, depth: "full" };
+      return checkOnce(ask, { known: [], searches: false }).report?.problems;
+    };
     const now: Array<{ id?: string; label: string }> = stages.map((id) => ({ id, label: id }));
     if (now.length > 1)
       for (const at of [0, 1, now.length]) {
-        const { body, c: after } = tried(space, {
+        const { body, c: after } = tried({
           kind,
           stages: now.toSpliced(at, 0, { label: "Paused" }),
         });
         if (after === undefined) continue;
-        if (at < 2) assert.isUndefined(refused(space, body), `${kind} at ${at}`);
+        if (at < 2) assert.isUndefined(refused(body), `${kind} at ${at}`);
         assert.isFalse(at < 2 && stageIsDone(after, after.kinds[kind]!, "paused"), kind);
         assert.isUndefined(pinnedInCompany(after, space).stages.get(`${kind}:paused`));
       }
     for (const [at, { id, value }] of numbersOfKind(d, c.kinds[kind]!).entries()) {
-      const { body } = tried(space, { kind, numbers: [{ id, value: value + 1 }] });
-      if (at === 0) assert.isUndefined(refused(space, body), `${kind} ${id}`);
+      const { body } = tried({ kind, numbers: [{ id, value: value + 1 }] });
+      if (at === 0) assert.isUndefined(refused(body), `${kind} ${id}`);
     }
-  }
-});
+  },
+);
 
 it("taking any open step out of the shipped Deals leaves its examples true", () => {
   const sources = starterSources();
