@@ -23,7 +23,7 @@ import type * as SqlError from "effect/sql/SqlError";
 
 import { avalonClaimText } from "@t3tools/shared/avalonShownText";
 import { capText, oneLine } from "../text.ts";
-import { chatReaders, keysIn, numbersIn } from "../chat/messageLinks.ts";
+import { chatReaders } from "../chat/messageLinks.ts";
 import { readStoredFile } from "../gendocs/brand.ts";
 import { outsideStamp } from "../lead/OutsideContent.ts";
 import { kindOfId } from "../spaceEngine/engine.ts";
@@ -667,8 +667,6 @@ export const namedEntry = Effect.fn("AvalonSending.namedEntry")(function* (
     ...new Set([
       ...input.words.flatMap(extractSpaceRecordIds),
       ...input.words.flatMap(extractSerialTokens),
-      ...input.words.flatMap(keysIn),
-      ...input.words.flatMap(numbersIn),
     ]),
   ];
   if (wordTokens.length > 0) {
@@ -714,7 +712,6 @@ export const namedEntry = Effect.fn("AvalonSending.namedEntry")(function* (
     ...new Set([
       ...asked.flatMap((one) => extractSpaceRecordIds(one.body)),
       ...asked.flatMap((one) => extractSerialTokens(one.body)),
-      ...asked.flatMap((one) => keysIn(one.body)),
     ]),
   ];
   if (askedTokens.length > 0) {
