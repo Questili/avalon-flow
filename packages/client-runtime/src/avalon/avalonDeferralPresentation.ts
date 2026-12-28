@@ -1,6 +1,6 @@
 import { mSource, msg } from "gt-i18n";
 import type { AvalonCardBar, AvalonCardRow } from "./avalonCardBar.ts";
-import { avalonFailureText } from "./avalonAnswers.ts";
+import { avalonFailure, avalonFailureText } from "./avalonAnswers.ts";
 import {
   AVALON_AGENT_PAUSED_REFUSAL_END,
   AVALON_NO_ADDRESS_REFUSAL,
@@ -586,13 +586,6 @@ export type AvalonActionOutcome =
     };
 
 /**
- * A refusal that means the card was settled or changed since this screen drew it. Any other refusal
- * leaves the card answerable: the person may try again.
- */
-const avalonCardBehindHost = (cause: unknown) =>
-  isAvalonChatError(cause) && cause.reason === "widget_changed";
-
-/**
  * Posts card taps one at a time: a tap while another is in flight is ignored, so a double
  * tap posts once. Retrying the same action on the same revision after a transport failure
  * reuses its `clientActionId`, since the host may have taken the first send.
@@ -627,21 +620,22 @@ export function createAvalonCardActions<
     const key = `${view.widgetId}\u0000${view.revision}\u0000${actionId}`;
     const clientActionId = unsettled?.key === key ? unsettled.clientActionId : options.newId();
     unsettled = null;
-    const transportFailure = (): AvalonActionOutcome => {
-      unsettled = { key, clientActionId };
-      return { status: "failed", notice: avalonActionFailureNotice(undefined) };
+    const sendFailure = (cause: unknown): AvalonActionOutcome => {
+      const failure = avalonFailure(cause, AVALON_SEND_FAILED_TEXT);
+      if (failure.kind === "offline") unsettled = { key, clientActionId };
+      return { status: "failed", notice: { kind: "error", text: failure.text } };
     };
     try {
       onStart?.();
       const result = await options.post(options.toInput(view, actionId, clientActionId));
       if (result.ok) return { status: "sent" };
-      if (!isAvalonChatError(result.cause)) return transportFailure();
+      if (!isAvalonChatError(result.cause)) return sendFailure(result.cause);
       const notice = failureNotice(result.cause, actionId);
-      return avalonCardBehindHost(result.cause)
+      return result.cause.reason === "widget_changed"
         ? { status: "failed", notice, behind: true }
         : { status: "failed", notice };
-    } catch {
-      return transportFailure();
+    } catch (cause) {
+      return sendFailure(cause);
     } finally {
       busy = false;
     }

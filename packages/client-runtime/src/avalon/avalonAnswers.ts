@@ -101,7 +101,9 @@ export function avalonFailure(
   if (isAuthorizationError(error))
     return {
       kind: "refused",
-      text: words.device ?? resolve(msg("This device isn't allowed to do that.")),
+      text: error.appTooOld
+        ? resolve(msg("Update this app"))
+        : (words.device ?? resolve(msg("This device isn't allowed to do that."))),
       retry: false,
     };
   if (!isChatError(error))

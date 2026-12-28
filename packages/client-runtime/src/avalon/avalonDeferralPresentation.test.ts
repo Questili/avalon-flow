@@ -3,6 +3,7 @@ import {
   AVALON_ASKER_ONLY_REFUSAL,
   AVALON_SETTER_LEFT_REFUSAL,
   AvalonChatError,
+  EnvironmentAuthorizationError,
   AvalonDeferralCard,
   avalonAgentPausedRefusal,
   AvalonPersonId,
@@ -563,6 +564,22 @@ describe("createAvalonCardActions", () => {
     const { posted, act } = setup((call) => replies[call - 1]!(call));
     for (const card of cards) await act(view(card), "remind");
     expect(posted.map((input) => input.clientActionId)).toEqual(ids);
+  });
+
+  it.each([
+    [true, "Update this app"],
+    [false, "This device isn't allowed to do that."],
+  ] as const)("a device refusal settles the tap (appTooOld: %s)", async (appTooOld, text) => {
+    const cause = new EnvironmentAuthorizationError({
+      appTooOld,
+      requiredScope: "orchestration:read",
+      message: "internal scope",
+    });
+    const { act, posted } = setup(async () => ({ ok: false, cause }));
+    await act(view(deferral()), "remind");
+    const retry = await act(view(deferral()), "remind");
+    expect(posted.map((tap) => tap.clientActionId)).toEqual(["client-1", "client-2"]);
+    expect(retry).toEqual({ status: "failed", notice: { kind: "error", text } });
   });
 
   it("gives a different action its own id after a dropped send", async () => {
