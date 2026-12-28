@@ -8,21 +8,16 @@ export type DateOrder = "dmy" | "mdy";
 
 export interface StatementRegion {
   readonly currency: string;
-  /** How an expense here is paid, as the expenses template offers it. */
-  readonly paidWith: ReadonlyArray<string>;
   readonly dateOrder: DateOrder;
   /** Banks of this country, as their statements name them: the name to show. */
   readonly banks: ReadonlyArray<readonly [RegExp, string]>;
   /** Something only this country's statements print, such as an IFSC code. */
   readonly marker?: RegExp;
-  /** Payment rails a narration starts with, lower case: "upi", "ach". */
-  readonly rails: ReadonlyArray<string>;
 }
 
 const INDIA: StatementRegion = {
   // oxlint-disable-next-line t3code/avalon-one-format -- the region descriptor is where India's currency lives.
   currency: "INR",
-  paidWith: ["card", "upi", "bank", "cash"],
   dateOrder: "dmy",
   banks: [
     [/\bhdfc\b/i, "HDFC Bank"],
@@ -42,12 +37,10 @@ const INDIA: StatementRegion = {
     [/\bau small finance\b/i, "AU Small Finance Bank"],
   ],
   marker: /\bifsc\b|\b[A-Z]{4}0[A-Z0-9]{6}\b/,
-  rails: ["upi", "neft", "imps", "rtgs", "nach", "ecs", "p2m", "p2a"],
 };
 
 const US: StatementRegion = {
   currency: "USD",
-  paidWith: ["card", "ach", "wire", "check", "cash"],
   dateOrder: "mdy",
   banks: [
     [/\bchase\b/i, "Chase"],
@@ -56,12 +49,10 @@ const US: StatementRegion = {
     [/\bcapital one\b/i, "Capital One"],
   ],
   marker: /\brouting (?:no|number)\b|\baba\b/i,
-  rails: ["ach", "zelle", "wire", "venmo"],
 };
 
 const UK: StatementRegion = {
   currency: "GBP",
-  paidWith: ["card", "bank", "direct debit", "cash"],
   dateOrder: "dmy",
   banks: [
     [/\bbarclays\b/i, "Barclays"],
@@ -70,7 +61,6 @@ const UK: StatementRegion = {
     [/\bmonzo\b/i, "Monzo"],
   ],
   marker: /\bsort code\b/i,
-  rails: ["bacs", "chaps", "fps", "dd"],
 };
 
 const STATEMENT_REGIONS: ReadonlyArray<StatementRegion> = [INDIA, US, UK];
@@ -101,9 +91,6 @@ export const regionNamedIn = (text: string) =>
 const companyRegion = (home: string): StatementRegion | undefined =>
   STATEMENT_REGIONS.find((region) => region.currency === home);
 
-/** How an expense is paid where no region says: ways every country has. */
-const NEUTRAL_PAID_WITH: ReadonlyArray<string> = ["card", "bank", "cash"];
-
 /**
  * The region a statement reads in: the one its text names, else the company's by its home
  * currency, else one with the home currency and day-first dates, as most of the world writes them.
@@ -112,10 +99,8 @@ export const statementRegion = (text: string, home: string): StatementRegion =>
   regionNamedIn(text) ??
   companyRegion(home) ?? {
     currency: home,
-    paidWith: NEUTRAL_PAID_WITH,
     dateOrder: "dmy",
     banks: [],
-    rails: [],
   };
 
 /** The currencies offered when a statement proves none, the home one first. */

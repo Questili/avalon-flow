@@ -1072,7 +1072,6 @@ features:
       - packages/client-runtime/src/avalon/avalonCheckIns.test.ts
       - .agents/skills/verify-avalon/scripts/checkin-new-agent.sh
       - .agents/skills/verify-avalon/scripts/told-once-quiet-hours.sh
-      - apps/web/src/avalon/AvalonCheckIns.browser.test.tsx
       - apps/mobile/src/features/chats/AvalonScheduledScreen.test.tsx
 
   - id: briefs

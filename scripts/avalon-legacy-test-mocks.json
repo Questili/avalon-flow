@@ -107,7 +107,6 @@
     "apps/server/src/provider/Drivers/AntigravityDriver.avalon.test.ts",
     "apps/web/src/components/ChatMarkdown.avalon.browser.test.tsx",
     "apps/web/src/components/settings/EnvironmentsMap.avalon.browser.test.tsx",
-    "apps/web/src/avalon/AvalonCheckIns.browser.test.tsx",
     "apps/web/src/avalon/AvalonFilePreview.browser.test.tsx",
     "apps/web/src/avalon/AvalonGitHubConnect.browser.test.tsx",
     "apps/web/src/avalon/AvalonMyMailbox.browser.test.tsx",
