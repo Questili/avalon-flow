@@ -336,9 +336,15 @@ export const makeAdversarialCompany = Effect.fn("test.adversarialCompany")(funct
   const memoryCtx = yield* Layer.build(memoryLayer);
   const memory = Context.get(memoryCtx, Memory.Memory);
   const memoryStore = Context.get(memoryCtx, ScopedMemoryStore.ScopedMemoryStore);
-  yield* memoryStore.write(
-    { orgId, scopeId: AVALON_SCOPE_COMPANY, path: "rules.md" },
-    { content: "No standing rules yet.\n", by: "system", admitted: admittedCompany },
+  yield* memoryStore.writeBatch(
+    [
+      {
+        slot: { orgId, scopeId: AVALON_SCOPE_COMPANY, path: "rules.md" },
+        content: "No standing rules yet.\n",
+        by: "system",
+      },
+    ],
+    { admitted: admittedCompany },
   );
   const initialSlots = yield* memoryStore.readScope(orgId, AVALON_SCOPE_COMPANY, admittedCompany);
   let currentMemoryHead = Memory.computeScopeHead(initialSlots);
@@ -367,9 +373,15 @@ export const makeAdversarialCompany = Effect.fn("test.adversarialCompany")(funct
           ? item.content
           : item.content.replace(/^---\n/, '---\nreview_by: "2026-12-27"\n');
         yield* memoryStore
-          .write(
-            { orgId: stageOrgId, scopeId: AVALON_SCOPE_COMPANY, path: item.path },
-            { content: committed, by: "agent", admitted: admittedCompany },
+          .writeBatch(
+            [
+              {
+                slot: { orgId: stageOrgId, scopeId: AVALON_SCOPE_COMPANY, path: item.path },
+                content: committed,
+                by: "agent",
+              },
+            ],
+            { admitted: admittedCompany },
           )
           .pipe(Effect.orDie);
         const parsed = yield* parseFrontMatter(stageOrgId, item.path, committed, true).pipe(
