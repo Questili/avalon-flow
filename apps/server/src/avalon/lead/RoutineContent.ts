@@ -1,14 +1,8 @@
 import {
-  AvalonChatId,
-  AvalonEvent,
-  AvalonMessageId,
   AvalonOrgId,
   AvalonPersonId,
-  AvalonRoutineCard,
   AvalonWidgetId,
   type AvalonAgentId,
-  type AvalonLeadRoutine,
-  type AvalonWidget,
   type MemoryItemHead,
   ThreadId,
   formatAvalonWhen,
@@ -26,9 +20,7 @@ import { isSqlError } from "effect/sql/SqlError";
 
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
-import * as Hub from "../chat/AvalonChatHub.ts";
 import * as Repository from "../chat/AvalonChatRepository.ts";
-import * as Chat from "../chat/AvalonChatServiceKey.ts";
 import { dreamRetryPending } from "../dreaming/retryWindow.ts";
 import { memoryDateMillis, openBy, reviewOverdueBy } from "../memory/frontMatter.ts";
 import * as Memory from "../memory/Memory.ts";
@@ -43,17 +35,13 @@ import { AVALON_OWNER_LEVEL, viewerOfPeople } from "../work/teamView.ts";
 import { dayRecord, dayRecordEmpty, shownDay } from "./dayRecord.ts";
 import {
   morningQuiet,
-  renderRoutine,
   routineEmpty,
   type EveningFacts,
   type MorningFacts,
   type RoutineGithubGap,
-  type RoutineHeader,
   type RoutineRow,
 } from "./routines.ts";
 import { DAY_MS } from "../durations.ts";
-
-type RoutineEvent = Extract<AvalonEvent, { readonly _tag: "routine" }>;
 
 export interface AvalonRoutineGithubState {
   readonly reviews: ReadonlyArray<{
@@ -87,36 +75,10 @@ export class AvalonRoutineContentError extends Schema.TaggedError<AvalonRoutineC
   { orgId: AvalonOrgId, cause: Schema.Defect() },
 ) {}
 
-/** A brief or summary's facts, gathered by the server, and the card that carries them. */
-export interface PreparedRoutine {
-  readonly widgetId: AvalonWidgetId;
-  readonly chatId: AvalonChatId;
-  /** The server's own text: the lead's facts, and Avalon's line when the lead can't write it. */
-  readonly body: string;
-  readonly state: unknown;
-}
-
-/**
- * Morning briefs and evening summaries for the lead owner's direct chat. The lead writes them
- * from `prepare`'s facts; `post` is the server's own line, for when it can't.
- */
+/** Morning and evening brief facts gathered for the owner's scheduled check-ins. */
 export class AvalonRoutineContent extends Context.Service<
   AvalonRoutineContent,
   {
-    /** Null when there is nothing to write: posted already, no live lead, or no fact to report. */
-    readonly prepare: (
-      agentId: AvalonAgentId,
-      event: RoutineEvent,
-    ) => Effect.Effect<PreparedRoutine | null, AvalonRoutineContentError>;
-    /**
-     * Posts the server's line with the card; `note` is added to it, such as why Avalon sent it.
-     * A routine with no fact to report posts nothing.
-     */
-    readonly post: (
-      agentId: AvalonAgentId,
-      event: RoutineEvent,
-      note?: string,
-    ) => Effect.Effect<AvalonWidget | null, AvalonRoutineContentError>;
     /**
      * The morning brief's sections as JSON, for the morning check-in, and whether they hold nothing
      * to tell (`morningQuiet`); null with no live lead.
@@ -189,22 +151,13 @@ const decodeTokens = Schema.decodeUnknownOption(
     ),
   ),
 );
-const encodeCard = Schema.encodeEffect(AvalonRoutineCard);
 const encodeFacts = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
-const isPostable = (routine: AvalonLeadRoutine): routine is "morning_brief" | "evening_summary" =>
-  routine === "morning_brief" || routine === "evening_summary";
-export const isRoutineContent = (event: AvalonEvent): event is RoutineEvent =>
-  event._tag === "routine" && isPostable(event.routine);
-const routineWidgetId = (orgId: AvalonOrgId, event: RoutineEvent) =>
-  AvalonWidgetId.make(`routine:${orgId}:${event.eventId}`);
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const memory = yield* Memory.Memory;
   const cache = yield* MemoryCache.MemoryCache;
-  const chat = yield* Chat.AvalonChatService;
   const repo = yield* Repository.AvalonChatRepository;
-  const hub = yield* Hub.AvalonChatHub;
   const reader = yield* AvalonRoutineGithubReader;
   const linkReader = yield* AvalonDeferralGithubReader;
   const threads = yield* ThreadManagement.ThreadManagementService;
@@ -571,127 +524,6 @@ const make = Effect.gen(function* () {
     return { day, dayLabel, timeLabel, facts: yield* withNow(facts), dayStart, dayEnd };
   });
 
-  const prepare = Effect.fn("AvalonRoutineContent.prepare")(
-    function* (agentId: AvalonAgentId, event: RoutineEvent) {
-      const orgId = event.orgId;
-      if (!isPostable(event.routine) || event.agentId !== agentId) return null;
-      const routine = event.routine;
-      const widgetId = routineWidgetId(orgId, event);
-      if (Option.isSome(yield* repo.getWidget({ orgId, widgetId }))) return null;
-      const owner = yield* lead(orgId, agentId);
-      if (owner === undefined) return null;
-      const gathered = yield* gather(orgId, { ...event, routine }, owner);
-      const dueMs = event.dueAt === undefined ? null : DateTime.toEpochMillis(event.dueAt);
-      const header: RoutineHeader = {
-        day: gathered.day,
-        dayLabel: gathered.dayLabel(yield* Clock.currentTimeMillis),
-        dueLabel: dueMs === null ? null : gathered.timeLabel(dueMs),
-        lateByMs: event.lateByMs ?? 0,
-        folded: (event.foldedRoutines ?? []).map((fold) => ({
-          routine: fold.routine,
-          dayLabel: gathered.dayLabel(DateTime.toEpochMillis(fold.dueAt)),
-        })),
-      };
-      const { body, card, empty } = renderRoutine(header, gathered.facts);
-      if (empty) return null;
-      return {
-        widgetId,
-        chatId: AvalonChatId.make(owner.chatId),
-        body,
-        state: yield* encodeCard(card),
-      } satisfies PreparedRoutine;
-    },
-    (effect, _agentId, event) =>
-      effect.pipe(
-        Effect.mapError(
-          (cause) =>
-            new AvalonRoutineContentError({
-              orgId: event.orgId,
-              cause: isSqlError(cause)
-                ? toPersistenceSqlError("AvalonRoutineContent.prepare")(cause)
-                : cause,
-            }),
-        ),
-      ),
-  );
-
-  const post = Effect.fn("AvalonRoutineContent.post")(
-    function* (agentId: AvalonAgentId, event: RoutineEvent, note?: string) {
-      const orgId = event.orgId;
-      if (!isPostable(event.routine) || event.agentId !== agentId) return null;
-      const routine = event.routine;
-      const widgetId = routineWidgetId(orgId, event);
-      const existing = yield* repo.getWidget({ orgId, widgetId });
-      if (Option.isSome(existing)) return existing.value;
-      const owner = yield* lead(orgId, agentId);
-      if (owner === undefined) return null;
-      // Memory takes its own lock, so facts are read before the write transaction.
-      const gathered = yield* gather(orgId, { ...event, routine }, owner);
-      const dueMs = event.dueAt === undefined ? null : DateTime.toEpochMillis(event.dueAt);
-      const header: RoutineHeader = {
-        day: gathered.day,
-        dayLabel: gathered.dayLabel(yield* Clock.currentTimeMillis),
-        dueLabel: dueMs === null ? null : gathered.timeLabel(dueMs),
-        lateByMs: event.lateByMs ?? 0,
-        folded: (event.foldedRoutines ?? []).map((fold) => ({
-          routine: fold.routine,
-          dayLabel: gathered.dayLabel(DateTime.toEpochMillis(fold.dueAt)),
-        })),
-      };
-      const rendered = renderRoutine(header, gathered.facts);
-      if (rendered.empty) return null;
-      const body = note === undefined ? rendered.body : `${rendered.body}\n\n${note}`;
-      const state = yield* encodeCard(rendered.card);
-      return yield* sql.withTransaction(
-        Effect.gen(function* () {
-          const again = yield* repo.getWidget({ orgId, widgetId });
-          if (Option.isSome(again)) return again.value;
-          // The chat is re-read here so the post lands only in this org's live owner chat.
-          const current = yield* lead(orgId, agentId);
-          if (current === undefined) return null;
-          const { message } = yield* chat.notice({
-            orgId,
-            chatId: AvalonChatId.make(current.chatId),
-            messageId: AvalonMessageId.make(widgetId),
-            audience: "owner",
-            body,
-          });
-          const widget: AvalonWidget = {
-            orgId,
-            chatId: message.chatId,
-            widgetId,
-            messageId: message.messageId,
-            widgetClass: "native",
-            type: "routine",
-            revision: 1,
-            state,
-            source: null,
-            feed: null,
-            awaiting: [],
-            pinnedAt: null,
-            closedAt: null,
-            updatedAt: DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis)),
-          };
-          yield* repo.insertWidget({ ...widget, audience: "owner" });
-          yield* sql.afterCommit(hub.publish({ type: "widget.updated", orgId, widget }));
-          return widget;
-        }),
-      );
-    },
-    (effect, _agentId, event) =>
-      effect.pipe(
-        Effect.mapError(
-          (cause) =>
-            new AvalonRoutineContentError({
-              orgId: event.orgId,
-              cause: isSqlError(cause)
-                ? toPersistenceSqlError("AvalonRoutineContent.post")(cause)
-                : cause,
-            }),
-        ),
-      ),
-  );
-
   const morningFacts = Effect.fn("AvalonRoutineContent.morningFacts")(
     function* (orgId: AvalonOrgId, agentId: AvalonAgentId, wakeupId?: string) {
       const owner = yield* lead(orgId, agentId);
@@ -761,7 +593,7 @@ const make = Effect.gen(function* () {
       ),
   );
 
-  return AvalonRoutineContent.of({ prepare, post, morningFacts, eveningFacts });
+  return AvalonRoutineContent.of({ morningFacts, eveningFacts });
 });
 
 export const layer = Layer.effect(AvalonRoutineContent, make).pipe(

@@ -628,21 +628,6 @@ export class AvalonLeadPrompt extends Context.Service<
               );
               continue;
             }
-            if (
-              event._tag === "routine" &&
-              input.audience === "owner_only" &&
-              input.routineFacts?.has(event.eventId) === true
-            ) {
-              fromOwner = false;
-              events.push(
-                `Write the ${event.weekly === true ? "weekly brief" : event.routine === "morning_brief" ? "morning brief" : "evening summary"} from these facts and send it with avalon_send, in a few short lines: what needs the owner first, and nothing that is empty or only about Avalon Flow itself. The full list is attached as a card. If nothing in them needs the owner, end with avalon_skip.\n\n${quote(
-                  QUOTE_LABELS.routineFacts,
-                  { event: event.eventId, facts: input.routineFacts.get(event.eventId) },
-                  true,
-                )}`,
-              );
-              continue;
-            }
             if (event._tag === "deferral.due" && event.subject.type === "reminder") {
               fromOwner = false;
               const item = yield* admitted(event.subject.itemId);

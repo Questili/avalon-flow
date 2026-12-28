@@ -18,7 +18,6 @@ import * as SessionUpkeep from "../host/sessionUpkeep.ts";
 import * as OfflineCatchUp from "../host/offlineCatchUp.ts";
 import * as GithubReaders from "../triggers/githubReaders.ts";
 import { AvalonDeferralGithubReader } from "../triggers/deferralGithub.ts";
-import * as OwnerCheck from "../triggers/ownerCheck.ts";
 import * as TriggerScheduler from "../triggers/AvalonTriggerScheduler.ts";
 import * as TriggerStore from "../triggers/AvalonTriggerStore.ts";
 import * as TriggerInbox from "../triggers/AvalonTriggerInbox.ts";
@@ -304,10 +303,7 @@ const runner = Layer.effectDiscard(
       yield* startRunner;
     }).pipe(Effect.withSpan("AvalonLead.activate"), forkParked);
   }),
-).pipe(
-  Layer.provide(WakeupRunner.layer),
-  Layer.provide(Layer.mergeAll(OwnerCheck.layer, RoutineContent.layer)),
-);
+).pipe(Layer.provide(WakeupRunner.layer), Layer.provide(RoutineContent.layer));
 
 const ownerNotices = OwnerNotices.layer.pipe(Layer.provide(AvalonChatRepository.layer));
 // Memory captures its sync hook when the service is built.

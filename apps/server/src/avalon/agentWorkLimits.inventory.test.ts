@@ -92,7 +92,6 @@ const exceptions: Readonly<Record<string, string>> = {
   "lead/queueForMessage.ts": "LIMIT_ID LIMIT_NOTICE",
   // Runaway-turn safety breaker stopping consecutive refused tool calls, not a discretionary work cap.
   "lead/refusalLoop.ts": "AVALON_MAX_CONSECUTIVE_REFUSALS",
-  "lead/routines.ts": "ROUTINE_MAX_LINES LINE_MAX TEXT_MAX",
   // A stalled provider turn's silence ceiling and the tries to stop it: they free the chat's lock
   // and background slot. A run that keeps reporting is never cut.
   "lead/runSilence.ts": "MAX_SILENCE_MS MAX_STOP_ATTEMPTS",

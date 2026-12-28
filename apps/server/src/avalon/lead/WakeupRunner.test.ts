@@ -40,7 +40,6 @@ import {
   STORED_ID,
 } from "@t3tools/contracts";
 import { mailRuleContentHash } from "../arrivals/ruleContent.ts";
-import * as OwnerCheck from "../triggers/ownerCheck.ts";
 import { allTold } from "../bell/bell.testkit.ts";
 import * as ChatService from "../chat/AvalonChatService.ts";
 import * as ChatHub from "../chat/AvalonChatHub.ts";
@@ -1006,35 +1005,6 @@ describe("WakeupRunner", () => {
       provideDeterministicTestRuntime,
     );
   });
-
-  it.effect("handles the owner check in code without starting a provider turn", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const queue = yield* AvalonEventQueue.AvalonEventQueue;
-      const sql = yield* SqlClient.SqlClient;
-      yield* queue.enqueue(event("owner-check"));
-      yield* Fiber.join(yield* run());
-      assert.deepEqual(
-        yield* sql`SELECT state FROM avalon_events WHERE org_id = ${orgId} ORDER BY event_id`,
-        [{ state: "done" }],
-      );
-      assert.deepEqual(
-        yield* sql`SELECT thread_id, status FROM avalon_wakeups WHERE org_id = ${orgId} ORDER BY wakeup_id`,
-        [{ thread_id: null, status: "completed" }],
-      );
-      assert.lengthOf(
-        yield* sql`SELECT thread_id FROM avalon_agent_threads WHERE org_id = ${orgId} ORDER BY thread_id`,
-        0,
-      );
-    }).pipe(
-      Effect.provide(
-        harness().pipe(
-          Layer.provide(Layer.mock(OwnerCheck.OwnerCheck)({ post: () => Effect.succeed([]) })),
-        ),
-      ),
-      provideDeterministicTestRuntime,
-    ),
-  );
 
   it.effect.each([
     ["a scheduled task gone from memory", "gone", 0],
@@ -2205,8 +2175,6 @@ describe("WakeupRunner", () => {
           { begin: (input) => Effect.sync(() => void begun.push(input.quietMorning)) },
         );
         const content = Layer.succeed(RoutineContent.AvalonRoutineContent, {
-          prepare: () => Effect.succeed(null),
-          post: () => Effect.succeed(null),
           morningFacts: () => Effect.succeed({ body: "{}", quiet: facts === "quiet" }),
           eveningFacts: () => Effect.succeed(null),
         });

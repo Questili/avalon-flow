@@ -34,7 +34,6 @@ import {
   AvalonWaitingId,
   type AvalonWakeupId,
   AvalonWidgetId,
-  AvalonOwnerCheckCard,
   AvalonDeferralCard,
   AVALON_MEMORY_CHANGES_CARD,
   AVALON_DOC_CARD,
@@ -822,7 +821,6 @@ const decodeAgentSend = Schema.decodeEffect(
   }),
 );
 const decodeIntent = Schema.decodeEffect(AvalonAgentIntent);
-const decodeOwnerCheckCard = Schema.decodeUnknownEffect(AvalonOwnerCheckCard);
 const decodeDeferralCard = Schema.decodeUnknownEffect(AvalonDeferralCard);
 const decodeDeferralCardOption = Schema.decodeUnknownOption(AvalonDeferralCard);
 const decodeAct = Schema.decodeEffect(AvalonWidgetsActInput);
@@ -2706,17 +2704,6 @@ const make = Effect.gen(function* () {
         message: "Confirm this on the card itself.",
       });
     const owning = yield* ownerSide(identity, member);
-    if (widget.type === "owner_check") {
-      if (!owning) return yield* notAllowed;
-      const card = yield* decodeOwnerCheckCard(widget.state).pipe(
-        Effect.mapError(() => invalidState),
-      );
-      if (
-        !["keep", "update", "drop"].includes(request.actionId) ||
-        !card.items.some((item) => item.itemId === request.value)
-      )
-        return yield* invalidState;
-    }
     // A shared chat's own reminder or routine is its asker's, the owner's or a co-owner's.
     const asker = chatOwnAsker(widget);
     // A shared chat's own: its setter, or the owner or a co-owner by their live access.

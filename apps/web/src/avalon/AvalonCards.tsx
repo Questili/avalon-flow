@@ -15,16 +15,12 @@ import {
 import {
   AVALON_OPEN_RECORD,
   AVALON_MISSING_CARD_TEXT,
-  AVALON_OWNER_CHECK_COPY,
   avalonBillBatchReceipt,
   avalonCardView,
   avalonDeferralReceipt,
   avalonMailRuleReceipt,
-  avalonOwnerCheckReceipt,
   avalonTaskCardWithoutThread,
   type AvalonDigestCardView,
-  type AvalonOwnerCheckCardView,
-  type AvalonOwnerCheckItemView,
   type AvalonTaskCardView,
   type AvalonTaskTone,
   AVALON_CARD_COPY,
@@ -397,10 +393,6 @@ export const AvalonCard = memo(function AvalonCard(props: {
           viewerPersonId={props.viewerPersonId}
           readOnly={props.readOnly === true}
         />
-      );
-    case "owner_check":
-      return (
-        <AvalonOwnerCheckCard ownerCheck={view.ownerCheck} environmentId={props.environmentId} />
       );
     case "missing":
       return (
@@ -2251,141 +2243,5 @@ function AvalonCountdownLine(props: { readonly startsAt: number }) {
     <p className="text-xs font-medium text-muted-foreground">
       {avalonDeferralCountdown(props.startsAt, nowMs)}
     </p>
-  );
-}
-
-type OwnerCheckAction = "keep" | "update" | "drop";
-
-function AvalonOwnerCheckCard(props: {
-  readonly ownerCheck: AvalonOwnerCheckCardView;
-  readonly environmentId: EnvironmentId;
-}) {
-  const { ownerCheck, environmentId } = props;
-  const gt = useGT();
-  const m = useMessages();
-  const canWidgetAct = useAtomValue(avalonClient.widgetAction.permissionAtom(environmentId));
-  const post = useWidgetPost(environmentId);
-  const [pending, setPending] = useState<{
-    readonly itemId: string;
-    readonly actionId: OwnerCheckAction;
-  } | null>(null);
-  const [notice, setNotice] = useState<AvalonCardNotice | null>(null);
-
-  const act = async (item: AvalonOwnerCheckItemView, actionId: OwnerCheckAction) => {
-    if (pending !== null) return;
-    setPending({ itemId: item.itemId, actionId });
-    setNotice(null);
-    const result = await post({
-      widgetId: ownerCheck.widgetId,
-      revision: ownerCheck.revision,
-      actionId,
-      value: item.itemId,
-      clientActionId: randomUUID(),
-    });
-    setPending(null);
-    if (!result.ok) setNotice(avalonActionFailureNotice(result.cause));
-  };
-
-  const handledLabel = (handled: NonNullable<AvalonOwnerCheckItemView["handled"]>) => {
-    switch (handled) {
-      case "keep":
-        return gt({ context: "memory review status, item kept" })`Kept`;
-      case "update":
-        return gt({ context: "memory review status, item updated" })`Updated`;
-      case "drop":
-        return gt({ context: "memory review status, item dropped" })`Dropped`;
-    }
-  };
-
-  const title = m(AVALON_OWNER_CHECK_COPY.title);
-  const eyebrow = gt({ context: "eyebrow on a memory review card" })`Memory`;
-
-  const receipt = avalonOwnerCheckReceipt(ownerCheck, m);
-  if (receipt !== null)
-    return (
-      <AvalonReceiptLine {...receipt} accessibilityLabel={receipt.status}>
-        <div className="rounded-xl border border-border/60 bg-card/60 p-3">
-          <ul className="flex flex-col divide-y divide-border/60">
-            {ownerCheck.items.map((item) => (
-              <li
-                key={item.itemId}
-                className="flex items-center justify-between gap-2 py-1.5 text-xs"
-              >
-                <span className="min-w-0 truncate text-muted-foreground">{item.title}</span>
-                {item.handled === null ? null : (
-                  <span className="shrink-0 font-medium text-muted-foreground">
-                    {handledLabel(item.handled)}
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
-      </AvalonReceiptLine>
-    );
-
-  return (
-    <CardFrame eyebrow={eyebrow} label={title}>
-      <p className="font-medium text-foreground">{title}</p>
-      <ul className="flex flex-col divide-y divide-border/60">
-        {ownerCheck.items.map((item) => {
-          const itemPending = pending?.itemId === item.itemId ? pending.actionId : null;
-          return (
-            <li key={item.itemId} className="flex flex-col gap-1.5 py-2 first:pt-0 last:pb-0">
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <p
-                    className={cn(
-                      "text-sm",
-                      item.handled !== null ? "text-muted-foreground" : "text-foreground",
-                    )}
-                  >
-                    {item.title}
-                  </p>
-                  <p className="text-xs text-muted-foreground">{item.reason}</p>
-                </div>
-                {item.handled === null ? null : (
-                  <span className="shrink-0 text-xs font-medium text-muted-foreground">
-                    {handledLabel(item.handled)}
-                  </span>
-                )}
-              </div>
-              {ownerCheck.canAct && canWidgetAct && item.handled === null ? (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={pending !== null}
-                    aria-busy={itemPending === "keep"}
-                    onClick={() => void act(item, "keep")}
-                  >
-                    {gt({ context: "verb, keeps a memory note" })`Keep`}
-                  </Button>
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={pending !== null}
-                    aria-busy={itemPending === "update"}
-                    onClick={() => void act(item, "update")}
-                  >
-                    {gt({ context: "verb, updates a memory note" })`Update`}
-                  </Button>
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    disabled={pending !== null}
-                    aria-busy={itemPending === "drop"}
-                    onClick={() => void act(item, "drop")}
-                  >
-                    {gt({ context: "verb, drops a memory note" })`Drop`}
-                  </Button>
-                </div>
-              ) : null}
-            </li>
-          );
-        })}
-      </ul>
-      <CardNotice notice={notice} />
-    </CardFrame>
   );
 }

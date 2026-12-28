@@ -405,7 +405,6 @@
   "src/avalon/triggers/TriggerDedupeStore.test.ts": 3.19,
   "src/avalon/triggers/deferrals.test.ts": 16.36,
   "src/avalon/triggers/githubReaders.test.ts": 4.57,
-  "src/avalon/triggers/ownerCheck.test.ts": 4.79,
   "src/avalon/triggers/pings.test.ts": 5.63,
   "src/avalon/triggers/quietHold.test.ts": 3.71,
   "src/avalon/triggers/quietHours.test.ts": 0.952,

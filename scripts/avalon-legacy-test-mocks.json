@@ -96,7 +96,6 @@
     "apps/server/src/avalon/pulse/people.test.ts",
     "apps/server/src/avalon/push/AvalonPushSender.test.ts",
     "apps/server/src/avalon/tasksKey/mcp.test.ts",
-    "apps/server/src/avalon/triggers/ownerCheck.test.ts",
     "apps/server/src/avalon/triggers/pings.test.ts",
     "apps/server/src/avalon/triggers/routines.testkit.ts",
     "apps/server/src/avalon/triggers/watchdogs.test.ts",
