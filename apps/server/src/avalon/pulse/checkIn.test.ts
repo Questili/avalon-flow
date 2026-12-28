@@ -1307,6 +1307,11 @@ describe("pulse check-ins", () => {
             WHERE person_id = ${person} ORDER BY fact_key`.pipe(
             Effect.map((rows) => rows.map((row) => row.key)),
           );
+        yield* TestClock.setTime(SLOT);
+        yield* sql`INSERT INTO avalon_held_posts (hold_id, org_id, chat_id, person_id, kind, body,
+            audience, agent_id, held_at, deliver_at)
+          VALUES ('left', ${orgId}, ${chat}, ${mate}, ${Left.leftKind("turn", "test")},
+            'The kickoff moved to Tuesday.', 'chat', ${chief}, ${SLOT - DAY}, ${SLOT + DAY})`;
         const queued = yield* queueCheckIn({
           orgId,
           agentId: chief,
@@ -1338,6 +1343,17 @@ describe("pulse check-ins", () => {
         const turn = { orgId, agentId: chief, wakeupId: "meera-check-in-turn" };
         assert.strictEqual(yield* turnAudience(turn), "shared");
         assert.deepStrictEqual(yield* turnChat(turn), { chatId: chat, asked: true });
+        const posted: Array<string> = [];
+        const sink = {
+          dismissArrival: () => Effect.die("No arrival note"),
+          notice: (line: { readonly chatId: string; readonly body: string }) =>
+            Effect.sync(() => posted.push(`${line.chatId}: ${line.body}`)).pipe(
+              Effect.as({} as never),
+            ),
+        };
+        yield* deliverHeld(orgId, sink);
+        yield* deliverHeld(orgId, sink);
+        assert.deepStrictEqual(posted, ["chat-meera: The kickoff moved to Tuesday."]);
         const mine = yield* toldTo(mate);
         assert.lengthOf(mine, 1);
         assert.match(mine[0]!, /:jobs:1:/);
@@ -1359,6 +1375,38 @@ describe("pulse check-ins", () => {
           forPerson: { personId: mate, chatId: chat },
         });
         assert.deepStrictEqual(next, { _tag: "nothing_new", advanceOutsideCursor: false });
+        // While the last check-in is unread, what was left waits with it instead of piling up.
+        yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind,
+            agent_id, role, joined_at)
+          VALUES ('agent', ${orgId}, ${chat}, 'agent', ${chief}, 'member', ${stamp})`;
+        yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind,
+            author_agent_id, author_owner_person_id, author_thread_id, author_member_id,
+            author_role, kind, body, intent, mentions_json, status, created_at, posting_wakeup_id)
+          VALUES ('unread', ${orgId}, ${chat}, 1, 'agent', ${chief}, ${owner}, 'thread', 'agent',
+            'member', 'text', 'Invented check-in', 'evidence', '[]', 'posted', ${stamp},
+            'meera-check-in-turn')`;
+        yield* sql`INSERT INTO avalon_held_posts (hold_id, org_id, chat_id, person_id, kind, body,
+            audience, agent_id, held_at, deliver_at)
+          VALUES ('later', ${orgId}, ${chat}, ${mate}, ${Left.leftKind("turn", "later")},
+            'The venue changed.', 'chat', ${chief}, ${SLOT + DAY}, ${SLOT + 4 * DAY})`;
+        const backedOff = yield* queueCheckIn({
+          orgId,
+          agentId: chief,
+          scheduleId: AvalonMemoryItemId.make("meera-check-in"),
+          title: "My check-in",
+          what: "Check in on my day.",
+          dueAt: SLOT + 2 * DAY,
+          looseAt: null,
+          zone: "UTC",
+          at: SLOT + 2 * DAY,
+          outside: nothingOutside,
+          forPerson: { personId: mate, chatId: chat },
+        });
+        assert.deepStrictEqual(backedOff, { _tag: "unread" });
+        assert.deepStrictEqual(
+          yield* sql`SELECT deliver_at AS at FROM avalon_held_posts WHERE hold_id = 'later'`,
+          [{ at: SLOT + 4 * DAY }],
+        );
       }).pipe(Effect.provide(layer)),
   );
 
