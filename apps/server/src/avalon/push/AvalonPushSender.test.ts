@@ -4211,6 +4211,43 @@ describe("AvalonPushSender withdrawals", () => {
     },
   );
 
+  it.effect("one phone accepting does not cancel quiet recovery for another", () => {
+    const apns = makeApns();
+    return Effect.gen(function* () {
+      const { sql, devices, notify, sender } = yield* seedTopical;
+      yield* devices.register(caller("sess-owner-tablet", owner), {
+        orgId,
+        token: ownerTablet,
+        platform: "ios",
+        apsEnvironment: "production",
+        withdraws: true,
+      });
+      yield* pairChat(sql);
+      const messageId = yield* postMessage(
+        sql,
+        { personId: member, memberId: "m_priya_pair" },
+        "posted",
+        { chatId: "chat_pair" },
+      );
+      yield* sql`UPDATE avalon_messages SET created_at = ${DateTime.formatIso(DateTime.makeUnsafe(NOW))}
+        WHERE message_id = ${messageId}`;
+      apns.answers.set(ownerTablet, { status: 503, reason: "ServiceUnavailable" });
+      const result = yield* notify({ _tag: "message", orgId, messageId });
+      assert.strictEqual(result.sent, 1);
+      assert.strictEqual(result.failed, 1);
+      apns.sent.length = 0;
+      apns.answers.clear();
+      yield* sender.recover;
+      yield* sender.recover;
+      assert.sameMembers(
+        apns.sent.map((push) => push.token),
+        [ownerPhone, ownerTablet],
+      );
+      for (const push of apns.sent)
+        assert.strictEqual(payloadOf(push).aps["interruption-level"], "passive");
+    }).pipe(Effect.provide(build(apns)));
+  });
+
   it.effect("a queued phone still gets its first ring after another phone accepts", () => {
     const queued = Deferred.makeUnsafe<void>();
     const resume = Deferred.makeUnsafe<void>();

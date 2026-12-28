@@ -85,7 +85,7 @@ import {
   type AvalonPushSettled,
 } from "./AvalonPushTopics.ts";
 import { isPersonPush, personPushMode } from "./personPost.ts";
-import { noSlot, obsoletePush, type PushSlot } from "./retryPush.ts";
+import { isTransientPushStatus, noSlot, obsoletePush, type PushSlot } from "./retryPush.ts";
 import { lastAsk, turnAsks } from "./turnAsks.ts";
 
 /**
@@ -1407,10 +1407,6 @@ const make = Effect.gen(function* () {
       tracked && recipient.delivery !== "badge" && recipient.version !== undefined
         ? yield* recipient.version
         : undefined;
-    const accepted =
-      version === undefined
-        ? Effect.void
-        : topics.acknowledge(orgId, device.personId, push.topic, version);
     // A queued attempt, credential refresh or retry may outlive the alert it would replace.
     let quietNow = false;
     const current = Effect.gen(function* () {
@@ -1552,9 +1548,9 @@ const make = Effect.gen(function* () {
           }
           return "dropped" as const;
         }
-        if (result.status === 200) yield* accepted;
         yield* reportGateway(result);
-        return yield* fcmOutcome(orgId, device, result, badge);
+        const outcome = yield* fcmOutcome(orgId, device, result, badge);
+        return isTransientPushStatus(result.status) ? "retry" : outcome;
       }
       let apnsData: AvalonPushData = landing === undefined ? data : { ...data, landing };
       const payload = (body: string) => ({
@@ -1598,7 +1594,6 @@ const make = Effect.gen(function* () {
         }
         return "dropped" as const;
       }
-      if (result.status === 200) yield* accepted;
       yield* reportGateway(result);
       if (result.status === 200) {
         shownBadge.set(device.token, badge);
@@ -1636,7 +1631,7 @@ const make = Effect.gen(function* () {
           reason: result.reason,
         });
       }
-      return "failed" as const;
+      return isTransientPushStatus(result.status) ? "retry" : "failed";
     }
     return "dropped" as const;
   });
@@ -1706,7 +1701,7 @@ const make = Effect.gen(function* () {
         (push.expectedVersion === undefined || device.withdraws),
     );
     // Who a version was taken for: checked once more after the sends (`recheck`).
-    const reserved = new Set<AvalonPersonId>();
+    const reserved = new Map<AvalonPersonId, { version: number; state?: "ok" | "retry" }>();
     const recipients = new Map<
       AvalonPersonId,
       {
@@ -1767,7 +1762,7 @@ const make = Effect.gen(function* () {
                 .pipe(
                   Effect.tap((version) =>
                     Effect.sync(() => {
-                      if (version !== undefined) reserved.add(recipient.personId);
+                      if (version !== undefined) reserved.set(recipient.personId, { version });
                     }),
                   ),
                   Effect.catch((error) =>
@@ -1826,12 +1821,18 @@ const make = Effect.gen(function* () {
     );
     const coverage: Coverage[] = [];
     const delivered = new Set<AvalonPersonId>();
-    for (const [index, device] of targets.entries())
+    for (const [index, device] of targets.entries()) {
+      const row = reserved.get(device.personId);
+      if (row && device.withdraws && results[index] === "retry") row.state = "retry";
       if (results[index] === "sent" && recipients.get(device.personId)?.delivery !== "badge") {
         delivered.add(device.personId);
+        if (row && (device.withdraws || push.topic.startsWith("b:"))) row.state ??= "ok";
       }
+    }
     for (const recipient of push.recipients) {
       const { personId, covers } = recipient;
+      const row = reserved.get(personId);
+      if (row?.state === "ok") yield* topics.acknowledge(orgId, personId, push.topic, row.version);
       if (covers !== undefined && delivered.has(personId)) {
         coverage.push(covers);
         yield* decisions.record({
@@ -1866,7 +1867,7 @@ const make = Effect.gen(function* () {
     return {
       sent: count("sent"),
       suppressed: count("suppressed"),
-      failed: count("failed"),
+      failed: count("failed") + count("retry"),
       ...(coverage.length === 0 ? {} : { coverage }),
     };
   });
