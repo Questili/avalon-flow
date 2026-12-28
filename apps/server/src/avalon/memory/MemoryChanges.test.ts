@@ -395,6 +395,7 @@ it.effect("only the owner sees what the leads remember and chooses who may know 
       head("claimed", { sensitive: false }),
       head("migrated", { sensitive: false }),
     ].map((item) => ({ head: item, body }));
+    let reads = 0;
     const relabelled: Array<{ itemId: string; sensitive: boolean; person: string }> = [];
     const retired: Array<{ itemId: string; by: string }> = [];
     const restored: Array<string> = [];
@@ -412,7 +413,11 @@ it.effect("only the owner sees what the leads remember and chooses who may know 
           return { restored: true };
         }),
       recordDecision: () => Effect.die("Unused"),
-      items: () => Effect.succeed(items),
+      items: () =>
+        Effect.sync(() => {
+          reads++;
+          return items;
+        }),
       relabel: (_org, input) =>
         Effect.sync(() => {
           relabelled.push(input);
@@ -540,6 +545,58 @@ it.effect("only the owner sees what the leads remember and chooses who may know 
       listed.find((item) => item.itemId === "legacy")?.preview,
       "Invented summary.",
     );
+
+    const inspectId = AvalonMemoryItemId.make("legacy");
+    const previous = items;
+    const long = "Line one. ".repeat(30) + "The last sentence.";
+    const links = [
+      "card:choice:kin-server-post:3b9f3cf5-5027-4c05-a72b-da046c76b1db",
+      `${STORED_ID.chatLink}studio`,
+      "https://example.com/kin-lamps",
+      "kin-lamps/site#4",
+    ];
+    items = items.map((item) =>
+      item.head.id === inspectId ? { head: { ...item.head, links }, body: `${long}\n` } : item,
+    );
+    const inspect = { itemId: inspectId, version: words(inspectId) };
+    assert.isUndefined(listed.find((item) => item.itemId === inspectId)?.fullText);
+    const detail = yield* memory.list([owner], { orgId, inspect });
+    assert.lengthOf(detail.items, 1);
+    // Links a person can read stay; the stored id of the card a decision came from is left out.
+    assert.strictEqual(
+      detail.items[0]!.fullText,
+      ["Invented summary.", long, "https://example.com/kin-lamps", "kin-lamps/site#4"].join("\n\n"),
+    );
+    assert.include(yield* memory.list(member, { orgId, inspect }).pipe(Effect.flip), {
+      reason: "not_allowed",
+    });
+    const before = reads;
+    yield* sql`UPDATE avalon_people SET removed_at=1 WHERE org_id=${orgId} AND person_id=${owner.personId}`;
+    assert.include(
+      yield* memory
+        .list([owner], { orgId, inspect: { ...inspect, version: "stale" } })
+        .pipe(Effect.flip),
+      { reason: "not_allowed" },
+    );
+    assert.strictEqual(reads, before);
+    yield* sql`UPDATE avalon_people SET removed_at=NULL WHERE org_id=${orgId} AND person_id=${owner.personId}`;
+    items = previous.map((item) =>
+      item.head.id === inspectId ? { ...item, body: long + " AKIA1234567890ABCDEF" } : item,
+    );
+    const blocked = { itemId: inspectId, version: words(inspectId) };
+    assert.include(yield* memory.list([owner], { orgId, inspect: blocked }).pipe(Effect.flip), {
+      reason: "invalid_state",
+    });
+    assert.include(
+      yield* memory
+        .setVisibility([owner], { orgId, ...blocked, onlyOwner: false })
+        .pipe(Effect.flip),
+      { reason: "conflict" },
+    );
+    items = previous;
+    assert.include(yield* memory.list([owner], { orgId, inspect }).pipe(Effect.flip), {
+      reason: "conflict",
+    });
 
     // Reworded since the owner was shown it: his yes was not to these words.
     const migrated = AvalonMemoryItemId.make("migrated");

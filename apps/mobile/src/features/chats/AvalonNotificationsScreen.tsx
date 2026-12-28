@@ -5,7 +5,7 @@ import {
   AVALON_SETTINGS_PAGE_TITLES,
 } from "@t3tools/client-runtime/avalon/avalonNavigation";
 import * as Notifications from "expo-notifications";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
 
@@ -33,10 +33,11 @@ function readAlertStatus(status: Notifications.NotificationPermissionsStatus): A
   return status.status === Notifications.PermissionStatus.UNDETERMINED ? "undetermined" : "off";
 }
 
-/** Settings › Notifications: phone alert status, OS notification settings, your check-ins and quiet hours. */
+/** Settings › Alerts & check-ins: phone alert status, OS notification settings, your check-ins and quiet hours. */
 export function AvalonNotificationsScreen() {
   const navigation = useNavigation();
   const gt = useGT();
+  const m = useMessages();
   const [permission, setPermission] = useState<AlertPermission>("loading");
   const inbox = useAvalonInbox();
   const { leaving } = useAvalonLeaving();
@@ -88,7 +89,7 @@ export function AvalonNotificationsScreen() {
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
-        title={AVALON_SETTINGS_PAGE_TITLES.notifications}
+        title={m(AVALON_SETTINGS_PAGE_TITLES.notifications)}
         onBack={() => navigation.goBack()}
       />
       <ScreenContent surface="screen">

@@ -31,6 +31,7 @@ import type {
   AvalonEngineFormField,
   AvalonEngineRow,
 } from "@t3tools/contracts";
+import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
 import { useGT, useLocale, useMessages } from "gt-react-native";
 import { type ComponentRef, useEffect, useEffectEvent, useRef, useState } from "react";
 import { type ScrollViewInstance, View } from "react-native";
@@ -58,6 +59,8 @@ const NAMED_AT_MOST = 3;
 const ABOVE_FIELD = 12;
 
 export interface EngineFormProps {
+  /** Tries a draft's made-up records, in a sheet of the draft's page rather than its own route. */
+  readonly practice?: boolean;
   readonly target: AvalonWorkTarget;
   /** What is being done, with every field it asks for. */
   readonly doable: AvalonEngineDoable;
@@ -110,11 +113,14 @@ export function EngineForm(props: EngineFormProps) {
   const row = props.row ?? undefined;
   const [typed, setTyped] = useState<AvalonEngineDraft>({});
   const begun = { ...avalonFormStart(doable, row, locale), ...typed };
-  const country = useAvalonCountryFirst(props.target);
+  const liveCountry = useAvalonCountryFirst(props.target);
+  const country = props.practice ? null : liveCountry;
+  // Practice ids may also exist in the live Space. Never resolve those against live records.
+  const liveDoable = props.practice ? { ...doable, asks: [] } : doable;
   const [asksCountry] = useState(country !== null);
   const draft = {
     ...begun,
-    ...avalonLocalDraft(doable, useAvalonEngineTold(props.target, doable, begun, row), locale),
+    ...avalonLocalDraft(doable, useAvalonEngineTold(props.target, liveDoable, begun, row), locale),
     ...(asksCountry && country === null
       ? avalonFormSettled(doable, begun, props.currency ?? undefined)
       : {}),
@@ -159,7 +165,7 @@ export function EngineForm(props: EngineFormProps) {
   const waits = country === null ? null : avalonFormAmount(doable, draft);
   /** Only somebody else can say what the amount is in, and the form says so under it. */
   const stuck = waits !== null && country?.choose === null;
-  const unseen = useAvalonEngineUnseen(props.target, doable, draft, row?.id);
+  const unseen = useAvalonEngineUnseen(props.target, liveDoable, draft, row?.id);
   const { answer } = acts;
   const refusal =
     answer?._tag === "refused" ? avalonRefusal(answer, doable, m, props.about?.id, context) : null;
@@ -210,8 +216,9 @@ export function EngineForm(props: EngineFormProps) {
     stage: props.stage,
   });
   const scroll = useRef<ScrollViewInstance>(null);
-  /** The sheet's bar lies over the top of the form. */
-  const overlap = useBarOverlap();
+  /** A routed sheet's bar lies over the top of the form; practice draws its bar above it. */
+  const barOverlap = useBarOverlap();
+  const overlap = props.practice ? 0 : barOverlap;
   const content = useRef<ComponentRef<typeof View>>(null);
   const boxes = useRef(new Map<string, ComponentRef<typeof View>>());
   /** What to bring into view: a field to put right, or the top, where an answer is drawn. */
@@ -334,7 +341,8 @@ export function EngineForm(props: EngineFormProps) {
       header={
         <SheetHeader
           title={avalonActLabel(doable, m)}
-          dismissDisabled={locked}
+          // The route here is the draft's page: its header and swipe back aren't this form's to set.
+          {...(props.practice ? { presentation: "inline" } : { dismissDisabled: locked })}
           onCancel={props.onClose}
           {...(answer?._tag === "same"
             ? {}
@@ -349,6 +357,7 @@ export function EngineForm(props: EngineFormProps) {
         />
       }
     >
+      {props.practice ? <Notice message={m(AVALON_SCREEN_COPY.practiceRecordsNotice)} /> : null}
       {acts.problem === null ? null : (
         <Notice tone="danger" message={acts.problem} onDismiss={acts.clear} />
       )}
@@ -399,7 +408,7 @@ export function EngineForm(props: EngineFormProps) {
           />
         )}
         {open ? fields(rest, false) : null}
-        {rows && answer?._tag !== "same" ? (
+        {rows && !props.practice && answer?._tag !== "same" ? (
           <ListActionRow
             tone="accent"
             label={m(AVALON_ENGINE_COPY.addAnother)}

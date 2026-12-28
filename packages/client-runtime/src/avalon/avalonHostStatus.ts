@@ -45,7 +45,7 @@ const AREA_TITLES = {
   connections: msg("Connections"),
 } satisfies Record<Area, unknown>;
 
-const STATE_LABELS = {
+export const AVALON_HOST_STATE_LABELS = {
   ok: msg({ context: "a status: nothing wrong" })`Fine`,
   needs_attention: msg("Needs attention"),
   failing: msg({ context: "a status: not working" })`Failing`,
@@ -131,7 +131,7 @@ export function avalonHostStatusView(
   return {
     rows: shown.map((row) => {
       const title = resolve(AREA_TITLES[row.area]);
-      const stateLabel = resolve(STATE_LABELS[row.state]);
+      const stateLabel = resolve(AVALON_HOST_STATE_LABELS[row.state]);
       return {
         area: row.area,
         title,
@@ -210,7 +210,7 @@ export function avalonComputerNotices(
             : resolve(msg("Computer notice"));
     const state =
       row !== undefined
-        ? resolve(STATE_LABELS[row.state])
+        ? resolve(AVALON_HOST_STATE_LABELS[row.state])
         : area !== null
           ? resolve(msg("Status unavailable"))
           : notice.waiting

@@ -655,11 +655,11 @@ export function AvalonFilesPage(
       now={now}
       grid={grid}
       showDate={recent || display.byDate}
-      canChange={!recent && canChange}
-      canLabel={!recent && canLabel}
+      canChange={canChange}
+      canLabel={canLabel}
       onOwnersOnly={(on) => void ownersOnly(item, on)}
-      onSend={!recent && canPost && avalonFileSendable(item) ? () => setSending(item) : null}
-      onImport={recent ? undefined : avalonImportFromFiles({ environmentId, orgId }, item)}
+      onSend={canPost && avalonFileSendable(item) ? () => setSending(item) : null}
+      onImport={avalonImportFromFiles({ environmentId, orgId }, item)}
       selected={props.selected !== null && fileKey(item) === props.selected}
       onAct={(action, row) => {
         if (row && item.kind !== "folder") openedRow.current = row;

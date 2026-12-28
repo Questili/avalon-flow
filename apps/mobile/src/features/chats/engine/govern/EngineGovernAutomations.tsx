@@ -7,13 +7,17 @@ import {
 } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
+import { View } from "react-native";
 
+import { SymbolView } from "../../../../components/ui/AppSymbol";
 import * as Dialog from "../../../../components/ui/Dialog";
 import { EmptyState } from "../../../../components/ui/EmptyState";
 import { ListActionRow } from "../../../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../../components/ui/ListSection";
-import { ListToggleRow } from "../../../../components/ui/ListToggleRow";
+import { ThemedSwitch } from "../../../../components/ui/ThemedSwitch";
+import { Menu } from "../../components/AvalonMenu";
+import { AVALON_ACTION_ICONS } from "../../components/avalonMenus";
 import { avalonHaptics } from "../../avalonHaptics";
 import type { AvalonWorkTarget } from "../../state/useAvalonWork";
 import { EngineNeedRow } from "../EngineNeedRow";
@@ -65,18 +69,20 @@ export function EngineGovernAutomations(props: {
           detail={m(AVALON_ENGINE_MANAGE_COPY.askForAutomation)}
         />
       ) : (
-        all.map((one) => (
-          <Automation
-            key={one.triggerId}
-            one={one}
-            target={target}
-            blocked={blocked}
-            online={online}
-            read={state.runs}
-            onSwitch={(on) => void send(() => switchTo(one.triggerId, on))}
-            onRemove={() => askRemove(one)}
-          />
-        ))
+        <ListSection separated>
+          {all.map((one) => (
+            <Automation
+              key={one.triggerId}
+              one={one}
+              target={target}
+              blocked={blocked}
+              online={online}
+              read={state.runs}
+              onSwitch={(on) => void send(() => switchTo(one.triggerId, on))}
+              onRemove={() => askRemove(one)}
+            />
+          ))}
+        </ListSection>
       )}
     </>
   );
@@ -118,14 +124,71 @@ function Automation(props: {
     one.lastRanAt === null
       ? m(AVALON_ENGINE_MANAGE_COPY.hasntRunYet)
       : gt`Last ran ${{ when: when(one.lastRanAt) }}`;
+  const actions = [
+    ...(one.lastRanAt === null
+      ? []
+      : [
+          {
+            id: "runs",
+            title: held === null ? gt`What it has done` : gt`Hide what it has done`,
+            image: AVALON_ACTION_ICONS.history,
+            attributes: { disabled: held === null && (!props.online || reading) },
+          },
+        ]),
+    ...(one.part === undefined
+      ? [
+          {
+            id: "remove",
+            title: gt`Remove`,
+            image: AVALON_ACTION_ICONS.remove,
+            attributes: { destructive: true, disabled: blocked },
+          },
+        ]
+      : []),
+  ];
   return (
-    <ListSection>
-      <ListToggleRow
+    <View>
+      <ListRowLayout
         label={one.name}
-        {...(said === undefined ? {} : { description: `“${said}”` })}
-        value={on}
-        disabled={blocked}
-        onValueChange={props.onSwitch}
+        description={[
+          ...(said === undefined ? [] : [`“${said}”`]),
+          on
+            ? `${gt`Acts as ${{ name: one.madeBy.name }}`} · ${ran}`
+            : (one.pausedWhy ?? gt`Switched off.`),
+        ].join("\n")}
+        accessory={
+          <View className="flex-row items-center gap-1">
+            {actions.length === 0 ? null : (
+              <Menu
+                accessible
+                accessibilityRole="button"
+                accessibilityLabel={gt`More for ${{ name: one.name }}`}
+                actions={actions}
+                onPressAction={({ nativeEvent }) => {
+                  if (nativeEvent.event === "remove") props.onRemove();
+                  else if (held === null) void more();
+                  else setHeld(null);
+                }}
+              >
+                <View className="size-11 items-center justify-center android:size-12">
+                  <SymbolView
+                    name="ellipsis"
+                    size={18}
+                    tintColorClassName="accent-icon-muted"
+                    type="monochrome"
+                  />
+                </View>
+              </Menu>
+            )}
+            <ThemedSwitch
+              accessibilityLabel={one.name}
+              disabled={blocked}
+              style={{ alignSelf: "center" }}
+              onValueChange={props.onSwitch}
+              value={on}
+            />
+          </View>
+        }
       />
       {on
         ? one.needs
@@ -138,23 +201,12 @@ function Automation(props: {
               />
             ))
         : null}
-      <ListRowLayout
-        label={on ? gt`Acts as ${{ name: one.madeBy.name }}` : (one.pausedWhy ?? gt`Switched off.`)}
-        description={ran}
-      />
-      {one.lastRanAt === null ? null : held === null ? (
-        <ListActionRow
-          tone="accent"
-          label={gt`What it has done`}
-          disabled={!props.online}
-          loading={reading}
-          onPress={() => void more()}
-        />
-      ) : (
+      {held === null ? null : (
         <>
           {held.runs.map((run) => (
             <ListRowLayout
               key={`${run.at}:${run.fireKey}`}
+              icon="clock"
               label={run.summary}
               description={when(run.at)}
             />
@@ -170,19 +222,12 @@ function Automation(props: {
           )}
           <ListActionRow
             tone="accent"
+            icon="chevron.up"
             label={gt`Hide what it has done`}
             onPress={() => setHeld(null)}
           />
         </>
       )}
-      {one.part === undefined ? (
-        <ListActionRow
-          tone="danger"
-          label={gt`Remove`}
-          disabled={blocked}
-          onPress={props.onRemove}
-        />
-      ) : null}
-    </ListSection>
+    </View>
   );
 }

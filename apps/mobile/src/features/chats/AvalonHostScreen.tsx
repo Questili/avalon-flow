@@ -9,8 +9,14 @@ import {
   avalonRetryLine,
   type AvalonHostPageView,
 } from "@t3tools/client-runtime/avalon/avalonHostCare";
+import { avalonHostButtons } from "@t3tools/client-runtime/avalon/avalonHostActions";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { EnvironmentId, AvalonOrgId, type AvalonComputerNotice } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  AvalonOrgId,
+  type AvalonComputerNotice,
+  type AvalonHostStatusRow,
+} from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
@@ -113,6 +119,8 @@ function Permitted(props: AvalonWorkTarget) {
         notices={status.notices ?? []}
         target={props}
         view={avalonHostPageView(status, now)}
+        rows={Option.getOrNull(AsyncResult.value(list)) ?? []}
+        now={now}
         onChanged={refresh}
       />
     </AvalonWorkFrame>
@@ -205,6 +213,8 @@ const BAR: Record<"ok" | "low" | "out", string> = {
 function Host(props: {
   readonly target: AvalonWorkTarget;
   readonly view: AvalonHostPageView;
+  readonly rows: ReadonlyArray<AvalonHostStatusRow>;
+  readonly now: number;
   readonly notices: ReadonlyArray<AvalonComputerNotice>;
   readonly onChanged: () => void;
 }) {
@@ -221,21 +231,31 @@ function Host(props: {
   // A trouble card's tap result outlives the card: a fixed trouble leaves the list.
   const [troubleDone, setTroubleDone] = useState<AvalonHostTapDone>(null);
   const { space } = view;
+  const can = canAct
+    ? {
+        canFreeSpace: view.canFreeSpace,
+        canBackUp: view.backup?.canBackUp === true,
+        canRetry: view.canRetry,
+      }
+    : null;
+  const { offered, inSection } = avalonHostButtons({
+    view,
+    rows: props.rows,
+    now: props.now,
+    can,
+    cards: "all",
+  });
+  const freeHere = can?.canFreeSpace === true && inSection("free_space");
+  const backUpHere = can?.canBackUp === true && inSection("back_up");
+  const retryHere = can?.canRetry === true && inSection("retry");
   return (
     <>
       <AvalonHostStatus
         target={target}
         notices={props.notices}
-        spaceShown={space !== null && space.level !== "ok"}
-        can={
-          canAct
-            ? {
-                canFreeSpace: view.canFreeSpace,
-                canBackUp: view.backup?.canBackUp === true,
-                canRetry: view.canRetry,
-              }
-            : null
-        }
+        space={space}
+        offered={offered}
+        can={can}
         taps={
           canAct
             ? { free_space: shared(free), back_up: shared(backup), retry: shared(again) }
@@ -312,8 +332,12 @@ function Host(props: {
             {space.partsNote === null ? null : (
               <Text className="text-sm text-foreground-muted">{space.partsNote}</Text>
             )}
+          </View>
+        )}
+        {freeHere || free.tap.line !== null ? (
+          <View className="gap-3 px-4 pb-3">
             <TapLine tap={free.tap} />
-            {canAct && view.canFreeSpace ? (
+            {freeHere ? (
               <Button
                 size="compact"
                 tone="outline"
@@ -323,7 +347,7 @@ function Host(props: {
               />
             ) : null}
           </View>
-        )}
+        ) : null}
       </ListSection>
 
       {view.backup === null ? null : (
@@ -344,8 +368,8 @@ function Host(props: {
                 {[view.backup.problem, view.backup.detail].filter(Boolean).join(": ")}
               </Text>
             )}
-            <TapLine tap={backup.tap} />
-            {canAct && view.backup.canBackUp ? (
+            {inSection("back_up") ? <TapLine tap={backup.tap} /> : null}
+            {backUpHere ? (
               <Button
                 size="compact"
                 tone="outline"
@@ -360,10 +384,10 @@ function Host(props: {
 
       <ListSection title={AVALON_HOST_COPY.agents}>
         <Line title={view.running} detail={view.waiting} />
-        {(canAct && view.canRetry) || again.tap.line !== null ? (
+        {retryHere || (inSection("retry") && again.tap.line !== null) ? (
           <View className="gap-3 px-4 py-3">
             <TapLine tap={again.tap} />
-            {canAct && view.canRetry ? (
+            {retryHere ? (
               <Button
                 size="compact"
                 tone="outline"

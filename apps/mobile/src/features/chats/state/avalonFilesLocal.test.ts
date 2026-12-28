@@ -69,7 +69,7 @@ vi.mock("../../../lib/uuid", () => ({ uuidv4: () => "one" }));
 const platform = vi.hoisted(() => ({ OS: "ios" }));
 vi.mock("react-native", () => ({ Platform: platform }));
 
-import { avalonFilesDownload, avalonFilesPick } from "./avalonFilesLocal";
+import { avalonFilesBatches, avalonFilesDownload, avalonFilesPick } from "./avalonFilesLocal";
 
 const MB = 1024 * 1024;
 
@@ -134,25 +134,23 @@ describe("avalonFilesPick", () => {
     platform.OS = "ios";
   });
 
-  it("refuses an oversized selection before staging any files and accepts a retry at the limit", async () => {
+  it("keeps all 101 valid picks for filing in batches", async () => {
     const assets = Array.from({ length: 101 }, (_, i) => ({
       uri: `file:///cache/${i}.txt`,
       name: `${i}.txt`,
     }));
     pickers.documents.mockResolvedValueOnce({ canceled: false, assets });
 
-    const refused = await avalonFilesPick("file");
-
-    expect(refused.error).toBe("Nothing was uploaded. Choose up to 100 files at a time.");
-    expect(refused.drafts).toEqual([]);
-    expect(pickers.persist).not.toHaveBeenCalled();
-    expect(pickers.removeCache).toHaveBeenCalledWith(assets.map((asset) => asset.uri));
-
-    const retry = assets.slice(0, 100);
-    pickers.documents.mockResolvedValueOnce({ canceled: false, assets: retry });
     const accepted = await avalonFilesPick("file");
     expect(accepted.error).toBeNull();
-    expect(accepted.drafts.map((draft) => draft.name)).toEqual(retry.map((asset) => asset.name));
+    const batches = [...avalonFilesBatches(accepted.drafts)];
+    expect(batches.map(({ start, drafts }) => [start, drafts.length])).toEqual([
+      [0, 100],
+      [100, 1],
+    ]);
+    expect(batches.flatMap(({ drafts }) => drafts)).toEqual(accepted.drafts);
+    expect(accepted.drafts.map((draft) => draft.name)).toEqual(assets.map((asset) => asset.name));
+    expect(pickers.removeCache).toHaveBeenCalledWith(assets.map((asset) => asset.uri));
   });
 
   it("refuses a file over the Files limit with Files' sentence, keeping nothing", async () => {

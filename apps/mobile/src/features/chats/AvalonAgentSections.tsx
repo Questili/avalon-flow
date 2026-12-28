@@ -1,3 +1,5 @@
+import { useAvalonChatCaps } from "@t3tools/client-runtime/avalon/react/avalonLevelHooks";
+import { avalonHookApp } from "./state/avalonHookApp";
 import { useGT, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
@@ -21,6 +23,14 @@ import { AsyncResult } from "effect/reactivity";
 import { useState, type ReactNode } from "react";
 import { View } from "react-native";
 
+import { Button } from "../../components/ui/Button";
+import {
+  AvalonAgentEffortAdvice,
+  AvalonAgentEffortRow,
+  AvalonAgentModelRow,
+  avalonPickedModel,
+  useAvalonAgentModelOptions,
+} from "./AvalonAgentModelRow";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ListRow } from "../../components/ui/ListRow";
@@ -41,7 +51,7 @@ const ROW = "border-t border-border-subtle";
 /**
  * One agent as owner-level people see it: notifications/pin on top, what it is for, instructions,
  * check-ins, what it reaches and playbooks in the main view, and Pause plus rarer controls under
- * Advanced. Character, model and effort are changed on the computer.
+ * Advanced. The current model and effort are editable above the folds.
  */
 export function AvalonAgentSections(props: {
   readonly environmentId: EnvironmentId;
@@ -56,6 +66,7 @@ export function AvalonAgentSections(props: {
 }) {
   const gt = useGT();
   const { environmentId, orgId, lead } = props;
+  const caps = useAvalonChatCaps(avalonHookApp, environmentId, lead, useMessages());
   const pageAtom = avalonClient.agentPage({
     environmentId,
     input: { orgId, agentId: lead.agentId },
@@ -75,6 +86,14 @@ export function AvalonAgentSections(props: {
   const advancedSummary = [AVALON_AGENT_PAGE.pause, ...folds.map((fold) => fold.title)].join(", ");
   return (
     <>
+      {page === null ? null : (
+        <>
+          {page.profile.paused === undefined ? null : (
+            <Pause environmentId={environmentId} orgId={orgId} page={page} onChanged={changed} />
+          )}
+          <AgentModel environmentId={environmentId} page={page} onChanged={changed} />
+        </>
+      )}
       {props.top}
       {page === null && AsyncResult.isFailure(result) ? (
         <AvalonLoadFailed
@@ -111,7 +130,9 @@ export function AvalonAgentSections(props: {
       <AvalonPageFold title={gt`Advanced`} summary={advancedSummary}>
         {page === null ? null : (
           <>
-            <Pause environmentId={environmentId} orgId={orgId} page={page} onChanged={changed} />
+            {page.profile.paused === undefined ? (
+              <Pause environmentId={environmentId} orgId={orgId} page={page} onChanged={changed} />
+            ) : null}
             {folds.map((fold) =>
               fold.id === "changed" && page.changed !== undefined ? (
                 <AvalonFoldSection key={fold.id} title={fold.title} summary={fold.summary}>
@@ -127,11 +148,29 @@ export function AvalonAgentSections(props: {
             )}
           </>
         )}
+        {caps.rows.map((row) => (
+          <ListSection key={row.chatId} title={row.title} footer={row.detail ?? undefined}>
+            <Button
+              tone="text"
+              label={row.label}
+              disabled={caps.busy}
+              onPress={() => void row.act()}
+            />
+            {row.confirming ? (
+              <Button tone="text" label={gt`Cancel`} disabled={caps.busy} onPress={caps.cancel} />
+            ) : null}
+          </ListSection>
+        ))}
+        {caps.failed ? (
+          <Text textRole="footnote" className="text-danger-foreground">
+            {AVALON_AGENT_PAGE.changeFailed}
+          </Text>
+        ) : null}
         {props.advanced}
         <Text textRole="footnote" className="px-4 text-foreground-muted">
           {[
             page?.teamAgent === true ? AVALON_AGENT_PAGE.teamAgentDetail : null,
-            AVALON_AGENT_PAGE.setOnComputer,
+            gt`Character is set on your computer.`,
           ]
             .filter((line) => line !== null)
             .join(" ")}
@@ -257,38 +296,103 @@ function Pause(props: {
   const [problem, setProblem] = useState<string | null>(null);
   if (!canPause || lead.retired !== undefined) return null;
   const paused = lead.paused !== undefined;
+  const change = (next: boolean) => {
+    setBusy(true);
+    void (next ? pause : resume)({
+      environmentId,
+      input: { orgId, agentId: lead.agentId },
+    }).then((outcome) => {
+      setBusy(false);
+      setProblem(
+        AsyncResult.isFailure(outcome)
+          ? avalonFailureText(
+              squashAtomCommandFailure(outcome),
+              AVALON_AGENT_PAGE.changeFailed,
+              undefined,
+              m,
+            )
+          : null,
+      );
+      props.onChanged();
+    });
+  };
+  if (paused)
+    return (
+      <ListSection footer={problem ?? undefined}>
+        <View className="gap-2 px-4 py-3">
+          <Text>{AVALON_AGENT_PAGE.pausedLine(lead.name)}</Text>
+          <Button
+            label={AVALON_AGENT_PAGE.resume}
+            loading={busy}
+            disabled={busy}
+            onPress={() => change(false)}
+          />
+        </View>
+      </ListSection>
+    );
   return (
-    <ListSection
-      {...(problem !== null || paused
-        ? { footer: problem ?? AVALON_AGENT_PAGE.pausedLine(lead.name) }
-        : {})}
-    >
+    <ListSection footer={problem ?? undefined}>
       <AvalonWorkToggleRow
-        icon={paused ? "play" : "pause"}
+        icon="pause"
         label={`${AVALON_AGENT_PAGE.pause} ${lead.name}`}
-        value={paused}
+        value={false}
         disabled={busy}
-        onValueChange={(next) => {
-          setBusy(true);
-          void (next ? pause : resume)({
-            environmentId,
-            input: { orgId, agentId: lead.agentId },
-          }).then((outcome) => {
-            setBusy(false);
-            setProblem(
-              AsyncResult.isFailure(outcome)
-                ? avalonFailureText(
-                    squashAtomCommandFailure(outcome),
-                    AVALON_AGENT_PAGE.changeFailed,
-                    undefined,
-                    m,
-                  )
-                : null,
-            );
-            props.onChanged();
-          });
-        }}
+        onValueChange={change}
       />
     </ListSection>
+  );
+}
+
+function AgentModel(props: {
+  readonly environmentId: EnvironmentId;
+  readonly page: AvalonAgentPage;
+  readonly onChanged: () => void;
+}) {
+  const { environmentId, page } = props;
+  const { agentId, orgId } = page.profile;
+  const { modelOptions, checking } = useAvalonAgentModelOptions(environmentId);
+  const allowed = useAtomValue(avalonClient.leadUpdate.permissionAtom(environmentId));
+  const update = useAtomCommand(avalonClient.leadUpdate, { reportFailure: false });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const m = useMessages();
+  const disabled = !allowed || page.profile.retired !== undefined || busy || checking;
+  const choose = async (model: AvalonAgentPage["model"]) => {
+    if (disabled) return;
+    setBusy(true);
+    const outcome = await update({ environmentId, input: { orgId, agentId, model } });
+    setBusy(false);
+    setError(
+      AsyncResult.isFailure(outcome)
+        ? avalonFailureText(
+            squashAtomCommandFailure(outcome),
+            AVALON_AGENT_PAGE.modelFailed,
+            undefined,
+            m,
+          )
+        : null,
+    );
+    props.onChanged();
+  };
+  return (
+    <View className="gap-1">
+      <ListSection footer={error ?? page.modelNote ?? AVALON_AGENT_PAGE.modelDetail}>
+        <AvalonAgentModelRow
+          label={AVALON_AGENT_PAGE.model}
+          value={page.model}
+          options={modelOptions}
+          disabled={disabled}
+          onPick={(selection) => void choose(avalonPickedModel(modelOptions, selection))}
+        />
+        <AvalonAgentEffortRow
+          label={AVALON_AGENT_PAGE.effort}
+          value={page.model}
+          options={modelOptions}
+          disabled={disabled}
+          onPick={(selection) => void choose(selection)}
+        />
+      </ListSection>
+      <AvalonAgentEffortAdvice value={page.model} options={modelOptions} />
+    </View>
   );
 }

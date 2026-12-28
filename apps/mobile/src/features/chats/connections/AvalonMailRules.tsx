@@ -1,44 +1,30 @@
-import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import { useMessages } from "gt-react-native";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { avalonRuleMailboxes } from "@t3tools/client-runtime/avalon/avalonConnections";
 import {
   AVALON_MAIL_RULE_DRAFT as DRAFT,
+  avalonMailRuleNewOffered,
   type AvalonMailRuleMailbox,
 } from "@t3tools/client-runtime/avalon/avalonMailRuleDraft";
 import { AVALON_FORM_DISCARD } from "@t3tools/client-runtime/avalon/avalonWorkForms";
-import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
-import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
 import {
   AVALON_MAIL_RULES as COPY,
-  AVALON_MAIL_RULES_IDLE,
-  AVALON_MAIL_RULE_HISTORY_IDLE,
   avalonMailRuleActions,
-  avalonMailRuleHistoryRows,
-  avalonMailRulePageView,
-  avalonMailRulePreviewView,
+  avalonMailRuleRowNote,
   avalonMailRuleRowView,
-  avalonMailRuleRunNowAnswer,
-  avalonMailRuleSetLimitSend,
-  avalonMailRulesRead,
+  avalonMailRuleSwitch,
   avalonMailRulesShown,
   type AvalonMailRuleLead,
-  type AvalonMailRuleLineView,
   avalonMailRuleList,
+  avalonMailRuleListsAfterTurnOn,
   avalonMailRuleMailboxName,
   AVALON_MAIL_RULE_LIST as LIST,
 } from "@t3tools/client-runtime/avalon/avalonMailRules";
-import { makeAvalonMailRulesHooks } from "@t3tools/client-runtime/avalon/react/avalonMailRulesHooks";
-import type {
-  EnvironmentId,
-  AvalonAgentId,
-  AvalonConnectionId,
-  AvalonMailRule,
-  AvalonOrgId,
-} from "@t3tools/contracts";
+import type { AvalonMailRule, AvalonPersonId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { View } from "react-native";
 
 import { AppBar } from "../../../components/ui/AppBar";
@@ -52,75 +38,40 @@ import { ListRow } from "../../../components/ui/ListRow";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
 import { RefreshControl } from "../../../components/ui/RefreshControl";
+import { RowPressable } from "../../../components/ui/RowPressable";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
+import { ThemedSwitch } from "../../../components/ui/ThemedSwitch";
 import { AvalonScrollView } from "../components/AvalonScrollView";
 import { useAvalonListPull } from "../components/useAvalonListPull";
 import { useNowMinuteMs } from "../../../lib/clock";
-import { useAtomCommand } from "../../../state/use-atom-command";
+import { appAtomRegistry } from "../../../state/atom-registry";
 import { SettingsRow } from "../../settings/components/SettingsRow";
 import { SettingsSection } from "../../settings/components/SettingsSection";
 import {
-  AvalonFoldSection,
   AvalonWorkLoading,
   AvalonWorkTextField,
   useAvalonAskBeforeDiscard,
 } from "../components/AvalonWorkPieces";
 import { avalonClient, retryAvalonAccess } from "../state/avalonClient";
-import { avalonHookApp } from "../state/avalonHookApp";
-import { avalonHostConnected, useAvalonHostAt } from "../state/useAvalonHost";
+import { useAvalonHostAt } from "../state/useAvalonHost";
 import { avalonFeedViewer } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import { avalonPhoneBreakable } from "./avalonMailRuleText";
 import {
-  decodeConnectionId,
   decodeConnectionsTarget,
   AvalonConnectionsMissing,
   type AvalonConnectionsParams,
+  type AvalonConnectionsTarget,
 } from "./avalonConnectionTarget";
-
-type Target = { readonly environmentId: EnvironmentId; readonly orgId: AvalonOrgId };
-export type AvalonMailRuleParams = AvalonConnectionsParams & {
-  readonly connectionId: string;
-  readonly ruleId: string;
-  /** Opened from a mailbox's Removed group: read from the removed list, and read-only. */
-  readonly removed?: boolean;
-};
-
-const HISTORY_FIRST = 20;
-const {
-  useMailRuleRequest,
+import {
+  useAvalonMailRules,
   useMailRulePermissions,
-  useMailRuleLeads,
+  useMailRuleRequest,
   useMailRuleSends,
   useMailRuleSettle,
-} = makeAvalonMailRulesHooks(avalonHookApp);
+} from "./useAvalonMailRules";
 
+type Target = AvalonConnectionsTarget;
 const breakable = avalonPhoneBreakable;
-
-/**
- * One company's rules, or one mailbox's, with the block's state. `removed` reads the ones removed
- * in the last 30 days instead, and only while `wanted`.
- */
-function useMailRules(
-  target: Target,
-  connectionId: string | undefined,
-  options: { readonly removed?: boolean; readonly wanted?: boolean } = {},
-) {
-  const { list, can } = useMailRulePermissions(target.environmentId);
-  const removed = options.removed === true ? { removed: true as const } : {};
-  const listAtom = avalonClient.mailRules({
-    environmentId: target.environmentId,
-    input:
-      connectionId === undefined
-        ? { orgId: target.orgId, ...removed }
-        : { orgId: target.orgId, connectionId, ...removed },
-  });
-  const result = useAtomValue(
-    can.ready && options.wanted !== false ? listAtom : AVALON_MAIL_RULES_IDLE,
-  );
-  const reload = useAtomRefresh(listAtom);
-  const leads = useMailRuleLeads(target, can.ready);
-  return { block: avalonMailRulesRead(list, result), can, reload, leads, waiting: result.waiting };
-}
 
 function RuleRows(props: {
   readonly target: Target;
@@ -132,8 +83,6 @@ function RuleRows(props: {
   /** False while the host switches limits off. */
   readonly limitsOn?: boolean;
 }) {
-  const m = useMessages();
-  const navigation = useNavigation();
   const now = useNowMinuteMs();
   const host = useAvalonHostAt(props.target.environmentId);
   // An owner reads everyone's rules: one someone else set says whose it is.
@@ -143,38 +92,99 @@ function RuleRows(props: {
   ).personId;
   return (
     <>
-      {props.rules.map((rule) => {
-        const row = avalonMailRuleRowView(rule, {
-          leads: props.leads,
-          now,
-          limitsOn: props.limitsOn,
-          resolve: m,
-          viewer,
-        });
-        return (
-          <ListRow
-            key={rule.ruleId}
-            label={breakable(row.title)}
-            // One line: what it does. Its counts, maker and history are on its page.
-            description={
-              props.mailboxName === undefined
-                ? row.does
-                : `${props.mailboxName(rule.connectionId)} · ${row.does}`
-            }
-            {...(row.state.tone === "ok" ? {} : { detail: row.state.label })}
-            onPress={() =>
-              navigation.navigate("AvalonMailRule", {
-                environmentId: props.target.environmentId,
-                orgId: props.target.orgId,
-                connectionId: rule.connectionId,
-                ruleId: rule.ruleId,
-                ...(props.removed === true ? { removed: true } : {}),
-              })
-            }
-          />
-        );
-      })}
+      {props.rules.map((rule) => (
+        <RuleRow key={rule.ruleId} {...props} rule={rule} now={now} viewer={viewer} />
+      ))}
     </>
+  );
+}
+
+/** One rule: a tap opens it, and its switch turns it on or off from here. */
+function RuleRow(
+  props: Omit<React.ComponentProps<typeof RuleRows>, "rules"> & {
+    readonly rule: AvalonMailRule;
+    readonly now: number;
+    readonly viewer: AvalonPersonId | null;
+  },
+) {
+  const { rule, target, leads } = props;
+  const m = useMessages();
+  const navigation = useNavigation();
+  const { can } = useMailRulePermissions(target.environmentId);
+  const sends = useMailRuleSends(target);
+  // Its page reads the mailbox's own list, so both lists are read again.
+  const { busy, problem, settle } = useMailRuleSettle(() => {
+    for (const input of avalonMailRuleListsAfterTurnOn(rule))
+      appAtomRegistry.refresh(
+        avalonClient.mailRules({ environmentId: target.environmentId, input }),
+      );
+  });
+  const row = avalonMailRuleRowView(rule, {
+    leads,
+    now: props.now,
+    limitsOn: props.limitsOn,
+    resolve: m,
+    viewer: props.viewer,
+  });
+  const actions = avalonMailRuleActions(rule, can, props.limitsOn);
+  const flip = avalonMailRuleSwitch(actions);
+  const open = () =>
+    navigation.navigate("AvalonMailRule", {
+      environmentId: target.environmentId,
+      orgId: target.orgId,
+      connectionId: rule.connectionId,
+      ruleId: rule.ruleId,
+      ...(props.removed === true ? { removed: true } : {}),
+    });
+  const turn = (on: boolean) => {
+    if (!on) return void settle(rule.ruleId, COPY.pauseFailed, () => sends.pause(rule.ruleId));
+    // Its agent is gone: the rule's page asks which one runs it now.
+    if (row.state.needsLead) return open();
+    void settle(rule.ruleId, COPY.resumeFailed, () => sends.resume(rule, rule.agentId));
+  };
+  const note = avalonMailRuleRowNote(rule, row.state, actions);
+  // What it does. Its counts, maker and history are on its page.
+  const does =
+    props.mailboxName === undefined
+      ? row.does
+      : `${props.mailboxName(rule.connectionId)} · ${row.does}`;
+  const content = {
+    label: breakable(row.title),
+    description: note === null ? does : `${does}\n${note}`,
+    ...(row.state.tone === "ok" || (flip !== null && row.state.tone === "quiet")
+      ? {}
+      : { detail: row.state.label }),
+  };
+  if (flip === null) return <ListRow {...content} onPress={open} />;
+  return (
+    <View className="bg-grouped-card">
+      <View className="flex-row items-center pr-4">
+        <RowPressable
+          accessibilityRole="button"
+          accessibilityLabel={[row.title, content.description, content.detail]
+            .filter(Boolean)
+            .join(", ")}
+          onPress={open}
+          className="min-w-0 flex-1"
+        >
+          <ListRowLayout {...content} />
+        </RowPressable>
+        <ThemedSwitch
+          accessibilityLabel={row.title}
+          disabled={busy !== null}
+          style={{ alignSelf: "center" }}
+          onValueChange={turn}
+          value={flip.on}
+        />
+      </View>
+      {problem === null ? null : (
+        <View accessibilityLiveRegion="polite" className="px-4 pb-3">
+          <Text textRole="footnote" className="text-danger-foreground">
+            {problem}
+          </Text>
+        </View>
+      )}
+    </View>
   );
 }
 
@@ -182,18 +192,32 @@ function RuleRows(props: {
 export function AvalonMailRulesSection(
   props: Target & {
     readonly connectionId: string;
+    /** This mailbox while it is on; none while the host takes no rule on it. */
     readonly mailboxes: ReadonlyArray<AvalonMailRuleMailbox>;
+    /** Why it takes no new rule now, and what to do. */
+    readonly mailboxOff: string | null;
   },
 ) {
-  const { block, can, reload, leads } = useMailRules(props, props.connectionId);
+  const m = useMessages();
+  const navigation = useNavigation();
+  const { block, can, reload, leads } = useAvalonMailRules(props, props.connectionId);
   // Removed rules are read only while their group is open, never on every screen load.
   const [showRemoved, setShowRemoved] = useState(false);
-  const removed = useMailRules(props, props.connectionId, { removed: true, wanted: showRemoved });
+  const removed = useAvalonMailRules(props, props.connectionId, {
+    removed: true,
+    wanted: showRemoved,
+  });
   if (block._tag === "absent") return null;
   const listed = block._tag === "ready" || block._tag === "empty";
+  const offered = can.create && avalonMailRuleNewOffered(props);
   return (
     <>
-      <ListSection title={COPY.title} {...(block._tag === "empty" ? { footer: COPY.empty } : {})}>
+      <ListSection
+        title={COPY.title}
+        {...(block._tag === "empty"
+          ? { footer: offered ? m(DRAFT.empty) : can.create ? m(DRAFT.emptyNoMailbox) : COPY.empty }
+          : {})}
+      >
         {block._tag === "loading" ? (
           <AvalonWorkLoading label={COPY.loading} />
         ) : block._tag === "failed" ? (
@@ -205,16 +229,34 @@ export function AvalonMailRulesSection(
         ) : (
           <RuleRows target={props} rules={block.rules} leads={leads} limitsOn={block.limitsOn} />
         )}
-        {listed ? (
+        {listed && offered ? (
           <ListActionRow
             tone="accent"
+            icon="plus"
+            label={m(DRAFT.newRule)}
+            onPress={() =>
+              navigation.navigate("AvalonMailRuleForm", {
+                environmentId: props.environmentId,
+                orgId: props.orgId,
+                connectionId: props.connectionId,
+              })
+            }
+          />
+        ) : null}
+        {listed ? (
+          <ListActionRow
             label={showRemoved ? COPY.removedHide : COPY.removedShow}
             onPress={() => setShowRemoved((shown) => !shown)}
           />
         ) : null}
       </ListSection>
       {listed && can.create ? (
-        <MailRuleRequest target={props} mailboxes={props.mailboxes} leads={leads} />
+        <MailRuleRequest
+          target={props}
+          mailboxes={props.mailboxes}
+          off={props.mailboxOff}
+          leads={leads}
+        />
       ) : null}
       {listed && showRemoved ? (
         <ListSection title={COPY.removedTitle}>
@@ -238,7 +280,7 @@ export function AvalonMailRulesSection(
 /** Settings → Mail rules: for the owner level, and a teammate's own rules once they hold a company mailbox. */
 export function AvalonMailRulesSettingsRow(props: Target & { readonly sectionTitle?: string }) {
   const navigation = useNavigation();
-  const { block, can } = useMailRules(props, undefined);
+  const { block, can } = useAvalonMailRules(props, undefined);
   if (!avalonMailRulesShown(block, can)) return null;
   const row = (
     <SettingsRow
@@ -269,7 +311,7 @@ function AllRules(props: { readonly target: Target }) {
   const m = useMessages();
   const navigation = useNavigation();
   const { target } = props;
-  const { block, can, reload, leads, waiting } = useMailRules(target, undefined);
+  const { block, can, reload, leads, waiting } = useAvalonMailRules(target, undefined);
   const pull = useAvalonListPull(waiting, reload);
   const connections = Option.getOrNull(
     AsyncResult.value(
@@ -289,9 +331,6 @@ function AllRules(props: { readonly target: Target }) {
       block._tag === "ready" ? block.rules : [],
     );
   const [query, setQuery] = useState("");
-  const [pausedOpen, setPausedOpen] = useState(false);
-  const [draftOpen, setDraftOpen] = useState(false);
-  const [draftSent, setDraftSent] = useState<string | null>(null);
   const total = block._tag === "ready" ? block.rules.length : 0;
   const limitsOn = block._tag !== "ready" || block.limitsOn;
   const list =
@@ -318,17 +357,18 @@ function AllRules(props: { readonly target: Target }) {
       <AppBar
         title={COPY.allTitle}
         onBack={() => navigation.goBack()}
-        {...(canDraft && ruleMailboxes.length > 0 && !draftOpen
+        {...(canDraft && ruleMailboxes.length > 0
           ? {
               actions: [
                 {
-                  accessibilityLabel: m(DRAFT.request),
+                  accessibilityLabel: m(DRAFT.newRule),
                   icon: "plus",
                   primary: true,
-                  onPress: () => {
-                    setDraftSent(null);
-                    setDraftOpen(true);
-                  },
+                  onPress: () =>
+                    navigation.navigate("AvalonMailRuleForm", {
+                      environmentId: target.environmentId,
+                      orgId: target.orgId,
+                    }),
                 },
               ],
             }
@@ -357,25 +397,6 @@ function AllRules(props: { readonly target: Target }) {
           }
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
         >
-          {canDraft && draftOpen ? (
-            <MailRuleRequestEditor
-              target={target}
-              mailboxes={ruleMailboxes}
-              leads={leads}
-              onClose={(message) => {
-                setDraftOpen(false);
-                setDraftSent(message);
-              }}
-            />
-          ) : canDraft && ruleMailboxes.length === 0 ? (
-            <Text textRole="footnote" className="px-2 text-foreground-muted">
-              {m(DRAFT.connect)}
-            </Text>
-          ) : draftSent !== null ? (
-            <Text textRole="footnote" className="px-2 text-foreground-muted">
-              {draftSent}
-            </Text>
-          ) : null}
           {block._tag === "absent" ? (
             <ListSection>
               <View className="bg-grouped-card">
@@ -396,27 +417,15 @@ function AllRules(props: { readonly target: Target }) {
               />
             </ListSection>
           ) : block._tag === "empty" || list === null ? (
-            <EmptyState variant="plain" title={COPY.emptyTitle} detail={COPY.empty} />
+            <EmptyState
+              variant="plain"
+              title={COPY.emptyTitle}
+              detail={canDraft && ruleMailboxes.length > 0 ? m(DRAFT.empty) : COPY.empty}
+            />
           ) : (
             <>
               {group(LIST.waiting, list.waiting)}
-              {group(LIST.on, list.on)}
-              {list.paused.length === 0 ? null : (
-                <AvalonFoldSection
-                  title={`${LIST.paused} · ${list.paused.length}`}
-                  summary={null}
-                  open={pausedOpen || (searching && list.on.length + list.waiting.length === 0)}
-                  onOpenChange={setPausedOpen}
-                >
-                  <RuleRows
-                    target={target}
-                    rules={list.paused}
-                    leads={leads}
-                    mailboxName={mailboxName}
-                    limitsOn={limitsOn}
-                  />
-                </AvalonFoldSection>
-              )}
+              {group(LIST.rules, list.rules)}
               <Text textRole="footnote" className="px-4 text-foreground-muted">
                 {searching
                   ? list.shown === 0
@@ -426,6 +435,9 @@ function AllRules(props: { readonly target: Target }) {
               </Text>
             </>
           )}
+          {canDraft ? (
+            <MailRuleRequest target={target} mailboxes={ruleMailboxes} leads={leads} />
+          ) : null}
         </AvalonScrollView>
       </ScreenContent>
     </View>
@@ -435,6 +447,8 @@ function AllRules(props: { readonly target: Target }) {
 type MailRuleRequestProps = {
   readonly target: Target;
   readonly mailboxes: ReadonlyArray<AvalonMailRuleMailbox>;
+  /** Said in place of the request while the one mailbox meant is off. */
+  readonly off?: string | null;
   readonly leads: ReadonlyArray<AvalonMailRuleLead>;
 };
 
@@ -454,7 +468,7 @@ function MailRuleRequest(props: MailRuleRequestProps) {
     );
   return props.mailboxes.length === 0 ? (
     <Text textRole="footnote" className="px-2 text-foreground-muted">
-      {m(DRAFT.connect)}
+      {props.off ?? m(DRAFT.connect)}
     </Text>
   ) : (
     <ListSection {...(sent === null ? {} : { footer: sent })}>
@@ -532,405 +546,5 @@ function MailRuleRequestEditor(
         <ListActionRow disabled={request.busy} label={m(DRAFT.cancel)} onPress={cancel} />
       </ListSection>
     </>
-  );
-}
-
-type Asked<A> =
-  | { readonly _tag: "idle" }
-  | { readonly _tag: "busy" }
-  | { readonly _tag: "done"; readonly value: A }
-  | { readonly _tag: "failed"; readonly text: string };
-
-function LineRows(props: { readonly rows: ReadonlyArray<AvalonMailRuleLineView> }) {
-  return (
-    <>
-      {props.rows.map((row) => (
-        <View key={row.key} accessible className="bg-grouped-card">
-          <ListRowLayout
-            label={breakable(row.title)}
-            {...(row.detail === null ? {} : { description: row.detail })}
-          />
-        </View>
-      ))}
-    </>
-  );
-}
-
-/** One rule: its words whole, who set it, its limit, Run now, Preview, its runs and its controls. */
-export function AvalonMailRuleScreen({ route }: StaticScreenProps<AvalonMailRuleParams>) {
-  const target = decodeConnectionsTarget(route.params);
-  const connectionId = decodeConnectionId(route.params);
-  return target === null || connectionId === null ? (
-    <AvalonConnectionsMissing title={COPY.pageTitle} />
-  ) : (
-    <RulePage
-      target={target}
-      connectionId={connectionId}
-      ruleId={route.params.ruleId}
-      removed={route.params.removed === true}
-    />
-  );
-}
-
-function RulePage(props: {
-  readonly target: Target;
-  readonly connectionId: AvalonConnectionId;
-  readonly ruleId: string;
-  readonly removed: boolean;
-}) {
-  const m = useMessages();
-  const navigation = useNavigation();
-  const { target, connectionId, ruleId } = props;
-  const { environmentId, orgId } = target;
-  const { block, can, reload, leads } = useMailRules(target, connectionId, {
-    removed: props.removed,
-  });
-  // Rules aren't pushed: after any answer both lists a rule shows in are read again.
-  const reloadAll = useAtomRefresh(avalonClient.mailRules({ environmentId, input: { orgId } }));
-  const now = useNowMinuteMs();
-  const listed =
-    block._tag === "ready" ? (block.rules.find((one) => one.ruleId === ruleId) ?? null) : null;
-  // The host's answer to a limit change shows at once, until the list read again catches up.
-  const [saved, setSaved] = useState<AvalonMailRule | null>(null);
-  const rule =
-    listed !== null && saved !== null && saved.ruleId === listed.ruleId
-      ? saved.updatedAt >= listed.updatedAt
-        ? saved
-        : listed
-      : listed;
-  const limitsOn = block._tag !== "ready" || block.limitsOn;
-  const actions = rule === null ? null : avalonMailRuleActions(rule, can, limitsOn);
-  const historyAtom = avalonClient.mailRuleHistory({ environmentId, input: { orgId, ruleId } });
-  const history = useAtomValue(
-    actions?.history === true ? historyAtom : AVALON_MAIL_RULE_HISTORY_IDLE,
-  );
-  const reloadHistory = useAtomRefresh(historyAtom);
-  const connection = Option.getOrNull(
-    AsyncResult.value(
-      useAtomValue(avalonClient.connection({ environmentId, input: { orgId, connectionId } })),
-    ),
-  );
-  const sends = useMailRuleSends(target);
-  const previewCommand = useAtomCommand(avalonClient.mailRulePreview, { reportFailure: false });
-  const runNowCommand = useAtomCommand(avalonClient.mailRuleRunNow, { reportFailure: false });
-  const setLimitCommand = useAtomCommand(avalonClient.mailRuleSetLimit, { reportFailure: false });
-  const { busy, problem, settle } = useMailRuleSettle(() => {
-    reload();
-    reloadAll();
-  });
-  const [chosen, setChosen] = useState<AvalonAgentId | null>(null);
-  const [preview, setPreview] = useState<Asked<ReturnType<typeof avalonMailRulePreviewView>>>({
-    _tag: "idle",
-  });
-  const [ran, setRan] = useState<Asked<string>>({ _tag: "idle" });
-  const [allRuns, setAllRuns] = useState(false);
-  const online = () => avalonHostConnected(environmentId);
-  const frame = (children: ReactNode) => (
-    <View collapsable={false} className="flex-1 bg-screen">
-      <AppBar title={COPY.pageTitle} onBack={() => navigation.goBack()} />
-      <ScreenContent surface="screen">
-        <AvalonScrollView
-          className="flex-1"
-          contentInsetAdjustmentBehavior="automatic"
-          contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
-        >
-          {children}
-        </AvalonScrollView>
-      </ScreenContent>
-    </View>
-  );
-
-  if (block._tag === "loading") return frame(<AvalonWorkLoading label={COPY.loading} />);
-  if (block._tag === "failed")
-    return frame(
-      <ListSection>
-        <ListActionRow label={block.text} tone="danger" onPress={reload} />
-      </ListSection>,
-    );
-  if (block._tag === "absent" || rule === null || actions === null)
-    return frame(
-      <ListSection>
-        <View className="bg-grouped-card">
-          <ListRowLayout label={block._tag === "absent" ? COPY.notHere : COPY.gone} />
-        </View>
-      </ListSection>,
-    );
-
-  const mailbox =
-    connection === null
-      ? (rule.mailboxLabel ?? COPY.goneMailbox)
-      : (connection.connection.accountLabel ?? connection.connection.label);
-  const view = avalonMailRulePageView(rule, {
-    leads,
-    mailbox,
-    now,
-    limitsOn,
-    resolve: m,
-  });
-  const active = leads.filter((lead) => lead.retired === undefined);
-  const mustChoose = view.state.needsLead;
-  const leadId = mustChoose
-    ? (active.find((one) => one.agentId === chosen)?.agentId ?? null)
-    : rule.agentId;
-
-  const pause = () => void settle("pause", COPY.pauseFailed, () => sends.pause(ruleId));
-  // The rule's own lead (a teammate's leads list may not hold it), or the one just picked above.
-  const resume = () => {
-    if (leadId === null) return;
-    const agentId = leadId as AvalonAgentId;
-    void settle("resume", COPY.resumeFailed, () => sends.resume(rule, agentId));
-  };
-  const remove = () =>
-    Dialog.confirm({
-      title: COPY.removeTitle,
-      message: COPY.removeDetail,
-      confirmText: COPY.removeConfirm,
-      destructive: true,
-      onConfirm: () =>
-        void settle("remove", COPY.removeFailed, () => sends.remove(ruleId)).then((ok) => {
-          if (ok) navigation.goBack();
-        }),
-    });
-  // A refused number comes back in the prompt with why, so it can be fixed rather than retyped.
-  const changeLimit = (refused?: { readonly text: string; readonly problem: string }) =>
-    Dialog.prompt({
-      title: COPY.limitTitle,
-      message: refused?.problem ?? COPY.limitHint,
-      initialValue: refused?.text ?? String(rule.monthlyCap),
-      keyboard: "number",
-      cancelText: COPY.limitCancel,
-      confirmText: COPY.limitSave,
-      onConfirm: (text) => {
-        let problem: string | null = null;
-        void settle("limit", COPY.limitFailed, async () => {
-          const outcome = await avalonMailRuleSetLimitSend({
-            rule,
-            text,
-            online,
-            send: (input) => setLimitCommand({ environmentId, input }),
-          });
-          if (outcome.ok) setSaved(outcome.rule);
-          else problem = outcome.problem;
-          // A refusal is said once, in the prompt that comes back, not on the screen behind it.
-          return { ok: true } as const;
-        }).then(() => {
-          if (problem !== null) changeLimit({ text, problem });
-        });
-      },
-    });
-  const runPreview = async () => {
-    setPreview({ _tag: "busy" });
-    const sent = await avalonListSend({
-      online,
-      send: () => previewCommand({ environmentId, input: { orgId, ruleId } }),
-    });
-    setPreview(
-      sent.ok
-        ? { _tag: "done", value: avalonMailRulePreviewView(sent.value, { now }) }
-        : { _tag: "failed", text: sent.problem || COPY.previewFailed },
-    );
-  };
-  const runNow = async () => {
-    setRan({ _tag: "busy" });
-    const sent = await avalonListSend({
-      online,
-      send: () => runNowCommand({ environmentId, input: { orgId, ruleId } }),
-    });
-    if (!sent.ok) return setRan({ _tag: "failed", text: sent.problem || COPY.runNowFailed });
-    const answer = avalonMailRuleRunNowAnswer(sent.value);
-    setRan({ _tag: "done", value: answer.text });
-    if (answer.ran) reloadHistory();
-  };
-  const entries = history._tag === "Success" ? history.value.entries : [];
-  // Keep the first page through the last hold, gap, open run or card awaiting a tap.
-  const attention = entries
-    .slice(0, HISTORY_FIRST)
-    .findLastIndex(
-      (entry) =>
-        entry.kind === "gap" ||
-        entry.state.startsWith("held_") ||
-        entry.holdReason != null ||
-        entry.runOutcome === "held" ||
-        entry.runOutcome === "raised_card" ||
-        entry.outcome === "draft" ||
-        (entry.state === "woke" && entry.settledAt === null),
-    );
-  const shownRuns = avalonMailRuleHistoryRows(
-    allRuns ? entries : entries.slice(0, Math.max(3, attention + 1)),
-    { now },
-  );
-
-  return frame(
-    <>
-      {(view.removed ?? view.state.detail) === null ? null : (
-        <ListSection>
-          <View accessible className="bg-grouped-card">
-            <ListRowLayout
-              label={view.state.label}
-              description={view.removed ?? view.state.detail ?? ""}
-            />
-          </View>
-        </ListSection>
-      )}
-      {problem === null ? null : <ErrorBanner message={problem} />}
-
-      <ListSection title={COPY.pageWhat}>
-        <View accessible className="bg-grouped-card px-4 py-3">
-          <Text textRole="body" className="text-foreground">
-            {breakable(view.what)}
-          </Text>
-        </View>
-      </ListSection>
-
-      {actions.resume && mustChoose ? (
-        <ListSection
-          title={COPY.leadLabel}
-          footer={active.length === 0 ? COPY.resumeNoLeads : COPY.resumeChoose}
-        >
-          {active.map((one) => (
-            <ListChoiceRow
-              key={one.agentId}
-              label={one.name}
-              selected={chosen === one.agentId}
-              onPress={() => setChosen(one.agentId as AvalonAgentId)}
-            />
-          ))}
-        </ListSection>
-      ) : null}
-
-      {actions.pause || actions.resume || actions.remove ? (
-        <ListSection>
-          {actions.pause ? (
-            <ListActionRow
-              tone="accent"
-              label={COPY.pause}
-              loading={busy === "pause"}
-              disabled={busy !== null}
-              onPress={pause}
-            />
-          ) : null}
-          {actions.resume ? (
-            <ListActionRow
-              tone="accent"
-              label={COPY.resume}
-              loading={busy === "resume"}
-              disabled={busy !== null || leadId === null}
-              onPress={resume}
-            />
-          ) : null}
-          {actions.remove ? (
-            <ListActionRow
-              tone="danger"
-              label={COPY.remove}
-              loading={busy === "remove"}
-              disabled={busy !== null}
-              onPress={remove}
-            />
-          ) : null}
-        </ListSection>
-      ) : null}
-
-      {actions.runNow ? (
-        <ListSection
-          title={COPY.runNowTitle}
-          footer={
-            ran._tag === "done"
-              ? ran.value
-              : ran._tag === "failed"
-                ? ran.text
-                : limitsOn
-                  ? COPY.runNowDescription
-                  : COPY.runNowDescriptionLimitsOff
-          }
-        >
-          <ListActionRow
-            tone="accent"
-            label={ran._tag === "busy" ? COPY.running : COPY.runNow}
-            loading={ran._tag === "busy"}
-            onPress={() => void runNow()}
-          />
-        </ListSection>
-      ) : null}
-
-      {actions.preview ? (
-        <ListSection
-          title={COPY.previewTitle}
-          footer={
-            preview._tag === "failed"
-              ? preview.text
-              : preview._tag === "done"
-                ? (preview.value.note ?? COPY.previewDescription)
-                : COPY.previewDescription
-          }
-        >
-          {preview._tag === "done" ? (
-            preview.value.empty === null ? (
-              <LineRows rows={preview.value.rows} />
-            ) : (
-              <View className="bg-grouped-card">
-                <ListRowLayout label={preview.value.empty} />
-              </View>
-            )
-          ) : null}
-          <ListActionRow
-            tone="accent"
-            label={preview._tag === "busy" ? COPY.previewing : COPY.preview}
-            loading={preview._tag === "busy"}
-            onPress={() => void runPreview()}
-          />
-        </ListSection>
-      ) : null}
-
-      <ListSection title={COPY.matchesTitle}>
-        {view.facts.map((fact) =>
-          fact.label === COPY.facts.limit && actions.setLimit ? (
-            <ListRow
-              key={fact.label}
-              label={breakable(fact.value)}
-              description={fact.label}
-              detail={busy === "limit" ? COPY.limitSaving : COPY.limitChange}
-              disabled={busy !== null}
-              onPress={() => changeLimit()}
-            />
-          ) : (
-            <View key={fact.label} accessible className="bg-grouped-card">
-              <ListRowLayout label={breakable(fact.value)} description={fact.label} />
-            </View>
-          ),
-        )}
-      </ListSection>
-
-      {actions.history ? (
-        <AvalonFoldSection
-          title={COPY.historyTitle}
-          summary={history._tag === "Success" ? String(entries.length) : null}
-        >
-          {history._tag === "Initial" ? (
-            <AvalonWorkLoading label={COPY.loading} />
-          ) : history._tag === "Failure" ? (
-            <ListActionRow
-              label={avalonFailureText(history.cause, COPY.historyFailed, undefined, m)}
-              tone="danger"
-              onPress={reloadHistory}
-            />
-          ) : entries.length === 0 ? (
-            <View className="bg-grouped-card">
-              <ListRowLayout label={COPY.historyEmpty} />
-            </View>
-          ) : (
-            <>
-              <LineRows rows={shownRuns} />
-              {shownRuns.length < entries.length ? (
-                <ListActionRow
-                  tone="accent"
-                  label={COPY.historyShowAll(entries.length)}
-                  onPress={() => setAllRuns(true)}
-                />
-              ) : null}
-            </>
-          )}
-        </AvalonFoldSection>
-      ) : null}
-    </>,
   );
 }

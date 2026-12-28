@@ -9,25 +9,95 @@ import { AVALON_DEVICE_COPY } from "@t3tools/client-runtime/avalon/avalonDevice"
 import { memo } from "react";
 import { Pressable, TextInput, View } from "react-native";
 
+import { SymbolView, type AppSymbolName } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Chip } from "../../../components/ui/Chip";
+import { useNowMinuteMs } from "../../../lib/clock";
 import { cn } from "../../../lib/cn";
 import { AVALON_ONLY } from "../../../lib/avalonOnly";
 import { useOpenWorkspaceDetail } from "../../layout/useOpenWorkspaceDetail";
 import { PullRequestGlyph } from "../../pull-requests/pullRequestGlyphs";
+import { AvalonStatusChip } from "../components/AvalonStatusChip";
 import {
   AVALON_OPEN_RECORD,
   avalonTaskCardWithoutThread,
   type AvalonTaskCardView,
   type AvalonTaskTone,
 } from "@t3tools/client-runtime/avalon/avalonCardPresentation";
+import { avalonTaskSteps } from "@t3tools/client-runtime/avalon/avalonTaskSteps";
+import { formatCompactRelativeElapsed } from "@t3tools/client-runtime/relative-time";
 
-const TONE_CLASSES: Record<AvalonTaskTone, string> = {
-  active: "text-foreground",
-  attention: "text-warning-foreground",
-  done: "text-foreground-secondary",
-  muted: "text-foreground-muted",
+const STATUS_CHIP: Record<AvalonTaskTone, "success" | "warning" | "secondary"> = {
+  active: "secondary",
+  attention: "warning",
+  done: "success",
+  muted: "secondary",
 };
+
+const STATUS_MARK: Record<
+  AvalonTaskCardView["status"],
+  { readonly icon: AppSymbolName; readonly tint: string }
+> = {
+  working: { icon: "ellipsis.circle", tint: "accent-primary" },
+  waiting: { icon: "clock", tint: "accent-icon-muted" },
+  needs_decision: { icon: "exclamationmark.circle", tint: "accent-warning-foreground" },
+  blocked: { icon: "exclamationmark.triangle", tint: "accent-warning-foreground" },
+  done: { icon: "checkmark.circle.fill", tint: "accent-adaptive-emerald-700-300" },
+  failed: { icon: "exclamationmark.triangle", tint: "accent-warning-foreground" },
+  cancelled: { icon: "xmark.circle", tint: "accent-icon-muted" },
+};
+
+/** "Working · 12m": how long it has run, while it runs and its start is known. */
+function AvalonTaskStatus(props: {
+  readonly task: AvalonTaskCardView;
+  readonly startedAt: string | undefined;
+}) {
+  const { task, startedAt } = props;
+  const m = useMessages();
+  const now = useNowMinuteMs(task.working);
+  const ran = task.working && startedAt !== undefined ? now - Date.parse(startedAt) : Number.NaN;
+  return (
+    <View className="self-start">
+      <AvalonStatusChip
+        tone={STATUS_CHIP[task.tone]}
+        label={
+          ran >= 60_000
+            ? `${task.statusLabel} · ${formatCompactRelativeElapsed(ran, m)}`
+            : task.statusLabel
+        }
+      />
+    </View>
+  );
+}
+
+/** What the agent last said of its progress, with a bar only where those words hold a count. */
+function AvalonTaskProgress(props: { readonly progress: string }) {
+  const steps = avalonTaskSteps(props.progress);
+  return (
+    <>
+      <Text textRole="footnote" className="text-foreground-secondary">
+        {props.progress}
+      </Text>
+      {steps === null ? null : (
+        <View
+          className="flex-row gap-1"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
+          {Array.from({ length: steps.of }, (_, part) => (
+            <View
+              key={part}
+              className={cn(
+                "h-1.5 flex-1 rounded-full",
+                part < steps.done ? "bg-primary" : "bg-primary/20",
+              )}
+            />
+          ))}
+        </View>
+      )}
+    </>
+  );
+}
 
 function AvalonTaskControls({
   environmentId,
@@ -107,10 +177,13 @@ export function AvalonTaskDetails({
   task,
   environmentId,
   readOnly,
+  progressShown = false,
 }: {
   readonly task: AvalonTaskCardView;
   readonly environmentId: EnvironmentId;
   readonly readOnly: boolean;
+  /** Its progress already stands under its title. */
+  readonly progressShown?: boolean;
 }) {
   const m = useMessages();
   const open = useAvalonWorkLink();
@@ -125,10 +198,8 @@ export function AvalonTaskDetails({
           />
         </View>
       )}
-      {task.progress === null ? null : (
-        <Text textRole="footnote" className="text-foreground-secondary">
-          {task.progress}
-        </Text>
+      {progressShown || task.progress === null ? null : (
+        <AvalonTaskProgress progress={task.progress} />
       )}
       {readOnly || task.controlId === null ? null : (
         <AvalonTaskControls
@@ -150,6 +221,7 @@ export const AvalonTaskCard = memo(function AvalonTaskCard(props: {
   readonly task: AvalonTaskCardView;
   readonly environmentId: EnvironmentId;
   readonly readOnly: boolean;
+  readonly startedAt?: string | undefined;
   /** The screen's safe link handler (`useOpenPullRequest`). */
   readonly onOpenLink: (url: string) => void;
 }) {
@@ -173,21 +245,19 @@ export const AvalonTaskCard = memo(function AvalonTaskCard(props: {
         onPress={openThread}
         className={cn("gap-2.5", open !== null && "active:opacity-80")}
       >
-        <Text className="font-t3-bold text-2xs uppercase tracking-[1.1px] text-foreground-secondary">
-          Task
-        </Text>
-        <Text textRole="headline" className="font-t3-bold text-foreground">
-          {task.title}
-        </Text>
-        <Text textRole="footnote" className={cn("font-t3-medium", TONE_CLASSES[task.tone])}>
-          {task.statusLabel}
-        </Text>
-        {task.working ? (
-          // Static on purpose: a bar that animates for the whole task would repaint for minutes.
-          <View className="h-1 overflow-hidden rounded-full bg-primary/20">
-            <View className="h-1 w-1/3 rounded-full bg-primary/60" />
-          </View>
-        ) : null}
+        <View className="flex-row items-start gap-2.5">
+          <SymbolView
+            name={STATUS_MARK[task.status].icon}
+            size={22}
+            tintColorClassName={STATUS_MARK[task.status].tint}
+            type="monochrome"
+          />
+          <Text textRole="headline" className="min-w-0 flex-1 font-t3-bold text-foreground">
+            {task.title}
+          </Text>
+        </View>
+        {task.progress === null ? null : <AvalonTaskProgress progress={task.progress} />}
+        <AvalonTaskStatus task={task} startedAt={props.startedAt} />
         {task.lines.map((line) =>
           line.role === "detail" ? (
             <Text
@@ -238,6 +308,7 @@ export const AvalonTaskCard = memo(function AvalonTaskCard(props: {
         task={task}
         environmentId={props.environmentId}
         readOnly={props.readOnly}
+        progressShown
       />
     </View>
   );

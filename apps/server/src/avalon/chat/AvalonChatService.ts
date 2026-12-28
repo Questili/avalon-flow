@@ -5271,7 +5271,7 @@ const make = Effect.gen(function* () {
           viewerMemberId = member.memberId;
         }
         const viewer = yield* docViewer(identity);
-        const stored = yield* repo.history({
+        const history = {
           ...input,
           orgId: identity.orgId,
           ...(viewerMemberId === undefined ? {} : { viewerMemberId }),
@@ -5281,9 +5281,25 @@ const make = Effect.gen(function* () {
             ? { fromHistoryFloor: true as const }
             : {}),
           ...(yield* readFor(identity)),
-        });
+        };
+        // Resolve the target through the same membership, visibility and history-floor filters as a page.
+        const target = input.aroundMessageId;
+        const jump = target === undefined ? undefined : { target, beforeSeq: input.beforeSeq };
+        const aroundSeq =
+          target === undefined
+            ? input.aroundSeq
+            : (yield* repo.history({ ...history, messageIds: [target], limit: 1 })).messages[0]
+                ?.seq;
+        if (jump !== undefined && aroundSeq === undefined)
+          return { jump, messages: [], widgets: [], hasMore: true };
+        const beforeSeq =
+          aroundSeq === undefined
+            ? input.beforeSeq
+            : Math.min(input.beforeSeq, aroundSeq + Math.ceil(input.limit / 2));
+        const stored = yield* repo.history({ ...history, beforeSeq });
         const page = {
           ...stored,
+          ...(jump === undefined ? {} : { jump, hasMore: true }),
           ...(yield* redactForViewer(identity.orgId, viewer, stored)),
         };
         return {

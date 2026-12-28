@@ -7,8 +7,6 @@ import type { NavigationState, PartialState } from "@react-navigation/native";
  */
 export const AVALON_ONLY_SHARED_ROUTES = [
   "Home",
-  "Settings",
-  "SettingsAppearance",
   // Settings → Language, from Avalon's own Settings.
   "SettingsLanguage",
   // AI account sign-in, from Settings and from the first agent's form when nothing is signed in.
@@ -23,6 +21,17 @@ export const AVALON_ONLY_SHARED_ROUTES = [
   "ThreadAttachment",
   "ComponentCatalog",
 ] as const;
+
+/** Settings sub-pages in an Avalon-only build that sit under `SettingsAvalon` (never `Settings`). */
+const AVALON_ONLY_SETTINGS_SUBPAGES = new Set([
+  "SettingsLanguage",
+  "SettingsProviderAccounts",
+  "SettingsAbout",
+  "SettingsOpenSourceLicenses",
+  "SettingsOpenSourceLicense",
+  "SettingsEnvironmentNew",
+  "AvalonAppearance",
+]);
 
 /**
  * The pairing form in an Avalon-only app: a full page with the platform's own Back, never a
@@ -60,6 +69,7 @@ export function avalonOnlyScreens<Screens extends Readonly<Record<string, unknow
 }
 
 type LinkState = PartialState<NavigationState>;
+type RouteLike = { readonly name: string; readonly key?: string; readonly params?: object };
 
 /**
  * Where a link opens in an Avalon-only app. A link to a coding screen (a thread, a pull request,
@@ -74,6 +84,54 @@ export function avalonOnlyLinkState(
     state.routes.every((route) => allowed.has(route.name))
     ? state
     : { routes: [{ name: "Home" }] };
+}
+
+/**
+ * Normalizes a parsed link state for Settings routes in an Avalon-only build, anchoring sub-pages
+ * under `SettingsAvalon` (never inserting T3's unregistered `Settings` route).
+ */
+export function avalonOnlySettingsLinkState(state: LinkState | undefined): LinkState | undefined {
+  if (!state) return state;
+  const routes = [...state.routes];
+  const hasRoot = routes.some((route) => route.name === "SettingsAvalon");
+  const firstSubpage = routes.findIndex((route) => AVALON_ONLY_SETTINGS_SUBPAGES.has(route.name));
+  if (firstSubpage < 0 || hasRoot) return state;
+  routes.splice(firstSubpage, 0, { name: "SettingsAvalon" });
+  return { ...state, index: routes.length - 1, routes };
+}
+
+/**
+ * Builds the `RESET` action for `settings/*` links while an Avalon-only app is running, landing on
+ * `[Home, SettingsAvalon, ...subpage]` without ever referencing T3's unregistered `Settings` route.
+ */
+export function avalonOnlySettingsLinkAction(
+  state: LinkState | undefined,
+  current: { readonly key?: string; readonly routes: readonly RouteLike[] } | undefined,
+) {
+  if (!state || state.routes.length === 0) return undefined;
+  const top = state.routes.at(-1);
+  if (!top || top.state) return undefined;
+  const isSettingsRoot = top.name === "SettingsAvalon";
+  const isSettingsSubpage = AVALON_ONLY_SETTINGS_SUBPAGES.has(top.name);
+  if (!isSettingsRoot && !isSettingsSubpage) return undefined;
+  const home = current?.routes.find((route) => route.name === "Home") ?? { name: "Home" };
+  const settingsRoot = current?.routes.find((route) => route.name === "SettingsAvalon") ?? {
+    name: "SettingsAvalon",
+  };
+  const routes: RouteLike[] = [
+    home,
+    isSettingsRoot
+      ? { ...settingsRoot, ...(top.params ? { params: top.params } : {}) }
+      : settingsRoot,
+    ...(isSettingsSubpage
+      ? [{ name: top.name, ...(top.params ? { params: top.params } : {}) }]
+      : []),
+  ];
+  return {
+    type: "RESET" as const,
+    payload: { index: routes.length - 1, routes },
+    ...(current?.key ? { target: current.key } : {}),
+  };
 }
 
 /**

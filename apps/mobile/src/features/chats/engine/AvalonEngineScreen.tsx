@@ -7,14 +7,8 @@ import {
 } from "@react-navigation/native";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
-import { avalonRowCurrency } from "@t3tools/client-runtime/avalon/engine/forms";
 import type { AvalonExportList } from "@t3tools/client-runtime/avalon/engine/transfer";
-import {
-  type AvalonEngineDoable,
-  type AvalonEnginePageView,
-  type AvalonEnginePrintOption,
-  type AvalonEngineRow,
-} from "@t3tools/contracts";
+import type { AvalonEnginePrintOption, AvalonEngineRow } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { useLayoutEffect, useRef, useState } from "react";
 
@@ -40,8 +34,6 @@ import {
 import { EngineDoneToast } from "./EngineDoneToast";
 import { EngineExportSheet, useEngineMayExport } from "./EngineExport";
 import { EnginePrintSheet } from "./EnginePrint";
-import { engineAsksOf, engineFolded } from "./enginePage";
-import { engineStageOf } from "./engineUndo";
 import { EngineAskToOpen, EngineGoneScreen } from "./govern/EngineArchived";
 import { EngineAskPeople } from "./govern/EngineAskPeople";
 import {
@@ -61,7 +53,7 @@ import { AvalonSkeletonStatus, AvalonWorkRowSkeletons } from "../components/Aval
 import { useEngineSearch, type EngineSearchWords } from "./useEngineSearch";
 import { EngineWaiting } from "./EngineWaiting";
 import { useEnginePlace, type EngineAt } from "./useEnginePlace";
-import { enginePageActions } from "./enginePageActions";
+import { enginePageActions, engineOpenForm } from "./enginePageActions";
 import { useEngineOpenFile } from "./useEngineOpenFile";
 import {
   useAvalonEnginePage,
@@ -127,20 +119,6 @@ function DraftPage({ target, params, draft }: PageProps & { readonly draft: stri
       role={params.role}
     />
   );
-}
-
-/** A change asks for what the record's own page says may change, or for the one field tapped. */
-function formOf(page: AvalonEnginePageView, doable: AvalonEngineDoable, only: string | undefined) {
-  if (doable.id !== "edit") return doable;
-  const record = page.blocks.find((block) => block._tag === "record");
-  const asks =
-    doable.asks.length > 0 || record === undefined
-      ? doable.asks
-      : engineAsksOf(record.columns, record.row);
-  return {
-    ...doable,
-    asks: only === undefined ? engineFolded(asks) : asks.filter((one) => one.name === only),
-  };
 }
 
 function PinnedWaiting({
@@ -398,28 +376,14 @@ export function AvalonLivePage({
           ) : undefined
         }
         onOpenFile={openFile}
-        onForm={(doable, row, only) => {
-          const about = page.about?.row;
-          // A list's row carries only the columns it shows, so a change starts from the whole record.
-          if (doable.id === "edit" && row !== null && row.id !== about?.id) return open(row);
-          const currency = avalonRowCurrency(row ?? about);
-          const stage = row === null ? undefined : engineStageOf(row, page.about);
-          const became = page.space.kinds
-            .find((one) => one.kind === doable.kind)
-            ?.stages.find((stage) => stage.id === doable.to)?.label;
+        onForm={engineOpenForm(page, open, (form) => {
           navigation.navigate("AvalonEngineForm", {
             ...target,
             space: page.space.space,
             from: noticeSpace,
-            doable: formOf(page, doable, only),
-            row,
-            today: page.today,
-            ...(about === undefined ? {} : { about }),
-            ...(stage === undefined ? {} : { stage }),
-            ...(became === undefined ? {} : { became }),
-            ...(currency === undefined ? {} : { currency }),
+            ...form,
           });
-        }}
+        })}
       />
       {owner && focused && change !== undefined && record === undefined ? (
         <EngineChange

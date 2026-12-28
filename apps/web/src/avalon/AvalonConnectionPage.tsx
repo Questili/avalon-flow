@@ -28,6 +28,7 @@ import {
   AVALON_ACCOUNT_PAGE as ACCOUNT,
   avalonAccountName,
 } from "@t3tools/client-runtime/avalon/avalonConnections";
+import { avalonMailRuleMailboxOff } from "@t3tools/client-runtime/avalon/avalonMailRuleDraft";
 import { avalonAccessAtom } from "@t3tools/client-runtime/avalon/avalonAccess";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_SETTINGS_COPY } from "@t3tools/client-runtime/avalon/avalonSettingsSpread";
@@ -423,6 +424,7 @@ export function AvalonConnectionPage(props: {
           orgId={orgId}
           connectionId={connection.connectionId}
           mailboxes={avalonRuleMailboxes([connection])}
+          mailboxOff={avalonMailRuleMailboxOff(connection, m)}
           onOpen={props.onOpenRule}
         />
       ) : null}

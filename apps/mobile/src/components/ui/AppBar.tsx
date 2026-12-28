@@ -326,7 +326,14 @@ export function AppBar(props: AppBarProps) {
       {entries.length || props.trailing || props.confirm || closeInspector ? (
         <Toolbar placement="right">
           {entries.map((entry) => {
-            if (entry.kind === "menu") return createNativeHeaderMenu(entry.item);
+            if (entry.kind === "menu")
+              return entry.item.drawn ? (
+                <Toolbar.Custom key={entry.item.title}>
+                  <entry.item.drawn {...entry.item} />
+                </Toolbar.Custom>
+              ) : (
+                createNativeHeaderMenu(entry.item)
+              );
             const { loading, drawn, ...action } = entry.item;
             if (drawn !== undefined)
               return <Toolbar.Custom key={action.icon.toString()}>{drawn}</Toolbar.Custom>;

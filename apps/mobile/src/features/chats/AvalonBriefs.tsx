@@ -4,7 +4,6 @@ import { useNavigation, type StaticScreenProps } from "@react-navigation/native"
 import {
   AVALON_BRIEFS,
   AVALON_CHECK_INS,
-  AVALON_WEEKDAYS,
   avalonBriefLine,
   avalonBriefSheetFields,
   avalonBriefTitle,
@@ -30,8 +29,8 @@ import { useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
-import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { ListSection } from "../../components/ui/ListSection";
+import { AvalonWeekdayStrip } from "./components/AvalonWeekdayStrip";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsRow } from "../settings/components/SettingsRow";
 import { SettingsSection } from "../settings/components/SettingsSection";
@@ -297,22 +296,11 @@ function BriefForm(
       </ListSection>
       {fields.includes("days") ? (
         <ListSection title={AVALON_BRIEFS.days}>
-          {AVALON_WEEKDAYS.map(({ day, short }) => (
-            <ListChoiceRow
-              key={day}
-              label={short}
-              selected={draft.days.includes(day)}
-              disabled={saving}
-              onPress={() =>
-                setDraft({
-                  ...draft,
-                  days: draft.days.includes(day)
-                    ? draft.days.filter((each) => each !== day)
-                    : [...draft.days, day].sort((a, b) => a - b),
-                })
-              }
-            />
-          ))}
+          <AvalonWeekdayStrip
+            days={draft.days}
+            disabled={saving}
+            onChange={(days) => setDraft({ ...draft, days })}
+          />
         </ListSection>
       ) : null}
     </FormShell>

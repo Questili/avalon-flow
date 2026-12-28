@@ -74,6 +74,21 @@ class T3WorkspaceNavigationModule : Module() {
       Prop("titles") { view: T3WorkspaceNavigationView, value: Map<String, String> ->
         view.titles = value
       }
+      Prop("badges") { view: T3WorkspaceNavigationView, value: Map<String, String> ->
+        view.badges = value
+      }
+      Prop("symbols") { view: T3WorkspaceNavigationView, value: Map<String, String> ->
+        view.symbols = value
+      }
+      Prop("badgeColor") { view: T3WorkspaceNavigationView, value: Int ->
+        view.badgeColor = value
+      }
+      Prop("badgeContentColor") { view: T3WorkspaceNavigationView, value: Int ->
+        view.badgeContentColor = value
+      }
+      Prop("badgeNewLabel") { view: T3WorkspaceNavigationView, value: String ->
+        view.badgeNewLabel = value
+      }
       Prop("tabTitles") { view: T3WorkspaceNavigationView, value: Map<String, String> ->
         view.tabTitles = value
       }
@@ -148,6 +163,15 @@ class T3WorkspaceNavigationView(
 
   /** Titles for tabs this bar doesn't name itself, such as a company list shown as a section. */
   var titles by mutableStateOf(mapOf<String, String>())
+
+  /** A small count on a tab, or "" for a dot; absent tabs show none. */
+  var badges by mutableStateOf(emptyMap<String, String>())
+
+  /** Symbol names for titled tabs the bar has no icon of its own for, such as a Space. */
+  var symbols by mutableStateOf(emptyMap<String, String>())
+  var badgeColor by mutableStateOf(0)
+  var badgeContentColor by mutableStateOf(0)
+  var badgeNewLabel by mutableStateOf("New")
   var rail by mutableStateOf(false)
   var floating by mutableStateOf(false)
   var dark by mutableStateOf(false)
@@ -209,7 +233,7 @@ class T3WorkspaceNavigationView(
                   NavigationBarItem(
                     selected = selectedTab == tab,
                     onClick = { onTabSelected(mapOf("tab" to tab)) },
-                    icon = { Icon(tabIconPainter(tab), contentDescription = null) },
+                    icon = { avalonTabIcon(tab) { tabIconPainter(tab) } },
                     label = {
                       Text(
                         tabTitle(tab),
@@ -219,6 +243,10 @@ class T3WorkspaceNavigationView(
                         ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clearAndSetSemantics {
+                          contentDescription =
+                            avalonTabSemantics(tabTitle(tab), badges[tab], badgeNewLabel)
+                        },
                       )
                     },
                     colors = NavigationBarItemDefaults.colors(
@@ -264,17 +292,15 @@ class T3WorkspaceNavigationView(
                 role = Role.Tab,
                 onClick = { onTabSelected(mapOf("tab" to tab)) },
               )
-              .semantics { contentDescription = expandedTabTitle(tab) }
+              .semantics {
+                contentDescription =
+                  avalonTabSemantics(expandedTabTitle(tab), badges[tab], badgeNewLabel)
+              }
               .padding(4.dp)
               .background(if (selected) Color(indicatorColor) else Color.Transparent, CircleShape),
             contentAlignment = Alignment.Center,
           ) {
-            Icon(
-              tabIconPainter(tab),
-              contentDescription = null,
-              modifier = Modifier.size((24 * textScale).dp),
-              tint = tint,
-            )
+            avalonTabIcon(tab, tint, Modifier.size((24 * textScale).dp)) { tabIconPainter(tab) }
           }
         }
       }
@@ -350,9 +376,11 @@ class T3WorkspaceNavigationView(
             )
           }
         }
-        newThreadButton(fraction) {
-          expanded = false
-          onNewThread(emptyMap<String, Any>())
+        if (newThreadTitle.isNotEmpty()) {
+          newThreadButton(fraction) {
+            expanded = false
+            onNewThread(emptyMap<String, Any>())
+          }
         }
         Spacer(Modifier.weight(1f))
         tabs.forEach { tab ->
@@ -417,13 +445,13 @@ class T3WorkspaceNavigationView(
         .clip(CircleShape)
         .background(if (selected) Color(indicatorColor) else Color.Transparent)
         .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-        .semantics { contentDescription = title },
+        .semantics { contentDescription = avalonTabSemantics(title, badges[tab], badgeNewLabel) },
     ) {
       Row(
         Modifier.fillMaxHeight().padding(start = (ITEM_HEIGHT - ICON_SIZE) / 2).clipToBounds(),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Icon(tabIconPainter(tab), contentDescription = null, tint = tint)
+        avalonTabIcon(tab, tint) { tabIconPainter(tab) }
         Text(
           title,
           Modifier.padding(start = 12.dp).alpha(labelAlpha(fraction)).clearAndSetSemantics {},

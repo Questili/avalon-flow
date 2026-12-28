@@ -10,11 +10,14 @@ import {
   avalonMailRuleLimitDraft,
   avalonMailRulePageView,
   avalonMailRulePreviewView,
+  avalonMailRuleRowNote,
   avalonMailRuleRowView,
   avalonMailRuleRunNowAnswer,
   avalonMailRuleSetLimitSend,
   avalonMailRuleState,
+  avalonMailRuleSwitch,
   avalonMailRuleList,
+  avalonMailRuleListsAfterTurnOn,
   avalonMailRuleMailboxName,
   avalonMailRulesRead,
   avalonMailRulesShown,
@@ -37,6 +40,7 @@ import { useId, useRef, useState } from "react";
 import { useSearchableSetting } from "../../components/settings/settingsSearch";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../../components/ui/collapsible";
 import { Button } from "../../components/ui/button";
+import { Switch } from "../../components/ui/switch";
 import { Textarea } from "../../components/ui/textarea";
 import { AvalonSettingsField, AvalonSettingsFormDialog } from "./AvalonSettingsControls";
 import { Input } from "../../components/ui/input";
@@ -47,6 +51,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../../components/ui/select";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Breakable } from "../AvalonBreakable";
 import { AvalonConfirm } from "../AvalonConfirm";
@@ -56,7 +61,6 @@ import { useNowMinuteMs } from "../useAvalonClock";
 import { AvalonMailRuleEdit, AvalonMailRuleNew } from "./AvalonMailRuleNew";
 import {
   AVALON_MAIL_RULE_DRAFT,
-  avalonMailRuleEditOffered,
   avalonMailRuleNewOffered,
   type AvalonMailRuleMailbox,
 } from "@t3tools/client-runtime/avalon/avalonMailRuleDraft";
@@ -66,7 +70,6 @@ import {
   AvalonSettingsEmpty,
   AvalonSettingsEnd,
   AvalonSettingsFacts,
-  AvalonSettingsFold,
   AvalonSettingsLines,
   AvalonSettingsLoadFailed,
   AvalonSettingsLoading,
@@ -97,7 +100,16 @@ function useMailRuleControls(
   onRemoved?: () => void,
 ) {
   const sends = useMailRuleSends(target);
-  const { busy, problem, settle } = useMailRuleSettle(reload);
+  const { busy, problem, settle: send } = useMailRuleSettle(reload);
+  // A rule shows on its mailbox's list and on everyone's; both are read again.
+  const settle = async (rule: AvalonMailRule, failed: string, go: Parameters<typeof send>[2]) => {
+    const ok = await send(rule.ruleId, failed, go);
+    for (const input of avalonMailRuleListsAfterTurnOn(rule))
+      appAtomRegistry.refresh(
+        avalonClient.mailRules({ environmentId: target.environmentId, input }),
+      );
+    return ok;
+  };
   const [removing, setRemoving] = useState<AvalonMailRule | null>(null);
   const [resuming, setResuming] = useState<AvalonMailRule | null>(null);
   const [chosen, setChosen] = useState<AvalonAgentId | null>(null);
@@ -105,10 +117,10 @@ function useMailRuleControls(
 
   const needsLead = (rule: AvalonMailRule) => avalonMailRuleState(rule, { leads }).needsLead;
   const pause = (rule: AvalonMailRule) =>
-    void settle(rule.ruleId, COPY.pauseFailed, () => sends.pause(rule.ruleId));
+    void settle(rule, COPY.pauseFailed, () => sends.pause(rule.ruleId));
   const askResume = (rule: AvalonMailRule) => {
     if (!needsLead(rule)) {
-      void settle(rule.ruleId, COPY.resumeFailed, () => sends.resume(rule, rule.agentId));
+      void settle(rule, COPY.resumeFailed, () => sends.resume(rule, rule.agentId));
       return;
     }
     setChosen(null);
@@ -132,11 +144,9 @@ function useMailRuleControls(
         onConfirm={() => {
           if (removing === null) return;
           const rule = removing;
-          void settle(rule.ruleId, COPY.removeFailed, () => sends.remove(rule.ruleId)).then(
-            (ok) => {
-              if (ok) onRemoved?.();
-            },
-          );
+          void settle(rule, COPY.removeFailed, () => sends.remove(rule.ruleId)).then((ok) => {
+            if (ok) onRemoved?.();
+          });
         }}
         onClose={() => setRemoving(null)}
       />
@@ -155,7 +165,7 @@ function useMailRuleControls(
           if (resuming === null || resumingLead == null) return;
           const rule = resuming;
           const agentId = resumingLead.agentId as AvalonAgentId;
-          void settle(rule.ruleId, COPY.resumeFailed, () => sends.resume(rule, agentId));
+          void settle(rule, COPY.resumeFailed, () => sends.resume(rule, agentId));
         }}
         onClose={() => setResuming(null)}
       >
@@ -202,8 +212,8 @@ export function useAvalonCompanyMailRules({ environmentId, orgId }: Target) {
 }
 
 /**
- * Settings → Connections → Rules, with Pause, Resume and Remove: a mailbox's on its page, every
- * mailbox's as the whole page (grouped, searchable once long), or `mine`, a teammate's own as one
+ * Settings → Connections → Rules, each with a switch: a mailbox's on its page, every
+ * mailbox's as the whole page (searchable once long), or `mine`, a teammate's own as one
  * section. Absent without a company mailbox to read, and on a host that predates rules.
  */
 export function AvalonMailRulesBlock(
@@ -211,8 +221,10 @@ export function AvalonMailRulesBlock(
     readonly connectionId?: string;
     /** The reader's connections, so every mailbox's rules say whose each is. */
     readonly connections?: ReadonlyArray<AvalonConnection>;
-    /** On the list of every mailbox's rules: the mailboxes New rule offers, as its button has them. */
+    /** The mailboxes that are on, which New rule offers; on a mailbox's own page, itself or none. */
     readonly mailboxes?: ReadonlyArray<AvalonMailRuleMailbox>;
+    /** On a mailbox's own page: why it takes no new rule now. */
+    readonly mailboxOff?: string | null;
     readonly mine?: true;
     readonly onOpen?: (ruleId: string, removed: boolean, connectionId: string) => void;
   },
@@ -247,7 +259,6 @@ export function AvalonMailRulesBlock(
   const controls = useMailRuleControls(props, leads, reload);
   const now = useNowMinuteMs();
   const [query, setQuery] = useState("");
-  const [pausedOpen, setPausedOpen] = useState(false);
   const block = avalonMailRulesRead(list, result);
   if (!avalonMailRulesShown(block, can)) return null;
   const listed = block._tag === "ready" ? block.rules : [];
@@ -259,71 +270,38 @@ export function AvalonMailRulesBlock(
   const ruleRow = (rule: AvalonMailRule) => {
     const row = avalonMailRuleRowView(rule, { leads, now, limitsOn, resolve: m, viewer });
     const actions = avalonMailRuleActions(rule, can, limitsOn);
-    const editable = actions.update && avalonMailRuleEditOffered(rule, props);
-    const busy = controls.busy !== null;
+    const flip = avalonMailRuleSwitch(actions);
+    const note = avalonMailRuleRowNote(rule, row.state, actions);
     return (
       <AvalonSettingsRow
         key={rule.ruleId}
         wrap
-        stack
         title={<Breakable text={row.title} />}
         detail={
           <AvalonSettingsLines
-            lines={[
-              all ? mailboxName(rule.connectionId) : null,
-              row.does,
-              row.state.tone === "error" && (editable || actions.remove) ? row.state.detail : null,
-            ]}
+            lines={[all ? mailboxName(rule.connectionId) : null, row.does, note]}
           />
         }
-        status={statusOf(row.state.tone, row.state.label)}
+        // The switch itself says On or Paused.
+        status={
+          flip !== null && row.state.tone === "quiet"
+            ? null
+            : statusOf(row.state.tone, row.state.label)
+        }
         openLabel={`${COPY.open}: ${row.title}`}
         {...(actions.open && onOpen !== undefined
           ? { onOpen: () => onOpen(rule.ruleId, false, rule.connectionId) }
           : {})}
         control={
-          editable || actions.pause || actions.resume || actions.remove ? (
-            <>
-              {editable ? (
-                <AvalonMailRuleEdit
-                  environmentId={environmentId}
-                  orgId={orgId}
-                  rule={rule}
-                  disabled={busy}
-                />
-              ) : null}
-              {actions.pause ? (
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => controls.pause(rule)}
-                >
-                  {COPY.pause}
-                </Button>
-              ) : null}
-              {actions.resume ? (
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => controls.askResume(rule)}
-                >
-                  {COPY.resume}
-                </Button>
-              ) : null}
-              {actions.remove ? (
-                <Button
-                  size="xs"
-                  variant="destructive-outline"
-                  disabled={busy}
-                  onClick={() => controls.askRemove(rule)}
-                >
-                  {COPY.remove}
-                </Button>
-              ) : null}
-            </>
-          ) : undefined
+          flip === null ? undefined : (
+            <Switch
+              aria-label={row.title}
+              checked={flip.on}
+              disabled={controls.busy !== null}
+              aria-busy={controls.busy === rule.ruleId}
+              onCheckedChange={(on) => (on ? controls.askResume(rule) : controls.pause(rule))}
+            />
+          )
         }
       />
     );
@@ -365,6 +343,7 @@ export function AvalonMailRulesBlock(
         key={`${environmentId}:${orgId}:${connectionId ?? ""}`}
         target={props}
         mailboxes={props.mailboxes}
+        off={props.mailboxOff ?? null}
         leads={leads}
       />
     ) : null;
@@ -375,7 +354,6 @@ export function AvalonMailRulesBlock(
     const searching = query.trim() !== "";
     return (
       <>
-        {request}
         {total < LIST.searchFrom ? null : (
           <Input
             type="search"
@@ -394,24 +372,13 @@ export function AvalonMailRulesBlock(
             {grouped.waiting.map(ruleRow)}
           </AvalonSettingsSection>
         )}
-        {grouped.on.length === 0 ? null : (
+        {grouped.rules.length === 0 ? null : (
           <AvalonSettingsSection
-            title={`${LIST.on} · ${grouped.on.length}`}
+            title={`${LIST.rules} · ${grouped.rules.length}`}
             {...(grouped.waiting.length === 0 ? { searchId, problem: controls.problem } : {})}
           >
-            {grouped.on.map(ruleRow)}
+            {grouped.rules.map(ruleRow)}
           </AvalonSettingsSection>
-        )}
-        {grouped.paused.length === 0 ? null : (
-          <AvalonSettingsFold
-            title={LIST.paused}
-            count={grouped.paused.length}
-            open={pausedOpen || (searching && grouped.on.length + grouped.waiting.length === 0)}
-            onOpenChange={setPausedOpen}
-            hideLabel={LIST.hide}
-          >
-            {grouped.paused.map(ruleRow)}
-          </AvalonSettingsFold>
         )}
         <AvalonSettingsEnd>
           {searching
@@ -420,6 +387,7 @@ export function AvalonMailRulesBlock(
               : LIST.matched(grouped.shown, total)
             : LIST.end(total)}
         </AvalonSettingsEnd>
+        {request}
         <AvalonSettingsSection plain>{removedToggle}</AvalonSettingsSection>
         {removedGroup}
         {controls.dialogs}
@@ -429,7 +397,6 @@ export function AvalonMailRulesBlock(
 
   return (
     <>
-      {request}
       <AvalonSettingsSection
         {...(mine
           ? { title: COPY.allTitle }
@@ -442,6 +409,7 @@ export function AvalonMailRulesBlock(
                     environmentId={environmentId}
                     orgId={orgId}
                     connectionId={connectionId}
+                    mailboxes={props.mailboxes}
                   />
                 ),
               })}
@@ -465,6 +433,7 @@ export function AvalonMailRulesBlock(
         )}
         {removedToggle}
       </AvalonSettingsSection>
+      {request}
       {removedGroup}
       {controls.dialogs}
     </>
@@ -474,6 +443,8 @@ export function AvalonMailRulesBlock(
 function MailRuleRequest(props: {
   readonly target: Target;
   readonly mailboxes: ReadonlyArray<AvalonMailRuleMailbox>;
+  /** Said in place of the request while the one mailbox meant is off. */
+  readonly off: string | null;
   readonly leads: ReadonlyArray<AvalonMailRuleLead>;
 }) {
   const m = useMessages();
@@ -483,7 +454,7 @@ function MailRuleRequest(props: {
   return (
     <AvalonSettingsSection plain said={sent}>
       {props.mailboxes.length === 0 ? (
-        <AvalonSettingsEmpty>{m(copy.connect)}</AvalonSettingsEmpty>
+        <AvalonSettingsEmpty>{props.off ?? m(copy.connect)}</AvalonSettingsEmpty>
       ) : (
         <Button
           className="self-start"

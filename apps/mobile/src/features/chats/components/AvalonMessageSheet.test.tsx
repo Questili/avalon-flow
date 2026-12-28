@@ -6,11 +6,12 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 
-const { box, laidOut, selectionAsync } = vi.hoisted(() => ({
+const { box, laidOut, selectionAsync, sheetProps } = vi.hoisted(() => ({
   box: ({ children }: { readonly children?: ReactNode }) => <div>{children}</div>,
   // What the phone would measure: the top row, and each list's full content.
   laidOut: { top: 0, content: 0 },
   selectionAsync: vi.fn(async () => {}),
+  sheetProps: { onBack: undefined as (() => void) | undefined },
 }));
 
 vi.mock("expo-haptics", () => ({ selectionAsync }));
@@ -18,6 +19,7 @@ vi.mock("expo-haptics", () => ({ selectionAsync }));
 vi.mock("react-native", async () => {
   const { useEffect } = await import("react");
   return {
+    Platform: { OS: process.env.T3_MOBILE_TEST_PLATFORM ?? "ios" },
     Pressable: ({ children, onPress, accessibilityLabel }: Props) =>
       typeof onPress === "function" ? (
         <button
@@ -70,7 +72,12 @@ vi.mock("../../../components/ui/ListActionRow", () => ({
 vi.mock("../../../components/ui/ListSection", () => ({ ListSection: box }));
 vi.mock("../../../lib/copyTextWithHaptic", () => ({ copyTextWithHaptic: () => {} }));
 vi.mock("../../../native/SelectableMarkdownText", () => ({ SelectableMarkdownText: () => null }));
-vi.mock("./AvalonPlainSheet", () => ({ AvalonPlainSheet: box }));
+vi.mock("./AvalonPlainSheet", () => ({
+  AvalonPlainSheet: ({ children, onBack }: Props) => {
+    sheetProps.onBack = onBack as (() => void) | undefined;
+    return <div>{children}</div>;
+  },
+}));
 
 import { AvalonMessageSheet } from "./AvalonMessageSheet";
 
@@ -155,6 +162,16 @@ describe("a message's long-press sheet", () => {
       );
     const menu = labels();
     expect(menu).not.toContain("Back");
+    expect(sheetProps.onBack).toBeUndefined();
+    await tap("Select text");
+    expect(labels()).toEqual(["Back", "Close"]);
+    // Android BottomSheetDialog native dismiss/back invokes AvalonPlainSheet's onBack instead of closing.
+    expect(sheetProps.onBack).toBeTypeOf("function");
+    await act(async () => {
+      sheetProps.onBack?.();
+    });
+    expect(labels()).toEqual(menu);
+    expect(sheetProps.onBack).toBeUndefined();
     await tap("Select text");
     expect(labels()).toEqual(["Back", "Close"]);
     await tap("Back");

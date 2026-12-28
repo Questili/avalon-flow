@@ -9,6 +9,7 @@ import {
   AVALON_MEMORY_SECTION_PREVIEW_COUNT,
   AVALON_MEMORY_SETTINGS,
   createAvalonMemoryActions,
+  useAvalonMemoryReview,
   avalonMemoryView,
   avalonTeamMemoryView,
   type AvalonMemoryItemView,
@@ -29,6 +30,7 @@ import {
   MessageSquareIcon,
 } from "lucide-react";
 import { Link } from "@tanstack/react-router";
+import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
 import { useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
@@ -67,7 +69,7 @@ export function AvalonMemoryView(props: AvalonMemoryTarget & { readonly find?: s
     props.environmentId,
   );
   return gate === null ? (
-    <AvalonMemoryBody {...props} />
+    <AvalonMemoryBody key={JSON.stringify([props.environmentId, props.orgId])} {...props} />
   ) : (
     <AvalonGateView
       gate={gate}
@@ -120,8 +122,16 @@ function AvalonMemoryBody({
       refresh: () => appAtomRegistry.refresh(listAtom),
     }),
   );
+  const inspect = useAtomCommand(avalonClient.inspectMemory, { reportFailure: false });
   // What was last read stays up while it is read again.
   const list = Option.getOrNull(AsyncResult.value(result));
+  const review = useAvalonMemoryReview(
+    orgId,
+    list,
+    edits,
+    (input) => inspect({ environmentId, input }),
+    actions,
+  );
   if (list === null)
     return (
       <AvalonSettingsPage>
@@ -150,6 +160,24 @@ function AvalonMemoryBody({
   const itemsProblem = changed === "items" ? edits.problem : null;
   return (
     <AvalonSettingsPage>
+      {review.count > 0 ? (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            disabled={review.sharing}
+            onClick={() => {
+              setChanged("items");
+              void review.share();
+            }}
+          >
+            {m(AVALON_SCREEN_COPY.letTeamKnowCount(review.count))}
+          </Button>
+          <Button
+            variant="ghost"
+            disabled={review.sharing}
+            onClick={review.clear}
+          >{gt`Clear selection`}</Button>
+        </div>
+      ) : null}
       {team === null ? null : (
         <AvalonSettingsSection problem={changed === "team" ? edits.problem : null}>
           <AvalonSettingsRow
@@ -233,7 +261,10 @@ function AvalonMemoryBody({
                         )
                       }
                       openLabel={`${AVALON_MEMORY_SETTINGS.open}: ${item.title}`}
-                      onOpen={() => setOpened(item.itemId)}
+                      onOpen={() => {
+                        setOpened(item.itemId);
+                        void review.item(item.itemId).read();
+                      }}
                     />
                   ))}
                   {searching || showAll.has(group.row.key) || group.items.length <= SHOWN ? null : (
@@ -258,6 +289,7 @@ function AvalonMemoryBody({
           environmentId={environmentId}
           orgId={orgId}
           item={open}
+          review={review.item(open.itemId)}
           hint={AVALON_MEMORY_SETTINGS.whoKnows(open.state, team?.on === false)}
           onChange={(to) => {
             setChanged("items");
@@ -283,6 +315,7 @@ function AvalonMemoryBody({
 function AvalonMemoryItemDialog(
   props: AvalonMemoryTarget & {
     readonly item: AvalonMemoryItemView;
+    readonly review: ReturnType<ReturnType<typeof useAvalonMemoryReview>["item"]>;
     readonly hint: string;
     readonly onChange: (to: "team" | "only_owner") => void;
     readonly onForget: () => void;
@@ -292,11 +325,20 @@ function AvalonMemoryItemDialog(
   const m = useMessages();
   const { item } = props;
   const [first, second] = item.actions;
+  const gt = useGT();
+  const { review } = props;
   return (
     <AvalonSettingsFormDialog
       title={item.title}
       description={props.hint}
       submitLabel={first?.label ?? ""}
+      notReady={
+        first?.to === "team" && review.text == null
+          ? review.loading
+            ? gt`Loading full text`
+            : gt`Review the full text before sharing.`
+          : null
+      }
       busy={item.busy}
       typed={false}
       remove={
@@ -326,9 +368,33 @@ function AvalonMemoryItemDialog(
       }}
       onClose={props.onClose}
     >
-      {item.preview === null ? null : (
-        <p className="whitespace-pre-wrap text-pretty text-sm text-foreground">{item.preview}</p>
+      <p className="whitespace-pre-wrap wrap-anywhere text-sm text-foreground">
+        {review.text ?? item.preview}
+      </p>
+      {review.problem === undefined ? null : (
+        <p role="alert" className="text-sm text-destructive">
+          {review.problem}
+        </p>
       )}
+      {review.text === null ? (
+        <Button type="button" variant="outline" onClick={() => void review.read()}>
+          {m(AVALON_SCREEN_COPY.retryFullText)}
+        </Button>
+      ) : null}
+      {item.state === "only_owner" && (review.selected || review.text != null) ? (
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            review.toggle();
+            props.onClose();
+          }}
+        >
+          {review.selected
+            ? m(AVALON_SCREEN_COPY.removeFromSelection)
+            : m(AVALON_SCREEN_COPY.selectForSharing)}
+        </Button>
+      ) : null}
       {item.afterReading === null ? null : (
         <p className="text-xs text-muted-foreground">
           {m(AVALON_FILES.savedAfterReading(item.afterReading))}

@@ -29,7 +29,13 @@ describe("avalonGuideTeamRoute", () => {
       expect(avalonGuideTeamRoute("settings:connections", ownerLevel || connectionAdd)).toBe(route);
     }
 
-    // Both mobile entry points wire connectionAdd handover alongside ownerLevel.
+    // Both mobile entry points wire connectionAdd handover alongside ownerLevel, and so does the
+    // screen itself, which a link opens without them.
+    const screenSource = read("./connections/AvalonConnectionsScreen.tsx");
+    expect(screenSource).toMatch(/avalonClient\.connectionAdd\.permissionAtom/);
+    expect(screenSource).toMatch(
+      /manages \|\| ownerLevel \? \(?\s*<ConnectionsList \{\.\.\.props\} \/>\s*\)? : \(?\s*<AvalonMyMailboxPage/,
+    );
     const settingsSource = read("./AvalonSettings.tsx");
     const guidesSource = read("./AvalonGuidesScreen.tsx");
     expect(settingsSource).toMatch(/avalonClient\.connectionAdd\.permissionAtom/);

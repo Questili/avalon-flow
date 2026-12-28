@@ -6,6 +6,8 @@ import { useGT, useLocale, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
+import { Switch } from "../../components/ui/switch";
+import { cn } from "../../lib/utils";
 import { AvalonConfirm } from "../AvalonConfirm";
 import { SpaceHeading, SpaceRowSkeletons, SpaceSurface } from "../space/surfaces";
 import type { EngineManagePartProps } from "./engineHost";
@@ -56,28 +58,34 @@ export function EngineManageStatus(props: EngineManagePartProps) {
     <>
       <ManageNotice online={online} may={may} problem={problem} />
       <SpaceSurface className="flex flex-col gap-3 px-4 py-3.5">
-        <SpaceHeading
-          title={
-            space.paused
-              ? m(AVALON_ENGINE_MANAGE_COPY.itIsPaused)
-              : m(AVALON_ENGINE_MANAGE_COPY.itIsOn)
-          }
-        />
+        <div className="flex items-center gap-2.5">
+          <span
+            aria-hidden
+            className={cn(
+              "size-2 shrink-0 rounded-full",
+              space.paused ? "bg-warning" : "bg-success",
+            )}
+          />
+          <h3 className="min-w-0 flex-1 text-sm font-semibold text-foreground">
+            {m(
+              space.paused
+                ? AVALON_ENGINE_MANAGE_COPY.itIsPaused
+                : AVALON_ENGINE_MANAGE_COPY.itIsOn,
+            )}
+          </h3>
+          <Switch
+            size="sm"
+            checked={!space.paused}
+            disabled={blocked}
+            aria-label={space.paused ? m(AVALON_ENGINE_MANAGE_COPY.turnItBackOn) : gt`Pause it`}
+            onCheckedChange={(on) => (on ? void pause(space.space, false) : setAsking("pause"))}
+          />
+        </div>
         {space.paused ? (
           <p className="text-sm text-muted-foreground">
             {m(AVALON_ENGINE_MANAGE_COPY.pausedDetail)}
           </p>
         ) : null}
-        <Button
-          size="sm"
-          variant={space.paused ? "default" : "outline"}
-          className="self-start"
-          disabled={blocked}
-          aria-busy={busy}
-          onClick={() => (space.paused ? void pause(space.space, false) : setAsking("pause"))}
-        >
-          {space.paused ? m(AVALON_ENGINE_MANAGE_COPY.turnItBackOn) : gt`Pause it`}
-        </Button>
       </SpaceSurface>
       <SpaceSurface className="flex flex-col gap-3 px-4 py-3.5" data-engine-archive>
         <SpaceHeading title={gt({ context: "heading, putting a Space away" })`Archive`} />

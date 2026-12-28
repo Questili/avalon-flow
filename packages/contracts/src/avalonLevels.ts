@@ -7,6 +7,7 @@ import { AvalonAgentId, AvalonChatError, AvalonChatId, AvalonOrgId } from "./ava
 import { CanonicalUtcTimestamp, AvalonLevel } from "./avalonLead.ts";
 
 export const AvalonLevelsView = Schema.Struct({
+  canRestore: Schema.optional(Schema.Boolean),
   orgId: AvalonOrgId,
   agentId: AvalonAgentId,
   level: AvalonLevel,
@@ -40,8 +41,14 @@ export const AvalonLevelsSetInput = Schema.Struct({
   level: AvalonLevel,
 });
 export type AvalonLevelsSetInput = typeof AvalonLevelsSetInput.Type;
-export const AvalonLevelsRaiseResult = Schema.Struct({ actionId: AvalonActionId });
-export type AvalonLevelsRaiseResult = typeof AvalonLevelsRaiseResult.Type;
+/** The retired raise method accepts only explicit confirmation of a particular lowered chat. */
+export const AvalonLevelsRestoreInput = Schema.Struct({
+  ...LeadRef,
+  chatId: AvalonChatId,
+  levelSince: Schema.toEncoded(CanonicalUtcTimestamp),
+  confirmed: Schema.Literal(true),
+});
+export type AvalonLevelsRestoreInput = typeof AvalonLevelsRestoreInput.Type;
 
 const AVALON_LEVEL_WS_METHODS = {
   get: "avalon.levels.get",
@@ -50,8 +57,7 @@ const AVALON_LEVEL_WS_METHODS = {
 } as const;
 
 const error = Schema.Union([AvalonChatError, EnvironmentAuthorizationError]);
-// Owner of the lead only, on the server. No client screen calls these; they stay the internal way
-// to change what a lead may do, applied only through a signed `set_level` approval.
+// No RPC grants a level above the chat's inherited permissions.
 export const AvalonLevelRpcs = [
   Rpc.make(AVALON_LEVEL_WS_METHODS.get, {
     payload: AvalonLevelsGetInput,
@@ -64,8 +70,8 @@ export const AvalonLevelRpcs = [
     error,
   }),
   Rpc.make(AVALON_LEVEL_WS_METHODS.raise, {
-    payload: AvalonLevelsSetInput,
-    success: AvalonLevelsRaiseResult,
+    payload: AvalonLevelsRestoreInput,
+    success: AvalonLevelsView,
     error,
   }),
 ] as const;

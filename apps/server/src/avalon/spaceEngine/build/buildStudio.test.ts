@@ -138,7 +138,7 @@ it.effect(
   "tries sample records as any role, isolates sandbox writes, resets, and reports diffs",
   () =>
     Effect.gen(function* () {
-      const { build, studio } = makeStudio();
+      const { build, studio, store } = makeStudio();
       yield* build.draftSave(owner, { space: "bookings", body: SAMPLE_YAML_V1 });
 
       const info1 = yield* studio.studio(owner, { draftId: "bookings" });
@@ -180,6 +180,11 @@ it.effect(
         commands: [{ do: "add", kind: "visits", with: { note: "Evening walk-in" } }],
       });
       assert.strictEqual(ownerAdded._tag, "done");
+      assert.isEmpty((yield* store.company(orgId)).sources);
+      assert.strictEqual(
+        (yield* studio.tryReset(member, { draftId: "bookings" }).pipe(Effect.flip)).reason,
+        "not_allowed",
+      );
 
       const afterAdd = yield* studio.tryPage(owner, { draftId: "bookings" });
       const afterList = afterAdd.blocks.find((b) => b._tag === "list");

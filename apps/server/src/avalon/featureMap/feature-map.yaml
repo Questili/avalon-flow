@@ -15,8 +15,8 @@
 #   sheet), `sheet:` or `dialog:` <title>, or inline `menu:`, `card:`,
 #   `section:`, `button:` <label>, which add no depth.
 # phone steps: `tab:<dock tab>` or a first screen, then AVALON_SCREENS names, plus the same inline steps.
-#   Settings paths start at `SettingsAvalon`: the dock is Chats, Files and up to three Spaces, with Home behind the bell on Chats, titled Notifications, and Settings is
-#   the gear on Chats, so it starts its own paths as a tab does (dock tab → list → record → sheet).
+#   Settings paths start at `SettingsAvalon`: the dock is Chats, Files and up to three Spaces, any of which can come off. Home is behind the bell on every tab, titled Notifications, and Settings is
+#   the gear beside it, so it starts its own paths as a tab does (dock tab → list → record → sheet).
 # roles: owner, co_owner, lead (a member an owner calls a lead), member; each `both`, `web`,
 #   `phone` or `none`. Leading is a label and grants nothing, so a lead's column is a member's. Inside
 #   a Space the person's role there decides. A role's reach follows what the host allows, not only
@@ -835,7 +835,7 @@ features:
       - packages/client-runtime/src/avalon/avalonDocs.test.ts
     walk: [web, phone]
 
-  # ── Settings (the gear at the bottom left on web, on Chats on the phone) ──────────────────
+  # ── Settings (the gear at the bottom left on web, on every tab on the phone) ──────────────────
   - id: avalon-settings
     name: Avalon Flow settings
     tab: settings
@@ -845,7 +845,7 @@ features:
     note: >-
       On web Settings is a modal over the open page (`?settings=<section>`), from the gear at the
       bottom left of the sidebar, or on Chats in a narrow window. Its menu is flat, one entry per page
-      and no tabs: You (Profile, Devices & sign-in, Notifications, Appearance & chats), Company
+      and no tabs: You (Profile, Devices & sign-in, Alerts & check-ins, Appearance & chats), Company
       (Company details, Team, Connections), Agents (Agents, Standing rules, Memory) and System (Avalon Flow's computer, Help &
       guides). A teammate sees You, Connections, Help & guides and the pages an owner handed them. The
       owner's own session also lists This computer: AI accounts, Sharing & access, Maintenance, About
@@ -1079,7 +1079,7 @@ features:
     name: Your check-ins, when the morning, afternoon and evening ones come
     synonyms: [Morning brief time, Evening summary time]
     tab: settings
-    web: [settings, section:Notifications, section:Your check-ins, dialog:Morning check-in]
+    web: [settings, "section:Alerts & check-ins", section:Your check-ins, dialog:Morning check-in]
     phone: [SettingsAvalon, AvalonScheduled, AvalonScheduledItem, AvalonBriefForm]
     form: true
     roles: { owner: both, co_owner: none, lead: none, member: none }
@@ -1117,17 +1117,18 @@ features:
     tab: settings
     web:
       [settings, section:Connections, section:What agents do with company mail, section:Mail rules]
-    phone: [SettingsAvalon, AvalonMailRules, AvalonMailRule]
+    phone: [SettingsAvalon, AvalonMailRules, AvalonMailRule, AvalonMailRuleForm]
     roles: { owner: both, co_owner: both, lead: none, member: none }
     tools: [mail_rule]
     note: >-
-      On the web, New rule is on a single company mailbox's page, not the combined Rules list.
-      On the phone, request a rule from an agent. The lead proposes a card in the asker's direct chat;
-      only that person's Turn on makes the rule. Runs post in that chat.
+      New rule, on a company mailbox's page and on the list of every mailbox's rules, asks three
+      things in order: When (which mail), Agent, Do. Ask an agent for a rule has the lead propose a
+      card in the asker's direct chat instead; only that person's Turn on makes the rule. Runs post
+      in that chat.
       Connections' Mail rules row says how many wait and opens every
-      company mailbox's rules: waiting, turned on, and paused folded, searchable once long, with
-      Edit on the web (keeping its lead, chat and runs), Pause, Resume, Remove,
-      Preview, Run now, Change limit and its last 30 days, and rules removed in the last 30 days
+      company mailbox's rules: waiting, then the rest with an on/off switch each, searchable once long.
+      A rule's page has Edit (keeping its lead, chat and runs), Pause, Resume, Remove, Preview, Run
+      now, Change limit and its last 30 days; rules removed in the last 30 days
       read-only. A mailbox's own page lists its rules too. A teammate sees none of it.
     proof:
       - apps/server/src/avalon/arrivals/AvalonMailRules.test.ts
@@ -1719,7 +1720,7 @@ features:
       - Stop phone notifications at night
       - Phone buzzing late at night
     tab: settings
-    web: [settings, section:Notifications]
+    web: [settings, "section:Alerts & check-ins"]
     phone: [SettingsAvalon, AvalonNotifications]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     note: >-
@@ -1889,7 +1890,7 @@ unlisted:
   "web:team": Old address; opens the Settings modal on Team.
   "web:memory": Old address; opens the Settings modal on Memory.
   "web:settings/company": The app's old address; opens Avalon Flow's Settings → Company details.
-  "web:settings/check-ins": The app's old address; opens Your check-ins on Notifications.
+  "web:settings/check-ins": The app's old address; opens Your check-ins on Alerts & check-ins.
   "web:settings/providers": The app's own page for its coding threads; over Avalon Flow it opens Settings → AI accounts.
   "web:settings/avalon-connections": The app's old address; opens Avalon Flow's Settings → Connections.
   "web:settings/avalon-profile": Where app Settings search lands for working hours, away and GitHub username; opens Avalon Flow's Settings → Profile.
@@ -1897,9 +1898,7 @@ unlisted:
   "web:?card": The draft card a doc was opened from, so its reader reads that version without opening Files; not a screen.
   "web:?section": Scrolls the open doc to a section; not a screen.
   "web:?from": The base version of the compare view (`?changes`); not a screen.
-  "rpc:avalon.levels.get": Served; no client shows levels yet.
-  "rpc:avalon.levels.lower": Served; no client changes levels yet.
-  "rpc:avalon.levels.raise": Retired; answers no-longer-available until the minimum phone app is raised past the first build without approvals.
+  "rpc:avalon.levels.lower": Served; no client lowers a level yet.
   "rpc:kin.orgs.list": Old name an app from before the rename asks; it is told to update.
   "rpc:kin.app.requirement": Old name an app from before the rename asks; it is told to update.
   "rpc:avalon.docs.clearRecipeLabel": Served; no client clears a recipe's label yet.

@@ -63,6 +63,7 @@ import { Spinner } from "../../components/ui/spinner";
 import { cn } from "../../lib/utils";
 import { hasDesktopWindowChrome } from "../avalonDesktopWindow";
 import { AvalonBackToChat } from "../AvalonBackToChat";
+import { AvalonPhoneBell } from "../AvalonPhoneBell";
 import { AvalonLoadFailed, AvalonWorkNotice } from "../AvalonWorkParts";
 import { ACTION_ICONS } from "../avalonActionIcons";
 import { AddButton } from "../space/AddButton";
@@ -300,6 +301,7 @@ function EngineHeader(props: {
         )}
       >
         {props.children}
+        <AvalonPhoneBell />
       </div>
     </WorkspacePageHeader>
   );

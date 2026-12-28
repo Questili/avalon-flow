@@ -61,7 +61,7 @@ export const AvalonDigestCard = memo(function AvalonDigestCard(props: {
               </Text>
             )}
             {row.link === null ? null : (
-              <Text textRole="caption" numberOfLines={1} className="text-primary">
+              <Text textRole="caption" numberOfLines={1} className="text-primary-text">
                 {new URL(row.link.url).hostname}
               </Text>
             )}

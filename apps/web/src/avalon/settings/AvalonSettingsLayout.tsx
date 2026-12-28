@@ -198,14 +198,19 @@ export function AvalonSettingsRow(props: {
 }
 
 /**
- * A row's state when it is not fine. `attention` and `error` are badges; `quiet` (Off, Paused) is
- * plain text. A fine state shows nothing: pass no status at all.
+ * A row's state. `attention` and `error` are badges; `quiet` (Off, Paused) is plain text. A fine
+ * row passes no status at all, except where being fine is what the row is there to say: `ok`.
  */
 export function AvalonSettingsStatus(props: {
-  readonly tone: "attention" | "error" | "quiet";
+  readonly tone: "ok" | "attention" | "error" | "quiet";
   readonly children: ReactNode;
 }) {
-  return props.tone === "quiet" ? (
+  return props.tone === "ok" ? (
+    <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+      <span aria-hidden className="size-2 shrink-0 rounded-full bg-success" />
+      {props.children}
+    </span>
+  ) : props.tone === "quiet" ? (
     <span className="text-xs text-muted-foreground">{props.children}</span>
   ) : (
     <Badge variant={props.tone === "error" ? "error" : "warning"}>{props.children}</Badge>

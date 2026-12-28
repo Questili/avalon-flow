@@ -196,6 +196,7 @@ export function AvalonPeoplePickScreen({ route }: StaticScreenProps<AvalonPeople
       <AppBar title={AVALON_PEOPLE_CHAT.pickTitle} onClose={() => navigation.goBack()} />
       <ScreenContent surface="screen">
         <AvalonScrollView
+          automaticallyAdjustKeyboardInsets
           className="flex-1"
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"

@@ -1,4 +1,3 @@
-import { accountCopy, useProviderAccount } from "@t3tools/client-runtime/avalon/providerAccount";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useMessages, T, useGT, Var } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
@@ -26,7 +25,7 @@ import type { MenuAction } from "@react-native-menu/menu";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { ProviderIcon } from "../../components/ProviderIcon";
 import { AppText as Text } from "../../components/ui/AppText";
-import { ControlPill } from "../../components/ui/ControlPill";
+import { AvalonAccountButton as ControlPill } from "../chats/components/AvalonAccountButton";
 import { Menu } from "../../components/ui/Menu";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { environmentPresentations } from "../../state/presentation";
@@ -41,6 +40,7 @@ import { SettingsSection } from "./components/SettingsSection";
 import { AddClaudeAccount, ClaudeAccount } from "./ClaudeAccounts";
 import { CLAUDE_DRIVER } from "./claude-accounts";
 import { AVALON_ONLY, avalonOnlyProviders } from "../../lib/avalonOnlyProviders";
+import { AvalonKeyAccount } from "../chats/components/AvalonKeyAccount";
 import { AvalonProvidersOtherAgents } from "../chats/components/AvalonOtherProvidersSection";
 import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
 
@@ -52,7 +52,7 @@ export function SettingsProviderAccountsRouteScreen() {
   const providersByEnvironment = useAtomValue(environmentPresentations.providersByEnvironmentAtom);
   const insets = useSafeAreaInsets();
   return (
-    <SettingsScreen title={gt`AI accounts`} menus={[environmentMenu]}>
+    <SettingsScreen title={gt`AI accounts`} {...(AVALON_ONLY ? {} : { menus: [environmentMenu] })}>
       <ScreenScrollView
         className="flex-1"
         contentInsetAdjustmentBehavior="automatic"
@@ -116,18 +116,29 @@ function EnvironmentProviders({
     isManagedDriverAllowed(environment.serverConfig.managedPolicy, CLAUDE_DRIVER);
   return (
     <>
-      {accounts.map((provider, index) => (
-        <View key={provider.instanceId}>
-          {provider.setup?.apiKey || (only && avalonAgentDriverAllowed(provider.driver, true)) ? (
-            <KeyAccount environment={environment} provider={provider} />
-          ) : null}
-          {(!only || !avalonAgentDriverAllowed(provider.driver, true)) &&
+      {accounts.map((provider, index) => {
+        const keyOnly = only && avalonAgentDriverAllowed(provider.driver, true);
+        const keyed = Boolean(provider.setup?.apiKey) || keyOnly;
+        const signsIn =
+          !keyOnly &&
           (!provider.setup?.apiKey ||
-            (provider.enabled && provider.installed && provider.setup.canAuthenticate)) ? (
-            <ProviderAccount environment={environment} provider={provider} divider={index > 0} />
-          ) : null}
-        </View>
-      ))}
+            (provider.enabled && provider.installed && Boolean(provider.setup.canAuthenticate)));
+        return (
+          <View key={provider.instanceId}>
+            {signsIn ? (
+              <ProviderAccount environment={environment} provider={provider} divider={index > 0} />
+            ) : null}
+            {keyed ? (
+              <AvalonKeyAccount
+                environment={environment}
+                provider={provider}
+                divider={index > 0 || signsIn}
+                underSignIn={signsIn}
+              />
+            ) : null}
+          </View>
+        );
+      })}
       {accounts.length === 0 && claudeAccounts.length === 0 ? (
         <Text className="p-4 text-foreground-muted">
           <T>Configure a provider with in-app sign-in in web or desktop Settings.</T>
@@ -620,96 +631,5 @@ function ProviderAccountSummary({
     >
       {content}
     </Pressable>
-  );
-}
-
-function KeyAccount({
-  environment,
-  provider,
-}: {
-  readonly environment: SettingsTarget;
-  readonly provider: ServerProvider;
-}) {
-  const m = useMessages();
-  const account = useProviderAccount(
-    serverEnvironment,
-    environment.environmentId,
-    provider,
-    environment.serverConfig.settings.providerInstances[provider.instanceId],
-  );
-  const name = provider.displayName ?? PROVIDER_DISPLAY_NAMES[provider.driver] ?? provider.driver;
-  const { run, busy, error, configured, ready, installing } = account;
-
-  return (
-    <View className="gap-2 px-4 py-3">
-      <Text className="text-base text-foreground">{name}</Text>
-      {!provider.enabled ? (
-        <ControlPill
-          label={m(accountCopy.enable)}
-          disabled={busy}
-          onPress={() => void run("enable")}
-        />
-      ) : !provider.installed ? (
-        provider.setup?.canInstall ? (
-          <ControlPill
-            label={m(installing ? accountCopy.installing : accountCopy.install)}
-            disabled={busy}
-            onPress={() => void run("install")}
-          />
-        ) : (
-          <Text className="text-foreground-muted">{m(accountCopy.unavailable)}</Text>
-        )
-      ) : (
-        <>
-          <TextInput
-            className="rounded-lg border border-border-subtle px-3 py-2 text-base text-foreground"
-            autoCorrect={false}
-            autoCapitalize="none"
-            autoComplete="off"
-            secureTextEntry
-            editable={!busy}
-            accessibilityLabel={m(accountCopy.key)}
-            placeholder={account.hasKey ? "••••••••" : m(accountCopy.key)}
-            value={account.key}
-            onChangeText={account.setKey}
-          />
-          <TextInput
-            className="rounded-lg border border-border-subtle px-3 py-2 text-base text-foreground"
-            autoCorrect={false}
-            autoCapitalize="none"
-            keyboardType="url"
-            editable={!busy}
-            accessibilityLabel={m(accountCopy.url)}
-            placeholder={m(accountCopy.url)}
-            value={account.url}
-            onChangeText={account.setEndpoint}
-          />
-          <View className="flex-row flex-wrap gap-2">
-            <ControlPill
-              label={m(accountCopy.save)}
-              disabled={!account.canSave}
-              onPress={() => void run("save")}
-            />
-            {account.hasKey ? (
-              <ControlPill
-                label={m(accountCopy.remove)}
-                disabled={busy}
-                onPress={() => void run("remove")}
-              />
-            ) : null}
-            {configured && !ready ? (
-              <ControlPill
-                label={m(accountCopy.connect)}
-                disabled={busy}
-                onPress={() => void run("connect")}
-              />
-            ) : null}
-          </View>
-        </>
-      )}
-      {error || account.installMessage ? (
-        <Text className="text-foreground-muted">{error ? m(error) : account.installMessage}</Text>
-      ) : null}
-    </View>
   );
 }

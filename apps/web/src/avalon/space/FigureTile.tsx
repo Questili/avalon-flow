@@ -191,7 +191,7 @@ export function FigureStrip(props: {
           "-ms-px -mt-px flex flex-wrap",
           // Four or six stand in even rows, never with a stretched one left over.
           props.items.length === 4 && "sm:grid sm:grid-cols-2 sm:@2xl/figures:grid-cols-4",
-          props.items.length === 6 && "sm:grid sm:grid-cols-3",
+          props.items.length === 6 && "sm:grid sm:grid-cols-2 sm:@xl/figures:grid-cols-3",
           chips && "max-sm:m-0 max-sm:flex-nowrap max-sm:gap-3",
         )}
       >

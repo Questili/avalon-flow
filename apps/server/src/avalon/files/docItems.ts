@@ -203,6 +203,68 @@ export const restore = deleted(false);
 const contentHome = (role: string) => role === "mail" || role.startsWith("money.");
 const family = (role: string) => /^(money\.(?:invoices|quotes)|mail)/.exec(role)?.[1];
 
+const filingFor = (role: string) => {
+  const record = roleRecord(role);
+  const filing: Docs.Filing | undefined =
+    role === "company"
+      ? { _tag: "company" }
+      : role === "unfiled"
+        ? { _tag: "unfiled" }
+        : role.startsWith("client:") && record !== undefined
+          ? { _tag: "client", partyId: record }
+          : role.startsWith("project:") && record !== undefined
+            ? { _tag: "project", projectId: record }
+            : undefined;
+  return filing;
+};
+
+const keptWhenFiling = Effect.fn("AvalonFiles.docs.keptWhenFiling")(function* (
+  sql: SqlClient.SqlClient,
+  orgId: AvalonOrgId,
+  recordId: string,
+  filing: Docs.Filing,
+) {
+  const [turn] = yield* sql<{ draft: number; ownerTurn: number }>`SELECT
+      (json_extract(r.fields_json, '$.draftFor') IS NOT NULL) AS draft,
+      (r.project_id IS NULL AND EXISTS (SELECT 1 FROM avalon_doc_versions ov
+        WHERE ov.org_id = r.org_id AND ov.record_id = r.record_id
+          AND ov.audience = 'owner_only')) AS ownerTurn
+    FROM avalon_docs r WHERE r.org_id = ${orgId} AND r.record_id = ${recordId}
+      AND r.team_shared = 0 AND json_extract(r.fields_json, '$.home') IS NOT 'company'`;
+  const keep =
+    turn !== undefined &&
+    (filing._tag === "company"
+      ? turn.draft === 1 || turn.ownerTurn === 1
+      : filing._tag === "project" && turn.draft === 0 && turn.ownerTurn === 1);
+  return keep;
+});
+
+/** Resolve the protected doc's real home again under Files' commit lock, including on Undo. */
+const childFiling = Effect.fn("AvalonFiles.docs.childFiling")(function* (
+  orgId: AvalonOrgId,
+  actor: FilesActor,
+) {
+  const files = yield* AvalonFiles;
+  const services = yield* Effect.context<Effect.Services<ReturnType<typeof Docs.fileByHand>>>();
+  return (recordId: string, key: string, from: string, to: string) =>
+    Effect.gen(function* () {
+      const by = yield* personOf(actor);
+      const home = yield* files.homeRoleOf(orgId, recordId);
+      if (home === undefined || home !== from) return yield* CHANGED;
+      if (contentHome(home)) {
+        if (family(to) !== family(home)) return yield* STAYS;
+        return;
+      }
+      const filing = filingFor(to);
+      if (filing === undefined) return yield* NOT_A_HOME;
+      if (yield* keptWhenFiling(files.own.sql, orgId, recordId, filing))
+        return yield* invalid("Move this private doc on its own to keep its owner-only label.");
+      yield* filedByCaller(Docs.fileByHand(orgId, by, { key }, filing)).pipe(
+        Effect.provide(services),
+      );
+    });
+});
+
 export const move = (
   orgId: AvalonOrgId,
   actor: FilesActor,
@@ -236,7 +298,17 @@ const placeDoc = Effect.fn("AvalonFiles.docs.move")(function* (
       : !keep || undoOf.labelled
         ? files.undo(orgId, actor, undoOf.batchId, plan)
         : files.move(orgId, actor, ids, toId, plan === undefined ? undefined : "widen", plan, true);
-  if (doc === undefined) return yield* change();
+  if (doc === undefined)
+    return yield* files.move(
+      orgId,
+      actor,
+      ids,
+      toId,
+      whenWider,
+      plan,
+      false,
+      yield* childFiling(orgId, actor),
+    );
   const personId = yield* personOf(actor);
   yield* files.get(orgId, actor, { id: doc.fileId });
   const to = yield* files.get(orgId, actor, { id: toId });
@@ -250,17 +322,7 @@ const placeDoc = Effect.fn("AvalonFiles.docs.move")(function* (
     if (family(role) !== family(home)) return yield* STAYS;
     return yield* change();
   }
-  const record = roleRecord(role);
-  const filing: Docs.Filing | undefined =
-    role === "company"
-      ? { _tag: "company" }
-      : role === "unfiled"
-        ? { _tag: "unfiled" }
-        : role.startsWith("client:") && record !== undefined
-          ? { _tag: "client", partyId: record }
-          : role.startsWith("project:") && record !== undefined
-            ? { _tag: "project", projectId: record }
-            : undefined;
+  const filing = filingFor(role);
   if (filing === undefined) return yield* NOT_A_HOME;
   if (role === home) return yield* change();
   const refused = yield* Docs.fileRefusal(orgId, personId, { key: doc.key }, filing);
@@ -269,18 +331,7 @@ const placeDoc = Effect.fn("AvalonFiles.docs.move")(function* (
   // Company or a project, is kept to the owners in the move itself: nobody gains, and nothing
   // changes unless the move does (`teamView.ts` `othersDraft`, `ownerTurnKept`). Only the owner
   // level files there, so whoever moves it still reads it.
-  const [turn] = yield* files.own.sql<{ draft: number; ownerTurn: number }>`SELECT
-      (json_extract(r.fields_json, '$.draftFor') IS NOT NULL) AS draft,
-      (r.project_id IS NULL AND EXISTS (SELECT 1 FROM avalon_doc_versions ov
-        WHERE ov.org_id = r.org_id AND ov.record_id = r.record_id
-          AND ov.audience = 'owner_only')) AS ownerTurn
-    FROM avalon_docs r WHERE r.org_id = ${orgId} AND r.record_id = ${doc.recordId}
-      AND r.team_shared = 0 AND json_extract(r.fields_json, '$.home') IS NOT 'company'`;
-  const keep =
-    turn !== undefined &&
-    (filing._tag === "company"
-      ? turn.draft === 1 || turn.ownerTurn === 1
-      : filing._tag === "project" && turn.draft === 0 && turn.ownerTurn === 1);
+  const keep = yield* keptWhenFiling(doc.files.own.sql, orgId, doc.recordId, filing);
   // Files' own check next (who would gain, a person's own tap to widen), then the doc follows.
   return yield* refile(orgId, actor, doc, filing, () => change(keep));
 });
@@ -369,7 +420,7 @@ export const undo = Effect.fn("AvalonFiles.docs.undo")(function* (
   // A doc's own change, beside the new bytes and label its file took with it.
   const step = steps.find((one) => DOC_UNDOABLE.has(one.op));
   if (step === undefined || steps.some((one) => one.doc !== 1 || one.fileId !== step.fileId)) {
-    const undone = yield* files.undo(orgId, actor, batchId, plan);
+    const undone = yield* files.undo(orgId, actor, batchId, plan, yield* childFiling(orgId, actor));
     // A label or folder put back changes what the docs' cards show, too.
     if (undone._tag === "changed")
       yield* refreshCardsIn(orgId, [...new Set(steps.map((one) => one.fileId))]);

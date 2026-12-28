@@ -3,7 +3,8 @@ import type { EnvironmentId, AvalonAskId, AvalonPersonId } from "@t3tools/contra
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { avalonChoiceCardView } from "@t3tools/client-runtime/avalon/avalonChoicePresentation";
-import { useGT } from "gt-react-native";
+import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
+import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import {
   Keyboard,
@@ -53,6 +54,7 @@ export function AvalonAskSheet(props: {
   readonly onTapped?: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const bottomInset = useUnadjustedBottomInset();
   const read = avalonClient.askCard({
     environmentId: props.environmentId,
@@ -136,12 +138,12 @@ export function AvalonAskSheet(props: {
             </AvalonFeedReveal>
           ) : card?.kind === "line" ? (
             <Text textRole="footnote" className="px-1 py-4 text-foreground-muted">
-              {AVALON_ASK_PHONE_COPY.notYours}
+              {m(AVALON_SCREEN_COPY.askNotYours)}
             </Text>
           ) : AsyncResult.isFailure(result) ? (
             // A card, not a centred page: in a half-height sheet Try again stays in the first view.
             <AvalonLoadFailed
-              title={AVALON_ASK_PHONE_COPY.loadFailed}
+              title={m(AVALON_SCREEN_COPY.askCardFailed)}
               cause={result}
               onRetry={reread}
               variant="sheet"

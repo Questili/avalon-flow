@@ -349,7 +349,7 @@ export function EngineNoteRow(props: {
             <Text
               key={run.offset}
               textRole="body"
-              className={run.mention ? "text-primary" : "text-foreground"}
+              className={run.mention ? "text-primary-text" : "text-foreground"}
             >
               {run.text}
             </Text>

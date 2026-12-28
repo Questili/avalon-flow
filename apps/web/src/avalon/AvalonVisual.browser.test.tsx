@@ -418,9 +418,7 @@ it("a waiting page draws local content immediately under hosts=[] CSP, shows the
         .querySelector<HTMLButtonElement>('button[aria-label="Open full screen"]')!
         .click(),
     );
-    await expect
-      .poll(() => document.querySelector('[role="dialog"]')?.textContent)
-      .toContain("Save HTML");
+    await expect.poll(() => document.querySelector('[role="dialog"] iframe')).not.toBeNull();
   } finally {
     host.url = "about:blank";
   }
@@ -527,7 +525,6 @@ it("shows a waiting page in full screen with both its rendered local frame and i
   });
   expect(dialog.textContent).toContain(AVALON_OUTSIDE_MEDIA_COPY.page.waits);
   expect(dialog.querySelector("iframe")).not.toBeNull();
-  expect(dialog.textContent).not.toContain("Save HTML");
 });
 
 it("loads an open page again when the company's chart rule moves, with nobody reloading", async () => {
@@ -548,4 +545,46 @@ it("a tapped page served waiting again offers its tap again, never a stuck notic
   // The reload came back waiting (an expired tap, a page the rule now holds back).
   await view.post({ type: "waits" });
   await expect.poll(() => loadOutside(view.screen)?.disabled).toBe(false);
+});
+
+/** A page as the host serves it, with its own document open to the test. */
+async function inkPage(html: string) {
+  const frame = document.createElement("iframe");
+  const loaded = new Promise((done) => frame.addEventListener("load", done, { once: true }));
+  frame.srcdoc = avalonVisualPageDocument(html);
+  document.body.append(frame);
+  await loaded;
+  const at = (id: string) => frame.contentDocument!.getElementById(id)!;
+  return {
+    at,
+    ink: (id: string) => at(id).dataset.avalonInk,
+    colour: (id: string) => frame.contentWindow!.getComputedStyle(at(id)).color,
+    [Symbol.dispose]: () => frame.remove(),
+  };
+}
+
+const INK_PAGE = `<!doctype html><html><head><style>
+:root{--background:#18181b;--foreground:#f4f4f5}body{color:var(--foreground)}
+.pill{background:#fef3c7;transition:all .4s}.pill.active{background:#2563eb;color:#fff}
+.photo{background-image:url("data:image/gif;base64,R0lGODlhAQABAAAAACw=")}
+.scrim{background-image:linear-gradient(rgba(255,255,255,.1),rgba(255,255,255,.4))}
+.wash{background-image:linear-gradient(#fef3c7,#fde68a)}
+</style></head><body><p class="pill" id="pill">Pill</p>
+<div class="photo"><p class="scrim" id="scrim">Over a photo</p><p class="wash" id="wash">Card</p></div>
+</body></html>`;
+
+it("gives a visual's words back their own colour when a tap restyles what they stand on", async () => {
+  using visualPage = await inkPage(INK_PAGE);
+  await expect.poll(() => visualPage.ink("pill")).toBe("dark");
+  visualPage.at("pill").classList.add("active");
+  await expect.poll(() => visualPage.colour("pill")).toBe("rgb(255, 255, 255)");
+  expect(visualPage.ink("pill")).toBeUndefined();
+  visualPage.at("pill").classList.remove("active");
+  await expect.poll(() => visualPage.ink("pill")).toBe("dark");
+});
+
+it("leaves words over a washed photo alone, and reads a solid card on that photo", async () => {
+  using visualPage = await inkPage(INK_PAGE);
+  await expect.poll(() => visualPage.ink("wash")).toBe("dark");
+  expect(visualPage.ink("scrim")).toBeUndefined();
 });

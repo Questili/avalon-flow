@@ -4,6 +4,7 @@ import { AVALON_RULES_COPY } from "@t3tools/client-runtime/avalon/avalonRules";
 import { createNativeStackScreen } from "@react-navigation/native-stack";
 import type { StaticScreenProps } from "@react-navigation/native";
 
+import { AVALON_ONLY } from "../../lib/avalonOnly";
 import { pageRoute, sheetRoute } from "../layout/route-options";
 import { AvalonEngineColumnScreen } from "./engine/AvalonEngineColumnScreen";
 import { AvalonEngineFormScreen } from "./engine/AvalonEngineFormScreen";
@@ -34,7 +35,9 @@ import {
 import { AvalonConnectionScreen } from "./connections/AvalonConnectionScreen";
 import { AvalonConnectionServiceScreen } from "./connections/AvalonConnectionServiceScreen";
 import { AvalonConnectionsScreen } from "./connections/AvalonConnectionsScreen";
-import { AvalonMailRuleScreen, AvalonMailRulesScreen } from "./connections/AvalonMailRules";
+import { AvalonMailRuleFormScreen } from "./connections/AvalonMailRuleForm";
+import { AvalonMailRuleScreen } from "./connections/AvalonMailRulePage";
+import { AvalonMailRulesScreen } from "./connections/AvalonMailRules";
 import { AvalonMyMailboxScreen } from "./connections/AvalonMyMailboxScreen";
 import {
   AvalonOwnConnectionAddScreen,
@@ -119,7 +122,7 @@ export const AVALON_SCREENS = {
   // A Settings page: the name puts it in the Settings tab, beside the list on wide layouts.
   SettingsAvalon: createNativeStackScreen({
     screen: AvalonSettingsScreen,
-    linking: "settings/kin",
+    linking: AVALON_ONLY ? { path: "settings/kin", alias: ["settings"] } : "settings/kin",
     options: pageRoute({ title: "Avalon Flow", itemStyle: "standard" }),
   }),
   AvalonThisPhone: createNativeStackScreen({
@@ -128,6 +131,7 @@ export const AVALON_SCREENS = {
   }),
   AvalonAppearance: createNativeStackScreen({
     screen: AvalonAppearanceScreen,
+    ...(AVALON_ONLY ? { linking: "settings/appearance" } : {}),
     options: pageRoute({ title: "Appearance" }),
   }),
   AvalonNotifications: createNativeStackScreen({
@@ -315,6 +319,10 @@ export const AVALON_SCREENS = {
     screen: AvalonMailRuleScreen,
     linking: "kin/:environmentId/:orgId/connections/:connectionId/rules/:ruleId",
     options: pageRoute({ title: "Mail rule" }),
+  }),
+  AvalonMailRuleForm: createNativeStackScreen({
+    screen: AvalonMailRuleFormScreen,
+    options: sheetRoute({ detent: "full", android: "fullScreen" }),
   }),
   // Full sheets, so the keyboard never covers the key being pasted.
   AvalonConnectionAdd: createNativeStackScreen({

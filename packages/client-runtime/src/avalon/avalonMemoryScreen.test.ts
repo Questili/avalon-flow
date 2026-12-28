@@ -294,6 +294,36 @@ describe("what the owner's leads remember", () => {
     expect(states(list, host.edits())).toEqual({ b: "team" });
   });
 
+  it("shares only the reviewed versions in one selection and stops on stale text", async () => {
+    const a = item("a", "only_owner");
+    const b = item("b", "only_owner");
+    const list = listOf([a, b]);
+    const host = harness(list);
+    const choices = new Map([
+      [a.itemId, a.version],
+      [b.itemId, b.version],
+    ]);
+    const sharing = host.actions.share(list, choices);
+    host.release(true);
+    await Promise.resolve();
+    host.release(true);
+    await sharing;
+    expect(states(list, host.edits())).toEqual({ a: "team", b: "team" });
+    expect(host.refreshes()).toBe(1);
+    const partly = harness(list);
+    const second = partly.actions.share(list, choices);
+    partly.release(true);
+    await Promise.resolve();
+    partly.release(false);
+    await second;
+    expect(states(list, partly.edits())).toEqual({ a: "team", b: "only_owner" });
+    expect(partly.edits().problem).toContain("Shared 1 of 2.");
+    const revised = listOf([a, { ...b, version: "different" }]);
+    await host.actions.share(revised, choices);
+    expect(states(revised, host.edits())).toEqual({ a: "only_owner", b: "only_owner" });
+    expect(host.edits().problem).not.toBeNull();
+  });
+
   it("never sends a yes for a row that doesn't say which words it showed", async () => {
     const { version: _version, ...unversioned } = item("a", "only_owner");
     const list = listOf([unversioned]);

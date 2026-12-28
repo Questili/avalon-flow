@@ -5,7 +5,6 @@ import { isAvalonPhonePin, type AvalonPhoneDockIcons } from "./avalonPhoneDock";
 /** A dock tab's symbol: Chats, Files and the list of Spaces keep theirs, and each Space has its own. */
 export function avalonPhoneDockSymbol(tab: string, icons?: AvalonPhoneDockIcons): AppSymbolName {
   if (isAvalonPhonePin(tab)) return engineIcon(icons?.[tab]);
-  if (tab === "start") return "house";
   if (tab === "files") return "folder";
   return "text.bubble";
 }

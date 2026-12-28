@@ -4,13 +4,26 @@ import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { avalonPaidMyself } from "@t3tools/client-runtime/avalon/engine/forms";
 import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
-import type { AvalonEngineCard } from "@t3tools/contracts";
-import { useGT, useMessages } from "gt-react-native";
+import {
+  avalonManageAutomations,
+  avalonManageHeld,
+  avalonManagePeople,
+  avalonManageVersion,
+} from "@t3tools/client-runtime/avalon/engine/manageCounts";
+import { type AvalonEngineCard } from "@t3tools/contracts";
+import { part, plural, useGT, useMessages } from "gt-react-native";
 import type { ComponentProps } from "react";
+import { View } from "react-native";
 
 import { EmptyState } from "../../../../components/ui/EmptyState";
 import { ListRow } from "../../../../components/ui/ListRow";
 import { ListSection } from "../../../../components/ui/ListSection";
+import {
+  AVALON_FACES_SHOWN,
+  AvalonBadgeRow,
+  AvalonFaces,
+} from "../../components/AvalonManageMarks";
+import { AvalonBadge } from "../../components/AvalonMarks";
 import { AvalonWorkFrame } from "../../components/AvalonWorkPieces";
 import { targetOf } from "../../components/AvalonFormShell";
 import { useAvalonHostAt } from "../../state/useAvalonHost";
@@ -34,6 +47,7 @@ import { governManageSurface, parseGovernPart, type GovernPart } from "./governS
 import {
   useAvalonEngineArchive,
   useAvalonEngineAutomations,
+  useAvalonEngineFeeds,
   useAvalonEngineNotes,
   useAvalonEngineOwner,
   useAvalonEnginePeople,
@@ -211,12 +225,13 @@ function Manage({ target, params }: ManageProps) {
   const open = (next: Omit<AvalonEngineManageParams, keyof AvalonWorkTarget>) =>
     navigation.dispatch(StackActions.push("AvalonEngineManage", { ...target, ...next }));
   const inside = all.filter((one) => one.inside?.space === space);
-  const part = parseGovernPart(params.part);
-  switch (part) {
+  const chosen = parseGovernPart(params.part);
+  switch (chosen) {
     case null:
       return (
         <Parts
           target={target}
+          space={space}
           online={online}
           name={shared.spaceName}
           readyMade={card?.readyMade}
@@ -232,7 +247,7 @@ function Manage({ target, params }: ManageProps) {
         <People
           {...shared}
           parts={inside}
-          onPart={(one) => open({ space: one.space, name: one.name, part })}
+          onPart={(one) => open({ space: one.space, name: one.name, part: chosen })}
         />
       );
     case "settings":
@@ -262,8 +277,8 @@ function Manage({ target, params }: ManageProps) {
           {...shared}
           kinds={card.kinds}
           parts={inside}
-          onPart={(one) => open({ space: one.space, name: one.name, part })}
-          onEdit={(feed) => open({ space, name: shared.spaceName, part, feed })}
+          onPart={(one) => open({ space: one.space, name: one.name, part: chosen })}
+          onEdit={(feed) => open({ space, name: shared.spaceName, part: chosen, feed })}
         />
       ) : (
         <EngineGovernMailPlan {...shared} kinds={card.kinds} feed={params.feed} />
@@ -278,6 +293,7 @@ function Manage({ target, params }: ManageProps) {
 /** Every part of running a Space, and the Spaces inside it, each run the same way. */
 function Parts(props: {
   readonly target: AvalonWorkTarget;
+  readonly space: string;
   readonly name: string;
   readonly online: boolean;
   readonly readyMade: boolean | undefined;
@@ -291,14 +307,49 @@ function Parts(props: {
   const gt = useGT();
   const chief = useEngineAskChief(props.target);
   const m = useMessages();
+  const { people, refresh: rereadPeople } = useAvalonEnginePeople(props.target, props.space);
+  const { automations, refresh: rereadAutomations } = useAvalonEngineAutomations(
+    props.target,
+    props.space,
+  );
+  const { feeds, refresh: rereadFeeds } = useAvalonEngineFeeds(props.target, props.space);
+  const { versions, refresh: rereadVersions } = useAvalonEngineVersions(props.target, props.space);
+  const refresh = () =>
+    Promise.all([
+      props.refresh(),
+      rereadPeople(),
+      rereadAutomations(),
+      rereadFeeds(),
+      rereadVersions(),
+    ]);
+  // A badge is extra: one that couldn't be read is left out, and its page says why.
+  const who = people._tag === "ready" ? avalonManagePeople(people.value) : null;
+  const does =
+    automations._tag === "ready" ? avalonManageAutomations(automations.value.triggers) : null;
+  const held = feeds._tag === "ready" ? avalonManageHeld(feeds.value.feeds) : 0;
+  const live = versions._tag === "ready" ? avalonManageVersion(versions.value.versions) : null;
   return (
-    <GovernPage title={gt`Manage ${{ name: props.name }}`} spaceName={null} refresh={props.refresh}>
+    <GovernPage title={gt`Manage ${{ name: props.name }}`} spaceName={null} refresh={refresh}>
       {() => (
         <>
           <ListSection title={avalonSpaceOrigin(m, props.readyMade)}>
-            <ListRow
+            <AvalonBadgeRow
               icon="person.2"
               label={gt({ context: "tab, who can open a Space" })`People`}
+              said={
+                who === null
+                  ? null
+                  : who.everyone
+                    ? gt({ context: "who can open a Space" })`Everyone`
+                    : gt`${plural(
+                        { count: who.people.length },
+                        {
+                          one: part`${{ count: who.people.length }} person`,
+                          other: part`${{ count: who.people.length }} people`,
+                        },
+                      )}`
+              }
+              badge={who === null ? null : <PeopleBadge {...who} />}
               onPress={() => onPart("people")}
             />
             <ListRow
@@ -306,23 +357,60 @@ function Parts(props: {
               label={gt`Settings`}
               onPress={() => onPart("settings")}
             />
-            <ListRow
+            <AvalonBadgeRow
               icon="bolt.circle"
               label={gt({ context: "tab, what a Space does by itself" })`Automations`}
+              {...(does === null || does.on === 0
+                ? {}
+                : {
+                    said: gt({ context: "how many automations are on" })`${{ count: does.on }} on`,
+                    tone: does.stuck ? ("warning" as const) : ("ok" as const),
+                  })}
               onPress={() => onPart("automations")}
             />
-            <ListRow
+            <AvalonBadgeRow
               icon="envelope"
               label={gt({ context: "tab, mail that becomes records of a Space" })`From mail`}
+              {...(held === 0
+                ? {}
+                : {
+                    said: gt`${plural(
+                      { held },
+                      {
+                        one: part`${{ held }} needs a look`,
+                        other: part`${{ held }} need a look`,
+                      },
+                    )}`,
+                    tone: "warning" as const,
+                  })}
               onPress={() => onPart("mail")}
             />
-            <ListRow icon="clock" label={gt`Versions`} onPress={() => onPart("versions")} />
-            <ListRow
+            <AvalonBadgeRow
+              icon="clock"
+              label={gt`Versions`}
+              {...(live === null
+                ? {}
+                : {
+                    said: gt({
+                      context: "the version of a Space that is live, short",
+                    })`v${{ version: live }}`,
+                  })}
+              onPress={() => onPart("versions")}
+            />
+            <AvalonBadgeRow
               icon={paused === true ? "play" : "pause"}
               label={gt({ context: "tab, whether a Space is on, paused or archived" })`Status`}
-              {...(paused === true
-                ? { detail: gt({ context: "state, a Space nobody can change now" })`Paused` }
-                : {})}
+              {...(paused === undefined
+                ? {}
+                : paused
+                  ? {
+                      said: gt({ context: "state, a Space nobody can change now" })`Paused`,
+                      tone: "warning" as const,
+                    }
+                  : {
+                      said: gt({ context: "state, a Space people can use" })`On`,
+                      tone: "ok" as const,
+                    })}
               onPress={() => onPart("status")}
             />
           </ListSection>
@@ -342,6 +430,21 @@ function Parts(props: {
         </>
       )}
     </GovernPage>
+  );
+}
+
+function PeopleBadge(props: ReturnType<typeof avalonManagePeople>) {
+  const gt = useGT();
+  const more = props.people.length - AVALON_FACES_SHOWN;
+  return (
+    <View className="flex-row items-center gap-1.5">
+      <AvalonFaces people={props.people} />
+      {props.everyone ? (
+        <AvalonBadge label={gt({ context: "who can open a Space" })`Everyone`} />
+      ) : more > 0 ? (
+        <AvalonBadge label={`+${more}`} />
+      ) : null}
+    </View>
   );
 }
 

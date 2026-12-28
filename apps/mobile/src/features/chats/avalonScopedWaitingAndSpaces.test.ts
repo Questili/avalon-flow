@@ -32,6 +32,7 @@ import {
   INITIAL_AVALON_HOME_TAB_STATE,
   avalonHomeScope,
   avalonHomeTabAtom,
+  avalonHomeTabEffect,
   avalonTargetScope,
   chooseAvalonHomeTab,
   findAvalonRecoveredEnvironmentId,
@@ -408,6 +409,70 @@ describe("All Spaces pinned entries & scoped Home tab selection", () => {
     expect(afterBack).toBe("engine:clinic");
     // Second Back sees null and lets Android exit the app.
     expect(avalonDockBack(afterBack, tabs)).toBeNull();
+  });
+
+  it("navigates to off-dock Chats/Files only for pending requests, never when unpinning or cold-opening", () => {
+    // Unpinning Chats while on Chats (or cold-opening with saved Chats off-dock) clears selection without navigating.
+    expect(
+      avalonHomeTabEffect({
+        known: true,
+        leave: true,
+        pendingMatch: false,
+        pendingTab: null,
+        heldNow: "chats",
+      }),
+    ).toEqual({ kind: "clear", open: null });
+    expect(
+      avalonHomeTabEffect({
+        known: true,
+        leave: true,
+        pendingMatch: false,
+        pendingTab: null,
+        heldNow: "files",
+      }),
+    ).toEqual({ kind: "clear", open: null });
+
+    // A pending link while dock is not yet known holds off so pending is not lost before leave is computed.
+    expect(
+      avalonHomeTabEffect({
+        known: false,
+        leave: false,
+        pendingMatch: true,
+        pendingTab: "chats",
+        heldNow: "chats",
+      }),
+    ).toEqual({ kind: "none" });
+
+    // Once known, an explicit pending link to off-dock Chats or Files clears pending and navigates to its page.
+    expect(
+      avalonHomeTabEffect({
+        known: true,
+        leave: true,
+        pendingMatch: true,
+        pendingTab: "chats",
+        heldNow: "chats",
+      }),
+    ).toEqual({ kind: "clear", open: "AvalonCompanyChats" });
+    expect(
+      avalonHomeTabEffect({
+        known: true,
+        leave: true,
+        pendingMatch: true,
+        pendingTab: "files",
+        heldNow: "files",
+      }),
+    ).toEqual({ kind: "clear", open: "AvalonFiles" });
+
+    // A pending link to an on-dock tab promotes into the normal slot.
+    expect(
+      avalonHomeTabEffect({
+        known: true,
+        leave: false,
+        pendingMatch: true,
+        pendingTab: "chats",
+        heldNow: "chats",
+      }),
+    ).toEqual({ kind: "promote", tab: "chats" });
   });
 
   it("keys badge caches per host while unresolved and scopes recovery tab requests to the recovered host", () => {

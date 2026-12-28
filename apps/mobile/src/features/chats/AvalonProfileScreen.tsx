@@ -7,7 +7,6 @@ import { AvalonTimeZonePicker } from "./components/AvalonTimeZonePicker";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { avalonFeedViewer } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import {
-  AVALON_DAY_LABELS,
   AVALON_GITHUB_LOGIN,
   avalonDraftQuietHours,
   avalonGithubLoginInput,
@@ -55,7 +54,9 @@ import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
 import { RowPressable } from "../../components/ui/RowPressable";
 import { ScreenContent } from "../../components/ui/ScreenContent";
+import { TimeField } from "../../components/ui/TimeField";
 import { AvalonScrollView } from "./components/AvalonScrollView";
+import { AvalonWeekdayStrip } from "./components/AvalonWeekdayStrip";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { AvalonAvatar } from "./components/AvalonAvatar";
 import { avalonClient } from "./state/avalonClient";
@@ -79,7 +80,7 @@ import {
   avalonFailureText,
 } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
-import { avalonZoneLabel } from "@t3tools/client-runtime/avalon/avalonTimeZone";
+import { avalonClockText, avalonZoneLabel } from "@t3tools/client-runtime/avalon/avalonTimeZone";
 import {
   AvalonFoldSection,
   AvalonGateView,
@@ -733,8 +734,11 @@ function ProfileForm(props: {
   readonly quietOnly: boolean;
   readonly holding: AvalonProfileHolding;
 }) {
+  const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
+  const is24Hour = avalonClockText("13:00", locale).includes("13");
+  const formatTime = (time: string) => (time ? avalonClockText(time, locale) : gt`Not set`);
   const navigation = useNavigation();
   const { environmentId, orgId, profile } = props;
   const update = useAtomCommand(avalonClient.profileUpdate, { reportFailure: false });
@@ -873,25 +877,27 @@ function ProfileForm(props: {
           />
         </ListSection>
         {draft.quietOn ? (
-          <ListSection title={avalonQuietSource(opened.profile, holding, locale, m, draft)}>
-            <Field
-              label="From"
-              value={draft.quietFrom}
-              placeholder="HH:MM"
-              maxLength={5}
-              editable={busy === null}
-              autoCapitalize="none"
-              onChange={(quietFrom) => set({ quietFrom })}
+          <ListSection
+            separated
+            title={avalonQuietSource(opened.profile, holding, locale, m, draft)}
+          >
+            <TimeField
+              icon="clock"
+              label={gt`From`}
+              time={draft.quietFrom || null}
+              shown={formatTime(draft.quietFrom)}
+              is24Hour={is24Hour}
+              disabled={busy !== null}
+              onPick={(quietFrom) => set({ quietFrom })}
             />
-            <Field
-              label="Until"
-              value={draft.quietTo}
-              placeholder="HH:MM"
-              maxLength={5}
-              editable={busy === null}
-              autoCapitalize="none"
-              borderTop
-              onChange={(quietTo) => set({ quietTo })}
+            <TimeField
+              icon="clock"
+              label={gt`Until`}
+              time={draft.quietTo || null}
+              shown={formatTime(draft.quietTo)}
+              is24Hour={is24Hour}
+              disabled={busy !== null}
+              onPick={(quietTo) => set({ quietTo })}
             />
           </ListSection>
         ) : null}
@@ -962,43 +968,33 @@ function ProfileForm(props: {
         title={AVALON_PROFILE_COPY.hoursLabel}
         summary={avalonHoursLine(draft, locale) ?? AVALON_PROFILE_COPY.noHours}
       >
-        <View className="flex-row flex-wrap gap-1.5 px-4 py-3">
-          {AVALON_DAY_LABELS.map((label, day) => (
-            <Chip
-              key={label}
-              label={label}
-              selected={draft.days.includes(day)}
-              disabled={busy !== null}
-              onPress={() =>
-                set({
-                  days: draft.days.includes(day)
-                    ? draft.days.filter((held) => held !== day)
-                    : [...draft.days, day],
-                })
-              }
-            />
-          ))}
+        <AvalonWeekdayStrip
+          days={draft.days}
+          disabled={busy !== null}
+          onChange={(days) => set({ days })}
+        />
+        <View className="border-t border-border-subtle">
+          <TimeField
+            icon="clock"
+            label={gt`Starts`}
+            time={draft.start || null}
+            shown={formatTime(draft.start)}
+            is24Hour={is24Hour}
+            disabled={busy !== null}
+            onPick={(start) => set({ start })}
+          />
         </View>
-        <Field
-          label="Starts"
-          value={draft.start}
-          placeholder="HH:MM"
-          maxLength={5}
-          editable={busy === null}
-          autoCapitalize="none"
-          borderTop
-          onChange={(start) => set({ start })}
-        />
-        <Field
-          label="Ends"
-          value={draft.end}
-          placeholder="HH:MM"
-          maxLength={5}
-          editable={busy === null}
-          autoCapitalize="none"
-          borderTop
-          onChange={(end) => set({ end })}
-        />
+        <View className="border-t border-border-subtle">
+          <TimeField
+            icon="clock"
+            label={gt`Ends`}
+            time={draft.end || null}
+            shown={formatTime(draft.end)}
+            is24Hour={is24Hour}
+            disabled={busy !== null}
+            onPick={(end) => set({ end })}
+          />
+        </View>
       </AvalonFoldSection>
       <AvalonPageFold
         title={props.mine ? AVALON_PROFILE_COPY.moreAboutYou : AVALON_PROFILE_COPY.moreAboutThem}

@@ -7,7 +7,7 @@ import { useRouter } from "@tanstack/react-router";
 import { mSource, useMessages } from "gt-react";
 import {
   ActivityIcon,
-  BellIcon,
+  CalendarClockIcon,
   BookOpenIcon,
   BotIcon,
   BrainIcon,
@@ -41,7 +41,7 @@ import {
 export const AVALON_SETTINGS_PAGE_ICONS: Readonly<Record<AvalonSettingsPage, LucideIcon>> = {
   profile: CircleUserIcon,
   devices: MonitorSmartphoneIcon,
-  notifications: BellIcon,
+  notifications: CalendarClockIcon,
   appearance: PaletteIcon,
   company: Building2Icon,
   team: UsersIcon,

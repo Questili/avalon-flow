@@ -10,6 +10,7 @@ import { AVALON_GUIDE_COPY } from "@t3tools/client-runtime/avalon/avalonGuides";
 import { AVALON_MEMORY_ENTRY_SUMMARY } from "@t3tools/client-runtime/avalon/avalonMemoryScreen";
 import { AvalonDocSectionId, AvalonRecordKey } from "@t3tools/contracts";
 import { useNavigate, useRouter } from "@tanstack/react-router";
+import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
 import { useGT, useMessages } from "gt-react";
 import {
   BookOpenIcon,
@@ -107,10 +108,11 @@ export function useAvalonPalette(input: {
     !input.isActionsOnly && input.query.trim() !== "",
   );
   const openAvalonAgentPage = useOpenAvalonAgentPage();
-  const { hits: avalonHits, messages: avalonMessages } = useAvalonPaletteHits(
-    avalonNewLead,
-    avalonPaletteQuery(input.query),
-  );
+  const {
+    hits: avalonHits,
+    messages: avalonMessages,
+    moreMessages,
+  } = useAvalonPaletteHits(avalonNewLead, avalonPaletteQuery(input.query));
   const avalonEnginePalette = useAvalonEnginePalette({
     target: avalonNewLead,
     pathname: input.pathname,
@@ -329,7 +331,22 @@ export function useAvalonPalette(input: {
       {
         value: "avalon-search-messages",
         label: m(AVALON_SEARCH_MESSAGES),
-        items: avalonMessageItems(inView),
+        items: [
+          ...avalonMessageItems(inView),
+          ...(inView || moreMessages === undefined
+            ? []
+            : [
+                {
+                  kind: "action" as const,
+                  value: "avalon-hit:more-messages",
+                  title: m(AVALON_SCREEN_COPY.showOlderMessages),
+                  searchTerms: [input.query],
+                  keepOpen: true,
+                  icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
+                  run: moreMessages,
+                },
+              ]),
+        ],
       },
     ].filter((group) => group.items.length > 0);
 

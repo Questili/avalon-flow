@@ -102,8 +102,6 @@ vi.mock("../../../components/ui/ScreenScrollView", () => ({
 vi.mock("../widgets/AvalonAskBlocks", () => ({
   AVALON_ASK_PHONE_COPY: {
     sheetTitle: "Asked of you",
-    notYours: "Not yours",
-    loadFailed: "Couldn't load this ask",
   },
 }));
 vi.mock("../widgets/AvalonWidgetView", () => ({
@@ -249,7 +247,7 @@ it("a read that got no answer puts Try again right under its heading, and it rea
   await using screen = await sheet();
   const html = screen.html();
   const retry = html.indexOf(">Try again<");
-  expect(retry).toBeGreaterThan(html.indexOf("Couldn't load this ask"));
+  expect(retry).toBeGreaterThan(html.indexOf("Couldn't load this card"));
   expect(retry).toBeLessThan(html.indexOf("Check your connection"));
   await screen.press("Try again");
   expect(phone.rereads).toBe(1);

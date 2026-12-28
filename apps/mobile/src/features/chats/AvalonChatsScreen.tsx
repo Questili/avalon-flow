@@ -43,7 +43,12 @@ import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { AvalonUnderSheet } from "./components/AvalonSheetTyping";
 import { AvalonMemoryEntry } from "./AvalonMemoryScreen";
 import { AvalonTeammateFirstStep } from "./AvalonTeammateFirstStep";
-import { AvalonNoSpaces, AvalonSpaceAskSender } from "./components/AvalonReadyMadeSpaces";
+import {
+  AvalonNoSpaces,
+  AvalonSpaceAskSender,
+  AvalonStart,
+  useAvalonNeedsSpace,
+} from "./components/AvalonReadyMadeSpaces";
 import { useEngineMayStart } from "./engine/useEngineBuild";
 import { AvalonTeamEntry } from "./AvalonTeamScreen";
 import { AvalonConnectAi } from "./components/AvalonIntro";
@@ -117,6 +122,7 @@ import {
   dismissAvalonOnboardingAtom,
   avalonOnboardingDismissedAtom,
 } from "./state/avalonOnboardingDismissed";
+import { useAvalonBellBarAction } from "./state/useAvalonBellBarAction";
 import { useAvalonFirstAgent } from "./state/useAvalonFirstAgent";
 import { useAvalonOpenAgentChat } from "./state/useAvalonOpenChat";
 import { selectAvalonOverlaidCounts, useAvalonOpen } from "./state/useAvalonAttention";
@@ -161,7 +167,7 @@ export function AvalonCompanyChatsScreen({
   );
 }
 
-type AvalonChatsListProps = Pick<AvalonBarProps, "onBack" | "actions"> & {
+type AvalonChatsListProps = Pick<AvalonBarProps, "onBack"> & {
   readonly empty?: { readonly title: string; readonly detail: string };
   readonly bottomClearance?: number;
 };
@@ -231,8 +237,13 @@ function AvalonChatsForHost({
   const openAgentChat = useAvalonOpenAgentChat();
   const docked = useAvalonTab() !== null;
   const jumpedWaiting = useRef(new Map<string, string>());
-  const waiting = counts.totalWaiting;
-  const header = useAvalonChatsBar(newLeadAt, bar, canAddLead);
+  // On the dock, every tab's bar already carries it.
+  const bell = useAvalonBellBarAction(docked ? null : openTarget, counts.totalWaiting);
+  const header = useAvalonChatsBar(
+    newLeadAt,
+    { ...bar, actions: bell === null ? [] : [bell] },
+    canAddLead,
+  );
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AvalonChatsView
@@ -293,7 +304,6 @@ function AvalonChatsForHost({
                   <AvalonPlaceEntries
                     environmentId={newLeadAt.environmentId}
                     orgId={newLeadAt.orgId}
-                    waiting={waiting}
                   />
                   <AvalonMemoryEntry
                     environmentId={newLeadAt.environmentId}
@@ -308,6 +318,7 @@ function AvalonChatsForHost({
             }
           </>
         }
+        {...(newLeadAt === null ? {} : { start: <AvalonStart target={newLeadAt} /> })}
         {...(newLeadAt === null
           ? {}
           : { onNewChat: () => navigation.navigate("AvalonPeoplePick", newLeadAt) })}
@@ -505,6 +516,8 @@ export function AvalonChatsView(props: {
   readonly onNewChat?: () => void;
   /** The owner's way in to what the leads remember, above the chats. */
   readonly memory?: ReactNode;
+  /** An owner's first Space, under the chats until there is one. */
+  readonly start?: ReactNode;
   /** What an empty list says, for a viewer who can't start chats with agents. */
   readonly empty?: { readonly title: string; readonly detail: string };
   /** Room under the last row for a tab dock drawn over the list. */
@@ -584,6 +597,7 @@ export function AvalonChatsView(props: {
           {() => (
             <>
               {props.memory == null ? null : <View className="-mx-4">{props.memory}</View>}
+              {props.start == null ? null : <View className="-mx-4">{props.start}</View>}
               {props.firstAgentAt === undefined ? (
                 nothing
               ) : (
@@ -606,7 +620,14 @@ export function AvalonChatsView(props: {
         settleAfterHours={props.settleAfterHours ?? AVALON_CHATS_SETTLE_AFTER_DEFAULT_HOURS}
         bottomClearance={props.bottomClearance ?? 0}
         memory={words ? null : props.memory}
-        agents={words ? null : agents}
+        foot={
+          words ? null : (
+            <>
+              {agents}
+              {props.start}
+            </>
+          )
+        }
         onOpenChat={onOpenChat}
       />
     );
@@ -638,8 +659,10 @@ function AvalonFirstAgentOr(props: {
   readonly children: ReactElement;
 }) {
   const m = useMessages();
-  const first = useAvalonFirstAgent(props.target);
-  if (first === null) return props.children;
+  // Someone choosing their first Space here never asked for the chat, so it is made beside them.
+  const choosing = useAvalonNeedsSpace(props.target);
+  const first = useAvalonFirstAgent(props.target, choosing);
+  if (first === null) return choosing ? null : props.children;
   if (first._tag === "making") return <AvalonChatRowSkeletons />;
   if (first._tag === "account")
     return (
@@ -686,7 +709,7 @@ function AvalonChatsFoldedList(props: {
   readonly settleAfterHours: AvalonChatsSettleAfterHours;
   readonly bottomClearance: number;
   readonly memory: ReactNode;
-  readonly agents: ReactElement | null;
+  readonly foot: ReactElement | null;
   readonly onOpenChat: (chatId: AvalonChatRowView["chatId"]) => void;
 }) {
   const bottomInset = useAvalonBottomInset();
@@ -827,7 +850,7 @@ function AvalonChatsFoldedList(props: {
               }
             />
           ) : (
-            props.agents
+            props.foot
           )
         }
         keyExtractor={(item) => (item.type === "chat" ? item.row.chat.chatId : "settled")}

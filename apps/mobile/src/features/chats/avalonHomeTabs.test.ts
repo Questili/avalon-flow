@@ -214,13 +214,7 @@ describe("dynamic Spaces phone shell dock", () => {
       ],
       start: ["stock", "old_desk"],
     });
-    expect(chosen.tabs).toEqual([
-      "engine:repairs",
-      "chats",
-      "engine:clinic",
-      "engine:stock",
-      "files",
-    ]);
+    expect(chosen.tabs).toEqual(["engine:repairs", "chats", "engine:clinic", "engine:stock"]);
     expect(chosen.pinnedSpaces).toEqual(["repairs", "clinic", "stock"]);
   });
 
@@ -263,15 +257,15 @@ describe("dynamic Spaces phone shell dock", () => {
       chosen: ["engine:clinic", "chats", "files"],
     });
     expect(act({ kind: "move", from: 1, to: 1 })).toEqual({ kind: "noop" });
-    expect(act({ kind: "toggle", pin: "engine:stock" })).toEqual({
+    expect(act({ kind: "toggle", tab: "engine:stock" })).toEqual({
       kind: "save",
       chosen: [...tabs, "engine:stock"],
     });
-    expect(act({ kind: "toggle", pin: "engine:clinic" })).toEqual({
+    expect(act({ kind: "toggle", tab: "engine:clinic" })).toEqual({
       kind: "save",
       chosen: ["chats", "files"],
     });
-    expect(act({ kind: "toggle", pin: "engine:repairs" }, full)).toEqual({ kind: "full" });
+    expect(act({ kind: "toggle", tab: "engine:repairs" }, full)).toEqual({ kind: "full" });
     expect(act({ kind: "replace", replace: "engine:clinic", add: "engine:repairs" }, full)).toEqual(
       {
         kind: "save",
@@ -284,13 +278,36 @@ describe("dynamic Spaces phone shell dock", () => {
     );
     expect(avalonPhoneDockActiveReplace({ target: "engine:repairs", tabs, spaces })).toBeNull();
     // The list of all Spaces is one more pin: on the bar only once chosen, and it takes a place.
-    expect(act({ kind: "toggle", pin: "spaces" }, full)).toEqual({ kind: "full" });
-    expect(act({ kind: "toggle", pin: "spaces" })).toEqual({
+    expect(act({ kind: "toggle", tab: "spaces" }, full)).toEqual({ kind: "full" });
+    expect(act({ kind: "toggle", tab: "spaces" })).toEqual({
       kind: "save",
       chosen: [...tabs, "spaces"],
     });
     const chosen = ["chats", "spaces", "files", "engine:clinic", "engine:stock", "engine:repairs"];
     expect(avalonPhoneDockLayout({ spaces, chosen, start: [] }).tabs).toEqual(chosen.slice(0, 5));
+  });
+
+  it("lets Chats and Files off the bar too, down to one tab", () => {
+    const act = (tab: AvalonPhoneDockTab, on: readonly AvalonPhoneDockTab[]) =>
+      avalonPhoneDockMutate({ spaces, tabs: on, action: { kind: "toggle", tab } });
+    expect(act("chats", ["chats", "files", "engine:clinic"])).toEqual({
+      kind: "save",
+      chosen: ["files", "engine:clinic"],
+    });
+    expect(act("files", ["files", "engine:clinic"])).toEqual({
+      kind: "save",
+      chosen: ["engine:clinic"],
+    });
+    expect(act("engine:clinic", ["engine:clinic"])).toEqual({ kind: "noop" });
+    const one = { spaces, chosen: ["engine:clinic"], start: ["stock"] };
+    expect(avalonPhoneDockLayout(one).tabs).toEqual(["engine:clinic"]);
+    // Chats and Files take no Space's place, so they go back on a bar full of Spaces.
+    const full = ["engine:clinic", "engine:stock", "engine:repairs"] as const;
+    expect(act("chats", full)).toEqual({ kind: "save", chosen: [...full, "chats"] });
+    // Losing the only Space on it leaves the default two, never an empty bar.
+    expect(avalonPhoneDockLayout({ ...one, spaces: [] }).tabs).toEqual(["chats", "files"]);
+    const cached = { v: 1 as const, tabs: ["start", "engine:clinic"], titles: {}, icons: {} };
+    expect(normalizeAvalonPhoneCachedDock(cached)?.tabs).toEqual(["engine:clinic"]);
   });
 
   it("caches cold-open dynamic dock without allowing legacy domain tabs through, and badges Chats", () => {

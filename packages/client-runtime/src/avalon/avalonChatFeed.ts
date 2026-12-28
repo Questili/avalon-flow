@@ -1425,7 +1425,7 @@ export const AVALON_CHAT_COPY = {
   stopAgent: (name: string) => `Stop ${name}`,
   stopAll: "Stop all",
   earlierFailed: "Couldn't load earlier messages.",
-  landMissing: msg("Couldn't find that message. It may have been deleted."),
+  landMissing: msg("That message isn’t available in this chat."),
   empty: "Everyone in this chat reads what you write here.",
   emptyDirect: "It reads every message here.",
   startTalking: "Say hello to get started",

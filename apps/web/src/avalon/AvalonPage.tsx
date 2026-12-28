@@ -37,6 +37,7 @@ import {
   useAvalonTellChief,
 } from "./avalonNavSpaces";
 import { AvalonOwnerNameGate } from "./AvalonOwnerNameGate";
+import { AvalonPhoneBell } from "./AvalonPhoneBell";
 import { startAvalonOutbox } from "./avalonOutbox";
 import { AvalonLoadingLine } from "./AvalonPageLine";
 import { avalonPeoplePickAtom } from "./avalonPeoplePickerState";
@@ -311,15 +312,13 @@ function AvalonCompanyLanding(props: AvalonWorkTarget) {
     <div className="contents [&_[data-avalon-caught-up]]:hidden">
       <AvalonHomePage
         actions={narrowSettings}
+        starts={starts}
         above={
           starts ? (
             <div className="flex flex-col gap-4">
-              <div className="flex flex-col gap-1 px-1">
-                <h2 className="text-lg font-semibold text-foreground">{m(AVALON_HOME.start)}</h2>
-                <p className="text-pretty text-sm text-muted-foreground">
-                  {m(AVALON_HOME.startSays)}
-                </p>
-              </div>
+              <p className="px-1 text-pretty text-sm text-muted-foreground">
+                {m(AVALON_HOME.startSays)}
+              </p>
               {readyMade}
             </div>
           ) : none ? (
@@ -349,6 +348,7 @@ export function AvalonChatsPage() {
           </WorkspaceBreadcrumbItem>
         </WorkspaceBreadcrumb>
         <div className="ms-auto flex items-center gap-1">
+          <AvalonPhoneBell />
           <AvalonSettingsButton />
           <AvalonNewLeadButton />
         </div>

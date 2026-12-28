@@ -2,6 +2,7 @@ import {
   avalonConnectionBrandKind,
   type AvalonConnectionBrand,
 } from "@t3tools/client-runtime/avalon/avalonConnectionBrand";
+import type { AvalonConnectionDot } from "@t3tools/client-runtime/avalon/avalonConnectionSegments";
 import { LinkIcon } from "lucide-react";
 
 import { GitHubIcon, GoogleIcon } from "../components/Icons";
@@ -21,6 +22,29 @@ export function AvalonServiceMark(props: { readonly service: string; readonly la
       ) : (
         props.label.slice(0, 1).toUpperCase()
       )}
+    </span>
+  );
+}
+
+const DOTS: Record<AvalonConnectionDot, string> = {
+  ok: "bg-success",
+  warning: "bg-warning",
+  danger: "bg-destructive",
+  off: "bg-muted-foreground",
+};
+
+/** A connection's mark with how it is as a dot on its corner. The row says any problem in words. */
+export function AvalonConnectionMark(props: {
+  readonly service: string | null | undefined;
+  readonly label: string;
+  readonly dot: AvalonConnectionDot;
+}) {
+  return (
+    <span aria-hidden="true" className="relative flex">
+      <AvalonServiceMark service={props.service ?? ""} label={props.label} />
+      <span
+        className={`absolute -end-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-background ${DOTS[props.dot]}`}
+      />
     </span>
   );
 }

@@ -13,11 +13,14 @@ import {
   type AvalonEngineFeedItem,
 } from "@t3tools/contracts";
 import { plural, part, useGT, useLocale, useMessages } from "gt-react";
-import { MailIcon, PlusIcon } from "lucide-react";
+import { CircleAlertIcon, EllipsisIcon, MailIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
+import { Switch } from "../../components/ui/switch";
+import { ACTION_ICONS } from "../avalonActionIcons";
 import { AvalonConfirm } from "../AvalonConfirm";
 import { SpaceHeading, SpaceNote, SpaceSurface } from "../space/surfaces";
 import { EngineConnectMailbox } from "./EngineConnectMailbox";
@@ -186,30 +189,97 @@ function FeedCard(
     proposed: m(AVALON_ENGINE_MAIL_COPY.notOnYet),
     removed: gt({ context: "state, taken away" })`Removed`,
   };
-  const counts = [
-    gt`${{ made: feed.made }} added`,
-    ...(feed.waiting === 0 ? [] : [gt`${{ waiting: feed.waiting }} waiting`]),
-    ...(feed.held === 0
-      ? []
-      : [
-          gt`${plural(
-            { held: feed.held },
-            {
-              one: part`${{ held: feed.held }} needs a look`,
-              other: part`${{ held: feed.held }} need a look`,
-            },
-          )}`,
-        ]),
-  ];
+  const hasMail = acts.own || feed.made + feed.waiting + feed.held > 0;
+  const toggleMail = mail.items === null ? mail.show : mail.hide;
+  const opensMail = (
+    <button
+      type="button"
+      aria-expanded={mail.items !== null}
+      disabled={mail.items === null && blocked}
+      onClick={toggleMail}
+    />
+  );
+  const edit = () => {
+    acts.clear();
+    props.onEdit();
+  };
   const turn = (to: "on" | "paused" | "removed") =>
     void acts.turn({ feedId: feed.feedId, to, mark: feed.mark });
   return (
     <SpaceSurface className="flex flex-col gap-3 px-4 py-3.5" data-engine-mail-feed={feed.state}>
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <h3 className="min-w-0 text-sm font-semibold text-foreground wrap-anywhere">{address}</h3>
-        <Badge variant={feed.state === "on" ? "success" : "secondary"}>{states[feed.state]}</Badge>
+      <div className="flex min-w-0 items-center gap-2">
+        <h3 className="min-w-0 flex-1 text-sm font-semibold text-foreground wrap-anywhere">
+          {address}
+        </h3>
+        <Menu>
+          <MenuTrigger
+            render={
+              <Button
+                size="icon-sm"
+                variant="ghost-muted"
+                aria-label={gt`More for ${{ name: address }}`}
+              />
+            }
+          >
+            <EllipsisIcon aria-hidden />
+          </MenuTrigger>
+          <MenuPopup align="end">
+            <MenuItem disabled={blocked} onClick={edit}>
+              <ACTION_ICONS.edit aria-hidden />
+              {gt`Change`}
+            </MenuItem>
+            {hasMail ? (
+              <MenuItem disabled={mail.items === null && blocked} onClick={toggleMail}>
+                <MailIcon aria-hidden />
+                {mail.items === null
+                  ? m(AVALON_ENGINE_MAIL_COPY.showItsMail)
+                  : m(AVALON_ENGINE_MAIL_COPY.hideItsMail)}
+              </MenuItem>
+            ) : null}
+            <MenuItem variant="destructive" disabled={blocked} onClick={() => setAsking("removed")}>
+              <ACTION_ICONS.remove aria-hidden />
+              {m(AVALON_ENGINE_MAIL_COPY.removeSender)}
+            </MenuItem>
+          </MenuPopup>
+        </Menu>
+        {feed.state !== "on" && feed.state !== "paused" ? null : (
+          <Switch
+            size="sm"
+            checked={feed.state === "on"}
+            disabled={blocked}
+            aria-label={address}
+            onCheckedChange={(on) => (on ? setAsking("on") : turn("paused"))}
+          />
+        )}
       </div>
-      <div className="flex flex-col gap-1 text-sm text-muted-foreground wrap-anywhere">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Badge size="lg" variant={feed.state === "on" ? "success" : "secondary"}>
+          {states[feed.state]}
+        </Badge>
+        {feed.held === 0 ? null : (
+          <Badge size="lg" variant="warning" render={opensMail}>
+            <CircleAlertIcon aria-hidden />
+            {gt`${plural(
+              { held: feed.held },
+              {
+                one: part`${{ held: feed.held }} needs a look`,
+                other: part`${{ held: feed.held }} need a look`,
+              },
+            )}`}
+          </Badge>
+        )}
+        {feed.waiting === 0 ? null : (
+          <Badge size="lg" variant="secondary" render={opensMail}>
+            {gt`${{ waiting: feed.waiting }} waiting`}
+          </Badge>
+        )}
+        {feed.made === 0 ? null : (
+          <Badge size="lg" variant="secondary" render={opensMail}>
+            {gt`${{ made: feed.made }} added`}
+          </Badge>
+        )}
+      </div>
+      <div className="flex flex-col gap-0.5 text-xs text-muted-foreground wrap-anywhere">
         <p>
           {acts.own
             ? subject === undefined
@@ -223,44 +293,12 @@ function FeedCard(
           <p>{gt`Made with the rights of ${{ name: feed.onBy.name }}.`}</p>
         )}
         {feed.why === null ? null : <p className="text-foreground">{feed.why}</p>}
-        <p className="tabular-nums">{counts.join(", ")}</p>
       </div>
-      <div className="flex flex-wrap gap-2">
-        {feed.state === "on" ? (
-          <Button size="sm" variant="outline" disabled={blocked} onClick={() => turn("paused")}>
-            {gt({ context: "button, stops making records from mail for now" })`Pause`}
-          </Button>
-        ) : feed.state === "paused" ? (
-          <Button size="sm" disabled={blocked} onClick={() => setAsking("on")}>
-            {gt({ context: "button, starts making records from mail" })`Turn on`}
-          </Button>
-        ) : null}
-        <Button
-          size="sm"
-          variant={feed.state === "proposed" ? "default" : "outline"}
-          disabled={blocked}
-          onClick={() => {
-            acts.clear();
-            props.onEdit();
-          }}
-        >
-          {feed.state === "proposed" ? gt`Try and turn on` : gt`Change`}
+      {feed.state !== "proposed" ? null : (
+        <Button size="sm" className="self-start" disabled={blocked} onClick={edit}>
+          {gt`Try and turn on`}
         </Button>
-        <Button size="sm" variant="ghost" disabled={blocked} onClick={() => setAsking("removed")}>
-          {m(AVALON_ENGINE_MAIL_COPY.removeSender)}
-        </Button>
-        {!acts.own && feed.made + feed.waiting + feed.held === 0 ? null : (
-          <Button
-            size="sm"
-            variant="ghost"
-            aria-expanded={mail.items !== null}
-            disabled={mail.items === null && blocked}
-            onClick={mail.items === null ? mail.show : mail.hide}
-          >
-            {mail.items === null ? m(AVALON_ENGINE_MAIL_COPY.showItsMail) : gt`Hide its mail`}
-          </Button>
-        )}
-      </div>
+      )}
       {mail.items === null ? null : (
         <FeedMail mail={mail} items={mail.items} own={acts.own} blocked={blocked} />
       )}

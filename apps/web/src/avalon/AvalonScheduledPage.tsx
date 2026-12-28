@@ -89,6 +89,7 @@ import { AvalonLoadFailed, AvalonWorkNotice, AvalonWorkRowSkeletons } from "./Av
 import { AvalonSettingsField, AvalonSettingsFormDialog } from "./settings/AvalonSettingsControls";
 import { SPACE_CANVAS } from "./space/surfaces";
 import { AvalonBackToChat } from "./AvalonBackToChat";
+import { AvalonPhoneBell } from "./AvalonPhoneBell";
 import { useAvalonChatOpensIn } from "./useAvalonChatOpensIn";
 import { useNowMinuteMs } from "./useAvalonClock";
 import { avalonScheduled } from "./useAvalonScheduled";
@@ -158,6 +159,9 @@ export function AvalonScheduledPage(
           <h1 className="truncate">{m(AVALON_SCHEDULED.title)}</h1>
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
+      <div className="ms-auto flex shrink-0 items-center">
+        <AvalonPhoneBell />
+      </div>
     </WorkspacePageHeader>
   );
 

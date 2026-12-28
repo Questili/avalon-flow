@@ -30,7 +30,7 @@ import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { OpenLink } from "../../ui/OpenLink.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { promptSecret, showAlert } from "../../ui/uikit.ts";
+import { confirmAlert, promptSecret, showAlert } from "../../ui/uikit.ts";
 import { ProviderIcon } from "../modelPicker/ProviderIcon.tsx";
 import { AddClaudeAccount, ClaudeAccount } from "./ClaudeAccounts.tsx";
 import { CLAUDE_DRIVER } from "./claudeAccounts.ts";
@@ -554,7 +554,9 @@ function KeyAccount({
               title={m(accountCopy.remove)}
               destructive
               disabled={busy}
-              onPress={() => void run("remove")}
+              onPress={() =>
+                void account.removeIf(confirmAlert(account.removeAsk(m, environment.label)))
+              }
             />
           ) : null}
           {configured && !ready ? (

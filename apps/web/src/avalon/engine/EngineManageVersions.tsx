@@ -13,7 +13,7 @@ import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Spinner } from "../../components/ui/spinner";
 import { toastAvalonUndo } from "../avalonUndoToast";
-import { SpaceHeading, SpaceSurface } from "../space/surfaces";
+import { cn } from "../../lib/utils";
 import type { EngineManagePartProps } from "./engineHost";
 import { EngineNewerReady } from "./EngineNewerReady";
 import { EngineManageLooks } from "./EngineManageLooks";
@@ -74,28 +74,35 @@ export function EngineManageVersions(
       <ManageNotice online={online} may={may} problem={null} />
       <EngineNewerReady {...props} />
       <EngineManageLooks {...props} />
-      <ol className="flex flex-col gap-3">
-        {all.map((one) => {
+      <ol className="flex flex-col">
+        {all.map((one, at) => {
           const when = formatAvalonWhen(one.at, "dateTimeYear", { locale });
           return (
-            <li key={one.version}>
-              <SpaceSurface
-                className="flex flex-col gap-2 px-4 py-3.5"
-                data-engine-version={one.version}
-              >
-                <SpaceHeading
-                  title={gt`Version ${{ version: one.version }}`}
-                  aside={
-                    one.live ? (
-                      <Badge variant="success">
-                        {gt({ context: "badge, the version people use now" })`Live`}
-                      </Badge>
-                    ) : null
-                  }
+            <li key={one.version} className="flex gap-3" data-engine-version={one.version}>
+              <span aria-hidden className="flex w-3 shrink-0 flex-col items-center">
+                <span className={cn("h-1 w-0.5", at > 0 && "bg-border")} />
+                <span
+                  className={cn(
+                    "size-3 shrink-0 rounded-full border-2",
+                    one.live ? "border-success bg-success" : "border-border bg-background",
+                  )}
                 />
-                <p className="text-xs text-muted-foreground">
-                  {gt`Published by ${{ name: one.by.name }}, ${{ when }}`}
-                </p>
+                <span className={cn("w-0.5 flex-1", at < all.length - 1 && "bg-border")} />
+              </span>
+              <div className="flex min-w-0 flex-1 flex-col gap-1.5 pb-5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-sm leading-5 font-semibold text-foreground">
+                    {gt`Version ${{ version: one.version }}`}
+                  </h3>
+                  {one.live ? (
+                    <Badge variant="success">
+                      {gt({ context: "badge, the version people use now" })`Live`}
+                    </Badge>
+                  ) : null}
+                  <span className="text-xs text-muted-foreground">
+                    <bdi>{one.by.name}</bdi> · {when}
+                  </span>
+                </div>
                 {one.backTo === undefined ? null : (
                   <p className="text-sm text-foreground">
                     {m(AVALON_ENGINE_CHANGE_COPY.wentBack(one.backTo))}
@@ -119,7 +126,7 @@ export function EngineManageVersions(
                   </p>
                 ) : (
                   <Button
-                    size="sm"
+                    size="xs"
                     variant="outline"
                     className="self-start"
                     disabled={blocked}
@@ -138,7 +145,7 @@ export function EngineManageVersions(
                     <AlertDescription>{refused.say}</AlertDescription>
                   </Alert>
                 )}
-              </SpaceSurface>
+              </div>
             </li>
           );
         })}
@@ -147,7 +154,7 @@ export function EngineManageVersions(
   );
 }
 
-const SAYS_SHOWN = 3;
+const SAYS_SHOWN = 2;
 /** What a version changed: the first few lines, and the rest when asked. */
 function VersionSays(props: { readonly says: ReadonlyArray<string> }) {
   const gt = useGT();

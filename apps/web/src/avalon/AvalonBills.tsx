@@ -32,6 +32,7 @@ import { toastManager } from "../components/ui/toast";
 import { cn } from "../lib/utils";
 import { AvalonBillFixDialog } from "./AvalonBillFix";
 import { hasDesktopWindowChrome } from "./avalonDesktopWindow";
+import { AvalonPhoneBell } from "./AvalonPhoneBell";
 import { AvalonLoadFailed, AvalonWorkNotice, AvalonWorkRowSkeletons } from "./AvalonWorkParts";
 import {
   useAvalonBillActions,
@@ -77,6 +78,9 @@ export function AvalonBillsPage(
             <h1 className="truncate">{AVALON_BILLS.scanned}</h1>
           </WorkspaceBreadcrumbItem>
         </WorkspaceBreadcrumb>
+        <div className="ms-auto flex shrink-0 items-center">
+          <AvalonPhoneBell />
+        </div>
       </WorkspacePageHeader>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-8 scrollbar-gutter-both">
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 pt-4">

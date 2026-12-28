@@ -13,18 +13,26 @@ import { useState } from "react";
 import { avalonListSend } from "../avalonLists.ts";
 import {
   avalonMailRuleCreateSend,
+  avalonMailRuleDraftCheck,
+  avalonMailRuleDraftOf,
+  avalonMailRuleEmptyDraft,
   avalonMailRuleUpdateSend,
+  type AvalonMailRuleDraft,
+  type AvalonMailRuleDraftField,
   type AvalonMailRuleDraftInput,
+  type AvalonMailRuleKind,
   type AvalonMailRuleMailbox,
   AVALON_MAIL_RULE_DRAFT,
 } from "../avalonMailRuleDraft.ts";
 import {
+  avalonMailRuleLeadOf,
   avalonMailRulePermissions,
   avalonMailRuleResumeSend,
   avalonMailRuleSettle,
   type AvalonMailRuleLead,
 } from "../avalonMailRules.ts";
 import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
+import { avalonFormTyped } from "../avalonWorkForms.ts";
 import { makeAvalonAgentRequest } from "./avalonAgentRequest.ts";
 import type { AvalonHookApp } from "./avalonHookApp.ts";
 
@@ -166,6 +174,89 @@ export function makeAvalonMailRulesHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     };
   }
 
+  /** The When, Agent, Do form behind New rule and Edit; Edit keeps its rule's mailbox and lead. */
+  function useMailRuleForm(
+    target: AvalonScreenTarget,
+    options: {
+      readonly connectionId?: string | undefined;
+      /** The company mailboxes to choose from when `connectionId` isn't given. */
+      readonly mailboxes?: ReadonlyArray<AvalonMailRuleMailbox> | undefined;
+      readonly editing?: AvalonMailRule | undefined;
+      readonly resolve: M;
+    },
+  ) {
+    const { editing, resolve } = options;
+    const everyLead = useMailRuleLeads(target, true);
+    const leads = everyLead.filter((lead) => lead.retired === undefined || lead.retired === false);
+    const sends = useMailRuleSends(target);
+    const mailboxes = options.mailboxes ?? [];
+    const [tapId] = useState(newId);
+    const [initial] = useState<AvalonMailRuleDraft>(() =>
+      editing === undefined
+        ? avalonMailRuleEmptyDraft(
+            options.connectionId ?? (mailboxes.length === 1 ? mailboxes[0]!.connectionId : null),
+          )
+        : avalonMailRuleDraftOf(editing),
+    );
+    const [draft, setDraft] = useState(initial);
+    const [problems, setProblems] = useState<
+      Readonly<Partial<Record<AvalonMailRuleDraftField, string>>>
+    >({});
+    const [problem, setProblem] = useState<string | null>(null);
+    const [saving, setSaving] = useState(false);
+    const [more, setMore] = useState(initial.kinds.length > 0 || initial.retired === true);
+    // One active lead needs no choosing.
+    const agentId = draft.agentId ?? (leads.length === 1 ? leads[0]!.agentId : null);
+
+    const edit = <K extends keyof AvalonMailRuleDraft>(field: K, value: AvalonMailRuleDraft[K]) => {
+      setDraft((current) => ({ ...current, [field]: value }));
+      setProblems((current) => ({ ...current, [field]: undefined }));
+    };
+    /** The rule as the host answered, or null with the form saying why. */
+    const submit = async (): Promise<AvalonMailRule | null> => {
+      if (saving) return null;
+      setProblem(null);
+      const checked = avalonMailRuleDraftCheck(target.orgId, { ...draft, agentId }, resolve);
+      setProblems(checked.ok ? {} : checked.problems);
+      if (!checked.ok) {
+        if (checked.problems.kinds !== undefined) setMore(true);
+        return null;
+      }
+      setSaving(true);
+      const outcome =
+        editing === undefined
+          ? await sends.create(checked.input, tapId, resolve)
+          : await sends.update(editing.ruleId, checked.input, resolve);
+      setSaving(false);
+      if (outcome.ok) return outcome.rule;
+      setProblem(outcome.problem);
+      return null;
+    };
+    return {
+      draft,
+      edit,
+      toggleKind: (kind: AvalonMailRuleKind, on: boolean) =>
+        edit("kinds", on ? [...draft.kinds, kind] : draft.kinds.filter((one) => one !== kind)),
+      /** Asked only where no one mailbox is already meant. */
+      mailboxes: editing === undefined && options.connectionId === undefined ? mailboxes : null,
+      leads,
+      agentId,
+      /** Edit's own lead, which the form names and can't change. */
+      keptLead: editing === undefined ? null : avalonMailRuleLeadOf(everyLead, editing),
+      more,
+      setMore,
+      problems,
+      problem,
+      saving,
+      notReady:
+        editing === undefined && leads.length === 0
+          ? resolve(AVALON_MAIL_RULE_DRAFT.noLeads)
+          : null,
+      typed: avalonFormTyped(initial, draft),
+      submit,
+    };
+  }
+
   /** One send at a time: `busy` names the one running, `problem` the last one's failure. */
   function useMailRuleSettle(reload: () => void) {
     const [busy, setBusy] = useState<string | null>(null);
@@ -184,5 +275,6 @@ export function makeAvalonMailRulesHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     useMailRuleLeads,
     useMailRuleSends,
     useMailRuleSettle,
+    useMailRuleForm,
   };
 }

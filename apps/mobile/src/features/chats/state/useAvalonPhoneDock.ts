@@ -23,7 +23,6 @@ import {
   type AvalonPhoneDockMutation,
 } from "../avalonPhoneDock";
 import { AVALON_DOCK_CACHE_KEY, withAvalonCache } from "./avalonCache";
-import { avalonOwnerLevelAtom } from "./avalonChatOnly";
 import { avalonDockPrefs } from "./avalonClient";
 import {
   avalonHomeTabAtom,
@@ -78,7 +77,6 @@ export function useAvalonPhoneDock(target: AvalonWorkTarget) {
   const prefResult = useAtomValue(scope === null ? nobodysAtom : avalonDockPrefs.chosenAtom(scope));
   const unsaved = useAtomValue(scope === null ? notFailedAtom : avalonDockPrefs.failedAtom(scope));
 
-  const owner = useAtomValue(avalonOwnerLevelAtom(target.environmentId));
   const chosen = AsyncResult.getOrElse(prefResult, () => null);
   const spaces: readonly AvalonEngineCard[] = state._tag === "ready" ? state.value.spaces : [];
   const start = useAtomValue(avalonBarOrderAtom(target));
@@ -87,7 +85,6 @@ export function useAvalonPhoneDock(target: AvalonWorkTarget) {
       spaces,
       chosen: tabs,
       start: start ?? [],
-      none: owner && state._tag === "ready" && spaces.length === 0,
     });
   const layout = layoutOf(chosen);
   const decided = chosen !== null || start !== null || state._tag !== "ready";
@@ -101,12 +98,14 @@ export function useAvalonPhoneDock(target: AvalonWorkTarget) {
       return avalonPhoneDockMutate({ spaces: places, tabs, action });
     });
     if (result.kind === "save") {
-      // Whoever is still where the app opened stays there when another tab becomes the first.
+      // Whoever is still where the app opened stays there when another tab becomes the first,
+      // unless they just took that one off.
       const open =
         selectAvalonHomeTab(appAtomRegistry.get(avalonHomeTabAtom), scope) ??
         layout.tabs[0] ??
         null;
-      setAvalonHomeTab(appAtomRegistry, scope, open);
+      const kept = result.chosen === null || open === null || result.chosen.includes(open);
+      setAvalonHomeTab(appAtomRegistry, scope, kept ? open : null);
     }
     return result;
   };

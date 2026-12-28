@@ -21,6 +21,7 @@ import {
   AccessibilityInfo,
   Animated,
   type GestureResponderEvent,
+  Platform,
   Pressable,
   StyleSheet,
   useWindowDimensions,
@@ -608,6 +609,7 @@ function AvalonMessageBubbleRow(props: {
   ) => (
     <AvalonWidgetView
       widget={widget}
+      postedAt={message.createdAt}
       papers={papers}
       environmentId={props.environmentId}
       viewerPersonId={props.viewerPersonId}
@@ -1004,7 +1006,7 @@ export function AvalonReplyFooter(props: {
 /** Tells a message's frames whether its row is on screen, so only those keep a WebView. */
 function AvalonFramesInView(props: { readonly children: ReactNode }) {
   const [inView, setInView] = useState(false);
-  const [frames] = useState(() => avalonFramesInView(setInView));
+  const [frames] = useState(() => avalonFramesInView(setInView, Platform.OS === "android"));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels the pending unload timer on unmount
   useEffect(() => frames.dispose, [frames]);
   useViewabilityAmount(frames.onToken);
@@ -1451,7 +1453,7 @@ export function AvalonPendingBubble(props: {
     if (edit !== null && refs.length === 0) return props.onDiscard(true);
     Dialog.confirm({
       title: m(AVALON_SCREEN_COPY.deleteThisMessage),
-      message: failed ? m(AVALON_SCREEN_COPY.itWasNeverSent) : gt`It hasn't been sent yet.`,
+      message: failed ? m(AVALON_SCREEN_COPY.itWasNeverSent) : m(AVALON_SCREEN_COPY.notSentYet),
       confirmText: gt`Delete`,
       destructive: true,
       onConfirm: () => props.onDiscard(false),

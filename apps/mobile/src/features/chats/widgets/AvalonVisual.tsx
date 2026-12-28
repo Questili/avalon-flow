@@ -43,10 +43,7 @@ import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import * as Dialog from "../../../components/ui/Dialog";
-import {
-  downloadAndShareAttachment,
-  shareGeneratedAttachment,
-} from "../../../lib/attachmentDownload";
+import { shareGeneratedAttachment } from "../../../lib/attachmentDownload";
 import { tryOpenExternalUrl } from "../../../lib/openExternalUrl";
 import { refreshAssetUrl, useAssetUrlState } from "../../../state/assets";
 import { useAtomCommand } from "../../../state/use-atom-command";
@@ -119,7 +116,6 @@ function AvalonVisualWebView(props: {
   readonly onHeight?: (height: number) => void;
   readonly onBlockedHost?: (host: string) => void;
   readonly onWaits?: () => void;
-  readonly onShareable?: () => void;
   readonly onLoadError: () => void;
 }) {
   const m = useMessages();
@@ -256,7 +252,6 @@ function AvalonVisualWebView(props: {
           if (message.type === "height") props.onHeight?.(message.height);
           else if (message.type === "policy") {
             if (shareable.current === undefined) shareable.current = message.shareable;
-            if (shareable.current) props.onShareable?.();
           } else if (message.type === "waits") props.onWaits?.();
           else if (message.type === "blocked") props.onBlockedHost?.(message.host);
           else if (!shareable.current) return;
@@ -279,44 +274,6 @@ function AvalonVisualWebView(props: {
         </View>
       )}
     </View>
-  );
-}
-
-/**
- * The phone's share sheet for the page itself, which offers Save to Files and every app that
- * takes a file. The host keeps the page, not a picture of it, so there is no image to save yet.
- */
-function AvalonVisualShare(props: { readonly uri: string; readonly title: string }) {
-  const [sharing, setSharing] = useState(false);
-  const share = () => {
-    setSharing(true);
-    downloadAndShareAttachment({
-      url: props.uri,
-      attachment: { name: htmlRenderFileName(props.title), mimeType: "text/html" },
-      signal: new AbortController().signal,
-    }).then(
-      () => setSharing(false),
-      () => {
-        setSharing(false);
-        Dialog.alert(AVALON_CARD_COPY.saveFileFailed, "Sharing didn't finish.");
-      },
-    );
-  };
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={sharing ? "Opening…" : "Save or share"}
-      accessibilityState={{ disabled: sharing }}
-      disabled={sharing}
-      className="size-11 items-center justify-center rounded-full active:opacity-60 disabled:opacity-40"
-      onPress={share}
-    >
-      <SymbolView
-        name="square.and.arrow.up"
-        size={17}
-        tintColorClassName="accent-foreground-secondary"
-      />
-    </Pressable>
   );
 }
 
@@ -430,7 +387,6 @@ function AvalonVisualFullScreen(props: {
   readonly onDrawn: () => void;
   readonly onWaits: () => void;
   readonly onBlockedHost: (host: string) => void;
-  readonly waiting: boolean;
   /** What the page asks of the reader, under it. */
   readonly asks: ReactNode;
 }) {
@@ -438,7 +394,6 @@ function AvalonVisualFullScreen(props: {
   const [uri, setUri] = useState(props.uri);
   const [attempt, setAttempt] = useState(0);
   const load = `${props.generation}:${attempt}`;
-  const [shareable, setShareable] = useState<string | null>(null);
   const recovery = useAvalonVisualRecovery({
     mint: props.mint,
     offered: props.offered,
@@ -467,11 +422,8 @@ function AvalonVisualFullScreen(props: {
               >
                 {props.title}
               </Text>
-              {drawn && shareable === load && !props.waiting ? (
-                <AvalonVisualShare uri={uri} title={props.title} />
-              ) : null}
               <Pressable accessibilityRole="button" hitSlop={12} onPress={props.onClose}>
-                <Text textRole="body" className="font-t3-medium text-primary">
+                <Text textRole="body" className="font-t3-medium text-primary-text">
                   {gt`Close`}
                 </Text>
               </Pressable>
@@ -496,7 +448,6 @@ function AvalonVisualFullScreen(props: {
                     recovery.onDrawn();
                     props.onDrawn();
                   }}
-                  onShareable={() => setShareable(load)}
                   onWaits={props.onWaits}
                   onBlockedHost={props.onBlockedHost}
                   onLoadError={recovery.onLoadError}
@@ -575,9 +526,6 @@ export const AvalonVisual = memo(function AvalonVisual(props: {
   // Served waiting for a tap: local content is already shown under hosts=[] CSP; this footer
   // appears only if the page actually attempted a blocked external load.
   const [waits, setWaits] = useState(false);
-  // Local charts may never request an outside host, so silence is not permission to share.
-  const [shareable, setShareable] = useState<string | null>(null);
-  const canShare = shareable === load && !waits;
   const [opening, setOpening] = useState(false);
   const notice = (
     <AvalonVisualOutsideWaits
@@ -691,7 +639,6 @@ export const AvalonVisual = memo(function AvalonVisual(props: {
           {title}
         </Text>
         {props.visual.sensitive === true ? <AvalonWorkPrivateMark label="" /> : null}
-        {showing && canShare ? <AvalonVisualShare uri={uri} title={title} /> : null}
         {showing ? (
           <Pressable
             accessibilityRole="button"
@@ -708,7 +655,9 @@ export const AvalonVisual = memo(function AvalonVisual(props: {
         ) : null}
       </View>
       <View style={{ height }} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
-        {showing && !inView ? null : showing ? (
+        {showing && !inView ? (
+          <View className="flex-1 rounded-lg bg-subtle" />
+        ) : showing ? (
           <View style={{ flex: 1 }}>
             <AvalonVisualWebView
               key={load}
@@ -720,7 +669,6 @@ export const AvalonVisual = memo(function AvalonVisual(props: {
                 if (!frozen) setContentHeight(next);
                 setOpening(false);
               }}
-              onShareable={() => setShareable(load)}
               onWaits={onWaits}
               onBlockedHost={onBlockedHost}
               onLoadError={recovery.onLoadError}
@@ -751,7 +699,6 @@ export const AvalonVisual = memo(function AvalonVisual(props: {
           onDrawn={() => setOpening(false)}
           onWaits={onWaits}
           onBlockedHost={onBlockedHost}
-          waiting={waits || opening}
           asks={asks}
         />
       ) : null}

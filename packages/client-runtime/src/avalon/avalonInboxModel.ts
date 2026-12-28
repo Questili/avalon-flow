@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/global-date -- Pure view helpers format host ISO times for React render, outside an Effect runtime.
 import { avalonNow } from "./avalonNow.ts";
 import {
+  AvalonChatHistoryResult,
   AvalonChatSummary,
   AvalonChatTaskRef,
   AvalonMessage,
@@ -17,7 +18,6 @@ import {
   type AvalonChatListEvent,
   type AvalonInboxGroup,
   type AvalonChatStreamEvent,
-  type AvalonChatHistoryResult,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -35,6 +35,7 @@ import {
   settleAvalonDrafts,
 } from "./avalonLive.ts";
 import { applyAvalonReaction, mergeAvalonReactions } from "./avalonReactions.ts";
+import { avalonJumpWindow } from "./avalonChatJump.ts";
 import { AVALON_TYPING_TTL_MS } from "./avalonSeenBy.ts";
 
 export const AVALON_CACHED_MESSAGE_LIMIT = 50;
@@ -261,7 +262,7 @@ const FOLD_ORDER: Record<AvalonInboxFold, number> = { needsYou: 0, working: 1, r
 export interface AvalonInboxRow {
   readonly chat: AvalonChatSummary;
   readonly waitingCount: number;
-  /** Its number in the list: what is unread, and never less than what is asked of the viewer there. */
+  /** Its number in the list: unread messages. What is asked of the viewer there is the bell's. */
   readonly mark: number;
   readonly fold: AvalonInboxFold;
 }
@@ -382,7 +383,7 @@ export function selectAvalonInboxView(state: AvalonInboxState): AvalonInboxView 
       const waitingCount = waitingByChat.get(chat.chatId) ?? 0;
       const fold = avalonInboxFold(chat, waitingCount);
       folds[fold] += 1;
-      return { chat, waitingCount, mark: Math.max(chat.unread, waitingCount), fold };
+      return { chat, waitingCount, mark: chat.unread, fold };
     })
     .sort((a, b) => {
       const fold = FOLD_ORDER[a.fold] - FOLD_ORDER[b.fold];
@@ -597,6 +598,8 @@ export const AvalonChatState = Schema.Struct({
   clearUpdates: Schema.optional(Schema.Boolean),
   /** Live task reference when this chat is a task discussion chat. */
   task: Schema.optional(AvalonChatTaskRef),
+  /** Transient jump window cursor for direct target-message history loads; never cached. */
+  jump: AvalonChatHistoryResult.fields.jump,
 });
 export type AvalonChatState = typeof AvalonChatState.Type;
 
@@ -877,6 +880,7 @@ export function applyAvalonChatHistory(
 ): AvalonChatState {
   return {
     ...state,
+    ...avalonJumpWindow(state, page),
     messages: mergeMessages(state.messages, page.messages),
     widgets: mergeWidgets(state.widgets, page.widgets),
     reactions: mergeAvalonReactions(state.reactions, page.reactions ?? []),
@@ -909,5 +913,6 @@ export function trimAvalonChatForCache(state: AvalonChatState): AvalonChatState 
     memberChanges: 0,
     typing: undefined,
     seen: undefined,
+    jump: undefined,
   };
 }

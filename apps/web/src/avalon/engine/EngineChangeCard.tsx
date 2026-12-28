@@ -3,18 +3,32 @@ import {
   avalonChangeCard,
   type AvalonChangeGroup,
 } from "@t3tools/client-runtime/avalon/engine/changeCard";
+import {
+  avalonChangeCounts,
+  avalonChangeFold,
+} from "@t3tools/client-runtime/avalon/engine/changeCounts";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import type { AvalonEnginePublishCard } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
-import { ChevronDownIcon, ChevronRightIcon, EllipsisIcon } from "lucide-react";
+import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  EllipsisIcon,
+  PencilIcon,
+  PlusIcon,
+  TriangleAlertIcon,
+  ZapIcon,
+} from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
 import { Alert, AlertDescription } from "../../components/ui/alert";
+import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../../components/ui/collapsible";
 import { Input } from "../../components/ui/input";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
+import { cn } from "../../lib/utils";
 import { ACTION_ICONS } from "../avalonActionIcons";
 import { AvalonPendingLabel } from "../AvalonPendingLabel";
 import { SpaceHeading, SpaceSurface } from "../space/surfaces";
@@ -46,15 +60,71 @@ export function EngineChangeLines(props: { readonly lines: ReadonlyArray<string>
   );
 }
 
+const COUNT_LOOK = {
+  new: { icon: PlusIcon, variant: "info" },
+  changed: { icon: PencilIcon, variant: "secondary" },
+  access: { icon: TriangleAlertIcon, variant: "warning" },
+  automatic: { icon: ZapIcon, variant: "secondary" },
+} as const;
+
+/** How much of each sort the change holds, before any of its lines is read. */
+function ChangeCounts(props: { readonly card: AvalonEnginePublishCard }) {
+  const m = useMessages();
+  const counts = avalonChangeCounts(m, props.card);
+  if (counts.length === 0) return null;
+  return (
+    <ul className="flex flex-wrap gap-1.5" data-engine-change-counts>
+      {counts.map(({ kind, label }) => {
+        const { icon: Icon, variant } = COUNT_LOOK[kind];
+        return (
+          <li key={kind}>
+            <Badge size="lg" variant={variant} data-kind={kind}>
+              <Icon aria-hidden />
+              {label}
+            </Badge>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 function ChangeGroups(props: { readonly groups: ReadonlyArray<AvalonChangeGroup> }) {
-  return props.groups.map(({ title, lines }) => (
-    <section key={title} className="flex flex-col gap-1.5">
-      {title === null ? null : (
-        <h4 className="text-xs font-medium text-muted-foreground wrap-anywhere">{title}</h4>
+  return props.groups.map((group) => <ChangeGroup key={group.title} group={group} />);
+}
+
+function ChangeGroup({ group }: { readonly group: AvalonChangeGroup }) {
+  const gt = useGT();
+  const m = useMessages();
+  const [open, setOpen] = useState(false);
+  const { access, first, rest } = avalonChangeFold(m, group);
+  return (
+    <section className="flex flex-col gap-1.5">
+      {group.title === null ? null : (
+        <h4
+          className={cn(
+            "flex items-center gap-1.5 text-xs font-medium wrap-anywhere",
+            access ? "text-warning-foreground" : "text-muted-foreground",
+          )}
+        >
+          {access ? <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0" /> : null}
+          {group.title}
+        </h4>
       )}
-      <EngineChangeLines lines={lines} />
+      <EngineChangeLines lines={open ? group.lines : first} />
+      {rest === 0 ? null : (
+        <Button
+          size="xs"
+          variant="ghost-muted"
+          className="self-start"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? gt`Show less` : gt`Show ${{ count: rest }} more`}
+        </Button>
+      )}
     </section>
-  ));
+  );
 }
 
 function AllChanges(props: { readonly groups: ReadonlyArray<AvalonChangeGroup> }) {
@@ -221,6 +291,7 @@ export function EnginePublish(props: {
         </p>
       ) : null}
 
+      <ChangeCounts card={card} />
       <ChangeGroups groups={groups} />
 
       {card.connects.map((need) => (

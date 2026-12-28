@@ -263,6 +263,14 @@ const contentOf = (data: Uint8Array): Content => ({
 /** The attachment store (uploads, bills, Docs' files, restore copies from before the blob store). */
 export type FilesRoots = { readonly attachmentsDir: string; readonly blobsDir: string };
 
+/** Provided only by the person-facing Docs transport. Both steps run in Files' write transaction. */
+export type RefileChild = (
+  recordId: string,
+  key: string,
+  from: string,
+  to: string,
+) => Effect.Effect<void, AvalonChatError | SqlError>;
+
 /** The service as `AvalonFiles` holds it, before the upkeep adds Avalon's own filing on top. */
 export type FilesCore = ReturnType<typeof build>;
 
@@ -2702,6 +2710,35 @@ export function build(
     }
     return made[0]!.at(-1)!.fileId;
   });
+  const planChildDocs = Effect.fn("AvalonFiles.planChildDocs")(function* (
+    draft: Draft,
+    actor: FilesActor,
+    viewer: Viewer,
+    nodes: ReadonlyArray<CopyNode>,
+    outcomes: ReadonlyArray<Outcome>,
+    refileChild: RefileChild | undefined,
+  ) {
+    for (const [n, node] of nodes.entries()) {
+      const row = node.source.at(-1)!;
+      if (node.parent < 0 || row.recordId === null) continue;
+      const from = filedUnder(node.source);
+      const to = filedUnder(outcomes[n]!.after);
+      if (from === to) continue;
+      if (
+        from === null ||
+        to === null ||
+        !row.docKey ||
+        !refileChild ||
+        actor._tag !== "person" ||
+        !actor.ownTap ||
+        !(yield* hasFiles(draft.orgId, actor, viewer)) ||
+        !(yield* seenNow(draft, viewer, [node.source])).has(row.fileId)
+      )
+        return yield* invalid(DOCS_INSIDE);
+      draft.steps.push(refileChild(row.recordId, row.docKey, from, to));
+    }
+  });
+
   const moveOrCopy = (op: "move" | "copy") =>
     Effect.fn(`AvalonFiles.${op}`)(function* (
       orgId: AvalonOrgId,
@@ -2712,6 +2749,7 @@ export function build(
       plan?: string,
       /** A doc's own move (`docItems.ts`): each moved item kept to the owners, in the same change. */
       keepToOwners?: boolean,
+      refileChild?: RefileChild,
     ) {
       yield* guardChange(orgId, actor);
       const viewer = yield* viewerOf(orgId, actor);
@@ -2762,17 +2800,8 @@ export function build(
               plan: whenWider === "widen" ? plan : undefined,
             },
           };
-          // A doc inside a moved folder files where its doc says (`docItems.ts`), never elsewhere.
-          if (
-            op === "move" &&
-            owner.some(
-              (node, n) =>
-                node.parent >= 0 &&
-                node.source.at(-1)!.recordId !== null &&
-                filedUnder(node.source) !== filedUnder(outcomes[n]!.after),
-            )
-          )
-            return yield* invalid(DOCS_INSIDE);
+          if (op === "move")
+            yield* planChildDocs(draft, actor, viewer, owner, outcomes, refileChild);
           const verdict = yield* checkChange(proposal);
           if (verdict._tag === "wider") return verdict satisfies AvalonFilesChangeResult;
           // Kept narrow: a copied node to the owners; a moved item at its top, which covers all below.
@@ -3787,6 +3816,7 @@ export function build(
     actor: FilesActor,
     batchId: string,
     plan?: string,
+    refileChild?: RefileChild,
   ) {
     yield* guardChange(orgId, actor);
     const viewer = yield* viewerOf(orgId, actor);
@@ -3871,7 +3901,8 @@ export function build(
               )
                 return yield* refused(OWNERS_ALWAYS);
               const audience = label === undefined ? row.audience : label.beforeAudience;
-              const outcomes = outcomesOf(yield* movePlan(draft, chain), back, (one, top) =>
+              const nodes = yield* movePlan(draft, chain);
+              const outcomes = outcomesOf(nodes, back, (one, top) =>
                 top ? { ...one, parentId, name, audience } : one,
               );
               yield* checkChange({
@@ -3888,6 +3919,8 @@ export function build(
                 whenWider: "require",
                 gather,
               });
+              if (step.op === "move")
+                yield* planChildDocs(draft, actor, viewer, nodes, outcomes, refileChild);
               yield* planMove(draft, actor, undoId, chain, back, { op: step.op, name, audience });
               break;
             }

@@ -1,4 +1,5 @@
 import IconArrowsSort from "@tabler/icons-react-native/IconArrowsSort";
+import IconAt from "@tabler/icons-react-native/IconAt";
 import IconBarbell from "@tabler/icons-react-native/IconBarbell";
 import IconBed from "@tabler/icons-react-native/IconBed";
 import IconBook from "@tabler/icons-react-native/IconBook";
@@ -19,6 +20,7 @@ import IconLayoutKanban from "@tabler/icons-react-native/IconLayoutKanban";
 import IconLeaf from "@tabler/icons-react-native/IconLeaf";
 import IconListCheck from "@tabler/icons-react-native/IconListCheck";
 import IconMap from "@tabler/icons-react-native/IconMap";
+import IconMessageFilled from "@tabler/icons-react-native/IconMessageFilled";
 import IconMusic from "@tabler/icons-react-native/IconMusic";
 import IconPackage from "@tabler/icons-react-native/IconPackage";
 import IconPaw from "@tabler/icons-react-native/IconPaw";
@@ -27,11 +29,12 @@ import IconPlayerPlay from "@tabler/icons-react-native/IconPlayerPlay";
 import IconPlusMinus from "@tabler/icons-react-native/IconPlusMinus";
 import IconPrinter from "@tabler/icons-react-native/IconPrinter";
 import IconSchool from "@tabler/icons-react-native/IconSchool";
+import IconShieldCheck from "@tabler/icons-react-native/IconShieldCheck";
 import IconShoppingCart from "@tabler/icons-react-native/IconShoppingCart";
 import IconToolsKitchen2 from "@tabler/icons-react-native/IconToolsKitchen2";
 import IconTruck from "@tabler/icons-react-native/IconTruck";
 
-/** Android's drawings for the Space and menu icons T3's own table has none for, by SF Symbol. */
+/** Android's drawings for the icons T3's own table has none for, by SF Symbol. */
 export const ENGINE_ANDROID_ICONS = {
   briefcase: IconBriefcase,
   "building.2": IconBuilding,
@@ -65,4 +68,7 @@ export const ENGINE_ANDROID_ICONS = {
   "clock.arrow.circlepath": IconHistory,
   printer: IconPrinter,
   hourglass: IconHourglass,
+  at: IconAt,
+  "text.bubble.fill": IconMessageFilled,
+  "checkmark.shield": IconShieldCheck,
 };

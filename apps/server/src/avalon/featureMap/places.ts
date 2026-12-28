@@ -991,7 +991,7 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "On web Settings is a modal over the open page (`?settings=<section>`), from the gear at the bottom left of the sidebar, or on Chats in a narrow window. Its menu is flat, one entry per page and no tabs: You (Profile, Devices & sign-in, Notifications, Appearance & chats), Company (Company details, Team, Connections), Agents (Agents, Standing rules, Memory) and System (Avalon Flow's computer, Help & guides). A teammate sees You, Connections, Help & guides and the pages an owner handed them. The owner's own session also lists This computer: AI accounts, Sharing & access, Maintenance, About and Usage, each opening inside the same Settings (`?settings=providers`, `access`, `maintenance`, `about`, `usage`). Search settings, at the top of the menu, finds any setting the person can open and goes to it. A teammate, connection or mail rule opened inside a page has an address of its own (`&open=`): Back goes up one level and Close leaves Settings. A page someone can't open says so and names the person who runs the company. The phone keeps the day's rows (you, notifications, appearance, check-ins, and for the owner level Team, Agents, Company details and Stop all agents) and one line naming what is set up on the computer.",
+    "note": "On web Settings is a modal over the open page (`?settings=<section>`), from the gear at the bottom left of the sidebar, or on Chats in a narrow window. Its menu is flat, one entry per page and no tabs: You (Profile, Devices & sign-in, Alerts & check-ins, Appearance & chats), Company (Company details, Team, Connections), Agents (Agents, Standing rules, Memory) and System (Avalon Flow's computer, Help & guides). A teammate sees You, Connections, Help & guides and the pages an owner handed them. The owner's own session also lists This computer: AI accounts, Sharing & access, Maintenance, About and Usage, each opening inside the same Settings (`?settings=providers`, `access`, `maintenance`, `about`, `usage`). Search settings, at the top of the menu, finds any setting the person can open and goes to it. A teammate, connection or mail rule opened inside a page has an address of its own (`&open=`): Back goes up one level and Close leaves Settings. A page someone can't open says so and names the person who runs the company. The phone keeps the day's rows (you, notifications, appearance, check-ins, and for the owner level Team, Agents, Company details and Stop all agents) and one line naming what is set up on the computer.",
     "form": false
   },
   {
@@ -1250,7 +1250,7 @@ export const AVALON_PLACES = [
     ],
     "web": [
       "settings",
-      "section:Notifications",
+      "section:Alerts & check-ins",
       "section:Your check-ins",
       "dialog:Morning check-in"
     ],
@@ -1301,7 +1301,8 @@ export const AVALON_PLACES = [
     "phone": [
       "SettingsAvalon",
       "AvalonMailRules",
-      "AvalonMailRule"
+      "AvalonMailRule",
+      "AvalonMailRuleForm"
     ],
     "roles": {
       "owner": "both",
@@ -1309,7 +1310,7 @@ export const AVALON_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "On the web, New rule is on a single company mailbox's page, not the combined Rules list. On the phone, request a rule from an agent. The lead proposes a card in the asker's direct chat; only that person's Turn on makes the rule. Runs post in that chat. Connections' Mail rules row says how many wait and opens every company mailbox's rules: waiting, turned on, and paused folded, searchable once long, with Edit on the web (keeping its lead, chat and runs), Pause, Resume, Remove, Preview, Run now, Change limit and its last 30 days, and rules removed in the last 30 days read-only. A mailbox's own page lists its rules too. A teammate sees none of it.",
+    "note": "New rule, on a company mailbox's page and on the list of every mailbox's rules, asks three things in order: When (which mail), Agent, Do. Ask an agent for a rule has the lead propose a card in the asker's direct chat instead; only that person's Turn on makes the rule. Runs post in that chat. Connections' Mail rules row says how many wait and opens every company mailbox's rules: waiting, then the rest with an on/off switch each, searchable once long. A rule's page has Edit (keeping its lead, chat and runs), Pause, Resume, Remove, Preview, Run now, Change limit and its last 30 days; rules removed in the last 30 days read-only. A mailbox's own page lists its rules too. A teammate sees none of it.",
     "form": false
   },
   {
@@ -2118,7 +2119,7 @@ export const AVALON_PLACES = [
     ],
     "web": [
       "settings",
-      "section:Notifications"
+      "section:Alerts & check-ins"
     ],
     "phone": [
       "SettingsAvalon",

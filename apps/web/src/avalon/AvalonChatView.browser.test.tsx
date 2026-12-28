@@ -622,6 +622,7 @@ import { act, fakeTimers, render } from "../../test/render";
 import { SidebarProvider } from "../components/ui/sidebar";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import { AvalonChatCovered } from "./avalonChatCovered";
+import { toastManager } from "../components/ui/toast";
 import { avalonOutbox } from "./avalonOutbox";
 import { AvalonChatView } from "./AvalonChatView";
 import { avalonDraftAtom, avalonDraftKey } from "./avalonDraft";
@@ -843,6 +844,24 @@ describe("sending from a chat", () => {
       .element(page.getByRole("alert"))
       .toHaveTextContent("Not sent: you can't post here");
     expect(said()).toBe("Sent");
+  });
+
+  it("says so when Edit comes too late to take a message back", async () => {
+    setup("refused");
+    await using _screen = await screen("chat-late-edit");
+    const box = page.getByRole("textbox");
+    await userEvent.type(box, "Invented: the van is booked");
+    await userEvent.keyboard("{Enter}");
+    // Another tab started sending it just now.
+    using _taken = vi.spyOn(avalonOutbox, "discard").mockResolvedValue(null);
+    using toasts = vi.spyOn(toastManager, "add");
+    await userEvent.click(page.getByRole("button", { name: "Edit" }));
+    await vi.waitFor(() =>
+      expect(toasts).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "Couldn't take this message back." }),
+      ),
+    );
+    await expect.element(box).toHaveValue("");
   });
 
   it("shows the host's refusal on the message, and Edit puts its words back in the box", async () => {
@@ -1458,7 +1477,7 @@ describe("marking a chat read", () => {
 
     await using _view = await openTall("chat-read-seek-gone", "seek-gone-missing");
     await expect
-      .element(page.getByText("Couldn't find that message. It may have been deleted."))
+      .element(page.getByText("That message isn’t available in this chat."))
       .toBeVisible();
     await vi.waitFor(() => expect(distanceFromEnd(scroller())).toBeLessThanOrEqual(2));
     await expect

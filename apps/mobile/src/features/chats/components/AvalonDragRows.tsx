@@ -121,11 +121,13 @@ function DragRow(props: {
         ? {
             transform: [{ translateY: dragY.value }, { scale: withSpring(1.02, SPRING) }],
             zIndex: 10,
+            elevation: 8,
           }
         : {
             // A dropped row is already in its new place, so nothing springs back to it.
             transform: [{ translateY: dragging ? withSpring(shift, SPRING) : 0 }, { scale: 1 }],
             zIndex: 0,
+            elevation: 0,
           },
     [dragging, dragged, shift],
   );

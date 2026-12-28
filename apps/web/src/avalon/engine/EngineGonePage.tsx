@@ -63,7 +63,7 @@ function OwnersGone(props: React.ComponentProps<typeof EngineGonePage>) {
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
-  const { archived, may, busy, problem, bringBack } = useAvalonEngineArchive(target);
+  const { archived, refresh, may, busy, problem, bringBack } = useAvalonEngineArchive(target);
   const waits = useAtomValue(avalonEngineShownAtom(target)).drafts.some(
     (one) => one.draftId === space,
   );
@@ -78,7 +78,9 @@ function OwnersGone(props: React.ComponentProps<typeof EngineGonePage>) {
       ? { _tag: "blank", name: away.name }
       : archived._tag === "loading"
         ? { _tag: "loading" }
-        : { _tag: "gone" };
+        : archived._tag === "failed"
+          ? { _tag: "failed", cause: archived.cause, retry: refresh }
+          : { _tag: "gone" };
   const back = async () => {
     const done = await bringBack(space, waits);
     if (done?._tag === "draft") openDraft(space);

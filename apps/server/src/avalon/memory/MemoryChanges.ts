@@ -58,6 +58,9 @@ import type { MemoryItem } from "./MemoryCache.ts";
 import type { AvalonDecision, MemoryUndo, MemoryWriter } from "./MemoryWriter.ts";
 import {
   authorise,
+  contentOf,
+  looksLikeSecret,
+  readableOf,
   fingerprint,
   hold,
   setTeamMemory,
@@ -588,10 +591,29 @@ const make = Effect.gen(function* () {
     undo,
     list: Effect.fn("AvalonMemoryChanges.list")(function* (people, input) {
       // Its pure reads skip the one writer every socket's non-read RPC queues on.
-      const { person, port } = yield* ownerOf(people, input.orgId).pipe(NodeSqliteClient.readOnly);
+      const check = input.inspect === undefined ? ownerOf : exportOwnerOf;
+      const { person, port } = yield* check(people, input.orgId).pipe(NodeSqliteClient.readOnly);
       const all = yield* port.items(input.orgId);
       const at = yield* Clock.currentTimeMillis;
-      const items = input.forgotten === true ? forgottenOnes(all, at) : current(all, at);
+      const { inspect } = input;
+      const active = input.forgotten === true ? forgottenOnes(all, at) : current(all, at);
+      const items =
+        inspect === undefined ? active : active.filter((one) => one.head.id === inspect.itemId);
+      let fullText: string | undefined;
+      if (inspect !== undefined) {
+        const [item] = items;
+        if (
+          input.forgotten ||
+          item === undefined ||
+          items.length !== 1 ||
+          item.head.private_to !== undefined
+        )
+          return yield* notFound;
+        if (fingerprint(item) !== inspect.version) return yield* changed;
+        if (looksLikeSecret(contentOf(item)))
+          return yield* refused("invalid_state", "This item may contain a secret.");
+        fullText = readableOf(item);
+      }
       const labels = yield* storedLabels(input.orgId).pipe(NodeSqliteClient.readOnly, provideSql);
       const provenance = yield* provenanceOf(input.orgId, person.personId, items).pipe(
         NodeSqliteClient.readOnly,
@@ -604,11 +626,16 @@ const make = Effect.gen(function* () {
         WHERE org_id = ${input.orgId} AND status = 'succeeded'
         ORDER BY owner_date DESC
         LIMIT 1`.pipe(NodeSqliteClient.readOnly);
+      if (inspect !== undefined)
+        yield* exportOwnerOf(people, input.orgId).pipe(NodeSqliteClient.readOnly);
       const count =
         run?.failure?.split("\n").filter((line) => line.startsWith(DREAM_LEFT_OUT_PREFIX)).length ??
         0;
       return {
-        items: items.map((item) => listed(item, labels, provenance, outside)),
+        items: items.map((item) => ({
+          ...listed(item, labels, provenance, outside),
+          ...(fullText === undefined ? {} : { fullText }),
+        })),
         teamMemory: labels.teamMemory,
         ...(run !== undefined && count > 0
           ? { nightlyLeftOut: { ownerDate: run.ownerDate, count } }
@@ -616,7 +643,7 @@ const make = Effect.gen(function* () {
       };
     }, failed),
     setVisibility: Effect.fn("AvalonMemoryChanges.setVisibility")(function* (people, input) {
-      const { person, port } = yield* ownerOf(people, input.orgId);
+      const { person, port } = yield* exportOwnerOf(people, input.orgId);
       const known = (yield* port.items(input.orgId)).filter(
         (item) => item.head.id === input.itemId,
       );
@@ -624,7 +651,14 @@ const make = Effect.gen(function* () {
       if (item === undefined || known.length !== 1) return yield* notFound;
       // The team is let know only these words, and only if they are the listed version.
       const words = fingerprint(item);
-      if (!input.onlyOwner && input.version !== words) return yield* changed;
+      if (
+        !input.onlyOwner &&
+        (input.version !== words ||
+          item.head.private_to !== undefined ||
+          current([item], yield* Clock.currentTimeMillis).length !== 1 ||
+          looksLikeSecret(contentOf(item)))
+      )
+        return yield* changed;
       // Held first, so "only you" is true from this moment whatever the commit below does.
       if (input.onlyOwner) yield* hold(input.orgId, input.itemId).pipe(provideSql);
       const { head } = yield* port.relabel(input.orgId, {

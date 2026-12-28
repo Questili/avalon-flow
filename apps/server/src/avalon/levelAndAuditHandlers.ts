@@ -10,8 +10,6 @@ import { AvalonServer } from "./AvalonServer.ts";
 import { AvalonLevelControl } from "./levels/LevelControl.ts";
 
 const group = RpcGroup.make(...AvalonLevelRpcs);
-const message = "Raising a level is no longer available.";
-const levelUnavailable = Effect.fail(new AvalonChatError({ reason: "unavailable", message }));
 const levelDisabled = new AvalonChatError({
   reason: "disabled",
   message: "Avalon Flow is not running on this host.",
@@ -43,7 +41,7 @@ export const makeAvalonLevelAndAuditHandlers = Effect.fn("makeAvalonLevelAndAudi
     return group.of({
       "avalon.levels.get": (input) => call((control, people) => control.view(people, input)),
       "avalon.levels.lower": (input) => call((control, people) => control.lower(people, input)),
-      "avalon.levels.raise": () => levelUnavailable,
+      "avalon.levels.raise": (input) => call((control, people) => control.restore(people, input)),
     });
   },
 );

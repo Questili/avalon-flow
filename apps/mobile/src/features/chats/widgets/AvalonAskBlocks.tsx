@@ -76,8 +76,6 @@ export const AVALON_ASK_PHONE_COPY = {
   ...AVALON_ASK_FOR_COPY,
   sheetTitle: "Asked of you",
   openHint: "Opens it here to answer",
-  loadFailed: "Couldn't load this card",
-  notYours: "This is no longer waiting on you.",
 } as const;
 
 /** "For Rhea Kapoor" or "For owner or co-owner": whom the card asks, at its top. */

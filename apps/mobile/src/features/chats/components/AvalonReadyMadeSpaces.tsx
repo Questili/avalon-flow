@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
+import { AVALON_HOME } from "@t3tools/client-runtime/avalon/avalonHome";
 import { avalonLeadNoModel } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import {
@@ -44,7 +45,6 @@ import {
   useAvalonSpaceAskSends,
   useEngineTellChief,
 } from "../engine/useEngineBuild";
-import { useAvalonFirstAgent } from "../state/useAvalonFirstAgent";
 
 /** Adding one, with what to say when it wasn't. Back from the new Space is Home. */
 export function useAddReadyMade(target: AvalonWorkTarget) {
@@ -197,7 +197,6 @@ function OwnSpace({ target }: { readonly target: AvalonWorkTarget }) {
   const tellChief = useEngineTellChief(target);
   const ask = useAvalonSpaceAsk(target, tellChief, m);
   const online = avalonHostLink(useAvalonHostAt(environmentId)) === "connected";
-  const { spaces } = useAtomValue(avalonEngineShownAtom(target));
   const { checking, modelOptions } = useAvalonAgentModelOptions(environmentId);
   const canSignIn = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const stuck =
@@ -211,10 +210,10 @@ function OwnSpace({ target }: { readonly target: AvalonWorkTarget }) {
   const submit = () => {
     if (tellChief !== null) return void ask.send();
     ask.wait();
-    // Home is where a new company's Chief of staff is made, and then these are sent.
+    // Chats is where a new company's Chief of staff is made, and then these are sent.
     const homeScope = readAvalonIsHome() ? readAvalonHomeScope() : null;
     if (isAvalonHomeTarget(homeScope, target)) {
-      setAvalonHomeTab(appAtomRegistry, homeScope!, spaces.length === 0 ? null : "chats");
+      setAvalonHomeTab(appAtomRegistry, homeScope!, "chats");
     }
     if (navigation.canGoBack()) navigation.dispatch(StackActions.popToTop());
     if (modelOptions.length === 0) navigation.navigate("SettingsProviderAccounts");
@@ -247,21 +246,33 @@ function OwnSpace({ target }: { readonly target: AvalonWorkTarget }) {
   );
 }
 
-/** An owner's Home until the company keeps something here. */
+/** An owner whose company has no Space yet, once the host has said so. */
+export function useAvalonNeedsSpace(target: AvalonWorkTarget): boolean {
+  const owner = useAvalonEngineOwner(target.environmentId);
+  const read = useAvalonEngineSpaces(target);
+  return owner && read._tag === "ready" && read.value.spaces.length === 0;
+}
+
+/** Among an owner's chats until the company keeps something here: the ready-made Spaces. */
 export function AvalonStart({ target }: { readonly target: AvalonWorkTarget }) {
   const m = useMessages();
-  useAvalonSpaceAskSends(target, useEngineTellChief(target), m);
-  // The first agent is made here too, without leaving for its chat: nobody asked for it.
-  const first = useAvalonFirstAgent(target, true);
+  if (!useAvalonNeedsSpace(target)) return null;
   return (
-    <>
-      {first?._tag === "failed" ? <Notice tone="danger" message={first.problem} /> : null}
+    <View className="gap-5 px-4 py-4">
+      <View className="gap-1 px-1">
+        <Text textRole="title" accessibilityRole="header" className="font-t3-bold text-foreground">
+          {m(AVALON_HOME.start)}
+        </Text>
+        <Text textRole="body" className="text-foreground-muted">
+          {m(AVALON_HOME.startSays)}
+        </Text>
+      </View>
       <AvalonReadyMadeSpaces target={target} withDrafts />
-    </>
+    </View>
   );
 }
 
-/** Sends what waited for the first agent, from Chats once a company keeps something. */
+/** Sends what waited for the first agent, from Chats. */
 export function AvalonSpaceAskSender({ target }: { readonly target: AvalonWorkTarget }) {
   useAvalonSpaceAskSends(target, useEngineTellChief(target), useMessages(), (problem) =>
     Dialog.alert(problem),

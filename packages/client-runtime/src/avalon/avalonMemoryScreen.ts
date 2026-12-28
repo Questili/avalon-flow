@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/global-date -- Pure view helpers format host ISO times for React render, outside an Effect runtime.
+import { useState } from "react";
 import { avalonNow } from "./avalonNow.ts";
 import { avalonFailureText } from "./avalonAnswers.ts";
 import { avalonMidSentence, avalonWorkName } from "./avalonWork.ts";
@@ -8,6 +9,7 @@ import {
   type AvalonMemoryForgetResult,
   type AvalonMemoryItemId,
   type AvalonMemoryListItem,
+  type AvalonMemoryListInput,
   type AvalonMemoryListResult,
   type AvalonMemorySetTeamMemoryInput,
   type AvalonMemorySetTeamMemoryResult,
@@ -498,11 +500,11 @@ export function createAvalonMemoryActions(options: {
     send: () => Promise<
       | {
           readonly answered: ReadonlyArray<{
-            readonly itemId: string;
+            readonly itemId: AvalonMemoryItemId;
             readonly visibility: AvalonMemoryItemState;
           }>;
         }
-      | { readonly failed: unknown }
+      | { readonly failed: unknown; readonly answered?: ReadonlyArray<AvalonMemoryListItem> }
     >,
   ) => {
     inFlight += 1;
@@ -510,13 +512,47 @@ export function createAvalonMemoryActions(options: {
     const outcome = await send();
     update((edits) =>
       "failed" in outcome
-        ? avalonMemoryFailed(edits, itemIds, problemOf(outcome.failed))
+        ? avalonMemoryFailed(
+            outcome.answered?.length
+              ? avalonMemorySettled(edits, list, itemIds, outcome.answered)
+              : edits,
+            itemIds,
+            outcome.answered?.length
+              ? `Shared ${outcome.answered.length} of ${itemIds.length}. ${problemOf(outcome.failed)}`
+              : problemOf(outcome.failed),
+          )
         : avalonMemorySettled(edits, list, itemIds, outcome.answered),
     );
     inFlight -= 1;
     if (inFlight === 0) options.refresh();
+    return outcome.answered ?? [];
   };
   return {
+    share: (list: AvalonMemoryListResult, choices: ReadonlyMap<AvalonMemoryItemId, string>) =>
+      run(list, [...choices.keys()], "team", async () => {
+        for (const [itemId, version] of choices) {
+          if (
+            !list.items.some(
+              (one) =>
+                one.itemId === itemId && one.version === version && one.visibility === "only_owner",
+            )
+          )
+            return {
+              failed: new AvalonChatError({
+                reason: "conflict",
+                message: "A selected item changed. Review it again.",
+              }),
+            };
+        }
+        const answered: AvalonMemoryListItem[] = [];
+        for (const [itemId, version] of choices) {
+          const result = await options.setVisibility({ orgId, itemId, onlyOwner: false, version });
+          if (!AsyncResult.isSuccess(result))
+            return { answered, failed: squashAtomCommandFailure(result) };
+          answered.push(result.value.item);
+        }
+        return { answered };
+      }),
     /** One item, one way: the team can know it, or the owner keeps it. */
     change: (list: AvalonMemoryListResult, itemId: AvalonMemoryItemId, to: "team" | "only_owner") =>
       run(list, [itemId], to, async () => {
@@ -585,3 +621,109 @@ export const AVALON_MEMORY_COPY = {
   ownerOnly: "Only owners can open this",
   ownerOnlyDetail: "What the agents remember is shown to the company's owner.",
 } as const;
+
+type ReviewDetail = {
+  version: string;
+  text?: string | null;
+  problem?: string;
+};
+
+/** Only explicitly inspected versions can enter a batch. The host rechecks each one on disclosure. */
+export function useAvalonMemoryReview(
+  orgId: AvalonOrgId,
+  list: AvalonMemoryListResult | null,
+  edits: AvalonMemoryEdits,
+  inspect: (input: AvalonMemoryListInput) => Sent<AvalonMemoryListResult>,
+  actions: AvalonMemoryActions,
+) {
+  const [details, setDetails] = useState(new Map<AvalonMemoryItemId, ReviewDetail>());
+  const [selected, setSelected] = useState(new Map<AvalonMemoryItemId, string>());
+  const [sharing, setSharing] = useState(false);
+  const items = new Map(list?.items.map((item) => [item.itemId, item]));
+  const current = new Map(
+    [...selected].filter(([id, version]) => {
+      const item = items.get(id);
+      return (
+        item?.version === version &&
+        item.visibility === "only_owner" &&
+        (list !== edits.settledOver || (edits.settled.get(id) ?? "only_owner") === "only_owner")
+      );
+    }),
+  );
+  if (current.size !== selected.size) setSelected(current);
+  const kept = new Map(
+    [...details].filter(([id, detail]) => items.get(id)?.version === detail.version),
+  );
+  if (kept.size !== details.size) setDetails(kept);
+  const active = new Map([...current].filter(([id]) => !edits.pending.has(id)));
+  return {
+    count: active.size,
+    sharing,
+    clear: () => setSelected(new Map()),
+    share: async () => {
+      if (list === null || sharing || active.size === 0) return;
+      setSharing(true);
+      try {
+        const answered = await actions.share(list, active);
+        setSelected((held) => {
+          const next = new Map(held);
+          for (const { itemId: id } of answered) {
+            if (next.get(id) === active.get(id)) next.delete(id);
+          }
+          return next;
+        });
+      } finally {
+        setSharing(false);
+      }
+    },
+    item: (itemId: AvalonMemoryItemId) => {
+      const item = items.get(itemId);
+      const version = item?.version;
+      const shown = kept.get(itemId);
+      const chosen = current.has(itemId);
+      return {
+        text: shown?.text,
+        problem: shown?.problem,
+        loading: shown !== undefined && shown.text === undefined,
+        selected: chosen,
+        toggle: () => {
+          if (
+            version === undefined ||
+            sharing ||
+            (!chosen && (shown?.text == null || item?.visibility !== "only_owner"))
+          )
+            return;
+          setSelected((held) => {
+            const next = new Map(held);
+            if (next.get(itemId) === version) next.delete(itemId);
+            else next.set(itemId, version);
+            return next;
+          });
+        },
+        read: async () => {
+          if (version === undefined) return;
+          const request = { version };
+          setDetails((held) => new Map(held).set(itemId, request));
+          const result = await inspect({ orgId, inspect: { itemId, version } });
+          const text = AsyncResult.isSuccess(result)
+            ? result.value.items.find((one) => one.itemId === itemId && one.version === version)
+                ?.fullText
+            : undefined;
+          const detail: ReviewDetail =
+            text !== undefined
+              ? { version, text }
+              : {
+                  version,
+                  text: null,
+                  problem: AsyncResult.isFailure(result)
+                    ? avalonFailureText(squashAtomCommandFailure(result), AVALON_MEMORY_LOAD_FAILED)
+                    : AVALON_MEMORY_LOAD_FAILED,
+                };
+          setDetails((held) =>
+            held.get(itemId) === request ? new Map(held).set(itemId, detail) : held,
+          );
+        },
+      };
+    },
+  };
+}

@@ -24,7 +24,7 @@ const localStorageOutbox: AvalonOutboxStorage = {
     window.localStorage.setItem(OUTBOX_KEY, payload);
   },
   // Every tab of this browser reads and writes the same file. Web Locks needs a secure page; on
-  // one without it the outbox can't know another tab's tries and never offers Delete after a try.
+  // plain HTTP no tab can rule out another sending now, so Edit goes and Delete warns first.
   shared: true,
   ...(typeof navigator !== "undefined" && navigator.locks !== undefined
     ? { exclusive: (run) => navigator.locks.request(OUTBOX_KEY, run) }
@@ -58,6 +58,10 @@ export function startAvalonOutbox(): void {
   delivery.followSessions();
   // Lazy: session ends reach this outbox.
   void import("./avalonSessionEnd").then((ends) => ends.startAvalonSessionEnds());
+  // Fires only for another tab's writes.
+  window.addEventListener("storage", (event) => {
+    if (event.key === OUTBOX_KEY) void avalonOutbox.refresh();
+  });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") void retry.resume();
     else retry.pause();

@@ -5,13 +5,12 @@ import { CommonActions, useNavigation, useRoute } from "@react-navigation/native
 import { AVALON_APP_COPY } from "@t3tools/client-runtime/avalon/avalonAppCopy";
 import { avalonAttentionBadge } from "@t3tools/client-runtime/avalon/avalonAttention";
 import { AVALON_TEAMMATE_WELCOME } from "@t3tools/client-runtime/avalon/avalonChatListRows";
-import { AVALON_HOME } from "@t3tools/client-runtime/avalon/avalonHome";
+import { AVALON_GUIDE_COPY } from "@t3tools/client-runtime/avalon/avalonGuides";
 import { AVALON_RECOVERY_COPY } from "@t3tools/client-runtime/avalon/avalonRecovery";
 import {
   avalonDockBack,
   avalonDockSelection,
 } from "@t3tools/client-runtime/avalon/avalonNavigation";
-import { useAvalonBellUnread } from "@t3tools/client-runtime/avalon/react/useAvalonBell";
 import { AsyncResult, Atom } from "effect/reactivity";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
@@ -19,9 +18,7 @@ import { Activity, use, useEffect, useLayoutEffect, useState } from "react";
 import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { AppBar } from "../../components/ui/AppBar";
-import type { AppBarAction } from "../../components/ui/AppBar.types";
-import type { AvalonBarProps } from "./components/avalonMenus";
+import type { AvalonBarAct } from "./components/avalonMenus";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -36,20 +33,23 @@ import { nativeHeaderScrollEdgeEffects } from "../../native/scrollEdgeEffects";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
-import { AvalonComputerAttention, type AvalonBarAction } from "./components/AvalonAppBar";
+import {
+  AppBar,
+  AvalonComputerAttention,
+  AvalonRootBar,
+  type AvalonBarAction,
+} from "./components/AvalonAppBar";
 import { AvalonBrandMark } from "./components/AvalonBrandMark";
 import { AvalonDock, avalonDockClearance } from "./components/AvalonDock";
 import { AvalonScrollView } from "./components/AvalonScrollView";
 import { AvalonSkeletonStatus, AvalonWorkRowSkeletons } from "./components/AvalonSkeletons";
 import { AvalonTabContext, avalonTabFoot } from "./components/AvalonTab";
 import { AvalonWorkFrame } from "./components/AvalonWorkPieces";
-import { AvalonChatsList, useAvalonChatsBar } from "./AvalonChatsScreen";
-import { AvalonStart } from "./components/AvalonReadyMadeSpaces";
+import { AvalonChatsList } from "./AvalonChatsScreen";
 import { AvalonFilesPage } from "./AvalonFilesScreen";
 import { AvalonHomeSpaceTab } from "./AvalonHomeSpaceTab";
 import { AvalonSpacesTab } from "./AvalonSpacesTab";
 import {
-  avalonBellBarAction,
   avalonDockBadgeCacheKey,
   avalonHomeEnded,
   avalonMountedTabs,
@@ -72,17 +72,19 @@ import {
   type AvalonPhoneDockTab,
 } from "./avalonPhoneDock";
 import { useAvalonAccessEnded, useAvalonAppShell, useAvalonRevoked } from "./state/avalonChatOnly";
-import { avalonBell, avalonClient } from "./state/avalonClient";
+import { avalonClient } from "./state/avalonClient";
 import { readAvalonHomeScope } from "./state/avalonHome";
 import {
   avalonHomeScope,
   avalonHomeTabAtom,
+  avalonHomeTabEffect,
   chooseAvalonHomeTab,
   requestAvalonHomeTab,
   selectAvalonHomeTab,
   setAvalonHomeTab,
   type AvalonHomeTabScope,
 } from "./state/avalonHomeTab";
+import { useAvalonBellBarAction } from "./state/useAvalonBellBarAction";
 import { useAvalonHost } from "./state/useAvalonHost";
 import { filterAvalonInboxState, useAvalonInbox } from "./state/useAvalonInbox";
 import {
@@ -278,23 +280,31 @@ function AvalonHomeTabs(props: {
     getMobileUniwindThemeName(themeId, themeAppearance),
   );
   if (nextThemes !== themes) setThemes(nextThemes);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- promotes a one-shot tab request into this company/viewer's own slot once resolved
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reconciles pending link requests and clears off-dock selections once the dock is known; only a pending link to off-dock Chats or Files navigates
   useEffect(() => {
-    if (pendingMatch && homeScope !== null && held.pending !== null) {
-      setAvalonHomeTab(appAtomRegistry, homeScope, held.pending.tab);
-    }
-  }, [pendingMatch, homeScope, held.pending]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drop a Space the host took away or unpinned so it does not linger in selection state
-  useEffect(() => {
-    if (leave && homeScope !== null) {
+    if (homeScope === null) return;
+    const action = avalonHomeTabEffect({
+      known: props.known,
+      leave,
+      pendingMatch,
+      pendingTab: held.pending?.tab ?? null,
+      heldNow,
+    });
+    if (action.kind === "promote") {
+      setAvalonHomeTab(appAtomRegistry, homeScope, action.tab);
+    } else if (action.kind === "clear") {
       setAvalonHomeTab(appAtomRegistry, homeScope, null);
+      if (action.open !== null) {
+        const { environmentId, orgId } = homeScope;
+        navigation.navigate(action.open, { environmentId, orgId });
+      }
     }
-  }, [leave, homeScope]);
-  const docked = props.tabs.length > 1;
+  }, [leave, props.known, pendingMatch, homeScope, held.pending, heldNow, navigation]);
+  const docked = ended === null;
   const edges = use(NativeScrollEdgeEffectsContext);
   const bottomClearance = docked ? avalonDockClearance(insets.bottom) : 0;
   const [hostOlderDismissed, setHostOlderDismissed] = useState(false);
-  const { badges, needs, news } = useAvalonDockBadges(workTarget);
+  const { badges, needs } = useAvalonDockBadges(workTarget);
   const attention = useAvalonComputerAttention(avalonClient, ended === null ? workTarget : null);
   const select = (next: AvalonPhoneDockTab) => {
     chooseAvalonHomeTab(appAtomRegistry, { homeScope, hostEnvironmentId, tab: next });
@@ -304,24 +314,36 @@ function AvalonHomeTabs(props: {
     if (back !== null) select(back);
     return true;
   });
-  const bell: AvalonBarAction | null =
-    workTarget === null
-      ? null
-      : avalonBellBarAction({
-          workTarget,
-          needs,
-          news,
-          bellLabel: m(AVALON_HOME.bell),
-          needYouLabel: (count) => gt`${{ count }} need you`,
-          newUpdatesLabel: gt`new updates`,
-          onOpen: (target) => navigation.navigate("AvalonWaiting", target),
-        });
-  const settings: AppBarAction = {
+  const bell = useAvalonBellBarAction(workTarget, needs);
+  const settings: AvalonBarAction = {
     accessibilityLabel: gt({ context: "button: opens app settings" })`Settings`,
     icon: "gearshape",
     primary: true,
     onPress: () => navigation.navigate("SettingsAvalon"),
   };
+  const offDock: AvalonBarAct[] = [];
+  if (workTarget !== null) {
+    if (!props.tabs.includes("chats"))
+      offDock.push({
+        id: "chats",
+        title: gt`Chats`,
+        icon: "text.bubble",
+        onPress: () => navigation.navigate("AvalonCompanyChats", workTarget),
+      });
+    if (!props.tabs.includes("files"))
+      offDock.push({
+        id: "files",
+        title: gt`Files`,
+        icon: "folder",
+        onPress: () => navigation.navigate("AvalonFiles", workTarget),
+      });
+    offDock.push({
+      id: "spaces",
+      title: m(AVALON_GUIDE_COPY.allSpaces),
+      icon: "square.grid.2x2",
+      onPress: () => navigation.navigate("AvalonAllSpaces", workTarget),
+    });
+  }
 
   const renderTab = (id: AvalonPhoneDockTab) => {
     const body = avalonPhoneTabBody({
@@ -332,11 +354,7 @@ function AvalonHomeTabs(props: {
     });
     if (body._tag === "accessEnded") {
       return (
-        <AvalonHomeMessage
-          title="Avalon Flow"
-          bottomClearance={bottomClearance}
-          actions={[settings]}
-        >
+        <AvalonHomeMessage title="Avalon Flow" bottomClearance={bottomClearance}>
           <EmptyState
             variant="plain"
             title={endedView.title}
@@ -370,15 +388,6 @@ function AvalonHomeTabs(props: {
         </AvalonWorkFrame>
       );
     }
-    if (body._tag === "start" && workTarget !== null) {
-      return (
-        <AvalonStartTab
-          target={workTarget}
-          bottomClearance={bottomClearance}
-          actions={bell === null ? [settings] : [bell, settings]}
-        />
-      );
-    }
     if (body._tag === "files" && workTarget !== null) {
       return (
         <AvalonFilesPage
@@ -408,7 +417,6 @@ function AvalonHomeTabs(props: {
     return (
       <AvalonChatsList
         bottomClearance={bottomClearance}
-        actions={bell === null ? [settings] : [bell, settings]}
         {...(teammate ? { empty: AVALON_TEAMMATE_WELCOME } : {})}
       />
     );
@@ -427,17 +435,21 @@ function AvalonHomeTabs(props: {
         }}
       />
       <AvalonComputerAttention value={attention}>
-        <AvalonTabContext value={docked ? { bottomClearance, holdDraft } : null}>
-          <NativeScrollEdgeEffectsContext value={docked ? DOCKED_EDGES : edges}>
-            {nextMounted.map((id) => (
-              <AvalonLiveActive key={`${id}:${nextThemes.fresh[id] ?? 0}`} active={id === tab}>
-                <Activity mode={id === tab ? "visible" : "hidden"}>
-                  <View className="flex-1">{renderTab(id)}</View>
-                </Activity>
-              </AvalonLiveActive>
-            ))}
-          </NativeScrollEdgeEffectsContext>
-        </AvalonTabContext>
+        <AvalonRootBar
+          value={{ actions: bell === null ? [settings] : [bell, settings], places: offDock }}
+        >
+          <AvalonTabContext value={docked ? { bottomClearance, holdDraft } : null}>
+            <NativeScrollEdgeEffectsContext value={docked ? DOCKED_EDGES : edges}>
+              {nextMounted.map((id) => (
+                <AvalonLiveActive key={`${id}:${nextThemes.fresh[id] ?? 0}`} active={id === tab}>
+                  <Activity mode={id === tab ? "visible" : "hidden"}>
+                    <View className="flex-1">{renderTab(id)}</View>
+                  </Activity>
+                </AvalonLiveActive>
+              ))}
+            </NativeScrollEdgeEffectsContext>
+          </AvalonTabContext>
+        </AvalonRootBar>
       </AvalonComputerAttention>
       {props.hostOlder && !hostOlderDismissed ? (
         <View
@@ -479,11 +491,9 @@ const DOCKED_EDGES = {
   ...HEADER_EDGES,
   bottom: HEADER_EDGES.top === "soft" ? ("soft" as const) : HEADER_EDGES.bottom,
 };
-/** What Chats counts, and what the bell does. All but Spaces are kept offline per host. */
+/** Unread messages on Chats, and what needs this person on the bell. All but Spaces are kept offline per host. */
 function useAvalonDockBadges(target: AvalonWorkTarget | null) {
   const open = useAvalonOpen(target);
-  const mayRead = useAtomValue(avalonBell.listRead.permissionAtom(target?.environmentId ?? null));
-  const news = useAvalonBellUnread(avalonBell, mayRead ? target : null) > 0;
   const { host, state: rawState } = useAvalonInbox();
   const matchingInbox =
     target === null
@@ -511,49 +521,18 @@ function useAvalonDockBadges(target: AvalonWorkTarget | null) {
   return {
     badges: chats === null ? NO_BADGES : { chats },
     needs: (counts?.waiting ?? 0) + overlaid.spaceWaits,
-    news,
   };
 }
 
-/** The first tab while the company has no Space, under the bar and "+" that Chats has. */
-function AvalonStartTab(props: {
-  readonly target: AvalonWorkTarget;
-  readonly bottomClearance: number;
-  readonly actions: ReadonlyArray<AppBarAction>;
-}) {
-  const { target } = props;
-  const canAddLead = useAtomValue(avalonClient.leadCreate.permissionAtom(target.environmentId));
-  const bar = useAvalonChatsBar(target, { actions: props.actions }, canAddLead);
-  const m = useMessages();
-  return (
-    <AvalonHomeMessage
-      {...bar}
-      title={m(AVALON_HOME.title)}
-      bottomClearance={props.bottomClearance}
-    >
-      <View className="gap-1 px-1">
-        <Text textRole="title" accessibilityRole="header" className="font-t3-bold text-foreground">
-          {m(AVALON_HOME.start)}
-        </Text>
-        <Text textRole="body" className="text-foreground-muted">
-          {m(AVALON_HOME.startSays)}
-        </Text>
-      </View>
-      <AvalonStart target={target} />
-    </AvalonHomeMessage>
-  );
-}
-
 /** A tab's state that isn't its list, inside the scroll view that clears the floating bar. */
-function AvalonHomeMessage(
-  props: Pick<AvalonBarProps, "title" | "actions" | "menus"> & {
-    readonly bottomClearance: number;
-    readonly children: React.ReactNode;
-  },
-) {
+function AvalonHomeMessage(props: {
+  readonly title: string;
+  readonly bottomClearance: number;
+  readonly children: React.ReactNode;
+}) {
   return (
     <>
-      <AppBar title={props.title} actions={props.actions} menus={props.menus} />
+      <AppBar title={props.title} />
       <ScreenContent surface="screen">
         <AvalonScrollView
           className="flex-1"

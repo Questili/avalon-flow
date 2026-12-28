@@ -4,6 +4,7 @@ import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import type { AvalonSpaceRow } from "@t3tools/contracts";
 import type { ReactNode } from "react";
 
+import { observeResize } from "../../lib/observeResize";
 import { cn } from "../../lib/utils";
 import { avalonRow } from "../avalonRowMotion";
 import { AVALON_TASK_LEAD_TONE } from "../AvalonTaskRowParts";
@@ -20,9 +21,19 @@ import {
 import { SPACE_FILL, SPACE_HAIRLINE, SPACE_ROW_STATES, SPACE_WELL, SpaceSurface } from "./surfaces";
 import { Amount, FieldValue, isNumeric } from "./values";
 
+/** Marks the surface while its table is wider than it, which only the laid-out columns can say. */
+const scrollWhenWide = (surface: HTMLDivElement | null) => {
+  const table = surface?.querySelector("table");
+  if (!surface || !table) return;
+  return observeResize([surface, table], () =>
+    surface.toggleAttribute("data-wide", table.offsetWidth > surface.clientWidth),
+  );
+};
+
 /**
- * Records in columns, with group bands and a total line. On a phone each record folds into two
- * lines, its name and amount first, so no money is ever scrolled out of sight.
+ * Records in columns, with group bands and a total line. Where it has little room, as on a phone or
+ * beside an open record, each record folds into two lines, its name and amount
+ * first, so no money is ever scrolled out of sight.
  */
 export function ListTable(
   props: Drawn & {
@@ -43,15 +54,19 @@ export function ListTable(
   const banded = block.groupBy !== undefined && bandsShown(groups);
   const cellFold = (name: string, index: number) =>
     index === 0
-      ? "max-sm:order-1 max-sm:flex-1 max-sm:basis-0"
+      ? "@max-2xl/table:order-1 @max-2xl/table:flex-1 @max-2xl/table:basis-0"
       : name === amount
-        ? "max-sm:order-1 max-sm:flex-none"
-        : "max-sm:order-3 max-sm:max-w-full max-sm:flex-none max-sm:text-xs";
+        ? "@max-2xl/table:order-1 @max-2xl/table:flex-none"
+        : "@max-2xl/table:order-3 @max-2xl/table:max-w-full @max-2xl/table:flex-none @max-2xl/table:text-xs";
   return (
-    // Clipped, not hidden, so the column heads can stick to the page as it scrolls.
-    <SpaceSurface className="overflow-clip">
-      <table className="w-full text-sm max-sm:block">
-        <thead className="text-xs text-muted-foreground max-sm:sr-only">
+    // Clipped, not hidden, so the column heads can stick to the page as it scrolls. Columns wider
+    // than the surface scroll inside it instead, so no amount or menu is cut off.
+    <SpaceSurface
+      ref={scrollWhenWide}
+      className="@container/table overflow-clip data-wide:overflow-x-auto"
+    >
+      <table className="w-full text-sm @max-2xl/table:block">
+        <thead className="text-xs text-muted-foreground @max-2xl/table:sr-only">
           <tr>
             {columns.map((name) => (
               <th
@@ -83,11 +98,11 @@ export function ListTable(
         </thead>
         {groups.map((group, at) =>
           group.rows.length === 0 ? null : (
-            <tbody key={group.value ?? ""} className="max-sm:block">
+            <tbody key={group.value ?? ""} className="@max-2xl/table:block">
               {!banded ? null : (
                 <tr
                   className={cn(
-                    "max-sm:flex",
+                    "@max-2xl/table:flex",
                     at > firstShown && "border-t",
                     SPACE_WELL,
                     SPACE_HAIRLINE,
@@ -96,7 +111,7 @@ export function ListTable(
                   <th
                     scope="rowgroup"
                     colSpan={columns.length + (props.rowEnd === undefined ? 0 : 1)}
-                    className="h-9 px-4 text-start text-xs font-normal max-sm:flex max-sm:flex-1 max-sm:items-center"
+                    className="h-9 px-4 text-start text-xs font-normal @max-2xl/table:flex @max-2xl/table:flex-1 @max-2xl/table:items-center"
                   >
                     <span className="flex w-full items-center gap-2">
                       <GroupLabel drawn={props} value={group.value} />
@@ -124,7 +139,7 @@ export function ListTable(
                     aria-current={kit.openKey === row.key ? true : undefined}
                     className={cn(
                       "group/row border-t",
-                      "max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-3 max-sm:px-4 max-sm:py-2.5 max-sm:before:order-2 max-sm:before:basis-full max-sm:before:content-['']",
+                      "@max-2xl/table:flex @max-2xl/table:flex-wrap @max-2xl/table:items-center @max-2xl/table:gap-x-3 @max-2xl/table:px-4 @max-2xl/table:py-2.5 @max-2xl/table:before:order-2 @max-2xl/table:before:basis-full @max-2xl/table:before:content-['']",
                       SPACE_HAIRLINE,
                       open !== undefined && cn("cursor-pointer", SPACE_ROW_STATES),
                     )}
@@ -149,9 +164,9 @@ export function ListTable(
                           key={name}
                           className={cn(
                             "h-11 px-4",
-                            "max-sm:h-auto max-sm:max-w-none max-sm:min-w-0 max-sm:p-0",
+                            "@max-2xl/table:h-auto @max-2xl/table:max-w-none @max-2xl/table:min-w-0 @max-2xl/table:p-0",
                             index === 0 ? "min-w-48" : "max-w-72",
-                            empty && "max-sm:hidden",
+                            empty && "@max-2xl/table:hidden",
                             index === 0 ? "text-foreground" : "text-muted-foreground",
                             numeric(name) && "text-end",
                             cellFold(name, index),
@@ -205,7 +220,9 @@ export function ListTable(
                               )}
                             >
                               {name === amount || !numeric(name) ? null : (
-                                <span className="me-1 sm:hidden">{field?.label ?? name}</span>
+                                <span className="me-1 @2xl/table:hidden">
+                                  {field?.label ?? name}
+                                </span>
                               )}
                               {value}
                             </span>
@@ -217,7 +234,7 @@ export function ListTable(
                       <td
                         className={cn(
                           "h-11 w-0 px-2 text-end whitespace-nowrap",
-                          "max-sm:order-1 max-sm:h-auto max-sm:w-auto max-sm:p-0",
+                          "@max-2xl/table:order-1 @max-2xl/table:h-auto @max-2xl/table:w-auto @max-2xl/table:p-0",
                         )}
                         onClick={(event) => event.stopPropagation()}
                       >
@@ -231,24 +248,24 @@ export function ListTable(
           ),
         )}
         {total === null ? null : (
-          <tfoot className="max-sm:block">
+          <tfoot className="@max-2xl/table:block">
             <tr
               className={cn(
-                "border-t border-border max-sm:flex max-sm:items-center max-sm:px-4",
+                "border-t border-border @max-2xl/table:flex @max-2xl/table:items-center @max-2xl/table:px-4",
                 SPACE_WELL,
               )}
             >
               <th
                 scope="row"
                 colSpan={columns.length - 1}
-                className="h-11 px-4 text-start font-semibold text-foreground max-sm:h-auto max-sm:flex-1 max-sm:px-0 max-sm:py-3"
+                className="h-11 px-4 text-start font-semibold text-foreground @max-2xl/table:h-auto @max-2xl/table:flex-1 @max-2xl/table:px-0 @max-2xl/table:py-3"
               >
                 {kit.m(AVALON_SPACE_COPY.total)}
               </th>
-              <td className="h-11 px-4 text-end max-sm:h-auto max-sm:p-0">
+              <td className="h-11 px-4 text-end @max-2xl/table:h-auto @max-2xl/table:p-0">
                 <Amount text={total} className="font-semibold text-foreground" />
               </td>
-              {props.rowEnd === undefined ? null : <td className="max-sm:hidden" />}
+              {props.rowEnd === undefined ? null : <td className="@max-2xl/table:hidden" />}
             </tr>
           </tfoot>
         )}

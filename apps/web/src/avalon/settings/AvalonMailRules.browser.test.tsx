@@ -5,7 +5,7 @@ import "~/index.css";
 
 import { render } from "../../../test/render";
 import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
-import { AvalonMailRulePage } from "./AvalonMailRules";
+import { AvalonMailRulePage, AvalonMailRulesBlock } from "./AvalonMailRules";
 
 const { MAILBOX, RULE, host } = vi.hoisted(() => ({
   MAILBOX: "con_01JDCXB3M5N7P9Q2R4S6T8V0WX",
@@ -15,6 +15,7 @@ const { MAILBOX, RULE, host } = vi.hoisted(() => ({
     paused: false,
     leads: [{ agentId: "agt_finance", name: "Finance" }] as Array<Record<string, unknown>>,
     resumed: [] as Array<string>,
+    stopped: [] as Array<string>,
     reread: () => {},
   },
 }));
@@ -24,7 +25,7 @@ vi.mock(import("../useAvalonHost"), async (importOriginal) => ({
   avalonHostConnected: () => true,
 }));
 
-// Resume records which lead it was sent with; every other send is the real one.
+// Resume records which lead it was sent with, Pause its rule; every other send is the real one.
 vi.mock("@t3tools/client-runtime/avalon/react/avalonMailRulesHooks", async (importOriginal) => {
   const real =
     await importOriginal<
@@ -37,6 +38,10 @@ vi.mock("@t3tools/client-runtime/avalon/react/avalonMailRulesHooks", async (impo
         ...hooks,
         useMailRuleSends: (target) => ({
           ...hooks.useMailRuleSends(target),
+          pause: async (ruleId) => {
+            host.stopped.push(ruleId);
+            return { ok: true, value: null as never } as const;
+          },
           resume: async (_rule, agentId) => {
             host.resumed.push(agentId);
             return { ok: true } as const;
@@ -76,7 +81,6 @@ vi.mock(import("../avalonClient"), async (importOriginal) => {
     fired: 12,
     atLimit: false,
     lastWakeAt: null,
-    lastRanAt: null,
     createdAt: Date.UTC(2026, 10, 24),
     updatedAt: Date.UTC(2026, 10, 24),
   } as unknown as AvalonMailRule;
@@ -131,6 +135,7 @@ function setup(
   host.paused = paused;
   host.leads = leads;
   host.resumed = [];
+  host.stopped = [];
   host.reread();
 }
 
@@ -194,5 +199,37 @@ describe("Settings → Connections → a mail rule's page", () => {
     const ask = page.getByRole("alertdialog");
     await expect.element(ask.getByRole("combobox")).toBeVisible();
     expect(host.resumed).toEqual([]);
+  });
+});
+
+describe("Settings → Connections → the list of mail rules", () => {
+  const opened: Array<string> = [];
+  const list = () => (
+    <AppAtomRegistryProvider>
+      <AvalonMailRulesBlock
+        environmentId={"env_1" as EnvironmentId}
+        orgId={"org_1" as AvalonOrgId}
+        mailboxes={[]}
+        onOpen={(ruleId) => opened.push(ruleId)}
+      />
+    </AppAtomRegistryProvider>
+  );
+
+  it("turns a rule off and on with its one switch, without opening it", async () => {
+    setup(true);
+    {
+      await using _screen = await render(list());
+      const flip = page.getByRole("switch");
+      await expect.element(flip).toBeChecked();
+      await flip.click();
+      await vi.waitFor(() => expect(host.stopped).toEqual([RULE]));
+      expect(page.getByRole("button", { name: /^(Edit|Pause|Remove)$/ }).elements()).toEqual([]);
+    }
+    setup(true, true);
+    await using _screen = await render(list());
+    await expect.element(page.getByRole("switch")).not.toBeChecked();
+    await page.getByRole("switch").click();
+    await vi.waitFor(() => expect(host.resumed).toEqual(["agt_finance"]));
+    expect(opened).toEqual([]);
   });
 });

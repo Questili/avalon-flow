@@ -173,7 +173,7 @@ export function makeAvalonDocsHooks<R, ER>(app: AvalonHookApp<R, ER>, uses: Aval
       createAvalonSearch({
         onChange: setState,
         schedule: avalonSchedule,
-        read: ({ text, limit }) =>
+        read: ({ text, limit, messageCursor }) =>
           runAvalonCommand(registry, avalonClient.search, {
             environmentId,
             input: {
@@ -181,6 +181,7 @@ export function makeAvalonDocsHooks<R, ER>(app: AvalonHookApp<R, ER>, uses: Aval
               text,
               closed: true,
               limit,
+              ...(messageCursor === undefined ? {} : { messageCursor }),
               ...(kinds === null ? { everything: true, messages: true } : { kinds }),
               ...(deals ? { deals: true } : {}),
             },

@@ -1,14 +1,61 @@
-import { avalonMadeBy } from "@t3tools/client-runtime/avalon/engine/forms";
+import { avalonMadeBy, avalonRowCurrency } from "@t3tools/client-runtime/avalon/engine/forms";
 import type { AvalonLanded } from "@t3tools/client-runtime/avalon/engine/tabHooks";
+import type { AvalonEngineDoable, AvalonEnginePageView, AvalonEngineRow } from "@t3tools/contracts";
 
 import type { AvalonEnginePageProps } from "./AvalonEnginePage";
 import { engineDoneHere, engineNoticeSpace } from "./engineDone";
-import { avalonStepBecame } from "./engineUndo";
+import { engineAsksOf, engineFolded } from "./enginePage";
+import { avalonStepBecame, engineStageOf } from "./engineUndo";
 import type { EngineSend } from "./useEngineActs";
 import type { useAvalonEngineSend } from "./useAvalonEngine";
 
 type Page = AvalonEnginePageProps;
 type Target = Page["target"];
+
+/** A change asks for what the record's own page says may change, or for the one field tapped. */
+function formOf(page: AvalonEnginePageView, doable: AvalonEngineDoable, only: string | undefined) {
+  if (doable.id !== "edit") return doable;
+  const record = page.blocks.find((block) => block._tag === "record");
+  const asks =
+    doable.asks.length > 0 || record === undefined
+      ? doable.asks
+      : engineAsksOf(record.columns, record.row);
+  return {
+    ...doable,
+    asks: only === undefined ? engineFolded(asks) : asks.filter((one) => one.name === only),
+  };
+}
+
+export type EnginePageForm = Pick<
+  ReactNavigation.RootParamList["AvalonEngineForm"],
+  "doable" | "row" | "today" | "about" | "stage" | "became" | "currency"
+>;
+
+export function engineOpenForm(
+  page: AvalonEnginePageView,
+  open: (row: AvalonEngineRow) => void,
+  show: (form: EnginePageForm) => void,
+): Page["onForm"] {
+  return (doable, row, only) => {
+    const about = page.about?.row;
+    // A list only carries the visible columns. Edit on the whole record instead.
+    if (doable.id === "edit" && row !== null && row.id !== about?.id) return open(row);
+    const currency = avalonRowCurrency(row ?? about);
+    const stage = row === null ? undefined : engineStageOf(row, page.about);
+    const became = page.space.kinds
+      .find((one) => one.kind === doable.kind)
+      ?.stages.find((stage) => stage.id === doable.to)?.label;
+    show({
+      doable: formOf(page, doable, only),
+      row,
+      today: page.today,
+      ...(about === undefined ? {} : { about }),
+      ...(stage === undefined ? {} : { stage }),
+      ...(became === undefined ? {} : { became }),
+      ...(currency === undefined ? {} : { currency }),
+    });
+  };
+}
 
 /** Only the way back differs between the dock and the stack. */
 export function enginePageActions(

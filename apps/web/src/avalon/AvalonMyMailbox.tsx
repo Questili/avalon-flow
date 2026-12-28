@@ -18,7 +18,7 @@ import type {
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
-import { MailIcon, PlusIcon } from "lucide-react";
+import { PlusIcon } from "lucide-react";
 import { useGT, useMessages } from "gt-react";
 import { useRef, useState } from "react";
 
@@ -28,7 +28,12 @@ import { connectionAtomRuntime } from "../connection/runtime";
 import { useAtomCommand } from "../state/use-atom-command";
 import { AvalonConfirm } from "./AvalonConfirm";
 import { avalonConnectionBrandKind } from "@t3tools/client-runtime/avalon/avalonConnectionBrand";
-import { AvalonConnectionIcon } from "./AvalonConnectionIcon";
+import {
+  avalonBrokenFirst,
+  avalonPersonalStatus,
+} from "@t3tools/client-runtime/avalon/avalonConnectionSegments";
+import { AvalonConnectionIcon, AvalonConnectionMark } from "./AvalonConnectionIcon";
+import { AvalonTeammateMenu } from "./AvalonTeammateMenu";
 import { openSignInWindow, SignInWaiting } from "./AvalonConnectionSignIn";
 import { avalonClient } from "./avalonClient";
 import { useAvalonMe } from "./useAvalonMe";
@@ -283,15 +288,20 @@ export function AvalonMyMailbox(
               />
             );
           })
-        : all.map((mailbox) => {
-            const brand = avalonConnectionBrandKind(mailbox.preset);
+        : avalonBrokenFirst(all).map((mailbox) => {
             const address = mailbox.account ?? m(COPY.title);
             const { preset } = mailbox;
             return (
               <AvalonSettingsRow
                 key={mailbox.connectionId}
                 stack
-                leading={brand === null ? undefined : <AvalonConnectionIcon service={brand} />}
+                leading={
+                  <AvalonConnectionMark
+                    service={mailbox.preset}
+                    label={address}
+                    dot={avalonPersonalStatus(mailbox).dot}
+                  />
+                }
                 title={address}
                 detail={m(COPY.yours)}
                 control={
@@ -457,7 +467,7 @@ export function AvalonPeopleMailboxes(
   const sending = useRef(false);
   const me = useAvalonMe(environmentId, orgId);
   // The viewer's own are under Your mailboxes already.
-  const teammates = props.mailboxes.filter((mailbox) => mailbox.personId !== me);
+  const teammates = avalonBrokenFirst(props.mailboxes.filter((mailbox) => mailbox.personId !== me));
   const here = (at: Target) => at.environmentId === environmentId && at.orgId === orgId;
   const disconnecting =
     asking !== null && here(asking)
@@ -490,38 +500,30 @@ export function AvalonPeopleMailboxes(
       problem={problem !== null && here(problem) ? problem.text : null}
     >
       {teammates.map((mailbox) => {
-        const brand = avalonConnectionBrandKind(mailbox.preset);
+        const name = names.get(mailbox.personId) ?? mailbox.account ?? m(COPY.title);
+        const { dot, problem: wrong } = avalonPersonalStatus(mailbox, m);
         return (
           <AvalonSettingsRow
             key={mailbox.connectionId}
-            stack
-            leading={
-              brand === null ? (
-                <MailIcon aria-hidden="true" className="size-4" />
-              ) : (
-                <AvalonConnectionIcon service={brand} />
-              )
-            }
-            title={names.get(mailbox.personId) ?? mailbox.account ?? m(COPY.title)}
+            leading={<AvalonConnectionMark service={mailbox.preset} label={name} dot={dot} />}
+            title={name}
             detail={mailbox.account ?? undefined}
             status={
-              mailbox.state === "needs_sign_in" || mailbox.needsSignInToSend === true ? (
-                <AvalonSettingsStatus tone="attention">
-                  {m(COPY.teammateNeedsSignIn)}
+              wrong === null ? null : (
+                <AvalonSettingsStatus tone={dot === "danger" ? "error" : "attention"}>
+                  {wrong}
                 </AvalonSettingsStatus>
-              ) : null
+              )
             }
             control={
-              <Button
-                size="xs"
-                variant="ghost"
+              <AvalonTeammateMenu
+                name={name}
+                action={m(COPY.disconnect)}
                 disabled={busy}
-                onClick={() =>
+                onAction={() =>
                   setAsking({ environmentId, orgId, connectionId: mailbox.connectionId })
                 }
-              >
-                {m(COPY.disconnect)}
-              </Button>
+              />
             }
           />
         );

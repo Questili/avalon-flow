@@ -175,7 +175,7 @@ describe("Files replacing Docs: the access review's harms", () => {
   );
 
   flowTest(
-    "H7. a folder holding docs doesn't move them to another client, project or Company",
+    "H7. only an authorized move refiles nested docs atomically and Undo confirms a wider audience",
     () =>
       Effect.gen(function* () {
         const { files } = yield* seedFlow;
@@ -189,6 +189,31 @@ describe("Files replacing Docs: the access review's harms", () => {
           DocItems.move(orgId, tap(people.member), [guides], yield* roleFolder("client:clients:1")),
         );
         assert.strictEqual(moved.reason, "invalid_state");
+        assert.strictEqual((yield* itemOf("D-1")).parentId, guides);
+        const sql = yield* SqlClient.SqlClient;
+        const party = Docs.docRow(orgId, { key: "D-1" }, AVALON_OWNER_LEVEL).pipe(
+          Effect.map((row) => row.partyId),
+        );
+        const client = yield* roleFolder("client:clients:1");
+        const move = DocItems.move(orgId, owner, [guides], client);
+        yield* sql`CREATE TRIGGER reject_folder BEFORE UPDATE OF parent_id ON avalon_files
+          WHEN OLD.name = 'Guides' BEGIN SELECT RAISE(ABORT, 'test rollback'); END`;
+        assert.isTrue((yield* Effect.exit(move))._tag === "Failure");
+        assert.isNull(yield* party);
+        yield* sql`DROP TRIGGER reject_folder`;
+        const done = yield* move;
+        if (done._tag !== "changed") return assert.fail("folder move");
+        assert.strictEqual(yield* party, "clients:1");
+        yield* files.syncDocs(orgId);
+        assert.strictEqual((yield* itemOf("D-1")).parentId, guides);
+        const ask = yield* DocItems.undo(orgId, owner, done.batchId);
+        if (ask._tag !== "wider") return assert.fail("expected widening confirmation");
+        assert.strictEqual(yield* party, "clients:1");
+        assert.strictEqual(
+          (yield* DocItems.undo(orgId, owner, done.batchId, ask.planId))._tag,
+          "changed",
+        );
+        assert.isNull(yield* party);
         assert.strictEqual((yield* itemOf("D-1")).parentId, guides);
       }),
   );

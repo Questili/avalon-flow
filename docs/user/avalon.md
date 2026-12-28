@@ -10,22 +10,22 @@ coding agent you set up then can't connect, add it again from Settings. On GitHu
 `avalon` label: `/kin` and the `kin` label no longer start work.
 
 A [Space](./avalon-spaces.md) holds what your company keeps track of, such as jobs, orders or bills.
-On your phone, tap **All Spaces** (the grid at the top of Notifications, behind the bell on Chats) to open any Space you can see, and
+On your phone, tap **All Spaces** (under **⋯** at the top of any tab, or hold the bottom bar) to open any Space you can see, and
 for owners those **Not live yet**. Pin up to three there to keep them in the bottom bar, after
-**Home**, **Chats** and **Files**. Until you choose, the bar has the two with the most waiting on you or the most of your own open work.
+**Chats** and **Files**, which you can take off too. Until you choose, the bar has the two with the most waiting on you or the most of your own open work.
 
 To search on your phone, pull down at the top of Chats and type. It finds conversations; tap
 **Search everywhere** under them to look in every Space, doc and chat you can open. In Files, open
 **Recent files** for the latest updates across folders.
 
-On the web and desktop, **Home**, **Search** and **Files** sit at the top of the sidebar. Under
+On the web and desktop, **Notifications** (the bell), **Search** and **Files** sit at the top of the sidebar. Under
 **Spaces** come the Spaces you can open. Move one up or down, or hide it for yourself, from its
 **…** menu; the **…** beside **Spaces** puts your order back. **Scheduled** sits below them. In a
 narrow window, the menu at the top left opens the sidebar. The **+** beside Spaces opens your chat
 with your Chief of staff, where you can ask for a new Space. Owners also see **Not live yet** for
 Spaces being built, and **Archived** for Spaces put away.
-**Settings** is the gear at the bottom left on the web and the desktop app, and the gear on Chats on
-the phone and in a narrow window. It opens over whatever you're looking at; close it to carry on
+**Settings** is the gear at the bottom left on the web and the desktop app, at the top of any tab on
+the phone, and on Chats in a narrow window. It opens over whatever you're looking at; close it to carry on
 where you were. What you see in each depends on your place in the team; see
 [Who sees and does what](#who-sees-and-does-what).
 
@@ -87,7 +87,7 @@ Devices & sign-in**; on the phone, **Settings → Advanced → This phone → Yo
 Avalon Flow shows a link and a QR code that work once, for 10 minutes; the host’s pairing link works once, for
 a few minutes. Scan the QR code with the new phone, then choose **Open in the app** or
 **Continue in the browser**; or open the link in the new browser. Each time a device is linked,
-Avalon Flow tells you on Home, and your phones with notifications on get an alert, when phone
+Avalon Flow tells you in **Notifications**, and your phones with notifications on get an alert, when phone
 alerts are set up for your team's Avalon Flow. If no notice
 reaches you, check **Your devices** for any you didn't add.
 
@@ -148,10 +148,10 @@ desktop app it alerts you while Avalon Flow is open in a window you aren't looki
 the phone's own notification settings. On Android those list Avalon Flow's kinds apart (Messages, Questions
 and decisions, Check-ins, Devices and security, Quiet hours), so you can silence one and keep the rest.
 
-**Home** has two parts. First what needs you: an agent's question, a record waiting for your step,
+**Notifications**, the bell, has two parts. First what needs you: an agent's question, a record waiting for your step,
 an approval. You can answer there. Under it is what Avalon Flow told you: something given to you, a
-new device. Tap a line to open what it is about. The number on Home counts what needs you; a dot
-means there is only news. Opening Home marks the news read, and what needs you stays until it is
+new device. Tap a line to open what it is about. The number on it counts what needs you; a dot
+means there is only news. Opening it marks the news read, and what needs you stays until it is
 done. Chats hold only what people and agents say, and the cards you act on.
 
 Opening a chat clears its unread dot and takes its notifications away. A **New** line marks where
@@ -167,7 +167,7 @@ Choose **New**, then **Add teammate**, and give their name. Avalon Flow makes a 
 doesn't send it for you and won't show it again. When your team's Avalon Flow has a public address,
 the link always uses it. Otherwise make the link from the address your team uses to reach Avalon
 Flow, not from `localhost`, or it won't open on anyone else's device. Choose **More** before making
-the link to set what they can see. Once they join, Home tells you: tap it to choose the Spaces they
+the link to set what they can see. Once they join, Notifications tells you: tap it to choose the Spaces they
 can open.
 
 Everyone joins as a **Teammate**. Under **Settings → Team**, open their name to choose
@@ -457,8 +457,8 @@ records no money, and agents say so.
 
 Send photos or PDFs of bills to the agent that reads them (Finance, where the company has one), and
 ask it to add them. It reads each one in the background, and a card in your chat counts as it goes.
-Owners can open **Review** on that card. Whoever added the bills also finds them on
-**Home** until each one is settled. A bill read cleanly waits there for **Keep all**. One that
+Owners can open **Review** on that card. Whoever added the bills also finds them in
+**Notifications** until each one is settled. A bill read cleanly waits there for **Keep all**. One that
 looks like a bill already kept, that Avalon Flow couldn't read, or whose amount or date needs a
 check, waits for you: **Fix and keep** opens it with what was read filled in, and **Add anyway**
 keeps a look-alike. A field Avalon Flow couldn't read stays empty rather than guessed. A kept bill
@@ -545,7 +545,7 @@ Your own mailbox (below) gets the same hourly summary in your own direct chat wi
 staff, for you alone: no one else, no group and no company summary sees it. Nothing is read from it
 while it's paused or signed out, or once you leave the company.
 
-Anyone can also connect their own mail under **Settings → Connections → Your mailboxes**, one
+Anyone can also connect their own mail under **Settings → Connections → Your own mail** (owners: on its **Mine** tab), one
 account or several (**Connect another mailbox**). Their calendars' events show beside your
 coming-up dates, to you alone. Any agent reads them, attachments included, when working for that
 person alone: when they ask in their own direct chat with it (or with another agent that passes the
@@ -555,7 +555,7 @@ them for the company; only you can have it read a sender for
 [what you paid yourself](./avalon-spaces.md#what-you-paid-yourself). Only they confirm what goes
 from them. An owner can move a company mailbox to their own account without signing in again.
 Open the account and choose **Make this my own mailbox**. To share your own mailbox instead,
-choose **Make this the company's mailbox** under **Your mailboxes**. From then on Avalon Flow watches it, or stops
+choose **Make this the company's mailbox** there. From then on Avalon Flow watches it, or stops
 watching it, for the company; notes, tasks and drafts it already made from that mail stay.
 Anything an agent would pass on from someone's own mailbox to anyone else (a teammate, a group, a
 shared chat) waits on one **Send** card in that person's own chat, showing the exact words and where
@@ -572,7 +572,7 @@ Outlook needs the `Mail.ReadWrite` permission alongside sending and calendar wri
 Avalon Flow can send mail with attachments through a draft. If an older sign-in lacks write
 permissions (or its sign-in has lapsed), Avalon Flow pauses mail sends and calendar changes and
 keeps the card open without sending until the account is signed in again under
-**Settings → Connections** (or **Settings → Connections → Your mailboxes** for a personal mailbox).
+**Settings → Connections** (or **Settings → Connections → Your own mail** for a personal mailbox).
 
 The card shows exactly what will be sent, from which account, to whom. One **Send** sends it
 once; **No** drops it. Only an owner can choose. To fix a mail's words yourself,
@@ -633,10 +633,10 @@ charts reload under the new rule.
 ### GitHub
 
 GitHub connects as your own login on the computer your team's Avalon Flow runs on, from the phone or the web: **Settings →
-Connections → GitHub → Connect**, then **Get a code**. Tap **Open GitHub**, enter the code, and tap
+Connections → GitHub → Connect**. It opens on a code: tap **Copy code and open GitHub**, paste it, and tap
 **Authorize** (grant your organizations if GitHub asks). Avalon Flow then shows who it is connected as and
 which organizations it reaches. Git and T3 Code on that computer act as you from then on. If you'd
-rather not use a code, paste a classic token with `repo`, `read:org` and `workflow` instead.
+rather not use a code, open **Other ways** and paste a classic token with `repo`, `read:org` and `workflow`.
 
 One account is connected at a time; to switch, **Disconnect** and connect again. Disconnect signs
 out the computer Avalon Flow runs on; to end it on GitHub too, revoke GitHub CLI under GitHub's Settings →
@@ -661,19 +661,18 @@ in a shell that can also read those tokens. To be sure the App changes no defaul
 the branches from Avalon Flow, as below.
 
 **Settings → Connections → GitHub** says how many watched repos have a default branch Avalon Flow's App
-isn't kept out of, and each repo in the watched list says whether its branch is unprotected (and
-whether the App is on that repo to change it), needs a review first, protected by Avalon Flow, protected by
-your own rules, not checked yet, or why Avalon Flow can't tell. A required review alone doesn't count as
-protection: once someone approves, the App can merge, so those repos still offer **Protect**. Your
+isn't kept out of, and each repo in the watched list has a shield: green when its branch is protected, amber when it isn't, grey when Avalon Flow
+can't tell. Hover over the shield, or tap it on the phone, for the details. A required review alone doesn't count as
+protection: once someone approves, the App can merge, so those shields stay amber. Your
 own rules count only when they restrict updates and their bypass list can't include the App (Avalon Flow
 can't tell whether a write or maintain role, or a team, covers an App, so those don't count).
 GitHub offers no protection on a private repo on its free plan, and only a repo's admins can see or
-set it. Protecting a repo the App isn't on yet covers the day you add it. **Protect** on a repo,
-or **Protect all**, adds one ruleset on GitHub with your login: only the repo's admins (and an
+set it. Protecting a repo the App isn't on yet covers the day you add it. Click a repo's amber shield, or
+**Protect all**, to add one ruleset on GitHub with your login: only the repo's admins (and an
 organization's owners) may update, delete or force-push the default branch. You keep merging your
 own pull requests and pushing as before; the App can't change the branch by any route, and no review
 is required, so you can't lock yourself out. Avalon Flow checks again with each repo refresh, every few
-hours. **Remove Avalon Flow's protection** deletes only the ruleset Avalon Flow made; protection you set up yourself
+hours. Click a green shield to remove Avalon Flow's protection: it deletes only the ruleset Avalon Flow made; protection you set up yourself
 is never Avalon Flow's to change. It guards against the App only: when an agent works as you, Avalon Flow's guard on
 its `gh` and `git` is what stands.
 
@@ -687,8 +686,8 @@ App set up on the computer Avalon Flow runs on instead is changed there; your ho
 watched repos, saying whether the App is on all its repositories, only some, or none. To cover
 everything, tap the row's button: it opens the exact GitHub page, where you choose **All
 repositories** and save; repos you make later are covered too, and the row updates within a minute.
-To keep the App to some repos instead, choose **Only select repositories** there; then **Choose
-repos** on the row lets you switch it on or off per repo, or add or remove all watched repos at
+To keep the App to some repos instead, choose **Only select repositories** there; then
+open the row (**Choose repos** on the phone) to switch it on or off per repo, or add or remove all watched repos at
 once, from Avalon Flow, with your GitHub login (GitHub asks for admin on each repo; if it refuses, Avalon Flow says
 why and links to the page). Each repo in the watched list says whether agents work there as the App
 or as you. Only an organization's owners can put the App on it; if you aren't one, GitHub sends
@@ -735,8 +734,8 @@ first comment. Both always apply on someone else's repo and on any thread with a
 
 Avalon Flow watches every repo yours or your organizations' unless you say "leave acme/site alone" in chat.
 **Settings → Connections → GitHub** shows how many repos it watches, when it last checked and how
-much it handled today; **Show repos** lists them with a switch each, and **Watch every repo** undoes
-the switches. Forks are watched too, for their own pull requests and issues. If a check fails, the
+much it handled today; **Show repos** lists them, one row each: the eye turns watching on or off, the speech bubble turns replies to new issues on
+or off, and **Watch every repo** turns them all back on. Forks are watched too, for their own pull requests and issues. If a check fails, the
 row says why and how to fix it.
 
 To try pull requests in a browser on Ubuntu 23.10 or later, run `t3 browser setup` once as root.
@@ -773,7 +772,7 @@ instead: on a working morning with something new about their clients, a chat mes
 what needs them, their clients and what's coming up. Someone who may see Money also gets those
 Money lines on it, for what they may see, every morning until settled. It comes at the start of their working hours,
 or 08:00 on weekdays if they set none, with what is true at that minute; whatever stays open is also
-on **Home**. They change its time and days, or turn it off, under **Your check-ins** in **Settings → Notifications**. A change counts from the next time its time comes, so a message already sent today, or a
+in **Notifications**. They change its time and days, or turn it off, under **Your check-ins** in **Settings → Notifications**. A change counts from the next time its time comes, so a message already sent today, or a
 time already past, starts tomorrow.
 
 On your phone, open **Settings → Scheduled** and tap a check-in to change its time,

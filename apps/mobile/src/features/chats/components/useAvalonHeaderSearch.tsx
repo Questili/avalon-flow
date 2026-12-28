@@ -59,10 +59,6 @@ export function useAvalonHeaderSearch(
     };
   }, [installed, navigation]);
   const change = (text: string) => {
-    if (!text) {
-      setOpen(false);
-      ref.current?.setActive(false);
-    }
     search?.onChangeText(text);
   };
   return {

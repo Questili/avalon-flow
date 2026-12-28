@@ -13,6 +13,8 @@ const host = vi.hoisted(() => ({
   allows: [] as Array<Record<string, unknown>>,
   watches: [] as Array<Record<string, unknown>>,
   guards: [] as Array<Record<string, unknown>>,
+  // GitHub is connected, and this many watched repos have an open main branch.
+  open: null as number | null,
   // The repo GitHub refuses to protect, or to change new-issue replies on.
   failing: null as string | null,
 }));
@@ -31,7 +33,10 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
   const refused = Atom.make(false);
   const status = () => ({
     orgId: "org-1",
-    account: null,
+    account: host.open === null ? null : { login: "invented", orgs: [], scopes: [], problem: null },
+    ...(host.open === null
+      ? {}
+      : { watch: { repos: 2, open: host.open, checkedAt: null, handledToday: 0, problem: null } }),
     signIn: host.signIn === null ? null : { ...host.signIn, expiresAt: 0 },
     failed: null,
   });
@@ -124,6 +129,7 @@ import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import {
   AvalonGitHubConnect,
   AvalonGitHubInstantLine,
+  AvalonGitHubPage,
   AvalonGitHubReposPage,
 } from "./AvalonGitHubConnect";
 
@@ -144,90 +150,134 @@ const screen = () => (
 );
 
 describe("connecting GitHub", () => {
-  it("starts the sign-in once, shows its code, and opens GitHub's page at the host's address", async () => {
+  it("opens on a code it asked for once, and one button copies it and opens GitHub", async () => {
     setup(null);
     await using _screen = await render(screen());
     using opened = vi.spyOn(window, "open").mockReturnValue(null);
+    using copied = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
 
     await userEvent.click(page.getByRole("button", { name: "Connect" }));
-    await userEvent.dblClick(page.getByRole("button", { name: "Get a code" }));
     await expect.element(page.getByLabelText("Code W X Y Z - 1 2 3 4")).toBeVisible();
     expect(host.starts).toEqual([{ orgId: target.orgId }]);
 
-    await userEvent.click(page.getByRole("button", { name: "Open GitHub" }));
-    expect(opened).toHaveBeenCalledWith(
-      "https://github.invented/login/device",
-      "_blank",
-      "noopener,noreferrer",
+    await userEvent.click(page.getByRole("button", { name: "Copy code and open GitHub" }));
+    await vi.waitFor(() =>
+      expect(opened).toHaveBeenCalledWith(
+        "https://github.invented/login/device",
+        "_blank",
+        "noopener,noreferrer",
+      ),
     );
+    expect(copied).toHaveBeenCalledWith("WXYZ-1234");
   });
 
-  it("shows the host's refusal and keeps the token as pasted", async () => {
+  it("stays on the code when it can't be copied, and still opens GitHub when asked", async () => {
+    setup(null);
+    await using _screen = await render(screen());
+    using opened = vi.spyOn(window, "open").mockReturnValue(null);
+    using _copied = vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("no"));
+    using _legacy = vi.spyOn(document, "execCommand").mockReturnValue(false);
+
+    await userEvent.click(page.getByRole("button", { name: "Connect" }));
+    await userEvent.click(page.getByRole("button", { name: "Copy code and open GitHub" }));
+    await expect.element(page.getByText(/Couldn't copy the code/)).toBeVisible();
+    await expect.element(page.getByLabelText("Code W X Y Z - 1 2 3 4")).toBeVisible();
+    expect(opened).not.toHaveBeenCalled();
+
+    await userEvent.click(page.getByRole("button", { name: "Open GitHub without copying" }));
+    expect(opened).toHaveBeenCalledOnce();
+  });
+
+  it("shows the host's refusal, offers another code, and keeps the token as pasted", async () => {
     setup("Only the owner can connect GitHub here.");
     await using _screen = await render(screen());
 
     await userEvent.click(page.getByRole("button", { name: "Connect" }));
-    await userEvent.click(page.getByRole("button", { name: "Use a token instead" }));
+    await expect.element(page.getByText("Only the owner can connect GitHub here.")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Get a new code" })).toBeEnabled();
+
+    await userEvent.click(page.getByRole("button", { name: "Other ways" }));
     const token = page.getByLabelText("Personal access token (classic)");
     await userEvent.type(token, "ghp_invented0000");
     await userEvent.click(page.getByRole("button", { name: "Connect with token" }));
-
-    await expect.element(page.getByText("Only the owner can connect GitHub here.")).toBeVisible();
+    await vi.waitFor(() => expect(host.starts).toHaveLength(2));
     await expect.element(token).toHaveValue("ghp_invented0000");
-    const sent = host.starts[0]?.token;
+    const sent = host.starts[1]?.token;
     expect(Redacted.isRedacted(sent)).toBe(true);
     expect(Redacted.value(sent as Redacted.Redacted<string>)).toBe("ghp_invented0000");
   });
 });
 
 describe("the repos Avalon watches", () => {
-  it("gives each repo one switch, with protecting its branch in the repo's own dialog", async () => {
+  const list = () => (
+    <AppAtomRegistryProvider>
+      <AvalonGitHubReposPage {...target} account={null} />
+    </AppAtomRegistryProvider>
+  );
+  const mark = (name: string | RegExp) => page.getByRole("button", { name });
+  const protect = async (repo: string) => {
+    await userEvent.click(mark(new RegExp(`^${repo}: main unprotected`)));
+    await userEvent.click(
+      page.getByRole("alertdialog").getByRole("button", { name: "Protect", exact: true }),
+    );
+  };
+
+  it("gives each repo one row of marks, and asks before it protects a branch", async () => {
     setup(null);
     host.watches = [];
     host.guards = [];
-    await using _screen = await render(
-      <AppAtomRegistryProvider>
-        <AvalonGitHubReposPage {...target} account={null} />
-      </AppAtomRegistryProvider>,
+    await using _screen = await render(list());
+    await expect.element(mark("Watch ambermill/site")).toHaveAttribute("aria-pressed", "true");
+    // Nothing more to change on a repo nobody watches.
+    expect(mark(/ambermill\/notes/).elements()).toHaveLength(1);
+    await userEvent.click(mark("Watch ambermill/notes"));
+    await vi.waitFor(() =>
+      expect(host.watches).toEqual([{ orgId: "org-1", repo: "ambermill/notes", watched: true }]),
     );
-    await expect.element(page.getByRole("switch", { name: "Watch ambermill/site" })).toBeChecked();
-    expect(page.getByRole("button", { name: "Protect" }).query()).toBeNull();
-    // Nothing more to change on a repo nobody watches, so its row opens nothing.
-    expect(page.getByRole("button", { name: /ambermill\/notes/ }).query()).toBeNull();
-    await userEvent.click(page.getByRole("switch", { name: "Watch ambermill/notes" }));
-    await vi.waitFor(() => expect(host.watches).toHaveLength(1));
 
-    await userEvent.click(page.getByRole("button", { name: /ambermill\/site/ }));
-    const dialog = page.getByRole("dialog", { name: "ambermill/site" });
-    await userEvent.click(dialog.getByRole("button", { name: "Protect" }));
+    await userEvent.click(mark(/^ambermill\/site: main unprotected/));
+    expect(host.guards).toEqual([]);
+    await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }));
+    await protect("ambermill/site");
     await vi.waitFor(() => expect(host.guards).toHaveLength(1));
-    expect(host.guards[0]).toMatchObject({ orgId: "org-1", repos: ["ambermill/site"] });
+    expect(host.guards[0]).toMatchObject({ orgId: "org-1", repos: ["ambermill/site"], on: true });
   });
 
-  it("says what failed on a repo in that repo's dialog only", async () => {
+  it("Protect all names each repo it would change, and changes none until confirmed", async () => {
+    setup(null);
+    host.guards = [];
+    host.open = 2;
+    try {
+      await using _screen = await render(
+        <AppAtomRegistryProvider>
+          <AvalonGitHubPage {...target} onOpenRepos={() => {}} />
+        </AppAtomRegistryProvider>,
+      );
+      await userEvent.click(mark("Protect all"));
+      const ask = page.getByRole("alertdialog");
+      await expect.element(ask.getByText("Protect 2 watched repos?")).toBeVisible();
+      await expect.element(ask.getByText("ambermill/shop")).toBeVisible();
+      expect(host.guards).toEqual([]);
+      await userEvent.click(ask.getByRole("button", { name: "Protect all" }));
+      await vi.waitFor(() => expect(host.guards).toHaveLength(1));
+      expect(host.guards[0]).toMatchObject({
+        repos: ["ambermill/site", "ambermill/shop"],
+        on: true,
+      });
+    } finally {
+      host.open = null;
+    }
+  });
+
+  it("says what failed on a repo under that repo only", async () => {
     setup(null);
     host.failing = "ambermill/shop";
-    await using _screen = await render(
-      <AppAtomRegistryProvider>
-        <AvalonGitHubReposPage {...target} account={null} />
-      </AppAtomRegistryProvider>,
-    );
-    await userEvent.click(page.getByRole("button", { name: /ambermill\/shop/ }));
-    const shop = page.getByRole("dialog", { name: "ambermill/shop" });
-    await userEvent.click(shop.getByRole("button", { name: "Protect" }));
-    await userEvent.click(shop.getByRole("switch"));
-    await expect.element(shop.getByText(/Protection refused/)).toBeVisible();
-    await expect.element(shop.getByText(/Replies refused/)).toBeVisible();
-    // The list behind the dialog says neither.
+    await using _screen = await render(list());
+    await protect("ambermill/shop");
+    await userEvent.click(mark("Reply to new issues on ambermill/shop"));
+    await expect.element(page.getByText(/Protection refused/)).toBeVisible();
+    await expect.element(page.getByText(/Replies refused/)).toBeVisible();
     expect(document.body.textContent.match(/(Protection|Replies) refused/g)).toHaveLength(2);
-
-    await userEvent.click(shop.getByRole("button", { name: "Done" }));
-    await expect.element(shop).not.toBeInTheDocument();
-    await userEvent.click(page.getByRole("button", { name: /ambermill\/site/ }));
-    const site = page.getByRole("dialog", { name: "ambermill/site" });
-    await expect.element(site.getByRole("button", { name: "Protect" })).toBeVisible();
-    expect(site.getByText(/refused/).query()).toBeNull();
-    await expect.element(page.getByText(/refused/)).not.toBeInTheDocument();
     host.failing = null;
   });
 });

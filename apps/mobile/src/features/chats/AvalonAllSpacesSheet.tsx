@@ -70,6 +70,9 @@ export function AvalonAllSpacesScreen({ route }: StaticScreenProps<AvalonAllSpac
   );
 }
 
+/** What the bar can hold besides single Spaces. */
+const OWN_PLACES = ["chats", "files", "spaces"] as const;
+
 function AvalonAllSpaces({ target }: { readonly target: AvalonWorkTarget }) {
   const navigation = useNavigation();
   const gt = useGT();
@@ -116,7 +119,6 @@ function AvalonAllSpaces({ target }: { readonly target: AvalonWorkTarget }) {
       card,
       avalonIsHome: readAvalonIsHome(),
       homeScope: readAvalonHomeScope(),
-      mayStart,
     });
     switch (action.kind) {
       case "homeTab":
@@ -134,9 +136,6 @@ function AvalonAllSpaces({ target }: { readonly target: AvalonWorkTarget }) {
       case "chats":
         leaveTo(() => navigation.navigate("AvalonCompanyChats", { ...action.target }));
         return;
-      case "newSpace":
-        leaveTo(() => navigation.navigate("AvalonEngineNew", { ...action.target }));
-        return;
       case "stay":
         return;
     }
@@ -144,8 +143,16 @@ function AvalonAllSpaces({ target }: { readonly target: AvalonWorkTarget }) {
 
   const describe = useAvalonPlaceDescription();
 
-  const togglePin = (pin: AvalonPhonePin) => {
-    if (dock.apply({ kind: "toggle", pin }).kind === "full") setReplaceTarget(pin);
+  const togglePin = (tab: AvalonPhoneDockTab) => {
+    if (dock.apply({ kind: "toggle", tab }).kind === "full" && isAvalonPhonePin(tab))
+      setReplaceTarget(tab);
+  };
+
+  const offBar = OWN_PLACES.filter((tab) => !dock.tabs.includes(tab));
+  const openOffBar = (tab: (typeof OWN_PLACES)[number]) => {
+    if (tab === "spaces") togglePin(tab);
+    else if (tab === "chats") leaveTo(() => navigation.navigate("AvalonCompanyChats", target));
+    else leaveTo(() => navigation.navigate("AvalonFiles", target));
   };
 
   return (
@@ -191,7 +198,6 @@ function AvalonAllSpaces({ target }: { readonly target: AvalonWorkTarget }) {
                       card,
                       avalonIsHome: readAvalonIsHome(),
                       homeScope: readAvalonHomeScope(),
-                      mayStart,
                     });
                     const rowBody = (
                       <ListRowLayout
@@ -221,7 +227,7 @@ function AvalonAllSpaces({ target }: { readonly target: AvalonWorkTarget }) {
                             {rowBody}
                           </RowPressable>
                         )}
-                        {!isAvalonPhonePin(tab) ? null : (
+                        {dock.tabs.length === 1 ? null : (
                           <IconButton
                             icon="pin.slash"
                             tintColorClassName="accent-icon-muted"
@@ -236,32 +242,38 @@ function AvalonAllSpaces({ target }: { readonly target: AvalonWorkTarget }) {
                 />
               </ListSection>
 
-              {dock.tabs.includes("spaces") ? null : (
+              {offBar.length === 0 ? null : (
                 <ListSection>
-                  <View className="flex-row items-center bg-grouped-card">
-                    <RowPressable
-                      accessibilityRole="button"
-                      accessibilityLabel={gt`Pin ${{ space: titleOf("spaces") }} to bar`}
-                      onPress={() => togglePin("spaces")}
-                      android_ripple={{ color: rippleStyle.backgroundColor }}
-                      unstable_pressDelay={Platform.OS === "android" ? 50 : undefined}
-                      className="min-w-0 flex-1 bg-grouped-card"
-                    >
-                      <ListRowLayout
-                        icon={avalonPhoneDockSymbol("spaces")}
-                        label={titleOf("spaces")}
-                        description={gt`All of them in one tab`}
-                      />
-                    </RowPressable>
-                    <View className="pr-1">
-                      <IconButton
-                        icon="pin"
-                        tintColorClassName="accent-icon-muted"
-                        accessibilityLabel={gt`Pin ${{ space: titleOf("spaces") }} to bar`}
-                        onPress={() => togglePin("spaces")}
-                      />
+                  {offBar.map((tab) => (
+                    <View key={tab} className="flex-row items-center bg-grouped-card">
+                      <RowPressable
+                        accessibilityRole="button"
+                        accessibilityLabel={
+                          tab === "spaces"
+                            ? gt`Pin ${{ space: titleOf(tab) }} to bar`
+                            : titleOf(tab)
+                        }
+                        onPress={() => openOffBar(tab)}
+                        android_ripple={{ color: rippleStyle.backgroundColor }}
+                        unstable_pressDelay={Platform.OS === "android" ? 50 : undefined}
+                        className="min-w-0 flex-1 bg-grouped-card"
+                      >
+                        <ListRowLayout
+                          icon={avalonPhoneDockSymbol(tab)}
+                          label={titleOf(tab)}
+                          {...(tab === "spaces" ? { description: gt`All of them in one tab` } : {})}
+                        />
+                      </RowPressable>
+                      <View className="pr-1">
+                        <IconButton
+                          icon="pin"
+                          tintColorClassName="accent-icon-muted"
+                          accessibilityLabel={gt`Pin ${{ space: titleOf(tab) }} to bar`}
+                          onPress={() => togglePin(tab)}
+                        />
+                      </View>
                     </View>
-                  </View>
+                  ))}
                 </ListSection>
               )}
             </>

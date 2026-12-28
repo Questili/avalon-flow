@@ -2,7 +2,14 @@ import type { AvalonComputerNotice } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
-import { avalonHostFailed } from "@t3tools/client-runtime/avalon/avalonHostCare";
+import {
+  avalonHostFailed,
+  type AvalonHostSpaceView,
+} from "@t3tools/client-runtime/avalon/avalonHostCare";
+import {
+  avalonHostTiles,
+  type AvalonHostTile,
+} from "@t3tools/client-runtime/avalon/avalonHostTiles";
 import {
   AVALON_HOST_STATUS_COPY as COPY,
   avalonHostStatusControlLabel,
@@ -21,6 +28,7 @@ import { useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
+import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ListActionRow } from "../../components/ui/ListActionRow";
@@ -28,6 +36,7 @@ import { ListSection } from "../../components/ui/ListSection";
 import { cn } from "../../lib/cn";
 import { useNowMinuteMs } from "../../lib/clock";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { AvalonDot, type AvalonDotTone } from "./components/AvalonMarks";
 import { avalonClient, refreshAvalonHost } from "./state/avalonClient";
 import { useAvalonHostAt } from "./state/useAvalonHost";
 import type { AvalonWorkTarget } from "./state/useAvalonWork";
@@ -48,8 +57,10 @@ export function AvalonHostStatus(props: {
   readonly target: AvalonWorkTarget;
   readonly notices?: ReadonlyArray<AvalonComputerNotice>;
   readonly can: AvalonHostStatusAbilities | null;
-  /** The page's own Space section already says the disk is low or full. */
-  readonly spaceShown?: boolean;
+  /** What a trouble's card on the screen already offers, so its row here says it without a button. */
+  readonly offered?: ReadonlySet<AvalonHostStatusControl>;
+  /** The screen's own read of the disk, which its Space section draws. */
+  readonly space?: AvalonHostSpaceView | null;
   readonly taps: Readonly<Record<ScreenControl, AvalonHostScreenTap>> | null;
 }) {
   const { environmentId, orgId } = props.target;
@@ -90,6 +101,7 @@ export function AvalonHostStatus(props: {
   };
 
   const control = (row: AvalonHostStatusRowView) => {
+    if (row.control !== null && props.offered?.has(row.control)) return null;
     switch (row.control) {
       case null:
         return null;
@@ -139,6 +151,9 @@ export function AvalonHostStatus(props: {
     return tap?.line == null ? null : { line: tap.line, failed: tap.failed };
   };
 
+  // The Space section says a low or full disk itself, so Status has no second row for it.
+  const space = props.space ?? null;
+  const spaceShown = space !== null && space.level !== "ok";
   const rows = Option.getOrNull(AsyncResult.value(result));
   const body = (() => {
     if (rows === null) {
@@ -159,53 +174,63 @@ export function AvalonHostStatus(props: {
         </View>
       );
     }
-    const view = avalonHostStatusView(rows, now, props.can, m, props.spaceShown);
+    const view = avalonHostStatusView(rows, now, props.can, m, spaceShown);
+    const tiles = avalonHostTiles(rows, space, m);
     if (view.fine === null && view.rows.length === 0) return <Quiet text={m(COPY.empty)} />;
     return (
       <>
-        {view.rows.map((row, index) => (
-          <View
-            key={row.area}
-            className={cn("gap-1 px-4 py-3", index > 0 && "border-t border-border-subtle")}
-          >
-            <View accessible accessibilityLabel={row.accessibilityLabel} className="gap-1.5">
-              <View className="flex-row items-baseline justify-between gap-2">
-                <Text textRole="body" className="shrink font-t3-medium text-foreground">
-                  {row.title}
+        {tiles.length === 0 ? null : <Tiles tiles={tiles} />}
+        {view.rows.map((row, index) => {
+          const button = control(row);
+          return (
+            <View
+              key={row.area}
+              className={cn(
+                "gap-1 px-4 py-3",
+                (index > 0 || tiles.length > 0) && "border-t border-border-subtle",
+              )}
+            >
+              <View accessible accessibilityLabel={row.accessibilityLabel} className="gap-1.5">
+                <View className="flex-row items-baseline justify-between gap-2">
+                  <Text textRole="body" className="shrink font-t3-medium text-foreground">
+                    {row.title}
+                  </Text>
+                  <Text
+                    textRole="caption"
+                    className={cn(
+                      "shrink-0 font-t3-medium",
+                      row.state === "failing"
+                        ? "text-danger-foreground"
+                        : "text-warning-foreground",
+                    )}
+                  >
+                    {row.stateLabel}
+                  </Text>
+                </View>
+                <Text textRole="body" className="text-foreground">
+                  {row.sentence}
                 </Text>
-                <Text
-                  textRole="caption"
-                  className={cn(
-                    "shrink-0 font-t3-medium",
-                    row.state === "failing" ? "text-danger-foreground" : "text-warning-foreground",
-                  )}
-                >
-                  {row.stateLabel}
+                {row.action === null ? null : (
+                  <Text className="text-sm text-foreground-muted">{row.action}</Text>
+                )}
+                {row.control === "mark_handled" && ownerLevel ? (
+                  <Text className="text-sm text-foreground-muted">{m(COPY.markHandledHint)}</Text>
+                ) : null}
+                <Text textRole="caption" className="text-foreground-muted">
+                  {row.when}
                 </Text>
               </View>
-              <Text textRole="body" className="text-foreground">
-                {row.sentence}
-              </Text>
-              {row.action === null ? null : (
-                <Text className="text-sm text-foreground-muted">{row.action}</Text>
-              )}
-              {row.control === "mark_handled" && ownerLevel ? (
-                <Text className="text-sm text-foreground-muted">{m(COPY.markHandledHint)}</Text>
-              ) : null}
-              <Text textRole="caption" className="text-foreground-muted">
-                {row.when}
-              </Text>
+              {lineFor(row) === null ? null : <DoneLine done={lineFor(row)!} />}
+              {button === null ? null : <View className="pt-2">{button}</View>}
             </View>
-            {lineFor(row) === null ? null : <DoneLine done={lineFor(row)!} />}
-            {row.control === null ? null : <View className="pt-2">{control(row)}</View>}
-          </View>
-        ))}
+          );
+        })}
         {view.fine === null ? null : (
           <View
-            className={cn("px-4 py-3", view.rows.length > 0 && "border-t border-border-subtle")}
+            className={cn("px-4 pb-3", tiles.length === 0 && "pt-3")}
             accessibilityLiveRegion="polite"
           >
-            <Text textRole="body" className="text-foreground">
+            <Text textRole="caption" className="text-foreground-muted">
               {view.fine}
             </Text>
           </View>
@@ -270,6 +295,52 @@ export function AvalonHostStatus(props: {
         </ListSection>
       )}
     </>
+  );
+}
+
+const TILE_ICONS: Record<AvalonHostTile["area"], AppSymbolName> = {
+  disk_space: "internaldrive",
+  backup: "archivebox",
+  provider_plan: "person.crop.circle",
+  agents: "robot",
+  connections: "cable.connector",
+};
+const TILE_TONES: Record<AvalonHostTile["state"], AvalonDotTone> = {
+  ok: "ok",
+  needs_attention: "warning",
+  failing: "danger",
+};
+
+function Tiles(props: { readonly tiles: ReadonlyArray<AvalonHostTile> }) {
+  return (
+    <View className="flex-row flex-wrap gap-2 p-3">
+      {props.tiles.map((tile) => (
+        <View
+          key={tile.area}
+          accessible
+          accessibilityLabel={`${tile.title}, ${tile.word}`}
+          className="min-w-[96px] flex-1 basis-[30%] gap-2 rounded-2xl bg-subtle px-3 py-2.5"
+        >
+          <View className="flex-row items-center justify-between">
+            <SymbolView
+              name={TILE_ICONS[tile.area]}
+              size={18}
+              tintColorClassName="accent-icon-muted"
+              type="monochrome"
+            />
+            <AvalonDot tone={TILE_TONES[tile.state]} />
+          </View>
+          <View>
+            <Text numberOfLines={1} textRole="footnote" className="font-t3-medium text-foreground">
+              {tile.title}
+            </Text>
+            <Text textRole="caption" className="text-foreground-muted">
+              {tile.word}
+            </Text>
+          </View>
+        </View>
+      ))}
+    </View>
   );
 }
 

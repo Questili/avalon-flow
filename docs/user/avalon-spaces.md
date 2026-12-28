@@ -6,7 +6,7 @@ access. **Chats** and **Files** stay built in, and everything else your company 
 
 ## Add a ready-made Space
 
-An owner chooses **New Space** in the **+** menu, on the web or the phone. A new company's Home shows the
+An owner chooses **New Space** in the **+** menu, on the web or the phone. A new company's first page shows the
 same list. **Add** puts a Space to use at once; tap its name first to see it with an invented company's
 records. Choose who can open it, or leave it for owners only.
 
@@ -58,7 +58,7 @@ as it is.
 ## Use a Space
 
 Live Spaces appear under **Spaces** (or **More spaces**) in the web sidebar and command palette, and
-under **All Spaces → More Spaces** on a phone (the grid at the top of Notifications, behind the bell on Chats).
+under **All Spaces → More Spaces** on a phone (under **⋯** at the top of any tab).
 
 Each Space shows up to three totals, then its lists and charts. **⋯** → **All totals** shows the rest,
 when there are more. In a Space with parts inside it, each list shows its first rows: open its name to
@@ -131,7 +131,8 @@ a phone).
 Until you choose, the bottom bar starts with the two Spaces that have the most waiting on you, then
 those that hold the most of your own open work. Your own choice always wins: pin up to three from
 **All Spaces** on a phone, or arrange the sidebar on the web. One of the three can be **Spaces**, a tab
-that lists them all.
+that lists them all. **Chats** and **Files** can come off the bar too; they stay under **⋯** at the top
+of every tab.
 
 ## Keep Spaces together
 
@@ -157,8 +158,8 @@ can't start, whoever gave it the work is told instead.
 A task linked to a pull request on GitHub follows it: **Waiting** once a review is asked, **Done**
 when it is merged, and back to **Not started** when it is closed without a merge.
 
-A record can also wait on a role, such as everyone who approves time off. Each of them finds it on
-**Home** until one answers. An approval can leave out whoever asked, and when nobody with the role
+A record can also wait on a role, such as everyone who approves time off. Each of them finds it in
+**Notifications** until one answers. An approval can leave out whoever asked, and when nobody with the role
 can answer, the owners are asked.
 
 Before you publish, every new one is listed in words. If something it needs isn't connected, such as
@@ -320,7 +321,7 @@ To see it person by person, open someone under **Settings → Team** and look at
 your Chief of staff in your own chat ("give Zoya the team role in Equipment loans", "give everyone
 Bookings") and tap the confirmation card.
 
-A teammate who meets a Space that is closed to them can tap **Ask** there. The owners get it on Home,
+A teammate who meets a Space that is closed to them can tap **Ask** there. The owners get it in **Notifications**,
 with what it would let them see and do: **Let them in** gives the role a teammate ordinarily gets, and
 a **No** isn't asked over again. Where it isn't clear which role that is, the card has a button for each.
 If what a role gives changes before you answer, the old card gives nothing and they can ask again.

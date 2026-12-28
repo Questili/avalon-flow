@@ -62,6 +62,7 @@ export const AvalonMemoryUndoResult = Schema.Struct({ card: AvalonMemoryChangeCa
 export type AvalonMemoryUndoResult = typeof AvalonMemoryUndoResult.Type;
 
 export const AvalonMemoryListInput = Schema.Struct({
+  inspect: Schema.optional(Schema.Struct({ itemId: AvalonMemoryItemId, version: Schema.String })),
   orgId: AvalonOrgId,
   /** The items the owner forgot instead, newest last, for `restore`. */
   forgotten: Schema.optional(Schema.Boolean),
@@ -80,6 +81,8 @@ export const AvalonMemoryListItem = Schema.Struct({
   title: Schema.String,
   /** What it says in a line or two, so the owner can decide without opening anything. */
   preview: Schema.optional(Schema.String),
+  /** Only on an explicit, version-matched inspection by an owner. */
+  fullText: Schema.optional(Schema.String),
   visibility: AvalonMemoryVisibility,
   from: Schema.NullOr(Schema.Struct({ name: Schema.String, chatName: Schema.String })),
   /**

@@ -154,7 +154,7 @@ const make = Effect.gen(function* () {
   const askable = (c: C, change: AvalonEngineManyChange, picked: ReadonlyArray<Picked>) => {
     if (change._tag === "give" || change._tag === "remove") return undefined;
     const names = change._tag === "column" ? [change.field] : Object.keys(change.with ?? {});
-    if (change._tag === "set" && names.length !== 1) return "Change one thing at a time.";
+    if (change._tag === "set" && names.length === 0) return "Choose at least one field to change.";
     const kind = c.kinds[picked[0]?.kind ?? ""];
     return names.some((name) => ["file", "files"].includes(kind?.fields[name]?.ty.t ?? ""))
       ? "Add files on each record's own page."

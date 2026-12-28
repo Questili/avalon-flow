@@ -36,7 +36,7 @@ import { avalonVisualSaveBytes } from "@t3tools/shared/avalonVisualSvg";
 import * as Option from "effect/Option";
 import { Atom, AsyncResult } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react";
-import { DownloadIcon, Maximize2Icon, ShareIcon, XIcon } from "lucide-react";
+import { Maximize2Icon, XIcon } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useAssetUrlRefresh } from "../assets/assetUrls";
@@ -109,7 +109,6 @@ function AvalonVisualFrame(props: {
   readonly onHeight?: (height: number) => void;
   readonly onBlockedHost?: (host: string) => void;
   readonly onWaits?: () => void;
-  readonly onShareable?: () => void;
 }) {
   const theme = useHtmlRenderTheme();
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -121,7 +120,7 @@ function AvalonVisualFrame(props: {
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- posts the current theme into the sealed frame's window
   useEffect(postTheme, [theme]);
-  const { onHeight, onBlockedHost, onWaits, onShareable } = props;
+  const { onHeight, onBlockedHost, onWaits } = props;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for the frame's window messages from commit, before its first height report
   useLayoutEffect(() => {
     const frame = frameRef.current;
@@ -135,10 +134,7 @@ function AvalonVisualFrame(props: {
         onHeight?.(message.height);
         return;
       }
-      if (message.type === "policy") {
-        if (message.shareable) onShareable?.();
-        return;
-      }
+      if (message.type === "policy") return;
       if (message.type === "waits") {
         onWaits?.();
         return;
@@ -161,7 +157,7 @@ function AvalonVisualFrame(props: {
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [onHeight, onBlockedHost, onWaits, onShareable]);
+  }, [onHeight, onBlockedHost, onWaits]);
   return (
     <>
       <iframe
@@ -206,47 +202,13 @@ function AvalonVisualFrame(props: {
   );
 }
 
-async function downloadVisualHtml(src: string, title: string): Promise<boolean> {
-  try {
-    const response = await fetch(src, { credentials: "same-origin" });
-    if (!response.ok) return false;
-    const blob = await response.blob();
-    const url = URL.createObjectURL(new Blob([blob], { type: "text/html" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = htmlRenderFileName(title);
-    link.click();
-    revokeObjectUrlLater(url);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function AvalonVisualFullScreen(props: {
   readonly src: string;
-  /** The page's own address for saving, never a viewer's tap. */
-  readonly saveSrc: string;
   readonly title: string;
   readonly onClose: () => void;
   readonly waiting?: ReactNode;
 }) {
-  const gt = useGT();
   const closeRef = useRef<HTMLButtonElement>(null);
-  const [saving, setSaving] = useState(false);
-  const [canShare, setCanShare] = useState(false);
-  const saveHtml = async () => {
-    if (saving) return;
-    setSaving(true);
-    const ok = await downloadVisualHtml(props.saveSrc, props.title);
-    if (!ok) {
-      toastManager.add({
-        type: "error",
-        title: AVALON_CARD_COPY.saveFileFailed,
-      });
-    }
-    setSaving(false);
-  };
   return (
     <Dialog open onOpenChange={(open) => !open && props.onClose()}>
       <DialogPopup
@@ -262,12 +224,6 @@ function AvalonVisualFullScreen(props: {
             <p aria-hidden className="min-w-0 flex-1 truncate text-sm font-medium">
               {props.title}
             </p>
-            {canShare && props.waiting === undefined ? (
-              <Button size="xs" variant="ghost" disabled={saving} onClick={() => void saveHtml()}>
-                <DownloadIcon className="size-3.5" />
-                {saving ? gt`Saving…` : gt`Save HTML`}
-              </Button>
-            ) : null}
             <Button
               ref={closeRef}
               aria-label="Close"
@@ -281,7 +237,6 @@ function AvalonVisualFullScreen(props: {
           <div className="min-h-0 flex-1 p-3">
             <AvalonVisualFrame
               src={props.src}
-              onShareable={() => setCanShare(true)}
               title={props.title}
               className="block size-full border-0"
             />
@@ -493,22 +448,7 @@ export function AvalonVisual(props: {
   // Served waiting for a tap: local content is already shown under hosts=[] CSP; this footer
   // appears only if the page actually attempted a blocked external load.
   const [waits, setWaits] = useState(false);
-  const [openAttempt, setOpenAttempt] = useState<number>();
-  const canShare = openAttempt === attempt && !waits;
-  const [sharing, setSharing] = useState(false);
   const [opening, setOpening] = useState(false);
-  const shareHtml = async () => {
-    if (loaded === null || sharing) return;
-    setSharing(true);
-    const ok = await downloadVisualHtml(loaded, title);
-    if (!ok) {
-      toastManager.add({
-        type: "error",
-        title: AVALON_CARD_COPY.saveFileFailed,
-      });
-    }
-    setSharing(false);
-  };
   const notice = (
     <AvalonVisualOutsideWaits
       environmentId={props.environmentId}
@@ -585,24 +525,6 @@ export function AvalonVisual(props: {
       <div className="flex items-center gap-1">
         <h3 className="min-w-0 flex-1 truncate font-medium">{title}</h3>
         {props.visual.sensitive === true ? <AvalonWorkPrivateMark /> : null}
-        {loaded !== null && canShare ? (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  aria-label={gt`Share`}
-                  size="icon-xs"
-                  variant="ghost"
-                  disabled={sharing}
-                  onClick={() => void shareHtml()}
-                />
-              }
-            >
-              <ShareIcon />
-            </TooltipTrigger>
-            <TooltipPopup side="left">{gt`Share`}</TooltipPopup>
-          </Tooltip>
-        ) : null}
         {loaded === null ? null : (
           <Tooltip>
             <TooltipTrigger
@@ -633,7 +555,6 @@ export function AvalonVisual(props: {
               if (!frozen) setContentHeight(next);
               setOpening(false);
             }}
-            onShareable={() => setOpenAttempt(attempt)}
             onWaits={() => {
               // Served waiting (an external load was blocked under hosts=[] CSP): offer the tap.
               setWaits(true);
@@ -686,7 +607,6 @@ export function AvalonVisual(props: {
         <AvalonVisualFullScreen
           key={attempt}
           src={shown!}
-          saveSrc={loaded}
           title={title}
           onClose={() => setExpanded(false)}
           {...(waits ? { waiting: notice } : {})}

@@ -426,7 +426,7 @@ function AvalonOutsideAudio(props: {
                     hitSlop={12}
                     onPress={() => setPlaying(null)}
                   >
-                    <Text textRole="body" className="font-t3-medium text-primary">
+                    <Text textRole="body" className="font-t3-medium text-primary-text">
                       {gt`Close`}
                     </Text>
                   </Pressable>

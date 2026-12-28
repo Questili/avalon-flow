@@ -13,11 +13,10 @@ import { isEngineIcon } from "./engine/engineIcon";
 export type AvalonPhoneSpaceTab = `engine:${string}`;
 
 /**
- * Every tab the phone dock can hold: Chats, Files, and what the person pinned: Spaces of their
- * choice, and `spaces`, the list of them all. `start` comes first, and only for an owner whose
- * company has no Space.
+ * Every tab the phone dock can hold, each of which a person may take off: Chats, Files, Spaces of
+ * their choice, and `spaces`, the list of them all.
  */
-export type AvalonPhoneDockTab = "start" | "chats" | "files" | AvalonPhonePin;
+export type AvalonPhoneDockTab = "chats" | "files" | AvalonPhonePin;
 export type AvalonPhonePin = "spaces" | AvalonPhoneSpaceTab;
 
 /** The icon of each Space on the dock, by tab. One that has none is left out. */
@@ -26,8 +25,8 @@ export type AvalonPhoneDockIcons = Readonly<Record<string, AvalonEngineIcon>>;
 /** Maximum pins on the phone dock so native bars stay within 5 tabs. */
 export const AVALON_PHONE_DOCK_MAX_PINS = 3;
 
-/** On every bar, in their default order. */
-const ALWAYS_TABS: readonly AvalonPhoneDockTab[] = ["chats", "files"];
+/** First on the default bar, and all of it when nothing a person chose is left. */
+const DEFAULT_TABS: readonly AvalonPhoneDockTab[] = ["chats", "files"];
 
 const SPACE_ID_PATTERN = /^[a-z][a-z0-9_]{0,59}$/;
 
@@ -46,7 +45,7 @@ export function avalonPhoneSpaceId(tab: string): string | null {
 }
 
 export function isAvalonPhoneDockTab(tab: string): tab is AvalonPhoneDockTab {
-  return tab === "start" || tab === "chats" || tab === "files" || isAvalonPhonePin(tab);
+  return tab === "chats" || tab === "files" || isAvalonPhonePin(tab);
 }
 
 export function isAvalonPhonePin(tab: string): tab is AvalonPhonePin {
@@ -72,8 +71,9 @@ const isFull = (tabs: readonly string[]) =>
 
 /**
  * Builds the phone dock in the person's own order. Without one it is Chats, Files, then the first
- * three of `start`; the list of all Spaces is on it only once pinned. Chats and Files are always on it; a Space the host no longer lists leaves at
- * once, and one that went inside another shows as the one that holds it until it comes out.
+ * three of `start`; the list of all Spaces is on it only once pinned. A Space the host no longer
+ * lists leaves at once, and one that went inside another shows as the one that holds it until it
+ * comes out. A bar left with nothing is Chats and Files again, so there is always a tab.
  */
 export function avalonPhoneDockLayout<Card extends AvalonPhoneSpaceCard>(input: {
   readonly spaces: readonly Card[];
@@ -81,8 +81,6 @@ export function avalonPhoneDockLayout<Card extends AvalonPhoneSpaceCard>(input: 
   readonly chosen: readonly string[] | null;
   /** The default order of Spaces, from `avalonBarOrder`. */
   readonly start: readonly string[];
-  /** The host has said there is no Space yet, to an owner who may add one. */
-  readonly none?: boolean;
 }): AvalonPhoneDockLayout<Card> {
   const cards = new Map<string, Card>();
   for (const card of input.spaces) {
@@ -93,10 +91,9 @@ export function avalonPhoneDockLayout<Card extends AvalonPhoneSpaceCard>(input: 
   const titles: Record<string, string> = {};
   const icons: Record<string, AvalonEngineIcon> = {};
   const pinnedSpaces: string[] = [];
-  const wanted = input.chosen ?? [...ALWAYS_TABS, ...input.start.map(avalonPhoneSpaceTab)];
-  if (input.none === true) tabs.push("start");
-  for (const raw of [...wanted, ...ALWAYS_TABS]) {
-    if (!isAvalonPhoneDockTab(raw) || raw === "start") continue;
+  const wanted = input.chosen ?? [...DEFAULT_TABS, ...input.start.map(avalonPhoneSpaceTab)];
+  for (const raw of wanted) {
+    if (!isAvalonPhoneDockTab(raw)) continue;
     const tab = avalonPhoneTabNow(raw, available);
     if (tabs.includes(tab) || (isAvalonPhonePin(tab) && isFull(tabs))) continue;
     const space = avalonPhoneSpaceId(tab);
@@ -109,6 +106,7 @@ export function avalonPhoneDockLayout<Card extends AvalonPhoneSpaceCard>(input: 
     }
     tabs.push(tab);
   }
+  if (tabs.length === 0) tabs.push(...DEFAULT_TABS);
   const unpinnedSpaces = available.filter((card) => !pinnedSpaces.includes(card.space));
   return { tabs, titles, icons, pinnedSpaces, places: available, unpinnedSpaces };
 }
@@ -124,7 +122,7 @@ export function avalonPhoneTabNow(
 }
 
 export type AvalonPhoneDockAction =
-  | { readonly kind: "toggle"; readonly pin: AvalonPhonePin }
+  | { readonly kind: "toggle"; readonly tab: AvalonPhoneDockTab }
   | { readonly kind: "replace"; readonly replace: AvalonPhonePin; readonly add: AvalonPhonePin }
   | { readonly kind: "move"; readonly from: number; readonly to: number }
   | { readonly kind: "reset" };
@@ -134,25 +132,31 @@ export type AvalonPhoneDockMutation =
   | { readonly kind: "full" }
   | { readonly kind: "noop" };
 
-const isPinLive = (pin: AvalonPhonePin, spaces: readonly { readonly space: string }[]) =>
-  pin === "spaces" || spaces.some((card) => avalonPhoneSpaceTab(card.space) === pin);
+const isTabLive = (tab: AvalonPhoneDockTab, spaces: readonly { readonly space: string }[]) =>
+  avalonPhoneSpaceId(tab) === null ||
+  spaces.some((card) => avalonPhoneSpaceTab(card.space) === tab);
 
-/** The person's next bar, from the tabs on it now. */
+/** The person's next bar, from the tabs on it now. The last tab stays. */
 export function avalonPhoneDockMutate(input: {
   readonly spaces: readonly { readonly space: string }[];
   readonly tabs: readonly AvalonPhoneDockTab[];
   readonly action: AvalonPhoneDockAction;
 }): AvalonPhoneDockMutation {
   const { action, tabs } = input;
-  const live = (pin: AvalonPhonePin) => isPinLive(pin, input.spaces);
+  const live = (tab: AvalonPhoneDockTab) => isTabLive(tab, input.spaces);
   switch (action.kind) {
     case "reset":
       return { kind: "save", chosen: null };
     case "toggle": {
-      const { pin } = action;
-      if (tabs.includes(pin)) return { kind: "save", chosen: tabs.filter((one) => one !== pin) };
-      if (!live(pin)) return { kind: "noop" };
-      return isFull(tabs) ? { kind: "full" } : { kind: "save", chosen: [...tabs, pin] };
+      const { tab } = action;
+      if (tabs.includes(tab))
+        return tabs.length === 1
+          ? { kind: "noop" }
+          : { kind: "save", chosen: tabs.filter((one) => one !== tab) };
+      if (!live(tab)) return { kind: "noop" };
+      return isAvalonPhonePin(tab) && isFull(tabs)
+        ? { kind: "full" }
+        : { kind: "save", chosen: [...tabs, tab] };
     }
     case "replace": {
       const { replace, add } = action;
@@ -174,7 +178,7 @@ export function avalonPhoneDockActiveReplace(input: {
 }): AvalonPhonePin | null {
   const { target, tabs, spaces } = input;
   if (target === null || tabs.includes(target) || !isFull(tabs)) return null;
-  return isPinLive(target, spaces) ? target : null;
+  return isTabLive(target, spaces) ? target : null;
 }
 
 /** Version 1 held only the chosen Spaces, which stood after Chats and Files. */
@@ -186,7 +190,7 @@ export type AvalonPhoneDockPref = typeof AvalonPhoneDockPrefSchema.Type;
 
 export function avalonPhoneDockChosen(pref: AvalonPhoneDockPref): readonly string[] | null {
   if (pref.v === 2) return pref.tabs;
-  return pref.chosen === null ? null : [...ALWAYS_TABS, ...pref.chosen.map(avalonPhoneSpaceTab)];
+  return pref.chosen === null ? null : [...DEFAULT_TABS, ...pref.chosen.map(avalonPhoneSpaceTab)];
 }
 
 export const AvalonPhoneCachedDockSchema = Schema.Struct({
@@ -213,7 +217,7 @@ export function normalizeAvalonPhoneCachedDock(
     if (isAvalonPhonePin(raw) && isFull(tabs)) continue;
     tabs.push(raw);
   }
-  if (!tabs.includes("chats")) return null;
+  if (tabs.length === 0) return null;
   const titles: Record<string, string> = {};
   const icons: Record<string, AvalonEngineIcon> = {};
   for (const tab of tabs) {
@@ -265,5 +269,5 @@ export function avalonPhoneColdOpenDock(input: {
   if (input.cached !== null && input.cached.tabs.length > 0) {
     return { ...input.cached, known: false };
   }
-  return { tabs: ALWAYS_TABS, titles: {}, icons: {}, known: false };
+  return { tabs: DEFAULT_TABS, titles: {}, icons: {}, known: false };
 }

@@ -22,6 +22,8 @@ const STYLES = {
   weekday: { weekday: "long" },
   /** "Tue". */
   weekdayShort: { weekday: "short" },
+  /** "T". */
+  weekdayNarrow: { weekday: "narrow" },
   /** "Tuesday 17 November". */
   longDay: { weekday: "long", day: "numeric", month: "long" },
   /** "Tue 17 Nov, 03:05". */

@@ -527,16 +527,13 @@ const button = (host: HTMLElement, text: string) =>
       each.getAttribute("title")?.includes(text),
   );
 
-it("a waiting page keeps its local frame but hides Share inline and in full screen", async () => {
+it("a page keeps its local frame while it waits, inline and in full screen, with no way to share it", async () => {
   place.sealed = false;
   const shown = [{ attachmentId: "full-waits", height: 200 }];
   await using screen = await stack(shown);
-  expect(button(screen.host, "Save or share")).toBeUndefined();
-  await screen.post(0, { type: "policy", shareable: false });
   await screen.post(0, { type: "policy", shareable: true });
   expect(button(screen.host, "Save or share")).toBeUndefined();
   await screen.post(0, { type: "waits" });
-  expect(button(screen.host, "Save or share")).toBeUndefined();
   await act(async () => button(screen.host, "Full screen")!.click());
   const modal = screen.host.querySelector("[data-modal]")!;
   // VoiceOver stays in the viewer: its first view is the modal one.
@@ -551,8 +548,6 @@ it("an open page loads again when the company's chart rule moves, with nobody re
   place.sealed = false;
   const shown = [{ attachmentId: "rule-moves", height: 200 }];
   await using screen = await stack(shown);
-  await screen.post(0, { type: "policy", shareable: true });
-  expect(button(screen.host, "Save or share")).toBeDefined();
   const before = frames.get(screen.uri(0))!.mount;
   await screen.show(shown);
   expect(frames.get(screen.uri(0))!.mount).toBe(before);

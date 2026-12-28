@@ -2,6 +2,7 @@ import type { AvalonClosedDays } from "@t3tools/client-runtime/avalon/avalonDays
 import { avalonWorkDayOf } from "@t3tools/client-runtime/avalon/avalonWork";
 import { avalonDayChoices } from "@t3tools/client-runtime/avalon/engine/cells";
 import { formatAvalonWhen } from "@t3tools/contracts";
+import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
@@ -55,7 +56,7 @@ export function EngineDayField(props: {
       >
         <span className="min-w-0 flex-1 truncate text-start">
           {value === ""
-            ? gt`Pick a day`
+            ? m(AVALON_SCREEN_COPY.pickADay)
             : formatAvalonWhen(Date.parse(`${value}T12:00:00Z`), "dateYear", {
                 zone: "UTC",
                 locale,

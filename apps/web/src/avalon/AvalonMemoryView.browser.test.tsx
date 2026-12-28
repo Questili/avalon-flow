@@ -8,7 +8,7 @@ import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { AvalonMemoryView } from "./AvalonMemoryView";
 
 const { host } = vi.hoisted(() => ({
-  host: { sent: [] as Array<{ readonly label: string; readonly input: unknown }> },
+  host: { denied: false, sent: [] as Array<{ readonly label: string; readonly input: unknown }> },
 }));
 
 vi.mock(import("./useAvalonHost"), async (importOriginal) => ({
@@ -16,13 +16,34 @@ vi.mock(import("./useAvalonHost"), async (importOriginal) => ({
   useAvalonGate: () => null,
 }));
 
-// Every send is recorded and answered yes; the forget answer names the item it forgot.
+// Every send is recorded; the forget answer names the item it forgot.
 vi.mock(import("../state/use-atom-command"), async () => {
   const { AsyncResult } = await import("effect/reactivity");
+  const Cause = await import("effect/Cause");
+  const { AvalonChatError } = await import("@t3tools/contracts");
   return {
     useAtomCommand: ((command: { readonly label: string }) =>
       async ({ input }: { readonly input: { readonly itemId?: string } }) => {
         host.sent.push({ label: command.label, input });
+        if (host.denied && command.label === "avalon:memory:read")
+          return AsyncResult.failure(
+            Cause.fail(
+              new AvalonChatError({
+                reason: "invalid_state",
+                message: "This item may contain a secret.",
+              }),
+            ),
+          );
+        if (command.label === "avalon:memory:read")
+          return AsyncResult.success({
+            items: [
+              {
+                itemId: "mem_invented",
+                version: "words-1",
+                fullText: "The final sentence after the preview.",
+              },
+            ],
+          });
         return AsyncResult.success({ itemId: input.itemId });
       }) as never,
   };
@@ -59,6 +80,26 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
 });
 
 describe("Settings → Memory", () => {
+  it("shows the host refusal and only allows sharing after a successful retry", async () => {
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <AvalonMemoryView environmentId={"env_1" as EnvironmentId} orgId={"org_1" as AvalonOrgId} />
+      </AppAtomRegistryProvider>,
+    );
+    host.denied = true;
+    try {
+      await page.getByRole("button", { name: "Open memory: Invoices go out on the first" }).click();
+      await expect.element(page.getByText("This item may contain a secret.")).toBeVisible();
+      expect(page.getByRole("button", { name: "Select for sharing" }).elements()).toHaveLength(0);
+      await expect
+        .element(page.getByRole("button", { name: "Let the team know", exact: true }))
+        .toBeDisabled();
+    } finally {
+      host.denied = false;
+    }
+    await page.getByRole("button", { name: "Retry full text" }).click();
+    await expect.element(page.getByRole("button", { name: "Select for sharing" })).toBeVisible();
+  });
   it("forgets an item on one tap, with no second ask", async () => {
     host.sent = [];
     await using _screen = await render(
@@ -67,9 +108,14 @@ describe("Settings → Memory", () => {
       </AppAtomRegistryProvider>,
     );
     await page.getByRole("button", { name: "Open memory: Invoices go out on the first" }).click();
+    await expect.element(page.getByText("The final sentence after the preview.")).toBeVisible();
     await page.getByRole("button", { name: "Forget", exact: true }).click();
     await vi.waitFor(() =>
       expect(host.sent).toEqual([
+        {
+          label: "avalon:memory:read",
+          input: { orgId: "org_1", inspect: { itemId: "mem_invented", version: "words-1" } },
+        },
         { label: "avalon:memory:forget", input: { orgId: "org_1", itemId: "mem_invented" } },
       ]),
     );

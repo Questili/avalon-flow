@@ -362,7 +362,7 @@ export class AvalonHandoff extends Context.Service<
      * A message between a person and the owner side, through this lead. In a teammate's turn,
      * their request goes to the owner or a co-owner as Avalon's row quoting them,
      * in that person's chat with the lead, waiting on them. In an owner-level turn, the lead's
-     * own words go to a teammate in their chat with it (`postTo`). Once per person per turn.
+     * own words go to a teammate in their chat with it (`postTo`). Once per distinct message and file set per person per turn.
      */
     readonly relay: (
       scope: McpInvocationScope,
@@ -1086,11 +1086,47 @@ const make = Effect.gen(function* () {
             );
     const sentFiles = (names: ReadonlyArray<string>) =>
       names.length === 0 ? {} : { files: names };
-    const messageId = AvalonMessageId.make(
-      next === undefined ? `${relayPrefix(ctx.wakeupId)}${hash}` : leftKind(ctx.wakeupId, hash),
-    );
     const requestedIds = new Set(fileIds);
     const receiptHash = stableStringify([...requestedIds].toSorted());
+    // Keep the recipient key for the per-turn nudges. Delivery also distinguishes corrections
+    // and attachments, but a retry omitting some already delivered files still gets its receipt.
+    const recipient = `${relayPrefix(ctx.wakeupId)}${hash}`;
+    const words = shortHash(input.text, 16);
+    const prefix =
+      next === undefined ? `${recipient}:${words}:` : leftKind(ctx.wakeupId, hash + ":" + words);
+    const delivery = next === undefined ? `${prefix}${shortHash(receiptHash, 16)}` : prefix;
+    const sentPrefix = storedClientId("send", prefix);
+    const previous =
+      next === undefined
+        ? yield* sql<{ id: string; files: string | null; receipt: string | null }>`
+      SELECT CASE WHEN substr(m.client_message_id, 1, ${sentPrefix.length}) = ${sentPrefix}
+        THEN substr(m.client_message_id, 6) ELSE m.message_id END AS id,
+        m.attachments_json AS files, t.request_hash AS receipt
+      FROM avalon_messages m LEFT JOIN avalon_lead_tool_calls t
+        ON t.org_id = m.org_id AND t.wakeup_id = ${ctx.wakeupId}
+        AND (t.call_key = m.message_id OR 'send:' || t.call_key = m.client_message_id)
+      WHERE m.org_id = ${ctx.orgId} AND m.posting_wakeup_id = ${ctx.wakeupId}
+        AND (substr(m.message_id, 1, ${prefix.length}) = ${prefix}
+          OR substr(m.client_message_id, 1, ${sentPrefix.length}) = ${sentPrefix})
+      ORDER BY m.seq`
+        : [];
+    const replay =
+      previous.find((one) => one.id === delivery) ??
+      previous.find(
+        (one) =>
+          requestedIds.size === 0 ||
+          (one.receipt === null
+            ? one.files !== null && one.files !== "[]"
+            : relayFileSetMatches(
+                requestedIds,
+                Option.getOrUndefined(
+                  Option.map(decodeStoredFileIds(one.receipt), (ids) => new Set(ids)),
+                ),
+              )),
+      );
+    // A pending approval remains one editable message per recipient. No correction can
+    // escape that decision, including a retry after the card was answered.
+    const pendingId = next === undefined ? recipient : leftKind(ctx.wakeupId, hash);
     const storedRelayFileIds = () =>
       sql<{ hash: string }>`SELECT request_hash AS hash FROM avalon_lead_tool_calls
         WHERE org_id = ${ctx.orgId} AND wakeup_id = ${ctx.wakeupId} AND call_key = ${messageId}
@@ -1181,6 +1217,7 @@ const make = Effect.gen(function* () {
       if (first.length > 0) return yield* refuse(SEND_AS_AGREED(to.name, agreed.what));
     }
     const held = (read !== undefined && !asAgreed) || kept;
+    const messageId = AvalonMessageId.make(held ? pendingId : (replay?.id ?? delivery));
     const ownerTurn = (yield* effectiveAudience(ctx).pipe(access)) === "owner_only";
     const afterReading =
       read === undefined ? {} : { afterReading: renderSource(read, toOwnerSide) };
@@ -1407,7 +1444,8 @@ const make = Effect.gen(function* () {
     // that shows them exactly what is sent; else the agent hears once that it left things out.
     const alreadyTold =
       (yield* sql`SELECT 1 FROM avalon_messages WHERE org_id = ${ctx.orgId}
-        AND message_id = ${`${relayPrefix(ctx.wakeupId)}${hash}`} LIMIT 1`).length > 0;
+        AND posting_wakeup_id = ${ctx.wakeupId} AND chat_id = ${chatId}
+        AND substr(message_id, 1, ${recipient.length}) = ${recipient} LIMIT 1`).length > 0;
     const typed =
       original === undefined && toOwnerSide && !alreadyTold
         ? yield* typedIn(ctx, input.sourceEventId, asker)

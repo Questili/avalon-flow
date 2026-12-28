@@ -12,11 +12,11 @@ import type { AvalonScreenTarget as AvalonWorkTarget } from "@t3tools/client-run
 import { Link, useLocation } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import {
+  BellIcon,
   CalendarClockIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   FolderIcon,
-  HouseIcon,
   type LucideIcon,
   PlusIcon,
   SearchIcon,
@@ -70,7 +70,7 @@ interface AvalonNavRow {
 }
 
 /**
- * Avalon Flow's sidebar navigation: Home, Search, Files, then the company's own Spaces in the
+ * Avalon Flow's sidebar navigation: Notifications, Search, Files, then the company's own Spaces in the
  * person's order with "+", followed by utilities. T3's coding threads are not offered here.
  */
 export function AvalonNav() {
@@ -101,7 +101,7 @@ function AvalonNavList(props: AvalonWorkTarget) {
 
   const homeRow: AvalonNavRow = {
     id: "home",
-    icon: HouseIcon,
+    icon: BellIcon,
     name: m(AVALON_HOME.title),
     active: isHome,
     link: (

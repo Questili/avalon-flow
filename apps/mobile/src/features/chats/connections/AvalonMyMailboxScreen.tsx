@@ -3,6 +3,11 @@ import { useNavigation, type StaticScreenProps } from "@react-navigation/native"
 import { avalonAccessAtom } from "@t3tools/client-runtime/avalon/avalonAccess";
 import { avalonFailureText, AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import {
+  avalonBrokenFirst,
+  avalonPersonalStatus,
+} from "@t3tools/client-runtime/avalon/avalonConnectionSegments";
+import {
+  AVALON_CONNECTIONS_LIST as LIST,
   AVALON_MY_MAILBOX_COPY as COPY,
   avalonMyMailboxes,
   avalonMyMailboxLine,
@@ -34,7 +39,9 @@ import { connectionAtomRuntime } from "../../../connection/runtime";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { avalonClient } from "../state/avalonClient";
 import { avalonConnectionBrandKind } from "@t3tools/client-runtime/avalon/avalonConnectionBrand";
+import { AVALON_ACTION_ICONS } from "../components/avalonMenus";
 import { AvalonConnectionIcon } from "./AvalonConnectionIcon";
+import { AvalonConnectionItem } from "./AvalonConnectionItem";
 import { AvalonMailRulesSettingsRow } from "./AvalonMailRules";
 import { avalonSignInInApp, avalonSignInReturn } from "./avalonConnectionSignIn";
 import { AvalonOwnConnectionsSection } from "./AvalonOwnConnections";
@@ -55,15 +62,42 @@ export function AvalonMyMailboxScreen({ route }: StaticScreenProps<AvalonConnect
   return target === null ? (
     <AvalonConnectionsMissing title={m(AVALON_SETTINGS_PAGE_TITLES.connections)} />
   ) : (
-    <MyMailbox params={route.params} target={target} />
+    <AvalonMyMailboxPage params={route.params} target={target} />
   );
 }
 
-function MyMailbox(props: {
+/** Only the reader's own: what Connections is to someone who doesn't hold the company's. */
+export function AvalonMyMailboxPage(props: {
   readonly params: AvalonConnectionsParams;
   readonly target: AvalonConnectionsTarget;
 }) {
   const navigation = useNavigation();
+  const m = useMessages();
+  return (
+    <View collapsable={false} className="flex-1 bg-screen">
+      <AppBar
+        title={m(AVALON_SETTINGS_PAGE_TITLES.connections)}
+        onBack={() => navigation.goBack()}
+      />
+      <ScreenContent surface="screen">
+        <AvalonScrollView
+          className="flex-1"
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
+        >
+          <AvalonGuideLink context="connections" {...props.target} />
+          <AvalonMyConnections {...props} />
+        </AvalonScrollView>
+      </ScreenContent>
+    </View>
+  );
+}
+
+/** The reader's own mail and connections: a page of its own, or Connections' Mine. */
+export function AvalonMyConnections(props: {
+  readonly params: AvalonConnectionsParams;
+  readonly target: AvalonConnectionsTarget;
+}) {
   const m = useMessages();
   const gt = useGT();
   const { environmentId, orgId } = props.target;
@@ -188,86 +222,91 @@ function MyMailbox(props: {
     );
   });
   return (
-    <View collapsable={false} className="flex-1 bg-screen">
-      <AppBar
-        title={m(AVALON_SETTINGS_PAGE_TITLES.connections)}
-        onBack={() => navigation.goBack()}
-      />
-      <ScreenContent surface="screen">
-        <AvalonScrollView
-          className="flex-1"
-          contentInsetAdjustmentBehavior="automatic"
-          contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
-        >
-          <AvalonGuideLink context="connections" environmentId={environmentId} orgId={orgId} />
-          {problem === null ? null : <Notice tone="danger" message={problem} />}
-          {view === null || line === null ? (
-            AsyncResult.isFailure(result) ? (
-              <Notice
-                tone="danger"
-                message={m(COPY.loadFailed)}
-                action={{ label: m(AVALON_RETRY), onPress: reload }}
-              />
-            ) : (
-              <AppActivityIndicator />
-            )
-          ) : all.length === 0 ? (
-            <ListSection footer={line.text}>{providers}</ListSection>
-          ) : (
-            <>
-              {all.map((mailbox, index) => (
-                <ListSection
-                  key={mailbox.connectionId}
-                  title={`${mailbox.account ?? m(COPY.title)} · ${m(COPY.yours)}`}
-                  {...(index === all.length - 1
-                    ? { footer: `${line.text} ${avalonOwnMailboxReads(viewer, all.length, m)}` }
-                    : {})}
-                >
-                  {(mailbox.state === "needs_sign_in" || mailbox.needsSignInToSend === true) &&
-                  mailbox.preset !== null ? (
+    <>
+      {problem === null ? null : <Notice tone="danger" message={problem} />}
+      {view === null || line === null ? (
+        AsyncResult.isFailure(result) ? (
+          <Notice
+            tone="danger"
+            message={m(COPY.loadFailed)}
+            action={{ label: m(AVALON_RETRY), onPress: reload }}
+          />
+        ) : (
+          <AppActivityIndicator />
+        )
+      ) : all.length === 0 ? (
+        <ListSection footer={line.text}>{providers}</ListSection>
+      ) : (
+        <>
+          <ListSection
+            title={m(LIST.ownMail)}
+            footer={`${line.text} ${avalonOwnMailboxReads(viewer, all.length, m)}`}
+          >
+            {avalonBrokenFirst(all).map((mailbox, index) => {
+              const { preset } = mailbox;
+              const status = avalonPersonalStatus(mailbox, m);
+              const label = mailbox.account ?? m(COPY.title);
+              return (
+                <View key={mailbox.connectionId}>
+                  <AvalonConnectionItem
+                    service={preset}
+                    label={label}
+                    description={m(COPY.yours)}
+                    {...status}
+                    separated={index > 0}
+                    actions={[
+                      ...(canMove
+                        ? [
+                            {
+                              id: "give",
+                              title: m(COPY.makeCompanys),
+                              image: AVALON_ACTION_ICONS.everyone,
+                              attributes: { disabled: busy },
+                            },
+                          ]
+                        : []),
+                      {
+                        id: "disconnect",
+                        title: m(COPY.disconnect),
+                        image: AVALON_ACTION_ICONS.remove,
+                        attributes: { destructive: true, disabled: busy },
+                      },
+                    ]}
+                    onAction={(action) =>
+                      action === "give" ? confirmGive(mailbox) : confirmDisconnect(mailbox)
+                    }
+                  />
+                  {status.dot !== "danger" || preset === null ? null : (
                     <ListActionRow
                       tone="accent"
                       label={m(COPY.signInAgain)}
+                      accessibilityLabel={`${m(COPY.signInAgain)}: ${label}`}
                       loading={busy}
-                      onPress={() => void signIn(mailbox.preset!, mailbox.connectionId)}
+                      onPress={() => void signIn(preset, mailbox.connectionId)}
                     />
-                  ) : null}
-                  {canMove ? (
-                    <ListActionRow
-                      tone="accent"
-                      label={m(COPY.makeCompanys)}
-                      loading={busy}
-                      onPress={() => confirmGive(mailbox)}
-                    />
-                  ) : null}
-                  <ListActionRow
-                    label={m(COPY.disconnect)}
-                    tone="danger"
-                    loading={busy}
-                    onPress={() => confirmDisconnect(mailbox)}
-                  />
-                </ListSection>
-              ))}
-              {view.services.length > 1 && view.services.every((service) => service.ready) ? (
-                <AvalonFoldSection title={m(COPY.connectAnother)} summary={null}>
-                  {providers}
-                </AvalonFoldSection>
-              ) : (
-                <ListSection title={m(COPY.connectAnother)}>{providers}</ListSection>
-              )}
-            </>
+                  )}
+                </View>
+              );
+            })}
+          </ListSection>
+          {view.services.length > 1 && view.services.every((service) => service.ready) ? (
+            <AvalonFoldSection title={m(COPY.connectAnother)} summary={null}>
+              {providers}
+            </AvalonFoldSection>
+          ) : (
+            <ListSection title={m(COPY.connectAnother)}>{providers}</ListSection>
           )}
-          <AvalonMailRulesSettingsRow environmentId={environmentId} orgId={orgId} sectionTitle="" />
-          {view === null ? null : (
-            <AvalonOwnConnectionsSection
-              params={props.params}
-              target={props.target}
-              view={view}
-              reload={reload}
-            />
-          )}
-        </AvalonScrollView>
-      </ScreenContent>
-    </View>
+        </>
+      )}
+      <AvalonMailRulesSettingsRow environmentId={environmentId} orgId={orgId} sectionTitle="" />
+      {view === null ? null : (
+        <AvalonOwnConnectionsSection
+          params={props.params}
+          target={props.target}
+          view={view}
+          reload={reload}
+        />
+      )}
+    </>
   );
 }

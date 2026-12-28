@@ -61,7 +61,7 @@ import * as Service from "./AvalonChatService.ts";
 import * as Groups from "./AvalonGroups.ts";
 import * as Identity from "./AvalonIdentity.ts";
 import { AvalonChatService } from "./AvalonChatServiceKey.ts";
-import { searchMessages } from "./messageSearch.ts";
+import { searchMessages, searchMessagePage } from "./messageSearch.ts";
 import {
   canChatAudienceReadWidget,
   canPersonReadChoiceWidget,
@@ -2703,6 +2703,48 @@ it.effect(
       const shown = yield* counted(priya, "wombat");
       assert.lengthOf(shown.hits, 20);
       assert.strictEqual(shown.read, 50);
+      const input = { orgId, text: "wombat", messages: true } as const;
+      const first = yield* searchMessagePage([priya], input);
+      assert.deepStrictEqual(first.messages, shown.hits);
+      assert.isDefined(first.messageCursor);
+      const next = yield* searchMessagePage([priya], {
+        ...input,
+        messageCursor: first.messageCursor,
+      });
+      assert.strictEqual(
+        new Set([...first.messages, ...next.messages].map((hit) => hit.messageId)).size,
+        40,
+      );
+      assert.isUndefined(
+        (yield* searchMessagePage([priya], { ...input, text: "zebra" })).messageCursor,
+      );
+      const jump = yield* chats.history([priya], {
+        chatId: launch.chatId,
+        beforeSeq: 5000,
+        limit: 10,
+        aroundMessageId: said.messageId,
+      });
+      assert.include(
+        jump.messages.map((one) => one.messageId),
+        said.messageId,
+      );
+      const hidden = yield* chats.history([priya], {
+        chatId: launch.chatId,
+        beforeSeq: 5000,
+        limit: 10,
+        aroundMessageId: AvalonMessageId.make("not-readable"),
+      });
+      assert.isEmpty(hidden.messages);
+      const deleted = yield* chats.history([priya], {
+        chatId: launch.chatId,
+        beforeSeq: 5000,
+        limit: 10,
+        aroundSeq: taken.seq,
+      });
+      assert.strictEqual(
+        deleted.messages.find((one) => one.messageId === taken.messageId)?.status,
+        "deleted",
+      );
     }).pipe(Effect.provide(layer));
   },
 );

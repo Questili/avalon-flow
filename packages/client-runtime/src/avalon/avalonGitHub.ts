@@ -46,19 +46,11 @@ export const AVALON_GITHUB_COPY = {
   reconnect: "Reconnect",
   disconnect: "Disconnect",
   sheetTitle: "Connect GitHub",
-  getCode: "Get a code",
   gettingCode: "Getting a code…",
   enterCode: "Enter this code on GitHub",
-  copy: "Copy code",
-  copied: "Copied",
-  openGitHub: "Open GitHub",
-  codeHint:
-    "Sign in as yourself, enter the code and tap Authorize. If GitHub asks about an organization, grant it there. This updates by itself when you're done.",
   waiting: "Waiting for you on GitHub…",
   cancel: "Cancel",
   done: "Done",
-  tokenInstead: "Use a token instead",
-  codeInstead: "Sign in with a code instead",
   tokenLabel: "Personal access token (classic)",
   tokenPlaceholder: "ghp_…",
   tokenHint: `Make one in GitHub under Settings → Developer settings → Tokens (classic), with repo, read:org and workflow. ${AVALON_KEY_KEPT}`,
@@ -271,14 +263,10 @@ export function createAvalonGitHubActions(options: {
 /** What Avalon watches on GitHub with that login, under the GitHub row. */
 export const AVALON_GITHUB_WATCH_COPY = {
   reposTitle: "Repos Avalon Flow watches",
-  reposHint:
-    "An agent starts on its own when a teammate opens a pull request here, starts a comment with /avalon or an agent's name, or adds the avalon label to an issue or pull request. It also comments once on each new issue, from anyone: what it found in the code and what it suggests, without starting work. Turn a repo off to leave it alone.",
   watchEverything: "Watch every repo",
   noRepos: "No repos yet. Avalon Flow lists yours and your organisations' after its first look.",
   mentions: "Your @-mention calls an agent",
   triageOff: "New issues get no reply",
-  stopTriage: "Stop replying to new issues",
-  startTriage: "Reply to new issues",
   fork: "Fork",
   showRepos: (count: number) => `Show repos (${count})`,
   hideRepos: "Hide repos",
@@ -336,23 +324,6 @@ export function createAvalonGitHubRepoActions(options: {
     everything: () => run({ repo: null }),
   };
 }
-
-/** Note on a watched repo when new-issue replies are off; null otherwise. */
-export const avalonGitHubTriageLine = (
-  repo: Pick<AvalonGitHubRepo, "watched" | "triage">,
-): string | null =>
-  repo.watched && repo.triage === false ? AVALON_GITHUB_WATCH_COPY.triageOff : null;
-
-/** The one button a repo's row offers for new-issue replies, if any. */
-export const avalonGitHubTriageAction = (
-  repo: Pick<AvalonGitHubRepo, "watched" | "triage">,
-  canChange: boolean,
-) =>
-  !canChange || !repo.watched || repo.triage === undefined
-    ? null
-    : repo.triage
-      ? ("stop" as const)
-      : ("start" as const);
 
 /** Watched repos whose main branch Avalon's App can reach, what protecting does, and the owner's switch. */
 export const AVALON_GITHUB_GUARD_COPY = {

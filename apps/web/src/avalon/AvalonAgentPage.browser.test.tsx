@@ -51,6 +51,15 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
         ...real.avalonClient.memorySetVisibility,
         permissionAtom: () => allowed,
       },
+      leadPause: { ...real.avalonClient.leadPause, permissionAtom: () => allowed },
+      leadResume: {
+        ...real.avalonClient.leadResume,
+        permissionAtom: () => allowed,
+        run: commandRun(async (_registry: unknown, { input }: { readonly input: unknown }) => {
+          host.updates.push(input);
+          return AsyncResult.success(finance);
+        }),
+      },
       leadUpdate: {
         label: "test:leadUpdate",
         permissionAtom: () => allowed,
@@ -134,6 +143,17 @@ async function editRemit(remit: string) {
 }
 
 describe("an agent's page", () => {
+  it("resumes a paused agent without expanding Advanced", async () => {
+    setup(null);
+    host.page = {
+      ...(host.page as AvalonAgentPage),
+      profile: { ...finance, paused: { at: "2026-12-01T00:00:00.000Z" } },
+    };
+    await using _screen = await render(screen());
+    await expect.element(page.getByRole("button", { name: "Resume" })).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Resume" }));
+    expect(host.updates).toEqual([{ orgId: target.orgId, agentId: finance.agentId }]);
+  });
   it("leads straight to what the agent remembers", async () => {
     setup(null);
     await using _screen = await render(screen());
@@ -344,7 +364,6 @@ it("closes the agent's sheet over its chat when its model sends the owner to sig
     { router: "/avalon/env-1/org-1/chat-finance" },
   );
   await expect.element(page.getByRole("dialog", { name: "Finance" })).toBeVisible();
-  await userEvent.click(page.getByRole("button", { name: "Advanced" }));
   await act(() => signedOut(target.environmentId));
   await userEvent.click(page.getByRole("button", { name: "Sign in to an AI account" }));
   await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();

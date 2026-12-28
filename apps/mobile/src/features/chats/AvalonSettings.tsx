@@ -197,8 +197,8 @@ export function AvalonSettings(props: {
           <SettingsRow
             labelWholeWords
             key={page}
-            icon="bell.badge"
-            label={AVALON_SETTINGS_PAGE_TITLES.notifications}
+            icon="calendar.badge.clock"
+            label={m(AVALON_SETTINGS_PAGE_TITLES.notifications)}
             onPress={() =>
               navigation.dispatch(CommonActions.navigate({ name: "AvalonNotifications" }))
             }

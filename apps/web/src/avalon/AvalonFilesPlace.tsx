@@ -24,6 +24,7 @@ import { AvalonBackToChat } from "./AvalonBackToChat";
 import { useAvalonChatOpensIn } from "./useAvalonChatOpensIn";
 import { useAvalonWorkDirectory } from "./useAvalonWork";
 import { useAvalonPageTitle } from "./avalonPageTitle";
+import { AvalonPhoneBell } from "./AvalonPhoneBell";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -138,6 +139,9 @@ export function AvalonFilesPlace(props: {
               <h1 className="truncate">{title}</h1>
             </WorkspaceBreadcrumbItem>
           </WorkspaceBreadcrumb>
+          <div className="ms-auto flex shrink-0 items-center">
+            <AvalonPhoneBell />
+          </div>
         </WorkspacePageHeader>
       )}
       <div className="flex min-h-0 flex-1">

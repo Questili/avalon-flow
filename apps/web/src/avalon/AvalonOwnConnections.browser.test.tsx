@@ -240,7 +240,8 @@ describe("Your own connections", () => {
     expect(document.body.textContent).not.toContain("Rhea's own");
     expect(page.getByRole("button", { name: "Replace key" }).elements()).toHaveLength(0);
     expect(page.getByRole("button", { name: "Switch off" }).elements()).toHaveLength(0);
-    await userEvent.click(page.getByRole("button", { name: "Remove" }));
+    await userEvent.click(page.getByRole("button", { name: "More for ShipBob" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Remove" }));
     await userEvent.click(page.getByRole("button", { name: "Remove" }).last());
     expect(host.removedTheirs).toEqual(["conn-zoya"]);
   });

@@ -13,11 +13,15 @@ import {
   AVALON_MAIL_COPY as MAIL,
   AVALON_TOOL_AUDIENCES,
   avalonTakesMailbox,
+  AVALON_MAIL_PERMISSIONS,
   avalonAcceptAll,
   avalonCallRow,
   avalonConnectionChange,
   avalonConnectionStatus,
   avalonIsMailConnection,
+  avalonMailAccountValue,
+  avalonMailModes,
+  avalonMailToolOrder,
   avalonRuleMailboxes,
   avalonSuggestedModes,
   avalonToolAudienceOptionLabel,
@@ -27,8 +31,10 @@ import {
   avalonToolOwnerOnlyCopy,
   avalonToolRows,
   avalonToolMark,
+  type AvalonMailPermission,
   type AvalonToolRow,
 } from "@t3tools/client-runtime/avalon/avalonConnections";
+import { avalonMailRuleMailboxOff } from "@t3tools/client-runtime/avalon/avalonMailRuleDraft";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import type {
   EnvironmentId,
@@ -79,6 +85,8 @@ import {
   AvalonWorkStaleNotice,
   AvalonWorkToggleRow,
 } from "../components/AvalonWorkPieces";
+import { avalonConnectionDot } from "@t3tools/client-runtime/avalon/avalonConnectionSegments";
+import { AvalonConnectionMark } from "./AvalonConnectionItem";
 import { AvalonMailRulesSection } from "./AvalonMailRules";
 import { AvalonLoadFailed } from "../components/AvalonLoadFailed";
 
@@ -140,6 +148,7 @@ function ConnectionRecord(props: {
   );
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [toolsOpen, setToolsOpen] = useState<boolean | null>(null);
   const [earlierCalls, setEarlierCalls] = useState(0);
 
   const run = async (
@@ -185,18 +194,24 @@ function ConnectionRecord(props: {
 
   const { connection } = detail;
   const status = avalonConnectionStatus(connection, m);
+  const mail = avalonIsMailConnection(connection);
   // A stopped sign-in says what it stopped and that the account's settings and rules are kept.
-  const stopped =
-    avalonIsMailConnection(connection) &&
-    connection.state === "needs_sign_in" &&
-    !connection.paused;
-  const rows = avalonToolRows(detail.tools);
+  const stopped = mail && connection.state === "needs_sign_in" && !connection.paused;
+  const allRows = avalonToolRows(detail.tools);
+  const rows = mail ? avalonMailToolOrder(allRows) : allRows;
   const suggested = avalonSuggestedModes(rows);
   const changed = rows.filter((row) => row.state === "changed");
   const markTool = (row: AvalonToolRow, mode: AvalonConnectionToolMode) => {
     if (busy !== null || mode === row.mode) return;
     void run(`tool:${row.name}`, "change that tool", () =>
       setModes({ environmentId, input: { ...ref, modes: avalonToolMark(row, mode) } }),
+    );
+  };
+  const markPermission = (permission: AvalonMailPermission, mode: AvalonConnectionToolMode) => {
+    const modes = avalonMailModes(detail.tools, permission, mode);
+    if (modes.length === 0) return;
+    void run(`mail:${permission}`, "change that", () =>
+      setModes({ environmentId, input: { ...ref, modes } }),
     );
   };
   const markAudience = (row: AvalonToolRow, audience: AvalonConnectionToolAudience) => {
@@ -263,6 +278,159 @@ function ConnectionRecord(props: {
       { cancelable: true },
     );
 
+  const toolRows = (
+    <>
+      {changed.length > 1 ? (
+        <ListActionRow
+          tone="accent"
+          label={m(COPY.acceptAll)}
+          loading={busy === "accept"}
+          disabled={busy !== null}
+          onPress={() =>
+            void run("accept", "allow the changes", () =>
+              accept({ environmentId, input: avalonAcceptAll(ref, connection, rows) }),
+            )
+          }
+        />
+      ) : null}
+      {suggested.length > 0 ? (
+        <ListActionRow
+          tone="accent"
+          label={`${m(COPY.suggested)} (${suggested.length})`}
+          loading={busy === "suggested"}
+          disabled={busy !== null}
+          onPress={() =>
+            void run("suggested", "turn those on", () =>
+              setModes({ environmentId, input: { ...ref, modes: suggested } }),
+            )
+          }
+        />
+      ) : null}
+      {rows.length === 0 ? (
+        <View className="bg-grouped-card">
+          <ListRowLayout label={m(COPY.noTools)} />
+        </View>
+      ) : (
+        rows.map((row) => {
+          const rawCopy = mail ? avalonToolCopy(row) : { title: row.title, line: null };
+          const title = mail ? m(rawCopy.title) : rawCopy.title;
+          const mailLine = mail && rawCopy.line !== null ? m(rawCopy.line) : null;
+          const holdCopy = avalonToolHoldCopy(row);
+          const reasonLine = holdCopy === null ? null : m(holdCopy);
+          const ownerOnlyCopy = mail ? null : avalonToolOwnerOnlyCopy(row, connection);
+          const ownerOnlyLine = ownerOnlyCopy === null ? null : m(ownerOnlyCopy);
+          const showAudience =
+            !mail &&
+            row.audience !== null &&
+            canSetAudience &&
+            connection.teammatesAllowed !== false;
+          return (
+            <View key={row.name}>
+              <View className="gap-1 bg-grouped-card pb-3">
+                <ListRowLayout
+                  label={title}
+                  description={toolLine(row, reasonLine, ownerOnlyLine, mailLine, m)}
+                />
+                <View className="gap-2 px-4">
+                  <View className="gap-1">
+                    {showAudience ? (
+                      <Text textRole="footnote" className="text-foreground-secondary">
+                        {m(COPY.modeLabel)}
+                      </Text>
+                    ) : null}
+                    <AvalonSegmentedControl
+                      options={row.modes.map((mode) => {
+                        const label = m(avalonToolModeOptionLabel(mode, mail));
+                        return {
+                          value: mode,
+                          label,
+                          accessibilityLabel: `${title}: ${label}`,
+                        };
+                      })}
+                      selected={row.mode}
+                      onSelect={(mode) => markTool(row, mode)}
+                      size="compact"
+                      variant="card"
+                    />
+                  </View>
+                  {showAudience ? (
+                    <View className="gap-1">
+                      <Text textRole="footnote" className="text-foreground-secondary">
+                        {m(COPY.audienceLabel)}
+                      </Text>
+                      <AvalonSegmentedControl
+                        options={AVALON_TOOL_AUDIENCES.map((audience) => {
+                          const label = m(avalonToolAudienceOptionLabel(audience));
+                          return {
+                            value: audience,
+                            label,
+                            accessibilityLabel: `${title}: ${label}`,
+                          };
+                        })}
+                        selected={row.audience}
+                        onSelect={(audience) => markAudience(row, audience)}
+                        size="compact"
+                        variant="card"
+                      />
+                    </View>
+                  ) : null}
+                </View>
+              </View>
+              {row.change === null ? null : (
+                <>
+                  <View className="gap-2 bg-grouped-card px-4 pb-3">
+                    <Text textRole="footnote" className="text-foreground-muted">
+                      {m(COPY.changedDetail)}
+                    </Text>
+                    <Text textRole="footnote" className="text-foreground-muted">
+                      Before: {row.change.before ?? "No description."}
+                    </Text>
+                    <Text textRole="footnote" className="text-foreground">
+                      Now: {row.change.after ?? "No description."}
+                    </Text>
+                    {row.change.inputsChanged ? (
+                      <Text textRole="footnote" className="text-foreground">
+                        {m(COPY.inputsChanged)}
+                      </Text>
+                    ) : null}
+                    {row.change.labelsChanged ? (
+                      <Text textRole="footnote" className="text-foreground">
+                        {m(COPY.describedChanged)}
+                      </Text>
+                    ) : null}
+                  </View>
+                  <ListActionRow
+                    tone="accent"
+                    label={m(COPY.accept)}
+                    loading={busy === `accept:${row.name}`}
+                    disabled={busy !== null}
+                    onPress={() =>
+                      void run(`accept:${row.name}`, "allow the new version", () =>
+                        accept({
+                          environmentId,
+                          input: { ...ref, tools: [{ tool: row.name, digest: row.digest }] },
+                        }),
+                      )
+                    }
+                  />
+                </>
+              )}
+            </View>
+          );
+        })
+      )}
+      <ListActionRow
+        tone="accent"
+        label={busy === "refresh" ? m(COPY.refreshing) : m(COPY.refresh)}
+        loading={busy === "refresh"}
+        disabled={busy !== null}
+        onPress={() =>
+          void run("refresh", "check for changes", () => refresh({ environmentId, input: ref }))
+        }
+      />
+    </>
+  );
+
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar title={connection.label} onBack={() => navigation.goBack()} />
@@ -285,7 +453,13 @@ function ConnectionRecord(props: {
                 />
               ) : (
                 <ListRowLayout
-                  icon="link"
+                  leading={
+                    <AvalonConnectionMark
+                      service={connection.preset}
+                      label={connection.label}
+                      dot={avalonConnectionDot(connection)}
+                    />
+                  }
                   label={status.label}
                   description={status.detail}
                   {...(connection.reachesInside === true
@@ -359,9 +533,7 @@ function ConnectionRecord(props: {
             </ListSection>
           ) : null}
 
-          {!avalonIsMailConnection(connection) &&
-          connection.teammatesAllowed !== undefined &&
-          canSetTeammates ? (
+          {!mail && connection.teammatesAllowed !== undefined && canSetTeammates ? (
             <ListSection footer={m(COPY.teammatesDetail)}>
               <AvalonWorkToggleRow
                 label={m(COPY.teammatesTitle)}
@@ -392,184 +564,89 @@ function ConnectionRecord(props: {
             />
           </ListSection>
 
-          {avalonIsMailConnection(connection) ? (
+          {mail ? (
+            <ListSection
+              title={m(MAIL.agentsMay)}
+              footer={stopped ? m(ACCOUNT.pausedUntil) : m(MAIL.accountDetail)}
+              separated
+            >
+              {AVALON_MAIL_PERMISSIONS.map((one) => {
+                const value = avalonMailAccountValue(detail.tools, one.permission);
+                if (value === null) return null;
+                const title = m(one.title);
+                return (
+                  <View key={one.permission} className="gap-2 px-4 py-3">
+                    <Text textRole="body" className="text-foreground">
+                      {title}
+                    </Text>
+                    {value === "mixed" ? (
+                      <Text textRole="footnote" className="text-foreground-muted">
+                        {m(MAIL.differsByTool)}
+                      </Text>
+                    ) : null}
+                    <AvalonSegmentedControl<AvalonConnectionToolMode | "mixed">
+                      options={one.options.map((option) => {
+                        const label = m(option.label);
+                        return {
+                          value: option.value,
+                          label,
+                          accessibilityLabel: `${title}: ${label}`,
+                        };
+                      })}
+                      selected={value}
+                      onSelect={(mode) => {
+                        if (mode !== "mixed" && mode !== value)
+                          markPermission(one.permission, mode);
+                      }}
+                      size="compact"
+                      variant="card"
+                    />
+                  </View>
+                );
+              })}
+            </ListSection>
+          ) : null}
+
+          {mail ? (
             <AvalonMailRulesSection
               mailboxes={avalonRuleMailboxes([connection])}
+              mailboxOff={avalonMailRuleMailboxOff(connection, m)}
               environmentId={environmentId}
               orgId={orgId}
               connectionId={props.connectionId}
             />
           ) : null}
 
-          <ListSection
-            title={m(COPY.toolsTitle)}
-            footer={
-              avalonIsMailConnection(connection) ? m(COPY.toolsDetail) : m(COPY.toolsDetailHeld)
-            }
-          >
-            {changed.length > 1 ? (
-              <ListActionRow
-                tone="accent"
-                label={m(COPY.acceptAll)}
-                loading={busy === "accept"}
-                disabled={busy !== null}
-                onPress={() =>
-                  void run("accept", "allow the changes", () =>
-                    accept({ environmentId, input: avalonAcceptAll(ref, connection, rows) }),
-                  )
-                }
-              />
-            ) : null}
-            {suggested.length > 0 ? (
-              <ListActionRow
-                tone="accent"
-                label={`${m(COPY.suggested)} (${suggested.length})`}
-                loading={busy === "suggested"}
-                disabled={busy !== null}
-                onPress={() =>
-                  void run("suggested", "turn those on", () =>
-                    setModes({ environmentId, input: { ...ref, modes: suggested } }),
-                  )
-                }
-              />
-            ) : null}
-            {rows.length === 0 ? (
-              <View className="bg-grouped-card">
-                <ListRowLayout label={m(COPY.noTools)} />
-              </View>
-            ) : (
-              rows.map((row) => {
-                const isMail = avalonIsMailConnection(connection);
-                const rawCopy = isMail ? avalonToolCopy(row) : { title: row.title, line: null };
-                const title = isMail ? m(rawCopy.title) : rawCopy.title;
-                const mailLine = isMail && rawCopy.line !== null ? m(rawCopy.line) : null;
-                const holdCopy = avalonToolHoldCopy(row);
-                const reasonLine = holdCopy === null ? null : m(holdCopy);
-                const ownerOnlyCopy = isMail ? null : avalonToolOwnerOnlyCopy(row, connection);
-                const ownerOnlyLine = ownerOnlyCopy === null ? null : m(ownerOnlyCopy);
-                const showAudience =
-                  !isMail &&
-                  row.audience !== null &&
-                  canSetAudience &&
-                  connection.teammatesAllowed !== false;
-                return (
-                  <View key={row.name}>
-                    <View className="gap-1 bg-grouped-card pb-3">
-                      <ListRowLayout
-                        label={title}
-                        description={toolLine(row, reasonLine, ownerOnlyLine, mailLine, m)}
-                      />
-                      <View className="gap-2 px-4">
-                        <View className="gap-1">
-                          {showAudience ? (
-                            <Text textRole="footnote" className="text-foreground-secondary">
-                              {m(COPY.modeLabel)}
-                            </Text>
-                          ) : null}
-                          <AvalonSegmentedControl
-                            options={row.modes.map((mode) => {
-                              const label = m(avalonToolModeOptionLabel(mode, isMail));
-                              return {
-                                value: mode,
-                                label,
-                                accessibilityLabel: `${title}: ${label}`,
-                              };
-                            })}
-                            selected={row.mode}
-                            onSelect={(mode) => markTool(row, mode)}
-                            size="compact"
-                            variant="card"
-                          />
-                        </View>
-                        {showAudience ? (
-                          <View className="gap-1">
-                            <Text textRole="footnote" className="text-foreground-secondary">
-                              {m(COPY.audienceLabel)}
-                            </Text>
-                            <AvalonSegmentedControl
-                              options={AVALON_TOOL_AUDIENCES.map((audience) => {
-                                const label = m(avalonToolAudienceOptionLabel(audience));
-                                return {
-                                  value: audience,
-                                  label,
-                                  accessibilityLabel: `${title}: ${label}`,
-                                };
-                              })}
-                              selected={row.audience}
-                              onSelect={(audience) => markAudience(row, audience)}
-                              size="compact"
-                              variant="card"
-                            />
-                          </View>
-                        ) : null}
-                      </View>
-                    </View>
-                    {row.change === null ? null : (
-                      <>
-                        <View className="gap-2 bg-grouped-card px-4 pb-3">
-                          <Text textRole="footnote" className="text-foreground-muted">
-                            {m(COPY.changedDetail)}
-                          </Text>
-                          <Text textRole="footnote" className="text-foreground-muted">
-                            Before: {row.change.before ?? "No description."}
-                          </Text>
-                          <Text textRole="footnote" className="text-foreground">
-                            Now: {row.change.after ?? "No description."}
-                          </Text>
-                          {row.change.inputsChanged ? (
-                            <Text textRole="footnote" className="text-foreground">
-                              {m(COPY.inputsChanged)}
-                            </Text>
-                          ) : null}
-                          {row.change.labelsChanged ? (
-                            <Text textRole="footnote" className="text-foreground">
-                              {m(COPY.describedChanged)}
-                            </Text>
-                          ) : null}
-                        </View>
-                        <ListActionRow
-                          tone="accent"
-                          label={m(COPY.accept)}
-                          loading={busy === `accept:${row.name}`}
-                          disabled={busy !== null}
-                          onPress={() =>
-                            void run(`accept:${row.name}`, "allow the new version", () =>
-                              accept({
-                                environmentId,
-                                input: { ...ref, tools: [{ tool: row.name, digest: row.digest }] },
-                              }),
-                            )
-                          }
-                        />
-                      </>
-                    )}
-                  </View>
-                );
-              })
-            )}
-            <ListActionRow
-              tone="accent"
-              label={busy === "refresh" ? m(COPY.refreshing) : m(COPY.refresh)}
-              loading={busy === "refresh"}
-              disabled={busy !== null}
-              onPress={() =>
-                void run("refresh", "check for changes", () =>
-                  refresh({ environmentId, input: ref }),
-                )
-              }
-            />
-          </ListSection>
+          {mail ? (
+            <AvalonFoldSection
+              title={m(MAIL.eachTool)}
+              summary={MAIL.eachToolDetail(
+                rows.filter((row) => row.mode !== "off").length,
+                rows.length,
+                m,
+              )}
+              // A changed tool waits for a person, so it opens unfolded.
+              open={toolsOpen ?? changed.length > 0}
+              onOpenChange={setToolsOpen}
+            >
+              {toolRows}
+            </AvalonFoldSection>
+          ) : (
+            <ListSection title={m(COPY.toolsTitle)} footer={m(COPY.toolsDetailHeld)}>
+              {toolRows}
+            </ListSection>
+          )}
 
           <ListSection>
             <ListActionRow
               tone="accent"
-              label={avalonIsMailConnection(connection) ? m(ACCOUNT.nameTitle) : m(COPY.rename)}
+              label={mail ? m(ACCOUNT.nameTitle) : m(COPY.rename)}
               disabled={busy !== null}
               onPress={() =>
                 navigation.navigate("AvalonConnectionEdit", { ...props.params, edit: "rename" })
               }
             />
-            {canMove && takes && avalonIsMailConnection(connection) ? (
+            {canMove && takes && mail ? (
               <ListActionRow
                 tone="accent"
                 label={m(MINE.makeMine)}

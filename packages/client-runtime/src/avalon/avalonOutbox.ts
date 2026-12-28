@@ -113,7 +113,8 @@ export interface AvalonOutboxStorage {
   /**
    * Other pages read and write the same file (a browser's tabs). Then `exclusive` must hold a lock
    * all of them share while a read and its write run; without one this page can't know what
-   * another tried, so a refused message is never offered Edit or Delete.
+   * another tried, and two writes at once could bring a deleted message back: nothing is ever
+   * taken back (`discard` returns null).
    */
   readonly shared?: boolean;
   readonly exclusive?: <A>(run: () => Promise<A>) => Promise<A>;
@@ -474,7 +475,12 @@ export function createAvalonOutbox(options: AvalonOutboxOptions) {
       if (theirs.error !== null && entry.state === "waiting" && certainlyUnposted(next)) {
         const { refusal: _refusal, ...rest } = next;
         set({ ...rest, state: "failed", error: theirs.error, unanswered: false });
-      } else entries.set(id, next);
+      } else {
+        entries.set(id, next);
+        // Another page tried it: Edit and Delete leave this page's row too.
+        if (next.attempted === true && entry.attempted !== true)
+          publish(entry.environmentId, entry.chatId);
+      }
     }
     return stored;
   };
@@ -830,8 +836,10 @@ export function createAvalonOutbox(options: AvalonOutboxOptions) {
   /**
    * Drops an unsent message for good; the same id is never sent again. Returns its body, or null
    * when it can't be taken back: checked against the file, since another page may have sent it.
+   * A file shared with no lock never lets one go: another page's write could bring it back.
    */
   const discard = async (clientMessageId: string): Promise<string | null> => {
+    if (blind) return null;
     await load();
     return withLockedFile(async (file, stored) => {
       const entry = entries.get(clientMessageId);
@@ -854,6 +862,15 @@ export function createAvalonOutbox(options: AvalonOutboxOptions) {
       warn("[avalon-outbox] discard failed", error);
       return null;
     });
+  };
+
+  /** Another page wrote the file: what it tried, sent or deleted shows here before anyone taps. */
+  const refresh = async (): Promise<void> => {
+    await load();
+    if (entries.size === 0) return;
+    await withLockedFile(async () => undefined).catch((error) =>
+      warn("[avalon-outbox] refresh failed", error),
+    );
   };
 
   /** Forgets entries the chat's stream carries, acked or not, by `clientMessageId`. */
@@ -983,6 +1000,9 @@ export function createAvalonOutbox(options: AvalonOutboxOptions) {
     settleUnseen,
     deliverConnected,
     discard,
+    refresh,
+    /** False where other pages share the file with no lock, so no message can be taken back. */
+    exclusive: !blind,
     forgetEchoed,
     clearEnvironment,
     syncIdentity,

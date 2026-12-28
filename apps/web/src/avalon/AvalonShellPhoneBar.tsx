@@ -1,11 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { avalonAttentionBadge } from "@t3tools/client-runtime/avalon/avalonAttention";
 import { avalonSpacePlaces } from "@t3tools/client-runtime/avalon/engine/places";
-import { AVALON_HOME } from "@t3tools/client-runtime/avalon/avalonHome";
 import type { AvalonScreenTarget } from "@t3tools/client-runtime/avalon/avalonScreenReads";
-import { Link, useLocation } from "@tanstack/react-router";
-import { useGT, useMessages } from "gt-react";
-import { FolderIcon, HouseIcon, type LucideIcon, MessagesSquareIcon } from "lucide-react";
+import { Link, useLocation, useParams } from "@tanstack/react-router";
+import { useGT } from "gt-react";
+import { FolderIcon, type LucideIcon, MessagesSquareIcon } from "lucide-react";
 
 import { useSidebar } from "../components/ui/sidebar";
 import { cn } from "../lib/utils";
@@ -13,11 +12,9 @@ import { engineIcon } from "./engine/engineIcon";
 import { avalonBarOrderAtom, avalonEngineShownAtom } from "./engine/avalonEngineHooks";
 import { orderEngineSpaces, useAvalonEngineNavPrefs } from "./avalonEngineNavPrefs";
 import { avalonInboxChatsMarkAtom } from "./avalonListSwitch";
-import { useAvalonHomeMark } from "./useAvalonHomeMark";
 import { avalonHostKeptTarget, useAvalonHost } from "./useAvalonHost";
 
 type ShellTabTarget =
-  | { readonly to: "/avalon/$environmentId/$orgId"; readonly params: AvalonScreenTarget }
   | { readonly to: "/avalon/$environmentId/$orgId/chats"; readonly params: AvalonScreenTarget }
   | { readonly to: "/avalon/$environmentId/$orgId/files"; readonly params: AvalonScreenTarget }
   | {
@@ -31,18 +28,21 @@ interface ShellTab {
   readonly icon: LucideIcon;
   readonly active: boolean;
   readonly target: ShellTabTarget;
-  /** An empty text is a dot. */
-  readonly badge?: { readonly text: string; readonly label: string; readonly urgent: boolean };
+  readonly badge?: { readonly text: string; readonly label: string };
 }
 
 const BAR_SPACES = 2;
 
-/** Narrow-screen bottom bar: Home, Chats, the person's first Spaces, and Files. */
+/**
+ * Narrow-screen bottom bar: Chats, the person's first Spaces, and Files. An open chat has the whole
+ * page and its own way back.
+ */
 export function AvalonShellPhoneBar() {
   const gt = useGT();
   const { isMobile } = useSidebar();
   const host = useAvalonHost();
-  if (!isMobile || host._tag === "none") return null;
+  const inChat = useParams({ strict: false }).chatId !== undefined;
+  if (!isMobile || inChat || host._tag === "none") return null;
   const target = avalonHostKeptTarget(host);
   return (
     <nav
@@ -56,11 +56,9 @@ export function AvalonShellPhoneBar() {
 
 function AvalonShellPhoneTabs(target: AvalonScreenTarget) {
   const gt = useGT();
-  const m = useMessages();
   const { environmentId, orgId } = target;
   const pathname = useLocation({ select: (location) => location.pathname });
   const chatsMark = avalonAttentionBadge(useAtomValue(avalonInboxChatsMarkAtom(environmentId)));
-  const mark = useAvalonHomeMark(target);
   const engine = useAtomValue(avalonEngineShownAtom(target));
   const { prefs } = useAvalonEngineNavPrefs(target);
 
@@ -75,28 +73,9 @@ function AvalonShellPhoneTabs(target: AvalonScreenTarget) {
   const unknown = prefs.order.length === 0 && start === null;
   const engineAt = /^\/avalon\/[^/]+\/[^/]+\/engine\/([^/?#]+)(\/draft)?/.exec(pathname);
   const isFiles = /^\/avalon\/[^/]+\/[^/]+\/files(?:$|[/?#])/.test(pathname);
-  const isHome = /^\/avalon(?:\/[^/]+\/[^/]+)?\/?$/.test(pathname);
-  const isChats = !isHome && !isFiles && engineAt === null && !pathname.includes("/scheduled");
+  const isChats = /^\/avalon\/[^/]+\/[^/]+\/chats\/?$/.test(pathname);
 
   const tabs: ReadonlyArray<ShellTab | null> = [
-    {
-      id: "home",
-      label: m(AVALON_HOME.title),
-      icon: HouseIcon,
-      active: isHome,
-      target: { to: "/avalon/$environmentId/$orgId", params: { environmentId, orgId } },
-      ...(mark.count !== null
-        ? {
-            badge: {
-              text: mark.count,
-              label: gt`${{ count: mark.count }} waiting on you`,
-              urgent: true,
-            },
-          }
-        : mark.news
-          ? { badge: { text: "", label: gt`New`, urgent: false } }
-          : {}),
-    },
     {
       id: "chats",
       label: gt`Chats`,
@@ -108,8 +87,7 @@ function AvalonShellPhoneTabs(target: AvalonScreenTarget) {
         : {
             badge: {
               text: chatsMark,
-              label: gt`${{ count: chatsMark }} unread or waiting on you`,
-              urgent: false,
+              label: gt`${{ count: chatsMark }} unread`,
             },
           }),
     },
@@ -164,13 +142,7 @@ function AvalonShellPhoneTabs(target: AvalonScreenTarget) {
           {tab.badge === undefined ? null : (
             <span
               aria-hidden
-              className={cn(
-                "absolute rounded-full",
-                tab.badge.text === ""
-                  ? "-top-0.5 -right-1 size-2"
-                  : "-top-1.5 -right-2.5 flex h-4 min-w-4 items-center justify-center px-1 text-3xs leading-none font-semibold tabular-nums",
-                tab.badge.urgent ? "bg-warning text-black" : "bg-primary text-primary-foreground",
-              )}
+              className="absolute -top-1.5 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-3xs leading-none font-semibold text-primary-foreground tabular-nums"
             >
               {tab.badge.text}
             </span>

@@ -117,6 +117,7 @@ const seed = Effect.gen(function* () {
   );
   return {
     lead,
+    owner,
     direct,
     sql,
     client: yield* clientFor(handlers),
@@ -127,12 +128,13 @@ const seed = Effect.gen(function* () {
 
 it.effect("only an authorized owner reads and lowers the stored level and a direct chat cap", () =>
   Effect.gen(function* () {
-    const { lead, client, member, readOnly, direct, sql } = yield* seed;
+    const { lead, owner, client, member, readOnly, direct, sql } = yield* seed;
     assert.deepStrictEqual(yield* client["avalon.levels.get"](lead), {
       ...lead,
       level: "L0",
       levelSince: "1970-01-01T00:00:00.000Z",
       chats: [{ chatId: direct.chatId, level: "L2", levelSince: "1970-01-01T00:00:00.000Z" }],
+      canRestore: true,
       pendingRaises: [],
     });
     yield* sql`UPDATE avalon_leads SET level = 'L2' WHERE org_id = ${lead.orgId} AND agent_id = ${lead.agentId}`;
@@ -148,6 +150,45 @@ it.effect("only an authorized owner reads and lowers the stored level and a dire
     const capped = yield* client["avalon.levels.lower"](chatCap);
     assert.strictEqual(capped.level, "L2");
     assert.include(capped.chats[0], { chatId: direct.chatId, level: "L1" });
+    const limited = yield* client["avalon.levels.lower"]({ ...chatCap, level: "L0" });
+    const restore = {
+      ...lead,
+      chatId: direct.chatId,
+      confirmed: true,
+      levelSince: limited.chats[0]!.levelSince,
+    } as const;
+    for (const denied of [member, readOnly]) {
+      assert.include(yield* denied["avalon.levels.raise"](restore).pipe(Effect.flip), {
+        _tag: "EnvironmentAuthorizationError",
+      });
+    }
+    assert.include(
+      yield* client["avalon.levels.raise"]({
+        ...restore,
+        levelSince: "2000-01-01T00:00:00.000Z",
+      }).pipe(Effect.flip),
+      { reason: "invalid_state" },
+    );
+    assert.strictEqual((yield* client["avalon.levels.get"](lead)).chats[0]!.level, "L0");
+    yield* sql`INSERT INTO avalon_handovers (org_id,person_id,thing,scope,given_by,given_at)
+      VALUES (${lead.orgId},${memberId},'agents','',${owner.personId},0)`;
+    const delegated = yield* member["avalon.levels.get"](lead);
+    assert.isFalse(delegated.canRestore);
+    assert.include(yield* member["avalon.levels.raise"](restore).pipe(Effect.flip), {
+      reason: "not_allowed",
+    });
+    yield* sql`DELETE FROM avalon_handovers WHERE org_id=${lead.orgId} AND person_id=${memberId}`;
+    yield* sql`UPDATE avalon_people SET access='co_owner' WHERE org_id=${lead.orgId} AND person_id=${memberId}`;
+    assert.isFalse((yield* member["avalon.levels.get"](lead)).canRestore);
+    assert.include(yield* member["avalon.levels.raise"](restore).pipe(Effect.flip), {
+      reason: "not_allowed",
+    });
+    assert.isTrue((yield* client["avalon.levels.get"](lead)).canRestore);
+    assert.deepStrictEqual((yield* client["avalon.levels.raise"](restore)).chats, []);
+    assert.include(yield* client["avalon.levels.raise"](restore).pipe(Effect.flip), {
+      reason: "invalid_state",
+    });
+    yield* client["avalon.levels.lower"](chatCap);
     const lowered = yield* client["avalon.levels.lower"]({ ...lead, level: "L1" });
     assert.strictEqual(lowered.level, "L1");
     assert.deepStrictEqual(yield* client["avalon.levels.get"](lead), lowered);

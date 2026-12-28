@@ -64,12 +64,12 @@ export function ControlPill(props: {
     props.onPress &&
     !props.icon &&
     !props.iconNode &&
-    !props.className &&
-    (!props.accessibilityLabel || props.accessibilityLabel === props.label)
+    !props.className
   ) {
     return (
       <Button
         label={props.label}
+        accessibilityLabel={props.accessibilityLabel}
         onPress={props.onPress}
         disabled={props.disabled}
         tone={variant === "primary" ? "primary" : "secondary"}

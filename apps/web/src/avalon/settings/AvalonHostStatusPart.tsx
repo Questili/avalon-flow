@@ -10,17 +10,33 @@ import {
   type AvalonHostStatusControl,
   type AvalonHostStatusRowView,
 } from "@t3tools/client-runtime/avalon/avalonHostStatus";
-import { avalonHostFailed } from "@t3tools/client-runtime/avalon/avalonHostCare";
+import {
+  avalonHostFailed,
+  type AvalonHostSpaceView,
+} from "@t3tools/client-runtime/avalon/avalonHostCare";
+import {
+  avalonHostTiles,
+  type AvalonHostTile,
+} from "@t3tools/client-runtime/avalon/avalonHostTiles";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, AvalonOrgId, AvalonComputerNotice } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react";
-import { RefreshCwIcon } from "lucide-react";
+import {
+  ArchiveRestoreIcon,
+  BotIcon,
+  HardDriveIcon,
+  KeyRoundIcon,
+  PlugIcon,
+  RefreshCwIcon,
+  type LucideIcon,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { Button } from "../../components/ui/button";
+import { cn } from "../../lib/utils";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { avalonClient, refreshAvalonHost } from "../avalonClient";
 import { openAvalonSettings } from "../avalonSettingsAddress";
@@ -58,8 +74,8 @@ export function AvalonHostStatusPart(props: {
   readonly can: AvalonHostStatusAbilities | null;
   /** What a trouble's card on the page already offers, so its row here says it without a button. */
   readonly offered?: ReadonlySet<AvalonHostStatusControl>;
-  /** The page's own Space section already says the disk is low or full. */
-  readonly spaceShown?: boolean;
+  /** The page's own read of the disk, which its Space section draws. */
+  readonly space?: AvalonHostSpaceView | null;
   readonly taps: Readonly<Record<PageControl, AvalonHostPageTap>> | null;
 }) {
   const { environmentId, orgId } = props;
@@ -147,6 +163,9 @@ export function AvalonHostStatusPart(props: {
     return tap?.line == null ? null : { line: tap.line, failed: tap.failed };
   };
 
+  // The page's Space section says a low or full disk itself, so Status has no second row for it.
+  const space = props.space ?? null;
+  const spaceShown = space !== null && space.level !== "ok";
   const rows = Option.getOrNull(AsyncResult.value(result));
   const body = (() => {
     if (rows === null) {
@@ -158,11 +177,13 @@ export function AvalonHostStatusPart(props: {
         <AvalonSettingsEmpty>{failure.text}</AvalonSettingsEmpty>
       );
     }
-    const view = avalonHostStatusView(rows, now, props.can, m, props.spaceShown);
+    const view = avalonHostStatusView(rows, now, props.can, m, spaceShown);
+    const tiles = avalonHostTiles(rows, space, m);
     if (view.fine === null && view.rows.length === 0)
       return <AvalonSettingsEmpty>{m(COPY.empty)}</AvalonSettingsEmpty>;
     return (
       <>
+        {tiles.length === 0 ? null : <Tiles tiles={tiles} />}
         {view.rows.length === 0 ? null : (
           <ul aria-label={m(COPY.title)} className="flex flex-col divide-y divide-border/50">
             {view.rows.map((row) => (
@@ -171,7 +192,7 @@ export function AvalonHostStatusPart(props: {
           </ul>
         )}
         {view.fine === null ? null : (
-          <p role="status" className="px-4 py-3 text-sm text-foreground">
+          <p role="status" className="px-4 py-3 text-xs text-muted-foreground tabular-nums">
             {view.fine}
           </p>
         )}
@@ -239,6 +260,45 @@ export function AvalonHostStatusPart(props: {
         </AvalonSettingsFold>
       )}
     </>
+  );
+}
+
+const TILE_ICONS: Record<AvalonHostTile["area"], LucideIcon> = {
+  disk_space: HardDriveIcon,
+  backup: ArchiveRestoreIcon,
+  provider_plan: KeyRoundIcon,
+  agents: BotIcon,
+  connections: PlugIcon,
+};
+const TILE_DOTS: Record<AvalonHostTile["state"], string> = {
+  ok: "bg-success",
+  needs_attention: "bg-warning",
+  failing: "bg-destructive",
+};
+
+function Tiles(props: { readonly tiles: ReadonlyArray<AvalonHostTile> }) {
+  const gt = useGT();
+  return (
+    <ul
+      aria-label={gt`At a glance`}
+      className="grid grid-cols-[repeat(auto-fit,minmax(--spacing(28),1fr))] gap-2 p-3"
+    >
+      {props.tiles.map((tile) => {
+        const Icon = TILE_ICONS[tile.area];
+        return (
+          <li key={tile.area} className="flex flex-col gap-2 rounded-lg bg-muted/50 px-3 py-2.5">
+            <span className="flex items-center justify-between">
+              <Icon aria-hidden className="size-4 text-muted-foreground" />
+              <span aria-hidden className={cn("size-2 rounded-full", TILE_DOTS[tile.state])} />
+            </span>
+            <span className="flex flex-col">
+              <span className="truncate text-sm font-medium text-foreground">{tile.title}</span>
+              <span className="text-xs text-muted-foreground tabular-nums">{tile.word}</span>
+            </span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

@@ -83,8 +83,7 @@ const noDefaultsAtom: Atom.Atom<AsyncResult.AsyncResult<AvalonAgentDefaults, unk
 
 /**
  * Makes a lead from a name and what it is for, or changes one's name, area, what it is for and what
- * teammates see. Its character, model and effort are set on the computer; the company's very first
- * agent still picks its model here, as nothing else could.
+ * teammates see. Existing agents change model and effort directly on their page.
  */
 export function AvalonLeadFormScreen({ route }: StaticScreenProps<AvalonLeadFormParams>) {
   const navigation = useNavigation();
@@ -235,7 +234,7 @@ function LeadForm(props: {
   const allowed = useAtomValue(
     (creating ? avalonClient.leadCreate : avalonClient.leadUpdate).permissionAtom(environmentId),
   );
-  // The org's first agent picks the model; the host gives every later one the same.
+  // A later agent keeps the host default unless a model is chosen.
   const leads = useAtomValue(avalonClient.leads({ environmentId, input: { orgId } }));
   const firstAgent =
     creating &&
@@ -265,6 +264,7 @@ function LeadForm(props: {
     creating && (AsyncResult.isInitial(leads) || (model === null && (firstAgent || !checking)));
   const noModel = avalonLeadNoModel(useEnvironmentScope(environmentId, AuthProvidersManageScope));
   const dirty =
+    pickedModel !== null ||
     draft.name !== initial.name ||
     draft.area !== initial.area ||
     draft.charter !== initial.charter ||
@@ -441,9 +441,9 @@ function LeadForm(props: {
           hint={left <= 100 ? `${left} characters left.` : m(AVALON_AGENTS_COPY.charterHint)}
         />
       </View>
-      {creating && (AsyncResult.isInitial(leads) || (firstAgent && checking && model === null)) ? (
+      {creating && (AsyncResult.isInitial(leads) || (checking && model === null)) ? (
         <AppActivityIndicator />
-      ) : firstAgent || (creating && !checking && model === null) ? (
+      ) : creating ? (
         <View className="gap-1">
           <ListSection title={AVALON_LEAD_MODELS.title}>
             {model === null ? (

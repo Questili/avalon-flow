@@ -85,7 +85,7 @@ export function EngineList(props: {
   readonly kit: ReturnType<typeof useEngineKit>;
   readonly acts: EngineActs;
   readonly about: AvalonEngineRow | undefined;
-  /** A pane or a record: a list with many columns keeps to rows there. */
+  /** A pane, a record, or a page with a record open beside it. */
   readonly narrow: boolean;
   /** The record open beside it. */
   readonly openId?: string | null;
@@ -220,9 +220,10 @@ export function EngineList(props: {
     />
   );
   const stages = avalonStagesOf(props.space, block.kind, block);
+  // With a record open, its own page is where things are done.
+  const menuless = props.narrow && props.about === undefined;
   const menuOf = (row: AvalonRowLook) => {
-    // With a record open, its own page is where things are done.
-    if (props.narrow && props.about === undefined) return null;
+    if (menuless) return null;
     const tick = row.lead._tag === "tick" ? row.lead.run : null;
     // A row carries only the fields its list shows, so changing one is done on its own page.
     const can = row.can.filter((one) => one !== tick && one.id !== "edit");
@@ -583,7 +584,7 @@ export function EngineList(props: {
         <ListTable
           {...drawn}
           rowEnd={
-            !picking && look.rows.some((row) => row.can.length > 0)
+            !picking && !menuless && look.rows.some((row) => row.can.length > 0)
               ? (row) => drawn.slots?.end?.(row)
               : undefined
           }

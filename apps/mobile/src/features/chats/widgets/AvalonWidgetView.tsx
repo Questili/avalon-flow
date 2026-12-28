@@ -57,6 +57,8 @@ export const AvalonWidgetView = memo(function AvalonWidgetView(props: {
   readonly environmentId: EnvironmentId;
   readonly viewerPersonId: AvalonPersonId | null;
   readonly onOpenLink: (url: string) => void;
+  /** When its message was posted, which is when a delegated task began. */
+  readonly postedAt?: string | undefined;
   /** The card's agent by name when it is retired, so its reminders and schedules read as on hold. */
   readonly heldFor?: string | null;
   /** The viewer may only read this chat: a draft's card offers no Send to. */
@@ -95,6 +97,7 @@ export const AvalonWidgetView = memo(function AvalonWidgetView(props: {
           environmentId={props.environmentId}
           readOnly={props.readOnly === true}
           task={view.task}
+          startedAt={props.postedAt}
           onOpenLink={props.onOpenLink}
         />
       );

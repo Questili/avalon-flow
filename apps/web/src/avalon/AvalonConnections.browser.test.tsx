@@ -19,6 +19,7 @@ const host = vi.hoisted(() => ({
   // One connection's own page: its tools, and who each was opened to.
   tools: null as Array<unknown> | null,
   audiences: [] as Array<unknown>,
+  removedRules: [] as Array<unknown>,
 }));
 
 vi.mock(import("./avalonPlacesAtom"), async (importOriginal) => {
@@ -30,6 +31,7 @@ vi.mock(import("./avalonPlacesAtom"), async (importOriginal) => {
 vi.mock(import("./useAvalonHost"), async (importOriginal) => ({
   ...(await importOriginal()),
   avalonHostKeptTarget: () => ({ environmentId: "env-1", orgId: "org-1" }) as never,
+  avalonHostConnected: () => true,
 }));
 // Settings → Connections also holds these; each is its own screen with its own test.
 vi.mock(
@@ -112,6 +114,15 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
       mailRuleResume: {
         ...real.avalonClient.mailRuleResume,
         permissionAtom: () => holdsMailbox,
+      },
+      mailRuleRemove: {
+        label: "test:mailRuleRemove",
+        permissionAtom: () => holdsMailbox,
+        run: commandRun(async (_registry: unknown, { input }: { readonly input: unknown }) => {
+          host.removedRules.push(input);
+          host.rules = [];
+          return AsyncResult.success(null);
+        }),
       },
       billSendersList: {
         ...real.avalonClient.billSendersList,
@@ -399,6 +410,51 @@ describe("a settings search for mail rules", () => {
   });
 });
 
+describe("a rule whose mailbox was disconnected", () => {
+  it.each([
+    ["every mailbox's rules", "mail-rules/conn-gone/rule-1"],
+    ["its own address", "conn-gone/rule-1"],
+  ])("still opens from %s, and can be removed", async (_from, open) => {
+    setup(null, {
+      connections: [mailbox("conn-g", "google", "accounts@ambermill.example")],
+      rules: [
+        {
+          orgId: "org-1",
+          connectionId: "conn-gone",
+          ruleId: "rule-1",
+          match: { from: [], subjectHas: ["invoice"], withFile: null, classes: null },
+          wordingChanged: false,
+          what: "File the bill.",
+          agentId: "agent-finance",
+          chatId: "chat-finance",
+          saidBy: "person-rhea",
+          setterName: "Rhea",
+          state: "paused",
+          pausedWhy: "mailbox",
+          monthlyCap: 30,
+          month: "2026-11",
+          fired: 0,
+          atLimit: false,
+          lastWakeAt: null,
+          createdAt: 0,
+          updatedAt: 0,
+        } as { readonly connectionId: string },
+      ],
+    });
+    host.removedRules = [];
+    await using _view = await render(screen(), {
+      router: `/avalon?settings=connections&open=${open}`,
+    });
+    await userEvent.click(page.getByRole("button", { name: "Remove", exact: true }));
+    await userEvent.click(
+      page.getByRole("alertdialog").getByRole("button", { name: "Remove rule" }),
+    );
+    await vi.waitFor(() =>
+      expect(host.removedRules).toEqual([{ orgId: "org-1", ruleId: "rule-1" }]),
+    );
+  });
+});
+
 describe("a subpage's address opened by a teammate handed Connections", () => {
   it.each(["github", "billing-senders", "mail-rules"])(
     "shows the list for %s, which only the owner level can read here",
@@ -494,7 +550,7 @@ it.each(["mine/", "github/account/"])("shows the list for the cut-off address %s
   await using _view = await render(screen(), {
     router: `/avalon?settings=connections&open=${encodeURIComponent(open)}`,
   });
-  await expect.element(page.getByText("Personal own mail")).toBeVisible();
+  await expect.element(page.getByRole("region", { name: "Company mail" })).toBeVisible();
 });
 
 describe("one page for everyone", () => {
@@ -527,7 +583,9 @@ describe("one page for everyone", () => {
     setup(null, { connections });
     await using _view = await render(screen());
     await expect.element(page.getByText("accounts@ambermill.example")).toBeVisible();
-    expect(places()).toEqual(["Company mail", "Personal own mail", "Personal own connections"]);
+    expect(places()).toEqual(["Company mail"]);
+    await userEvent.click(page.getByRole("button", { name: "Mine" }));
+    expect(places()).toEqual(["Personal own mail", "Personal own connections"]);
   });
 });
 
@@ -567,13 +625,26 @@ describe("company mail", () => {
     expect(company.getByText("box8@ambermill.example").query()).toBeNull();
   });
 
-  it("shows the company's connections and the reader's own on one page, with nothing behind a tab", async () => {
+  it("opens on the segment a search result is in, and says which segment has a problem", async () => {
     setup(null, {
-      connections: [mailbox("conn-g", "google", "accounts@ambermill.example")],
+      connections: [
+        { ...mailbox("conn-g", "google", "accounts@ambermill.example"), state: "needs_sign_in" },
+      ] as Array<AvalonConnection>,
     });
-    await using _view = await render(screen());
-    await expect.element(page.getByText("accounts@ambermill.example")).toBeVisible();
-    await expect.element(page.getByText("Personal own mail")).toBeInTheDocument();
-    await expect.element(page.getByText("Personal own connections")).toBeInTheDocument();
+    await using view = await render(screen(), {
+      router: "/avalon?settings=connections&at=avalon-own-connections",
+    });
+    await expect.element(page.getByText("Personal own connections")).toBeVisible();
+    // The landing takes `at` away; the segment stays where it is.
+    view.router!.history.replace("/avalon?settings=connections");
+    await expect.element(page.getByText("Personal own connections")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Company, needs attention" }));
+    await expect
+      .element(page.getByText("accounts@ambermill.example", { exact: true }))
+      .toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Team" }));
+    await expect
+      .element(page.getByText("No teammate has connected mail", { exact: false }))
+      .toBeVisible();
   });
 });

@@ -1439,6 +1439,90 @@ describe("avalonOutbox: tabs that share the file, and tries it makes on its own"
     expect(a.chat()).toEqual([]);
   });
 
+  it("a tab shows at once that another tab tried a message, and can't take it back", async () => {
+    const disk = sharedDisk();
+    const answers: Array<(outcome: AvalonSendOutcome) => void> = [];
+    const a = tab(disk, "a", () => new Promise((resolve) => void answers.push(resolve)));
+    const b = tab(disk, "b", async () => refusal);
+    await a.outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Invented note" });
+    await b.outbox.load();
+    const stale = b.chat()[0]!;
+    expect(avalonOutboxRetractable(stale)).toBe(true);
+    const sending = a.outbox.deliver(ENV);
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+
+    await b.outbox.refresh();
+    expect(b.chat()[0]?.attempted).toBe(true);
+    expect(avalonOutboxRetractable(b.chat()[0]!)).toBe(false);
+    expect(await b.outbox.discard(stale.clientMessageId)).toBeNull();
+    answers[0]!(refusal);
+    await sending;
+  });
+
+  it.each(["delivery", "delete"] as const)(
+    "a delivery and a Delete at once in two tabs never both win, %s first",
+    async (first) => {
+      const host = makeHost();
+      host.setOnline(true);
+      const disk = sharedDisk();
+      const a = tab(disk, "a", host.send);
+      const b = tab(disk, "b", host.send);
+      await a.outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Invented note" });
+      await b.outbox.load();
+      const id = b.chat()[0]!.clientMessageId;
+      const [taken] =
+        first === "delete"
+          ? await Promise.all([b.outbox.discard(id), a.outbox.deliver(ENV)])
+          : await Promise.all([a.outbox.deliver(ENV), b.outbox.discard(id)]).then(
+              ([, body]) => [body] as const,
+            );
+      expect(host.rows.size).toBe(taken === null ? 1 : 0);
+      expect(taken).toBe(first === "delete" ? "Invented note" : null);
+    },
+  );
+
+  it("offline tabs deleting two messages while a third writes one: both stay deleted", async () => {
+    const host = makeHost();
+    const disk = sharedDisk();
+    const a = tab(disk, "a", host.send);
+    const b = tab(disk, "b", host.send);
+    const c = tab(disk, "c", host.send);
+    await a.outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "First note" });
+    await a.outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Second note" });
+    await Promise.all([b.outbox.load(), c.outbox.load()]);
+    const [taken, alsoTaken] = await Promise.all([
+      a.outbox.discard("a-1"),
+      b.outbox.discard("a-2"),
+      c.outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Third note" }),
+    ]);
+    expect([taken, alsoTaken]).toEqual(["First note", "Second note"]);
+
+    // Every tab, and one opened later from the file, sends only what was kept.
+    host.setOnline(true);
+    const later = tab(disk, "later", host.send);
+    for (const { outbox } of [later, a, b, c]) await outbox.deliver(ENV);
+    expect([...host.rows.values()].map((row) => row.body)).toEqual(["Third note"]);
+  });
+
+  it("without a lock the tabs share, no tab can delete, so no delete can be undone by another", async () => {
+    const locked = sharedDisk();
+    const { exclusive: _exclusive, ...storage } = locked.storage;
+    const disk = { ...locked, storage } as ReturnType<typeof sharedDisk>;
+    const host = makeHost();
+    const a = tab(disk, "a", host.send);
+    const b = tab(disk, "b", host.send);
+    await a.outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "First note" });
+    await a.outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Second note" });
+    await b.outbox.load();
+    expect(a.outbox.exclusive).toBe(false);
+    expect(await Promise.all([a.outbox.discard("a-1"), b.outbox.discard("a-2")])).toEqual([
+      null,
+      null,
+    ]);
+    for (const { chat } of [a, b])
+      expect(chat().map((entry) => entry.body)).toEqual(["First note", "Second note"]);
+  });
+
   it("two tabs whose tries were both refused: the message is the author's to edit or delete", async () => {
     const disk = sharedDisk();
     const answers: Array<(outcome: AvalonSendOutcome) => void> = [];

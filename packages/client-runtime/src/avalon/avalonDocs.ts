@@ -1343,6 +1343,7 @@ export interface AvalonSearchState {
   readonly hits: ReadonlyArray<AvalonSearchHit> | null;
   /** Chat messages, from a search that asks for them and a host that finds them. */
   readonly messages: ReadonlyArray<AvalonSearchMessageHit>;
+  readonly messageCursor?: AvalonSearchResult["messageCursor"];
   /** The words `hits` answer. */
   readonly answered: string;
   readonly loading: boolean;
@@ -1492,6 +1493,7 @@ export function createAvalonSearch(options: {
   readonly read: (input: {
     readonly text: string;
     readonly limit: number;
+    readonly messageCursor?: AvalonSearchResult["messageCursor"];
   }) => Promise<AtomCommandResult<AvalonSearchResult, unknown>>;
   readonly onChange: (state: AvalonSearchState) => void;
   /** Runs `run` after `ms`; returns its cancel. */
@@ -1504,22 +1506,37 @@ export function createAvalonSearch(options: {
     state = { ...state, ...patch };
     options.onChange(state);
   };
-  const ask = async () => {
+  const ask = async (messageCursor?: AvalonSearchResult["messageCursor"]) => {
     const mine = ++generation;
     const text = state.text.trim().slice(0, AVALON_SEARCH_MAX);
-    const result = await options.read({ text, limit: AVALON_SEARCH_LIMIT });
+    const result = await options.read({
+      text,
+      limit: AVALON_SEARCH_LIMIT,
+      ...(messageCursor === undefined ? {} : { messageCursor }),
+    });
     if (mine !== generation) return;
     if (AsyncResult.isSuccess(result))
       set({
         hits: result.value.hits,
-        messages: result.value.messages ?? [],
+        messages:
+          messageCursor === undefined
+            ? (result.value.messages ?? [])
+            : [...state.messages, ...(result.value.messages ?? [])],
+        messageCursor: result.value.messageCursor,
         answered: text,
         loading: false,
         failed: null,
       });
     // Refused now: what an earlier, allowed search found must not stay on screen under the error.
     else if (avalonFailure(result, "").kind === "refused")
-      set({ hits: null, messages: [], answered: "", loading: false, failed: { cause: result } });
+      set({
+        hits: null,
+        messages: [],
+        messageCursor: undefined,
+        answered: "",
+        loading: false,
+        failed: { cause: result },
+      });
     else set({ loading: false, failed: { cause: result } });
   };
   const stop = () => {
@@ -1530,7 +1547,14 @@ export function createAvalonSearch(options: {
   const queue = (ms: number) => {
     stop();
     if (state.text.trim() === "") {
-      set({ hits: null, messages: [], answered: "", loading: false, failed: null });
+      set({
+        hits: null,
+        messages: [],
+        messageCursor: undefined,
+        answered: "",
+        loading: false,
+        failed: null,
+      });
       return;
     }
     set({ loading: true, failed: null });
@@ -1545,11 +1569,28 @@ export function createAvalonSearch(options: {
       set({ text });
       queue(AVALON_TYPING_PAUSE_MS);
     },
+    moreMessages: async () => {
+      if (
+        state.loading ||
+        state.messageCursor === undefined ||
+        state.answered !== state.text.trim().slice(0, AVALON_SEARCH_MAX)
+      )
+        return;
+      set({ loading: true, failed: null });
+      await ask(state.messageCursor);
+    },
     retry: () => queue(0),
     // Back must re-read under current permissions, even when that next read fails.
     suspend: () => {
       stop();
-      set({ hits: null, messages: [], answered: "", loading: false, failed: null });
+      set({
+        hits: null,
+        messages: [],
+        messageCursor: undefined,
+        answered: "",
+        loading: false,
+        failed: null,
+      });
     },
     dispose: stop,
     // A box mounted again, as React does once in development, asks again for words left waiting.

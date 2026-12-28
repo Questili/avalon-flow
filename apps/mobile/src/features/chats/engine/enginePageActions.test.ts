@@ -14,7 +14,7 @@ import {
   sayAvalonEngineDone,
   startEngineHistoryUndo,
 } from "./engineDone";
-import { enginePageActions } from "./enginePageActions";
+import { enginePageActions, engineOpenForm } from "./enginePageActions";
 
 const target = { environmentId: EnvironmentId.make("phone"), orgId: AvalonOrgId.make("team") };
 const sample = AVALON_ENGINE_SAMPLES.invoiceList;
@@ -162,4 +162,45 @@ it("returns form and record notices to their opening Space or Waiting", () => {
   late("Taken back");
   expect(read("money")?.text).toBe("Saved");
   dismissAvalonEngineDone(read("money")!.at);
+});
+
+it("opens the whole record for list edits, then resolves a single field or a linked child with the record context", () => {
+  const open = vi.fn();
+  const show = vi.fn();
+  const edit = { ...step, id: "edit" };
+  engineOpenForm(sample, open, show)(edit, row);
+  expect(open).toHaveBeenCalledWith(row);
+  expect(show).not.toHaveBeenCalled();
+  const page = AVALON_ENGINE_SAMPLES.invoiceRecord;
+  const record = page.blocks.find((block) => block._tag === "record")!;
+  const form = engineOpenForm(
+    {
+      ...page,
+      blocks: [
+        { ...record, columns: record.columns.map((column) => ({ ...column, editable: true })) },
+      ],
+    },
+    open,
+    show,
+  );
+  form(edit, record.row, "due");
+  expect(show.mock.calls[0]![0]).toMatchObject({
+    row: record.row,
+    stage: "sent",
+    currency: "INR",
+    doable: { asks: [{ name: "due", start: "2026-12-15" }] },
+  });
+  const add = { ...step, id: "add", kind: "lines" };
+  form(add, null);
+  expect(show.mock.calls[1]![0]).toMatchObject({
+    doable: add,
+    about: record.row,
+    row: null,
+    currency: "INR",
+  });
+  form(
+    page.about!.can.find((one) => one.id === "void")!,
+    record.row,
+  );
+  expect(show.mock.calls[2]![0]).toMatchObject({ stage: "sent", became: "Void" });
 });

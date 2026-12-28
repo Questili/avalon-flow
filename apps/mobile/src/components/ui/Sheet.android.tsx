@@ -3,6 +3,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import { FormSheet } from "react-native-screens";
 import { useResolveClassNames } from "uniwind";
+import { AvalonSheetGround, useAvalonSheetCover } from "../../lib/avalonSheetCover";
 import { AppBar } from "./AppBar";
 import { BottomSheetContext } from "./BottomSheetContext";
 import { RoutedFormSheetContext } from "./RoutedFormSheetContext";
@@ -16,10 +17,12 @@ export function Sheet(props: SheetProps) {
   const gt = useGT();
   const [isOpen, setIsOpen] = useState(true);
   const { confirm, page } = props;
+  const shown = isOpen && props.open !== false;
+  useAvalonSheetCover(shown);
   const close = props.dismissDisabled ? undefined : () => setIsOpen(false);
   return (
     <FormSheet
-      isOpen={isOpen && props.open !== false}
+      isOpen={shown}
       detents={props.fullHeight ? [0.9] : [0.5, 0.9]}
       prefersGrabberVisible={false}
       // Back and a swipe leave the pushed page first.
@@ -32,7 +35,7 @@ export function Sheet(props: SheetProps) {
       <BottomSheetContext value>
         <RoutedFormSheetContext value={false}>
           {/* Android FormSheet does not bound flex children. */}
-          <View collapsable={false} className="absolute inset-0 bg-header">
+          <AvalonSheetGround className="absolute inset-0 bg-header">
             {page ? (
               <AppBar sheet title={page.title} onBack={page.onBack} hideBottomBorder />
             ) : (
@@ -58,7 +61,7 @@ export function Sheet(props: SheetProps) {
               pointerEvents="none"
               className="absolute top-1 h-1 w-8 self-center rounded-full bg-header-foreground/40"
             />
-          </View>
+          </AvalonSheetGround>
         </RoutedFormSheetContext>
       </BottomSheetContext>
     </FormSheet>

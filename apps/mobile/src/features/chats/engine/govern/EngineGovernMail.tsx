@@ -20,6 +20,7 @@ import { StackActions, useNavigation } from "@react-navigation/native";
 import { useEffect, useEffectEvent, useState } from "react";
 import { View } from "react-native";
 
+import { SymbolView } from "../../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../../components/ui/AppText";
 import { Button } from "../../../../components/ui/Button";
 import * as Dialog from "../../../../components/ui/Dialog";
@@ -32,6 +33,10 @@ import { Notice } from "../../../../components/ui/Notice";
 import { RecordRow } from "../../../../components/ui/RecordRow";
 import { Sheet } from "../../../../components/ui/Sheet";
 import { SheetScrollView } from "../../../../components/ui/SheetScrollView";
+import { ThemedSwitch } from "../../../../components/ui/ThemedSwitch";
+import { AvalonBadge } from "../../components/AvalonMarks";
+import { Menu } from "../../components/AvalonMenu";
+import { AVALON_ACTION_ICONS } from "../../components/avalonMenus";
 import { avalonHaptics } from "../../avalonHaptics";
 import type { AvalonWorkTarget } from "../../state/useAvalonWork";
 import { engineLocale } from "../enginePage";
@@ -435,21 +440,6 @@ function Sender(props: {
     proposed: m(AVALON_ENGINE_MAIL_COPY.notOnYet),
     removed: gt({ context: "state, taken away" })`Removed`,
   };
-  const counts = [
-    gt`${{ made: feed.made }} added`,
-    ...(feed.waiting === 0 ? [] : [gt`${{ waiting: feed.waiting }} waiting`]),
-    ...(feed.held === 0
-      ? []
-      : [
-          gt`${plural(
-            { held: feed.held },
-            {
-              one: part`${{ held: feed.held }} needs a look`,
-              other: part`${{ held: feed.held }} need a look`,
-            },
-          )}`,
-        ]),
-  ];
   const said = saidBy(props.onProblem);
   const turn = (to: "on" | "paused" | "removed") =>
     void acts.turn({ feedId: feed.feedId, to, mark: feed.mark }).then(said);
@@ -472,58 +462,122 @@ function Sender(props: {
       destructive: true,
       onConfirm: () => turn("removed"),
     });
+  const hasMail = acts.own || feed.made + feed.waiting + feed.held > 0;
+  const toggleMail = mail.items === null ? mail.show : mail.hide;
+  const mailBadge = {
+    expanded: mail.items !== null,
+    disabled: mail.items === null && blocked,
+    onPress: toggleMail,
+  };
+  const actions = [
+    {
+      id: "edit",
+      title: gt`Change`,
+      image: AVALON_ACTION_ICONS.change,
+      attributes: { disabled: blocked },
+    },
+    ...(hasMail
+      ? [
+          {
+            id: "mail",
+            title:
+              mail.items === null
+                ? m(AVALON_ENGINE_MAIL_COPY.showItsMail)
+                : m(AVALON_ENGINE_MAIL_COPY.hideItsMail),
+            image: "envelope" as const,
+            attributes: { disabled: mail.items === null && blocked },
+          },
+        ]
+      : []),
+    {
+      id: "remove",
+      title: m(AVALON_ENGINE_MAIL_COPY.removeSender),
+      image: AVALON_ACTION_ICONS.remove,
+      attributes: { destructive: true, disabled: blocked },
+    },
+  ];
   return (
-    <ListSection title={address}>
+    <ListSection>
       <ListRowLayout
-        label={
+        label={address}
+        description={[
           acts.own
             ? m(AVALON_ENGINE_MAIL_COPY.asksOnce)
             : subject === undefined
               ? gt`Each mail becomes: ${{ kind }}`
-              : gt`Each mail with “${{ subject }}” in its subject becomes: ${{ kind }}`
-        }
-        description={[
+              : gt`Each mail with “${{ subject }}” in its subject becomes: ${{ kind }}`,
           ...(acts.own && subject !== undefined
             ? [m(AVALON_ENGINE_MAIL_COPY.onlyWithSubject(subject))]
             : []),
-          `${states[feed.state]}. ${counts.join(", ")}.`,
           ...(feed.onBy === null || feed.state !== "on" || acts.own
             ? []
             : [gt`Made with the rights of ${{ name: feed.onBy.name }}.`]),
           ...(feed.why === null ? [] : [feed.why]),
         ].join("\n")}
+        accessory={
+          <View className="flex-row items-center gap-1 self-start">
+            <Menu
+              accessible
+              accessibilityRole="button"
+              accessibilityLabel={gt`More for ${{ name: address }}`}
+              actions={actions}
+              onPressAction={({ nativeEvent: { event } }) =>
+                event === "edit" ? props.onEdit() : event === "mail" ? toggleMail() : askRemove()
+              }
+            >
+              <View className="size-11 items-center justify-center android:size-12">
+                <SymbolView
+                  name="ellipsis"
+                  size={18}
+                  tintColorClassName="accent-icon-muted"
+                  type="monochrome"
+                />
+              </View>
+            </Menu>
+            {feed.state !== "on" && feed.state !== "paused" ? null : (
+              <ThemedSwitch
+                accessibilityLabel={address}
+                disabled={blocked}
+                style={{ alignSelf: "center" }}
+                value={feed.state === "on"}
+                onValueChange={(on) => (on ? askOn() : turn("paused"))}
+              />
+            )}
+          </View>
+        }
+        meta={
+          <View className="flex-row flex-wrap items-center gap-2 pt-1.5">
+            <AvalonBadge tone={feed.state === "on" ? "ok" : "neutral"} label={states[feed.state]} />
+            {feed.held === 0 ? null : (
+              <AvalonBadge
+                tone="warning"
+                icon="exclamationmark.circle"
+                label={gt`${plural(
+                  { held: feed.held },
+                  {
+                    one: part`${{ held: feed.held }} needs a look`,
+                    other: part`${{ held: feed.held }} need a look`,
+                  },
+                )}`}
+                {...mailBadge}
+              />
+            )}
+            {feed.waiting === 0 ? null : (
+              <AvalonBadge label={gt`${{ waiting: feed.waiting }} waiting`} {...mailBadge} />
+            )}
+            {feed.made === 0 ? null : (
+              <AvalonBadge label={gt`${{ made: feed.made }} added`} {...mailBadge} />
+            )}
+          </View>
+        }
       />
-      {feed.state === "on" ? (
-        <ListActionRow
-          icon="pause"
-          tone="accent"
-          label={gt({ context: "button, stops making records from mail for now" })`Pause`}
-          disabled={blocked}
-          onPress={() => turn("paused")}
-        />
-      ) : feed.state === "paused" ? (
+      {feed.state !== "proposed" ? null : (
         <ListActionRow
           icon="play"
           tone="accent"
-          label={gt({ context: "button, starts making records from mail" })`Turn on`}
+          label={gt`Try and turn on`}
           disabled={blocked}
-          onPress={askOn}
-        />
-      ) : null}
-      <ListActionRow
-        icon="slider.horizontal.3"
-        tone="accent"
-        label={feed.state === "proposed" ? gt`Try and turn on` : gt`Change`}
-        disabled={blocked}
-        onPress={props.onEdit}
-      />
-      {!acts.own && feed.made + feed.waiting + feed.held === 0 ? null : (
-        <ListActionRow
-          icon="envelope"
-          tone="accent"
-          label={mail.items === null ? m(AVALON_ENGINE_MAIL_COPY.showItsMail) : gt`Hide its mail`}
-          disabled={mail.items === null && blocked}
-          onPress={mail.items === null ? mail.show : mail.hide}
+          onPress={props.onEdit}
         />
       )}
       {mail.items?.map((item) => (
@@ -543,13 +597,6 @@ function Sender(props: {
           onPress={mail.older}
         />
       )}
-      <ListActionRow
-        icon="trash"
-        tone="danger"
-        label={m(AVALON_ENGINE_MAIL_COPY.removeSender)}
-        disabled={blocked}
-        onPress={askRemove}
-      />
     </ListSection>
   );
 }

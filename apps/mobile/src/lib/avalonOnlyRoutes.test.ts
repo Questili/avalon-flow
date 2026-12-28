@@ -11,9 +11,17 @@ import {
   avalonOnlyPairingScreen,
   avalonOnlyRouteNames,
   avalonOnlyScreens,
+  avalonOnlySettingsLinkAction,
+  avalonOnlySettingsLinkState,
 } from "./avalonOnlyRoutes";
 
-const allowed = avalonOnlyRouteNames(["AvalonChats", "AvalonChat", "AvalonWork"]);
+const allowed = avalonOnlyRouteNames([
+  "AvalonChats",
+  "AvalonChat",
+  "AvalonWork",
+  "SettingsAvalon",
+  "AvalonAppearance",
+]);
 const home = { routes: [{ name: "Home" }] };
 
 describe("avalonOnlyScreens", () => {
@@ -36,6 +44,13 @@ describe("avalonOnlyScreens", () => {
 
   it("keeps the AI account sign-in a first agent needs, in an Avalon-only build", () => {
     expect(allowed.has("SettingsProviderAccounts")).toBe(true);
+  });
+
+  it("deduplicates Settings/SettingsAvalon and SettingsAppearance/AvalonAppearance in an Avalon-only build", () => {
+    expect(allowed.has("Settings")).toBe(false);
+    expect(allowed.has("SettingsAppearance")).toBe(false);
+    expect(allowed.has("SettingsAvalon")).toBe(true);
+    expect(allowed.has("AvalonAppearance")).toBe(true);
   });
 });
 
@@ -108,11 +123,70 @@ describe("avalonOnlyLinkState", () => {
       label: "an Avalon chat",
       routes: [{ name: "Home" }, { name: "AvalonChat", params: { chatId: "c" } }],
     },
-    { label: "a setting this app has", routes: [{ name: "Settings" }, { name: "SettingsAbout" }] },
+    {
+      label: "a setting this app has",
+      routes: [{ name: "SettingsAvalon" }, { name: "SettingsAbout" }],
+    },
     { label: "pairing", routes: [{ name: "ConnectionsNew", params: { pairingUrl: "x" } }] },
   ])("keeps a link to $label", ({ routes }) => {
     const state = { routes };
     expect(avalonOnlyLinkState(state, allowed)).toBe(state);
+  });
+
+  it("routes settings/* links through real StackRouter in an Avalon-only build without unregistered Settings", () => {
+    const core = NodeModule.createRequire(
+      NodeModule.createRequire(import.meta.url).resolve("@react-navigation/native/package.json"),
+    )("@react-navigation/core") as {
+      readonly getStateFromPath: typeof import("@react-navigation/native").getStateFromPath;
+      readonly StackRouter: typeof import("@react-navigation/native").StackRouter;
+    };
+    const avalonScreens = {
+      Home: "",
+      SettingsAvalon: { path: "settings/kin", alias: ["settings"] },
+      AvalonAppearance: "settings/appearance",
+      SettingsAbout: "settings/about",
+      SettingsLanguage: "settings/language",
+      SettingsProviderAccounts: "settings/provider-accounts",
+      SettingsEnvironmentNew: "settings/environment-new",
+    };
+    const registered = avalonOnlyScreens(avalonScreens, allowed);
+    const routeNames = Object.keys(registered);
+    expect(routeNames).not.toContain("Settings");
+    expect(routeNames).not.toContain("SettingsAppearance");
+
+    const router = core.StackRouter({ initialRouteName: "Home" });
+    const routerOptions = {
+      routeNames,
+      routeParamList: {},
+      routeGetIdList: {},
+    };
+    const current = router.getInitialState(routerOptions);
+
+    for (const [path, expectedRoutes] of [
+      ["/settings", ["Home", "SettingsAvalon"]],
+      ["/settings/kin", ["Home", "SettingsAvalon"]],
+      ["/settings/appearance", ["Home", "SettingsAvalon", "AvalonAppearance"]],
+      ["/settings/about", ["Home", "SettingsAvalon", "SettingsAbout"]],
+      ["/settings/language", ["Home", "SettingsAvalon", "SettingsLanguage"]],
+      ["/settings/provider-accounts", ["Home", "SettingsAvalon", "SettingsProviderAccounts"]],
+      ["/settings/environment-new", ["Home", "SettingsAvalon", "SettingsEnvironmentNew"]],
+    ] as const) {
+      const parsed = avalonOnlyLinkState(
+        core.getStateFromPath(path, { initialRouteName: "Home", screens: registered }),
+        allowed,
+      );
+      const normalized = avalonOnlySettingsLinkState(parsed);
+      expect(normalized?.routes.map((route) => route.name)).not.toContain("Settings");
+
+      const action = avalonOnlySettingsLinkAction(normalized, current);
+      expect(action, path).toBeDefined();
+      const next = router.getStateForAction(current, action as never, routerOptions);
+      expect(next, path).not.toBeNull();
+      expect(
+        next?.routes.map((route) => route.name),
+        path,
+      ).toEqual([...expectedRoutes]);
+    }
   });
 });
 
