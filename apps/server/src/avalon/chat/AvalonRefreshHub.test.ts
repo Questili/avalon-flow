@@ -512,7 +512,7 @@ describe("AvalonRefreshHub", () => {
       avalon_money_budgets: [],
       // The host's clear of every chat marks reads in flight unreadable with the server stopped.
       avalon_bill_reads: ["bills/bills.ts", "chat/clearAllChats.ts"],
-      avalon_github_watch: ["github/GitHubWatch.ts"],
+      avalon_github_watch: ["github/GitHubWatch.ts", "connections/GitHubLogin.ts"],
       avalon_github_branch_guards: ["github/branchGuard.ts"],
       avalon_github_owner_uses: [
         "github/AvalonGitHubApp.ts",

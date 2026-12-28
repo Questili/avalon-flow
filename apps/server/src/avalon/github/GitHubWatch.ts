@@ -2087,7 +2087,7 @@ export const make = Effect.gen(function* () {
         yield* sql`UPDATE avalon_github_agent_pulls SET open = 0
           WHERE org_id = ${orgId} AND repo = ${current.repo.toLowerCase()} AND number = ${current.number}`;
       current = { ...current, failing };
-    } else if (recorded !== undefined)
+    } else if (recorded !== undefined && !current.open)
       yield* sql`UPDATE avalon_github_agent_pulls SET open = 0
         WHERE org_id = ${orgId} AND repo = ${current.repo.toLowerCase()} AND number = ${current.number}`;
     if (lead === undefined) return tally;
@@ -2329,8 +2329,9 @@ export const make = Effect.gen(function* () {
     const account = yield* api.connected();
     // Signed out: nothing is watched until the owner connects GitHub again.
     if (account === null)
-      return yield* sql`UPDATE avalon_github_watch SET checked_at = NULL
-        WHERE org_id = ${orgId} AND checked_at IS NOT NULL`;
+      return yield* sql`UPDATE avalon_github_watch
+        SET checked_at = NULL, repos_json = NULL, repos_at = NULL, problem = NULL
+        WHERE org_id = ${orgId} AND (checked_at IS NOT NULL OR repos_json IS NOT NULL OR problem IS NOT NULL)`;
     let row = yield* watchRow(orgId);
     if (row === undefined || row.login?.toLowerCase() !== account.login.toLowerCase()) {
       // A new login starts watching from now: nothing from before is new work.
@@ -2339,7 +2340,7 @@ export const make = Effect.gen(function* () {
         VALUES (${orgId}, ${account.login}, ${now}, ${now}, 0)
         ON CONFLICT (org_id) DO UPDATE SET login = excluded.login, started_at = excluded.started_at,
           since_at = excluded.since_at, notifications_modified = NULL, events_etag = NULL,
-          repos_at = NULL, next_at = 0`;
+          repos_json = NULL, repos_at = NULL, problem = NULL, checked_at = NULL, next_at = 0`;
       row = yield* watchRow(orgId);
     }
     if (row === undefined || (options?.force !== true && now < row.nextAt)) return;
@@ -2549,13 +2550,14 @@ export const make = Effect.gen(function* () {
 
     // An agent's open PRs, for checks that fail with nothing else changing on the PR: each is
     // read whole only when GitHub says its checks or the PR changed.
-    const agentPulls = yield* sql<{
-      repo: string;
-      number: number;
-      headSha: string;
-      etag: string | null;
-    }>`SELECT repo, number, head_sha AS "headSha", checks_etag AS etag
-      FROM avalon_github_agent_pulls WHERE org_id = ${orgId} AND open = 1 ORDER BY repo, number LIMIT 20`;
+    const watchedKeys = [...watched.keys()];
+    type AgentPull = { repo: string; number: number; headSha: string; etag: string | null };
+    const agentPulls: ReadonlyArray<AgentPull> =
+      watchedKeys.length === 0
+        ? []
+        : yield* sql<AgentPull>`SELECT repo, number, head_sha AS "headSha", checks_etag AS etag
+            FROM avalon_github_agent_pulls WHERE org_id = ${orgId} AND open = 1
+              AND lower(repo) IN ${sql.in(watchedKeys)} ORDER BY repo, number LIMIT 20`;
     // Only this org's tags: another org's look must not cost this one its conditional reads.
     const openKeys = new Set(agentPulls.map((pull) => keyOf(pull.repo, pull.number)));
     const tags = pullTags.get(orgId);

@@ -4170,4 +4170,146 @@ describe("REST 512 KB output cap handling", () => {
       }).pipe(Effect.provide(layer));
     },
   );
+
+  it.effect(
+    "switching GitHub accounts clears stale repos and skips the prior account's open PRs without closing them",
+    () => {
+      let connected = true;
+      const { github, layer } = setup({ signedIn: () => connected });
+      return Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const aliceOnly = "alice/core";
+        const sharedRepo = "invented-co/web";
+        const bobOnly = "bob/app";
+        github.world.user = "alice";
+        github.world.repos = [];
+        github.addRepo({ full_name: aliceOnly });
+        github.addRepo({ full_name: sharedRepo });
+        const alicePr = github.openItem({
+          repo: aliceOnly,
+          pull: true,
+          author: "alice",
+          association: "OWNER",
+          title: "Alice PR",
+          body: signed("Tech lead", "Agent PR"),
+        });
+        const sharedPr = github.openItem({
+          repo: sharedRepo,
+          pull: true,
+          author: "alice",
+          association: "MEMBER",
+          title: "Shared org PR",
+          body: signed("Tech lead", "Agent PR"),
+        });
+        yield* start(github, { triage: false });
+        yield* sql`INSERT INTO avalon_github_agent_pulls (org_id, repo, number, head_sha, checks_etag, open)
+          VALUES (${orgId}, ${aliceOnly}, ${alicePr}, 'sha-alice-1', '"chk-alice"', 1),
+                 (${orgId}, ${sharedRepo}, ${sharedPr}, 'sha-shared-1', '"chk-shared"', 1)
+          ON CONFLICT (org_id, repo, number) DO UPDATE SET checks_etag = excluded.checks_etag, open = 1`;
+        assert.deepStrictEqual(
+          (yield* repoList(orgId, T0)).map((r) => r.repo),
+          [aliceOnly, sharedRepo],
+        );
+
+        // Switch to bob (after the 5-minute late-PR window) while refreshRepos fails:
+        // bob must never inherit alice's repos_json.
+        github.world.user = "bob";
+        github.world.repos = [];
+        github.addRepo({ full_name: sharedRepo });
+        github.addRepo({ full_name: bobOnly });
+        github.world.failing = ["user/repos"];
+        github.tick(20 * MINUTE);
+        yield* look(github, 20);
+        const afterFail = yield* watchRow(orgId);
+        assert.strictEqual(afterFail?.login, "bob");
+        assert.isNull(afterFail?.reposJson);
+        assert.isEmpty(yield* repoList(orgId, T0 + 20 * MINUTE));
+
+        // Recover bob's refreshRepos with a failing check on Alice's shared-org PR:
+        // bob never polls aliceOnly, never wakes on Alice's shared PR, and keeps both PRs open = 1.
+        const sharedHead = github.world.items.find(
+          (item) => item.repo === sharedRepo && item.number === sharedPr,
+        )!.head_sha;
+        const aliceHead = github.world.items.find(
+          (item) => item.repo === aliceOnly && item.number === alicePr,
+        )!.head_sha;
+        github.world.checkRuns = {
+          [`${sharedRepo.toLowerCase()}@${sharedHead}`]: [{ name: "ci", conclusion: "failure" }],
+        };
+        github.world.failing = [];
+        github.world.calls.length = 0;
+        const beforeBobEvents = (yield* events).length;
+        yield* look(github, 10);
+        assert.isFalse(
+          github.world.calls.some((call) => call.includes(`repos/${aliceOnly}/`)),
+          `unexpected call to prior account repo: ${JSON.stringify(github.world.calls)}`,
+        );
+        assert.isFalse(
+          (yield* events).slice(beforeBobEvents).some((wake) => wake.number === sharedPr),
+          "bob must not wake an agent on alice's shared-org PR",
+        );
+        const openRows = yield* sql<{ repo: string; number: number; open: number }>`
+          SELECT repo, number, open FROM avalon_github_agent_pulls
+          WHERE org_id = ${orgId} ORDER BY repo, number`;
+        assert.deepStrictEqual(openRows, [
+          { repo: aliceOnly, number: alicePr, open: 1 },
+          { repo: sharedRepo, number: sharedPr, open: 1 },
+        ]);
+
+        // Reconnecting alice detects failing checks on both aliceOnly and the shared org repo.
+        github.world.user = "alice";
+        github.world.repos = [];
+        github.addRepo({ full_name: aliceOnly });
+        github.addRepo({ full_name: sharedRepo });
+        github.world.checkRuns = {
+          [`${aliceOnly.toLowerCase()}@${aliceHead}`]: [{ name: "lint", conclusion: "failure" }],
+          [`${sharedRepo.toLowerCase()}@${sharedHead}`]: [
+            { name: "ci", conclusion: "failure" },
+            { name: "build", conclusion: "failure" },
+          ],
+        };
+        const beforeAliceEvents = (yield* events).length;
+        yield* look(github, 10);
+        const aliceWakes = (yield* events).slice(beforeAliceEvents);
+        assert.isTrue(
+          aliceWakes.some(
+            (wake) => wake.kind === "checks" && wake.key.startsWith(`checks:${aliceOnly}#`),
+          ),
+          `expected checks wake for ${aliceOnly}, got ${JSON.stringify(aliceWakes)}`,
+        );
+        assert.isTrue(
+          aliceWakes.some(
+            (wake) => wake.kind === "checks" && wake.key.startsWith(`checks:${sharedRepo}#`),
+          ),
+          `expected checks wake for ${sharedRepo}, got ${JSON.stringify(aliceWakes)}`,
+        );
+
+        // Found signed out: poll clears cached repos and problem; even if an in-flight poll
+        // repopulates repos_json and sets a future next_at, the very next signed-out tick (60s)
+        // clears it back to null.
+        connected = false;
+        yield* look(github, 1);
+        const afterSignOut = yield* watchRow(orgId);
+        assert.isNull(afterSignOut?.reposJson);
+        assert.isNull(afterSignOut?.reposAt);
+        assert.isNull(afterSignOut?.problem);
+        assert.isNull(afterSignOut?.checkedAt);
+        assert.isEmpty(yield* repoList(orgId, T0 + 61 * MINUTE));
+
+        yield* sql`UPDATE avalon_github_watch
+          SET repos_json = '[{"repo":"alice/core","fork":false}]',
+              repos_at = ${T0 + 61 * MINUTE},
+              checked_at = ${T0 + 61 * MINUTE},
+              next_at = ${T0 + 90 * MINUTE}
+          WHERE org_id = ${orgId}`;
+        yield* look(github, 1);
+        const afterNextTick = yield* watchRow(orgId);
+        assert.isNull(afterNextTick?.reposJson);
+        assert.isNull(afterNextTick?.reposAt);
+        assert.isNull(afterNextTick?.problem);
+        assert.isNull(afterNextTick?.checkedAt);
+        assert.isEmpty(yield* repoList(orgId, T0 + 62 * MINUTE));
+      }).pipe(Effect.provide(layer));
+    },
+  );
 });
