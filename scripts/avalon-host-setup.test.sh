@@ -96,7 +96,7 @@ FAKE_OLD_BWRAP_DIR="$(mktemp -d /tmp/avalon-old-bwrap-XXXXXX)"
 TEST_NODE_STAGE=""
 NODE_ARGS=()
 
-# Verify a node binary is root-owned (including resolved target) and >= 22.12.
+# Verify a node binary is root-owned (including resolved target) and >= 22.18.
 is_safe_root_node_22() {
   local cand="$1" resolved ver
   [ -n "$cand" ] && [ -x "$cand" ] || return 1
@@ -104,7 +104,7 @@ is_safe_root_node_22() {
   [ -n "$resolved" ] && [ -f "$resolved" ] && [ -x "$resolved" ] || return 1
   [ "$(stat -c %u "$resolved" 2>/dev/null || echo 1)" = 0 ] || return 1
   ver="$("$resolved" -p 'process.versions.node' 2>/dev/null || true)"
-  [ -n "$ver" ] && dpkg --compare-versions "$ver" ge "22.12.0" 2>/dev/null
+  [ -n "$ver" ] && dpkg --compare-versions "$ver" ge "22.18.0" 2>/dev/null
 }
 
 has_sys_node_22() {

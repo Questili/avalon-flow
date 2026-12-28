@@ -167,6 +167,55 @@ describe("a person's own statement", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("does not duplicate an owner's payable or show its private details to a claimant", () =>
+    Effect.gen(function* () {
+      const { feeds, expenses } = yield* setUp;
+      lines.says = named;
+      yield* writeAs(orgId, rhea.personId, [
+        {
+          do: "add",
+          kind: "expenses",
+          with: {
+            what: "Private destination",
+            vendor: "Orbit Cabs",
+            bought: "2026-12-14",
+            amount: { minor: 25000, currency: "INR" },
+            private: "yes",
+          },
+        },
+      ]);
+      const data = card([
+        ["2026-12-14", "PARKING", 50],
+        ["2026-12-15", "ORBIT CABS", 250],
+      ]);
+      const shown = linesIn(yield* feeds.ownLines([zoya], { ...place, data }));
+      assert.isUndefined(shown.lines[1]?.like);
+      assert.isUndefined(shown.lines[1]?.near);
+      assert.notInclude(JSON.stringify(shown), "Private destination");
+      const saved = yield* feeds.ownLinesAdd([zoya], {
+        ...place,
+        requestId: "duplicate",
+        currency: "INR",
+        ...picked(shown.lines),
+        known: shown.seen,
+      });
+      if (saved._tag !== "counted") return assert.fail(JSON.stringify(saved));
+      assert.deepStrictEqual(saved.lines, [1]);
+      assert.notInclude(JSON.stringify(saved), "expenses:");
+      assert.notInclude(JSON.stringify(saved), "Private destination");
+      assert.lengthOf(yield* expenses, 1);
+      const confirmed = yield* feeds.ownLinesAdd([zoya], {
+        ...place,
+        requestId: "confirmed",
+        currency: "INR",
+        ...picked(shown.lines),
+        known: saved.seen,
+      });
+      assert.deepStrictEqual(confirmed, { _tag: "added", count: 2 });
+      assert.lengthOf(yield* expenses, 3);
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("marks what mails and people already counted, one line for one record", () =>
     Effect.gen(function* () {
       const { feeds, on, mail, later, choose, item, expenses, sql } = yield* setUp;

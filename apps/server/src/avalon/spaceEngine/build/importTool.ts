@@ -98,6 +98,8 @@ export const SpaceImportResult = Schema.Union([
   Schema.Struct({
     ok: Schema.Literal(true),
     waiting: Schema.Literal(true),
+    sheet: Schema.optional(Schema.String),
+    sheets: Schema.optional(Schema.Array(Schema.String)),
     /** What the card says, written by the app. */
     card: Schema.String,
     say: Schema.String,
@@ -317,7 +319,7 @@ export const runImport = Effect.fn("SpaceEngineTools.import")(function* (
   const read =
     input.file === undefined
       ? undefined
-      : yield* readImportFile(lead, orgId, turn.asker.home, input.file, input.sheet);
+      : yield* readImportFile(lead, orgId, turn.asker.home, input.file, input.sheet, input.decimal);
   const columns = input.columns?.map((one) => one.trim());
   if (input.rows !== undefined) {
     if (columns === undefined) return yield* invalid("Say which field each column is in columns.");
@@ -362,7 +364,11 @@ export const runImport = Effect.fn("SpaceEngineTools.import")(function* (
       adds: [...new Set(said.flatMap((one) => [one, splitTarget(one).side ?? one]))],
       ...(same === undefined ? {} : { same }),
       ...(input.dates === undefined ? {} : { dateFormat: input.dates }),
-      ...(input.decimal === undefined ? {} : { decimalMark: input.decimal }),
+      ...(read && "normalized" in read
+        ? { decimalMark: "." as const }
+        : input.decimal === undefined
+          ? {}
+          : { decimalMark: input.decimal }),
     },
   };
   const plan = yield* planImport(asker, checked, true);
@@ -455,7 +461,18 @@ export const runImport = Effect.fn("SpaceEngineTools.import")(function* (
   );
   const where = outlinesFor(company).find((one) => one.space === kind.space)?.name ?? kind.space;
   const question = `Add ${words.count} to ${where}?`;
-  const { detail } = words;
+  const sheet = read && "sheet" in read ? read.sheet : undefined;
+  const sheets = read && "sheets" in read ? read.sheets : undefined;
+  const omitted = sheets?.filter((one) => one !== sheet) ?? [];
+  const detail = sheet
+    ? [
+        `Sheet: “${sheet}”.`,
+        ...(omitted.length
+          ? [`Not imported: ${omitted.map((one) => `“${one}”`).join(", ")}.`]
+          : []),
+        words.detail,
+      ].join("\n")
+    : words.detail;
   yield* postImportCard(lead, orgId, {
     question,
     detail,
@@ -476,6 +493,7 @@ export const runImport = Effect.fn("SpaceEngineTools.import")(function* (
     ok: true as const,
     waiting: true as const,
     card: `${question}\n${detail}`,
+    ...(sheet ? { sheet, sheets: sheets ?? [sheet] } : {}),
     say: [
       "Nothing is saved until they tap. Check the card against what they sent; if it is wrong, send all of it again and the new card takes its place. Don't repeat the card.",
       ...words.checks,

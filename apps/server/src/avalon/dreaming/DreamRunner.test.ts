@@ -1695,3 +1695,25 @@ it.live("refuses dream.json through a symlinked .avalon-dream parent folder", ()
     }),
   ),
 );
+
+it.live(
+  "run recovers a stale running dream row for the same date without waiting for scheduler drain",
+  () =>
+    fixture(() =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const runner = yield* DreamRunner.DreamRunner;
+        // Simulate a crash that left the row stuck in `running` before `drain` ever runs.
+        yield* sql`INSERT INTO avalon_dream_runs
+          (org_id, owner_date, dream_id, full, status, branch, material_from, material_until, started_at)
+          VALUES (${orgId}, '2026-11-08', 'dream_20261108_crashed00001', 0, 'running',
+            'dream/2026-11-08', 0, 0, 0)`;
+
+        const outcome = yield* runner.run(orgId, { full: false, ownerDate: "2026-11-08" });
+        expect(outcome._tag).toBe("succeeded");
+        const rows = yield* runRow();
+        expect(rows).toHaveLength(1);
+        expect(rows[0]?.status).toBe("succeeded");
+      }),
+    ),
+);

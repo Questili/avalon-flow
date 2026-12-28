@@ -32,7 +32,7 @@ import { ownerLevel } from "../../people/AvalonAccess.ts";
 import { personMiss, personNamed } from "../../people/personNamed.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { admitted, leadTool, type Lead } from "../../work/leadWork.ts";
-import { parseAmount } from "../../work/money.ts";
+import { parseAgentAmount } from "../../work/money.ts";
 import { quoteLine } from "../../text.ts";
 import { holdAsked, ON_THEIR_CARD } from "../../widgets/askedCard.ts";
 import { outlinesFor } from "../service/compose.ts";
@@ -394,7 +394,7 @@ const runSpaceTrigger = Effect.fnUntraced(function* (
     let currency = input.when.currency;
     if (fig.node.ty.t === "money") {
       const home = yield* homeCurrency(orgId);
-      const parsed = parseAmount(String(input.when.threshold), currency ?? home, true);
+      const parsed = parseAgentAmount(input.when.threshold, currency ?? home, true);
       if ("error" in parsed) return yield* parsed.error;
       threshold = parsed.money.minor;
       currency = parsed.money.currency;

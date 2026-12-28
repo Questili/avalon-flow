@@ -32,6 +32,11 @@ sqlite3 "$HOME/.t3/userdata/statev2.sqlite" "CREATE TABLE effect_sql_migrations 
 OLD="$(build old 148 avalon-server.service avalon-backup.service avalon-backup.timer)"
 ln -s "$OLD" "$HOME/avalon-current"
 source "$SCRIPT"
+if ! command -v flock >/dev/null; then
+  # macOS has flock(2), but no util-linux command.
+  flock() { python3 -c 'import fcntl, sys; fcntl.flock(int(sys.argv[1]), fcntl.LOCK_EX | fcntl.LOCK_NB)' "$2" 2>/dev/null; }
+  export -f flock
+fi
 REPO="$HOME/t3code"
 SERVER_STATE=active
 SERVER_STOPPED=0
@@ -175,6 +180,29 @@ publish() { (public_main h01.example.org --staging --email ops@example.org); ech
 describe("a host set up under the name Kin", () => {
   // It needs the host's own GNU mv and sed.
   const onLinux = it.skipIf(HostProcess.Platform.defaultValue() !== "linux");
+  it("moves only the default Android push key path and keeps explicit settings on retry", () => {
+    const { out, said } = onFakeHost(String.raw`
+source "$(dirname "$SCRIPT")/adopt-kin-host.sh"
+cd "$HOME"
+for entry in \
+  'export KIN_FCM_SERVICE_ACCOUNT_FILE="/home/kin/.config/kin/fcm-service-account.json"' \
+  'KIN_FCM_SERVICE_ACCOUNT_FILE=/home/kin/.config/kin/other.json' \
+  'AVALON_FCM_SERVICE_ACCOUNT_FILE=/home/kin/.config/kin/fcm-service-account.json' \
+  'AVALON_FCM_SERVICE_ACCOUNT_FILE=/srv/push.json'; do
+  echo "$entry" >service.env
+  if [[ "$entry" == *"/srv/"* ]]; then echo KIN_FCM_SERVICE_ACCOUNT_FILE=/home/kin/.config/kin/fcm-service-account.json >>service.env; fi
+  add_names service.env
+  add_names service.env
+  sed -n 's/^AVALON_FCM_SERVICE_ACCOUNT_FILE=//p' service.env
+done`);
+    expect(out, said).toEqual([
+      '"/home/kin/.config/avalon/fcm-service-account.json"',
+      "/home/kin/.config/kin/other.json",
+      "/home/kin/.config/avalon/fcm-service-account.json",
+      "/srv/push.json",
+    ]);
+  });
+
   onLinux("adopt-kin-host.sh moves its files once and keeps the running build", () => {
     const { out, said } = onFakeHost(String.raw`
 source "$(dirname "$SCRIPT")/adopt-kin-host.sh"
@@ -192,7 +220,9 @@ mkdir -p .config/kin .config/systemd/user .local/bin .t3/kin-tools/bin .t3/userd
 ln -s "$HOME/kin-builds/old" kin-current
 printf 'KIN_NODE_VERSION=24.13.1\nKIN_REPO=%s\n' "$HOME/t3code" >.config/kin/kin-server.env
 mkdir -p drive/kin-2026-12-01 && printf 'export KIN_BACKUP_DEST="%s"' "$HOME/drive" >.config/kin/backup.env
+echo '{}' >.config/kin/fcm-service-account.json
 printf 'KIN_PUBLIC_URL=https://h01.example.org\nKIN_SET=old\nAVALON_SET=new\nOTHER=1\n' >.t3/service.env
+echo KIN_FCM_SERVICE_ACCOUNT_FILE=/home/kin/.config/kin/fcm-service-account.json >>.t3/service.env
 echo '{}' >.t3/userdata/kin-backup-status.json
 touch .config/systemd/user/kin-server.service .config/systemd/user/kin-backup.timer .local/bin/kin
 systemctl() { case "$*" in *"show -P MainPID"*) echo 0 ;; *) echo "$*" >>"$HOME/calls" ;; esac; }
@@ -214,6 +244,8 @@ ls -d avalon-update-backups .t3/avalon-tools/bin .t3/userdata/avalon-backup-stat
 ls -A .config/avalon .local/bin .config/systemd/user | tr '\n' ' '; echo
 tr '\n' ' ' <.config/avalon/avalon-server.env | sed "s#$HOME#~#"; echo
 tr '\n' ' ' <.config/avalon/backup.env | sed "s#$HOME#~#g"; echo; ls drive
+fcm="$(sed -n 's|^AVALON_FCM_SERVICE_ACCOUNT_FILE=/home/kin/||p' .t3/service.env)"
+[ -f "$fcm" ] && echo "push key at $fcm"
 tr '\n' ' ' <.t3/service.env; echo
 grep -c '^Environment=.*KIN_' .config/systemd/user/avalon-server.service.d/kin.conf
 grep -c 'disable kin-server.service' calls
@@ -235,15 +267,16 @@ tail -n1 calls`);
       ".t3/userdata/avalon-backup-status.json",
       ".t3/userdata/kin/blobs",
       "avalon-update-backups",
-      ".config/avalon: avalon-server.env backup.env  .config/systemd/user: avalon-server.service.d  .local/bin: ",
+      ".config/avalon: avalon-server.env backup.env fcm-service-account.json  .config/systemd/user: avalon-server.service.d  .local/bin: ",
       "AVALON_NODE_VERSION=24.13.1 AVALON_REPO=~/t3code ",
       'export KIN_BACKUP_DEST="~/drive" AVALON_BACKUP_DEST="~/drive" ',
       "avalon-2026-12-01",
-      "KIN_PUBLIC_URL=https://h01.example.org KIN_SET=old AVALON_SET=new OTHER=1 AVALON_PUBLIC_URL=https://h01.example.org ",
+      "push key at .config/avalon/fcm-service-account.json",
+      "KIN_PUBLIC_URL=https://h01.example.org KIN_SET=old AVALON_SET=new OTHER=1 KIN_FCM_SERVICE_ACCOUNT_FILE=/home/kin/.config/kin/fcm-service-account.json AVALON_PUBLIC_URL=https://h01.example.org AVALON_FCM_SERVICE_ACCOUNT_FILE=/home/kin/.config/avalon/fcm-service-account.json ",
       "4",
       "2",
       "not updated yet",
-      'AVALON_SET=new OTHER=1 AVALON_PUBLIC_URL=https://h01.example.org AVALON_BACKUP_DEST="~/drive" ',
+      'AVALON_SET=new OTHER=1 AVALON_PUBLIC_URL=https://h01.example.org AVALON_FCM_SERVICE_ACCOUNT_FILE=/home/kin/.config/avalon/fcm-service-account.json AVALON_BACKUP_DEST="~/drive" ',
       "old build gone",
       "--user daemon-reload",
     ]);
@@ -1284,6 +1317,27 @@ echo "database at $(heads)"
     expect(said).not.toContain("restored the database");
   });
 
+  it("rejects either migration head ahead of the build, before stopping and at health check", () => {
+    const { out, said } = onFakeHost(`
+NEW="$(build new 147)"
+health "$NEW"
+${deploy}
+sqlite3 "$DB" "INSERT INTO effect_sql_migrations VALUES (81, 'Future');"
+NEW="$(build new 149)"
+health "$NEW"
+${deploy}
+[ ! -e "$BACKUP_DIR" ] && echo "no backup"
+echo "stops $(grep -c 'stop avalon-server' "$HOME/calls")"`);
+    expect(out, said).toEqual([
+      "the database is at migrations 80/K148, the build expects 80/K147",
+      "status 1",
+      "the database is at migrations 81/K148, the build expects 80/K149",
+      "status 1",
+      "no backup",
+      "stops 0",
+    ]);
+  });
+
   it("goes back when the new build answers, then crashes and waits for its next restart", () => {
     const { out, said } = onFakeHost(`
 NEW="$(build new 149)"
@@ -1430,6 +1484,15 @@ ${deploy}
 echo "current $(basename "$(readlink "$CURRENT")")"`);
     expect(out, said).toEqual(["status 1", "current old"]);
     expect(said).toContain("didn't answer on http://127.0.0.1:3773 within 90s");
+    expect(said).toContain("but it is not healthy");
+  });
+
+  it("doesn't treat an HTTP error page as an answer", () => {
+    const { out, said } = onFakeHost(String.raw`
+curl() { case " $* " in *" --fail "*) return 22 ;; esac; }
+ANSWER_TIMEOUT=0
+wait_for_answer http://localhost && echo healthy || echo failed`);
+    expect(out, said).toEqual(["failed"]);
   });
 
   it("keeps the previous build running when the web app the build packaged isn't Avalon's", () => {
@@ -1444,9 +1507,14 @@ NEW="$BUILDS/$SHA"
 export AVALON_UPDATE_HANDED_OVER=1
 mkdir -p "$REPO" && touch "$REPO/.env" "$HOME/calls"
 id() { if [ "$1" = -un ]; then echo avalon; else command id "$@"; fi; }
+check_child_lock() {
+  bash -c 'if [ -e /dev/fd/8 ]; then echo "inherited lock" >&2; fi'
+  (exec 7>>"$STATE_LOCK"; flock -n 7) && echo "lost lock" >&2
+  return 0
+}
 git() {
   case "$*" in
-    *"branch --show-current"*) echo main ;;
+    *"branch --show-current"*) check_child_lock; echo main ;;
     *"merge-base --is-ancestor $SHA refs/remotes/origin/main"*) return 0 ;;
     *"merge-base --is-ancestor"*) return 1 ;;
     *"rev-parse --verify --quiet $SHA^{commit}"*) echo "$SHA" ;;
@@ -1466,13 +1534,14 @@ mise() {
     "node scripts/avalon-brand.ts --scope web --scope host --in-place")
       touch "$NEW/.branded" ;;
     "node scripts/avalon-brand.ts"*) return 1 ;;
-    "vp run build:desktop") [ -f "$NEW/.branded" ] && package ;;
+    "vp run build:desktop") check_child_lock; [ -f "$NEW/.branded" ] && package ;;
     "node scripts/avalon-served-brand.ts"*) shift && "${process.execPath}" "$@" || return ;;
   esac
 }
 TITLE="Avalon Flow" SHORT_NAME="Avalon Flow" FAVICON="${repoRoot}/branding/assets/apps/web/public/favicon.ico"
 package() {
   local client=apps/server/dist/client
+  ${packaged}
   mkdir -p "$client" apps/server/dist/visual-lib
   touch apps/server/dist/bin.mjs apps/server/dist/visual-lib/{echarts,mermaid,d3}.js
   cp -R "${repoRoot}"/branding/assets/apps/web/public/. "$client"
@@ -1480,7 +1549,6 @@ package() {
   printf '<!doctype html><html><head><title>%s</title><link rel="icon" href="/favicon.ico"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/manifest.webmanifest"></head></html>' "$TITLE" >"$client/index.html"
   printf '{ "name": "Avalon Flow", "short_name": "%s", "icons": [{ "src": "/icon-192x192.png" }] }' "$SHORT_NAME" >"$client/manifest.webmanifest"
 }
-${packaged}
 (main "$SHA"); echo "status $?"
 echo "current $(basename "$(readlink "$CURRENT")")"
 echo "stops $(grep -c 'stop avalon-server' "$HOME/calls")"
@@ -1497,6 +1565,10 @@ if [ -f "$ENV_FILE" ]; then grep '^AVALON_BUILD_COMMIT=' "$ENV_FILE"; fi`);
       `AVALON_BUILD_COMMIT=${"c".repeat(40)}`,
     ]);
     expect(good.said).toContain("origin/main has moved on to dddddddddddd; deploying cccccccccccc");
+    expect(good.said).not.toMatch(/(inherited|lost) lock/);
+    const changed = update('ln -sfn "$BUILDS/manual" "$CURRENT"');
+    expect(changed.out.slice(-3), changed.said).toEqual(["status 1", "current manual", "stops 0"]);
+    expect(changed.said).toContain("changed while building");
     for (const [packaged, problem] of [
       ['TITLE="T3 Code (Beta)"', 'index.html: <title> is "T3 Code (Beta)", not "Avalon Flow"'],
       ["SHORT_NAME=T3", 'manifest.webmanifest: short_name is "T3", not "Avalon Flow"'],
@@ -1560,6 +1632,30 @@ echo 'echo "merged script ran: $AVALON_UPDATE_HANDED_OVER $*"' >"$REPO/ops/avalo
 (hand_over a b)
 (AVALON_UPDATE_HANDED_OVER=1; hand_over c); echo "second time: stayed"`);
     expect(out).toEqual(["same script: stayed", "merged script ran: 1 a b", "second time: stayed"]);
+  });
+
+  it("holds the deployment lock before reading the current build and across exec", () => {
+    const { out, said } = onFakeHost(String.raw`
+id() { echo avalon; }
+before_rename() { echo inspected; return 1; }
+mkdir -p "$REPO/ops/avalon/host" && touch "$REPO/.env"
+git() { echo touched >>"$HOME/git"; }
+(exec 9>>"$STATE_LOCK"; flock -n 9; (main --tip); echo "blocked $?")
+[ ! -f "$HOME/git" ] && echo untouched
+cat >"$REPO/ops/avalon/host/update.sh" <<'SH'
+source "$SCRIPT"
+(exec 9>>"$STATE_LOCK"; flock -n 9) || echo "still locked"
+acquire_state_lock && echo "handed over"
+SH
+(acquire_state_lock && hand_over --tip)
+acquire_state_lock && echo released`);
+    expect(out, said).toEqual([
+      "blocked 1",
+      "untouched",
+      "still locked",
+      "handed over",
+      "released",
+    ]);
   });
 
   it("reads the port from service.env", () => {

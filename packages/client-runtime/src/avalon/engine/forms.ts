@@ -1,8 +1,11 @@
 import {
   AVALON_NO_CURRENCY,
   isCalendarDay,
+  avalonFigure,
+  avalonLocalFigure,
   parseAvalonMoney,
   type AvalonAttachment,
+  type AvalonNumberFormat,
   type AvalonEngineActResult,
   type AvalonEngineCell,
   type AvalonEngineColumn,
@@ -44,7 +47,7 @@ interface Field extends Pick<AvalonEngineFormField, "name" | "type"> {
   readonly currency?: string | undefined;
 }
 
-export interface AvalonFormContext {
+export interface AvalonFormContext extends AvalonNumberFormat {
   /** What a bare "2400" is in: the record's currency, else the company's. */
   readonly currency?: string | undefined;
   /** The currency was chosen or stored, not guessed, so another one typed here is a mistake. */
@@ -146,14 +149,19 @@ const avalonTextsTyped = (draft: string) => [
 ];
 
 /** A stored value as the field shows it before anyone types. */
-export function avalonDraftValue(cell: AvalonEngineCell | undefined): AvalonDraftValue {
+export function avalonDraftValue(
+  cell: AvalonEngineCell | undefined,
+  locale?: string,
+): AvalonDraftValue {
   if (cell === null || cell === undefined) return "";
-  if (typeof cell === "boolean") return cell;
-  if (typeof cell !== "object") return String(cell);
+  if (typeof cell === "boolean" || typeof cell === "string") return cell;
+  if (typeof cell === "number") return avalonLocalFigure(String(cell), locale);
   switch (cell._tag) {
     case "money": {
       const [only] = cell.amounts;
-      return only === undefined ? "" : avalonMoneyDraft(only, only.currency);
+      return only === undefined
+        ? ""
+        : avalonLocalFigure(avalonMoneyDraft(only, only.currency), locale);
     }
     case "texts":
       return avalonTextsDraft(cell.texts);
@@ -166,22 +174,42 @@ export function avalonDraftValue(cell: AvalonEngineCell | undefined): AvalonDraf
   }
 }
 
+export const avalonLocalDraft = (
+  doable: Pick<AvalonEngineDoable, "asks">,
+  draft: AvalonEngineDraft,
+  locale?: string,
+): AvalonEngineDraft => {
+  if (!locale) return draft;
+  const localized = { ...draft };
+  for (const { name, type } of doable.asks) {
+    const value = draft[name];
+    if ((type._tag === "money" || type._tag === "number") && typeof value === "string")
+      localized[name] = avalonLocalFigure(value, locale);
+  }
+  return localized;
+};
+
 /** The form as it opens: what the host suggests, and for a change, what the record holds. */
 export const avalonFormStart = (
   doable: AvalonEngineDoable,
   row?: AvalonEngineRow,
+  locale?: string,
 ): AvalonEngineDraft =>
-  Object.fromEntries(
-    doable.asks.map((field) => [
-      field.name,
-      avalonDraftValue(
-        doable.id === "edit"
-          ? row !== undefined && Object.hasOwn(row.cells, field.name)
-            ? row.cells[field.name]
-            : field.start
-          : field.start,
-      ),
-    ]),
+  avalonLocalDraft(
+    doable,
+    Object.fromEntries(
+      doable.asks.map((field) => [
+        field.name,
+        avalonDraftValue(
+          doable.id === "edit"
+            ? row !== undefined && Object.hasOwn(row.cells, field.name)
+              ? row.cells[field.name]
+              : field.start
+            : field.start,
+        ),
+      ]),
+    ),
+    locale,
   );
 
 /** The form's own question, under a name no field can have. It is off until somebody says so. */
@@ -360,8 +388,6 @@ type Read =
   | { readonly ok: false; readonly problem: string };
 
 const TIME = /^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d$/;
-const NUMBER = /^\d+(?:\.\d+)?$|^\.\d+$/;
-
 /** Drops the time part from a date-time draft ("2026-12-22T14:30" -> "2026-12-22"), keeping the day. */
 export const avalonClearDateTime = (value: string): string => {
   const split = value.indexOf("T");
@@ -369,11 +395,23 @@ export const avalonClearDateTime = (value: string): string => {
 };
 
 /** A number as people type it, "1,200" or "−3" too, or null when it isn't one. */
-export function avalonReadNumber(text: string): number | null {
+export function avalonReadNumber(
+  text: string,
+  locale?: string,
+  decimalMark?: AvalonNumberFormat["decimalMark"],
+): number | null {
   const minus = /^\s*[-−]/.test(text);
-  const plain = text.replace(/^\s*[-−]/, "").replace(/[\s,]/g, "");
-  if (!NUMBER.test(plain)) return null;
-  return minus ? -Number(plain) : Number(plain);
+  const plain = text
+    .trim()
+    .replace(/^[-−]\s*/, "")
+    .replace(/^([.,])/, "0$1");
+  const stripped = /^(?:[1-9]\d{0,2}(?:[\s'’]\d{3})+)(?:[.,]\d+)?$/u.test(plain)
+    ? plain.replace(/[\s'’]/gu, "")
+    : plain;
+  const figure = avalonFigure(stripped, { locale, decimalMark });
+  if (!figure) return null;
+  const value = Number(figure.whole + "." + figure.fraction);
+  return value > Number.MAX_SAFE_INTEGER ? null : minus ? -value : value;
 }
 
 /** One field's draft as the host takes it, or what is wrong with it. */
@@ -397,13 +435,22 @@ export function avalonFieldSent(
   const size = text.replace(/^[-−]\s*/, "");
   switch (field.type._tag) {
     case "number": {
-      const read = avalonReadNumber(text);
+      // With three places both 1.234 and 1,234 could mean a thousand or a fraction.
+      if (
+        context.locale === undefined &&
+        context.decimalMark === undefined &&
+        (field.type.places ?? 2) >= 3 &&
+        /^[1-9]\d{0,2}[.,]\d{3}$/.test(size)
+      )
+        return problem(COPY.badNumber);
+      const read = avalonReadNumber(text, context.locale, context.decimalMark);
       return read === null ? problem(COPY.badNumber) : { ok: true, value: read };
     }
     case "money": {
       const held = field.currency ?? currencyOf(field.start);
       const currency = held ?? context.currency;
-      const read = parseAvalonMoney(size, currency ?? "");
+      const read = parseAvalonMoney(size, currency ?? "", context);
+      if ("error" in read && read.ambiguous) return { ok: false, problem: read.error };
       if ("error" in read)
         return problem(currency === undefined ? COPY.noCurrency : COPY.badAmount);
       const { minor, currency: typed } = read.money;
@@ -458,7 +505,7 @@ export function avalonFormCommand(
   row?: AvalonEngineRow,
   context: AvalonFormContext = {},
 ): AvalonFormResult {
-  const start = avalonFormStart(doable, row);
+  const start = avalonFormStart(doable, row, context.locale);
   const problems: Record<string, string> = {};
   const fields: Record<string, SentValue> = {};
   for (const field of doable.asks) {
@@ -520,7 +567,8 @@ export function avalonCellCommand(
   context: AvalonFormContext = {},
 ): AvalonFormResult {
   const held = row.cells[column.name];
-  if (sameDraft(value, avalonDraftValue(held))) return { ok: true, uploads: [], command: null };
+  if (sameDraft(value, avalonDraftValue(held, context.locale)))
+    return { ok: true, uploads: [], command: null };
   const read = avalonFieldSent({ ...column, start: held ?? null }, value, context);
   if (!read.ok) return { ok: false, problems: { [column.name]: read.problem } };
   return {
@@ -679,6 +727,7 @@ export function avalonUndo(input: {
         : avalonFieldSent(
             { name, type: field.type, signed: true, start: cell },
             avalonDraftValue(cell),
+            { decimalMark: "." },
           );
     if (read?.ok === true) was[name] = read.value;
     else whole = false;

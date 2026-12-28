@@ -19,6 +19,7 @@ import {
   avalonFormParts,
   avalonFormSettled,
   avalonFormStart,
+  avalonLocalDraft,
   avalonRefusal,
   avalonRowCurrency,
   type AvalonEngineDraft,
@@ -30,7 +31,7 @@ import type {
   AvalonEngineFormField,
   AvalonEngineRow,
 } from "@t3tools/contracts";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT, useLocale, useMessages } from "gt-react-native";
 import { type ComponentRef, useEffect, useEffectEvent, useRef, useState } from "react";
 import { type ScrollViewInstance, View } from "react-native";
 
@@ -103,16 +104,17 @@ export interface EngineFormProps {
 /** What an act asks for, in a sheet that saves from its bar as every other form here does. */
 export function EngineForm(props: EngineFormProps) {
   const gt = useGT();
+  const locale = useLocale();
   const m = useMessages();
   const { doable, context } = props;
   const row = props.row ?? undefined;
   const [typed, setTyped] = useState<AvalonEngineDraft>({});
-  const begun = { ...avalonFormStart(doable, row), ...typed };
+  const begun = { ...avalonFormStart(doable, row, locale), ...typed };
   const country = useAvalonCountryFirst(props.target);
   const [asksCountry] = useState(country !== null);
   const draft = {
     ...begun,
-    ...useAvalonEngineTold(props.target, doable, begun, row),
+    ...avalonLocalDraft(doable, useAvalonEngineTold(props.target, doable, begun, row), locale),
     ...(asksCountry && country === null
       ? avalonFormSettled(doable, begun, props.currency ?? undefined)
       : {}),
@@ -145,6 +147,7 @@ export function EngineForm(props: EngineFormProps) {
   const currency = known ?? props.currency ?? undefined;
   const typing = {
     currency,
+    locale,
     sure: known !== undefined,
     m,
   };
@@ -172,7 +175,7 @@ export function EngineForm(props: EngineFormProps) {
   const [all, setAll] = useState(false);
   const { first, later: rest } = avalonFormParts(
     doable,
-    avalonFormStart(doable, row),
+    avalonFormStart(doable, row, locale),
     props.about,
     draft,
     m,

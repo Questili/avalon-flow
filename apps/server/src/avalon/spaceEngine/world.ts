@@ -68,7 +68,7 @@ function atomsOf(c: C): Record<string, Atom[]> {
     }
     if (n.op === "agg") {
       for (const x of [n.from, n.to]) if (x) go(x, kind);
-      for (const x of [n.item, n.on, n.where, n.by]) if (x) go(x, n.kind);
+      for (const x of [n.item, n.on, n.where, n.by, n.alsoBy]) if (x) go(x, n.kind);
       if (n.each) go(n.each, "");
       return;
     }

@@ -16,7 +16,7 @@ import type {
   AvalonEngineListBlock,
   AvalonEngineRow,
 } from "@t3tools/contracts";
-import { useGT, useMessages } from "gt-react";
+import { useGT, useLocale, useMessages } from "gt-react";
 import { useId, useRef, type KeyboardEvent } from "react";
 
 import { Alert, AlertDescription } from "../../components/ui/alert";
@@ -57,6 +57,7 @@ export function EngineColumn(props: {
   const m = useMessages();
   const list = useRef<HTMLUListElement>(null);
   const say = useSaid(() => host.saved?.(), props.place.space);
+  const locale = useLocale();
   const filling = useAvalonColumn({
     target: host.target,
     draftKey: props.draftKey,
@@ -66,7 +67,7 @@ export function EngineColumn(props: {
     query: props.query,
     seq: props.seq,
     online: host.online,
-    context: { currency: host.currency, m },
+    context: { currency: host.currency, m, locale },
     look: props.context,
     onSaved: (saved) => say(m(AVALON_MANY_COPY.saved(saved.changes)), saved),
     onDone: props.onClose,

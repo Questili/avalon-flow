@@ -509,6 +509,7 @@ describe("avalon-brand", () => {
         const guards = [...GUARDS, ...versionGuards(version)];
         for (const [file, expected, scoped] of [
           ["apps/web/src/lib/bootError.ts", "Avalon Flow failed to start", true],
+          ["apps/desktop/src/app/DesktopApp.ts", "Avalon Flow failed to start", false],
           [
             "apps/web/src/components/settings/ThemePreviewCircles.tsx",
             'label: "Avalon Flow"',

@@ -620,6 +620,7 @@ const possibleBill = Effect.fn("test.possibleBill")(function* (
     amount: "12.00",
     currency: "INR",
     number: "HC-12",
+    paymentStatus: "unpaid" as const,
   };
   const first = "a".repeat(64);
   const next = "b".repeat(64);

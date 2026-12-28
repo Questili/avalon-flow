@@ -97,6 +97,7 @@ export const readCell = (
     readonly dateFormat: AvalonImportDateFormat | undefined;
     /** The year meant by a day that names none. */
     readonly year: string;
+    readonly zone: string;
     /** Only telling what a column holds: a bare number there is no day. */
     readonly guessing?: boolean;
   },
@@ -138,6 +139,7 @@ export const readCell = (
     case "datetime": {
       const read = parseDateTimeCell(raw, how.dateFormat, field.kind === "datetime", {
         year: how.year,
+        zone: how.zone,
         serial: how.guessing !== true,
       });
       return read === undefined

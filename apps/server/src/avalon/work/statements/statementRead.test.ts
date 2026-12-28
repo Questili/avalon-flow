@@ -1618,6 +1618,37 @@ describe("statement files", () => {
   // A €12,00 debit was read as €1,200 with balances scaled alike, so "It adds up" and a match
   // started ticked. Each amount now reads by its own marks alone; a lone "1,200" or "1.200" as before.
   describe("a statement's decimal mark", () => {
+    it("honors three decimal places and the selected grouping for dinar statements", () => {
+      for (const mark of [".", ","] as const) {
+        assert.strictEqual(
+          parseAmount("1,234", 3, "account", mark)?.minor,
+          mark === "," ? 1234 : 1234000,
+        );
+        assert.strictEqual(
+          parseAmount("1.234", 3, "account", mark)?.minor,
+          mark === "." ? 1234 : 1234000,
+        );
+      }
+    });
+    it("names the selected statement and every other populated sheet, not empty tabs", async () => {
+      const file = xlsxSheets([
+        [["Cover"]],
+        [],
+        [
+          ["Currency: KWD"],
+          ["B/F", "C/F"],
+          [2, 0.766],
+          ["Date", "Description", "Debit", "Credit"],
+          ["2026-11-20", "Harbor", "1,234", ""],
+        ],
+        [["Other"], ["Payment"]],
+      ]);
+      const read = await readSheetFile(file, undefined, { decimalMark: "," });
+      if (read._tag !== "read") return assert.fail(JSON.stringify(read));
+      assert.strictEqual(read.statement.rows[0]?.amountMinor, 1234);
+      assert.strictEqual(read.sheet, "Sheet3");
+      assert.deepStrictEqual(read.sheets, ["Sheet1", "Sheet3", "Sheet4"]);
+    });
     const eur = (...lines: ReadonlyArray<string>) => text(["Currency: EUR", ...lines].join("\n"));
     const forward = (balances: string, debit: string) =>
       eur("B/F;C/F", balances, "Date;Description;Debit;Credit", `2026-11-20;Harbor;${debit};`);

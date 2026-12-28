@@ -25,6 +25,7 @@ import {
   avalonBillFileRefusal,
   avalonBillFixFirstNeed,
   avalonBillFixInput,
+  avalonLocalBillFix,
   avalonBillFixNeeds,
   avalonBillFixStart,
   avalonBillFixStillNeeded,
@@ -659,6 +660,11 @@ describe("the bills card in chat", () => {
     expect(avalonBillBatchCardView(doneCard({ needsMore: 0 }))?.needsMore).toBeNull();
     expect(
       avalonBillBatchCardView(
+        doneCard({ said: ["Amount 15"], saidMore: "And another correction" }),
+      )?.needs.slice(0, 2),
+    ).toEqual(["Amount 15", "And another correction"]);
+    expect(
+      avalonBillBatchCardView(
         doneCard({
           notes: [
             "Sender not confirmed by the mail server.",
@@ -844,7 +850,31 @@ describe("a bill not read cleanly, fixed and kept", () => {
   });
 
   it("keeps only once every needed figure is in, each as plain figures in its currency", () => {
-    const draft = avalonBillFixStart(partly, "INR", ["meals"]);
+    const draft = {
+      ...avalonBillFixStart(partly, "INR", ["meals"]),
+      paymentStatus: "paid" as const,
+    };
+    const local = avalonLocalBillFix(
+      {
+        ...draft,
+        date: "2026-11-06",
+        currency: "KWD",
+        amount: "1.234",
+        tax: "0.125",
+        paymentStatus: "paid",
+      },
+      "de-DE",
+    );
+    expect(local).toMatchObject({ amount: "1,234", tax: "0,125" });
+    expect(avalonBillFixInput(local, "de-DE")).toMatchObject({
+      ok: true,
+      entered: { currency: "KWD", amount: "1.234", tax: "0.125" },
+    });
+    expect(avalonBillFixInput(local)).toMatchObject({
+      ok: false,
+      field: "amount",
+      problem: expect.stringContaining("two ways"),
+    });
     expect(avalonBillFixInput(draft)).toEqual({
       ok: false,
       field: "date",
@@ -868,6 +898,7 @@ describe("a bill not read cleanly, fixed and kept", () => {
         vendor: "Harbor Cafe",
         date: "2026-11-06",
         amount: "1250.50",
+        paymentStatus: "paid",
         currency: "USD",
         category: "meals",
       },
@@ -878,4 +909,36 @@ describe("a bill not read cleanly, fixed and kept", () => {
       entered: { amount: "1200", currency: "JPY", tax: "60" },
     });
   });
+});
+
+it("reviews and fixes the effective bill, not the reader's superseded amount", () => {
+  const bill = row({
+    read: {
+      vendor: "Harbor Cafe",
+      date: "2026-11-06",
+      amount: "150",
+      currency: "EUR",
+      paymentStatus: "unpaid",
+    },
+    said: { amount: "15", category: "meals" },
+  });
+  expect(avalonBillRowView(bill).name).toContain("15.00");
+  expect(avalonBillRowView(bill).fields).toContainEqual({
+    key: "paymentStatus",
+    label: "Payment status",
+    value: "Unpaid",
+  });
+  const draft = avalonBillFixStart(bill, "EUR", []);
+  expect(draft).toMatchObject({ amount: "15", category: "meals" });
+  expect(avalonBillFixInput({ ...draft, category: "travel" })).toMatchObject({
+    entered: { amount: "15.00", paymentStatus: "unpaid" },
+  });
+  expect(avalonBillFixInput({ ...draft, amount: "-0,50", tax: "-0,05" })).toMatchObject({
+    entered: { amount: "-0.50", tax: "-0.05" },
+  });
+  for (const tax of ["0.01", "-0.51"])
+    expect(avalonBillFixInput({ ...draft, amount: "-0.50", tax })).toMatchObject({
+      ok: false,
+      field: "tax",
+    });
 });

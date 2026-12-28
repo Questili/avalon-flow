@@ -101,6 +101,31 @@ const HOT_QUERIES: ReadonlyArray<HotQuery> = [
     alias: "e",
     index: "idx_avalon_events_org_wakeup",
   },
+  {
+    name: "Repeating record children by org and repeat_of",
+    run: Effect.flatMap(
+      SqlClient.SqlClient,
+      (sql) =>
+        sql`SELECT rid FROM avalon_engine_ids
+          WHERE org_id = ${orgId} AND repeat_of = 'tasks:1' AND kind = 1`,
+    ),
+    match: /FROM avalon_engine_ids\s+WHERE org_id = \? AND repeat_of =/,
+    alias: "avalon_engine_ids",
+    index: "avalon_engine_ids_repeat_of",
+  },
+  {
+    name: "Definition and publish history scans where rid IS NULL",
+    run: Effect.flatMap(
+      SqlClient.SqlClient,
+      (sql) =>
+        sql`SELECT seq FROM avalon_engine_changes
+          WHERE org_id = ${orgId} AND rid IS NULL AND op = 'publish'
+          ORDER BY seq DESC`,
+    ),
+    match: /FROM avalon_engine_changes\s+WHERE org_id = \? AND rid IS NULL/,
+    alias: "avalon_engine_changes",
+    index: "avalon_engine_changes_def",
+  },
 ];
 
 /** The plan steps for each statement `run` executes whose text matches `match`. */

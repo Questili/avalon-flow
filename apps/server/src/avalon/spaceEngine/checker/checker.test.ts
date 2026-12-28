@@ -15,6 +15,7 @@ import { compileSources } from "../company.ts";
 import * as FIRST_MONTHS from "../fixtures/firstMonths.ts";
 import { load } from "../plants.ts";
 import { starterSources } from "../starters/starters.ts";
+import { changesBetween } from "./changes.ts";
 import { waysOut } from "./wayOut.ts";
 import type { CheckAsk, Source } from "../types.ts";
 import { yaml } from "../yaml.ts";
@@ -780,4 +781,57 @@ describe("the checker's own process", () => {
       expect(last(items)?.problems[0]?.say).toContain("There are no examples.");
     }),
   );
+});
+
+it("does not prove a way out by treating overflow as an unlimited positive number", () => {
+  const source = (factor: number | string) =>
+    compileSources([
+      {
+        space: "books",
+        body: `space: books
+name: Books
+kinds:
+  orders:
+    title: what
+    fields:
+      what: {type: text, need: true}
+      amount: {type: money, need: true}
+      qty: {type: number, places: 0, need: true}
+    stages: {open: {}, closed: {}}
+    moves:
+      finish:
+        from: [open]
+        to: closed
+        only_if: {say: Check the total., is: "amount * ${factor} >= 0"}
+    done: "stage = 'closed'"
+`,
+      },
+    ]);
+  for (const factor of [1, 100, "qty"]) {
+    const { c, problems } = source(factor);
+    expect(problems).toEqual([]);
+    const { traps, unknown } = waysOut(c);
+    expect(traps.length + unknown.length > 0).toBe(factor !== 1);
+  }
+});
+
+it("does not demand a new field on historical postings", () => {
+  const source = (more: string) =>
+    compileSources([
+      {
+        space: "books",
+        body: `space: books
+name: Books
+kinds:
+  entries:
+    posted: true
+    title: what
+    fields:
+      what: {type: text}
+      amount: {type: money, need: true}
+${more}`,
+      },
+    ]).c;
+  const change = changesBetween(source(""), source("      ref: {type: text, need: true}"));
+  expect(change.problems).toMatchObject([{ at: "kinds.entries.fields.ref" }]);
 });

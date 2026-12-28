@@ -38,36 +38,40 @@ export function useAvalonShownFace(
   state: AvalonFaceState,
   turn: AvalonFaceTurn | null,
   messages: ReadonlyArray<AvalonMessage>,
+  animate = true,
 ): AvalonFaceState {
   const [memory, setMemory] = useState(AVALON_FACE_REST);
   const [hopping, setHopping] = useState(false);
   const step = avalonFaceStep(memory, { state, turn, messages });
   if (!sameTurn(step.memory.turn, memory.turn) || step.memory.celebrated !== memory.celebrated) {
     setMemory(step.memory);
-    if (step.done) setHopping(true);
+    if (step.done && animate) setHopping(true);
   }
+  if (!animate && hopping) setHopping(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ends the done moment on a timer
   useEffect(() => {
-    if (!hopping) return;
+    if (!hopping || !animate) return;
     return scheduleAvalonBounded({ delayMs: AVALON_FACE_DONE_MS, maxRuns: 1 }, () =>
       setHopping(false),
     );
-  }, [hopping]);
+  }, [hopping, animate]);
   const person = avalonLastPersonMessage(messages);
   const [seen, setSeen] = useState(person);
   const [noticing, setNoticing] = useState(false);
   if (person !== seen) {
     setSeen(person);
-    if (person !== null) setNoticing(true);
+    if (person !== null && animate) setNoticing(true);
   }
+  if (!animate && noticing) setNoticing(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ends the noticed moment on a timer
   useEffect(() => {
-    if (!noticing) return;
+    if (!noticing || !animate) return;
     return scheduleAvalonBounded({ delayMs: AVALON_FACE_NOTICE_MS, maxRuns: 1 }, () =>
       setNoticing(false),
     );
-  }, [noticing]);
+  }, [noticing, animate]);
   if (state !== "idle") return state;
+  if (!animate) return "idle";
   return hopping ? "done" : noticing ? "noticed" : "idle";
 }
 

@@ -110,7 +110,11 @@ function engineEditBack(command: Edit, before: EngineBefore, done: Done): Edit |
     const held = before.row.cells[name];
     const type = before.typeOf(name);
     if (held === undefined || type === undefined || !sendable(held)) return null;
-    const read = avalonFieldSent({ name, type, signed: true, start: held }, avalonDraftValue(held));
+    const read = avalonFieldSent(
+      { name, type, signed: true, start: held },
+      avalonDraftValue(held),
+      { decimalMark: "." },
+    );
     if (!read.ok) return null;
     fields[name] = read.value;
   }

@@ -1988,6 +1988,7 @@ it.effect.each([
     if (space !== "bank") return;
     // Our own words first, what mail may do in sight, and no name of what nobody is shown.
     assert.deepEqual(card.says?.news, [
+      "Statement lines must fall within the statement period. Remove a bank match before reversing a payment.",
       "New accounts start today. Bookkeepers can match bank lines to income.",
       "Your balance can now stay up to date from your bank's emails.",
     ]);
@@ -1996,7 +1997,7 @@ it.effect.each([
     ]);
     assert.deepEqual(
       card.says?.rest.map((one) => one.about),
-      [undefined, "Accounts", "Totals"],
+      [undefined, "Accounts", "Statements", "Totals"],
     );
     assert.include(
       card.says?.who.join(" "),

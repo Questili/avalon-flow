@@ -12,6 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Statement from "effect/sql/Statement";
 import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../../config.ts";
@@ -21,6 +22,8 @@ import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import { starterSources } from "../starters/starters.ts";
 import * as SpaceViews from "./SpaceViews.ts";
+import { buildViewListSql } from "./sqlView.ts";
+import { namesOf, readCatalog } from "../store/catalog.ts";
 
 const orgId = AvalonOrgId.make("org");
 const TODAY = "2026-12-22";
@@ -772,6 +775,89 @@ examples: []
         assert.include([...zoyaState.views], "rows");
         assert.include([...zoyaState.views], "table");
         assert.include([...zoyaState.views], "calendar");
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "uses index-friendly date bounds, non-materialized matches, join-based person sort, uncorrelated non-owner FTS5, and cached catalog",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const store = yield* SpaceRecords.SpaceRecords;
+        const engine = yield* SpaceEngine.SpaceEngine;
+        const views = yield* SpaceViews.SpaceViews;
+        const company = yield* store.company(orgId);
+        const names = namesOf(yield* readCatalog(orgId));
+
+        // 1. Date filters use direct range bounds (not `substr(..., 1, 10) >=`), and no MATERIALIZED matches CTE.
+        const ownerWho = yield* store.who(orgId, { id: "rhea", owner: true });
+        const datePlan = buildViewListSql(
+          company.c,
+          names,
+          ownerWho,
+          `${TODAY}T10:00`,
+          ["USD"],
+          {
+            org: orgId,
+            kind: "tasks",
+            filters: [{ name: "due", from: "2026-12-20", before: "2026-12-30" }],
+            sort: { name: "owner", down: false },
+            homeCurrency: "USD",
+          },
+          undefined,
+          20,
+        );
+        assert.isDefined(datePlan);
+        const dateSql = datePlan!.asked.text;
+        assert.notInclude(dateSql, "matches AS MATERIALIZED");
+        assert.notMatch(dateSql, /substr\([^)]+,\s*1,\s*10\)\s*(?:>=|<)/);
+        assert.match(dateSql, />= \?\d+/);
+        assert.match(dateSql, /< \?\d+/);
+        // Person sort uses LEFT JOINs rather than per-row correlated UNION ALL subqueries.
+        assert.include(dateSql, "LEFT JOIN avalon_people");
+        assert.include(dateSql, "LEFT JOIN avalon_agents");
+        assert.notMatch(
+          dateSql,
+          /SELECT display_name FROM avalon_people[\s\S]*UNION ALL[\s\S]*SELECT display_name FROM avalon_agents/,
+        );
+
+        // 2. Non-owner search over gated fields keeps FTS5 uncorrelated (never `EXISTS (... MATCH ...)`).
+        const memberWho = yield* store.who(orgId, { id: "dev", owner: false });
+        const searchPlan = buildViewListSql(
+          company.c,
+          names,
+          memberWho,
+          `${TODAY}T10:00`,
+          ["USD"],
+          {
+            org: orgId,
+            kind: "clients",
+            search: "Orbit",
+            homeCurrency: "USD",
+          },
+          undefined,
+          20,
+        );
+        assert.isDefined(searchPlan);
+        assert.notMatch(searchPlan!.asked.text, /EXISTS\s*\([^)]*avalon_engine_words\s+MATCH/);
+
+        // 3. Repeated SpaceViews.query calls at the same definition reuse cached Catalog (no repeated avalon_engine_fields query).
+        let fieldCatalogQueries = 0;
+        const countCatalog: Statement.Transformer = (statement) =>
+          Effect.sync(() => {
+            const [text] = statement.compile();
+            if (text.includes("FROM avalon_engine_fields")) fieldCatalogQueries += 1;
+            return statement;
+          });
+        const rhea = yield* engine.asker(as("rhea"), orgId);
+        yield* views
+          .query(rhea, { orgId, space: "projects", screen: "home", block: "home.all" })
+          .pipe(Effect.provideService(Statement.CurrentTransformer, countCatalog));
+        const afterFirst = fieldCatalogQueries;
+        yield* views
+          .query(rhea, { orgId, space: "projects", screen: "home", block: "home.all" })
+          .pipe(Effect.provideService(Statement.CurrentTransformer, countCatalog));
+        assert.strictEqual(fieldCatalogQueries, afterFirst);
       }).pipe(Effect.provide(testLayer)),
   );
 });

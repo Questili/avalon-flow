@@ -1235,6 +1235,65 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     }
     return state;
   });
+  // Credit notes issued before the starter stored tax allocations used independent rounding.
+  // Read those values under the old definition, before the new residual formulas take over.
+  const creditSnapshots = Effect.fn("SpaceStore.creditSnapshots")(function* (
+    org: string,
+    live: Live,
+    c: C,
+  ) {
+    const snapshots = new Map<string, Record<string, number>>();
+    const old = live.c.kinds.credit_notes;
+    const next = c.kinds.credit_notes;
+    const fields: Record<string, string> = {
+      tax: "issued_tax",
+      second_tax: "issued_second",
+      half_tax: "issued_half",
+    };
+    if (
+      old?.space !== "invoices" ||
+      next?.space !== "invoices" ||
+      !Object.entries(fields).every(
+        ([name, field]) =>
+          old.values[name]?.node.ty.t === "money" &&
+          !old.fields[field] &&
+          next.fields[field]?.ty.t === "money" &&
+          next.fields[field]?.d.auto &&
+          next.d.moves?.issue?.sets?.[field] === name,
+      )
+    )
+      return snapshots;
+    const table = tableOf(live.catalog.get("credit_notes")!.kind);
+    const rows = yield* sql.unsafe<{ rid: number }>(
+      `SELECT rid FROM ${table} WHERE gone_at IS NULL AND stage IN ('issued','void')`,
+    );
+    if (!rows.length) return snapshots;
+    const query = yield* asking(org, live, ANYONE);
+    const asked = query().records(
+      "credit_notes",
+      { rids: rows.map((row) => row.rid) },
+      Object.keys(fields),
+    );
+    for (const row of yield* run(asked)) {
+      const values: Record<string, number> = {};
+      for (const { name, ty, at } of asked.columns) {
+        const amount = fromSql(ty, row[`c${at}`]);
+        if (typeof amount === "number") values[fields[name]!] = amount;
+      }
+      if (Object.keys(values).length === Object.keys(fields).length)
+        snapshots.set(String(row.id), values);
+    }
+    if (snapshots.size !== rows.length)
+      return yield* new Undone({
+        misfits: [
+          {
+            place: "credit_notes",
+            say: "An existing credit note's tax could not be read. Check it before updating Invoices.",
+          },
+        ],
+      });
+    return snapshots;
+  });
   /** Saves it, with its own line in the history, once the tables fit. */
   const bringOver = Effect.fn("SpaceStore.bringOver")(function* (
     org: string,
@@ -1243,11 +1302,14 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     { definition, by }: { readonly definition: number; readonly by: string },
     going: Going,
     moment: string,
+    snapshots: ReadonlyMap<string, Record<string, number>>,
   ) {
     const loader = new Loader(sql, org, c, catalog, ANYONE);
-    yield* Effect.gen(() => loader.ensure(going.written.keys()));
+    yield* Effect.gen(() => loader.ensure([...going.written.keys(), ...snapshots.keys()]));
     const some = [...loader.recs.values()].flatMap(({ rec }) => {
-      const now = broughtOver(c, catalog, going, rec, moment);
+      const carried = broughtOver(c, catalog, going, rec, moment);
+      const tax = snapshots.get(rec.id);
+      const now = tax ? { ...carried, f: { ...carried.f, ...tax } } : carried;
       return now === rec ? [] : [{ was: rec, now: { ...now, rev: rec.rev + 1 } }];
     });
     if (some.length === 0) return;
@@ -1575,6 +1637,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
               : yield* unfit(org, live, ask.sources, c, going, ask.back);
             if (found.length > 0) return yield* new Undone({ misfits: found });
           }
+          const snapshots = yield* creditSnapshots(org, live, c);
           const moment = yield* options.moment(org);
           const catalog = yield* provide(
             fitTables(org, c, { by: ask.by, moment, definition, had: going.had }),
@@ -1598,7 +1661,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             .map(({ space, version }) => ({ did: "published" as const, space, version, said: [] }));
           yield* logged(org, "publish", ask.by, definition, [...unsaid, ...said]);
           // After that line, so the version before it isn't taken to have held what is brought over.
-          yield* bringOver(org, c, catalog, { definition, by: ask.by }, going, moment);
+          yield* bringOver(org, c, catalog, { definition, by: ask.by }, going, moment, snapshots);
           yield* countOn(org, c, moment.slice(0, 10));
           for (const one of ask.gives ?? [])
             if (!(yield* setOne(org, one))) return yield* new Stale();

@@ -870,6 +870,69 @@ describe("EnginePage", () => {
     await expect.poll(() => opened).toEqual([null]);
   });
 
+  it.each([
+    ["en", "KWD", "13.250", 13250, "1.5", 1.5],
+    ["en", "BHD", "250.000", 250000, "1.5", 1.5],
+    ["de", "KWD", "13,250", 13250, "1,200", 1.2],
+    ["de", "KWD", "13,250", 13250, "1,234", 1.234],
+  ] as const)(
+    "saves money and fractional quantities typed inline in %s (%s) -> %s",
+    async (locale, currency, price, minor, quantity, expectedQuantity) => {
+      const { view, sent, act, answer } = typedRecord();
+      const row = {
+        ...view.about!.row,
+        cells: {
+          price: { _tag: "money" as const, amounts: [{ minor: 12500, currency }] },
+          quantity: 1.25,
+        },
+      };
+      const item: AvalonEnginePageView = {
+        ...view,
+        about: { ...view.about!, row },
+        blocks: [
+          {
+            _tag: "record",
+            id: "item.record",
+            row,
+            columns: [
+              {
+                name: "price",
+                label: "Price",
+                type: { _tag: "money" },
+                editable: true,
+                worked: false,
+              },
+              {
+                name: "quantity",
+                label: "Quantity",
+                type: { _tag: "number", places: 3 },
+                editable: true,
+                worked: false,
+              },
+            ],
+          },
+        ],
+      };
+      await using screen = await render(<Screen view={item} host={{ act, currency }} />, {
+        locale,
+      });
+      const amount = screen.getByRole("textbox", { name: "Price" });
+      const qty = screen.getByRole("textbox", { name: "Quantity" });
+      await expect
+        .element(amount)
+        .toHaveValue(`${currency}\u00a0${locale === "de" ? "12,500" : "12.500"}`);
+      await expect.element(qty).toHaveValue(locale === "de" ? "1,25" : "1.25");
+      await amount.fill(price);
+      await userEvent.keyboard("{Enter}");
+      await expect.poll(() => sent[0]).toMatchObject({ with: { price: { minor, currency } } });
+      answer({ _tag: "done", seq: 420, wrote: [{ id: row.id, kind: row.kind, rev: 2 }] });
+      await qty.fill(quantity);
+      await userEvent.keyboard("{Enter}");
+      await expect.poll(() => sent[1]).toMatchObject({ with: { quantity: expectedQuantity } });
+      answer({ _tag: "done", seq: 421, wrote: [{ id: row.id, kind: row.kind, rev: 3 }] });
+    },
+  );
+
   it("keeps what is typed in a record's field until it is saved", async () => {
     const { view, sent, act, answer } = typedRecord();
     await using screen = await render(<Screen view={view} host={{ act }} />);

@@ -30,15 +30,19 @@ die() { say "$*"; exit 1; }
 
 # Adds AVALON_X beside each KIN_X in an environment file. The old build still reads KIN_X.
 add_names() {
-  local file lines line
+  local file lines line fcm
   [ -f "$1" ] || return 0
-  lines="$(sed -n 's/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}KIN_\([A-Za-z0-9_]*=.*\)$/AVALON_\2/p' "$1")"
-  [ -n "$lines" ] || return 0
+  # Only the installed default moved with .config/kin. Also repair a previously adopted service.env.
+  fcm="s|^([[:space:]]*(export[[:space:]]+)?AVALON_FCM_SERVICE_ACCOUNT_FILE=[\"']?/home/kin/\.config/)kin(/fcm-service-account\.json[\"']?[[:space:]]*)$|\1avalon\3|"
+  lines="$(sed -nE 's/^[[:space:]]*(export[[:space:]]+)?KIN_([A-Za-z0-9_]*=.*)$/AVALON_\2/p' "$1" | sed -E "$fcm")"
+  [ -n "$lines" ] || [ -n "$(sed -nE "${fcm}p" "$1")" ] || return 0
   # Beside it first: a value cut short by a full disk would pass for the real one on the next run.
   file="$(readlink -f "$1")"
   cp -p "$file" "$file.new"
+  sed -E "$fcm" "$file" >"$file.new"
   if [ -n "$(tail -c1 "$file.new")" ]; then echo >>"$file.new"; fi
   while IFS= read -r line; do
+    [ -n "$line" ] || continue
     grep -Eq "^[[:space:]]*(export[[:space:]]+)?${line%%=*}=" "$file.new" || printf '%s\n' "$line" >>"$file.new"
   done <<<"$lines"
   mv -T "$file.new" "$file"

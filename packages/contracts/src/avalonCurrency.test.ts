@@ -55,12 +55,16 @@ describe("one currency table", () => {
         for (const cents of ["always", "some"] as const)
           expect([
             code,
-            parseAvalonMoney(formatAvalonMoney(minor, code, { cents }), "XXX"),
+            parseAvalonMoney(formatAvalonMoney(minor, code, { cents }), "XXX", {
+              decimalMark: ".",
+            }),
           ]).toEqual([code, expected]);
         // A bare number reads in the currency it is said to be in.
         expect([
           code,
-          parseAvalonMoney(formatAvalonMoney(minor, code, { bare: true }), code),
+          parseAvalonMoney(formatAvalonMoney(minor, code, { bare: true }), code, {
+            decimalMark: ".",
+          }),
         ]).toEqual([code, expected]);
       }
     }
@@ -128,4 +132,38 @@ describe("one currency table", () => {
     expect(formatAvalonMoney(150_000_000, "USD", { style: "compact" })).toBe("$1.5M");
     expect(formatAvalonMoney(-1_200, "JPY", { style: "compact", minus: "−" })).toBe("−¥1.2K");
   });
+});
+
+it("accepts unambiguous groups but asks before treating a fraction as thousands", () => {
+  for (const currency of ["JPY", "EUR"]) {
+    expect(parseAvalonMoney("1.234.567", currency)).toEqual({
+      money: { minor: 1234567 * 10 ** avalonCurrency(currency).decimals, currency },
+    });
+  }
+  for (const [number, currency] of [
+    ["1.200", "EUR"],
+    ["1.000", "JPY"],
+    ["1,234", "KWD"],
+    ["1.234", "BHD"],
+  ] as const)
+    expect(parseAvalonMoney(number, currency)).toMatchObject({ ambiguous: true });
+  expect(parseAvalonMoney("1,234", "KWD", { decimalMark: "," })).toEqual({
+    money: { currency: "KWD", minor: 1234 },
+  });
+  expect(parseAvalonMoney("1,234", "KWD", { decimalMark: "." })).toEqual({
+    money: { currency: "KWD", minor: 1234000 },
+  });
+});
+
+it("honors the printed locale even when a group is also a valid fraction", () => {
+  for (const currency of ["EUR", "KWD", "BHD", "JPY", "KRW", "INR"]) {
+    for (const minor of [1234, 100000, 123456789, -1234567, 1234000]) {
+      for (const locale of ["de-DE", "en-US", "fr-FR"]) {
+        const written = formatAvalonMoney(minor, currency, { locale });
+        expect(parseAvalonMoney(written, currency, { locale })).toEqual({
+          money: { minor, currency },
+        });
+      }
+    }
+  }
 });

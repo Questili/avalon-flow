@@ -77,16 +77,26 @@ export const readImportFile = Effect.fn("SpaceImport.file")(function* (
   home: string,
   file: string,
   sheet: string | undefined,
+  decimalMark?: "." | ",",
 ) {
   const { name, bytes, from } = yield* bytesOf(lead, orgId, file);
   if (PLAIN.test(name))
     return { source: { _tag: "bytes", name, bytes } satisfies ImportInput["source"], from };
-  const table = yield* readStatementTable(bytes, home, undefined, sheet, () => Effect.undefined);
+  const table = yield* readStatementTable(
+    bytes,
+    home,
+    undefined,
+    sheet,
+    () => Effect.undefined,
+    decimalMark,
+  );
   if (table._tag === "password")
     return yield* invalid("This file has a password. Ask for a copy without one.");
   return {
     source: { _tag: "paste", text: table.csv, name } satisfies ImportInput["source"],
     from,
+    ...("sheet" in table && table.sheet ? { sheet: table.sheet } : {}),
+    ...("currency" in table && table.currency ? { normalized: true } : {}),
     ...("sheets" in table && table.sheets !== undefined ? { sheets: table.sheets } : {}),
   };
 });

@@ -434,10 +434,7 @@ const DID_VISIBLE_WORK = `(
   EXISTS (SELECT 1 FROM avalon_messages m WHERE m.org_id = w.org_id
     AND m.posting_wakeup_id = w.wakeup_id)
   OR EXISTS (SELECT 1 FROM avalon_lead_tool_calls c WHERE c.org_id = w.org_id
-    AND c.wakeup_id = w.wakeup_id AND c.call_key != 'end')
-  OR EXISTS (SELECT 1 FROM avalon_pending_actions p WHERE p.org_id = w.org_id
-    AND p.requested_by_agent_id = w.agent_id AND p.requested_by_thread_id = w.thread_id
-    AND p.created_at >= w.started_at))`;
+    AND c.wakeup_id = w.wakeup_id AND c.call_key != 'end'))`;
 
 // What `alias` (a run's task or item) belongs to turn `w`: its own run, or one it adopted since.
 const ofTurn = (alias: string, startedAt: string) => `(${alias}.run_id = w.run_id

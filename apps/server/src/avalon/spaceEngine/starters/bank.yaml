@@ -76,6 +76,11 @@ kinds:
           say: "The lines don't come to the closing balance.",
           is: "stage != 'confirmed' or off_by = 0",
         }
+      lines_in_period:
+        {
+          say: "A line is outside the statement period.",
+          is: "stage != 'confirmed' or count(bank_lines where day < this.starts or day > this.ends) = 0",
+        }
       right_way_round: { say: "A statement ends after it starts.", is: "ends >= starts" }
     done: "stage != 'to_check'"
     waits:
@@ -180,6 +185,11 @@ kinds:
         {
           say: "This line already has an answer. Take it back first.",
           is: "line.loose_answers = 0 or line.answers = 1",
+        }
+      match_stands:
+        {
+          say: "Remove the bank match before reversing this payment.",
+          is: "(blank(money_in) or not blank(money_in.amount)) and (blank(money_out) or not blank(money_out.amount)) and (blank(income) or not blank(income.amount))",
         }
       one_match:
         {
@@ -863,6 +873,9 @@ examples:
           as: l,
           with: { statement: s, day: 2026-12-22, what: Gift, direction: in, amount: 200 },
         }
+      - { edit: s, with: { starts: 2026-12-21, ends: 2026-12-21 } }
+      - { refuse: { move: s, by: confirm }, because: lines_in_period }
+      - { edit: s, with: { ends: 2026-12-22 } }
       - { move: s, by: confirm }
       - {
           add: other_income,
@@ -872,5 +885,7 @@ examples:
         }
       - { add: explanations, as: match, with: { line: l, income: gift }, who: dev }
       - { expect: { l.answer: explained, lines_to_explain: 0 } }
+      - { refuse: { reverse: gift }, because: match_stands }
       - { reverse: match, who: dev }
+      - { reverse: gift }
       - { expect: { l.answer: unexplained, lines_to_explain: 1 } }

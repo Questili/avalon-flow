@@ -56,6 +56,7 @@ export type Plain =
       to: Plain | undefined;
       where: Plain | undefined;
       by: string | undefined;
+      alsoBy?: string;
       each: Plain | undefined;
     }
   | { op: "call"; fn: string; args: Plain[] };
@@ -286,6 +287,7 @@ export function parse(src: string, place: string): Plain {
           to: Plain | undefined,
           where: Plain | undefined,
           by: string | undefined,
+          alsoBy: string | undefined,
           each: Plain | undefined;
         if (is(".")) {
           i++;
@@ -335,6 +337,10 @@ export function parse(src: string, place: string): Plain {
             word("by");
             missing("a field name", "by", grouped);
             by = id();
+            if (is(",")) {
+              i++;
+              alsoBy = id();
+            }
             if (!is("as"))
               throw new Problem(place, `Expected "as" after "by ${by}" in: ${src}.`, [grouped]);
             i++;
@@ -350,7 +356,19 @@ export function parse(src: string, place: string): Plain {
           }
         }
         take(")");
-        return { op: "agg", fn, kind, item, on, from, to, where, by, each };
+        return {
+          op: "agg",
+          fn,
+          kind,
+          item,
+          on,
+          from,
+          to,
+          where,
+          by,
+          ...(alsoBy ? { alsoBy } : {}),
+          each,
+        };
       }
       const args = [or()];
       while (is(",")) {

@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Runs the real host setup script in --dry-run mode.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { describe, expect, it } from "vite-plus/test";
@@ -21,6 +22,75 @@ function runSetup(args: ReadonlyArray<string>) {
 }
 
 describe("avalon setup.sh agent fence", () => {
+  it("rejects Node without default .ts support and leaves a failed runner upgrade retryable", () => {
+    const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "avalon-runner-upgrade-"));
+    try {
+      const { status, stdout, stderr } = NodeChildProcess.spawnSync(
+        "bash",
+        [
+          "-c",
+          String.raw`
+set -euo pipefail
+# Only load the installer functions; no root account, package manager or systemd changes.
+eval "$(sed -n '/^version_ge() {/,/^}/p; /^find_root_node() {/,/^}/p; /^install_opt_runner() {/,/^}/p' "$1")"
+AGENT_OPT_DIR="$PWD/live" AGENT_SRC="$PWD/src" NODE_OVERRIDE="$PWD/node" DRY_RUN=0
+RUNNER_FILES=(runner.ts package.json package-lock.json)
+mkdir -p src live/node_modules/@anthropic-ai/sandbox-runtime
+echo old >live/node_modules/@anthropic-ai/sandbox-runtime/package.json
+for f in runner.ts package.json package-lock.json; do echo old >"live/$f"; echo new >"src/$f"; done
+echo old >live/node
+printf '#!/bin/sh\necho "$VERSION"\n' >node
+cat >npm <<'SH'
+#!/bin/sh
+if [ "$1" = ci ] && [ "$(cat package.json)" = new ] && [ "$(cat package-lock.json)" = new ]; then
+  echo staged
+fi
+exit 1
+SH
+chmod +x node npm
+is_safe_root_binary() { [ "$1" = "$NODE_OVERRIDE" ]; }
+find_root_npm() { echo "$PWD/npm"; }
+ensure_owned_dir() { :; }
+install() { shift 6; cp "$@"; }
+say() { :; }
+run() { "$@"; }
+export VERSION=22.17.1
+install_opt_runner
+[[ "$FENCE_SKIPPED_REASON" == *22.18.0* ]] && echo "old Node rejected"
+export VERSION=22.18.0
+for attempt in 1 2; do
+  FENCE_SKIPPED_REASON=""
+  install_opt_runner
+  [[ "$FENCE_SKIPPED_REASON" == "npm ci failed"* ]] || exit 1
+  trap -p EXIT
+  for f in live/node live/runner.ts live/package*.json live/node_modules/@anthropic-ai/sandbox-runtime/package.json; do
+    [ "$(cat "$f")" = old ] || exit 1
+  done
+  echo preserved
+done
+find_root_npm() { return 1; }
+install_opt_runner
+[[ "$FENCE_SKIPPED_REASON" == "no root-owned npm"* ]] || exit 1
+trap -p EXIT
+! compgen -G 'live.stage-*' >/dev/null`,
+          "bash",
+          SCRIPT,
+        ],
+        { cwd: home, encoding: "utf8" },
+      );
+      expect(status, stderr).toBe(0);
+      expect(stdout.trim().split("\n")).toEqual([
+        "old Node rejected",
+        "staged",
+        "preserved",
+        "staged",
+        "preserved",
+      ]);
+    } finally {
+      NodeFS.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   it("previews the root and avalon steps in order without accepting an unchecked release", () => {
     const preview = (commit: string, ...flags: string[]) =>
       NodeChildProcess.spawnSync(

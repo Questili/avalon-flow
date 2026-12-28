@@ -225,7 +225,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   const { csv, fileName, upload } = yield* readSource(asker, input.source);
   const kindLabel = kindWords(input.kind, kind.d as { words?: unknown }).many;
   const home = asker.home ?? AVALON_NO_CURRENCY;
-  const { country, team, people, fitsIn } = yield* cellFits(asker, c, home);
+  const { country, zone, team, people, fitsIn } = yield* cellFits(asker, c, home);
   const peopleNames = new Map(team.map((one) => [one.id, one.name]));
   const names = new Map<string, ReadonlyArray<Named>>();
   const namesOf = Effect.fnUntraced(function* (name: string) {
@@ -724,6 +724,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     decimalMark,
     dateFormat: givenDates ?? (dates.formats.length === 1 ? dates.formats[0] : undefined),
     year,
+    zone,
   });
   // What the rows that name a new record say of it: each thing once, and never two ways.
   for (const { of, rows: naming, values, name: called } of newLinks.values())

@@ -24,10 +24,11 @@ import { sha256Hex } from "../../shortHash.ts";
 import { companyFacts } from "../service/companyFacts.ts";
 import { begin } from "../service/lists.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
-import { fromSql, Query, type After, type Statement } from "../sql.ts";
+import { fromSql, Query, type After, type Names, type Statement } from "../sql.ts";
 import { pageAndSums, tallied, toRow, type Row } from "../store/answers.ts";
-import { namesOf, readCatalog } from "../store/catalog.ts";
-import { readInTurn, withinLimit } from "../store/readTurns.ts";
+import { namesOf, readCatalog, type Catalog } from "../store/catalog.ts";
+import { withReadSession } from "../store/readSession.ts";
+import { withinLimit } from "../store/readTurns.ts";
 import { everyoneNamed } from "../store/titles.ts";
 import type { ListAnswer } from "../types.ts";
 import { drawViewListBlock, resolveListSpec, sanitizeChoice, viewAllowed } from "./spec.ts";
@@ -98,35 +99,45 @@ const make = Effect.gen(function* () {
 
   const run = (statement: Statement) =>
     withinLimit(sql, sql.unsafe<Row>(statement.text, statement.values as ReadonlyArray<unknown>));
-  const reading = <A, E>(org: string, effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
-    readInTurn(sql, org, effect.pipe(withSql));
+  const catalogCache = new Map<
+    string,
+    { readonly definition: number; readonly catalog: Catalog; readonly names: Names }
+  >();
+  const namesFor = Effect.fn("SpaceViews.namesFor")(function* (org: string, definition: number) {
+    const cached = catalogCache.get(org);
+    if (cached !== undefined && cached.definition === definition) return cached.names;
+    const catalog = yield* readCatalog(org);
+    const names = namesOf(catalog);
+    catalogCache.set(org, { definition, catalog, names });
+    return names;
+  });
 
   const query = Effect.fn("SpaceViews.query")(
     function* (asker: SpaceAsker, input: AvalonEngineViewQueryInput) {
-      const room = yield* begin(asker);
-      const spec = yield* resolveListSpec(room, input);
-      if (!spec) return yield* notTheirs;
-      const ok = yield* viewAllowed(room, spec, {
-        filters: input.filters,
-        sort: input.sort,
-        group: input.group,
-      });
-      if (!ok) return yield* notTheirs;
-      const group =
-        input.group === null
-          ? undefined
-          : (input.group ?? (spec.views[0] === "board" ? spec.boardBy : undefined));
-      const size = Math.min(MOST, Math.max(1, Math.trunc(input.size ?? spec.size)));
-      const answer: ListAnswer = yield* reading(
+      return yield* withReadSession(
+        sql,
         asker.org,
         Effect.gen(function* () {
-          const catalog = yield* readCatalog(asker.org);
-          const names = namesOf(catalog);
+          const room = yield* begin(asker);
+          const spec = yield* resolveListSpec(room, input);
+          if (!spec) return yield* notTheirs;
+          const ok = yield* viewAllowed(room, spec, {
+            filters: input.filters,
+            sort: input.sort,
+            group: input.group,
+          });
+          if (!ok) return yield* notTheirs;
+          const group =
+            input.group === null
+              ? undefined
+              : (input.group ?? (spec.views[0] === "board" ? spec.boardBy : undefined));
+          const size = Math.min(MOST, Math.max(1, Math.trunc(input.size ?? spec.size)));
+          const names = yield* namesFor(asker.org, room.company.definition);
           const used = yield* sql<{ code: string }>`SELECT code FROM avalon_engine_currencies
             WHERE org_id = ${asker.org} ORDER BY code`;
           const currencies = used.map((one) => one.code);
           const moment = asker.now ?? `${asker.today}T00:00`;
-          const company = yield* companyFacts(asker.org);
+          const company = room.details ?? (yield* companyFacts(asker.org));
           const ask = {
             org: asker.org,
             kind: spec.kind,
@@ -167,7 +178,7 @@ const make = Effect.gen(function* () {
               .map((one) => [one.rid, one.row]),
           );
           const last = shown.at(-1);
-          return {
+          const answer: ListAnswer = {
             rows: rids.flatMap((rid) => found.get(rid) ?? []),
             ...tallied(sums, plan.total?.ty),
             ...(plan.group === undefined
@@ -191,17 +202,17 @@ const make = Effect.gen(function* () {
                   ),
                 }
               : {}),
-          } satisfies ListAnswer;
-        }),
+          };
+          const block = yield* drawViewListBlock(room, spec, answer, group);
+          return {
+            block,
+            views: [...spec.views],
+            ...(spec.boardBy === undefined ? {} : { boardBy: spec.boardBy }),
+            ...(spec.calendarOn === undefined ? {} : { calendarOn: spec.calendarOn }),
+            many: spec.many,
+          } satisfies AvalonEngineViewQueryResult;
+        }).pipe(withSql),
       );
-      const block = yield* drawViewListBlock(room, spec, answer, group);
-      return {
-        block,
-        views: [...spec.views],
-        ...(spec.boardBy === undefined ? {} : { boardBy: spec.boardBy }),
-        ...(spec.calendarOn === undefined ? {} : { calendarOn: spec.calendarOn }),
-        many: spec.many,
-      } satisfies AvalonEngineViewQueryResult;
     },
     settled,
     withSql,
@@ -209,56 +220,65 @@ const make = Effect.gen(function* () {
 
   const list = Effect.fn("SpaceViews.list")(
     function* (asker: SpaceAsker, input: AvalonEngineViewsListInput) {
-      const room = yield* begin(asker);
-      const spec = yield* resolveListSpec(room, input);
-      if (!spec) return yield* notTheirs;
-      const rows = yield* sql<SavedRow>`SELECT view_id, owner_id, shared, name, spec, updated_at
-        FROM avalon_engine_saved_views
-        WHERE org_id = ${asker.org} AND space = ${input.space} AND screen = ${input.screen}
-          AND block = ${input.block} AND (shared = 1 OR owner_id = ${asker.who.id})
-        ORDER BY shared DESC, name ASC, view_id ASC`;
-      const people = yield* asker.people([...new Set(rows.map((row) => row.owner_id))]);
-      const saved: Array<AvalonEngineSavedView> = [];
-      for (const row of rows) {
-        const decoded = decodeSpec(row.spec);
-        if (Option.isNone(decoded)) continue;
-        const parsed = decoded.value;
-        // Never expose a shared view whose filters, sort or group name a field or link this viewer can't see.
-        if (!(yield* viewAllowed(room, spec, parsed))) continue;
-        const shared = row.shared === 1;
-        const ownerName = people.get(row.owner_id);
-        saved.push({
-          id: row.view_id,
-          name: row.name,
-          shared,
-          ownerId: row.owner_id,
-          ...(ownerName === undefined ? {} : { ownerName }),
-          spec: parsed,
-          canEdit: shared ? asker.who.owner : row.owner_id === asker.who.id,
-          updatedAt: row.updated_at,
-        });
-      }
-      const [pref] = yield* sql<{ choice: string }>`SELECT choice FROM avalon_engine_view_choices
-        WHERE org_id = ${asker.org} AND person_id = ${asker.who.id}
-          AND space = ${input.space} AND screen = ${input.screen} AND block = ${input.block}`;
-      let kept: AvalonEngineViewChoice | undefined;
-      if (pref) {
-        const decodedChoice = decodeChoice(pref.choice);
-        if (Option.isSome(decodedChoice)) {
-          const valid = new Set(saved.map((one) => one.id));
-          const clean = sanitizeChoice(room, spec, decodedChoice.value, valid);
-          if (Object.keys(clean).length > 0) kept = clean;
-        }
-      }
-      return {
-        views: [...spec.views],
-        ...(spec.boardBy === undefined ? {} : { boardBy: spec.boardBy }),
-        ...(spec.calendarOn === undefined ? {} : { calendarOn: spec.calendarOn }),
-        many: spec.many,
-        canShare: asker.who.owner,
-        saved,
-        ...(kept === undefined ? {} : { kept }),
-      } satisfies AvalonEngineViewsState;
+      return yield* withReadSession(
+        sql,
+        asker.org,
+        Effect.gen(function* () {
+          const room = yield* begin(asker);
+          const spec = yield* resolveListSpec(room, input);
+          if (!spec) return yield* notTheirs;
+          const rows = yield* sql<SavedRow>`SELECT view_id, owner_id, shared, name, spec, updated_at
+            FROM avalon_engine_saved_views
+            WHERE org_id = ${asker.org} AND space = ${input.space} AND screen = ${input.screen}
+              AND block = ${input.block} AND (shared = 1 OR owner_id = ${asker.who.id})
+            ORDER BY shared DESC, name ASC, view_id ASC`;
+          const people = yield* asker.people([...new Set(rows.map((row) => row.owner_id))]);
+          const saved: Array<AvalonEngineSavedView> = [];
+          for (const row of rows) {
+            const decoded = decodeSpec(row.spec);
+            if (Option.isNone(decoded)) continue;
+            const parsed = decoded.value;
+            // Never expose a shared view whose filters, sort or group name a field or link this viewer can't see.
+            if (!(yield* viewAllowed(room, spec, parsed))) continue;
+            const shared = row.shared === 1;
+            const ownerName = people.get(row.owner_id);
+            saved.push({
+              id: row.view_id,
+              name: row.name,
+              shared,
+              ownerId: row.owner_id,
+              ...(ownerName === undefined ? {} : { ownerName }),
+              spec: parsed,
+              canEdit: shared ? asker.who.owner : row.owner_id === asker.who.id,
+              updatedAt: row.updated_at,
+            });
+          }
+          const [pref] = yield* sql<{
+            choice: string;
+          }>`SELECT choice FROM avalon_engine_view_choices
+            WHERE org_id = ${asker.org} AND person_id = ${asker.who.id}
+              AND space = ${input.space} AND screen = ${input.screen} AND block = ${input.block}`;
+          let kept: AvalonEngineViewChoice | undefined;
+          if (pref) {
+            const decodedChoice = decodeChoice(pref.choice);
+            if (Option.isSome(decodedChoice)) {
+              const valid = new Set(saved.map((one) => one.id));
+              const clean = sanitizeChoice(room, spec, decodedChoice.value, valid);
+              if (Object.keys(clean).length > 0) kept = clean;
+            }
+          }
+          return {
+            views: [...spec.views],
+            ...(spec.boardBy === undefined ? {} : { boardBy: spec.boardBy }),
+            ...(spec.calendarOn === undefined ? {} : { calendarOn: spec.calendarOn }),
+            many: spec.many,
+            canShare: asker.who.owner,
+            saved,
+            ...(kept === undefined ? {} : { kept }),
+          } satisfies AvalonEngineViewsState;
+        }).pipe(withSql),
+        true,
+      );
     },
     settled,
     withSql,

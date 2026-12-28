@@ -180,12 +180,13 @@ export function avalonColumnRows(
 const sentAsDraft = (
   value: typeof AvalonEngineSentField.Type,
   fallback: AvalonDraftValue,
+  locale?: string,
 ): AvalonDraftValue => {
   if (value === null) return "";
   if (typeof value === "string" || typeof value === "number" || typeof value === "boolean")
-    return avalonDraftValue(value);
+    return avalonDraftValue(value, locale);
   if ("minor" in value && "currency" in value)
-    return avalonDraftValue({ _tag: "money", amounts: [value] });
+    return avalonDraftValue({ _tag: "money", amounts: [value] }, locale);
   return fallback;
 };
 
@@ -343,7 +344,8 @@ export function makeAvalonEngineColumnHooks<R, ER>(app: AvalonHookApp<R, ER>) {
       type(without(latest.current, ids));
       setRefused((prev) => without(prev, ids));
     };
-    const heldBy = (row: AvalonEngineRow) => avalonDraftValue(row.cells[column.name]);
+    const heldBy = (row: AvalonEngineRow) =>
+      avalonDraftValue(row.cells[column.name], context.locale);
     const may = (row: AvalonEngineRow) => row.can.includes("edit");
     const boxOf = (row: AvalonEngineRow) => {
       const mine = typed.get(row.id);
@@ -505,7 +507,7 @@ export function makeAvalonEngineColumnHooks<R, ER>(app: AvalonHookApp<R, ER>) {
           const sent = snapshot.get(one.id);
           if (sent === undefined) continue;
           const current = nextDraft.get(one.id);
-          const savedDraft = sentAsDraft(one.value, sent.value);
+          const savedDraft = sentAsDraft(one.value, sent.value, context.locale);
           if (current === sent || current?.value === savedDraft) {
             done.push(one);
             nextDraft.delete(one.id);

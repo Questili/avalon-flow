@@ -581,19 +581,23 @@ export function build(
     content: Content,
   ) {
     const now = yield* Clock.currentTimeMillis;
-    yield* recordBlobRef({
-      orgId,
-      kind: "file",
-      key: content.sha256,
-      sha256: content.sha256,
-      bytes: content.bytes,
-      scopeId: null,
-    }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-    yield* sql`INSERT INTO avalon_file_copies (org_id, sha256, attachment_id, bytes, made_at)
-      VALUES (${orgId}, ${content.sha256}, ${blobCopyId(orgId, content.sha256)},
-        ${content.bytes}, ${now})
-      ON CONFLICT (org_id, sha256) DO UPDATE SET attachment_id = excluded.attachment_id,
-        bytes = excluded.bytes`;
+    yield* sql.withTransaction(
+      Effect.gen(function* () {
+        yield* recordBlobRef({
+          orgId,
+          kind: "file",
+          key: content.sha256,
+          sha256: content.sha256,
+          bytes: content.bytes,
+          scopeId: null,
+        }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+        yield* sql`INSERT INTO avalon_file_copies (org_id, sha256, attachment_id, bytes, made_at)
+          VALUES (${orgId}, ${content.sha256}, ${blobCopyId(orgId, content.sha256)},
+            ${content.bytes}, ${now})
+          ON CONFLICT (org_id, sha256) DO UPDATE SET attachment_id = excluded.attachment_id,
+            bytes = excluded.bytes`;
+      }),
+    );
     // The change it is kept for may still be refused, and then nothing names it.
     copiesSweptTo.delete(orgId);
   });

@@ -1826,7 +1826,7 @@ roles:
         by: rhea,
       });
       const target = yield* requireBillTarget(orgId);
-      const keep = (requestId: string, who: Who, day: string) =>
+      const keep = (requestId: string, who: Who, day: string, isPaid = true) =>
         createBillRecord(orgId, who, target, {
           requestId,
           via: "test",
@@ -1835,7 +1835,7 @@ roles:
           day,
           money: { minor: 45_000, currency: "INR" },
           attachmentId: "none",
-          paid: true,
+          ...(isPaid ? { paid: true as const } : {}),
           different: "all",
         });
       const outgoings = Effect.map(spaceExpenses("outgoings"), (rows) =>
@@ -1853,9 +1853,16 @@ roles:
       assert.deepStrictEqual(yield* keep("open", owner, "2026-11-18"), first);
       assert.deepStrictEqual(yield* outgoings, paid);
 
-      // The clerk may add bills but not pay them, so somebody who may decides.
+      // A clerk can file a payable, but cannot silently turn a paid receipt into one.
       const clerk = yield* store.who(orgId, { id: zoya, owner: false });
-      assert.property(yield* keep("clerk", clerk, "2026-11-19"), "made");
+      const noPayment = yield* keep("clerk", clerk, "2026-11-19").pipe(Effect.flip);
+      assert.include(noPayment, {
+        reason: "invalid_state",
+        message: "The payment could not be recorded. Check the bill and your access to payments.",
+      });
+      assert.lengthOf(yield* spaceExpenses("supplier_bills"), 1);
+      assert.deepStrictEqual(yield* outgoings, paid);
+      assert.property(yield* keep("clerk-unpaid", clerk, "2026-11-19", false), "made");
       assert.lengthOf(yield* spaceExpenses("supplier_bills"), 2);
       assert.deepStrictEqual(yield* outgoings, paid);
     }).pipe(Effect.provide(layer)),

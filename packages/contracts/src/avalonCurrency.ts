@@ -259,24 +259,45 @@ const SHORT_MULTIPLIERS: ReadonlyArray<readonly [RegExp, bigint]> = [
 // A rough figure is still the figure: "~90k", "about 9 lakh".
 const ROUGHLY = /^(?:~|≈|about|around|approx\.?|approximately|roughly|nearly|almost)\s*/iu;
 
-// Commas and dots read one way only: thousands, lakh and crore, or a decimal comma that has
-// exactly the currency's decimals after it. Our own grouped forms win where two would fit.
-const GROUPED = [
-  /^(\d{1,18})(?:\.(\d{1,18}))?$/u,
-  /^(\d{1,3}(?:,\d{3})+)(?:\.(\d{1,18}))?$/u,
-  /^(\d{1,2}(?:,\d{2})*,\d{3})(?:\.(\d{1,18}))?$/u,
-];
-const readFigure = (number: string, decimals: number) => {
-  const comma =
-    decimals === 0
-      ? undefined
-      : new RegExp(`^(\\d{1,3}(?:\\.\\d{3})+|\\d+),(\\d{${decimals}})$`, "u");
-  const found = [...GROUPED, ...(comma === undefined ? [] : [comma])]
-    .map((shape) => shape.exec(number))
-    .find((match) => match !== null);
-  return found === undefined
-    ? undefined
-    : { whole: found[1]!.replace(/[,.]/gu, ""), fraction: found[2] ?? "" };
+export interface AvalonNumberFormat {
+  readonly locale?: string | undefined;
+  readonly decimalMark?: "." | "," | undefined;
+}
+
+/** Form defaults are ungrouped decimal strings, not user input to be guessed at. */
+export const avalonLocalFigure = (canonical: string, locale?: string) =>
+  locale && /^-?\d+\.\d+$/u.test(canonical)
+    ? canonical.replace(".", marksOf(locale)!.decimal)
+    : canonical;
+
+/** One unsigned figure, preserving all digits until the caller applies its own precision. */
+export const avalonFigure = (number: string, format: AvalonNumberFormat = {}) => {
+  const marks = marksOf(format.locale);
+  const read = (decimal: string, group: string) => {
+    const [whole, fraction, extra] = number.split(decimal, 3);
+    if (!whole || extra !== undefined || (fraction !== undefined && !/^\d{1,18}$/u.test(fraction)))
+      return undefined;
+    const digits = whole.replaceAll(group, "");
+    if (!/^\d{1,18}$/u.test(digits)) return undefined;
+    if (
+      whole !== digits &&
+      (digits.startsWith("0") ||
+        !(["western", "indian"] as const).some(
+          (style) => avalonGroupDigits(digits, style).replaceAll(",", group) === whole,
+        ))
+    )
+      return undefined;
+    return { whole: digits, fraction: fraction ?? "" };
+  };
+  if (format.decimalMark !== undefined)
+    return read(format.decimalMark, format.decimalMark === "." ? "," : ".");
+  const local = marks && read(marks.decimal, marks.group);
+  if (local) return local;
+  // A pasted value can use the other convention if it has only one valid reading.
+  const standard = read(".", ",");
+  const comma = read(",", ".");
+  if (marks && standard && comma && number !== standard.whole) return undefined;
+  return standard ?? comma;
 };
 
 /**
@@ -288,7 +309,8 @@ const readFigure = (number: string, decimals: number) => {
 export const parseAvalonMoney = (
   text: string,
   fallback: string,
-): { readonly money: AvalonMoney } | { readonly error: string } => {
+  format: AvalonNumberFormat = {},
+): { readonly money: AvalonMoney } | { readonly error: string; readonly ambiguous?: true } => {
   let rest = text.trim().replace(/\/-$/u, "").replace(ROUGHLY, "");
   const named = new Set<string>();
   for (const [pattern, code] of [...NAMED, ...AVALON_SPOKEN_CURRENCIES])
@@ -317,8 +339,21 @@ export const parseAvalonMoney = (
   if (!isAvalonCurrency(currency))
     return { error: `${currency.slice(0, 10)} is not a currency code such as USD.` };
   const { decimals, grouping } = avalonCurrency(currency);
-  const found = readFigure(number, decimals);
-  if (found === undefined) {
+  if (
+    !format.locale &&
+    !format.decimalMark &&
+    /^[1-9]\d{0,2}[.,]\d{3}$/u.test(number) &&
+    (number.includes(".") || decimals === 3)
+  )
+    return {
+      ambiguous: true,
+      error: `${quoted} can be read two ways. Enter the amount without grouping or specify the decimal separator.`,
+    };
+  const found = avalonFigure(number, format);
+  if (
+    found === undefined ||
+    (decimals === 0 && found.fraction && number.includes(",") && !number.includes("."))
+  ) {
     const digits = number.replace(/[,.]/gu, "");
     if (/^\d{1,18}$/u.test(digits) && digits !== number)
       return {

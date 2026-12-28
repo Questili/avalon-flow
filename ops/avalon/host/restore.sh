@@ -11,7 +11,7 @@
 # unless --different-company is passed), SHA-256 hashes of referenced blobs, and
 # regular files/directories only. Refuses to overwrite existing data unless
 # --replace-existing is given, moving previous files aside (never deleting them).
-# Takes a shared flock (~/.t3/.avalon-state.lock) against overlapping restores/updates.
+# Shares an exclusive flock (~/.t3/.avalon-state.lock) with backups, restores and updates.
 # Exit codes: 0 restored and healthy; 3 restored, health.sh reported remaining checks;
 # 1 restore failed; 2 usage error.
 #
@@ -361,6 +361,8 @@ restore_main() (
 
   local t3="$HOME/.t3" userdata="$HOME/.t3/userdata" service_env="$HOME/.t3/service.env"
   RESTORE_USERDATA="$userdata"
+  acquire_state_lock "$STATE_LOCK" ||
+    restore_die "cannot lock $STATE_LOCK. Check whether another restore, backup or update is already running."
 
   local seen
   for seen in "$source_dir" "$source_dir/userdata"; do
@@ -380,10 +382,6 @@ restore_main() (
     [ ! -L "$source_dir/service.env" ] && [ -f "$source_dir/service.env" ] ||
       restore_die "backup service.env must be a regular file, not a symlink."
   fi
-
-  mkdir -p "$t3"
-  acquire_state_lock "$STATE_LOCK" ||
-    restore_die "another restore or update is already running ($STATE_LOCK)."
 
   local src_real src_ud_real ud_real
   src_real="$(realpath "$source_dir")" || restore_die "cannot resolve $source_dir."
@@ -432,6 +430,8 @@ restore_main() (
   local staged_ud="$RESTORE_WORK/stage/userdata"
   RESTORE_STAGED_UD="$staged_ud"
   restore_check_entries_only_files_and_dirs "$staged_ud" "staged userdata"
+  [ "$(restore_read_uuid "$staged_ud/environment-id")" = "$backup_env_id" ] ||
+    restore_bad_copy "the copy's environment-id changed while staging."
 
   chmod -R go-rwx "$staged_ud"
   chmod 700 "$staged_ud"

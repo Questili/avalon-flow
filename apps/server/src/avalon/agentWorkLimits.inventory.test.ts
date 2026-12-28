@@ -158,6 +158,8 @@ const exceptions: Readonly<Record<string, string>> = {
   "work/statements/statementReader.ts": "READER_LIMITS",
   "work/statements/statementTable.ts": "LINE_CAPS",
   // Screen layout: one primary add and three more, not a cap on agent calls or changes.
+  // Quiet waits before blob cleanup holds new uploads back: lock fairness, not agent work.
+  "storage/BlobRefs.ts": "MAX_QUIET_RETRIES",
   // Read sizes for one memory call: bounded queries and a prompt-size ceiling, not agent work.
   "storage/ScopedMemoryStore.ts":
     "MEMORY_LIST_LIMIT MEMORY_INDEX_LIMIT MEMORY_HISTORY_LIMIT MEMORY_SNAPSHOT_MAX_CHARS",

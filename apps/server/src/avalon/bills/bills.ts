@@ -10,6 +10,8 @@ import {
   AvalonBillBatchCard,
   AvalonBillBox,
   AvalonBillRead,
+  avalonBillTaxFits,
+  avalonFigure,
   AvalonBillSaid,
   AvalonBillSaidBy,
   type AvalonBillRow,
@@ -102,6 +104,8 @@ import { billReader } from "./billReader.ts";
 import { currencyDigits, dayIn, farAbove } from "../work/money.ts";
 import { fold } from "../work/nameMatch.ts";
 import { whoFor } from "../spaceEngine/service/chatRefs.ts";
+import { mayBeOneShop, statementRecords } from "../spaceEngine/feeds/ownCharges.ts";
+import { addDays } from "../dayText.ts";
 import { TapHandover } from "../work/tapHandover.ts";
 import { payloadHashOf } from "../operations/ActionGateway.ts";
 import * as Operations from "../operations/Operations.ts";
@@ -124,7 +128,7 @@ import {
   recordsWithBills,
   requireBillPerson,
   requireBillTarget,
-  sameInSpace,
+  billsNear,
   voidBillRecord,
   type BillRecordBrief,
   type BillTarget,
@@ -148,12 +152,14 @@ const CHECK_IT = {
   ahead: "The date is after today: check it.",
   old: "The date is more than ten years back: check it.",
 } as const;
+const CHECK_PAYMENT = "Choose whether this bill has been paid in Fix and keep.";
 const READ_CLEAN: ReadonlyMap<string, "amount" | "date"> = new Map([
   [CHECK_IT.farAbove, "amount"],
   [CHECK_IT.ahead, "date"],
   [CHECK_IT.old, "date"],
 ]);
 const checkOf = (problem: string | null, onlyCurrency: boolean) => {
+  if (problem === CHECK_PAYMENT) return { readClean: true };
   const check = READ_CLEAN.get(problem ?? "");
   if (check !== undefined) return { readClean: true, check };
   return onlyCurrency ? { readClean: true } : {};
@@ -203,6 +209,7 @@ const ReadJson = Schema.fromJsonString(
     amount: Schema.optional(Schema.String),
     currency: Schema.optional(Schema.String),
     currencyMark: AvalonBillRead.fields.currencyMark,
+    paymentStatus: AvalonBillRead.fields.paymentStatus,
     currencyAssumed: Schema.optional(Schema.Literal(true)),
     tax: Schema.optional(Schema.String),
     category: Schema.optional(Schema.String),
@@ -241,7 +248,14 @@ const onlyCurrencyUnclear = (row: Row) => {
     (read.tax === undefined || plainNumber(read.tax, undefined) !== undefined)
   );
 };
-const needsCheck = (row: Row) => READ_CLEAN.has(row.problem ?? "") || onlyCurrencyUnclear(row);
+// Reads saved before payment status existed are not proof of payment in either direction.
+const needsPayment = (row: Row) =>
+  row.recordId === null &&
+  (row.state === "read" || row.state === "duplicate") &&
+  !saidOf(row)?.values.paidBy &&
+  !printedOf(row).paymentStatus;
+const needsCheck = (row: Row) =>
+  needsPayment(row) || READ_CLEAN.has(row.problem ?? "") || onlyCurrencyUnclear(row);
 // A cut source is terminal, with a list of pages cut instead of a bill_read object.
 const CutPages = Schema.fromJsonString(Schema.Array(Schema.Int));
 const decodeCutPages = Schema.decodeUnknownOption(CutPages);
@@ -830,13 +844,10 @@ const effectiveRead = (row: Row, home: string) => {
 };
 
 /** What the person sees a bill as: its Space record's state once kept, else the read's state. */
-const shownState = (
-  row: Pick<Row, "state" | "recordId">,
-  record: BillRecordBrief | undefined,
-): AvalonBillState => {
+const shownState = (row: Row, record: BillRecordBrief | undefined): AvalonBillState => {
   if (row.state === "waiting" || row.state === "reading") return "reading";
   if (row.recordId !== null) return record?.voided === true ? "dropped" : "kept";
-  return row.state === "read" ? "read" : row.state;
+  return needsPayment(row) ? "unreadable" : row.state;
 };
 
 const recordsById = Effect.fn("AvalonBills.recordsById")(function* (
@@ -894,7 +905,8 @@ const keepableRows = (rows: ReadonlyArray<Row>) =>
       row.dismissedAt === null &&
       row.state === "read" &&
       row.recordId === null &&
-      row.mailUnconfirmed !== 1
+      row.mailUnconfirmed !== 1 &&
+      !needsPayment(row)
         ? [[row.sha256, row] as const]
         : [],
     ),
@@ -979,6 +991,7 @@ const needReason = (row: Row, records: ReadonlyMap<string, BillRecordBrief>) => 
       ? `replaced by ${twin.key} from a confirmed sender.`
       : "replaced by a confirmed bill for the same expense.";
   }
+  if (needsPayment(row)) return CHECK_PAYMENT;
   if (row.mailUnconfirmed === 1) return UNCONFIRMED_KEEP_REASON;
   if (row.state === "duplicate") {
     const twin = row.duplicateOf === null ? undefined : records.get(row.duplicateOf);
@@ -995,6 +1008,8 @@ const needReason = (row: Row, records: ReadonlyMap<string, BillRecordBrief>) => 
   )
     return row.problem;
   switch (row.problem) {
+    case CHECK_PAYMENT:
+      return CHECK_PAYMENT;
     case UNCLEAR_CURRENCY:
       return "the currency isn't clear.";
     case CHECK_IT.farAbove:
@@ -2210,6 +2225,7 @@ const refusedRead = (row: Row) =>
   row.problem !== null &&
   !row.problem.startsWith("Couldn't read:") &&
   !READ_CLEAN.has(row.problem) &&
+  row.problem !== CHECK_PAYMENT &&
   row.problem !== "It is for 0"
     ? row.problem
     : undefined);
@@ -2271,7 +2287,19 @@ const saidFieldsMatch = Effect.fn("AvalonBills.saidFieldsMatch")(function* (
           .match(/(?<![\p{L}\p{N}/.-])-?\d+(?:[.,]\d+)*(?![\p{L}\p{N}/-]|\.\d)/gu) ?? [];
       found =
         PLAIN_NUMBER.test(value) &&
-        figures.some((figure) => Number(figure.replaceAll(",", "")) === Number(value));
+        figures.some((figure) => {
+          const read = avalonFigure(figure.replace(/^-/, ""));
+          if (!read) return false;
+          const normalize = (raw: string) =>
+            raw
+              .replace(/^(-?)0+(?=\d)/, "$1")
+              .replace(/(\.\d*?)0+$/, "$1")
+              .replace(/\.$/, "");
+          return (
+            normalize(`${figure.startsWith("-") ? "-" : ""}${read.whole}.${read.fraction}`) ===
+            normalize(value)
+          );
+        });
     } else if (field === "currency" && !found) {
       const home = yield* homeCurrency(orgId);
       found =
@@ -2717,7 +2745,8 @@ const settleRead = Effect.fn("AvalonBills.settleRead")(function* (
   if (read.date === undefined) missing.push("date");
   if (amount === undefined) missing.push("amount");
   if (read.tax !== undefined && plainNumber(read.tax, currency) === undefined) missing.push("tax");
-  const parsed = amount === undefined ? undefined : parseAvalonMoney(amount, currency);
+  const parsed =
+    amount === undefined ? undefined : parseAvalonMoney(amount, currency, { decimalMark: "." });
   if (parsed !== undefined && "error" in parsed) missing.push("amount");
   const money = parsed !== undefined && "money" in parsed ? parsed.money : undefined;
   if (missing.length > 0)
@@ -2730,6 +2759,11 @@ const settleRead = Effect.fn("AvalonBills.settleRead")(function* (
   if (money === undefined || read.vendor === undefined || read.date === undefined)
     return yield* unreadable(COULD_NOT_READ);
   if (money.minor === 0) return yield* unreadable("It is for 0");
+  if (read.tax !== undefined) {
+    const tax = printedMoney(read.tax, money.currency);
+    if (!tax || !avalonBillTaxFits(money.minor, tax.minor))
+      return yield* unreadable("Couldn't read: tax");
+  }
   const foundTarget = yield* findBillTarget(orgId);
   if (foundTarget._tag === "none") return yield* unreadable(NO_BILL_SPACE);
   if (foundTarget._tag === "paused") return yield* unreadable(pausedMessage(foundTarget.spaceName));
@@ -2746,10 +2780,21 @@ const settleRead = Effect.fn("AvalonBills.settleRead")(function* (
   if (read.date > today) return yield* unreadable(CHECK_IT.ahead);
   if (read.date < `${Number(today.slice(0, 4)) - 10}${today.slice(4)}`)
     return yield* unreadable(CHECK_IT.old);
+  if (!_paidBy && (!read.paymentStatus || read.paymentStatus === "unknown"))
+    return yield* unreadable(CHECK_PAYMENT);
   // A record with this very file is this bill, not another like it.
   const matches = (yield* recordsWithBills(orgId, [row.sha256])).has(row.sha256)
     ? []
-    : yield* sameExpenses(orgId, who, target, row.sha256, read.vendor, read.date, money);
+    : yield* sameExpenses(
+        orgId,
+        who,
+        target,
+        row.sha256,
+        read.vendor,
+        read.date,
+        money,
+        _paidBy ?? row.addedBy,
+      );
   const authoritative = matches.find(
     (one) => row.mailUnconfirmed === 1 || one.confirmed || !one.billUnconfirmed,
   );
@@ -2807,6 +2852,41 @@ type DuplicateCandidate = {
   readonly billUnconfirmed: boolean;
 };
 
+/** A person's card statement can post several days after the purchase. */
+const sameInSpace = Effect.fn("AvalonBills.sameInSpace")(function* (
+  orgId: AvalonOrgId,
+  who: Who,
+  target: BillTarget,
+  vendor: string,
+  day: string,
+  money: { readonly minor: number; readonly currency: string },
+  payer: string,
+) {
+  const last = addDays(day, 5);
+  const near = yield* billsNear(orgId, who, target, day, last);
+  const possible = near.filter(
+    (one) =>
+      one.minor === money.minor &&
+      one.currency === money.currency &&
+      one.payer === payer &&
+      one.day !== null &&
+      one.day >= day &&
+      one.day <= last,
+  );
+  const posted = yield* statementRecords(
+    orgId,
+    payer,
+    possible.map((one) => one.recordId),
+  );
+  return near.filter(
+    (one) =>
+      one.minor === money.minor &&
+      one.currency === money.currency &&
+      ((one.day === day && fold(one.vendor ?? one.title) === fold(vendor)) ||
+        (posted.has(one.recordId) && mayBeOneShop(vendor, one.vendor ?? one.title))),
+  );
+});
+
 /** Space records and unkept bill reads matching payee, day, amount and currency. */
 const sameExpenses = Effect.fn("AvalonBills.sameExpenses")(function* (
   orgId: AvalonOrgId,
@@ -2816,10 +2896,11 @@ const sameExpenses = Effect.fn("AvalonBills.sameExpenses")(function* (
   vendor: string,
   day: string,
   money: { readonly minor: number; readonly currency: string },
+  payer: string,
 ) {
   const payee = fold(vendor);
   if (payee === "") return [] as ReadonlyArray<DuplicateCandidate>;
-  const inSpace = yield* sameInSpace(orgId, who, target, vendor, day, money);
+  const inSpace = yield* sameInSpace(orgId, who, target, vendor, day, money, payer);
   const candidates: Array<DuplicateCandidate> = inSpace.map((one) => ({
     recordId: one.recordId,
     confirmed: true,
@@ -2865,15 +2946,16 @@ const sameExpense = (
   vendor: string,
   day: string,
   money: { readonly minor: number; readonly currency: string },
+  payer: string,
 ) =>
-  sameExpenses(orgId, who, target, hash, vendor, day, money).pipe(
+  sameExpenses(orgId, who, target, hash, vendor, day, money, payer).pipe(
     Effect.map((rows) => rows[0]?.recordId),
   );
 
 const printedMoney = (value: string | undefined, currency: string | undefined) => {
   const plain = plainNumber(value, currency);
   if (plain === undefined || currency === undefined) return undefined;
-  const parsed = parseAvalonMoney(plain, currency);
+  const parsed = parseAvalonMoney(plain, currency, { decimalMark: "." });
   return "money" in parsed ? parsed.money : undefined;
 };
 
@@ -2907,6 +2989,9 @@ const writeBillToSpace = Effect.fn("AvalonBills.writeBillToSpace")(function* (
   const currencyProblem = checkBillCurrency(target, money.currency, home);
   if (currencyProblem !== undefined) return yield* invalid(currencyProblem);
   const paidBy = saidOf(row)?.values.paidBy;
+  const paymentStatus = read.paymentStatus ?? printedOf(row).paymentStatus;
+  if (!paidBy && (!paymentStatus || paymentStatus === "unknown"))
+    return yield* invalid(CHECK_PAYMENT);
   const sql = yield* SqlClient.SqlClient;
   const by = how.by;
   let category = by?.category;
@@ -2939,13 +3024,11 @@ const writeBillToSpace = Effect.fn("AvalonBills.writeBillToSpace")(function* (
     title,
     vendor,
     day,
-    ...(fromMail && target.dueField !== undefined ? { due: day } : {}),
     money,
     ...(tax === undefined ? {} : { tax }),
     ...(category === undefined ? {} : { category }),
     attachmentId: source?.filed ?? row.attachmentId,
-    // A bill that came by mail is still to be paid; a photo or file someone added is of one paid.
-    ...(paidBy !== undefined ? { paidBy } : fromMail ? {} : { paid: true }),
+    ...(paidBy !== undefined ? { paidBy } : paymentStatus === "paid" ? { paid: true } : {}),
     notes,
     ownerId: row.addedBy,
   });
@@ -3506,7 +3589,11 @@ const expenseView = (record: BillRecordBrief) => ({
   key: record.key,
   rev: record.rev,
   title: record.title,
-  state: record.voided ? ("dropped" as const) : ("done" as const),
+  state: record.voided
+    ? ("dropped" as const)
+    : record.outstanding
+      ? ("open" as const)
+      : ("done" as const),
   ...(record.vendor !== null && record.vendor.trim() !== ""
     ? { vendor: capText(record.vendor.trim(), 200) }
     : {}),
@@ -3528,6 +3615,7 @@ const rowView = Effect.fn("AvalonBills.rowView")(function* (
   const twin = row.duplicateOf === null ? undefined : records.get(row.duplicateOf);
   const read = printedOf(row);
   const said = saidOf(row);
+  const problem = needsPayment(row) ? CHECK_PAYMENT : row.problem;
   const attachment = rowAttachment(row);
   const photo = photoNeedsPreparation(attachment)
     ? yield* billPhotoForModel(attachmentsDir, attachment, { cachedOnly: true })
@@ -3552,10 +3640,12 @@ const rowView = Effect.fn("AvalonBills.rowView")(function* (
     state: shownState(row, record),
     read,
     ...(said === undefined ? {} : { said: said.values, saidBy: said.by }),
-    ...(row.problem === null
+    ...(problem === null
       ? {}
-      : { problem: row.problem === UNCLEAR_CURRENCY ? "The currency isn't clear." : row.problem }),
-    ...(row.state === "unreadable" ? checkOf(row.problem, onlyCurrencyUnclear(row)) : {}),
+      : { problem: problem === UNCLEAR_CURRENCY ? "The currency isn't clear." : problem }),
+    ...(row.state === "unreadable" || problem === CHECK_PAYMENT
+      ? checkOf(problem, onlyCurrencyUnclear(row))
+      : {}),
     ...(row.state === "unreadable" &&
     (row.problem === REFUSAL_WORDS.unsupportedPhoto || row.problem === LEGACY_UNSHOWN_PHOTO)
       ? { wrongKind: true }
@@ -3813,6 +3903,7 @@ export const keepRead = Effect.fn("AvalonBills.keepRead")(
                 eff.vendor,
                 eff.date,
                 eff.money,
+                eff.paidBy ?? ready.addedBy,
               )).find((one) => !different.includes(one.recordId));
               const saved =
                 twin !== undefined
@@ -3863,8 +3954,9 @@ export const keepRead = Effect.fn("AvalonBills.keepRead")(
               kept.push(saved.made);
               continue;
             }
-            const why =
-              row.mailUnconfirmed === 1 && row.state === "read"
+            const why = needsPayment(row)
+              ? CHECK_PAYMENT
+              : row.mailUnconfirmed === 1 && row.state === "read"
                 ? "Sender not confirmed by the mail server: keep it in Review only if you expected it."
                 : shown === "reading"
                   ? "Still being read."
@@ -3913,9 +4005,12 @@ const enteredFigures = (entered: AvalonBillRead) => {
   if (!vendor || notAVendor(vendor)) return "Enter who was paid.";
   if (entered.date === undefined) return "Enter the date.";
   const money = printedMoney(entered.amount, entered.currency);
-  if (money === undefined || money.minor <= 0) return "Enter the amount.";
+  if (money === undefined || money.minor === 0) return "Enter the amount.";
   const tax = printedMoney(entered.tax, money.currency);
-  if (entered.tax !== undefined && (tax === undefined || tax.minor < 0 || tax.minor > money.minor))
+  if (
+    entered.tax !== undefined &&
+    (tax === undefined || !avalonBillTaxFits(money.minor, tax.minor))
+  )
     return "The tax isn't a valid amount.";
   return {
     money,
@@ -4085,6 +4180,7 @@ export const keepEntered = Effect.fn("AvalonBills.keepEntered")(function* (
           figures.tax,
           figures.read.category?.toLowerCase(),
           figures.read.number,
+          ...(figures.read.paymentStatus ? [figures.read.paymentStatus] : []),
         ];
   const inputHash = sha256(yield* encodeStored(["keepEntered", hash, normalized]));
   const sql = yield* SqlClient.SqlClient;
@@ -4102,13 +4198,17 @@ export const keepEntered = Effect.fn("AvalonBills.keepEntered")(function* (
       const row = yield* billRow(orgId, hash);
       if (row === undefined) return yield* notFound;
       if (
-        (row.state !== "unreadable" && row.state !== "read") ||
+        (row.state !== "unreadable" && row.state !== "read" && !needsPayment(row)) ||
         row.recordId !== null ||
         row.dismissedAt !== null
       )
         return yield* invalid("Only a bill not kept yet is kept with figures typed in.");
       if (typeof figures === "string") return yield* invalid(figures);
-      const { read, money, tax } = figures;
+      const { money, tax } = figures;
+      const paymentStatus = figures.read.paymentStatus ?? printedOf(row).paymentStatus;
+      if (!saidOf(row)?.values.paidBy && (!paymentStatus || paymentStatus === "unknown"))
+        return yield* invalid(CHECK_PAYMENT);
+      const read = { ...figures.read, paymentStatus };
       const target = yield* requireBillTarget(orgId);
       const currencyProblem = checkBillCurrency(target, money.currency, home);
       if (currencyProblem !== undefined) return yield* invalid(currencyProblem);
@@ -4119,7 +4219,16 @@ export const keepEntered = Effect.fn("AvalonBills.keepEntered")(function* (
       if (read.date < `${Number(today.slice(0, 4)) - 10}${today.slice(4)}`)
         return yield* invalid(CHECK_IT.old);
       const category = yield* enteredCategory(target, read.category);
-      const twin = yield* sameExpense(orgId, who, target, hash, read.vendor, read.date, money);
+      const twin = yield* sameExpense(
+        orgId,
+        who,
+        target,
+        hash,
+        read.vendor,
+        read.date,
+        money,
+        saidOf(row)?.values.paidBy ?? row.addedBy,
+      );
       const saved =
         twin !== undefined
           ? { like: twin }
@@ -4295,7 +4404,16 @@ const duplicateReview = Effect.fn("AvalonBills.duplicateReview")(function* (
   const money = printedMoney(current.amount, current.currency);
   if (!money || !current.vendor || !current.date) return;
   const sender = old.vendor ?? old.title;
-  const matched = yield* sameExpense(orgId, who, target, hash, current.vendor, current.date, money);
+  const matched = yield* sameExpense(
+    orgId,
+    who,
+    target,
+    hash,
+    current.vendor,
+    current.date,
+    money,
+    saidOf(row)?.values.paidBy ?? row.addedBy,
+  );
   if (matched !== old.recordId && matched !== row.duplicateOf) return;
   const figure = (minor: number, currency: string) =>
     `${currency} ${formatAvalonMoney(minor, currency, { bare: true, cents: "always" })}`;

@@ -1,5 +1,6 @@
 import {
   isCalendarDay,
+  avalonLocalFigure,
   avalonSpaceValueKey,
   formatAvalonMoney,
   parseAvalonMoney,
@@ -9,6 +10,7 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { avalonLocalDay } from "./avalonWorkClients.ts";
+import { avalonReadNumber } from "./engine/forms.ts";
 
 export const avalonSpaceClearable = (list: AvalonSpaceList, name: string) =>
   name.startsWith("xSpace") ||
@@ -17,10 +19,11 @@ export const avalonSpaceClearable = (list: AvalonSpaceList, name: string) =>
 export function avalonSpaceDraft(
   field: AvalonSpaceField,
   value: AvalonSpaceValue | undefined,
-  zone?: string,
+  zone: string | undefined,
+  locale: string,
 ) {
   if (value && typeof value === "object" && "minor" in value)
-    return formatAvalonMoney(value.minor, value.currency);
+    return formatAvalonMoney(value.minor, value.currency, { locale });
   if (
     field.kind === "date" &&
     typeof value === "string" &&
@@ -28,11 +31,12 @@ export function avalonSpaceDraft(
     Number.isFinite(Date.parse(value))
   )
     return avalonLocalDay(DateTime.toDateUtc(DateTime.makeUnsafe(value)), zone);
-  return avalonSpaceValueKey(value) ?? "";
+  const draft = avalonSpaceValueKey(value) ?? "";
+  return field.kind === "number" ? avalonLocalFigure(draft, locale) : draft;
 }
 
-function avalonSpaceMoney(text: string, currency?: string) {
-  const result = parseAvalonMoney(text, currency ?? "");
+function avalonSpaceMoney(text: string, currency?: string, locale?: string) {
+  const result = parseAvalonMoney(text, currency ?? "", { locale });
   return "money" in result && result.money.minor >= 0 ? result.money : null;
 }
 
@@ -42,12 +46,21 @@ export function avalonAmountTyped(text: string, currency: string | undefined) {
   return money && formatAvalonMoney(money.minor, money.currency, { cents: "some" });
 }
 
-export function avalonSpaceEdit(field: AvalonSpaceField, raw: string, currency?: string) {
+export function avalonSpaceEdit(
+  field: AvalonSpaceField,
+  raw: string,
+  currency: string | undefined,
+  locale: string,
+) {
   const text = raw.trim();
   if (!text) return { [field.name]: null };
   if (field.kind === "money") {
-    const money = avalonSpaceMoney(text, currency);
+    const money = avalonSpaceMoney(text, currency, locale);
     return money && { [field.name]: money };
+  }
+  if (field.kind === "number") {
+    const number = avalonReadNumber(text, locale);
+    return number === null ? null : { [field.name]: number };
   }
   if (field.kind === "date" && !isCalendarDay(text)) return null;
   return { [field.name]: text };

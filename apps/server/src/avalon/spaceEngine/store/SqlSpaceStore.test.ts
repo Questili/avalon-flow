@@ -760,6 +760,92 @@ const wrote = (outcome: Outcome) => {
   return outcome.wrote;
 };
 
+it.effect(
+  "freezes legacy credit notes on update and assigns only the remaining tax to new credits",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* newStore;
+      const legacy = source("invoices", "starters/before/invoices.3.yaml");
+      const notes = /\n  credit_notes:\n[\s\S]*?(?=\n  advances:)/;
+      const before = COMPANIES.work!.map((one) =>
+        one.space !== "invoices"
+          ? one
+          : { ...one, body: one.body.replace(notes, legacy.body.match(notes)![0]) },
+      );
+      yield* published(store, "org", before);
+      const issue = (id: string): Cmd => ({
+        do: "move",
+        id,
+        by: "issue",
+        with: { issued: "2026-12-22" },
+      });
+      const credit = (as: string, amount: number): Cmd => ({
+        do: "add",
+        kind: "credit_notes",
+        as,
+        with: { invoice: "invoices:1", amount },
+      });
+      wrote(
+        yield* act(store, "org", "old", [
+          {
+            do: "add",
+            kind: "invoices",
+            as: "bill",
+            with: { what: "Prints", typed_total: 10000, typed_tax: 1526 },
+          },
+          issue("$bill"),
+        ]),
+      );
+      wrote(
+        yield* act(store, "org", "credit", [
+          credit("one", 3333),
+          issue("$one"),
+          credit("two", 3333),
+          issue("$two"),
+          credit("prior", 3334),
+          issue("$prior"),
+          { do: "move", id: "$prior", by: "void" },
+        ]),
+      );
+      const tax = (n: number) =>
+        store.record("org", owner, `credit_notes:${n}`).pipe(
+          Effect.map((row) => {
+            const value = row?.cells.tax;
+            return value && typeof value === "object" ? Object.values(value)[0] : value;
+          }),
+        );
+      assert.strictEqual(yield* tax(1), 509);
+      const voided = yield* tax(3);
+      assert.strictEqual(voided, 509);
+      const updated = yield* store.publish("org", {
+        over: 1,
+        by: owner.id,
+        checkId: "new-invoices",
+        holds: true,
+        sources: COMPANIES.work!.map((one) =>
+          one.space !== "invoices" ? one : { ...one, version: 2 },
+        ),
+      });
+      assert.deepStrictEqual(updated, { ok: true, definition: 2 });
+      wrote(yield* act(store, "org", "last", [credit("three", 3334), issue("$three")]));
+      assert.deepStrictEqual(
+        [yield* tax(1), yield* tax(2), yield* tax(3), yield* tax(4)],
+        [509, 509, voided, 508],
+      );
+      wrote(
+        yield* act(store, "org", "replace", [
+          { do: "move", id: "credit_notes:1", by: "void" },
+          credit("four", 3333),
+          issue("$four"),
+        ]),
+      );
+      assert.deepStrictEqual(
+        [yield* tax(1), yield* tax(2), yield* tax(3), yield* tax(4), yield* tax(5)],
+        [509, 509, voided, 508, 509],
+      );
+    }).pipe(Effect.provide(memory)),
+);
+
 it.effect("keeps two companies with the same Space apart, in reads, links and the tables", () =>
   Effect.gen(function* () {
     const store = yield* newStore;
@@ -2105,7 +2191,7 @@ kinds:
     fields:
       name: { type: text, need: true }
       until: { type: date, time: true, need: true }
-      rate: { type: number, places: 2, auto: true, start: company.tax_rate }
+      rate: { type: number, places: 3, auto: true, start: company.tax_rate }
     only_if: { say: Bidding is over., is: until >= now }
 roles:
   guest: { bids: { see: all, show: all } }
@@ -2121,9 +2207,9 @@ roles:
       const [first, second] = [bid("First"), bid("Second")];
 
       const early = yield* store.ahead("org", owner, first);
-      rate = 18;
+      rate = 18.125;
       const [added] = wrote(yield* act(owner, first, early));
-      assert.strictEqual((yield* store.record("org", owner, added!.id))?.cells.rate, 18);
+      assert.strictEqual((yield* store.record("org", owner, added!.id))?.cells.rate, 18.125);
 
       const mine = yield* store.ahead("org", owner, second);
       const guest: Who = { id: "ana", owner: false, roles: ["bids/guest"] };

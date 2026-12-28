@@ -241,7 +241,7 @@ export const makeOwnStatement = (deps: {
       };
     });
     const person = asker.person.personId;
-    const { counted, facts, maybe, out, near } = yield* countedLines(
+    const { held, counted, facts, maybe, out, near } = yield* countedLines(
       orgId,
       target,
       theirs.map((line) => ({ ...line, person, currency })),
@@ -268,7 +268,7 @@ export const makeOwnStatement = (deps: {
         return {
           ...line,
           ...(counted.has(at) ? { counted: true as const } : {}),
-          ...(maybe.has(at) ? { maybe: true as const } : {}),
+          ...(held.has(at) || maybe.has(at) ? { maybe: true as const } : {}),
           ...(fact === undefined ? {} : { near: fact }),
           ...(out.has(at) ? { out: true as const } : {}),
           ...(like === undefined ? {} : { like }),
@@ -334,13 +334,14 @@ export const makeOwnStatement = (deps: {
           ...input.rest.map((line) => ({ ...line, turn: 1 })),
         ];
         const isNew = (record: string) => !known.has(tokenOf(asker, record));
-        const { counted, maybe, out, near } = yield* countedLines(
+        const { held, counted, maybe, out, near } = yield* countedLines(
           orgId,
           target,
           all.map((line) => ({ ...line, person, currency })),
           openTo(asker),
           (record) => !isNew(record),
         );
+
         const meanwhile = (places: ReadonlyArray<number>, records: ReadonlyArray<string>) =>
           ({
             _tag: "counted",
@@ -354,7 +355,16 @@ export const makeOwnStatement = (deps: {
           const stops = line.again === true ? record !== undefined && isNew(record) : record;
           return stops || out.has(at) ? [at] : [];
         });
-        if (late.length > 0 && near.some(isNew)) return meanwhile(late, near);
+        // A held line can be confirmed, but a newly matching record always needs another look.
+        const blocked = lines.flatMap((line, at) => {
+          const ids = held.get(at);
+          return ids && (line.again !== true || ids.some(isNew)) ? [at] : [];
+        });
+        if (blocked.length || (late.length > 0 && near.some(isNew)))
+          return meanwhile(
+            [...new Set([...blocked, ...late])],
+            [...new Set([...near, ...held.values().flatMap((ids) => ids)])],
+          );
         // Each round settles one more line the Space asks about.
         for (let round = 0; round <= lines.length; round += 1) {
           const outcome = yield* asker.store.act(asker.org, asker.who, {

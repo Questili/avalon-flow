@@ -431,7 +431,7 @@ bwrap_problem() {
   fi
 }
 
-# Locate a root-owned Node >= 22.12 (native TypeScript stripping) without touching $AVALON_HOME.
+# The service runs .ts directly, without --experimental-strip-types.
 find_root_node() {
   local cand resolved ver
   local candidates=()
@@ -447,7 +447,7 @@ find_root_node() {
     is_safe_root_binary "$cand" || continue
     resolved="$(readlink -f "$cand")"
     ver="$("$resolved" -p 'process.versions.node' 2>/dev/null || true)"
-    if [ -n "$ver" ] && version_ge "$ver" "22.12.0"; then
+    if [ -n "$ver" ] && version_ge "$ver" "22.18.0"; then
       echo "$resolved"
       return 0
     fi
@@ -520,7 +520,7 @@ install_fence_file() {
 
 # Install root-owned /opt/avalon-agent from root-owned $AGENT_SRC (regular files only, zero symlinks).
 install_opt_runner() {
-  local root_node root_npm file mode lock_changed=0 need_modules=0 src_file dst_file stage_dir rel
+  local root_node root_npm file mode changed=0 need_modules=0 src_file dst_file stage_dir rel
   if [ ! -f "$AGENT_SRC/runner.ts" ]; then
     return 0
   fi
@@ -532,23 +532,23 @@ install_opt_runner() {
 
   root_node="$(find_root_node || true)"
   if [ -z "$root_node" ]; then
-    FENCE_SKIPPED_REASON="no root-owned Node >= 22.12 found (install system nodejs >= 22.12 or pass --node <root-owned-path>)."
+    FENCE_SKIPPED_REASON="no root-owned Node >= 22.18.0 found (install system nodejs >= 22.18.0 or pass --node <root-owned-path>)."
     return 0
   fi
 
   ensure_owned_dir 0755 root root "$AGENT_OPT_DIR"
 
-  # Copy Node binary into /opt/avalon-agent/node so it is root-owned and reachable under ProtectHome=tmpfs.
   [ ! -L "$AGENT_OPT_DIR/node" ] || refuse "$AGENT_OPT_DIR/node is a symlink."
+  [ ! -L "$AGENT_OPT_DIR/bwrap" ] || refuse "$AGENT_OPT_DIR/bwrap is a symlink."
   if [ ! -f "$AGENT_OPT_DIR/node" ] || ! cmp -s "$root_node" "$AGENT_OPT_DIR/node" ||
     [ "$(stat -c '%U:%G:%a' "$AGENT_OPT_DIR/node")" != "root:root:755" ]; then
-    run install -m 0755 -o root -g root "$root_node" "$AGENT_OPT_DIR/node"
+    changed=1
   fi
 
   for file in "${RUNNER_FILES[@]}"; do
     src_file="$AGENT_SRC/$file"
     dst_file="$AGENT_OPT_DIR/$file"
-    [ -f "$src_file" ] || continue
+    [ -f "$src_file" ] || refuse "$src_file is missing."
     [ ! -L "$src_file" ] || refuse "$src_file is a symlink."
     [ ! -L "$dst_file" ] || refuse "$dst_file is a symlink."
     case "$file" in
@@ -557,21 +557,33 @@ install_opt_runner() {
     esac
     if [ ! -f "$dst_file" ] || ! cmp -s "$src_file" "$dst_file" ||
       [ "$(stat -c '%U:%G:%a' "$dst_file")" != "root:root:${mode#0}" ]; then
-      if [ "$file" = "package-lock.json" ]; then lock_changed=1; fi
-      run install -m "$mode" -o root -g root "$src_file" "$dst_file"
+      changed=1
+      case "$file" in package.json | package-lock.json) need_modules=1 ;; esac
     fi
   done
 
-  if [ ! -f "$AGENT_OPT_DIR/node_modules/@anthropic-ai/sandbox-runtime/package.json" ] || [ "$lock_changed" -eq 1 ]; then
+  if [ ! -f "$AGENT_OPT_DIR/node_modules/@anthropic-ai/sandbox-runtime/package.json" ]; then
     need_modules=1
   elif [ -n "$(find "$AGENT_OPT_DIR/node_modules" -type l -print -quit 2>/dev/null)" ]; then
     need_modules=1
   fi
 
-  if [ "$need_modules" -eq 1 ]; then
-    stage_dir="$(mktemp -d "$AGENT_OPT_DIR.stage-XXXXXX")"
-    chmod 0755 "$stage_dir"
-    if [ -f "$AGENT_SRC/node_modules/@anthropic-ai/sandbox-runtime/package.json" ]; then
+  if [ "$changed" -eq 0 ] && [ "$need_modules" -eq 0 ]; then return 0; fi
+
+  # Keep the code, interpreter, manifests and dependencies one generation, even on a failed upgrade.
+  stage_dir="$(mktemp -d "$AGENT_OPT_DIR.stage-XXXXXX")"
+  trap "rm -rf -- '$stage_dir'" EXIT
+  install -m 0755 -o root -g root "$root_node" "$stage_dir/node"
+  for file in "${RUNNER_FILES[@]}"; do
+    case "$file" in *.sh) mode=0755 ;; *) mode=0644 ;; esac
+    install -m "$mode" -o root -g root "$AGENT_SRC/$file" "$stage_dir/$file"
+  done
+  if [ -f "$AGENT_OPT_DIR/bwrap" ]; then cp -p "$AGENT_OPT_DIR/bwrap" "$stage_dir/"; fi
+
+  if [ "$need_modules" -eq 0 ]; then
+    cp -al "$AGENT_OPT_DIR/node_modules" "$stage_dir/"
+  else
+    if [ ! -f "$AGENT_OPT_DIR/package-lock.json" ] && [ -f "$AGENT_SRC/node_modules/@anthropic-ai/sandbox-runtime/package.json" ]; then
       # Copy pre-installed root-owned node_modules as regular files/dirs only (skipping .bin symlinks).
       local bad_owner
       bad_owner="$(find "$AGENT_SRC/node_modules" -mindepth 1 \( -not -user 0 -o -perm /022 \) -not -type l -print -quit 2>/dev/null || true)"
@@ -592,14 +604,14 @@ install_opt_runner() {
       root_npm="$(find_root_npm "$root_node" || true)"
       if [ -z "$root_npm" ]; then
         rm -rf "$stage_dir"
+        trap - EXIT
         FENCE_SKIPPED_REASON="no root-owned npm found to install pinned @anthropic-ai/sandbox-runtime into $AGENT_OPT_DIR."
         return 0
       fi
-      install -m 0644 -o root -g root "$AGENT_SRC/package.json" "$stage_dir/package.json"
-      install -m 0644 -o root -g root "$AGENT_SRC/package-lock.json" "$stage_dir/package-lock.json"
       say "Installing the pinned sandbox-runtime into $AGENT_OPT_DIR with npm ci ($root_npm)."
       if ! (cd "$stage_dir" && env PATH="$(dirname "$root_node"):/usr/bin:/bin" "$root_npm" ci --ignore-scripts --omit=dev --no-audit --no-fund --no-bin-links </dev/null); then
         rm -rf "$stage_dir"
+        trap - EXIT
         FENCE_SKIPPED_REASON="npm ci failed while installing pinned @anthropic-ai/sandbox-runtime into $AGENT_OPT_DIR."
         return 0
       fi
@@ -610,13 +622,21 @@ install_opt_runner() {
     fi
     chown -R root:root "$stage_dir/node_modules"
     chmod -R a+rX,go-w "$stage_dir/node_modules"
-    rm -rf "$AGENT_OPT_DIR/node_modules.old"
-    if [ -e "$AGENT_OPT_DIR/node_modules" ]; then
-      mv "$AGENT_OPT_DIR/node_modules" "$AGENT_OPT_DIR/node_modules.old"
-    fi
-    mv "$stage_dir/node_modules" "$AGENT_OPT_DIR/node_modules"
-    rm -rf "$AGENT_OPT_DIR/node_modules.old" "$stage_dir"
   fi
+  [ -f "$stage_dir/node_modules/@anthropic-ai/sandbox-runtime/package.json" ] ||
+    refuse "the staged runner is missing @anthropic-ai/sandbox-runtime."
+  chmod 0755 "$stage_dir"
+  # Ubuntu 24.04's mv has no --exchange. renameat2 swaps both nonempty directories in one syscall.
+  /usr/bin/python3 -I - "$stage_dir" "$AGENT_OPT_DIR" <<'PY'
+import ctypes, os, sys
+libc = ctypes.CDLL(None, use_errno=True)
+AT_FDCWD, RENAME_EXCHANGE = -100, 2
+if libc.renameat2(AT_FDCWD, os.fsencode(sys.argv[1]), AT_FDCWD, os.fsencode(sys.argv[2]), RENAME_EXCHANGE):
+    error = ctypes.get_errno()
+    raise OSError(error, os.strerror(error))
+PY
+  rm -rf "$stage_dir"
+  trap - EXIT
 }
 
 if [ -n "$FENCE_SKIPPED_REASON" ]; then

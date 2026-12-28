@@ -1104,18 +1104,21 @@ const make = Effect.gen(function* () {
                 return conflicts.length > 0 ? { commit, conflicts } : { commit };
               }
 
+              const retireInTx = branch === mainBranch && retiredIds.length > 0;
+              const recordOutsideInTx = outsideItems.length > 0;
               const commit = yield* writeFilesToScope(orgId, branch, toWrite, "agent", {
                 expectedSha256s,
                 ...(expectedMainSha256s.size > 0 ? { expectedMainSha256s } : {}),
                 subject: `avalon(${ctx.agentId}): wake-up ${wakeupId}`,
+                ...(retireInTx || recordOutsideInTx
+                  ? {
+                      landed: Effect.fn("MemoryWriter.commitWakeup.landed")(function* () {
+                        if (retireInTx) yield* endSharing(orgId, retiredIds);
+                        if (recordOutsideInTx) yield* recordOutsideLabels(orgId, outsideItems);
+                      }),
+                    }
+                  : {}),
               });
-
-              if (branch === mainBranch && retiredIds.length > 0) {
-                yield* endSharing(orgId, retiredIds);
-              }
-              if (outsideItems.length > 0) {
-                yield* recordOutsideLabels(orgId, outsideItems);
-              }
               return conflicts.length > 0 ? { commit, conflicts } : { commit };
             }).pipe(
               Effect.ensuring(
@@ -1304,10 +1307,12 @@ const make = Effect.gen(function* () {
             }
           }
           const commit = yield* writeFilesToScope(orgId, mainBranch, input.files, "agent", {
-            landed: input.landed,
+            landed: Effect.fn("MemoryWriter.landDream.landed")(function* (head: string) {
+              if (ending.length > 0) yield* endSharing(orgId, ending);
+              yield* input.landed(head);
+            }),
             subject: input.message.split("\n")[0] ?? "dream",
           });
-          if (ending.length > 0) yield* endSharing(orgId, ending);
           return { commit };
         }),
       ),
@@ -1392,9 +1397,9 @@ const make = Effect.gen(function* () {
             {
               subject: `avalon(${input.agentId}): owner${input.codingAgent === undefined ? "" : " (coding agent)"} undo ${input.itemId}`,
               coding: input.codingAgent !== undefined,
+              landed: () => endSharing(orgId, [input.itemId]),
             },
           );
-          yield* endSharing(orgId, [input.itemId]);
           return { _tag: "undone" as const, commit };
         }),
       ),

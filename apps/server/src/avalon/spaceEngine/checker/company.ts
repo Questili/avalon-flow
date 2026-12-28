@@ -1,6 +1,15 @@
 // company.ts: any company at all, known only by what has been asked about it. A question the facts so far don't
 // answer is answered both ways, one after the other, so what holds every time holds in every company.
-import { inside, type C, type CKind, type Field, type Node, type T } from "../lang.ts";
+import {
+  BIGGEST,
+  largest,
+  inside,
+  type C,
+  type CKind,
+  type Field,
+  type Node,
+  type T,
+} from "../lang.ts";
 import { DATE_ZERO, feasible, negative, tight, times, plus, UNIT, type Lin } from "./linear.ts";
 import { allReads } from "../sight.ts";
 
@@ -127,6 +136,8 @@ export class Company {
   private unlike = new Set<string>();
   private sums = new Map<string, Val>();
   private leaves = new Map<string, { n: Agg; o: string; env: string }>();
+  /** Amounts that say how many records there are, under every name they had before two records proved one. */
+  private counts = new Set<string>();
   private products = new Map<string, readonly [Lin, Lin]>();
   private asked = new Set<string>();
   private made = 0;
@@ -152,6 +163,7 @@ export class Company {
     this.unlike = new Set(from.unlike);
     this.sums = new Map(from.sums);
     this.leaves = new Map(from.leaves);
+    this.counts = new Set(from.counts);
     this.products = new Map(from.products);
     this.asked = new Set(from.asked);
     this.made = from.made;
@@ -291,6 +303,7 @@ export class Company {
       this.choices.set(to, left);
     });
     both(this.places, (key, had, to) => {
+      if (this.counts.has(key)) this.counts.add(to);
       const d = plus(this.amount(to, had, false), this.amount(key, had, false), -1);
       this.learn(d);
       this.learn(times(d, -1)!);
@@ -350,6 +363,14 @@ export class Company {
     if (o === ">") return !this.isLeast(times(d, -1)!);
     const is = this.isLeast(d) && this.isLeast(times(d, -1)!);
     return o === "=" ? is : !is;
+  }
+
+  /** The least this amount is known to be, or undefined when it may be below nothing. */
+  private leastOf(key: string): number | undefined {
+    let least: number | undefined;
+    for (const { c, t } of this.lins)
+      if (c <= 0 && t.size === 1 && t.get(key) === UNIT) least = Math.max(least ?? 0, -c / UNIT);
+    return least;
   }
 
   // Records, as they are after the first `v` writes.
@@ -613,6 +634,33 @@ export class Company {
         const b = a === null ? null : this.ev(n.b, o, v, env);
         if (a === null || b === null) return null;
         const is = isNum(a) && isNum(b) ? this.worked(n, a, b) : undefined;
+        if (is !== undefined && isNum(is) && (n.ty.t === "num" || n.ty.t === "money")) {
+          // The linear proof works over unbounded amounts. A real intermediate outside its
+          // fixed precision is blank, so that branch must also have a way to finish.
+          let low = is.lin.c;
+          let high = is.lin.c;
+          for (const [key, factor] of is.lin.t) {
+            const p = this.places.get(key) ?? 0;
+            // Counts are lengths of record arrays. Subtracting them from an unsigned
+            // quantity cannot overflow at its upper end, even for the largest quantity.
+            const counted = this.counts.has(key);
+            const least = this.leastOf(key) ?? (counted ? 0 : undefined);
+            const size =
+              n.o === "*" && this.products.has(key)
+                ? Infinity
+                : counted
+                  ? 0xffff_ffff
+                  : Math.min(BIGGEST, largest(p) / 10 ** p);
+            low += factor * (factor < 0 ? size : (least ?? -size));
+            high += factor * (factor > 0 ? size : (least ?? -size));
+          }
+          const scale = places(n.ty);
+          if (
+            Math.max(high, -low) > (largest(scale) / 10 ** scale) * UNIT &&
+            this.truth(`overflow:${keyOf(is.lin)}:${scale}`)
+          )
+            return null;
+        }
         return is === undefined ? this.unknown(n, o, v, env) : is;
       }
       case "agg":
@@ -787,6 +835,8 @@ export class Company {
       now = plus(plus(now, was, -1), is);
       all = plus(all, is);
     }
+    // However many left, there are never fewer than none.
+    if (n.fn === "count" && now.c < 0) this.learn(now);
     if (!isFar) return answer({ lin: now });
     const { isUp, isDown, isNone } = this.once(() => this.others(n, id, w, j));
     if (isNone) return answer({ lin: all });
@@ -794,6 +844,7 @@ export class Company {
     const nature = this.nature(n, id);
     if (nature.blank && this.truth(`${key}?`)) return answer(null);
     const after = this.amount(key, places(n.ty), !nature.below);
+    if (n.fn === "count") this.counts.add(key);
     if (isUp) this.learn(plus(after, now, -1));
     if (isDown) this.learn(plus(now, after, -1));
     return answer({ lin: after });
@@ -837,7 +888,10 @@ export class Company {
         ? null
         : { lin: this.amount(key, places(n.ty), !nature.below) };
     this.sums.set(key, val);
-    if (isNum(val) && val.lin.t.size) this.leaves.set(key, { n, o: id, env: "" });
+    if (isNum(val) && val.lin.t.size) {
+      this.leaves.set(key, { n, o: id, env: "" });
+      if (n.fn === "count") this.counts.add(key);
+    }
     return val;
   }
 

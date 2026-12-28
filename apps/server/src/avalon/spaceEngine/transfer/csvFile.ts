@@ -188,10 +188,6 @@ const amountReading = (text: string, mark: "." | ",") => {
   return fraction === undefined ? digits : digits + "." + fraction;
 };
 
-type DecimalMark = NonNullable<AvalonImportMapping["decimalMark"]>;
-
-type ColumnMark = DecimalMark | "mixed";
-
 /** A bare $ or ¥ names no currency. The column or the person's choice supplies it. */
 const moneyReadings = (raw: string) => {
   // A spreadsheet's text marker ('12,500) is not part of the amount.
@@ -238,17 +234,13 @@ const moneyReadings = (raw: string) => {
   if (dot === comma) return { currency, said, amount: dot };
   // A leading zero reads both ways; only the reading with a fraction is an amount.
   if (dot !== undefined && (comma === undefined || dot.includes(".")))
-    return { currency, said, amount: dot, evidence: "." as const };
-  return { currency, said, amount: comma, evidence: "," as const };
+    return { currency, said, amount: dot };
+  return { currency, said, amount: comma };
 };
 
 type MoneyOptions = Pick<AvalonImportMapping, "currency" | "decimalMark">;
 
-const readMoney = (
-  readings: ReturnType<typeof moneyReadings>,
-  column: ColumnMark | undefined,
-  options: MoneyOptions,
-) => {
+const readMoney = (readings: ReturnType<typeof moneyReadings>, options: MoneyOptions) => {
   if (!readings) return undefined;
   // "Rs" is each of several countries' money: the one the column would be in anyway.
   const currency =
@@ -257,23 +249,20 @@ const readMoney = (
       : avalonMarkedCurrency(readings.currency, readings.said, options.currency ?? "");
   if (!readings.mark) return { amount: readings.amount, currency };
   const { mark, decimal, grouped } = readings;
-  if (column === "mixed") return "conflict" as const;
   if (!currency) return { amount: grouped, currency };
   if (avalonCurrency(currency).decimals !== 3) {
-    if (column === mark) return "conflict" as const;
     // Told that this mark starts the decimals, "246.915" is too fine for the currency, never 246,915.
     return { amount: options.decimalMark === mark ? decimal : grouped, currency };
   }
-  if (column) return { amount: column === mark ? decimal : grouped, currency };
+  const chosen = options.decimalMark;
+  if (chosen) return { amount: chosen === mark ? decimal : grouped, currency };
   if (mark === ".") return { amount: decimal, currency };
-  const amount =
-    options.decimalMark === "." ? grouped : options.decimalMark === "," ? decimal : undefined;
-  return { amount, currency, choice: { dot: grouped, comma: decimal, currency } };
+  return { amount: undefined, currency };
 };
 
 export const parseMoneyCell = (raw: string, options: MoneyOptions = {}) => {
-  const result = readMoney(moneyReadings(raw), undefined, options);
-  return result === "conflict" || result?.amount === undefined
+  const result = readMoney(moneyReadings(raw), options);
+  return result?.amount === undefined
     ? undefined
     : { amount: result.amount, currency: result.currency };
 };

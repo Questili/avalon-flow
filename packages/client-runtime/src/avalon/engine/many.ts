@@ -612,7 +612,11 @@ export function useAvalonManyForm(
       setDraft(
         next === undefined
           ? {}
-          : avalonFormStart({ id, kind: "", label: "", confirm: false, asks: next.asks }),
+          : avalonFormStart(
+              { id, kind: "", label: "", confirm: false, asks: next.asks },
+              undefined,
+              input.context.locale,
+            ),
       );
     },
     draft,

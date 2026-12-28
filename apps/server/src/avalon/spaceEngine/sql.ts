@@ -9,6 +9,7 @@ import { kindOfId, topAggs } from "./engine.ts";
 import {
   ANY,
   fieldNode,
+  fusedProduct,
   largest,
   placesOf,
   type C,
@@ -406,6 +407,31 @@ const divided = (a: string, b: string, shift: number, places: number) =>
     const text = `CASE WHEN ${b} <> 0 THEN CASE WHEN abs(${a}) <= ${most} THEN ${atOnce} ELSE ${slowly} END * ${sign} END`;
     return exactly(text, places);
   });
+
+/** Divide the product one decimal digit at a time when the numerator would overflow SQLite.
+ * The carry is always below the divisor, so the next step uses at most 19 safe-integer units. */
+const productOver = (
+  left: string,
+  right: string,
+  divisor: string,
+  shift: number,
+  places: number,
+) => {
+  const zeros = "0".repeat(Math.max(0, shift));
+  const down = 10 ** Math.max(0, -shift);
+  const up = 10 ** Math.max(0, shift);
+  const step = "(rest*10 + CAST(substr(digits,1,1) AS INTEGER)*factor)";
+  return `(SELECT CASE WHEN den > 0 THEN sign * CASE
+    WHEN a * b * ${up} <= ${largest(places)} THEN (a * b * ${up} + den/2) / den
+    ELSE (WITH RECURSIVE parts(digits,factor,d,q,rest) AS (
+      SELECT CAST(a AS TEXT) || '${zeros}', b, den, 0, 0
+      UNION ALL SELECT substr(digits,2),factor,d,q*10 + ${step}/d,${step}%d FROM parts
+      WHERE digits <> '' AND q <= ${largest(places)}
+    ) SELECT q + (rest*2 >= d) FROM parts WHERE digits = '' AND q + (rest*2 >= d) <= ${largest(places)}) END END
+    FROM (SELECT abs(x) AS a, abs(y) AS b, abs(z)*${down} AS den,
+      CASE WHEN ((x<0) <> (y<0)) <> (z<0) THEN -1 ELSE 1 END AS sign
+      FROM (SELECT ${left} AS x, ${right} AS y, ${divisor} AS z LIMIT -1) LIMIT -1))`;
+};
 
 export class Query {
   readonly #values: Array<Bound> = [];
@@ -1236,7 +1262,8 @@ export class Query {
   #work(n: Node, whole: boolean): number {
     const below = (nodes: ReadonlyArray<Node | undefined>, all: boolean): number =>
       nodes.reduce((sum, m) => sum + (m ? this.#work(m, all) : 0), 0);
-    if (n.op === "agg") return 3 + below([n.item, n.where, n.on, n.from, n.to, n.by, n.each], true);
+    if (n.op === "agg")
+      return 3 + below([n.item, n.where, n.on, n.from, n.to, n.by, n.alsoBy, n.each], true);
     if (n.op === "via") return 2 + below([n.x], true);
     if (n.op === "this") return 0.1 + below([n.x], true);
     if (n.op === "group") return 0.1;
@@ -1297,6 +1324,15 @@ export class Query {
   }
   expr(n: Node, at: Place, how: How): string {
     const go = (m: Node) => this.expr(m, at, how);
+    const product = fusedProduct(n);
+    if (product)
+      return productOver(
+        go(product.a),
+        go(product.b),
+        go(product.d),
+        product.shift,
+        product.places,
+      );
     switch (n.op) {
       case "lit":
         return this.bind(typeof n.v === "number" ? whole(n.v, placesOf(n.ty)) : n.v);
@@ -1346,7 +1382,7 @@ export class Query {
       case "this":
         return this.expr(n.x, at.outer!, { lens: how.lens });
       case "group":
-        return `${at.group!}.${n.which === "item" ? "v" : "g"}`;
+        return `${at.group!}.${n.which === "item" ? "v" : n.which === "by" ? "g" : "h"}`;
       case "and":
         return `(${go(n.a)} AND ${go(n.b)})`;
       case "or":
@@ -1635,7 +1671,7 @@ export class Query {
           ...(pushOn ? bounds(plain) : []),
         ];
       },
-      [n.item, ...restWhere, ...(readsOn ? [n.on] : []), n.by, bucket].flatMap((node) =>
+      [n.item, ...restWhere, ...(readsOn ? [n.on] : []), n.by, n.alsoBy, bucket].flatMap((node) =>
         node ? [{ node, lens }] : [],
       ),
       {
@@ -1674,6 +1710,7 @@ export class Query {
     if (mixed && n.item?.ty.t === "money")
       columns.push(`${this.currency(n.kind, row.a, n.item.ty.cur)} AS k`);
     if (ordered) columns.push(`${on} AS d`, `${row.a}.rid AS rid`);
+    if (n.alsoBy) columns.push(`${this.expr(n.alsoBy, row, { lens })} AS h`);
     if (n.by) columns.push(`${this.expr(n.by, row, { lens })} AS g`);
     if (split === "month") columns.push(`${on ? `substr(${on}, 1, 7)` : "NULL"} AS m`);
     else if (bucket) columns.push(`${this.#groupKeyExpr(bucket, row, lens)} AS m`);
@@ -1733,7 +1770,8 @@ export class Query {
       const grp = this.alias();
       const groupPlace: Place = { a: "", kind: "", ready: new Map(), outer: at, group: grp };
       const eachSql = this.expr(n.each, groupPlace, { lens: how.lens });
-      const grouped = `SELECT g, CASE WHEN COUNT(*) = COUNT(v) THEN ${exactly(summed("v"), placesOf(n.item!.ty))} END AS v FROM ${source} GROUP BY g`;
+      const keys = n.alsoBy ? "g, h" : "g";
+      const grouped = `SELECT ${keys}, CASE WHEN COUNT(*) = COUNT(v) THEN ${exactly(summed("v"), placesOf(n.item!.ty))} END AS v FROM ${source} GROUP BY ${keys}`;
       return `(SELECT CASE WHEN COUNT(*) = COUNT(e) THEN ${exactly(summed("e"), placesOf(n.ty))} END FROM (SELECT ${eachSql} AS e FROM (${grouped}) ${grp}))`;
     }
     let v = "v";
@@ -2323,16 +2361,41 @@ export class Query {
         : fields.flatMap(({ phone, gate }) =>
             phone === undefined ? [] : [`(${joined([ringsIn(phone, this.bind(digits)), gate])})`],
           );
+    const alwaysOpen: Array<number> = [];
+    const byGate = new Map<string, Array<number>>();
+    for (const { number, gate } of fields) {
+      if (gate === undefined) alwaysOpen.push(number);
+      else {
+        let nums = byGate.get(gate);
+        if (!nums) byGate.set(gate, (nums = []));
+        nums.push(number);
+      }
+    }
+    const allFieldNumbers = fields.map((f) => f.number);
     const written = (word: string) => {
-      const w = this.alias();
-      const open = fields.map(({ number, gate }) =>
-        gate === undefined
-          ? `${w}.field = ${this.bind(number)}`
-          : `(${w}.field = ${this.bind(number)} AND ${gate})`,
-      );
-      const correlated = fields.some((f) => f.gate !== undefined);
-      const hits = `SELECT ${w}.rid FROM avalon_engine_words f JOIN avalon_engine_words_of ${w} ON ${w}.word_id = f.rowid WHERE avalon_engine_words MATCH ${this.bind(`"${word}"*`)} AND ${w}.kind = ${this.bind(this.names.kind(kind))} AND (${open.join(" OR ")})`;
-      return correlated ? `EXISTS (${hits} AND ${w}.rid = ${a}.rid)` : `${a}.rid IN (${hits})`;
+      const boundWord = this.bind(`"${word}"*`);
+      const boundKind = this.bind(this.names.kind(kind));
+      const ftsIn = (nums: ReadonlyArray<number>) => {
+        const w = this.alias();
+        const filter =
+          nums.length === 1
+            ? `${w}.field = ${this.bind(nums[0]!)}`
+            : `${w}.field IN (${nums.map((n) => this.bind(n)).join(", ")})`;
+        return `${a}.rid IN (SELECT ${w}.rid FROM avalon_engine_words f JOIN avalon_engine_words_of ${w} ON ${w}.word_id = f.rowid WHERE avalon_engine_words MATCH ${boundWord} AND ${w}.kind = ${boundKind} AND ${filter})`;
+      };
+      if (byGate.size === 0) return ftsIn(alwaysOpen);
+      const only = [...byGate.entries()][0];
+      if (alwaysOpen.length === 0 && byGate.size === 1 && only !== undefined) {
+        const [gate, nums] = only;
+        return `(${ftsIn(nums)} AND COALESCE(${gate}, 0))`;
+      }
+      // Keep FTS5 uncorrelated so SQLite runs MATCH once per word/gate instead of once per row.
+      const branches: Array<string> = [];
+      if (alwaysOpen.length > 0) branches.push(ftsIn(alwaysOpen));
+      for (const [gate, nums] of byGate) {
+        branches.push(`(COALESCE(${gate}, 0) AND ${ftsIn(nums)})`);
+      }
+      return `(${ftsIn(allFieldNumbers)} AND (${branches.join(" OR ")}))`;
     };
     const worded = words.map((word) => {
       const ways = [

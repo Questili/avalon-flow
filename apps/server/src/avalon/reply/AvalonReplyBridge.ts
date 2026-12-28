@@ -1143,10 +1143,7 @@ const make = Effect.gen(function* () {
         WHERE w.org_id = ${wake.orgId} AND w.resolved_at IS NULL AND w.reason <> 'mention'
           AND w.person_id IN (SELECT person_id FROM avalon_chat_members WHERE org_id = ${wake.orgId}
             AND chat_id = ${wake.lane.chatId} AND person_id IS NOT NULL AND left_at IS NULL)
-          AND (m.posting_wakeup_id = ${wake.wakeupId}
-            OR (g.type = 'approval' AND EXISTS (SELECT 1 FROM avalon_pending_actions a
-              WHERE a.org_id = w.org_id AND a.action_id = json_extract(g.state_json, '$.actionId')
-                AND a.requested_by_thread_id = ${wake.threadId} AND a.created_at >= ${wake.startedAt})))
+          AND m.posting_wakeup_id = ${wake.wakeupId}
       UNION ALL
       SELECT created_at, message_id, body FROM avalon_messages
         WHERE org_id = ${wake.orgId} AND status = 'suggested' AND author_kind = 'agent'

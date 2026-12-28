@@ -22,6 +22,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 
 import * as Scheduler from "../../../scheduling/Scheduler.ts";
 import { tell } from "../../bell/bell.ts";
@@ -548,10 +549,10 @@ const make = Effect.gen(function* () {
           WHERE t.org_id = ${orgId} AND t.part IS NOT NULL`;
         const had = new Map(rows.map((row) => [row.triggerId, row]));
         for (const { space } of company.sources) {
-          // `+` leaves only the few changes with no record to look through, not all of history.
+          // Uses the partial index `avalon_engine_changes_def (org_id, seq) WHERE rid IS NULL`.
           const published = yield* sql<PublishNote>`SELECT seq, by_id AS "by",
               json_extract(became, '$.did') AS did, json_extract(became, '$.version') AS version
-            FROM avalon_engine_changes WHERE +org_id = ${orgId} AND rid IS NULL
+            FROM avalon_engine_changes WHERE org_id = ${orgId} AND rid IS NULL
               AND op = 'publish' AND json_extract(became, '$.space') = ${space}
               AND (json_extract(became, '$.beside') IS NULL
                 OR json_extract(became, '$.did') = 'archived')
@@ -680,12 +681,26 @@ const make = Effect.gen(function* () {
       const name = input.name?.trim() || says;
       const now = yield* Clock.currentTimeMillis;
       const triggerId = `trg_${SecureRandom.uuidV4Unsafe().replaceAll("-", "").slice(0, 16)}`;
-      const cursorSeq = yield* maxSeq(input.orgId);
       const who = yield* store.who(input.orgId, { id: person.personId, owner: true });
       const whenJson = yield* encodeWhen(input.when);
       const actionJson = yield* encodeAction(input.action);
-      yield* sql.withTransaction(
+      const savedId = yield* sql.withTransaction(
         Effect.gen(function* () {
+          // Double-tap / retry idempotency: scoped to the same maker, name, and originating event
+          // so different owners (whose agent turns route to their own direct chat) or distinct
+          // requests never collide.
+          const [existing] = yield* sql<{ triggerId: string }>`SELECT trigger_id AS "triggerId"
+            FROM avalon_engine_triggers
+            WHERE org_id = ${input.orgId} AND space = ${input.space}
+              AND part IS NULL AND state = 'active'
+              AND made_by = ${person.personId}
+              AND name = ${name}
+              AND source_event IS ${input.sourceEvent ?? null}
+              AND when_json = ${whenJson} AND action_json = ${actionJson}
+            ORDER BY created_at ASC, trigger_id ASC
+            LIMIT 1`;
+          if (existing !== undefined) return existing.triggerId;
+          const cursorSeq = yield* maxSeq(input.orgId);
           yield* sql`INSERT INTO avalon_engine_triggers
             (org_id, trigger_id, space, name, when_json, action_json, made_by, source_event,
              state, cursor_seq, started_at, created_at, updated_at)
@@ -699,9 +714,10 @@ const make = Effect.gen(function* () {
             who,
             now,
           );
+          return triggerId;
         }),
       );
-      return yield* toWire(yield* loadOne(input.orgId, triggerId));
+      return yield* toWire(yield* loadOne(input.orgId, savedId));
     },
     settled,
     withSql,
@@ -1301,14 +1317,16 @@ const make = Effect.gen(function* () {
     function* (orgId: AvalonOrgId) {
       const company = yield* store.company(orgId);
       yield* settle(orgId, company);
-      const rows = yield* sql<StoredTrigger>`SELECT ${sql.literal(selectColumns)}
-        FROM avalon_engine_triggers t
-        LEFT JOIN avalon_people p ON p.org_id = t.org_id AND p.person_id = t.made_by
-        WHERE t.org_id = ${orgId} AND t.state = 'active'
-        ORDER BY t.created_at, t.trigger_id`;
+      const rows = yield* NodeSqliteClient.readOnly(
+        sql<StoredTrigger>`SELECT ${sql.literal(selectColumns)}
+          FROM avalon_engine_triggers t
+          LEFT JOIN avalon_people p ON p.org_id = t.org_id AND p.person_id = t.made_by
+          WHERE t.org_id = ${orgId} AND t.state = 'active'
+          ORDER BY t.created_at, t.trigger_id`,
+      );
       if (rows.length === 0) return;
-      const now = yield* momentOf(orgId);
-      const seq = yield* maxSeq(orgId);
+      const now = yield* NodeSqliteClient.readOnly(momentOf(orgId));
+      const seq = yield* NodeSqliteClient.readOnly(maxSeq(orgId));
       // Last, so its row in a bell, which also says why, is the one that stays.
       for (const row of rows.toSorted((a, b) => Number(isLateAgent(a)) - Number(isLateAgent(b))))
         yield* Effect.flatMap(decodeRow(row), (trigger) =>
@@ -1339,25 +1357,28 @@ const make = Effect.gen(function* () {
 
   const tickAll = Effect.fn("SpaceTriggers.tickAll")(
     function* () {
+      // Check read-only first so 5-second idle polls never touch the SQLite writer connection.
       // A changed definition may introduce the first trigger. Makers and connected
       // apps can change independently of the Space's change sequence.
-      const rows = yield* sql<
-        Stamp & {
-          triggerId: string | null;
-          ready: number | null;
-        }
-      >`WITH companies AS MATERIALIZED (
-          SELECT c.org_id, c.definition,
-            (SELECT COALESCE(MAX(seq), 0) FROM avalon_engine_changes WHERE org_id = c.org_id) AS seq
-          FROM avalon_engine_companies c
-        )
-        SELECT c.org_id AS "orgId", c.definition, c.seq, t.trigger_id AS "triggerId",
-          COALESCE(t.started_at, 0) AS "startedAt", (t.asleep = 0 AND t.needs_json = '[]'
-            AND p.removed_at IS NULL AND ${sql.literal(isOwnerLevelSql("p"))}) AS ready
-        FROM companies c
-        LEFT JOIN avalon_engine_triggers t ON t.org_id = c.org_id AND t.state = 'active'
-        LEFT JOIN avalon_people p ON p.org_id = t.org_id AND p.person_id = t.made_by
-        ORDER BY c.org_id`;
+      const rows = yield* NodeSqliteClient.readOnly(
+        sql<
+          Stamp & {
+            triggerId: string | null;
+            ready: number | null;
+          }
+        >`WITH companies AS MATERIALIZED (
+            SELECT c.org_id, c.definition,
+              (SELECT COALESCE(MAX(seq), 0) FROM avalon_engine_changes WHERE org_id = c.org_id) AS seq
+            FROM avalon_engine_companies c
+          )
+          SELECT c.org_id AS "orgId", c.definition, c.seq, t.trigger_id AS "triggerId",
+            COALESCE(t.started_at, 0) AS "startedAt", (t.asleep = 0 AND t.needs_json = '[]'
+              AND p.removed_at IS NULL AND ${sql.literal(isOwnerLevelSql("p"))}) AS ready
+          FROM companies c
+          LEFT JOIN avalon_engine_triggers t ON t.org_id = c.org_id AND t.state = 'active'
+          LEFT JOIN avalon_people p ON p.org_id = t.org_id AND p.person_id = t.made_by
+          ORDER BY c.org_id`,
+      );
       for (const [org, triggers] of Map.groupBy(rows, (row) => row.orgId)) {
         const orgId = AvalonOrgId.make(org);
         let now: string | undefined;
@@ -1367,7 +1388,7 @@ const make = Effect.gen(function* () {
             const last = row.ready && currentLook(row.triggerId, row);
             if (last) {
               if (last.through === undefined) continue;
-              now ??= yield* momentOf(orgId);
+              now ??= yield* NodeSqliteClient.readOnly(momentOf(orgId));
               if (covers(last, now)) continue;
             }
           }

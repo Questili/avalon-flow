@@ -8,7 +8,7 @@ import {
 import * as Schema from "effect/Schema";
 import { parseDocument } from "yaml";
 
-import { parseAmount } from "../work/money.ts";
+import { parseAgentAmount } from "../work/money.ts";
 import { FUNCTIONS } from "./compute.ts";
 
 /**
@@ -283,7 +283,7 @@ const agentValue = (
       if (exact && isExactMoney(value)) return { minor: value.minor, currency: value.currency };
       if (typeof value !== "string" && typeof value !== "number")
         return { error: 'an amount as said, such as "1,200"' };
-      const parsed = parseAmount(String(value), currency);
+      const parsed = parseAgentAmount(value, currency);
       return "error" in parsed ? { error: 'an amount as said, such as "1,200"' } : parsed.money;
     }
     case "date":

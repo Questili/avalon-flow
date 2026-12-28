@@ -208,7 +208,7 @@ export function EngineManySheet(props: {
     online,
     calls: manyCalls(environmentId),
     newId: avalonHookApp.newId,
-    context: { currency, m },
+    context: { currency, m, locale },
     onSaved: (saved) => {
       const said = form.way?.does === "remove" ? AVALON_MANY_COPY.removed : AVALON_MANY_COPY.saved;
       props.onSaved();

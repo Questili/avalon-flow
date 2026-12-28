@@ -59,8 +59,9 @@ export const readStatementTable = Effect.fn("SpaceFeeds.statementTable")(functio
   sheet: string | undefined,
   /** Says which sheet of several is wanted, by the top of each. */
   pick: (tabs: ReadonlyArray<Tab>) => Effect.Effect<string | undefined, E, R>,
+  decimalMark?: "." | ",",
 ) {
-  let outcome = yield* readIsolated(bytes, home, password, undefined, sheet);
+  let outcome = yield* readIsolated(bytes, home, password, undefined, sheet, decimalMark);
   if (outcome._tag === "sheet" && sheet === undefined && outcome.tabs.length > 1) {
     const wanted = yield* pick(outcome.tabs);
     if (wanted !== undefined && wanted !== outcome.sheet)
@@ -99,6 +100,9 @@ export const readStatementTable = Effect.fn("SpaceFeeds.statementTable")(functio
       return {
         _tag: "table",
         csv: statementCsv(statement),
+        ...(outcome.sheet
+          ? { sheet: outcome.sheet, sheets: outcome.sheets ?? [outcome.sheet] }
+          : {}),
         rows: statement.rows.length,
         currency: statement.currency,
         said:

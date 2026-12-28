@@ -3,6 +3,7 @@ import {
   avalonBillCurrencies,
   avalonBillFixFirstNeed,
   avalonBillFixInput,
+  avalonLocalBillFix,
   avalonBillFixNeeds,
   avalonBillFixStillNeeded,
   avalonBillName,
@@ -10,7 +11,7 @@ import {
   type AvalonBillFixField,
   type AvalonBillRowView,
 } from "@t3tools/client-runtime/avalon/avalonBills";
-import { useGT } from "gt-react";
+import { useGT, useLocale } from "gt-react";
 import { avalonCurrencyName } from "@t3tools/client-runtime/avalon/avalonCurrency";
 import { AVALON_MONEY_FORMS } from "@t3tools/client-runtime/avalon/avalonMoneyForms";
 import { AVALON_WORK_COPY } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
@@ -202,7 +203,9 @@ export function AvalonBillFixDialog(
     readonly onClose: () => void;
   },
 ) {
-  const [draft, setDraft] = useState(props.start);
+  const locale = useLocale();
+  const [opened] = useState(() => avalonLocalBillFix(props.start, locale));
+  const [draft, setDraft] = useState(opened);
   const [problem, setProblem] = useState<{
     readonly field: AvalonBillFixField;
     readonly text: string;
@@ -219,6 +222,7 @@ export function AvalonBillFixDialog(
     date: useId(),
     amount: useId(),
     currency: useId(),
+    paymentStatus: useId(),
     tax: useId(),
     category: useId(),
     number: useId(),
@@ -227,7 +231,7 @@ export function AvalonBillFixDialog(
     setDraft((current) => ({ ...current, ...patch }));
     setProblem(null);
   };
-  const label = (key: keyof AvalonBillFixDraft, text: string) => (
+  const label = (key: keyof typeof ids, text: string) => (
     <Label htmlFor={ids[key]}>
       {text}
       {needs.has(key) ? (
@@ -245,7 +249,7 @@ export function AvalonBillFixDialog(
   const beside = (key: AvalonBillFixField) =>
     problem?.field === key ? <Problem text={problem.text} seen /> : null;
   const save = async () => {
-    const checked = avalonBillFixInput(draft);
+    const checked = avalonBillFixInput(draft, locale);
     if (!checked.ok) return setProblem({ field: checked.field, text: checked.problem });
     if (await fix.save(props.view.row.sha256, checked.entered)) props.onClose();
   };
@@ -255,7 +259,7 @@ export function AvalonBillFixDialog(
     <FormDialog
       title={copy.title}
       detail={copy.hint}
-      typed={JSON.stringify(draft) !== JSON.stringify(props.start)}
+      typed={JSON.stringify(draft) !== JSON.stringify(opened)}
       busy={fix.busy}
       discardTitle={AVALON_MONEY_FORMS.discard.expense}
       saveLabel={copy.keep}
@@ -311,6 +315,30 @@ export function AvalonBillFixDialog(
         />
       </div>
       {beside("amount")}
+      {draft.paidPersonally ? null : (
+        <div className="flex flex-col gap-1.5">
+          {label("paymentStatus", field.paymentStatus)}
+          <Select
+            value={draft.paymentStatus ?? "unknown"}
+            disabled={fix.busy}
+            onValueChange={(paymentStatus) => {
+              if (paymentStatus === "paid" || paymentStatus === "unpaid") set({ paymentStatus });
+            }}
+          >
+            <SelectTrigger id={ids.paymentStatus} className="w-full">
+              <SelectValue>{copy.statuses[draft.paymentStatus ?? "unknown"]}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup>
+              {(["paid", "unpaid"] as const).map((one) => (
+                <SelectItem key={one} value={one}>
+                  {copy.statuses[one]}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+          {beside("paymentStatus")}
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-3">
         <div className="flex flex-col gap-1.5">
           {label("tax", field.tax)}

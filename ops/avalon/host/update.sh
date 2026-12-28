@@ -393,7 +393,7 @@ server_url() {
 
 wait_for_answer() {
   local url="$1" waited=0
-  until curl -sS -o /dev/null --max-time 5 "$url/" 2>/dev/null; do
+  until curl --fail -sS -o /dev/null --max-time 5 "$url/" 2>/dev/null; do
     [ "$waited" -lt "$ANSWER_TIMEOUT" ] || return 1
     sleep 5
     waited=$((waited + 5))
@@ -431,7 +431,7 @@ health() {
   fi
   want="$(build_heads "$build")"
   got="$(db_heads)"
-  if [ "${got% *}" -lt "${want% *}" ] || [ "${got#* }" -lt "${want#* }" ]; then
+  if [ "$got" != "$want" ] || ! [[ "$want" =~ ^[1-9][0-9]*" "[1-9][0-9]*$ ]]; then
     echo "the database is at migrations ${got% *}/K${got#* }, the build expects ${want% *}/K${want#* }"
     return
   fi
@@ -501,7 +501,7 @@ prune_builds() {
   if [ -n "$previous" ] && [ "$previous" != "$build" ]; then kept=2; fi
   while IFS= read -r dir; do
     dir="${dir%/}"
-    if [ "$dir" = "$build" ] || [ "$dir" = "$previous" ]; then continue; fi
+    if [ "$dir" = "$build" ] || [ "$dir" = "$previous" ] || [ "$dir" -ef "$CURRENT" ]; then continue; fi
     if [ -f "$dir/apps/server/dist/bin.mjs" ] && [ ! -e "$dir/.failed" ] && [ "$kept" -lt "$KEEP_BUILDS" ]; then
       kept=$((kept + 1))
       continue
@@ -699,12 +699,14 @@ restore_previous() {
   return "$ok"
 }
 
-# Non-blocking exclusive lock shared by update.sh and restore.sh so state swaps never overlap.
+# hand_over execs the merged updater. Re-lock its inherited open file description, never
+# close it and race another updater. A marker alone isn't proof of a lock.
 acquire_state_lock() {
   local lock="${1:-$STATE_LOCK}"
-  command -v flock >/dev/null 2>&1 || return 0
-  mkdir -p "$(dirname "$lock")" || return 1
-  exec 8>>"$lock" || return 1
+  if [ "${AVALON_UPDATE_HANDED_OVER:-}" != 1 ] || [ ! /dev/fd/8 -ef "$lock" ]; then
+    mkdir -p "$(dirname "$lock")" || return 1
+    exec 8>>"$lock" || return 1
+  fi
   flock -n 8
 }
 
@@ -741,10 +743,6 @@ undo_move() {
   fi
   if [ ! -f "$build/apps/server/dist/bin.mjs" ]; then
     say "the build to go back to, $build, isn't on this host any more. Nothing changed; the copy from before the move is $BACKUP."
-    return 1
-  fi
-  if ! acquire_state_lock; then
-    say "another update or restore is already running ($STATE_LOCK). Nothing changed."
     return 1
   fi
   if ! stop_server rollback; then
@@ -808,11 +806,13 @@ deploy() {
   local has_previous=""
   # A move can also happen under the build that runs: then that one is started again if it fails.
   if [ -n "$previous" ] && { [ "$previous" != "$build" ] || [ "${#MOVE[@]}" -gt 0 ]; } && [ -f "$previous/apps/server/dist/bin.mjs" ]; then has_previous=1; fi
-  if ! acquire_state_lock; then
-    say "another update or restore is already running ($STATE_LOCK). Nothing changed; the server still runs ${previous:-nothing}."
+  before="$(db_state)"
+  local want got="${before% *}"
+  want="$(build_heads "$build")"
+  if [ "${got% *}" -gt "${want% *}" ] || [ "${got#* }" -gt "${want#* }" ]; then
+    say "the database is at migrations ${got% *}/K${got#* }, the build expects ${want% *}/K${want#* }. Refusing a downgrade; nothing stopped."
     return 1
   fi
-  before="$(db_state)"
   problem="$(space_short)"
   if [ -n "$problem" ]; then
     say "not enough disk space: $problem. Nothing changed; the server still runs ${previous:-nothing}."
@@ -927,15 +927,37 @@ deploy() {
     return 1
   fi
   restart_litestream_if_needed
+  problem="$(health "$previous")"
+  if [ -n "$problem" ]; then
+    say "rolled back to $previous, but it is not healthy: $problem. See $STATUS."
+    return 1
+  fi
   say "rolled back to $previous. $build is kept for inspection until the next good update."
   return 1
 }
 
 main() {
   set -euo pipefail
+  case "$(id -un)" in
+    avalon | kin) ;; # kin: a host from before the rename keeps its account.
+    *) say "run this as avalon, not $(id -un)."; exit 1 ;;
+  esac
+  # Protect the clone and build selection as well as the eventual state swap and pruning.
+  if ! acquire_state_lock; then
+    say "cannot lock $STATE_LOCK; another update, backup or restore may be running. Nothing changed."
+    exit 1
+  fi
+  # Bash saves fd 8 privately during each function, so detached git or build children
+  # cannot prolong the lock. Only the replacement updater inherits it across exec.
+  local old_build=""
+  prepare_update "$@" 8>&-
+  hand_over "$@"
+  build_and_deploy "$@" 8>&-
+}
+
+prepare_update() {
   # On a host with a build from before the rename, adopt-kin-host.sh does the move, in one stop with all
   # that only root can do. Until then only what stops nothing, or goes back, runs here.
-  local old_build=""
   if before_rename; then
     old_build=1
     if [ -L "$HOME/kin-current" ]; then CURRENT="$HOME/kin-current"; ENV_FILE="$HOME/.config/kin/kin-server.env"; fi
@@ -944,10 +966,6 @@ main() {
       *) say "this host still runs the version from before the rename. As root, run $ADOPT --rehearse. Nothing changed."; exit 1 ;;
     esac
   fi
-  case "$(id -un)" in
-    avalon | kin) ;; # kin: a host from before the rename keeps its account.
-    *) say "run this as avalon, not $(id -un)."; exit 1 ;;
-  esac
   if [ "${1:-}" = "--sync-tools" ]; then
     if [ ! -d "$AGENT_TOOLS_DIR" ] || [ -L "$AGENT_TOOLS_DIR" ] || [ ! -w "$AGENT_TOOLS_DIR" ]; then
       say "Cannot sync agent tools to $AGENT_TOOLS_DIR. Check the installed sandbox and its permissions."
@@ -995,14 +1013,18 @@ main() {
   SHA="$(deploy_target "${1:-}")"
   # An older commit than the clone's leaves the clone as it is; the build is a worktree at $SHA.
   fast_forward "$SHA"
-  hand_over "$@"
+}
+
+build_and_deploy() {
   # The memory repo's memory-check fetches its pin from GitHub, so only a pushed commit is offered.
   PUBLISHED="$SHA"
   git -C "$REPO" merge-base --is-ancestor "$SHA" "$DEPLOY_REF" || PUBLISHED=""
   BUILD="$BUILDS/$SHA"
   PREVIOUS="$(readlink "$CURRENT" 2>/dev/null || true)"
+  # Recovery below may choose a different rollback build from the one the link points at.
+  local selected="$PREVIOUS"
 
-  local rehearse="" where spaces=""
+  local rehearse="" where spaces="" short
   where="$(lists)"
   if git -C "$REPO" cat-file -e "$SHA:apps/server/src/avalon/spaceEngine/engine.ts" 2>/dev/null; then spaces=1; fi
   short="$(sqlite_too_old)"
@@ -1056,8 +1078,8 @@ main() {
     if [ "$(systemctl --user show -P ActiveState avalon-server)" != active ]; then
       say "$SHA is chosen but wasn't running; starting it."
       systemctl --user start avalon-server || true
-      problem="$(health "$BUILD")"
     fi
+    problem="$(health "$BUILD")"
     if [ -n "$problem" ]; then
       say "$SHA is not healthy: $problem. See $STATUS."
       say_way_back
@@ -1080,6 +1102,10 @@ main() {
       exit 1
     fi
     mkdir -p "$BUILDS"
+    if [ "$BUILD" -ef "$CURRENT" ]; then
+      say "refusing to rebuild the selected worktree $BUILD in place. Nothing stopped."
+      exit 1
+    fi
     if [ -e "$BUILD" ]; then git -C "$REPO" worktree remove --force "$BUILD" 2>/dev/null || rm -rf "$BUILD"; fi
     git -C "$REPO" worktree prune
     git -C "$REPO" worktree add --quiet --detach "$BUILD" "$SHA"
@@ -1138,6 +1164,10 @@ main() {
       say "  $SELF $SHA --agreed $AGREE${3:+ ${*:3}}"
     fi
     exit 0
+  fi
+  if [ "$(readlink "$CURRENT" 2>/dev/null || true)" != "$selected" ]; then
+    say "$CURRENT changed while building. Nothing stopped; check the selected build and run this again."
+    exit 1
   fi
   deploy "$SHA" "$BUILD" "$PREVIOUS" "$node_version"
 }

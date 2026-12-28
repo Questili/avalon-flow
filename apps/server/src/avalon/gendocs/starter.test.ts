@@ -11,6 +11,22 @@ import { billedRecipe, tableRecipe, tableSample } from "./recipes.testkit.ts";
 import { STARTER_FILES } from "./starter.ts";
 import { sheetCells, tableFiles, tableTooLarge, toCsv, toXlsx } from "./tables.ts";
 
+it("keeps three decimal places in an agent's recipe amounts", () => {
+  const priced = parseRecipe(
+    "---\nname: priced\ntitle: Priced\ndescription: d\noutputs: [a.pdf]\ninputs:\n  price: {type: money}\n---\nGo.\n",
+  );
+  if ("reason" in priced) return assert.fail(priced.reason);
+  for (const [price, home, minor] of [
+    [12.345, "KWD", 12345],
+    ["12.500", "KWD", 12500],
+    ["12.500 KWD", "EUR", 12500],
+  ] as const)
+    assert.deepStrictEqual(
+      assembleInputs(priced, { price }, () => undefined, home),
+      { inputs: { price: { minor, currency: "KWD" } } },
+    );
+});
+
 // Invented companies, GSTINs and figures only.
 const recipe = (name: string): Recipe => {
   const parsed = parseRecipe(STARTER_FILES[`recipes/${name}/RECIPE.md`]!);

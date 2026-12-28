@@ -934,6 +934,9 @@ text:
     from: "T3 Code"
     to: "Avalon Flow"
   # Desktop startup, permission and preview messages.
+  - files: [apps/desktop/src/app/DesktopApp.ts]
+    from: T3 Code failed to start
+    to: Avalon Flow failed to start
   - files: [apps/desktop/src/app/DesktopStartupRecovery.ts]
     from: T3 Code could not start
     to: Avalon Flow could not start
