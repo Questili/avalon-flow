@@ -375,7 +375,6 @@ vi.mock("react-native-svg", () => ({
 }));
 vi.mock("./AvalonCountryCard", () => ({ AvalonCountryCard: () => null }));
 vi.mock("./AvalonDocCard", () => ({ AvalonDocCard: () => null }));
-vi.mock("./AvalonMemoryChangesCard", () => ({ AvalonMemoryChangesCard: () => null }));
 vi.mock("./AvalonTaskCard", () => ({ AvalonTaskCard: () => null }));
 vi.mock("./AvalonVisual", () => ({
   AvalonVisual: ({ visual }: { visual: { attachmentId: string } }) => (

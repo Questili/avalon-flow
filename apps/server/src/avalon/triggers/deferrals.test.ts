@@ -2233,7 +2233,6 @@ it.effect.each([
   "cancel during reconcile",
   "cancel while reconcile holds the lock",
   "sync lost after commit",
-  "undo cancel",
   "owner restore",
   "legacy schedule",
 ] as const)("committed memory arms or disarms immediately: %s", (scenario) =>
@@ -2326,7 +2325,7 @@ it.effect.each([
       const writer = yield* Writer.MemoryWriter;
       const memory = yield* Memory.Memory;
       const watchdog = yield* Watchdogs.AvalonWatchdogs;
-      const { head: base } = yield* memory.prepareWakeup(orgId);
+      yield* memory.prepareWakeup(orgId);
       const stage = (path: string, content: string) =>
         writer.stage(orgId, "wake-write", { path, content, sourceEventId: "owner" });
       const commit = writer.commitWakeup(orgId, "wake-write", "completed");
@@ -2510,26 +2509,7 @@ it.effect.each([
         assert.equal((yield* runOf("def-written"))?.state, "disarmed");
         return;
       }
-      const { commit: written } = yield* commit;
-      if (scenario === "undo cancel") {
-        yield* watchdog.run("trigger_reconcile", orgId);
-        assert.equal((yield* runOf("def-written"))?.state, "disarmed");
-        const result = yield* writer.undoChange(orgId, {
-          agentId: AvalonAgentId.make("lead-a"),
-          branch: "main",
-          path,
-          itemId: AvalonMemoryItemId.make("def-written"),
-          base,
-          commit: written,
-        });
-        assert.equal(result._tag, "undone");
-        assert.deepStrictEqual(yield* trigger(dueTrigger("def-written")), {
-          enabled: 1,
-          nextRunAt: dueAt,
-        });
-        assert.deepStrictEqual(yield* runOf("def-written"), { state: "armed", dueAt });
-        return;
-      }
+      yield* commit;
 
       if (scenario === "move") {
         assert.deepStrictEqual(

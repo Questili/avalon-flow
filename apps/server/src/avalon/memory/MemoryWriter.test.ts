@@ -675,73 +675,6 @@ it.effect("detects concurrent writes between two wakeups and returns conflicts",
 );
 
 it.effect(
-  "undoChange enforces coding-agent refusal, per-file staleness, and created-item invalidation",
-  () =>
-    withWriterEnv(({ memory, writer }) =>
-      Effect.gen(function* () {
-        const base0 = yield* memory.anchor(orgA, "main");
-        yield* writer.stage(orgA, "w-create", {
-          path: "claims/clm-undo.md",
-          content: claimMd({ id: "clm-undo", title: "Undoable fact" }),
-          sourceEventId: "ev-1",
-          createOnly: true,
-        });
-        const { commit: createCommit } = yield* writer.commitWakeup(orgA, "w-create", "completed");
-
-        // Coding-agent key must be refused when undoing a newly created item.
-        const refused = yield* writer
-          .undoChange(orgA, {
-            agentId: leadA,
-            itemId: AvalonMemoryItemId.make("clm-undo"),
-            path: "claims/clm-undo.md",
-            branch: "main",
-            base: base0,
-            commit: createCommit,
-            codingAgent: { personId: ownerA, admit: () => Effect.void },
-          })
-          .pipe(Effect.flip);
-        expect(refused._tag).toBe("AvalonChatError");
-        if (refused._tag === "AvalonChatError") {
-          expect(refused.message).toBe("A coding agent's key never deletes or archives anything.");
-        }
-
-        // Writing an unrelated item must NOT make clm-undo stale (per-file staleness).
-        yield* writer.stage(orgA, "w-unrelated", {
-          path: "claims/clm-side.md",
-          content: claimMd({ id: "clm-side", title: "Unrelated fact" }),
-          sourceEventId: "ev-1",
-          createOnly: true,
-        });
-        yield* writer.commitWakeup(orgA, "w-unrelated", "completed");
-
-        // Owner undo of newly created item succeeds and marks invalid_at.
-        const undone = yield* writer.undoChange(orgA, {
-          agentId: leadA,
-          itemId: AvalonMemoryItemId.make("clm-undo"),
-          path: "claims/clm-undo.md",
-          branch: "main",
-          base: base0,
-          commit: createCommit,
-        });
-        expect(undone._tag).toBe("undone");
-        const afterUndo = yield* memory.readItem(orgA, AvalonMemoryItemId.make("clm-undo"));
-        expect(afterUndo.head.invalid_at).not.toBeNull();
-
-        // Re-undoing the same commit is now stale because the file changed.
-        const stale = yield* writer.undoChange(orgA, {
-          agentId: leadA,
-          itemId: AvalonMemoryItemId.make("clm-undo"),
-          path: "claims/clm-undo.md",
-          branch: "main",
-          base: base0,
-          commit: createCommit,
-        });
-        expect(stale._tag).toBe("stale");
-      }),
-    ),
-);
-
-it.effect(
   "stripQuotes structurally erases YAML-wrapped & block-encoded quotes across versions and retired lead scopes",
   () =>
     withWriterEnv(({ memory, writer, store, blobs, sql }) =>
@@ -1030,9 +963,6 @@ it.effect(
     withWriterEnv(
       ({ memory, writer, reboot }) =>
         Effect.gen(function* () {
-          const shadow = Memory.shadowBranch(leadA);
-          const base0 = yield* memory.anchor(orgA, shadow);
-
           // L0 shadow creates a claim and also overlays a decision path.
           yield* writer.stage(orgA, "w-l0-undo", {
             path: "claims/clm-l0-undo.md",
@@ -1050,11 +980,7 @@ it.effect(
             createOnly: true,
           });
           yield* writer.appendJournal(orgA, "w-l0-undo", ["Shadow writes"]);
-          const { commit: shadowCommit } = yield* writer.commitWakeup(
-            orgA,
-            "w-l0-undo",
-            "completed",
-          );
+          yield* writer.commitWakeup(orgA, "w-l0-undo", "completed");
 
           const wakeBefore = yield* memory.prepareWakeup(orgA, "w-l0-check-1", { lead: leadA });
 
@@ -1120,16 +1046,6 @@ it.effect(
             { limit: 10, excludeSubjects: new Set() },
           );
           expect(bootDelta.items.map((item) => item.path)).toEqual(["decisions/dec-after-boot.md"]);
-
-          const undone = yield* fresh.writer.undoChange(orgA, {
-            agentId: leadA,
-            itemId: AvalonMemoryItemId.make("clm-l0-undo"),
-            path: "claims/clm-l0-undo.md",
-            branch: shadow,
-            base: base0,
-            commit: shadowCommit,
-          });
-          expect(undone._tag).toBe("undone");
         }),
       { level: "L0" },
     ),

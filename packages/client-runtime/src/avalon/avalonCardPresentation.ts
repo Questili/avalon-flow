@@ -25,7 +25,7 @@ import {
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { mSource, msg, part, plural, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 import { avalonHeldLine } from "./avalonAgentRetire.ts";
 import { AVALON_BRIEFS } from "./avalonCheckIns.ts";
@@ -62,10 +62,6 @@ import {
   avalonTitleAfterKind,
   type AvalonDeferralCardView,
 } from "./avalonDeferralPresentation.ts";
-import {
-  avalonMemoryChangesView,
-  type AvalonMemoryChangesCardView,
-} from "./avalonMemoryChangesPresentation.ts";
 
 export const AVALON_MISSING_CARD_TEXT = "This card hasn't loaded yet.";
 /** A card this build can't read: newer than the app, so never drawn empty. */
@@ -112,7 +108,6 @@ export type AvalonCardView =
   | { readonly kind: "chart"; readonly chart: AvalonChartView }
   | { readonly kind: "visual"; readonly orgId: AvalonOrgId; readonly visual: AvalonVisualCardState }
   | { readonly kind: "digest"; readonly digest: AvalonDigestCardView }
-  | { readonly kind: "memory_changes"; readonly changes: AvalonMemoryChangesCardView }
   | { readonly kind: "doc"; readonly doc: AvalonDocCardView }
   /** T3's own secret request, drawn by T3's card: what it asks and where it stands, no value. */
   | { readonly kind: "secret_request"; readonly item: AvalonSecretRequestCardState }
@@ -588,7 +583,7 @@ export function avalonIsBookkeeping(
   if (message.widgetId === null) return BOOKKEEPING_TEXT.test(message.body);
   if (widget === undefined || widget.widgetClass !== "native") return false;
   if (widget.type === "deferral") return avalonDeferralIsBookkeeping(widget);
-  return widget.type === AVALON_MEMORY_CHANGES_CARD && avalonMemoryChangesView(widget) !== null;
+  return widget.type === AVALON_MEMORY_CHANGES_CARD;
 }
 
 /** The messages a feed draws: everything but Avalon's bookkeeping. */
@@ -759,10 +754,6 @@ function avalonLiveCardView(
       const bills = avalonBillBatchCardView(widget);
       return bills === null ? unknown(widget, resolve) : { kind: "bill_batch", bills };
     }
-    case AVALON_MEMORY_CHANGES_CARD: {
-      const changes = avalonMemoryChangesView(widget);
-      return changes === null ? unknown(widget, resolve) : { kind: "memory_changes", changes };
-    }
     case AVALON_HOST_TROUBLE_CARD:
       return avalonHostTroubleCardView(widget, String) === null
         ? unknown(widget, resolve)
@@ -818,13 +809,6 @@ export const AVALON_CARD_RECEIPT_COPY = {
   billsDone: msg({ context: "every bill in a batch is read and kept" })`Bills done`,
   newerCheck: msg({ context: "a money-in check a newer check replaced" })`Newer check below`,
   countrySet: msg({ context: "the company's country was chosen" })`Country set`,
-  memoryUpdated: msg("Memory updated"),
-  memoryChanges: (count: number) =>
-    msg`${plural({ count }, { one: part`${{ count }} change`, other: part`${{ count }} changes` })}`,
-  undone: msg({ context: "a change that was taken back" })`Undone`,
-  changedSince: msg({ context: "a memory note changed again after this card" })`Changed since`,
-  undo: msg({ context: "verb, takes a change back" })`Undo`,
-  undoItem: (line: string) => msg`Undo: ${{ line }}`,
 } as const;
 
 /** A review card's settled line, as a receipt tone: a warning on its answer reads as failed. */
@@ -960,28 +944,6 @@ export function avalonCountryReceipt(
         status: resolve(AVALON_CARD_RECEIPT_COPY.countrySet),
         summary: country.closed,
       };
-}
-
-/**
- * A memory change card is a record of changes already made: it reads as one line, and each
- * change's Undo stays one tap away. Every change undone reads declined.
- */
-export function avalonMemoryChangesReceipt(
-  changes: AvalonMemoryChangesCardView,
-  resolve: M = mSource,
-): AvalonCardReceipt {
-  const [only] = changes.items;
-  const allUndone = changes.items.every((item) => item.undo === "undone");
-  return {
-    tone: allUndone ? "declined" : "done",
-    status: resolve(
-      allUndone ? AVALON_CARD_RECEIPT_COPY.undone : AVALON_CARD_RECEIPT_COPY.memoryUpdated,
-    ),
-    summary:
-      changes.items.length === 1 && changes.more === null && only !== undefined
-        ? only.line
-        : resolve(AVALON_CARD_RECEIPT_COPY.memoryChanges(changes.items.length)),
-  };
 }
 
 /** A trouble once fixed; while it lasts, its card stays whole with its taps. */

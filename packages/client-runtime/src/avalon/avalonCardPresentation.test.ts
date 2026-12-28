@@ -23,7 +23,6 @@ import {
   avalonHostTroubleReceipt,
   avalonIsBookkeeping,
   avalonMailRuleReceipt,
-  avalonMemoryChangesReceipt,
   avalonReminderCardView,
   avalonReviewReceiptTone,
   avalonScheduledTaskCardView,
@@ -88,7 +87,6 @@ import {
   avalonActionFailureNotice,
   avalonCardStatusAfter,
 } from "./avalonDeferralPresentation.ts";
-import { avalonMemoryUndoFailureText } from "./avalonMemoryChangesPresentation.ts";
 
 const taskState = (overrides: Record<string, unknown> = {}) => ({
   taskId: "task-1",
@@ -2517,27 +2515,11 @@ describe("digest cards", () => {
 });
 
 describe("memory change card", () => {
-  it("lists each change in plain words with its Undo state", () => {
-    const item = (itemId: string, change: string, undo: string | null) => ({
-      itemId,
-      path: `claims/${itemId}.md`,
-      title: itemId === "short" ? "you prefer short replies" : "main repo is GLDRoger/t3code",
-      change,
-      undo,
-    });
+  it("hides old memory_changes cards and bookkeeping lines from chat feeds", () => {
     const changes = widget({
       type: "memory_changes",
-      state: {
-        agentId: "lead",
-        wakeupId: "wake-1",
-        branch: "kin/shadow/lead",
-        base: "a".repeat(40),
-        commit: "b".repeat(40),
-        items: [item("short", "created", null), item("repo", "updated", "stale")],
-        more: 1,
-      },
+      state: { items: [], more: 0 },
     });
-    const view = avalonCardView(changes, HOST, known());
     const note = (body: string, widgetId: string | null, tag = "system") =>
       ({ author: { _tag: tag }, status: "posted", widgetId, body }) as never;
     expect(avalonIsBookkeeping(note("", changes.widgetId), changes)).toBe(true);
@@ -2547,24 +2529,6 @@ describe("memory change card", () => {
     expect(avalonIsBookkeeping(note("Forgot: to say hi", null, "agent"), undefined)).toBe(false);
     const task = widget({ type: "task", state: taskState() });
     expect(avalonIsBookkeeping(note("", task.widgetId), task)).toBe(false);
-    if (view.kind !== "memory_changes")
-      throw new Error(`expected memory changes, got ${view.kind}`);
-    expect(view.changes.items.map(({ line, undo }) => [line, undo])).toEqual([
-      ["Remembered: you prefer short replies", "available"],
-      ["Updated: main repo is GLDRoger/t3code", "stale"],
-    ]);
-    expect(view.changes.more).toBe("And 1 more change.");
-    expect(
-      avalonCardView(widget({ type: "memory_changes", state: { items: [] } }), HOST, known()).kind,
-    ).toBe("unknown");
-    expect(
-      avalonMemoryUndoFailureText(
-        new AvalonChatError({
-          reason: "conflict",
-          message: "This changed again since, so it wasn't undone.",
-        }),
-      ),
-    ).toBe("This changed again since, so it wasn't undone.");
   });
 });
 
@@ -2762,36 +2726,6 @@ describe("a settled card's receipt line", () => {
         tone: "declined",
         summary: closed,
       });
-  });
-
-  it("names a single memory change, counts several, and reads all undone as declined", () => {
-    const item = (itemId: string, undo: "available" | "undone" | "stale") => ({
-      itemId: itemId as never,
-      line: `Remembered: ${itemId}`,
-      undo,
-      accessibilityLabel: "",
-    });
-    const changes = (
-      items: ReadonlyArray<ReturnType<typeof item>>,
-      more: string | null = null,
-    ) => ({
-      orgId: "org" as never,
-      widgetId: "w1" as never,
-      items,
-      more,
-    });
-    expect(avalonMemoryChangesReceipt(changes([item("a", "available")]))).toEqual({
-      tone: "done",
-      status: "Memory updated",
-      summary: "Remembered: a",
-    });
-    expect(
-      avalonMemoryChangesReceipt(changes([item("a", "available"), item("b", "stale")])).summary,
-    ).toBe("2 changes");
-    expect(avalonMemoryChangesReceipt(changes([item("a", "undone")]))).toMatchObject({
-      tone: "declined",
-      status: "Undone",
-    });
   });
 
   it("folds a host trouble only once fixed", () => {

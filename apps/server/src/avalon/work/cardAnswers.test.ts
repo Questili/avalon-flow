@@ -254,7 +254,6 @@ const withCardDecisionEnv = <A, E, R>(
         const awaitDecision = () => Deferred.await(decisionGate);
 
         yield* memoryChanges.attachWriter({
-          undo: writer.undoChange,
           relabel: writer.relabel,
           retire: writer.retire,
           restore: writer.restore,

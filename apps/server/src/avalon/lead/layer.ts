@@ -356,7 +356,6 @@ const memoryWriter = Layer.effectDiscard(
     const memoryChanges = yield* Effect.serviceOption(AvalonMemoryChanges);
     if (Option.isNone(memoryChanges)) return;
     yield* memoryChanges.value.attachWriter({
-      undo: writer.undoChange,
       relabel: writer.relabel,
       retire: writer.retire,
       restore: writer.restore,

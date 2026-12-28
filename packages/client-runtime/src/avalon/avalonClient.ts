@@ -1286,14 +1286,6 @@ export function makeAvalonClient<R, ER>(
         key: ({ input }) => `${input.messageId}|${input.emoji}`,
       },
     }),
-    memoryUndo: createAvalonRpcCommand(runtime, {
-      label: "avalon:memory:undo",
-      tag: "avalon.memory.undo",
-      concurrency: {
-        mode: "singleFlight",
-        key: ({ input }) => `${input.widgetId}:${input.itemId}`,
-      },
-    }),
     /** What the owner's leads remember, and who may know each thing. */
     memory: createAvalonQueryAtomFamily(runtime, {
       label: "avalon:memory",

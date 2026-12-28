@@ -3,7 +3,6 @@ import { useAvalonTaskControls } from "@t3tools/client-runtime/avalon/react/aval
 import { AvalonReceiptLine } from "./AvalonReceiptLine";
 import { AvalonReviewStatusLine } from "./AvalonReviewStatusLine";
 import { AVALON_DEVICE_COPY } from "@t3tools/client-runtime/avalon/avalonDevice";
-import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonBodyMarkdown } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import { avalonMessageOutsideMedia } from "@t3tools/client-runtime/avalon/avalonOutsideMedia";
 import { msg, useGT, useMessages } from "gt-react";
@@ -15,14 +14,12 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonBills";
 import {
   AVALON_OPEN_RECORD,
-  AVALON_CARD_RECEIPT_COPY,
   AVALON_MISSING_CARD_TEXT,
   AVALON_OWNER_CHECK_COPY,
   avalonBillBatchReceipt,
   avalonCardView,
   avalonDeferralReceipt,
   avalonMailRuleReceipt,
-  avalonMemoryChangesReceipt,
   avalonOwnerCheckReceipt,
   avalonTaskCardWithoutThread,
   type AvalonDigestCardView,
@@ -109,11 +106,6 @@ import {
   type AvalonDeferralCardView,
 } from "@t3tools/client-runtime/avalon/avalonDeferralPresentation";
 import { avalonQuestionBar } from "@t3tools/client-runtime/avalon/avalonCardBar";
-import {
-  avalonMemoryUndoFailureText,
-  type AvalonMemoryChangeItemView,
-  type AvalonMemoryChangesCardView,
-} from "@t3tools/client-runtime/avalon/avalonMemoryChangesPresentation";
 import {
   AVALON_DOC_FILE_COPY,
   avalonDocCardDraft,
@@ -369,8 +361,6 @@ export const AvalonCard = memo(function AvalonCard(props: {
       );
     case "digest":
       return <AvalonDigestCard digest={view.digest} />;
-    case "memory_changes":
-      return <AvalonMemoryChangesCard changes={view.changes} environmentId={props.environmentId} />;
     case "doc":
       return (
         <AvalonDocCard
@@ -2284,98 +2274,6 @@ function AvalonCountdownLine(props: { readonly startsAt: number }) {
     <p className="text-xs font-medium text-muted-foreground">
       {avalonDeferralCountdown(props.startsAt, nowMs)}
     </p>
-  );
-}
-
-function AvalonMemoryChangesCard(props: {
-  readonly changes: AvalonMemoryChangesCardView;
-  readonly environmentId: EnvironmentId;
-}) {
-  const m = useMessages();
-  const { changes, environmentId } = props;
-  const canUndo = useAtomValue(avalonClient.memoryUndo.permissionAtom(environmentId));
-  const send = useAtomCommand(avalonClient.memoryUndo, { reportFailure: false });
-  const [pending, setPending] = useState<string | null>(null);
-  const [failed, setFailed] = useState<{ readonly itemId: string; readonly text: string } | null>(
-    null,
-  );
-
-  const undo = async (item: AvalonMemoryChangeItemView) => {
-    if (pending !== null) return;
-    setPending(item.itemId);
-    setFailed(null);
-    const result = await send({
-      environmentId,
-      input: { orgId: changes.orgId, widgetId: changes.widgetId, itemId: item.itemId },
-    });
-    setPending(null);
-    if (AsyncResult.isFailure(result))
-      setFailed({
-        itemId: item.itemId,
-        text: avalonMemoryUndoFailureText(squashAtomCommandFailure(result)),
-      });
-  };
-
-  const copy = AVALON_CARD_RECEIPT_COPY;
-  const undoTap = (item: AvalonMemoryChangeItemView) => {
-    const failure = failed?.itemId === item.itemId ? failed.text : null;
-    if (item.undo === "undone")
-      return <span className="text-xs font-medium text-muted-foreground">{m(copy.undone)}</span>;
-    if (item.undo === "stale")
-      return (
-        <span className="text-xs font-medium text-warning-foreground">{m(copy.changedSince)}</span>
-      );
-    return canUndo ? (
-      <Button
-        size="xs"
-        variant="ghost"
-        aria-label={m(copy.undoItem(item.line))}
-        aria-busy={pending === item.itemId}
-        disabled={pending !== null}
-        onClick={() => void undo(item)}
-      >
-        {failure === null ? m(copy.undo) : m(AVALON_RETRY)}
-      </Button>
-    ) : null;
-  };
-  // One change keeps its Undo beside the line; several keep theirs inside, one tap away.
-  const [only] = changes.items;
-  const single = changes.items.length === 1 && changes.more === null ? only : undefined;
-  return (
-    <AvalonReceiptLine
-      {...avalonMemoryChangesReceipt(changes, m)}
-      accessibilityLabel={single?.accessibilityLabel}
-      action={single === undefined || single.undo === "undone" ? null : undoTap(single)}
-      notice={
-        failed === null ? null : (
-          <p role="alert" className="mt-1 text-xs font-medium text-destructive-foreground">
-            {failed.text}
-          </p>
-        )
-      }
-    >
-      {single === undefined ? (
-        <div className="flex flex-col gap-1 rounded-xl border border-border/60 bg-card/60 p-3 text-xs">
-          <ul className="flex flex-col gap-1">
-            {changes.items.map((item) => (
-              <li key={item.itemId} className="flex items-center gap-2">
-                <p
-                  aria-label={item.accessibilityLabel}
-                  className={cn(
-                    "min-w-0 flex-1",
-                    item.undo === "undone" ? "text-muted-foreground" : "text-foreground",
-                  )}
-                >
-                  {item.line}
-                </p>
-                {undoTap(item)}
-              </li>
-            ))}
-          </ul>
-          {changes.more === null ? null : <p className="text-muted-foreground">{changes.more}</p>}
-        </div>
-      ) : null}
-    </AvalonReceiptLine>
   );
 }
 
