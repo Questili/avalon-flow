@@ -40,7 +40,6 @@ import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { renderSource } from "../lead/OutsideContent.ts";
 import { AvalonIdentity, type PersonIdentity } from "../chat/AvalonIdentity.ts";
-import { DREAM_LEFT_OUT_PREFIX } from "../dreaming/checkDream.ts";
 import { isOwnerLevelSql, ownerLevel } from "../people/AvalonAccess.ts";
 import { endedBy } from "./frontMatter.ts";
 import { CHAT_SOURCE, readableSources } from "./quoteAccess.ts";
@@ -423,25 +422,14 @@ const make = Effect.gen(function* () {
       const outside = yield* outsideOf(input.orgId, person.personId, items).pipe(
         NodeSqliteClient.readOnly,
       );
-      const [run] = yield* sql<{ ownerDate: string; failure: string | null }>`
-        SELECT owner_date AS "ownerDate", failure FROM avalon_dream_runs
-        WHERE org_id = ${input.orgId} AND status = 'succeeded'
-        ORDER BY owner_date DESC
-        LIMIT 1`.pipe(NodeSqliteClient.readOnly);
       if (inspect !== undefined)
         yield* exportOwnerOf(people, input.orgId).pipe(NodeSqliteClient.readOnly);
-      const count =
-        run?.failure?.split("\n").filter((line) => line.startsWith(DREAM_LEFT_OUT_PREFIX)).length ??
-        0;
       return {
         items: items.map((item) => ({
           ...listed(item, labels, provenance, outside),
           ...(fullText === undefined ? {} : { fullText }),
         })),
         teamMemory: labels.teamMemory,
-        ...(run !== undefined && count > 0
-          ? { nightlyLeftOut: { ownerDate: run.ownerDate, count } }
-          : {}),
       };
     }, failed),
     setVisibility: Effect.fn("AvalonMemoryChanges.setVisibility")(function* (people, input) {
