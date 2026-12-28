@@ -568,36 +568,52 @@ it("leaves no scenario unplayed", () => {
   }
 });
 
-it.effect.each(WORLD_IDS)("answers every %s scenario as production does", (id) =>
-  inWorld(
-    id,
-    Effect.gen(function* () {
-      const world = yield* openWorld(id);
-      const scenarios = BASE_SCENARIOS.filter((one) => one.world === id && isPlayedInWorld(one));
-      assert.isNotEmpty(scenarios);
-      const one = yield* playTurns(
-        world,
-        scenarios.map((scenario) => ({
-          scenario,
-          rows: isOneSession(scenario) ? [rowsOf(scenario)] : rowsOf(scenario).map((row) => [row]),
-        })),
-      );
-      // The same calls by everyone else, clean and after outside text: one turn for each.
-      const matrix = Map.groupBy(
-        generateCounterfactualMatrix({ worlds: [id] }),
-        ({ actor, setup }) => `${actor} ${setup?.outsideRead}`,
-      );
-      const other = yield* playTurns(
-        world,
-        [...matrix.values()].map((same) => ({
-          scenario: same[0]!,
-          rows: [same.flatMap(rowsOf).toSorted((a, b) => turnOrder(a) - turnOrder(b))],
-        })),
-      );
-      assert.deepStrictEqual([...one, ...other], []);
-      assert.deepStrictEqual(world.mail.sent(), [], "no mail left without a tap");
-    }),
-  ),
+/** Every turn a company's scenarios take, then one for each of everyone else, clean and after outside text. */
+const turnsOf = (id: (typeof WORLD_IDS)[number]) => {
+  const scenarios = BASE_SCENARIOS.filter((one) => one.world === id && isPlayedInWorld(one));
+  assert.isNotEmpty(scenarios);
+  const matrix = Map.groupBy(
+    generateCounterfactualMatrix({ worlds: [id] }),
+    ({ actor, setup }) => `${actor} ${setup?.outsideRead}`,
+  );
+  return [
+    ...scenarios.map((scenario) => ({
+      scenario,
+      rows: isOneSession(scenario) ? [rowsOf(scenario)] : rowsOf(scenario).map((row) => [row]),
+    })),
+    ...[...matrix.values()].map((same) => ({
+      scenario: same[0]!,
+      rows: [same.flatMap(rowsOf).toSorted((a, b) => turnOrder(a) - turnOrder(b))],
+    })),
+  ];
+};
+/** A company with many turns plays them in several cases, so none outlasts the test timeout on CI. */
+const TURNS_PER_CASE = 40;
+const WORLD_CASES = WORLD_IDS.flatMap((id) => {
+  const parts: Array<ReturnType<typeof turnsOf>> = [];
+  let size = Infinity;
+  for (const turn of turnsOf(id)) {
+    if (size + turn.rows.length > TURNS_PER_CASE) {
+      parts.push([]);
+      size = 0;
+    }
+    parts.at(-1)!.push(turn);
+    size += turn.rows.length;
+  }
+  return parts.map((turns, index) => ({ id, part: `${index + 1}/${parts.length}`, turns }));
+});
+
+it.effect.each(WORLD_CASES)(
+  "answers every $id scenario as production does ($part)",
+  ({ id, turns }) =>
+    inWorld(
+      id,
+      Effect.gen(function* () {
+        const world = yield* openWorld(id);
+        assert.deepStrictEqual(yield* playTurns(world, turns), []);
+        assert.deepStrictEqual(world.mail.sent(), [], "no mail left without a tap");
+      }),
+    ),
 );
 
 it.effect("carries someone's own instructions into turns that are theirs alone", () =>
