@@ -79,7 +79,8 @@ import { personMiss, personNamed } from "../people/personNamed.ts";
 import { signedIn } from "../people/signedIn.ts";
 import * as AvalonPulse from "../pulse/AvalonPulse.ts";
 import { leftKind, nextCheckIn } from "../pulse/leftForCheckIn.ts";
-import { relayPrefix, type RelayAttempt } from "../reply/promises.ts";
+import { cutText } from "../text.ts";
+import { answerMessage, relayPrefix, type RelayAttempt } from "../reply/promises.ts";
 import { arrivalNoteId } from "../chat/arrivalNotes.ts";
 import { queuePersonPush } from "../push/personPost.ts";
 import { heldUntil, holdFor, holdLine, theirTime, urgentNow } from "../triggers/quietHold.ts";
@@ -2131,7 +2132,11 @@ const make = Effect.gen(function* () {
       readonly agentId: AvalonAgentId;
       readonly wakeupId: string;
     },
-    handoff: { readonly toChatId: AvalonChatId; readonly noticeSeq: number },
+    handoff: {
+      readonly toChatId: AvalonChatId;
+      readonly noticeSeq: number;
+      readonly leadName: string | null;
+    },
   ) {
     const cards = yield* sql<{ type: string; state: string; updatedAt: string }>`SELECT w.type,
         w.state_json AS state, w.updated_at AS "updatedAt"
@@ -2147,10 +2152,9 @@ const make = Effect.gen(function* () {
         card.type !== "choice" ||
         !choiceExpired({ updatedAt: card.updatedAt, state: JSON.parse(card.state) }, now),
     );
-    if (!open) return "";
-    const [named] = yield* sql<{ name: string }>`SELECT name FROM avalon_leads
-      WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId} ORDER BY agent_id`;
-    return named === undefined ? "" : `\n\nAnswer on the card in your chat with ${named.name}.`;
+    return !open || handoff.leadName === null
+      ? ""
+      : `\n\nAnswer on the card in your chat with ${handoff.leadName}.`;
   });
 
   const reportBack = Effect.fn("AvalonHandoff.reportBack")(
@@ -2165,13 +2169,20 @@ const make = Effect.gen(function* () {
         failed.length === 0 ? sql`0` : sql`e.event_id IN ${sql.in(failed)} AND e.state = 'failed'`;
       const owed = yield* sql<{
         failed: number;
+        completed: number;
+        leadName: string | null;
         messageId: string;
         fromAgentId: AvalonAgentId;
         toChatId: AvalonChatId;
         noticeSeq: number;
         wantsAnswer: number | null;
         askedChatId: AvalonChatId | null;
-      }>`SELECT e.state = 'failed' AS failed, h.message_id AS "messageId", h.from_agent_id AS "fromAgentId",
+      }>`SELECT e.state = 'failed' AS failed,
+          e.state = 'done' AND EXISTS (SELECT 1 FROM avalon_wakeups w
+            WHERE w.org_id = e.org_id AND w.wakeup_id = e.wakeup_id AND w.status = 'completed'
+              AND w.ending IS NOT 'skipped') AS completed,
+          (SELECT name FROM avalon_leads WHERE org_id = h.org_id AND agent_id = h.to_agent_id) AS "leadName",
+          h.message_id AS "messageId", h.from_agent_id AS "fromAgentId",
           h.to_chat_id AS "toChatId", h.wants_answer AS "wantsAnswer",
           (SELECT c.chat_id FROM avalon_chats c JOIN avalon_chat_members m ON m.org_id = c.org_id
               AND m.chat_id = c.chat_id AND m.agent_id = h.from_agent_id AND m.left_at IS NULL
@@ -2185,18 +2196,28 @@ const make = Effect.gen(function* () {
           AND h.to_chat_id IS NOT NULL
         ORDER BY h.created_at`;
       for (const handoff of owed) {
-        // Its last word there in this wake-up: the reply grows in place, so the finished one.
-        const [reply] = yield* sql<{
+        const answers = yield* sql<{
           messageId: AvalonMessageId;
-        }>`SELECT m.message_id AS "messageId"
-          FROM avalon_messages m
-          WHERE m.org_id = ${input.orgId} AND m.chat_id = ${handoff.toChatId}
-            AND m.posting_wakeup_id = ${input.wakeupId}
-            AND m.author_kind = 'agent' AND m.author_agent_id = ${input.agentId}
-            AND m.status = 'posted' AND m.kind = 'text' AND m.seq > ${handoff.noticeSeq}
-          ORDER BY m.seq DESC LIMIT 1`;
-        if (reply === undefined) {
-          if (handoff.failed && handoff.wantsAnswer !== 0 && handoff.askedChatId !== null) {
+          body: string;
+        }>`SELECT a.message_id AS "messageId", a.body FROM avalon_messages a
+          WHERE a.org_id = ${input.orgId} AND a.chat_id = ${handoff.toChatId}
+            AND a.posting_wakeup_id = ${input.wakeupId}
+            AND a.author_kind = 'agent' AND a.author_agent_id = ${input.agentId}
+            AND a.status = 'posted' AND a.kind = 'text' AND a.seq > ${handoff.noticeSeq}
+            AND ${answerMessage(sql, input.wakeupId)}
+          ORDER BY a.seq`;
+        const reply = answers.at(-1);
+        const body = answers
+          .map((row) => row.body)
+          .filter((text) => text.trim())
+          .join("\n\n");
+        const where = reply === undefined ? "" : yield* cardElsewhere(input, handoff);
+        if (reply === undefined || (!body && !where)) {
+          if (
+            (handoff.failed || handoff.completed) &&
+            handoff.wantsAnswer !== 0 &&
+            handoff.askedChatId !== null
+          ) {
             const id = AvalonMessageId.make(
               `${STORED_ID.handoffFailed}${shortHash(handoff.messageId, 32)}`,
             );
@@ -2211,7 +2232,9 @@ const make = Effect.gen(function* () {
                   chatId: handoff.askedChatId!,
                   audience: "owner",
                   messageId: id,
-                  body: "The agent couldn’t finish this request. Please try again.",
+                  body: handoff.failed
+                    ? "The agent couldn’t finish this request. Please try again."
+                    : "No answer came back from the agent.",
                 });
               }),
             );
@@ -2238,7 +2261,6 @@ const make = Effect.gen(function* () {
             if (asker === undefined) return;
             // Back where it was asked: the owner's or a co-owner's own chat with the asking lead.
             const backChat = handoff.askedChatId ?? asker.ownerChatId;
-            const where = yield* cardElsewhere(input, handoff);
             // Keyed by the answer, not the hand-off: one reply to several hand-offs is one relay.
             const key = `handoff-back:${reply.messageId}:${backChat}`;
             const id = shortHash(key, 32);
@@ -2263,7 +2285,10 @@ const make = Effect.gen(function* () {
               chatId: backChat,
               audience: "owner",
               messageId: AvalonMessageId.make(`${STORED_ID.handoffBack}${id}`),
-              body: `${message.value.body.slice(0, messageBodyLimit - where.length)}${where}`,
+              body:
+                cutText(body, messageBodyLimit - where.length, {
+                  mark: `… See the full answer in your chat with ${handoff.leadName ?? "the other agent"}.`,
+                }) + where,
               relay: { kind: "reply_from", agentId: input.agentId, ...afterReading },
               composedIn: { agentId: input.agentId, wakeupId: input.wakeupId },
               silent: true,

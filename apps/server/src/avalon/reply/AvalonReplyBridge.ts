@@ -4,7 +4,6 @@ import { cutText } from "../text.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
   CommandId,
-  AVALON_DOC_CARD,
   AVALON_SECRET_REQUEST_CARD,
   type AvalonSecretRequestCardState,
   AvalonWidgetId,
@@ -58,7 +57,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
-import { AVALON_VISUAL_CARD_TYPE, avalonVisualRepeats } from "@t3tools/shared/avalonVisual";
+import { avalonVisualRepeats } from "@t3tools/shared/avalonVisual";
 import { ownerOf, postCard, updateCard } from "../chat/ownerCards.ts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 
@@ -152,7 +151,13 @@ import {
 import { AvalonHostCare } from "../host/AvalonHostCare.ts";
 import { AvalonPresence, syncQueued } from "./AvalonPresence.ts";
 import { personReads } from "../chat/sharing.ts";
-import { missingCard, NUDGE_PREFIX, relayPrefix, type RelayAttempt } from "./promises.ts";
+import {
+  answerMessage,
+  missingCard,
+  SHOWS_ONLY,
+  relayPrefix,
+  type RelayAttempt,
+} from "./promises.ts";
 import { briefLinesForChat } from "../spaceEngine/brief/index.ts";
 import * as AvalonPulse from "../pulse/AvalonPulse.ts";
 import { reservedByFailures, settleCheckInTold } from "../pulse/told.ts";
@@ -694,8 +699,6 @@ const textOf = (item: AnswerItem, projection?: Pick<OrchestrationV2ThreadProject
       ? (projection?.messages.find((message) => message.id === item.messageId)?.text ?? item.text)
       : item.text,
   );
-/** Cards that show a chart, visual or file but say nothing: the turn still owes a line. */
-const SHOWS_ONLY = ["chart", AVALON_VISUAL_CARD_TYPE, AVALON_DOC_CARD];
 /**
  * A company turn's secret files go when it ends (`settleLine`). No reply survives a restart, so at
  * start every company request of the last day loses its files; T3's own sweep takes older ones,
@@ -2608,16 +2611,10 @@ const make = Effect.gen(function* () {
     if (wake.lane.mode === "notice" && skipped) return true;
     if (yield* quietAllowed(wake, skipped)) return true;
     // A relay or nudge this turn sent the asker is someone else's message, not their answer.
-    const relay = `send:${relayPrefix(wake.wakeupId)}`;
-    const nudge = `send:${NUDGE_PREFIX}`;
     const rows = yield* sql`SELECT 1 FROM avalon_messages a
         WHERE org_id = ${wake.orgId} AND chat_id = ${wake.lane.chatId} AND author_kind = 'agent'
           AND posting_wakeup_id = ${wake.wakeupId}
-          AND substr(COALESCE(client_message_id, ''), 1, ${relay.length}) <> ${relay}
-          AND substr(COALESCE(client_message_id, ''), 1, ${nudge.length}) <> ${nudge}
-          AND substr(COALESCE(client_message_id, ''), 1, ${STORED_UPDATE_PREFIX.length}) <> ${STORED_UPDATE_PREFIX}
-          AND NOT EXISTS (SELECT 1 FROM avalon_widgets w WHERE w.org_id = a.org_id
-            AND w.message_id = a.message_id AND w.type IN ${sql.in(SHOWS_ONLY)})
+          AND ${answerMessage(sql, wake.wakeupId)}
       LIMIT 1`;
     return rows.length > 0;
   });
