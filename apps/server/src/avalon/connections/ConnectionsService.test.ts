@@ -7715,4 +7715,89 @@ describe("AvalonConnections outside failures", () => {
         }),
       ),
   );
+
+  it.effect(
+    "re-adding a removed service keeps teammatesAllowed false and owner_only tool audiences",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* makeFake(BASE);
+        yield* Effect.gen(function* () {
+          yield* seed;
+          const connections = yield* AvalonConnections;
+          const first = yield* addPosthog;
+          const firstId = first.connection.connectionId;
+          const queryDigest = toolOf(first, "query")!.pinDigest;
+          const searchDigest = toolOf(first, "search_web")!.pinDigest;
+
+          // Close the whole connection to teammates, set query to owner_only with no mode choice,
+          // and set search_web to Allowed + owner_only.
+          yield* connections.setTeammatesAllowed(owner, {
+            orgId,
+            connectionId: firstId,
+            teammatesAllowed: false,
+          });
+          yield* connections.setToolAudience(owner, {
+            orgId,
+            connectionId: firstId,
+            tool: "query",
+            audience: "owner_only",
+            digest: queryDigest,
+          });
+          yield* connections.setToolModes(owner, {
+            orgId,
+            connectionId: firstId,
+            modes: [{ tool: "search_web", mode: "read", digest: searchDigest }],
+          });
+          yield* connections.setToolAudience(owner, {
+            orgId,
+            connectionId: firstId,
+            tool: "search_web",
+            audience: "owner_only",
+            digest: searchDigest,
+          });
+
+          yield* connections.remove(owner, { orgId, connectionId: firstId });
+
+          // Change search_web's definition so its Allowed mode lapses on re-add.
+          yield* fake.set({
+            ...BASE,
+            tools: BASE.tools.map((tool) =>
+              tool.name === "search_web"
+                ? { ...tool, description: "Changed search tool description" }
+                : tool,
+            ),
+          });
+
+          const readded = yield* addPosthog;
+          assert.isFalse(readded.connection.teammatesAllowed);
+          const query = toolOf(readded, "query")!;
+          assert.strictEqual(query.audience, "owner_only");
+          assert.isTrue(query.audienceOwnerSet);
+
+          const search = toolOf(readded, "search_web")!;
+          assert.notStrictEqual(search.mode, "read");
+          assert.strictEqual(search.audience, "owner_only");
+          assert.isTrue(search.audienceOwnerSet);
+
+          const sql = yield* SqlClient.SqlClient;
+          const [searchRow] = yield* sql<{ ownerMarksJson: string | null }>`
+            SELECT owner_marks_json AS "ownerMarksJson"
+            FROM avalon_connection_tools
+            WHERE org_id = ${orgId} AND connection_id = ${readded.connection.connectionId}
+              AND tool_name = 'search_web'`;
+          assert.isNotNull(searchRow?.ownerMarksJson);
+          assert.isUndefined(JSON.parse(searchRow!.ownerMarksJson!).mode);
+        }).pipe(
+          Effect.provide(
+            layerWithRefreshes(
+              fake,
+              Layer.empty,
+              [],
+              {},
+              makeMigratedSqliteLayer({ storage: "file" }),
+            ),
+          ),
+        );
+      }).pipe(Effect.scoped),
+  );
 });
