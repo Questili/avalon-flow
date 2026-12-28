@@ -1,6 +1,6 @@
 import type { AvalonFeedRow } from "./avalonChatFeed.ts";
 import type { AvalonChatRow } from "./avalonChatScreen.ts";
-import { avalonMessageCopyText } from "./avalonMessagePage.ts";
+import { avalonMessageCopyText } from "./avalonMessageText.ts";
 
 /** One mark on a chat's rail: a message of the reader's, and the reply that answered it. */
 export interface AvalonRailItem {

@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { AvalonAgentId, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
+import { AvalonAgentId, AvalonOrgId, AvalonPersonId, STORED_ID } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -76,10 +76,11 @@ const samples = (count: number) => Array.from({ length: count }, (_, i) => `Samp
 /** The pages Avalon posted in someone's direct chat with the Chief of staff, oldest first. */
 const pagesTo = Effect.fn("test.pagesTo")(function* (personId: AvalonPersonId) {
   const sql = yield* SqlClient.SqlClient;
-  return yield* sql<{ body: string; form: string | null }>`SELECT m.body, m.form
+  return yield* sql<{ body: string }>`SELECT m.body
     FROM avalon_messages m JOIN avalon_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id
     WHERE m.org_id = ${orgId} AND c.direct_key = ${`${personId}:${chief}`}
-      AND m.author_kind = 'system' AND m.status = 'posted' AND m.form = 'brief'
+      AND m.author_kind = 'system' AND m.status = 'posted'
+      AND m.message_id LIKE ${`${STORED_ID.holderDash}%`}
     ORDER BY m.seq`;
 });
 const as = (personId: AvalonPersonId) => [{ _tag: "person", orgId, personId } as const];
@@ -123,9 +124,9 @@ const toldDays = Effect.fn("test.toldDays")(function* (personId: AvalonPersonId)
 
 const bodies = pagesTo(zoya).pipe(Effect.map((pages) => pages.map((page) => page.body)));
 
-describe("a teammate's morning page", () => {
+describe("a teammate's morning message", () => {
   it.effect(
-    "comes once at the start of her day, as a page, and tells a thing again only when it changes",
+    "comes once at the start of her day, and tells a thing again only when it changes",
     () =>
       Effect.gen(function* () {
         yield* seed;
@@ -140,7 +141,6 @@ describe("a teammate's morning page", () => {
         yield* tickAt(MONDAY);
         assert.deepStrictEqual(yield* pagesTo(zoya), [
           {
-            form: "brief",
             body: [
               "Needs you:",
               "- Call the tile shop (Jobs), due today.",

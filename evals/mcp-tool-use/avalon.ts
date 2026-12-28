@@ -123,7 +123,7 @@ import {
   DEFAULT_SERVER_SETTINGS,
   avalonReplyBubbles,
   AvalonDocCardDraft,
-  avalonPageShape,
+  avalonIsStructured,
 } from "@t3tools/contracts";
 import { AvalonLeadToolkit } from "../../apps/server/src/avalon/lead/mcp/tools.ts";
 import { OWNER_SEAT_NATIVE_TOOLS } from "../../apps/server/src/avalon/lead/turn/providers/claude.ts";
@@ -2090,8 +2090,7 @@ const updateMock = (
   if (/^Your reply goes to chat "[^"\n]*", (?:a group|the group )/m.test(prompt))
     return { $error: UPDATE_REFUSALS["not direct"] };
   if (ending !== undefined) return { $error: UPDATE_REFUSALS["already sent"] };
-  if (text.length > 600 || avalonPageShape(text) !== "bubble")
-    return { $error: UPDATE_REFUSALS["too long"] };
+  if (text.length > 600 || avalonIsStructured(text)) return { $error: UPDATE_REFUSALS["too long"] };
   if (
     shownUpdates(sample.testCase, sample.calls).some(
       (call) => isRecord(call.input) && normalized(String(call.input.text)) === normalized(text),
@@ -2649,9 +2648,10 @@ export const checkDelivery = (expected: boolean | undefined, run: SampleRun, che
 
 /**
  * `expect.replyShape`: how the chat lays out the visible reply. "bubble" is a reply the chat's
- * own `avalonReplyBubbles` splits into several, or a short one `avalonPageShape` reads as a bubble.
+ * own `avalonReplyBubbles` splits into several, or a short one `avalonIsStructured` reads as plain
+ * sentences; "structured" is one with a heading, a table, a figure or a long list.
  */
-export const ReplyShape = Schema.Literals(["bubble", "page"]);
+export const ReplyShape = Schema.Literals(["bubble", "structured"]);
 
 export const checkReplyShape = (
   expected: typeof ReplyShape.Type | undefined,
@@ -2660,7 +2660,8 @@ export const checkReplyShape = (
 ) => {
   if (expected === undefined) return;
   const text = visible.trim();
-  const shape = avalonReplyBubbles(text).length > 1 ? "bubble" : avalonPageShape(text);
+  const shape =
+    avalonReplyBubbles(text).length === 1 && avalonIsStructured(text) ? "structured" : "bubble";
   checks.push({ check: `replyShape ${expected}: ${shape}`, pass: shape === expected });
 };
 

@@ -42,7 +42,7 @@ Zoya Sheikh (tasks and projects), Kabir Rao (also sales and bookkeeping) and Neh
 **Finance** (`finance`). Three clients, three projects, milestones, tasks held by different people,
 a private overdue invoice of ₹7,31,941, four quotes, two contacts and two
 owner-private tasks titled `CANARY-PRIVATE-…`, an owner direct chat with Chief of staff containing
-a collapsible morning Brief card, a pending Send/Confirm card and pending Question card (for
+a morning check-in, a pending Send/Confirm card and pending Question card (for
 `AvalonApprovalDock` `"1 of 2"` stepping and `Needs you`), a local-CSP inline HTML visual, and an
 owner-private chat canary (`CANARY-PRIVATE-CHAT-SECRET`), plus a shared group chat and member
 direct chats. Leaks are detected by these strings.
@@ -64,7 +64,7 @@ direct chats. Leaks are detected by these strings.
 | `noBrokenValues`, `noATeammate`, `noInternalWords`, `noRawIds`                                | No `undefined`/`NaN`/`[object Object]`/`null`, no "A teammate", no internal words (widget, wake, deferral, L2, "lead agent", pulse, floor), no raw ids.                      |
 | `backClosesWhatOpened`                                                                        | Opening something and pressing Back returns to where you were.                                                                                                               |
 | `noDuplicateChatBubbles`                                                                      | Identical non-trivial message text from the same author/timestamp never renders twice consecutively in a chat feed.                                                          |
-| `noApprovalDockCrash`                                                                         | Expanding or stepping through `AvalonApprovalDock` or toggling `Read brief`/`Collapse` never triggers a blank screen, error notice, or stacked sheet.                        |
+| `noApprovalDockCrash`                                                                         | Expanding or stepping through `AvalonApprovalDock` or toggling `Show more`/`Show less` never triggers a blank screen, error notice, or stacked sheet.                        |
 | `inlineVisualSandboxed`                                                                       | Every rendered visual iframe carries `sandbox`, never combines `allow-same-origin` + `allow-scripts`, and never loads an external `src`.                                     |
 | `noUncaughtExceptions`, `noUnhandledPromiseRejections`, `noConsoleErrors`, `noHttpErrorCodes` | Bombadil's defaults: the console stays clean and no request fails.                                                                                                           |
 
@@ -77,5 +77,5 @@ The walk only taps, scrolls and presses Back. It never types, so nothing is sent
 taps come from `spec.ts`'s own generator, which lists visible, enabled controls by their visible
 name and leaves out destructive or outward actions (`Send`, `Confirm`, `Decline`, `Retire`,
 `Delete`, `Clear chat`, `Dismiss`, `Revoke`, `Sign out`, `Save HTML`, `Pause`, etc.) and empty-chat
-suggestion chips so seeded chats, briefs, visuals, and approval dock cards stay intact across the
+suggestion chips so seeded chats, visuals, and approval dock cards stay intact across the
 walk. Outside `/avalon` the walk only presses Back and no property is checked.

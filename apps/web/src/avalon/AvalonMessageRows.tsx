@@ -23,20 +23,14 @@ import {
   avalonAskInPlace,
   avalonAskRefStatus,
 } from "@t3tools/client-runtime/avalon/avalonAskBlocks";
-import {
-  avalonDraftMarkdown,
-  avalonMessageLayout,
-  avalonPageHead,
-  avalonStreamLayout,
-  type AvalonMessageLayout,
-} from "@t3tools/client-runtime/avalon/avalonMessagePage";
+import { avalonDraftMarkdown } from "@t3tools/client-runtime/avalon/avalonMessageText";
 import { avalonNoticeParts } from "@t3tools/client-runtime/avalon/avalonNotice";
 import {
   AVALON_UNSENT_OUTSIDE_MEDIA,
   avalonMessageOutsideMedia,
   type AvalonOutsideMediaPlace,
 } from "@t3tools/client-runtime/avalon/avalonOutsideMedia";
-import { avalonDocRefLabel } from "@t3tools/client-runtime/avalon/avalonDocs";
+import { avalonDocRefLabel, avalonMessagePieces } from "@t3tools/client-runtime/avalon/avalonDocs";
 import {
   AVALON_OUTBOX_STATUS,
   avalonOutboxRetractable,
@@ -63,7 +57,6 @@ import { AvalonAvatar } from "./AvalonAvatar";
 import { avalonOutbox } from "./avalonOutbox";
 import { openAvalonProfile } from "./avalonProfileState";
 import {
-  avalonPageShape,
   AVALON_REACTION_EMOJI,
   AvalonOrgId,
   type EnvironmentId,
@@ -104,7 +97,7 @@ import { AvalonSettledRun } from "./AvalonReviewStatusLine";
 import { avalonClient } from "./avalonClient";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { AvalonMessageAttachments } from "./AvalonMessageAttachments";
-import { AvalonInAppLink, AvalonLinkedMarkdown, AvalonMessagePage } from "./AvalonMessagePage";
+import { AvalonInAppLink, AvalonLinkedMarkdown, AvalonMessagePieces } from "./AvalonMessageText";
 import { AVALON_ENGINE_PATH, AVALON_FILES_PATH } from "./avalonPlaceSearch";
 import { avalonChatRecordPlace } from "./avalonPlaces";
 import { AvalonTurnReceipt } from "./AvalonTurnReceipt";
@@ -134,17 +127,6 @@ const UPDATE_LINE = "min-w-0 max-w-[85%] px-3.5 py-1 text-sm text-muted-foregrou
 // never in the viewer's own bubble fill.
 const RELAY_SURFACE =
   "flex w-full min-w-0 flex-col rounded-2xl border border-border bg-muted/40 text-sm text-foreground";
-
-// A streamed reply's layout by the row key its message takes, so posting never re-lays it out.
-const streamLayouts = new Map<string, AvalonMessageLayout>();
-const STREAM_LAYOUTS_KEPT = 200;
-function avalonHoldStreamLayout(key: string, layout: AvalonMessageLayout) {
-  streamLayouts.delete(key);
-  streamLayouts.set(key, layout);
-  const oldest = streamLayouts.keys().next();
-  if (streamLayouts.size > STREAM_LAYOUTS_KEPT && oldest.done !== true)
-    streamLayouts.delete(oldest.value);
-}
 
 /** Who and when, over the first bubble of a group. The bubble's own label reads both aloud. */
 function HeadLine(props: {
@@ -281,8 +263,6 @@ export function AvalonMessageRow(props: {
   /** Toggles the viewer's reaction; null where they can't react, such as a privileged card. */
   readonly onReact: ((emoji: AvalonReactionEmoji) => void) | null;
   readonly previewKey: string;
-  /** The reader's first name, for a brief's greeting. */
-  readonly firstName?: string | null;
   readonly connected: boolean;
   /** The cards this row leads, drawn as one (`avalonGroupCardRows`); `widget` is the first's. */
   readonly group?: {
@@ -299,8 +279,6 @@ export function AvalonMessageRow(props: {
   readonly replyQuote?: AvalonQuoted | null;
   /** Puts this message in the composer's reply line; null where the viewer can't reply here. */
   readonly onReply?: (() => void) | null;
-  /** A long brief was folded back: the feed brings its top into view. */
-  readonly onJumpToStart?: () => void;
 }) {
   const { row, onReact } = props;
   const gt = useGT();
@@ -349,15 +327,10 @@ export function AvalonMessageRow(props: {
   const mine = new Set(props.reactions.flatMap((chip) => (chip.mine ? [chip.emoji] : [])));
   const canReact = onReact !== null && !deleted;
   const onReply = deleted || suggested ? null : (props.onReply ?? null);
-  const layout =
-    row.own || !hasBody || update
-      ? "bubble"
-      : message.ui?.length
-        ? "page"
-        : (streamLayouts.get(row.key) ?? avalonMessageLayout(message));
+  const pieces =
+    hasBody && !update && author._tag !== "human" ? avalonMessagePieces(message.body, message) : [];
+  const hasFigure = pieces.some((piece) => piece.type === "embed");
   const label = `${avalonMessageLabel(row, formatTime(message.createdAt))}${afterReading === null ? "" : ` ${afterReading}`}`;
-  // A page's card is its foot, across the page's width.
-  const onPage = hasBubble && layout !== "bubble";
   const drawCard = (
     widget: AvalonWidget | undefined,
     papers: ReadonlyArray<AvalonDocFile> | undefined,
@@ -398,6 +371,39 @@ export function AvalonMessageRow(props: {
       />
     );
 
+  const words = (markdown: string) => (
+    <AvalonFoldText text={markdown} fold={AVALON_FOLD_MESSAGE}>
+      {(shown) => (
+        <AvalonLinkedMarkdown
+          markdown={
+            props.mentionNames === undefined
+              ? shown
+              : avalonMentionMarkdown(shown, props.mentionNames, message.mentions)
+          }
+          links={message.links}
+          environmentId={props.environmentId}
+          orgId={props.orgId}
+        />
+      )}
+    </AvalonFoldText>
+  );
+  const bubbled = (markdown: string) => <div className={OTHER_BUBBLE}>{words(markdown)}</div>;
+  const notes = (
+    <>
+      {suggested || changed !== null ? (
+        <p className="pt-0.5 text-xs text-muted-foreground">
+          {suggested ? AVALON_CHAT_COPY.suggestion : changed}
+        </p>
+      ) : null}
+      {afterReading === null ? null : (
+        <p className="pt-0.5 text-xs text-muted-foreground">{afterReading}</p>
+      )}
+      {askStatus === null ? null : (
+        <p className="pt-0.5 text-xs font-medium text-muted-foreground">{askStatus}</p>
+      )}
+    </>
+  );
+
   return (
     <AvalonOutsideMediaPlaceContext
       value={{ place: avalonMessageOutsideMedia(message), environmentId: props.environmentId }}
@@ -405,8 +411,7 @@ export function AvalonMessageRow(props: {
       <div
         className={cn(
           ROW,
-          // A page starts a new block even inside one author's run.
-          layout === "bubble" ? rowSpacing(row.continues) : "pt-5",
+          rowSpacing(row.continues),
           "group/avalon-message",
           row.own ? "items-end" : "items-start",
         )}
@@ -465,26 +470,19 @@ export function AvalonMessageRow(props: {
           <AvalonDocRefs refs={refs} environmentId={props.environmentId} orgId={props.orgId} />
         )}
         <div className={cn("flex w-full items-center gap-1", row.own && "flex-row-reverse")}>
-          {onPage ? (
-            <div className="min-w-0 flex-1">
-              <AvalonMessagePage
+          {hasFigure ? (
+            <div
+              role="article"
+              aria-label={label}
+              className="flex min-w-0 flex-1 flex-col items-start gap-1"
+            >
+              <AvalonMessagePieces
                 environmentId={props.environmentId}
                 orgId={props.orgId}
-                body={message.body}
-                links={message.links}
-                embeds={message.embeds}
-                ui={message.ui}
-                label={label}
-                head={avalonPageHead(message, props.firstName ?? null)}
-                foot={hasCard ? card : null}
-                onCollapse={props.onJumpToStart}
+                pieces={pieces}
+                words={bubbled}
               />
-              {changed === null ? null : (
-                <p className="pt-0.5 text-xs text-muted-foreground">{changed}</p>
-              )}
-              {afterReading === null ? null : (
-                <p className="pt-0.5 text-xs text-muted-foreground">{afterReading}</p>
-              )}
+              <div className="px-1 empty:hidden">{notes}</div>
             </div>
           ) : hasBubble ? (
             <div
@@ -493,34 +491,11 @@ export function AvalonMessageRow(props: {
               className={update ? UPDATE_LINE : row.own ? BUBBLE : OTHER_BUBBLE}
             >
               {hasBody ? (
-                <AvalonFoldText text={message.body} fold={AVALON_FOLD_MESSAGE}>
-                  {(shown) => (
-                    <AvalonLinkedMarkdown
-                      markdown={
-                        props.mentionNames === undefined
-                          ? shown
-                          : avalonMentionMarkdown(shown, props.mentionNames, message.mentions)
-                      }
-                      links={message.links}
-                      environmentId={props.environmentId}
-                      orgId={props.orgId}
-                    />
-                  )}
-                </AvalonFoldText>
+                words(message.body)
               ) : deleted ? (
                 <p className="italic text-muted-foreground">Message deleted</p>
               ) : null}
-              {suggested || changed !== null ? (
-                <p className="pt-0.5 text-xs text-muted-foreground">
-                  {suggested ? AVALON_CHAT_COPY.suggestion : changed}
-                </p>
-              ) : null}
-              {afterReading === null ? null : (
-                <p className="pt-0.5 text-xs text-muted-foreground">{afterReading}</p>
-              )}
-              {askStatus === null ? null : (
-                <p className="pt-0.5 text-xs font-medium text-muted-foreground">{askStatus}</p>
-              )}
+              {notes}
             </div>
           ) : null}
           {canReact && (hasBubble || !hasCard) ? (
@@ -543,7 +518,7 @@ export function AvalonMessageRow(props: {
             />
           </div>
         ) : null}
-        {hasCard && !onPage ? (
+        {hasCard ? (
           <div className="flex w-full items-start gap-1">
             <div className="min-w-0 flex-1">{card}</div>
             {/* Kept without the menu too, so cards one under another share one width. */}
@@ -796,7 +771,7 @@ function AvalonReactMenu(props: {
 
 const noDraftTextAtom: Atom.Atom<string | null> = Atom.make<string | null>(null);
 
-/** A reply still streaming, laid out as its message will be so nothing moves when it lands. */
+/** A reply still streaming, in the bubble its message will take. */
 export function AvalonDraftRow(props: {
   readonly row: DraftRow;
   readonly environmentId: EnvironmentId;
@@ -808,21 +783,12 @@ export function AvalonDraftRow(props: {
 }) {
   const { row } = props;
   const liveText = useAtomValue(props.draftTextAtom ?? noDraftTextAtom);
-  const rawText = liveText ?? row.draft.text;
-  const text = avalonDraftMarkdown(rawText);
+  const text = avalonDraftMarkdown(liveText ?? row.draft.text);
   const label = avalonSentences([
     `${row.authorLabel}, agent`,
     avalonPlainText(text),
     "Still writing",
   ]);
-  // Decided once and held, so the reply never jumps from bubble to page as it streams.
-  const [held, setHeld] = useState<AvalonMessageLayout | null>(null);
-  const layout = avalonStreamLayout(held ?? (text !== rawText ? "page" : null), rawText);
-  if (layout !== held) setHeld(layout);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the held layout to the message row that takes this row's key when the reply posts
-  useEffect(() => {
-    if (layout !== null) avalonHoldStreamLayout(row.key, layout);
-  }, [row.key, layout]);
   return (
     <AvalonOutsideMediaPlaceContext
       value={{ place: AVALON_UNSENT_OUTSIDE_MEDIA, environmentId: props.environmentId }}
@@ -831,21 +797,9 @@ export function AvalonDraftRow(props: {
         {row.showAuthor && props.direct === false ? (
           <HeadLine label={row.authorLabel} avatar={avalonAgentAvatar(row.draft.agentId)} />
         ) : null}
-        {layout === "page" ? (
-          <AvalonMessagePage
-            environmentId={props.environmentId}
-            orgId={props.orgId}
-            body={text}
-            links={undefined}
-            embeds={undefined}
-            label={label}
-            head={null}
-          />
-        ) : (
-          <div role="article" aria-label={label} className={OTHER_BUBBLE}>
-            <AvalonBody markdown={text} environmentId={props.environmentId} />
-          </div>
-        )}
+        <div role="article" aria-label={label} className={OTHER_BUBBLE}>
+          <AvalonBody markdown={text} environmentId={props.environmentId} />
+        </div>
       </div>
     </AvalonOutsideMediaPlaceContext>
   );
@@ -1062,9 +1016,9 @@ export function AvalonRelayRow(props: {
     );
   }
   const body = row.message.body;
-  const words = (
+  const words = (markdown: string) => (
     <AvalonBody
-      markdown={body}
+      markdown={markdown}
       environmentId={props.environmentId}
       outsideMedia={avalonMessageOutsideMedia(row.message)}
     />
@@ -1093,7 +1047,9 @@ export function AvalonRelayRow(props: {
             </p>
           )}
           {expanded ? (
-            <div className="flex max-h-96 flex-col gap-1 overflow-auto px-3 pb-3">{words}</div>
+            <div className="flex max-h-96 flex-col gap-1 overflow-auto px-3 pb-3">
+              {words(body)}
+            </div>
           ) : null}
         </div>
         {files}
@@ -1116,20 +1072,12 @@ export function AvalonRelayRow(props: {
           {label}
           <span className="tabular-nums">· {time}</span>
         </p>
-        {avalonPageShape(body) === "page" ? (
-          // Its figures draw in place, as they do in the chat it came from.
-          <AvalonMessagePage
-            environmentId={props.environmentId}
-            orgId={props.orgId}
-            body={body}
-            links={undefined}
-            embeds={undefined}
-            label={label}
-            head={null}
-          />
-        ) : (
-          words
-        )}
+        <AvalonMessagePieces
+          environmentId={props.environmentId}
+          orgId={props.orgId}
+          pieces={avalonMessagePieces(body, row.message)}
+          words={words}
+        />
       </div>
       {files}
     </div>

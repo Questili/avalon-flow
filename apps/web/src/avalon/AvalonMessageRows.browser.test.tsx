@@ -133,34 +133,15 @@ vi.mock(import("./useAvalonOwnerLevel"), async (importOriginal) => ({
   useAvalonOwnerLevelKnown: () => false,
 }));
 
-// Ambermill, invented: Zoya's morning page, as Avalon writes it at 08:00 her time.
 const zoya = AvalonPersonId.make("ambermill-zoya");
-const page8 = {
-  ...makeAvalonFixtureMessages(1)[0]!,
-  messageId: AvalonMessageId.make(`${STORED_ID.holderDash}morning-1`),
-  author: { _tag: "system" },
-  kind: "system",
-  form: "brief",
-  widgetId: null,
-  createdAt: new Date(2026, 10, 23, 8).toISOString(),
-  body: [
-    "Clients:",
-    "- Follow-ups today: 1.",
-    "- Corran rollout for Corran Tiles has no next step.",
-    "",
-    "Coming up:",
-    "- Juniper launch for Juniper Loom is expected by Mon 23 Nov.",
-  ].join("\n"),
-} as const;
 
-describe("Avalon's morning page in a chat", () => {
-  it("reads Good morning, Zoya over real headings and lists, never ## or hyphens", async () => {
-    const [row] = buildAvalonFeedRows([page8], { personId: zoya, agentNames: new Map() }).filter(
+describe("a check-in in a chat", () => {
+  const drawn = (message: AvalonMessage) => {
+    const [row] = buildAvalonFeedRows([message], { personId: zoya, agentNames: new Map() }).filter(
       (one) => one.type === "message",
     );
-    expect(row?.type).toBe("message");
-    if (row?.type !== "message") return;
-    await using _screen = await render(
+    if (row?.type !== "message") throw new Error("no message row");
+    return render(
       <AvalonMessageRow
         row={row}
         head={null}
@@ -172,37 +153,66 @@ describe("Avalon's morning page in a chat", () => {
         heldFor={null}
         reactions={[]}
         onReact={null}
-        previewKey="page"
-        firstName="Zoya"
+        previewKey="check-in"
         connected
       />,
     );
-    await expect
-      .element(page.getByRole("heading", { level: 2, name: "Good morning, Zoya" }))
-      .toBeVisible();
-    // A brief opens on its first four lines; the rest is behind Read brief.
-    await expect
-      .element(page.getByText("Juniper launch", { exact: false }))
-      .not.toBeInTheDocument();
-    await page.getByRole("button", { name: "Read brief" }).click();
-    await expect.element(page.getByRole("button", { name: "Collapse" })).toBeVisible();
-    expect(
-      page
-        .getByRole("heading", { level: 3 })
-        .elements()
-        .map((heading) => heading.textContent),
-    ).toEqual(["Clients", "Coming up"]);
-    await expect
-      .element(
-        page
-          .getByRole("listitem")
-          .filter({ hasText: "Corran rollout for Corran Tiles has no next step." }),
-      )
-      .toBeVisible();
-    const text = document.body.textContent ?? "";
-    expect(text).not.toContain("##");
-    expect(text).not.toContain("- Corran");
-    expect(text).not.toContain("Clients:");
+  };
+  const body = [
+    "## Today",
+    "- Corran rollout for Corran Tiles has no next step.",
+    "",
+    "## Money",
+    "- Nothing is overdue.",
+    "",
+    "## Next",
+    "- Juniper launch is expected by Mon 23 Nov.",
+  ].join("\n");
+
+  it("is an ordinary message: all of it in view, no greeting over it and no part that folds", async () => {
+    // A row an older version stored still carries its `form`, which nothing reads.
+    const stored = {
+      ...makeAvalonFixtureMessages(1)[0]!,
+      messageId: AvalonMessageId.make(`${STORED_ID.holderDash}morning-1`),
+      author: { _tag: "system" },
+      kind: "system",
+      form: "brief",
+      widgetId: null,
+      body,
+    } as const;
+    await using _screen = await drawn(stored);
+    const article = page.getByRole("article");
+    await expect.element(article.getByText("Corran rollout", { exact: false })).toBeVisible();
+    await expect.element(article.getByText("Juniper launch", { exact: false })).toBeVisible();
+    expect(article.getByRole("button").elements()).toEqual([]);
+    expect(document.body.textContent).not.toMatch(/Good (morning|afternoon|evening)/);
+  });
+
+  it("draws a figure where the words put it, between them", async () => {
+    await using _screen = await drawn({
+      ...makeAvalonFixtureMessages(1)[0]!,
+      author: {
+        _tag: "agent",
+        agentId: AvalonAgentId.make("lead"),
+        memberId: AvalonMemberId.make("member-lead"),
+        ownerPersonId: zoya,
+        threadId: ThreadId.make("thread-lead"),
+      },
+      kind: "text",
+      status: "posted",
+      widgetId: null,
+      body: "Two tasks are late.\n\n```avalon_chart\nf_test000001\n```\n\nBoth are Arjun's.",
+      embeds: [{ _tag: "broken", message: "Couldn't draw this chart." }],
+    });
+    const article = page.getByRole("article");
+    await expect.element(article.getByText("Both are Arjun's.")).toBeVisible();
+    const text = article.element().textContent ?? "";
+    const order = ["Two tasks are late.", "Couldn't draw this chart.", "Both are Arjun's."];
+    expect(order.map((words) => text.indexOf(words))).toEqual(
+      order.map((words) => text.indexOf(words)).toSorted((a, b) => a - b),
+    );
+    expect(text).toContain(order[1]);
+    expect(text).not.toContain("avalon_chart");
   });
 });
 
@@ -245,7 +255,6 @@ describe("an agent's reply opens what it names from its words, never from button
         reactions={[]}
         onReact={null}
         previewKey="names"
-        firstName="Zoya"
         connected
       />,
     );
@@ -383,7 +392,11 @@ describe("an agent's reply opens what it names from its words, never from button
     ["inline code", "See `W-3` and `Harbourline`.", []],
     ["a table", "| Task | Client |\n| --- | --- |\n| W-3 | Harbourline |", ["W-3", "Harbourline"]],
     ["a quote", "> W-3 is late for Harbourline.", ["W-3", "Harbourline"]],
-    ["a page's titles only", "**W-3**\n\nThe launch moved.\n\n## Harbourline\n\nThey agreed.", []],
+    [
+      "its headings",
+      "**W-3**\n\nThe launch moved.\n\n## Harbourline\n\nThey agreed.",
+      ["W-3", "Harbourline"],
+    ],
   ] as const)("shows no Open button for names written in %s", async (_shape, body, linked) => {
     await using _screen = await drawn(reply(2, body));
     await expect.element(page.getByRole("article")).toBeVisible();
@@ -709,7 +722,7 @@ describe("a file an agent passed on with someone's words", () => {
 });
 
 // The owner wants agents' replies in bubbles; a redesign has dropped them before.
-describe("an agent's short reply is a bubble, its structured one a page", () => {
+describe("an agent's reply is a bubble, short or with headings", () => {
   const agent = {
     _tag: "agent",
     agentId: AvalonAgentId.make("lead"),
@@ -780,7 +793,7 @@ describe("an agent's short reply is a bubble, its structured one a page", () => 
   };
   const SHORT = "The proofs are ready.";
   const WRAPS = "The proofs are ready and Harbourline has them. ".repeat(6).trim();
-  const PAGE = "# Launch plan\n\nTwo things moved.\n\n## Proofs\n\nReady.\n\n## Print\n\nFriday.";
+  const HEADED = "# Launch plan\n\nTwo things moved.\n\n## Proofs\n\nReady.\n\n## Print\n\nFriday.";
 
   it.each([
     ["a direct chat", true, false],
@@ -804,10 +817,11 @@ describe("an agent's short reply is a bubble, its structured one a page", () => 
       await expect.element(page.getByRole("article")).toBeVisible();
       expect(look().share).toBeLessThanOrEqual(0.86);
     }
-    await using _page = await drawn(direct, PAGE, streaming);
+    await using _headed = await drawn(direct, HEADED, streaming);
     await expect.element(page.getByRole("heading", { name: "Proofs" })).toBeVisible();
-    expect(look()).toMatchObject({ filled: false, rounded: false });
-    expect(look().share).toBeGreaterThan(0.95);
+    expect(look()).toMatchObject({ filled: true, rounded: true });
+    expect(look().share).toBeLessThanOrEqual(0.86);
+    expect(page.getByRole("article").getByRole("button").elements()).toEqual([]);
   });
 });
 

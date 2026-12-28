@@ -251,7 +251,7 @@ const LEAD_FIXTURE: AvalonLeadProfile = {
       dueAt: "2026-11-11T14:30:00.000Z",
       chatId: null,
     },
-    { kind: "scheduled", title: "Morning brief", chatId: null },
+    { kind: "scheduled", title: "Morning check-in", chatId: null },
   ],
 };
 

@@ -179,7 +179,7 @@ export const AVALON_GUIDE_TOPICS: readonly AvalonGuideTopic[] = [
       "Connect mailboxes and repositories so agents keep up with incoming work on a calm schedule.",
     ),
     bullets: [
-      msg("Check-ins send scheduled morning or weekly briefs without you having to ask."),
+      msg("Check-ins message you each morning or week without you having to ask."),
       msg(
         "Connect your work email so agents can spot bills, track threads, and draft replies for your approval.",
       ),
@@ -194,7 +194,7 @@ export const AVALON_GUIDE_TOPICS: readonly AvalonGuideTopic[] = [
     prompts: [
       {
         id: "auto-checkin",
-        label: msg("Set up a morning brief"),
+        label: msg("Set up a morning check-in"),
         prompt: msg(
           "Help me tune our morning check-in so it covers only what matters most to start the day.",
         ),

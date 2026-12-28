@@ -196,7 +196,7 @@ export const AVALON_BRIEFS = {
     morning: "Morning check-in",
     afternoon: "Afternoon check-in",
     evening: "Evening check-in",
-    page: "Morning page",
+    page: "Morning message",
   },
   edit: "Edit check-in",
   save: "Save",
@@ -209,10 +209,11 @@ export const AVALON_BRIEFS = {
   failed: "Couldn't change your check-in. It stays as it was.",
 } as const;
 
-// The seeded evening check-in is stored as "Evening summary", which its agent reads in its
-// "Scheduled:" line, so only the screens name it as Your check-ins does, until someone renames it.
+// These seeded check-ins are stored under their first names, which their agent reads in its
+// "Scheduled:" line, so only the screens name them as check-ins, until someone renames them.
 const SEEDED_NAMES: Readonly<Record<string, readonly [stored: string, shown: string]>> = {
   "checkin-evening": ["Evening summary", AVALON_BRIEFS.titles.evening],
+  "checkin-weekly": ["Weekly brief", "Weekly check-in"],
 };
 
 /** A check-in's name in the company's list, the seeded ones as Your check-ins names them. */

@@ -1,8 +1,7 @@
 import {
-  avalonIsBrief,
-  avalonMessageShape,
   avalonPageGist,
   avalonPreviewText,
+  avalonShowsGist,
   type AvalonAgentId,
   type AvalonChatListEvent,
   type AvalonChatMember,
@@ -74,15 +73,6 @@ export function compactInboxSnapshot(
       last.attachments !== undefined ||
       last.links !== undefined ||
       waitingChats.has(`${orgId}:${chatId}`)
-    ) {
-      chats.push(chat);
-      continue;
-    }
-    // Keep short briefs without lastPreview uncompacted so we never drop their greeting or invent lastPreview.
-    if (
-      last.author._tag === "agent" &&
-      chat.lastPreview === undefined &&
-      avalonIsBrief(last.body, last.form)
     ) {
       chats.push(chat);
       continue;
@@ -167,7 +157,7 @@ export function compactInboxSnapshot(
     const text =
       chat.lastPreview !== undefined
         ? chat.lastPreview.gist
-        : last.author._tag === "agent" && avalonMessageShape(last) === "page"
+        : last.author._tag === "agent" && avalonShowsGist(last)
           ? avalonPreviewText(avalonPageGist(last.body))
           : avalonPreviewText(last.body);
     const author: AvalonInboxGroup["rows"][number][8] =

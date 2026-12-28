@@ -1,5 +1,3 @@
-import { avalonPageSections } from "@t3tools/contracts";
-
 /** The last index in sorted `values` whose value passes `before`, or -1. */
 const lastWhere = (values: ReadonlyArray<number>, before: (value: number) => boolean) => {
   let low = 0;
@@ -50,8 +48,7 @@ const boundaries = (text: string) => {
   const headings: Array<number> = [];
   let offset = 0;
   for (const line of text.split("\n")) {
-    if (offset > 0 && avalonPageSections(`${line}\n.\n`).some(({ title }) => title !== null))
-      headings.push(offset);
+    if (offset > 0 && /^#{1,6}\s/.test(line)) headings.push(offset);
     offset += line.length + 1;
   }
   const after = (pattern: RegExp) => [...text.matchAll(pattern)].map((m) => m.index + m[0].length);
