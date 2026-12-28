@@ -100,6 +100,7 @@ import { LoadingStrip } from "../../components/ui/LoadingStrip";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { useContentTopInset } from "../../components/ui/useBarInset";
 import { isAppActive, useAppActive, useReduceMotionEnabled } from "../../lib/appState";
+import { useHardwareBack } from "../../lib/backHandler";
 import { NativeScrollViewMarker } from "../../native/NativeScrollViewMarker";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { HeaderItemsWidthContext } from "../../native/header-items-width";
@@ -130,7 +131,9 @@ import { AvalonOutsideMediaPlaceContext } from "./components/avalonOutsidePlace"
 import { askForAvalonNotifications } from "./notifications/installAvalonNotifications";
 import { avalonStackWithoutChat } from "./state/avalonChatStack";
 import { resetRootStack } from "../../lib/root-stack-reset";
-import { AvalonEditMessageSheet, AvalonMessageSheet } from "./components/AvalonMessageSheet";
+import { avalonHaptics } from "./avalonHaptics";
+import { AvalonEditScrim } from "./components/AvalonEditScrim";
+import { AvalonMessageSheet } from "./components/AvalonMessageSheet";
 import { useAvalonOpenTarget } from "./components/AvalonMessagePage";
 import { AvalonTurnReceiptSheet } from "./components/AvalonTurnReceiptSheet";
 import type { AvalonFace } from "./components/AvalonAgentFace";
@@ -152,6 +155,7 @@ import {
   AvalonDayLine,
   AvalonDraftBubble,
   AvalonMessageBubble,
+  AvalonEditedMessage,
   AvalonReplyFooter,
   AvalonPendingBubble,
   useAvalonOutboxAnnouncements,
@@ -1279,7 +1283,10 @@ function AvalonChatFeed(props: {
   );
   const [listHeight, setListHeight] = useState(0);
   const overlayRef = useRef<ComponentRef<typeof View>>(null);
+  const [editing, setEditing] = useState<AvalonMessage | null>(null);
   const onComposerLayout = (event: LayoutChangeEvent) => {
+    // The feed keeps its place behind an edit, which only stands over it.
+    if (editing !== null) return;
     contentInsetEndAdjustment.set(event.nativeEvent.layout.height);
     setComposerHeight(event.nativeEvent.layout.height);
   };
@@ -1764,18 +1771,28 @@ function AvalonChatFeed(props: {
   );
   const runEditMessage = useAtomCommand(avalonClient.editMessage, { reportFailure: false });
   const runDeleteMessage = useAtomCommand(avalonClient.deleteMessage, { reportFailure: false });
-  const [editingMessage, setEditingMessage] = useState<AvalonMessage | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
 
+  // A chat that stops taking messages loses its composer, and the edit in it.
+  if (editing !== null && !canReply) setEditing(null);
   const openEditMessage = (message: AvalonMessage) => {
+    composerRef.current?.settle();
     setEditError(null);
-    setEditingMessage(message);
+    setEditing(message);
   };
 
+  const cancelEdit = () => {
+    if (!savingEdit) setEditing(null);
+  };
+  useHardwareBack(editing !== null, () => {
+    cancelEdit();
+    return true;
+  });
+
   const saveEditedMessage = (body: string) => {
-    const target = editingMessage;
-    if (target === null) return;
+    const target = editing;
+    if (target === null || savingEdit) return;
     setSavingEdit(true);
     setEditError(null);
     void runEditMessage({
@@ -1784,6 +1801,7 @@ function AvalonChatFeed(props: {
     }).then((result) => {
       setSavingEdit(false);
       if (AsyncResult.isFailure(result)) {
+        avalonHaptics.error();
         setEditError(
           avalonFailureText(
             squashAtomCommandFailure(result),
@@ -1794,7 +1812,8 @@ function AvalonChatFeed(props: {
         );
         return;
       }
-      setEditingMessage(null);
+      avalonHaptics.selection();
+      setEditing(null);
     });
   };
 
@@ -1821,9 +1840,7 @@ function AvalonChatFeed(props: {
             );
             return;
           }
-          setEditingMessage((current) =>
-            current?.messageId === message.messageId ? null : current,
-          );
+          setEditing((current) => (current?.messageId === message.messageId ? null : current));
         });
       },
     });
@@ -2224,6 +2241,18 @@ function AvalonChatFeed(props: {
         onFocusChange={onComposerFocus}
         editorRef={editorRef}
         ref={composerRef}
+        editing={
+          editing === null
+            ? null
+            : {
+                messageId: editing.messageId,
+                body: editing.body,
+                saving: savingEdit,
+                error: editError,
+                onSave: saveEditedMessage,
+                onCancel: cancelEdit,
+              }
+        }
         mentionable={props.mentionable}
         mentionNames={props.mentionNames}
         viewerMemberId={viewerMemberId}
@@ -2393,6 +2422,7 @@ function AvalonChatFeed(props: {
       <KeyboardAwareLegendList
         ref={listRef}
         style={{ flex: 1 }}
+        importantForAccessibility={editing === null ? "auto" : "no-hide-descendants"}
         // RN 0.81+ drops inset-area touches (facebook/react-native#54123).
         applyWorkaroundForContentInsetHitTestBug
         {...(Platform.OS === "ios" ? { ScrollViewComponent: AvalonFeedScrollView } : {})}
@@ -2527,83 +2557,95 @@ function AvalonChatFeed(props: {
           <AvalonEmptyChat {...emptyWords} />
         </AvalonEmptyChatSpace>
       )}
+      {editing === null ? null : <AvalonEditScrim onCancel={cancelEdit} />}
       <KeyboardStickyView
         enabled={!keyboardSuspect}
+        accessibilityViewIsModal={editing !== null}
         pointerEvents="box-none"
         style={{ position: "absolute", bottom: 0, left: 0, right: 0 }}
         offset={{ closed: 0, opened: keyboardOffset }}
       >
         <View ref={overlayRef} onLayout={onComposerLayout} pointerEvents="box-none">
-          {/* As under the thread composer: the feed fades out behind the foot; Android's is opaque. */}
-          <View pointerEvents="none" className={AVALON_FOOT_BACKDROP} />
-          <AvalonScrollToEndButton
-            colorScheme={themeAppearance}
-            showScrollToEnd={showScrollToEnd}
-            unseen={unseen}
-            onScrollToEnd={jumpToEnd}
-          />
-          {noticeBar}
-          {landBar}
-          <AvalonAnswerWaiting environmentId={props.environmentId} chatId={props.chatId} />
-          {props.groupNotice === null ? null : (
-            <View className="px-6 pb-2">
-              <AppText textRole="caption" className="text-center text-foreground-muted">
-                {props.groupNotice}
-              </AppText>
-            </View>
-          )}
-          {props.pausedLine}
-          {props.connected && props.chat.live && trail.saysMore ? (
-            <View className="pb-2">
-              <AvalonWorkTrail
-                environmentId={props.environmentId}
-                trail={trail}
-                presence={turnsHere}
-                onStop={onStop}
-                openStep={openStep}
+          {editing === null ? (
+            <>
+              {/* As under the thread composer: the feed fades out behind the foot; Android's is opaque. */}
+              <View pointerEvents="none" className={AVALON_FOOT_BACKDROP} />
+              <AvalonScrollToEndButton
+                colorScheme={themeAppearance}
+                showScrollToEnd={showScrollToEnd}
+                unseen={unseen}
+                onScrollToEnd={jumpToEnd}
               />
-            </View>
-          ) : null}
-          {deletedText !== null &&
-          deletedText.personId === props.viewer.personId &&
-          feed.composer === "open" ? (
-            <AvalonUndoToast
-              id={deletedText.id}
-              text={reactorWords(msg("Message deleted"))}
-              paused={!focused || !appActive}
-              bottom={8}
-              onUndo={() => {
-                const draftToRestore = deletedText;
-                const composer = composerRef.current;
-                if (composer === null) {
-                  dismissDeleted();
-                  return;
-                }
-                void composer.restore(draftToRestore).then((outcome) => {
-                  if (outcome === "restored") {
-                    dismissDeleted();
-                    return;
-                  }
-                  void Dialog.confirm({
-                    title: reactorWords(msg("Replace current draft?")),
-                    message: reactorWords(
-                      msg(
-                        "Undoing this deletion will replace what's currently in your message box.",
-                      ),
-                    ),
-                    confirmText: reactorWords(msg("Replace")),
-                    destructive: true,
-                    onConfirm: () => {
-                      void composerRef.current
-                        ?.restore(draftToRestore, { replace: true })
-                        .then(() => dismissDeleted());
-                    },
-                  });
-                });
-              }}
-              onDismiss={dismissDeleted}
+              {noticeBar}
+              {landBar}
+              <AvalonAnswerWaiting environmentId={props.environmentId} chatId={props.chatId} />
+              {props.groupNotice === null ? null : (
+                <View className="px-6 pb-2">
+                  <AppText textRole="caption" className="text-center text-foreground-muted">
+                    {props.groupNotice}
+                  </AppText>
+                </View>
+              )}
+              {props.pausedLine}
+              {props.connected && props.chat.live && trail.saysMore ? (
+                <View className="pb-2">
+                  <AvalonWorkTrail
+                    environmentId={props.environmentId}
+                    trail={trail}
+                    presence={turnsHere}
+                    onStop={onStop}
+                    openStep={openStep}
+                  />
+                </View>
+              ) : null}
+              {deletedText !== null &&
+              deletedText.personId === props.viewer.personId &&
+              feed.composer === "open" ? (
+                <AvalonUndoToast
+                  id={deletedText.id}
+                  text={reactorWords(msg("Message deleted"))}
+                  paused={!focused || !appActive}
+                  bottom={8}
+                  onUndo={() => {
+                    const draftToRestore = deletedText;
+                    const composer = composerRef.current;
+                    if (composer === null) {
+                      dismissDeleted();
+                      return;
+                    }
+                    void composer.restore(draftToRestore).then((outcome) => {
+                      if (outcome === "restored") {
+                        dismissDeleted();
+                        return;
+                      }
+                      void Dialog.confirm({
+                        title: reactorWords(msg("Replace current draft?")),
+                        message: reactorWords(
+                          msg(
+                            "Undoing this deletion will replace what's currently in your message box.",
+                          ),
+                        ),
+                        confirmText: reactorWords(msg("Replace")),
+                        destructive: true,
+                        onConfirm: () => {
+                          void composerRef.current
+                            ?.restore(draftToRestore, { replace: true })
+                            .then(() => dismissDeleted());
+                        },
+                      });
+                    });
+                  }}
+                  onDismiss={dismissDeleted}
+                />
+              ) : null}
+            </>
+          ) : (
+            <AvalonEditedMessage
+              message={editing}
+              environmentId={props.environmentId}
+              markdownStyle={ownMarkdownStyle}
             />
-          ) : null}
+          )}
           {composer}
         </View>
       </KeyboardStickyView>
@@ -2647,18 +2689,6 @@ function AvalonChatFeed(props: {
             ? { onDelete: () => askDeleteMessage(actionsMessage) }
             : {})}
           onClose={() => setActions((current) => ({ ...current, messageId: "" }))}
-        />
-      )}
-      {editingMessage === null ? null : (
-        <AvalonEditMessageSheet
-          key={editingMessage.messageId}
-          initialBody={editingMessage.body}
-          saving={savingEdit}
-          error={editError}
-          onSave={saveEditedMessage}
-          onClose={() => {
-            if (!savingEdit) setEditingMessage(null);
-          }}
         />
       )}
       {receiptMessage === null ? null : (

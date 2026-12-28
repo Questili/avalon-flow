@@ -1063,3 +1063,20 @@ export const AVALON_COMPOSER_COPY = {
   notSaved: "Not sent: this device couldn't save it, so it's still here.",
   agentsYouCanAsk: "Agents you can ask",
 } as const;
+
+const lengthFormat = new Intl.NumberFormat();
+/** A posted message's words as an edit would save them, and whether it can: changed, and they fit. */
+export function avalonMessageEdit(posted: string, draft: string) {
+  const words = draft.trim();
+  const fits = words.length <= AVALON_MESSAGE_MAX_LENGTH;
+  return {
+    words,
+    savable: fits && words.length > 0 && words !== posted.trim(),
+    tooLong: fits
+      ? null
+      : AVALON_COMPOSER_COPY.tooLong(
+          lengthFormat.format(words.length),
+          lengthFormat.format(AVALON_MESSAGE_MAX_LENGTH),
+        ),
+  };
+}

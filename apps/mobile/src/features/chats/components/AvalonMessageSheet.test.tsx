@@ -1,4 +1,3 @@
-import { AVALON_MESSAGE_MAX_LENGTH } from "@t3tools/client-runtime/avalon/avalonOutbox";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -12,10 +11,7 @@ const { box, laidOut, selectionAsync, sheetProps } = vi.hoisted(() => ({
   // What the phone would measure: the top row, and each list's full content.
   laidOut: { top: 0, content: 0 },
   selectionAsync: vi.fn(async () => {}),
-  sheetProps: {
-    onBack: undefined as (() => void) | undefined,
-    dismissDisabled: undefined as boolean | undefined,
-  },
+  sheetProps: { onBack: undefined as (() => void) | undefined },
 }));
 
 vi.mock("expo-haptics", () => ({ selectionAsync }));
@@ -47,13 +43,6 @@ vi.mock("react-native", async () => {
       );
     },
     Text: box,
-    TextInput: ({ value, onChangeText, accessibilityLabel }: Props) => (
-      <textarea
-        aria-label={String(accessibilityLabel ?? "")}
-        value={String(value ?? "")}
-        onChange={(event) => (onChangeText as (next: string) => void)?.(event.target.value)}
-      />
-    ),
     View: ({ children, onLayout }: Props) => {
       useEffect(() => {
         if (typeof onLayout === "function")
@@ -86,14 +75,13 @@ vi.mock("../../../components/ui/ListSection", () => ({ ListSection: box }));
 vi.mock("../../../lib/copyTextWithHaptic", () => ({ copyTextWithHaptic: () => {} }));
 vi.mock("../../../native/SelectableMarkdownText", () => ({ SelectableMarkdownText: () => null }));
 vi.mock("./AvalonPlainSheet", () => ({
-  AvalonPlainSheet: ({ children, onBack, dismissDisabled }: Props) => {
+  AvalonPlainSheet: ({ children, onBack }: Props) => {
     sheetProps.onBack = onBack as (() => void) | undefined;
-    sheetProps.dismissDisabled = dismissDisabled as boolean | undefined;
     return <div>{children}</div>;
   },
 }));
 
-import { AvalonEditMessageSheet, AvalonMessageSheet } from "./AvalonMessageSheet";
+import { AvalonMessageSheet } from "./AvalonMessageSheet";
 
 const sheet = (body: string) =>
   renderToStaticMarkup(
@@ -254,67 +242,6 @@ describe("a message's long-press sheet", () => {
     await act(async () => findButton("Delete")!.click());
     expect(onDelete).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(2);
-    await act(async () => root.unmount());
-  });
-
-  it("AvalonEditMessageSheet disables Save when unchanged and submits updated text", async () => {
-    const onSave = vi.fn();
-    const onClose = vi.fn();
-    const host = document.createElement("div");
-    const root = createRoot(host);
-    await act(async () =>
-      root.render(
-        <AvalonEditMessageSheet
-          initialBody="Original mobile text"
-          saving={false}
-          error="Could not save"
-          onSave={onSave}
-          onClose={onClose}
-        />,
-      ),
-    );
-    expect(host.textContent).toContain("Could not save");
-    const saveButton = () =>
-      [...host.querySelectorAll("button")].find((each) => each.textContent === "Save")!;
-    expect(saveButton().disabled).toBe(true);
-    const textarea = host.querySelector("textarea")!;
-    await act(async () => {
-      const setter = Object.getOwnPropertyDescriptor(
-        window.HTMLTextAreaElement.prototype,
-        "value",
-      )!.set!;
-      setter.call(textarea, "Updated mobile text");
-      textarea.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    expect(saveButton().disabled).toBe(false);
-    await act(async () => saveButton().click());
-    expect(onSave).toHaveBeenCalledWith("Updated mobile text");
-
-    // Enforces AVALON_MESSAGE_MAX_LENGTH with composer limit notice and disables Save.
-    await act(async () => {
-      const setter = Object.getOwnPropertyDescriptor(
-        window.HTMLTextAreaElement.prototype,
-        "value",
-      )!.set!;
-      setter.call(textarea, "a".repeat(AVALON_MESSAGE_MAX_LENGTH + 1));
-      textarea.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    expect(saveButton().disabled).toBe(true);
-    expect(host.textContent).toContain("Too long to send");
-
-    // Blocks native dismiss while saving.
-    await act(async () =>
-      root.render(
-        <AvalonEditMessageSheet
-          initialBody="Original mobile text"
-          saving={true}
-          error={null}
-          onSave={onSave}
-          onClose={onClose}
-        />,
-      ),
-    );
-    expect(sheetProps.dismissDisabled).toBe(true);
     await act(async () => root.unmount());
   });
 });

@@ -59,6 +59,11 @@ const { drawn, source, stub, box, chatEnv, phone } = vi.hoisted(() => {
       params: {} as { message?: string },
       quotes: new Map<string, (() => void) | null>(),
       marked: [] as Array<number>,
+      /** The Edit a drawn message offers, by its id; what the composer edits; hardware Back. */
+      edits: new Map<string, (() => void) | null>(),
+      editing: null as AvalonComposerEditing | null,
+      back: null as (() => boolean) | null,
+      command: (_input: unknown): Promise<unknown> => new Promise(() => {}),
       markRead: (_seq: number): unknown => null,
       pages: [] as Array<number>,
       readPage: (): Promise<unknown> => new Promise(() => {}),
@@ -83,6 +88,17 @@ const { drawn, source, stub, box, chatEnv, phone } = vi.hoisted(() => {
 vi.mock("react-native", () =>
   stub({
     AppState: { addEventListener: () => ({ remove: () => {} }) },
+    BackHandler: {
+      addEventListener: (_event: string, onBack: () => boolean) => {
+        phone.back = onBack;
+        return { remove: () => void (phone.back = null) };
+      },
+    },
+    Pressable: ({ children, className, onPress }: Props) => (
+      <button type="button" className={String(className)} onClick={onPress as () => void}>
+        {children}
+      </button>
+    ),
     Platform: { OS: "ios", select: (choices: Record<string, unknown>) => choices.ios },
     StyleSheet: {
       create: <T,>(styles: T) => styles,
@@ -130,7 +146,12 @@ vi.mock("./components/AvalonMessageBubble", async (importOriginal) => {
   const real = await importOriginal<typeof import("./components/AvalonMessageBubble")>();
   return {
     ...real,
-    AvalonMessageBubble: ({ row, replyQuote }: Parameters<typeof real.AvalonMessageBubble>[0]) => {
+    AvalonMessageBubble: ({
+      row,
+      replyQuote,
+      onEdit,
+    }: Parameters<typeof real.AvalonMessageBubble>[0]) => {
+      phone.edits.set(row.message.messageId, onEdit ?? null);
       drawn.messages += 1;
       phone.quotes.set(row.message.messageId, replyQuote?.onOpen ?? null);
       return null;
@@ -225,7 +246,10 @@ vi.mock("react-native-keyboard-controller", () =>
     KeyboardStickyView: box,
   }),
 );
-vi.mock("react-native-reanimated", () => stub());
+vi.mock("react-native-reanimated", () => {
+  const fade = { duration: () => fade, reduceMotion: () => fade };
+  return stub({ default: { View: box }, FadeIn: fade, FadeOut: fade, ReduceMotion: {} });
+});
 vi.mock("react-native-safe-area-context", () => stub());
 vi.mock("uniwind", () => stub());
 vi.mock("expo-haptics", () => stub());
@@ -286,7 +310,9 @@ vi.mock("../../state/session", async () => {
   const none = Atom.make(null);
   return { environmentSession: { sessionStateValueAtom: () => none } };
 });
-vi.mock("../../state/use-atom-command", () => stub());
+vi.mock("../../state/use-atom-command", () => ({
+  useAtomCommand: () => (input: unknown) => phone.command(input),
+}));
 vi.mock("../files/FileMarkdownPreview", () => {
   const styles = { nativeTextStyle: {} };
   return { useMarkdownPreviewStyles: () => styles };
@@ -304,7 +330,14 @@ vi.mock("./components/AvalonAvatar", () => stub());
 vi.mock("./components/AvalonChatPins", () => stub());
 vi.mock("./components/AvalonChatTaskPin", () => stub());
 vi.mock("./components/AvalonChatTitle", () => stub());
-vi.mock("./components/AvalonComposer", () => stub());
+vi.mock("./components/AvalonComposer", () => ({
+  AVALON_COMPOSER_COLLAPSED_HEIGHT: 54,
+  AVALON_COMPOSER_GUTTER: 12,
+  AvalonComposer: ({ editing }: { readonly editing?: AvalonComposerEditing | null }) => {
+    phone.editing = editing ?? null;
+    return null;
+  },
+}));
 vi.mock("./components/AvalonDocRefs", () => stub());
 vi.mock("./components/AvalonEmptyChat", () => stub());
 vi.mock("./components/AvalonFoldLine", () => stub());
@@ -419,6 +452,7 @@ vi.mock("./state/avalonOutboxDelivery", async () => {
 });
 
 import { AvalonChatScreen } from "./AvalonChatScreen";
+import type { AvalonComposerEditing } from "./components/AvalonComposerEdit";
 
 const AT = "2026-12-08T10:00:00.000Z";
 const CHAT = AvalonChatId.make("chat-open");
@@ -612,6 +646,79 @@ describe("what an open chat counts as read", () => {
     expect(phone.pages).toEqual([30]);
     expect(chat.host.textContent).not.toContain("missing");
   });
+});
+
+it("edits a message in the composer over the dimmed feed, and keeps the words when a save fails", async () => {
+  const registry = source.registry as AtomRegistry.AtomRegistry;
+  const [first] = makeAvalonFixtureMessages(1);
+  const message = {
+    ...first!,
+    chatId: CHAT,
+    orgId: AvalonOrgId.make("org-1"),
+    author: { _tag: "human", personId: "cole" },
+    kind: "text",
+    status: "posted",
+    widgetId: null,
+    body: "Still have one free burrito",
+  } as unknown as typeof first & {};
+  registry.set(
+    source.chat as Atom.Writable<unknown>,
+    synced({ ...emptyAvalonChat, messages: [message], contiguousSeq: message.seq }),
+  );
+  registry.set(
+    source.inbox as Atom.Writable<unknown>,
+    synced({ chats: [summary(CHAT, message.seq)], waiting: [] }),
+  );
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <RegistryContext value={registry}>
+        <AvalonChatScreen
+          route={{ params: { environmentId: "env-1", orgId: "org-1", chatId: CHAT } }}
+        />
+      </RegistryContext>,
+    ),
+  );
+  const scrim = () => host.querySelector<HTMLButtonElement>("button[class~='bg-black/35']");
+  const edit = () => act(async () => phone.edits.get(message.messageId)!());
+  expect([phone.editing, scrim(), phone.back]).toEqual([null, null, null]);
+
+  await edit();
+  expect(phone.editing).toMatchObject({ body: message.body, saving: false, error: null });
+  await act(async () => scrim()!.click());
+  expect([phone.editing, scrim()]).toEqual([null, null]);
+
+  await edit();
+  await act(async () => expect(phone.back!()).toBe(true));
+  expect([phone.editing, phone.back]).toEqual([null, null]);
+
+  await edit();
+  let settle = (_result: unknown) => {};
+  const sent: Array<unknown> = [];
+  phone.command = (input) => {
+    sent.push(input);
+    return new Promise((resolve) => (settle = resolve));
+  };
+  await act(async () => phone.editing!.onSave("Two free burritos"));
+  expect(phone.editing).toMatchObject({ saving: true });
+  // Nothing closes it while it saves.
+  await act(async () => void phone.back!());
+  await act(async () => scrim()!.click());
+  expect(phone.editing).toMatchObject({ saving: true });
+  await act(async () => settle(AsyncResult.fail(new Error("offline"))));
+  expect(phone.editing).toMatchObject({ messageId: message.messageId, saving: false });
+  expect(phone.editing!.error).not.toBeNull();
+
+  await act(async () => phone.editing!.onSave("Two free burritos"));
+  await act(async () => settle(AsyncResult.success({})));
+  expect([phone.editing, scrim()]).toEqual([null, null]);
+  const input = { chatId: CHAT, messageId: message.messageId, body: "Two free burritos" };
+  expect(sent).toEqual([
+    { environmentId: "env-1", input },
+    { environmentId: "env-1", input },
+  ]);
+  await act(async () => root.unmount());
 });
 
 it("draws a streaming reply in its own row and ignores other chats' inbox news", async () => {

@@ -20,10 +20,9 @@ import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
 import { Atom } from "effect/reactivity";
 import {
   AccessibilityInfo,
-  Animated,
-  type GestureResponderEvent,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   useWindowDimensions,
   View,
@@ -134,6 +133,7 @@ import { AvalonAskSheet } from "./AvalonAskSheet";
 import { AvalonCardGroup } from "../widgets/AvalonCardGroup";
 import { AvalonSettledRun } from "./AvalonReviewStatusLine";
 import { AvalonHold } from "./AvalonHold";
+import { AvalonReplySwipe } from "./AvalonReplySwipe";
 import { AvalonAvatar } from "./AvalonAvatar";
 import { avalonLines, useAvalonTextGrows } from "./avalonTextGrows";
 import { AvalonDocRefs } from "./AvalonDocRefs";
@@ -233,78 +233,8 @@ export function AvalonReplyQuote(props: { readonly quote: AvalonQuoted; readonly
   );
 }
 
-// A swipe this far left replies; the row springs back as soon as it does.
-const REPLY_SWIPE_WIDTH = 64;
-
-/**
- * A message a swipe left answers: the swipe only fills the reply, nothing is sent. Only a clearly
- * sideways drag claims the touch, so the feed still scrolls and the bubble's own press and long
- * press still work; the row springs back either way.
- */
-function AvalonReplySwipe(props: { readonly onReply: () => void; readonly children: ReactNode }) {
-  const [x] = useState(() => new Animated.Value(0));
-  // Where the touch began, read by the responder's handlers in the same gesture.
-  const startRef = useRef({ x: 0, y: 0 });
-  const dragged = (event: GestureResponderEvent) => ({
-    dx: event.nativeEvent.pageX - startRef.current.x,
-    dy: event.nativeEvent.pageY - startRef.current.y,
-  });
-  const settle = () =>
-    Animated.spring(x, { toValue: 0, useNativeDriver: true, bounciness: 0 }).start();
-  return (
-    <View>
-      <Animated.View
-        pointerEvents="none"
-        importantForAccessibility="no-hide-descendants"
-        accessibilityElementsHidden
-        className="absolute inset-y-0 right-0 items-center justify-center"
-        style={{
-          width: REPLY_SWIPE_WIDTH,
-          opacity: x.interpolate({
-            inputRange: [-REPLY_SWIPE_WIDTH, 0],
-            outputRange: [1, 0],
-            extrapolate: "clamp",
-          }),
-        }}
-      >
-        <SymbolView
-          name="arrow.uturn.backward"
-          size={18}
-          tintColorClassName="accent-icon-muted"
-          type="monochrome"
-        />
-      </Animated.View>
-      <Animated.View
-        onStartShouldSetResponderCapture={(event) => {
-          startRef.current = { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY };
-          return false;
-        }}
-        onMoveShouldSetResponder={(event) => {
-          const { dx, dy } = dragged(event);
-          return dx < -12 && Math.abs(dx) > Math.abs(dy) * 2;
-        }}
-        onResponderMove={(event) =>
-          x.setValue(Math.max(-REPLY_SWIPE_WIDTH, Math.min(0, dragged(event).dx)))
-        }
-        onResponderRelease={(event) => {
-          if (dragged(event).dx <= -REPLY_SWIPE_WIDTH / 2) {
-            avalonHaptics.selection();
-            props.onReply();
-          }
-          settle();
-        }}
-        onResponderTerminate={settle}
-        onResponderTerminationRequest={() => true}
-        style={{ transform: [{ translateX: x }] }}
-      >
-        {props.children}
-      </Animated.View>
-    </View>
-  );
-}
-
 const NO_PLAYBACK = () => undefined;
-// A reply still being written has no links yet.
+// For words whose links open nothing: a reply still being written, a message being edited.
 const NO_TARGET = () => undefined;
 
 /** A message's files, drawn by the thread feed's own attachment views at a bubble's width. */
@@ -443,6 +373,64 @@ export function AvalonMessageBubble(props: Parameters<typeof AvalonMessageBubble
 }
 
 /**
+ * The viewer's message the composer is editing, as it was posted, lifted over the dimmed feed. Only
+ * to look at: its links and pictures open from the feed.
+ */
+export function AvalonEditedMessage(props: {
+  readonly message: AvalonMessage;
+  readonly environmentId: EnvironmentId;
+  readonly markdownStyle: NativeMarkdownTextStyle;
+}) {
+  const { message } = props;
+  const m = useMessages();
+  const { height } = useWindowDimensions();
+  const time = formatTime(message.createdAt);
+  return (
+    <View
+      accessible
+      accessibilityLabel={avalonSentences([
+        m(AVALON_CHAT_COPY.editMessage),
+        avalonPlainText(message.body),
+        time,
+      ])}
+      pointerEvents="box-none"
+      className="items-end px-4 pb-1"
+    >
+      <View className={cn(OWN_WIDTH_CLASS_NAME, "overflow-hidden rounded-[20px] bg-user-bubble")}>
+        <ScrollView
+          alwaysBounceVertical={false}
+          keyboardShouldPersistTaps="handled"
+          // The box and the chat's bar stay on a small phone with the keyboard up.
+          style={{ flexGrow: 0, maxHeight: height * 0.25 }}
+          contentContainerClassName="px-4 py-2.5"
+        >
+          <View pointerEvents="none" className="gap-1">
+            <AvalonOutsideMediaPlaceContext
+              value={{
+                place: avalonMessageOutsideMedia(message),
+                environmentId: props.environmentId,
+              }}
+            >
+              <AvalonLinkedText
+                markdown={message.body}
+                links={message.links}
+                textStyle={props.markdownStyle}
+                selectable={false}
+                onLinkPress={NO_TARGET}
+                onOpenTarget={NO_TARGET}
+              />
+            </AvalonOutsideMediaPlaceContext>
+            <Text textRole="caption" className="text-end text-user-bubble-foreground-muted">
+              {time}
+            </Text>
+          </View>
+        </ScrollView>
+      </View>
+    </View>
+  );
+}
+
+/**
  * A message its agent took back: one quiet line in its place. The owner side may open what it
  * said; the server sends those words to no one else.
  */
@@ -519,7 +507,7 @@ function AvalonMessageBubbleRow(props: {
   readonly time?: string | null;
   /** The message this one answers. */
   readonly replyQuote?: AvalonQuoted | null;
-  /** Fills the composer's reply with this message; a swipe left does it. Null where it can't. */
+  /** Fills the composer's reply with this message; a swipe right does it. Null where it can't. */
   readonly onReply?: (() => void) | null;
   /** Opens editing for the viewer's own message; exposed as an accessibility action. */
   readonly onEdit?: (() => void) | null;
@@ -1023,7 +1011,8 @@ function AvalonMessageBubbleRow(props: {
       ) : null}
     </View>
   );
-  return props.onReply == null || interactiveRow ? (
+  // A chart, frame or wide table takes sideways drags itself; its long press still offers Reply.
+  return props.onReply == null || deleted || interactiveRow ? (
     content
   ) : (
     <AvalonReplySwipe onReply={props.onReply}>{content}</AvalonReplySwipe>

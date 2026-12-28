@@ -430,7 +430,12 @@ vi.mock("../../threads/SecretRequestCard", () => ({
     <output data-secret-request>{JSON.stringify(projectedItem)}</output>
   ),
 }));
-vi.mock("../../threads/messageImageGallery", () => ({ attachmentImageGallery: () => [] }));
+vi.mock("react-native-reanimated", () => ({
+  default: { View: ({ children }: Props) => <div>{children}</div> },
+  useAnimatedStyle: () => ({}),
+  useReducedMotion: () => true,
+  useSharedValue: () => ({}),
+}));
 vi.mock("uniwind", () => ({
   useResolveClassNames: () => ({}),
   withUniwind: (component: unknown) => component,

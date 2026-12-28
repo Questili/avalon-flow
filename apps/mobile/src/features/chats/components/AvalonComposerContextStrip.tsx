@@ -51,20 +51,25 @@ export function AvalonComposerContextStrip(props: {
       style={{ borderCurve: "continuous" }}
     >
       {context.replyTo === null ? null : (
-        <View className="min-h-11 flex-row items-center gap-2 pl-3">
-          <SymbolView
-            name="arrow.uturn.backward"
-            size={12}
-            tintColorClassName="accent-icon-muted"
-            type="monochrome"
-          />
-          <Text textRole="footnote" numberOfLines={1} className="min-w-0 flex-1">
-            <Text className="text-foreground-muted">
-              {gt`Replying to ${{ author: context.replyTo.author }}`}
+        <View className="min-h-14 flex-row items-start pl-4">
+          <View className="absolute inset-y-0 left-0 w-1 bg-primary" />
+          <View
+            accessible
+            accessibilityLabel={gt`Replying to ${{ author: context.replyTo.author }}: ${{ line: context.replyTo.line }}`}
+            className="min-w-0 flex-1 gap-0.5 self-center py-2"
+          >
+            <Text
+              textRole="footnote"
+              numberOfLines={1}
+              className="font-t3-semibold text-primary-text"
+            >
+              {context.replyTo.author}
             </Text>
-            <Text className="text-foreground">{` ${context.replyTo.line}`}</Text>
-          </Text>
-          <StripButton icon="xmark" label={gt`Cancel reply`} onPress={props.onClearReply} />
+            <Text textRole="footnote" numberOfLines={1} className="text-foreground">
+              {context.replyTo.line}
+            </Text>
+          </View>
+          <StripButton icon="xmark" label={gt`Cancel reply`} round onPress={props.onClearReply} />
         </View>
       )}
       {context.pendingRef === null || pendingLabel === null ? null : (
@@ -224,6 +229,8 @@ function AvalonQueuedRow(props: {
 function StripButton(props: {
   readonly icon: AppSymbolName;
   readonly label: string;
+  /** On a disc of its own, for the one way out of a reply. */
+  readonly round?: boolean;
   readonly onPress: () => void;
 }) {
   return (
@@ -234,12 +241,19 @@ function StripButton(props: {
       onPress={props.onPress}
       className="h-11 w-11 items-center justify-center active:opacity-60"
     >
-      <SymbolView
-        name={props.icon}
-        size={12}
-        tintColorClassName="accent-icon-muted"
-        type="monochrome"
-      />
+      <View
+        className={cn(
+          "size-7 items-center justify-center rounded-full",
+          props.round === true && "bg-subtle-strong",
+        )}
+      >
+        <SymbolView
+          name={props.icon}
+          size={12}
+          tintColorClassName={props.round === true ? "accent-icon" : "accent-icon-muted"}
+          type="monochrome"
+        />
+      </View>
     </Pressable>
   );
 }

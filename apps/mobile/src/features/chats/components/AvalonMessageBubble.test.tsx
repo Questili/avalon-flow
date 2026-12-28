@@ -20,22 +20,27 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 
-const { asked, alert, nothing, announce, copy, deliver, spoken, held } = vi.hoisted(() => ({
-  /** The last drawn element that carries VoiceOver actions. */
-  spoken: {} as {
-    label?: string;
-    actions?: ReadonlyArray<{ readonly name: string; readonly label?: string }>;
-    act?: (event: { nativeEvent: { actionName: string } }) => void;
-  },
-  /** What a native touch and hold on the last drawn file runs. */
-  held: { start: (): void => {} },
-  asked: [] as Array<{ title: string; onConfirm: () => void }>,
-  announce: vi.fn(),
-  copy: vi.fn(async (_text: string) => true),
-  deliver: vi.fn(async (_environmentId: string) => {}),
-  alert: vi.fn(),
-  nothing: () => null,
-}));
+const { asked, alert, nothing, announce, copy, deliver, spoken, held, pan, impact } = vi.hoisted(
+  () => ({
+    /** The last drawn element that carries VoiceOver actions. */
+    spoken: {} as {
+      label?: string;
+      actions?: ReadonlyArray<{ readonly name: string; readonly label?: string }>;
+      act?: (event: { nativeEvent: { actionName: string } }) => void;
+    },
+    /** The last built pan: what it was told, and what it runs. */
+    pan: {} as Record<string, unknown>,
+    /** What a native touch and hold on the last drawn file runs. */
+    held: { start: (): void => {} },
+    asked: [] as Array<{ title: string; onConfirm: () => void }>,
+    announce: vi.fn(),
+    impact: vi.fn(async () => {}),
+    copy: vi.fn(async (_text: string) => true),
+    deliver: vi.fn(async (_environmentId: string) => {}),
+    alert: vi.fn(),
+    nothing: () => null,
+  }),
+);
 
 vi.mock("react-native", () => ({
   AccessibilityInfo: { announceForAccessibility: announce },
@@ -99,10 +104,40 @@ vi.mock("react-native-gesture-handler", () => {
     },
   };
   return {
-    Gesture: { LongPress: () => gesture },
+    Gesture: {
+      LongPress: () => gesture,
+      // Keeps every setting and callback it is given, for `swipe` to play a touch against.
+      Pan: () => {
+        const told = new Proxy(pan, {
+          get: (_, key) => (value: unknown) => {
+            pan[String(key)] = value;
+            return told;
+          },
+        });
+        return told;
+      },
+    },
     GestureDetector: ({ children }: Props) => <>{children}</>,
   };
 });
+vi.mock("react-native-reanimated", () => ({
+  default: { View: ({ children }: Props) => <div>{children}</div> },
+  Extrapolation: {},
+  interpolate: () => 0,
+  runOnJS: (run: unknown) => run,
+  useAnimatedStyle: () => ({}),
+  useReducedMotion: () => false,
+  useSharedValue: (start: unknown) => {
+    const [held] = useState(() => ({ value: start }));
+    return {
+      get: () => held.value,
+      set: (next: unknown) => {
+        held.value = next;
+      },
+    };
+  },
+  withSpring: (to: unknown) => to,
+}));
 vi.mock("../../../components/ui/Menu", () => ({
   Menu: ({
     children,
@@ -149,7 +184,7 @@ vi.mock("../../../components/ui/FilePreviewGallery", () => ({
 vi.mock("../../../components/ui/Button", () => ({ Button: nothing }));
 vi.mock("../../../components/ui/Chip", () => ({ Chip: nothing }));
 vi.mock("../../../components/ui/AppSymbol", () => ({ SymbolView: nothing }));
-vi.mock("expo-haptics", () => ({}));
+vi.mock("expo-haptics", () => ({ impactAsync: impact, ImpactFeedbackStyle: { Light: "light" } }));
 vi.mock("expo-image", () => ({ Image: nothing }));
 vi.mock("uniwind", () => ({ useResolveClassNames: () => ({}) }));
 vi.mock("@legendapp/list/react-native", () => ({ useViewabilityAmount: () => {} }));
@@ -172,7 +207,6 @@ vi.mock("../../threads/ThreadFeed", () => ({
       </button>
     )),
 }));
-vi.mock("../../threads/messageImageGallery", () => ({ attachmentImageGallery: () => [] }));
 vi.mock("../state/avalonOutboxDelivery", async () => {
   const { Atom } = await import("effect/reactivity");
   const count = Atom.make(2);
@@ -658,6 +692,134 @@ describe("a file an agent passed on with someone's words, on the phone", () => {
     );
     await act(async () => file?.click());
     expect(opened).toEqual([{ id: `${STORED_ID.attachmentDash}notes-md` }]);
+  });
+});
+
+describe("a swipe that answers a message, on the phone", () => {
+  type Drag = ReadonlyArray<readonly [x: number, y: number]>;
+  type Range = number | readonly [number, number] | undefined;
+  /** Outside `range` as the native recognizer reads it: one number is the end on its own side. */
+  const beyond = (range: Range, at: number) => {
+    if (range === undefined) return false;
+    if (typeof range === "number") return range < 0 ? at < range : at > range;
+    return at < range[0] || at > range[1];
+  };
+  /** Plays a touch against the last drawn row's pan; false when the feed keeps the touch. */
+  const swipe = (drag: Drag) => {
+    const call = (name: string, ...args: ReadonlyArray<unknown>) =>
+      (pan[name] as ((...given: ReadonlyArray<unknown>) => void) | undefined)?.(...args);
+    call("onBegin", { y: 0 });
+    let from: number | null = null;
+    for (const [x, y] of drag) {
+      if (from === null) {
+        if (beyond(pan.failOffsetX as Range, x) || beyond(pan.failOffsetY as Range, y)) break;
+        if (!beyond(pan.activeOffsetX as Range, x)) continue;
+        from = x;
+      }
+      call("onUpdate", { translationX: x - from });
+    }
+    if (from !== null) call("onEnd", {}, true);
+    call("onFinalize", {}, from !== null);
+    return from !== null;
+  };
+  const along = (...xs: ReadonlyArray<number>): Drag => xs.map((x) => [x, 0]);
+
+  async function draw(own: boolean, extra: Partial<AvalonMessage> = {}) {
+    for (const key of Object.keys(pan)) delete pan[key];
+    impact.mockClear();
+    const onReply = vi.fn();
+    const message = {
+      ...makeAvalonFixtureMessages(1)[0]!,
+      author: own ? { _tag: "human", personId: "zoya" } : { _tag: "agent", agentId: "lead" },
+      kind: "text",
+      status: "posted",
+      body: "Peace",
+      ...extra,
+    } as unknown as AvalonMessage;
+    const row = buildAvalonFeedRows([message], {
+      personId: "zoya" as never,
+      agentNames: new Map([["lead" as never, "Tech lead"]]),
+    }).find((one) => one.type === "message");
+    if (row?.type !== "message") throw new Error("no message row");
+    expect(row.own).toBe(own);
+    const root = createRoot(document.createElement("div"));
+    await act(async () =>
+      root.render(
+        <AvalonMessageBubble
+          row={row}
+          markdownStyle={{} as never}
+          ownMarkdownStyle={{} as never}
+          updateMarkdownStyle={{} as never}
+          onLinkPress={() => {}}
+          widget={undefined}
+          environmentId={"env-1" as never}
+          viewerPersonId={"zoya" as never}
+          reactions={[]}
+          onReact={null}
+          onOpenActions={() => {}}
+          onReply={onReply}
+          direct
+          onPressPreview={() => {}}
+          onOpenReceipt={() => {}}
+        />,
+      ),
+    );
+    unmount = () => act(async () => root.unmount());
+    return onReply;
+  }
+
+  it.each([
+    ["the viewer's own", true],
+    ["an agent's", false],
+  ])("answers %s message once it is dragged far enough to the right", async (_whose, own) => {
+    const onReply = await draw(own);
+    expect(swipe(along(6, 14, 40, 55))).toBe(true);
+    expect(onReply).not.toHaveBeenCalled();
+    expect(impact).not.toHaveBeenCalled();
+    expect(swipe(along(14, 40, 70, 120))).toBe(true);
+    expect(onReply).toHaveBeenCalledTimes(1);
+    expect(impact).toHaveBeenCalledTimes(1);
+  });
+
+  it("changes its mind when the drag comes back, and ticks again only on a new crossing", async () => {
+    const onReply = await draw(false);
+    swipe(along(14, 80, 30));
+    expect(onReply).not.toHaveBeenCalled();
+    swipe(along(14, 80, 90, 30, 80));
+    expect(onReply).toHaveBeenCalledTimes(1);
+    expect(impact).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    [
+      "down",
+      [
+        [2, 6],
+        [4, 13],
+        [40, 20],
+        [90, 30],
+      ],
+    ],
+    [
+      "up",
+      [
+        [0, -13],
+        [80, -14],
+      ],
+    ],
+    ["to the left", along(-4, -14, -60)],
+  ] as ReadonlyArray<readonly [string, Drag]>)(
+    "leaves a drag %s to the feed",
+    async (_way, drag) => {
+      const onReply = await draw(true);
+      expect(swipe(drag)).toBe(false);
+      expect(onReply).not.toHaveBeenCalled();
+    },
+  );
+
+  it("is not offered on a deleted message", async () => {
+    await draw(false, { status: "deleted", body: "" });
+    expect(pan).toEqual({});
   });
 });
 

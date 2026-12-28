@@ -83,12 +83,11 @@ import {
   avalonChatListMatches,
   avalonChatListRowLabel,
   avalonChatListRows,
-  avalonChatListSections,
+  avalonChatListRowsByRecency,
   avalonChatsKeptUp,
   avalonChatsSettleAfterHours,
   avalonRoomLine,
   AVALON_CHATS_PIN,
-  AVALON_CHATS_SECTIONS,
   AVALON_CHATS_UNREAD,
   avalonChatListRowMarksUnread,
   avalonChatsSettledLine,
@@ -107,7 +106,6 @@ import {
   type AvalonDirectory,
   type AvalonInboxScreenState,
 } from "@t3tools/client-runtime/avalon/avalonScreenState";
-import { cn } from "../../lib/cn";
 import { useNowMinuteMs } from "../../lib/clock";
 import { avalonUndelivered } from "@t3tools/client-runtime/avalon/avalonOutbox";
 import { avalonClient } from "./state/avalonClient";
@@ -263,7 +261,6 @@ function AvalonChatsForHost({
         onRetry={retry}
         bottomClearance={bottomClearance}
         {...(empty === undefined ? {} : { empty })}
-        mainAgentId={leads?.teamAgentId ?? null}
         settleAfterHours={settleAfterHours}
         paused={leads === null ? null : avalonPausedAgents(leads.leads)}
         agents={agents}
@@ -530,8 +527,6 @@ export function AvalonChatsView(props: {
   /** Agents the viewer may message and has no chat with yet, under the chats. */
   readonly agents?: ReadonlyArray<AvalonNewChatAgent>;
   readonly onOpenAgent?: (agentId: AvalonAgentId) => void;
-  /** The host's team agent, whose chat stays on top; null when off or not read yet. */
-  readonly mainAgentId?: AvalonAgentId | null;
   /** Hours after a chat's newest message before a read chat settles; defaults to 12. */
   readonly settleAfterHours?: AvalonChatsSettleAfterHours;
   /** Which agents are paused; null until the agents list is read. */
@@ -618,7 +613,6 @@ export function AvalonChatsView(props: {
         rows={rows}
         filter={words && canSearch ? { words, orgId: searchOrg } : null}
         directory={props.directory}
-        mainAgentId={props.mainAgentId ?? null}
         settleAfterHours={props.settleAfterHours ?? AVALON_CHATS_SETTLE_AFTER_DEFAULT_HOURS}
         bottomClearance={props.bottomClearance ?? 0}
         memory={words ? null : props.memory}
@@ -691,10 +685,7 @@ type AvalonChatsItem =
       readonly status?: AvalonThreadStatus;
       readonly stalledReason?: string;
     }
-  | { readonly type: "section"; readonly name: keyof typeof AVALON_CHATS_SECTIONS }
   | { readonly type: "settled"; readonly count: number };
-
-const UP_SECTIONS = ["mainDesk", "activeBreakouts", "teamChats"] as const;
 
 const NOBODY_KEPT: ReadonlySet<AvalonChatId> = new Set();
 
@@ -710,7 +701,6 @@ function AvalonChatsFoldedList(props: {
   readonly inbox: Pick<AvalonInboxView, "rows" | "waitsFor">;
   readonly rows: ReadonlyArray<AvalonChatListRow>;
   readonly directory: AvalonDirectory;
-  readonly mainAgentId: AvalonAgentId | null;
   readonly settleAfterHours: AvalonChatsSettleAfterHours;
   readonly bottomClearance: number;
   readonly memory: ReactNode;
@@ -738,7 +728,6 @@ function AvalonChatsFoldedList(props: {
   const refold = entering || kept.settleAfterHours !== props.settleAfterHours;
   const foldNow = refold ? avalonNowMs() : kept.now;
   const fold = avalonChatListFold(props.rows, {
-    mainAgentId: props.mainAgentId,
     keptUp: refold ? NOBODY_KEPT : kept.ids,
     unsent,
     now: foldNow,
@@ -754,7 +743,6 @@ function AvalonChatsFoldedList(props: {
     setKept({ inView, settleAfterHours: props.settleAfterHours, now: foldNow, ids: keptNext });
   const statusNowMs = toServerClock(state.environmentId, nowMs);
   const groups = avalonChatListGroups(props.rows, props.inbox, statusNowMs);
-  const sections = avalonChatListSections(fold, props.mainAgentId);
   const saved = useAtomValue(avalonChatsSettledOpenAtom);
   const saveOpen = useAtomSet(setAvalonChatsSettledOpenAtom);
   const [openNow, setOpenNow] = useState<boolean | null>(null);
@@ -815,19 +803,16 @@ function AvalonChatsFoldedList(props: {
     };
   };
   // Search the same inbox rows, including collapsed conversations, not work records.
-  const upSections = UP_SECTIONS.filter((name) => sections[name].length > 0);
+  const settled = avalonChatListRowsByRecency(fold.settled, fold.fixed);
   const items: ReadonlyArray<AvalonChatsItem> = filter
     ? avalonChatListMatches(fold, filter.orgId, filter.words).map(chat)
     : [
-        ...upSections.flatMap((name): ReadonlyArray<AvalonChatsItem> => [
-          ...(upSections.length > 1 ? [{ type: "section" as const, name }] : []),
-          ...sections[name].map(chat),
-        ]),
-        ...(sections.settled.length === 0
+        ...avalonChatListRowsByRecency(fold.up, fold.fixed).map(chat),
+        ...(settled.length === 0
           ? []
           : [
-              { type: "settled" as const, count: sections.settled.length },
-              ...(open ? sections.settled.map(chat) : []),
+              { type: "settled" as const, count: settled.length },
+              ...(open ? settled.map(chat) : []),
             ]),
       ];
   return (
@@ -862,28 +847,11 @@ function AvalonChatsFoldedList(props: {
             props.foot
           )
         }
-        keyExtractor={(item) =>
-          item.type === "chat"
-            ? item.row.chat.chatId
-            : item.type === "section"
-              ? `section:${item.name}`
-              : "settled"
-        }
+        keyExtractor={(item) => (item.type === "chat" ? item.row.chat.chatId : "settled")}
         getItemType={(item) => item.type}
         estimatedItemSize={64}
         recycleItems
         renderItem={({ item, index }) => {
-          if (item.type === "section")
-            return (
-              <View className={cn("px-5 pb-1", index === 0 ? "pt-2" : "pt-4")}>
-                <Text
-                  accessibilityRole="header"
-                  className="text-xs font-t3-semibold text-foreground-muted"
-                >
-                  {m(AVALON_CHATS_SECTIONS[item.name])}
-                </Text>
-              </View>
-            );
           if (item.type === "settled")
             return (
               <Pressable

@@ -287,7 +287,6 @@ export function AvalonChatsCatalog() {
           key={fixture.label}
           state={fixture.state}
           directory={directory}
-          mainAgentId={lead}
           onRetry={() => setNote("Retry pressed")}
           memory={
             <>

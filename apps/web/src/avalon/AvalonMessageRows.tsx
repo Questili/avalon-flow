@@ -38,9 +38,8 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonOutsideMedia";
 import { avalonDocRefLabel } from "@t3tools/client-runtime/avalon/avalonDocs";
 import {
-  AVALON_COMPOSER_COPY,
-  AVALON_MESSAGE_MAX_LENGTH,
   AVALON_OUTBOX_STATUS,
+  avalonMessageEdit,
   avalonOutboxRetractable,
   avalonPendingStatus,
   type AvalonOutboxEntry,
@@ -127,7 +126,6 @@ type DraftRow = Extract<AvalonFeedRow, { readonly type: "draft" }>;
 type RelayRow = Extract<AvalonFeedRow, { readonly type: "relay" }>;
 
 const timeFormat = avalonWhenFormat("time");
-const lengthFormat = new Intl.NumberFormat();
 export const formatAvalonMessageTime = (iso: string) => timeFormat.format(new Date(iso));
 const formatTime = formatAvalonMessageTime;
 
@@ -831,18 +829,11 @@ function AvalonInlineMessageEditor(props: {
     if (props.onDraftChange !== undefined) props.onDraftChange(next);
     else setLocalDraft(next);
   };
-  const tooLong = draft.length > AVALON_MESSAGE_MAX_LENGTH;
-  const tooLongNotice = tooLong
-    ? AVALON_COMPOSER_COPY.tooLong(
-        lengthFormat.format(draft.length),
-        lengthFormat.format(AVALON_MESSAGE_MAX_LENGTH),
-      )
-    : null;
-  const canSave =
-    !props.saving && !tooLong && draft.trim().length > 0 && draft !== props.initialBody;
+  const edit = avalonMessageEdit(props.initialBody, draft);
+  const canSave = !props.saving && edit.savable;
   const submit = () => {
     if (!canSave) return;
-    props.onSave(draft);
+    props.onSave(edit.words);
   };
   return (
     <div className="flex w-full max-w-[85%] flex-col gap-2 rounded-2xl border border-border bg-card p-2.5">
@@ -864,9 +855,9 @@ function AvalonInlineMessageEditor(props: {
           }
         }}
       />
-      {tooLongNotice === null ? null : (
+      {edit.tooLong === null ? null : (
         <p role="alert" className="text-xs text-destructive">
-          {tooLongNotice}
+          {edit.tooLong}
         </p>
       )}
       <div className="flex items-center justify-end gap-1.5">

@@ -8,10 +8,9 @@ import {
   avalonChatListGroups,
   avalonChatListRowLabel,
   avalonChatListRows,
-  avalonChatListSections,
+  avalonChatListRowsByRecency,
   avalonChatsKeptUp,
   avalonChatsSettleAfterHours,
-  AVALON_CHATS_SECTIONS,
   AVALON_CHATS_SETTLED,
   AVALON_CHATS_DRAFT,
   avalonChatsSettledLine,
@@ -96,7 +95,6 @@ import { avalonClient } from "./avalonClient";
 import { avalonDraftKey, useAvalonChatDraftLine } from "./avalonDraft";
 import { useAvalonProfiles } from "./avalonPictures";
 import { avalonNewLeadTarget } from "./AvalonNewLeadButton";
-import type { AvalonLeadFormTarget } from "./avalonLeadForm";
 import { useNowMinuteMs } from "./useAvalonClock";
 import { avalonWaiting } from "./avalonWaiting";
 import { avalonLazy, AvalonLazy } from "./AvalonLazy";
@@ -231,7 +229,6 @@ export function AvalonChatList() {
           me={directory.me}
           environmentId={state.environmentId}
           orgId={keptTarget?.orgId ?? null}
-          target={mine}
           openChatId={openChatId}
           now={now}
           onOpen={closeSidebar}
@@ -264,8 +261,6 @@ export function AvalonChatList() {
 
 const SETTLED_OPEN_KEY = "avalon:chats:settled-open";
 const NOBODY_KEPT: ReadonlySet<AvalonChatId> = new Set();
-type LeadsResult = AsyncResult.AsyncResult<AvalonLeadsListResult, unknown>;
-const noLeadsAtom: Atom.Atom<LeadsResult> = Atom.make<LeadsResult>(AsyncResult.initial());
 
 /**
  * The chats on top, then "Settled (N)" over the rest, opened or closed as this browser last left
@@ -278,24 +273,10 @@ function AvalonFoldedChats(props: {
   readonly me: ReadonlySet<string>;
   readonly environmentId: EnvironmentId;
   readonly orgId: AvalonOrgId | null;
-  readonly target: AvalonLeadFormTarget | null;
   readonly openChatId: string | null;
   readonly now: Date;
   readonly onOpen: () => void;
 }) {
-  const { target } = props;
-  const leads = Option.getOrNull(
-    AsyncResult.value(
-      useAtomValue(
-        target === null
-          ? noLeadsAtom
-          : avalonClient.leads({
-              environmentId: target.environmentId,
-              input: { orgId: target.orgId },
-            }),
-      ),
-    ),
-  );
   const profilesResult = useAvalonProfiles(props.environmentId, props.orgId);
   const profiles =
     profilesResult === null ? null : Option.getOrNull(AsyncResult.value(profilesResult));
@@ -307,7 +288,6 @@ function AvalonFoldedChats(props: {
   const refold = entering || kept.settleAfterHours !== settleAfterHours;
   const nowMs = props.now.getTime();
   const fold = avalonChatListFold(props.rows, {
-    mainAgentId: leads?.teamAgentId ?? null,
     keptUp: refold ? NOBODY_KEPT : kept.ids,
     now: nowMs,
     settleAfterHours,
@@ -317,18 +297,15 @@ function AvalonFoldedChats(props: {
     setKept({ inView, settleAfterHours, ids: keptNext });
   const statusNowMs = toServerClock(props.environmentId, nowMs);
   const groups = avalonChatListGroups(props.rows, props.inbox, statusNowMs);
-  const mainAgentId = leads?.teamAgentId ?? null;
-  const sections = avalonChatListSections(fold, mainAgentId);
-  const upSections = (["mainDesk", "activeBreakouts", "teamChats"] as const).filter(
-    (name) => sections[name].length > 0,
-  );
+  const up = avalonChatListRowsByRecency(fold.up, fold.fixed);
+  const settled = avalonChatListRowsByRecency(fold.settled, fold.fixed);
   const [open, setOpen] = useLocalStorage(SETTLED_OPEN_KEY, false, Schema.Boolean);
   const [toggled, setToggled] = useState<boolean | null>(null);
   const m = useMessages();
   const settledLineId = useId();
   // The open chat's row is in sight until the fold is closed by hand.
   const showSettled =
-    toggled ?? (open || sections.settled.some((row) => row.chat.chatId === props.openChatId));
+    toggled ?? (open || settled.some((row) => row.chat.chatId === props.openChatId));
   const item = (row: AvalonChatListRow) => {
     const status = groups.statuses.get(row);
     const stalled = groups.stalledReasons.get(row);
@@ -354,17 +331,8 @@ function AvalonFoldedChats(props: {
   };
   return (
     <>
-      {upSections.map((name) => (
-        <section key={name} aria-label={m(AVALON_CHATS_SECTIONS[name])} className="not-first:mt-2">
-          {upSections.length > 1 ? (
-            <h2 className="px-2 pt-1.5 pb-1 text-xs font-medium text-sidebar-muted-foreground">
-              {m(AVALON_CHATS_SECTIONS[name])}
-            </h2>
-          ) : null}
-          <ul className="flex flex-col gap-0.5">{sections[name].map(item)}</ul>
-        </section>
-      ))}
-      {sections.settled.length === 0 ? null : (
+      {up.length === 0 ? null : <ul className="flex flex-col gap-0.5">{up.map(item)}</ul>}
+      {settled.length === 0 ? null : (
         <div className="mt-1 flex flex-col">
           <Button
             variant="ghost"
@@ -382,15 +350,13 @@ function AvalonFoldedChats(props: {
               {AVALON_CHATS_SETTLED}
             </span>
             <span className="text-xs font-normal text-sidebar-muted-foreground tabular-nums">
-              {sections.settled.length}
+              {settled.length}
             </span>
           </Button>
           <p id={settledLineId} className="sr-only">
             {m(avalonChatsSettledLine(settleAfterHours))}
           </p>
-          {showSettled ? (
-            <ul className="flex flex-col gap-0.5">{sections.settled.map(item)}</ul>
-          ) : null}
+          {showSettled ? <ul className="flex flex-col gap-0.5">{settled.map(item)}</ul> : null}
         </div>
       )}
     </>

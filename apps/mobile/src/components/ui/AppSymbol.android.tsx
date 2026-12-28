@@ -202,6 +202,7 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   "arrow.up.right.circle": IconArrowUpRightCircle,
   "arrow.uturn.backward": IconArrowBackUp,
   "arrow.uturn.forward": IconArrowForwardUp,
+  "arrowshape.turn.up.left.fill": IconArrowBackUp,
   archivebox: IconArchive,
   "archivebox.fill": IconArchive,
   bell: IconBell,
