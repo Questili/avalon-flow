@@ -70,7 +70,7 @@ describe("attachmentStore", () => {
     );
     try {
       const now = 1_800_000_000_000;
-      const oldTimeSeconds = (now - 2 * 24 * 60 * 60 * 1000) / 1000;
+      const oldTimeSeconds = (now - 15 * 24 * 60 * 60 * 1000) / 1000;
       const uuid = "00000000-0000-4000-8000-000000000002";
       const pendingPath = NodePath.join(attachmentsDir, `pending-${uuid}.png`);
       const pendingFilePath = NodePath.join(attachmentsDir, `pending-${uuid}-rtf.rtf`);
@@ -89,8 +89,19 @@ describe("attachmentStore", () => {
         NodeFS.writeFileSync(filePath, Buffer.from("pixels"));
         NodeFS.utimesSync(filePath, oldTimeSeconds, oldTimeSeconds);
       }
+      const recentPath = NodePath.join(
+        attachmentsDir,
+        `pending-00000000-0000-4000-8000-000000000099.png`,
+      );
+      NodeFS.writeFileSync(recentPath, Buffer.from("pixels"));
+      NodeFS.utimesSync(
+        recentPath,
+        (now - 2 * 24 * 60 * 60 * 1000) / 1000,
+        (now - 2 * 24 * 60 * 60 * 1000) / 1000,
+      );
 
       expect(sweepStalePendingAttachments({ attachmentsDir, nowMs: now })).toEqual({ deleted: 5 });
+      expect(NodeFS.existsSync(recentPath)).toBe(true);
       expect(NodeFS.existsSync(pendingPath)).toBe(false);
       expect(NodeFS.existsSync(pendingFilePath)).toBe(false);
       expect(NodeFS.existsSync(sidecarPath)).toBe(false);
