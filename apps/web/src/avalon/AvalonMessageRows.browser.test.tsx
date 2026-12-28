@@ -897,7 +897,7 @@ describe("own posted message edit and delete UI", () => {
     return rows.find((row) => row.type === "message")!;
   };
 
-  it("offers Edit and Delete actions, inline edit Save/Cancel, Edited mark, and Message deleted tombstone", async () => {
+  it("offers Edit and Delete actions and submits inline edit", async () => {
     const onEdit = vi.fn();
     const onDelete = vi.fn();
     const onSave = vi.fn();
@@ -958,10 +958,16 @@ describe("own posted message edit and delete UI", () => {
     await userEvent.type(textarea, "Updated note");
     await screen.getByRole("button", { name: "Save" }).click();
     expect(onSave).toHaveBeenCalledWith("Updated note");
+  });
 
-    // Controlled draft preserves unsaved text across unmount/remount and validates max length.
+  it("preserves controlled inline edit drafts and enforces max message length", async () => {
+    const onEdit = vi.fn();
+    const onDelete = vi.fn();
+    const onSave = vi.fn();
+    const onCancel = vi.fn();
     const onDraftChange = vi.fn();
-    await screen.rerender(
+
+    await using screen = await render(
       <AppAtomRegistryProvider>
         <AvalonMessageRow
           row={makeOwnRow()}
@@ -1024,9 +1030,13 @@ describe("own posted message edit and delete UI", () => {
       (btn) => btn.textContent === "Save",
     );
     expect(saveBtn?.disabled).toBe(true);
+  });
 
-    // Edited message renders subtle "Edited" label.
-    await screen.rerender(
+  it("renders Edited mark and Message deleted tombstone without Edit/Delete actions", async () => {
+    const onEdit = vi.fn();
+    const onDelete = vi.fn();
+
+    await using screen = await render(
       <AppAtomRegistryProvider>
         <AvalonMessageRow
           row={makeOwnRow({ body: "Updated note", editedAt: "2026-11-08T09:05:00.000Z" })}
@@ -1048,7 +1058,6 @@ describe("own posted message edit and delete UI", () => {
     );
     await expect.element(screen.getByText("Edited")).toBeVisible();
 
-    // Deleted message renders tombstone and hides Edit/Delete buttons.
     await screen.rerender(
       <AppAtomRegistryProvider>
         <AvalonMessageRow
