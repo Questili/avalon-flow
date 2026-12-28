@@ -9,6 +9,7 @@ import { guardMailText } from "../../connections/mailSecretGuard.ts";
 import type { MailArrival } from "../../connections/MailProvider.ts";
 import { billingHint, billingSenderOf } from "../../connections/MailSignals.ts";
 import { DAY_MS, MINUTE_MS } from "../../durations.ts";
+import { isOrgPaused } from "../../lead/orgState.ts";
 import { cutLine } from "../../text.ts";
 import { makeBillCandidateReader } from "./readBillCandidate.ts";
 
@@ -94,6 +95,7 @@ export const checkHeld = Effect.fn("AvalonBillSenders.checkHeld")(function* (
   yield* Effect.forEach(
     due,
     Effect.fnUntraced(function* ({ key, address, connectionId, messageId, receivedAt }) {
+      if (yield* isOrgPaused(orgId)) return;
       const pending = sql`org_id = ${orgId} AND mail_key = ${key} AND verdict IS NULL`;
       // A failed mailbox or model call leaves the claim to expire. No guess is stored.
       const retry = now + 5 * MINUTE_MS;

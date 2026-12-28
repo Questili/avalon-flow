@@ -92,6 +92,7 @@ import { avalonDevFakes, fakeBillCandidateReader } from "./DevFakeVendors.ts";
 import * as BillSenders from "../bills/billMail/billSenders.ts";
 import { makeGapCollector, makeQuietMailboxes } from "../spaceEngine/feeds/collectMail.ts";
 import { ensureFeedTables } from "../spaceEngine/feeds/schema.ts";
+import { checkHeld } from "../bills/billMail/billSenderArrivals.ts";
 import { readBillMail } from "../bills/billMail/billMailReads.ts";
 import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
@@ -331,6 +332,7 @@ const readTouches = <A, E, R>(read: Effect.Effect<A, E, R>) =>
     return touched.slice(before);
   });
 const sqlite = makeMigratedSqliteLayer();
+const fileSqlite = makeMigratedSqliteLayer({ storage: "file" });
 type GateLayer<R> = Layer.Layer<
   LevelGate.AvalonLevelGate | R,
   never,
@@ -370,7 +372,13 @@ const keptAsks = (cards: Array<Card>) =>
       }),
     ),
   );
-const layerFor = <R>(fake: FakeMail, gates: Gates, gate: GateLayer<R>, cards: Array<Card> = []) =>
+const layerFor = <R>(
+  fake: FakeMail,
+  gates: Gates,
+  gate: GateLayer<R>,
+  cards: Array<Card> = [],
+  storage: "memory" | "file" = "memory",
+) =>
   ArrivalFeed.layer.pipe(
     Layer.provideMerge(Layer.mergeAll(Connections.layer, SpaceRecords.layer)),
     Layer.provideMerge(gate),
@@ -441,7 +449,7 @@ const layerFor = <R>(fake: FakeMail, gates: Gates, gate: GateLayer<R>, cards: Ar
       ),
     ),
     Layer.provideMerge(AvalonPersistence.layer),
-    Layer.provideMerge(sqlite),
+    Layer.provideMerge(storage === "file" ? fileSqlite : sqlite),
     Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ AVALON_ENABLED: true }))),
     Layer.provide(gatedFiles(gates)),
     Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-mail-e2e-" })),
@@ -679,6 +687,7 @@ const setUpWithGate = <E, R>(
     gates: Gates,
   ) => Effect.Effect<void, E, Env | R | Scope.Scope>,
   initial: Gates = {},
+  storage: "memory" | "file" = "memory",
 ) =>
   Effect.gen(function* () {
     const gates = initial;
@@ -712,7 +721,7 @@ const setUpWithGate = <E, R>(
         client: { clientId: "00000000-0000-4000-8000-000000000000" },
       });
       yield* Effect.scoped(body(fake, cards, gates));
-    }).pipe(Effect.provide(layerFor(fake, gates, gate(cards), cards)));
+    }).pipe(Effect.provide(layerFor(fake, gates, gate(cards), cards, storage)));
   });
 const setUp = <E>(
   body: (
@@ -721,7 +730,8 @@ const setUp = <E>(
     gates: Gates,
   ) => Effect.Effect<void, E, Env | Scope.Scope>,
   gates: Gates = {},
-) => setUpWithGate(gateFor, body, gates);
+  storage: "memory" | "file" = "memory",
+) => setUpWithGate(gateFor, body, gates, storage);
 type Env =
   | ArrivalFeed.AvalonArrivalFeed
   | Chat.AvalonChatRepository
@@ -1665,6 +1675,238 @@ it.effect("ordinary mail waits for its mailbox's hourly digest and wakes its age
       assert.isTrue(after[1]?._tag === "pulse" && after[1].outside?.length === 1);
     }),
   ),
+);
+
+it.effect(
+  "holds mail digests and bill reading without AI calls while all agents are stopped, then picks up on Resume",
+  () =>
+    setUp((fake) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const hello = yield* connect(fake, "microsoft", HELLO);
+        yield* readMail(hello);
+        yield* TestClock.adjust("2 minutes");
+        const start = yield* Clock.currentTimeMillis;
+
+        deliverHour(fake, start);
+        const billingFrom = "billing@northstar.example";
+        const approvedFrom = "invoices@inkspot.example";
+        yield* sql`INSERT INTO avalon_bill_senders (org_id, address, state, decided_at,
+            decided_by_person_id, created_at)
+          VALUES (${orgId}, ${approvedFrom}, 'approved', ${start}, ${owner}, ${start})`;
+        fake.deliver({
+          to: HELLO,
+          from: billingFrom,
+          subject: "Invoice 901",
+          body: "Please see attached invoice.",
+          at: start + 1_000,
+        });
+        fake.deliver({
+          to: HELLO,
+          from: approvedFrom,
+          subject: "Monthly invoice",
+          body: "Amount due: $250.",
+          at: start + 2_000,
+        });
+        yield* readMail(hello);
+
+        const ownGiven: Array<ReadonlyArray<DigestMail>> = [];
+        const { pass: ownPass } = yield* ownDigestSetUp(fake, ownGiven);
+        deliverOwn(fake, start + 5_000, ["Priya"]);
+        yield* TestClock.adjust("70 minutes");
+        const dueAt = yield* Clock.currentTimeMillis;
+
+        const companyGiven: Array<ReadonlyArray<DigestMail>> = [];
+        const companyDeps = {
+          connections: yield* AvalonConnections,
+          digester: readingDigester(companyGiven),
+          budget: Option.none(),
+        };
+        let billCandidateCalls = 0;
+        const fakeCandidate = Layer.merge(
+          Layer.succeed(AvalonDevFakes, {
+            ...avalonDevFakes({}),
+            billCandidateReader: () => {
+              billCandidateCalls += 1;
+              return Effect.succeed("bill" as const);
+            },
+          }),
+          RoutineModel.layer,
+        );
+
+        yield* sql`INSERT INTO avalon_org_state (org_id, paused, paused_at, paused_by)
+          VALUES (${orgId}, 1, ${dueAt}, ${owner})
+          ON CONFLICT (org_id) DO UPDATE SET paused = 1, paused_at = ${dueAt}, paused_by = ${owner}`;
+
+        yield* digestHeldMail(companyDeps, dueAt);
+        yield* ownPass;
+        yield* checkHeld(orgId, dueAt).pipe(Effect.provide(fakeCandidate));
+        yield* readBillMail(orgId, dueAt);
+
+        assert.lengthOf(companyGiven, 0);
+        assert.lengthOf(ownGiven, 0);
+        assert.strictEqual(billCandidateCalls, 0);
+        assert.lengthOf(yield* digestEvents, 0);
+        const looking = yield* sql<{ state: string }>`SELECT state FROM avalon_arrivals
+          WHERE org_id = ${orgId} AND state = 'looking'`;
+        assert.isAbove(looking.length, 0);
+        const candidateRows = yield* sql<{ verdict: string | null }>`SELECT verdict
+          FROM avalon_bill_sender_mail WHERE org_id = ${orgId} AND address = ${billingFrom}`;
+        assert.deepStrictEqual(candidateRows, [{ verdict: null }]);
+        const billRows = yield* sql<{ state: string; tries: number }>`SELECT state, tries
+          FROM avalon_bill_mail WHERE org_id = ${orgId} AND address = ${approvedFrom}`;
+        assert.deepStrictEqual(billRows, [{ state: "waiting", tries: 0 }]);
+
+        yield* sql`UPDATE avalon_org_state SET paused = 0, paused_at = NULL, paused_by = NULL
+          WHERE org_id = ${orgId}`;
+        yield* digestHeldMail(companyDeps, dueAt + 1_000);
+        yield* ownPass;
+        yield* checkHeld(orgId, dueAt + 1_000).pipe(Effect.provide(fakeCandidate));
+        yield* readBillMail(orgId, dueAt + 1_000);
+
+        assert.isAbove(companyGiven.length, 0);
+        assert.isAbove(ownGiven.length, 0);
+        assert.strictEqual(billCandidateCalls, 1);
+        const candidateAfter = yield* sql<{ verdict: string | null }>`SELECT verdict
+          FROM avalon_bill_sender_mail WHERE org_id = ${orgId} AND address = ${billingFrom}`;
+        assert.deepStrictEqual(candidateAfter, [{ verdict: "bill" }]);
+        const billAfter = yield* sql<{ state: string }>`SELECT state
+          FROM avalon_bill_mail WHERE org_id = ${orgId} AND address = ${approvedFrom}`;
+        assert.deepStrictEqual(billAfter, [{ state: "done" }]);
+      }),
+    ),
+);
+
+it.effect(
+  "stops company and personal mail digests before the next AI chunk when Stop lands mid-digest (file SQLite)",
+  () =>
+    setUp(
+      (fake) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const hello = yield* connect(fake, "microsoft", HELLO);
+          yield* readMail(hello);
+          yield* TestClock.adjust("2 minutes");
+          const start = yield* Clock.currentTimeMillis;
+
+          // 45 company mails -> two 40+5 helper chunks.
+          for (let i = 1; i <= 45; i++)
+            fake.deliver({
+              to: HELLO,
+              from: `Sender ${i} <sender${i}@ambermill-leads.example>`,
+              subject: `Company item ${i}`,
+              body: `Body ${i}`,
+              at: start + i * 1_000,
+            });
+          yield* readMail(hello);
+
+          // 45 personal mails -> two 40+5 helper chunks.
+          fake.addAccount({ provider: "google", address: MEERA, name: "Meera" });
+          const own = yield* connectOwn(fake, member, MEERA);
+          const ownChunks: Array<number> = [];
+          const ownRetry = new Map<string, number>();
+          const makePausingDigester = (chunks: Array<number>) =>
+            AvalonMailDigester.of({
+              digest: (_mailbox, mails) =>
+                Effect.gen(function* () {
+                  chunks.push(mails.length);
+                  yield* sql`INSERT INTO avalon_org_state (org_id, paused, paused_at, paused_by)
+                    VALUES (${orgId}, 1, ${start}, ${owner})
+                    ON CONFLICT (org_id) DO UPDATE SET paused = 1, paused_at = ${start}, paused_by = ${owner}`.pipe(
+                    Effect.orDie,
+                  );
+                  return mails.map((one) => ({
+                    mail: one.mail,
+                    gist: `gist ${one.mail}`,
+                    needs_person: false,
+                    dates_and_amounts: [],
+                  }));
+                }),
+            });
+          const ownDepsBase = {
+            connections: yield* AvalonConnections,
+            budget: Option.none(),
+            chats: Option.some(yield* ChatService.AvalonChatService),
+            retryAt: ownRetry,
+          };
+          // Seed initial own mailbox cursor.
+          yield* digestOwnMail(
+            { ...ownDepsBase, digester: readingDigester([]) },
+            yield* Clock.currentTimeMillis,
+          );
+          const [cursorBefore] = yield* sql<{ cursor: string | null }>`SELECT mail_cursor AS cursor
+            FROM avalon_connection_cursors WHERE org_id = ${orgId} AND connection_id = ${own}`;
+          for (let i = 1; i <= 45; i++)
+            fake.deliver({
+              to: MEERA,
+              from: `Friend ${i} <friend${i}@meera-friends.example>`,
+              subject: `Personal item ${i}`,
+              body: `Hi ${i}`,
+              at: start + 100_000 + i * 1_000,
+            });
+
+          yield* TestClock.adjust("70 minutes");
+          const dueAt = yield* Clock.currentTimeMillis;
+
+          // 1. Company digest pauses inside chunk 1 (40 mails): chunk 2 (5 mails) must not run,
+          // nothing settled, no wake queued.
+          const companyChunks: Array<number> = [];
+          yield* digestHeldMail(
+            {
+              connections: yield* AvalonConnections,
+              digester: makePausingDigester(companyChunks),
+              budget: Option.none(),
+            },
+            dueAt,
+          );
+          assert.deepStrictEqual(companyChunks, [40]);
+          const [stillLooking] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n
+            FROM avalon_arrivals WHERE org_id = ${orgId} AND state = 'looking'`;
+          assert.strictEqual(stillLooking?.n, 45);
+          assert.lengthOf(yield* digestEvents, 0);
+
+          // 2. Unpause, then personal digest pauses inside chunk 1 (40 mails): chunk 2 (5 mails)
+          // must not run, cursor must not advance, no retryAt backoff, no wake queued.
+          yield* sql`UPDATE avalon_org_state SET paused = 0, paused_at = NULL, paused_by = NULL
+            WHERE org_id = ${orgId}`;
+          yield* digestOwnMail({ ...ownDepsBase, digester: makePausingDigester(ownChunks) }, dueAt);
+          assert.deepStrictEqual(ownChunks, [40]);
+          const [cursorAfter] = yield* sql<{ cursor: string | null }>`SELECT mail_cursor AS cursor
+            FROM avalon_connection_cursors WHERE org_id = ${orgId} AND connection_id = ${own}`;
+          assert.strictEqual(cursorAfter?.cursor, cursorBefore?.cursor);
+          assert.strictEqual(ownRetry.size, 0);
+          assert.lengthOf(yield* digestEvents, 0);
+
+          // 3. Resume: both company and personal digests finish all 45 messages cleanly.
+          yield* sql`UPDATE avalon_org_state SET paused = 0, paused_at = NULL, paused_by = NULL
+            WHERE org_id = ${orgId}`;
+          const companyAfter: Array<ReadonlyArray<DigestMail>> = [];
+          const ownAfter: Array<ReadonlyArray<DigestMail>> = [];
+          yield* digestHeldMail(
+            {
+              connections: yield* AvalonConnections,
+              digester: readingDigester(companyAfter),
+              budget: Option.none(),
+            },
+            dueAt + 1_000,
+          );
+          yield* digestOwnMail(
+            { ...ownDepsBase, digester: readingDigester(ownAfter) },
+            dueAt + 1_000,
+          );
+          assert.deepStrictEqual(
+            companyAfter.map((batch) => batch.length),
+            [40, 5],
+          );
+          assert.deepStrictEqual(
+            ownAfter.map((batch) => batch.length),
+            [40, 5],
+          );
+          assert.lengthOf(yield* digestEvents, 2);
+        }),
+      {},
+      "file",
+    ),
 );
 
 it.effect.each([false, true])("sign-in mail reaches only the digest (fails: %s)", (fails) =>

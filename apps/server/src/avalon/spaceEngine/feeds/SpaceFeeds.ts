@@ -50,6 +50,7 @@ import { personConnections } from "../../connections/ConnectionRows.ts";
 import { cappedBackoffMs, DAY_MS, HOUR_MS, MINUTE_MS } from "../../durations.ts";
 import { outsideSource } from "../../lead/OutsideContent.ts";
 import { AvalonBudget } from "../../lead/AvalonBudget.ts";
+import { isOrgPaused } from "../../lead/orgState.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../../lead/orgLeads.ts";
 import { capText, cutLine, cutText } from "../../text.ts";
 import { sealWhichAdd, type SpaceWhichPlan } from "../../widgets/cardPlans.ts";
@@ -2451,6 +2452,7 @@ const make = Effect.gen(function* () {
     const before = yield* heldNow;
     let asked = 0;
     for (const row of due) {
+      if (yield* isOrgPaused(orgId)) break;
       if (quiet.isQuiet(row.connectionId, now) || !(yield* stands(orgId, feed, row))) continue;
       const did = yield* work(can.asker, feed, row, null);
       if (did === "asked") asked += 1;
@@ -2487,6 +2489,7 @@ const make = Effect.gen(function* () {
       if (orgs.length === 0) return;
       yield* collect(now);
       const company = Effect.fnUntraced(function* (orgId: AvalonOrgId) {
+        if (yield* isOrgPaused(orgId)) return;
         const settle = <E, R>(feed: Feed, run: Effect.Effect<unknown, E, R>) =>
           run.pipe(
             Effect.catchCause((cause) =>
