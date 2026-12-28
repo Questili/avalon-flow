@@ -12,6 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
 import { AvalonChatRepository } from "../chat/AvalonChatRepository.ts";
 import { unlinkDoc, updateDoc } from "../docs/store.ts";
+import { ownerLevel } from "../people/AvalonAccess.ts";
 import { parseChanges } from "../work/recordRows.ts";
 import { AVALON_OWNER_LEVEL } from "../work/teamView.ts";
 import { changeOf, docChangeRows, linkOf, reversal } from "./changeRows.ts";
@@ -51,6 +52,11 @@ export const ownerLevelUndoAgentChange = Effect.fn("AvalonAgentChanges.undo")(
     readonly seq: number;
     readonly by: AvalonPersonId;
   }) {
+    if (!(yield* ownerLevel(input.orgId, input.by)))
+      return yield* new AvalonChatError({
+        reason: "not_allowed",
+        message: "Only an owner can undo an agent's change.",
+      });
     const [row] = yield* docChangeRows(
       AVALON_OWNER_LEVEL,
       (sql) =>

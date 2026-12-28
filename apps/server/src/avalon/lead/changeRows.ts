@@ -150,7 +150,20 @@ export const docChangeRows = Effect.fn("AvalonAgentChanges.docRows")(function* (
     ORDER BY c.at DESC, c.seq DESC LIMIT ${limit}`;
 });
 
-export const changeOf = (row: Row): AvalonAgentChange => {
+export const changeOf = (row: Row, undoable = true): AvalonAgentChange => {
+  if (!undoable) {
+    return {
+      seq: row.seq,
+      at: DateTime.formatIso(DateTime.makeUnsafe(row.at)),
+      key: row.key,
+      title: row.title,
+      registerId: "docs",
+      kind: row.kind,
+      fields: [],
+      undo: false,
+      since: false,
+    };
+  }
   const fields = parseChanges(row.fieldsJson).filter((change) => change.field.trim() !== "");
   const change = { ...row, fields };
   const base = {
@@ -230,7 +243,8 @@ export const agentChanges = Effect.fn("AvalonAgentChanges.list")(function* (
     wakeups: turns.map((one) => one.wakeupId),
     limit: AGENT_CHANGES_SHOWN,
   });
-  return [...docs.map(changeOf), ...items.map(spaceChangeOf)]
+  const undoable = viewer._tag === "ownerLevel";
+  return [...docs.map((row) => changeOf(row, undoable)), ...items.map(spaceChangeOf)]
     .toSorted((a, b) => Date.parse(b.at) - Date.parse(a.at) || b.seq - a.seq)
     .slice(0, AGENT_CHANGES_SHOWN);
 });

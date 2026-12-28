@@ -344,6 +344,7 @@ function AgentPageBody(props: {
   const canEdit = useAtomValue(avalonClient.leadUpdate.permissionAtom(environmentId)) && !retired;
   const canShare = useAtomValue(avalonClient.reachSet.permissionAtom(environmentId)) && !retired;
   const canPause = useAtomValue(avalonClient.leadPause.permissionAtom(environmentId)) && !retired;
+  const seesConnections = useAtomValue(avalonClient.connectionAdd.permissionAtom(environmentId));
   const pause = useAtomCommand(avalonClient.leadPause, { reportFailure: false });
   const resume = useAtomCommand(avalonClient.leadResume, { reportFailure: false });
   const [problem, setProblem] = useState<string | null>(null);
@@ -490,34 +491,36 @@ function AgentPageBody(props: {
         onClose={props.onClose}
       />
       <AgentCheckIns environmentId={environmentId} orgId={orgId} page={page} />
-      <AvalonAgentSection
-        title={AVALON_AGENT_PAGE.reach}
-        action={
-          isChatOnlySession() ? null : (
-            <Button size="xs" variant="ghost" onClick={() => props.onOpenSettings("connections")}>
-              Connections
-            </Button>
-          )
-        }
-      >
-        {page.connections.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{AVALON_AGENT_PAGE.reachNone}</p>
-        ) : (
-          <ul className="flex flex-col gap-1">
-            {page.connections.map((connection, index) => (
-              // Labels can repeat and carry no id here; the host's order is stable.
-              // oxlint-disable-next-line react/no-array-index-key
-              <li key={index} className="text-sm text-foreground">
-                {connection.label}
-                {connection.account === null || connection.account === connection.label
-                  ? ""
-                  : ` · ${connection.account}`}
-                {connection.paused ? " · paused" : ""}
-              </li>
-            ))}
-          </ul>
-        )}
-      </AvalonAgentSection>
+      {seesConnections ? (
+        <AvalonAgentSection
+          title={AVALON_AGENT_PAGE.reach}
+          action={
+            isChatOnlySession() ? null : (
+              <Button size="xs" variant="ghost" onClick={() => props.onOpenSettings("connections")}>
+                Connections
+              </Button>
+            )
+          }
+        >
+          {page.connections.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{AVALON_AGENT_PAGE.reachNone}</p>
+          ) : (
+            <ul className="flex flex-col gap-1">
+              {page.connections.map((connection, index) => (
+                // Labels can repeat and carry no id here; the host's order is stable.
+                // oxlint-disable-next-line react/no-array-index-key
+                <li key={index} className="text-sm text-foreground">
+                  {connection.label}
+                  {connection.account === null || connection.account === connection.label
+                    ? ""
+                    : ` · ${connection.account}`}
+                  {connection.paused ? " · paused" : ""}
+                </li>
+              ))}
+            </ul>
+          )}
+        </AvalonAgentSection>
+      ) : null}
       <AvalonAgentSection title={AVALON_AGENT_PAGE.playbooks}>
         {page.playbooks.length === 0 ? (
           <p className="text-sm text-muted-foreground">{AVALON_AGENT_PAGE.playbooksNone}</p>
@@ -1060,9 +1063,12 @@ function AgentChanged(props: {
     });
     props.onChanged();
   };
+  const showsUndo = canUndo && props.changed.some((change) => change.undo);
   return (
     <AvalonAgentSection title={AVALON_AGENT_CHANGES.title}>
-      <p className="text-xs text-muted-foreground">{AVALON_AGENT_CHANGES.detail}</p>
+      {showsUndo ? (
+        <p className="text-xs text-muted-foreground">{AVALON_AGENT_CHANGES.detail}</p>
+      ) : null}
       {props.changed.length === 0 ? (
         <p className="text-sm text-muted-foreground">{AVALON_AGENT_CHANGES.none}</p>
       ) : (

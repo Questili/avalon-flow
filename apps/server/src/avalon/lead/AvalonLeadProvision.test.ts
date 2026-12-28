@@ -44,7 +44,8 @@ import * as RefreshHub from "../chat/AvalonRefreshHub.ts";
 import * as ArrivalStore from "../arrivals/ArrivalStore.ts";
 import * as AvalonLevels from "./AvalonLevels.ts";
 import * as Provision from "./AvalonLeadProvision.ts";
-import { ownerLevelAgentPage, ownerLevelSetCharacter } from "./agentPage.ts";
+import { ownerLevelAgentPage, ownerLevelSetCharacter, ownerLevelUndoChange } from "./agentPage.ts";
+import { createDoc, updateDoc } from "../docs/store.ts";
 import { seedCharacters } from "./characters.ts";
 import { seedPlaybooks } from "../work/playbookSeeds.ts";
 import { AvalonLevelGate, layer as levelGateLayer } from "./LevelGate.ts";
@@ -2047,5 +2048,206 @@ describe("AvalonLeadProvision", () => {
           ),
         ),
       ),
+  );
+
+  it.effect(
+    "scopes the agent page to what an Agents holder may see and keeps agent Undo owner-only",
+    () => {
+      const fileLayer = Provision.layer.pipe(
+        Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })),
+        Layer.provideMerge(
+          ServerSettings.layerTest({
+            providerInstances: {
+              [ProviderInstanceId.make("work")]: { driver: ProviderDriverKind.make("claudeAgent") },
+              [ProviderInstanceId.make("mine")]: { driver: ProviderDriverKind.make("codex") },
+            },
+          }),
+        ),
+      );
+      const filePaired = Layer.effectDiscard(pairSession("phone")).pipe(
+        Layer.provideMerge(fileLayer),
+      );
+      return Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const { owner: hostOwner } = yield* AvalonIdentity;
+        const orgId = hostOwner.orgId;
+        const tech = (yield* Provision.create(input(owner, []))).lead;
+        const bobId = AvalonPersonId.make("bob");
+        yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at)
+          VALUES (${bobId}, ${orgId}, 'bob', 'Bob', '2026-11-09T00:00:00.000Z')`;
+        yield* sql`INSERT INTO avalon_handovers (org_id, person_id, thing, scope, given_by, given_at)
+          VALUES (${orgId}, ${bobId}, 'agents', '', ${hostOwner.personId}, 1)`;
+        const bob = { _tag: "person", personId: bobId } as const;
+
+        const agentWriter = {
+          actor: { _tag: "agent", agentId: tech.agentId },
+          via: "lead",
+          askedBy: hostOwner.personId,
+        } as const;
+        const ownerWriter = {
+          actor: { _tag: "person", personId: hostOwner.personId },
+          via: "owner",
+          askedBy: hostOwner.personId,
+        } as const;
+
+        // Sensitive owner-only doc edited by the agent.
+        const secretDoc = (yield* createDoc(orgId, agentWriter, {
+          originKey: "manual:secret-board-payroll",
+          title: "Board Payroll Secret",
+          owner: { _tag: "person", personId: hostOwner.personId },
+          sensitive: true,
+        })).row;
+        yield* updateDoc(orgId, agentWriter, secretDoc.key, {
+          title: "Board Payroll Revised",
+        });
+
+        // Sensitive owner-only doc edited by the agent and later scrubbed + shared with the team.
+        const openedSecretDoc = (yield* createDoc(orgId, agentWriter, {
+          originKey: "manual:scrubbed-secret-doc",
+          title: "Secret Acquisition Target",
+          owner: { _tag: "person", personId: hostOwner.personId },
+          sensitive: true,
+        })).row;
+        yield* updateDoc(orgId, agentWriter, openedSecretDoc.key, {
+          title: "Clean Team Brief",
+        });
+        yield* updateDoc(orgId, ownerWriter, openedSecretDoc.key, {
+          sensitive: false,
+          team: true,
+        });
+
+        // Visible team doc edited by the agent.
+        const openDoc = (yield* createDoc(orgId, agentWriter, {
+          originKey: "manual:team-notes",
+          title: "Team Notes",
+          owner: { _tag: "person", personId: bobId },
+        })).row;
+        yield* updateDoc(orgId, agentWriter, openDoc.key, {
+          title: "Team Notes Updated",
+        });
+
+        // Sensitive owner-only playbook and team-visible playbook.
+        yield* createDoc(orgId, ownerWriter, {
+          originKey: "manual:secret-playbook",
+          title: "Secret M&A Playbook",
+          owner: { _tag: "person", personId: hostOwner.personId },
+          category: "playbook",
+          sensitive: true,
+        });
+        const openPlaybook = (yield* createDoc(orgId, ownerWriter, {
+          originKey: "manual:open-playbook",
+          title: "Team Standup Playbook",
+          owner: { _tag: "person", personId: hostOwner.personId },
+          category: "playbook",
+        })).row;
+        yield* updateDoc(orgId, ownerWriter, openPlaybook.key, { team: true });
+
+        // Live company connection (owner-only; Bob has no connections handover yet).
+        yield* sql`INSERT INTO avalon_connections (org_id, connection_id, preset, label, kind,
+            url, url_host, auth, reach, teammates_allowed, state, account_label, created_at, updated_at)
+          VALUES (${orgId}, 'conn-bank', 'google', 'Secret Bank', 'builtin', NULL,
+            'gmail.googleapis.com', 'oauth', 'closed', 0, 'active', 'ceo-private@example.com', 1, 1)`;
+
+        const [secretSeq] = yield* sql<{ seq: number }>`SELECT seq FROM avalon_doc_changes
+          WHERE org_id = ${orgId} AND record_id = ${secretDoc.recordId} AND kind = 'updated'
+          ORDER BY seq DESC LIMIT 1`;
+        const [openSeq] = yield* sql<{ seq: number }>`SELECT seq FROM avalon_doc_changes
+          WHERE org_id = ${orgId} AND record_id = ${openDoc.recordId} AND kind = 'updated'
+          ORDER BY seq DESC LIMIT 1`;
+
+        // Owner sees everything (including old/new title fields) and can undo.
+        const ownerPage = yield* ownerLevelAgentPage({ by: owner, orgId, agentId: tech.agentId });
+        assert.include(
+          ownerPage.changed.map((c) => c.key),
+          secretDoc.key,
+        );
+        assert.isTrue(ownerPage.changed.find((c) => c.key === secretDoc.key)?.undo);
+        const ownerOpenedChange = ownerPage.changed.find(
+          (c) => c.key === openedSecretDoc.key && c.kind === "updated",
+        );
+        assert.deepStrictEqual(ownerOpenedChange?.fields, [
+          { field: "title", from: "Secret Acquisition Target", to: "Clean Team Brief" },
+        ]);
+        assert.include(
+          ownerPage.playbooks.map((p) => p.title),
+          "Secret M&A Playbook",
+        );
+        assert.strictEqual(ownerPage.connections.length, 1);
+
+        // Bob (Agents handover only) sees only what he may open, no old/new doc text, no connections, and no Undo.
+        const bobPage = yield* ownerLevelAgentPage({ by: bob, orgId, agentId: tech.agentId });
+        assert.notInclude(
+          bobPage.changed.map((c) => c.key),
+          secretDoc.key,
+        );
+        const bobOpenedChange = bobPage.changed.find(
+          (c) => c.key === openedSecretDoc.key && c.kind === "updated",
+        );
+        assert.isDefined(bobOpenedChange);
+        assert.strictEqual(bobOpenedChange?.title, "Clean Team Brief");
+        assert.isEmpty(bobOpenedChange?.fields);
+        assert.isFalse(bobOpenedChange?.undo);
+        assert.notInclude(JSON.stringify(bobPage), "Secret Acquisition Target");
+        const bobOpenChange = bobPage.changed.find(
+          (c) => c.key === openDoc.key && c.kind === "updated",
+        );
+        assert.isDefined(bobOpenChange);
+        assert.isEmpty(bobOpenChange?.fields);
+        assert.isFalse(bobOpenChange?.undo);
+        assert.notInclude(
+          bobPage.playbooks.map((p) => p.title),
+          "Secret M&A Playbook",
+        );
+        assert.include(
+          bobPage.playbooks.map((p) => p.title),
+          "Team Standup Playbook",
+        );
+        assert.isEmpty(bobPage.connections);
+
+        // Bob cannot undo either the secret doc or the visible doc.
+        const undoSecret = yield* ownerLevelUndoChange({
+          by: bob,
+          orgId,
+          agentId: tech.agentId,
+          seq: secretSeq!.seq,
+        }).pipe(Effect.flip);
+        assert.isTrue(undoSecret._tag === "AvalonChatError" && undoSecret.reason === "not_allowed");
+        const undoOpen = yield* ownerLevelUndoChange({
+          by: bob,
+          orgId,
+          agentId: tech.agentId,
+          seq: openSeq!.seq,
+        }).pipe(Effect.flip);
+        assert.isTrue(undoOpen._tag === "AvalonChatError" && undoOpen.reason === "not_allowed");
+
+        const [afterRefused] = yield* sql<{ title: string }>`SELECT title FROM avalon_docs
+          WHERE org_id = ${orgId} AND record_id = ${secretDoc.recordId}`;
+        assert.strictEqual(afterRefused?.title, "Board Payroll Revised");
+
+        // Granting Connections handover lets Bob see connections on the agent page, still no secret docs.
+        yield* sql`INSERT INTO avalon_handovers (org_id, person_id, thing, scope, given_by, given_at)
+          VALUES (${orgId}, ${bobId}, 'connections', '', ${hostOwner.personId}, 2)`;
+        const bobWithConns = yield* ownerLevelAgentPage({ by: bob, orgId, agentId: tech.agentId });
+        assert.strictEqual(bobWithConns.connections.length, 1);
+
+        // Owner can still undo the secret doc edit.
+        yield* ownerLevelUndoChange({
+          by: owner,
+          orgId,
+          agentId: tech.agentId,
+          seq: secretSeq!.seq,
+        });
+        const [afterOwnerUndo] = yield* sql<{ title: string }>`SELECT title FROM avalon_docs
+          WHERE org_id = ${orgId} AND record_id = ${secretDoc.recordId}`;
+        assert.strictEqual(afterOwnerUndo?.title, "Board Payroll Secret");
+      }).pipe(
+        Effect.provide(
+          levelGateLayer.pipe(
+            Layer.provideMerge(AvalonEventQueue.layer),
+            Layer.provideMerge(filePaired),
+          ),
+        ),
+      );
+    },
   );
 });

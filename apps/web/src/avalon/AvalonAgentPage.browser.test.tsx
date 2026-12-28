@@ -24,6 +24,8 @@ const host = vi.hoisted(() => ({
   updates: [] as Array<unknown>,
   settings: [] as Array<ReadonlyArray<unknown>>,
   refuse: null as string | null,
+  seesConnections: true,
+  canUndo: true,
 }));
 
 vi.mock(import("./avalonClient"), async (importOriginal) => {
@@ -33,6 +35,7 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
   const Cause = await import("effect/Cause");
   const { AvalonChatError: Refused } = await import("@t3tools/contracts");
   const allowed = Atom.make(true);
+  const denied = Atom.make(false);
   const empty = Atom.make(AsyncResult.success({ leads: [] }));
   const defaults = Atom.make(AsyncResult.success({ model: null }));
   const agentPage = Atom.make(() => AsyncResult.success(host.page)).pipe(Atom.keepAlive);
@@ -52,6 +55,14 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
         permissionAtom: () => allowed,
       },
       leadPause: { ...real.avalonClient.leadPause, permissionAtom: () => allowed },
+      connectionAdd: {
+        ...real.avalonClient.connectionAdd,
+        permissionAtom: () => (host.seesConnections ? allowed : denied),
+      },
+      agentUndoChange: {
+        ...real.avalonClient.agentUndoChange,
+        permissionAtom: () => (host.canUndo ? allowed : denied),
+      },
       leadResume: {
         ...real.avalonClient.leadResume,
         permissionAtom: () => allowed,
@@ -83,6 +94,7 @@ import { serverEnvironment } from "../state/server";
 import { avalonLeadFormAtom } from "./avalonLeadForm";
 import { appAtomRegistry, AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { AvalonAgentDetails } from "./AvalonAgentPage";
+import { avalonClient } from "./avalonClient";
 import { AvalonLeadDialogHost } from "./AvalonLeadDialog";
 import { AvalonLeadSheet } from "./AvalonLeadSheet";
 import { closeAvalonSettings, openAvalonSettings } from "./avalonSettingsAddress";
@@ -118,6 +130,15 @@ function setup(refuse: string | null) {
   host.updates = [];
   host.settings = [];
   host.refuse = refuse;
+  host.seesConnections = true;
+  host.canUndo = true;
+  appAtomRegistry.set(avalonLeadFormAtom, null);
+  appAtomRegistry.refresh(
+    avalonClient.agentPage({
+      environmentId: target.environmentId,
+      input: { orgId: target.orgId, agentId: finance.agentId },
+    }),
+  );
 }
 
 const screen = () => (
@@ -200,6 +221,32 @@ describe("an agent's page", () => {
       .element(page.getByText("Only the person who set up this agent can change it."))
       .toBeVisible();
     await expect.element(box).toHaveValue("Invoices, the bank and payroll.");
+  });
+
+  it("hides accounts and Undo help below owner level, and uses viewer-relative empty wording", async () => {
+    setup(null);
+    host.seesConnections = false;
+    host.canUndo = false;
+    host.page = {
+      ...(host.page as AvalonAgentPage),
+      changed: [],
+    };
+    appAtomRegistry.refresh(
+      avalonClient.agentPage({
+        environmentId: target.environmentId,
+        input: { orgId: target.orgId, agentId: finance.agentId },
+      }),
+    );
+    await using _screen = await render(screen());
+    await expect.element(page.getByText("What it can reach")).not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Connections" })).not.toBeInTheDocument();
+    await expect.element(page.getByText("No playbooks to show.")).toBeVisible();
+
+    await userEvent.click(page.getByRole("button", { name: "Advanced" }));
+    await expect.element(page.getByText("No changes to show.")).toBeVisible();
+    await expect
+      .element(page.getByText("Undo puts back what it replaced."))
+      .not.toBeInTheDocument();
   });
 });
 
