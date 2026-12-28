@@ -2119,4 +2119,35 @@ describe("SpaceTransfer", () => {
       );
     }).pipe(Effect.provide(testLayer)),
   );
+
+  it.effect(
+    "importing a completed repeating task and its successor does not spawn a duplicate next occurrence",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const store = yield* SpaceRecords.SpaceRecords;
+        const csv = [
+          "What,Owner,Due,Repeats every,Stage",
+          "Weekly backup,Rhea Kapoor,2026-12-15,week,Done",
+          "Weekly backup,Rhea Kapoor,2026-12-22,week,Not started",
+        ].join("\r\n");
+        const checked = yield* checkPaste("rhea", "tasks", "tasks", csv);
+        assert.isTrue(checked.ready, JSON.stringify(checked.problems));
+        assert.strictEqual(checked.willAdd, 2);
+        const applied = yield* importPaste("rhea", "tasks", "tasks", csv);
+        assert.strictEqual(applied.added, 2);
+        const rhea = yield* store.who(orgId, { id: "rhea", owner: true });
+        const backups = (yield* store.list(orgId, rhea, { kind: "tasks" }))!.rows.filter(
+          (row) => row.cells.what === "Weekly backup",
+        );
+        assert.strictEqual(backups.length, 2);
+        // Completing the open task afterwards still spawns the next week normally.
+        const open = backups.find((row) => row.stage !== "done")!;
+        yield* act("rhea", [{ do: "move", id: open.id, by: "finish" }]);
+        const after = (yield* store.list(orgId, rhea, { kind: "tasks" }))!.rows.filter(
+          (row) => row.cells.what === "Weekly backup",
+        );
+        assert.strictEqual(after.length, 3);
+      }).pipe(Effect.provide(testLayer)),
+  );
 });
