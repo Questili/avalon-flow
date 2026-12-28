@@ -117,6 +117,13 @@ export const heldUntil = (clock: OwnClock, slot: number) => {
   return at > slot && at - slot <= SHIFT_MS ? at : undefined;
 };
 
+/** Whether the current schedule still has a run at the parked `dueAt` instant. */
+export const hasOccurrence = (clock: OwnClock, dueAt: number) => {
+  const lead = leadMs(clock.host.at, clock.around);
+  const next = nextRun(clock.own, clock.zone, dueAt + lead - 1);
+  return next !== undefined && next.at - lead === dueAt;
+};
+
 /** Whether T3's next fire is still for a run whose own time has passed: moving it would lose it. */
 const isOwed = (clock: OwnClock, native: number, now: number) => {
   const lead = leadMs(clock.host.at, clock.around);

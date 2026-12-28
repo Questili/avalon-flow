@@ -1,6 +1,7 @@
 import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { nativeLane } from "./personal.ts";
-import { readSchedule } from "../triggers/avalonSchedules.ts";
+import { ownClockOf, readNativeTask, readSchedule } from "../triggers/avalonSchedules.ts";
+import { hasOccurrence } from "../triggers/ownClock.ts";
 import {
   AvalonAgentId,
   AvalonChatId,
@@ -131,10 +132,23 @@ export const scheduledGate = Effect.fn("AvalonScheduled.gate")(function* (
   const [control] = yield* sql<{
     deleted: number;
     pausedAt: number | null;
+    resumedAt: number | null;
     note: string | null;
-  }>`SELECT deleted_at IS NOT NULL AS deleted, paused_at AS "pausedAt", note
+  }>`SELECT deleted_at IS NOT NULL AS deleted, paused_at AS "pausedAt",
+    resumed_at AS "resumedAt", note
     FROM avalon_scheduled_control WHERE org_id = ${orgId} AND id = ${target.id} ORDER BY id`;
   if (control?.deleted === 1) return { kind: "drop" as const };
+  const dueAt = Date.parse(fire.dueAt);
+  if (
+    target.id.startsWith("native:") &&
+    !manualScheduledFire(fireId) &&
+    dueAt > Date.parse(fire.firedAt)
+  ) {
+    const source = yield* readSchedule(sql, orgId, target.id.slice("native:".length));
+    const task = source === undefined ? undefined : yield* readNativeTask(sql, source.taskId);
+    const kept = source === undefined || task === undefined ? undefined : ownClockOf(source, task);
+    if (kept === undefined || !hasOccurrence(kept, dueAt)) return { kind: "drop" as const };
+  }
   if (row === undefined)
     return control !== undefined && heldAfterOutside(control)
       ? { kind: "drop" as const }
@@ -148,6 +162,14 @@ export const scheduledGate = Effect.fn("AvalonScheduled.gate")(function* (
       WHERE org_id = ${orgId} AND fire_id = ${fireId}`;
     return { kind: "wait" as const, row, until: null };
   }
+  if (
+    !manual &&
+    row.repeats &&
+    control?.resumedAt !== null &&
+    control?.resumedAt !== undefined &&
+    dueAt <= control.resumedAt
+  )
+    return { kind: "drop" as const };
   const limited = yield* agentWorkLimits;
   if (limited && row.waitingFire !== null && row.waitingFire !== fireId && row.repeats)
     return { kind: "drop" as const };

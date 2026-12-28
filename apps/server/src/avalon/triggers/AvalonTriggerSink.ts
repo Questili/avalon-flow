@@ -4,6 +4,7 @@ import * as AvalonEnabled from "../AvalonEnabled.ts";
 import type { CommandId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -13,6 +14,7 @@ import { OrchestratorCommandRejectedError } from "../../orchestration-v2/Orchest
 import * as ThreadLaunchService from "../../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
+import { currentFixedTimeSlot, isMissedFixedTimeRun } from "../../scheduledTasks/Schedule.ts";
 import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
 import * as AvalonTriggerInbox from "./AvalonTriggerInbox.ts";
 import * as AvalonSchedules from "./avalonSchedules.ts";
@@ -180,7 +182,22 @@ const make = Effect.gen(function* () {
       return yield* refuse(taskId, "not_avalon_shape");
     const now = yield* Clock.currentTimeMillis;
     const startedAt = Number(run[1]);
-    const slot = task.nextRunAt === null ? NaN : Date.parse(task.nextRunAt);
+    const storedSlot = task.nextRunAt === null ? NaN : Date.parse(task.nextRunAt);
+    const hostEvery = AvalonSchedules.everyOf(task);
+    const fixed =
+      hostEvery === undefined
+        ? undefined
+        : { type: "fixed_time" as const, timeOfDay: hostEvery.at, weekdays: [...hostEvery.days] };
+    const started = DateTime.setZone(DateTime.makeUnsafe(startedAt), DateTime.zoneMakeLocal());
+    const resolved =
+      run[2] === "scheduled" &&
+      fixed !== undefined &&
+      (Number.isNaN(storedSlot) ||
+        storedSlot > startedAt ||
+        isMissedFixedTimeRun(fixed, DateTime.makeUnsafe(storedSlot), started))
+        ? currentFixedTimeSlot(fixed, started)
+        : null;
+    const slot = resolved !== null ? DateTime.toEpochMillis(resolved) : storedSlot;
     yield* sql.withTransaction(
       Effect.gen(function* () {
         // Main's manual dispatch moved past due slots, but left a future fixed-time slot alone.
@@ -200,16 +217,11 @@ const make = Effect.gen(function* () {
         const lane = yield* nativeLane(sql, current);
         if (lane === "missing" || lane === "closed") return yield* refuse(taskId, "no_source");
         const kept = AvalonSchedules.ownClockOf(current, task);
-        const held =
-          run[2] === "scheduled" && slot <= startedAt && kept !== undefined
-            ? heldUntil(kept, slot)
-            : undefined;
-        const fire = yield* nativeFire(
-          schedule,
-          `${run[1]}:${run[2]}`,
-          held === undefined ? startedAt : Math.max(held, startedAt),
-          now,
-        );
+        const automaticFixed = run[2] === "scheduled" && fixed !== undefined && slot <= startedAt;
+        const held = automaticFixed && kept !== undefined ? heldUntil(kept, slot) : undefined;
+        const due = automaticFixed ? (held ?? slot) : startedAt;
+        const fireRun = automaticFixed ? `${due}:scheduled` : `${run[1]}:${run[2]}`;
+        const fire = yield* nativeFire(schedule, fireRun, due, now);
         yield* ops.run(
           "schedule.fire",
           {
@@ -219,17 +231,8 @@ const make = Effect.gen(function* () {
           },
           {
             target: schedule.scheduleId,
-            args: { taskId, run: `${run[1]}:${run[2]}` },
-            execute: () =>
-              held === undefined
-                ? inbox.put(fire, now)
-                : inbox.put(fire, now).pipe(
-                    Effect.tap(
-                      () => sql`UPDATE avalon_trigger_inbox SET retry_at = ${held}
-                        WHERE org_id = ${schedule.orgId} AND fire_id = ${fire.fireId}
-                          AND consumed_at IS NULL`,
-                    ),
-                  ),
+            args: { taskId, run: fireRun },
+            execute: () => inbox.put(fire, now),
           },
         );
       }),

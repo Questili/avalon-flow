@@ -49,8 +49,10 @@ export const resumeSchedule = Effect.fn("AvalonScheduled.resumeSchedule")(functi
   row: SourceRow,
   now: number,
 ) {
-  yield* sql`UPDATE avalon_scheduled_control SET paused_at = NULL, paused_by = NULL,
-    paused_by_owner = 0, note = NULL WHERE org_id = ${orgId} AND id = ${row.id}`;
+  yield* sql`INSERT INTO avalon_scheduled_control (org_id, id, paused_at, paused_by, paused_by_owner, note, resumed_at)
+    VALUES (${orgId}, ${row.id}, NULL, NULL, 0, NULL, ${now})
+    ON CONFLICT (org_id, id) DO UPDATE SET paused_at = NULL, paused_by = NULL,
+      paused_by_owner = 0, note = NULL, resumed_at = excluded.resumed_at`;
   yield* sql`UPDATE avalon_scheduled_results SET counts_as_failure = 0
     WHERE org_id = ${orgId} AND id = ${row.id}`;
   if (row.kind === "native" && !row.on)
