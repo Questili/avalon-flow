@@ -315,8 +315,9 @@ export const buildHistoryEntry = (input: {
   for (const name of keys) {
     if (!who.owner && !(name in row.cells)) continue;
     const type = kind ? typeIn(kind, name) : undefined;
-    const from = formatTypedValue(kind, name, type, change.was[name], row.currency, lookup);
-    const to = formatTypedValue(kind, name, type, change.became[name], row.currency, lookup);
+    const cur = row.currencies?.[name] ?? row.currency;
+    const from = formatTypedValue(kind, name, type, change.was[name], cur, lookup);
+    const to = formatTypedValue(kind, name, type, change.became[name], cur, lookup);
     if (from === to) continue;
     // Skip the automatic starting stage on record creation so the summary stays concise.
     if (change.op === "add" && name === "stage" && change.became[name] === defaultStage) continue;

@@ -160,7 +160,7 @@ export const changesFor = (spaces: Spaces) => {
             : [
                 name,
                 formatCellForCsv(
-                  cellOf(type, value, row.currency, lookup),
+                  cellOf(type, value, row.currencies?.[name] ?? row.currency, lookup),
                   columnOf(c, rights, row.kind, name).type,
                 ).text,
               ];

@@ -12,6 +12,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -19,12 +20,15 @@ import { ServerConfig } from "../../../config.ts";
 import { markOutside, stampEvent } from "../../lead/OutsideContent.ts";
 import * as AvalonPersistence from "../../persistence/AvalonPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
+import { changesFor, spacesOf } from "../../work/exportSpaces.ts";
 import { changeKey, outsideIn } from "../build/outside.ts";
+import { formatHistory } from "../build/records.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import { starterSources } from "../starters/starters.ts";
 import { peopleNames } from "../store/titles.ts";
 import { UNDO_WINDOW_MS } from "./describe.ts";
+import { recentChanges } from "./recent.ts";
 
 const orgId = AvalonOrgId.make("org");
 const TODAY = "2026-12-22";
@@ -1117,5 +1121,110 @@ screens:
         assert.deepEqual(yield* marks(id), [], `${via} ${name}, marked before`);
       }
     }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "shows linked-currency amounts in their own currency in History and exports while Undo keeps bare numbers",
+    () =>
+      Effect.gen(function* () {
+        const { client } = yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const engine = yield* SpaceEngine.SpaceEngine;
+        const store = yield* SpaceRecords.SpaceRecords;
+        yield* sql`INSERT INTO avalon_company_profile (org_id, profile_json, rev, updated_at, updated_by_kind, updated_by_id)
+          VALUES (${orgId}, ${JSON.stringify({ country: "IN", homeCurrency: "INR" })}, 1, 0, 'person', 'rhea')`;
+
+        const made = yield* act("rhea", [
+          {
+            do: "add",
+            kind: "invoices",
+            as: "inv",
+            with: { currency: "USD", what: "Export", client, typed_total: 100_000, tax_percent: 0 },
+          },
+          { do: "move", id: "$inv", by: "issue", with: { issued: TODAY } },
+          {
+            do: "add",
+            kind: "payments",
+            as: "pay",
+            with: {
+              invoice: "$inv",
+              how: "money received",
+              amount: 100_000,
+              arrived: 8_300_000,
+              paid_on: TODAY,
+            },
+          },
+          {
+            do: "add",
+            kind: "credit_notes",
+            as: "cn",
+            with: { invoice: "$inv", amount: 5_000, reason: "Adjustment" },
+          },
+        ]);
+        const payId = idOf(made, "pay");
+        const cnId = idOf(made, "cn");
+        yield* act("rhea", [{ do: "edit", id: cnId, with: { amount: 7_000 } }]);
+
+        // Stored log stays bare numbers.
+        const owner = { id: "rhea", owner: true, roles: [] as ReadonlyArray<string> };
+        const rawPayChanges = (yield* store.history(orgId, owner, payId))!;
+        assert.strictEqual(rawPayChanges[0]?.became.amount, 100_000);
+        assert.strictEqual(rawPayChanges[0]?.became.arrived, 8_300_000);
+
+        // engine.history shows payment amount in USD and Reached the bank in INR.
+        const payHist = yield* engine.history(as("rhea"), { orgId, record: payId });
+        const byField = new Map(
+          payHist.entries[0]!.changes.map((one) => [one.field, one.to] as const),
+        );
+        assert.strictEqual(byField.get("amount"), "$1,000");
+        assert.strictEqual(byField.get("arrived"), "₹83,000");
+
+        // recentChanges shows the same currencies.
+        const company = yield* store.company(orgId);
+        const recent = yield* recentChanges({ orgId, who: owner, limit: 20 });
+        const recentPay = recent.items.find((one) => one.entry.record.id === payId);
+        assert.strictEqual(
+          recentPay?.entry.changes.find((one) => one.field === "amount")?.to,
+          "$1,000",
+        );
+        assert.strictEqual(
+          recentPay?.entry.changes.find((one) => one.field === "arrived")?.to,
+          "₹83,000",
+        );
+
+        // Agent formatHistory shows USD for amount and INR for arrived.
+        const payRow = (yield* store.record(orgId, owner, payId))!;
+        const agentHist = yield* formatHistory(
+          store,
+          orgId,
+          owner,
+          company.c,
+          payRow,
+          rawPayChanges,
+        );
+        assert.deepEqual(agentHist[0]?.changed.amount, { became: "$1,000" });
+        assert.deepEqual(agentHist[0]?.changed.arrived, { became: "₹83,000" });
+
+        // Exported history shows USD for payment amount and INR for arrived.
+        const spaces = yield* spacesOf(as("rhea")[0]!);
+        const exported = yield* Stream.runCollect(changesFor(spaces));
+        const payExport = [...exported].find((one) => one.row.record === payId)?.row;
+        assert.strictEqual(payExport?.became.amount, "1000.00 USD");
+        assert.strictEqual(payExport?.became.arrived, "83000.00 INR");
+
+        // Credit note edit shows USD -> USD and Undo still works cleanly.
+        const cnHist = yield* engine.history(as("rhea"), { orgId, record: cnId });
+        const cnDiff = cnHist.entries[0]!.changes.find((one) => one.field === "amount");
+        assert.strictEqual(cnDiff?.from, "$50");
+        assert.strictEqual(cnDiff?.to, "$70");
+        const undone = yield* engine.undo(as("rhea"), {
+          orgId,
+          requestId: nextReq("undo-cn"),
+          record: cnId,
+        });
+        assert.strictEqual(undone._tag, "undone", JSON.stringify(undone));
+        const cnAfter = yield* store.record(orgId, owner, cnId);
+        assert.deepEqual(cnAfter?.cells.amount, { USD: 5_000 });
+      }).pipe(Effect.provide(layer)),
   );
 });

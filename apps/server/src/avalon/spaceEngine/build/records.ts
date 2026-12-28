@@ -199,16 +199,13 @@ export const formatHistory = Effect.fn("SpaceRecords.history")(function* (
     const names = [...new Set([...Object.keys(change.was), ...Object.keys(change.became)])];
     const changed: Record<string, { readonly was?: string; readonly became?: string }> = {};
     for (const name of names) {
-      const prev = change.was[name];
-      const next = change.became[name];
-      const was =
-        prev === undefined || prev === null || prev === ""
+      const cur = row.currencies?.[name] ?? row.currency;
+      const show = (value: Raw | undefined) =>
+        value === undefined || value === null || value === ""
           ? undefined
-          : formatCell(c, row.kind, row.currency, home, titles, people, files, name, prev);
-      const became =
-        next === undefined || next === null || next === ""
-          ? undefined
-          : formatCell(c, row.kind, row.currency, home, titles, people, files, name, next);
+          : formatCell(c, row.kind, cur, home, titles, people, files, name, value);
+      const was = show(change.was[name]);
+      const became = show(change.became[name]);
       if (was !== undefined || became !== undefined)
         changed[name] = {
           ...(was === undefined ? {} : { was }),
