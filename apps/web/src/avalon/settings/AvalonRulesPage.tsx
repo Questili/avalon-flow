@@ -8,6 +8,7 @@ import {
   avalonRulesView,
   avalonRuleAdd,
   avalonRuleRemove,
+  avalonRuleLine,
   avalonRuleRows,
   avalonRuleSearch,
   avalonRuleSet,
@@ -275,7 +276,12 @@ function AvalonRulesEditorSection(props: {
                     variant="ghost"
                     aria-label={AVALON_RULES_COPY.edit(row.text)}
                     onClick={() =>
-                      setEditing({ line: row.line, value: row.text, before: view.text, from: held })
+                      setEditing({
+                        line: avalonRuleLine(view.rows, row),
+                        value: row.text,
+                        before: view.text,
+                        from: held,
+                      })
                     }
                   >
                     <PencilIcon />
