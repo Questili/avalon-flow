@@ -26,6 +26,7 @@ import type { PendingUploadOwner } from "../../../assets/AttachmentUpload.ts";
 import { AvalonAttachmentStore } from "../../chat/AvalonAttachmentStore.ts";
 import { AvalonChatService } from "../../chat/AvalonChatServiceKey.ts";
 import type { PersonIdentity } from "../../chat/AvalonIdentity.ts";
+import { AvalonRefreshObserver } from "../../chat/AvalonRefreshHub.ts";
 import { parseMentions, type MentionCandidate } from "../../chat/mentions.ts";
 import { namedOn, tell } from "../../bell/bell.ts";
 import { sha256Hex } from "../../shortHash.ts";
@@ -104,6 +105,7 @@ export interface SpaceNotesDeps {
 
 export const makeSpaceNotes = Effect.fn("SpaceNotes.make")(function* (deps: SpaceNotesDeps) {
   const { engine, store, sql, attachments, chatService } = deps;
+  const { touch } = yield* AvalonRefreshObserver;
   const withSql = Effect.provideService(SqlClient.SqlClient, sql);
 
   yield* ensureNotesSchema();
@@ -377,6 +379,13 @@ export const makeSpaceNotes = Effect.fn("SpaceNotes.make")(function* (deps: Spac
         removedByKind: "person",
         removedById: one.person.personId,
       });
+      if (
+        existing.removedAt === null &&
+        decodeStoredMentionIds(existing.mentionsJson).some(
+          (id) => existing.authorKind !== "person" || id !== existing.authorId,
+        )
+      )
+        yield* touch(one.orgId, "bell");
       const [presented] = yield* presentNotes(one, [updated ?? existing]);
       return presented!;
     },

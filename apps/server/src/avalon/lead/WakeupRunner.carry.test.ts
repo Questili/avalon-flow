@@ -45,6 +45,8 @@ import * as DevClock from "../DevClock.ts";
 import * as WakeupRunner from "./WakeupRunner.ts";
 import { AvalonSessionContext, AvalonSessionFileProbe } from "./turn/sessionContext.ts";
 import { type StoredRecipe } from "../gendocs/workspace.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
+import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
 import { WARM_SESSION_MS } from "./sessionCarry.ts";
 import * as RefusedModels from "./refusedModels.ts";
 import { type ProviderAdapterTurnInput } from "@t3tools/provider-core/server/ProviderAdapter";
@@ -1454,5 +1456,226 @@ describe("WakeupRunner (carry)", () => {
       ),
       provideDeterministicTestRuntime,
     ),
+  );
+
+  it.effect(
+    "clearing a direct chat or deleting a seen message starts fresh without old words or saved summary",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* seedCarry;
+        const repo = yield* AvalonChatRepository.AvalonChatRepository;
+        yield* wake("tidewater-first");
+        yield* sql`UPDATE avalon_messages SET body = 'SECRET-PRE-CLEAR-991' WHERE message_id = 'tidewater-first'`;
+        // An ordinary follow-up carries warm on the same provider session.
+        yield* wake("tidewater-warm");
+        assert.include((yield* carryRows).at(-1), { sent: "carried", reason: null });
+        assert.deepStrictEqual(yield* sessions(), [1, 1]);
+
+        // Deleting a message that arrived AFTER the saved place does not throw the warm session away.
+        yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind,
+            author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
+          VALUES ('after-saved', ${orgId}, 'direct',
+            (SELECT COALESCE(MAX(seq), 0) + 1 FROM avalon_messages WHERE chat_id = 'direct'),
+            'human', 'owner', 'direct-owner', 'owner', 'text', 'Never seen by agent', '[]', 'posted',
+            '2026-11-08T00:01:00.000Z')`;
+        yield* sql`UPDATE avalon_messages SET status = 'deleted', body = '',
+          deleted_at = '2026-11-08T00:01:01.000Z' WHERE message_id = 'after-saved'`;
+        yield* wake("tidewater-after-unseen-delete");
+        assert.include((yield* carryRows).at(-1), { sent: "carried", reason: null });
+        assert.deepStrictEqual(yield* sessions(), [1, 1, 1]);
+
+        // Clearing the chat without a saved summary forces a fresh session.
+        yield* repo.clearChat({
+          orgId,
+          chatId: AvalonChatId.make("direct"),
+          clearedAt: DateTime.formatIso(DateTime.makeUnsafe(900)) as never,
+          clearedAtMs: 900,
+        });
+        yield* wake("tidewater-post-clear-no-summary");
+        assert.include((yield* carryRows).at(-1), { sent: "fresh", reason: "chat" });
+        assert.deepStrictEqual(yield* sessions(), [1, 1, 1, 2]);
+        const postClearNoSummary = carriedSend(yield* carryProjection);
+        assert.isTrue(postClearNoSummary.run.freshContext);
+        assert.notInclude(postClearNoSummary.text ?? "", "SECRET-PRE-CLEAR-991");
+
+        // Clearing the chat WITH a saved summary forces a fresh session and drops the summary.
+        yield* sql`UPDATE avalon_session_seen SET summary = 'SECRET-SUMMARY-CLEAR-991', summary_at = 1`;
+        yield* repo.clearChat({
+          orgId,
+          chatId: AvalonChatId.make("direct"),
+          clearedAt: DateTime.formatIso(DateTime.makeUnsafe(1000)) as never,
+          clearedAtMs: 1000,
+        });
+        yield* wake("tidewater-post-clear");
+        const postClear = (yield* carryRows).at(-1);
+        assert.include(postClear, { sent: "fresh", reason: "chat" });
+        assert.deepStrictEqual(yield* sessions(), [1, 1, 1, 2, 3]);
+        const postClearSend = carriedSend(yield* carryProjection);
+        assert.isTrue(postClearSend.run.freshContext);
+        assert.notInclude(postClearSend.text ?? "", "SECRET-PRE-CLEAR-991");
+        assert.notInclude(postClearSend.text ?? "", "SECRET-SUMMARY-CLEAR-991");
+
+        // An ordinary next message after clear carries warm on the new session.
+        yield* wake("tidewater-post-clear-warm");
+        assert.include((yield* carryRows).at(-1), { sent: "carried", reason: null });
+        assert.deepStrictEqual(yield* sessions(), [1, 1, 1, 2, 3, 3]);
+
+        // Editing a seen message WITHOUT a saved summary keeps warm carry in owner direct chat.
+        yield* sql`UPDATE avalon_messages SET body = 'Edited direct note',
+          edited_at = '2026-11-08T00:02:00.000Z' WHERE message_id = 'tidewater-post-clear'`;
+        yield* wake("tidewater-after-edit-no-summary");
+        assert.include((yield* carryRows).at(-1), { sent: "carried", reason: null });
+        assert.deepStrictEqual(yield* sessions(), [1, 1, 1, 2, 3, 3, 3]);
+
+        // An internal system notice edit does not drop a saved summary.
+        yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind,
+            author_role, kind, body, mentions_json, status, created_at)
+          VALUES ('sys-notice', ${orgId}, 'direct',
+            (SELECT COALESCE(MAX(seq), 0) + 1 FROM avalon_messages WHERE chat_id = 'direct'),
+            'system', 'member', 'system', 'Working on it', '[]', 'posted',
+            '2026-11-08T00:02:10.000Z')`;
+        yield* wake("tidewater-before-sys-edit");
+        assert.include((yield* carryRows).at(-1), { sent: "carried", reason: null });
+        yield* sql`UPDATE avalon_session_seen SET summary = 'KEPT-SUMMARY-SYS-EDIT-990', summary_at = 2`;
+        yield* sql`UPDATE avalon_messages SET body = 'Done',
+          edited_at = '2026-11-08T00:02:20.000Z' WHERE message_id = 'sys-notice'`;
+        yield* wake("tidewater-after-sys-edit");
+        assert.include((yield* carryRows).at(-1), { sent: "fresh", reason: "summary" });
+        assert.include(carriedSend(yield* carryProjection).text ?? "", "KEPT-SUMMARY-SYS-EDIT-990");
+
+        // Editing a seen human message WITH a saved summary starts fresh without the stale summary.
+        yield* sql`UPDATE avalon_session_seen SET summary = 'SECRET-SUMMARY-EDIT-992', summary_at = 3`;
+        yield* sql`UPDATE avalon_messages SET body = 'Edited direct note again',
+          edited_at = '2026-11-08T00:03:00.000Z' WHERE message_id = 'tidewater-after-sys-edit'`;
+        yield* wake("tidewater-after-edit-with-summary");
+        assert.include((yield* carryRows).at(-1), { sent: "fresh", reason: "chat" });
+        const afterEditSend = carriedSend(yield* carryProjection);
+        assert.isTrue(afterEditSend.run.freshContext);
+        assert.notInclude(afterEditSend.text ?? "", "SECRET-SUMMARY-EDIT-992");
+
+        // Deleting a seen message without a saved summary starts fresh.
+        yield* wake("tidewater-before-delete");
+        assert.include((yield* carryRows).at(-1), { sent: "carried", reason: null });
+        const sessionBeforeDelete = (yield* sessions()).at(-1)!;
+        yield* sql`UPDATE avalon_messages SET status = 'deleted', body = '',
+          deleted_at = '2026-11-08T00:04:00.000Z' WHERE message_id = 'tidewater-after-edit-with-summary'`;
+        yield* wake("tidewater-after-delete-no-summary");
+        assert.include((yield* carryRows).at(-1), { sent: "fresh", reason: "chat" });
+        assert.strictEqual((yield* sessions()).at(-1), sessionBeforeDelete + 1);
+        assert.isTrue(carriedSend(yield* carryProjection).run.freshContext);
+
+        // Deleting a seen message WITH a saved summary starts fresh and omits the stale summary.
+        yield* wake("tidewater-before-delete-summary");
+        assert.include((yield* carryRows).at(-1), { sent: "carried", reason: null });
+        yield* sql`UPDATE avalon_session_seen SET summary = 'SECRET-SUMMARY-DELETE-993', summary_at = 4`;
+        yield* sql`UPDATE avalon_messages SET status = 'deleted', body = '',
+          deleted_at = '2026-11-08T00:05:00.000Z' WHERE message_id = 'tidewater-after-delete-no-summary'`;
+        yield* wake("tidewater-after-delete-with-summary");
+        assert.include((yield* carryRows).at(-1), { sent: "fresh", reason: "chat" });
+        const afterDeleteSend = carriedSend(yield* carryProjection);
+        assert.isTrue(afterDeleteSend.run.freshContext);
+        assert.notInclude(afterDeleteSend.text ?? "", "SECRET-SUMMARY-DELETE-993");
+      }).pipe(
+        Effect.provide(
+          AvalonChatRepository.layer.pipe(
+            Layer.provideMerge(
+              carryHarness({
+                recentChat: true,
+                beforeTurn: ({ threadId }) => readCarryHook(threadId).pipe(Effect.asVoid),
+              }),
+            ),
+          ),
+        ),
+        provideDeterministicTestRuntime,
+      ),
+  );
+
+  it.effect(
+    "deleting an unsteered message created by the prior turn's end starts fresh, while one sent after keeps warm carry",
+    () => {
+      const fileDb = AvalonPersistence.layer.pipe(
+        Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })),
+      );
+      let injectOnTurn2: Effect.Effect<void> = Effect.void;
+      return Effect.gen(function* () {
+        const sql = yield* seedCarry;
+        const insertDirect = (id: string, body: string, atMs: number) =>
+          sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind,
+              author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
+            VALUES (${id}, ${orgId}, 'direct',
+              (SELECT COALESCE(MAX(seq), 0) + 1 FROM avalon_messages WHERE chat_id = 'direct'),
+              'human', 'owner', 'direct-owner', 'owner', 'text', ${body}, '[]', 'posted',
+              ${DateTime.formatIso(DateTime.makeUnsafe(atMs))})`;
+        const deleteDirect = (id: string, atMs: number) =>
+          sql`UPDATE avalon_messages SET status = 'deleted', body = '',
+            deleted_at = ${DateTime.formatIso(DateTime.makeUnsafe(atMs))} WHERE message_id = ${id}`;
+
+        yield* wake("turn-1");
+
+        // An unsteered message arrives during turn-2 (after readCursor, before ended_at) without
+        // becoming a steer event, then is deleted before turn-3.
+        injectOnTurn2 = Effect.gen(function* () {
+          const atMs = yield* Clock.currentTimeMillis;
+          yield* insertDirect("unsteered-during-turn", "AFTER-CURSOR-SECRET", atMs);
+        }).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.orDie);
+        yield* wake("turn-2");
+        assert.include((yield* carryRows).at(-1), { sent: "carried", reason: null });
+        injectOnTurn2 = Effect.void;
+        yield* deleteDirect("unsteered-during-turn", (yield* Clock.currentTimeMillis) + 5);
+        yield* wake("turn-3");
+        assert.include((yield* carryRows).at(-1), { sent: "fresh", reason: "chat" });
+
+        // Same-millisecond boundary: created at the exact ended_at of turn-3 -> treated as seen.
+        const [turn3End] = yield* sql<{ endedAt: number }>`
+          SELECT ended_at AS "endedAt" FROM avalon_wakeups WHERE wakeup_id = ${(yield* carryRows).at(-1)!.wakeupId}`;
+        yield* insertDirect("same-ms", "SAME-MS-SECRET", turn3End!.endedAt);
+        yield* deleteDirect("same-ms", turn3End!.endedAt + 5);
+        yield* wake("turn-4");
+        assert.include((yield* carryRows).at(-1), { sent: "fresh", reason: "chat" });
+
+        // Strictly after ended_at (+1 ms): never seen by turn-4 -> carries warm.
+        const [turn4End] = yield* sql<{ endedAt: number }>`
+          SELECT ended_at AS "endedAt" FROM avalon_wakeups WHERE wakeup_id = ${(yield* carryRows).at(-1)!.wakeupId}`;
+        yield* insertDirect("after-end", "AFTER-END-MSG", turn4End!.endedAt + 1);
+        yield* deleteDirect("after-end", turn4End!.endedAt + 2);
+        yield* wake("turn-5");
+        assert.include((yield* carryRows).at(-1), { sent: "carried", reason: null });
+
+        // Clock moved back (ended_at < started_at): conservative -> starts fresh.
+        const [turn5] = yield* sql<{
+          wakeupId: AvalonWakeupId;
+          startedAt: number;
+          endedAt: number;
+        }>`
+          SELECT wakeup_id AS "wakeupId", started_at AS "startedAt", ended_at AS "endedAt"
+          FROM avalon_wakeups WHERE wakeup_id = ${(yield* carryRows).at(-1)!.wakeupId}`;
+        yield* sql`UPDATE avalon_wakeups SET ended_at = ${turn5!.startedAt - 1}
+          WHERE wakeup_id = ${turn5!.wakeupId}`;
+        yield* insertDirect("clock-back", "CLOCK-BACK-MSG", turn5!.endedAt + 50);
+        yield* deleteDirect("clock-back", turn5!.endedAt + 51);
+        yield* wake("turn-6");
+        assert.include((yield* carryRows).at(-1), { sent: "fresh", reason: "chat" });
+
+        // Missing ended_at (crash): conservative -> starts fresh.
+        const [turn6] = yield* sql<{ wakeupId: AvalonWakeupId; endedAt: number }>`
+          SELECT wakeup_id AS "wakeupId", ended_at AS "endedAt"
+          FROM avalon_wakeups WHERE wakeup_id = ${(yield* carryRows).at(-1)!.wakeupId}`;
+        yield* sql`UPDATE avalon_wakeups SET ended_at = NULL WHERE wakeup_id = ${turn6!.wakeupId}`;
+        yield* insertDirect("no-end-time", "NO-END-MSG", turn6!.endedAt + 50);
+        yield* deleteDirect("no-end-time", turn6!.endedAt + 51);
+        yield* wake("turn-7");
+        assert.include((yield* carryRows).at(-1), { sent: "fresh", reason: "chat" });
+      }).pipe(
+        Effect.provide(
+          carryHarness({
+            database: fileDb,
+            recentChat: true,
+            beforeTurn: ({ threadId }) =>
+              injectOnTurn2.pipe(Effect.andThen(readCarryHook(threadId).pipe(Effect.asVoid))),
+          }),
+        ),
+        provideDeterministicTestRuntime,
+      );
+    },
   );
 });

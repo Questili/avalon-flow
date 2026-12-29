@@ -323,6 +323,7 @@ export const carryFacts = Effect.fn("AvalonSessionCarry.facts")(function* (
     status: string;
     contextTokens: number | null;
     startedAt: number;
+    endedAt: number | null;
     stamp: string | null;
     fingerprint: string | null;
     providerThreadId: string | null;
@@ -330,7 +331,7 @@ export const carryFacts = Effect.fn("AvalonSessionCarry.facts")(function* (
     ended: number;
   }>`
     SELECT w.wakeup_id AS "wakeupId", w.status, w.carry_json AS stamp,
-      w.standing_key AS fingerprint, w.started_at AS "startedAt",
+      w.standing_key AS fingerprint, w.started_at AS "startedAt", w.ended_at AS "endedAt",
       w.context_tokens AS "contextTokens", r.provider_thread_id AS "providerThreadId",
       w.aborted_at IS NOT NULL AS aborted,
       CASE WHEN t.ended_at IS NOT NULL OR t.thread_id IS NULL OR t.chat_id IS NOT ${input.confined?.chatId ?? input.ownerChat?.chatId ?? null}
@@ -344,13 +345,47 @@ export const carryFacts = Effect.fn("AvalonSessionCarry.facts")(function* (
   const prior = Option.getOrUndefined(decodeStamp(previous?.stamp));
   const cursor =
     prior?.cursorCaptured === true ? Option.getOrUndefined(decodeCursor(prior.cursor)) : undefined;
-  const previousCursor =
-    cursor !== undefined &&
-    cursor.chatId === chat &&
-    cursor.chatVersions.length <= 1_000 &&
-    cursor.chatVersions.some(({ id }) => id === chat)
-      ? cursor
+  const priorChatVersion =
+    cursor !== undefined && cursor.chatId === chat && cursor.chatVersions.length <= 1_000
+      ? cursor.chatVersions.find(({ id }) => id === chat)
       : undefined;
+  const previousCursor = priorChatVersion === undefined ? undefined : cursor;
+  const seenSeq =
+    previousCursor === undefined || priorChatVersion === undefined
+      ? undefined
+      : Math.max(previousCursor.chatSeq, priorChatVersion.seq);
+  const seenUntil =
+    previous === undefined ||
+    previous.endedAt === null ||
+    previousCursor === undefined ||
+    previous.endedAt < previous.startedAt ||
+    previous.endedAt < previousCursor.at ||
+    input.now < previous.endedAt
+      ? undefined
+      : previous.endedAt;
+  const [chatHistoryStale] =
+    chat === null || previousCursor === undefined || seenSeq === undefined
+      ? []
+      : yield* sql`
+        SELECT 1 FROM avalon_chats c
+        WHERE c.org_id = ${orgId} AND c.chat_id = ${chat}
+          AND (c.cleared_change_seq > ${previousCursor.chatChangeSeq}
+            OR EXISTS (SELECT 1 FROM avalon_messages m
+              WHERE m.org_id = c.org_id AND m.chat_id = c.chat_id
+                AND m.change_seq > ${previousCursor.chatChangeSeq}
+                AND (${
+                  seenUntil === undefined
+                    ? sql`1 = 1`
+                    : sql`m.seq <= ${seenSeq}
+                      OR COALESCE(ROUND(unixepoch(m.created_at, 'subsec') * 1000) <= ${seenUntil}, 1)`
+                })
+                AND (m.deleted_at IS NOT NULL
+                  ${
+                    input.summaryAvailable === true
+                      ? sql`OR (m.author_kind = 'human' AND m.edited_at IS NOT NULL)`
+                      : sql``
+                  })))
+        LIMIT 1`;
   const priorFingerprint = Option.getOrUndefined(decodeFingerprint(previous?.fingerprint));
   const sessionStart = prior?.sessionStart;
   const [adoptedInSession] =
@@ -551,6 +586,7 @@ export const carryFacts = Effect.fn("AvalonSessionCarry.facts")(function* (
         input.ownerChat.seenAudience !== input.ownerChat.audience),
     sameChat:
       chat !== null &&
+      chatHistoryStale === undefined &&
       (confined !== undefined || input.ownerChat !== undefined || chat === lead?.ownerChat) &&
       (priorFingerprint === undefined || chat === priorFingerprint.chat),
     previousCompleted:

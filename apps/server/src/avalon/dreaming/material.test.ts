@@ -990,3 +990,53 @@ it.effect(
       assert.include(joined, "Owner typed decision for Q4.");
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "nightly dreaming skips trashed, trashed-folder, and purged docs, and includes restored ones",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* draftsOrg;
+      yield* doc(sql, "D-LIVE", [
+        { by: "finance", at: minute(1), body: DRAFT },
+        { by: "rhea", at: minute(2), body: "Hi Sam, live doc." },
+      ]);
+      yield* doc(sql, "D-TRASH", [
+        { by: "finance", at: minute(3), body: DRAFT },
+        { by: "rhea", at: minute(4), body: "Hi Sam, trashed doc." },
+      ]);
+      yield* doc(sql, "D-FOLDER", [
+        { by: "finance", at: minute(5), body: DRAFT },
+        { by: "rhea", at: minute(6), body: "Hi Sam, trashed folder doc." },
+      ]);
+      yield* doc(sql, "D-PURGE", [
+        { by: "finance", at: minute(7), body: DRAFT },
+        { by: "rhea", at: minute(8), body: "Hi Sam, purged doc." },
+      ]);
+      yield* sql`INSERT INTO avalon_files (org_id, file_id, serial, kind, parent_id, name, name_key,
+        disk_name, disk_key, record_id, source_key, created_at, changed_at, changed_by_kind,
+        changed_by_id, trashed_at, chain_json)
+      VALUES
+        (${orgId}, 'f-root', 1, 'folder', NULL, '', '', '', '', NULL, NULL, 0, 0, 'system', NULL, NULL, '[]'),
+        (${orgId}, 'f-folder', 2, 'folder', 'f-root', 'Old', 'old', 'Old', 'old', NULL, NULL, 0, 0, 'person', 'rhea', ${minute(9)}, '["f-root"]'),
+        (${orgId}, 'f-live', 3, 'file', 'f-root', 'live.md', 'live.md', 'live.md', 'live.md', 'r-D-LIVE', 'doc:r-D-LIVE', 0, 0, 'person', 'rhea', NULL, '["f-root"]'),
+        (${orgId}, 'f-trash', 4, 'file', 'f-root', 'trash.md', 'trash.md', 'trash.md', 'trash.md', 'r-D-TRASH', 'doc:r-D-TRASH', 0, 0, 'person', 'rhea', ${minute(9)}, '["f-root"]'),
+        (${orgId}, 'f-in-folder', 5, 'file', 'f-folder', 'nested.md', 'nested.md', 'nested.md', 'nested.md', 'r-D-FOLDER', 'doc:r-D-FOLDER', 0, 0, 'person', 'rhea', NULL, '["f-root","f-folder"]')`;
+      yield* sql`INSERT INTO avalon_file_changes (org_id, batch_id, file_id, source_key, op,
+        actor_kind, actor_id, at)
+      VALUES (${orgId}, 'b-purge', 'f-purge', 'doc:r-D-PURGE', 'purge', 'person', 'rhea', ${minute(10)})`;
+
+      const beforeRestore = yield* nightOf(sql);
+      assert.deepStrictEqual(
+        beforeRestore.entries.map((entry) => entry.ref),
+        [`${STORED_ID.prefix}doc:r-D-LIVE:version:1..2`],
+      );
+
+      // Restoring a doc from Trash lets nightly dreaming include it again.
+      yield* sql`UPDATE avalon_files SET trashed_at = NULL WHERE org_id = ${orgId} AND file_id = 'f-trash'`;
+      const afterRestore = yield* nightOf(sql);
+      assert.deepStrictEqual(afterRestore.entries.map((entry) => entry.ref).toSorted(), [
+        `${STORED_ID.prefix}doc:r-D-LIVE:version:1..2`,
+        `${STORED_ID.prefix}doc:r-D-TRASH:version:1..2`,
+      ]);
+    }).pipe(Effect.provide(layer)),
+);

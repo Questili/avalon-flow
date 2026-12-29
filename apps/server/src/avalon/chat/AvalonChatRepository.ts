@@ -61,7 +61,7 @@ import type { StoredChat } from "./recordChat.ts";
 import { openAmong } from "../spaceEngine/service/chatRefs.ts";
 import { viewportRefs, viewportSubject } from "./privateDocs.ts";
 import { CodingAgentCall } from "../work/keyCall.ts";
-import { docSensitiveNow } from "../docs/docRules.ts";
+import { docFilePurged, docSensitiveNow } from "../docs/docRules.ts";
 import { sectionsOf } from "../docs/docBody.ts";
 import { docVersionVisible } from "../docs/access.ts";
 import { linkAccessStamp, nameKeys, nameThreads, withLinks } from "./messageLinks.ts";
@@ -1189,12 +1189,14 @@ const make = Effect.gen(function* () {
       : sql`INSERT INTO avalon_message_names (org_id, message_id, names_json)
           VALUES (${orgId}, ${messageId}, ${json})
           ON CONFLICT (org_id, message_id) DO UPDATE SET names_json = excluded.names_json`;
-  // A doc of the org shows the file, by `kin-file:` or as a generated version; docs are archived,
-  // never deleted, so any doc row keeps it.
+  // A doc of the org shows the file, by `kin-file:` or as a generated version; keep it while the
+  // doc is live or in Trash so Restore brings everything back, and drop it once purged for good.
   const docUses = (orgId: AvalonOrgId) =>
-    sql`(attachment_id IN (SELECT attachment_id FROM avalon_doc_files WHERE org_id = ${orgId})
-      OR attachment_id IN (SELECT file_attachment_id FROM avalon_doc_versions
-        WHERE org_id = ${orgId} AND file_attachment_id IS NOT NULL))`;
+    sql`(attachment_id IN (SELECT r.attachment_id FROM avalon_doc_files r
+        WHERE r.org_id = ${orgId} AND NOT ${docFilePurged(sql)})
+      OR attachment_id IN (SELECT r.file_attachment_id FROM avalon_doc_versions r
+        WHERE r.org_id = ${orgId} AND r.file_attachment_id IS NOT NULL
+          AND NOT ${docFilePurged(sql)}))`;
   /**
    * The subjects a message points at, checked in the write's transaction: a person's own
    * message, docs of this org at a version they have that everyone in the chat reads (any doc for

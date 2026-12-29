@@ -103,7 +103,12 @@ export const tell = Effect.fn("AvalonBell.tell")(function* (input: {
       ON CONFLICT (org_id, person_id, news_id) DO NOTHING RETURNING seq`;
     if (added !== undefined)
       yield* sql`UPDATE avalon_bell SET replaced = 1 WHERE org_id = ${orgId}
-        AND person_id = ${personId} AND about = ${about} AND replaced = 0 AND seq < ${added.seq}`;
+        AND person_id = ${personId} AND about = ${about} AND replaced = 0 AND seq < ${added.seq}
+        ${
+          one.id.startsWith(COMMENT_NEWS_PREFIX)
+            ? sql`AND (news_id NOT LIKE ${`${COMMENT_NEWS_PREFIX}%`} OR read_at IS NOT NULL)`
+            : sql``
+        }`;
   }
 });
 
@@ -139,6 +144,7 @@ export const tellOwners = Effect.fn("AvalonBell.tellOwners")(function* (input: {
 
 type Row = {
   readonly seq: number;
+  readonly newsId: string;
   readonly about: string;
   readonly at: number;
   readonly title: string;
@@ -151,8 +157,15 @@ type Row = {
   readonly urgent: number;
   readonly unread: number;
 };
-const COLUMNS = `seq, about, at, title, line, records_json AS "recordsJson", wait, unfinished,
-  ask_json AS "askJson", to_json AS "toJson", urgent, read_at IS NULL AS unread`;
+const COLUMNS = `seq, news_id AS "newsId", about, at, title, line, records_json AS "recordsJson",
+  wait, unfinished, ask_json AS "askJson", to_json AS "toJson", urgent, read_at IS NULL AS unread`;
+
+const COMMENT_NEWS_PREFIX = "comment:";
+const PARTIAL_BATCH_TITLE = "Space updates";
+const commentNoteId = (row: Row) =>
+  row.newsId.startsWith(COMMENT_NEWS_PREFIX)
+    ? row.newsId.slice(COMMENT_NEWS_PREFIX.length)
+    : undefined;
 
 const namedIn = (row: Row) => (row.recordsJson === null ? [] : decodeIds(row.recordsJson));
 
@@ -219,13 +232,30 @@ const standing = Effect.fn("AvalonBell.standing")(function* (
   const figures = new Set<string>();
   for (const ask of new Set(rows.flatMap((row) => row.askJson ?? [])))
     if ((yield* store.figure(orgId, who, decodeAsk(ask))) !== undefined) figures.add(ask);
-  return { words, truly, waits, figures, today, locale };
+  const removedNotes = new Set<string>();
+  const noteIds = [...new Set(rows.flatMap((row) => commentNoteId(row) ?? []))];
+  if (noteIds.length > 0) {
+    const sql = yield* SqlClient.SqlClient;
+    const removed = yield* sql<{ noteId: string }>`SELECT note_id AS "noteId"
+      FROM avalon_engine_record_notes
+      WHERE org_id = ${orgId} AND removed_at IS NOT NULL AND note_id IN ${sql.in(noteIds)}`;
+    for (const row of removed) removedNotes.add(row.noteId);
+  }
+  return { words, truly, waits, figures, removedNotes, today, locale };
 }, inOnePicture);
 
 /** Of these rows, those that still say something to this person, in words they may read now. */
 const shown = (
   rows: ReadonlyArray<Row>,
-  { words, truly, waits, figures, today, locale }: Effect.Success<ReturnType<typeof standing>>,
+  {
+    words,
+    truly,
+    waits,
+    figures,
+    removedNotes,
+    today,
+    locale,
+  }: Effect.Success<ReturnType<typeof standing>>,
 ) => {
   type Shown = Omit<AvalonBellItem, "line" | "said"> & {
     readonly urgent: boolean;
@@ -237,12 +267,15 @@ const shown = (
   // someone named them is always one of the two.
   const out = new Map<string, Shown>();
   for (const row of rows) {
+    const noteId = commentNoteId(row);
+    if (noteId !== undefined && removedNotes.has(noteId)) continue;
     const ids = namedIn(row);
     const open = ids.filter((id) => words.has(id));
     if (ids.length > 0 && open.length === 0) continue;
+    const partial = ids.length > 1 && open.length < ids.length;
     // A question to someone outlives the work it was asked about.
     const names = row.about === namedOn(ids[0] ?? "");
-    if (!names && row.unfinished === 1 && !ids.some((id) => truly.get(id)?.done === false))
+    if (!names && row.unfinished === 1 && !open.some((id) => truly.get(id)?.done === false))
       continue;
     if (row.askJson !== null && !figures.has(row.askJson)) continue;
     const [id] = ids;
@@ -260,6 +293,7 @@ const shown = (
     const unread = row.unread === 1;
     const key = record === undefined ? `${row.seq}` : `${id}`;
     const newer = out.get(key);
+    if (names && newer?.kind === "mention") continue;
     const keeps = names && unread;
     const said = newer?.said ?? [];
     const kind = keeps ? kindOf(row, names) : (newer?.kind ?? kindOf(row, names));
@@ -270,7 +304,7 @@ const shown = (
       seq: newer?.seq ?? row.seq,
       at: newer?.at ?? iso(row.at),
       unread,
-      title: record?.title ?? row.title,
+      title: record?.title ?? (partial ? PARTIAL_BATCH_TITLE : row.title),
       of: record === undefined || alone ? "" : (record.of ?? record.spaceName),
       ...(record === undefined || !alone ? {} : { space: record.spaceName }),
       said: said.includes(line)

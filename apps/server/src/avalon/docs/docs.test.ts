@@ -4728,3 +4728,81 @@ it.effect(
       assert.strictEqual(ownerEdited.version, 2);
     }).pipe(Effect.provide(fileLayer)),
 );
+
+it.effect(
+  "trashed and purged docs cannot be re-embedded, while only purged docs stop holding files",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const imageId = `${STORED_ID.attachmentDash}embed-img`;
+      const verId = `${STORED_ID.attachmentDash}ver-img`;
+      const { row } = yield* newDoc();
+      yield* sql`INSERT INTO avalon_doc_files (org_id, record_id, attachment_id, mime_type, page_sha256, created_at)
+        VALUES (${orgId}, ${row.recordId}, ${imageId}, 'image/png', NULL, ${at})`;
+      yield* sql`UPDATE avalon_doc_versions SET file_attachment_id = ${verId},
+          file_json = '{"mimeType":"image/png"}'
+        WHERE org_id = ${orgId} AND record_id = ${row.recordId} AND version = 1`;
+      const [fileRow] = yield* sql<{ fileId: string }>`
+        SELECT file_id AS "fileId" FROM avalon_files WHERE org_id = ${orgId} AND record_id = ${row.recordId}`;
+      const docFileId = fileRow?.fileId ?? "f-doc";
+      if (fileRow === undefined) {
+        const [root] = yield* sql<{ fileId: string }>`
+          SELECT file_id AS "fileId" FROM avalon_files WHERE org_id = ${orgId} AND parent_id IS NULL`;
+        const rootId = root?.fileId ?? "f-root";
+        if (root === undefined)
+          yield* sql`INSERT INTO avalon_files (org_id, file_id, serial, kind, parent_id, name, name_key,
+              disk_name, disk_key, record_id, source_key, created_at, changed_at, changed_by_kind,
+              changed_by_id, trashed_at, chain_json)
+            VALUES (${orgId}, ${rootId}, 1, 'folder', NULL, '', '', '', '', NULL, NULL, 0, 0, 'system', NULL, NULL, '[]')`;
+        yield* sql`INSERT INTO avalon_files (org_id, file_id, serial, kind, parent_id, name, name_key,
+            disk_name, disk_key, record_id, source_key, created_at, changed_at, changed_by_kind,
+            changed_by_id, trashed_at, chain_json)
+          VALUES (${orgId}, ${docFileId}, (SELECT COALESCE(MAX(serial), 0) + 1 FROM avalon_files WHERE org_id = ${orgId}),
+            'file', ${rootId}, 'doc.md', 'doc.md', 'doc.md', 'doc.md',
+            ${row.recordId}, ${`doc:${row.recordId}`}, 0, 0, 'person', ${ownerId}, NULL, ${JSON.stringify([rootId])})`;
+      }
+
+      const tryEmbed = (id: string, origin: string) =>
+        Docs.create(
+          orgId,
+          agentWriter(lead),
+          {},
+          {
+            title: "Reuse doc",
+            body: `![Pic](${STORED_ID.file}${id})`,
+            owner: { _tag: "agent", agentId: lead },
+            summary: "Reuse",
+            originKey: origin,
+          },
+        );
+
+      // Trash the source doc: re-embedding is refused, but storage still holds both files for Restore.
+      yield* sql`UPDATE avalon_files SET trashed_at = ${at} WHERE org_id = ${orgId} AND file_id = ${docFileId}`;
+      for (const id of [imageId, verId]) {
+        const refused = yield* Effect.flip(tryEmbed(id, `trashed:${id}`));
+        assert.include(refused.message, `${STORED_ID.file}${id} is not a file`);
+      }
+      assert.deepStrictEqual(
+        [...(yield* heldFiles(orgId, [imageId, verId]))].toSorted(),
+        [imageId, verId].toSorted(),
+      );
+
+      // Restore from Trash: re-embedding works again.
+      yield* sql`UPDATE avalon_files SET trashed_at = NULL WHERE org_id = ${orgId} AND file_id = ${docFileId}`;
+      const reused = yield* tryEmbed(imageId, "restored:embed");
+      // Remove the reused doc's reference so only the original doc is purged next.
+      yield* sql`DELETE FROM avalon_doc_files WHERE org_id = ${orgId} AND record_id = ${reused.row.recordId}`;
+
+      // Permanently purge the source doc: re-embedding is refused AND storage lets go of both files.
+      yield* sql`DELETE FROM avalon_files WHERE org_id = ${orgId} AND file_id = ${docFileId}`;
+      yield* sql`INSERT INTO avalon_file_changes (org_id, batch_id, file_id, source_key, op,
+          actor_kind, actor_id, at)
+        VALUES (${orgId}, 'b-purge', ${docFileId}, ${`doc:${row.recordId}`}, 'purge', 'person', ${ownerId}, ${at})`;
+      for (const id of [imageId, verId]) {
+        const refused = yield* Effect.flip(tryEmbed(id, `purged:${id}`));
+        assert.include(refused.message, `${STORED_ID.file}${id} is not a file`);
+      }
+      assert.deepStrictEqual([...(yield* heldFiles(orgId, [imageId, verId]))], []);
+    }).pipe(Effect.provide(layer)),
+);
