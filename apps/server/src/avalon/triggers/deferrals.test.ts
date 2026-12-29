@@ -3036,6 +3036,86 @@ it.effect("hidden sidebar sections do not block due reminders or deferred starts
   }).pipe(Effect.provide(layerFor([reminder, start])));
 });
 
+const personalStart = Effect.fn("test.personalStart")(function* (access: "member" | "co_owner") {
+  const lead = `lead-${orgId}`;
+  yield* setup();
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, access, created_at)
+      VALUES ('teammate', ${orgId}, 'teammate', 'Teammate', ${access}, 0)`;
+  yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+      VALUES ('teammate-direct', ${orgId}, 'direct', ${`teammate:${lead}`}, 0, '1970-01-01T00:00:00.000Z')`;
+  yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+      VALUES ('m-teammate', ${orgId}, 'teammate-direct', 'person', 'teammate', 'member', '1970-01-01T00:00:00.000Z')`;
+  yield* sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, model, event_ids, started_at, status)
+      VALUES ('w-member-set', ${orgId}, ${lead}, 'test-model', '[]', 0, 'completed')`;
+  yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+      VALUES ('teammate-said', ${orgId}, ${lead}, 'chat.message', 'P0', ${JSON.stringify({
+        _tag: "chat.message",
+        orgId,
+        agentId: lead,
+        eventId: "teammate-said",
+        receivedAt: "1970-01-01T00:00:00.000Z",
+        dedupeKey: null,
+        provenance: { _tag: "human", personId: "teammate", memberId: "m-teammate" },
+        chatId: "teammate-direct",
+        messageId: "m-teammate-1",
+      })}, 0, 0, 'done', 'w-member-set')`;
+  if (access === "member")
+    yield* sql`INSERT INTO avalon_lead_tool_calls (org_id, wakeup_id, call_key, request_hash)
+      VALUES (${orgId}, 'w-member-set', 'personal-deferral:def-member-start:teammate-said', 'teammate')`;
+});
+
+it.effect.each(["co_owner", "member", "archived"] as const)(
+  "failed private reminders and decisions tell only the setter once: %s",
+  (lane) => {
+    const kinds = lane === "member" ? (["start"] as const) : (["remind", "ask"] as const);
+    const items = kinds.map((on_due) =>
+      makeDeferral(on_due === "start" ? "def-member-start" : `def-private-${on_due}`, {
+        trust: lane === "member" ? "member" : "owner",
+        title: `Renewal 9911 ${on_due}`,
+        on_due,
+        said_by: "teammate",
+        chat: AvalonChatId.make("teammate-direct"),
+        source_event: AvalonEventId.make("teammate-said"),
+      }),
+    );
+    return Effect.gen(function* () {
+      yield* personalStart(lane === "member" ? "member" : "co_owner");
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE avalon_people SET time_zone='Europe/London' WHERE person_id='teammate'`;
+      if (lane !== "member")
+        yield* sql`INSERT INTO avalon_private_turns (org_id, wakeup_id, person_id, marked_at)
+          VALUES (${orgId}, 'w-member-set', 'teammate', 0)`;
+      const service = yield* TriggerService.AvalonTriggerService;
+      for (const entry of items) yield* service.syncItem(entry);
+      yield* sql`CREATE TEMP TRIGGER fail_private BEFORE UPDATE OF state ON avalon_deferral_runs
+          WHEN NEW.state IN ('asked', 'reminded', 'started')
+          BEGIN SELECT RAISE(ABORT, 'fixture failure'); END`;
+      yield* tick(dueAt);
+      if (lane === "archived")
+        yield* sql`UPDATE avalon_chats SET archived_at=1 WHERE chat_id='teammate-direct'`;
+      yield* tick(dueAt + 24 * 60 * 60_000 + 1);
+      yield* tick(dueAt + 25 * 60 * 60_000);
+      const lines = yield* sql`SELECT chat_id, body FROM avalon_messages
+          WHERE org_id = ${orgId} AND body LIKE '%Renewal 9911%' AND kind = 'system' ORDER BY body`;
+      assert.deepStrictEqual(
+        lines,
+        lane === "archived"
+          ? []
+          : [...kinds].sort().map((kind) => ({
+              chat_id: "teammate-direct",
+              body:
+                kind === "remind"
+                  ? 'Reminder "Renewal 9911 remind" did not run.'
+                  : `I couldn't handle the deferral Renewal 9911 ${kind} due Fri, 13 Nov, 3:30 am.`,
+            })),
+      );
+    }).pipe(
+      Effect.provide(layerFor(items, { sqlite: makeMigratedSqliteLayer({ storage: "file" }) })),
+    );
+  },
+);
+
 it.effect(
   "a member's deferred start runs in a shared turn and cannot use owner-level tools",
   () => {
@@ -3048,31 +3128,7 @@ it.effect(
       on_due: "start",
     });
     return Effect.gen(function* () {
-      yield* setup();
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, access, created_at)
-      VALUES ('teammate', ${orgId}, 'teammate', 'Teammate', 'member', 0)`;
-      yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
-      VALUES ('teammate-direct', ${orgId}, 'direct', ${`teammate:${lead}`}, 0, '1970-01-01T00:00:00.000Z')`;
-      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
-      VALUES ('m-teammate', ${orgId}, 'teammate-direct', 'person', 'teammate', 'member', '1970-01-01T00:00:00.000Z')`;
-      yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
-      VALUES ('teammate-said', ${orgId}, ${lead}, 'chat.message', 'P0', ${JSON.stringify({
-        _tag: "chat.message",
-        orgId,
-        agentId: lead,
-        eventId: "teammate-said",
-        receivedAt: "1970-01-01T00:00:00.000Z",
-        dedupeKey: null,
-        provenance: { _tag: "human", personId: "teammate", memberId: "m-teammate" },
-        chatId: "teammate-direct",
-        messageId: "m-teammate-1",
-      })}, 0, 0, 'done', NULL)`;
-      yield* sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, model, event_ids, started_at, status)
-      VALUES ('w-member-set', ${orgId}, ${lead}, 'test-model', '[]', 0, 'completed')`;
-      yield* sql`INSERT INTO avalon_lead_tool_calls (org_id, wakeup_id, call_key, request_hash)
-      VALUES (${orgId}, 'w-member-set', 'personal-deferral:def-member-start:teammate-said', 'teammate')`;
-
+      yield* personalStart("member");
       yield* (yield* TriggerService.AvalonTriggerService).syncItem(memberStart);
       yield* tick(dueAt);
       assert.equal((yield* runOf("def-member-start"))?.state, "started");

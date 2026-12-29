@@ -289,6 +289,7 @@ export const setup = Effect.fn("test.setup")(function* (input: {
   readonly event?: (context: {
     readonly owner: PersonIdentity;
     readonly direct: AvalonChatId;
+    readonly chatId: AvalonChatId;
     readonly message: AvalonMessage | undefined;
     readonly ownerMember: AvalonMemberId;
   }) => Effect.Effect<
@@ -360,6 +361,7 @@ export const setup = Effect.fn("test.setup")(function* (input: {
       : yield* input.event({
           owner,
           direct: direct.chatId,
+          chatId,
           message,
           ownerMember: AvalonMemberId.make(
             (yield* sql<{ memberId: string }>`SELECT member_id AS "memberId"

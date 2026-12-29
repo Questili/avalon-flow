@@ -46,7 +46,10 @@ const IN_CHATS: Readonly<Record<string, readonly [lines: number, what: string]>>
   "questions/askPerson.ts": [1, "a draft sent up from this chat"],
   "questions/openQuestions.ts": [6, "what became of a question asked from this chat"],
   "questions/sentUpDraft.ts": [1, "what became of a draft sent up from this chat"],
-  "reply/AvalonReplyBridge.ts": [10, "a reply that failed, moved or couldn't be shown"],
+  "reply/AvalonReplyBridge.ts": [
+    9,
+    "a failed check-in or a reply that failed, moved or was withheld",
+  ],
   "scheduled/notice.ts": [1, "a run of this chat that was skipped"],
   "triggers/deferrals.ts": [1, "a card: something put off"],
   "triggers/heldDelivery.ts": [2, "an agent's message that waited, or never went"],

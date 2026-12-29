@@ -123,7 +123,11 @@ import { ownTypedSql, ownTypedTurn } from "./awaySet.ts";
 import { closeWaiting, holdAsked, ON_THEIR_CARD, waitingSchedule } from "../widgets/askedCard.ts";
 import { everyText } from "../dayText.ts";
 import { holdUntilResumed, startHeld } from "../scheduled/controls.ts";
-import { dropPersonalReminderSetup, recordPersonalSetup } from "../scheduled/personal.ts";
+import {
+  dropPersonalReminderSetup,
+  privateDirectChat,
+  recordPersonalSetup,
+} from "../scheduled/personal.ts";
 import { PRIVATE_SCHEDULE_TITLE, personAccess } from "../scheduled/rows.ts";
 import { knownArguments } from "../mcp/knownArguments.ts";
 
@@ -2330,7 +2334,7 @@ const make = Effect.gen(function* () {
                   },
                   around,
                   checkIn: input.checkIn ?? kept?.checkIn === 1,
-                  ...(secret === null ? {} : { privateTo: secret }),
+                  privateTo: kept?.privateTo ?? secret ?? undefined,
                   now,
                 }),
               ),
@@ -2353,6 +2357,12 @@ const make = Effect.gen(function* () {
           const replacedPrior =
             input.replaces === undefined ? undefined : yield* markedItem(ctx, input.replaces);
           const scheduleOutside = yield* scheduledStamp(ctx, input, replacedPrior);
+          if (
+            replaced?.privateTo != null &&
+            ([replaced.saidBy, replaced.privateTo, secret ?? setter].some((id) => id !== setter) ||
+              !(yield* privateDirectChat(sql, ctx.orgId, chatId, setter, ctx.agentId)))
+          )
+            return yield* invalid(SHARED_REFUSAL);
           // One still waiting for its card's tap starts by itself only on its person's own words.
           const draft =
             replaced === undefined || replaced.deletedAt !== null

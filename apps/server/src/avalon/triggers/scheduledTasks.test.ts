@@ -1,3 +1,5 @@
+import { makeNativeTask } from "../handler/kinds/nativeTask.ts";
+import { nativeFire } from "./nativeFire.ts";
 import * as NodeUtil from "node:util";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import * as Handler from "../handler/AvalonHandler.ts";
@@ -875,6 +877,81 @@ it.effect.each([
     assert.deepStrictEqual(yield* notices, lines);
   }).pipe(Effect.provide(layer));
 });
+
+it.effect.each(["open", "archived"] as const)(
+  "a co-owner's private check-in fails or skips in their own chat only (%s)",
+  (state) => {
+    const { layer } = harness(
+      undefined,
+      undefined,
+      undefined,
+      makeMigratedSqliteLayer({ storage: "file" }),
+    );
+    return Effect.gen(function* () {
+      yield* nativeSetup();
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, access, created_at)
+      VALUES ('co', ${orgId}, 'co', 'Partner', 'co_owner', 0)`;
+      yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+      VALUES ('co-direct', ${orgId}, 'direct', 'co:lead-a', 0, '2026-11-07T00:00:00.000Z')`;
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+      VALUES ('co-member', ${orgId}, 'co-direct', 'person', 'co', 'member', '2026-11-07T00:00:00.000Z')`;
+      const id = AvalonMemoryItemId.make("private-tax");
+      yield* (yield* AvalonSchedules.AvalonSchedules).save({
+        orgId,
+        agentId: AvalonAgentId.make("lead-a"),
+        scheduleId: id,
+        existing: false,
+        chatId: AvalonChatId.make("co-direct"),
+        sourceEvent: "set-event",
+        saidBy: "co",
+        privateTo: "co",
+        checkIn: true,
+        title: "Private tax refund",
+        prompt,
+        every: { at: "09:00", days: [1, 2, 3, 4, 5] },
+        now: start,
+      });
+      const task = yield* makeNativeTask();
+      const row = (yield* AvalonSchedules.readSchedule(sql, orgId, id))!;
+      if (state === "archived")
+        yield* sql`UPDATE avalon_chats SET archived_at=1 WHERE chat_id='co-direct'`;
+      yield* task.giveUp(yield* nativeFire(row, "1:scheduled", start, start), start, true);
+      yield* sql`INSERT INTO avalon_org_state (org_id, paused, paused_at, paused_by) VALUES (${orgId}, 1, 0, 'owner-a')`;
+      const act = yield* task.prepare(yield* nativeFire(row, "2:scheduled", start, start), start);
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const result = yield* act!;
+          assert.equal(result?.outcome, "skipped");
+        }),
+      );
+      const scheduled = yield* AvalonScheduled.AvalonScheduled;
+      const detail = yield* scheduled.get(owner, {
+        orgId,
+        id: AvalonScheduledId.make(`native:${id}`),
+      });
+      assert.equal(detail.item.title, PRIVATE_SCHEDULE_TITLE);
+      assert.equal(detail.words, "");
+      const lines =
+        yield* sql`SELECT chat_id, body FROM avalon_messages WHERE kind='system' AND body LIKE '%Private tax refund%' ORDER BY seq`;
+      assert.deepStrictEqual(
+        lines,
+        state === "archived"
+          ? []
+          : [
+              {
+                chat_id: "co-direct",
+                body: `Lead couldn't finish "Private tax refund" this time.`,
+              },
+              {
+                chat_id: "co-direct",
+                body: 'Skipped "Private tax refund": Avalon Flow is paused.',
+              },
+            ],
+      );
+    }).pipe(Effect.provide(AvalonScheduled.layer.pipe(Layer.provideMerge(layer))));
+  },
+);
 
 it.effect("a native run skips while Avalon is paused, as Avalon's own schedules did", () => {
   const { layer } = harness();

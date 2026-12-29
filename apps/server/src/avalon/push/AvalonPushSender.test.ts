@@ -3530,6 +3530,61 @@ describe("AvalonPushSender to Android phones", () => {
     return { iphone, ios: iphone?.payload as Banner | undefined, android };
   };
 
+  it.effect.each([owner, member])(
+    "missed check-in quiet hours: no desktop alert or phone sound for %s",
+    (person) => {
+      const apns = makeApns();
+      const fcm = makeFcm("ready");
+      return Effect.gen(function* () {
+        const { sql, notify, devices } = yield* seed;
+        yield* sql`UPDATE avalon_chats SET direct_key=${`${person}:lead_fin`} WHERE chat_id='chat_dm'`;
+        yield* sql`UPDATE avalon_chat_members SET person_id=${person} WHERE member_id='m_owner_dm'`;
+        yield* sql`INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at,expires_at)
+        VALUES ('sess-android', 'sess-android', '[]', 'bearer-access-token', ${T},'2026-12-07T00:00:00.000Z')`;
+        yield* devices.register(caller("sess-android", person), {
+          orgId,
+          token: androidPhone,
+          platform: "android",
+          apsEnvironment: "production",
+          quietChannel: true,
+        });
+        const desk = yield* (yield* DesktopNotices.AvalonDesktopNotices).listen(
+          orgId,
+          person,
+          AuthSessionId.make("test-desktop"),
+        );
+        const send = Effect.fnUntraced(function* (prefix: string) {
+          apns.sent.length = 0;
+          fcm.sent.length = 0;
+          const messageId = yield* postMessage(sql, "system", "posted", {
+            chatId: "chat_dm",
+            kind: "system",
+            messageId: prefix,
+            body: "Afternoon check-in didn't run.",
+          });
+          yield* notify({ _tag: "message", orgId, messageId });
+          return (yield* Queue.clear(desk)).map((r) => r.ring);
+        });
+        assert.deepStrictEqual(yield* send(`${STORED_ID.missedCheckin}day`), [true]);
+        assert.equal((apns.sent[0]!.payload as Banner).aps.sound, "default");
+        yield* TestClock.setTime(Date.parse("2026-11-08T03:00:00Z"));
+        for (const prefix of [STORED_ID.missedCheckin, STORED_ID.runSkipped]) {
+          const desktop = yield* send(`${prefix}night`);
+          assert.lengthOf(apns.sent, person === owner ? 2 : 1);
+          for (const push of apns.sent) {
+            const aps = (push.payload as Banner).aps;
+            assert.notProperty(aps, "sound");
+            assert.equal(aps["interruption-level"], "passive");
+          }
+          assert.deepStrictEqual(
+            fcm.sent.map((p) => p.data.channelId),
+            ["kin.quiet"],
+          );
+          assert.deepStrictEqual(desktop, []);
+        }
+      }).pipe(Effect.provide(buildOn(apns, makeMigratedSqliteLayer({ storage: "file" }), fcm)));
+    },
+  );
   it.effect(
     "Android without the quiet channel keeps every burst update on its supported channel",
     () => {

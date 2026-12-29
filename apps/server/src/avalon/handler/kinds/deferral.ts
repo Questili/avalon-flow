@@ -33,6 +33,7 @@ import {
 } from "../../triggers/deferrals.ts";
 import { textLocale, type TextClock } from "../../work/companyProfile.ts";
 import { LOST_SETUP, personalSetter, privateDirectChat } from "../../scheduled/personal.ts";
+import { personQuiet } from "../../triggers/quietHold.ts";
 import { makeDeferralReads } from "./reminder.ts";
 
 // The lead runtime supplies the sweep without pulling its watchdog dependencies into the handler.
@@ -77,7 +78,7 @@ export const makeDeferral = Effect.fn("AvalonHandler.makeDeferral")(function* ()
   const sweeps = yield* AvalonDeferralSweep;
   const cards = yield* makeDeferralCards;
   const start = yield* makeDeferralStarter;
-  const { readRun, readCommitted, cardChat, recordSetAside, skipSetAside } =
+  const { readRun, readCommitted, cardChat, recordSetAside, skipSetAside, failureRecipient } =
     yield* makeDeferralReads;
 
   const clockFor = Effect.fn("AvalonHandler.deferralClock")(function* (orgId: AvalonOrgId) {
@@ -306,22 +307,32 @@ export const makeDeferral = Effect.fn("AvalonHandler.makeDeferral")(function* ()
   });
 
   const giveUp = Effect.fn("AvalonHandler.giveUpDeferral")(
-    function* (fire: AvalonTriggerFired, _now: number, _permanent: boolean, title?: string) {
+    function* (fire: AvalonTriggerFired, now: number, _permanent: boolean, title?: string) {
       const { orgId, payload } = fire;
       if (payload.kind !== "time" || payload.subject.type !== "deferral") return;
       const { itemId } = payload.subject;
       const run = yield* readRun(orgId, itemId);
       if (run === undefined || !["start", "ask", "chase"].includes(run.onDue)) return;
-      const chatId = yield* cardChat(orgId, undefined);
+      const snapshot = yield* decodeSnapshot(run.snapshot).pipe(
+        Effect.catch(() => Effect.undefined),
+      );
+      const recipient = snapshot && (yield* failureRecipient(orgId, itemId, snapshot));
+      if (recipient === null) return;
+      const chatId = recipient?.chatId ?? (yield* cardChat(orgId, undefined));
       if (chatId === null) return;
       const dueAt = run.dueAt ?? Date.parse(fire.dueAt);
       const clock = yield* clockFor(orgId);
+      if (recipient !== undefined)
+        clock.zone = (yield* personQuiet(orgId, recipient.personId, now).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        )).zone;
+      const name = snapshot === undefined ? itemId : (title ?? itemId);
       yield* chat.notice({
         orgId,
         chatId,
         messageId: AvalonMessageId.make(`deferral-failed:${orgId}:${fire.fireId}`),
-        audience: "owner",
-        body: `I couldn't handle the deferral ${title ?? itemId} due ${ownerDateTime(dueAt, clock)}.`,
+        audience: recipient === undefined ? "owner" : "chat",
+        body: `I couldn't handle the deferral ${name} due ${ownerDateTime(dueAt, clock)}.`,
       });
     },
     (effect, fire) =>
