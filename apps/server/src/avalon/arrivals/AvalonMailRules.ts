@@ -664,6 +664,7 @@ const make = Effect.gen(function* () {
             checked.map((row) => row.messageId),
           )
         : [];
+    if (headers.some((header) => header._tag === "unreadable")) return yield* unreadableMail;
     const zone = yield* sql.withTransaction(
       Effect.gen(function* () {
         yield* owner(people, orgId);
@@ -706,7 +707,7 @@ const make = Effect.gen(function* () {
     return {
       matches: matches.reverse(),
       subjectCheckLimit: hasPhrases ? PREVIEW_HEADERS : null,
-      partial: hasPhrases && (rows.length > checked.length || subjects.size < checked.length),
+      partial: hasPhrases && rows.length > checked.length,
     } satisfies AvalonMailRulePreview;
   }, settle);
 
@@ -759,7 +760,7 @@ const make = Effect.gen(function* () {
           ? read.pipe(Effect.mapError(() => unreadableMail))
           : read;
         if (header?._tag !== "read") {
-          if (checksSender) return yield* unreadableMail;
+          if (checksSender || header?._tag !== "gone") return yield* unreadableMail;
           continue;
         }
         const { subject } = header.arrival;
