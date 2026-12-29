@@ -831,9 +831,10 @@ export const setReaders = Effect.fn("AvalonDocs.setReaders")(function* (
     Effect.gen(function* () {
       const { person, row, draftFor } = yield* allowed;
       const team = to === "team";
-      const sensitive = to === "draft";
+      // An owner's own doc kept to owners stays private wherever it is filed next.
+      const sensitive = to === "draft" || (to === "owners" && draftFor === null);
       const sameLabel = sensitive
-        ? row.sensitive === 1 && row.markedBy === draftFor
+        ? row.sensitive === 1 && (draftFor === null || row.markedBy === draftFor)
         : row.sensitive === 0;
       if (sameLabel && team === (row.teamShared === 1)) return;
       // Only this transaction may bypass the generic teammate label/share restriction.
