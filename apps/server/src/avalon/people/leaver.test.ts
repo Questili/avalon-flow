@@ -61,6 +61,7 @@ import { AvalonAsks } from "../questions/AvalonAsks.ts";
 import { ownerLevel } from "./AvalonAccess.ts";
 import * as Handovers from "./AvalonHandovers.ts";
 import * as People from "./AvalonPeople.ts";
+import { checkInSource } from "../scheduled/personal.ts";
 import { handOverLeaverSpaces, runLeaver } from "./leaver.ts";
 
 // Invented: Rhea's Ambermill. Zoya sells and leaves; Arjun sells too; Meera is a co-owner; Dev
@@ -919,6 +920,17 @@ it.effect(
             source_event, said_by, audience, content_sha256, inbox_thread_id, created_at, updated_at)
           VALUES ('task-room', ${orgId}, 'sch-room', ${chief}, 'plans-room', 'asked-in-room',
             ${arjunId}, 'shared', 'hash', 'inbox', 0, 0)`;
+        // And set up a company check-in, which runs on his word alone.
+        yield* sql`INSERT INTO scheduled_tasks (task_id, title, prompt, enabled, schedule_json,
+            project_id, workspace_strategy_json, model_selection_json, runtime_mode,
+            interaction_mode, created_by, creation_source, created_at, updated_at,
+            last_run_status, run_count)
+          VALUES ('task-settings', 'Invented: money look', 'Look at the money.', 1, '{}', 'p',
+            '{}', '{}', 'approval-required', 'plan', 'system', 'server', ${at}, ${at}, 'never', 0)`;
+        yield* sql`INSERT INTO avalon_schedules (task_id, org_id, schedule_id, agent_id, chat_id,
+            source_event, said_by, audience, content_sha256, inbox_thread_id, check_in, created_at, updated_at)
+          VALUES ('task-settings', ${orgId}, 'sch-settings', ${chief}, 'plans-room',
+            ${checkInSource(orgId)}, ${arjunId}, 'owner_only', 'hash', 'inbox', 1, 0, 0)`;
 
         yield* ctx.people.removeAccess(ownerSession, { orgId, personId: arjunId });
         const card = Option.getOrThrow(yield* repo.getWidget({ orgId, widgetId: reminder }));
@@ -926,11 +938,12 @@ it.effect(
         assert.deepInclude(card.state, {
           askedBy: { personId: arjunId, name: "Arjun", left: true },
         });
-        const [routine] = yield* sql<{ pending: number | null }>`SELECT pending_enabled AS pending
-          FROM avalon_schedules WHERE task_id = 'task-room'`;
-        assert.equal(routine?.pending, 0);
+        assert.deepStrictEqual(
+          yield* sql`SELECT pending_enabled AS pending FROM avalon_schedules ORDER BY task_id`,
+          [{ pending: 0 }, { pending: 0 }],
+        );
         assert.deepStrictEqual(yield* allTold, [
-          'kin-default-owner: Arjun left · 1 routine they set up is paused: "Invented: open tasks" in Plans',
+          'kin-default-owner: Arjun left · 2 routines they set up are paused: "Invented: open tasks" in Plans, "Invented: money look"',
         ]);
       }),
     ),

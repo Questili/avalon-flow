@@ -38,7 +38,7 @@ import type * as Statement from "effect/sql/Statement";
 
 import * as Scheduler from "../../../scheduling/Scheduler.ts";
 import { mailKeyOf } from "../../arrivals/ArrivalStore.ts";
-import { tell } from "../../bell/bell.ts";
+import { tell, tellOwners, type News } from "../../bell/bell.ts";
 import type { PersonIdentity } from "../../chat/AvalonIdentity.ts";
 import { AvalonChatService } from "../../chat/AvalonChatServiceKey.ts";
 import { AvalonConnections } from "../../connections/ConnectionsService.ts";
@@ -1690,33 +1690,30 @@ const make = Effect.gen(function* () {
   );
 
   /** In the words of the app only, never the mail's own. */
-  const say = (orgId: AvalonOrgId, feed: Feed, key: string, line: string) =>
-    feed.onBy === null
-      ? Effect.void
-      : tell({
-          orgId,
-          personId: feed.onBy,
-          news: [
-            {
-              id: `space-feed:${feed.feedId}:${key}`,
-              about: `${feed.feedId}:feed`,
-              title: `Mail from ${feed.plan.address}`,
-              line,
-              to: { _tag: "space", space: feed.plan.space },
-            },
-          ],
-        });
+  const say = (orgId: AvalonOrgId, feed: Feed, key: string, line: string, owners = false) => {
+    const news: News = {
+      id: `space-feed:${feed.feedId}:${key}`,
+      about: `${feed.feedId}:feed`,
+      title: `Mail from ${feed.plan.address}`,
+      line,
+      to: { _tag: "space", space: feed.plan.space },
+    };
+    if (owners) return tellOwners({ orgId, news, coOwners: true });
+    return feed.onBy === null ? Effect.void : tell({ orgId, personId: feed.onBy, news: [news] });
+  };
   const stop = Effect.fn("SpaceFeeds.stop")(function* (
     orgId: AvalonOrgId,
     feed: Feed,
     why: string,
+    /** Who turned it on can't turn it on again, so whoever can is told. */
+    owners = false,
   ) {
     const now = yield* Clock.currentTimeMillis;
     const stopped = yield* sql`UPDATE avalon_engine_feeds SET state = 'paused', why = ${why},
         updated_at = ${now}
       WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND state = 'on' RETURNING feed_id`;
     if (stopped.length > 0)
-      yield* say(orgId, feed, `stop:${now}`, `Stopped becoming records. ${why}`);
+      yield* say(orgId, feed, `stop:${now}`, `Stopped becoming records. ${why}`, owners);
   });
 
   /** What a mail of one's own said was paid, kept to know the next one like it. */
@@ -2106,7 +2103,12 @@ const make = Effect.gen(function* () {
     if (found._tag === "Failure") {
       const refused = Cause.squash(found.cause);
       if (!isChatError(refused) || refused.reason === "unavailable") return undefined;
-      yield* stop(orgId, feed, "The owner who turned it on is no longer here.");
+      yield* stop(
+        orgId,
+        feed,
+        "The owner who turned it on is no longer here.",
+        feed.person === null,
+      );
       return undefined;
     }
     const asker = found.value;
@@ -2115,7 +2117,7 @@ const make = Effect.gen(function* () {
       return undefined;
     }
     if (feed.person === null && !asker.who.owner) {
-      yield* stop(orgId, feed, NOT_OWNER);
+      yield* stop(orgId, feed, NOT_OWNER, true);
       return undefined;
     }
     const company = yield* asker.store.company(asker.org);

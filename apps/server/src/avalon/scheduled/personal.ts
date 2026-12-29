@@ -88,6 +88,8 @@ export const personalSetter = Effect.fn("AvalonScheduled.personalSetter")(functi
   return row?.personId ?? undefined;
 });
 
+export const checkInSource = (orgId: string) => `${STORED_ID.settings}check-ins:${orgId}`;
+
 const liveOwnerSetter = (
   sql: SqlClient.SqlClient,
   org: Fragment,

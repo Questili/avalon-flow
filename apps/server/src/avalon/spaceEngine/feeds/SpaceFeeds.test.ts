@@ -543,6 +543,11 @@ describe("SpaceFeeds", () => {
         const [stopped] = (yield* feeds.list(as("rhea"), { orgId, space: "parcels" })).feeds;
         assert.deepInclude(stopped, { state: "paused", waiting: 1 });
         assert.include(stopped!.why!, "no longer an owner");
+        // Who turned it on can't turn it on again, so an owner hears.
+        assert.deepStrictEqual(
+          yield* sql`SELECT person_id AS who FROM avalon_bell WHERE about = ${`${feed.feedId}:feed`}`,
+          [{ who: "rhea" }],
+        );
         // Arrivals are pruned after a month; what waited is kept by the feed itself.
         yield* sql`DELETE FROM avalon_arrivals`;
         yield* feeds.turn(as("rhea"), { orgId, feedId: feed.feedId, to: "on", mark: feed.mark });

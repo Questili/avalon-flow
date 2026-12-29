@@ -458,10 +458,10 @@ const make = Effect.gen(function* () {
     const match = checkedMatch(row);
     if (match === undefined) return yield* changed;
     if (avalonMailRuleHasRetiredClass(match)) return yield* unrunnable;
-    // An owner resuming a teammate's rule leaves it theirs; only a leaver's is taken over.
+    // An owner resuming a teammate's rule leaves it theirs while they can read its mailbox.
     const keeps =
       row.saidBy !== personId &&
-      (yield* ruleMaker(orgId, row.saidBy, row.connectionId)) !== undefined;
+      (yield* ruleMaker(orgId, row.saidBy, row.connectionId))?.reads === true;
     const maker = keeps ? row.saidBy : personId;
     const lead = keeps ? { agentId: row.agentId, chatId: row.chatId } : { agentId, chatId };
     if (
@@ -476,9 +476,7 @@ const make = Effect.gen(function* () {
     if (row.sourceEvent === tapId) return yield* oldResume;
     if (keeps && agentId !== row.agentId) return yield* notTheirLead;
     yield* companyMailbox(orgId, row.connectionId);
-    yield* checkMailRuleMaker(orgId, maker, row.connectionId).pipe(
-      Effect.catchTags({ AvalonChatError: (error) => (keeps ? makerCantRead : error) }),
-    );
+    yield* checkMailRuleMaker(orgId, maker, row.connectionId);
     yield* directLead(orgId, maker, lead.agentId, lead.chatId);
     const now = yield* Clock.currentTimeMillis;
     // Whoever resumes it has read its wording, so an editor who left, or lost

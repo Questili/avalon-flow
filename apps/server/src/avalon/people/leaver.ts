@@ -33,6 +33,7 @@ import { EVERYONE } from "../spaceEngine/store/held.ts";
 import type { C } from "../spaceEngine/lang.ts";
 import { heldRecords } from "../spaceEngine/many/held.ts";
 import { commandsOf, unitFor, type Picked } from "../spaceEngine/many/units.ts";
+import { checkInSource } from "../scheduled/personal.ts";
 import { ScopedMemoryStore } from "../storage/ScopedMemoryStore.ts";
 import { sharedChatOf } from "../triggers/deferralOrigin.ts";
 import { scheduleState } from "../triggers/scheduleLive.ts";
@@ -525,19 +526,22 @@ export const leaverChatOwn = Effect.fn("AvalonLeaver.chatOwn")(function* (input:
   }>`SELECT s.task_id AS "taskId", s.chat_id AS "chatId", s.source_event AS "sourceEvent",
       s.title FROM (${scheduleState(sql)}) s
     WHERE s.org_id = ${orgId} AND s.said_by = ${gone.personId}
-      AND s.audience = 'shared' AND s.configured_on
+      AND (s.audience = 'shared' OR s.source_event = ${checkInSource(orgId)}) AND s.configured_on
     ORDER BY s.task_id`;
   const paused: Array<string> = [];
   for (const row of routines) {
-    const own = yield* sharedChatOf(sql, orgId, {
-      chat: AvalonChatId.make(row.chatId),
-      source_event: AvalonEventId.make(row.sourceEvent),
-      for_chat: true,
-    });
-    if (own === undefined) continue;
+    const checkIn = row.sourceEvent === checkInSource(orgId);
+    const own = checkIn
+      ? undefined
+      : yield* sharedChatOf(sql, orgId, {
+          chat: AvalonChatId.make(row.chatId),
+          source_event: AvalonEventId.make(row.sourceEvent),
+          for_chat: true,
+        });
+    if (own === undefined && !checkIn) continue;
     yield* sql`UPDATE avalon_schedules SET pending_enabled = 0, updated_at = ${removedAt}
       WHERE org_id = ${orgId} AND task_id = ${row.taskId}`;
-    paused.push(`"${row.title}" in ${own.name}`);
+    paused.push(own === undefined ? `"${row.title}"` : `"${row.title}" in ${own.name}`);
   }
   const mailRules = yield* pauseMailRulesFor(orgId, { kind: "left", id: gone.personId }, removedAt);
   if (paused.length === 0 && mailRules.length === 0) return;

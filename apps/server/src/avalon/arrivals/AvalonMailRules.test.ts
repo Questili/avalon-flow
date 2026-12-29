@@ -1817,6 +1817,26 @@ it.effect(
       // A setter with no profile left is the leaver's pause to tell, as the wake holds it `setter_left`.
       yield* sql`UPDATE avalon_mail_rules SET said_by = 'person_9c1e2a'`;
       assert.notProperty((yield* rules.list(rheas, { orgId })).rules[0], "setterDemoted");
+
+      // Meera stays a member. Rhea turns her rule off and on again: from then on it runs as Rhea.
+      yield* sql`UPDATE avalon_mail_rules SET said_by = ${meera}`;
+      yield* sql`UPDATE avalon_people SET access = 'member' WHERE person_id = ${meera}`;
+      const rheaChat = AvalonChatId.make("rhea-finance");
+      yield* sql`INSERT INTO avalon_chats (org_id, chat_id, kind, direct_key, last_seq, created_at)
+        VALUES ('org', ${rheaChat}, 'direct', 'rhea:finance', 0, '2026-11-27')`;
+      yield* sql`INSERT INTO avalon_chat_members (org_id, chat_id, principal_kind, person_id, member_id,
+        role, joined_at) VALUES ('org', ${rheaChat}, 'person', 'rhea', 'rhea-m', 'member', '2026-11-27')`;
+      yield* sql`INSERT INTO avalon_chat_members (org_id, chat_id, principal_kind, agent_id, member_id,
+        role, joined_at) VALUES ('org', ${rheaChat}, 'agent', 'finance', 'rhea-fin-m', 'member', '2026-11-27')`;
+      yield* rules.pause(rheas, ref);
+      const taken = yield* rules.resume(rheas, {
+        ...ref,
+        agentId,
+        chatId: rheaChat,
+        tapId: "rhea-resume",
+      });
+      assert.deepStrictEqual([taken.state, taken.saidBy, taken.chatId], ["on", rhea, rheaChat]);
+      assert.notProperty(taken, "setterDemoted");
     }).pipe(Effect.provide(fixture)),
 );
 
