@@ -182,6 +182,7 @@ export const make = Effect.gen(function* () {
   const checked = Effect.fnUntraced(function* (
     actor: AvalonHandoverActor,
     input: AvalonHandoverChangeInput,
+    on: boolean,
   ) {
     if (actor.orgId !== input.orgId) return yield* notFound;
     if (!(yield* ownerLevel(actor.orgId, actor.personId)))
@@ -198,7 +199,7 @@ export const make = Effect.gen(function* () {
       FROM avalon_people p WHERE p.org_id = ${input.orgId} AND p.person_id = ${input.personId}`;
     if (target === undefined || target.removedAt !== null) return yield* notFound;
     if (target.top === 1) return yield* invalid("An owner already holds every one of these.");
-    if (input.thing === "mailbox") {
+    if (on && input.thing === "mailbox") {
       const [box] = yield* sql`SELECT 1 FROM avalon_connections WHERE org_id = ${input.orgId}
         AND connection_id = ${input.scope ?? ""} AND kind = 'builtin' AND person_id IS NULL
         AND removed_at IS NULL`;
@@ -222,7 +223,7 @@ export const make = Effect.gen(function* () {
         const [named] = yield* sql<{ displayName: string }>`SELECT display_name AS "displayName"
         FROM avalon_people WHERE org_id = ${actor.orgId} AND person_id = ${actor.personId}`;
         const write = Effect.gen(function* () {
-          yield* checked(actor, input);
+          yield* checked(actor, input, on);
           if (isSwitch(input.thing)) {
             yield* switchPlaces(input.orgId, input.personId, { [input.thing]: on });
             return;

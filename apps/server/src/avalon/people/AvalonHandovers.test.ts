@@ -121,6 +121,15 @@ it.effect("only an owner gives and takes back, and the one store answers who hol
       "An owner already holds every one of these.",
     );
     assert.deepStrictEqual(yield* Handovers.heldBy(orgId, AvalonPersonId.make("nobody")), []);
+    // One left from a mailbox since disconnected can still be taken back, never given.
+    yield* service.give(as("owner"), to("ravi", "mailbox", "sales-box"));
+    yield* sql`UPDATE avalon_connections SET removed_at = 2 WHERE connection_id = 'sales-box'`;
+    assert.strictEqual(
+      yield* outcome(service.give(as("owner"), to("zoya", "mailbox", "sales-box"))),
+      "That isn't one of the company's shared mailboxes.",
+    );
+    yield* service.takeBack(as("owner"), to("ravi", "mailbox", "sales-box"));
+    assert.isFalse(yield* Handovers.holds(orgId, person("ravi"), "mailbox", "sales-box"));
   }).pipe(Effect.provide(layer)),
 );
 
