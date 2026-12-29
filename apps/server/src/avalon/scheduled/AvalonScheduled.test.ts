@@ -1186,6 +1186,12 @@ it.effect.each([
           }).pipe(Effect.provide(identity)),
         );
         assert.include(redirected.message, "someone's own");
+        // Settings leaves it out, so its own setter's Edit is Scheduled's.
+        const { checkIns } = yield* CheckIns.list([member], orgId).pipe(Effect.provide(identity));
+        assert.notInclude(
+          checkIns.map((one) => one.scheduleId),
+          made.itemId,
+        );
         yield* publishJobs(orgId, owner.personId, { [member.personId]: "hand" });
         yield* addJob(orgId, owner.personId, {
           what: "Review plan",

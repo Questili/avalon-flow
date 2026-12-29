@@ -90,6 +90,12 @@ const read = Effect.fn("AvalonCheckIns.read")(function* (orgId: AvalonOrgId, vie
   const checkIns = [];
   for (const { row, task, on, live, setupMissing, nextRunAt } of rows) {
     if (row.checkIn !== 1 || row.deletedAt !== null) continue;
+    // One a person asked for is their own routine: Scheduled itself holds its controls.
+    if (
+      (yield* personalSetter(sql, orgId, row.scheduleId, "schedule", row.sourceEvent)) ===
+      row.saidBy
+    )
+      continue;
     const every = task === undefined ? undefined : AvalonSchedules.everyOf(task, row.looseAt);
     if (task === undefined || every === undefined) continue;
     const control = controls.get(scheduledId("native", row.scheduleId));
