@@ -1,4 +1,3 @@
-import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { makeNativeTask } from "../handler/kinds/nativeTask.ts";
 import { nativeFire } from "./nativeFire.ts";
 import * as NodeUtil from "node:util";
@@ -15,6 +14,7 @@ import {
   ProviderInstanceId,
   AvalonMessageId,
   AvalonPersonId,
+  AvalonScheduledId,
   AvalonScheduledTaskCard,
   AvalonTriggerFireId,
   AvalonTriggerId,
@@ -37,6 +37,8 @@ import * as Chat from "../chat/AvalonChatService.ts";
 import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
 import { AvalonConnections } from "../connections/ConnectionsService.ts";
 import * as CheckIns from "../pulse/checkIns.ts";
+import * as AvalonScheduled from "../scheduled/AvalonScheduled.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { AFTER_OUTSIDE, holdUntilResumed } from "../scheduled/controls.ts";
 import { PRIVATE_SCHEDULE_TITLE } from "../scheduled/rows.ts";
 import { followOwnerZone, onHostClock, seedCheckIns } from "../pulse/checkInSeeds.ts";
@@ -98,7 +100,7 @@ const harness = (
     | Layer.Layer<AvalonHostCare>
     | Layer.Layer<RoutineContent.AvalonRoutineContent | AvalonConnections> = Layer.empty,
   inboxFields?: Parameters<typeof nativeScheduler>[5],
-  storage: "file" | "memory" = "memory",
+  sqlite?: NonNullable<Parameters<typeof fixture>[1]>["sqlite"],
 ) => {
   const recorded = {
     launches: [] as ThreadLaunchService.ThreadLaunchInput[],
@@ -115,7 +117,7 @@ const harness = (
     Layer.provideMerge(nativeScheduler(orgId, "lead-a", recorded, workers, projects, inboxFields)),
     Layer.provideMerge(
       fixture([task], {
-        sqlite: makeMigratedSqliteLayer({ storage }),
+        ...(sqlite === undefined ? {} : { sqlite }),
         register: Effect.fn("test.registerTick")(function* <E, R>(
           name: string,
           work: Effect.Effect<void, E, R>,
@@ -876,7 +878,12 @@ it.effect.each([
 it.effect.each(["open", "archived"] as const)(
   "a co-owner's private check-in fails or skips in their own chat only (%s)",
   (state) => {
-    const { layer } = harness(undefined, undefined, undefined, "file");
+    const { layer } = harness(
+      undefined,
+      undefined,
+      undefined,
+      makeMigratedSqliteLayer({ storage: "file" }),
+    );
     return Effect.gen(function* () {
       yield* nativeSetup();
       const sql = yield* SqlClient.SqlClient;
@@ -915,6 +922,13 @@ it.effect.each(["open", "archived"] as const)(
           assert.equal(result?.outcome, "skipped");
         }),
       );
+      const scheduled = yield* AvalonScheduled.AvalonScheduled;
+      const detail = yield* scheduled.get(owner, {
+        orgId,
+        id: AvalonScheduledId.make(`native:${id}`),
+      });
+      assert.equal(detail.item.title, PRIVATE_SCHEDULE_TITLE);
+      assert.equal(detail.words, "");
       const lines =
         yield* sql`SELECT chat_id, body FROM avalon_messages WHERE kind='system' AND body LIKE '%Private tax refund%' ORDER BY seq`;
       assert.deepStrictEqual(
@@ -932,7 +946,7 @@ it.effect.each(["open", "archived"] as const)(
               },
             ],
       );
-    }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(AvalonScheduled.layer.pipe(Layer.provideMerge(layer))));
   },
 );
 

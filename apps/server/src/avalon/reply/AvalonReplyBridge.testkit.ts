@@ -67,19 +67,19 @@ export const threadId = ThreadId.make("lead-thread");
 export const agentId = AvalonAgentId.make("lead");
 export const rescueRunId = RunId.make("rescue-run");
 
-const replyLayer = (storage: "file" | "memory") =>
-  Avalon.layer.pipe(
+const makeLayer = (storage: "memory" | "file" = "memory") => {
+  const database = AvalonPersistence.layer.pipe(
+    Layer.provideMerge(makeMigratedSqliteLayer({ storage })),
+  );
+  return Avalon.layer.pipe(
     Layer.provide(avalonSecretsTest),
     Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ AVALON_ENABLED: true }))),
     Layer.provideMerge(environment),
-    Layer.provideMerge(
-      authorityLayerWithDatabase(
-        AvalonPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer({ storage }))),
-      ),
-    ),
+    Layer.provideMerge(authorityLayerWithDatabase(database)),
   );
-export const layer = replyLayer("memory");
-export const fileLayer = replyLayer("file");
+};
+export const layer = makeLayer("memory");
+export const fileLayer = makeLayer("file");
 
 export type Fake = {
   readonly live: Queue.Queue<OrchestrationV2DomainEvent>;
