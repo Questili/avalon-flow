@@ -3823,6 +3823,35 @@ it.effect("a draft whose card can't be shown is filed, and the agent is told so"
   ),
 );
 
+it.effect("a doc shared by mistake and kept to owners again stays private once it is filed", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* turn("owner", "owner_only");
+    const mate = { _tag: "person" as const, orgId, personId: mateId };
+    const opens = (key: AvalonRecordKey) =>
+      OwnerDocs.get([mate], { orgId, key }).pipe(
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      );
+    for (const sensitive of [true, false]) {
+      const { key } = yield* LeadDocs.create(scopeOf(lead), {
+        sourceEventId: "ask-event",
+        title: `Invented pay plan ${sensitive}`,
+        body: "Invented pay bands.",
+        ...(sensitive ? { sensitive: true as const } : {}),
+      });
+      const set = (to: "owners" | "team") =>
+        onPage((asked, tap) => OwnerDocs.setReaders([owner], { orgId, key, to, ...asked }, tap));
+      yield* set("team");
+      assert.isTrue(yield* opens(key));
+      assert.strictEqual((yield* set("owners")).readers, "owners");
+      assert.isFalse(yield* opens(key));
+      yield* LeadDocs.move(scopeOf(lead), { key, sourceEventId: "ask-event", company: true });
+      assert.isFalse(yield* opens(key), "filed under Company");
+    }
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("a teammate with Docs reads What we sell, and their turn's agent can't change it", () =>
   Effect.gen(function* () {
     yield* seed;
