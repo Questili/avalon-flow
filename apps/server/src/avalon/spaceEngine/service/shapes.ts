@@ -1112,7 +1112,12 @@ export const recordDoables = (
           options.row?.cells[name],
           options.row?.currency ?? null,
         );
-        return waits(field) ? { ...asked, more: true } : asked;
+        const from = workedBy(rights, kind, field)?.link;
+        return {
+          ...asked,
+          ...(from !== undefined && edits.includes(from) ? { from } : {}),
+          ...(waits(field) ? { more: true } : {}),
+        };
       }),
       confirm: false,
     });

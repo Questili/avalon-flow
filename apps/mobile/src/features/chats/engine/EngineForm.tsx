@@ -15,6 +15,7 @@ import {
   avalonFieldSent,
   avalonFormAmount,
   avalonFormCommand,
+  avalonFormKept,
   avalonFormMark,
   avalonFormParts,
   avalonFormSettled,
@@ -298,7 +299,11 @@ export function EngineForm(props: EngineFormProps) {
           : {})}
         value={draft[field.name] ?? ""}
         problem={problemOf(field.name)}
-        note={field.type._tag === "person" ? unseen(field.name, m) : null}
+        note={
+          field.type._tag === "person"
+            ? unseen(field.name, m)
+            : avalonFormKept(doable, avalonFormStart(doable, row, locale), draft, field.name, m)
+        }
         mark={markOf(field)}
         // Until the country is chosen nobody knows what the amount is in.
         currency={

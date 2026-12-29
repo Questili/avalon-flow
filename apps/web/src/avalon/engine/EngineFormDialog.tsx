@@ -18,6 +18,7 @@ import {
   avalonAmountCurrency,
   avalonFormAmount,
   avalonFormCommand,
+  avalonFormKept,
   avalonFormMark,
   avalonFormParts,
   avalonFormSave,
@@ -366,7 +367,11 @@ export function EngineFormDialog(props: {
             field={field}
             draft={draft[field.name]}
             problem={refusal?.field === field.name ? refusal.say : (problems[field.name] ?? null)}
-            note={field.type._tag === "person" ? unseen(field.name, m) : null}
+            note={
+              field.type._tag === "person"
+                ? unseen(field.name, m)
+                : avalonFormKept(can, start, draft, field.name, m)
+            }
             mark={markOf(field)}
             // Until the country is chosen nobody knows what the amount is in.
             currency={

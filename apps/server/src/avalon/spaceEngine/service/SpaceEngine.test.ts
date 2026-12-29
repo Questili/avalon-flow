@@ -2642,8 +2642,30 @@ it.effect(
       const unknown = yield* setProfile(orgId, writer, { country: "ZZ" }, undefined);
       assert.include(unknown, indian);
 
-      // Changing back to India brings the stored values back.
+      // Changing back to India brings the stored values back, whatever was said of the other tax.
+      yield* setProfile(orgId, writer, { country: "GB" }, undefined);
+      yield* setProfile(orgId, writer, { taxRegistered: false }, undefined);
       yield* setProfile(orgId, writer, { country: "IN" }, undefined);
       assert.include(yield* readProfile(orgId), indian);
     }).pipe(Effect.provide(onDisk)),
+);
+
+it.effect("a draft invoice's edit form says which answers came from its client", () =>
+  Effect.gen(function* () {
+    const { client } = yield* seed;
+    const engine = yield* SpaceEngine.SpaceEngine;
+    const made = yield* act("rhea", [
+      { do: "add", kind: "invoices", as: "inv", with: { what: "Menu", client } },
+    ]);
+    const page = yield* engine.page(as("rhea"), {
+      orgId,
+      space: "invoices",
+      record: idOf(made, "inv"),
+    });
+    const edit = page.about!.can.find(({ id }) => id === "edit")!;
+    assert.deepEqual(
+      edit.asks.filter(({ from }) => from === "client").map(({ name }) => name),
+      ["days_to_pay", "tax_percent"],
+    );
+  }).pipe(Effect.provide(STORES.database)),
 );

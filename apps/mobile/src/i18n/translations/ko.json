@@ -4591,6 +4591,7 @@
   "790e0e47094255e3": "Enter an amount.",
   "2e3d86b02f74160c": "Pick a day.",
   "684f4a98e7cd6f98": "Pick a day and a time.",
+  "dbcf9e8665b87fcf": ["그대로 유지됨: ", ["fields"], ". 저장하기 전에 확인하세요."],
   "b6adacccaf2a8d10": "It's the same one",
   "36124cade014ed77": "먼저 국가를 선택하거나 USD 100처럼 통화를 함께 입력하세요.",
   "54a6cd24a0d5ab76": "둘 다 유지",

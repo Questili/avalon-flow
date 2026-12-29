@@ -369,6 +369,21 @@ export function avalonFormParts(
   };
 }
 
+/** Under a link changed on an edit: what was filled in from the old one and stays as it was. */
+export function avalonFormKept(
+  doable: AvalonEngineDoable,
+  start: AvalonEngineDraft,
+  draft: AvalonEngineDraft,
+  link: string,
+  m: M,
+): string | null {
+  if (doable.id !== "edit" || pickedOn(draft, link) === pickedOn(start, link)) return null;
+  const kept = doable.asks.filter(
+    ({ name, from }) => from === link && sameDraft(draft[name], start[name]),
+  );
+  return kept.length === 0 ? null : m(COPY.kept(kept.map(({ label }) => label).join(", ")));
+}
+
 /**
  * What a field's name says beside it: whichever is the smaller group, those that must be filled in
  * or those that may be left. Nothing when they are all the same.

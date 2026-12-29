@@ -70,6 +70,7 @@ export const AVALON_ENGINE_COPY = {
   badAmount: msg("Enter an amount."),
   badDate: msg("Pick a day."),
   badTime: msg("Pick a day and a time."),
+  kept: (fields: string) => msg`Still as before: ${{ fields }}. Check before you save.`,
   sameOne: msg("It's the same one"),
   keepBoth: msg("Keep both"),
   noCurrency: msg("Choose your country first, or write the currency, like USD 100."),
