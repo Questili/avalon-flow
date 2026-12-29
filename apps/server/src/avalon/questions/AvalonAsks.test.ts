@@ -5078,6 +5078,34 @@ it.effect("an owner's no to a change to a Space lets the agent draft nothing", (
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("someone who lost the role a question needs can still put its card away", () =>
+  Effect.gen(function* () {
+    const { asks, chat, sql, direct } = yield* seed();
+    yield* addTask(orgId, rhea.personId, { title: "Book the truck" });
+    const lead = yield* askTurn("Ask me about photos.", direct.chatId, rhea);
+    const input = {
+      question: "Add a photo to tasks?",
+      about: ["build:tasks.kinds.tasks.fields.photo"],
+      answers: [
+        { label: "Yes", kind: "yes" as const },
+        { label: "No", kind: "no" as const },
+      ],
+    };
+    const asked = yield* inAskTurn(lead, "avalon_ask", input, (turn, here) =>
+      askQuestion(turn, here, input),
+    );
+    const { widget } = yield* asks.read(asked.askId as AvalonAskId, [rhea]);
+    yield* sql`UPDATE avalon_people SET access = 'member' WHERE person_id = ${rhea.personId}`;
+    const refused = yield* Effect.flip(chat.act(rhea, { ...tap(widget), value: "option-2" }));
+    assert.include(refused, { message: "You can no longer decide this." });
+    assert.deepStrictEqual(
+      yield* sql`SELECT ending, (SELECT COUNT(*) FROM avalon_waiting w WHERE w.widget_id = a.widget_id
+          AND w.resolved_at IS NULL) AS waiting FROM avalon_asks a WHERE ask_id = ${asked.askId}`,
+      [{ ending: "moot", waiting: 0 }],
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("an agent takes back its own Space card before anyone taps it, and no other", () =>
   Effect.gen(function* () {
     const { chat, sql, direct } = yield* seed();

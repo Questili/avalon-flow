@@ -960,7 +960,9 @@ export const answerChange = Effect.fn("AvalonCompanyProfile.answerChange")(funct
     WHERE c.org_id = ${input.orgId} AND c.widget_id = ${input.widgetId}
       AND substr(c.change_id, 1, 3) NOT IN ('sc_', 'nw_', 'uf_')`;
   if (row === undefined) return;
+  // Cancel changes nothing, so someone who no longer manages the company can still tap it.
   if (
+    input.confirmed &&
     !(yield* holds(input.orgId, AvalonPersonId.make(input.personId), "company").pipe(Effect.orDie))
   )
     return yield* new AvalonChatError({

@@ -4734,6 +4734,37 @@ describe("AvalonChatService", () => {
           );
         assert.strictEqual(yield* profile(), "9999999999");
         assert.strictEqual(yield* company, 1);
+        // Whoever no longer manages the company can still tap Cancel, and only that.
+        yield* proposeChange({
+          orgId: person.orgId,
+          changeId: "pc_late",
+          agentId,
+          wakeupId: "probe",
+          patch: { tradeName: "Acme" },
+          baseRev: 1,
+          now: 0,
+        });
+        const late = yield* gate.ask(agent, { ...ask, clientMessageId: "pc_late" }, (widget) =>
+          attachChangeCard(person.orgId, "pc_late", widget.widgetId).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          ),
+        );
+        yield* sql`UPDATE avalon_people SET access = 'member' WHERE person_id = ${person.personId}`;
+        const answer = (value: string) =>
+          service.act(person, {
+            widgetId: late.widgetId,
+            revision: late.revision,
+            actionId: "choose",
+            value,
+            clientActionId: value,
+          });
+        assert.include(yield* Effect.flip(answer("option-1")), { reason: "not_allowed" });
+        yield* answer("option-2");
+        assert.lengthOf(
+          yield* sql`SELECT 1 FROM avalon_profile_changes WHERE change_id = 'pc_late'
+            AND declined_at IS NOT NULL`,
+          1,
+        );
       }).pipe(Effect.provide(Layer.provideMerge(LevelGate.layer, layer))),
   );
 
