@@ -283,7 +283,7 @@ export const OUTSIDE_TOOLS = {
   bill_read: "allowed",
   avalon_document: madeByAvalon,
   avalon_recipes: "allowed",
-  avalon_recipe_undo: "allowed",
+  avalon_recipe_undo: "refused",
   avalon_connection_tools: "allowed",
   // `callOn` decides from the tool's marks and mode, as it does before any outside read.
   avalon_connection_call: "allowed",

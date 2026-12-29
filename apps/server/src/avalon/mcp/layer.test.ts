@@ -2487,6 +2487,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             { remoteUrl: "https://example.invalid/repo.git", destinationPath: "/tmp/x" },
           ],
           ["avalon_document", recipe],
+          ["avalon_recipe_undo", { recipe: "report", sourceEventId: "ev-1" }],
         ] as const;
         const turn = { orgId: person.orgId, wakeupId: cleanWake!.wakeupId };
         const unmark = sql`DELETE FROM avalon_wakeup_outside_reads WHERE wakeup_id = ${turn.wakeupId}`;
