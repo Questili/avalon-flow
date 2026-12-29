@@ -267,9 +267,9 @@ describe("SpaceFeeds", () => {
       address: FROM,
       received: "2026-12-22T10:00",
     };
-    assert.deepStrictEqual(readField(mail, from("amount")), { value: "1,250.00" });
-    assert.deepStrictEqual(readField({ ...mail, text: "A-b: 4" }, from("a-b")), { value: "4" });
-    assert.deepStrictEqual(readField(mail, from("balance", ".00")), { value: "9,000" });
+    assert.deepInclude(readField(mail, from("amount")), { value: "1,250.00" });
+    assert.deepInclude(readField({ ...mail, text: "A-b: 4" }, from("a-b")), { value: "4" });
+    assert.deepInclude(readField(mail, from("balance", ".00")), { value: "9,000" });
     // "rs" inside "Hours" is not the word.
     assert.property(readField(mail, from("rs")), "say");
     assert.include(JSON.stringify(readField(mail, from("ref", "."))), "Different words");
@@ -285,6 +285,35 @@ describe("SpaceFeeds", () => {
       "say",
     );
   });
+
+  it.effect("reads the amount a rule points at, whatever else in the mail has its figures", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const feeds = yield* SpaceFeeds.SpaceFeeds;
+      const plan = {
+        ...PLAN,
+        fields: PLAN.fields.map((one) =>
+          one.field === "fee" ? { ...one, read: from("Amount paid: ₹") } : one,
+        ),
+      };
+      const fees: Array<string | undefined> = [];
+      for (const [id, line, paid] of [
+        ["m-plan", "Plan: 500GB storage", "500"],
+        ["m-ref", "Invoice #250A", "250"],
+        ["m-credit", "Promo credit: -1,500", "1,500"],
+      ] as const) {
+        yield* arrive(
+          id,
+          { text: `${line}\nAmount paid: ₹${paid}\nmoved OUT on 03/12/2026\nCode: PX-77` },
+          { noticedAt: NOW - HOUR },
+        );
+        const tried = yield* feeds.tryOut(as("meera"), { orgId, plan });
+        fees.push(...tried.samples.map((one) => one.values["fee"]));
+        mails.clear();
+      }
+      assert.deepStrictEqual(fees, ["₹500", "₹250", "₹1,500"]);
+    }).pipe(Effect.provide(testLayer)),
+  );
 
   it.effect(
     "shows real mail by the plan, saves nothing, and makes records only once turned on",

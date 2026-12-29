@@ -513,9 +513,12 @@ const make = Effect.gen(function* () {
         all.some((one) => one.name === field && one.kind === "money")
       ) {
         const text = mail[read.part];
+        const { value, at } = found;
+        // The rule says which one: the same figure elsewhere in the mail is no second answer.
+        const places = placesOf(text, value, "amount");
         found = amountIn(
           text,
-          placesOf(text, found.value, "amount"),
+          at === undefined ? places : places.filter(({ index }) => index === at),
           plan.currency ?? asker.home ?? "",
           { source: field === lone ? "bank" : "file", decimalMark: plan.decimalMark },
         );
