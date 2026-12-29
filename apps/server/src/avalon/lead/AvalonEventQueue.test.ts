@@ -2688,8 +2688,18 @@ it.effect.each([
   ["a research helper", { child: "helper" }, false],
   ["a record in a Space", { saved: true }, true],
   ["a comment on GitHub", { command: "cd repo && gh pr comment 4 --body Done" }, true],
+  [
+    "a comment through gh api",
+    { command: "gh api /repos/a/b/issues/4/comments -f body=Done" },
+    true,
+  ],
+  ["a merge, its flag first", { command: "gh api -XPUT repos/a/b/pulls/4/merge" }, true],
   ["a push", { command: "git -C repo push origin fix" }, true],
-  ["GitHub reads", { command: "gh pr view 4; gh api repos/a/b/pulls; git log" }, false],
+  [
+    "GitHub reads",
+    { command: "gh pr view 4; gh api repos/a/b/pulls; gh api -f query={viewer} graphql; git log" },
+    false,
+  ],
 ] as const)(
   "background work that left %s behind is run again: only if it repeats nothing",
   ([, left, acted]) =>
