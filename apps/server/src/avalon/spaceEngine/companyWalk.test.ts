@@ -125,7 +125,8 @@ const firstGap = (one: unknown, other: unknown, at = ""): string | undefined => 
   for (const key of new Set([...Object.keys(one), ...Object.keys(other)])) {
     if (key === "seq") continue;
     // Only the database keeps who changed a record while it was private from the rest.
-    if (key === "say" && Reflect.get(other, key) === "This changed since you opened it.") continue;
+    if (["This changed since you opened it.", "Someone"].includes(Reflect.get(other, key)))
+      continue;
     const gap = firstGap(Reflect.get(one, key), Reflect.get(other, key), `${at}.${key}`);
     if (gap !== undefined) return gap;
   }

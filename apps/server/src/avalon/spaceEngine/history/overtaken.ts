@@ -25,11 +25,20 @@ export const overtaken = Effect.fn("SpaceHistory.overtaken")(function* (input: {
   const later = (all ?? []).filter((one) => one.rev > rev);
   const saved = (name: string) => later.findLast(({ became }) => name in became);
   const fields = names.filter((name) => saved(name) !== undefined);
-  const by = fields.length === 0 ? undefined : saved(fields[0]!)?.by;
-  const people = yield* peopleNames(orgId, by === undefined ? [] : [by]);
+  const last = fields.length === 0 ? undefined : saved(fields[0]!);
+  const people = yield* peopleNames(orgId, last === undefined ? [] : [last.by]);
+  const named =
+    last === undefined ||
+    who.owner ||
+    ((yield* store.history(orgId, who, edit.id)) ?? []).some((one) => one.seq === last.seq);
   return {
     rev: row.rev,
     fields,
-    by: by === undefined || by === who.id ? null : (people.get(by) ?? null),
+    by:
+      last === undefined || last.by === who.id
+        ? null
+        : named
+          ? (people.get(last.by) ?? null)
+          : "Someone",
   };
 });

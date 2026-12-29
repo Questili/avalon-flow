@@ -1485,7 +1485,7 @@ screens:
             edit: { do: "edit", id: ptId, with: given },
             rev: 3,
           });
-        assert.deepStrictEqual((yield* late({ notes: "Stale" }))?.fields, ["notes"]);
+        assert.deepInclude(yield* late({ notes: "Stale" }), { fields: ["notes"], by: "Someone" });
         assert.deepStrictEqual((yield* late({ why: "Mine" }))?.fields, []);
         // Agent store.history applies the same marked-or-author filter as the app.
         const agentClient = (yield* store.history(orgId, devWho, clientId)) ?? [];
