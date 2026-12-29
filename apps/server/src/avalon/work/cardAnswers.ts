@@ -37,6 +37,7 @@ import { answerCard } from "../questions/openQuestions.ts";
 import { dismissQuestion, undismissQuestion } from "../questions/dismissed.ts";
 import * as CardActions from "../widgets/cardActions.ts";
 import {
+  type CardPlan,
   type FilingPlan,
   isCharacterPlan,
   isConnectionNotePlan,
@@ -90,11 +91,32 @@ export const runFilingChoice = Effect.fn("AvalonCardAnswers.filing")(function* (
   return { title: "Applied", text: "You can undo these changes in Files → Activity." };
 });
 
+const leavesAsIs = (plan: CardPlan | undefined) =>
+  plan?.kind === "agent_create"
+    ? !plan.create
+    : plan?.kind === "character_keep" ||
+      plan?.kind === "profile_keep" ||
+      plan?.kind === "connection_note_keep" ||
+      plan?.kind === "rule_held_keep";
+
 /**
  * The owner's answer on a choice card Avalon asked for itself, run in the tap's transaction. Work
  * that takes long, such as a receipt's PDF, starts once the tap commits.
  */
-export const answerChoice = Effect.fn("AvalonCardAnswers.answer")(function* (
+export const answerChoice = (input: Parameters<ChoiceAnswerHandler>[0], scope: Scope.Scope) =>
+  answer(input, scope).pipe(
+    // Asked in one person's own chat: someone who may no longer decide can still put it away.
+    Effect.catchIf(
+      (error) =>
+        error._tag === "AvalonChatError" &&
+        error.reason === "not_allowed" &&
+        input.via === "tap" &&
+        leavesAsIs(input.plan),
+      () => Effect.succeed({ title: "Closed", text: "You can no longer decide this." }),
+    ),
+  );
+
+const answer = Effect.fn("AvalonCardAnswers.answer")(function* (
   input: Parameters<ChoiceAnswerHandler>[0],
   scope: Scope.Scope,
 ) {
