@@ -767,12 +767,18 @@ describe("statement files", () => {
     const sheet = (total: string) =>
       workbook(
         `<row r="1">${cell("A1", "Team")}${cell("B1", "Total")}</row>` +
-          `<row r="2">${cell("A2", "Sales")}<c r="B2"><f>8000+9500</f>${total}</c></row>`,
+          `<row r="2">${cell("A2", "Sales")}${total}</row>`,
       );
-    const blank = await readSheetFile(sheet(""));
-    if (blank._tag !== "unreadable") return assert.fail(JSON.stringify(blank));
-    assert.include(blank.reason, "without their results");
-    assert.strictEqual((await readSheetFile(sheet("<v>17500</v>")))._tag, "sheet");
+    for (const unsaved of ["", "<v></v>"]) {
+      const blank = await readSheetFile(sheet(`<c r="B2"><f>8000+9500</f>${unsaved}</c>`));
+      if (blank._tag !== "unreadable") return assert.fail(JSON.stringify(blank));
+      assert.include(blank.reason, "without their results");
+    }
+    for (const saved of [
+      '<c r="B2"><f>8000+9500</f><v>17500</v></c>',
+      '<c r="B2" t="str"><f>IF(C2="","",C2)</f><v></v></c>',
+    ])
+      assert.strictEqual((await readSheetFile(sheet(saved)))._tag, "sheet");
   });
 
   it("asks for a statement PDF's password, refuses a wrong one and opens with the right one", async () => {

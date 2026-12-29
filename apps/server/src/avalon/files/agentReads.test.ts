@@ -526,6 +526,14 @@ const others = [
     ),
     "Item | Out | In | In\nPallets | | [Comment: Asha Check] 10\nCrates",
   ],
+  // LibreOffice ends each row with thousands of empty cells: they crowd out no real blank.
+  [
+    "Ledger.ods",
+    content(
+      `<table:table>${'<table:table-row><table:table-cell><text:p>1</text:p></table:table-cell><table:table-cell table:number-columns-repeated="16380"/></table:table-row>'.repeat(2_000)}<table:table-row><table:table-cell><text:p>Rent</text:p></table:table-cell><table:table-cell table:number-columns-repeated="3"/><table:table-cell><text:p>10</text:p></table:table-cell></table:table-row></table:table>`,
+    ),
+    `${"1\n".repeat(2_000)}Rent | | | | 10`,
+  ],
   ["Letter.rtf", bytesOf(rtf), "Café €90\tdue\nSecond {line}\n"],
   [
     "Sums.ipynb",
