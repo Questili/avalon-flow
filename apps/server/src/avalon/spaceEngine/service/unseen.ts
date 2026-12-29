@@ -35,8 +35,8 @@ export const unseenBy = Effect.fn("SpaceEngine.unseenBy")(function* (
 ): Effect.fn.Return<ReadonlyArray<{ readonly person: string; readonly link?: string }>, SqlError> {
   const { c } = yield* store.company(org);
   const at = c.kinds[record.kind];
-  const mine = asker.owner ? true : grantsOf(c, asker, record.kind).some((one) => one.do.size > 0);
-  if (at === undefined || !mine) return [];
+  if (at === undefined) return [];
+  if (!asker.owner && !grantsOf(c, asker, record.kind).some((one) => one.do.size > 0)) return [];
   const had = record.id === undefined ? undefined : yield* store.record(org, asker, record.id);
   if (record.id !== undefined && had === undefined) return [];
   const given: Given = { ...had?.cells, ...record.given };
