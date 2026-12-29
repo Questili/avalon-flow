@@ -4,12 +4,15 @@ import {
   AVALON_MAIL_RULE_CARD_ACTIONS,
   AvalonChatError,
   AvalonMailRuleCardState,
+  avalonHandoverHeld,
   avalonMailGapText,
   AVALON_MAIL_RULE_CLASS_NAMES,
   avalonMailRuleHasRetiredClass,
   avalonMailRuleMatchLine,
   avalonMailRuleSenderWords,
+  avalonOwnerLevel,
   avalonWhenParts,
+  type AvalonAccessMeResult,
   type AvalonMailRule,
   type AvalonMailRuleHistory,
   type AvalonMailRuleHoldReason,
@@ -576,6 +579,8 @@ export interface AvalonMailRulePermissions {
   readonly runNow: boolean;
   readonly setLimit: boolean;
   readonly update: boolean;
+  /** The viewer's level and handovers, so per-mailbox actions narrow to mailboxes they hold. */
+  readonly viewer?: Pick<AvalonAccessMeResult, "access" | "handovers"> | null | undefined;
 }
 
 /** What the guarded commands' permission atoms allow; the host stays the authority. */
@@ -590,6 +595,7 @@ export function avalonMailRulePermissions(input: {
   readonly runNow: boolean;
   readonly setLimit: boolean;
   readonly update: boolean;
+  readonly viewer?: Pick<AvalonAccessMeResult, "access" | "handovers"> | null | undefined;
 }): AvalonMailRulePermissions {
   const visible = input.list !== "refused";
   const ready = input.list === "granted";
@@ -605,6 +611,7 @@ export function avalonMailRulePermissions(input: {
     runNow: ready && input.runNow,
     setLimit: ready && input.setLimit,
     update: ready && input.update,
+    ...(input.viewer === undefined ? {} : { viewer: input.viewer }),
   };
 }
 
@@ -634,6 +641,10 @@ export function avalonMailRuleActions(
   const sound = !rule.wordingChanged && rule.match !== null;
   const retired = avalonMailRuleHasRetiredClass(rule.match);
   const canRun = sound && !retired;
+  const holdsMailbox =
+    can.viewer == null ||
+    avalonOwnerLevel(can.viewer.access) ||
+    avalonHandoverHeld(can.viewer.handovers, "mailbox", rule.connectionId);
   const runnable =
     (rule.state === "on" && rule.setterDemoted !== true && rule.editorDemoted !== true) ||
     rule.state === "paused";
@@ -641,11 +652,11 @@ export function avalonMailRuleActions(
   return {
     open: can.ready,
     pause: can.pause && !retired && rule.state === "on",
-    resume: can.resume && canRun && rule.state === "paused",
+    resume: can.resume && holdsMailbox && canRun && rule.state === "paused",
     remove: can.remove && !removed,
     runNow: can.runNow && canRun && runnable,
     preview: can.preview && canRun && !removed,
-    history: can.history && sound,
+    history: can.history && holdsMailbox && sound,
     setLimit:
       limitsOn && can.setLimit && canRun && (rule.state === "on" || rule.state === "paused"),
     update: can.update && sound && (rule.state === "on" || rule.state === "paused"),

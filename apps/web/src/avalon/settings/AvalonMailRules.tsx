@@ -640,10 +640,11 @@ export function AvalonMailRulePage(
       : listed;
   const limitsOn = block._tag !== "ready" || block.limitsOn;
   const actions = rule === null ? null : avalonMailRuleActions(rule, can, limitsOn);
-  const historyAtom = avalonClient.mailRuleHistory({ environmentId, input: { orgId, ruleId } });
-  const history = useAtomValue(
-    actions?.history === true ? historyAtom : AVALON_MAIL_RULE_HISTORY_IDLE,
-  );
+  const historyAtom =
+    actions?.history === true
+      ? avalonClient.mailRuleHistory({ environmentId, input: { orgId, ruleId } })
+      : AVALON_MAIL_RULE_HISTORY_IDLE;
+  const history = useAtomValue(historyAtom);
   const reloadHistory = useAtomRefresh(historyAtom);
   const previewCommand = useAtomCommand(avalonClient.mailRulePreview, { reportFailure: false });
   const runNowCommand = useAtomCommand(avalonClient.mailRuleRunNow, { reportFailure: false });

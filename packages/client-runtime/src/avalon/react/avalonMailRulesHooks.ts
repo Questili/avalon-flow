@@ -10,6 +10,7 @@ import type { M } from "gt-i18n";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
 
+import { avalonAccessMeAtom } from "../avalonAccess.ts";
 import { avalonListSend } from "../avalonLists.ts";
 import {
   avalonMailRuleCreateSend,
@@ -41,7 +42,7 @@ const NO_LEADS: Atom.Atom<AsyncResult.AsyncResult<AvalonLeadsListResult, unknown
 );
 
 export function makeAvalonMailRulesHooks<R, ER>(app: AvalonHookApp<R, ER>) {
-  const { avalonClient, useAtomCommand, avalonHostConnected, newId } = app;
+  const { avalonClient, runtime, useAtomCommand, avalonHostConnected, newId } = app;
 
   const useAvalonAgentRequest = makeAvalonAgentRequest(app);
 
@@ -118,6 +119,7 @@ export function makeAvalonMailRulesHooks<R, ER>(app: AvalonHookApp<R, ER>) {
       preview: useAtomValue(avalonClient.mailRulePreview.permissionAtom(environmentId)),
       runNow: useAtomValue(avalonClient.mailRuleRunNow.permissionAtom(environmentId)),
       setLimit: useAtomValue(avalonClient.mailRuleSetLimit.permissionAtom(environmentId)),
+      viewer: useAtomValue(avalonAccessMeAtom(runtime, environmentId)),
     });
     return { list, can };
   }

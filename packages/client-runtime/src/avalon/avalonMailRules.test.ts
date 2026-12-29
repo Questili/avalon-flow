@@ -738,6 +738,67 @@ describe("mail rule permissions: owner level sees and acts, a teammate sees noth
     expect(avalonMailRulesShown({ _tag: "empty" }, granted)).toBe(true);
     expect(avalonMailRulesShown({ _tag: "absent" }, granted)).toBe(false);
   });
+
+  it("offers Resume and History only for an owner or for the mailbox a teammate holds", () => {
+    const support = "con_01JDCXB3M5N7P9Q2R4S6T8V0WY";
+    const memberCommands = {
+      create: false,
+      pause: true,
+      resume: true,
+      remove: true,
+      history: true,
+      preview: false,
+      runNow: false,
+      setLimit: false,
+      update: false,
+    };
+    const teammate = avalonMailRulePermissions({
+      list: "granted",
+      ...memberCommands,
+      viewer: { access: "member", handovers: [{ thing: "mailbox", scope: support }] },
+    });
+    // Old Sales rule: still listed with Pause and Remove, never Resume or History.
+    const salesPaused = avalonMailRuleActions(
+      makeRule({ state: "paused", pausedWhy: "person" }),
+      teammate,
+    );
+    expect(salesPaused).toMatchObject({
+      open: true,
+      pause: false,
+      resume: false,
+      remove: true,
+      history: false,
+    });
+    expect(avalonMailRuleSwitch(salesPaused)).toBeNull();
+    const salesOn = avalonMailRuleActions(makeRule(), teammate);
+    expect(salesOn).toMatchObject({
+      open: true,
+      pause: true,
+      resume: false,
+      remove: true,
+      history: false,
+    });
+    expect(avalonMailRuleSwitch(salesOn)).toEqual({ on: true });
+    // Support rule, which they do look after: Resume and History stay available.
+    const supportPaused = avalonMailRuleActions(
+      makeRule({ connectionId: support, state: "paused", pausedWhy: "person" }),
+      teammate,
+    );
+    expect(supportPaused).toMatchObject({
+      open: true,
+      resume: true,
+      remove: true,
+      history: true,
+    });
+    expect(avalonMailRuleSwitch(supportPaused)).toEqual({ on: false });
+    // An owner still reads history on a rule whose setter lost the mailbox.
+    const owner = avalonMailRulePermissions({
+      list: "granted",
+      ...all,
+      viewer: { access: "owner", handovers: [] },
+    });
+    expect(avalonMailRuleActions(makeRule({ setterDemoted: true }), owner).history).toBe(true);
+  });
 });
 
 describe("avalonMailRulesRead: loading, empty, error and an older server", () => {
