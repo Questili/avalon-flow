@@ -690,8 +690,8 @@ const main = (args) => {
 main(process.argv.slice(2));
 `;
 
-const GH_CALL = /\bgh\s+(?:(?:-R|--repo)[\s=]\S+\s+)?([a-z-]+)\s+([a-z-]+)([^;&|\n]*)/g;
-const BODY_FLAG = /\s(?:-X|--method|-f|-F|--field|--raw-field|--input)\b/;
+const GH_CALL = /\bgh\s+(?:(?:-R|--repo)[\s=]\S+\s+)?([a-z-]+)\s+([^\s;&|]+)([^;&|\n]*)/g;
+const BODY_FLAG = /(?:^|\s)(?:-[XfF]|--(?:method|field|raw-field|input)\b)/;
 const SENDS =
   /\bgit\b[^;&|\n]*\spush\b|\bkin-as-owner\b|\bcurl\b[^;|\n]*\s(?:-d|-F|-T|--data\S*|--json|--form\S*|--upload-file|(?:-X|--request)[\s=]?(?!GET\b)[A-Z]+)\b/;
 /**
@@ -702,7 +702,8 @@ export const sendsElsewhere = (command: string) =>
   SENDS.test(command) ||
   [...command.matchAll(GH_CALL)].some(([, group = "", verb = "", rest = ""]) =>
     group === "api"
-      ? BODY_FLAG.test(rest) && (verb !== "graphql" || /\bmutation\b/.test(command))
+      ? BODY_FLAG.test(verb + rest) &&
+        (!/\bgraphql\b/.test(verb + rest) || /\bmutation\b/.test(command))
       : WRITE_FLAGS[COMMANDS[GROUP_ALIASES[group] ?? group]?.[verb] ?? ""] !== undefined,
   );
 
