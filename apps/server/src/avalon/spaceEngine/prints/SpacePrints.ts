@@ -1064,7 +1064,7 @@ const make = Effect.gen(function* () {
           });
         }
         return asked;
-      }).pipe(sql.withTransaction, filesService.own.lockedChange);
+      }).pipe(sql.withTransaction, (effect) => filesService.own.lockedChange(input.orgId, effect));
 
       return {
         ...(yield* cardAt(caller, posted)),

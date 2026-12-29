@@ -96,7 +96,7 @@ export const renderSample: (
 );
 
 /** Why a recipe can't be kept: its sample, rendered as Avalon renders a document from it. */
-export const verifySample =
+const verifySample =
   (renderer: AvalonDocRenderer["Service"], orgId: AvalonOrgId, logo: SampleLogo): VerifyChange =>
   (change) =>
     renderSample(renderer, orgId, logo, change).pipe(
@@ -124,6 +124,18 @@ export const recordBaseline = Effect.fn("AvalonRecipeLabels.baseline")(function*
   yield* admit === undefined ? save : sql.withTransaction(admit.pipe(Effect.andThen(save)));
 });
 
+export const recipeLabelRow = Effect.fn("AvalonRecipeLabels.row")(function* (
+  orgId: AvalonOrgId,
+  recipe: string,
+  commit: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ sensitive: number }>`SELECT sensitive FROM avalon_recipe_labels
+    WHERE org_id = ${orgId} AND recipe = ${recipe} AND commit_sha = ${commit}
+    ORDER BY commit_sha`;
+  return row?.sensitive;
+});
+
 /**
  * A revision's label: its own row; else sensitive when it came after the baseline, since its row
  * was lost between its commit and its label; else, from before Avalon kept rows, the job that wrote it.
@@ -134,10 +146,8 @@ const revisionLabelled = Effect.fn("AvalonRecipeLabels.revision")(function* (
   revision: Revision,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ sensitive: number }>`SELECT sensitive FROM avalon_recipe_labels
-    WHERE org_id = ${orgId} AND recipe = ${recipe} AND commit_sha = ${revision.commit}
-    ORDER BY commit_sha`;
-  if (row !== undefined) return row.sensitive === 1;
+  const sensitive = yield* recipeLabelRow(orgId, recipe, revision.commit);
+  if (sensitive !== undefined) return sensitive === 1;
   const [baseline] = yield* sql<{ commit: string }>`SELECT commit_sha AS "commit"
     FROM avalon_recipe_label_baselines WHERE org_id = ${orgId}`;
   if (

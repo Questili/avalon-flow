@@ -1,4 +1,4 @@
-import { formatAvalonWhen, isCalendarDay } from "@t3tools/contracts";
+import { AVALON_MARKDOWN_LINK, formatAvalonWhen, isCalendarDay } from "@t3tools/contracts";
 
 const FENCED = /^\s{0,3}(```|~~~)[^\n]*\n[\s\S]*?(?:^\s{0,3}\1[^\n]*$|(?![\s\S]))/gm;
 const INLINE_CODE = /(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)/g;
@@ -6,19 +6,18 @@ const INLINE_CODE = /(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)/g;
 // link shows as raw text. The heading or rule above it is not part of it.
 const INDENTED_CODE =
   /(?:^|\n[ \t]*\n|(?<=(?:^|\n) {0,3}(?:#{1,6}(?:[ \t][^\n]*)?|(?:[-*_][ \t]*){3,}))\n)(?: {4}|\t)[^\n]*(?:\n(?:(?: {4}|\t)[^\n]*|[ \t]*(?=\n(?: {4}|\t))))*/g;
-const MARKDOWN_LINK = /!?\[[^\]\n]*\]\([^)\n]*\)/g;
 const BARE_URL = /<?https?:\/\/(?:[^\s<>()]|\([^\s<>()]*\))+>?/g;
 const HTML_TAG = /<[a-z][^<>\n]*>/gi;
-const LINK_TARGET = /^ {0,3}\[[^\]\n]+\]:[^\n]*$/gm;
+const LINK_TARGET = /^ {0,3}\[[^[\]\n]+\]:[^\n]*$/gm;
 /** What follows a day in a file's name of several words: "2026-12-22 final v2.pdf". */
 const IN_FILE_NAME =
-  /^(?:[ _-]+[\p{L}\p{N}_-]+){0,6}\.(?:pdf|csv|tsv|xlsx?|docx?|pptx?|txt|md|html?|json|xml|zip|png|jpe?g|gif|webp|heic|svg|eml|ics|mp4|mov)(?![\p{L}\p{N}])/iu;
+  /^ +(?:[\p{L}\p{N}_-]+ +){0,5}[\p{L}\p{N}_-]+\.(?:pdf|csv|tsv|xlsx?|docx?|pptx?|txt|md|html?|json|xml|zip|png|jpe?g|gif|webp|heic|svg|eml|ics|mp4|mov)(?![\p{L}\p{N}])/iu;
 /** Ends just before a day that is part of a record's number: "INV 2026-12-22". */
 const NUMBER_PREFIX = /(?<![\p{L}\p{N}])\p{Lu}{2,4}[ \u00a0]$/u;
 
 /** Where a text holds code, a link or an address: words nothing may be written into. */
 export const avalonShutParts = (text: string) =>
-  [FENCED, INDENTED_CODE, INLINE_CODE, MARKDOWN_LINK, BARE_URL].flatMap((pattern) =>
+  [FENCED, INDENTED_CODE, INLINE_CODE, AVALON_MARKDOWN_LINK, BARE_URL].flatMap((pattern) =>
     [...text.matchAll(pattern)].map((match) => ({
       at: match.index,
       end: match.index + match[0].length,

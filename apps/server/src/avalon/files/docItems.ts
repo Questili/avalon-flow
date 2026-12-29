@@ -360,6 +360,7 @@ const refile = Effect.fn("AvalonFiles.docs.refile")(function* <E, R>(
   const moved = yield* change();
   if (moved._tag !== "changed") return moved;
   const putBack = own.lockedChange(
+    orgId,
     Effect.gen(function* () {
       const draft = own.draftOf(orgId);
       const chain = yield* own.chainNow(draft, doc.fileId);

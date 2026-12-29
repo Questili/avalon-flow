@@ -1830,7 +1830,6 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
               who,
               turn: { agentId: lead.agentId, wakeupId: lead.wakeupId },
               files: fromChat(files),
-              tapped: call.tapped === true,
             }),
           ),
         );
@@ -1945,6 +1944,11 @@ const runDo = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDoInpu
     wordsOnly: true,
     lead,
   };
+  // A shared chat and an approved draft both save in a transaction, which can't set Files up.
+  yield* resolveSpaceFiles.pipe(
+    Effect.flatMap(({ warm }) => warm(orgId)),
+    Effect.ignore,
+  );
   if (turn.others?.length) {
     const sql = yield* SqlClient.SqlClient;
     // Recheck membership and grants under the write lock. No private failure details or

@@ -34,6 +34,7 @@ const twoVersions = Effect.fn("test.twoVersions")(function* (t: T, parentId: str
   const { own } = files;
   const batchId = own.newBatch();
   yield* own.lockedChange(
+    orgId,
     Effect.gen(function* () {
       yield* own.replaceBytes(
         orgId,
@@ -204,6 +205,7 @@ describe("a copied file's versions", () => {
     const { own } = files;
     const batchId = own.newBatch();
     yield* own.lockedChange(
+      orgId,
       own.replaceBytes(
         orgId,
         owner,

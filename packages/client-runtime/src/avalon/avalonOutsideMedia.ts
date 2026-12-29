@@ -220,9 +220,9 @@ export function avalonMessageOutsideMedia(message: {
 export const AVALON_UNSENT_OUTSIDE_MEDIA: AvalonOutsideMediaPlace = { _tag: "unsent" };
 
 const CODE = /(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]*`)/;
-const INLINE_LINK = /(?<!!)\[([^\]\n]+)\]\(\s*<?([^)\s>]+)/g;
-const REFERENCE_LINK = /(?<!!)\[([^\]\n]+)\]\[([^\]\n]*)\]/g;
-const REFERENCE_DEFINITION = /^[ \t]{0,3}\[([^\]]+)\]:[ \t]*<?([^>\s]+)/gm;
+const INLINE_LINK = /(?<!!)\[([^[\]\n]+)\]\(\s*<?([^)\s>]+)/g;
+const REFERENCE_LINK = /(?<!!)\[([^[\]\n]+)\]\[([^[\]\n]*)\]/g;
+const REFERENCE_DEFINITION = /^[ \t]{0,3}\[([^[\]]+)\]:[ \t]*<?([^>\s]+)/gm;
 const referenceKey = (label: string) => label.trim().replace(/\s+/g, " ").toLowerCase();
 
 /**

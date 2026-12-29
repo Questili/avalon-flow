@@ -1,3 +1,5 @@
+import { AVALON_MARKDOWN_LINK } from "@t3tools/contracts";
+
 /** The last index in sorted `values` whose value passes `before`, or -1. */
 const lastWhere = (values: ReadonlyArray<number>, before: (value: number) => boolean) => {
   let low = 0;
@@ -10,6 +12,7 @@ const lastWhere = (values: ReadonlyArray<number>, before: (value: number) => boo
   return low - 1;
 };
 
+const LINK = new RegExp(`${AVALON_MARKDOWN_LINK.source}|<[a-z][a-z0-9+.-]*:[^\\s<>]*>`, "gi");
 /** Spans a split must not fall inside, sorted: fenced code (to its close, or the end) and links. */
 const keptWhole = (text: string) => {
   const spans: Array<readonly [number, number]> = [];
@@ -26,8 +29,7 @@ const keptWhole = (text: string) => {
     offset += line.length + 1;
   }
   if (open !== undefined) spans.push([open, text.length]);
-  for (const link of text.matchAll(/!?\[[^\]\n]*\]\([^)\n]*\)|<[a-z][a-z0-9+.-]*:[^\s<>]*>/gi))
-    spans.push([link.index, link.index + link[0].length]);
+  for (const link of text.matchAll(LINK)) spans.push([link.index, link.index + link[0].length]);
   return spans.toSorted((a, b) => a[0] - b[0]);
 };
 

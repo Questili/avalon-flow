@@ -23,7 +23,7 @@ import { ownerZone } from "../work/recordRows.ts";
 import { gatherFacts, jobSensitive } from "./facts.ts";
 import { type TaxRegime } from "./compute.ts";
 import { assembleInputs, type Value } from "./recipe.ts";
-import { recipeLabelled } from "./recipeLabels.ts";
+import { recipeLabelled, recipeLabelRow } from "./recipeLabels.ts";
 import { AvalonDocRenderer } from "./render.ts";
 import type { Taken } from "./returnPath.ts";
 import { AvalonWorkspace, type StoredRecipe } from "./workspace.ts";
@@ -168,10 +168,7 @@ const plan = Effect.fn("AvalonDocMaker.plan")(function* (
   return {
     inputs: assembled.inputs,
     inputsHash,
-    sensitive:
-      source.sensitive ||
-      jobSensitive(recipe, assembled.inputs) ||
-      (yield* recipeLabelled(request.orgId, recipe)),
+    sensitive: source.sensitive || jobSensitive(recipe, assembled.inputs),
     docOrigin: `recipe:${recipe.name}:${inputsHash}`,
     logo: gathered.logo,
     tax: gathered.tax,
@@ -243,6 +240,8 @@ export const makeDocument = Effect.fn("AvalonDocMaker.make")(function* (request:
       message: `There is no recipe ${request.recipe}. Recipes here: ${recipes.map((one) => one.name).join(", ") || "none"}. ${NOTHING}`,
     });
   const first = yield* plan(request, recipe);
+  // Git can tell us the history of this fixed revision before filing. Only its label can change.
+  const labelled = first.sensitive || (yield* recipeLabelled(request.orgId, recipe));
   const now = yield* Clock.currentTimeMillis;
   const day = dayIn(now, yield* ownerZone(request.orgId));
   const rendered = yield* renderer.render({
@@ -264,7 +263,7 @@ export const makeDocument = Effect.fn("AvalonDocMaker.make")(function* (request:
     return {
       jobId,
       recipe: recipe.name,
-      sensitive: first.sensitive,
+      sensitive: labelled,
       documents: [],
       files: rendered.files,
       written: [],
@@ -285,7 +284,10 @@ export const makeDocument = Effect.fn("AvalonDocMaker.make")(function* (request:
         return yield* invalid(
           `${NOTHING} The figures changed while Avalon Flow was rendering; ask again.`,
         );
-      const sensitive = final.sensitive || first.sensitive;
+      const sensitive =
+        labelled ||
+        final.sensitive ||
+        (yield* recipeLabelRow(request.orgId, recipe.name, recipe.commit)) === 1;
       const inserted =
         yield* sql`INSERT INTO avalon_doc_jobs (org_id, worker_id, agent_id, wakeup_id,
           mode, recipe, recipe_commit, inputs_sha256, sensitive,

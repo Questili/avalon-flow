@@ -1,3 +1,5 @@
+import { AVALON_MARKDOWN_LINK } from "@t3tools/contracts";
+
 /** One way a member can be named with `@`: their display name, or a person's handle. */
 export interface AvalonMentionName<Id extends string = string> {
   readonly memberId: Id;
@@ -15,7 +17,6 @@ const WORD_CHAR = /[\p{L}\p{M}\p{N}_]/u;
 const RUNS_ON = /^(?:[\p{L}\p{M}\p{N}_]|[-./@][\p{L}\p{N}_])/u;
 const FENCED = /^\s{0,3}(```|~~~)[^\n]*\n[\s\S]*?(?:^\s{0,3}\1[^\n]*$|(?![\s\S]))/gm;
 const INLINE_CODE = /(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)/g;
-const MARKDOWN_LINK = /!?\[[^\]\n]*\]\([^)\n]*\)/g;
 const BARE_URL = /<?https?:\/\/[^\s<>()]+>?/g;
 /** The start of a web address written without `https://`, up to an `@` in it. */
 const WEB_PATH = /[\p{L}\p{N}]\.\p{L}{2,}\/\S*$/u;
@@ -29,7 +30,7 @@ export const linkableText = (body: string) =>
   body
     .replace(FENCED, blank)
     .replace(INLINE_CODE, blank)
-    .replace(MARKDOWN_LINK, blank)
+    .replace(AVALON_MARKDOWN_LINK, blank)
     .replace(BARE_URL, blank);
 
 /** How a text names a thing by Avalon's own id: a file, a short key, a record, or an id from before Spaces. */

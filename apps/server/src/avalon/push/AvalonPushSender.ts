@@ -32,6 +32,7 @@ import {
   avalonNoticeWords,
   avalonPlainBody,
   AVALON_CODE_SPAN,
+  AVALON_MARKDOWN_LINK,
   avalonThreadLinksAsWords,
   decodeAvalonAskBlocks,
   STORED_ID,
@@ -258,7 +259,7 @@ const avalonRelayWords = (text: string) =>
 const avalonPushPlain = (text: string, fromLineStart = true) => {
   const lead = fromLineStart ? "" : "x";
   return `${lead}${avalonThreadLinksAsWords(text)}`
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(AVALON_MARKDOWN_LINK, "$1")
     .replace(/^\s{0,3}(?:#{1,6}|>|[-*+]|\d+\.)\s+/gm, "")
     .replace(/```[^\s`]*/g, "")
     .replace(/(\*\*|__|~~|`)/g, "")

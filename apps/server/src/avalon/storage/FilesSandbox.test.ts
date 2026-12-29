@@ -261,6 +261,7 @@ it.effect(
         const source = NodePath.join(root, "Note.txt");
         NodeFS.writeFileSync(source, "Harbor note");
         const note = yield* files.own.lockedChange(
+          orgId,
           files.own.addFile(
             orgId,
             { _tag: "system" },

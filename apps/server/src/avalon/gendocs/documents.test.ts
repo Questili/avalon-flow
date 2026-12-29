@@ -1349,11 +1349,16 @@ describe("files the agent makes", () => {
         const workspace = yield* Workspace.AvalonWorkspace;
         const other = AvalonWorkerId.make("rw-other-agent");
         yield* editQuote((yield* workspace.prepare(orgId, other, {})).worktree, 4);
+        const checked = yield* workspace.previewRecipeChange(orgId, {
+          workerId: other,
+          recipe: "quote",
+        });
+        if (checked._tag !== "checked") return assert.fail(checked._tag);
         const landed = yield* workspace.applyRecipeChange(orgId, {
           workerId: other,
           recipe: "quote",
           agentId: AvalonAgentId.make("other-agent"),
-          verify: () => Effect.undefined,
+          tree: checked.commit,
         });
         assert.strictEqual(landed._tag, "committed");
         if (landed._tag === "committed") yield* labelChange(orgId, "quote", landed, false);

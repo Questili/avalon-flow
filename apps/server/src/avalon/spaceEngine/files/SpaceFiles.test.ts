@@ -40,6 +40,7 @@ import { makeSpaceBuild, SpaceBuildHost } from "../build/build.ts";
 import { memoryDrafts } from "../build/drafts.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
+import { adoptFiles } from "./adopt.ts";
 import * as SpaceFiles from "./SpaceFiles.ts";
 
 const test: ReturnType<typeof FilesTest> = filesTest();
@@ -399,7 +400,6 @@ describe("files on records", () => {
           files: fromChat(given.files),
           requestId: `do-${file}-${field}`,
           via: "turn:files-test-wakeup",
-          tapped: false,
         };
         const done = yield* spaceFiles.agentAct(request);
         assert.deepInclude(done, { ok: true });
@@ -474,13 +474,16 @@ describe("files on records", () => {
         FROM avalon_engine_fields f JOIN avalon_engine_kinds k ON k.kind = f.kind
         WHERE k.name = 'papers' AND f.name = 'scan'`;
       yield* sql.unsafe(`UPDATE avalon_k_${at!.kind} SET f_${at!.field} = ?`, [old]);
-      assert.strictEqual(yield* files.syncDocs(orgId), 0);
+      // A tap arriving before the first sweep cannot warm Files in a transaction that may roll back.
+      const busy = yield* failure(sql.withTransaction(files.ensureTree(orgId)));
+      assert.strictEqual(busy.reason, "conflict");
+      assert.strictEqual(yield* adoptFiles(files.own, orgId), 0);
       const page = yield* engine.page(as(meera), { orgId, space: "papers", record: id! });
       const [, file = "", name] =
         /"id":"(F-\d+)","name":"(Deed\.txt)"/.exec(JSON.stringify(page)) ?? [];
       assert.strictEqual(name, "Deed.txt");
       assert.isTrue(yield* opens(member, file));
-      yield* files.syncDocs(orgId);
+      assert.strictEqual(yield* files.syncDocs(orgId), 0);
       const all = yield* sql`SELECT 1 FROM avalon_files WHERE kind = 'file'`;
       assert.lengthOf(all, 1, "filed once");
       const mailed = `${STORED_ID.attachmentDash}00000000-0000-4000-8000-0000000000cc-txt`;

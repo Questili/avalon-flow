@@ -987,19 +987,6 @@ export function build(
     if (!isOwnTap(actor)) return yield* refused(ASK_OWNER);
     if (!(yield* hasFiles(orgId, actor, viewer))) return yield* refused(OWNERS_ONLY);
   });
-  const lockedChange = <A, E, R>(effect: Effect.Effect<A, E, R>) => lock.withPermits(1)(effect);
-  /** For a change inside a tap's transaction, which must never wait for a writer waiting on it. */
-  const lockedNow = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    lock
-      .withPermitsIfAvailable(1)(effect)
-      .pipe(
-        Effect.flatMap(Effect.fromOption),
-        Effect.catchTags({
-          NoSuchElementError: () =>
-            new AvalonChatError({ reason: "conflict", message: "Files is busy. Tap again." }),
-        }),
-      );
-
   /**
    * Who may open each item, as it stands or as a change would leave it: its folders' audiences,
    * its own label, the clients and projects behind its folders, and a doc's reach in Docs. The
@@ -1678,8 +1665,26 @@ export function build(
     }
     ready.add(orgId);
   });
+  const lockedChange = Effect.fn("AvalonFiles.lockedChange")(function* <A, E, R>(
+    orgId: AvalonOrgId,
+    effect: Effect.Effect<A, E, R>,
+  ) {
+    // A tap may own SQLite while another Files writer waits for it. Never queue there, or
+    // mark a tree ready when the tap could still roll its folders back.
+    if (Option.isSome(yield* Effect.serviceOption(sql.transactionService))) {
+      if (ready.has(orgId)) {
+        const result = yield* lock.withPermitsIfAvailable(1)(effect);
+        if (Option.isSome(result)) return result.value;
+      }
+      return yield* new AvalonChatError({
+        reason: "conflict",
+        message: "Files is busy. Tap again.",
+      });
+    }
+    return yield* lock.withPermits(1)(Effect.andThen(initializeTree(orgId), effect));
+  });
   const ensureTree = Effect.fn("AvalonFiles.ensureTree")(function* (orgId: AvalonOrgId) {
-    if (!ready.has(orgId)) yield* lockedChange(initializeTree(orgId));
+    if (!ready.has(orgId)) yield* lockedChange(orgId, Effect.void);
   });
   const rootOf = Effect.fn("AvalonFiles.rootOf")(function* (orgId: AvalonOrgId) {
     yield* ensureTree(orgId);
@@ -2386,8 +2391,8 @@ export function build(
     yield* guardChange(orgId, actor);
     const name = yield* nameOrFail(rawName);
     const viewer = yield* viewerOf(orgId, actor);
-    yield* rootOf(orgId);
     return yield* lockedChange(
+      orgId,
       Effect.gen(function* () {
         const parent = yield* liveFolder(orgId, viewer, parentId);
         yield* guardAgentName(orgId, actor, parent);
@@ -2492,6 +2497,7 @@ export function build(
     }
     const claimed = yield* store.value.claim(attachments, uploader);
     return yield* lockedChange(
+      orgId,
       Effect.gen(function* () {
         const parent = yield* liveFolder(orgId, viewer, parentId);
         const batchId = newBatch();
@@ -2755,8 +2761,8 @@ export function build(
     ) {
       yield* guardChange(orgId, actor);
       const viewer = yield* viewerOf(orgId, actor);
-      yield* rootOf(orgId);
       return yield* lockedChange(
+        orgId,
         Effect.gen(function* () {
           const to = yield* liveFolder(orgId, viewer, toId);
           const chains: Array<ReadonlyArray<Row>> = [];
@@ -2845,8 +2851,8 @@ export function build(
     yield* guardChange(orgId, actor);
     const name = yield* nameOrFail(rawName);
     const viewer = yield* viewerOf(orgId, actor);
-    yield* rootOf(orgId);
     return yield* lockedChange(
+      orgId,
       Effect.gen(function* () {
         const chain = yield* seen(orgId, viewer, id);
         const row = chain.at(-1)!;
@@ -3126,8 +3132,8 @@ export function build(
   ) {
     yield* guardChange(orgId, actor);
     const viewer = yield* viewerOf(orgId, actor);
-    yield* rootOf(orgId);
     return yield* lockedChange(
+      orgId,
       Effect.gen(function* () {
         const chains: Array<ReadonlyArray<Row>> = [];
         for (const id of new Set(ids)) {
@@ -3285,8 +3291,8 @@ export function build(
   ) {
     yield* guardChange(orgId, actor);
     const viewer = yield* viewerOf(orgId, actor);
-    yield* rootOf(orgId);
     return yield* lockedChange(
+      orgId,
       Effect.gen(function* () {
         const chains: Array<ReadonlyArray<Row>> = [];
         for (const id of new Set(ids)) {
@@ -3434,8 +3440,8 @@ export function build(
       return yield* refused(OWNERS_ONLY);
     if (revision === undefined)
       return yield* invalid("Update Avalon Flow and open Trash again before emptying it.");
-    yield* ensureTree(orgId);
     return yield* lockedChange(
+      orgId,
       Effect.gen(function* () {
         const rows = (yield* listedTrash(orgId, viewer)).map((chain) => chain.at(-1)!);
         if (rows.length !== count)
@@ -3450,8 +3456,8 @@ export function build(
   });
   const purgeExpired = Effect.fn("AvalonFiles.purgeExpired")(function* (orgId: AvalonOrgId) {
     if (started === undefined) return 0;
-    yield* ensureTree(orgId);
     return yield* lockedChange(
+      orgId,
       Effect.gen(function* () {
         const wall = yield* Clock.currentTimeMillis;
         const monotonic = yield* Clock.monotonicTimeNanos;
@@ -3528,8 +3534,8 @@ export function build(
     plan?: string,
   ) {
     const viewer = yield* viewerOf(orgId, actor);
-    yield* rootOf(orgId);
     return yield* lockedChange(
+      orgId,
       Effect.gen(function* () {
         const chain = yield* seen(orgId, viewer, id);
         const row = chain.at(-1)!;
@@ -3604,8 +3610,8 @@ export function build(
     how: { readonly by: "files" | "doc"; readonly ask: "open" | "team" | "label" },
   ) {
     const viewer = yield* viewerOf(orgId, actor);
-    yield* rootOf(orgId);
     return yield* lockedChange(
+      orgId,
       Effect.gen(function* () {
         const chain = yield* seen(orgId, viewer, id);
         const row = chain.at(-1)!;
@@ -3703,8 +3709,8 @@ export function build(
   ) {
     yield* guardChange(orgId, actor);
     const viewer = yield* viewerOf(orgId, actor);
-    yield* rootOf(orgId);
     return yield* lockedChange(
+      orgId,
       Effect.gen(function* () {
         const [step] = yield* sql<{
           fileId: string;
@@ -3823,8 +3829,8 @@ export function build(
   ) {
     yield* guardChange(orgId, actor);
     const viewer = yield* viewerOf(orgId, actor);
-    yield* rootOf(orgId);
     return yield* lockedChange(
+      orgId,
       Effect.gen(function* () {
         const steps = yield* changesOf(orgId, batchId);
         if (steps.length === 0) return yield* notFound;
@@ -4024,8 +4030,8 @@ export function build(
   ) {
     yield* guardChange(orgId, actor);
     const viewer = yield* viewerOf(orgId, actor);
-    yield* rootOf(orgId);
     return yield* lockedChange(
+      orgId,
       Effect.gen(function* () {
         const [batchId, op, lineFile] = versionId.split("/");
         if (lineFile !== fileId || !VERSION_OPS.has(op ?? "")) return yield* notFound;
@@ -4331,6 +4337,7 @@ export function build(
     if (data.byteLength > SAVE_MAX_BYTES) return yield* invalid("That file is too large to save.");
     const contents = contentOf(data).sha256;
     return yield* lockedChange(
+      orgId,
       Effect.gen(function* () {
         const current = yield* authorize;
         const again = yield* replay(current);
@@ -4757,7 +4764,6 @@ export function build(
       rootOf,
       ensureFolder,
       lockedChange,
-      lockedNow,
       chainOf,
       addFile,
       keepStoreFile,

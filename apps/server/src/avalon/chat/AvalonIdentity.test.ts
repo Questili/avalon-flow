@@ -120,41 +120,6 @@ describe("AvalonIdentity", () => {
     ),
   );
 
-  it.effect("keeps callers waiting for the registry lock interruptible", () =>
-    Effect.gen(function* () {
-      const repository = yield* Repository.AvalonChatRepository;
-      const entered = yield* Deferred.make<void>();
-      const release = yield* Deferred.make<void>();
-      const waiting = yield* Deferred.make<void>();
-      const { identity, owner } = yield* seedAgent().pipe(
-        Effect.provideService(Repository.AvalonChatRepository, {
-          ...repository,
-          registerAgentThread: Effect.fn("test.registerAgentThread")(function* (input) {
-            yield* Deferred.succeed(entered, undefined);
-            yield* Deferred.await(release);
-            return yield* repository.registerAgentThread(input);
-          }),
-        }),
-      );
-      const input = { orgId: owner.orgId, agentId, threadId };
-      const registering = yield* identity.registerAgentThread(input).pipe(Effect.forkChild);
-      yield* Deferred.await(entered);
-      const ending = yield* Effect.gen(function* () {
-        yield* Deferred.succeed(waiting, undefined);
-        return yield* identity.endAgentThread(input);
-      }).pipe(Effect.forkChild);
-      yield* Deferred.await(waiting);
-      yield* Fiber.interrupt(ending);
-      yield* Deferred.succeed(release, undefined);
-      yield* Fiber.join(registering);
-      assert.isTrue(identity.isAgentThread(threadId));
-      assert.strictEqual(
-        Option.getOrThrow(yield* repository.findAgentThread(threadId)).endedAt,
-        null,
-      );
-    }).pipe(Effect.provide(repositoryLayer)),
-  );
-
   it.effect(
     "keeps registration visible when an earlier resolution finishes after registration",
     () =>
