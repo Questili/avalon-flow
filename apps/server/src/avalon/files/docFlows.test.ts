@@ -58,12 +58,12 @@ const counts = Effect.gen(function* () {
   const [changes] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM avalon_file_changes`;
   return { files: files!.n, changes: changes!.n };
 });
-/** Every Docs row and version, as one string: the move must leave them byte for byte. */
+/** Every Docs row and version, as one string. The move may only mark a version as owners only. */
 const docsStore = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const records = yield* sql`SELECT * FROM avalon_docs ORDER BY record_id`;
   const versions = yield* sql`SELECT * FROM avalon_doc_versions ORDER BY record_id, version`;
-  return JSON.stringify([records, versions]);
+  return JSON.stringify([records, versions.map((row) => ({ ...row, owner_only: 0 }))]);
 });
 describe("The one-time move", () => {
   flowTest("gives every doc one Files item in its home, and a second run changes nothing", () =>
