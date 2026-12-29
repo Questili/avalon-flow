@@ -3693,6 +3693,11 @@ const make = Effect.gen(function* () {
               WHERE org_id = ${input.orgId} AND connection_id = ${input.connectionId}
                 AND removed_at IS NULL`;
             yield* endMailboxHandovers(input.orgId, input.connectionId);
+            const reason = mailProviderOf(row) === undefined ? OWN_CONNECTION_GONE : MAILBOX_GONE;
+            yield* close(
+              yield* staleAsksOn(input.orgId, [input.connectionId], reason, now).pipe(provideSql),
+              reason,
+            );
             yield* pauseMailRulesFor(
               input.orgId,
               { kind: "mailbox", id: input.connectionId },
