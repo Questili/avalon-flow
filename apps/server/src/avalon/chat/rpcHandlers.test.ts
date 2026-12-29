@@ -857,7 +857,14 @@ it.effect("resets large backlogs and bounds a resume to the current snapshot", (
       Option.getOrThrow(
         yield* Stream.runHead(chat.subscribe(person, { chatId: direct.chatId, afterSeq: 0 })),
       ),
-      { _tag: "reset", lastSeq: 201, lastChangeSeq: 201, presence: [line] },
+      {
+        _tag: "reset",
+        lastSeq: 201,
+        lastChangeSeq: 201,
+        readSeq: 201,
+        presence: [line],
+        reactions: [],
+      },
     );
     yield* presence.clear(person.orgId, direct.chatId, agentId);
     const resume = Option.getOrThrow(
@@ -881,7 +888,14 @@ it.effect("resets large backlogs and bounds a resume to the current snapshot", (
           }),
         ),
       ),
-      { _tag: "reset", lastSeq: 201, lastChangeSeq: 402, presence: [] },
+      {
+        _tag: "reset",
+        lastSeq: 201,
+        lastChangeSeq: 402,
+        readSeq: 201,
+        presence: [],
+        reactions: [],
+      },
     );
     // A client keeps its change cursor frozen while live, so the stream must refresh it.
     const events = yield* Stream.toQueue(
