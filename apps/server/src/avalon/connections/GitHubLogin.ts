@@ -397,7 +397,7 @@ export const make = Effect.fn("AvalonGitHubLogin.make")(function* (
   });
 
   /** gh runs until the owner authorizes, declines, or the code runs out. */
-  const deviceFlow = Effect.fn("AvalonGitHubLogin.deviceFlow")(function* () {
+  const deviceFlow = Effect.fn("AvalonGitHubLogin.deviceFlow")(function* (people: People) {
     yield* refuseWhenConnected();
     const program = yield* tool.ensure();
     const previous = yield* heldLogin();
@@ -421,7 +421,17 @@ export const make = Effect.fn("AvalonGitHubLogin.make")(function* (
       Effect.orElseSucceed(() => ({ code: -1, output: "expired" })),
       Effect.flatMap(({ code, output }) =>
         Effect.gen(function* () {
-          if (code === 0) {
+          // They had up to 16 minutes: whoever started it may have lost the role since.
+          if (code === 0 && !(yield* Effect.isSuccess(owner(people, orgId)))) {
+            const now = yield* heldLogin();
+            if (now !== null && now !== previous)
+              yield* gh(["auth", "logout", "--hostname", HOST, "--user", now]);
+            yield* forget;
+            yield* Ref.set(
+              failed,
+              "Whoever started this sign-in is no longer an owner. Connect again.",
+            );
+          } else if (code === 0) {
             yield* finish(previous);
             yield* Ref.set(failed, null);
           } else yield* Ref.set(failed, signInFailure(output));
@@ -463,7 +473,7 @@ export const make = Effect.fn("AvalonGitHubLogin.make")(function* (
       Effect.gen(function* () {
         if ((yield* Ref.get(pending)) !== null) return;
         if (input.token !== undefined) yield* withToken(input.token);
-        else yield* deviceFlow();
+        else yield* deviceFlow(people);
       }),
     );
     yield* touched;

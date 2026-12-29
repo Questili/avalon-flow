@@ -288,6 +288,22 @@ describe("AvalonGitHubLogin", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("a sign-in finished after its starter lost the role connects nothing", () =>
+    Effect.gen(function* () {
+      const h = yield* harness;
+      yield* h.login.start(coOwner, { orgId });
+      yield* (yield* SqlClient.SqlClient)`UPDATE avalon_people SET access = 'member'
+        WHERE person_id = 'co'`;
+      yield* Queue.clear(h.touches);
+      yield* h.decide("ok");
+      yield* Queue.take(h.touches);
+      const after = yield* h.login.status(owner, { orgId });
+      assert.isNull(after.account);
+      assert.match(after.failed ?? "", /no longer an owner/);
+      assert.isUndefined(yield* h.savedToken);
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("a pasted token connects the same way, and a bad one is refused plainly", () =>
     Effect.gen(function* () {
       const h = yield* harness;
