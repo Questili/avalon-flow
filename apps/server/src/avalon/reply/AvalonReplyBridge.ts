@@ -72,6 +72,7 @@ import { ServerSettingsService } from "../../serverSettings.ts";
 import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
 import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import { failedReplyRequest, systemNoticeId } from "../chat/systemNotice.ts";
+import { privateDirectChat } from "../scheduled/personal.ts";
 import { ownerPrivateChat } from "../chat/ownerPrivateChat.ts";
 import {
   AvalonChatRepository,
@@ -3327,12 +3328,17 @@ const make = Effect.gen(function* () {
     const { orgId, wakeupId, cause } = input;
     const rows = yield* sql<{
       eventId: string;
+      personId: AvalonPersonId | null;
+      chatId: AvalonChatId | null;
+      agentId: AvalonAgentId;
       title: string;
       state: string;
       outside: number;
       startedAt: number;
       status: string;
     }>`SELECT e.event_id AS "eventId", json_extract(e.json, '$.checkIn.title') AS title,
+        json_extract(e.json, '$.origin.personId') AS "personId",
+        json_extract(e.json, '$.chatId') AS "chatId", e.agent_id AS "agentId",
         e.state, w.status, COALESCE(json_array_length(e.json, '$.outside'), 0)
           + COALESCE(json_extract(e.json, '$.outsideNotListed'), 0) AS outside,
         (SELECT MIN(f.started_at) FROM avalon_wakeups f, json_each(f.event_ids) k
@@ -3348,11 +3354,11 @@ const make = Effect.gen(function* () {
       FROM avalon_people p WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
         AND ${sql.literal(accessSql("p"))} = 'owner'
       ORDER BY p.created_at, p.person_id LIMIT 1`;
-    if (owner === undefined) return true;
-    const chatId = yield* ownerPrivateChat(sql, orgId, owner.personId);
-    if (chatId === undefined) return true;
+    const companyChat =
+      owner !== undefined && failed.some((row) => row.personId === null)
+        ? yield* ownerPrivateChat(sql, orgId, owner.personId)
+        : undefined;
     const provide = Effect.provideService(SqlClient.SqlClient, sql);
-    const zone = yield* ownerZone(orgId).pipe(provide);
     const locale = yield* textLocale(orgId).pipe(provide);
     const silent =
       input.ownerHears === true || (cause !== undefined && (yield* troubleOpen(orgId, cause)));
@@ -3367,6 +3373,19 @@ const make = Effect.gen(function* () {
               AND NOT EXISTS (SELECT 1 FROM avalon_held_posts h
                 WHERE h.org_id = e.org_id AND h.kind = ${messageId})`;
           if (unsent === undefined) return;
+          const { personId, agentId } = row;
+          const chatId = personId === null ? companyChat : row.chatId;
+          if (chatId == null) return;
+          if (
+            personId !== null &&
+            !(yield* privateDirectChat(sql, orgId, chatId, personId, agentId))
+          )
+            return;
+          const zone =
+            personId === null
+              ? yield* ownerZone(orgId).pipe(provide)
+              : (yield* personQuiet(orgId, personId, yield* Clock.currentTimeMillis).pipe(provide))
+                  .zone;
           const part = (style: "time" | "day") =>
             formatAvalonWhen(row.startedAt, style, { zone, locale }).replace(/,/g, "");
           const at = `${part("time")} (${part("day")})`;
@@ -3395,32 +3414,13 @@ const make = Effect.gen(function* () {
               ? "Nothing was lost: the next check-in covers it."
               : `The next check-in covers it, except ${left.join(" and ")}.`
           }`;
-          const wait = yield* personQuiet(
-            orgId,
-            owner.personId,
-            yield* Clock.currentTimeMillis,
-          ).pipe(provide);
-          if (wait.quiet) {
-            yield* holdLine({
-              orgId,
-              chatId,
-              personId: owner.personId,
-              key: messageId,
-              body,
-              audience: "owner",
-              at: wait.endsAt,
-              wakeupId,
-              quiet: wait.why,
-            }).pipe(provide);
-            return;
-          }
           yield* chat.notice({
             orgId,
             chatId,
             messageId,
             body,
-            audience: "owner",
-            ...(silent ? { silent: true } : {}),
+            audience: personId === null ? "owner" : "chat",
+            ...(personId === null && silent ? { silent: true } : {}),
             when: { at: DateTime.formatIso(DateTime.makeUnsafe(row.startedAt)), zone, text: at },
           });
         }),

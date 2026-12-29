@@ -62,6 +62,7 @@ import {
   threadId,
   agentId,
   layer,
+  fileLayer,
   at,
   base,
   text,
@@ -406,6 +407,14 @@ it.effect.each([
     trouble: true,
     said: "Afternoon check-in didn't run at 3:12 pm (Wed 25 Nov) because Avalon Flow couldn't reach the AI provider. Nothing was lost: the next check-in covers it.",
   },
+  {
+    name: "a teammate's own check-in",
+    personal: "active",
+    ownerHears: true,
+    said: "Afternoon check-in didn't run at 9:42 am (Wed 25 Nov) because Avalon Flow couldn't reach the AI provider. Nothing was lost: the next check-in covers it.",
+  },
+  { name: "the teammate left", personal: "left", said: undefined },
+  { name: "another person joined", personal: "joined", said: undefined },
   { name: "a deliberate skip", skip: true, said: undefined },
   {
     name: "quiet hours",
@@ -427,14 +436,18 @@ it.effect.each([
   },
 ])("a check-in that fails for good says once which one didn't run ($name)", (row) =>
   Effect.gen(function* () {
-    const { bridge, owner, wakeupId, sql, services, direct, chats, projectId, runId } =
+    const { bridge, owner, wakeupId, sql, services, direct, chats, projectId, runId, chatId } =
       yield* setup({
-        event: () =>
+        lane: row.personal ? "teammate" : "direct",
+        event: ({ chatId }) =>
           Effect.succeed((base: WakeupEventBase): AvalonEvent => ({
             ...base,
             _tag: "pulse",
             provenance: { _tag: "system" },
             factKeys: [],
+            ...(row.personal
+              ? { chatId, origin: { chatId, agentId, personId: AvalonPersonId.make("mate") } }
+              : {}),
             checkIn: {
               scheduleId: AvalonMemoryItemId.make("checkin-afternoon"),
               title: "Afternoon check-in",
@@ -463,6 +476,7 @@ it.effect.each([
     yield* sql`INSERT INTO avalon_trigger_settings VALUES (${owner.orgId}, 'Asia/Kolkata', '08:30',
       '18:30', '03:00', 0, 1, '09:00', ${JSON.stringify(quietHours)})`;
     yield* sql`UPDATE avalon_people SET time_zone = 'Asia/Kolkata' WHERE person_id = ${owner.personId}`;
+    yield* sql`UPDATE avalon_people SET time_zone = 'Europe/London' WHERE person_id = 'mate'`;
     // It first tried at 15:12 in Kolkata, the company's and the owner's zone.
     yield* sql`UPDATE avalon_wakeups SET started_at = ${Date.UTC(2026, 10, 25, 9, 42)}
       WHERE wakeup_id = ${wakeupId}`;
@@ -519,12 +533,24 @@ it.effect.each([
       WHERE org_id = ${owner.orgId} AND event_id = ${event!.eventId}`;
     if (row.timedOut === true)
       yield* sql`UPDATE avalon_wakeups SET status = 'timed_out' WHERE wakeup_id = ${wakeupId}`;
+    if (row.personal === "left")
+      yield* sql`UPDATE avalon_people SET removed_at = '2026-11-25T09:43:00.000Z' WHERE person_id = 'mate'`;
+    if (row.personal === "joined")
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('joined', ${owner.orgId}, ${chatId}, 'person', ${owner.personId}, 'member', '2026-11-25T09:43:00.000Z')`;
     yield* fail(wakeupId);
     const second = AvalonWakeupId.make(`${wakeupId}-second`);
     yield* sql`INSERT INTO avalon_wakeups (org_id, wakeup_id, agent_id, model, started_at, status, event_ids)
       SELECT org_id, ${second}, agent_id, model, started_at + 1, 'failed', event_ids
       FROM avalon_wakeups WHERE wakeup_id = ${wakeupId}`;
     yield* fail(second);
+    if (row.personal) {
+      assert.deepStrictEqual((yield* said).slice(before), []);
+      const lines =
+        yield* sql`SELECT body, silent FROM avalon_messages WHERE chat_id = ${chatId} AND author_kind = 'system'`;
+      assert.deepStrictEqual(lines, row.said === undefined ? [] : [{ body: row.said, silent: 0 }]);
+      return;
+    }
     // It rings only when no notice of the cause rang, or is about to.
     const [line] = yield* sql<{ silent: number }>`SELECT silent FROM avalon_messages
       WHERE chat_id = ${direct.chatId} AND author_kind = 'system' ORDER BY seq DESC LIMIT 1`;
@@ -537,7 +563,7 @@ it.effect.each([
       WHERE org_id = ${owner.orgId} AND event_id = ${event!.eventId}`;
     yield* fail(second);
     assert.deepStrictEqual((yield* said).slice(before), [{ body: row.said }]);
-  }).pipe(Effect.provide(layer)),
+  }).pipe(Effect.provide(fileLayer)),
 );
 
 // Review 48: ten notices this hour refused a hand-over or task reply, and it counted as answered.

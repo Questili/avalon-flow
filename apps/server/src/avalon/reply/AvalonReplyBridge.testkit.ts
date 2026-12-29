@@ -67,13 +67,19 @@ export const threadId = ThreadId.make("lead-thread");
 export const agentId = AvalonAgentId.make("lead");
 export const rescueRunId = RunId.make("rescue-run");
 
-const database = AvalonPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()));
-export const layer = Avalon.layer.pipe(
-  Layer.provide(avalonSecretsTest),
-  Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ AVALON_ENABLED: true }))),
-  Layer.provideMerge(environment),
-  Layer.provideMerge(authorityLayerWithDatabase(database)),
-);
+const replyLayer = (storage: "file" | "memory") =>
+  Avalon.layer.pipe(
+    Layer.provide(avalonSecretsTest),
+    Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ AVALON_ENABLED: true }))),
+    Layer.provideMerge(environment),
+    Layer.provideMerge(
+      authorityLayerWithDatabase(
+        AvalonPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer({ storage }))),
+      ),
+    ),
+  );
+export const layer = replyLayer("memory");
+export const fileLayer = replyLayer("file");
 
 export type Fake = {
   readonly live: Queue.Queue<OrchestrationV2DomainEvent>;
@@ -282,6 +288,7 @@ export const setup = Effect.fn("test.setup")(function* (input: {
   readonly event?: (context: {
     readonly owner: PersonIdentity;
     readonly direct: AvalonChatId;
+    readonly chatId: AvalonChatId;
     readonly message: AvalonMessage | undefined;
     readonly ownerMember: AvalonMemberId;
   }) => Effect.Effect<
@@ -353,6 +360,7 @@ export const setup = Effect.fn("test.setup")(function* (input: {
       : yield* input.event({
           owner,
           direct: direct.chatId,
+          chatId,
           message,
           ownerMember: AvalonMemberId.make(
             (yield* sql<{ memberId: string }>`SELECT member_id AS "memberId"
