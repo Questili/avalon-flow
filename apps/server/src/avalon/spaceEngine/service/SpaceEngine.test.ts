@@ -2490,3 +2490,147 @@ it.effect("something said to be paid is saved with its payment, or not at all", 
     assert.include(lamp?.cells, { supplier: idOf(both, "v"), paid: 0, to_pay: 90_000 });
   }).pipe(Effect.provide(STORES.database)),
 );
+
+it.effect("adding a record in one step never lets a role edit or move someone else's", () =>
+  Effect.gen(function* () {
+    const { app } = yield* seed;
+    const store = yield* SpaceRecords.SpaceRecords;
+    const owner = { id: "rhea", owner: true, roles: [] };
+    yield* store.setRoles(orgId, { space: "clients", person: "dev", roles: ["sales"], by: "rhea" });
+    yield* store.setRoles(orgId, { space: "deals", person: "dev", roles: ["sales"], by: "rhea" });
+    yield* store.setRoles(orgId, {
+      space: "invoices",
+      person: "dev",
+      roles: ["project_lead"],
+      by: "rhea",
+    });
+    const openClient = idOf(
+      yield* act("rhea", [{ do: "add", kind: "clients", as: "c", with: { name: "Tidewell" } }]),
+      "c",
+    );
+
+    // A sales rep can add a deal for a teammate, but not edit its hidden value or mark it won.
+    const sneakyDeal = yield* act("dev", [
+      {
+        do: "add",
+        kind: "deals",
+        as: "d",
+        with: { name: "Nita deal", client: openClient, keeper: "nita" },
+      },
+      { do: "edit", id: "$d", with: { value: 500_000 } },
+    ]);
+    assert.include(sneakyDeal, { _tag: "refused", step: 1, say: "You can't do this here." });
+
+    const sneakyWin = yield* act("dev", [
+      {
+        do: "add",
+        kind: "deals",
+        as: "d",
+        with: { name: "Nita win", client: openClient, keeper: "nita" },
+      },
+      { do: "move", id: "$d", by: "win", with: { closed_on: TODAY } },
+    ]);
+    assert.include(sneakyWin, { _tag: "refused", step: 1, say: "You can't do this here." });
+
+    // Same for clients: sales adds for another keeper, but client_keeper edits only their own.
+    const sneakyClient = yield* act("dev", [
+      {
+        do: "add",
+        kind: "clients",
+        as: "c",
+        with: { name: "Other client", prospect: "yes", looks_after: "nita" },
+      },
+      { do: "edit", id: "$c", with: { notes: "Not mine" } },
+    ]);
+    assert.include(sneakyClient, { _tag: "refused", step: 1, say: "You can't do this here." });
+
+    // Their own deal can still be added, edited and won in one step.
+    const ownDeal = yield* act("dev", [
+      {
+        do: "add",
+        kind: "deals",
+        as: "d",
+        with: { name: "Dev deal", client: openClient, keeper: "dev" },
+      },
+      { do: "edit", id: "$d", with: { value: 200_000 } },
+      { do: "move", id: "$d", by: "win", with: { closed_on: TODAY } },
+    ]);
+    assert.strictEqual(ownDeal._tag, "done");
+    const ownSaved = yield* store.record(orgId, owner, idOf(ownDeal, "d"));
+    assert.include(ownSaved?.cells, { value: 200_000, stage: "won" });
+
+    // Adding a record with its parts in one step still works in every ready-made Space with parts.
+    const dealWithConcern = yield* act("dev", [
+      {
+        do: "add",
+        kind: "deals",
+        as: "d",
+        with: { name: "Shared deal", client: openClient, keeper: "nita" },
+      },
+      { do: "add", kind: "concerns", as: "c", with: { deal: "$d", about: "Timeline" } },
+    ]);
+    assert.strictEqual(dealWithConcern._tag, "done");
+
+    yield* store.setRoles(orgId, {
+      space: "clients",
+      person: "nita",
+      roles: ["sales"],
+      by: "rhea",
+    });
+    yield* store.setRoles(orgId, {
+      space: "deals",
+      person: "nita",
+      roles: ["sales_lead"],
+      by: "rhea",
+    });
+    const leadDealWithConcern = yield* act("nita", [
+      {
+        do: "add",
+        kind: "deals",
+        as: "d",
+        with: { name: "Lead deal", client: openClient, keeper: "dev", value: 120_000 },
+      },
+      { do: "add", kind: "concerns", as: "c", with: { deal: "$d", about: "Budget" } },
+    ]);
+    assert.strictEqual(leadDealWithConcern._tag, "done");
+
+    const taskWithParts = yield* act("dev", [
+      { do: "add", kind: "tasks", as: "t", with: { what: "Ship build", owner: "dev" } },
+      { do: "add", kind: "steps", as: "s", with: { task: "$t", what: "Run checks" } },
+      { do: "add", kind: "task_links", as: "m", with: { task: "$t", record: app } },
+    ]);
+    assert.strictEqual(taskWithParts._tag, "done");
+
+    const invoiceWithLine = yield* act("dev", [
+      {
+        do: "add",
+        kind: "invoices",
+        as: "inv",
+        with: { what: "Milestone 1", client: openClient, project: app },
+      },
+      {
+        do: "add",
+        kind: "lines",
+        as: "l",
+        with: { invoice: "$inv", what: "Design", qty: 1, rate: 100_000 },
+      },
+    ]);
+    assert.strictEqual(invoiceWithLine._tag, "done");
+
+    const quoteWithLine = yield* act("dev", [
+      {
+        do: "add",
+        kind: "quotes",
+        as: "q",
+        with: { what: "Phase 2", client: openClient, project: app },
+      },
+      {
+        do: "add",
+        kind: "quote_lines",
+        as: "ql",
+        with: { quote: "$q", what: "Build", qty: 2, rate: 50_000 },
+      },
+    ]);
+    assert.strictEqual(quoteWithLine._tag, "done");
+  }).pipe(Effect.scoped, Effect.provide(onDisk)),
+);
