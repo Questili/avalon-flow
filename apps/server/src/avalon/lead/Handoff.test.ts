@@ -2567,6 +2567,18 @@ it.effect(
         yield* approve;
         assert.deepStrictEqual(yield* dispatch, [{ charter: "Track deliveries." }]);
         assert.isDefined((yield* ownerCard(ctx))[0]?.state.outcome);
+        // Asked while Sam held Agents, and still open once that is taken back: No puts it away.
+        yield* updateAgent(lead, { ...request, agent: "Stock" });
+        yield* sql`DELETE FROM avalon_handovers WHERE person_id = 'sam'`;
+        const late = (yield* ownerCard(forSam)).at(-1)!;
+        assert.include(late.state.question, "Stock");
+        assert.include(yield* Effect.flip(tap(forSam, late.widgetId, "option-1")), {
+          reason: "not_allowed",
+        });
+        yield* tap(forSam, late.widgetId, "option-2");
+        assert.isDefined((yield* ownerCard(forSam)).at(-1)!.state.outcome);
+        assert.isUndefined((yield* ownerCard(ctx)).at(-1)!.state.outcome);
+        yield* give;
         const [doc] = yield* characters(orgId, chief);
         const [row] = yield* sql<{
           recordId: string;
@@ -2589,10 +2601,10 @@ it.effect(
         yield* propose("first");
         yield* propose("retry");
         const pending = yield* ownerCard(forSam);
-        assert.lengthOf(pending, 2);
-        yield* tap(forSam, pending[1]!.widgetId, "option-2");
+        assert.lengthOf(pending, 3);
+        yield* tap(forSam, pending[2]!.widgetId, "option-2");
         yield* propose("again");
-        const held = (yield* ownerCard(forSam))[2]!;
+        const held = (yield* ownerCard(forSam))[3]!;
         yield* tap(forSam, held.widgetId, "option-1");
         assert.strictEqual((yield* characters(orgId, chief))[0]!.body.trim(), "Keep it short.");
       }).pipe(Effect.provide(ctx.services)),
