@@ -191,17 +191,18 @@ export function AvalonSettingsFormDialog(props: {
           <DialogPanel>
             <div className="flex flex-col gap-4">
               {props.children}
-              {props.problem == null ? (
-                notReady === null || notReady === "" ? null : (
-                  <p className="text-xs text-muted-foreground">{notReady}</p>
-                )
-              ) : (
-                <Alert variant="error">
-                  <AlertDescription role="alert">{props.problem}</AlertDescription>
-                </Alert>
-              )}
+              {props.problem == null && notReady !== null && notReady !== "" ? (
+                <p className="text-xs text-muted-foreground">{notReady}</p>
+              ) : null}
             </div>
           </DialogPanel>
+          {props.problem == null ? null : (
+            <div className="px-6 pb-3">
+              <Alert variant="error">
+                <AlertDescription role="alert">{props.problem}</AlertDescription>
+              </Alert>
+            </div>
+          )}
           <DialogFooter>
             {props.remove === undefined ? null : <div className="sm:me-auto">{props.remove}</div>}
             {props.secondary}

@@ -34,6 +34,34 @@ export function avalonFormTyped<D extends object>(from: D, draft: D): boolean {
   );
 }
 
+const sameDraft = (a: unknown, b: unknown) =>
+  JSON.stringify(typedValue(a)) === JSON.stringify(typedValue(b));
+
+export type AvalonDraftGroup<D extends object> = keyof D | ReadonlyArray<keyof D>;
+
+/** If live stored values moved since `opened`, updates untouched fields/groups and advances `opened`. */
+export function rebaseAvalonDraft<D extends object>(
+  opened: D,
+  mine: D,
+  live: D,
+  groups: ReadonlyArray<AvalonDraftGroup<D>> = Object.keys(live) as Array<keyof D>,
+) {
+  const parts: ReadonlyArray<ReadonlyArray<keyof D>> = groups.map((g) =>
+    Array.isArray(g) ? (g as ReadonlyArray<keyof D>) : [g as keyof D],
+  );
+  if (!parts.flat().some((k) => !sameDraft(live[k], opened[k]))) return { changed: false as const };
+  const draft = { ...mine };
+  const next = { ...opened };
+  for (const group of parts) {
+    const untouched = group.every((k) => sameDraft(mine[k], opened[k]));
+    for (const k of group) {
+      if (untouched) draft[k] = live[k];
+      next[k] = live[k];
+    }
+  }
+  return { changed: true as const, draft, opened: next };
+}
+
 // Reading one client or project
 
 export type AvalonWorkReadState<A> =

@@ -106,22 +106,29 @@ export function avalonBrandInput(
 ):
   | { readonly ok: true; readonly input: AvalonCompanyProfileSetInput | null }
   | { readonly ok: false; readonly problems: Partial<Record<AvalonBrandField, string>> } {
-  const primaryColor = avalonHexColor(draft.primaryColor);
-  const secondaryColor = avalonHexColor(draft.secondaryColor);
-  const footer = draft.footer.trim().replace(/\s+/g, " ");
+  const current = avalonBrandDraftOf(profile.brand);
+  const primaryColor =
+    draft.primaryColor === current.primaryColor
+      ? profile.brand.primaryColor
+      : avalonHexColor(draft.primaryColor);
+  const secondaryColor =
+    draft.secondaryColor === current.secondaryColor
+      ? profile.brand.secondaryColor
+      : avalonHexColor(draft.secondaryColor);
+  const footer =
+    draft.footer === current.footer
+      ? profile.brand.footer
+      : draft.footer.trim().replace(/\s+/g, " ") || null;
   const problems: Partial<Record<AvalonBrandField, string>> = {
     ...(primaryColor === undefined ? { primaryColor: AVALON_BRAND.badColor } : {}),
     ...(secondaryColor === undefined ? { secondaryColor: AVALON_BRAND.badColor } : {}),
-    ...(footer.length > 300 ? { footer: "Keep the footer to 300 characters." } : {}),
+    ...(draft.footer !== current.footer && (footer?.length ?? 0) > 300
+      ? { footer: "Keep the footer to 300 characters." }
+      : {}),
   };
   if (primaryColor === undefined || secondaryColor === undefined || problems.footer !== undefined)
     return { ok: false, problems };
-  const next: AvalonCompanyBrand = {
-    primaryColor,
-    secondaryColor,
-    font: draft.font,
-    footer: footer === "" ? null : footer,
-  };
+  const next: AvalonCompanyBrand = { primaryColor, secondaryColor, font: draft.font, footer };
   const brand = Object.fromEntries(
     (Object.keys(next) as Array<keyof AvalonCompanyBrand>)
       .filter((key) => next[key] !== profile.brand[key])

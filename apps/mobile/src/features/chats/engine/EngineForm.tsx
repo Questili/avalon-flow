@@ -161,7 +161,7 @@ export function EngineForm(props: EngineFormProps) {
     row === undefined || acts.over === null
       ? row
       : { ...row, rev: acts.over.rev, cells: { ...row.cells, ...acts.over.cells } };
-  const sent = avalonFormCommand(doable, draft, seen, typing);
+  const sent = avalonFormCommand(doable, draft, seen, { ...typing, typed });
   const waits = country === null ? null : avalonFormAmount(doable, draft);
   /** Only somebody else can say what the amount is in, and the form says so under it. */
   const stuck = waits !== null && country?.choose === null;

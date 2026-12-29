@@ -14,7 +14,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonCompanyProfile";
 import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
 import { avalonNow } from "@t3tools/client-runtime/avalon/avalonNow";
-import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
+import { avalonFormTyped, rebaseAvalonDraft } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import type { AvalonCompanyProfile } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { useState, type ComponentType } from "react";
@@ -34,18 +34,14 @@ import {
   useAvalonAskBeforeDiscard,
 } from "./components/AvalonWorkPieces";
 import { avalonClient } from "./state/avalonClient";
-import {
-  avalonSaveBaselineWithRev,
-  useAvalonFormLatch,
-  useAvalonFormLatest,
-} from "./state/avalonFormLatch";
+import { useAvalonFormLatch, useAvalonFormLatest } from "./state/avalonFormLatch";
 import { avalonHostConnected, useAvalonGate, useAvalonHostAt } from "./state/useAvalonHost";
 import { useAvalonCompanyProfile } from "./state/useAvalonMoney";
 import type { AvalonWorkTarget } from "./state/useAvalonWork";
 
 type Editing = AvalonWorkTarget & {
   readonly profile: AvalonCompanyProfile;
-  readonly latestRev: number;
+  readonly latestProfile: AvalonCompanyProfile;
   readonly refresh: () => void;
 };
 
@@ -74,7 +70,7 @@ export function AvalonCompanyEditing(
         environmentId={environmentId}
         orgId={orgId}
         profile={latched}
-        latestRev={latest?.rev ?? latched.rev}
+        latestProfile={latest ?? latched}
         refresh={refresh}
       />
     );
@@ -127,7 +123,7 @@ function CompanyForm(props: Editing) {
   const { environmentId, orgId, profile } = props;
   const set = useAtomCommand(avalonClient.companyProfileSet, { reportFailure: false });
   const [now] = useState(avalonNow);
-  const [opened] = useState(() => avalonCompanyDraftOf(profile));
+  const [opened, setOpened] = useState(() => avalonCompanyDraftOf(profile));
   const [draft, setDraft] = useState(opened);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -141,8 +137,18 @@ function CompanyForm(props: Editing) {
     setProblem(null);
   };
   const save = async () => {
-    const baseline = avalonSaveBaselineWithRev(profile, { rev: props.latestRev });
-    const checked = avalonCompanyInput(orgId, baseline, draft);
+    if (!dirty) {
+      leave();
+      return navigation.goBack();
+    }
+    const moved = rebaseAvalonDraft(opened, draft, avalonCompanyDraftOf(props.latestProfile));
+    if (moved.changed) {
+      setOpened(moved.opened);
+      setDraft(moved.draft);
+      setAll(true);
+      return setProblem(AVALON_COMPANY.changed);
+    }
+    const checked = avalonCompanyInput(orgId, props.latestProfile, draft);
     setProblem(checked.ok ? null : Object.values(checked.problems).join("\n"));
     if (!checked.ok) {
       const { problems } = checked;

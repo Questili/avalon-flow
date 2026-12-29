@@ -302,4 +302,43 @@ describe("Settings → Standing rules", () => {
     await using _screen = await render(rulesPage());
     await expect.element(page.getByText(/^Changed .+ by you$/)).toBeVisible();
   });
+
+  it("closes an open rule field on Cmd/Ctrl+S and Use current rules, and keeps its opened revision", async () => {
+    setup();
+    await using _screen = await render(rulesPage());
+    // Case 1: Cmd/Ctrl+S closes the open rule field so Escape cannot put old rules back.
+    await userEvent.click(page.getByRole("button", { name: AVALON_RULES_COPY.edit(EUROS) }));
+    await userEvent.fill(ruleField().element(), "Invented rule: quote in yen.");
+    ruleField()
+      .element()
+      .dispatchEvent(
+        new KeyboardEvent("keydown", { key: "s", metaKey: true, ctrlKey: true, bubbles: true }),
+      );
+    await expect.element(page.getByText(AVALON_RULES_COPY.saved)).toBeVisible();
+    await expect.element(ruleField()).not.toBeInTheDocument();
+
+    // Case 2: Opening a row, then receiving a background update before typing, keeps the opened revision.
+    setup();
+    await userEvent.click(page.getByRole("button", { name: AVALON_RULES_COPY.edit(EUROS) }));
+    host.rules = THEIRS;
+    host.show();
+    await userEvent.fill(ruleField().element(), "Invented rule: edited over old read.");
+    await userEvent.click(saveButton());
+    await vi.waitFor(() => expect(host.saves).toHaveLength(1));
+    expect(host.saves[0]?.revision).toBe(OPENED.revision);
+
+    // Case 3: Opening a row after a stale save and taking current rules closes the open field.
+    setup();
+    await editRule(EUROS, "Invented rule: mine.");
+    host.changedTo = THEIRS;
+    await userEvent.click(saveButton());
+    await expect.element(page.getByText(AVALON_RULES_COPY.stale.title)).toBeVisible();
+    await userEvent.click(
+      page.getByRole("button", { name: AVALON_RULES_COPY.edit("Invented rule: mine.") }),
+    );
+    await expect.element(ruleField()).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: AVALON_RULES_COPY.stale.discard }));
+    await userEvent.click(page.getByRole("button", { name: "Discard" }));
+    await expect.element(ruleField()).not.toBeInTheDocument();
+  });
 });

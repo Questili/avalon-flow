@@ -91,7 +91,7 @@ vi.mock(import("./AvalonComposerAttachments"), async (importOriginal) => ({
     blockReason: null,
     canAttach: false,
     add: async () => false,
-    settle: async () => ({ _tag: "ready", attachments: [], images: [] }),
+    settle: async () => ({ _tag: "ready", attachments: [], images: [], taken: [] }),
     clear: () => {},
   })) as never,
 }));

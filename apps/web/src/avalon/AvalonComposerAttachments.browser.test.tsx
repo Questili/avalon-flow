@@ -26,6 +26,7 @@ import { avalonLocalPreviews } from "./avalonOutbox";
 const uploads = vi.hoisted(() => ({
   started: [] as Array<{ readonly id: string; readonly file: File }>,
   released: [] as Array<string>,
+  gate: null as Promise<void> | null,
 }));
 
 vi.mock(import("../lib/attachmentUploadQueue"), async (importOriginal) => ({
@@ -36,7 +37,9 @@ vi.mock(import("../lib/attachmentUploadQueue"), async (importOriginal) => ({
   releaseAttachmentUpload: (id: string) => {
     uploads.released.push(id);
   },
-  awaitAttachmentUploads: async () => {},
+  awaitAttachmentUploads: async () => {
+    await uploads.gate;
+  },
   // Every started upload is ready under its own id; a byte-less marker would be sent as one.
   getUploadedAttachments: ((input: {
     readonly images: ReadonlyArray<{
@@ -82,6 +85,7 @@ const environmentId = EnvironmentId.make("env-1");
 function setup(draftKey: string) {
   uploads.started.length = 0;
   uploads.released.length = 0;
+  uploads.gate = null;
   useComposerDraftStore.getState().clearComposerContent(avalonAttachmentTarget(draftKey));
 }
 
@@ -537,6 +541,55 @@ describe("a file sent here from Files", () => {
     // Handed over once: the box doesn't take it again, and its words are untouched.
     expect(appAtomRegistry.get(avalonIncomingFilesAtom(draftKey))).toEqual([]);
     expect(appAtomRegistry.get(avalonDraftAtom(draftKey))).toBe("");
+    setup(draftKey);
+  });
+});
+
+describe("words and files added while a message is sending", () => {
+  it("keeps later text and attachments when clearing the sent files, and drops the draft once empty", async () => {
+    const draftKey = "send-while-uploading";
+    setup(draftKey);
+    const target = avalonAttachmentTarget(draftKey);
+    let hook: ReturnType<typeof useAvalonComposerAttachments> | undefined;
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <Composer draftKey={draftKey} attach={(_add, state) => (hook = state)} />
+      </AppAtomRegistryProvider>,
+      { router: false }, // the strip renders no links
+    );
+    const first = await picture("first.png", "#37a");
+    expect(await hook?.add([first])).toBe(true);
+    let releaseUpload: (() => void) | undefined;
+    uploads.gate = new Promise<void>((resolve) => {
+      releaseUpload = resolve;
+    });
+    const settling = hook?.settle();
+
+    // While the first photo uploads, the person types the next message and attaches another file.
+    appAtomRegistry.set(avalonDraftAtom(draftKey), "and one more thing");
+    const later = new File(["%PDF"], "later.pdf", { type: "application/pdf" });
+    expect(await hook?.add([later])).toBe(true);
+
+    releaseUpload?.();
+    const settled = await settling;
+    expect(settled?._tag).toBe("ready");
+    if (settled?._tag !== "ready") return;
+    hook?.clear(settled.taken);
+
+    expect(appAtomRegistry.get(avalonDraftAtom(draftKey))).toBe("and one more thing");
+    const remaining = useComposerDraftStore.getState().getComposerDraft(target);
+    expect(remaining?.images).toEqual([]);
+    expect(remaining?.files.map((file) => file.name)).toEqual(["later.pdf"]);
+    expect(uploads.released).toEqual([]);
+
+    // Once the rest is sent, the draft disappears from storage.
+    appAtomRegistry.set(avalonDraftAtom(draftKey), "");
+    uploads.gate = null;
+    const nextSettled = await hook?.settle();
+    expect(nextSettled?._tag).toBe("ready");
+    if (nextSettled?._tag !== "ready") return;
+    hook?.clear(nextSettled.taken);
+    expect(useComposerDraftStore.getState().getComposerDraft(target)).toBeNull();
     setup(draftKey);
   });
 });

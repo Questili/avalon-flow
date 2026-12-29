@@ -41,6 +41,7 @@ import {
 } from "../../components/ui/sheet";
 import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
 import { ACTION_ICONS } from "../avalonActionIcons";
+import { useAvalonFormDiscard, useAvalonLeaveGuard } from "../AvalonFormDiscard";
 import { useAvalonOwnerLevel } from "../useAvalonOwnerLevel";
 import { EngineAdjust } from "./EngineAdjust";
 import type { EngineManagePartProps, EngineTotalsChoice } from "./engineHost";
@@ -94,7 +95,28 @@ export function EngineManageMenu(
   const openChange = useOpenEngineChange(props.target);
   const [part, setPart] = useState<Part>("people");
   const [open, setOpen] = useState(false);
-  const managing = { ...props, space: managed, onLeaveManage: () => setOpen(false) };
+  const [typed, setTyped] = useState(false);
+  const pending = useRef<(() => void) | null>(null);
+  const discard = useAvalonFormDiscard(typed, () => {
+    setTyped(false);
+    const go = pending.current;
+    pending.current = null;
+    go?.();
+  });
+  const guard = useAvalonLeaveGuard(open && typed, () => setTyped(false));
+  const leave = (go: () => void) => {
+    if (!typed) return go();
+    pending.current = go;
+    discard.close();
+  };
+  const managing = {
+    ...props,
+    space: managed,
+    onLeaveManage: () => {
+      setTyped(false);
+      setOpen(false);
+    },
+  };
   const reviews = owner ? (props.reviews ?? []) : [];
   const trigger = useRef<HTMLButtonElement>(null);
   const show = (next: Part) => {
@@ -200,7 +222,10 @@ export function EngineManageMenu(
         trigger={trigger}
       />
       {owner ? (
-        <Sheet open={open} onOpenChange={setOpen}>
+        <Sheet
+          open={open}
+          onOpenChange={(next) => (next ? setOpen(true) : leave(() => setOpen(false)))}
+        >
           <SheetPopup side="right" finalFocus={trigger} className="max-w-xl">
             <SheetHeader>
               <SheetTitle className="me-8 wrap-anywhere">{gt`Manage ${managed.name}`}</SheetTitle>
@@ -217,7 +242,7 @@ export function EngineManageMenu(
                   size="sm"
                   variant="ghost-muted"
                   className="self-start"
-                  onClick={() => setInner(null)}
+                  onClick={() => leave(() => setInner(null))}
                 >
                   <ChevronLeftIcon className="rtl:-scale-x-100" />
                   {space.name}
@@ -231,7 +256,7 @@ export function EngineManageMenu(
                   value={[part]}
                   onValueChange={(values) => {
                     const next = PARTS.find((one) => one === values[0]);
-                    if (next !== undefined) setPart(next);
+                    if (next !== undefined && next !== part) leave(() => setPart(next));
                   }}
                 >
                   {PARTS.map((one) => (
@@ -254,12 +279,14 @@ export function EngineManageMenu(
                 <EngineManagePeople
                   {...managing}
                   inside={managed === space ? inside : []}
-                  onInside={setInner}
+                  onInside={(next) => leave(() => setInner(next))}
                 />
               ) : part === "settings" ? (
                 <EngineAdjust
                   {...managing}
+                  onTyped={setTyped}
                   onReview={(made) => {
+                    setTyped(false);
                     setOpen(false);
                     openChange(managed.space, made);
                   }}
@@ -268,8 +295,13 @@ export function EngineManageMenu(
                 <EngineManageAutomations {...managing} />
               ) : part === "mail" ? (
                 <>
-                  {managed === space && gathers ? null : <EngineManageMail {...managing} />}
-                  <ManageInside inside={managed === space ? inside : []} onInside={setInner} />
+                  {managed === space && gathers ? null : (
+                    <EngineManageMail {...managing} onTyped={setTyped} />
+                  )}
+                  <ManageInside
+                    inside={managed === space ? inside : []}
+                    onInside={(next) => leave(() => setInner(next))}
+                  />
                 </>
               ) : part === "versions" ? (
                 <EngineManageVersions {...managing} pageSpace={space.space} />
@@ -280,6 +312,8 @@ export function EngineManageMenu(
           </SheetPopup>
         </Sheet>
       ) : null}
+      {discard.ask}
+      {guard}
     </>
   );
 }
