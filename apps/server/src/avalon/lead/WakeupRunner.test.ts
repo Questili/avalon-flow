@@ -3706,60 +3706,91 @@ describe("WakeupRunner", () => {
     }).pipe(provideDeterministicTestRuntime),
   );
 
-  it.effect("interrupts mid-wake-up without counting an attempt and admits the next claim", () =>
-    Effect.gen(function* () {
-      const entered = yield* Deferred.make<void>();
-      // What the agent staged before the server stopped lands; it is never dropped.
-      const memory: Array<string> = [];
-      let staged = true;
-      const writer = Layer.mock(Writer.MemoryWriter)({
-        appendJournal: () => Effect.void,
-        staged: () => Effect.sync(() => staged),
-        commitWakeup: (_org, _wakeup, outcome) =>
-          Effect.sync(() => {
-            staged = false;
-            memory.push(`commit ${outcome}`);
-            return { commit: "landed" };
-          }),
-        discard: () => Effect.sync(() => void memory.push("discard")),
-      });
-      yield* Effect.gen(function* () {
-        yield* seed;
-        const queue = yield* AvalonEventQueue.AvalonEventQueue;
-        const runner = yield* WakeupRunner.WakeupRunner;
-        const sql = yield* SqlClient.SqlClient;
-        yield* queue.enqueue(event("interrupt"));
-        const fiber = yield* run();
-        yield* Deferred.await(entered);
-        yield* Fiber.interrupt(fiber);
-        assert.deepStrictEqual(
-          yield* sql`SELECT status, memory_commit FROM avalon_wakeups ORDER BY wakeup_id`,
-          [{ status: "interrupted", memory_commit: "landed" }],
+  it.effect.each(["interrupt", "reconcile"] as const)(
+    "saves staged memory on %s during a running turn",
+    (order) =>
+      Effect.gen(function* () {
+        const holdRunning = yield* Deferred.make<void>();
+        // What the agent staged before the server stopped lands; it is never dropped.
+        const memory: Array<string> = [];
+        let staged = true;
+        const writer = Layer.mock(Writer.MemoryWriter)({
+          appendJournal: () => Effect.void,
+          staged: () => Effect.sync(() => staged),
+          commitWakeup: (_org, _wakeup, outcome) =>
+            Effect.sync(() => {
+              staged = false;
+              memory.push(`commit ${outcome}`);
+              return { commit: "landed" };
+            }),
+          discard: () =>
+            Effect.sync(() => {
+              staged = false;
+              memory.push("discard");
+            }),
+        });
+        yield* Effect.gen(function* () {
+          yield* seed;
+          const queue = yield* AvalonEventQueue.AvalonEventQueue;
+          const runner = yield* WakeupRunner.WakeupRunner;
+          const sql = yield* SqlClient.SqlClient;
+          yield* queue.enqueue(event("interrupt"));
+          const threads = yield* ThreadManagement.ThreadManagementService;
+          const running = yield* threads.streamDomainEvents.pipe(
+            Stream.filter(
+              (event) =>
+                event.type === "provider-turn.updated" && event.payload.status === "running",
+            ),
+            Stream.take(1),
+            Stream.runDrain,
+            Effect.forkScoped,
+          );
+          const fiber = yield* run();
+          yield* Fiber.join(running);
+          if (order === "reconcile") {
+            const runtime = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
+            yield* runtime.prepareForShutdown;
+            yield* runtime.reconcile("shutdown");
+            yield* Fiber.join(fiber);
+            assert.deepStrictEqual(memory, ["commit completed", "discard"]);
+            assert.deepStrictEqual(yield* sql`SELECT memory_commit FROM avalon_wakeups`, [
+              { memory_commit: "landed" },
+            ]);
+            return;
+          }
+          yield* Fiber.interrupt(fiber);
+          assert.deepStrictEqual(
+            yield* sql`SELECT status, memory_commit FROM avalon_wakeups ORDER BY wakeup_id`,
+            [{ status: "interrupted", memory_commit: "landed" }],
+          );
+          assert.deepStrictEqual(memory, ["commit completed", "discard"]);
+          assert.deepStrictEqual(yield* sql`SELECT state, attempts FROM avalon_events`, [
+            { state: "queued", attempts: 0 },
+          ]);
+          yield* queue.enqueue(event("next"));
+          yield* TestClock.adjust("20 seconds");
+          const events = yield* Effect.scoped(
+            queue.claim({ orgId, agentId, wakeupId: AvalonWakeupId.make("next"), model: "test" }),
+          );
+          assert.deepStrictEqual(
+            events.map((item) => item.eventId),
+            [event("interrupt").eventId, event("next").eventId],
+          );
+          yield* queue.finish({
+            orgId,
+            wakeupId: AvalonWakeupId.make("next"),
+            status: "completed",
+          });
+          assert.isDefined(runner);
+        }).pipe(
+          Effect.provide(
+            harness({
+              writer,
+              holdRunning,
+            }),
+          ),
         );
-        assert.deepStrictEqual(memory, ["commit completed", "discard"]);
-        assert.deepStrictEqual(yield* sql`SELECT state, attempts FROM avalon_events`, [
-          { state: "queued", attempts: 0 },
-        ]);
-        yield* queue.enqueue(event("next"));
-        yield* TestClock.adjust("20 seconds");
-        const events = yield* Effect.scoped(
-          queue.claim({ orgId, agentId, wakeupId: AvalonWakeupId.make("next"), model: "test" }),
-        );
-        assert.deepStrictEqual(
-          events.map((item) => item.eventId),
-          [event("interrupt").eventId, event("next").eventId],
-        );
-        yield* queue.finish({ orgId, wakeupId: AvalonWakeupId.make("next"), status: "completed" });
-        assert.isDefined(runner);
-      }).pipe(
-        Effect.provide(
-          harness({
-            writer,
-            prepare: () => Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never)),
-          }),
-        ),
-      );
-    }).pipe(provideDeterministicTestRuntime),
+      }).pipe(provideDeterministicTestRuntime),
   );
 
   it.effect.each([

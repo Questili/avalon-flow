@@ -1186,6 +1186,15 @@ describe("a chat the main view covers", () => {
       line.element().compareDocumentPosition(quote) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     await vi.waitFor(() => expect(host.reads).toEqual([{ seq: 2, covered: false }]));
+    // Another device marked the same message unread while this chat was covered.
+    await view.rerender(covered(true));
+    await view.rerender(covered(false));
+    await vi.waitFor(() =>
+      expect(host.reads).toEqual([
+        { seq: 2, covered: false },
+        { seq: 2, covered: false },
+      ]),
+    );
   });
 });
 

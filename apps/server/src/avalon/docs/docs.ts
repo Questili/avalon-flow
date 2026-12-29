@@ -61,6 +61,7 @@ import {
 import { SensitiveRefusal } from "../work/sensitiveReads.ts";
 import { CodingAgentCall } from "../work/keyCall.ts";
 import {
+  docFileGone,
   docKeyedAs,
   docMoneyDocsOf,
   docOwnerOnlyNow,
@@ -1293,6 +1294,37 @@ export const savedFile = Effect.fn("AvalonDocs.savedFile")(function* (
   return yield* retried(orgId, made.recordId, originKey);
 });
 
+/** A new build leaves trashed files and their readers behind. Printed pages use numbered origins from zero. */
+export const fileOrigin = Effect.fn("AvalonDocs.fileOrigin")(function* (
+  orgId: AvalonOrgId,
+  page: string,
+  printFor?: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const family = printFor ?? "remade";
+  const rows = yield* sql<{
+    origin: string;
+    gone: number;
+    version: number;
+    key: string;
+    says: string;
+  }>`SELECT r.origin_key AS origin, (r.state = 'dropped' OR ${docFileGone(sql)}) AS gone,
+      v.version, v.origin_key AS key, json_extract(v.file_json, '$.inputsHash') AS says
+    FROM avalon_docs r JOIN avalon_doc_versions v ON v.org_id = r.org_id AND v.record_id = r.record_id
+    WHERE r.org_id = ${orgId} AND (
+      r.origin_key = ${printFor === undefined ? page : null} OR
+      (r.origin_key >= ${`${family}:`} AND r.origin_key < ${`${family};`}
+        AND substr(r.origin_key, -length(${page})) = ${page}))
+      AND v.version = (SELECT MAX(l.version) FROM avalon_doc_versions l
+        WHERE l.org_id = r.org_id AND l.record_id = r.record_id)`;
+  const made = new Map(rows.map((row) => [row.origin, row]));
+  const originOf = (n: number) =>
+    n === 0 && printFor === undefined ? page : `${family}:${n}:${page}`;
+  const all = Array.from({ length: made.size + 1 }, (_, n) => originOf(n));
+  const origin = all.find((one) => made.get(one)?.gone !== 1)!;
+  return { origin, last: made.get(origin) };
+});
+
 /**
  * A generated file as the next version of the doc `docOrigin` names, made with it on first use.
  * `originKey` is the build's own, so collecting the same build again changes nothing.
@@ -1315,15 +1347,16 @@ export const fileVersion = Effect.fn("AvalonDocs.fileVersion")(function* (
 ) {
   return yield* transaction(
     Effect.gen(function* () {
+      const again = yield* savedFile(orgId, input.originKey);
+      const originKey = again?.row.originKey ?? (yield* fileOrigin(orgId, input.docOrigin)).origin;
       const { row, created } = yield* createDoc(orgId, writer, {
-        originKey: input.docOrigin,
+        originKey,
         title: input.title,
         owner: input.owner,
         ...(input.partyId === undefined ? {} : { partyId: input.partyId }),
         ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
         ...(input.sensitive ? { sensitive: true } : {}),
       });
-      const again = yield* retried(orgId, row.recordId, input.originKey);
       if (again !== undefined) return again;
       const now = yield* Clock.currentTimeMillis;
       const current = created ? undefined : yield* versionOf(orgId, row.recordId);

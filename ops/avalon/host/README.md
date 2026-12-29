@@ -296,7 +296,14 @@ Before deploying, run the release check on this Mac: [Releasing Avalon Flow](../
 
 The update that first brings Spaces also moves the company's lists: [rehearse it, then agree to it](../../../docs/operations/avalon-release.md#the-release-that-moves-the-lists-into-spaces). To undo that one, run `update.sh --undo-move`, not the steps below.
 
-To roll back: `ln -sfn ~/avalon-builds/<previous-sha> ~/avalon-current.new && mv -T ~/avalon-current.new ~/avalon-current && systemctl --user restart avalon-server`. Use the absolute path `update.sh` printed, with no trailing slash. If the build you leave had migrated the database, stop the server first and copy the newest `~/avalon-update-backups/statev2-*.sqlite` over `~/.t3/userdata/statev2.sqlite`, after moving that file and its `-wal` and `-shm` aside. If the Node version changed, re-run `sudo /root/avalon-ops/ops/avalon/host/setup.sh`, which rewrites `AVALON_NODE_VERSION` from `~/avalon-current`.
+### If an update goes back
+
+**The new build can take messages and edits before it passes its checks.** If the updater restores the old database, those writes are missing from the app. Anything already sent outside it, such as an email, is still sent. Do not retry sends or run another update yet.
+
+1. As the host user, note both builds and the exact backup and failed database paths printed by the updater. Keep people off the host. In one Bash shell, source the same `update.sh`, then run `user_bus && acquire_state_lock && stop_server rollback && stop_litestream_if_active`. Stop on any failure. Keep this shell open to hold the lock.
+2. Make private copies outside the cleanup folders of both databases, their `-wal` and `-shm` files if present, the update backup, settings, attachments, build details and server environment. Hourly cleanup can remove older failed databases. Compare **copies** with each build's matching schema. Account for writes on both sides of the rollback, including sends and payments. Agree with the owner which state to use and how to recover missing work.
+3. Prefer fixing forward. Never switch the link alone or copy the newest SQLite file over the live one. For a manual rewind, get explicit approval for the exact snapshot and any work it omits. Use the [restore runbook](restore.md) with a matching full backup and `--no-start`, not an update's SQLite file. Release the lock only when ready to hand over to the restore script, which takes its own lock. Keep services stopped until the build, both migration heads, settings, units, Node version and `AVALON_BUILD_COMMIT` match. If anything is missing, stop and recover it first.
+4. Start `avalon-server`, then restart Litestream if it was running. Run `health.sh`, check the reported commit and migrations, and verify the last messages and edits with the owner before reopening access. Close the recovery shell.
 
 ### A host from before the rename
 

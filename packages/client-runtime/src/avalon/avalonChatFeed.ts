@@ -1319,8 +1319,7 @@ export function avalonOwnReadSeq(
   viewerMemberId: string | null,
 ): number | null {
   if (state.readSeq === null) return null;
-  const moved = viewerMemberId === null ? 0 : (state.reads[viewerMemberId] ?? 0);
-  return Math.max(state.readSeq, moved);
+  return viewerMemberId === null ? state.readSeq : (state.reads[viewerMemberId] ?? state.readSeq);
 }
 
 /** The mark the "New" line was placed from, and the latest seq held then: later arrivals fall below it. */
@@ -1368,19 +1367,16 @@ export const latestAvalonSeq = (messages: ReadonlyArray<AvalonMessage>) =>
   messages[messages.length - 1]?.seq ?? 0;
 
 /**
- * The seq to mark read, or null. Only while the reader sees the end, past the last seq marked or
- * already tried, and while the inbox counts anything unread (`null` while the inbox hasn't loaded).
+ * Mark the latest visible end once per visit unless the inbox knows there's nothing unread.
  * A refused seq stays tried until the caller rearms it, so a failing host isn't asked on every render.
  */
 export function avalonSeqToMarkRead(input: {
   readonly seesEnd: boolean;
   readonly latestSeq: number;
-  readonly markedSeq: number;
   readonly attemptedSeq: number;
   readonly unread: number | null;
 }): number | null {
-  const sent = Math.max(input.markedSeq, input.attemptedSeq);
-  if (!input.seesEnd || input.latestSeq <= sent || input.unread === 0) return null;
+  if (!input.seesEnd || input.latestSeq <= input.attemptedSeq || input.unread === 0) return null;
   return input.latestSeq;
 }
 
@@ -1388,7 +1384,7 @@ export function avalonSeqToMarkRead(input: {
 export const avalonUnreadToMark = (summary: { readonly unread: number } | undefined) =>
   summary === undefined ? null : summary.unread;
 
-/** Whether a refused mark may be retried: the reader came back online, back to the chat, or back to its end. */
+/** Even a successful mark may have been undone elsewhere: the reader came back online, back to the chat, or back to its end. */
 export const avalonMarkReadRearms = (
   was: { readonly connected: boolean; readonly focused: boolean; readonly seesEnd?: boolean },
   now: { readonly connected: boolean; readonly focused: boolean; readonly seesEnd?: boolean },

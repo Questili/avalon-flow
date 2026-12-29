@@ -430,7 +430,6 @@ describe("avalonChatFeedView", () => {
       avalonSeqToMarkRead({
         seesEnd: true,
         latestSeq: view.latestSeq,
-        markedSeq: priorSeq,
         attemptedSeq: priorSeq,
         unread: 2,
       });

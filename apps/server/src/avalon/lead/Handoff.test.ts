@@ -594,6 +594,34 @@ it.effect(
     ),
 );
 
+it.effect("when a hand-off ends without an answer the asking chat hears once", () =>
+  run(({ ctx, handoff }) =>
+    Effect.gen(function* () {
+      const { sql, orgId, chiefChat } = ctx;
+      yield* handoff.handOff(scopeFor(chief), {
+        to: "Tech lead",
+        request: "Check the receipts.",
+        sourceEventId: "ask-event",
+        wantsAnswer: true,
+      });
+      const wakeupId = AvalonWakeupId.make("tech-wake");
+      yield* sql`UPDATE avalon_events SET state = 'claimed', wakeup_id = ${wakeupId}
+        WHERE org_id = ${orgId} AND agent_id = ${tech} AND dedupe_key LIKE 'handoff:%'`;
+      yield* Context.get(ctx.services, AvalonEventQueue).finish({
+        orgId,
+        wakeupId,
+        status: "completed",
+      });
+      const done = { orgId, agentId: tech, wakeupId };
+      yield* handoff.reportBack(done);
+      yield* handoff.reportBack(done);
+      assert.deepStrictEqual(yield* systemRows(sql, orgId, chiefChat), [
+        { body: "No answer came back from the agent." },
+      ]);
+    }),
+  ),
+);
+
 it.effect("an answer nobody asked for is not copied into the first agent's chat", () =>
   run(({ ctx, handoff }) =>
     Effect.gen(function* () {
@@ -618,14 +646,24 @@ it.effect("an answer nobody asked for is not copied into the first agent's chat"
         yield* sql`UPDATE avalon_events SET wakeup_id = 'tech-wake', state = 'claimed'
         WHERE org_id = ${orgId} AND agent_id = ${tech} AND dedupe_key LIKE 'handoff:%'`;
         const answerId = `receipt-answer-${wantsAnswer}`;
-        yield* sql`UPDATE avalon_chats SET last_seq = last_seq + 1 WHERE org_id = ${orgId} AND chat_id = ${techChat}`;
-        yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind,
+        for (const [id, body, client] of [
+          [`${answerId}-one`, "I checked both.", null],
+          [
+            `${answerId}-update`,
+            "Checking now.",
+            `send:${STORED_ID.update}progress-${wantsAnswer}`,
+          ],
+          [answerId, reply, null],
+        ] as const) {
+          yield* sql`UPDATE avalon_chats SET last_seq = last_seq + 1 WHERE org_id = ${orgId} AND chat_id = ${techChat}`;
+          yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind,
           author_agent_id, author_owner_person_id, author_thread_id, author_member_id,
-          author_role, kind, body, mentions_json, status, created_at, posting_wakeup_id)
-        SELECT ${answerId}, c.org_id, c.chat_id, c.last_seq, 'agent', ${tech}, ${owner.personId},
-          'tech-thread', m.member_id, 'member', 'text', ${reply}, '[]', 'posted', ${at}, 'tech-wake'
+          author_role, kind, body, mentions_json, status, created_at, posting_wakeup_id, client_message_id)
+        SELECT ${id}, c.org_id, c.chat_id, c.last_seq, 'agent', ${tech}, ${owner.personId},
+          'tech-thread', m.member_id, 'member', 'text', ${body}, '[]', 'posted', ${at}, 'tech-wake', ${client}
         FROM avalon_chats c JOIN avalon_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
         WHERE c.org_id = ${orgId} AND c.chat_id = ${techChat} AND m.agent_id = ${tech}`;
+        }
         const before = yield* personHistory(ctx, chiefChat);
         const stored = () =>
           sql`SELECT message_id FROM avalon_messages WHERE org_id = ${orgId} AND chat_id = ${chiefChat} ORDER BY seq`;
@@ -644,7 +682,7 @@ it.effect("an answer nobody asked for is not copied into the first agent's chat"
         );
         assert.deepStrictEqual(
           yield* systemRows(sql, orgId, chiefChat),
-          wantsAnswer ? [{ body: reply }] : [],
+          wantsAnswer ? [{ body: `I checked both.\n\n${reply}` }] : [],
         );
         const woke = yield* sql<{
           messageId: string;
@@ -661,7 +699,7 @@ it.effect("an answer nobody asked for is not copied into the first agent's chat"
 
 // The host's chats, 10 Nov 2026: asked "Check my repos", the Chief of staff could only tell the
 // owner what it wasn't set up for. The front door passes the request to the lead who owns it.
-it.effect.each([true, false, "legacy"] as const)(
+it.effect.each([true, false, "legacy", "long"] as const)(
   "a lead passes the owner's request once and wakes the asker only when needed (%s)",
   (wantsAnswer) =>
     run(({ ctx, handoff }) =>
@@ -764,7 +802,7 @@ it.effect.each([true, false, "legacy"] as const)(
             author_role, kind, body, mentions_json, status, created_at, posting_wakeup_id)
           SELECT 'tech-answer', ${orgId}, ${ctx.techChat}, last_seq, 'agent', ${tech},
             ${ctx.owner.personId}, 'tech-thread', ${member!.id}, 'member', 'text',
-            'A flaky e2e test on main; I reran it and it passes.', '[]', 'posted', ${at}, 'tech-wake'
+            ${wantsAnswer === "long" ? "x".repeat(8200) : "A flaky e2e test on main; I reran it and it passes."}, '[]', 'posted', ${at}, 'tech-wake'
           FROM avalon_chats WHERE org_id = ${orgId} AND chat_id = ${ctx.techChat}`;
         if (wantsAnswer === "legacy")
           yield* sql`UPDATE avalon_handoffs SET wants_answer = NULL WHERE org_id = ${orgId}`;
@@ -774,6 +812,8 @@ it.effect.each([true, false, "legacy"] as const)(
         const back = yield* sql<{ body: string; relay: string; silent: number }>`SELECT body,
             relay_json AS relay, silent FROM avalon_messages
           WHERE org_id = ${orgId} AND chat_id = ${ctx.chiefChat} AND relay_json IS NOT NULL`;
+        const suffix =
+          "… See the full answer in your chat with Tech lead.\n\nAnswer on the card in your chat with Tech lead.";
         assert.deepStrictEqual(
           back,
           wantsAnswer === false
@@ -781,9 +821,11 @@ it.effect.each([true, false, "legacy"] as const)(
             : [
                 {
                   body:
-                    wantsAnswer === true
-                      ? "A flaky e2e test on main; I reran it and it passes.\n\nAnswer on the card in your chat with Tech lead."
-                      : "A flaky e2e test on main; I reran it and it passes.",
+                    wantsAnswer === "long"
+                      ? "x".repeat(8000 - suffix.length) + suffix
+                      : wantsAnswer === true
+                        ? "A flaky e2e test on main; I reran it and it passes.\n\nAnswer on the card in your chat with Tech lead."
+                        : "A flaky e2e test on main; I reran it and it passes.",
                   relay: JSON.stringify({ kind: "reply_from", agentId: tech }),
                   silent: 1,
                 },

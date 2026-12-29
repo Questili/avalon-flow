@@ -563,14 +563,17 @@ describe("avalon chat feed", () => {
     expect(applyAvalonChatEvent(state, { _tag: "member", member: member(at(4)) }).left).toBe(true);
   });
 
-  it("moves read marks forward only", () => {
+  it("follows the committed mark when another device marks unread", () => {
     let state = applyAvalonChatEvent(emptyAvalonChat, {
       _tag: "read",
       memberId: "me" as never,
       seq: 5,
     });
     state = applyAvalonChatEvent(state, { _tag: "read", memberId: "me" as never, seq: 3 });
-    expect(state.reads).toEqual({ me: 5 });
+    expect(state.reads).toEqual({ me: 3 });
+    state = applyAvalonChatEvent(state, { ...backlog([], 5), readSeq: 1, reads: [] });
+    expect(state.reads).toEqual({});
+    expect(state.readSeq).toBe(1);
   });
 
   it("keeps other people's read marks and typing apart from the viewer's own mark", () => {
@@ -588,7 +591,16 @@ describe("avalon chat feed", () => {
         { memberId: "sam" as never, seq: 4 },
       ],
     });
-    expect(state.seen).toEqual({ priya: 3, sam: 4 });
+    expect(state.seen).toEqual({ priya: 2, sam: 4 });
+    expect(applyAvalonChatEvent(state, { ...backlog([], 4), reads: [] }).seen).toEqual({});
+    const again = applyAvalonChatEvent(state, {
+      ...backlog([], 5),
+      reads: [
+        { memberId: "sam" as never, seq: 4 },
+        { memberId: "priya" as never, seq: 2 },
+      ],
+    });
+    expect(again.seen).toBe(state.seen);
     expect(state.messages).toBe(before.messages);
     expect(applyAvalonChatEvent(state, { _tag: "reads", marks: [] })).toBe(state);
     state = applyAvalonChatEvent(
@@ -677,6 +689,11 @@ describe("avalon chat feed", () => {
       count: 1,
       mine: false,
     });
+    const reset = { _tag: "reset", lastSeq: 204 } as const;
+    expect(
+      applyAvalonChatEvent(emptyAvalonChat, { ...reset, reactions: state.reactions }).reactions,
+    ).toEqual(state.reactions);
+    expect(applyAvalonChatEvent(state, { ...reset, reactions: [] }).reactions).toEqual([]);
     // A backlog without reactions (an older host, or a checkpoint) keeps the held set.
     expect(applyAvalonChatEvent(state, backlog([message(2)], 2)).reactions).toBe(state.reactions);
     expect(applyAvalonChatEvent(state, { ...backlog([], 2), reactions: [] }).reactions).toEqual([]);

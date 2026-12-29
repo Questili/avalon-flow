@@ -1592,11 +1592,11 @@ describe("message images", () => {
 });
 
 describe("avalonSeqToMarkRead", () => {
-  const base = { seesEnd: true, latestSeq: 9, markedSeq: 4, attemptedSeq: 4, unread: 2 };
+  const base = { seesEnd: true, latestSeq: 9, attemptedSeq: 4, unread: 2 };
   it.each([
     ["marks the latest seq when the reader sees the end", base, 9],
     ["waits while the reader is away from the end", { ...base, seesEnd: false }, null],
-    ["sends a seq once", { ...base, markedSeq: 9 }, null],
+    ["marks a still-unread end on return", { ...base, attemptedSeq: 0 }, 9],
     ["skips a chat with nothing unread", { ...base, unread: 0 }, null],
     ["marks before the inbox has counted unread", { ...base, unread: null }, 9],
     ["doesn't resend a seq the host refused", { ...base, attemptedSeq: 9 }, null],
@@ -1683,6 +1683,23 @@ describe("new line", () => {
     ["a page that starts after the mark", agentRun.slice(2), 0, null],
   ] as const)("%s", (_, messages, readSeq, expected) => {
     expect(lineOf(opened(messages, readSeq)).seq).toBe(expected);
+  });
+
+  it("takes a rewind to zero until the next opening snapshot", () => {
+    const state = applyAvalonChatEvent(opened([], 5), {
+      _tag: "read",
+      memberId: AvalonMemberId.make("me"),
+      seq: 0,
+    });
+    expect(avalonOwnReadSeq(state, "me")).toBe(0);
+    const next = applyAvalonChatEvent(state, {
+      _tag: "backlog",
+      messages: [],
+      widgets: [],
+      lastSeq: 5,
+      readSeq: 2,
+    });
+    expect(avalonOwnReadSeq(next, "me")).toBe(2);
   });
 
   it("holds where the chat opened it while it is open, whatever the viewer's mark does", () => {

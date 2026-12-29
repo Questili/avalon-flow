@@ -1364,6 +1364,8 @@ echo "kept $(sqlite3 "$DB.failed-bbbbbbbbbbbb" "SELECT max(migration_id) FROM av
     ]);
     expect(said).toContain("didn't stay up (ActiveState=failed NRestarts=0)");
     expect(said).toContain("restored the database from");
+    expect(said).toContain("Changes made after the switch are missing from the app");
+    expect(said).toMatch(/statev2\.sqlite\.failed-bbbbbbbbbbbb.*before cleanup/);
   });
 
   it("leaves the server stopped, data intact, when the backup can't be copied back", () => {

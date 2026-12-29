@@ -248,11 +248,25 @@ it.effect(
       const allHub = yield* Queue.clear(hubAllEvents);
       assert.isFalse(allHub.some((e) => e.type === "typing.updated"));
 
+      const drain = Effect.gen(function* () {
+        const member = (yield* repo.listMembers({ orgId, chatId })).find(
+          (m) => m.principal._tag === "person" && m.principal.personId === owner.personId,
+        )!;
+        yield* hub.publish({
+          type: "read.updated",
+          orgId,
+          chatId,
+          memberId: member.memberId,
+          seq: sent.seq,
+        });
+        const marker = yield* Queue.take(ownerEvents);
+        assert.strictEqual(marker._tag, "read");
+      });
       // 10 readers mark the message read in a burst -> owner gets <= 1 batched `reads` event after 2 s.
       for (const person of people) {
         yield* chats.markRead([person], { chatId, seq: sent.seq });
       }
-      yield* Effect.yieldNow;
+      yield* drain;
       // Before 2 seconds elapse, no `reads` batch has fired yet.
       assert.lengthOf(
         (yield* Queue.clear(ownerEvents)).filter((e) => e._tag === "reads" || e._tag === "read"),
@@ -263,6 +277,19 @@ it.effect(
       const batched = (yield* Queue.clear(ownerEvents)).filter((e) => e._tag === "reads");
       assert.lengthOf(batched, 1);
       assert.strictEqual(batched[0]!._tag === "reads" ? batched[0]!.marks.length : 0, 10);
+
+      // A second device reads, then marks unread in the same batch. Even zero reaches the room.
+      const reader = [people[0]!];
+      yield* chats.markUnread(reader, { chatId });
+      yield* chats.markRead(reader, { chatId, seq: sent.seq });
+      yield* chats.markUnread(reader, { chatId });
+      yield* drain;
+      yield* TestClock.adjust(READS_BATCH_MS);
+      const updates = (yield* Queue.clear(ownerEvents)).filter((e) => e._tag === "reads");
+      assert.deepStrictEqual(updates, [
+        { _tag: "reads", marks: [{ memberId: p1Member.memberId, seq: 0 }] },
+      ]);
+      yield* chats.markRead(reader, { chatId, seq: sent.seq });
 
       // Opening a fresh stream with acceptEvents includes all 10 people's read marks (people only).
       const reopened = yield* chats

@@ -292,6 +292,7 @@ export const followOwnerZone = Effect.fn("AvalonPulse.followOwnerZone")(function
       scheduleId: row.scheduleId,
       existing: true,
       chatId: row.chatId,
+      ...(row.audience === "shared" ? { audience: row.audience } : {}),
       sourceEvent: row.sourceEvent,
       saidBy: row.saidBy,
       title: task.title,

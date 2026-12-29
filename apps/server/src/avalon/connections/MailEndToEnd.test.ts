@@ -1374,6 +1374,21 @@ it.effect("a rule already paused when a read starts leaves later mail to the pla
   ),
 );
 
+it.effect("after two days offline the next page still counts mail from the first day", () =>
+  setUp((fake) =>
+    Effect.gen(function* () {
+      const mailbox = yield* connect(fake, "google", ACCOUNTS);
+      yield* readMail(mailbox);
+      for (let n = 0; n < 101; n++) ruleMail(fake, ACCOUNTS, NOW + 3600000, n);
+      yield* TestClock.adjust("60 hours");
+      assert.lengthOf((yield* readMail(mailbox)).recorded, 100);
+      assert.lengthOf((yield* readMail(mailbox)).recorded, 1);
+      assert.lengthOf((yield* readMail(mailbox)).recorded, 0);
+      assert.lengthOf(yield* arrivalRows, 101);
+    }),
+  ),
+);
+
 it.effect("one read keeps 300 matches and emits 25 sender-and-date lines plus 275 more", () =>
   setUp((fake) =>
     Effect.gen(function* () {
@@ -12574,6 +12589,12 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
           const second = cards.at(-1)!;
           // Two reminders, both standing.
           assert.deepStrictEqual([yield* stateOf(first), yield* stateOf(second)], ["open", "open"]);
+
+          // A redraw refused after reading outside text never put up a replacement.
+          yield* nextWake;
+          yield* callTool(ACCOUNTS, "mail_search", { query: "from:ravi@lumen.example" });
+          yield* callTool(ACCOUNTS, "mail_send", reminder("Invoice 12 is due on Friday."));
+          assert.strictEqual(yield* stateOf(first), "open");
 
           // The first is confirmed; another reminder with that subject is drawn while it leaves,
           // and the mailbox refuses it: it comes back, with no word of a newer card.

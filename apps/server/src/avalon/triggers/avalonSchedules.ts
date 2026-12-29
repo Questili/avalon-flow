@@ -495,7 +495,8 @@ const make = Effect.gen(function* () {
         loose_at = excluded.loose_at, check_in = excluded.check_in,
         owner_time_json = excluded.owner_time_json, scheduled_zone = excluded.scheduled_zone,
         source_event = excluded.source_event, said_by = excluded.said_by,
-        audience = excluded.audience,
+        audience = CASE WHEN ${input.existing && input.audience === undefined ? 1 : 0}
+          THEN avalon_schedules.audience ELSE excluded.audience END,
         content_sha256 = CASE WHEN ${keep} THEN content_sha256 ELSE excluded.content_sha256 END,
         inbox_thread_id = excluded.inbox_thread_id,
         private_to = COALESCE(avalon_schedules.private_to, excluded.private_to),
