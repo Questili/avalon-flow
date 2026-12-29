@@ -629,7 +629,8 @@ const evaluateBurst = Effect.fn("SpaceLive.evaluateBurst")(function* (
       params.asker.today,
       params.upToSeq,
     ),
-    kinds: [...kinds],
+    // A total they may read can count records they can't: the page reloads, without naming those.
+    kinds: [...kinds].filter(rightsOf(params.company.c, params.asker.who).opens),
     records: [...records],
     definition,
   };

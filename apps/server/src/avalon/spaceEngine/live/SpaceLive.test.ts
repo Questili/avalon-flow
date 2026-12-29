@@ -802,11 +802,18 @@ kinds:
       open_to: { type: person }
     values:
       double: "amount * 2"
+      written: "count(notes)"
+      twice: "written * 2"
     stages: { full: {}, empty: {} }
     moves:
       pour: { from: [full], to: empty }
       fill: { from: [empty], to: full, asks: [name] }
   drops:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      pot: { type: link, to: pots }
+  notes:
     title: name
     fields:
       name: { type: text, need: true }
@@ -823,7 +830,7 @@ roles:
       - { see: "keeper = me", show: [name, amount], do: [] }
     drops: { see: "pot.open_to = me", do: [] }
   counter:
-    pots: { see: all, show: [name, double], in_full: [double], do: [] }
+    pots: { see: all, show: [name, double, twice], in_full: [double, written], do: [] }
 screens:
   home:
     all: { list: cards, show: [name] }
@@ -978,6 +985,11 @@ describe("SpaceLive over a made-up Space", () => {
         yield* heard({ do: "move", id: pot, by: "fill", with: { name: "Green" } }),
         [["pots"], ["pots"]],
       );
+      // What she reads counts records she can't open: her page reloads, without a word on which.
+      const before = mira.length;
+      const note = { name: "Pay", pot };
+      assert.deepStrictEqual(yield* heard({ do: "add", kind: "notes", with: note }), [[], []]);
+      assert.lengthOf(mira, before + 1);
     }).pipe(Effect.provide(makeTestLayer())),
   );
 
