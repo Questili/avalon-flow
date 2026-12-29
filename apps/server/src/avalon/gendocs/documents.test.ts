@@ -644,7 +644,10 @@ describe("files the agent makes", () => {
         (yield* AgentFiles.fileDocument(scope, remake)).documents,
         remade.documents,
       );
-      assert.lengthOf(yield* Docs.history(orgId, doc.recordId, { limit: 10 }), 1);
+      assert.lengthOf(
+        yield* Docs.history(orgId, doc.recordId, AVALON_OWNER_LEVEL, { limit: 10 }),
+        1,
+      );
     }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 

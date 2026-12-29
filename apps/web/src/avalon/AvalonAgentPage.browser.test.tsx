@@ -101,7 +101,6 @@ import { avalonClient } from "./avalonClient";
 import { avalonLeadFormAtom } from "./avalonLeadForm";
 import { appAtomRegistry, AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { AvalonAgentDetails } from "./AvalonAgentPage";
-import { avalonClient } from "./avalonClient";
 import { AvalonLeadDialogHost } from "./AvalonLeadDialog";
 import { AvalonLeadSheet } from "./AvalonLeadSheet";
 import { closeAvalonSettings, openAvalonSettings } from "./avalonSettingsAddress";
