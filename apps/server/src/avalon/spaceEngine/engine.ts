@@ -1486,6 +1486,8 @@ export function* decideInTurns(
     const ready = repeating(c, sBeforeStep, s, written);
     written = [];
     for (const id of ready) {
+      // An import replays historical moves on newly added records; it already brings any future rows.
+      if (numbers !== undefined && made.has(id)) continue;
       const before = find(sBeforeStep, id);
       const after = find(s, id)!;
       if (!before || before.undone || after.undone || after.repeated) continue;

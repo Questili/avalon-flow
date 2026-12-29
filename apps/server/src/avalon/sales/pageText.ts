@@ -72,6 +72,7 @@ const VOID = new Set([
   "track",
   "wbr",
 ]);
+const CELL = new Set(["td", "th", "option"]);
 const BLOCK = new Set([
   "p",
   "div",
@@ -248,6 +249,7 @@ export const createPageTextReader = (base: URL, limits: PageTextLimits): PageTex
     }
     if (name === "a") closeLink();
     if (BLOCK.has(name)) block();
+    else if (CELL.has(name)) space = true;
   };
 
   const process = (chunk: string, final: boolean) => {
@@ -550,6 +552,7 @@ export const createPageTextReader = (base: URL, limits: PageTextLimits): PageTex
         block();
         bullet = true;
       } else if (BLOCK.has(name)) block();
+      else if (CELL.has(name)) space = true;
     }
   };
 

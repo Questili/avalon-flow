@@ -423,11 +423,13 @@ export const guessColumns = (
   const familyIn = (field: AvalonEngineTransferField) => {
     const written = field.kind === "text" || field.kind === "texts";
     const as = written ? kind?.fields[field.name]?.d.as : undefined;
-    return as === undefined || as === "phone" || fits(field, "x", "")
-      ? beside
-        ? undefined
-        : familyOf(field)
-      : as;
+    return as === "place"
+      ? undefined
+      : as === undefined || as === "phone" || fits(field, "x", "")
+        ? beside
+          ? undefined
+          : familyOf(field)
+        : as;
   };
   for (const [family, some] of Map.groupBy(left, familyIn)) {
     if (family === undefined) continue;

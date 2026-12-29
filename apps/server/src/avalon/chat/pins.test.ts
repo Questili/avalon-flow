@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- the guard reads TypeScript files outside an Effect.
 import { assert, it } from "@effect/vitest";
 import { AvalonAgentId, AvalonChatId, AvalonPersonId } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -20,6 +21,7 @@ import {
   writeAs,
 } from "../spaceEngine/tasks.testkit.ts";
 import { discussSpaceRecord } from "../work/taskDiscuss.ts";
+import { fieldDateAt, ownerZone } from "../work/recordRows.ts";
 import * as Chat from "./layer.ts";
 import { AvalonIdentity, type PersonIdentity } from "./AvalonIdentity.ts";
 import { AvalonChatRepository } from "./AvalonChatRepository.ts";
@@ -118,12 +120,26 @@ it.effect("a record is pinned only where everyone can open it, and shows as they
     const {
       pins: [visible],
     } = yield* pins.pin([zoya], { ...input, key: open });
+    const defaultDue = DateTime.formatIso(
+      DateTime.makeUnsafe(fieldDateAt("1969-12-30", yield* ownerZone(input.orgId)).at),
+    );
     assert.deepInclude(visible, {
       key: open,
-      dueAt: "1969-12-30T00:00:00.000Z",
+      dueAt: defaultDue,
       dueAllDay: true,
       late: true,
     });
+    // West of UTC: a bare due day ends at the last millisecond of that day in the company's zone.
+    yield* sql`INSERT OR REPLACE INTO avalon_trigger_settings (org_id, time_zone, morning_brief, evening_summary,
+        dream, full_rebuild_weekday, owner_check_weekday, owner_check, quiet_hours_json)
+      VALUES (${input.orgId}, 'America/New_York', '08:30', '18:00', '02:00', 0, 1, '09:00', '[]')`;
+    const ny = yield* pins.list([zoya], input);
+    assert.deepInclude(ny.pins[0], {
+      key: open,
+      dueAt: "1969-12-31T04:59:59.999Z",
+      dueAllDay: true,
+    });
+    yield* sql`DELETE FROM avalon_trigger_settings WHERE org_id = ${input.orgId}`;
     if (visible?._tag !== "record") return assert.fail("Expected a record pin");
     const secret = yield* task("Count the backup stock", { shared: "no", private: "yes" });
     for (const key of [secret, board, "tasks:999"])
@@ -269,7 +285,9 @@ it.effect("a chat about a record tells each person only what they are shown of i
       title: "Mug · Andheri",
       state: "open",
       stage: "Counting",
-      dueAt: "1969-12-30T00:00:00.000Z",
+      dueAt: DateTime.formatIso(
+        DateTime.makeUnsafe(fieldDateAt("1969-12-30", yield* ownerZone(orgId)).at),
+      ),
       dueAllDay: true,
       late: true,
       closedAt: null,

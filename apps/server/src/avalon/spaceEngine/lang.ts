@@ -9,6 +9,7 @@ import {
 } from "./companyDetails.ts";
 import { print } from "./formula.ts";
 import { blankHint, near, parse, Problem, type Plain } from "./parse.ts";
+import { FIGURE_PERIODS, isFigurePeriod } from "./periods.ts";
 import { checkPrints, printsOf, type PrintDef } from "./prints/words.ts";
 import { closesProblems, closingsOf } from "./closes.ts";
 import { isInterval } from "./repeatDate.ts";
@@ -700,18 +701,20 @@ const NO_RULE = /^(?:[a-z0-9_]+: )?(?:figures|screens|roles|automations)\b/;
 export function compile(
   from: Def | ReadonlyArray<Def>,
   inUse = false,
+  kept?: ReadonlySet<string>,
 ): { c: C; problems: Problem[] } {
   const alone = !Array.isArray(from);
   const defs: ReadonlyArray<Def> = alone ? [from as Def] : (from as ReadonlyArray<Def>);
   const slips = defs.flatMap((d) => shapeProblems(d, alone));
   // Nothing in a misshapen definition can be trusted, so its names aren't looked up yet.
   if (slips.length) return { c: { ...build([], alone, inUse).c, unruled: true }, problems: slips };
-  return build(defs, alone, inUse);
+  return build(defs, alone, inUse, kept);
 }
 function build(
   defs: ReadonlyArray<Def>,
   alone: boolean,
   inUse: boolean,
+  kept?: ReadonlySet<string>,
 ): { c: C; problems: Problem[] } {
   const joined = combine(defs, alone);
   const { def, homes, added, uses } = joined;
@@ -2663,6 +2666,15 @@ function build(
             });
           const said = m[1] ? `${m[1]}.${m[2]}` : m[2]!;
           const fig = figures[key];
+          if (
+            m[3] === "in" &&
+            !inUse &&
+            // Only where sources were read; the check compiles again what already passed.
+            kept !== undefined &&
+            !(screenSpace !== undefined && kept.has(screenSpace)) &&
+            !isFigurePeriod(m[4]!)
+          )
+            throw new Problem(p, `There is no period "${m[4]!}".`, [...FIGURE_PERIODS]);
           if (m[3] === "in" && fig?.dated === false)
             throw new Problem(
               p,

@@ -32,6 +32,7 @@ import { FACTORY, STUDIO } from "../fixtures/firstMonths.ts";
 import { starterSources } from "../starters/starters.ts";
 import { tableOf } from "../store/catalog.ts";
 import { inTurn } from "../store/readTurns.ts";
+import { fullCheck } from "../checker/full.ts";
 import { compileSources } from "../company.ts";
 import { presetOf } from "./presets.ts";
 import { makeMemoryStore } from "./memoryStore.ts";
@@ -2732,5 +2733,126 @@ it.effect("a hidden project keeps its subscriptions from its lead, not its share
       yield* act("rhea", [{ do: "edit", id, with: { private: "no" } }]);
       assert.deepEqual(yield* access(dev), [true, true, true, true]);
     }
+  }).pipe(Effect.provide(onDisk)),
+);
+
+it.effect("refuses unknown figure periods on new Spaces and bounds this_week on pages", () =>
+  Effect.gen(function* () {
+    const body = (figures: ReadonlyArray<string>) =>
+      JSON.stringify({
+        space: "shop",
+        name: "Shop",
+        kinds: {
+          sales: {
+            title: "item",
+            fields: {
+              item: { type: "text", need: true },
+              on: { type: "date", need: true },
+              amount: { type: "money", need: true },
+            },
+          },
+        },
+        figures: { sold: "sum(sales.amount on on)" },
+        screens: { home: { now: { figures }, all: { list: "sales" } } },
+      });
+    // New text refuses an unknown period and names those that fit.
+    const bad = compileSources([{ space: "shop", body: body(["sold in this_quarter"]) }], false);
+    assert.isAbove(bad.problems.length, 0);
+    assert.include(bad.problems[0]!.message, "this_quarter");
+    assert.include(bad.problems[0]!.fits, "this_week");
+    // An unchanged published Space (or rollback) with an unknown period does not block unrelated drafts.
+    const liveBody = body([
+      "sold in this_week",
+      "sold in last_week",
+      "sold in this_month",
+      "sold in this_quarter",
+    ]);
+    const otherBody = JSON.stringify({
+      space: "notes",
+      name: "Notes",
+      kinds: { notes: { title: "title", fields: { title: { type: "text", need: true } } } },
+      screens: { home: { all: { list: "notes" } } },
+    });
+    const keptBeside = compileSources(
+      [
+        { space: "shop", body: liveBody },
+        { space: "notes", body: otherBody },
+      ],
+      false,
+      [{ space: "shop", body: liveBody }],
+    );
+    assert.deepEqual(keptBeside.problems, []);
+    // The full check still plays the unrelated one through instead of stopping at the old period.
+    const kept = { space: "shop", version: 1, body: liveBody };
+    const looked = fullCheck({
+      sources: [kept, { space: "notes", version: 1, body: otherBody }],
+      before: [kept],
+      depth: "full",
+    });
+    assert.isAbove(looked.states, 0);
+    // A Space already in use still compiles and keeps its list, but its page leaves out the unknown period.
+    const live = compileSources([{ space: "shop", body: liveBody }], true);
+    assert.deepEqual(live.problems, []);
+    const sql = yield* SqlClient.SqlClient;
+    yield* TestClock.setTime(Date.parse(`${TODAY}T08:00:00.000Z`));
+    yield* sql`INSERT INTO avalon_orgs VALUES (${orgId}, 'Invented Shop', ${`${TODAY}T00:00:00.000Z`})`;
+    yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES ('rhea', ${orgId}, 'rhea', 'Rhea', ${`${TODAY}T00:00:00.000Z`}, 'owner')`;
+    const store = yield* SpaceRecords.SpaceRecords;
+    const published = yield* store.publish(orgId, {
+      sources: [
+        {
+          space: "shop",
+          version: 1,
+          body: body(["sold in this_week", "sold in last_week", "sold in this_month"]),
+        },
+      ],
+      over: 0,
+      checkId: "periods-test",
+      by: "rhea",
+    });
+    assert.isTrue(published.ok, JSON.stringify(published));
+    yield* act("rhea", [
+      { do: "add", kind: "sales", with: { item: "Old", on: "2024-05-01", amount: 900_000 } },
+      { do: "add", kind: "sales", with: { item: "Month", on: "2026-12-05", amount: 2_000 } },
+      { do: "add", kind: "sales", with: { item: "SevenBack", on: "2026-12-15", amount: 400 } },
+      { do: "add", kind: "sales", with: { item: "SixBack", on: "2026-12-16", amount: 500 } },
+      { do: "add", kind: "sales", with: { item: "Recent", on: TODAY, amount: 1_000 } },
+    ]);
+    // Inject an already-live Space version with an unknown period to verify readFigure omits it instead of showing all-time.
+    yield* sql`INSERT INTO avalon_engine_versions (org_id, space, version, body, check_id, by_id, why, at, columns)
+      SELECT org_id, space, 2, ${liveBody}, check_id, by_id, why, at, columns
+      FROM avalon_engine_versions WHERE org_id = ${orgId} AND space = 'shop' AND version = 1`;
+    yield* sql`UPDATE avalon_engine_spaces SET live = 2 WHERE org_id = ${orgId} AND space = 'shop'`;
+    yield* sql`UPDATE avalon_engine_companies SET definition = definition + 1 WHERE org_id = ${orgId}`;
+    // Publishing an unrelated Space succeeds beside the unchanged live Space with an unknown period.
+    const besidePub = yield* store.publish(orgId, {
+      sources: [
+        { space: "shop", version: 2, body: liveBody },
+        { space: "notes", version: 1, body: otherBody },
+      ],
+      over: 2,
+      checkId: "periods-beside",
+      by: "rhea",
+    });
+    assert.isTrue(besidePub.ok, JSON.stringify(besidePub));
+    const view = yield* page("rhea", "shop");
+    const items = view.blocks.flatMap((block) => (block._tag === "figures" ? block.items : []));
+    const byName = new Map(items.map((one) => [one.name, one]));
+    assert.deepEqual(byName.get("sold in this_week")?.value, {
+      _tag: "money",
+      amounts: [{ minor: 1_500, currency: "INR" }],
+    });
+    assert.strictEqual(byName.get("sold in this_week")?.period, "Last 7 days");
+    assert.deepEqual(byName.get("sold in last_week")?.value, {
+      _tag: "money",
+      amounts: [{ minor: 900, currency: "INR" }],
+    });
+    assert.strictEqual(byName.get("sold in last_week")?.period, "7 days ending yesterday");
+    assert.deepEqual(byName.get("sold in this_month")?.value, {
+      _tag: "money",
+      amounts: [{ minor: 3_900, currency: "INR" }],
+    });
+    assert.isUndefined(byName.get("sold in this_quarter"));
   }).pipe(Effect.provide(onDisk)),
 );

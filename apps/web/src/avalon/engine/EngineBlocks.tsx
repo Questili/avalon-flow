@@ -12,6 +12,7 @@ import {
   avalonActIdle,
   avalonActLabel,
 } from "@t3tools/client-runtime/avalon/engine/act";
+import { avalonPeriodLabel } from "@t3tools/client-runtime/avalon/engine/copy";
 import { AVALON_ENGINE_NOTES_COPY } from "@t3tools/client-runtime/avalon/engine/notes";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { avalonPrintLabel } from "@t3tools/client-runtime/avalon/engine/prints";
@@ -103,7 +104,7 @@ export function EngineBars(props: {
     const spec: AvalonChartSpec = {
       chart: "bar",
       title: currencies.size > 1 && currency !== null ? `${block.label}, ${currency}` : block.label,
-      caption: block.series[0]?.period ?? null,
+      caption: avalonPeriodLabel(block.series[0]?.period, m),
       unit: currency === null ? { kind: "count" } : { kind: "money", currency },
       labelType: keys.every((key) => MONTH.test(key))
         ? "month"

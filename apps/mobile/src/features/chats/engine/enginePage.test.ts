@@ -240,6 +240,81 @@ it("names the source Space on cross-Space bar charts", () => {
   expect(charts[0]?.series[0]?.name).toContain("Invoices:");
 });
 
+it("lists a multi-day stay under every calendar day it covers on the phone", () => {
+  const staysBlock = {
+    _tag: "list" as const,
+    id: "home.stays",
+    label: "Stays",
+    kind: "stays",
+    views: ["calendar" as const, "rows" as const],
+    on: "from",
+    columns: [
+      {
+        name: "from",
+        label: "From",
+        type: { _tag: "date" as const, time: false },
+        worked: false,
+        editable: true,
+        until: "to",
+      },
+      {
+        name: "to",
+        label: "To",
+        type: { _tag: "date" as const, time: false },
+        worked: false,
+        editable: true,
+      },
+    ],
+    rows: [
+      {
+        id: "stays:zoya",
+        kind: "stays",
+        rev: 1,
+        title: "Zoya",
+        cells: { from: "2026-12-28", to: "2026-12-30" },
+        can: [],
+      },
+      {
+        id: "stays:arjun",
+        kind: "stays",
+        rev: 1,
+        title: "Arjun",
+        cells: { from: "2026-12-29", to: "2026-12-29" },
+        can: [],
+      },
+    ],
+    count: 2,
+    can: [],
+    empty: "None",
+  };
+  const page = {
+    ...AVALON_ENGINE_SAMPLES.invoiceList,
+    blocks: [staysBlock],
+  };
+  const look = spaceLook(page, {
+    now: Date.parse("2026-12-23T06:00:00Z"),
+    zone: "Asia/Kolkata",
+    locale: "en-GB",
+    m: mSource,
+  });
+  const items = enginePageItems(
+    look,
+    { day: (day) => `am ${day}`, undated: "No date" },
+    "2026-12-23T11:30",
+  );
+  // The heading is said in the phone's language, not the lane's English.
+  expect(items.find((item) => item.kind === "group")).toMatchObject({ label: "am 2026-12-28" });
+  const rowsByGroup: Array<[string, ReadonlyArray<string>]> = [];
+  for (const item of items) {
+    if (item.kind === "group") rowsByGroup.push([item.id, []]);
+    else if (item.kind === "row") (rowsByGroup.at(-1)![1] as string[]).push(item.row.title);
+  }
+  expect(rowsByGroup).toEqual([
+    ["home.stays/2026-12-28", ["Zoya"]],
+    ["home.stays/2026-12-29", ["Zoya", "Arjun"]],
+  ]);
+});
+
 it("keeps active filters while sorting, ticks checklist lists, and keeps file fields editable", () => {
   const columns: ReadonlyArray<AvalonEngineColumn> = [
     { name: "what", label: "Task", type: { _tag: "text" }, worked: false, editable: true },

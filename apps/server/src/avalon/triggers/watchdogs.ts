@@ -32,6 +32,7 @@ import { indexIsStale } from "../memory/buildIndex.ts";
 import { memoryDateMillis } from "../memory/frontMatter.ts";
 import * as Memory from "../memory/Memory.ts";
 import * as MemoryCache from "../memory/MemoryCache.ts";
+import { endOfDay } from "../work/recordRows.ts";
 import { githubRef } from "./deferralGithub.ts";
 import { withRuns } from "./deferralRuns.ts";
 import { repoList } from "../github/githubWatchStore.ts";
@@ -440,7 +441,9 @@ const make = Effect.gen(function* () {
     };
     for (const item of yield* openItems(orgId)) {
       const due = item.due;
-      if (item.kind !== "commitment" || due === null || !(memoryDateMillis(due) < now)) continue;
+      const dueAt =
+        due === null ? NaN : due.length === 10 ? endOfDay(due, clock.zone) : memoryDateMillis(due);
+      if (item.kind !== "commitment" || due === null || !(dueAt < now)) continue;
       const handle = item.owner ?? item.said_by;
       const [person] = yield* sql<{ personId: string }>`SELECT person_id AS "personId"
         FROM avalon_people WHERE org_id = ${orgId} AND handle = ${handle} ORDER BY person_id`.pipe(
@@ -459,7 +462,7 @@ const make = Effect.gen(function* () {
         item,
         AvalonPersonId.make(person.personId),
         `${yield* chaseTitle(orgId, item).pipe(Effect.provideService(SqlClient.SqlClient, sql))} was due ${dueWords(due, clock)}. What's the status?`,
-        memoryDateMillis(item.due),
+        dueAt,
       );
     }
   });

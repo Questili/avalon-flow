@@ -230,6 +230,7 @@ export const formatHistory = Effect.fn("SpaceRecords.history")(function* (
 export const filterValuesOf = Effect.fn("SpaceRecords.filterValues")(function* (
   orgId: AvalonOrgId,
   who: Who,
+  name: string,
   ty: T | undefined,
   raw: ReadonlyArray<string | number | boolean>,
   home: string,
@@ -247,6 +248,21 @@ export const filterValuesOf = Effect.fn("SpaceRecords.filterValues")(function* (
     }
     return amounts;
   }
+  if (ty?.t === "choice") {
+    for (const one of raw)
+      if (typeof one !== "string" || !ty.of.includes(one)) {
+        const close = near(String(one), ty.of);
+        return yield* invalid(
+          `"${String(one)}" isn't one of ${name}'s choices.${
+            close.length ? ` Did you mean ${close.slice(0, 3).join(", ")}?` : ""
+          } Available: ${ty.of.join(", ")}.`,
+        );
+      }
+  }
+  if (ty?.t === "num" && raw.some((one) => typeof one !== "number" || !Number.isFinite(one)))
+    return yield* invalid(`"${name}" needs a number.`);
+  if (ty?.t === "bool" && raw.some((one) => typeof one !== "boolean"))
+    return yield* invalid(`"${name}" needs true or false.`);
   if (ty?.t !== "person" && ty?.t !== "people")
     return raw.map((one) => (one === "me" ? who.id : one));
   return yield* Effect.forEach(raw, (one) => personId(orgId, who, String(one), true));

@@ -1191,6 +1191,36 @@ describe("mail read by what it means", () => {
     }).pipe(Effect.provide(withReader)),
   );
 
+  it.effect(
+    "keeps timezone offsets followed by sentence punctuation without dropping or truncating minutes",
+    () =>
+      Effect.gen(function* () {
+        const { mail, feeds, alerts } = yield* bank();
+        const day = ["14-DEC-26 10:00", "2026-12-14"] as const;
+        const cases = [
+          ["Plus dot", "14-DEC-26 10:00 +02:30.", Date.UTC(2026, 11, 14, 7, 30)],
+          ["Gmt dot", "14-DEC-26 10:00 GMT+2:30.", Date.UTC(2026, 11, 14, 7, 30)],
+          ["Utc comma", "14-DEC-26 10:00 UTC+02:30, confirmed", Date.UTC(2026, 11, 14, 7, 30)],
+          ["Zulu dot", "14-DEC-26 10:00 Z.", Date.UTC(2026, 11, 14, 10, 0)],
+          ["Plus colon", "14-DEC-26 10:00 +02:30: confirmed", Date.UTC(2026, 11, 14, 7, 30)],
+          ["Gmt colon", "14-DEC-26 10:00 GMT+2:30: confirmed", Date.UTC(2026, 11, 14, 7, 30)],
+          ["Utc colon", "14-DEC-26 10:00 UTC+02:30: confirmed", Date.UTC(2026, 11, 14, 7, 30)],
+          ["Zulu colon", "14-DEC-26 10:00 Z: confirmed", Date.UTC(2026, 11, 14, 10, 0)],
+        ] as const;
+        for (const [name, stamp] of cases)
+          yield* mail(
+            name,
+            `Balance of XX4821 is INR 10.00 at ${stamp}`,
+            record({ account: "4821", at: day, balance: "INR 10.00" }),
+          );
+        for (let pass = 0; pass < 2; pass += 1) yield* feeds.tick();
+        assert.deepStrictEqual(
+          (yield* alerts).map((one) => one["at"]),
+          cases.map(([, , utc]) => timeIn(utc, hostTimeZone()).slice(0, 16)),
+        );
+      }).pipe(Effect.provide(withReader)),
+  );
+
   it.effect("records nothing by a rule paused or changed while the model reads", () =>
     Effect.gen(function* () {
       const { mail, feeds, feed, alerts, item } = yield* bank();

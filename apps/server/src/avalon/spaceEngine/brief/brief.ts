@@ -106,11 +106,12 @@ export const buildPersonMorning = Effect.fn("SpaceBrief.personMorning")(function
   const store = yield* spaceStore();
   const who = yield* store.who(input.orgId, { id: input.personId, owner: input.owner });
   const locale = yield* textLocale(input.orgId);
+  const companyZone = yield* ownerZone(input.orgId);
   const waits = yield* readSpaceWaits({
     orgId: input.orgId,
     who,
     ...dueClock({
-      company: yield* ownerZone(input.orgId),
+      company: companyZone,
       reader: input.zone,
       at: input.at,
       locale,
@@ -132,7 +133,7 @@ export const buildPersonMorning = Effect.fn("SpaceBrief.personMorning")(function
         orgId: input.orgId,
         who,
         at: input.at,
-        zone: input.zone,
+        zone: companyZone,
         mode: "morning",
       })
     : [];

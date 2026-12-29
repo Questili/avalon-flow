@@ -64,24 +64,19 @@ export function avalonViewLook(
   const isDay = block.columns.find((one) => one.name === group)?.type._tag === "date";
   const look = avalonListLook(block, context, {
     about: options.about,
-    group,
+    group: group ?? null,
     view: view === "table" ? "rows" : view,
     day: view === "calendar" ? on : isDay && view !== "table" ? group : undefined,
+    undated: options.undated,
   });
-  const lanes =
-    group !== undefined && isDay
-      ? dayLanes(look, group, context, options.undated)
-      : query.group === null && !board
-        ? []
-        : look.lanes;
-  return { block, boardBy, group, look: lanes === look.lanes ? look : { ...look, lanes } };
+  return { block, boardBy, group, look };
 }
 
 /**
  * Rows under each day they cover. A stay stands under its first day, under every later day that has
  * a heading, and under today; one that began before today stands under today instead of its first.
  */
-export function avalonStayDays<Row>(
+function avalonStayDays<Row>(
   rows: ReadonlyArray<Row>,
   firstOf: (row: Row) => string,
   lastOf: (row: Row) => string,
@@ -105,12 +100,13 @@ export function avalonStayDays<Row>(
   return days;
 }
 
-/** Days in order and named as days, with the records that have none last. */
-function dayLanes(
-  { block, rows }: AvalonListLook,
+/** Days in order and named as days, sorted by time within each day, with undated records last. */
+export function avalonDayLanes(
+  { block, rows }: Pick<AvalonListLook, "block" | "rows">,
   field: string,
   context: AvalonLookContext,
   undated: string,
+  useServerGroups = false,
 ): ReadonlyArray<AvalonLaneLook> {
   const column = block.columns.find((one) => one.name === field);
   const until = column?.until;
@@ -119,16 +115,29 @@ function dayLanes(
     const cell = row.row.cells[name];
     return typeof cell === "string" ? cell.slice(0, 10) : "";
   };
-  const byDay = avalonStayDays(
-    rows,
-    (row) => dayIn(row, field),
-    (row) => (until === undefined ? "" : dayIn(row, until)),
-    DateTime.formatIso(
-      DateTime.makeUnsafe(avalonSpaceDayIn(context.zone)(context.now) * 86_400_000),
-    ).slice(0, 10),
-  );
-  // The host counts by first day alone, so stays are counted from the rows here.
-  const sent = until === undefined ? (block.groups ?? []) : [];
+  const byDay =
+    until === undefined
+      ? Map.groupBy(rows, (row) => dayIn(row, field))
+      : avalonStayDays(
+          rows,
+          (row) => dayIn(row, field),
+          (row) => dayIn(row, until),
+          DateTime.formatIso(
+            DateTime.makeUnsafe(avalonSpaceDayIn(context.zone)(context.now) * 86_400_000),
+          ).slice(0, 10),
+        );
+  for (const [day, held] of byDay)
+    if (day !== "" && held.length > 1)
+      held.sort((a, b) =>
+        String(a.row.cells[field] ?? "").localeCompare(String(b.row.cells[field] ?? "")),
+      );
+  // Only trust server counts when the host grouped by this same date field (never stays or stages).
+  const sent =
+    until === undefined &&
+    useServerGroups &&
+    (block.groups ?? []).every((one) => one.value === "" || ISO_DAY.test(one.value))
+      ? (block.groups ?? [])
+      : [];
   const lanes =
     sent.length > 0
       ? sent

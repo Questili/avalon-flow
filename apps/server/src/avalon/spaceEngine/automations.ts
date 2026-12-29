@@ -1,10 +1,11 @@
 // What a Space does by itself: when something happens, tell someone, or give an agent an instruction.
+import { AvalonEngineTriggerPeriod } from "@t3tools/contracts";
 import { alsoIn, grantsIn, type CKind, type Def, type Node } from "./lang.ts";
 import { offeredIn } from "./roles.ts";
 import { near, Problem } from "./parse.ts";
 
-const PERIODS = ["today", "this_month", "last_month", "this_year"] as const;
-type Period = (typeof PERIODS)[number];
+const PERIODS = AvalonEngineTriggerPeriod.literals;
+type Period = AvalonEngineTriggerPeriod;
 
 export type AutomationDef = {
   when: {

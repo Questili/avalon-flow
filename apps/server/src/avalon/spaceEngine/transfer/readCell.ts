@@ -128,7 +128,7 @@ export const readCell = (
         places: def.ty.t === "num" ? def.ty.places : 0,
         signed: def.d.signed,
       });
-      return read.ok ? { value: read.value } : { say: read.say };
+      return read.ok ? { value: read.value } : { say: read.say, ask: read.ask };
     }
     case "money": {
       const code = /\(([a-z]{3})\)\s*$/iu.exec(how.header)?.[1]?.toUpperCase();

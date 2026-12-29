@@ -16,13 +16,6 @@ const an = (word: string) =>
   /^[aeiou]/i.test(word) && !/^(uni|use|usa|eu|one)/i.test(word) ? `an ${word}` : `a ${word}`;
 const daysText = (days: number) => (days === 1 ? "1 day" : `${days} days`);
 
-const PERIOD = {
-  today: "today",
-  this_month: "this month",
-  last_month: "last month",
-  this_year: "this year",
-} as const;
-
 /** Which date it goes by, when a kind has more than one and "due" alone wouldn't say. */
 export const dateLabel = (c: C, kindName: string, waitName: string | undefined) => {
   const dated = c.kinds[kindName]?.waits.filter((wait) => wait.until !== undefined) ?? [];
@@ -37,7 +30,7 @@ export const whenSays = (c: C, space: string, when: AvalonEngineTriggerWhen, hom
   if (when._tag === "figure") {
     const key = figureKeyOf(space, when.figure);
     const limit = formatFigureValue(c, key, when.threshold, when.currency, home);
-    const period = when.period === undefined ? "" : ` ${PERIOD[when.period]}`;
+    const period = when.period === undefined ? "" : ` ${readable(when.period).toLowerCase()}`;
     return `when ${figureLabel(c, key)}${period} ${when.side === "above" ? "goes above" : "drops below"} ${limit}`;
   }
   const one = an(kindOneWord(c, when.kind).toLowerCase());

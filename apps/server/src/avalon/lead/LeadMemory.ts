@@ -134,7 +134,9 @@ const date = Schema.String.check(
   }),
 );
 const deferDue = date.check(
-  Schema.makeFilter((value) => /^20\d\d-/.test(value), { expected: "a date in 2000-2099" }),
+  Schema.makeFilter((value) => /^20\d\d-\d{2}-\d{2}T/.test(value), {
+    expected: "a timestamp in 2000-2099 with explicit offset",
+  }),
 );
 const itemId = AvalonMemoryItemId.check(Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,199}$/));
 /**

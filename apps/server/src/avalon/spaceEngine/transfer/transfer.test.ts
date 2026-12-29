@@ -23,7 +23,7 @@ import { readCsv } from "./csvFile.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import { starterSources } from "../starters/starters.ts";
-import { escapeCsvCell } from "./csv.ts";
+import { escapeCsvCell, parseNumberCell } from "./csv.ts";
 import { exportTransfer } from "./exportCsv.ts";
 import { readStatementTable } from "../feeds/statementTable.ts";
 import { bestTab } from "./fit.ts";
@@ -1099,6 +1099,21 @@ describe("SpaceTransfer", () => {
         yield* seed;
         const ticks = yield* checkPaste("rhea", "clients", "clients", "Name\tVisited\nAster\t✓");
         assert.deepStrictEqual(ticks.mapping.columns, ["name", "skip"]);
+        // A Yes/No column filled with "No" must not be value-guessed as Place of supply ("NO" -> Norway).
+        const quiet = yield* checkPaste(
+          "rhea",
+          "clients",
+          "clients",
+          "Name,Gone quiet\r\nKestrel Coffee,No\r\nMoana Surf,No",
+        );
+        assert.deepStrictEqual(quiet.mapping.columns, ["name", "skip"]);
+        const byHeader = yield* checkPaste(
+          "rhea",
+          "clients",
+          "clients",
+          "Name,State\r\nKestrel Coffee,Maharashtra",
+        );
+        assert.deepStrictEqual(byHeader.mapping.columns, ["name", "place_of_supply"]);
         const ticked = yield* checkPaste("rhea", "clients", "clients", "Name\tProspect\nAster\t✓");
         assert.isTrue(ticked.ready, JSON.stringify(ticked.problems));
         const party = "Subject\tParty\nSigns\tOrbit Dental\nCards\tLumen Grove";
@@ -1480,6 +1495,49 @@ describe("SpaceTransfer", () => {
         rows.map((row) => row.cells.amount),
         [1234, 12500],
       );
+
+      // Comma-only 3+ place fields (like Tax rate "19,000") ask decimalMark without inflating by 1000x.
+      const rateCsv =
+        "For;Client;Total, tax included;Tax rate;Prices include tax\r\nWeb work;Orbit Dental;2.360,00;19,000;No";
+      const rateAsk = yield* checkPaste("rhea", "invoices", "invoices", rateCsv);
+      assert.isFalse(rateAsk.ready);
+      assert.isTrue(rateAsk.asks.decimalMark);
+      assert.deepStrictEqual(rateAsk.problems, []);
+      const rateComma = yield* checkPaste("rhea", "invoices", "invoices", rateCsv, {
+        mapping: { ...rateAsk.mapping, decimalMark: "," },
+      });
+      assert.isTrue(rateComma.ready, JSON.stringify(rateComma.problems));
+      // 1. 1.234 in a two-place field is refused, never inflated to 1234.
+      const twoPlace = yield* checkPaste(
+        "rhea",
+        "shelf",
+        "leaves",
+        "Name\tWho\tSort\tGiven\tOpens\tShuts\nAnnual\tRhea Kapoor\tcasual\t1.234\t2026-01-01\t2026-12-31",
+      );
+      assert.isFalse(twoPlace.ready);
+      assert.include(JSON.stringify(twoPlace.problems), "2 decimal places");
+      // 2. 1.000 and 1.00 in a whole field read as 1, while 1,000 stays 1000.
+      assert.deepStrictEqual(parseNumberCell("1.000", { places: 0 }), { ok: true, value: 1 });
+      assert.deepStrictEqual(parseNumberCell("1.00", { places: 0 }), { ok: true, value: 1 });
+      assert.deepStrictEqual(parseNumberCell("1,000", { places: 0 }), { ok: true, value: 1000 });
+      // 3. Dots never ask, even on a three-place field like Tax rate.
+      const dotRate = yield* checkPaste(
+        "rhea",
+        "invoices",
+        "invoices",
+        "For;Client;Total, tax included;Tax rate;Prices include tax\r\nWeb work;Orbit Dental;2360.00;19.000;No",
+      );
+      assert.isTrue(dotRate.ready, JSON.stringify([dotRate.problems, dotRate.asks]));
+      assert.isUndefined(dotRate.asks.decimalMark);
+      // 4. Own exports with a three-place Tax rate never ask when re-checked.
+      yield* act("rhea", [
+        { do: "add", kind: "clients", with: { name: "Export Co", tax_percent: 19 } },
+      ]);
+      const exported = yield* transfer.exportCsv(as("rhea"), { orgId, space: "clients" });
+      const clientsCsv = exported.files.find((one) => one.kind === "clients")!.csv;
+      const rechecked = yield* checkPaste("rhea", "clients", "clients", clientsCsv);
+      assert.isUndefined(rechecked.asks.decimalMark, JSON.stringify(rechecked.asks));
+      assert.deepStrictEqual(rechecked.problems, []);
     }).pipe(Effect.provide(testLayer)),
   );
 
@@ -2295,5 +2353,36 @@ describe("SpaceTransfer", () => {
           assert.strictEqual(checked.problems[0]!.say, 'Row 1 says "USD" for Treasury.');
       }
     }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "importing a completed repeating task and its successor does not spawn a duplicate next occurrence",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const store = yield* SpaceRecords.SpaceRecords;
+        const csv = [
+          "What,Owner,Due,Repeats every,Stage",
+          "Weekly backup,Rhea Kapoor,2026-12-15,week,Done",
+          "Weekly backup,Rhea Kapoor,2026-12-22,week,Not started",
+        ].join("\r\n");
+        const checked = yield* checkPaste("rhea", "tasks", "tasks", csv);
+        assert.isTrue(checked.ready, JSON.stringify(checked.problems));
+        assert.strictEqual(checked.willAdd, 2);
+        const applied = yield* importPaste("rhea", "tasks", "tasks", csv);
+        assert.strictEqual(applied.added, 2);
+        const rhea = yield* store.who(orgId, { id: "rhea", owner: true });
+        const backups = (yield* store.list(orgId, rhea, { kind: "tasks" }))!.rows.filter(
+          (row) => row.cells.what === "Weekly backup",
+        );
+        assert.strictEqual(backups.length, 2);
+        // Completing the open task afterwards still spawns the next week normally.
+        const open = backups.find((row) => row.stage !== "done")!;
+        yield* act("rhea", [{ do: "move", id: open.id, by: "finish" }]);
+        const after = (yield* store.list(orgId, rhea, { kind: "tasks" }))!.rows.filter(
+          (row) => row.cells.what === "Weekly backup",
+        );
+        assert.strictEqual(after.length, 3);
+      }).pipe(Effect.provide(testLayer)),
   );
 });

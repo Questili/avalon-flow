@@ -274,6 +274,38 @@ describe("lists & views helpers", () => {
     expect(lanes("board", "due")).toEqual(lanes("board"));
     expect(lanes("board").map(([label]) => label)).toEqual(["Not started", "In progress", "Done"]);
 
+    // Calendar keeps host counts when grouped by its own date field without a stay, and counts loaded rows otherwise.
+    const calBlock = makeBlock({
+      views: ["calendar", "rows"],
+      on: "due",
+      rows: [row("a", "2026-12-18"), row("b", "2026-12-18")],
+      groups: [{ value: "2026-12-18", label: "2026-12-18", count: 5 }],
+      count: 5,
+    });
+    const calCounts = (block: AvalonEngineListBlock, group?: string | null) =>
+      avalonViewLook(
+        {
+          block,
+          views: ["calendar", "rows"],
+          view: "calendar",
+          boardBy: "stage",
+          calendarOn: "due",
+          query: group === undefined ? {} : { group },
+        },
+        at,
+        { undated: "No date" },
+      ).look.lanes.map((lane) => [lane.value, lane.count, lane.rows.length]);
+    expect(calCounts(calBlock, "due")).toEqual([["2026-12-18", 5, 2]]);
+    expect(calCounts(calBlock)).toEqual([["2026-12-18", 2, 2]]);
+    expect(calCounts(calBlock, "stage")).toEqual([["2026-12-18", 2, 2]]);
+    const stayBlock: AvalonEngineListBlock = {
+      ...calBlock,
+      columns: calBlock.columns.map((col) =>
+        col.name === "due" ? { ...col, until: "ends" } : col,
+      ),
+    };
+    expect(calCounts(stayBlock, "due")).toEqual([["2026-12-18", 2, 2]]);
+
     expect(avalonRangeRead("1.234", "KWD", "en-US")).toBe(1234);
     expect(avalonRangeRead("1,234", "KWD", "en-US")).toBe(1234000);
     expect(avalonRangeRead("1.250", "EUR", "de-DE")).toBe(125000);
@@ -407,6 +439,39 @@ describe("stays", () => {
       ["2026-12-28", ["Zoya"]],
       ["2026-12-29", ["Zoya", "Arjun"]],
     ]);
+  });
+
+  it("builds day lanes for calendar view regardless of query group, sorted by time", () => {
+    const timed = { ...day("at"), type: { _tag: "date" as const, time: true } };
+    const block = makeBlock({
+      views: ["calendar", "rows"],
+      by: "stage",
+      on: "at",
+      columns: [timed],
+      groups: [{ value: "open", label: "Open", count: 2 }],
+      rows: [
+        { ...stay("Late call", "2026-12-22T20:00", ""), cells: { at: "2026-12-22T20:00" } },
+        { ...stay("Morning call", "2026-12-22T09:00", ""), cells: { at: "2026-12-22T09:00" } },
+      ],
+      count: 2,
+    });
+    for (const query of [{}, { group: null }]) {
+      const lanes = avalonViewLook(
+        {
+          block,
+          query,
+          views: ["calendar", "rows"],
+          view: "calendar",
+          boardBy: "stage",
+          calendarOn: "at",
+        },
+        { now: Date.parse("2026-12-22T06:00:00Z"), zone: "Asia/Kolkata", locale: "en-GB" },
+        { undated: "No date" },
+      ).look.lanes;
+      expect(lanes.map((one) => [one.value, one.count, one.rows.map((row) => row.title)])).toEqual([
+        ["2026-12-22", 2, ["Morning call", "Late call"]],
+      ]);
+    }
   });
 });
 
