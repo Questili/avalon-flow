@@ -1313,11 +1313,15 @@ export const guardMailText = (
   };
 };
 
+/** A mail attached as a file, by its type or its name. */
+export const isMailFile = (file: { readonly name: string; readonly type: string }) =>
+  file.type.toLowerCase() === "message/rfc822" || /\.(?:eml|msg)$/i.test(file.name);
+
 /** An attached mail is a file named after its subject, so its name can carry that subject's code. */
 export const guardMailFile = <A extends { readonly name: string; readonly type: string }>(
   file: A,
 ): A => {
-  const stem = file.name.replace(/\.eml$/i, "");
-  if (stem === file.name && file.type !== "message/rfc822") return file;
+  if (!isMailFile(file)) return file;
+  const stem = file.name.replace(/\.(?:eml|msg)$/i, "");
   return { ...file, name: guardMailText(stem, "").subject + file.name.slice(stem.length) };
 };

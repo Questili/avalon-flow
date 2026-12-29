@@ -5,7 +5,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { arrivalIdOf, mailKeyOf } from "../../arrivals/ArrivalStore.ts";
 import { AvalonRefreshObserver } from "../../chat/AvalonRefreshHub.ts";
 import { AvalonConnections } from "../../connections/ConnectionsService.ts";
-import { guardMailText } from "../../connections/mailSecretGuard.ts";
+import { guardMailFile, guardMailText } from "../../connections/mailSecretGuard.ts";
 import type { MailArrival } from "../../connections/MailProvider.ts";
 import { billingHint, billingSenderOf } from "../../connections/MailSignals.ts";
 import { DAY_MS, MINUTE_MS } from "../../durations.ts";
@@ -137,7 +137,7 @@ export const checkHeld = Effect.fn("AvalonBillSenders.checkHeld")(function* (
       const verdict = yield* read({
         subject: mail.subject,
         text: mail.text,
-        files: message.body.attachments.map((file) => file.name),
+        files: message.body.attachments.map((file) => guardMailFile(file).name),
       });
       if (verdict === undefined) {
         if (checkAfter > 0)

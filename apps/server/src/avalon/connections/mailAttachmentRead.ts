@@ -11,7 +11,7 @@ import { cutText } from "../text.ts";
 import { cutBillPage } from "../bills/billCutter.ts";
 import { readPdfText } from "../work/statements/statementReader.ts";
 import type { MailAttachment, MailFile } from "./MailProvider.ts";
-import { guardMailText, looksLikeSignInMail, WITHHELD } from "./mailSecretGuard.ts";
+import { guardMailText, isMailFile, looksLikeSignInMail, WITHHELD } from "./mailSecretGuard.ts";
 import { failure } from "./MailTools.ts";
 
 /** One read's text, then where to read on: enough for a long contract in a few calls. */
@@ -39,7 +39,7 @@ const NO_MORE_PICTURES = `This turn has already drawn ${PDF_PAGE_IMAGES.pagesPer
 
 const kindOf = (file: Pick<MailFile, "name" | "type">) => {
   const type = file.type.toLowerCase();
-  if (type === "message/rfc822" || /\.eml$/i.test(file.name)) return { _tag: "mail" } as const;
+  if (isMailFile(file)) return { _tag: "mail" } as const;
   if (type === "application/pdf") return { _tag: "pdf", cap: readByteCap(null, true) } as const;
   if (type.startsWith("image/"))
     return { _tag: "picture", cap: PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } as const;

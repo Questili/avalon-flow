@@ -10392,16 +10392,16 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
           for (const person of [member, "zoya"])
             yield* sql`INSERT INTO avalon_handovers (org_id, person_id, thing, scope, given_by, given_at)
               VALUES (${orgId}, ${person}, 'mailbox', ${accounts}, ${owner}, 0)`;
-          const deliver = (name: string) =>
+          const deliver = (name: string, subject = name, file = `${name}.txt`) =>
             fake.deliver({
               to: ACCOUNTS,
               from: "Nara <nara@invented.example>",
-              subject: name,
+              subject,
               body: "Attached.",
               at: NOW,
               files: [
                 {
-                  name: `${name}.txt`,
+                  name: file,
                   mimeType: "text/plain",
                   data: Buffer.from(`${name}: two rooms, one kiln.`).toString("base64"),
                 },
@@ -10449,6 +10449,12 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
             return listed.items.map((one) => one.name);
           });
 
+          // What reading withholds isn't saved either.
+          for (const kept of [
+            deliver("Codes", "Your sign-in code is 551204"),
+            deliver("Mail", "Fwd", "Your sign-in code is 551204.eml"),
+          ])
+            assert.include((yield* save(member, kept).pipe(Effect.flip)).message, "can't save it");
           const studio = deliver("Studio");
           assert.include(
             yield* save(member, studio),
