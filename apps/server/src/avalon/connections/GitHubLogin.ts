@@ -525,7 +525,9 @@ export const make = Effect.fn("AvalonGitHubLogin.make")(function* (
         yield* clearWatch;
       }),
     );
-    yield* untell({ orgId, about: SIGN_IN_NEWS });
+    yield* untell({ orgId, about: SIGN_IN_NEWS }).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
     yield* touched;
     return yield* view();
   }, settle);
