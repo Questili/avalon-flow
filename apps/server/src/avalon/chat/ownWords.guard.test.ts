@@ -55,6 +55,8 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "avalon/lead/OutsideContent.ts": [0, 1, 0, OWN_WORD],
   "avalon/lead/Retirement.ts": [1, 0, 0, SHOWN],
   "avalon/lead/declinedSection.ts": [1, 0, 0, SHOWN],
+  // A message a person edited makes the summary kept of it stale; nothing is trusted for it.
+  "avalon/lead/sessionCarry.ts": [1, 0, 0, SHOWN],
   "avalon/lead/groupDigest.ts": [1, 0, 0, SHOWN],
   "avalon/lead/queueForMessage.ts": [2, 0, 0, WAKES],
   "avalon/lead/quietRunCard.ts": [0, 1, 0, ROUTINE],
