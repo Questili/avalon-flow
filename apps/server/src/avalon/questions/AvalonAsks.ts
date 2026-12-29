@@ -49,7 +49,7 @@ import {
   canChatAudienceReadWidget,
   canPersonReadCard,
   canPersonReadChoiceWidget,
-  hiddenSpaceCards,
+  hiddenChoiceCards,
   sendAskLine,
 } from "../chat/privateCards.ts";
 import { AvalonChatRepository } from "../chat/AvalonChatRepository.ts";
@@ -2284,7 +2284,7 @@ export const askTurn = Effect.fn("AvalonAsks.turn")(function* (input: {
     (row.recipient === "owner_level"
       ? yield* ownerLevel(row.orgId, targetPerson)
       : targetPerson === row.personId &&
-        (yield* hiddenSpaceCards(row.orgId, row.personId, [row.widgetId])).size === 0);
+        (yield* hiddenChoiceCards(row.orgId, row.personId, [row.widgetId])).size === 0);
   const fullAllowed =
     (row.chatId === input.chatId &&
       (directPerson === undefined || directPerson === row.personId) &&

@@ -122,6 +122,7 @@ const cardRecordIds = (card: ChoiceCard, plans: ReadonlyArray<CardPlan>) => {
   if (card.draftDoc !== undefined) ids.add(card.draftDoc.recordId);
   for (const plan of plans) {
     if ("recordId" in plan && typeof plan.recordId === "string") ids.add(plan.recordId);
+    if (plan.kind === "space_act") for (const row of plan.revs) if (row.target) ids.add(row.id);
   }
   return [...ids];
 };
@@ -455,16 +456,7 @@ export const canChatAudienceReadWidget = Effect.fn("AvalonPrivateCards.canChatAu
         return yield* ownerLevel(input.orgId, member.personId);
       }
       const plans = (yield* loadPlansByWidget(input.orgId, [input.widgetId])).get(input.widgetId);
-      // Theirs when it was put to them, and named what they could open then.
-      if (
-        !(yield* ownerLevel(input.orgId, member.personId)) &&
-        (yield* cardNamesShut(input.orgId, member.personId, input.widgetId))
-      )
-        return false;
-      if (
-        isSpaceCard(plans ?? []) &&
-        !(yield* canPersonReadChoiceWidget(input.orgId, member.personId, input.widgetId))
-      )
+      if ((yield* hiddenChoiceCards(input.orgId, member.personId, [input.widgetId])).size > 0)
         return false;
       if (input.ask?.recipient === "person") {
         if (member.personId !== input.ask.personId) return false;
@@ -660,18 +652,17 @@ export const canPersonReadChoiceWidget = Effect.fn("AvalonPrivateCards.canPerson
   },
 );
 
-const isSpaceCard = (plans: ReadonlyArray<CardPlan>) =>
-  plans.some((plan) => plan.kind === "space_act" || plan.kind === "space_import");
-
-/** Of these cards, the ones for a Space that this person may not read now, whoever's list they are on. */
-export const hiddenSpaceCards = Effect.fn("AvalonPrivateCards.hiddenSpaceCards")(function* (
+/** Of these cards, the ones their chat hides from this person now, whoever's list they are on. */
+export const hiddenChoiceCards = Effect.fn("AvalonPrivateCards.hiddenChoiceCards")(function* (
   orgId: AvalonOrgId,
   personId: AvalonPersonId,
   widgetIds: ReadonlyArray<AvalonWidgetId>,
 ) {
   if (widgetIds.length === 0) return new Set<AvalonWidgetId>();
-  const cards = [...(yield* loadPlansByWidget(orgId, [...new Set(widgetIds)]))].flatMap(
-    ([id, plans]) => (isSpaceCard(plans) ? [id] : []),
+  const sql = yield* SqlClient.SqlClient;
+  const cards = (yield* sql<{ id: AvalonWidgetId }>`SELECT widget_id AS id FROM avalon_widgets
+    WHERE org_id = ${orgId} AND type = 'choice' AND widget_id IN ${sql.in(widgetIds)}`).map(
+    (row) => row.id,
   );
   return new Set(cards).difference(yield* readableChoiceWidgetIds(orgId, personId, cards));
 });

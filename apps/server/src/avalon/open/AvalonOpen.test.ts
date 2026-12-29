@@ -26,6 +26,7 @@ import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
 import * as Pulse from "../pulse/people.ts";
 import * as AvalonPulse from "../pulse/AvalonPulse.ts";
 import { addTask, writeAs } from "../spaceEngine/tasks.testkit.ts";
+import { choiceCardState } from "../widgets/choiceCard.ts";
 import * as AvalonOpen from "./AvalonOpen.ts";
 
 // Invented company, people, tasks and money only: Ambermill.
@@ -62,6 +63,10 @@ const task = (
 ) =>
   addTask(orgId, rhea, { title, ownerId: holder, dueAt, ...(also === undefined ? {} : { also }) });
 
+const readyCard = choiceCardState({
+  question: "Ready?",
+  options: [{ label: "Yes" }, { label: "No" }],
+});
 /** A card in a chat waiting on `person`; foreign keys are off while these are seeded. */
 const waiting = Effect.fn("test.waiting")(function* (input: {
   readonly id: string;
@@ -72,10 +77,15 @@ const waiting = Effect.fn("test.waiting")(function* (input: {
   readonly createdAt?: number;
 }) {
   const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind,
+      author_agent_id, author_owner_person_id, author_thread_id, author_member_id, author_role, kind,
+      body, mentions_json, status, created_at)
+    VALUES (${`m-${input.id}`}, ${orgId}, ${input.chat}, (SELECT COUNT(*) + 1 FROM avalon_messages), 'agent',
+      'chief', ${rhea}, 'thread', 'bot-member', 'member', 'text', '', '[]', 'posted', ${stamp})`;
   yield* sql`INSERT INTO avalon_widgets (widget_id, org_id, chat_id, message_id, widget_class, type,
       revision, state_json, awaiting_json, updated_at)
     VALUES (${`g-${input.id}`}, ${orgId}, ${input.chat}, ${`m-${input.id}`}, 'native', 'choice', 1,
-      ${JSON.stringify(input.state ?? {})}, '[]', ${stamp})`;
+      ${JSON.stringify({ ...readyCard, ...input.state })}, '[]', ${stamp})`;
   yield* sql`INSERT INTO avalon_waiting (waiting_id, org_id, person_id, chat_id, message_id,
       widget_id, reason, created_at)
     VALUES (${input.id}, ${orgId}, ${input.person}, ${input.chat}, NULL, ${`g-${input.id}`},

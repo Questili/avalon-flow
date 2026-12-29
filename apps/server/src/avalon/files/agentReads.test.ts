@@ -30,6 +30,7 @@ import type { FilesActor } from "./visibility.ts";
 import {
   failure,
   filesTest,
+  makeFilesTestLayer,
   itemOf,
   meera,
   orgId,
@@ -40,7 +41,7 @@ import {
   system,
 } from "./files.testkit.ts";
 
-const test = filesTest();
+const test = filesTest(makeFilesTestLayer("file"));
 const isAvalonChatError = Schema.is(AvalonChatError);
 const folders = [
   "company",
@@ -355,6 +356,10 @@ test("a file sent in this chat is read by its name, and one sent elsewhere isn't
     const found = yield* readInTurn("register.txt");
     assert.strictEqual(found.text, "Invented words of register.txt");
     assert.isTrue(found.untrusted);
+    yield* sql`UPDATE avalon_chats SET shared_from_seq = 5 WHERE chat_id = 'files-team-chat'`;
+    yield* sql`UPDATE avalon_chat_members SET joined_seq = 5 WHERE member_id = 'member-seat'`;
+    yield* sql`UPDATE avalon_messages SET seq = 6 WHERE message_id = 'files-ask'`;
+    assert.include((yield* failure(readInTurn("register"))).message, "in Files or this chat");
     assert.include((yield* failure(readInTurn("salaries.txt"))).message, "in Files or this chat");
   }));
 

@@ -22,7 +22,7 @@ import { stableStringify } from "@t3tools/shared/relaySigning";
 import { AvalonToolText } from "./leadSchemas.ts";
 import { takeLogo } from "../gendocs/brand.ts";
 import { AvalonDocRenderer } from "../gendocs/render.ts";
-import { turnChat } from "../lead/Audience.ts";
+import { effectiveAudience, turnChat } from "../lead/Audience.ts";
 import { fileReadThisTurn, outsideStamp, CHECK_IT } from "../lead/OutsideContent.ts";
 import { setUpAsked } from "../shell/setUp.ts";
 import { AvalonLevelGate } from "../lead/LevelGate.ts";
@@ -245,7 +245,12 @@ const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof Profil
     // The logo is an image the owner sent in this chat, copied now so clearing the chat keeps it.
     const taken =
       typeof logoId === "string"
-        ? yield* takeLogo(lead.orgId, (yield* writerFor(lead)).chatId, logoId)
+        ? yield* takeLogo(
+            lead.orgId,
+            (yield* writerFor(lead)).chatId,
+            logoId,
+            (yield* effectiveAudience(lead)) !== "owner_only",
+          )
         : undefined;
     // Drawn once as documents draw it, where Typst is here already, so the card shows a real logo.
     const renderer = yield* Effect.serviceOption(AvalonDocRenderer);

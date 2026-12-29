@@ -13,6 +13,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { iso } from "../dayText.ts";
 import { accessSql } from "../people/AvalonAccess.ts";
+import { listed } from "../spaceEngine/build/words.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { whoFor } from "../spaceEngine/service/chatRefs.ts";
 import { addDate } from "../spaceEngine/reader.ts";
@@ -84,14 +85,17 @@ export const tell = Effect.fn("AvalonBell.tell")(function* (input: {
   if (news.length === 0) return;
   const sql = yield* SqlClient.SqlClient;
   const at = yield* Clock.currentTimeMillis;
-  const ids = [...new Set(news.flatMap((one) => one.records ?? []))];
+  const ids = [
+    ...new Set(news.flatMap((one) => (one.figure === undefined ? (one.records ?? []) : []))),
+  ];
   const now =
     ids.length === 0
       ? undefined
       : yield* readRecordWords({ orgId, who: EVERYTHING, moment: yield* momentIn(orgId), ids });
   for (const one of news) {
     const about = one.about ?? one.id;
-    const unfinished = (one.records ?? []).some((id) => now?.get(id)?.done === false);
+    const unfinished =
+      one.figure === undefined && (one.records ?? []).some((id) => now?.get(id)?.done === false);
     const [added] = yield* sql<{ seq: number }>`INSERT INTO avalon_bell
         (org_id, person_id, news_id, about, at, title, line, records_json, wait, unfinished,
          ask_json, to_json, urgent, ring)
@@ -277,10 +281,14 @@ const shown = (
     const names = row.about === namedOn(ids[0] ?? "");
     if (!names && row.unfinished === 1 && !open.some((id) => truly.get(id)?.done === false))
       continue;
-    if (row.askJson !== null && !figures.has(row.askJson)) continue;
+    // Older figure lines saved names without IDs. Their audience can no longer be checked.
+    if (row.askJson !== null && (row.recordsJson === null || !figures.has(row.askJson))) continue;
     const [id] = ids;
-    const record = ids.length === 1 && id !== undefined ? words.get(id) : undefined;
+    const record =
+      row.askJson === null && ids.length === 1 && id !== undefined ? words.get(id) : undefined;
     let line = row.line;
+    if (row.askJson !== null && open.length > 0)
+      line += " · " + listed(open.map((key) => words.get(key)!.title));
     if (row.wait !== null) {
       const item = waits.get(`${id}\0${row.wait}`);
       if (item === undefined) continue;

@@ -335,7 +335,8 @@ roles:
           ],
       }
     money_out: { see: "hidden = 'no' and theirs = 'yes'", do: [] }
-    subscriptions: { see: "private = 'no' and project.theirs = 'yes'", do: [] }
+    subscriptions:
+      { see: "private = 'no' and project.hidden = 'no' and project.theirs = 'yes'", do: [] }
 screens:
   home:
     now: { figures: [to_pay, due_soon, "spent in this_month", owed_to_partners] }

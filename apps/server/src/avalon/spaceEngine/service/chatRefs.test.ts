@@ -177,12 +177,17 @@ kinds:
       at: { type: date, time: true, need: true }
       summary: { type: text }
     takes: { sent_mail: { about: account, how: how, how_is: email, at: at, what: summary } }
+  orders:
+    title: ref
+    words: { one: Order, many: Orders, add: New order }
+    fields:
+      ref: { type: serial, pattern: "BL-{year}-{000}" }
   bills:
     title: ref
     words: { one: Bill, many: Bills, add: New bill }
     currency: own
     fields:
-      ref: { type: serial, pattern: "BL/{000}" }
+      ref: { type: serial, pattern: "BL-{000}" }
       account: { type: link, to: accounts }
       amount: { type: money }
       private: { type: choice, of: ["yes", "no"], start: "'no'" }
@@ -199,11 +204,12 @@ roles:
   clerk:
     accounts: { see: "1 = 1", show: [name, email], do: [add] }
     people_there: { see: "private = 'no'", show: all, do: [add] }
+    orders: { see: all, show: all, do: [add] }
     bills: { see: "private = 'no'", show: all, do: [add, send_out] }
 `;
 
 const database = AvalonPersistence.layer.pipe(
-  Layer.provideMerge(makeMigratedSqliteLayer()),
+  Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-repoint-chat-" })),
   Layer.provideMerge(NodeServices.layer),
 );
@@ -958,6 +964,12 @@ roles:
             with: { name: "Lumen", terms: "Pays only after two reminders" },
           },
           { do: "add", kind: "accounts", with: { name: "Quiet Harbour" } },
+          { do: "add", kind: "orders", with: {} },
+          {
+            do: "add",
+            kind: "people_there",
+            with: { name: "Österreich Holding", account: "$acc", private: "yes" },
+          },
           { do: "add", kind: "people_there", with: { name: "Asha Verma", account: "$acc" } },
           {
             do: "add",
@@ -975,6 +987,18 @@ roles:
         (yield* unreadableBy(orgId, dev, "Did kabir anand reply?")) ?? "",
         "a private record",
       );
+      const hidden = yield* Effect.forEach(["BL-002", "BL-2026-001"], (token) =>
+        hiddenInText(orgId, "zoya", "Check " + token),
+      );
+      assert.deepEqual(hidden, [
+        "BL-002 is something they can't see",
+        "BL-2026-001 is something they can't see",
+      ]);
+      assert.include(
+        (yield* unreadableBy(orgId, dev, "Ask Österreich Holding")) ?? "",
+        "a private record",
+      );
+      assert.isUndefined(yield* hiddenInText(orgId, dev, "Check BL-001"));
       assert.include((yield* unreadableBy(orgId, dev, "Is it 9,100 now?")) ?? "", "a sum");
       // A field of a record she opens, but may not read, says no more than one she can't open.
       const repeated = "Orbit pays in sixty days, 5,500 a visit, ok?";

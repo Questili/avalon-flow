@@ -11,6 +11,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { sentFileSource } from "../chat/sharing.ts";
 import { AvalonAttachmentStore } from "../chat/AvalonAttachmentStore.ts";
 import { isKeyRequest, KEY_SENT_STORED } from "../chat/keySent.ts";
 import { keepVisualPageLoad } from "../chat/visualOutside.ts";
@@ -96,11 +97,9 @@ export const keepDocFiles = Effect.fn("AvalonDocFiles.keep")(function* (
       writer.chatId === undefined
         ? []
         : yield* sql<FileRow>`SELECT a.attachment_id AS "attachmentId",
-            (SELECT json_extract(j.value, '$.mimeType') FROM json_each(COALESCE(m.attachments_json, '[]')) j
+            (SELECT json_extract(j.value, '$.mimeType') FROM json_each(COALESCE(avalon_messages.attachments_json, '[]')) j
               WHERE json_extract(j.value, '$.id') = a.attachment_id) AS "mimeType"
-          FROM avalon_message_attachments a
-          JOIN avalon_messages m ON m.org_id = a.org_id AND m.message_id = a.message_id
-          WHERE a.org_id = ${orgId} AND a.chat_id = ${writer.chatId} AND m.status <> 'deleted'
+          ${sentFileSource(sql, orgId, writer.chatId, writer.view !== undefined)}
             AND a.attachment_id IN ${sql.in(missing)} ORDER BY a.attachment_id`;
     // Only files a doc of this org shows, and only to a writer who may read that doc.
     const fromDocs = !(yield* readsDocs(orgId, writer))

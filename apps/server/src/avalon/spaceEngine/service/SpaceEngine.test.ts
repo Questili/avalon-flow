@@ -2619,3 +2619,52 @@ it.effect(
       });
     }).pipe(Effect.provide(onDisk)),
 );
+
+it.effect("a hidden project keeps its subscriptions from its lead, not its shared tasks", () =>
+  Effect.gen(function* () {
+    const { app, client, api } = yield* seed;
+    const store = yield* SpaceRecords.SpaceRecords;
+    yield* store.setRoles(orgId, {
+      space: "spending",
+      person: "dev",
+      roles: ["project_lead"],
+      by: "rhea",
+    });
+    const made = yield* act("rhea", [
+      { do: "add", kind: "tasks", as: "pay", with: { what: "Review pay", project: app } },
+      {
+        do: "add",
+        kind: "subscriptions",
+        as: "plan",
+        with: {
+          what: "Design plan",
+          project: app,
+          amount: { minor: 4500, currency: "INR" },
+          cycle: "monthly",
+          renews: "2027-01-05",
+        },
+      },
+    ]);
+    const pay = idOf(made, "pay");
+    const ids = [app, pay, idOf(made, "plan"), api];
+    const dev = yield* store.who(orgId, { id: "dev", owner: false });
+    const access = (who: Who) =>
+      Effect.forEach(ids, (id) => Effect.map(store.record(orgId, who, id), Boolean));
+    assert.deepEqual(yield* access(dev), [true, true, true, true]);
+    for (const id of [client, app]) {
+      assert.strictEqual(
+        (yield* act("rhea", [{ do: "edit", id, with: { private: "yes" } }]))._tag,
+        "done",
+      );
+      assert.deepEqual(yield* access(dev), [false, true, false, true]);
+      assert.deepEqual(yield* access({ id: "rhea", owner: true, roles: [] }), [
+        true,
+        true,
+        true,
+        true,
+      ]);
+      yield* act("rhea", [{ do: "edit", id, with: { private: "no" } }]);
+      assert.deepEqual(yield* access(dev), [true, true, true, true]);
+    }
+  }).pipe(Effect.provide(onDisk)),
+);

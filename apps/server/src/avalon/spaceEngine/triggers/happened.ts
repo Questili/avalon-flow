@@ -6,7 +6,6 @@ import { DAY_MS } from "../../durations.ts";
 import { ownerLevel } from "../../people/AvalonAccess.ts";
 import { quoteLine } from "../../text.ts";
 import { textLocale } from "../../work/companyProfile.ts";
-import { listed } from "../build/words.ts";
 import { figureLabel, labelOf } from "../service/words.ts";
 import type { Company, SpaceStore } from "../types.ts";
 import { dueClock, type DueClock } from "../waits/query.ts";
@@ -148,14 +147,7 @@ export const behindFigure = Effect.fn("SpaceTriggers.behindFigure")(function* (
   });
   const page = yield* store.list(orgId, who, { kind, list: list.id, size: BEHIND });
   if (page === undefined || page.rows.length === 0) return undefined;
-  const titles = yield* store.titles(
-    orgId,
-    who,
-    page.rows.map((row) => row.id),
-  );
-  const names = page.rows.map((row) => titles.get(row.id) || kindOneWord(c, kind));
-  const left = page.count - names.length;
-  return left > 0 ? `${names.join(", ")} and ${left} more` : listed(names);
+  return page.rows.map((row) => row.id);
 });
 
 /** "now ₹6,000 (went above ₹5,000)" */

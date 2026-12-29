@@ -58,6 +58,7 @@ import * as AttachmentStore from "../chat/AvalonAttachmentStore.ts";
 import { type McpCapability, McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import { turnAsker, turnAudience } from "../lead/Audience.ts";
 import { turnWords } from "../chat/turnWords.ts";
+import { waitingFor } from "../chat/AvalonChatService.ts";
 import { canChatAudienceReadWidget, canPersonReadChoiceWidget } from "../chat/privateCards.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { cardText } from "../tasksKey/cardText.ts";
@@ -96,6 +97,7 @@ import {
   wakeupId,
   zoya,
 } from "./AvalonAsks.testkit.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { addClients, addTask, writeAs } from "../spaceEngine/tasks.testkit.ts";
 import { prepareActCard } from "../spaceEngine/build/actCard.ts";
 import { cardRef, openCardLines } from "../spaceEngine/build/ownCards.ts";
@@ -440,6 +442,60 @@ it.effect("a card that named a client is closed to someone who can no longer ope
       { do: "edit", id: "clients:1", with: { private: "yes" } },
     ]);
     assert.isFalse(yield* reads);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a question about a record leaves every list of someone who can no longer open it", () =>
+  Effect.gen(function* () {
+    const { open, hosted, chat, sql, direct } = yield* seed();
+    yield* addClients(orgId, rhea.personId, ["Harbourline Hotels"], [zoya.personId]);
+    const lead = yield* askTurn("Ask Zoya", direct.chatId, rhea);
+    const ask = (question: string, about?: ReadonlyArray<string>) => {
+      const answers = [{ label: "Yes" }, { label: "No" }];
+      const input = { to: "Zoya", question, answers, ...(about === undefined ? {} : { about }) };
+      return inAskTurn(lead, "avalon_ask", input, (turn, chatId) =>
+        askQuestion(turn, chatId, input),
+      );
+    };
+    const asked = yield* ask("Are the terms signed?", ["clients:1"]);
+    yield* ask("Did clients:1 pay?");
+    const { chatId } = yield* chat.readAsk([zoya], asked.askId);
+    yield* open({ clientId: "other", question: "Is the van ready?", about: ["clients:999"] });
+    const waiting = waitingFor(zoya).pipe(
+      Effect.map((items) => items.map((item) => item.question)),
+    );
+    const due = askTurnText({ orgId, agentId, chatId, askId: asked.askId, ending: "due" });
+    assert.sameMembers(
+      [...(yield* waiting)],
+      ["Are the terms signed?", "Did Harbourline Hotels pay?", "Is the van ready?"],
+    );
+    assert.include(yield* due, "Are the terms signed?");
+
+    yield* (yield* spaceStore()).setRoles(orgId, {
+      space: "clients",
+      person: zoya.personId,
+      roles: [],
+      by: rhea.personId,
+    });
+    assert.deepStrictEqual(yield* waiting, ["Is the van ready?"]);
+    assert.notInclude(yield* due, "Are the terms signed?");
+    assert.deepStrictEqual(yield* dismissAllQuestions(zoya, chat), { dismissed: 1, skipped: 0 });
+
+    // The owner's bill question reaches whoever keeps the books, who isn't in the owner's chat.
+    yield* sql`INSERT INTO avalon_handovers (org_id, person_id, thing, scope, given_by, given_at)
+      VALUES (${orgId}, ${zoya.personId}, 'books', '', ${rhea.personId}, ${started})`;
+    yield* hosted({
+      clientId: "bill",
+      to: { holders: "books" },
+      askerChatId: direct.chatId,
+      question: "Are these two bills the same?",
+      options: [{ label: "Keep both" }, { label: "Not now" }],
+      plans: [{ plan: payment, label: "Keep both", line: "Keep both bills" }],
+    });
+    assert.deepStrictEqual(
+      (yield* waitingFor(zoya, { others: true })).map((item) => item.question),
+      ["Are these two bills the same?"],
+    );
   }).pipe(Effect.provide(layer)),
 );
 

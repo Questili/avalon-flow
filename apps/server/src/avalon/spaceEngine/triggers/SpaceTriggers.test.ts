@@ -147,14 +147,13 @@ const getThreadShell: ThreadManagementService["Service"]["getThreadShell"] = (id
 
 const toolkit = Toolkit.make(spaceTriggerTool);
 
-const baseLayer = Layer.mergeAll(identityLayer, gateLayer).pipe(
+const services = Layer.mergeAll(identityLayer, gateLayer).pipe(
   Layer.provideMerge(SpaceTriggers.layer),
   Layer.provideMerge(SpaceRecords.layer),
   Layer.provideMerge(AvalonEventQueue.layer),
   Layer.provideMerge(AvalonChatHub.layer),
   Layer.provideMerge(AvalonChatRepository.layer),
   Layer.provideMerge(AvalonPersistence.layer),
-  Layer.provideMerge(makeMigratedSqliteLayer()),
   Layer.provideMerge(
     Layer.succeed(ThreadManagementService, {
       getThreadShell,
@@ -164,6 +163,9 @@ const baseLayer = Layer.mergeAll(identityLayer, gateLayer).pipe(
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-space-triggers-" })),
   Layer.provideMerge(NodeServices.layer),
 );
+
+const baseLayer = services.pipe(Layer.provideMerge(makeMigratedSqliteLayer()));
+const disk = services.pipe(Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })));
 
 const fullLayer = Layer.mergeAll(
   AvalonToolGate.layer,
@@ -338,15 +340,24 @@ describe("SpaceTriggers", () => {
       yield* triggers.tickOrg(orgId);
       const loan = (item: string, hidden: string) =>
         ({ do: "add", kind: "loans", with: { item, due: "2026-12-30", private: hidden } }) as const;
-      yield* writeLoan(rhea, true, [loan("Boom mic", "no"), loan("Secret rig", "yes")]);
+      const added = yield* writeLoan(rhea, true, [
+        loan("Boom mic", "no"),
+        loan("Secret rig", "yes"),
+      ]);
       yield* triggers.tickOrg(orgId);
       const [owners] = yield* bellOf(rhea);
       assert.include(owners, "Boom mic");
       assert.include(owners, "Secret rig");
       assert.notInclude(owners, "above");
+      yield* writeLoan(rhea, true, [
+        { do: "edit", id: added.wrote[0]!.id, with: { item: "Mic stand" } },
+      ]);
+      const [changed] = yield* bellOf(rhea);
+      assert.include(changed, "Mic stand");
+      assert.notInclude(changed, "Boom mic");
       // One who can't open all it counts isn't told of it at all.
       assert.deepStrictEqual(yield* bellOf(zoya), []);
-    }).pipe(Effect.provide(baseLayer)),
+    }).pipe(Effect.provide(disk)),
   );
 
   it.effect(

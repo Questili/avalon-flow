@@ -5,7 +5,7 @@ import * as Option from "effect/Option";
 
 import { chatFiles } from "../../gendocs/brand.ts";
 import { AvalonServer } from "../../AvalonServer.ts";
-import { turnChat } from "../../lead/Audience.ts";
+import { effectiveAudience, turnChat } from "../../lead/Audience.ts";
 import { ownerLevel } from "../../people/AvalonAccess.ts";
 import { shortHash } from "../../shortHash.ts";
 import type { SpaceActFile } from "../../widgets/cardPlans.ts";
@@ -87,7 +87,12 @@ export const filesGiven = Effect.fn("SpaceAgentFiles.given")(function* (
     if (turn === null)
       return yield* invalid(`There is no file “${file}”. Give the id of one in Files.`);
     const chat = yield* turnChat(turn);
-    const [found] = yield* chatFiles(orgId, chat?.chatId, [file]);
+    const [found] = yield* chatFiles(
+      orgId,
+      chat?.chatId,
+      [file],
+      (yield* effectiveAudience(turn)) !== "owner_only",
+    );
     if (found === undefined)
       return yield* invalid(
         `There is no file “${file}” in this chat. Name one sent here, or give the id of one in Files.`,

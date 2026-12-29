@@ -741,6 +741,8 @@ describe("whose mail it is", () => {
       const { feedId, mark } = feed;
       mail("box-zoya", RECEIPTS, "Receipt", RECEIPT, receipt);
       mail("box-zoya", RECEIPTS, "Your code is 482913", "Your sign-in code is 482913.");
+      const link = "https://shop.example/magic-login?token=8f3kd92mz71q";
+      mail("box-zoya", RECEIPTS, "Linked", `${RECEIPT}\nManage billing: ${link}`, receipt);
       mail("box-zoya", RECEIPTS, "Forged", RECEIPT, receipt);
       const forged = boxes.get("box-zoya")!.held;
       const one = forged.get("Forged")!;
@@ -748,9 +750,14 @@ describe("whose mail it is", () => {
       yield* later();
       assert.deepStrictEqual([...new Set(seen.searched)], [`box-zoya:${RECEIPTS}`]);
       assert.isFalse(seen.prompts.some((prompt) => /results|482913|company's own/.test(prompt)));
+      assert.isTrue(
+        seen.prompts.some((prompt) => prompt.includes("Manage billing: [link hidden]")),
+      );
+      assert.isFalse(seen.prompts.some((prompt) => prompt.includes("magic-login")));
       const mails = yield* itemsOf(zoya, feedId);
-      assert.lengthOf(mails, 3);
+      assert.lengthOf(mails, 4);
       assert.deepStrictEqual(mails.map((each) => each.state).toSorted(), [
+        "held",
         "held",
         "held",
         "skipped",

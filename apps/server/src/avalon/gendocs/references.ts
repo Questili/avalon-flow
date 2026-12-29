@@ -78,11 +78,12 @@ export const checkReferences = Effect.fn("AvalonDocReferences.check")(function* 
   orgId: AvalonOrgId,
   chatId: string | undefined,
   ids: ReadonlyArray<string>,
+  shared: boolean,
 ) {
   if (ids.length === 0) return [];
   if (ids.length > REFERENCE_CAPS.files)
     return yield* invalid(`Give at most ${REFERENCE_CAPS.files} references. ${NOTHING}`);
-  const found = yield* chatFiles(orgId, chatId, ids);
+  const found = yield* chatFiles(orgId, chatId, ids, shared);
   const taken = new Set<string>();
   const references: Array<Reference> = [];
   for (const [index, id] of ids.entries()) {

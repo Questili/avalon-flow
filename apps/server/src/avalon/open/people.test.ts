@@ -39,6 +39,7 @@ import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
 import * as AvalonPulse from "../pulse/AvalonPulse.ts";
 import * as Pulse from "../pulse/people.ts";
 import { addJob, editJob, publishJobs } from "../spaceEngine/waits/jobs.testkit.ts";
+import { choiceCardState } from "../widgets/choiceCard.ts";
 import * as Open from "./people.ts";
 
 // Invented company, people and tasks only: Ambermill.
@@ -301,10 +302,21 @@ it.effect("an approval waiting on her leaves her stream when it lapses, nothing 
           state, created_at, updated_at, expires_at)
         VALUES ('act-1', ${orgId}, 'act-1', 'invented', '{}', '{}', 'd', 'n', 0, 'r', 'chief', 't',
           '{}', '[]', 'awaiting_approval', ${NOW - DAY}, ${NOW - DAY}, ${NOW + HOUR / 2})`;
+      yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind,
+          author_agent_id, author_owner_person_id, author_thread_id, author_member_id, author_role, kind,
+          body, mentions_json, status, created_at)
+        VALUES ('m-1', ${orgId}, 'chat-meera', (SELECT COUNT(*) + 1 FROM avalon_messages), 'agent',
+          'chief', ${rhea}, 'thread', 'bot-member', 'member', 'text', '', '[]', 'posted', ${stamp})`;
       yield* sql`INSERT INTO avalon_widgets (widget_id, org_id, chat_id, message_id, widget_class,
           type, revision, state_json, awaiting_json, updated_at)
         VALUES ('g-1', ${orgId}, 'chat-meera', 'm-1', 'native', 'choice', 1,
-          ${JSON.stringify({ actionId: "act-1" })}, '[]', ${stamp})`;
+          ${JSON.stringify({
+            ...choiceCardState({
+              question: "Ready?",
+              options: [{ label: "Yes" }, { label: "No" }],
+            }),
+            actionId: "act-1",
+          })}, '[]', ${stamp})`;
       yield* sql`INSERT INTO avalon_waiting (waiting_id, org_id, person_id, chat_id, widget_id,
           reason, created_at)
         VALUES ('wait-1', ${orgId}, ${meera}, 'chat-meera', 'g-1', 'approval', ${stamp})`;

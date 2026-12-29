@@ -41,8 +41,9 @@ export type ViewedRecord = ResolvedRecord & {
 const SPACE_RECORD_ID_RE = /^[a-z][a-z0-9_]*:[1-9]\d*$/;
 const SPACE_RECORD_ID_IN_TEXT_RE = /(?<![a-z0-9_:])([a-z][a-z0-9_]*:[1-9]\d*)(?![a-z0-9_:])/g;
 const OLD_RECORD_ID_IN_TEXT_RE = /(?<!\w)rec_[0-9a-z]+(?!\w)/g;
+// A printed number has a digit and a separator: INV/26-27/004, PO-2026-17.
 const SERIAL_IN_TEXT_RE =
-  /(?<![\w/-])(?:[A-Z][A-Z0-9]{0,7}-[1-9]\d{0,8}|[A-Z0-9-]+(?:\/[A-Z0-9-]+)+)(?![\w/-])/gi;
+  /(?<![\p{L}\p{N}/-])[\p{L}\p{N}]+(?:[/-][\p{L}\p{N}]+)+(?![\p{L}\p{N}/-])/gu;
 
 export const isSpaceRecordId = (value: string): boolean => SPACE_RECORD_ID_RE.test(value.trim());
 
@@ -55,7 +56,7 @@ export const extractSpaceRecordIds = (text: string): ReadonlyArray<string> => [
 ];
 
 export const extractSerialTokens = (text: string): ReadonlyArray<string> => [
-  ...new Set(Array.from(text.matchAll(SERIAL_IN_TEXT_RE), (m) => m[0]!)),
+  ...new Set((text.match(SERIAL_IN_TEXT_RE) ?? []).filter((token) => /\d/.test(token))),
 ];
 
 export const systemWho = (id = "system"): Who => ({ id, owner: true, roles: [] });
@@ -448,6 +449,9 @@ export const movesForEvent = (
   return matched;
 };
 
+// SQLite lowers only plain letters, so the text must be lowered the same way.
+const sqliteLower = (text: string) => text.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
+
 const MONEY_FACTORS = [1, 100, 1000];
 
 /**
@@ -500,7 +504,9 @@ export const hiddenInText = Effect.fn("SpaceChatRefs.hiddenInText")(function* (
   const catalog = yield* readCatalog(orgId);
   const { opens, reads } = rightsOf(c, who);
   const fold = (words: string) => words.toLowerCase().replace(/\s+/g, " ");
-  const folded = fold(text);
+  const plain = sqliteLower(text).replace(/\s+/g, " ");
+  const full = fold(text);
+  const folded = plain === full ? full : plain + "\n" + full;
   const theirs = fold(own);
   const amounts = [...new Set(figures.flatMap((n) => MONEY_FACTORS.map((by) => n * by)))];
   for (const cKind of Object.values(c.kinds)) {
@@ -512,7 +518,7 @@ export const hiddenInText = Effect.fn("SpaceChatRefs.hiddenInText")(function* (
     if (titled.length > 0 && opens(cKind.name)) {
       const named = yield* sql.unsafe<{ id: string }>(
         `SELECT i.id ${from} AND length(${titled[0]}) >= 6
-           ${titled.map((title) => `AND instr(?, lower(${title})) > 0`).join(" ")}`,
+           ${titled.map((title) => `AND instr(?, ifnull(lower(${title}), '')) > 0`).join(" ")}`,
         [orgId, ...titled.map(() => folded)],
       );
       for (const { id } of named)
@@ -836,8 +842,7 @@ export const recordsTitledIn = Effect.fn("SpaceChatRefs.recordsTitledIn")(functi
           ({ ty }) => (ty.t === "link" || ty.t === "links") && ty.to === to,
         ),
     ).length;
-  // SQLite lowers only plain letters, so the text must be lowered the same way.
-  const folded = text.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
+  const folded = sqliteLower(text);
   const first = encodeStrings(firstWordsIn(folded));
   for (const kind of kinds) {
     const table = catalog.get(kind.name);

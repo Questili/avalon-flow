@@ -1087,7 +1087,7 @@ describe("files the agent makes", () => {
         WHERE message_id = 'msg-4'`;
       yield* sql`INSERT INTO avalon_message_attachments (attachment_id, org_id, chat_id, message_id)
         VALUES (${referenceId}, ${orgId}, 'lead-chat', 'msg-4')`;
-      const elsewhere = yield* checkReferences(orgId, "other-chat", [referenceId]).pipe(
+      const elsewhere = yield* checkReferences(orgId, "other-chat", [referenceId], false).pipe(
         Effect.flip,
       );
       assert.match(elsewhere.message, /not a file in this chat/);
