@@ -102,7 +102,7 @@ const classifyParts = (message: MailMessage) => {
       continue;
     }
     const item = { id: part.attachmentId, name };
-    if (part.inline === true && mimeType !== "application/pdf") {
+    if (part.inline === true) {
       (isCandidateBillFile(name, mimeType, { automated: false, subject: "" })
         ? inlineBills
         : inlineOther

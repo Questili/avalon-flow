@@ -1201,6 +1201,7 @@ it.effect("an Outlook cloud link is listed without an id and its read says what 
         files: [
           { name: "Statement.xlsx", mimeType: "application/vnd.ms-excel", data: "", link: true },
           { name: "logo.png", mimeType: "image/png", data: "iVBORw0K", inline: true },
+          { name: "terms.pdf", mimeType: "application/pdf", data: "iVBORw0K", inline: true },
         ],
       });
       const thread = yield* call(MAIL_TOOL.read, { threadId: mail.threadId });
@@ -1212,6 +1213,13 @@ it.effect("an Outlook cloud link is listed without an id and its read says what 
           bytes: 6 + OUTLOOK_LISTS_OVER,
           attachmentId: `${mail.id}-a1`,
           inline: true,
+        },
+        // Apple Mail marks a PDF inline too: it is still a file.
+        {
+          name: "terms.pdf",
+          type: "application/pdf",
+          bytes: 6 + OUTLOOK_LISTS_OVER,
+          attachmentId: `${mail.id}-a2`,
         },
       ]);
       const refused = yield* provider

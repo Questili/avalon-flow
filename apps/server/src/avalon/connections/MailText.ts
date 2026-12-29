@@ -381,8 +381,11 @@ const headerOf = (headers: unknown, name: string) => {
   ) as { readonly value?: unknown } | undefined;
   return typeof found?.value === "string" ? found.value : undefined;
 };
+export const isPicture = (type: string) => /^\s*image\//i.test(type);
+/** A picture shown within the text. Apple Mail calls every file inline, and a PDF is still a file. */
 export const isInlinePart = (part: unknown) => {
-  const headers = (part as Part | null | undefined)?.headers;
+  const { headers, mimeType } = (part ?? {}) as Part;
+  if (typeof mimeType !== "string" || !isPicture(mimeType)) return false;
   const disposition = headerOf(headers, "Content-Disposition");
   return disposition !== undefined
     ? /^\s*inline\b/i.test(disposition)
