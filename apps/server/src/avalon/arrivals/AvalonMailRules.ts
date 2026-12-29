@@ -46,7 +46,7 @@ import { mailGapCatchUpOf } from "./mailGapCatchUp.ts";
 import { mailRuleContentHash } from "./ruleContent.ts";
 import { holdRuleMail, stopQueuedRuleMail } from "./ruleLifecycle.ts";
 import { monthlyMailRuleLimit } from "./ruleLimit.ts";
-import { ruleMaker, ruleSetter } from "./ruleAccess.ts";
+import { companyRuleMailboxReady, ruleMaker, ruleSetter } from "./ruleAccess.ts";
 import { recordManualRuleMail, wakeRuleMail, type WakeMail } from "./ruleWake.ts";
 import {
   mailRuleHeaderFacts,
@@ -152,10 +152,12 @@ type RuleRow = Omit<
   | "lastRanAt"
   | "lead"
   | "mailboxLabel"
+  | "mailboxUnavailable"
 > & {
   readonly demoted: 0 | 1;
   readonly editorDemoted: 0 | 1;
   readonly mailboxLabel: string | null;
+  readonly mailboxUnavailable: 0 | 1;
   readonly leadName: string | null;
   readonly leadRetired: 0 | 1;
   readonly lastStartedAt: number | null;
@@ -224,6 +226,8 @@ const make = Effect.gen(function* () {
     r.created_at AS "createdAt", r.updated_at AS "updatedAt",
     (SELECT COALESCE(c.account_label, c.label) FROM avalon_connections c WHERE c.org_id = r.org_id
       AND c.connection_id = r.connection_id AND c.removed_at IS NULL) AS "mailboxLabel",
+    NOT EXISTS (SELECT 1 FROM avalon_connections c WHERE c.org_id = r.org_id
+      AND c.connection_id = r.connection_id AND ${companyRuleMailboxReady(sql)}) AS "mailboxUnavailable",
     (SELECT l.name FROM avalon_leads l WHERE l.org_id = r.org_id AND l.agent_id = r.agent_id) AS "leadName",
     EXISTS (SELECT 1 FROM avalon_agents a WHERE a.org_id = r.org_id AND a.agent_id = r.agent_id
       AND a.retired_at IS NOT NULL) AS "leadRetired",
@@ -269,6 +273,7 @@ const make = Effect.gen(function* () {
       leadName,
       leadRetired,
       mailboxLabel,
+      mailboxUnavailable,
       ...view
     } = row;
     return {
@@ -278,6 +283,7 @@ const make = Effect.gen(function* () {
       ...(editorDemoted === 1 ? { editorDemoted: true as const } : {}),
       ...(lastStartedAt === null ? {} : { lastRanAt: iso(lastStartedAt) }),
       ...(mailboxLabel === null ? {} : { mailboxLabel }),
+      ...(mailboxUnavailable === 1 ? { mailboxUnavailable: true as const } : {}),
       ...(leadName === null
         ? {}
         : { lead: { name: leadName, ...(leadRetired === 1 ? { retired: true as const } : {}) } }),

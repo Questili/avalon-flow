@@ -352,6 +352,58 @@ it.effect("lists only recently removed rules and reads history after mailbox rem
   }).pipe(Effect.provide(fixture)),
 );
 
+it.effect(
+  "marks a rule's mailbox unavailable while paused, disconnected or removed, and clears it on resume",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* seed();
+      const rules = yield* MailRules.AvalonMailRules;
+      const made = yield* rules.createFromTap(owners, tap);
+      const ref = { orgId, ruleId: made.ruleId };
+      const read = () =>
+        rules.list(owners, { orgId }).pipe(Effect.map(({ rules: list }) => list[0]));
+
+      // Active company mailbox: available.
+      assert.isUndefined((yield* read())?.mailboxUnavailable);
+
+      // Paused mailbox while rule is on: Run now and Preview fail while limits, Pause and history work.
+      yield* sql`UPDATE avalon_connections SET paused_at = 100 WHERE connection_id = 'mail'`;
+      assert.isTrue((yield* read())?.mailboxUnavailable);
+      assert.strictEqual(
+        (yield* rules.runNow(owners, ref).pipe(Effect.flip)).reason,
+        "invalid_state",
+      );
+      assert.strictEqual(
+        (yield* rules.preview(owners, ref).pipe(Effect.flip)).reason,
+        "invalid_state",
+      );
+      assert.strictEqual(
+        (yield* rules.setLimit(owners, { ...ref, monthlyCap: 40 })).monthlyCap,
+        40,
+      );
+      assert.isArray((yield* rules.history(owners, ref)).entries);
+
+      // Paused rule on a paused mailbox: Resume also fails.
+      yield* rules.pause(owners, ref);
+      assert.isTrue((yield* read())?.mailboxUnavailable);
+      assert.strictEqual(
+        (yield* rules.resume(owners, { ...ref, agentId, chatId, tapId: "r-1" }).pipe(Effect.flip))
+          .reason,
+        "invalid_state",
+      );
+
+      // Resumed mailbox: available again.
+      yield* sql`UPDATE avalon_connections SET paused_at = NULL WHERE connection_id = 'mail'`;
+      assert.isUndefined((yield* read())?.mailboxUnavailable);
+
+      // Disconnected (not active) and removed mailboxes: unavailable.
+      yield* sql`UPDATE avalon_connections SET state = 'error' WHERE connection_id = 'mail'`;
+      assert.isTrue((yield* read())?.mailboxUnavailable);
+      yield* sql`UPDATE avalon_connections SET state = 'active', removed_at = 200 WHERE connection_id = 'mail'`;
+      assert.isTrue((yield* read())?.mailboxUnavailable);
+    }).pipe(Effect.provide(fixture)),
+);
+
 it.effect.each([true, false])("mail rule cap enabled = %s", (limited) =>
   Effect.gen(function* () {
     const sql = yield* seed();
