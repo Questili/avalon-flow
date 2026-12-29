@@ -297,6 +297,7 @@ type Gates = {
   keep?: Effect.Effect<void>;
   /** Where a test intercepts signInLapsed's secret read during sendAsk's claim transaction. */
   readSignIn?: Effect.Effect<void>;
+  storage?: "file";
 };
 const gatedSecrets = (gates: Gates) =>
   Layer.effect(
@@ -441,7 +442,9 @@ const layerFor = <R>(fake: FakeMail, gates: Gates, gate: GateLayer<R>, cards: Ar
       ),
     ),
     Layer.provideMerge(AvalonPersistence.layer),
-    Layer.provideMerge(sqlite),
+    Layer.provideMerge(
+      gates.storage === "file" ? makeMigratedSqliteLayer({ storage: "file" }) : sqlite,
+    ),
     Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ AVALON_ENABLED: true }))),
     Layer.provide(gatedFiles(gates)),
     Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-mail-e2e-" })),
@@ -1075,9 +1078,15 @@ const watchMail = Effect.fn("test.watchMail")(function* () {
 }, Effect.scoped);
 const arrivalSources = Effect.fn("test.arrivalSources")(function* (
   billCandidateReader: BillCandidateReader = fakeBillCandidateReader,
+  budget?: AvalonBudget["Service"],
 ) {
   const sources = new Map<string, Effect.Effect<void>>();
-  yield* Layer.build(ArrivalFeed.liveLayer.pipe(Layer.provide(RoutineModel.layer))).pipe(
+  const feedLayer = ArrivalFeed.liveLayer.pipe(Layer.provide(RoutineModel.layer));
+  yield* Layer.build(
+    budget === undefined
+      ? feedLayer
+      : feedLayer.pipe(Layer.provide(Layer.succeed(AvalonBudget, budget))),
+  ).pipe(
     Effect.provideService(AvalonDevFakes, { ...avalonDevFakes({}), billCandidateReader }),
     Effect.provideService(Scheduler, {
       register: <E, R>(name: string, run: Effect.Effect<void, E, R>) =>
@@ -1101,8 +1110,8 @@ const arrivalSources = Effect.fn("test.arrivalSources")(function* (
   );
   return sources;
 });
-const arrivalTick = (read?: BillCandidateReader) =>
-  arrivalSources(read).pipe(Effect.map((sources) => sources.get("avalon-arrivals")!));
+const arrivalTick = (read?: BillCandidateReader, budget?: AvalonBudget["Service"]) =>
+  arrivalSources(read, budget).pipe(Effect.map((sources) => sources.get("avalon-arrivals")!));
 
 const gapTick = () =>
   arrivalSources().pipe(Effect.map((sources) => sources.get("avalon-mail-gaps")!));
@@ -4876,6 +4885,138 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
           assert.lengthOf(rows, 1);
           assert.include(rows[0], { address: "billing@a.example", askedInChat: true });
         }),
+      ),
+  );
+
+  it.effect(
+    "respects P2 budget for candidate model reads without blocking already-classified offers, and caps retries on unreadable replies",
+    () =>
+      setUp(
+        (fake) =>
+          Effect.gen(function* () {
+            const box = yield* connect(fake, "google", ACCOUNTS);
+            yield* readMail(box);
+            yield* TestClock.adjust("1 minute");
+            const sql = yield* SqlClient.SqlClient;
+            // Seed one already-classified candidate so offer() still has a card to post when over budget.
+            yield* sql`INSERT INTO avalon_bill_senders
+                (org_id, address, name, state, created_at, seen_count, first_seen_at, last_seen_at)
+              VALUES (${orgId}, 'billing@ready.example', 'Ready Co', 'candidate', ${NOW}, 1, ${NOW}, ${NOW})`;
+            yield* sql`INSERT INTO avalon_bill_sender_mail
+                (org_id, mail_key, address, connection_id, message_id, thread_id, received_at, verdict, card_subject)
+              VALUES (${orgId}, 'ready-key', 'billing@ready.example', ${box}, 'ready-msg', 'ready-t', ${NOW}, 'bill', 'Invoice 1')`;
+            fake.deliver({
+              to: ACCOUNTS,
+              from: "billing@stuck.example",
+              subject: "Invoice 99",
+              body: "See attached.",
+              files: pdfMail.files,
+              at: NOW + 1,
+              authResults: [],
+            });
+            let budgetAllowed = false;
+            let denyAfterNextRead = false;
+            let admits = 0;
+            let reads = 0;
+            const budget = {
+              admit: (_org: unknown, priority: string) => {
+                assert.strictEqual(priority, "P2");
+                admits += 1;
+                return Effect.succeed({
+                  allowed: budgetAllowed,
+                  atLimit: !budgetAllowed,
+                  nextReset: NOW + 86_400_000,
+                  remaining: budgetAllowed ? 1 : 0,
+                  heldBy: budgetAllowed ? null : ("daily" as const),
+                });
+              },
+            } as unknown as AvalonBudget["Service"];
+            const tick = yield* arrivalTick(() => {
+              reads += 1;
+              if (denyAfterNextRead) {
+                denyAfterNextRead = false;
+                budgetAllowed = false;
+              }
+              return Effect.undefined;
+            }, budget);
+
+            // Over budget: no candidate model read, row remains unclaimed, already-classified offer still posts.
+            yield* tick;
+            assert.strictEqual(reads, 0);
+            assert.deepStrictEqual(
+              yield* sql`SELECT verdict, check_after FROM avalon_bill_sender_mail WHERE address = 'billing@stuck.example'`,
+              [{ verdict: null, check_after: 0 }],
+            );
+            assert.isTrue(
+              (yield* BillSenders.list(orgId, owner)).rows.some(
+                (row) => row.address === "billing@ready.example" && row.askedInChat,
+              ),
+            );
+
+            // Budget opens: first attempt + one short retry 5 minutes later, then no further model calls.
+            budgetAllowed = true;
+            yield* TestClock.adjust("1 minute");
+            yield* tick;
+            assert.strictEqual(reads, 1);
+            yield* TestClock.adjust("5 minutes");
+            yield* tick;
+            assert.strictEqual(reads, 2);
+            const [afterSecond] = yield* sql<{
+              verdict: string | null;
+              checkAfter: number;
+              receivedAt: number;
+            }>`SELECT verdict, check_after AS "checkAfter", received_at AS "receivedAt"
+              FROM avalon_bill_sender_mail WHERE address = 'billing@stuck.example'`;
+            assert.isNull(afterSecond!.verdict);
+            assert.isAbove(afterSecond!.checkAfter, afterSecond!.receivedAt + 30 * 86_400_000);
+
+            for (const step of ["5 minutes", "1 hour", "1 day", "10 days"] as const) {
+              yield* TestClock.adjust(step);
+              yield* tick;
+            }
+            assert.strictEqual(reads, 2);
+
+            // Six new senders arrive together; budget allows only the first read, then refuses.
+            const batchNow = NOW + 11 * 86_400_000 + 3_600_000 + 13 * 60_000;
+            for (let i = 1; i <= 6; i++) {
+              fake.deliver({
+                to: ACCOUNTS,
+                from: `billing@batch-${i}.example`,
+                subject: `Invoice ${200 + i}`,
+                body: "See attached.",
+                files: pdfMail.files,
+                at: batchNow + i,
+                authResults: [],
+              });
+            }
+            yield* TestClock.adjust("5 minutes");
+            const admitsBeforeBatch = admits;
+            denyAfterNextRead = true;
+            yield* tick;
+            assert.strictEqual(reads, 3);
+            assert.strictEqual(admits - admitsBeforeBatch, 2);
+            const unclaimed = yield* sql<{
+              address: string;
+              verdict: string | null;
+              checkAfter: number;
+            }>`SELECT address, verdict, check_after AS "checkAfter"
+              FROM avalon_bill_sender_mail WHERE address LIKE 'billing@batch-%.example' AND check_after = 0`;
+            assert.lengthOf(unclaimed, 5);
+            assert.isTrue(unclaimed.every((row) => row.verdict === null && row.checkAfter === 0));
+
+            // When budget opens again, refused rows still get both their first read and one retry.
+            budgetAllowed = true;
+            yield* TestClock.adjust("1 minute");
+            yield* tick;
+            assert.strictEqual(reads, 8);
+            yield* TestClock.adjust("5 minutes");
+            yield* tick;
+            assert.strictEqual(reads, 14);
+            yield* TestClock.adjust("5 minutes");
+            yield* tick;
+            assert.strictEqual(reads, 14);
+          }),
+        { storage: "file" },
       ),
   );
 
