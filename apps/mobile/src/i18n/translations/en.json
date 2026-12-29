@@ -4852,6 +4852,7 @@
   "7b996bfc310227c3": "You can keep people who are neither client nor vendor, such as a school or a donor, under Other.",
   "fada2fc07ef5457d": "Credit notes now share the invoice tax down to the last coin. Voiding one leaves the others unchanged.",
   "57c3e9d097dbde52": "You can start a quote or invoice from a deal.",
+  "b222855ebdfcf819": "Bookkeepers can now see account balances.",
   "d4c8e5d527bb539f": "Statement lines must fall within the statement period. Remove a bank match before reversing a payment.",
   "02fabd4eeb9707d7": "You can split an advance across invoices. Issuing a repeating invoice prepares the next draft. Quotes start with 30 days to respond.",
   "9e3efae1a9fe2284": "You can record income nobody was billed for, such as a gift, a grant or a salary.",

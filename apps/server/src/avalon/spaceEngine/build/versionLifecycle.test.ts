@@ -2068,9 +2068,9 @@ it.effect.each([
     if (space !== "bank") return;
     // Our own words first, what mail may do in sight, and no name of what nobody is shown.
     assert.deepEqual(card.says?.news, [
+      "Bookkeepers can now see account balances.",
       "Statement lines must fall within the statement period. Remove a bank match before reversing a payment.",
       "New accounts start today. Bookkeepers can match bank lines to income.",
-      "Your balance can now stay up to date from your bank's emails.",
     ]);
     assert.deepEqual(card.says?.itself, [
       "Mail can now add bank alerts, only from senders you turn on under Manage, From mail.",
@@ -2079,10 +2079,7 @@ it.effect.each([
       card.says?.rest.map((one) => one.about),
       [undefined, "Accounts", "Statements", "Totals"],
     );
-    assert.include(
-      card.says?.who.join(" "),
-      "Can't see balance, last mailed and balance from on accounts.",
-    );
+    assert.include(card.says?.who.join(" "), "Can't see last mailed on accounts.");
     assert.notMatch(
       JSON.stringify({ ...card.says, who: undefined }),
       /last mailed|by mail|stale|mail read/,

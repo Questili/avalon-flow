@@ -3429,7 +3429,7 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
       assert.deepInclude(plain, { reason: "not_found", message: `No doc ${key}.` });
       assert.notProperty(plain, "privateNow");
     }
-    // An agent's label in a co-owner's turn, with no one asking by name, is the owner's too.
+    // An agent's label in a co-owner's own turn is the co-owner's.
     const raised = yield* draft("Acme raised");
     const coAsked = yield* wake("co-wake", other, "co-chat", coOwner, "owner_only");
     yield* LeadDocs.move(scopeOf(other), {
@@ -3439,7 +3439,7 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
     });
     const [raisedBy] = yield* sql<{ marked: string | null }>`SELECT marked_by_person_id AS marked
       FROM avalon_docs WHERE org_id = ${orgId} AND key = ${raised.key}`;
-    assert.strictEqual(raisedBy?.marked, ownerId);
+    assert.strictEqual(raisedBy?.marked, coOwner);
     assert.isFalse(yield* reads(mate, raised.key));
     // Her own turn's agent reads it; a group turn with another teammate reads none of it.
     yield* wake("own-wake", lead, "mate-chat", mateId, "shared");
