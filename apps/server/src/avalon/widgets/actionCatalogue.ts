@@ -18,6 +18,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import type { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import { SHARED_REFUSAL, aborted, peopleBehind, turnChat } from "../lead/Audience.ts";
+import { requireAgentsOn } from "../lead/orgState.ts";
 import { connectionAskForHolders } from "../connections/ConnectionRows.ts";
 import * as Handovers from "../people/AvalonHandovers.ts";
 import { ownerLevel } from "../people/AvalonAccess.ts";
@@ -429,6 +430,7 @@ const relayEntry = define({
     if (!(yield* relayWaits(ctx.tap.orgId, plan)))
       return yield* stale("this message was already answered");
     if (!plan.send) return;
+    yield* requireAgentsOn(ctx.tap.orgId);
     const why = yield* relayBlocked(ctx.tap.orgId, plan);
     if (why !== undefined) return yield* stale(why);
   }),

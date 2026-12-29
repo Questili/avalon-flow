@@ -1580,4 +1580,63 @@ describe("mail read by what it means", () => {
         assert.strictEqual(made!.n, 1);
       }).pipe(Effect.provide(withReader)),
   );
+
+  it.effect(
+    "waits without AI reads while all agents are stopped, keeps collecting waiting mail, and stops later items in a batch",
+    () =>
+      Effect.gen(function* () {
+        const { mail, feeds, sql } = yield* bank(BANK);
+        const { orgId } = Asks;
+        const pauseOrg = sql`INSERT INTO avalon_org_state (org_id, paused, paused_at, paused_by)
+          VALUES (${orgId}, 1, ${NOW}, 'rhea')
+          ON CONFLICT (org_id) DO UPDATE SET paused = 1, paused_at = ${NOW}, paused_by = 'rhea'`;
+        const resumeOrg = sql`UPDATE avalon_org_state
+          SET paused = 0, paused_at = NULL, paused_by = NULL WHERE org_id = ${orgId}`;
+
+        // 1. Paused before tick: arriving mail is still collected into waiting, 0 AI calls run.
+        yield* pauseOrg;
+        yield* mail(
+          "While paused",
+          "The available balance in your account ending 4821 is INR 50,000.00 as of 14-DEC-26.",
+          record({
+            account: "4821",
+            at: ["14-DEC-26", "2026-12-14"],
+            balance: "INR 50,000.00",
+          }),
+        );
+        asked = [];
+        yield* feeds.tick();
+        assert.deepStrictEqual(asked, []);
+        const [queued] = yield* sql<{ state: string }>`SELECT state FROM avalon_engine_feed_items
+          WHERE org_id = ${orgId}`;
+        assert.strictEqual(queued?.state, "waiting");
+
+        // 2. Stop lands while item 1 is already being read: item 1 may finish and save, item 2 waits.
+        yield* resumeOrg;
+        yield* mail(
+          "Second mail",
+          "The available balance in your account ending 4821 is INR 60,000.00 as of 15-DEC-26.",
+          record({
+            account: "4821",
+            at: ["15-DEC-26", "2026-12-15"],
+            balance: "INR 60,000.00",
+          }),
+        );
+        during.set("While paused", pauseOrg.pipe(Effect.asVoid, Effect.orDie));
+        yield* feeds.tick().pipe(Effect.ensuring(Effect.sync(() => during.delete("While paused"))));
+        assert.deepStrictEqual(asked, ["While paused"]);
+        const midStates = yield* sql<{ state: string }>`SELECT state FROM avalon_engine_feed_items
+          WHERE org_id = ${orgId} ORDER BY item_id`;
+        assert.deepStrictEqual(midStates, [{ state: "made" }, { state: "waiting" }]);
+
+        // 3. Resume picks up the waiting second item.
+        yield* resumeOrg;
+        asked = [];
+        yield* feeds.tick();
+        assert.deepStrictEqual(asked, ["Second mail"]);
+        const afterStates = yield* sql<{ state: string }>`SELECT state FROM avalon_engine_feed_items
+          WHERE org_id = ${orgId} ORDER BY item_id`;
+        assert.deepStrictEqual(afterStates, [{ state: "made" }, { state: "made" }]);
+      }).pipe(Effect.provide(withReader)),
+  );
 });

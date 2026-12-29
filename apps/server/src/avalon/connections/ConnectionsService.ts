@@ -147,6 +147,7 @@ import {
   turnHeldAskers,
 } from "../lead/Audience.ts";
 import { AvalonLevelGate } from "../lead/LevelGate.ts";
+import { AGENTS_STOPPED, AGENTS_STOPPED_NOT_DONE, requireAgentsOn } from "../lead/orgState.ts";
 import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import { personOfChat } from "../questions/openQuestions.ts";
 import { AvalonAsks } from "../questions/AvalonAsks.ts";
@@ -1002,7 +1003,9 @@ const ranOut = (label: string) =>
     message: `${label} didn't finish within a minute, so Avalon Flow stopped waiting; nothing was changed there. You can call it again.`,
   });
 const nothingSent = (why: string) =>
-  /nothing (?:was (?:sent|deleted)|ran)/i.test(why) ? why : `${why} Nothing was sent.`;
+  /nothing (?:was (?:sent|deleted)|ran)|this wasn't done/i.test(why)
+    ? why
+    : `${why} Nothing was sent.`;
 /** What an identical call is told about its ask, or undefined while its card still waits. */
 const askClosed = (ask: {
   readonly state: string;
@@ -7455,6 +7458,7 @@ const make = Effect.gen(function* () {
         );
         return { _tag: "declined" as const, askId: row.askId };
       }
+      yield* requireAgentsOn(input.orgId);
       const drafted = Option.getOrUndefined(decodePrepared(row.payload));
       const connection = yield* connectionById(input.orgId, row.connectionId);
       // Refused before the tap counts, so the card stays open for after the sign-in.
@@ -7687,6 +7691,7 @@ const make = Effect.gen(function* () {
             : !askTakesTap(asked, now))
         )
           return yield* fail("invalid_state", "This question expired.");
+        yield* requireAgentsOn(input.orgId).pipe(provideSql);
         const signedOut = yield* connectionById(input.orgId, row.connectionId).pipe(provideSql);
         if (signedOut !== undefined && (yield* signInLapsed(signedOut)))
           return yield* fail(
@@ -8584,12 +8589,15 @@ const make = Effect.gen(function* () {
           }),
         ),
       );
-    // A server stop cuts a send off only before it leaves: once leaving, it waits for the answer.
+    // A server stop or company pause cuts a send off only before it leaves: once leaving, it waits for the answer.
     let stopping = false;
-    const leaving = Effect.suspend(() => {
-      if (stopping) return Effect.fail(fail("unavailable", STOPPED_BEFORE_SENDING));
+    const leaving = Effect.gen(function* () {
+      if (stopping) return yield* fail("unavailable", STOPPED_BEFORE_SENDING);
+      yield* requireAgentsOn(
+        orgId,
+        prepared._tag === "email" ? AGENTS_STOPPED : AGENTS_STOPPED_NOT_DONE,
+      ).pipe(provideSql);
       started = true;
-      return Effect.void;
     });
     // The card's account, as the vault checks it; a refusal reads as the card's own.
     const shown = { signInGen: row.signInGen, accountLabel: row.account };
@@ -8768,7 +8776,14 @@ const make = Effect.gen(function* () {
         : Result.fail(fail("unavailable", STOPPED_BEFORE_SENDING));
     if (sent._tag === "Failure") {
       if (prepared._tag === "call" && prepared.mailboxPerson !== undefined)
-        return yield* finish(true, "failed", "The mailbox read was not allowed.", null);
+        return yield* finish(
+          true,
+          "failed",
+          isChatError(sent.failure) && sent.failure.reason === "unavailable"
+            ? sent.failure.message
+            : "The mailbox read was not allowed.",
+          null,
+        );
       const failure = answer === undefined ? sent.failure : answer.error;
       const ended = sendEnded(started || answer !== undefined, failure);
       // Never sent again on its own: the card says so, and a mail comes back only to Confirm anew.

@@ -199,7 +199,7 @@ describe("Settings → Stop all agents", () => {
 
     await userEvent.click(page.getByRole("button", { name: "Stop all agents" }));
     const ask = page.getByRole("alertdialog");
-    await expect.element(ask.getByText(/^Every agent stops now, for everyone/)).toBeVisible();
+    await expect.element(ask.getByText(/^Agents stop for everyone\./)).toBeVisible();
     await userEvent.click(ask.getByRole("button", { name: "Cancel" }));
     await expect.element(ask).not.toBeInTheDocument();
     expect(host.calls).toEqual([]);

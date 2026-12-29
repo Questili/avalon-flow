@@ -4700,3 +4700,76 @@ it.effect.each(["first", "second"])(
       }),
     ),
 );
+
+it.effect(
+  "refuses Send on a waiting relay card while all agents are stopped, leaves it open, allows Don't send, and sends after Resume",
+  () =>
+    run(({ ctx, handoff }) =>
+      Effect.gen(function* () {
+        const { sql, orgId, owner, chats, services } = ctx;
+        yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES ('meera', ${orgId}, 'meera', 'Meera Shah', ${at}, 'co_owner'),
+            ('dev', ${orgId}, 'dev', 'Dev Rao', ${at}, 'co_owner')`;
+        yield* markPrivate({ orgId, wakeupId: "chief-wake" }, owner.personId);
+        const { postTo } = Context.get(services, AvalonLevelGate);
+        yield* handoff.relay(
+          scopeFor(chief),
+          { to: "Meera", text: "The crate arrives Thursday.", sourceEventId: "ask-event" },
+          postTo,
+        );
+        const meeraChat = (yield* chats.createDirect(
+          { _tag: "person", orgId, personId: AvalonPersonId.make("meera") },
+          { orgId, agentId: chief },
+        )).chatId;
+        const [card] = (yield* ownerCard(ctx)).filter((one) =>
+          one.state.question.startsWith("Send this to Meera Shah?"),
+        );
+        assert.isDefined(card);
+        const sendOption = card!.state.options[0]!.optionId;
+        const declineOption = card!.state.options[1]!.optionId;
+
+        // Pause company: Send is refused with the same words, card stays open, nothing posted.
+        yield* sql`INSERT INTO avalon_org_state (org_id, paused, paused_at, paused_by)
+          VALUES (${orgId}, 1, 1000, ${owner.personId})
+          ON CONFLICT (org_id) DO UPDATE SET paused = 1, paused_at = 1000, paused_by = ${owner.personId}`;
+        const refused = yield* Effect.flip(tap(ctx, card!.widgetId, sendOption));
+        assert.deepInclude(refused, { _tag: "AvalonChatError", reason: "unavailable" });
+        assert.strictEqual(
+          refused.message,
+          "All agents are stopped. Nothing was sent. Try again after an owner resumes them.",
+        );
+        const [stillOpen] = yield* sql<{ closedAt: string | null }>`SELECT closed_at AS "closedAt"
+          FROM avalon_widgets WHERE org_id = ${orgId} AND widget_id = ${card!.widgetId}`;
+        assert.isNull(stillOpen?.closedAt);
+        assert.deepStrictEqual(yield* relayReceipts(ctx), []);
+
+        // Resume: tapping Send now delivers the message cleanly.
+        yield* sql`UPDATE avalon_org_state SET paused = 0, paused_at = NULL, paused_by = NULL
+          WHERE org_id = ${orgId}`;
+        yield* tap(ctx, card!.widgetId, sendOption);
+        const posted = yield* sql<{ body: string }>`SELECT body FROM avalon_messages
+          WHERE org_id = ${orgId} AND chat_id = ${meeraChat} AND author_kind = 'agent'`;
+        assert.deepStrictEqual(
+          posted.map((row) => row.body),
+          ["The crate arrives Thursday."],
+        );
+
+        // Don't send still works while paused.
+        yield* handoff.relay(
+          scopeFor(chief),
+          { to: "Dev", text: "Decline while stopped.", sourceEventId: "ask-event" },
+          postTo,
+        );
+        const [devCard] = (yield* ownerCard(ctx)).filter((one) =>
+          one.state.question.startsWith("Send this to Dev Rao?"),
+        );
+        assert.isDefined(devCard);
+        yield* sql`UPDATE avalon_org_state SET paused = 1, paused_at = 2000, paused_by = ${owner.personId}
+          WHERE org_id = ${orgId}`;
+        yield* tap(ctx, devCard!.widgetId, declineOption);
+        const [closedDev] = yield* sql<{ closedAt: string | null }>`SELECT closed_at AS "closedAt"
+          FROM avalon_widgets WHERE org_id = ${orgId} AND widget_id = ${devCard!.widgetId}`;
+        assert.isNotNull(closedDev?.closedAt);
+      }),
+    ),
+);

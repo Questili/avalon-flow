@@ -92,6 +92,7 @@ import { avalonDevFakes, fakeBillCandidateReader } from "./DevFakeVendors.ts";
 import * as BillSenders from "../bills/billMail/billSenders.ts";
 import { makeGapCollector, makeQuietMailboxes } from "../spaceEngine/feeds/collectMail.ts";
 import { ensureFeedTables } from "../spaceEngine/feeds/schema.ts";
+import { checkHeld } from "../bills/billMail/billSenderArrivals.ts";
 import { readBillMail } from "../bills/billMail/billMailReads.ts";
 import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
@@ -331,6 +332,7 @@ const readTouches = <A, E, R>(read: Effect.Effect<A, E, R>) =>
     return touched.slice(before);
   });
 const sqlite = makeMigratedSqliteLayer();
+const fileSqlite = makeMigratedSqliteLayer({ storage: "file" });
 type GateLayer<R> = Layer.Layer<
   LevelGate.AvalonLevelGate | R,
   never,
@@ -370,7 +372,13 @@ const keptAsks = (cards: Array<Card>) =>
       }),
     ),
   );
-const layerFor = <R>(fake: FakeMail, gates: Gates, gate: GateLayer<R>, cards: Array<Card> = []) =>
+const layerFor = <R>(
+  fake: FakeMail,
+  gates: Gates,
+  gate: GateLayer<R>,
+  cards: Array<Card> = [],
+  storage: "memory" | "file" = "memory",
+) =>
   ArrivalFeed.layer.pipe(
     Layer.provideMerge(Layer.mergeAll(Connections.layer, SpaceRecords.layer)),
     Layer.provideMerge(gate),
@@ -441,7 +449,7 @@ const layerFor = <R>(fake: FakeMail, gates: Gates, gate: GateLayer<R>, cards: Ar
       ),
     ),
     Layer.provideMerge(AvalonPersistence.layer),
-    Layer.provideMerge(sqlite),
+    Layer.provideMerge(storage === "file" ? fileSqlite : sqlite),
     Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ AVALON_ENABLED: true }))),
     Layer.provide(gatedFiles(gates)),
     Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-mail-e2e-" })),
@@ -679,6 +687,7 @@ const setUpWithGate = <E, R>(
     gates: Gates,
   ) => Effect.Effect<void, E, Env | R | Scope.Scope>,
   initial: Gates = {},
+  storage: "memory" | "file" = "memory",
 ) =>
   Effect.gen(function* () {
     const gates = initial;
@@ -712,7 +721,7 @@ const setUpWithGate = <E, R>(
         client: { clientId: "00000000-0000-4000-8000-000000000000" },
       });
       yield* Effect.scoped(body(fake, cards, gates));
-    }).pipe(Effect.provide(layerFor(fake, gates, gate(cards), cards)));
+    }).pipe(Effect.provide(layerFor(fake, gates, gate(cards), cards, storage)));
   });
 const setUp = <E>(
   body: (
@@ -721,7 +730,8 @@ const setUp = <E>(
     gates: Gates,
   ) => Effect.Effect<void, E, Env | Scope.Scope>,
   gates: Gates = {},
-) => setUpWithGate(gateFor, body, gates);
+  storage: "memory" | "file" = "memory",
+) => setUpWithGate(gateFor, body, gates, storage);
 type Env =
   | ArrivalFeed.AvalonArrivalFeed
   | Chat.AvalonChatRepository
@@ -1665,6 +1675,238 @@ it.effect("ordinary mail waits for its mailbox's hourly digest and wakes its age
       assert.isTrue(after[1]?._tag === "pulse" && after[1].outside?.length === 1);
     }),
   ),
+);
+
+it.effect(
+  "holds mail digests and bill reading without AI calls while all agents are stopped, then picks up on Resume",
+  () =>
+    setUp((fake) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const hello = yield* connect(fake, "microsoft", HELLO);
+        yield* readMail(hello);
+        yield* TestClock.adjust("2 minutes");
+        const start = yield* Clock.currentTimeMillis;
+
+        deliverHour(fake, start);
+        const billingFrom = "billing@northstar.example";
+        const approvedFrom = "invoices@inkspot.example";
+        yield* sql`INSERT INTO avalon_bill_senders (org_id, address, state, decided_at,
+            decided_by_person_id, created_at)
+          VALUES (${orgId}, ${approvedFrom}, 'approved', ${start}, ${owner}, ${start})`;
+        fake.deliver({
+          to: HELLO,
+          from: billingFrom,
+          subject: "Invoice 901",
+          body: "Please see attached invoice.",
+          at: start + 1_000,
+        });
+        fake.deliver({
+          to: HELLO,
+          from: approvedFrom,
+          subject: "Monthly invoice",
+          body: "Amount due: $250.",
+          at: start + 2_000,
+        });
+        yield* readMail(hello);
+
+        const ownGiven: Array<ReadonlyArray<DigestMail>> = [];
+        const { pass: ownPass } = yield* ownDigestSetUp(fake, ownGiven);
+        deliverOwn(fake, start + 5_000, ["Priya"]);
+        yield* TestClock.adjust("70 minutes");
+        const dueAt = yield* Clock.currentTimeMillis;
+
+        const companyGiven: Array<ReadonlyArray<DigestMail>> = [];
+        const companyDeps = {
+          connections: yield* AvalonConnections,
+          digester: readingDigester(companyGiven),
+          budget: Option.none(),
+        };
+        let billCandidateCalls = 0;
+        const fakeCandidate = Layer.merge(
+          Layer.succeed(AvalonDevFakes, {
+            ...avalonDevFakes({}),
+            billCandidateReader: () => {
+              billCandidateCalls += 1;
+              return Effect.succeed("bill" as const);
+            },
+          }),
+          RoutineModel.layer,
+        );
+
+        yield* sql`INSERT INTO avalon_org_state (org_id, paused, paused_at, paused_by)
+          VALUES (${orgId}, 1, ${dueAt}, ${owner})
+          ON CONFLICT (org_id) DO UPDATE SET paused = 1, paused_at = ${dueAt}, paused_by = ${owner}`;
+
+        yield* digestHeldMail(companyDeps, dueAt);
+        yield* ownPass;
+        yield* checkHeld(orgId, dueAt).pipe(Effect.provide(fakeCandidate));
+        yield* readBillMail(orgId, dueAt);
+
+        assert.lengthOf(companyGiven, 0);
+        assert.lengthOf(ownGiven, 0);
+        assert.strictEqual(billCandidateCalls, 0);
+        assert.lengthOf(yield* digestEvents, 0);
+        const looking = yield* sql<{ state: string }>`SELECT state FROM avalon_arrivals
+          WHERE org_id = ${orgId} AND state = 'looking'`;
+        assert.isAbove(looking.length, 0);
+        const candidateRows = yield* sql<{ verdict: string | null }>`SELECT verdict
+          FROM avalon_bill_sender_mail WHERE org_id = ${orgId} AND address = ${billingFrom}`;
+        assert.deepStrictEqual(candidateRows, [{ verdict: null }]);
+        const billRows = yield* sql<{ state: string; tries: number }>`SELECT state, tries
+          FROM avalon_bill_mail WHERE org_id = ${orgId} AND address = ${approvedFrom}`;
+        assert.deepStrictEqual(billRows, [{ state: "waiting", tries: 0 }]);
+
+        yield* sql`UPDATE avalon_org_state SET paused = 0, paused_at = NULL, paused_by = NULL
+          WHERE org_id = ${orgId}`;
+        yield* digestHeldMail(companyDeps, dueAt + 1_000);
+        yield* ownPass;
+        yield* checkHeld(orgId, dueAt + 1_000).pipe(Effect.provide(fakeCandidate));
+        yield* readBillMail(orgId, dueAt + 1_000);
+
+        assert.isAbove(companyGiven.length, 0);
+        assert.isAbove(ownGiven.length, 0);
+        assert.strictEqual(billCandidateCalls, 1);
+        const candidateAfter = yield* sql<{ verdict: string | null }>`SELECT verdict
+          FROM avalon_bill_sender_mail WHERE org_id = ${orgId} AND address = ${billingFrom}`;
+        assert.deepStrictEqual(candidateAfter, [{ verdict: "bill" }]);
+        const billAfter = yield* sql<{ state: string }>`SELECT state
+          FROM avalon_bill_mail WHERE org_id = ${orgId} AND address = ${approvedFrom}`;
+        assert.deepStrictEqual(billAfter, [{ state: "done" }]);
+      }),
+    ),
+);
+
+it.effect(
+  "stops company and personal mail digests before the next AI chunk when Stop lands mid-digest (file SQLite)",
+  () =>
+    setUp(
+      (fake) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const hello = yield* connect(fake, "microsoft", HELLO);
+          yield* readMail(hello);
+          yield* TestClock.adjust("2 minutes");
+          const start = yield* Clock.currentTimeMillis;
+
+          // 45 company mails -> two 40+5 helper chunks.
+          for (let i = 1; i <= 45; i++)
+            fake.deliver({
+              to: HELLO,
+              from: `Sender ${i} <sender${i}@ambermill-leads.example>`,
+              subject: `Company item ${i}`,
+              body: `Body ${i}`,
+              at: start + i * 1_000,
+            });
+          yield* readMail(hello);
+
+          // 45 personal mails -> two 40+5 helper chunks.
+          fake.addAccount({ provider: "google", address: MEERA, name: "Meera" });
+          const own = yield* connectOwn(fake, member, MEERA);
+          const ownChunks: Array<number> = [];
+          const ownRetry = new Map<string, number>();
+          const makePausingDigester = (chunks: Array<number>) =>
+            AvalonMailDigester.of({
+              digest: (_mailbox, mails) =>
+                Effect.gen(function* () {
+                  chunks.push(mails.length);
+                  yield* sql`INSERT INTO avalon_org_state (org_id, paused, paused_at, paused_by)
+                    VALUES (${orgId}, 1, ${start}, ${owner})
+                    ON CONFLICT (org_id) DO UPDATE SET paused = 1, paused_at = ${start}, paused_by = ${owner}`.pipe(
+                    Effect.orDie,
+                  );
+                  return mails.map((one) => ({
+                    mail: one.mail,
+                    gist: `gist ${one.mail}`,
+                    needs_person: false,
+                    dates_and_amounts: [],
+                  }));
+                }),
+            });
+          const ownDepsBase = {
+            connections: yield* AvalonConnections,
+            budget: Option.none(),
+            chats: Option.some(yield* ChatService.AvalonChatService),
+            retryAt: ownRetry,
+          };
+          // Seed initial own mailbox cursor.
+          yield* digestOwnMail(
+            { ...ownDepsBase, digester: readingDigester([]) },
+            yield* Clock.currentTimeMillis,
+          );
+          const [cursorBefore] = yield* sql<{ cursor: string | null }>`SELECT mail_cursor AS cursor
+            FROM avalon_connection_cursors WHERE org_id = ${orgId} AND connection_id = ${own}`;
+          for (let i = 1; i <= 45; i++)
+            fake.deliver({
+              to: MEERA,
+              from: `Friend ${i} <friend${i}@meera-friends.example>`,
+              subject: `Personal item ${i}`,
+              body: `Hi ${i}`,
+              at: start + 100_000 + i * 1_000,
+            });
+
+          yield* TestClock.adjust("70 minutes");
+          const dueAt = yield* Clock.currentTimeMillis;
+
+          // 1. Company digest pauses inside chunk 1 (40 mails): chunk 2 (5 mails) must not run,
+          // nothing settled, no wake queued.
+          const companyChunks: Array<number> = [];
+          yield* digestHeldMail(
+            {
+              connections: yield* AvalonConnections,
+              digester: makePausingDigester(companyChunks),
+              budget: Option.none(),
+            },
+            dueAt,
+          );
+          assert.deepStrictEqual(companyChunks, [40]);
+          const [stillLooking] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n
+            FROM avalon_arrivals WHERE org_id = ${orgId} AND state = 'looking'`;
+          assert.strictEqual(stillLooking?.n, 45);
+          assert.lengthOf(yield* digestEvents, 0);
+
+          // 2. Unpause, then personal digest pauses inside chunk 1 (40 mails): chunk 2 (5 mails)
+          // must not run, cursor must not advance, no retryAt backoff, no wake queued.
+          yield* sql`UPDATE avalon_org_state SET paused = 0, paused_at = NULL, paused_by = NULL
+            WHERE org_id = ${orgId}`;
+          yield* digestOwnMail({ ...ownDepsBase, digester: makePausingDigester(ownChunks) }, dueAt);
+          assert.deepStrictEqual(ownChunks, [40]);
+          const [cursorAfter] = yield* sql<{ cursor: string | null }>`SELECT mail_cursor AS cursor
+            FROM avalon_connection_cursors WHERE org_id = ${orgId} AND connection_id = ${own}`;
+          assert.strictEqual(cursorAfter?.cursor, cursorBefore?.cursor);
+          assert.strictEqual(ownRetry.size, 0);
+          assert.lengthOf(yield* digestEvents, 0);
+
+          // 3. Resume: both company and personal digests finish all 45 messages cleanly.
+          yield* sql`UPDATE avalon_org_state SET paused = 0, paused_at = NULL, paused_by = NULL
+            WHERE org_id = ${orgId}`;
+          const companyAfter: Array<ReadonlyArray<DigestMail>> = [];
+          const ownAfter: Array<ReadonlyArray<DigestMail>> = [];
+          yield* digestHeldMail(
+            {
+              connections: yield* AvalonConnections,
+              digester: readingDigester(companyAfter),
+              budget: Option.none(),
+            },
+            dueAt + 1_000,
+          );
+          yield* digestOwnMail(
+            { ...ownDepsBase, digester: readingDigester(ownAfter) },
+            dueAt + 1_000,
+          );
+          assert.deepStrictEqual(
+            companyAfter.map((batch) => batch.length),
+            [40, 5],
+          );
+          assert.deepStrictEqual(
+            ownAfter.map((batch) => batch.length),
+            [40, 5],
+          );
+          assert.lengthOf(yield* digestEvents, 2);
+        }),
+      {},
+      "file",
+    ),
 );
 
 it.effect.each([false, true])("sign-in mail reaches only the digest (fails: %s)", (fails) =>
@@ -16098,6 +16340,194 @@ describe("concurrent dispatch, stale authority and crash recovery", () => {
           const preFresh = yield* connections.freshAsk(orgId, preRecovered.fresh, secondRestart);
           if (preFresh === undefined) return assert.fail("expected pre-claim freshAsk");
           assert.isUndefined(preFresh.card.send.mayHaveGone);
+        }),
+      ),
+  );
+
+  it.effect(
+    "blocks Confirm, Send with edits, and pre-departure sends while all agents are stopped, while allowing Decline and Resume",
+    () =>
+      setUp((fake, cards, gates) =>
+        Effect.gen(function* () {
+          const connections = yield* AvalonConnections;
+          const sql = yield* SqlClient.SqlClient;
+          yield* connect(fake, "google", ACCOUNTS);
+          yield* nextWake;
+
+          // Open mail and calendar cards while agents are on.
+          yield* callTool(ACCOUNTS, "mail_send", {
+            to: ["ravi@lumen.example"],
+            subject: "Stop check mail",
+            body: "Draft body.",
+          });
+          const mailCard = cards.at(-1)!;
+          yield* stored(mailCard);
+
+          yield* callTool(ACCOUNTS, "calendar_save_event", {
+            title: "Stop check meeting",
+            start: "2026-06-01T10:00:00Z",
+            end: "2026-06-01T10:30:00Z",
+            guests: ["ravi@lumen.example"],
+          });
+          const calCard = cards.at(-1)!;
+          yield* stored(calCard);
+
+          yield* callTool(ACCOUNTS, "mail_send", {
+            to: ["ravi@lumen.example"],
+            subject: "Decline while stopped",
+            body: "Will decline.",
+          });
+          const declineCard = cards.at(-1)!;
+          yield* stored(declineCard);
+
+          const pauseOrg = sql`INSERT INTO avalon_org_state (org_id, paused, paused_at, paused_by)
+            VALUES (${orgId}, 1, ${NOW}, ${owner})
+            ON CONFLICT (org_id) DO UPDATE SET paused = 1, paused_at = ${NOW}, paused_by = ${owner}`;
+          const resumeOrg = sql`UPDATE avalon_org_state
+            SET paused = 0, paused_at = NULL, paused_by = NULL WHERE org_id = ${orgId}`;
+
+          // 1. Org paused: Confirm on mail and calendar cards and Send with edits all refuse
+          // without mutating cards; Decline still works.
+          yield* pauseOrg;
+
+          const confirmMail = yield* tap(mailCard.widgetId, owner).pipe(Effect.flip);
+          assert.strictEqual(confirmMail.reason, "unavailable");
+          assert.include(confirmMail.message.toLowerCase(), "agents are stopped");
+
+          const confirmCal = yield* tap(calCard.widgetId, owner).pipe(Effect.flip);
+          assert.strictEqual(confirmCal.reason, "unavailable");
+          assert.include(confirmCal.message.toLowerCase(), "agents are stopped");
+
+          const editedErr = yield* sendEdited(cards, mailCard, owner, {
+            to: ["ravi@lumen.example"],
+            body: "Edited while stopped.",
+          }).pipe(Effect.flip);
+          assert.strictEqual(editedErr.reason, "unavailable");
+          assert.include(editedErr.message.toLowerCase(), "agents are stopped");
+
+          const statesWhilePaused = yield* sql<{ widgetId: string; state: string }>`SELECT
+              widget_id AS "widgetId", state FROM avalon_connection_asks
+            WHERE org_id = ${orgId} AND widget_id IN (${mailCard.widgetId}, ${calCard.widgetId})
+            ORDER BY rowid`;
+          assert.deepStrictEqual(statesWhilePaused, [
+            { widgetId: mailCard.widgetId, state: "open" },
+            { widgetId: calCard.widgetId, state: "open" },
+          ]);
+          assert.lengthOf(fake.sent(), 0);
+
+          const declined = yield* tap(declineCard.widgetId, owner, false);
+          assert.isTrue(
+            declined !== undefined && "_tag" in declined && declined._tag === "declined",
+          );
+          assert.lengthOf(fake.sent(), 0);
+
+          // 2. Confirmed calendar card caught between tap and send: tells user to ask again after Resume.
+          yield* resumeOrg;
+          const confirmedCal = yield* sql.withTransaction(
+            connections.answerAsk({
+              orgId,
+              widgetId: calCard.widgetId,
+              personId: owner,
+              confirmed: true,
+              via: "tap",
+              now: NOW + 500,
+            }),
+          );
+          if (confirmedCal?._tag !== "send") return assert.fail("expected send");
+          yield* pauseOrg;
+          const calDone = yield* connections.sendAsk(orgId, confirmedCal.askId);
+          assert.deepStrictEqual(calDone, {
+            state: "failed",
+            reason:
+              "All agents were stopped, so this wasn't done. Ask the agent for it again after you resume.",
+          });
+
+          // 3. Confirmed mail caught before leaving: settles unsent with a retryable card.
+          yield* resumeOrg;
+          const confirmedMail = yield* sql.withTransaction(
+            connections.answerAsk({
+              orgId,
+              widgetId: mailCard.widgetId,
+              personId: owner,
+              confirmed: true,
+              via: "tap",
+              now: NOW + 1_000,
+            }),
+          );
+          if (confirmedMail?._tag !== "send") return assert.fail("expected send");
+          yield* pauseOrg;
+          const preLeavingDone = yield* connections.sendAsk(orgId, confirmedMail.askId);
+          assert.strictEqual(preLeavingDone.state, "failed");
+          assert.include((preLeavingDone.reason ?? "").toLowerCase(), "agents are stopped");
+          assert.isDefined(preLeavingDone.fresh);
+          const [preRow] = yield* sql<{
+            state: string;
+            result: string | null;
+            owes: number;
+          }>`SELECT state, result_json AS result, owes_card AS owes
+            FROM avalon_connection_asks WHERE org_id = ${orgId} AND ask_id = ${confirmedMail.askId}`;
+          assert.deepStrictEqual(preRow, { state: "failed", result: null, owes: 1 });
+          assert.lengthOf(fake.sent(), 0);
+
+          // 4. Forced OAuth retry: try 1 gets 401, then Stop lands before try 2's leaving check.
+          yield* resumeOrg;
+          const retryFresh = yield* connections.freshAsk(orgId, preLeavingDone.fresh!, NOW + 2_000);
+          if (retryFresh === undefined) return assert.fail("expected freshAsk for retry");
+          yield* retryFresh.bind("w-stop-retry");
+          yield* stored({ ...mailCard, widgetId: "w-stop-retry", send: retryFresh.card.send });
+          const confirmedRetry = yield* sql.withTransaction(
+            connections.answerAsk({
+              orgId,
+              widgetId: "w-stop-retry",
+              personId: owner,
+              confirmed: true,
+              via: "tap",
+              now: NOW + 2_100,
+            }),
+          );
+          if (confirmedRetry?._tag !== "send") return assert.fail("expected send");
+          let sendAttempts = 0;
+          gates.mailRequest = (url, method) => {
+            if (method !== "POST" || !url.pathname.endsWith("/messages/send")) return;
+            sendAttempts += 1;
+            if (sendAttempts === 1) return new Response("unauthorized", { status: 401 });
+          };
+          const retryPaused = yield* Deferred.make<void>();
+          const releaseRetry = yield* Deferred.make<void>();
+          let retryReads = 0;
+          gates.readSignIn = Effect.suspend(() => {
+            retryReads += 1;
+            // 1 = signInLapsed in claim, 2 = tokenOf try 1, 3 = tokenOf forced retry try 2.
+            if (retryReads === 3)
+              return Deferred.succeed(retryPaused, undefined).pipe(
+                Effect.andThen(Deferred.await(releaseRetry)),
+              );
+            return Effect.void;
+          });
+          const retryFiber = yield* Effect.forkChild(
+            connections.sendAsk(orgId, confirmedRetry.askId),
+          );
+          yield* Deferred.await(retryPaused);
+          yield* pauseOrg;
+          yield* Deferred.succeed(releaseRetry, undefined);
+          const retryDone = yield* Fiber.join(retryFiber);
+          delete gates.mailRequest;
+          delete gates.readSignIn;
+          assert.strictEqual(retryDone.state, "failed");
+          assert.include((retryDone.reason ?? "").toLowerCase(), "agents are stopped");
+          assert.isDefined(retryDone.fresh);
+          assert.strictEqual(sendAttempts, 1, "second try must never leave once paused");
+          assert.lengthOf(fake.sent(), 0);
+
+          // 5. Resume lets Confirm go through and send the retryable card.
+          yield* resumeOrg;
+          const afterResume = yield* connections.freshAsk(orgId, retryDone.fresh!, NOW + 3_000);
+          if (afterResume === undefined) return assert.fail("expected freshAsk after resume");
+          yield* afterResume.bind("w-stop-resume");
+          yield* stored({ ...mailCard, widgetId: "w-stop-resume", send: afterResume.card.send });
+          const sentAfterResume = yield* tap("w-stop-resume", owner);
+          assert.deepStrictEqual(sentAfterResume, { state: "sent", reason: null });
+          assert.lengthOf(fake.sent(), 1);
         }),
       ),
   );

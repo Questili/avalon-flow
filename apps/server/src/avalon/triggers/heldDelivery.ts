@@ -16,6 +16,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { WriteAudience } from "../chat/AvalonChatRepository.ts";
 import type { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import { turnChat } from "../lead/Audience.ts";
+import { isOrgPaused } from "../lead/orgState.ts";
 import * as Reach from "../lead/Reach.ts";
 import type { AvalonPushSender } from "../push/AvalonPushSender.ts";
 import { reservedByCheckIn } from "../pulse/leftForCheckIn.ts";
@@ -138,6 +139,7 @@ export const deliverHeld = Effect.fn("AvalonQuiet.deliver")(function* (
   let posted = 0;
   for (const group of groups.values()) {
     const first = group[0]!;
+    if (group.some((row) => row.agentId !== null) && (yield* isOrgPaused(orgId))) continue;
     // A host that slept through the day wakes in the next night: it waits for that one's end.
     const quietUntil = yield* personQuietUntil(orgId, first.personId, now);
     if (quietUntil !== undefined) {

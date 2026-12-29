@@ -31,6 +31,7 @@ import {
 import { billingSenderOf } from "../../connections/MailSignals.ts";
 import { httpsLink, mailFileType, safeMailFileName } from "../../connections/MailTools.ts";
 import { cappedBackoffMs, HOUR_MS, MINUTE_MS } from "../../durations.ts";
+import { isOrgPaused } from "../../lead/orgState.ts";
 import { ownerLevelSql } from "../../people/AvalonAccess.ts";
 import { capText } from "../../text.ts";
 import { addMailBills, mailBillsReady } from "../bills.ts";
@@ -148,15 +149,18 @@ export const readBillMail = Effect.fn("AvalonBillMail.readDue")(function* (
   orgId: AvalonOrgId,
   now: number,
 ) {
+  if (yield* isOrgPaused(orgId)) return;
   const sql = yield* SqlClient.SqlClient;
   const due = yield* sql<Row>`SELECT connection_id AS "connectionId", message_id AS "messageId",
       address, asked_by_person_id AS "askedBy", tries
     FROM avalon_bill_mail WHERE org_id = ${orgId} AND state IN ('waiting', 'reading') AND next_at <= ${now}
     ORDER BY queued_at, connection_id, message_id LIMIT ${MAX_DUE}`;
-  for (const row of due)
+  for (const row of due) {
+    if (yield* isOrgPaused(orgId)) break;
     yield* readOne(orgId, row, now).pipe(
       Effect.catch(() => Effect.logWarning("Avalon bill mail read failed")),
     );
+  }
 });
 
 const readOne = Effect.fn("AvalonBillMail.readOne")(function* (

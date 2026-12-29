@@ -32,6 +32,7 @@ import {
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "../durations.ts";
 import type { AvalonBudget } from "../lead/AvalonBudget.ts";
 import { directChat } from "../lead/directChat.ts";
+import { isOrgPaused } from "../lead/orgState.ts";
 import { mailLine, matchAgents, wakeMatches } from "../pulse/outside.ts";
 import { RoutineModel } from "../reader/routineAsk.ts";
 import { shortHash } from "../shortHash.ts";
@@ -318,6 +319,8 @@ const readHeld = Effect.fn("AvalonMailDigest.read")(function* (
   return { reads, gone };
 });
 
+class DigestPaused extends Schema.TaggedError<DigestPaused>()("DigestPaused", {}) {}
+
 /** The helper's entry for each of `inputs` by index, `MAILS_A_CALL` a call; `missed`: failed. */
 const helperEntries = Effect.fn("AvalonMailDigest.helperEntries")(function* (
   deps: Pick<Deps, "digester">,
@@ -329,6 +332,7 @@ const helperEntries = Effect.fn("AvalonMailDigest.helperEntries")(function* (
   const entries = new Map<number, DigestEntry>();
   const missed = new Set<number>();
   for (let start = 0; start < inputs.length; start += MAILS_A_CALL) {
+    if (yield* isOrgPaused(orgId)) return yield* new DigestPaused();
     const chunk = inputs.slice(start, start + MAILS_A_CALL);
     const read = yield* deps.digester
       .digest(
@@ -360,6 +364,7 @@ const digestMailbox = Effect.fn("AvalonMailDigest.mailbox")(function* (
   connectionId: string,
   now: number,
 ) {
+  if (yield* isOrgPaused(orgId)) return;
   const sql = yield* SqlClient.SqlClient;
   // Only capped fallback rows have a saved route and a retry time in the new state.
   yield* sql`UPDATE avalon_arrivals SET state = 'looking', retry_at = NULL
@@ -509,7 +514,9 @@ export const digestHeldMail = Effect.fn("AvalonMailDigest.due")(function* (
         ? sql`UPDATE avalon_arrivals SET state = 'settled', settled_at = ${now}, refs_json = NULL, retry_at = NULL
             WHERE org_id = ${org} AND connection_id = ${connectionId} AND (state = 'looking'
               OR (state = 'new' AND refs_json IS NOT NULL AND retry_at IS NOT NULL))`
-        : digestMailbox(deps, org, connectionId, now)
+        : digestMailbox(deps, org, connectionId, now).pipe(
+            Effect.catchTags({ DigestPaused: () => Effect.void }),
+          )
     ).pipe(
       Effect.catchCause((cause) =>
         Effect.logWarning("Avalon couldn't digest a mailbox's held mail", {
@@ -552,6 +559,7 @@ const digestOwnMailbox = Effect.fn("AvalonMailDigest.own")(function* (
   personId: AvalonPersonId,
   now: number,
 ) {
+  if (yield* isOrgPaused(orgId)) return;
   const sql = yield* SqlClient.SqlClient;
   const row = yield* connectionById(orgId, connectionId);
   if (row === undefined || row.personId !== personId) return;
@@ -705,6 +713,7 @@ export const digestOwnMail = Effect.fn("AvalonMailDigest.ownDue")(function* (
       AvalonPersonId.make(personId),
       now,
     ).pipe(
+      Effect.catchTags({ DigestPaused: () => Effect.void }),
       Effect.tap(() => Effect.sync(() => deps.retryAt.delete(key))),
       Effect.catchCause((cause) =>
         Effect.sync(() => deps.retryAt.set(key, now + OWN_RETRY_MS)).pipe(

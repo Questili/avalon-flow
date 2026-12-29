@@ -788,11 +788,17 @@ enables discretionary work limits (`AVALON_AGENT_WORK_LIMITS=true`; they are off
 agents reach that limit, only your urgent messages run, on the agent's usual model, until midnight.
 
 **Settings → Agents → Stop all agents** (owners; on the phone, under
-**Settings → Advanced**) stops every agent at once,
-for everyone: work in progress stops, scheduled work due while they are stopped is skipped, and
-nothing anyone confirms goes out. Messages wait up to a day, and every chat with an agent says the
-agents are stopped. If some work can't be stopped, Settings and those chats name what is still
-running until it ends; **Try again** stops it again. **Resume** starts them again.
+**Settings → Advanced**) stops agents for everyone: work in progress stops, scheduled work due
+while they are stopped is skipped, automatic mail reading, digests and bill reading wait, held
+agent posts and pending agent reminders wait, and nothing an agent prepared can be sent until an
+owner resumes. Something already being sent may still go out. A waiting send card needs a new tap
+after Resume and can still expire while agents are stopped. After a long stop, your own mail
+summary starts again from the newest mail, as it does after the computer was off. Messages to
+agents wait until an owner resumes (unattended background events expire after a day), and every
+chat with an agent says the agents are stopped. Your team's own messages, reminders people set,
+repeating records and notifications carry on. If some work can't be stopped, Settings and those
+chats name what is still running until it ends; **Try again** stops it again. **Resume** starts
+them again.
 
 ## Memory
 
