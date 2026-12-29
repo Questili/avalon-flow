@@ -15,6 +15,7 @@ import {
   type Column,
   type KindTable,
 } from "./catalog.ts";
+import { ANCHOR_DAY } from "./logged.ts";
 
 /** Values in one statement: well under what SQLite takes, so no statement is a long wait by itself. */
 const MOST_BOUND = 8_000;
@@ -260,14 +261,17 @@ export const saveRecords = Effect.fn("SpaceStore.saveRecords")(function* (
   // That the next one of a record was made is kept on it, and is no change anybody made to it.
   const told = changed.filter(({ was, now }) => was?.rev !== now.rev);
   const said = told.map(({ was, now, columns }) => {
-    const values = (rec: Rec | undefined) =>
+    const on = c.kinds[now.kind]?.repeat?.on;
+    const keepAnchor = was && (was.anchorDay !== now.anchorDay || (on && was.f[on] !== now.f[on]));
+    const values = (rec: Rec | undefined, isWas: boolean) =>
       JSON.stringify({
         ...(rec?.stage === was?.stage && rec?.stage === now.stage
           ? {}
           : { stage: rec?.stage || null }),
+        ...(isWas && keepAnchor ? { [ANCHOR_DAY]: was.anchorDay ?? null } : {}),
         ...Object.fromEntries(columns.map((column) => [column.field, rec?.f[column.name] ?? null])),
       });
-    return { was: values(was), became: values(now) };
+    return { was: values(was, true), became: values(now, false) };
   });
   const lines = yield* overRows<{ seq: number; rid: number; rev: number }>(
     told.map(({ was, now, table, rid }, at) => [

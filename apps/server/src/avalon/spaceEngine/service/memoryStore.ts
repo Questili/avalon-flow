@@ -292,7 +292,7 @@ const opOf = (was: Rec | undefined, now: Rec): Change["op"] => {
   if (now.undone) return "reverse";
   return was.stage === now.stage ? "edit" : "move";
 };
-const diff = (was: Rec | undefined, now: Rec) => {
+const diff = (c: C, was: Rec | undefined, now: Rec) => {
   const before: Record<string, Raw> = {};
   const after: Record<string, Raw> = {};
   const all = { ...was?.f, ...now.f };
@@ -307,7 +307,13 @@ const diff = (was: Rec | undefined, now: Rec) => {
     before.stage = was?.stage ?? null;
     after.stage = now.stage;
   }
-  return { was: before, became: after };
+  const on = c.kinds[now.kind]?.repeat?.on;
+  const keepAnchor = was && (was.anchorDay !== now.anchorDay || (on && was.f[on] !== now.f[on]));
+  return {
+    was: before,
+    became: after,
+    ...(keepAnchor ? { wasAnchorDay: was.anchorDay ?? null } : {}),
+  };
 };
 
 /**
@@ -422,7 +428,7 @@ export const makeMemoryStore = (options: {
         via,
         op: opOf(was, now),
         rev: now.rev,
-        ...diff(was, now),
+        ...diff(room.company.c, was, now),
       });
     }
     const kinds = [...new Set(after.wrote.map((one) => one.kind))];

@@ -760,7 +760,9 @@ export function draft(
         if (now.f[f] == null || (!who.owner && isUnknown(f))) return no(fillIn(k, f), "needs", f);
       [s1, now] = serials(k, s1, now, cmd.by, had);
     }
-    if (
+    if (cmd.anchorDay !== undefined) {
+      now = { ...now, anchorDay: cmd.anchorDay ?? undefined };
+    } else if (
       k.repeat?.every &&
       (k.repeat.on in vals ||
         (cmd.do === "move" &&
@@ -1134,7 +1136,7 @@ export function* decideInTurns(
     step: number,
     now: Rec,
     as?: string,
-    isLast = false,
+    isLast?: string,
   ): Rec | ReturnType<typeof refusal> | undefined => {
     const k = c.kinds[now.kind]!;
     const { on, every, when } = k.repeat!;
@@ -1229,7 +1231,12 @@ export function* decideInTurns(
           along.push({ from: part, to: next });
         }
       }
-    if (isLast && run(cx(c, after, who.id), when!, spawned) === true) return undefined;
+    if (
+      isLast &&
+      run(cx(c, { ...after, today: isLast.slice(0, 10), now: isLast }, who.id), when!, spawned) ===
+        true
+    )
+      return undefined;
     s = after;
     if (as) names[as] = spawned.id;
     remember(marked);
@@ -1509,7 +1516,7 @@ export function* decideInTurns(
     sent.set(rec.id, { ...one, rec: again });
   }
   let last = round && find(s, round.id);
-  const from = last && round && last.changed > round.since ? last.changed : (round?.since ?? "");
+  const from = last && round && last.at > round.since ? last.at : (round?.since ?? "");
   while (last && !last.undone && !last.repeated) {
     const repeat = c.kinds[last.kind]!.repeat;
     if (!repeat?.when || run(cx(c, s, who.id), repeat.when, last) !== true) break;
@@ -1540,7 +1547,7 @@ export function* decideInTurns(
     // So already when it was last looked at, it may be one of many old ones: only the last of them goes on.
     const then = { ...s, today: from.slice(0, 10), now: from };
     const isOld = run(cx(c, then, who.id), when, last) === true;
-    const next = comeAgain(0, last, undefined, isOld);
+    const next = comeAgain(0, last, undefined, isOld ? from : undefined);
     if (next && "no" in next) return next;
     last = next;
   }

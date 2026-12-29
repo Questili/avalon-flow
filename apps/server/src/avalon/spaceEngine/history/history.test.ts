@@ -38,18 +38,20 @@ const readAct = Schema.decodeEffect(AvalonEngineActInput);
 const sendHistory = Schema.encodeEffect(AvalonEngineHistoryPage);
 const sendUndo = Schema.encodeEffect(AvalonEngineUndoResult);
 
-const database = AvalonPersistence.layer.pipe(
-  Layer.provideMerge(makeMigratedSqliteLayer()),
-  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-space-history-" })),
-  Layer.provideMerge(NodeServices.layer),
-);
+const makeLayer = (storage?: "memory" | "file") => {
+  const db = AvalonPersistence.layer.pipe(
+    Layer.provideMerge(
+      makeMigratedSqliteLayer(storage === "file" ? { storage: "file" } : undefined),
+    ),
+    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-space-history-" })),
+    Layer.provideMerge(NodeServices.layer),
+  );
+  return SpaceEngine.layer.pipe(Layer.provideMerge(SpaceRecords.layer), Layer.provideMerge(db));
+};
+
+const layer = makeLayer();
 
 const advance = (ms: number) => TestClock.adjust(`${ms} millis`);
-
-const layer = SpaceEngine.layer.pipe(
-  Layer.provideMerge(SpaceRecords.layer),
-  Layer.provideMerge(database),
-);
 
 const as = (name: string) => [
   { _tag: "person" as const, orgId, personId: AvalonPersonId.make(name) },
@@ -1226,5 +1228,86 @@ screens:
         const cnAfter = yield* store.record(orgId, owner, cnId);
         assert.deepEqual(cnAfter?.cells.amount, { USD: 5_000 });
       }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "restores month-end anchor_day when undoing a date edit on a clamped repeating record",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const engine = yield* SpaceEngine.SpaceEngine;
+        const store = yield* SpaceRecords.SpaceRecords;
+        const owner = { id: "rhea", owner: true, roles: [] };
+        yield* TestClock.setTime(Date.UTC(2027, 0, 1, 10, 0));
+        const added = yield* act("rhea", [
+          {
+            do: "add",
+            kind: "subscriptions",
+            as: "sub",
+            with: { what: "Cloud host", cycle: "monthly", renews: "2027-01-31", amount: 5000 },
+          },
+          {
+            do: "add",
+            kind: "expenses",
+            as: "exp",
+            with: { what: "Rent", amount: 10000, due: "2027-01-31", repeat_every: "month" },
+          },
+        ]);
+        const subId = idOf(added, "sub");
+        const expId = idOf(added, "exp");
+
+        // Advance to Feb 1: subscription rolls to 2027-02-28 (anchor 31), expense spawns 2027-02-28 (anchor 31).
+        yield* TestClock.setTime(Date.UTC(2027, 1, 1, 10, 0));
+        const febMade = yield* store.rounds(orgId, owner, {
+          via: "repeats",
+          ids: [subId, expId],
+          since: "2027-01-31T10:00",
+        });
+        const febExpId = febMade.find((id) => id.startsWith("expenses:"))!;
+        assert.strictEqual((yield* store.record(orgId, owner, subId))?.cells.renews, "2027-02-28");
+        assert.strictEqual((yield* store.record(orgId, owner, febExpId))?.cells.due, "2027-02-28");
+
+        // Edit clamped Feb 28 date to Feb 15, then Undo on both subscription and expense.
+        for (const [id, field, edited] of [
+          [subId, "renews", "2027-02-15"],
+          [subId, "renews", "2027-03-31"],
+          [febExpId, "due", "2027-02-15"],
+        ] as const) {
+          yield* act("rhea", [{ do: "edit", id, with: { [field]: edited } }]);
+          const page = yield* engine.history(as("rhea"), { orgId, record: id });
+          assert.isFalse(
+            page.entries[0]!.changes.some((change) => change.field === "anchor_day"),
+            `history must not leak anchor_day for ${id}`,
+          );
+          const undone = yield* engine.undo(as("rhea"), {
+            orgId,
+            requestId: nextReq("undo"),
+            record: id,
+          });
+          assert.strictEqual(undone._tag, "undone", JSON.stringify(undone));
+          assert.strictEqual((yield* store.record(orgId, owner, id))?.cells[field], "2027-02-28");
+        }
+
+        // Advance to Mar 1: both must roll/spawn to Mar 31 (preserving anchor 31), not Mar 28.
+        yield* TestClock.setTime(Date.UTC(2027, 2, 1, 10, 0));
+        const marMade = yield* store.rounds(orgId, owner, {
+          via: "repeats",
+          ids: [subId, febExpId],
+          since: "2027-02-01T10:00",
+        });
+        const marExpId = marMade.find((id) => id.startsWith("expenses:"))!;
+        assert.strictEqual((yield* store.record(orgId, owner, subId))?.cells.renews, "2027-03-31");
+        assert.strictEqual((yield* store.record(orgId, owner, marExpId))?.cells.due, "2027-03-31");
+
+        // Intentional edit without Undo still re-anchors to the chosen day.
+        yield* act("rhea", [{ do: "edit", id: subId, with: { renews: "2027-03-15" } }]);
+        yield* TestClock.setTime(Date.UTC(2027, 3, 1, 10, 0));
+        yield* store.rounds(orgId, owner, {
+          via: "repeats",
+          ids: [subId],
+          since: "2027-03-01T10:00",
+        });
+        assert.strictEqual((yield* store.record(orgId, owner, subId))?.cells.renews, "2027-04-15");
+      }).pipe(Effect.provide(makeLayer("file"))),
   );
 });

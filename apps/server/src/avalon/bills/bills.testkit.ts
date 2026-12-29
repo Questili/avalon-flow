@@ -89,35 +89,40 @@ const documents = Layer.succeed(
   DocumentText.DocumentText,
   DocumentText.DocumentText.of({ ensure: () => Effect.undefined }),
 );
-export const services = Layer.mergeAll(
-  SpaceRecords.layer,
-  Layer.effectDiscard(ensureFeedTables()),
-  identity,
-  AvalonChatHub.layer,
-  AvalonFloor.layer,
-  AvalonTurnContent.layer,
-).pipe(
-  Layer.provideMerge(AttachmentStore.layer),
-  Layer.provideMerge(documents),
-  Layer.provideMerge(AvalonChatRepository.layer),
-  Layer.provideMerge(ServerSecretStore.layer),
-  Layer.provideMerge(AvalonEventQueue.layer),
-  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-bills-" })),
-  Layer.provideMerge(AvalonRefreshHub.layer),
-  Layer.provideMerge(AvalonPersistence.layer),
-  Layer.provideMerge(makeMigratedSqliteLayer()),
-  Layer.provideMerge(NodeServices.layer),
-  Layer.provideMerge(
-    Layer.succeed(
-      SecureRandom.SecureRandom,
-      SecureRandom.make((size) => new Uint8Array(size).fill(7)),
+const makeServices = (storage?: "memory" | "file") =>
+  Layer.mergeAll(
+    SpaceRecords.layer,
+    Layer.effectDiscard(ensureFeedTables()),
+    identity,
+    AvalonChatHub.layer,
+    AvalonFloor.layer,
+    AvalonTurnContent.layer,
+  ).pipe(
+    Layer.provideMerge(AttachmentStore.layer),
+    Layer.provideMerge(documents),
+    Layer.provideMerge(AvalonChatRepository.layer),
+    Layer.provideMerge(ServerSecretStore.layer),
+    Layer.provideMerge(AvalonEventQueue.layer),
+    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-bills-" })),
+    Layer.provideMerge(AvalonRefreshHub.layer),
+    Layer.provideMerge(AvalonPersistence.layer),
+    Layer.provideMerge(
+      makeMigratedSqliteLayer(storage === "file" ? { storage: "file" } : undefined),
     ),
-  ),
-  Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ AVALON_ENABLED: true }))),
-  withFixtureClock(NOW),
-);
+    Layer.provideMerge(NodeServices.layer),
+    Layer.provideMerge(
+      Layer.succeed(
+        SecureRandom.SecureRandom,
+        SecureRandom.make((size) => new Uint8Array(size).fill(7)),
+      ),
+    ),
+    Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ AVALON_ENABLED: true }))),
+    withFixtureClock(NOW),
+  );
 
+export const services = makeServices();
 export const layer = Bills.previewLayer.pipe(Layer.provideMerge(services));
+export const fileLayer = Bills.previewLayer.pipe(Layer.provideMerge(makeServices("file")));
 
 /** A person's fresh upload, as `attachments.createUploadUrl` and its POST leave one. */
 export const upload = (name: string, input: string | Uint8Array, mimeType = "image/png") =>

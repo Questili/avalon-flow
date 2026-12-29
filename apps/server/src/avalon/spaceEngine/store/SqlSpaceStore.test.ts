@@ -2669,3 +2669,150 @@ it.effect.each([
       );
     }).pipe(Effect.provide(memory)),
 );
+
+it.effect(
+  "refuses reversing a bank-matched payment, expense payment, or income on file SQLite until unmatched",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* newStore;
+      yield* published(store, "org", COMPANIES.work!);
+      const setup = wrote(
+        yield* act(store, "org", "setup", [
+          { do: "add", kind: "accounts", as: "acct", with: { name: "Current" } },
+          {
+            do: "add",
+            kind: "statements",
+            as: "stmt",
+            with: {
+              account: "$acct",
+              starts: "2026-12-01",
+              ends: "2026-12-22",
+              opening: 0,
+              closing: 2000,
+            },
+          },
+          {
+            do: "add",
+            kind: "bank_lines",
+            as: "inLine",
+            with: {
+              statement: "$stmt",
+              day: "2026-12-10",
+              what: "Kaveri Foods",
+              direction: "in",
+              amount: 5000,
+            },
+          },
+          {
+            do: "add",
+            kind: "bank_lines",
+            as: "outLine",
+            with: {
+              statement: "$stmt",
+              day: "2026-12-11",
+              what: "Figma",
+              direction: "out",
+              amount: 3200,
+            },
+          },
+          {
+            do: "add",
+            kind: "bank_lines",
+            as: "incLine",
+            with: {
+              statement: "$stmt",
+              day: "2026-12-12",
+              what: "Interest",
+              direction: "in",
+              amount: 200,
+            },
+          },
+          {
+            do: "add",
+            kind: "invoices",
+            as: "inv",
+            with: { what: "Website", typed_total: 5000 },
+          },
+          { do: "move", id: "$inv", by: "issue", with: { issued: "2026-12-05" } },
+          {
+            do: "add",
+            kind: "payments",
+            as: "pay",
+            with: {
+              invoice: "$inv",
+              how: "money received",
+              amount: 5000,
+              arrived: 5000,
+              paid_on: "2026-12-10",
+            },
+          },
+          {
+            do: "add",
+            kind: "expenses",
+            as: "exp",
+            with: { what: "Figma", amount: 3200 },
+          },
+          {
+            do: "add",
+            kind: "money_out",
+            as: "paid",
+            with: { expense: "$exp", amount: 3200, paid_on: "2026-12-11" },
+          },
+          {
+            do: "add",
+            kind: "other_income",
+            as: "inc",
+            with: { what: "Interest", received_on: "2026-12-12", amount: 200 },
+          },
+        ]),
+      );
+      const id = (alias: string) => setup.find((row) => row.as === alias)!.id;
+      const matched = wrote(
+        yield* act(store, "org", "confirm-and-match", [
+          { do: "move", id: id("stmt"), by: "confirm" },
+          {
+            do: "add",
+            kind: "explanations",
+            as: "matchPay",
+            with: { line: id("inLine"), money_in: id("pay") },
+          },
+          {
+            do: "add",
+            kind: "explanations",
+            as: "matchOut",
+            with: { line: id("outLine"), money_out: id("paid") },
+          },
+          {
+            do: "add",
+            kind: "explanations",
+            as: "matchInc",
+            with: { line: id("incLine"), income: id("inc") },
+          },
+        ]),
+      );
+      const mid = (alias: string) => matched.find((row) => row.as === alias)!.id;
+      for (const [label, target, match, line] of [
+        ["payment", id("pay"), mid("matchPay"), id("inLine")],
+        ["expense payment", id("paid"), mid("matchOut"), id("outLine")],
+        ["other income", id("inc"), mid("matchInc"), id("incLine")],
+      ] as const) {
+        assert.include(
+          yield* act(store, "org", `rev-blocked-${label}`, [{ do: "reverse", id: target }]),
+          { rule: "match_stands", no: "Remove the bank match before reversing this payment." },
+          label,
+        );
+        assert.strictEqual(
+          (yield* store.record("org", owner, line))?.cells.answer,
+          "explained",
+          label,
+        );
+        wrote(yield* act(store, "org", `unmatch-${label}`, [{ do: "reverse", id: match }]));
+        wrote(yield* act(store, "org", `rev-ok-${label}`, [{ do: "reverse", id: target }]));
+        assert.strictEqual(
+          (yield* store.record("org", owner, line))?.cells.answer,
+          "unexplained",
+          label,
+        );
+      }
+    }).pipe(Effect.provide(onDisk)),
+);

@@ -729,6 +729,7 @@ it.effect.each(["existing", "both", "new", "changed"] as const)(
         { label: "HC-12", value: "HC-13" },
         { label: "2026-11-20", value: "2026-11-20" },
         { label: "INR 12.00", value: "INR 12.00" },
+        { label: "To pay", value: "To pay" },
         { label: "invoice@harbor.example", value: "sales@harbor.example" },
       ]);
       assert.deepStrictEqual(
@@ -881,6 +882,117 @@ it.effect("a possible second bill calls one read and not yet kept a suggestion",
     });
     assert.lengthOf(yield* expenses, 1);
   }).pipe(tidewater, Effect.provide(withConnections)),
+);
+
+it.effect(
+  "a receipt matching multiple open bills with the same reused number asks about the closest open bill with Mark paid advice",
+  () =>
+    Effect.gen(function* () {
+      const env = yield* billEnv;
+      const { chat, direct, sql } = env;
+      const { definition } = yield* (yield* SpaceRecords.SpaceRecords).company(orgId);
+      if (definition === 0) yield* publishStarters(orgId, rhea.personId);
+      const message = yield* chat.send(rhea, {
+        chatId: direct.chatId,
+        clientMessageId: "reused-num-files",
+        body: "Open bills and receipt.",
+      });
+      for (const hash of ["open-oct", "open-nov", "rcpt-nov"] as const) {
+        yield* sql`INSERT INTO avalon_message_attachments (attachment_id, org_id, chat_id, message_id)
+          VALUES (${hash}, ${orgId}, ${direct.chatId}, ${message.messageId})`;
+        yield* sql`INSERT INTO avalon_bill_reads (org_id,sha256,attachment_id,chat_id,message_id,name,file_type,
+          mime_type,size_bytes,batch_id,position,agent_id,card_chat_id,widget_id,added_by_person_id,added_at,state,
+          record_id,read_json,mail_from,mail_at)
+          VALUES (${orgId},${hash},${hash},${direct.chatId},${message.messageId},'bill.pdf','file','application/pdf',10,
+            ${hash},1,'finance',${direct.chatId},'batch',${rhea.personId},${started},'unreadable',
+            NULL,NULL,'billing@courier.example',${started})`;
+      }
+      const k1 = yield* Bills.keepEntered([rhea], {
+        orgId,
+        sha256: "open-oct",
+        clientRequestId: "k-oct",
+        entered: {
+          vendor: "Courier Co",
+          date: "2026-10-05",
+          amount: "150.00",
+          currency: "INR",
+          number: "1",
+          paymentStatus: "unpaid",
+        },
+      });
+      assert.isTrue("expense" in k1);
+      const k2 = yield* Bills.keepEntered([rhea], {
+        orgId,
+        sha256: "open-nov",
+        clientRequestId: "k-nov",
+        entered: {
+          vendor: "Courier Co",
+          date: "2026-11-05",
+          amount: "150.00",
+          currency: "INR",
+          number: "1",
+          paymentStatus: "unpaid",
+        },
+      });
+      assert.isTrue("duplicateOf" in k2);
+      yield* Bills.addAnyway([rhea], {
+        orgId,
+        sha256: "open-nov",
+        clientRequestId: "k-nov-anyway",
+      });
+      const r = yield* Bills.keepEntered([rhea], {
+        orgId,
+        sha256: "rcpt-nov",
+        clientRequestId: "k-rcpt",
+        entered: {
+          vendor: "Courier Co",
+          date: "2026-11-12",
+          amount: "150.00",
+          currency: "INR",
+          number: "1",
+          paymentStatus: "paid",
+        },
+      });
+      assert.isTrue("duplicateOf" in r);
+      const cards = yield* sql<{ widgetId: AvalonWidgetId; state: string }>`
+        SELECT a.widget_id AS "widgetId", w.state_json AS state
+        FROM avalon_asks a JOIN avalon_widgets w ON a.org_id=w.org_id AND a.widget_id=w.widget_id
+        WHERE a.org_id=${orgId} AND a.ending IS NULL AND w.state_json LIKE '%2026-11-12%'`;
+      assert.lengthOf(cards, 1);
+      const state = JSON.parse(cards[0]!.state) as {
+        options: Array<{ label: string }>;
+        blocks: { show: Array<{ text?: string; rows?: Array<{ label: string; value: string }> }> };
+      };
+      assert.deepStrictEqual(state.blocks.show[0]?.rows, [
+        { label: "Recorded", value: "New bill" },
+        { label: "1", value: "1" },
+        { label: "2026-11-05", value: "2026-11-12" },
+        { label: "INR 150.00", value: "INR 150.00" },
+        { label: "To pay", value: "Paid" },
+        { label: "billing@courier.example", value: "billing@courier.example" },
+      ]);
+      assert.deepStrictEqual(
+        state.options.map((o) => o.label),
+        ["Keep recorded bill", "Keep both", "Keep new bill"],
+      );
+      assert.strictEqual(
+        state.blocks.show.at(-1)?.text,
+        "Looks like the receipt for this unpaid bill. Keep the bill and mark it paid.",
+      );
+      yield* chat.act(rhea, {
+        widgetId: cards[0]!.widgetId,
+        revision: 1,
+        actionId: "choose",
+        value: "option-1",
+        clientActionId: "keep-nov-5",
+      });
+      assert.lengthOf(yield* expenses, 2);
+      assert.deepStrictEqual(
+        yield* sql`SELECT dismissed_at IS NOT NULL AS dismissed, record_id IS NOT NULL AS added
+          FROM avalon_bill_reads WHERE org_id=${orgId} AND sha256='rcpt-nov'`,
+        [{ dismissed: 1, added: 0 }],
+      );
+    }).pipe(tidewater, Effect.provide(withConnections)),
 );
 
 it.effect(

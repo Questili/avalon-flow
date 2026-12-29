@@ -29,6 +29,7 @@ export type Cmd =
       readonly id: string;
       readonly rev?: number;
       readonly with: Readonly<Record<string, unknown>>;
+      readonly anchorDay?: number | null;
     }
   | {
       readonly do: "move";
@@ -37,6 +38,7 @@ export type Cmd =
       readonly by: string;
       readonly as?: string;
       readonly with?: Readonly<Record<string, unknown>>;
+      readonly anchorDay?: number | null;
     }
   | { readonly do: "reverse"; readonly id: string };
 
@@ -204,6 +206,7 @@ export type Change = {
   readonly rev: number;
   readonly was: Readonly<Record<string, Raw>>;
   readonly became: Readonly<Record<string, Raw>>;
+  readonly wasAnchorDay?: number | null;
 };
 
 /** What the checker is given and gives back. It runs in its own process; its answer is the only way to a publish card. */
