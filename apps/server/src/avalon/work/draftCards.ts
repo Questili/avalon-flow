@@ -161,7 +161,7 @@ export const sendUp = Effect.fn("AvalonDraftCards.sendUp")(
       state: string;
       agentId: string;
       owner: string;
-      threadId: string | null;
+      threadId: string;
       directKey: string | null;
       clientMessageId: string | null;
     }>`SELECT w.state_json AS state, m.author_agent_id AS "agentId", a.owner_person_id AS owner,
@@ -183,7 +183,6 @@ export const sendUp = Effect.fn("AvalonDraftCards.sendUp")(
       row === undefined ||
       card === undefined ||
       agentId === undefined ||
-      row.threadId === null ||
       row.directKey !== directKey(person.personId, agentId)
     )
       return yield* gone;

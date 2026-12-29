@@ -11,7 +11,6 @@ import {
   AvalonPersonId,
   AvalonWidgetId,
   ThreadId,
-  STORED_ID,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -231,7 +230,7 @@ export const proposeMailRule = Effect.fn("AvalonMailRules.propose")(function* (
           orgId,
           agentId: input.agentId,
           ownerPersonId: AvalonPersonId.make(destination.ownerPersonId),
-          threadId: ThreadId.make(destination.threadId ?? `${STORED_ID.host}${input.agentId}`),
+          threadId: ThreadId.make(destination.threadId),
         },
         { chatId, state, replaces },
       );

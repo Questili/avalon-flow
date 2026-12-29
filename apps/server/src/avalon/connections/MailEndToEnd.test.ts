@@ -5373,6 +5373,9 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
         yield* readMail(mailbox);
         const address = "bills@harborpower.example";
         const rule = yield* turnOnRule(mailbox, { address });
+        // The card doesn't need the lead to have had a turn.
+        yield* sql`UPDATE avalon_leads SET thread_id = NULL WHERE org_id = ${orgId}`;
+        yield* sql`DELETE FROM avalon_agent_threads WHERE org_id = ${orgId}`;
         yield* TestClock.adjust("1 minute");
         const pdf = {
           to: ACCOUNTS,

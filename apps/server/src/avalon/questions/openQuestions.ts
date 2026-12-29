@@ -1410,11 +1410,11 @@ const offerUndo = Effect.fn("AvalonQuestions.offerUndo")(function* (
   chat: Pick<AvalonChatService["Service"], "ask">,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const [agent] = yield* sql<{ owner: string; threadId: string | null }>`SELECT
+  const [agent] = yield* sql<{ owner: string; threadId: string }>`SELECT
       a.owner_person_id AS owner, ${turnThreadSql(sql, "l", sql`${row.chatId}`)} AS "threadId"
     FROM avalon_agents a JOIN avalon_leads l ON l.org_id = a.org_id AND l.agent_id = a.agent_id
     WHERE a.org_id = ${orgId} AND a.agent_id = ${row.agentId} AND a.retired_at IS NULL`;
-  if (agent === undefined || agent.threadId === null) return;
+  if (agent === undefined) return;
   const plan = (kind: AnsweredPlan["kind"]): AnsweredPlan => ({
     kind,
     questionId: row.questionId,
@@ -1991,11 +1991,11 @@ const postHeldCard = Effect.fn("AvalonQuestions.postHeldCard")(function* (
       AND state = 'open' AND widget_id IS NULL`;
   if (pending === undefined) return;
   const card = Option.getOrUndefined(decodeHeldCard(stored));
-  const [agent] = yield* sql<{ owner: string; threadId: string | null }>`SELECT
+  const [agent] = yield* sql<{ owner: string; threadId: string }>`SELECT
       a.owner_person_id AS owner, ${turnThreadSql(sql, "l", sql`${row.chatId}`)} AS "threadId"
     FROM avalon_agents a JOIN avalon_leads l ON l.org_id = a.org_id AND l.agent_id = a.agent_id
     WHERE a.org_id = ${orgId} AND a.agent_id = ${row.agentId} AND a.retired_at IS NULL`;
-  if (card === undefined || agent === undefined || agent.threadId === null) return;
+  if (card === undefined || agent === undefined) return;
   // No longer in that chat, or no longer reachable, they can't be asked there: the chat it was
   // for is told.
   if (
