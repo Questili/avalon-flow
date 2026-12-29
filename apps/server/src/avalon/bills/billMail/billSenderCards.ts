@@ -10,6 +10,7 @@ import { AvalonChatService } from "../../chat/AvalonChatServiceKey.ts";
 import { AvalonRefreshObserver } from "../../chat/AvalonRefreshHub.ts";
 import { chatShared } from "../../chat/sharing.ts";
 import { ownsAgent } from "../../people/AvalonAccess.ts";
+import type { AvalonBudget } from "../../lead/AvalonBudget.ts";
 import { isOrgPaused } from "../../lead/orgState.ts";
 import type { BillSenderPlan } from "../../widgets/cardPlans.ts";
 import { dayIn } from "../../work/money.ts";
@@ -78,11 +79,12 @@ const domainResembles = (candidate: string, approved: string) => {
 export const offer = Effect.fn("AvalonBillSenders.offerCards")(function* (
   orgId: AvalonOrgId,
   now: number,
+  budget?: AvalonBudget["Service"],
 ) {
   const sql = yield* SqlClient.SqlClient;
   const chat = yield* AvalonChatService;
   if (yield* isOrgPaused(orgId)) return;
-  yield* checkHeld(orgId, now);
+  yield* checkHeld(orgId, now, budget);
   yield* sql.withTransaction(
     Effect.gen(function* () {
       const zone = yield* ownerZone(orgId);

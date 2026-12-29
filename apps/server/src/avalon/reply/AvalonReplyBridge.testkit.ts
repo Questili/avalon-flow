@@ -67,13 +67,19 @@ export const threadId = ThreadId.make("lead-thread");
 export const agentId = AvalonAgentId.make("lead");
 export const rescueRunId = RunId.make("rescue-run");
 
-const database = AvalonPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()));
-export const layer = Avalon.layer.pipe(
-  Layer.provide(avalonSecretsTest),
-  Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ AVALON_ENABLED: true }))),
-  Layer.provideMerge(environment),
-  Layer.provideMerge(authorityLayerWithDatabase(database)),
-);
+const makeLayer = (storage: "memory" | "file" = "memory") => {
+  const database = AvalonPersistence.layer.pipe(
+    Layer.provideMerge(makeMigratedSqliteLayer({ storage })),
+  );
+  return Avalon.layer.pipe(
+    Layer.provide(avalonSecretsTest),
+    Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ AVALON_ENABLED: true }))),
+    Layer.provideMerge(environment),
+    Layer.provideMerge(authorityLayerWithDatabase(database)),
+  );
+};
+export const layer = makeLayer("memory");
+export const fileLayer = makeLayer("file");
 
 export type Fake = {
   readonly live: Queue.Queue<OrchestrationV2DomainEvent>;
@@ -264,6 +270,7 @@ export const setup = Effect.fn("test.setup")(function* (input: {
   readonly beforeExtend?: Effect.Effect<void>;
   readonly afterExtend?: Effect.Effect<void>;
   readonly journalLines?: Array<string>;
+  readonly journalInTransaction?: Array<string>;
   /** T3's secret requests whose values the bridge deleted, by turn item. */
   readonly removedSecrets?: Array<string>;
   readonly sendOnly?: true | "default";
@@ -429,9 +436,15 @@ export const setup = Effect.fn("test.setup")(function* (input: {
       ? Layer.empty
       : Layer.mock(MemoryWriter)({
           appendJournal: (_orgId, _wakeupId, lines) =>
-            Effect.sync(() => {
-              journalLines.push(...lines);
-            }),
+            Effect.serviceOption(sql.transactionService).pipe(
+              Effect.tap((open) =>
+                Effect.sync(() => {
+                  journalLines.push(...lines);
+                  if (Option.isSome(open)) input.journalInTransaction?.push(...lines);
+                }),
+              ),
+              Effect.asVoid,
+            ),
         });
   const settings = Layer.mock(ServerSettingsService)({
     getSettings: Effect.succeed({

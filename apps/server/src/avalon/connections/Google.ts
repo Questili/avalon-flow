@@ -30,6 +30,7 @@ import {
   forwardedAround,
   forwardedPart,
   htmlToText,
+  isInlinePart,
   messageBody,
 } from "./MailText.ts";
 import {
@@ -418,24 +419,6 @@ const ARRIVAL_PARTS = `payload(${Array.from({ length: 6 }).reduce<string>(
   (fields) => `${PART_FIELDS},parts(${fields})`,
   PART_FIELDS,
 )})`;
-const partHeader = (part: unknown, name: string) =>
-  list(field(part, "headers")).find(
-    (entry) => text(field(entry, "name"))?.toLowerCase() === name.toLowerCase(),
-  )
-    ? text(
-        field(
-          list(field(part, "headers")).find(
-            (entry) => text(field(entry, "name"))?.toLowerCase() === name.toLowerCase(),
-          ),
-          "value",
-        ),
-      )
-    : undefined;
-const isInlinePart = (part: unknown) => {
-  const disposition = partHeader(part, "Content-Disposition");
-  if (disposition !== undefined && /^\s*inline\b/i.test(disposition)) return true;
-  return disposition === undefined && partHeader(part, "Content-ID") !== undefined;
-};
 const hasBillPart = (
   part: unknown,
   options: { readonly automated: boolean; readonly subject: string },

@@ -127,4 +127,85 @@ describe("AvalonHostCare", () => {
       assert.lengthOf(yield* notices, 1);
     }).pipe(Effect.provide(testLayer)),
   );
+
+  it.effect(
+    "does not automatically re-run exhausted failed requests when another turn succeeds",
+    () =>
+      Effect.gen(function* () {
+        const { orgId, agentId } = (yield* Provision.create({
+          creator: owner,
+          name: "Chief of staff",
+          domain: "chief-of-staff",
+          charter: "",
+          model: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-opus-4-6" },
+          workerProjects: [],
+        })).lead;
+        const care = yield* HostCare.AvalonHostCare;
+        const sql = yield* SqlClient.SqlClient;
+        const failedId = AvalonEventId.make("exhausted-failed");
+        const queuedId = AvalonEventId.make("held-queued");
+        const body = JSON.stringify({ _tag: "chat.message", chatId: "chat-1", body: "Send it" });
+        yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, state, attempts, not_before, json, received_at, queued_at)
+          VALUES (${failedId}, ${orgId}, ${agentId}, 'chat.message', 'P1', 'failed', 4, NULL, ${body}, 0, 0),
+                 (${queuedId}, ${orgId}, ${agentId}, 'chat.message', 'P1', 'queued', 1, 600000, ${body}, 0, 0)`;
+
+        yield* care.failed({
+          orgId,
+          agentId,
+          cause: "unreachable",
+          eventIds: [failedId, queuedId],
+        });
+        yield* care.succeeded(orgId, agentId);
+
+        const afterSuccess = yield* sql<{
+          eventId: string;
+          state: string;
+          attempts: number;
+          notBefore: number | null;
+        }>`SELECT event_id AS "eventId", state, attempts, not_before AS "notBefore"
+          FROM avalon_events WHERE org_id = ${orgId} ORDER BY event_id`;
+        assert.deepStrictEqual(afterSuccess, [
+          { eventId: failedId, state: "failed", attempts: 4, notBefore: null },
+          { eventId: queuedId, state: "queued", attempts: 1, notBefore: 0 },
+        ]);
+        assert.isTrue(yield* care.troubleOpen(orgId, "unreachable"));
+
+        assert.deepStrictEqual(yield* care.retry(orgId), { requeued: 1 });
+        const afterRetry = yield* sql<{ state: string; attempts: number }>`
+          SELECT state, attempts FROM avalon_events WHERE org_id = ${orgId} AND event_id = ${failedId}`;
+        assert.deepStrictEqual(afterRetry, [{ state: "queued", attempts: 0 }]);
+
+        yield* sql`UPDATE avalon_events SET state = 'done' WHERE org_id = ${orgId}`;
+        yield* care.succeeded(orgId, agentId);
+        assert.isFalse(yield* care.troubleOpen(orgId, "unreachable"));
+      }).pipe(
+        Effect.provide(
+          HostCare.layer.pipe(
+            Layer.provideMerge(AvalonEventQueue.layer),
+            Layer.provideMerge(RefreshHub.layer),
+            Layer.provideMerge(
+              Layer.effectDiscard(pairSession("phone")).pipe(
+                Layer.provideMerge(
+                  Provision.layer.pipe(
+                    Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })),
+                    Layer.provideMerge(
+                      ServerSettings.layerTest({
+                        providerInstances: {
+                          [ProviderInstanceId.make("work")]: {
+                            driver: ProviderDriverKind.make("claudeAgent"),
+                          },
+                        },
+                      }),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-host-care-" })),
+            Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
+            Layer.provide(NodeServices.layer),
+          ),
+        ),
+      ),
+  );
 });

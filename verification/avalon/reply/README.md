@@ -32,7 +32,6 @@ What becomes of a message to an agent: the turn that answers it, the reply, the 
 
 - Whether an earlier answer also addressed a follow-up the agent heard. The model tracks what each message is owed separately. In the app, a reply to the first question can still leave a second, confirmed one unanswered.
 - A message kept back while the provider is down or signed out (`holdUntil`): it waits as long as the outage does, with one line saying so. Everything here assumes a provider that comes back.
-- A message that gave up is released by itself when its trouble closes; the reply then takes the line away. The line's "It won't try again on its own" is not true in that case.
 - "{Agent} didn't reply." is posted before the turn's events end. A shutdown between the two puts the message back, and a fresh turn may answer under that line. Read, not reproduced.
 - The hourly limit on what an agent says unasked, when a company switches work limits on: it refuses the relay or nudge to the agent, which is told so.
 - The org's pause switch (events go back, or end if the turn had acted), background work giving way to a person (`giveWay`, see `turns`), trigger lanes that owe a person words, several agents in one group, a second access change, how many bubbles a group has, timing, streaming drafts, wording.

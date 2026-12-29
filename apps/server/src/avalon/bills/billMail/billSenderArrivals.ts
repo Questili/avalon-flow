@@ -9,6 +9,7 @@ import { guardMailText } from "../../connections/mailSecretGuard.ts";
 import type { MailArrival } from "../../connections/MailProvider.ts";
 import { billingHint, billingSenderOf } from "../../connections/MailSignals.ts";
 import { DAY_MS, MINUTE_MS } from "../../durations.ts";
+import type { AvalonBudget } from "../../lead/AvalonBudget.ts";
 import { isOrgPaused } from "../../lead/orgState.ts";
 import { cutLine } from "../../text.ts";
 import { makeBillCandidateReader } from "./readBillCandidate.ts";
@@ -71,6 +72,7 @@ export const billsOnMail = Effect.fn("AvalonBillSenders.onMail")(function* (inpu
 export const checkHeld = Effect.fn("AvalonBillSenders.checkHeld")(function* (
   orgId: AvalonOrgId,
   now: number,
+  budget?: AvalonBudget["Service"],
 ) {
   const sql = yield* SqlClient.SqlClient;
   const due = yield* sql<{
@@ -79,8 +81,9 @@ export const checkHeld = Effect.fn("AvalonBillSenders.checkHeld")(function* (
     connectionId: string;
     messageId: string;
     receivedAt: number;
+    checkAfter: number;
   }>`SELECT m.mail_key AS key, m.address, m.connection_id AS "connectionId",
-      m.message_id AS "messageId", m.received_at AS "receivedAt"
+      m.message_id AS "messageId", m.received_at AS "receivedAt", m.check_after AS "checkAfter"
     FROM avalon_bill_sender_mail m
     JOIN avalon_bill_senders s ON s.org_id = m.org_id AND s.address = m.address
     JOIN avalon_connections c ON c.org_id = m.org_id AND c.connection_id = m.connection_id
@@ -92,10 +95,16 @@ export const checkHeld = Effect.fn("AvalonBillSenders.checkHeld")(function* (
   if (due.length === 0) return;
   const connections = yield* AvalonConnections;
   const read = yield* makeBillCandidateReader;
+  let held = false;
   yield* Effect.forEach(
     due,
-    Effect.fnUntraced(function* ({ key, address, connectionId, messageId, receivedAt }) {
+    Effect.fnUntraced(function* (row) {
       if (yield* isOrgPaused(orgId)) return;
+      if (held || (budget !== undefined && !(yield* budget.admit(orgId, "P2")).allowed)) {
+        held = true;
+        return;
+      }
+      const { key, address, connectionId, messageId, receivedAt, checkAfter } = row;
       const pending = sql`org_id = ${orgId} AND mail_key = ${key} AND verdict IS NULL`;
       // A failed mailbox or model call leaves the claim to expire. No guess is stored.
       const retry = now + 5 * MINUTE_MS;
@@ -130,7 +139,12 @@ export const checkHeld = Effect.fn("AvalonBillSenders.checkHeld")(function* (
         text: mail.text,
         files: message.body.attachments.map((file) => file.name),
       });
-      if (verdict === undefined) return;
+      if (verdict === undefined) {
+        if (checkAfter > 0)
+          yield* sql`UPDATE avalon_bill_sender_mail SET check_after = ${receivedAt + HOLD_MS + 1}
+            WHERE ${claimed}`;
+        return;
+      }
       const ask = verdict === "bill" || (verdict === "unsure" && hint.billSubject);
       const subject = ask
         ? cutLine(
@@ -152,7 +166,7 @@ export const checkHeld = Effect.fn("AvalonBillSenders.checkHeld")(function* (
         }),
       );
     }),
-    { concurrency: 2, discard: true },
+    { concurrency: 1, discard: true },
   );
 });
 

@@ -333,8 +333,7 @@ const strandedEvent = (sql: SqlClient.SqlClient) =>
 const unreadableEvent = (sql: SqlClient.SqlClient) =>
   sql`e.state = 'failed' AND ${sql.literal(AvalonEventQueue.unreadableEvent("e"))}`;
 /** Runs again only when a person asks: another turn's success proves nothing about it. */
-const manualEvent = (sql: SqlClient.SqlClient) =>
-  sql`((${strandedEvent(sql)}) OR (${unreadableEvent(sql)}))`;
+const manualEvent = (sql: SqlClient.SqlClient) => sql`e.state = 'failed'`;
 
 /** In the retirement transaction, close troubles with no other agent still stopped. */
 export const closeRetiredTroubles = Effect.fn("AvalonHostCare.closeRetiredTroubles")(function* (

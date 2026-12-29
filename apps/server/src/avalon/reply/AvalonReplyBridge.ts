@@ -2434,7 +2434,7 @@ const make = Effect.gen(function* () {
     }
     const removed = yield* chat.discardFigures({ ...wake, chatId: wake.lane.chatId });
     if (removed === 0) return;
-    yield* journal(wake, [`Omitted ${removed} unplaced answer figures.`]);
+    yield* sql.afterCommit(journal(wake, [`Omitted ${removed} unplaced answer figures.`]));
     if (wake.withheld === null && slot !== undefined)
       yield* chat
         .notice({

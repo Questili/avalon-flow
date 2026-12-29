@@ -28,7 +28,7 @@ import {
   type MailMessage,
   receivedAfter,
 } from "../../connections/MailProvider.ts";
-import { billingSenderOf } from "../../connections/MailSignals.ts";
+import { billingSenderOf, isCandidateBillFile } from "../../connections/MailSignals.ts";
 import { httpsLink, mailFileType, safeMailFileName } from "../../connections/MailTools.ts";
 import { cappedBackoffMs, HOUR_MS, MINUTE_MS } from "../../durations.ts";
 import { isOrgPaused } from "../../lead/orgState.ts";
@@ -79,7 +79,9 @@ const isReadableBillMime = (mimeType: string) =>
   mimeType === "application/pdf" || isProviderSendTurnSupportedImageMimeType(mimeType);
 
 const classifyParts = (message: MailMessage) => {
-  const readable: Array<{ readonly id: string; readonly name: string }> = [];
+  const ordinary: Array<{ readonly id: string; readonly name: string }> = [];
+  const inlineBills: Array<{ readonly id: string; readonly name: string }> = [];
+  const inlineOther: Array<{ readonly id: string; readonly name: string }> = [];
   const notRead: Array<SkippedPart> = [];
   for (const part of message.body?.attachments ?? []) {
     const name = capText(safeMailFileName(part.name), 80);
@@ -100,13 +102,28 @@ const classifyParts = (message: MailMessage) => {
       notRead.push({ name, reason: "too large" });
       continue;
     }
-    if (readable.length >= MAX_PDFS) {
-      notRead.push({ name, reason: `past the ${MAX_PDFS}-file limit` });
-      continue;
+    const item = { id: part.attachmentId, name };
+    if (part.inline === true && mimeType !== "application/pdf") {
+      (isCandidateBillFile(name, mimeType, { automated: false, subject: "" })
+        ? inlineBills
+        : inlineOther
+      ).push(item);
+    } else {
+      ordinary.push(item);
     }
-    readable.push({ id: part.attachmentId, name });
   }
-  return { readable, notRead };
+  const hasOrdinary = ordinary.length > 0;
+  const includeBody =
+    !hasOrdinary &&
+    inlineBills.length + inlineOther.length > 0 &&
+    (message.body?.text ?? "").trim().length > 0;
+  const chosen = hasOrdinary ? [...ordinary, ...inlineBills] : [...inlineBills, ...inlineOther];
+  if (hasOrdinary)
+    for (const part of inlineOther) notRead.push({ name: part.name, reason: "inline image" });
+  const limit = includeBody ? MAX_PDFS - 1 : MAX_PDFS;
+  for (const part of chosen.slice(limit))
+    notRead.push({ name: part.name, reason: `past the ${MAX_PDFS}-file limit` });
+  return { readable: chosen.slice(0, limit), includeBody, notRead };
 };
 
 const unreadNote = (address: string, notRead: ReadonlyArray<SkippedPart>) => {
@@ -393,8 +410,15 @@ const readOne = Effect.fn("AvalonBillMail.readOne")(function* (
       zone: yield* ownerZone(orgId),
       locale: yield* textLocale(orgId),
     });
-    const { readable, notRead } = classifyParts(message);
+    const { readable, includeBody, notRead } = classifyParts(message);
     const files: Array<File> = [];
+    const saveBody = () =>
+      save(
+        bodyFile(message, address, date),
+        { type: "file", extension: "txt", mimeType: "text/plain" },
+        date,
+      );
+    if (includeBody) files.push(yield* saveBody());
     for (const [index, part] of readable.entries()) {
       if ((yield* liveClaim).length === 0) return;
       if ((yield* approved).length === 0) return yield* skip("removed");
@@ -435,13 +459,7 @@ const readOne = Effect.fn("AvalonBillMail.readOne")(function* (
       }
     }
     if (files.length === 0 && (readable.length === 0 || notRead.length > 0))
-      files.push(
-        yield* save(
-          bodyFile(message, address, date),
-          { type: "file", extension: "txt", mimeType: "text/plain" },
-          date,
-        ),
-      );
+      files.push(yield* saveBody());
     const [first, ...rest] = files;
     if (first === undefined) return yield* skip("no_parts");
     const notes = [

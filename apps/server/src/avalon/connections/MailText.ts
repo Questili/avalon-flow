@@ -373,6 +373,21 @@ const attachmentIdOf = (part: Part) =>
     isForwarded(part))
     ? `part:${part.partId}`
     : undefined;
+const headerOf = (headers: unknown, name: string) => {
+  if (!Array.isArray(headers)) return undefined;
+  const found = headers.find(
+    (entry: { readonly name?: unknown }) =>
+      typeof entry?.name === "string" && entry.name.toLowerCase() === name.toLowerCase(),
+  ) as { readonly value?: unknown } | undefined;
+  return typeof found?.value === "string" ? found.value : undefined;
+};
+export const isInlinePart = (part: unknown) => {
+  const headers = (part as Part | null | undefined)?.headers;
+  const disposition = headerOf(headers, "Content-Disposition");
+  return disposition !== undefined
+    ? /^\s*inline\b/i.test(disposition)
+    : headerOf(headers, "Content-ID") !== undefined;
+};
 const isAttachment = (part: Part) => typeof part.filename === "string" && part.filename !== "";
 const fileOf = (part: Part) => {
   const attachmentId = attachmentIdOf(part);
@@ -381,6 +396,7 @@ const fileOf = (part: Part) => {
     type: typeof part.mimeType === "string" ? part.mimeType : "unknown",
     bytes: typeof part.body?.size === "number" ? part.body.size : null,
     ...(attachmentId === undefined ? {} : { attachmentId }),
+    ...(isInlinePart(part) ? { inline: true as const } : {}),
   };
 };
 export const attachmentPart = (payload: unknown, id: string) => {
@@ -406,13 +422,7 @@ export const forwardedPart = (payload: unknown, id: string) => {
   );
   if (part === undefined) return undefined;
   const inner = (part.parts as ReadonlyArray<Part>)[0]!;
-  const header = (name: string) => {
-    const found = (Array.isArray(inner.headers) ? inner.headers : []).find(
-      (one: { readonly name?: unknown }) =>
-        typeof one?.name === "string" && one.name.toLowerCase() === name.toLowerCase(),
-    ) as { readonly value?: unknown } | undefined;
-    return typeof found?.value === "string" ? found.value : null;
-  };
+  const header = (name: string) => headerOf(inner.headers, name) ?? null;
   return {
     name: String(part.filename),
     from: header("From"),

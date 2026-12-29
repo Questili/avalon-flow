@@ -1738,7 +1738,7 @@ const make = Effect.gen(function* () {
           const rows = yield* sql<{ event_id: string; state: string }>`
           UPDATE avalon_events SET attempts = attempts + ${attempts},
             state = CASE WHEN replied_at IS NOT NULL THEN 'done'
-              WHEN attempts + ${attempts} >= ${attemptLimit} THEN 'failed' ELSE 'queued' END,
+              WHEN ${attempts} = 1 AND attempts + ${attempts} >= ${attemptLimit} THEN 'failed' ELSE 'queued' END,
             json = json_remove(json, '$._orgPaused', '$._reply'),
             wakeup_id = CASE WHEN replied_at IS NULL THEN NULL ELSE wakeup_id END,
             not_before = ${notBefore}, budget_deferred = ${input.budgetDeferred === true ? 1 : 0}

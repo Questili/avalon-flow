@@ -1085,9 +1085,15 @@ const watchMail = Effect.fn("test.watchMail")(function* () {
 }, Effect.scoped);
 const arrivalSources = Effect.fn("test.arrivalSources")(function* (
   billCandidateReader: BillCandidateReader = fakeBillCandidateReader,
+  budget?: AvalonBudget["Service"],
 ) {
   const sources = new Map<string, Effect.Effect<void>>();
-  yield* Layer.build(ArrivalFeed.liveLayer.pipe(Layer.provide(RoutineModel.layer))).pipe(
+  const feedLayer = ArrivalFeed.liveLayer.pipe(Layer.provide(RoutineModel.layer));
+  yield* Layer.build(
+    budget === undefined
+      ? feedLayer
+      : feedLayer.pipe(Layer.provide(Layer.succeed(AvalonBudget, budget))),
+  ).pipe(
     Effect.provideService(AvalonDevFakes, { ...avalonDevFakes({}), billCandidateReader }),
     Effect.provideService(Scheduler, {
       register: <E, R>(name: string, run: Effect.Effect<void, E, R>) =>
@@ -1111,8 +1117,8 @@ const arrivalSources = Effect.fn("test.arrivalSources")(function* (
   );
   return sources;
 });
-const arrivalTick = (read?: BillCandidateReader) =>
-  arrivalSources(read).pipe(Effect.map((sources) => sources.get("avalon-arrivals")!));
+const arrivalTick = (read?: BillCandidateReader, budget?: AvalonBudget["Service"]) =>
+  arrivalSources(read, budget).pipe(Effect.map((sources) => sources.get("avalon-arrivals")!));
 
 const gapTick = () =>
   arrivalSources().pipe(Effect.map((sources) => sources.get("avalon-mail-gaps")!));
@@ -5226,6 +5232,139 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
       ),
   );
 
+  it.effect(
+    "respects P2 budget for candidate model reads without blocking already-classified offers, and caps retries on unreadable replies",
+    () =>
+      setUp(
+        (fake) =>
+          Effect.gen(function* () {
+            const box = yield* connect(fake, "google", ACCOUNTS);
+            yield* readMail(box);
+            yield* TestClock.adjust("1 minute");
+            const sql = yield* SqlClient.SqlClient;
+            // Seed one already-classified candidate so offer() still has a card to post when over budget.
+            yield* sql`INSERT INTO avalon_bill_senders
+                (org_id, address, name, state, created_at, seen_count, first_seen_at, last_seen_at)
+              VALUES (${orgId}, 'billing@ready.example', 'Ready Co', 'candidate', ${NOW}, 1, ${NOW}, ${NOW})`;
+            yield* sql`INSERT INTO avalon_bill_sender_mail
+                (org_id, mail_key, address, connection_id, message_id, thread_id, received_at, verdict, card_subject)
+              VALUES (${orgId}, 'ready-key', 'billing@ready.example', ${box}, 'ready-msg', 'ready-t', ${NOW}, 'bill', 'Invoice 1')`;
+            fake.deliver({
+              to: ACCOUNTS,
+              from: "billing@stuck.example",
+              subject: "Invoice 99",
+              body: "See attached.",
+              files: pdfMail.files,
+              at: NOW + 1,
+              authResults: [],
+            });
+            let budgetAllowed = false;
+            let denyAfterNextRead = false;
+            let admits = 0;
+            let reads = 0;
+            const budget = {
+              admit: (_org: unknown, priority: string) => {
+                assert.strictEqual(priority, "P2");
+                admits += 1;
+                return Effect.succeed({
+                  allowed: budgetAllowed,
+                  atLimit: !budgetAllowed,
+                  nextReset: NOW + 86_400_000,
+                  remaining: budgetAllowed ? 1 : 0,
+                  heldBy: budgetAllowed ? null : ("daily" as const),
+                });
+              },
+            } as unknown as AvalonBudget["Service"];
+            const tick = yield* arrivalTick(() => {
+              reads += 1;
+              if (denyAfterNextRead) {
+                denyAfterNextRead = false;
+                budgetAllowed = false;
+              }
+              return Effect.undefined;
+            }, budget);
+
+            // Over budget: no candidate model read, row remains unclaimed, already-classified offer still posts.
+            yield* tick;
+            assert.strictEqual(reads, 0);
+            assert.deepStrictEqual(
+              yield* sql`SELECT verdict, check_after FROM avalon_bill_sender_mail WHERE address = 'billing@stuck.example'`,
+              [{ verdict: null, check_after: 0 }],
+            );
+            assert.isTrue(
+              (yield* BillSenders.list(orgId, owner)).rows.some(
+                (row) => row.address === "billing@ready.example" && row.askedInChat,
+              ),
+            );
+
+            // Budget opens: first attempt + one short retry 5 minutes later, then no further model calls.
+            budgetAllowed = true;
+            yield* TestClock.adjust("1 minute");
+            yield* tick;
+            assert.strictEqual(reads, 1);
+            yield* TestClock.adjust("5 minutes");
+            yield* tick;
+            assert.strictEqual(reads, 2);
+            const [afterSecond] = yield* sql<{
+              verdict: string | null;
+              checkAfter: number;
+              receivedAt: number;
+            }>`SELECT verdict, check_after AS "checkAfter", received_at AS "receivedAt"
+              FROM avalon_bill_sender_mail WHERE address = 'billing@stuck.example'`;
+            assert.isNull(afterSecond!.verdict);
+            assert.isAbove(afterSecond!.checkAfter, afterSecond!.receivedAt + 30 * 86_400_000);
+
+            for (const step of ["5 minutes", "1 hour", "1 day", "10 days"] as const) {
+              yield* TestClock.adjust(step);
+              yield* tick;
+            }
+            assert.strictEqual(reads, 2);
+
+            // Six new senders arrive together; budget allows only the first read, then refuses.
+            const batchNow = NOW + 11 * 86_400_000 + 3_600_000 + 13 * 60_000;
+            for (let i = 1; i <= 6; i++) {
+              fake.deliver({
+                to: ACCOUNTS,
+                from: `billing@batch-${i}.example`,
+                subject: `Invoice ${200 + i}`,
+                body: "See attached.",
+                files: pdfMail.files,
+                at: batchNow + i,
+                authResults: [],
+              });
+            }
+            yield* TestClock.adjust("5 minutes");
+            const admitsBeforeBatch = admits;
+            denyAfterNextRead = true;
+            yield* tick;
+            assert.strictEqual(reads, 3);
+            assert.strictEqual(admits - admitsBeforeBatch, 2);
+            const unclaimed = yield* sql<{
+              address: string;
+              verdict: string | null;
+              checkAfter: number;
+            }>`SELECT address, verdict, check_after AS "checkAfter"
+              FROM avalon_bill_sender_mail WHERE address LIKE 'billing@batch-%.example' AND check_after = 0`;
+            assert.lengthOf(unclaimed, 5);
+            assert.isTrue(unclaimed.every((row) => row.verdict === null && row.checkAfter === 0));
+
+            // When budget opens again, refused rows still get both their first read and one retry.
+            budgetAllowed = true;
+            yield* TestClock.adjust("1 minute");
+            yield* tick;
+            assert.strictEqual(reads, 8);
+            yield* TestClock.adjust("5 minutes");
+            yield* tick;
+            assert.strictEqual(reads, 14);
+            yield* TestClock.adjust("5 minutes");
+            yield* tick;
+            assert.strictEqual(reads, 14);
+          }),
+        {},
+        "file",
+      ),
+  );
+
   it.effect("offers a billing sender card for bills@ and keeps the owner's mail rule match", () =>
     setUp((fake) =>
       Effect.gen(function* () {
@@ -7528,6 +7667,250 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
           assert.include(unread!, "bill-5.pdf (past the 5-file limit)");
           assert.include(unread!, "archive.zip (not a photo or PDF)");
         }),
+      ),
+  );
+
+  it.effect.each(["google", "microsoft"] as const)(
+    "keeps mail body ahead of inline logos, keeps bill-named inline images beside PDFs and notes skipped logos on %s",
+    (provider) =>
+      setUp(
+        (fake) =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const address = provider === "google" ? ACCOUNTS : HELLO;
+            const box = yield* connect(fake, provider, address);
+            yield* readMail(box);
+            yield* approved();
+            yield* TestClock.adjust("1 minute");
+            const pngBase = Buffer.from(
+              "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+              "base64",
+            );
+            const png = (tag: string) =>
+              Buffer.concat([pngBase, Buffer.from(tag)]).toString("base64");
+            const pdf = (tag: string) => Buffer.from(`%PDF-1.4 ${tag}`).toString("base64");
+            const reads = () =>
+              sql<{ fileType: string; mimeType: string }>`
+                SELECT file_type AS "fileType", mime_type AS "mimeType"
+                FROM avalon_bill_reads ORDER BY position`;
+            const allNotes = () =>
+              sql<{ state: string }>`SELECT state_json AS state
+                FROM avalon_widgets WHERE org_id = ${orgId} AND type = 'bill_batch'`.pipe(
+                Effect.map((cards) =>
+                  cards.flatMap(
+                    (card) =>
+                      (JSON.parse(card.state) as { notes?: ReadonlyArray<string> }).notes ?? [],
+                  ),
+                ),
+              );
+
+            // 1. Invoice written in body + inline signature logo: body goes first, logo follows.
+            fake.deliver({
+              ...billMail,
+              to: address,
+              subject: "Invoice 101 in body",
+              body: "Invoice 101 total $420 due Friday.",
+              files: [{ name: "logo.png", mimeType: "image/png", data: png("1"), inline: true }],
+              at: NOW + 1,
+            });
+            yield* readMail(box);
+            yield* drain();
+            assert.deepStrictEqual(
+              (yield* reads()).map(({ fileType, mimeType }) => [fileType, mimeType]),
+              [
+                ["file", "text/plain"],
+                ["image", "image/png"],
+              ],
+            );
+
+            // 2. Ordinary PDF + inline receipt photo + inline signature logo: PDF then receipt are read; logo is noted.
+            fake.deliver({
+              ...billMail,
+              to: address,
+              subject: "Invoice 102 attached",
+              body: "See attached.",
+              files: [
+                { name: "logo.png", mimeType: "image/png", data: png("2-logo"), inline: true },
+                {
+                  name: "receipt-1.png",
+                  mimeType: "image/png",
+                  data: png("2-receipt"),
+                  inline: true,
+                },
+                { name: "invoice-102.pdf", mimeType: "application/pdf", data: pdf("102") },
+              ],
+              at: NOW + 2,
+            });
+            yield* readMail(box);
+            yield* drain();
+            assert.deepStrictEqual(
+              (yield* reads()).slice(2).map(({ fileType, mimeType }) => [fileType, mimeType]),
+              [
+                ["file", "application/pdf"],
+                ["image", "image/png"],
+              ],
+            );
+            assert.isTrue(
+              (yield* allNotes()).some((line) => line.includes("logo.png (inline image)")),
+            );
+
+            // 3. Inline PDF: stays ordinary (no body txt file added).
+            fake.deliver({
+              ...billMail,
+              to: address,
+              subject: "Invoice 103 inline pdf",
+              body: "See inline PDF.",
+              files: [
+                {
+                  name: "invoice-103.pdf",
+                  mimeType: "application/pdf",
+                  data: pdf("103"),
+                  inline: true,
+                },
+              ],
+              at: NOW + 3,
+            });
+            yield* readMail(box);
+            yield* drain();
+            assert.deepStrictEqual(
+              (yield* reads()).slice(4).map(({ fileType, mimeType }) => [fileType, mimeType]),
+              [["file", "application/pdf"]],
+            );
+
+            // 4. Nonempty body + 5 inline images: body takes slot 1, 4 images follow, 5th reported.
+            fake.deliver({
+              ...billMail,
+              to: address,
+              subject: "Invoice 104 with five inline images",
+              body: "Invoice 104 total $99.",
+              files: [1, 2, 3, 4, 5].map((n) => ({
+                name: `sig-${n}.png`,
+                mimeType: "image/png",
+                data: png(`sig-${n}`),
+                inline: true as const,
+              })),
+              at: NOW + 4,
+            });
+            yield* readMail(box);
+            yield* drain();
+            assert.deepStrictEqual(
+              (yield* reads()).slice(5).map(({ fileType, mimeType }) => [fileType, mimeType]),
+              [
+                ["file", "text/plain"],
+                ["image", "image/png"],
+                ["image", "image/png"],
+                ["image", "image/png"],
+                ["image", "image/png"],
+              ],
+            );
+            assert.isTrue(
+              (yield* allNotes()).some((line) =>
+                line.includes("sig-5.png (past the 5-file limit)"),
+              ),
+            );
+
+            // 5. Five ordinary PDFs + inline receipt + inline logo: 5 PDFs read; both receipt (limit) and logo (inline) noted.
+            fake.deliver({
+              ...billMail,
+              to: address,
+              subject: "Invoice 105 five PDFs plus inline receipt",
+              body: "See five PDFs.",
+              files: [
+                ...[1, 2, 3, 4, 5].map((n) => ({
+                  name: `pdf-${n}.pdf`,
+                  mimeType: "application/pdf",
+                  data: pdf(`105-${n}`),
+                })),
+                {
+                  name: "receipt-overflow.png",
+                  mimeType: "image/png",
+                  data: png("105-receipt"),
+                  inline: true as const,
+                },
+                {
+                  name: "banner.png",
+                  mimeType: "image/png",
+                  data: png("105-banner"),
+                  inline: true as const,
+                },
+              ],
+              at: NOW + 5,
+            });
+            yield* readMail(box);
+            yield* drain();
+            assert.deepStrictEqual(
+              (yield* reads()).slice(10).map(({ fileType, mimeType }) => [fileType, mimeType]),
+              [
+                ["file", "application/pdf"],
+                ["file", "application/pdf"],
+                ["file", "application/pdf"],
+                ["file", "application/pdf"],
+                ["file", "application/pdf"],
+              ],
+            );
+            const notes = yield* allNotes();
+            assert.isTrue(notes.some((line) => line.includes("banner.png (inline image)")));
+            assert.isTrue(
+              notes.some((line) => line.includes("receipt-overflow.png (past the 5-file limit)")),
+            );
+          }),
+        {},
+        "file",
+      ),
+  );
+
+  it.effect.each(["google", "microsoft"] as const)(
+    "skips localized replies and forwards on %s while keeping fresh invoices with a References header",
+    (provider) =>
+      setUp(
+        (fake) =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const address = provider === "google" ? ACCOUNTS : HELLO;
+            const box = yield* connect(fake, provider, address);
+            yield* readMail(box);
+            yield* approved();
+            yield* TestClock.adjust("1 minute");
+            const pdf = Buffer.from("%PDF-1.4 invoice").toString("base64");
+            const file = (name: string) => [{ name, mimeType: "application/pdf", data: pdf }];
+            // Localized headerless replies and forwards with ASCII or fullwidth colons.
+            for (const [index, mail] of (
+              [
+                { subject: "AW: Rechnung 201", files: file("aw.pdf") },
+                { subject: "WG: Rechnung 202", files: file("wg.pdf") },
+                { subject: "TR: Facture 203", files: file("tr.pdf") },
+                { subject: "Doorst: Factuur 204", files: file("doorst.pdf") },
+                { subject: "転送：請求書 205", files: file("jp-fwd.pdf") },
+              ] as const
+            ).entries()) {
+              fake.deliver({
+                ...billMail,
+                to: address,
+                subject: mail.subject,
+                files: mail.files,
+                at: NOW + index + 1,
+              });
+            }
+            // Fresh invoice with a regular colon and a References header (used by some billing systems to group automated bills) still passes.
+            fake.deliver({
+              ...billMail,
+              to: address,
+              subject: "Invoice: #208",
+              headers: { References: "<billing-series@inkspot.example>" },
+              files: file("fresh-208.pdf"),
+              at: NOW + 20,
+            });
+            yield* readMail(box);
+            yield* drain();
+            const queued = yield* sql<{ state: string }>`
+              SELECT state FROM avalon_bill_mail WHERE org_id = ${orgId}`;
+            assert.deepStrictEqual(queued, [{ state: "done" }]);
+            const reads = yield* sql<{ mimeType: string }>`
+              SELECT mime_type AS "mimeType" FROM avalon_bill_reads`;
+            assert.deepStrictEqual(reads, [{ mimeType: "application/pdf" }]);
+          }),
+        {},
+        "file",
       ),
   );
 

@@ -586,7 +586,7 @@ const runtimeLayer = Layer.effectDiscard(
           Effect.catch((cause) => Effect.logWarning("Avalon couldn't digest own mail", { cause })),
         );
         for (const company of billWorkDue)
-          yield* offer(company, now).pipe(
+          yield* offer(company, now, Option.getOrUndefined(digest.budget)).pipe(
             Effect.provideService(AvalonChatService, chat),
             Effect.catchCause(() =>
               Effect.logWarning("Avalon couldn't offer billing sender cards"),
