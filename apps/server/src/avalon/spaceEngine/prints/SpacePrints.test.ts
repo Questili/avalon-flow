@@ -44,7 +44,7 @@ import {
   arjun,
   askTurn,
   groupId,
-  layer as asksLayer,
+  asksLayer,
   meera,
   orgId,
   rhea,
@@ -149,9 +149,9 @@ const mockRenderer = (wait: Effect.Effect<void>) =>
     }),
   );
 
-const makeFullLayer = (wait = Effect.void) => {
+const makeFullLayer = (wait = Effect.void, db: "memory" | "file" = "memory") => {
   const config = ServerConfig.layerTest(process.cwd(), { prefix: "avalon-space-prints-" });
-  const base = asksLayer.pipe(
+  const base = asksLayer(db).pipe(
     Layer.provideMerge(mockRenderer(wait)),
     Layer.provideMerge(config),
     Layer.provideMerge(NodeServices.layer),
@@ -842,6 +842,47 @@ describe("SpacePrints", () => {
       ),
     );
   });
+
+  it.effect("prints only supported tax claims on an overseas invoice", () =>
+    Effect.gen(function* () {
+      const { clientId } = yield* seedCompany();
+      const prints = yield* SpacePrints.SpacePrints;
+      const issue = Effect.fnUntraced(function* (patch: ProfilePatch, own: "yes" | "no") {
+        yield* setProfile(orgId, { _tag: "person", personId: rhea.personId }, patch, undefined);
+        const { wrote } = yield* act(rhea, [
+          { do: "edit", id: clientId, with: { accounts_for_tax: own, tax_number: "T-77" } },
+          {
+            do: "add",
+            kind: "invoices",
+            as: "bill",
+            with: {
+              what: "Design",
+              client: clientId,
+              bill_to_place: "Japan",
+              typed_total: 10000,
+              tax_percent: 0,
+            },
+          },
+          { do: "move", id: "$bill", by: "issue", with: { issued: "2026-11-27" } },
+        ]);
+        const record = wrote.find((one) => one.as === "bill")!.id;
+        yield* prints.print([rhea], { orgId, space: "invoices", record });
+        const { notes, party } = lastSheet!.data;
+        return { notes: notes.map((one) => one.value), lines: party?.lines };
+      });
+      const without = yield* issue({ placeOfSupply: "Kerala" }, "no");
+      const withLetter = yield* issue({ lutNumber: "AD290426000001" }, "no");
+      const missing = yield* issue({ gstin: null }, "yes");
+      const unregistered = yield* issue({ taxRegistered: false }, "yes");
+      assert.deepEqual(
+        [without.notes, missing.notes, unregistered.notes],
+        [[], [], ["GST not charged: the supplier is not registered under GST."]],
+      );
+      assert.notInclude(unregistered.lines!.join(" "), "T-77");
+      assert.include(withLetter.lines!.join(" "), "T-77");
+      assert.include(withLetter.notes, "AD290426000001");
+    }).pipe(Effect.provide(makeFullLayer(Effect.void, "file"))),
+  );
 
   it.effect("prints one set of tax lines for each rate, and a state with its code", () =>
     Effect.gen(function* () {
