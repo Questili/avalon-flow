@@ -46,6 +46,7 @@ import type { MailMessage } from "../../connections/MailProvider.ts";
 import { mailProviderOf } from "../../connections/mailProviders.ts";
 import { looksLikeSignInMail } from "../../connections/mailSecretGuard.ts";
 import { billingSenderOf, normalizeAddress } from "../../connections/MailSignals.ts";
+import { isCandidateBillFile } from "../../connections/MailSignals.ts";
 import { personConnections } from "../../connections/ConnectionRows.ts";
 import { cappedBackoffMs, DAY_MS, HOUR_MS, MINUTE_MS } from "../../durations.ts";
 import { outsideSource } from "../../lead/OutsideContent.ts";
@@ -165,6 +166,13 @@ const MAIL_WAITS =
 const noModel = ({ person }: Pick<Feed, "person">) =>
   person === null ? `${MAIL_WAITS} Check Settings, Providers.` : MAIL_WAITS;
 const UNSURE = "The reader couldn't tell what this mail says.";
+const ATTACHED = "Check the attachment. If it’s a bill, enter it by hand, then skip this email.";
+const hasBillFile = ({ c }: Company, kind: string, { body, subject }: MailMessage) =>
+  c.kinds[kind]?.d.takes?.bills &&
+  body?.attachments.some(({ name, type, inline, link, bytes }) => {
+    if (inline || link || bytes === null || bytes <= 0) return false;
+    return isCandidateBillFile(name, type, { automated: false, subject });
+  });
 type Meant = ReadonlyMap<string, Found>;
 const NOTHING_MEANT: Meant = new Map();
 /** How far back again each search of a person's own mailbox looks. */
@@ -1107,7 +1115,8 @@ const make = Effect.gen(function* () {
                   MailReaderUnavailable: () => Effect.succeed("nobody" as const),
                 }),
               );
-        return [{ parts, connectionId, isMissed, passed, reply }];
+        const attached = hasBillFile(company, plan.kind, message);
+        return [{ parts, connectionId, isMissed, passed, reply, attached }];
       }),
       { concurrency: 3 },
     )).flat();
@@ -1131,6 +1140,7 @@ const make = Effect.gen(function* () {
     const dated = order === undefined || order === "ask" ? plan : { ...plan, dateFormat: order };
     const weighed = Effect.fnUntraced(function* ({
       parts,
+      attached,
       isMissed,
       passed,
       reply,
@@ -1148,6 +1158,7 @@ const make = Effect.gen(function* () {
       // Before anything is mapped there is only the mail to show.
       if (blank) return { fate: "held", read: NOTHING_READ };
       if (reply === "nobody") return says("held", `${NO_READER} Try again.`);
+      if (reply?.kind === "other" && attached) return says("unsure", ATTACHED);
       if (reply?.kind === "other")
         return says("skipped", `${noneIn(company, plan)} It would be passed over.`);
       if (reply?.kind === "unsure") return says("unsure", `${UNSURE} It would wait for you.`);
@@ -1577,6 +1588,7 @@ const make = Effect.gen(function* () {
   ): AvalonEngineFeedItem["can"] => {
     const answers =
       says === "no" ? (["always"] as const) : shop === null ? [] : (["never"] as const);
+    if (state === "held" && why === ATTACHED) return ["skip"];
     if (isOwn && state === "made") return ["undo", ...answers];
     if (why === TAKEN_OUT) return says === undefined ? [] : answers;
     if (isOwn && why === CHECK_WITH_OWNER && state === "held") return ["add", "skip"];
@@ -1940,6 +1952,8 @@ const make = Effect.gen(function* () {
     if (reply !== undefined)
       yield* sql`UPDATE avalon_engine_feeds SET why = NULL
         WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND why = ${noModel(feed)}`;
+    if (reply?.kind === "other" && hasBillFile(company, plan.kind, message))
+      return yield* finish({ state: "held", why: ATTACHED });
     if (reply?.kind === "other" && anyway === null)
       return yield* finish({
         state: "skipped",
