@@ -38,7 +38,7 @@ import {
   receivedAfter,
   receivedAmong,
 } from "./MailProvider.ts";
-import { guardMailText, WITHHELD } from "./mailSecretGuard.ts";
+import { guardMailFile, guardMailText, WITHHELD } from "./mailSecretGuard.ts";
 import { senderCheckForAddress, senderCheckReasonText } from "./MailText.ts";
 import type { ListedTool } from "./Pinning.ts";
 import { type MailFile } from "./MailProvider.ts";
@@ -772,7 +772,7 @@ const call = Effect.fn("AvalonMail.call")(function* (
             ...(checkReason === null ? {} : { senderCheckReason: checkReason }),
             text: rendered.text,
             ...(rendered.hidden === undefined ? {} : { hidden: rendered.hidden }),
-            attachments: message.body?.attachments ?? [],
+            attachments: (message.body?.attachments ?? []).map(guardMailFile),
           };
         }),
       });

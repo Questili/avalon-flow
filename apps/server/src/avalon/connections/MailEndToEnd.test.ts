@@ -4376,7 +4376,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
                 data: base64("Your verification code is 482913. Total due 1,180.00"),
               },
               {
-                name: "Sign-in",
+                name: "Your sign-in code is 551204.eml",
                 mimeType: "message/rfc822",
                 data: "",
                 forwarded: {
@@ -4417,6 +4417,11 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
           const notes = (yield* read(invoice, 1)).quoted ?? "";
           assert.include(notes, "withheld");
           assert.notInclude(notes, "482913");
+          const listed = yield* callTool(account, "mail_read_thread", {
+            threadId: invoice.threadId,
+          });
+          assert.include(listed.quoted ?? "", "Your sign-in code is [code hidden].eml");
+          assert.notInclude(listed.quoted ?? "", "551204");
           const forwarded = (yield* read(invoice, 2)).quoted ?? "";
           assert.include(forwarded, "withheld");
           assert.notInclude(forwarded, "551204");
