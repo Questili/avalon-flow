@@ -8,6 +8,7 @@ import {
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { accountCopy, useProviderAccount } from "@t3tools/client-runtime/avalon/providerAccount";
+import { AVALON_MODEL_COST } from "@t3tools/client-runtime/avalon/avalonModelCost";
 import { Button } from "../../components/ui/button";
 
 import { ProviderAuthenticationSection } from "../../components/settings/ProviderAuthenticationSection";
@@ -70,10 +71,14 @@ export function AvalonProvidersPage({
   readonly environment: EnvironmentPresentation;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const environmentId = environment.environmentId;
   const { loaded, readOnly, shown } = useAvalonAiAccounts(environment);
   return (
     <SettingsPageContainer>
+      {shown.length > 0 ? (
+        <p className="text-xs text-muted-foreground">{m(AVALON_MODEL_COST.signIns)}</p>
+      ) : null}
       {loaded && shown.length === 0 ? (
         <SettingsSection title={gt`AI accounts`}>
           <SettingsRow

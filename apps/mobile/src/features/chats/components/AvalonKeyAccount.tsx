@@ -1,3 +1,4 @@
+import { AVALON_MODEL_COST } from "@t3tools/client-runtime/avalon/avalonModelCost";
 import { accountCopy, useProviderAccount } from "@t3tools/client-runtime/avalon/providerAccount";
 import { PROVIDER_DISPLAY_NAMES, type ServerProvider } from "@t3tools/contracts";
 import type { MenuAction } from "@react-native-menu/menu";
@@ -17,6 +18,15 @@ import { cn } from "../../../lib/cn";
 import { serverEnvironment } from "../../../state/server";
 import type { SettingsTarget } from "../../settings/settings-environment-filter";
 import { AvalonAccountButton } from "./AvalonAccountButton";
+
+/** Shown above provider sign-in controls on the phone. */
+export function AvalonSignInNotice({ show }: { readonly show: boolean }) {
+  const m = useMessages();
+  if (!show) return null;
+  return (
+    <Text className="px-4 pt-3 text-xs text-foreground-muted">{m(AVALON_MODEL_COST.signIns)}</Text>
+  );
+}
 
 /** A provider that runs on an API key: how it stands, one button, and its fields only when asked for. */
 export function AvalonKeyAccount(props: {
