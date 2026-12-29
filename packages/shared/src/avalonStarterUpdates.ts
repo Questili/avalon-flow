@@ -41,6 +41,10 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
   ],
   invoices: [
     [
+      "2b10568cbef67ac4",
+      msg("Invoice tax notes now reflect your registration and any export undertaking on file."),
+    ],
+    [
       "352a9c21a562f849",
       msg(
         "Sent invoices no longer allow amount or tax edits; void and reissue or give a credit note instead. Repeating invoices follow the client's current details; clear old details on any repeat draft already waiting.",

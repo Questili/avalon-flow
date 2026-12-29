@@ -2183,6 +2183,44 @@ it.effect("saves no amount before a new company's country is chosen, and everyth
   }).pipe(Effect.provide(STORES.database)),
 );
 
+it.effect("adding a VAT number restores the configured rate on new invoices", () =>
+  Effect.gen(function* () {
+    const { client } = yield* seed;
+    const save = (patch: Parameters<typeof setProfile>[2]) =>
+      setProfile(orgId, { _tag: "person", personId: "rhea" }, patch, undefined);
+    const taxNumber = "GB123456789";
+    yield* save({
+      country: "GB",
+      taxRegistered: false,
+      tax: { name: "VAT", rate: "20", pricesInclude: false },
+    });
+    const saved = yield* save({ taxNumber });
+    const made = yield* act("rhea", [
+      { do: "add", kind: "invoices", as: "bill", with: { what: "Design", client } },
+    ]);
+    const store = yield* SpaceRecords.SpaceRecords;
+    const row = yield* store.record(
+      orgId,
+      { id: "rhea", owner: true, roles: [] },
+      idOf(made, "bill"),
+    );
+    const cleared = yield* save({ taxRegistered: false });
+    assert.deepEqual(
+      [saved.taxRegistered, row?.cells.tax_percent, cleared.taxNumber],
+      [undefined, 20, null],
+    );
+    assert.propertyVal(
+      yield* Effect.flip(save({ taxNumber, taxRegistered: false })),
+      "reason",
+      "invalid_state",
+    );
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE avalon_company_profile SET profile_json = json_set(profile_json, '$.taxNumber', ${taxNumber}) WHERE org_id = ${orgId}`;
+    assert.include(yield* save({ tradeName: "Orbit" }), { taxNumber, taxRegistered: false });
+    assert.include(yield* save({ taxRegistered: null }), { taxNumber });
+  }).pipe(Effect.provide(onDisk)),
+);
+
 it("folds a usual answer away, but never one an amount, a day or a rule goes by", () => {
   const { c, problems } = compileSources([
     {

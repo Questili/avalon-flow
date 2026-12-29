@@ -89,6 +89,7 @@ export const readingCsv = function* (
   let cells: Array<string> = [];
   let cell = "";
   let quoted = false;
+  let quoteLine = 0;
   let line = 1;
   let startLine = 1;
   let dataRows = 0;
@@ -125,6 +126,7 @@ export const readingCsv = function* (
       continue;
     }
     if (char === '"' && cell.trim() === "") {
+      quoteLine = line;
       quoted = true;
       cell = "";
     } else if (char === separator) {
@@ -142,6 +144,7 @@ export const readingCsv = function* (
         );
     } else cell += char;
   }
+  if (quoted) return invalid(`Close the quote opened on line ${quoteLine}.`);
   if (cell !== "" || cells.length > 0) endRecord();
   if (dataRows > AVALON_IMPORT_MAX_ROWS)
     return invalid(
@@ -151,6 +154,16 @@ export const readingCsv = function* (
   if (table === undefined) return invalid("The file is empty.");
   if (table.headers.length > AVALON_IMPORT_MAX_COLUMNS) return tooWide;
   if (table.rows.length === 0) return invalid("The file has a header row and nothing under it.");
+  const width = table.headers.length;
+  const splitAmount = (a: string, b?: string) =>
+    /^[-\p{Sc}]?\s*\d{1,3}$/u.test(a.trim()) && /^\d{3}(\.\d+)?$/.test(b?.trim() ?? "");
+  for (const { cells, line } of table.rows) {
+    if (cells.length <= width) continue;
+    if (separator === "," && cells.some((cell, i) => splitAmount(cell, cells[i + 1])))
+      return invalid(`Put the amount on line ${line} in quotes, like "1,200".`);
+    if (cells.slice(width).some((value) => value.trim() !== ""))
+      return invalid(`Check line ${line}. It has more cells than headings.`);
+  }
   return table;
 };
 export const readCsv = (bytes: Uint8Array) => atOnce(readingCsv(bytes));

@@ -646,7 +646,8 @@ export const setProfile = Effect.fn("AvalonCompanyProfile.set")(function* (
       const { data, pending, waiting, countryAsk, rev: storedRev } = stored;
       if (pending && patch.country != null && countryCurrency(patch.country) === undefined)
         return yield* unknownCountry(patch.country);
-      if (patch.taxRegistered === false && typeof patch.gstin === "string")
+      const hasNumber = typeof patch.gstin === "string" || typeof patch.taxNumber === "string";
+      if (patch.taxRegistered === false && hasNumber)
         return yield* new AvalonChatError({
           reason: "invalid_state",
           message: "A company with a tax number is registered for its tax: send one or the other.",
@@ -666,6 +667,7 @@ export const setProfile = Effect.fn("AvalonCompanyProfile.set")(function* (
       )
         return yield* new AvalonChatError({ reason: "invalid_state", message: own.say });
       const { bank, brand, ...rest } = patch;
+      if (patch.taxRegistered === false) rest.taxNumber = null;
       const given = <A extends object>(value: A | undefined) =>
         Object.fromEntries(Object.entries(value ?? {}).filter(([, one]) => one !== undefined));
       const { taxRegistered: _said, ...merged }: AvalonCompanyProfileData = {
@@ -681,7 +683,7 @@ export const setProfile = Effect.fn("AvalonCompanyProfile.set")(function* (
       const notRegistered =
         patch.taxRegistered !== undefined
           ? patch.taxRegistered === false
-          : data.taxRegistered === false && typeof patch.gstin !== "string" && !moved;
+          : data.taxRegistered === false && !hasNumber && !moved;
       const next: AvalonCompanyProfileData = notRegistered
         ? { ...merged, gstin: null, taxRegistered: false }
         : merged;

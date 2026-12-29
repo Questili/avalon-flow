@@ -570,7 +570,7 @@ describe("a company's random work", () => {
         const { saved, joined, problems } = yield* walk(seed);
         assert.deepEqual(problems, []);
         // A walk where nearly everything is refused would prove nothing.
-        assert.isAbove(saved, STEPS / 4);
+        assert.isAbove(saved, STEPS / 5);
         if (seed >= COLLIDES_FROM) assert.isAbove(joined, 0);
       }),
   );
